@@ -2,6 +2,7 @@
 
     python tools/bateria_ia.py graphics            # cuesta dinero: unas llamadas al proveedor elegido
     python tools/bateria_ia.py graphics --falso    # sin red, con el proveedor de prueba (no aprueba nada)
+    python tools/bateria_ia.py flow --local        # la IA del equipo (PHOOTFLOW_IA_LOCAL): cuesta 0, no aprueba nada
 
 Escribe el informe en pantalla y, si pasa, lo apunta en %APPDATA%\\PhootFlow\\ia\\baterias.json con la huella de las
 herramientas de ahora. Lo lanza la persona: nunca un proceso automático.
@@ -33,11 +34,22 @@ def main(argv):
     from ai_system import entry as EN
     from ai_system import providers as PV
     cfg = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow")
+    server = None
     if "--falso" in argv:                       # en una carpeta aparte: nada toca tus ajustes ni tus encargos
         import tempfile
         cfg = tempfile.mkdtemp(prefix="phootflow_bateria_")
         BU.Budget(cfg).set_limits(1.0, 10.0)
         prov, save = PV.FakeProvider([]), False
+    elif "--local" in argv:                     # la IA del equipo, en una carpeta aparte; solo mide, no aprueba
+        import tempfile
+        from ai_system import local_api as LA
+        if not LA.installed(cfg):
+            print("La IA del equipo no está: pon PHOOTFLOW_IA_LOCAL con la carpeta del programa y el modelo.")
+            return 1
+        cfg = tempfile.mkdtemp(prefix="phootflow_bateria_")
+        BU.Budget(cfg).set_limits(1.0, 10.0)
+        server = LA.LlamaServer(cfg, idle=0)
+        prov, save = LA.Local(server, cfg), False
     else:
         prov, save = EN.provider_for(QSettings("PhootFlow", "PhootFlow"), cfg), True
         if prov is None:
@@ -46,7 +58,12 @@ def main(argv):
         if not BU.Budget(cfg).configured():
             print("Faltan los topes de gasto en Ajustes › IA y modelos.")
             return 1
-    rep = BT.run(cfg, module, prov, save=save)
+    try:
+        rep = BT.run(cfg, module, prov, save=save)
+    finally:
+        if server is not None:
+            server.stop()
+    print("Encargos en", cfg)
     for c in rep["cases"]:
         print(("BIEN " if c["ok"] else "MAL  ") + c["id"], f"pasos {c['steps']}", f"preguntas {c.get('asked', 0)}",
               c.get("size", ""), BU.money(c.get("spent", 0)),

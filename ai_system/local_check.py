@@ -10,10 +10,13 @@ Lo que se mide:
 - RAM total (`GlobalMemoryStatusEx`) y disco libre donde irá el modelo.
 
 `MINIMUMS` = los mínimos, en un solo sitio. **Provisionales**: medidos en un solo PC (el de David: RX 6800 de 16 GB,
-Ryzen 5 5600X, 32 GB). Los rehace la batería (`tools/bateria_ia.py --proveedor local`) cuando haya más equipos.
+Ryzen 5 5600X, 32 GB). Los rehace la batería (`tools/bateria_ia.py <módulo> --local`) cuando haya más equipos.
 Banco de 30 encargos de Graphics (23/12/2026, qwen3.5-9b en ese PC, `tools/banco_ia.py local`): nota 59,7, termina
 22/30, 70 min (63–330 s por encargo), hasta ≈ 15,7 GB de memoria. Mirados a ojo, unos 10 sirven tal cual: deja textos
 de la plantilla que no son del encargo, solapa textos, tapa con recuadros y falla medidas con nombre. Aún no se ofrece.
+Ese banco se pasó sin las fuentes de Windows. Con ellas y con doc.check, medidas y «no lo hago yo» (23/12/2026, tarde):
+nota 44,3, termina 17/30, 187 min; 13 se cortaban repitiendo lo mismo (no podía quitar textos de ejemplo: ahora los
+oculta). Mirados a ojo, 8 de 30 sirven tal cual. Por D-260: no se ofrece. Batería de Flow (`--local`): 1 de 4.
 Después de descargar, `speed_test` mide la velocidad; por debajo de `MINIMUMS["tokens_s"]` se avisa y se ofrece
 quitarlo.
 """

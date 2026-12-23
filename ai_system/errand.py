@@ -596,6 +596,7 @@ class Runner:
         self._emit("status", "Trabajando…", state=WORKING)
         all_specs = self.tool_specs()
         small = small_mode(self.p, e)
+        small_model = bool(getattr(self.p, "small", False))      # tope de preguntas: en todos los módulos
         if small and isinstance(user_text, dict) and user_text.get("chosen"):
             e.stage = SM.START
         bad_run = 0
@@ -676,6 +677,13 @@ class Runner:
                         bad_run += 1
                         continue
                     bad_run = 0
+                capped = small_model and sum(1 for x in e.log if x.get("kind") == "ask") >= SM.ASKS
+                if c.name == "ask_person" and capped:          # en todos los módulos (Flow preguntaba 6 veces)
+                    e.bad_calls += 1
+                    results.append(PV.Result(c.id, json.dumps(
+                        {"ok": False, "text": f"Ya has preguntado {SM.ASKS} veces: no preguntes más. Lo que falte, "
+                         "supón algo razonable, sigue y dilo en el resumen."}, ensure_ascii=False), True))
+                    continue
                 if c.name == "ask_person" and wait is None:
                     wait = ("ask", c)
                     continue
@@ -684,7 +692,7 @@ class Runner:
                     continue
                 if c.name == "brief":
                     qs = self._brief(c.args if isinstance(c.args, dict) else {})
-                    if small and sum(1 for x in e.log if x.get("kind") == "ask") >= SM.ASKS:
+                    if capped:
                         qs = []                     # ya ha preguntado bastante: sigue con lo que sabe
                     if qs and wait is None:
                         wait = ("brief", c)

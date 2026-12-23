@@ -80,6 +80,7 @@ class FlowErrand(unittest.TestCase):
         self.assertNotIn('"elements"', merged[0])
         self.assertFalse(any('"made"' in t for t in outs))
         self.assertIn("A3", r.host.size_label())
+        self.assertIn("297 × 420 mm", r.host.size_label())            # en mm, no los px de dentro
         self.assertTrue(r.host.preview_png(-1, 128).startswith(b"\x89PNG"))
         path = r.keep(os.path.join(self.cfg, "diseños"))
         self.assertTrue(path.startswith(FS.docs_dir(self.cfg)))

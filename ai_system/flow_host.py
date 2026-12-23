@@ -59,7 +59,8 @@ class Host(GH.Host):
             return ""
         import production as PR
         prod = PR.spec(d).get("product", "")
-        w, h = FM.page_size(d, d["pages"][0])
+        from graphics_ai_core import out_len
+        w, h = (round(out_len(d, v), 2) for v in FM.page_size(d, d["pages"][0]))   # en el documento van en px
         unit = d.get("unit", "px")
         size = f"{round(w)} × {round(h)} {unit}" if unit == "px" else f"{w:g} × {h:g} {unit}".replace(".", ",")
         return f"{prod} · {size}" if prod else size

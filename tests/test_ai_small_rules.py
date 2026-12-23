@@ -66,10 +66,10 @@ class Small(unittest.TestCase):
     setUp = LocalTests.setUp
     tearDown = getattr(LocalTests, "tearDown", unittest.TestCase.tearDown)
 
-    def run_small(self, text, script, stage=""):
+    def run_small(self, text, script, stage="", module="graphics"):
         p = PV.FakeProvider(script)
         p.small = True
-        e = ER.new_errand(text, [], "graphics", "fake", "fake-1")
+        e = ER.new_errand(text, [], module, "fake", "fake-1")
         e.stage = stage
         r = EN.make_runner(self.cfg, e, p)
         said = []
@@ -110,6 +110,18 @@ class Small(unittest.TestCase):
         for k in range(SM.ASKS):
             self.assertEqual(r.e.state, ER.ASKING)
             r.run_here("No sé, lo que veas.")
+        res = [x.text for m in r.e.messages for x in m.parts if isinstance(x, PV.Result)]
+        self.assertIn("no preguntes más", res[-1])
+
+    def test_three_questions_at_most_in_flow_too(self):
+        """En Flow no hay pasos del modelo pequeño, pero el tope de preguntas sí (catalogo-datos preguntó 6)."""
+        c = TE.call
+        script = [PV.Turn(stop=PV.TOOLS, calls=[c("ask_person", question=f"¿Pregunta {k}?")])
+                  for k in range(SM.ASKS + 1)]
+        r, p, _res, _ = self.run_small("Un catálogo con estos datos", script, module="flow")
+        for k in range(SM.ASKS):
+            self.assertEqual(r.e.state, ER.ASKING)
+            r.run_here("Lo que veas.")
         res = [x.text for m in r.e.messages for x in m.parts if isinstance(x, PV.Result)]
         self.assertIn("no preguntes más", res[-1])
 
