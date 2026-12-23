@@ -166,6 +166,8 @@ def normalize(doc: dict) -> dict:
     d["sessions"] = [x for x in (PS.clean(s) for s in d.get("sessions") or []) if x]   # sesiones de Events
     for k in ("galleries", "deliveries"):
         d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+    from realestate import plans as PL                 # planos (F5): saneados aquí también
+    d["plans"] = PL.clean(d.get("plans"))
     d["history"] = [h for h in d.get("history") or [] if isinstance(h, dict) and "t" in h][-HISTORY_MAX:]
     d["notes"] = _s(d.get("notes"), 8000)
     return d
