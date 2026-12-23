@@ -109,7 +109,7 @@ rehacer (`flow_history`), guardado automático, versiones con nombre, papelera. 
   conservadas y desfases; abrir en Events; rejilla de miniaturas (hasta `MAX_SHOWN`, con filtros de momento,
   cámara, persona, conservadas y ★) y «Pasar a un momento…». Se vuelve a leer al entrar en la sección.
 
-## 3c. Curaduría (fase 3, solo el motor)
+## 3c. Selección (fase 3, D-320)
 
 - `celebration/curation.py` (sin Qt), sobre lo que lee `celebration/photos.py`: `score` puntúa cada foto **dentro de
   su momento** (nitidez relativa —la de la cara si la hay—, ojos, ★ y conservada en Events, caras en los momentos de
@@ -118,8 +118,45 @@ rehacer (`flow_history`), guardado automático, versiones con nombre, papelera. 
   sin descartadas; `narrative` ordena los momentos como el `story` del perfil o el orden propio del proyecto.
 - Todo es propuesta: solo `doc["selection"]` ({«fuente/foto»: «in» | «out»}, `CM.set_pick`) guarda lo que decide
   el usuario y manda; `accept` pasa lo propuesto a elegido sin tocar lo ya decidido. `doc["story"]` = orden propio.
-- **Sin sección en la vista todavía**: el paso «Selección» del progreso y «Curaduría» del catálogo siguen sin
-  poderse pulsar hasta que la haya. Pruebas en `tests/test_celebration.py` (`TestCuraduria`).
+- `leave_out` deja una fuera y dice cuál entra en su lugar (la quitada no vuelve); `missing` y `elsewhere` = momentos
+  importantes sin fotos y en qué otro pueden estar; `skip_moment` = «No hubo…» (momento omitido, se recupera);
+  `doc["story_order"]` = el del perfil, por la hora o el propio (que se conserva al mirar otro).
+- **Vista** (`celebration/selection_view.py`, sección «Selección»): por momentos (propuestas y las demás), una a una
+  con el porqué, ráfagas, «Lo que falta», la historia (arrastrar un momento = «El mío»; pantalla completa) y el
+  resumen. Cada acción es un paso de Ctrl+Z. No escribe en Events ni mueve archivos: la prueba compara la carpeta de
+  la sesión byte a byte. La caché de Events se lee en un hilo y solo si ha cambiado.
+- `celebration/thumbs.py`: miniaturas en hilos, solo las que se ven (`Thumbs`, `PhotoGrid`), y la foto en grande
+  (entrega de Events, JPG de dentro del RAW o la imagen).
+- Con 10.000 fotos (caché de 45 MB, medido sin pantalla): entrar ≈1,5 s hasta ver la lista, cambiar de momento
+  ≈0,13 s de media, elegir una ≈0,13 s, 25 miniaturas leídas al entrar. Mientras se lee la caché, la ventana puede
+  pararse hasta ≈0,6 s. Pruebas en `tests/test_celebration.py` (`TestCuraduria`, `TestSeleccion`).
+
+## 3d. De la selección al álbum y a la galería (propuesta, sin hacer)
+
+**Galería: no necesita FLOW.** `collab.transport.module_share` ya hace lo que hace falta (copia con marca, enlace para
+comentar, caducidad, «Enlaces compartidos», bandeja) y PORTRAIT ya lo usa sin FLOW (`portrait/delivery.py`). Falta:
+- registrar «celebration» en `module_share.MODULES` y un `celebration/delivery.py` que saque cada elegida con su
+  acabado (Edits, Studio o Entrega de Events), en el orden de `narrative`;
+- la puerta de consentimiento: LIBRARY solo sabe quién sale en lo que está confirmado y aquí no hay caras. Con
+  `CM.publish_blockers` se sabe quién no quiere publicarse y en qué momentos está (`CPH.person_moments`): esas fotos se
+  enseñan para revisarlas antes de enviar, no se quitan solas;
+- traer lo que elija el cliente (`ratings.client`) a la selección como propuesta, nunca solo.
+
+**Álbum: usa el motor de Flow.** `flow_story.build` ya maqueta fotos en capítulos con portadilla. Falta:
+- que acepte capítulos dados (`chapters=[(nombre, fotos)]`): hoy los parte por huecos de hora y ordena por la hora del
+  archivo, sin el desfase de cada cámara ni el orden de la historia;
+- crear el `.pfflow` con las elegidas (el JPG de Entrega si existe; si no, el original), apuntarlo en `doc["albums"]`
+  y avisar cuando la selección cambie después, sin rehacer nada solo.
+
+**Decisión de David: PF-PHO + WS-CELEBRATION no trae FLOW.** La galería puede ir para todos. Para el álbum:
+- **A (recomendada)**: el álbum se crea desde CELEBRATION con el motor compartido (`docs/modelo_comercial.md` §3.4:
+  los motores no se condicionan) y se ve y se saca en PDF para el cliente desde aquí; retocarlo a mano pide FLOW. No
+  toca licencias. El PDF de imprenta respeta la puerta de la versión gratuita que ya existe.
+- **B**: añadir `environment.flow.access` a la composición de WS-CELEBRATION: FLOW entero para quien tenga el
+  complemento. Es una versión nueva del catálogo y una migración, de la sesión comercial.
+- **C**: el álbum solo para quien ya tenga FLOW; los demás ven el paso con su motivo.
+
+Orden propuesto: 1) galería, 2) álbum con capítulos dados, 3) lo que elige el cliente de vuelta a la selección.
 
 ## 4. Fases
 
@@ -127,8 +164,8 @@ rehacer (`flow_history`), guardado automático, versiones con nombre, papelera. 
 |---|---|---|
 | 1 ✓ | Gestión: registro y puerta, modelo y almacén, perfiles, panel, ficha, cronología, personas y grupos, fotos de grupo, consentimientos | 1–4 |
 | 2 ✓ | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`, enlazar con `workspaces/photo_sessions.py`); vista unificada por momento, cámara o persona; asignar fotos a momentos por la hora | 5–6 |
-| 3 (motor) | Curaduría: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
-| 4 | Álbum en Flow desde la narrativa y galerías con `flow_share` con la puerta de consentimiento; favoritas → álbum | 7–9 |
+| 3 ✓ | Selección: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
+| 4 | Galería con `module_share` y álbum con el motor de Flow desde la historia (§3d), con la puerta de consentimiento; favoritas → álbum | 7–9 |
 | 5 | Entrega: exportación de Events + ZIP + Drive + entregables en el proyecto | 10 |
 | 6 | Presentación y vídeo cronológico con lo que hay | — |
 | 7 | Productos impresos y gráficos (invitaciones, recordatorios) | — |
