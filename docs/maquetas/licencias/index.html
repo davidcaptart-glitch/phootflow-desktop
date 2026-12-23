@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PhootFlow · Licencias en la web · maquetas para aprobar</title>
+<!-- Maquetas de licencias-web (L2) para que David las apruebe. Mismo estilo que las de la cuenta aprobadas en D-261
+     (docs/maquetas/identity): colores y letra de phootflow.com; programa con los tokens de theme.py. Los precios son
+     huecos: no se inventan. Cada pantalla es un #id: index.html#precios, etc. -->
+<style>
+  :root {
+    --canvas:#050505; --base:#0A0A0A; --s1:#111111; --s2:#1A1A1A; --s3:#242424; --s4:#2E2E2E;
+    --t1:#F5F5F5; --t2:#8A8A8A; --t3:#545454; --brand:#FF0080; --brand-l:#FF66C2; --brand-d:#CC0066;
+    --ok:#22C55E; --warn:#F59E0B; --err:#EF4444; --line:rgba(255,255,255,.06); --line2:rgba(255,255,255,.10);
+    /* programa (theme.py) */
+    --p-chrome:#07090f; --p-surface:#0d1018; --p-line:#1f2534; --p-text:#d9dce6; --p-strong:#f5f6fa;
+    --p-muted:#8a90a2; --p-faint:#555b6e; --p-accent:#F50D8A; --p-violet:#7B2FF7; --p-edge:#2a3144; --p-ok:#4cc38a;
+    --p-warn:#e8b04a;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#000; font-family:'Inter','Segoe UI',system-ui,sans-serif; font-size:14px; line-height:1.5;
+         color:var(--t1); -webkit-font-smoothing:antialiased; }
+  .board { width:1280px; height:800px; position:relative; overflow:hidden; display:none; background:var(--canvas); }
+  .board:target, body.all .board { display:block; margin-bottom:24px; }
+  .tag { position:absolute; bottom:8px; right:14px; font:500 11px 'JetBrains Mono',Consolas,monospace; color:var(--t3);
+         letter-spacing:.04em; }
+  /* ---------- web: piezas comunes */
+  .top { height:60px; display:flex; align-items:center; padding:0 32px; border-bottom:1px solid var(--line); gap:10px; }
+  .top img { width:26px; height:26px; }
+  .top .brand { font-weight:500; letter-spacing:.14em; font-size:12px; }
+  .top .right { margin-left:auto; display:flex; gap:20px; color:var(--t2); font-size:13px; align-items:center; }
+  .center { display:flex; justify-content:center; align-items:flex-start; padding-top:56px; height:740px; }
+  .card { width:420px; background:var(--s1); border:1px solid var(--line); border-radius:12px; padding:32px; }
+  h1 { font-weight:300; font-size:28px; letter-spacing:-.02em; line-height:1.15; }
+  h2 { font-weight:400; font-size:20px; letter-spacing:-.01em; }
+  h3 { font-weight:500; font-size:14px; }
+  .muted { color:var(--t2); } .faint { color:var(--t3); } .small { font-size:12px; }
+  .mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt20{margin-top:20px}.mt24{margin-top:24px}.mt32{margin-top:32px}
+  label { display:block; font-size:12px; color:var(--t2); margin:16px 0 6px; }
+  .input { height:40px; border-radius:6px; background:var(--s2); border:1px solid var(--line2); padding:0 12px;
+           display:flex; align-items:center; color:var(--t1); }
+  .input.ph { color:var(--t3); } .input.err { border-color:var(--err); }
+  .input.focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(255,0,128,.15); }
+  .btn { height:40px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; padding:0 18px;
+         font-weight:500; border:1px solid var(--line2); background:var(--s2); color:var(--t1); white-space:nowrap; }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .btn.ghost { background:transparent; }
+  .btn.danger { background:transparent; border-color:rgba(239,68,68,.5); color:#ff8a8a; }
+  .btn.sm { height:32px; padding:0 12px; font-size:13px; }
+  .btn.block { display:flex; width:100%; }
+  .link { color:var(--brand-l); }
+  .row { display:flex; gap:12px; align-items:center; }
+  .sep { display:flex; align-items:center; gap:12px; color:var(--t3); font-size:12px; margin:18px 0; }
+  .sep:before,.sep:after { content:""; flex:1; height:1px; background:var(--line2); }
+  .check { display:flex; gap:10px; align-items:flex-start; font-size:13px; color:var(--t2); margin-top:16px; }
+  .box { width:16px; height:16px; border-radius:4px; border:1px solid var(--line2); background:var(--s2); flex:none; margin-top:2px; }
+  .box.on { background:var(--brand); border-color:var(--brand); }
+  .captcha { margin-top:16px; height:64px; border-radius:6px; border:1px dashed var(--line2); display:flex;
+             align-items:center; justify-content:center; color:var(--t3); font-size:12px; }
+  .note { border-radius:8px; padding:12px 14px; font-size:13px; background:var(--s2); border:1px solid var(--line2); }
+  .note.warn { background:rgba(245,158,11,.08); border-color:rgba(245,158,11,.3); color:#f8c56a; }
+  .note.err { background:rgba(239,68,68,.08); border-color:rgba(239,68,68,.3); color:#ff9a9a; }
+  .note.ok { background:rgba(34,197,94,.08); border-color:rgba(34,197,94,.3); color:#7ee2a4; }
+  .note.brand { background:rgba(255,0,128,.07); border-color:rgba(255,0,128,.3); color:var(--t1); }
+  .pill { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 8px; border-radius:11px; font-size:11px;
+          font-weight:500; background:var(--s3); color:var(--t2); }
+  .pill.ok { background:rgba(34,197,94,.12); color:#6fdc98; } .pill.warn { background:rgba(245,158,11,.12); color:#f6bd5a; }
+  .pill.brand { background:rgba(255,0,128,.14); color:var(--brand-l); }
+  .dot { width:6px; height:6px; border-radius:3px; background:currentColor; }
+  .annot { position:absolute; width:250px; font-size:12px; color:#c9b8ff; background:rgba(123,47,247,.10);
+           border:1px solid rgba(123,47,247,.35); border-radius:8px; padding:10px 12px; line-height:1.45; }
+  .annot b { color:#e2d8ff; font-weight:600; }
+  /* ---------- Mi cuenta */
+  .acc { display:flex; height:740px; }
+  .side { width:240px; border-right:1px solid var(--line); padding:24px 16px; }
+  .side .who { display:flex; gap:10px; align-items:center; padding:0 8px 20px; border-bottom:1px solid var(--line); }
+  .av { width:36px; height:36px; border-radius:18px; background:linear-gradient(135deg,#FF0080,#7B2FF7);
+        display:flex; align-items:center; justify-content:center; font-weight:600; flex:none; }
+  .nav { margin-top:16px; display:flex; flex-direction:column; gap:2px; }
+  .nav div { height:36px; display:flex; align-items:center; gap:10px; padding:0 10px; border-radius:6px; color:var(--t2); }
+  .nav div.on { background:var(--s2); color:var(--t1); }
+  .nav div.on:before { content:""; width:3px; height:16px; border-radius:2px; background:var(--brand); margin-left:-10px; margin-right:7px; }
+  .nav .lic { font-size:10px; color:var(--t3); margin-left:auto; letter-spacing:.06em; }
+  .main { flex:1; padding:32px 40px; overflow:hidden; }
+  .main .head { display:flex; align-items:flex-end; gap:16px; margin-bottom:24px; }
+  .panel { background:var(--s1); border:1px solid var(--line); border-radius:10px; }
+  .panel .ph { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; }
+  .panel .pb { padding:20px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
+  .item { display:flex; align-items:center; gap:16px; padding:14px 20px; border-top:1px solid var(--line); }
+  .item:first-child { border-top:none; }
+  .ico { width:36px; height:36px; border-radius:8px; background:var(--s2); display:flex; align-items:center;
+         justify-content:center; color:var(--t2); flex:none; }
+  .grow { flex:1; min-width:0; }
+  .switch { width:34px; height:20px; border-radius:10px; background:var(--s4); position:relative; flex:none; }
+  .switch:after { content:""; position:absolute; left:3px; top:3px; width:14px; height:14px; border-radius:7px; background:#bbb; }
+  .switch.on { background:var(--brand); } .switch.on:after { left:17px; background:#fff; }
+  /* ---------- programa */
+  .app { background:var(--p-chrome); color:var(--p-text); font-family:'Segoe UI',system-ui,sans-serif; font-size:13px; }
+  .app .menubar { height:34px; border-bottom:1px solid var(--p-line); display:flex; align-items:center; padding:0 12px;
+                  gap:18px; color:var(--p-muted); font-size:12px; }
+  .app .menubar .r { margin-left:auto; display:flex; gap:10px; align-items:center; }
+  .app .chip { height:24px; border-radius:12px; border:1px solid var(--p-edge); padding:0 10px; display:inline-flex;
+               align-items:center; gap:6px; color:#c3c7d3; font-size:12px; }
+  .app .rail { position:absolute; left:0; top:34px; bottom:0; width:56px; border-right:1px solid var(--p-line); }
+  .app .rail i { display:block; width:30px; height:30px; border-radius:8px; margin:12px auto; background:var(--p-surface);
+                 border:1px solid var(--p-line); }
+  .app .rail i.on { border-color:var(--p-accent); }
+  .app .sets { position:absolute; left:56px; top:34px; right:0; bottom:0; display:flex; }
+  .app .snav { width:230px; border-right:1px solid var(--p-line); padding:16px 10px; }
+  .app .snav .s { height:30px; border:1px solid var(--p-edge); border-radius:6px; margin-bottom:12px; color:var(--p-faint);
+                  display:flex; align-items:center; padding:0 10px; font-size:12px; }
+  .app .snav div.i { height:30px; display:flex; align-items:center; padding:0 10px; border-radius:6px; color:var(--p-muted); }
+  .app .snav div.i.on { background:var(--p-surface); color:var(--p-strong); border-left:2px solid var(--p-accent); }
+  .app .sbody { flex:1; padding:24px 32px; }
+  .app .sbody h1 { font-size:20px; font-weight:600; letter-spacing:0; color:var(--p-strong); }
+  .app .pcard { background:var(--p-surface); border:1px solid var(--p-line); border-radius:10px; padding:18px 20px; }
+  .app .pbtn { height:32px; border-radius:6px; border:1px solid var(--p-edge); padding:0 14px; display:inline-flex;
+               align-items:center; color:#c3c7d3; font-size:13px; }
+  .app .pbtn.main { border:none; color:#fff; background:linear-gradient(90deg,var(--p-accent),var(--p-violet)); }
+  .app .pmuted { color:var(--p-muted); } .app .pfaint { color:var(--p-faint); }
+  .app .helpcol { width:300px; border-left:1px solid var(--p-line); padding:24px 20px; color:var(--p-muted); font-size:12px; }
+  .app .glink { color:var(--p-muted); text-decoration:underline; text-underline-offset:3px; }
+  .modal { position:absolute; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; }
+  .dlg { width:460px; background:var(--p-surface); border:1px solid var(--p-line); border-radius:12px; padding:24px; }
+  .spin { width:28px; height:28px; border-radius:14px; border:3px solid var(--p-edge); border-top-color:var(--p-accent); }
+
+  /* ---------- licencias-web */
+  .hueco { display:inline-flex; align-items:center; justify-content:center; min-width:92px; height:34px; padding:0 10px;
+           border:1px dashed rgba(255,0,128,.45); border-radius:6px; color:var(--brand-l); font:500 12px 'JetBrains Mono',Consolas,monospace; }
+  .hueco.sm { min-width:64px; height:22px; font-size:11px; }
+  .plans { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:28px; }
+  .plan { background:var(--s1); border:1px solid var(--line); border-radius:12px; padding:22px; display:flex; flex-direction:column; min-height:430px; }
+  .plan.top1 { border-color:rgba(255,0,128,.45); box-shadow:0 0 0 1px rgba(255,0,128,.15) inset; }
+  .plan ul { list-style:none; margin-top:16px; display:flex; flex-direction:column; gap:8px; color:var(--t2); font-size:13px; }
+  .plan li:before { content:"✓"; color:var(--ok); margin-right:8px; }
+  .plan .foot { margin-top:auto; display:flex; flex-direction:column; gap:8px; }
+  .seg { display:inline-flex; border:1px solid var(--line2); border-radius:8px; padding:3px; background:var(--s1); }
+  .seg span { height:30px; padding:0 14px; display:flex; align-items:center; border-radius:6px; color:var(--t2); font-size:13px; }
+  .seg span.on { background:var(--s3); color:var(--t1); }
+  .wsrow { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-top:12px; }
+  .ws { background:var(--s1); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:12px; color:var(--t2); }
+  .ws b { display:block; color:var(--t1); font-weight:500; font-size:13px; margin-bottom:2px; }
+  .sumrow { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+  .sumrow:first-child { border-top:none; }
+  .bigok { width:56px; height:56px; border-radius:28px; background:rgba(34,197,94,.12); color:var(--ok); display:flex;
+           align-items:center; justify-content:center; font-size:26px; }
+  .disabled { opacity:.45; }
+</style>
+</head>
+<body>
+<nav style="padding:16px;color:#8a8a8a;font:13px Inter,Segoe UI,sans-serif">Láminas:
+ <a style="color:#FF66C2" href="#precios">Precios</a> · <a style="color:#FF66C2" href="#comprar">Comprar</a> · <a style="color:#FF66C2" href="#listo">Listo</a> ·
+ <a style="color:#FF66C2" href="#licencias">Licencias</a> · <a style="color:#FF66C2" href="#licencias-avisos">Avisos</a> · <a style="color:#FF66C2" href="#programa-prueba">Programa: prueba</a></nav>
+<template id="lado">
+  <div class="side">
+    <div class="who"><span class="av">A</span><div><div style="font-weight:500">Ana García</div>
+      <div class="small muted">ana@estudio.es</div></div></div>
+    <div class="nav">
+      <div data-k="perfil">Perfil</div>
+      <div data-k="licencias">Licencias <span class="lic">LICENCIAS-WEB</span></div>
+      <div data-k="dispositivos">Dispositivos</div>
+      <div data-k="seguridad">Seguridad</div>
+      <div data-k="privacidad">Privacidad y datos</div>
+    </div>
+    <div style="position:absolute;bottom:24px;left:26px" class="small muted">Cerrar sesión</div>
+  </div>
+</template>
+
+<!-- ===================================================================== 1 · Precios -->
+<section class="board" id="precios" style="height:900px">
+  <span class="tag">WEB · L1 PRECIOS · phootflow.com/precios (o cuenta.phootflow.com/precios)</span>
+  <div class="top"><img src="../identity/logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Producto</span><span>Academy</span><span class="btn sm ghost">Entrar</span></div></div>
+  <div style="padding:36px 64px 0">
+    <div class="row" style="align-items:flex-end"><div><h1>Elige tu PhootFlow</h1>
+      <p class="muted mt8">Para Windows. Pagas con tarjeta en la página segura de Stripe; cancelas cuando quieras.</p></div>
+      <div class="seg" style="margin-left:auto"><span class="on">Mensual</span><span>Anual · <span class="hueco sm">ahorro</span></span></div></div>
+    <div class="plans">
+      <div class="plan"><h3>PHOOTFLOW PHOTOGRAPHY</h3><p class="small muted mt8">Para quien hace fotos: sesiones enteras, revelado y retoque.</p>
+        <div class="row mt16"><span class="hueco">precio</span><span class="muted small">/ mes · IVA incluido</span></div>
+        <ul><li>Events, Studio y Edits</li><li>Retoque de retratos</li><li>Mejorar con IA</li></ul>
+        <div class="foot"><span class="btn primary block">Comprar</span></div></div>
+      <div class="plan"><h3>PHOOTFLOW DESIGN</h3><p class="small muted mt8">Para diseñar: carteles, redes, logotipos e ilustración.</p>
+        <div class="row mt16"><span class="hueco">precio</span><span class="muted small">/ mes · IVA incluido</span></div>
+        <ul><li>Graphics y Vector</li><li>Vectorizar con IA</li></ul>
+        <div class="foot"><span class="btn primary block">Comprar</span></div></div>
+      <div class="plan"><h3>PHOOTFLOW CREATIVE</h3><p class="small muted mt8">Diseño y maquetación: álbumes, catálogos e imprenta.</p>
+        <div class="row mt16"><span class="hueco">precio</span><span class="muted small">/ mes · IVA incluido</span></div>
+        <ul><li>Todo DESIGN</li><li>Flow (álbumes, catálogos, PDF de imprenta)</li><li>Comprobación de imprenta</li></ul>
+        <div class="foot"><span class="btn primary block">Comprar</span></div></div>
+      <div class="plan top1"><div class="row"><h3>PHOOTFLOW COMPLETE</h3><span class="pill brand" style="margin-left:auto">Todo</span></div>
+        <p class="small muted mt8">Todos los módulos y los espacios incluidos.</p>
+        <div class="row mt16"><span class="hueco">precio</span><span class="muted small">/ mes · IVA incluido</span></div>
+        <ul><li>Los 7 módulos</li><li>Espacios especializados incluidos</li></ul>
+        <div class="foot"><span class="btn primary block">Comprar</span><span class="btn block">Probar 14 días gratis</span>
+          <span class="small faint" style="text-align:center">Sin tarjeta. Una prueba por persona y por PC.</span></div></div>
+    </div>
+    <div class="row mt24"><h3>Espacios para tu oficio</h3><span class="small muted">Se añaden a un plan que ya los admite.</span></div>
+    <div class="wsrow">
+      <div class="ws"><b>Tattoo</b>con DESIGN · <span class="pill">Próximamente</span></div>
+      <div class="ws"><b>Deporte</b>con PHOTOGRAPHY · <span class="pill">Próximamente</span></div>
+      <div class="ws"><b>Bodas y eventos</b>con PHOTOGRAPHY · <span class="pill">Próximamente</span></div>
+      <div class="ws"><b>DTF</b>con DESIGN · <span class="pill">Próximamente</span></div>
+      <div class="ws"><b>Marca</b>con CREATIVE · <span class="pill">Próximamente</span></div>
+    </div>
+  </div>
+  <div class="annot" style="left:64px;bottom:28px;width:760px"><b>Precios = huecos.</b> Salen de la tabla <code>planes</code>
+    (función <code>tienda</code> · <code>precios</code>); hasta que David los ponga, la página no enseña ninguno. Los
+    espacios salen «Próximamente» mientras no sean vendibles (catálogo, <code>vendible = false</code>).</div>
+</section>
+
+<!-- ===================================================================== 2 · Comprar -->
+<section class="board" id="comprar">
+  <span class="tag">WEB · L2 COMPRAR · cuenta.phootflow.com/comprar?plan=…  (con sesión; sin ella, antes «Crear cuenta»)</span>
+  <div class="top"><img src="../identity/logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="center">
+    <div class="card" style="width:500px">
+      <p class="small muted">Paso 1 de 2 · después, el pago en Stripe</p>
+      <h1 class="mt8">PHOOTFLOW PHOTOGRAPHY</h1>
+      <div class="seg mt16"><span class="on">Mensual</span><span>Anual</span></div>
+      <div class="panel mt20"><div class="pb">
+        <div class="sumrow"><span class="muted">Precio</span><span class="hueco sm">precio / mes</span></div>
+        <div class="sumrow"><span class="muted">Para</span><span>ana@estudio.es · tu licencia personal</span></div>
+        <div class="sumrow"><span class="muted">Equipos</span><span>1 PC <span class="hueco sm">nº</span></span></div>
+        <div class="sumrow"><span class="muted">Renovación</span><span>cada mes, hasta que canceles</span></div>
+      </div></div>
+      <div class="check"><span class="box"></span><span>Quiero empezar a usarlo ya. Sé que, al empezar, <b style="color:var(--t1)">pierdo
+        el derecho a desistir</b> en 14 días.</span></div>
+      <div class="row mt24"><span class="btn ghost">Volver a precios</span>
+        <span class="btn primary disabled" style="margin-left:auto">Ir al pago seguro</span></div>
+      <p class="small faint mt16">Los impuestos se calculan con tu dirección en el siguiente paso. Si eres empresa,
+        pon allí tu NIF-IVA.</p>
+    </div>
+  </div>
+  <div class="annot" style="left:40px;top:120px;width:300px"><b>El botón no se activa sin la casilla</b> (§6.4; la
+    función también lo exige: <code>falta_desistimiento</code>). El texto exacto lo aprueba David con el asesor.</div>
+  <div class="annot" style="right:40px;top:300px;width:280px"><b>Si ya paga algo</b> (p. ej. DESIGN), no hay segundo
+    pago: «Añadir a tu suscripción» con prorrateo, y lo que ya incluye su plan sale «Ya lo tienes».</div>
+</section>
+
+<!-- ===================================================================== 3 · Listo -->
+<section class="board" id="listo">
+  <span class="tag">WEB · L3 LISTO · cuenta.phootflow.com/listo?p=…  (vuelta de Stripe)</span>
+  <div class="top"><img src="../identity/logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div style="display:flex;gap:28px;justify-content:center;padding-top:56px">
+    <div class="card" style="width:440px">
+      <p class="small faint">Mientras llega la confirmación (máx. 60 s)</p>
+      <div class="row mt16"><div class="spin" style="border-color:var(--s4);border-top-color:var(--brand)"></div>
+        <h2>Confirmando tu pago…</h2></div>
+      <p class="muted mt12">Stripe nos avisa en unos segundos. No cierres esta página.</p>
+      <div class="note warn mt24 small">Si tarda más de un minuto: «Estamos confirmando el pago; te avisamos por correo.
+        Puedes cerrar esta página.» El pago no se repite por volver a entrar.</div>
+    </div>
+    <div class="card" style="width:440px">
+      <p class="small faint">Al llegar</p>
+      <div class="bigok mt16">✓</div>
+      <h1 class="mt16">Ya tienes PHOOTFLOW PHOTOGRAPHY</h1>
+      <p class="muted mt8">Te hemos mandado la factura a ana@estudio.es.</p>
+      <span class="btn primary block mt24">Descargar PhootFlow para Windows</span>
+      <div class="panel mt20"><div class="pb small muted">
+        <b style="color:var(--t1)">Cómo entrar:</b> abre PhootFlow y pulsa «Iniciar sesión con PhootFlow». No hace
+        falta clave. ¿Ya lo tenías abierto? Se actualiza solo en unos minutos.</div></div>
+      <p class="small mt16"><span class="link">Ver mis licencias</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== 4 · Mi cuenta › Licencias -->
+<section class="board" id="licencias">
+  <span class="tag">WEB · L4 MI CUENTA · LICENCIAS (amplía la aprobada en D-261)</span>
+  <div class="top"><img src="../identity/logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="licencias"></div>
+    <div class="main">
+      <div class="head"><h1>Licencias</h1><span class="btn sm" style="margin-left:auto">Ver precios</span></div>
+      <div class="panel">
+        <div class="ph"><h3>Tu suscripción</h3><span class="small muted">renueva el <span class="hueco sm">fecha</span></span>
+          <span class="btn sm ghost" style="margin-left:auto">Facturas y tarjeta</span><span class="btn sm">Cambiar de plan</span></div>
+        <div class="item"><div class="ico" style="color:var(--brand-l)">◆</div>
+          <div class="grow"><h3>PHOOTFLOW PHOTOGRAPHY</h3><div class="small muted">Mensual · <span class="hueco sm">precio</span> ·
+            Events, Studio y Edits</div></div><span class="pill ok"><span class="dot"></span>Activa</span></div>
+        <div class="item"><div class="ico">＋</div>
+          <div class="grow"><h3>Espacio Deporte</h3><div class="small muted">Añadido a PHOTOGRAPHY · Mensual</div></div>
+          <span class="pill ok"><span class="dot"></span>Activa</span></div>
+      </div>
+      <div class="panel mt16">
+        <div class="item"><div class="ico">⏱</div>
+          <div class="grow"><h3>Prueba de PHOOTFLOW COMPLETE</h3><div class="small muted">Te quedan 9 días · hasta el 2 de
+            enero · al comprar no pierdes estos días</div></div>
+          <span class="pill warn"><span class="dot"></span>Prueba</span></div>
+        <div class="item"><div class="ico">🔑</div>
+          <div class="grow"><h3>Clave de la licencia</h3><div class="small muted">PF-••••-••••-••••-7Q2K · sirve en los PCs
+            sin cuenta · equipos en <span class="link">Dispositivos</span></div></div>
+          <span class="btn sm ghost">Ver la clave</span></div>
+      </div>
+      <div class="panel mt16"><div class="ph"><h3>Añadir una licencia que ya tengo</h3></div><div class="pb">
+        <div class="row"><div class="input ph" style="flex:1;font-family:Consolas,monospace">PF-XXXXX-XXXXX-XXXXX-XXXXX</div>
+          <span class="btn">Añadir</span></div></div></div>
+    </div></div>
+  <div class="annot" style="left:280px;top:640px;width:620px"><b>«Facturas y tarjeta»</b> abre el portal de Stripe
+    (cambiar tarjeta, descargar facturas, NIF, cancelar al final del periodo). <b>«Cambiar de plan»</b> se hace aquí,
+    nunca en el portal.</div>
+</section>
+
+<!-- ===================================================================== 5 · Licencias: avisos -->
+<section class="board" id="licencias-avisos">
+  <span class="tag">WEB · L5 MI CUENTA · LICENCIAS · cuando algo no va bien</span>
+  <div class="top"><img src="../identity/logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="licencias"></div>
+    <div class="main">
+      <div class="head"><h1>Licencias</h1></div>
+      <div class="note warn">No hemos podido cobrar la renovación. Sigues teniendo todo <b>hasta el 19 de enero</b>;
+        Stripe lo volverá a intentar. <span class="btn sm" style="margin-left:12px">Cambiar la tarjeta</span></div>
+      <div class="panel mt16">
+        <div class="item"><div class="ico" style="color:var(--brand-l)">◆</div>
+          <div class="grow"><h3>PHOOTFLOW DESIGN</h3><div class="small muted">Mensual · pago pendiente</div></div>
+          <span class="pill warn"><span class="dot"></span>Pago pendiente · hasta el 19 ene</span></div>
+        <div class="item"><div class="ico">◆</div>
+          <div class="grow"><h3>PHOOTFLOW PHOTOGRAPHY</h3><div class="small muted">Cancelada por ti · la sigues teniendo hasta
+            el 1 de febrero</div></div><span class="pill">Se acaba el 1 feb</span><span class="btn sm">Reanudar</span></div>
+        <div class="item disabled"><div class="ico">◆</div>
+          <div class="grow"><h3>PHOOTFLOW CREATIVE</h3><div class="small muted">Terminada el 3 de enero · reembolsada</div></div>
+          <span class="pill">Terminada</span></div>
+        <div class="item"><div class="ico">⏸</div>
+          <div class="grow"><h3>Espacio Marca</h3><div class="small muted">En pausa mientras se revisa un pago con tu banco</div></div>
+          <span class="pill warn"><span class="dot"></span>En revisión</span><span class="link small">Ayuda</span></div>
+      </div>
+      <p class="small faint mt16">Al terminar una licencia, tus archivos no se tocan: PhootFlow los abre igual y te pide
+        renovar para editar con ese módulo.</p>
+    </div></div>
+  <div class="annot" style="left:280px;top:660px;width:620px"><b>Estados</b> = los de <code>contrataciones</code>:
+    impagada (14 días de gracia, §11 n.º 5), cancelar al final, terminada (reembolso total, §11 n.º 6) y suspendida
+    (disputa).</div>
+</section>
+
+<!-- ===================================================================== 6 · Programa: la prueba -->
+<section class="board app" id="programa-prueba">
+  <span class="tag">PROGRAMA · L6 LA PRUEBA AL ENTRAR SIN LICENCIA (propuesta)</span>
+  <div class="menubar"><span>Archivo</span><span>Ver</span><span>Espacios</span><span>Ayuda</span>
+    <div class="r"><span class="chip">Híbrido</span><span class="chip">Espacio ▾</span></div></div>
+  <div class="rail"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="modal" style="left:56px;top:34px"><div class="dlg" style="width:500px">
+    <div style="color:var(--p-strong);font-weight:600;font-size:16px">Empieza tu prueba de 14 días</div>
+    <p class="pmuted mt12">Has entrado como <b style="color:var(--p-text)">ana@estudio.es</b> y aún no tienes licencia.
+      Prueba PHOOTFLOW COMPLETE entero, gratis y sin tarjeta.</p>
+    <p class="pfaint mt12" style="font-size:12px">Una prueba por persona y por PC. Al acabar, tus archivos siguen aquí.</p>
+    <div class="row mt20"><span class="pbtn main">Empezar la prueba</span><span class="pbtn">Ver precios</span>
+      <span class="pbtn" style="margin-left:auto">Tengo una clave</span></div>
+    <div class="pcard mt20" style="border-color:rgba(232,176,74,.35);padding:12px 14px">
+      <div style="color:var(--p-warn);font-size:12px">Si no se puede: «Este PC ya usó su prueba» o «Tu cuenta ya
+        usó su prueba» · con «Ver precios».</div></div>
+  </div></div>
+</section>
+
+<script>
+  // rellena la barra lateral de Mi cuenta y marca la sección
+  const t = document.getElementById("lado");
+  for (const slot of document.querySelectorAll(".slot")) {
+    const n = t.content.firstElementChild.cloneNode(true);
+    n.style.position = "relative";
+    for (const d of n.querySelectorAll("[data-k]")) if (d.dataset.k === slot.dataset.on) d.classList.add("on");
+    slot.replaceWith(n);
+  }
+  if (!location.hash) document.body.classList.add("all");
+</script>
+</body>
+</html>
