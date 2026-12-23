@@ -274,6 +274,52 @@ class FinalTest(Base):
             self.assertIn("{cliente}", spec["file"])
 
 
+class CompCardTest(Base):
+    def test_design_of_graphics_with_only_what_is_known(self):
+        import graphics_engine as G
+        import portrait.compcard as CC
+        with self.assertRaises(DV.NotAllowed) as c:
+            CC.create(self.cfg, self.doc, self.rows())
+        self.assertIn("Casting", str(c.exception))
+        RM.set_consent(self.doc, {"casting": True})
+        CC.set_data(self.doc, height="1,75", eyes="Verdes", nothing="x")
+        e = CC.create(self.cfg, self.doc, self.rows(), faces=lambda _a: (100, 100, 200, 260))
+        d = G.load(e["design"])
+        self.assertEqual((len(d["pages"]), round(d["w"] / d["h"], 2)), (2, 0.70))
+        els = [x for pg in d["pages"] for x in pg["elements"]]
+        texts = [x["text"] for x in els if x["type"] == "text"]
+        self.assertIn("Altura 1,75  ·  Ojos Verdes", texts)
+        self.assertEqual(texts.count("Ana Pérez"), 2)
+        self.assertEqual(len(texts), 3)                               # sin contacto escrito, sin hueco de muestra
+        self.assertNotIn("ana@example.com", " ".join(texts))          # su correo no se publica solo
+        paths = [x["path"] for x in els if x["type"] == "image"]
+        self.assertEqual(len(paths), 2)                               # dos fotos elegidas: sin huecos vacíos
+        self.assertTrue(all(os.path.isfile(p) and p != self.a for p in paths))
+        pdf, _n = CC.export_pdf(self.doc, e)
+        with open(pdf, "rb") as f:
+            self.assertEqual(f.read(4), b"%PDF")
+        self.assertEqual(CC.export_pdf(self.doc, e)[0], pdf)          # rehacer sustituye el suyo
+        self.assertEqual(sum(f["path"] == pdf for f in e["files"]), 1)
+        e2 = CC.create(self.cfg, self.doc, self.rows(), faces=lambda _a: None)
+        self.assertNotEqual(e["design"], e2["design"])                # la anterior sigue como estaba
+        self.assertFalse({f["path"] for f in e["files"]} & {f["path"] for f in e2["files"]})
+        RM.set_consent(self.doc, {"casting": False})
+        with self.assertRaises(DV.NotAllowed):
+            CC.export_pdf(self.doc, e)
+        import portrait.store as RS
+        RS.STORE.save(self.cfg, self.doc)
+        self.assertNotIn("comp", RS.duplicate(self.cfg, self.doc))
+
+    def test_never_in_a_sensitive_session(self):
+        import graphics_engine as G
+        import portrait.compcard as CC
+        RM.set_consent(self.doc, {"casting": True})
+        self.doc["privacy"]["sensitive"] = True
+        with self.assertRaises(DV.NotAllowed):
+            CC.create(self.cfg, self.doc, self.rows())
+        self.assertEqual(G.list_designs(G.designs_dir(self.cfg)), [])
+
+
 class DeliveryViewTest(Base):
     def setUp(self):
         super().setUp()
@@ -354,6 +400,21 @@ class DeliveryViewTest(Base):
         self.v.send_gallery()
         self.assertEqual(self.shared(), set())
         self.assertIn("No hay enlace abierto", self.v.d_sens.text())
+
+    def test_comp_card_only_where_it_makes_sense(self):
+        v = self.v
+        self.assertTrue(v.d_comp.isHidden())                          # retrato corporativo: no estorba
+        v._set_type("actor_model")
+        v._d_state()
+        self.assertFalse(v.d_comp.isHidden())
+        self.assertFalse(v.d_comp_make.isEnabled())
+        v._set_consent("casting", True)
+        v._d_state()
+        v.set_comp_data(height="1,75")
+        self.assertTrue(v.make_comp_card())
+        self.assertFalse(v.d_comp_pdf.isHidden())
+        self.assertTrue(os.path.isfile(v.comp_card_pdf()))
+        self.assertTrue(v.d_open.isHidden())                          # la comp card no cuenta como entrega de fotos
 
     def test_failed_access_removal_is_said(self):
         self.v.send_gallery()

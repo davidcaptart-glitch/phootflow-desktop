@@ -21,6 +21,7 @@ def _clean_copy(d: dict) -> None:
     planificación (shot list, vestuario, fondos, luz, referencias) sí pasa: es lo que se quiere reutilizar."""
     d["sessions"] = []
     d["galleries"], d["deliveries"] = [], []
+    d.pop("comp", None)                       # las medidas son de esa persona
     d["status"] = "planned"
     d["client"] = {k: "" for k in d["client"]}
     d["privacy"] = RM.normalize({"privacy": {"sensitive": d["privacy"]["sensitive"]}})["privacy"]

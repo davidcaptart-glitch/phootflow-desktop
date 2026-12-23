@@ -11,9 +11,11 @@ import re
 
 from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+                               QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QWidget)
 
+import portrait.compcard as CC
 import portrait.delivery as DV
 import portrait.model as RM
 import portrait.selection as SEL
@@ -97,6 +99,21 @@ class DeliveryMixin:
         self.d_unshare.clicked.connect(lambda: self.close_share("delivery"))
         fin.add(_row(self.d_make, self.d_up, self.d_open, self.d_unshare))
         fin.lay.addStretch(1)
+
+        self.d_comp = page.card("Comp card")
+        self.d_comp.add(VK.note("Una tarjeta A5 de dos caras: portada con su nombre y, detrás, cuatro fotos, medidas y "
+                                "contacto. Es un diseño de Graphics: lo cambias allí como quieras.", "muted"))
+        self.d_comp_note = self.d_comp.add(VK.note("", "muted"))
+        self.d_comp_data = VK.button("Medidas y contacto…", "ghost", "pencil")
+        self.d_comp_data.clicked.connect(self._d_comp_dialog)
+        self.d_comp_make = VK.button("Crear la comp card", "ghost", "plus",
+                                     "Con las cinco primeras fotos: antes las que eligió el cliente y las mejor valoradas")
+        self.d_comp_make.clicked.connect(lambda: self.make_comp_card())
+        self.d_comp_open = VK.button("Abrir en GRAPHICS", "ghost", "graphics")
+        self.d_comp_open.clicked.connect(self.open_comp_card)
+        self.d_comp_pdf = VK.button("PDF para imprenta", "ghost", "export", "Con sangrado y marcas de corte")
+        self.d_comp_pdf.clicked.connect(lambda: self.comp_card_pdf())
+        self.d_comp.add(_row(self.d_comp_data, self.d_comp_make, self.d_comp_open, self.d_comp_pdf))
 
         ans = page.card("Lo que contesta el cliente")
         self.d_ans_note = ans.add(VK.note("", "muted"))
@@ -236,6 +253,21 @@ class DeliveryMixin:
         self.d_up.setText("Actualizar la entrega compartida…" if up else "Compartir la entrega…")
         self.d_unshare.setVisible(up is not None)
         self._d_buttons()
+        # comp card
+        self.d_comp.setVisible(bool(d) and CC.offered(d, self.profiles.get(d["type"])))
+        if d:
+            ok, why = CC.state(d)
+            card = CC.last(d)
+            info = [t for k, t in CC.FIELDS.items() if CC.data(d)[k]]
+            self.d_comp_note.setText(why if not ok else
+                                     ("Hecha: está en Graphics. " if card else "") +
+                                     (f"Lleva {', '.join(info).lower()}." if info else
+                                      "Sin medidas todavía: lo que no escribas no sale."))
+            self.d_comp_make.setEnabled(ok and n > 0)
+            self.d_comp_make.setText("Crear otra" if card else "Crear la comp card")
+            self.d_comp_open.setVisible(card is not None)
+            self.d_comp_pdf.setVisible(card is not None)
+            self.d_comp_pdf.setEnabled(ok)
         # respuestas
         self._d_answers = DV.answers(self.cfg, d) if d else []
         self.d_ans.clear()
@@ -257,7 +289,8 @@ class DeliveryMixin:
         self._d_answer_buttons()
 
     def _d_last(self) -> dict | None:
-        return next((e for e in reversed(self.doc["deliveries"]) if e["files"]), None) if self.doc else None
+        return next((e for e in reversed(self.doc["deliveries"]) if e["files"] and not e.get("design")), None) \
+            if self.doc else None
 
     def _d_buttons(self) -> None:
         on = bool(self._d_shown) and any(cb.isChecked() for cb, _ in self.d_checks.values())
@@ -504,6 +537,74 @@ class DeliveryMixin:
                 (self._warn if out["errors"] else self._info)("\n".join(msg))
         return self._d_job(lambda pr, ca: DV.export(doc, rows, profs, pr, ca), "export", len(rows) * len(profs), done,
                            wait, "Preparando la entrega…")
+
+    # ------------------------------------------------------------------ comp card
+    def _d_comp_dialog(self) -> None:
+        info = CC.data(self.doc)
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Comp card")
+        f = QFormLayout(dlg)
+        f.addRow(VK.note("Lo que dejes vacío no sale.", "muted"))
+        edits = {}
+        for k, t in {"name": "Nombre", **CC.FIELDS, "contact": "Contacto"}.items():
+            edits[k] = QLineEdit(info[k])
+            f.addRow(t, edits[k])
+        edits["contact"].setPlaceholderText("Agencia, correo o web que quieras que se vea")
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        f.addRow(bb)
+        if dlg.exec() == QDialog.Accepted:
+            self.set_comp_data(**{k: e.text() for k, e in edits.items()})
+
+    def set_comp_data(self, **values) -> None:
+        CC.set_data(self.doc, **values)
+        self._changed("Datos de la comp card")
+        self._d_state()
+
+    def make_comp_card(self, wait: bool = False) -> bool:
+        if not self.doc or not self._d_shown:
+            return False
+        doc, rows = self.doc, list(self._d_shown)
+
+        def done(out):
+            if out.get("stop"):
+                self._warn(out["stop"])
+                return
+            self._changed("Crear la comp card")
+            self.save_now()
+            self._d_state()
+            self._refresh_privacy()
+            self._info(f"Comp card creada con {len(out['files'])} fotos. Ábrela en Graphics para darle el último toque.")
+        return self._d_job(lambda pr, ca: CC.create(self.cfg, doc, rows, pr, ca), "comp", CC.PHOTOS, done, wait,
+                           "Preparando la comp card…")
+
+    def open_comp_card(self) -> None:
+        e = CC.last(self.doc) if self.doc else None
+        if e is None:
+            return
+        if not os.path.isfile(e["design"]):
+            self._warn("El diseño ya no está en Graphics: crea la comp card otra vez.")
+        elif self.host is not None and hasattr(self.host, "open_from_flow"):
+            self.save_now()
+            self.host.open_from_flow("graphics", e["design"])
+
+    def comp_card_pdf(self) -> str:
+        """El PDF se escribe aquí mismo (Qt pinta en el hilo de la ventana)."""
+        e = CC.last(self.doc) if self.doc else None
+        if e is None:
+            return ""
+        try:
+            path, notes = CC.export_pdf(self.doc, e)
+        except (DV.NotAllowed, OSError, ValueError) as x:
+            self._warn(str(x))
+            return ""
+        self._changed("Comp card en PDF")
+        self.save_now()
+        self._d_library([e["files"][-1]])
+        self._refresh_privacy()
+        self._info("\n".join([f"PDF guardado: {path}", *notes]))
+        return path
 
     def _d_library(self, files: list[dict]) -> None:
         """LIBRARY sabe de dónde sale cada archivo; lo de una sesión sensible no se le cuenta."""

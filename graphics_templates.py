@@ -495,6 +495,33 @@ def poster_expo(d):
               W * 0.86, H * 0.06, color="#05070F", align="left", upper=True, spacing=1.5)]
 
 
+def comp_card(d):
+    """Portada de una comp card de actor o modelo: una foto y el nombre. `cc` = para qué es cada hueco (lo rellena
+    `portrait.compcard`)."""
+    W, H = d["w"], d["h"]
+    d["bg"] = "#FFFFFF"
+    return [P(d, 0, 0, W, H * 0.86, cc="photo0"),
+            T(d, "NOMBRE APELLIDO", "title", W * 0.08, H * 0.885, W * 0.84, H * 0.075, color="#111111",
+              font="Bahnschrift Light", bold=False, upper=True, spacing=6.0, size=fs(d, 0.075), cc="name")]
+
+
+def comp_card_back(d):
+    """Dorso de la comp card: cuatro fotos, medidas y contacto."""
+    W, H = d["w"], d["h"]
+    d["bg"] = "#FFFFFF"
+    m, g = W * 0.07, W * 0.025
+    w, h = (W - 2 * m - g) / 2, H * 0.355
+    els = [P(d, m + (i % 2) * (w + g), m + (i // 2) * (h + g), w, h, cc=f"photo{i + 1}") for i in range(4)]
+    y = m + 2 * h + g + H * 0.03
+    return els + [
+        T(d, "NOMBRE APELLIDO", "subtitle", m, y, W - 2 * m, H * 0.04, color="#111111", font="Bahnschrift Light",
+          bold=False, upper=True, spacing=4.0, align="left", size=fs(d, 0.045), cc="name"),
+        T(d, "Altura 175 · Pecho 88 · Cintura 64 · Cadera 92 · Calzado 39", "body", m, y + H * 0.045, W - 2 * m,
+          H * 0.055, color="#444444", align="left", size=fs(d, 0.03), cc="data"),
+        T(d, "tuagencia.com", "body", m, y + H * 0.105, W - 2 * m, H * 0.035, color="#444444", align="left",
+          size=fs(d, 0.03), cc="contact")]
+
+
 def flyer_evento(d):
     W, H = d["w"], d["h"]
     d["bg"] = "#FFFFFF"
@@ -683,6 +710,7 @@ NEW = {
     "Oferta": (oferta, "Instagram cuadrado", "Redes sociales"),
     "Galería de 6 fotos": (galeria_grid, "Instagram vertical 4:5", "Redes sociales"),
     "Póster de exposición": (poster_expo, "Póster A3", "Impresión"),
+    "Comp card": (comp_card, "A5 (flyer)", "Impresión"),
     "Flyer de puertas abiertas": (flyer_evento, "A5 (flyer)", "Impresión"),
     "Polaroid": (polaroid, "10 × 15 cm", "Copias de foto"),
     "Foto con pie": (marco_pie, "13 × 18 cm", "Copias de foto"),
@@ -700,6 +728,7 @@ GROUPS = ["Bodas", "Comunión y bautizo", "Cumpleaños y fiestas", "Deporte", "P
 
 
 def register():
+    G.BACKS["Comp card"] = comp_card_back
     G.TEMPLATE_GROUP.update(OLD_GROUPS)
     for name, (fn, size, group) in NEW.items():
         G.TEMPLATES[name] = fn
