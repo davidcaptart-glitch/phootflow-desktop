@@ -322,7 +322,8 @@ class Vista(Tmp):
         v = self.v
         self.assertEqual(v.frame.keys()[0], "panel")
         self.assertFalse(v.frame.is_locked("classify"))
-        for k in ("finder", "galleries", "sales"):
+        self.assertFalse(v.frame.is_locked("finder"))
+        for k in ("galleries", "sales"):
             self.assertTrue(v.frame.is_locked(k), k)
         self.assertEqual(v.styleSheet(), "")
         self.assertFalse([w for w in v.findChildren(QWidget) if w.objectName().startswith("sp")])

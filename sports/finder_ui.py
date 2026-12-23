@@ -1,0 +1,739 @@
+"""SPORTS STUDIO: «Buscar fotos» (maqueta aprobada D-317, SportsBuscar). Las fotos de un deportista en todos los
+partidos del club, sobre `sports.finder` y el kit común (`workspaces.view_kit`); colores solo de `theme`.
+
+- Izquierda: deportistas (nombre o dorsal, equipo), con sus fotos confirmadas y las que esperan (en ámbar) y la frase
+  de su permiso. Arriba, el club: el abierto, otro guardado o «Todos los clubes» en **solo lectura** (cada uno sigue
+  en su `.pfsports`; nada se mezcla y no se puede confirmar ni copiar).
+- Derecha: su ficha (dorsal, menor, frase de `finder.consent_phrase`) y las fotos agrupadas por partido, categoría o
+  equipo (`finder.group_hits`); Todas · Confirmadas · Por confirmar, «Añadir las de su equipo», temporada.
+  Una sugerida se confirma o rechaza en la miniatura; clic derecho = «Esta foto es de…».
+- «Por confirmar»: de una en una («¿Es X?», el motivo de la propuesta, Sí · No · Es otra persona · Saltar; deshacer).
+  Dónde estaba el dorsal depende del lector, que aún no está: «Próximamente».
+- «Copiar sus fotos…»: `finder.export_plan` antes de copiar (cuántas se copian, cuáles faltan por exportar en
+  EVENTS, las por confirmar no van) y carpetas club / categoría / deportista / partido a elegir. Sin permiso de
+  imagen, el aviso con lo que dice `can_export` y nada se copia.
+"""
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+
+import icons as I
+import sports.assign as SA
+import sports.finder as F
+import sports.model as SM
+import theme as T
+from sports.store import STORE
+from workspaces import view_kit as VK
+
+ALL_CLUBS = "*"
+TILE_W, TILE_H = 196, 132
+FILTERS = (("all", "Todas"), ("confirmed", "Confirmadas"), ("suggested", "Por confirmar"))
+
+
+def _why(h: F.Hit) -> str:
+    """Por qué se propone: «Dorsal 9 · 68 %», «Equipación», «Por su equipo»…"""
+    if h.via_team:
+        return "Por su equipo"
+    a = next((x for x in h.assigns if x["state"] == h.state), h.assigns[0] if h.assigns else None)
+    if a is None:
+        return ""
+    src = a["note"] or SA.SOURCES.get(a["source"], "")
+    return src + (f" · {round(a['score'] * 100)} %" if a["source"] != "manual" and a["score"] else "")
+
+
+class Tile(QFrame):
+    """Una foto: miniatura, estado debajo y, si es sugerida, ✓ y ✗ encima."""
+    decided = Signal(object, str)
+    menu = Signal(object, object)
+    opened = Signal(object)
+
+    def __init__(self, hit: F.Hit, read_only: bool):
+        super().__init__()
+        self.hit = hit
+        self.setFixedSize(TILE_W, TILE_H + 22)
+        self.setCursor(Qt.PointingHandCursor)
+        pm = QPixmap(hit.thumb())
+        self.pm = pm.scaled(TILE_W, TILE_H, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation) \
+            if not pm.isNull() else QPixmap()
+        if hit.state == "suggested" and not hit.via_team and not read_only:
+            for i, (icon, state, tip) in enumerate((("check", "confirmed", "Sí, es"), ("x", "rejected", "No es"))):
+                b = QToolButton(self)
+                b.setObjectName("approve" if state == "confirmed" else "reject")
+                b.setIcon(I.icon(icon, 14))
+                b.setToolTip(tip)
+                b.setGeometry(TILE_W - 58 + i * 28, TILE_H - 30, 24, 24)
+                b.clicked.connect(lambda _c=False, s=state: self.decided.emit(self.hit, s))
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(1, 1, TILE_W - 2, TILE_H - 2)
+        p.fillRect(r, QColor(T.SURFACE))
+        if not self.pm.isNull():
+            p.drawPixmap(0, 0, self.pm, (self.pm.width() - TILE_W) // 2, (self.pm.height() - TILE_H) // 2,
+                         TILE_W, TILE_H)
+        h = self.hit
+        if h.state == "suggested" and not h.via_team:
+            pen = QPen(QColor(T.WARN), 2, Qt.DashLine)
+            p.setPen(pen)
+            p.drawRect(r)
+        f = QFont(self.font())
+        f.setPointSizeF(max(7.5, f.pointSizeF() - 1))
+        p.setFont(f)
+        y = TILE_H + 15
+        if h.via_team:
+            col, txt = T.MUTED, "Por su equipo"
+        elif h.state == "confirmed":
+            col, txt = T.OK, "✓ Confirmada"
+        else:
+            col, txt = T.WARN, _why(h)
+        p.setPen(QColor(col))
+        p.drawText(2, y, txt)
+        p.setPen(QColor(T.FAINT))
+        p.drawText(QRectF(0, TILE_H + 3, TILE_W - 2, 16), Qt.AlignRight | Qt.AlignVCenter,
+                   os.path.splitext(h.photo)[0])
+
+    def mouseDoubleClickEvent(self, _e):
+        self.opened.emit(self.hit)
+
+    def contextMenuEvent(self, e):
+        self.menu.emit(self.hit, e.globalPos())
+
+
+class FinderPage(QWidget):
+    """La sección «Buscar fotos» de `SportsView` (`view.doc`, `view.cfg`, `view._changed`)."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.club_id = ""            # "" = el abierto; ALL_CLUBS = todos (solo lectura); o el id de otro
+        self._clubs: list = []
+        self.athlete = ""
+        self.hits: list = []
+        self._queue: list = []
+        self._last: tuple | None = None
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        h.addWidget(self._left())
+        self.stack = QStackedWidget()
+        h.addWidget(self.stack, 1)
+        self.page = VK.Page("Buscar fotos", "Las fotos de un deportista en todos los partidos del club, juntas.")
+        self.stack.addWidget(self.page)
+        self._build_main()
+        self.review = self._build_review()
+        self.stack.addWidget(self.review)
+
+    # ------------------------------------------------------------------ izquierda
+    def _left(self) -> QWidget:
+        w = QFrame()
+        w.setObjectName("sidebar")
+        w.setFixedWidth(270)
+        v = QVBoxLayout(w)
+        v.setContentsMargins(12, 16, 12, 12)
+        v.setSpacing(8)
+        self.c_club = QComboBox()
+        self.c_club.setToolTip("Otro club guardado, o todos juntos en solo lectura: cada club sigue en su archivo.")
+        self.c_club.activated.connect(lambda _i: self.set_club(self.c_club.currentData()))
+        v.addWidget(self.c_club)
+        self.q = QLineEdit()
+        self.q.setPlaceholderText("Nombre o dorsal")
+        self.q.textChanged.connect(lambda _t: self.fill_athletes())
+        v.addWidget(self.q)
+        self.c_team = QComboBox()
+        self.c_team.currentIndexChanged.connect(lambda _i: self.fill_athletes())
+        v.addWidget(self.c_team)
+        self.list = QListWidget()
+        self.list.setObjectName("list")
+        self.list.setIconSize(QSize(30, 30))
+        self.list.currentItemChanged.connect(lambda it, _p: self.show_athlete(it.data(Qt.UserRole) if it else ""))
+        v.addWidget(self.list, 1)
+        v.addWidget(VK.note("El número en ámbar son las fotos por confirmar.", "faint"))
+        return w
+
+    def docs(self) -> list[dict]:
+        """Los clubes que se ven: el abierto, otro (leído de su archivo) o todos."""
+        cur = self.view.doc
+        if self.club_id == "":
+            return [cur] if cur else []
+        self._clubs = F.clubs(self.view.cfg, cur)
+        return [d for d in self._clubs if self.club_id == ALL_CLUBS or d["id"] == self.club_id]
+
+    @property
+    def read_only(self) -> bool:
+        return self.club_id != "" and not (self.view.doc and self.club_id == self.view.doc["id"])
+
+    def refresh(self) -> None:
+        """Al entrar en la sección o cambiar el club abierto."""
+        cur = self.view.doc
+        self.c_club.blockSignals(True)
+        self.c_club.clear()
+        self.c_club.addItem(cur["name"] if cur else "—", "")
+        for p in STORE.list_projects(self.view.cfg):
+            if not cur or p["id"] != cur["id"]:
+                self.c_club.addItem(f"{p['name']} · solo lectura", p["id"])
+        self.c_club.addItem("Todos los clubes · solo lectura", ALL_CLUBS)
+        self.c_club.setCurrentIndex(max(0, self.c_club.findData(self.club_id)))
+        self.c_club.blockSignals(False)
+        self.c_team.blockSignals(True)
+        self.c_team.clear()
+        self.c_team.addItem("Todos los equipos", "")
+        for d in self.docs():
+            for t in d["teams"]:
+                self.c_team.addItem(t["name"] if len(self.docs()) == 1 else f"{t['name']} · {d['name']}",
+                                    f"{d['id']}/{t['id']}")
+        self.c_team.blockSignals(False)
+        self.fill_athletes()
+
+    def set_club(self, club_id: str) -> None:
+        self.club_id = club_id or ""
+        self.athlete = ""
+        self.refresh()
+
+    def fill_athletes(self) -> None:
+        self.list.blockSignals(True)
+        self.list.clear()
+        team = self.c_team.currentData() or ""
+        keep = None
+        for d in self.docs():
+            counts = F.counts_by_athlete(d)
+            for a in SM.find_athletes(d, self.q.text(), team.split("/")[1] if team.startswith(d["id"] + "/")
+                                      else None):
+                if team and not team.startswith(d["id"] + "/") or not a["active"]:
+                    continue
+                c = counts.get(a["id"], {"confirmed": 0, "suggested": 0})
+                teams = ", ".join(t["name"] for t in (SM.item(d, "teams", x) for x in a["teams"]) if t)
+                line2 = f"{teams} · {c['confirmed']} fotos" + (f" +{c['suggested']}" if c["suggested"] else "")
+                if len(self.docs()) > 1:
+                    line2 += f" · {d['name']}"
+                it = QListWidgetItem(f"{a['name']}\n{line2}\n● {SM.CONSENT_TEXT[SM.consent_state(a)]}")
+                it.setData(Qt.UserRole, f"{d['id']}/{a['id']}")
+                it.setIcon(self._badge(a["number"] or "·"))
+                st = SM.consent_state(a)
+                it.setForeground(QColor(T.TEXT if st == "ok" else T.TEXT_SOFT))
+                it.setToolTip(F.consent_phrase(a))
+                self.list.addItem(it)
+                if it.data(Qt.UserRole) == self.athlete:
+                    keep = it
+        self.list.blockSignals(False)
+        if keep is not None:
+            self.list.setCurrentItem(keep)
+        else:
+            self.show_athlete("")
+
+    @staticmethod
+    def _badge(text: str):
+        pm = QPixmap(30, 30)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setBrush(QColor(T.DANGER))
+        p.setPen(Qt.NoPen)
+        p.drawRoundedRect(0, 0, 30, 30, 6, 6)
+        p.setPen(QColor(T.WHITE))
+        f = p.font()
+        f.setBold(True)
+        p.setFont(f)
+        p.drawText(pm.rect(), Qt.AlignCenter, str(text)[:3])
+        p.end()
+        return QIcon(pm)
+
+    # ------------------------------------------------------------------ derecha
+    def _build_main(self) -> None:
+        pg = self.page
+        self.b_copy = pg.primary("Copiar sus fotos…", "export")
+        self.b_copy.clicked.connect(self.copy_dialog)
+        self.banner = QFrame()
+        self.banner.setObjectName("banner")
+        bl = QVBoxLayout(self.banner)
+        self.ban_title = QLabel()
+        self.ban_title.setObjectName("cardTitle")
+        self.ban_text = VK.note("", "muted")
+        brow = QHBoxLayout()
+        self.b_sign = VK.button("Poner quién firma…", "ghost")
+        self.b_sign.clicked.connect(self.set_signer)
+        b_priv = VK.button("Ver en Privacidad", "ghost")
+        b_priv.clicked.connect(lambda: self.view.show_section("privacy"))
+        brow.addWidget(self.b_sign)
+        brow.addWidget(b_priv)
+        brow.addStretch(1)
+        bl.addWidget(self.ban_title)
+        bl.addWidget(self.ban_text)
+        bl.addLayout(brow)
+        pg.add(self.banner)
+        bar = QHBoxLayout()
+        self.chips = {}
+        for k, t in FILTERS:
+            b = QPushButton(t)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            b.clicked.connect(lambda _c=False, key=k: self._filter(key))
+            bar.addWidget(b)
+            self.chips[k] = b
+        self.chips["all"].setChecked(True)
+        bar.addStretch(1)
+        self.c_with_team = QCheckBox("Añadir las de su equipo")
+        self.c_with_team.setToolTip("Las fotos confirmadas de su equipo en esos partidos, para encontrar las que "
+                                    "faltan. No se copian hasta que las marques.")
+        self.c_with_team.toggled.connect(lambda _v: self.load_hits())
+        bar.addWidget(self.c_with_team)
+        self.c_group = QComboBox()
+        for k, v in F.GROUP_BY.items():
+            self.c_group.addItem(f"Agrupar por: {v.lower()}", k)
+        self.c_group.currentIndexChanged.connect(lambda _i: self.draw())
+        bar.addWidget(self.c_group)
+        self.c_season = QComboBox()
+        self.c_season.setMinimumWidth(170)
+        self.c_season.currentIndexChanged.connect(lambda _i: self.load_hits())
+        bar.addWidget(self.c_season)
+        self.bar = QWidget()
+        self.bar.setLayout(bar)
+        pg.add(self.bar)
+        self.team_note = VK.note("", "muted")
+        pg.add(self.team_note)
+        self.grid_host = QWidget()
+        self.grid = QVBoxLayout(self.grid_host)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(10)
+        pg.add(self.grid_host)
+        self.done_note = VK.note("", "muted")
+        pg.add(self.done_note)
+        self.empty = self._empty_state()
+        pg.add(self.empty)
+
+    def _empty_state(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(VK.note("TRES MOMENTOS · no se ven a la vez", "faint"))
+        row = QHBoxLayout()
+        for title, text, btns in (
+                ("Elige a un deportista", "Verás sus fotos de todos los partidos del club, juntas.", ()),
+                ("Aún no hay fotos suyas", "Clasifica un partido o márcalas a mano: «Esta foto es de…».",
+                 (("Ir a Clasificar", lambda: self.view.show_section("classify")),
+                  ("Ver las de su equipo", lambda: self.c_with_team.setChecked(True)))),
+                ("Falta una carpeta", "No se encuentra la carpeta de un partido. Lo demás se sigue viendo.",
+                 (("Ir a Eventos", lambda: self.view.show_section("events")),))):
+            c = VK.Card(title)
+            c.add(VK.note(text, "muted"))
+            for t, fn in btns:
+                b = VK.button(t, "ghost")
+                b.clicked.connect(fn)
+                c.add(b)
+            row.addWidget(c, 1)
+        v.addLayout(row)
+        c = VK.Card("De dónde salen las propuestas")
+        for t in ("✓ A mano · lo que tú marcas manda siempre",
+                  "✓ Color de la equipación · dice el equipo, no la persona",
+                  "✓ Número del dorsal · propone a la persona; el lector aún no está en el programa "
+                  "(Próximamente)"):
+            c.add(VK.note(t, "muted"))
+        self.faces_note = VK.note("", "faint")
+        c.add(self.faces_note)
+        v.addWidget(c)
+        return w
+
+    # ---- datos
+    def _doc_of(self, key: str) -> tuple[dict | None, dict | None]:
+        if not key or "/" not in key:
+            return None, None
+        cid, aid = key.split("/", 1)
+        d = next((x for x in self.docs() if x["id"] == cid), None)
+        return d, (SM.item(d, "athletes", aid) if d else None)
+
+    def show_athlete(self, key: str) -> None:
+        self.athlete = key or ""
+        d, a = self._doc_of(self.athlete)
+        self.c_season.blockSignals(True)
+        self.c_season.clear()
+        self.c_season.addItem("Todas las temporadas", "")
+        for s in (d["seasons"] if d else []):
+            self.c_season.addItem(s["name"], s["id"])
+        self.c_season.blockSignals(False)
+        self.load_hits()
+
+    def load_hits(self) -> None:
+        d, a = self._doc_of(self.athlete)
+        self.hits = F.find(d, athlete=a["id"], season=self.c_season.currentData() or "",
+                           with_team=self.c_with_team.isChecked()) if a else []
+        self.draw()
+
+    def _filter(self, key: str) -> None:
+        if key == "suggested" and not self.read_only:
+            self.start_review()
+            return
+        self._filter_key = key
+        self.draw()
+
+    def visible_hits(self) -> list:
+        k = getattr(self, "_filter_key", "all")
+        return [h for h in self.hits if k == "all" or (h.state == k and not h.via_team)]
+
+    def draw(self) -> None:
+        d, a = self._doc_of(self.athlete)
+        VK.clear_layout(self.grid)
+        has = a is not None
+        for w in (self.bar, self.grid_host):
+            w.setVisible(has)
+        self.empty.setVisible(not has)
+        self.b_copy.setVisible(has)
+        self.b_copy.setEnabled(has and not self.read_only and F.can_export(a)[0])
+        blocked = has and not F.can_export(a)[0]
+        self.banner.setVisible(blocked)
+        if not has:
+            self.page.set_title("Buscar fotos", "Las fotos de un deportista en todos los partidos del club.")
+            cur = self.view.doc
+            on = bool(cur and cur["privacy"].get("face_recognition"))
+            self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Solo se puede "
+                                    "encender en Privacidad, persona a persona.")
+            return
+        s = F.summary(self.hits)
+        ev = s["events"]
+        minor = " · MENOR" if a["minor"] else ""
+        num = f"{a['number']} · " if a["number"] else ""
+        self.page.set_title(f"{num}{a['name']}{minor}",
+                            f"{s['confirmed'] + s['suggested']} fotos en {ev} partido{'s' if ev != 1 else ''} · "
+                            f"{F.consent_phrase(a)}" + (" · solo lectura" if self.read_only else ""))
+        self.chips["all"].setText(f"Todas  {s['confirmed'] + s['suggested']}")
+        self.chips["confirmed"].setText(f"Confirmadas  {s['confirmed']}")
+        self.chips["suggested"].setText(f"Por confirmar  {s['suggested']}")
+        self.chips["suggested"].setEnabled(not self.read_only)
+        if blocked:
+            ok, why = F.can_export(a)
+            st = SM.consent_state(a)
+            self.ban_title.setText(f"{a['name']}: {SM.CONSENT_TEXT[st].lower()}")
+            self.ban_text.setText(why.split(". ", 1)[-1] + " Puedes seguir buscando y confirmando fotos.")
+            self.b_sign.setVisible(st == "tutor" and not self.read_only)
+        self.team_note.setVisible(self.c_with_team.isChecked() and s["team"] > 0)
+        self.team_note.setText(f"+ {s['team']} fotos de su equipo en esos partidos. Se ve a su equipo, pero nadie "
+                               f"ha dicho que salga {a['name'].split()[0]}. No se copian hasta que las marques.")
+        for title, hits in F.group_hits(d, a, self.visible_hits(), self.c_group.currentData() or "event"):
+            conf = sum(1 for h in hits if h.state == "confirmed" and not h.via_team)
+            sug = sum(1 for h in hits if h.state == "suggested" and not h.via_team)
+            head = QHBoxLayout()
+            lab = QLabel(title)
+            lab.setObjectName("blockTitle")
+            head.addWidget(lab)
+            head.addStretch(1)
+            head.addWidget(VK.note(f"{conf} confirmadas" + (f" · {sug} por confirmar" if sug else ""), "faint"))
+            self.grid.addLayout(head)
+            g = QGridLayout()
+            g.setSpacing(10)
+            width = max(self.page.viewport().width(), self.width() - 290)     # sin enseñar aún: la de la página
+            cols = self._cols = max(1, (width - 60) // (TILE_W + 10))
+            for i, h in enumerate(hits):
+                t = Tile(h, self.read_only)
+                t.decided.connect(self.decide)
+                t.menu.connect(self.photo_menu)
+                g.addWidget(t, i // cols, i % cols)
+            g.setColumnStretch(cols, 1)
+            self.grid.addLayout(g)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        cols = max(1, (max(self.page.viewport().width(), self.width() - 290) - 60) // (TILE_W + 10))
+        if self.hits and cols != getattr(self, "_cols", cols):
+            self.draw()
+
+    # ---- decidir
+    def decide(self, hit: F.Hit, state: str) -> None:
+        d, a = self._doc_of(self.athlete)
+        if self.read_only or a is None:
+            return
+        if F.decide(d, hit, state, athlete=a["id"]):
+            self._last = (hit, a["id"])
+            self.view._changed("Decidir una foto")
+        self.load_hits()
+
+    def photo_menu(self, hit: F.Hit, pos) -> None:
+        d, a = self._doc_of(self.athlete)
+        if self.read_only or a is None:
+            return
+        m = QMenu(self)
+        m.addSection("Esta foto es de…")
+        cands = [x for x in d["athletes"] if x["active"] and set(x["teams"]) & set(hit.event["teams"])][:8]
+        for x in cands:
+            act = m.addAction(f"{x['number'] or '·'}  {x['name']}" + ("  ✓" if x["id"] == a["id"] else ""))
+            act.triggered.connect(lambda _c=False, aid=x["id"]: self.assign(hit, aid))
+        m.addSeparator()
+        m.addAction("Otra persona del club…").triggered.connect(lambda: self.assign_other(hit))
+        m.exec(pos)
+
+    def assign(self, hit: F.Hit, aid: str) -> None:
+        d, _a = self._doc_of(self.athlete)
+        F.assign_photo(d, hit.session["id"], hit.photo, "athlete", aid)
+        self.view._changed("Esta foto es de…")
+        self.load_hits()
+
+    def assign_other(self, hit: F.Hit) -> None:
+        d, _a = self._doc_of(self.athlete)
+        people = [x for x in d["athletes"] if x["active"]]
+        names = [f"{x['name']} ({x['number']})" if x["number"] else x["name"] for x in people]
+        name, ok = QInputDialog.getItem(self, "Esta foto es de…", "Deportista:", names, 0, False)
+        if ok and name in names:
+            self.assign(hit, people[names.index(name)]["id"])
+
+    def set_signer(self) -> None:
+        d, a = self._doc_of(self.athlete)
+        if a is None or self.read_only:
+            return
+        by, ok = QInputDialog.getText(self, "Quién firma", f"Quién firma por {a['name']} (madre, padre o tutor):")
+        if ok and by.strip():
+            a["consent"]["by"] = by.strip()
+            SM.log(d, "consentimiento", f"{a['name']}: firma {by.strip()}")
+            self.view._changed("Quién firma")
+            self.fill_athletes()
+
+    # ------------------------------------------------------------------ de una en una
+    def _build_review(self) -> QWidget:
+        pg = VK.Page("Por confirmar", "")
+        back = pg.ghost("‹ Volver a sus fotos")
+        back.clicked.connect(self.end_review)
+        row = QHBoxLayout()
+        self.r_img = QLabel()
+        self.r_img.setMinimumSize(520, 360)
+        self.r_img.setAlignment(Qt.AlignCenter)
+        row.addWidget(self.r_img, 3)
+        side = QVBoxLayout()
+        self.r_q = QLabel()
+        self.r_q.setObjectName("h1")
+        side.addWidget(self.r_q)
+        self.r_why = VK.Card("")
+        self.r_why_text = VK.note("", "muted")
+        self.r_why.add(self.r_why_text)
+        side.addWidget(self.r_why)
+        self.r_yes = VK.button("Sí", "primary", "check")
+        self.r_yes.clicked.connect(lambda: self._answer("confirmed"))
+        self.r_no = VK.button("No", "ghost", "x")
+        self.r_no.clicked.connect(lambda: self._answer("rejected"))
+        side.addWidget(self.r_yes)
+        side.addWidget(self.r_no)
+        h = QHBoxLayout()
+        other = VK.button("Es otra persona ▾", "ghost")
+        other.clicked.connect(lambda: self.assign_other(self._queue[0]) if self._queue else None)
+        skip = VK.button("Saltar", "ghost")
+        skip.clicked.connect(self._skip)
+        h.addWidget(other)
+        h.addWidget(skip)
+        side.addLayout(h)
+        side.addWidget(VK.note("Si dices que no, esta foto no se le vuelve a proponer.", "faint"))
+        side.addStretch(1)
+        row.addLayout(side, 2)
+        pg.add(row)
+        self.r_after = VK.Card("Al contestar")
+        h = QHBoxLayout()
+        self.r_last = VK.note("", "muted")
+        h.addWidget(self.r_last, 1)
+        self.r_undo = VK.button("Deshacer", "ghost", "undo")
+        self.r_undo.clicked.connect(self._undo)
+        h.addWidget(self.r_undo)
+        self.r_after.add(h)
+        pg.add(self.r_after)
+        pg.add(VK.note("PRÓXIMAMENTE · Dónde estaba el dorsal en la foto: el lector de dorsales aún no está en el "
+                       "programa. Hasta entonces, a la persona la marcas tú.", "faint"))
+        self.r_page = pg
+        return pg
+
+    def start_review(self) -> None:
+        self._queue = [h for h in self.hits if h.state == "suggested" and not h.via_team]
+        self._done: list = []
+        self.r_after.setVisible(False)
+        self.stack.setCurrentWidget(self.review)
+        self._show_next()
+
+    def end_review(self) -> None:
+        self.stack.setCurrentWidget(self.page)
+        self.chips["all"].setChecked(True)
+        self._filter_key = "all"
+        self.load_hits()
+
+    def _show_next(self) -> None:
+        d, a = self._doc_of(self.athlete)
+        total = len(self._queue) + len(self._done)
+        if not self._queue or a is None:
+            self.end_review()
+            return
+        h = self._queue[0]
+        self.r_page.set_title("Por confirmar", f"{len(self._done) + 1} de {total} · {F.event_label(d, h.event)}")
+        self.r_q.setText(f"¿Es {a['name']}?")
+        self.r_why_text.setText(_why(h) + ". " + "Lo propone " + ", ".join(
+            sorted({SA.SOURCES[x["source"]].lower() for x in h.assigns})) + "; nada se da por bueno solo.")
+        pm = QPixmap(h.thumb())
+        self.r_img.setPixmap(pm.scaled(self.r_img.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                             if not pm.isNull() else QPixmap())
+        if pm.isNull():
+            self.r_img.setText(h.photo)
+        first = a["name"].split()[0]
+        self.r_yes.setText(f"  Sí, es {first}")
+        self.r_no.setText(f"  No es {first}")
+
+    def _answer(self, state: str) -> None:
+        if not self._queue:
+            return
+        h = self._queue.pop(0)
+        d, a = self._doc_of(self.athlete)
+        F.decide(d, h, state, athlete=a["id"])
+        self.view._changed("Decidir una foto")
+        self._done.append(h)
+        self._last = (h, a["id"])
+        self.r_after.setVisible(True)
+        self.r_last.setText(f"✓ {os.path.splitext(h.photo)[0]} {'es' if state == 'confirmed' else 'no es'} de "
+                            f"{a['name']}. Pasa sola a la siguiente; deshacer la devuelve a «Por confirmar».")
+        self._show_next()
+
+    def _skip(self) -> None:
+        if self._queue:
+            self._done.append(self._queue.pop(0))
+            self._show_next()
+
+    def _undo(self) -> None:
+        if self._last is None:
+            return
+        h, aid = self._last
+        d, _a = self._doc_of(self.athlete)
+        F.decide(d, h, "suggested", athlete=aid)
+        self.view._changed("Deshacer")
+        self._last = None
+        self.r_after.setVisible(False)
+        if self.stack.currentWidget() is self.review:
+            if h in self._done:
+                self._done.remove(h)
+            self._queue.insert(0, h)
+            self._show_next()
+        else:
+            self.load_hits()
+
+    # ------------------------------------------------------------------ copiar
+    def copy_dialog(self, dest: str | None = None, parts=None, run=None) -> dict | None:
+        """`dest`, `parts` y `run` (True/False) para las pruebas, sin ventana modal."""
+        d, a = self._doc_of(self.athlete)
+        if a is None or self.read_only:
+            return None
+        ok, why = F.can_export(a)
+        if not ok:
+            self.view._info(why)
+            return None
+        dlg = CopyDialog(self, d, a, self.hits, dest or self.view.qs.value("sports/copy_dest", "") or "",
+                         parts or tuple(self.view.qs.value("sports/copy_parts", "") or F.DEFAULT_PARTS))
+        if run is None:
+            if dlg.exec() != QDialog.Accepted:
+                return None
+        elif not run:
+            return {"plan": dlg.plan}
+        if not dlg.dest:
+            return None
+        self.view.qs.setValue("sports/copy_dest", dlg.dest)
+        self.view.qs.setValue("sports/copy_parts", list(dlg.parts()))
+        rep = F.export_athlete(d, a["id"], self.hits, dlg.dest, parts=dlg.parts())
+        SM.log(d, "copia", f"Fotos de {a['name']}: {rep['copied']} copiada(s)")
+        self.view._changed("Copiar fotos")
+        self.done_note.setText(f"{rep['copied']} fotos copiadas" + (f", {rep['same']} ya estaban" if rep["same"]
+                                                                   else "")
+                               + (f". Faltan {rep['missing']}: aún no están exportadas en EVENTS"
+                                  if rep["missing"] else "")
+                               + ". Si lo repites, las que ya están no se copian otra vez ni se pisan.")
+        self._copied = rep
+        return rep
+
+    def open_copied(self) -> None:
+        rep = getattr(self, "_copied", None)
+        if rep:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(rep["folder"]))
+
+
+class CopyDialog(QDialog):
+    """Antes de copiar: cuántas se copian, cuáles faltan en EVENTS, las por confirmar no van, permiso y carpetas."""
+
+    def __init__(self, parent, doc: dict, a: dict, hits: list, dest: str, parts):
+        super().__init__(parent)
+        self.doc, self.a, self.hits, self.dest = doc, a, hits, dest
+        self.setWindowTitle(f"Copiar las fotos de {a['name']}")
+        self.setMinimumWidth(560)
+        v = QVBoxLayout(self)
+        v.setSpacing(12)
+        t = QLabel(f"Copiar las fotos de {a['name']}")
+        t.setObjectName("h1")
+        v.addWidget(t)
+        row = QHBoxLayout()
+        self.n_copy, self.n_missing, self.n_pending = (QLabel(), QLabel(), QLabel())
+        for lab in (self.n_copy, self.n_missing, self.n_pending):
+            c = VK.Card()
+            lab.setWordWrap(True)
+            c.add(lab)
+            row.addWidget(c, 1)
+        v.addLayout(row)
+        perm = VK.Card(SM.CONSENT_TEXT[SM.consent_state(a)])
+        perm.add(VK.note(F.consent_phrase(a) + ("." if SM.consent_state(a) == "ok" else
+                                                ": se le pueden entregar, pero no publicar."), "muted"))
+        v.addWidget(perm)
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Carpeta"))
+        self.e_dest = QLineEdit(dest)
+        self.e_dest.textChanged.connect(lambda txt: (setattr(self, "dest", txt.strip()), self.update_plan()))
+        h.addWidget(self.e_dest, 1)
+        b = VK.button("Cambiar…", "ghost")
+        b.clicked.connect(self._pick)
+        h.addWidget(b)
+        v.addLayout(h)
+        h = QHBoxLayout()
+        h.addWidget(VK.note("Carpetas:", "muted"))
+        self.c_parts = {}
+        for k, txt in F.PARTS.items():
+            c = QCheckBox(txt)
+            c.setObjectName("chip")
+            c.setChecked(k in parts)
+            c.toggled.connect(lambda _v: self.update_plan())
+            h.addWidget(c)
+            self.c_parts[k] = c
+        h.addStretch(1)
+        v.addLayout(h)
+        self.tree = VK.note("", "muted")
+        self.tree.setTextFormat(Qt.PlainText)
+        v.addWidget(self.tree)
+        self.missing = VK.note("", "warn")
+        v.addWidget(self.missing)
+        v.addWidget(VK.note("Se copian las fotos ya acabadas. Las originales no se mueven ni se tocan.", "faint"))
+        h = QHBoxLayout()
+        h.addStretch(1)
+        cancel = VK.button("Cancelar", "ghost")
+        cancel.clicked.connect(self.reject)
+        self.go = VK.button("Copiar", "primary")
+        self.go.clicked.connect(self.accept)
+        h.addWidget(cancel)
+        h.addWidget(self.go)
+        v.addLayout(h)
+        self.update_plan()
+
+    def parts(self) -> tuple:
+        return tuple(k for k, c in self.c_parts.items() if c.isChecked())
+
+    def _pick(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Carpeta donde copiar", self.dest or "")
+        if d:
+            self.e_dest.setText(d)
+
+    def update_plan(self) -> None:
+        self.plan = F.export_plan(self.doc, self.a["id"], self.hits, self.dest or ".", self.parts())
+        photos = {os.path.splitext(os.path.basename(s))[0] for s, _d in self.plan["jobs"]}
+        n, m, p = len(photos), len(self.plan["missing"]), self.plan["pending"]
+        self.n_copy.setText(f"<b>{n}</b><br>se copian")
+        self.n_missing.setText(f"<b>{m}</b><br>sin exportar en EVENTS")
+        self.n_pending.setText(f"<b>{p}</b><br>por confirmar: no van")
+        tops: dict = {}
+        for _s, dst in self.plan["jobs"]:
+            rel = os.path.relpath(os.path.dirname(dst), self.dest or ".")
+            tops[rel] = tops.get(rel, 0) + 1
+        self.tree.setText("\n".join(f"📁 {k}   {v}" for k, v in sorted(tops.items())[:12]) or "Nada que copiar.")
+        names = ", ".join(os.path.splitext(h.photo)[0] for h in self.plan["missing"][:8])
+        self.missing.setText(f"Faltan {m}: aún no están exportadas en EVENTS ({names}"
+                             f"{'…' if m > 8 else ''}). Expórtalas allí y vuelve a copiar." if m else "")
+        self.missing.setVisible(bool(m))
+        self.go.setText(f"Copiar {n} fotos")
+        self.go.setEnabled(bool(n and self.dest))

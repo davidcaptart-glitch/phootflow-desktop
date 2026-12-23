@@ -1,0 +1,142 @@
+"""SPORTS: ventana «Buscar fotos» (D-317) con imágenes sintéticas."""
+import os
+import sys
+import unittest
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import tests._qt_env  # noqa: E402,F401
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import sports.assign as SA  # noqa: E402
+import sports.finder as F  # noqa: E402
+import sports.model as SM  # noqa: E402
+from sports.store import STORE  # noqa: E402
+from tests.test_sports_classify import Base, RED  # noqa: E402
+
+APP = QApplication.instance() or QApplication([])
+SHOT = os.environ.get("PF_SHOT", "")
+if SHOT:                                   # capturas con el estilo de la aplicación
+    import theme
+    APP.setStyleSheet(theme.QSS)
+
+
+class Ventana(Base):
+    def setUp(self):
+        super().setUp()
+        import sports.view as V
+        self.cfg = os.path.join(self.dir, "cfg")
+        STORE.save(self.cfg, self.doc)
+        self.v = V.SportsView(self.cfg)
+        self.v.qs = QSettings(os.path.join(self.dir, "s.ini"), QSettings.IniFormat)
+        self.msgs = []
+        self.v._info, self.v._ask = self.msgs.append, (lambda t: True)
+        self.v.open_club(self.doc["id"])
+        self.doc = self.v.doc
+        self.ana = SM.item(self.doc, "athletes", self.ana["id"])        # el de la ventana, no la copia de la prueba
+        names = [f"DSC{i:05d}.arw" for i in range(1, 7)]
+        self.analysis([(n, [RED], i * 10) for i, n in enumerate(names)])
+        d = SA.load(os.path.join(self.folder, "Editadas"), club=self.doc["id"], event=self.ev["id"])
+        for i, n in enumerate(names):
+            img = np.full((200, 300, 3), (40, 120, 40), np.uint8)
+            cv2.rectangle(img, (120, 40), (180, 170), (46, 16, 200), -1)
+            cv2.putText(img, "10", (128, 120), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+            cv2.imwrite(os.path.join(self.work, n + ".thumb.jpg"), img)
+            if i < 4:
+                SA.set_manual(d, n, "athlete", self.ana["id"])
+            else:
+                SA.suggest(d, n, "athlete", self.ana["id"], "bib", 0.68, note="Dorsal 10")
+        SA.save(os.path.join(self.folder, "Editadas"), d)
+        self.v.resize(1500, 900)
+
+    def tearDown(self):
+        self.v.deleteLater()
+        super().tearDown()
+
+    def pick(self, name):
+        f = self.v.finder
+        for i in range(f.list.count()):
+            if f.list.item(i).text().startswith(name):
+                f.list.setCurrentRow(i)
+                return
+        raise AssertionError(name)
+
+    def test_buscar_confirmar_y_copiar(self):
+        v = self.v
+        v.show_section("finder")
+        self.assertEqual(v.frame.current(), "finder")
+        f = v.finder
+        self.assertTrue(f.empty.isVisible() or not f.athlete)
+        self.pick("Ana")
+        self.assertEqual(len(f.hits), 6)
+        self.assertIn("Por confirmar  2", f.chips["suggested"].text())
+        self.assertFalse(f.b_copy.isEnabled())                  # consentimiento pendiente: no se copia
+        self.assertIn("Sin permiso de imagen", f.ban_text.text())
+        if SHOT:
+            v.grab().save(os.path.join(SHOT, "buscar_1_sin_permiso.png"))
+        # de una en una
+        f.chips["suggested"].click()
+        self.assertIs(f.stack.currentWidget(), f.review)
+        self.assertIn("¿Es Ana?", f.r_q.text())
+        self.assertIn("Dorsal 10", f.r_why_text.text())
+        if SHOT:
+            v.grab().save(os.path.join(SHOT, "buscar_2_por_confirmar.png"))
+        f._answer("confirmed")
+        f._undo()                                                # vuelve a «por confirmar»
+        self.assertEqual(len(f._queue), 2)
+        f._answer("confirmed")
+        f._answer("rejected")
+        self.assertIs(f.stack.currentWidget(), f.page)          # sin más: vuelve a sus fotos
+        self.assertEqual(F.summary(f.hits)["confirmed"], 5)
+        # permiso y copiar
+        self.ana["consent"].update(image="si", publish="no")
+        v._changed("Consentimiento")
+        f.load_hits()
+        self.assertTrue(f.b_copy.isEnabled())
+        entrega = os.path.join(self.folder, "Editadas", "Entrega", "Color")
+        os.makedirs(entrega)
+        for n in ("DSC00001", "DSC00002", "DSC00003"):
+            with open(os.path.join(entrega, n + ".jpg"), "wb") as fh:
+                fh.write(b"jpg")
+        dest = os.path.join(self.dir, "Familias")
+        plan = f.copy_dialog(dest=dest, parts=("athlete", "event"), run=False)["plan"]
+        self.assertEqual((len(plan["jobs"]), len(plan["missing"])), (3, 2))
+        f.c_group.setCurrentIndex(f.c_group.findData("team"))
+        if SHOT:
+            dlg = __import__("sports.finder_ui", fromlist=["CopyDialog"]).CopyDialog(
+                f, self.doc, self.ana, f.hits, dest, ("athlete", "event"))
+            dlg.resize(620, 480)
+            dlg.grab().save(os.path.join(SHOT, "buscar_3_copiar.png"))
+            v.grab().save(os.path.join(SHOT, "buscar_4_por_equipo.png"))
+        rep = f.copy_dialog(dest=dest, parts=("athlete",), run=True)
+        self.assertEqual((rep["copied"], rep["missing"]), (3, 2))
+        self.assertTrue(os.path.isfile(os.path.join(dest, "Ana", "DSC00001.jpg")))
+        self.assertIn("Faltan 2", f.done_note.text())
+
+    def test_todos_los_clubes_solo_lectura(self):
+        other = SM.new_club("CF Otro", sports=["futbol"])
+        t = SM.add(other, "teams", name="Alevín")
+        SM.add(other, "athletes", name="Ana Otra", number="3", teams=[t["id"]])
+        STORE.save(self.cfg, other)
+        v = self.v
+        v.show_section("finder")
+        f = v.finder
+        f.set_club("*")
+        self.assertTrue(f.read_only)
+        self.pick("Ana Otra")
+        self.assertFalse(f.b_copy.isEnabled())
+        self.assertFalse(f.chips["suggested"].isEnabled())
+        self.assertIn("solo lectura", f.page.sub.text())
+        before = STORE.load(self.cfg, other["id"])
+        f.decide(None, "confirmed")                              # en solo lectura no hace nada
+        self.assertEqual(STORE.load(self.cfg, other["id"])["modified"], before["modified"])
+        f.set_club("")
+        self.assertFalse(f.read_only)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -35,6 +35,7 @@ import icons as I
 import sports.assign as SA
 import sports.catalog as SC
 import sports.classify as SCL
+import sports.faces as SF
 import sports.model as SM
 import sports.roster as RO
 import ui as UI
@@ -47,7 +48,7 @@ from workspaces import photo_sessions as PS
 APP = "PhootFlow"
 TITLE = "SPORTS STUDIO"
 
-PAGES = ("panel", "club", "teams", "athletes", "events", "classify", "privacy")
+PAGES = ("panel", "club", "teams", "athletes", "events", "classify", "finder", "privacy")
 CLASS_COLS = ("Foto", "Qué", "Origen", "Confianza", "Estado", "Secuencia", "Sesión")
 CONFIRM_FROM = 0.8
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
@@ -152,9 +153,9 @@ class ClassifyThread(QThread):
     y las vistas previas; no revela RAW ni toca nada de Events."""
     progress = Signal(int, int, str)
 
-    def __init__(self, doc: dict, event: dict, sessions: list, force: bool = False):
+    def __init__(self, doc: dict, event: dict, sessions: list, force: bool = False, cfg: str = ""):
         super().__init__()
-        self.doc, self.event, self.sessions, self.force = doc, event, sessions, force
+        self.doc, self.event, self.sessions, self.force, self.cfg = doc, event, sessions, force, cfg
         self.reports: list = []
         self.error = ""
         self._cancel = False
@@ -166,10 +167,16 @@ class ClassifyThread(QThread):
         try:
             ai = SCL.discipline_ai()
             reader = OCR.reader()
+            faces = None
+            if self.cfg and SF.active(self.doc):     # el club y PhootFlow encendidos; si no, ni se mira
+                team_ids = set(self.event["teams"])
+                people = [a for a in self.doc["athletes"] if a["active"] and set(a["teams"]) & team_ids]
+                faces = SF.matcher(self.cfg, self.doc, self.event, people)
             for s in self.sessions:
                 if self._cancel:
                     break
                 rep = SCL.classify_session(self.doc, self.event, s, ai=ai, reader=reader, force=self.force,
+                                           faces=faces,
                                            progress=lambda a, b, lbl=s["label"]: self.progress.emit(a, b, lbl),
                                            cancelled=lambda: self._cancel)
                 self.reports.append(rep)
@@ -209,6 +216,7 @@ class SportsView(QWidget):
                                         ("athletes", "Deportistas", "group", self._athletes_page),
                                         ("events", "Eventos", "events", self._events_page),
                                         ("classify", "Clasificar", "wand", self._classify_page),
+                                        ("finder", "Buscar fotos", "search", self._finder_page),
                                         ("privacy", "Privacidad", "lock", self._privacy_page)):
             self.frame.add_page(key, title, icon, build())
         self.frame.add_planned()      # clasificar, buscar fotos, galerías y venta: del catálogo, con candado
@@ -541,6 +549,11 @@ class SportsView(QWidget):
         card.add(row)
         return page
 
+    def _finder_page(self) -> QWidget:
+        from sports.finder_ui import FinderPage
+        self.finder = FinderPage(self)
+        return self.finder
+
     def _privacy_page(self) -> QWidget:
         page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
         card = page.card("Reconocimiento de caras")
@@ -579,6 +592,8 @@ class SportsView(QWidget):
             self._refresh_stats()
         if key == "classify":
             self._fill_cls_events()
+        if key == "finder":
+            self.finder.refresh()
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in PAGES and self.doc is not None else "panel")
@@ -611,8 +626,17 @@ class SportsView(QWidget):
         if doc is not None:
             self.qs.setValue("sports/last", doc["id"])
         self._stats = {}
+        if doc is not None:
+            self._faces_sync()
         self._refresh_stats(redraw=False)
         self._refresh_all()
+
+    def _faces_sync(self) -> None:
+        """Borra referencias y sugerencias por cara de quien ya no puede tenerlas (al abrir y al guardar el club)."""
+        try:
+            SF.sync(self.cfg, self.doc)
+        except Exception:        # sin DPAPI o archivo dañado: no se usa nada, pero la ventana sigue
+            pass
 
     def new_club(self) -> None:
         self.save_now()
@@ -777,6 +801,7 @@ class SportsView(QWidget):
         self.save_timer.stop()
         if self.doc is None or self.hist is None or not self.hist.dirty():
             return
+        self._faces_sync()
         try:
             STORE.save(self.cfg, self.doc)
             self.hist.mark_saved()
@@ -1262,7 +1287,7 @@ class SportsView(QWidget):
         dlg.setWindowTitle("Clasificar fotos")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(400)
-        th = ClassifyThread(self.doc, e, sessions, force)
+        th = ClassifyThread(self.doc, e, sessions, force, cfg=self.cfg)
         self._cthread = th
         self.b_classify.setEnabled(False)
 
