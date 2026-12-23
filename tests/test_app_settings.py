@@ -330,7 +330,7 @@ class EnElShell(unittest.TestCase):
         ev.settings_link.click()
         self.assertIs(self.sh.stack.currentWidget(), self.sh.settings_screen)
         self.assertEqual(self.sh.settings_screen.current, "perf")      # va a Calidad del JPG
-        self.assertFalse(self.sh.settings_screen.w_errors.isEnabled())   # hueco de ER-08
+        self.assertTrue(self.sh.settings_screen.w_errors.isEnabled())    # registro de errores (fase 2)
         self.sh.switch("events")
 
     def test_llevar_a_un_ajuste(self):

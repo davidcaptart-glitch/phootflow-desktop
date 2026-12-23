@@ -1177,11 +1177,9 @@ class SettingsScreen(QWidget):
         g.add("Lo que contestaste", "Se guarda solo en este equipo; todavía no se envía nada", self.l_insights,
               key="insights_state")
         self._show_insights(st)
-        g = p.group("Errores")
-        self.w_errors = Toggle(False)
-        self.w_errors.setEnabled(False)       # hueco para ER-08 (envío de informes de errores), aún sin hacer
-        self.r_errors = g.add("Enviar informes de errores", "Próximamente: nada sale de este equipo sin que lo "
-                              "elijas", self.w_errors, key="errors")
+        import errores_ui as EU
+        self.errors = EU.SettingsRows(p, self)        # registro de errores (docs/registro_errores.md §7.2)
+        self.w_errors, self.r_errors = self.errors.seg, self.errors.row
 
     def _set_insights(self, *_a) -> None:
         import insights_consent as IC
