@@ -3913,7 +3913,7 @@ class EditsView(QWidget):
             return
         import free_export as FE
         import free_export_ui as FEU
-        k = str(self.fmt.currentData() or "jpg")      # versión gratuita (D-274): imprenta no; lo demás, con marca
+        k = str(self.fmt.currentData() or "jpg")      # versión gratuita (D-274): imprenta no; lo demás, a 2048 px
         if (FEU.deny(self, "edits", FE.PRINT, EE.FORMATS.get(k, k)) if k in ("pdf", "tifc")
                 else FEU.deny_path(self, "edits", "x." + k)) or not FEU.ask(self, "edits"):
             return

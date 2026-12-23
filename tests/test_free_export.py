@@ -1,5 +1,5 @@
 """Versión gratuita al exportar (D-269…D-274): el que decide (`entitlements`, el `uso` del token) y la pieza que
-aplica marca y tamaño (`free_export`). Imágenes sintéticas; nada sale del equipo."""
+aplica el tamaño (`free_export`). Imágenes sintéticas; nada sale del equipo."""
 import os
 import shutil
 import sys
@@ -92,7 +92,8 @@ class Apply(Base):
         self.assertEqual(FE.notice("studio"), "")
         self.assertEqual(FE.blocked("studio", FE.PRINT), "")
 
-    def test_free_reduces_and_marks_images(self):
+    def test_free_reduces_without_mark(self):
+        """D-289: sin marca. Un gris liso sigue liso; tampoco con un token antiguo que diga «marca: true»."""
         self.use(ent_of("PF-PHO"))
         for name, mode in (("a.jpg", "RGB"), ("b.png", "RGBA"), ("c.tif", "RGB")):
             p = self.img(name, mode=mode)
@@ -101,14 +102,21 @@ class Apply(Base):
                 self.assertEqual(max(im.size), 2048)
                 self.assertEqual(im.mode, mode)
                 a = np.asarray(im.convert("RGB"))
-            self.assertGreater(int(a.std()), 0, name)                               # la marca rompe el gris liso
+            self.assertLessEqual(int(a.std()), 1, name)                             # nada pintado encima
+        old = ent_of("PF-PHO")
+        old.uso = {**old.uso, "limites": {**old.uso["limites"], "marca": True}}
+        self.use(old)
+        p = self.img("viejo_token.png")
+        FE.finish("graphics", [p])
+        with Image.open(p) as im:
+            self.assertLessEqual(int(np.asarray(im.convert("RGB")).std()), 1)
         small = self.img("s.png", 800, 600)
         FE.finish("graphics", small)
         with Image.open(small) as im:
             self.assertEqual(im.size, (800, 600))                                   # nunca amplía
 
     def test_never_twice_and_never_what_was_there(self):
-        """Pasar dos veces no marca dos veces; una carpeta (con un JPG ajeno dentro) no se toca; lo viejo, tampoco."""
+        """Pasar dos veces no cambia nada; una carpeta (con un JPG ajeno dentro) no se toca; lo viejo, tampoco."""
         self.use(ent_of("PF-PHO"))
         d = os.path.join(self.tmp, "salida")
         os.makedirs(d)
@@ -125,7 +133,6 @@ class Apply(Base):
         self.assertEqual(FE.finish("flow", [new]), [new])
         with open(new, "rb") as f:
             once = f.read()
-        FE._marked.clear()                                                         # otra sesión: lo dice su Exif
         self.assertEqual(FE.finish("flow", [new]), [])
         with open(new, "rb") as f:
             self.assertEqual(f.read(), once)
@@ -140,7 +147,7 @@ class Apply(Base):
         self.addCleanup(setattr, FE, "_limit_image", real)
         with self.assertRaises(FE.LimitError) as cm:
             FE.finish("graphics", [p])
-        self.assertFalse(os.path.exists(p))                                        # nunca sin marca en silencio
+        self.assertFalse(os.path.exists(p))                                        # nunca a tamaño completo en silencio
         self.assertIn("x.png", str(cm.exception))
         said = []
         self.addCleanup(setattr, FE, "on_error", FE.on_error)
@@ -163,7 +170,7 @@ class Apply(Base):
         FE.finish("graphics", [t])
         a = cv2.imread(t, cv2.IMREAD_UNCHANGED)
         self.assertEqual((a.dtype, max(a.shape[:2])), (np.dtype("uint16"), 2048))
-        self.assertGreater(int(a.std()), 0)
+        self.assertEqual(int(a.mean()), 30000)                                    # sin marca, mismo tono
         with Image.open(t) as im:
             self.assertEqual(im.info.get("icc_profile"), icc)
         # JPG apaisado en el archivo pero de pie por el Exif: sale de pie, sin girar dos veces, con su perfil
@@ -252,7 +259,8 @@ class Hooks(Base):
         self.assertTrue(FEU.ask(None, "vector"))
         self.assertTrue(FEU.ask(None, "vector"))
         self.assertEqual(len(said), 1)                                             # sin insistir
-        self.assertIn("marca de PhootFlow", said[0])
+        self.assertIn("2048 px", said[0])
+        self.assertNotIn("marca", said[0])
         self.assertTrue(FEU.deny(None, "vector", FE.PRINT, "Guardar en DXF"))
         self.assertIn("Guardar en DXF no está", said[-1])
         a = QAction("Exportar PDF…\tCtrl+P")

@@ -180,7 +180,7 @@ export const FAMILIAS: [string, string[]][] = [
   ["PF-PHO", ["events", "studio", "edits"]], ["PF-CRV", ["graphics", "vector", "flow"]],
   ["PF-FSH", ["fashion", "graphics", "vector"]], ["PF-3D", ["vector", "forms", "sculpt", "render"]],
 ];
-export const LIMITES_GRATUITA = { export_max_px: 2048, marca: true, imprenta: false, espacios: false };
+export const LIMITES_GRATUITA = { export_max_px: 2048, marca: false, imprenta: false, espacios: false };
 export type Uso = {
   v: number;
   gratuita: boolean;

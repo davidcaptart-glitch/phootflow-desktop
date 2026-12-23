@@ -1166,7 +1166,7 @@ class VectorView(QWidget):
         import free_export as FE
         import free_export_ui as FEU
         if any(fmt != "png" for _n, _k, fmt, _s in jobs) and FEU.deny_path(self, "vector", "x.svg"):
-            return []                     # versión gratuita (D-274): en imagen, con marca
+            return []                     # versión gratuita (D-274): en imagen, a 2048 px
         if not FEU.ask(self, "vector"):
             return []
         clash = [n for n, *_ in jobs if os.path.exists(os.path.join(folder, n))]
@@ -1774,7 +1774,7 @@ class VectorView(QWidget):
         base = self.doc.get("name", "diseño")
         import free_export_ui as FEU
         if FEU.deny_path(self, "vector", "x." + fmt) or not FEU.ask(self, "vector"):
-            return                        # versión gratuita (D-274): SVG no; PNG con marca y 2048 px
+            return                        # versión gratuita (D-274): SVG no; PNG a 2048 px
         targets = list(range(len(self.doc["artboards"]))) if what == "all" else [what]
         if len(targets) > 1:
             folder = QFileDialog.getExistingDirectory(self, "Carpeta de destino")

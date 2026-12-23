@@ -360,9 +360,11 @@ USO_VERSION = 1
 # derecho de entorno y hoy se abren sin licencia, FREE_ENVIRONMENTS)
 FAMILIAS = {"PF-PHO": ("events", "studio", "edits"), "PF-CRV": ("graphics", "vector", "flow"),
             "PF-FSH": ("fashion", "graphics", "vector"), "PF-3D": ("vector", "forms", "sculpt", "render")}
-# Límites de la versión gratuita (D-274, punto 1): exportar con la marca de PhootFlow y hasta 2048 px por el lado
-# largo; sin salidas de imprenta ni de taller (PDF de imprenta, paños, DXF, ficha técnica, DTF, láser); sin espacios.
-LIMITES_GRATUITA = {"export_max_px": 2048, "marca": True, "imprenta": False, "espacios": False}
+# Límites de la versión gratuita (D-274, D-289): hasta 2048 px por el lado largo y sin marca de agua (la clave «marca»
+# se queda en false para los tokens; nada la pinta); sin salidas de imprenta ni de taller (PDF de imprenta, paños,
+# DXF, ficha técnica, DTF, láser);
+# sin espacios.
+LIMITES_GRATUITA = {"export_max_px": 2048, "marca": False, "imprenta": False, "espacios": False}
 
 
 def uso(resuelto: dict) -> dict:

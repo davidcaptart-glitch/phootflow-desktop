@@ -1003,7 +1003,7 @@ class SculptView(QWidget):
         import free_export as FE
         import free_export_ui as FEU
         if FEU.deny(self, "sculpt", FE.PRINT, tr("Exportar la figura en 3D (GLB, OBJ, STL)")):
-            return                         # versión gratuita (D-281): el 3D sale sin marca; guardar sigue igual
+            return                         # versión gratuita (D-281): el 3D es de producción; guardar sigue igual
         flt = "GLB (*.glb);;OBJ (*.obj);;STL (*.stl)"
         p = self._save_path(tr("Exportar la figura"), self.model.doc["name"] + ".glb", flt)
         if p:

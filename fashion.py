@@ -2233,7 +2233,7 @@ class FashionView(QWidget):
     def export_glb(self) -> None:
         """Fase 4: la prenda ya caída, con su arte, a GLB (glTF 2.0) para tiendas en línea y AR (fashion_export3d)."""
         import free_export_ui as FEU
-        if FEU.deny_path(self, "fashion", "x.glb"):     # versión gratuita (D-274): el 3D editable no lleva marca
+        if FEU.deny_path(self, "fashion", "x.glb"):     # versión gratuita (D-274): el 3D editable es de producción
             return
         got = self._ready_mesh("Exportar en 3D (GLB)")
         if not got:
@@ -2258,7 +2258,7 @@ class FashionView(QWidget):
     def export_turntable(self) -> None:
         """Fase 4: vídeo MP4 de la prenda dando una vuelta, con la luz y el fondo del visor (fashion_export3d)."""
         import free_export_ui as FEU
-        if not FEU.ask(self, "fashion"):               # versión gratuita (D-274): con marca, una vez
+        if not FEU.ask(self, "fashion"):               # versión gratuita (D-274): 2048 px, se dice una vez
             return
         got = self._ready_mesh("Vídeo girando")
         if not got:

@@ -134,7 +134,7 @@ uso = {"v": 1,
        "gratuita": true | false,                 # ningún entorno pagado
        "familias": ["PF-PHO", "PF-CRV", …],      # familias con todos sus entornos pagados (PF-3D aún nunca)
        "entornos": {"events": "completo" | "gratuita", … los 7 de ENVIRONMENTS},
-       "limites": {"export_max_px": 2048, "marca": true, "imprenta": false, "espacios": false}}
+       "limites": {"export_max_px": 2048, "marca": false, "imprenta": false, "espacios": false}}
 ```
 
 Regla para los módulos (la pondrá otra sesión; aquí **no** se aplica nada): un entorno «completo» va como hoy; uno

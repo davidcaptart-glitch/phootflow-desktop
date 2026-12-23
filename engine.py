@@ -2221,7 +2221,7 @@ def save_sizes(c: np.ndarray, folder: str, stem: str, st: Settings, exif: bytes 
         _save(np.clip(r, 0, 1), p, st.quality, exif)
         written.append(p)
     import free_export as FE
-    FE.finish("events", written)          # versión gratuita (D-274): marca y 2048 px; completo = sin cambios
+    FE.finish("events", written)          # versión gratuita (D-274, D-289): 2048 px; completo = sin cambios
     return written
 
 

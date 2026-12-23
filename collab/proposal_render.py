@@ -66,7 +66,7 @@ def photos_in(frow: dict, state) -> list[str] | None:
 
 
 def render(frow: dict, branch: dict, state, out: str) -> str:
-    """La imagen fija de una rama; en la versión gratuita del módulo, además con la marca de PhootFlow (D-274)."""
+    """La imagen fija de una rama; en la versión gratuita del módulo, como mucho a 2048 px (D-274, D-289)."""
     path = _render(frow, branch, state, out)
     import free_export as FE
     FE.finish(frow.get("module", ""), [path if isinstance(path, str) and path else out])

@@ -125,7 +125,7 @@ def note_exports(files, derived_from=None, module: str = "") -> None:
     Nunca bloquea ni falla; lo que ya lee LIBRARY da el mismo id.
 
     Es también el «después de exportar» común: antes de contarlo, `free_export.finish` aplica la versión gratuita
-    (D-274: marca y 2048 px) si `module` va en gratuita; en «completo» no toca nada."""
+    (D-274, D-289: 2048 px, sin marca) si `module` va en gratuita; en «completo» no toca nada."""
     if module:
         import free_export as FE
         FE.finish(module, [f for f in files or () if isinstance(f, str)], quiet=True)    # lo que falle, se dice

@@ -516,7 +516,7 @@ class ConvertToVectorDialog(QDialog):
                     shell.open_in("vector", p, self.module, True)
             elif aid == SAVE_SVG:
                 import free_export_ui as FEU
-                if FEU.deny_path(self, self.module, "x.svg"):    # versión gratuita (D-274): en imagen, con marca
+                if FEU.deny_path(self, self.module, "x.svg"):    # versión gratuita (D-274): en imagen, a 2048 px
                     return
                 p, _ = QFileDialog.getSaveFileName(self, "Guardar SVG", self.name + ".svg", "SVG (*.svg)")
                 if p:

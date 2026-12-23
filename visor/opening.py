@@ -27,7 +27,8 @@ def free(dests) -> dict[str, str]:
         return {}
 
 
-TEXT = ("Se abre igual, en versión gratuita: lo que exportes lleva la marca de PhootFlow y mide como mucho 2048 px. "
+TEXT = ("Se abre igual, en versión gratuita: lo que exportes sale sin marca, como mucho a 2048 px "
+        "y sin imprenta ni taller. "
         "Si aún no tienes cuenta, se pide al pulsar «Abrir en».")
 
 

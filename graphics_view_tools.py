@@ -402,7 +402,7 @@ class ToolsMixin:
         safe = "".join("-" if c in '\\/:*?"<>|' else c for c in self.d.get("name", "diseño")).strip(" -") or "diseño"
         import free_export as FE
         import free_export_ui as FEU
-        if k in ("vec", "pdf"):           # versión gratuita (D-274): imprenta, no; el resto, con marca y 2048 px
+        if k in ("vec", "pdf"):           # versión gratuita (D-274): imprenta, no; el resto, a 2048 px
             if FEU.deny(self, "graphics", FE.PRINT, {"pdf": "El PDF de imprenta"}.get(k, "El vectorizado para imprenta")):
                 return
         elif FEU.deny_path(self, "graphics", "x" + EXPORT_FORMATS[k][1]):

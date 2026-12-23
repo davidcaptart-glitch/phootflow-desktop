@@ -5,21 +5,23 @@ aplica**. Los módulos solo preguntan, en tres momentos:
 
     why = FE.blocked("graphics", FE.PRINT, "PDF de imprenta")   # antes: "" = se puede; si no, el motivo para decirlo
     note = FE.notice("graphics")                                   # antes: qué sale limitado y qué familia lo quita
-    FE.finish("graphics", rutas)                                   # después: reduce y marca lo escrito
+    FE.finish("graphics", rutas)                                   # después: reduce lo escrito
 
 Un entorno «completo» (o un token sin `uso`, o sin licencia leída) no cambia nada: `blocked` da "", `notice` da "" y
 `finish` no toca los archivos. Uno en «gratuita»:
 
-- imágenes (`RASTER`) y vídeo MP4: como mucho `export_max_px` por el lado largo y con la marca de PhootFlow quemada
-  (`protection.watermark`, la misma de Compartir; el vídeo, fotograma a fotograma con `protection.video`). Se
-  reescribe **la copia exportada**, nunca el original ni lo guardado;
+- imágenes (`RASTER`) y vídeo MP4: como mucho `export_max_px` por el lado largo, **sin marca** (D-289: para que se
+  pueda usar y probar). Se reescribe **la copia exportada**, nunca el original ni lo guardado;
 - `PRINT` (imprenta y taller: PDF de imprenta, paños, DXF, EPS, ficha técnica, DTF, láser) y `VECTOR` (SVG, PDF
-  vectorial, EPUB, 3D editable: no se les puede quemar una marca ni limitar los píxeles): no salen, con su motivo;
+  vectorial, EPUB, 3D editable): son formatos de producción, no salen, con su motivo;
 - `OWN` (los formatos propios de PhootFlow, guardar, importar): siempre se puede.
 
 Abrir, editar, guardar e importar nunca pasan por aquí. Los espacios ya no se abren en gratuita (la puerta de
-`workspaces.registry.access` pide el derecho del entorno). Los 3D (FORMS, SCULPT, RENDER) no salen en `uso`: van
-como hoy hasta que David decida (`Entitlements.mode`).
+`workspaces.registry.access` pide el derecho del entorno). FORMS, SCULPT y RENDER (D-281) van en gratuita con un
+token con `uso`, salvo con su derecho `environment.<módulo>.access` (`Entitlements.mode`).
+
+Un token antiguo con `limites.marca` = true no pinta nada: la marca ya no existe aquí. La de las galerías y Compartir
+(`protection`, D-126) es otra cosa y no cambia.
 """
 from __future__ import annotations
 
@@ -30,8 +32,6 @@ from dataclasses import dataclass, field
 IMAGE, VIDEO, VECTOR, PRINT, OWN = "image", "video", "vector", "print", "own"
 RASTER = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".avif")
 VIDEOS = (".mp4", ".mov", ".m4v")
-MARK_TEXT = "PhootFlow · versión gratuita"
-MARKS = [{"mode": "center", "text": MARK_TEXT, "opacity": 0.4, "size": 0.05}]
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
              "fashion": "Fashion", "flow": "Flow", "render": "Render", "forms": "Forms", "sculpt": "Sculpt"}
 
@@ -65,7 +65,6 @@ class Policy:
     env: str
     limited: bool = False
     max_px: int = 0
-    mark: bool = False
     print_ok: bool = True
     families: list = field(default_factory=list)      # nombres de lo que lo quita («PHOOTFLOW PHOTOGRAPHY»…)
 
@@ -75,7 +74,7 @@ def policy(env: str) -> Policy:
     lim = ent.limits(env) if ent is not None and hasattr(ent, "limits") else None
     if not lim:
         return Policy(env)
-    return Policy(env, True, int(lim.get("export_max_px") or 0), bool(lim.get("marca")),
+    return Policy(env, True, int(lim.get("export_max_px") or 0),
                   bool(lim.get("imprenta")), unlocking(env))
 
 
@@ -106,13 +105,9 @@ def notice(env: str) -> str:
     p = policy(env)
     if not p.limited:
         return ""
-    what = []
-    if p.mark:
-        what.append("con la marca de PhootFlow")
-    if p.max_px:
-        what.append(f"como mucho a {p.max_px} px")
-    return (f"Versión gratuita de {ENV_NAMES.get(env, env)}: lo exportado sale {' y '.join(what)}."
-            + _with(p))
+    size = f" como mucho a {p.max_px} px" if p.max_px else ""
+    return (f"Versión gratuita de {ENV_NAMES.get(env, env)}: lo exportado sale en imagen o vídeo{size}, sin "
+            f"imprenta, taller ni formatos de producción." + _with(p))
 
 
 def blocked(env: str, kind: str, what: str = "") -> str:
@@ -124,7 +119,7 @@ def blocked(env: str, kind: str, what: str = "") -> str:
         return ""
     name = what or ("Esta salida de imprenta o taller" if kind == PRINT else "Este formato")
     why = ("no está en la versión gratuita" if kind == PRINT
-           else "no está en la versión gratuita: se exporta en imagen o vídeo, con marca")
+           else "es un formato de producción y no está en la versión gratuita: se exporta en imagen o vídeo")
     return f"{name} {why}.{_with(p)}"
 
 
@@ -140,65 +135,36 @@ def blocked_path(env: str, path: str) -> str:
 
 
 # ------------------------------------------------------------------ aplicar (solo en gratuita)
-def limit_array(rgb, p: Policy):
-    """Una imagen en memoria (H×W×3 o ×4, uint8) → reducida y marcada. Lo de fuera de la gratuita, tal cual."""
-    import numpy as np
-    if not p.limited:
-        return rgb
-    a = np.asarray(rgb)
-    alpha = a[..., 3:4] if a.ndim == 3 and a.shape[2] == 4 else None
-    c = np.ascontiguousarray(a[..., :3]) if a.ndim == 3 else np.repeat(a[..., None], 3, 2)
-    h, w = c.shape[:2]
-    if p.max_px and max(h, w) > p.max_px:
-        import cv2
-        k = p.max_px / max(h, w)
-        size = (max(1, round(w * k)), max(1, round(h * k)))
-        c = cv2.resize(c, size, interpolation=cv2.INTER_AREA)
-        if alpha is not None:
-            alpha = cv2.resize(alpha, size, interpolation=cv2.INTER_AREA)[..., None]
-    if p.mark:
-        from protection import watermark as WM
-        from protection.profiles import clean_mark
-        c = WM.apply(c, [clean_mark(m) for m in MARKS])
-    return np.concatenate([c, alpha], 2) if alpha is not None else c
-
-
-MARKER = "PhootFlow - version gratuita"      # en el Exif (Software, ASCII) de lo marcado: nunca dos veces
-EXIF_SOFTWARE = 0x0131
 FRESH_S = 3600.0                             # solo se toca lo escrito hace menos de esto (lo de esta exportación)
-_marked: dict = {}                           # ruta → (tamaño, fecha) tras marcarla en esta sesión
 on_error = None                              # fn(texto): lo pone free_export_ui para decirlo en la ventana
 
 
 class LimitError(OSError):
-    """No se ha podido poner la marca: esas copias se han quitado (nunca quedan sin marca en silencio)."""
+    """No se ha podido reducir: esas copias se han quitado (nunca quedan a tamaño completo en silencio)."""
 
     def __init__(self, removed: list, reason: str):
         self.removed = list(removed)
-        super().__init__(f"No se ha podido poner la marca de la versión gratuita en {len(removed)} archivo(s), y se "
+        super().__init__(f"No se ha podido reducir a la medida de la versión gratuita {len(removed)} archivo(s), y se "
                          f"han quitado: {', '.join(os.path.basename(r) for r in removed)}. ({reason})")
 
 
-def _stamp(path: str):
-    st = os.stat(path)
-    return st.st_size, st.st_mtime_ns
+def _target(w: int, h: int, p: Policy):
+    """El tamaño reducido, o None si ya cabe."""
+    if not p.max_px or max(w, h) <= p.max_px:
+        return None
+    k = p.max_px / max(w, h)
+    return max(1, round(w * k)), max(1, round(h * k))
 
 
-def already_marked(path: str) -> bool:
-    """Ya lleva la marca: la puso esta sesión (mismo tamaño y fecha) o lo dice su Exif."""
-    key = os.path.normcase(os.path.abspath(path))
-    try:
-        if _marked.get(key) == _stamp(path):
-            return True
-        from PIL import Image
-        with Image.open(path) as im:
-            return im.getexif().get(EXIF_SOFTWARE) == MARKER
-    except Exception:  # noqa: BLE001 - no se lee el Exif: no consta
-        return False
-
-
-def _remember(path: str) -> None:
-    _marked[os.path.normcase(os.path.abspath(path))] = _stamp(path)
+def limit_array(rgb, p: Policy):
+    """Una imagen en memoria (H×W, ×3 o ×4) → reducida. Lo de fuera de la gratuita, tal cual."""
+    import numpy as np
+    a = np.asarray(rgb)
+    size = _target(a.shape[1], a.shape[0], p) if p.limited else None
+    if size is None:
+        return a
+    import cv2
+    return cv2.resize(a, size, interpolation=cv2.INTER_AREA)
 
 
 def _limit_tiff16(path: str, p: Policy, icc) -> bool:
@@ -209,49 +175,33 @@ def _limit_tiff16(path: str, p: Policy, icc) -> bool:
     if a is None or a.dtype != np.uint16 or a.ndim != 3 or a.shape[2] not in (3, 4):
         return False
     rgb = a[..., 2::-1] if a.shape[2] == 3 else a[..., [2, 1, 0]]
-    h, w = rgb.shape[:2]
-    if p.max_px and max(h, w) > p.max_px:
-        k = p.max_px / max(h, w)
-        rgb = cv2.resize(rgb, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
-    if p.mark:
-        from protection import video as PV
-        from protection.profiles import clean_mark
-        m = PV._mark((rgb.shape[1], rgb.shape[0]), [clean_mark(x) for x in MARKS], {})
-        if m is not None:                                        # (suma, deja pasar) en BGR de 8 bits
-            add, keep = m[0][..., ::-1], m[1][..., ::-1]
-            rgb = np.clip(rgb.astype(np.float32) * keep + add * 257.0 + 0.5, 0, 65535).astype(np.uint16)
     import color_spaces as CS
     tmp = path + ".part.tif"
-    CS.write_tiff16(tmp, rgb, icc or b"")
+    CS.write_tiff16(tmp, limit_array(rgb, p), icc or b"")
     os.replace(tmp, path)
     return True
 
 
-def _limit_image(path: str, p: Policy) -> None:
-    import numpy as np
+def _limit_image(path: str, p: Policy) -> bool:
+    """Reduce la copia exportada; False si ya cabía (no se reescribe)."""
     from PIL import Image, ImageOps, ImageSequence
     ext = os.path.splitext(path)[1].lower()
-    if ext in (".tif", ".tiff"):
-        with Image.open(path) as im:
-            icc = im.info.get("icc_profile")
-        if _limit_tiff16(path, p, icc):
-            return
+    with Image.open(path) as im:
+        if _target(*im.size, p) is None:
+            return False
+        icc = im.info.get("icc_profile")
+    if ext in (".tif", ".tiff") and _limit_tiff16(path, p, icc):
+        return True
     with Image.open(path) as im:
         fmt = im.format or ""
-        icc = im.info.get("icc_profile")
         exif = im.getexif()
         many = getattr(im, "n_frames", 1) > 1
-        # derecha antes de marcar: la marca se escribe en los píxeles tal como se ven (orientación del Exif)
+        # derecha antes de reducir: el tamaño es el que se ve (orientación del Exif)
         frames = [f.copy() for f in ImageSequence.Iterator(im)] if many else [ImageOps.exif_transpose(im)]
         dur = im.info.get("duration")
         loop = im.info.get("loop", 0)
-    out = []
-    for f in frames:
-        has_a = f.mode in ("RGBA", "LA", "PA") or (f.mode == "P" and "transparency" in f.info)
-        a = np.asarray(f.convert("RGBA" if has_a else "RGB"))
-        out.append(Image.fromarray(limit_array(a, p)))
+    out = [f.resize(_target(*f.size, p) or f.size, Image.LANCZOS) for f in frames]
     exif[0x0112] = 1                                             # ya está derecha
-    exif[EXIF_SOFTWARE] = MARKER
     tmp = path + ".part" + ext
     kw = {"icc_profile": icc} if icc and ext not in (".gif", ".bmp") else {}
     if ext in (".jpg", ".jpeg", ".webp", ".png", ".avif"):     # en un TIFF, su Exif traería el tamaño de antes
@@ -264,16 +214,23 @@ def _limit_image(path: str, p: Policy) -> None:
     else:
         out[0].save(tmp, format=fmt or None, **kw)
     os.replace(tmp, path)
+    return True
 
 
-def _limit_video(path: str, p: Policy) -> None:
+def _limit_video(path: str, p: Policy) -> bool:
+    import cv2
+    cap = cv2.VideoCapture(path)
+    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    cap.release()
+    if w and h and _target(w, h, p) is None:
+        return False
     from protection import video as PV
     from protection.profiles import clean_profile
-    prof = clean_profile({"id": "gratuita", "label": "Versión gratuita", "max_px": p.max_px or 0,
-                          "marks": MARKS if p.mark else []})
+    prof = clean_profile({"id": "gratuita", "label": "Versión gratuita", "max_px": p.max_px or 0, "marks": []})
     tmp = path + ".gratuita.mp4"
-    PV.render(path, prof, tmp, fields={"studio": "PhootFlow"})
+    PV.render(path, prof, tmp, fields={})
     os.replace(tmp, path)
+    return True
 
 
 def _notify(text: str) -> None:
@@ -294,12 +251,12 @@ def _notify(text: str) -> None:
 
 
 def finish(env: str, paths, quiet: bool = False) -> list[str]:
-    """Tras escribir: aplica la gratuita a cada imagen o vídeo **que se acaba de escribir** en esta exportación.
+    """Tras escribir: reduce cada imagen o vídeo **que se acaba de escribir** en esta exportación.
 
-    Solo archivos, nunca carpetas (lo de otros que hubiera dentro no se toca), escritos hace menos de `FRESH_S` y
-    sin la marca ya puesta (`already_marked`): pasar dos veces por aquí no marca dos veces. Si no se puede poner la
-    marca en uno, esa copia se borra y se lanza `LimitError` (con `quiet`, se dice con `on_error` y no se lanza).
-    Devuelve los que ha cambiado. En «completo» no toca nada."""
+    Solo archivos, nunca carpetas (lo de otros que hubiera dentro no se toca), escritos hace menos de `FRESH_S` y más
+    grandes que el límite (pasar dos veces no cambia nada). Si no se puede reducir uno, esa copia se borra y se lanza
+    `LimitError` (con `quiet`, se dice con `on_error` y no se lanza). Devuelve los que ha cambiado. En «completo» no
+    toca nada."""
     p = policy(env)
     if not p.limited:
         return []
@@ -314,18 +271,17 @@ def finish(env: str, paths, quiet: bool = False) -> list[str]:
         if k not in (IMAGE, VIDEO):
             continue
         try:
-            if now - os.path.getmtime(f) > FRESH_S or already_marked(f):
+            if now - os.path.getmtime(f) > FRESH_S:
                 continue
-            (_limit_image if k == IMAGE else _limit_video)(f, p)
-            _remember(f)
-            done.append(f)
-        except Exception as e:  # noqa: BLE001 - nunca sin marca en silencio: fuera esa copia
+            if (_limit_image if k == IMAGE else _limit_video)(f, p):
+                done.append(f)
+        except Exception as e:  # noqa: BLE001 - nunca a tamaño completo en silencio: fuera esa copia
             why = why or f"{type(e).__name__}: {e}"
             try:
                 os.remove(f)
-                removed.append(f)
             except OSError:
-                removed.append(f)
+                pass
+            removed.append(f)
     if removed:
         err = LimitError(removed, why)
         if quiet:

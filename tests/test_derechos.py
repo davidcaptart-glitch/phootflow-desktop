@@ -399,7 +399,7 @@ class UsoGratuita(unittest.TestCase):
         self.assertTrue(u["gratuita"])
         self.assertEqual(u["familias"], [])
         self.assertEqual(set(u["entornos"].values()), {"gratuita"})
-        self.assertEqual(u["limites"], {"export_max_px": 2048, "marca": True, "imprenta": False, "espacios": False})
+        self.assertEqual(u["limites"], {"export_max_px": 2048, "marca": False, "imprenta": False, "espacios": False})
 
     def test_una_familia_y_lo_demas_en_gratuita(self):
         u = D.uso(resolver([contrato("PF-PHO")]))

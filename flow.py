@@ -3336,7 +3336,7 @@ class FlowView(QWidget):
                 if img is None or img.isNull() or not img.save(path, "JPG", 90):
                     raise OSError(f"No se pudo preparar {it['name']} ({it['src']})")
             import free_export as FE
-            FE.finish("flow", [path])          # versión gratuita (D-274): marca de PhootFlow y 2048 px
+            FE.finish("flow", [path])          # versión gratuita (D-274, D-289): 2048 px
             out[it["key"]] = path
         dlg.setValue(len(items))
         return out
@@ -3344,7 +3344,7 @@ class FlowView(QWidget):
     def publish_share(self):
         s = self._cur_share()
         import free_export_ui as FEU
-        if not s or not FEU.ask(self, "flow"):     # versión gratuita (D-274): con la marca de PhootFlow, una vez
+        if not s or not FEU.ask(self, "flow"):     # versión gratuita (D-274): 2048 px, se dice una vez
             return
         d = self._drive()
         if not d.connected():
