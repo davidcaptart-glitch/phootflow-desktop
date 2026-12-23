@@ -5,41 +5,26 @@ se quiere saber: si unas fotos normales dan un modelo útil en este PC, cuánto 
 
 ## 1. Lo que hace David
 
-### Para las dos sesiones
+Las fotos, con su **Pixel 7** y la app de cámara de siempre: [`PHOOTFLOW_ESCANEO_FOTOS.md`](PHOOTFLOW_ESCANEO_FOTOS.md). Se guardan fuera del repositorio, en
+`C:\Proyectos\PhootFlow Pruebas Escaneo\objeto` y `…\antebrazo`.
 
-- Cualquier cámara vale: el móvil o la Sony. Apunta cuál. **Una sola cámara y un solo objetivo por sesión**, sin tocar el zoom.
-- JPG a máxima calidad. Sin flash, sin modo retrato, sin gran angular (0,5×) y sin filtros de belleza.
-- Luz suave y pareja: junto a una ventana sin sol directo, o a la sombra.
-- Fotos quietas y nítidas. Cada foto debe repetir **más de la mitad** de lo que se ve en la anterior.
-- **Ubicación apagada** en la cámara.
-- Pasa las fotos por cable. WhatsApp las encoge y las estropea.
-- Guárdalas en `C:\Escaneos\objeto` y `C:\Escaneos\antebrazo`: fuera de PhootFlow, de Drive y de OneDrive.
+**Requisito de David (23/12/2026): el escaneo vale con cualquier móvil.** El camino base son fotos normales. No se exige LiDAR, sensor de profundidad ni una marca
+concreta; lo que traiga un móvil solo mejora el resultado. Por eso la prueba:
 
-### Sesión 1: un objeto (10 minutos)
+- no usa nada propio del Pixel: ni RAW, ni profundidad, ni su procesado especial;
+- toma la escala de la regla o de la cinta, nunca del teléfono;
+- lee la focal de los datos de la foto si vienen y, si no, la calcula. Se probarán las mismas fotos de las dos maneras.
 
-1. Elige algo **mate, con dibujos o textura y de 10 a 30 cm**: un zapato, un juguete, una caja decorada. Nada de cristal, metal brillante ni blanco liso.
-2. Ponlo sobre una hoja de periódico, con una regla al lado. **No se mueve nada**: te mueves tú.
-3. Haz tres vueltas completas, de unas 20 fotos cada una: a la altura del objeto, desde unos 45° por encima y casi desde arriba.
-4. Haz 5 fotos más de cerca, sin saltos bruscos de distancia.
-5. Mide con calibre o cinta **dos distancias** entre puntos fáciles de reconocer, y apúntalas. Una sirve para poner la escala y la otra para comprobar el error.
+Las fotos del antebrazo no salen del PC, no entrenan nada y se borran cuando David lo diga. El resultado será **aproximado**, no una copia exacta.
 
-Total: unas 65 fotos.
+**De dónde salen los ajustes del guion.** Leído en la ayuda de Google: [ubicación](https://support.google.com/pixelcamera/answer/2838995?hl=es),
+[Visión nocturna y Más luz](https://support.google.com/pixelcamera/answer/9708795?hl=es), [candado de enfoque y exposición](https://support.google.com/pixelcamera/answer/14106982?hl=es),
+[copia de Google Fotos](https://support.google.com/photos/answer/6193313?hl=es) y [cable USB](https://support.google.com/android/answer/9064445?hl=es). Que el Pixel 7 no
+tiene macro, que su gran angular es de enfoque fijo y que el 2x es un recorte: [Android Authority](https://www.androidauthority.com/google-pixel-7-camera-features-3214601/).
 
-### Sesión 2: tu antebrazo (10 minutos)
-
-Solo cuando el objeto haya salido bien.
-
-1. Solo el antebrazo, de la muñeca al codo. Que no salga la cara ni otra persona, ni un espejo detrás.
-2. Que haga las fotos **otra persona**: el brazo no se puede mover y con una mano no se da la vuelta.
-3. Siéntate y apoya el codo y la mano en dos puntos, con el antebrazo **en el aire** para poder verlo por debajo. Quita reloj y pulseras.
-4. La piel lisa casi no tiene puntos en que fijarse. Haz con bolígrafo o rotulador lavable unas **30 marcas pequeñas y distintas** (cruces, letras, puntos),
-   repartidas también por detrás. Si tienes un tatuaje ahí, mejor aún.
-5. Pega dos trozos de cinta a **100 mm justos** uno de otro.
-6. Haz tres vueltas de unas 20 fotos: a la altura del brazo, desde arriba y desde abajo. Rápido: en dos o tres minutos el brazo se mueve.
-7. Mide con cinta el **contorno en tres alturas** (muñeca, mitad y parte más ancha) y apunta a cuántos centímetros de la muñeca está cada una.
-
-Estas fotos no salen del PC, no se suben a ningún sitio, no entrenan nada y se borran cuando lo digas. El resultado será **aproximado**, no una copia exacta
-del brazo.
+**Sin confirmar:** esas páginas de Google hablan de la app en general, no del Pixel 7 por su nombre, así que algún menú puede cambiar. No dicen si al volver a activar la
+copia se suben las fotos hechas mientras tanto; por eso se borran antes del móvil. Las distancias y el número de fotos son criterio nuestro, y `DCIM\Camera` es la carpeta
+habitual, no un dato leído.
 
 ## 2. Lo que hacemos nosotros
 
@@ -90,8 +75,8 @@ De la opción A hay que saber que:
 **Ojo con repartirlo:** la superficie basta de COLMAP usa por dentro CGAL, que es GPL. Para probar aquí no importa; para meterlo dentro de PhootFlow habría que
 mirarlo antes.
 
-## 4. Preguntas para David
+## 4. Pregunta para David, más adelante
 
-1. ¿Con qué cámara lo harás: qué móvil, o la Sony?
-2. ¿Hacemos primero solo el objeto? *(Recomendado: sí.)*
-3. Si la superficie basta no llega, ¿instalo el compilador de Microsoft y MVE? Se preguntará entonces, con el tamaño exacto. Ahora no hay que decidirlo.
+Ya contestado: Pixel 7, y primero el objeto.
+
+1. Si la superficie basta no llega, ¿instalo el compilador de Microsoft y MVE? Se preguntará entonces, con el tamaño exacto. Ahora no hay que decidirlo.
