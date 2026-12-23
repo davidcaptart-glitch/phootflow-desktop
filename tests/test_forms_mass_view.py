@@ -2,7 +2,10 @@
 import os
 import unittest
 
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton
+from PySide6.QtCore import QPoint
+from PySide6.QtGui import QPainter
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QWidget
 
 import forms_materials_ui as MU
 from forms import doc as D
@@ -29,7 +32,14 @@ def choose(test, lib_id):
 def shoot(w, name):
     if os.environ.get("PF_CAPTURAS"):
         TW.wait(500)
-        w.screen().grabWindow(w.winId()).save(os.path.join(os.environ["PF_CAPTURAS"], name + ".png"))
+        pm, p = w.grab(), QPainter()                           # sin mirar a la pantalla: puede estar apagada
+        p.begin(pm)
+        for v in (x for x in w.findChildren(QOpenGLWidget) if x.isVisible()):
+            p.drawImage(v.mapTo(w, QPoint()), v.grabFramebuffer())      # lo que se pinta encima de la escena no sale en `grab`
+            for c in (c for c in v.children() if isinstance(c, QWidget) and c.isVisible()):
+                p.drawPixmap(c.mapTo(w, QPoint()), c.grab())
+        p.end()
+        pm.save(os.path.join(os.environ["PF_CAPTURAS"], name + ".png"))
 
 
 class Pieza(TW.Ventana):

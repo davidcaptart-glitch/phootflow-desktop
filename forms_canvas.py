@@ -75,6 +75,9 @@ class FormsViewer(SceneViewer):
         self.shown: G.Shown | None = None
         self.sketches: dict[str, dict] = {}   # {id: outlines + frame + free}
         self.color = "#B9BDC6"
+        self.part = None                      # la pieza, para verla con sus colores de trabajo (`forms.colors`)
+        self.quiet = False                    # lo elegido, sin tinte (`hush`)
+        self.tags, self.lost_at = [], []      # rótulos de los colores y sitios de los que se han perdido (`forms_colors_ui`)
         self.work = "select"
         self.sides = 6
         self.ready = True                     # False = sin motor: solo se mira
@@ -109,7 +112,7 @@ class FormsViewer(SceneViewer):
         self.sketches = sketches or {}
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
         tint = self.skel.tint if self.skel else {}
-        sc = self.shown.scene(self.color, self.apart or bool(tint) or bool(self.skins))[0] if self.shown else SC.new_scene()
+        sc = self.shown.scene(self.color, self.apart or bool(tint) or bool(self.skins), self.part)[0] if self.shown else SC.new_scene()
         for n in sc["nodes"] if tint else ():                # cada trozo, de su color
             color = tint.get(str(n["id"]).removeprefix("body-"))
             if color:
@@ -674,18 +677,36 @@ class FormsViewer(SceneViewer):
         self.chosen.emit()
         self.update()
 
+    def hush(self) -> None:
+        """Lo elegido sigue elegido, pero sin el tinte de encima hasta que se toque otra cosa: para ver el color que se le acaba de poner."""
+        self.quiet = True
+        self._sel_dirty = True
+        self.update()
+
+    def select(self, nodes=(), faces=()) -> None:
+        self.quiet = False
+        super().select(nodes, faces)
+
+    def _sync(self) -> None:
+        keep = self.faces
+        if self.quiet and self._sel_dirty:
+            self.faces = []
+        super()._sync()
+        self.faces = keep
+
     def chosen_faces(self) -> list[dict]:
         return [self.shown.faces[f[2]] for f in self.faces if self.shown and f[0] == self.shown.oid]
 
     def chosen_edges(self) -> list[dict]:
         return [self.shown.edges[k] for k in self.edges] if self.shown else []
 
-    def mark(self, fid: str) -> None:
-        """Lo elegido en el árbol: sus caras y su croquis, en las cuatro vistas."""
-        self.marked = {fid} if fid in self.sketches else set()
+    def mark(self, fid) -> None:
+        """Lo elegido en el árbol (una operación o varias): sus caras y su croquis, en las cuatro vistas."""
+        ids = {fid} if isinstance(fid, str) else set(fid)
+        self.marked = ids & set(self.sketches)
         self.edges = []
         if self.shown and not self._push:
-            mine = [i for i, f in enumerate(self.shown.faces) if fid and any(n.startswith(fid + "/") for n in f["names"])]
+            mine = [i for i, f in enumerate(self.shown.faces) if any(n.split("/", 1)[0] in ids for n in f["names"])]
             if len(mine) == len(self.shown.faces):            # es la pieza entera (un importado): pintarla no dice nada
                 mine = []
             self.select([], [(self.shown.oid, 0, i) for i in mine])
@@ -776,6 +797,9 @@ class FormsViewer(SceneViewer):
             if self.balance:
                 from forms_mass_ui import paint
                 paint(p, self.layout3d.cams[i], w, h, self.balance)
+            if self.tags or self.lost_at:
+                import forms_colors_ui
+                forms_colors_ui.paint(p, self.layout3d.cams[i], w, h, self.tags, self.lost_at)
             p.restore()
             if self.layout3d.mode == "quad" and len(self.layout3d.shown()) > 1:
                 on = i == self.layout3d.active

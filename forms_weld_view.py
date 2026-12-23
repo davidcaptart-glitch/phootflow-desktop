@@ -37,7 +37,7 @@ from settings_link import tr
 TABS = (("lines", "Líneas"), ("members", "Trozos"), ("corners", "Esquinas"), ("weld", "Soldar"), ("after", "Después"), ("list", "Lista"))
 GO = {"lines": "wl_line", "members": "wl_member", "corners": "wl_corner", "weld": "wl_bead", "after": "select", "list": "wl_list"}
 TAB_OF = {"wl_line": "lines", "wl_rect": "lines", "wl_member": "members", "wl_gusset": "members", "wl_end": "members", "wl_corner": "corners",
-          "wl_bead": "weld", "wl_list": "list", "mass": "list"}
+          "wl_bead": "weld", "wl_list": "list", "mass": "list", "bucket": "after"}
 TOOLS = (
     ("Líneas", (("wl_line", "Línea en 3D", "De punto a punto, en el espacio. Escribe el largo; Esc acaba", "", 1),
                 ("wl_rect", "Rectángulo de líneas", "Cuatro líneas de una vez; escribe 1200 × 600", "", 1))),
@@ -50,6 +50,7 @@ TOOLS = (
                  ("push", "Empujar / tirar", "Hacia dentro corta en todo lo que toca", "P", 1))),
     ("Taller", (("wl_list", "Lista de corte", "Qué cortar y cómo sacarlo de las barras", "", 1),
                 ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
+                ("bucket", "Color", "Pinta un trozo, una operación o la cara que toques, para trabajar mejor", "B", 1),
                 ("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1))),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in TOOLS for k, n, tip, key, ok in ts}

@@ -14,6 +14,7 @@ from PySide6.QtGui import QIcon, QImage, QPixmap
 
 import theme as T
 from forms import assembly as A
+from forms import colors as CO
 from forms import doc as D
 from forms import gestures as G
 from forms import store as ST
@@ -52,11 +53,11 @@ def _doc(cfg: str, row: dict) -> dict:
 
 
 def solid(engine, cfg: str, row: dict) -> dict:
-    """{size, image} si ya está dibujado; si no, {size, base, items: [(sólido, color, matriz)]} para pintarlo. `ValueError` si no tiene volumen."""
+    """{size, image} si ya está dibujado; si no, {size, base, items: [(sólido, color, matriz, pieza)]} para pintarlo. `ValueError` si no tiene volumen."""
     doc = _doc(cfg, row)
     if row["kind"] == "assembly":
         parts = {p["id"]: p for p in doc["parts"]}
-        seen = [(p.get("link", {}).get("sig") or p.get("features"), p["color"]) for p in doc["parts"]], doc["params"], [(c["part"], c["m"]) for c in doc["copies"]]
+        seen = [(p.get("link", {}).get("sig") or p.get("features"), p["color"], CO.look_key(p)) for p in doc["parts"]], doc["params"], [(c["part"], c["m"]) for c in doc["copies"]]
     else:
         recipe = A._recipe(D.first(doc), doc["params"])
         seen = recipe
@@ -75,15 +76,16 @@ def solid(engine, cfg: str, row: dict) -> dict:
                                       "topology": True, "mesh": ROUGH, "simple": True})
         if not out["body"]:
             raise ValueError("Sin volumen")
-        return {"size": [b - a for a, b in zip(*out["body"]["bbox"])], "image": "", "base": base, "items": [(G.Shown(out), recipe["part"]["color"], None)]}
-    a, got = A.Assembly(engine, cfg, doc, ROUGH), {}
+        return {"size": [b - a for a, b in zip(*out["body"]["bbox"])], "image": "", "base": base, "items": [(G.Shown(out), recipe["part"]["color"], None, recipe["part"])]}
+    a, got, looks = A.Assembly(engine, cfg, doc, ROUGH), {}, {}
     whole = True
     for pid in parts:
         try:
+            looks[pid] = A.recipe(doc, a.folder, pid)["part"]
             got[pid] = G.Shown(a.info(pid))                   # la malla se lee ya: el motor solo guarda la de sus últimas llamadas
         except (ValueError, OSError):
             whole = False                                     # se dibuja lo que se pueda, y no se guarda
-    items = [(got[c["part"]], parts[c["part"]]["color"], c["m"]) for c in doc["copies"] if c["part"] in got]
+    items = [(got[c["part"]], parts[c["part"]]["color"], c["m"], looks[c["part"]]) for c in doc["copies"] if c["part"] in got]
     if not items:
         raise ValueError("No hay nada que dibujar")
     return {"size": None, "image": "", "base": base if whole else "", "items": items}
@@ -149,12 +151,15 @@ class Pictures(QObject):
         if not self._gl.ok:
             return QPixmap()                                  # sin 3D: se elige por el nombre
         sc, mesh = SC.new_scene(), {}
-        for s, color, m in got["items"]:
+        for s, color, m, part in got["items"]:
             at = G.ZUP if m is None else G.ZUP @ full(m)
             k = id(s)
             if k not in mesh:
                 mesh[k] = SC.new_id()
-                sc["meshes"][mesh[k]] = {"name": "", "prims": [SC.prim(s.pos, s.tri, s.nrm, mat=SC.add_material(sc, SC.material(color=color)))]}
+                one = s.scene(color, part=CO.shown_whole(part))[0]
+                sc["textures"].update(one["textures"])
+                sc["materials"].update(one["materials"])
+                sc["meshes"][mesh[k]] = {"name": "", "prims": [{n: v for n, v in q.items() if n != "lines"} for x in one["meshes"].values() for q in x["prims"]]}
             SC.add_node(sc, mesh[k], "", at)
         img = self._gl.render(sc, size=SIDE, opts={"bg": T.SURFACE_3, "grid": False})
         if got["base"]:

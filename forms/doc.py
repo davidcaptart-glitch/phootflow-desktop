@@ -183,10 +183,12 @@ def alive(part: dict, before: str = "") -> list[str]:
 
 
 def uses(part: dict, fid: str) -> list[str]:
-    """Las operaciones que se apoyan directamente en `fid`: su croquis, sus caras o lo que repiten."""
+    """Las operaciones que se apoyan directamente en `fid`: su croquis, sus caras o lo que repiten. Lo que solo rodeaba a una cara que era única
+    (`around`, `ends`) o ya existía (`had`) no cuenta: sin ello se la encuentra igual."""
     def looks(x) -> bool:
         if isinstance(x, dict):
-            return any(looks(v) for k, v in x.items() if k not in ("near", "sketch") or v == fid)
+            skip = ("near", "sketch", "had") + (("around", "ends") if x.get("of") == 1 else ())
+            return any(looks(v) for k, v in x.items() if k not in skip or v == fid)
         if isinstance(x, list):
             return any(looks(v) for v in x)
         return isinstance(x, str) and (x == fid or re.search(rf"(?<![\w]){re.escape(fid)}/", x) is not None)
@@ -260,6 +262,9 @@ def clean_part(data: dict) -> dict:
     if "weld" in p:
         from . import weld
         p["weld"] = weld.clean(p["weld"])
+    if "paint" in p or "groups" in p:
+        from . import colors
+        colors.tidy(p)
     return _mats(p)
 
 
@@ -658,4 +663,8 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
         kinds[f["id"]] = s["type"]
         if f["id"] == upto:
             break
-    return {"steps": steps, "values": vals}
+    out = {"steps": steps, "values": vals}
+    if part.get("paint"):                                      # de qué cara es ahora cada color puesto a mano (no cambia el sólido)
+        from . import colors
+        out["paint"] = colors.ask(part)
+    return out

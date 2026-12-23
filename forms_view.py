@@ -17,9 +17,9 @@ import threading
 
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
+import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
@@ -30,6 +30,7 @@ import forms_sheet_view as FSV
 import history.live as HL
 import settings_link as SL
 from forms import assembly as A
+from forms import colors as CO
 from forms import doc as D
 from forms import draft as DR
 from forms import engine as E
@@ -160,6 +161,8 @@ class FormsView(FF.Files, Desk):
         self.fresh, self._last = True, None
         self.started = False                                 # el inicio ya se ha quitado
         self.pictures = FP3.Pictures(self.engine, cfg, self)
+        self.group, self.picked, self.shut = "", [], set()    # grupo elegido, operaciones elegidas a la vez y grupos plegados
+        self.color_clip = ""                                  # el color copiado
         self.mass = MSU.fresh()                               # «Peso y centro»
         self.mat_all, self.materials_on = False, False       # a qué se le pone el material, y si se ve
         self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
@@ -393,6 +396,7 @@ class FormsView(FF.Files, Desk):
         ids = {f["id"] for f in self.part["features"]}
         if self.sel not in ids:
             self.sel = ""
+        self._tidy_pick()
         first = self.v.shown is None and not self.v.sketches
         self.v.color = self.part.get("color") or D.COLOR
         if self.trial and self.trial["doc"] is not self.s.doc:      # la receta ha cambiado por debajo: se vuelve a probar
@@ -406,15 +410,31 @@ class FormsView(FF.Files, Desk):
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
         self.v.apart = self.tool in MC.TOOLS
-        self.v.skins = self._skins()
+        self.v.skins, self.v.part = self._skins(), self.part
         self.v.show_result(now, self._sketches(), refit or first)
         if self.v.apart:
             if self.mv["body"] not in D.alive(self.part):
                 self.mv = MC.fresh()
             self._place()
         self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
-        self.v.mark(self.sel)
+        self.v.mark(self.chosen_ops())
         self.changed.emit()
+
+    def _tidy_pick(self) -> None:
+        ids = {f["id"] for f in self.part["features"]}
+        self.picked = [k for k in self.picked if k in ids]
+        if self.group and not CO.get_group(self.part, self.group):
+            self.group = ""
+
+    def repaint(self) -> None:
+        """Otros colores: el mismo sólido y lo mismo elegido."""
+        faces, edges = list(self.v.faces), list(self.v.edges)
+        self._show()
+        if faces != self.v.faces or edges:
+            self.v.edges = edges
+            self.v.select([], faces)
+            self.ui._fill_props()
+        self.v.hush()
 
     def _sketches(self) -> dict:
         """Los croquis que tienen sitio, y si aún no los usa nadie."""
@@ -487,10 +507,8 @@ class FormsView(FF.Files, Desk):
         if tool == "material":
             self.pick_material()
             tool = "select"
-        if tool == "bucket":
-            return self.paint()
         if tool == "erase":
-            return self.delete(self.sel)
+            return self.delete(self.sel or self.chosen_ops())
         if tool == "to_render":
             return self.to_render()
         if not self.has_engine and tool not in ("select", "dim"):
@@ -523,9 +541,9 @@ class FormsView(FF.Files, Desk):
             for k in have if len(have) == 2 else picked:       # con dos está claro cuáles son; al revés, con ⇄
                 self.mix = CC.pressed(self.mix, k)
         if tool == "mass":                                   # se mira la pieza entera, no una operación
-            self.sel, self.mass["write"] = "", False
+            self.sel, self.group, self.picked, self.mass["write"] = "", "", [], False
             self.v.mark("")
-        self.v.set_work("select" if tool == "mass" else tool)
+        self.v.set_work("select" if tool in ("mass", "bucket") else tool)
         if tool in CC.TOOLS:
             self.v.apart = False
             self.preview()
@@ -827,9 +845,26 @@ class FormsView(FF.Files, Desk):
 
     # ------------------------------------------------------------------ operaciones del árbol
     def select(self, fid: str) -> None:
-        self.sel = fid
+        self.sel, self.group, self.picked = fid, "", []
         self.v.mark(fid)
         self.changed.emit()
+
+    def select_many(self, fids: list) -> None:
+        """Varias operaciones del árbol a la vez: para agruparlas o darles color."""
+        self.sel, self.group, self.picked = "", "", list(fids)
+        self.v.mark(fids)
+        self.changed.emit()
+
+    def select_group(self, gid: str) -> None:
+        self.sel, self.group, self.picked = "", gid, []
+        self.v.mark(self.chosen_ops())
+        if CO.get_group(self.part, gid)["color"]:
+            self.v.hush()                                    # se ve su color, con su rótulo
+        self.changed.emit()
+
+    def chosen_ops(self) -> list[str]:
+        """Las operaciones elegidas en el árbol: una, varias o las de un grupo."""
+        return CO.get_group(self.part, self.group)["ops"] if self.group else self.picked or [self.sel] * bool(self.sel)
 
     def feature(self) -> dict | None:
         return next((f for f in self.part["features"] if f["id"] == self.sel), None)
@@ -884,16 +919,20 @@ class FormsView(FF.Files, Desk):
                     todo.append(k)
         return out
 
-    def delete(self, fid: str) -> None:
+    def delete(self, fid) -> None:
+        """Borra una operación, o varias (las elegidas, o las de un grupo), con lo que se apoya en ellas."""
         if self.ui.weld.on and self.ui.weld.delete():
             return
         if not fid:
             self.ui.say(tr("Elige en el árbol la operación que quieres borrar"))
             return
-        more = self.dependents(fid)
+        mine = [fid] if isinstance(fid, str) else list(fid)
+        more = [k for k in dict.fromkeys(k for f in mine for k in self.dependents(f)) if k not in mine]
+        if len(mine) > 1 and not more and not self._ask(tr("Se borran {} operaciones. ¿Seguir?").format(len(mine))):
+            return
         if more and not self._ask(tr("Se apoyan en ella y se borrarán también: ") + ", ".join(self.op_name(k) for k in more) + ". " + tr("¿Seguir?")):
             return
-        gone = {fid, *more}
+        gone = {*mine, *more}
 
         def go(p):
             p["features"] = [f for f in p["features"] if f["id"] not in gone]
@@ -918,10 +957,11 @@ class FormsView(FF.Files, Desk):
         self.change("Parámetro", lambda p: D.set_param(p, name, v))
         return True
 
-    def paint(self) -> None:
-        c = QColorDialog.getColor(QColor(self.part.get("color") or D.COLOR), self, tr("Color de la pieza"))
-        if c.isValid():
-            self.set_color(c.name().upper())
+    def _color(self, now: str) -> str:
+        return CUI.ask_color(self, now)
+
+    def _choose(self, title: str, text: str, yes: str) -> bool:
+        return CUI.choose(self, title, text, yes)
 
     # --- de qué está hecha
     def materials(self):
@@ -994,7 +1034,9 @@ class FormsView(FF.Files, Desk):
         return {k: looks[n] for k, n in by.items() if looks.get(n)}
 
     def set_color(self, color: str) -> None:
-        self.change("Color", lambda p: p.update(color=color))
+        """El color de la pieza entera."""
+        if self.keep("Color de la pieza", lambda p: p.update(color=color)):
+            self.repaint()
 
     # ------------------------------------------------------------------ traer
     def import_dialog(self) -> None:

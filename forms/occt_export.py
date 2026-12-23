@@ -24,6 +24,7 @@ from OCP.TDocStd import TDocStd_Document
 from OCP.TopLoc import TopLoc_Location
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
+from . import colors as CO
 from . import occt_import as I
 from . import occt_ops as O
 
@@ -59,10 +60,10 @@ def _ascii(path: str) -> None:
 
 
 def _shapes(p: dict, warnings: list, marks: list) -> list:
-    """[(forma, nombre)] de una pieza rehecha, con sus hélices. Lo que falla se apunta en `warnings`; sin hélice no se entrega."""
+    """[(forma, nombre, color, color de cada cara)] de una pieza rehecha, con sus hélices. Lo que falla se apunta en `warnings`; sin hélice no se entrega."""
     st, failed, _ = O.run(p["steps"])
     warnings += [{"part": p["name"], **f} for f in failed]
-    out = []
+    out, done, at, look = [], [], 0, p.get("look")
     for k in st.bodies:
         one = st.look(k)
         ms, b = O.threads(one), one.body
@@ -72,17 +73,46 @@ def _shapes(p: dict, warnings: list, marks: list) -> list:
             b, bad = O.helix(one, model)
             if bad:
                 raise ValueError(f"«{p['name']}»: {bad[0]['message']}")
-        out.append((b.shape, (p.get("bodies") or {}).get(k) or ""))
+        done.append((k, one, b))
+    cols = []
+    if look:
+        painted = {CO.key(ref): O._painted(done, st, ref) for ref in p.get("paint") or ()}
+        cols = [c.upper() for c, _ in CO.of_faces(look, [{"names": sorted(n), "body": k} for k, _, b in done for n in b.names], painted, p["color"])]
+    for k, _, b in done:
+        own = (look or {}).get("paint", {}).get("bodies", {}).get(k) or p["color"]
+        out.append((b.shape, (p.get("bodies") or {}).get(k) or "", own.upper(), cols[at:at + len(b.names)]))
+        at += len(b.names)
     if not out:
         raise ValueError(f"«{p['name']}» no tiene volumen")
-    if not all(O.valid(s) for s, _ in out):
+    if not all(O.valid(s) for s, *_ in out):
         raise ValueError(f"El sólido de «{p['name']}» no es válido: no se exporta")
     return out
 
 
+def _paint_faces(st, ct, label, shape, color: str, cols: list) -> None:
+    """Las caras que no van del color del cuerpo."""
+    if not cols or set(cols) == {color}:
+        return
+    m = O.ShapeMap()
+    O.TopExp.MapShapes_s(shape, O.FACE, m)
+    for i, c in enumerate(cols, 1):
+        if c != color:
+            _paint(ct, st.AddSubShape(label, m.FindKey(i)), c)
+
+
+def _tints(solid, rows: list, color: str) -> dict:
+    """{color: superficie} de un sólido; `rows` = [(cara, color)] de las que llevan uno suyo."""
+    m, by, out = O.ShapeMap(), {}, collections.Counter()
+    for f, c in rows:
+        by[m.Add(f)] = c.upper()
+    for f in O.subshapes(solid, O.FACE):
+        out[by.get(m.FindIndex(f), color.upper())] += O.area(f)[0]
+    return dict(out)
+
+
 def _write(data, d, progress) -> dict:
     """{format, name, parts: [{id, name, color, material, density en kg/m³ | None, steps, bodies: {cuerpo: nombre}}], copies: [{part, name, m}] | None}
-    → {file, solids: [{name, volume, center, color}], failed, threads}. Sin `copies` es una pieza suelta."""
+    → {file, solids: [{name, volume, center, color, tints}], failed, threads}. Sin `copies` es una pieza suelta."""
     step = data["format"] == "step"
     doc = TDocStd_Document(TCollection_ExtendedString("XmlXCAF"))
     st, ct = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main()), XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
@@ -93,15 +123,16 @@ def _write(data, d, progress) -> dict:
         progress(0.6 * n / len(data["parts"]), p["name"])
         shapes = _shapes(p, warnings, marks)
         if n:                                                  # dos recetas iguales dan el mismo sólido de la caché: cada pieza, el suyo con su nombre
-            shapes = [(BRepBuilderAPI_Copy(s).Shape(), name) for s, name in shapes]
+            shapes = [(BRepBuilderAPI_Copy(s).Shape(), *more) for s, *more in shapes]
         made[p["id"]] = shapes
         if not step:
             continue
         leafs = []
-        for k, (s, name) in enumerate(shapes, 1):
+        for k, (s, name, color, cols) in enumerate(shapes, 1):
             lb = st.AddShape(s, False, False)
             _named(lb, p["name"] if len(shapes) == 1 else name or f"{p['name']} {k}")
-            _paint(ct, lb, p["color"])
+            _paint(ct, lb, color)
+            _paint_faces(st, ct, lb, s, color, cols)
             if p.get("material"):
                 mt.SetMaterial(lb, TCollection_HAsciiString(p["material"]), TCollection_HAsciiString(""), (p.get("density") or 0) / 1000, TCollection_HAsciiString("g/cm3"), TCollection_HAsciiString("POSITIVE_RATIO_MEASURE"))
             leafs.append(lb)
@@ -116,7 +147,6 @@ def _write(data, d, progress) -> dict:
     if step and copies is not None:
         top = st.NewShape()
         _named(top, data["name"])
-    colors = {p["id"]: p["color"] for p in data["parts"]}
     names = {p["id"]: p["name"] for p in data["parts"]}
     for c in copies if copies is not None else [{"part": data["parts"][0]["id"], "name": "", "m": None}]:
         tr = gp_Trsf()
@@ -126,16 +156,18 @@ def _write(data, d, progress) -> dict:
         if step and copies is not None:
             _named(st.AddComponent(top, labels[c["part"]], loc), c["name"])
         many = len(made[c["part"]]) > 1
-        for k, (s, name) in enumerate(made[c["part"]], 1):
+        for k, (s, name, color, cols) in enumerate(made[c["part"]], 1):
             x = s.Moved(loc)
             who = (name or f"{names[c['part']]} {k}") if many else names[c["part"]]
+            rows = list(zip(O.subshapes(x, O.FACE), cols))
             for y in O.subshapes(x, O.SOLID):                  # un cuerpo puede ser varios trozos sueltos
                 v, at = _mass(y)
-                solids.append({"name": who, "volume": v, "center": at, "color": colors[c["part"]].upper()})
+                solids.append({"name": who, "volume": v, "center": at, "color": color, "tints": _tints(y, rows, color)})
             if not step:
                 lb = st.AddShape(x, False, False)
                 _named(lb, _plain(c["name"] if copies is not None and not many else who))
-                _paint(ct, lb, colors[c["part"]])
+                _paint(ct, lb, color)
+                _paint_faces(st, ct, lb, x, color, cols)
     st.UpdateAssemblies()
     progress(0.7, "Escribir")
     path = os.path.join(d, "salida.stp" if step else "salida.igs")
@@ -165,20 +197,21 @@ def _mass(s) -> tuple[float, list[float]]:
 
 def _back(data, d, progress) -> dict:
     """Lo escrito, leído otra vez: los sólidos con su sitio, su nombre y su color, en milímetros."""
+    own = []
     if data["format"] == "step":
-        rows, unit = I._read_step(data["path"])
+        rows, unit = I._read_step(data["path"], own)
     else:
         r = IGESCAFControl_Reader()
         r.SetNameMode(True), r.SetColorMode(True)
         doc = TDocStd_Document(TCollection_ExtendedString("XmlXCAF"))
         if r.ReadFile(data["path"]) != O.IFSelect_ReturnStatus.IFSelect_RetDone or not r.Transfer(doc, Message_ProgressRange()):
             raise ValueError("No es un IGES que se pueda leer")
-        rows, unit = I.walk(doc), r.IGESModel().GlobalSection().UnitName().ToCString()
+        rows, unit = I.walk(doc, own), r.IGESModel().GlobalSection().UnitName().ToCString()
     out = []
-    for s, name, color in rows:
+    for (s, name, color), faces in zip(rows, own):
         for x in O.subshapes(s, O.SOLID):
             v, at = _mass(x)
-            out.append({"name": name, "color": color.upper(), "volume": v, "center": at, "valid": O.valid(x)})
+            out.append({"name": name, "color": color.upper(), "volume": v, "center": at, "valid": O.valid(x), "tints": _tints(x, faces, color)})
     kinds = collections.Counter(O.SURF.get(O.surface(f).GetType(), "other") for s, *_ in rows for f in O.subshapes(s, O.FACE))
     return {"solids": out, "unit": unit, "kinds": dict(kinds)}
 

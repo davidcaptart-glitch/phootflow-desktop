@@ -17,6 +17,7 @@ import numpy as np
 
 from sketch2d import model as M
 
+from . import colors as CO
 from . import doc as D
 from . import params as PA
 
@@ -66,18 +67,34 @@ class Shown:
         self.pos, self.nrm, self.tri, self.face = _mesh(result["dir"], result["mesh"])
         self.oid = "pieza"
 
-    def scene(self, color: str | None = None, apart: bool = False) -> tuple[dict, str]:
-        """La escena. `apart` = cada cuerpo por separado («body-<id>»), para poder moverlos."""
+    def colors(self, part: dict, piece: str = "") -> list[tuple[str, str]]:
+        """El color de trabajo de cada cara y quién se lo da (`forms.colors`)."""
+        return CO.of_faces(part, self.faces, self.result.get("painted"), piece)
+
+    def scene(self, color: str | None = None, apart: bool = False, part: dict | None = None) -> tuple[dict, str]:
+        """La escena. `apart` = cada cuerpo por separado («body-<id>»), para poder moverlos; `part` = la pieza, para verla con sus colores de trabajo
+        y sin lo que tenga oculto. Va en una sola malla aunque haya varios colores: cada cara mira a su cuadro de una paleta."""
         from render3d import scene as SC
         sc = SC.new_scene()
-        mat = SC.add_material(sc, SC.material(**({"color": color} if color else {})))
+        cols = [c for c, _ in self.colors(part, color or "")] if part else []
+        kinds, uv, off = list(dict.fromkeys(cols)), None, CO.hidden(part, self.faces) if part else set()
+        if len(kinds) > 1:
+            mat = SC.add_material(sc, SC.material(color="#FFFFFF", maps={"base": SC.add_texture(sc, palette(kinds), "image/png", "Colores", "clamp")}))
+            uv = np.zeros((len(self.pos), 2))
+            uv[self.tri.reshape(-1), 0] = np.repeat((np.array([kinds.index(c) for c in cols]) + 0.5)[self.face] / len(kinds), 3)
+            uv[:, 1] = 0.5
+        else:
+            color = kinds[0] if kinds else color
+            mat = SC.add_material(sc, SC.material(**({"color": color} if color else {})))
         for b in dict.fromkeys(f["body"] for f in self.faces) if apart else (None,):
-            tri, face, pos, nrm = self.tri, self.face, self.pos, self.nrm
-            if apart:
-                on = np.array([f["body"] == b for f in self.faces])[face]
+            tri, face, pos, nrm, st = self.tri, self.face, self.pos, self.nrm, uv
+            if apart or off:
+                on = np.array([(f["body"] == b or not apart) and i not in off for i, f in enumerate(self.faces)])[face]
                 used, inv = np.unique(tri[on].reshape(-1), return_inverse=True)
-                tri, face, pos, nrm = inv.reshape(-1, 3), face[on], pos[used], nrm[used]
-            p = SC.prim(pos, tri, nrm, mat=mat, face=face)
+                tri, face, pos, nrm, st = inv.reshape(-1, 3), face[on], pos[used], nrm[used], None if uv is None else uv[used]
+                if not len(tri):
+                    continue
+            p = SC.prim(pos, tri, nrm, st, mat=mat, face=face)
             p["lines"] = np.array([q for e, ln in zip(self.edges, self.lines) if not apart or e["body"] == b for q in zip(ln, ln[1:])],
                                   float).reshape(-1, 2, 3)              # el alambre, sin los triángulos
             SC.add_object(sc, p, "Pieza", ZUP, oid=f"body-{b}" if apart else self.oid)
@@ -97,6 +114,22 @@ class Shown:
         walls = np.vstack([np.c_[rim[:, 0], rim[:, 1], rim[:, 1] + k], np.c_[rim[:, 0], rim[:, 1] + k, rim[:, 0] + k]])
         pos, tri = np.vstack([p, p + n]), np.vstack([t[:, ::-1], t + k, walls])
         return pos[tri].reshape(-1, 3), np.arange(3 * len(tri)).reshape(-1, 3)      # sin compartir puntos: aristas vivas
+
+
+def palette(kinds: list[str]) -> bytes:
+    """Un PNG con un cuadro de cada color, en fila."""
+    import cv2
+    row = np.array([[[int(c[k:k + 2], 16) for k in (5, 3, 1)] for c in kinds]], np.uint8)
+    return cv2.imencode(".png", row)[1].tobytes()
+
+
+def by_color(prim: dict, cols: list[str]) -> list[tuple[str, dict]]:
+    """La misma malla en trozos de un solo color: [(color, malla)]. Para guardar y para RENDER, donde cada color es un material."""
+    out, at = [], np.array(cols)[prim["face"]]
+    for c in dict.fromkeys(at.tolist()):
+        used, inv = np.unique(prim["tri"][at == c].reshape(-1), return_inverse=True)
+        out.append((c, {**prim, "tri": inv.reshape(-1, 3), "face": prim["face"][at == c], "pos": prim["pos"][used], "nrm": prim["nrm"][used], "uv": prim["uv"][used] * 0}))
+    return out
 
 
 def stretch(frame: dict, d: float) -> np.ndarray:

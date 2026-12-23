@@ -15,6 +15,7 @@ import tempfile
 
 import numpy as np
 
+from . import colors as CO
 from . import doc as D
 from . import kinds as K
 from . import weld as WE
@@ -40,7 +41,9 @@ def _one(pid: str, part: dict, common: dict, files: str, name: str = "") -> dict
     from . import materials as FM
     m = part.get("material") or ""
     density = FM.densities(None, part).get(m)
-    return {"id": pid, "name": name or part.get("name") or "Pieza", "color": part.get("color") or D.COLOR, "material": m, "density": density,
+    look = {"color": part.get("color"), "features": [{"id": f["id"]} for f in part["features"]], "paint": CO.paint(part), "groups": CO.groups(part)}
+    tinted = any(look["paint"].values()) or any(g["color"] for g in look["groups"])
+    return {**({"look": look, "paint": CO.ask(part)} if tinted else {}), "id": pid, "name": name or part.get("name") or "Pieza", "color": part.get("color") or D.COLOR, "material": m, "density": density,
             "bodies": {**(WE.names(part["weld"]) if part.get("weld") else {}), **{f["id"]: f["name"] for f in part["features"] if f.get("name")}}, "steps": D.plan(part, common=common, files=files)["steps"], "helices": helices(part)}
 
 
@@ -89,6 +92,9 @@ def _same(want: list[dict], got: list[dict], names: bool, tol: float = 2e-3) -> 
             raise ExportError(f"«{w['name']}» no se lee igual que se escribió")
         if not left[k].get("valid", True):
             raise ExportError(f"«{w['name']}» no se lee como un sólido válido")
+        a, b = w.get("tints") or {}, left[k].get("tints") or {}
+        if names and (set(a) != set(b) or any(abs(a[c] - b[c]) > 1e-2 * a[c] + 1e-6 for c in a)):
+            raise ExportError(f"Los colores de «{w['name']}» no se leen igual que se escribieron")
         off = abs(left.pop(k)["volume"] / w["volume"] - 1) if w["volume"] else 0
         if off > 1e-4:
             drift.append((off, w["name"]))
@@ -103,7 +109,7 @@ def _meshes(engine, t: dict, deflection: float, angle: float, secs, progress, ca
     """{pieza: {res del motor, bodies: [(nombre, puntos, triángulos)]}}"""
     out = {}
     for n, p in enumerate(t["parts"]):
-        r = engine.call("rebuild", {"steps": p["steps"], "topology": True, "mesh": {"deflection": deflection, "angle": angle, "f64": True}}, secs,
+        r = engine.call("rebuild", {"steps": p["steps"], "paint": p.get("paint"), "topology": True, "mesh": {"deflection": deflection, "angle": angle, "f64": True}}, secs,
                         (lambda v, s="", n=n: progress((n + v) / len(t["parts"]), s)) if progress else None, cancel)
         lost = [f["message"] for f in r["failed"] if f["code"] == "helix"]
         if lost:                                               # nunca se entrega sin rosca lo que se pidió modelado
@@ -142,13 +148,19 @@ def _scene(t: dict, got: dict) -> dict:
     for p in t["parts"]:
         r = got[p["id"]]["r"]
         s = G.Shown(r).scene(p["color"], apart=True)[0]
-        mat = SC.add_material(sc, {**next(iter(s["materials"].values())), "name": p["material"] or p["name"]})
+        cols = [c for c, _ in G.Shown(r).colors(p["look"], p["color"])] if p.get("look") else []
+        plain, mats = next(iter(s["materials"].values())), {}
+
+        def mat(c):
+            if c not in mats:
+                mats[c] = SC.add_material(sc, {**plain, "color": c, "name": (p["material"] or p["name"]) if c == p["color"].upper() else f"{p['name']} · {CO.name(c)}"})
+            return mats[c]
         made[p["id"]] = []
         for n, (name, _, _) in zip(s["nodes"], got[p["id"]]["bodies"]):
             mesh = s["meshes"][n["mesh"]]
-            for q in mesh["prims"]:
-                q["mat"] = mat
-                q.pop("lines", None)
+            q = mesh["prims"][0]
+            q.pop("lines", None)
+            mesh["prims"] = [{**x, "mat": mat(c)} for c, x in (G.by_color(q, cols) if cols else [(p["color"].upper(), q)])]
             mid = f"{p['id']}-{n['id']}"
             sc["meshes"][mid] = mesh
             made[p["id"]].append((mid, name, np.array(n["matrix"], float).reshape(4, 4)))
@@ -170,7 +182,7 @@ def _flat(sc: dict) -> list[dict]:
         at = np.cumsum([0, *(len(p["pos"]) for p in ps[:-1])])
         pos, tri = np.vstack([p["pos"] for p in ps]), np.vstack([p["tri"] + k for p, k in zip(ps, at)])
         m = wm[n["id"]]
-        col = next((sc["materials"][p["mat"]]["color"].upper() for p in ps if p.get("mat") in sc["materials"]), "")
+        col = " ".join(sorted({sc["materials"][p["mat"]]["color"].upper() for p in ps if p.get("mat") in sc["materials"]}))
         out.append({"name": n["name"], "color": col, **_mass(pos @ m[:3, :3].T + m[:3, 3], tri)})
     return out
 
@@ -218,8 +230,8 @@ def _triangles(engine, t: dict, kind: str, folder: str, name: str, deflection, a
             flat, wm = SC.new_scene(), SC.world_matrices(sc)
             flat["materials"] = sc["materials"]
             for n in sc["nodes"]:
-                p, m = sc["meshes"][n["mesh"]]["prims"][0], wm[n["id"]]
-                SC.add_object(flat, SC.prim(p["pos"] @ m[:3, :3].T + m[:3, 3], p["tri"], p["nrm"] @ m[:3, :3].T, mat=p["mat"]), n["name"])
+                m = wm[n["id"]]
+                SC.add_object(flat, [SC.prim(p["pos"] @ m[:3, :3].T + m[:3, 3], p["tri"], p["nrm"] @ m[:3, :3].T, mat=p["mat"]) for p in sc["meshes"][n["mesh"]]["prims"]], n["name"])
             SE._unique(flat)
             sc = flat
             files = SE._write_obj(folder, os.path.splitext(name)[0], SE._safe(folder, os.path.splitext(name)[0]), sc)

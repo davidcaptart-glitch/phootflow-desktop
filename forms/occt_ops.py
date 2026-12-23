@@ -59,6 +59,7 @@ from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_Topo
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 
+from . import colors as CO
 from . import holes as HO
 from . import sheet as SH
 
@@ -1687,6 +1688,23 @@ def _sum(shape, mass: bool = True) -> dict:
             "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
 
 
+def _painted(done: list, st: State, ref: dict) -> list[int]:
+    """Qué caras son ahora una guardada, contando las de todos los cuerpos seguidas; [] si ya no está o no se sabe cuál es."""
+    want, at, got = ref.get("body", st.first), 0, {}
+    for k, one, b in done:
+        try:
+            mine = find_faces(one.body, one.kin, ref)
+        except (Lost, Doubt):
+            mine = []
+        if mine and b is not one.body:                         # con las hélices a la vista, las caras son otras
+            names = {one.body.names[i] for i in mine}
+            mine = [i for i, n in enumerate(b.names) if n in names]
+        if mine:
+            got[k] = [i + at for i in mine]
+        at += len(b.names)
+    return got.get(want) or next(iter(got.values()), [])
+
+
 def _rebuild(data, d, progress) -> dict:
     """{steps, mesh: {deflection, angle} | None, topology: bool} → cuerpo, fallos y, si se pide, malla y topología. Cada cuerpo lleva su centro de
     gravedad; con roscas modeladas cuesta el doble y solo va si se pide (`mass`)."""
@@ -1742,6 +1760,8 @@ def _rebuild(data, d, progress) -> dict:
                     x["ref"] = {**x["ref"], "body": k}
             out["topology"]["faces"] += tp["faces"]
             out["topology"]["edges"] += tp["edges"]
+        if data.get("paint"):
+            out["painted"] = {CO.key(ref): _painted(done, st, ref) for ref in data["paint"]}
     if data.get("mesh") is not None:
         m = data["mesh"]
         out["mesh"] = mesh([b.shape for _, _, b in done], os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0),

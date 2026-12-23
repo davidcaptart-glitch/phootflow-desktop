@@ -49,37 +49,51 @@ def _color(tool, label, shape) -> str:
     return ""
 
 
-def _walk(st, ct, label, loc, name: str, color: str, out: list, depth: int = 0) -> None:
-    """Las formas sueltas de un documento con su sitio, su nombre y su color."""
+def _face_colors(st, ct, label, loc) -> list:
+    """[(cara en su sitio, color)] de las que llevan uno suyo."""
+    subs, out = Sequence_TDF_Label(), []
+    st.GetSubShapes_s(label, subs)
+    for i in range(1, subs.Length() + 1):
+        s = st.GetShape_s(subs.Value(i))
+        c = _color(ct, subs.Value(i), s) if not s.IsNull() and s.ShapeType() == O.FACE else ""
+        if c:
+            out.append((s.Moved(loc), c))
+    return out
+
+
+def _walk(st, ct, label, loc, name: str, color: str, out: list, depth: int = 0, faces: list | None = None) -> None:
+    """Las formas sueltas de un documento con su sitio, su nombre y su color (`faces` = lista donde dejar además los de sus caras)."""
     if depth > 32:
         raise ValueError("El archivo tiene demasiados niveles de conjuntos")
     real = TDF_Label()
     here = loc.Multiplied(st.GetLocation_s(label)) if st.IsReference_s(label) else loc
     if st.IsReference_s(label) and st.GetReferredShape_s(label, real):
         own = _name(real) or _name(label)
-        return _walk(st, ct, real, here, own or name, _color(ct, label, st.GetShape_s(label)) or color, out, depth + 1)
+        return _walk(st, ct, real, here, own or name, _color(ct, label, st.GetShape_s(label)) or color, out, depth + 1, faces)
     name = _name(label) or name
     if st.IsAssembly_s(label):
         kids = Sequence_TDF_Label()
         st.GetComponents_s(label, kids)
         for i in range(1, kids.Length() + 1):
-            _walk(st, ct, kids.Value(i), here, name, color, out, depth + 1)
+            _walk(st, ct, kids.Value(i), here, name, color, out, depth + 1, faces)
         return
     s = st.GetShape_s(label)
     out.append((s.Moved(here), name, _color(ct, label, s) or color))
+    if faces is not None:
+        faces.append(_face_colors(st, ct, label, here))
 
 
-def walk(d) -> list:
+def walk(d, faces: list | None = None) -> list:
     """[(forma en su sitio, nombre, color)] de un documento leído."""
     st, ct = XCAFDoc_DocumentTool.ShapeTool_s(d.Main()), XCAFDoc_DocumentTool.ColorTool_s(d.Main())
     free, out = Sequence_TDF_Label(), []
     st.GetFreeShapes(free)
     for i in range(1, free.Length() + 1):
-        _walk(st, ct, free.Value(i), TopLoc_Location(), "", "", out)
+        _walk(st, ct, free.Value(i), TopLoc_Location(), "", "", out, 0, faces)
     return out
 
 
-def _read_step(path: str) -> tuple[list, str]:
+def _read_step(path: str, faces: list | None = None) -> tuple[list, str]:
     r = STEPCAFControl_Reader()
     r.SetNameMode(True)
     r.SetColorMode(True)
@@ -90,7 +104,7 @@ def _read_step(path: str) -> tuple[list, str]:
     d = TDocStd_Document(TCollection_ExtendedString("XmlXCAF"))
     if not r.Transfer(d):
         raise ValueError("El STEP no trae ninguna forma")
-    return walk(d), units[0].Value(1).ToCString() if units[0].Length() else ""
+    return walk(d, faces), units[0].Value(1).ToCString() if units[0].Length() else ""
 
 
 def _read_iges(path: str) -> tuple[list, str]:

@@ -1567,6 +1567,17 @@ Herramienta «Material» y acción `forms.piece.material`; «Ver materiales» (a
 pieza, la soldada y el ensamblaje. La barra de abajo guarda lo que no le cabe (`fit_bar`). Pruebas: `tests/test_materials.py` y
 `tests/test_forms_materials_view.py`.
 
+### 6.28 Colores de trabajo y grupos de operaciones (D-294, D-296)
+Aparte del material: no cambian de qué está hecha la pieza, ni el peso, ni la receta del sólido (pintar no recalcula). `forms/colors.py` (sin Qt):
+`part["paint"]` = {ops, bodies, faces} y `part["groups"]` = [{id, name, ops, color, hide}]. Manda **cara › operación › grupo › cuerpo › pieza**.
+Una cara pintada guarda su referencia, como en un redondeo; el motor dice cuál es ahora (`rebuild` con `paint` → `painted`) y, si ya no está, el color no se
+pasa a otra: `lost`, y la ventana lo dice con «Ver dónde estaba». Un grupo son operaciones **seguidas** (`runs`; cada agujero con su croquis, `whole`): así
+nunca cambia el orden. Ocultar es solo de la vista; desactivar apaga sus operaciones y avisa antes de las que se apoyan en ellas.
+En el 3D es una sola malla (`gestures.Shown.scene(part=)`: cada cara mira a su cuadro de una paleta). Sale en STEP, IGES, GLB y OBJ, cara a cara, y se
+comprueba al releerlo (`tints`, la superficie de cada color). Ventana en `forms_colors_ui.py` (herramienta «Color», B; `piece.group`). También se ven en
+el ensamblaje y en las miniaturas. `doc.uses` ya no cuenta como apoyo lo que solo rodeaba a una cara (borrar un agujero se llevaba los de después en esa cara).
+Pruebas: `tests/test_forms_colors.py` y `tests/test_forms_colors_view.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

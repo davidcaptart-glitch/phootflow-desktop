@@ -195,7 +195,7 @@ class AssemblyView(FF.Files, Desk):
         of = {p["id"]: p for p in d["parts"]}
         names, skins = self.names, self._skins() if self.materials_on else {}
         self.v.show_items([{"id": c["id"], "part": c["part"], "shown": got["shown"][c["part"]], "m": c["m"], "name": names[c["id"]],
-                            "color": of[c["part"]]["color"], "skins": skins.get(c["part"]), "fixed": bool(c.get("fixed"))}
+                            "color": of[c["part"]]["color"], "skins": skins.get(c["part"]), "recipe": got["recipes"].get(c["part"]), "fixed": bool(c.get("fixed"))}
                            for c in d["copies"] if c["part"] in got["shown"]], refit)
         self.marks()
         self.docChanged.emit()

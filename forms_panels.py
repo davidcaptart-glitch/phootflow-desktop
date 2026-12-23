@@ -6,14 +6,15 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton,
                                QScrollArea, QStackedLayout, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import brand_icons as BI
 import fold_panel as FP
 from forms import sheet_fix as FX
+import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_hole_card as HC
 import forms_move_card as MC
@@ -23,6 +24,7 @@ import settings_link as SL
 import theme as T
 from actions import bind as AB
 from actions import forms as AF
+from forms import colors as CO
 from forms import doc as D
 from forms import export as X
 from forms import holes as HO
@@ -36,6 +38,7 @@ from render3d.views import VIEWS
 
 tr = SL.tr
 SOON = "Próximamente"
+GROUP = Qt.UserRole + 3                       # en el árbol: el id del grupo de operaciones de la fila
 # (grupo, [(clave, nombre, ayuda, tecla, ¿ya se puede?)]); los que faltan se ven y no se pulsan
 GROUPS = (
     ("Chapa", (("flange", "Pestaña", "Toca las aristas de una chapa y escribe el largo y el ángulo", "", 1),
@@ -60,7 +63,7 @@ GROUPS = (
                  ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
     ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Las cotas se cambian en el árbol", "D", 1),
                ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Texto 3D", "", "Shift+X", 0))),
-    ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color de la pieza", "", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
+    ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color", "Pinta la pieza, una operación, un grupo o la cara que toques, para trabajar mejor", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
                         ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "", "", 0), ("to_render", "Llevar a RENDER", "Para hacerle una foto con luz y materiales. Queda enlazada: si la cambias, allí avisa", "", 1))),
     ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),)),
 )
@@ -261,13 +264,13 @@ class Ui(QObject):
         super().__init__(v)
         self.v = v
         self.fit_dist: dict[int, float] = {}
-        v.setStyleSheet(QSS)
+        v.setStyleSheet(QSS + CUI.QSS)
         self.pages = QStackedLayout(v)                       # la mesa de trabajo, o por qué no se puede trabajar
         self.pages.setContentsMargins(0, 0, 0, 0)
         if type(self) is Ui:
             import forms_weld_view as FWV
             self.weld = FWV.WeldDesk(self)
-            v.setStyleSheet(QSS + FWV.QSS)
+            v.setStyleSheet(QSS + CUI.QSS + FWV.QSS)
         self.work = work = QWidget()
         root = QVBoxLayout(work)
         root.setContentsMargins(0, 0, 0, 0)
@@ -552,7 +555,7 @@ class Ui(QObject):
             self._desk(tool)
         if self.weld:
             self.weld.tool(tool)
-        if {"hole", "flange", "mass", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "flange", "mass", "bucket", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -939,11 +942,19 @@ class Ui(QObject):
         self.warn_btn = button("Ir a la operación", self._go_bad)
         wl.addWidget(self.warn_btn)
         lay.addWidget(self.warn)
-        self.ops_lbl = label("OPERACIONES", "fmLbl")
+        self.lost = CUI.LostBar(self.v)
+        lay.addWidget(self.lost)
+        self.ops_lbl = QWidget()
+        h = QHBoxLayout(self.ops_lbl)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(label("OPERACIONES", "fmLbl", False), 1)
+        self.group_btn = button("Agrupar", lambda: CUI.make_group(self.v), "Junta operaciones seguidas con un nombre y un color. Elige varias con Ctrl o Mayús", name="fmLink")
+        h.addWidget(self.group_btn)
         lay.addWidget(self.ops_lbl)
         t = self.tree = QTreeWidget()
         t.setObjectName("fmTree")
-        t.setColumnCount(2)
+        t.setColumnCount(3)
+        t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.setHeaderHidden(True)
         t.setIndentation(14)
         t.setRootIsDecorated(False)
@@ -951,11 +962,17 @@ class Ui(QObject):
         t.header().setStretchLastSection(False)
         t.header().setSectionResizeMode(0, QHeaderView.Stretch)
         t.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        t.header().setMinimumSectionSize(20)
+        t.header().setSectionResizeMode(2, QHeaderView.Fixed)
+        t.header().resizeSection(2, 24)
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         t.setContextMenuPolicy(Qt.CustomContextMenu)
         t.customContextMenuRequested.connect(self._tree_menu)
-        t.currentItemChanged.connect(lambda i, _o: i and (self.weld and self.weld.tree_click(i) or self.v.select(i.data(0, Qt.UserRole) or "")))
-        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or self.focus_value())
+        t.currentItemChanged.connect(lambda i, _o: i and (self.weld and self.weld.tree_click(i) or self._tree_pick(i)))
+        t.itemSelectionChanged.connect(lambda: QTimer.singleShot(0, self, self._tree_more))
+        for sig, shut in ((t.itemCollapsed, True), (t.itemExpanded, False)):
+            sig.connect(lambda it, shut=shut: it.data(0, GROUP) and (self.v.shut.add if shut else self.v.shut.discard)(it.data(0, GROUP)))
+        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or i.data(0, GROUP) or self.focus_value())
         t.setAccessibleName(tr("Operaciones de la pieza"))
         lay.addWidget(t, 3)
         area = self.area = QScrollArea()
@@ -974,6 +991,34 @@ class Ui(QObject):
         self.unfold_btn.hide()
         lay.addWidget(self.unfold_btn)
         self.fields: dict[str, QLineEdit] = {}
+
+    def _tree_ops(self) -> list[str]:
+        """Las operaciones elegidas, en su orden; de un grupo elegido con algo más, las suyas."""
+        its = self.tree.selectedItems()
+        got = {i.data(0, Qt.UserRole) for i in its} | {k for i in its if i.data(0, GROUP) for k in (CO.get_group(self.v.part, i.data(0, GROUP)) or {"ops": ()})["ops"]}
+        return [f["id"] for f in self.v.part["features"] if f["id"] in got]
+
+    def _tree_pick(self, it) -> None:
+        """La fila en la que se pulsa: una operación, un grupo o, con Ctrl o Mayús, varias."""
+        ids = self._tree_ops()
+        if len(self.tree.selectedItems()) > 1 and len(ids) > 1:
+            self.v.select_many(ids)
+        elif it.data(0, GROUP):
+            self.v.select_group(it.data(0, GROUP))
+        else:
+            self.v.select(it.data(0, Qt.UserRole) or "")
+
+    def _tree_more(self) -> None:
+        """Lo que se añade o se quita sin cambiar de fila."""
+        ids = self._tree_ops()
+        if len(self.tree.selectedItems()) > 1 and len(ids) > 1 and ids != self.v.picked:
+            self.v.select_many(ids)
+        elif self.v.picked and len(ids) == 1:
+            self.v.select(ids[0])
+
+    def fold_group(self, gid: str) -> None:
+        self.v.shut ^= {gid}
+        self._fill_tree()
 
     def _go_bad(self) -> None:
         bad = self.v.s.failed
@@ -1008,6 +1053,7 @@ class Ui(QObject):
             self.warn.setVisible(bool(say))
         self._camera()
         self.empty_show()
+        self.lost.sync()
         if self.sheet:
             self.sheet.look()
 
@@ -1016,6 +1062,7 @@ class Ui(QObject):
         t.blockSignals(True)
         t.clear()
         root = QTreeWidgetItem([v.part["name"], ""])
+        root.setIcon(2, CUI.dot(CO.color(v.part.get("color")) or D.COLOR))
         body = (v.s.shown or {}).get("body")
         n = len((v.s.shown or {}).get("bodies") or [])
         root.setText(1, f"{n} {tr('cuerpos')}" if n > 1 else tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "" if v.part["features"] else tr("vacía"))
@@ -1025,9 +1072,32 @@ class Ui(QObject):
         t.addTopLevelItem(root)
         up = self.weld.tree(t, root) if self.weld and self.weld.on else root       # en una soldada, tres grupos
         bad = {f["feature"]: f["message"] for f in v.s.failed}
-        now = root
+        now, many, under = root, [], {}
+        gs = CO.groups(v.part)
         for f in v.part["features"]:
+            g = next((g for g in gs if f["id"] in g["ops"]), None)
+            if g and g["id"] not in under:
+                under[g["id"]] = it = QTreeWidgetItem([g["name"], str(len(g["ops"]))])
+                it.setData(0, Qt.UserRole, "")
+                it.setData(0, GROUP, g["id"])
+                it.setIcon(2, CUI.dot(g["color"]))
+                it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+                it.setForeground(1, QColor(T.MUTED))
+                it.setToolTip(0, g["name"] + (tr(" · oculto en la vista") if g["hide"] else ""))
+                bold = QFont(t.font())
+                bold.setBold(True)
+                it.setFont(0, bold)
+                if all(D.get(v.part, k).get("off") for k in g["ops"]):
+                    it.setForeground(0, QColor(T.FAINT))
+                    it.setText(1, tr("apagado"))
+                elif g["hide"]:
+                    it.setText(1, tr("oculto"))
+                if {*g["ops"]} & {*bad}:
+                    it.setForeground(0, QColor(T.DANGER))
+                up.addChild(it)
+                now = it if g["id"] == v.group else now
             it = QTreeWidgetItem([v.op_name(f["id"]), self.note(f)])
+            it.setIcon(2, CUI.dot(CUI.op_color(v.part, f["id"])))
             it.setData(0, Qt.UserRole, f["id"])
             it.setIcon(0, RI.icon(self.icon_of(f), ACCENT if not f.get("off") else T.FAINT, 18))
             it.setForeground(1, QColor(T.MUTED))
@@ -1040,8 +1110,11 @@ class Ui(QObject):
             elif f.get("off"):
                 it.setForeground(0, QColor(T.FAINT))
                 it.setText(1, tr("apagada"))
-            up.addChild(it)
+            (under[g["id"]] if g else up).addChild(it)
             now = it if f["id"] == v.sel else now
+            many += [it] * (f["id"] in v.picked)
+        for k, it in under.items():
+            it.setExpanded(k not in v.shut or now is not it and now.parent() is it)
         if self.flange and self.flange.edges() and not v.busy:
             it = QTreeWidgetItem([tr("Pestaña"), tr("sin aplicar")])
             it.setIcon(0, RI.icon("flange", ACCENT, 18))
@@ -1051,6 +1124,11 @@ class Ui(QObject):
         root.setExpanded(True)
         up.setExpanded(True)
         t.setCurrentItem(self.weld.tree_now(t) or now if up is not root and now is root else now)
+        if many:
+            t.setCurrentItem(many[-1])
+            t.clearSelection()
+            for it in many:
+                it.setSelected(True)
         QTimer.singleShot(0, self, lambda: t.currentItem() and t.scrollToItem(t.currentItem()))      # con el panel ya colocado
         t.blockSignals(False)
 
@@ -1103,13 +1181,16 @@ class Ui(QObject):
     def _tree_menu(self, pos) -> None:
         it = self.tree.itemAt(pos)
         fid = it.data(0, Qt.UserRole) if it else ""
-        if fid:
+        if it and it.data(0, GROUP):
+            CUI.menu(self.v, it.data(0, GROUP), self.tree).exec(self.tree.viewport().mapToGlobal(pos))
+        elif fid:
             self.op_menu(fid).exec(self.tree.viewport().mapToGlobal(pos))
 
     def op_menu(self, fid: str) -> QMenu:
         v, m = self.v, QMenu(self.tree)
         m.addAction(tr("Activar" if D.get(v.part, fid).get("off") else "Desactivar"), lambda: v.toggle_off(fid))
         m.addAction(tr("Cambiar el nombre…"), lambda: v.rename_op(fid))
+        m.addAction(tr("Agrupar…"), lambda: (fid in v.picked or v.select(fid), CUI.make_group(v)))
         m.addSeparator()
         m.addAction(tr("Borrar") + "\tSupr", lambda: v.delete(fid))
         return m
@@ -1179,6 +1260,7 @@ class Ui(QObject):
         if not (self.weld and self.weld.on):
             self.r_title.setText(tr("Peso y centro" if on else "Árbol y propiedades"))
         m = MSU.of_piece(self.v) if on else None
+        self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])
         self.viewer.update()
         if on:
@@ -1198,6 +1280,12 @@ class Ui(QObject):
         elif self.v.tool in MC.TOOLS and self.v.has_engine and f is None:
             self.p_lay.addWidget(label(D.NAMES[self.v.tool].upper(), "fmLbl"))
             MC.fill(self, self.v.tool, self.v.mv, D.alive(self.v.part))
+        elif self.v.group:
+            g = CO.get_group(self.v.part, self.v.group)
+            self.p_lay.addWidget(label(g["name"], "fmLbl"))
+            CUI.fill(self, self.p_lay)
+        elif len(self.v.picked) > 1:
+            CUI.fill(self, self.p_lay)
         elif f is None:
             self._part_props()
         else:
@@ -1205,11 +1293,16 @@ class Ui(QObject):
             getattr(self, "_f_" + f["type"], lambda f: None)(f)
             if f.get("source"):
                 self._source(f)
+            CUI.fill(self, self.p_lay)
+        self.viewer.tags = CUI.tags(self.v)
         self.p_lay.addStretch(1)
 
     def _part_props(self) -> None:
         v, body = self.v, (self.v.s.shown or {}).get("body")
         from forms_view import num
+        paints = v.tool == "bucket"
+        if body and paints:
+            CUI.fill(self, self.p_lay)
         if body:
             lo, hi = body["bbox"]
             self.p_lay.addWidget(label("PIEZA", "fmLbl"))
@@ -1227,6 +1320,8 @@ class Ui(QObject):
         self.mat_of = v.chosen_bodies()
         if body:
             self._material_box()
+            if not paints:
+                CUI.fill(self, self.p_lay)
         self.sel_lbl = label("")
         self.p_lay.addWidget(self.sel_lbl)
         self._chosen()
@@ -1283,6 +1378,8 @@ class Ui(QObject):
         """Lo que se ha tocado en el lienzo, con sus medidas."""
         if self.v.tool == "mass" and self.mat_of != self.v.chosen_bodies():
             self.v.mass["some"] = self.v.mass["some"] and bool(self.v.chosen_bodies())
+            QTimer.singleShot(0, self, self._fill_props)
+        if getattr(self, "paint_of", None) != CUI.target(self.v)[:2] and self.v.tool not in ("mass", "flange", *CC.TOOLS, *MC.TOOLS):      # el color de lo que se acaba de tocar
             QTimer.singleShot(0, self, self._fill_props)
         lb = getattr(self, "sel_lbl", None)
         if lb is None or self.v.feature() is not None:
