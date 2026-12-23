@@ -5,7 +5,7 @@
 // `Authorization: Bearer <access token>`. Se despliega con verify_jwt = true: la plataforma ya comprobó la firma
 // del JWT; aquí se lee y se comprueba que su sesión siga viva y la cuenta activa (`identidad.sesion_valida`).
 // Errores: {error: "<código>"} con 400 peticion, 401 sin_sesion, 403 cuenta_inactiva, 404 no_existe,
-// 429 demasiadas, 500 servidor. Nunca se devuelven ni se registran tokens, correos ni IPs.
+// 409 alias_ocupado / alias_tope, 429 demasiadas, 500 servidor. Nunca se devuelven ni se registran tokens, correos ni IPs.
 // Sin datos de licencias: eso es de `licencias` y `tienda` (LICENSING).
 
 export type RpcError = { code?: string; message?: string } | null;
@@ -22,7 +22,10 @@ export type Claims = {
 export type Deps = {
   rpc: Rpc;                                     // funciones de `identidad` con la clave de servicio
   hmac: (texto: string) => Promise<string>;     // HMAC-SHA256 en hex con el secreto de la función
-  borrarUsuario: (id: string) => Promise<void>; // API de administración de Auth (limpiar sin confirmar)
+  borrarUsuario: (id: string) => Promise<void>; // API de administración de Auth (limpiar sin confirmar y bajas)
+  // Storage: quita las rutas «<bucket>/<ruta>» y devuelve las que ya no están (quitadas o que no existían). Lo que
+  // no devuelva sigue en la cola (identidad.archivos_por_borrar) y se reintenta en la siguiente limpieza.
+  borrarArchivos: (rutas: string[]) => Promise<string[]>;
   env: {
     origenes: string[];                         // orígenes permitidos (CORS); nunca «*»
     bajaDias: number | null;                    // plazo de la baja: lo decide David (ID-11); null = aún no
@@ -37,14 +40,18 @@ export const CLIENTES = ["phootflow-desktop", "capture-desktop", "cuenta-web", "
 const TIPOS = ["escritorio", "movil", "navegador", "otro"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODIGOS_SQL = ["campo_no_valido", "no_existe", "sin_sesion", "pendiente_decision", "cuenta_inactiva",
-  "fuera_de_plazo", "formato"];
+  "fuera_de_plazo", "formato", "alias_no_valido", "alias_ocupado", "alias_tope"];
+// «ocupado» no dice si es de otra persona, está reservado o retenido (D-262).
+const ESTADO_SQL: Record<string, number> = { no_existe: 404, sin_sesion: 401, cuenta_inactiva: 403,
+  alias_ocupado: 409, alias_tope: 409 };
+const ARCHIVOS_POR_VUELTA = 200;
 const MAX_CUERPO = 16 * 1024;
 const REAUTH_SEG = 10 * 60;                     // «reautenticado» = entró hace menos de 10 min
 
 // Límites por persona y acción (por hora), contados en Postgres (R-11).
 const LIMITES: Record<string, number> = {
   perfil_guardar: 30, dispositivo_revocar: 30, registrar_dispositivo: 10, cerrar_otras: 10,
-  exportar: 4, baja_pedir: 3, baja_cancelar: 10, dispositivo_renombrar: 60,
+  exportar: 4, baja_pedir: 3, baja_cancelar: 10, dispositivo_renombrar: 60, alias_poner: 10,
 };
 
 class Fallo extends Error {
@@ -96,8 +103,7 @@ async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Pr
   if (error) {
     const m = (error.message || "").trim();
     if (CODIGOS_SQL.includes(m)) {
-      const st = m === "no_existe" ? 404 : m === "sin_sesion" ? 401 : m === "cuenta_inactiva" ? 403 : 400;
-      throw new Fallo(st, m);
+      throw new Fallo(ESTADO_SQL[m] ?? 400, m);
     }
     throw new Fallo(500, "servidor");
   }
@@ -136,13 +142,32 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     if (!accion) throw new Fallo(400, "peticion");
     const ahoraSeg = Math.floor((deps.ahora ? deps.ahora() : Date.now()) / 1000);
 
-    // Programada (cron de Supabase con su secreto): borra los registros sin confirmar tras N días.
+    // Programada (cron de Supabase con su secreto): borra los registros sin confirmar tras N días y las cuentas
+    // cuya baja ya venció; después vacía la cola de archivos de Storage, que llenan los disparadores de la base
+    // antes de borrar las filas (así no depende de filas que ya no existen). Un fallo de una persona o de Storage
+    // no para lo demás: se reintenta en la siguiente vuelta.
     if (accion === "limpiar") {
       const s = req.headers.get("X-Cron-Secreto");
       if (!deps.env.cronSecreto || !s || s !== deps.env.cronSecreto) throw new Fallo(401, "sin_sesion");
-      const ids = (await llamar(deps, "sin_confirmar", { dias: deps.env.sinConfirmarDias })) as string[] || [];
-      for (const id of ids) await deps.borrarUsuario(id);
-      return json(200, { borrados: ids.length }, h);
+      const borrar = async (ids: string[]) => {
+        let n = 0;
+        for (const id of ids) {
+          try { await deps.borrarUsuario(id); n++; } catch { /* queda para la próxima vuelta */ }
+        }
+        return n;
+      };
+      const sin = (await llamar(deps, "sin_confirmar", { dias: deps.env.sinConfirmarDias })) as string[] || [];
+      const vencidas = (await llamar(deps, "bajas_vencidas", {})) as string[] || [];
+      const borrados = await borrar(sin);
+      const bajas = await borrar(vencidas);
+      let archivos = 0;
+      const rutas = (await llamar(deps, "archivos_pendientes", { n: ARCHIVOS_POR_VUELTA })) as string[] || [];
+      if (rutas.length) {
+        let hechas: string[] = [];
+        try { hechas = (await deps.borrarArchivos(rutas)).filter((r) => rutas.includes(r)); } catch { hechas = []; }
+        if (hechas.length) archivos = Number(await llamar(deps, "archivos_borrados", { rutas: hechas })) || 0;
+      }
+      return json(200, { borrados, bajas, archivos, archivos_pendientes: rutas.length - archivos }, h);
     }
 
     // Perfil público: también con la clave anónima (sin persona); limitado por IP (con HMAC).
@@ -152,6 +177,18 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
       await limitar(deps, "ip:" + await deps.hmac("ip|" + ip), 600);
       const p = await llamar(deps, "perfil_publico", { uid: id });
+      if (!p) throw new Fallo(404, "no_existe");
+      return json(200, p, h);
+    }
+
+    // Perfil por su alias (el portfolio público, D-262): igual que el anterior. Oculto, en baja, inactivo o que
+    // no existe dan el mismo 404.
+    if (accion === "perfil_por_alias") {
+      const a = texto(cuerpo.alias, 30);
+      if (!a || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(a.toLowerCase())) throw new Fallo(400, "peticion");
+      const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+      await limitar(deps, "ip:" + await deps.hmac("ip|" + ip), 600);
+      const p = await llamar(deps, "perfil_por_alias", { alias: a.toLowerCase() });
       if (!p) throw new Fallo(404, "no_existe");
       return json(200, p, h);
     }
@@ -178,6 +215,11 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const datos = cuerpo.datos;
         if (!datos || typeof datos !== "object" || Array.isArray(datos)) throw new Fallo(400, "peticion");
         return json(200, { perfil: await llamar(deps, "perfil_guardar", { uid, datos }) }, h);
+      }
+      case "alias_poner": {                     // null o "" quita el alias
+        const a = cuerpo.alias == null ? "" : texto(cuerpo.alias, 60);
+        if (a === null) throw new Fallo(400, "peticion");
+        return json(200, { alias: await llamar(deps, "alias_poner", { uid, alias: a }) }, h);
       }
       case "sesiones":
         return json(200, { sesiones: await llamar(deps, "sesiones", { uid, actual: sesion }) }, h);

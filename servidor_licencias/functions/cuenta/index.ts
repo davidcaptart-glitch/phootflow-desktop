@@ -40,6 +40,21 @@ const deps: Deps = {
     const { error } = await db.auth.admin.deleteUser(id);
     if (error) throw new Error("borrar");
   },
+  // «<bucket>/<ruta>»: se agrupan por bucket. Storage no da error por lo que ya no existe; si un bucket falla,
+  // sus rutas siguen en la cola.
+  borrarArchivos: async (rutas) => {
+    const por: Record<string, string[]> = {};
+    for (const r of rutas) {
+      const i = r.indexOf("/");
+      if (i > 0) (por[r.slice(0, i)] ??= []).push(r.slice(i + 1));
+    }
+    const hechas: string[] = [];
+    for (const [bucket, paths] of Object.entries(por)) {
+      const { error } = await db.storage.from(bucket).remove(paths);
+      if (!error) hechas.push(...paths.map((p) => bucket + "/" + p));
+    }
+    return hechas;
+  },
   env: {
     origenes: (Deno.env.get("CUENTA_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     bajaDias: dias && /^\d+$/.test(dias) ? Number(dias) : null,

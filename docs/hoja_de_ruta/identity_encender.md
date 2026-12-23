@@ -90,7 +90,7 @@ Hacerlo primero en un proyecto de pruebas (`phootflow-pruebas`, el que ya prevé
    - `CUENTA_CRON`: otros 32 bytes al azar.
    - `CUENTA_SIN_CONFIRMAR_DIAS`: `7`.
 10. **Limpieza diaria**: Integrations › Cron › nueva tarea diaria que haga POST a `/functions/v1/cuenta` con
-    `{"accion": "limpiar"}` y la cabecera `X-Cron-Secreto: <CUENTA_CRON>`. Borra los registros sin confirmar tras 7 días.
+    `{"accion": "limpiar"}` y la cabecera `X-Cron-Secreto: <CUENTA_CRON>`. Borra los registros sin confirmar tras 7 días y las cuentas cuya baja venció, y vacía la cola de archivos de Storage que dejan (`identidad.archivos_por_borrar`, 200 por vuelta; lo que Storage no quita se reintenta). Conviene cada hora.
     Incluido en el plan.
 11. **Web de cuenta** (`PhootFlow-Mobile/apps/cuenta`, hecha): proyecto de Cloudflare Pages conectado a
     `PhootFlow-Mobile` (gratis), directorio raíz `apps/cuenta`, orden `npm run build` (en el monorepo: `npm ci` en la

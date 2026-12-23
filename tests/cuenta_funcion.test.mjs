@@ -19,7 +19,7 @@ const claims = (extra = {}) => ({ sub: U1, session_id: S1, role: "authenticated"
 
 function fakeDb() {
   const st = { activa: true, sesiones: new Set([S1]), llamadas: [], limites: {}, perfil: { id: U1, nombre: "" },
-    dispositivos: {} };
+    dispositivos: {}, vencidas: [], cola: [], storageFalla: false };
   const rpc = async (fn, args) => {
     st.llamadas.push(fn);
     const err = (m) => ({ data: null, error: { code: "P0001", message: m } });
@@ -41,6 +41,16 @@ function fakeDb() {
       case "dispositivo_revocar": return args.dispositivo === U2 ? err("no_existe") : { data: null, error: null };
       case "perfil_publico": return { data: args.uid === U1 ? { id: U1 } : null, error: null };
       case "sin_confirmar": return { data: [U2], error: null };
+      case "bajas_vencidas": return { data: st.vencidas, error: null };
+      case "archivos_pendientes": return { data: st.cola.slice(0, args.n), error: null };
+      case "archivos_borrados": st.cola = st.cola.filter((r) => !args.rutas.includes(r));
+        return { data: args.rutas.length, error: null };
+      case "alias_poner":
+        if (args.alias === "admin" || args.alias === "de-otra") return err("alias_ocupado");
+        if (args.alias === "tope") return err("alias_tope");
+        if (args.alias && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(args.alias)) return err("alias_no_valido");
+        return { data: args.alias || null, error: null };
+      case "perfil_por_alias": return { data: args.alias === "ana" ? { id: U1, alias: "ana" } : null, error: null };
       case "baja_pedir": return { data: "2027-01-22T00:00:00Z", error: null };
       case "explota": return err("permission denied for table perfiles: a@b.c");
       default: return { data: [], error: null };
@@ -49,7 +59,8 @@ function fakeDb() {
   const borrados = [];
   const deps = { rpc, hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 10), env: {
     origenes: [ORIGEN], bajaDias: null, cronSecreto: "cron-secreto", sinConfirmarDias: 7 },
-  borrarUsuario: async (id) => { borrados.push(id); } };
+  borrarUsuario: async (id) => { if (id === "falla") throw new Error("x"); borrados.push(id); },
+  borrarArchivos: async (rutas) => { if (st.storageFalla) throw new Error("x"); return rutas.filter((r) => !r.includes("terca")); } };
   return { st, deps, borrados };
 }
 
@@ -172,6 +183,39 @@ test("perfil público sin sesión y limpiar con secreto", async () => {
   assert.deepEqual([r.status, r.body.borrados, borrados], [200, 1, [U2]]);
 });
 
+test("limpiar borra las bajas vencidas y vacía la cola de Storage", async () => {
+  const { deps, st, borrados } = fakeDb();
+  const cron = { cabeceras: { "X-Cron-Secreto": "cron-secreto" } };
+  st.vencidas = [U1, "falla"];
+  st.cola = ["fotos-perfil/u1/a.jpg", "fotos-perfil/u1/terca.jpg"];
+  const r = await pedir(deps, { accion: "limpiar" }, cron);
+  assert.deepEqual(r.body, { borrados: 1, bajas: 1, archivos: 1, archivos_pendientes: 1 });
+  assert.deepEqual(borrados, [U2, U1]);
+  assert.deepEqual(st.cola, ["fotos-perfil/u1/terca.jpg"]);          // lo que Storage no quitó, se reintenta
+  st.storageFalla = true;
+  const r2 = await pedir(deps, { accion: "limpiar" }, cron);
+  assert.deepEqual([r2.status, r2.body.archivos, st.cola.length], [200, 0, 1]);
+});
+
+test("alias: poner, ocupado sin decir por qué, tope y perfil por alias", async () => {
+  const { deps } = fakeDb();
+  assert.deepEqual((await pedir(deps, { accion: "alias_poner", alias: "ana-garcia" })).body, { alias: "ana-garcia" });
+  assert.deepEqual((await pedir(deps, { accion: "alias_poner", alias: null })).body, { alias: null });
+  for (const a of ["admin", "de-otra"]) {
+    const r = await pedir(deps, { accion: "alias_poner", alias: a });
+    assert.deepEqual([r.status, r.body], [409, { error: "alias_ocupado" }]);
+  }
+  assert.deepEqual((await pedir(deps, { accion: "alias_poner", alias: "tope" })).body, { error: "alias_tope" });
+  const nv = await pedir(deps, { accion: "alias_poner", alias: "ana--" });
+  assert.deepEqual([nv.status, nv.body.error], [400, "alias_no_valido"]);
+  assert.equal((await pedir(deps, { accion: "alias_poner", alias: 7 })).status, 400);
+  assert.equal((await pedir(deps, { accion: "alias_poner", alias: "a" }, { auth: null })).status, 401);
+  assert.deepEqual((await pedir(deps, { accion: "perfil_por_alias", alias: "Ana" }, { auth: null })).body,
+    { id: U1, alias: "ana" });
+  assert.equal((await pedir(deps, { accion: "perfil_por_alias", alias: "oculta" }, { auth: null })).status, 404);
+  assert.equal((await pedir(deps, { accion: "perfil_por_alias", alias: "a/../b" }, { auth: null })).status, 400);
+});
+
 test("un error de la base no se filtra", async () => {
   const { deps } = fakeDb();
   const orig = deps.rpc;
@@ -210,6 +254,7 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
   const uid = psql("insert into auth.users (email, email_confirmed_at) values ('fn-' || gen_random_uuid() || '@x.test', now()) returning id");
   const ses = psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
   const deps = { rpc, hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 40), borrarUsuario: async () => {},
+    borrarArchivos: async (r) => r,
     env: { origenes: [ORIGEN], bajaDias: null, cronSecreto: null, sinConfirmarDias: 7 } };
   const auth = jwt(claims({ sub: uid, session_id: ses }));
   const p = await pedir(deps, { accion: "perfil" }, { auth });
@@ -225,6 +270,10 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
   const s = await pedir(deps, { accion: "sesiones" }, { auth });
   assert.equal(s.body.sesiones.length, 1);
   assert.equal(s.body.sesiones[0].actual, true);
+  const al = "fn" + uid.slice(0, 8);
+  assert.deepEqual((await pedir(deps, { accion: "alias_poner", alias: al }, { auth })).body, { alias: al });
+  assert.equal((await pedir(deps, { accion: "alias_poner", alias: "admin" }, { auth })).status, 409);
+  assert.equal((await pedir(deps, { accion: "perfil_por_alias", alias: al }, { auth: null })).body.id, uid);
   assert.equal((await pedir(deps, { accion: "dispositivo_revocar", dispositivo_id: d1.body.dispositivo_id }, { auth })).status, 204);
   assert.equal((await pedir(deps, { accion: "perfil" }, { auth })).status, 401);   // su sesión ya no existe
 });
