@@ -2442,6 +2442,9 @@ class BrandStudioView(QWidget):
         txt = f"{len(p.get('files', []))} archivos: " + ", ".join(PK.CONTENTS[k].lower() for k in p["contents"])
         if p.get("notes"):
             txt += "\n" + "\n".join("· " + n for n in p["notes"])
+        if p.get("withheld"):                    # lo que no entró por privacidad: solo aquí, nunca en el ZIP
+            txt += "\n\nNo van en el paquete (LIBRARY no deja publicarlos):\n" + "\n".join(
+                f"· {w['name']}: {w['why']}" for w in p["withheld"])
         self.pt_pkg_info.setText(txt)
 
     def _share_sel(self) -> None:

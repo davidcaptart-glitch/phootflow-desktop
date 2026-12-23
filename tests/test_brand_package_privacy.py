@@ -55,6 +55,30 @@ class PackagePrivacy(unittest.TestCase):
         self.assertEqual([w["name"] for w in pkg["withheld"]], ["equipo.jpg"])
         self.assertIn("Luis Pérez", pkg["withheld"][0]["why"])           # el detalle, en PhootFlow
 
+    def test_se_ve_en_el_portal(self):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        QApplication.instance() or QApplication([])
+        import brand_studio.view as BV
+        info = QMessageBox.information
+        QMessageBox.information = staticmethod(lambda *a, **k: QMessageBox.Ok)
+        try:
+            v = BV.BrandStudioView(self.dir, None, QSettings(os.path.join(self.dir, "b.ini"), QSettings.IniFormat))
+            v._fill_pick(self.b["id"])
+            v._open_selected()
+            for k, cb in v.pt_contents.items():
+                cb.setChecked(k == "assets")
+            v.build_package()
+            v.pt_pkgs.setCurrentRow(0)
+            v._pkg_info()
+            txt = v.pt_pkg_info.text()
+            self.assertIn("No van en el paquete", txt)
+            self.assertIn("equipo.jpg", txt)
+            self.assertIn("Luis Pérez", txt)
+            v.deleteLater()
+        finally:
+            QMessageBox.information = info
+
     def test_sin_libreria_sale_como_siempre(self):
         os.remove(C.default_path(self.dir))
         pkg = PK.build(self.dir, self.b, contents=("assets",))
