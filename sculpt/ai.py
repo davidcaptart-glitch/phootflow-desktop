@@ -9,7 +9,7 @@
   guardada con la parte (`own["ai"]`, `told`): la ventana tiene que decirlo. Es una base para esculpir, no una copia.
 - **Limpia:** una malla cerrada y pareja, de pie (Y arriba, mirando a +Z), con el alto pedido, sin motas sueltas ni huecos escondidos.
 - **Color** en una textura. Lo que se veía en la imagen lleva la propia imagen, nítida; lo demás, los colores de la red, corregidos con ella.
-- La imagen no sale del equipo. Tarda unos 40 s sin tarjeta gráfica. Va en un hilo: cede el paso a la ventana y se para entre capas, en
+- La imagen no sale del equipo. Tarda unos 50 s sin tarjeta gráfica. Va en un hilo: cede el paso a la ventana y se para entre capas, en
   un segundo más o menos, si `progress.watching` lanza `Cancelled`.
 """
 from __future__ import annotations
@@ -39,6 +39,7 @@ MODEL_LICENSE = "MIT (TripoSR, Tripo AI y Stability AI)"
 NEEDS_GB = 2.5                               # memoria libre; usa unas 1,2 GB suyas y el modelo se mira en el disco
 RES = 256
 TARGET = 118_000
+FITS = 0.8                                   # desde aquí la silueta se parece bastante para ponerle la imagen por delante
 FILL = 0.85                                  # lo que ocupa el sujeto en la imagen que ve la red
 CAMERA, FOV = 1.9, math.radians(40)          # desde donde se supone hecha la imagen
 DUST = 0.04                                  # un trozo suelto más corto que esto, respecto a la figura, es una mota
@@ -113,7 +114,7 @@ def release() -> None:
         _S["net"] = None
 
 
-def _free_gb() -> float:
+def free_gb() -> float:
     import ctypes
 
     class Status(ctypes.Structure):
@@ -130,7 +131,7 @@ def _net():
         if _S["net"] is None:
             if not model_ready():
                 raise ModelMissing("Falta el modelo de «Crear en 3D con IA»: hay que descargarlo antes")
-            if _free_gb() < NEEDS_GB:
+            if free_gb() < NEEDS_GB:
                 raise MemoryError("Ahora mismo no queda memoria para la IA: cierra otros programas y vuelve a probar")
             from ai_core.triposr import TripoSR
             _S["net"] = TripoSR(model_path())
@@ -149,15 +150,17 @@ def _subject(rgb: np.ndarray) -> tuple[np.ndarray, str]:
     return cv2.resize(a, rgb.shape[1::-1], interpolation=cv2.INTER_LINEAR), "El fondo se ha quitado sin IA: mira que no falte ni sobre nada"
 
 
-def picture(src) -> dict:
-    """El sujeto de una imagen (ruta o píxeles RGB(A) uint8), sin fondo y centrado: {"rgba": n × n × 4 en 0..1, "name", "notes"}."""
-    name, notes = "Figura", []
+def picture(src, cut: bool = True) -> dict:
+    """El sujeto de una imagen (ruta o píxeles RGB(A) uint8), sin fondo y centrado: {"rgba": n × n × 4 en 0..1, "name", "size", "notes"}.
+    `cut` False = la imagen entera, con la transparencia que traiga."""
+    name, notes, size = "Figura", [], None
     if isinstance(src, (str, os.PathLike)):
         from PIL import Image, ImageOps
         name = os.path.splitext(os.path.basename(src))[0]
         try:
             with Image.open(src) as im:
                 im = ImageOps.exif_transpose(im)
+                size = im.size
                 im.thumbnail((2048, 2048))
                 src = np.asarray(im.convert("RGBA"))
         except (OSError, ValueError, Image.DecompressionBombError) as e:
@@ -167,6 +170,8 @@ def picture(src) -> dict:
         raise ValueError("La imagen es demasiado pequeña o no es una imagen")
     if im.shape[2] == 4 and (im[..., 3] < 128).mean() > 0.01:
         a = im[..., 3].astype(np.float32) / 255
+    elif not cut:
+        a = np.ones(im.shape[:2], np.float32)
     else:
         a, note = _subject(im[..., :3])
         notes += [note] if note else []
@@ -175,7 +180,7 @@ def picture(src) -> dict:
         raise NoFigure("No se distingue ninguna figura en la imagen")
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     edges = [t for t, cut in (("arriba", y0 == 0), ("abajo", y1 == len(a)), ("un lado", x0 == 0 or x1 == a.shape[1])) if cut]
-    if edges:
+    if edges and cut:
         notes.append("La figura toca el borde de la imagen (" + ", ".join(edges) + "): lo que falte se lo inventará")
     if max(y1 - y0, x1 - x0) < 256:
         notes.append("La figura es muy pequeña en la imagen: saldrá con poco detalle")
@@ -183,7 +188,7 @@ def picture(src) -> dict:
     out = np.zeros((n, n, 4), np.float32)
     y, x = (n - (y1 - y0)) // 2, (n - (x1 - x0)) // 2
     out[y:y + y1 - y0, x:x + x1 - x0] = np.dstack([im[y0:y1, x0:x1, :3].astype(np.float32) / 255, a[y0:y1, x0:x1]])
-    return {"rgba": out, "name": name, "notes": notes}
+    return {"rgba": out, "name": name, "size": size or im.shape[1::-1], "notes": notes}
 
 
 # ------------------------------------------------------------------ la figura
@@ -352,14 +357,14 @@ def make(pic: dict, height: float = 100.0, target: int = TARGET, net=None) -> di
     tick(0.0, "Preparar la IA")
     net = net or _net()
     see = rgba[..., :3] * rgba[..., 3:] + 0.5 * (1 - rgba[..., 3:])
-    code = net.encode(cv2.resize(see, (512, 512), interpolation=cv2.INTER_AREA), lambda v: tick(0.5 * v, "Imaginar la figura"))
-    f = net.field(code, RES, lambda v: tick(0.5 + 0.12 * v, "Sacar la forma"))
+    code = net.encode(cv2.resize(see, (512, 512), interpolation=cv2.INTER_AREA), lambda v: tick(0.28 * v, "Imaginar la figura"))
+    f = net.field(code, RES, lambda v: tick(0.28 + 0.08 * v, "Sacar la forma"))
     if not (f > 0).any():
         raise NoFigure("De esta imagen no sale ninguna figura: prueba con otra más clara, con el cuerpo entero y sin fondo")
     from ai_core.triposr import RADIUS
     step = 2 * RADIUS / (RES - 1)
     f = np.transpose(f, (1, 2, 0))                        # la red mira hacia +X con Z arriba: aquí, hacia +Z con Y arriba
-    tick(0.62, "Limpiar la figura")
+    tick(0.36, "Limpiar la figura")
     p, t, dust = _clean(*RM.level(f, (-RADIUS,) * 3, step))
     if dust:
         notes.append(f"Se han quitado {dust} motas sueltas" if dust > 1 else "Se ha quitado una mota suelta")
@@ -367,11 +372,11 @@ def make(pic: dict, height: float = 100.0, target: int = TARGET, net=None) -> di
     if many > 1:
         notes.append(f"La figura sale en {many} trozos sueltos")
     p, t = _even(p, t, step, target)
-    tick(0.88, "Poner el color")
+    tick(0.84, "Poner el color")
     seen, shape = _seen(p, t, step)
     fit = _likeness(rgba, shape)
-    uvc, tex = _texture(rgba, p, t, seen if fit > 0.8 else seen * 0, np.clip(net.colours(code, p[:, [2, 0, 1]]), 0, 1), lambda v: tick(0.9 + 0.08 * v, "Poner el color"))
-    if fit <= 0.8:
+    uvc, tex = _texture(rgba, p, t, seen if fit > FITS else seen * 0, np.clip(net.colours(code, p[:, [2, 0, 1]]), 0, 1), lambda v: tick(0.87 + 0.11 * v, "Poner el color"))
+    if fit <= FITS:
         notes.append("La figura no encaja bien con tu imagen: por delante lleva los colores de la IA")
         tex[True] = tex[False]
     area = np.linalg.norm(M.face_normals(p, t), axis=1)
@@ -384,13 +389,21 @@ def make(pic: dict, height: float = 100.0, target: int = TARGET, net=None) -> di
             "fit": fit, "many": many, "notes": notes}
 
 
+def _most(im: np.ndarray) -> str:
+    """El color que más sitio ocupa en una imagen BGR."""
+    px = im[::4, ::4].reshape(-1, 3)
+    key = (px // 32).astype(np.int32) @ [64, 8, 1]
+    c = px[key == np.bincount(key).argmax()].mean(axis=0)
+    return "#%02X%02X%02X" % tuple(int(x) for x in c[::-1])
+
+
 def layer(got: dict, front: bool = True, smooth: bool = True) -> dict:
     """Lo elegido, para `Model.add_models`: {"layers", "notes", "seen"}."""
     p, png = got["pos"][smooth], got["tex"][front]
     im = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
     m = {"pos": p.copy(), "rest": p.copy(), "tri": got["tri"], "side": np.zeros(len(got["tri"]), np.uint8), "mask": np.zeros(len(p)), "uvc": got["uvc"]}
     own = {"kind": "model", "ai": {"tool": "TripoSR", "seen": round(got["seen"], 3)}}
-    return {"layers": [{"name": got["name"], "mesh": m, "color": "#%02X%02X%02X" % tuple(int(x) for x in im.reshape(-1, 3).mean(axis=0)[::-1]), "tex": png, "own": own}],
+    return {"layers": [{"name": got["name"], "mesh": m, "color": _most(im), "tex": png, "own": own}],
             "notes": got["notes"] + [told(own)], "seen": got["seen"]}
 
 
@@ -416,7 +429,7 @@ def _even(p, t, step: float, target: int) -> tuple[np.ndarray, np.ndarray]:
 
     def on(v, _name):                                     # cada paso cuenta por su lado: el avance nunca vuelve atrás
         top[0] = max(top[0], v)
-        outer(0.64 + 0.24 * top[0], "Limpiar la figura")
+        outer(0.38 + 0.45 * top[0], "Limpiar la figura")
     outer = getattr(P._here, "fn", None)
     with P.watching(on if outer else None):
         return RM.even(p, t, RM.Surface(p, t, step), step, target)

@@ -379,7 +379,9 @@ class TestPinceles(Base):
             self.wait()
             self.assertTrue(os.path.isfile(p), (self.said, w.ui.toast.text()))
             self.assertGreater(os.path.getsize(p), 10_000)
-        for name in ("Tornear un perfil…", "Extruir un trazo…", "Traer un modelo 3D…", "Poner al día", "Profundidad", "Exportar…"):
+        more = [a.text() for a in w.ui.more.menu().actions()]
+        self.assertEqual(more, ["Tornear un perfil…", "Extruir un trazo…", "Traer un modelo 3D…"])
+        for name in ("Color", "Crear", "Poner al día", "Profundidad", "Exportar…"):
             self.assertTrue([b for b in w.findChildren(QPushButton) if b.text() == name], name)
 
     def test_cada_pincel_deja_un_paso_y_se_deshace_igual(self):

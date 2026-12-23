@@ -506,6 +506,21 @@ class Model:
             out.append(p["id"])
         return out
 
+    def grow(self, pid: str, k: float) -> None:
+        """Más grande o más pequeña una parte con su propia malla, sin levantarla de donde está."""
+        p, m = get(self.doc, pid), self.mesh(pid)
+        if not p["own"]:
+            raise ValueError("Esa parte sale de su dibujo: cambia el alto de la figura")
+        lo, hi = m["pos"].min(axis=0), m["pos"].max(axis=0)
+        at = np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])
+        n = {**m, "pos": (m["pos"] - at) * k + at, "rest": (m["rest"] - at) * k + at}
+        p["rings"] = _frame(np.vstack([n["pos"], n["pos"].min(axis=0) + 0.01]))
+        if p["box"]:
+            p["box"] = [(v - at[i % 2]) * k + at[i % 2] for i, v in enumerate(p["box"])]
+        if p["own"]["kind"] == "lathe":                   # el perfil ya no manda en su tamaño
+            p["own"] = {**p["own"], "worked": True}
+        self.set_mesh(pid, n, p["own"])
+
     def turn(self, pid: str, axis: str) -> None:
         """El mismo perfil, girado por otro eje."""
         p = get(self.doc, pid)

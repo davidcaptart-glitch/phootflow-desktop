@@ -28,12 +28,19 @@ from render3d.gizmo import show
 from render3d.pbr import grid_step
 from render3d.views import VIEWS
 from sculpt import doc as D
+from sculpt import ai as AI
 from sculpt import lathe as LA
-from sculpt_canvas import ACCENT, MAX_PX, MIN_PX, SculptViewer
+from sculpt_ai_ui import QSS as AI_QSS
+from sculpt_canvas import ACCENT, COLOR_TOOLS, MAX_PX, MIN_PX, SculptViewer
+from sculpt_color_ui import ColorSide
 
 tr = SL.tr
 # (grupo, [(clave, nombre, ayuda, ¿ya se puede?)])
 GROUPS = (
+    ("Color", (("paint", "Pincel de color", "Pinta sobre la figura; con Ctrl, borra lo pintado", 1),
+               ("pick", "Cuentagotas", "Coge un color de la figura. Con el pincel, Alt + clic hace lo mismo", 1),
+               ("fill", "Rellenar", "Cambia de color la zona que tocas, hasta donde empieza otro color", 1),
+               ("erase", "Borrar lo pintado", "Vuelve a verse el color de debajo", 1))),
     ("Pinceles", (("clay", "Arcilla", "Añade una capa: rellena lo hundido y queda llana; con Ctrl, la quita", 1),
                   ("draw", "Dibujar", "Saca un cordón por donde pasas; con Ctrl, un surco", 1),
                   ("smooth", "Suavizar", "Quita bultos. Con Mayús suaviza cualquier pincel", 1),
@@ -53,7 +60,7 @@ GROUPS = (
 )
 NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
 BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "mask")
-TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("vector", "Desde VECTOR", 1), ("pose", "Pose", 0))
+TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("color", "Color", 1), ("vector", "Crear", 1), ("pose", "Pose", 0))
 STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 DETAILS = ((30_000, "Ligera"), (100_000, "Media"), (250_000, "Fina"), (500_000, "Muy fina"))
@@ -66,7 +73,9 @@ HINT = {"": "Clic elige una parte; arrastrar gira la vista", "smooth": "Arrastra
         "clay": "Arrastra para poner una capa · Ctrl quita · Mayús suaviza", "draw": "Arrastra y dibuja un cordón · Ctrl, un surco",
         "flatten": "Arrastra para dejarlo plano · Ctrl marca el relieve",
         "plane_cut": "El primer toque pone el plano; arrastra para cortar · Ctrl rellena",
-        "mask": "Lo pintado no se mueve · Ctrl lo quita"}
+        "mask": "Lo pintado no se mueve · Ctrl lo quita", "paint": "Pinta sobre la figura · Alt + clic coge un color de ella",
+        "pick": "Toca la figura para coger su color", "fill": "Toca una zona para cambiarla de color", "erase": "Arrastra para volver al color de debajo"}
+AYUDAS = ("symmetry", "mask")                 # lo de esculpir que también sirve al pintar
 
 QSS = FPN.QSS.replace(_FORMS, ACCENT) + f"""
 QWidget#scTool QToolButton {{ border: 1px solid {T.EDGE}; border-radius: 23px; background: {T.SURFACE_2}; min-width: 44px; max-width: 44px;
@@ -81,7 +90,33 @@ QToolButton#fmBtn:checked {{ color: {T.WHITE}; border-color: {ACCENT}; backgroun
 QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
 QLabel#scBig {{ color: {T.WHITE}; font-size: 13px; font-weight: 600; }}
 QSlider::handle:horizontal {{ background: {ACCENT}; }}
-"""
+QPushButton#scAi {{ border-color: {ACCENT}; }}
+QFrame#scWell {{ background: rgba(13,16,24,240); border: 1px solid {T.OK}; border-radius: 10px; }}
+QPushButton#scGo {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; text-align: left; }}
+QPushButton#scGo:hover, QPushButton#scGo:focus {{ border-color: {ACCENT}; }}
+""" + AI_QSS
+
+
+class Go(QPushButton):
+    """Un botón con icono, título y una línea."""
+
+    def __init__(self, icon: QPixmap, title: str, text: str, fn):
+        super().__init__()
+        self.setObjectName("scGo")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(56)
+        self.setAccessibleName(tr(title))
+        g = QGridLayout(self)
+        g.setContentsMargins(12, 8, 12, 8)
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(0)
+        ic = QLabel()
+        ic.setPixmap(icon)
+        for w, at in ((ic, (0, 0, 2, 1)), (label(title, "scBig", False), (0, 1)), (label(text, "fmHint", False), (1, 1)), (label("›", "fmHint", False), (0, 2, 2, 1))):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            g.addWidget(w, *at)
+        g.setColumnStretch(1, 1)
+        self.clicked.connect(lambda *_: fn())
 
 
 class Amount(QWidget):
@@ -187,12 +222,14 @@ class Ui(QObject):
     def __init__(self, v):
         super().__init__(v)
         self.v = v
+        self.extra: list = []                    # lo que flota y ponen otros (la figura en marcha)
         v.setStyleSheet(QSS)
         root = QVBoxLayout(v)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         self.tab = "brush"
-        root.addWidget(self._context())
+        self.bar = self._context()
+        root.addWidget(self.bar)
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
@@ -244,7 +281,7 @@ class Ui(QObject):
             b.setCheckable(True)
             b.setEnabled(bool(ok))
             b.setToolTip("" if ok else tr(SOON))
-            b.clicked.connect(lambda _=0, k=k: self.set_tab(k))
+            b.clicked.connect(lambda _=0, k=k: self.v.pick_tab(k))
             s.addWidget(b)
             self.tabs[k] = b
         h.addWidget(seg)
@@ -290,6 +327,22 @@ class Ui(QObject):
             self.fall.addItem(tr(t), k)
         self.fall.activated.connect(lambda _i: self.set_falloff(self.fall.currentData()))
         r.addWidget(self.fall)
+        self.edge_box = QWidget()
+        e = QHBoxLayout(self.edge_box)
+        e.setContentsMargins(0, 0, 0, 0)
+        e.setSpacing(6)
+        e.addWidget(label("Borde", "fmHint", False))
+        self.edge = QSlider(Qt.Horizontal)
+        self.edge.setRange(0, 100)
+        self.edge.setFixedWidth(70)
+        self.edge.setToolTip(tr("0 = borde nítido; 100 = se deshace desde el centro"))
+        self.edge.setAccessibleName(tr("Borde del pincel de color"))
+        self.edge.valueChanged.connect(self.set_edge)
+        self.edge_lbl = label("", "fmBody", False)
+        self.edge_lbl.setFixedWidth(40)
+        e.addWidget(self.edge)
+        e.addWidget(self.edge_lbl)
+        r.addWidget(self.edge_box)
         # --- Malla
         w, r = self._opts("mesh")
         self.fine = QToolButton()
@@ -315,11 +368,19 @@ class Ui(QObject):
             r.addWidget(b)
         r.addWidget(button("Quitar la máscara", lambda: self.v.set_mask("clear"), "De la parte elegida"))
         r.addWidget(button("Invertir la máscara", lambda: self.v.set_mask("invert"), "De la parte elegida"))
-        # --- Desde VECTOR
+        # --- Crear
         w, r = self._opts("vector")
         r.addWidget(button("Traer un dibujo…", self.v.bring_drawing, "De VECTOR o un SVG: cada capa, una parte", True))
-        r.addWidget(button("Tornear un perfil…", lambda: self.v.press("lathe"), "Añade a la figura un perfil girado alrededor de un eje"))
-        r.addWidget(button("Extruir un trazo…", lambda: self.v.press("ribbon"), "Añade a la figura un trazo con grosor"))
+        r.addWidget(button("Crear en 3D con IA…", lambda: self.v.create.start(), "De una imagen, en tu equipo", name="scAi"))
+        b = self.more = QToolButton()
+        b.setObjectName("fmBtn")
+        b.setPopupMode(QToolButton.InstantPopup)
+        b.setText(tr("Más") + "  ▾")
+        m = QMenu(b)
+        for t, fn in (("Tornear un perfil…", lambda: self.v.press("lathe")), ("Extruir un trazo…", lambda: self.v.press("ribbon")), ("Traer un modelo 3D…", self.v.bring_model)):
+            m.addAction(tr(t), fn)
+        b.setMenu(m)
+        r.addWidget(b)
         self.again = button("Poner al día", self.v.refresh_drawing, "Vuelve a leer el dibujo. Lo esculpido no se toca")
         r.addWidget(self.again)
         self.depth_btn = button("Profundidad", lambda: self.v.set_step(True), "Grosor, relieve y adelanto de cada parte")
@@ -340,7 +401,7 @@ class Ui(QObject):
         m.aboutToShow.connect(lambda: self.fill_file(m))
         self.name.setMenu(m)
         h.addWidget(self.name)
-        self.out = button("Exportar…", self.v.export_dialog, "GLB, OBJ o STL; se vuelve a leer para comprobarlo", True)
+        self.out = button("Exportar…", self.v.export_dialog, "GLB, OBJ, 3MF o STL; se vuelve a leer para comprobarlo", True)
         h.addWidget(self.out)
         return f
 
@@ -412,14 +473,25 @@ class Ui(QObject):
         for n, b in self.tabs.items():
             put(b, n == k)
         for n, w in self.opts.items():
-            w.setVisible(n == k)
+            w.setVisible(n == k or n == "brush" and k == "color")
+        self.fall.setVisible(k != "color")
+        self.edge_box.setVisible(k == "color")
+        for title, head, items in self.groups:                # a la izquierda, lo de pintar o lo de esculpir
+            some = False
+            for key, ws in items:
+                on = (title == "Color" or key in AYUDAS) if k == "color" else title != "Color"
+                some |= on
+                for w in ws:
+                    w.setVisible(on)
+            head.setVisible(some)
+            head.setText(tr("Ayudas" if k == "color" and title != "Color" else title).upper())
 
     def fill_file(self, m: QMenu) -> None:
         v = self.v
         m.clear()
         for it in (("Nueva figura", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Traer un dibujo de VECTOR o un SVG…", "Ctrl+I", v.bring_drawing),
-                   ("Traer un modelo 3D…", "", v.bring_model),
+                   ("Crear en 3D con IA…", "", lambda: v.create.start()), ("Traer un modelo 3D…", "", v.bring_model),
                    ("Tornear un perfil…", "", lambda: v.press("lathe")), ("Extruir un trazo…", "", lambda: v.press("ribbon")), ("Exportar…", "Ctrl+E", v.export_dialog),
                    ("Enviar a RENDER", "", v.to_render), None,
                    ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
@@ -448,17 +520,19 @@ class Ui(QObject):
         g.setContentsMargins(10, 8, 8, 10)
         g.setHorizontalSpacing(2)
         g.setVerticalSpacing(2)
-        self.tool_btn, row = {}, 0
+        self.tool_btn, self.groups, row = {}, [], 0
         for title, items in GROUPS:
             lb = label(title.upper(), "fmLbl")
             lb.setAlignment(Qt.AlignHCenter)
             lb.setContentsMargins(0, 6, 0, 2)
             g.addWidget(lb, row, 0, 1, 2)
+            mine = []
+            self.groups.append((title, lb, mine))
             for i, (k, name, tip, ok) in enumerate(items):
                 row += 2 * (i % 2 == 0) - (i == 0)
                 b = QToolButton()
                 b.setCheckable(True)
-                b.setIcon(RI.icon(k, ACCENT, 22))
+                b.setIcon(RI.icon({"pick": "dropper", "fill": "bucket"}.get(k, k), ACCENT, 22))
                 b.setIconSize(QSize(22, 22))
                 b.setEnabled(bool(ok))
                 b.setCursor(Qt.PointingHandCursor)
@@ -471,6 +545,7 @@ class Ui(QObject):
                 n.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
                 g.addWidget(n, row + 1, i % 2)
                 self.tool_btn[k] = b
+                mine.append((k, (b, n)))
             row += 2
         g.setRowStretch(row, 1)
         w.setStyleSheet(f"QWidget#scTool {{ background: {T.SURFACE}; }}")
@@ -549,6 +624,14 @@ class Ui(QObject):
         h.addWidget(button("Ahora no", self.v.not_now, "La figura se queda como está"))
         f.hide()
         self.empty = self._empty(host)
+        f = self.good = QFrame(host)
+        f.setObjectName("scWell")
+        h = QHBoxLayout(f)
+        h.setContentsMargins(12, 8, 14, 8)
+        h.addWidget(label("✓", "fmMagnet", False))
+        self.good_lbl = label("", "fmBody", False)
+        h.addWidget(self.good_lbl)
+        f.hide()
         self._views()
 
     def _empty(self, host) -> QFrame:
@@ -567,6 +650,7 @@ class Ui(QObject):
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
         lay.addWidget(button("Traer un dibujo de VECTOR o un SVG…", v.bring_drawing, "También puedes soltarlo aquí", True))
+        lay.addWidget(button("Crear en 3D con IA desde una imagen…", lambda: v.create.start(), "En tu equipo. Sirve de base para esculpir"))
         lay.addWidget(button("Traer un modelo 3D…", v.bring_model, "STL, OBJ, GLB, 3MF o PLY"))
         lay.addWidget(button("Abrir una figura guardada…", v.open_dialog))
         return f
@@ -594,13 +678,16 @@ class Ui(QObject):
         w, h = vw.width(), vw.height()
         self.empty.setVisible(not self.v.model.doc["parts"] and not self.v.busy)
         self.toast.setMaximumWidth(max(220, min(620, w - 60)))
-        for f in (self.views, self.nav, self.busy, self.empty, self.hint, self.news):
+        for f in (self.views, self.nav, self.busy, self.empty, self.hint, self.news, self.good, *self.extra):
             f.adjustSize()
         tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 36)
         self.toast.resize(tw, self.toast.heightForWidth(tw))
         self.views.move(max(8, (w - self.views.width()) // 2) if vw.layout3d.mode == "quad" else 14, 12)
         self.hint.move(16, 16 + self.views.height() + 4)
         self.hint.setVisible(vw.layout3d.mode != "quad")
+        self.good.move(14, 24 + self.views.height() + self.hint.height())
+        for f in self.extra:
+            f.move(w - f.width() - 14, 12)
         self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
         self.toast.move((w - self.toast.width()) // 2, h - self.nav.height() - 28 - self.toast.height())
         self.news.move(max(8, (w - self.news.width()) // 2), 18 + self.views.height() + (0 if self.hint.isHidden() else self.hint.height() + 6))
@@ -614,6 +701,13 @@ class Ui(QObject):
             self.toast.raise_()
             self.place()
             self._quiet.start(ms)
+
+    def well(self, text: str) -> None:
+        """Una buena noticia que se queda hasta el primer trazo; «» la quita."""
+        self.good_lbl.setText(tr(text))
+        self.good.setVisible(bool(text))
+        self.good.raise_()
+        self.place()
 
     def working(self, text: str) -> None:
         """Lo que tarda, con Cancelar; lo que va rápido no parpadea."""
@@ -769,6 +863,17 @@ class Ui(QObject):
         s.addLayout(r)
         s.addWidget(button("Así está bien: a esculpir", lambda: self.v.set_step(False), "Puedes volver aquí cuando quieras", True))
         lay.addWidget(f)
+        self.color_side = ColorSide(self.v, self.viewer.color)
+        self.color_area = QScrollArea()
+        self.color_area.setObjectName("fmScroll")
+        self.color_area.setWidgetResizable(True)
+        self.color_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.color_side.setObjectName("fmTools")
+        self.color_area.setWidget(self.color_side)
+        self.color_area.hide()
+        lay.addWidget(self.color_area, 1)
+        self.none = label("Aún no hay ninguna figura.", "fmHint")
+        lay.addWidget(self.none, 1, Qt.AlignTop)
         self.parts_lbl = label("PARTES · la de arriba, delante", "fmLbl")
         lay.addWidget(self.parts_lbl)
         t = self.tree = PartTree()
@@ -791,6 +896,7 @@ class Ui(QObject):
         p.addWidget(self.part_lbl)
         self.why = label("")
         p.addWidget(self.why)
+        p.addWidget(self._born())
         self.amount = {
             "thickness": Amount("Grosor", 0.2, 60, "mm", "De delante a atrás, en su punto más gordo"),
             "inflate": Amount("Relieve", 0, 100, "%", "0 = plano, como un recorte; 100 = redondo", 0),
@@ -833,7 +939,35 @@ class Ui(QObject):
         p.addWidget(self.back_to)
         p.addStretch(1)
         area.setWidget(self.props)
+        self.props_area = area
         lay.addWidget(area, 5)
+
+    def _born(self) -> QWidget:
+        """Una parte hecha con IA: cuánto mide y por dónde seguir."""
+        w = self.born = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(9)
+        g = QGridLayout()
+        g.addWidget(label("Malla", "fmHint", False), 0, 0)
+        self.born_mesh = label("", "scBig", False)
+        g.addWidget(self.born_mesh, 0, 1, Qt.AlignRight)
+        g.addWidget(label("Alto", "fmHint", False), 1, 0)
+        self.born_tall = QDoubleSpinBox()
+        self.born_tall.setRange(1, 5000)
+        self.born_tall.setDecimals(1)
+        self.born_tall.setSuffix(" mm")
+        self.born_tall.setKeyboardTracking(False)
+        self.born_tall.setAccessibleName(tr("Alto de la parte"))
+        self.born_tall.editingFinished.connect(lambda: self.v.set_part_height(self.born_tall.value()))
+        g.addWidget(self.born_tall, 1, 1, Qt.AlignRight)
+        lay.addLayout(g)
+        lay.addWidget(label("Y AHORA", "fmLbl", False))
+        lay.addWidget(Go(RI.pixmap("clay", 24, ACCENT), "Esculpir", "Arregla la forma con los pinceles", lambda: self.v.set_brush(self.v._sculpting)))
+        lay.addWidget(Go(RI.pixmap("paint", 24, ACCENT), "Pintar color", "Cambia o completa los colores", lambda: self.v.set_brush("paint")))
+        lay.addWidget(Go(BI.pixmap("render", 26), "Llevar a RENDER", "Luz, materiales y la imagen final", self.v.to_render))
+        lay.addWidget(label("Es una sola pieza: el pelo y la camiseta no se mueven por separado. Para eso, parte de un dibujo de VECTOR con capas.", "fmHint"))
+        return w
 
     def _clicked(self, it, col: int) -> None:
         pid = it.data(0, Qt.UserRole)
@@ -871,17 +1005,24 @@ class Ui(QObject):
         self.name.setText(self.name.fontMetrics().elidedText(doc["name"], Qt.ElideRight, 150) + "  ▾")
         have = bool(doc["parts"])
         self.out.setEnabled(have)
-        self.again.setEnabled(bool(D.sources(doc)))
-        self.depth_btn.setEnabled(have)
+        self.again.setVisible(bool(D.sources(doc)))
+        self.depth_btn.setVisible(any(not p["own"] for p in doc["parts"]))
+        painting = have and self.tab == "color"
         self.step.setVisible(v.step and have)
-        self.title.setText(tr("Profundidad" if v.step and have else "Malla y capas"))
+        self.title.setText(tr("Color" if painting else "Profundidad" if v.step and have else "Malla y capas"))
         for w in (self.parts_lbl, self.tree, self.props):
-            w.setVisible(have)
+            w.setVisible(have and not painting)
+        self.props_area.setVisible(have and not painting)
+        self.none.setVisible(not have)
+        self.color_area.setVisible(painting)
+        if painting:
+            self.color_side.sync()
         t = self.tree
         t.blockSignals(True)
         t.clear()
         for p in reversed(doc["parts"]):
-            it = QTreeWidgetItem([p["name"], "", ""])
+            image = ((p["own"] or {}).get("ai") or {}).get("image")
+            it = QTreeWidgetItem([p["name"] + (f"\n{tr('Creada con IA desde')} {image}" if image else ""), "", ""])
             it.setData(0, Qt.UserRole, p["id"])
             it.setFlags(it.flags() & ~Qt.ItemIsDropEnabled)
             it.setIcon(0, dot(p["color"]))
@@ -895,6 +1036,8 @@ class Ui(QObject):
             if p["id"] == v.sel:
                 t.setCurrentItem(it)
         t.blockSignals(False)
+        alone = len(doc["parts"]) == 1                        # una sola parte no necesita media columna
+        t.setMaximumHeight(64 if alone else 16_777_215)
         self.part()
         n = sum(len(m["tri"]) for k, m in v.model._mesh.items())
         self.count.setText(f"{tr('Malla')} {n:,} ".replace(",", ".") + tr("triángulos") + " · " + tr("cerrada") if have else "")
@@ -920,6 +1063,19 @@ class Ui(QObject):
         own = p["own"]
         if own:
             self.why.setText(tr(OWN) if own["kind"] == "mesh" else tr("Torneada") if own["kind"] == "lathe" else tr("De un modelo 3D: conserva su propia malla") if own["kind"] == "model" else "")
+        ai = bool(own and own.get("ai"))
+        self.born.setVisible(ai)
+        if ai:
+            self.why.setText(tr(AI.told(own)))
+            pos = v.model.mesh(p["id"])["pos"]
+            self.born_mesh.setText(f"{v.tris(p['id']):,} ".replace(",", ".") + tr("triángulos"))
+            self.born_tall.blockSignals(True)
+            self.born_tall.setValue(float(pos[:, 1].max() - pos[:, 1].min()))
+            self.born_tall.blockSignals(False)
+        self.part_lbl.setVisible(not ai or p["locked"])
+        self.amount["depth"].setVisible(not ai or len(v.model.doc["parts"]) > 1)
+        for w in (self.color, self.paint):
+            w.setVisible(not ai)
         lathed = bool(own) and own["kind"] == "lathe"
         self.axis.setVisible(lathed)
         if lathed:
@@ -962,6 +1118,11 @@ class Ui(QObject):
         self.viewer.strength = min(100, max(1, int(v))) / 100
         self.brush()
 
+    def set_edge(self, v: int) -> None:
+        self.viewer.edge = min(100, max(0, int(v))) / 100
+        self.brush()
+        self.viewer.update()
+
     def set_falloff(self, k: str) -> None:
         self.viewer.falloff = k
         self.brush()
@@ -970,14 +1131,15 @@ class Ui(QObject):
     def brush(self) -> None:
         """El pincel de ahora, en los botones y en la barra."""
         vw = self.viewer
-        for k in BRUSHES:
+        for k in (*BRUSHES, *COLOR_TOOLS):
             put(self.tool_btn[k], vw.kind == k)
-        for w, x in ((self.size, vw.px), (self.force, round(vw.strength * 100))):
+        for w, x in ((self.size, vw.px), (self.force, round(vw.strength * 100)), (self.edge, round(vw.edge * 100))):
             w.blockSignals(True)
             w.setValue(x)
             w.blockSignals(False)
         self.size_lbl.setText(f"{vw.px} px")
         self.force_lbl.setText(f"{round(vw.strength * 100)} %")
+        self.edge_lbl.setText(f"{round(vw.edge * 100)} %")
         self.fall.setCurrentIndex(max(0, self.fall.findData(vw.falloff)))
         self.hint.setText(tr(HINT[vw.kind]))
         self.place()

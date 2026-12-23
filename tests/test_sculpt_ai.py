@@ -307,7 +307,7 @@ class TestModelo(unittest.TestCase):
     def test_sin_modelo_o_sin_memoria_se_dice(self):
         with self.assertRaises(A.ModelMissing):
             A._net()
-        with mock.patch.object(A, "model_ready", return_value=True), mock.patch.object(A, "_free_gb", return_value=1.0), self.assertRaises(MemoryError):
+        with mock.patch.object(A, "model_ready", return_value=True), mock.patch.object(A, "free_gb", return_value=1.0), self.assertRaises(MemoryError):
             A._net()
 
 

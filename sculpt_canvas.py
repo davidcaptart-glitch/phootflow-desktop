@@ -19,11 +19,13 @@ from render3d import scene as SC
 from render3d.viewer import SceneViewer
 from sculpt import brush as B
 from sculpt import live as LV
+from sculpt import skin as SK
 
 ACCENT = BI.ACCENT["sculpt"]
 AXIS = QColor("#E5484D")
 VERTEX = 48                                   # bytes por esquina en `render3d.gl.upload`
 MIN_PX, MAX_PX = 6, 400
+COLOR_TOOLS = ("paint", "pick", "fill", "erase")
 
 
 class SculptViewer(SceneViewer):
@@ -31,13 +33,17 @@ class SculptViewer(SceneViewer):
     said = Signal(str)
     touchedPart = Signal(str)                 # la parte sobre la que se empieza a pintar
     sizeWanted = Signal(int)                  # Ctrl+Alt+rueda
+    colorPicked = Signal(str)                 # el cuentagotas
+    paintWanted = Signal()                    # se quiere pintar una parte que aún no está preparada
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.model = None
         self.live = LV.Live()
         self.kind = ""                        # el pincel; «» = solo mirar y elegir
-        self.px, self.strength, self.falloff = 48, 0.35, "soft"
+        self.dials = {False: [48, 0.35], True: [24, 0.75]}          # tamaño y fuerza: los de esculpir y los de pintar
+        self.falloff = "soft"
+        self.color, self.edge = "#E86060", 0.4
         self.symmetry: float | None = 0.0
         self.free = True                      # False = la malla se está rehaciendo
         self.sculptors: dict[str, B.Sculptor] = {}
@@ -56,6 +62,26 @@ class SculptViewer(SceneViewer):
         self.set_option("select", ACCENT)
         self.set_option("edges", False)
         self.setAttribute(Qt.WA_TabletTracking, True)
+
+    @property
+    def coloring(self) -> bool:
+        return self.kind in COLOR_TOOLS
+
+    @property
+    def px(self) -> int:
+        return self.dials[self.coloring][0]
+
+    @px.setter
+    def px(self, v: int) -> None:
+        self.dials[self.coloring][0] = v
+
+    @property
+    def strength(self) -> float:
+        return self.dials[self.coloring][1]
+
+    @strength.setter
+    def strength(self, v: float) -> None:
+        self.dials[self.coloring][1] = v
 
     # ------------------------------------------------------------------ figura
     def show_model(self, model, refit: bool = False) -> None:
@@ -105,6 +131,9 @@ class SculptViewer(SceneViewer):
         self.update()
 
     def _brush(self, h: dict, mods, pressure: float | None = None) -> B.Brush:
+        if self.coloring:
+            return B.Brush("paint", self.mm(h), self.strength * (1.0 if pressure is None else pressure), invert=(self.kind == "erase") != bool(mods & Qt.ControlModifier),
+                           color=self.color, edge=self.edge)
         kind = "smooth" if mods & Qt.ShiftModifier else self.kind
         return B.Brush(kind, self.mm(h), self.strength * (1.0 if pressure is None else pressure), self.falloff,
                        bool(mods & Qt.ControlModifier) and kind != "smooth")
@@ -114,11 +143,24 @@ class SculptViewer(SceneViewer):
         h = self.hit(x, y) if self.kind else None
         if h is None:
             return False
+        if self.kind == "pick" or self.coloring and mods & Qt.AltModifier:
+            self.colorPicked.emit(SK.colour_at(self.model, h["part"], h))
+            return True
         if h["locked"]:
-            self.said.emit("Esa parte está bloqueada: quítale el candado para esculpirla")
+            self.said.emit("Esa parte está bloqueada: quítale el candado para " + ("pintarla" if self.coloring else "esculpirla"))
+            return True
+        if self.coloring and self.model.mesh(h["part"]).get("skin") is None:
+            self.paintWanted.emit()
             return True
         self.set_active(h["pane"])
         s = self._sculptor(h["part"])
+        if self.kind == "fill":
+            self.touchedPart.emit(h["part"])
+            step = SK.fill(s, h, self.color, symmetry=self.symmetry)
+            if step:
+                self.strokeDone.emit(step)
+            self.update()
+            return True
         b = self._brush(h, mods, pressure)
         st = s.stroke(b, h["point"], h["normal"], self.symmetry)
         self._stroke = {"st": st, "s": s, "pid": h["part"], "pane": h["pane"], "at": np.asarray(h["point"], float), "full": b.strength if pressure is None else self.strength}
@@ -163,10 +205,13 @@ class SculptViewer(SceneViewer):
         if d is None:
             return
         step = d["st"].end()
-        self.live.touched(d["pid"])
+        color = d["st"].b.kind == "paint"
+        if not color:
+            self.live.touched(d["pid"])
         self.update()
         if step:
-            self._bounds()
+            if not color:
+                self._bounds()
             self.strokeDone.emit(step)
 
     def cancel(self) -> bool:
@@ -201,6 +246,8 @@ class SculptViewer(SceneViewer):
     def _changed(self, pid: str, s, ids: np.ndarray, kind: str) -> None:
         if kind == "mask":
             self._mask_dirty = True
+            return
+        if kind == "paint":
             return
         for prim, faces, data in self.live.moved(pid, s, ids):
             self._send.setdefault(id(prim), []).append((prim, faces, data))
@@ -422,10 +469,17 @@ class SculptViewer(SceneViewer):
         c, r = QPointF(a + q[0][0], b + q[0][1]), self.px / 2
         off = h["locked"]
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(T.FAINT if off else ACCENT), 2.2))
+        if self.kind in ("pick", "fill"):                             # un punto, y el color que se pondría o el que hay
+            p.setPen(QPen(QColor(T.WHITE), 2))
+            p.setBrush(QColor(self.color if self.kind == "fill" else SK.colour_at(self.model, h["part"], h)))
+            p.drawEllipse(QPointF(c.x() + 18, c.y() - 18), 9, 9)
+            p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() + 7, c.y()))
+            p.drawLine(QPointF(c.x(), c.y() - 7), QPointF(c.x(), c.y() + 7))
+            return
+        p.setPen(QPen(QColor(T.FAINT if off else T.WHITE if self.coloring else ACCENT), 2.2))
         p.drawEllipse(c, r, r)
         p.setPen(QPen(QColor(255, 255, 255, 150), 1.1))
-        inner = r * {"soft": 0.54, "linear": 0.5, "sharp": 0.3, "flat": 0.92}[self.falloff]          # donde hace la mitad
+        inner = r * (1 - self.edge / 2) if self.coloring else r * {"soft": 0.54, "linear": 0.5, "sharp": 0.3, "flat": 0.92}[self.falloff]          # donde hace la mitad
         p.drawEllipse(c, inner, inner)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(T.WHITE))
@@ -434,7 +488,11 @@ class SculptViewer(SceneViewer):
             m = np.asarray(h["point"], float).copy()
             m[0] = 2 * self.symmetry - m[0]
             q, ok = GZ.project(cam, w, hh, m)
-            if ok[0]:
+            if ok[0] and self.coloring:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(ACCENT), 2, Qt.DashLine))
+                p.drawEllipse(QPointF(a + q[0][0], b + q[0][1]), r, r)
+            elif ok[0]:
                 p.setBrush(QColor(ACCENT))
                 p.drawEllipse(QPointF(a + q[0][0], b + q[0][1]), 3, 3)
 

@@ -7,7 +7,7 @@
   "icon": "sculpt",
   "order": 90,
   "tagline": "Convierte un dibujo por capas en una figura 3D y dale forma con pinceles.",
-  "purpose": "Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: arcilla, dibujar, suavizar, estirar, inflar, aplanar, pellizcar y recortar, con simetría y máscara. También gira un perfil alrededor de un eje, da grosor a un trazo y abre un modelo 3D que ya tengas para esculpirlo. Puedes subdividir, reducir o rehacer la malla. Aún no pinta color, no une las partes en una sola pieza ni tiene esqueletos o animación.",
+  "purpose": "Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: arcilla, dibujar, suavizar, estirar, inflar, aplanar, pellizcar y recortar, con simetría y máscara. También gira un perfil alrededor de un eje, da grosor a un trazo y abre un modelo 3D que ya tengas para esculpirlo. Puedes subdividir, reducir o rehacer la malla. También crea una figura de partida desde una imagen, con IA y en tu equipo (lo de detrás se lo inventa), y pinta color sobre la figura. Aún no une las partes en una sola pieza ni tiene esqueletos o animación.",
   "use_when": [
     "Tienes un personaje, una mascota o un logo dibujado por capas y lo quieres en 3D.",
     "Quieres una figura de forma libre, sin medidas exactas.",
@@ -21,14 +21,16 @@
   "examples": [
     "Quiero pasar mi personaje a 3D.",
     "Quiero esculpir una figura.",
-    "Quiero dar volumen a este logo."
+    "Quiero dar volumen a este logo.",
+    "Quiero crear una figura 3D desde una imagen."
   ],
   "inputs": [
     "Dibujos de Vector y SVG con capas (enlazados: si cambian, los pones al día sin perder lo esculpido).",
-    "Modelos 3D: STL, OBJ, GLB, 3MF y PLY."
+    "Modelos 3D: STL, OBJ, GLB, 3MF y PLY.",
+    "Una imagen (PNG, JPG, WebP) de una sola figura, para crearla con IA."
   ],
   "outputs": [
-    "GLB y OBJ para otros programas 3D, con el color del dibujo.",
+    "GLB, OBJ y 3MF para otros programas 3D, con el color.",
     "STL, solo la forma."
   ],
   "next": [

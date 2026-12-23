@@ -759,7 +759,7 @@ Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al talle
          actions=["sculpt.file.vector", "sculpt.part.depth", "sculpt.brush.symmetry", "sculpt.mesh.subdivide", "sculpt.mesh.remesh",
                   "sculpt.file.save_version", "sculpt.file.export", "sculpt.file.to_render"],
          summary="Trae un personaje dibujado por capas, dale profundidad a cada parte, esculpe los detalles y llévalo a Render o a un archivo 3D.",
-         result="Tu dibujo convertido en una figura que se puede mirar por todos los lados, guardada en GLB, OBJ o STL.",
+         result="Tu dibujo convertido en una figura que se puede mirar por todos los lados, guardada en GLB, OBJ, 3MF o STL.",
          body_md="""## Antes de empezar
 Prepara el dibujo en Vector, o en un SVG, con **cada cosa en su capa**: la cabeza, los ojos, el cuerpo, los brazos. Cada capa será
 una parte de la figura. Las capas de delante se apoyan en las de detrás.
@@ -791,16 +791,21 @@ En la pestaña **Malla**, **Subdividir** (Mayús+D) parte cada triángulo en cua
 **Remallar** (Ctrl+R) reparte los triángulos por igual. **Reducir** deja menos. Los tres se deshacen con Ctrl+Z.
 
 ## 5. Añade otras piezas
+Están en la pestaña **Crear**, dentro de **Más**:
 - **Tornear un perfil…** gira una línea alrededor de un eje: un jarrón, una seta, un sombrero.
 - **Extruir un trazo…** le da grosor a una línea.
 - **Traer un modelo 3D…** abre un STL, OBJ, GLB, 3MF o PLY para seguir esculpiéndolo. Si el archivo no dice en qué unidades está,
   Sculpt te pregunta cuánto mide.
 
-## 6. Si cambias el dibujo
+## 6. Pinta
+En la pestaña **Color** (B) eliges un color y pintas sobre la figura; tu dibujo sigue debajo. Con Alt + clic coges un color de ella,
+**Rellenar** cambia una zona entera y **Borrar lo pintado** la deja como estaba.
+
+## 7. Si cambias el dibujo
 Sigue en Vector cuando quieras. Al volver, Sculpt te dice qué ha cambiado, y con **Poner al día** lo recoge. Lo que ya has
 esculpido no se toca.
 
-## 7. Llévala fuera
+## 8. Llévala fuera
 La figura se guarda sola; Ctrl+S guarda además una versión a la que puedes volver.
 - **Enviar a RENDER** la pone en una escena con luz. Si luego la cambias aquí, Render te avisa.
 - **Exportar…** (Ctrl+E) la saca en GLB u OBJ, con su color, o en STL, solo la forma.

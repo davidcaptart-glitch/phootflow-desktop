@@ -172,25 +172,28 @@ Un modelo con pocos triángulos se esculpe basto: subdivídelo antes. **Sin prob
 
 **Por dónde sigue** (nada de esto está empezado): `manifold3d` para una sola piel (se pregunta), mover y girar partes, y esqueleto.
 
-## 8. Crear con IA y pintar color (D-279): solo el motor, sin ventana
+## 8. Crear en 3D con IA y pintar color (D-279, lámina D-283)
 
-**Crear en 3D con IA** (`sculpt/ai.py`, `ai_core/triposr.py`, `ai_core/onnx_graph.py`). Una imagen → TripoSR (MIT) en este equipo → figura cerrada de SCULPT
-de 60.000 triángulos, con su color, derecha y a la altura que se pida.
+**Motor de la IA** (`sculpt/ai.py`, `ai_core/triposr.py`, `ai_core/onnx_graph.py`). Una imagen → TripoSR (MIT) en este equipo → figura cerrada de 118.000
+triángulos, derecha y de 100 mm. El modelo (`triposr.ckpt`, 1,68 GB, de Hugging Face `stabilityai/TripoSR`) se baja solo al pedirlo, comprobando su huella.
 
-- El modelo (`triposr.ckpt`, 1,68 GB, de Hugging Face `stabilityai/TripoSR`) se baja solo al pedirlo, comprobando su huella. Funciona sin PyTorch.
-- Medido con cuatro imágenes y el PC compartido: de 28 a 64 s. Se cancela en unos 5 s como mucho. La ventana no se para más de 0,13 s, así que no hace falta otro proceso.
-- **Es una base para esculpir.** Lo que no se ve en la imagen se lo inventa: `ai.told(own)` da la frase para la ventana, con la parte que sí se veía.
+- `make` da las cuatro combinaciones de una vez: **tu dibujo en el frente** (la imagen proyectada, ajustada a la figura) o los colores de la IA, y **alisada** o
+  no. `layer(got, front, smooth)` = lo elegido. Si la silueta no se parece bastante a la imagen (`FITS`), van los colores de la IA y se dice.
+- Medido: de 50 a 66 s con el PC compartido y 2,5 GB de memoria libre. No son los 40 s de la lámina: la ventana dice «alrededor de un minuto».
+- **Es una base para esculpir.** En la mascota de prueba solo se veía el 36 %: el resto se lo inventa. La nuca le sale más oscura y a franjas; se arregla pintando.
 
-**Pintar** (`brush.COLOURS`: `paint` y `blend`; `fill`, `unpaint`, `colour_at`). El color es un dato de cada punto (`col`: r, g, b y cuánto tapa), encima del
-dibujo, que sigue debajo. Usa los pinceles de siempre: fuerza (con la presión), caída, simetría, máscara y deshacer. Se conserva al subdividir, reducir,
-remallar, cambiar el grosor o quitar lo esculpido. Un toque: 0,5 ms con 60.000 triángulos y 3,6 ms con 960.000.
+**Ventana** (`sculpt_ai_ui.py`). `Create` lleva el orden con su propio hilo: elegir imagen → crearla → mirarla (`Look`: por delante y por detrás, giran juntas) →
+«Quedármela y esculpir». Hasta ahí no toca el documento; al quedársela es un solo paso de Ctrl+Z. Mientras se crea se puede seguir esculpiendo o cambiar de
+módulo, y avisa al acabar. Se dicen: descarga, sin figura, poca memoria, nada que valga y «¿Dónde la pongo?».
 
-**A RENDER y a los archivos** (`sculpt/atlas.py`). La malla se despliega en trozos que no se pisan y todo el color va a una textura: 0,6 s con 60.000
-triángulos, 2,5 s con 240.000 y 12 s con 960.000. Se rehace solo si cambia el color. GLB y OBJ la llevan; **3MF** (nuevo, en mm y de pie) lleva un color por esquina; STL, ninguno.
+**Pintar** (`sculpt/skin.py`, `sculpt_color_ui.py`, pestaña Color). El color va en una **textura**, no en los puntos: con 118.000 triángulos, el borde de una
+pincelada por puntos sale dentado (unos 0,6 mm) y en textura, limpio. Pincel de color, cuentagotas (o Alt + clic), rellenar, borrar lo pintado y quitarlo todo;
+con simetría, máscara, presión y deshacer. Preparar una parte la primera vez: 3,3 s; cada movimiento, unos 6 ms; rellenar, 0,23 s. Al pintar y al mirar la
+figura no hay sombra propia: el color se ve como es. Llega igual a RENDER, GLB, OBJ y **3MF**; STL no lleva color.
 
 **Límites**
 
-- La finura de lo pintado es la de la malla: para algo pequeño, subdividir antes.
-- **Ver la pintura mientras se arrastra aún no está**: hoy la figura se actualiza al rehacer la textura. Hace falta que `render3d` pinte un color por punto.
+- Sale en una sola pieza: el pelo y la camiseta no se mueven por separado.
 - **Modelos de fuera.** Comprobados un GLB real con textura y otros hechos aquí al estilo de Tripo (960.000 triángulos, JPEG y WebP, con agujeros) y su OBJ: llegan con su
   color. **Sin probar con un archivo de Tripo de verdad.** No entran los GLB comprimidos con meshopt (se dice), y el color por punto de otros programas se pierde (se avisa).
+- Sin probar: la descarga real de 1,68 GB desde la ventana y el lápiz físico al pintar.

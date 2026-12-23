@@ -59,6 +59,58 @@ class EnElShell(unittest.TestCase):
             time.sleep(.005)
         app.processEvents()
 
+    def test_la_ia_avisa_desde_otro_modulo_y_salta(self):
+        """La figura acaba con otro módulo delante: un aviso junto a las pestañas lleva a verla; y los saltos a VECTOR y EDITS."""
+        from unittest import mock
+
+        import cv2
+        import numpy as np
+
+        from sculpt import ai as AI
+        from tests.test_sculpt_create import made
+        sh, c, go = self.sh, self.v.create, []
+        img = os.path.join(self.tmp.name, "bola.png")
+        im = np.zeros((200, 200, 4), np.uint8)
+        cv2.circle(im, (100, 100), 70, (40, 60, 220, 255), -1)
+        cv2.imwrite(img, im)
+
+        def until(f):
+            end = time.time() + 30
+            while not f() and time.time() < end:
+                app.processEvents()
+                time.sleep(.005)
+            self.assertTrue(f())
+
+        def slow(*_a, **_k):
+            until_go = time.time() + 30
+            while not go and time.time() < until_go:
+                time.sleep(.005)
+            return made()
+        sh.resize(1500, 900)
+        sh.show()
+        self.assertTrue(sh.switch("sculpt"))
+        c.start(img)
+        until(lambda: c.pic is not None)
+        with mock.patch.object(AI, "model_ready", return_value=True), mock.patch.object(AI, "make", slow):
+            c.create()
+            sh.switch("events", quiet=True)
+            go.append(1)
+            until(lambda: not c.job)
+        self.assertEqual(sh.tabs._notice_box.count(), 1)
+        from PySide6.QtWidgets import QPushButton
+        next(b for b in sh.tabs._notice_box.itemAt(0).widget().findChildren(QPushButton)).click()
+        until(lambda: sh.stack.currentWidget() is self.v)
+        self.assertIsNotNone(c.look)
+        self.assertEqual(sh.tabs._notice_box.count(), 0)
+        c.drop()
+        for card, text, view in ((lambda: c._made(None, AI.NoFigure("x")), "Abrir VECTOR", "vector"), (c._no_figure, "Abrir en EDITS", "edits")):
+            sh.switch("sculpt")
+            card()
+            next(b for b in c.shade.box.findChildren(QPushButton) if b.text() == text).click()
+            until(lambda: SO.current(sh) == view)
+            self.assertFalse(c.shade.isVisible())
+        SO.go_back(sh, False)
+
     def test_en_el_carril_y_para_todos(self):
         self.assertIn("sculpt", BI.MODULES)
         self.assertEqual(self.sh.rail.coming_buttons, {})

@@ -29,6 +29,12 @@ BRUSHES = {
     "pinch": ("brush.pinch", "Pincel: pellizcar", ("P",), "arista marcar juntar"),
     "mask": ("brush.mask", "Pincel: máscara", ("Ctrl+M",), "tapar proteger"),
 }
+COLOURS = {
+    "paint": ("color.paint", "Pintar color", ("B",), "pincel de color pintura colorear"),
+    "pick": ("color.pick", "Cuentagotas: coger un color de la figura", (), "color muestra"),
+    "fill": ("color.fill", "Rellenar de color", (), "bote cubo zona pintar"),
+    "erase": ("color.erase", "Borrar lo pintado", ("E",), "goma quitar color"),
+}
 STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"))
 
 ACTIONS = [
@@ -39,11 +45,12 @@ ACTIONS = [
     _a("file.save_version", "Guardar una versión de la figura", ("Ctrl+S",), effect="disk", keywords="guardar"),
     _a("file.duplicate", "Duplicar la figura", effect="disk", keywords="copia"),
     _a("file.vector", "Traer un dibujo de VECTOR o un SVG…", ("Ctrl+I",), effect="disk", keywords="inflar capas personaje importar"),
+    _a("file.ai", "Crear en 3D con IA desde una imagen…", kind="panel", keywords="foto dibujo personaje figura inteligencia artificial"),
     _doc("file.model", "Traer un modelo 3D: STL, OBJ, GLB, 3MF o PLY…", keywords="importar malla escaneo impresion"),
     _doc("file.lathe", "Tornear un perfil…", keywords="revolucion girar eje jarron vector svg"),
     _doc("file.ribbon", "Extruir un trazo…", keywords="grosor linea plano vector svg"),
     _doc("file.refresh", "Poner la figura al día con su dibujo", keywords="actualizar vector enlazado"),
-    _a("file.export", "Exportar la figura: GLB, OBJ o STL…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d"),
+    _a("file.export", "Exportar la figura: GLB, OBJ, 3MF o STL…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d"),
     _a("file.to_render", "Enviar la figura a RENDER", effect="disk", keywords="imagen realista luz"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
@@ -53,6 +60,7 @@ ACTIONS = [
     _doc("part.unsculpt", "Quitar lo esculpido de la parte", keywords="restablecer"),
     _doc("mask.clear", "Quitar la máscara", keywords="tapar"),
     _doc("mask.invert", "Invertir la máscara", keywords="tapar"),
+    _doc("color.clear", "Quitar todo lo pintado de la parte", keywords="color borrar pintura"),
     _doc("mesh.subdivide", "Subdividir la parte", ("Shift+D",), keywords="malla mas detalle triangulos poligonos"),
     _doc("mesh.reduce", "Reducir los triángulos de la parte…", keywords="malla menos poligonos decimar simplificar ligera"),
     _doc("mesh.remesh", "Remallar la parte…", ("Ctrl+R",), keywords="malla triangulos parejos rehacer retopologia"),
@@ -60,7 +68,7 @@ ACTIONS = [
     _a("brush.bigger", "Pincel más grande", ("]",), effect="view", repeat=True, keywords="tamaño"),
     _a("brush.smaller", "Pincel más pequeño", ("[",), effect="view", repeat=True, keywords="tamaño"),
     _a("window.help", "Atajos de SCULPT", ("?",), kind="panel", keywords="ayuda teclas"),
-] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in BRUSHES.values()] \
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*BRUSHES.values(), *COLOURS.values())] \
   + [_a("view.style_" + k, f"Vista: {n}", effect="view", keywords="aspecto estilo") for k, n in STYLES]
 
 register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])

@@ -24,12 +24,12 @@ def handlers(v) -> dict:
         "part.propose": lambda: v.part and v.propose_part(), "part.unsculpt": lambda: v.part and v.unsculpt(v.sel),
         "mask.clear": lambda: v.set_mask("clear"), "mask.invert": lambda: v.set_mask("invert"),
         "mesh.subdivide": lambda: v.press("subdivide"), "mesh.reduce": lambda: v.press("reduce"), "mesh.remesh": lambda: v.press("remesh"),
-        "file.model": v.bring_model, "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
+        "file.model": v.bring_model, "file.ai": lambda: v.create.start(), "color.clear": v.clear_paint, "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
         "view.isolate": lambda: v.sel and v.alone(v.sel),
     }
-    for kind, (aid, *_rest) in AS.BRUSHES.items():
+    for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS}.items():
         h[aid] = lambda k=kind: v.kind == k or v.press(k)        # la tecla elige; no suelta el que ya está
     for k, _n in AS.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
@@ -58,7 +58,7 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.open", "file.rename", "file.save_version", "file.duplicate", None, "file.vector", "file.model", "file.lathe", "file.ribbon",
+FILE = ("file.new", "file.open", "file.rename", "file.save_version", "file.duplicate", None, "file.vector", "file.ai", "file.model", "file.lathe", "file.ribbon",
         "file.refresh", "file.export", "file.to_render", None, "edit.undo", "edit.redo")
 
 
@@ -110,6 +110,6 @@ def attach(view) -> None:
     AB.bind("sculpt", handlers(view), history=RecipeHistory(view))
     view.shortcuts = AB.install_shortcuts(view, "sculpt")
     from actions import sculpt as AS
-    of = {k: aid for k, (aid, *_r) in AS.BRUSHES.items()} | {"symmetry": "brush.symmetry", "puff": "file.vector", "remesh": "mesh.remesh",
+    of = {k: aid for k, (aid, *_r) in {**AS.BRUSHES, **AS.COLOURS}.items()} | {"symmetry": "brush.symmetry", "puff": "file.vector", "remesh": "mesh.remesh",
                                                                "subdivide": "mesh.subdivide"}
     view.ui.keys({k: AB.display_keys(AB.keys_for("sculpt." + a)[:1]) for k, a in of.items()})

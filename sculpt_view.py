@@ -31,8 +31,11 @@ from sculpt import mesh as M
 from sculpt import progress as PG
 from sculpt import propose as PR
 from sculpt import remesh as RM
+from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
+from sculpt_ai_ui import IMAGE_EXT, Create
+from sculpt_canvas import COLOR_TOOLS
 
 tr = SL.tr
 DRAW_EXT = (".pfvector", ".svg")
@@ -81,8 +84,14 @@ class SculptView(QWidget):
         self._seen: list | None = None                       # los archivos como estaban la última vez que se leyeron
         self._reading = False
         self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
+        self.shortcuts: list = []
+        self._sculpting = "inflate"                          # el último pincel de esculpir
+        self._tones = QTimer(self, interval=600, singleShot=True, timeout=self._paint_seen)
         self.ui = PN.Ui(self)
         self.viewer = self.ui.viewer
+        self.create = Create(self)
+        self.viewer.colorPicked.connect(self._color_picked)
+        self.viewer.paintWanted.connect(self.prepare_paint)
         self.viewer.strokeDone.connect(self._stroked)
         self.viewer.said.connect(self.ui.say)
         self.viewer.touchedPart.connect(self._on_part)
@@ -209,6 +218,8 @@ class SculptView(QWidget):
     def _mark(self) -> None:
         self.viewer.set_tint(self.step or not self.kind)
         self.viewer.blockSignals(True)
+        if self.sel not in {p["id"] for p in self.model.doc["parts"]}:      # se ha ido al deshacer
+            self.sel = ""
         self.viewer.select([self.sel] if self.sel and D.get(self.model.doc, self.sel)["visible"] else [])
         self.viewer.blockSignals(False)
 
@@ -312,6 +323,37 @@ class SculptView(QWidget):
         p = self._open_path(tr("Un modelo 3D para esculpirlo"), tr("Modelos 3D") + " (*.stl *.obj *.glb *.3mf *.ply)")
         if p:
             self.add_model(p)
+
+    def add_created(self, d: dict, name: str) -> bool:
+        """La figura hecha con IA, como una parte más: un solo paso, que Ctrl+Z quita."""
+        model, first = self.model, not self.model.doc["parts"]
+
+        def go():
+            if sum(len(L["mesh"]["tri"]) for L in d["layers"]) + self.tris() > MOST:
+                raise ValueError(tr("Son demasiados triángulos para trabajar bien. Como mucho, en toda la figura:") + f" {MOST:,}".replace(",", "."))
+            if first:
+                model.doc["name"] = name
+            return model.add_models(d)
+
+        def end(ids):
+            self.step, self.sel = False, ids[-1]
+            if first:
+                self.viewer.symmetry = PR.axis_of(model)
+                self.look_front()
+                self.docChanged.emit()
+            self.set_brush("inflate")
+            self.ui.sync()
+            self.ui.well("Ya es tuya: se esculpe como cualquier otra. Ctrl+Z la quita")
+        return self.run("Crear en 3D con IA", go, end, "Preparando:", refit=first)
+
+    def set_part_height(self, mm: float) -> None:
+        """El alto de una parte con su propia malla (la que se ha hecho con IA)."""
+        pid, model = self.sel, self.model
+        now = float(np.ptp(model.mesh(pid)["pos"][:, 1]))
+        if self.busy or abs(mm - now) < 0.05:
+            return
+        k, alone = mm / max(now, 1e-9), len(model.doc["parts"]) == 1
+        self.run("Tamaño de la parte", lambda: model.grow(pid, k), refit=alone)
 
     def _ask_model(self, info: dict) -> tuple[str, str] | None:
         """(unidades, eje de arriba) de un archivo que no lo dice; None = no traerlo."""
@@ -697,6 +739,8 @@ class SculptView(QWidget):
     # ------------------------------------------------------------------ esculpir
     def press(self, k: str) -> None:
         """Un botón de la izquierda."""
+        if self.create.look is not None or self.create.shade.isVisible():
+            return
         if k == "symmetry":
             self.set_symmetry(self.viewer.symmetry is None)
         elif k == "puff":
@@ -716,7 +760,21 @@ class SculptView(QWidget):
             elif self.part:
                 self.ui.ask_mesh(k)
         else:
-            self.set_brush("" if k == self.kind else k)
+            self.set_brush("" if k == self.kind and k not in COLOR_TOOLS else k)
+
+    def pick_tab(self, k: str) -> None:
+        """Una pestaña de arriba."""
+        if k == "color":
+            if self.model.doc["parts"]:
+                self.set_brush("paint")
+            else:
+                self.ui.say("Aún no hay figura que pintar")
+                self.ui.set_tab(self.ui.tab)
+            return
+        if k == "brush" and self.ui.tab == "color" or self.kind in COLOR_TOOLS:
+            self.set_brush(self._sculpting)
+        self.ui.set_tab(k)
+        self.ui.sync()
 
     def set_brush(self, kind: str) -> None:
         self.kind = kind
@@ -725,11 +783,47 @@ class SculptView(QWidget):
             if self.step:
                 self.step = False
                 self.ui.sync()
-            self.ui.set_tab("brush")
+            if kind in COLOR_TOOLS:
+                self.ui.set_tab("color")
+            elif not (kind == "mask" and self.ui.tab == "color"):
+                self.ui.set_tab("brush")
+                if kind != "mask":
+                    self._sculpting = kind
         self.viewer.set_brush(kind)
+        self.viewer.set_option("shadows", self.ui.tab != "color")   # al pintar, el color se ve como es
         self._mark()
         self.ui.brush()
+        self.ui.sync()
+        if kind in COLOR_TOOLS:
+            self.prepare_paint()
         self.toolChanged.emit(kind)
+
+    # ------------------------------------------------------------------ pintar
+    def prepare_paint(self) -> None:
+        """Las partes a la vista, listas para pintar: la primera vez tarda un poco y va en otro hilo."""
+        model = self.model
+        ids = [p["id"] for p in model.doc["parts"] if p["visible"] and model.mesh(p["id"]).get("skin") is None] if not self.busy else []
+        if ids:
+            self.work(lambda: [(PG.tick(0.0, D.get(model.doc, i)["name"]), SK.ensure(model, i)) for i in ids],
+                      lambda _g, err: (self.show_model(), err and not isinstance(err, PG.Cancelled) and self.ui.say(str(err))), "Preparando para pintar:", quiet=True)
+
+    def _color_picked(self, c: str) -> None:
+        self.ui.color_side.choose(c)
+        self.ui.say(tr("Color cogido: ") + c, 1800)
+
+    def _paint_seen(self) -> None:
+        if self.ui.tab == "color" and not self.viewer._stroke:
+            self.ui.color_side.sync()
+
+    def clear_paint(self) -> None:
+        """Quita todo lo pintado en la parte elegida."""
+        k = self.model._mesh.get(self.sel, {}).get("skin")
+        if self.busy or k is None:
+            return
+        step = SK.clear(self.model, self.sel)
+        if step:
+            self._stroked(step)
+            self.viewer.update()
 
     def set_symmetry(self, on: bool) -> None:
         self.viewer.symmetry = PR.axis_of(self.model) if on else None
@@ -739,6 +833,13 @@ class SculptView(QWidget):
     def _stroked(self, step: dict) -> None:
         self.history.push(step)
         self._touched(step["name"])
+        self.ui.well("")
+        if step["kind"] == "color":
+            if step["name"] in ("Pintar color", "Rellenar de color"):
+                self.ui.color_side.painted()
+            else:
+                self.ui.color_side.sync()
+            return
         self._seat.start()
 
     def _reseat(self) -> None:
@@ -791,7 +892,10 @@ class SculptView(QWidget):
         if step["kind"] != "doc":                            # un trazo: solo sus puntos
             name = fn()
             self.viewer.apply_step(step)
-            self._seat.start()
+            if step["kind"] == "color":
+                self._tones.start()
+            else:
+                self._seat.start()
             self._touched(name, way)
             self.ui.say(tr(text) + tr(name), 2500)
             return
@@ -834,7 +938,8 @@ class SculptView(QWidget):
         m = self.model
         doc = {**{k: copy.deepcopy(v) for k, v in m.doc.items() if k != "parts"},
                "parts": [{**{k: copy.deepcopy(v) for k, v in p.items() if k != "rings"}, "rings": p["rings"]} for p in m.doc["parts"]]}
-        return D.Model(doc, m.textures, {k: {**x, "pos": x["pos"].copy(), "mask": x["mask"].copy()} for k, x in m._mesh.items()})
+        return D.Model(doc, m.textures, {k: {**x, "pos": x["pos"].copy(), "mask": x["mask"].copy(),
+                                               **({"skin": x["skin"].copy()} if x.get("skin") is not None and x["skin"].painted else {})} for k, x in m._mesh.items()})
 
     def save_now(self, version: bool = False, wait: bool = False, then=None) -> None:
         """Guarda en otro hilo (o aquí, con `wait`). `then`: lo que va después, solo si se ha podido guardar."""
@@ -952,6 +1057,9 @@ class SculptView(QWidget):
             return self.import_drawing(path)
         if ext in BR.EXTS:
             return self.add_model(path, fresh=True)
+        if ext in IMAGE_EXT:
+            self.create.start(path)
+            return True
         if ext == D.EXT:
             try:
                 return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
@@ -1002,9 +1110,9 @@ class SculptView(QWidget):
             return
         import free_export as FE
         import free_export_ui as FEU
-        if FEU.deny(self, "sculpt", FE.PRINT, tr("Exportar la figura en 3D (GLB, OBJ, STL)")):
+        if FEU.deny(self, "sculpt", FE.PRINT, tr("Exportar la figura en 3D (GLB, OBJ, 3MF, STL)")):
             return                         # versión gratuita (D-281): el 3D es de producción; guardar sigue igual
-        flt = "GLB (*.glb);;OBJ (*.obj);;STL (*.stl)"
+        flt = "GLB (*.glb);;OBJ (*.obj);;3MF (*.3mf);;STL (*.stl)"
         p = self._save_path(tr("Exportar la figura"), self.model.doc["name"] + ".glb", flt)
         if p:
             self.export(p)
@@ -1063,7 +1171,7 @@ class SculptView(QWidget):
     @staticmethod
     def _drops(u) -> str:
         p = u.toLocalFile()
-        return p if os.path.splitext(p)[1].lower() in (*DRAW_EXT, *BR.EXTS, D.EXT) else ""
+        return p if os.path.splitext(p)[1].lower() in (*DRAW_EXT, *BR.EXTS, *IMAGE_EXT, D.EXT) else ""
 
     def dragEnterEvent(self, e) -> None:
         if any(self._drops(u) for u in e.mimeData().urls()):
@@ -1077,6 +1185,7 @@ class SculptView(QWidget):
 
     def shutdown(self) -> None:
         self.cancel.set()
+        self.create.shutdown()
         self.viewer.finish()
         if not self.busy:
             self.save_now(wait=True)
