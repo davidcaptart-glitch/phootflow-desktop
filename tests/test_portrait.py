@@ -134,7 +134,7 @@ class TestModel(Tmp):
         self.assertEqual(st["selection"], "todo")
         self.assertEqual(st["retouch"], "todo")
         self.assertEqual(st["light"], "todo")
-        self.assertEqual(st["delivery"], "unavailable")
+        self.assertEqual(st["delivery"], "todo")
         RM.add(d, "shots", title="Uno")
         st = {s["key"]: s["state"] for s in RM.pipeline(d, [{"exists": True, "photos": 3, "analyzed": 0, "kept": 0,
                                                               "reviewed": 0, "exported": 0}])}

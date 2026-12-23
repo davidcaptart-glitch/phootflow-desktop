@@ -26,8 +26,9 @@ import tempfile
 from dataclasses import dataclass
 
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
-           "render": "Render", "forms": "Forms", "sculpt": "Sculpt"}
+           "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio"}
 ROOT = "PhootFlow · Compartido"
+RETIRED = "PhootFlow · retirado de lo compartido"
 EDITABLE_WARN = ("El archivo editable sale tal cual: sin marca, a tamaño completo, y quien lo descargue puede "
                  "abrirlo y cambiarlo. Compártelo solo si de verdad hace falta.")
 UNKNOWN_NOTE = "{n} sin ficha en LIBRARY: no se sabe quién sale. Revísalo antes de enviar el enlace."
@@ -41,6 +42,7 @@ class Item:
     source: str = ""             # el archivo del que sale (para quién sale, «solo referencia» y los comentarios)
     editable: bool = False       # el archivo editable: sin marca, solo a propósito
     video: bool = False          # un vídeo (MP4): copia con la marca en cada fotograma
+    final: bool = False          # entrega final: el archivo ya exportado para el cliente, tal cual (sin marca)
 
 
 def _catalog(cfg: str):
@@ -95,9 +97,45 @@ def _safe_name(name: str) -> str:
     return keep[:120]
 
 
+# un espacio exporta con los límites del entorno con que revela (versión gratuita)
+LIMITS_OF = {"portrait": "studio"}
+
+
+def _key(it: Item) -> str:
+    return os.path.normcase(os.path.abspath(it.source or it.path)) + ("#" + it.key if it.key else "")
+
+
+def _retire(drive, links, folder: str, gone: dict) -> int:
+    """Saca de la carpeta compartida los archivos {clave: id de Drive} (mover fuera, comprobar, papelera). La papelera
+    de Drive sola no quita el acceso a quien tiene el enlace."""
+    from collab.transport import drive_people as DP
+    if not gone:
+        return 0
+    box = drive.ensure_folder(RETIRED, "root")
+    bad = DP.foreign_on(drive, box)
+    if bad:
+        raise DP.Blocked(f"La carpeta «{RETIRED}» está compartida ({DP.who(bad)}): lo que se saca seguiría a la vista. "
+                         "Quita ese acceso en Drive.", bad)
+    tries = DP.Attempts()
+    n = 0
+    for key, fid in gone.items():
+        if tries.run(os.path.basename(original_path(key)), DP.retire_file, drive, fid, box, folder,
+                     os.path.basename(original_path(key))):
+            with links.st.tx() as db:
+                db.execute("delete from drive_file where file_id = ?", (fid,))
+            n += 1
+    if tries.failed:
+        raise DP.Blocked("No se ha podido quitar todo lo que ya no debe verse; no se ha subido nada:\n" +
+                         "\n".join(tries.failed))
+    return n
+
+
 def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str = "review",
-            profile: str = "", days="default", comments: bool = True, progress=None) -> dict:
-    """Sube (o pone al día) lo compartido. Lanza ValueError si no sale nada."""
+            profile: str = "", days="default", comments: bool = True, progress=None, prune: bool = False,
+            studio: str = "") -> dict:
+    """Sube (o pone al día) lo compartido. Lanza ValueError si no sale nada. `prune`: lo que se subió antes con este
+    enlace y ya no va en `items` (o LIBRARY ya no lo deja salir) se saca primero de la carpeta compartida y va a la
+    papelera de Drive; si no se puede, no se sube nada (`drive_people.Blocked`). `studio`: el nombre de la marca."""
     from collab.transport import drive as LD
     from collab.transport import drive_inbox as DI
     from protection import profiles as PP
@@ -112,7 +150,7 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
     cache = RN.default_dir(cfg)
     links = LD.Links.for_cfg(cfg)
     tmp = tempfile.mkdtemp(prefix="pf_share_")
-    stats = {"uploaded": 0, "updated": 0, "out": p["out"], "notes": p["notes"]}
+    stats = {"uploaded": 0, "updated": 0, "removed": 0, "out": p["out"], "notes": p["notes"], "views": []}
     try:
         old = links.find(module, ref)
         folder = old["folder_id"] if old and old.get("folder_id") and not old.get("revoked_at") else ""
@@ -122,25 +160,33 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
         known = {}
         if old:
             known = {f["path"]: f["file_id"] for f in DI.files_of(links.st, old["id"])}
+        if prune and old and known:
+            keep = {_key(it) for it in p["ok"]}
+            stats["removed"] = _retire(drive, links, folder, {k: f for k, f in known.items() if k not in keep})
         pairs = []
         for n, it in enumerate(p["ok"]):
             if it.editable:
                 up = it.path
+            elif it.final:
+                up = os.path.join(tmp, f"{n:03d}", _safe_name(it.name))
+                os.makedirs(os.path.dirname(up), exist_ok=True)
+                shutil.copyfile(it.path, up)
             elif it.video:
                 from protection import video as PV
                 base = os.path.splitext(_safe_name(it.name))[0] + ".mp4"
                 up = os.path.join(tmp, f"{n:03d}", base)
                 PV.render(it.path, prof, up, fields={"studio": title, "project": title})
             else:
-                v = RN.render(it.path, prof, cache, fields={"studio": title, "project": title})
+                v = RN.render(it.path, prof, cache, fields={"studio": studio or title, "project": title})
+                stats["views"].append(v["path"])
                 base = os.path.splitext(_safe_name(it.name))[0] + ".jpg"
                 up = os.path.join(tmp, f"{n:03d}", base)
                 os.makedirs(os.path.dirname(up), exist_ok=True)
                 shutil.copyfile(v["path"], up)
             if not it.editable:
                 import free_export as FE
-                FE.finish(module, [up])          # versión gratuita (D-274, D-289): además, 2048 px
-            key = os.path.normcase(os.path.abspath(it.source or it.path)) + ("#" + it.key if it.key else "")
+                FE.finish(LIMITS_OF.get(module, module), [up])          # versión gratuita (D-274, D-289): además, 2048 px
+            key = _key(it)
             fid = known.get(key)
             if fid:
                 drive.update_content(fid, up)

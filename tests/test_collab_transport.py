@@ -50,7 +50,8 @@ class Base(unittest.TestCase):
 class LinksTest(Base):
     def test_defaults_approved_and_changeable(self):
         self.assertEqual(LD.EXPIRY_DAYS, {"delivery": 90, "gallery": 30, "review": 30,   # David, 17/12/2026
-                                          "proposal": 30})                          # propuestas (H4), 22/12
+                                          "proposal": 30,                           # propuestas (H4), 22/12
+                                          "private": 30})     # galería por correo de PORTRAIT: como la galería
         self.assertEqual(LD.WARN_DAYS, 7)
         ln = self.links()
         rec = ln.record("events", "x", "delivery", "Boda", "f1", "https://l", now=0.0)

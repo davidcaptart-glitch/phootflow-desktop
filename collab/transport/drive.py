@@ -24,22 +24,25 @@ from collab import model as M
 from collab.store import Store
 
 KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión", "portal": "Portal",
-         "proposal": "Propuesta"}
+         "proposal": "Propuesta", "private": "Galería por correo"}
 ORIGINS = ("events", "flow", "entity_hub", "history",
            # «Compartir…» de cada módulo (C6, `module_share`)
-           "studio", "edits", "graphics", "vector", "fashion", "render", "forms", "sculpt")
+           "studio", "edits", "graphics", "vector", "fashion", "render", "forms", "sculpt",
+           "portrait")                          # la entrega de PORTRAIT STUDIO (portrait.delivery)
 # Días hasta que caduca un enlace nuevo de cada tipo (None = no caduca). Aprobado por David el 17/12/2026.
 EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30,
-                                      "proposal": 30}       # propuestas al cliente (H4), como las revisiones
+                                      "proposal": 30,       # propuestas al cliente (H4), como las revisiones
+                                      "private": 30}        # galerías por correo (person_share), igual
 # (un tipo que no está aquí no caduca solo: el portal de ENTITY HUB tiene su caducidad a mano, que solo avisa)
 WARN_DAYS = 7
 DAY = 86400.0
 STATES = {"none": "Sin caducidad", "ok": "Activo", "expiring": "Caduca pronto", "expired": "Caducado",
           "revoked": "Sin acceso público", "pending": "Pendiente de quitar"}
 PENDING = "pendiente"       # `revoked_why` de un acceso que se quiso quitar y aún no se pudo (se reintenta)
-# Tipos que no se quitan quitando el enlace de la carpeta: cada persona tiene su permiso (H4: `proposal_drive`).
+# Tipos que no se quitan quitando el enlace de la carpeta: cada persona tiene su permiso (H4: `proposal_drive`;
+# galerías por correo: `person_share`).
 # Quitar el acceso = quitar el permiso a cada una y comprobarlo; si no se puede, queda «pendiente de quitar».
-PER_PERSON = ("proposal",)
+PER_PERSON = ("proposal", "private")
 _META_KEY = "link_expiry_days"
 
 _DDL = """
@@ -146,9 +149,10 @@ class Links:
         """Quita el acceso de `rec` y lo apunta como quitado con `why`. Si no se puede, queda pendiente (`PENDING`)
         con el motivo y se lanza: nunca se da por cerrado lo que sigue abierto."""
         if rec["kind"] in PER_PERSON:
-            from collab.transport import proposal_drive as PD
+            from collab.transport import person_share, proposal_drive
+            mod = person_share if rec["kind"] == "private" else proposal_drive
             try:
-                n = PD.revoke_link(self.cfg, drive, rec["origin_ref"])
+                n = mod.revoke_link(self.cfg, drive, rec["origin_ref"])
             except Exception as e:
                 self.mark_pending(rec["id"], f"{why}: {e}")
                 raise

@@ -92,7 +92,7 @@ def photo_rows(s: dict) -> list[dict]:
         prev = a.get("preview_path") or ""
         ex = expr.get(name) or {}
         rows.append({
-            "name": name, "path": ph.path, "analyzed": bool(a),
+            "name": name, "path": ph.path, "stem": ph.name, "analyzed": bool(a),
             "thumb": thumb if os.path.isfile(thumb) else "",
             "preview": prev if prev and os.path.isfile(prev) else "",
             "sharp": float(a.get("sharp", 0) or 0), "face_sharp": float(a.get("face_sharp", 0) or 0),

@@ -11,7 +11,8 @@ Lo propio del retrato: tipo (un perfil de `portrait.profiles`), fecha y lugar, c
 fondos, esquema de iluminación, notas y privacidad (proyecto sensible y consentimientos).
 
 Valoración (decisión de David, 15/12/2026): las estrellas y la marca de **Studio** son la única; aquí no se guarda
-ninguna. `galleries` y `deliveries` (fase 6) ya están en el formato para que un proyecto de hoy se abra mañana.
+ninguna. `galleries` (lo que se manda para elegir) y `deliveries` (lo entregado, con la lista exacta de archivos
+generados) los escribe `portrait.delivery`; `privacy.consent` lleva los usos, hasta cuándo valen y lo retirado.
 """
 from __future__ import annotations
 
@@ -50,6 +51,7 @@ STATUSES = {"planned": "Planificada", "shot": "Disparada", "selection": "En sele
             "delivered": "Entregada", "archived": "Archivada"}
 REF_KINDS = ("photo", "image", "design", "vector", "pdf", "document")
 CONSENT_USES = {"ai": "Procesar con IA", "portfolio": "Portfolio del fotógrafo", "social": "Redes sociales",
+                "corporate": "Web y comunicación de su empresa", "casting": "Casting y comp card",
                 "print": "Exposición o impresión publicitaria"}
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -161,7 +163,10 @@ def _ref(r, assets: dict) -> dict | None:
 def _consent(c) -> dict:
     c = c if isinstance(c, dict) else {}
     uses = c.get("uses") if isinstance(c.get("uses"), dict) else {}
+    gone = c.get("withdrawn") if isinstance(c.get("withdrawn"), dict) else {}
     return {"uses": {k: bool(uses.get(k)) for k in CONSENT_USES}, "date": _date(c.get("date")),
+            "until": _date(c.get("until")),                       # hasta cuándo vale ("" = sin fecha de fin)
+            "withdrawn": {k: _date(gone.get(k)) for k in CONSENT_USES if _date(gone.get(k)) and not uses.get(k)},
             "by": _text(c.get("by"), 120), "notes": _text(c.get("notes"), 2000)}
 
 
@@ -387,13 +392,44 @@ def import_folder_name(doc: dict) -> str:
 
 
 # ------------------------------------------------------------------ privacidad
-def set_consent(doc: dict, uses: dict | None = None, date: str = "", by: str = "", notes: str | None = None) -> dict:
+def set_consent(doc: dict, uses: dict | None = None, date: str = "", by: str = "", notes: str | None = None,
+                until: str | None = None) -> dict:
+    """Anota lo autorizado. Quitar un uso que estaba dado es **retirarlo**: queda con su fecha y en el registro (lo ya
+    compartido lo dice `portrait.privacy.shared_with`)."""
     c = doc["privacy"]["consent"]
-    new = _consent({"uses": dict(c["uses"], **(uses or {})), "date": date or c["date"], "by": by or c["by"],
+    after = dict(c["uses"], **(uses or {}))
+    gone = dict(c["withdrawn"], **{k: time.strftime("%Y-%m-%d") for k, v in c["uses"].items() if v and not after[k]})
+    new = _consent({"uses": after, "date": date or c["date"], "by": by or c["by"], "withdrawn": gone,
+                    "until": c["until"] if until is None else until,
                     "notes": c["notes"] if notes is None else notes})
     doc["privacy"]["consent"] = new
+    for k in CONSENT_USES:
+        if c["uses"][k] and not new["uses"][k]:
+            log(doc, "consent_withdrawn", CONSENT_USES[k])
     log(doc, "consent", ", ".join(k for k, v in new["uses"].items() if v) or "ninguno")
     return new
+
+
+def consent_ok(doc: dict, use: str, today: str = "") -> tuple[bool, str]:
+    """(vigente, motivo si no) del permiso para un uso. `use` "" = no hace falta (la copia del propio cliente)."""
+    if not use:
+        return True, ""
+    c = doc["privacy"]["consent"]
+    today = today or time.strftime("%Y-%m-%d")
+    what = f"«{CONSENT_USES.get(use, use)}»"
+    if not c["uses"].get(use):
+        when = c["withdrawn"].get(use)
+        return False, (f"El permiso para {what} se retiró el {_es(when)}." if when else
+                       f"Falta el permiso del cliente para {what}: anótalo en Privacidad.")
+    if c["until"] and today > c["until"]:
+        return False, f"El permiso para {what} caducó el {_es(c['until'])}."
+    if c["date"] and today < c["date"]:
+        return False, f"El permiso para {what} empieza el {_es(c['date'])}."
+    return True, ""
+
+
+def _es(d: str) -> str:
+    return "/".join(reversed(d.split("-"))) if d else ""
 
 
 def ai_allowed(doc: dict) -> bool:
@@ -415,7 +451,7 @@ def log(doc: dict, action: str, detail: str = "") -> dict:
 # Pasos del retrato (docs/portrait_studio_arquitectura.md §7). `AVAILABLE` dice cuáles existen en esta versión.
 STEPS = (("plan", "Planificación"), ("photos", "Fotos"), ("selection", "Selección"), ("retouch", "Retoque"),
          ("light", "Luz, color y fondo"), ("delivery", "Entrega"))
-AVAILABLE = {"plan", "photos", "selection", "retouch", "light"}
+AVAILABLE = {"plan", "photos", "selection", "retouch", "light", "delivery"}
 
 
 def pipeline(doc: dict, stats: list[dict] | None = None, picked: int = 0, retouched: int = 0,
@@ -439,7 +475,9 @@ def pipeline(doc: dict, stats: list[dict] | None = None, picked: int = 0, retouc
               if picked or tot["reviewed"] else "Elige las mejores",
               "retouch": f"{retouched} retocadas" if retouched else "Natural, Editorial o Beauty",
               "light": f"{lit} con luz o fondo" if lit else "Leer la luz, piel y fondo",
-              "delivery": ""}
+              "delivery": f"{sum(len(x.get('files') or []) for x in doc['deliveries'])} archivos entregados"
+              if doc["deliveries"] else "En galería, a la espera del cliente" if doc["galleries"]
+              else "Galería para elegir y entrega final"}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

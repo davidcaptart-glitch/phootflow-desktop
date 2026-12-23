@@ -32,6 +32,8 @@ from collab.transport import drive_people as DP
 RETIRED = "PhootFlow · retirado de propuestas"
 ORIGIN, KIND = "history", "proposal"           # en «Enlaces compartidos»
 TAG = "pf_proposal"
+# Quien publica por personas otra cosa (`person_share`) pone en su `props` los atributos `origin`, `kind`, `suffix`,
+# `retired`, `tag`, `default_profile` y `cache_dir`; sin ellos, todo es como en las propuestas.
 SHARE_NOTICE = ("Al enviar, Google mandará un correo a cada persona avisando de que has compartido con ella una "
                 "carpeta de Drive. Para abrirla tendrá que entrar con una cuenta de Google de ese correo.")
 LIMITS = ("Cada persona tiene su propia carpeta: no ve a las demás ni lo que comentan.",
@@ -73,20 +75,22 @@ def publish(drive, props, rid: str, parent: str = "root", profile: str | None = 
     stats = {"uploaded": 0, "updated": 0, "unchanged": 0, "removed": 0, "shared": 0, "unshared": 0,
              "left_out": preview(p)["left_out"], "warnings": warnings}
     prof = PP.get(profile or d.get("profile") or PP.DEFAULT, props.cfg)
-    cache = RN.default_dir(props.cfg)
+    cache = getattr(props, "cache_dir", None) or RN.default_dir(props.cfg)
+    suffix, retired = getattr(props, "suffix", "Propuesta"), getattr(props, "retired", RETIRED)
+    tag = getattr(props, "tag", TAG)
 
     def save():
         props.save(p)
 
     if not d.get("root"):
-        d["root"] = drive.ensure_folder(f"{p['title']} · Propuesta", parent)
+        d["root"] = drive.ensure_folder(f"{p['title']} · {suffix}", parent)
         save()
     if not d.get("retired"):
-        d["retired"] = drive.ensure_folder(RETIRED, parent)
+        d["retired"] = drive.ensure_folder(retired, parent)
         save()
     bad = DP.foreign_on(drive, d["retired"])
     if bad:
-        raise DP.Blocked(f"La carpeta «{RETIRED}» está compartida ({DP.who(bad)}): lo que se saca de la propuesta "
+        raise DP.Blocked(f"La carpeta «{retired}» está compartida ({DP.who(bad)}): lo que se saca de la propuesta "
                          "seguiría a la vista. Quita ese acceso en Drive.", bad)
     # 1) retirar
     tries = DP.Attempts()
@@ -165,7 +169,7 @@ def publish(drive, props, rid: str, parent: str = "root", profile: str | None = 
                 stats["unchanged"] += 1
                 continue
             fid, how = DP.put_file(drive, g["folder"], v["path"], f"{it['label']}.jpg",
-                                   (TAG, f"{rid}:{it['branch']}:{pid}"), old["file_id"] if old else None)
+                                   (tag, f"{rid}:{it['branch']}:{pid}"), old["file_id"] if old else None)
             stats[how] += 1
             if old and old["file_id"] != fid:
                 files.pop(old["file_id"], None)
@@ -185,7 +189,7 @@ def publish(drive, props, rid: str, parent: str = "root", profile: str | None = 
     save()
     links = LD.Links.for_cfg(props.cfg)
     try:
-        ln = links.record(ORIGIN, rid, KIND, p["title"], d["root"], "", role="commenter", protection=prof["id"])
+        ln = links.record(getattr(props, "origin", ORIGIN), rid, getattr(props, "kind", KIND), p["title"], d["root"], "", role="commenter", protection=prof["id"])
     finally:
         links.close()
     stats["link"] = ln["id"]

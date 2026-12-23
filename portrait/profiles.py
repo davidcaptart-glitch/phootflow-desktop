@@ -28,17 +28,29 @@ DEFAULT = "studio"
 RETOUCH = {"natural": "Natural", "editorial": "Editorial", "beauty": "Beauty"}
 EVENTS_TYPES = ("retrato", "exterior")
 
-# Salidas de entrega (fase 6): tamaño en px del lado largo o caja exacta, y para qué. Se exportan con los
-# exportadores de siempre (export_formats / Events); aquí solo se declaran.
+# Salidas de entrega (`portrait.delivery`), como datos:
+#   long_px (lado largo) o box (caja exacta, ancho × alto en vertical) · ratio · use = permiso que hace falta
+#   (`portrait.model.CONSENT_USES`, "" = la copia del propio cliente) · file = nombre del archivo ({cliente}, {n}) ·
+#   head = la cara ocupa esa parte del alto (foto de perfil) · turn = una foto apaisada usa la caja apaisada.
+# Nunca se amplía una foto: si no llega a la medida, sale a la suya y se avisa.
 EXPORTS = {
-    "web": {"name": "Web y portfolio", "long_px": 2048, "ratio": ""},
-    "instagram_portrait": {"name": "Instagram vertical", "box": [1080, 1350], "ratio": "4:5"},
-    "linkedin": {"name": "Foto de perfil de LinkedIn", "box": [1200, 1200], "ratio": "1:1"},
-    "corporate_web": {"name": "Web corporativa (ficha de equipo)", "box": [800, 1000], "ratio": "4:5"},
-    "casting": {"name": "Plataformas de casting", "box": [1600, 2000], "ratio": "4:5"},
-    "comp_card": {"name": "Comp card (A5, 300 ppp)", "box": [1748, 2480], "ratio": ""},
-    "print_20x30": {"name": "Copia 20 × 30 cm (300 ppp)", "box": [2362, 3543], "ratio": "2:3"},
-    "print_30x40": {"name": "Copia 30 × 40 cm (300 ppp)", "box": [3543, 4724], "ratio": "3:4"},
+    "full": {"name": "Entrega completa", "ratio": "", "use": "", "file": "{cliente} - {n}"},
+    "web": {"name": "Web y portfolio", "long_px": 2048, "ratio": "", "use": "portfolio",
+            "file": "{cliente} - portfolio {n}"},
+    "instagram_portrait": {"name": "Instagram vertical", "box": [1080, 1350], "ratio": "4:5", "use": "social",
+                           "file": "{cliente} - Instagram {n}"},
+    "linkedin": {"name": "Foto de perfil de LinkedIn", "box": [1200, 1200], "ratio": "1:1", "use": "social",
+                 "file": "{cliente} - LinkedIn {n}", "head": 0.42},
+    "corporate_web": {"name": "Web corporativa (ficha de equipo)", "box": [800, 1000], "ratio": "4:5",
+                      "use": "corporate", "file": "{cliente} - equipo {n}", "head": 0.36},
+    "casting": {"name": "Plataformas de casting", "box": [1600, 2000], "ratio": "4:5", "use": "casting",
+                "file": "{cliente} - casting {n}"},
+    "comp_card": {"name": "Comp card (A5, 300 ppp)", "box": [1748, 2480], "ratio": "", "use": "casting",
+                  "file": "{cliente} - comp card", "design": True},
+    "print_20x30": {"name": "Copia 20 × 30 cm (300 ppp)", "box": [2362, 3543], "ratio": "2:3", "use": "",
+                    "file": "{cliente} - 20x30 {n}", "turn": True},
+    "print_30x40": {"name": "Copia 30 × 40 cm (300 ppp)", "box": [3543, 4724], "ratio": "3:4", "use": "",
+                    "file": "{cliente} - 30x40 {n}", "turn": True},
 }
 KNOWN = {"id", "name", "description", "ratios", "retouch", "studio_preset", "bw", "lighting", "backgrounds",
          "shots", "exports", "events_type", "sensitive", "origin"}
