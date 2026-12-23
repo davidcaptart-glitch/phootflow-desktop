@@ -142,9 +142,64 @@ Regla para los módulos (la pondrá otra sesión; aquí **no** se aplica nada): 
 Collaboration en `derechos.py`/`.ts`) y como mucho a `export_max_px` por el
 lado largo, sin salidas de imprenta ni de taller (PDF de imprenta, paños, DXF, EPS, ficha técnica, DTF, láser) y sin
 espacios. Sale de los derechos, no del producto: quien paga Creative tiene Graphics, Vector y Flow completos y
-Fashion en gratuita. Pendiente para esa sesión: `entitlements.can_enter` hoy **cierra** un entorno sin derecho (con
-la gratuita debe abrirlo con límites), y hoy sin licencia no se entra en el programa (con la gratuita, ¿cuenta sin
-licencia o licencia «gratuita» automática?).
+Fashion en gratuita. `entitlements.can_enter` ya abre en «gratuita» (Collaboration). Entrar sin clave: con la cuenta,
+§1.5 (fase 5).
+
+### 1.5 La gratuita con la cuenta y la prueba una vez por PC (fase 5, D-290; migración 014, sin aplicar)
+
+**Qué cambia para el cliente.** En el programa, la ventana de activación tiene «Entrar con tu cuenta PhootFlow»
+(solo si `cuenta.json` tiene servidor: sin él todo sigue como hoy). Sin clave: la primera vez en un PC pide la
+prueba de 30 días de todo; si ese PC o esa cuenta ya la hicieron, entra en la **versión gratuita**, que no caduca.
+Después, quien pague sigue con la misma cuenta. La clave de siempre sigue valiendo igual.
+
+**Servidor** (`014_gratuita_cuenta.sql`; función `licencias` partida en `index.ts` + `logica.ts`, pruebas en
+`tests/licencias_funcion.test.mjs` y `tests/test_licencias_sql.py` `Gratuita014`):
+- Camino nuevo `{accion: "cuenta", huella, huella2, nombre, version, prueba}` con `Authorization: Bearer` de la
+  cuenta (la función sigue con `verify_jwt = false`: comprueba la sesión con Auth `getUser` y
+  `identidad.sesion_valida`; 60 por persona y hora). `licencia.cuenta_licencia` da la licencia de escritorio de la
+  cuenta (la crea sin nada, con los PCs de la tarifa) y, con `prueba`, la empieza si se puede. El token lleva
+  `via: "cuenta"` y `modo`; la respuesta, `modo`, `motivo` y `prueba` (`empezada`, `prueba_usada`,
+  `prueba_usada_equipo`, `ya_tiene_licencia` o null).
+- **La gratuita no choca con el límite de PCs ni ocupa un sitio de pago**: sus PCs van en `equipos_gratuitos`,
+  aparte de `equipos`, así que nada de lo que cuenta equipos cambia («2 de 2» sigue siendo de pago). Con algo
+  pagado, el PC ocupa un sitio como siempre (`licencia.equipo`, por persona); si la licencia ya está en todos sus
+  PCs, ese PC entra en la gratuita con `motivo = limite_equipos` (nunca un error). Con la clave, el límite sigue
+  siendo el error 409 de siempre.
+- **La prueba, una vez por PC** (`prueba_del_equipo`): señal 1 = la huella de hoy (MachineGuid), señal 2 =
+  sha256("phootflow-placa|" + UUID de la placa), que el programa no manda si el UUID es de relleno. Está usada si
+  coincide la placa (y es fiable) o si coincide Windows y la placa coincide o falta en un lado; Windows igual con
+  otra placa = otro PC (clones de empresa). Una placa vista en `placa_repetida` (3) Windows distintos **a la vez**
+  (conectados después de que apareciera el más nuevo) y en más de una cuenta deja de ser fiable. Quien formatea
+  para volver a probar deja de ver el Windows de antes, así que no la vuelve «no fiable».
+- La prueba solo da sus derechos en el PC donde empezó (`prueba_aqui`): otro PC de la cuenta va con lo pagado o en
+  gratuita. Así un PC sin prueba no la «gasta» sin que conste.
+- Backoffice: `pruebas` (de una cuenta o de un PC) y `prueba_reabrir` («Dar otra prueba a este PC…», permiso nuevo
+  `prueba.reabrir`, con motivo): no borra la fila, la marca con quién, cuándo y por qué, y lo apunta en `historial` y
+  `admin_auditoria`. La pantalla, cuando se hagan las del backoffice (§8).
+- `licencias_config`: `placa_repetida` = 3 y **`huellas_conservar_dias` = PENDIENTE** (null: lo decide David con su
+  asesor; mientras sea null `huellas_purgar` no borra nada). Las pruebas de cuentas ya borradas se guardan sin
+  ningún dato de la persona; `equipos_gratuitos` (nombre y versión del PC) se borra con la cuenta.
+- Orden al encenderlo: aplicar la 014 (tras la 012 y la 013) **antes** de desplegar la `licencias` nueva; el camino de
+  la clave funciona igual sin la 014 (la señal 2 y `prueba_aqui` se saltan), el de la cuenta no.
+
+**Programa** (`license.py`, pruebas en `tests/test_licencia_cuenta.py`): `activate_account` (navegador de
+`cuenta_phootflow` si no hay sesión; pide la prueba una vez por PC), `refresh` por la cuenta si se entró así,
+`fingerprint2` (SMBIOS con `GetSystemFirmwareTable`, sin procesos ni dependencias), `Estado.codigo = "gratuita"`
+(ok) y la gratuita sin conexión: un token de la cuenta vencido o con el reloj raro sigue en gratuita (sin nada de
+pago); uno de clave vencido sigue siendo «vencida». `visto` crece con el reloj monótono mientras el programa está
+abierto: congelar la hora no alarga un token (cae en «reloj» en horas). Las versiones antiguas reciben «actualizar».
+
+**Texto de privacidad (para el asesor, PENDIENTE de su visto bueno y del plazo):**
+> Para que la prueba gratuita de 30 días sea una por ordenador, PhootFlow guarda dos códigos del equipo, calculados
+> a partir del identificador de Windows y del identificador de la placa base. Son códigos cifrados de un solo
+> sentido: no permiten conocer los identificadores originales ni a la persona. Se guardan junto con las fechas de
+> inicio y fin de la prueba. Si borras tu cuenta, estos códigos se separan de ella y se conservan sin ningún dato
+> tuyo, solo para impedir que el mismo equipo vuelva a empezar la prueba, durante [PLAZO PENDIENTE] desde el fin de
+> la prueba; después se borran. El nombre del equipo y su versión de PhootFlow, que se usan para gestionar tus
+> equipos, se borran con la cuenta.
+
+Base legal propuesta: interés legítimo en evitar abusos de la prueba. Plazo propuesto: 3 años (lo decide David con
+su asesor; se pone en `licencias_config.huellas_conservar_dias` sin migración).
 
 ## 2. Recorrido del cliente, pantalla a pantalla
 
@@ -494,6 +549,7 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 | **008_pagos** | LICENSING | ver abajo |
 | **009_asientos** | LICENSING | `licencias.organizacion_id` + `check` de un solo titular, `contrataciones.cantidad`, `asignaciones`, función `asiento_asignar` con bloqueo (R-20). Necesita la 006 |
 | **010_admin** | común (backoffice) | `admin_roles`, `admin_auditoria` (§8). La escribe quien llegue antes (esta sesión o «Registro de errores») |
+| **014_gratuita_cuenta** | LICENSING | la gratuita con la cuenta, sin clave ni sitio de pago; prueba una vez por PC con dos señales; reabrir desde el backoffice (§1.5). Sin aplicar |
 
 `008_pagos.sql`:
 
