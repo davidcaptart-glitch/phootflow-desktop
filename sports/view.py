@@ -219,7 +219,14 @@ class SportsView(QWidget):
                                         ("finder", "Buscar fotos", "search", self._finder_page),
                                         ("privacy", "Privacidad", "lock", self._privacy_page)):
             self.frame.add_page(key, title, icon, build())
-        self.frame.add_planned()      # clasificar, buscar fotos, galerías y venta: del catálogo, con candado
+        self.frame.add_planned()      # galerías y venta: del catálogo, con candado
+        import sports.faces_ui as FUI
+        import sports.groups as SG
+        SG.sweep(cfg_dir, everything=True)    # si se cerró a medias, las caras de los grupos no sobreviven (D-324)
+        self.groups = FUI.GroupsPage(self)
+        self.group = FUI.GroupPage(self, self.groups)
+        self.frame.add_hidden("groups", self.groups)
+        self.frame.add_hidden("group", self.group)
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -500,6 +507,10 @@ class SportsView(QWidget):
                          "muted"))
         self.cl_tools = VK.note("", "muted")
         card.add(self.cl_tools)
+        b = VK.button("Agrupar por caras…", "ghost", "group",
+                      "Sin fotos de referencia: se agrupan las caras de un partido y tú dices quién es cada grupo.")
+        b.clicked.connect(self.open_groups)
+        card.add(b)
         self.cl_warn = VK.note("", "warn")
         card.add(self.cl_warn)
         self.cl_sum = VK.note("", "muted")
@@ -556,11 +567,12 @@ class SportsView(QWidget):
 
     def _privacy_page(self) -> QWidget:
         page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
+        import sports.faces_ui as FUI
+        page.head_row.addWidget(FUI.legal_badge(), 0, Qt.AlignTop)
         card = page.card("Reconocimiento de caras")
-        card.add(VK.note("Apagado por defecto. En este club solo se puede encender si todos los deportistas lo han "
-                         "aceptado (en los menores, constando quién firma), y además hace falta el interruptor "
-                         "general de PhootFlow (⚙ › Privacidad en EVENTS). Si alguien retira su sí, se apaga solo. "
-                         "Las fotos de menores nunca se usan para entrenar IA.", "muted"))
+        card.add(VK.note("Viene apagado. Se puede encender con una sola persona con permiso; también tiene que "
+                         "estar encendido en Ajustes de PhootFlow (Privacidad). Si nadie tiene ya el permiso, se "
+                         "apaga solo. Las fotos de menores nunca se usan para entrenar IA.", "muted"))
         self.c_faces = QCheckBox("Usar el reconocimiento de caras con este club")
         self.c_faces.toggled.connect(self._faces_toggled)
         card.add(self.c_faces)
@@ -577,6 +589,8 @@ class SportsView(QWidget):
         t.b_del.hide()
         t.setMinimumHeight(260)
         self.tables["consent"] = t
+        self.permits = FUI.PermitsCard(self)
+        page.card().add(self.permits)
         page.card("Consentimientos").add(t)
         card = page.card("Registro")
         card.add(VK.note("Lo que cambia los datos personales o las fotos del club (consentimientos, plantillas, "
@@ -594,6 +608,44 @@ class SportsView(QWidget):
             self._fill_cls_events()
         if key == "finder":
             self.finder.refresh()
+        if key == "groups":
+            self.groups.refresh()
+
+    # ------------------------------------------------------------------ caras (D-324)
+    def open_groups(self) -> None:
+        if self.doc is not None:
+            self.frame.go("groups")
+
+    def open_group(self, pid: str) -> None:
+        self.group.show_group(pid)
+        self.frame.go("group")
+
+    def permit(self, a: dict, ask: bool = True) -> bool:
+        """«Pedir permiso…» (el diálogo) o «Retirar…» (pregunta antes y borra al momento)."""
+        import sports.faces_ui as FUI
+        if self.doc is None:
+            return False
+        if SM.face_auth_ok(self.doc, a)[0]:
+            n = SF.ref_count(self.cfg, self.doc, a["id"])
+            if ask and not self._ask(f"¿Retirar el permiso de {a['name']}? Se borran ahora sus {n} referencias y "
+                                     "las propuestas por su cara sin confirmar. Las fotos que ya confirmaste siguen "
+                                     "siendo suyas."):
+                return False
+            SM.revoke_faces(self.doc, a["id"])
+            self._faces_sync()
+            self._changed("Retirar el permiso de caras")
+        else:
+            dlg = FUI.PermitDialog(self, self.doc, a)
+            if dlg.exec() != dlg.Accepted:
+                return False
+            self._changed("Permiso de caras")
+        self._refresh_privacy()
+        return True
+
+    def open_refs(self, a: dict) -> None:
+        import sports.faces_ui as FUI
+        FUI.RefsDialog(self, a).exec()
+        self._refresh_privacy()
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in PAGES and self.doc is not None else "panel")
@@ -1403,6 +1455,8 @@ class SportsView(QWidget):
         self.c_faces.setChecked(bool(d and d["privacy"]["face_recognition"]))
         self.c_faces.setEnabled(d is not None)
         self._loading = was
+        if hasattr(self, "permits"):
+            self.permits.refresh()
         if d is None:
             self.pr_state.setText("")
             self.log_list.clear()
