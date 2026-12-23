@@ -98,6 +98,13 @@ class ScenePage(VK.Page):
         form = QWidget()
         f = QFormLayout(form)
         f.setContentsMargins(0, 0, 0, 0)
+        self.c_prep = QComboBox()
+        self.c_prep.addItem("—", "")
+        for k, (n, _v) in SC.PREPARED.items():
+            self.c_prep.addItem(n, k)
+        self.c_prep.setToolTip("Fondo, luz, sombras y reflejo de una vez; el producto no se mueve")
+        self.c_prep.activated.connect(lambda _: self.use_prepared(self.c_prep.currentData()))
+        f.addRow("Escena preparada", self.c_prep)
         self.c_bg = QComboBox()
         for k, n in SC.BACKGROUNDS.items():
             self.c_bg.addItem(n, k)
@@ -195,6 +202,13 @@ class ScenePage(VK.Page):
             sl.setValue(int(round(self.s[key] * k)))
         for w in ws:
             w.blockSignals(False)
+
+    def use_prepared(self, key: str) -> None:
+        if not key:
+            return
+        self.s = SC.prepared(key, self.s)
+        self._sync_controls()
+        self._set()
 
     def _refresh_edits(self) -> None:
         im = self._image()

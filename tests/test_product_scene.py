@@ -78,6 +78,17 @@ class TestEngine(unittest.TestCase):
             SC.render(np.zeros((20, 20, 4), np.uint8), {})
 
 
+class TestPrepared(unittest.TestCase):
+    def test_prepared_scenes_keep_product(self):
+        cut = bottle()
+        here = dict(SC.DEFAULTS, aspect="4:5", scale=0.6, x=0.4)
+        for key in SC.PREPARED:
+            s = SC.prepared(key, here)
+            self.assertEqual((s["aspect"], s["scale"], s["x"]), ("4:5", 0.6, 0.4), key)
+            img, lay = SC.render(cut, s)
+            self.assertEqual(SC.fidelity(img, cut, lay), 0, key)
+
+
 class TestProject(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

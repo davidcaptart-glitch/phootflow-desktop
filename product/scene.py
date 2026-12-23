@@ -31,6 +31,28 @@ BACKGROUNDS.update({"white": "Blanco puro (tienda online)"})
 DEFAULTS = {"background": "blanco", "aspect": "1:1", "scale": 0.7, "x": 0.5, "floor": 0.86,
             "azimuth": -35.0, "elevation": 50.0, "softness": 45.0, "intensity": 50.0,
             "contact": 55.0, "cast": 40.0, "reflect": 0.0, "reflect_fade": 50.0, "seed": 1}
+# Escenas preparadas (lámina «ProductLuzTienda»): solo fondo, luz, sombras y reflejo de esta misma escena; nunca
+# tocan la proporción ni dónde está el producto, y el producto sigue saliendo tal cual.
+PREPARED = {
+    "natural": ("Natural", {"background": "calido", "azimuth": -45.0, "elevation": 40.0, "softness": 70.0,
+                            "intensity": 45.0, "contact": 50.0, "cast": 45.0, "reflect": 0.0}),
+    "minimal": ("Minimal", {"background": "blanco", "azimuth": 0.0, "elevation": 75.0, "softness": 85.0,
+                            "intensity": 15.0, "contact": 45.0, "cast": 10.0, "reflect": 0.0}),
+    "beauty": ("Beauty", {"background": "gris_estudio", "azimuth": -20.0, "elevation": 55.0, "softness": 80.0,
+                          "intensity": 35.0, "contact": 55.0, "cast": 20.0, "reflect": 30.0, "reflect_fade": 40.0}),
+    "lujo": ("Lujo", {"background": "negro", "azimuth": -60.0, "elevation": 25.0, "softness": 30.0,
+                      "intensity": 70.0, "contact": 60.0, "cast": 35.0, "reflect": 45.0, "reflect_fade": 55.0}),
+    "corporativo": ("Corporativo", {"background": "corporativo", "azimuth": -30.0, "elevation": 50.0,
+                                    "softness": 55.0, "intensity": 40.0, "contact": 55.0, "cast": 30.0,
+                                    "reflect": 0.0}),
+}
+
+
+def prepared(key: str, current: dict | None = None) -> dict:
+    """Los ajustes `current` con la escena preparada encima (lo de colocar el producto no cambia)."""
+    return clean(dict(current or DEFAULTS, **PREPARED[key][1])) or dict(DEFAULTS)
+
+
 PERSPECTIVE = 0.35        # cuánto se aplasta en la imagen lo que se aleja por el suelo
 MAX_SHADOW = 2.5          # largo máximo de la sombra, en altos del producto
 MAX_SIDE = 12000
