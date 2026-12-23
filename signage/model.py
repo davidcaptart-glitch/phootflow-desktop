@@ -303,7 +303,7 @@ def pipeline(doc: dict) -> list[dict]:
     """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
     done = {"project": bool(doc["name"]), "vehicle": doc["vehicle"] is not None,
             "design": any(v["sheet"] for v in doc["variants"]), "preview": bool(doc["renders"]),
-            "layout": False, "production": bool(doc["exports"])}
+            "layout": False, "production": any(x.get("ready") for x in doc["exports"])}
     detail = {"project": STATUSES[doc["status"]],
               "vehicle": doc["vehicle"]["name"] if doc["vehicle"] else "Elige un vehículo del catálogo",
               "design": "Lámina por cara, con Graphics", "preview": "", "layout": "", "production": ""}

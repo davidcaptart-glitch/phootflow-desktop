@@ -1000,11 +1000,43 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
     return rep
 
 
+def _stamp(p, text: str, r, mm: float) -> None:
+    """`text` en diagonal y repetido por todo `r`; `mm` = lo que ocupa un milímetro real."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
+    f = QFont("Arial")
+    f.setBold(True)
+    f.setPixelSize(100)
+    word = QPainterPath()
+    word.addText(QPointF(0, 0), f, text)
+    b = word.boundingRect()
+    size = min(max(r.width(), r.height()) * .6, 1500 * mm)               # de largo, sobre el paño; como mucho 1,5 m
+    k = size / max(b.width(), 1.0)
+    p.save()
+    p.setClipRect(r)
+    p.setPen(QPen(QColor(255, 255, 255), max(1.0, 3 * mm) / k))
+    p.setBrush(QColor(200, 30, 40))
+    y, n = r.top(), 0
+    while y < r.bottom() + size:
+        x = r.left() - (size / 2 if n % 2 else 0)
+        while x < r.right():
+            p.save()
+            p.translate(x, y)
+            p.rotate(-20)
+            p.scale(k, k)
+            p.drawPath(word)
+            p.restore()
+            x += size * 1.25
+        y, n = y + size * .45, n + 1
+    p.restore()
+
+
 def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settings: dict | None = None,
-                      cmyk: bool | None = None, res: int | None = None) -> dict:
+                      cmyk: bool | None = None, res: int | None = None, mark: str = "") -> dict:
     """La página `i` partida en paños: una página del PDF por paño, a su tamaño (en mm del documento: a escala
     1:N, como el PDF de imprenta). Lo vectorial sigue en vector (mismo pintor); número, marcas de corte y de unión
     van fuera del paño (TrimBox = lo que se imprime). Con «one», la franja de debajo del solape queda sin tinta.
+    `mark` = un texto repetido encima de cada paño y en su número («PRUEBA…»), para lo que no se puede fabricar.
     Devuelve la inspección + "plan" + "cmyk_note"; sin ancho de rollo no escribe nada (ok False y el motivo)."""
     from PySide6.QtCore import QLineF, QMarginsF, QPointF, QRectF, QSizeF, Qt
     from PySide6.QtGui import QColor, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QPen
@@ -1062,6 +1094,8 @@ def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settin
         _mirror(p, doc, i)
         FR.paint_page(p, doc, i, cache, img_px=k, bleed=bpx, max_img=16000, elements=artwork_elements(doc, i))
         p.restore()
+        if mark:
+            _stamp(p, mark, QRectF(slug * dev_mm, slug * dev_mm, pw_ * dev_mm, ph_ * dev_mm), dev_mm / max(sc, 1.0))
         # fuera del paño: marcas de corte, uniones y el número
         pen = QPen(QColor(0, 0, 0), 0.25 / 72 * res)
         p.setPen(pen)
@@ -1097,6 +1131,7 @@ def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settin
                 + f"  ·  {doc.get('name', '')} · pág. {i + 1} · {pn['w']:.0f}×{pn['h']:.0f} mm"
                 + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · solape {float(st.get('overlap_mm') or 0):g} mm"
                 + (" · ESPEJO" if spec(doc).get("mirror") else ""))
+        info = f"{mark}  ·  {info}" if mark else info
         p.drawText(QRectF((slug + off + ln) * dev_mm, 0, max(1.0, pw_ - 2 * (off + ln)) * dev_mm,
                           (slug - 1) * dev_mm), Qt.AlignLeft | Qt.AlignVCenter, info)
     if p is not None:
