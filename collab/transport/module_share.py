@@ -104,7 +104,9 @@ LIMITS_OF = {"portrait": "studio", "celebration": "studio", "nightlife": "studio
 
 
 def _key(it: Item) -> str:
-    return os.path.normcase(os.path.abspath(it.source or it.path)) + ("#" + it.key if it.key else "")
+    """Igual que como queda apuntada (`record_files` pasa las «/» a «\\»): si no, al poner al día se quitaría y se volvería
+    a subir todo."""
+    return os.path.normcase(os.path.abspath(it.source or it.path)) + ("#" + it.key.replace("/", os.sep) if it.key else "")
 
 
 def _retire(drive, links, folder: str, gone: dict) -> int:
@@ -149,10 +151,12 @@ def remove_sources(drive, cfg: str, rec: dict, sources) -> int:
 
 def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str = "review",
             profile: str = "", days="default", comments: bool = True, progress=None, prune: bool = False,
-            studio: str = "") -> dict:
+            studio: str = "", journal: str = "", cancel=None) -> dict:
     """Sube (o pone al día) lo compartido. Lanza ValueError si no sale nada. `prune`: lo que se subió antes con este
     enlace y ya no va en `items` (o LIBRARY ya no lo deja salir) se saca primero de la carpeta compartida y va a la
-    papelera de Drive; si no se puede, no se sube nada (`drive_people.Blocked`). `studio`: el nombre de la marca."""
+    papelera de Drive; si no se puede, no se sube nada (`drive_people.Blocked`). `studio`: el nombre de la marca.
+    `journal` = ruta del cuaderno para parar (`cancel()` entre archivos → `resume.Stopped`) y retomar (`resume`)."""
+    from collab.transport import resume as RS
     from collab.transport import drive as LD
     from collab.transport import drive_inbox as DI
     from protection import profiles as PP
@@ -174,14 +178,34 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
         if not folder:
             root = drive.ensure_folder(ROOT, "root")
             folder = drive.ensure_folder(_safe_name(f"{MODULES[module]} · {title}"), root)
+        jr = RS.Journal(journal) if journal else None
+        if jr:
+            there = jr.start(drive, folder)
+            DI._ready(links.st)                                    # puede haber que quitar algo antes de tener enlace
         known = {}
         if old:
             known = {f["path"]: f["file_id"] for f in DI.files_of(links.st, old["id"])}
-        if prune and old and known:
+        if jr and there is not None:                               # borrado a mano en Drive: se vuelve a subir
+            known = {k: f for k, f in known.items() if f in there}
+        if jr:                                                     # también lo de una subida a medias sin enlace todavía
+            known.update({k: v[0] for k, v in jr.done.items()})
+        if prune and known:
             keep = {_key(it) for it in p["ok"]}
-            stats["removed"] = _retire(drive, links, folder, {k: f for k, f in known.items() if k not in keep})
+            gone = {k: f for k, f in known.items() if k not in keep}
+            stats["removed"] = _retire(drive, links, folder, gone)
+            if jr:
+                jr.forget(gone)
         pairs = []
         for n, it in enumerate(p["ok"]):
+            if cancel is not None and cancel():
+                raise RS.Stopped(n, len(p["ok"]))
+            s = RS.sig(it.path) if jr else ""
+            if jr and jr.done.get(_key(it), ("", ""))[1] == s:       # ya está arriba y no ha cambiado
+                pairs.append((jr.done[_key(it)][0], _key(it)))
+                stats["kept"] = stats.get("kept", 0) + 1
+                if progress:
+                    progress(n + 1, len(p["ok"]))
+                continue
             if it.editable:
                 up = it.path
             elif it.final:
@@ -205,6 +229,9 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
                 FE.finish(LIMITS_OF.get(module, module), [up])          # versión gratuita (D-274, D-289): además, 2048 px
             key = _key(it)
             fid = known.get(key)
+            if jr:
+                fid = fid or jr.adopt(drive, key, os.path.basename(up))
+                jr.begin(key)
             if fid:
                 drive.update_content(fid, up)
                 stats["updated"] += 1
@@ -212,6 +239,10 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
                 fid = drive.upload(up, folder)
                 stats["uploaded"] += 1
             pairs.append((fid, key))
+            if jr:
+                jr.add(key, fid, s)
+            if up != it.path:
+                os.remove(up)                                     # cientos de copias a tamaño completo no caben a la vez
             if progress:
                 progress(n + 1, len(p["ok"]))
         role = "commenter" if comments else "reader"

@@ -171,6 +171,9 @@ documento normal de Flow (`flow\documentos`), hecho con `flow_story.build(given=
 `celebration/final.py`: qué fotos (conservadas, elegidas o pedidas por el cliente), una carpeta por momento, copia para el
 móvil, PDF del álbum, ZIP y subida a Drive como entrega. Ponerla al día solo rehace lo cambiado, nunca pisa lo que no hizo
 o alguien tocó, y lo que sobra va a la Papelera. La página espera la lámina `CelebrationEntrega.png`.
+Antes de preparar, `preview` dice las carpetas, lo que ocupa, lo editado después, lo que sobra y lo que alguien ha tocado.
+Se prepara en una carpeta al lado y pasa de una vez: si se para, no cabe o hay algo abierto, todo queda como estaba. La
+subida se para y se retoma (`collab/transport/resume.py`, cuaderno en disco) y al ponerla al día solo sube lo cambiado.
 Pruebas en `tests/test_celebration_final.py`, con Drive simulado.
 
 ## 4. Fases

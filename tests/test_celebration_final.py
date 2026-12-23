@@ -2,16 +2,29 @@
 import os
 import unittest
 import zipfile
+from unittest import mock
 
 import celebration.album as CA
 import celebration.delivery as CD
 import celebration.final as CF
 import celebration.model as CM
 import celebration.photos as PH
+import collab.transport.resume as RS
 import portrait.delivery as PD
 import ratings as RT
 from tests.test_celebration_album import Base
 from tests.test_portrait_delivery import LinkDrive
+
+
+def open_bytes(p):
+    with open(p, "rb") as f:
+        return f.read()
+
+
+class Drive2(LinkDrive):
+    def children(self, parent, name=None):
+        return [{"id": k, "name": f["name"]} for k, f in self.files.items()
+                if f.get("parent") == parent and name in (None, f["name"])]
 
 
 class TestEntrega(Base):
@@ -75,12 +88,100 @@ class TestEntrega(Base):
         n = []
         res = CF.prepare(self.cfg, self.doc, self.rs(), self.dest, progress=lambda a, b: n.append(a), cancel=lambda: len(n) > 3)
         self.assertTrue(res["cancelled"])
-        self.assertEqual(len(res["files"]), 4)
-        CF.record(self.doc, res)
+        self.assertEqual((res["files"], os.path.exists(self.dest), os.path.exists(self.dest + CF.STAGE)), ([], False, False))
+        self.assertIsNone(CF.record(self.doc, res))
         rows = self.rs()
         rows[0] = dict(rows[0], path=os.path.join(self.folder, "nada.jpg"), stem="nada", name="nada.jpg")
         res = CF.prepare(self.cfg, self.doc, rows, self.dest)
         self.assertEqual(([x[0] for x in res["errors"]], len(res["files"]), res["stale"]), (["nada.jpg"], 15, []))
+
+    def tree(self):
+        return {os.path.join(b, f): open_bytes(os.path.join(b, f)) for b, _d, fs in os.walk(self.dest) for f in fs}
+
+    def test_parar_una_puesta_al_dia_no_cambia_nada(self):
+        self.go("picked", web=True, pack=True)
+        was = self.tree()
+        for r in self.rs("picked")[:5]:
+            from PIL import Image
+            p = CD.finished(r)[1]
+            self.before[p] = None
+            Image.new("RGB", (610, 400), (1, 2, 3)).save(p)
+            self.before[p] = open_bytes(p)
+        for at in (1, 6, 20, 28):                                   # en las fotos y dentro del ZIP
+            n = []
+            res = CF.prepare(self.cfg, self.doc, self.rs("picked"), self.dest, web=True, pack=True,
+                             cancel=lambda: n.append(1) or len(n) > at)
+            self.assertTrue(res["cancelled"], at)
+            self.assertEqual(self.tree(), was)
+        real, n = os.replace, []
+
+        def flaky(a, b):                                            # un archivo abierto en otro programa, a mitad de pasar
+            if str(b).startswith(self.dest + os.sep):
+                n.append(b)
+                if len(n) == 4:
+                    raise PermissionError(13, "abierto")
+            return real(a, b)
+        with mock.patch("celebration.final.os.replace", flaky), self.assertRaises(PD.NotAllowed):
+            CF.prepare(self.cfg, self.doc, self.rs("picked"), self.dest, web=True, pack=True)
+        self.assertEqual(self.tree(), was)
+        self.assertFalse(os.path.exists(self.dest + CF.STAGE))
+        res, _e = self.go("picked", web=True, pack=True)
+        self.assertEqual((res["new"], res["same"]), (10, 18))
+
+    def test_ver_antes_de_preparar(self):
+        pv = CF.preview(self.doc, self.rs(), self.dest, web=True)
+        self.assertEqual([(f["name"], f["photos"]) for f in pv["folders"]],
+                         [("01 Ceremonia", 7), ("02 Cóctel", 5), ("03 Primer baile", 4)])
+        self.assertEqual((len(pv["new"]), pv["edited"], pv["gone"], pv["fits"]), (16, [], [], True))
+        self.assertFalse(os.path.exists(self.dest))
+        self.go("picked")
+        pv = CF.preview(self.doc, self.rs("picked"), self.dest)
+        self.assertEqual((pv["new"], pv["edited"], pv["gone"], pv["touched"], pv["bytes"]), ([], [], [], [], 0))
+        RT.write(os.path.join(self.folder, "cer1.jpg"), client=True)
+        p = CD.finished(next(r for r in self.rs() if r["key"] == self.k["cer2"]))[1]
+        with open(p, "ab") as f:
+            f.write(b"0")
+        self.before[p] = open_bytes(p)
+        CM.set_pick(self.doc, [self.k["cer3"]], None)
+        with open(os.path.join(self.dest, CF.FULL, "01 Ceremonia", "cer4.jpg"), "ab") as f:
+            f.write(b"x")
+        pv = CF.preview(self.doc, self.rs("picked"), self.dest)
+        self.assertEqual((pv["edited"], [os.path.basename(f["path"]) for f in pv["gone"]],
+                          [os.path.basename(x) for x in pv["touched"]]), ([self.k["cer2"]], ["cer3.jpg"], ["cer4.jpg"]))
+        with mock.patch("celebration.final._free_space", return_value=10), self.assertRaises(PD.NotAllowed):
+            CF.prepare(self.cfg, self.doc, self.rs(), self.dest)
+
+    def test_parar_y_retomar_la_subida(self):
+        _res, e = self.go()
+        dr, n = Drive2(), []
+        jpg = lambda: sorted(f["name"] for f in dr.files.values() if f["name"].endswith(".jpg"))   # noqa: E731
+        with self.assertRaises(RS.Stopped) as c:
+            CF.publish(dr, self.cfg, self.doc, e, self.rs(), cancel=lambda: n.append(1) or len(n) > 5)
+        self.assertEqual((c.exception.done, len(jpg()), e["url"]), (5, 5, ""))
+        self.assertFalse(any(x["type"] == "anyone" for ps in dr.perms.values() for x in ps))         # nadie la ve aún
+        real, k = dr.upload, []
+
+        def cut(path, parent, progress=None):                       # sube y se corta antes de contestar
+            fid = real(path, parent)
+            k.append(1)
+            if len(k) == 3:
+                raise ConnectionError("sin red")
+            return fid
+        dr.upload = cut
+        with self.assertRaises(ConnectionError):
+            CF.publish(dr, self.cfg, self.doc, e, self.rs())
+        self.assertEqual(CF.link_state(self.cfg, self.doc, self.rs())["up"], 7)
+        CM.set_pick(self.doc, [], "in")
+        rows = [r for r in self.rs() if r["key"] != self.k["cer0"]]                                  # una ya no va
+        dr.upload = real
+        out = CF.publish(dr, self.cfg, self.doc, e, rows)
+        self.assertEqual((out["kept"], out["uploaded"], out["updated"], out["removed"]), (6, 8, 1, 1))
+        up = dr.children(out["folder_id"])
+        self.assertEqual((len(up), len({f["name"] for f in up})), (15, 15))                          # ninguna repetida
+        out = CF.publish(dr, self.cfg, self.doc, e, rows)
+        self.assertEqual((out["kept"], out["uploaded"], out["updated"]), (15, 0, 0))
+        dr.files.pop(up[0]["id"])                                   # borrada en Drive: se vuelve a subir
+        self.assertEqual(CF.publish(dr, self.cfg, self.doc, e, rows)["kept"], 14)
 
     def test_avisos_y_drive(self):
         p = CM.add(self.doc, "participants", name="Carmen Ruiz")
@@ -90,7 +191,7 @@ class TestEntrega(Base):
         self.assertTrue(any("Carmen Ruiz" in x and "en 4" in x for x in w))
         self.assertTrue(any("1 sin editar" in x for x in w))
         _res, e = self.go()                                                               # en la carpeta solo avisa
-        dr = LinkDrive()
+        dr = Drive2()
         with self.assertRaises(PD.NotAllowed):
             CF.publish(dr, self.cfg, self.doc, e, self.rs())
         self.assertFalse([f for f in dr.files.values() if f["name"].endswith(".jpg")])
