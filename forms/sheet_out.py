@@ -10,6 +10,7 @@ import os
 
 from sketch2d import dxf
 
+from . import sheet as S
 from .sheet import num
 
 DIR = {"up": "arriba", "down": "abajo"}
@@ -43,6 +44,11 @@ def to_vector(u: dict, name: str) -> dict:
     _allowed(u)
     doc = VTD.build_document(u["sketch"], {}, name)
     if u["bends"]:
+        # los pliegues, a trazos (hacia arriba) o a trazo y punto (hacia abajo): no se confunden con el corte, tampoco al imprimir
+        dash = {S.UP: [12, 6], S.DOWN: [12, 4, 2, 4]}
+        for g in doc["root"]["children"]:
+            for n in g["children"] if g.get("name") in dash else ():
+                n["style"]["dash"] = list(dash[g["name"]])
         tech = doc["root"]["children"][0]
         ox, oy = tech["sketch_meta"]["origin"]
         layer = VM.group([], NOTES, layer=True)
@@ -72,6 +78,8 @@ def save_vector(u: dict, name: str, cfg: str) -> str:
     path, n = os.path.join(folder, safe + VM.EXT), 2
     while os.path.exists(path):
         path, n = os.path.join(folder, f"{safe} ({n}){VM.EXT}"), n + 1
+    if n > 2:                                                    # el segundo desplegado de la pieza se distingue del primero
+        doc["name"] = f"{name} ({n - 1})"
     VM.save(doc, path)
     return path
 

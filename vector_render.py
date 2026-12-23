@@ -368,6 +368,9 @@ def _tech_ink(p: QPainter, n: dict, path, op: float) -> bool:
     pen.setCosmetic(True)
     if n["sketch"].get("construction"):
         pen.setDashPattern([5, 4])
+    elif (n.get("style") or {}).get("dash"):                  # los trazos que lleva guardados (los pliegues de una chapa)
+        dash = n["style"]["dash"]
+        pen.setDashPattern([max(0.5, v / 1.5) for v in (dash if len(dash) % 2 == 0 else dash * 2)])
     p.setOpacity(op)
     p.strokePath(path, pen)
     return True

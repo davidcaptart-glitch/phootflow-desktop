@@ -35,6 +35,8 @@ def install(view) -> None:
     VA.attach(view)
     import vector_technical_ui as VTEU        # capa técnica (D-216): Capas, grupo «Técnico»
     VTEU.install(view)
+    import vector_return                      # «Volver a FORMS» con el desplegado de una chapa (D-275)
+    vector_return.install(view)
 
 
 # ------------------------------------------------------------------ entradas de menú desde el registro

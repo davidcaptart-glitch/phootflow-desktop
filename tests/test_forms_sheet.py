@@ -306,6 +306,9 @@ class Desplegar(unittest.TestCase):
         layer = [n["name"] for n in doc["root"]["children"]]
         self.assertEqual(sorted(layer), sorted([S.CUT, u["bends"][0]["dir"] == "up" and S.UP or S.DOWN, SO.NOTES]))
         self.assertEqual(sum(VTE.is_technical(n) for n in doc["root"]["children"]), 2)
+        for g in doc["root"]["children"]:                       # los pliegues no se confunden con el corte
+            if g["name"] != SO.NOTES:
+                self.assertEqual({bool(n["style"].get("dash")) for n in g["children"]}, {g["name"] != S.CUT})
         note = next(n for n in doc["root"]["children"] if n["name"] == SO.NOTES)["children"][0]
         (x0, y0), (x1, y1) = u["bends"][0]["line"][0]
         ox, oy = next(n for n in doc["root"]["children"] if VTE.is_technical(n))["sketch_meta"]["origin"]
