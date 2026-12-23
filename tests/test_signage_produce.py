@@ -209,6 +209,19 @@ class Produccion(Base):
         os.remove(os.path.join(rec["folder"], rec["faces"]["left"]["files"][0]))
         self.assertEqual(st(), "missing")
 
+    def test_the_paint_of_the_van_is_not_ink(self):
+        d = SH.load_face(self.cfg, self.p["id"], self.var["id"], "left")
+        d["bg"] = "#1c3f77"
+        self.assertEqual(PD.page_doc(d, "x", paint="#1C3F77")["pages"][0]["bg"], "#FFFFFF")
+        self.assertEqual(PD.page_doc(d, "x", paint="#FFFFFF")["pages"][0]["bg"], "#1c3f77")
+
+    def test_not_in_the_free_version(self):
+        import free_export as FE
+        with mock.patch.object(FE, "blocked", return_value="No va en la gratuita") as b, self.assertRaisesRegex(PermissionError, "gratuita"):
+            self.make()
+        self.assertEqual(b.call_args.args[:2], ("graphics", FE.PRINT))
+        self.assertFalse(os.path.isdir(PD.SS.output_dir(self.cfg, self.p["id"])))
+
     def test_cancelled_leaves_nothing(self):
         stop = threading.Event()
         stop.set()

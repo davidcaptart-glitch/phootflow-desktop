@@ -58,15 +58,16 @@ def settings(doc: dict, profile: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------- la cara como documento
-def page_doc(d: dict, name: str, scale: int = 1) -> dict:
-    """La lámina de una cara como documento de imprenta de una página (1 px = 1 mm real, también a escala)."""
+def page_doc(d: dict, name: str, scale: int = 1, paint: str = "") -> dict:
+    """La lámina de una cara como documento de imprenta de una página (1 px = 1 mm real, también a escala). `paint` = el color de la
+    carrocería: si el fondo de la lámina es ese, es la chapa que se ve, no tinta, y no se imprime."""
     import copy
 
     import flow_model as FM
     out = FM.new_document(name, FM.MULTIPAGE, w=100, h=100, unit="mm")
     out.update(w=float(d["w"]), h=float(d["h"]), dpi=SH.SHEET_DPI * scale)
     out["layout"].update(bleed=0.0, margins=[0.0] * 4, spreads=False)
-    out["pages"][0].update(master=None, bg=d.get("bg") or "#FFFFFF", elements=copy.deepcopy([e for e in SH.art_elements(d) if not e.get("hidden")]))
+    out["pages"][0].update(master=None, bg="#FFFFFF" if (d.get("bg") or "").upper() in ("", paint.upper()) else d["bg"], elements=copy.deepcopy([e for e in SH.art_elements(d) if not e.get("hidden")]))
     out["production"] = PR.new_spec(scale=float(scale), bleed_mm=0.0, safe_mm=0.0)
     return out
 
@@ -179,6 +180,8 @@ def _issues(d: dict, v: dict, face: str, plan: dict, st: dict, page: dict, profi
     for e in SH.art_elements(d):
         if e.get("type") == "image" and not e.get("hidden") and not os.path.isfile(e.get("path") or ""):
             add(PR.ERROR, "image_missing", f"Falta la imagen de «{names[e['id']]}» ({os.path.basename(e.get('path') or 'sin archivo')}).", e["id"])
+    if page["pages"][0]["bg"].upper() != "#FFFFFF":
+        add(PR.WARNING, "background", "El fondo de la lámina se imprimirá en toda la cara. Si es el color de la carrocería, ponlo como color de la variante y no gastará tinta.")
     seen = set()
     for h in SH.zone_hits(d, v, face):
         if (h["element"], h["zone"]) not in seen and h["element"] in {e["id"] for e in _front(d)}:
@@ -237,7 +240,7 @@ def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache
         if profile.get("id") != PR.GENERIC_ID and float(profile.get("scale", 1)) == 10:
             scale = 10
         got = Face(f, name, plan, scale=scale, sig=_sig(d, v, f, st, profile))
-        got.issues = _issues(d, v, f, plan, st, page_doc(d, name, scale), profile, cache, stretch, limit, fonts)
+        got.issues = _issues(d, v, f, plan, st, page_doc(d, name, scale, SH._base_color(variant)), profile, cache, stretch, limit, fonts)
         if ref:
             got.issues.insert(0, PR._issue(PR.ERROR, "vehicle_changed", ref, 0))
         if not variant.get("approved"):
@@ -286,7 +289,10 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
     """Escribe cada cara (su PDF de paños y, si es apta, el corte de cada uno) y el informe en una carpeta **nueva** dentro de `folder`
     (por defecto, la salida del proyecto). Si algo falla o se cancela no queda nada. Devuelve {id, when, variant, folder, ready, faces: {cara:
     {sig, ready, files}}}, para `doc["exports"]`."""
+    import free_export as FE
     import graphics_engine as G
+    if why := FE.blocked("graphics", FE.PRINT, "La producción de SIGNAGE"):
+        raise PermissionError(why)
     cache = cache or G.ImageCache()
     v, sheets, got = _look(cfg, doc, variant, profile, faces, stretch_max, cache, fonts)
     st = settings(doc, profile)
@@ -309,7 +315,7 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
             stem = ("" if x.ready else "PRUEBA_") + _file(x.name)
             res = min(int(profile.get("export", {}).get("pdf_res", 300)) * x.scale, MAX_RES)
             files[f] = [stem + "_paños.pdf"]
-            rep = PR.export_panels_pdf(page_doc(sheets[f], name, x.scale), 0, os.path.join(tmp, files[f][0]), cache, profile, st, res=res, mark="" if x.ready else MARK)
+            rep = PR.export_panels_pdf(page_doc(sheets[f], name, x.scale, SH._base_color(variant)), 0, os.path.join(tmp, files[f][0]), cache, profile, st, res=res, mark="" if x.ready else MARK)
             if rep.get("errors"):
                 raise ValueError(f"{x.name}: " + "; ".join(rep["errors"]))
             for p in x.plan["panels"] if x.ready else ():
