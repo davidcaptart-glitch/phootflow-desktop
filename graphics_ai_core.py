@@ -701,6 +701,19 @@ def _norm_text(t: str) -> str:
     return " ".join("".join(c for c in t if c.isalnum() or c.isspace()).split())
 
 
+_SEPS = re.compile(r"[\n·|,;–—•]+")
+
+
+def _pieces(t: str) -> list[str]:
+    """Las líneas de un texto y sus trozos entre separadores («Finca El Olivar · Sevilla», «@tuestudio · tuweb.com»)."""
+    return [x for x in _SEPS.split(str(t or "")) if x.strip()]
+
+
+def _placeholder(n: str) -> bool:
+    """Una palabra de relleno de plantilla: «tuestudio», «tuwebcom», «tumarca»… (de «@tuestudio», «tuweb.com»)."""
+    return len(n.split()) == 1 and n.startswith("tu") and len(n) >= 6
+
+
 def template_texts() -> set:
     """Los textos de ejemplo de todas las plantillas (normalizados; de dos palabras o más)."""
     global _TPL_TEXTS
@@ -714,9 +727,9 @@ def template_texts() -> set:
             for pg in t["pages"]:
                 for e in pg["elements"]:
                     if e.get("type") == "text":
-                        for line in [e.get("text", "")] + str(e.get("text", "")).split("\n"):
+                        for line in [e.get("text", "")] + _pieces(e.get("text", "")):
                             n = _norm_text(line)
-                            if len(n.split()) >= 2:
+                            if len(n.split()) >= 2 or _placeholder(n):
                                 out.add(n)
         _TPL_TEXTS = out
     return _TPL_TEXTS
@@ -746,22 +759,22 @@ def design_issues(d: dict, page: int, els: list, wanted: str = "") -> list[dict]
             continue
         nm = G.layer_name(e)[:40]
         if e.get("type") == "text":
-            lines = [x for x in (_norm_text(s) for s in str(e.get("text", "")).split("\n")) if x]
+            lines = [x for x in (_norm_text(s) for s in _pieces(e.get("text", ""))) if x]
             left = [x for x in lines if x in tpl]
             if left and (len(" ".join(left)) >= 0.5 * len(" ".join(lines)) or _norm_text(e.get("text", "")) in tpl):
                 out.append(_issue("template_text", "error", f"«{nm}» sigue con el texto de ejemplo de la plantilla: "
-                                  "cámbialo por el de la persona (graphics.el.set_text) o quítalo.", page, e["id"]))
+                                  "cámbialo por el de la persona (graphics.el.set_text) o, si sobra, ocúltalo (graphics.el.hide).", page, e["id"]))
             whole = _norm_text(e.get("text", ""))
             if len(whole.split()) >= 2:
                 if whole in seen:
-                    out.append(_issue("repeated_text", "warn", f"«{nm}» está dos veces en la página: deja uno.",
+                    out.append(_issue("repeated_text", "warn", f"«{nm}» está dos veces en la página: oculta uno (graphics.el.hide).",
                                       page, e["id"]))
                 seen.setdefault(whole, e["id"])
             box = G.bbox(e)
             for o in els[k + 1:]:                              # lo que está encima
                 if _opaque(o) and _inter(box, G.bbox(o)) > COVER_BAD * max(_area(box), 1e-9):
                     out.append(_issue("covered_text", "error", f"«{G.layer_name(o)[:40]}» tapa a «{nm}»: muévelo, "
-                                      "bájalo de capa o quítalo.", page, e["id"]))
+                                      "bájalo de capa (graphics.el.set_order) o ocúltalo (graphics.el.hide).", page, e["id"]))
                     break
         elif e.get("type") == "image" and not e.get("path") and not e.get("src"):
             out.append(_issue("empty_frame", "info", f"«{nm}» es un marco de foto vacío: al exportar no sale. Si hay "
@@ -1271,13 +1284,25 @@ def _text_only(el):
 
 
 def set_text(d, ctx: Ctx, id: str, text: str) -> dict:
+    if not text.strip():                     # vacío = ocultarlo: borrar es de la persona, ocultar se deshace
+        _text_only(find(_need(d), id)[1])
+        return hide(d, ctx, id)
+
     def fn(el):
         _text_only(el)
-        if not text.strip():
-            raise ToolError("text: está vacío (para quitarlo, bórralo tú).")
         el["text"] = text
         el.pop("runs", None)
         G.fit_text(el)
+    return _edit(d, ctx, id, fn)
+
+
+def hide(d, ctx: Ctx, id: str) -> dict:
+    """Oculta un elemento (texto de ejemplo que sobra, forma que tapa, uno repetido): no se pinta ni se exporta y
+    sigue en Capas para que la persona lo vuelva a mostrar o lo borre. La IA no borra nada."""
+    def fn(el):
+        if el.get("hidden"):
+            raise ToolError(f"«{G.layer_name(el)[:30]}» ya está oculto.")
+        el["hidden"] = True
     return _edit(d, ctx, id, fn)
 
 
@@ -1360,7 +1385,18 @@ def clear_text_styles(d, ctx: Ctx, id: str) -> dict:
 def set_box(d, ctx: Ctx, id: str, x=None, y=None, w=None, h=None) -> dict:
     if x is None and y is None and w is None and h is None:
         raise ToolError("Da al menos uno de x, y, w, h.")
-    return _edit(d, ctx, id, lambda el: _box(d, el, x, y, w, h))
+
+    def fn(el):
+        before = dict(el)
+        _box(d, el, x, y, w, h)
+        bx, by, bw, bh = G.bbox(el)
+        pw, ph = d["w"], d["h"]
+        if bx + bw <= 0 or by + bh <= 0 or bx >= pw or by >= ph or min(bw, bh) <= 1e-4 * max(pw, ph):
+            el.clear()
+            el.update(before)
+            raise ToolError("Así queda fuera de la página o casi sin tamaño. Para quitar algo que sobra, ocúltalo "
+                            "(graphics.el.hide).")
+    return _edit(d, ctx, id, fn)
 
 
 def set_rotation(d, ctx: Ctx, id: str, degrees: float) -> dict:
@@ -1901,7 +1937,7 @@ CHANGE = {
     "graphics.photo.adjust": photo_adjust, "graphics.photo.shade": shade, "graphics.photo.cut": cut_photo,
     "graphics.photo.uncut": uncut_photo, "graphics.photo.remove_background": remove_background,
     "graphics.photo.restore_background": restore_background,
-    "graphics.el.set_text": set_text, "graphics.el.style_text": style_text,
+    "graphics.el.set_text": set_text, "graphics.el.hide": hide, "graphics.el.style_text": style_text,
     "graphics.el.clear_text_styles": clear_text_styles, "graphics.el.set_box": set_box, "graphics.el.set_rotation": set_rotation,
     "graphics.el.set_order": set_order, "graphics.el.set_color": set_color, "graphics.el.set_font": set_font,
     "graphics.el.set_align": set_align, "graphics.el.set_opacity": set_opacity, "graphics.el.set_crop": set_crop,

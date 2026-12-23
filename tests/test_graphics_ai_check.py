@@ -35,6 +35,26 @@ class Check(unittest.TestCase):
                     C.set_text(d, C.Ctx(), e["id"], f"Laura Gil {e['id'][:4]}")
         self.assertNotIn("template_text", rules(d))
 
+    def test_left_over_template_text_can_be_hidden_not_deleted(self):
+        """La IA no borra: un texto de ejemplo que sobra se oculta (vacío o graphics.el.hide) y sigue en Capas."""
+        d = C.new_design(C.Ctx(), template="Historia de boda", size="Story / Reel", brand=False)
+        texts = [e for pg in d["pages"] for e in pg["elements"] if e.get("type") == "text"]
+        n = sum(len(pg["elements"]) for pg in d["pages"])
+        C.set_text(d, C.Ctx(), texts[0]["id"], "Rebajas del 30 %")
+        C.set_text(d, C.Ctx(), texts[1]["id"], "")
+        for e in texts[2:]:
+            C.hide(d, C.Ctx(), e["id"])
+        self.assertNotIn("template_text", rules(d))
+        self.assertEqual(sum(len(pg["elements"]) for pg in d["pages"]), n)
+        self.assertTrue(all(e["hidden"] for e in texts[1:]))
+        with self.assertRaises(C.ToolError):
+            C.hide(d, C.Ctx(), texts[1]["id"])
+        before = dict(texts[0])
+        with self.assertRaises(C.ToolError) as cm:                  # «quitarlo» llevándolo fuera no vale
+            C.set_box(d, C.Ctx(), texts[0]["id"], x=-100000, y=-100000, w=0.01)
+        self.assertIn("graphics.el.hide", str(cm.exception))
+        self.assertEqual((texts[0]["x"], texts[0]["y"]), (before["x"], before["y"]))
+
     def test_template_text_that_was_asked_for_is_fine(self):
         d = C.new_design(C.Ctx(), template="Tarjeta de visita", brand=False)
         asked = C.Ctx(wanted="Tarjeta para Laura Gil, Fotografía de eventos; en la espalda TU MARCA, "

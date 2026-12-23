@@ -711,7 +711,7 @@ class Runner:
                     r = self._registry_call(c)
                     if r.is_error:
                         e.bad_calls += 1
-                    elif small:
+                    if small and (not r.is_error or '"no_change"' in r.text):
                         r = self._with_check(c, r)
                     results.append(r)
             if small:
@@ -812,9 +812,12 @@ class Runner:
             body = json.loads(r.text)
         except ValueError:
             return r
-        body["check"] = {"errors": sum(1 for i in issues if i.get("severity") == "error"),
-                         "warnings": sum(1 for i in issues if i.get("severity") != "error"),
-                         "first": [str(i.get("text", ""))[:120] for i in issues[:3]]}
+        errs = [i for i in issues if i.get("severity") == "error"]
+        warns = [i for i in issues if i.get("severity") == "warn"]     # lo «info» no se le enseña: no obliga
+        body["check"] = {"errors": len(errs), "warnings": len(warns),
+                         "first": [str(i.get("text", ""))[:120] for i in (errs + warns)[:3]]}
+        if not errs:
+            body["check"]["next"] = SM.DONE_HINT
         return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
 
     def _brief(self, args: dict) -> list[dict]:

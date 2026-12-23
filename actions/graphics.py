@@ -316,8 +316,11 @@ DESIGN = [
           {"text": {"type": "str", "required": True, "max_len": 1000}, "x": _BOX["x"], "y": _BOX["y"],
            "size": _pos("lado"), "color": _COLOR, "background": _COLOR, "page": _PAGE}),
     # cambiar por id
-    _edit("el.set_text", "Cambiar un texto", "Sustituye lo escrito en un texto.",
+    _edit("el.set_text", "Cambiar un texto", "Sustituye lo escrito en un texto (vacío = lo oculta).",
           {"id": _ID, "text": {"type": "str", "required": True, "max_len": 2000}}),
+    _edit("el.hide", "Ocultar un elemento", "Lo que sobra (un texto de ejemplo, uno repetido, una forma que tapa) "
+          "deja de verse y de exportarse; sigue en Capas. No se borra nada: borrar lo hace la persona.",
+          {"id": _ID}),
     _edit("el.style_text", "Dar estilo a un trozo del texto", "Negrita, cursiva, subrayado, color o tamaño "
           "propios para un trozo de un texto, buscado por lo que dice (no por posición); lo demás no cambia. Sin "
           "occurrence, todas las veces que sale.",

@@ -27,11 +27,13 @@ STAGES = {
     START: ("graphics.templates.list", "graphics.templates.slots", "graphics.doc.new", "graphics_formats",
             "ask_person"),
     FILL: ("graphics.page.fill", "graphics.templates.slots", "graphics.doc.read", "graphics.doc.check",
-           "graphics.el.set_text", "graphics.el.add_text", "graphics.el.set_box", "graphics.el.set_color",
+           "graphics.el.set_text", "graphics.el.hide", "graphics.el.add_text", "graphics.el.set_box", "graphics.el.set_color",
            "graphics.el.set_font", "graphics.el.add_shape", "graphics.page.background", "graphics.brand.add_logo",
            "graphics.brand.use_palette", "graphics.brand.use_fonts", "graphics.el.add_photo", "finish",
            "ask_person"),
 }
+DONE_HINT = ("Sin errores. Si ya está todo lo que pide el encargo, termina con finish: los avisos no obligan y "
+             "repetir el mismo cambio no hace nada.")
 NEXT_ON = {"brief": IDEAS, "propose_ideas": START, "graphics.doc.new": FILL}
 # Ya rellenando no cambia de plantilla (menu-dia la cambió a medias y perdió lo escrito): eso se decide en START.
 HINT = {

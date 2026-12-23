@@ -47,7 +47,7 @@ class Batch(unittest.TestCase):
         self.assertEqual(marked, lists)                       # cada id existe y no hay otros
         self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 50))
         self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI and AFL.FLOW_AI)   # con parámetros
-        self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (48, 28, 24, 47))
+        self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (49, 28, 24, 47))   # 49: graphics.el.hide
 
     def test_only_reading_and_undoable(self):
         for a in R.actions():
