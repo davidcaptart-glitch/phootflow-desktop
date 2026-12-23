@@ -331,6 +331,17 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
 - Pendiente: proveedor de dorsales; contexto por la hora dentro del calendario del evento (pruebas y mangas); medir
   en sesiones reales de David (fuera del repo).
 
+### 6.4 Fase 4, motor del Photo Finder (23/12/2026; sin pantalla)
+
+- `sports/finder.py` (sin Qt): `find` = las fotos de un deportista o un equipo en todos los eventos del club (lee las
+  asignaciones de cada sesión, nada se mide), `with_team` añade las confirmadas de su equipo (lo rechazado para el
+  deportista no vuelve por el equipo); `decide` confirma, rechaza o deshace desde el buscador; `assign_photo`.
+  `export_athlete` copia **solo lo confirmado** y solo con su permiso de imagen los JPG de entrega que ya exportó
+  Events a `<destino>/<deportista>/<fecha evento>/` (nunca mueve, no pisa ni revela; lo no exportado cuenta como
+  «falta»). El JPG se busca por el nombre de la foto en el análisis (`data["name"]`): dos cámaras con DSC0001
+  (`.ARW` y `.NEF`) son `DSC0001_ARW` y `DSC0001_NEF`.
+- Sin la sección «Buscar deportista» de la vista: el catálogo sigue con «finder» planificado hasta que la haya.
+
 Encaje con la hoja de ruta: SPORTS estaba en H7 detrás de TATTOO y DTF. La fase 1 (privacidad) conviene
 hacerla ya aunque SPORTS espere, porque afecta a Events tal cual está.
 

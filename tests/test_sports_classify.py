@@ -250,3 +250,56 @@ class VistaClasificar(Base):
         finally:
             v.shutdown()
             v.deleteLater()
+
+
+class Buscador(Base):
+    def test_fotos_de_un_deportista_y_copia(self):
+        import sports.finder as F
+        self.analysis([("a.arw", [RED], 0), ("b.arw", [RED], 10)])
+        SCL.classify_session(self.doc, self.ev, self.ses, reader=FakeReader())
+        hits = F.find(self.doc, athlete=self.ana["id"])
+        self.assertEqual([(h.photo, h.state) for h in hits], [("a.arw", "suggested"), ("b.arw", "suggested")])
+        self.assertEqual(F.decide(self.doc, hits[0], "confirmed", athlete=self.ana["id"]), 1)
+        F.decide(self.doc, hits[1], "rejected", athlete=self.ana["id"])
+        hits = F.find(self.doc, athlete=self.ana["id"], with_team=True)
+        self.assertEqual([h.photo for h in hits], ["a.arw"])
+        entrega = os.path.join(self.folder, "Editadas", "Entrega", "Color")
+        os.makedirs(entrega)
+        with open(os.path.join(entrega, "a.jpg"), "wb") as fh:
+            fh.write(b"jpg")
+        dest = os.path.join(self.dir, "Salida")
+        with self.assertRaises(ValueError):                    # sin permiso de imagen
+            F.export_athlete(self.doc, self.ana["id"], hits, dest)
+        self.ana["consent"]["image"] = "si"
+        rep = F.export_athlete(self.doc, self.ana["id"], hits, dest)
+        self.assertEqual((rep["copied"], rep["missing"]), (1, 0))
+        self.assertTrue(os.path.isfile(os.path.join(entrega, "a.jpg")))   # nunca mueve
+        self.assertEqual(F.export_athlete(self.doc, self.ana["id"], hits, dest)["same"], 1)
+
+    def test_dos_camaras_mismo_nombre(self):
+        """DSC0001.ARW y DSC0001.NEF son dos fotos: la entrega de cada una es la suya (7ae8462), no la otra."""
+        import sports.finder as F
+        self.analysis([("DSC0001.ARW", [RED], 0), ("DSC0001.NEF", [RED], 10)])
+        path = os.path.join(self.work, "analisis.json")
+        with open(path, encoding="utf-8") as fh:
+            rows = json.load(fh)
+        rows["DSC0001.ARW"]["data"]["name"] = "DSC0001_ARW"
+        rows["DSC0001.NEF"]["data"]["name"] = "DSC0001_NEF"
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh)
+        SCL.classify_session(self.doc, self.ev, self.ses, reader=FakeReader())
+        hits = F.find(self.doc, athlete=self.ana["id"])
+        self.assertEqual(len(hits), 2)
+        entrega = os.path.join(self.folder, "Editadas", "Entrega", "Color")
+        os.makedirs(entrega)
+        for n in ("DSC0001_ARW", "DSC0001_NEF", "DSC0001"):
+            with open(os.path.join(entrega, n + ".jpg"), "wb") as fh:
+                fh.write(n.encode())
+        got = {h.photo: [os.path.basename(p) for p, _bw in F.delivery_files(h)] for h in hits}
+        self.assertEqual(got, {"DSC0001.ARW": ["DSC0001_ARW.jpg"], "DSC0001.NEF": ["DSC0001_NEF.jpg"]})
+        for h in hits:
+            F.decide(self.doc, h, "confirmed", athlete=self.ana["id"])
+        hits = F.find(self.doc, athlete=self.ana["id"])
+        self.ana["consent"]["image"] = "si"
+        rep = F.export_athlete(self.doc, self.ana["id"], hits, os.path.join(self.dir, "Salida"))
+        self.assertEqual((rep["copied"], rep["missing"]), (2, 0))
