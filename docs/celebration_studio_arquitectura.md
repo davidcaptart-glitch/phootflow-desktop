@@ -131,16 +131,25 @@ rehacer (`flow_history`), guardado automático, versiones con nombre, papelera. 
   ≈0,13 s de media, elegir una ≈0,13 s, 25 miniaturas leídas al entrar. Mientras se lee la caché, la ventana puede
   pararse hasta ≈0,6 s. Pruebas en `tests/test_celebration.py` (`TestCuraduria`, `TestSeleccion`).
 
-## 3d. De la selección al álbum y a la galería (propuesta, sin hacer)
+## 3d. Galería para los novios (hecha)
 
-**Galería: no necesita FLOW.** `collab.transport.module_share` ya hace lo que hace falta (copia con marca, enlace para
-comentar, caducidad, «Enlaces compartidos», bandeja) y PORTRAIT ya lo usa sin FLOW (`portrait/delivery.py`). Falta:
-- registrar «celebration» en `module_share.MODULES` y un `celebration/delivery.py` que saque cada elegida con su
-  acabado (Edits, Studio o Entrega de Events), en el orden de `narrative`;
-- la puerta de consentimiento: LIBRARY solo sabe quién sale en lo que está confirmado y aquí no hay caras. Con
-  `CM.publish_blockers` se sabe quién no quiere publicarse y en qué momentos está (`CPH.person_moments`): esas fotos se
-  enseñan para revisarlas antes de enviar, no se quitan solas;
-- traer lo que elija el cliente (`ratings.client`) a la selección como propuesta, nunca solo.
+`celebration/delivery.py` (sin Qt) y `celebration/gallery_view.py` (sección «Galería»). No pide FLOW: usa el «Compartir»
+común (`collab.transport.module_share` con enlace, `person_share` por correo) y el acabado de `portrait.delivery`
+(`finished`, `render`: Edits, Studio, la entrega de Events o el revelado de partida; con el original archivado, la
+entrega de Events).
+
+- **Qué sale**: lo elegido en «Selección», en el orden de la historia, en copias de 2048 px como mucho y con marca.
+  Poner al día saca lo que ya no va. Una sola galería abierta: pasar de enlace a correo, o al revés, cierra la otra.
+- **Quién sale** (`plan`): un «no» bloquea. Sin caras no se sabe en qué fotos está esa persona, así que las de sus
+  momentos quedan «por revisar» y no se envía **nada** hasta decir en cuáles sale (`doc["who"]`, se guarda y se deshace).
+  «Fotos sí, publicar no» bloquea con enlace y no por correo (entrega privada). Lo que LIBRARY no deja compartir,
+  fuera. No saber quién sale (nadie registrado, permisos pendientes, un «no» sin momento) solo avisa.
+- **Lo que contestan** llega a la bandeja como propuesta (D-20). Al confirmarlo se marca `ratings.client` (♥) en la foto
+  original; la Selección no cambia.
+- Si cambia un permiso o la selección después de enviar, la página lo dice; no quita ni sube nada sola.
+- Pruebas en `tests/test_celebration_gallery.py`, con Drive simulado. **Sin probar con un Drive de verdad.**
+
+## 3e. De la selección al álbum (sin hacer)
 
 **Álbum: usa el motor de Flow.** `flow_story.build` ya maqueta fotos en capítulos con portadilla. Falta:
 - que acepte capítulos dados (`chapters=[(nombre, fotos)]`): hoy los parte por huecos de hora y ordena por la hora del
@@ -148,7 +157,7 @@ comentar, caducidad, «Enlaces compartidos», bandeja) y PORTRAIT ya lo usa sin 
 - crear el `.pfflow` con las elegidas (el JPG de Entrega si existe; si no, el original), apuntarlo en `doc["albums"]`
   y avisar cuando la selección cambie después, sin rehacer nada solo.
 
-**Decisión de David: PF-PHO + WS-CELEBRATION no trae FLOW.** La galería puede ir para todos. Para el álbum:
+**Decisión de David: PF-PHO + WS-CELEBRATION no trae FLOW.** La galería va para todos. Para el álbum:
 - **A (recomendada)**: el álbum se crea desde CELEBRATION con el motor compartido (`docs/modelo_comercial.md` §3.4:
   los motores no se condicionan) y se ve y se saca en PDF para el cliente desde aquí; retocarlo a mano pide FLOW. No
   toca licencias. El PDF de imprenta respeta la puerta de la versión gratuita que ya existe.
@@ -156,7 +165,7 @@ comentar, caducidad, «Enlaces compartidos», bandeja) y PORTRAIT ya lo usa sin 
   complemento. Es una versión nueva del catálogo y una migración, de la sesión comercial.
 - **C**: el álbum solo para quien ya tenga FLOW; los demás ven el paso con su motivo.
 
-Orden propuesto: 1) galería, 2) álbum con capítulos dados, 3) lo que elige el cliente de vuelta a la selección.
+D-328 (23/12/2026): el álbum se crea sin exigir FLOW.
 
 ## 4. Fases
 
@@ -165,7 +174,7 @@ Orden propuesto: 1) galería, 2) álbum con capítulos dados, 3) lo que elige el
 | 1 ✓ | Gestión: registro y puerta, modelo y almacén, perfiles, panel, ficha, cronología, personas y grupos, fotos de grupo, consentimientos | 1–4 |
 | 2 ✓ | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`, enlazar con `workspaces/photo_sessions.py`); vista unificada por momento, cámara o persona; asignar fotos a momentos por la hora | 5–6 |
 | 3 ✓ | Selección: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
-| 4 | Galería con `module_share` y álbum con el motor de Flow desde la historia (§3d), con la puerta de consentimiento; favoritas → álbum | 7–9 |
+| 4 | Galería (**hecha**, §3d). Álbum con el motor de Flow desde la historia (§3e); favoritas → álbum | 7–9 |
 | 5 | Entrega: exportación de Events + ZIP + Drive + entregables en el proyecto | 10 |
 | 6 | Presentación y vídeo cronológico con lo que hay | — |
 | 7 | Productos impresos y gráficos (invitaciones, recordatorios) | — |

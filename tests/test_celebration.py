@@ -840,7 +840,7 @@ class TestSeleccion(Curaduria):
     def test_activa_en_el_catalogo(self):
         self.assertIn("selection", self.v.frame.keys())
         self.assertNotIn("curation", self.v.frame.keys())                       # ya no es «Próximamente»
-        self.assertTrue(self.v.frame.is_locked("album") and self.v.frame.is_locked("gallery"))
+        self.assertTrue(self.v.frame.is_locked("album") and not self.v.frame.is_locked("gallery"))
 
     def test_por_momentos(self):
         s, d, k = self.s, self.doc, self.k

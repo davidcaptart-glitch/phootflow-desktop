@@ -263,6 +263,11 @@ def _clean_refs(doc: dict) -> None:
     sel = doc.get("selection", {})
     for k in [k for k in sel if k.split("/", 1)[0] not in sids]:
         del sel[k]
+    who = doc.get("who", {})
+    for k in list(who):
+        who[k] = {p: x for p, x in who[k].items() if p in ids["participants"]}
+        if not who[k] or k.split("/", 1)[0] not in sids:
+            del who[k]
     if "story" in doc:
         doc["story"] = [m for m in dict.fromkeys(doc["story"]) if m in ids["moments"]]
 
@@ -340,6 +345,9 @@ def normalize(doc: dict) -> dict:
     d["selection"] = _selection(d.get("selection"))
     d["story"] = [x for x in d.get("story") or [] if isinstance(x, str)]
     d["story_order"] = _choice(d.get("story_order"), STORY_ORDERS, "own" if d["story"] else "profile")
+    w = d.get("who")                                  # galería: quién sale en cada foto, dicho a mano
+    d["who"] = {k: {p: bool(x) for p, x in v.items()} for k, v in w.items() if isinstance(k, str) and "/" in k
+                and isinstance(v, dict)} if isinstance(w, dict) else {}
     _clean_refs(d)
     sort_moments(d)
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
@@ -679,7 +687,7 @@ def days_left(doc: dict, today: dt.date | None = None) -> int | None:
 STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas"), ("consent", "Consentimientos"),
          ("photos", "Fotos"), ("selection", "Selección"), ("gallery", "Galería"), ("album", "Álbum"),
          ("delivery", "Entrega"))
-AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection"}
+AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection", "gallery"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -699,7 +707,7 @@ def pipeline(doc: dict) -> list[dict]:
               "consent": f"{len(pend)} pendiente(s)" if pend else ("" if people else "Sin personas"),
               "photos": f"{len(doc['sources'])} fuente(s)" if doc["sources"] else "Enlaza las sesiones de Events",
               "selection": (f"{sum(v == 'in' for v in doc['selection'].values())} elegida(s)"
-                            if done["selection"] else "Elige las fotos de cada momento"), "gallery": "", "album": "", "delivery": ""}
+                            if done["selection"] else "Elige las fotos de cada momento"), "gallery": "Envía lo elegido" if done["selection"] and not doc["galleries"] else "", "album": "", "delivery": ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

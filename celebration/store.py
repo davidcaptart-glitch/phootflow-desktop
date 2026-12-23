@@ -25,6 +25,7 @@ def _clean_copy(doc: dict) -> None:
         doc[k] = []
     doc["photo_moments"] = {}   # las fotos son de aquel evento
     doc["selection"] = {}
+    doc["who"] = {}
 
 
 STORE = ProjectStore("celebration", CM.EXT, CM.normalize, CM.new_project_id, summary=CM.list_summary,

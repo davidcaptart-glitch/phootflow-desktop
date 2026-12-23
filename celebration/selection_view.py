@@ -284,7 +284,8 @@ class Fullscreen(QDialog):
 
 
 class SelectionSection(QObject):
-    """La sección: `page` va al marco del espacio. `sync` = leer sin hilo (pruebas)."""
+    """La sección: `page` va al marco del espacio. `sync` = leer sin hilo (pruebas). `loaded` = fotos leídas."""
+    loaded = Signal()
 
     def __init__(self, view, sync: bool = False):
         super().__init__(view)
@@ -596,6 +597,7 @@ class SelectionSection(QObject):
             self.groups.setdefault(self.assigned[p["key"]], []).append(p)
         self.scores = CU.score(self.doc, self.photos, self.assigned)
         self.refresh()
+        self.loaded.emit()
 
     def _propose(self) -> None:
         """La propuesta solo cambia si cambia lo decidido o el reparto: mirar otro momento no la rehace."""
@@ -1288,7 +1290,10 @@ class SelectionSection(QObject):
         else:
             lay.addWidget(VK.note("Todavía no has elegido ninguna. En «Por momentos» tienes lo que se propone.",
                                   "empty"))
-        lay.addWidget(self._ask_card("Llevarla a un Álbum o a una Galería", "Próximamente.", [], "lock", False))
+        lay.addWidget(self._ask_card("Llevarla a una Galería",
+                                     "Para que la vean y digan cuáles quieren. El álbum llegará más adelante.",
+                                     [("Ir a Galería", lambda: self.v.show_section("gallery"))] if chosen else [],
+                                     "image", False))
         lay.addStretch(1)
         self._show(self.p_info)
 

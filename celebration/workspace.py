@@ -28,6 +28,6 @@ CELEBRATION = register(Workspace(
                ("consent", "Consentimientos y privacidad", "development"),
                ("photos", "Fuentes de fotos (cámaras y fotógrafos)", "development"),
                ("curation", "Selección asistida e historia", "development"),
-               ("album", "Álbum en Flow", "planned"), ("gallery", "Galerías del cliente", "planned"),
+               ("album", "Álbum en Flow", "planned"), ("gallery", "Galería para elegir", "development"),
                ("delivery", "Entrega", "planned")),
 ))

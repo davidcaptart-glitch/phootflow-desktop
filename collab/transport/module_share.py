@@ -26,7 +26,8 @@ import tempfile
 from dataclasses import dataclass
 
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
-           "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio"}
+           "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio",
+           "celebration": "Celebration Studio"}
 ROOT = "PhootFlow · Compartido"
 RETIRED = "PhootFlow · retirado de lo compartido"
 EDITABLE_WARN = ("El archivo editable sale tal cual: sin marca, a tamaño completo, y quien lo descargue puede "
@@ -98,7 +99,7 @@ def _safe_name(name: str) -> str:
 
 
 # un espacio exporta con los límites del entorno con que revela (versión gratuita)
-LIMITS_OF = {"portrait": "studio"}
+LIMITS_OF = {"portrait": "studio", "celebration": "studio"}
 
 
 def _key(it: Item) -> str:

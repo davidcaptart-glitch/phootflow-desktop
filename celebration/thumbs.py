@@ -174,7 +174,7 @@ def cover(p: QPainter, r: QRectF, pm: QPixmap | None, radius: float = 6, dim: fl
 
 
 class Tile:
-    """Lo que enseña una casilla. `state`: proposed | chosen | other | out."""
+    """Lo que enseña una casilla. `state`: proposed | chosen | other | out (apagadas) | plain."""
     __slots__ = ("key", "thumb", "state", "caption", "time", "burst", "fav", "tip", "actions")
 
     def __init__(self, key, thumb, state, caption="", time="", burst=0, fav=False, tip="", actions=True):
@@ -271,7 +271,7 @@ class PhotoGrid(QWidget):
 
     def _paint(self, p: QPainter, i: int) -> None:
         t, r = self.tiles[i], self.rect_of(i)
-        dim = 1.0 if t.state in ("proposed", "chosen") or i == self.hover else 0.45
+        dim = 1.0 if t.state in ("proposed", "chosen", "plain") or i == self.hover else 0.45
         cover(p, r, self.thumbs.get(t.thumb), 6, dim)
         ok = QColor(theme.OK)
         if t.state in ("proposed", "chosen") or i == self.focus and self.hasFocus():
@@ -312,7 +312,8 @@ class PhotoGrid(QWidget):
             p.setFont(f)
         cap = QRectF(r.left(), r.bottom() + 2, r.width(), self.CAP - 4)
         p.setPen({"proposed": self.accent, "chosen": ok}.get(t.state, QColor(theme.MUTED)))
-        p.drawText(cap, Qt.AlignLeft | Qt.AlignVCenter, t.caption)
+        room = int(cap.width()) - (p.fontMetrics().horizontalAdvance(t.time) + 8 if t.time else 0)
+        p.drawText(cap, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(t.caption, Qt.ElideRight, room))
         p.setPen(QColor(theme.MUTED))
         p.drawText(cap, Qt.AlignRight | Qt.AlignVCenter, t.time)
 
