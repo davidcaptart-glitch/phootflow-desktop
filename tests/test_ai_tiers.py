@@ -105,16 +105,16 @@ class Tiers(unittest.TestCase):
         wait(o, AO.CHOOSING)
         o.send("choose", idea="1")
         self.assertTrue(wait(o, AO.DONE))
-        self.assertIn("Ha costado", " ".join(o.state.delivery.lines))
-        self.assertIn("Económico (claude-haiku-5-5)", " ".join(o.state.delivery.lines))
+        title, small = o.state.delivery.cost                      # medido, aparte de las líneas
+        self.assertTrue(title.startswith("Ha costado") and title.endswith("con Económico"))
+        self.assertIn("claude-haiku-5-5 · ", small)
+        self.assertIn("pasos", small)
+        self.assertNotIn("Ha costado", " ".join(o.state.delivery.lines))
         o2 = svc.compare(o, TI.BALANCED)                           # el mismo encargo, como encargo nuevo
         self.assertEqual(o2.r.e.text, o.r.e.text)
         self.assertEqual(o2.r.e.model, "claude-sonnet-5-6")
-        wait(o2, AO.ASKING)
-        o2.send("answer", values={"hour": "23:00"})
-        wait(o2, AO.CHOOSING)
-        o2.send("choose", idea="1")
-        self.assertTrue(wait(o2, AO.DONE))
+        self.assertTrue(wait(o2, AO.DONE))                          # las mismas respuestas y la misma idea, solas
+        self.assertEqual((o.state.compare_of, o2.state.compare_of), (o.r.e.id, o.r.e.id))
         rows = svc.comparison(o)
         self.assertEqual([r["tier"] for r in rows], ["Económico", "Equilibrado"])
         self.assertTrue(all(r["steps"] > 0 and "US$" in r["spent"] for r in rows))

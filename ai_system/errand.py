@@ -156,6 +156,10 @@ class Errand:
     tier: str = ""                              # «cheap» / «balanced» / «best» (tiers.py)
     seconds: float = 0.0                        # tiempo trabajando (sin contar lo que espera a la persona)
     compare_of: str = ""                        # el encargo del que es una repetición con otro nivel
+    replies: list = field(default_factory=list)  # lo que contestó la persona, en orden (para repetirlo, D-263)
+    replay: list = field(default_factory=list)  # repetición: lo que falta por contestar como en el primero
+    differs: bool = False                       # repetición que pregunta algo distinto: contesta la persona
+    undone: dict = field(default_factory=dict)  # lo apartado al deshacer, para recuperarlo: {dir, state, results}
     long_warned: bool = False                   # ya se avisó del salto de precio por tokens
     stage: str = ""                             # modelo pequeño: en qué paso va (small.STAGES)
     bad_calls: int = 0                          # llamadas mal hechas o que fallaron (para la batería)
@@ -932,12 +936,51 @@ class Runner:
             except Exception:  # noqa: BLE001
                 left += [f"No he podido mandar «{os.path.basename(p)}» a la Papelera." for p in out]
         self.host.restore(None)
+        self.e.undone = ({} if out else
+                         {"dir": dst, "state": self.e.state, "results": self.e.results, "problem": self.e.problem})
         self.e.state = UNDONE
         self.e.results = []
         self.e.handed = {}
         self.e.save(self.cfg)
         self._emit("status", "Deshecho: lo hecho está apartado, nada se ha borrado.", state=UNDONE, left=left)
         return left
+
+    def can_restore(self) -> bool:
+        u = self.e.undone or {}
+        return self.e.state == UNDONE and bool(u.get("dir")) and os.path.isdir(u["dir"])
+
+    def restore(self) -> None:
+        """Lo apartado al deshacer vuelve a como estaba (terminado o parado), sin llamar a nadie ni gastar. No vale si ya
+        se había mandado algo a la Papelera (lo guardado en Graphics): eso se recupera desde la Papelera."""
+        import shutil
+        import graphics_engine as G
+        if not self.can_restore():
+            raise ValueError("Esto ya no se puede recuperar.")
+        u = self.e.undone
+        folder = Errand.folder(self.cfg, self.e.id)
+        os.makedirs(folder, exist_ok=True)
+        for name in ("diseño.json", "pasos.jsonl"):
+            src = os.path.join(u["dir"], name)
+            if os.path.isfile(src) and not os.path.exists(os.path.join(folder, name)):
+                shutil.move(src, os.path.join(folder, name))
+        try:
+            os.rmdir(u["dir"])
+        except OSError:
+            pass
+        self.host.journal = os.path.join(folder, "pasos.jsonl")
+        self.host.snaps, self.host.order = {}, []
+        self.host._replay()
+        p = os.path.join(folder, "diseño.json")
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8") as f:
+                self.host.d = G.ensure_pages(json.load(f))
+        state = u.get("state") or PAUSED
+        self.e.state = PAUSED if state in (WORKING, CONFIRM_SEND) else state
+        self.e.results = list(u.get("results") or [])
+        self.e.problem = u.get("problem", "")
+        self.e.undone = {}
+        self._save()
+        self._emit("status", "Recuperado tal como estaba.", state=self.e.state)
 
     def change(self, text: str) -> None:
         """«Pedir un cambio»: sigue sobre lo hecho con lo que diga la persona."""

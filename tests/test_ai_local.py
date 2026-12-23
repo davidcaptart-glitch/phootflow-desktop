@@ -103,7 +103,8 @@ class LocalTests(unittest.TestCase):
             def __init__(self, args, **kw):
                 calls["args"] = args
                 keyfile = args[args.index("--api-key-file") + 1]
-                calls["key_in_file"] = open(keyfile, encoding="ascii").read().strip()
+                with open(keyfile, encoding="ascii") as f:
+                    calls["key_in_file"] = f.read().strip()
                 calls["keyfile"] = keyfile
 
             def poll(self):

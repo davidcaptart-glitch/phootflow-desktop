@@ -160,17 +160,14 @@ class DeepSeekTests(unittest.TestCase):
         svc = OS.Service(self.cfg, st, provider_fn=lambda s, c: provs["anthropic"](),
                          provider_of=lambda pid, c: provs[pid](), battery_ok=lambda m: True)
 
-        def through(o):
-            self.assertTrue(wait(o, AO.ASKING))
-            o.send("answer", values={"hour": "23:00"})
-            self.assertTrue(wait(o, AO.CHOOSING))
-            o.send("choose", idea="1")
-            self.assertTrue(wait(o, AO.DONE))
-
         o = svc.start("Un cartel inventado para una fiesta de Nochevieja")
-        through(o)
+        self.assertTrue(wait(o, AO.ASKING))
+        o.send("answer", values={"hour": "23:00"})
+        self.assertTrue(wait(o, AO.CHOOSING))
+        o.send("choose", idea="1")
+        self.assertTrue(wait(o, AO.DONE))
         for tier, pid in ((TI.CHEAP, "openai"), (TI.CHEAP, "deepseek"), (TI.BALANCED, "deepseek")):
-            through(svc.compare(o, tier, pid))
+            self.assertTrue(wait(svc.compare(o, tier, pid), AO.DONE))     # repite las respuestas y la idea
         rows = svc.comparison(o)
         self.assertEqual([r["model"] for r in rows],
                          ["claude-haiku-5-5", "gpt-6-luna", "deepseek-flash", "deepseek-v4-pro"])

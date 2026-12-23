@@ -27,12 +27,25 @@ CANNOT = "Esto aún no sé hacerlo. De momento hago carteles, publicaciones, inv
 PHASE = {ER.CONFIRM_SEND: AO.WORKING, ER.WORKING: AO.WORKING, ER.ASKING: AO.ASKING, ER.CHOOSING: AO.CHOOSING,
          ER.AWAITING: AO.DONE, ER.PAUSED: AO.STOPPED, ER.STOPPED: AO.STOPPED, ER.CANCELLED: AO.STOPPED,
          ER.KEPT: AO.KEPT, ER.UNDONE: AO.UNDONE}
+STEP_IN, STEP_OUT = 20_000, 1_500     # un paso típico, para comparar precios entre niveles (`Level.ratio`)
 GOES = "lo que escribes, los textos, medidas y colores del diseño y miniaturas con las fotos tapadas en gris"
 
 
 def duration(sec: float) -> str:
     sec = int(round(sec))
     return f"{sec} s" if sec < 60 else f"{sec // 60} min {sec % 60:02d} s"
+
+
+def cost_of(e) -> tuple:
+    """Lo que ha costado de verdad, medido, para `Delivery.cost`: («Ha costado 0,021 US$ con Económico»,
+    «claude-haiku-5-5 · 14 pasos · 1 min 02 s»)."""
+    from ai_system import tiers as TI
+    name = TI.NAMES.get(e.tier, "")
+    if e.provider == "local":
+        name = "En tu equipo"
+    who = f" con {name}" if name else (f" con {e.model}" if e.model else "")
+    return (f"Ha costado {BU.money(e.spent)}{who}",
+            " · ".join(x for x in (e.model, f"{e.steps} pasos", duration(e.seconds)) if x))
 
 
 def cost_line(e) -> str:
@@ -42,6 +55,16 @@ def cost_line(e) -> str:
     name = TI.NAMES.get(e.tier, "")
     who = f" con {name} ({e.model})" if name else (f" con {e.model}" if e.model else "")
     return f"Ha costado {BU.money(e.spent)}{who} · {e.steps} pasos · {duration(e.seconds)} trabajando."
+
+
+def _num(x: float) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
+def AO_norm(t: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(t or "").lower())
+    return " ".join("".join(c for c in t if c.isalnum() or c.isspace()).split())
 
 
 def _designs_dir(cfg_dir: str) -> str:
@@ -69,6 +92,52 @@ class EngineOrder(AO.BaseOrder):
             self.touched = self._boxes(ev.get("changed") or [])
         elif k in ("status", "stopped", "done"):
             self.now = "" if self.r.e.state != ER.WORKING else self.now
+        self._refresh()
+        if self.r.e.compare_of and self.r.e.compare_of != self.r.e.id and not self.r.e.differs \
+                and self.r.e.state in (ER.ASKING, ER.CHOOSING):
+            threading.Thread(target=self._replay, name="ia-repetir", daemon=True).start()
+
+    # ------------------------------------------------------------------ repetir con otro nivel (D-263)
+    def _qsig(self) -> list:
+        q = self.r.e.question or {}
+        if q.get("questions"):
+            return sorted(str(x["id"]) for x in q["questions"])
+        return [AO_norm(q.get("question", ""))]
+
+    def _note(self, kind: str, q=None, **data) -> None:
+        """Apunta lo que contesta la persona, para repetirlo igual con otro nivel."""
+        self.r.e.replies.append(dict(kind=kind, q=q if q is not None else self._qsig(), **data))
+
+    def _replay(self) -> None:
+        """Una repetición contesta como se contestó en el primero; si pregunta otra cosa, se para y contesta la
+        persona («Te pregunta algo distinto»): nunca se inventa la respuesta."""
+        r, e = self.r, self.r.e
+        t = r.thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(30)
+        with self.busy:
+            if e.state not in (ER.ASKING, ER.CHOOSING) or e.differs or (r.thread is not None and r.thread.is_alive()):
+                return                                # otro aviso ya lo ha contestado
+            while e.replay:
+                x = e.replay[0]
+                if e.state == ER.CHOOSING and x["kind"] == "answer":
+                    e.replay.pop(0)                   # el primero preguntó más; este ya propone: se salta
+                    continue
+                if e.state == ER.CHOOSING and x["kind"] == "choose":
+                    e.replay.pop(0)
+                    self._say(f"La misma idea que en el primero: «{x['title']}»")
+                    r.start({"chosen": x["title"], "description": x.get("description", "")})
+                    return
+                if e.state == ER.ASKING and x["kind"] == "answer" and x.get("q") == self._qsig():
+                    e.replay.pop(0)
+                    self._say("Lo mismo que contestaste en el primero.")
+                    r.start(x["value"])
+                    return
+                break
+            e.differs = True
+            e.replay = []
+            e.log.append({"kind": "say", "t": 0, "text": "Te pregunta algo distinto que el primero: contéstale tú."})
+            e.save(self.svc.cfg)
         self._refresh()
 
     def _boxes(self, changed: list) -> tuple:
@@ -140,6 +209,8 @@ class EngineOrder(AO.BaseOrder):
                 AF.file_of(a, False if (a.kind == "image" and not e.photos) else None,
                            AF.NO_PHOTOS if (a.kind == "image" and not e.photos and a.can_send) else "",
                            a.id in e.gone) for a in self.r.atts.values())
+        if "compare_of" in AO.OrderState.__dataclass_fields__:
+            extra["compare_of"] = e.compare_of
         return dict(extra, title=(d or {}).get("name") or e.text[:60], phase=phase, log=tuple(log), stages=stages,
                     facts=facts, questions=questions, ideas=ideas, steps=steps, pieces=pieces,
                     working_on="doc" if pieces else "", now=self.now if phase == AO.WORKING else "",
@@ -188,10 +259,13 @@ class EngineOrder(AO.BaseOrder):
                 AO.Use("Para cambiarlo cuando quieras", "El diseño, con cada texto y cada foto por separado", "layers"))
         res = e.results[0] if e.results else {}
         title = "Guardado." if phase == AO.KEPT else "Está terminado. Míralo y decide."
-        lines = tuple(x for x in (e.summary, cost_line(e)) if x)
+        lines = tuple(x for x in (e.summary,) if x)
         if phase == AO.KEPT and res.get("pdf"):
             lines += ("El diseño y su PDF están guardados.",)
-        return AO.Delivery(title, lines, uses, (f"{d.get('name') or 'Diseño'}: nuevo",))
+        kw = {"cost": cost_of(e)} if "cost" in AO.Delivery.__dataclass_fields__ else {}
+        if not kw:
+            lines += (cost_line(e),)
+        return AO.Delivery(title, lines, uses, (f"{d.get('name') or 'Diseño'}: nuevo",), **kw)
 
     # ------------------------------------------------------------------ de la ventana al motor
     def _bg(self, fn, *a) -> None:
@@ -216,6 +290,7 @@ class EngineOrder(AO.BaseOrder):
                 ans = vals.get("q") or next(iter(vals.values()), "")
             else:
                 ans = {"values": vals, "decide_the_rest": bool(d.get("rest"))}
+            self._note("answer", value=ans)
             r.start(ans)
         elif cmd == "correct":
             for f in e.facts:
@@ -244,6 +319,10 @@ class EngineOrder(AO.BaseOrder):
             elif ph == AO.DONE:
                 r.change(text)                                    # «Pedir un cambio»
             elif ph in (AO.ASKING, AO.CHOOSING, AO.STOPPED, AO.PROBLEM):
+                if ph == AO.ASKING:
+                    self._note("answer", value=text)
+                elif ph == AO.CHOOSING:
+                    self._note("mix", value=text)             # «la 1 con la letra de la 2»: no se repite igual
                 r.start(text)
         elif cmd == "choose" and ph == AO.CHOOSING:
             ideas = (e.question or {}).get("ideas") or []
@@ -252,6 +331,7 @@ class EngineOrder(AO.BaseOrder):
             except (TypeError, ValueError, IndexError):
                 return
             self._say(f"Hacer la {d.get('idea')} · {idea['title']}")
+            self._note("choose", title=idea["title"], description=idea.get("description", ""))
             r.start({"chosen": idea["title"]})
         elif cmd == "more_ideas" and ph == AO.CHOOSING:
             r.start("Ninguna me convence: dame otras ideas distintas.")
@@ -280,6 +360,8 @@ class EngineOrder(AO.BaseOrder):
             self._bg(r.keep, _designs_dir(self.svc.cfg))
         elif cmd == "undo" and ph in (AO.DONE, AO.STOPPED, AO.PROBLEM, AO.ASKING, AO.CHOOSING):
             self._bg(r.undo_all)
+        elif cmd == "restore" and ph == AO.UNDONE and r.can_restore():
+            self._bg(r.restore)
         elif cmd == "suggestion":
             self.update(suggestion=None)
         elif cmd == "editing" and self.r.latest:
@@ -307,7 +389,7 @@ class Service:
     IA (manual/hybrid/autonomous); `provider_fn(settings, cfg)`: para las pruebas (por defecto, el de Ajustes)."""
 
     def __init__(self, cfg_dir: str, settings, mode=lambda: "hybrid", ent=None, provider_fn=None, battery_ok=None,
-                 provider_of=None):
+                 provider_of=None, local_ok=None):
         self.cfg = cfg_dir
         self.settings = settings
         self.mode = mode
@@ -315,6 +397,8 @@ class Service:
         self.provider_fn = provider_fn or EN.provider_for
         self.provider_of = provider_of or (lambda pid, cfg: EN.provider_by_id(pid, cfg))   # comparador
         self.battery_ok = battery_ok
+        self.local_ok = local_ok
+        self._local = None
         self._orders: dict[str, EngineOrder] = {}
         self._loaded = False
         self._lock = threading.RLock()
@@ -336,7 +420,101 @@ class Service:
         except Exception:  # noqa: BLE001
             return False
 
-    def draft(self, text: str, files=()) -> AO.Draft:
+    # ------------------------------------------------------------------ niveles (D-263)
+    def _pid(self) -> str:
+        return str(self.settings.value(EN.PROVIDER_KEY, "anthropic") or "anthropic")
+
+    def _split(self, level: str) -> tuple[str, str]:
+        """«openai:best» → (openai, best); «best» → (el de Ajustes, best); «» → el de Ajustes."""
+        from ai_system import tiers as TI
+        level = str(level or "")
+        pid, _, t = level.rpartition(":") if ":" in level else ("", "", level)
+        return pid or self._pid(), TI.clean(t or TI.get(self.settings))
+
+    def _prov(self, pid: str):
+        return self.provider_fn(self.settings, self.cfg) if pid == self._pid() else self.provider_of(pid, self.cfg)
+
+    def tier(self) -> str:
+        from ai_system import tiers as TI
+        return f"{self._pid()}:{TI.get(self.settings)}"
+
+    def _local_ready(self) -> bool:
+        if self.local_ok is not None:
+            return bool(self.local_ok())
+        if self._local is None:
+            try:
+                from ai_system import local_api as LA
+                from ai_system import local_check as LC
+                self._local = LA.installed(self.cfg) and LC.check(LA.home(self.cfg)).ok
+            except Exception:  # noqa: BLE001
+                self._local = False
+        return self._local
+
+    def tiers(self, files=(), order=None) -> tuple:
+        """Lo que se puede elegir ahora, sin red. Con `order`, lo que queda por probar en esa comparación."""
+        from ai_system import tiers as TI
+        if order is not None:
+            used = {f"{o.r.e.provider}:{o.r.e.tier}" for o in self._group(order)}
+            e = order.r.e
+            atts = [a for k, a in order.r.atts.items() if k not in e.gone]
+            return tuple(x for x in self._levels(atts, e.photos) if x.id not in used)
+        return self._levels([f for f in files or () if hasattr(f, "payload")], True)
+
+    def _levels(self, atts, photos: bool) -> tuple:
+        from ai_system import tiers as TI
+        pids = [self._pid()] + [p for p in ("anthropic", "openai", "local", "deepseek") if p != self._pid()]
+        raw = []
+        for pid in pids:
+            try:
+                prov = self._prov(pid)
+            except Exception:  # noqa: BLE001
+                prov = None
+            if prov is None or (pid == "local" and not self._local_ready()) or not EN.notice_ok(self.settings, prov):
+                continue
+            seen = set()
+            for t in TI.ORDER:
+                model = TI.model_for(pid, t, prov) or prov.default_model
+                if model in seen:
+                    continue
+                seen.add(model)
+                raw.append((pid, t, prov, model))
+        ref = lambda pr: (STEP_IN * pr.input + STEP_OUT * pr.output) / 1e6 if pr else 0.0
+        paid = [ref(p.price(m)) for _pid, _t, p, m in raw if not getattr(p, "local", False) and p.price(m)]
+        low = min((x for x in paid if x > 0), default=0.0)
+        n = sum(1 for a in atts if a.kind == "image" and a.can_send) if photos else 0
+        out = []
+        for pid, t, prov, model in raw:
+            pr = prov.price(model)
+            local = getattr(prov, "local", False)
+            mine = pid == self._pid()
+            name = ("En tu equipo" if local else
+                    ("DeepSeek" + (" pro" if t != TI.CHEAP else "")) if pid == "deepseek" else
+                    TI.NAMES[t] if mine else f"{TI.NAMES[t]} · {prov.name}")
+            if local:
+                text, small, tag = ("Más lento y más sencillo. Nada sale de tu equipo.", f"{model} · en este PC",
+                                    "gratis")
+                again = "No sale nada de tu equipo y no cuesta."
+            else:
+                text = {TI.CHEAP: "Para la mayoría de carteles y publicaciones.",
+                        TI.BALANCED: "Si Económico se queda corto.", TI.BEST: "Para lo más difícil."}[t]
+                if pid == "deepseek":
+                    text = "Para comparar, con encargos inventados."
+                small = (f"{model} · {_num(pr.input)} / {_num(pr.output)} US$ por millón de tokens"
+                         + (" (precio de punta)" if pid == "deepseek" else "")) if pr else model
+                tag = "solo pruebas" if getattr(prov, "test_only", False) else ""
+                what = "tu texto" + (f" y {n} foto{'s' * (n > 1)} reducida{'s' * (n > 1)}" if n else "")
+                if getattr(prov, "restricted", False):
+                    what = "solo lo que escribiste"
+                again = f"Vuelve a salir lo mismo a {prov.name}: {what}. Se paga aparte y cuenta en tu tope."
+            why = EN.restricted_refusal(prov, atts, [], photos) if getattr(prov, "restricted", False) else ""
+            if not why and not getattr(prov, "tools", True):
+                why = "Este modelo no sabe usar herramientas, así que no puede diseñar."
+            ratio = round(ref(pr) / low, 1) if (pr and low and not local) else 0.0
+            out.append(AO.Level(f"{pid}:{t}", name, text, small, model, ratio, tag, TI.NOTES.get(model, ""), again,
+                                not why, why))
+        return tuple(out)
+
+    def draft(self, text: str, files=(), tier: str = "") -> AO.Draft:
         import module_cards as MC
         b = self.budget()
         month, cap = BU.money(b.spent_month()), BU.money(b.limits().get("per_month", 0.0))
@@ -347,8 +525,12 @@ class Service:
         mod, rest = EN.scope(r, text) if r is not None else ("", "")
         if text.strip() and not mod:
             return AO.Draft(can=False, why=CANNOT, month=month, cap=cap)
-        dest = getattr(self.provider_fn(self.settings, self.cfg), "destination", lambda: "el proveedor")()
+        pid, _t = self._split(tier)
+        prov = self._prov(pid) if tier else self.provider_fn(self.settings, self.cfg)
+        dest = getattr(prov, "destination", lambda: "el proveedor")()
         t = f"Al encargar irá a {dest} {GOES}."
+        if getattr(prov, "local", False):
+            t = "Al encargar no sale nada de tu equipo: lo hace la IA que tienes instalada."
         atts = [f for f in files or () if hasattr(f, "payload")]
         kw = {}
         if atts:
@@ -366,10 +548,11 @@ class Service:
         return AO.Draft(can=True, what=what, egress=AO.Egress("none", "Aún no ha salido nada.", t), photos=photos,
                         month=month, cap=cap, **kw)
 
-    def start(self, text: str, files=(), with_photos: bool = True) -> EngineOrder:
-        prov = self.provider_fn(self.settings, self.cfg)
+    def start(self, text: str, files=(), with_photos: bool = True, tier: str = "") -> EngineOrder:
+        pid, t = self._split(tier)
+        prov = self._prov(pid) if tier else self.provider_fn(self.settings, self.cfg)
         s = EN.begin(self.cfg, text, files, self.settings, self.ent, self.mode(), prov,
-                     battery_ok=self._passed, photos=with_photos)
+                     battery_ok=self._passed, photos=with_photos, tier=t if tier else "")
         if not s.ok:
             e = ER.new_errand(text, EN.describe_files(files), s.module or "graphics")
             e.state, e.problem, e.reason = ER.STOPPED, "cannot", s.reason or CANNOT
@@ -385,20 +568,30 @@ class Service:
         return o
 
     # ------------------------------------------------------------------ comparador
-    def compare(self, order, tier: str, provider: str = "") -> EngineOrder:
-        """El mismo encargo con otro nivel (y, si se da, otro proveedor con su clave), como encargo nuevo: mismo
-        texto y adjuntos; nada del primero se toca. Un proveedor restringido no lo acepta si lleva adjuntos."""
-        from ai_system import tiers as TI
+    def compare(self, order, level: str, provider: str = "") -> EngineOrder:
+        """El mismo encargo con otro nivel («anthropic:balanced», o `level` + `provider`), como encargo nuevo:
+        mismo texto y adjuntos, y luego las mismas respuestas y la misma idea; nada del primero se toca. Si no se
+        puede, ValueError con el motivo en llano."""
         e = order.r.e
+        pid, tier = self._split(f"{provider}:{level}" if provider else level)
+        lv = next((x for x in self._levels([a for k, a in order.r.atts.items() if k not in e.gone], e.photos)
+                   if x.id == f"{pid}:{tier}"), None)
+        if lv is not None and not lv.can:
+            raise ValueError(lv.why)
         atts = [a for k, a in order.r.atts.items() if k not in e.gone]
-        prov = self.provider_of(provider, self.cfg) if provider else self.provider_fn(self.settings, self.cfg)
+        prov = self._prov(pid)
         if prov is None:
             raise ValueError("Falta la clave de ese proveedor en Ajustes › IA y modelos.")
         s = EN.begin(self.cfg, e.text, atts, self.settings, self.ent, self.mode(), prov,
-                     battery_ok=self._passed, photos=e.photos, tier=TI.clean(tier))
+                     battery_ok=self._passed, photos=e.photos, tier=tier)
         if not s.ok:
             raise ValueError(s.reason or CANNOT)
-        s.errand.compare_of = e.compare_of or e.id
+        if not e.compare_of:                    # el primero lleva su propio id en cuanto se repite
+            e.compare_of = e.id
+            e.save(self.cfg)
+            order._refresh()
+        s.errand.compare_of = e.compare_of
+        s.errand.replay = [dict(x) for x in e.replies]
         s.errand.save(self.cfg)
         runner = EN.make_runner(self.cfg, s.errand, prov, mode=self.mode(), ent=self.ent)
         o = EngineOrder(self, runner)
@@ -407,20 +600,38 @@ class Service:
         EN.confirm(runner)
         return o
 
-    def comparison(self, order) -> list[dict]:
-        """El encargo y sus repeticiones, lado a lado: nivel, modelo, estado, coste real, pasos, tiempo y la pieza
-        (para pedir su vista previa con `preview`)."""
-        from ai_system import tiers as TI
+    def _group(self, order) -> list:
         root = order.r.e.compare_of or order.r.e.id
-        rows = []
+        out = []
         for o in self.orders() + [order]:
             e = o.r.e
-            if (e.id == root or e.compare_of == root) and all(r["id"] != e.id for r in rows):
-                rows.append({"id": e.id, "tier": TI.NAMES.get(e.tier, ""), "model": e.model, "provider": e.provider,
-                             "phase": o.state.phase, "spent": BU.money(e.spent), "spent_value": e.spent,
-                             "steps": e.steps, "time": duration(e.seconds), "piece": "doc" if o.r.latest else "",
-                             "order": o})
-        return sorted(rows, key=lambda r: r["order"].r.e.created)  # en el orden en que se encargaron
+            if (e.id == root or e.compare_of == root) and all(x is not o for x in out):
+                out.append(o)
+        return sorted(out, key=lambda o: o.r.e.created)    # en el orden en que se encargaron
+
+    def comparison(self, order) -> list[dict]:
+        """El encargo y sus repeticiones, lado a lado: nivel, modelo, estado, coste real, pasos, tiempo, la pieza
+        (para pedir su vista previa con `preview`) y si se puede recuperar."""
+        from ai_system import tiers as TI
+        rows = []
+        for o in self._group(order):
+            e = o.r.e
+            rows.append({"id": e.id, "tier": "En tu equipo" if e.provider == "local" else TI.NAMES.get(e.tier, ""),
+                         "model": e.model, "provider": e.provider, "phase": o.state.phase, "spent": BU.money(e.spent),
+                         "spent_value": e.spent, "steps": e.steps, "time": duration(e.seconds),
+                         "piece": "doc" if o.r.latest else "", "order": o, "restore": o.r.can_restore()})
+        return rows
+
+    def discard_others(self, order) -> None:
+        """Quedarse con uno: los demás primero se paran y luego se apartan (nada se borra; se recuperan con
+        «restore»). La ventana la llama cuando el elegido ya está guardado."""
+        others = [o for o in self._group(order) if o is not order and o.r.e.state not in (ER.KEPT, ER.UNDONE)]
+        for o in others:
+            o.r.pause()
+        for o in others:
+            with o.busy:
+                o.r.undo_all()
+            o._refresh()
 
     def orders(self) -> list:
         with self._lock:
