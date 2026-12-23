@@ -25,6 +25,7 @@ from forms import params as PA
 from forms import profiles as PF
 from forms import shops as SH
 from forms import weld as W
+from forms import weld_bend as WB
 from forms import weld_pick as WP
 from forms import weld_sketch as WS
 from forms_canvas import ACCENT, UP
@@ -360,7 +361,7 @@ class WeldDesk(QObject):
             self._empty_state()
             self.ui.say(str(e))
             return
-        s, has = self.s, {m["line"] for m in w["members"]}
+        s, has = self.s, WB.cover(w)
         rep = self.rep = WS.solved(w, vals)[1]
         self.nodes = {k: (p, k in rep.free) for k, p in pts.items()}
         self.psel &= set(self.nodes)
@@ -392,6 +393,7 @@ class WeldDesk(QObject):
         y, v, t = self.layer, self.v, self.v.tool
         y.lines, y.sel = self.lines, set(self.sel) if self.tab in ("lines", "members") and t not in ("wl_gusset", "wl_end") else set()
         y.dims = self.tab in ("lines", "members")
+        y.arcs = [_arc(self.lines, self.w, b, self.vals()) for b in self.w.get("bends") or ()] if self.tab == "lines" else []
         y.nodes, y.psel = (self.nodes, set(self.psel)) if self.tab == "lines" else ({}, set())
         y.tags, y.spots, y.seams, y.ghosts, y.corners, tint = [], [], [], [], [], {}
         w = self.w
@@ -405,7 +407,7 @@ class WeldDesk(QObject):
                 me = self.s["members"][k]
                 e = c["ea"] if not i else c["eb"]
                 ang = ("" if not e or not hasattr(me, "angles") else " · " + W.angle_text(me.angles["ab".index(e)]))
-                out = me.away(e) if e else me.d
+                out = me.away(e) if e else me.leg(c["p"]).d
                 y.tags.append((W.add(c["p"], out, min(me.long * 0.4, 8 * max(me.sec["w"], me.sec["h"]))), "AB"[i] + ang, LETTERS[i]))
         elif t in ("wl_gusset", "wl_end"):
             have = {WP.spot_of(w, g): g["id"] for g in w["plates"]}
@@ -504,10 +506,10 @@ class WeldDesk(QObject):
 
     def _body(self, d: dict) -> None:
         w, k = self.w, d["body"]
-        ids = {m["id"]: m["line"] for m in w["members"]}
+        ids = {m["id"]: {x for x, _ in WB.chain(w, m["line"])} for m in w["members"]}
         t = self.v.tool
         if t == "wl_member" and k in ids:
-            self.sel ^= {ids[k]}
+            self.sel ^= ids[k]
             self._load_member()
         elif t == "wl_corner":
             rows = [(math.dist(c["p"], d["at"]), i) for i, c in enumerate(self.corner) if k in (c["a"], *c["b"])]
@@ -556,7 +558,7 @@ class WeldDesk(QObject):
 
     def line_name(self, i: str) -> str:
         """Una línea por el nombre de su trozo, o por su número."""
-        m = next((m for m in self.w["members"] if m["line"] == i), None)
+        m = next((m for m in self.w["members"] if m["line"] == i), None) if len(WB.chain(self.w, i)) == 1 else None
         if m and m.get("name"):
             return self.names.get(m["id"], m["name"])
         return f"{tr('línea')} {list(self.lines).index(i) + 1}" if i in self.lines else "?"
@@ -652,6 +654,23 @@ class WeldDesk(QObject):
             self.do("Relaciones", lambda w, vals: WS.infer(w, vals) and None)
         self.ui.say(f"{n} puestas: nada se ha movido" if n else "No hay nada nuevo que poner")
 
+    def _bendable(self, ls: list[str], ps: list[str]) -> str:
+        """El punto donde se puede doblar con lo elegido: el que comparten dos líneas, o el elegido si es de dos."""
+        ends = {x["id"]: {x["a"], x["b"]} for x in self.w["lines"]}
+        if len(ls) == 2 and not ps:
+            node = next(iter(ends[ls[0]] & ends[ls[1]]), "")
+        else:
+            node = ps[0] if len(ps) == 1 and not ls else ""
+        return node if node and (WB.at(self.w, node) or sum(node in e for e in ends.values()) == 2) else ""
+
+    def bend(self, node: str, text: str) -> None:
+        old = WB.at(self.w, node)
+        if text:
+            r = self.number(text)
+            self.do("Doblar el tubo", lambda w, vals: WB.add(w, node, r, vals) and None)
+        elif old:
+            self.do("Quitar la curva", lambda w, _v: WB.drop(w, old["id"]))
+
     def join(self) -> None:
         a, b = [k for k in self.nodes if k in self.psel]
         self.do("Juntar dos puntos", lambda w, vals: WS.merge(w, a, b, vals))
@@ -669,7 +688,7 @@ class WeldDesk(QObject):
         if not gone:
             return False
         if self.v.tool in ("wl_member",):                      # en «Trozos» se quita el perfil; la línea se queda
-            has = {m["line"]: m["id"] for m in w["members"]}
+            has = WB.cover(w)
             gone = {has[k] for k in gone if k in has} or gone
         test = copy.deepcopy(w)
         extra = set()
@@ -688,7 +707,7 @@ class WeldDesk(QObject):
     # ------------------------------------------------------------------ trozos
     def _load_member(self) -> None:
         """Lo que llevan las líneas elegidas, en el panel; lo que no es igual en todas queda «cada uno, lo suyo»."""
-        ms = [m for m in self.w["members"] if m["line"] in self.sel]
+        ms = [m for m in self.w["members"] if {k for k, _ in WB.chain(self.w, m["line"])} & self.sel]
         if not ms:
             for k, x in (("align", "out"), ("angle", 0), ("material", "Acero S235"), ("name", "")):
                 self.m[k] = x if self.m[k] is None else self.m[k]
@@ -709,8 +728,10 @@ class WeldDesk(QObject):
         def go(w, vals):
             out = W.outside(w, [x["id"] for x in w["lines"]], vals) if m["align"] == "out" else {}
             old = {x["line"]: x for x in w["members"]}
-            for i in ls:
+            for i, back in dict.fromkeys(WB.chain(w, i)[0] for i in ls):       # un tubo doblado, una vez: por donde empieza
                 was = old.get(i, {})
+                if back and i in out:
+                    out[i] = (-out[i][0], out[i][1])
                 W.add_member(w, i, m["profile"], out.get(i) or (was.get("align", (0, 0)) if m["align"] is None else m["align"]),
                              was.get("angle", 0) if m["angle"] is None else m["angle"], was.get("material", "Acero S235") if m["material"] is None else m["material"])
                 if m["name"] is not None:
@@ -911,7 +932,8 @@ class WeldDesk(QObject):
         key, part = self._key(), {**v.part, "features": []}
         part["weld"] = {**self.w, "beads": []}
         ask = {**D.plan(part, common=v.s.doc["params"], files=v.s.files), "topology": False, "mesh": None,
-               "touch": {i: [f"{i}/side/{e}" for e in me.sec["inner"]] for i, me in self.s["members"].items()}}
+               "touch": {i: [f"{q}/side/{e}" for q in W.bend_names(i, len(me.legs)) for e in me.sec["inner"]]
+                         for i, me in self.s["members"].items()}}
 
         def end(r, err):
             if err is not None:
@@ -1118,6 +1140,8 @@ class WeldDesk(QObject):
 
     def name_of(self, i: str) -> str:
         """Un trozo, una placa o un cordón, por su nombre."""
+        if any(b["id"] == i for b in self.w.get("bends") or ()):
+            return tr("Curva")
         r = next((r for r in self.w.get("rules") or () if r["id"] == i), None)
         if r:
             return self.rule_text(r)
@@ -1213,7 +1237,7 @@ class WeldDesk(QObject):
         if not tab:
             return False
         if tab == "wl_member":
-            self.sel = {m["line"] for m in self.w["members"] if m["id"] in ids}
+            self.sel = {k for m in self.w["members"] if m["id"] in ids for k, _ in WB.chain(self.w, m["line"])}
             self._load_member()
             self.v.set_tool("wl_member")
         elif tab in ("wl_gusset", "wl_end"):
@@ -1415,7 +1439,7 @@ class WeldDesk(QObject):
 
     def _errors(self) -> None:
         """Lo que no sale, arriba, con a dónde ir."""
-        F, mine = _w(), {x["id"] for k in ("members", "plates", "beads", "rules") for x in self.w.get(k) or ()}
+        F, mine = _w(), {x["id"] for k in ("members", "plates", "beads", "rules", "bends") for x in self.w.get(k) or ()}
         rows = {**{f["feature"]: f["message"] for f in self.v.s.failed if f["feature"] in mine}, **self.s["errors"]}
         for i, text in list(rows.items())[:3]:
             self.note(self.name_of(i), text + (f" (+{len(rows) - 3})" if len(rows) > 3 and i == list(rows)[2] else ""), "fmWarn", F.button("Ir", lambda i=i: self.show_one(i)))
@@ -1423,12 +1447,16 @@ class WeldDesk(QObject):
             self.say(self.v.s.error, "fmBad")
 
     def show_one(self, i: str) -> None:
-        if i[0] == "r":
+        if i[0] == "c":
+            self.v.set_tool("select")
+            self.tab, self.sel, self.psel = "lines", set(), {b["at"] for b in self.w["bends"] if b["id"] == i}
+            self.show()
+        elif i[0] == "r":
             self.v.set_tool("select")
             self.tab = "lines"
             self.pick_rule(WS.find(self.w, i))
         elif i[0] == "m":
-            self.sel = {W.find(self.w, i)["line"]}
+            self.sel = {k for k, _ in WB.chain(self.w, W.find(self.w, i)["line"])}
             self._load_member()
             self.v.set_tool("wl_member")
         elif i[0] == "g":
@@ -1560,6 +1588,14 @@ class WeldDesk(QObject):
                 acts = [("Sobre la línea", lambda: self.one("on", [*ps, *ls])), ("En su medio", lambda: self.one("middle", [*ps, *ls]))]
         elif len(ps) + len(ls) >= 3:
             acts = [("En un plano", lambda: self.relate("plane"))]
+        node = self._bendable(ls, ps)
+        if node:
+            b = WB.at(w, node)
+            self.head("Tubo doblado")
+            self.line("Radio", self.field("bend", b["r"] if b else "", lambda t: self.bend(node, t), tip="En el centro del tubo. Un número o una cuenta con tus parámetros"))
+            self.say("Las dos líneas son un solo tubo, doblado por su centro." if b else "Escribe un radio y las dos líneas serán un solo tubo doblado.")
+            if b:
+                self.link("Quitar la curva", lambda: self.bend(node, ""))
         if acts:
             F = _w()
             self.head("Relación")
@@ -1671,7 +1707,7 @@ class WeldDesk(QObject):
         has = sum(self.lines[k][2] for k in self.sel)
         if has:
             self.button("Quitar el perfil", self.delete, False)
-        self.button((f"Cambiar {n} trozos" if n > 1 else "Cambiar el trozo") if has and has == n else f"Poner el perfil en {n} líneas" if n != 1 else "Poner el perfil en la línea",
+        self.button((f"Cambiar {one} trozos" if (one := len({WB.chain(self.w, k)[0][0] for k in self.sel})) > 1 else "Cambiar el trozo") if has and has == n else f"Poner el perfil en {n} líneas" if n != 1 else "Poner el perfil en la línea",
                     self.put_member, able=bool(n))
 
     def _some(self, ks: set) -> None:
@@ -1861,6 +1897,8 @@ class WeldDesk(QObject):
         g.setColumnStretch(0, 1)
         self._add(box)
         self.say("El largo es de punta a punta. En los ingletes, el del lado más largo.")
+        if any(r["bends"] for r in self.cut["rows"]):
+            self.say("El de un tubo doblado se mide por su centro. Al doblarlo se estira: el ajuste lo pone tu taller.")
         self.say("El reparto es una propuesta: puede haber otro mejor. El peso sale de los kg por metro de cada perfil.")
         some = bool(self.cut["rows"] or self.cut["plates"])
         self.low("En PDF para el taller o en CSV para una hoja de cálculo.")
@@ -1915,3 +1953,22 @@ def _off(p, a, b) -> float:
     u = W.unit(W.sub(b, a))
     c = W.cross(u, W.sub(p, a))
     return math.sqrt(W.dot(c, c))
+
+
+def _arc(lines: dict, w: dict, b: dict, vals: dict) -> list:
+    """La curva dibujada entre las dos líneas del croquis."""
+    ends = [(x["a"] == b["at"], lines[x["id"]]) for x in w["lines"] if b["at"] in (x["a"], x["b"])]
+    if len(ends) != 2:
+        return []
+    try:
+        r = PA.number(b["r"], vals)
+        node = ends[0][1][0 if ends[0][0] else 1]
+        u, v = (W.unit(W.sub(ln[1 if first else 0], node)) for first, ln in ends)
+        half = math.acos(max(-1.0, min(1.0, W.dot(u, v)))) / 2
+        mid = W.unit(W.add(u, v))
+        c = W.add(node, mid, r / math.sin(half))
+        p = W.sub(W.add(node, u, r / math.tan(half)), c)
+        axis, turn = W.unit(W.cross(u, v)), math.pi - 2 * half
+        return [W.add(c, WB.turned(p, axis, -turn * k / 16)) for k in range(17)]
+    except (ValueError, ZeroDivisionError):
+        return []

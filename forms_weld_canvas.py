@@ -38,6 +38,7 @@ class Layer:
         self.lines: dict[str, tuple] = {}                      # {id: (p, q, ¿tiene perfil?)}
         self.sel: set[str] = set()                             # líneas elegidas
         self.nodes: dict[str, tuple] = {}                      # {punto: (sitio, ¿se puede mover aún?)}, en «Líneas»
+        self.arcs: list[list] = []                             # las curvas del tubo doblado, sobre el croquis
         self.psel: set[str] = set()                            # puntos elegidos
         self.tint: dict[str, str] = {}                         # {cuerpo: color}
         self.tags: list[tuple] = []                            # [(punto, texto, color)]
@@ -388,6 +389,8 @@ class Layer:
         if bare or not any(m for _a, _b, m in self.lines.values()):
             for q in {tuple(round(c, 6) for c in q): q for q in self.points()}.values():
                 dot(q, T.TECH if tuple(q) in free else T.WHITE, 3.4)
+        for pts in self.arcs if self.nodes else ():
+            line(pts, T.TEXT_STRONG, 1.4)
         for k in self.psel & set(self.nodes):
             dot(self.nodes[k][0], ACCENT, 6.0)
         for k in self.sel if self.dims else ():

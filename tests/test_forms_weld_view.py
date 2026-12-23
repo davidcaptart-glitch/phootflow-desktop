@@ -1,5 +1,6 @@
 """La pieza soldada en la ventana de FORMS de verdad (D-285): dibujar, perfiles, esquinas, placas, cordones, lista y biblioteca (D-286)."""
 import csv
+import math
 import os
 import shutil
 import tempfile
@@ -13,6 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 import forms_prefs as FPR
+import forms_weld_view as VW
 import theme as T
 from forms import engine as E
 from forms import profiles as PF
@@ -274,6 +276,34 @@ class Ventana(unittest.TestCase):
         self.w.undo()
         self.calm()
         self.assertEqual({round(p[0]) for p, _f in k.nodes.values()}, {0, 1200})
+
+    def test_a_bent_tube_is_one_piece(self):
+        self.frame()
+        self.w.set_tool("select")
+        ls = list(self.k.lines)[1:]                                                   # en la primera esquina hay pata: ahí no se dobla
+        self.k.sel = set(ls[:2])
+        self.k.show()
+        self.calm()
+        e = self.k.fields["bend"]
+        e.setText("120")
+        e.editingFinished.emit()
+        self.calm()
+        self.w.set_tool("wl_member")
+        self.k.sel = set(ls[:2])
+        self.k.put_member()
+        self.calm()
+        w = self.w.part["weld"]
+        self.assertEqual((len(w["bends"]), len(w["members"]), self.k.s["errors"]), (1, 1, {}))
+        self.assertEqual(self.k.cut["rows"][0]["bends"], "curva de 90°, radio 120")
+        self.w.set_tool("select")
+        self.k.tab = "lines"
+        node = w["bends"][0]["at"]
+        pts = VW._arc(self.k.lines, w, w["bends"][0], {})
+        p = self.k.nodes[node][0]
+        self.assertLess(max(math.dist(q, p) for q in pts), 120.001)                  # por dentro de la esquina
+        self.k.bend(node, "")
+        self.calm()
+        self.assertEqual(len(self.w.part["weld"]["members"]), 2)
 
     def test_it_asks_before_bending_other_lines(self):
         self.w.new_weld()

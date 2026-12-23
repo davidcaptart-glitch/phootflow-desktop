@@ -5,7 +5,7 @@ import collections
 import json
 import math
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Section
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse, BRepAlgoAPI_Section
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.ShapeAnalysis import ShapeAnalysis_Surface
 
@@ -59,9 +59,53 @@ def _half(o, n, size: float, name: str) -> O.Body:
     return b
 
 
+def _frame(f: dict) -> O.Frame:
+    return O.Frame(*(tuple(f[k]) for k in "oxn"))
+
+
+def _leg(i: str, name: str, s: dict, g: dict, kin: O.Kin) -> O.Body:
+    """Un tramo recto con sus puntas cortadas. `name` = cómo se llaman sus caras; las de los cortes llevan siempre el del trozo."""
+    fr = _frame(g["frame"])
+    face, made = O.region_face(fr, {"loops": s["loops"]}, s["regions"][0])
+    b = O.prism(name, face, made, fr.vec(g["length"]), kin, {})
+    size = 4 * O._reach(b.shape)
+    for c in g["cuts"]:
+        b = _cut(b, _half(c["o"], c["n"], size, f"{i}/{c['k']}"))
+    for c in g["copes"]:
+        f2 = _frame(c["frame"])
+        far = O.Frame(tuple(p + n * c["h"][0] for p, n in zip(f2.o, f2.n)), f2.x, f2.n)
+        face, made = O.region_face(far, {"loops": c["loops"]}, c["regions"][0])
+        b = _cut(b, O.prism(f"{i}/{c['k']}", face, made, far.vec(c["h"][1] - c["h"][0]), kin, {}))
+    return b
+
+
+def _bent(i: str, s: dict, kin: O.Kin) -> O.Body:
+    """Un tubo doblado (`forms.weld_bend`): cada recto se corta por separado, para que el corte de una punta no toque la otra, y se une a sus curvas."""
+    parts = [_leg(i, f"{i}~{g['k']}" if g["k"] else i, s, g, kin) for g in s["legs"]]
+    for k, t in enumerate(s["turns"]):
+        fr = _frame(t["frame"])
+        face, made = O.region_face(fr, {"loops": s["loops"]}, s["regions"][0])
+        b = O._swept(f"{i}~c{k}", O.BRepPrimAPI_MakeRevol(face, O.gp_Ax1(O.gp_Pnt(*t["c"]), O.gp_Dir(*t["axis"])), t["angle"]), made, kin, {})
+        parts.append(O._turned(b) if O.volume(b.shape) < 0 else b)
+    want, out = sum(O.volume(p.shape) for p in parts), parts[0]
+    rest = parts[1:]
+    while rest:                                                # cada una con la que ya toca
+        n = next((n for n, p in enumerate(rest) if BRepExtrema_DistShapeShape(out.shape, p.shape).Value() < TOUCH), None)
+        if n is None:
+            raise ValueError("OCCT no ha podido unir las curvas del tubo")
+        p = rest.pop(n)
+        mk = BRepAlgoAPI_Fuse(out.shape, p.shape)
+        if not mk.IsDone():
+            raise ValueError("OCCT no ha podido unir las curvas del tubo")
+        out = O.carry(out, mk, mk.Shape(), (p,))
+    if len(O.subshapes(out.shape, O.SOLID)) != 1 or abs(O.volume(out.shape) - want) > 1e-6 * want:
+        raise ValueError("El tubo doblado se cruza consigo mismo")
+    return _solid(out)
+
+
 def op_bar(st: O.State, s: dict) -> None:
     """Un trozo (la sección a lo largo de su eje, con sus puntas cortadas) o una placa; `steps` = una pieza de chapa puesta en su sitio."""
-    key, i, fr = json.dumps(s, sort_keys=True), s["id"], O.Frame(*(tuple(s["frame"][k]) for k in "oxn"))
+    key, i = json.dumps(s, sort_keys=True), s["id"]
     got = _MADE.get(key)
     if got is None:
         kin = O.Kin()
@@ -69,28 +113,21 @@ def op_bar(st: O.State, s: dict) -> None:
             sub, failed, _ = O.run(s["steps"])
             if failed:
                 raise ValueError(failed[-1]["message"])
-            tr = O.gp_Trsf()
+            fr, tr = _frame(s["frame"]), O.gp_Trsf()
             tr.SetValues(*(c for k in range(3) for c in (fr.x[k], fr.y[k], fr.n[k], fr.o[k])))
             one = O.State.of(sub.body, kin)
             kin.up = dict(sub.kin.up)
             b = O._moved(one, sub.body, tr, i + "/")
             kin.up = {k: v for k, v in kin.up.items() if k.startswith(i + "/")}
         else:
-            face, made = O.region_face(fr, {"loops": s["loops"]}, s["regions"][0])
-            b = O.prism(i, face, made, fr.vec(s["length"]), kin, {})
-            size = 4 * O._reach(b.shape)
-            for c in s["cuts"]:
-                b = _cut(b, _half(c["o"], c["n"], size, f"{i}/{c['k']}"))
-            for c in s["copes"]:
-                f2 = O.Frame(*(tuple(c["frame"][k]) for k in "oxn"))
-                far = O.Frame(tuple(p + n * c["h"][0] for p, n in zip(f2.o, f2.n)), f2.x, f2.n)
-                face, made = O.region_face(far, {"loops": c["loops"]}, c["regions"][0])
-                b = _cut(b, O.prism(f"{i}/{c['k']}", face, made, far.vec(c["h"][1] - c["h"][0]), kin, {}))
+            b = _bent(i, s, kin) if s.get("turns") else _leg(i, i, s, s, kin)
         got = b, kin.up
     _keep(_MADE, key, got)
     st.kin.up.update(got[1])
     st.focus, st.body = i, got[0]
     st.home[i] = i
+    for name in {n.split("/")[0] for _, ns in got[0].faces() for n in ns if n.startswith(i + "~")}:
+        st.home[name] = i                                      # las partes de un tubo doblado son de su trozo
 
 
 # ------------------------------------------------------------------------------------------------- por dónde va el cordón

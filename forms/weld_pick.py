@@ -35,7 +35,7 @@ def corners(s: dict) -> list[dict]:
             if any(math.dist(p, q) < W.NEAR for q in seen):
                 continue
             seen.append(p)
-            here = [(o, e) for o in ms.values() if (e := o.has(p))]
+            here = [(o, e) for o in W.legs(ms) if (e := o.has(p))]
             ends, mid = [(o, e) for o, e in here if e != "mid"], [o for o, e in here if e == "mid"]
             pair = None
             if not mid and len(ends) > 1:
@@ -107,10 +107,10 @@ def alike(rows: list[dict], one: dict) -> list[dict]:
 # ------------------------------------------------------------------------------------------------- sitios para placas
 def nooks(s: dict, side: float = 60) -> list[dict]:
     """Los rincones entre dos trozos donde cabe una cartela: {key, a, b, flip, p (dónde se marca), sig}."""
-    ms, out = [m for m in s["members"].values() if m.id not in s["errors"] and not m.round], []
+    ms, out = [m for m in W.legs(s["members"]) if m.id not in s["errors"] and not m.round], []
     for i, a in enumerate(ms):
         for b in ms[i + 1:]:
-            if abs(W.dot(a.d, b.d)) > 0.9999:
+            if a.id == b.id or abs(W.dot(a.d, b.d)) > 0.9999:
                 continue
             at = next(((ea, eb) for p in (a.p, a.q, b.p, b.q) if (ea := a.has(p)) and (eb := b.has(p))), None)
             if at is None:
@@ -134,7 +134,8 @@ def tips(s: dict) -> list[dict]:
     for me in s["members"].values():
         for e in "ab":
             if me.id not in s["errors"] and getattr(me, "m_end", {}).get(e, {}).get("type") == "free":
-                p = me.at((0, 0), me.z0 if e == "a" else me.z1)
+                t = me.tip(e)
+                p = t.at((0, 0), t.z0 if e == "a" else t.z1)
                 out.append({"key": ("e", me.id, e), "member": me.id, "end": e, "p": p, "sig": ("e", _sort(me), round(me.away(e)[2], 2))})
     return out
 
@@ -183,6 +184,8 @@ def reach(w: dict, s: dict, a: str, b: str) -> str:
     ms = s["members"]
     if a not in ms or b not in ms:
         raise ValueError("Solo se alarga un trozo de perfil: mueve la placa")
+    if ms[a].bends or ms[b].bends:
+        raise ValueError("Un tubo doblado no se alarga solo: mueve su punta")
     why = ""
     for me, o in ((ms[a], ms[b]), (ms[b], ms[a])):
         gaps = {e: math.dist(p, W.add(o.p, o.d, max(0.0, min(o.long, W.dot(W.sub(p, o.p), o.d))))) for e, p in (("a", me.p), ("b", me.q))}
@@ -210,7 +213,7 @@ def num(v: float, dec: int = 1) -> str:
 
 
 def cuts(r: dict) -> str:
-    return " y ".join(r["angles"])
+    return " y ".join(r["angles"]) + (" · " + r["bends"] if r.get("bends") else "")
 
 
 def plate_size(r: dict) -> str:

@@ -1526,6 +1526,12 @@ iguales, en un plano, distancia, juntar, sobre la línea, en su medio y fijar. S
 `put_rule` dice con qué choca y pregunta antes de torcer líneas que no se han tocado; cambiar un largo arrastra lo que hay detrás (`WS.stretch`).
 Pruebas: `tests/test_forms_weld_sketch.py` y `tests/test_forms_weld_view.py`.
 
+**Tubo doblado** (`forms/weld_bend.py`): `weld["bends"]` = [{id, at: punto, r}], con `r` en el centro del tubo. Donde se juntan dos líneas, el trozo no
+se corta: las líneas unidas por curvas llevan **un solo trozo** (`chain`; por dentro `_Bent`, con un `_Member` por tramo recto). Largo de barra por el
+centro, sin contar lo que estira la dobladora. Vale para cualquier perfil y en el espacio; a sus tramos rectos llegan otros trozos y sus puntas se cortan
+como las demás. Una vuelta cerrada necesita una esquina sin curva; las placas de lado no van en un tubo doblado. El sólido son prismas y giros exactos
+(`occt_weld._bent`), con el volumen comprobado. Se pone en «Líneas»: dos líneas, o su punto, y «Radio». Pruebas: `tests/test_forms_weld_bend.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

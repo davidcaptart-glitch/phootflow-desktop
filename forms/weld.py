@@ -4,7 +4,7 @@ Va en su pieza del documento (`part["weld"]`); `part["features"]` queda para lo 
 
 ```json
 {"next": 9, "points": {"n1": [0, 0, 760]}, "lines": [{"id": "l1", "a": "n1", "b": "n2"}],
- "rules": [relaciones y cotas del croquis, `forms.weld_sketch`],
+ "rules": [relaciones y cotas del croquis, `forms.weld_sketch`], "bends": [curvas de tubo doblado, `forms.weld_bend`],
  "profiles": {"shs/40×40×3": {perfil entero, `forms.profiles.portable`}},
  "members": [{"id": "m1", "line": "l1", "profile": "…", "align": [-1, 1], "angle": 0, "material": "Acero S235", "name": "Marco",
               "ends": {"a": {"type": "miter", "with": "m2", "gap": 0}}}],
@@ -32,6 +32,7 @@ from sketch2d import profile as PR
 
 from . import params as PA
 from . import profiles as PF
+from . import weld_bend as WB
 from . import weld_sketch as WS
 
 NEAR = 1e-4                                                    # mm: el mismo punto
@@ -72,7 +73,7 @@ def unit(a):
 
 # ------------------------------------------------------------------------------------------------- el documento
 def new_weld() -> dict:
-    return {"next": 1, "points": {}, "lines": [], "rules": [], "profiles": {}, "members": [], "plates": [], "beads": [], "bar": PF.BAR_MM, "kerf": PF.KERF_MM}
+    return {"next": 1, "points": {}, "lines": [], "rules": [], "bends": [], "profiles": {}, "members": [], "plates": [], "beads": [], "bar": PF.BAR_MM, "kerf": PF.KERF_MM}
 
 
 def new_doc(name: str = "Pieza soldada") -> dict:
@@ -88,11 +89,11 @@ def clean(w: dict) -> dict:
     if not isinstance(w, dict):
         raise ValueError("La pieza soldada está dañada.")
     w = {**new_weld(), **w}
-    for k, t in (("points", dict), ("lines", list), ("rules", list), ("profiles", dict), ("members", list), ("plates", list), ("beads", list)):
+    for k, t in (("points", dict), ("lines", list), ("rules", list), ("bends", list), ("profiles", dict), ("members", list), ("plates", list), ("beads", list)):
         if not isinstance(w[k], t):
             raise ValueError(f"La pieza soldada está dañada: «{k}».")
-    ids = list(w["points"]) + [x.get("id") for k in ("lines", "rules", "members", "plates", "beads") for x in w[k] if isinstance(x, dict)]
-    if len(ids) != len(w["points"]) + sum(len(w[k]) for k in ("lines", "rules", "members", "plates", "beads")) or len(set(ids)) != len(ids) \
+    ids = list(w["points"]) + [x.get("id") for k in ("lines", "rules", "bends", "members", "plates", "beads") for x in w[k] if isinstance(x, dict)]
+    if len(ids) != len(w["points"]) + sum(len(w[k]) for k in ("lines", "rules", "bends", "members", "plates", "beads")) or len(set(ids)) != len(ids) \
             or not all(isinstance(i, str) and i for i in ids):
         raise ValueError("La pieza soldada está dañada: hay cosas sin id o repetidas.")
     if any(not isinstance(p, list) or len(p) != 3 for p in w["points"].values()):
@@ -101,6 +102,9 @@ def clean(w: dict) -> dict:
     if any(x.get("a") not in w["points"] or x.get("b") not in w["points"] for x in w["lines"]) or any(x.get("line") not in lines for x in w["members"]):
         raise ValueError("La pieza soldada está dañada: una línea sin sus puntos o un trozo sin su línea.")
     WS.clean(w)
+    WB.clean(w)
+    if len(WB.cover(w)) != sum(len(WB.chain(w, m["line"])) for m in w["members"]):
+        raise ValueError("La pieza soldada está dañada: dos trozos en la misma línea.")
     nums = [int(i[1:]) for i in ids if i[1:].isdigit()]
     w["next"] = max([w["next"] if type(w["next"]) is int else 1, *(n + 1 for n in nums)])
     return w
@@ -154,6 +158,7 @@ def add_member(w: dict, line: str, profile: dict, align=(0, 0), angle: float = 0
     """Pone ese perfil en la línea (o cambia el que tenga: sus puntas, placas y cordones se quedan)."""
     find(w, line)
     w["profiles"][profile["id"]] = PF.portable(profile)
+    line = WB.chain(w, line)[0][0]                              # un tubo doblado es un solo trozo
     m = next((x for x in w["members"] if x["line"] == line), None)
     if m is None:
         if len(w["members"]) >= MAX_MEMBERS:
@@ -191,6 +196,7 @@ def add_bead(w: dict, a: str, b: str, kind: str = "fillet", size: float = 3, **d
 
 def remove(w: dict, i: str) -> list[str]:
     """Quita una línea, un trozo, una placa o un cordón, y lo que no puede seguir sin él. Devuelve lo que se ha quitado."""
+    WB.loosen(w, i)
     gone = {i}
     gone |= {m["id"] for m in w["members"] if m["line"] in gone}
     gone |= {g["id"] for g in w["plates"] if gone & {g.get("member"), *(g.get("members") or ())}}
@@ -203,6 +209,7 @@ def remove(w: dict, i: str) -> list[str]:
                 del m["ends"][e]
     used = {x[k] for x in w["lines"] for k in "ab"}
     w["points"] = {k: p for k, p in w["points"].items() if k in used}
+    w["bends"] = [b for b in w.get("bends") or () if b["at"] in used]
     WS.prune(w)
     _drop_profiles(w)
     return sorted(gone)
@@ -211,6 +218,8 @@ def remove(w: dict, i: str) -> list[str]:
 def split(w: dict, member: str, at: float, vals: dict | None = None) -> str:
     """Parte un trozo a `at` mm del principio de su línea, los dos a escuadra ahí, para soldarlos. Devuelve el nuevo (el del final)."""
     m = find(w, member)
+    if len(WB.chain(w, m["line"])) > 1:
+        raise ValueError("Es un tubo doblado: para partirlo, quita antes una de sus curvas")
     ln = find(w, m["line"])
     p, q = (xyz(w, vals)[ln[k]] for k in "ab")
     long = math.dist(p, q)
@@ -238,7 +247,7 @@ def split(w: dict, member: str, at: float, vals: dict | None = None) -> str:
 
 
 def _touches(w: dict, m: dict, node: str, vals) -> bool:
-    return node in (find(w, m["line"])["a"], find(w, m["line"])["b"])
+    return node in WB.tips(w, m["line"])
 
 
 # ------------------------------------------------------------------------------------------------- la sección, para el motor
@@ -303,9 +312,13 @@ def _cast(o, d, poly) -> float | None:
 class _Member:
     """Un trozo colocado: `o` = centro de su sección a la altura del principio de la línea, `x`, `y`, `d` sus ejes."""
 
-    def __init__(self, w: dict, m: dict, pts: dict, vals: dict):
-        ln = find(w, m["line"])
-        self.id, self.m, self.nodes = m["id"], m, (ln["a"], ln["b"])
+    def __init__(self, w: dict, m: dict, pts: dict, vals: dict, leg: tuple | None = None, before: "_Member | None" = None):
+        i, back = leg or (m["line"], False)
+        ln = find(w, i)
+        self.id, self.m, self.nodes = m["id"], m, (ln["b"], ln["a"]) if back else (ln["a"], ln["b"])
+        ln = dict(zip("ab", self.nodes))
+        self.legs, self.bends, self.m_end = [self], [], {}
+        self.t0, self.t1 = -math.inf, math.inf                  # entre qué alturas es recto (`weld_bend.place`)
         self.p, self.q = pts[ln["a"]], pts[ln["b"]]
         self.long, self.d = math.dist(self.p, self.q), unit(sub(self.q, self.p))
         self.profile = w["profiles"][m["profile"]]
@@ -316,12 +329,24 @@ class _Member:
         a = math.radians(PA.number(m.get("angle") or 0, vals))
         c, s = (math.cos(a), math.sin(a)) if a % (math.pi / 2) > 1e-12 else [(1, 0), (0, 1), (-1, 0), (0, -1)][round(a / (math.pi / 2)) % 4]
         self.x, self.y = add(mul(x, c), y, s), add(mul(y, c), x, -s)
+        if before is not None:                                 # detrás de una curva: la misma sección, girada con el tubo
+            turn, by = cross(before.d, self.d), math.acos(max(-1.0, min(1.0, dot(before.d, self.d))))
+            self.x = unit(WB.turned(before.x, unit(turn), by))
+            self.y = cross(self.d, self.x)
         ax, ay = m.get("align") or (0, 0)
         self.o = add(add(self.p, self.x, -ax * self.sec["w"] / 2), self.y, -ay * self.sec["h"] / 2)
         self.hollow = self.profile["kind"] in ("tube", "pipe") or bool(self.sec["holes"])
         self.round = self.profile["kind"] in ("pipe", "round")
         self.cuts = {"a": [], "b": []}                          # planos (P, n), con n hacia fuera
         self.copes = {"a": [], "b": []}
+
+    def tip(self, end: str) -> "_Member":
+        """El tramo recto de esa punta."""
+        return self
+
+    def leg(self, p) -> "_Member":
+        """El tramo que pasa por ese punto."""
+        return self
 
     def away(self, end: str):
         """Hacia dónde sale el trozo desde esa punta."""
@@ -337,11 +362,11 @@ class _Member:
     def has(self, p) -> str:
         """«a», «b», «mid» o «» según por dónde pasa su línea por ese punto."""
         if math.dist(p, self.p) < NEAR:
-            return "a"
+            return "a" if self.t0 == -math.inf else ""          # donde el tubo dobla no hay punta
         if math.dist(p, self.q) < NEAR:
-            return "b"
+            return "b" if self.t1 == math.inf else ""
         t = dot(sub(p, self.p), self.d)
-        return "mid" if 0 < t < self.long and math.dist(p, add(self.p, self.d, t)) < NEAR else ""
+        return "mid" if max(0, self.t0) < t < min(self.long, self.t1) and math.dist(p, add(self.p, self.d, t)) < NEAR else ""
 
     def z_end(self, end: str, p2) -> float:
         """Hasta dónde llega esa punta en ese punto de la sección, a lo largo del eje."""
@@ -360,11 +385,46 @@ class _Member:
         return min(zs) if end == "b" else max(zs)
 
 
+class _Bent(_Member):
+    """Un tubo doblado: sus tramos rectos (`legs`, cada uno como un trozo) y las curvas que los unen."""
+
+    def __init__(self, w: dict, m: dict, pts: dict, vals: dict, run: list):
+        super().__init__(w, m, pts, vals, run[0])
+        legs = [_Member(w, m, pts, vals, run[0])]
+        for leg in run[1:]:
+            legs.append(_Member(w, m, pts, vals, leg, legs[-1]))
+        nodes = [x.nodes[1] for x in legs[:-1]]
+        self.bends = WB.place(legs, [PA.number(WB.at(w, n)["r"], vals) for n in nodes])
+        self.legs, self.q, self.nodes = legs, legs[-1].q, (legs[0].nodes[0], legs[-1].nodes[1])
+        self.long = sum(x.long for x in legs)
+        self.cuts, self.copes = {"a": legs[0].cuts["a"], "b": legs[-1].cuts["b"]}, {"a": legs[0].copes["a"], "b": legs[-1].copes["b"]}
+        for x in legs:
+            x.m_end = self.m_end
+
+    def tip(self, end: str) -> _Member:
+        return self.legs[0 if end == "a" else -1]
+
+    def leg(self, p) -> _Member:
+        return next((x for x in self.legs if x.has(p)), self.legs[0])
+
+    def away(self, end: str):
+        return self.tip(end).away(end)
+
+    def has(self, p) -> str:
+        return self.leg(p).has(p)
+
+
+def legs(ms: dict[str, _Member]) -> list[_Member]:
+    """Todos los tramos rectos que hay."""
+    return [x for me in ms.values() for x in me.legs]
+
+
 def auto_end(ms: dict[str, _Member], me: _Member, end: str) -> dict:
     """Cómo acaba una punta si no se ha dicho: a tope contra lo que pasa de largo; entre puntas, a inglete los dos iguales más tumbados
     y los demás a tope contra ellos."""
+    me = me.tip(end)
     p = me.p if end == "a" else me.q
-    here = [(o, o.has(p)) for o in ms.values() if o is not me]
+    here = [(o, o.has(p)) for o in legs(ms) if o.id != me.id]
     here = [(o, e) for o, e in here if e]
     across = [o for o, _ in here if abs(dot(o.d, me.d)) < 0.9999]
     if not across:
@@ -435,23 +495,26 @@ def solve(w: dict, vals: dict | None = None) -> dict:
     if w.get("rules") and not WS.solved(w, vals)[1].ok:
         rep = WS.solved(w, vals)[1]
         errors[(rep.conflict or [w["rules"][-1]["id"]])[0]] = rep.message + ": las líneas se quedan como estaban"
+    errors.update(WB.bad(w))
     ms: dict[str, _Member] = {}
     for m in w["members"]:
         try:
-            ms[m["id"]] = _Member(w, m, pts, vals)
+            run = WB.chain(w, m["line"])
+            ms[m["id"]] = _Bent(w, m, pts, vals, run) if len(run) > 1 else _Member(w, m, pts, vals)
         except (ValueError, KeyError) as e:
             errors[m["id"]] = f"Falta su perfil o su línea ({e})" if isinstance(e, KeyError) else str(e)
-    for me in ms.values():
+    for whole in ms.values():
         for end in "ab":
+            me = whole.tip(end)
             try:
-                e = (me.m.get("ends") or {}).get(end) or auto_end(ms, me, end)
+                e = (me.m.get("ends") or {}).get(end) or auto_end(ms, whole, end)
                 gap = PA.number(e.get("gap") or 0, vals)
-                me.m_end = {**getattr(me, "m_end", {}), end: e}
+                me.m_end[end] = e
                 node, u = me.p if end == "a" else me.q, me.away(end)
                 if e["type"] == "free":
                     me.cuts[end] = [(add(node, u, gap), mul(u, -1))]
                     continue
-                others = [ms[k] for k in ([e["with"]] if e["type"] == "miter" else e.get("to") or [])]
+                others = [ms[k].leg(node) for k in ([e["with"]] if e["type"] == "miter" else e.get("to") or [])]
                 if not others:
                     raise ValueError("Falta decir contra qué trozo va")
                 for o in others:
@@ -481,7 +544,7 @@ def solve(w: dict, vals: dict | None = None) -> dict:
             if bad is not None or not need:
                 raise ValueError("Su trozo ya no está" if bad not in ms else "Su trozo tiene un fallo")
             if g["type"] in ("cap", "foot"):
-                plates[g["id"]] = _on_end(ms[g["member"]], g, vals)
+                plates[g["id"]] = _on_end(ms[g["member"]].tip(g["end"]), g, vals)
         except (ValueError, KeyError) as e:
             errors[g["id"]] = str(e) if isinstance(e, ValueError) else f"Falta «{e.args[0]}»"
     for me in ms.values():
@@ -498,31 +561,42 @@ def solve(w: dict, vals: dict | None = None) -> dict:
 
 
 def _measure(me: _Member, errors: dict) -> None:
-    """Largo de punta a punta, largo medio (el del peso) y ángulo de cada punta."""
-    outline = me.sec["pts"]
-    za, zb = [me.z_end("a", p) for p in outline], [me.z_end("b", p) for p in outline]
-    if min(b - a for a, b in zip(za, zb)) < 0.1:
-        errors[me.id] = "No queda trozo: los cortes de sus dos puntas se pisan"
-        return
-    me.z0, me.z1 = min(za), max(zb)
-    me.length = me.z1 - me.z0
+    """Largo de punta a punta (en un tubo doblado, el de la barra recta: por el centro), largo medio (el del peso) y ángulo de cada punta."""
+    outline, whole, A, B = me.sec["pts"], me, me.tip("a"), me.tip("b")
+    za, zb = [A.z_end("a", p) for p in outline], [B.z_end("b", p) for p in outline]
+    A.z0, B.z1 = min(za), max(zb)
+    whole.z0, whole.z1, more, inside = A.z0, B.z1, 0.0, 0.0
+    if A is B:
+        if min(b - a for a, b in zip(za, zb)) < 0.1:
+            errors[me.id] = "No queda trozo: los cortes de sus dos puntas se pisan"
+            return
+    else:
+        if A.t1 - max(za) < 0.1 or min(zb) - B.t0 < 0.1:
+            errors[me.id] = "No cabe la curva antes de la punta: baja el radio o alarga la línea"
+            return
+        straight = sum(x.t1 - x.t0 for x in me.legs[1:-1]) + A.t1 - B.t0
+        more = straight + sum(b["r"] * b["angle"] for b in me.bends)
+        cx, cy = me.sec["center"]                              # lo que pesa va por el centro de la sección, no por el de su caja
+        inside = straight + sum((b["r"] - dot(b["in"], add(mul(x.x, cx), x.y, cy))) * b["angle"] for b, x in zip(me.bends, me.legs))
+    me.length = B.z1 - A.z0 + more
     if me.copes["a"] or me.copes["b"]:
         every = [p for lp in (outline, *me.sec["holes"]) for p in lp]
-        me.net = sum(me.z_end("b", p) - me.z_end("a", p) for p in every) / len(every)
+        me.net = sum(B.z_end("b", p) - A.z_end("a", p) for p in every) / len(every) + inside
     else:
-        me.net = me.z_end("b", me.sec["center"]) - me.z_end("a", me.sec["center"])
-    me.angles, me.tilt = [], []
+        me.net = B.z_end("b", me.sec["center"]) - A.z_end("a", me.sec["center"]) + inside
+    whole.angles, whole.tilt = [], []
     for end in "ab":
+        me = whole.tip(end)
         if me.copes[end]:
             o = me.copes[end][0][0]
             c = abs(dot(o.d, me.d))
-            me.angles.append(("cope", round(math.degrees(math.acos(min(1.0, c))), 2)))
-            me.tilt.append(("c", dot(o.d, me.x), dot(o.d, me.y), dot(o.d, me.d)))
+            whole.angles.append(("cope", round(math.degrees(math.acos(min(1.0, c))), 2)))
+            whole.tilt.append(("c", dot(o.d, me.x), dot(o.d, me.y), dot(o.d, me.d)))
             continue
         ns = [n for _, n in me.cuts[end]]
         a = min(math.degrees(math.asin(min(1.0, abs(dot(n, me.d))))) for n in ns)
-        me.angles.append(("plane" if len(ns) == 1 else "planes", round(a, 2)))
-        me.tilt.append(("p", *(c for n in ns for c in (dot(n, me.x), dot(n, me.y), dot(n, me.d)))))
+        whole.angles.append(("plane" if len(ns) == 1 else "planes", round(a, 2)))
+        whole.tilt.append(("p", *(c for n in ns for c in (dot(n, me.x), dot(n, me.y), dot(n, me.d)))))
 
 
 # ------------------------------------------------------------------------------------------------- placas
@@ -584,6 +658,8 @@ def _on_end(me: _Member, g: dict, vals: dict) -> dict:
 def _on_side(ms: dict, g: dict, vals: dict) -> dict:
     """Una placa apoyada en un lado del trozo, con su centro a `at` mm del principio de la línea."""
     me, t = ms[g["member"]], _size(g["t"], vals, "El espesor")
+    if me.bends:
+        raise ValueError("En un tubo doblado, las placas van en sus puntas")
     if me.round:
         raise ValueError("Una placa plana no se apoya en un tubo redondo: ponla en una punta")
     a, b = (_size(v, vals, "El lado") for v in g["size"])
@@ -596,6 +672,7 @@ def _on_side(ms: dict, g: dict, vals: dict) -> dict:
 def _gusset(ms: dict, g: dict, vals: dict) -> dict:
     """La cartela en el rincón entre dos trozos: `size` = sus lados a lo largo de cada uno."""
     a, b = (ms[k] for k in g["members"])
+    a, b = next(((x, y) for x in a.legs for y in b.legs if any(x.has(p) and y.has(p) for p in (x.p, x.q, y.p, y.q))), (a, b))
     la, lb = (_size(v, vals, "El lado") for v in g["size"])
     t, snip, off = _size(g["t"], vals, "El espesor"), PA.number(g.get("snip") or 0, vals), PA.number(g.get("offset") or 0, vals)
     corner, u1, u2, w = nook(a, b, g.get("flip"))
@@ -712,6 +789,32 @@ def names(w: dict) -> dict[str, str]:
     return all_
 
 
+def _copes(me: _Member, ends: str) -> list[dict]:
+    return [{"frame": {"o": list(add(o.o, me.away(e), gap)), "x": list(o.x), "n": list(o.d)}, "loops": o.sec["loops"], "k": f"{e}-{o.id}",
+             "regions": [{"outer": o.sec["regions"][0]["outer"], "holes": []}] if o.hollow else o.sec["regions"],
+             "h": [-2 * o.long - 1e3, 3 * o.long + 1e3]} for e in ends for o, gap in me.copes[e]]
+
+
+def _pieces(me: _Bent) -> dict:
+    """Un tubo doblado para el motor: sus tramos rectos, cada punta con sus cortes, y las curvas."""
+    out, n = [], len(me.legs) - 1
+    for k, x in enumerate(me.legs):
+        ends = "a" if not k else "b" if k == n else ""
+        z0 = x.z0 - (1.0 if x.cuts["a"] else 0.5) if ends == "a" else x.t0
+        z1 = x.z1 + (1.0 if x.cuts["b"] else 0.5) if ends == "b" else x.t1
+        if z1 - z0 < 1e-6:                                     # dos curvas seguidas, sin recto en medio
+            continue
+        out.append({"k": k, "frame": {"o": list(x.at((0, 0), z0)), "x": list(x.x), "n": list(x.d)}, "length": z1 - z0,
+                    "cuts": [{"o": list(P), "n": list(u), "k": f"{e}{j}"} for e in ends for j, (P, u) in enumerate(x.cuts[e])], "copes": _copes(x, ends)})
+    return {"legs": out, "turns": [{"frame": {"o": list(b["o"]), "x": list(b["x"]), "n": list(b["n"])}, "c": list(b["c"]), "axis": list(b["axis"]),
+                                    "angle": b["angle"]} for b in me.bends]}
+
+
+def bend_names(i: str, legs: int) -> list[str]:
+    """Cómo se llaman las partes de un tubo doblado en el sólido: el primer tramo, como el trozo."""
+    return [i, *(f"{i}~{k}" for k in range(1, legs)), *(f"{i}~c{k}" for k in range(legs - 1))]
+
+
 def steps(w: dict, vals: dict | None = None) -> list[dict]:
     """Los pasos de `rebuild`: un cuerpo por trozo y por placa, y por dónde va cada cordón. Van delante de `features`."""
     from . import doc as D
@@ -723,10 +826,11 @@ def steps(w: dict, vals: dict | None = None) -> list[dict]:
             out.append({"id": i, "type": "bar", "error": err[i]})
             continue
         me = s["members"][i]
+        if me.bends:
+            out.append({"id": i, "type": "bar", "loops": me.sec["loops"], "regions": me.sec["regions"], **_pieces(me)})
+            continue
         cuts = [{"o": list(P), "n": list(n), "k": f"{e}{k}"} for e in "ab" for k, (P, n) in enumerate(me.cuts[e])]
-        copes = [{"frame": {"o": list(add(o.o, me.away(e), gap)), "x": list(o.x), "n": list(o.d)}, "loops": o.sec["loops"], "k": f"{e}-{o.id}",
-                  "regions": [{"outer": o.sec["regions"][0]["outer"], "holes": []}] if o.hollow else o.sec["regions"],
-                  "h": [-2 * o.long - 1e3, 3 * o.long + 1e3]} for e in "ab" for o, gap in me.copes[e]]
+        copes = _copes(me, "ab")
         z0, z1 = me.z0 - (1.0 if me.cuts["a"] else 0.5), me.z1 + (1.0 if me.cuts["b"] else 0.5)
         out.append({"id": i, "type": "bar", "frame": {"o": list(me.at((0, 0), z0)), "x": list(me.x), "n": list(me.d)}, "loops": me.sec["loops"],
                     "regions": me.sec["regions"], "length": z1 - z0, "cuts": cuts, "copes": copes})
@@ -744,7 +848,8 @@ def steps(w: dict, vals: dict | None = None) -> list[dict]:
     inner = {m["id"]: s["members"][m["id"]].sec["inner"] for m in w["members"] if m["id"] in have}
     for b in w["beads"]:
         x = {"id": b["id"], "type": "seam", "a": b["a"], "b": b["b"], "kind": b["type"], "both": b.get("both", True),
-             "inner": sorted(f"{k}/side/{e}" for k in (b["a"], b["b"]) for e in inner.get(k, ()))}
+             "inner": sorted(f"{q}/side/{e}" for k in (b["a"], b["b"]) for e in inner.get(k, ())
+                             for q in bend_names(k, len(s["members"][k].legs)))}
         if not {b["a"], b["b"]} <= have:
             x["error"] = "Una de las dos cosas que une ya no está o tiene un fallo"
         out.append(x)
@@ -780,6 +885,10 @@ _SAME = {"tube": (_TURN2, "xy"), "flat": (_TURN2, "xy"), "beam": (_TURN2, "xy"),
 
 def _key(me: _Member) -> tuple:
     """Lo que hace iguales a dos trozos: la misma barra, el mismo largo y los mismos cortes, se miren por donde se miren."""
+    if me.bends:
+        me.plain = me.profile["kind"] in ("tube", "pipe", "round") and all(v[0] == "p" and len(v) == 4 and abs(abs(v[3]) - 1) < 1e-9 for v in me.tilt)
+        ways = [_shape(me, k) for k in ((False, True) if me.plain else (False,))]
+        return me.m["profile"], me.m.get("material", ""), round(me.length, 1), ("bent", min(ways))
     kind, d = me.profile["kind"], me.profile["dims"]
     turns, flips = _SAME.get(kind, (_TURN2[:1], ""))
     if kind == "tube" and abs(d["h"] - d["b"]) < 1e-9:
@@ -809,6 +918,27 @@ def _key(me: _Member) -> tuple:
     return me.m["profile"], me.m.get("material", ""), round(me.length, 1), min(ways)
 
 
+def _shape(me: _Bent, back: bool) -> tuple:
+    """Los rectos, las curvas y lo girada que va cada una respecto a la de antes, desde una punta o desde la otra. Con las puntas a escuadra y una
+    sección igual por sus dos lados (tubo, macizo) basta; si no, cuentan también las puntas y no se da la vuelta: antes dos letras que una equivocada."""
+    A, B, bs = me.legs[0], me.legs[-1], me.bends
+    runs = [A.t1 - A.z0, *(x.t1 - x.t0 for x in me.legs[1:-1]), B.z1 - B.t0]
+    turns = [(b["r"], b["angle"]) for b in bs]
+    twist = [math.atan2(dot(cross(m["axis"], n["axis"]), x.d), dot(m["axis"], n["axis"])) for m, n, x in zip(bs, bs[1:], me.legs[1:])]
+    twist = [math.pi if abs(abs(v) - math.pi) < 1e-6 else v for v in twist]
+    lie = [dot(bs[0]["in"], A.x), dot(bs[0]["in"], A.y)]       # por dónde dobla
+    if back:
+        runs, turns, twist = runs[::-1], turns[::-1], twist[::-1]
+        v = WB.turned(bs[-1]["in"], bs[-1]["axis"], bs[-1]["angle"])
+        lie = [dot(v, B.x), dot(v, B.y)]
+    if me.plain:
+        d = me.profile["dims"]
+        lie = [] if me.round else sorted(map(abs, lie)) if abs(d["h"] - d["b"]) < 1e-9 else list(map(abs, lie))
+    r = lambda v: tuple(round(c, 3) + 0.0 for c in v)  # noqa: E731
+    ends = () if me.plain else tuple(tuple(round(c, 4) + 0.0 if isinstance(c, float) else c for c in v) for v in me.tilt)
+    return r(runs), tuple(r(v) for v in turns), r(twist), r(lie), ends
+
+
 def density(material: str) -> float:
     return MATERIALS.get(material, PF.DENSITY)
 
@@ -833,6 +963,7 @@ def cutlist(w: dict, s: dict) -> dict:
         names = [x.m.get("name") for x in g if x.m.get("name")]
         rows.append({"name": max(set(names), key=names.count) if names else "", "profile": me.m["profile"], "size": me.profile["name"],
                      "material": me.m.get("material", ""), "count": len(g), "length": round(me.length, 1), "angles": [angle_text(a) for a in me.angles],
+                     "bends": WB.text([(round(math.degrees(b["angle"]), 2), round(b["r"], 2)) for b in me.bends]),
                      "kg": sum(x.net for x in g) * kgm / 1000, "ids": [x.id for x in g]})
     order = {p: i for i, p in enumerate(dict.fromkeys((m["profile"], m.get("material", "")) for m in w["members"]))}
     rows.sort(key=lambda r: (order[r["profile"], r["material"]], -r["length"], r["ids"]))
