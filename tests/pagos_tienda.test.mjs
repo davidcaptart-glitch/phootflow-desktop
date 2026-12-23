@@ -788,6 +788,33 @@ test("founder: invitar por correo, aceptar con la cuenta y verlo en Licencias, s
   assert.equal((await E.pedir(await persona(), { accion: "founder", token })).body.error, "usada");
 });
 
+test("founder: ver la invitación antes de aceptarla (014), sin el correo y sin aceptar nada", conPg, async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const yo = await persona();
+  const correo = await correoDe(yo);
+  await E.mandar(own, { accion: "founder_invitar", correo, opciones: ["PF-PHO"], hasta: "2030-01-01T00:00:00Z" });
+  const token = tokenDe(E.buzon[0]);
+  const v = await E.pedir(yo, { accion: "founder", token, ver: true });
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  assert.equal(v.body.estado, "pendiente");
+  assert.equal(v.body.correo, "tuyo");
+  assert.deepEqual(v.body.nombres, ["PHOOTFLOW PHOTOGRAPHY"]);
+  assert.match(v.body.hasta, /^2030-01-01/);
+  assert.ok(v.body.caduca);
+  assert.doesNotMatch(JSON.stringify(v.body), new RegExp(correo.replace(/[.+]/g, "\\$&")));
+  assert.deepEqual((await E.pedir(yo, { accion: "mis_licencias" })).body.licencias.map((l) => l.founder ?? null)
+    .filter(Boolean), []);                                               // ver no concede nada
+  const otra = await E.pedir(await persona(), { accion: "founder", token, ver: true });
+  assert.equal(otra.body.correo, "otro");
+  assert.equal((await E.pedir(yo, { accion: "founder", token: "x".repeat(43), ver: true })).status, 404);
+  assert.equal((await E.pedir(yo, { accion: "founder", token })).status, 200);       // aceptar sigue igual
+  const ya = await E.pedir(yo, { accion: "founder", token, ver: true });
+  assert.equal(ya.body.estado, "aceptada");
+  assert.equal(ya.body.ya, true);
+  assert.equal((await E.pedir(await persona(), { accion: "founder", token, ver: true })).body.error, "usada");
+});
+
 test("founder: solo con ese correo; reenviar invalida el enlace anterior; sin correo, el enlace va a quien invita",
   conPg, async () => {
   const E = entorno();

@@ -34,10 +34,10 @@ class PagosTienda(unittest.TestCase):
         except RuntimeError as e:
             self.skipTest(str(e))
         try:
-            pg.base(hasta="013")
+            pg.base(hasta="014")
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 39", r.stdout)
+            self.assertIn("pass 40", r.stdout)
             self.assertIn("fail 0", r.stdout)
         finally:
             pg.stop()

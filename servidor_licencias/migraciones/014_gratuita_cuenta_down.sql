@@ -91,6 +91,7 @@ begin
 end $$;
 
 drop function if exists licencia.huellas_purgar();
+drop function if exists licencia.founder_consultar(uuid, text);
 drop function if exists licencia.admin_prueba_reabrir(uuid, text, text);
 drop function if exists licencia.admin_pruebas(uuid, uuid);
 drop function if exists licencia.equipo_placa(uuid, text, text);

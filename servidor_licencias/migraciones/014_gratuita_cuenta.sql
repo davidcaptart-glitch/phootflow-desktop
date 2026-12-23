@@ -411,6 +411,35 @@ begin
     return n;
 end $$;
 
+-- Founder (D-272): ver una invitación antes de aceptarla, sin tocar nada y sin dar el correo invitado. Los mismos
+-- códigos que founder_aceptar (invitacion_no_valida, retirada, usada, caducada, cuenta_inactiva); la del correo no es
+-- un error aquí sino `correo`: «tuyo», «otro» o «sin_verificar» (lo mismo que diría aceptar, sin decir cuál es). La
+-- 011 crea la tabla: en plpgsql no hace falta al crear la función.
+create or replace function licencia.founder_consultar(cuenta uuid, huella text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+    inv public.founder_invitaciones;
+    u record;
+begin
+    select * into inv from public.founder_invitaciones x where x.huella = founder_consultar.huella;
+    if not found then raise exception 'invitacion_no_valida'; end if;
+    if inv.estado = 'retirada' then raise exception 'retirada'; end if;
+    if inv.estado = 'aceptada' then
+        if inv.cuenta_id = cuenta then
+            return jsonb_build_object('estado', 'aceptada', 'ya', true, 'hasta', inv.hasta, 'caduca', null,
+                                      'nombres', licencia._founder_nombres(inv.opciones), 'correo', 'tuyo');
+        end if;
+        raise exception 'usada';
+    end if;
+    if inv.caduca <= now() then raise exception 'caducada'; end if;
+    if not identidad.activa(cuenta) then raise exception 'cuenta_inactiva'; end if;
+    select email, email_confirmed_at into u from auth.users where id = cuenta;
+    return jsonb_build_object('estado', 'pendiente', 'ya', false, 'hasta', inv.hasta, 'caduca', inv.caduca,
+        'nombres', licencia._founder_nombres(inv.opciones),
+        'correo', case when u.email_confirmed_at is null then 'sin_verificar'
+                       when lower(u.email) = inv.correo then 'tuyo' else 'otro' end);
+end $$;
+
 do $$
 declare f record;
 begin
@@ -418,7 +447,7 @@ begin
              where n.nspname = 'licencia' and p.proname in ('config_int', 'h2', 'placa_fiable', 'prueba_del_equipo',
                  'prueba_aqui', 'prueba_empezar', 'cuenta_licencia', 'vigente', 'cuenta_acceso', 'equipo_placa',
                  'admin_pruebas', 'admin_prueba_reabrir', 'admin_cliente', 'admin_prueba_alargar',
-                 'huellas_purgar') loop
+                 'huellas_purgar', 'founder_consultar') loop
         execute 'revoke all on function ' || f.sig || ' from public, anon, authenticated';
         execute 'grant execute on function ' || f.sig || ' to service_role';
     end loop;

@@ -176,6 +176,10 @@ Después, quien pague sigue con la misma cuenta. La clave de siempre sigue valie
 - Backoffice: `pruebas` (de una cuenta o de un PC) y `prueba_reabrir` («Dar otra prueba a este PC…», permiso nuevo
   `prueba.reabrir`, con motivo): no borra la fila, la marca con quién, cuándo y por qué, y lo apunta en `historial` y
   `admin_auditoria`. La pantalla, cuando se hagan las del backoffice (§8).
+- Founder: `tienda {accion: "founder", token, ver: true}` = ver la invitación sin aceptarla (`licencia.founder_consultar`):
+  `{estado: "pendiente" | "aceptada", ya, nombres, hasta, caduca, correo: "tuyo" | "otro" | "sin_verificar"}`, sin el
+  correo invitado; mismos códigos que aceptar (404 `invitacion_no_valida`, 409 `usada`, 410 `caducada`/`retirada`,
+  403 `cuenta_inactiva`) y el mismo límite de 20 por hora (cuenta junto con aceptar). Sin `ver`, acepta como siempre.
 - `licencias_config`: `placa_repetida` = 3 y **`huellas_conservar_dias` = PENDIENTE** (null: lo decide David con su
   asesor; mientras sea null `huellas_purgar` no borra nada). Las pruebas de cuentas ya borradas se guardan sin
   ningún dato de la persona; `equipos_gratuitos` (nombre y versión del PC) se borra con la cuenta.

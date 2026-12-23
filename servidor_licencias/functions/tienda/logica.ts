@@ -233,11 +233,14 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
           pago_terminado: resumen?.pago_terminado ?? false }, h);
       }
       case "founder": {                              // aceptar una invitación founder con la cuenta abierta
+        // con `ver: true` solo la consulta (014): qué incluye, hasta cuándo y si sigue valiendo, sin aceptarla ni
+        // dar el correo invitado; mismo límite por hora (la clave es la acción) y mismos códigos
         const token = texto(cuerpo.token, 100);
         if (!token || !/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new Fallo(400, "peticion");
         const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
         const huella = Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
-        return json(200, await llamar(deps, "licencia.founder_aceptar", { cuenta: uid, huella }), h);
+        const fn = cuerpo.ver === true ? "licencia.founder_consultar" : "licencia.founder_aceptar";
+        return json(200, await llamar(deps, fn, { cuenta: uid, huella }), h);
       }
       case "mis_equipos":
         return json(200, { equipos: await llamar(deps, "licencia.mis_equipos", { usuario: uid }) }, h);

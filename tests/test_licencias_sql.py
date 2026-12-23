@@ -6,6 +6,7 @@ desplegada: de ella se comprueba que lo que hace hoy con una clave sigue igual c
 """
 from __future__ import annotations
 
+import json
 import time
 import unittest
 
@@ -1186,6 +1187,53 @@ class Gratuita014(unittest.TestCase):
                                       f"from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
                                       f"where n.nspname = 'licencia' and p.proname = '{fn}'"), "f")
         self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+    def test_founder_ver_sin_aceptar(self):
+        """La consulta de la invitación: qué incluye y hasta cuándo, sin aceptarla ni dar el correo invitado."""
+        def persona(ok=True):
+            uid = self.pg.user(confirmed=ok)
+            return uid, self.sql(f"select email from auth.users where id = '{uid}'")
+
+        def invitar(correo, caduca="now() + interval '14 days'"):
+            h = huella()
+            self.j(f"select licencia.founder_invitar('{correo}', '{{PF-DES}}', now() + interval '400 days', 'n', "
+                   f"'{h}', {caduca}, 'admin:prueba')")
+            return h
+
+        yo, correo = persona()
+        h = invitar(correo)
+        ver = lambda uid, hh: self.j(f"select licencia.founder_consultar('{uid}', '{hh}')")
+        v = ver(yo, h)
+        self.assertEqual((v["estado"], v["ya"], v["correo"], v["nombres"]),
+                         ("pendiente", False, "tuyo", ["PHOOTFLOW DESIGN"]))
+        self.assertTrue(v["hasta"] and v["caduca"])
+        self.assertNotIn(correo, json.dumps(v))                                 # nunca el correo
+        otro, _ = persona()
+        self.assertEqual(ver(otro, h)["correo"], "otro")
+        sin, _ = persona(ok=False)
+        try:                                                                    # como al aceptar
+            self.assertEqual(ver(sin, h)["correo"], "sin_verificar")
+        except PgError as e:
+            self.assertIn("cuenta_inactiva", str(e))
+        self.assertEqual(self.sql(f"select estado from public.founder_invitaciones where huella = '{h}'"),
+                         "pendiente")                                           # ver no acepta nada
+        self.assertEqual(self.sql("select count(*) from public.historial where accion like 'founder_acep%'"), "0")
+        self.j(f"select licencia.founder_aceptar('{yo}', '{h}')")
+        self.assertEqual((ver(yo, h)["estado"], ver(yo, h)["ya"]), ("aceptada", True))
+        for uid, hh, codigo in [(otro, h, "usada"), (yo, huella(), "invitacion_no_valida")]:
+            with self.assertRaisesRegex(PgError, codigo):
+                ver(uid, hh)
+        u3, c3 = persona()
+        h3 = invitar(c3, caduca="now() + interval '1 second'")
+        time.sleep(1.5)
+        with self.assertRaisesRegex(PgError, "caducada"):
+            ver(u3, h3)
+        u4, c4 = persona()
+        h4 = invitar(c4)
+        iid = self.sql(f"select id from public.founder_invitaciones where huella = '{h4}'")
+        self.sql(f"select licencia.founder_retirar('{iid}', 'admin:x')")
+        with self.assertRaisesRegex(PgError, "retirada"):
+            ver(u4, h4)
 
     def test_idempotente_y_down(self):
         self.pg.apply("014_gratuita_cuenta.sql")
