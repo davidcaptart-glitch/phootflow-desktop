@@ -82,6 +82,17 @@ class LocalProvider(StorageProvider):
     def local_path(self, path: str) -> str | None:
         return self.abs(path)
 
+    def md5(self, path: str) -> str | None:
+        full = self.abs(path)
+        if not os.path.isfile(full):
+            return None
+        import hashlib
+        h = hashlib.md5()
+        with open(full, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h.update(b)
+        return h.hexdigest()
+
     def read_to(self, path: str, local_path: str, progress=None) -> str:
         src = self.abs(path)
         if not os.path.isfile(src):

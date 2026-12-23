@@ -1806,6 +1806,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   carpetas), MD5 de Drive para no pisar (`overwrite=True` sustituye el contenido del mismo archivo: mismo enlace y
   comentarios), papelera de Drive, `duplicates_in`. `SCOPE` sigue siendo `drive` completo: pasar a `drive.file`
   (D-05) rompe subir a carpetas pegadas por enlace y lo decide David. Pruebas en `tests/test_storage_gdrive.py`.
+  Etapa S4 (plan en `docs/hoja_de_ruta/plan_almacenamiento_S4.md`), hechos el estado y el modo híbrido. Modos de
+  `config.MODES`: local · share · hybrid · cloud_cache (`cloud_first` se lee como cloud_cache). `storage/status.py`
+  = el contrato con LIBRARY (§10, sin Qt, nunca escriben en el registro): `Storage.for_cfg(cfg).status/status_many/
+  in_state/ref_for_path/path_for_ref/estimate/request/job/cancel/changes_since` (y funciones con la carpeta de
+  siempre); estados local/both/cloud/upload/download/conflict/missing con `actions` = None o el motivo;
+  `sync_folder(carpeta)` = lo que un módulo llama al acabar una etapa (solo en híbrido/caché; solo stat).
+  `storage/sync.py` = la cola (`almacenamiento\cola.db`, hilo `start`/`stop`, `run_once` en pruebas): reanudable,
+  prioridades (pantalla > entregas > documentos > ZIP > originales; «Descartadas» y lo oculto nunca), tope de banda
+  (`Throttle`), alta en el registro y hash en su hilo. **Nunca pisa**: copia nuestra antigua → «Versiones
+  anteriores/», cambiada por otro → «(conflicto, <equipo>, <fecha>)» al lado y estado conflict; al bajar, al lado.
+  «Liberar espacio» solo con el MD5 de la nube igual en ese momento y el archivo sin cambiar, a la Papelera; nunca
+  un original ni en modo local/share. Pruebas con el Drive falso en `tests/test_storage_status.py`.
 - `history/` — **HISTORIAL por acciones** de cada archivo (sin Qt; H1–H5 del roadmap de COLLABORATION, D-127…D-134 =
   CO-29…CO-36, diseño en `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11). Motor hecho, **sin
   interfaz** (la tira «Historial ▴» es de la sesión de diseño; API resumida en `history/__init__.py`). `store.HistoryStore`

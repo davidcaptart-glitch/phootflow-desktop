@@ -214,7 +214,8 @@ class Registry:
         if known:
             loc = self._q("select * from file_location where provider = ? and account = ? and path = ?",
                           (*LOCAL, p))[0]
-            if loc["size"] == size and abs(loc["mtime"] - mtime) < 0.01 and loc["state"] != "missing":
+            gone = loc["state"] in ("missing", "cloud_only")      # cloud_only = liberado (S4) y vuelve
+            if loc["size"] == size and abs(loc["mtime"] - mtime) < 0.01 and not gone:
                 return known
             h = file_hash or content_hash(p)
             with self._tx() as db:
@@ -318,6 +319,70 @@ class Registry:
             if db.execute("select 1 from file_version where file_id = ? and locked = 1", (file_id,)).fetchone():
                 raise RegistryError("Tiene versiones bloqueadas")
             db.execute("delete from file_ref where id = ?", (file_id,))
+
+    # ---- ubicaciones en la nube (etapa S4: las escribe `storage.sync`)
+    def set_location(self, file_id: str, version_id: str | None, provider: str, account: str, path: str,
+                     remote_id: str = "", size: int = -1, mtime: float = 0.0, state: str = "synced",
+                     synced_at: float | None = None) -> None:
+        """Apunta (o pone al día) dónde está una copia. En la nube `path` es la ruta dentro de la cuenta."""
+        if state not in STATES:
+            raise RegistryError(f"Estado desconocido: {state}")
+        if provider == LOCAL[0]:
+            path = norm_path(path)
+        with self._tx() as db:
+            if not db.execute("select 1 from file_ref where id = ?", (file_id,)).fetchone():
+                raise RegistryError(f"Archivo desconocido: {file_id}")
+            db.execute("insert or replace into file_location (file_id, version_id, provider, account, path, "
+                       "remote_id, size, mtime, state, synced_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (file_id, version_id, provider, account, path, remote_id, size, mtime, state, synced_at))
+
+    def set_location_state(self, provider: str, account: str, path: str, state: str) -> None:
+        if state not in STATES:
+            raise RegistryError(f"Estado desconocido: {state}")
+        if provider == LOCAL[0]:
+            path = norm_path(path)
+        with self._tx() as db:
+            db.execute("update file_location set state = ? where provider = ? and account = ? and path = ?",
+                       (state, provider, account, path))
+
+    def remove_location(self, provider: str, account: str, path: str) -> None:
+        """Olvida una ubicación (nunca toca el archivo)."""
+        if provider == LOCAL[0]:
+            path = norm_path(path)
+        with self._tx() as db:
+            db.execute("delete from file_location where provider = ? and account = ? and path = ?",
+                       (provider, account, path))
+
+    def bulk(self, paths=(), ids=()) -> tuple[dict, dict]:
+        """Para consultas de muchos archivos en pocas lecturas: ({ruta local normalizada: file_id},
+        {file_id: {"file": dict, "locs": [dict]}}). Solo lee el registro, no el disco."""
+        by_path, fids = {}, set(ids or ())
+        norm = [norm_path(p) for p in paths or ()]
+        for i in range(0, len(norm), 500):
+            part = norm[i:i + 500]
+            q = ",".join("?" * len(part))
+            for r in self._q(f"select path, file_id from file_location where provider = ? and account = ? "
+                             f"and path in ({q})", (*LOCAL, *part)):
+                by_path[r["path"]] = r["file_id"]
+                fids.add(r["file_id"])
+        out = {}
+        fl = sorted(fids)
+        for i in range(0, len(fl), 500):
+            part = fl[i:i + 500]
+            q = ",".join("?" * len(part))
+            for r in self._q(f"select * from file_ref where id in ({q})", part):
+                out[r["id"]] = {"file": dict(r), "locs": []}
+            for r in self._q(f"select * from file_location where file_id in ({q})", part):
+                if r["file_id"] in out:
+                    out[r["file_id"]]["locs"].append(dict(r))
+        return by_path, out
+
+    def under(self, folder: str) -> list[str]:
+        """Archivos con alguna ubicación local dentro de `folder` (o de sus subcarpetas)."""
+        base = norm_path(folder).rstrip("\\/") + os.sep
+        like = base.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+        return [r["file_id"] for r in self._q("select distinct file_id from file_location where provider = ? and "
+                                              "account = ? and path like ? escape '!'", (*LOCAL, like))]
 
     # ---- comprobaciones
     def _mark_missing(self, file_id: str) -> None:

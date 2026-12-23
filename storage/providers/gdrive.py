@@ -115,6 +115,10 @@ class GoogleDriveProvider(StorageProvider):
         names = [e.name for e in self.list(path)]
         return sorted({n for n in names if names.count(n) > 1})
 
+    def md5(self, path: str) -> str | None:
+        m = self._meta(path)
+        return (m or {}).get("md5Checksum") if m and m.get("mimeType") != FOLDER else None
+
     def read_to(self, path: str, local_path: str, progress=None) -> str:
         m = self._meta(path)
         if not m or m.get("mimeType") == FOLDER:
@@ -146,6 +150,9 @@ class GoogleDriveProvider(StorageProvider):
             fid = old["id"]
         else:
             fid = self.drive.upload(local_path, parent, progress)
+            name = posixpath.basename(p)
+            if name != os.path.basename(local_path):      # Drive le pone el nombre del archivo local
+                self.drive.move(fid, None, None, name)
         return self._entry(p, self.drive.metadata(fid))
 
     def move(self, src: str, dst: str) -> Entry:

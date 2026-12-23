@@ -33,9 +33,11 @@ from storage import providers as P
 SCHEMA = 1
 FILE = "almacenamiento.json"
 LEVELS = ("global", "product", "workspace", "project")
-MODES = {"hybrid": "Copia de trabajo en el equipo (sin conexión)",
-         "cloud_first": "En la nube; el equipo solo guarda lo que estás usando",
-         "local": "Solo en este equipo"}
+MODES = {"local": "Solo en este equipo",
+         "share": "En este equipo; la nube solo para compartir",
+         "hybrid": "Híbrido: la copia buena aquí y otra en la nube",
+         "cloud_cache": "En la nube; aquí solo lo que estás usando"}
+MODE_ALIASES = {"cloud_first": "cloud_cache"}      # nombre de la etapa S2
 KEEP_LOCAL = {"all": "Todo", "working": "Lo que estoy usando", "none": "Nada (solo caché)"}
 FIELDS = ("account", "root", "structure", "mode", "keep_local", "versions", "backup")
 DEFAULTS = {"account": None, "root": "", "structure": "", "mode": "hybrid", "keep_local": "working",
@@ -185,6 +187,7 @@ def resolve(cfg: dict, category: str, products=(), workspace: str = "", project:
     # una regla que cambia de cuenta sin decir carpeta no hereda la carpeta de otra cuenta
     if why["account"] and why["root"] and _rank_of(ranked, why["root"]) < _rank_of(ranked, why["account"]):
         out["root"], why["root"] = "", None
+    out["mode"] = MODE_ALIASES.get(out["mode"], out["mode"])
     out["category"] = category
     out["why"] = why
     return out
@@ -258,7 +261,7 @@ def problems(cfg: dict) -> list[str]:
         acc = (r.get("target") or {}).get("account")
         if acc and acc not in ids:
             out.append(f"Regla {rid}: la cuenta «{acc}» no existe")
-        if "mode" in r and r["mode"] not in MODES:
+        if "mode" in r and r["mode"] not in MODES and r["mode"] not in MODE_ALIASES:
             out.append(f"Regla {rid}: modo desconocido «{r['mode']}»")
         if "keep_local" in r and r["keep_local"] not in KEEP_LOCAL:
             out.append(f"Regla {rid}: copia local desconocida «{r['keep_local']}»")

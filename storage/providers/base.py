@@ -151,6 +151,11 @@ class StorageProvider:
     def versions(self, path: str) -> list[dict]:
         return []
 
+    def md5(self, path: str) -> str | None:
+        """MD5 del contenido tal como lo guarda el proveedor (para comprobar una copia antes de liberar espacio).
+        None si no lo sabe o no existe."""
+        return None
+
     def describe(self) -> dict:
         return {"id": self.account.id, "provider": self.kind, "label": self.account.label,
                 "root": self.account.root, "caps": sorted(self.caps)}

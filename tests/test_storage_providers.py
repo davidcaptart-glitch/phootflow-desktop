@@ -167,14 +167,14 @@ class ConfigTest(unittest.TestCase):
 
         r = C.resolve(self.cfg, "projects", products=["PF-PHO"])
         self.assertEqual((r["account"], r["root"], r["mode"], r["versions"]),
-                         (self.g["id"], "Fotografía/Proyectos", "cloud_first", 5))
+                         (self.g["id"], "Fotografía/Proyectos", "cloud_cache", 5))   # cloud_first = alias
         r = C.resolve(self.cfg, "projects", products=["PF-DES"])
         self.assertEqual(r["root"], "PhootFlow")
         r = C.resolve(self.cfg, "projects", products=["PF-PHO"], workspace="signage")
-        self.assertEqual((r["account"], r["root"], r["mode"]), (self.d["id"], "Rotulación", "cloud_first"))
+        self.assertEqual((r["account"], r["root"], r["mode"]), (self.d["id"], "Rotulación", "cloud_cache"))
         r = C.resolve(self.cfg, "deliveries", products=["PF-PHO"], project="boda-ana")
         self.assertEqual((r["account"], r["root"], r["keep_local"], r["mode"]),
-                         (self.g["id"], "Clientes/Ana", "all", "cloud_first"))
+                         (self.g["id"], "Clientes/Ana", "all", "cloud_cache"))
         self.assertEqual(r["why"]["root"], p["id"])
 
     def test_category_specificity_within_level(self):
