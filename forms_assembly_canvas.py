@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QFont, QPainterPath, QPen, QPolygonF
 
 import theme as T
 from forms import gestures as G
-from forms_canvas import ACCENT, NEAR, TO, UP, FormsViewer
+from forms_canvas import ACCENT, NEAR, TO, UP, FormsViewer, dress
 from forms_move_card import TOOLS as PLACE
 from render3d import gizmo as GZ
 from render3d import scene as SC
@@ -50,7 +50,7 @@ class AssemblyCanvas(FormsViewer):
         """`items`: [{id, part, sig, shown, m, name, color}]; una pieza que no se puede calcular no llega aquí."""
         self.items = {i["id"]: {**i, "m": full(i["m"])} for i in items}
         self._hover = {}
-        built = [(i["id"], i["part"], id(i["shown"]), i["color"]) for i in items]
+        built = [(i["id"], i["part"], id(i["shown"]), i["color"], tuple((k, id(v)) for k, v in (i.get("skins") or {}).items())) for i in items]
         if built == self._built and self.sc is not None:
             for n in self.sc["nodes"]:
                 n["matrix"] = (G.ZUP @ self.items[n["id"].removeprefix(NODE)]["m"]).tolist()
@@ -59,9 +59,24 @@ class AssemblyCanvas(FormsViewer):
             self.update()
             return
         self._built, sc, mesh = built, SC.new_scene(), {}
+        worn: dict = {}
         for i in items:
             if i["part"] not in mesh:
                 s = i["shown"]
+                if i.get("skins"):                           # cada cuerpo, con su material
+                    one = s.scene(i["color"], True)[0]
+                    mats = {k: SC.add_material(sc, m) for k, m in one["materials"].items()}
+                    prims = [{**q, "mat": mats[q["mat"]]} for n in one["nodes"] for q in one["meshes"][n["mesh"]]["prims"]]
+                    mesh[i["part"]] = SC.new_id()
+                    sc["meshes"][mesh[i["part"]]] = {"name": i["name"], "prims": prims}
+                    for n, q in zip(one["nodes"], prims):
+                        got = i["skins"].get(str(n["id"]).removeprefix("body-"))
+                        if got:
+                            if id(got) not in worn:
+                                worn[id(got)] = dress(sc, got)
+                            q["mat"] = worn[id(got)]
+                    SC.add_node(sc, mesh[i["part"]], i["name"], G.ZUP @ self.items[i["id"]]["m"], oid=NODE + i["id"])
+                    continue
                 p = SC.prim(s.pos, s.tri, s.nrm, mat=SC.add_material(sc, SC.material(color=i["color"])), face=s.face)
                 p["lines"] = np.array([q for ln in s.lines for q in zip(ln, ln[1:])], float).reshape(-1, 2, 3)
                 mesh[i["part"]] = SC.new_id()
@@ -77,7 +92,11 @@ class AssemblyCanvas(FormsViewer):
 
     def mark_ends(self) -> None:
         """Las caras señaladas, pintadas."""
-        self.select([], [(NODE + e["copy"], 0, e["face"]) for e in self.ends if e and "face" in e and e["copy"] in self.items])
+        self.select([], [(NODE + e["copy"], k, e["face"]) for e in self.ends if e and "face" in e and e["copy"] in self.items for k in self._prims(e["copy"])])
+
+    def _prims(self, cid: str) -> range:
+        n = SC.node(self.sc, NODE + cid) if self.sc else None
+        return range(len(self.sc["meshes"][n["mesh"]]["prims"]) if n else 1)
 
     def center_of(self, cid: str) -> np.ndarray:
         b = np.array(self.items[cid]["shown"].result["body"]["bbox"], float)

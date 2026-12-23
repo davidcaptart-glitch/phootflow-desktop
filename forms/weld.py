@@ -39,7 +39,6 @@ NEAR = 1e-4                                                    # mm: el mismo pu
 ENDS = {"free": "A escuadra", "miter": "A inglete", "butt": "A tope", "over": "A tope, sigue este", "cope": "Adaptado"}
 PLATES = {"gusset": "Cartela", "cap": "Tapa", "foot": "Pie", "side": "Placa"}
 BEADS = {"fillet": "En ángulo", "butt": "A tope"}
-MATERIALS = {"Acero S235": 7850.0, "Acero S275": 7850.0, "Acero S355": 7850.0, "Acero inoxidable 1.4301": 7900.0, "Aluminio": 2700.0}   # kg/m³
 MAX_MEMBERS = 500
 
 
@@ -939,8 +938,12 @@ def _shape(me: _Bent, back: bool) -> tuple:
     return r(runs), tuple(r(v) for v in turns), r(twist), r(lie), ends
 
 
-def density(material: str) -> float:
-    return MATERIALS.get(material, PF.DENSITY)
+def density(material: str, densities: dict | None = None) -> float | None:
+    """kg/m³ de la biblioteca de materiales, o None si no se sabe: no se supone ninguna."""
+    if densities is None:
+        from render3d.materials import builtin_densities
+        densities = builtin_densities()
+    return densities.get(material or "")
 
 
 def angle_text(a: tuple) -> str:
@@ -949,9 +952,10 @@ def angle_text(a: tuple) -> str:
     return "adaptado" + ("" if abs(v - 90) < 0.05 else f" a {t}") if kind == "cope" else t + (" (dos cortes)" if kind == "planes" else "")
 
 
-def cutlist(w: dict, s: dict) -> dict:
+def cutlist(w: dict, s: dict, densities: dict | None = None) -> dict:
     """La lista de corte. `rows` = trozos iguales juntos, del más largo al más corto en cada perfil: {letter, name, profile, size, material, count,
-    length (de punta a punta), angles, kg (de todos), ids}; `plates` lo mismo con las placas; `kg` = lo que pesa todo."""
+    length (de punta a punta), angles, kg (de todos), ids}; `plates` lo mismo con las placas; `kg` = lo que pesa todo.
+    Lo que no tiene material, o uno sin densidad, lleva `kg` None: el total es de lo demás y `partial` lo dice."""
     groups: dict[tuple, list] = {}
     for i, me in s["members"].items():
         if i not in s["errors"]:
@@ -959,12 +963,12 @@ def cutlist(w: dict, s: dict) -> dict:
     rows = []
     for g in groups.values():
         me = g[0]
-        kgm = PF.weight(me.profile)[0] * density(me.m.get("material", "")) / PF.DENSITY
+        rho = density(me.m.get("material", ""), densities)
         names = [x.m.get("name") for x in g if x.m.get("name")]
         rows.append({"name": max(set(names), key=names.count) if names else "", "profile": me.m["profile"], "size": me.profile["name"],
                      "material": me.m.get("material", ""), "count": len(g), "length": round(me.length, 1), "angles": [angle_text(a) for a in me.angles],
                      "bends": WB.text([(round(math.degrees(b["angle"]), 2), round(b["r"], 2)) for b in me.bends]),
-                     "kg": sum(x.net for x in g) * kgm / 1000, "ids": [x.id for x in g]})
+                     "kg": None if rho is None else sum(x.net for x in g) * PF.weight(me.profile)[0] * rho / PF.DENSITY / 1000, "ids": [x.id for x in g]})
     order = {p: i for i, p in enumerate(dict.fromkeys((m["profile"], m.get("material", "")) for m in w["members"]))}
     rows.sort(key=lambda r: (order[r["profile"], r["material"]], -r["length"], r["ids"]))
     for i, r in enumerate(rows):
@@ -982,9 +986,10 @@ def cutlist(w: dict, s: dict) -> dict:
         f = g[0][1].get("fold")
         if f:                                                  # el pliegue por su línea media y la pestaña recta
             area += f["long"] * (math.pi / 2 * (f["radius"] + t / 2) + max(0.0, f["flange"] - f["radius"] - t))
+        rho = density(mat, densities)
         plates.append({"name": next((x["name"] for x, _ in g if x.get("name")), PLATES[kind] + (" plegada" if f else "")), "type": kind, "material": mat,
-                       "t": t, "size": g[0][1]["size"], "count": len(g), "kg": area * t * density(mat) * 1e-9 * len(g), "ids": [x["id"] for x, _ in g]})
-    return {"rows": rows, "plates": plates, "kg": sum(r["kg"] for r in (*rows, *plates))}
+                       "t": t, "size": g[0][1]["size"], "count": len(g), "kg": None if rho is None else area * t * rho * 1e-9 * len(g), "ids": [x["id"] for x, _ in g]})
+    return {"rows": rows, "plates": plates, "kg": sum(r["kg"] or 0 for r in (*rows, *plates)), "partial": any(r["kg"] is None for r in (*rows, *plates))}
 
 
 def letter(i: int) -> str:

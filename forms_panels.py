@@ -59,7 +59,7 @@ GROUPS = (
                  ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
     ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Las cotas se cambian en el árbol", "D", 1),
                ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Texto 3D", "", "Shift+X", 0))),
-    ("Pintar y pasar", (("bucket", "Color de la pieza", "", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
+    ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color de la pieza", "", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
                         ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "", "", 0), ("to_render", "Llevar a RENDER", "Para hacerle una foto con luz y materiales. Queda enlazada: si la cambias, allí avisa", "", 1))),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
@@ -249,7 +249,8 @@ class BodyDialog(QDialog):
 class Ui(QObject):
     Viewer = FormsViewer                                     # lo que cambia en un ensamblaje (`forms_assembly_panels`)
     PANEL = ("tree", "Árbol y propiedades")
-    GROUPS, INFO, ICONS = GROUPS, INFO, {}
+    GROUPS, INFO, ICONS = GROUPS, INFO, {"material": "paint"}
+    THREADS_ON = True
     sheet = flange = None                                    # la chapa (`forms_sheet_view`), solo con una pieza
     weld = None                                              # la pieza soldada (`forms_weld_view`), igual
 
@@ -532,7 +533,7 @@ class Ui(QObject):
 
     @staticmethod
     def action_of(k: str) -> str | None:
-        return AF.TOOLS[k][0] if k in AF.TOOLS else AF.WELD[k][0] if k in AF.WELD else {"select": "edit.select", "bucket": "piece.color", "erase": "edit.delete"}.get(k)
+        return AF.TOOLS[k][0] if k in AF.TOOLS else AF.WELD[k][0] if k in AF.WELD else {"select": "edit.select", "bucket": "piece.color", "material": "piece.material", "erase": "edit.delete"}.get(k)
 
     def _press(self, k: str) -> None:
         self.v.set_tool("select" if k == self.v.tool else k)
@@ -664,6 +665,8 @@ class Ui(QObject):
             self.place()
             self.threads()
             self._magnet()
+        if o is getattr(self, "bottom_bar", None) and e.type() in (QEvent.Resize, QEvent.Show):
+            self.fit_bar()
         return False
 
     def place(self) -> None:
@@ -802,9 +805,10 @@ class Ui(QObject):
             b.setCheckable(True)
             h.addWidget(b)
             self.view_btn[k] = b
-        h.addSpacing(10)
-        h.addWidget(label("Estilo", "fmHint", False))
-        seg = QFrame()
+        self.st_lbl = label("Estilo", "fmHint", False)
+        self.st_lbl.setContentsMargins(10, 0, 0, 0)
+        h.addWidget(self.st_lbl)
+        seg = self.st_seg = QFrame()
         seg.setObjectName("fmStyle")
         seg.setFixedHeight(34)
         s = QHBoxLayout(seg)
@@ -818,6 +822,15 @@ class Ui(QObject):
             s.addWidget(b)
             self.style_btn[k] = b
         h.addWidget(seg)
+        self.st_btn = QToolButton()                           # lo mismo en un menú, si no cabe
+        self.st_btn.setObjectName("fmBtn")
+        self.st_btn.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(self.st_btn)
+        for k, t in STYLES:
+            m.addAction(tr(t), lambda k=k: self.set_style(k))
+        self.st_btn.setMenu(m)
+        self.st_btn.hide()
+        h.addWidget(self.st_btn)
         self.th_btn = QToolButton()
         self.th_btn.setObjectName("fmBtn")
         self.th_btn.setPopupMode(QToolButton.InstantPopup)
@@ -834,17 +847,41 @@ class Ui(QObject):
         h.addWidget(self.th_btn)
         self.threads()
         h.addStretch(1)
+        self.mat_btn = button("Ver materiales", lambda: self.v.show_materials(self.mat_btn.isChecked()), "Enseña cada cosa con su material. Apagado, la pieza se ve de su color", name="fmPill")
+        self.mat_btn.setCheckable(True)
+        h.addWidget(self.mat_btn)
         self.magnet = button("", self.flip_magnet, "El imán se pega a puntos, ejes y rejilla (Ctrl+U). Ctrl al dibujar lo suelta", name="fmPill")
         self.magnet.setCheckable(True)
         h.addWidget(self.magnet)
         put(self.style_btn["tech"], True)
+        self.st_btn.setText(tr("Técnico") + "  ▾")
+        self.bottom_bar = f
+        f.installEventFilter(self)
         return f
+
+    def fit_bar(self) -> None:
+        """Lo que no cabe en la barra de abajo se guarda por orden: el estilo en un menú, las roscas (quedan en Ajustes) y las vistas (están en el cubo)."""
+        f = self.bottom_bar
+        if not f.isVisible():
+            return
+        room, gap = f.width() - 28, 8
+
+        def need(small: bool, threads: bool, views: bool) -> int:
+            ws = [self.mat_btn, self.magnet, *([self.st_btn] if small else [self.st_lbl, self.st_seg]), *([self.th_btn] if threads else []), *(self.view_btn.values() if views else [])]
+            return sum(w.sizeHint().width() + gap for w in ws)
+
+        th = self.THREADS_ON
+        small, threads, views = next((s for s in ((False, th, True), (True, th, True), (True, False, True)) if need(*s) <= room), (True, False, False))
+        for w, on in ((self.st_lbl, not small), (self.st_seg, not small), (self.st_btn, small), (self.th_btn, threads), *((b, views) for b in self.view_btn.values())):
+            if w.isHidden() == on:
+                w.setVisible(on)
 
     def set_style(self, k: str) -> None:
         for n, b in self.style_btn.items():
             put(b, n == k)
+        self.st_btn.setText(tr(dict(STYLES)[k]) + "  ▾")
         vw = self.viewer
-        vw.set_option("mode", {"wire": "wire", "tech": "clay"}.get(k, "shaded"))
+        vw.set_option("mode", "wire" if k == "wire" else "clay" if k == "tech" and not self.mat_btn.isChecked() else "shaded")      # el técnico, de un color liso
         vw.set_option("edges", k != "shaded")
         vw.set_xray(k == "xray")
 
@@ -852,8 +889,13 @@ class Ui(QObject):
         now = FPR.threads()
         for k, a in self.th_act.items():
             a.setChecked(k == now)
-        self.th_btn.setVisible(not self.viewer.isVisible() or self.viewer.width() >= 760)      # más estrecha no cabe: queda en Ajustes
         self.th_btn.setText((tr("Roscas") if self.viewer.width() < WIDE_BAR else tr("Roscas: ") + tr(dict(FPR.THREADS)[now]).lower()) + "  ▾")
+        if hasattr(self, "bottom_bar"):
+            self.fit_bar()
+
+    def show_skins(self, on: bool) -> None:
+        put(self.mat_btn, on)
+        self.set_style(next((k for k, b in self.style_btn.items() if b.isChecked()), "tech"))
 
     def flip_magnet(self) -> None:
         self.viewer.magnet = not self.viewer.magnet
@@ -863,6 +905,8 @@ class Ui(QObject):
         on = self.viewer.magnet
         self.magnet.setText(tr(("Imán" if self.viewer.width() < WIDE_BAR else "Imán: puntos · ejes · rejilla") if on else "Imán apagado"))
         put(self.magnet, on)
+        if hasattr(self, "bottom_bar"):
+            self.fit_bar()
 
     # --- derecha
     def _right(self) -> None:
@@ -1166,6 +1210,9 @@ class Ui(QObject):
                 self.p_lay.addWidget(label("Cuenta con el agujero simplificado: la hélice de las roscas modeladas se resta al exportar."))
             elif any(m["make"] == "model" for m in v.s.shown.get("threads") or []):
                 self.p_lay.addWidget(label("Cuenta con la hélice de las roscas modeladas."))
+        self.mat_of = v.chosen_bodies()
+        if body:
+            self._material_box()
         self.sel_lbl = label("")
         self.p_lay.addWidget(self.sel_lbl)
         self._chosen()
@@ -1188,11 +1235,44 @@ class Ui(QObject):
         self.p_lay.addWidget(box)
         self.p_lay.addWidget(label("Un parámetro vale en cualquier medida: escribe su nombre o una cuenta, como «alto / 2»."))
 
+    def _material_box(self) -> None:
+        """De qué está hecha, y a qué se le pone: a todo o a lo elegido."""
+        import forms_materials_ui as MU
+        v = self.v
+        self.p_lay.addWidget(label("MATERIAL", "fmLbl"))
+        some = self.mat_of = v.chosen_bodies()
+        n = len((v.s.shown or {}).get("bodies") or [])
+        whole = v.mat_all or not some
+        if n > 1:
+            seg = QFrame()
+            seg.setObjectName("fmSeg")
+            h = QHBoxLayout(seg)
+            h.setContentsMargins(3, 3, 3, 3)
+            h.setSpacing(2)
+            self.mat_seg = []
+            for t, all_ in (("Toda la pieza", True), ("Lo elegido", False)):
+                b = QPushButton(tr(t))
+                b.setCheckable(True)
+                b.setChecked(whole == all_)
+                b.setEnabled(all_ or bool(some))
+                b.clicked.connect(lambda _=0, a=all_: v.use_all(a))
+                h.addWidget(b, 1)
+                self.mat_seg.append(b)
+            self.p_lay.addWidget(seg)
+            self.p_lay.addWidget(label(v.say_bodies(None if whole else some)))
+        self.mat_now = MU.NowCard(v.materials(), v.part, v.material_names(None if whole else some), v.pick_material)
+        self.p_lay.addWidget(self.mat_now)
+        if not v.materials_on:
+            self.p_lay.addWidget(label("El material dice cuánto pesa y cómo se verá en RENDER. Para verlo aquí, pulsa «Ver materiales» abajo."))
+
     def _chosen(self) -> None:
         """Lo que se ha tocado en el lienzo, con sus medidas."""
         lb = getattr(self, "sel_lbl", None)
         if lb is None or self.v.feature() is not None:
             return
+        if self.mat_of != self.v.chosen_bodies():             # el material de lo elegido
+            self.v.mat_all = False                            # se acaba de elegir algo: es a eso
+            QTimer.singleShot(0, self, self._fill_props)
         from forms_view import num
         faces, edges = self.viewer.chosen_faces(), self.viewer.chosen_edges()
         out = []

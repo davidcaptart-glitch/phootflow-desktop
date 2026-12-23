@@ -164,12 +164,39 @@ class AssemblyView(FF.Files, Desk):
         self._save.start()
         HL.note("forms", tr(name), hint=hint)
 
+    materials_on = False
+
+    def show_materials(self, on: bool) -> None:
+        """Cada cosa con su material; lo que no lo lleva, de su color."""
+        self.materials_on = on
+        self.ui.show_skins(on)
+        self._show()
+
+    def _skins(self) -> dict:
+        """{pieza: {cuerpo: (material, texturas)}}"""
+        from forms import mass as MA
+        from forms import materials as FMT
+        lib, looks, out = self.host.materials(), {}, {}
+        for p in self.doc["parts"]:
+            s = self.got["shown"].get(p["id"])
+            try:
+                own = A.recipe(self.doc, self.a.folder, p["id"])["part"]
+            except (ValueError, OSError):
+                own = p
+            mix = p if p.get("own_material") else own
+            by = {f["body"]: MA.body_material(mix, f["body"]) for f in s.faces} if s else {}
+            for n in dict.fromkeys(by.values()):
+                if n and n not in looks:
+                    looks[n] = FMT.skin(lib, mix, n)
+            out[p["id"]] = {k: looks[n] for k, n in by.items() if looks.get(n)}
+        return out
+
     def _show(self, refit: bool = False) -> None:
         d, got = self.doc, self.got
         of = {p["id"]: p for p in d["parts"]}
-        names = self.names
+        names, skins = self.names, self._skins() if self.materials_on else {}
         self.v.show_items([{"id": c["id"], "part": c["part"], "shown": got["shown"][c["part"]], "m": c["m"], "name": names[c["id"]],
-                            "color": of[c["part"]]["color"], "fixed": bool(c.get("fixed"))}
+                            "color": of[c["part"]]["color"], "skins": skins.get(c["part"]), "fixed": bool(c.get("fixed"))}
                            for c in d["copies"] if c["part"] in got["shown"]], refit)
         self.marks()
         self.docChanged.emit()

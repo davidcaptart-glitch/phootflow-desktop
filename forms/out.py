@@ -36,8 +36,11 @@ EXACT = ("STEP", "IGES")
 
 
 # ---------------------------------------------------------------------------------------------- qué se guarda
-def _one(pid: str, part: dict, common: dict, files: str, name: str = "", density: float | None = None) -> dict:
-    return {"id": pid, "name": name or part.get("name") or "Pieza", "color": part.get("color") or D.COLOR, "material": part.get("material") or "", "density": density,
+def _one(pid: str, part: dict, common: dict, files: str, name: str = "") -> dict:
+    from . import materials as FM
+    m = part.get("material") or ""
+    density = FM.densities(None, part).get(m)
+    return {"id": pid, "name": name or part.get("name") or "Pieza", "color": part.get("color") or D.COLOR, "material": m, "density": density,
             "bodies": {**(WE.names(part["weld"]) if part.get("weld") else {}), **{f["id"]: f["name"] for f in part["features"] if f.get("name")}}, "steps": D.plan(part, common=common, files=files)["steps"], "helices": helices(part)}
 
 
@@ -54,7 +57,7 @@ def tree(doc: dict, files: str) -> dict:
             r = A.recipe(doc, files, p["id"])
         except ValueError as e:
             raise ExportError(str(e)) from None
-        parts.append(_one(p["id"], {**r["part"], "color": p["color"], "material": p["material"]}, r["params"], files, p["name"]))
+        parts.append(_one(p["id"], {**r["part"], "color": p["color"], **({"material": p["material"], "mats": {**(r["part"].get("mats") or {}), **(p.get("mats") or {})}} if p.get("own_material") or "material" not in r["part"] else {})}, r["params"], files, p["name"]))
     return {"name": doc["name"], "parts": parts, "copies": [{"part": c["part"], "name": names[c["id"]], "m": c["m"]} for c in doc["copies"]]}
 
 

@@ -21,6 +21,7 @@ import forms_weld_art as WA
 import render_icons as RI
 import theme as T
 from forms import doc as D
+from forms import materials as FMT
 from forms import params as PA
 from forms import profiles as PF
 from forms import shops as SH
@@ -46,7 +47,8 @@ TOOLS = (
     ("Después", (("hole", "Agujero", "Taladra la pieza ya soldada", "", 1), ("skim", "Refrentar", "Deja lisa toda una cara, ya soldada", "", 1),
                  ("rect", "Rectángulo", "En una cara de la pieza ya soldada, para cortar", "R", 1), ("circle", "Círculo", "Centro y radio", "C", 1),
                  ("push", "Empujar / tirar", "Hacia dentro corta en todo lo que toca", "P", 1))),
-    ("Taller", (("wl_list", "Lista de corte", "Qué cortar y cómo sacarlo de las barras", "", 1),)),
+    ("Taller", (("wl_list", "Lista de corte", "Qué cortar y cómo sacarlo de las barras", "", 1),
+                ("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1))),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in TOOLS for k, n, tip, key, ok in ts}
 FAMS = (("shs", "Tubo cuadrado", ("shs",)), ("rhs", "Tubo rectangular", ("rhs",)), ("chs", "Tubo redondo", ("chs",)), ("l", "Ángulo en L", ("la", "lu")),
@@ -262,9 +264,9 @@ class WeldDesk(QObject):
             fn(part["weld"], vals)
             if not (bad and not WS.solved(part["weld"], vals)[1].ok):      # si un parámetro ya lo tenía mal, se puede ir arreglando
                 WS.settle(part["weld"], vals)
-            mats = {m.get("material") for m in part["weld"]["members"]}
-            if len(mats) == 1:
-                part["material"] = mats.pop() or ""
+            mats = {m.get("material") or "" for m in part["weld"]["members"]}
+            part["material"] = mats.pop() if len(mats) == 1 else ""
+            FMT.refresh(part, v.materials())
         test = copy.deepcopy(v.s.doc)
         try:
             go(D.first(test))
@@ -367,7 +369,7 @@ class WeldDesk(QObject):
         self.psel &= set(self.nodes)
         self.lines = {x["id"]: (pts[x["a"]], pts[x["b"]], x["id"] in has) for x in w["lines"]}
         self.corner = WP.corners(s)
-        self.cut = W.cutlist(w, s)
+        self.cut = W.cutlist(w, s, self.rho())
         self.plan = W.bars(w, self.cut, self.shops.bars(w.get("shop") or ""))
         self.sel &= set(self.lines)
         ids = set(W.bodies(w))
@@ -739,6 +741,23 @@ class WeldDesk(QObject):
         new = not any(self.lines[i][2] for i in ls)
         self.do(f"Perfil {m['profile']['name']}" if new else "Cambiar el perfil", go)
 
+    def rho(self) -> dict:
+        """Las densidades que se saben: la biblioteca de aquí y lo que trae la pieza."""
+        return FMT.densities(self.v.materials(), self.v.part)
+
+    def chosen_ids(self) -> set[str]:
+        """Los trozos y placas elegidos, en el lienzo o en el árbol."""
+        w = self.w
+        out = {m["id"] for m in w["members"] if self.sel & {k for k, _ in WB.chain(w, m["line"])}} if self.sel else set()
+        return out | {i for i in (*self.tree_id, self.edit) if any(x["id"] == i for k in ("members", "plates") for x in w[k])}
+
+    def pick_material(self) -> None:
+        """El del perfil que se va a poner o a cambiar."""
+        d = self.v._materials_dialog(self.m["material"] or "", "Usar este material")
+        if d.exec() and d.chosen:
+            self.m["material"] = d.chosen["name"]
+            self.fill()
+
     def use_profile(self, p: dict) -> None:
         self.m["profile"] = p
         self.fill()
@@ -843,7 +862,7 @@ class WeldDesk(QObject):
         return {"size": list(e["size"]), "t": e["t"], **({"holes": {"d": e["d"], "edge": e["edge"], "n": e["n"]}} if e["holes"] else {})}
 
     def _material(self, i: str) -> str:
-        return next((m.get("material") or "Acero S235" for m in self.w["members"] if m["id"] == i), "Acero S235")
+        return next((m.get("material") or "" for m in self.w["members"] if m["id"] == i), "")
 
     def _put_plates(self, w: dict) -> list[str]:
         data, out = self._plate_data(), []
@@ -1162,10 +1181,17 @@ class WeldDesk(QObject):
         self.show_one(i)
         return True
 
+    def weighs(self, rows=None) -> str:
+        """Lo que pesa la lista; si a algo le falta el material, se dice."""
+        got = [r["kg"] for r in (rows if rows is not None else (*self.cut["rows"], *self.cut["plates"]))]
+        if got and all(k is None for k in got):
+            return tr("falta el material")
+        return f"{WP.num(sum(k or 0 for k in got))} kg" + (" · " + tr("parcial") if None in got else "")
+
     def facts(self, row, body: dict) -> None:
         """Peso y cordones, con las medidas de la pieza."""
         F = _w()
-        row("Peso aproximado", F.label(f"{WP.num(self.cut['kg'])} kg"))      # antes de taladrar y refrentar
+        row("Peso aproximado", F.label(self.weighs()))      # antes de taladrar y refrentar
         rows = self.bead_rows()
         if rows:
             row("Cordones", F.label(f"{len(self.w['beads'])} · {WP.num(sum(r['mm'] for r in rows) / 1000, 2)} m"))
@@ -1674,8 +1700,8 @@ class WeldDesk(QObject):
                 self.line("Espesor", self.combo("t", [(q["id"], F.written(q["dims"]["t"]) + " mm") for q in thick], p["id"], lambda x: self.use_profile(self.lib.get(x))))
         else:
             self.line("Medida", F.label(p["name"], "fmBody", False))
-        mats = [(k, k) for k in W.MATERIALS] + ([(None, "Cada uno, el suyo")] if m["material"] is None else [])
-        self.line("Material", self.combo("material", mats, m["material"], lambda x: (m.update(material=x), self.fill())))
+        b = self.fields["material"] = F.button(tr("Cada uno, el suyo") if m["material"] is None else m["material"] or tr("Sin material"), self.pick_material, "Elegir el material")
+        self.line("Material", b)
         self.line("Nombre", self.field("name", m["name"], lambda t: m.update(name=t[:60]), "Pata, marco… (si quieres)" if m["name"] is not None else "cada uno, el suyo", "Sale en el árbol y en la lista de corte"))
         self.head("Por dónde pasa la línea")
         box = QWidget()
@@ -1703,7 +1729,8 @@ class WeldDesk(QObject):
         self.line("Girar", self.field("angle", m["angle"], lambda t: m.update(angle=self.number(t or "0", None)), "°" if m["angle"] is not None else "cada uno, el suyo"))
         kg, _calc, warn = PF.weight(p)
         src = (p.get("source") or {}).get("name", "")
-        self.low(f"Pesa unos {WP.num(kg * W.density(m['material'] or '') / PF.DENSITY, 2)} kg por metro." + (f" Según {src}." if src else " Calculado con su sección.") + (f" {warn}." if warn else ""))
+        rho = W.density(m["material"], self.rho())
+        self.low((f"Pesa unos {WP.num(kg * rho / PF.DENSITY, 2)} kg por metro." if rho else "Sin la densidad de su material no se sabe lo que pesa.") + (f" Según {src}." if src else " Calculado con su sección.") + (f" {warn}." if warn else ""))
         has = sum(self.lines[k][2] for k in self.sel)
         if has:
             self.button("Quitar el perfil", self.delete, False)
@@ -1888,7 +1915,7 @@ class WeldDesk(QObject):
         rows = [((f"Barras de {WP.num(p['bar'] / 1000, 2)} m" + (f" · {p['size']}" if len(self.plan) > 1 else "")), str(len(p["bars"]))) for p in self.plan]
         lefts = [b["left"] for p in self.plan for b in p["bars"]]
         rows += [("Sobrante mayor", f"{WP.num(max(lefts))} mm")] if lefts else []
-        rows += [("Peso de los trozos", f"{WP.num(sum(r['kg'] for r in self.cut['rows']))} kg"), ("Peso con las placas", f"{WP.num(self.cut['kg'])} kg")]
+        rows += [("Peso de los trozos", self.weighs(self.cut["rows"])), ("Peso con las placas", self.weighs())]
         for i, (a, b) in enumerate(rows):
             g.addWidget(F.label(a, "fmHint"), i, 0)
             x = F.label(b, "fmBody", False)
@@ -1911,7 +1938,7 @@ class WeldDesk(QObject):
         t.setRowCount(len(rows))
         many = len({(r["size"], r["material"]) for r in rows}) > 1
         for i, r in enumerate(rows):
-            cells = (r["letter"], (r["name"] or r["size"]) + (f" · {r['size']}" if many and r["name"] else ""), str(r["count"]), f"{WP.num(r['length'])} mm", WP.cuts(r), f"{WP.num(r['kg'])} kg")
+            cells = (r["letter"], (r["name"] or r["size"]) + (f" · {r['size']}" if many and r["name"] else ""), str(r["count"]), f"{WP.num(r['length'])} mm", WP.cuts(r), "—" if r["kg"] is None else f"{WP.num(r['kg'])} kg")
             for c, x in enumerate(cells):
                 it = QTableWidgetItem(x)
                 if c == 0:

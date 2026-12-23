@@ -216,6 +216,11 @@ def cuts(r: dict) -> str:
     return " y ".join(r["angles"]) + (" · " + r["bends"] if r.get("bends") else "")
 
 
+def kilos(v, n: int | None = None) -> str:
+    """Un peso, o una raya si no se sabe."""
+    return "—" if v is None else num(v) if n is None else num(v, n)
+
+
 def plate_size(r: dict) -> str:
     return f"{num(r['size'][0])} × {num(r['size'][1])} × {num(r['t'])}"
 
@@ -224,10 +229,10 @@ def table(cut: dict) -> list[list[str]]:
     """La lista de corte con su cabecera, tal como se copia o se guarda."""
     rows = [["Letra", "Trozo", "Perfil", "Material", "Cuántos", "Largo (mm)", "Cortes", "Peso (kg)"]]
     for r in cut["rows"]:
-        rows.append([r["letter"], r["name"] or r["size"], r["size"], r["material"], str(r["count"]), num(r["length"]), cuts(r), num(r["kg"], 2)])
+        rows.append([r["letter"], r["name"] or r["size"], r["size"], r["material"], str(r["count"]), num(r["length"]), cuts(r), kilos(r["kg"], 2)])
     for r in cut["plates"]:
         rows.append(["", r["name"], f"{'Chapa plegada' if 'plegada' in r['name'] else 'Chapa'} de {num(r['t'])} mm", r["material"], str(r["count"]),
-                     f"{num(r['size'][0])} × {num(r['size'][1])}", "", num(r["kg"], 2)])
+                     f"{num(r['size'][0])} × {num(r['size'][1])}", "", kilos(r["kg"], 2)])
     return rows
 
 

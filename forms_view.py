@@ -18,7 +18,7 @@ import threading
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 import forms_combine_card as CC
 import forms_files as FF
@@ -36,6 +36,7 @@ from forms import export as X
 from forms import gestures as G
 from forms import importer as IM
 from forms import kinds as K
+from forms import materials as FMT
 from forms import params as PA
 from forms import session as SS
 from forms import source as SR
@@ -158,6 +159,7 @@ class FormsView(FF.Files, Desk):
         self.fresh, self._last = True, None
         self.started = False                                 # el inicio ya se ha quitado
         self.pictures = FP3.Pictures(self.engine, cfg, self)
+        self.mat_all, self.materials_on = False, False       # a qué se le pone el material, y si se ve
         self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
@@ -402,6 +404,7 @@ class FormsView(FF.Files, Desk):
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
         self.v.apart = self.tool in MC.TOOLS
+        self.v.skins = self._skins()
         self.v.show_result(now, self._sketches(), refit or first)
         if self.v.apart:
             if self.mv["body"] not in D.alive(self.part):
@@ -479,6 +482,9 @@ class FormsView(FF.Files, Desk):
     def set_tool(self, tool: str) -> None:
         if tool == "vector":
             return self.bring_vector()
+        if tool == "material":
+            self.pick_material()
+            tool = "select"
         if tool == "bucket":
             return self.paint()
         if tool == "erase":
@@ -911,6 +917,76 @@ class FormsView(FF.Files, Desk):
         c = QColorDialog.getColor(QColor(self.part.get("color") or D.COLOR), self, tr("Color de la pieza"))
         if c.isValid():
             self.set_color(c.name().upper())
+
+    # --- de qué está hecha
+    def materials(self):
+        """La biblioteca de materiales, la misma de RENDER."""
+        from render3d import materials as MT
+        return MT.Library(self.cfg)
+
+    def chosen_bodies(self) -> list[str]:
+        """Los cuerpos, trozos o placas de lo que está elegido."""
+        have = [b["id"] for b in (self.s.shown or {}).get("bodies") or []]
+        got = {x.get("body") for x in (*self.v.chosen_faces(), *self.v.chosen_edges())}
+        if self.ui.weld.on:
+            got |= self.ui.weld.chosen_ids()
+        return [k for k in have if k in got]
+
+    def material_names(self, bodies=None) -> list[str]:
+        from forms import mass as MA
+        return FMT.used(self.part) if bodies is None else list(dict.fromkeys(MA.body_material(self.part, k) for k in bodies))
+
+    def say_bodies(self, bodies=None) -> str:
+        w = self.part.get("weld")
+        if w:
+            ids = None if bodies is None else set(bodies)
+            n = lambda xs: sum(ids is None or x["id"] in ids for x in xs)  # noqa: E731
+            much = [(n(w["members"]), "trozo", "trozos")] + [(n([g for g in w["plates"] if g["type"] == k]), a, b) for k, a, b in
+                                                              (("gusset", "cartela", "cartelas"), ("foot", "pie", "pies"), ("cap", "tapa", "tapas"), ("side", "placa", "placas"))]
+            return tr(", ".join(f"{k} {a if k == 1 else b}" for k, a, b in much if k) + ".")
+        k = len(self.s.shown["bodies"] if bodies is None else bodies)
+        return tr("{} cuerpos.").format(k) if k != 1 else self.op_name(bodies[0]) + "." if bodies else ""
+
+    def use_all(self, on: bool) -> None:
+        self.mat_all = on
+        self.ui._fill_props()
+
+    def _materials_dialog(self, now: str, act: str = "", some: str = "", whole: bool = True):
+        import forms_materials_ui as MU
+        return MU.MaterialsDialog(self, self.cfg, now, act, some, whole)
+
+    def pick_material(self) -> None:
+        """Busca un material y lo pone a toda la pieza o a lo elegido."""
+        if not (self.s.shown or {}).get("body"):
+            self.ui.say(tr("Dibuja antes algo: la pieza está vacía"))
+            return
+        some = self.chosen_bodies()
+        some = some if len(self.s.shown["bodies"]) > 1 else []
+        bodies = None if self.mat_all or not some else some
+        names = self.material_names(bodies)
+        d = self._materials_dialog(names[0] if len(names) == 1 else "", some=self.say_bodies(some) if some else "", whole=bodies is None)
+        if d.exec() == QDialog.Accepted and d.chosen:
+            self.set_material(d.chosen, None if d.whole else some)
+        else:
+            self.ui.sync()                                   # puede haber cambiado la densidad de uno tuyo
+
+    def set_material(self, m: dict | None, bodies=None) -> None:
+        self.keep("Material " + m["name"] if m else "Quitar el material", lambda p: FMT.put(p, m, bodies))
+        self._show()
+
+    def show_materials(self, on: bool) -> None:
+        self.materials_on = on
+        self.ui.show_skins(on)
+        self._show()
+
+    def _skins(self) -> dict:
+        """Cómo se ve cada cuerpo con «Ver materiales»; lo que no lleva material, de su color."""
+        if not self.materials_on or not self.s.shown:
+            return {}
+        lib = self.materials()
+        by = {b["id"]: self.material_names([b["id"]])[0] for b in self.s.shown.get("bodies") or []}
+        looks = {n: FMT.skin(lib, self.part, n) for n in dict.fromkeys(by.values()) if n}
+        return {k: looks[n] for k, n in by.items() if looks.get(n)}
 
     def set_color(self, color: str) -> None:
         self.change("Color", lambda p: p.update(color=color))

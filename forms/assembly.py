@@ -217,7 +217,7 @@ def _enter(doc: dict, name: str, part: dict, link: dict) -> str:
         name, n = f"{base} ({n})", n + 1
     if "name" in link:
         link["name"] = base
-    doc["parts"].append({"id": pid, "name": name, "color": part["color"], "material": part["material"], "link": link})
+    doc["parts"].append({"id": pid, "name": name, "color": part["color"], "material": part["material"], "mats": part.get("mats") or {}, "link": link})
     return pid
 
 
@@ -313,7 +313,7 @@ def refresh(engine, cfg: str, doc: dict, folder: str, pid: str, path: str = "", 
         except FileNotFoundError:
             raise ValueError(f"«{p['name']}» ya no está en FORMS") from None
         link = {**ln, "sig": _keep(folder, r, src), "name": name}
-        fresh = {"color": r["part"]["color"], "material": r["part"]["material"]}
+        fresh = {"color": r["part"]["color"], **({} if p.get("own_material") else {"material": r["part"]["material"], "mats": r["part"].get("mats") or {}})}
         if p["name"] == ln.get("name") != name:                       # si aquí le has puesto otro nombre, se queda
             fresh["name"] = name
     else:

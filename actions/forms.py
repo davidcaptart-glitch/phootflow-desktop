@@ -90,6 +90,8 @@ ACTIONS = [
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
     _doc("edit.delete", "Borrar la operación elegida", ("E", "Delete"), keywords="quitar eliminar"),
     _doc("piece.color", "Color de la pieza…", ("B",), keywords="pintar"),
+    _doc("piece.material", "Material…", kind="panel", keywords="acero aluminio madera plastico densidad peso de que esta hecha"),
+    _a("view.materials", "Ver materiales", keywords="aspecto textura color madera metal"),
     _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),
 ] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values(), *WELD.values())] \
   + [_a("view.style_" + k, f"Vista: {n}", keywords="aspecto estilo") for k, n in STYLES]

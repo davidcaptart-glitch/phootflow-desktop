@@ -17,7 +17,7 @@ def handlers(v) -> dict:
     h = {
         "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True), "file.save_as": v.save_as,
         "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog, "file.to_render": v.to_render,
-        "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel), "piece.color": v.paint,
+        "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel), "piece.color": v.paint, "piece.material": v.pick_material, "view.materials": lambda: v.show_materials(not v.materials_on),
         "sheet.to_vector": ui.sheet.send_vector, "sheet.save_dxf": ui.sheet.save_dxf,
     }
     for tool, (aid, *_rest) in AF.TOOLS.items():

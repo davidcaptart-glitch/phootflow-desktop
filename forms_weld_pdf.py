@@ -124,7 +124,7 @@ def write(path: str, name: str, weld: dict, cut: dict, plan: list[dict], color_o
         g.text(M, g.y, W - 2 * M, 10, name)
         g.y += 10
         g.font(3.6)
-        g.text(M, g.y, W - 2 * M, 6, "Lista de corte · " + " · ".join(t for t in (f"medida final {size}" if size else "", f"{n(cut['kg'])} kg aprox.") if t), SOFT)
+        g.text(M, g.y, W - 2 * M, 6, "Lista de corte · " + " · ".join(t for t in (f"medida final {size}" if size else "", f"{n(cut['kg'])} kg aprox." + (" · parcial: a algo le falta el material" if cut.get("partial") else "")) if t), SOFT)
         g.y += 8
         if picture is not None and not picture.isNull():
             s = picture.size().scaled(1000, 460, Qt.KeepAspectRatio)
@@ -134,11 +134,11 @@ def write(path: str, name: str, weld: dict, cut: dict, plan: list[dict], color_o
         if cut["rows"]:
             g.head("Trozos")
             g.table((("", 10, False), ("Trozo", 38, False), ("Perfil", 43, False), ("Material", 23, False), ("Cuántos", 15, True), ("Largo mm", 18, True), ("  Cortes", 21, False), ("Peso kg", 14, True)),
-                    [(r["letter"], r["name"] or "—", r["size"], r["material"], str(r["count"]), n(r["length"]), "  " + WP.cuts(r), n(r["kg"])) for r in cut["rows"]], [color_of(r["letter"]) for r in cut["rows"]])
+                    [(r["letter"], r["name"] or "—", r["size"], r["material"], str(r["count"]), n(r["length"]), "  " + WP.cuts(r), WP.kilos(r["kg"])) for r in cut["rows"]], [color_of(r["letter"]) for r in cut["rows"]])
         if cut["plates"]:
             g.head("En chapa")
             g.table((("Pieza", 62, False), ("Medidas mm", 50, False), ("Material", 32, False), ("Cuántas", 20, True), ("Peso kg", 18, True)),
-                    [(r["name"], WP.plate_size(r), r["material"], str(r["count"]), n(r["kg"])) for r in cut["plates"]])
+                    [(r["name"], WP.plate_size(r), r["material"], str(r["count"]), WP.kilos(r["kg"])) for r in cut["plates"]])
         if any(x["bars"] or x["too_long"] for x in plan):
             g.head("De las barras")
             for x in plan:

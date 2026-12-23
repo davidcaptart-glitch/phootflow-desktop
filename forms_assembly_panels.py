@@ -253,6 +253,7 @@ class AssemblyUi(Ui):
     PANEL = ("asm", "Piezas y uniones")
     GROUPS = TOOLS
     INFO = {k: (n, tip, key, ok) for _g, ts in TOOLS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige una pieza; arrastrar gira la vista", "V", 1)}
+    THREADS_ON = False                                       # las de un ensamblaje van siempre simplificadas
     ICONS = {k: "asm_" + k for k in ("add", "copy", "fixed", "faces", "axes", "angle", "clash", "list")}
 
     def __init__(self, v):

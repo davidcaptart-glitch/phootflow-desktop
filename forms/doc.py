@@ -23,6 +23,8 @@ Los ids no se reutilizan. Un archivo de versión 1 (la receta en la raíz) se ab
 
 Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o una cuenta con parámetros.
 
+`material` = el nombre de su material; `materials` = el de cada cuerpo que lleva otro, y `mats`, lo que se sabe de ellos (`forms.materials`).
+
 - `sketch`: croquis de `sketch2d` en un plano `XY`/`XZ`/`YZ` (con `offset`) o apoyado en una cara ({"face": referencia}).
 - `extrude`: `op` new/add/cut (new = empieza un cuerpo), `distance` (con signo: hacia donde mira el plano, o al revés), `through` (cortar todo).
   `pick` = entidades de los contornos elegidos (sin él, todos).
@@ -250,7 +252,7 @@ def clean_part(data: dict) -> dict:
     if "link" in data:                                         # una pieza de la biblioteca: no lleva receta
         if not isinstance(data["link"], dict):
             raise ValueError("Una pieza enlazada está dañada.")
-        return {"name": "Pieza", "color": COLOR, "material": "", **data}
+        return _mats({"name": "Pieza", "color": COLOR, "material": "", **data})
     p = {**new_part(), **data}
     _shape(p, (("params", dict), ("sources", list), ("features", list)), "El archivo")
     ids = _ids(p["features"], "operaciones")
@@ -258,6 +260,17 @@ def clean_part(data: dict) -> dict:
     if "weld" in p:
         from . import weld
         p["weld"] = weld.clean(p["weld"])
+    return _mats(p)
+
+
+def _mats(p: dict) -> dict:
+    if not isinstance(p.get("material"), str):
+        p["material"] = ""
+    if "materials" in p:
+        p["materials"] = {str(k): v for k, v in p["materials"].items() if isinstance(v, str)} if isinstance(p["materials"], dict) else {}
+    if "mats" in p:
+        from . import materials
+        p["mats"] = materials.clean(p["mats"])
     return p
 
 

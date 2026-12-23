@@ -1539,11 +1539,25 @@ como las demás. Una vuelta cerrada necesita una esquina sin curva; las placas d
 refrentados y cortes quedan descontados. `part` (con `pick` para lo elegido; material por cuerpo o por trozo), `assembly` (una fila por copia, en su
 sitio), `beads` (cordones aparte: en ángulo a² × largo; a tope solo el largo), `in_cutlist` e `in_materials` (los pesos para las dos listas). Sin material o
 con uno desconocido no hay peso: total parcial y `missing` con los nombres. `part["weight"]` = {kg, center | None} a mano, para lo comprado o importado.
-Las densidades son hoy las de `weld.MATERIALS`; con la biblioteca de D-293 se pasan en `densities`. Pruebas: `tests/test_forms_mass.py` (caja, L, dos
+Las densidades salen de la biblioteca de materiales (§6.27). Pruebas: `tests/test_forms_mass.py` (caja, L, dos
 materiales, curva libre, arco de tubo, copias giradas, soldada taladrada y refrentada).
 
-**Falta**: la ventana, la marca en el 3D y que las listas usen estos pesos. Ojo al enganchar: `weld.density` da la del acero a un material que no conoce, y
-eso D-295 no lo permite: la lista de corte tiene que pasar por `in_cutlist`.
+### 6.27 Materiales (D-293, D-296)
+
+**Una sola biblioteca**, la de RENDER (`render3d/materials.py`, `assets/render3d/materiales.json`): cada ficha lleva su aspecto y, si se sabe, densidad y
+límite elástico (`FACTS`: valor, fuente y enlace). **Una cifra entra solo con una fuente leída**; si no, vacía y la ventana dice «No lo sabemos» (tableros,
+hormigón, telas, cerámica; la dureza, en ninguna). Favoritos y «Los de mi taller» = `listas.json` (`mark`); «Los míos» = `make` a partir de otra, con
+`set_density`. `search` (texto y grupo), `densities`, `number` (lo que se escribe: «7.850», «0,7 g/cm3»).
+
+En la receta el material es **su nombre** (`part["material"]`, `part["materials"][cuerpo]` y el de cada trozo o placa), como antes: los archivos ya
+guardados abren igual. `part["mats"]` (`forms/materials.py`) guarda aparte lo que hace falta en un equipo que no tenga esa ficha: densidad, fuente y a
+cuál se parece; si la biblioteca de aquí la tiene, manda ella. `weld.density` da None a un material que no conoce y `cutlist` dice `partial`: nunca se
+supone acero. En un ensamblaje, `own_material` = puesto allí; actualizar la pieza no lo pisa.
+
+Ventana (`forms_materials_ui.py`): `MaterialsDialog` (buscador, grupos, ficha, toda la pieza o lo elegido), `OwnDialog` y `NowCard` (en las propiedades).
+Herramienta «Material» y acción `forms.piece.material`; «Ver materiales» (abajo, junto a Imán) enseña los de cada cuerpo con las texturas de RENDER, en la
+pieza, la soldada y el ensamblaje. La barra de abajo guarda lo que no le cabe (`fit_bar`). Pruebas: `tests/test_materials.py` y
+`tests/test_forms_materials_view.py`.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 

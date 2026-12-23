@@ -45,6 +45,24 @@ def fine_step(px: float) -> float:
     return next(k * d for k in (1, 2, 5, 10) if k * d >= v * 0.999)
 
 
+def dress(sc: dict, skin: tuple) -> str:
+    m, texs = skin
+    return SC.add_material(sc, {**m, "maps": {k: SC.add_texture(sc, t["data"], t["mime"], t["name"], t["wrap"]) for k, t in texs.items()}})
+
+
+def wear(sc: dict, skins: dict) -> None:
+    """Pone a cada objeto de la escena su (material, texturas); el mismo, una sola vez."""
+    made = {}
+    for n in sc["nodes"]:
+        got = skins.get(n["id"])
+        if got is None:
+            continue
+        if id(got) not in made:
+            made[id(got)] = dress(sc, got)
+        for pr in sc["meshes"][n["mesh"]]["prims"]:
+            pr["mat"] = made[id(got)]
+
+
 class FormsViewer(SceneViewer):
     did = Signal(str, object)                 # gesto y datos
     said = Signal(str)                        # por qué algo no se puede
@@ -66,6 +84,7 @@ class FormsViewer(SceneViewer):
         self.transformed.connect(self._placed)
         self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
         self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
+        self.skins: dict = {}                 # «Ver materiales»: {cuerpo: (material, texturas)}
         self.skel = None                      # lo de una pieza soldada (`forms_weld_canvas.Layer`)
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
@@ -89,13 +108,14 @@ class FormsViewer(SceneViewer):
         self.sketches = sketches or {}
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
         tint = self.skel.tint if self.skel else {}
-        sc = self.shown.scene(self.color, self.apart or bool(tint))[0] if self.shown else SC.new_scene()
+        sc = self.shown.scene(self.color, self.apart or bool(tint) or bool(self.skins))[0] if self.shown else SC.new_scene()
         for n in sc["nodes"] if tint else ():                # cada trozo, de su color
             color = tint.get(str(n["id"]).removeprefix("body-"))
             if color:
                 mat = SC.add_material(sc, SC.material(color=color))
                 for pr in sc["meshes"][n["mesh"]]["prims"]:
                     pr["mat"] = mat
+        wear(sc, {n["id"]: self.skins[k] for n in sc["nodes"] if (k := str(n["id"]).removeprefix("body-")) in self.skins})
         for k, (pos, nrm, tri) in (G.refs(r) if r else {}).items():
             mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")

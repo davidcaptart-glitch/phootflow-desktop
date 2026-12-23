@@ -34,7 +34,7 @@ class Report:
 
 def density(material: str, densities: dict | None = None) -> float | None:
     """kg/m³, o None si no se sabe."""
-    d = (W.MATERIALS if densities is None else densities).get(material or "")
+    d = W.density(material, densities)
     return float(d) if d and math.isfinite(d) and d > 0 else None
 
 
@@ -116,7 +116,7 @@ def _to(m, p) -> tuple:
 
 def assembly(doc: dict, parts: dict[str, dict], bodies: dict[str, list], densities: dict | None = None, pick=None, names: dict | None = None) -> Report:
     """El peso de un ensamblaje: una fila por copia, con su centro en su sitio. `parts` = la receta de cada pieza (`assembly.recipe`), `bodies` = lo
-    que mide el motor de cada una; la que falte o no se pueda medir sale en `missing`. Lo que se ponga en el ensamblaje (material o peso) manda
+    que mide el motor de cada una; la que falte o no se pueda medir sale en `missing`. Lo que se ponga en el ensamblaje (material con `own_material`, o peso) manda
     sobre lo que traiga la pieza. `pick` = solo esas copias."""
     from . import assembly as A
     names, one, rows = names or A.copy_names(doc), {}, []
@@ -127,8 +127,8 @@ def assembly(doc: dict, parts: dict[str, dict], bodies: dict[str, list], densiti
             one[q["id"]] = Report(kg=h[0], center=h[1]) if h else None
             continue
         mix = {**base, "name": q["name"], **({"weight": q["weight"]} if q.get("weight") else {})}
-        if q.get("material") and not base.get("weld") and q["material"] != base.get("material"):
-            mix.update(material=q["material"], materials={})
+        if q.get("own_material") and not base.get("weld"):
+            mix.update(material=q.get("material") or "", materials={})
         one[q["id"]] = part(mix, bodies[q["id"]], densities)
     of = {q["id"]: q for q in doc["parts"]}
     for c in doc["copies"]:
