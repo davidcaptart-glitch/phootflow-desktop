@@ -1291,14 +1291,19 @@ def find_blemishes(img: np.ndarray, faces: list, skin: np.ndarray, max_n: int = 
             cw, ch = int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1
             if not r_min <= r <= r_max or max(cw, ch) > 3 * min(cw, ch):
                 continue  # ni ruido ni manchas grandes (lunares, sombras); nada alargado (arrugas, pelos)
+            cx, cy = float(cen[i][0]), float(cen[i][1])
             full = whole[by + int(ys[0]), bx + int(xs[0])]
             if wst[full, 4] > st[i, 4]:  # el borde de la zona la corta: se mide entera (si no, medio lunar es un grano)
                 fx, fy, fw_, fh_ = wst[full, :4]
                 in_all = whole[fy:fy + fh_, fx:fx + fw_] == full
                 sa = score[fy:fy + fh_, fx:fx + fw_]
-                if np.sqrt((in_all & (sa >= 0.5 * float(sa[in_all].max()))).sum() / np.pi) > r_max:
+                all_core = in_all & (sa >= 0.5 * float(sa[in_all].max()))
+                r = float(np.sqrt(all_core.sum() / np.pi))
+                if r > r_max:
                     continue
-            found.append((peak, float(cen[i][0]) + x0, float(cen[i][1]) + y0, max(2.0, r * 1.9)))
+                ys, xs = np.nonzero(all_core)  # y se corrige entera, no solo el trozo de dentro
+                cx, cy = fx + float(xs.mean()), fy + float(ys.mean())
+            found.append((peak, cx + x0, cy + y0, max(2.0, r * 1.9)))
         found.sort(reverse=True)
         out += [(x, y, r) for _, x, y, r in found[:max_n]]
     return out

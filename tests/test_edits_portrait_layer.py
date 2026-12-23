@@ -48,6 +48,19 @@ class BlemishTest(unittest.TestCase):
             self.assertFalse([g for g in got if np.hypot(g[0] - mx, g[1] - my) < 2 * mr], cut)
             self.assertTrue([g for g in got if np.hypot(g[0] - marks[2][0], g[1] - marks[2][1]) < 5], cut)   # el grano, sí
 
+    def test_a_spot_cut_by_the_edge_is_healed_whole(self):
+        import json
+        import tests.edits_scenes as X
+        img, _who, marks = X.portrait()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cara_dibujada.json"), encoding="utf-8") as f:
+            face = np.array(json.load(f)["points"], np.float32) * [X.W, X.H]
+        x, y, _r = marks[2]
+        skin = np.zeros(img.shape[:2], np.float32)
+        skin[y:900, 440:760] = 1                                     # solo la mitad de abajo del grano
+        near = [g for g in EE.find_blemishes(img, [face], skin) if np.hypot(g[0] - x, g[1] - y) < 12]
+        self.assertEqual(len(near), 1)
+        self.assertLess(np.hypot(near[0][0] - x, near[0][1] - y), 1.5)
+
 
 if __name__ == "__main__":
     unittest.main()
