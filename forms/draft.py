@@ -19,7 +19,7 @@ from . import gestures as G
 AXES = ("rojo", "verde", "azul")             # X, Y y Z de la pieza
 POINTS = {"end": "Extremo", "mid": "Punto medio", "center": "Centro", "origin": "Origen", "start": "Cerrar aquí"}
 CHAIN = ("line", "arc")
-MORE = {"rect": "Ancho y alto", "circle": "Radio", "polygon": "Radio", "line": "Largo", "arc": "Largo", "slot": "Largo"}
+MORE = {"rect": "Ancho y alto", "circle": "Diámetro", "polygon": "Radio", "line": "Largo", "arc": "Largo", "slot": "Largo"}
 
 
 @dataclass
@@ -27,6 +27,7 @@ class Snap:
     p: tuple[float, float]
     text: str = ""
     axis: int = -1                            # 0, 1 o 2 si va por un eje de la pieza
+    step: float = 0.0                         # el paso del imán, si no se ha pegado a un punto
 
 
 def axis_of(d) -> int:
@@ -63,8 +64,8 @@ def snap(p, frame: dict, near: list, tol: float, last=None, step: float = 0.0) -
                 a = axis_of(frame[other])
                 q = [r(p[0]), r(p[1])]
                 q[k] = last[k]
-                return Snap((q[0], q[1]), f"En el eje {AXES[a]}" if a >= 0 else "En línea", a)
-    return Snap((r(p[0]), r(p[1])))
+                return Snap((q[0], q[1]), f"En el eje {AXES[a]}" if a >= 0 else "En línea", a, step)
+    return Snap((r(p[0]), r(p[1])), step=step)
 
 
 def _circle(c, r: float, n: int = 72) -> list:
@@ -82,7 +83,8 @@ def arc_points(a, b, q, n: int = 40) -> list:
 
 
 class Draft:
-    def __init__(self, tool: str, where, sides: int = 6):
+    def __init__(self, tool: str, where, sides: int = 6, by_radius: bool = False):
+        self.by_radius = by_radius            # un círculo se mide y se escribe por su diámetro, salvo que se pida el radio
         self.tool, self.where, self.frame, self.sides = tool, where, G.frame_of(where), sides
         self.pts: list[tuple[float, float]] = []
         self.bends: list = []                 # un tramo por punto a partir del segundo
@@ -93,6 +95,22 @@ class Draft:
     @property
     def last(self):
         return self.pts[-1] if self.pts and self.arc_end is None else None
+
+    def round(self, s: Snap) -> Snap:
+        """El imán deja medidas redondas: lo que se redondea es la medida (Ø, ancho y alto, largo), no el sitio del ratón."""
+        if not s.step or not self.pts or self.arc_end is not None:
+            return s
+        a, st = self.pts[-1], s.step
+        d = (s.p[0] - a[0], s.p[1] - a[1])
+        if self.tool == "rect":
+            q = [a[k] + round(d[k] / st) * st for k in (0, 1)]
+        else:
+            n = math.hypot(*d)
+            st /= 2 if self.tool == "circle" and not self.by_radius else 1
+            if n < 1e-9:
+                return s
+            q = [a[k] + d[k] / n * max(1, round(n / st)) * st for k in (0, 1)]
+        return Snap((q[0], q[1]), s.text, s.axis, st)
 
     def hover(self, p) -> None:
         self.cur = (float(p[0]), float(p[1]))
@@ -154,6 +172,8 @@ class Draft:
             return "Radio", show(got[1]) if got else "recto"
         if self.tool == "rect":
             return MORE["rect"], f"{show(abs(b[0] - a[0]), '')} × {show(abs(b[1] - a[1]))}"
+        if self.tool == "circle":
+            return ("Radio", show(math.dist(a, b))) if self.by_radius else (MORE["circle"], "Ø " + show(2 * math.dist(a, b)))
         return MORE.get(self.tool, ""), show(math.dist(a, b))
 
     def typed(self, text: str):
@@ -180,6 +200,8 @@ class Draft:
         if self.tool == "rect":
             w, h = (n if n < 0 else math.copysign(n, s) for n, s in zip((v[0], v[-1]), d))      # con signo, hacia ese lado
             return self.click((a[0] + w, a[1] + h))
+        if self.tool == "circle" and not self.by_radius:
+            v = [v[0] / 2]
         n = math.hypot(*d) or 1.0
         u = (d[0] / n, d[1] / n) if math.hypot(*d) > 1e-9 else (1.0, 0.0)
         return self.click((a[0] + u[0] * v[0], a[1] + u[1] * v[0]))

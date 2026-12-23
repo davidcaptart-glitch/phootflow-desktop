@@ -50,7 +50,7 @@ MESH = {"deflection": 0.05, "angle": 10.0}
 CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
-START = {"polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
+START = {"circle.by": "d", "polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
          "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "skim.d": "0,5", "linear.dir": "X",
          "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
          "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
@@ -151,7 +151,7 @@ class FormsView(FF.Files, Desk):
         self.installing, self.stop_install = False, threading.Event()
         self.busy = False
         self.cancel = threading.Event()
-        self.opts = dict(START)
+        self.opts = {**START, "circle.by": "r" if FPR.by_radius() else "d"}
         self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
         self.mix = CC.fresh()                                # lo que se va a combinar
         self.trial: dict | None = None                       # lo que saldría, sin haber cambiado nada
@@ -174,6 +174,7 @@ class FormsView(FF.Files, Desk):
         self.s.simple = FPR.threads() == "simple"
         self.ui = FPN.build(self)
         self.v = self.ui.viewer
+        self.v.by_radius = self.opts["circle.by"] == "r"
         self.ui.weld.attach(self.v)
         self.v.did.connect(self._did)
         self.v.said.connect(self.ui.say)
@@ -773,6 +774,9 @@ class FormsView(FF.Files, Desk):
 
     def set_opt(self, key: str, value) -> None:
         self.opts[key] = str(value)
+        if key == "circle.by":
+            self.v.by_radius = value == "r"
+            FPR.set_by_radius(self.v.by_radius)
         if key == "polygon.sides":
             n = DR.number(self.opts[key])
             self.v.sides = int(n) if n and 3 <= n <= 100 else self.v.sides

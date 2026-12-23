@@ -44,7 +44,7 @@ GROUPS = (
     ("Chapa", (("flange", "Pestaña", "Toca las aristas de una chapa y escribe el largo y el ángulo", "", 1),
                ("unfold", "Desplegar", "Abre una chapa plegada, para cortarla: a VECTOR o a DXF", "", 1))),
     ("Dibujar", (("line", "Línea", "Punto a punto; cierra en el primero o pulsa Intro", "L", 1),
-                 ("rect", "Rectángulo", "En el suelo o en una cara", "R", 1), ("circle", "Círculo", "Centro y radio", "C", 1),
+                 ("rect", "Rectángulo", "En el suelo o en una cara", "R", 1), ("circle", "Círculo", "Centro y diámetro", "C", 1),
                  ("arc", "Arco", "Inicio, final y por dónde pasa", "A", 1), ("polygon", "Polígono", "Centro y una esquina", "Y", 1),
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
@@ -80,6 +80,7 @@ OPS = (("new", "Cuerpo aparte"), ("add", "Suma"), ("cut", "Corta"))
 # barra de contexto: (clave, rótulo, opciones o None si se escribe, unidad)
 OPTIONS = {
     "push": (("push.op", "Un croquis", (("auto", "Suma o corta"), ("new", "Cuerpo aparte")), ""),),
+    "circle": (("circle.by", "Se mide por", (("d", "Diámetro"), ("r", "Radio")), ""),),
     "polygon": (("polygon.sides", "Lados", None, ""),),
     "hole": (("hole.d", "Diámetro", None, "mm"), ("hole.depth", "Fondo", None, "pasante")),
     "slot": (("slot.w", "Ancho", None, "mm"), ("slot.depth", "Fondo", None, "pasante")),
@@ -99,7 +100,7 @@ OPTIONS = {
 }
 APPLY = (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
 HINT = {"flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
-        "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el radio mientras dibujas", "arc": "Inicio, final y por dónde pasa",
+        "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
 
@@ -1423,7 +1424,7 @@ class Ui(QObject):
             out.append(f"{len(faces)} {tr('caras')}")
         if len(edges) == 1:
             e = edges[0]
-            out.append(f"{tr('Arista')} · {num(e['length'])} mm" + (f" · R {num(e['radius'])}" if "radius" in e else ""))
+            out.append(f"{tr('Arista')} · {num(e['length'])} mm" + (("" if "radius" not in e else f" · Ø {num(2 * e['radius'])}" if e["ends"][0] == e["ends"][1] else f" · R {num(e['radius'])}")))
         elif edges:
             out.append(f"{len(edges)} {tr('aristas')} · {num(sum(e['length'] for e in edges))} mm")
         try:

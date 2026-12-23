@@ -32,6 +32,16 @@ def set_threads(v: str) -> None:
         told.changed.emit()
 
 
+def by_radius() -> bool:
+    """¿Los círculos se miden por el radio? De partida, por el diámetro."""
+    return _q().value("forms/circle", "d", str) == "r"
+
+
+def set_by_radius(on: bool) -> None:
+    if on != by_radius():
+        _q().setValue("forms/circle", "r" if on else "d")
+
+
 def bar() -> float:
     """El largo de barra de la última vez, mm."""
     v = _q().value("forms/bar", 6000.0, float)

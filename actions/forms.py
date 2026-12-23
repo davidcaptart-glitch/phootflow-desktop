@@ -21,7 +21,7 @@ def _doc(aid, name, keys=(), **kw):
 TOOLS = {
     "line": ("draw.line", "Dibujar: línea", ("L",), "contorno trazo croquis"),
     "rect": ("draw.rect", "Dibujar: rectángulo", ("R",), "cuadrado croquis"),
-    "circle": ("draw.circle", "Dibujar: círculo", ("C",), "redondo radio croquis"),
+    "circle": ("draw.circle", "Dibujar: círculo", ("C",), "redondo diámetro radio croquis"),
     "arc": ("draw.arc", "Dibujar: arco", ("A",), "curva croquis"),
     "polygon": ("draw.polygon", "Dibujar: polígono", ("Y",), "hexagono lados croquis"),
     "push": ("volume.push", "Empujar o tirar", ("P",), "extruir volumen altura sketchup"),

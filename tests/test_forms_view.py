@@ -56,7 +56,26 @@ class Dibujo(unittest.TestCase):
         for bad in ("0", "-3", "a", "3x4"):
             with self.assertRaises(ValueError):
                 d.typed(bad)
+        self.assertEqual(d.typed("7,5"), ("circle", {"c": (1, 2), "r": 3.75}))     # se escribe el diámetro
+        d = DR.Draft("circle", "XY", by_radius=True)
+        d.click((1, 2))
         self.assertEqual(d.typed("7,5"), ("circle", {"c": (1, 2), "r": 7.5}))
+
+    def test_the_magnet_gives_round_measures(self):
+        def got(tool, p, step, a=(1.3, 2), **k):
+            d = DR.Draft(tool, "XY", **k)
+            d.click(a)
+            d.hover(d.round(DR.snap(p, XY, [], 0.01, None, step)).p)
+            return d.measure()
+        self.assertEqual(got("circle", (4.1, 4.3), 1), ("Diámetro", "Ø 7 mm"))
+        self.assertEqual(got("circle", (4.1, 4.3), 5), ("Diámetro", "Ø 10 mm"))
+        self.assertEqual(got("circle", (4.1, 4.3), 1, by_radius=True), ("Radio", "3 mm"))
+        self.assertEqual(got("rect", (21.1, 14.4), 1), ("Ancho y alto", "20 × 12 mm"))
+        self.assertEqual(got("line", (4.1, 4.3), 0.5), ("Largo", "3,5 mm"))
+        d = DR.Draft("circle", "XY")
+        d.click((0, 0))
+        s = d.round(DR.snap((3, 4.01), XY, [("end", (3.0, 4.1))], 1, None, 1))
+        self.assertEqual(s.p, (3.0, 4.1))                             # en un punto de la pieza manda el punto
 
     def test_lines_close_and_arcs(self):
         d = DR.Draft("line", "XY")

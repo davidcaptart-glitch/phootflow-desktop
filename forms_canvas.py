@@ -87,6 +87,7 @@ class FormsViewer(SceneViewer):
         self.tags, self.lost_at = [], []      # rótulos de los colores y sitios de los que se han perdido (`forms_colors_ui`)
         self.work = "select"
         self.sides = 6
+        self.by_radius = False
         self.ready = True                     # False = sin motor: solo se mira
         self.edges: list[int] = []            # aristas elegidas
         self.apart = False                    # cada cuerpo suelto, para moverlos
@@ -630,7 +631,7 @@ class FormsViewer(SceneViewer):
         if self.work == "hole":
             self.did.emit("hole", {"where": where, "c": s.p})
             return False
-        self.draft = DR.Draft(self.work, where, self.sides)
+        self.draft = DR.Draft(self.work, where, self.sides, self.by_radius)
         self.draft.click(s.p)
         self._tell()
         return True
@@ -638,7 +639,8 @@ class FormsViewer(SceneViewer):
     def _draft_point(self, x, y, mods) -> DR.Snap | None:
         d = self.draft
         first = [("start", d.pts[0])] if d.tool in DR.CHAIN and len(d.pts) > 2 - (d.tool == "arc") else []
-        return self._point(x, y, d.where, d.last, not mods & Qt.ControlModifier, first)
+        s = self._point(x, y, d.where, d.last, not mods & Qt.ControlModifier, first)
+        return s and d.round(s)
 
     def mousePressEvent(self, e) -> None:
         x, y, lay, w, h = e.position().x(), e.position().y(), self.layout3d, self.width(), self.height()
