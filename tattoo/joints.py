@@ -26,6 +26,7 @@ PARTS = {
 SHORT = {"arm_out.": "Hacia fuera", "arm_forward.": "Hacia delante", "arm_turn.": "Giro del brazo", "elbow.": "Codo", "forearm_turn.": "Giro antebrazo",
          "wrist.": "Muñeca", "fingers.": "Dedos", "leg_out.": "Hacia fuera", "leg_forward.": "Hacia delante", "knee.": "Rodilla", "ankle.": "Tobillo",
          "bend": "Hacia delante", "side": "De lado", "turn": "Giro", "nod": "Hacia delante", "look": "Giro"}
+WHO = {"arm": "el brazo", "leg": "la pierna", "torso": "el torso", "head": "la cabeza"}
 LIMIT = {"arm_out.": 120}                    # más arriba, la axila de este cuerpo se abre de más: aún no se enseña
 # posturas rápidas por parte: (clave de su imagen, nombre, mandos)
 QUICK = {
@@ -62,9 +63,21 @@ def quick(pose: dict, part: str, side: str, values: dict) -> dict:
     return {**{k: v for k, v in pose.items() if k not in own}, **{key(s, side): float(v) for s, v in values.items()}}
 
 
+def same(a: dict, b: dict) -> bool:
+    return all(abs(value(a, k) - value(b, k)) < 0.05 for k in {*BP.clean(a), *BP.clean(b)})
+
+
 def is_normal(pose: dict) -> bool:
-    base = BP.clean(PLACE)
-    return all(abs(v - base.get(k, 0.0)) < 0.05 for k, v in BP.clean(pose).items())
+    return same(pose, {})
+
+
+def kept(pose) -> dict:
+    """La postura guardada con el proyecto, dentro de los topes; lo que no se entienda, fuera."""
+    out: dict = {}
+    for k, v in BP.clean(pose if isinstance(pose, dict) else {}).items():
+        if (k[:-1] if k.endswith((".L", ".R")) else k) in SHORT:
+            out = put(out, k, v)
+    return {} if is_normal(out) else out
 
 
 def places(body, pose: dict, part: str, side: str) -> list[dict]:

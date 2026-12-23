@@ -16,7 +16,7 @@ import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
@@ -447,6 +447,11 @@ class Try3DPage(QStackedWidget):
         o = QVBoxLayout(self.bend)
         o.setContentsMargins(0, 0, 0, 0)
         o.setSpacing(8)
+        self.b_on = QCheckBox("Encendido")
+        self.b_on.setChecked(True)
+        self.b_on.setToolTip("Apagado, se esconden los puntos y el cuerpo se queda como está.")
+        self.b_on.toggled.connect(self._bending)
+        o.addWidget(self.b_on)
         h = QHBoxLayout()
         self.c_part = QComboBox()
         for k, x in J.PARTS.items():
@@ -463,18 +468,32 @@ class Try3DPage(QStackedWidget):
         self.quick = QGridLayout()
         self.quick.setSpacing(6)
         o.addLayout(self.quick)
+        self.bend_mm = QWidget()
+        h = QHBoxLayout(self.bend_mm)
+        h.setContentsMargins(0, 0, 0, 0)
+        self.mm = {}
+        for k, t in (("rest", "Medida normal"), ("bent", "Doblado")):
+            c = VK.Card()
+            c.lay.setContentsMargins(10, 7, 10, 7)
+            c.lay.setSpacing(2)
+            c.add(VK.note(t, "muted"))
+            self.mm[k] = QLabel("")
+            self.mm[k].setObjectName("h1")
+            self.mm[k].setAccessibleName(t)
+            c.add(self.mm[k])
+            h.addWidget(c, 1)
+        o.addWidget(self.bend_mm)
+        o.addWidget(VK.note("El stencil usa siempre la medida normal.", "muted"))
         self.bend_say = VK.note("", "warn")
         o.addWidget(self.bend_say)
-        self.bend_mm = VK.note("", "muted")
-        o.addWidget(self.bend_mm)
-        o.addWidget(VK.note("También así puedes mover el tatuaje, cambiar su tamaño y girarlo. La hoja del stencil sale siempre con la medida de la postura "
-                            "normal. Los pliegues son orientativos.", "faint"))
+        o.addWidget(VK.note("También así puedes mover el tatuaje, cambiar su tamaño y girarlo. Los pliegues son orientativos.", "faint"))
         self.b_normal = VK.button("Volver a la postura normal", "ghost", "undo")
         self.b_normal.clicked.connect(lambda: self.set_pose({}))
         o.addWidget(self.b_normal)
         v.addWidget(self.bend)
         v.addStretch(1)
         self.sliders: dict = {}
+        self.b_quick: list = []
         return w
 
     # ------------------------------------------------------------------ el modelo
@@ -517,8 +536,9 @@ class Try3DPage(QStackedWidget):
         self.refresh()
 
     def _use(self, mid: str) -> None:
-        self.map_id, self.pose, self._refit = mid, {}, True
+        self.map_id, self._refit = mid, True
         m = self.map()
+        self.pose = J.kept(m.get("pose")) if m and isinstance(m.get("body"), dict) else {}   # como se dejó
         self.pick = m["placements"][-1]["id"] if m and m["placements"] else ""
         self.canvas.stage = None
         self._look_at = 1.8 if self.pick else 0.0
@@ -632,6 +652,10 @@ class Try3DPage(QStackedWidget):
         self._joints()
         self._say(r)
         if r["gen"] == self.gen and not r["quick"]:
+            m = self.map()
+            if isinstance(m.get("body"), dict) and (m.get("pose") or {}) != self.pose:       # se guarda con el proyecto; no es un paso de Ctrl+Z
+                m["pose"] = dict(self.pose)
+                self.view.quiet_change()
             if self.settle:
                 self._commit(rep)
             for t in self.timing:
@@ -672,7 +696,7 @@ class Try3DPage(QStackedWidget):
         elif c.red and first:
             c.say = first["text"]
         elif c.joints:
-            c.say = "Agarra un punto y arrastra: el cuerpo se dobla"
+            c.say = f"Los puntos doblan {J.WHO[self.part]}; las asas cambian el tatuaje" if p else "Agarra un punto y arrastra: el cuerpo se dobla"
         elif self.draft is not None or r["quick"]:
             c.say = "Afinando el dibujo…"
         elif p and p["locked"]:
@@ -687,12 +711,12 @@ class Try3DPage(QStackedWidget):
             self.bend_say.setText("\n".join(J.tell(self.pose, rep)))
             b = r["bent"]
             ok = la is not None and b and all(x == x for x in b)
-            self.bend_mm.setText(f"En la postura normal: {la['size_mm'][0]:.0f} × {la['size_mm'][1]:.0f} mm\nAsí doblado mide: {b[0]:.0f} × {b[1]:.0f} mm" if ok else "")
+            self.mm["rest"].setText(f"{la['size_mm'][0]:.0f} × {la['size_mm'][1]:.0f} mm" if la else "")
+            self.mm["bent"].setText(f"{b[0]:.0f} × {b[1]:.0f} mm" if ok else "—")             # una línea que cruza un pliegue o un hueco no se puede medir
         elif not self.pose:
             self.bend_say.setText("")
-            self.bend_mm.setText("")
         self.bend_say.setVisible(bool(self.bend_say.text()))
-        self.bend_mm.setVisible(bool(self.bend_mm.text()))
+        self.bend_mm.setVisible(bool(self.pose) and la is not None)
         c.update()
 
     def _fit_text(self) -> None:
@@ -936,10 +960,9 @@ class Try3DPage(QStackedWidget):
         self.panel.setVisible(bool(key))
         if key:
             self.panel.setCurrentIndex(self.panels[key])
-        if key != "body" and self.pose:                                                      # apagarlo devuelve la postura normal
-            self._look_at = 1.8
-            self.set_pose({})
-        elif key == "body" and self.canvas.stage is not None and self.canvas.current() is not None:
+        if key == "body":
+            self.b_on.setChecked(True)
+        if key == "body" and self.canvas.stage is not None and self.canvas.current() is not None:
             self.canvas.look_at_tattoo(FAR)
         self._joints()
         if self.last and self.map() is not None:
@@ -995,7 +1018,7 @@ class Try3DPage(QStackedWidget):
             self._shown_part = (self.part, self.hand)
             VK.clear_layout(self.rows)
             VK.clear_layout(self.quick)
-            self.sliders = {}
+            self.sliders, self.b_quick = {}, []
             for i, stem in enumerate(stems):
                 k = J.key(stem, self.hand)
                 lo, hi = J.limits(stem)
@@ -1019,9 +1042,17 @@ class Try3DPage(QStackedWidget):
                 f = os.path.join(PICS, pic + ".png")
                 b.setIcon(QIcon(f) if os.path.isfile(f) else I.icon("part3d", 40))
                 b.setIconSize(QSize(64, 64))
+                b.setCheckable(True)
                 b.clicked.connect(lambda _=False, x=values: self._quick(x))
+                self.b_quick.append((b, values))
                 self.quick.addWidget(b, i // 3, i % 3)
         self._sync_pose()
+
+    def _bending(self, _on: bool) -> None:
+        """El interruptor: apagado, se esconden los puntos y el cuerpo se queda como está (D-318)."""
+        self._joints()
+        if self.last and self.map() is not None:
+            self._say(self.last)
 
     def _slid(self, k: str, x: float) -> None:
         if not self._busy_fill:
@@ -1043,13 +1074,15 @@ class Try3DPage(QStackedWidget):
             s.setValue(round(v))
             n.setValue(v)
         self._busy_fill = was
+        for b, values in self.b_quick:
+            b.setChecked(J.same(J.quick(self.pose, self.part, self.hand, values), self.pose))
         self.b_normal.setEnabled(bool(self.pose))
         self._joints()
 
     def _joints(self) -> None:
         """Los puntos que se agarran, donde están en lo que se ve ahora."""
         c, r = self.canvas, self.last
-        on = self.panel_key == "body" and c.stage is not None and c.stage.moves and r is not None
+        on = self.panel_key == "body" and self.b_on.isChecked() and c.stage is not None and c.stage.moves and r is not None
         c.joints = [] if not on else J.places(c.stage.body, self.pose if self._pull is None else self._pull[1], self.part, self.hand)
         for j in c.joints:
             j["deg"] = J.value(self.pose, j["controls"][0])

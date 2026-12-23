@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
@@ -24,6 +25,7 @@ from tattoo import stage as S
 NEAR = 11                                    # px para coger un asa
 KNOB = 34                                    # px del círculo que gira, por encima del dibujo
 SLOW = 0.42                                  # cuánto tiene que mirar la piel hacia aquí para no girar la vista
+CLEAR = 18                                   # px libres entre un punto del cuerpo y el tatuaje
 EDGE = 13                                    # puntos por lado del marco
 
 
@@ -216,10 +218,42 @@ class TattooCanvas(SceneViewer):
         r, u, _b = cam.axes()
         return np.stack([r * k, -u * k])
 
+    def joint_spots(self) -> tuple[np.ndarray, np.ndarray]:
+        """(dónde está cada articulación, dónde se pinta y se agarra su punto). El que cae sobre el tatuaje se aparta a un lado, para
+        que sus asas queden libres."""
+        q, _s = self._screen(np.array([j["at"] for j in self.joints]))
+        out, fr = q.copy(), self._frame3
+        o = self._own if self._own and self._own["kind"] == "joint" else None
+        if fr is None or self.current() is None or not fr["ok"].any():
+            return q, out
+        f, see = self._screen(fr["p"], fr["n"])
+        knobs = [v for k, v in self.knobs().items() if k != "center"]
+        busy = np.concatenate([f[fr["ok"] & (see > 0)], np.array(knobs).reshape(-1, 2)])
+        if not len(busy):
+            return q, out
+        hull = cv2.convexHull(busy.astype(np.float32))
+        turn = np.linspace(0, 2 * math.pi, 16, endpoint=False)
+        ring = np.stack([np.cos(turn), np.sin(turn)], 1)
+        for i, j in enumerate(self.joints):
+            if o is not None and o["j"]["name"] == j["name"]:                                # mientras se tira de él no salta de lado
+                out[i] = q[i] + o["aside"]
+                continue
+            if cv2.pointPolygonTest(hull, (float(q[i, 0]), float(q[i, 1])), True) < -CLEAR:
+                continue
+            rest = np.delete(out, i, 0)
+            for far in range(24, 900, 8):
+                c = q[i] + ring * far
+                ok = [CLEAR < x < self.width() - CLEAR and CLEAR < y < self.height() - CLEAR and cv2.pointPolygonTest(hull, (float(x), float(y)), True) < -CLEAR
+                      and (not len(rest) or np.hypot(*(rest - (x, y)).T).min() > 2 * CLEAR) for x, y in c]
+                if any(ok):
+                    out[i] = c[int(np.argmax(ok))]
+                    break
+        return q, out
+
     def _joint_at(self, x: float, y: float) -> dict | None:
         if not self.joints:
             return None
-        q, _s = self._screen(np.array([j["at"] for j in self.joints]))
+        q = self.joint_spots()[1]
         d = np.hypot(q[:, 0] - x, q[:, 1] - y)
         i = int(np.argmin(d))
         return self.joints[i] if d[i] <= NEAR + 3 else None
@@ -230,7 +264,9 @@ class TattooCanvas(SceneViewer):
         j = self._joint_at(x, y)
         if j is not None:
             self.joint = j["name"]
-            self._own = {"kind": "joint", "j": j, "at": (x, y), "moved": False}
+            q, shown = self.joint_spots()
+            i = self.joints.index(j)
+            self._own = {"kind": "joint", "j": j, "at": (x, y), "aside": shown[i] - q[i], "moved": False}
             self.bent.emit(j, None, False)
             self.update()
             return True
@@ -438,7 +474,7 @@ class TattooCanvas(SceneViewer):
                 p.drawRoundedRect(QRectF(x - 5, y - 5, 10, 10), 2, 2)
         if c and not la["locked"] and hs:
             on = [v for k, v in hs.items() if k != "rot"] or [c]
-            x, y = max(v[0] for v in on) + 14, min(v[1] for v in on)
+            x, y = max(v[0] for v in [*hs.values(), *on]) + 14, min(v[1] for v in on)
             a, b = la["patch"].size
             text = f"{a:.0f} × {b:.0f} mm · {la['rot'] if la['rot'] <= 180 else la['rot'] - 360:.0f}°"
             wide = p.fontMetrics().horizontalAdvance(text) + 22
@@ -447,11 +483,15 @@ class TattooCanvas(SceneViewer):
     def _dots(self, p: QPainter) -> None:
         if not self.joints:
             return
-        q, _s = self._screen(np.array([j["at"] for j in self.joints]))
+        q, shown = self.joint_spots()
         p.setPen(QPen(QColor(T.WHITE), 1.4, Qt.DashLine))
         p.drawPolyline(QPolygonF([QPointF(*v) for v in q]))
+        p.setPen(QPen(QColor(T.WHITE), 1.6))
+        for a, b in zip(q, shown):
+            if np.abs(a - b).max() > 1:
+                p.drawLine(QPointF(*a), QPointF(*b))
         taken: list[QRectF] = []
-        for j, (x, y) in zip(self.joints, q):
+        for j, (x, y) in zip(self.joints, shown):
             on = j["name"] == self.joint
             fill = QColor(T.SURFACE)
             fill.setAlpha(150)

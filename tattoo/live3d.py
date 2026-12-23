@@ -18,6 +18,7 @@ from tattoo import placement as PL
 from tattoo import stage as S
 
 KEEP = 48
+FAR = 0.05                                   # parte del dibujo sin piel debajo con la que ya no hace falta afinar
 
 
 class Engine(QObject):
@@ -125,7 +126,8 @@ class Engine(QObject):
             size = [size[0], size[0] * nat[1] / nat[0]]
             p = {**p, "size_mm": size}
         spot = json.dumps([p["anchor"], size, p["rot"], p.get("band")], sort_keys=True)
-        fine = ("lay", spot, False) in self._memo or not quick
+        far = ("far", spot, ink)                                                             # el borrador ya ha visto que no cabe ni de lejos: afinarlo no lo cambia
+        fine = (("lay", spot, False) in self._memo or not quick) and far not in self._memo
         patch = self._once(("lay", spot, not fine), lambda: st.lay(p, not fine))
         shape = round(size[1] / size[0], 4)
 
@@ -139,6 +141,8 @@ class Engine(QObject):
             rep = self._once(("report", spot, ink, not fine, json.dumps(job.get("pose") or {}, sort_keys=True) if not quick else "rest"),
                              lambda: st.report(patch, small, None if quick else job.get("pose")))
             wrong = not rep["can"]
+            if quick and rep["missing_mm2"] > FAR * rep["ink_mm2"]:
+                self._memo[far] = True
             if job.get("pose") and not quick:
                 w, h = size
                 bent = [patch.length((-w * 0.499, 0), (w * 0.499, 0), posed), patch.length((0, -h * 0.499), (0, h * 0.499), posed)]

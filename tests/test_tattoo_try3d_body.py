@@ -88,6 +88,76 @@ class OnBody(B.Window):
     def test_move_size_and_turn_with_the_mouse(self):
         self.three_gestures()
 
+    # ------------------------------------------------------------------ mover el cuerpo (D-318)
+    def bend(self, i):
+        self.t._panel("body")
+        self.t.b_quick[i][0].click()
+        self.ready()
+        self.c.look_at_tattoo(3)
+
+    def bent_gestures(self, i):
+        self.bend(i)
+        pose = dict(self.t.pose)
+        self.assertEqual([b.isChecked() for b, _v in self.t.b_quick].index(True), i)
+        self.three_gestures()
+        self.assertEqual(self.t.pose, pose)                                                  # mover el tatuaje no endereza el brazo
+
+    def test_gestures_elbow_bent(self):
+        self.bent_gestures(1)
+
+    def test_gestures_arm_up(self):
+        self.bent_gestures(2)
+
+    def test_gestures_fist(self):
+        self.bent_gestures(4)
+
+    def test_off_and_closed_the_body_stays(self):
+        self.bend(1)
+        pose, undo = dict(self.t.pose), self.v.hist.can_undo()
+        self.assertTrue(pose)
+        self.assertTrue(self.c.joints)
+        self.assertFalse(self.t.bend_mm.isHidden())
+        self.assertEqual(self.t.mm["rest"].text(), "30 × 20 mm")
+        self.assertRegex(self.t.mm["bent"].text(), r"\d+ × \d+ mm")
+        self.t.b_on.click()
+        self.assertEqual(self.c.joints, [])
+        self.assertEqual(self.t.pose, pose)
+        self.assertTrue(self.c.knobs())                                                      # las asas siguen
+        for k in ("list", ""):
+            self.t._panel(k)
+            self.assertEqual((self.t.pose, self.c.joints), (pose, []))
+        self.assertEqual(self.v.hist.can_undo(), undo)                                       # la postura no gasta Ctrl+Z…
+        self.v.save_now()
+        self.v.open_project(self.v.doc["id"])                                                # …y se guarda con el proyecto
+        self.ready()
+        self.assertEqual(self.t.pose, pose)
+        self.t._panel("body")
+        self.assertTrue(self.t.b_on.isChecked() and self.c.joints)
+        self.t.b_normal.click()
+        self.ready()
+        self.assertEqual((self.t.pose, self.p["size_mm"][0]), ({}, 30))
+
+    def test_a_point_over_the_tattoo_moves_aside(self):
+        b = self.st.body
+        el = b.joint("lowerarm01.L")
+        self.t._moved({"anchor": self.t.canvas.stage.hit(el + [300, 0, 0], (-1, 0, 0))}, True)   # encima del codo
+        self.ready()
+        self.bend(1)
+        i = [j["name"] for j in self.c.joints].index("Codo")
+        real, shown = (x[i] for x in self.c.joint_spots())
+        self.assertGreater(np.linalg.norm(real - shown), 20)
+        self.assertEqual(self.c._joint_at(*shown)["name"], "Codo")
+        for k, v in self.c.knobs().items():
+            self.assertTrue(k == "center" or self.c._joint_at(*v) is None, k)                 # ninguna asa queda debajo de un punto
+        size, deg = list(self.p["size_mm"]), self.t.pose["elbow.L"]
+        got = []
+        for way in ((80, 0), (0, 80)):                                                       # el codo solo dobla en un plano: uno de los dos lo mueve
+            shown = self.c.joint_spots()[1][i]
+            self.drag(shown, shown + way)
+            got.append(abs(self.t.pose["elbow.L"] - deg))
+        self.assertGreater(max(got), 5, got)
+        self.assertEqual(self.p["size_mm"], size)
+
     def test_outside_turns_the_view_only(self):
         cam = self.c.layout3d.cams[self.c.layout3d.main]
         yaw, was = cam.yaw, json.dumps(self.v.doc["bodymaps"], sort_keys=True)
