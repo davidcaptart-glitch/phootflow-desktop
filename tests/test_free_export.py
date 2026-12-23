@@ -107,16 +107,88 @@ class Apply(Base):
         with Image.open(small) as im:
             self.assertEqual(im.size, (800, 600))                                   # nunca amplía
 
-    def test_folder_and_hidden_work_dirs(self):
+    def test_never_twice_and_never_what_was_there(self):
+        """Pasar dos veces no marca dos veces; una carpeta (con un JPG ajeno dentro) no se toca; lo viejo, tampoco."""
         self.use(ent_of("PF-PHO"))
         d = os.path.join(self.tmp, "salida")
-        os.makedirs(os.path.join(d, ".phootflow"))
-        os.rename(self.img("x.png"), os.path.join(d, "x.png"))
-        hidden = os.path.join(d, ".phootflow", "cache.png")
-        os.rename(self.img("y.png"), hidden)
-        self.assertEqual(FE.finish("flow", [d]), [os.path.join(d, "x.png")])
-        with Image.open(hidden) as im:
-            self.assertEqual(im.size, (4000, 3000))
+        os.makedirs(d)
+        foreign = os.path.join(d, "ajeno.jpg")
+        os.rename(self.img("ajeno.jpg"), foreign)
+        with open(foreign, "rb") as f:
+            before = f.read()
+        self.assertEqual(FE.finish("flow", [d]), [])                               # una carpeta: nada
+        old = self.img("viejo.png")
+        os.utime(old, (time.time() - 2 * FE.FRESH_S,) * 2)
+        self.assertEqual(FE.finish("flow", [old, foreign + ".no"]), [])           # escrito antes: no es de esta
+        os.utime(foreign, (time.time(),) * 2)                                     # aunque parezca nuevo y se pase,
+        new = self.img("nuevo.jpg")
+        self.assertEqual(FE.finish("flow", [new]), [new])
+        with open(new, "rb") as f:
+            once = f.read()
+        FE._marked.clear()                                                         # otra sesión: lo dice su Exif
+        self.assertEqual(FE.finish("flow", [new]), [])
+        with open(new, "rb") as f:
+            self.assertEqual(f.read(), once)
+        with open(foreign, "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_failure_removes_the_copy_and_says_it(self):
+        self.use(ent_of("PF-PHO"))
+        p = self.img("x.png")
+        real = FE._limit_image
+        FE._limit_image = lambda *_a: (_ for _ in ()).throw(MemoryError("sin memoria"))
+        self.addCleanup(setattr, FE, "_limit_image", real)
+        with self.assertRaises(FE.LimitError) as cm:
+            FE.finish("graphics", [p])
+        self.assertFalse(os.path.exists(p))                                        # nunca sin marca en silencio
+        self.assertIn("x.png", str(cm.exception))
+        said = []
+        self.addCleanup(setattr, FE, "on_error", FE.on_error)
+        FE.on_error = said.append
+        import export_visible as EXV
+        q = self.img("y.png")
+        EXV.note_exports([q], None, "graphics")                                    # no tumba: lo dice
+        self.assertFalse(os.path.exists(q))
+        self.assertIn("y.png", said[0])
+
+    def test_tiff16_exif_orientation_png_alpha_and_icc(self):
+        import cv2
+        from PIL import ImageCms
+        self.use(ent_of("PF-PHO"))
+        icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        # TIFF de 16 bits con perfil: sigue en 16 bits, con el perfil
+        t = os.path.join(self.tmp, "a.tif")
+        import color_spaces as CS
+        CS.write_tiff16(t, np.full((3000, 4000, 3), 30000, np.uint16), icc)
+        FE.finish("graphics", [t])
+        a = cv2.imread(t, cv2.IMREAD_UNCHANGED)
+        self.assertEqual((a.dtype, max(a.shape[:2])), (np.dtype("uint16"), 2048))
+        self.assertGreater(int(a.std()), 0)
+        with Image.open(t) as im:
+            self.assertEqual(im.info.get("icc_profile"), icc)
+        # JPG apaisado en el archivo pero de pie por el Exif: sale de pie, sin girar dos veces, con su perfil
+        j = os.path.join(self.tmp, "b.jpg")
+        ex = Image.Exif()
+        ex[0x0112] = 6
+        ex[0x010F] = "Camara"
+        Image.fromarray(np.full((3000, 4000, 3), 120, np.uint8)).save(j, exif=ex.tobytes(), icc_profile=icc)
+        FE.finish("graphics", [j])
+        with Image.open(j) as im:
+            self.assertEqual(im.size, (1536, 2048))                                 # de pie
+            self.assertEqual(im.getexif().get(0x0112), 1)
+            self.assertEqual(im.getexif().get(0x010F), "Camara")                     # el Exif sigue
+            self.assertEqual(im.info.get("icc_profile"), icc)
+        # PNG con transparencia y perfil
+        p = os.path.join(self.tmp, "c.png")
+        a = np.zeros((3000, 4000, 4), np.uint8)
+        a[..., 3] = 0
+        a[1000:2000, 1000:3000] = (200, 50, 50, 255)
+        Image.fromarray(a, "RGBA").save(p, icc_profile=icc)
+        FE.finish("graphics", [p])
+        with Image.open(p) as im:
+            self.assertEqual((im.mode, max(im.size)), ("RGBA", 2048))
+            self.assertEqual(im.getpixel((5, 5))[3], 0)                             # lo transparente, igual
+            self.assertEqual(im.info.get("icc_profile"), icc)
 
     def test_print_and_vector_blocked_with_family(self):
         self.use(ent_of("PF-PHO"))

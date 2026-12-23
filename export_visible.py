@@ -128,7 +128,7 @@ def note_exports(files, derived_from=None, module: str = "") -> None:
     (D-274: marca y 2048 px) si `module` va en gratuita; en «completo» no toca nada."""
     if module:
         import free_export as FE
-        FE.finish(module, [f for f in files or () if isinstance(f, str)])
+        FE.finish(module, [f for f in files or () if isinstance(f, str)], quiet=True)    # lo que falle, se dice
     try:
         from library import exports as LX
         src = derived_from if isinstance(derived_from, str) and os.path.isfile(derived_from) else None

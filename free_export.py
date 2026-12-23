@@ -163,14 +163,86 @@ def limit_array(rgb, p: Policy):
     return np.concatenate([c, alpha], 2) if alpha is not None else c
 
 
+MARKER = "PhootFlow - version gratuita"      # en el Exif (Software, ASCII) de lo marcado: nunca dos veces
+EXIF_SOFTWARE = 0x0131
+FRESH_S = 3600.0                             # solo se toca lo escrito hace menos de esto (lo de esta exportación)
+_marked: dict = {}                           # ruta → (tamaño, fecha) tras marcarla en esta sesión
+on_error = None                              # fn(texto): lo pone free_export_ui para decirlo en la ventana
+
+
+class LimitError(OSError):
+    """No se ha podido poner la marca: esas copias se han quitado (nunca quedan sin marca en silencio)."""
+
+    def __init__(self, removed: list, reason: str):
+        self.removed = list(removed)
+        super().__init__(f"No se ha podido poner la marca de la versión gratuita en {len(removed)} archivo(s), y se "
+                         f"han quitado: {', '.join(os.path.basename(r) for r in removed)}. ({reason})")
+
+
+def _stamp(path: str):
+    st = os.stat(path)
+    return st.st_size, st.st_mtime_ns
+
+
+def already_marked(path: str) -> bool:
+    """Ya lleva la marca: la puso esta sesión (mismo tamaño y fecha) o lo dice su Exif."""
+    key = os.path.normcase(os.path.abspath(path))
+    try:
+        if _marked.get(key) == _stamp(path):
+            return True
+        from PIL import Image
+        with Image.open(path) as im:
+            return im.getexif().get(EXIF_SOFTWARE) == MARKER
+    except Exception:  # noqa: BLE001 - no se lee el Exif: no consta
+        return False
+
+
+def _remember(path: str) -> None:
+    _marked[os.path.normcase(os.path.abspath(path))] = _stamp(path)
+
+
+def _limit_tiff16(path: str, p: Policy, icc) -> bool:
+    """Un TIFF de 16 bits sigue en 16 bits y con su perfil (Pillow no guarda RGB de 16 bits). False = no lo es."""
+    import cv2
+    import numpy as np
+    a = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if a is None or a.dtype != np.uint16 or a.ndim != 3 or a.shape[2] not in (3, 4):
+        return False
+    rgb = a[..., 2::-1] if a.shape[2] == 3 else a[..., [2, 1, 0]]
+    h, w = rgb.shape[:2]
+    if p.max_px and max(h, w) > p.max_px:
+        k = p.max_px / max(h, w)
+        rgb = cv2.resize(rgb, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
+    if p.mark:
+        from protection import video as PV
+        from protection.profiles import clean_mark
+        m = PV._mark((rgb.shape[1], rgb.shape[0]), [clean_mark(x) for x in MARKS], {})
+        if m is not None:                                        # (suma, deja pasar) en BGR de 8 bits
+            add, keep = m[0][..., ::-1], m[1][..., ::-1]
+            rgb = np.clip(rgb.astype(np.float32) * keep + add * 257.0 + 0.5, 0, 65535).astype(np.uint16)
+    import color_spaces as CS
+    tmp = path + ".part.tif"
+    CS.write_tiff16(tmp, rgb, icc or b"")
+    os.replace(tmp, path)
+    return True
+
+
 def _limit_image(path: str, p: Policy) -> None:
     import numpy as np
-    from PIL import Image, ImageSequence
+    from PIL import Image, ImageOps, ImageSequence
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".tif", ".tiff"):
+        with Image.open(path) as im:
+            icc = im.info.get("icc_profile")
+        if _limit_tiff16(path, p, icc):
+            return
     with Image.open(path) as im:
         fmt = im.format or ""
         icc = im.info.get("icc_profile")
-        exif = im.info.get("exif")
-        frames = [f.copy() for f in ImageSequence.Iterator(im)] if getattr(im, "n_frames", 1) > 1 else [im.copy()]
+        exif = im.getexif()
+        many = getattr(im, "n_frames", 1) > 1
+        # derecha antes de marcar: la marca se escribe en los píxeles tal como se ven (orientación del Exif)
+        frames = [f.copy() for f in ImageSequence.Iterator(im)] if many else [ImageOps.exif_transpose(im)]
         dur = im.info.get("duration")
         loop = im.info.get("loop", 0)
     out = []
@@ -178,11 +250,12 @@ def _limit_image(path: str, p: Policy) -> None:
         has_a = f.mode in ("RGBA", "LA", "PA") or (f.mode == "P" and "transparency" in f.info)
         a = np.asarray(f.convert("RGBA" if has_a else "RGB"))
         out.append(Image.fromarray(limit_array(a, p)))
-    tmp = path + ".part" + os.path.splitext(path)[1]
-    ext = os.path.splitext(path)[1].lower()
+    exif[0x0112] = 1                                             # ya está derecha
+    exif[EXIF_SOFTWARE] = MARKER
+    tmp = path + ".part" + ext
     kw = {"icc_profile": icc} if icc and ext not in (".gif", ".bmp") else {}
-    if exif and ext in (".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".png"):
-        kw["exif"] = exif
+    if ext in (".jpg", ".jpeg", ".webp", ".png", ".avif"):     # en un TIFF, su Exif traería el tamaño de antes
+        kw["exif"] = exif.tobytes()
     if ext in (".jpg", ".jpeg"):
         import jpeg_out
         jpeg_out.save(out[0].convert("RGB"), tmp, quality=90, optimize=True, **kw)
@@ -203,29 +276,60 @@ def _limit_video(path: str, p: Policy) -> None:
     os.replace(tmp, path)
 
 
-def finish(env: str, paths) -> list[str]:
-    """Tras escribir: aplica la gratuita a cada imagen o vídeo exportado (una carpeta, todo lo de dentro).
+def _notify(text: str) -> None:
+    fn = on_error
+    if fn is None:
+        try:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.instance() is not None:
+                import free_export_ui  # noqa: F401 - pone on_error
+                fn = on_error
+        except Exception:  # noqa: BLE001
+            fn = None
+    if fn is not None:
+        try:
+            fn(text)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def finish(env: str, paths, quiet: bool = False) -> list[str]:
+    """Tras escribir: aplica la gratuita a cada imagen o vídeo **que se acaba de escribir** en esta exportación.
+
+    Solo archivos, nunca carpetas (lo de otros que hubiera dentro no se toca), escritos hace menos de `FRESH_S` y
+    sin la marca ya puesta (`already_marked`): pasar dos veces por aquí no marca dos veces. Si no se puede poner la
+    marca en uno, esa copia se borra y se lanza `LimitError` (con `quiet`, se dice con `on_error` y no se lanza).
     Devuelve los que ha cambiado. En «completo» no toca nada."""
     p = policy(env)
     if not p.limited:
         return []
     if isinstance(paths, str):
         paths = [paths]
-    files = []
-    for q in paths or ():
-        if q and os.path.isdir(q):
-            files += [os.path.join(d, n) for d, ds, ns in os.walk(q) for n in ns
-                      if not any(x.startswith(".") for x in os.path.relpath(d, q).split(os.sep) if x != ".")]
-        elif q and os.path.isfile(q):
-            files.append(q)
-    done = []
-    for f in files:
-        k = kind_of(f)
-        if k == IMAGE:
-            _limit_image(f, p)
-        elif k == VIDEO:
-            _limit_video(f, p)
-        else:
+    now = time.time()
+    done, removed, why = [], [], ""
+    for f in paths or ():
+        if not f or not os.path.isfile(f):
             continue
-        done.append(f)
+        k = kind_of(f)
+        if k not in (IMAGE, VIDEO):
+            continue
+        try:
+            if now - os.path.getmtime(f) > FRESH_S or already_marked(f):
+                continue
+            (_limit_image if k == IMAGE else _limit_video)(f, p)
+            _remember(f)
+            done.append(f)
+        except Exception as e:  # noqa: BLE001 - nunca sin marca en silencio: fuera esa copia
+            why = why or f"{type(e).__name__}: {e}"
+            try:
+                os.remove(f)
+                removed.append(f)
+            except OSError:
+                removed.append(f)
+    if removed:
+        err = LimitError(removed, why)
+        if quiet:
+            _notify(str(err))
+        else:
+            raise err
     return done

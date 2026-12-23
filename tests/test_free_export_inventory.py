@@ -147,6 +147,8 @@ INVENTORY = {
     "vector_hooks.py::_ask_path": ENGINE + ": lo pide export_eps_dialog, negado en gratuita",
     "vector_technical_dxf_ui.py::_ask_save": ENGINE + ": lo pide save_dialog, negado en gratuita",
     "visor/client.py::call": NOT_EXPORT + " (Visor: mensaje a su proceso de lectura)",
+    "free_export.py::_limit_tiff16": ENGINE + " (la propia pieza de la gratuita)",
+    "visor/window.py::open_at": NOT_EXPORT + " (Visor: «Abrir en…» pasa la ruta a PhootFlow)",
     "workspace_context_ui.py::export": OWN + " (perfil de trabajo .pfperfil)",
 }
 

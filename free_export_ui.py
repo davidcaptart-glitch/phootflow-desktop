@@ -59,6 +59,18 @@ def deny_path(parent, env: str, path: str) -> bool:
     return bool(why)
 
 
+def _report(text: str) -> None:
+    """`free_export.on_error`: desde cualquier hilo, el aviso en la ventana (en el hilo de la interfaz)."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    if app is not None:
+        QTimer.singleShot(0, app, lambda: _show(None, "Versión gratuita", text, ["Entendido"]))
+
+
+FE.on_error = _report
+
+
 def tag(action, env: str, kind: str, what: str = "") -> str:
     """Una entrada de menú o un botón de imprenta o taller: se sigue viendo, con «no en la versión gratuita» y el
     motivo en la ayuda. Devuelve el motivo ("" si se puede)."""
