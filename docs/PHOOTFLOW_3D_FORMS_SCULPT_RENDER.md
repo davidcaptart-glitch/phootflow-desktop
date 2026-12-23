@@ -1380,6 +1380,28 @@ Son orientativas y se cambian. «Guardar para este taller» las guarda con el fa
 perfiles de fabricante de `production.py` (`forms/shops.py`); un taller que solo pliega no sale en las listas de imprenta. Lo de otro
 material o espesor nunca se usa por parecido. Al revisar no se cambia nada, y sacar una chapa con cosas pendientes avisa antes.
 
+### 6.20 Instalar el motor de FORMS y usarlo desde el .exe
+
+**No hay que publicar nada nuestro.** «Instalar el motor», en la pantalla de FORMS, baja dos archivos de su sitio oficial, solo
+cuando se pulsa (`forms/installer.py`):
+
+| Descarga | Origen | Tamaño | Licencia |
+|---|---|---|---|
+| Python 3.13.17 «embeddable» | [python.org](https://www.python.org/downloads/windows/) | 11,4 MB | PSF |
+| `cadquery-ocp-novtk` 8.0.1.1.0 (OCCT y su enlace) | [pypi.org](https://pypi.org/project/cadquery-ocp-novtk/8.0.1.1.0/) | 47,8 MB | OCCT: LGPL-2.1 con excepción; enlace: Apache-2.0 |
+
+**Cómo.** Tamaño y SHA-256 fijos en el código. Se abre en una carpeta aparte, se arranca y calcula una pieza de prueba, y solo
+entonces pasa a `%APPDATA%\PhootFlow\motores\occt`, con sus licencias en `LICENCIAS.txt`. Cancelar, quedarse sin red o un apagón no
+tocan lo que hubiera. El Python va dentro de esa carpeta: no se instala en Windows, y vale igual con el .exe y con la versión de código.
+
+**El .exe.** `build.yml` deja `forms` y `sketch2d` como archivos (`motor_forms`), que es lo que lee ese Python; al lanzarlo se quita la
+carpeta de DLL de PyInstaller, que si no heredaría. Si el motor está y no arranca (antivirus, archivo dañado), FORMS lo dice y ofrece
+instalarlo de nuevo.
+
+**Probado** (23/12/2026): un .exe pequeño hecho con PyInstaller y las mismas opciones, sin Python en la ruta, arranca el motor en 3,5 s
+y despliega una chapa. En esa prueba, el motor y el Python eran los 3.11 de este PC. **Falta:** la descarga real de los dos
+archivos de la tabla, PhootFlow.exe completo y un PC con Smart App Control, que puede bloquear las bibliotecas de OCCT, sin firma.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

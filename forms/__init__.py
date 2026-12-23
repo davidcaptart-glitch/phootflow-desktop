@@ -6,5 +6,6 @@
 - `occt_worker`: ese proceso. Es lo único que importa OCCT.
 
 El motor no viene con PhootFlow ni está en `requirements.txt`: se busca en `PHOOTFLOW_OCCT` y en
-`%APPDATA%\\PhootFlow\\motores\\occt` (`engine.find`). Sin él, FORMS lo dice y las pruebas que lo necesitan se saltan.
+`%APPDATA%\\PhootFlow\\motores\\occt` (`engine.find`), donde lo pone `installer` si el usuario lo pide. Sin él, FORMS lo dice y las
+pruebas que lo necesitan se saltan.
 """

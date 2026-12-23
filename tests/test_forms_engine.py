@@ -27,14 +27,28 @@ def digest(path: str) -> str:
 
 
 class SinMotor(unittest.TestCase):
-    def test_in_the_exe_it_says_so_and_opens_nothing(self):
+    def test_in_the_exe_without_its_python_it_opens_nothing(self):
+        """Ahí `sys.executable` es PhootFlow.exe: lanzarlo abriría otra ventana."""
         with tempfile.TemporaryDirectory() as d, mock.patch.object(sys, "frozen", True, create=True), \
                 mock.patch.object(E.subprocess, "Popen") as popen:
+            os.mkdir(os.path.join(d, "OCP"))
             with self.assertRaises(E.EngineError) as c:
                 E.Engine(d).start()
-        self.assertEqual(c.exception.code, "frozen")
-        self.assertIn(".exe", str(c.exception))
+            with mock.patch.dict(os.environ, {E.ENV: d, "APPDATA": d}):
+                self.assertIsNone(E.find())
+                os.mkdir(os.path.join(d, "python"))
+                open(E.own_python(d), "wb").close()
+                self.assertEqual(E.find(), d)
+        self.assertEqual(c.exception.code, "missing")
         popen.assert_not_called()
+
+    def test_an_engine_for_another_python_is_not_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "OCP"))
+            open(os.path.join(d, "OCP", "OCP.cp399-win_amd64.pyd"), "wb").close()
+            self.assertIsNone(E.python_of(d))
+            open(os.path.join(d, "OCP", f"OCP.cp{sys.version_info[0]}{sys.version_info[1]}-win_amd64.pyd"), "wb").close()
+            self.assertEqual(E.python_of(d), sys.executable)
 
     def test_missing_engine_is_said(self):
         e = E.Engine()
@@ -48,6 +62,7 @@ class SinMotor(unittest.TestCase):
             e.start()
         self.assertEqual(c.exception.code, "start")
         self.assertIn("OCP", c.exception.detail)
+        self.assertIn("OCP", e.broken)
 
 
 @unittest.skipUnless(HAS, "sin el motor de sólidos (PHOOTFLOW_OCCT)")

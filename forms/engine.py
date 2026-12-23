@@ -9,6 +9,7 @@ Una línea JSON por mensaje; lo grande va en archivos de la carpeta del trabajo 
 from __future__ import annotations
 
 import collections
+import contextlib
 import itertools
 import json
 import os
@@ -24,7 +25,6 @@ ENV = "PHOOTFLOW_OCCT"
 START_SECONDS = 30.0
 SECONDS, MB = 60.0, 4000
 CODES = {
-    "frozen": "FORMS todavía no funciona en la versión .exe de PhootFlow.",
     "missing": "El motor de sólidos no está instalado.",
     "start": "El motor de sólidos no ha podido arrancar.",
     "crashed": "El motor de sólidos se ha cerrado a mitad del trabajo. Tu documento está intacto: vuelve a intentarlo.",
@@ -42,10 +42,64 @@ class EngineError(RuntimeError):
 
 def find() -> str | None:
     """Carpeta de paquetes con OCCT, o None."""
-    for d in (os.environ.get(ENV), os.path.join(os.environ.get("APPDATA") or "", "PhootFlow", "motores", "occt")):
-        if d and os.path.isdir(os.path.join(d, "OCP")):
+    for d in (os.environ.get(ENV), home()):
+        if d and os.path.isdir(os.path.join(d, "OCP")) and python_of(d):
             return d
     return None
+
+
+def home() -> str:
+    """Donde lo pone `forms.installer`."""
+    return os.path.join(os.environ.get("APPDATA") or "", "PhootFlow", "motores", "occt")
+
+
+def frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def own_python(packages: str) -> str:
+    return os.path.join(packages, "python", "python.exe")
+
+
+def python_of(packages: str) -> str | None:
+    """Con qué Python se lanza: el suyo si lo trae; si no, el de PhootFlow si es de la misma versión. En el .exe no hay otro:
+    ahí `sys.executable` es PhootFlow.exe y abriría otra ventana."""
+    own = own_python(packages)
+    if os.path.isfile(own):
+        return own
+    if frozen():
+        return None
+    try:
+        made = [n for n in os.listdir(os.path.join(packages, "OCP")) if n.startswith("OCP.cp") and n.endswith(".pyd")]
+    except OSError:
+        made = []
+    tag = f"OCP.cp{sys.version_info[0]}{sys.version_info[1]}-"
+    return sys.executable if not made or any(n.startswith(tag) for n in made) else None
+
+
+def script() -> str:
+    """El programa del proceso. El otro Python lo lee del disco: en el .exe, `build.yml` deja `forms` y `sketch2d` en `motor_forms`."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if frozen():
+        here = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)), "motor_forms", "forms")
+    return os.path.join(here, "occt_worker.py")
+
+
+@contextlib.contextmanager
+def _clean_dlls():
+    """El .exe (PyInstaller) pone su carpeta de DLL delante y los procesos que lanza la heredan: el motor cargaría las de
+    PhootFlow en lugar de las suyas. Se quita solo mientras se lanza."""
+    if not (frozen() and os.name == "nt" and getattr(sys, "_MEIPASS", None)):
+        yield
+        return
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.SetDllDirectoryW.argtypes = [ctypes.c_wchar_p]
+    k.SetDllDirectoryW(None)
+    try:
+        yield
+    finally:
+        k.SetDllDirectoryW(sys._MEIPASS)
 
 
 # ---------------------------------------------------------------------------------------------- «job» de Windows
@@ -92,6 +146,7 @@ class Engine:
         self.info: dict = {}
         self.start_ms = 0
         self.starts = 0
+        self.broken = ""                               # por qué no arrancó la última vez
         self.log: collections.deque[str] = collections.deque(maxlen=200)
         self._p: subprocess.Popen | None = None
         self._job = None
@@ -101,6 +156,10 @@ class Engine:
         self._work = ""
 
     # --- vida del proceso
+    @property
+    def python(self) -> str | None:
+        return python_of(self.packages) if self.packages else None
+
     @property
     def running(self) -> bool:
         return self._p is not None and self._p.poll() is None
@@ -120,21 +179,21 @@ class Engine:
         with self._lock:
             if self.running:
                 return self.info
-            if getattr(sys, "frozen", False):                # ahí sys.executable es PhootFlow.exe: abriría otra ventana
-                raise EngineError("frozen")
-            if not self.packages:
+            python = self.python
+            if not python:
                 raise EngineError("missing")
             self.kill()
             t = time.perf_counter()
-            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "occt_worker.py")
-            args = [sys.executable, "-I", "-u", "-X", "utf8", script, "--packages", self.packages]
-            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+            args = [python, "-I", "-u", "-X", "utf8", script(), "--packages", self.packages]
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "_PYI", "_MEI"))}
             try:
-                p = subprocess.Popen(args + (["--test"] if self.test else []), stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work_dir, env=env,
-                                     encoding="utf-8", errors="replace",
-                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                with _clean_dlls():
+                    p = subprocess.Popen(args + (["--test"] if self.test else []), stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work_dir, env=env,
+                                         encoding="utf-8", errors="replace",
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except OSError as e:
+                self.broken = str(e) or "no se puede lanzar"
                 raise EngineError("start", str(e)) from None
             self._p, self._out = p, queue.Queue()
             self._job = _job_object(int(p._handle), self.mb) if os.name == "nt" else None
@@ -147,9 +206,11 @@ class Engine:
             if not msg or msg.get("event") != "ready":
                 detail = (msg or {}).get("message") or "".join(list(self.log)[-1:]).strip()
                 self.kill()
+                self.broken = detail or "no contesta"
                 raise EngineError("start", detail)
             self.start_ms = round((time.perf_counter() - t) * 1000)
             self.starts += 1
+            self.broken = ""
             self.info = msg
             return msg
 

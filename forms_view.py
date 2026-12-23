@@ -141,7 +141,8 @@ class FormsView(Desk):
         self.own = engine is None
         self.setObjectName("formsView")
         self.setAcceptDrops(True)
-        self.bg = _Bg(self)
+        self.bg, self.inst = _Bg(self), _Bg(self)
+        self.installing, self.stop_install = False, threading.Event()
         self.busy = False
         self.cancel = threading.Event()
         self.opts = dict(START)
@@ -172,12 +173,14 @@ class FormsView(Desk):
         import forms_actions as FA
         FA.attach(self)
         self.look_engine()
+        self.inst.step.connect(self.ui.cover_step)
+        self.busyChanged.connect(self._engine_broke)
         FPR.told.changed.connect(self.look_threads)
 
     @property
     def why(self) -> str:
-        """«» si se puede trabajar; «frozen» en la versión .exe; «missing» si el motor no está en este equipo."""
-        return "frozen" if getattr(sys, "frozen", False) else "" if self.engine.packages else "missing"
+        """«» si se puede trabajar; «missing» si el motor no está en este equipo; «broken» si está y no arranca."""
+        return "missing" if not self.engine.python else "broken" if self.engine.broken else ""
 
     @property
     def has_engine(self) -> bool:
@@ -186,7 +189,7 @@ class FormsView(Desk):
     def look_engine(self) -> None:
         """¿Ya está el motor? Solo mira si existe: ni lo arranca ni lo instala."""
         had = self.v.ready
-        if self.own and not self.engine.packages:
+        if self.own and not self.engine.python:
             self.engine.packages = E.find()
         self.v.ready = self.has_engine
         for s in self.shortcuts:
@@ -194,6 +197,31 @@ class FormsView(Desk):
         self.ui.cover_show()
         if self.has_engine and not had:
             self.rebuild(True)
+
+    def install_engine(self) -> None:
+        """Lo pide el usuario: lo descarga, lo comprueba y lo pone. Mientras, el resto de PhootFlow sigue."""
+        if self.installing:
+            return
+        from forms import installer as IN
+        self.installing = True
+        self.stop_install.clear()
+        self.ui.cover_show()
+
+        def end(dest, err):
+            self.installing = False
+            if err is None:
+                self.engine.kill()
+                self.engine.packages, self.engine.broken = dest, ""
+                self.look_engine()
+                self.ui.say(tr("El motor de FORMS está instalado"))
+            else:
+                self.ui.cover_show()
+                self.ui.cover_error(err)
+        self.inst.run(lambda: IN.install(None, self.inst.progress, self.stop_install), end)
+
+    def _engine_broke(self, busy: bool) -> None:
+        if not busy and self.engine.broken:
+            QTimer.singleShot(0, self, self.look_engine)
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
@@ -1126,6 +1154,7 @@ class FormsView(Desk):
         self._drop_assembly()
         self.pictures.stop()
         self.v.release_gl()
+        self.stop_install.set()
         if self.own:
             self.engine.close()
 

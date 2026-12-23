@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
@@ -18,6 +19,7 @@ import shell_open as SO  # noqa: E402
 import shell_wiring as SW  # noqa: E402
 from actions import bind as AB  # noqa: E402
 from forms import doc as D  # noqa: E402
+from forms import installer as IN  # noqa: E402
 from forms import store as ST  # noqa: E402
 from tests import forms_parts as P  # noqa: E402
 
@@ -99,7 +101,8 @@ class EnElShell(unittest.TestCase):
         self.assertEqual(ui.pages.currentIndex(), 1)
         self.assertIn("Falta el motor", ui.c_title.text())
         self.assertIn("intactas", ui.c_text.text())
-        self.assertTrue(ui.c_soon.isHidden())
+        self.assertFalse(ui.c_put.isHidden())
+        self.assertIn("59 MB", ui.c_where.text())
         self.assertFalse(any(s.isEnabled() for s in self.v.shortcuts))
         AB.run("forms.draw.rect")
         AB.run("forms.file.new")
@@ -114,20 +117,66 @@ class EnElShell(unittest.TestCase):
         self.sh.export_current()                                # y «Exportar» del carril dice por qué no
         self.assertIn("no puede exportar", self.said[-1])
         ui.c_again.click()
-        self.assertIn("sigue sin estar", ui.c_where.text())
+        self.assertIn("sigue sin estar", ui.c_err.text())
         self.assertEqual(self.v.engine.starts, self.starts)
 
-    def test_in_the_exe_it_is_coming(self):
-        sys.frozen = True
-        try:
-            self.v.look_engine()
-            self.assertEqual(self.v.why, "frozen")
-            self.assertIn("aún no funciona", self.v.ui.c_title.text())
-            self.assertFalse(self.v.ui.c_soon.isHidden())
-            self.assertTrue(self.v.ui.c_again.isHidden())
-        finally:
-            del sys.frozen
-        self.v.look_engine()
+    def until(self, ok):
+        end = time.time() + 20
+        while time.time() < end and not ok():
+            app.processEvents()
+            time.sleep(.01)
+        self.assertTrue(ok())
+
+    def test_install_from_here(self):
+        """Solo al pulsar; se puede cancelar; un fallo se dice y deja probar otra vez; al acabar se trabaja sin reabrir."""
+        self.no_engine()
+        self.sh.switch("forms")
+        ui, asked = self.v.ui, []
+
+        def slow(_dest, progress, cancel):
+            asked.append(1)
+            progress(.4, "Descargando…")
+            cancel.wait(20)
+            raise IN.InstallError("cancelled")
+        with mock.patch.object(IN, "install", slow):
+            self.assertEqual(asked, [])
+            ui.c_put.click()
+            self.until(lambda: ui.c_prog.value() == 40)
+            self.assertIn("40 %", ui.c_where.text())
+            self.assertTrue(ui.c_put.isHidden())
+            self.v.install_engine()                             # dos a la vez, no
+            self.sh.switch("events", quiet=True)                # se puede seguir con otra cosa
+            self.sh.switch("forms")
+            self.assertEqual(ui.c_prog.value(), 40)
+            ui.c_stop.click()
+            self.until(lambda: not self.v.installing)
+        self.assertEqual(asked, [1])
+        self.assertIn("No se ha instalado nada", ui.c_err.text())
+        self.assertFalse(ui.c_put.isHidden())
+        with mock.patch.object(IN, "install", mock.Mock(side_effect=IN.InstallError("offline", "sin red"))):
+            ui.c_put.click()
+            self.until(lambda: not self.v.installing)
+        self.assertIn("conexión", ui.c_err.text())
+        self.assertEqual(ui.c_err.toolTip(), "sin red")
+        if self.pk is None:
+            return
+        with mock.patch.object(IN, "install", lambda *_: self.pk):
+            ui.c_put.click()
+            self.until(lambda: not self.v.installing)
+        self.assertEqual((self.v.why, ui.pages.currentIndex()), ("", 0))
+        self.assertTrue(all(s.isEnabled() for s in self.v.shortcuts))
+
+    def test_an_engine_that_does_not_start_is_said(self):
+        if self.pk is None:
+            self.skipTest("sin motor")
+        self.sh.switch("forms")
+        self.v.engine.broken = "bloqueado"
+        self.v.busyChanged.emit(False)
+        self.until(lambda: self.v.ui.pages.currentIndex() == 1)
+        self.assertIn("no arranca", self.v.ui.c_title.text())
+        self.assertIn("de nuevo", self.v.ui.c_put.text())
+        self.v.ui.c_again.click()
+        self.assertEqual(self.v.ui.pages.currentIndex(), 0)
 
     def test_library_knows_the_pieces(self):
         from library import catalog as C

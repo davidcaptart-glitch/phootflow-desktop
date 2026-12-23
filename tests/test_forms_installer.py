@@ -1,0 +1,193 @@
+"""Instalar el motor de FORMS: descargas comprobadas, nada a medias, y el proceso tal como va en el .exe (sin red)."""
+import contextlib
+import dataclasses
+import hashlib
+import http.server
+import io
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+import zipfile
+from unittest import mock
+
+from forms import doc as D
+from forms import engine as E
+from forms import installer as IN
+from forms import sheet as S
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def pack(files: dict) -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return b.getvalue()
+
+
+class Instalar(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(t.cleanup)
+        self.dest = os.path.join(t.name, "motores", "occt")
+        self.data = {"/python": pack({"python.exe": b"py", "python313.zip": b"z"}),
+                     "/occt": pack({"OCP/__init__.py": b"", "OCP/OCP.cp313-win_amd64.pyd": b"x" * 300_000})}
+        test = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got = test.data.get(self.path)
+                self.send_response(200 if got is not None else 404)
+                self.send_header("Content-Length", str(len(got or b"") + getattr(test, "lie", 0)))
+                self.end_headers()
+                self.wfile.write(got or b"")
+
+            def log_message(self, *_):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.parts = tuple(dataclasses.replace(p, url=f"http://127.0.0.1:{self.srv.server_port}/{p.id}", size=len(self.data["/" + p.id]),
+                                               sha256=hashlib.sha256(self.data["/" + p.id]).hexdigest()) for p in IN.PARTS)
+        self.tried = []
+        for p in (mock.patch.object(IN, "PARTS", self.parts), mock.patch.object(IN, "_try", lambda d, _c: self.tried.append(d))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def left(self):
+        """Lo que queda en la carpeta de motores."""
+        return sorted(os.listdir(os.path.dirname(self.dest)))
+
+    def fails(self, code, **kw):
+        with self.assertRaises(IN.InstallError) as c:
+            IN.install(self.dest, **kw)
+        self.assertEqual(c.exception.code, code)
+        self.assertFalse([x for x in self.left() if "nuevo" in x or "viejo" in x])
+        return c.exception
+
+    def test_all_in_place(self):
+        seen = []
+        self.assertEqual(IN.install(self.dest, lambda v, t: seen.append((v, t))), self.dest)
+        self.assertEqual(self.left(), ["occt"])
+        self.assertEqual(E.python_of(self.dest), E.own_python(self.dest))
+        self.assertEqual(sorted(os.listdir(self.dest)), ["LICENCIAS.txt", "OCP", "motor.json", "python"])
+        with open(os.path.join(self.dest, "LICENCIAS.txt"), encoding="utf-8") as f:
+            self.assertIn("LGPL-2.1", f.read())
+        self.assertEqual([v for v, _ in seen], sorted(v for v, _ in seen))
+        self.assertEqual(seen[-1][0], 1.0)
+        self.assertNotEqual(self.tried, [self.dest])            # se prueba antes de ponerlo en su sitio
+
+    def test_something_else_is_not_installed(self):
+        self.data["/occt"] = self.data["/occt"][:-1] + b"?"
+        self.assertIn("SHA-256", self.fails("changed").detail)
+        self.data["/occt"] += b"y mucho mas"
+        self.fails("changed")
+        self.assertEqual(self.tried, [])
+
+    def test_no_network_or_cut(self):
+        ok = self.data.pop("/occt")
+        self.fails("offline")
+        self.data["/occt"], self.lie = ok[:1000], len(ok) - 1000    # la conexión se corta a la mitad
+        self.fails("offline")
+
+    def test_nothing_gets_out_of_its_folder(self):
+        bad = pack({"../../fuera.txt": b"x"})
+        self.data["/python"] = bad
+        with mock.patch.object(IN, "PARTS", (dataclasses.replace(self.parts[0], size=len(bad), sha256=hashlib.sha256(bad).hexdigest()),)):
+            self.fails("changed")
+        self.assertEqual(self.left(), [])
+
+    def test_the_old_one_stays_if_it_fails(self):
+        os.makedirs(self.dest)
+        open(os.path.join(self.dest, "viejo.txt"), "w").close()
+        stop = threading.Event()
+        self.fails("cancelled", progress=lambda v, _t: v > .1 and stop.set(), cancel=stop)
+        with mock.patch.object(IN, "_try", side_effect=IN.InstallError("blocked")):
+            self.fails("blocked")
+        with open(os.path.join(self.dest, "viejo.txt")), mock.patch.object(IN.time, "sleep"):
+            if os.name == "nt":
+                self.fails("busy")
+        self.assertEqual(os.listdir(self.dest), ["viejo.txt"])
+        IN.install(self.dest)
+        self.assertNotIn("viejo.txt", os.listdir(self.dest))
+        self.assertEqual(self.left(), ["occt"])
+
+    def test_disk(self):
+        with mock.patch.object(IN.shutil, "disk_usage", return_value=mock.Mock(free=1000)):
+            self.fails("space")
+
+    def test_leftovers_of_a_cut_install(self):
+        base = os.path.dirname(self.dest)
+        for d, age in (("occt.nuevo-a", 7200), ("occt.nuevo-b", 0), ("otro", 7200)):
+            p = os.path.join(base, d)
+            os.makedirs(p)
+            t = os.path.getmtime(p) - age
+            os.utime(p, (t, t))
+        IN.install(self.dest)
+        self.assertEqual(self.left(), ["occt", "occt.nuevo-b", "otro"])
+
+
+class LoQueSeDescarga(unittest.TestCase):
+    def test_official_and_matching(self):
+        py, occ = IN.PARTS
+        self.assertTrue(py.url.startswith("https://www.python.org/"))
+        self.assertTrue(occ.url.startswith("https://files.pythonhosted.org/"))
+        tag = "cp" + "".join(py.version.split(".")[:2])
+        self.assertIn(f"-{tag}-{tag}-win_amd64.whl", occ.url)
+        for p in IN.PARTS:
+            self.assertRegex(p.sha256, "^[0-9a-f]{64}$")
+            self.assertIn(p.version, p.url)
+        self.assertEqual(IN.download_mb(), 59)
+
+    def test_a_blocked_engine_is_said(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(IN.InstallError) as c:
+            os.mkdir(os.path.join(d, "OCP"))
+            os.mkdir(os.path.join(d, "python"))
+            with open(E.own_python(d), "wb") as f:
+                f.write(b"esto no es un programa")
+            IN._try(d, None)
+        self.assertEqual(c.exception.code, "blocked")
+
+
+class EnElExe(unittest.TestCase):
+    def test_build_ships_the_worker(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
+            y = f.read()
+        n = len(re.findall(r"pyinstaller --noconfirm", y))
+        for d in ("forms", "sketch2d"):
+            self.assertEqual(y.count(f'--add-data "{d};motor_forms/{d}"'), n, d)
+
+    @unittest.skipUnless(E.find(), "sin motor")
+    def test_the_worker_needs_only_what_is_shipped(self):
+        """Con `forms` y `sketch2d` solos en otra carpeta, como en el .exe: las cuatro familias de órdenes cargan y calculan."""
+        from tests import test_forms_sheet as TS
+        real = E.find()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            for n in ("forms", "sketch2d"):
+                shutil.copytree(os.path.join(ROOT, n), os.path.join(d, "motor_forms", n), ignore=shutil.ignore_patterns("__pycache__"))
+            py = sys.executable
+            with contextlib.ExitStack() as st:
+                st.enter_context(mock.patch.object(sys, "frozen", True, create=True))
+                st.enter_context(mock.patch.object(sys, "_MEIPASS", d, create=True))
+                st.enter_context(mock.patch.object(E, "python_of", lambda _p: py))
+                if os.name == "nt":
+                    import ctypes
+                    st.callback(lambda: ctypes.WinDLL("kernel32").SetDllDirectoryW(None))
+                with E.Engine(real) as e:
+                    self.assertTrue(E.script().startswith(d))
+                    self.assertTrue(e.call("check")["valid"])
+                    self.sheet(TS, e)
+
+    def sheet(self, TS, e):
+        """Un agujero encima de un pliegue: usa la curva por puntos, que antes traía media VECTOR detrás."""
+        d = TS.folded([46, (90, 2), 26])
+        TS.add(d, TS.disc(46, -20, 6), "XY", 6, "cut", both=True)
+        sheet = S.read(e, D.plan(d))
+        got = e.call("unfold", {"sheet": sheet, "rule": {"k": .44}})
+        self.assertIn("curved", str(got))

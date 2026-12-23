@@ -135,7 +135,7 @@ def _local(e: dict, w: float | None) -> dict:
     if e["type"] == "line":
         return {"type": "line", "a": [e["a"][0] * w, e["a"][1]], "b": [e["b"][0] * w, e["b"][1]]}
     pts = [[f * w, z] for f, z in e["pts"]]
-    from vector_technical_draw import spline_through
+    from sketch2d.spline import spline_through
     return {**spline_through(pts), "near": True}
 
 

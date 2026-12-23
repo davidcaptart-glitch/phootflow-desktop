@@ -137,6 +137,7 @@ QTreeWidget#fmTree {{ background: transparent; border: 0; outline: 0; }}
 QTreeWidget#fmTree::item {{ min-height: 32px; }}
 QTreeWidget#fmTree::item:selected {{ background: {T.SURFACE_4}; color: {T.WHITE}; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QLabel#fmBad {{ color: {T.DANGER}; font-size: 12px; }}
 QFrame#fmWarn {{ background: rgba(229,72,77,28); border: 1px solid {T.DANGER}; border-radius: 10px; }}
 QFrame#fmNote {{ background: rgba(232,176,74,26); border: 1px solid {T.WARN}; border-radius: 10px; }}
 QFrame#fmEmpty {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; }}
@@ -1361,7 +1362,7 @@ class Ui(QObject):
 
     # --- sin motor
     def _cover(self) -> QWidget:
-        """Lo que se ve si FORMS no puede trabajar aquí: por qué, y que lo guardado está bien. Nada se instala desde aquí."""
+        """Lo que se ve si FORMS no puede trabajar aquí: por qué, y que lo guardado está bien. Solo se instala si se pulsa."""
         w = QWidget()
         w.setObjectName("fmCover")
         out = QVBoxLayout(w)
@@ -1374,47 +1375,86 @@ class Ui(QObject):
         ic = QLabel()
         ic.setPixmap(BI.pixmap("forms", 56))
         lay.addWidget(ic, 0, Qt.AlignHCenter)
-        self.c_soon, self.c_title = label("PRÓXIMAMENTE", "fmLbl", False), label("", "fmTitle", False)
-        self.c_text, self.c_file, self.c_where = label("", "fmBody"), label("", "fmBody"), label("")
-        for x in (self.c_soon, self.c_title, self.c_text, self.c_file, self.c_where):
+        self.c_title, self.c_text, self.c_file = label("", "fmTitle", False), label("", "fmBody"), label("", "fmBody")
+        self.c_where, self.c_err = label(""), label("", "fmBad")
+        for x in (self.c_title, self.c_text, self.c_file, self.c_err):
             x.setAlignment(Qt.AlignCenter)
             lay.addWidget(x)
+        self.c_prog = QProgressBar()
+        self.c_prog.setObjectName("fmProg")
+        self.c_prog.setTextVisible(False)
+        self.c_prog.setRange(0, 100)
+        lay.addWidget(self.c_prog)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.c_what = button("Qué hace FORMS", self._what, "Su ficha", True)
-        self.c_again = button("Volver a comprobarlo", self._again, "Mira otra vez si el motor ya está en este equipo")
-        row.addWidget(self.c_what)
-        row.addWidget(self.c_again)
+        self.c_put = button("Instalar el motor", self.v.install_engine, "Lo descarga, lo comprueba y lo deja listo", True)
+        self.c_stop = button("Cancelar", self._stop_install)
+        self.c_again = button("Volver a comprobarlo", self._again, "Mira otra vez si el motor funciona en este equipo")
+        self.c_what = button("Qué hace FORMS", self._what, "Su ficha")
+        for b in (self.c_put, self.c_stop, self.c_again, self.c_what):
+            row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
+        self.c_where.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.c_where)
         out.addWidget(f, 0, Qt.AlignCenter)
         return w
 
     def cover_show(self, asked: str = "") -> None:
         """La mesa de trabajo o la pantalla sin motor. `asked` = el archivo que se quería abrir."""
-        why = self.v.why
+        why, on = self.v.why, self.v.installing
         self.pages.setCurrentWidget(self.cover if why else getattr(self.v, "asm", None) or self.work)
         if not why:
             return
-        exe = why == "frozen"
-        self.c_soon.setVisible(exe)
-        self.c_title.setText(tr("FORMS aún no funciona en esta versión de PhootFlow" if exe else "Falta el motor de FORMS en este equipo"))
-        self.c_text.setText(tr("FORMS calcula piezas exactas con un motor de sólidos que todavía no va dentro del programa instalado (.exe). "
-                               "Llegará más adelante. Si tienes piezas guardadas, siguen intactas." if exe else
-                               "FORMS calcula piezas exactas con un motor de sólidos que se instala aparte, y aquí no está. PhootFlow no lo "
-                               "descarga ni lo instala por su cuenta. Si tienes piezas guardadas, siguen intactas."))
+        from forms import installer as IN
+        bad = why == "broken"
+        self.c_title.setText(tr("Instalando el motor de FORMS" if on else "El motor de FORMS no arranca" if bad else
+                                "Falta el motor de FORMS en este equipo"))
+        self.c_text.setText(tr("Está instalado, pero no ha podido arrancar. Vuelve a comprobarlo o instálalo de nuevo. Tus piezas guardadas "
+                               "siguen intactas." if bad and not on else
+                               "FORMS calcula piezas exactas con un motor de sólidos que se instala aparte, una sola vez. Si tienes piezas "
+                               "guardadas, siguen intactas."))
         self.c_file.setText(tr("«{}» no se ha abierto ni se ha tocado.").format(asked) if asked else "")
         self.c_file.setVisible(bool(asked))
-        self.c_where.setText("" if exe else tr("Se busca en ") + "%APPDATA%\\PhootFlow\\motores\\occt")
-        self.c_where.setVisible(not exe)
-        self.c_again.setVisible(not exe)
-        self.c_what.setVisible(self.v.shell is not None)
+        self.c_err.setText("")
+        self.c_err.hide()
+        self.c_where.setText(tr("Puedes seguir con otra cosa mientras tanto.") if on else
+                             tr("Se descargan {} MB de python.org y pypi.org. Instalado ocupa unos 200 MB. No sale nada de tu equipo.")
+                             .format(IN.download_mb()))
+        self.c_put.setText(tr("Instalar de nuevo" if bad else "Instalar el motor"))
+        if on and self.c_prog.isHidden():
+            self.c_prog.setValue(0)
+        self.c_prog.setVisible(on)
+        self.c_stop.setVisible(on)
+        self.c_stop.setEnabled(on)
+        self.c_put.setVisible(not on)
+        self.c_again.setVisible(not on)
+        self.c_what.setVisible(self.v.shell is not None and not on)
+
+    def cover_step(self, v: float, text: str) -> None:
+        if self.v.installing and not self.v.stop_install.is_set():
+            self.c_prog.setValue(round(100 * v))
+            self.c_where.setText(tr(text) + f" {round(100 * v)} %")
+
+    def cover_error(self, err) -> None:
+        """Lo que ha pasado, en claro; el detalle, en la ayuda."""
+        code = getattr(err, "code", "")
+        self.c_err.setText(tr(str(err)) if code else tr("No se ha podido instalar."))
+        self.c_err.setToolTip(getattr(err, "detail", "") or str(err))
+        self.c_err.show()
+
+    def _stop_install(self) -> None:
+        self.v.stop_install.set()
+        self.c_stop.setEnabled(False)
+        self.c_where.setText(tr("Cancelando…"))
 
     def _what(self) -> None:
         import shell_wiring as SW
         SW.show_modules(self.v.shell, "forms")
 
     def _again(self) -> None:
+        self.v.engine.broken = ""
         self.v.look_engine()
         if self.v.why:
-            self.c_where.setText(tr("Comprobado: sigue sin estar en ") + "%APPDATA%\\PhootFlow\\motores\\occt")
+            self.c_err.setText(tr("Comprobado: sigue sin estar en ") + "%APPDATA%\\PhootFlow\\motores\\occt")
+            self.c_err.show()
