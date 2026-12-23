@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
@@ -273,7 +273,7 @@ class TestConsentimientos(unittest.TestCase):
         steps = {s["key"]: s["state"] for s in CM.pipeline(doc)}
         self.assertEqual(steps["event"], "next")
         self.assertEqual(steps["photos"], "todo")              # fase 2: ya existe
-        self.assertEqual(steps["selection"], "unavailable")
+        self.assertEqual(steps["selection"], "todo")
         CM.add(doc, "places", name="Finca")
         doc["date"] = "2027-06-12"
         p = CM.add(doc, "participants", name="Ana")
@@ -678,8 +678,8 @@ class TestVistaFotos(Sesiones):
 
 
 # ------------------------------------------------------------------ fase 3: curaduría (solo el motor)
-class TestCuraduria(Tmp):
-    """Propuesta revisable por momento: nada se marca solo y lo decidido a mano manda."""
+class Curaduria(Tmp):
+    """Una boda corta: ceremonia (con una ráfaga y una descartada) y cóctel."""
 
     def setUp(self):
         super().setUp()
@@ -712,6 +712,10 @@ class TestCuraduria(Tmp):
         self.k = {p["name"]: p["key"] for p in self.photos}
         self.assertEqual(src["id"], self.k["C1.ARW"].split("/", 1)[0])
 
+
+class TestCuraduria(Curaduria):
+    """Propuesta revisable por momento: nada se marca solo y lo decidido a mano manda."""
+
     def test_propuesta_sin_tocar_nada(self):
         CU, k = self.CU, self.k
         seqs = CU.sequences(self.photos)
@@ -722,7 +726,7 @@ class TestCuraduria(Tmp):
         self.assertEqual(prop[self.cer["id"]], [k["C1.ARW"], k["C3.ARW"], k["C4.ARW"]])
         self.assertEqual(prop[self.cock["id"]], [k["K1.ARW"]])
         self.assertEqual(self.doc["selection"], {})                  # proponer no decide nada
-        self.assertEqual(CM.pipeline(self.doc)[5]["state"], "unavailable")   # aún sin sección en la vista
+        self.assertEqual(CM.pipeline(self.doc)[5]["state"], "todo")
 
     def test_lo_decidido_manda(self):
         CU, k, d = self.CU, self.k, self.doc
@@ -795,6 +799,146 @@ class TestCuraduria(Tmp):
         self.assertEqual(len(CU.missing(d, self.photos, a)["empty"]), 1)
         CM.set_pick(d, [self.k["C4.ARW"]], "in")
         self.assertEqual([p["name"] for p in CU.loose(d, self.photos, a)], ["C4.ARW"])
+
+
+class TestSeleccion(Curaduria):
+    """La sección «Selección»: nada se elige solo, todo se deshace y Events no cambia."""
+
+    def setUp(self):
+        super().setUp()
+        import celebration.view as V
+        self.v = V.CelebrationView(self.cfg)
+        self.v.qs = QSettings(os.path.join(self.dir, "c.ini"), QSettings.IniFormat)
+        self.msgs = []
+        self.v._info = self.msgs.append
+        self.s = self.v.selection
+        self.s.sync = True
+        self.v.resize(1300, 800)
+        self.work = os.path.join(self.doc["sources"][0]["folder"], "Editadas", ".phootflow")
+        self.before = self._files()
+        CS.save(self.cfg, self.doc)
+        self.v._set_doc(self.doc)
+        self.v.show_section("selection")
+
+    def tearDown(self):
+        self.assertEqual(self._files(), self.before)        # ni un archivo de Events cambia, pase lo que pase
+        self.v.selection.stop()
+        self.v.deleteLater()
+        super().tearDown()
+
+    def _files(self):
+        out = {}
+        for base, _d, names in os.walk(self.doc["sources"][0]["folder"]):
+            for n in names:
+                with open(os.path.join(base, n), "rb") as f:
+                    out[os.path.join(base, n)] = f.read()
+        return out
+
+    def states(self, grid):
+        return {t.key.split("/")[1]: t.state for t in grid.tiles}
+
+    def test_activa_en_el_catalogo(self):
+        self.assertIn("selection", self.v.frame.keys())
+        self.assertNotIn("curation", self.v.frame.keys())                       # ya no es «Próximamente»
+        self.assertTrue(self.v.frame.is_locked("album") and self.v.frame.is_locked("gallery"))
+
+    def test_por_momentos(self):
+        s, d, k = self.s, self.doc, self.k
+        self.assertEqual(s.moment, self.cer["id"])
+        self.assertEqual(self.states(s.g_top), dict.fromkeys(("C1.ARW", "C3.ARW", "C4.ARW"), "proposed"))
+        self.assertEqual(d["selection"], {})
+        self.assertEqual(self.states(s.g_rest), {"C5.ARW": "other"})            # C2 es de la ráfaga de C1
+        s.f_rest.setCurrentIndex(s.f_rest.findData("all"))
+        self.assertEqual(len(s.g_rest.tiles), 2)
+        s.leave(k["C1.ARW"])
+        self.assertEqual(s.last_out, (k["C1.ARW"], k["C2.ARW"]))
+        self.assertGreater(s.out_m.count(), 0)
+        self.assertEqual(self.states(s.g_top), dict.fromkeys(("C2.ARW", "C3.ARW", "C4.ARW"), "proposed"))
+        self.v.undo()
+        self.assertEqual(d["selection"], {})
+        self.assertEqual(s.out_m.count(), 0)
+        s.accept()
+        self.assertEqual(sorted(d["selection"].values()), ["in"] * 3)
+        self.assertTrue(s.b_accept.isHidden())
+        s.g_rest.opened.emit(k["C5.ARW"])                                       # una descartada, elegida a mano
+        self.assertEqual(d["selection"][k["C5.ARW"]], "in")
+        s.open_moment(self.cock["id"])
+        s.accept()
+        self.assertEqual(s.mode, "done")                                        # no queda ninguna propuesta
+        self.assertEqual(CM.pipeline(d)[5]["state"], "done")
+        for _ in range(3):
+            self.v.undo()
+        self.assertEqual(d["selection"], {})
+
+    def test_una_a_una_y_rafaga(self):
+        s, d, k = self.s, self.doc, self.k
+        s.open_photo(k["C1.ARW"])
+        self.assertEqual((s.mode, s.d_pos.text()), ("photo", "1 de 3"))
+        s.choose(k["C1.ARW"])
+        self.assertEqual(s.cur, k["C3.ARW"])                                    # pasa a la siguiente
+        s.open_burst(k["C2.ARW"])
+        self.assertEqual((s.mode, len(s.bursts())), ("burst", 1))
+        s.choose(k["C2.ARW"])                                                   # más de una de la misma ráfaga
+        self.assertEqual({d["selection"][k[n]] for n in ("C1.ARW", "C2.ARW")}, {"in"})
+        s.undecide(k["C2.ARW"])
+        self.assertNotIn(k["C2.ARW"], d["selection"])
+
+    def test_historia(self):
+        s, d = self.s, self.doc
+        for m in (self.cer, self.cock):
+            s.open_moment(m["id"])
+            s.accept()
+        s.set_mode("story")
+        self.assertEqual([s.story.item(i).data(s_role()) for i in range(2)], [self.cer["id"], self.cock["id"]])
+        s.set_story([self.cock["id"], self.cer["id"]])
+        self.assertEqual((d["story_order"], s.order["own"].isChecked()), ("own", True))
+        self.assertEqual([n for n, _p in s.story_photos()], ["Cóctel"] + ["Ceremonia"] * 3)
+        s.set_order("time")
+        self.assertEqual(s.story_photos()[0][0], "Ceremonia")
+        self.v.undo()
+        self.assertEqual(d["story_order"], "own")
+
+    def test_lo_que_falta_en_la_vista(self):
+        s, d, k = self.s, self.doc, self.k
+        baile = CM.add(d, "moments", name="Primer baile", kind="baile", start="13:20", end="13:21", priority="alta")
+        self.v._changed("x")
+        s.reload()
+        s.set_mode("missing")
+        self.assertIn("1", s.b_miss.text())
+        s.skip(baile["id"])
+        self.assertEqual(CM.item(d, "moments", baile["id"])["status"], "omitido")
+        self.v.undo()
+        self.assertEqual(CM.item(d, "moments", baile["id"])["status"], "pendiente")
+        s.move([k["K1.ARW"]], baile["id"])
+        self.assertEqual(s.assigned[k["K1.ARW"]], baile["id"])
+        s.move([k["K1.ARW"]], "")
+        s.open_moment("·sin")
+        s.g_rest.opened.emit(k["K1.ARW"])
+        self.assertEqual(s.marked, {k["K1.ARW"]})                               # marcar no es elegir
+        self.assertEqual(d["selection"], {})
+
+    def test_vacios(self):
+        s = self.s
+        self.v._set_doc(CM.new_project("Vacía", "boda"))
+        self.v.show_section("selection")
+        self.assertFalse(s.side.isVisibleTo(s.page))
+        self.assertEqual(s.stack.currentWidget(), s.p_info)
+
+    def test_solo_lo_visible(self):
+        import celebration.thumbs as CT
+        g = CT.PhotoGrid(self.s.thumbs, "#ff00aa")
+        g.resize(800, 100)
+        g.set_tiles([CT.Tile(str(i), "", "other") for i in range(10000)])
+        area = QScrollArea()
+        area.setWidget(g)
+        area.resize(840, 500)
+        area.grab()
+        self.assertLess(g.painted, 40)
+
+
+def s_role():
+    from celebration.selection_view import ROLE
+    return ROLE
 
 
 if __name__ == "__main__":

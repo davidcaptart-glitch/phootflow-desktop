@@ -11,6 +11,7 @@ Secciones de esta versión (fases 1 y 2; las demás del flujo se ven en el panel
 - Privacidad: consentimiento de cada persona (menores: quién firma), publicación y reconocimiento de caras
   (apagado; solo se enciende con el consentimiento de todos), conservación de los datos.
 - Fotos (celebration/photos_view): sesiones de Events de cada cámara y fotógrafo, desfases de hora y vista unificada.
+- Selección (celebration/selection_view): lo que se propone de cada momento, lo elegido y la historia.
 Todo se edita con el mismo diálogo de ficha (`RecordDialog`) y la misma tabla (`RecordTable`).
 """
 from __future__ import annotations
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdi
 import celebration.model as CM
 import celebration.photos_view as CPV
 import celebration.profiles as CP
+import celebration.selection_view as CSV
 import celebration.store as CS
 import flow_history as FH
 import icons as I
@@ -41,10 +43,10 @@ TITLE = "CELEBRATION STUDIO"
 # secciones de las fases 1 y 2 (las del flujo que aún no existen las pone el kit desde el catálogo, con candado)
 NAV = (("panel", "info", "Panel"), ("event", "wedding", "Evento"), ("timeline", "events", "Cronología"),
        ("people", "group", "Personas"), ("groups", "studio_photo", "Grupos y fotos"), ("privacy", "lock", "Privacidad"),
-       ("photos", "image", "Fotos"))
+       ("photos", "image", "Fotos"), ("selection", "check", "Selección"))
 # paso del flujo (CM.STEPS) → sección donde se trabaja
 STEP_SECTION = {"event": "event", "timeline": "timeline", "people": "people", "consent": "privacy",
-                "photos": "photos"}
+                "photos": "photos", "selection": "selection"}
 STEP_NAME = {"done": "stepDone", "next": "stepNext", "todo": "step", "unavailable": "step"}
 
 # Ficha de cada colección: (clave, etiqueta, tipo, opciones). Tipos: text, long, choice, bool, time, date,
@@ -369,9 +371,10 @@ class CelebrationView(QWidget):
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self.photos = CPV.PhotosSection(self)
+        self.selection = CSV.SelectionSection(self)
         builders = {"panel": self._panel_page, "event": self._event_page, "timeline": self._timeline_page,
                     "people": self._people_page, "groups": self._groups_page, "privacy": self._privacy_page,
-                    "photos": lambda: self.photos.page}
+                    "photos": lambda: self.photos.page, "selection": lambda: self.selection.page}
         for key, icon, text in NAV:
             self.frame.add_page(key, text, icon, builders[key]())
         self.frame.add_planned()
@@ -643,7 +646,9 @@ class CelebrationView(QWidget):
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
         if key == "panel":
-            self._fill_projects()
+            self._refresh_panel()
+        elif key == "selection":
+            self.selection.reload()
         elif key == "photos":
             self.photos.reload()      # lo que se haya analizado en Events mientras tanto
 
@@ -819,6 +824,7 @@ class CelebrationView(QWidget):
             self.saved_lbl.setText(f"No se pudo guardar: {e}")
 
     def shutdown(self) -> None:
+        self.selection.stop()
         self.save_now()
 
     # avisos y preguntas: métodos aparte para que las pruebas y el selftest los sustituyan sin ventanas modales
@@ -1068,6 +1074,9 @@ class CelebrationView(QWidget):
             self._refresh_tables(select=select)
             if self.frame.current() == "photos" or self.doc is None:
                 self.photos.reload()
+            if self.frame.current() == "selection" or self.doc is None:
+                self.selection.last_out = None
+                self.selection.reload()
             self._refresh_panel()
             self._refresh_actions()
         finally:

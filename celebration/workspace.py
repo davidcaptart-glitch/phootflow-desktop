@@ -27,7 +27,7 @@ CELEBRATION = register(Workspace(
                ("people", "Personas, grupos y fotos de grupo", "development"),
                ("consent", "Consentimientos y privacidad", "development"),
                ("photos", "Fuentes de fotos (cámaras y fotógrafos)", "development"),
-               ("curation", "Curaduría asistida y narrativa", "planned"),
+               ("curation", "Selección asistida e historia", "development"),
                ("album", "Álbum en Flow", "planned"), ("gallery", "Galerías del cliente", "planned"),
                ("delivery", "Entrega", "planned")),
 ))
