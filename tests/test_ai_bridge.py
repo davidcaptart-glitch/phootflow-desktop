@@ -135,6 +135,26 @@ class BridgeAndLink(unittest.TestCase):
             return {"tools": self.gate.tools()}
         return self.gate.call(d.get("name"), d.get("arguments"))
 
+    def wait_free(self, limit=5.0):
+        """Hasta que el puente suelta la conexión anterior (atiende a una cada vez); sin esperas fijas."""
+        end = time.monotonic() + limit
+        while self.br.state["connected"] and time.monotonic() < end:
+            time.sleep(0.01)
+        return not self.br.state["connected"]
+
+    @staticmethod
+    def connect(pipe, limit=5.0):
+        """Un cliente en cuanto la tubería queda libre: el puente atiende a una conexión cada vez y suelta la anterior
+        cuando la ve cerrarse (sin esperas fijas)."""
+        end = time.monotonic() + limit
+        while True:
+            try:
+                return PP.Client(pipe)
+            except PP.Busy:
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.01)
+
     def link(self, client="Cliente de prueba"):
         return M.Link(self.cfg, lambda: client)
 
@@ -152,8 +172,7 @@ class BridgeAndLink(unittest.TestCase):
         r = ln.ask("call", {"name": "graphics.zz.share", "arguments": {}}, 5)
         self.assertEqual(r["code"], "unknown_tool")                                 # no permitida = no existe
         ln.close()
-        time.sleep(0.3)
-        self.assertFalse(self.br.state["connected"])
+        self.assertTrue(self.wait_free())
         self.assertIn("agent_connected", [e for e, _ in self.events])
 
     def test_document_change_needs_click_in_phootflow(self):
@@ -181,7 +200,9 @@ class BridgeAndLink(unittest.TestCase):
         _save(p, info)
         with self.assertRaises(ConnectionError):
             self.link().ask("list", {}, 5)
-        time.sleep(0.2)
+        end = time.monotonic() + 5
+        while "agent_refused" not in [e for e, _ in self.events] and time.monotonic() < end:
+            time.sleep(0.01)
         self.assertIn("agent_refused", [e for e, _ in self.events])
         info["secret"] = good
         _save(p, info)
@@ -211,14 +232,14 @@ class BridgeAndLink(unittest.TestCase):
             self.link("Dos").ask("list", {}, 5)
         self.assertIn("otro programa", str(cm.exception))
         a.close()
-        time.sleep(0.3)
+        self.assertTrue(self.wait_free())
         self.assertTrue(self.link("Dos").ask("list", {}, 5)["tools"])
 
     def test_cut_mid_request_and_garbage(self):
         info = _load(B.info_path(self.cfg))
         secret = bytes.fromhex(info["secret"])
         for garbage in (b"{roto", b"[" * 5000 + b"]" * 5000, B.dumps({"op": "borrar", "id": 1}), None):
-            c = PP.Client(info["pipe"])
+            c = self.connect(info["pipe"])
             ch = B.loads(c.read(5))
             cn = "b" * 32
             c.write(B.dumps({"t": "hello", "nonce": cn, "proof": B.proof(secret, "client", ch["nonce"], cn)}))
@@ -228,7 +249,8 @@ class BridgeAndLink(unittest.TestCase):
             else:
                 c.write(garbage)
             c.close()
-            time.sleep(0.3)
+        self.connect(info["pipe"]).close()                                         # la última también se suelta
+        self.assertTrue(self.wait_free())
         self.assertTrue(self.link().ask("list", {}, 5)["tools"])                    # el puente sigue entero
 
     def test_rate_limit(self):
