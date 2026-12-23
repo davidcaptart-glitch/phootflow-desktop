@@ -970,3 +970,230 @@ class Cestas013(unittest.TestCase):
         self.pg.apply("013_cestas_down.sql")
         self.pg.apply("013_cestas.sql")
         self.pg.apply("013_cestas.sql")
+
+
+class Gratuita014(unittest.TestCase):
+    """014: la gratuita con la cuenta (sin clave, sin ocupar sitios de pago) y la prueba una vez por PC (D-290)."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-014")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="014")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def j(self, q):
+        import json
+        return json.loads(self.pg.sql(q))
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def prueba(self, uid, h1, h2=None):
+        h2s = f"'{h2}'" if h2 else "null"
+        return self.j(f"select licencia.prueba_empezar('{uid}', '{h1}', {h2s})")
+
+    def entrar(self, uid, h1, h2=None, prueba=False, pagado=None, nombre="PC"):
+        """Lo que hace la función: licencia de la cuenta y luego el PC (pagado = lo que diría derechos.ts)."""
+        h2s = f"'{h2}'" if h2 else "null"
+        r = self.j(f"select licencia.cuenta_licencia('{uid}', '{h1}', {h2s}, {str(prueba).lower()})")
+        lid = r["licencia_id"]
+        if pagado is None:
+            pagado = self.sql(f"select licencia.vigente(l) and licencia.prueba_aqui(l.id, '{h1}', {h2s}) "
+                              f"from public.licencias l where id = '{lid}'") == "t"
+        a = self.j(f"select licencia.cuenta_acceso('{uid}', '{lid}', '{h1}', {h2s}, '{nombre}', '0.5', "
+                   f"{str(pagado).lower()})")
+        return lid, r["prueba"], a
+
+    # ---- la regla de las dos señales
+    def test_misma_placa_otro_windows(self):
+        """Formatear Windows (señal 1 nueva) en la misma placa y con otra cuenta: ya probó."""
+        h2 = huella()
+        self.prueba(self.pg.user(), huella(), h2)
+        with self.assertRaisesRegex(PgError, "prueba_usada_equipo"):
+            self.prueba(self.pg.user(), huella(), h2)
+
+    def test_mismo_windows_otra_placa_es_un_clon(self):
+        h1 = huella()
+        self.prueba(self.pg.user(), h1, huella())
+        self.prueba(self.pg.user(), h1, huella())                      # PC clonado de empresa: sí
+        self.assertEqual(self.sql(f"select count(*) from public.pruebas where huella = '{h1}'"), "2")
+
+    def test_mismo_windows_y_falta_la_placa(self):
+        h1 = huella()
+        self.prueba(self.pg.user(), h1)                                  # fila de antes, sin señal 2
+        with self.assertRaisesRegex(PgError, "prueba_usada_equipo"):
+            self.prueba(self.pg.user(), h1, huella())
+        h1b = huella()
+        self.prueba(self.pg.user(), h1b, huella())
+        with self.assertRaisesRegex(PgError, "prueba_usada_equipo"):
+            self.prueba(self.pg.user(), h1b)                             # ahora falta en este lado
+
+    def test_placas_repetidas_a_la_vez_dejan_de_contar(self):
+        """Un lote de placas con el mismo UUID: tres PCs distintos a la vez, en cuentas distintas."""
+        h2 = huella()
+        primera = self.pg.user()
+        self.entrar(primera, huella(), h2, prueba=True)
+        for _ in range(2):                                               # dos más en la gratuita, a la vez
+            _, p, _ = self.entrar(self.pg.user(), huella(), h2, prueba=True)
+            self.assertEqual(p, "prueba_usada_equipo")
+        self.sql(f"update public.equipos set ultima = now() + interval '1 minute' where huella2 = '{h2}'")
+        self.sql(f"update public.equipos_gratuitos set ultima = now() + interval '1 minute' where huella2 = '{h2}'")
+        self.assertEqual(self.sql(f"select licencia.placa_fiable('{h2}')"), "f")
+        _, p, _ = self.entrar(self.pg.user(), huella(), h2, prueba=True)
+        self.assertEqual(p, "empezada")
+
+    def test_formatear_una_y_otra_vez_no_la_vuelve_no_fiable(self):
+        """Quien formatea para volver a probar deja de ver el Windows de antes: la placa sigue valiendo."""
+        h2 = huella()
+        self.entrar(self.pg.user(), huella(), h2, prueba=True)
+        for i in range(4):
+            self.sql(f"update public.equipos set ultima = now() - interval '{10 - i} days' where huella2 = '{h2}'")
+            self.sql(f"update public.equipos_gratuitos set ultima = now() - interval '{10 - i} days', "
+                     f"primera = least(primera, now() - interval '{10 - i} days') where huella2 = '{h2}'")
+            _, p, a = self.entrar(self.pg.user(), huella(), h2, prueba=True)
+            self.assertEqual((p, a["modo"]), ("prueba_usada_equipo", "gratuita"))
+        self.assertEqual(self.sql(f"select licencia.placa_fiable('{h2}')"), "t")
+
+    def test_una_por_cuenta_y_reabrir(self):
+        uid, h1, h2 = self.pg.user(), huella(), huella()
+        p = self.prueba(uid, h1, h2)
+        with self.assertRaisesRegex(PgError, "prueba_usada"):
+            self.prueba(uid, huella(), huella())
+        pid = self.sql(f"select id from public.pruebas where cuenta_id = '{uid}'")
+        with self.assertRaisesRegex(PgError, "peticion"):
+            self.sql(f"select licencia.admin_prueba_reabrir('{pid}', 'no', 'admin:x')")
+        self.j(f"select licencia.admin_prueba_reabrir('{pid}', 'Cambió la placa en garantía', 'admin:x')")
+        with self.assertRaisesRegex(PgError, "ya_reabierta"):
+            self.sql(f"select licencia.admin_prueba_reabrir('{pid}', 'otra vez lo mismo', 'admin:x')")
+        self.assertEqual(self.sql(f"select reabierta_por || '|' || reabierta_motivo from public.pruebas "
+                                  f"where id = '{pid}'"), "admin:x|Cambió la placa en garantía")
+        self.assertEqual(self.sql(f"select accion from public.historial where licencia_id = '{p['licencia_id']}' "
+                                  f"order by cuando desc limit 1"), "prueba_reabierta")
+        # la fila sigue; ese PC y esa cuenta pueden volver a probar (la licencia ya no tiene la prueba vigente)
+        self.sql(f"update public.concesiones set hasta = now() - interval '1 day' "
+                 f"where licencia_id = '{p['licencia_id']}'")
+        self.prueba(uid, h1, h2)
+        self.assertEqual(self.sql(f"select count(*) from public.pruebas where cuenta_id = '{uid}'"), "2")
+        lista = self.j(f"select licencia.admin_pruebas('{uid}', null)")
+        self.assertEqual(sorted(x["reabierta"] is None for x in lista), [False, True])
+
+    def test_admin_pruebas_por_equipo(self):
+        uid, h1, h2 = self.pg.user(), huella(), huella()
+        self.entrar(uid, h1, h2, prueba=True)
+        eq = self.sql(f"select id from public.equipos where huella = '{h1}'")
+        lista = self.j(f"select licencia.admin_pruebas(null, '{eq}')")
+        self.assertEqual([(x["bloquea"], x["con_placa"]) for x in lista], [(True, True)])
+        otro = self.pg.user()
+        self.entrar(otro, huella(), h2)                                  # misma placa en la gratuita
+        g = self.sql(f"select id from public.equipos_gratuitos where cuenta_id = '{otro}'")
+        self.assertEqual(len(self.j(f"select licencia.admin_pruebas(null, '{g}')")), 1)
+        with self.assertRaisesRegex(PgError, "no_encontrado"):
+            self.sql(f"select licencia.admin_pruebas(null, gen_random_uuid())")
+        ficha = self.j(f"select licencia.admin_cliente('{otro}')")
+        self.assertEqual(len(ficha["equipos_gratuitos"]), 1)
+        self.assertIsNone(ficha["prueba"])
+
+    # ---- entrar con la cuenta
+    def test_gratuita_sin_clave_y_sin_ocupar_sitios(self):
+        uid = self.pg.user()
+        for i in range(5):                                               # cinco PCs en la gratuita
+            lid, p, a = self.entrar(uid, huella(), huella(), nombre=f"PC{i}")
+            self.assertEqual((p, a["modo"], a["motivo"]), (None, "gratuita", None))
+        self.assertEqual(self.sql(f"select count(*) from public.licencias where cuenta_id = '{uid}'"), "1")
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where id = '{lid}'"), "2")
+        self.assertEqual(self.sql(f"select count(*) from public.equipos where licencia_id = '{lid}'"), "0")
+        self.assertEqual(self.sql(f"select count(*) from public.equipos_gratuitos where cuenta_id = '{uid}'"), "5")
+        # paga: los dos primeros que entran ocupan los dos sitios; el tercero sigue en la gratuita, sin error
+        self.sql(f"insert into public.contrataciones (licencia_id, producto, composicion_id, origen) "
+                 f"select '{lid}', 'PF-PHO', id, 'manual' from public.composiciones where producto = 'PF-PHO' "
+                 f"order by version desc limit 1")
+        hs = [huella() for _ in range(3)]
+        modos = [self.entrar(uid, h)[2] for h in hs]
+        self.assertEqual([(m["modo"], m["motivo"]) for m in modos],
+                         [("completo", None), ("completo", None), ("gratuita", "limite_equipos")])
+        self.assertEqual(self.sql(f"select count(*) from public.equipos where licencia_id = '{lid}'"), "2")
+        # la licencia de pago sigue «2 de 2»: la gratuita no cuenta
+        ml = self.j(f"select licencia.mis_licencias('{uid}')")
+        self.assertEqual((ml[0]["equipos_usados"], ml[0]["equipos_max"]), (2, 2))
+        # un PC que pasa a pagar deja de estar en la gratuita
+        self.assertEqual(self.sql(f"select count(*) from public.equipos_gratuitos where huella = '{hs[0]}'"), "0")
+
+    def test_la_prueba_solo_en_su_pc(self):
+        uid, h1, h2 = self.pg.user(), huella(), huella()
+        lid, p, a = self.entrar(uid, h1, h2, prueba=True)
+        self.assertEqual((p, a["modo"]), ("empezada", "completo"))
+        self.assertEqual(self.sql(f"select licencia.prueba_aqui('{lid}', '{h1}', '{h2}')"), "t")
+        # otro PC de la misma cuenta: la prueba no se reparte
+        otro = huella()
+        self.assertEqual(self.sql(f"select licencia.prueba_aqui('{lid}', '{otro}', null)"), "f")
+        _, p2, a2 = self.entrar(uid, otro, prueba=True)
+        self.assertEqual((p2, a2["modo"]), ("prueba_usada", "gratuita"))
+        # una licencia sin prueba la deja pasar siempre
+        self.assertEqual(self.sql(f"select licencia.prueba_aqui('{self.pg.licence()}', '{otro}', null)"), "t")
+
+    def test_cuenta_sin_confirmar_y_peticion(self):
+        with self.assertRaisesRegex(PgError, "cuenta_inactiva"):
+            self.entrar(self.pg.user(confirmed=False), huella())
+        with self.assertRaisesRegex(PgError, "peticion"):
+            self.entrar(self.pg.user(), "no-es-huella")
+        with self.assertRaisesRegex(PgError, "no_existe"):        # la licencia de otra persona
+            self.sql(f"select licencia.cuenta_acceso('{self.pg.user()}', '{self.pg.licence()}', '{huella()}', "
+                     f"null, 'x', '1', false)")
+
+    def test_elige_la_licencia_con_algo(self):
+        uid = self.pg.user()
+        vieja = self.pg.licence(uid)                                     # sin nada
+        paga = self.pg.licence(uid, max_equipos=2, producto_pf="PF-ALL")
+        lid, _, a = self.entrar(uid, huella())
+        self.assertEqual((lid, a["modo"]), (paga, "completo"))
+        self.assertNotEqual(vieja, paga)
+
+    def test_clave_rellena_la_placa(self):
+        lid = self.pg.licence()
+        h1, h2 = huella(), huella()
+        self.sql(f"insert into public.equipos (licencia_id, huella) values ('{lid}', '{h1}')")
+        self.sql(f"select licencia.equipo_placa('{lid}', '{h1}', 'basura')")
+        self.assertEqual(self.sql(f"select huella2 is null from public.equipos where huella = '{h1}'"), "t")
+        self.sql(f"select licencia.equipo_placa('{lid}', '{h1}', '{h2.upper()}')")
+        self.assertEqual(self.sql(f"select huella2 from public.equipos where huella = '{h1}'"), h2)
+
+    # ---- conservación
+    def test_purgar_solo_con_plazo(self):
+        uid = self.pg.user()
+        self.prueba(uid, huella(), huella())
+        self.sql(f"update public.pruebas set hasta = now() - interval '400 days' where cuenta_id = '{uid}'")
+        self.sql(f"delete from auth.users where id = '{uid}'")
+        self.assertEqual(self.sql("select v::text from public.licencias_config where k = 'huellas_conservar_dias'"),
+                         "null")
+        self.assertEqual(self.sql("select licencia.huellas_purgar()"), "0")      # pendiente: no borra nada
+        self.sql("update public.licencias_config set v = '365' where k = 'huellas_conservar_dias'")
+        try:
+            self.assertGreaterEqual(int(self.sql("select licencia.huellas_purgar()")), 1)
+        finally:
+            self.sql("update public.licencias_config set v = 'null' where k = 'huellas_conservar_dias'")
+
+    def test_permisos_y_ajustes(self):
+        for fn in ("cuenta_licencia", "cuenta_acceso", "admin_prueba_reabrir", "prueba_empezar"):
+            self.assertEqual(self.sql(f"select bool_or(has_function_privilege('anon', p.oid, 'execute')) "
+                                      f"from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                                      f"where n.nspname = 'licencia' and p.proname = '{fn}'"), "f")
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+    def test_idempotente_y_down(self):
+        self.pg.apply("014_gratuita_cuenta.sql")
+        self.pg.apply("014_gratuita_cuenta_down.sql")
+        self.assertEqual(self.sql("select to_regclass('public.equipos_gratuitos') is null"), "t")
+        self.assertEqual(self.sql("select count(*) from information_schema.columns "
+                                  "where table_name = 'pruebas' and column_name = 'huella2'"), "0")
+        self.assertEqual(self.sql("select to_regprocedure('licencia.prueba_empezar(uuid, text)') is not null"), "t")
+        self.pg.apply("014_gratuita_cuenta_down.sql")
+        self.pg.apply("014_gratuita_cuenta.sql")
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")

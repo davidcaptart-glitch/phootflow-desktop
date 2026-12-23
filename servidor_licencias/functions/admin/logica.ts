@@ -7,7 +7,7 @@
 // conceder, roles y ver claves piden además un motivo, y todo lo que cambia algo (y ver una clave) queda en
 // `admin_auditoria`. La web nunca lleva la clave de servicio.
 // Errores: {error} con 400 peticion / falta_motivo / importe, 401 sin_sesion, 403 doble_factor / sin_permiso /
-// cuenta_inactiva, 404 no_existe / no_encontrado, 409 ya_procesado / sin_cargo / ultimo_owner / ya_incluido /
+// cuenta_inactiva, 404 no_existe / no_encontrado, 409 ya_procesado / ya_reabierta / sin_cargo / ultimo_owner / ya_incluido /
 // sin_producto_compatible / de_stripe (eso lo manda el proveedor) / precio_usado / precio_no_cuadra, 429 demasiadas,
 // 503 proveedor, 500 servidor.
 import permisos from "../_shared/admin_permisos.json" with { type: "json" };
@@ -49,7 +49,7 @@ const CON_MOTIVO = new Set(permisos.con_motivo as string[]);
 const PERMISO: Record<string, string | null> = {
   yo: null, buscar: "clientes.ver", cliente: "clientes.ver", claves: "licencias.clave",
   pagos_pendientes: "pagos.ver", reprocesar: "pagos.reprocesar", devolver: "pagos.devolver",
-  prueba_alargar: "licencias.conceder", liberar: "licencias.liberar", auditoria: "auditoria.ver", rol_poner: "roles.dar",
+  prueba_alargar: "licencias.conceder", pruebas: "clientes.ver", prueba_reabrir: "prueba.reabrir", liberar: "licencias.liberar", auditoria: "auditoria.ver", rol_poner: "roles.dar",
   licencia: "clientes.ver", contratar: "contratacion.editar", contratacion: "contratacion.editar",
   conceder: "contratacion.editar", quitar_concesion: "contratacion.editar", planes: "catalogo.ver",
   plan_crear: "catalogo.editar", plan_activo: "catalogo.editar", tarifa: "catalogo.ver",
@@ -57,7 +57,7 @@ const PERMISO: Record<string, string | null> = {
   founder_lista: "founder.ver", founder_ver: "founder.ver", founder_invitar: "founder.invitar",
   founder_reenviar: "founder.invitar", founder_cambiar: "founder.invitar", founder_retirar: "founder.invitar",
 };
-const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, ya_tiene_founder: 409, retirada: 409, no_existe: 404, no_encontrado: 404,
+const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, ya_tiene_founder: 409, ya_reabierta: 409, retirada: 409, no_existe: 404, no_encontrado: 404,
   ultimo_owner: 409, cuenta_inactiva: 403, ya_incluido: 409, sin_producto_compatible: 409, de_stripe: 409,
   precio_usado: 409 };
 
@@ -246,6 +246,18 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const r = await llamar(deps, "licencia.admin_prueba_alargar", { cuenta, dias, quien }) as
           { antes: string; hasta: string };
         await auditar("cuenta:" + cuenta, { hasta: r.antes }, { hasta: r.hasta });
+        return json(200, r, h);
+      }
+      case "pruebas": {                            // las pruebas de una cuenta o de un PC (014)
+        const cuenta = cuerpo.cuenta == null ? null : uuid(cuerpo.cuenta);
+        const equipo = cuerpo.equipo == null ? null : uuid(cuerpo.equipo);
+        if (!cuenta && !equipo) throw new Fallo(400, "peticion");
+        return json(200, { pruebas: await llamar(deps, "licencia.admin_pruebas", { cuenta, equipo }) }, h);
+      }
+      case "prueba_reabrir": {                     // «Dar otra prueba a este PC…»: la fila se queda, marcada
+        const prueba = uuid(cuerpo.prueba);
+        const r = await llamar(deps, "licencia.admin_prueba_reabrir", { prueba, motivo, quien });
+        await auditar("prueba:" + prueba, null, r);
         return json(200, r, h);
       }
       case "liberar": {

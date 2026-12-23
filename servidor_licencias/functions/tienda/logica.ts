@@ -255,7 +255,11 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       case "prueba": {                               // desde el programa, con la huella de su PC
         const huella = texto(cuerpo.huella, 64)?.toLowerCase() ?? null;
         if (!huella || !/^[0-9a-f]{16,64}$/.test(huella)) throw new Fallo(400, "peticion");
-        return json(200, await llamar(deps, "licencia.prueba_empezar", { cuenta: uid, huella }), h);
+        // la señal 2 (placa) solo si llega bien (014; sin ella la función de la 012 no la conoce)
+        const h2 = texto(cuerpo.huella2, 64)?.toLowerCase() ?? null;
+        const args: Record<string, unknown> = { cuenta: uid, huella };
+        if (h2 && /^[0-9a-f]{32,64}$/.test(h2)) args.huella2 = h2;
+        return json(200, await llamar(deps, "licencia.prueba_empezar", args), h);
       }
       case "vincular": {
         const clave = texto(cuerpo.clave, 64)?.trim().toUpperCase() ?? null;

@@ -439,7 +439,7 @@ class UsoGratuita(unittest.TestCase):
 
     def test_el_token_lo_lleva(self):
         self.assertIn("uso: uso(r)", leer(os.path.join(ROOT, "servidor_licencias", "functions", "licencias",
-                                                       "index.ts")))
+                                                       "logica.ts")))
 
 _TODO = {g: None for g in D.ENV_GRANTS}
 _DES = {D.env_grant("graphics"): None, D.env_grant("vector"): None, D.AI_VECTORIZATION: None}
