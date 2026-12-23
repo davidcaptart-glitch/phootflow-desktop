@@ -4,6 +4,7 @@ Va en su pieza del documento (`part["weld"]`); `part["features"]` queda para lo 
 
 ```json
 {"next": 9, "points": {"n1": [0, 0, 760]}, "lines": [{"id": "l1", "a": "n1", "b": "n2"}],
+ "rules": [relaciones y cotas del croquis, `forms.weld_sketch`],
  "profiles": {"shs/40×40×3": {perfil entero, `forms.profiles.portable`}},
  "members": [{"id": "m1", "line": "l1", "profile": "…", "align": [-1, 1], "angle": 0, "material": "Acero S235", "name": "Marco",
               "ends": {"a": {"type": "miter", "with": "m2", "gap": 0}}}],
@@ -31,6 +32,7 @@ from sketch2d import profile as PR
 
 from . import params as PA
 from . import profiles as PF
+from . import weld_sketch as WS
 
 NEAR = 1e-4                                                    # mm: el mismo punto
 ENDS = {"free": "A escuadra", "miter": "A inglete", "butt": "A tope", "over": "A tope, sigue este", "cope": "Adaptado"}
@@ -70,7 +72,7 @@ def unit(a):
 
 # ------------------------------------------------------------------------------------------------- el documento
 def new_weld() -> dict:
-    return {"next": 1, "points": {}, "lines": [], "profiles": {}, "members": [], "plates": [], "beads": [], "bar": PF.BAR_MM, "kerf": PF.KERF_MM}
+    return {"next": 1, "points": {}, "lines": [], "rules": [], "profiles": {}, "members": [], "plates": [], "beads": [], "bar": PF.BAR_MM, "kerf": PF.KERF_MM}
 
 
 def new_doc(name: str = "Pieza soldada") -> dict:
@@ -86,11 +88,11 @@ def clean(w: dict) -> dict:
     if not isinstance(w, dict):
         raise ValueError("La pieza soldada está dañada.")
     w = {**new_weld(), **w}
-    for k, t in (("points", dict), ("lines", list), ("profiles", dict), ("members", list), ("plates", list), ("beads", list)):
+    for k, t in (("points", dict), ("lines", list), ("rules", list), ("profiles", dict), ("members", list), ("plates", list), ("beads", list)):
         if not isinstance(w[k], t):
             raise ValueError(f"La pieza soldada está dañada: «{k}».")
-    ids = list(w["points"]) + [x.get("id") for k in ("lines", "members", "plates", "beads") for x in w[k] if isinstance(x, dict)]
-    if len(ids) != len(w["points"]) + sum(len(w[k]) for k in ("lines", "members", "plates", "beads")) or len(set(ids)) != len(ids) \
+    ids = list(w["points"]) + [x.get("id") for k in ("lines", "rules", "members", "plates", "beads") for x in w[k] if isinstance(x, dict)]
+    if len(ids) != len(w["points"]) + sum(len(w[k]) for k in ("lines", "rules", "members", "plates", "beads")) or len(set(ids)) != len(ids) \
             or not all(isinstance(i, str) and i for i in ids):
         raise ValueError("La pieza soldada está dañada: hay cosas sin id o repetidas.")
     if any(not isinstance(p, list) or len(p) != 3 for p in w["points"].values()):
@@ -98,6 +100,7 @@ def clean(w: dict) -> dict:
     lines = {x["id"] for x in w["lines"]}
     if any(x.get("a") not in w["points"] or x.get("b") not in w["points"] for x in w["lines"]) or any(x.get("line") not in lines for x in w["members"]):
         raise ValueError("La pieza soldada está dañada: una línea sin sus puntos o un trozo sin su línea.")
+    WS.clean(w)
     nums = [int(i[1:]) for i in ids if i[1:].isdigit()]
     w["next"] = max([w["next"] if type(w["next"]) is int else 1, *(n + 1 for n in nums)])
     return w
@@ -117,7 +120,9 @@ def find(w: dict, i: str) -> dict:
 
 
 def xyz(w: dict, vals: dict | None = None) -> dict[str, tuple]:
-    """Los puntos en números (una coordenada puede ser una cuenta con parámetros)."""
+    """Los puntos en números, donde los dejan las relaciones y las cotas del croquis (`forms.weld_sketch`)."""
+    if w.get("rules"):
+        return WS.solved(w, vals)[0]
     return {k: tuple(PA.number(c, vals or {}) for c in p) for k, p in w["points"].items()}
 
 
@@ -198,6 +203,7 @@ def remove(w: dict, i: str) -> list[str]:
                 del m["ends"][e]
     used = {x[k] for x in w["lines"] for k in "ab"}
     w["points"] = {k: p for k, p in w["points"].items() if k in used}
+    WS.prune(w)
     _drop_profiles(w)
     return sorted(gone)
 
@@ -213,6 +219,7 @@ def split(w: dict, member: str, at: float, vals: dict | None = None) -> str:
     n, end = point(w, add(p, sub(q, p), at / long), vals), ln["b"]
     ln["b"] = n
     w["lines"].append({"id": _id(w, "l"), "a": n, "b": end})
+    WS.split(w, ln["id"], w["lines"][-1]["id"], n, end)
     new = {**copy.deepcopy(m), "id": _id(w, "m"), "line": w["lines"][-1]["id"]}
     ends = m.setdefault("ends", {})
     new["ends"] = {"a": {"type": "free"}, **({"b": ends["b"]} if "b" in ends else {})}
@@ -425,6 +432,9 @@ def solve(w: dict, vals: dict | None = None) -> dict:
     """Todo colocado y cortado: {members: {id: _Member}, plates: {id: …}, errors: {id: frase}}. Lo que falla no para lo demás."""
     vals = vals or {}
     pts, errors = xyz(w, vals), {}
+    if w.get("rules") and not WS.solved(w, vals)[1].ok:
+        rep = WS.solved(w, vals)[1]
+        errors[(rep.conflict or [w["rules"][-1]["id"]])[0]] = rep.message + ": las líneas se quedan como estaban"
     ms: dict[str, _Member] = {}
     for m in w["members"]:
         try:

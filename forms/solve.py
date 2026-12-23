@@ -340,6 +340,20 @@ def _uniq(seq):
     return list(dict.fromkeys(seq))
 
 
+def run(s, rep: Report):
+    """Cumple las ecuaciones de `s` (`_System` o quien herede de él) desde `s.x`: (x, ¿cumple?, J, lo que falta en cada una). Un cambio grande,
+    por pasos. Es lo mismo en 2D (`solve`) que en 3D (`forms.weld_sketch`)."""
+    jump = max((abs(q.target - q.start) / max(abs(q.start), abs(q.target), 1e-9) for q in s.eqs if q.target is not None), default=0.0)
+    steps = 1 if jump < 0.2 else min(STEPS, math.ceil(jump / 0.1))
+    x, done, J, r = s.x, False, None, None
+    for k in range(1, steps + 1):
+        x, done, it, J, r = s.newton(x, k / steps)
+        rep.iterations += it
+        if not done:
+            break
+    return x, done, J, r
+
+
 def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Report]:
     rep = Report()
     try:
@@ -347,20 +361,9 @@ def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Repor
     except (PA.ParamError, KeyError) as e:
         rep.ok, rep.message = False, str(e)
         return sk, rep
-    x, done, f = s.x, not s.eqs, 1.0
+    x = s.x
     if s.eqs:
-        # cuánto cambian las medidas: un cambio grande, por pasos
-        jump = max((abs(q.target - q.start) / max(abs(q.start), abs(q.target), 1e-9) for q in s.eqs
-                    if q.target is not None), default=0.0)
-        steps = 1 if jump < 0.2 else min(STEPS, math.ceil(jump / 0.1))
-        for k in range(1, steps + 1):
-            f = k / steps
-            x, done, it, J, r = s.newton(x, f)
-            rep.iterations += it
-            if not done:
-                break
-        if done and f < 1:
-            done = False
+        x, done, J, r = run(s, rep)
         Q, extra, _ = _rank(J)
         arcs = {e["id"] for e in sk["entities"] if e["type"] == "arc"}
         if done:

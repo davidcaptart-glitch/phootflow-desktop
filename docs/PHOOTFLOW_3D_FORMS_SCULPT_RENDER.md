@@ -1511,6 +1511,17 @@ El inicio de FORMS ofrece cuatro caminos: una pieza, una chapa, una pieza soldad
 
 Pruebas: `tests/test_forms_weld_view.py` (con ventana y motor; ajustes en un archivo aparte, nunca los del equipo).
 
+### 6.25 Croquis en 3D de la pieza soldada (D-292): motor hecho, ventana pendiente
+
+`forms/weld_sketch.py` (sin Qt ni OCCT): relaciones y cotas en `weld["rules"]`, con el mismo cálculo que el croquis 2D (`forms.solve.run`).
+Relaciones: fijo, por un eje, paralela, perpendicular, igual, sobre una línea, en el medio y en un plano; juntar dos puntos es `merge`. Cotas:
+largo, distancia y ángulo, con cuentas de parámetros. `add` mueve lo mínimo; si choca, no cambia nada y dice con cuáles (`Clash.rules`). `infer`
+pone lo que ya se cumple. `solved` da los puntos y lo que queda sin fijar (`dof`, `free`); `moved`, qué líneas cambian de largo o de dirección.
+`weld.xyz` ya las usa: perfiles, esquinas y lista se rehacen solos.
+
+**Falta**: la pestaña «Líneas» (poner y ver relaciones y cotas, Tab para cambiar de plano, avisar antes si algo se tuerce) y las curvas para tubo
+doblado. Pruebas: `tests/test_forms_weld_sketch.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
