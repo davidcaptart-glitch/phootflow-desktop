@@ -68,10 +68,12 @@ class BrandCheckTest(unittest.TestCase):
         from PySide6.QtWidgets import QPushButton
         v = self.v
         texts = [b.text() for b in v.findChildren(QPushButton)]
-        self.assertIn("Comprobar marca…", texts, "botón al pie del panel Marca")
+        self.assertIn("Comprobar", texts, "botón del panel común «Marca»")
         acts = [a.text() for m in v.findChildren(__import__("PySide6.QtWidgets", fromlist=["QMenu"]).QMenu)
                 for a in m.actions()]
-        self.assertIn("Comprobar marca…", acts, "entrada de menú")
+        self.assertIn("Comprobar marca…", acts, "entrada de Archivo")
+        from actions import registry as AR
+        self.assertTrue(AR.get("graphics.brand.check").palette, "y en Ctrl+K")
 
 
 class IccExportTest(unittest.TestCase):

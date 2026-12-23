@@ -95,6 +95,16 @@ RECIPES = [
                 auto("flow.add.subtitle", "Pone el subtítulo."),
                 auto("flow.add.page_number", "Pone el número de página."),
                 manual("flow", "Escribe el título del capítulo en el cuadro.")]),
+    dict(id="brand-poner-la-marca", name="Poner tu marca en un diseño",
+         envs=["graphics"], workspaces=["brand"], tutorials=["brand-marca-en-todo"],
+         tags=["marca", "branding", "paleta", "tipografía"],
+         description="Pone la paleta y las letras de la marca activa en el diseño abierto y luego lo comprueba.",
+         inputs="Un diseño abierto en Graphics y una marca con colores y letras.",
+         result="El diseño con los colores y las letras de la marca, y la lista de lo que aún no cuadra.",
+         steps=[auto("graphics.brand.apply_palette", "Pone la paleta de la marca en todo el diseño."),
+                auto("graphics.brand.apply_fonts", "Pone las letras de la marca en títulos y textos."),
+                auto("graphics.brand.check",
+                     "Comprueba el diseño contra la marca. No cambia nada: te dice qué revisar.")]),
 ]
 
 
