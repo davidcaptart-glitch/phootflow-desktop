@@ -10,7 +10,7 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -23,6 +23,7 @@ import settings_link as SL
 import theme as T
 from forms_canvas import ACCENT as _FORMS
 from forms_panels import SOON, button, label, put
+from render3d import model_import as MI
 from render3d.gizmo import show
 from render3d.pbr import grid_step
 from render3d.views import VIEWS
@@ -377,6 +378,35 @@ class Ui(QObject):
         self.pop = m                                          # abierto hasta que se elija o se cierre
         m.popup(b.mapToGlobal(b.rect().topRight()))
 
+    def ask_model(self, info: dict) -> tuple[str, str] | None:
+        """El archivo no dice sus unidades: se elige viendo lo que mediría."""
+        d = QDialog(self.v)
+        d.setWindowTitle("SCULPT")
+        lay = QVBoxLayout(d)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+        lay.addWidget(label("¿En qué unidades está?", "fmTitle", False))
+        lay.addWidget(label("Este archivo no lo dice. Elige con la que salga el tamaño que esperas."))
+        units = QComboBox()
+        units.setAccessibleName(tr("Unidades del modelo"))
+        for u, k in MI.UNITS.items():
+            size = " × ".join(f"{x * k:.4g}" for x in info["size"])
+            units.addItem(f"{tr(MI.UNIT_NAMES[u]).capitalize()}  →  {size} mm" + (tr("  (lo más probable)") if u == info["suggest"] else ""), u)
+        units.setCurrentIndex(units.findData(info["suggest"]))
+        lay.addWidget(units)
+        up = QCheckBox(tr("Ponerlo de pie: viene con lo de arriba en Z"))
+        up.setToolTip(tr("Es lo normal en los archivos para imprimir en 3D"))
+        up.setChecked(info["up"] == "Z")
+        lay.addWidget(up)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(button("Cancelar", d.reject))
+        ok = button("Traer", d.accept, "", True)
+        ok.setDefault(True)
+        row.addWidget(ok)
+        lay.addLayout(row)
+        return (units.currentData(), "Z" if up.isChecked() else "Y") if d.exec() else None
+
     def set_tab(self, k: str) -> None:
         self.tab = k
         for n, b in self.tabs.items():
@@ -389,6 +419,7 @@ class Ui(QObject):
         m.clear()
         for it in (("Nueva figura", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Traer un dibujo de VECTOR o un SVG…", "Ctrl+I", v.bring_drawing),
+                   ("Traer un modelo 3D…", "", v.bring_model),
                    ("Tornear un perfil…", "", lambda: v.press("lathe")), ("Extruir un trazo…", "", lambda: v.press("ribbon")), ("Exportar…", "Ctrl+E", v.export_dialog),
                    ("Enviar a RENDER", "", v.to_render), None,
                    ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
@@ -536,6 +567,7 @@ class Ui(QObject):
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
         lay.addWidget(button("Traer un dibujo de VECTOR o un SVG…", v.bring_drawing, "También puedes soltarlo aquí", True))
+        lay.addWidget(button("Traer un modelo 3D…", v.bring_model, "STL, OBJ, GLB, 3MF o PLY"))
         lay.addWidget(button("Abrir una figura guardada…", v.open_dialog))
         return f
 
@@ -887,7 +919,7 @@ class Ui(QObject):
         self.why.setText((tr("Propuesta: ") + tr(p["why"])) if p["why"] else "")
         own = p["own"]
         if own:
-            self.why.setText(tr(OWN) if own["kind"] == "mesh" else tr("Torneada") if own["kind"] == "lathe" else "")
+            self.why.setText(tr(OWN) if own["kind"] == "mesh" else tr("Torneada") if own["kind"] == "lathe" else tr("De un modelo 3D: conserva su propia malla") if own["kind"] == "model" else "")
         lathed = bool(own) and own["kind"] == "lathe"
         self.axis.setVisible(lathed)
         if lathed:

@@ -195,6 +195,42 @@ class TestVentana(Base):
         self.assertEqual(len(w.model.doc["parts"]), n)
         w._open_path = lambda *_a: ""
 
+    def test_traer_un_modelo(self):
+        from tests import test_sculpt_bring as TB
+        w, asked = self.w, []
+        path = os.path.join(self.tmp.name, "cubo.stl")
+        TB.stl(path, *TB.cube(30))
+        n = len(w.model.doc["parts"])
+        w._open_path = lambda *_a: path
+        self.addCleanup(setattr, w, "_open_path", lambda *_a: "")
+        self.addCleanup(w.__dict__.pop, "_ask_model", None)
+        w._ask_model = lambda info: asked.append(info["suggest"])      # «Cancelar»
+        w.bring_model()
+        self.wait()
+        self.assertEqual((asked, len(w.model.doc["parts"])), (["mm"], n))
+        w._ask_model = lambda info: ("cm", "Z")
+        w.bring_model()
+        self.wait()
+        self.assertEqual((len(w.model.doc["parts"]), w.part["name"], w.part["own"]["kind"]), (n + 1, "cubo", "model"))
+        self.assertIn("300 × 300 × 300 mm", w.ui.toast.text())
+        self.assertIn("modelo 3D", w.ui.why.text())
+        self.assertTrue(w.ui.amount["thickness"].isHidden())
+        w.undo()
+        self.wait()
+        self.assertEqual(len(w.model.doc["parts"]), n)
+        old = w.model.doc["id"]
+        self.assertTrue(w.open_path(path))                             # soltado o desde otro módulo: figura nueva
+        self.wait()
+        self.assertNotEqual(w.model.doc["id"], old)
+        self.assertEqual([p["name"] for p in w.model.doc["parts"]], ["cubo"])
+        with open(path, "wb") as f:
+            f.write(b"nada")
+        said, w._warn = [], None
+        w._warn = said.append
+        w.bring_model()
+        self.wait()
+        self.assertEqual(len(said), 1)
+
     def test_avisa_si_cambia_el_dibujo(self):
         w = self.w
         w.show()

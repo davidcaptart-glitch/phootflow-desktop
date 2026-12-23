@@ -481,6 +481,27 @@ class Model:
             out.append(p["id"])
         return out
 
+    def add_models(self, d: dict) -> list[str]:
+        """Una parte por objeto de `bring.objects`: centrados en la mesa o, si ya hay figura, justo delante de ella."""
+        by = np.zeros(3)
+        if self.doc["parts"]:
+            q = np.vstack([self.mesh(p["id"])["pos"] for p in self.doc["parts"]])
+            lo, hi = q.min(axis=0), q.max(axis=0)
+            back = min(float(L["mesh"]["pos"][:, 2].min()) for L in d["layers"])
+            by = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2] - back])
+        out = []
+        for L in d["layers"]:
+            pos = L["mesh"]["pos"] + by
+            rings = _frame(np.vstack([pos, pos.min(axis=0) + 0.01]))
+            p = clean_part({"id": new_id(), "name": L["name"], "color": L["color"], "rings": rings, "own": {"kind": "model"}})
+            if L["tex"]:
+                p["tex"], p["box"] = hashlib.sha256(L["tex"]).hexdigest(), [*rings[0][0], *rings[0][2]]
+                self.textures[p["tex"]] = L["tex"]
+            self.doc["parts"].append(p)
+            self.set_mesh(p["id"], {**L["mesh"], "pos": pos, "rest": pos.copy()}, p["own"])
+            out.append(p["id"])
+        return out
+
     def turn(self, pid: str, axis: str) -> None:
         """El mismo perfil, girado por otro eje."""
         p = get(self.doc, pid)

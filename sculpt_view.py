@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDia
 import history.live as HL
 import settings_link as SL
 from forms_view import _Bg
+from sculpt import bring as BR
 from sculpt import brush as B
 from sculpt import doc as D
 from sculpt import export as X
@@ -304,6 +305,57 @@ class SculptView(QWidget):
                         tr("Hecho, con un grosor de partida: cámbialo a la derecha"))
         return self.run({"lathe": "Tornear un perfil", "ribbon": "Extruir un trazo"}[how], go, end,
                         {"lathe": "Torneando:", "ribbon": "Dando grosor:"}[how], refit=first)
+
+    # ------------------------------------------------------------------ un modelo 3D
+    def bring_model(self) -> None:
+        p = self._open_path(tr("Un modelo 3D para esculpirlo"), tr("Modelos 3D") + " (*.stl *.obj *.glb *.3mf *.ply)")
+        if p:
+            self.add_model(p)
+
+    def _ask_model(self, info: dict) -> tuple[str, str] | None:
+        """(unidades, eje de arriba) de un archivo que no lo dice; None = no traerlo."""
+        return self.ui.ask_model(info)
+
+    def add_model(self, path: str, fresh: bool = False) -> bool:
+        """Los objetos de un modelo, como partes de la figura abierta (o de una nueva). El archivo no cambia."""
+        def read(info, err):
+            self.ui.place()
+            if err is not None:
+                if not isinstance(err, PG.Cancelled):
+                    self._warn(f"{os.path.basename(path)}: {err}")
+                return
+            how = self._ask_model(info) if info["ask"] else (None, info["up"])
+            if how:
+                if fresh and self.model.doc["parts"]:
+                    self._flush()
+                    self.save_now(wait=True)
+                    self.new_doc()
+                self._add_model(info, *how)
+        return self.work(lambda: BR.read(path), read, "Leyendo el modelo…")
+
+    def _add_model(self, info: dict, units: str | None, up: str) -> bool:
+        model, first, notes = self.model, not self.model.doc["parts"], []
+
+        def go():
+            d = BR.objects(info, units, up)
+            notes.extend(n for n in d["notes"] if n)
+            if sum(len(L["mesh"]["tri"]) for L in d["layers"]) + sum(len(m["tri"]) for m in model._mesh.values()) > MOST:
+                raise ValueError(tr("Son demasiados triángulos para trabajar bien. Como mucho, en toda la figura:") + f" {MOST:,}".replace(",", "."))
+            if first:
+                model.doc["name"] = info["name"][:200] or model.doc["name"]
+            return model.add_models(d)
+
+        def end(ids):
+            self.step, self.sel = False, ids[-1]
+            if first:
+                self.viewer.symmetry = PR.axis_of(model)
+                self.look_front()
+                self.docChanged.emit()
+            self._mark()
+            self.ui.sync()
+            size = " × ".join(f"{x:.4g}" for x in np.ptp(np.vstack([model.mesh(i)["pos"] for i in ids]), axis=0))
+            self.ui.say(". ".join([f"{tr('Mide')} {size} mm", *notes[:3]]))
+        return self.run("Traer un modelo 3D", go, end, "Preparando:", refit=first)
 
     def set_axis(self, axis: str) -> None:
         """Por dónde gira el perfil de la parte torneada."""
@@ -891,6 +943,8 @@ class SculptView(QWidget):
         ext = os.path.splitext(path)[1].lower()
         if ext in DRAW_EXT:
             return self.import_drawing(path)
+        if ext in BR.EXTS:
+            return self.add_model(path, fresh=True)
         if ext == D.EXT:
             try:
                 return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
@@ -998,7 +1052,7 @@ class SculptView(QWidget):
     @staticmethod
     def _drops(u) -> str:
         p = u.toLocalFile()
-        return p if os.path.splitext(p)[1].lower() in (*DRAW_EXT, D.EXT) else ""
+        return p if os.path.splitext(p)[1].lower() in (*DRAW_EXT, *BR.EXTS, D.EXT) else ""
 
     def dragEnterEvent(self, e) -> None:
         if any(self._drops(u) for u in e.mimeData().urls()):
