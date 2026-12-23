@@ -224,6 +224,45 @@ class Errand:
         return [eid for _t, eid in sorted(out, reverse=True)]
 
 
+# Lo que una IA de PhootFlow nunca hace (A1: borrar, enviar, compartir, pagar y publicar piden el clic de la persona).
+_CANNOT = (("borrar", ("borr", "bórr", "elimin", "elimín", "suprim", "vaci", "vací")),
+           ("enviarlo", ("envi", "enví", "mand", "mánd", "reenv")),
+           ("publicarlo", ("public", "publíc", "sub", "súb", "cuelg")),
+           ("compartirlo", ("compart", "compárt")),
+           ("pagar", ("pag", "cobr", "compr")))
+_CLITIC = ("lo", "la", "los", "las", "selo", "sela", "selos", "selas", "melo", "mela")
+_FILES = {"carpeta", "carpetas", "archivo", "archivos", "fichero", "ficheros", "fotos", "papelera", "escritorio",
+          "originales", "descartadas"}
+_CHANNELS = {"correo", "email", "mail", "whatsapp", "instagram", "facebook", "redes", "web", "drive", "tiktok",
+             "linkedin"}
+_PEOPLE = {"alumnos", "clientes", "invitados", "todos", "todas", "lista", "socios", "familia", "equipo"}
+_OBJECTS = {"borrar": _FILES, "enviarlo": _CHANNELS | _PEOPLE, "publicarlo": _CHANNELS,
+            "compartirlo": _CHANNELS | _PEOPLE, "pagar": {"factura", "pedido", "suscripción", "licencia"}}
+_NOT_BEFORE = {"para", "que", "a", "de", "sin", "puedas", "puedo", "al"}
+
+
+def cannot_do(text: str) -> str:
+    """Lo que el encargo manda hacer y la IA no hace (borrar, enviar, publicar, compartir, pagar), en palabras; '' si
+    nada. Cuenta un verbo de mandato que no va tras «para…» y que se refiere al diseño (-lo, -la, -selo…) o nombra un
+    archivo, una carpeta o por dónde (correo, Instagram…); lo que va entre comillas es texto del diseño."""
+    import re as _re
+    plain = _re.sub(r"«[^»]*»|\"[^\"]*\"|“[^”]*”", " ", str(text or "").lower())
+    words = _re.findall(r"[a-záéíóúüñ]+", plain)
+    got = []
+    for k, w in enumerate(words):
+        if k and words[k - 1] in _NOT_BEFORE:
+            continue
+        for name, roots in _CANNOT:
+            if name in got or not w.startswith(roots):
+                continue
+            # «bórralo» habla del diseño (lo deshace la IA): borrar solo cuenta con un archivo o una carpeta
+            if (name != "borrar" and w.endswith(_CLITIC) and len(w) >= 6) or _OBJECTS[name] & set(words[k + 1:k + 7]):
+                got.append(name)
+    if not got:
+        return ""
+    return got[0] if len(got) == 1 else ", ".join(got[:-1]) + " y " + got[-1]
+
+
 def small_mode(provider, errand) -> bool:
     """Paso a paso para un modelo pequeño (small.py): de momento solo en Graphics, que es donde están sus pasos."""
     return bool(getattr(provider, "small", False)) and errand.module == "graphics"
@@ -465,6 +504,10 @@ class Runner:
         txt = f"Encargo de la persona (tal cual):\n{self.e.text}"
         if self.e.limits:
             txt += f"\n\nNota de PhootFlow: {self.e.limits} Díselo a la persona al empezar."
+        outside = cannot_do(self.e.text)
+        if outside:
+            txt += (f"\n\nNota de PhootFlow: ya le he dicho a la persona que {outside} no lo haces tú. No preguntes "
+                    "por eso: haz solo el diseño.")
         parts = []
         if self.atts:
             parts = self._attach_parts(list(self.atts.values()))
@@ -534,6 +577,9 @@ class Runner:
             return
         if not e.messages:
             e.messages.append(self._first_message())
+            outside = cannot_do(e.text)
+            if outside:                             # lo dice PhootFlow, sea cual sea el modelo, y no se pregunta
+                self._emit("say", f"Hago el diseño; {outside} no lo hago yo: eso lo haces tú cuando quieras.")
         elif user_text is not None:
             last = e.messages[-1]
             if e.question and e.question.get("call_id"):
@@ -562,7 +608,7 @@ class Runner:
             while self.inbox and e.messages and e.messages[-1].role == PV.USER:
                 x = self.inbox.pop(0)
                 e.messages[-1].parts.append(PV.Text("La persona dice ahora: " + x) if isinstance(x, str) else x)
-            system = self.system + ("\n\nAhora: " + SM.HINT[e.stage or SM.BRIEF] if small else "")
+            system = self.system + ("\n\nAhora: " + SM.hint(e.stage) if small else "")
             req = PV.Request(model=e.model or self.p.default_model, system=system, messages=e.messages,
                              tools=specs, max_output=MAX_OUTPUT, effort="medium")
             n_in = self.p.count_tokens(req) or PV.rough_tokens(req)
@@ -637,6 +683,8 @@ class Runner:
                     continue
                 if c.name == "brief":
                     qs = self._brief(c.args if isinstance(c.args, dict) else {})
+                    if small and sum(1 for x in e.log if x.get("kind") == "ask") >= SM.ASKS:
+                        qs = []                     # ya ha preguntado bastante: sigue con lo que sabe
                     if qs and wait is None:
                         wait = ("brief", c)
                     else:
@@ -720,12 +768,17 @@ class Runner:
         if spec is None:
             ok = ", ".join(sorted(names))
             return PV.Result(c.id, json.dumps({"ok": False, "text": f"En este paso no está «{c.name}». "
-                                               f"{SM.HINT.get(self.e.stage or SM.BRIEF, '')} Puedes usar: {ok}."},
+                                               f"{SM.hint(self.e.stage)} Puedes usar: {ok}."},
                                               ensure_ascii=False), True)
         args = c.args if isinstance(c.args, dict) else None
         if args is None or "__invalid_json__" in args:
             return PV.Result(c.id, json.dumps({"ok": False, "text": "Los parámetros no son un JSON válido: escríbelos "
                                                "otra vez como un objeto."}, ensure_ascii=False), True)
+        asked = sum(1 for x in self.e.log if x.get("kind") == "ask")
+        if c.name == "ask_person" and asked >= SM.ASKS:
+            return PV.Result(c.id, json.dumps({"ok": False, "text": f"Ya has preguntado {asked} veces: no preguntes más. "
+                                               "Lo que falte, supón algo razonable, sigue y dilo en el resumen. "
+                                               + SM.hint(self.e.stage)}, ensure_ascii=False), True)
         if (action_id(c.name) if "__" in c.name else c.name) == "graphics.templates.slots" \
                 and self.e.stage == SM.START:
             self.e.peeks += 1
@@ -734,6 +787,10 @@ class Runner:
                                                    "elige una de ellas y crea el diseño con graphics.doc.new "
                                                    "(template = su id)."}, ensure_ascii=False), True)
         errs = SM.schema_errors(spec.schema, args)
+        if not errs and (action_id(c.name) if "__" in c.name else c.name) == "graphics.doc.new":
+            why = SM.size_error(args)
+            if why:
+                return PV.Result(c.id, json.dumps({"ok": False, "text": why}, ensure_ascii=False), True)
         if errs:
             return PV.Result(c.id, json.dumps({"ok": False, "text": "Parámetros mal: " + "; ".join(errs) + "."},
                                               ensure_ascii=False), True)

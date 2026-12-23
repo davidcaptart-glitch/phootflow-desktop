@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 RETRIES = 3
+ASKS = 3                # veces que puede preguntar a la persona en todo el encargo (vago-cumple preguntó 6 y
+                        # tres-formatos repetía las mismas sin avanzar)
 PEEKS = 3               # plantillas que puede mirar por dentro antes de elegir una (menu-dia miró 15 de una en una)
 
 BRIEF, IDEAS, START, FILL = "brief", "ideas", "start", "fill"
@@ -37,7 +39,8 @@ HINT = {
     IDEAS: "Paso 2: propón 2 o 3 ideas (propose_ideas).",
     START: "Paso 3: mira las plantillas (graphics.templates.list), elige la que mejor encaja por su nombre y su medida "
            "(como mucho mira 3 por dentro con graphics.templates.slots) y crea el diseño con graphics.doc.new dándole "
-           "`template` (y `size` con el nombre exacto de la medida). Si no hay fotos, elige una sin marcos de foto. "
+           "`template` y siempre `size` con el nombre exacto de la medida que pide el encargo (la de la plantilla no "
+           "cuenta). Si no hay fotos, elige una sin marcos de foto. "
            "Si ninguna encaja, solo con `size`.",
     FILL: "Paso 4: rellena (graphics.page.fill, mira antes graphics.templates.slots), arregla los avisos de "
           "graphics.doc.check y termina (finish).",
@@ -56,6 +59,36 @@ PROMPT = (
     "7. No puedes borrar, enviar ni exportar: dilo con ask_person o en el resumen. Termina con finish cuando no "
     "haya errores.\n"
     "8. Responde siempre llamando a una herramienta; para preguntar algo, ask_person.")
+
+
+def sizes() -> list[tuple]:
+    """Las medidas con nombre de Graphics (nombre, ancho, alto, unidad): las únicas que valen en `size`."""
+    import graphics_engine as G
+    return [(n, w, h, u) for _g, n, w, h, u in G.PRESETS]
+
+
+def size_list() -> str:
+    return "; ".join(f"{n} ({w:g} × {h:g} {u})" for n, w, h, u in sizes())
+
+
+def size_error(args: dict) -> str:
+    """'' si graphics.doc.new trae `size` con un nombre de la lista; si no, qué falta y qué vale."""
+    import difflib
+    got = str((args or {}).get("size", "") or "").strip()
+    names = [n for n, *_ in sizes()]
+    if got in names:
+        return ""
+    near = difflib.get_close_matches(got, names, n=3, cutoff=0.4) if got else []
+    return ((f"«{got}» no es una medida." if got else "Falta size: la medida la decides tú, no la plantilla.")
+            + (f" Parecidas: {', '.join(near)}." if near else "") + " Pon en size el nombre exacto de una de "
+            "estas (la que pide el encargo; la plantilla se adapta a ella): " + size_list() + ".")
+
+
+def hint(stage: str) -> str:
+    h = HINT.get(stage or BRIEF, "")
+    if (stage or BRIEF) in (BRIEF, START):
+        h += " Medidas que existen (usa el nombre exacto): " + size_list() + "."
+    return h
 
 
 def stage_tools(stage: str) -> tuple:

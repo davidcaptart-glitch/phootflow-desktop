@@ -184,7 +184,7 @@ class LocalTests(unittest.TestCase):
         self.assertIn("Parámetros mal", res[1])
         self.assertIn("Ahora: Paso 2", p.requests[-1].system)
         r.run_here({"chosen": "A"})
-        self.assertEqual(r.e.state, ER.AWAITING)
+        self.assertEqual(r.e.state, ER.AWAITING, r.e.reason)
         tools3 = {s.name for s in p.requests[4].tools}
         self.assertIn("graphics__templates__list", tools3)
         self.assertNotIn("graphics__el__add_text", tools3)
