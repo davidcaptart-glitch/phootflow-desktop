@@ -202,11 +202,36 @@ class TestNoOwnStyles(unittest.TestCase):
         for rel in self.FILES:
             with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
                 src = fh.read()
-            self.assertNotIn("setStyleSheet", src, rel)
+            if rel == "workspaces/view_kit.py":   # solo el color activo del espacio (space_qss), nada más
+                self.assertEqual(src.count("setStyleSheet("), 2, rel)
+                self.assertIn("space_qss(self.ws)", src, rel)
+            else:
+                self.assertNotIn("setStyleSheet", src, rel)
             code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("\"", "'")) else line
                              for line in src.splitlines())
             self.assertIsNone(re.search(r"[\"']#[0-9A-Fa-f]{6}", code), rel)
             self.assertNotRegex(src, r"\btat(Bar|Nav|Name|Title|Warn|Empty|Band)\b", rel)
+
+
+class TestSpaceActive(unittest.TestCase):
+    """Lo activo de cada espacio va en su color, con el texto legible (WCAG ≥ 4,5); la vista prestada no."""
+
+    def test_color_and_contrast(self):
+        from workspaces import registry as R
+        for w in R.all_workspaces():
+            a = VK.active_colors(w)
+            self.assertGreaterEqual(a["contrast"], 4.5, w.id)
+            self.assertIn(a["color"].lstrip("#")[:2].lower(), VK.space_qss(w).lower() + a["border"].lower())
+
+    def test_pages_tinted_band_not(self):
+        f = VK.WorkspaceFrame("sports")
+        pg = VK.Page("Panel")
+        f.add_page("panel", "Panel", "info", pg)
+        band = VK.BorrowBand("sports")
+        f.add_hidden("designer", band)
+        self.assertEqual(pg.styleSheet(), f.qss)
+        self.assertEqual(band.styleSheet(), "")
+        self.assertIn("QListWidget#wsNav::item:selected", f.nav.styleSheet())
 
 
 class TestTattooView(unittest.TestCase):

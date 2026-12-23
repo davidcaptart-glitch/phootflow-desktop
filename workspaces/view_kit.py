@@ -6,7 +6,9 @@ secciones futuras con candado y «Próximamente» (se ven, no se pulsan) y una b
 sobre la vista de un módulo prestada (`Shell.borrow_view`).
 
 Sin QSS propio: solo `objectName` de `theme.QSS` (los de este kit los pone la sesión del estilo común; ver
-`OBJECT_NAMES`) y el color del espacio de `shell_spaces.color`, que se pinta (es distinto en cada espacio).
+`OBJECT_NAMES`) y el color del espacio de `shell_spaces.color`, que se pinta (es distinto en cada espacio). Lo
+activo (navegación y chips marcados) va en ese color con `space_qss`, puesto en el marco y sus páginas, nunca en la
+vista prestada ni en theme.QSS; el degradado queda solo en la acción principal.
 
     frame = VK.WorkspaceFrame(ws)                  # ws = workspaces.registry.Workspace o su id
     frame.header_left(nombre_editable); frame.header_right(botón)
@@ -54,6 +56,60 @@ def space_color(ws) -> str:
     except ImportError:   # sin la parte visual del Shell (pruebas mínimas): el acento de la app
         import theme
         return theme.ACCENT
+
+
+def _rgb(c: str):
+    c = c.lstrip("#")
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _lum(rgb) -> float:
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (ch(v) for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    """Contraste WCAG entre dos colores #RRGGBB."""
+    la, lb = sorted((_lum(_rgb(a)), _lum(_rgb(b))), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def mix(color: str, under: str, alpha: float) -> str:
+    """`color` con opacidad `alpha` sobre `under`, como lo pinta Qt."""
+    c, u = _rgb(color), _rgb(under)
+    return "#" + "".join(f"{round(a * alpha + b * (1 - alpha)):02x}" for a, b in zip(c, u))
+
+
+ACTIVE_ALPHA = 0.16      # fondo de lo activo: el color del espacio a esta opacidad
+
+
+def active_colors(ws) -> dict:
+    """Colores de lo activo de un espacio y el contraste del texto sobre ellos (WCAG ≥ 4,5)."""
+    import theme as T
+    col = space_color(ws)
+    r, g, b = _rgb(col)
+    out = {"color": col, "bg": f"rgba({r}, {g}, {b}, {ACTIVE_ALPHA})",
+           "border": f"rgba({r}, {g}, {b}, 0.75)"}
+    out["nav_bg"] = mix(col, T.SURFACE, ACTIVE_ALPHA)
+    out["chip_bg"] = mix(col, T.SURFACE_2, ACTIVE_ALPHA)
+    out["contrast"] = min(contrast(T.TEXT_STRONG, out["nav_bg"]), contrast(T.TEXT_STRONG, out["chip_bg"]))
+    return out
+
+
+def space_qss(ws) -> str:
+    """Lo activo (navegación y chips marcados) en el color del espacio. Se pone en el marco y en sus páginas, nunca
+    en la vista prestada de un módulo ni en theme.QSS: los módulos y el Shell siguen en magenta. El degradado
+    queda solo en la acción principal (QPushButton#primary, de theme.QSS)."""
+    import theme as T
+    a = active_colors(ws)
+    return (f"QListWidget#wsNav::item:selected {{ background: {a['bg']}; color: {T.TEXT_STRONG};"
+            f" border-left: 2px solid {a['color']}; }}\n"
+            f"QPushButton#chip:checked, QCheckBox#chip:checked {{ background: {a['bg']};"
+            f" border: 1px solid {a['border']}; color: {T.TEXT_STRONG}; }}\n"
+            f"QLabel#chipAccent {{ background: {a['bg']}; }}\n")
 
 
 def space_name(ws) -> str:
@@ -271,6 +327,9 @@ class WorkspaceFrame(QWidget):
         body.addWidget(self.pages, 1)
         v.addLayout(body, 1)
         self.nav.currentRowChanged.connect(self._row_changed)
+        self.qss = space_qss(self.ws)
+        for w in (self.nav, self.header):
+            w.setStyleSheet(self.qss)
 
     # ---------------------------------------------------------------- cabecera
     def header_left(self, w: QWidget) -> QWidget:
@@ -294,7 +353,7 @@ class WorkspaceFrame(QWidget):
         it.setData(KEY_ROLE, key)
         self.nav.addItem(it)
         self._keys.append(key)
-        self._index[key] = self.pages.addWidget(widget)
+        self._index[key] = self.pages.addWidget(self._tint(widget))
         return widget
 
     def add_locked(self, key: str, title: str, icon: str = "lock") -> None:
@@ -340,7 +399,13 @@ class WorkspaceFrame(QWidget):
         """Página fuera de la navegación (la vista prestada de un módulo, un asistente)."""
         if key in self._index or key in self._locked:
             raise ValueError(f"la página «{key}» ya existe")
-        self._index[key] = self.pages.addWidget(widget)
+        self._index[key] = self.pages.addWidget(self._tint(widget))
+        return widget
+
+    def _tint(self, widget: QWidget) -> QWidget:
+        """Las páginas del espacio llevan su color activo; la vista prestada de un módulo, no."""
+        if not isinstance(widget, BorrowBand) and not widget.styleSheet():
+            widget.setStyleSheet(self.qss)
         return widget
 
     def set_enabled(self, key: str, on: bool) -> None:
