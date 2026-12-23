@@ -177,5 +177,16 @@ class TestTraer(unittest.TestCase):
         self.good(d["layers"][0]["mesh"], BR.MANY + 1)
 
 
+class TestSacar(unittest.TestCase):
+    def test_dos_zonas_que_se_tocan_en_un_punto_salen_enteras(self):
+        """Al leer el archivo, los puntos se unen por su sitio: eso no es un agujero. Que falte un triángulo, sí."""
+        from sculpt import export as X
+        (p, t), (q, u) = cube(20), cube(10, (20, 0, 0))                # comparten un lado entero y dos puntos
+        w, s = X._weld([(p, t), (q, u)])
+        self.assertLess(len(w), 16)
+        self.assertTrue(X._whole(s))
+        self.assertFalse(X._whole(s[1:]))
+
+
 if __name__ == "__main__":
     unittest.main()

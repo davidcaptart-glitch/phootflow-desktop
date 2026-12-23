@@ -51,6 +51,14 @@ def _objects(sc: dict) -> list[tuple]:
             for n in sc["nodes"] if n["mesh"]]
 
 
+def _whole(t: np.ndarray) -> bool:
+    """Sin agujeros: cada lado, tantas veces en un sentido como en el otro. Más de una si dos zonas se tocan justo ahí, que al unir
+    los puntos por su sitio quedan como la misma."""
+    e = np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]).astype(np.int64)
+    n = int(t.max()) + 1
+    return bool(np.array_equal(np.sort(e[:, 0] * n + e[:, 1]), np.sort(e[:, 1] * n + e[:, 0])))
+
+
 def _same(want: list[tuple], got: list[tuple], names: bool = True) -> None:
     if len(want) != len(got):
         raise ExportError(f"Al leer el archivo salen {len(got)} partes y son {len(want)}")
@@ -58,7 +66,7 @@ def _same(want: list[tuple], got: list[tuple], names: bool = True) -> None:
         if names and name != other:
             raise ExportError(f"«{name}» sale con otro nombre: «{other}»")
         size = float(np.ptp(p, axis=0).max())
-        if len(t) != len(s) or not M.closed(s):
+        if len(t) != len(s) or not _whole(s):
             raise ExportError(f"«{name}» no se lee entera")
         if abs(M.volume(p, t) - M.volume(q, s)) > TOL * abs(M.volume(p, t)):
             raise ExportError(f"«{name}» sale con otro volumen")
