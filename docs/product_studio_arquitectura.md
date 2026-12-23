@@ -131,3 +131,29 @@ Riesgos: calidad del recorte en cristal y joyería; rendimiento del relight a re
   generación; la vista previa nunca pregunta: sin el modelo enseña la foto y «Descargar el modelo…».
 - Pendiente para la fase 3 (escenas): sombra de contacto y fondos; el catálogo mantiene «Escenas y fondos» como
   planificado. Pruebas en `tests/test_product_cutout.py`.
+
+## 8. Fase 3 (hecha): escena del producto
+
+- **Motor propio sin Qt** (`product/scene.py`), no un documento de Edits: la escena se calcula a partir del recorte
+  PNG y se guarda como **imagen derivada** del recorte (`process="scene"`) en `<carpeta>/Escenas/<producto>/
+  <recorte>-escena.png`. Esa imagen se abre en Edits para retocarla. Así no se tocan `edits_engine` ni el
+  `Compositor` (los comparten otros módulos) y la escena no se mezcla con la edición de la foto. Pasar la escena a
+  capas de Edits (`backdrop`, `contact`, `cast`, `reflect`) queda para cuando la luz común la usen también el relight
+  y el 3D (fases 4 y 7).
+- **Fondo**: el motor común `backdrops.py` (de PORTRAIT: papel, degradado, foco, pintado, liso; procedurales, sin IA)
+  y «Blanco puro» para tienda online. Proporciones 1:1, 4:5, 3:4, 2:3, 4:3 y 16:9.
+- **Una luz de escena** (`azimuth`, `elevation`, `softness`, `intensity`) que siguen el fondo (más claro del lado de
+  la luz) y la sombra proyectada: la silueta se proyecta en el suelo opuesta a la luz, más larga cuanto más baja
+  (`MAX_SHADOW` = 2,5 altos), aplastada por la perspectiva del suelo (`PERSPECTIVE`) y cada vez más difusa y clara
+  lejos de la base. Sombra de contacto con `backdrops.contact_shadow`. Reflejo = la silueta volteada bajo la base,
+  que se desvanece (`reflect`, `reflect_fade`).
+- **Fidelidad**: el producto se coloca a su tamaño, **sin remuestrear**, y se compone encima de todo con su alfa; el
+  lienzo sale de `scale` (alto del producto en el encuadre) y la proporción. `fidelity` mide la diferencia en la zona
+  opaca del producto y `save` no guarda si no es 0 (PNG sin pérdida; el JPG de la tienda es de la fase 5). Ajustes
+  saneados con `clean` y guardados en el recorte (`im["scene"]`) para rehacerla: rehacer reutiliza archivo y ficha.
+- **Página «Escena»** (`product/scene_ui.py`, kit común): producto y recorte, vista previa con el recorte reducido
+  (y el tamaño real que saldrá), fondo, proporción, tamaño, posición, suelo, luz, sombras y reflejo; «Guardar escena»
+  y «Abrir en Edits». En la ficha de un recorte, «Poner en escena». Catálogo: «Escenas y fondos» en desarrollo.
+- **Pendiente (fase 4)**: los «elementos» de escena (podios, atrezo, rayos y partículas de `fx_engine`) llegan con
+  los presets creativos que crean fondo + luces + elementos + colocación; el relight del propio producto también.
+- Pruebas en `tests/test_product_scene.py`.

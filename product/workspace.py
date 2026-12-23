@@ -29,7 +29,7 @@ PRODUCT = register(Workspace(
     spec="docs/product_studio_arquitectura.md",
     workflows=(("projects", "Proyectos y productos", DEVELOPMENT), ("photos", "Importar fotos", DEVELOPMENT),
                ("develop", "Revelado y retoque (Studio y Edits)", DEVELOPMENT),
-               ("cutout", "Recortar el fondo", DEVELOPMENT), ("scene", "Escenas y fondos", "planned"),
+               ("cutout", "Recortar el fondo", DEVELOPMENT), ("scene", "Escenas y fondos", DEVELOPMENT),
                ("virtual_light", "Iluminación virtual", "planned"),
                ("ecommerce", "Recursos para tienda online", "planned"), ("variants", "Variantes", "planned"),
                ("viewer_3d", "Visualización 3D", "planned"), ("catalogs", "Mockups y catálogos", "planned")),

@@ -129,7 +129,7 @@ class TestModel(Tmp):
         p = PM.add_product(doc, "Zapatilla")
         steps = {s["key"]: s["state"] for s in PM.pipeline(doc)}
         self.assertEqual((steps["products"], steps["photos"]), ("done", "next"))
-        self.assertEqual(steps["scene"], "unavailable")
+        self.assertEqual((steps["scene"], steps["light"]), ("todo", "unavailable"))
         im = PM.import_photos(doc, p["id"], [self.photo("z.jpg")])[0]
         path = PM.image_path(doc, im)
         self.assertEqual(PM.edit_state(path), {"studio": False, "edits": False})
@@ -265,7 +265,7 @@ class TestView(Tmp):
         self.assertFalse(self.v.b_new_prod.isEnabled())
         self.assertEqual(self.v.c_list.count(), 20)
         from PySide6.QtCore import Qt
-        self.assertFalse(self.v.nav.item(4).flags() & Qt.ItemIsEnabled)
+        self.assertFalse(self.v.nav.item(5).flags() & Qt.ItemIsEnabled)
 
     def test_built_with_kit(self):
         """Kit común de los workspaces (docs/estilo_comun.md §2): Panel primero, lo planificado con candado."""
@@ -274,17 +274,17 @@ class TestView(Tmp):
         from workspaces import registry as R
         f = self.v.frame
         self.assertIsInstance(f, VK.WorkspaceFrame)
-        self.assertEqual(f.keys()[:4], ["panel", "products", "cutout", "categories"])
+        self.assertEqual(f.keys()[:5], ["panel", "products", "cutout", "scene", "categories"])
         planned = [w for w, _, st in R.get("product").workflows if st == "planned"]
         self.assertTrue(planned)
-        self.assertEqual(f.keys()[4:], planned)
+        self.assertEqual(f.keys()[5:], planned)
         self.assertNotIn("cutout", planned)
         self.assertTrue(all(f.is_locked(k) for k in planned))
         self.assertEqual(f.current(), "panel")
         self.assertFalse(self.v.nav.item(1).flags() & Qt.ItemIsEnabled)   # sin proyecto, Productos apagado
         self.v.show_section("categories")
         self.assertEqual(f.current(), "categories")
-        self.v.show_section("scene")                                       # bloqueada: al Panel
+        self.v.show_section("virtual_light")                               # bloqueada: al Panel
         self.assertEqual(f.current(), "panel")
         self.assertEqual(self.v.name.objectName(), "wsTitle")
         doc = PS.create(self.cfg, "Relojes", self.folder, "relojeria")

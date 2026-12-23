@@ -28,6 +28,7 @@ import icons as I
 import product.cutout_ui as CUI
 import product.model as PM
 import product.profiles as PP
+import product.scene_ui as SUI
 import product.store as PS
 import product.thumbs as PT
 import product.workflows as W
@@ -127,6 +128,8 @@ class ProductView(QWidget):
         self.frame.add_page("products", "Productos", "image", self._products_page())
         self.cutout = CUI.CutoutPage(self)
         self.frame.add_page("cutout", "Recorte", "crop", self.cutout)
+        self.scene = SUI.ScenePage(self)
+        self.frame.add_page("scene", "Escena", "studio_photo", self.scene)
         self.frame.add_page("categories", "Categorías", "sliders", self._categories_page())
         self.frame.add_planned()
         self.frame.pageChanged.connect(self._go)
@@ -410,6 +413,10 @@ class ProductView(QWidget):
         brow.addWidget(self.b_studio)
         brow.addWidget(self.b_edits)
         brow.addWidget(self.b_cut)
+        self.b_scene = _btn("Poner en escena", "ghost", "studio_photo", "Fondo, suelo, sombras y reflejo "
+                                                                         "(página Escena)")
+        self.b_scene.clicked.connect(self.open_scene)
+        brow.addWidget(self.b_scene)
         brow.addStretch(1)
         brow.addWidget(self.b_rm_img)
         iv.addLayout(brow)
@@ -438,6 +445,8 @@ class ProductView(QWidget):
     def _go(self, key: str) -> None:
         if key == "cutout":
             self.cutout.refresh()
+        elif key == "scene":
+            self.scene.refresh()
         if key == "panel":
             self._fill_projects()
 
@@ -817,6 +826,12 @@ class ProductView(QWidget):
             self.frame.go("cutout")
             self.cutout.select(p["id"], im["id"])
 
+    def open_scene(self) -> None:
+        p, im = self._cur_product(), self._cur_image()
+        if p and im and im["process"] == "cutout":
+            self.frame.go("scene")
+            self.scene.select(p["id"], im["id"])
+
     def _default_workflow(self, p: dict) -> str:
         flows = (self.profiles.get(p["category"]) or {}).get("workflows", [])
         ids = [f for f in flows if f in W.all_workflows()]
@@ -906,9 +921,11 @@ class ProductView(QWidget):
             self.saved_lbl.setText("")
         self.frame.set_enabled("products", has)
         self.frame.set_enabled("cutout", has)
+        self.frame.set_enabled("scene", has)
         self._refresh_dashboard()
         self._refresh_products()
         self.cutout.refresh()
+        self.scene.refresh()
         self._fill_projects()
         self._load_category()
         self._refresh_actions()
@@ -1062,7 +1079,7 @@ class ProductView(QWidget):
 
     def _load_image(self) -> None:
         im = self._cur_image()
-        for w in (self.im_form, self.b_studio, self.b_edits, self.b_cut, self.b_rm_img):
+        for w in (self.im_form, self.b_studio, self.b_edits, self.b_cut, self.b_scene, self.b_rm_img):
             w.setVisible(im is not None)
         if im is None:
             self.im_link.setText("")
@@ -1089,6 +1106,8 @@ class ProductView(QWidget):
         self.b_flow_undo.setEnabled(im["id"] in self._wf_undo)
         for w in (self.im_flow, self.b_flow, self.b_cut):
             w.setEnabled(not im["process"])
+        self.b_cut.setVisible(not im["process"])
+        self.b_scene.setVisible(im["process"] == "cutout")
         link = PM.links(self.doc)[im["id"]]
         self.im_link.setText(LINK_TEXT[link])
         self.b_accept.setVisible(link == "modified")

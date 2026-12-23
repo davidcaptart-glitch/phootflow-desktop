@@ -41,7 +41,8 @@ VERSION = 1
 EXT = ".pfproduct"
 ORIGINALS = "Originales"
 CUTOUTS = "Recortes"
-PROCESSES = {"cutout": "Recorte del fondo"}
+SCENES = "Escenas"
+PROCESSES = {"cutout": "Recorte del fondo", "scene": "Escena de producto"}
 # Ajustes del recorte de una foto (product/cutout.py los aplica). Los píxeles del producto no se tocan nunca: el
 # recorte solo decide la transparencia.
 CUTOUT_METHODS = {"ai": "IA (IS-Net)", "classic": "Clásico (sin IA)"}
@@ -144,6 +145,7 @@ def _image(x: dict, variants: set) -> dict | None:
             "angle": _txt(x.get("angle"), 60), "notes": _txt(x.get("notes"), MAX_TEXT),
             "added": _num(x.get("added"), time.time()),
             "workflow": _txt(x.get("workflow"), 40), "cutout": clean_cutout(x.get("cutout")),
+            "scene": _scene(x.get("scene")),
             "derived_from": _txt(x.get("derived_from"), 40),
             "process": x.get("process") if x.get("process") in PROCESSES else ""}
 
@@ -396,6 +398,18 @@ def cutout_folder(folder: str, prod: dict) -> str:
     return os.path.join(folder, CUTOUTS, safe_name(prod["name"]))
 
 
+def scene_folder(folder: str, prod: dict) -> str:
+    return os.path.join(folder, SCENES, safe_name(prod["name"]))
+
+
+def _scene(s) -> dict | None:
+    """Ajustes de la escena de un recorte (product/scene.py los sanea; None = sin escena)."""
+    if not isinstance(s, dict):
+        return None
+    import product.scene as SC
+    return SC.clean(s)
+
+
 def derived(doc: dict, pid: str, src_iid: str, process: str | None = None) -> list[dict]:
     """Las imágenes que salen de `src_iid` (de un proceso o de todos)."""
     p = product(doc, pid)
@@ -465,7 +479,7 @@ def is_documentary(im: dict) -> bool:
 # demás se ven, pero no se pueden pulsar.
 STEPS = (("products", "Productos"), ("photos", "Fotos"), ("edit", "Revelado y retoque"), ("cutout", "Recorte"),
          ("scene", "Escena"), ("light", "Iluminación"), ("ecommerce", "Ecommerce"), ("export", "Exportar"))
-AVAILABLE = {"products", "photos", "edit", "cutout"}
+AVAILABLE = {"products", "photos", "edit", "cutout", "scene"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -478,7 +492,7 @@ def pipeline(doc: dict) -> list[dict]:
     done = {"products": bool(prods),
             "photos": bool(prods) and all(any(not im["process"] for im in p["images"]) for p in prods),
             "edit": bool(imgs) and edited > 0, "cutout": cut > 0,
-            "scene": bool(doc["scenes"]), "light": False,
+            "scene": any(im["process"] == "scene" for _, im in every), "light": False,
             "ecommerce": any(o.get("kind") == "ecommerce" for o in doc["outputs"]),
             "export": bool(doc["outputs"])}
     no_photos = sum(1 for p in prods if not any(not im["process"] for im in p["images"]))
@@ -486,7 +500,9 @@ def pipeline(doc: dict) -> list[dict]:
               "photos": f"{len(imgs)} foto(s)" + (f", {no_photos} producto(s) sin fotos" if no_photos else "")
               if prods else "", "edit": f"{edited} de {len(imgs)} con revelado o retoque" if imgs else "",
               "cutout": f"{cut} recorte(s)" if cut else ("Quita el fondo de las fotos" if imgs else ""),
-              "scene": "", "light": "", "ecommerce": "", "export": ""}
+              "scene": (f"{sum(1 for _, im in every if im['process'] == 'scene')} escena(s)"
+                        if any(im["process"] == "scene" for _, im in every)
+                        else ("Pon los recortes en un fondo" if cut else "")), "light": "", "ecommerce": "", "export": ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

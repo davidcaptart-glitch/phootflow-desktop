@@ -4059,6 +4059,10 @@ def selftest() -> int:
         pcut = PRC.save(pv.doc, pprod["id"], pim[0]["id"], {"method": "classic"})
         assert pcut and pcut[0]["process"] == "cutout" and os.path.isfile(PRM.image_path(pv.doc, pcut[0]))
         assert os.sep + PRM.CUTOUTS + os.sep in PRM.image_path(pv.doc, pcut[0])
+        # fase 3: escena (fondo, sombras y reflejo) con el producto intacto
+        import product.scene as PRSC
+        pscn = PRSC.save(pv.doc, pprod["id"], pcut[0]["id"], {"background": "gris_estudio", "reflect": 30})
+        assert pscn["process"] == "scene" and os.path.isfile(PRM.image_path(pv.doc, pscn))
         pv._changed("Recorte")
         pv.undo()
         pv.undo()
