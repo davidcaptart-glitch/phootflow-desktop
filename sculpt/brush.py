@@ -15,12 +15,16 @@
 - **Dibujar** empuja todo el toque hacia el mismo lado, el de la zona (`inflate`, cada punto hacia el suyo). **Arcilla** pone una
   capa: rellena primero lo hundido y queda llana por arriba. **Aplanar** lleva la zona a su plano medio, que cambia con cada toque.
   **Recortar plano** fija el plano en el primer toque y solo quita lo que asoma: deja una cara plana, no baja más al insistir.
+- **Pintar** no mueve nada: pone el color de `Brush.color` en los puntos (`col`: r, g, b y cuánto tapa), con la misma fuerza, caída,
+  simetría y máscara; `invert` lo quita y vuelve a verse el dibujo. **Fundir** mezcla cada punto con sus vecinos. El detalle del color
+  es el de la malla: para pintar algo fino hacen falta triángulos pequeños. `fill`, `unpaint` y `colour_at`, aparte del trazo.
 - Un pincel solo mueve puntos: no añade triángulos. Estirar mucho una zona la deja con triángulos largos, y a mano sí se
   puede hacer que la malla se atraviese; `mesh.self_cuts` lo encuentra.
 """
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -30,6 +34,7 @@ from . import mesh as M
 
 KINDS = {"clay": "Arcilla", "draw": "Dibujar", "inflate": "Inflar", "smooth": "Suavizar", "flatten": "Aplanar", "plane_cut": "Recortar plano",
           "grab": "Arrastrar", "pinch": "Pellizcar", "mask": "Máscara"}
+COLOURS = {"paint": "Pintar", "blend": "Fundir colores"}         # los que cambian el color y no la forma
 FALLOFFS = {"soft": "Suave", "linear": "Recta", "sharp": "En punta", "flat": "Plana"}
 CUT = 0.06                       # cuánto entra «Recortar plano» por debajo de la zona, respecto al radio
 SPACING = 0.12                   # un toque cada tanto radio
@@ -44,12 +49,39 @@ class Brush:
     falloff: str = "soft"
     invert: bool = False             # hundir · abrir · borrar máscara
     front: bool = True
+    color: str = "#C8C8C8"           # el que se pinta
 
     def __post_init__(self):
-        if self.kind not in KINDS or self.falloff not in FALLOFFS:
+        self.rgb = _rgb(self.color)
+        if self.kind not in {**KINDS, **COLOURS} or self.falloff not in FALLOFFS:
             raise ValueError("Ese pincel no existe")
         self.radius = max(float(self.radius), 1e-3)
         self.strength = min(1.0, max(0.0, float(self.strength)))
+
+
+def _rgb(color: str) -> np.ndarray:
+    if not (isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color)):
+        raise ValueError("Ese color no existe")
+    return np.array([int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
+
+
+def values(m: dict, kind: str) -> np.ndarray:
+    """Lo que cambia un pincel o un paso del historial: el sitio, la máscara o el color de cada punto."""
+    if kind == "mask":
+        return m["mask"]
+    if kind == "color" or kind in COLOURS:
+        if m.get("col") is None:
+            m["col"] = np.zeros((len(m["pos"]), 4), np.float32)
+        return m["col"]
+    return m["pos"]
+
+
+def _over(old: np.ndarray, rgb: np.ndarray, a: np.ndarray) -> np.ndarray:
+    """`rgb` encima de lo que hay, tapando `a` (0..1)."""
+    a = a[:, None]
+    left = old[:, 3:] * (1 - a)
+    top = a + left
+    return np.column_stack([(rgb * a + old[:, :3] * left) / np.maximum(top, 1e-9), top]).astype(np.float32)
 
 
 def falloff(name: str, x: np.ndarray) -> np.ndarray:
@@ -235,7 +267,7 @@ class Stroke:
         if len(new):
             self.seen[new] = True
             self.ids.append(new.astype(np.uint32))
-            self.before.append((self.s.m["mask"] if self.b.kind == "mask" else self.s.pos)[new].copy())
+            self.before.append(values(self.s.m, self.b.kind)[new].copy())
 
     def _merge(self, got: list) -> tuple[np.ndarray, np.ndarray]:
         """Los dos lados de la simetría en uno; donde se pisan, tanto como el que más."""
@@ -281,6 +313,10 @@ class Stroke:
             elif b.kind == "pinch":
                 to = c - s.pos[ids]
                 move = (to - n * (to @ n)[:, None]) * (w * (sign * 0.12 * b.strength))[:, None]
+            elif b.kind == "paint":
+                move = w * b.strength ** 2
+            elif b.kind == "blend":
+                move = w * b.strength
             else:
                 move = w * sign * 0.35 * b.strength
             got.append((ids, w, move))
@@ -291,6 +327,20 @@ class Stroke:
         self._keep(ids)
         if b.kind == "mask":
             s.m["mask"][ids] = np.clip(s.m["mask"][ids] + move.reshape(-1), 0, 1)
+            return ids
+        if b.kind in COLOURS:
+            col, a = values(s.m, b.kind), np.clip(move.reshape(-1), 0, 1)
+            if b.kind == "blend":
+                v, cnt, at = s.s.rings.verts(ids)
+                near = np.concatenate([col[v][:, :3] * col[v][:, 3:], col[v][:, 3:]], axis=1)
+                near = np.add.reduceat(near, at, axis=0) / cnt[:, None]
+                old = np.concatenate([col[ids][:, :3] * col[ids][:, 3:], col[ids][:, 3:]], axis=1)
+                new = old * (1 - a[:, None]) + near * a[:, None]
+                col[ids] = np.concatenate([new[:, :3] / np.maximum(new[:, 3:], 1e-9), new[:, 3:]], axis=1)
+            elif b.invert:
+                col[ids, 3] *= 1 - a
+            else:
+                col[ids] = _over(col[ids], b.rgb, a)
             return ids
         s.pos[ids] += move
         return s.moved(ids)
@@ -334,14 +384,62 @@ class Stroke:
             return None
         self.done = True
         ids = np.concatenate(self.ids)
-        of = self.s.m["mask"] if self.b.kind == "mask" else self.s.pos
+        of = values(self.s.m, self.b.kind)
         before, after = np.concatenate(self.before), of[ids].copy()
         if np.array_equal(before, after):
             return None
-        if self.b.kind != "mask":
+        if self.b.kind in COLOURS:
+            _recoloured(self.s.m)
+        elif self.b.kind != "mask":
             self.s.model.touched(self.s.pid)
-        return {"kind": "mask" if self.b.kind == "mask" else "points", "name": KINDS[self.b.kind], "part": self.s.pid,
+        kind = "mask" if self.b.kind == "mask" else "color" if self.b.kind in COLOURS else "points"
+        return {"kind": kind, "name": {**KINDS, **COLOURS}[self.b.kind], "part": self.s.pid,
                 "ids": ids, "before": before, "after": after, "bytes": ids.nbytes + before.nbytes + after.nbytes}
+
+
+# ------------------------------------------------------------------ color sin trazo
+def _recoloured(m: dict) -> None:
+    m["col_rev"] = m.get("col_rev", 0) + 1
+
+
+def _recolour(model: D.Model, pid: str, name: str, new) -> dict | None:
+    m = model.mesh(pid)
+    col = values(m, "color")
+    after = np.asarray(new(col), np.float32)
+    ids = np.nonzero((after != col).any(axis=1))[0]
+    if not len(ids):
+        return None
+    step = {"kind": "color", "name": name, "part": pid, "ids": ids.astype(np.uint32), "before": col[ids].copy(), "after": after[ids]}
+    col[ids] = after[ids]
+    _recoloured(m)
+    return {**step, "bytes": sum(step[k].nbytes for k in ("ids", "before", "after"))}
+
+
+def fill(model: D.Model, pid: str, color: str) -> dict | None:
+    """Toda la parte de un color, salvo lo tapado por la máscara. Devuelve el paso del historial."""
+    return _recolour(model, pid, "Rellenar de color", lambda c: _over(c, _rgb(color), 1 - model.mesh(pid)["mask"]))
+
+
+def unpaint(model: D.Model, pid: str) -> dict | None:
+    """Quita lo pintado (menos lo tapado por la máscara): vuelve a verse el dibujo o el color de la parte."""
+    return _recolour(model, pid, "Quitar la pintura", lambda c: np.column_stack([c[:, :3], c[:, 3] * model.mesh(pid)["mask"]]))
+
+
+def colour_at(model: D.Model, pid: str, hit: dict) -> str:
+    """El color que se ve en un punto de `Sculptor.pick`: para el cuentagotas."""
+    from .atlas import base_at
+    m = model.mesh(pid)
+    t = m["tri"][hit["tri"]]
+    a, b, c = m["pos"][t].astype(float)
+    u, v, w = b - a, c - a, np.asarray(hit["point"], float) - a
+    s, r = np.linalg.lstsq(np.column_stack([u, v]), w, rcond=None)[0]
+    bar = np.clip([1 - s - r, s, r], 0, 1)
+    bar = bar / bar.sum()
+    rgb = base_at(model, pid, np.array([hit["tri"]]), bar[None])[0]
+    if m.get("col") is not None:
+        q = D.mix(m["col"][t], bar)
+        rgb = rgb * (1 - q[3]) + q[:3] * q[3]
+    return "#%02X%02X%02X" % tuple(np.clip(np.round(rgb * 255), 0, 255).astype(int))
 
 
 class History:
@@ -404,8 +502,10 @@ class History:
             self._put(s[side])
             return
         sc = Sculptor(self.model, s["part"])
-        if s["kind"] == "mask":
-            sc.m["mask"][s["ids"]] = s[side]
+        if s["kind"] in ("mask", "color"):
+            values(sc.m, s["kind"])[s["ids"]] = s[side]
+            if s["kind"] == "color":
+                _recoloured(sc.m)
         else:
             sc.pos[s["ids"]] = s[side]
             sc.moved(s["ids"].astype(np.int64))

@@ -176,8 +176,7 @@ class SculptViewer(SceneViewer):
             return False
         step = d["st"].end()
         if step:
-            of = d["s"].m["mask"] if step["kind"] == "mask" else d["s"].pos
-            of[step["ids"]] = step["before"]
+            B.values(d["s"].m, step["kind"])[step["ids"]] = step["before"]
             self.apply_step(step, d["s"])
         return True
 

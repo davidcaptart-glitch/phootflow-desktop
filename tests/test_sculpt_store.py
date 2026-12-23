@@ -207,7 +207,7 @@ class TestDañado(Base):
 
 
 class TestExportar(Base):
-    def test_los_tres_formatos(self):
+    def test_todos_los_formatos(self):
         m, _d = SD.model(self.cfg, 5.0)
         got = [X.export(m, os.path.join(self.cfg, "Brote ñ" + e)) for e in X.FORMATS]
         for r in got:

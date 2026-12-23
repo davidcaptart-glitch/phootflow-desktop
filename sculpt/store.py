@@ -83,6 +83,8 @@ def pack(m: dict) -> bytes:
         out["pos"] = m["pos"].astype("<f4")
     if m["mask"].any():
         out["mask"] = m["mask"].astype("<f4")
+    if m.get("col") is not None:
+        out["col"] = np.round(np.clip(m["col"], 0, 1) * 65535).astype("<u2")
     if m.get("uvc") is not None:
         out["uvc"] = m["uvc"].astype("<f4")
     buf = io.BytesIO()
@@ -102,14 +104,15 @@ def unpack(data: bytes) -> dict:
         pos = a["pos"].astype(float) if "pos" in a else rest.copy()
         mask = a["mask"].astype(float) if "mask" in a else np.zeros(len(rest))
         uvc = a["uvc"].astype(float) if "uvc" in a else np.zeros((len(tri), 3, 2))
+        col = (a["col"] / 65535).astype(np.float32) if "col" in a else np.zeros((len(rest), 4), np.float32)
     except (zipfile.BadZipFile, KeyError, OSError, EOFError) as e:
         raise ValueError(f"malla ilegible ({e})") from None
     if (rest.ndim != 2 or rest.shape[1] != 3 or pos.shape != rest.shape or mask.shape != (len(rest),) or tri.ndim != 2 or tri.shape[1] != 3
             or side.shape != (len(tri),) or not len(tri) or tri.min() < 0 or tri.max() >= len(rest)
-            or uvc.shape != (len(tri), 3, 2) or not all(np.isfinite(x).all() for x in (rest, pos, mask, uvc)) or not M.closed(tri)):
+            or uvc.shape != (len(tri), 3, 2) or col.shape != (len(rest), 4) or not all(np.isfinite(x).all() for x in (rest, pos, mask, uvc, col)) or not M.closed(tri)):
         raise ValueError("la malla no cuadra")
     return {"pos": pos, "rest": rest, "tri": tri, "side": side, "xy": rest[:, :2].copy(), "mask": np.clip(mask, 0, 1),
-            **({"uvc": uvc} if "uvc" in a else {})}
+            **({"uvc": uvc} if "uvc" in a else {}), **({"col": col} if "col" in a else {})}
 
 
 def _written(model: D.Model, folder: str) -> dict:
@@ -120,6 +123,8 @@ def _written(model: D.Model, folder: str) -> dict:
         h = hashlib.sha256()
         for k in ("pos", "rest", "mask", "tri"):
             h.update(m[k].tobytes())
+        if m.get("col") is not None:
+            h.update(m["col"].tobytes())
         old = m.get("saved")
         if old is None or old[0] != h.digest() or not os.path.exists(os.path.join(folder, "mallas", old[1] + ".npz")):
             m["saved"] = old = h.digest(), _blob(folder, "mallas", ".npz", pack(m))

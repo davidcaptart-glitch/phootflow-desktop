@@ -116,6 +116,11 @@ def write_3mf(path: str, meshes: list, name: str) -> None:
         vs = "".join(f'<vertex x="{x:.9g}" y="{y:.9g}" z="{z:.9g}"/>' for x, y, z in pos.tolist())
         ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tri.tolist())
         body = body.replace("<mesh />", f"<mesh><vertices>{vs}</vertices><triangles>{ts}</triangles></mesh>", 1)
+    pack_3mf(path, '<?xml version="1.0" encoding="UTF-8"?>\n' + body)
+
+
+def pack_3mf(path: str, body: str) -> None:
+    """El paquete de un 3MF con su documento ya escrito."""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.'
                    'openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/'
@@ -124,7 +129,7 @@ def write_3mf(path: str, meshes: list, name: str) -> None:
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.'
                    'openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" '
                    'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
-        z.writestr("3D/3dmodel.model", '<?xml version="1.0" encoding="UTF-8"?>\n' + body)
+        z.writestr("3D/3dmodel.model", body)
 
 
 def read_3mf(path: str) -> tuple[np.ndarray, np.ndarray]:

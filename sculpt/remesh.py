@@ -4,7 +4,7 @@
     reduce(m, 5000)         # quita primero lo que menos se nota
     remesh(m, 20000)        # malla nueva y pareja sobre la misma superficie
 
-`m` es una malla de `doc.Model`: "pos", "rest", "mask" por punto y "side" (y "uvc", si trae textura propia) por triángulo. Devuelven
+`m` es una malla de `doc.Model`: "pos", "rest", "mask" por punto y "side" (y "uvc", si trae textura propia) por triángulo; "col", el color pintado de cada punto, si lo hay. Devuelven
 otra, siempre **cerrada**, con lo esculpido, la máscara, las caras y la textura llevados a los puntos nuevos; la de entrada no cambia.
 
 - Reducir solo junta los dos extremos de un lado cuando la malla sigue siendo la misma superficie (condición del enlace), y nunca si
@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from . import mesh as M
+from .doc import mix
 from .progress import beat, tick
 
 MAX_CELLS = 48_000_000
@@ -172,6 +173,8 @@ def subdivide(m: dict) -> dict:
     out = {"pos": np.vstack([p, (p[a] + p[b]) / 2 + bend * soft[:, None]]),
            "rest": np.vstack([m["rest"], (m["rest"][a] + m["rest"][b]) / 2]),
            "mask": np.concatenate([m["mask"], (m["mask"][a] + m["mask"][b]) / 2])}
+    if m.get("col") is not None:
+        out["col"] = np.vstack([m["col"], mix(m["col"][e], np.full((len(e), 2), 0.5))])
     A, B, C = t.T
     x, y, z = (of + n).T
     out["tri"] = np.stack([A, x, z, x, B, y, z, y, C, x, y, z], axis=1).reshape(-1, 3)
@@ -285,6 +288,8 @@ def reduce(m: dict, target: int, even: bool = False) -> dict:  # noqa: A001
     org = np.asarray(m["pos"], float).mean(axis=0)
     p, t = np.asarray(m["pos"], float) - org, m["tri"].astype(np.int64)
     at = np.column_stack([m["rest"], m["mask"]]).astype(float)
+    if m.get("col") is not None:                          # el color, ya multiplicado por lo que tapa
+        at = np.column_stack([at, m["col"][:, :3] * m["col"][:, 3:], m["col"][:, 3]])
     side, uvc, held = m["side"], m.get("uvc"), m["mask"] > 0.5
     target, start, wide = max(int(target), MIN_TRIS), len(t), 0.25
     q, rng = _quadrics(p, t, side, uvc), np.random.default_rng(1)
@@ -336,6 +341,8 @@ def reduce(m: dict, target: int, even: bool = False) -> dict:  # noqa: A001
         if len(go) < 0.002 * len(e):
             wide = min(1.0, wide * 2)
     out = {"pos": p + org, "rest": at[:, :3], "mask": np.clip(at[:, 3], 0, 1), "tri": t, "side": side}
+    if at.shape[1] > 4:
+        out["col"] = np.clip(np.column_stack([at[:, 4:7] / np.maximum(at[:, 7:], 1e-9), at[:, 7]]), 0, 1).astype(np.float32)
     if uvc is not None:
         old = Surface(m["pos"], m["tri"], size / 100)
         out["uvc"] = _corners(old, uvc, out["pos"], t)
@@ -572,6 +579,8 @@ def carried(sf: Surface, m: dict, p: np.ndarray, t: np.ndarray) -> dict:
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
     move = sf.take(m["pos"] - m["rest"], f, b)            # así lo no esculpido sigue sin esculpir
     out = {"rest": p - move, "mask": np.clip(sf.take(m["mask"], f, b), 0, 1), "side": m["side"][sf.at(p[t].mean(axis=1), n)[0]]}
+    if m.get("col") is not None:
+        out["col"] = mix(m["col"][m["tri"][f]], b)
     if m.get("uvc") is not None:
         out["uvc"] = _corners(sf, m["uvc"], p, t)
     return out

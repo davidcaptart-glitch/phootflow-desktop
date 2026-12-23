@@ -5,6 +5,7 @@ import numpy as np
 
 from render3d import scene as SC
 
+from . import atlas as A
 from . import mesh as M
 from .doc import Model
 
@@ -25,6 +26,18 @@ def cut(m: dict, uv, side) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
     return f, t.reshape(-1)[first], inv.reshape(-1, 3), c[first]
 
 
+def dressed(model: Model, p: dict) -> tuple[dict, list[tuple], bytes | None]:
+    """Cómo se viste una parte: (malla con sus uv, [(cara o None, ¿con textura?)], PNG o None). Lo pintado manda; debajo, el dibujo."""
+    m, (sha, _box) = model.mesh(p["id"]), model.paint(p["id"])
+    got = A.baked(model, p["id"])
+    if got:
+        return {**m, "uvc": got[1]}, [(None, True)], got[0]
+    if sha is None:
+        return m, [(None, False)], None
+    whole = p["back_paint"] == "drawing" or not (m["side"] == 1).any()
+    return m, [(None, True)] if whole else [(0, True), (1, False)], model.textures[sha]
+
+
 def _piece(m: dict, nrm, uv, side, mat: str) -> dict:
     _f, ids, t, uv = cut(m, uv, side)
     return SC.prim(m["pos"][ids], t, nrm[ids], uv, mat)
@@ -36,19 +49,15 @@ def scene(model: Model, parts=None) -> dict:
     for p in model.doc["parts"]:
         if not (p["visible"] if parts is None else p["id"] in parts):
             continue
-        m = model.mesh(p["id"])
-        nrm, uv = M.normals(m["pos"], m["tri"]), model.uv(p["id"])
-        sha, _box = model.paint(p["id"])
-        plain = SC.add_material(sc, SC.material(name=p["name"], color=p["color"], roughness=ROUGHNESS))
-        if sha is None:
-            prims = [_piece(m, nrm, uv, None, plain)]
-        else:
-            tid = SC.add_texture(sc, model.textures[sha], "image/png", p["name"], "clamp")
-            drawn = SC.add_material(sc, SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": tid}))
-            if p["back_paint"] == "drawing" or not (m["side"] == 1).any():
-                del sc["materials"][plain]
-                prims = [_piece(m, nrm, uv, None, drawn)]
+        m, sides, png = dressed(model, p)
+        nrm, uv, mats = M.normals(m["pos"], m["tri"]), model.uv(p["id"]), {}
+        for _side, drawn in sides:
+            if drawn:
+                tid = SC.add_texture(sc, png, "image/png", p["name"], "clamp")
+                mat = SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": tid})
             else:
-                prims = [_piece(m, nrm, uv, 0, drawn), _piece(m, nrm, uv, 1, plain)]
+                mat = SC.material(name=p["name"], color=p["color"], roughness=ROUGHNESS)
+            mats[drawn] = SC.add_material(sc, mat)
+        prims = [_piece(m, nrm, uv, side, mats[drawn]) for side, drawn in sides]
         SC.add_object(sc, prims, p["name"], oid=p["id"])
     return sc

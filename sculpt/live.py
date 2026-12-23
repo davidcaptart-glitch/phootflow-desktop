@@ -8,29 +8,32 @@
 """
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 
 from render3d import scene as SC
 
 from . import mesh as M
-from .scene import ROUGHNESS, cut
+from .scene import ROUGHNESS, cut, dressed
 
 
 class _Piece:
     """Una parte ya preparada: sus primitivas y de qué puntos y triángulos de la malla sale cada una."""
 
     def __init__(self, model, p: dict, m: dict):
-        self.m, self.rev = m, m["rev"]
+        self.m, self.rev, self.col = m, m["rev"], m.get("col_rev", 0)
         nrm = m["shape"].nrm if m.get("shape") is not None else M.normals(m["pos"], m["tri"])
-        uv, (sha, _box) = model.uv(p["id"]), model.paint(p["id"])
-        plain, drawn = p["id"] + "-color", p["id"] + "-dibujo"
-        self.mats = {plain: SC.material(name=p["name"], color=p["color"], roughness=ROUGHNESS)}
-        self.tex = {}
-        sides = [(None, plain)]
-        if sha is not None:
-            self.tex[sha] = {"name": p["name"], "mime": "image/png", "data": model.textures[sha], "wrap": "clamp"}
+        uv, plain, drawn = model.uv(p["id"]), p["id"] + "-color", p["id"] + "-dibujo"
+        m, sides, png = dressed(model, p)
+        self.mats, self.tex = {}, {}
+        if any(on for _side, on in sides):
+            sha = model.paint(p["id"])[0] if png is model.textures.get(model.paint(p["id"])[0]) else hashlib.sha256(png).hexdigest()
+            self.tex[sha] = {"name": p["name"], "mime": "image/png", "data": png, "wrap": "clamp"}
             self.mats[drawn] = SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": sha})
-            sides = [(None, drawn)] if p["back_paint"] == "drawing" or not (m["side"] == 1).any() else [(0, drawn), (1, plain)]
+        if not all(on for _side, on in sides):
+            self.mats[plain] = SC.material(name=p["name"], color=p["color"], roughness=ROUGHNESS)
+        sides = [(side, drawn if on else plain) for side, on in sides]
         self.prims, self.ids, self.faces, self.at_point, self.at_face, self.many = [], [], [], [], [], m.get("uvc") is not None
         for side, mat in sides:
             f, ids, t, uv_ = cut(m, uv, side)
@@ -56,7 +59,7 @@ class Live:
             m = model.mesh(p["id"])
             key = p["color"], p["paint"], p["back_paint"], p["tex"], str(p["mirror"]), p["name"]
             old = self.kept.get(p["id"])
-            if old is None or old[0] != key or old[1].m is not m or old[1].rev != m["rev"]:
+            if old is None or old[0] != key or old[1].m is not m or old[1].rev != m["rev"] or old[1].col != m.get("col_rev", 0):
                 old = key, _Piece(model, p, m)
             now[p["id"]] = old
             if not p["visible"]:

@@ -172,7 +172,7 @@ def _outwards(m: dict) -> dict:
 
 def _take(m: dict, f: np.ndarray) -> dict:
     ids, t = np.unique(m["tri"][f], return_inverse=True)
-    return {**{k: m[k][ids] for k in ("pos", "rest", "mask")}, **{k: m[k][f] for k in ("side", "uvc") if k in m}, "tri": t.reshape(-1, 3)}
+    return {**{k: m[k][ids] for k in ("pos", "rest", "mask", "col") if k in m}, **{k: m[k][f] for k in ("side", "uvc") if k in m}, "tri": t.reshape(-1, 3)}
 
 
 def _join(ms: list[dict]) -> dict:
@@ -291,9 +291,9 @@ def _paint(mats: list, of: np.ndarray, uvc: np.ndarray, textures: dict, notes: l
     return main, _png(page), uvc
 
 
-def _shelves(sizes: list) -> tuple[list, int, int]:
+def _shelves(sizes: list, pad: int = PAD) -> tuple[list, int, int]:
     """Dónde va cada imagen (alto, ancho) en una página, en filas de más alta a más baja."""
-    s = [(a + 2 * PAD, b + 2 * PAD) for a, b in sizes]
+    s = [(a + 2 * pad, b + 2 * pad) for a, b in sizes]
     wide = max(max(b for _a, b in s), int(math.sqrt(sum(a * b for a, b in s))))
     out, x, y, row = [None] * len(s), 0, 0, 0
     for i in sorted(range(len(s)), key=lambda i: -s[i][0]):
