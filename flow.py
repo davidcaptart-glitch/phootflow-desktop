@@ -3253,6 +3253,8 @@ class FlowView(QWidget):
                   [self.lib_list.item(n).data(Qt.UserRole) for n in range(self.lib_list.count())]
             recs = [self.lib.assets[i] for i in ids if i in self.lib.assets]
             items = SH.gallery_items(recs, self.cfg_dir)
+            if SH.blocked(recs, self.cfg_dir):          # LIBRARY no deja publicarlas: cuáles y por qué
+                QMessageBox.information(self, "Flow", SH.blocked_text(SH.blocked(recs, self.cfg_dir)))
             if SH.omitted(recs, self.cfg_dir):          # referencias «Solo referencia»: se avisa y no entran
                 import references_ui as RU
                 if not RU.share_notice(self, SH.omitted(recs, self.cfg_dir)):
@@ -3344,6 +3346,7 @@ class FlowView(QWidget):
             QMessageBox.information(self, "Flow", f"«{work['name']}» en Drive: {st['uploaded']} subidos, "
                                     f"{st['updated']} actualizados, {st['unchanged']} sin cambios"
                                     + (f", {st['removed']} a la papelera de Drive" if st["removed"] else "")
+                                    + (".\n\n" + SH.blocked_text(st["blocked"]) if st.get("blocked") else "")
                                     + ".\n\nEl enlace está copiado: envíaselo al cliente. Puede ver sin cuenta; "
                                       "para comentar necesita iniciar sesión con Google.")
             self.copy_share_link()
@@ -3455,6 +3458,8 @@ class FlowView(QWidget):
                 if i.data(Qt.UserRole) in self.lib.assets]
         have = {it["key"] for it in s["items"]}
         new = [it for it in SH.gallery_items(recs, self.cfg_dir) if it["key"] not in have]
+        if SH.blocked(recs, self.cfg_dir):
+            QMessageBox.information(self, "Flow", SH.blocked_text(SH.blocked(recs, self.cfg_dir)))
         if SH.omitted(recs, self.cfg_dir):
             import references_ui as RU
             RU.share_notice(self, SH.omitted(recs, self.cfg_dir))

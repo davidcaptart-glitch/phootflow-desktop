@@ -80,9 +80,13 @@ def delete_share(doc: dict, sid: str) -> None:
     doc["shares"] = [s for s in shares(doc) if s["id"] != sid]
 
 
+cfg_dir: str | None = None          # carpeta de datos al publicar (None = la de siempre); las pruebas la cambian
+
+
 def gallery_items(records: list[dict], cfg_dir: str | None = None) -> list[dict]:
     """Fotos de la biblioteca (registros de `flow_assets`) → elementos de una galería. Las referencias «Solo
-    referencia» (`references/`) nunca entran: `omitted(records)` dice cuántas se quedaron fuera."""
+    referencia» (`references/`) nunca entran: `omitted(records)` dice cuántas se quedaron fuera. Tampoco lo que
+    LIBRARY no deja publicar (`Catalog.privacy`, «no compartir»): `blocked(records)` dice cuáles y por qué."""
     from references import model as RM
     known = RM.ref_only_paths(cfg_dir or _cfg_default())
     out, seen = [], set()
@@ -93,7 +97,42 @@ def gallery_items(records: list[dict], cfg_dir: str | None = None) -> list[dict]
             continue
         seen.add(r["id"])
         out.append({"key": r["id"], "name": _jpg_name(r.get("name") or r["id"]), "src": r["path"]})
-    return out
+    bad = {n for n, _w in _private(out, cfg_dir)}
+    return [it for it in out if it["name"] not in bad]
+
+
+def _private(items: list[dict], cfg: str | None = None) -> list[tuple[str, str]]:
+    """(nombre, motivo) de los elementos de galería que LIBRARY no deja sacar del equipo. La regla es la de
+    «Compartir…» de los módulos (`collab.transport.module_share.plan`): la misma para todos."""
+    from collab.transport import module_share as MS
+    probe = [MS.Item(path=it["src"], name=it["name"], source=it["src"]) for it in items
+             if it.get("src") and os.path.isfile(it["src"])]
+    if not probe:
+        return []
+    try:
+        p = MS.plan(cfg or cfg_dir or _cfg_default(), probe)
+    except Exception:  # noqa: BLE001 - sin LIBRARY no se sabe nada más: lo de siempre
+        return []
+    return [(n, w) for n, w in p["out"] if "Solo referencia" not in w]
+
+
+def blocked(records: list[dict], cfg_dir: str | None = None) -> list[tuple[str, str]]:
+    """Qué fotos no entran en la galería por privacidad, y por qué (para el aviso)."""
+    from references import model as RM
+    known = RM.ref_only_paths(cfg_dir or _cfg_default())
+    items = [{"key": r["id"], "name": _jpg_name(r.get("name") or r["id"]), "src": r["path"]} for r in records
+             if r.get("kind") in ("photo", "image") and r.get("path") and not RM.is_ref_only(r["path"], "", known)]
+    return _private(items, cfg_dir)
+
+
+def blocked_text(out: list[tuple[str, str]]) -> str:
+    if not out:
+        return ""
+    head = ("1 foto no entra" if len(out) == 1 else f"{len(out)} fotos no entran") + " en la galería por privacidad:"
+    lines = [f"· {n}: {w}" for n, w in out[:12]]
+    if len(out) > 12:
+        lines.append(f"· y {len(out) - 12} más")
+    return "\n".join([head, *lines])
 
 
 def omitted(records: list[dict], cfg_dir: str | None = None) -> int:
@@ -148,10 +187,20 @@ def publish(drive, s: dict, items: list[dict], render, parent: str = "root", pro
     `render(item)` devuelve la ruta del JPG que se sube. Devuelve el recuento de lo hecho."""
     if not items:
         raise ValueError("No hay nada que compartir")
+    out = _private([it for it in items if it.get("src")], cfg_dir)   # se vuelve a mirar al subir: pudo cambiar
+    if out:
+        gone = {n for n, _w in out}
+        items = [it for it in items if it["name"] not in gone]       # una ya subida se quita del enlace (abajo)
+        if not items:
+            for it in [x for x in s.get("items", []) if x["name"] in gone and x.get("file_id")]:
+                drive.trash(it["file_id"])                           # lo ya subido no se queda en el enlace
+                s["comments"].pop(it["file_id"], None)
+                s["items"].remove(it)
+            raise ValueError("No queda nada que compartir:\n" + blocked_text(out))
     if not s.get("folder_id"):
         s["folder_id"] = drive.ensure_folder(s["name"], parent)
     old = {it["key"]: it for it in s["items"]}
-    stats = {"uploaded": 0, "updated": 0, "unchanged": 0, "removed": 0}
+    stats = {"uploaded": 0, "updated": 0, "unchanged": 0, "removed": 0, "blocked": out}
     new_items = []
     for n, it in enumerate(items):
         if progress:
