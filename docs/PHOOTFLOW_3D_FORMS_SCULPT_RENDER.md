@@ -847,7 +847,75 @@ De los botones «seguros», estos llevan un matiz:
 | Medir, Imán | De punto a punto y a vértices y centros; aristas y cotas exactas llegan con FORMS |
 | Rayos X (visor) | No está hecho; es pequeño y entra en la v1 |
 | Perfil | La lámina dice «desde la derecha», pero a la derecha del alzado europeo va la vista **desde la izquierda**. Por confirmar con diseño |
-| Modelos de FORMS y SCULPT | No existen aún: la v1 trae prendas de FASHION, vehículos de SIGNAGE, GLB y OBJ |
+| Modelos de FORMS y SCULPT | **Hecho** (23/12/2026): entran enlazados, como las prendas y los vehículos |
+
+#### El ensayo de D-231 (23/12/2026)
+
+`tests/test_render_d231.py`: una prenda de FASHION, un vehículo de SIGNAGE, una pieza de FORMS y una figura de SCULPT nacida de un dibujo de
+VECTOR, en una escena. Se cambian las cuatro: RENDER avisa de las cuatro, nada entra solo, y al actualizar conservan su sitio y su tamaño.
+Salen la imagen y el vídeo, y la escena se vuelve a abrir igual. Unos 45 s con la prenda simulada por primera vez, en borrador.
+
+**D-231 no está cumplida.** Lo que falta, ninguno de RENDER:
+
+| Paso de D-231 | Hoy |
+|---|---|
+| Personaje de VECTOR → SCULPT | Funciona. Si cambia el dibujo, SCULPT lo trae con «Poner al día», pero no avisa por su cuenta |
+| Camiseta de FASHION **puesta** en el personaje | **No.** FASHION solo viste sus propios cuerpos por talla. Depende del cuerpo común (D-207) |
+| Tatuaje de VECTOR **sobre** el personaje | **No.** Nada proyecta un dibujo sobre una malla ya hecha. Solo entra si va dibujado en la capa del personaje |
+| Enlace SCULPT → RENDER | Con «Traer una figura de SCULPT…», completo. El botón «Enviar a RENDER» de SCULPT aún manda un GLB: avisa solo si se vuelve a enviar |
+| Animación | No existe: el vídeo es el giro o el paso entre cámaras |
+
+### 6.17 La calidad «Final»: qué haría falta para compararla (D-186)
+
+Solo estudio, 23/12/2026. **No se ha descargado ni instalado nada.** [B] = leído en un buscador: las webs de Blender rechazan la lectura automática y hay
+que confirmarlo allí a mano antes de decidir.
+
+**Qué daría.** Luz que rebota, reflejos de unos objetos en otros, refracción (cristal y gemas) y cáusticas: lo que `render3d` no hace. Para
+prendas, vehículos y producto mate, la diferencia será pequeña; para joyería, cristal e interiores, grande. Con eso se elige la escena de prueba.
+
+| | Blender del usuario | LuxCore incluido |
+|---|---|---|
+| Licencia | GPL. No va dentro ni se descarga desde PhootFlow; las imágenes son del usuario (§3.5) ⚖ | Apache-2.0: puede ir dentro |
+| Tamaño | Descarga ≈ 290–370 MB; instalado ≈ 770 MB (4.5 LTS) [B: [PortableApps](https://portableapps.com/apps/graphics_pictures/blender-portable-lts), [Softpedia](https://www.softpedia.com/get/Multimedia/Graphic/Graphic-Editors/Blender.shtml)] | 82,6 MB |
+| En la RX 6800 | Por HIP, con ojo al controlador (abajo); si no, por procesador | **Cierra el proceso** (§9.0) |
+| Quién lo mantiene | El usuario, con su versión | Nosotros |
+
+**El riesgo es el controlador de AMD.** El 26.5.1 (mayo de 2026) rompió Cycles porque AMD pasó a ROCm 7, y Blender lo arregla en la 5.2
+[B: [TechPowerUp](https://www.techpowerup.com/348925/amd-radeon-gpu-drivers-26-5-1-break-blender-cycles-path-tracing-engine),
+[OC3D](https://overclock3d.net/news/software/amd-radeon-26-5-1-driver-breaks-blender-cycles-fix-incoming/)]. Este PC lleva uno de noviembre de 2024:
+con él, lo prudente es probar una 4.5 LTS; con la 5.2 puede hacer falta actualizarlo, y eso también toca a LuxCore. No está comprobado. Consecuencia
+para el producto: **PhootFlow tiene que probar la tarjeta con una imagen pequeña y, si falla, pasar al procesador y decirlo.**
+
+**Cómo se conectaría**
+
+1. **Buscarlo:** la ruta que elija el usuario en Ajustes, o la instalación de siempre. Se pregunta su versión y se comprueba que es una admitida.
+2. **Llevarle la escena:** una carpeta del trabajo con `escena.glb` (ya lo escribe `scene_glb`) y `toma.json` (cámara, zona, luces de área, exposición,
+   muestras). El GLB no sabe de luces de área, punto de tela, color de dentro ni foto 360°: van en el JSON.
+3. **Lanzarlo** en proceso aparte: sin ventana (`--background`), sin ejecutar guiones de archivos (`--disable-autoexec`), con `--python guion.py`,
+   `--python-exit-code` para saber si ha fallado y, tras `--`, `--cycles-device HIP` o `CPU`
+   [B: [manual 5.2](https://docs.blender.org/manual/en/5.2/advanced/command_line/arguments.html)]. Límite de tiempo, progreso y cancelar con sus hijos (§6.6).
+4. **Recoger la imagen sin tono** (EXR lineal) y pasarla por el nuestro: así la vista y la final tienen el mismo color. Hace falta leer EXR.
+5. **En la cola de siempre**: un tercer valor de calidad, «Final». Sin Blender, el botón dice qué falta; nunca lo instala.
+
+El guion de dentro de Blender usa su API de Python: **se publica aparte, con GPL**, y solo recibe el GLB y el JSON. Es lo que hay que preguntar en
+la consulta legal ya decidida (3D-16) ⚖.
+
+**La comparación.** Tres escenas ya hechas por nosotros: el ensayo de D-231, un anillo con piedra tallada y un frasco de cristal; 1600 × 2000 px; misma
+cámara, luces y materiales. Se mira a ciegas (A, B, C) y se anota:
+
+| Qué | Vale si |
+|---|---|
+| Encuadre | Contornos a ≤ 2 px de la vista |
+| Color | Carta de grises con ΔE ≤ 2 |
+| Tiempo | ≤ 2 min por imagen en la RX 6800; si va por procesador, ≤ 15 min y se dice antes |
+| Ruido | No se ve a tamaño completo, con el limpiador de ruido puesto |
+| Cancelar | < 2 s y sin procesos sueltos |
+| **Lo que decide** | David ve la diferencia en el anillo o el cristal y le compensa pedir al usuario que instale otro programa |
+
+**Hace falta de David:** permiso para instalar Blender en su PC solo para la prueba (≈ 350 MB) y, si la tarjeta no va, para actualizar el controlador. Trabajo
+por delante: la prueba, un guion suelto sin tocar PhootFlow; integrarlo de verdad (luces, telas, EXR, cola, versiones) es bastante más y solo si gana.
+
+**Recomendación:** hacer solo la prueba. Mientras tanto, que RENDER siga sin enseñar «Final».
 
 ---
 
