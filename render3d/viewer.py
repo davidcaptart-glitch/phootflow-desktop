@@ -15,10 +15,11 @@ historial. El asa, las medidas y el cubo de orientación se pintan encima (`rend
 """
 from __future__ import annotations
 
+import atexit
 import math
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
@@ -35,6 +36,17 @@ from render3d.views import VIEWS, ViewLayout
 
 EMPTY = (np.full(3, -100.0), np.full(3, 100.0))       # sin nada en la escena se encuadran 20 cm
 DRAG = 4                                              # px antes de que un clic pase a ser arrastre
+
+
+def _tidy_exit() -> None:
+    """Al salir, lo que quedó por borrar (`deleteLater`) se borra con la QApplication aún en pie. Un visor 3D que siguiera vivo
+    después aborta el proceso: Qt guarda por hilo lo que usa `QPainter` sobre OpenGL y, para soltarlo con su contexto aún vivo,
+    crea una superficie cuando ya no hay aplicación («QPixmap: Must construct a QGuiApplication…», 0xC0000409)."""
+    if QCoreApplication.instance() is not None:
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+atexit.register(_tidy_exit)              # va al revés: antes que la salida de PySide6, ya importado, que destruye la aplicación
 
 
 class SceneViewer(QOpenGLWidget):
