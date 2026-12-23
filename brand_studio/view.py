@@ -12,8 +12,8 @@ Secciones de la fase 1 (docs/brand_studio_arquitectura.md §11):
   dicho), referencias tipo Pantone solo escritas a mano, tintes, usos y restricciones.
 - Tipografía: familias con papel, pesos y licencia; jerarquía (título, subtítulo, texto, pie…) con muestra.
 - Recursos: los archivos de la marca por referencia, con categoría, soporte, estado, versión, idioma y campaña.
-- Manual, Aplicaciones, Coherencia y Portal (paquete de marca y enlace de Drive de solo lectura). Mockups se ve en
-  la navegación con candado.
+- Manual, Aplicaciones, Mockups (la marca sobre cosas de verdad con RENDER, `mockups_ui`), Coherencia y Portal
+  (paquete de marca y enlace de Drive de solo lectura).
 - Familias: una submarca hereda de su madre lo que se marque en Identidad (`brand_core.family`).
 """
 from __future__ import annotations
@@ -56,7 +56,7 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
 SECTIONS = (("panel", "info", "Panel"), ("identity", "star", "Identidad"), ("logos", "vector", "Logotipos"),
             ("colors", "palette", "Color"), ("type", "text", "Tipografía"), ("assets", "folder", "Recursos"),
             ("guidelines", "flow", "Manual de marca"), ("applications", "graphics", "Aplicaciones"),
-            ("consistency", "check", "Coherencia"), ("portal", "cloud", "Portal"))
+            ("mockups", "image", "Mockups"), ("consistency", "check", "Coherencia"), ("portal", "cloud", "Portal"))
 SECTION_KEYS = tuple(k for k, _i, _t in SECTIONS)
 MANUAL_STATUS = {"draft": "Borrador", "in_review": "En revisión", "approved": "Aprobado", "published": "Publicado",
                  "archived": "Archivado"}
@@ -175,11 +175,11 @@ class BrandStudioView(QWidget):
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self._topbar()
         builders = (self._dash_page, self._identity_page, self._logos_page, self._color_page, self._type_page,
-                    self._assets_page, self._manual_page, self._apps_page, self._check_page,
+                    self._assets_page, self._manual_page, self._apps_page, self._mockups_page, self._check_page,
                     self._portal_page)
         for (key, icon, title), build in zip(SECTIONS, builders):
             self.frame.add_page(key, title, icon, build())
-        self.frame.add_planned()             # mockups: del catálogo, con candado
+        self.frame.add_planned()             # lo que el catálogo aún tenga planificado, con candado
         self.designer = DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.frame.add_hidden("designer", self.designer)
@@ -314,6 +314,10 @@ class BrandStudioView(QWidget):
             self.close_designer(go=False)
         if key == "panel":
             self._fill_dash()
+        elif key == "mockups":
+            if self._dirty:
+                self.save_now()
+            self.mockups.set_brand(self.b)
 
     def _changed(self, label: str, key: str | None = None, refresh: bool = False) -> None:
         if self.b is None or self._loading:
@@ -1917,6 +1921,12 @@ class BrandStudioView(QWidget):
         self._fill_manuals()
 
     # ------------------------------------------------------------------ Aplicaciones (fase 3)
+    def _mockups_page(self) -> QWidget:
+        """Mockups (D-326): la marca sobre cosas de verdad, con RENDER (`brand_studio.mockups_ui`)."""
+        from brand_studio import mockups_ui as MKU
+        self.mockups = MKU.MockupsSection(self.cfg, self)
+        return self.mockups
+
     def _apps_page(self) -> QWidget:
         sc, v = _page("Aplicaciones de marca", "Papelería, redes e impresión como diseños de Graphics con los colores, "
                                               "las fuentes, el logotipo y los datos de la marca. Se editan en Graphics "

@@ -321,9 +321,10 @@ class TestView(Tmp):
         self.assertIsInstance(f, VK.WorkspaceFrame)
         self.assertEqual(f.keys()[:7], ["panel", "identity", "logos", "colors", "type", "assets", "guidelines"])
         planned = [w for w, _n, s in R.get("brand").workflows if s == "planned"]
-        self.assertTrue(planned)
         self.assertTrue(all(f.is_locked(k) for k in planned))
         self.assertNotIn("guidelines", planned)
+        self.assertNotIn("mockups", planned)          # D-326: ya es una sección
+        self.assertIn("mockups", f.keys())
         self.assertIsInstance(self.v.designer, VK.BorrowBand)
         self.assertEqual(self.v.name.objectName(), "wsTitle")
         b = BS.create(self.cfg, "Kit")
@@ -332,8 +333,9 @@ class TestView(Tmp):
         self.assertEqual(f.current(), "panel")
         f.go("colors")
         self.assertEqual(f.current(), "colors")
-        f.go(planned[0])                          # con candado: no se entra
-        self.assertEqual(f.current(), "colors")
+        for k in planned:                         # con candado: no se entra
+            f.go(k)
+            self.assertEqual(f.current(), "colors")
 
     def test_no_own_styles(self):
         import re
