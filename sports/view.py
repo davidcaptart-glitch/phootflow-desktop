@@ -903,7 +903,7 @@ class SportsView(QWidget):
         was = self.doc["privacy"]["face_recognition"]
         SM.update(self.doc, "athletes", iid, consent=dlg.values()["consent"])
         if was and not self.doc["privacy"]["face_recognition"]:
-            self._info("El reconocimiento de caras se ha apagado: ya no lo han aceptado todos los deportistas.")
+            self._info("El reconocimiento de caras se ha apagado: nadie tiene ya la autorización de caras vigente.")
         self._changed("Consentimiento")
         self._refresh_all(select={"athletes": iid, "consent": iid})
 
@@ -1382,8 +1382,8 @@ class SportsView(QWidget):
             self.log_list.clear()
             return
         ok, missing = SM.can_enable_faces(d)
-        self.pr_state.setText("" if ok else f"Para encenderlo faltan {len(missing)} deportista(s) por aceptarlo."
-                              if d["athletes"] else "Aún no hay deportistas.")
+        self.pr_state.setText("" if ok else "Para encenderlo hace falta al menos un deportista con su autorización "
+                              "de caras vigente." if d["athletes"] else "Aún no hay deportistas.")
         self.log_list.clear()
         for x in reversed(d["log"][-300:]):
             self.log_list.addItem(time.strftime("%d/%m/%Y %H:%M", time.localtime(x["t"])) +

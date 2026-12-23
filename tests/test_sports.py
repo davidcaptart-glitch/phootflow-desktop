@@ -106,22 +106,43 @@ class Modelo(Tmp):
         self.assertEqual([x["action"] for x in d["log"]], ["consentimiento", "consentimiento"])
         self.assertIn("imagen sí", d["log"][0]["detail"])
 
-    def test_caras_solo_con_el_si_de_todos(self):
+    def test_caras_persona_por_persona(self):
+        """D-315: autorización por persona; la de la regla antigua (consent.faces) no vale sola."""
         d = self.club()
+        season = d["seasons"][0]
+        season["end"] = ""                                      # que la prueba no caduque con el calendario
         with self.assertRaises(ValueError):
             SM.set_face_recognition(d, True)                    # sin deportistas
         a = SM.add(d, "athletes", name="Ana")
-        b = SM.add(d, "athletes", name="Leo", minor=True)
-        SM.update(d, "athletes", a["id"], consent={"faces": True})
-        SM.update(d, "athletes", b["id"], consent={"faces": True})
-        self.assertFalse(SM.can_enable_faces(d)[0])             # el menor no tiene firma
-        SM.update(d, "athletes", b["id"], consent={"by": "Tutor"})
+        b = SM.add(d, "athletes", name="Leo", minor=True, guardian="Marta")
+        SM.update(d, "athletes", a["id"], consent={"faces": True, "by": "Ana"})   # el sí antiguo
+        self.assertEqual(SM.face_auth_ok(d, a)[0], False)
+        self.assertFalse(SM.can_enable_faces(d)[0])
+        SM.update(d, "athletes", a["id"], face_auth={"granted": True})          # ni a mano por update
+        self.assertFalse(a["face_auth"]["granted"])
+        with self.assertRaises(ValueError):
+            SM.grant_faces(d, b["id"], "Leo", "2026-12-01")      # un menor no firma por sí mismo
+        with self.assertRaises(ValueError):
+            SM.grant_faces(d, a["id"], "Ana", "2026-12-01", text="otro")
+        SM.grant_faces(d, b["id"], "Marta (madre)", "2026-12-01")
+        self.assertEqual(SM.face_auth_ok(d, b), (True, ""))
+        self.assertFalse(SM.face_auth_ok(d, a)[0])
+        ok, missing = SM.can_enable_faces(d)
+        self.assertEqual((ok, missing), (True, [a]))            # basta con uno: no todo el club
         SM.set_face_recognition(d, True)
         self.assertTrue(d["privacy"]["face_recognition"])
-        SM.update(d, "athletes", a["id"], consent={"faces": False})   # alguien retira el sí
-        self.assertFalse(d["privacy"]["face_recognition"])
+        b2 = dict(b, face_auth=dict(b["face_auth"], text="caras-0"))
+        self.assertIn("otro texto", SM.face_auth_ok(d, b2)[1])  # texto cambiado: se vuelve a pedir
+        season["end"] = "2027-08-31"
+        self.assertIn("acabado", SM.face_auth_ok(d, b, dt.date(2027, 9, 2))[1])
+        self.assertTrue(SM.face_auth_ok(d, b, dt.date(2027, 8, 31))[0])
+        season["end"] = ""
+        SM.revoke_faces(d, b["id"])
+        self.assertIn("Retiró", SM.face_auth_ok(d, b)[1])
+        self.assertFalse(d["privacy"]["face_recognition"])      # nadie la tiene ya: se apaga
         d["privacy"]["face_recognition"] = True
         self.assertFalse(SM.normalize(d)["privacy"]["face_recognition"])   # tampoco a mano en el archivo
+        self.assertNotIn("Marta", " ".join(x["detail"] for x in d["log"] if "retirada" in x["detail"]))
 
     def test_sesiones_una_carpeta_un_evento(self):
         d = self.club()
@@ -284,10 +305,10 @@ class Vista(Tmp):
         os.makedirs(folder)
         v.link_session(folder, who="David")
         self.assertEqual(v.t_sess.rowCount(), 1)
-        # caras: no se encienden sin el sí de todos
+        # caras: no se encienden sin nadie con la autorización vigente
         v.c_faces.setChecked(True)
         self.assertFalse(v.doc["privacy"]["face_recognition"])
-        self.assertIn("aceptado todos", self.msgs[-1])
+        self.assertIn("autorización de caras", self.msgs[-1])
         # temporada nueva: lo de la anterior no se ve
         SM.add(v.doc, "seasons", name="2027/28")
         v._refresh_all()

@@ -4272,7 +4272,7 @@ def selftest() -> int:
         spv.link_session(d, who="")
         assert spv.t_sess.rowCount() == 1 and int(spv.t_sess.item(0, 2).text()) >= 1
         spv.c_faces.setChecked(True)
-        assert not spv.doc["privacy"]["face_recognition"] and "aceptado todos" in smsgs[-1]
+        assert not spv.doc["privacy"]["face_recognition"] and "autorización de caras" in smsgs[-1]
         for i in range(spv.nav.count()):
             spv.nav.setCurrentRow(i)
         spv.save_now()
