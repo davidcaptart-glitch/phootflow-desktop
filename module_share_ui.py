@@ -222,6 +222,10 @@ def share(view, module: str, cfg: str, parent=None, on_done=None) -> dict | None
         if c < 0:
             return None
         if opts[c] == tr("También el archivo 3D…"):
+            import free_export as FE
+            import free_export_ui as FEU
+            if FEU.deny(parent, module, FE.VECTOR, tr("Compartir el archivo 3D")):    # versión gratuita (D-281)
+                return None
             if _ask(parent, tr("El archivo 3D sale sin protección"), MS.EDITABLE_WARN,
                     [tr("Compartirlo igualmente")]) != 0:
                 return None

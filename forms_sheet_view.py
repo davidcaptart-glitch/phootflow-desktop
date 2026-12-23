@@ -923,6 +923,10 @@ class SheetDesk(QObject):
         return bool(self.v.shell.open_in("vector", path, "forms", True))
 
     def save_dxf(self) -> str:
+        import free_export as FE
+        import free_export_ui as FEU
+        if FEU.deny(self.v, "forms", FE.PRINT, tr("El desplegado en DXF")):     # versión gratuita (D-281)
+            return ""
         if not self._ready() or not self.fix.warn_out():
             return ""
         path = self.v._save_path(tr("Guardar el desplegado"), self._name() + ".dxf", "DXF (*.dxf)")

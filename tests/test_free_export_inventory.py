@@ -34,7 +34,7 @@ def uses_free(key: str) -> bool:
 OWN = "no exporta: guarda o importa lo propio, elige una carpeta de trabajo o copia dentro de PhootFlow"
 ENGINE = "motor: lo aplica quien lo llama o la pieza común"
 SPACE = "espacio: cerrado en la versión gratuita (piden el derecho del entorno)"
-THREE_D = "módulo 3D: sin cambios hasta que David decida (free_export no limita FORMS, SCULPT ni RENDER)"
+THREE_D = "módulo 3D (D-281): pide la ruta para una exportación que ya pregunta a la gratuita, o lo propio"
 REPORT = "informe de comentarios de una revisión, no la obra"
 NOT_EXPORT = "no es una salida de archivos (mensajes del encargo o del servidor de herramientas)"
 PENDING_AI = "PENDIENTE: herramientas de la IA (ai_system/, de otra sesión): pedido que preguntan a free_export"
@@ -93,9 +93,8 @@ INVENTORY = {
     "flow_actions.py::handlers": ENGINE + ": flow_extras.export_epub lo niega en gratuita",
     "flow_render.py::export_raster": ENGINE,
     "flow_story_ui.py::_save": REPORT,
-    "forms_sheet_view.py::send_vector": THREE_D,
+    "forms_sheet_view.py::send_vector": OWN + " (el desplegado como dibujo de VECTOR, que exporta con sus reglas)",
     "forms_view.py::_save_path": THREE_D,
-    "forms_view.py::export_dialog": THREE_D,
     "graphics.py::open_session_designer": OWN,
     "graphics_dialogs.py::save_vector": ENGINE + ": solo desde Exportar › «Vectorizado para imprenta», negado en "
                                                  "gratuita",
@@ -123,10 +122,9 @@ INVENTORY = {
     "proposals_ui.py::_run_publish": ENGINE + ": proposal_render.render aplica FE.finish",
     "proposals_ui.py::work": ENGINE + ": proposal_render.render aplica FE.finish",
     "realestate/view.py::link_session": SPACE,
-    "render3d/queue.py::_motion": THREE_D,
+    "render3d/queue.py::_motion": ENGINE + ": la cola de RENDER apunta cada resultado con note_exports (FE.finish)",
     "render_view.py::_save_path": THREE_D,
     "sculpt_view.py::_save_path": THREE_D,
-    "sculpt_view.py::export_dialog": THREE_D,
     "shell_panes.py::_ask_folder": ENGINE + ": «Exportar lo que ves» = export_visible.plan/run (fmt_blocked, "
                                             "note_exports)",
     "shell_welcome_host.py::profile": OWN,
@@ -148,6 +146,7 @@ INVENTORY = {
     "vector_canvas.py::copy_selection": OWN + " (copiar al portapapeles)",
     "vector_hooks.py::_ask_path": ENGINE + ": lo pide export_eps_dialog, negado en gratuita",
     "vector_technical_dxf_ui.py::_ask_save": ENGINE + ": lo pide save_dialog, negado en gratuita",
+    "visor/client.py::call": NOT_EXPORT + " (Visor: mensaje a su proceso de lectura)",
     "workspace_context_ui.py::export": OWN + " (perfil de trabajo .pfperfil)",
 }
 
@@ -173,7 +172,8 @@ class InventoryTest(unittest.TestCase):
                   "flow.py::_render_share", "flow_panels_ui.py::export", "flow_extras.py::export_epub",
                   "engine.py::save_sizes", "edits_engine.py::export_for_events", "export_visible.py::run",
                   "collab/transport/module_share.py::publish", "collab/proposal_render.py::render",
-                  "vectorize_ui.py::_common"):
+                  "vectorize_ui.py::_common", "forms_view.py::export_dialog", "forms_sheet_view.py::save_dxf",
+                  "sculpt_view.py::export_dialog", "render_view.py::render", "render3d/queue.py::_note"):
             self.assertTrue(uses_free(k), k)
 
 

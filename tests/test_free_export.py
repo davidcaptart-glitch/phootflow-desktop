@@ -58,10 +58,19 @@ class Decide(Base):
         from workspaces import gate as WG
         self.assertTrue(WG.env_access("fashion", e).ok)
 
-    def test_3d_untouched(self):
-        e = ent_of("PF-PHO")
+    def test_3d_open_free_unless_their_grant(self):
+        """D-281: FORMS, SCULPT y RENDER se abren siempre; con `uso`, en gratuita salvo con su derecho."""
+        e = ent_of("PF-ALL")
         for env in D.FREE_ENVIRONMENTS:
-            self.assertEqual(e.mode(env), "completo")
+            self.assertTrue(e.can_enter(env))
+            self.assertEqual(e.mode(env), "gratuita")
+        for old in (EN.Entitlements(None), ent_of("PF-ALL", uso=False)):            # las licencias de hoy: igual
+            self.assertEqual({old.mode(x) for x in D.FREE_ENVIRONMENTS}, {"completo"})
+        founder = EN.Entitlements({**e.grants, D.env_grant("forms"): None}, e.productos, e.uso)
+        self.assertEqual(founder.mode("forms"), "completo")
+        self.assertEqual(founder.mode("sculpt"), "gratuita")
+        self.use(e)
+        self.assertIn("3D DESIGN", FE.notice("forms"))
 
     def test_spaces_stay_closed_in_free(self):
         from workspaces import registry as R

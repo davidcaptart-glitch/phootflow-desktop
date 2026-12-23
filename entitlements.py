@@ -45,8 +45,17 @@ class Entitlements:
     # ---- versión gratuita: el único sitio que decide (los módulos preguntan a `free_export`)
     def mode(self, env: str, ahora: float | None = None) -> str:
         """«completo» (como hoy) o «gratuita» (se abre y exporta con límites). Sin `uso` en el token, siempre
-        «completo». Los 3D (FREE_ENVIRONMENTS) no salen en `uso`: siguen como hoy hasta que David decida."""
-        if self.uso is None or env not in D.ENVIRONMENTS or self.allowed(D.env_grant(env), ahora):
+        «completo».
+
+        FORMS, SCULPT y RENDER (D-281): se abren siempre y, con un token con `uso`, van en gratuita salvo que la
+        licencia traiga su derecho `environment.<forms|sculpt|render>.access` (propuesto para la composición de
+        founder y de 3D Design; aún no está en el catálogo ni en el servidor). Por eso hoy no cambia nada en las
+        licencias sin `uso` (las de David y los founders), y una con `uso` los tiene en gratuita."""
+        if self.uso is None or self.allowed(D.env_grant(env), ahora):
+            return "completo"
+        if env in D.FREE_ENVIRONMENTS:
+            return "gratuita"
+        if env not in D.ENVIRONMENTS:
             return "completo"
         return "gratuita" if (self.uso.get("entornos") or {}).get(env) == "gratuita" else "completo"
 

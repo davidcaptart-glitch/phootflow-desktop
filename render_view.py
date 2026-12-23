@@ -998,6 +998,9 @@ class RenderView(QWidget):
         if why:
             self.ui.say(why)
             return False
+        import free_export_ui as FEU
+        if not FEU.ask(self, "render"):    # versión gratuita (D-281): con marca y 2048 px, se dice una vez
+            return False
         o, d, s = self.output, self.renders_dir(), self.shot()
         n = len(self.queue.history(self.doc["id"])) + 1
         name = f"{self.doc['name']} · " + tr("Render ") + str(n)

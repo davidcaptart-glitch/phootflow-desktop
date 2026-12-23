@@ -977,6 +977,10 @@ class FormsView(Desk):
         if self.s.shown is None or not self.s.shown.get("body"):
             self.ui.say(tr("Aún no hay pieza que exportar"))
             return
+        import free_export as FE
+        import free_export_ui as FEU
+        if FEU.deny(self, "forms", FE.PRINT, tr("Exportar para fabricar (STEP, STL, 3MF)")):
+            return                         # versión gratuita (D-281); guardar la pieza sigue igual
         p = self._save_path(tr("Exportar la pieza"), self.s.doc["name"] + ".step", "STEP (*.step);;STL (*.stl);;3MF (*.3mf)")
         if p:
             self.export(p)

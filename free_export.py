@@ -84,6 +84,8 @@ def unlocking(env: str) -> list[str]:
     try:
         import derechos as D
         from workspaces import gate as WG
+        if env in D.FREE_ENVIRONMENTS:                 # D-281: aún no se venden
+            return ["PHOOTFLOW 3D DESIGN, cuando salga a la venta"]
         cat = D.catalog_v1()
         return [cat["productos"][c]["nombre"] for c in WG.products_with(D.env_grant(env), cat)]
     except Exception:  # noqa: BLE001
