@@ -1304,6 +1304,49 @@ un archivo **nuevo**: nunca se guarda encima del original.
 **Recomendación: A**, dentro de la consulta legal ya prevista (3D-16), y **sin frenar C**, que no depende de nadie. De David falta saber
 la versión y el tipo de licencia de su SolidWorks: comercial, de estudiante o Maker cambia lo que se puede hacer.
 
+### 6.19 Chapa y desplegado (D-266)
+
+**Se puede, y con lo que ya hay.** OCCT da las caras y las medidas; el resto es código propio (`forms/occt_sheet.py` lee,
+`forms/sheet.py` abre, `forms/sheet_out.py` saca). No se ha mirado ni copiado FreeCAD SheetMetal (LGPL). Sin dependencias
+nuevas. Motor hecho y probado con piezas propias; **la ventana espera su lámina** y falta probar con una chapa de un taller.
+
+**Cómo.** 1) El espesor: desde cada cara se mide hasta la de enfrente; gana el que más superficie tiene. 2) La piel: desde la
+cara plana más grande se sigue por las aristas suaves, planos y cilindros. 3) Cada pliegue pasa a ser una franja y las
+caras se giran a su sitio. 4) Comprobaciones: el contorno cierra, nada se pisa y el volumen cuadra con esa chapa.
+
+**Alargamiento.** Ancho del pliegue = giro × (radio interior + K × espesor), con K entre 0 y 0,5. También vale el
+descuento que use el taller, o cambiar el radio: las alas se ajustan para que la pieza mida lo mismo por fuera. Regla general o
+distinta en cada pliegue. PhootFlow propone K = 0,44 como punto de partida **orientativo**: depende del material y del útil.
+Para cortar en serie, lo fiable es una prueba en el taller. Queda por decidir si se guardan reglas por taller y material.
+
+| Caso | Resultado |
+|---|---|
+| Alas planas con pliegues de cualquier ángulo hasta 180° o más, arriba o abajo, en cadena o en cruz | Exacto, con la regla elegida |
+| Agujeros y recortes en las zonas planas | Exacto: un círculo sigue siendo un círculo |
+| Ventana recta que corta un pliegue | Exacto; la línea de pliegue se interrumpe |
+| Agujero redondo cortado encima de un pliegue | **Aproximado** y avisado: al doblar se deforma |
+| Borde biselado o avellanado | Se dibuja el de la cara que se ve, y se avisa |
+| Pliegue sin radio (arista viva) | No sale: hay que darle un radio |
+| Cono, cazoleta, nervio, forma libre | No sale |
+| Tubo o perfil cerrado | No sale: falta decir por dónde se corta |
+| Rebaje o trozo de otro espesor | No sale: el volumen no cuadra |
+| Partes que caen una encima de otra al abrirse | No sale de una sola chapa |
+
+«No sale» quiere decir que se explica el motivo y no se deja guardar el DXF ni pasarlo a VECTOR.
+
+**Salida.** Capas `CORTE`, `PLIEGUE_ARRIBA` y `PLIEGUE_ABAJO`, en mm. En VECTOR son capas técnicas, más una capa normal «Notas
+de pliegue» con «1 · 90° arriba · R 2» junto a cada línea. El DXF lleva las líneas, no los textos: ángulo, sentido, radio,
+factor K, ancho y descuento van en la lista de pliegues. «Arriba» es hacia quien mira; se puede elegir la cara que se ve.
+
+**Chapa desde cero.** Cabe. La base es un contorno con «Dar volumen» y su espesor. Nueva operación `flange` («Pestaña»): arista,
+largo por fuera, ángulo (menos de 180°), radio y separación a cada esquina; en varias aristas a la vez y sobre otra
+pestaña. Sigue a sus parámetros y avisa si choca. Aún no: alivios de esquina, dobladillos, cortar por una arista para abrir un tubo,
+conos ni plegar una chapa plana por una línea.
+
+**Medidas de prueba** (contra la cuenta a mano, menos de 0,00001 mm de diferencia): escuadra, Z con 45° y 90°, pliegue de 180°, U,
+bandeja, escuadra pasada por STEP y girada en el espacio. Comprobado que no sale en espejo. Leer una caja de cuatro alas tarda
+menos de 1 s la primera vez; cambiar K después, 3 ms.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
