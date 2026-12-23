@@ -1004,7 +1004,7 @@ class Try3DPage(QStackedWidget):
                 b.setText(name)
                 b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
                 f = os.path.join(PICS, pic + ".png")
-                b.setIcon(QIcon(f) if os.path.isfile(f) else I.icon("party", 40))
+                b.setIcon(QIcon(f) if os.path.isfile(f) else I.icon("part3d", 40))
                 b.setIconSize(QSize(64, 64))
                 b.clicked.connect(lambda _=False, x=values: self._quick(x))
                 self.quick.addWidget(b, i // 3, i % 3)

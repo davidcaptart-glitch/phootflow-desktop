@@ -15,8 +15,8 @@ from tattoo import placement as PL
 from tattoo import stage as S
 from tattoo import store as TS
 
-KINDS = (("body", "Cuerpo", "party", "Hombre o mujer, con su talla y su postura."), ("scan", "Escaneo", "lock", "El brazo o la pierna de verdad, hecho con fotos. Privado."),
-         ("character", "Personaje", "sculpt3d", "Una figura hecha en SCULPT."), ("object", "Objeto", "part3d", "Una prótesis, piel de práctica o cualquier pieza."))
+KINDS = (("body", "Cuerpo", "move", "Hombre o mujer, con su talla y su postura."), ("scan", "Escaneo", "lock", "El brazo o la pierna de verdad, hecho con fotos. Privado."),
+         ("character", "Personaje", "spark", "Una figura hecha en SCULPT."), ("object", "Objeto", "part3d", "Una prótesis, piel de práctica o cualquier pieza."))
 FILES = "Modelos 3D (*.glb *.gltf *.obj *.stl *.ply *.3mf *.fbx)"
 
 
