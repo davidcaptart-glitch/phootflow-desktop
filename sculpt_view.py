@@ -913,6 +913,7 @@ class SculptView(QWidget):
         def go():
             name = fn()
             ready(self.model)
+            self.viewer.live.ahead(self.model)
             return name
         self.work(go, end)
 
@@ -1165,10 +1166,12 @@ class SculptView(QWidget):
         super().showEvent(e)
         self._look.start()
         QTimer.singleShot(200, self.check_drawing)
+        QTimer.singleShot(0, self, self.create.tell_shell)
 
     def hideEvent(self, e) -> None:
         self._look.stop()
         super().hideEvent(e)
+        QTimer.singleShot(0, self, self.create.tell_shell)
 
     @staticmethod
     def _drops(u) -> str:

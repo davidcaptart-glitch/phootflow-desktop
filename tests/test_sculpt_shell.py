@@ -66,7 +66,10 @@ class EnElShell(unittest.TestCase):
         import cv2
         import numpy as np
 
+        from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+
         from sculpt import ai as AI
+        from sculpt import progress as PG
         from tests.test_sculpt_create import made
         sh, c, go = self.sh, self.v.create, []
         img = os.path.join(self.tmp.name, "bola.png")
@@ -84,8 +87,15 @@ class EnElShell(unittest.TestCase):
         def slow(*_a, **_k):
             until_go = time.time() + 30
             while not go and time.time() < until_go:
-                time.sleep(.005)
+                PG.tick(0.4, "Limpiar la figura")
+                time.sleep(.02)
+            if go == ["mal"]:
+                raise RuntimeError("no se puede")
             return made()
+
+        def said():
+            b = sh.tabs._notice_box
+            return " ".join(x.text() for k in (QLabel, QPushButton) for x in b.itemAt(0).widget().findChildren(k)) if b.count() else ""
         sh.resize(1500, 900)
         sh.show()
         self.assertTrue(sh.switch("sculpt"))
@@ -93,11 +103,34 @@ class EnElShell(unittest.TestCase):
         until(lambda: c.pic is not None)
         with mock.patch.object(AI, "model_ready", return_value=True), mock.patch.object(AI, "make", slow):
             c.create()
+            until(lambda: c._v >= .4)
+            self.assertEqual(said(), "")                        # en SCULPT ya se ve en su sitio
+            wide = sh.minimumSizeHint().width()
             sh.switch("events", quiet=True)
+            until(said)
+            self.assertEqual(said(), "Creando tu figura · 40 % Ver")
+            self.assertLessEqual(sh.minimumSizeHint().width(), max(wide, sh.width()))
+            other = QWidget()                                   # otro aviso no se tapa; al quitarse, vuelve este
+            sh.tabs.set_notice(other)
+            c._clock()
+            self.assertIs(sh.tabs._notice_box.itemAt(0).widget(), other)
+            sh.tabs.set_notice(None)
+            c._clock()
+            self.assertIn("40 %", said())
+            c.cancel.set()                                      # cancelada: desaparece
+            until(lambda: not c.job)
+            self.assertEqual(said(), "")
+            c.create()                                          # y si falla, lo dice
+            until(said)
+            go.append("mal")
+            until(lambda: not c.job)
+            self.assertEqual(said(), "No se ha podido crear tu figura Ver")
+            go.clear()
+            c.create()
+            until(lambda: "Creando" in said())
             go.append(1)
             until(lambda: not c.job)
-        self.assertEqual(sh.tabs._notice_box.count(), 1)
-        from PySide6.QtWidgets import QPushButton
+        self.assertEqual(said(), "Tu figura ya está hecha Verla")
         next(b for b in sh.tabs._notice_box.itemAt(0).widget().findChildren(QPushButton)).click()
         until(lambda: sh.stack.currentWidget() is self.v)
         self.assertIsNotNone(c.look)

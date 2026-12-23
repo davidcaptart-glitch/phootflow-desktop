@@ -184,7 +184,7 @@ triángulos, derecha y de 100 mm. El modelo (`triposr.ckpt`, 1,68 GB, de Hugging
 
 **Ventana** (`sculpt_ai_ui.py`). `Create` lleva el orden con su propio hilo: elegir imagen → crearla → mirarla (`Look`: por delante y por detrás, giran juntas) →
 «Quedármela y esculpir». Hasta ahí no toca el documento; al quedársela es un solo paso de Ctrl+Z. Mientras se crea se puede seguir esculpiendo o cambiar de
-módulo, y avisa al acabar. Se dicen: descarga, sin figura, poca memoria, nada que valga y «¿Dónde la pongo?».
+módulo: junto a las pestañas se ve «Creando tu figura · 40 % · Ver» y, al acabar, «Tu figura ya está hecha · Verla». Se dicen: descarga, sin figura, poca memoria, nada que valga y «¿Dónde la pongo?».
 
 **Pintar** (`sculpt/skin.py`, `sculpt_color_ui.py`, pestaña Color). El color va en una **textura**, no en los puntos: con 118.000 triángulos, el borde de una
 pincelada por puntos sale dentado (unos 0,6 mm) y en textura, limpio. Pincel de color, cuentagotas (o Alt + clic), rellenar, borrar lo pintado y quitarlo todo;

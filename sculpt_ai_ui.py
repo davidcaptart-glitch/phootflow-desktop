@@ -401,6 +401,8 @@ class Create(QObject):
         self._t0 = self._step0 = 0.0
         self._tick = QTimer(self, interval=1000, timeout=self._clock)
         self._note = None
+        self._news = self._pill = None           # lo que falta por decir fuera de SCULPT y el aviso que lo dice
+        self._shape = ()
 
     # ------------------------------------------------------------------ enseñar y esconder
     def _keys(self, on: bool) -> None:
@@ -580,15 +582,15 @@ class Create(QObject):
         self.bg.run(go, self._made)
 
     def _begin(self, job: str) -> None:
-        self.job, self._where, self._v = job, 1, 0.0
+        self.job, self._where, self._v, self._news = job, 1, 0.0, None
         self.cancel.clear()
         self._t0 = self._step0 = time.monotonic()
         self._tick.start()
 
     def _end(self) -> None:
         self.job = ""
-        self._tick.stop()
         self._float()
+        self.tell_shell()
 
     def download(self) -> None:
         self._begin("model")
@@ -604,9 +606,10 @@ class Create(QObject):
             self._end()
             if isinstance(err, PG.Cancelled):
                 return
+            self._tell("El modelo de IA no se ha descargado" if err is not None else "El modelo de IA ya está descargado")
             if err is not None:
                 self.ask("La descarga no ha acabado", str(err), ("Cerrar", self._close, False), ("Volver a intentarlo", self.download, True))
-            elif self.shade.isVisible() and self.pic is not None:
+            elif not self.shade.isHidden() and self.pic is not None:
                 self.create()
             else:
                 self.v.ui.say("Ya está el modelo: puedes crear la figura")
@@ -678,7 +681,10 @@ class Create(QObject):
         return None if self._v < 0.04 or went < 3 else round(went * (1 - self._v) / self._v)
 
     def _clock(self) -> None:
+        self.tell_shell()
         if not self.job:
+            if self._news is None:
+                self._tick.stop()
             return
         if self.shade.isVisible():
             self.bar.setValue(round(1000 * self._v))
@@ -705,7 +711,7 @@ class Create(QObject):
         self.v.ui.say("Cancelado: todo queda como estaba")
 
     def _made(self, got, err) -> None:
-        seen = self.shade.isVisible()
+        seen = not self.shade.isHidden()         # la tarjeta sigue puesta, aunque delante haya otro módulo
         self._end()
         if isinstance(err, PG.Cancelled) or self.cancel.is_set():
             return
@@ -717,8 +723,9 @@ class Create(QObject):
                 if seen:
                     self._hide()
                 self._float()
-                self._tell_shell()
+                self._tell("Tu figura ya está hecha", "Verla")
             return
+        self._tell("No se ha podido crear tu figura")
         if isinstance(err, MemoryError):
             self.ask("El equipo se queda corto", tr("Hacen falta unos {n} GB de memoria libre y ahora hay {m}. Cierra algún programa y vuelve a intentarlo. No se ha perdido nada.")
                      .format(n=f"{A.NEEDS_GB:.1f}".replace(".", ","), m=f"{A.free_gb():.1f}".replace(".", ",")),
@@ -756,22 +763,47 @@ class Create(QObject):
             self._frame.raise_()
             ui.place()
 
-    def _tell_shell(self) -> None:
-        """Acabada mientras se estaba en otro módulo: un aviso junto a las pestañas, si no hay ya otro."""
-        tabs = getattr(self.v.shell, "tabs", None)
-        if self.v.isVisible() or not hasattr(tabs, "set_notice") or tabs._notice_box.count():
-            return
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.addWidget(label("Tu figura ya está hecha", "muted", False))
+    def _tell(self, text: str, act: str = "Ver") -> None:
+        self._news = None if self.v.isVisible() else (tr(text), act)
+        self.tell_shell()
 
-        def see():
-            tabs.set_notice(None)
-            if self.v.shell.switch("sculpt") is not False:
+    def tell_shell(self) -> None:
+        """Con otro módulo delante: cómo va o cómo ha acabado, junto a las pestañas. Si ya hay otro aviso, espera a que se quite."""
+        tabs = getattr(self.v.shell, "tabs", None)
+        if not hasattr(tabs, "set_notice"):
+            return
+        if self.v.isVisible():
+            self._news = None
+        say = None
+        if not self.v.isVisible():
+            running = "Descargando el modelo de IA" if self.job == "model" else "Creando tu figura"
+            say = (f"{tr(running)} · {min(99, int(100 * self._v))} %", "Ver") if self.job else self._news
+        box = tabs._notice_box
+        mine = self._pill is not None and box.count() > 0 and box.itemAt(0).widget() is self._pill
+        if say is None:
+            if mine:
+                tabs.set_notice(None)
+            self._pill = None
+        elif mine and (len(say[0]), say[1]) == self._shape:   # solo cambia el número: el botón sigue siendo el mismo
+            self._said.setText(say[0])
+        elif mine or not box.count():
+            from shell_bars import ElidedLabel
+            w = self._pill = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 0, 0, 0)
+            self._said = ElidedLabel(say[0])                  # con poco sitio se acorta: la ventana no crece
+            self._said.setObjectName("muted")
+            h.addWidget(self._said)
+            h.addWidget(button(say[1], self._see_it))
+            self._shape = len(say[0]), say[1]
+            tabs.set_notice(w)
+
+    def _see_it(self) -> None:
+        """«Ver»: a SCULPT, con lo que está en marcha, la figura o lo que ha fallado delante."""
+        if self.v.shell.switch("sculpt") is not False:
+            self.tell_shell()
+            if self.job or self.got is not None and self.look is None:
                 self.start()
-        h.addWidget(button("Verla", see))
-        tabs.set_notice(w)
 
     # ------------------------------------------------------------------ mirarla
     def open_look(self) -> None:
