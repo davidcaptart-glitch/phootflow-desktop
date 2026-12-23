@@ -328,6 +328,15 @@ Móvil: fotos + guía ──(cable, red local o nube del usuario)──► PC: p
 Una página abierta por QR sin cifrar basta para un objeto. **Rostro y cuerpo no viajan sin cifrar**: cable, o la app con cifrado de
 extremo a extremo y la clave dentro del QR. El envío se reanuda y cada archivo se comprueba con SHA-256.
 
+**La importación comprueba cada archivo** (visto en la primera prueba, 23/12/2026: una copia por cable dejó todas las fotos con 0 bytes y la
+siguiente trajo solo una parte):
+
+- Un archivo vacío, cortado o que no se abre no entra. Se nombra y se ofrece copiarlo otra vez.
+- Se dice siempre cuántas fotos hay en el móvil, cuántas han llegado bien y cuáles faltan: «Han llegado 29 de 52».
+- No se empieza a reconstruir con fotos a medias sin decirlo. Volver a importar solo trae lo que falta.
+- Copiar desde el móvil no borra nada en él.
+- Las fotos del móvil suelen llevar la posición (GPS). La copia de trabajo no la guarda y nada que se exporte la lleva.
+
 ### 5.2 El motor `scan/`
 
 Paquete nuevo, sin ventanas, con un proceso separado por trabajo (como `forms/engine.py`).
