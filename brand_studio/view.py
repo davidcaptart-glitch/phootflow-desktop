@@ -46,6 +46,7 @@ from brand_core import model as BM
 from brand_core import package as PK
 from brand_core import refs as RF
 from brand_core import store as BS
+from brand_core import suggest as SG
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
@@ -1049,6 +1050,8 @@ class BrandStudioView(QWidget):
         r.addWidget(_btn("", "ghost", "down", "Bajar", lambda: self._move_color(1)))
         r.addWidget(_btn("", "ghost", "trash", "Quitar", self.remove_color))
         left.addLayout(r)
+        left.addWidget(_btn("Propuestas…", "ghost", "wand", "Armonías, neutros, colores del logo o de una imagen y "
+                            "variantes accesibles. Solo cambian la marca si aceptas una.", self.suggest_colors))
         h.addLayout(left, 1)
         f = QFormLayout()
         self.c_name = QLineEdit()
@@ -1182,6 +1185,24 @@ class BrandStudioView(QWidget):
             it = self.c_list.currentItem()
             it.setText(f"{c['name']}\n{BM.COLOR_ROLES[c['role']]} · {c['hex']}")
             it.setIcon(_swatch(c["hex"]))
+
+    def suggest_colors(self, show: bool = True):
+        if self.b is None:
+            return None
+        from brand_studio.suggest_ui import SuggestDialog
+        self.save_now()
+
+        def take(prop, mode):
+            added = SG.accept(self.b, prop, mode)
+            if added:
+                self._changed("Propuesta de color")
+                self._fill_colors()
+                self._fill_dash()
+            return added
+        dlg = SuggestDialog(self.cfg, self.b, take, self)
+        if show:
+            dlg.exec()
+        return dlg
 
     def add_color(self) -> None:
         if self.b is None:

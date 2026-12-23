@@ -377,6 +377,12 @@ cuando el servidor tenga usuarios.
 
 **Fase 7 — Ecosistema**: tutoriales de ACADEMY con `workspaces: ["brand"]` y recetas (C1), Signage y Fashion
 leyendo `brand_core`, IA como propuestas revisables (paletas y variantes primero, que pueden ser algorítmicas).
+Hecho (23/12/2026) solo lo de las paletas, algorítmico y sin IA: `brand_core/suggest.py` (armonías del color
+principal en HSL, neutros con su tono, colores dominantes de los logotipos o de una imagen con k-means en Lab y
+variantes del mismo tono que llegan a AA sobre blanco); cada propuesta dice de dónde sale y solo entra en la marca al
+aceptarla (`accept`: como paleta nueva o añadiendo los colores que faltan), con Ctrl+Z. Ventana
+`brand_studio/suggest_ui.py`, botón «Propuestas…» en Color. Pruebas en `tests/test_brand_suggest.py`. Lo demás de
+la fase 7 sigue pendiente.
 
 ---
 

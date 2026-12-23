@@ -130,7 +130,8 @@ def _write_palette(folder: str, b: dict) -> list[str]:
         if isinstance(cm, dict) and all(k in cm for k in "cmyk"):
             src = str(cm.get("source", ""))
             how = (f"con el perfil {src[4:]} de la imprenta" if src.startswith("icc:") else
-                   "dato de la imprenta, escrito a mano" if src == "manual" else "aproximado, sin perfil: solo orientativo")
+                   "dato de la imprenta, escrito a mano" if src == "manual" else
+                   "aproximado, sin perfil: solo orientativo")
             lines.append(f"  CMYK {cm['c']:.0f} {cm['m']:.0f} {cm['y']:.0f} {cm['k']:.0f}  ({how})")
         for ref in r["refs"]:
             ok = "comprobada" if ref.get("verified") else "SIN COMPROBAR: no usar para imprenta"
