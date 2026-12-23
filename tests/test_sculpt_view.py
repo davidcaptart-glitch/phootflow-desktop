@@ -132,6 +132,36 @@ class TestVentana(Base):
             now = w.viewer.sc["meshes"][n["mesh"]]["prims"]
             self.assertEqual(all(a is b for a, b in zip(now, old[n["id"]])), n["id"] != self.id["Brote"], n["name"])
 
+    def test_lo_pesado_se_deja_hecho_en_el_otro_hilo(self):
+        """Al acabar un cálculo la ventana recibe la malla ya preparada para la tarjeta, y es la misma que haría ella."""
+        import threading
+        from unittest import mock
+
+        from render3d import uv as UV
+        w, where, real = self.w, [], LV._Piece.__init__
+
+        def spy(q, *a):
+            where.append(threading.current_thread() is threading.main_thread())
+            real(q, *a)
+        w.select(self.id["Cuerpo"])
+        with mock.patch.object(LV, "HEAVY", 100), mock.patch.object(LV._Piece, "__init__", spy):
+            self.assertTrue(w.remake("subdivide"))
+            self.wait()
+        self.assertTrue(where)
+        self.assertFalse(any(where))                            # la parte y lo que se apoya en ella, fuera del hilo de la ventana
+        self.assertLess(len(where), len(w.model.doc["parts"]))
+        for q in w.viewer.live.kept[w.sel][1].prims:
+            t = q["tri"].reshape(-1)
+            raw = np.concatenate([q["pos"][t], q["nrm"][t], q["uv"][t], UV.tangents(q)[t]], axis=1).astype(np.float32)
+            np.testing.assert_array_equal(w.viewer._raw[id(q)].reshape(-1, 12), raw)
+        m = w.model.mesh(w.sel)
+        with mock.patch.object(LV, "HEAVY", 100):
+            w.viewer.live.kept.clear()
+            w.viewer.live.ahead(w.model)
+        m["rev"] += 1                                           # si la malla cambia después, lo preparado no vale
+        self.assertIsNone(w.viewer.live._good(w.viewer.live._ahead, w.part, m))
+        m["rev"] -= 1
+
     def test_mas_y_menos_triangulos(self):
         w = self.w
         self.assertFalse(w.remake("reduce", 10) if not w.select("") and w.part is None else False)

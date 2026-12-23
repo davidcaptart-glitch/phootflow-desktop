@@ -12,9 +12,13 @@ import cv2
 import numpy as np
 
 from render3d import scene as SC
+from render3d import uv as UV
 
 from . import mesh as M
 from .scene import ROUGHNESS, cut, dressed
+
+
+HEAVY = 20_000                 # triángulos desde los que merece la pena dejarlo hecho en el otro hilo
 
 
 class Page(dict):
@@ -64,19 +68,54 @@ class _Piece:
             self.at_face.append(af)
 
 
+    def pack(self) -> dict:
+        """{primitiva: lo que se sube a la tarjeta}: tres esquinas por triángulo y 12 números cada una."""
+        self.raw = {}
+        for q in self.prims:
+            if len(q["tri"]) > HEAVY:
+                t = q["tri"].reshape(-1)
+                self.raw[id(q)] = np.concatenate([q["pos"][t], q["nrm"][t], q["uv"][t], UV.tangents(q)[t]], axis=1, dtype=np.float32).reshape(-1, 3, 12)
+        return self.raw
+
+
+def _key(p: dict) -> tuple:
+    return p["color"], p["paint"], p["back_paint"], p["tex"], str(p["mirror"]), p["name"]
+
+
 class Live:
     def __init__(self):
         self.kept: dict[str, tuple] = {}
+        self._ahead: dict[str, tuple] = {}
         self._tex: dict[str, dict] = {}
+
+    @staticmethod
+    def _good(kept: dict, p: dict, m: dict) -> tuple | None:
+        old = kept.get(p["id"])
+        return old if old and old[0] == _key(p) and old[1].m is m and old[1].rev == m["rev"] and old[1].skin is m.get("skin") else None
+
+    def ahead(self, model) -> None:
+        """En el hilo del cálculo: deja hechas las partes que han cambiado, para que `scene` y la tarjeta no paren la ventana."""
+        got = {}
+        for p in model.doc["parts"]:
+            m = model.mesh(p["id"])
+            if self._good(self.kept, p, m) is None:
+                q = _Piece(model, p, m)
+                q.pack()
+                got[p["id"]] = _key(p), q
+        self._ahead = got
+
+    def packed(self) -> dict:
+        """Lo que `ahead` dejó listo y aún no se ha recogido; se entrega una vez."""
+        out = {}
+        for _k, q in self.kept.values():
+            out.update(q.__dict__.pop("raw", {}))
+        return out
 
     def scene(self, model) -> dict:
         sc, now = SC.new_scene(), {}
         for p in model.doc["parts"]:
             m = model.mesh(p["id"])
-            key = p["color"], p["paint"], p["back_paint"], p["tex"], str(p["mirror"]), p["name"]
-            old = self.kept.get(p["id"])
-            if old is None or old[0] != key or old[1].m is not m or old[1].rev != m["rev"] or old[1].skin is not m.get("skin"):
-                old = key, _Piece(model, p, m)
+            old = self._good(self.kept, p, m) or self._good(self._ahead, p, m) or (_key(p), _Piece(model, p, m))
             now[p["id"]] = old
             if not p["visible"]:
                 continue
@@ -84,7 +123,7 @@ class Live:
             for t, d in old[1].tex.items():
                 sc["textures"].setdefault(t, self._same(t, d))
             SC.add_object(sc, old[1].prims, p["name"], oid=p["id"])
-        self.kept = now
+        self.kept, self._ahead = now, {}
         used = {t for _k, q in now.values() for t in q.tex}
         self._tex = {t: d for t, d in self._tex.items() if t in used}
         return sc

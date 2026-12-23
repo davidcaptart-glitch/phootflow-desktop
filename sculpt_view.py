@@ -192,7 +192,9 @@ class SculptView(QWidget):
                 ready(model)
                 notes.extend(model.notes)
                 return got
-            return self.history.run(name, inside)
+            got = self.history.run(name, inside)
+            self.viewer.live.ahead(model)                    # lo pesado de enseñarla, también aquí
+            return got
 
         def end(got, err):
             self.show_model(refit)

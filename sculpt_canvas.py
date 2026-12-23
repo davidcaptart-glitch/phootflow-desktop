@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPen
 import brand_icons as BI
 import theme as T
 from render3d import gizmo as GZ
+from render3d import gl as RG
 from render3d import scene as SC
 from render3d.viewer import SceneViewer
 from sculpt import brush as B
@@ -102,7 +103,7 @@ class SculptViewer(SceneViewer):
         self.sculptors = {k: s for k, s in self.sculptors.items() if model._mesh.get(k) is s.m}
         sc = self.live.scene(model)
         keep = {id(p) for me in sc["meshes"].values() for p in me["prims"]}
-        self._raw = {k: v for k, v in self._raw.items() if k in keep}
+        self._raw = {k: v for k, v in {**self._raw, **self.live.packed()}.items() if k in keep}
         self._send = {k: v for k, v in self._send.items() if k in keep}
         self.set_scene(sc, refit)
         self._mask_dirty = True
@@ -280,6 +281,8 @@ class SculptViewer(SceneViewer):
     # ------------------------------------------------------------------ tarjeta
     def _sync(self) -> None:
         self._mask_dirty |= self._sel_dirty
+        if self._dirty and self.r.ok:
+            self._seed()
         super()._sync()
         if self._send and self.r.ok:
             t0, sent = time.perf_counter(), 0
@@ -288,7 +291,6 @@ class SculptViewer(SceneViewer):
                 if it is None or it["prim"] is not items[0][0]:
                     continue
                 if it["wire"]:                        # el alambre se rehace al pedirlo
-                    from render3d import gl as RG
                     RG.destroy(it["wire"])
                     it["wire"] = None
                 raw = self._raw.get(k)
@@ -315,6 +317,24 @@ class SculptViewer(SceneViewer):
             self._mask_dirty = False
             self.r.select(self.nodes if self.tint else (), self.live.masked(self.model))
 
+    def _seed(self) -> None:
+        """Las mallas grandes que ya vienen preparadas del otro hilo: se suben tal cual y `SceneRenderer` las encuentra hechas."""
+        for me in (self.sc or {"meshes": {}})["meshes"].values():
+            for p in me["prims"]:
+                raw = self._raw.get(id(p))
+                if raw is None or id(p) in self.r.prims:
+                    continue
+                one = np.zeros((1, 3))
+                it = RG.upload(self.r.prog, one, one, one[:, :2], [[0, 0, 0]])      # el reparto de los datos, con un triángulo
+                data = raw.tobytes()
+                it["buf"].bind()
+                it["buf"].allocate(data, len(data))
+                it["buf"].release()
+                lo, hi = p["pos"].min(axis=0), p["pos"].max(axis=0)
+                it.update(prim=p, n=raw.shape[0] * 3, gem=None, edge=None, wire=None, turn=None, center=(lo + hi) / 2,
+                          corners=np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]))
+                self.r.prims[id(p)] = it
+
     def _send_paint(self) -> None:
         """Lo que ha cambiado de cada textura que se está pintando, encima de la que ya tiene la tarjeta."""
         f = None
@@ -339,7 +359,8 @@ class SculptViewer(SceneViewer):
             gt.release()
 
     def _fresh(self):
-        self._raw, self._send, self._mask_dirty = {}, {}, True
+        self._raw = {k: v for k, v in self._raw.items() if k not in self._send}      # lo que tenía cambios por mandar se rehace entero
+        self._send, self._mask_dirty = {}, True
         return super()._fresh()
 
     # ------------------------------------------------------------------ ratón y lápiz
