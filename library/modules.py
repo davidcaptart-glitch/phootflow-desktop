@@ -666,5 +666,30 @@ class SculptAdapter(FormsAdapter):
         return [s.get("path")] if isinstance(s, dict) else []
 
 
+class AssemblyAdapter(FormsAdapter):
+    """Los ensamblajes de FORMS (`forms.assembly`, en `forms/ensamblajes`). Las piezas de FORMS, STEP e IGES que
+    enlaza «se usan en» él (lo que guarda copiado junto al ensamblaje no cuenta aparte)."""
+    name, module, editable_in = "forms_assembly", "forms", "env:forms"
+    folder, ext, doc_type = ("forms", "ensamblajes", "proyectos"), ".pfform", "model3d.assembly"
+
+    def load(self, path):
+        d = super().load(path)
+        return d if d is not None and d.get("kind") == "assembly" else None
+
+    def meta(self, doc):
+        return {"parts": len(self._parts(doc)), "copies": len([c for c in doc.get("copies") or () if isinstance(c, dict)])}
+
+    def used(self, doc):
+        out = []
+        for p in self._parts(doc):
+            ln = p.get("link") if isinstance(p.get("link"), dict) else {}
+            if ln.get("kind") == "form" and isinstance(ln.get("id"), str):
+                from forms import store as FST
+                out.append(FST.STORE.path_of(self.cfg, ln["id"]))
+            elif ln.get("kind") in ("step", "iges"):
+                out.append(ln.get("path"))
+        return out
+
+
 MODULE_ADAPTERS = (EventsAdapter, StudioAdapter, EditsAdapter, GraphicsAdapter, VectorAdapter, FlowAdapter,
-                   FashionAdapter, RenderAdapter, FormsAdapter, SculptAdapter)
+                   FashionAdapter, RenderAdapter, FormsAdapter, SculptAdapter, AssemblyAdapter)

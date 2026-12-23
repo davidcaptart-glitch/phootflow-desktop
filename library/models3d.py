@@ -944,12 +944,18 @@ def _read_pfform(path: str, m: dict) -> None:
     m["parts"] = len(parts)
     m["solid"] = {"params": params, "engine": False}
     m["declared"] = {"tool": "PhootFlow FORMS"}
-    m["notes"].append(PF_NOTE)
+    if d.get("kind") == "assembly":              # sin receta propia: se ve y se mide en FORMS
+        m["assembly"] = True
+        m["copies"] = len(d.get("copies") or [])
+        m["notes"].append(ASSEMBLY_NOTE)
+    else:
+        m["notes"].append(PF_NOTE)
 
 
 FIGURE_EXT, FIGURE_FORMAT = ".pfsculpt", "PhootFlow SCULPT"
 # Los documentos de los módulos 3D que ya cataloga su adaptador (`library.modules`): aquí solo se les pone la ficha.
-MODULE_DOCS = {"sculpt": "model3d.figure", "forms": "model3d.part"}
+MODULE_DOCS = (("sculpt", "model3d.figure"), ("forms", "model3d.part"), ("forms", "model3d.assembly"))
+ASSEMBLY_NOTE = "Ensamblaje: sus piezas, medidas y miniatura se ven al abrirlo en FORMS."
 
 
 def _read_figure(path: str, m: dict) -> dict:
@@ -1218,7 +1224,7 @@ def _paint(thumb, sc: dict, m: dict, a: dict, cfg_dir: str, solid: bool = False)
 def module_docs(cat) -> list[dict]:
     """Figuras de SCULPT y piezas de FORMS que ya cataloga su módulo y aún no tienen su ficha 3D al día."""
     out = []
-    for mod, typ in MODULE_DOCS.items():
+    for mod, typ in MODULE_DOCS:
         for r in cat._q("select id from asset where module = ? and type = ?", (mod, typ)):
             a = cat.asset(r["id"])
             if a and a["path"] and os.path.isfile(a["path"]) and \
@@ -1249,7 +1255,7 @@ def to_measure(cat) -> list[dict]:
     for a in models(cat, "forms"):
         m = a["meta"].get("m3d") or {}
         sd = m.get("solid") or {}
-        if (m.get("format") in SOLID_FORMATS and not m.get("error") and not sd.get("engine")
+        if (m.get("format") in SOLID_FORMATS and not m.get("error") and not sd.get("engine") and not m.get("assembly")
                 and not sd.get("timeout") and a["path"] and m.get("sig") == signature(a["path"])):
             out.append(a)
     return out

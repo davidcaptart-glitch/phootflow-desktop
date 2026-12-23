@@ -602,6 +602,32 @@ class TestModuleDocs(unittest.TestCase):
         self.assertIn("m3d", self.cat.asset(a["id"])["meta"])
         self.assertEqual(M.scan(self.cat, self.cfg)["read"], 0)                     # y no se relee
 
+    def test_ensamblaje_de_forms(self):
+        from forms import assembly as FA
+        from forms import doc as FD
+        from forms import store as FS
+        part = FD.new_form("Placa")
+        FS.STORE.save(self.cfg, part)
+        asm = FA.new("Mesa")                     # escrito como lo deja `add_form` (sin el motor de sólidos)
+        asm["parts"].append({"id": "p1", "name": "Placa", "color": "#888888", "material": "",
+                             "link": {"kind": "form", "id": part["id"], "name": "Placa", "sig": "0" * 64}})
+        FA.add_copy(asm, "p1")
+        FA.add_copy(asm, "p1")                                                      # dos copias de la misma pieza
+        FA.STORE.save(self.cfg, asm)
+        self.cat.refresh()
+        a = next(a for a in self.cat.find(types=["model3d.assembly"]))
+        self.assertEqual(a["module"], "forms")
+        self.assertEqual((a["meta"]["parts"], a["meta"]["copies"]), (1, 2))
+        from library import link as LK
+        self.assertEqual(LK.open_target(self.cat, a["id"]).env, "forms")
+        uses = {x["path"] for x in self.cat.usage(a["ref"])["uses"]}                # la pieza enlazada se usa en él
+        self.assertIn(os.path.normcase(FS.STORE.path_of(self.cfg, part["id"])), {os.path.normcase(u) for u in uses})
+        M.scan(self.cat, self.cfg)
+        m = self.cat.asset(a["id"])["meta"]["m3d"]
+        self.assertTrue(m["assembly"])
+        self.assertIn(M.ASSEMBLY_NOTE, m["notes"])
+        self.assertNotIn(a["id"], [x["id"] for x in M.to_measure(self.cat)])      # sin receta propia: no se mide
+
     def test_pieza_de_forms_del_modulo(self):
         from forms import doc as FD
         from forms import store as FS
