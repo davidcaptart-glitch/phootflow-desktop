@@ -29,6 +29,8 @@ from sculpt import mesh as M
 
 WELD = 1e-3                                  # mm: puntos más juntos que esto son el mismo
 MAX_SIDE = 2000.0                            # mm, como `model.MAX_SIZE_MM`
+STEPS = 700                                  # tope de pasos al extender un dibujo
+MORE = 8000                                  # tope de triángulos que se repiten al dar la vuelta
 
 
 class SurfaceError(ValueError):
@@ -307,7 +309,7 @@ class Surface:
             return True
 
         out_f, out_c, k = [], [], 0
-        while k < len(todo):
+        while k < len(todo) and len(out_f) < MORE:                                           # de lo que da vueltas y vueltas, basta con saber que no cabe
             f, known = todo[k]
             k += 1
             v = self.wt[f].tolist()
@@ -386,6 +388,7 @@ def _relax(u: np.ndarray, t: np.ndarray, x: np.ndarray, rounds: int = 40) -> np.
         s = np.stack([np.bincount(grp, r[:, k], m) for k in (0, 1)], 1)
         return r / diag[:, None] + (big @ s)[grp]
 
+    left = 100 if rounds < 40 else STEPS                                                     # un dibujo que no cabe no acaba nunca de asentarse: se corta y se ve en rojo
     for _ in range(rounds):
         r = _best_turn(x, u[t], w)
         q = (w[..., None] * np.einsum("nij,nkj->nki", r, -e)).reshape(-1, 2) * way[:, None]
@@ -396,8 +399,9 @@ def _relax(u: np.ndarray, t: np.ndarray, x: np.ndarray, rounds: int = 40) -> np.
         d, rz = z.copy(), np.sum(res * z, axis=0)
         stop = np.maximum(1e-4 * rz, 1e-12 * size * size)
         for _k in range(200):
-            if (rz <= stop).all():
+            if (rz <= stop).all() or left <= 0:
                 break
+            left -= 1
             ad = lap(d)
             al = rz / np.maximum(np.sum(d * ad, axis=0), 1e-30)
             u = u + al * d
@@ -406,7 +410,7 @@ def _relax(u: np.ndarray, t: np.ndarray, x: np.ndarray, rounds: int = 40) -> np.
             new = np.sum(res * z, axis=0)
             d = z + d * (new / np.maximum(rz, 1e-30))
             rz = new
-        if np.abs(u - old).max() < 1e-5 * size:
+        if left <= 0 or np.abs(u - old).max() < 1e-5 * size:
             break
     return u
 
