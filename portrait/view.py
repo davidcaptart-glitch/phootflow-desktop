@@ -862,9 +862,20 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
     def delete_project(self) -> None:
         if not self.doc:
             return
-        if not self._confirm(f"¿Mover «{self.doc['name']}» a la papelera de PORTRAIT STUDIO? Se puede recuperar "
-                             "desde el menú de sesiones. Las fotos no se tocan."):
+        import portrait.privacy as PP
+        faces, live = PP.known_faces(self.doc, self.faces_path), len(PP.shared(self.cfg, self.doc))
+        text = (f"¿Mover «{self.doc['name']}» a la papelera de PORTRAIT STUDIO? Se puede recuperar desde el menú de "
+                "sesiones. Las fotos no se tocan.")
+        if live:
+            text += (f"\n\nOjo: {live} enlace{'s' if live != 1 else ''} con sus fotos sigue{'n' if live != 1 else ''} "
+                     f"abierto{'s' if live != 1 else ''}. Si no debe verse nada, quita antes el acceso en «Privacidad».")
+        if faces:
+            text += (f"\n\nSe olvidan las caras que «Personas» aprendió de esta sesión ({faces} persona"
+                     f"{'s' if faces != 1 else ''}). Eso no se recupera.")
+        if not self._confirm(text):
             return
+        if faces:
+            PP.forget_faces(self.doc, self.faces_path)
         self.save_timer.stop()
         RS.STORE.save(self.cfg, self.doc, version=False)
         RS.STORE.delete(self.cfg, self.doc["id"])

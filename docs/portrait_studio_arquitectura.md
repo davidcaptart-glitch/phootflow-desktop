@@ -298,8 +298,8 @@ Estimación en sesiones de trabajo como las de Tattoo (una sesión ≈ una entre
 | 3 ✓ | Hecha (15/12/2026), ver §12 | 2 | Criterio 5 |
 | 4 ✓ | Luz (analizador + esquemas + relight ampliado), color (tono de piel, igualar sesión), fondos (`replace`, matte común, sombra de contacto, fondos procedurales) | 4 | Criterios 6, 7 y 8 |
 | 5 ✓ | Asistente: une analizadores existentes en recomendaciones reversibles; proveedor generativo solo si David lo aprueba (por AI Core, con consentimiento por cliente) | 2 | Toda sugerencia se deshace |
-| 6 | Entrega: `flow_share` con caducidad, sin descarga, por correo; perfiles LinkedIn/portfolio/corporativo; comp cards con `flow_merge`; álbum con Flow | 3 | Criterios 9 y 10 |
-| 7 | Privacidad completa (registro, borrado de derivados, modo Boudoir), sesión de 2000 fotos, rendimiento, Academy | 2 | Pruebas de borrado y de aislamiento |
+| 6 ✓ | Hecha (23/12/2026), ver §15. Entrega: `flow_share` con caducidad, sin descarga, por correo; perfiles LinkedIn/portfolio/corporativo; comp cards con `flow_merge`; álbum con Flow | 3 | Criterios 9 y 10 |
+| 7 ✓ | Hecha (23/12/2026), ver §16. Privacidad completa (registro, borrado de derivados, modo Boudoir), sesión de 2000 fotos, rendimiento, Academy | 2 | Pruebas de borrado y de aislamiento |
 
 Licencias (catálogo v2 + migración 004 + función) se hacen cuando David decida §9.1, en cualquier momento antes
 de vender; no bloquean las fases técnicas porque el token v1 da acceso completo.
@@ -487,3 +487,33 @@ Cambios respecto a lo propuesto en §7–8, por lo que ya existía al empezar (o
   Edits, ajustes de Studio) y `undo` las devuelve como estaban; «No volver a sugerir» (`dismiss`) también se deshace.
 - Vista: sección «Asistente» (revisar con barra y cancelar, filtrar por tipo, marcar y aceptar, no volver a sugerir,
   Ctrl+Z). En sesiones sensibles exige el permiso de IA del cliente y lo deja en el registro.
+
+---
+
+## 15. FASE 6 hecha (23/12/2026): entrega
+
+- **Motor** (`portrait/delivery.py`, sin Qt): toma lo mejor acabado de cada foto (`finished`: Edits > Studio > la entrega de
+  Events > el revelado de partida) y lo saca por destinos (`profiles.EXPORTS`) en `<salida>/Entrega de retrato/`, sin pisar
+  nada. Un destino que necesita permiso no sale sin él. `finished` y `render(row, dest, long_side, quality)` los usa
+  también CELEBRATION: `row` = {path, name, stem, session}.
+- **Compartir**: el sistema común de COLLABORATION (`module_share`, `person_share`, `drive.Links`), la ventana de Compartir
+  y la bandeja de respuestas. No hay galería ni enlace propios. Caduca (entrega 90 días, galería 30) y nada del cliente
+  se aplica hasta que el fotógrafo lo confirma.
+- **Cambio respecto a §9.5**: por el encargo del coordinador, una sesión **sensible** no usa enlace abierto. Su
+  galería va solo a los correos indicados y siempre con marca; la entrega final sensible, solo a una carpeta.
+- **Comp card** (`portrait/compcard.py`): A5 de dos caras como diseño editable de Graphics (sin FLOW ni `flow_merge`), PDF
+  de imprenta, con el permiso «Casting y comp card». Nunca en sensibles.
+- **Fuera**: el álbum. Se hace en FLOW, que PF-PHO no incluye; Portrait no lo abre por su cuenta.
+
+## 16. FASE 7 hecha (23/12/2026): privacidad, rendimiento y Academy
+
+- `portrait/privacy.py` + `privacy_view.py`: lo compartido (también desde otros módulos), retirar un permiso enseña lo que
+  salió con él y ofrece cerrarlo, y borrar las copias con la lista exacta, a la Papelera. Nunca un original, un ZIP ni un
+  archivo cambiado después. «Olvidar sus caras» y borrar el proyecto quitan de `conocidas.json` lo aprendido (§9.6).
+- `library/private.py`: las carpetas de sesiones sensibles (también las de proyectos en la papelera) no salen en listas ni
+  búsquedas de LIBRARY, «Recientes» ni Referencias de otros proyectos.
+- **2.000 fotos** (`python tools/medir_portrait.py`): «Selección» 14 → 0,8 s, «Entrega» 2,8 → 0,9 s, filtrar < 0,1 s; las
+  miniaturas se cargan al verse (`portrait/thumbs.py`).
+- Guía de Academy `portrait-sesion-completa`.
+- Límites: quien descargó una foto la conserva; la caducidad se aplica al abrir PhootFlow; abrir una carpeta sensible en
+  Events, Studio o Edits la enseña allí (es abrirla a propósito).

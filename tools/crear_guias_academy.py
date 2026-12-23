@@ -885,6 +885,50 @@ La figura se guarda sola; Ctrl+S guarda además una versión a la que puedes vol
 Para imprimir en 3D, ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu
 programa de impresión si los une.
 """),
+    dict(id="portrait-sesion-completa", title="Portrait: una sesión de retrato, de la idea a la entrega",
+         envs=["events", "studio", "edits"], workspaces=["portrait"], categories=["fotografia.retrato"], level="inicial",
+         minutes=12, techniques=["retrato", "selección", "retoque de piel", "entrega", "consentimiento"],
+         programs=["Lightroom", "Photoshop", "Pixieset"],
+         summary="Planificar, elegir, retocar, dejar que el cliente elija y entregar, con sus permisos anotados.",
+         result="Las fotos acabadas en una carpeta o en un enlace que caduca, y el registro de lo que autorizó el cliente.",
+         body_md="""## Antes de empezar
+Portrait junta en un sitio lo que ya haces en Events, Studio y Edits. Tus fotos originales no se tocan en ningún paso.
+
+## 1. Crea la sesión
+En el **Panel**, pulsa **Nueva sesión de retrato** y di de qué tipo es: corporativo, moda, familia… Según el tipo, ya vienen
+puestas una lista de tomas, unas luces de partida y los formatos de salida. Cámbialo todo en **Planificación**.
+
+## 2. Trae las fotos y elige
+En **Fotos**, **Importar fotos…** las copia desde la tarjeta. Si ya las tienes en una carpeta, enlázala. Analízalas en Events para
+que Portrait sepa cuáles son nítidas y tienen los ojos abiertos.
+
+En **Selección** decides tú: de 0 a 5 estrellas, P para las elegidas y X para las que no. Las sugerencias solo proponen. Con **Comparar**
+ves de dos a cuatro a la vez.
+
+## 3. Retoca con medida
+En **Retoque** eliges la intensidad y pulsas **Aplicar el retoque**. Son capas de Edits: las puedes ajustar o quitar después. La
+piel conserva su textura y la cara no cambia de forma.
+
+## 4. Anota los permisos
+En **Privacidad** marcas para qué ha dado permiso el cliente: tu portfolio, redes, su empresa… Portrait no saca las copias
+de un uso que no esté marcado. El papel firmado lo guardas tú.
+
+## 5. Que elija el cliente
+En **Entrega**, **Enviar para elegir…** sube a tu Google Drive copias pequeñas con marca de agua y te da el enlace. Cuando el
+cliente comente, pulsa **Buscar respuestas**: tú confirmas cuáles son las elegidas.
+
+## 6. Entrega
+**Preparar en una carpeta** saca las fotos acabadas en los formatos que marques. **Compartir la entrega…** las sube sin marca, con
+fecha de caducidad. **Quitar el acceso** cierra el enlace cuando quieras.
+
+## 7. Si es una sesión íntima
+Marca **Sesión sensible** en **Privacidad** (en boudoir ya viene marcada). Desde ahí, las fotos no salen en Library ni en
+«Recientes», y la galería se envía solo al correo de quien tú digas, siempre con marca.
+
+## Si el cliente cambia de idea
+Desmarca el permiso: Portrait te enseña lo que ya habías compartido y te ofrece cerrarlo. Con **Ver y borrar las copias…** eliges qué
+copias van a la Papelera, con la lista delante. Quien ya descargó una foto la conserva.
+"""),
 ]
 
 

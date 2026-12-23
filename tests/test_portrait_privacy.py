@@ -202,6 +202,9 @@ class PrivateTest(Base):
         self.assertTrue(LP.is_private(self.a, self.cfg))
         self.assertTrue(LP.is_private(self.folder, self.cfg))
         self.assertFalse(LP.is_private(self.folder + " 2", self.cfg))
+        gone = RS.STORE.delete(self.cfg, d["id"])                      # en la papelera sigue siendo privada
+        self.assertTrue(LP.is_private(self.a, self.cfg))
+        RS.STORE.restore_deleted(self.cfg, gone)
         path = RS.STORE.path_of(self.cfg, d["id"])
         with open(path, "w", encoding="utf-8") as f:                   # un fallo al leer no destapa nada
             f.write("{roto")
@@ -261,6 +264,23 @@ class PrivacyViewTest(Base):
         self.assertTrue(os.path.isfile(self.a))
         tree = v._copies_tree(items)
         self.assertEqual(tree.topLevelItemCount(), 1)
+
+    def test_deleting_the_project_forgets_its_faces_and_warns(self):
+        import people as P
+        v = self.v
+        v.faces_path = os.path.join(self.dir, "conocidas.json")
+        k = P.Known(v.faces_path)
+        k.people = {"Ana": {P.session_key(os.path.join(self.folder, "Editadas")): "", "otra": ""}}
+        k.save()
+        said = []
+        v._confirm = lambda t: said.append(t) or False
+        v.delete_project()
+        self.assertIsNotNone(v.doc)
+        self.assertEqual(len(P.Known(v.faces_path).people["Ana"]), 2)  # cancelar no toca nada
+        v._confirm = lambda t: True
+        v.delete_project()
+        self.assertIn("1 enlace con sus fotos sigue abierto", said[0])
+        self.assertEqual(P.Known(v.faces_path).people, {"Ana": {"otra": ""}})
 
     def test_until_and_sensitive_warning(self):
         v = self.v

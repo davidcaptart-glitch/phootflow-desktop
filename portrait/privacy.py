@@ -221,6 +221,13 @@ def trash(cfg: str, doc: dict, paths, send=None) -> dict:
 
 
 # ------------------------------------------------------------------ caras
+def known_faces(doc: dict, library: str = "") -> int:
+    """Cuántas personas recuerda «Personas» gracias a estas sesiones."""
+    import people as P
+    keys = {P.session_key(PS.out_dir(s)) for s in doc["sessions"]}
+    return sum(1 for by in P.Known(library).people.values() if keys & set(by)) if keys else 0
+
+
 def forget_faces(doc: dict, library: str = "") -> int:
     """Olvida las caras que «Personas» guardó de estas sesiones, sin tocar lo aprendido en otras. Cuántas personas."""
     import people as P

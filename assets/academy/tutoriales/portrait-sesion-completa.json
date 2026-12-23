@@ -1,0 +1,43 @@
+{
+ "id": "portrait-sesion-completa",
+ "schema": 1,
+ "title": "Portrait: una sesión de retrato, de la idea a la entrega",
+ "summary": "Planificar, elegir, retocar, dejar que el cliente elija y entregar, con sus permisos anotados.",
+ "body_md": "## Antes de empezar\nPortrait junta en un sitio lo que ya haces en Events, Studio y Edits. Tus fotos originales no se tocan en ningún paso.\n\n## 1. Crea la sesión\nEn el **Panel**, pulsa **Nueva sesión de retrato** y di de qué tipo es: corporativo, moda, familia… Según el tipo, ya vienen\npuestas una lista de tomas, unas luces de partida y los formatos de salida. Cámbialo todo en **Planificación**.\n\n## 2. Trae las fotos y elige\nEn **Fotos**, **Importar fotos…** las copia desde la tarjeta. Si ya las tienes en una carpeta, enlázala. Analízalas en Events para\nque Portrait sepa cuáles son nítidas y tienen los ojos abiertos.\n\nEn **Selección** decides tú: de 0 a 5 estrellas, P para las elegidas y X para las que no. Las sugerencias solo proponen. Con **Comparar**\nves de dos a cuatro a la vez.\n\n## 3. Retoca con medida\nEn **Retoque** eliges la intensidad y pulsas **Aplicar el retoque**. Son capas de Edits: las puedes ajustar o quitar después. La\npiel conserva su textura y la cara no cambia de forma.\n\n## 4. Anota los permisos\nEn **Privacidad** marcas para qué ha dado permiso el cliente: tu portfolio, redes, su empresa… Portrait no saca las copias\nde un uso que no esté marcado. El papel firmado lo guardas tú.\n\n## 5. Que elija el cliente\nEn **Entrega**, **Enviar para elegir…** sube a tu Google Drive copias pequeñas con marca de agua y te da el enlace. Cuando el\ncliente comente, pulsa **Buscar respuestas**: tú confirmas cuáles son las elegidas.\n\n## 6. Entrega\n**Preparar en una carpeta** saca las fotos acabadas en los formatos que marques. **Compartir la entrega…** las sube sin marca, con\nfecha de caducidad. **Quitar el acceso** cierra el enlace cuando quieras.\n\n## 7. Si es una sesión íntima\nMarca **Sesión sensible** en **Privacidad** (en boudoir ya viene marcada). Desde ahí, las fotos no salen en Library ni en\n«Recientes», y la galería se envía solo al correo de quien tú digas, siempre con marca.\n\n## Si el cliente cambia de idea\nDesmarca el permiso: Portrait te enseña lo que ya habías compartido y te ofrece cerrarlo. Con **Ver y borrar las copias…** eliges qué\ncopias van a la Papelera, con la lista delante. Quien ya descargó una foto la conserva.",
+ "level": "inicial",
+ "minutes": 12,
+ "result": "Las fotos acabadas en una carpeta o en un enlace que caduca, y el registro de lo que autorizó el cliente.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.retrato"
+ ],
+ "envs": [
+  "events",
+  "studio",
+  "edits"
+ ],
+ "workspaces": [
+  "portrait"
+ ],
+ "actions": [],
+ "techniques": [
+  "retrato",
+  "selección",
+  "retoque de piel",
+  "entrega",
+  "consentimiento"
+ ],
+ "programs": [
+  "Lightroom",
+  "Photoshop",
+  "Pixieset"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -45,12 +45,13 @@ def _portrait(folder: str, path: str) -> tuple[str, ...]:
 
 def roots(cfg_dir: str) -> tuple[str, ...]:
     """Las carpetas privadas de este equipo (normalizadas, sin barra final)."""
-    base = os.path.join(cfg_dir or "", "portrait", "proyectos")
     out: set = set()
-    try:
-        ids = [e.path for e in os.scandir(base) if e.is_dir()]
-    except OSError:
-        return ()
+    ids = []
+    for sub in ("proyectos", "papelera"):          # borrar el proyecto no destapa sus fotos
+        try:
+            ids += [e.path for e in os.scandir(os.path.join(cfg_dir or "", "portrait", sub)) if e.is_dir()]
+        except OSError:
+            pass
     for d in ids:
         path = os.path.join(d, "proyecto.pfportrait")
         try:
