@@ -70,6 +70,40 @@ class StoryTest(unittest.TestCase):
         self.assertEqual(len(hero["photos"]), 1)
         self.assertTrue(all(1 <= len(pg["photos"]) <= 4 for pg in pages))
 
+    def test_without_given_chapters_nothing_changes(self):
+        import itertools
+        from unittest import mock
+        from tests.data import flow_story_old as OLD
+        recs = _photos(self.dir, 23, pause_after=9)
+        recs[4]["meta"]["score"] = 2.0
+
+        def run(build, **kw):
+            n = itertools.count()
+            with mock.patch.object(FM, "new_id", lambda p="": f"{p}{next(n)}"), \
+                    mock.patch.object(G, "new_id", lambda: f"e{next(n)}"), mock.patch("time.time", lambda: 1.0):
+                doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=2)
+                FM.add_frame(doc, 1, 100, 100, 500, 400)
+                return build(doc, recs, size_of=_size, **kw), doc
+        for kw in ({}, {"at": 0}, {"at": 1, "density": "dense", "fill": False}, {"by": "list", "heroes": 0},
+                   {"chapter_pages": False, "names": ["Uno"]}, {"gap_min": 1}):
+            self.assertEqual(run(ST.build, **kw), run(OLD.build, **kw), kw)
+
+    def test_given_chapters_keep_their_order_and_names(self):
+        recs = _photos(self.dir, 9)
+        doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=1)
+        given = [{"name": "Fiesta", "recs": recs[8:4:-1]}, {"name": "Ceremonia", "recs": recs[:5]}]
+        r = ST.build(doc, [], given=given, size_of=_size)
+        used = [e["asset"] for pg in doc["pages"] for e in pg["elements"] if e["type"] == "image"]
+        self.assertEqual(used, [x["id"] for c in given for x in c["recs"]])       # ni por hora ni por pausas
+        self.assertEqual([pg["section"] for pg in doc["pages"] if pg["id"] in r["chapter_of"]],
+                         [given[n]["name"] for n in r["chapter_of"].values()])
+        self.assertEqual((r["chapters"], r["photos"]), (2, 9))
+        seen = []
+        one = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=1)
+        ST.build(one, [], given=given[:1], size_of=_size, chapter_page=lambda d, i, c: seen.append((i, c["name"])))
+        self.assertEqual(seen, [(1, "Fiesta")])                                   # abre aunque sea el único
+        self.assertEqual(one["pages"][1]["elements"], [])
+
     def test_build_adds_chapter_pages_inside_margins(self):
         doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=1)
         info = ST.build(doc, _photos(self.dir, 12, pause_after=7), at=0, size_of=_size)

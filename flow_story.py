@@ -195,18 +195,29 @@ def fill_frames(doc: dict, photos: list[dict], start: int = 0, window: int = 4) 
 
 def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "normal", heroes: float = 0.1,
           by: str = "time", gap_min: float = 40, chapter_pages: bool = True, names: list[str] | None = None,
-          size_of=None, title_role: str = "title", fill: bool = True, info: dict | None = None) -> dict:
+          size_of=None, title_role: str = "title", fill: bool = True, info: dict | None = None,
+          given: list[dict] | None = None, chapter_page=None) -> dict:
     """Añade al documento las páginas del álbum detrás de la página `at` (al final si None). Devuelve
     {pages: [índices nuevos], chapters: n, photos: n, filled: en marcos que ya había, loss: pérdida media}.
     Con `fill`, primero rellena los marcos vacíos desde la página `at` (una plantilla) y maqueta el resto.
-    Con `info` (`flow_moments.analyze`), capítulos por momento con su nombre y la foto que abre cada uno, sola."""
-    photos = sort_photos(photo_info(recs, size_of), by)
+    Con `info` (`flow_moments.analyze`), capítulos por momento con su nombre y la foto que abre cada uno, sola.
+    Con `given` = [{name, recs, …}] los capítulos son esos, en ese orden y con las fotos como vienen (`recs`, `by`,
+    `gap_min`, `names`, `fill` e `info` no cuentan); cada uno abre con su página aunque sea el único, y el resultado
+    lleva además `chapter_of` = {id de página: n.º de capítulo}. `chapter_page(doc, i, capítulo)` pinta esa página en
+    lugar del título de siempre."""
+    if given is not None:
+        fill, photos = False, []
+    else:
+        photos = sort_photos(photo_info(recs, size_of), by)
     filled = 0
     if fill:
         rest = fill_frames(doc, photos, 0 if at is None else at)
         filled = len(photos) - len(rest)
         photos = rest
-    if info and photos:
+    if given is not None:
+        chs = [dict(c, photos=photo_info(c["recs"], size_of)) for c in given]
+        photos = [p for c in chs for p in c["photos"]]
+    elif info and photos:
         import flow_moments as FMO
         chs = FMO.boost(FMO.chapters(photos, info, gap_min if by == "time" else 0, names), info)
     else:
@@ -214,22 +225,28 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
     pos = len(doc["pages"]) if at is None else at + 1
     master = doc["pages"][min(at if at is not None else len(doc["pages"]) - 1, len(doc["pages"]) - 1)].get("master") \
         if doc["pages"] else None
-    new_pages, losses = [], []
-    for ch in chs:
-        if chapter_pages and len(chs) > 1:
+    new_pages, losses, chapter_of = [], [], {}
+    named = len(chs) > 1 or given is not None
+    for n, ch in enumerate(chs):
+        if chapter_pages and named:
             j = FM.add_page(doc, pos, master)
             pos += 1
             new_pages.append(j)
             doc["pages"][j]["section"] = ch["name"]
-            x, y, w, h = area(doc, j)
-            t = FM.add_text(doc, j, ch["name"], title_role)
-            t.update(x=x, w=w, y=y + h * 0.42, align="center")
+            chapter_of[doc["pages"][j]["id"]] = n
+            if chapter_page is not None:
+                chapter_page(doc, j, ch)
+            else:
+                x, y, w, h = area(doc, j)
+                t = FM.add_text(doc, j, ch["name"], title_role)
+                t.update(x=x, w=w, y=y + h * 0.42, align="center")
         _, _, aw, ah = area(doc, max(0, pos - 1))
         for pg in plan(ch["photos"], aw / ah, density, heroes):
             j = FM.add_page(doc, pos, master)
             pos += 1
             new_pages.append(j)
-            doc["pages"][j]["section"] = ch["name"] if len(chs) > 1 else doc["pages"][j].get("section", "")
+            chapter_of[doc["pages"][j]["id"]] = n
+            doc["pages"][j]["section"] = ch["name"] if named else doc["pages"][j].get("section", "")
             x, y, w, h = area(doc, j)
             g = gap(doc)
             for p, (cx, cy, cw, chh) in zip(pg["photos"], pg["cells"]):
@@ -243,5 +260,6 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
     # las páginas añadidas antes de otras desplazan los índices: devolver los finales
     ids = {doc["pages"][j]["id"] for j in new_pages}
     final = [i for i, pg in enumerate(doc["pages"]) if pg["id"] in ids]
-    return {"pages": final, "chapters": len(chs), "photos": len(photos) + filled, "filled": filled,
-            "loss": sum(losses) / len(losses) if losses else 0.0}
+    res = {"pages": final, "chapters": len(chs), "photos": len(photos) + filled, "filled": filled,
+           "loss": sum(losses) / len(losses) if losses else 0.0}
+    return res if given is None else dict(res, chapter_of=chapter_of)
