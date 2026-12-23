@@ -93,6 +93,23 @@ el total). El navegador nunca suma.
   En directo y Joyería, y los espacios de Design pasan a Creative. DESIGN no sale en la página, pero sigue `vendible`
   para los planes de la 008 hasta la fase 2. Las licencias ya dadas no cambian.
 
+### 1.3 Comprar varias familias, añadir y quitar (D-274 fase 2, migración 013, sin aplicar)
+
+Lo elegido entre las familias es una **cesta**: un producto del catálogo (`PF-PHO-CRV`…) con la unión de los derechos
+de sus familias, y un plan por periodo con el total de `presupuesto`. La suscripción lleva **un solo elemento** con el
+importe exacto del servidor, así que el descuento nunca lo calcula Stripe. Lo de la 008 sirve tal cual:
+
+- **Comprar**: `tienda comprar {familias, periodo, desistimiento}`. El servidor elige el plan (`cesta_plan`).
+- **Añadir una familia**: es pasar a una cesta mayor, que contiene la de antes. Stripe cambia el precio del elemento y
+  prorratea, así que se paga **ya** la parte que falta, sin una segunda suscripción.
+- **Quitar una familia**: `bajar: true`, **al final del periodo**. Hasta entonces se sigue con todo (`cambio_programado`).
+- **Cambiar una por otra**: no se puede de una vez (`de_una_en_una`), para que nunca se paguen dos cestas.
+- Una familia sola es su propio producto. Las cuatro juntas son Completo.
+- **Precios en Stripe**: los crea el backoffice con `tarifa_preparar` (owner, con motivo). Hace un producto por cesta
+  y un precio por periodo con el IVA incluido (`tax_behavior=inclusive`), más su plan. Repetirlo no duplica nada.
+  `tarifa` dice cuáles faltan. Sin preparar, comprar da `precio_no_listo`.
+- `mis_licencias`: cada contratación lleva `familias`, para enseñar una fila por familia.
+
 ## 2. Recorrido del cliente, pantalla a pantalla
 
 ### 2.1 Comprar (persona)

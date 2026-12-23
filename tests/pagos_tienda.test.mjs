@@ -867,3 +867,73 @@ test("precios: la página recibe la tarifa y el total lo calcula el servidor, si
     assert.equal((await E.pedir(null, { accion: "presupuesto", ...malo })).status, 400, JSON.stringify(malo));
   }
 });
+
+// ------------------------------------------------------------------------- cestas (D-274 fase 2, 013)
+const contrSet = async (lid) => (await contr(lid)).split(",").sort();
+
+test("cestas: preparar precios, comprar dos familias, añadir una (se paga ya) y quitar otra (al final)", conPg,
+  async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const yo = await persona();
+  assert.equal((await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO", "PF-CRV"], periodo: "mensual",
+    desistimiento: true })).body.error, "precio_no_listo");               // sin preparar la tarifa, no se vende
+  const t = await E.mandar(own, { accion: "tarifa" });
+  assert.equal(t.status, 200, JSON.stringify(t.body));
+  assert.equal(t.body.necesarios.length, 14);                            // 3 familias: 7 cestas × 2 periodos
+  assert.equal((await E.mandar(own, { accion: "tarifa_preparar" })).body.error, "falta_motivo");
+  const prep = await E.mandar(own, { accion: "tarifa_preparar", motivo: "abrir la venta D-274" });
+  assert.equal(prep.status, 200, JSON.stringify(prep.body));
+  assert.equal(prep.body.creados.length, 14);
+  assert.equal((await E.mandar(own, { accion: "tarifa_preparar", motivo: "otra vez" })).body.creados.length, 0);
+  const importes = Object.values(E.sim.precios).map((p) => p.unit_amount);
+  for (const c of [1295, 2331, 2720, 12950, 23310, 27200]) assert.ok(importes.includes(c), String(c));
+
+  // dos familias: un solo elemento con el importe del servidor
+  const r = await E.pedir(yo, { accion: "comprar", familias: ["PF-CRV", "PF-PHO"], periodo: "mensual",
+    desistimiento: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const ses = r.body.url.split("/").pop();
+  await pasar(E, E.sim.completarCheckout(ses));
+  const sub = E.sim.sesiones[ses].subscription;
+  const lid = await psql(`select licencia_id from public.suscripciones where ref = '${sub}'`);
+  assert.equal(await contr(lid), "PF-PHO-CRV:activa");
+  assert.equal(E.sim.precios[E.sim.subs[sub].items.data[0].price.id].unit_amount, 2331);
+  let m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.deepEqual(m.contrataciones[0].familias.map((f) => f.nombre), ["Photography", "Creative"]);
+
+  // añadir Fashion: ahora, en el mismo elemento (Stripe prorratea la diferencia: la parte que falta)
+  const a = await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO", "PF-CRV", "PF-FSH"], periodo: "mensual",
+    desistimiento: true });
+  assert.deepEqual([a.status, a.body.cuando], [200, "ahora"], JSON.stringify(a.body));
+  await pasar(E);
+  assert.equal(E.sim.subs[sub].items.data.length, 1);
+  assert.equal(E.sim.precios[E.sim.subs[sub].items.data[0].price.id].unit_amount, 2720);
+  assert.deepEqual(await contrSet(lid), ["PF-PHO-CRV-FSH:activa", "PF-PHO-CRV:terminada"]);
+  const dchos = await psql(`select array_to_string(licencia.derechos_vivos('${lid}'), ',')`);
+  for (const d of ["environment.events.access", "environment.flow.access", "environment.fashion.access"]) {
+    assert.ok(dchos.includes(d), d);
+  }
+
+  // cambiar una por otra no: de una en una
+  // quitar Creative: al final del periodo; hasta entonces sigue con todo
+  assert.equal((await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO", "PF-FSH"], periodo: "mensual",
+    desistimiento: true })).body.error, "ya_incluido");
+  const q = await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO", "PF-FSH"], periodo: "mensual", bajar: true });
+  assert.deepEqual([q.status, q.body.cuando], [200, "fin"], JSON.stringify(q.body));
+  await pasar(E);
+  assert.deepEqual(await contrSet(lid), ["PF-PHO-CRV-FSH:activa", "PF-PHO-CRV:terminada"]);
+  E.sim.avanzar(31);
+  await pasar(E, E.sim.cobrar(sub));
+  assert.equal(E.sim.precios[E.sim.subs[sub].items.data[0].price.id].unit_amount, 2331);   // dos familias, −10 %
+  assert.deepEqual(await contrSet(lid), ["PF-PHO-CRV-FSH:terminada", "PF-PHO-CRV:terminada", "PF-PHO-FSH:activa"]);
+  m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.deepEqual(m.contrataciones.map((c) => c.familias.map((f) => f.producto)), [["PF-PHO", "PF-FSH"]]);
+
+  assert.equal((await E.pedir(yo, { accion: "comprar", familias: ["PF-CRV", "PF-PHO"], periodo: "mensual",
+    desistimiento: true })).body.error, "de_una_en_una");                 // Fashion por Creative: en dos pasos
+  assert.equal((await E.pedir(yo, { accion: "comprar", familias: ["PF-3D"], periodo: "mensual",
+    desistimiento: true })).body.error, "proximamente");
+  assert.equal((await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO"], periodo: "semanal",
+    desistimiento: true })).status, 400);
+});

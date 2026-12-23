@@ -912,3 +912,61 @@ class Precios012(unittest.TestCase):
         self.pg.apply("012_precios.sql")
         self.pg.apply("012_precios.sql")
         self.assertEqual(self.pg.sql("select count(*) from public.composiciones where producto = 'PF-ALL'"), "2")
+
+
+@unittest.skipIf(SKIP, SKIP)
+class Cestas013(unittest.TestCase):
+    """013: una cesta de familias = un producto con la unión de sus derechos y un plan con el total del servidor."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-013")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="013")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def j(self, q):
+        import json
+        return json.loads(self.pg.sql(q))
+
+    def test_codigos_y_union(self):
+        self.assertEqual(self.pg.sql("select licencia.cesta_codigo(array['PF-CRV','PF-PHO'])"), "PF-PHO-CRV")
+        self.assertEqual(self.pg.sql("select licencia.cesta_codigo(array['PF-FSH'])"), "PF-FSH")
+        self.assertEqual(self.pg.sql("select licencia.cesta_codigo(array['PF-PHO','PF-CRV','PF-FSH','PF-3D'])"), "PF-ALL")
+        c = self.j("select licencia.cesta_asegurar(array['PF-FSH','PF-PHO'])")
+        self.assertEqual((c["producto"], c["familias"]), ("PF-PHO-FSH", ["PF-PHO", "PF-FSH"]))
+        d = self.pg.sql("select array_to_string(derechos, ',') from public.composiciones where producto = 'PF-PHO-FSH'")
+        for x in ("environment.events.access", "environment.fashion.access", "workspace.portrait.access"):
+            self.assertIn(x, d)
+        self.j("select licencia.cesta_asegurar(array['PF-FSH','PF-PHO'])")                      # otra vez: igual
+        self.assertEqual(self.pg.sql("select count(*) from public.composiciones where producto = 'PF-PHO-FSH'"), "1")
+        with self.assertRaisesRegex(PgError, "no_existe"):
+            self.pg.sql("select licencia.cesta_codigo(array['PF-DES'])")
+        # la lista vieja de precios no enseña las cestas
+        self.assertNotIn("PF-PHO-FSH", self.pg.sql("select licencia.precios()::text"))
+
+    def test_necesarios(self):
+        n = self.j("select licencia.tarifa_necesarios()")
+        self.assertEqual(len(n), 14)
+        x = next(i for i in n if i["producto"] == "PF-PHO-CRV-FSH" and i["periodo"] == "anual")
+        self.assertEqual((x["precio_cent"], x["plan"], x["nombre"]), (27200, None, "Photography + Creative + Fashion"))
+        with self.assertRaisesRegex(PgError, "precio_no_listo"):
+            self.pg.sql(f"select licencia.cesta_plan('{self.pg.user()}', array['PF-PHO'], 'mensual')")
+
+    def test_idempotente_y_down(self):
+        self.j("select licencia.cesta_asegurar(array['PF-CRV','PF-PHO'])")
+        self.pg.apply("013_cestas.sql")
+        self.pg.apply("013_cestas_down.sql")
+        self.assertEqual(self.pg.sql("select to_regclass('public.cestas') is null"), "t")
+        self.assertEqual(self.pg.sql("select count(*) from public.productos where codigo = 'PF-PHO-CRV'"), "0")
+        self.assertEqual(self.pg.sql("select to_regclass('public.tarifas') is not null"), "t")       # la 012 sigue
+        self.pg.apply("013_cestas_down.sql")
+        self.pg.apply("013_cestas.sql")
+        self.pg.apply("013_cestas.sql")

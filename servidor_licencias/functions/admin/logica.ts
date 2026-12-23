@@ -52,7 +52,8 @@ const PERMISO: Record<string, string | null> = {
   prueba_alargar: "licencias.conceder", liberar: "licencias.liberar", auditoria: "auditoria.ver", rol_poner: "roles.dar",
   licencia: "clientes.ver", contratar: "contratacion.editar", contratacion: "contratacion.editar",
   conceder: "contratacion.editar", quitar_concesion: "contratacion.editar", planes: "catalogo.ver",
-  plan_crear: "catalogo.editar", plan_activo: "catalogo.editar",
+  plan_crear: "catalogo.editar", plan_activo: "catalogo.editar", tarifa: "catalogo.ver",
+  tarifa_preparar: "catalogo.editar",
   founder_lista: "founder.ver", founder_ver: "founder.ver", founder_invitar: "founder.invitar",
   founder_reenviar: "founder.invitar", founder_cambiar: "founder.invitar", founder_retirar: "founder.invitar",
 };
@@ -394,6 +395,36 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const r = await llamar(deps, "licencia.founder_retirar", { id, quien });
         await auditar("founder:" + id, null, r);
         return json(200, r, h);
+      }
+      // ---------------------------------------------------------------- tarifa (D-274, 012 y 013)
+      case "tarifa":
+        return json(200, { tarifa: await llamar(deps, "licencia.tarifa", {}),
+          necesarios: await llamar(deps, "licencia.tarifa_necesarios", {}) }, h);
+      case "tarifa_preparar": {
+        // Crea en Stripe lo que falta para vender la tarifa activa: un producto por cesta y un precio por periodo con
+        // el importe del servidor (IVA incluido), y su plan. Lo que ya está no se toca; repetir no duplica (claves).
+        if (!deps.proveedor) throw new Fallo(503, "proveedor");
+        const falta = (await llamar(deps, "licencia.tarifa_necesarios", {}) as { producto: string; familias: string[];
+          periodo: "mensual" | "anual"; precio_cent: number; moneda: string; nombre: string; plan: string | null }[])
+          .filter((x) => !x.plan);
+        const hechos = [];
+        for (const x of falta) {
+          const c = await llamar(deps, "licencia.cesta_asegurar", { familias: x.familias }) as { producto: string;
+            nombre: string; stripe_product: string | null };
+          let prod = c.stripe_product;
+          if (!prod) {
+            prod = await deps.proveedor.crearProducto(c.nombre, c.producto, `producto-${c.producto}`);
+            await llamar(deps, "licencia.producto_stripe", { producto: c.producto, ref: prod });
+          }
+          const price = await deps.proveedor.crearPrecio({ producto: prod, importe_cent: x.precio_cent,
+            moneda: x.moneda, periodo: x.periodo, codigo: c.producto,
+            clave: `precio-${c.producto}-${x.periodo}-${x.precio_cent}` });
+          const r = await llamar(deps, "licencia.admin_plan_crear", { producto: c.producto, nombre: x.nombre,
+            periodo: x.periodo, precio_cent: x.precio_cent, moneda: x.moneda, stripe_price: price, quien });
+          await auditar("plan:" + (r as { id: string }).id, null, r);
+          hechos.push(r);
+        }
+        return json(200, { creados: hechos }, h);
       }
       case "plan_activo": {
         const plan = uuid(cuerpo.plan);

@@ -62,6 +62,10 @@ export interface Proveedor {
   enlacePortal(cliente: string, volver: string): Promise<string>;
   // Para enlazar un plan nuevo (backoffice): lo que dice Stripe de un price_….
   leerPrecio(price: string): Promise<Precio>;
+  // Backoffice «Preparar los precios de la tarifa» (D-274): un producto y un precio recurrente con el IVA incluido.
+  crearProducto(nombre: string, codigo: string, clave: string): Promise<string>;
+  crearPrecio(p: { producto: string; importe_cent: number; moneda: string; periodo: "mensual" | "anual";
+    codigo: string; clave: string }): Promise<string>;
 }
 
 export type Precio = { ref: string; producto: string | null; importe_cent: number | null; moneda: string;
@@ -283,6 +287,17 @@ export function stripe(clave: string, fetcher: Fetch, ahora: () => number = Date
       return { ref: p.id, producto: ref(p.product), importe_cent: Number.isInteger(p.unit_amount) ? p.unit_amount : null,
         moneda: String(p.currency || "").toUpperCase(), periodo: iv === "month" ? "mensual" : iv === "year" ? "anual" : null,
         activo: !!p.active };
+    },
+    async crearProducto(nombre, codigo, clave) {
+      const p = await api("POST", "/products", { name: nombre, metadata: { pf_producto: codigo } }, clave);
+      return p.id;
+    },
+    async crearPrecio(p) {
+      if (!Number.isInteger(p.importe_cent) || p.importe_cent < 0) throw new ErrorProveedor(400, "importe");
+      const r = await api("POST", "/prices", { product: id(p.producto), unit_amount: p.importe_cent,
+        currency: p.moneda.toLowerCase(), recurring: { interval: p.periodo === "anual" ? "year" : "month" },
+        tax_behavior: "inclusive", metadata: { pf_producto: p.codigo } }, p.clave);
+      return r.id;
     },
     async enlacePortal(cliente, volver) {
       const s = await api("POST", "/billing_portal/sessions", { customer: id(cliente), return_url: volver });

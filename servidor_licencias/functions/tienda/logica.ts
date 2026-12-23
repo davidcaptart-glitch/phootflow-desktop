@@ -34,7 +34,7 @@ const ESTADO: Record<string, number> = {
   peticion: 400, plan_no_valido: 400, falta_desistimiento: 400, cuenta_inactiva: 403, solo_administrador: 403,
   no_existe: 404, no_encontrado: 404, clave_no_valida: 404, ya_incluido: 409, sin_producto_compatible: 409,
   periodo_distinto: 409, cambio_no_posible: 409,
-  de_otra_cuenta: 409, proximamente: 409, sin_familia: 409, pasa_de_completo: 409, invitacion_no_valida: 404, caducada: 410, usada: 409, retirada: 410, otro_correo: 409,
+  de_otra_cuenta: 409, de_una_en_una: 409, precio_no_listo: 503, proximamente: 409, sin_familia: 409, pasa_de_completo: 409, invitacion_no_valida: 404, caducada: 410, usada: 409, retirada: 410, otro_correo: 409,
   correo_sin_verificar: 403, prueba_usada: 409, prueba_usada_equipo: 409, ya_tiene_licencia: 409, limite: 429,
 };
 // Por persona y hora (identidad.limite, R-24). «estado» lo consulta «Listo» cada 2 s durante 60 s.
@@ -158,7 +158,19 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
 
     switch (accion) {
       case "comprar": {
-        const plan = texto(cuerpo.plan, 36);
+        // Por la tarifa (D-274): `familias` + `periodo`, y el servidor elige el plan de esa cesta con el importe de
+        // `presupuesto`. Añadir una familia = subir (se paga ya la parte que falta); quitarla = `bajar`, al final.
+        // Con `plan`, como antes (la lista de la 008).
+        let plan: string | null;
+        if (cuerpo.familias !== undefined) {
+          const periodo = cuerpo.periodo === "anual" ? "anual" : cuerpo.periodo === "mensual" ? "mensual" : null;
+          if (!periodo) throw new Fallo(400, "peticion");
+          const c = await llamar(deps, "licencia.cesta_plan", { cuenta: uid, familias: codigos(cuerpo.familias, 10, true),
+            periodo }) as { plan: string };
+          plan = c.plan;
+        } else {
+          plan = texto(cuerpo.plan, 36);
+        }
         if (!plan || !UUID.test(plan)) throw new Fallo(400, "peticion");
         const prov = proveedor(deps);
         // `bajar: true` solo desde «Cambiar de plan»: sin él, lo que ya tiene es ya_incluido (nunca baja sin querer)
@@ -200,10 +212,18 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       }
       case "mis_licencias": {
         const ls = await llamar(deps, "licencia.mis_licencias", { cuenta: uid }) as Record<string, unknown>[];
+        // cestas (D-274): qué familias trae cada producto de varias (la 013 puede no estar aplicada)
+        const ce = await deps.rpc("licencia.cestas", {});
+        const cestas = (ce.error ? {} : ce.data ?? {}) as Record<string, unknown>;
         // founder (D-272): sin precio ni suscripción; la 011 puede no estar aplicada
         const fs = await deps.rpc("licencia.founder_mio", { cuenta: uid });
         const por = new Map(((fs.error ? [] : fs.data) as { licencia: string }[] ?? []).map((f) => [f.licencia, f]));
-        for (const l of ls) l.founder = por.get(l.licencia as string) ?? null;
+        for (const l of ls) {
+          l.founder = por.get(l.licencia as string) ?? null;
+          for (const c of (l.contrataciones ?? []) as Record<string, unknown>[]) {
+            c.familias = cestas[c.producto as string] ?? null;
+          }
+        }
         return json(200, { licencias: ls }, h);
       }
       case "founder": {                              // aceptar una invitación founder con la cuenta abierta

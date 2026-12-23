@@ -139,6 +139,20 @@ export class StripeSimulado {
       return guardar(s);
     }
     if ((p = /^\/checkout\/sessions\/([\w]+)$/.exec(ruta))) return this.sesiones[p[1]] ? resp(200, this.sesiones[p[1]]) : no();
+    if (ruta === "/products" && m === "POST") {
+      const pr = { id: this.id("prod"), object: "product", name: f.name, metadata: { pf_producto: f["metadata[pf_producto]"] } };
+      (this.productos ??= {})[pr.id] = pr;
+      return guardar(pr);
+    }
+    if (ruta === "/prices" && m === "POST") {
+      if (!this.productos?.[f.product] || !/^\d+$/.test(f.unit_amount ?? "") || f.tax_behavior !== "inclusive") {
+        return resp(400, { error: { code: "parameter_invalid" } });
+      }
+      const iv = f["recurring[interval]"];
+      const pid = this.id("price") + (iv === "year" ? "_a" : "");          // «_a» = anual, como los de las pruebas
+      this.precio(pid, { importe: Number(f.unit_amount), moneda: f.currency, intervalo: iv, producto: f.product });
+      return guardar(this.precios[pid]);
+    }
     if ((p = /^\/prices\/([\w]+)$/.exec(ruta))) {
       const pr = this.precios?.[p[1]];
       return pr ? resp(200, pr) : no();
