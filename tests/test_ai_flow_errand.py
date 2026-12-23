@@ -34,7 +34,7 @@ def script():
         PV.Turn(stop=PV.TOOLS, calls=[c("flow__signage__products")]),                 # antes de crear: se puede
         PV.Turn(stop=PV.TOOLS, calls=[c("flow__doc__new", product="Póster A3", name="Cartel Fiesta")]),
         PV.Turn(stop=PV.TOOLS, calls=[c("flow__text__add", text="Fiesta de {{Barrio}}", style="titulo"),
-                                      c("flow__text__add", text="Sábado 14 · 22:00")]),
+                                      c("flow__text__add", text="Sábado 14 · 22:00", y=200)]),   # debajo del título
         PV.Turn(stop=PV.TOOLS, calls=[c("flow__data__merge", data="Barrio\nCentro\nPuerto", name="Carteles por barrio")]),
         PV.Turn(stop=PV.TOOLS, calls=[c("flow__signage__campaign", sizes="Póster A2 | Roll-up 85×200")]),
         PV.Turn(stop=PV.TOOLS, calls=[c("flow__doc__check")]),

@@ -447,6 +447,12 @@ class Runner:
     # ------------------------------------------------------------------ el bucle
     def _safe_run(self, user_text):
         try:
+            if hasattr(self.host, "ctx"):           # lo pedido: la comprobación no lo toma por texto de plantilla
+                said = user_text if isinstance(user_text, str) else ""
+                if not getattr(self.host.ctx, "wanted", ""):
+                    self.host.ctx.wanted = self.e.text
+                if said:
+                    self.host.ctx.wanted = (self.host.ctx.wanted + " " + said)[-4000:]
             self._run(user_text)
         except PV.ProviderError as e:
             kind = {PV.AUTH: "key", PV.NETWORK: "offline", PV.OVERLOADED: "offline", PV.SERVER: "offline",

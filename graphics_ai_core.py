@@ -68,6 +68,7 @@ class Ctx:
     fonts: set | None = None
     selection: list = field(default_factory=list)
     photo: object = None
+    wanted: str = ""        # lo que ha pedido la persona: un texto de ejemplo que también está ahí no es un olvido
 
     def __post_init__(self):
         if self.cache is None:
@@ -658,22 +659,118 @@ def backdrop_issues(d: dict, cache, brand: dict | None = None) -> tuple[list[dic
     return out, seen
 
 
+OVERLAP_BAD = 0.35     # dos textos que comparten más de esto de la caja del menor ya no se leen: error
+LETTER_BAD = 0.15      # lo que pintan dos textos se cruza más que esto de la letra menor: unas caen sobre otras
+COVER_BAD = 0.25       # una forma o una foto encima que tapa más de esto de un texto: error
+
+
+def _area(b) -> float:
+    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+
+def _inter(a, b) -> float:
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
 def overlaps(texts: list, page: int) -> list[dict]:
-    """Avisos de textos que se montan: `texts` = [(elemento, caja x0, y0, x1, y1)] de una página."""
+    """Avisos de textos que se montan: `texts` = [(elemento, caja x0, y0, x1, y1)] de una página. Mucho = error."""
     out = []
     for a in range(len(texts)):
         for c in range(a + 1, len(texts)):
             (ea, ba), (ec, bc) = texts[a], texts[c]
+            share = _inter(ba, bc) / max(min(_area(ba), _area(bc)), 1e-9)
             ix = min(ba[2], bc[2]) - max(ba[0], bc[0])
             iy = min(ba[3], bc[3]) - max(ba[1], bc[1])
-            if ix > 1 and iy > 1 and ix * iy > 0.15 * min((ba[2] - ba[0]) * (ba[3] - ba[1]),
-                                                          (bc[2] - bc[0]) * (bc[3] - bc[1])):
-                out.append(_issue("overlap", "warn", f"«{G.layer_name(ea)[:40]}» y «{G.layer_name(ec)[:40]}» "
-                                  "se montan.", page, ea["id"]))
+            letter = min(float(ea.get("size") or 0), float(ec.get("size") or 0))
+            touch = ix > 1 and letter > 0 and iy > LETTER_BAD * letter     # unas letras caen sobre las otras
+            if share > 0.15 or touch:
+                bad = share > OVERLAP_BAD or touch
+                out.append(_issue("overlap", "error" if bad else "warn", f"«{G.layer_name(ea)[:40]}» y "
+                                  f"«{G.layer_name(ec)[:40]}» se montan" + (": así no se leen. Separa uno de otro "
+                                                                           "(graphics.el.set_box)." if bad else "."),
+                                  page, ea["id"]))
     return out
 
 
-def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, page: int = -1) -> list[dict]:
+_TPL_TEXTS: set | None = None
+
+
+def _norm_text(t: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(t or "").lower())
+    return " ".join("".join(c for c in t if c.isalnum() or c.isspace()).split())
+
+
+def template_texts() -> set:
+    """Los textos de ejemplo de todas las plantillas (normalizados; de dos palabras o más)."""
+    global _TPL_TEXTS
+    if _TPL_TEXTS is None:
+        out = set()
+        for tid in G.TEMPLATES:
+            try:
+                t = new_design(Ctx(), template=tid, brand=False)
+            except Exception:  # noqa: BLE001
+                continue
+            for pg in t["pages"]:
+                for e in pg["elements"]:
+                    if e.get("type") == "text":
+                        for line in [e.get("text", "")] + str(e.get("text", "")).split("\n"):
+                            n = _norm_text(line)
+                            if len(n.split()) >= 2:
+                                out.add(n)
+        _TPL_TEXTS = out
+    return _TPL_TEXTS
+
+
+def _opaque(e: dict) -> bool:
+    """¿Tapa lo que tiene debajo? Una forma con relleno casi opaco o una foto."""
+    if e.get("hidden") or float(e.get("opacity", 1.0)) < 0.85:
+        return False
+    if e.get("type") == "image":
+        return True
+    if e.get("type") != "shape":
+        return False
+    f = str(e.get("fill") or "")
+    return bool(_COLOR.match(f)) and (len(f) < 9 or int(f[7:9], 16) >= 0xD9)
+
+
+def design_issues(d: dict, page: int, els: list, wanted: str = "") -> list[dict]:
+    """Lo que un diseño entregado no puede tener y no se ve en el contraste ni en la imprenta: textos de ejemplo de la
+    plantilla sin cambiar, el mismo texto dos veces, una forma o una foto tapando un texto y marcos de foto vacíos."""
+    out = []
+    asked = _norm_text(wanted)
+    tpl = {t for t in template_texts() if t not in asked} if asked else template_texts()
+    seen = {}
+    for k, e in enumerate(els):
+        if e.get("hidden"):
+            continue
+        nm = G.layer_name(e)[:40]
+        if e.get("type") == "text":
+            lines = [x for x in (_norm_text(s) for s in str(e.get("text", "")).split("\n")) if x]
+            left = [x for x in lines if x in tpl]
+            if left and (len(" ".join(left)) >= 0.5 * len(" ".join(lines)) or _norm_text(e.get("text", "")) in tpl):
+                out.append(_issue("template_text", "error", f"«{nm}» sigue con el texto de ejemplo de la plantilla: "
+                                  "cámbialo por el de la persona (graphics.el.set_text) o quítalo.", page, e["id"]))
+            whole = _norm_text(e.get("text", ""))
+            if len(whole.split()) >= 2:
+                if whole in seen:
+                    out.append(_issue("repeated_text", "warn", f"«{nm}» está dos veces en la página: deja uno.",
+                                      page, e["id"]))
+                seen.setdefault(whole, e["id"])
+            box = G.bbox(e)
+            for o in els[k + 1:]:                              # lo que está encima
+                if _opaque(o) and _inter(box, G.bbox(o)) > COVER_BAD * max(_area(box), 1e-9):
+                    out.append(_issue("covered_text", "error", f"«{G.layer_name(o)[:40]}» tapa a «{nm}»: muévelo, "
+                                      "bájalo de capa o quítalo.", page, e["id"]))
+                    break
+        elif e.get("type") == "image" and not e.get("path") and not e.get("src"):
+            out.append(_issue("empty_frame", "warn", f"«{nm}» es un marco de foto vacío: pon una foto (graphics.el."
+                              "add_photo / graphics.page.fill) o quítalo si no hay fotos.", page, e["id"]))
+    return out
+
+
+def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, page: int = -1,
+           wanted: str = "") -> list[dict]:
     """Texto que no cabe o se sale, solapes de textos, contraste, margen, fuentes que faltan y ppp de las fotos.
     Reutiliza `brand_core.check` (contraste, margen, marca) y `production.preflight` (fuera de página, ppp, fuente
     que falta, letra pequeña); lo de Graphics que no tenía comprobador (texto encogido o fuera, solapes, margen en
@@ -708,6 +805,7 @@ def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, 
         out.append(_issue("preflight", "info", f"No se pudo hacer la comprobación de imprenta: {type(ex).__name__}"))
     W, H = d["w"], d["h"]
     m = MARGIN_PX * min(W, H)
+    views = G.page_views(d)
     for i, pg in enumerate(d["pages"]):
         texts = []
         for e in pg["elements"]:
@@ -735,7 +833,14 @@ def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, 
                     if cw < e["w"] * 0.9:
                         out.append(_issue("dpi", "warn", f"«{nm}» se ve ampliada ×{e['w'] / max(cw, 1):.1f}: "
                                           "puede verse borrosa.", i, e["id"]))
-        out.extend(overlaps(texts, i))
+        inked = []                                  # lo que pintan las letras: un texto que no cabe se sale de su caja
+        for e, box in texts:
+            try:
+                inked.append((e, _ink_box(views[i], e, cache) if not float(e.get("rot", 0)) % 360 else box))
+            except Exception:  # noqa: BLE001 — sin pintor, la caja
+                inked.append((e, box))
+        out.extend(overlaps(inked, i))
+        out.extend(design_issues(d, i, pg["elements"], wanted))
     order = {"error": 0, "warn": 1, "info": 2}
     out = [x for x in out if page < 0 or x["page"] in (None, -1, page)]
     return sorted(out, key=lambda x: (order[x["severity"]], x["page"] if isinstance(x["page"], int) else -1))
@@ -752,7 +857,7 @@ def check(d, ctx: Ctx, page: int = -1) -> dict:
             b = BK.active(ctx.cfg_dir)
         except Exception:  # noqa: BLE001
             b = None
-    found = issues(d, ctx.cache, b, ctx.font_set(), page)
+    found = issues(d, ctx.cache, b, ctx.font_set(), page, ctx.wanted)
     counts = {k: sum(1 for x in found if x["severity"] == k) for k in ("error", "warn", "info")}
     return {"issues": found, "counts": counts}
 

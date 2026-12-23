@@ -1,0 +1,76 @@
+"""graphics.doc.check ve lo que un diseño entregado no puede tener: el texto de ejemplo de la plantilla sin cambiar,
+textos que se montan (también los que se salen de su caja), una forma que tapa un texto, el mismo texto dos veces y
+marcos de foto vacíos. Y un diseño limpio no da errores. Sin red."""
+import tests._qt_env  # noqa: E402,F401
+
+import unittest
+
+from PySide6.QtWidgets import QApplication
+
+import graphics_ai_core as C
+
+APP = QApplication.instance() or QApplication([])
+
+
+def rules(d, sev=None):
+    return [i["rule"] for i in C.check(d, C.Ctx())["issues"] if sev is None or i["severity"] == sev]
+
+
+class Check(unittest.TestCase):
+    def blank(self):
+        return C.new_design(C.Ctx(), size="Instagram cuadrado", brand=False)
+
+    def test_clean_design_has_no_errors(self):
+        d = self.blank()
+        C.add_text(d, C.Ctx(), "Café Lumbre abre el lunes", role="title", y=200)
+        C.add_text(d, C.Ctx(), "Te esperamos a partir de las nueve", y=600)
+        self.assertEqual(rules(d, "error"), [])
+
+    def test_template_text_left_is_an_error_until_changed(self):
+        d = C.new_design(C.Ctx(), template="Tarjeta de visita", brand=False)
+        self.assertIn("template_text", rules(d, "error"))
+        for pg in d["pages"]:
+            for e in pg["elements"]:
+                if e.get("type") == "text":
+                    C.set_text(d, C.Ctx(), e["id"], f"Laura Gil {e['id'][:4]}")
+        self.assertNotIn("template_text", rules(d))
+
+    def test_template_text_that_was_asked_for_is_fine(self):
+        d = C.new_design(C.Ctx(), template="Tarjeta de visita", brand=False)
+        asked = C.Ctx(wanted="Tarjeta para Laura Gil, Fotografía de eventos; en la espalda TU MARCA, "
+                             "Tu nombre y 600 000 000 correo@ejemplo.com www.tuweb.com")
+        self.assertNotIn("template_text", [i["rule"] for i in C.check(d, asked)["issues"]])
+
+    def test_letters_falling_on_other_text(self):
+        d = self.blank()
+        a = C.add_text(d, C.Ctx(), "Horario de verano", role="title", y=100)["id"]
+        el = next(e for e in d["pages"][0]["elements"] if e["id"] == a)
+        el["h"] *= 0.4                                     # la caja se queda corta: las letras se salen de ella
+        C.add_text(d, C.Ctx(), "Abierto de nueve a dos", y=el["y"] + el["h"] + 2)
+        self.assertIn("overlap", rules(d, "error"))
+
+    def test_shape_covering_text(self):
+        d = self.blank()
+        C.add_text(d, C.Ctx(), "Ver ahora mismo", y=500)
+        C.add_shape(d, C.Ctx(), "rect", x=0, y=450, w=1080, h=200, fill="#000000")
+        self.assertIn("covered_text", rules(d, "error"))
+
+    def test_shape_behind_text_is_fine(self):
+        d = self.blank()
+        C.add_shape(d, C.Ctx(), "rect", x=0, y=450, w=1080, h=200, fill="#000000")
+        C.add_text(d, C.Ctx(), "Ver ahora mismo", y=500, color="#FFFFFF")
+        self.assertNotIn("covered_text", rules(d))
+
+    def test_repeated_text_and_empty_frame(self):
+        d = self.blank()
+        C.add_text(d, C.Ctx(), "Corte y peinado", y=100)
+        C.add_text(d, C.Ctx(), "Corte y peinado", y=700)
+        d["pages"][0]["elements"].append({"id": "hueco1", "type": "image", "x": 100, "y": 300, "w": 300, "h": 300,
+                                          "path": "", "name": "Foto (hueco)"})
+        r = rules(d, "warn")
+        self.assertIn("repeated_text", r)
+        self.assertIn("empty_frame", r)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -72,7 +72,9 @@ class WithParams(unittest.TestCase):
                           params={"pct": {"type": "int", "min": 10, "max": 800, "required": True},
                                   "center": {"type": "bool", "default": True}}))
         got = []
-        saved = dict(AB._HANDLERS)
+        saved = [(d, dict(d)) for d in (AB._HANDLERS, AB._PREPARE, AB._HISTORY)]
+        AB._PREPARE.pop("graphics", None)     # lo que dejó otra prueba (una vista ya cerrada) no cuenta aquí
+        AB._HISTORY.pop("graphics", None)
         try:
             AB.bind("graphics", {"graphics.zz.zoomto": lambda pct, center: got.append((pct, center)) or pct})
             eng = T.ToolEngine()
@@ -82,8 +84,9 @@ class WithParams(unittest.TestCase):
             self.assertEqual(eng.call(t, "graphics.zz.zoomto", {"pct": 5}).code, T.INVALID)
             self.assertEqual(got, [(200, True)])
         finally:
-            AB._HANDLERS.clear()
-            AB._HANDLERS.update(saved)
+            for d, old in saved:
+                d.clear()
+                d.update(old)
             R._REGISTRY.pop("graphics.zz.zoomto", None)
 
 

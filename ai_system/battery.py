@@ -239,8 +239,9 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
         if res.ok and isinstance(res.value, dict):
             check_errors = sum(1 for i in res.value.get("issues", []) if i.get("severity") == "error")
             check_warnings = sum(1 for i in res.value.get("issues", []) if i.get("severity") != "error")
-        check_warnings += sum(1 for el in _elements(runner.host.d)               # marcos de foto vacíos
-                              if el.get("type") == "image" and not el.get("src") and not el.get("path"))
+        if not any(i.get("rule") == "empty_frame" for i in (res.value or {}).get("issues", []) if res.ok):
+            check_warnings += sum(1 for el in _elements(runner.host.d)           # marcos de foto vacíos (si no los dice)
+                                  if el.get("type") == "image" and not el.get("src") and not el.get("path"))
     trace = {"steps": runner.e.steps, "unknown": unknown, "used": used, "said": said, "route": route,
              "asked": asked[0],
              "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors,
