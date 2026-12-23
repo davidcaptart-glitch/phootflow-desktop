@@ -53,6 +53,7 @@ QLabel#rdHint {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#rdTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
 QLabel#rdName {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
 QFrame#rdSide {{ background: {T.SURFACE}; border: 0; }}
+QScrollArea#rdScroll, QScrollArea#rdScroll > QWidget > QWidget {{ background: {T.SURFACE}; border: 0; }}
 QFrame#rdBar {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
 QFrame#rdFloat {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 12px; }}
 QFrame#rdFloat QToolButton {{ border: 1px solid transparent; border-radius: 9px; background: transparent; min-width: 38px; min-height: 38px; }}
@@ -728,7 +729,23 @@ class Ui(QObject):
         lay.addLayout(g)
         return f
 
+    def fit_bar(self) -> None:
+        """La barra de abajo, a lo que hay: sin el rótulo, con el nombre solo en la salida elegida y sin la tecla en «Renderizar»."""
+        for small in range(4):
+            self.go.setText(self._go_text.split(" · ")[0] if small == 3 else self._go_text)
+            room = 9999 if not self.bar.isVisible() else self.bar.width() - self.go.sizeHint().width() - 8
+            self.out_lbl.setVisible(small == 0)
+            for k, b in self.outs.items():
+                t = "" if small >= 2 and not b.isChecked() else b.accessibleName()
+                if b.text() != t:
+                    b.setText(t)
+            self.out_box.layout().invalidate()
+            if self.out_box.layout().minimumSize().width() <= room:
+                break
+
     def eventFilter(self, o, e) -> bool:
+        if o is self.bar and e.type() in (QEvent.Resize, QEvent.Show):
+            self.fit_bar()
         if o is self.center and e.type() in (QEvent.Resize, QEvent.Show):
             self.place()
         return False
@@ -764,15 +781,31 @@ class Ui(QObject):
         self.bar = QStackedWidget()
         lay.addWidget(self.bar)
         a = QWidget()
-        h = QHBoxLayout(a)
+        row = QHBoxLayout(a)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(7)
+        self.out_box = QWidget()
+        h = QHBoxLayout(self.out_box)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(7)
-        h.addWidget(label("SALIDA", "rdLbl", False))
+        self.out_area = QScrollArea()                         # si no cabe se encoge y, si aún no, se desplaza: nunca ensancha la ventana
+        self.out_area.setObjectName("rdScroll")
+        self.out_area.setWidgetResizable(True)
+        self.out_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.out_area.setMinimumWidth(120)
+        self.out_area.setFixedHeight(48)
+        self.out_area.setWidget(self.out_box)
+        self.bar.installEventFilter(self)
+        row.addWidget(self.out_area, 1)
+        self.out_lbl = label("SALIDA", "rdLbl", False)
+        h.addWidget(self.out_lbl)
         self.outs = {}
         g = QButtonGroup(self)
         for k, t in OUTPUTS:
             b = QPushButton(QIcon(RI.pixmap(k, 17, ACCENT)), tr(t))
             b.setObjectName("rdOut")
+            b.setAccessibleName(tr(t))
+            b.setToolTip(tr(t))
             b.setCheckable(True)
             b.clicked.connect(lambda _=0, k=k: v.set_output(kind=k))
             g.addButton(b)
@@ -799,6 +832,7 @@ class Ui(QObject):
         self.secs.setRange(1, 30)
         self.secs.setSuffix(tr(" s por tramo"))
         self.secs.setKeyboardTracking(False)
+        self.secs.setFixedWidth(112)
         self.secs.valueChanged.connect(lambda n: v.set_output(seconds=n * 2.0))
         h.addWidget(self.secs)
         seg = QFrame()
@@ -821,7 +855,8 @@ class Ui(QObject):
         h.addWidget(seg)
         h.addStretch(1)
         self.go = button("Renderizar · F12", v.render, "", True)
-        h.addWidget(self.go)
+        self._go_text = self.go.text()
+        row.addWidget(self.go)
         self.bar.addWidget(a)
         w = QWidget()
         j = QHBoxLayout(w)
@@ -1231,8 +1266,9 @@ class Ui(QObject):
         self.go.setEnabled(not why)
         from actions import bind as AB
         keys = AB.display_keys(AB.keys_for("render.output." + {"path": "video"}.get(o["kind"], o["kind"])))      # cada salida tiene su tecla
-        self.go.setText(tr("Renderizar") + (" · " + keys if keys else ""))
-        self.go.setToolTip(why)
+        self._go_text = tr("Renderizar") + (" · " + keys if keys else "")
+        self.go.setToolTip(why or self._go_text)
+        self.fit_bar()
         self.bar.setCurrentIndex(1 if j is not None and not j.is_final else 0)
         self.place()
 

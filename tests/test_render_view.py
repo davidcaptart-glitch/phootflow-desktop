@@ -254,6 +254,20 @@ class Paneles(Base):
             self.v.ui.show_tab(k)
             self.assertIs(self.v.ui.pages.currentWidget(), self.v.ui.page[k])
 
+    def test_cabe_en_un_portatil_con_el_carril(self):
+        v = self.v
+        v.resize(1366 - 76, 650)
+        v.show()
+        for k in ("image", "turntable", "path"):
+            v.set_output(kind=k)
+            app.processEvents()
+            self.assertLessEqual(v.minimumSizeHint().width(), 1290, k)
+            self.assertLessEqual(v.ui.out_box.layout().minimumSize().width(), v.ui.bar.width() - v.ui.go.sizeHint().width() - 7, k)
+            self.assertTrue(v.ui.outs[k].text(), k)
+        v.resize(1900, 800)
+        app.processEvents()
+        self.assertTrue(all(b.text() for b in v.ui.outs.values()))
+
     def test_luz(self):
         v = self.v
         v.ui.show_tab("light")
