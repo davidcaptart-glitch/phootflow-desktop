@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtWidgets import QDoubleSpinBox, QLabel, QPushButton
+from PySide6.QtWidgets import QDoubleSpinBox, QLabel
 
 import tattoo.model as TM
 import workspaces.view_kit as VK
@@ -23,8 +23,7 @@ def stroke_style(style: dict) -> dict:
 
 
 class DesignerPage(VK.BorrowBand):
-    """La banda común de los workspaces (`view_kit.BorrowBand`) con lo que Tattoo aporta: el trazo en mm y el
-    stencil (aún desactivado). `back` = «Volver al proyecto»."""
+    """La banda común de los workspaces (`view_kit.BorrowBand`) con lo que Tattoo aporta: el trazo en mm . `back` = «Volver al proyecto»."""
 
     def __init__(self):
         super().__init__("tattoo", "Volver al proyecto")
@@ -34,11 +33,6 @@ class DesignerPage(VK.BorrowBand):
         self.stroke.setToolTip("Grosor del trazo de lo que dibujes a partir de ahora (del estilo del diseño)")
         self.stroke.valueChanged.connect(self._set_stroke)
         self.option(self.stroke)
-        self.b_stencil = QPushButton("Crear stencil")
-        self.b_stencil.setObjectName("ghost")
-        self.b_stencil.setEnabled(False)
-        self.b_stencil.setToolTip("Todavía no está en esta versión de TATTOO STUDIO")
-        self.option(self.b_stencil)
 
     def attach(self, view, design: dict, style: dict, project_name: str = "") -> None:
         super().attach(view)

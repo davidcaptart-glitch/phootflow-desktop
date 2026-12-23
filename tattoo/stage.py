@@ -1,7 +1,7 @@
 """El modelo abierto en «Probar en 3D»: sitio, tinta, deformación en colores y zonas sin datos, para el visor común (sin Qt).
 
     st = open_stage(m)                                  # el cuerpo, un escaneo, un personaje o un objeto
-    a = st.hit(origen, dirección, postura)              # el sitio bajo el ratón, o None
+    a = st.hit(origen, dirección, piel)                 # el sitio bajo el ratón, o None
     lk = look(dibujo, patch.size, color de la piel)     # la tinta, lista para la tarjeta gráfica
     sc = st.scene([(patch, lk)], postura, tono)         # se pinta con `render3d`, como cualquiera
 
@@ -83,11 +83,12 @@ class _Stage:
     def allowed(self, tri: int) -> bool:
         return True
 
-    def hit(self, origin, direction, pose=None) -> dict | None:
-        """El sitio de la piel bajo un rayo, derecho según el modelo de pie. None fuera del modelo, sobre la ropa o donde no hay datos."""
+    def hit(self, origin, direction, posed: Surface | None = None) -> dict | None:
+        """El sitio de la piel bajo un rayo, derecho según el modelo de pie. None fuera del modelo, sobre la ropa o donde no hay datos.
+        `posed`: la piel en la postura que se está viendo."""
         from render3d.pick import ray_hit
         d = np.asarray(direction, float)
-        s = self.posed(pose)
+        s = posed or self.surface
         h = ray_hit(s.pos, s.tri, np.asarray(origin, float), d / max(np.linalg.norm(d), 1e-30))
         if h is None or not self.allowed(int(h[0])):
             return None
@@ -150,6 +151,7 @@ class BodyStage(_Stage):
         from tattoo.body import Body
         self.map, self.body = m, Body(m)
         self.surface = self.body.surface
+        self._covered = self.body._model(None)["covered"]
         self._posed: tuple = (None, None)
         self._bases: dict = {}
         self._pores = {k: {"data": d, "mime": "image/png", "name": "Piel", "wrap": "repeat"} for k, d in I.pores().items()}
@@ -172,7 +174,7 @@ class BodyStage(_Stage):
         return d["nrm"][d["tri"][faces]]
 
     def allowed(self, tri: int) -> bool:
-        return not self.body._model(None)["covered"][tri]
+        return not self._covered[tri]
 
     def lay(self, p, quick=False):
         return self.body.lay(p, quick)

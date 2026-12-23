@@ -1,0 +1,486 @@
+"""El lienzo de «Probar en 3D»: el visor común de 3D con el tatuaje encima.
+
+Arrastrar el tatuaje lo mueve por la piel; una esquina, el tamaño; el círculo, el giro. Fuera de él, arrastrar gira la vista y la rueda acerca
+(D-310). Cuando la piel se acaba bajo el ratón, la vista gira sola y el tatuaje sigue. Girar la vista nunca mueve un tatuaje.
+
+Aquí no se decide nada: cada gesto se avisa y la página (`tattoo.try3d`) contesta con lo que hay que enseñar (`show_result`).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
+
+import theme as T
+import workspaces.view_kit as VK
+from render3d import overlay as OV
+from render3d import scene as SC
+from render3d.viewer import DRAG, SceneViewer
+from tattoo import placement as PL
+from tattoo import stage as S
+
+NEAR = 11                                    # px para coger un asa
+KNOB = 34                                    # px del círculo que gira, por encima del dibujo
+SLOW = 0.42                                  # cuánto tiene que mirar la piel hacia aquí para no girar la vista
+EDGE = 13                                    # puntos por lado del marco
+
+
+class TattooCanvas(SceneViewer):
+    moved = Signal(object, bool)             # {"anchor" | "w_mm" | "rot"}, ¿ya se ha soltado?
+    chosen = Signal(str)                     # el tatuaje tocado, o "" si se ha tocado fuera
+    dropped = Signal()                       # un clic mientras se lleva un dibujo nuevo
+    cancelled = Signal()
+    bent = Signal(object, object, bool)      # el punto agarrado, cuántos px se ha tirado de él (None al empezar), ¿ya se ha soltado?
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(280, 220)
+        self.setAccessibleName("El modelo con sus tatuajes")
+        self.color = QColor(VK.space_color(VK._ws("tattoo"))).lighter(150)                   # el del espacio, claro: se lee sobre la piel
+        for k, v in (("grid", False), ("edges", False), ("bg", T.SURFACE_3)):
+            self.set_option(k, v)
+        self.stage = None
+        self.surface = None                  # la piel en la postura que se ve
+        self.layers: list[dict] = []         # de abajo arriba: {"id", "patch", "locked", "size_mm", "rot"}
+        self.pick_id = ""
+        self.carry = False                   # se lleva un dibujo nuevo con el ratón
+        self.red = False
+        self.say, self.warn, self.legend = "", "", False
+        self.yaw, self.power = 40.0, 0.7     # la luz
+        self.joints: list[dict] = []         # los puntos que se agarran para doblar el cuerpo, si está encendido
+        self.joint = ""
+        self.person = False                  # en una persona, su izquierda es la nuestra al revés
+        self._own: dict | None = None
+        self._frame3: dict | None = None
+        self._hot = ""
+        self._mouse = (0.0, 0.0)
+        self._turn = QTimer(self, interval=33, timeout=self._follow)
+        self._soon = QTimer(self, singleShot=True, interval=0, timeout=self._drag_now)
+
+    # ------------------------------------------------------------------ lo que se ve
+    def show_result(self, sc: dict, surface, layers: list[dict], refit: bool = False, along: bool = False) -> None:
+        """`along`: el cuerpo se ha movido y la vista va con el tatuaje."""
+        was = self._frame3["p"][-1] if along and self._frame3 is not None and self._frame3["ok"][-1] else None
+        self.surface, self.layers = surface, layers
+        self._outline()
+        if was is not None and self._frame3 is not None and self._frame3["ok"][-1]:
+            cam = self.layout3d.cams[self.layout3d.main]
+            cam.target = np.asarray(cam.target, float) + self._frame3["p"][-1] - was
+        self.set_scene(sc, False)
+        if refit:
+            self.see_all()
+
+    def choose(self, pid: str) -> None:
+        self.pick_id = pid
+        self._outline()
+        self.update()
+
+    def current(self) -> dict | None:
+        return next((x for x in self.layers if x["id"] == self.pick_id), None)
+
+    def _outline(self) -> None:
+        """El marco del dibujo elegido, pegado a la piel."""
+        self._frame3, la = None, self.current()
+        if la is None or self.surface is None or not len(la["patch"].faces):
+            return
+        w, h = la["patch"].size
+        c = np.array([[-w / 2, h / 2], [w / 2, h / 2], [w / 2, -h / 2], [-w / 2, -h / 2]])
+        t = np.linspace(0, 1, EDGE)[:, None]
+        q = np.concatenate([c[i] + (c[(i + 1) % 4] - c[i]) * t for i in range(4)] + [np.zeros((1, 2))])
+        f, bar = la["patch"].find(q)
+        s = self.surface
+        tri = s.wt[la["patch"].faces[np.maximum(f, 0)]]
+        p, n = np.einsum("nk,nkj->nj", bar, s.p[tri]), s.fn[la["patch"].faces[np.maximum(f, 0)]]
+        self._frame3 = {"p": p + n * 0.3, "n": n, "ok": f >= 0}
+
+    def _screen(self, p: np.ndarray, n: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """(px en el visor, cuánto mira la piel hacia aquí)."""
+        cam = self.layout3d.cams[self.layout3d.main]
+        x, y, w, h = self._rect(self.layout3d.main)
+        proj, view = cam.matrices(w / max(h, 1))
+        q = np.c_[p, np.ones(len(p))] @ (proj @ view).T
+        k = np.where(np.abs(q[:, 3:]) < 1e-9, 1e-9, q[:, 3:])
+        q = q[:, :2] / k
+        out = np.c_[x + (q[:, 0] + 1) / 2 * w, y + (1 - q[:, 1]) / 2 * h]
+        if n is None:
+            return out, np.ones(len(p))
+        d = cam.eye() - p
+        return out, np.sum(n * d, axis=1) / np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+
+    def knobs(self) -> dict:
+        """{asa: (x, y)} de lo elegido: cuatro esquinas, el círculo y el centro."""
+        fr = self._frame3
+        la = self.current()
+        if fr is None or la is None or la["locked"] or self.carry:
+            return {}
+        q, see = self._screen(fr["p"], fr["n"])
+        ok = fr["ok"] & (see > 0.05)
+        out = {}
+        for k, i in (("tl", 0), ("tr", EDGE), ("br", 2 * EDGE), ("bl", 3 * EDGE)):
+            if ok[i]:
+                out[k] = tuple(q[i])
+        if fr["ok"][-1]:
+            out["center"] = tuple(q[-1])
+            m = EDGE // 2
+            if ok[m]:
+                v = q[m] - q[-1]
+                ln = float(np.linalg.norm(v))
+                out["rot"] = tuple(q[m] + (v / ln if ln > 1 else np.array([0, -1.0])) * KNOB)
+        return out
+
+    # ------------------------------------------------------------------ vistas
+    def see_all(self) -> None:
+        self.fit()
+
+    def step_zoom(self, k: float) -> None:
+        self.layout3d.cams[self.layout3d.main].zoom(k)
+        self.cameraChanged.emit(self.layout3d.main)
+        self.update()
+
+    def look_at_tattoo(self, room: float = 1.35) -> None:
+        """De frente al tatuaje elegido. `room`: cuántas veces cabe el tatuaje en lo que se ve."""
+        fr, la = self._frame3, self.current()
+        if fr is None or not fr["ok"][-1]:
+            return
+        cam, r = self.layout3d.cams[self.layout3d.main], self._rect(self.layout3d.main)
+        n = fr["n"][-1]
+        cam.yaw, cam.pitch = math.degrees(math.atan2(n[0], n[2])), max(-80.0, min(80.0, math.degrees(math.asin(np.clip(n[1], -1, 1)))))
+        cam.target = fr["p"][-1].copy()
+        half = max(la["patch"].size[1], la["patch"].size[0] * r[3] / max(r[2], 1)) / 2 * room
+        if room > 2:
+            half = min(max(half, 230.0), 420.0)
+        cam.dist = half / math.tan(math.radians(cam.fov) / 2)
+        self._fit = False
+        self.cameraChanged.emit(self.layout3d.main)
+        self.update()
+
+    def bbox(self):
+        """Lo que se encuadra: el modelo, sin contar los tatuajes."""
+        s = self.surface
+        return super().bbox() if s is None else (s.p.min(axis=0), s.p.max(axis=0))
+
+    # ------------------------------------------------------------------ luz
+    def set_light(self, yaw: float, power: float) -> None:
+        self.yaw, self.power = yaw, power
+        self.update()
+
+    def lights(self) -> list[dict]:
+        """La luz va con quien mira: al girar el modelo, lo que tienes delante sigue iluminado."""
+        r, u, b = self.layout3d.cams[self.layout3d.main].axes()
+        a = math.radians(self.yaw)
+        out = []
+        for ang, up, k in ((a, 0.55, 2.6), (a + math.pi * 0.8, 0.2, 0.7)):
+            d = -(r * math.sin(ang) + b * math.cos(ang) + u * up)
+            out.append(SC.light("sun", id=f"luz{len(out)}", dir=(d / np.linalg.norm(d)).tolist(), intensity=k * self.power, angle=5.0, shadow=not out))
+        return out
+
+    def paintGL(self) -> None:
+        if self.sc is not None:
+            if self._fit:                                    # la luz sale de la cámara, que aún no está en su sitio
+                self._fit = False
+                self._fit_views()
+            self.sc["lights"] = self.lights()
+            self.sc["env"] = SC.environment({"kind": "studio", "strength": 0.25 + 0.3 * self.power, "bg": T.SURFACE_3})
+        super().paintGL()
+
+    # ------------------------------------------------------------------ ratón
+    def under(self, x: float, y: float) -> dict | None:
+        """El sitio de la piel bajo el ratón."""
+        got = self.layout3d.ray(x, y, self.width(), self.height()) if self.stage is not None and self.surface is not None else None
+        return self.stage.hit(got[1], got[2], self.surface) if got else None
+
+    def tattoo_at(self, a: dict | None) -> str:
+        """El tatuaje de más arriba en ese sitio (dentro de su marco)."""
+        for la in reversed(self.layers) if a else ():
+            pa = la["patch"]
+            for i in np.nonzero(pa.faces == a["tri"])[0]:
+                x, y = np.asarray(a["bary"]) @ pa.at[i]
+                if abs(x) <= pa.size[0] / 2 and abs(y) <= pa.size[1] / 2:
+                    return la["id"]
+        return ""
+
+    def _handle_at(self, x: float, y: float) -> str:
+        best, far = "", NEAR ** 2
+        for k, (a, b) in self.knobs().items():
+            d = (a - x) ** 2 + (b - y) ** 2
+            if k != "center" and d <= far:
+                best, far = k, d
+        return best
+
+    def see(self) -> np.ndarray:
+        """(2, 3): los px de pantalla que se mueve algo por cada mm en cada eje del mundo, a la distancia de lo que se mira."""
+        cam = self.layout3d.cams[self.layout3d.main]
+        k = self._rect(self.layout3d.main)[3] / 2 / max(cam.half, 1e-9)
+        r, u, _b = cam.axes()
+        return np.stack([r * k, -u * k])
+
+    def _joint_at(self, x: float, y: float) -> dict | None:
+        if not self.joints:
+            return None
+        q, _s = self._screen(np.array([j["at"] for j in self.joints]))
+        d = np.hypot(q[:, 0] - x, q[:, 1] - y)
+        i = int(np.argmin(d))
+        return self.joints[i] if d[i] <= NEAR + 3 else None
+
+    def _grab(self, _i: int, x: float, y: float) -> bool:
+        if self.carry or self.stage is None:
+            return False
+        j = self._joint_at(x, y)
+        if j is not None:
+            self.joint = j["name"]
+            self._own = {"kind": "joint", "j": j, "at": (x, y), "moved": False}
+            self.bent.emit(j, None, False)
+            self.update()
+            return True
+        k, hs = self._handle_at(x, y), self.knobs()
+        la = self.current()
+        if k:
+            c = hs.get("center", (x, y))
+            self._own = {"kind": "rot" if k == "rot" else "size", "c": c, "from": math.atan2(y - c[1], x - c[0]),
+                         "far": max(8.0, math.hypot(x - c[0], y - c[1])), "w": la["size_mm"][0], "rot": la["rot"], "moved": False}
+            return True
+        pid = self.tattoo_at(self.under(x, y))
+        if not pid:
+            return False
+        if pid != self.pick_id:
+            self.chosen.emit(pid)
+        la = self.current()
+        if la is None or la["locked"]:
+            return False                                     # con candado, arrastrar encima gira la vista
+        c = self.knobs().get("center", (x, y))
+        self._own = {"kind": "move", "off": (c[0] - x, c[1] - y), "at": (x, y), "moved": False}
+        return True
+
+    def mouseMoveEvent(self, e) -> None:
+        self._mouse = (e.position().x(), e.position().y())
+        o = self._own
+        if o:
+            if not o["moved"] and "at" in o and abs(self._mouse[0] - o["at"][0]) + abs(self._mouse[1] - o["at"][1]) < DRAG:
+                return
+            o["moved"] = True
+            self._soon.start()
+            if o["kind"] == "move" and not self._turn.isActive():
+                self._turn.start()
+            return
+        super().mouseMoveEvent(e)
+        if self.carry and not self._press:
+            self._soon.start()
+        elif not self._press:
+            k = "joint" if self._joint_at(*self._mouse) else self._handle_at(*self._mouse)
+            if k != self._hot:
+                self._hot = k
+                self.update()
+            if k:
+                self.setCursor(Qt.OpenHandCursor if k in ("rot", "joint") else Qt.SizeFDiagCursor if k in ("tl", "br") else Qt.SizeBDiagCursor)
+
+    def _drag_now(self) -> None:
+        o, (x, y) = self._own, self._mouse
+        if self.carry:
+            a = self.under(x, y)
+            if a:
+                self.moved.emit({"anchor": a}, False)
+            return
+        if not o or not o["moved"]:
+            return
+        if o["kind"] == "joint":
+            self.bent.emit(o["j"], (x - o["at"][0], y - o["at"][1]), False)
+            return
+        if o["kind"] == "move":
+            a = self.under(x + o["off"][0], y + o["off"][1])
+            if a:
+                self.moved.emit({"anchor": a}, False)
+            return
+        c = o["c"]
+        if o["kind"] == "size":
+            k = math.hypot(x - c[0], y - c[1]) / o["far"]
+            self.moved.emit({"w_mm": round(max(3.0, min(PL.MAX_SIDE, o["w"] * k)), 1)}, False)
+        else:
+            r = o["rot"] + math.degrees(math.atan2(y - c[1], x - c[0]) - o["from"])
+            near = round(r / 45) * 45
+            self.moved.emit({"rot": round(near if abs(r - near) < 2 else r, 1) % 360}, False)
+
+    def _follow(self) -> None:
+        """La piel se acaba bajo el ratón: la vista gira y el tatuaje la sigue."""
+        o, fr = self._own, self._frame3
+        if not o or o["kind"] != "move":
+            self._turn.stop()
+            return
+        if not o["moved"] or fr is None or not fr["ok"][-1]:
+            return
+        q, see = self._screen(fr["p"][-1:], fr["n"][-1:])
+        x, y = self._mouse[0] + o["off"][0], self._mouse[1] + o["off"][1]
+        dx, dy = x - q[0, 0], y - q[0, 1]
+        ln = math.hypot(dx, dy)
+        cam = self.layout3d.cams[self.layout3d.main]
+        side = fr["n"][-1] @ cam.axes().T                    # hacia dónde se va la piel, visto desde aquí
+        if see[0] > SLOW or (ln < 3 and see[0] > 0.25):
+            return
+        k = 7.0 * min(1.0, (SLOW + 0.15 - see[0]) / SLOW)
+        vx, vy = (side[0], -side[1]) if ln < 3 else (dx / ln, dy / ln)
+        if vx * side[0] - vy * side[1] <= 0 and ln >= 3:     # se vuelve hacia dentro: no hay que girar
+            return
+        cam.orbit(-vx * k, -vy * k * 0.6)
+        self.cameraChanged.emit(self.layout3d.main)
+        self.update()
+        self._soon.start()
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._own and e.button() == Qt.LeftButton:
+            if self._own["moved"]:
+                self._soon.stop()
+                self._drag_now()
+            o, self._own, self._press = self._own, None, None
+            self._turn.stop()
+            if o["kind"] == "joint":
+                self.bent.emit(o["j"], None, True)
+            elif o["moved"]:
+                self.moved.emit({}, True)
+            return
+        super().mouseReleaseEvent(e)
+
+    def _click(self, x: float, y: float, _add: bool) -> None:
+        if self.carry:
+            a = self.under(x, y)
+            if a:
+                self.moved.emit({"anchor": a}, False)
+                self.dropped.emit()
+            return
+        pid = self.tattoo_at(self.under(x, y))
+        if pid != self.pick_id:
+            self.chosen.emit(pid)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Escape:
+            self._own = None
+            self._turn.stop()
+            self.cancelled.emit()
+            return
+        e.ignore()
+
+    # ------------------------------------------------------------------ encima
+    def paint_under(self, _p: QPainter) -> None:
+        self.cube = False                    # lo pinta `paint_over`, con los nombres del cuerpo
+
+    def _cube(self, p: QPainter) -> None:
+        """El cubo común. En una persona, «Izquierda» es la suya."""
+        self.cube, keep = True, OV.FACES
+        if self.person:
+            OV.FACES = {**keep, "right": (*keep["right"][:2], "Izquierda"), "left": (*keep["left"][:2], "Derecha")}
+        try:
+            OV._cube(p, self.layout3d.cams[self.layout3d.main], self.width(), self.height())
+        finally:
+            OV.FACES = keep
+
+    def _font(self, p: QPainter, px: int, bold: bool = False) -> None:
+        f = QFont(self.font())
+        f.setPixelSize(px)
+        f.setBold(bold)
+        p.setFont(f)
+
+    def _pill(self, p: QPainter, x: float, y: float, text: str, line: str = T.EDGE_HOVER, ink: str = T.TEXT_STRONG) -> QRectF:
+        r = QRectF(x, y, p.fontMetrics().horizontalAdvance(text) + 22, 28)
+        p.setPen(QPen(QColor(line), 1))
+        p.setBrush(QColor(T.SURFACE))
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(QColor(ink))
+        p.drawText(r, Qt.AlignCenter, text)
+        return r
+
+    def paint_over(self, p: QPainter) -> None:
+        p.setRenderHint(QPainter.Antialiasing)
+        self._font(p, 12)
+        self._marks(p)
+        self._dots(p)
+        self._cube(p)
+        self._font(p, 12)
+        if self.legend:
+            self._scale(p)
+        elif self.say and self.width() > 340:
+            self._pill(p, 14, 14, p.fontMetrics().elidedText(self.say, Qt.ElideRight, self.width() - 170))
+        if self.stage is not None:
+            y = self.height() - 42
+            r = self._pill(p, 14, y, "Simulación orientativa")
+            if self.warn:
+                self._pill(p, r.right() + 8, y, self.warn, T.WARN, T.WARN)
+
+    def _marks(self, p: QPainter) -> None:
+        fr, la = self._frame3, self.current()
+        if fr is None or la is None:
+            return
+        q, see = self._screen(fr["p"], fr["n"])
+        col = QColor(T.DANGER) if self.red else self.color
+        p.setBrush(Qt.NoBrush)
+        run = []
+        pen = QPen(col, 2)
+        if la["locked"]:
+            pen.setStyle(Qt.DashLine)
+        p.setPen(pen)
+        for i in range(len(q) - 1):
+            if fr["ok"][i] and see[i] > 0:
+                run.append(QPointF(*q[i]))
+            else:
+                p.drawPolyline(QPolygonF(run))
+                run = []
+        p.drawPolyline(QPolygonF(run))
+        hs = self.knobs()
+        c = hs.pop("center", None)
+        if "rot" in hs:
+            m = q[EDGE // 2]
+            p.drawLine(QPointF(*m), QPointF(*hs["rot"]))
+        for k, (x, y) in hs.items():
+            p.setBrush(QColor(T.WHITE))
+            p.setPen(QPen(col, 3 if k == self._hot else 2))
+            if k == "rot":
+                p.drawEllipse(QPointF(x, y), 7, 7)
+            else:
+                p.drawRoundedRect(QRectF(x - 5, y - 5, 10, 10), 2, 2)
+        if c and not la["locked"] and hs:
+            on = [v for k, v in hs.items() if k != "rot"] or [c]
+            x, y = max(v[0] for v in on) + 14, min(v[1] for v in on)
+            a, b = la["patch"].size
+            text = f"{a:.0f} × {b:.0f} mm · {la['rot'] if la['rot'] <= 180 else la['rot'] - 360:.0f}°"
+            wide = p.fontMetrics().horizontalAdvance(text) + 22
+            self._pill(p, min(x, self.width() - wide - 8), max(8.0, min(y, self.height() - 80)), text)
+
+    def _dots(self, p: QPainter) -> None:
+        if not self.joints:
+            return
+        q, _s = self._screen(np.array([j["at"] for j in self.joints]))
+        p.setPen(QPen(QColor(T.WHITE), 1.4, Qt.DashLine))
+        p.drawPolyline(QPolygonF([QPointF(*v) for v in q]))
+        taken: list[QRectF] = []
+        for j, (x, y) in zip(self.joints, q):
+            on = j["name"] == self.joint
+            fill = QColor(T.SURFACE)
+            fill.setAlpha(150)
+            p.setBrush(fill)
+            p.setPen(QPen(self.color if on else QColor(T.WHITE), 2.6))
+            p.drawEllipse(QPointF(x, y), 10, 10)
+            text = f"{j['name']} · {j['deg']:.0f}°" if on else j["name"]
+            r = QRectF(x + 18, y - 14, p.fontMetrics().horizontalAdvance(text) + 22, 28)
+            while any(r.intersects(o) for o in taken):                                       # muñeca y dedos caen juntos: el nombre baja un poco
+                r.translate(0, 30)
+            taken.append(r)
+            self._pill(p, r.x(), r.y(), text, self.color.name() if on else T.EDGE_HOVER)
+
+    def _scale(self, p: QPainter) -> None:
+        r = QRectF(14, 14, 290, 50)
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
+        p.setBrush(QColor(T.SURFACE))
+        p.drawRoundedRect(r, 6, 6)
+        bar = QRectF(r.x() + 12, r.y() + 10, r.width() - 24, 8)
+        g = QLinearGradient(bar.topLeft(), bar.topRight())
+        top = S.RAMP[-1][0]
+        for k, c in S.RAMP:
+            g.setColorAt(k / top, QColor(c))
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawRoundedRect(bar, 4, 4)
+        self._font(p, 11)
+        p.setPen(QColor(T.TEXT_STRONG))
+        line = QRectF(bar.x(), bar.bottom() + 3, bar.width(), 20)
+        p.drawText(line, Qt.AlignLeft | Qt.AlignVCenter, "Bien")
+        p.drawText(line, Qt.AlignHCenter | Qt.AlignVCenter, f"Un poco · {PL.NOTICE * 100:.0f} %")
+        p.drawText(line, Qt.AlignRight | Qt.AlignVCenter, f"Mucho · {PL.STRONG * 100:.0f} %")

@@ -206,7 +206,7 @@ class TestModel(Tmp):
         doc = TM.new_project()
         steps = {s["key"]: s["state"] for s in TM.pipeline(doc)}
         self.assertEqual(steps["design"], "next")
-        self.assertEqual(steps["stencil"], "unavailable")
+        self.assertEqual(steps["composition"], "unavailable")
         d = TM.add_design(doc, self.png())
         self.assertEqual(TM.pipeline(doc)[0]["state"], "done")
         TM.set_design(doc, d["id"], status="descartado")   # un diseño descartado no cuenta
@@ -418,7 +418,7 @@ class TestView(Tmp):
         btns = [b for b in btns if b is not None and b.metaObject().className() == "QPushButton"]
         self.assertEqual(len(btns), len(TM.STEPS))
         self.assertEqual(btns[0].objectName(), "stepNext")
-        self.assertFalse(btns[3].isEnabled())     # Stencil: aún no existe
+        self.assertTrue(btns[3].isEnabled())      # Stencil: ya existe
 
 
 if __name__ == "__main__":

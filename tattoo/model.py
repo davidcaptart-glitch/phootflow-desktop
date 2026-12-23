@@ -237,7 +237,7 @@ def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: floa
 # existen ya en esta versión; los demás pasos se ven, pero no se pueden pulsar.
 STEPS = (("design", "Diseño"), ("composition", "Composición"), ("body", "Cuerpo"), ("stencil", "Stencil"),
          ("validate", "Validar"), ("export", "Exportar"))
-AVAILABLE = {"design"}
+AVAILABLE = {"design", "body", "stencil"}
 
 
 def pipeline(doc: dict) -> list[dict]:

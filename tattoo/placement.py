@@ -480,11 +480,12 @@ def save_flat(path: str, doc: dict, p: dict, dpi: int = 300, mirror: bool = Fals
     return path
 
 
-def note_sheet(doc: dict, p: dict, path: str, mirror: bool) -> dict:
-    """Apunta en el proyecto la hoja guardada. La hoja no se vuelve a tocar: `sheet_state` dice si es del dibujo de ahora."""
+def note_sheet(doc: dict, p: dict, path: str, mirror: bool, widths: list | None = None) -> dict:
+    """Apunta en el proyecto la hoja guardada, con sus anchos. La hoja no se vuelve a tocar: `sheet_state` dice si es del dibujo de ahora."""
     path = os.path.abspath(path)
     doc["stencils"] = [s for s in doc["stencils"] if s.get("path") != path]
-    r = {"id": TM.new_id("h"), "placement": p["id"], "path": path, "sig": p["sig"], "size_mm": list(p["size_mm"]), "mirror": bool(mirror), "when": time.time()}
+    r = {"id": TM.new_id("h"), "placement": p["id"], "path": path, "sig": p["sig"], "size_mm": list(p["size_mm"]), "mirror": bool(mirror),
+         "widths": [float(w) for w in widths or [p["size_mm"][0]]], "when": time.time()}
     doc["stencils"].append(r)
     return r
 
@@ -499,5 +500,4 @@ def sheet_state(p: dict, s: dict) -> str:
         return "missing"
     if s.get("sig") != p["sig"]:
         return "old"
-    a, b = s.get("size_mm") or [0, 0], p["size_mm"]
-    return "size" if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 0.05 else "ok"
+    return "ok" if any(abs(w - p["size_mm"][0]) < 0.06 for w in s.get("widths") or [(s.get("size_mm") or [0])[0]]) else "size"

@@ -4,6 +4,7 @@ Secciones de esta versión (las que existen de verdad; el resto de pasos del flu
 - Panel: los pasos del flujo con su estado real, alias del cliente, notas, estilo y la lista de proyectos.
 - Diseños: los diseños del proyecto (por referencia), su estilo, zona, tamaño en mm y estado; se crean en Vector y
   se abren en su editor de siempre (Vector, Graphics o Edits) con el `open_in` del Shell.
+- Probar en 3D: el tatuaje sobre un cuerpo, un escaneo o un objeto, y la hoja del stencil (`tattoo.try3d`).
 - Estilos: los 14 predefinidos y los propios; editar y guardar crea un estilo propio.
 
 Se monta con el kit común de los workspaces (`workspaces.view_kit`, docs/estilo_comun.md §2): sin QSS propio; las
@@ -98,6 +99,9 @@ class TattooView(QWidget):
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self.frame.add_page("panel", "Panel", "info", self._project_page())
         self.frame.add_page("designs", "Diseños", "pen", self._designs_page())
+        import tattoo.try3d as T3
+        self.try3d = T3.Try3DPage(self)
+        self.frame.add_page("body_mapping", "Probar en 3D", "part3d", self.try3d)
         self.frame.add_page("styles", "Estilos", "palette", self._styles_page())
         self.frame.add_planned()
         self.designer = TD.DesignerPage()
@@ -105,9 +109,12 @@ class TattooView(QWidget):
         self.frame.add_hidden("designer", self.designer)   # se entra al abrir un diseño vectorial
         self._designing: str | None = None
         self.frame.pageChanged.connect(self._go)
+        self._undo_keys = []
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
-            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+            q = QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+            if fn in (self.undo, self.redo):
+                self._undo_keys.append(q)
         self.frame.go("panel")
         self._fill_styles()
         self._refresh_all()
@@ -281,6 +288,9 @@ class TattooView(QWidget):
         self.b_remove = _btn("Quitar del proyecto", "ghost", "x", "El archivo no se borra: solo deja de estar "
                                                                    "en este proyecto")
         self.b_remove.clicked.connect(self.remove_design)
+        self.b_try = _btn("Probar en 3D", "ghost", "part3d", "Verlo a su tamaño real sobre un cuerpo, un escaneo o un objeto")
+        self.b_try.clicked.connect(self.try_in_3d)
+        arow.addWidget(self.b_try)
         arow.addWidget(self.b_open)
         arow.addWidget(self.b_remove)
         arow.addStretch(1)
@@ -367,6 +377,13 @@ class TattooView(QWidget):
             self.close_designer(go=False)
         if key == "panel":
             self._fill_projects()
+        if key == "body_mapping":
+            self.try3d.refresh()
+            self.try3d.set_mode(self.try3d.mode)
+        else:
+            self.try3d.cancel()
+            self.try3d._detach()
+            self.set_undo_here(True)
 
     def show_section(self, key: str) -> None:
         self.frame.go({"project": "panel", "design": "designs"}.get(key, key))
@@ -515,6 +532,25 @@ class TattooView(QWidget):
             self.save_timer.start()
         self._refresh_actions()
 
+    def quiet_change(self) -> None:
+        """Un cambio que no es de quien tatúa (el dibujo se ha puesto al día): se guarda, pero no gasta un Ctrl+Z."""
+        if self.hist is not None:
+            self.hist.cur = FH._dump(self.doc)
+            if self.hist.dirty():
+                self.save_timer.start()
+
+    def forget_history(self) -> None:
+        """Tras borrar algo privado: lo que había en memoria para deshacer tampoco puede conservarlo."""
+        self.hist = FH.History(self.doc)
+        self.hist.saved = ""
+        self.save_now()
+        self._refresh_actions()
+
+    def set_undo_here(self, on: bool) -> None:
+        """Con el dibujo al lado, Ctrl+Z es del último lado pulsado (D-314)."""
+        for q in self._undo_keys:
+            q.setEnabled(on)
+
     def undo(self) -> None:
         self._swap(self.hist.undo() if self.hist else None)
 
@@ -544,7 +580,30 @@ class TattooView(QWidget):
     def shutdown(self) -> None:
         if self.designer.view is not None:
             self.close_designer(go=False)
+        self.try3d.shutdown()
         self.save_now()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self.frame.current() == "body_mapping":                                           # de vuelta de otro módulo: el dibujo puede haber cambiado
+            QTimer.singleShot(0, self, lambda: self._go("body_mapping"))
+
+    def try_in_3d(self) -> None:
+        """Del diseño elegido al 3D: se lleva con el ratón, o se abre donde ya está puesto."""
+        d = self._cur_design()
+        if d is None:
+            return
+        m = next((m for m in reversed(self.doc["bodymaps"]) if any(p.get("design") == d["id"] for p in m["placements"])), None)
+        if m is None and not self.doc["bodymaps"]:
+            self.show_section("body_mapping")
+            self.try3d.new_model()
+            return
+        if m is not None:
+            self.try3d.open_map(m["id"])
+            self.try3d.pick = next(p["id"] for p in reversed(m["placements"]) if p.get("design") == d["id"])
+        self.show_section("body_mapping")
+        if m is None:
+            self.try3d.carry(d["id"])
 
     # ------------------------------------------------------------------ proyecto
     def _rename(self) -> None:
@@ -644,6 +703,9 @@ class TattooView(QWidget):
 
     def release_view(self, env: str, view) -> None:
         """El Shell recoge la vista prestada (al cambiar de entorno o desde «Volver al proyecto»)."""
+        if self.try3d.vector is view:
+            self.try3d.release(view)
+            return
         if self.designer.view is view:
             view.save_now()
             self.designer.detach()
@@ -810,6 +872,9 @@ class TattooView(QWidget):
         if not has:
             self.saved_lbl.setText("")
         self.frame.set_enabled("designs", has)
+        self.frame.set_enabled("body_mapping", has)
+        if self.frame.current() == "body_mapping":
+            self.try3d.refresh()
         self._refresh_project()
         self._refresh_designs()
         self._fill_projects()
@@ -841,8 +906,9 @@ class TattooView(QWidget):
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"] if step["state"] != "unavailable"
                          else "Todavía no está en esta versión de TATTOO STUDIO")
-            if step["key"] == "design":
-                b.clicked.connect(lambda: self.show_section("design"))
+            to = {"design": "design", "body": "body_mapping", "stencil": "body_mapping"}.get(step["key"])
+            if to:
+                b.clicked.connect(lambda _=False, k=to: self.show_section(k))
             self.steps_row.addWidget(b)
         self.steps_row.addStretch(1)
         s = TM.summary(self.doc)
@@ -900,7 +966,7 @@ class TattooView(QWidget):
         d = self._cur_design()
         self.d_form.setVisible(d is not None)
         self.d_empty.setVisible(d is None)
-        for b in (self.b_open, self.b_remove):
+        for b in (self.b_open, self.b_remove, self.b_try):
             b.setVisible(d is not None)
         if d is None:
             self.d_link.setText("")
@@ -919,6 +985,7 @@ class TattooView(QWidget):
         if self.d_notes.toPlainText() != d["notes"]:
             self.d_notes.setPlainText(d["notes"])
         env = OPEN_ENV.get(rec["kind"])
+        self.b_try.setEnabled(rec["kind"] != "design")                                       # un diseño de Graphics aún no se puede poner en la piel
         self.d_file.setText(rec["path"])
         self.b_open.setText(f"Abrir en {OPEN_NAME.get(env, 'su editor')}")
         st = TM.links(self.doc)[d["id"]]
