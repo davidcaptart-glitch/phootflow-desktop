@@ -42,6 +42,7 @@ TOOLS = {
     "mirror": ("repeat.mirror", "Simetría", (), "espejo reflejar"),
     "flange": ("sheet.flange", "Chapa: pestaña", (), "ala solapa doblar pliegue reborde"),
     "unfold": ("sheet.unfold", "Chapa: desplegar", (), "desarrollo abrir plegado plano factor k corte laser"),
+    "mass": ("check.mass", "Peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio volumen superficie"),
     "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
 }
 # herramienta de un ensamblaje → lo mismo (mover, girar y elegir son las de la pieza)
@@ -53,6 +54,7 @@ ASSEMBLY = {
     "axes": ("asm.axes", "Unir piezas: eje con eje", (), "tornillo agujero concentrico alinear"),
     "angle": ("asm.angle", "Unir piezas: ángulo", (), "grados inclinar bisagra"),
     "clash": ("asm.clash", "Ensamblaje: choques", (), "interferencias colision solape"),
+    "mass": ("asm.mass", "Ensamblaje: peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio"),
     "list": ("asm.list", "Ensamblaje: lista de materiales", (), "despiece piezas cantidades"),
 }
 # herramienta de una pieza soldada → lo mismo

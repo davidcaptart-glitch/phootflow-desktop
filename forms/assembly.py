@@ -555,6 +555,29 @@ class Assembly:
                 c["fixed"] = True
         self.change("Dejar quieta" if on else "Soltar", go)
 
+    def dress(self, pid: str, m: dict | None) -> None:
+        """El material de una pieza, puesto en el ensamblaje: manda sobre el que traiga la suya."""
+        from . import materials
+
+        def go(d):
+            p = item(d, "parts", pid)
+            materials.put(p, m)
+            p.pop("own_material", None)
+            if m:
+                p["own_material"] = True
+        self.change(f"Material {m['name']}" if m else "Quitar el material", go)
+
+    def weigh(self, pid: str, kg, center=None, source: str = "") -> None:
+        """El peso de una pieza, a mano (None lo quita)."""
+        from . import mass
+
+        def go(d):
+            p = item(d, "parts", pid)
+            mass.set_weight(p, kg, center)
+            if kg is not None and source:
+                p["weight"]["source"] = source
+        self.change("Peso a mano" if kg is not None else "Quitar el peso a mano", go)
+
     def move(self, cid: str, m: list) -> None:
         """La lleva a `m`; si tiene uniones, se queda en el sitio más cercano que las cumple."""
         if not D.rigid(m):

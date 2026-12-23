@@ -28,6 +28,7 @@ from forms import export as X
 from forms import holes as HO
 from forms import importer as IM
 from forms import params as PA
+import forms_mass_ui as MSU
 from forms_canvas import ACCENT, FormsViewer, title
 from render3d.gizmo import show
 from render3d.pbr import grid_step
@@ -61,6 +62,7 @@ GROUPS = (
                ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Texto 3D", "", "Shift+X", 0))),
     ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color de la pieza", "", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
                         ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "", "", 0), ("to_render", "Llevar a RENDER", "Para hacerle una foto con luz y materiales. Queda enlazada: si la cambias, allí avisa", "", 1))),
+    ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),)),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
 TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
@@ -102,6 +104,7 @@ QFrame#fmSeg, QFrame#fmStyle {{ background: {T.CHROME}; border: 1px solid {T.LIN
 QFrame#fmSeg QPushButton {{ border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 14px; min-height: 30px;
     font-size: 13px; font-weight: 600; }}
 QFrame#fmSeg QPushButton:hover {{ color: {T.WHITE}; }}
+QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
 QFrame#fmSeg QPushButton:checked {{ background: {ACCENT}; color: {T.CHROME}; }}
 QFrame#fmStyle QPushButton {{ border: 1px solid transparent; border-radius: 7px; background: transparent; color: {T.MUTED}; padding: 0 11px; min-height: 26px; }}
 QFrame#fmStyle QPushButton:checked {{ background: {T.SURFACE_3}; border-color: {T.EDGE_HOVER}; color: {T.WHITE}; font-weight: 600; }}
@@ -549,7 +552,7 @@ class Ui(QObject):
             self._desk(tool)
         if self.weld:
             self.weld.tool(tool)
-        if {"hole", "flange", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "flange", "mass", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -1170,7 +1173,18 @@ class Ui(QObject):
         keep = next((k for k, e in self.fields.items() if e.hasFocus()), "") if self.v.tool == "flange" else ""
         self._clear()
         f = self.v.feature()
-        if self.v.tool == "flange" and self.v.has_engine and f is None:
+        on = self.v.tool == "mass"
+        for w in (self.ops_lbl, self.tree):
+            w.setVisible(not on)
+        if not (self.weld and self.weld.on):
+            self.r_title.setText(tr("Peso y centro" if on else "Árbol y propiedades"))
+        m = MSU.of_piece(self.v) if on else None
+        self.viewer.balance = MSU.mark(m, self.v.mass["mark"])
+        self.viewer.update()
+        if on:
+            self.sel_lbl, self.mat_of = None, self.v.chosen_bodies()
+            MSU.fill(self, m, MSU.PieceAct(self.v, m))
+        elif self.v.tool == "flange" and self.v.has_engine and f is None:
             self.flange.props()
             if keep in self.fields:
                 self.fields[keep].setFocus()
@@ -1267,6 +1281,9 @@ class Ui(QObject):
 
     def _chosen(self) -> None:
         """Lo que se ha tocado en el lienzo, con sus medidas."""
+        if self.v.tool == "mass" and self.mat_of != self.v.chosen_bodies():
+            self.v.mass["some"] = self.v.mass["some"] and bool(self.v.chosen_bodies())
+            QTimer.singleShot(0, self, self._fill_props)
         lb = getattr(self, "sel_lbl", None)
         if lb is None or self.v.feature() is not None:
             return

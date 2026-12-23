@@ -14,6 +14,7 @@ import numpy as np
 from PySide6.QtCore import QTimer
 
 import forms_files as FF
+import forms_mass_ui as MSU
 import forms_pictures as FP3
 import history.live as HL
 from forms import assembly as A
@@ -28,7 +29,7 @@ from forms_assembly_canvas import JOIN, TYPED
 from forms_move_card import TOOLS as PLACE
 from forms_view import CAD_EXT, MESH, Desk, _Bg, num, tr
 
-TABS = {"add": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales"}      # herramienta → pestaña
+TABS = {"add": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales"}      # herramienta → pestaña
 
 
 def size_text(size) -> str:
@@ -52,7 +53,7 @@ class AssemblyView(FF.Files, Desk):
         self.sel: list[str] = []                             # copias elegidas
         self.joint = ""                                      # unión elegida
         self.j = self._no_join()                             # lo que se está uniendo
-        self.got = {"report": A.Report({}), "shown": {}, "errors": {}, "states": {}, "rows": [], "trouble": ""}
+        self.got = {"report": A.Report({}), "shown": {}, "errors": {}, "states": {}, "rows": [], "trouble": "", "recipes": {}, "bodies": {}}
         self.hits: dict | None = None                        # los últimos choques buscados
         self.stale_hits, self.hit = False, -1
         self.part = {"features": []}                         # la barra común pregunta por la pieza: aquí no hay una
@@ -62,6 +63,7 @@ class AssemblyView(FF.Files, Desk):
         self.v.said.connect(self.ui.say)
         self.v.toolWanted.connect(self.set_tool)
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar las piezas en 3D: ") + e))
+        self.mass = MSU.fresh()
         self.set_tool("select")
 
     # --- sus archivos (`forms_files`)
@@ -133,13 +135,14 @@ class AssemblyView(FF.Files, Desk):
     def _gather(self) -> dict:
         """Todo lo que se enseña de lo que hay ahora, ya medido (en el hilo de trabajo)."""
         a, d = self.a, self.a.doc
-        out = {"report": A.Report({}), "shown": {}, "errors": {}, "states": a.states(), "rows": [], "trouble": ""}
+        out = {"report": A.Report({}), "shown": {}, "errors": {}, "states": a.states(), "rows": [], "trouble": "", "recipes": {}, "bodies": {}}
         for p in d["parts"]:
             try:
                 r = a.info(p["id"])
                 if "drawn" not in r:                          # la malla se lee ya: el motor solo guarda la de sus últimas llamadas
                     r["drawn"] = G.Shown(r)
-                out["shown"][p["id"]] = r["drawn"]
+                out["shown"][p["id"]], out["bodies"][p["id"]] = r["drawn"], r["bodies"]
+                out["recipes"][p["id"]] = A.recipe(d, a.folder, p["id"])["part"]
             except (ValueError, OSError, RuntimeError) as e:
                 out["errors"][p["id"]] = str(e)
         try:
@@ -178,12 +181,8 @@ class AssemblyView(FF.Files, Desk):
         from forms import materials as FMT
         lib, looks, out = self.host.materials(), {}, {}
         for p in self.doc["parts"]:
-            s = self.got["shown"].get(p["id"])
-            try:
-                own = A.recipe(self.doc, self.a.folder, p["id"])["part"]
-            except (ValueError, OSError):
-                own = p
-            mix = p if p.get("own_material") else own
+            s, own = self.got["shown"].get(p["id"]), self.got["recipes"].get(p["id"]) or p
+            mix = p if p.get("own_material") and not own.get("weld") else own
             by = {f["body"]: MA.body_material(mix, f["body"]) for f in s.faces} if s else {}
             for n in dict.fromkeys(by.values()):
                 if n and n not in looks:
@@ -275,7 +274,8 @@ class AssemblyView(FF.Files, Desk):
                 self.ui.say("Toca la pieza que quieres mover" if tool == "move" else "Toca la pieza que quieres girar")
             elif A.item(self.doc, "copies", self.sel[0]).get("fixed"):
                 self.ui.say("Está quieta: suéltala para moverla")
-        self.v.set_work(tool)
+        self.mass["write"] = False
+        self.v.set_work("select" if tool == "mass" else tool)
         self.toolChanged.emit(tool)
         self.marks()
         self.changed.emit()

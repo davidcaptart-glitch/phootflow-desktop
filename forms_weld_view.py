@@ -21,6 +21,7 @@ import forms_weld_art as WA
 import render_icons as RI
 import theme as T
 from forms import doc as D
+from forms import mass as MA
 from forms import materials as FMT
 from forms import params as PA
 from forms import profiles as PF
@@ -36,7 +37,7 @@ from settings_link import tr
 TABS = (("lines", "Líneas"), ("members", "Trozos"), ("corners", "Esquinas"), ("weld", "Soldar"), ("after", "Después"), ("list", "Lista"))
 GO = {"lines": "wl_line", "members": "wl_member", "corners": "wl_corner", "weld": "wl_bead", "after": "select", "list": "wl_list"}
 TAB_OF = {"wl_line": "lines", "wl_rect": "lines", "wl_member": "members", "wl_gusset": "members", "wl_end": "members", "wl_corner": "corners",
-          "wl_bead": "weld", "wl_list": "list"}
+          "wl_bead": "weld", "wl_list": "list", "mass": "list"}
 TOOLS = (
     ("Líneas", (("wl_line", "Línea en 3D", "De punto a punto, en el espacio. Escribe el largo; Esc acaba", "", 1),
                 ("wl_rect", "Rectángulo de líneas", "Cuatro líneas de una vez; escribe 1200 × 600", "", 1))),
@@ -48,6 +49,7 @@ TOOLS = (
                  ("rect", "Rectángulo", "En una cara de la pieza ya soldada, para cortar", "R", 1), ("circle", "Círculo", "Centro y radio", "C", 1),
                  ("push", "Empujar / tirar", "Hacia dentro corta en todo lo que toca", "P", 1))),
     ("Taller", (("wl_list", "Lista de corte", "Qué cortar y cómo sacarlo de las barras", "", 1),
+                ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
                 ("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1))),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in TOOLS for k, n, tip, key, ok in ts}
@@ -325,14 +327,14 @@ class WeldDesk(QObject):
 
     def show(self) -> None:
         """Qué se ve en cada pestaña."""
-        std = self.tab == "after"
+        std = self.tab == "after" or self.v.tool == "mass"
         self.panel.setVisible(not std)
         self.ui.std.setVisible(std)
-        self.table.setVisible(self.tab == "list")
+        self.table.setVisible(self.tab == "list" and self.v.tool != "mass")
         self.legend.setVisible(self.tab in ("weld", "after") and bool(self.w["members"]))
         for k, b in self.tabs.items():
             _w().put(b, k == self.tab)
-        self.ui.r_title.setText(tr({"lines": "Líneas", "corners": "Esquinas", "weld": "Cordón", "after": "Árbol", "list": "Lista de corte"}.get(
+        self.ui.r_title.setText(tr("Peso y centro") if self.v.tool == "mass" else tr({"lines": "Líneas", "corners": "Esquinas", "weld": "Cordón", "after": "Árbol", "list": "Lista de corte"}.get(
             self.tab, {"wl_gusset": "Cartela", "wl_end": "Tapa, pie o placa"}.get(self.v.tool, "Perfil"))))
         if self.tab == "weld":
             self.look_touch()
@@ -351,6 +353,7 @@ class WeldDesk(QObject):
         if self._doc is not self.v.s.doc:
             self._doc = self.v.s.doc
             self._compute()
+        self._weigh()
         self.show()
 
     def _compute(self) -> None:
@@ -378,6 +381,13 @@ class WeldDesk(QObject):
         self.gap = self.gap if len(self.two) == 2 else ""
         self.c["i"] = min(self.c["i"], max(0, len(self.corner) - 1))
         self.row = self.row if self.row < len(self.cut["rows"]) else -1
+
+    def _weigh(self) -> None:
+        """La lista, con lo que pesa cada cosa ya acabada (taladros y refrentados quitados), en cuanto está el sólido de esta receta."""
+        s, bodies = self.v.s, (self.v.s.shown or {}).get("bodies") or []
+        ids = {i for r in (*self.cut["rows"], *self.cut["plates"]) for i in r["ids"]}
+        if not self.v.busy and not s.stale and ids <= {b["id"] for b in bodies} and all("center" in b for b in bodies):
+            self.cut = MA.in_cutlist(self.cut, MA.part(self.v.part, bodies, self.rho()))
 
     # ------------------------------------------------------------------ lo que se pinta
     def color_of(self, letter: str) -> str:
@@ -1191,7 +1201,7 @@ class WeldDesk(QObject):
     def facts(self, row, body: dict) -> None:
         """Peso y cordones, con las medidas de la pieza."""
         F = _w()
-        row("Peso aproximado", F.label(self.weighs()))      # antes de taladrar y refrentar
+        row("Peso, sin cordones", F.label(self.weighs()))      # antes de taladrar y refrentar
         rows = self.bead_rows()
         if rows:
             row("Cordones", F.label(f"{len(self.w['beads'])} · {WP.num(sum(r['mm'] for r in rows) / 1000, 2)} m"))

@@ -346,7 +346,7 @@ class Comprobar(Base):
         self.assertTrue(ui.table.isVisible())
         self.assertEqual(ui.t_head.text(), "2 piezas distintas · 3 en total")
         self.assertEqual([ui.rows.item(1, k).text() for k in range(4)], ["Tapa", "2", "60 × 40 × 5 mm", "12 cm³"])
-        self.assertIn("FORMS · Tapa", ui.rows.item(1, 5).text())
+        self.assertIn("FORMS · Tapa", ui.rows.item(1, 6).text())
         ui.rows.selectRow(1)
         self.assertEqual((a.sel, sorted(a.v.nodes)), ([c2, c3], sorted("copia-" + k for k in (c2, c3))))
         a.set_tab("piezas")

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QFileDialog, 
 
 import forms_combine_card as CC
 import forms_files as FF
+import forms_mass_ui as MSU
 import forms_move_card as MC
 import forms_pictures as FP3
 import forms_prefs as FPR
@@ -159,6 +160,7 @@ class FormsView(FF.Files, Desk):
         self.fresh, self._last = True, None
         self.started = False                                 # el inicio ya se ha quitado
         self.pictures = FP3.Pictures(self.engine, cfg, self)
+        self.mass = MSU.fresh()                               # «Peso y centro»
         self.mat_all, self.materials_on = False, False       # a qué se le pone el material, y si se ve
         self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
@@ -520,7 +522,10 @@ class FormsView(FF.Files, Desk):
             self.mix = CC.fresh()
             for k in have if len(have) == 2 else picked:       # con dos está claro cuáles son; al revés, con ⇄
                 self.mix = CC.pressed(self.mix, k)
-        self.v.set_work(tool)
+        if tool == "mass":                                   # se mira la pieza entera, no una operación
+            self.sel, self.mass["write"] = "", False
+            self.v.mark("")
+        self.v.set_work("select" if tool == "mass" else tool)
         if tool in CC.TOOLS:
             self.v.apart = False
             self.preview()
@@ -928,8 +933,8 @@ class FormsView(FF.Files, Desk):
         """Los cuerpos, trozos o placas de lo que está elegido."""
         have = [b["id"] for b in (self.s.shown or {}).get("bodies") or []]
         got = {x.get("body") for x in (*self.v.chosen_faces(), *self.v.chosen_edges())}
-        if self.ui.weld.on:
-            got |= self.ui.weld.chosen_ids()
+        if self.ui.weld.on and not got:
+            got = self.ui.weld.chosen_ids()
         return [k for k in have if k in got]
 
     def material_names(self, bodies=None) -> list[str]:
@@ -955,14 +960,14 @@ class FormsView(FF.Files, Desk):
         import forms_materials_ui as MU
         return MU.MaterialsDialog(self, self.cfg, now, act, some, whole)
 
-    def pick_material(self) -> None:
-        """Busca un material y lo pone a toda la pieza o a lo elegido."""
+    def pick_material(self, only=None) -> None:
+        """Busca un material y lo pone a toda la pieza o a lo elegido (`only` = a esos cuerpos)."""
         if not (self.s.shown or {}).get("body"):
             self.ui.say(tr("Dibuja antes algo: la pieza está vacía"))
             return
-        some = self.chosen_bodies()
+        some = only or self.chosen_bodies()
         some = some if len(self.s.shown["bodies"]) > 1 else []
-        bodies = None if self.mat_all or not some else some
+        bodies = None if not some or not only and self.mat_all else some
         names = self.material_names(bodies)
         d = self._materials_dialog(names[0] if len(names) == 1 else "", some=self.say_bodies(some) if some else "", whole=bodies is None)
         if d.exec() == QDialog.Accepted and d.chosen:

@@ -15,7 +15,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout
 
 import render_icons as RI
 import theme as T
+import forms_mass_ui as MSU
 from forms import assembly as A
+from forms import mass as MA
 from forms import importer as IM
 from forms_assembly_canvas import JOIN, TYPED, AssemblyCanvas
 from forms_pictures import plain
@@ -32,10 +34,11 @@ TOOLS = (
     ("Colocar", (("move", "Mover", "Tira de una flecha; las uniones se respetan", "", 1),
                  ("rotate", "Girar", "Tira de un aro; las uniones se respetan", "", 1))),
     ("Comprobar", (("clash", "Choques", "Qué piezas se meten una en otra, y cuánto", "", 1),
-                   ("list", "Lista de materiales", "Una fila por pieza, con todas sus copias", "", 1))),
+                   ("list", "Lista de materiales", "Una fila por pieza, con todas sus copias", "", 1),
+                   ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1))),
 )
 ACTION = {"select": "edit.select", "move": "edit.move", "rotate": "edit.rotate", "add": "asm.add", "copy": "asm.copy", "fixed": "asm.fixed",
-          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "clash": "asm.clash", "list": "asm.list"}
+          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass"}
 TABS = (("piezas", "Piezas"), ("unir", "Unir"), ("choques", "Choques"), ("materiales", "Materiales"))
 MANY = 60                                                      # uniones que se enseñan de una vez
 ASK = {"fixed": ("una pieza", "Toca la primera pieza", "Ahora, la otra pieza"),
@@ -254,7 +257,7 @@ class AssemblyUi(Ui):
     GROUPS = TOOLS
     INFO = {k: (n, tip, key, ok) for _g, ts in TOOLS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige una pieza; arrastrar gira la vista", "V", 1)}
     THREADS_ON = False                                       # las de un ensamblaje van siempre simplificadas
-    ICONS = {k: "asm_" + k for k in ("add", "copy", "fixed", "faces", "axes", "angle", "clash", "list")}
+    ICONS = {k: "asm_" + k for k in ("add", "copy", "fixed", "faces", "axes", "angle", "clash", "list")}      # «mass» es el mismo en los dos
 
     def __init__(self, v):
         super().__init__(v)
@@ -356,7 +359,7 @@ class AssemblyUi(Ui):
         elif v.tab == "choques":
             say, main = "Se buscan cuando tú lo pides", "Volver a buscar" if v.hits else "Buscar choques"
         elif v.tab == "materiales":
-            say = "Toca una fila para verla en el montaje"
+            say = "Toca una pieza para ver lo que pesa ella sola" if v.tool == "mass" else "Toca una fila para verla en el montaje"
         self.hint.setText(tr(say))
         self.hint.setToolTip(tr(say))
         self.hint.setStyleSheet(f"color: {tone};")
@@ -455,12 +458,12 @@ class AssemblyUi(Ui):
         self.t_head = label("", "fmHint", False)
         box = line(label("Lista de materiales", "fmTitle", False), self.t_head, None)
         box.setContentsMargins(12, 0, 12, 0)
+        self.t_total = label("", "fmBody", False)
+        box.addWidget(self.t_total)
         lay.addLayout(box)
         t = self.rows = QTableWidget(0, 6)
         t.setObjectName("faRows")
-        t.setHorizontalHeaderLabels([tr(x) for x in ("Pieza", "Cantidad", "Medidas (x × y × z)", "Volumen", "Material", "De dónde sale")])
-        for k, side in enumerate((Qt.AlignLeft, Qt.AlignRight, Qt.AlignLeft, Qt.AlignRight, Qt.AlignLeft, Qt.AlignLeft)):
-            t.horizontalHeaderItem(k).setTextAlignment(side | Qt.AlignVCenter)
+        t.cellClicked.connect(self._cell)
         t.verticalHeader().hide()
         t.verticalHeader().setDefaultSectionSize(38)
         t.setShowGrid(False)
@@ -470,13 +473,17 @@ class AssemblyUi(Ui):
         t.setMinimumWidth(1)
         h = t.horizontalHeader()
         h.setHighlightSections(False)
-        for k in range(6):
-            h.setSectionResizeMode(k, QHeaderView.Stretch if k in (0, 2, 5) else QHeaderView.ResizeToContents)
         t.itemSelectionChanged.connect(self._row_picked)
         t.setAccessibleName(tr("Lista de materiales"))
         lay.addWidget(t, 1)
         f.hide()
         return f
+
+    def _cell(self, row: int, col: int) -> None:
+        """«Falta · Poner…»"""
+        it = self.rows.item(row, col)
+        if it is not None and it.data(Qt.UserRole + 1):
+            MSU.AssemblyAct(self.v, None).material([self.rows.item(row, 0).data(Qt.UserRole)])
 
     def _row_picked(self) -> None:
         rows = self.rows.selectionModel().selectedRows()
@@ -494,24 +501,47 @@ class AssemblyUi(Ui):
         t.blockSignals(True)
         t.clearSelection()
         t.setRowCount(len(rows))
+        mass = MSU.whole(self.v)
+        rows, mass_of = MA.in_materials(rows, mass), {x["part"]: x for x in mass.rows}
+        weigh = self.v.tool == "mass"
+        heads = ("Pieza", "Cuántas", "Material", "Peso", "De una", "De todas") if weigh else ("Pieza", "Cantidad", "Medidas (x × y × z)", "Volumen", "Material", "Peso de todas", "De dónde sale")
+        right, wide = (1, 4, 5) if weigh else (1, 3, 5), (0, 2) if weigh else (0, 2, 6)
+        t.setColumnCount(len(heads))
+        t.setHorizontalHeaderLabels([tr(x) for x in heads])
+        for k in range(len(heads)):
+            t.horizontalHeaderItem(k).setTextAlignment((Qt.AlignRight if k in right else Qt.AlignLeft) | Qt.AlignVCenter)
+            t.horizontalHeader().setSectionResizeMode(k, QHeaderView.Stretch if k in wide else QHeaderView.ResizeToContents)
+        welded = {k for k, p in self.v.got["recipes"].items() if p.get("weld")}
         for k, r in enumerate(rows):
             pm = QPixmap(14, 14)
             pm.fill(QColor(r["color"]))
-            cells = (r["name"], str(r["count"]), size_text(r["size"]) if r["size"] else tr("Sin medidas: no se ha podido calcular"),
-                     A._volume(r["volume"]) if r["volume"] is not None else "—", tr(r["material"]) if r["material"] else tr("Sin decir"), r["origin"])
+            x = mass_of.get(r["part"]) or {}
+            mat = x.get("material") or r["material"]
+            lack = r["each"] is None and r["by"] != "hand" and not mat and r["part"] not in welded
+            how = "A mano" if r["by"] == "hand" else "Calculado" if r["each"] is not None else "Sin calcular"
+            if weigh:
+                cells = (r["name"], str(r["count"]), tr("Falta · Poner…") if lack else tr(mat) if mat else "—", tr(how), MSU.kg(r["each"]), MSU.kg(r["kg"]))
+            else:
+                cells = (r["name"], str(r["count"]), size_text(r["size"]) if r["size"] else tr("Sin medidas: no se ha podido calcular"),
+                     A._volume(r["volume"]) if r["volume"] is not None else "—", tr(mat) if mat else tr("Sin decir"), MSU.kg(r["kg"]), r["origin"])
+            warn = r["each"] is None if weigh else not r["size"]
             for c, x in enumerate(cells):
                 it = QTableWidgetItem(x)
-                it.setTextAlignment((Qt.AlignRight if c in (1, 3) else Qt.AlignLeft) | Qt.AlignVCenter)
-                it.setToolTip(r["error"] if c == 2 and r["error"] else x)
+                it.setTextAlignment((Qt.AlignRight if c in right else Qt.AlignLeft) | Qt.AlignVCenter)
+                it.setToolTip(r["error"] if c == 2 and r["error"] else tr("Clic para elegirlo") if weigh and c == 2 and lack else x)
+                it.setData(Qt.UserRole + 1, weigh and c == 2 and lack)
                 if c == 0:
                     it.setIcon(plain(pm))
                     it.setData(Qt.UserRole, r["part"])
-                it.setForeground(QColor(T.WARN if c == 2 and not r["size"] else T.WHITE if c < 2 else T.MUTED if c == 5 else T.TEXT_SOFT))
+                it.setForeground(QColor(T.WARN if c == 2 and warn else T.WHITE if c < 2 else T.MUTED if c == (3 if weigh else 6) else T.TEXT_SOFT))
                 t.setItem(k, c, it)
             if set(self.v.sel) == {c["id"] for c in self.v.doc["copies"] if c["part"] == r["part"]}:
                 t.selectRow(k)
         t.blockSignals(False)
         n, m = len(rows), sum(r["count"] for r in rows)
+        total = (tr("Total parcial") if mass.partial else tr("Total")) + " · " + MSU.kg(mass.kg) if mass.kg is not None else tr("Sin peso: faltan los materiales") if rows else ""
+        self.t_total.setText(total)
+        self.t_total.setStyleSheet(f"color: {T.WARN if mass.partial else T.WHITE}; font-weight: 700;")
         self.t_head.setText(f"{n} {tr('pieza distinta' if n == 1 else 'piezas distintas')} · {m} {tr('en total')}")
 
     # --- derecha
@@ -580,9 +610,10 @@ class AssemblyUi(Ui):
     def sync(self) -> None:
         self._doc()
         v = self.v
-        self.title.setText(tr("Choques" if v.tab == "choques" else "Piezas y uniones"))
-        self.cap.setVisible(v.tab != "choques")
-        self.tree.setVisible(v.tab != "choques" and bool(v.doc["copies"]))
+        on = v.tool == "mass" and bool(v.doc["copies"])
+        self.title.setText(tr("Peso y centro" if on else "Choques" if v.tab == "choques" else "Piezas y uniones"))
+        self.cap.setVisible(v.tab != "choques" and not on)
+        self.tree.setVisible(v.tab != "choques" and not on and bool(v.doc["copies"]))
         for k, b in self.tool_btn.items():
             put(b, k == ("add" if not v.doc["copies"] else v.tool))
         self._tabs()
@@ -592,9 +623,14 @@ class AssemblyUi(Ui):
         keep = self._typing()
         self._clear()
         self.c_bar = None
+        m = MSU.of_assembly(v) if on else None
+        self.viewer.balance = MSU.mark(m, v.mass["mark"])
+        self.viewer.update()
         if v.got["trouble"]:
             self._text(v.got["trouble"], "bad")
-        if v.tab == "choques":
+        if on:
+            MSU.fill(self, m, MSU.AssemblyAct(v, m))
+        elif v.tab == "choques":
             self._clashes()
         elif v.tool in JOIN:
             self._joining()
@@ -614,7 +650,8 @@ class AssemblyUi(Ui):
             self._warnings()
             self._joints()
         for k in range(self.p_lay.count()):                   # ya, y no en la vuelta siguiente: se puede seguir escribiendo
-            self.p_lay.itemAt(k).widget().show()
+            w = self.p_lay.itemAt(k).widget()
+            w.setVisible(not w.property("mass_hidden"))
         self.p_lay.addStretch(1)
         self._type_on(keep)
         self._magnet()
@@ -916,4 +953,4 @@ class AssemblyUi(Ui):
             self._head(A.item(v.doc, "parts", next(iter(ps)))["name"].upper())
         self._text("Una fila por pieza, con todas sus copias. Al tocarla se marcan todas en el montaje.", "ok").addWidget(
             label("Las medidas son las de su caja, y el volumen, el de una sola."))
-        self._text("La lista sale sola de las piezas: no se escribe a mano. Aún no lleva peso ni precio.", "ok")
+        self._text("La lista sale sola de las piezas: no se escribe a mano. Lo que pesa cada cosa, con más detalle, en «Peso y centro».", "ok")

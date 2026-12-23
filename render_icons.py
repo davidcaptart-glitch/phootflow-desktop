@@ -135,6 +135,7 @@ P = {
         '<path d="M4 19h12a12 12 0 0 0-4-9z"/>'),
     'asm_clash': ('<rect x="3" y="5" width="12" height="10" rx="1"/><rect x="11" y="9" width="10" height="10" rx="1"/>',
         '<path d="M11 9h4v6h-4z"/>'),
+    'mass': ('<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>', '<path d="M12 12V3a9 9 0 0 1 9 9ZM12 12v9a9 9 0 0 1-9-9Z"/>'),
     'asm_list': ('<path d="M4 4h16v16H4zM4 8h16M4 14h16M10 8v12"/>',
         '<rect x="4" y="4" width="16" height="4"/>'),
     'asm_pin': ('<path d="M8 4h8l-1 7 3 3H6l3-3zM12 14v7"/>',

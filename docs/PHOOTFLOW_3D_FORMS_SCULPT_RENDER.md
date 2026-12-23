@@ -1532,7 +1532,7 @@ centro, sin contar lo que estira la dobladora. Vale para cualquier perfil y en e
 como las demás. Una vuelta cerrada necesita una esquina sin curva; las placas de lado no van en un tubo doblado. El sólido son prismas y giros exactos
 (`occt_weld._bent`), con el volumen comprobado. Se pone en «Líneas»: dos líneas, o su punto, y «Radio». Pruebas: `tests/test_forms_weld_bend.py`.
 
-### 6.26 Peso y centro de gravedad (D-295): motor hecho, ventana pendiente de lámina
+### 6.26 Peso y centro de gravedad (D-295, D-296)
 
 `forms/mass.py` (sin Qt ni OCCT) sobre lo que mide el motor en el sólido acabado: cada cuerpo de `rebuild` trae ahora `center`
 (`occt_ops.center`: el cálculo rápido solo si da el mismo volumen que Gauss–Kronrod y no hay superficies libres; si no, el de Gauss–Kronrod). Taladros,
@@ -1541,6 +1541,14 @@ sitio), `beads` (cordones aparte: en ángulo a² × largo; a tope solo el largo)
 con uno desconocido no hay peso: total parcial y `missing` con los nombres. `part["weight"]` = {kg, center | None} a mano, para lo comprado o importado.
 Las densidades salen de la biblioteca de materiales (§6.27). Pruebas: `tests/test_forms_mass.py` (caja, L, dos
 materiales, curva libre, arco de tubo, copias giradas, soldada taladrada y refrentada).
+
+**Ventana** (`forms_mass_ui.py`, una para todo): herramienta «Peso y centro» del grupo «Taller» en la pieza, la chapa y la soldada, y de «Comprobar» en
+el ensamblaje (`forms.check.mass`, `forms.asm.mass`). Todo o lo elegido, total «Parcial» con lo que falta y su botón (poner material, escribir la densidad o
+el peso), centro desde el origen, volumen, superficie, notas y «Copiar». `of_piece` y `of_assembly` reúnen los datos, `fill` los pinta y `PieceAct` /
+`AssemblyAct` hacen los cambios. La marca del 3D es `viewer.balance` (`mark`, `paint`): círculo a cuadros con su caída al suelo, ámbar si es provisional.
+Lo que pesa pero no dice dónde tiene el centro (`loose`) suma y no cuenta en el centro. Los cordones se dicen aparte y **no** entran en el total. La lista
+de corte pasa por `in_cutlist` (`forms_weld_view._weigh`: pesa lo ya taladrado) y la de materiales, por `in_materials`. En un ensamblaje,
+`Assembly.dress` y `Assembly.weigh` ponen material o peso sin tocar la pieza de origen. Pruebas: `tests/test_forms_mass_view.py`.
 
 ### 6.27 Materiales (D-293, D-296)
 

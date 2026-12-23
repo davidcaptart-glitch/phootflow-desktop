@@ -84,6 +84,7 @@ class FormsViewer(SceneViewer):
         self.transformed.connect(self._placed)
         self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
         self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
+        self.balance = None                   # el centro de gravedad: {at, text, soft} (`forms_mass_ui`)
         self.skins: dict = {}                 # «Ver materiales»: {cuerpo: (material, texturas)}
         self.skel = None                      # lo de una pieza soldada (`forms_weld_canvas.Layer`)
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
@@ -772,6 +773,9 @@ class FormsViewer(SceneViewer):
             p.setClipRect(x, y, w, h)
             p.translate(x, y)
             self._over(p, self.layout3d.cams[i], w, h)
+            if self.balance:
+                from forms_mass_ui import paint
+                paint(p, self.layout3d.cams[i], w, h, self.balance)
             p.restore()
             if self.layout3d.mode == "quad" and len(self.layout3d.shown()) > 1:
                 on = i == self.layout3d.active
