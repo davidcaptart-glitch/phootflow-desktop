@@ -128,19 +128,23 @@ def apply_flow(doc: dict, brand: dict, pages: list[int] | None = None, fonts: bo
 
 
 # ------------------------------------------------------------------ Graphics
-def apply_graphics(d: dict, brand: dict, recolor: bool = False) -> int:
+def apply_graphics(d: dict, brand: dict, recolor: bool = False, fonts: bool = True,
+                   pages: list[int] | None = None) -> int:
     """Fuentes de la marca en todos los textos de un diseño de Graphics (título = los que miden al menos el 6 % del
     lado menor de la página; el resto, texto) y, si se pide, colores a la paleta. Devuelve cuántos textos tomaron la
-    fuente de la marca (como antes `G.apply_brand`)."""
+    fuente de la marca (como antes `G.apply_brand`). `fonts=False` deja las fuentes; `pages` = solo esas páginas
+    (el fondo común del diseño solo cambia con todas)."""
     pal, bf, ref = parts(brand)
     n = 0
     G.sync_page(d)
     m = min(d["w"], d["h"])
-    for pg in d["pages"]:
+    for i, pg in enumerate(d["pages"]):
+        if pages is not None and i not in pages:
+            continue
         for e in pg["elements"]:
             if recolor and pal and e.get("type") in ("text", "shape", "vector"):
                 _recolor(e, pal)
-            if e["type"] != "text":
+            if e["type"] != "text" or not fonts:
                 continue
             f = bf.get("title") if e.get("size", 0) >= 0.06 * m else bf.get("body")
             if f:
@@ -149,7 +153,7 @@ def apply_graphics(d: dict, brand: dict, recolor: bool = False) -> int:
                 n += 1
         if recolor and pal and isinstance(pg.get("bg"), str) and _rgb(pg["bg"]):
             pg["bg"] = nearest_color(pg["bg"], pal)
-    if recolor and pal and isinstance(d.get("bg"), str) and _rgb(d["bg"]):
+    if recolor and pal and pages is None and isinstance(d.get("bg"), str) and _rgb(d["bg"]):
         d["bg"] = nearest_color(d["bg"], pal)
     if ref:
         d["brand"] = ref

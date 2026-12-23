@@ -523,6 +523,10 @@ def add_panels(view, host) -> None:
     import vector_technical_dxf_ui as VDU
     view.dxf_panel = VDU.DxfPanel(view)
     host.add_panel("dxf", "DXF", view.dxf_panel)
+    import brand_panel as BPN       # el panel «Marca» común de GRAPHICS, FLOW y VECTOR (D-325, D-329)
+    view.brand_panel = BPN.BrandPanel(view, "vector", view.cfg_dir)
+    host.add_panel("brand", "Marca", view.brand_panel)
+    BPN.follow(view.brand_panel, view.canvas.docChanged)
     view.width_editor = VWU.WidthProfileEditor(view)
     stroke = host.docks.get("stroke")
     page = stroke.widget() if stroke is not None else None

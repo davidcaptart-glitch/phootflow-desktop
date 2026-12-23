@@ -1278,7 +1278,7 @@ PERSONAS = {
     "vector": {"name": "Vector", "icon": "vec_persona", "tip": "Vector: dibujar y editar formas",
                "tools": None,  # todas
                "docks": [["color", "swatches", "stroke", "gradient", "brushes"],
-                         ["layers", "transform", "effects", "symbols", "contours", "dxf", "history", "nav"]]},
+                         ["layers", "transform", "effects", "symbols", "brand", "contours", "dxf", "history", "nav"]]},
     "brush": {"name": "Pincel", "icon": "brush_persona", "tip": "Pincel: dibujar a mano alzada",
               "tools": ["select", "brush", "paint", "pencil", "pen", "line", "erase", "width", "fill", "perspective",
                         "eyedropper", "hand", "zoom"],

@@ -46,6 +46,15 @@ from graphics_widgets import (  # noqa: F401
 class BrandMixin:
     """Métodos de GraphicsView (necesitan su estado: self.d, self.canvas, self.props…)."""
 
+    # ---------------------------------------------------------- panel «Marca» común (D-325, D-329)
+    def _build_brand_panel(self):
+        """El panel común de GRAPHICS, FLOW y VECTOR (`brand_panel.BrandPanel`)."""
+        import brand_core.kit as BK
+        import brand_panel as BPN
+        self.brand = BK.load(self.cfg_dir)
+        self.brand_panel = BPN.BrandPanel(self, "graphics", self.cfg_dir)
+        return BPN.scrolled(self.brand_panel)
+
     # ---------------------------------------------------------- kit de marca
     def _build_brand(self):
         import brand_core.kit as BK
@@ -173,6 +182,8 @@ class BrandMixin:
         """Vuelve a leer la marca activa (otro entorno o BRAND STUDIO pueden haberla cambiado)."""
         import brand_core.kit as BK
         self.brand = BK.load(self.cfg_dir)
+        if getattr(self, "brand_panel", None) is not None:
+            self.brand_panel.refresh()
         if not hasattr(self, "brand_title"):
             return
         self._brand_loading = True
@@ -191,6 +202,10 @@ class BrandMixin:
             cb.setEditText("")
 
     def _brand_refresh(self):
+        if getattr(self, "brand_panel", None) is not None:
+            self.brand_panel.refresh()
+        if not hasattr(self, "brand_cols"):     # con el panel común no hay lista vieja que rellenar
+            return
         if hasattr(self, "brand_pick"):
             self._brand_fill_pick()
         if hasattr(self, "brand_pals"):

@@ -1715,6 +1715,9 @@ class FlowView(QWidget):
         v.addLayout(g)
         v.addSpacing(8)
         v.addWidget(_label("MARCA", "blockTitle"))
+        import brand_panel as BPN       # el panel común de GRAPHICS, FLOW y VECTOR (D-325, D-329)
+        self.brand_panel = BPN.BrandPanel(self, "flow", self.cfg_dir)
+        v.addWidget(self.brand_panel)
         h = QHBoxLayout()
         self.brand_lbl = _label("", "meta")
         h.addWidget(self.brand_lbl, 1)
@@ -1922,6 +1925,12 @@ class FlowView(QWidget):
         return self._brand_check
 
     def refresh_brand(self):
+        if getattr(self, "brand_panel", None) is not None and not getattr(self, "_brand_refreshing", False):
+            self._brand_refreshing = True
+            try:
+                self.brand_panel.refresh()
+            finally:
+                self._brand_refreshing = False
         b = (self.doc or {}).get("brand") or {}
         if not hasattr(self, "brand_lbl"):
             return

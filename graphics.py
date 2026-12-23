@@ -434,7 +434,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         row.addWidget(_btn("Eliminar", "", "", self.delete_design))
         mv.addLayout(row)
         tabs.addTab(md, "Míos")
-        tabs.addTab(self._build_brand(), "Marca")
+        tabs.addTab(self._build_brand_panel(), "Marca")
         tabs.addTab(self._build_text_panel(), "Texto")
         tabs.currentChanged.connect(lambda i: tabs.widget(i) is md and self.refresh_mine())
         return tabs
@@ -1373,6 +1373,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.undo_st, self.redo_st = [], []
         self._last = self._snap()
         self._load_calco()
+        if getattr(self, "brand_panel", None) is not None:
+            self.brand_panel.refresh()      # «puesta · al día» o «la marca ha cambiado» de este diseño
         self.name.setText(d.get("name", ""))
         self.size_lbl.setText(G.size_label(d))
         self.top_size.setText("· " + G.size_label(d))
