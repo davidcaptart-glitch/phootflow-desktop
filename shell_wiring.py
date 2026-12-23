@@ -738,6 +738,35 @@ def install(shell, v) -> None:
         __import__("collab.transport.drive", fromlist=["x"]).enforce_in_background()
     except Exception:
         pass
+    try:   # STORAGE (modo híbrido): retoma en un hilo lo que quedó en la cola; sin modo híbrido no hace nada
+        _start_storage(shell)
+    except Exception:
+        pass
+
+
+def _start_storage(shell) -> None:
+    """La cola de subida del modo híbrido (`storage.hooks`): hasta importarla va en un hilo, para no frenar el
+    arranque; al cerrar se para solo si se llegó a cargar. Nunca lanza."""
+    import sys
+    import threading
+    import library_ui as LU
+    cfg = LU._cfg_dir(shell)
+
+    def run():
+        try:
+            import storage.hooks as SH
+            SH.start_in_background(cfg)
+        except Exception:
+            pass
+
+    def stop():
+        sh = sys.modules.get("storage.hooks")
+        if sh is not None:
+            sh.stop()
+    threading.Thread(target=run, name="phootflow-storage-start", daemon=True).start()
+    app = QApplication.instance()
+    if app is not None:
+        app.aboutToQuit.connect(stop)
 
 
 def place_header(shell, head, b_cmd, b_menu) -> None:

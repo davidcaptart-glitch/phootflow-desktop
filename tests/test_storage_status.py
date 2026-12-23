@@ -465,3 +465,32 @@ class HooksTest(Base):
         self.assertIsNone(self.SH.after_files([p], cfg_dir=self.cfg_dir))
         self.assertIsNone(self.SH.after_stage(self.sess, cfg_dir=self.cfg_dir))
         self.assertFalse(self.SH.start(self.cfg_dir))
+
+
+class StartupTest(HooksTest):
+    def test_resumes_what_was_left(self):
+        p = self.delivery()
+        self.st.request("upload", [p], base=self.sess)            # quedó en la cola la vez anterior
+        t0 = time.perf_counter()
+        th = self.SH.start_in_background(self.cfg_dir)
+        self.assertLess(time.perf_counter() - t0, 0.5)            # el arranque no espera a la cola
+        th.join(10)
+        self.assertEqual(self.wait_both(p), "both")
+        self.SH.stop()
+        self.assertIsNone(self.q._thread)
+
+    def test_nothing_without_hybrid(self):
+        cfg = SC.default_config()
+        cfg["accounts"] = self.cfg["accounts"]
+        SC.save(self.cfg_dir, cfg)
+        self.assertIsNone(self.SH.start_in_background(self.cfg_dir))
+        self.assertIsNone(self.SH.start_in_background(os.path.join(self.tmp, "no-existe")))
+
+    def test_shell_calls_it(self):
+        import inspect
+        import shell_wiring
+        self.assertIn("_start_storage(shell)", inspect.getsource(shell_wiring.install))
+        src = inspect.getsource(shell_wiring._start_storage)
+        self.assertIn("start_in_background", src)
+        self.assertIn("aboutToQuit.connect(stop)", src)
+        self.assertIn("threading.Thread", src)

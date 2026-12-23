@@ -117,3 +117,30 @@ def start(cfg_dir: str | None = None) -> bool:
     except Exception:
         pass
     return False
+
+
+def start_in_background(cfg_dir: str | None = None) -> threading.Thread | None:
+    """Lo que llama el Shell al arrancar: sin ninguna regla de modo híbrido o de caché no hace nada (ni abre la
+    cola); si la hay, mira la cola en un hilo y la pone en marcha si quedó algo. Nunca lanza."""
+    try:
+        cfg = _cfg(cfg_dir)
+        if not _wanted(cfg):
+            return None
+    except Exception:
+        return None
+    t = threading.Thread(target=start, args=(cfg,), name="phootflow-sync-start", daemon=True)
+    t.start()
+    return t
+
+
+def stop(timeout: float = 5.0) -> None:
+    """Al cerrar la ventana: para las colas en marcha (lo que se estaba subiendo se retoma la próxima vez)."""
+    try:
+        from storage import status as ST
+        for st in list(ST.Storage._shared.values()):
+            try:
+                st.queue.stop(timeout)
+            except Exception:
+                pass
+    except Exception:
+        pass

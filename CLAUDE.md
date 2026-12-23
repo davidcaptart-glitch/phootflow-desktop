@@ -1827,7 +1827,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   o de caché elegida por el usuario. Ganchos (`storage/hooks.py`, nunca fallan ni frenan la ventana): el `Worker` de
   Events hace `hold`/`release` (la cola cede el paso mientras analiza o exporta) y `after_stage(salida)` al acabar de
   exportar; `export_visible.note_exports` llama a `after_files` (solo lo exportado, nunca la carpeta donde cayó).
-  `hooks.start(cfg)` retoma la cola al arrancar: falta llamarlo desde el Shell.
+  Al arrancar, `shell_wiring._start_storage` (desde `install`) importa y llama a `hooks.start_in_background` en un
+  hilo (≈4 ms en el principal; sin modo híbrido no abre ni la cola) y `aboutToQuit` → `hooks.stop`.
 - `history/` — **HISTORIAL por acciones** de cada archivo (sin Qt; H1–H5 del roadmap de COLLABORATION, D-127…D-134 =
   CO-29…CO-36, diseño en `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11). Motor hecho, **sin
   interfaz** (la tira «Historial ▴» es de la sesión de diseño; API resumida en `history/__init__.py`). `store.HistoryStore`
