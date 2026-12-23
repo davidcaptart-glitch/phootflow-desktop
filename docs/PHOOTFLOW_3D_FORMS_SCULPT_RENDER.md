@@ -1308,7 +1308,7 @@ la versión y el tipo de licencia de su SolidWorks: comercial, de estudiante o M
 
 **Se puede, y con lo que ya hay.** OCCT da las caras y las medidas; el resto es código propio (`forms/occt_sheet.py` lee,
 `forms/sheet.py` abre, `forms/sheet_out.py` saca). No se ha mirado ni copiado FreeCAD SheetMetal (LGPL). Sin dependencias
-nuevas. Motor hecho y probado con piezas propias; **la ventana espera su lámina** y falta probar con una chapa de un taller.
+nuevas. Motor y ventana hechos (lámina FormsChapa, D-275) y probados con piezas propias; **falta probar con una chapa de un taller**.
 
 **Cómo.** 1) El espesor: desde cada cara se mide hasta la de enfrente; gana el que más superficie tiene. 2) La piel: desde la
 cara plana más grande se sigue por las aristas suaves, planos y cilindros. 3) Cada pliegue pasa a ser una franja y las
@@ -1346,7 +1346,14 @@ conos ni plegar una chapa plana por una línea.
 **Medidas de prueba** (contra la cuenta a mano, menos de 0,00001 mm de diferencia): escuadra, Z con 45° y 90°, pliegue de 180°, U,
 bandeja, escuadra pasada por STEP y girada en el espacio. Comprobado que no sale en espejo. Leer una caja de cuatro alas tarda
 menos de 1 s la primera vez; cambiar K después, 3 ms; con cortes curvos encima de un
-pliegue, unos 0,3–0,5 s, así que la ventana tiene que desplegar en otro hilo.
+pliegue, unos 0,3–0,5 s.
+
+**La ventana** (`forms_sheet_view.py`, 23/12/2026). Pestaña «Chapa» con «Pestaña» y «Desplegar». Al desplegar, la pieza y el
+desplegado van lado a lado con la lista de pliegues debajo; elegir un pliegue en un sitio lo marca en los tres. Lo elegido (factor
+K, descuento, radio, cara) se guarda con la pieza y se deshace sin rehacer el sólido; si un pliegue cambia, su ajuste propio deja
+de usarse y se dice. Todo se calcula en el proceso del motor, con Cancelar; desplegar se para solo a los 20 s. Mientras calcula, o
+si se cancela, sigue a la vista el dibujo anterior, pero no se puede sacar. En VECTOR, los pliegues van a trazos (arriba) o a trazo
+y punto (abajo), todos con la tinta azul de pantalla de las capas técnicas; una nota ofrece «Volver a FORMS» (`vector_return.py`).
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
