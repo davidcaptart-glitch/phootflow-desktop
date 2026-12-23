@@ -305,6 +305,10 @@ class Profiles:
         os.makedirs(self.dir, exist_ok=True)
 
     def all(self) -> list[dict]:
+        """Los que imprimen: un taller que solo pliega chapa (`only` = «sheet», `forms.shops`) no sale en las listas de imprenta."""
+        return [p for p in self.every() if p.get("only", "") == ""]
+
+    def every(self) -> list[dict]:
         out = [generic_profile()]
         for n in sorted(os.listdir(self.dir)):
             if n.endswith(".json"):
