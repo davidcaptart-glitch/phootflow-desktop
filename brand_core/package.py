@@ -270,10 +270,33 @@ def _write_templates(folder: str, b: dict, notes: list[str]) -> list[str]:
     return out
 
 
-def _write_assets(folder: str, b: dict, notes: list[str], cfg: str = "") -> list[str]:
+def _private(cfg: str, cands: list[tuple[dict, str]]) -> dict[str, str]:
+    """{ruta: motivo} de lo que LIBRARY no deja sacar del equipo (alguien sin permiso de publicar, un documento
+    sensible, un 3D sin licencia, «no compartir»). La regla es la de «Compartir…» de los módulos
+    (`collab.transport.module_share.plan`), la misma para todos."""
+    if not cfg or not cands:
+        return {}
+    from collab.transport import module_share as MS
+    items = [MS.Item(path=src, name=src, source=src) for _r, src in cands]
+    try:
+        p = MS.plan(cfg, items)
+    except Exception:  # noqa: BLE001 - sin LIBRARY no se sabe nada más: lo de siempre
+        return {}
+    return {n: w for n, w in p["out"] if "Solo referencia" not in w}
+
+
+def _write_assets(folder: str, b: dict, notes: list[str], cfg: str = "",
+                  withheld: list[dict] | None = None) -> list[str]:
+    """Los recursos aprobados. Lo que LIBRARY no deja publicar no entra: cuál y por qué va a `withheld` (se ve en
+    PhootFlow); dentro del ZIP (`notes` → LEEME.txt) solo cuántos, nunca el nombre de nadie ni el motivo."""
     from references import model as RM
     known = RM.ref_only_paths(cfg) if cfg else set()
     out, refs = [], 0
+    cands = [(r, (r.get("asset") or {}).get("path", "")) for r in b.get("assets") or []
+             if r.get("status") in APPROVED]
+    blocked = _private(cfg, [(r, src) for r, src in cands if src and os.path.isfile(src)
+                             and not RM.is_ref_only(src, cfg, known)])
+    kept = 0
     for r in b.get("assets") or []:
         if r.get("status") not in APPROVED:
             continue
@@ -284,6 +307,12 @@ def _write_assets(folder: str, b: dict, notes: list[str], cfg: str = "") -> list
         if not os.path.isfile(src):
             notes.append(f"Recurso «{(r.get('asset') or {}).get('name')}»: no se encuentra el archivo.")
             continue
+        if src in blocked:
+            kept += 1
+            if withheld is not None:
+                withheld.append({"name": (r.get("asset") or {}).get("name") or os.path.basename(src), "path": src,
+                                 "why": blocked[src]})
+            continue
         sub = os.path.join(folder, _slug(BM.ASSET_CATEGORIES.get(r.get("category"), "Otros")))
         os.makedirs(sub, exist_ok=True)
         dst = _unique(os.path.join(sub, os.path.basename(src)))
@@ -292,6 +321,9 @@ def _write_assets(folder: str, b: dict, notes: list[str], cfg: str = "") -> list
     if refs:
         notes.append(("1 referencia no se incluye" if refs == 1 else f"{refs} referencias no se incluyen")
                      + ": son solo referencia.")
+    if kept:
+        notes.append(("1 recurso no se incluye" if kept == 1 else f"{kept} recursos no se incluyen")
+                     + " por privacidad.")
     return out
 
 
@@ -324,6 +356,7 @@ def build(cfg: str, b: dict, contents=tuple(CONTENTS), name: str = "") -> dict:
     folder = _unique(os.path.join(packages_dir(cfg, b), f"{base}-r{b.get('revision', 1)}-{stamp}"))
     os.makedirs(folder)
     notes: list[str] = []
+    withheld: list[dict] = []                # lo que no sale por privacidad, con el motivo: fuera del ZIP
     sub = {"logos": "Logotipos", "palette": "Paleta", "fonts": "Tipografia", "manual": "Manual",
            "templates": "Plantillas", "assets": "Recursos"}
     files: list[str] = []
@@ -340,7 +373,7 @@ def build(cfg: str, b: dict, contents=tuple(CONTENTS), name: str = "") -> dict:
         elif k == "templates":
             files += _write_templates(dst, b, notes)
         elif k == "assets":
-            files += _write_assets(dst, b, notes, cfg)
+            files += _write_assets(dst, b, notes, cfg, withheld)
     readme = os.path.join(folder, "LEEME.txt")
     with open(readme, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(_readme(b, contents, notes))
@@ -351,7 +384,8 @@ def build(cfg: str, b: dict, contents=tuple(CONTENTS), name: str = "") -> dict:
             z.write(p, os.path.relpath(p, folder))
     entry = {"id": uuid.uuid4().hex[:10], "name": base, "folder": folder, "zip": zpath,
              "files": [os.path.relpath(p, folder).replace(os.sep, "/") for p in files], "contents": contents,
-             "revision": b.get("revision", 1), "created": time.time(), "notes": notes}
+             "revision": b.get("revision", 1), "created": time.time(), "notes": notes,
+             "withheld": withheld}
     portal(b)["packages"].insert(0, entry)
     return entry
 
