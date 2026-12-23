@@ -210,10 +210,10 @@ class SportsView(QWidget):
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self.tables: dict = {}
-        for key, title, icon, build in (("panel", "Panel", "sport", self._panel_page),
-                                        ("club", "Club", "info", self._club_page),
+        for key, title, icon, build in (("panel", "Panel", "monitor", self._panel_page),
+                                        ("club", "Club", "sport", self._club_page),
                                         ("teams", "Equipos", "group", self._teams_page),
-                                        ("athletes", "Deportistas", "group", self._athletes_page),
+                                        ("athletes", "Deportistas", "star", self._athletes_page),
                                         ("events", "Eventos", "events", self._events_page),
                                         ("classify", "Clasificar", "wand", self._classify_page),
                                         ("finder", "Buscar fotos", "search", self._finder_page),
@@ -222,7 +222,7 @@ class SportsView(QWidget):
         self.frame.add_planned()      # galerías y venta: del catálogo, con candado
         import sports.faces_ui as FUI
         import sports.groups as SG
-        SG.sweep(cfg_dir, everything=True)    # si se cerró a medias, las caras de los grupos no sobreviven (D-324)
+        SG.sweep(cfg_dir)    # si se cerró a medias, las caras de los grupos no sobreviven (D-324)
         self.groups = FUI.GroupsPage(self)
         self.group = FUI.GroupPage(self, self.groups)
         self.frame.add_hidden("groups", self.groups)

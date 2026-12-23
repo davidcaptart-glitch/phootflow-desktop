@@ -104,14 +104,10 @@ class Agrupar(Base):
             SG.build(self.cfg, self.doc, self.ev, describer=self.describer)
         self.assertEqual(self.n, 0)                                    # ni una cara mirada
         E.enable_faces(True)
-        g = SG.build(self.cfg, self.doc, self.ev, describer=self.describer)
-        self.assertIsNone(SG.load(self.cfg, self.doc["id"], self.ev["id"], now=g.created + 8 * 86400))
-        self.assertFalse(os.path.exists(SG.temp_path(self.cfg, self.doc["id"], self.ev["id"])))
         SG.build(self.cfg, self.doc, self.ev, describer=self.describer)
-        p = SG.temp_path(self.cfg, self.doc["id"], self.ev["id"])
-        old = time.time() - 8 * 86400
-        os.utime(p, (old, old))
-        self.assertEqual(SG.sweep(self.cfg), 1)
+        self.assertIsNotNone(SG.load(self.cfg, self.doc["id"], self.ev["id"]))
+        self.assertEqual(SG.sweep(self.cfg), 1)                         # al volver a abrir: fuera, sin esperar
+        self.assertIsNone(SG.load(self.cfg, self.doc["id"], self.ev["id"]))
 
 
 if __name__ == "__main__":
@@ -139,7 +135,7 @@ class Pantallas(Agrupar):
         E.enable_faces(False)
         self.assertEqual(SG.propose_names(self.cfg, d, self.ev, g), {})      # general apagado: nada
         E.enable_faces(True)
-        self.assertEqual(SG.sweep(self.cfg, everything=True), 1)             # reabrir tras cerrar a medias
+        self.assertEqual(SG.sweep(self.cfg), 1)             # reabrir tras cerrar a medias
         self.assertIsNone(SG.load(self.cfg, d["id"], self.ev["id"]))
 
 

@@ -384,7 +384,7 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
   fotos. `name_group` pone nombre (de la plantilla o uno nuevo) y **confirma** las fotos para esa persona; solo con
   su autorización vigente y el club encendido guarda sus mejores caras como referencia (`faces.store_vectors`); sin
   ella, el nombre vale para esas fotos y no se guarda ninguna cara. Los grupos viven en memoria y en un temporal
-  cifrado (`grupos_<club>_<evento>.bin`) que se borra al terminar (`finish`) o a los 7 días (`load`, `sweep`); nunca
+  cifrado (`grupos_<club>_<evento>.bin`) que se borra al pulsar «Terminar» (`finish`) o, si se cerró a medias, al volver a abrir SPORTS (`sweep`); nunca
   en `analisis.json` ni en `conocidas.json`. Pide solo el interruptor general (no el del club: aún no hay nadie
   autorizado). Pruebas en `tests/test_sports_groups.py`.
 

@@ -19,7 +19,7 @@ import os
 
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QSizePolicy, QStyle, QStyledItemDelegate, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -34,6 +34,53 @@ from workspaces import view_kit as VK
 ALL_CLUBS = "*"
 TILE_W, TILE_H = 196, 132
 FILTERS = (("all", "Todas"), ("confirmed", "Confirmadas"), ("suggested", "Por confirmar"))
+ROW = Qt.UserRole + 1
+# color del punto del permiso (D-317): verde publicable, azul entrega privada, ámbar pendiente, rojo sin permiso
+STATE_COLOR = {"ok": T.OK, "private": T.TECH, "pending": T.WARN, "tutor": T.WARN, "no": T.DANGER}
+
+
+class AthleteDelegate(QStyledItemDelegate):
+    """Fila de la lista: dorsal, nombre, «equipo · n fotos» con el «+n» por confirmar en ámbar y el punto del permiso
+    con su color."""
+
+    def sizeHint(self, option, index):
+        return QSize(option.rect.width(), 62)
+
+    def paint(self, p, option, index):
+        d = index.data(ROW) or {}
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = option.rect
+        if option.state & QStyle.State_Selected:
+            p.fillRect(r, QColor(T.SURFACE_3))
+        elif option.state & QStyle.State_MouseOver:
+            p.fillRect(r, QColor(T.SURFACE_2))
+        icon = index.data(Qt.DecorationRole)
+        if icon is not None:
+            icon.paint(p, r.x() + 10, r.y() + 16, 30, 30)
+        x = r.x() + 50
+        fm = p.fontMetrics()
+        y = r.y() + 6 + fm.ascent()
+        f = QFont(option.font)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(T.TEXT_STRONG))
+        p.drawText(x, y, d.get("name", ""))
+        p.setFont(option.font)
+        y += fm.height() + 1
+        p.setPen(QColor(T.MUTED))
+        p.drawText(x, y, d.get("line2", ""))
+        if d.get("more"):
+            p.setPen(QColor(T.WARN))
+            p.drawText(x + fm.horizontalAdvance(d.get("line2", "") + " "), y, d["more"])
+        y += fm.height() + 1
+        col = QColor(STATE_COLOR.get(d.get("state"), T.MUTED))
+        p.setBrush(col)
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QRectF(x, y - fm.ascent() / 2 - 3, 6, 6))
+        p.setPen(col)
+        p.drawText(x + 11, y, fm.elidedText(d.get("state_text", ""), Qt.ElideRight, r.right() - x - 16))
+        p.restore()
 
 
 def _why(h: F.Hit) -> str:
@@ -129,6 +176,8 @@ class FinderPage(QWidget):
         self._build_main()
         self.review = self._build_review()
         self.stack.addWidget(self.review)
+        for pg in (self.page, self.review):          # lo que no cabe se encoge; nunca barra horizontal
+            pg.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
     # ------------------------------------------------------------------ izquierda
     def _left(self) -> QWidget:
@@ -156,6 +205,9 @@ class FinderPage(QWidget):
         self.list = QListWidget()
         self.list.setObjectName("list")
         self.list.setIconSize(QSize(30, 30))
+        self.list.setItemDelegate(AthleteDelegate(self.list))
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.currentItemChanged.connect(lambda it, _p: self.show_athlete(it.data(Qt.UserRole) if it else ""))
         v.addWidget(self.list, 1)
         v.addWidget(VK.note("El número en ámbar son las fotos por confirmar.", "faint"))
@@ -231,6 +283,10 @@ class FinderPage(QWidget):
                 if len(self.docs()) > 1:
                     line2 += f" · {d['name']}"
                 it = QListWidgetItem(f"{a['name']}\n{line2}\n● {SM.CONSENT_TEXT[SM.consent_state(a)]}")
+                more = f"+{c['suggested']}" if c["suggested"] else ""
+                it.setData(ROW, {"name": a["name"], "line2": line2.replace(" " + more, "") if more else line2,
+                                 "more": more, "state": SM.consent_state(a),
+                                 "state_text": SM.CONSENT_TEXT[SM.consent_state(a)]})
                 it.setData(Qt.UserRole, f"{d['id']}/{a['id']}")
                 it.setIcon(self._badge(a["number"] or "·"))
                 st = SM.consent_state(a)
@@ -469,7 +525,7 @@ class FinderPage(QWidget):
             self.grid.addLayout(head)
             g = QGridLayout()
             g.setSpacing(10)
-            width = max(self.page.viewport().width(), self.width() - 290)     # sin enseñar aún: la de la página
+            width = self.page.viewport().width() if self.page.isVisible() else self.width() - 290
             cols = self._cols = max(1, (width - 60) // (TILE_W + 10))
             for i, h in enumerate(hits):
                 t = Tile(h, self.read_only)
@@ -481,7 +537,10 @@ class FinderPage(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        cols = max(1, (max(self.page.viewport().width(), self.width() - 290) - 60) // (TILE_W + 10))
+        if self.stack.currentWidget() is self.review:
+            self._fit_review()
+        width = self.page.viewport().width() if self.page.isVisible() else self.width() - 290
+        cols = max(1, (width - 60) // (TILE_W + 10))
         if self.hits and cols != getattr(self, "_cols", cols):
             self.draw()
 
@@ -541,8 +600,10 @@ class FinderPage(QWidget):
         back.clicked.connect(self.end_review)
         row = QHBoxLayout()
         self.r_img = QLabel()
-        self.r_img.setMinimumSize(520, 360)
-        self.r_img.setAlignment(Qt.AlignCenter)
+        self.r_img.setMinimumSize(320, 240)
+        self.r_img.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.r_img.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self._r_pm = QPixmap()
         row.addWidget(self.r_img, 3)
         side = QVBoxLayout()
         self.r_q = QLabel()
@@ -606,16 +667,34 @@ class FinderPage(QWidget):
         h = self._queue[0]
         self.r_page.set_title("Por confirmar", f"{len(self._done) + 1} de {total} · {F.event_label(d, h.event)}")
         self.r_q.setText(f"¿Es {a['name']}?")
-        self.r_why_text.setText(_why(h) + ". " + "Lo propone " + ", ".join(
-            sorted({SA.SOURCES[x["source"]].lower() for x in h.assigns})) + "; nada se da por bueno solo.")
-        pm = QPixmap(h.thumb())
-        self.r_img.setPixmap(pm.scaled(self.r_img.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                             if not pm.isNull() else QPixmap())
+        srcs = sorted({SA.SOURCES[x["source"]].lower() for x in h.assigns})
+        self.r_why_text.setText(f"{_why(h)}. Lo propongo por {' y '.join('el ' + x for x in srcs)}. Tú decides.")
+        pm = QPixmap(self._big(h))
+        self._r_pm = pm
+        self._fit_review()
         if pm.isNull():
             self.r_img.setText(h.photo)
         first = a["name"].split()[0]
         self.r_yes.setText(f"  Sí, es {first}")
         self.r_no.setText(f"  No es {first}")
+
+    @staticmethod
+    def _big(h: F.Hit) -> str:
+        """La vista previa grande del análisis de Events si está; si no, la miniatura."""
+        import sports.classify as SCL
+        row = SCL.analysis_rows(h.session).get(h.photo) or {}
+        prev = (row.get("data") or {}).get("preview_path") or ""
+        return prev if prev and os.path.isfile(prev) else h.thumb()
+
+    def _fit_review(self) -> None:
+        """La foto ocupa el sitio que hay: el ancho de su columna y el alto de la página menos la cabecera."""
+        if self._r_pm.isNull():
+            return
+        vp = self.review.viewport()
+        w = max(320, self.r_img.width())
+        hgt = max(240, vp.height() - 220)
+        self.r_img.setMinimumHeight(hgt)
+        self.r_img.setPixmap(self._r_pm.scaled(w, hgt, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def _answer(self, state: str) -> None:
         if not self._queue:

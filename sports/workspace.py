@@ -29,6 +29,6 @@ SPORTS = register(Workspace(
                ("events", "Partidos y sesiones de Events", "development"),
                ("classify", "Clasificar fotos (disciplina, dorsal, equipación)", "development"),
                ("finder", "Buscar las fotos de un deportista", "development"),
-               ("galleries", "Galerías por partido, equipo y deportista", "planned"),
+               ("galleries", "Galerías", "planned"),
                ("sales", "Venta de fotos", "planned")),
 ))

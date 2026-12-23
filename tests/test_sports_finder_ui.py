@@ -136,6 +136,70 @@ class Ventana(Base):
         if SHOT:
             v.grab().save(os.path.join(SHOT, "buscar_6_categoria.png"))
 
+    def test_rejilla_llena(self):
+        """20 deportistas y 60 fotos sintéticas en 3 partidos (para ver la rejilla llena)."""
+        d = self.doc
+        names = ["Carla Soto", "Hugo Prieto", "Irene Paz", "Lucía Marín", "Noa Vidal", "Pablo Gil", "Sara León",
+                 "Marco Ruiz", "Elena Sanz", "Diego Mora", "Alba Cruz", "Iker Vega", "Nerea Polo", "Raúl Ortiz",
+                 "Vera Blanco", "Unai Lago", "Olga Rey", "Teo Díaz"]
+        states = [("si", "si", ""), ("si", "no", "Elena Marín"), ("", "", ""), ("no", "no", ""),
+                  ("si", "si", "")]
+        for i, n in enumerate(names):
+            a = SM.add(d, "athletes", name=n, number=str(i + 2), teams=[self.inf["id"]], minor=i % 3 == 1)
+            img, pub, by = states[i % len(states)]
+            a["consent"].update(image=img, publish=pub, by=by or (n.split()[0] if img == "si" else ""))
+        lucia = next(a for a in d["athletes"] if a["name"] == "Lucía Marín")
+        lucia["consent"].update(image="si", publish="no", by="Elena Marín")
+        sessions = [self.ses]
+        for k, rival in enumerate(("U.D. Llanos", "C.F. Montalbo")):
+            folder = os.path.join(self.dir, f"Partido{k + 2}")
+            os.makedirs(os.path.join(folder, "Editadas", ".phootflow"))
+            e = SM.add(d, "events", teams=[self.inf["id"]], rival=rival, date=f"2026-10-{10 + k * 14:02d}")
+            sessions.append(SM.link_session(d, e["id"], folder))
+        rng = np.random.default_rng(3)
+        for k, ses in enumerate(sessions):
+            out = os.path.join(ses["folder"], "Editadas")
+            work = os.path.join(out, ".phootflow")
+            ev = next(e for e in d["events"] if any(x["id"] == ses["id"] for x in e["sessions"]))
+            dd = SA.load(out, club=d["id"], event=ev["id"])
+            for i in range(20):
+                n = f"DSC{k * 100 + i + 200:05d}.arw"
+                img = np.full((200, 300, 3), (40, 130 + int(rng.integers(0, 40)), 40), np.uint8)
+                for j in range(int(rng.integers(1, 4))):
+                    x = int(rng.integers(20, 240))
+                    col = (46, 16, 200) if j == 0 else (180, 79, 31)
+                    cv2.rectangle(img, (x, 50), (x + 45, 170), col, -1)
+                    cv2.circle(img, (x + 22, 35), 15, (150, 180, 220), -1)
+                    cv2.putText(img, "9" if j == 0 else str(j + 3), (x + 10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
+                                (255, 255, 255), 2)
+                cv2.imwrite(os.path.join(work, n + ".thumb.jpg"), img)
+                if i % 4 == 3:
+                    SA.suggest(dd, n, "athlete", lucia["id"], "bib", 0.6 + i / 100, note="Dorsal 9")
+                else:
+                    SA.set_manual(dd, n, "athlete", lucia["id"])
+            SA.save(out, dd)
+        v = self.v
+        v.resize(1500, 900)
+        v.show_section("finder")
+        f = v.finder
+        f.refresh()
+        self.assertEqual(f.list.count(), 20)
+        self.pick("Lucía Marín")
+        self.assertEqual(len(f.hits), 60)
+        v.show()
+        APP.processEvents()
+        f.draw()
+        APP.processEvents()
+        self.assertEqual(f.page.horizontalScrollBar().isVisible(), False)
+        if SHOT:
+            v.grab().save(os.path.join(SHOT, "buscar_7_rejilla_llena.png"))
+            f.chips["suggested"].click()
+            APP.processEvents()
+            f._fit_review()
+            APP.processEvents()
+            v.grab().save(os.path.join(SHOT, "buscar_8_por_confirmar.png"))
+        v.hide()
+
     def test_todos_los_clubes_solo_lectura(self):
         other = SM.new_club("CF Otro", sports=["futbol"])
         t = SM.add(other, "teams", name="Alevín")

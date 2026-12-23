@@ -7,8 +7,9 @@ nuevo. Lo dice él: las fotos del grupo quedan **confirmadas** para esa persona 
 
 - Respeta el interruptor general de PhootFlow (`engine.faces_enabled`): apagado, no se busca ninguna cara.
 - Mientras se revisa, los grupos viven en memoria y en un temporal **cifrado** (DPAPI) en
-  `<cfg>/sports/caras/grupos_<club>_<evento>.bin`; se borra al terminar (`finish`) o, si se olvida, a los
-  `KEEP_DAYS` días (`load`, `sweep`). Nunca en `analisis.json` ni en `personas/conocidas.json`.
+  `<cfg>/sports/caras/grupos_<club>_<evento>.bin`; se borra al pulsar «Terminar» (`finish`) y, si el programa se
+  cerró a medias, al volver a abrir SPORTS (`sweep`). Los nombres ya puestos no se pierden: quedan en las fotos.
+  Nunca en `analisis.json` ni en `personas/conocidas.json`.
 - Al nombrar un grupo, sus caras salen del temporal. **Solo** si esa persona tiene la autorización de caras vigente
   (`SM.face_auth_ok`) y el reconocimiento del club está encendido, sus mejores caras (`sports.faces`, hasta
   `MAX_REFS`) se guardan como referencia cifrada para reconocerla en otros partidos. Sin autorización, el nombre vale
@@ -32,7 +33,6 @@ import sports.model as SM
 from storage.secrets import SecretError, SecretFile
 from workspaces import photo_sessions as PS
 
-KEEP_DAYS = 7
 SEP = "::"        # clave de foto = «sesión::foto» (people usa el nombre del archivo como clave)
 
 
@@ -108,8 +108,8 @@ def save(cfg: str, g: Grouping) -> None:
     SecretFile(temp_path(cfg, g.club, g.event), SF.ENTROPY).write(g.to_json())
 
 
-def load(cfg: str, club_id: str, event_id: str, now: float | None = None) -> Grouping | None:
-    """La revisión guardada, si la hay y no ha caducado (pasados `KEEP_DAYS` días se borra)."""
+def load(cfg: str, club_id: str, event_id: str) -> Grouping | None:
+    """La revisión guardada mientras la ventana sigue abierta (al reabrir SPORTS ya se ha borrado)."""
     sf = SecretFile(temp_path(cfg, club_id, event_id), SF.ENTROPY)
     try:
         d = sf.read()
@@ -118,11 +118,7 @@ def load(cfg: str, club_id: str, event_id: str, now: float | None = None) -> Gro
     if not isinstance(d, dict) or d.get("club") != club_id or d.get("event") != event_id:
         sf.delete()
         return None
-    g = Grouping.from_json(d)
-    if (now or time.time()) - g.created > KEEP_DAYS * 86400:
-        sf.delete()
-        return None
-    return g
+    return Grouping.from_json(d)
 
 
 def finish(cfg: str, club_id: str, event_id: str) -> None:
@@ -130,9 +126,9 @@ def finish(cfg: str, club_id: str, event_id: str) -> None:
     SecretFile(temp_path(cfg, club_id, event_id), SF.ENTROPY).delete()
 
 
-def sweep(cfg: str, now: float | None = None, everything: bool = False) -> int:
-    """Borra las revisiones de cualquier club con más de `KEEP_DAYS` días; con `everything`, todas (al abrir SPORTS:
-    si el programa se cerró a medias, las caras de los grupos no sobreviven, D-324). Devuelve cuántas."""
+def sweep(cfg: str) -> int:
+    """Borra todas las revisiones de cualquier club. Se llama al abrir SPORTS: si el programa se cerró a medias, las
+    caras de los grupos no sobreviven (D-324). Devuelve cuántas."""
     d = os.path.join(cfg, "sports", "caras")
     if not os.path.isdir(d):
         return 0
@@ -140,9 +136,8 @@ def sweep(cfg: str, now: float | None = None, everything: bool = False) -> int:
     for f in os.listdir(d):
         if f.startswith("grupos_") and f.endswith(".bin"):
             p = os.path.join(d, f)
-            if everything or (now or time.time()) - os.path.getmtime(p) > KEEP_DAYS * 86400:
-                os.remove(p)
-                n += 1
+            os.remove(p)
+            n += 1
     return n
 
 
