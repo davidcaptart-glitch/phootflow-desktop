@@ -48,6 +48,20 @@ class CannotDo(unittest.TestCase):
             self.assertEqual(ER.cannot_do(text), "", text)
 
 
+class Shorten(unittest.TestCase):
+    def test_old_results_are_cut_the_saved_ones_not(self):
+        msgs = [PV.Msg(PV.USER, [PV.Text("Encargo " + "x" * 2000)])]
+        for k in range(SM.KEEP_FULL + 3):
+            msgs.append(PV.Msg(PV.ASSISTANT, [PV.Text("voy")]))
+            msgs.append(PV.Msg(PV.USER, [PV.Result(f"c{k}", "r" * 1000)]))
+        sent = SM.shorten(msgs)
+        res = [p for m in sent for p in m.parts if isinstance(p, PV.Result)]
+        self.assertTrue(all(len(r.text) < 300 for r in res[:3]))
+        self.assertTrue(all(len(r.text) == 1000 for r in res[3:]))
+        self.assertEqual(len(sent[0].parts[0].text), 2008)                   # el encargo, entero
+        self.assertTrue(all(len(p.text) == 1000 for m in msgs for p in m.parts if isinstance(p, PV.Result)))
+
+
 class Small(unittest.TestCase):
     setUp = LocalTests.setUp
     tearDown = getattr(LocalTests, "tearDown", unittest.TestCase.tearDown)

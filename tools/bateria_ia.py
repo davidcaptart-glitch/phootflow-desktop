@@ -11,6 +11,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Sin las fuentes de Windows, «offscreen» pinta y mide con una de respaldo: los textos no caben como en PhootFlow y la
+# comprobación no ve fuentes que faltan (el banco del 23/12 se pasó así). Las mismas que las pruebas (tests/_qt_env).
+_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+if os.path.isdir(_FONTS):
+    os.environ.setdefault("QT_QPA_FONTDIR", _FONTS)
 
 
 def main(argv):
@@ -18,6 +23,11 @@ def main(argv):
     from PySide6.QtCore import QSettings
     from PySide6.QtGui import QGuiApplication
     _app = QGuiApplication.instance() or QGuiApplication([])
+    from PySide6.QtGui import QFontDatabase
+    if not QFontDatabase.families():
+        print("Qt no ve ninguna fuente: el resultado no se parecería a PhootFlow. Pon QT_QPA_FONTDIR o "
+              "QT_QPA_PLATFORM=windows.")
+        return 2
     from ai_system import battery as BT
     from ai_system import budget as BU
     from ai_system import entry as EN

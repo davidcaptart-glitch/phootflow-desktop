@@ -91,6 +91,27 @@ def hint(stage: str) -> str:
     return h
 
 
+KEEP_FULL = 6           # resultados de herramientas que van enteros (los últimos); el resto, recortados
+SHORT = 240             # lo que queda de un resultado viejo (vago-boda llenó los 32 768 de contexto en 31 pasos)
+
+
+def shorten(messages: list) -> list:
+    """La conversación que se manda a un modelo pequeño: igual, salvo los resultados de herramientas antiguos, que van
+    recortados (lo guardado en el encargo no cambia). Ni el primer mensaje ni las respuestas de la persona se tocan."""
+    from ai_system import providers as PV
+    seen, out = 0, []
+    for m in reversed(messages):
+        parts = []
+        for p in reversed(m.parts):
+            if isinstance(p, PV.Result):
+                seen += 1
+                if seen > KEEP_FULL and len(p.text) > SHORT:
+                    p = PV.Result(p.call_id, p.text[:SHORT] + " …(recortado: resultado antiguo)", p.is_error, None)
+            parts.append(p)
+        out.append(PV.Msg(m.role, list(reversed(parts))))
+    return list(reversed(out))
+
+
 def stage_tools(stage: str) -> tuple:
     return STAGES.get(stage or BRIEF, STAGES[BRIEF])
 

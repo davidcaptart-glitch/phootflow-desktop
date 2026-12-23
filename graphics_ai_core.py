@@ -764,8 +764,9 @@ def design_issues(d: dict, page: int, els: list, wanted: str = "") -> list[dict]
                                       "bájalo de capa o quítalo.", page, e["id"]))
                     break
         elif e.get("type") == "image" and not e.get("path") and not e.get("src"):
-            out.append(_issue("empty_frame", "warn", f"«{nm}» es un marco de foto vacío: pon una foto (graphics.el."
-                              "add_photo / graphics.page.fill) o quítalo si no hay fotos.", page, e["id"]))
+            out.append(_issue("empty_frame", "info", f"«{nm}» es un marco de foto vacío: al exportar no sale. Si hay "
+                              "fotos, pon una (graphics.page.fill); si no, déjalo: la persona puede ponerla después.",
+                              page, e["id"]))
     return out
 
 

@@ -67,9 +67,8 @@ class Check(unittest.TestCase):
         C.add_text(d, C.Ctx(), "Corte y peinado", y=700)
         d["pages"][0]["elements"].append({"id": "hueco1", "type": "image", "x": 100, "y": 300, "w": 300, "h": 300,
                                           "path": "", "name": "Foto (hueco)"})
-        r = rules(d, "warn")
-        self.assertIn("repeated_text", r)
-        self.assertIn("empty_frame", r)
+        self.assertIn("repeated_text", rules(d, "warn"))
+        self.assertIn("empty_frame", rules(d, "info"))       # al exportar no sale: no es un problema del diseño
 
 
 if __name__ == "__main__":

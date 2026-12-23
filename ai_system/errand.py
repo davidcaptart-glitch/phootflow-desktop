@@ -609,7 +609,8 @@ class Runner:
                 x = self.inbox.pop(0)
                 e.messages[-1].parts.append(PV.Text("La persona dice ahora: " + x) if isinstance(x, str) else x)
             system = self.system + ("\n\nAhora: " + SM.hint(e.stage) if small else "")
-            req = PV.Request(model=e.model or self.p.default_model, system=system, messages=e.messages,
+            req = PV.Request(model=e.model or self.p.default_model, system=system,
+                             messages=SM.shorten(e.messages) if small else e.messages,
                              tools=specs, max_output=MAX_OUTPUT, effort="medium")
             n_in = self.p.count_tokens(req) or PV.rough_tokens(req)
             limit = self.p.long_limit(req.model) if hasattr(self.p, "long_limit") else None
