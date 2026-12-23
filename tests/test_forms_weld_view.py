@@ -119,6 +119,14 @@ class Ventana(unittest.TestCase):
         wait(until=lambda: not self.w.busy and not self.k._late.isActive())
         self.assertEqual(self.w.s.failed, [])
 
+    def test_laser_on_an_empty_weld_says_what_fits_here(self):
+        self.w.new_weld()
+        self.calm()
+        self.said.clear()
+        self.w.set_tool("laser")
+        self.assertIn("cartela", " ".join(self.said))
+        self.assertNotIn("Empujar", " ".join(self.said))
+
     def px(self, p):
         q, _ok = self.v.skel._px(self.v.layout3d.active, [p])
         return QPoint(*(round(float(x)) for x in q[0]))

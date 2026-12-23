@@ -104,6 +104,13 @@ class SinMotor(unittest.TestCase):
 
 @unittest.skipUnless(P.HAS and os.environ.get("QT_QPA_PLATFORM") != "offscreen", P.WHY + " o sin OpenGL")
 class Ventana(unittest.TestCase):
+    def test_union_on_an_empty_part_does_not_fail(self):
+        w = self.w
+        w.set_tool("union")
+        w._show()
+        self.idle()
+        self.assertEqual(D.alive(w.part), [])
+
     @classmethod
     def setUpClass(cls):
         cls.e = E.Engine()

@@ -426,7 +426,7 @@ class FormsView(FF.Files, Desk):
             QTimer.singleShot(0, self, self.preview)
         now = self.trial if self.trial and not self.trial_bad() else self.s.shown
         self.v.roles = {self.mix["target"]: "piece", **{k: "tool" for k in self.mix["tools"]}} if self.tool in CC.TOOLS else {}
-        if now is self.trial and self.tool == "union":       # la herramienta ya se ve: es parte del resultado
+        if now and now is self.trial and self.tool == "union":       # la herramienta ya se ve: es parte del resultado
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
         self.v.apart = self.tool in MC.TOOLS
@@ -540,7 +540,8 @@ class FormsView(FF.Files, Desk):
             self.ui.say("Es para copiar una arista de otra pieza: se usa al editar una dentro de un ensamblaje, con las demás a la vista")
             tool = "select"
         if tool in ("unfold", "flange", "laser") and not D.has_body(self.part):
-            self.ui.say("Haz antes la base: un dibujo y «Empujar» con el espesor de la chapa. O trae un STEP plegado")
+            self.ui.say("Aún no hay nada que cortar: pon antes una cartela, una tapa o una placa" if tool == "laser" and self.part.get("weld") is not None else
+                        "Haz antes la base: un dibujo y «Empujar» con el espesor de la chapa. O trae un STEP plegado")
             tool = "select"
         if tool == "hole" and (self.feature() or {}).get("type") == "hole":
             self.sel = ""                                      # la tarjeta es la del próximo, no la del que estaba elegido
