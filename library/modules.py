@@ -28,6 +28,7 @@ import os
 import threading
 
 from library import catalog as C
+from library import private as PV
 from library.adapters import Adapter, _ent, session_ref
 
 SESSIONS_FILE = "sesiones_events.json"
@@ -238,7 +239,8 @@ class ModuleAdapter(Adapter):
                     out.setdefault(C.norm_path(d), d)
             except Exception:                     # noqa: BLE001
                 pass
-        return [d for d in out.values() if os.path.isdir(d)]
+        hidden = PV.roots(self.cfg)
+        return [d for d in out.values() if os.path.isdir(d) and not PV.inside(d, hidden)]
 
 
 def _empty() -> dict:
@@ -255,7 +257,8 @@ class EventsAdapter(ModuleAdapter):
         for d in ModuleAdapter.photo_folders(self):
             if C.norm_path(d) not in rows and is_session(d):
                 rows[C.norm_path(d)] = d
-        return [f for f in rows.values() if os.path.isdir(f)]
+        hidden = PV.roots(self.cfg)                 # una sesión sensible no sale de su espacio
+        return [f for f in rows.values() if os.path.isdir(f) and not PV.inside(f, hidden)]
 
     def sources(self):
         out = []

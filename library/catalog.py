@@ -524,8 +524,11 @@ class Catalog:
         """Grupos de activos con el mismo contenido (tamaño + SHA-256 de los extremos). Solo lo dice: el usuario
         decide (dos copias pueden ser intencionadas: original y entrega)."""
         groups: dict = {}
+        hidden = self._private_ids()
         for r in self._q("select id, path, size from asset where size>0 and provider='local' and size in "
                          "(select size from asset where size>0 group by size having count(*)>1)"):
+            if r["id"] in hidden:
+                continue
             try:
                 h = hashlib.sha256()
                 with open(r["path"], "rb") as f:
@@ -851,6 +854,8 @@ class Catalog:
             rows = self._q("select * from relation where state='suggested' and (subject=? or object=?)", (ref, ref))
         else:
             rows = self._q("select * from relation where state='suggested'")
+        hidden = {asset_ref(i) for i in self._private_ids()}
+        rows = [r for r in rows if r["subject"] not in hidden and r["object"] not in hidden]
         return sorted((self._rel_row(r) for r in rows), key=lambda r: -r["score"])
 
     # ================================================================== recorrer y buscar
@@ -873,6 +878,17 @@ class Catalog:
             if not frontier:
                 break
         return ([ref] if include_self else []) + out
+
+    def _private(self) -> tuple[str, ...]:
+        """Las carpetas de sesiones sensibles (`library.private`): no salen en listas ni búsquedas."""
+        from library import private as PV
+        return PV.roots(os.path.dirname(os.path.dirname(os.path.abspath(self.path))))
+
+    def _private_ids(self) -> set[str]:
+        out: set[str] = set()
+        for r in self._private():
+            out |= self._folder_assets(r)
+        return out
 
     def _folder_assets(self, folder: str) -> set[str]:
         pre = norm_path(folder).rstrip("\\/") + os.sep
@@ -920,7 +936,7 @@ class Catalog:
             folder = (e or {}).get("data", {}).get("folder")
             if folder and (not predicates or "belongs_to" in predicates):
                 out |= self._folder_assets(folder)
-        return out
+        return out - self._private_ids() if out else out
 
     def _expand_types(self, types) -> list[str]:
         out = set()
@@ -968,6 +984,9 @@ class Catalog:
         for w in norm(text).split():
             sql += " and search like ?"
             args.append(f"%{w}%")
+        for r in self._private():
+            sql += " and substr(npath, 1, ?) <> ?"
+            args += [len(r) + 1, r + os.sep]
         raw = self._q(sql, args)
         if ids is not None:                       # antes de decodificar: de 18 000 filas solo las de la entidad
             raw = [r for r in raw if r["id"] in ids]
@@ -1062,9 +1081,11 @@ class Catalog:
     def usage(self, ref: str) -> dict:
         """«Dónde se usa»: `used_in` = documentos que usan este archivo (un diseño de Graphics en una prenda, una foto
         en un álbum…) y `uses` = lo que usa él; los dos como `briefs`, por nombre."""
+        hidden = self._private_ids()
+
         def side(direction, key):
             ids = [aid_of(r[key]) for r in self.relations(ref, predicate="used_in", direction=direction)
-                   if is_asset_ref(r[key]) and r[key] != ref]
+                   if is_asset_ref(r[key]) and r[key] != ref and aid_of(r[key]) not in hidden]
             return sorted(self.briefs(list(dict.fromkeys(ids))), key=lambda b: (b["name"] or "").lower())
         return {"used_in": side("out", "object"), "uses": side("in", "subject")}
 

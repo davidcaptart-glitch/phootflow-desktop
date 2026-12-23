@@ -32,9 +32,10 @@ def _day(meta: dict) -> str:
 def _rows(cat: C.Catalog) -> dict:
     """{id: (carpeta, día, escena)} de los activos locales."""
     out = {}
+    hidden = cat._private_ids()
     for r in cat._q("select id, path, provider, json_extract(meta, '$.captured') as cap, "
                     "json_extract(meta, '$.scene') as scene from asset"):
-        if r["provider"] != "local" or not r["path"]:
+        if r["provider"] != "local" or not r["path"] or r["id"] in hidden:
             continue
         out[r["id"]] = (os.path.normcase(os.path.dirname(os.path.abspath(r["path"]))),
                         _day({"captured": r["cap"]}), str(r["scene"] or ""))

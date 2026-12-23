@@ -258,6 +258,8 @@ class ProjectsAdapter(Adapter):
                 continue
             if not isinstance(doc, dict) or not doc.get("id"):
                 continue
+            if (doc.get("privacy") or {}).get("sensitive") is True:
+                continue                             # una sesión sensible (boudoir…) solo se ve en su espacio
             pref = f"{self.name}:{doc['id']}"
             c = doc.get("client") if isinstance(doc.get("client"), dict) else {}
             client = str(c.get("name") or c.get("alias") or "")[:120]

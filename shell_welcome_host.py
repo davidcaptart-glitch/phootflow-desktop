@@ -117,6 +117,12 @@ def _recents(shell) -> list:
     except Exception:
         folder = getattr(shell, "folder", "") or ""
     try:
+        from library import private as PV
+        if PV.is_private(folder, _cfg(shell)):      # una sesión sensible no sale en «Recientes»
+            folder = ""
+    except Exception:
+        pass
+    try:
         return (orders + W.recent(cat, folder, LIBRARY_LIMIT))[:max(LIBRARY_LIMIT, len(orders))]
     finally:
         if cat is not None:

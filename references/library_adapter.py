@@ -14,6 +14,7 @@ import os
 
 from library import adapters as AD
 from library import catalog as C
+from library import private as PV
 from references import model as RM
 
 MINE = "refs:mine"
@@ -33,7 +34,10 @@ class ReferencesAdapter(AD.Adapter):
             return out
         out["entities"].append(AD._ent(MINE, "references", "Mis referencias", self.name, self.editable_in,
                                        "Imágenes de referencia de todos los proyectos"))
+        hidden = PV.roots(self.cfg)
         for b in bs:
+            if PV.inside(b.root, hidden):            # el moodboard de una sesión sensible se queda en ella
+                continue
             bref = board_ref(b)
             out["entities"].append(AD._ent(bref, "references", b.name, self.name, self.editable_in,
                                            data={"project": b.project, "root": b.root}))

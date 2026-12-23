@@ -122,7 +122,7 @@ def create(cfg: str, doc: dict, rows: list[dict], progress=None, cancel=lambda: 
     if not rows:
         raise DV.NotAllowed("No hay fotos elegidas para la comp card.")
     use_ai = RM.ai_allowed(doc)
-    known, taken, files = DV._known(doc), set(), []
+    taken, files = set(), []
     for i, r in enumerate(rows):
         if cancel():
             _discard(files)

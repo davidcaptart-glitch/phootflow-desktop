@@ -40,6 +40,7 @@ import portrait.assistant as AS
 import portrait.delivery_view as DVW
 import portrait.lighting as LT
 import portrait.model as RM
+import portrait.privacy_view as PVW
 import portrait.profiles as RP
 import portrait.retouch as RTC
 import portrait.selection as SEL
@@ -387,7 +388,7 @@ class NewProjectDialog(QDialog):
         self.accept()
 
 
-class PortraitView(QWidget, DVW.DeliveryMixin):
+class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
     def __init__(self, cfg_dir: str, host=None, settings: QSettings | None = None):
         super().__init__()
         self.cfg = cfg_dir
@@ -713,8 +714,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
         self.pv_by.setPlaceholderText("Quién firma")
         self.pv_by.editingFinished.connect(self._consent_meta)
         f.addRow("Firmado por", self.pv_by)
+        self.pv_until = QLineEdit()
+        self.pv_until.setPlaceholderText("AAAA-MM-DD, o vacío si no caduca")
+        self.pv_until.editingFinished.connect(self._consent_meta)
+        f.addRow("Vale hasta", self.pv_until)
         card.add(f)
         self.pv_ai = card.add(VK.note("", "muted"))
+        self._privacy_cards(page)
         log = page.card("Registro de operaciones sensibles")
         self.pv_log = QListWidget()
         self.pv_log.setObjectName("list")
@@ -761,6 +767,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
             self._a_sessions()
         elif key == "delivery":
             self._d_reload()
+        elif key == "privacy":
+            self._refresh_privacy()
 
     def show_section(self, key: str) -> None:
         """Va a una sección; si no existe, está bloqueada o necesita una sesión que no hay, al Panel."""
@@ -944,10 +952,15 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
         # deshacer cambia el proyecto, no lo que ya pasó: lo compartido, lo entregado y el registro se quedan
         kept = {k: self.doc[k] for k in ("galleries", "deliveries")}
         log = self.doc["privacy"]["log"]
+        uses = dict(self.doc["privacy"]["consent"]["uses"])
         self.doc.clear()
         self.doc.update(RM.normalize(doc))
         self.doc.update(kept)
         self.doc["privacy"]["log"] = log
+        back = self.doc["privacy"]["consent"]["uses"]
+        if back != uses:                          # un permiso que vuelve o se va al deshacer también queda dicho
+            RM.log(self.doc, "consent", "Al deshacer, autorizado: " +
+                   (", ".join(RM.CONSENT_USES[k] for k, v in back.items() if v) or "nada"))
         self.save_timer.start()
         self._refresh_all()
 
@@ -2467,8 +2480,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
         self.doc["privacy"]["sensitive"] = on
         RM.log(self.doc, "sensitive", "Marcada como sensible" if on else "Ya no es sensible")
         self._changed("Sesión sensible")
+        self.save_now()                 # Library y «Recientes» lo miran en el proyecto guardado (`library.private`)
         self._refresh_privacy()
         self._refresh_all_labels()
+        self._after_sensitive(on)
 
     def _set_consent(self, use: str, on: bool) -> None:
         if self._loading or not self.doc or self.doc["privacy"]["consent"]["uses"][use] == on:
@@ -2476,6 +2491,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
         RM.set_consent(self.doc, {use: on})
         self._changed("Consentimiento")
         self._refresh_privacy()
+        if not on:
+            self._withdrawn(use)
 
     def _consent_meta(self) -> None:
         if self._loading or not self.doc:
@@ -2486,10 +2503,14 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
             return
         c = self.doc["privacy"]["consent"]
         by = self.pv_by.text().strip()
-        if d == c["date"] and by == c["by"]:
+        until = self.pv_until.text().strip()
+        if until and not RM.valid_date(until):
+            self._warn("La fecha tiene que ser AAAA-MM-DD.")
             return
-        c["date"], c["by"] = d, by[:120]
-        RM.log(self.doc, "consent", f"Firmado por {by or '—'} el {d or '—'}")
+        if d == c["date"] and by == c["by"] and until == c["until"]:
+            return
+        c["date"], c["by"], c["until"] = d, by[:120], until
+        RM.log(self.doc, "consent", f"Firmado por {by or '—'} el {d or '—'}" + (f", vale hasta {until}" if until else ""))
         self._changed("Consentimiento")
         self._refresh_privacy()
 
@@ -2654,13 +2675,15 @@ class PortraitView(QWidget, DVW.DeliveryMixin):
                 cb.setChecked(p["consent"]["uses"][k])
             self.pv_date.setText(p["consent"]["date"])
             self.pv_by.setText(p["consent"]["by"])
+            self.pv_until.setText(p["consent"]["until"])
+            self._refresh_shared()
             self.pv_ai.setText("" if not d else
                                ("La IA (local) se puede usar en esta sesión." if RM.ai_allowed(d) else
                                 "Sesión sensible sin consentimiento para IA: las funciones de IA no se usarán."))
             self.pv_log.clear()
             for e in reversed(p["log"]):
                 self.pv_log.addItem(f"{time.strftime('%d/%m/%Y %H:%M', time.localtime(e['t']))}  ·  "
-                                    f"{e['action']}  ·  {e['detail']}")
+                                    f"{RM.LOG_NAMES.get(e['action'], e['action'])}  ·  {e['detail']}")
         finally:
             self._loading = loading
 

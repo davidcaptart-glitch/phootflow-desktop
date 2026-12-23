@@ -469,8 +469,11 @@ def boards(cfg_dir: str) -> list[Board]:
 def search_all(cfg_dir: str, text: str = "", tag: str = "", label: str = "", project: str = "",
                exclude: str = "") -> list[tuple[Board, dict]]:
     """«De otros proyectos…»: fichas de todos los tableros por texto, etiqueta, color de etiqueta y proyecto."""
-    out = []
+    from library import private as PV
+    out, hidden = [], PV.roots(cfg_dir)             # las de una sesión sensible no se ofrecen en otros proyectos
     for b in boards(cfg_dir):
+        if PV.inside(b.root, hidden):
+            continue
         if exclude and os.path.normcase(b.root) == os.path.normcase(os.path.abspath(exclude)):
             continue
         if project and _norm(project) not in _norm(b.name):

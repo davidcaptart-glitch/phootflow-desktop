@@ -392,10 +392,17 @@ def import_folder_name(doc: dict) -> str:
 
 
 # ------------------------------------------------------------------ privacidad
+# Cómo se lee cada operación en el registro de Privacidad.
+LOG_NAMES = {"consent": "Autorizado", "consent_withdrawn": "Permiso retirado", "sensitive": "Sesión sensible",
+             "share": "Compartido", "unshare": "Acceso quitado", "unshare_pending": "Acceso pendiente de quitar",
+             "delivery": "Entrega", "copies_deleted": "Copias borradas", "faces_forgotten": "Caras olvidadas",
+             "ai": "IA en este equipo", "assistant": "Asistente", "light": "Luz y color", "retouch": "Retoque"}
+
+
 def set_consent(doc: dict, uses: dict | None = None, date: str = "", by: str = "", notes: str | None = None,
                 until: str | None = None) -> dict:
     """Anota lo autorizado. Quitar un uso que estaba dado es **retirarlo**: queda con su fecha y en el registro (lo ya
-    compartido lo dice `portrait.privacy.shared_with`)."""
+    compartido lo dice `portrait.privacy.affected`)."""
     c = doc["privacy"]["consent"]
     after = dict(c["uses"], **(uses or {}))
     gone = dict(c["withdrawn"], **{k: time.strftime("%Y-%m-%d") for k, v in c["uses"].items() if v and not after[k]})
@@ -406,7 +413,7 @@ def set_consent(doc: dict, uses: dict | None = None, date: str = "", by: str = "
     for k in CONSENT_USES:
         if c["uses"][k] and not new["uses"][k]:
             log(doc, "consent_withdrawn", CONSENT_USES[k])
-    log(doc, "consent", ", ".join(k for k, v in new["uses"].items() if v) or "ninguno")
+    log(doc, "consent", ", ".join(CONSENT_USES[k] for k, v in new["uses"].items() if v) or "ninguno")
     return new
 
 
