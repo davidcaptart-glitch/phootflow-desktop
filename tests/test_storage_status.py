@@ -419,3 +419,49 @@ class QueueTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HooksTest(Base):
+    """`storage.hooks`: lo que llaman Events (al acabar de exportar) y `export_visible.note_exports` (el resto)."""
+
+    def setUp(self):
+        super().setUp()
+        import storage.hooks as SH
+        self.SH = SH
+        SC.save(self.cfg_dir, self.cfg)
+        self.st._config = None                                   # que lea almacenamiento.json, como de verdad
+        self.key = os.path.normcase(os.path.abspath(self.cfg_dir))
+        ST.Storage._shared[self.key] = self.st
+
+    def tearDown(self):
+        self.q.stop()
+        ST.Storage._shared.pop(self.key, None)
+        super().tearDown()
+
+    def wait_both(self, p):
+        t0 = time.time()
+        while self.st.status(path=p).state != "both" and time.time() - t0 < 10:
+            time.sleep(0.05)
+        return self.st.status(path=p).state
+
+    def test_after_files_only_those_files(self):
+        p = self.delivery()
+        other = self.delivery("otra.jpg")
+        self.SH.after_files([p], cfg_dir=self.cfg_dir).join(10)
+        self.assertEqual(self.wait_both(p), "both")
+        self.assertEqual(self.st.status(path=other).state, "local")
+
+    def test_after_stage(self):
+        p = self.delivery()
+        self.SH.after_stage(self.sess, cfg_dir=self.cfg_dir).join(10)
+        self.assertEqual(self.wait_both(p), "both")
+
+    def test_nothing_without_a_chosen_mode(self):
+        cfg = SC.default_config()
+        cfg["accounts"] = self.cfg["accounts"]
+        SC.add_rule(cfg, "global", category="*", account="drive")
+        SC.save(self.cfg_dir, cfg)
+        p = self.delivery()
+        self.assertIsNone(self.SH.after_files([p], cfg_dir=self.cfg_dir))
+        self.assertIsNone(self.SH.after_stage(self.sess, cfg_dir=self.cfg_dir))
+        self.assertFalse(self.SH.start(self.cfg_dir))

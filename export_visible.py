@@ -137,6 +137,11 @@ def note_exports(files, derived_from=None, module: str = "") -> None:
                 LX.record_export(f, derived_from=src, module=module or "")
     except Exception:  # noqa: BLE001
         pass
+    try:   # modo híbrido elegido por el usuario: lo exportado sube a la nube en segundo plano (STORAGE S4)
+        import storage.hooks as SH
+        SH.after_files(files)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def run(tasks: list[Task], exporters: dict, progress=None, cancelled=None) -> Result:

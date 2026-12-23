@@ -107,6 +107,8 @@ class Worker(QThread):
 
     def run(self):
         keep_awake(True)
+        import storage.hooks as SH          # la cola de subida del modo híbrido cede el paso mientras dura
+        SH.hold("events." + self.mode)
         try:
             if self.mode == "analyze":
                 self.done.emit(self.analyze(), "")
@@ -129,7 +131,11 @@ class Worker(QThread):
             import errores
             errores.report(e, nivel="error", accion="events." + self.mode)
             self.failed.emit(f"{e}\n\n{traceback.format_exc(limit=3)}")
+        else:
+            if self.mode not in ("analyze", "faces") and not self.cancel:
+                SH.after_stage(self.out)    # solo hace algo si el usuario eligió el modo híbrido
         finally:
+            SH.release("events." + self.mode)
             keep_awake(False)
 
     def analyze(self) -> str:
