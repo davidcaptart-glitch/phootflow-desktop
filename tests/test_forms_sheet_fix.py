@@ -152,6 +152,18 @@ class Arreglar(unittest.TestCase):
         self.assertGreaterEqual(min([w["gap"] for w in last["sheet"]["walls"]], default=9), 1 - 1e-6)
         self.assertTrue(last["unfold"]["ok"])
 
+    def test_a_wider_radius_at_a_corner(self):
+        """El pliegue más ancho pisaría la punta del de al lado: se recorta, y la pieza sigue abriéndose."""
+        d = self.base((60, 80, T), r=0.5)
+        D.add(d, "flange", edges=[self.edge(d, (0, 40, T))], length=25, radius=2)
+        r = self.review(d)
+        self.assertEqual(self.codes(r), [("safe", "radius")])
+        done, last = F.safe(self.e, d, D.plan)
+        self.assertEqual((len(done), last["items"]), (2, []))
+        self.assertTrue(last["unfold"]["ok"], last["unfold"]["notes"])
+        self.assertTrue(F.compare(r, last)["same_outside"])
+        self.assertEqual(F.done(d)[1], {"id": done[1], "what": "Recorte en el rincón de dos pliegues", "before": "0 mm", "after": "1 mm", "safe": True})
+
     def test_what_the_user_unticks_stays(self):
         d = self.base((120, 40, T), r=0.5, **{"from": 20, "to": 20})
         r = self.review(d)

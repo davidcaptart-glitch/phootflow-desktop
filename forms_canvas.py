@@ -320,7 +320,11 @@ class FormsViewer(SceneViewer):
         i = self.layout3d.at(x, y, self.width(), self.height())
         if i is None:
             return 0
-        a, b, _w, _h = self._rect(i)
+        a, b, w, h = self._rect(i)
+        for n, p3, _c, _on, done in self.folds.get("marks") or ():
+            q, ok = GZ.project(self.layout3d.cams[i], w, h, UP @ np.array(p3, float))
+            if ok[0] and not done and math.hypot(q[0, 0] - (x - a), q[0, 1] - (y - b)) <= 13:
+                return -n
         for n, q in self._spots(i).items():
             if math.hypot(q[0] - (x - a), q[1] - (y - b)) <= 13:
                 return n
@@ -807,6 +811,12 @@ class FormsViewer(SceneViewer):
         i = next(k for k, c in enumerate(self.layout3d.cams) if c is cam)
         for n, q in self._spots(i).items():
             number(p, QPointF(*map(float, q)), n, n == sel)
+        if self.folds.get("marks"):
+            from forms_sheet_fix_view import badge
+            for n, p3, color, on, done in self.folds["marks"]:
+                q, ok = GZ.project(cam, w, h, UP @ np.array(p3, float))
+                if ok[0]:
+                    badge(p, QPointF(*map(float, q[0])), str(n), color, on, done)
         note = self.folds.get("note")
         if note:
             q, ok = GZ.project(cam, w, h, UP @ np.array(note[0], float))

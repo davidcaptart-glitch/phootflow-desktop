@@ -372,6 +372,7 @@ def check(sheet: dict, own: dict | None = None) -> list[dict]:
             item("corner", "safe", "Dos paredes se estorban en la esquina", f"Dejar {num(q['corner'])} mm entre las dos", why, x["gap"], q["corner"], [x["p"]], fix=fix, what="Hueco en la esquina")
         except ValueError as e:
             item("corner", "no", "Dos paredes se estorban en la esquina", "No se puede arreglar", f"{why} {e}.", x["gap"], q["corner"], [x["p"]])
+    _tips(s, item)
     _holes(s, q, item)
     _facing(s, q, item)
     _flanges(s, q, item)
@@ -417,7 +418,7 @@ def hopeless(u: dict | None, error: str, items: list[dict]) -> list[dict]:
 def flat(sheet: dict, u: dict, p) -> list | None:
     """Dónde cae en el desplegado un punto de la pieza."""
     best = None
-    for f in sheet["skins"][S.inside(sheet)]["faces"]:
+    for f in (f for skin in sheet["skins"] for f in skin["faces"]):
         if f["kind"] != "plane" or str(f["face"]) not in u["places"]:
             continue
         o, x, y, n = f["frame"]
@@ -446,6 +447,32 @@ def _touches(box, a, b) -> bool:
 
 
 # --- esquinas
+def _tips(s: _Sheet, item) -> None:
+    """La punta de un pliegue que sobresale de la base y toca el pliegue de al lado (pasa al dar más radio a uno que hace esquina)."""
+    for k in s.folds:
+        near = s.near.get(k, ())
+        if len(near) != 2:
+            continue
+        o, d = s.folds[k]["axis"]
+        ext = [sorted((_dot(_sub(s.plates[i].at(x), o), d), i, x) for x in (a, b)) for i, a, b in near]
+        for e, way in ((0, -1), (1, 1)):
+            (z0, i, p), (z1, j, e2) = sorted((x[e] for x in ext), key=lambda x: way * x[0])      # la que se queda corta, primero
+            cut = abs(z1 - z0)
+            P, W = s.plates[i], s.plates[j]
+            if cut < 1e-4 or not any(math.dist(x, p) < 1e-3 for j2, a, b in P.links if j2 != k for x in (a, b)):
+                continue
+            c = corner(s.folds[k], [], s.t)
+            u = _sub(W.to(_add(W.at(e2), d, way)), e2)
+            v = [-u[1], u[0]]
+            if not W.has(_add(_add(e2, u, -cut / 2), v, 0.01 * s.t)):
+                v = [-x for x in v]
+            top = max(_dot(_sub(x, e2), v) for x in _points(W.outer)) + 1
+            a, b = _add(e2, u, 1.0), _add(e2, u, -cut)
+            fix = [_bend_step("cut", c, c["r"], s.t, (c["r"] + s.t) * math.tan(c["angle"] / 2), z0, z1), W.cut(_poly([a, b, _add(b, v, top), _add(a, v, top)]))]
+            item("corner", "safe", "Dos pliegues se tocan en el rincón", f"Recortar {num(cut)} mm la punta de uno", "Sin ese recorte, al abrir la chapa uno cae encima del otro.",
+                 0.0, cut, [P.at(p)], fold=s.names[k], fix=fix, what="Recorte en el rincón de dos pliegues")
+
+
 def _split(s: _Sheet, a: int, b: int, gap: float) -> list[dict]:
     """Recorta la punta de una de las dos paredes hasta dejar `gap` con la otra."""
     t, why = s.t, "Las paredes no están a escuadra o se cruzan"
@@ -569,7 +596,7 @@ def _holes(s: _Sheet, q: dict, item) -> None:
                 if gone:
                     r = q["hole"] / 2
                     opts = [{"id": "grow", "text": f"Agrandarlo a {num(2 * r)} mm", "sub": "No se mueve de sitio.", "fix": _move(p, h, h["c"], r)}, KEEP, gone]
-                    item("hole", "ask", f"Agujero de {num(d)} mm: demasiado pequeño para este espesor", opts[0]["text"], why, d, 2 * r, [at], options=opts, what="Tamaño de un agujero")
+                    item("hole", "ask", f"Agujero de {num(d)} mm: demasiado pequeño para este espesor", opts[0]["text"], why, d, 2 * r, [at], r=h["r"], options=opts, what="Tamaño de un agujero")
                 else:
                     item("hole", "no", "Agujero demasiado pequeño para este espesor", "No se puede arreglar", why + " No es recto: no se toca.", d, q["hole"], [at])
             bad = [g for g in _gaps(p, h["i"], h["c"], h["r"], q) if not (g[1] == "hole_hole" and _pair(p, h, g) in done)]
@@ -591,7 +618,7 @@ def _holes(s: _Sheet, q: dict, item) -> None:
             if other and other["square"] and abs(other["r"] - h["r"]) < 1e-4:
                 opts.append({"id": "join", "text": "Juntarlos en uno alargado", "sub": "Queda un solo hueco con las puntas redondas.", "fix": _merge(p, h, other)})
             opts += [KEEP, gone]
-            item(kind, "ask", title, opts[0]["text"], NEAR[kind][1], now, q[kind], [at], options=opts, what=RULES[kind][2],
+            item(kind, "ask", title, opts[0]["text"], NEAR[kind][1], now, q[kind], [at], r=h["r"], options=opts, what=RULES[kind][2],
                  warn=f"Si ahí va un tornillo, el agujero de la otra pieza también tendría que moverse {num(far)} mm." if to else "No hay sitio cerca donde quepa cumpliendo las distancias.")
         for i in p.windows:
             for lk, a, b in p.links:
@@ -637,9 +664,9 @@ def _facing(s: _Sheet, q: dict, item) -> None:
             to = a.to(b.at(y["c"]))
             ok = a.has(to) or math.dist(to, x["c"]) < x["r"]
             if ok and not _gaps(a, x["i"], to, x["r"], q):
-                opts.append({"id": "move" + str(len(opts) + 1), "text": f"Mover {name} {num(off)} mm", "sub": "Quedan uno enfrente del otro.", "by": off, "at3": a.at(x["c"]), "to3": a.at(to), "fix": _move(a, x, to)})
+                opts.append({"id": "move" + str(len(opts) + 1), "text": f"Mover {name} {num(off)} mm", "sub": "Quedan uno enfrente del otro.", "by": off, "r": x["r"], "at3": a.at(x["c"]), "to3": a.at(to), "fix": _move(a, x, to)})
         opts += [{**KEEP, "text": "Dejarlos como están"}] + [
-            {"id": "remove" + str(n), "text": f"Quitar {name}", "sub": "La pieza se queda sin ese agujero.", "at3": a.at(x["c"]), "fix": [a.cut(_disc(x["c"], x["r"]), "add", [math.pi * x["r"] ** 2 * a.t])]}
+            {"id": "remove" + str(n), "text": f"Quitar {name}", "sub": "La pieza se queda sin ese agujero.", "r": x["r"], "at3": a.at(x["c"]), "fix": [a.cut(_disc(x["c"], x["r"]), "add", [math.pi * x["r"] ** 2 * a.t])]}
             for n, (a, x, name) in enumerate(((p, h, "el primero"), (o, k, "el segundo")), 1)]
         item("facing", "ask", "Dos agujeros enfrentados no coinciden: un tornillo no pasa", opts[0]["text"], f"Hay {num(off)} mm de diferencia entre los dos.", off, 0.0,
              [p.at(h["c"]), o.at(k["c"])], options=opts, what="Diferencia entre los agujeros enfrentados", warn="Mira cuál de los dos tiene que casar con otra pieza y mueve el otro.")
@@ -669,7 +696,7 @@ def _flanges(s: _Sheet, q: dict, item) -> None:
             e = ends[0]
             w = math.dist(e["a"], e["b"])
             fix = p.cut(_poly([e["a"], e["b"], _add(e["b"], v, grow), _add(e["a"], v, grow)]), "add", [w * grow * p.t])
-            opts.append({"id": "grow", "text": f"Alargarla a {num(q['flange'])} mm", "sub": f"Crece {num(grow)} mm por la punta.", "by": grow, "fix": [fix]})
+            opts.append({"id": "grow", "text": f"Alargarla a {num(q['flange'])} mm", "sub": f"Crece {num(grow)} mm por la punta.", "by": grow, "area3": [p.at(x) for x in (e["a"], e["b"], _add(e["b"], v, grow), _add(e["a"], v, grow))], "fix": [fix]})
         opts.append({**KEEP, "text": "Dejarla como está"})
         try:
             c = s.corner(fold)

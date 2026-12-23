@@ -15,7 +15,7 @@ import os
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLineEdit, QPushButton, QScrollArea,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import brand_icons as BI
@@ -23,6 +23,7 @@ import settings_link as SL
 import theme as T
 from forms import doc as D
 from forms import sheet as S
+from forms import sheet_check as SC
 from forms import sheet_out as SO
 from forms.engine import EngineError
 
@@ -77,6 +78,8 @@ class Flat(QWidget):
         self.sel, self.note = 0, None
         self.k, self.off = 1.0, QPointF()
         self._down = None
+        self.marks, self.draw = [], None                       # cosas por revisar: [(n, sitio, color, elegida, hecha)], y un dibujo encima
+        self.focus, self.numbers, self.quiet = None, True, False      # (centro, mm a la vista); números de pliegue; solo las líneas
 
     def show_unfold(self, u: dict | None) -> None:
         if u is not self.u:
@@ -99,11 +102,16 @@ class Flat(QWidget):
 
     def _scale(self) -> float:
         w, h = self.u["size"]
+        if self.focus:
+            return max(1e-9, min(self.width(), self.height()) / self.focus[1]) * self.k
         return max(1e-9, min((self.width() - 120) / max(w, 1e-9), (self.height() - 90) / max(h, 1e-9))) * self.k
 
     def at(self, p) -> QPointF:
         """Un punto del desplegado (mm, y hacia arriba) en la pantalla."""
         s, (w, h) = self._scale(), self.u["size"]
+        if self.focus:
+            c = self.focus[0]
+            return QPointF(self.width() / 2 + (p[0] - c[0]) * s, self.height() / 2 - (p[1] - c[1]) * s) + self.off
         return QPointF(self.width() / 2 + 18 + (p[0] - w / 2) * s, self.height() / 2 - 12 - (p[1] - h / 2) * s) + self.off
 
     def spots(self) -> dict:
@@ -124,6 +132,12 @@ class Flat(QWidget):
     def bend_at(self, x: float, y: float) -> int:
         """El pliegue que se toca: su número o su franja."""
         if not self.u:
+            return 0
+        for n, q, _c, _on, done in self.marks:
+            p = self.at(q)
+            if not done and math.hypot(p.x() - x, p.y() - y) <= 13:
+                return -n
+        if not self.numbers:
             return 0
         for n, p in self.spots().items():
             if math.hypot(p.x() - x, p.y() - y) <= 13:
@@ -196,9 +210,21 @@ class Flat(QWidget):
                     p.drawLine(a, z)
                 p.setPen(QPen(QColor(DIR[b["dir"]][1]), 1.8, Qt.DashLine if b["dir"] == "up" else Qt.DashDotLine))
                 p.drawLine(a, z)
-        for n, q in self.spots().items():
-            number(p, q, n, n == self.sel)
-        self._sizes(p)
+        if self.numbers:
+            for n, q in self.spots().items():
+                number(p, q, n, n == self.sel)
+        if self.quiet:
+            return
+        if not self.focus:
+            self._sizes(p)
+        if self.draw:
+            self.draw(p, self)
+        if self.marks:
+            from forms_sheet_fix_view import badge
+            for n, q, color, on, done in self.marks:
+                badge(p, self.at(q), str(n), color, on, done)
+        if not self.numbers:
+            return
         for i, x in enumerate(self.u["notes"]):
             self._mark(p, x, i == self.note)
 
@@ -295,6 +321,8 @@ class SheetDesk(QObject):
         self._spot = 0
         self._again = QTimer(self, singleShot=True, interval=80, timeout=self.look)
         self._late = QTimer(self, singleShot=True, interval=300, timeout=lambda: self._calc(True))
+        from forms_sheet_fix_view import FixDesk
+        self.fix = FixDesk(self)                             # lo que hay que revisar y arreglar (D-277)
         self._parts()
 
     # ------------------------------------------------------------------ piezas de la ventana
@@ -305,7 +333,8 @@ class SheetDesk(QObject):
         self.head3d.setStyleSheet(QSS)
         h = QHBoxLayout(self.head3d)
         h.setContentsMargins(14, 8, 12, 8)
-        h.addWidget(label("Pieza doblada", "fmTitle", False))
+        self.t3d, self.tflat = label("Pieza doblada", "fmTitle", False), label("Desplegado", "fmTitle", False)
+        h.addWidget(self.t3d)
         self.from_lbl = label("", "fmHint", False)
         h.addWidget(self.from_lbl, 1)
         self.pane = QFrame()
@@ -319,7 +348,7 @@ class SheetDesk(QObject):
         top.setObjectName("fsHead")
         h = QHBoxLayout(top)
         h.setContentsMargins(14, 8, 12, 8)
-        h.addWidget(label("Desplegado", "fmTitle", False))
+        h.addWidget(self.tflat)
         self.unit = label("en milímetros", "fmHint", False)
         h.addWidget(self.unit)
         self.calc = label("Calculando…", "fmHint", False)
@@ -347,7 +376,8 @@ class SheetDesk(QObject):
         lay.setContentsMargins(12, 10, 12, 6)
         lay.setSpacing(4)
         h = QHBoxLayout()
-        h.addWidget(label("Lista de pliegues", "fmTitle", False))
+        for b in self.fix.tabs.values():
+            h.addWidget(b)
         self.list_hint = label("Elige uno aquí, en la pieza o en el desplegado: se marca en los tres sitios", "fmHint", False)
         self.list_hint.setMinimumWidth(1)
         h.addWidget(self.list_hint, 1)
@@ -370,6 +400,7 @@ class SheetDesk(QObject):
         t.setAccessibleName(tr("Lista de pliegues"))
         t.itemSelectionChanged.connect(self._row)
         lay.addWidget(t, 1)
+        lay.addWidget(self.fix.area, 1)
         # el panel de la derecha
         self.panel = QWidget()
         self.panel.setStyleSheet(QSS)
@@ -395,6 +426,7 @@ class SheetDesk(QObject):
         foot = label("El DXF va en mm y lleva solo las líneas, no los textos")
         foot.setAlignment(Qt.AlignCenter)
         lay.addWidget(foot)
+        self.out = (self.to_vector, self.to_dxf, foot)
         self.fields: dict[str, QLineEdit] = {}
         self._calc(False)
 
@@ -410,6 +442,9 @@ class SheetDesk(QObject):
         if not on:
             self.sel, self.note, self.bad = 0, None, ""
             self._again.stop()
+            self.fix.mode, self.fix.after, self.fix.auto = "", None, True
+            self.fix.before.hide()
+            self.v.v.show()
         else:
             self._gave = None
             self.look()
@@ -418,14 +453,27 @@ class SheetDesk(QObject):
         """Otra pieza."""
         self.sheet = self.u = self._read = self._asked = self._gave = None
         self.error, self.body, self.sel, self.note, self.bad, self.lost = "", "", 0, None, "", []
+        self.fix.clear()
 
     # ------------------------------------------------------------------ lo que ha elegido el usuario, en la pieza
     @property
     def conf(self) -> dict:
         c = self.v.part.get("sheet")
         c = c if isinstance(c, dict) else {}
-        return {"rule": dict(c["rule"]) if isinstance(c.get("rule"), dict) else {}, "bends": dict(c["bends"]) if isinstance(c.get("bends"), dict) else {},
+        more = {k: c[k] for k, kind in (("mins", dict), ("kept", list), ("shop", str), ("material", str), ("only", bool)) if isinstance(c.get(k), kind)}
+        if "mins" in more and self.sheet:
+            try:
+                SC.minimums(self.sheet["t"], more["mins"])
+            except (ValueError, TypeError):
+                del more["mins"]
+        return {**more, "rule": dict(c["rule"]) if isinstance(c.get("rule"), dict) else {}, "bends": dict(c["bends"]) if isinstance(c.get("bends"), dict) else {},
                 "out": bool(c.get("out"))}
+
+    def rule(self, t: float | None = None) -> dict:
+        """El factor K o el descuento de todos: el de la pieza; si no tiene, el guardado para su taller, material y espesor."""
+        got = self.conf["rule"]
+        t = t or (self.sheet["t"] if self.sheet else None)
+        return got if got or not t else self.fix.used(t)["rule"]
 
     def _own(self) -> dict:
         """Los ajustes propios de cada pliegue que siguen siendo suyos: si la pieza cambió y ese número es otro pliegue, no se usan."""
@@ -446,7 +494,7 @@ class SheetDesk(QObject):
         """La regla del pliegue elegido, o la de todos. False si no vale (se dice en el panel)."""
         n, own = self.sel, self._own()
         try:
-            self._try({n: rule} if n else own, self.conf["rule"] if n else rule)
+            self._try({n: rule} if n else own, self.rule() if n else rule)
         except ValueError as e:
             self.bad = str(e)
             self.fill()
@@ -508,7 +556,7 @@ class SheetDesk(QObject):
             sh = sheet or S.read(eng, plan, body, cancel=cancel)
             self.sheet, self._read = sh, solid
             side = S.inside(sh)
-            return S.unfold_in(eng, sh, conf["rule"], self._own(), 1 - side if conf["out"] else side, but, cancel=cancel)
+            return S.unfold_in(eng, sh, conf["rule"] or self.rule(sh["t"]), self._own(), 1 - side if conf["out"] else side, but, cancel=cancel)
 
         def end(u, err):
             self._late.stop()
@@ -528,6 +576,8 @@ class SheetDesk(QObject):
             if now == want and self.on:
                 self.fill()
                 self.look()
+                if not self.stopped:
+                    self.fix.look()
         if self.v.work(work, end, "Desplegando…"):
             self._late.start()
             self.fill()                                        # lo que se ve ya no es lo que se pide: mientras tanto no se saca
@@ -545,7 +595,11 @@ class SheetDesk(QObject):
 
     # ------------------------------------------------------------------ elegir
     def pick(self, n: int) -> None:
-        """Un pliegue (0 = ninguno), venga de la lista, de la pieza o del desplegado."""
+        """Un pliegue (0 = ninguno), venga de la lista, de la pieza o del desplegado; en negativo, una cosa por revisar."""
+        if n < 0 or self.fix.tab == "review":
+            if n <= 0 and not self.fix.mode:
+                self.fix.pick_n(-n)
+            return
         if n != self.sel:
             self.sel, self.bad = n, ""
             self.fill()
@@ -581,6 +635,7 @@ class SheetDesk(QObject):
         self._fill_table()
         self._fill_panel()
         self._marks()
+        self.fix.fill()
         good = bool(u and u["ok"]) and self._gave is not None and not self._stale()
         for b in (self.to_vector, self.to_dxf):
             b.setEnabled(good)
@@ -614,7 +669,11 @@ class SheetDesk(QObject):
 
     def _marks(self) -> None:
         """Los pliegues y el aviso elegido, en la pieza."""
-        out = {"sel": self.sel, "bends": [(b["n"], b["line3"]) for b in self.u["bends"]] if self.u else [], "note": None}
+        rev = self.fix.tab == "review"
+        out = {"sel": self.sel, "bends": [(b["n"], b["line3"]) for b in self.u["bends"]] if self.u and not rev else [], "note": None}
+        if rev:
+            self.v.v.folds = out
+            return
         if self.u and self.note is not None:
             x = self.u["notes"][self.note]
             if x.get("at3"):
@@ -715,6 +774,9 @@ class SheetDesk(QObject):
             self.p.addWidget(c)
         if self.stopped:
             self._card("warn", "Has cancelado el cálculo", "Lo que se ve es el desplegado de antes." if u else "", button("Volver a calcular", self.again))
+        if self.fix.panel():
+            self.p.addStretch(1)
+            return
         if u is None:
             if self.error:
                 self._card("bad", "No se puede desplegar", self.error + ".", button("Volver a intentarlo", self.again))
@@ -740,6 +802,9 @@ class SheetDesk(QObject):
             i, x = stops[0]
             see = [button("Ver dónde", lambda: self.where(i))] if x.get("at3") or x.get("at2") else []
             self._card("bad", "No se puede sacar", x["text"] + "." + (f" {tr('Y')} {len(stops) - 1} {tr('más')}." if len(stops) > 1 else ""), *see)
+            if self.fix.todo("safe") and x.get("kind") == "sharp":
+                self._card("", "Se puede arreglar", "FORMS le da un radio sin cambiar lo que mide por fuera.", button("Arreglar", lambda: self.fix.show_tab("review")))
+                return
             self._card("", "Qué puedes hacer", FIX.get(x["code"]) or FIX.get(x.get("kind", ""), FIX[""]))
         elif u["notes"]:
             self._card("warn", "Sale, con partes aproximadas" if any(x["code"] != "thick" for x in u["notes"]) else "Sale, pero míralo antes",
@@ -763,7 +828,7 @@ class SheetDesk(QObject):
         self._seg(("La de dentro", "La de fuera"), int(self.conf["out"]), lambda i: self.set_out(bool(i)))
         if n:
             self.p.addWidget(label("ALARGAMIENTO DE TODOS LOS PLIEGUES", "fmLbl"))
-            self._stretch(self.conf["rule"], u["bends"][0])
+            self._stretch(self.rule(), u["bends"][0])
 
     def _one(self, b: dict) -> None:
         from forms_panels import button, label
@@ -780,7 +845,7 @@ class SheetDesk(QObject):
         self._line("Largo", num(sum(math.dist(*s) for s in b["line"])) + " mm", lay)
         self.p.addWidget(f)
         own = self._own().get(b["n"], {})
-        rule = {**self.conf["rule"], **own}
+        rule = {**self.rule(), **own}
         if "k" in own:
             rule.pop("bd", None)
         self._stretch(rule, b)
@@ -844,7 +909,7 @@ class SheetDesk(QObject):
         return False
 
     def send_vector(self) -> bool:
-        if not self._ready():
+        if not self._ready() or not self.fix.warn_out():
             return False
         try:
             path = SO.save_vector(self.u, self._name(), self.v.cfg)
@@ -858,7 +923,7 @@ class SheetDesk(QObject):
         return bool(self.v.shell.open_in("vector", path, "forms", True))
 
     def save_dxf(self) -> str:
-        if not self._ready():
+        if not self._ready() or not self.fix.warn_out():
             return ""
         path = self.v._save_path(tr("Guardar el desplegado"), self._name() + ".dxf", "DXF (*.dxf)")
         if not path:

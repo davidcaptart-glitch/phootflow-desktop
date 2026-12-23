@@ -66,6 +66,7 @@ P = {
         '<path d="M4 20V9l5-5h11v16Z"/>'),
     'shell': ('<rect x="3" y="6" width="18" height="14" rx="2"/><rect x="6.5" y="9.5" width="11" height="10.5" rx="1"/>',
         '<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12h-3.5V9.5h-11V20H3Z"/>'),
+    'fix': ('<path d="M4 19h9V9l7-5v10l-7 5z"/>', '<path d="M3 7l2.5 2.5L10 4.5"/>'),
     'flange': ('<path d="M3 20h11a5 5 0 0 0 5-5V4"/><path d="M3 16h11a1 1 0 0 0 1-1V4h4"/>',
         '<path d="M3 16h11a1 1 0 0 0 1-1V4h4v11a5 5 0 0 1-5 5H3Z"/>'),
     'unfold': ('<path d="M8.5 3h7v5.5H21v7h-5.5V21h-7v-5.5H3v-7h5.5Z"/><path d="M8.5 8.5h7v7h-7Z" stroke-dasharray="2 1.6"/>',

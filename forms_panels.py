@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 
 import brand_icons as BI
 import fold_panel as FP
+from forms import sheet_fix as FX
 import forms_combine_card as CC
 import forms_hole_card as HC
 import forms_move_card as MC
@@ -315,6 +316,7 @@ class Ui(QObject):
         left.setSpacing(0)
         left.addWidget(self.sheet.head3d)
         left.addWidget(self.viewer, 1)
+        left.addWidget(self.sheet.fix.before, 1)
         row = QHBoxLayout()
         row.setSpacing(0)
         row.addLayout(left, 4)
@@ -1016,6 +1018,8 @@ class Ui(QObject):
             return tr("pasante")
         if t == "hole" and f.get("thread"):
             return HO.label(f["thread"]) + (tr(" · modelada") if f["thread"].get("make") == "model" else "")
+        if t == "fix":
+            return next((x["after"] for x in FX.done({"features": [{**f, "off": False}]})), "")
         if key:
             pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
             return pre + self.worth(f.get(key)) + post
@@ -1272,6 +1276,14 @@ class Ui(QObject):
     def _f_fillet(self, f: dict) -> None:
         self._field("radius", "Radio", f["radius"])
         self.p_lay.addWidget(label(f"{len(f['edges'])} aristas"))
+
+    def _f_fix(self, f: dict) -> None:
+        x = next((x for x in FX.done({"features": [{**f, "off": False}]})), None)
+        if x:
+            self._row("Qué arregla", label(x["what"]))
+            self._row("Antes", label(x["before"]))
+            self._row("Ahora", label(x["after"]))
+        self.p_lay.addWidget(label("Se quita como cualquier operación, o con «Deshacer» en Chapa › Desplegar.", "fmHint"))
 
     def _f_flange(self, f: dict) -> None:
         self._field("length", "Largo por fuera", f["length"])

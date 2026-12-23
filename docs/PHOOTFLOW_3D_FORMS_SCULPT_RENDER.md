@@ -1317,7 +1317,7 @@ caras se giran a su sitio. 4) Comprobaciones: el contorno cierra, nada se pisa y
 **Alargamiento.** Ancho del pliegue = giro × (radio interior + K × espesor), con K entre 0 y 0,5. También vale el
 descuento que use el taller, o cambiar el radio: las alas se ajustan para que la pieza mida lo mismo por fuera. Regla general o
 distinta en cada pliegue. PhootFlow propone K = 0,44 como punto de partida **orientativo**: depende del material y del útil.
-Para cortar en serie, lo fiable es una prueba en el taller. Queda por decidir si se guardan reglas por taller y material.
+Para cortar en serie, lo fiable es una prueba en el taller. Se guarda por taller, material y espesor (abajo).
 
 | Caso | Resultado |
 |---|---|
@@ -1326,7 +1326,7 @@ Para cortar en serie, lo fiable es una prueba en el taller. Queda por decidir si
 | Ventana recta que corta un pliegue | Exacto; la línea de pliegue se interrumpe |
 | Agujero redondo cortado encima de un pliegue | **Aproximado** y avisado: al doblar se deforma |
 | Borde biselado o avellanado | Se dibuja el de la cara que se ve, y se avisa |
-| Pliegue sin radio (arista viva) | No sale: hay que darle un radio |
+| Pliegue sin radio (arista viva) | No sale así; «Arreglar» le da un radio |
 | Cono, cazoleta, nervio, forma libre | No sale |
 | Tubo o perfil cerrado | No sale: falta decir por dónde se corta |
 | Rebaje o trozo de otro espesor | No sale: el volumen no cuadra |
@@ -1340,7 +1340,7 @@ factor K, ancho y descuento van en la lista de pliegues. «Arriba» es hacia qui
 
 **Chapa desde cero.** Cabe. La base es un contorno con «Dar volumen» y su espesor. Nueva operación `flange` («Pestaña»): arista,
 largo por fuera, ángulo (menos de 180°), radio y separación a cada esquina; en varias aristas a la vez y sobre otra
-pestaña. Sigue a sus parámetros y avisa si choca. Aún no: alivios de esquina, dobladillos, cortar por una arista para abrir un tubo,
+pestaña. Sigue a sus parámetros y avisa si choca. Aún no: dobladillos, cortar por una arista para abrir un tubo,
 conos ni plegar una chapa plana por una línea.
 
 **Medidas de prueba** (contra la cuenta a mano, menos de 0,00001 mm de diferencia): escuadra, Z con 45° y 90°, pliegue de 180°, U,
@@ -1354,6 +1354,31 @@ K, descuento, radio, cara) se guarda con la pieza y se deshace sin rehacer el s�
 de usarse y se dice. Todo se calcula en el proceso del motor, con Cancelar; desplegar se para solo a los 20 s. Mientras calcula, o
 si se cancela, sigue a la vista el dibujo anterior, pero no se puede sacar. En VECTOR, los pliegues van a trazos (arriba) o a trazo
 y punto (abajo), todos con la tinta azul de pantalla de las capas técnicas; una nota ofrece «Volver a FORMS» (`vector_return.py`).
+
+**Revisar y arreglar** (D-276 y D-277; `forms/sheet_check.py` avisa y propone, `forms/sheet_fix.py` aplica, `forms_sheet_fix_view.py`
+es la ventana). Cada arreglo es una operación `fix` de FORMS: cortes y añadidos exactos sobre el sólido, que se prueban antes de
+proponerlos y se rechazan si el volumen no cambia lo que debe. Se deshacen uno a uno; el STEP traído no se toca.
+
+| Grupo | Qué |
+|---|---|
+| Se arregla sin cambiar cómo encaja, de una vez | Cortes en las puntas de un pliegue, separar esquinas, pliegue sin radio o con poco radio (por fuera mide lo mismo) |
+| Lo decide el usuario, de una en una | Mover, agrandar, juntar o quitar un agujero; alinear dos enfrentados; alargar o quitar una pestaña |
+| Se dice y no se toca | Agujeros avellanados o no redondos, esquinas que no están a escuadra, un radio que pisaría un agujero, moldes, conos, tubos, zonas de otro espesor |
+
+| Distancia mínima (T = espesor) | Propuesta | De dónde sale |
+|---|---|---|
+| Agujero a pliegue, desde donde empieza | 3,5 T | 2,5 T + radio, [Geomiq](https://geomiq.com/sheet-metal-design-guide/); [Hubs](https://www.hubs.com/guides/sheet-metal-fabrication/) pide 2 T y [Protolabs](https://www.protolabs.com/services/sheet-metal-fabrication/design-guidelines/) 4 T |
+| Entre agujeros | 2 T | Hubs, para láser; para punzonado, Geomiq pide 6 T |
+| Agujero a borde | 2 T | Geomiq; Hubs admite 1 T |
+| Tamaño de un agujero | 1 T | Protolabs, Geomiq y Hubs |
+| Pestaña, por fuera | 4 T | Protolabs y Geomiq; con una V de 8 T harían falta unos 6 T |
+| Radio interior | 1 T | Hubs y Geomiq |
+| Corte en un pliegue | 1 T de ancho (mínimo 1 mm), T + radio de fondo | Hubs y Geomiq; el mínimo de 1 mm es criterio nuestro |
+| Hueco de esquina | 1 mm | Criterio nuestro: no hemos encontrado una cifra publicada |
+
+Son orientativas y se cambian. «Guardar para este taller» las guarda con el factor K o el descuento, por material y espesor, dentro de los
+perfiles de fabricante de `production.py` (`forms/shops.py`); un taller que solo pliega no sale en las listas de imprenta. Lo de otro
+material o espesor nunca se usa por parecido. Al revisar no se cambia nada, y sacar una chapa con cosas pendientes avisa antes.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 

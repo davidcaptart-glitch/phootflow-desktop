@@ -39,7 +39,7 @@ def apply(part: dict, x: dict, option: str = "", body: str = "") -> str:
     if o is None or not o.get("fix"):
         raise ValueError("Esto no se puede arreglar solo" if x["group"] == "no" else "Elige qué hacer")
     gone = option.startswith("remove") or option == "join"
-    return D.add(part, "fix", code=x["code"], what=x["what"], option=option, now=x["now"], want=None if gone else x["want"], count=len(x["fix"]) if x["code"] == "relief" else 0,
+    return D.add(part, "fix", name=x["what"], code=x["code"], what=x["what"], option=option, now=x["now"], want=None if gone else x["want"], count=len(x["fix"]) if x["code"] == "relief" else 0,
                  deep=x.get("deep"), at3=x["at3"], steps=o["fix"], **({"body": body} if body else {}))
 
 
