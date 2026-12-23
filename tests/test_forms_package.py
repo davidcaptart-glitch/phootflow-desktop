@@ -281,6 +281,18 @@ class ConMotor(Base):
         self.assertEqual(sorted(os.listdir(ST.STORE.project_dir(self.other, base["id"]))), ["proyecto.pfpart"])
         self.assertEqual(A.bring(self.other, p)[1], "")
 
+    def test_two_equal_parts_keep_their_names(self):
+        """Dos piezas distintas con la misma forma: el motor da el mismo sólido y cada una sale con su nombre y su color."""
+        a = A.new("Montaje")
+        f = A.STORE.project_dir(self.cfg, a["id"])
+        for name in ("Pata", "Pata de repuesto"):
+            d = pieza(name)
+            ST.STORE.save(self.cfg, d)
+            A.add_form(self.cfg, a, f, d["id"])
+        A.STORE.save(self.cfg, a)
+        r = O.package(self.e, A.STORE, self.cfg, a, os.path.join(self.out, "Montaje.pfasm"))
+        self.assertEqual((r["step"], r["notes"]), (True, []))
+
     def test_the_step_is_the_solid(self):
         d = pieza()
         ST.STORE.save(self.cfg, d)

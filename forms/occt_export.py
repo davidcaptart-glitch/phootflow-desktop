@@ -11,6 +11,7 @@ import os
 import re
 import unicodedata
 
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.gp import gp_Trsf
 from OCP.IGESCAFControl import IGESCAFControl_Reader, IGESCAFControl_Writer
 from OCP.Interface import Interface_Static
@@ -90,7 +91,10 @@ def _write(data, d, progress) -> dict:
     labels, solids, made, warnings, marks = {}, [], {}, [], []
     for n, p in enumerate(data["parts"]):
         progress(0.6 * n / len(data["parts"]), p["name"])
-        made[p["id"]] = shapes = _shapes(p, warnings, marks)
+        shapes = _shapes(p, warnings, marks)
+        if n:                                                  # dos recetas iguales dan el mismo sólido de la caché: cada pieza, el suyo con su nombre
+            shapes = [(BRepBuilderAPI_Copy(s).Shape(), name) for s, name in shapes]
+        made[p["id"]] = shapes
         if not step:
             continue
         leafs = []
