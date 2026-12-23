@@ -124,6 +124,9 @@ def normalize(doc: dict) -> dict:
     d["designs"] = designs
     for k in ("stencils", "bodymaps", "exports"):
         d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+    if d["bodymaps"]:
+        from tattoo.placement import clean_map
+        d["bodymaps"] = [clean_map(m) for m in d["bodymaps"]]
     d["notes"] = str(d.get("notes") or "")
     return d
 

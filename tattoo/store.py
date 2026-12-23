@@ -137,6 +137,7 @@ def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
             rec["path"] = os.path.join(dst, p[len(old_root):])
     # las fotos corporales no se duplican: su consentimiento es del proyecto original
     new["privacy"] = {"body_photos": [], "consent": None, "ai_allowed": False}
+    new["bodymaps"] = [m for m in new["bodymaps"] if not m["private"]]          # ni los escaneos de una persona
     save(cfg_dir, new)
     return new
 
