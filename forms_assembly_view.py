@@ -3,19 +3,17 @@ materiales. Aquí, lo que hace; los paneles, en `forms_assembly_panels`; el lien
 
 La abre `FormsView` en lugar de la mesa de una pieza (`FormsView.show_assembly`). Todo cambio pasa por `do(nombre, fn)`: un paso que se deshace,
 calculado en otro hilo y guardado solo; con él llega ya medido todo lo que se enseña (`_gather`), así que pintar nunca espera al motor. Crear y abrir un
-ensamblaje aún no tiene dibujo aprobado: de momento solo por Ctrl+K.
+ensamblaje, en `forms_open` y en el menú del nombre (D-265).
 """
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 import os
 
 import numpy as np
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QImage
 
+import forms_pictures as FP3
 import history.live as HL
 from forms import assembly as A
 from forms import doc as D
@@ -207,9 +205,9 @@ class AssemblyView(Desk):
                 return x["faces"][0]
         return None
 
-    def reload(self, refit: bool = False) -> None:
+    def reload(self, refit: bool = False, then=None) -> None:
         """Mide y enseña lo que hay, sin cambiar nada."""
-        self.do("", lambda _a: None, refit=refit, quiet=True)
+        self.do("", lambda _a: None, then, refit=refit, quiet=True)
 
     def free_of(self) -> dict | None:
         return self.got["report"].free.get(self.sel[0]) if len(self.sel) == 1 else None
@@ -511,35 +509,7 @@ class AssemblyView(Desk):
     def pieces(self) -> list[dict]:
         """Lo que se puede traer de FORMS: {id, name, copies que ya hay}. Las que no tienen volumen no entran."""
         have = {(p.get("link") or {}).get("id"): sum(c["part"] == p["id"] for c in self.doc["copies"]) for p in self.doc["parts"]}
-        return [{**r, "here": have.get(r["id"], 0)} for r in ST.listing(self.cfg) if r.get("features") and r["state"] != "damaged"]
-
-    def picture(self, fid: str) -> dict:
-        """Medidas y miniatura de una pieza guardada (en otro hilo; se guarda por lo que es, así que solo se calcula una vez).
-        Sin `image`, hay que pintarla en el hilo de la ventana con `shown` y guardarla con `keep_picture`."""
-        r, src, _name = A._form(self.cfg, fid)
-        sig = hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()[:32]
-        base = os.path.join(self.cfg, "forms", "miniaturas", sig)
-        try:
-            with open(base + ".json", encoding="utf-8") as f:
-                size = json.load(f)["size"]
-            if os.path.isfile(base + ".png"):
-                return {"id": fid, "size": size, "image": base + ".png"}
-        except (OSError, ValueError, KeyError):
-            pass
-        out = self.engine.call("rebuild", {**D.plan(r["part"], common=r["params"], files=src), "topology": True, "mesh": {"deflection": 0.3, "angle": 20.0}, "simple": True})
-        if not out["body"]:
-            raise ValueError("Sin volumen")
-        size = [b - a for a, b in zip(*out["body"]["bbox"])]
-        return {"id": fid, "size": size, "image": "", "base": base, "shown": G.Shown(out), "color": r["part"]["color"]}
-
-    def keep_picture(self, got: dict, img: QImage) -> None:
-        try:
-            os.makedirs(os.path.dirname(got["base"]), exist_ok=True)
-            if img.save(got["base"] + ".png"):
-                with open(got["base"] + ".json", "w", encoding="utf-8") as f:
-                    json.dump({"size": got["size"]}, f)
-        except OSError:
-            pass                                              # sin sitio donde guardarla, se vuelve a pintar otro día
+        return [{**r, "here": have.get(r["id"], 0)} for r in FP3.listing(self.cfg) if r["kind"] == "form" and r.get("features") and r["state"] != "damaged"]
 
     def another(self, cid: str = "") -> None:
         cid = cid or (self.sel[0] if len(self.sel) == 1 else "")
@@ -682,8 +652,8 @@ class AssemblyView(Desk):
 
     def save_now(self, version: bool = False) -> None:
         self._save.stop()
-        if self.fresh or self.doc is self._last and not version:
-            return
+        if self.fresh or self.doc is self._last and not version or self._last is None and not self.doc["copies"]:
+            return                                            # uno que nunca ha tenido piezas no se guarda
         try:
             self.a.save(tr("Guardada a mano") if version else None)
             self._last = self.doc
@@ -721,10 +691,19 @@ class AssemblyView(Desk):
             return True
         return False
 
+    def drop(self, path: str) -> bool:
+        """Soltar en el lienzo: un STEP, un IGES o una pieza de FORMS entran en el ensamblaje."""
+        if os.path.splitext(path)[1].lower() != D.EXT or A.is_assembly(path):
+            return self.open_path(path)
+        try:
+            self.add_form(ST.STORE.import_file(self.cfg, path)["id"])
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+        return True
+
     def shutdown(self) -> None:
         self.cancel.set()
         self.save_now()
-        self.ui.adder.stop()
         self.v.release_gl()
 
 

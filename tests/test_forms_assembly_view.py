@@ -113,7 +113,7 @@ class Piezas(Base):
         self.assertEqual(ST.listing(self.cfg, A.STORE), [])                    # abrir y mirar no guarda nada
         a.set_tool("add")
         self.assertEqual((ui.adder.isVisible(), ui.adder.list.count(), ui.empty.isVisible()), (True, 2, False))
-        self.assertTrue(wait(until=lambda: len(ui.adder.pics) == 2))
+        self.assertTrue(wait(until=lambda: len(self.w.pictures.got) == 2))
         self.assertIn("60 × 40 × ", ui.adder.list.item(0).text())
         self.assertFalse(ui.adder.list.item(0).icon().isNull())
         self.assertEqual(len(os.listdir(os.path.join(self.cfg, "forms", "miniaturas"))), 4)
@@ -328,6 +328,120 @@ class Comprobar(Base):
         self.assertEqual((a.sel, sorted(a.v.nodes)), ([c2, c3], sorted("copia-" + k for k in (c2, c3))))
         a.set_tab("piezas")
         self.assertFalse(ui.table.isVisible())
+
+
+class Empezar(Base):
+    """La lámina «FormsEnsamblajeInicio» (D-265)."""
+
+    def names(self, cards):
+        return [cards.item(k).data(Qt.UserRole)["name"] for k in range(cards.count())]
+
+    def test_start_goes_away_when_drawing(self):
+        w = self.w
+        w.leave_assembly()                                                     # nadie ha empezado nada: la pieza vacía, con el inicio encima
+        s = w.ui.empty
+        self.assertTrue(s.isVisible())
+        self.assertEqual(self.names(s.cards), ["Tapa", "Caja"])
+        self.assertIn("Dibuja, o elige qué abrir", " ".join(x.text() for x in w.ui.opt_box.findChildren(QLabel)))
+        w.set_tool("rect")
+        self.assertFalse(s.isVisible())
+        w.set_tool("select")
+        self.assertFalse(s.isVisible())                                        # no vuelve
+        self.assertEqual(len(ST.listing(self.cfg)), 2)
+
+    def test_start_buttons_and_recent(self):
+        w = self.w
+        w.leave_assembly()
+        s = w.ui.empty
+        next(b for b in s.findChildren(QPushButton) if b.accessibleName() == "Un ensamblaje").click()
+        self.idle()
+        self.assertIsNotNone(w.asm)
+        w.leave_assembly()
+        self.assertTrue(s.isVisible())
+        s.cards.itemClicked.emit(s.cards.item(1))                              # un clic abre
+        self.idle()
+        self.assertEqual((w.s.doc["id"], s.isVisible()), (self.box, False))
+        w.new_doc()
+        self.assertFalse(s.isVisible())                                        # «Nueva pieza» ya dice lo que se quiere
+
+    def test_new_one_empty_is_not_saved(self):
+        a, ui = self.a, self.a.ui
+        self.assertIn("Todavía no hay ninguna.", self.texts())
+        self.assertIn("Harán falta al menos dos piezas.", self.texts())
+        self.assertIn("Si lo dejas vacío, no queda nada", self.texts())
+        self.assertEqual((ui.hint.text(), ui.tool_btn["add"].isChecked()), ("Añade la primera pieza", True))
+        a._name = lambda *_a: "Mesa"
+        a.rename()
+        self.idle()
+        a.save_now()
+        self.assertEqual(ST.listing(self.cfg, A.STORE), [])                    # ni aunque se le ponga nombre
+        self.assertTrue(a.drop(ST.STORE.path_of(self.cfg, self.box)))          # soltar una pieza la añade
+        self.idle()
+        a.save_now()
+        self.assertEqual([(r["name"], r["copies"]) for r in ST.listing(self.cfg, A.STORE)], [("Mesa", 1)])
+        self.assertFalse(ui.empty.isVisible())
+        a.do("Quitar", lambda s: s.remove(a.doc["copies"][0]["id"]))
+        self.idle()
+        a.save_now()
+        self.assertEqual(ST.listing(self.cfg, A.STORE)[0]["copies"], 0)        # el que ya estaba guardado sí se queda como se deja
+
+    def test_with_this_piece(self):
+        w = self.w
+        w.leave_assembly()
+        w.new_assembly_with()
+        self.assertIsNone(w.asm)                                               # vacía no hay nada que juntar
+        w.open_id(self.box)
+        self.idle()
+        w.new_assembly_with()
+        self.a = w.asm
+        self.idle()
+        self.idle()
+        c = self.a.doc["copies"]
+        self.assertEqual((len(c), c[0]["fixed"], self.a.doc["parts"][0]["link"]["id"]), (1, True, self.box))
+        self.assertEqual(len(ST.listing(self.cfg)), 2)                         # la pieza sigue siendo la misma
+
+    def test_open_dialog(self):
+        import forms_pictures as FP3
+        w = self.w
+        self.add(self.box, self.lid, self.lid)
+        aid = self.a.doc["id"]
+        with open(ST.STORE.path_of(self.cfg, self.box), "wb") as f:
+            f.write(b"\0" * 200)                                              # como tras un corte de luz
+        w.open_dialog()
+        d = w.opener
+        self.assertEqual(set(self.names(d.cards)), {"Ensamblaje sin título", "Tapa", "Caja"})
+        self.assertEqual(d.cards.count(), 3)
+        self.assertTrue(d.cards.warned)                                        # la dañada, a la vista y dicha
+        self.assertIn("abierto ahora", d.cards.item(0).data(Qt.AccessibleTextRole))
+        self.assertIn("3 piezas", d.cards.item(0).data(Qt.AccessibleTextRole))
+        self.assertTrue(wait(until=lambda: len([1 for r in d.rows if w.pictures.of(r)]) == 3))
+        got = next(w.pictures.of(r) for r in d.rows if r["kind"] == "assembly")
+        self.assertFalse(got["pixmap"].isNull())                               # el ensamblaje también tiene dibujo
+        img = got["pixmap"].toImage()
+        self.assertGreater(len({img.pixel(x, y) for x in range(0, 224, 4) for y in range(0, 148, 4)}), 5)
+        d.tabs["assembly"].click()
+        self.assertEqual((d.cards.count(), d.ok.isEnabled()), (1, False))       # el único ya está abierto
+        d.tabs["form"].click()
+        d.find.setText("TAPÁ")
+        self.assertEqual((self.names(d.cards), d.ok.text()), (["Tapa"], "Abrir «Tapa»"))
+        d.find.setText("zzz")
+        self.assertFalse(d.ok.isEnabled())
+        self.assertTrue(d.none.isVisible())
+        d.find.setText("tapa")
+        d.ok.click()
+        self.idle()
+        self.assertEqual((w.asm, w.s.doc["id"]), (None, self.lid))
+        w.open_row(next(r for r in FP3.listing(self.cfg) if r["id"] == aid))
+        self.a = w.asm
+        self.idle()
+        self.assertEqual(len(self.a.doc["copies"]), 3)
+
+    def test_when(self):
+        import time
+
+        import forms_pictures as FP3
+        now = time.mktime((2026, 12, 23, 0, 30, 0, 0, 0, -1))
+        self.assertEqual([FP3.when(now - s, now) for s in (60, 3600, 3 * 86400, 400 * 86400)], ["hoy", "ayer", "20/12", "18/11/2025"])
 
 
 class Archivos(Base):

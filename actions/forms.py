@@ -57,9 +57,9 @@ STYLES = (("tech", "técnico"), ("shaded", "sombreado"), ("wire", "alambre"), ("
 ACTIONS = [
     # Archivo
     _a("file.new", "Pieza nueva", ("Ctrl+N",), effect="disk", keywords="crear proyecto"),
-    _a("file.open", "Abrir una pieza…", kind="panel", keywords="proyectos"),
-    _a("file.new_assembly", "Ensamblaje nuevo", effect="disk", keywords="montaje conjunto piezas crear"),
-    _a("file.open_assembly", "Abrir un ensamblaje…", kind="panel", keywords="montaje conjunto piezas"),
+    _a("file.open", "Abrir una pieza o un ensamblaje…", kind="panel", keywords="proyectos montaje conjunto"),
+    _a("file.new_assembly", "Nuevo ensamblaje", effect="disk", keywords="montaje conjunto piezas crear"),
+    _a("file.new_assembly_with", "Nuevo ensamblaje con esta pieza", effect="disk", keywords="montaje conjunto juntar"),
     _a("file.back_to_piece", "Cerrar el ensamblaje y volver a la pieza", keywords="montaje salir"),
     _a("file.rename", "Cambiar el nombre de la pieza…", kind="panel", keywords="renombrar"),
     _a("file.save_version", "Guardar una versión de la pieza", ("Ctrl+S",), effect="disk", keywords="guardar"),

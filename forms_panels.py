@@ -356,7 +356,8 @@ class Ui(QObject):
     def fill_file(self, m: QMenu) -> None:
         v = self.v
         m.clear()
-        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
+        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Nuevo ensamblaje", "", v.new_assembly),
+                   ("Nuevo ensamblaje con esta pieza", "", v.new_assembly_with), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Importar STEP o IGES…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
                    ("Exportar…", "Ctrl+E", v.export_dialog), None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
                    ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True))):
@@ -364,7 +365,9 @@ class Ui(QObject):
                 m.addSeparator()
                 continue
             t, key, fn = it
-            m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
+            a = m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
+            if fn == v.new_assembly_with:
+                a.setEnabled(D.has_body(v.part))              # sin volumen no hay nada que juntar
         old = m.addMenu(tr("Volver a una versión"))
         for r in v.versions()[:15]:
             when = time.strftime("%d/%m · %H:%M", time.localtime(r["when"]))
@@ -381,8 +384,9 @@ class Ui(QObject):
         want = [o[0] for o in opts]
         self.apply_btn.setVisible(self.v.tool in APPLY)
         what = HO.label(self.v.hole["thread"]) if self.v.tool == "hole" and self.v.hole["thread"] else ""
-        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != (self.v.tool, what):
-            self._opt_tool = (self.v.tool, what)
+        first = not getattr(self, "empty", self.opt_box).isHidden() and hasattr(self, "empty")
+        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != (self.v.tool, what, first):
+            self._opt_tool = (self.v.tool, what, first)
             while self.opt_lay.count():
                 w = self.opt_lay.takeAt(0).widget()
                 if w:
@@ -391,7 +395,7 @@ class Ui(QObject):
             self.opt_w = {}
             self.opt_lay.addStretch(1)
             if self.v.tool in HINT:
-                self.opt_lay.addWidget(label(HINT[self.v.tool], "fmHint", False))
+                self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else HINT[self.v.tool], "fmHint", False))
             if what:
                 self.opt_lay.addWidget(label(what, "fmTitle", False))
             for key, text, choices, unit in opts:
@@ -562,30 +566,18 @@ class Ui(QObject):
         self._views()
 
     def _empty(self, host) -> QFrame:
-        v = self.v
-        f = QFrame(host)
-        f.setObjectName("fmEmpty")
-        f.setFixedWidth(440)
-        lay = QVBoxLayout(f)
-        lay.setContentsMargins(26, 22, 26, 22)
-        lay.setSpacing(10)
-        ic = QLabel()
-        ic.setPixmap(BI.pixmap("forms", 44))
-        lay.addWidget(ic, 0, Qt.AlignHCenter)
-        lay.addWidget(label("Empieza una pieza", "fmTitle", False), 0, Qt.AlignHCenter)
-        t = label("Dibuja en el suelo, empuja y escribe la medida. Todo se puede cambiar después en el árbol.")
-        t.setAlignment(Qt.AlignCenter)
-        lay.addWidget(t)
-        lay.addWidget(button("Dibujar un rectángulo en el suelo", lambda: v.set_tool("rect"), "R", True))
-        r = QHBoxLayout()
-        r.addWidget(button("Importar STEP o IGES…", v.import_dialog, "También puedes soltarlo aquí"))
-        r.addWidget(button("Un dibujo de VECTOR…", v.bring_vector, "Queda enlazado: si cambia, se avisa"))
-        lay.addLayout(r)
-        lay.addWidget(button("Abrir una pieza guardada…", v.open_dialog))
-        return f
+        import forms_open
+        return forms_open.Start(host, self.v)
 
-    def empty_show(self) -> None:
-        self.empty.setVisible(not self.v.part["features"] and self.v.tool == "select" and not self.v.busy)
+    def empty_show(self, again: bool = False) -> None:
+        """El inicio, mientras no se empiece nada. `again` = vuelve a mirar qué es lo último guardado."""
+        v = self.v
+        on = not (v.started or v.part["features"] or v.busy or v.why or v.asm) and v.tool == "select"
+        if on and (again or self.empty.isHidden()):
+            self.empty.look()
+        if on != (not self.empty.isHidden()):
+            self.empty.setVisible(on)
+            self.options()
         self.place()
 
     def eventFilter(self, o, e) -> bool:
@@ -600,7 +592,8 @@ class Ui(QObject):
         w, h = vw.width(), vw.height()
         self.toast.setMaximumWidth(max(220, min(620, w - 60)))
         for f in (self.views, self.nav, self.measure, self.busy, self.empty):
-            f.adjustSize()
+            if not hasattr(f, "fit"):
+                f.adjustSize()
         tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 36)
         self.toast.resize(tw, self.toast.heightForWidth(tw))
         quad = vw.layout3d.mode == "quad"
@@ -620,7 +613,10 @@ class Ui(QObject):
         up = h - self.nav.height() - 28
         self.toast.move((w - self.toast.width()) // 2, up - self.toast.height() - (0 if side or self.measure.isHidden() else 44))
         self.busy.move((w - self.busy.width()) // 2, top + self.views.height() + 10)
-        self.empty.move(max(0, (w - self.empty.width()) // 2), max(0, (h - self.empty.height()) // 2))
+        if hasattr(self.empty, "fit"):
+            self.empty.fit(w, h)
+        else:
+            self.empty.move(max(0, (w - self.empty.width()) // 2), max(0, (h - self.empty.height()) // 2))
 
     def say(self, text: str, ms: int = 6000) -> None:
         if not text:
@@ -870,7 +866,7 @@ class Ui(QObject):
         root = QTreeWidgetItem([v.part["name"], ""])
         body = (v.s.shown or {}).get("body")
         n = len((v.s.shown or {}).get("bodies") or [])
-        root.setText(1, f"{n} {tr('cuerpos')}" if n > 1 else tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "")
+        root.setText(1, f"{n} {tr('cuerpos')}" if n > 1 else tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "" if v.part["features"] else tr("vacía"))
         root.setIcon(0, RI.icon("cube", ACCENT, 18))
         root.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
         root.setData(0, Qt.UserRole, "")

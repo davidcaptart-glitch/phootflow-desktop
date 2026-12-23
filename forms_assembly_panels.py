@@ -13,12 +13,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout
                                QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-import brand_icons as BI
 import render_icons as RI
 import theme as T
 from forms import assembly as A
 from forms import importer as IM
 from forms_assembly_canvas import JOIN, TYPED, AssemblyCanvas
+from forms_pictures import plain
 from forms_panels import ACCENT, Ui, button, label, put, tr, written
 from ui import FlowLayout
 
@@ -51,6 +51,7 @@ CORNER = {"ok": (T.LINE, T.SURFACE), "on": (ACCENT, T.SURFACE), "bad": (T.DANGER
 
 QSS = f"""
 QFrame#faAdd {{ background: rgba(13,16,24,250); border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QFrame#faFirst {{ background: rgba(13,16,24,240); border: 1.5px dashed {T.EDGE_HOVER}; border-radius: 14px; }}
 QPushButton#faTab {{ border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: {T.MUTED}; padding: 4px 2px; }}
 QPushButton#faTab:checked {{ color: {T.WHITE}; border-bottom-color: {ACCENT}; font-weight: 700; }}
 QPushButton#faLink {{ border: 0; background: transparent; color: {ACCENT}; padding: 0 2px; min-height: 20px; font-weight: 600; }}
@@ -102,13 +103,6 @@ def line(*ws) -> QHBoxLayout:
     return h
 
 
-def plain(pm: QPixmap) -> QIcon:
-    """El mismo dibujo también en la fila elegida: Qt lo teñiría de azul."""
-    ic = QIcon(pm)
-    ic.addPixmap(pm, QIcon.Selected)
-    return ic
-
-
 def flow(*bs) -> FlowLayout:
     """Botones en fila que bajan de línea si no caben."""
     f = FlowLayout(spacing=8)
@@ -122,16 +116,12 @@ class Adder(QFrame):
 
     def __init__(self, ui):
         super().__init__(ui.viewer)
-        from forms_view import _Bg
         self.ui, self.v = ui, ui.v
         self.setObjectName("faAdd")
-        self.bg = _Bg(self)                                   # los dibujos van aparte: no tienen la ventana ocupada
+        self.pics = self.v.host.pictures                      # van aparte: no tienen la ventana ocupada
+        self.pics.ready.connect(self._put)
         self.look: tuple | None = None                        # (ruta, lo que trae) mientras se elige un cuerpo
         self.rows: list[dict] = []
-        self.pics: dict[str, dict] = {}
-        self._wait: list[str] = []
-        self._drawing = self._over = False
-        self._gl = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(10)
@@ -168,12 +158,11 @@ class Adder(QFrame):
         self.list.setIconSize(QSize(112, 74))
         self._fill([(r["name"], tr("ya está · otra copia") if r["here"] else "") for r in self.rows])
         self.head.setText("" if self.rows else tr("Aún no tienes piezas con volumen. Dibuja una en FORMS, o trae un STEP o un IGES."))
-        self._wait = [r["id"] for r in self.rows]
         for r in self.rows:
-            if r["id"] in self.pics:
-                self._put(self.pics[r["id"]])
+            if self.pics.of(r):
+                self._put(r["id"], self.pics.of(r))
         self._show()
-        self._next()
+        self.pics.want(self.rows)
 
     def file(self) -> None:
         self._marks()
@@ -184,7 +173,7 @@ class Adder(QFrame):
 
     def choose(self, path: str, look: dict) -> None:
         """El archivo trae varios cuerpos."""
-        self.look, self._wait = (path, look), []
+        self.look = (path, look)
         n = len(look["bodies"])
         self.head.setText(f"<b>«{os.path.basename(path)}»</b> " + tr("trae {} cuerpos: elige cuál entra").format(n))
         self.list.setViewMode(QListWidget.ListMode)
@@ -238,58 +227,20 @@ class Adder(QFrame):
 
     def shut(self) -> None:
         self.hide()
-        self.look, self._wait = None, []
+        self.look = None
+        self.pics.want([])
         if self.v.tool == "add":
             self.v.set_tool("select")
 
-    # --- los dibujos, de uno en uno y solo con la ventana abierta
-    def _next(self) -> None:
-        self._wait = [k for k in self._wait if k not in self.pics]
-        if self._drawing or self._over or not self._wait or self.isHidden():
-            return
-        fid = self._wait.pop(0)
-        self._drawing = True
-
-        def end(got, err):
-            self._drawing = False
-            if self._over:
-                return
-            self.pics[fid] = got if err is None else {"id": fid, "size": None, "icon": QIcon()}
-            if err is None:
-                got["icon"] = plain(QPixmap(got["image"])) if got["image"] else self._draw(got)
-            self._put(self.pics[fid])
-            self._next()
-        self.bg.run(lambda: self.v.picture(fid), end)
-
-    def _draw(self, got: dict) -> QIcon:
-        from forms import gestures as G
-        from render3d import scene as SC
-        from render3d.pbr import SceneOffscreen
-        if self._gl is None:
-            self._gl = SceneOffscreen()
-        if not self._gl.ok:
-            return QIcon()                                    # sin 3D: la pieza se elige por su nombre
-        s, sc = got["shown"], SC.new_scene()
-        SC.add_object(sc, [SC.prim(s.pos, s.tri, s.nrm, mat=SC.add_material(sc, SC.material(color=got["color"])))], matrix=G.ZUP)
-        img = self._gl.render(sc, size=QSize(224, 148), opts={"bg": T.SURFACE_3, "grid": False})
-        self.v.keep_picture(got, img)
-        return plain(QPixmap.fromImage(img))
-
-    def _put(self, pic: dict) -> None:
+    def _put(self, fid: str, pic: dict) -> None:
         if self.look is not None:
             return
         for k, r in enumerate(self.rows):
             it = self.list.item(k)
-            if r["id"] == pic["id"] and it is not None:
-                it.setIcon(pic["icon"])
+            if r["id"] == fid and it is not None:
+                it.setIcon(plain(pic["pixmap"]) if not pic["pixmap"].isNull() else QIcon())
                 if not r["here"]:
                     it.setText(r["name"] + "\n" + (size_text(pic["size"]) if pic["size"] else tr("no se puede medir")))
-
-    def stop(self) -> None:
-        self._over, self._wait = True, []
-        if self._gl is not None:
-            self._gl.close()
-            self._gl = None
 
 
 def size_text(size) -> str:
@@ -361,6 +312,10 @@ class AssemblyUi(Ui):
     def fill_file(self, m: QMenu) -> None:
         v = self.v
         m.clear()
+        h = v.host
+        m.addAction(tr("Nueva pieza") + "\tCtrl+N", h.new_doc)
+        m.addAction(tr("Nuevo ensamblaje"), h.new_assembly)
+        m.addAction(tr("Abrir…"), h.open_dialog)
         m.addAction(tr("Cambiar el nombre…"), v.rename)
         m.addSeparator()
         m.addAction(tr("Deshacer") + "\tCtrl+Z", v.undo)
@@ -385,10 +340,14 @@ class AssemblyUi(Ui):
                 say, tone = j["note"], T.WARN
         elif v.tab == "piezas":
             n = len(self._troubles())
-            if v.tool == "add":
+            if not v.doc["copies"]:
+                say = "Añade la primera pieza"
+            elif v.tool == "add":
                 say = "Elige la pieza que quieres traer"
             elif n:
                 say = "Una pieza necesita que la mires" if n == 1 else f"{n} piezas necesitan que las mires"
+            elif not v.sel:
+                say = "Elige una pieza"
         elif v.tab == "unir":
             say = "Elige una pieza para ver qué le queda libre"
         elif v.tab == "choques":
@@ -408,7 +367,7 @@ class AssemblyUi(Ui):
 
     def _tool(self, tool: str) -> None:
         for k, b in self.tool_btn.items():
-            put(b, k == tool)
+            put(b, k == ("add" if not self.v.doc["copies"] else tool))      # sin piezas, lo primero es añadir una
         self._tabs()
         if tool != "add" and not self.adder.isHidden():
             self.adder.hide()
@@ -437,19 +396,23 @@ class AssemblyUi(Ui):
     def _empty(self, host) -> QFrame:
         v = self.v
         f = QFrame(host)
-        f.setObjectName("fmEmpty")
-        f.setFixedWidth(440)
+        f.setObjectName("faFirst")
+        f.setFixedWidth(480)
         lay = QVBoxLayout(f)
         lay.setContentsMargins(26, 22, 26, 22)
         lay.setSpacing(10)
         ic = QLabel()
-        ic.setPixmap(BI.pixmap("forms", 44))
+        ic.setPixmap(RI.pixmap("asm_add", 40, ACCENT))
         lay.addWidget(ic, 0, Qt.AlignHCenter)
-        lay.addWidget(label("Trae la primera pieza", "fmTitle", False), 0, Qt.AlignHCenter)
-        t = label("La primera se queda quieta y las demás se colocan respecto a ella.")
+        lay.addWidget(label("Añade la primera pieza", "fmTitle", False), 0, Qt.AlignHCenter)
+        t = label("Se queda quieta y las demás se colocan respecto a ella. Empieza por la más grande: la caja, no el tornillo.")
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
-        lay.addWidget(button("Añadir pieza…", lambda: v.set_tool("add"), primary=True))
+        lay.addLayout(line(None, button("De tus piezas de FORMS…", lambda: v.set_tool("add"), primary=True),
+                           button("Un archivo STEP o IGES…", lambda: self.adder.file()), None))
+        d = label("O suelta aquí una pieza o un archivo", wrap=False)
+        d.setAlignment(Qt.AlignCenter)
+        lay.addWidget(d)
         return f
 
     def empty_show(self) -> None:
@@ -615,8 +578,10 @@ class AssemblyUi(Ui):
         self._doc()
         v = self.v
         self.title.setText(tr("Choques" if v.tab == "choques" else "Piezas y uniones"))
-        for w in (self.cap, self.tree):
-            w.setVisible(v.tab != "choques")
+        self.cap.setVisible(v.tab != "choques")
+        self.tree.setVisible(v.tab != "choques" and bool(v.doc["copies"]))
+        for k, b in self.tool_btn.items():
+            put(b, k == ("add" if not v.doc["copies"] else v.tool))
         self._tabs()
         self.options()
         self._fill_tree()
@@ -635,6 +600,12 @@ class AssemblyUi(Ui):
         elif v.tab == "unir":
             self._free()
             self._joints()
+        elif not v.doc["copies"]:
+            self.p_lay.addWidget(label("Todavía no hay ninguna."))
+            self._head("UNIONES")
+            self.p_lay.addWidget(label("Harán falta al menos dos piezas."))
+            if v.fresh:
+                self._text("Se guarda solo en cuanto añades la primera pieza. Si lo dejas vacío, no queda nada en la lista.", "info")
         else:
             self._piece()
             self._warnings()
@@ -734,7 +705,7 @@ class AssemblyUi(Ui):
             say = f["text"] + "." if f else "Se mueve con «Mover» y «Girar», o al unirla."
         bs = [button("Soltar" if c.get("fixed") else "Dejar quieta", lambda: v.hold(cid)), button("Otra copia", lambda: v.another(cid))]
         if (A.item(v.doc, "parts", c["part"]).get("link") or {}).get("kind") == "form":
-            bs.append(button("Abrir en FORMS", lambda: v.open_part(c["part"]), "Para volver aquí, Ctrl+K «Abrir un ensamblaje»"))
+            bs.append(button("Abrir en FORMS", lambda: v.open_part(c["part"]), "Para volver aquí, «Abrir…» en el menú del nombre"))
         self._text(say, "ok", *bs)
 
     def _troubles(self) -> list[tuple[str, str]]:

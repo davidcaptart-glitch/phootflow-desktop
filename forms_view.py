@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDia
 
 import forms_combine_card as CC
 import forms_move_card as MC
+import forms_pictures as FP3
 import forms_prefs as FPR
 import history.live as HL
 import settings_link as SL
@@ -39,7 +40,6 @@ from forms import store as ST
 
 tr = SL.tr
 MESH = {"deflection": 0.05, "angle": 10.0}
-SAVED = {"damaged": " · dañado: se abrirá lo último bueno", "unsaved": " · sin guardar", "newer": ""}        # al elegir qué abrir
 CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
@@ -152,6 +152,8 @@ class FormsView(Desk):
         self.sel = ""                                        # la operación elegida en el árbol
         self.tool = "select"
         self.fresh, self._last = True, None
+        self.started = False                                 # el inicio ya se ha quitado
+        self.pictures = FP3.Pictures(self.engine, cfg, self)
         self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
@@ -196,6 +198,7 @@ class FormsView(Desk):
         super().showEvent(e)
         self.look_engine()
         self.look_threads()
+        self.ui.empty_show(True)
 
     # ------------------------------------------------------------------ ensamblajes (`forms_assembly_view`)
     @property
@@ -203,7 +206,7 @@ class FormsView(Desk):
         """Lo que se está viendo: el ensamblaje abierto, o esta pieza."""
         return self.asm or self
 
-    def show_assembly(self, doc: dict, fresh: bool = False) -> None:
+    def show_assembly(self, doc: dict, fresh: bool = False, then=None) -> None:
         """Pone un ensamblaje delante. La pieza abierta queda guardada y como estaba."""
         import forms_assembly_view as FAV
         self.save_now()
@@ -214,7 +217,7 @@ class FormsView(Desk):
         self.fold_tab.setEnabled(False)                      # Tab pliega los paneles de lo que se ve
         self.ui.cover_show()
         self.docChanged.emit()
-        a.reload(True)
+        a.reload(True, then)
 
     def _drop_assembly(self) -> None:
         a, self.asm = self.asm, None
@@ -235,12 +238,24 @@ class FormsView(Desk):
         self._drop_assembly()
         self.ui.cover_show()
         self.docChanged.emit()
+        self.ui.empty_show(True)
         self.v.setFocus()
         return True
 
     def new_assembly(self) -> None:
         if self.has_engine and self.leave_assembly():
             self.show_assembly(A.new(tr("Ensamblaje sin título")), True)
+
+    def new_assembly_with(self) -> None:
+        """Uno nuevo con esta pieza ya puesta y quieta. La pieza se guarda antes y sigue siendo la misma."""
+        if self.busy or not self.has_engine or self.asm:
+            return
+        if not D.has_body(self.part):
+            self.ui.say("Esta pieza aún no tiene volumen")
+            return
+        fid = self.s.doc["id"]
+        self.save_now()
+        self.show_assembly(A.new(tr("Ensamblaje sin título")), True, lambda _o: self.asm.add_form(fid))
 
     def open_assembly(self, aid: str) -> bool:
         if not self.has_engine or not self.leave_assembly():
@@ -254,16 +269,6 @@ class FormsView(Desk):
         if note:
             self._info(note)
         return True
-
-    def open_assembly_dialog(self) -> None:
-        here = self.asm.doc["id"] if self.asm else ""
-        rows = [r for r in ST.listing(self.cfg, A.STORE) if r["id"] != here]
-        if not rows:
-            self._info(tr("No hay más ensamblajes guardados."))
-            return
-        i = self._pick(tr("Ensamblaje que quieres abrir:"), [f"{k + 1}. {r['name']}{tr(SAVED.get(r['state'], ''))}" for k, r in enumerate(rows)])
-        if i >= 0:
-            self.open_assembly(rows[i]["id"])
 
     @property
     def part(self) -> dict:
@@ -437,6 +442,7 @@ class FormsView(Desk):
         if tool == "hole" and (self.feature() or {}).get("type") == "hole":
             self.sel = ""                                      # la tarjeta es la del próximo, no la del que estaba elegido
             self.v.mark("")
+        self.started = self.started or tool != "select"      # al dibujar, el inicio se quita
         was, self.tool = self.tool, tool
         picked = [] if self.sel else list(dict.fromkeys(f["body"] for f in self.v.chosen_faces()))      # tocados a mano, no los del árbol
         if tool in MC.TOOLS:
@@ -986,6 +992,7 @@ class FormsView(Desk):
             return
         self.save_now()
         self._set_doc(D.new_form(tr("Pieza sin título")), True)
+        self.start_over()
 
     def open_id(self, pid: str) -> bool:
         if self.busy or not self.leave_assembly():
@@ -1002,13 +1009,21 @@ class FormsView(Desk):
         return True
 
     def open_dialog(self) -> None:
-        rows = [r for r in ST.listing(self.cfg) if r["id"] != self.s.doc["id"]]
-        if not rows:
-            self._info(tr("No hay más piezas guardadas."))
-            return
-        i = self._pick(tr("Pieza que quieres abrir:"), [f"{k + 1}. {r['name']}{tr(SAVED.get(r['state'], ''))}" for k, r in enumerate(rows)])
-        if i >= 0:
-            self.open_id(rows[i]["id"])
+        """«Abrir»: piezas y ensamblajes en la misma lista."""
+        import forms_open
+        if self.has_engine and not self.front.busy:
+            self.front.save_now()                             # que lo de ahora salga en la lista como está
+            self.opener = forms_open.OpenDialog(self)
+            self.opener.open()
+
+    def open_row(self, r: dict) -> None:
+        (self.open_assembly if r["kind"] == "assembly" else self.open_id)(r["id"])
+
+    def start_over(self) -> None:
+        """«Una pieza»: quita el inicio y deja la vacía que hay detrás."""
+        self.started = True
+        self.ui.empty_show()
+        self.v.setFocus()
 
     def open_path(self, path: str) -> bool:
         ext = os.path.splitext(path)[1].lower()
@@ -1077,12 +1092,13 @@ class FormsView(Desk):
         p = next(filter(None, map(self._drops, e.mimeData().urls())), "")
         if p:
             e.acceptProposedAction()
-            QTimer.singleShot(0, lambda: self.open_path(p))
+            QTimer.singleShot(0, lambda: self.asm and self.asm.drop(p) or self.open_path(p))
 
     def shutdown(self) -> None:
         self.cancel.set()
         self.save_now()
         self._drop_assembly()
+        self.pictures.stop()
         self.v.release_gl()
         if self.own:
             self.engine.close()
