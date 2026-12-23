@@ -1,0 +1,70 @@
+{
+ "_leeme": "Perfiles de portal inmobiliario de REAL ESTATE STUDIO (F7), con el mismo formato que assets/product/tiendas.json. Cada uno dice de dónde sale (`url`, página oficial del portal) y cuándo se comprobó (`checked`); `verified` = lo confirmado en esa página ese día; lo demás se ve «sin comprobar». `width_px` = ancho de la foto (se reduce, nunca se amplía, y no se recorta: la foto conserva su proporción). `overlay` = si el portal admite texto encima de la foto: sin comprobar o «no», el aviso de composición va en el texto del anuncio, no quemado en la foto. Los portales cambian sus normas: los perfiles del usuario (%APPDATA%\\PhootFlow\\inmobiliaria\\portales\\<id>.json) mandan por id.",
+ "portals": [
+  {
+   "id": "idealista",
+   "name": "idealista",
+   "url": "https://www.idealista.com/tools/centrodeayuda/articulos/multimedia/",
+   "checked": "2026-12-23",
+   "verified": [],
+   "why_unverified": "El centro de ayuda de idealista no se ha podido leer (bloquea la consulta automática); en sus guías públicas las cifras no coinciden.",
+   "width_px": 1920,
+   "format": "jpg",
+   "overlay": null,
+   "label": "Horizontal, 1920 px (valor de PhootFlow)"
+  },
+  {
+   "id": "fotocasa",
+   "name": "Fotocasa",
+   "url": "https://blogprofesional.fotocasa.es/cinco-claves-para-crear-anuncios-inmobiliarios-calidad/",
+   "checked": "2026-12-23",
+   "verified": [
+    "width_px"
+   ],
+   "quote": "El tamaño recomendado es de 1400 x 900 píxeles.",
+   "width_px": 1400,
+   "format": "jpg",
+   "overlay": null,
+   "label": "1400 × 900 px recomendado"
+  },
+  {
+   "id": "habitaclia",
+   "name": "habitaclia",
+   "url": "https://profesionales.habitaclia.com/las-imagenes-en-la-nueva-version-de-habitaclia/",
+   "checked": "2026-12-23",
+   "verified": [
+    "width_px"
+   ],
+   "quote": "El tamaño recomendado de las fotografías es de 1.600 píxeles de ancho.",
+   "overlay_note": "Su ayuda (ayuda.habitaclia.com) dice que no admite logotipos, textos superpuestos ni marcas de agua; no se ha podido leer aquí: sin comprobar, y por eso no se pone nada encima.",
+   "width_px": 1600,
+   "format": "jpg",
+   "overlay": false,
+   "label": "1600 px de ancho"
+  },
+  {
+   "id": "pisos",
+   "name": "pisos.com",
+   "url": "https://www.pisos.com/",
+   "checked": "2026-12-23",
+   "verified": [],
+   "why_unverified": "pisos.com no deja consultar sus páginas de forma automática: no se ha podido comprobar nada.",
+   "width_px": 1600,
+   "format": "jpg",
+   "overlay": null,
+   "label": "1600 px (valor de PhootFlow)"
+  },
+  {
+   "id": "web",
+   "name": "Web de la agencia",
+   "url": "",
+   "checked": "",
+   "verified": [],
+   "own": true,
+   "width_px": 2048,
+   "format": "jpg",
+   "overlay": true,
+   "label": "2048 px, con el aviso al pie"
+  }
+ ]
+}

@@ -126,6 +126,8 @@ INVENTORY = {
     "nightlife/share_view.py::send": SPACE,
     "portrait/delivery.py::publish_delivery": SPACE + "; además module_share.publish aplica FE.finish",
     "portrait/delivery.py::publish_gallery": SPACE,
+    "realestate/delivery.py::publish_delivery": SPACE + "; además module_share.publish aplica FE.finish",
+    "realestate/delivery.py::publish_gallery": SPACE + "; además module_share.publish aplica FE.finish",
     "workspaces/photo_delivery.py::render": SPACE + " (lo común de los espacios de fotografía)",
     "portrait/delivery_view.py::make_delivery": SPACE,
     "portrait/delivery_view.py::comp_card_pdf": SPACE,

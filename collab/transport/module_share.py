@@ -27,7 +27,8 @@ from dataclasses import dataclass
 
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
            "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio",
-           "celebration": "Celebration Studio", "nightlife": "Nightlife Studio"}
+           "celebration": "Celebration Studio", "nightlife": "Nightlife Studio",
+           "realestate": "Real Estate Studio"}
 ROOT = "PhootFlow · Compartido"
 RETIRED = "PhootFlow · retirado de lo compartido"
 EDITABLE_WARN = ("El archivo editable sale tal cual: sin marca, a tamaño completo, y quien lo descargue puede "
