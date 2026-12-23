@@ -73,6 +73,10 @@ class ScenePage(VK.Page):
         self.sync = False
 
         cw, sw = self.row("Vista previa", "Ajustes", stretches=(3, 2))
+        # la fila ocupa el alto de la página (el kit deja un hueco elástico al final): la vista previa crece
+        self.lay.setStretch(self.lay.count() - 1, 0)
+        self.lay.setStretchFactor(self._cards, 1)
+        self._cards.setStretch(self._cards.count() - 1, 1)
         top = QHBoxLayout()
         self.c_prod = QComboBox()
         self.c_prod.activated.connect(lambda _: self._fill_cutouts())
