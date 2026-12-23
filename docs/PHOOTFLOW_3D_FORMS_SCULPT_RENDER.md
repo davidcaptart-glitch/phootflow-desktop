@@ -1345,7 +1345,8 @@ conos ni plegar una chapa plana por una línea.
 
 **Medidas de prueba** (contra la cuenta a mano, menos de 0,00001 mm de diferencia): escuadra, Z con 45° y 90°, pliegue de 180°, U,
 bandeja, escuadra pasada por STEP y girada en el espacio. Comprobado que no sale en espejo. Leer una caja de cuatro alas tarda
-menos de 1 s la primera vez; cambiar K después, 3 ms.
+menos de 1 s la primera vez; cambiar K después, 3 ms; con cortes curvos encima de un
+pliegue, unos 0,3–0,5 s, así que la ventana tiene que desplegar en otro hilo.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 

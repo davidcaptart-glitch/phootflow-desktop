@@ -160,6 +160,23 @@ class Desplegar(unittest.TestCase):
         self.assertFalse(u["exact"])                                             # redondo en la pieza doblada, no en la chapa
         self.assertIn("curved", self.codes(u))
 
+    def test_hole_on_a_bend_of_a_box_ends_soon(self):
+        """La pieza con la que Diseño vio que no terminaba (23/12/2026)."""
+        import time
+        d = D.new_part()
+        add(d, rect(0, 0, 120, 80), "XY", 1.5)
+        es = [self.edge(d, p) for p in ((60, 0, 1.5), (120, 40, 1.5), (60, 80, 1.5), (0, 40, 1.5))]
+        D.add(d, "flange", edges=es, length=25, radius=2)
+        add(d, disc(120, 40, 7), "XY", 10, "cut", both=True)
+        sh = self.read(d)
+        for side in (0, 1):
+            t = time.perf_counter()
+            u = S.unfold(sh, {"k": 0.44}, side=side)
+            self.assertLess(time.perf_counter() - t, 5)
+            self.assertTrue(u["ok"], u["notes"])
+            self.assertEqual(self.codes(u), {"curved", "slanted"})               # también entra en el ala, en oblicuo
+            self.assertEqual(len(u["bends"]), 4)
+
     def test_u_and_tray(self):
         w = Q * (2 + KF * 2)
         u = self.open(folded([20, (90, 2), 100, (90, 2), 20], wide=60))

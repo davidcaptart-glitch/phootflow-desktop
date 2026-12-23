@@ -248,8 +248,9 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
     for i, m in put.items():
         for e in faces[i]["edges"]:
             g = VB.transform({k: v for k, v in _local(e, w.get(i)).items() if k not in ("square", "wall")}, m)
-            curved += bool(g.pop("near", False))
-            if not e["square"]:
+            near_cut = g.pop("near", False)                    # un corte curvo en un pliegue ya se avisa como tal
+            curved += bool(near_cut)
+            if not e["square"] and not near_cut:
                 slanted.append(e)
             out.append(g)
     long = max((e for e in out if e["type"] == "line"), key=lambda e: math.dist(e["a"], e["b"]), default=None)
@@ -298,7 +299,7 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
         note("slanted", s + ": el dibujo lleva el de la cara que se ve", count=len(slanted))
     if curved:
         note("curved", "Hay cortes curvos dentro de un pliegue: al doblar se deforman, son aproximados", count=curved)
-    if not any(x["stop"] for x in notes) and not slanted and abs(solid - sheet["volume"]) > 1e-3 * sheet["volume"]:
+    if not any(x["stop"] for x in notes) and not slanted and not curved and abs(solid - sheet["volume"]) > 1e-3 * sheet["volume"]:
         note("volume", "La pieza no pesa lo que esta chapa: hay algo de otro espesor que el desplegado no enseña", True, off=sheet["volume"] / solid - 1)
     if math.sqrt(max(flat, 0.0)) < 4 * t:
         note("thick", "Es muy gruesa para su tamaño: parece más un bloque que una chapa")

@@ -27,7 +27,7 @@ from . import occt_ops as O
 SMOOTH = math.cos(math.radians(0.5))              # dos caras siguen si sus normales casi coinciden
 SQUARE = math.sin(math.radians(0.2))              # un canto es recto si está a 90° con esta holgura
 SAME_T = 0.005                                    # lo que puede variar el espesor, relativo
-STEPS = 48                                        # tramos en que se mira una arista curva dentro de un pliegue
+STEPS = 24                                        # tramos en que se mira una arista curva dentro de un pliegue
 TAU = 2 * math.pi
 
 
