@@ -58,8 +58,9 @@ def _clash(data, d, progress) -> dict:
             parts[k] = [(b.shape, O._sum(b.shape)["bbox"]) for b in st.bodies.values()], O.hashlib.sha1(O.json.dumps(steps, sort_keys=True).encode()).hexdigest()
     cs = [(c["id"], *parts[c["part"]], c["m"]) for c in data["copies"] if c["part"] in parts]
     boxes = [[_corners(box, m) for _, box in bodies] for _, bodies, _, m in cs]
+    only = set(data.get("only") or ())
     near = [(i, j) for i in range(len(cs)) for j in range(i + 1, len(cs))
-            if any(all(p[0][k] < q[1][k] - 1e-7 and q[0][k] < p[1][k] - 1e-7 for k in range(3)) for p in boxes[i] for q in boxes[j])]
+            if (not only or only & {cs[i][0], cs[j][0]}) and any(all(p[0][k] < q[1][k] - 1e-7 and q[0][k] < p[1][k] - 1e-7 for k in range(3)) for p in boxes[i] for q in boxes[j])]
     out = {"pairs": [], "failed": [], "compared": len(near)}
     for n, (i, j) in enumerate(near):
         progress(n / len(near), f"Comparar {n + 1} de {len(near)}")

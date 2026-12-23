@@ -593,16 +593,16 @@ class Assembly:
         return t
 
     # ------------------------------------------------------------------ choques y lista
-    def clashes(self, tol: float = TOUCH, progress=None, cancel=None) -> dict:
+    def clashes(self, tol: float = TOUCH, progress=None, cancel=None, only=None) -> dict:
         """{pairs: [{a, b, volume, bbox, accepted, text}], failed: [texto]}: qué piezas se meten una en otra, de más a menos. Las roscas
-        modeladas cuentan sin su hélice."""
+        modeladas cuentan sin su hélice. `only` = solo las parejas de esas copias."""
         doc, plans, out = self.doc, {}, {"pairs": [], "failed": []}
         for p in doc["parts"]:
             try:
                 plans[p["id"]] = plan(doc, self.folder, p["id"])["steps"]
             except ValueError as e:
                 out["failed"].append(str(e))
-        r = self.engine.call("clash", {"parts": plans, "copies": doc["copies"], "tol": tol}, 600.0, progress, cancel)
+        r = self.engine.call("clash", {"parts": plans, "copies": doc["copies"], "tol": tol, "only": list(only or ())}, 600.0, progress, cancel)
         names, ok = copy_names(doc), {frozenset(x["of"]): x["volume"] for x in doc["accepted"]}
         out["failed"] += [f"«{names[x['a']]}» y «{names[x['b']]}»: no se han podido comparar" for x in r["failed"]]
         for x in sorted(r["pairs"], key=lambda x: -x["volume"]):
