@@ -28,6 +28,15 @@ Si algún nombre no sale igual, sáltalo: solo son imprescindibles la copia, el 
 4. Haz **5 fotos** más de los detalles, a unos 25 cm si enfoca.
 5. Mide **dos distancias** entre puntos fáciles de reconocer, en milímetros, y apúntalas en `medidas.txt`.
 
+### Y además, un vídeo del mismo objeto
+
+Sin mover el objeto ni la regla, para comparar fotos y vídeo con las mismas medidas.
+
+1. Modo **Vídeo** normal, a **1x**, en **4K** si te deja elegirlo; si no, en Full HD. Sin zoom y sin los modos especiales de estabilización o cine.
+2. Graba **un minuto largo sin cortar**: tres vueltas a las mismas tres alturas, unos 20–25 segundos cada una.
+3. Ve **despacio y sin parones bruscos**. Si el vídeo sale movido, no sirve.
+4. Guárdalo en `C:\Escaneos\objeto_video`.
+
 ## Sesión 2: el antebrazo
 
 1. Las fotos las hace **otra persona**. Solo de la muñeca al codo: sin cara, sin nadie más y sin espejos.

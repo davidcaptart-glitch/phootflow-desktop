@@ -19,6 +19,9 @@ pedido. «Cómo encaja en PHOOTFLOW» es el apartado **11** y las decisiones, el
 - **No hace falta un módulo nuevo.** «Escanear» sería una entrada de LIBRARY, con accesos en SCULPT, PRODUCT y TATTOO.
 - **La app móvil ya empezada sirve.** No conviene rehacerla en React Native o Flutter: se le añade la cámara nativa.
 - **Orden recomendado:** objeto, antebrazo y rostro. El objeto no tiene datos personales y enseña si el motor vale.
+- **No habrá que hacer las fotos a mano** (propuesta, 23/12/2026). La app las hará sola mientras das la vuelta, y también se podrá cargar
+  un vídeo. Ver 4.5.
+- **Vale cualquier móvil** (requisito de David, 23/12/2026). El camino base son fotos o vídeo normales; LiDAR y otros sensores solo mejoran.
 - **Primera prueba, sin app nueva:** entre 40 y 80 fotos de un objeto con textura y una regla al lado. Requiere tu
   permiso para bajar un programa (apartado 13).
 
@@ -238,12 +241,64 @@ La profundidad es siempre una ayuda. Los tres modos funcionan con fotos RGB y se
 | Probar en tu teléfono | Con Mac y cuenta de Apple; límites de la gratuita sin comprobar | Instalación directa, sin cuenta |
 | En este PC hoy | No es posible | JDK 17 sí; no he encontrado Android Studio ni `adb` |
 
-**Falta saber qué móvil tienes.** De eso depende qué modo se prueba primero con app.
+David tiene un **Pixel 7** (23/12/2026), así que la captura con app se prueba primero en Android.
 
 ### 4.4 Normas de Apple
 
 Los datos de profundidad o de la cara [no se pueden usar para publicidad ni minería de datos](https://developer.apple.com/app-store/review/guidelines/), y el
 seguimiento facial exige [política de privacidad](https://developer.apple.com/documentation/arkit/arfacetrackingconfiguration). Encaja con la regla 0.
+
+### 4.5 Fotos solas o un vídeo (propuesta, sin aprobar)
+
+Nadie debería pulsar 65 veces. Dos maneras, con las **mismas reglas** para elegir:
+
+| | Qué hace la persona | Para qué móvil | Cuándo |
+|---|---|---|---|
+| **Desde un vídeo** | Graba con la cámara de su móvil dando la vuelta y lo carga | Cualquiera, sin instalar nada | **Fase 1, en el MVP** |
+| **La app dispara sola** | Da la vuelta siguiendo la guía; al completar las tres, acaba | Android y iPhone con la app | Fase 5 |
+
+**Cuándo dispara la app.** Las tres cosas a la vez:
+
+1. **Quieta:** la imagen casi no cambia de un fotograma al siguiente.
+2. **Nítida:** comparada con lo mejor de los últimos segundos, no con un número fijo; el valor depende de lo que se ve.
+3. **Ángulo nuevo:** la vista ha avanzado un paso desde la última foto (de partida, un 5 % del ancho; unas 25 fotos por vuelta).
+
+Si pasa el paso y sigue movida, no dispara: vibra y dice «más despacio». Siempre queda el botón para hacerla a mano.
+
+**Marcar lo que falta.** Un anillo alrededor del objeto con tres alturas y sus huecos, que se va llenando. La posición sale, por orden:
+
+- de ARCore o ARKit, si el móvil lo tiene;
+- si no, del giroscopio y de lo que se mueve la imagen. Es aproximado: se dice «parece que falta este lado», y no se da por cubierto.
+
+Girar el móvil sin moverse del sitio no vale como vuelta. Con ARCore o ARKit se detecta; sin ellos hay que probar cuánto se nota. La cobertura de verdad la da
+el PC al situar las cámaras.
+
+**Desde un vídeo.** `scan/frames.py`, **ya hecho y sin ventana**: mide la nitidez de todos los fotogramas, sigue puntos para saber cuánto avanza la vista, y de cada
+paso se queda el más nítido. Quedarse quieto no repite fotos, el temblor de la mano no cuenta, y avisa de los trozos movidos, demasiado rápidos o con cortes,
+con su minuto. Probado solo con vídeos inventados.
+
+- **A favor:** un minuto y ningún botón. **En contra:** cada imagen tiene menos detalle (8 megapíxeles en 4K y 2 en Full HD) y más compresión que
+  una foto. Cuánto pierde el modelo **no se ha medido**: se compara con el mismo objeto y las mismas medidas.
+- Tiempo medido aquí: 6 segundos para 3 segundos de vídeo 4K, así que unos dos minutos por minuto grabado.
+
+**Qué puede una web y qué exige una app:**
+
+| | Web, Android (Chrome) | Web, iPhone (Safari) | App nativa |
+|---|---|---|---|
+| Elegir un vídeo ya grabado | Sí | Sí | Sí |
+| Ver la cámara y medir cada fotograma | Sí, [con HTTPS](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) | Sí, con HTTPS | Sí |
+| Foto a calidad de foto desde la página | [Sí](https://caniuse.com/imagecapture) | [**No**](https://caniuse.com/imagecapture): solo fotogramas de vídeo | Sí ([CameraX](https://developer.android.com/media/camera/camerax/take-photo) en Android) |
+| Fijar enfoque y exposición | Sin confirmar; depende del móvil | Sin confirmar | Previsto; se prueba en cada sistema |
+| Saber dónde está el móvil | Giroscopio, con permiso | Giroscopio, con permiso; [sin realidad aumentada](https://developer.apple.com/forums/thread/756850) | ARCore ([el Pixel 7 está en la lista](https://developers.google.com/ar/devices)) y ARKit |
+| Que no se apague la pantalla | [Sí](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) | Sí | Sí |
+
+De ahí la propuesta:
+
+- **Web para cargar el vídeo; app nativa para disparar sola.** En iPhone la web no llega a la calidad de foto. Además, la página que sirva el PC por QR no tendrá
+  HTTPS y el navegador no le deja usar la cámara, pero sí recibir un archivo.
+- El complemento oficial de cámara de Capacitor [abre la cámara del sistema](https://capacitorjs.com/docs/apis/camera): no sirve para disparar solo. Hacen falta las
+  dos piezas nativas ya previstas en 4.2.
+- Object Capture de Apple pide [LiDAR, chip A14 e iOS 17](https://wwdcnotes.com/notes/wwdc23/10191), así que sigue siendo una mejora de la fase 6, nunca el camino base.
 
 ---
 
@@ -308,7 +363,8 @@ nunca por su cuenta.
 ### 6.1 Objeto
 
 1. **Preparar:** elegir tamaño, colocar una regla o tarjeta de medida impresa. Aviso si es brillante, liso o transparente.
-2. **Capturar:** dos o tres vueltas a distinta altura, entre 40 y 80 fotos con mucho solape. Dar la vuelta al objeto es una
+2. **Capturar:** dos o tres vueltas a distinta altura, entre 40 y 80 fotos con mucho solape: hechas por la app sola, sacadas de un vídeo o, si
+   se prefiere, a mano (4.5). Dar la vuelta al objeto es una
    segunda serie.
 3. **Comprobar:** fuera las movidas; mapa de lados sin cubrir antes de recoger.
 4. **Reconstruir:** cámaras → superficie → textura.
@@ -412,6 +468,8 @@ Otros costes: 99 USD al año (Apple), 25 USD una vez (Google), un Mac o su alqui
 | Objeto liso, brillante y fino | **Avisa** o falla con motivo; nunca da un modelo roto por bueno |
 | 20 % de fotos movidas | Las aparta y dice cuántas quedan |
 | Falta un lado | Lo marca como hueco |
+| El mismo objeto con fotos y con vídeo | Se comparan error de medida, huecos y tiempo; decide cuál se recomienda |
+| La app dispara sola | Ninguna foto movida y ningún hueco mayor que dos pasos, sin tocar la pantalla |
 | Antebrazo, tres veces seguidas | Las tres medidas se parecen; se publica la diferencia |
 | Tinta fina y negra sobre distintos tonos de piel | Se mide por separado en cada caso |
 | Rostro con y sin TrueDepth | Se compara el mismo rostro |
@@ -430,14 +488,14 @@ Cada fase se cierra con algo que David puede ver. Ninguna empieza sin aprobar es
 | Fase | Qué se hace | Qué verías |
 |---|---|---|
 | **0. Prueba** | Fotos de móvil, motor externo en el PC. Sin tocar PhootFlow | Tu objeto en 3D y el tiempo que ha tardado |
-| **1. Objeto en el PC** | `scan/`, escala, informe, GLB | «Escanear» en LIBRARY con una carpeta de fotos |
-| **2. Del móvil al PC** | QR y red local, reanudar | Las fotos llegan solas al PC |
+| **1. Objeto en el PC** | `scan/`, escala, informe, GLB, **y elegir las fotos de un vídeo** | «Escanear» en LIBRARY con una carpeta de fotos **o un vídeo** |
+| **2. Del móvil al PC** | QR y red local, reanudar | Las fotos o el vídeo llegan al PC desde cualquier móvil |
 | **3. Antebrazo** | Permisos, zona privada, huecos, colocar un diseño | Tu diseño de VECTOR sobre tu brazo |
 | **4. Rostro** | Malla ordenada, textura | Tu cara en SCULPT |
-| **5. Captura en la app** | Cámara guiada en Android e iPhone | Los tres modos dentro de PhootFlow |
+| **5. Captura en la app** | Cámara guiada en Android e iPhone que **dispara sola** y marca lo que falta | Das la vuelta y la app hace las fotos |
 | **6. Mejoras** | TrueDepth, LiDAR, Object Capture, separación de tinta | Menos fotos y mejor resultado |
 
-**MVP propuesto: fases 0 a 4 en su versión mínima.** Prueba los tres modos con fotos normales, antes de pagar cuentas o un Mac. La fase 5 lo
+**MVP propuesto: fases 0 a 4 en su versión mínima.** Prueba los tres modos con fotos normales **y con vídeo**, antes de pagar cuentas o un Mac. La fase 5 lo
 convierte en producto.
 
 **Orden con lo demás:**

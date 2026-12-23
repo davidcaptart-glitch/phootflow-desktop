@@ -13,6 +13,7 @@ concreta; lo que traiga un móvil solo mejora el resultado. Por eso la prueba:
 
 - no usa nada propio del Pixel: ni RAW, ni profundidad, ni su procesado especial;
 - toma la escala de la regla o de la cinta, nunca del teléfono;
+- acepta igual fotos o un vídeo;
 - lee la focal de los datos de la foto si vienen y, si no, la calcula. Se probarán las mismas fotos de las dos maneras.
 
 Las fotos del antebrazo no salen del PC, no entrenan nada y se borran cuando David lo diga. El resultado será **aproximado**, no una copia exacta.
@@ -31,6 +32,7 @@ habitual, no un dato leído.
 | Paso | Con qué | ¿Hay que bajar algo? |
 |---|---|---|
 | Descartar fotos movidas | La nitidez que ya mide PhootFlow | No |
+| Sacar las fotos del vídeo | `python -m scan.frames <vídeo> <carpeta vacía>`, ya hecho | No |
 | Situar las cámaras | COLMAP 4.2.1, ya bajado | No |
 | Superficie **basta** | El mismo COLMAP, a partir de los puntos que ya tiene | No |
 | Color | El mismo COLMAP | No |
@@ -50,6 +52,9 @@ colmap mesh_texturer        --workspace_path plano --input_path basta.ply --outp
 
 **Se sigue adelante si:** se sitúan al menos el 90 % de las fotos, el objeto se reconoce sin explicaciones y la segunda medida falla ≤ 2 %. En el antebrazo:
 ≥ 90 % de las fotos y contornos con ≤ 3 % de error. Se apuntan también el tiempo y la memoria.
+
+**Fotos contra vídeo:** el mismo objeto, por los mismos pasos, con las mismas dos medidas. Se comparan fotos situadas, error, huecos y tiempo. Hacer solo una de las dos
+cosas también vale.
 
 **Lo que se espera:** la superficie basta puede servir para un objeto con mucho dibujo. En la piel saldrá con bultos y huecos, y para colocar un tatuaje
 seguramente no baste. Por eso se mide antes de pedir más descargas.
