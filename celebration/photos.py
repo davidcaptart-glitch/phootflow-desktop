@@ -83,7 +83,10 @@ def read_source(src: dict) -> list[dict]:
                     "camera": camera_name(data.get("meta") if isinstance(data.get("meta"), dict) else {}),
                     "keep": bool(r.get("keep", data.get("keep", True))), "fav": bool(r.get("fav", False)),
                     "reviewed": bool(r.get("reviewed", False)), "sharp": float(data.get("sharp") or 0),
-                    "faces": int(data.get("faces") or 0), "thumb": thumb if os.path.exists(thumb) else ""})
+                    "faces": int(data.get("faces") or 0), "thumb": thumb if os.path.exists(thumb) else "",
+                    "face_sharp": float(data.get("face_sharp") or 0), "dhash": int(data.get("dhash") or 0),
+                    "eyes_open": float(data.get("eyes_open", 1.0) if data.get("eyes_open") is not None else 1.0),
+                    "warn": str(data.get("warn") or ""), "reason": str(r.get("reason") or data.get("reason") or "")})
     return out
 
 

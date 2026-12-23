@@ -6,7 +6,9 @@ participantes, grupos, lista de fotos de grupo y consentimientos. Las fotos sigu
 álbumes y galerías en Flow; aquí solo van sus referencias. Fase 2: `sources` = sesiones de Events enlazadas
 (`workspaces.photo_sessions`) con quién del equipo las hizo y el desfase de hora de cada cámara (`offsets`, en
 segundos), y `photo_moments` = las fotos que se han pasado a mano a otro momento (lo demás se reparte por la hora,
-`celebration.photos`). `albums`, `galleries` y `deliverables` se rellenan en las fases siguientes.
+`celebration.photos`). Curaduría (fase 3, `celebration.curation`): `selection` = {«fuente/foto»: «in» | «out»},
+solo lo que ha decidido el usuario (la propuesta no se guarda), y `story` = orden propio de los momentos en la
+narrativa ([] = el del perfil). `albums`, `galleries` y `deliverables` se rellenan en las fases siguientes.
 
 Personas: asociaciones **manuales**. El reconocimiento de caras está apagado en cada proyecto
 (`privacy["face_recognition"]`) y solo se podrá encender con el consentimiento de todas las personas registradas
@@ -258,6 +260,11 @@ def _clean_refs(doc: dict) -> None:
     pm = doc.get("photo_moments", {})
     for k in [k for k, v in pm.items() if k.split("/", 1)[0] not in sids or (v and v not in ids["moments"])]:
         del pm[k]
+    sel = doc.get("selection", {})
+    for k in [k for k in sel if k.split("/", 1)[0] not in sids]:
+        del sel[k]
+    if "story" in doc:
+        doc["story"] = [m for m in dict.fromkeys(doc["story"]) if m in ids["moments"]]
 
 
 # ------------------------------------------------------------------ fuentes de fotos (fase 2)
@@ -282,6 +289,17 @@ def _photo_moments(v) -> dict:
     if not isinstance(v, dict):
         return {}
     return {k: m for k, m in v.items() if isinstance(k, str) and "/" in k and len(k) < 300 and isinstance(m, str)}
+
+
+PICKS = {"in": "Elegida", "out": "Fuera"}
+
+
+def _selection(v) -> dict:
+    """{«fuente/foto»: «in» | «out»}: lo que el usuario ha decidido en la curaduría (lo propuesto no se guarda)."""
+    if not isinstance(v, dict):
+        return {}
+    return {k: p for k, p in v.items() if isinstance(k, str) and "/" in k and len(k) < 300 and p in PICKS}
+
 
 def normalize(doc: dict) -> dict:
     """Completa y sanea un proyecto leído de disco (o recién creado). No inventa fichas ni borra las buenas."""
@@ -319,6 +337,8 @@ def normalize(doc: dict) -> dict:
             srcs.append(x)
     d["sources"] = srcs
     d["photo_moments"] = _photo_moments(d.get("photo_moments"))
+    d["selection"] = _selection(d.get("selection"))
+    d["story"] = [x for x in d.get("story") or [] if isinstance(x, str)]
     _clean_refs(d)
     sort_moments(d)
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
@@ -489,6 +509,23 @@ def assign_photos(doc: dict, keys, moment: str | None) -> None:
             doc["photo_moments"][k] = moment
 
 
+def set_pick(doc: dict, keys, state: str | None) -> None:
+    """Curaduría: «in» = elegida, «out» = fuera, None = sin decidir (vuelve a lo propuesto)."""
+    if state is not None and state not in PICKS:
+        raise ValueError(state)
+    for k in keys:
+        if state is None:
+            doc["selection"].pop(k, None)
+        else:
+            doc["selection"][k] = state
+
+
+def set_story(doc: dict, moment_ids) -> None:
+    """Orden propio de la narrativa ([] = el del perfil). Los momentos que falten se añaden después por su orden."""
+    ids = {m["id"] for m in doc["moments"]}
+    doc["story"] = [m for m in dict.fromkeys(moment_ids) if m in ids]
+
+
 # ------------------------------------------------------------------ personas
 def _key(s: str) -> str:
     s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
@@ -626,7 +663,8 @@ def days_left(doc: dict, today: dt.date | None = None) -> int | None:
 
 # ------------------------------------------------------------------ estado del flujo
 # Pasos de la producción de una celebración. AVAILABLE = los que existen en esta versión (fases 1 y 2); el resto se ve,
-# pero no se pulsa (docs/celebration_studio_arquitectura.md §4).
+# pero no se pulsa (docs/celebration_studio_arquitectura.md §4). La curaduría (fase 3) tiene motor
+# (`celebration.curation`) pero aún no sección en la vista: «Selección» sigue sin poderse pulsar.
 STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas"), ("consent", "Consentimientos"),
          ("photos", "Fotos"), ("selection", "Selección"), ("gallery", "Galería"), ("album", "Álbum"),
          ("delivery", "Entrega"))
@@ -641,14 +679,16 @@ def pipeline(doc: dict) -> list[dict]:
             "timeline": bool(doc["moments"]),
             "people": bool(people),
             "consent": bool(people) and not pend,
-            "photos": bool(doc["sources"]), "selection": False, "gallery": bool(doc["galleries"]),
+            "photos": bool(doc["sources"]), "selection": any(v == "in" for v in doc["selection"].values()),
+            "gallery": bool(doc["galleries"]),
             "album": bool(doc["albums"]), "delivery": bool(doc["deliverables"])}
     detail = {"event": "" if done["event"] else ("Falta la fecha" if not doc["date"] else "Falta un lugar"),
               "timeline": f"{len(doc['moments'])} momento(s)" if doc["moments"] else "Añade los momentos",
               "people": f"{len(people)} persona(s)" if people else "Añade a los protagonistas",
               "consent": f"{len(pend)} pendiente(s)" if pend else ("" if people else "Sin personas"),
               "photos": f"{len(doc['sources'])} fuente(s)" if doc["sources"] else "Enlaza las sesiones de Events",
-              "selection": "", "gallery": "", "album": "", "delivery": ""}
+              "selection": (f"{sum(v == 'in' for v in doc['selection'].values())} elegida(s)"
+                            if done["selection"] else ""), "gallery": "", "album": "", "delivery": ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

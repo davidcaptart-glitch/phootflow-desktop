@@ -677,5 +677,78 @@ class TestVistaFotos(Sesiones):
         self.assertEqual(self.v.frame.current(), "photos")
 
 
+# ------------------------------------------------------------------ fase 3: curaduría (solo el motor)
+class TestCuraduria(Tmp):
+    """Propuesta revisable por momento: nada se marca solo y lo decidido a mano manda."""
+
+    def setUp(self):
+        super().setUp()
+        import celebration.curation as CU
+        import celebration.photos as PH
+        self.CU, self.PH = CU, PH
+        d = self.doc = CM.new_project("Boda", "boda", "2027-06-12")
+        self.cer = CM.add(d, "moments", name="Ceremonia", kind="ceremonia", start="12:30", end="13:15",
+                          priority="baja")
+        self.cock = CM.add(d, "moments", name="Cóctel", kind="coctel", start="14:00", priority="baja")
+        folder = fake_session(self.dir, "A", [
+            ("C1.ARW", "2027-06-12T12:40:00", "SONY", "ILCE-6700"),
+            ("C2.ARW", "2027-06-12T12:40:01", "SONY", "ILCE-6700"),   # misma secuencia que C1
+            ("C3.ARW", "2027-06-12T12:50:00", "SONY", "ILCE-6700"),
+            ("C4.ARW", "2027-06-12T12:55:00", "SONY", "ILCE-6700"),
+            ("C5.ARW", "2027-06-12T13:05:00", "SONY", "ILCE-6700"),
+            ("K1.ARW", "2027-06-12T14:30:00", "SONY", "ILCE-6700")],
+            review={"C5.ARW": {"keep": False}})
+        path = os.path.join(folder, "Editadas", ".phootflow", "analisis.json")
+        with open(path, encoding="utf-8") as fh:
+            rows = json.load(fh)
+        for n, sharp, dh in (("C1.ARW", 9, 1), ("C2.ARW", 8, 3), ("C3.ARW", 5, 1 << 40), ("C4.ARW", 1, 1 << 50),
+                             ("C5.ARW", 10, 1 << 30)):
+            rows[n]["data"].update(sharp=sharp, dhash=dh)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh)
+        src = CM.link_source(d, folder)
+        self.photos = PH.collect(d)
+        self.assigned = PH.assign(d, self.photos)
+        self.k = {p["name"]: p["key"] for p in self.photos}
+        self.assertEqual(src["id"], self.k["C1.ARW"].split("/", 1)[0])
+
+    def test_propuesta_sin_tocar_nada(self):
+        CU, k = self.CU, self.k
+        seqs = CU.sequences(self.photos)
+        self.assertEqual(seqs[k["C1.ARW"]], seqs[k["C2.ARW"]])
+        self.assertNotIn(k["C3.ARW"], seqs)
+        prop = CU.propose(self.doc, self.photos, self.assigned)
+        # 3 por momento de prioridad baja; una por secuencia; nunca la descartada en Events
+        self.assertEqual(prop[self.cer["id"]], [k["C1.ARW"], k["C3.ARW"], k["C4.ARW"]])
+        self.assertEqual(prop[self.cock["id"]], [k["K1.ARW"]])
+        self.assertEqual(self.doc["selection"], {})                  # proponer no decide nada
+        self.assertEqual(CM.pipeline(self.doc)[5]["state"], "unavailable")   # aún sin sección en la vista
+
+    def test_lo_decidido_manda(self):
+        CU, k, d = self.CU, self.k, self.doc
+        CM.set_pick(d, [k["C1.ARW"]], "out")
+        CM.set_pick(d, [k["C4.ARW"]], "in")
+        prop = CU.propose(d, self.photos, self.assigned)
+        self.assertEqual(prop[self.cer["id"]], [k["C4.ARW"], k["C2.ARW"], k["C3.ARW"]])
+        self.assertEqual(CU.accept(d, prop, self.cer["id"]), 2)        # C4 ya estaba decidida
+        self.assertEqual(d["selection"][k["C1.ARW"]], "out")
+        CM.set_pick(d, [k["C2.ARW"]], None)
+        self.assertNotIn(k["C2.ARW"], d["selection"])
+        with self.assertRaises(ValueError):
+            CM.set_pick(d, [k["C2.ARW"]], "quizá")
+        self.assertEqual(CM.normalize(dict(d, selection={**d["selection"], "x/y": "in", "z": "in"}))["selection"],
+                         {kk: v for kk, v in d["selection"].items()})   # de una fuente que no existe, fuera
+
+    def test_narrativa(self):
+        CU, d = self.CU, self.doc
+        CM.set_pick(d, [self.k["C3.ARW"], self.k["K1.ARW"]], "in")
+        order = [m["name"] for m, _ps in CU.narrative(d, self.photos, self.assigned, ["coctel", "ceremonia"])]
+        self.assertEqual(order, ["Cóctel", "Ceremonia"])
+        CM.set_story(d, [self.cer["id"], "no-existe"])
+        got = [(m["name"], [p["name"] for p in ps]) for m, ps in CU.narrative(d, self.photos, self.assigned)]
+        self.assertEqual(got, [("Ceremonia", ["C3.ARW"]), ("Cóctel", ["K1.ARW"])])
+        self.assertEqual(d["story"], [self.cer["id"]])
+
+
 if __name__ == "__main__":
     unittest.main()

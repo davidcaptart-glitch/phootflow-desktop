@@ -109,13 +109,25 @@ rehacer (`flow_history`), guardado automático, versiones con nombre, papelera. 
   conservadas y desfases; abrir en Events; rejilla de miniaturas (hasta `MAX_SHOWN`, con filtros de momento,
   cámara, persona, conservadas y ★) y «Pasar a un momento…». Se vuelve a leer al entrar en la sección.
 
+## 3c. Curaduría (fase 3, solo el motor)
+
+- `celebration/curation.py` (sin Qt), sobre lo que lee `celebration/photos.py`: `score` puntúa cada foto **dentro de
+  su momento** (nitidez relativa —la de la cara si la hay—, ojos, ★ y conservada en Events, caras en los momentos de
+  personas) con los motivos a favor y en contra; `sequences` agrupa disparos seguidos de la misma cámara a ≤ 4 s y
+  casi iguales (dHash); `propose` da las mejores de cada momento según su prioridad (`TARGET`), una por secuencia,
+  sin descartadas; `narrative` ordena los momentos como el `story` del perfil o el orden propio del proyecto.
+- Todo es propuesta: solo `doc["selection"]` ({«fuente/foto»: «in» | «out»}, `CM.set_pick`) guarda lo que decide
+  el usuario y manda; `accept` pasa lo propuesto a elegido sin tocar lo ya decidido. `doc["story"]` = orden propio.
+- **Sin sección en la vista todavía**: el paso «Selección» del progreso y «Curaduría» del catálogo siguen sin
+  poderse pulsar hasta que la haya. Pruebas en `tests/test_celebration.py` (`TestCuraduria`).
+
 ## 4. Fases
 
 | Fase | Contenido | Criterios de aceptación |
 |---|---|---|
 | 1 ✓ | Gestión: registro y puerta, modelo y almacén, perfiles, panel, ficha, cronología, personas y grupos, fotos de grupo, consentimientos | 1–4 |
 | 2 ✓ | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`, enlazar con `workspaces/photo_sessions.py`); vista unificada por momento, cámara o persona; asignar fotos a momentos por la hora | 5–6 |
-| 3 | Curaduría: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
+| 3 (motor) | Curaduría: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
 | 4 | Álbum en Flow desde la narrativa y galerías con `flow_share` con la puerta de consentimiento; favoritas → álbum | 7–9 |
 | 5 | Entrega: exportación de Events + ZIP + Drive + entregables en el proyecto | 10 |
 | 6 | Presentación y vídeo cronológico con lo que hay | — |
