@@ -17,6 +17,7 @@ import json
 import secrets
 import time
 import urllib.parse
+import uuid
 
 from fake_cuenta_server import USER, FakeAuth
 
@@ -50,7 +51,7 @@ class FakeCuenta(FakeAuth):
         ana["perfil"].update(nombre="Ana", apellidos="García López", nombre_publico="Ana",
                              publico=["nombre_publico"])
         self.equipos[ana["id"]] = [
-            {"equipo_id": "eq-sin-cuenta", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
+            {"equipo_id": str(uuid.uuid4()), "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
              "dispositivo_id": None, "nombre": "PC del estudio (antiguo)", "version": "0.3.2",
              "ultimo_uso": "2026-10-02T18:20:00Z"}]
 
@@ -231,7 +232,7 @@ class FakeCuenta(FakeAuth):
                     self._event(uid, "dispositivo_vinculado", nombre=d.get("nombre", ""))
                     if d.get("app") == "phootflow-desktop":   # la 005 de licencias-web lo enlazaría con su equipo
                         self.equipos.setdefault(uid, []).insert(0, {
-                            "equipo_id": "eq-" + d["dispositivo_id"][:8], "licencia": "PF-••••-7Q2K",
+                            "equipo_id": str(uuid.uuid4()), "licencia": "PF-••••-7Q2K",
                             "producto": "PHOOTFLOW COMPLETE", "dispositivo_id": d["dispositivo_id"],
                             "nombre": d.get("nombre", ""), "version": d.get("version", ""), "ultimo_uso": _now()})
             return st, body
@@ -307,11 +308,15 @@ class FakeCuenta(FakeAuth):
         if a == "vincular":
             clave = str(form.get("clave", ""))
             if not clave.startswith("PF-"):
-                return 400, {"error": "peticion"}
+                return 404, {"error": "clave_no_valida"}     # como la tienda de verdad (7c598ad)
             if clave.endswith("XXXX"):                       # simulada: de otra cuenta
                 return 409, {"error": "de_otra_cuenta"}
             return 200, {"licencia": clave[:3] + "••••-" + clave[-4:]}
         if a == "liberar":                     # contrato de licencias-web: docs/licencias_web.md §6.2
+            try:
+                uuid.UUID(str(form.get("equipo_id")))
+            except ValueError:
+                return 400, {"error": "peticion"}            # la tienda de verdad solo acepta UUID
             eqs = self.equipos.get(uid, [])
             for e in eqs:
                 if e["equipo_id"] == form.get("equipo_id"):

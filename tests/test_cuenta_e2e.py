@@ -172,7 +172,7 @@ class Recorrido(unittest.TestCase):
         self.assertIn("Sigue ocupando un equipo de tu licencia", t)
         self.assertNotIn("Equipo sin cuenta", t)
         uid = self.fake.by_email[self.correo]
-        self.fake.equipos[uid].append({"equipo_id": "eq-viejo", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
+        self.fake.equipos[uid].append({"equipo_id": "5b0c7a7e-0000-4000-8000-00000000e001", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
                                        "dispositivo_id": None, "nombre": "Portátil viejo", "version": "0.3"})
         t = self.paso("liberar", equipo="Portátil viejo")["texto"]   # liberar, aparte (docs/licencias_web.md §6.2)
         self.assertNotIn("Portátil viejo", t)
