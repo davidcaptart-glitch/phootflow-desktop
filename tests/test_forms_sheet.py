@@ -226,12 +226,17 @@ class Desplegar(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "más de 0 y como mucho 0,5"):
             S.unfold_in(self.e, sh, {"k": 0.9})
         t = time.perf_counter()
+
+        class Stuck:                                           # un desplegado que no acabaría nunca
+            @staticmethod
+            def call(_op, data, *a):
+                return self.e.call("_hang", data, *a)
         with self.assertRaisesRegex(ValueError, "se ha parado"):
-            S.unfold_in(self.e, sh, seconds=1e-6)
+            S.unfold_in(Stuck, sh, seconds=1)
         stop = threading.Event()
         stop.set()
         with self.assertRaises(E.EngineError) as e:
-            S.unfold_in(self.e, sh, cancel=stop)
+            S.unfold_in(Stuck, sh, cancel=stop)
         self.assertEqual(e.exception.code, "cancelled")
         self.assertLess(time.perf_counter() - t, 20)
         self.assertTrue(S.unfold_in(self.e, sh)["ok"])
