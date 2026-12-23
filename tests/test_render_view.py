@@ -469,6 +469,24 @@ class DeVerdad(Base):
         self.assertTrue(v.renders()[0]["path"].endswith(".mp4"))
         self.assertGreater(os.path.getsize(v.renders()[0]["path"]), 1000)
 
+    def test_video_para_compartir(self):
+        v, got = self.v, []
+        v.set_output(kind="image", quality="draft", seconds=1.0)
+        self.assertTrue(v.video_to_share(lambda *a: got.append(a)))
+        self.wait(lambda: got, 60)
+        self.assertEqual([len(got), got[0][1], got[0][0].endswith(".mp4"), v.output["kind"]], [1, "", True, "image"])
+        self.assertEqual(v.video_to_share(lambda *a: got.append(a)), "")            # la escena no ha cambiado: el mismo
+        self.assertEqual(got[1], got[0])
+        v.edit_shot(exposure=1.0)
+        self.assertEqual(v.shared_video(), "")
+        v.video_to_share(lambda *a: got.append(a), "path")                          # con una cámara no hay recorrido
+        self.assertEqual(got[2][0], "")
+        self.assertIn("cámaras", got[2][1])
+        v.video_to_share(lambda *a: got.append(a))
+        v.cancel_render()
+        self.wait(lambda: len(got) == 4)
+        self.assertEqual(got[3][0], "")
+
     def test_pausar_y_cancelar(self):
         v = self.v
         v.edit_shot(size=[2400, 3000])

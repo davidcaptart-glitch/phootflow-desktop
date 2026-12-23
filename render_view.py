@@ -1046,6 +1046,44 @@ class RenderView(QWidget):
                                 "doc": d["doc"], "size": t["shot"]["size"]})
         return out
 
+    def shared_video(self) -> str:
+        """El último vídeo hecho con la escena tal como está ahora; vacío si no hay o la escena ha cambiado."""
+        def sig(d):
+            return {k: v for k, v in d.items() if k not in ("name", "created", "modified", "output")}
+        now = sig(self.doc)
+        return next((r["path"] for r in self.renders() if r["path"].lower().endswith(".mp4") and sig(r["doc"]) == now), "")
+
+    def video_to_share(self, done, kind: str = "turntable") -> str:
+        """El vídeo de la escena para «Compartir…»: llama a `done(ruta, motivo)` una vez, con la ruta vacía si no ha podido ser.
+        El último si la escena no ha cambiado; si no, lo hace en la cola («turntable» = giro, «path» = entre cámaras) y se ve en
+        Resultado. Devuelve el id del trabajo, o vacío si ya ha contestado. Sale sin marca: se la pone `protection.video`."""
+        p = self.shared_video()
+        if p:
+            done(p, "")
+            return ""
+        old = dict(self.output)
+        try:
+            self.output = {**old, "kind": kind if kind == "path" else "turntable", "photos": 0, "seconds": old["seconds"] or 6.0}
+            why = self.why_not()
+            if why or not self.render():
+                done("", why or tr("No se ha podido hacer el vídeo."))
+                return ""
+        finally:
+            self.output = old
+        self.changed.emit()
+        jid = self.job_id
+
+        def look(i):
+            j = self.queue.jobs.get(jid)
+            if i != jid or j is None or not j.is_final:
+                return
+            self.jobChanged.disconnect(look)
+            ok = j.status == "done" and j.data["files"]
+            done(j.data["files"][-1] if ok else "", "" if ok else tr("Se ha cancelado.") if j.status == "cancelled"
+                 else j.message or (j.warnings[-1] if j.warnings else tr("No se ha podido hacer el vídeo.")))
+        self.jobChanged.connect(look)
+        return jid
+
     def save_render(self, r: dict) -> str:
         """«Guardar imagen…»: una copia donde se diga, también en otro formato."""
         ext = os.path.splitext(r["path"])[1]
