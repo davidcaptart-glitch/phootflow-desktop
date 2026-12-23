@@ -137,6 +137,9 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
                 up = os.path.join(tmp, f"{n:03d}", base)
                 os.makedirs(os.path.dirname(up), exist_ok=True)
                 shutil.copyfile(v["path"], up)
+            if not it.editable:
+                import free_export as FE
+                FE.finish(module, [up])          # versión gratuita (D-274): además, la marca de PhootFlow y 2048 px
             key = os.path.normcase(os.path.abspath(it.source or it.path)) + ("#" + it.key if it.key else "")
             fid = known.get(key)
             if fid:

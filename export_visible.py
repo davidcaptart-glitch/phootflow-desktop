@@ -97,6 +97,8 @@ def plan(state: dict, exporters: dict, folder: str, opts: dict | None = None) ->
                 got = f"No se pudo preparar: {e}"
             if isinstance(got, str) or not got:
                 t.reason = got or "No hay nada que exportar"
+            elif fmt_blocked(env, got):
+                t.reason = fmt_blocked(env, got)           # versión gratuita (D-274): con su motivo
             else:
                 fmt = str(got.get("format") or "").lower().lstrip(".")
                 t.ok, t.format = True, fmt
@@ -111,9 +113,22 @@ def plan(state: dict, exporters: dict, folder: str, opts: dict | None = None) ->
     return tasks
 
 
+def fmt_blocked(env: str, got: dict) -> str:
+    """El motivo si el formato que propone un exportador no sale en la versión gratuita de `env` ("" si sale)."""
+    import free_export as FE
+    fmt = str(got.get("format") or "").lower().lstrip(".")
+    return FE.blocked_path(env, "x." + fmt) if fmt else ""
+
+
 def note_exports(files, derived_from=None, module: str = "") -> None:
     """Cuenta a LIBRARY lo exportado (`library.exports.record_export`, P6): por referencia, «derivada de» su origen.
-    Nunca bloquea ni falla; lo que ya lee LIBRARY da el mismo id."""
+    Nunca bloquea ni falla; lo que ya lee LIBRARY da el mismo id.
+
+    Es también el «después de exportar» común: antes de contarlo, `free_export.finish` aplica la versión gratuita
+    (D-274: marca y 2048 px) si `module` va en gratuita; en «completo» no toca nada."""
+    if module:
+        import free_export as FE
+        FE.finish(module, [f for f in files or () if isinstance(f, str)])
     try:
         from library import exports as LX
         src = derived_from if isinstance(derived_from, str) and os.path.isfile(derived_from) else None

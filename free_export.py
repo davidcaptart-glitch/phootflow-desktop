@@ -167,6 +167,7 @@ def _limit_image(path: str, p: Policy) -> None:
     with Image.open(path) as im:
         fmt = im.format or ""
         icc = im.info.get("icc_profile")
+        exif = im.info.get("exif")
         frames = [f.copy() for f in ImageSequence.Iterator(im)] if getattr(im, "n_frames", 1) > 1 else [im.copy()]
         dur = im.info.get("duration")
         loop = im.info.get("loop", 0)
@@ -178,6 +179,8 @@ def _limit_image(path: str, p: Policy) -> None:
     tmp = path + ".part" + os.path.splitext(path)[1]
     ext = os.path.splitext(path)[1].lower()
     kw = {"icc_profile": icc} if icc and ext not in (".gif", ".bmp") else {}
+    if exif and ext in (".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".png"):
+        kw["exif"] = exif
     if ext in (".jpg", ".jpeg"):
         import jpeg_out
         jpeg_out.save(out[0].convert("RGB"), tmp, quality=90, optimize=True, **kw)

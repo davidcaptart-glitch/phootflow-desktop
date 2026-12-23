@@ -2713,8 +2713,10 @@ def export_for_events(photos, folder: str, out_dir: str, sizes, quality: int, pr
         for size in sizes:
             side = None if size == "max" else int(size)
             try:
-                export(folder, p.path, docs[os.path.normcase(p.path)],
-                       E.delivery_path(out_dir, p.name, size, False, sizes), "jpg", quality, side)
+                dst = E.delivery_path(out_dir, p.name, size, False, sizes)
+                export(folder, p.path, docs[os.path.normcase(p.path)], dst, "jpg", quality, side)
+                import free_export as FE
+                FE.finish("events", [dst])   # versión gratuita (D-274)
                 n += 1
             except Exception as e:
                 p.error = f"{type(e).__name__}: {e}"

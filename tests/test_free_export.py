@@ -136,5 +136,53 @@ class Apply(Base):
         self.assertGreater(int(a.std()), 0)
 
 
+class Hooks(Base):
+    """Los enganches: el motor de Events, el «después de exportar» común y las ventanas."""
+
+    def test_events_engine_and_note_exports(self):
+        import engine as E
+        import export_visible as EXV
+        self.use(ent_of("PF-CRV"))                                                 # Events en gratuita
+        st = E.Settings()
+        st.sizes = ["max"]
+        out = E.save_sizes(np.full((3000, 4000, 3), 0.7, np.float32), self.tmp, "foto", st)
+        with Image.open(out[0]) as im:
+            self.assertEqual(max(im.size), 2048)
+        p = self.img("g.png")
+        EXV.note_exports([p], None, "fashion")                                     # Fashion en gratuita con PF-CRV
+        with Image.open(p) as im:
+            self.assertEqual(max(im.size), 2048)
+        q = self.img("h.png")
+        EXV.note_exports([q], None, "graphics")                                    # Graphics completo con PF-CRV
+        with Image.open(q) as im:
+            self.assertEqual(max(im.size), 4000)
+
+    def test_windows_say_it_once_and_tag_entries(self):
+        import tests._qt_env  # noqa: F401
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QApplication
+        import free_export_ui as FEU
+        QApplication.instance() or QApplication([])
+        self.use(ent_of("PF-PHO"))
+        said = []
+        FEU.ask_fn = lambda t, x, b: (said.append(x), 0)[1]
+        self.addCleanup(setattr, FEU, "ask_fn", None)
+        FEU._told.discard("vector")
+        self.assertTrue(FEU.ask(None, "vector"))
+        self.assertTrue(FEU.ask(None, "vector"))
+        self.assertEqual(len(said), 1)                                             # sin insistir
+        self.assertIn("marca de PhootFlow", said[0])
+        self.assertTrue(FEU.deny(None, "vector", FE.PRINT, "Guardar en DXF"))
+        self.assertIn("Guardar en DXF no está", said[-1])
+        a = QAction("Exportar PDF…\tCtrl+P")
+        FEU.tag(a, "vector", FE.PRINT, "El PDF de imprenta")
+        self.assertEqual(a.text(), "Exportar PDF…" + FEU.SUFFIX + "\tCtrl+P")
+        self.assertIn("no está en la versión gratuita", a.toolTip())
+        self.assertTrue(FEU.ask(None, "studio"))                                   # completo: nada que decir
+        b = QAction("Exportar PDF…")
+        FEU.tag(b, "studio", FE.PRINT)
+        self.assertEqual(b.text(), "Exportar PDF…")
+
+
 if __name__ == "__main__":
     unittest.main()

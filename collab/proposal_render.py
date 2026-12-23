@@ -66,6 +66,14 @@ def photos_in(frow: dict, state) -> list[str] | None:
 
 
 def render(frow: dict, branch: dict, state, out: str) -> str:
+    """La imagen fija de una rama; en la versión gratuita del módulo, además con la marca de PhootFlow (D-274)."""
+    path = _render(frow, branch, state, out)
+    import free_export as FE
+    FE.finish(frow.get("module", ""), [path if isinstance(path, str) and path else out])
+    return path
+
+
+def _render(frow: dict, branch: dict, state, out: str) -> str:
     module = frow.get("module", "")
     if module == "studio":
         import studio_engine as SE
