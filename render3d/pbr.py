@@ -817,6 +817,7 @@ class SceneRenderer:
             f.glEnable(GL_POLYGON_OFFSET_FILL)
             f.glPolygonOffset(1.0, 1.0)
         back = view[2, :3]
+        plain = {n["id"] for n in self.sc["nodes"] if n.get("role") == "backdrop"}     # el fondo elegido no tiñe: taparía toda la escena
 
         def clear(m):
             return mode in ("shaded", "clay") and o["xray"] or mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
@@ -826,7 +827,7 @@ class SceneRenderer:
             f.glDepthMask(not glass)
             for nid, m, it, mat in part:
                 self._material(mat, mode)
-                p.setUniformValue1f("uSel", 1.0 if nid in self.selected else 0.0)
+                p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
                 self._matrices(m)
                 self._facets(it, m, mat)
                 it["vao"].bind()

@@ -226,6 +226,29 @@ class Paneles(Base):
         super().setUp()
         self.v.open_path(self.path)
 
+    def test_sin_nada_elegido_se_dice_que_falta(self):
+        import render_actions as RA
+        v, told = self.v, []
+        v.ui.say = lambda t, *a: told.append(t)
+        h = RA.handlers(v)
+        v.item = ("", "")
+        for k in ("edit.floor", "edit.duplicate", "edit.delete", "view.isolate"):
+            told.clear()
+            h["render." + k]()
+            self.assertIn("elige antes", " ".join(told).lower(), k)
+        while v.hist.undo() is not None:
+            pass
+        v.undo()
+        self.assertIn("No hay nada que deshacer", told)
+
+    def test_una_escena_vacia_no_dice_que_ha_guardado(self):
+        import render_actions as RA
+        v, told = self.make(), []
+        v.ui.say = lambda t, *a: told.append(t)
+        RA.handlers(v)["render.file.save_version"]()
+        self.assertEqual(len(told), 1)
+        self.assertNotIn("Versión guardada", told)
+
     def test_todas_las_pestanas_se_ponen_al_dia(self):
         for k, _t in RP.TABS:
             self.v.ui.show_tab(k)
@@ -362,6 +385,20 @@ class DeVerdad(Base):
         self.v.ui.set_live(False)
         QTest.qWait(500)
         self.assertIsNone(w._live_img)
+
+    def test_elegir_el_fondo_no_tine_la_escena(self):
+        v, w = self.v, self.v.viewer
+        v.ui.set_live(False)
+        nid = RV.LT.backdrop(v.doc)["id"]
+
+        def seen(ids):
+            w.select(ids)
+            QTest.qWait(60)
+            im = w.grabFramebuffer()
+            c = im.pixelColor(im.width() // 20, im.height() - im.height() // 20)
+            return c.red(), c.green(), c.blue()
+        a, b = seen([]), seen([nid])
+        self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 6, (a, b))
 
     def test_arrastrar_una_luz_y_pintar_con_el_raton(self):
         v, w = self.v, self.v.viewer

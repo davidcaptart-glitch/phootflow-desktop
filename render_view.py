@@ -218,11 +218,15 @@ class RenderView(QWidget):
         d = self.hist.undo()
         if d is not None:
             self._restore(d)
+        else:
+            self.ui.say(tr("No hay nada que deshacer"), 1800)
 
     def redo(self) -> None:
         d = self.hist.redo()
         if d is not None:
             self._restore(d)
+        else:
+            self.ui.say(tr("No hay nada que rehacer"), 1800)
 
     def save_now(self, version: bool = False) -> None:
         self._save.stop()

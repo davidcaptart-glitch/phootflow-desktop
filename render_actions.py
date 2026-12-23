@@ -65,17 +65,29 @@ def handlers(v) -> dict:
 
     def quality():
         v.set_output(quality="normal" if v.output["quality"] == "draft" else "draft")
+
+    def save_version():
+        if v.fresh:
+            return ui.say(SL.tr("Aún no hay nada que guardar: trae antes un modelo"))
+        v.save_now(version=True)
+        if not v.hist.dirty():                                      # si ha fallado, ya se ha dicho por qué
+            ui.say(SL.tr("Versión guardada"), 1800)
+
+    def chosen(fn, kinds, text):
+        return lambda: fn() if v.item[0] in kinds else ui.say(SL.tr(text))
     h = {
         "file.new": v.new_scene, "file.open": v.open_scene, "file.rename": v.rename, "file.duplicate": v.duplicate,
-        "file.save_version": lambda: (v.save_now(version=True), ui.say(SL.tr("Versión guardada"), 1800)),
+        "file.save_version": save_version,
         "file.import": v.import_dialog, "file.garment": v.bring_garment, "file.vehicle": v.bring_vehicle,
         "file.piece": v.bring_piece, "file.figure": v.bring_figure,
-        "edit.undo": v.undo, "edit.redo": v.redo, "edit.duplicate": v.duplicate_item, "edit.delete": v.delete_item, "edit.floor": v.to_floor,
+        "edit.undo": v.undo, "edit.redo": v.redo, "edit.floor": chosen(v.to_floor, ("node",), "Elige antes el objeto que quieres apoyar en el suelo"),
+        "edit.duplicate": chosen(v.duplicate_item, ("light", "shot"), "Se duplican las luces y las cámaras: elige antes una en el árbol"),
+        "edit.delete": chosen(v.delete_item, ("light", "shot", "node"), "Elige antes en el árbol qué quieres quitar"),
         "scene.camera": v.add_camera, "scene.hdri": v.photo_dialog, "scene.backdrop": v.add_backdrop,
         "material.library": lambda: ui.show_tab("materials"), "material.apply": lambda: v.set_tool("paint"),
         "material.dropper": lambda: v.set_tool("dropper"),
         "view.live": lambda: ui.set_live(not v.viewer.live), "view.camera": lambda: v.look_through(not v.through),
-        "view.focus": lambda: v.set_tool("focus"), "view.compare": ui.toggle_compare, "view.isolate": v.isolate,
+        "view.focus": lambda: v.set_tool("focus"), "view.compare": ui.toggle_compare, "view.isolate": lambda: v.isolate() if v.viewer.isolated or v.item[0] == "node" else ui.say(SL.tr("Elige antes el objeto que quieres ver solo")),
         "output.region": lambda: v.set_tool("region"), "output.region_off": lambda: v.set_region(None),
         "output.image": out("image"), "output.turntable": out("turntable"), "output.video": out("path"),
         "output.all": lambda: (v.output.update(kind="image"), v.render(all_shots=True)), "output.quality": quality,
