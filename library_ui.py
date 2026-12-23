@@ -2290,13 +2290,16 @@ class LibraryScreen(QWidget):
         e = self.cat.entity(self.board.ref) if self.board.ref else None
         self.titleChanged.emit(f"Library · {e['name']}" if e and self.page == "entities" else "Library")
 
-    def go(self, page: str) -> None:
+    def go(self, page: str, refresh: bool = True) -> None:
+        """Cambia de página. `refresh=False` = solo la enseña (quien llama la rellena: `show_entity`)."""
         self.page = page
         self.seg.setExclusive(page != "models")
         for k, b in self.nav_btn.items():
             b.setChecked(k == page)
         self.seg.setExclusive(True)
         self.center.setCurrentIndex([k for k, _, _ in PAGES].index(page))
+        if not refresh:
+            return
         if page == "entities":
             self.tree.fill(self.board.ref)
             self.panel.set_context(self.board.ref)
@@ -2308,9 +2311,11 @@ class LibraryScreen(QWidget):
         self._title()
 
     def show_entity(self, ref: str, area: str | None = None) -> None:
-        self.go("entities")
-        self.board.set_entity(ref, area)
-        self.tree.fill(ref)
+        self.go("entities", refresh=False)       # sin rehacer antes la entidad que había
+        with self.cat.memo():
+            self.board.set_entity(ref, area)
+            self.tree.fill(ref)
+        self.refresh_stats()
         self._title()
 
     def refresh_entities(self, select: str | None = None) -> None:

@@ -164,6 +164,7 @@ class Catalog:
             if hasattr(ad, "catalog"):
                 ad.catalog = self             # los de los módulos miran qué ya está indexado (`library.modules`)
         self._lock = threading.RLock()
+        self._memo: dict | None = None        # `memo()`: lo calculado mientras se pinta una pantalla
         self._depth = 0                       # transacciones anidadas: solo la de fuera abre y cierra
         self.db = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -195,6 +196,8 @@ class Catalog:
         class _T:
             def __enter__(self):
                 cat._lock.acquire()
+                if cat._memo is not None:         # cualquier escritura invalida lo recordado
+                    cat._memo.clear()
                 cat._depth += 1
                 if cat._depth == 1:
                     try:
@@ -875,9 +878,37 @@ class Catalog:
         pre = norm_path(folder).rstrip("\\/") + os.sep
         return {r["id"] for r in self._q("select id from asset where substr(npath, 1, ?) = ?", (len(pre), pre))}
 
+    def memo(self):
+        """`with cat.memo():` = mientras dura, `assets_of` recuerda lo calculado (abrir una entidad lo pide 3 veces
+        con 9 000 fotos). Se borra con cualquier escritura de este catálogo y al salir. Solo en el hilo que lo abre."""
+        cat = self
+
+        class _M:
+            def __enter__(self):
+                self.outer = cat._memo is not None
+                if not self.outer:
+                    cat._memo = {}
+                return cat
+
+            def __exit__(self, *_exc):
+                if not self.outer:
+                    cat._memo = None
+                return False
+        return _M()
+
     def assets_of(self, ref: str, deep: bool = True, predicates=None, include_suggested: bool = False) -> set[str]:
         """Ids de los activos de algo: relacionados con la entidad (o con lo que contiene, si `deep`) por cualquier
         predicado de activo, más los de las carpetas de las entidades con `data["folder"]`."""
+        memo = self._memo
+        if memo is not None:
+            k = ("assets_of", ref, deep, tuple(predicates or ()), include_suggested)
+            if k not in memo:
+                self._memo = None
+                try:
+                    memo[k] = self.assets_of(ref, deep, predicates, include_suggested)
+                finally:
+                    self._memo = memo
+            return set(memo[k])
         states = ("confirmed", "suggested") if include_suggested else ("confirmed",)
         refs = self.closure(ref, include_suggested=include_suggested) if deep else [ref]
         out: set[str] = set()
@@ -940,6 +971,11 @@ class Catalog:
         raw = self._q(sql, args)
         if ids is not None:                       # antes de decodificar: de 18 000 filas solo las de la entidad
             raw = [r for r in raw if r["id"] in ids]
+        key = {"name": lambda r: norm(r["name"]), "added": lambda r: -r["added"],
+               "modified": lambda r: -r["modified"]}.get(sort, lambda r: -r["created"])
+        if limit and not (tags or publishable or client_selected):
+            raw = sorted(raw, key=key)[:limit]     # ordenar las filas tal cual y decodificar solo las que salen
+            return [self._row(r) for r in raw]
         rows = [self._row(r) for r in raw]
         if tags:
             rows = [r for r in rows if all(t in r["tags"] for t in tags)]
@@ -947,8 +983,6 @@ class Catalog:
             rows = [r for r in rows if not self.privacy(r["id"])["blocked"]]
         if client_selected:
             rows = [r for r in rows if is_client_selected(r)]
-        key = {"name": lambda r: norm(r["name"]), "added": lambda r: -r["added"],
-               "modified": lambda r: -r["modified"]}.get(sort, lambda r: -r["created"])
         rows.sort(key=key)
         return rows[:limit] if limit else rows
 

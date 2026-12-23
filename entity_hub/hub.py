@@ -429,12 +429,13 @@ class Hub:
                 "responsible": managers, "brands": rel(["brand"]), "projects": rel(["project", "campaign"]),
                 "products": rel(["product"]), "collections": rel(["collection"]), "asset_total": len(rows),
                 "areas": counts, "workspaces": dict(sorted(ws.items(), key=lambda kv: -kv[1])),
-                "activity": self.activity(ref, limit=12), "members": cfg["members"],
+                "activity": self.activity(ref, limit=12, rows=rows), "members": cfg["members"],
                 "collaboration": {"portal": bool(portal.get("enabled")), "members": len(cfg["members"]),
                                   "pending": len(self.pending_reviews(ref)),
                                   "expired": bool(portal.get("expires") and portal["expires"] < time.time())}}
 
-    def activity(self, ref: str, limit: int = 100, since: float | None = None) -> list[dict]:
+    def activity(self, ref: str, limit: int = 100, since: float | None = None,
+                 rows: list[dict] | None = None) -> list[dict]:
         """Actividad junta: activos nuevos y cambiados, cambios de tipo/estado, relaciones, entidades, proyectos,
         revisiones, miembros, permisos y portal. La más reciente primero."""
         out = []
@@ -442,7 +443,7 @@ class Hub:
             for h in self.cat.history(r):
                 out.append({"at": h["at"], "kind": "entity." + h["action"], "ref": r, "detail": h["detail"],
                             "by": h["by"]})
-        rows = self.cat.light(self.cat.assets_of(ref))
+        rows = self.cat.light(self.cat.assets_of(ref)) if rows is None else rows   # `rows` = las de `overview`
         trails = self.cat.trails([a["id"] for a in rows])      # una consulta por 900, no una por archivo
         for a in rows:
             out.append({"at": a["added"], "kind": "asset.new", "ref": a["ref"], "detail": a["name"], "by": ""})

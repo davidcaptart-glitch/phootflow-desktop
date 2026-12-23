@@ -84,6 +84,19 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(a["type"], "photo.jpeg")
         self.assertEqual(a["perms"]["visibility"], "private")
 
+    def test_memo_se_borra_al_escribir(self):
+        a = self.cat.add_asset(self.f("s", "a.jpg"))
+        b = self.cat.add_asset(self.f("s", "b.jpg"))
+        e = self.cat.create_entity("client", "Ana")["ref"]
+        self.cat.relate(a["ref"], "belongs_to", e)
+        with self.cat.memo():
+            self.assertEqual(self.cat.assets_of(e), {a["id"]})
+            self.cat.relate(b["ref"], "belongs_to", e)                 # una escritura en medio
+            self.assertEqual(self.cat.assets_of(e), {a["id"], b["id"]})
+            self.cat.assets_of(e).clear()                              # lo devuelto es una copia
+            self.assertEqual(len(self.cat.assets_of(e)), 2)
+        self.assertIsNone(self.cat._memo)
+
     def test_reindex_keeps_user_changes(self):
         p = self.f("logos", "club.svg")
         a = self.cat.add_asset(p)
