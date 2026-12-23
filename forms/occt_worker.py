@@ -33,12 +33,13 @@ def main() -> int:
         from forms import occt_assembly as A
         from forms import occt_import as I
         from forms import occt_ops as O
+        from forms import occt_sheet as H
     except Exception as e:                             # noqa: BLE001 - falta una DLL, bloqueado…
         say(event="ready_failed", message=f"{type(e).__name__}: {e}")
         return 1
     say(event="ready", engine="occt", version=O.version(), pid=os.getpid(),
         load_ms=round((time.perf_counter() - t) * 1000))
-    ops = {**O.OPS, **I.OPS, **A.OPS}
+    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS}
     if a.test:
         ops.update({**O.TEST_OPS, **I.TEST_OPS})
     for line in sys.stdin:
