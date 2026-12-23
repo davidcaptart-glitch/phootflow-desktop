@@ -74,6 +74,7 @@ INVENTORY = {
     "collab_portal_ui.py::run": "como collab_portal_ui.py::publish",
     "collab_reviews_ui.py::export_pdf": REPORT,
     "dtf/cut_ui.py::export_cut": SPACE + " (DTF)",
+    "dtf/preflight_ui.py::export_report": SPACE + " (DTF)",
     "dtf/prep_ui.py::export_png": SPACE + " (DTF)",
     "dtf/white_ui.py::export_mask": SPACE + " (DTF)",
     "edits.py::convert_to_vector": OWN + " (una capa nueva en Edits)",

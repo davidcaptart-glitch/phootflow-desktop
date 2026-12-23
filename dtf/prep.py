@@ -544,7 +544,8 @@ def issues(design: dict, rec: dict, res: Result | None, link: str = "ok", profil
         add(PC.ERROR, "empty", "La imagen preparada está vacía (todo transparente).", "No se imprimiría nada.",
             "Revisa «Quitar fondo» y «Transparencias».")
         return out
-    if not st["has_alpha"]:
+    cleared = any(s.get("type") == "remove_bg" and s.get("on", True) for s in design.get("steps") or [])
+    if not st["has_alpha"] and not cleared:          # un rectángulo sin fondo y recortado también es opaco
         add(PC.WARNING, "opaque", "Sin transparencia: se imprimirá el rectángulo entero, con su fondo.",
             "En DTF el fondo también lleva tinta y blanco.", "Añade «Quitar fondo» si el fondo no es parte del diseño.")
     elif st["semi_of_visible"] > 0.005:

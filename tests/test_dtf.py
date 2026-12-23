@@ -366,9 +366,10 @@ class TestView(ViewCase):
         from workspaces import registry as R
         v = self.v
         self.assertIsInstance(v.frame, VK.WorkspaceFrame)
-        self.assertEqual(v.frame.keys()[:7], ["panel", "job", "designs", "prep", "white", "gang_sheet", "cut"])
+        self.assertEqual(v.frame.keys()[:8], ["panel", "job", "designs", "prep", "white", "gang_sheet", "cut",
+                                                "preflight"])
         planned = [w for w, _, st in R.get("dtf").workflows if st == "planned"]
-        self.assertEqual(v.frame.keys()[7:], planned)                    # las pendientes, del catálogo
+        self.assertEqual(v.frame.keys()[8:], planned)                    # las pendientes, del catálogo
         self.assertTrue(all(v.frame.is_locked(k) for k in planned))
         self.assertEqual(v.frame.current(), "panel")
         self.assertIsInstance(v.prep, VK.Page)
@@ -384,7 +385,8 @@ class TestView(ViewCase):
         Lo que se pinta en la vista previa (cuadros, color de prenda, pincel) es contenido y va en RGB."""
         import re
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for rel in ("dtf/view.py", "dtf/prep_ui.py", "dtf/white_ui.py", "dtf/profile_ui.py", "dtf/cut_ui.py"):
+        for rel in ("dtf/view.py", "dtf/prep_ui.py", "dtf/white_ui.py", "dtf/profile_ui.py", "dtf/cut_ui.py",
+                    "dtf/preflight_ui.py"):
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 src = fh.read()
             self.assertNotIn("setStyleSheet", src, rel)

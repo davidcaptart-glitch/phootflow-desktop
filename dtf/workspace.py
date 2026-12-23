@@ -25,7 +25,7 @@ DTF = register(Workspace(
                ("white_ink", "Máscara de tinta blanca", "development"),
                ("gang_sheet", "Planchas", "development"),
                ("cut", "Corte", "development"),
-               ("preflight", "Preflight DTF", "planned"),
+               ("preflight", "Preflight", "development"),
                ("export", "Exportar para el RIP", "planned")),
     integrations=(("flow_assets", "Diseños por referencia en la biblioteca", "development"),
                   ("production", "Perfiles de producción", "development"),

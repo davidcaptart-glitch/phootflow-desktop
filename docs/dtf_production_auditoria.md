@@ -386,6 +386,18 @@ copiar/pegar entre planchas y exportar la plancha (fase 7). Siguiente: fase 5, c
 Por verificar con una máquina real: que la plotter lea estos archivos y las marcas de registro (no se ponen: cada máquina
 usa las suyas).
 
+### Fase 6 hecha (23/12/2026): preflight
+
+- `dtf/preflight.py` (sin Qt): junta lo que ya revisa cada parte (preparación, blanco, corte y planchas) y añade lo del
+  trabajo (sin diseños o planchas, copias que faltan o sobran, espejos que se anulan, quién hace el espejo, lo que el taller
+  no ha dicho, perfil sin comprobar) y lo de la plancha contra el perfil (más ancha que el film, más larga o con más
+  píxeles de lo que admite, margen y separación por debajo de lo pedido). Mismo formato de incidencia: qué, dónde, por qué
+  y cómo arreglarlo, más `go` = la página donde se arregla. **Nunca cambia nada.** Un diseño que no está en ninguna
+  plancha solo avisa.
+- El informe queda en `doc["preflight"]` con la huella de lo revisado (`signature`: diseños, archivos en disco, planchas,
+  ajustes y perfil): si algo cambia, dice que hay que volver a revisar. No es un paso que deshacer.
+- Página «Preflight»: en un hilo, con progreso y Cancelar; «Ir a…» lleva al diseño o la plancha; informe en texto.
+
 ### Texto original de las decisiones pendientes
 
 1. **Orden**: ¿DTF adelanta al piloto SIGNAGE y a TATTOO (y hace él la extracción H5a del motor de producción)?

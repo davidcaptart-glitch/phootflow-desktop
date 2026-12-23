@@ -9,6 +9,7 @@ Fases 1 a 4 (docs/dtf_production_auditoria.md §13): lo que existe de verdad.
 - Tinta blanca (fase 3, dtf/white_ui.py): máscara del trabajo o del diseño, semitono, choke, retoques y vistas.
 - Planchas (fase 4, dtf/sheet_ui.py): film en mm, colocación automática rectangular y edición a mano.
 - Valores de DTF del taller (fase 5, dtf/profile_ui.py) y Corte (fase 5, dtf/cut_ui.py).
+- Preflight (fase 6, dtf/preflight_ui.py): qué revisar, dónde, por qué y cómo se arregla.
 Las secciones de las fases siguientes (planchas, tinta blanca, preflight, exportar) se ven en la navegación,
 pero no se pueden pulsar hasta que existan.
 """
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 
 import dtf.cut_ui as DCU
 import dtf.model as DM
+import dtf.preflight_ui as DFP
 import dtf.prep_ui as DPU
 import dtf.profile as DPF
 import dtf.profile_ui as DFU
@@ -44,7 +46,8 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
              "missing": "No se encuentra el archivo (se movió o se borró)."}
 # (icono, texto, existe ya): el orden de la especificación (§17)
 SECTION_KEYS = {"dashboard": "panel", "panel": "panel", "job": "job", "designs": "designs", "prep": "prep",
-                "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet", "cut": "cut"}
+                "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet", "cut": "cut",
+                "preflight": "preflight"}
 
 
 def _label(text: str, kind: str = "") -> QLabel:
@@ -98,6 +101,7 @@ class DtfView(QWidget):
         self.white = self.frame.add_page("white", "Tinta blanca", "mask", DWU.WhitePage(self))
         self.sheets = self.frame.add_page("gang_sheet", "Planchas", "layers", DSU.SheetPage(self))
         self.cut = self.frame.add_page("cut", "Corte", "vector", DCU.CutPage(self))
+        self.preflight = self.frame.add_page("preflight", "Preflight", "check", DFP.PreflightPage(self))
         self.frame.add_planned()          # lo que quede por hacer, del catálogo
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
@@ -358,6 +362,8 @@ class DtfView(QWidget):
             self.sheets.refresh()
         elif key == "cut":
             self.cut.refresh()
+        elif key == "preflight":
+            self.preflight.refresh()
 
     def show_section(self, key: str) -> None:
         self.frame.go(SECTION_KEYS.get(key, "panel"))
@@ -371,6 +377,7 @@ class DtfView(QWidget):
 
     # ------------------------------------------------------------------ trabajos
     def _set_doc(self, doc: dict | None) -> None:
+        self.preflight.job_changed()
         self.doc = doc
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
@@ -500,6 +507,28 @@ class DtfView(QWidget):
             self.save_timer.start()
         self._refresh_actions()
 
+    def note_record(self) -> None:
+        """Guarda con el trabajo algo que no es una decisión (el informe del preflight, lo exportado): sin paso que
+        deshacer."""
+        if self.doc is not None and self.hist is not None:
+            self.hist.cur = FH._dump(self.doc)
+            if self.hist.dirty():
+                self.saved_lbl.setText("Cambios sin guardar…")
+                self.save_timer.start()
+
+    def go_to_issue(self, i: dict) -> None:
+        """Lleva a la página donde se arregla una incidencia, con su diseño o su plancha a la vista."""
+        key, did, sid = i.get("go") or "job", i.get("design"), i.get("sheet")
+        if did and DM.design(self.doc, did):
+            self.prep.did = self.white.did = self.cut.did = did
+            if key == "designs":
+                self._refresh_designs(select=did)
+        if sid and DM.sheet(self.doc, sid):
+            self.sheets.sid = sid
+            self.sheets._keep = list(i.get("items") or []) or None
+            self.cut.did = sid if not did else did
+        self.show_section(key)
+
     def undo(self) -> None:
         self._swap(self.hist.undo() if self.hist else None)
 
@@ -509,8 +538,10 @@ class DtfView(QWidget):
     def _swap(self, doc: dict | None) -> None:
         if doc is None:
             return
+        kept = {k: self.doc[k] for k in ("preflight", "exports")}    # lo que ya pasó no se deshace
         self.doc.clear()
-        self.doc.update(DM.normalize(doc))
+        self.doc.update(DM.normalize(doc), **kept)
+        self.hist.cur = FH._dump(self.doc)
         self.save_timer.start()
         self._refresh_all()
 
@@ -527,6 +558,7 @@ class DtfView(QWidget):
             self.saved_lbl.setText(f"No se pudo guardar: {e}")
 
     def shutdown(self) -> None:
+        self.preflight.job_changed()
         self.save_now()
 
     def release_view(self, env: str, view) -> None:  # DTF aún no pide vistas prestadas al Shell
@@ -777,6 +809,8 @@ class DtfView(QWidget):
                 self.sheets.refresh()
             elif self.pages.currentWidget() is self.cut:
                 self.cut.refresh()
+            elif self.pages.currentWidget() is self.preflight:
+                self.preflight.refresh()
         finally:
             self._loading = False
 
