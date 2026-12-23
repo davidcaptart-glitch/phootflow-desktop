@@ -30,13 +30,15 @@ def _gl(f, a: float, b: float) -> float:
     return h * sum(w * f(m + h * x) for x, w in _GL)
 
 
-def _integrate(f, a: float, b: float, rel: float = 1e-12, depth: int = 0) -> float:
+def _integrate(f, a: float, b: float, rel: float = 1e-12, depth: int = 0, floor: float = 0.0) -> float:
+    """`floor` = error absoluto que ya vale: sin él, una integral que da casi cero no llega nunca a su error relativo y se parte
+    sin fin. Quien integra algo que cambia de signo tiene que darlo."""
     whole = _gl(f, a, b)
     m = (a + b) / 2
     left, right = _gl(f, a, m), _gl(f, m, b)
-    if depth > 40 or abs(left + right - whole) <= rel * max(abs(whole), 1e-300):
+    if depth > 40 or abs(left + right - whole) <= max(rel * abs(whole), floor, 1e-300):
         return left + right
-    return _integrate(f, a, m, rel, depth + 1) + _integrate(f, m, b, rel, depth + 1)
+    return _integrate(f, a, m, rel, depth + 1, floor) + _integrate(f, m, b, rel, depth + 1, floor)
 
 
 class Curve:

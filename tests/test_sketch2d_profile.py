@@ -161,3 +161,31 @@ class ArcRuleTest(unittest.TestCase):
         self.assertAlmostEqual(GE.curve(sk, M.get(sk, arc)).r, 10, places=12)
         M.move_point(sk, b, -10, 0)
         self.assertTrue(PF.profiles(sk).ok)
+
+    def test_area_of_a_curve_that_adds_almost_nothing(self):
+        """Una curva que va hacia el origen de las cuentas no suma área: la integral no puede buscar un error relativo a cero."""
+        from sketch2d import geom as GE
+        calls = [0]
+
+        class Count(GE.BSpline):
+            def point(self, t):
+                calls[0] += 1
+                return super().point(t)
+        for poles in ([(100, 100), (110, 110), (125, 125), (140, 140)], [(120, 80), (123, 81), (126, 79), (129, 80)],
+                      [(0.1, 0.3), (0.2, 0.6), (0.3, 0.9), (0.7, 2.1)]):
+            for o in ((0.0, 0.0), poles[0], (124.5, 80.0)):
+                calls[0] = 0
+                cv = Count(3, poles, [0, 0, 0, 0, 1, 1, 1, 1])
+                got = PF._area_term(cv, o)
+                self.assertLess(calls[0], 1000)
+                p = [(x - o[0], y - o[1]) for x, y in poles]           # exacta para una Bézier cúbica
+                c = {(0, 1): 6, (0, 2): 3, (0, 3): 1, (1, 2): 3, (1, 3): 3, (2, 3): 6}
+                want = sum(k * (p[i][0] * p[j][1] - p[j][0] * p[i][1]) for (i, j), k in c.items()) / 20
+                self.assertAlmostEqual(got, want, places=9)
+
+    def test_self_crossing_is_still_found(self):
+        from sketch2d import geom as GE
+        from sketch2d import intersect as IX
+        k = [0, 0, 0, 0, 1, 1, 1, 1]
+        self.assertEqual(len(IX.self_intersect(GE.BSpline(3, [(0, 0), (30, 20), (-20, 20), (10, 0)], k))), 1)
+        self.assertEqual(IX.self_intersect(GE.BSpline(3, [(0, 0), (3, 5), (7, 5), (10, 0)], k)), [])

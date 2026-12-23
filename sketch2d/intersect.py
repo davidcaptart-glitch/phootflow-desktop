@@ -123,6 +123,23 @@ def _overlap(s, r, pad):
                 or max(p0[1], p1[1]) + pad < min(q0[1], q1[1]) or max(q0[1], q1[1]) + pad < min(p0[1], p1[1]))
 
 
+def _near(segs, others):
+    """Los tramos que tocan la caja de los otros: los demás no pueden cruzarse. El margen es el más grande de `numeric`."""
+    if not segs or not others:
+        return []
+    pad = 0.25 * max(math.hypot(s[3][0] - s[2][0], s[3][1] - s[2][1]) for g in (segs, others) for s in g) + tol.LINEAR
+    xs, ys = ([p[k] for s in others for p in s[2:]] for k in (0, 1))
+    box = (0, 0, (min(xs), min(ys)), (max(xs), max(ys)))
+    return [s for s in segs if _overlap(s, box, pad)]
+
+
+def _turning(cv: GE.BSpline) -> float:
+    """Lo que gira su polígono de control: la curva nunca gira más (pesos positivos)."""
+    P = [(x / w, y / w) for x, y, w in cv.H]
+    d = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(P, P[1:]) if math.dist(p, q) > 1e-12]
+    return sum(abs(math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])) for a, b in zip(d, d[1:]))
+
+
 def _clamp(cv, t):
     if cv.closed:
         span = cv.t1 - cv.t0
@@ -135,6 +152,7 @@ def numeric(a: GE.Curve, b: GE.Curve) -> list[Hit]:
     na = max(96, 24 * (len(a.breaks()) + 1))
     nb = max(96, 24 * (len(b.breaks()) + 1))
     sa, sb = _segments(a, na), _segments(b, nb)
+    sa, sb = _near(sa, sb), _near(sb, sa)
     out: list[Hit] = []
     for s in sa:
         pad = 0.25 * math.hypot(s[3][0] - s[2][0], s[3][1] - s[2][1]) + tol.LINEAR
@@ -198,6 +216,8 @@ def self_intersect(cv: GE.Curve) -> list[Hit]:
     B-spline cerrada) no es un cruce."""
     if not isinstance(cv, GE.BSpline):
         return []
+    if all(h[2] > 0 for h in cv.H) and _turning(cv) < math.pi - 1e-6:
+        return []                                            # sin dar media vuelta no se puede volver a pasar por el mismo sitio
     n = max(96, 24 * (len(cv.breaks()) + 1))
     segs = _segments(cv, n)
     out: list[Hit] = []

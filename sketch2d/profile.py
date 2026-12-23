@@ -98,7 +98,10 @@ def _area_term(cv: GE.Curve, o, ta=None, tb=None) -> float:
         dx, dy = cv.tangent(t)
         return (x - o[0]) * dy - (y - o[1]) * dx
     cuts = [ta] + [k for k in cv.breaks() if ta < k < tb] + [tb]
-    return 0.5 * sum(GE._integrate(f, a, b) for a, b in zip(cuts, cuts[1:]))
+    pts = [cv.point(ta + (tb - ta) * k / 32) for k in range(33)]
+    far = max(abs(v) for p in (*pts, o) for v in p)
+    floor = 1e-14 * far * sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))         # el redondeo de estas cuentas: por debajo no hay nada
+    return 0.5 * sum(GE._integrate(f, a, b, floor=floor) for a, b in zip(cuts, cuts[1:]))
 
 
 # ------------------------------------------------------------------ dentro / fuera
