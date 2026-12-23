@@ -1291,8 +1291,9 @@ class SelectionSection(QObject):
             lay.addWidget(VK.note("Todavía no has elegido ninguna. En «Por momentos» tienes lo que se propone.",
                                   "empty"))
         lay.addWidget(self._ask_card("Llevarla a una Galería",
-                                     "Para que la vean y digan cuáles quieren. El álbum llegará más adelante.",
-                                     [("Ir a Galería", lambda: self.v.show_section("gallery"))] if chosen else [],
+                                     "Para que la vean y digan cuáles quieren. El álbum se hace en «Álbum».",
+                                     [("Ir a Galería", lambda: self.v.show_section("gallery")),
+                                      ("Ir a Álbum", lambda: self.v.show_section("album"))] if chosen else [],
                                      "image", False))
         lay.addStretch(1)
         self._show(self.p_info)

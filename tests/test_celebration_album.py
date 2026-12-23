@@ -293,5 +293,149 @@ class TestImprenta(Base):
         self.assertEqual(CA.pdf_blocked(), "")                                         # …y el PDF del álbum sale igual
 
 
+class TestVista(Base):
+    def setUp(self):
+        super().setUp()
+        import celebration.view as V
+        self.v = V.CelebrationView(self.cfg)
+        self.msgs, self.asked, self.yes = [], [], True
+        self.v._info = self.msgs.append
+        self.v._ask = lambda t, *a: self.asked.append(t) or self.yes
+        self.s = self.v.album
+        self.s.sync = self.v.selection.sync = True
+        self.v.resize(1300, 800)
+        self.v._set_doc(self.doc)
+        self.doc = self.v.doc
+        self.v.show_section("album")
+
+    def tearDown(self):
+        self.v.shutdown()
+        self.v.deleteLater()
+        super().tearDown()
+
+    def now(self):
+        return next(k for k in self.s.screens if self.s.at(k))
+
+    def test_crear_y_volver(self):
+        s = self.s
+        self.assertEqual(self.now(), "create")
+        self.assertIn("14 fotos · 3 capítulos", s.sum.text())
+        self.assertIn("se recorta de media", s.loss.text())
+        s.set_size("20x20")
+        s.set_style("dense")
+        pages = int(s.sum.text().split(" · ")[2].split()[0])
+        s.create()
+        self.assertEqual((self.now(), len(s.a.d["pages"]), s.a.info["size"]), ("album", pages, "20x20"))
+        self.assertEqual(len(self.doc["albums"]), 1)
+        self.assertEqual(s.list.count(), 4)
+        self.assertFalse(s.c_warn.isVisibleTo(s.page))
+        s.set_size("")                                                              # otro tamaño: pregunta antes
+        self.yes = False
+        s.create()
+        self.assertEqual(s.a.info["size"], "20x20")
+        self.yes = True
+        s.create()
+        self.assertEqual((s.a.info["size"], len(self.asked)), ("250x250mm", 2))
+        s.undo()
+        self.assertEqual(s.a.info["size"], "20x20")
+
+    def test_sin_fotos(self):
+        CM.set_pick(self.doc, list(self.k.values()), None)
+        self.s.reload()
+        self.assertTrue(self.s.c_none.isVisibleTo(self.s.page))
+        self.assertFalse(self.s.c_sum.isVisibleTo(self.s.page))
+        self.s.create()
+        self.assertEqual(self.doc["albums"], [])
+
+    def test_pagina_y_apertura(self):
+        s = self.s
+        s.create()
+        i = next(i for i in range(len(s.a.d["pages"])) if len(s.a.forms(i)) > 1)
+        s.open_page(i)
+        self.assertEqual(self.now(), "page")
+        s.redo((s.a.form(i) + 1) % len(s.a.forms(i)))
+        self.assertTrue(s.a.back)
+        el = s.a.frames(i)[0]
+        s.pick(i, el["id"])
+        other = next(t.key for t in s.swap.tiles if t.key not in [s.a.key(e) for e in s.a.frames(i)])
+        s.replace(other)
+        self.assertIn(other, [s.a.key(e) for e in s.a.frames(i)])
+        s.go_chapter(self.m["cock"]["id"])
+        self.assertEqual(self.now(), "opener")
+        s.replace(self.k["cock2"])
+        s.e_title.setText("Aperitivo")
+        s.e_title.editingFinished.emit()
+        self.assertEqual((s.a.key(s.a.frames(s.op)[0]), s.a.index()[1]["name"]), (self.k["cock2"], "Aperitivo"))
+        s.spreads.grab()                                                            # se pinta sin fallos
+
+    def test_avisos(self):
+        s = self.s
+        s.create()
+        CM.set_pick(self.doc, [self.k["cer6"]], "in")
+        s.reload()
+        self.assertTrue(s.c_warn.isVisibleTo(s.page))
+        s.show("notes")
+        s.add_new(s.notes[0])
+        self.assertEqual((self.now(), s.notes), ("album", []))
+        self.assertIn(self.k["cer6"], s.a.used())
+
+    def test_retocada_en_flow(self):
+        s = self.s
+        s.create()
+        i = next(i for i in range(len(s.a.d["pages"])) if len(s.a.forms(i)) > 1)
+        d = FS.read(s.a.path)
+        next(e for e in d["pages"][i]["elements"] if e["type"] == "image")["x"] += 30
+        FS.save(self.cfg, d)
+        s.reload()
+        s.open_page(i)
+        s.redo(0)
+        self.assertTrue(s.a.touched(i) and s.c_touch.isVisibleTo(s.page))             # no la pisa sin preguntar
+        s._redo_anyway()
+        self.assertFalse(s.a.touched(i))
+
+    def test_pdf(self):
+        s = self.s
+        s.create()
+        s.open_pdf()
+        self.assertTrue(any(x["code"] == "dpi" for x in s.issues))                    # fotos de prueba, pequeñas
+        s.set_even(True)
+        self.assertEqual(s.prof.currentText(), "Mi imprenta")
+        n = s.a.missing_pages(s.profile())
+        self.assertEqual((len(s.a.d["pages"]) + n) % 2, 0)
+        out = os.path.join(self.dir, "a.pdf")
+        s._ask_path = lambda: out
+        self.yes = False
+        s.save_pdf()
+        self.assertFalse(os.path.exists(out))
+        self.yes = True
+        s.save_pdf()
+        self.assertTrue(os.path.getsize(out) > 5000)
+        self.assertIn("PDF guardado", self.msgs[-1])
+
+    def test_retocar_en_flow_con_su_motivo(self):
+        import derechos as D
+        import entitlements as EN
+        s, opened = self.s, []
+        s.create()
+
+        class Host:
+            ent = EN.Entitlements({D.env_grant(e): None for e in ("events", "studio", "edits")}, {})
+
+            def _entitlements(self):
+                return self.ent
+
+            def open_in(self, *a):
+                opened.append(a)
+        self.v.host = Host()
+        s.open_pdf()
+        self.assertFalse(s.b_flow.isEnabled())
+        self.assertIn("los haces igual desde aquí", s.fl_n.text())
+        self.assertTrue(s.b_save.isEnabled())
+        Host.ent = EN.Entitlements({D.env_grant(e): None for e in ("events", "studio", "edits", "flow")}, {})
+        s.show("pdf")
+        s.b_flow.click()
+        self.assertEqual(opened, [("flow", s.a.path, "ws:celebration", True)])
+
+
 if __name__ == "__main__":
     unittest.main()

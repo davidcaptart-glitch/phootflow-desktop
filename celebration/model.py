@@ -687,7 +687,7 @@ def days_left(doc: dict, today: dt.date | None = None) -> int | None:
 STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas"), ("consent", "Consentimientos"),
          ("photos", "Fotos"), ("selection", "Selección"), ("gallery", "Galería"), ("album", "Álbum"),
          ("delivery", "Entrega"))
-AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection", "gallery"}
+AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection", "gallery", "album"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -707,7 +707,8 @@ def pipeline(doc: dict) -> list[dict]:
               "consent": f"{len(pend)} pendiente(s)" if pend else ("" if people else "Sin personas"),
               "photos": f"{len(doc['sources'])} fuente(s)" if doc["sources"] else "Enlaza las sesiones de Events",
               "selection": (f"{sum(v == 'in' for v in doc['selection'].values())} elegida(s)"
-                            if done["selection"] else "Elige las fotos de cada momento"), "gallery": "Envía lo elegido" if done["selection"] and not doc["galleries"] else "", "album": "", "delivery": ""}
+                            if done["selection"] else "Elige las fotos de cada momento"), "gallery": "Envía lo elegido" if done["selection"] and not doc["galleries"] else "", 
+              "album": "Hazlo con lo elegido" if done["selection"] and not doc["albums"] else "", "delivery": ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

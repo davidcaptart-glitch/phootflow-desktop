@@ -412,7 +412,7 @@ class TestVista(Tmp):
         self.assertTrue(planned and all(v.frame.is_locked(k) for k in planned))
         self.assertEqual(v.frame.current(), "panel")
         self.assertEqual(v.name.objectName(), "wsTitle")
-        v.show_section("album")                      # bloqueada: se queda donde está
+        v.show_section("delivery")                      # bloqueada: se queda donde está
         self.assertEqual(v.frame.current(), "panel")
         v._set_doc(boda(self.cfg))
         v.show_section("timeline")
@@ -421,7 +421,7 @@ class TestVista(Tmp):
         steps = {v.steps_row.itemAt(i).widget().text(): v.steps_row.itemAt(i).widget()
                  for i in range(v.steps_row.count() - 1)}
         self.assertTrue(all(w.objectName() in ("step", "stepDone", "stepNext") for w in steps.values()))
-        self.assertFalse(steps["Álbum"].isEnabled())
+        self.assertFalse(steps["Entrega"].isEnabled())
         steps["Consentimientos"].click()
         self.assertEqual(v.frame.current(), "privacy")
 
@@ -840,7 +840,7 @@ class TestSeleccion(Curaduria):
     def test_activa_en_el_catalogo(self):
         self.assertIn("selection", self.v.frame.keys())
         self.assertNotIn("curation", self.v.frame.keys())                       # ya no es «Próximamente»
-        self.assertTrue(self.v.frame.is_locked("album") and not self.v.frame.is_locked("gallery"))
+        self.assertTrue(self.v.frame.is_locked("delivery") and not self.v.frame.is_locked("album"))
 
     def test_por_momentos(self):
         s, d, k = self.s, self.doc, self.k
