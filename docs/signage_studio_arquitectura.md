@@ -414,8 +414,15 @@ Las ventanas esperan la lámina de Diseño. Todo es sin Qt salvo lo que pinta `p
 - **Apta solo si** la precisión de la cara en la ficha de ahora es de producción y no hay errores. Si no: «PRUEBA_» en el nombre, marca en cada paño
   (`export_panels_pdf(mark=)`) y sin archivos de corte.
 
-Falta: convertir las medidas del usuario (`doc["measurements"]`) en una cara «medida». Hasta entonces, y mientras los incluidos sean genéricos, **ningún vehículo
-de los que trae PhootFlow puede salir como apto**: hace falta una ficha importada y medida. Los DXF no se han abierto en un programa de corte.
+- **Medir el vehículo** (`signage/survey.py`): `from_generic` o `from_photo` (foto de lado con escala) crean una ficha tuya, origen `measured`; las
+  medidas llevan quién y cuándo, y son de ajuste (`fit`) o de comprobación (`check=True`). `todo` = lo que falta, en frases, con las distancias que
+  conviene medir. Un panel es apto si las medidas cuadran con la tolerancia del taller (sin valor por defecto), fijan la forma, hay al menos una de
+  comprobación y alguien lo confirmó; se recalcula siempre y cualquier cambio lo anula. En una cara a medias solo se fabrica lo comprobado, y se
+  corta panel a panel; si hay diseño en lo no comprobado, sale como prueba. `sheet.adopt` pasa el proyecto a esa ficha: el arte sigue en su sitio en
+  mm, dice lo que ha quedado fuera y no toca lo aprobado. Escribir «measured» a mano en una ficha ya no vale: hacen falta las medidas.
+
+**Ningún vehículo de los que trae PhootFlow puede salir como apto** hasta medirlo. Solo se comprueban las esquinas de cada panel, no los bordes curvos entre
+ellas. Los DXF no se han abierto en un programa de corte. `doc["measurements"]` queda sin uso: las medidas son del vehículo, no del proyecto.
 
 ## Decisiones abiertas (de David)
 

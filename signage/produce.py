@@ -5,8 +5,8 @@
     state(cfg, doc, rec)                        # ok | modified | missing: si la lámina o el vehículo han cambiado desde entonces
 
 - **Todo sale de la lámina** de cada cara, en mm del vehículo y con lo vectorial en vector; nunca de la vista 3D ni de una textura.
-- **Una cara es apta** solo si sus medidas lo son (`catalog.production_ready` de la ficha de **ahora**, no de lo que guardó la lámina) y no queda ningún
-  error. Si no, sale como PRUEBA: el nombre del archivo empieza por «PRUEBA_», cada paño lo lleva impreso encima y **no hay archivos de corte**, porque
+- **Una cara es apta** solo si sus medidas lo son (`catalog.ready_panels` de la ficha de **ahora**, no de lo que guardó la lámina) y no queda ningún
+  error. En un vehículo medido por el usuario (`signage.survey`) solo cuentan los paneles comprobados: si hay diseño en otro, la cara no es apta. Si no, sale como PRUEBA: el nombre del archivo empieza por «PRUEBA_», cada paño lo lleva impreso encima y **no hay archivos de corte**, porque
   en ellos no se puede poner una marca que alguien vea.
 - Ancho del rollo, solape y material de más son los del proyecto o los del perfil del taller; si faltan, se dice y no se inventan.
 - El corte es el contorno de la cara y va por paño, a tamaño real. Cristales, zonas y juntas van aparte, como guía. El borde del paño cierra el contorno.
@@ -124,14 +124,35 @@ def inside(poly: list, x0: float, y0: float, x1: float, y1: float) -> list[list]
     return out
 
 
-def lines(v: dict, face: str, pn: dict) -> list[tuple[str, list, bool]]:
+def used_panels(d: dict, v: dict, face: str, bg: bool = False) -> list[str]:
+    """Los paneles rotulables donde cae algo de tinta (por la caja de cada elemento: puede contar uno de más, nunca uno de menos)."""
+    from signage import parametric as P
+    u0, _v0, _u1, v1 = SH._box(v, face)
+    boxes = [SH._el_box(e) for e in SH.art_elements(d) if not e.get("hidden")]
+    out = []
+    for k, p in v["panels"].items():
+        if p.get("face") == face and p.get("printable", True):
+            poly = [(u - u0, v1 - w) for u, w in p["poly_mm"]]
+            if bg or any((q := P.clip_rect(poly, *r)) and abs(P.area(q)) > SH.HIT_MIN_MM2 for r in boxes):
+                out.append(k)
+    return out
+
+
+def cut_shapes(v: dict, face: str, used: list[str]) -> list:
+    """Lo que se corta: el contorno de la cara si está comprobada entera; si no, uno por uno los paneles con diseño (ya comprobados)."""
+    if C.production_ready(C.face_precision(v, face)):
+        return [v["faces"][face]["outline_mm"]]
+    return [v["panels"][p]["poly_mm"] for p in used]
+
+
+def lines(v: dict, face: str, pn: dict, shapes: list | None = None) -> list[tuple[str, list, bool]]:
     """Las líneas de un paño en mm desde su esquina de arriba a la izquierda: [("cut" | "guide", [polígonos], cerrado)]."""
     u0, _v0, _u1, v1 = SH._box(v, face)
     r = pn["x"], pn["y"], pn["x"] + pn["w"], pn["y"] + pn["h"]
 
     def put(poly) -> list[list]:
         return [[(x - r[0], y - r[1]) for x, y in q] for q in inside([(u - u0, v1 - w) for u, w in poly], *r)]
-    out = [("cut", put(v["faces"][face]["outline_mm"]), True)]
+    out = [("cut", [q for s in shapes or [v["faces"][face]["outline_mm"]] for q in put(s)], True)]
     out.append(("guide", [q for z in v.get("zones") or [] if z.get("face") == face and z.get("poly_mm") for q in put(z["poly_mm"])], True))
     return [x for x in out if x[1]]
 
@@ -163,8 +184,19 @@ def _issues(d: dict, v: dict, face: str, plan: dict, st: dict, page: dict, profi
     from signage import parametric as P
     out: list[dict] = []
     add = lambda level, code, msg, el=None: out.append(PR._issue(level, code, msg, 0, el))  # noqa: E731
-    level = C.face_precision(v, face)
-    if not C.production_ready(level):
+    level, good = C.face_precision(v, face), C.ready_panels(v, face)
+    used = used_panels(d, v, face, page["pages"][0]["bg"].upper() != "#FFFFFF")
+    if v.get("survey"):
+        from signage import survey as SV
+        bad = [v["panels"][k]["name"] for k in used if k not in good]
+        if bad or not used:
+            add(PR.ERROR, "unverified_geometry", (f"Hay diseño en partes sin comprobar: {', '.join(bad)}. " if bad else "Aquí no hay ningún panel comprobado. ")
+                + "Solo puede salir como prueba hasta que acabes de medirlas.")
+        elif pairs := SV.joined(v, face, used):
+            add(PR.ERROR, "unverified_joint", "Falta medir cómo están entre sí los paneles con diseño: " + ", ".join(f"{a}–{b}" for a, b in pairs) + ".")
+        elif len(good) < len([1 for p in v["panels"].values() if p.get("face") == face and p.get("printable", True)]):
+            add(PR.INFO, "partial", "Solo está comprobada una parte de la cara: se corta cada panel comprobado por separado, no el contorno entero.")
+    elif not C.production_ready(level):
         add(PR.ERROR, "unverified_geometry", f"Medidas de esta cara: {C.precision_label(level).lower()}. Solo puede salir como prueba: mide el vehículo o usa una plantilla comprobada.")
     if SH.is_stale(d, v):
         add(PR.ERROR, "stale_sheet", "La lámina se hizo con otra versión del vehículo: rehaz la plantilla y revísala.")
@@ -213,7 +245,7 @@ def _issues(d: dict, v: dict, face: str, plan: dict, st: dict, page: dict, profi
 def _sig(d: dict, v: dict, face: str, st: dict, profile: dict) -> str:
     from render3d import link as L
     art = SH.art_elements(d)
-    return L._sig(v["sha256"], C.face_precision(v, face), d["w"], d["h"], d.get("bg"), art, st, profile, L._files(L._images(art)))
+    return L._sig(v["sha256"], C.face_precision(v, face), sorted(C.ready_panels(v, face)), d["w"], d["h"], d.get("bg"), art, st, profile, L._files(L._images(art)))
 
 
 def _vehicle(cfg: str, doc: dict) -> dict:
@@ -245,7 +277,7 @@ def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache
             got.issues.insert(0, PR._issue(PR.ERROR, "vehicle_changed", ref, 0))
         if not variant.get("approved"):
             got.issues.append(PR._issue(PR.WARNING, "not_approved", "Esta variante aún no está aprobada.", 0))
-        got.ready = C.production_ready(C.face_precision(v, f)) and not got.errors
+        got.ready = bool(C.ready_panels(v, f)) and not got.errors
         out[f] = got
     return v, sheets, out
 
@@ -280,7 +312,7 @@ def report(doc: dict, variant: dict, v: dict, got: dict[str, Face], st: dict, pr
                 out.append("   Cada paño va encima del anterior: el anterior no lleva tinta en la franja que queda tapada.")
         out += [f"   [{ {PR.ERROR: 'Error', PR.WARNING: 'Aviso', PR.INFO: 'Nota'}[i['level']] }] {i['message']}" for i in f.issues]
         out += [f"   {x}" for x in files.get(f.face, [])] + [""]
-    out.append("El corte es el contorno exacto de la cara, sin el material de más. Los archivos de corte (DXF, en mm) van a tamaño real y traen cristales y zonas como guía, sin cortar.")
+    out.append("El corte es el contorno exacto de lo comprobado, sin el material de más. Los archivos de corte (DXF, en mm) van a tamaño real y traen cristales y zonas como guía, sin cortar.")
     return "\n".join(out) + "\n"
 
 
@@ -320,7 +352,7 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
                 raise ValueError(f"{x.name}: " + "; ".join(rep["errors"]))
             for p in x.plan["panels"] if x.ready else ():
                 files[f].append(f"{stem}_corte_{p['n']}de{x.plan['count']}.dxf")
-                PR.write_tech_dxf(lines(v, f, p), p["w"], p["h"], os.path.join(tmp, files[f][-1]), profile)
+                PR.write_tech_dxf(lines(v, f, p, cut_shapes(v, f, used_panels(sheets[f], v, f))), p["w"], p["h"], os.path.join(tmp, files[f][-1]), profile)
         with open(os.path.join(tmp, "informe.txt"), "w", encoding="utf-8") as h:
             h.write(report(doc, variant, v, got, settings(doc, profile), profile, files))
         with open(os.path.join(tmp, "informe.json"), "w", encoding="utf-8") as h:

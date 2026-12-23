@@ -130,8 +130,7 @@ class Catalogo(Tmp):
                                                                                      "right": "measured"}}))
         self.assertIsNone(v["maker"])
         self.assertEqual(v["precision"]["vehicle"], "illustrative")
-        self.assertEqual(v["precision"]["faces"], {"right": "measured"})
-        self.assertEqual(C.face_precision(v, "right"), "measured")
+        self.assertEqual(C.face_precision(v, "right"), "illustrative")          # «medida» sin las medidas no vale
         self.assertEqual(C.face_precision(v, "left"), "illustrative")
 
     def test_rechaza_lo_que_no_identifica(self):

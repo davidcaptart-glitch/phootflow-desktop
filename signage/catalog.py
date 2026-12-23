@@ -49,7 +49,7 @@ CATEGORIES = {
 }
 
 ORIGINS = {"parametric": "Genérico paramétrico", "imported": "Modelo importado",
-           "oem": "Específico de fabricante y versión"}
+           "oem": "Específico de fabricante y versión", "measured": "Medido por ti"}
 
 # nivel → (nombre, ¿permite archivos listos para producción?)
 PRECISION = {
@@ -152,6 +152,14 @@ def normalize(raw: dict) -> dict:
         if isinstance(v.get("license"), dict) else {"name": "", "author": "", "source": ""},
         "notes": _str(v.get("notes"), 2000),
     }
+    # «medida» se demuestra con las medidas, no se escribe: sin ellas, orientativa (`signage.survey`)
+    from signage import survey as SV
+    out["precision"]["faces"] = {f: "illustrative" if p == "measured" else p for f, p in out["precision"]["faces"].items()}
+    if out["precision"]["vehicle"] == "measured":
+        out["precision"]["vehicle"] = "illustrative"
+    if origin == "measured":
+        out["survey"] = SV.normalize(v.get("survey")) or SV._new("", {})
+        SV._refresh(out)
     # un genérico no se presenta como un modelo comercial: ni fabricante ni precisión de fabricante
     if out["origin"] == "parametric":
         out["maker"] = None
@@ -184,7 +192,7 @@ def problems(v: dict) -> list[str]:
         out.append("Un modelo de fabricante necesita el fabricante.")
     if v["origin"] == "oem" and not v["license"]["source"]:
         out.append("Un modelo de fabricante necesita la fuente de sus datos y el permiso para usarlos.")
-    if v["origin"] != "parametric" and not v["geometry"]:
+    if v["origin"] not in ("parametric", "measured") and not v["geometry"]:
         out.append("Falta la geometría (modelo .glb u .obj).")
     known = [k for k, x in v["dims_mm"].items() if x]
     if known and not v["dims_source"] and v["origin"] != "parametric":
@@ -218,6 +226,16 @@ def face_precision(v: dict, face: str) -> str:
     return v["precision"]["faces"].get(face, v["precision"]["vehicle"])
 
 
+def ready_panels(v: dict, face: str) -> set[str]:
+    """Los paneles rotulables de una cara de los que se puede fabricar: en una medida por el usuario, solo los comprobados."""
+    if v.get("survey"):
+        from signage import survey as SV
+        return SV.ready(v, face)
+    if not production_ready(face_precision(v, face)):
+        return set()
+    return {k for k, p in v["panels"].items() if p.get("face") == face and p.get("printable", True)}
+
+
 def fingerprint(v: dict, folder: str | None = None) -> str:
     """Huella de la geometría: sha256 del archivo de geometría o, en los paramétricos, de sus parámetros."""
     if v.get("geometry") and folder and os.path.isfile(os.path.join(folder, v["geometry"])):
@@ -226,6 +244,11 @@ def fingerprint(v: dict, folder: str | None = None) -> str:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
         return h.hexdigest()
+    if v.get("origin") == "measured":                      # la forma, venga de donde venga
+        rnd = lambda q: [[round(float(x), 2), round(float(y), 2)] for x, y in q or []]  # noqa: E731
+        what = [{k: rnd(f.get("outline_mm")) for k, f in v["faces"].items()}, {k: [p.get("face"), p.get("printable", True), rnd(p.get("poly_mm"))] for k, p in v["panels"].items()},
+                [[z["id"], z.get("face"), z.get("kind"), rnd(z.get("poly_mm"))] for z in v["zones"]], [[g["face"], rnd(g.get("line_mm"))] for g in v["gaps"]]]
+        return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()
     gen = P.generator_version((v.get("params") or {}).get("template", "")) if v.get("origin") == "parametric" else None
     return hashlib.sha256(json.dumps({"params": v.get("params", {}), "dims": v.get("dims_mm", {}), "generator": gen},
                                      sort_keys=True).encode()).hexdigest()

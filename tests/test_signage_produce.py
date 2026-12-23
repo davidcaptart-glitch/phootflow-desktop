@@ -1,5 +1,4 @@
 """SIGNAGE: producción desde la lámina (signage.produce)."""
-import json
 import os
 import re
 import threading
@@ -14,6 +13,8 @@ from signage import catalog as C
 from signage import parametric as P
 from signage import produce as PD
 from signage import sheet as SH
+from signage import survey as SV
+from tests.test_signage_survey import measure
 from tests.test_signage_vehicle3d import Base
 
 FONTS = {"arial"}
@@ -46,28 +47,26 @@ class Produccion(Base):
         super().setUp()
         self.pro = {**PR.generic_profile(), "id": "taller", "name": "Mi taller"}
         self.p["production"]["tiling"].update(roll_mm=1370.0, overlap_mm=20.0, excess_mm=10.0, direction="v")
-        self.var["approved"] = 1.0
         self.rect("left", -900, 1500, 800, 300)
 
     def measured(self, faces=("left",)):
-        """La misma forma como ficha importada y con esas caras medidas (un genérico no puede ser nunca de producción)."""
-        old, dst = self.v, os.path.join(C.user_dir(self.cfg), self.v["id"])
-        os.makedirs(dst, exist_ok=True)
-        d = {k: old[k] for k in ("id", "name", "category", "dims_mm", "faces", "panels", "zones", "gaps", "cameras")}
-        d.update(format="phootflow-vehicle", schema=1, model_version=1, origin="imported", dims_source="medido para la prueba",
-                 precision={"vehicle": "illustrative", "faces": {x: "measured" for x in faces}})
-        with open(os.path.join(dst, "vehiculo.json"), "w", encoding="utf-8") as h:
-            json.dump(d, h)
-        self.v = C.Catalog(self.cfg).get(old["id"])
-        self.assertEqual((self.v["origin"], C.face_precision(self.v, "left")), ("imported", "measured"))
-        self.assertEqual(self.v["faces"], old["faces"])
-        self.p["vehicle"].update(C.ref_of(self.v))
-        self.face("left", lambda d: SH.sync(d, self.v, "left"))
+        """La misma forma, medida de verdad: un genérico no puede ser nunca de producción."""
+        old, v = self.v, SV.from_generic(self.v, "La de la prueba")
+        v["survey"]["tol_mm"] = 3
+        for f in faces:
+            measure(v, f)
+        SV.save(self.cfg, v)
+        self.v = C.Catalog(self.cfg).get(v["id"])
+        self.assertEqual({f: C.face_precision(self.v, f) for f in faces}, dict.fromkeys(faces, "measured"))
+        self.assertEqual([round(x, 6) for x in self.v["faces"]["left"]["rect_mm"]], [round(x, 6) for x in old["faces"]["left"]["rect_mm"]])
+        self.assertEqual([x for x in SH.adopt(self.cfg, self.p, self.v) if x["element"]], [])
 
     def check(self, **k):
+        self.var["approved"] = 1.0
         return PD.check(self.cfg, self.p, self.var, self.pro, fonts=FONTS, **k)
 
     def make(self, **k):
+        self.var["approved"] = 1.0
         return PD.produce(self.cfg, self.p, self.var, self.pro, fonts=FONTS, **k)
 
     def codes(self, f):
@@ -137,6 +136,34 @@ class Produccion(Base):
         self.assertFalse(rec["ready"])
         self.assertTrue(rec["faces"]["right"]["files"][0].startswith("PRUEBA_"))
         self.assertEqual(len(rec["faces"]["right"]["files"]), 1)
+
+    def test_only_what_was_measured(self):
+        """El diseño está en dos paneles y solo se ha medido uno: prueba. Si el diseño se queda en el medido, apta, y se corta solo ese panel."""
+        v = SV.from_generic(self.v, "A medias")
+        v["survey"]["tol_mm"] = 3
+        measure(v, "left", ["side_panel_l"])
+        SV.save(self.cfg, v)
+        self.v = C.Catalog(self.cfg).get("a-medias")
+        SH.adopt(self.cfg, self.p, self.v)
+        self.assertEqual(C.face_precision(self.v, "left"), "illustrative")
+        self.assertEqual(PD.used_panels(SH.load_face(self.cfg, self.p["id"], self.var["id"], "left"), self.v, "left"), ["door_front_l", "side_panel_l"])
+        f = self.check()["left"]
+        self.assertFalse(f.ready)
+        self.assertIn("Puerta delantera", " ".join(f.errors))
+        self.assertFalse(self.make()["ready"])
+        self.face("left", lambda d: [e.update(x=e["x"] + 900) for e in SH.art_elements(d)])
+        f = self.check()["left"]
+        self.assertEqual((f.ready, f.errors), (True, []))
+        self.assertIn("partial", self.codes(f))
+        rec = self.make()
+        got = 0.0
+        for n, x in zip(f.plan["panels"], rec["faces"]["left"]["files"][1:]):
+            with open(os.path.join(rec["folder"], x)) as h:
+                for b in h.read().split("POLYLINE")[1:]:
+                    q = np.array(re.findall(r"VERTEX\n8\nCutContour\n10\n(\S+)\n20\n(\S+)", b), float)
+                    got += abs(P.area(q.tolist())) if len(q) else 0
+        self.assertGreater(got, abs(P.area(self.v["panels"]["side_panel_l"]["poly_mm"])) - 5)
+        self.assertLess(got, abs(P.area(self.v["faces"]["left"]["outline_mm"])) * .95)
 
     def test_an_error_takes_away_the_ready(self):
         self.measured()

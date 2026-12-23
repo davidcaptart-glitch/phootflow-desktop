@@ -159,8 +159,56 @@ def sync(d: dict, v: dict, face: str) -> bool:
     d["elements"][:] = art + template_elements(v, face, d)
     G.sync_page(d)
     meta.update(face=face, origin=[u0, v1], vehicle=v.get("id", ""), sha256=v.get("sha256", ""),
-                model_version=v.get("model_version", 1), precision=C.face_precision(v, face))
+                model_version=v.get("model_version", 1), precision=C.face_precision(v, face),
+                outline=[list(map(float, p)) for p in v["faces"][face]["outline_mm"]])
     return changed
+
+
+def _outside(d: dict, outline_mm, origin) -> dict[str, float]:
+    """{elemento del arte: qué parte de él (0..1) cae fuera del contorno}."""
+    from signage import parametric as P
+    poly = [(u - origin[0], origin[1] - w) for u, w in outline_mm]
+    out = {}
+    for e in art_elements(d):
+        r = _el_box(e)
+        size = (r[2] - r[0]) * (r[3] - r[1])
+        if not e.get("hidden") and size > 0:
+            out[e["id"]] = 1 - min(1.0, abs(P.area(P.clip_rect(poly, *r)) if poly else 0) / size)
+    return out
+
+
+def adopt(cfg: str, doc: dict, v: dict) -> list[dict]:
+    """El proyecto pasa a usar la ficha `v` (la que has medido, u otra versión de la suya). El arte de cada lámina se queda **en su sitio en
+    mm** (desde el suelo y el punto medio entre ejes): ni se mueve ni se escala. Devuelve lo que hay que mirar, [{"variant", "face", "element",
+    "message"}]: lo que ha quedado fuera de la cara y antes no lo estaba, las caras que ya no existen y las variantes aprobadas, que no se tocan."""
+    out = []
+    for var in doc["variants"]:
+        add = lambda msg, face="", el="": out.append({"variant": var["id"], "face": face, "element": el, "message": msg})  # noqa: B023,E731
+        if var.get("approved"):
+            add(f"«{var['name']}» está aprobada y se queda como estaba. Para producirla con el vehículo nuevo, duplícala.")
+            continue
+        for face in C.FACES:
+            d = load_face(cfg, doc["id"], var["id"], face)
+            if d is None:
+                continue
+            title = f"{var['name']} · {C.FACES[face]}"
+            if face not in faces_of(v):
+                if art_elements(d):
+                    add(f"{title}: el vehículo nuevo no tiene esta cara. La lámina se conserva, pero no se usa.", face)
+                continue
+            G.ensure_pages(d)
+            meta = d.get("signage") or {}
+            org = meta.get("origin") or [0.0, float(d["h"])]
+            was = _outside(d, meta.get("outline") or [(org[0], org[1]), (org[0] + d["w"], org[1]), (org[0] + d["w"], org[1] - d["h"]), (org[0], org[1] - d["h"])], org)
+            sync(d, v, face)
+            now = _outside(d, v["faces"][face]["outline_mm"], d["signage"]["origin"])
+            names = {e["id"]: e.get("name") or (e.get("text") or "")[:24].strip() or _kind_name(e) for e in art_elements(d)}
+            for k, x in now.items():
+                if x - was.get(k, 0) > 0.005:
+                    add(f"{title}: «{names[k]}» ha quedado " + ("entero fuera de la cara." if x > 0.995 else f"fuera de la cara en un {x * 100:.0f} %."), face, k)
+            save_face(cfg, doc["id"], var["id"], d)
+    doc["vehicle"] = {**(doc.get("vehicle") or {}), **C.ref_of(v)}
+    return out
 
 
 def is_stale(d: dict, v: dict) -> bool:
