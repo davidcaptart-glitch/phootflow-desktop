@@ -388,6 +388,12 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
   en `analisis.json` ni en `conocidas.json`. Pide solo el interruptor general (no el del club: aún no hay nadie
   autorizado). Pruebas en `tests/test_sports_groups.py`.
 
+- **Pantallas (D-324, `sports/faces_ui.py`)**: «Agrupar por caras» (desde Clasificar), el grupo con «¿Quién es?»,
+  el permiso persona a persona (quién firma, qué es del deportista, fecha, «lo ha firmado y tengo el papel»; si
+  falta algo no guarda), «Imprimir para firmar», «Ver lo firmado», las fotos de referencia (1 a 5) y la lista de
+  permisos de Privacidad con «Retirar…». Todo apagado de fábrica y con el aviso «Sin usar con personas reales
+  hasta la revisión legal» a la vista. «Por la cara» solo propone (`groups.propose_names`, `faces.Matcher`).
+
 **Pendiente de llevar al abogado** (nada de esto está resuelto):
 1. El texto de autorización (`FACE_TEXT`): qué se trata, para qué, cuánto tiempo, quién lo ve, cómo retirarla; uno
    para mayores y otro para tutores. Al cambiarlo, se sube la versión y las anteriores dejan de valer.
@@ -396,9 +402,13 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
    eso es aceptable y cómo se informa.
 4. La edad: desde qué edad firma el propio menor (en España se suele citar 14 años) y qué hace falta antes.
 5. Plazos: hoy, la temporada; si hace falta menos, y cuánto se guarda el registro de autorizaciones.
-6. **Agrupar por caras (D-316) ya trata las caras de todos los que salen**, también de quien no ha dado permiso
-   (y de rivales y público), aunque solo sea en memoria y en un temporal cifrado de 7 días como mucho.
-7. Si hace falta una evaluación de impacto (EIPD) antes de usarlo con un club, y quién es responsable y quién
+6. **Agrupar por caras (D-316) calcula la cara de todos los que salen**: menores sin permiso, rivales y público,
+   aunque luego se borre. Va en memoria y en un temporal cifrado que se borra al pulsar «Terminar» o al volver a
+   abrir SPORTS si se cerró a medias (D-324). ¿Es tratamiento de datos biométricos de terceros sin base legal?
+7. El texto «Qué se acepta» (`FACE_TERMS`) y la hoja «Imprimir para firmar» (`sports/face_form.py`) son
+   **borradores** y lo dicen en cada hoja. PhootFlow no guarda copia escaneada del papel (lo decide David): solo
+   quién firma, qué es del deportista, la fecha y la versión del texto. ¿Basta con eso como prueba?
+8. Si hace falta una evaluación de impacto (EIPD) antes de usarlo con un club, y quién es responsable y quién
    encargado (el fotógrafo, el club).
 
 Encaje con la hoja de ruta: SPORTS estaba en H7 detrás de TATTOO y DTF. La fase 1 (privacidad) conviene

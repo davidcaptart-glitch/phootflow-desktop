@@ -116,3 +116,64 @@ class Agrupar(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Pantallas(Agrupar):
+    def test_proponer_solo_con_todo_encendido_y_terminar(self):
+        d = self.doc
+        g = SG.build(self.cfg, d, self.ev, describer=self.describer)
+        self.assertEqual(SG.propose_names(self.cfg, d, self.ev, g), {})      # sin referencias: nada
+        SF.store_vectors(self.cfg, d, self.ana["id"], [person(1)])
+        SM.set_face_recognition(d, True)
+        SF.store_vectors(self.cfg, d, self.ana["id"], [person(1)])
+        prop = SG.propose_names(self.cfg, d, self.ev, g)
+        self.assertEqual([a["id"] for a, _s, _w in prop.values()], [self.ana["id"]])
+        pid = next(iter(prop))
+        dd = SA.load(PS_out(self.ses), club=d["id"], event=self.ev["id"])
+        self.assertFalse([a for a in dd["assign"] if a["state"] == "confirmed"])   # propuesta, nunca confirmada
+        g.not_this(pid, self.ana["id"])
+        self.assertEqual(SG.propose_names(self.cfg, d, self.ev, g), {})      # «No» no vuelve
+        other = next(p for p in g.groups() if p != pid)
+        SG.not_in_club(self.cfg, g, other)
+        self.assertNotIn(other, g.groups())
+        E.enable_faces(False)
+        self.assertEqual(SG.propose_names(self.cfg, d, self.ev, g), {})      # general apagado: nada
+        E.enable_faces(True)
+        self.assertEqual(SG.sweep(self.cfg, everything=True), 1)             # reabrir tras cerrar a medias
+        self.assertIsNone(SG.load(self.cfg, d["id"], self.ev["id"]))
+
+
+class Permiso(unittest.TestCase):
+    def test_quien_firma_y_lo_firmado(self):
+        import datetime as dt
+        d = SM.new_club("CD Firma", sports=["futbol"], today=dt.date(2026, 12, 1))
+        nino = SM.add(d, "athletes", name="Hugo Prieto", minor=True)
+        a = SM.item(d, "athletes", nino["id"])
+        self.assertTrue(any("menor" in p for p in SM.grant_problems(d, a, "Hugo Prieto", "2026-12-23", "self")))
+        self.assertTrue(any("Falta qué es" in p for p in SM.grant_problems(d, a, "Marta Prieto", "2026-12-23")))
+        self.assertTrue(any("papel" in p for p in SM.grant_problems(d, a, "Marta Prieto", "2026-12-23", "mother",
+                                                                    paper=False)))
+        with self.assertRaises(ValueError):
+            SM.grant_faces(d, a["id"], "Marta Prieto", "2026-12-23")
+        SM.grant_faces(d, a["id"], "Marta Prieto", "2026-12-23", relation="mother")
+        s = SM.signed(d, a)
+        self.assertEqual((s["by"], s["relation"], s["text"], s["paper"]), ("Marta Prieto", "Su madre",
+                                                                           SM.FACE_TEXT, True))
+        self.assertEqual(s["terms"], list(SM.FACE_TERMS))
+        self.assertNotIn("Marta", json.dumps([x for x in d["log"] if "papel" in json.dumps(x)]))
+
+    def test_imprimir_para_firmar(self):
+        import tempfile
+        import tests._qt_env  # noqa: F401
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.instance() or QGuiApplication([])
+        import sports.face_form as FF
+        d = SM.new_club("CD Firma", sports=["futbol"])
+        a = SM.add(d, "athletes", name="Hugo", minor=True)
+        p = os.path.join(tempfile.mkdtemp(), "permiso.pdf")
+        FF.export(d, [a, SM.add(d, "athletes", name="Irene")], p)
+        with open(p, "rb") as fh:
+            data = fh.read()
+        self.assertTrue(data.startswith(b"%PDF"))
+        self.assertEqual(data.count(b"/Type /Page\n") + data.count(b"/Type/Page\n")
+                         + data.count(b"/Type /Page "), 2)

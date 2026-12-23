@@ -124,7 +124,7 @@ class Modelo(Tmp):
             SM.grant_faces(d, b["id"], "Leo", "2026-12-01")      # un menor no firma por sí mismo
         with self.assertRaises(ValueError):
             SM.grant_faces(d, a["id"], "Ana", "2026-12-01", text="otro")
-        SM.grant_faces(d, b["id"], "Marta (madre)", "2026-12-01")
+        SM.grant_faces(d, b["id"], "Marta (madre)", "2026-12-01", relation="mother")
         self.assertEqual(SM.face_auth_ok(d, b), (True, ""))
         self.assertFalse(SM.face_auth_ok(d, a)[0])
         ok, missing = SM.can_enable_faces(d)

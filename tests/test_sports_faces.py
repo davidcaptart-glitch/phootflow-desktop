@@ -173,7 +173,7 @@ class Partido(Base):
         self.otro = SM.add(d, "teams", name="Cadete")
         self.leo2 = SM.add(d, "athletes", name="Pau", teams=[self.otro["id"]])   # no juega este partido
         SM.grant_faces(d, self.leo2["id"], "Pau", "2026-12-01")
-        SM.grant_faces(d, self.leo["id"], "Marta (madre)", "2026-12-01")
+        SM.grant_faces(d, self.leo["id"], "Marta (madre)", "2026-12-01", relation="mother")
         for who, seed in ((self.ana, 1), (self.leo, 2), (self.leo2, 3)):
             r = SF.add_reference(self.cfg, d, who["id"], self.img, describer=fake((person(seed), 120, 200)))
             self.assertTrue(r.ok, r.why)

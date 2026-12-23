@@ -154,12 +154,23 @@ def _athlete(d: dict) -> dict:
 # Autorización de caras por persona (D-315). La versión del texto que se firma: cuando el abogado lo revise y cambie,
 # se sube y las firmadas con la anterior dejan de valer (se vuelven a pedir).
 FACE_TEXT = "caras-borrador-1"
+# Lo que se acepta con FACE_TEXT (D-324). Es un BORRADOR: el texto definitivo lo escribe el abogado (§6.5); al
+# cambiarlo, sube FACE_TEXT y las autorizaciones dadas con el anterior dejan de valer.
+FACE_TERMS = ("Usar de 1 a 5 fotos suyas para proponer en qué fotos sale.",
+              "Todo se hace en el ordenador del fotógrafo.",
+              "Vale para esta temporada. Después se borra.",
+              "Se puede retirar cuando se quiera, y se borra en ese momento.",
+              "Si se dice que no, sus fotos se buscan igual: por la equipación o a mano.")
+# Qué es del deportista quien firma. En un menor, nunca «él mismo».
+RELATIONS = {"self": "Él o ella", "mother": "Su madre", "father": "Su padre", "guardian": "Su tutor legal"}
 
 
 def _face_auth(v) -> dict:
     v = v if isinstance(v, dict) else {}
     return {"granted": bool(v.get("granted", False)), "by": _s(v.get("by"), 120), "date": _date(v.get("date")),
-            "text": _s(v.get("text"), 40), "season": _s(v.get("season"), 40), "revoked": _date(v.get("revoked"))}
+            "text": _s(v.get("text"), 40), "season": _s(v.get("season"), 40), "revoked": _date(v.get("revoked")),
+            "relation": v.get("relation") if v.get("relation") in RELATIONS else "",
+            "paper": bool(v.get("paper", False))}
 
 
 def _event(d: dict) -> dict:
@@ -439,24 +450,55 @@ def face_auth_ok(doc: dict, a: dict, today: dt.date | None = None) -> tuple[bool
     return True, ""
 
 
-def grant_faces(doc: dict, aid: str, by: str, date: str, text: str = FACE_TEXT) -> dict:
-    """Apunta la autorización de caras de un deportista para la temporada actual. En un menor, `by` es su tutor.
-    Lanza ValueError si falta algo o el texto no es el vigente."""
+def grant_problems(doc: dict, a: dict, by: str, date: str, relation: str = "", paper: bool = True,
+                   text: str = FACE_TEXT) -> list[str]:
+    """Lo que falta para guardar la autorización («Si falta algo, no deja guardar»). Vacío = se puede."""
+    out = []
+    by, date = _s(by, 120), _date(date)
+    if a["minor"]:
+        if not by or _key(by) == _key(a["name"]) or relation == "self":
+            out.append(f"{a['name']} es menor de edad: firma su tutor.")
+        elif relation not in ("mother", "father", "guardian"):
+            out.append(f"Falta qué es de {a['name']} quien firma (madre, padre o tutor legal).")
+    if not by or not date:
+        out.append("Hace falta quién firma y la fecha.")
+    if text != FACE_TEXT:
+        out.append("Ese no es el texto de autorización vigente.")
+    if not paper:
+        out.append("Marca que lo ha firmado y que tienes el papel.")
+    if not doc["current"]:
+        out.append("El club no tiene temporada actual.")
+    return out
+
+
+def grant_faces(doc: dict, aid: str, by: str, date: str, text: str = FACE_TEXT, relation: str = "",
+                paper: bool = True) -> dict:
+    """Apunta la autorización de caras de un deportista para la temporada actual. En un menor firma su madre, su
+    padre o su tutor legal (`relation`), nunca él mismo. Lanza ValueError si falta algo o el texto no es el vigente.
+    PhootFlow no guarda el papel escaneado: solo quién, cuándo, qué es y qué versión del texto."""
     a = item(doc, "athletes", aid)
     if a is None:
         raise KeyError(aid)
-    by, date = _s(by, 120), _date(date)
-    if not by or not date:
-        raise ValueError("Hace falta quién firma y la fecha.")
-    if text != FACE_TEXT:
-        raise ValueError("Ese no es el texto de autorización vigente.")
-    if a["minor"] and _key(by) == _key(a["name"]):
-        raise ValueError(f"{a['name']} es menor de edad: firma su tutor.")
-    if not doc["current"]:
-        raise ValueError("El club no tiene temporada actual.")
-    a["face_auth"] = _face_auth({"granted": True, "by": by, "date": date, "text": text, "season": doc["current"]})
-    log(doc, "caras", f"{a['name']}: autorización de caras dada (firma {by}, texto {text})")
+    if not a["minor"] and not relation:
+        relation = "self" if _key(by) == _key(a["name"]) else ""
+    probs = grant_problems(doc, a, by, date, relation, paper, text)
+    if probs:
+        raise ValueError(" ".join(probs))
+    a["face_auth"] = _face_auth({"granted": True, "by": _s(by, 120), "date": _date(date), "text": text,
+                                 "season": doc["current"], "relation": relation, "paper": paper})
+    log(doc, "caras", f"{a['name']}: autorización de caras dada (firma {_s(by, 120)}, texto {text})")
     return a
+
+
+def signed(doc: dict, a: dict) -> dict:
+    """«Ver lo firmado»: quién, qué es, cuándo, qué versión del texto, para qué temporada y si se retiró.
+    PhootFlow no guarda copia escaneada del papel (lo decide David)."""
+    f = a["face_auth"]
+    season = item(doc, "seasons", f["season"]) if f["season"] else None
+    return {"granted": f["granted"], "by": f["by"], "relation": RELATIONS.get(f["relation"], ""),
+            "date": f["date"], "text": f["text"], "current_text": f["text"] == FACE_TEXT,
+            "terms": list(FACE_TERMS) if f["text"] == FACE_TEXT else [],
+            "season": season["name"] if season else "", "revoked": f["revoked"], "paper": f["paper"]}
 
 
 def revoke_faces(doc: dict, aid: str, today: dt.date | None = None) -> dict:

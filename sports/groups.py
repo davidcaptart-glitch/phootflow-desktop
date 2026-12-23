@@ -130,8 +130,9 @@ def finish(cfg: str, club_id: str, event_id: str) -> None:
     SecretFile(temp_path(cfg, club_id, event_id), SF.ENTROPY).delete()
 
 
-def sweep(cfg: str, now: float | None = None) -> int:
-    """Borra las revisiones de cualquier club con más de `KEEP_DAYS` días. Devuelve cuántas."""
+def sweep(cfg: str, now: float | None = None, everything: bool = False) -> int:
+    """Borra las revisiones de cualquier club con más de `KEEP_DAYS` días; con `everything`, todas (al abrir SPORTS:
+    si el programa se cerró a medias, las caras de los grupos no sobreviven, D-324). Devuelve cuántas."""
     d = os.path.join(cfg, "sports", "caras")
     if not os.path.isdir(d):
         return 0
@@ -139,7 +140,7 @@ def sweep(cfg: str, now: float | None = None) -> int:
     for f in os.listdir(d):
         if f.startswith("grupos_") and f.endswith(".bin"):
             p = os.path.join(d, f)
-            if (now or time.time()) - os.path.getmtime(p) > KEEP_DAYS * 86400:
+            if everything or (now or time.time()) - os.path.getmtime(p) > KEEP_DAYS * 86400:
                 os.remove(p)
                 n += 1
     return n
@@ -183,6 +184,48 @@ def build(cfg: str, doc: dict, event: dict, describer=None, progress=None, cance
     save(cfg, g)
     SM.log(doc, "caras", f"Agrupar por caras: {SM.event_title(doc, event)}")
     return g
+
+
+def not_in_club(cfg: str, g: Grouping, pid: str) -> None:
+    """«No es del club»: el grupo se quita y sus caras se borran (no se nombra ni se guarda nada)."""
+    for k in g.faces(pid):
+        g.people.faces.pop(k, None)
+        g.people.assign.pop(k, None)
+    g.people.rejected.pop(pid, None)
+    save(cfg, g)
+
+
+def propose_names(cfg: str, doc: dict, event: dict, g: Grouping) -> dict[str, tuple[dict, float, str]]:
+    """Con referencias guardadas (club y PhootFlow encendidos, autorización vigente): para cada grupo sin nombre,
+    el deportista del partido al que más se parece {grupo: (deportista, parecido, por qué)}. **Solo propuesta**:
+    nada se confirma hasta que el fotógrafo dice «Sí». Apagado = {} sin leer nada."""
+    team_ids = set(event["teams"])
+    people = [a for a in doc["athletes"] if a["active"] and set(a["teams"]) & team_ids]
+    m = SF.matcher(cfg, doc, event, people)
+    if m is None:
+        return {}
+    out = {}
+    for pid in g.groups():
+        keys = g.faces(pid)
+        if not keys:
+            continue
+        E = np.array([g.people.faces[k]["emb"] for k in keys], np.float32)
+        best = []
+        for aid, refs in m.refs.items():
+            if aid in g.people.rejected.get(pid, []):
+                continue
+            best.append((float(np.mean(np.max(E @ refs.T, axis=1))), aid))
+        best.sort(reverse=True)
+        if not best or best[0][0] < SF.MATCH:
+            continue
+        s1, aid = best[0]
+        a = SM.item(doc, "athletes", aid)
+        why = f"Se parece a sus fotos de referencia ({s1:.0%})"
+        if len(best) > 1 and best[1][0] >= SF.MATCH and s1 - best[1][0] < SF.MARGIN:
+            why = (f"Se parece casi igual a {SM.item(doc, 'athletes', best[1][1])['name']}: revisa quién es "
+                   f"({s1:.0%})")
+        out[pid] = (a, s1, why)
+    return out
 
 
 def hints(doc: dict, event: dict, g: Grouping, pid: str) -> list[tuple[dict, int, str]]:
