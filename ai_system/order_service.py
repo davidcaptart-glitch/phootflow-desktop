@@ -188,11 +188,11 @@ class EngineOrder(AO.BaseOrder):
         d = self.r.latest
         pieces = ()
         if d:
-            import graphics_engine as G
-            pieces = (AO.Piece("doc", d.get("name") or "Diseño", e.module, G.size_label(d),
+            h = self.r.host
+            n, cur = h.pages(), int(getattr(h.ctx, "page", d.get("page", 0)) or 0)
+            pieces = (AO.Piece("doc", d.get("name") or "Diseño", e.module, h.size_label(),
                                "ok" if phase in (AO.DONE, AO.KEPT) else "now",
-                               f"Página {d.get('page', 0) + 1} de {len(d.get('pages') or [1])}"
-                               if len(d.get("pages") or []) > 1 else "",
+                               f"Página {cur + 1} de {n}" if n > 1 else "",
                                e.steps, self.touched if phase == AO.WORKING else (),
                                e.handed.get("path", "") or (e.results[0].get("path", "") if e.results else ""),
                                bool(e.handed)),)
@@ -274,6 +274,11 @@ class EngineOrder(AO.BaseOrder):
         lines = tuple(x for x in (e.summary,) if x)
         if phase == AO.KEPT and res.get("pdf"):
             lines += ("El diseño y su PDF están guardados.",)
+        more = self.r.host.extra_outputs()
+        if more:
+            names = ", ".join(f"«{x.get('name') or 'Sin título'}»" for x in more[:6]) + ("…" if len(more) > 6 else "")
+            uses += (AO.Use("Además", f"{len(more)} documento{'s' * (len(more) > 1)} nuevo{'s' * (len(more) > 1)}: "
+                            f"{names}. Se guarda{'n' * (len(more) > 1)} al quedártelo.", "layers"),)
         kw = {"cost": cost_of(e)} if "cost" in AO.Delivery.__dataclass_fields__ else {}
         if not kw:
             lines += (cost_line(e),)

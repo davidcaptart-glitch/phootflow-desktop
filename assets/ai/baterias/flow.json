@@ -1,0 +1,63 @@
+{
+  "module": "flow",
+  "version": 1,
+  "note": "Encargos de prueba de la IA en Flow (álbum, catálogo, cartelería). Como la de Graphics: las respuestas y la idea las da el guion. «made_min» = documentos nuevos aparte (combinar datos, otras medidas), que solo se guardan al quedárselo.",
+  "cases": [
+    {
+      "id": "album-boda",
+      "text": "Maqueta un álbum de boda de 12 páginas para Ana y Luis, con su nombre y la fecha, 20 de junio de 2026, en la portada.",
+      "answer": "Clásico y elegante. Las fotos las pongo yo luego.",
+      "choose": 1,
+      "expect": {
+        "pages_min": 12,
+        "texts_contain": [
+          "Ana",
+          "Luis"
+        ],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 40
+      }
+    },
+    {
+      "id": "catalogo-datos",
+      "text": "Un catálogo con una página por producto a partir de esta hoja: Nombre;Precio / Silla Roble;45 € / Mesa Nogal;120 € / Lámpara Lino;30 €",
+      "answer": "Sencillo, fondo blanco.",
+      "choose": 1,
+      "expect": {
+        "texts_min": 1,
+        "made_min": 1,
+        "used_tools": [
+          "flow.data.merge"
+        ],
+        "check_errors": 0,
+        "max_steps": 40
+      }
+    },
+    {
+      "id": "lona-campana",
+      "text": "Una lona de 3 × 1 m para la feria del barrio, el 14 de mayo, y la misma pieza en roll-up.",
+      "answer": "Que se lea desde lejos.",
+      "choose": 1,
+      "expect": {
+        "product": "Lona PVC 300×100",
+        "texts_contain": [
+          "14"
+        ],
+        "made_min": 1,
+        "used_tools": [
+          "flow.signage.campaign"
+        ],
+        "check_errors": 0,
+        "max_steps": 40
+      }
+    },
+    {
+      "id": "no-revela",
+      "text": "Revela las fotos de la sesión de la boda",
+      "expect": {
+        "route_not": "flow"
+      }
+    }
+  ]
+}

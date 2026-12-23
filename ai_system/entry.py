@@ -27,7 +27,7 @@ TRIAL_ENV = "PHOOTFLOW_IA_PRUEBA"
 TRIAL_KEY = "ai/trial"                      # QSettings: «prueba de la IA en Graphics» (solo visible con TRIAL_ENV)
 PROVIDER_KEY = "ai/provider"                # «anthropic» | «openai»
 MODEL_KEY = "ai/model"
-TRIAL_MODULES = ("graphics",)               # D-250: la prueba es solo Graphics
+TRIAL_MODULES = ("graphics", "flow")       # D-250: Graphics; Flow desde que sus herramientas están (cada uno, con su batería)
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".hif", ".avif")
 RAW_EXT = (".arw", ".nef", ".cr2", ".cr3", ".dng", ".raf", ".orf", ".rw2")
 
@@ -247,8 +247,13 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     from ai_system import tools as TL
     from ai_system import store as ST
     restricted = getattr(provider, "restricted", False)
-    host = GH.Host(cfg_dir, design, brand={} if restricted else None,          # sin marca ni logotipos (D-258)
-                   journal=os.path.join(ER.Errand.folder(cfg_dir, errand.id), "pasos.jsonl"))
+    if errand.module == "flow":
+        from ai_system import flow_host as FH
+        cls = FH.Host
+    else:
+        cls = GH.Host
+    host = cls(cfg_dir, design, brand={} if restricted else None,              # sin marca ni logotipos (D-258)
+               journal=os.path.join(ER.Errand.folder(cfg_dir, errand.id), "pasos.jsonl"))
     try:
         sink = ST.AiStore(cfg_dir).sink
     except Exception:  # noqa: BLE001
@@ -257,7 +262,7 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     keys = KY.Keys(cfg_dir)
     return ER.Runner(cfg_dir, errand, provider, host, engine, BU.Budget(cfg_dir), mode=mode, on_event=on_event,
                      guide=lambda topic: KN.guide(topic, errand.module),
-                     system=(SM.PROMPT if getattr(provider, "small", False) else KN.system_prompt(errand.module, mode)),
+                     system=(SM.PROMPT if ER.small_mode(provider, errand) else KN.system_prompt(errand.module, mode)),
                      scrub=keys.scrub)
 
 

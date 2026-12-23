@@ -37,6 +37,7 @@ from ai_system import providers as PV
 from ai_system import small as SM
 
 # estados del encargo
+UNDO_FILES = ("diseño.json", "pasos.jsonl", "otros")   # lo del encargo que se aparta al deshacer (y vuelve)
 CONFIRM_SEND, WORKING, ASKING, CHOOSING, AWAITING, PAUSED, KEPT, UNDONE, CANCELLED, STOPPED = (
     "confirm_send", "working", "asking", "choosing", "awaiting_validation", "paused", "kept", "undone",
     "cancelled", "stopped")
@@ -221,6 +222,11 @@ class Errand:
             if data.get("state") in OPEN:
                 out.append((data.get("created", 0), eid))
         return [eid for _t, eid in sorted(out, reverse=True)]
+
+
+def small_mode(provider, errand) -> bool:
+    """Paso a paso para un modelo pequeño (small.py): de momento solo en Graphics, que es donde están sus pasos."""
+    return bool(getattr(provider, "small", False)) and errand.module == "graphics"
 
 
 def new_errand(text: str, files=(), module: str = "graphics", provider: str = "", model: str = "") -> Errand:
@@ -537,7 +543,7 @@ class Runner:
         e.plan[0]["state"] = "working"
         self._emit("status", "Trabajando…", state=WORKING)
         all_specs = self.tool_specs()
-        small = getattr(self.p, "small", False)
+        small = small_mode(self.p, e)
         if small and isinstance(user_text, dict) and user_text.get("chosen"):
             e.stage = SM.START
         bad_run = 0
@@ -730,7 +736,7 @@ class Runner:
     def _with_check(self, c: PV.Call, r: PV.Result) -> PV.Result:
         """Cada cambio vuelve con los avisos de la comprobación (solo modelo pequeño)."""
         aid = action_id(c.name) if "__" in c.name else ""
-        import graphics_ai_core as C
+        C = getattr(self.host, "core", None) or __import__("graphics_ai_core")
         if not aid or aid in C.READ or self.host.d is None:
             return r
         try:
@@ -837,7 +843,7 @@ class Runner:
             changed = True
             if self.e.messages:
                 note = PV.Text("La persona ha retocado el diseño a mano; parte de como está ahora "
-                               "(graphics.doc.read) y no deshagas lo suyo.")
+                               f"({self.e.module}.doc.read) y no deshagas lo suyo.")
                 last = self.e.messages[-1]
                 if last.role == PV.USER:
                     last.parts.append(note)
@@ -864,16 +870,20 @@ class Runner:
         pdf = self._pdf(pdf_dir or os.path.join(Errand.folder(self.cfg, self.e.id), "entrega"))
         if pdf:
             res["pdf"] = pdf
+        more = self.host.save_outputs()              # combinar datos, campaña: documentos nuevos, nunca encima
+        if more:
+            res["more"] = more
         self._to_history(path)
         self.e.state = KEPT
         self._save()
-        self._emit("status", "Guardado en Graphics" + (" y con su PDF." if pdf else "."), state=KEPT, path=path,
-                   pdf=pdf)
+        where = {"flow": "Flow"}.get(self.host.module, "Graphics")
+        self._emit("status", f"Guardado en {where}" + (f" con {len(more)} documento{'s' * (len(more) > 1)} más"
+                                                       if more else "") + (" y con su PDF." if pdf else "."),
+                   state=KEPT, path=path, pdf=pdf)
         return path
 
     def _pdf(self, out_dir: str) -> str:
         """El PDF del diseño en un archivo nuevo (de imprenta si va en mm). '' si no se pudo: no impide guardarlo."""
-        import graphics_engine as G
         try:
             d = self.host.snapshot()
             os.makedirs(out_dir, exist_ok=True)
@@ -883,11 +893,10 @@ class Runner:
             while os.path.exists(path):
                 path = os.path.join(out_dir, f"{base}-{n}.pdf")
                 n += 1
-            mm = d.get("unit") == "mm"
-            G.export_pdf(d, path, self.host.real_cache, bleed_mm=3.0 if mm else 0.0, marks=mm)
+            self.host.export_pdf(path)
             try:
                 from library import exports as LX
-                LX.record_export(path, [], "graphics")
+                LX.record_export(path, [], self.host.module)
             except Exception:  # noqa: BLE001
                 pass
             return path
@@ -906,10 +915,10 @@ class Runner:
                 from history import store as HS
                 st = HS.HistoryStore.for_cfg(self.cfg)
             d = self.host.d or {}
-            fid = st.file_for(key=f"graphics:{d.get('id')}", module="graphics", name=d.get("name", ""))
+            fid = st.file_for(key=self.host.history_key(), module=self.host.module, name=d.get("name", ""))
             last = None
             for label, state, when in self.host.steps():
-                aid = st.record(fid, state, label=label or "Paso de la IA", module="graphics", kind="action",
+                aid = st.record(fid, state, label=label or "Paso de la IA", module=self.host.module, kind="action",
                                 t=when)
                 last = aid if aid is not None else last
             if last is not None:
@@ -928,13 +937,14 @@ class Runner:
         left = []
         folder = Errand.folder(self.cfg, self.e.id)
         dst = os.path.join(self.cfg, "ia", "encargos", "eliminados", f"{self.e.id}-{int(time.time())}")
-        for name in ("diseño.json", "pasos.jsonl"):
+        for name in UNDO_FILES:
             src = os.path.join(folder, name)
-            if os.path.isfile(src):
+            if os.path.exists(src):
                 os.makedirs(dst, exist_ok=True)
                 shutil.move(src, os.path.join(dst, name))
         self.host.journal = ""
-        out = [p for r in self.e.results for p in (r.get("path"), r.get("pdf")) if p and os.path.isfile(p)]
+        out = [p for r in self.e.results for p in (r.get("path"), r.get("pdf"), *(r.get("more") or ()))
+               if p and os.path.isfile(p)]
         if out:
             try:
                 if trash is None:
@@ -961,15 +971,14 @@ class Runner:
         """Lo apartado al deshacer vuelve a como estaba (terminado o parado), sin llamar a nadie ni gastar. No vale si ya
         se había mandado algo a la Papelera (lo guardado en Graphics): eso se recupera desde la Papelera."""
         import shutil
-        import graphics_engine as G
         if not self.can_restore():
             raise ValueError("Esto ya no se puede recuperar.")
         u = self.e.undone
         folder = Errand.folder(self.cfg, self.e.id)
         os.makedirs(folder, exist_ok=True)
-        for name in ("diseño.json", "pasos.jsonl"):
+        for name in UNDO_FILES:
             src = os.path.join(u["dir"], name)
-            if os.path.isfile(src) and not os.path.exists(os.path.join(folder, name)):
+            if os.path.exists(src) and not os.path.exists(os.path.join(folder, name)):
                 shutil.move(src, os.path.join(folder, name))
         try:
             os.rmdir(u["dir"])
@@ -981,7 +990,7 @@ class Runner:
         p = os.path.join(folder, "diseño.json")
         if os.path.isfile(p):
             with open(p, encoding="utf-8") as f:
-                self.host.d = G.ensure_pages(json.load(f))
+                self.host.d = self.host._prep(json.load(f))
         state = u.get("state") or PAUSED
         self.e.state = PAUSED if state in (WORKING, CONFIRM_SEND) else state
         self.e.results = list(u.get("results") or [])

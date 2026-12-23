@@ -162,6 +162,13 @@ def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
         used |= {str(pg.get("bg", "")).upper()[:7] for pg in doc.get("pages", [])}
         if not (used & cols):
             bad.append("no usa los colores de la marca")
+    if ex.get("product"):
+        import production as PR
+        got = PR.spec(doc).get("product", "") if doc.get("production") is not None else ""
+        if got != ex["product"]:
+            bad.append(f"producto «{got}», no «{ex['product']}»")
+    if trace.get("made", 0) < ex.get("made_min", 0):
+        bad.append(f"{trace.get('made', 0)} documentos nuevos (al menos {ex['made_min']})")
     for t in ex.get("used_tools", []):
         if t not in trace.get("used", []):
             bad.append(f"no usó {t}")
@@ -236,10 +243,11 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
                               if el.get("type") == "image" and not el.get("src") and not el.get("path"))
     trace = {"steps": runner.e.steps, "unknown": unknown, "used": used, "said": said, "route": route,
              "asked": asked[0],
-             "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors}
+             "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors,
+             "made": len(runner.host.extra_outputs())}
     ok, why = judge(case, runner.host.d, trace)
     return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": runner.e.steps, "asked": asked[0],
-            "size": __import__("graphics_engine").size_label(runner.host.d) if runner.host.d else "",
+            "size": runner.host.size_label() if runner.host.d else "",
             "spent": runner.e.spent, "tokens": dict(runner.e.tokens), "state": runner.e.state,
             "check_errors": check_errors, "check_warnings": check_warnings, "bad_calls": runner.e.bad_calls,
             "seconds": round(runner.e.seconds, 1)}

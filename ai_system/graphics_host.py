@@ -93,7 +93,13 @@ class History:
 
 
 class Host:
-    """Un diseño de Graphics del encargo. `d`: el diseño (None hasta `graphics.doc.new`)."""
+    """Un diseño de Graphics del encargo. `d`: el diseño (None hasta `graphics.doc.new`).
+
+    Lo propio del módulo va en unos pocos ganchos (`module`, `_prep`, `_sync`, `size_label`, `pages`, `export_pdf`,
+    `save_to`, `history_key`): `flow_host.Host` los cambia y hereda lo demás (historial del encargo, diario en disco,
+    fotos en gris)."""
+    module = "graphics"
+    core = C
 
     def __init__(self, cfg_dir: str, d: dict | None = None, brand: dict | None = None, uploads: str = "",
                  real_cache=None, photo=None, fonts=None, journal: str = ""):
@@ -108,8 +114,8 @@ class Host:
         self.d = None
         self._replay()
         if d is not None:
-            if self.order and self.snaps.get(self.order[-1][0]) == _canon(G.ensure_pages(copy.deepcopy(d))):
-                self.d = G.ensure_pages(d)             # se retoma tal cual: sus pasos ya están en el diario
+            if self.order and self.snaps.get(self.order[-1][0]) == _canon(self._prep(copy.deepcopy(d))):
+                self.d = self._prep(d)                 # se retoma tal cual: sus pasos ya están en el diario
             else:
                 self.load_design(d)
 
@@ -141,14 +147,43 @@ class Host:
             return {}
 
     # ------------------------------------------------------------------ documento e historial
+    # ganchos del módulo
+    def _prep(self, d: dict) -> dict:
+        return G.ensure_pages(d)
+
+    def _sync(self) -> None:
+        G.sync_page(self.d)
+
+    def size_label(self) -> str:
+        return G.size_label(self.d) if self.d else ""
+
+    def pages(self) -> int:
+        return len((self.d or {}).get("pages") or [1])
+
+    def history_key(self) -> str:
+        return f"{self.module}:{(self.d or {}).get('id')}"
+
+    def export_pdf(self, path: str) -> None:
+        d = self.snapshot()
+        mm = d.get("unit") == "mm"
+        G.export_pdf(d, path, self.real_cache, bleed_mm=3.0 if mm else 0.0, marks=mm)
+
+    def extra_outputs(self) -> list:
+        """Documentos nuevos que ha dado una herramienta además del del encargo (Flow: combinar, campaña)."""
+        return []
+
+    def save_outputs(self) -> list:
+        """Guarda esos documentos al quedárselo la persona; devuelve sus rutas."""
+        return []
+
     def load_design(self, d: dict, label: str = "Abrir") -> None:
-        self.d = G.ensure_pages(d)
+        self.d = self._prep(d)
         self.commit(label)
 
     def commit(self, label: str = "") -> None:
         if self.d is None:
             return
-        G.sync_page(self.d)
+        self._sync()
         js = _canon(self.d)
         tok = hashlib.sha256(js.encode("utf-8")).hexdigest()[:24]
         if not self.order or self.order[-1][0] != tok:
@@ -169,7 +204,7 @@ class Host:
     def token(self):
         if self.d is None:
             return None
-        G.sync_page(self.d)
+        self._sync()
         return hashlib.sha256(_canon(self.d).encode("utf-8")).hexdigest()[:24]
 
     def restore(self, token) -> bool:
@@ -179,7 +214,7 @@ class Host:
         js = self.snaps.get(token)
         if js is None:
             return False
-        self.d = G.ensure_pages(json.loads(js))
+        self.d = self._prep(json.loads(js))
         self.commit("Volver atrás")
         return True
 
