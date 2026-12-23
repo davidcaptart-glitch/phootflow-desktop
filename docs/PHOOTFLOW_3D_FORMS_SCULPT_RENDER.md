@@ -1445,6 +1445,28 @@ STEP tarda 3,9 s; leer su receta, 1 ms.
 
 **Sin probar:** abrirlos en SolidWorks u otro CAD. **Versión gratuita:** el archivo propio se guarda igual, sin el STEP, y se dice.
 
+### 6.22 Biblioteca de perfiles (D-286, 23/12/2026)
+
+`assets/forms/perfiles.json` (datos) + `forms/profiles.py` (sin Qt ni OCCT). 477 medidas en 12 familias: tubo cuadrado, rectangular y
+redondo, ángulos iguales y desiguales, pletina, redondo macizo, T, UPN, IPE, HEA y HEB. Solo hay medidas de norma y kg/m; cada fila dice de
+qué publicación sale su peso.
+
+**Comprobación.** La sección se dibuja exacta (radios, alas inclinadas de UPN y T) y se compara área × 7850 con el peso publicado:
+
+| Familias | Diferencia máxima | Peso publicado por |
+|---|---|---|
+| IPE, HEA, HEB, UPN, T, ángulos | 0,5 % | ArcelorMittal; tablas DIN de la TU Dortmund |
+| Tubos de 40 mm o más | 1 % | SSAB, HIASA, Eurocode Applied |
+| Tubos pequeños de 1,5 a 3 mm | 2,9 % | HIASA (redondea a la baja) |
+| Pletina y redondo macizo | sin peso publicado: se calcula | — |
+
+Por encima del 3 % se avisa. Quedaron fuera las medidas que no se pudieron comprobar (ángulos de 200 × 150, IPE 750, tubos de más de 6 mm).
+Las normas EN no se han leído: las medidas salen de esas publicaciones, que las citan.
+
+**Los del usuario** (`%APPDATA%/PhootFlow/forms/perfiles/`): dibujados, de un DXF (si no dice sus unidades, se preguntan) o de una tabla CSV
+del proveedor con columna «Tipo». Mandan por id. Una sección abierta, que se cruza o con dos contornos se rechaza diciendo por qué.
+**Los del taller**: qué perfiles tiene y el largo de su barra, en la ficha del taller (`forms/shops.py`).
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
