@@ -167,7 +167,10 @@ class Recorrido(unittest.TestCase):
 
         # 4. Cerrar su sesión desde la web → el programa lo nota
         t = self.paso("cerrar_ahi", equipo=equipo)["texto"]
-        self.assertIn("Equipo sin cuenta", t)                     # cerrar la sesión no libera el equipo
+        # cerrar la sesión no libera el equipo: el PC sigue como «Revocado» con su línea y «Liberar» (licencias-web §6.2)
+        self.assertIn("Revocado", t)
+        self.assertIn("Sigue ocupando un equipo de tu licencia", t)
+        self.assertNotIn("Equipo sin cuenta", t)
         uid = self.fake.by_email[self.correo]
         self.fake.equipos[uid].append({"equipo_id": "eq-viejo", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
                                        "dispositivo_id": None, "nombre": "Portátil viejo", "version": "0.3"})

@@ -268,10 +268,8 @@ class FakeCuenta(FakeAuth):
                     if a == "dispositivo_renombrar":
                         d["nombre"] = str(form.get("nombre", ""))[:80].strip()
                         return 200, {"dispositivo": d}
-                    self.families[f] = False
-                    for eq in self.equipos.get(uid, []):     # revocado: dispositivo_id a null, el equipo sigue (§6.2)
-                        if eq["dispositivo_id"] == d["dispositivo_id"]:
-                            eq["dispositivo_id"] = None
+                    self.families[f] = False     # revocado: el equipo conserva su dispositivo_id (§6.2: el de un
+                    # PC robado se libera desde «Mis dispositivos»); solo pasaría a null al borrar la fila (la baja)
                     self._event(uid, "dispositivo_revocado", nombre=d.get("nombre", ""))
                     return 204, b""
             return 404, {"error": "no_existe"}
@@ -326,7 +324,7 @@ class FakeCuenta(FakeAuth):
                     eqs.remove(e)
                     self.liberados += 1
                     return 200, {"ok": True, "quedan": 3 - self.liberados, "proxima": proxima}
-            return 404, {"error": "no_existe"}          # nunca los de otra persona
+            return 404, {"error": "no_encontrado"}      # no es suyo o no existe: no se dice de quién es
         return 400, {"error": "peticion"}
 
 
