@@ -6,7 +6,7 @@ se quiere saber: si unas fotos normales dan un modelo útil en este PC, cuánto 
 ## 1. Lo que hace David
 
 Las fotos, con su **Pixel 7** y la app de cámara de siempre: [`PHOOTFLOW_ESCANEO_FOTOS.md`](PHOOTFLOW_ESCANEO_FOTOS.md). Se guardan fuera del repositorio, en
-`C:\Proyectos\PhootFlow Pruebas Escaneo\objeto` y `…\antebrazo`.
+`C:\Escaneos\objeto` y `…\antebrazo`.
 
 **Requisito de David (23/12/2026): el escaneo vale con cualquier móvil.** El camino base son fotos normales. No se exige LiDAR, sensor de profundidad ni una marca
 concreta; lo que traiga un móvil solo mejora el resultado. Por eso la prueba:

@@ -42,7 +42,7 @@ Si algún nombre no sale igual, sáltalo: solo son imprescindibles la copia, el 
 1. Conecta el Pixel por USB y desbloquéalo.
 2. Baja las notificaciones, toca *Cargando este dispositivo por USB* y elige **Transferencia de archivos**.
 3. En el Explorador, abre el Pixel y busca las fotos de hoy. Suelen estar en `DCIM\Camera`.
-4. Cópialas en `C:\Proyectos\PhootFlow Pruebas Escaneo\objeto` o en `…\antebrazo`.
+4. Cópialas en `C:\Escaneos\objeto` (o en `C:\Escaneos\antebrazo`).
 5. Abre un par en el PC para ver que están bien. Después bórralas del móvil, **también de la papelera**, y ya puedes quitar el modo avión y volver a activar la copia.
 
 Nada de WhatsApp, correo ni Drive: comprimen las fotos o las sacan a internet.
