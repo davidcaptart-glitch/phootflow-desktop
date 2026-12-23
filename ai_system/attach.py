@@ -114,7 +114,7 @@ def photo_fn(atts_of):
             if a is None:
                 raise C.ToolError(f"No hay ningún adjunto «{s}». Hay: " + (", ".join(atts_of()) or "ninguno") + ".")
             if a.use != "design":
-                raise C.ToolError(f"El adjunto {a.id} es solo referencia: sirve de estilo o información, no se puede "
+                raise C.Refused(f"El adjunto {a.id} es solo referencia: sirve de estilo o información, no se puede "
                                   "poner en el diseño.")
             if a.kind != "image" or not a.local_path:
                 raise C.ToolError(f"El adjunto {a.id} no es una foto que se pueda colocar.")
@@ -128,7 +128,7 @@ def no_photos(name: str):
     import graphics_ai_core as C
 
     def fn(ctx, source: str):
-        raise C.ToolError(f"Con {name} (solo pruebas) no se usan fotos: deja el hueco o usa formas y texto.")
+        raise C.Refused(f"Con {name} (solo pruebas) no se usan fotos: deja el hueco o usa formas y texto.")
     return fn
 
 

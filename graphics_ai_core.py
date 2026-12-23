@@ -40,6 +40,11 @@ class ToolError(ValueError):
     """Lo que el que llama ha pedido mal (un id, un valor): el mensaje dice lo que sí vale. Nada ha cambiado."""
 
 
+class Refused(ToolError):
+    """Una foto que se ha dicho que no (referencia, privacidad, «Sin fotos», proveedor sin fotos): ningún otro camino
+    la puede colocar (p. ej. la biblioteca de Flow)."""
+
+
 # ------------------------------------------------------------------ contexto
 @dataclass
 class Ctx:
@@ -161,6 +166,39 @@ def is_reference(ctx: Ctx, path: str) -> bool:
         return False
 
 
+REF_ONLY = ("Esa imagen es una referencia «Solo referencia»: sirve para inspirarse, no se pone en el diseño. Si es "
+            "tuya, márcala como tuya en Referencias.")
+
+
+def photo_block(ctx: Ctx, path: str, aid: str = "") -> str:
+    """Por qué esta foto no se puede poner en un diseño de la IA ('' = se puede), venga de donde venga (Subidos,
+    LIBRARY, la biblioteca de Flow): «Solo referencia», o lo que LIBRARY no deja compartir (`Catalog.privacy`: sale
+    alguien sensible sin permiso —un menor sin quién firme, una persona sin consentimiento— o es un documento
+    sensible). La misma regla que los adjuntos (`ai_attachments`). Si LIBRARY existe y no se puede leer, no."""
+    if is_reference(ctx, path):
+        return REF_ONLY
+    if not ctx.cfg_dir:
+        return ""
+    from library import catalog as LC
+    db = LC.default_path(ctx.cfg_dir)
+    if not os.path.exists(db):
+        return ""
+    try:
+        from library import schema as LS
+        cat = LC.Catalog(db, LS.Schema(ctx.cfg_dir), [])
+        try:
+            a = (cat.asset(aid) if aid else None) or (cat.by_path(path) if path else None)
+            priv = cat.privacy(a["id"]) if a else {"blocked": False}
+        finally:
+            cat.close()
+    except Exception:  # noqa: BLE001 — sin poder comprobarlo, no se usa
+        return "No he podido comprobar en LIBRARY si esa foto se puede usar, así que no la pongo."
+    if priv.get("blocked"):
+        return "Esa foto no se puede poner en el diseño: " + " ".join(priv.get("reasons") or []) + \
+            " Cámbialo en LIBRARY si tienes permiso."
+    return ""
+
+
 def default_photo(ctx: Ctx, source: str) -> tuple[str, str]:
     """(ruta, id) de una foto de Subidos o LIBRARY que se puede usar en el diseño; nunca una ruta suelta."""
     s = (source or "").strip()
@@ -194,9 +232,9 @@ def default_photo(ctx: Ctx, source: str) -> tuple[str, str]:
         if not os.path.exists(path):
             raise ToolError(f"«{a.get('name') or s}» ya no está en su sitio.")
         sid = s
-    if is_reference(ctx, path):
-        raise ToolError("Esa imagen es una referencia «Solo referencia»: sirve para inspirarse, no se pone en el "
-                        "diseño. Si es tuya, márcala como tuya en Referencias.")
+    why = photo_block(ctx, path, "" if sid.startswith("subidos:") else sid)
+    if why:
+        raise Refused(why)
     return path, sid
 
 

@@ -507,13 +507,16 @@ def photo_record(ctx: Ctx, source: str) -> dict:
     import flow_assets as FA
     try:
         path, _sid = ctx.use_photo(source)
-    except ToolError:
+    except ToolError as first:
         rec = None
-        if ctx.cfg_dir and source:
+        if ctx.cfg_dir and source and not isinstance(first, GC.Refused):   # solo si no estaba, nunca si se dijo que no
             lib = FA.Library(ctx.cfg_dir)
             rec = lib.assets.get(source)
         if not rec or rec.get("kind") not in ("photo", "image") or FA.link_status(rec) == "missing":
             raise
+        why = GC.photo_block(ctx, rec.get("path", ""))      # la misma regla que Subidos y LIBRARY
+        if why:
+            raise GC.Refused(why) from None
         return rec
     return FA.asset_record(path, "file")
 
