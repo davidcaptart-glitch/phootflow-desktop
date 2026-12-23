@@ -303,3 +303,33 @@ class Buscador(Base):
         self.ana["consent"]["image"] = "si"
         rep = F.export_athlete(self.doc, self.ana["id"], hits, os.path.join(self.dir, "Salida"))
         self.assertEqual((rep["copied"], rep["missing"]), (2, 0))
+
+    def test_plan_de_copia_carpetas_y_agrupar(self):
+        import sports.catalog as SCAT
+        import sports.finder as F
+        SM.update(self.doc, "teams", self.inf["id"], category=next(iter(SCAT.categories())))
+        cat = SCAT.categories()[self.inf["category"]] if self.inf["category"] else ""
+        self.analysis([("a.arw", [RED], 0), ("b.arw", [RED], 10)])
+        SCL.classify_session(self.doc, self.ev, self.ses, reader=FakeReader())
+        hits = F.find(self.doc, athlete=self.ana["id"])
+        F.decide(self.doc, hits[0], "confirmed", athlete=self.ana["id"])
+        F.decide(self.doc, hits[1], "confirmed", athlete=self.ana["id"])
+        hits = F.find(self.doc, athlete=self.ana["id"])
+        entrega = os.path.join(self.folder, "Editadas", "Entrega", "Color")
+        os.makedirs(entrega)
+        with open(os.path.join(entrega, "a.jpg"), "wb") as fh:
+            fh.write(b"jpg")
+        dest = os.path.join(self.dir, "Salida")
+        plan = F.export_plan(self.doc, self.ana["id"], hits, dest, parts=("club", "category", "athlete", "event"))
+        self.assertEqual([h.photo for h in plan["missing"]], ["b.arw"])          # sin exportar en Events
+        rel = os.path.relpath(plan["jobs"][0][1], dest).split(os.sep)
+        self.assertEqual(rel[:3], ["CD Prueba", cat, "Ana"])
+        self.assertEqual(plan["folder"], os.path.join(dest, "CD Prueba"))
+        self.assertFalse(os.path.exists(dest))                                    # el plan no copia nada
+        self.assertEqual([k for k, _ in F.group_hits(self.doc, self.ana, hits, "category")], [cat])
+        self.assertEqual([k for k, _ in F.group_hits(self.doc, self.ana, hits, "team")], ["Infantil A"])
+        self.ana["consent"]["image"] = "si"
+        rep = F.export_athlete(self.doc, self.ana["id"], hits, dest, parts=("athlete",))
+        self.assertEqual((rep["copied"], rep["missing_names"]), (1, ["b.arw"]))
+        self.assertTrue(os.path.isfile(os.path.join(dest, "Ana", "a.jpg")))
+        self.assertIn("Puede", F.consent_phrase(dict(self.ana, consent=dict(self.ana["consent"], publish="si"))))

@@ -111,6 +111,24 @@ def summary(hits: list[Hit]) -> dict:
     return out
 
 
+def clubs(cfg: str, current: dict | None = None) -> list[dict]:
+    """Los clubes guardados (el abierto, con lo que aún no se ha guardado). Para verlos juntos en **solo lectura**:
+    cada uno sigue en su `.pfsports` y nada se mezcla."""
+    import sports.store as SS
+    out = []
+    for p in SS.STORE.list_projects(cfg):
+        if current is not None and p["id"] == current["id"]:
+            out.append(current)
+            continue
+        try:
+            out.append(SS.STORE.load(cfg, p["id"]))
+        except (OSError, ValueError):
+            continue
+    if current is not None and all(d["id"] != current["id"] for d in out):
+        out.insert(0, current)
+    return out
+
+
 def counts_by_athlete(doc: dict, season: str | None = "") -> dict[str, dict]:
     """{id de deportista: {"confirmed": n, "suggested": n}} en todo el club (para la lista del buscador)."""
     out: dict = {}
@@ -211,17 +229,62 @@ def can_export(athlete: dict) -> tuple[bool, str]:
     return False, f"{athlete['name']}: {SM.CONSENT_TEXT[st].lower()}. Sin permiso de imagen no se le entregan fotos."
 
 
-def export_athlete(doc: dict, athlete_id: str, hits: list[Hit], dest: str, progress=None) -> dict:
-    """Copia los JPG de entrega de las fotos **confirmadas** a `<dest>/<deportista>/<fecha evento>/`.
-    Devuelve {"copied", "same", "missing", "folder"}. Lanza ValueError sin permiso de imagen."""
+# Carpetas al copiar, en este orden; se eligen cuáles se usan (`parts`). Por defecto, deportista / partido.
+PARTS = {"club": "Club", "category": "Categoría", "athlete": "Deportista", "event": "Partido"}
+DEFAULT_PARTS = ("athlete", "event")
+
+
+def event_label(doc: dict, e: dict) -> str:
+    return " ".join(x for x in (e["date"], SM.event_title(doc, e)) if x)
+
+
+def category_of(doc: dict, a: dict | None, e: dict) -> str:
+    """Categoría (nombre) del equipo que jugó ese evento en esa temporada: el del deportista si está, si no el
+    primero del evento. «» si el equipo no tiene categoría."""
+    import sports.catalog as SCAT
+    teams = [SM.item(doc, "teams", t) for t in e["teams"]]
+    teams = [t for t in teams if t]
+    mine = [t for t in teams if a and t["id"] in a["teams"]] or teams
+    cat = mine[0]["category"] if mine else ""
+    return SCAT.categories().get(cat, "") if cat else ""
+
+
+def team_of(doc: dict, a: dict | None, e: dict) -> str:
+    teams = [SM.item(doc, "teams", t) for t in e["teams"]]
+    mine = [t for t in teams if t and a and t["id"] in a["teams"]] or [t for t in teams if t]
+    return mine[0]["name"] if mine else ""
+
+
+GROUP_BY = {"event": "Partido", "category": "Categoría", "team": "Equipo"}
+
+
+def group_hits(doc: dict, a: dict | None, hits: list[Hit], by: str = "event") -> list[tuple[str, list[Hit]]]:
+    """Las fotos por partido (como la lámina), por categoría o por equipo, en el orden de los eventos."""
+    out: dict[str, list] = {}
+    for h in hits:
+        k = event_label(doc, h.event) if by == "event" else \
+            (category_of(doc, a, h.event) or "Sin categoría") if by == "category" else \
+            (team_of(doc, a, h.event) or "Sin equipo")
+        out.setdefault(k, []).append(h)
+    return list(out.items())
+
+
+def consent_phrase(a: dict) -> str:
+    """La frase de permiso de la ficha y de la copia (la misma que dice `can_export`)."""
+    st = SM.consent_state(a)
+    by = a["consent"]["by"]
+    txt = SM.CONSENT_TEXT[st]
+    return txt + (f". Firma: {by}" if by and st != "tutor" else "")
+
+
+def export_plan(doc: dict, athlete_id: str, hits: list[Hit], dest: str, parts=DEFAULT_PARTS) -> dict:
+    """Lo que haría `export_athlete` sin copiar nada: {"jobs": [(origen, destino)], "missing": [Hit sin exportar
+    en Events], "pending": n por confirmar (no van), "folder"}."""
     a = SM.item(doc, "athletes", athlete_id)
     if a is None:
         raise KeyError(athlete_id)
-    ok, why = can_export(a)
-    if not ok:
-        raise ValueError(why)
-    base = os.path.join(dest, folder_name(a["name"]))
-    jobs, missing, names = [], 0, {}
+    jobs, missing, names = [], [], {}
+    pending = sum(1 for h in hits if not h.via_team and h.state == "suggested")
     for h in hits:
         if h.via_team or h.state != "confirmed":
             continue
@@ -230,14 +293,42 @@ def export_athlete(doc: dict, athlete_id: str, hits: list[Hit], dest: str, progr
             names[sid] = _analysis_names(h.session)
         files = delivery_files(h, names[sid])
         if not files:
-            missing += 1
+            missing.append(h)
             continue
-        sub = folder_name(" ".join(x for x in (h.event["date"], SM.event_title(doc, h.event)) if x))
+        bits = {"club": doc["name"], "category": category_of(doc, a, h.event) or "Sin categoría",
+                "athlete": a["name"], "event": event_label(doc, h.event)}
+        sub = [folder_name(bits[p]) for p in PARTS if p in parts]
         for src, bw in files:
-            dst = os.path.join(base, sub, BW_DIR, os.path.basename(src)) if bw else \
-                os.path.join(base, sub, os.path.basename(src))
-            jobs.append((src, dst))
-    rep = {"copied": 0, "same": 0, "missing": missing, "folder": base}
+            jobs.append((src, os.path.join(dest, *sub, *([BW_DIR] if bw else []), os.path.basename(src))))
+    prefix = []                     # lo que es igual para todas: la carpeta que se abre al acabar
+    for p in PARTS:
+        if p not in parts:
+            continue
+        if p == "club":
+            prefix.append(folder_name(doc["name"]))
+        elif p == "athlete" and "category" not in parts:
+            prefix.append(folder_name(a["name"]))
+        else:
+            break
+    folder = os.path.join(dest, *prefix)
+    return {"jobs": jobs, "missing": missing, "pending": pending, "folder": folder}
+
+
+def export_athlete(doc: dict, athlete_id: str, hits: list[Hit], dest: str, progress=None,
+                   parts=DEFAULT_PARTS) -> dict:
+    """Copia los JPG de entrega de las fotos **confirmadas** a `<dest>/<carpetas de parts>/` (por defecto
+    `<deportista>/<fecha evento>/`). Devuelve {"copied", "same", "missing", "missing_names", "folder"}. Lanza
+    ValueError sin permiso de imagen."""
+    a = SM.item(doc, "athletes", athlete_id)
+    if a is None:
+        raise KeyError(athlete_id)
+    ok, why = can_export(a)
+    if not ok:
+        raise ValueError(why)
+    plan = export_plan(doc, athlete_id, hits, dest, parts)
+    jobs, base = plan["jobs"], plan["folder"]
+    rep = {"copied": 0, "same": 0, "missing": len(plan["missing"]), "folder": base,
+           "missing_names": [h.photo for h in plan["missing"]]}
     for i, (src, dst) in enumerate(jobs):
         s = os.stat(src)
         if os.path.exists(dst) and os.path.getsize(dst) == s.st_size and os.stat(dst).st_mtime_ns >= s.st_mtime_ns:
