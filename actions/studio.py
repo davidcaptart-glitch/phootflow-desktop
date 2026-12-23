@@ -141,7 +141,7 @@ BW_STYLES = ("Editorial", "Alto contraste", "Suave mate", "Película clásica", 
 MASK_KINDS = ("subject", "background", "sky", "face", "skin", "hair", "clothes")
 GROUPS_DEFAULT = "light, color, detail, effects, profile"
 
-DEVELOP_AI = False    # se abren a la IA (ai=True) cuando tests/test_ai_tools_views.py las liste (sesión de IA)
+DEVELOP_AI = True     # abiertas a la IA (ai=True); tests/test_ai_tools_views.py las cuenta
 _PHOTO = {"photo": {"type": "str", "max_len": 260, "help": "id de la foto (studio.photos.list); sin él, la abierta"}}
 _REL = {"relative": {"type": "bool", "default": False, "help": "sumar a los valores de ahora en vez de ponerlos"}}
 _ANS = {"photo": "id de la foto", "changed": "si ha cambiado algo", "step": "nombre del paso en el historial"}

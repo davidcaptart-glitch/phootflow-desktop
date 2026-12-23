@@ -165,7 +165,7 @@ MODES = ("blur", "bw", "color", "studio", "transparent")
 SUBJECTS = ("person", "object", "color")
 BACKDROPS = ("gris_estudio", "blanco", "negro", "corporativo", "calido", "old_master")
 
-RETOUCH_AI = False    # se abren a la IA (ai=True) cuando tests/test_ai_tools_views.py las liste (sesión de IA)
+RETOUCH_AI = True     # abiertas a la IA (ai=True); tests/test_ai_tools_views.py las cuenta
 
 
 def _n(lo, hi, help_="", **kw):

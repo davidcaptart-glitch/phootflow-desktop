@@ -61,7 +61,8 @@ class Registry(unittest.TestCase):
     def test_declared_like_the_rest(self):
         self.assertEqual(set(TOOLS), set(C.READ) | set(C.CHANGE))
         for a in AE.CALLS:
-            self.assertFalse(a.ai or a.palette or a.keys, a.id)
+            self.assertEqual(a.ai, AE.RETOUCH_AI, a.id)       # abiertas por la sesión de IA (test_ai_tools_views)
+            self.assertFalse(a.palette or a.keys, a.id)
             self.assertEqual((a.effect, a.undo), ("none", "none") if a.id in C.READ else ("document", "history"), a.id)
         self.assertFalse([i for i in TOOLS if any(w in i for w in ("export", "delete", "share", "liquify"))])
 

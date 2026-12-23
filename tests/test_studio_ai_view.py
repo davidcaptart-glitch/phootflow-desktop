@@ -49,7 +49,7 @@ def call(aid, **params):
 class Registry(unittest.TestCase):
     def test_declared_like_the_rest(self):
         for a in AST.DEVELOP:
-            self.assertFalse(a.ai, a.id)                     # las abre la sesión de IA, con su lista
+            self.assertEqual(a.ai, AST.DEVELOP_AI, a.id)     # abiertas por la sesión de IA (test_ai_tools_views)
             self.assertFalse(a.palette or a.keys, a.id)      # ni en Ctrl+K ni con teclas
             self.assertTrue(a.ai_doc, a.id)
             self.assertIn((a.effect, a.undo), (("none", "none"), ("document", "history")), a.id)
