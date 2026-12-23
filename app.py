@@ -2035,7 +2035,7 @@ class Main(QMainWindow):
         for w in (self.cloud_folder, self.cloud_btn, self.c_up_orig):
             w.setVisible(k > 0)
         if k == 1:
-            self.cloud_folder.setPlaceholderText("Enlace de la carpeta de Google Drive")
+            self.cloud_folder.setPlaceholderText("Opcional · vacío = PhootFlow › Entregas en tu Drive")
             self.cloud_btn.setText("Drive conectado ✓ (desconectar)" if self.drive.connected()
                                    else "Conectar Google Drive…")
         elif k == 2:
@@ -2515,7 +2515,8 @@ class Main(QMainWindow):
             if cloud["kind"] == 1:
                 if not self.drive.connected():
                     raise gdrive.DriveError("Conecta Google Drive antes de exportar, o elige «No subir».")
-                self.drive.check_folder(gdrive.folder_id_from(cloud["folder"]))
+                from collab.transport import events as CTE   # vacía = «PhootFlow/Entregas» (D-334, drive.file)
+                CTE.check_destination(self.drive, cloud["folder"])
             if cloud["kind"] == 2 and not os.path.isdir(cloud["folder"]):
                 raise gdrive.DriveError("Elige la carpeta sincronizada, o cambia el destino a «No subir».")
         except Exception as e:

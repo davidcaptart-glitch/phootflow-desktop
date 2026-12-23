@@ -1804,8 +1804,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   al leerlo y se borra. `drive.py` añade `metadata`, `children`, `download`, `move`, `quota`.
   `storage/providers/gdrive.py` (`GoogleDriveProvider`, «gdrive»): rutas de nombres sobre ids (caché solo de
   carpetas), MD5 de Drive para no pisar (`overwrite=True` sustituye el contenido del mismo archivo: mismo enlace y
-  comentarios), papelera de Drive, `duplicates_in`. `SCOPE` sigue siendo `drive` completo: pasar a `drive.file`
-  (D-05) rompe subir a carpetas pegadas por enlace y lo decide David. Pruebas en `tests/test_storage_gdrive.py`.
+  comentarios), papelera de Drive, `duplicates_in`. Pruebas en `tests/test_storage_gdrive.py`.
+  Permiso `drive.file` (D-05, D-334): PhootFlow solo ve lo que crea él. Quien conectó antes conserva el permiso
+  completo hasta volver a conectar (`Drive.wide_permission`; aviso `drive.scope` de `settings_link.notices`, una vez).
+  Events: la carpeta de entrega es opcional, vacía = «PhootFlow/Entregas/<sesión>» (`collab.transport.events.
+  delivery_parent`); una carpeta pegada que ya no se ve da `PASTED_NOT_VISIBLE` antes de exportar
+  (`check_destination`). Quitar un enlace que ya no se ve queda pendiente con `collab.transport.drive.NOT_VISIBLE`,
+  nunca se da por quitado. `drive.not_visible(e)` = 403/404. Pruebas en `tests/test_drive_file_scope.py`.
   Etapa S4 (plan en `docs/hoja_de_ruta/plan_almacenamiento_S4.md`), hechos el estado y el modo híbrido. Modos de
   `config.MODES`: local · share · hybrid · cloud_cache (`cloud_first` se lee como cloud_cache). `storage/status.py`
   = el contrato con LIBRARY (§10, sin Qt, nunca escriben en el registro): `Storage.for_cfg(cfg).status/status_many/

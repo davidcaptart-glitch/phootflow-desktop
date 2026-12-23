@@ -28,7 +28,7 @@ KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "R
 ORIGINS = ("events", "flow", "entity_hub", "history",
            # «Compartir…» de cada módulo (C6, `module_share`)
            "studio", "edits", "graphics", "vector", "fashion", "render", "forms", "sculpt",
-           "portrait", "celebration")           # la entrega de cada espacio (`<espacio>.delivery`)
+           "portrait", "celebration", "nightlife")           # la entrega de cada espacio (`<espacio>.delivery`)
 # Días hasta que caduca un enlace nuevo de cada tipo (None = no caduca). Aprobado por David el 17/12/2026.
 EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30,
                                       "proposal": 30,       # propuestas al cliente (H4), como las revisiones
@@ -39,6 +39,9 @@ DAY = 86400.0
 STATES = {"none": "Sin caducidad", "ok": "Activo", "expiring": "Caduca pronto", "expired": "Caducado",
           "revoked": "Sin acceso público", "pending": "Pendiente de quitar"}
 PENDING = "pendiente"       # `revoked_why` de un acceso que se quiso quitar y aún no se pudo (se reintenta)
+NOT_VISIBLE = ("PhootFlow ya no ve esta carpeta con el permiso nuevo de Drive (solo lo que crea él). El enlace sigue "
+               "abierto: quítalo en drive.google.com (Compartir › Acceso general › Restringido) o vuelve a conectar "
+               "Drive y se reintentará solo")
 # Tipos que no se quitan quitando el enlace de la carpeta: cada persona tiene su permiso (H4: `proposal_drive`;
 # galerías por correo: `person_share`).
 # Quitar el acceso = quitar el permiso a cada una y comprobarlo; si no se puede, queda «pendiente de quitar».
@@ -157,12 +160,18 @@ class Links:
                 self.mark_pending(rec["id"], f"{why}: {e}")
                 raise
         else:
-            n = drive.unshare(rec["folder_id"]) if rec["folder_id"] else 0
+            try:
+                n = drive.unshare(rec["folder_id"]) if rec["folder_id"] else 0
+            except Exception as e:
+                import drive as gdrive
+                self.mark_pending(rec["id"], f"{why}: " + (NOT_VISIBLE if gdrive.not_visible(e) else str(e)))
+                raise
         if rec["revoked_at"] is None:
             self.mark_revoked(rec["id"], why, now)
         return n
 
     def mark_pending(self, lid: str, why: str) -> None:
+        """El acceso sigue abierto y se reintenta al arrancar (`enforce_expiry`)."""
         with self.st.tx() as db:
             self.st.update(db, "drive_link", {"id": lid}, {"revoked_why": f"{PENDING} · {why}"[:500],
                                                           "updated": time.time()})

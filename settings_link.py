@@ -149,6 +149,15 @@ def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
                                   LINKS, ""))
     except Exception:
         pass
+    try:   # Drive con el permiso de antes (todo el Drive): volver a conectar para pedir solo lo de PhootFlow (D-334)
+        import drive as gdrive
+        dv = gdrive.Drive(cfg_dir)
+        if dv.connected() and dv.wide_permission():
+            out.append(Notice("drive.scope", tr("PhootFlow pide ahora menos permiso en tu Google Drive: solo lo que "
+                                                "crea él. Vuelve a conectarlo cuando quieras; hasta entonces todo "
+                                                "sigue funcionando."), "storage", "drive", "warn"))
+    except Exception:
+        pass
     try:   # licencia que hay que renovar
         import license as LIC
         e = LIC.evaluate()

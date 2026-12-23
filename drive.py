@@ -21,7 +21,12 @@ from storage.secrets import SecretFile
 
 API = "https://www.googleapis.com/drive/v3"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3"
-SCOPE = "https://www.googleapis.com/auth/drive"
+# D-05 / D-334: solo lo que crea PhootFlow (o lo que el usuario abre con él). Ámbito no sensible: no pide la
+# verificación de Google para «restringidos». Quien conectó antes sigue con el permiso completo hasta que vuelva a
+# conectar (`wide_permission` lo dice; Ajustes avisa una vez).
+SCOPE = "https://www.googleapis.com/auth/drive.file"
+FULL_SCOPE = "https://www.googleapis.com/auth/drive"
+NOT_VISIBLE = (403, 404)
 CHUNK = 16 * 1024 * 1024
 FOLDER_MIME = "application/vnd.google-apps.folder"
 
@@ -30,6 +35,11 @@ class DriveError(RuntimeError):
     def __init__(self, msg: str = "", code: int | None = None):
         super().__init__(msg)
         self.code = code          # el código HTTP de Drive, si lo hubo (404 = ya no existe)
+
+
+def not_visible(err: Exception) -> bool:
+    """¿Es un «no existe o no puedes verlo»? Con `drive.file` es lo que da algo que PhootFlow no creó."""
+    return isinstance(err, DriveError) and getattr(err, "code", None) in NOT_VISIBLE
 
 
 def folder_id_from(text: str) -> str:
@@ -88,6 +98,15 @@ class Drive:
 
     def connected(self) -> bool:
         return self.has_client() and (self.secret.exists() or os.path.exists(self.token_path))
+
+    def wide_permission(self) -> bool:
+        """True si el permiso guardado es el de antes (todo el Drive). Sin conectar, False."""
+        try:
+            tok = self._tok or self._load_token()
+        except Exception:                                      # sin conectar, dañado o de otro usuario
+            return False
+        scopes = (tok.get("scope") or FULL_SCOPE).split()      # los de antes no siempre lo guardaban
+        return FULL_SCOPE in scopes
 
     def disconnect(self) -> None:
         self._tok = None

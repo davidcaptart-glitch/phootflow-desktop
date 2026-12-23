@@ -24,6 +24,50 @@ from collab.transport import drive as LD
 PROFILE = "delivery"
 COMMENT = "commenter"        # ver, descargar y comentar (por defecto en una entrega nueva)
 VIEW = "reader"              # solo ver y descargar
+DEFAULT_PARENTS = ("PhootFlow", "Entregas")   # sin carpeta elegida (D-334): la crea PhootFlow en tu Drive
+PASTED_NOT_VISIBLE = (
+    "PhootFlow ya no puede subir a esta carpeta de Drive. Desde ahora PhootFlow solo pide permiso para lo que crea "
+    "él (no ve el resto de tu Drive), y esta carpeta la creaste tú.\n\n"
+    "Deja vacío el campo de la carpeta y PhootFlow creará «PhootFlow › Entregas › <sesión>» en tu Drive, o elige "
+    "«Carpeta sincronizada» si usas Drive para escritorio.\n\n"
+    "Lo que ya compartiste antes sigue igual, con su enlace y su caducidad.")
+
+
+def delivery_parent(drive, folder_link: str = "") -> str:
+    """El id de la carpeta de Drive donde va la carpeta de la sesión. Sin enlace, «PhootFlow/Entregas» (la crea la
+    app, así que vale con `drive.file`); con enlace, el id de la carpeta pegada (si PhootFlow no puede verla, lo dirá
+    Drive al crear dentro la carpeta de la sesión: `publish_session` lo cambia por `PASTED_NOT_VISIBLE`)."""
+    import drive as gdrive
+    link = (folder_link or "").strip()
+    if not link:
+        parent = "root"
+        for name in DEFAULT_PARENTS:
+            parent = drive.ensure_folder(name, parent)
+        return parent
+    return gdrive.folder_id_from(link)
+
+
+def _session_folder(drive, session: str, folder_link: str) -> str:
+    import drive as gdrive
+    try:
+        return drive.ensure_folder(session, delivery_parent(drive, folder_link))
+    except gdrive.DriveError as e:
+        if (folder_link or "").strip() and gdrive.not_visible(e):
+            raise gdrive.DriveError(PASTED_NOT_VISIBLE, e.code) from e
+        raise
+
+
+def check_destination(drive, folder_link: str = "") -> None:
+    """Antes de exportar: lanza `DriveError` con palabras llanas si la carpeta pegada no vale. Vacío = vale (no
+    pregunta nada a Drive)."""
+    import drive as gdrive
+    if (folder_link or "").strip():
+        try:
+            drive.check_folder(gdrive.folder_id_from(folder_link))
+        except gdrive.DriveError as e:
+            if gdrive.not_visible(e):
+                raise gdrive.DriveError(PASTED_NOT_VISIBLE, e.code) from e
+            raise
 
 
 def ref_of(out: str) -> str:
@@ -89,10 +133,9 @@ def current_role(cfg_dir: str | None, out: str) -> str | None:
 def publish_session(drive, session: str, out: str, tree, zip_path=None, originals: bool = False,
                     progress=None, folder_link: str = "", cfg_dir: str | None = None) -> str:
     """`tree` = [(carpeta, archivo)] bajo `out`; `progress(a, b, texto)`. Devuelve el enlace de «Editadas»."""
-    import drive as gdrive
     emit = progress or (lambda *a: None)
     tree = list(tree)
-    root = drive.ensure_folder(session, gdrive.folder_id_from(folder_link))
+    root = _session_folder(drive, session, folder_link)
     edited = drive.ensure_folder("Editadas", root)
     cache = {".": edited}
     uploaded = []
