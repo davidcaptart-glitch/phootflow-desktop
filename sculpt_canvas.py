@@ -6,10 +6,11 @@ que cambian: se escriben encima de los suyos, sin tocar `render3d`.
 """
 from __future__ import annotations
 
+import atexit
 import time
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPen
 
 import brand_icons as BI
@@ -26,6 +27,17 @@ AXIS = QColor("#E5484D")
 VERTEX = 48                                   # bytes por esquina en `render3d.gl.upload`
 MIN_PX, MAX_PX = 6, 400
 COLOR_TOOLS = ("paint", "pick", "fill", "erase")
+
+
+def _tidy_exit() -> None:
+    """Al salir, lo que quedó por borrar (`deleteLater`) se borra con la QApplication aún en pie. Un visor 3D que siguiera vivo
+    después aborta el proceso: Qt guarda por hilo lo que usa `QPainter` sobre OpenGL y, para soltarlo con su contexto aún vivo,
+    crea una superficie cuando ya no hay aplicación («QPixmap: Must construct a QGuiApplication…», 0xC0000409)."""
+    if QCoreApplication.instance() is not None:
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+atexit.register(_tidy_exit)              # va al revés: antes que la salida de PySide6, ya importado, que destruye la aplicación
 
 
 class SculptViewer(SceneViewer):

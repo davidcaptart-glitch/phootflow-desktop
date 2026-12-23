@@ -196,4 +196,6 @@ figura no hay sombra propia: el color se ve como es. Llega igual a RENDER, GLB, 
 - Sale en una sola pieza: el pelo y la camiseta no se mueven por separado.
 - **Modelos de fuera.** Comprobados un GLB real con textura y otros hechos aquí al estilo de Tripo (960.000 triángulos, JPEG y WebP, con agujeros) y su OBJ: llegan con su
   color. **Sin probar con un archivo de Tripo de verdad.** No entran los GLB comprimidos con meshopt (se dice), y el color por punto de otros programas se pierde (se avisa).
+- **Al cerrar** (`SculptView.shutdown`): se cancela lo que esté en marcha, se espera a que pare (de 0,2 a 3,3 s medidos, 10 como mucho) y se guarda. Las ventanas 3D
+  pendientes de borrar se borran antes que la aplicación (`sculpt_canvas._tidy_exit`); si no, Qt aborta con 0xC0000409. Pruebas en `tests/test_sculpt_close.py`.
 - Sin probar: la descarga real de 1,68 GB desde la ventana y el lápiz físico al pintar.

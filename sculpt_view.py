@@ -16,7 +16,7 @@ import threading
 import time
 
 import numpy as np
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
@@ -1183,12 +1183,23 @@ class SculptView(QWidget):
             e.acceptProposedAction()
             QTimer.singleShot(0, lambda: self.open_path(p))
 
+    def _stop_all(self, most: float = 10.0) -> None:
+        """Cancela lo que esté en marcha y espera a que pare: al salir no queda ningún hilo a medias y se puede guardar."""
+        end = time.monotonic() + most
+        while (self.busy or self.create.job == "figure") and time.monotonic() < end:
+            self.cancel.set()
+            self.create.cancel.set()
+            QCoreApplication.sendPostedEvents(None, QEvent.MetaCall)      # así llega el aviso de que ha parado
+            time.sleep(0.005)
+
     def shutdown(self) -> None:
-        self.cancel.set()
         self.create.shutdown()
         self.viewer.finish()
+        self._stop_all()
         if not self.busy:
             self.save_now(wait=True)
+        with _SAVING:                                        # un guardado a medias acaba antes de salir
+            pass
         self.viewer.release_gl()
 
     def closeEvent(self, e) -> None:
