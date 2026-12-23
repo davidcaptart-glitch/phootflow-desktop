@@ -29,4 +29,12 @@ def tick(v: float, name: str | None = None) -> None:
     if fn is not None:
         if name is not None:
             _here.name = name
-        fn(float(v), _here.name)
+        _here.v = float(v)
+        fn(_here.v, _here.name)
+
+
+def beat() -> None:
+    """Avisa sin avanzar, en lo que tarda por dentro: así se puede cancelar antes."""
+    fn = getattr(_here, "fn", None)
+    if fn is not None:
+        fn(getattr(_here, "v", 0.0), getattr(_here, "name", ""))

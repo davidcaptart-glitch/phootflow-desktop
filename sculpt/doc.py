@@ -493,7 +493,7 @@ class Model:
         for L in d["layers"]:
             pos = L["mesh"]["pos"] + by
             rings = _frame(np.vstack([pos, pos.min(axis=0) + 0.01]))
-            p = clean_part({"id": new_id(), "name": L["name"], "color": L["color"], "rings": rings, "own": {"kind": "model"}})
+            p = clean_part({"id": new_id(), "name": L["name"], "color": L["color"], "rings": rings, "own": L.get("own") or {"kind": "model"}})
             if L["tex"]:
                 p["tex"], p["box"] = hashlib.sha256(L["tex"]).hexdigest(), [*rings[0][0], *rings[0][2]]
                 self.textures[p["tex"]] = L["tex"]

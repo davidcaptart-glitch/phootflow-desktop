@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 
 from . import mesh as M
-from .progress import tick
+from .progress import beat, tick
 
 MAX_CELLS = 48_000_000
 MIN_TRIS = 4
@@ -93,6 +93,7 @@ class Surface:
         k = min(k, len(self.tri))
         tri, bar, dist = np.empty(len(q), np.int64), np.empty((len(q), 3)), np.empty(len(q))
         for s in range(0, len(q), 60_000):
+            beat()
             x = q[s:s + 60_000]
             i, _d = self.ix.knnSearch((x - self.org).astype(np.float32), k, params={"checks": 48})
             i, y = i.reshape(-1), np.repeat(x, k, axis=0)
@@ -411,17 +412,9 @@ def _inside(p: np.ndarray, t: np.ndarray, org: np.ndarray, v: float, dim, wound:
     return votes >= 2
 
 
-def skin(p: np.ndarray, t: np.ndarray, v: float, sf: Surface | None = None, wound: bool = True) -> tuple[np.ndarray, np.ndarray]:
-    """La piel de la figura mirada en cubos de lado `v`: cerrada siempre, aunque la de entrada tenga agujeros o se atraviese."""
-    lo, size = p.min(axis=0), np.ptp(p, axis=0)
-    dim = tuple((np.ceil(size / v).astype(int) + 4).tolist())
-    if np.prod(dim, dtype=float) > MAX_CELLS:
-        raise ValueError("La malla es demasiado grande para ese detalle")
-    org = lo - v * np.array([1.3713, 1.2937, 1.4171])     # ningún punto de la rejilla cae justo en una cara recta
-    ins = _inside(p, t, org, v, dim, wound)
-    if not ins.any():
-        raise ValueError("La figura no tiene nada dentro a ese tamaño: sube los triángulos")
-    tick(0.4)
+def _tetra(ins: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(punto de la rejilla de una punta, el de la otra, triángulos): los lados que cruzan de dentro a fuera."""
+    dim = ins.shape
     cells = np.zeros(tuple(d - 1 for d in dim), np.uint8)
     for x, y, z in _BITS:
         cells += ins[x:dim[0] - 1 + x, y:dim[1] - 1 + y, z:dim[2] - 1 + z]
@@ -440,17 +433,41 @@ def skin(p: np.ndarray, t: np.ndarray, v: float, sf: Surface | None = None, woun
     lows, highs = np.concatenate(lows), np.concatenate(highs)
     big = int(np.prod(dim, dtype=np.int64))
     key, inv = np.unique(lows.astype(np.int64) * big + highs, return_inverse=True)
-    a, b = key // big, key % big
+    return key // big, key % big, inv.reshape(-1, 3)
+
+
+def skin(p: np.ndarray, t: np.ndarray, v: float, sf: Surface | None = None, wound: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    """La piel de la figura mirada en cubos de lado `v`: cerrada siempre, aunque la de entrada tenga agujeros o se atraviese."""
+    lo, size = p.min(axis=0), np.ptp(p, axis=0)
+    dim = tuple((np.ceil(size / v).astype(int) + 4).tolist())
+    if np.prod(dim, dtype=float) > MAX_CELLS:
+        raise ValueError("La malla es demasiado grande para ese detalle")
+    org = lo - v * np.array([1.3713, 1.2937, 1.4171])     # ningún punto de la rejilla cae justo en una cara recta
+    ins = _inside(p, t, org, v, dim, wound)
+    if not ins.any():
+        raise ValueError("La figura no tiene nada dentro a ese tamaño: sube los triángulos")
+    tick(0.4)
+    a, b, tri = _tetra(ins)
 
     def place(i):
-        return org + v * np.column_stack([i // mul[0], i // dim[2] % dim[1], i % dim[2]])
+        return org + v * np.column_stack(np.unravel_index(i, dim))
     ids, back = np.unique(np.concatenate([a, b]), return_inverse=True)
     sf = sf or Surface(p, t, v)
     d = np.minimum(sf.at(place(ids), k=4)[2], 2 * v)[back.reshape(-1)]
     da, db = d[:len(a)], d[len(a):]
     s = np.clip(da / np.maximum(da + db, 1e-300), 0.03, 0.97)[:, None]
     tick(0.55)
-    return place(a) * (1 - s) + place(b) * s, inv.reshape(-1, 3)
+    return place(a) * (1 - s) + place(b) * s, tri
+
+
+def level(f: np.ndarray, org, v: float) -> tuple[np.ndarray, np.ndarray]:
+    """La piel de un campo mirado en una rejilla de lado `v`: donde `f` pasa de positivo (dentro) a negativo. Cerrada siempre."""
+    f = np.pad(f, 1, constant_values=-1.0)
+    a, b, tri = _tetra(f > 0)
+    u, w = f.reshape(-1)[a].astype(float), f.reshape(-1)[b].astype(float)
+    s = np.clip(u / (u - w), 0.03, 0.97)[:, None]
+    x, y = (np.column_stack(np.unravel_index(i, f.shape)) for i in (a, b))
+    return np.asarray(org, float) + v * (x * (1 - s) + y * s - 1), tri
 
 
 def _settle(p, t, sf: Surface, near: float, rounds: int = 3) -> np.ndarray:
@@ -515,17 +532,22 @@ def remesh(m: dict, target: int, wound: bool = True) -> tuple[dict, float]:
     sf = Surface(p, t, h)
     q, s = skin(p, t, v, sf, wound)
     q, s = _no_dust(q, s)
+    q, s = even(q, s, sf, v, target)
+    out = {"pos": q, "tri": s, **carried(sf, m, q, s)}
+    # lo que había y ya no: de los puntos de antes a la superficie nueva
+    lost = float(Surface(q, s, h).at(p[np.unique(t)])[2].max())
+    return out, lost
+
+
+def even(q, s, sf: Surface, v: float, target: int) -> tuple[np.ndarray, np.ndarray]:
+    """La piel sacada con cubos de lado `v`, con unos `target` triángulos parejos sobre la superficie `sf`."""
     if len(s) > target:
         q = _settle(q, s, sf, 2 * v, 1)                   # los cubos dejan astillas en lo que va derecho con ellos: así, ninguna
         r = {"pos": q, "rest": q, "mask": np.zeros(len(q)), "tri": s, "side": np.zeros(len(s), np.uint8)}
         r = reduce(r, target, even=True)
         q, s = r["pos"], r["tri"]
     q = _settle(q, s, sf, 2 * v)
-    q = _uncross(q, s)
-    out = {"pos": q, "tri": s, **carried(sf, m, q, s)}
-    # lo que había y ya no: de los puntos de antes a la superficie nueva
-    lost = float(Surface(q, s, h).at(p[np.unique(t)])[2].max())
-    return out, lost
+    return _uncross(q, s), s
 
 
 def _no_dust(p, t) -> tuple[np.ndarray, np.ndarray]:
