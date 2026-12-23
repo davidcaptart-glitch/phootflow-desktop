@@ -360,6 +360,24 @@ class QueueTest(Base):
         self.assertIn("sin red", self.q.job(jid)["errors"][0]["error"])
         self.fake.upload = orig
 
+    def test_yields_to_events(self):
+        p = self.delivery()
+        self.st.request("upload", [p], base=self.sess)
+        with SY.busy("events.export"):
+            self.assertTrue(SY.held())
+            self.assertFalse(self.q.run_once())
+        self.assertFalse(SY.held())
+        self.assertTrue(self.q.run_once())
+
+    def test_connecting_does_not_turn_on_hybrid(self):
+        cfg = SC.default_config()
+        cfg["accounts"].append({"id": "drive", "provider": "gdrive", "label": "Mi Drive", "root": ""})
+        SC.add_rule(cfg, "global", category="*", account="drive")          # solo la cuenta, sin modo
+        self.st._config = cfg
+        self.delivery()
+        self.assertIsNone(self.st.sync_folder(self.sess))
+        self.assertEqual(SC.resolve(cfg, "*")["mode"], "share")
+
     def test_throttle(self):
         sleeps = []
         clock = [0.0]

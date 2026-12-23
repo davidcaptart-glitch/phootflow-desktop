@@ -153,7 +153,7 @@ class ConfigTest(unittest.TestCase):
     def test_no_rules_means_as_today(self):
         r = C.resolve(C.default_config(), "photos.raw")
         self.assertIsNone(r["account"])
-        self.assertEqual(r["mode"], "hybrid")
+        self.assertEqual(r["mode"], "share")
         self.assertEqual(C.destination(C.default_config(), "deliveries", "a.jpg"), (None, None))
 
     def test_levels_override_field_by_field(self):

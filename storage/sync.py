@@ -73,6 +73,48 @@ class Cancelled(Exception):
     pass
 
 
+# ---- ceder el paso: un análisis o una exportación en marcha manda sobre la cola
+_HOLDS: dict[str, int] = {}
+_HOLDS_LOCK = threading.Lock()
+YIELD_SECONDS = 0.5
+
+
+def hold(name: str) -> None:
+    """Algo pesado empieza (p. ej. «events.export»): la cola no coge tareas nuevas y lo que está subiendo se para
+    entre trozo y trozo hasta `release`. Se puede anidar."""
+    with _HOLDS_LOCK:
+        _HOLDS[name] = _HOLDS.get(name, 0) + 1
+
+
+def release(name: str) -> None:
+    with _HOLDS_LOCK:
+        n = _HOLDS.get(name, 0) - 1
+        if n > 0:
+            _HOLDS[name] = n
+        else:
+            _HOLDS.pop(name, None)
+
+
+def held() -> bool:
+    with _HOLDS_LOCK:
+        return bool(_HOLDS)
+
+
+class busy:
+    """`with storage.sync.busy("events.analyze"): …` = `hold` + `release`, también si falla."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def __enter__(self):
+        hold(self.name)
+        return self
+
+    def __exit__(self, *exc):
+        release(self.name)
+        return False
+
+
 def md5_of(path: str) -> str:
     h = hashlib.md5()
     with open(path, "rb") as f:
@@ -391,6 +433,8 @@ class SyncQueue:
         last = [0]
 
         def cb(done, total=None):
+            while held() and not self._stop.is_set() and t["job_id"] not in self._cancel:
+                self._sleep(YIELD_SECONDS)                 # cede el paso sin perder lo ya enviado
             if t["job_id"] in self._cancel or self._stop.is_set():
                 raise Cancelled()
             throttle.add(max(0, int(done) - last[0]))
@@ -399,7 +443,9 @@ class SyncQueue:
         return cb, last
 
     def run_once(self) -> bool:
-        """Hace la siguiente tarea. False si no había ninguna."""
+        """Hace la siguiente tarea. False si no había ninguna o si hay que ceder el paso (`held`)."""
+        if held():
+            return False
         t = self._next()
         if t is None:
             return False

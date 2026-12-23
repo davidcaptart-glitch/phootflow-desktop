@@ -385,8 +385,10 @@ class Storage:
 
     def sync_folder(self, folder: str, project: str = "", screen: bool = False) -> str | None:
         """Sube lo de `folder` que aún no está en la nube, si esa carpeta trabaja en modo híbrido o de caché (si no,
-        no hace nada). Para que un módulo lo llame al acabar una etapa (analizar, exportar, archivar). Solo hace
-        stat: el alta en el registro y el hash van en la cola. Las carpetas ocultas y «Descartadas» no se suben."""
+        no hace nada). El modo tiene que haberlo elegido el usuario (una regla de Ajustes o del proyecto): el de por
+        defecto, «share», nunca sube nada aquí. Para que un módulo lo llame al acabar una etapa (analizar, exportar,
+        archivar). Solo hace stat: el alta en el registro y el hash van en la cola. Las carpetas ocultas (análisis,
+        caras, revisión) y «Descartadas» no se suben."""
         project = project or os.path.basename(os.path.normpath(folder))
         cfg = self.config()
         found = []
@@ -400,7 +402,8 @@ class Storage:
             if fs.category not in rules:
                 rules[fs.category] = SC.resolve(cfg, fs.category or "*", project=project)
             r = rules[fs.category]
-            if r["mode"] in FREE_MODES and r["account"] and fs.can("upload"):
+            # solo si el usuario eligió ese modo (una regla lo dice): conectar una cuenta no sube nada por sí solo
+            if r["mode"] in FREE_MODES and r["why"].get("mode") and r["account"] and fs.can("upload"):
                 want.append((p, fs))
         return self._enqueue("upload", want, None, folder, project, screen)
 

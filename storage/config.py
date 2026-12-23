@@ -40,8 +40,8 @@ MODES = {"local": "Solo en este equipo",
 MODE_ALIASES = {"cloud_first": "cloud_cache"}      # nombre de la etapa S2
 KEEP_LOCAL = {"all": "Todo", "working": "Lo que estoy usando", "none": "Nada (solo caché)"}
 FIELDS = ("account", "root", "structure", "mode", "keep_local", "versions", "backup")
-DEFAULTS = {"account": None, "root": "", "structure": "", "mode": "hybrid", "keep_local": "working",
-            "versions": 10, "backup": False}
+DEFAULTS = {"account": None, "root": "", "structure": "", "mode": "share", "keep_local": "working",
+            "versions": 10, "backup": False}          # «share»: conectar una cuenta no enciende el híbrido
 PLACEHOLDERS = ("project", "workspace", "product", "category", "year", "month", "client")
 _PH = re.compile(r"\{([a-z]+)\}")
 
