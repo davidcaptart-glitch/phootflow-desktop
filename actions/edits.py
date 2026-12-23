@@ -275,7 +275,7 @@ CALLS = [
           "Los lunares y las manchas grandes se dejan.", {},
           {"found": "cuántas"}),
     _edit("retouch.remove", "Quitar algo de la foto", "Quita un objeto (o una persona entera) por un punto o una caja y rellena "
-          "el hueco en este equipo. Nunca una parte de una persona.",
+          "el hueco en este equipo. Un punto no coge la sombra: con box, sí. Nunca una parte de una persona.",
           {"x": _n(0, 1), "y": _n(0, 1), "box": _s(_BOX, 80, default="")}, {"what": "qué era", "area": "% de la foto"}),
     _edit("retouch.background", "Cambiar el fondo", "Desenfocarlo, en B/N, de un color, de estudio o transparente.",
           {"mode": _c(MODES, default="blur"), "amount": _n(0, 100, "blur: cuánto", default=40),

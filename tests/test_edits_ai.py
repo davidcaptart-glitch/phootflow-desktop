@@ -346,5 +346,81 @@ class RetouchTest(unittest.TestCase):
             self.assertIn("ninguna cara", self.bad("retouch.portrait"))
 
 
+class ThreeJobs(unittest.TestCase):
+    """Los tres encargos de ejemplo, resueltos solo con llamadas (las imágenes que miró una persona salen de aquí)."""
+    setUpClass, setUp = RetouchTest.__dict__["setUpClass"], RetouchTest.setUp       # la cara dibujada y sus modelos
+    call = LayersTest.call
+
+    def open(self, name, img):
+        self.h = C.Host(X.save(os.path.join(self.dir, name), img))
+        with open(self.h.ctx.path, "rb") as f:
+            self.was = f.read()
+
+    def done(self):
+        self.assertEqual(C.check(self.h.doc, self.h.ctx)["issues"], [])
+        with open(self.h.ctx.path, "rb") as f:
+            self.assertEqual(f.read(), self.was)
+        px, room = self.h.ctx.look(self.h.doc), EE.apply_crop(self.h.ctx.small, self.h.ctx.box)
+        self.assertEqual(px.shape, room.shape)
+        return px, room
+
+    def test_portrait(self):
+        self.open("retrato.jpg", self.img)
+        self.call("retouch.blemishes")
+        self.call("retouch.portrait", level="editorial", blemishes=False)
+        self.call("retouch.background", mode="blur", amount=55)
+        self.call("adjust.add", adjust="curves", points="0:0, 25:22, 75:79, 100:100")
+        px, was = self.done()
+        self.assertGreaterEqual(C.texture(self.h.doc, self.h.ctx), C.TEXTURE_KEEP)
+        k = px.shape[1] / X.W
+        eye = (slice(int(575 * k), int(625 * k)), slice(int(645 * k), int(740 * k)))
+        self.assertGreater(np.corrcoef(px[eye].ravel(), was[eye].ravel())[0, 1], 0.97)       # el ojo, el mismo
+        shelf = (slice(0, int(110 * k)), slice(0, int(1100 * k)))
+        edges = [float(np.abs(np.diff(i[shelf], axis=1)).max()) for i in (px, was)]
+        self.assertLess(edges[0], 0.4 * edges[1])                                            # los libros, borrosos
+
+    def test_beach(self):
+        img, at = X.beach()
+        self.open("playa.jpg", img)
+        with mock.patch.object(M, "segment", side_effect=lambda im, key="": np.dstack(
+                [np.ones(im.shape[:2], np.float32)] + [np.zeros(im.shape[:2], np.float32)] * 5)), \
+                mock.patch.object(M, "faces_scaled", return_value=[]), \
+                mock.patch.object(EE, "lama_ready", return_value=True), \
+                mock.patch.object(EE, "lama_inpaint", side_effect=lambda c, h: cv2.inpaint(
+                    (c * 255).astype(np.uint8), (h > .5).astype(np.uint8), 5, cv2.INPAINT_TELEA).astype(np.float32) / 255):
+            self.call("retouch.remove", box="0.645,0.69,0.81,0.9")
+            self.call("adjust.add", adjust="vibrance", vibrance=30)
+            self.call("adjust.add", adjust="look", look="golden", amount=35)
+            self.assertEqual(self.call("photo.measure")["zones"][0]["zone"], "top")
+            t = self.call("text.add", text="Verano", y=.2, size=13, font="Georgia")["layer"]["id"]
+            self.assertIn("contrast", [i["rule"] for i in C.check(self.h.doc, self.h.ctx)["issues"]])
+            self.call("text.set", id=t, color="#14304f", shadow=False)               # lo que pide el aviso
+            px, was = self.done()
+        h, w = px.shape[:2]
+        x, y = int(at["ball"][0] * w), int(at["ball"][1] * h)
+        self.assertGreater(was[y, x, 0] - was[y, x, 1], 0.4)
+        self.assertLess(px[y, x, 0] - px[y, x, 1], 0.25)
+
+    def test_product(self):
+        bg = np.empty((1000, 1500, 3), np.float32)
+        bg[:], bg[660:] = (.52, .39, .30), (.36, .25, .17)
+        self.open("mesa.jpg", bg)
+        pr = np.full((600, 600, 3), .97, np.float32)
+        X._ell(pr, (300, 330), (170, 200), (.12, .36, .34), 1.5)
+        X.save(os.path.join(self.dir, "frasco.jpg"), pr)
+        i = self.call("image.add", source="carpeta:frasco.jpg", x=.36, y=.56, width=34, cut="color",
+                      harmonize=35)["layer"]["id"]
+        self.call("image.set", id=i, shadow=45, shadow_size=2.5, shadow_distance=2.2, shadow_angle=60)
+        with mock.patch.object(M, "faces_scaled", return_value=[]):
+            self.call("adjust.add", adjust="exposure", exposure=-.7, zone="ellipse", box="0.08,0.1,0.66,0.98", invert=True,
+                      edge=9)
+            self.call("text.add", text="Agua\nde pino", x=.78, y=.42, size=9, font="Georgia", color="#fff4e0")
+            px, was = self.done()
+        h, w = px.shape[:2]
+        self.assertGreater(px[int(.6 * h), int(.36 * w), 1], px[int(.6 * h), int(.36 * w), 0])          # el frasco verde
+        self.assertLess(float(px[int(.38 * h), int(.22 * w)].max()), 0.6)                              # sin su fondo blanco
+        self.assertLess(px[20, -20].mean(), was[20, -20].mean() * .9)                                  # esquinas más oscuras
+
+
 if __name__ == "__main__":
     unittest.main()
