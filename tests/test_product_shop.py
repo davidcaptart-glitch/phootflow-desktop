@@ -123,6 +123,25 @@ class ShopTest(Base):
         self.assertEqual(SH.missing(self.doc, p["id"], ["principal"]), ["Falta el recorte"])
 
 
+class CatalogTest(Base):
+    def test_catalog_in_flow_and_scene_to_all(self):
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])          # el maquetado de FLOW mide el texto con Qt
+        import product.catalog as CT
+        import flow_store as FS
+        p2 = PM.add_product(self.doc, "Aceite", sku="ALB-ACE")
+        done, skipped = CT.apply_scene(self.doc, {"background": "negro", "reflect": 40})
+        self.assertEqual(len(done), 1)
+        self.assertEqual(skipped, ["Aceite: falta el recorte"])
+        SH.Batch(self.doc, SH.plan(self.doc, ["web"], ["principal"], self.cfg), self.cfg).run()
+        self.assertIn(os.sep + SH.TIENDA + os.sep, CT.photo_for(self.doc, self.p))
+        path, warns = CT.build(self.cfg, self.doc)
+        out = FS.read(path) if hasattr(FS, "read") else json.load(open(path, encoding="utf-8"))
+        self.assertEqual(len(out["pages"]), 1, "dos productos en una página de 2 × 2")
+        self.assertTrue(any("Aceite" in w for w in warns))
+        self.assertTrue(p2)
+
+
 class PageTest(Base):
     def test_page_review_and_batch(self):
         from PySide6.QtWidgets import QApplication
@@ -146,6 +165,7 @@ class PageTest(Base):
         self.assertEqual(SH.Batch.pending(self.doc), 0)
         pg.ask_csv = lambda: os.path.join(self.dir, "lista.csv")
         self.assertTrue(os.path.exists(pg.export_csv()))
+        self.assertTrue(os.path.exists(pg.catalog()))
 
 
 if __name__ == "__main__":

@@ -291,6 +291,10 @@ class ShopPage(QStackedWidget):
         b_csv.clicked.connect(self.export_csv)
         b_open = VK.button("Abrir la carpeta", "ghost", "folder")
         b_open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(SH.folder(self.doc))))
+        b_cat = VK.button("Catálogo en FLOW", "ghost", "flow",
+                          "Un documento de FLOW con todos los productos (2 × 2 por página) para retocarlo allí")
+        b_cat.clicked.connect(self.catalog)
+        foot.addWidget(b_cat)
         foot.addWidget(b_csv)
         foot.addWidget(b_open)
         pg.add(foot)
@@ -371,6 +375,19 @@ class ShopPage(QStackedWidget):
                 lambda d, t, j: setattr(self, "_prog", (d, t))), daemon=True)
             self._thread.start()
             self._poll.start()
+
+    def catalog(self) -> str | None:
+        import product.catalog as CT
+        try:
+            path, warns = CT.build(self.cfg, self.doc)
+        except ValueError as e:
+            self.old_text.setText(str(e))
+            return None
+        self.last_catalog = (path, warns)
+        if getattr(self.view, "open_in", None) is not None:
+            self.view.save_now()
+            self.view.open_in("flow", path)
+        return path
 
     def export_csv(self) -> str | None:
         path = self.ask_csv()

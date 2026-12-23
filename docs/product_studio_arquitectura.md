@@ -157,3 +157,43 @@ Riesgos: calidad del recorte en cristal y joyería; rendimiento del relight a re
 - **Pendiente (fase 4)**: los «elementos» de escena (podios, atrezo, rayos y partículas de `fx_engine`) llegan con
   los presets creativos que crean fondo + luces + elementos + colocación; el relight del propio producto también.
 - Pruebas en `tests/test_product_scene.py`.
+
+## 9. Fase 5 (hecha): fotos para tiendas (D-332) y luz a prueba
+
+- **Perfiles de tienda como datos** (`assets/product/tiendas.json`; los tuyos en `%APPDATA%\PhootFlow\product\tiendas\
+  <id>.json`, mandan por id): Amazon, Shopify, WooCommerce, Etsy, eBay, Instagram y «Portada de la web», cada uno con
+  su **página oficial** (`url`), la **fecha** en que se comprobó (`checked`, 23-12-2026) y `verified` = lo confirmado
+  en esa página. Lo demás se ve «sin comprobar» en la tarjeta y en la revisión (`shop.unverified`/`checked_text`).
+  Amazon entera sin comprobar: su página de requisitos pide iniciar sesión en Seller Central. WooCommerce: la medida
+  la decide el tema. Instagram: el ancho (1080) sí; la proporción 4:5, no en esa página.
+- **Motor** `product/shop.py` (sin Qt): `sources` = qué foto va en cada papel (principal = recorte sobre blanco puro
+  con el relleno de la categoría; secundaria y promocional = las escenas rehechas en la proporción de la tienda;
+  detalle = la foto). `plan` = producto × tienda × papel (varias tiendas y proporciones a la vez). `make` reduce al lado
+  largo de la tienda y **nunca amplía**. `review`: tamaño (aviso), blanco puro en las esquinas, cuánto ocupa contra la
+  categoría, producto cortado por el cuadro y **fidelidad** con el recorte reducido igual (estos dos **impiden
+  guardar**). Guardado en `<carpeta>/Tienda/<tienda>/<SKU>_<papel>.jpg` (sRGB, `jpeg_out`), apuntado en
+  `.phootflow_tienda.json`; **nunca pisa lo que no hizo PhootFlow** («-2»). `Batch` = lote con cancelar y reanudar,
+  `outdated` = lo guardado cuya foto, recorte o escena cambió (se avisa, nada se rehace solo), `csv_rows`/`write_csv`.
+  **Nada se sube** a ninguna tienda.
+- **Página «Tienda»** (`product/shop_ui.py`, lámina «ProductLuzTienda» vistas 4–6): tiendas y fotos, revisión una a
+  una («Guardar las N» guarda solo las que se pueden), todos los productos (lote con Parar/Seguir, «Rehacer / Dejarlos»,
+  «Lista en CSV…», «Abrir la carpeta», «Catálogo en FLOW»). Catálogo: «Recursos para tienda online» en desarrollo.
+- **Escenas preparadas** (`scene.PREPARED`: Natural, Minimal, Beauty, Lujo, Corporativo; `prepared`): solo fondo,
+  luz, sombras y reflejo de la escena de siempre; selector en la página «Escena».
+- **Luz, solo como prueba** (sin sección en la ventana): `python tools/medir_luz_producto.py [--isnet] [--guardar
+  CARPETA] [--fotos CARPETA]`. Fotos sintéticas con su verdad: caja mate, botella brillante, vaso de cristal, planta,
+  taza blanca y anillo. Medido el 23-12-2026 (recorte clásico / IS-Net, IoU): caja 100/80, botella 100/100, **vaso
+  0/26** (IS-Net lo deja opaco con el fondo viejo dentro), planta 97/98, taza blanca 91/98, anillo 49/100; la sombra
+  cae siempre al lado contrario de la luz y el producto sale igual (fidelidad 0). La escena **no vuelve a iluminar el
+  producto**: si la foto tiene la luz por un lado y la escena por el otro, se nota (el guion lo dice).
+
+## 10. Variantes y catálogo (fases 6 y 8): lo hecho sin lámina nueva
+
+- «Plantilla a varias»: `product/catalog.apply_scene` = la escena en el recorte principal de cada producto (botón
+  «Usar en todos» de la página Escena; los que no tienen recorte se dicen).
+- Catálogo en FLOW: `catalog.build` = documento de FLOW A4 con 2 × 2 productos por página por «Combinar datos» sobre
+  `products_table` (foto = la principal de la tienda, si no el recorte, si no la foto); se abre en FLOW. Necesita
+  QApplication, como todo FLOW.
+- **Pendiente (lámina o decisión)**: comparativas de variantes (imagen lado a lado: composición y textos), galerías
+  (¿por `flow_share` como PORTRAIT, sin exigir FLOW?), fichas de producto con más campos, las secciones «Variantes» y
+  «Mockups y catálogos» de la ventana, y el relight (fase 4) para que la luz de la escena ilumine el producto.

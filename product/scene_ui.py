@@ -91,7 +91,11 @@ class ScenePage(VK.Page):
         self.status = VK.note("", "muted")
         self.b_edits = VK.button("Abrir en Edits", "ghost", "edits", "Retocar la escena guardada en Edits")
         self.b_edits.clicked.connect(self.open_in_edits)
+        self.b_all = VK.button("Usar en todos", "ghost", None, "La misma escena en el recorte principal de cada "
+                               "producto; los que no tienen recorte se dicen")
+        self.b_all.clicked.connect(self.use_on_all)
         br.addWidget(self.status, 1)
+        br.addWidget(self.b_all)
         br.addWidget(self.b_edits)
         cw.add(br)
 
@@ -202,6 +206,16 @@ class ScenePage(VK.Page):
             sl.setValue(int(round(self.s[key] * k)))
         for w in ws:
             w.blockSignals(False)
+
+    def use_on_all(self) -> int:
+        import product.catalog as CT
+        done, skipped = CT.apply_scene(self.view.doc, self.s)
+        self.view._changed("Escena en todos")
+        self.view._refresh_images()
+        self.view._refresh_dashboard()
+        self.status.setText(f"Escena puesta en {len(done)} producto{'s' if len(done) != 1 else ''}"
+                            + (" · " + "; ".join(skipped) if skipped else "."))
+        return len(done)
 
     def use_prepared(self, key: str) -> None:
         if not key:
