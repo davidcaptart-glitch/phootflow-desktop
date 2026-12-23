@@ -26,7 +26,7 @@ from tattoo import placement as PL
 from tattoo.surface import Patch, Surface, SurfaceError
 
 PLACE = BP.POSES["stand"][1]
-UNDER = "En este cuerpo, el tatuaje queda debajo de la ropa: aquí no se ve. No se ha quitado; muévelo o vuelve al cuerpo de antes."
+UNDER = "En este cuerpo, el tatuaje queda debajo de la ropa: aquí no se ve. No se ha quitado; muévelo, vuelve al cuerpo de antes o apaga «Ropa interior»."
 
 
 def auto_name(spec: dict) -> str:
@@ -41,6 +41,22 @@ def configure(m: dict, spec: dict, name: str = "") -> dict:
     elif m["name"] == auto_name(was):
         m["name"] = auto_name(spec)
     m["body"] = spec
+    return m
+
+
+def dressed(m: dict) -> bool:
+    """De fábrica, con la ropa interior puesta: solo se quita si el proyecto lo dice (D-322)."""
+    return m.get("underwear") is not False
+
+
+def dress(m: dict, on: bool) -> dict:
+    """El interruptor «Ropa interior». Los tatuajes no se tocan: los que quedan debajo se avisan y vuelven a verse al quitarla."""
+    if on:
+        m.pop("underwear", None)
+    else:
+        PL.usable(m)
+        F.adult(F.clean(m["body"]))
+        m["underwear"] = False
     return m
 
 
@@ -62,18 +78,19 @@ class Body:
         if not isinstance(m.get("body"), dict):
             raise SurfaceError("Este modelo no es el cuerpo de PhootFlow.")
         self.map, self.figure = m, F.figure(m["body"], folder)
+        self.bare = not dressed(m)
         self._models: list = []
         self._baked = None
         d = self._model(PLACE)
         self.surface = Surface(d["skin"]["pos"], d["skin"]["tri"])
 
     def local(self, a: dict) -> dict:
-        """El ancla de un tatuaje en este cuerpo. Si se puso con el otro (mujer u hombre), el mismo trozo de piel."""
+        """El ancla de un tatuaje en este cuerpo. Si se puso con otro (mujer u hombre, con ropa interior o sin ella), el mismo trozo de piel."""
         if a.get("topo") == self.surface.topo:
             return a
-        me = self.figure.spec["sex"]
-        other = next(s for s in F.SEX if s != me)
-        if a.get("topo") != _topo(self.figure.base, other):
+        me = W.BARE if self.bare else self.figure.spec["sex"]
+        other = next((s for s in (*F.SEX, W.BARE) if s != me and a.get("topo") == _topo(self.figure.base, s)), None)
+        if other is None:
             return a                                                                         # de otro modelo: `Surface.check` lo dice
         t = W.across(self.figure.base, int(a["tri"]), other, me)
         if t is None or self._model(PLACE)["covered"][t]:
@@ -86,7 +103,7 @@ class Body:
         for q, d in self._models:
             if q == k:
                 return d
-        self._models = [(k, W.model(self.figure, k)), *self._models[:2]]
+        self._models = [(k, W.model(self.figure, k, self.bare)), *self._models[:2]]
         return self._models[0][1]
 
     def joint(self, bone: str, end: str = "head", pose=None) -> np.ndarray:
@@ -205,7 +222,7 @@ class Body:
         return r
 
     def scene(self, layers=(), pose=None, skin: dict | None = None, ppmm: float = 6.0) -> dict:
-        """La escena vestida y tatuada en esa postura. `layers`: [(patch, dibujo, opacidad)], colocados sobre `surface`."""
+        """La escena tatuada en esa postura; vestida, salvo que se haya apagado «Ropa interior». `layers`: [(patch, dibujo, opacidad)], colocados sobre `surface`."""
         skin = skin or I.skin()
         if not layers:
             return W.scene(self._model(pose), skin)
@@ -221,7 +238,7 @@ class Body:
         moved = [{**prims[0], "pos": d["skin"]["pos"], "nrm": d["skin"]["nrm"]}]
         moved += [{**q, "pos": d["skin"]["pos"][own], "nrm": d["skin"]["nrm"][own]} for q in prims[1:]]
         me = {n["mesh"]: {**sc["meshes"][n["mesh"]], "prims": moved}}
-        for name in (W.WEAR, W.EYES):
+        for name in (W.EYES,) if self.bare else (W.WEAR, W.EYES):
             a, b = (next(x for x in y["nodes"] if x["name"] == name)["mesh"] for y in (sc, old))
             me[a] = {**sc["meshes"][a], "prims": [{**old["meshes"][b]["prims"][0], "mat": sc["meshes"][a]["prims"][0]["mat"]}]}
         sc["meshes"], sc["nodes"] = {**sc["meshes"], **me}, copy.deepcopy(sc["nodes"])

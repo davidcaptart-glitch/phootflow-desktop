@@ -503,6 +503,7 @@ class Try3DPage(QStackedWidget):
     def _p_setup(self) -> QWidget:
         w = self.setup = BU.BodySetup(_seg)
         w.changed.connect(lambda s, k: self.set_body(s, key=f"body-{self.map_id}-{k}" if k else None))
+        w.under.connect(self.set_underwear)
         w.save.connect(self.save_body)
         w.look.connect(lambda: self._panel("look"))
         w.done.connect(lambda: self._panel(""))
@@ -615,6 +616,17 @@ class Try3DPage(QStackedWidget):
         TB.configure(m, spec, name)
         self.view._changed(label, key)
         self.b_model.setText(self.b_model.fontMetrics().elidedText(self._model_name(m), Qt.ElideRight, 210))
+        self.ask()
+
+    def set_underwear(self, on: bool) -> None:
+        """«Ropa interior» (D-322), solo en el cuerpo de PhootFlow: los tatuajes no se mueven."""
+        from tattoo import body as TB
+        m = self.map()
+        if m is None or not isinstance(m.get("body"), dict) or TB.dressed(m) == on:
+            return
+        self.cancel()
+        TB.dress(m, on)
+        self.view._changed("Poner la ropa interior" if on else "Quitar la ropa interior")
         self.ask()
 
     def use_body(self, b: dict) -> None:
@@ -1006,7 +1018,7 @@ class Try3DPage(QStackedWidget):
         self.fixed.setVisible(not moves)
         self.b_onbody.setVisible(not moves)
         self.bend.setVisible(moves)
-        self.setup.show_spec(m["body"] if moves else None, self.setup.say.text())
+        self.setup.show_spec(m["body"] if moves else None, self.setup.say.text(), m.get("underwear") is not False)
         self._busy_fill = True
         self.lst.clear()
         for p in reversed(m["placements"]):

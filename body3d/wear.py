@@ -6,6 +6,9 @@
 **Siempre lleva la prenda base**: pantalón corto y, en la mujer, también un top. La piel que tapa no va en la escena, así que no hay nada
 debajo que enseñar. El color se puede cambiar; que sea opaca, no.
 
+`model(…, bare=True)` es la única excepción (D-322): solo para TATTOO, con cuerpos adultos y porque quien lo usa apaga «Ropa interior».
+La piel entera, lisa como un maniquí de escaparate, para colocar tatuajes en la cadera, la ingle, el glúteo o el bajo vientre.
+
 La malla fina tiene siempre los mismos triángulos en el mismo orden para un mismo sexo: `Surface.posed` de TATTOO sigue valiendo.
 """
 from __future__ import annotations
@@ -23,6 +26,9 @@ OFF = 2.5                                    # mm que la prenda se separa de la 
 UNDER = 30.0                                 # mm que la piel entra bajo la prenda
 SINK = 5.0
 COLOR = "#3A3F47"
+BARE = "bare"                                # la piel entera: los mismos triángulos para mujer y hombre
+CALM = 26.0                                  # mm alrededor de la punta del pecho que se dejan lisos
+PUBIS = (45.0, 40.0, -90.0, -60.0)           # lo mismo entre las piernas: medio ancho, de arriba abajo desde la cadera, y desde dónde hacia delante
 
 
 class _Fine:
@@ -105,20 +111,23 @@ class _Kit:
     """Lo que no cambia entre figuras del mismo sexo: triángulos, UV y qué es cada cosa."""
 
     def __init__(self, b: F.Base, sex: str):
-        d = _zones(b, sex)
+        d = _zones(b, sex) if sex != BARE else np.full(len(b.v), -1e3)
         g = _group(b, "helper-tights")
+        self.calm = _calm(b) if sex == BARE else []
         self.hidden = (d[b.quads] > UNDER).all(axis=1)
         self.skin = b.quads[~self.hidden]
         self.fs, self.fc = _Fine(self.skin, len(b.v)), _Fine(g, len(b.v))
         self.pull = np.clip((d - 80) / 60, 0, 1)[:, None]                                    # la tela se tensa lejos de los bordes
         self.links = np.concatenate([self.fc.e, self.fc.e[:, ::-1]])
         self.sink = np.clip((self.fs.smooth(d[:, None]) - 3) / 6, 0, 1) * SINK              # lo que se mete la piel bajo la tela
-        self._hug(b, d)
+        if sex != BARE:
+            self._hug(b, d)
         uv = _Fine(b.uvq[~self.hidden], len(b.vt))
         pair, inv = np.unique(np.stack([self.fs.quads.reshape(-1), uv.quads.reshape(-1)], 1), axis=0, return_inverse=True)
         self.of, self.uv = pair[:, 0], uv.flat(b.vt)[pair[:, 1]]
         self.tri = F.tris(inv.reshape(-1, 4))
-        self.wtri, self.wp, self.wt = _cut(F.tris(self.fc.quads), self.fc.smooth(d[:, None])[:, 0])
+        if sex != BARE:
+            self.wtri, self.wp, self.wt = _cut(F.tris(self.fc.quads), self.fc.smooth(d[:, None])[:, 0])
         self.eyes = _Eyes(b)
 
     def _hug(self, b: F.Base, d: np.ndarray) -> None:
@@ -136,6 +145,37 @@ class _Kit:
             w.append(z / z.sum(1, keepdims=True))
         self.to, self.tow = np.concatenate(i), np.concatenate(w)
         self.hug = np.clip((45 - near[self.hem]) / 30, 0, 1)[:, None]
+
+
+def _calm(b: F.Base) -> list:
+    """Dónde la piel se deja lisa: [(puntos, de qué puntos salen, cuánto)]. Dentro de cada zona, la forma más suave que sigue a la piel de
+    alrededor; vale para cualquier complexión y postura."""
+    v, n = b.v[:b.nb], b.nb
+    e = np.sort(np.stack([b.quads, np.roll(b.quads, -1, axis=1)], -1).reshape(-1, 2), axis=1)
+    e = np.unique(e, axis=0)
+    tip = v[b.bones["breast.L"]["tail"]].mean(axis=0)
+    hip = v[:, 1] - b.v[b.bones["upperleg01.L"]["head"]].mean(axis=0)[1]
+    zones = [np.linalg.norm(v - tip * [k, 1, 1], axis=1) < CALM for k in (1, -1)]
+    zones.append((np.abs(v[:, 0]) < PUBIS[0]) & (hip < PUBIS[1]) & (hip > PUBIS[2]) & (v[:, 2] > PUBIS[3]))
+    out = []
+    for on in zones:
+        near = on.copy()
+        for _ in range(2):
+            k = near[e].any(axis=1)
+            near[e[k].reshape(-1)] = True
+        ids = np.nonzero(near)[0]
+        at = np.full(n, -1)
+        at[ids] = np.arange(len(ids))
+        x = at[e[near[e].all(axis=1)]]
+        a = np.zeros((len(ids), len(ids)))
+        a[x[:, 0], x[:, 1]] = a[x[:, 1], x[:, 0]] = 1
+        lap = np.eye(len(ids)) - a / np.maximum(a.sum(1, keepdims=True), 1)
+        inside = on[ids]
+        full = np.isin(np.arange(len(ids)), np.concatenate([np.nonzero(inside)[0], np.nonzero(a[inside].any(axis=0))[0]]))
+        lap = lap[full]
+        m = -np.linalg.lstsq(lap[:, inside], lap[:, ~inside], rcond=None)[0]
+        out.append((ids[inside], ids[~inside], m))
+    return out
 
 
 def _group(b: F.Base, name: str) -> np.ndarray:
@@ -202,7 +242,7 @@ def _kit(b: F.Base, sex: str) -> _Kit:
 
 
 def across(b: F.Base, tri: int, was: str, now: str) -> int | None:
-    """El mismo trozo de piel en el otro cuerpo: el triángulo `tri` de la piel de `was` («male»/«female»), contado en la de `now`. None si
+    """El mismo trozo de piel en el otro cuerpo: el triángulo `tri` de la piel de `was` («male», «female» o `BARE`), contado en la de `now`. None si
     ahí lo tapa la prenda. Los puntos de la malla son los mismos; lo que cambia es qué piel queda a la vista."""
     k = np.nonzero(~_kit(b, was).hidden)[0][tri // 8]                                        # cada cuadrilátero da ocho triángulos, seguidos
     hidden = _kit(b, now).hidden
@@ -228,22 +268,34 @@ def _mix(x: np.ndarray, k: _Kit) -> np.ndarray:
     return x[k.wp[:, 0]] * (1 - k.wt)[:, None] + x[k.wp[:, 1]] * k.wt[:, None]
 
 
-def model(f: F.Figure, pose: dict | None = None) -> dict:
+def model(f: F.Figure, pose: dict | None = None, bare: bool = False) -> dict:
     """{"figure", "pose", "v" (la malla de partida movida), "skin", "wear", "eyes": {"pos", "nrm", "uv", "tri"},
-    "covered": qué triángulos de la piel quedan bajo la prenda}."""
-    k, v = _kit(f.base, f.spec["sex"]), P.move(f, pose)
-    s = k.fs.smooth(v)
+    "covered": qué triángulos de la piel quedan bajo la prenda}. Con `bare` (solo TATTOO), la piel entera y lisa, y "wear" es None."""
+    if bare:
+        F.adult(f.spec)
+    k, v = _kit(f.base, BARE if bare else f.spec["sex"]), P.move(f, pose)
+    body = v
+    if k.calm:
+        body = v.copy()
+        for i, j, m in k.calm:
+            body[i] = m @ v[j]
+    s = k.fs.smooth(body)
     ns = normals(s, F.tris(k.fs.quads))
-    c = k.fc.smooth(_tense(v, k))
-    c[k.hem] += (np.einsum("nk,nkj->nj", k.tow, s[k.to]) - c[k.hem]) * k.hug
-    nc = normals(c, F.tris(k.fc.quads))
+    wear = None if bare else _dress(k, v, s)
     s = s - ns * k.sink
     e = k.eyes.place(f, v)
     ne = normals(e, k.eyes.of[k.eyes.tri])
     return {"figure": f, "pose": P.clean(pose), "v": v, "covered": (k.sink[k.of] > 0)[k.tri, 0].all(axis=1),
             "skin": {"pos": s[k.of], "nrm": ns[k.of], "uv": k.uv, "tri": k.tri},
-            "wear": {"pos": _mix(c + nc * OFF, k), "nrm": _mix(nc, k), "uv": np.zeros((len(k.wp), 2)), "tri": k.wtri},
+            "wear": wear,
             "eyes": {"pos": e[k.eyes.of], "nrm": ne[k.eyes.of], "uv": k.eyes.uv, "tri": k.eyes.tri, "png": k.eyes.png}}
+
+
+def _dress(k: _Kit, v: np.ndarray, s: np.ndarray) -> dict:
+    c = k.fc.smooth(_tense(v, k))
+    c[k.hem] += (np.einsum("nk,nkj->nj", k.tow, s[k.to]) - c[k.hem]) * k.hug
+    n = normals(c, F.tris(k.fc.quads))
+    return {"pos": _mix(c + n * OFF, k), "nrm": _mix(n, k), "uv": np.zeros((len(k.wp), 2)), "tri": k.wtri}
 
 
 def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
@@ -256,5 +308,7 @@ def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
     mats["eyes"] = SC.add_material(sc, SC.material("plastic", name=EYES, color="#FFFFFF", roughness=0.12, alpha="mask", maps={"base": t}))
     for k, name in (("skin", SKIN), ("wear", WEAR), ("eyes", EYES)):
         d = m[k]
+        if d is None:
+            continue
         SC.add_object(sc, SC.prim(d["pos"], d["tri"], d["nrm"], d["uv"], mats[k]), name)
     return sc

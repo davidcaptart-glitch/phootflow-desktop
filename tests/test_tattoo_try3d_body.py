@@ -221,6 +221,30 @@ class OnBody(B.Window):
         self.assertEqual(self.t.setup.say.text(), "")
         self.assertIsNotNone(self.c.current())
 
+    def test_underwear_switch(self):
+        """Solo la orden y el proyecto: la prueba no pinta el cuerpo sin ropa."""
+        t, m = self.t, self.v.doc["bodymaps"][0]
+        t._panel("setup")
+        self.assertTrue(t.setup.b_under.isChecked())                                         # de fábrica, puesta
+        self.assertNotIn("underwear", m)
+        a = json.dumps(m["placements"], sort_keys=True)
+        with mock.patch.object(t, "ask") as ask:
+            t.setup.b_under.click()
+            self.assertIs(m["underwear"], False)
+            t.setup.b_sex["female"].click()                                                  # otro cuerpo: el interruptor no se mueve solo
+            self.assertFalse(t.setup.b_under.isChecked())
+            t.setup.b_under.click()
+            self.assertNotIn("underwear", m)
+            self.v.undo()
+            self.assertFalse(t.setup.b_under.isChecked())
+            self.v.undo()
+            self.v.undo()
+            self.assertTrue(t.setup.b_under.isChecked())
+            self.assertTrue(ask.called)
+        m = self.v.doc["bodymaps"][0]
+        self.assertNotIn("underwear", m)
+        self.assertEqual(json.dumps(m["placements"], sort_keys=True), a)
+
     def test_saved_with_a_name(self):
         t, m = self.t, self.v.doc["bodymaps"][0]
         self.assertEqual(t.b_model.text(), "Cuerpo · hombre, 178 cm")

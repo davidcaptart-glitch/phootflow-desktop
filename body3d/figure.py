@@ -152,6 +152,12 @@ def _add(v: np.ndarray, folder: str, name: str, k: float) -> None:
         v[i] += d * k
 
 
+def adult(spec: dict) -> None:
+    """Se comprueba otra vez donde importa: lo que no es de adulto no pasa."""
+    if spec.get("child") or not HEIGHTS[0] <= float(spec.get("height_mm") or 0) <= HEIGHTS[1]:
+        raise BodyError("Esto solo se puede hacer con un cuerpo adulto.")
+
+
 def _three(x: float, names) -> list[tuple[str, float]]:
     """Cuánto pesa cada una de tres formas (poco, medio, mucho) para un valor de 0 a 1."""
     lo, mid, hi = max(0.0, 1 - 2 * x), 1 - abs(2 * x - 1), max(0.0, 2 * x - 1)

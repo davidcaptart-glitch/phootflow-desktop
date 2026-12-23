@@ -9,7 +9,7 @@ import os
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSlider, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QSlider, QToolButton, QVBoxLayout, QWidget
 
 import workspaces.view_kit as VK
 from body3d import bodies as BB
@@ -30,6 +30,7 @@ INSET = 148
 
 class BodySetup(QWidget):
     changed = Signal(object, str)            # la ficha nueva y qué regulador: arrastrar uno es un solo Ctrl+Z
+    under = Signal(bool)                     # «Ropa interior» (D-322): de fábrica, puesta
     save = Signal()
     look = Signal()                          # el tono de piel está en «Cómo se ve»
     done = Signal()
@@ -93,6 +94,11 @@ class BodySetup(QWidget):
         p.addWidget(self.b_plain, len(PARTS), 0, 1, 2)
         self.parts.hide()
         o.addWidget(self.parts)
+        self.b_under = QCheckBox("Ropa interior")
+        self.b_under.setChecked(True)
+        self.b_under.setToolTip("Quítala para colocar tatuajes en la cadera, la ingle, el glúteo o el bajo vientre. El cuerpo es liso, como un maniquí.")
+        self.b_under.clicked.connect(self.under)
+        o.addWidget(self.b_under)
         b = VK.button("Tono de piel: en «Cómo se ve» ›", "flat")
         b.clicked.connect(self.look)
         o.addWidget(b, 0, Qt.AlignLeft)
@@ -161,13 +167,15 @@ class BodySetup(QWidget):
         self.show_spec(spec)
         self.changed.emit(self.spec, key)
 
-    def show_spec(self, spec: dict | None, say: str = "") -> None:
+    def show_spec(self, spec: dict | None, say: str = "", dressed: bool | None = None) -> None:
         """Lo que hay en el proyecto. None: el modelo no es el cuerpo de PhootFlow."""
         self.box.setVisible(spec is not None)
         self.fixed.setVisible(spec is None)
         if spec is None:
             return
         self.spec = s = F.clean(spec)
+        if dressed is not None:
+            self.b_under.setChecked(dressed)
         self._busy = True
         for k, w in self.s.items():
             x = s["height_mm"] / 10 if k == "height_mm" else (1 - s[k] if k in BACK else s[k]) * 100 if k in MACRO else s["shape"].get(k, 0.0) * 100
