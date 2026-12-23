@@ -11,4 +11,5 @@ from __future__ import annotations
 import nightlife.model as NM
 from workspaces.project_store import AUTOSAVE, ProjectStore  # noqa: F401
 
-STORE = ProjectStore("nightlife", NM.EXT, NM.normalize, new_id=lambda: NM.new_id("ne"), summary=NM.summary)
+STORE = ProjectStore("nightlife", NM.EXT, NM.normalize, new_id=lambda: NM.new_id("ne"), summary=NM.summary,
+                     private=("registro.jsonl",))

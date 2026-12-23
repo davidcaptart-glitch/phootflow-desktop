@@ -118,6 +118,8 @@ INVENTORY = {
     "graphics_dialogs.py::save_vector": ENGINE + ": solo desde Exportar › «Vectorizado para imprenta», negado en "
                                                  "gratuita",
     "graphics_engine.py::export_raster": ENGINE,
+    "nightlife/delivery.py::publish": SPACE + "; con enlace, además module_share.publish aplica FE.finish",
+    "nightlife/delivery.py::publish_delivery": SPACE + "; además module_share.publish aplica FE.finish",
     "portrait/delivery.py::publish_delivery": SPACE + "; además module_share.publish aplica FE.finish",
     "portrait/delivery.py::publish_gallery": SPACE,
     "workspaces/photo_delivery.py::render": SPACE + " (lo común de los espacios de fotografía)",

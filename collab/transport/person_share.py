@@ -144,6 +144,38 @@ def publish(drive, cfg: str, origin: str, rid: str, title: str, people: list[dic
     return stats
 
 
+def remove_sources(drive, cfg: str, rid: str, sources) -> int:
+    """Saca esas fotos de la carpeta de cada persona, sin volver a enviar nada. Cuántos archivos; `Blocked` si alguno
+    sigue a la vista."""
+    ps = PersonShares(cfg)
+    p = ps.get(rid)
+    want = {os.path.normcase(os.path.abspath(s)) for s in sources}
+    todo = [(g, br) for g in ((p.get("drive") or {}).get("people") or {}).values() for br in list(g.get("files") or {})
+            if br in want]
+    n, tries = 0, DP.Attempts()
+    box = ((p.get("drive") or {}).get("retired") or drive.ensure_folder(ps.retired, "root")) if todo else ""
+    if todo and DP.foreign_on(drive, box):
+        raise DP.Blocked(f"La carpeta «{ps.retired}» está compartida: quita ese acceso en Drive.")
+    links = LD.Links.for_cfg(cfg)
+    try:
+        for g, br in todo:
+            x = g["files"][br]
+            if tries.run(x["name"], DP.retire_file, drive, x["file_id"], box, g["folder"], x["name"]):
+                del g["files"][br]
+                (p.get("files") or {}).pop(x["file_id"], None)
+                with links.st.tx() as db:
+                    db.execute("delete from drive_file where file_id = ?", (x["file_id"],))
+                n += 1
+        if not tries.failed:
+            p["items"] = [it for it in p["items"] if it["branch"] not in want]
+        ps.save(p)
+    finally:
+        links.close()
+    if tries.failed:
+        raise DP.Blocked("No se ha podido quitar:\n" + "\n".join(tries.failed))
+    return n
+
+
 def revoke_link(cfg: str, drive, rid: str) -> int:
     """Para «Enlaces compartidos» y para caducar: quita el acceso a cada persona y comprueba que nadie más lo ve."""
     ps = PersonShares(cfg)

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
            "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio",
-           "celebration": "Celebration Studio"}
+           "celebration": "Celebration Studio", "nightlife": "Nightlife Studio"}
 ROOT = "PhootFlow · Compartido"
 RETIRED = "PhootFlow · retirado de lo compartido"
 EDITABLE_WARN = ("El archivo editable sale tal cual: sin marca, a tamaño completo, y quien lo descargue puede "
@@ -99,7 +99,7 @@ def _safe_name(name: str) -> str:
 
 
 # un espacio exporta con los límites del entorno con que revela (versión gratuita)
-LIMITS_OF = {"portrait": "studio", "celebration": "studio"}
+LIMITS_OF = {"portrait": "studio", "celebration": "studio", "nightlife": "studio"}
 
 
 def _key(it: Item) -> str:
@@ -129,6 +129,21 @@ def _retire(drive, links, folder: str, gone: dict) -> int:
         raise DP.Blocked("No se ha podido quitar todo lo que ya no debe verse; no se ha subido nada:\n" +
                          "\n".join(tries.failed))
     return n
+
+
+def remove_sources(drive, cfg: str, rec: dict, sources) -> int:
+    """Saca de un enlace ya compartido las fotos que salen de esos originales, sin tocar las demás (alguien pide que se
+    quiten sus fotos). Cuántos archivos; `drive_people.Blocked` si alguno sigue a la vista."""
+    from collab.transport import drive as LD
+    from collab.transport import drive_inbox as DI
+    want = {os.path.normcase(os.path.abspath(p)) for p in sources}
+    links = LD.Links.for_cfg(cfg)
+    try:
+        gone = {f["path"]: f["file_id"] for f in DI.files_of(links.st, rec["id"])
+                if os.path.normcase(os.path.abspath(original_path(f["path"]))) in want}
+        return _retire(drive, links, rec["folder_id"], gone)
+    finally:
+        links.close()
 
 
 def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str = "review",

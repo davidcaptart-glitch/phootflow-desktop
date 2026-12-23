@@ -183,7 +183,7 @@ class TestSesiones(Tmp):
         self.assertEqual(steps["analysis"], "done")
         self.assertEqual(steps["export"], "done")
         self.assertEqual(steps["look"], "unavailable")
-        self.assertEqual(steps["delivery"], "unavailable")
+        self.assertNotEqual(steps["delivery"], "unavailable")
         # desaparece la carpeta: se avisa, no se borra la sesión
         shutil.rmtree(s_dir)
         t = NM.totals([NM.session_stats(s)])

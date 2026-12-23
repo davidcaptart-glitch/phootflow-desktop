@@ -7,7 +7,8 @@ su salida «Editadas»), enlazadas por su ruta. Enlazar una sesión no copia ni 
 Enlazar, contar (fotos, analizadas, revisadas, conservadas, exportadas) e importar es común a los workspaces de
 fotografía: `workspaces.photo_sessions`.
 
-`galleries` y `deliveries` (N7) ya están en el formato para que un evento de hoy se abra igual mañana.
+A quién se entrega sale de la ficha (promotora, sala, artistas) más `recipients`; `galleries`, `deliveries`, `withdrawn` y
+`pending` son lo que ya se ha hecho (`HAPPENED`: Ctrl+Z no lo toca).
 `privacy` lleva desde ya «evento privado» y «hay menores» (marca manual; nunca se estima la edad con IA).
 Diseño: docs/nightlife_studio_arquitectura.md.
 """
@@ -32,6 +33,9 @@ EVENT_TYPES = {
     "afterparty": "Afterparty", "cultural": "Evento cultural", "show": "Actuación o espectáculo",
 }
 DEFAULT_TYPE = "club"
+CULL_KINDS = ("club", "concert", "festival", "press")      # tipo de noche del descarte (`nightlife.cull`)
+CULL_OF = {"concert": "concert", "live_music": "concert", "show": "concert", "cultural": "concert", "festival": "festival"}
+HAPPENED = ("galleries", "deliveries", "withdrawn", "pending")      # lo que ya pasó: deshacer no lo cambia
 ROLES = {"artist": "Artista", "dj": "DJ", "band": "Grupo", "host": "Presentador", "performer": "Actuación"}
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -102,6 +106,17 @@ def _slot(s) -> dict | None:
             "end": _time(s.get("end")), "stage": _text(s.get("stage"), 80)}
 
 
+def _dict(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def _recipient(r) -> dict | None:
+    """Alguien más a quien se entrega (la promotora, la sala y los artistas salen de la ficha)."""
+    if not isinstance(r, dict) or not _text(r.get("name")):
+        return None
+    return {"id": _id(r.get("id"), "r"), "name": _text(r.get("name"), 120)}
+
+
 def normalize(doc: dict) -> dict:
     """Completa y sanea un evento leído de disco (o recién creado). No inventa ni borra sesiones."""
     if not isinstance(doc, dict) or doc.get("format") not in (None, FORMAT):
@@ -152,6 +167,18 @@ def normalize(doc: dict) -> dict:
                     "notes": str(p.get("notes") or "")[:2000]}
     for k in ("galleries", "deliveries"):
         d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+    d["recipients"] = uniq(_recipient(x) for x in d.get("recipients") or [])
+    d["emails"] = {str(k): _text(v, 400) for k, v in _dict(d.get("emails")).items() if _text(v)}
+    d["said"] = {str(k): {str(f): bool(x) for f, x in v.items()} for k, v in _dict(d.get("said")).items()
+                 if isinstance(v, dict) and v}
+    d["minor_photos"] = {str(k): _text(v, 120) for k, v in _dict(d.get("minor_photos")).items()}
+    d["withdrawn"] = {str(k): {"at": _num(v.get("at"), now), "who": _text(v.get("who"), 120), "id": _text(v.get("id"), 40)}
+                      for k, v in _dict(d.get("withdrawn")).items() if isinstance(v, dict)}
+    d["pending"] = [x for x in d.get("pending") or [] if isinstance(x, dict) and x.get("link")]
+    c = _dict(d.get("cull"))
+    d["cull"] = {"kind": c.get("kind") if c.get("kind") in CULL_KINDS else CULL_OF.get(d["type"], "club"),
+                 **{k: bool(c.get(k, True)) for k in ("flash", "motion", "dark")},
+                 "mine": {str(k): bool(v) for k, v in _dict(c.get("mine")).items()}}
     d["notes"] = str(d.get("notes") or "")[:20000]   # sin recortar espacios: se escribe tecla a tecla
     return d
 
@@ -243,7 +270,7 @@ def import_folder_name(doc: dict, label: str = "") -> str:
 # ------------------------------------------------------------------ estado del flujo
 STEPS = (("event", "Evento"), ("photos", "Fotos"), ("analysis", "Análisis"), ("look", "Look nocturno"),
          ("export", "Exportación"), ("delivery", "Galería y entrega"))
-AVAILABLE = {"event", "photos", "analysis", "export"}   # los demás llegan en N2–N7
+AVAILABLE = {"event", "photos", "analysis", "export", "delivery"}   # el look, en N6
 
 
 def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
@@ -251,15 +278,17 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
     t = totals(stats if stats is not None else [session_stats(s) for s in doc["sessions"]])
     done = {"event": bool(doc["name"] and (doc["date"] or doc["venue"]["name"])),
             "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "look": False,
-            "export": t["exported"] > 0, "delivery": bool(doc["deliveries"])}
+            "export": t["exported"] > 0, "delivery": bool(doc["deliveries"] or doc["galleries"])}
     detail = {"event": " · ".join(x for x in (doc["date"], doc["venue"]["name"]) if x) or "Pon la fecha o el recinto",
               "photos": f"{t['photos']} foto(s) en {t['sessions']} sesión(es)" if t["photos"]
               else "Importa o enlaza una sesión",
               "analysis": f"{t['analyzed']} analizada(s)" + (f", {t['kept']} conservada(s)" if t["kept"] else "")
               if t["analyzed"]
               else "Abre la sesión en EVENTS",
-              "look": "Llega con el motor nocturno", "export": f"{t['exported']} exportada(s)" if t["exported"]
-              else "Exporta desde EVENTS", "delivery": "Llega con las galerías"}
+              "look": "Llegará aquí; hoy, los presets «Noche» de STUDIO", "export": f"{t['exported']} exportada(s)" if t["exported"]
+              else "Exporta desde EVENTS",
+              "delivery": f"{len(doc['galleries'])} galería(s), {len(doc['deliveries'])} entrega(s)"
+              if doc["galleries"] or doc["deliveries"] else "Envía una galería o prepara una entrega"}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:
