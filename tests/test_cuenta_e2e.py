@@ -151,14 +151,18 @@ class Recorrido(unittest.TestCase):
         r = self.guion(("salir",), ("ir", enlace), ("ver", "Te invitamos a PhootFlow como founder"), ("url",),
                        ("captura", "f01_invitacion"))
         self.assertTrue(r["urls"][0].endswith("/founder"), r["urls"])
-        # 2. Entra con otra cuenta: «es para otro correo», sin decir cuál
+        # 2. Entra con otra cuenta: la consulta (014) ya dice «es para otro correo», sin decir cuál y sin aceptar
         r = self.guion(("pulsar", "Entrar"), ("ver", "Entrar"), *entrar("otro@ejemplo.test"),
-                       ("ver", "Aceptar la invitación"), ("captura", "f02_aceptar"), ("pulsar", "Aceptar la invitación"),
                        ("ver", "La invitación es para otro correo"), ("captura", "f03_otro_correo"), ("texto",))
         self.assertNotIn("marta@", r["textos"][0])
-        # 3. Con la suya: aceptada, qué incluye y hasta cuándo
+        # 3. Con la suya: antes de aceptar ya ve qué incluye, hasta cuándo y hasta cuándo vale el enlace; luego acepta
         r = self.guion(("pulsar", "Entrar con otra cuenta"), ("ver", "Entrar"), *entrar("marta@ejemplo.test"),
-                       ("ver", "Aceptar la invitación"), ("pulsar", "Aceptar la invitación"),
+                       ("ver", "Aceptar la invitación"), ("ver", "Puedes aceptarla hasta el"), ("texto",),
+                       ("captura", "f02_aceptar"))
+        self.assertIn("Photography y Creative", r["textos"][0])
+        self.assertIn("31 de diciembre de 2027", r["textos"][0])
+        self.assertFalse(f.founders[enlace.split("t=", 1)[1]]["cuenta"])        # mirar no acepta
+        r = self.guion(("pulsar", "Aceptar la invitación"),
                        ("ver", "Bienvenido a PhootFlow como founder"), ("captura", "f04_aceptada"), ("texto",))
         self.assertIn("Photography y Creative", r["textos"][0])
         self.assertIn("31 de diciembre", r["textos"][0])
@@ -168,17 +172,15 @@ class Recorrido(unittest.TestCase):
                    ("ir", "/licencias"), ("ver", "Founder"))
         self.guion(("ir", "/perfil"), ("ver", "Eres founder de PhootFlow"), ("captura", "f05m_mi_cuenta_movil"), movil=True)
         # 5. El mismo enlace otra vez: con su cuenta, «ya eras»; con otra, ya usada
-        self.guion(("ir", enlace), ("ver", "Aceptar la invitación"), ("pulsar", "Aceptar la invitación"),
-                   ("ver", "Ya eras founder de PhootFlow"))
-        self.guion(("salir",), ("ir", enlace), ("ver", "Te invitamos"), ("pulsar", "Entrar"), ("ver", "Entrar"), *entrar("otro@ejemplo.test"),
-                   ("pulsar", "Aceptar la invitación"), ("ver", "Esta invitación ya se aceptó"),
-                   ("captura", "f06_usada"))
+        self.guion(("ir", enlace), ("ver", "Ya eras founder de PhootFlow"))
+        self.guion(("salir",), ("ir", enlace), ("ver", "Te invitamos"), ("pulsar", "Entrar"), ("ver", "Entrar"),
+                   *entrar("otro@ejemplo.test"), ("ver", "Esta invitación ya se aceptó"), ("captura", "f06_usada"))
         # 6. Caducada, retirada y enlace roto
-        self.guion(("ir", self.invitar("otro@ejemplo.test", caduca_dias=-1)), ("pulsar", "Aceptar la invitación"),
-                   ("ver", "Esta invitación caducó"), ("captura", "f07_caducada"))
+        self.guion(("ir", self.invitar("otro@ejemplo.test", caduca_dias=-1)), ("ver", "Esta invitación caducó"),
+                   ("captura", "f07_caducada"))
         ret = self.invitar("otro@ejemplo.test")
         self.invitar_retirar(ret)
-        self.guion(("ir", ret), ("pulsar", "Aceptar la invitación"), ("ver", "Esta invitación ya no está disponible"),
+        self.guion(("ir", ret), ("ver", "Esta invitación ya no está disponible"),
                    ("captura", "f08_retirada"))
         self.guion(("ir", "/founder?t=roto"), ("ver", "Este enlace de invitación no vale"), ("captura", "f09_no_vale"))
         self.guion(("ir", "/founder"), ("ver", "Abre la invitación desde tu correo"))

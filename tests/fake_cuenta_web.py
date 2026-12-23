@@ -366,11 +366,20 @@ class FakeCuenta(FakeAuth):
                 return 410, {"error": "retirada"}
             if inv["estado"] == "aceptada":
                 if inv["cuenta"] == uid:
+                    if form.get("ver") is True:
+                        return 200, {"estado": "aceptada", "ya": True, "nombres": inv["nombres"], "hasta": inv["hasta"],
+                                     "caduca": None, "correo": "tuyo"}
                     return 200, {"licencia": FOUNDER_LIC, "ya": True, "hasta": inv["hasta"], "nombres": inv["nombres"]}
                 return 409, {"error": "usada"}
             if inv["caduca"] <= time.time():
                 return 410, {"error": "caducada"}
             u = self.users[uid]
+            if form.get("ver") is True:          # licencia.founder_consultar (014): sin aceptar ni dar el correo invitado
+                correo = ("sin_verificar" if not u["email_confirmed_at"]
+                          else "tuyo" if u["email"].lower() == inv["correo"] else "otro")
+                caduca = datetime.datetime.fromtimestamp(inv["caduca"], datetime.timezone.utc)
+                return 200, {"estado": "pendiente", "ya": False, "nombres": inv["nombres"], "hasta": inv["hasta"],
+                             "caduca": caduca.isoformat().replace("+00:00", "Z"), "correo": correo}
             if not u["email_confirmed_at"]:
                 return 403, {"error": "correo_sin_verificar"}
             if u["email"].lower() != inv["correo"]:
