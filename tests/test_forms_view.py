@@ -87,7 +87,7 @@ class SinMotor(unittest.TestCase):
         from forms_view import FormsView
 
         class None_:
-            packages = ""
+            packages, python, broken = "", None, ""
         cfg = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, cfg, True)
         w = FormsView(cfg, None_())

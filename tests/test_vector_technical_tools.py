@@ -349,7 +349,10 @@ class CanvasTest(unittest.TestCase):
     def test_contours_panel_refreshes_alone_and_without_layer(self):
         panel = self.v.contours_panel
         self._draw({"type": "line", "a": [0, 0], "b": [10, 0]})
-        QTest.qWait(300)                                       # se rehace solo tras el cambio
+        for _ in range(100):                                   # se rehace solo tras el cambio
+            QTest.qWait(50)
+            if panel.report.count_text() == "1 aviso":
+                break
         self.assertEqual(panel.report.count_text(), "1 aviso")
         self.assertIn("va suelta", panel.report.items[0].detail)
         normal = next(n for n in self.v.doc["root"]["children"] if n.get("layer") and not VTE.is_technical(n))
