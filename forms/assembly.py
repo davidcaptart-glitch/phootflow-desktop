@@ -563,6 +563,12 @@ class Assembly:
             raise ValueError("Está quieta: suéltala para moverla")
         self.change("Mover", lambda d: item(d, "copies", cid).update(m=[float(v) for v in m]))
 
+    def trial(self) -> "Assembly":
+        """Otro igual para probar: lo que se le haga no toca este documento, ni su deshacer, ni el disco. Comparte lo ya medido."""
+        t = Assembly(self.engine, self.cfg, copy.deepcopy(self.doc), self.mesh)
+        t._info, t._ends = self._info, self._ends
+        return t
+
     # ------------------------------------------------------------------ choques y lista
     def clashes(self, tol: float = TOUCH, progress=None, cancel=None) -> dict:
         """{pairs: [{a, b, volume, bbox, accepted, text}], failed: [texto]}: qué piezas se meten una en otra, de más a menos. Las roscas
@@ -591,9 +597,10 @@ class Assembly:
             d["accepted"] = [x for x in d["accepted"] if sorted(x["of"]) != of] + ([{"of": of, "volume": pair["volume"]}] if on else [])
         self.change("Aceptar el choque" if on else "Volver a avisar", go)
 
-    def materials(self) -> list[dict]:
+    def materials(self, errors: dict | None = None) -> list[dict]:
         """La lista de materiales, una fila por pieza: {part, name, count, size: [x, y, z] en mm, volume en mm³ de una, material, color, origin}.
-        Las medidas son las de su caja en los ejes en que se dibujó. Si no se puede medir, `size` es None y `error` dice por qué."""
+        Las medidas son las de su caja en los ejes en que se dibujó. Si no se puede medir, `size` es None y `error` dice por qué
+        (`errors` = las que ya se sabe que no, por pieza: no se vuelve a intentar)."""
         rows = []
         for p in self.doc["parts"]:
             ln = p.get("link")
@@ -601,6 +608,8 @@ class Assembly:
                    "material": p["material"], "color": p["color"], "error": "",
                    "origin": "De este ensamblaje" if ln is None else f"FORMS · {ln.get('name', '')}" if ln["kind"] == "form" else os.path.basename(ln["path"])}
             try:
+                if errors and p["id"] in errors:
+                    raise ValueError(errors[p["id"]])
                 b = self.info(p["id"])["body"]
                 row.update(size=[z - a for a, z in zip(*b["bbox"])], volume=b["volume"])
             except ValueError as e:
@@ -667,6 +676,29 @@ class Assembly:
                 raise ValueError(f"«{item(self.doc, 'parts', pid)['name']}» no tiene volumen: " + "; ".join(f["message"] for f in out["failed"]))
             self._info[key] = out
         return self._info[key]
+
+
+def is_assembly(path: str) -> bool:
+    """¿Es de un ensamblaje este `.pfform`? Lo que no se puede leer, no: que lo diga quien lo abra."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("kind") == KIND
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def bring(cfg: str, path: str) -> dict:
+    """Un ensamblaje de fuera, a los tuyos, con las piezas que lleve al lado. Nunca pisa otro."""
+    doc = STORE.import_file(cfg, path)
+    src, dst = os.path.dirname(os.path.abspath(path)), STORE.project_dir(cfg, doc["id"])
+    for folder, ext in ((PIECES, "json"), (IM.BODIES, "brep")):
+        here = os.path.join(src, folder)
+        for name in os.listdir(here) if os.path.isdir(here) else ():
+            to = os.path.join(dst, folder, name)
+            if re.fullmatch(r"[0-9a-f]{64}\." + ext, name) and not os.path.exists(to):
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copyfile(os.path.join(here, name), to)
+    return doc
 
 
 def open_doc(cfg: str, aid: str) -> tuple[dict, str]:

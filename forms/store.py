@@ -77,23 +77,23 @@ def open(cfg: str, pid: str, store=STORE) -> tuple[dict, str]:  # noqa: A001
                    + (f" El dañado se ha dejado aparte como «{os.path.basename(aside)}»." if aside else ""))
 
 
-def listing(cfg: str) -> list[dict]:
+def listing(cfg: str, store=STORE) -> list[dict]:
     """Todos, el último que se tocó primero; también los dañados y los que solo tienen autoguardado (`state`)."""
-    out = [dict(r, state="ok") for r in STORE.list_projects(cfg)]
+    out = [dict(r, state="ok") for r in store.list_projects(cfg)]
     seen = {r["id"] for r in out}
-    for pid in os.listdir(STORE.projects_dir(cfg)):
-        p = STORE.path_of(cfg, pid)
+    for pid in os.listdir(store.projects_dir(cfg)):
+        p = store.path_of(cfg, pid)
         if pid in seen or not (os.path.exists(p) or os.path.exists(p + AUTOSAVE)):
             continue
         if os.path.exists(p):
             try:
-                STORE.read(p)
+                store.read(p)
             except D.Newer as e:
                 out.append({"id": pid, "name": str(e), "modified": os.path.getmtime(p), "path": p, "state": "newer"})
                 continue
             except (OSError, ValueError, TypeError, KeyError):
                 pass
-        good = last_good(cfg, pid)
+        good = last_good(cfg, pid, store)
         out.append({"id": pid, "name": good[0]["name"] if good else pid, "path": p,
                     "modified": good[1] if good else os.path.getmtime(p),
                     "state": "damaged" if os.path.exists(p) else "unsaved"})
