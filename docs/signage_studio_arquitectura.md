@@ -395,6 +395,28 @@ convierte al exportar (el «adaptador» de H5(a)), sin cambiar lo guardado.
 - Pendiente para fases siguientes: logotipos editados en Vector prestado y colocados en la lámina (fase 4), vista 3D
   (fase 3) y panelado/preflight (fase 7).
 
+## Estado de las fases 3, 5 y 7 (motores hechos, sin ventanas)
+
+Las ventanas esperan la lámina de Diseño. Todo es sin Qt salvo lo que pinta `production`.
+
+- **Vehículo en 3D** (`signage/vehicle3d.py`, sobre `render3d`): `open_car(cfg, proyecto, variante)` da la escena con la lámina de cada cara a
+  escala; `refresh()` vuelve a pintar solo las caras cuya huella cambió. `notes` = avisos. RENDER dice qué caras han cambiado (`link.changed_faces`).
+- **Estiramiento** (`signage/stretch.py`): `measure(ficha)` por panel, con dos cuentas. `design` = lo que se alarga el dibujo por mirarse de frente
+  (exacto para la malla); `vinyl` = lo que tendría que dar de sí el material aunque se corte a medida (se extiende el panel en plano lo más rígido
+  posible, no con el aplanado conforme de §4, que conserva ángulos y no tamaños). Comprobado con un plano, un plano a 45°, un cilindro y un casquete.
+  `under` = lo que hay bajo un rectángulo de la lámina, `picture` + `legend` = el mapa. De 1 a 14 s por vehículo (el autobús): en un hilo, con
+  `stop`; con `flat=False`, solo el dibujo, mucho más rápido. **Límites, siempre en `limits`**: la forma es la de la ficha; un genérico no tiene
+  nervios, hundidos ni bordes doblados; ningún tope de material viene puesto; donde la malla no casa vértice con vértice, `vinyl` sale algo bajo.
+- **Producción** (`signage/produce.py`): `check` (no escribe) y `produce` (carpeta nueva, o nada si falla). Sale de la lámina, nunca de la textura 3D.
+  Paños con `production.panel_plan`/`export_panels_pdf` (rollo, solape y material de más del proyecto o del taller; si faltan, se dice), corte
+  por paño en DXF a tamaño real, cristales y zonas como guía, `informe.txt`/`.json`. Paños de más de 5 m: PDF a 1:10. `state` = si la lámina o
+  el vehículo cambiaron después; el registro lo guarda la ventana en `doc["exports"]`.
+- **Apta solo si** la precisión de la cara en la ficha de ahora es de producción y no hay errores. Si no: «PRUEBA_» en el nombre, marca en cada paño
+  (`export_panels_pdf(mark=)`) y sin archivos de corte.
+
+Falta: convertir las medidas del usuario (`doc["measurements"]`) en una cara «medida». Hasta entonces, y mientras los incluidos sean genéricos, **ningún vehículo
+de los que trae PhootFlow puede salir como apto**: hace falta una ficha importada y medida. Los DXF no se han abierto en un programa de corte.
+
 ## Decisiones abiertas (de David)
 
 1. ¿`WS-SIGNAGE` incluye `production.preflight` aunque PF-DES no lo tenga, o el preflight de rotulación es parte del
