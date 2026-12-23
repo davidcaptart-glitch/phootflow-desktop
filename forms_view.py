@@ -151,6 +151,7 @@ class FormsView(FF.Files, Desk):
         self.installing, self.stop_install = False, threading.Event()
         self.busy = False
         self.cancel = threading.Event()
+        self.closed = False
         self.opts = {**START, "circle.by": "r" if FPR.by_radius() else "d"}
         self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
         self.mix = CC.fresh()                                # lo que se va a combinar
@@ -414,6 +415,8 @@ class FormsView(FF.Files, Desk):
 
     def _show(self, refit: bool = False) -> None:
         """La receta de ahora y el último sólido bueno, en el lienzo y en los paneles."""
+        if self.closed:                                       # un cálculo que acaba cuando ya se ha cerrado
+            return
         ids = {f["id"] for f in self.part["features"]}
         if self.sel not in ids:
             self.sel = ""
@@ -1352,6 +1355,7 @@ class FormsView(FF.Files, Desk):
     def shutdown(self) -> None:
         self.cancel.set()
         self.save_now()
+        self.closed = True
         if self.inside is not None:                          # el borrador queda para la próxima vez
             self.inside.asm.shutdown()
         self._drop_assembly()

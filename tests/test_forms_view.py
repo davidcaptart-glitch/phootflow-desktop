@@ -123,6 +123,14 @@ class SinMotor(unittest.TestCase):
 
 @unittest.skipUnless(P.HAS and os.environ.get("QT_QPA_PLATFORM") != "offscreen", P.WHY + " o sin OpenGL")
 class Ventana(unittest.TestCase):
+    def test_a_result_after_closing_is_dropped(self):
+        w = self.w
+        w.change("Bloque", lambda p: box(p, 0, 0, 60, 40, 20), True)
+        w.shutdown()
+        with mock.patch.object(w.v, "show_result") as shown:
+            w._show()
+        shown.assert_not_called()
+
     def test_union_on_an_empty_part_does_not_fail(self):
         w = self.w
         w.set_tool("union")
