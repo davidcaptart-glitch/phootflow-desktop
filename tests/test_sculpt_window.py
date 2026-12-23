@@ -207,6 +207,19 @@ class TestAcciones(Con):
         self.assertEqual([c for c in R.conflicts({}) if "sculpt" in str(c)], [])
         self.assertGreater(len(acts), 35)
 
+    def test_sin_figura_o_sin_parte_se_dice_que_falta(self):
+        w, told = self.w, []
+        say, w.ui.say = w.ui.say, lambda t, *a: told.append(t)
+        self.addCleanup(setattr, w.ui, "say", say)
+        h = SA.handlers(w)
+        parts, w.model.doc["parts"] = w.model.doc["parts"], []
+        self.addCleanup(w.model.doc.__setitem__, "parts", parts)
+        for k in ("part.depth", "part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.reduce", "mesh.remesh", "color.clear",
+                  "view.isolate", "file.refresh", "file.save_version", "file.duplicate"):
+            told.clear()
+            h["sculpt." + k]()
+            self.assertEqual(told, ["Aún no hay figura: trae un dibujo, una imagen o un modelo 3D"], k)
+
     def test_menus_y_ayuda(self):
         from PySide6.QtWidgets import QMenu
         m = QMenu()

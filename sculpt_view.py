@@ -492,6 +492,8 @@ class SculptView(QWidget):
         if not src:
             if D.sources(model.doc):
                 self.ui.say("El dibujo ya no está donde estaba")
+            else:
+                self.ui.say("Esta figura no viene de un dibujo")
             return
         out: list[str] = []
         left: list[dict] = []
@@ -641,8 +643,10 @@ class SculptView(QWidget):
         self.run(name, lambda: model.change(pid, **{key: not p[key]}))
 
     def alone(self, pid: str) -> None:
-        self.viewer.isolate(None if self.viewer.isolated else [pid])
+        on = not self.viewer.isolated
+        self.viewer.isolate([pid] if on else None)
         self.viewer.update()
+        self.ui.say(tr("Solo se ve") + f" «{D.get(self.model.doc, pid)['name']}». " + tr("Repítelo para verlo todo") if on else tr("Se ve la figura entera"))
 
     def order(self, pid: str, place: int) -> None:
         """Cambia el orden: `place` contado desde la de delante."""
@@ -825,7 +829,10 @@ class SculptView(QWidget):
     def clear_paint(self) -> None:
         """Quita todo lo pintado en la parte elegida."""
         k = self.model._mesh.get(self.sel, {}).get("skin")
-        if self.busy or k is None:
+        if self.busy:
+            return
+        if k is None:
+            self.ui.say("Esta parte no tiene nada pintado")
             return
         step = SK.clear(self.model, self.sel)
         if step:
@@ -866,6 +873,7 @@ class SculptView(QWidget):
             return
         after = np.zeros(len(m["mask"])) if how == "clear" else 1 - m["mask"]
         if np.array_equal(after, m["mask"]):
+            self.ui.say("Esta parte no tiene máscara")
             return
         ids = np.arange(len(after), dtype=np.uint32)
         step = {"kind": "mask", "name": "Quitar la máscara" if how == "clear" else "Invertir la máscara", "part": self.sel, "ids": ids,

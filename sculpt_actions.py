@@ -33,6 +33,18 @@ def handlers(v) -> dict:
         h[aid] = lambda k=kind: v.kind == k or v.press(k)        # la tecla elige; no suelta el que ya está
     for k, _n in AS.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
+    def need(fn, part: bool):                                       # sin nada delante, se dice qué falta en vez de callar
+        def go():
+            if not v.model.doc["parts"]:
+                return ui.say("Aún no hay figura: trae un dibujo, una imagen o un modelo 3D")
+            if part and not v.sel:
+                return ui.say("Elige antes una parte")
+            return fn()
+        return go
+    for k in ("part.depth", "file.refresh", "file.duplicate", "file.save_version"):
+        h[k] = need(h[k], False)
+    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "view.isolate"):
+        h[k] = need(h[k], True)
     h = {"sculpt." + k: f for k, f in h.items()}
     nav = nav_handlers("sculpt", vw, lambda _t: v.set_brush(""), ui._views, ui.fit)
     h.update({k: f for k, f in nav.items() if k.removeprefix("sculpt.") in AS.COMMON})
