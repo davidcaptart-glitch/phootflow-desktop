@@ -24,6 +24,7 @@ import forms_combine_card as CC
 import forms_move_card as MC
 import forms_pictures as FP3
 import forms_prefs as FPR
+import forms_sheet_view as FSV
 import history.live as HL
 import settings_link as SL
 from forms import assembly as A
@@ -47,7 +48,7 @@ START = {"polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "
          "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "linear.dir": "X",
          "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
          "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
-         "what": "op", "push.op": "auto"}
+         "what": "op", "push.op": "auto", **FSV.FLANGE}
 
 
 class _Bg(QObject):
@@ -301,6 +302,19 @@ class FormsView(Desk):
                 then()
         return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p))), end)
 
+    def keep(self, name: str, fn) -> bool:
+        """Cambia algo de la pieza que no es su forma: un paso que se deshace, sin rehacer el sólido."""
+        doc = copy.deepcopy(self.s.doc)
+        fn(D.first(doc))
+        if doc == self.s.doc:
+            return False
+        self.s._undo.append((name, self.s.doc))
+        self.s._redo.clear()
+        self.s.doc = doc
+        self._touched(name)
+        self.changed.emit()
+        return True
+
     def _tell_fail(self) -> None:
         bad = next((f for f in self.s.failed if f["feature"] == self.sel), None)
         if self.s.error:
@@ -439,6 +453,9 @@ class FormsView(Desk):
         if not self.has_engine and tool not in ("select", "dim"):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
             tool = "select"
+        if tool in ("unfold", "flange") and not D.has_body(self.part):
+            self.ui.say("Haz antes la base: un dibujo y «Empujar» con el espesor de la chapa. O trae un STEP plegado")
+            tool = "select"
         if tool == "hole" and (self.feature() or {}).get("type") == "hole":
             self.sel = ""                                      # la tarjeta es la del próximo, no la del que estaba elegido
             self.v.mark("")
@@ -453,7 +470,7 @@ class FormsView(Desk):
             self.mv = self._mv_was = MC.fresh(on[0] if on else "")
             if left:
                 self.ui.say("Sin aplicar: el cuerpo ha vuelto a su sitio")
-        if tool in (*CC.TOOLS, *MC.TOOLS):
+        if tool in (*CC.TOOLS, *MC.TOOLS, "flange"):
             self.sel = ""
         if tool in CC.TOOLS and was not in CC.TOOLS:
             have = D.alive(self.part)
@@ -470,6 +487,7 @@ class FormsView(Desk):
             self.mix, self.trial = CC.fresh(), None
             self.mv = self.mv if tool in MC.TOOLS else MC.fresh()
             self._show()
+        self.v.promise(None)
         self.v.setFocus()
         self.toolChanged.emit(tool)
 
@@ -600,7 +618,9 @@ class FormsView(Desk):
     def _gesture(self, kind: str, d) -> None:
         common = self.s.doc["params"]
         at = d.get("where") if isinstance(d, dict) else None
-        if kind == "push":
+        if kind == "fold":
+            self.ui.sheet.pick(d if isinstance(d, int) else 0)
+        elif kind == "push":
             self.change("Empujar", lambda p: G.push(p, d["face"], d["d"], common) and None)
         elif kind == "pull":
             self.change("Empujar", lambda p: G.pull(p, d["sketch"], d["d"], d["pick"], self.opts["push.op"] == "new"))
@@ -646,6 +666,9 @@ class FormsView(Desk):
             key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t"}.get(self.tool)
             if d and key:
                 self.set_opt(key, d)
+            if self.tool == "flange" and d:                    # escribir y pulsar Intro es el largo; otro Intro la hace
+                self.ui.flange._type("flange.l", str(d))
+                return
             self.apply()
 
     def _now_push(self) -> None:
@@ -694,6 +717,8 @@ class FormsView(Desk):
             self._combine(t)
         elif t in MC.TOOLS:
             self._move(t)
+        elif t == "flange":
+            self.ui.flange.apply()
         elif t in ("fillet", "chamfer"):
             v = self.value("fillet.r" if t == "fillet" else "chamfer.d")
             if not edges:
@@ -983,6 +1008,7 @@ class FormsView(Desk):
         self.s = SS.Session(self.engine, doc, MESH, ST.STORE.project_dir(self.cfg, doc["id"]))
         self.s.simple = FPR.threads() == "simple"
         self.fresh, self._last, self.sel = fresh, None if fresh else doc, ""
+        self.ui.sheet.clear()
         self.set_tool("select")
         self.docChanged.emit()
         self.rebuild(True)

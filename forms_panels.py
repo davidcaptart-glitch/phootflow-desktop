@@ -36,6 +36,8 @@ tr = SL.tr
 SOON = "Próximamente"
 # (grupo, [(clave, nombre, ayuda, tecla, ¿ya se puede?)]); los que faltan se ven y no se pulsan
 GROUPS = (
+    ("Chapa", (("flange", "Pestaña", "Toca las aristas de una chapa y escribe el largo y el ángulo", "", 1),
+               ("unfold", "Desplegar", "Abre una chapa plegada, para cortarla: a VECTOR o a DXF", "", 1))),
     ("Dibujar", (("line", "Línea", "Punto a punto; cierra en el primero o pulsa Intro", "L", 1),
                  ("rect", "Rectángulo", "En el suelo o en una cara", "R", 1), ("circle", "Círculo", "Centro y radio", "C", 1),
                  ("arc", "Arco", "Inicio, final y por dónde pasa", "A", 1), ("polygon", "Polígono", "Centro y una esquina", "Y", 1),
@@ -61,7 +63,7 @@ GROUPS = (
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
 TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
-        ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)))
+        ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)), ("sheet", "Chapa", "unfold", ("unfold", "flange")))
 WIDE_BAR = 1160                              # px del lienzo desde los que la barra de abajo lleva los rótulos enteros
 STYLES = (("tech", "Técnico"), ("shaded", "Sombreado"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
@@ -88,7 +90,7 @@ OPTIONS = {
                ("mirror.offset", "a", None, "mm")),
 }
 APPLY = (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "linear", "circular", "mirror")
-HINT = {"move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+HINT = {"flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el radio mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "dim": "Toca dos puntos"}
@@ -246,6 +248,7 @@ class Ui(QObject):
     Viewer = FormsViewer                                     # lo que cambia en un ensamblaje (`forms_assembly_panels`)
     PANEL = ("tree", "Árbol y propiedades")
     GROUPS, INFO, ICONS = GROUPS, INFO, {}
+    sheet = flange = None                                    # la chapa (`forms_sheet_view`), solo con una pieza
 
     def __init__(self, v):
         super().__init__(v)
@@ -270,8 +273,9 @@ class Ui(QObject):
         mv.setSpacing(0)
         self.mid = mv
         self.viewer = self.Viewer()
-        mv.addWidget(self.viewer, 1)
-        mv.addWidget(self._bottom())
+        self._middle(mv)
+        self.bar = self._bottom()
+        mv.addWidget(self.bar)
         body.addWidget(mid, 1)
         self.right = QFrame()
         self.right.setObjectName("fmSide")
@@ -298,6 +302,27 @@ class Ui(QObject):
         vw.measured.connect(lambda m: self._measure("Distancia" + (" · roscas simplificadas" if (self.v.s.shown or {}).get("simple") else ""), show(m["mm"])) if m else self._measure("", ""))
         vw.installEventFilter(self)
         self._doc()
+
+    def _middle(self, lay) -> None:
+        """El lienzo; con una pieza, también el sitio del desplegado, a su lado y debajo."""
+        if type(self) is not Ui:
+            lay.addWidget(self.viewer, 1)
+            return
+        import forms_sheet_view as FSV
+        self.sheet, self.flange = FSV.SheetDesk(self), FSV.FlangeCard(self)
+        self.viewer.chosen.connect(self.flange.changed)
+        left = QVBoxLayout()
+        left.setSpacing(0)
+        left.addWidget(self.sheet.head3d)
+        left.addWidget(self.viewer, 1)
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        row.addLayout(left, 4)
+        row.addWidget(self.sheet.pane, 5)
+        lay.addLayout(row, 1)
+        lay.addWidget(self.sheet.list)
+        for w in (self.sheet.head3d, self.sheet.pane, self.sheet.list):
+            w.hide()
 
     # --- arriba
     def _context(self) -> QFrame:
@@ -394,6 +419,9 @@ class Ui(QObject):
                     w.deleteLater()
             self.opt_w = {}
             self.opt_lay.addStretch(1)
+            if self.v.tool == "unfold":
+                self.sheet_hint = label("", "fmHint", False)
+                self.opt_lay.addWidget(self.sheet_hint)
             if self.v.tool in HINT:
                 self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else HINT[self.v.tool], "fmHint", False))
             if what:
@@ -420,6 +448,10 @@ class Ui(QObject):
                 w.setAccessibleName(tr(text or key))
                 self.opt_lay.addWidget(w)
                 self.opt_w[key] = w
+        if self.v.tool == "unfold":
+            n = self.sheet.sel
+            self.sheet_hint.setText(tr("Solo cambia el pliegue") + f" {n}" if n else tr("Pieza traída de un STEP o IGES") if any(
+                f["type"] == "import" and f.get("source") for f in self.v.part["features"]) else "")
         for key, w in self.opt_w.items():
             v = self.v.opts[key]
             if isinstance(w, QComboBox):
@@ -458,7 +490,12 @@ class Ui(QObject):
             b.clicked.connect(lambda _=0, k=k: self._press(k))
             g.addWidget(b, r, c)
             self.tool_btn[k] = b
-        add("select", 0, 0)
+        def one():
+            nonlocal row
+            row += 1
+            add("select", row, 0)
+        if self.GROUPS[0][0] != "Chapa":
+            one()
         for t, items in self.GROUPS:
             row += 1
             lb = label(t.upper(), "fmLbl")
@@ -469,6 +506,8 @@ class Ui(QObject):
             for i, it in enumerate(items):
                 row += i % 2 == 0
                 add(it[0], row, i % 2)
+            if t == "Chapa":                                 # arriba del todo (lámina FormsChapa), y luego «Elegir»
+                one()
         g.setRowStretch(row + 1, 1)
         area.setWidget(w)
         return area
@@ -487,10 +526,30 @@ class Ui(QObject):
         for k, _t, _f, every in TABS:
             put(self.tabs[k], tool in every)
         self.options()
-        if {"hole", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if self.sheet:
+            self._desk(tool)
+        if {"hole", "flange", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
+
+    def _desk(self, tool: str) -> None:
+        """«Desplegar» cambia la mesa: el desplegado al lado, la lista debajo y su panel; con «Pestaña», su tarjeta va delante del árbol."""
+        on = tool == "unfold"
+        for w in (self.bar, self.views, self.nav, self.std):
+            w.setVisible(not on)
+        self.r_title.setText(tr("Desplegado" if on else self.PANEL[1]))
+        if on != (getattr(self, "_was_tool", "") == "unfold"):
+            if on:
+                self.viewer.set_mode("single")
+            self.sheet.show(on)
+            QTimer.singleShot(0, self, self.fit)
+        self.unfold_btn.setVisible(tool == "flange")
+        lay = self.std.layout()
+        first = lay.indexOf(self.area) < lay.indexOf(self.tree)
+        if (tool == "flange") != first:
+            lay.removeWidget(self.area)
+            lay.insertWidget(1 if tool == "flange" else lay.count() - 1, self.area, 5)
 
     # --- lo que flota en el lienzo
     def _floats(self) -> None:
@@ -633,7 +692,9 @@ class Ui(QObject):
         self.busy_lbl.setText(text)
         self.prog.setRange(0, 0)
         self.stop.setVisible(text not in ("", tr("Calculando…")))
-        if text:
+        if text and self.sheet and self.sheet.on:              # lo dice el desplegado, a su lado
+            self.toast.hide()
+        elif text:
             self.toast.hide()
             self._late.start()
         else:
@@ -786,9 +847,19 @@ class Ui(QObject):
         lay.setContentsMargins(14, 12, 12, 10)
         lay.setSpacing(6)
         h = QHBoxLayout()
-        h.addWidget(label("Árbol y propiedades", "fmTitle"), 1)
+        self.r_title = label("Árbol y propiedades", "fmTitle")
+        h.addWidget(self.r_title, 1)
         h.addWidget(self.folds[0].header())
         lay.addLayout(h)
+        if self.sheet:
+            lay.addWidget(self.sheet.panel, 1)
+            self.sheet.panel.hide()
+        self.std = QWidget()
+        self.std.setObjectName("fmTools")
+        lay.addWidget(self.std, 1)
+        lay = QVBoxLayout(self.std)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
         self.warn = QFrame()
         self.warn.setObjectName("fmWarn")
         wl = QVBoxLayout(self.warn)
@@ -815,7 +886,7 @@ class Ui(QObject):
         t.itemDoubleClicked.connect(lambda *_: self.focus_value())
         t.setAccessibleName(tr("Operaciones de la pieza"))
         lay.addWidget(t, 3)
-        area = QScrollArea()
+        area = self.area = QScrollArea()
         area.setObjectName("fmScroll")
         area.setWidgetResizable(True)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -826,6 +897,10 @@ class Ui(QObject):
         self.p_lay.setSpacing(7)
         area.setWidget(self.props)
         lay.addWidget(area, 4)
+        self.unfold_btn = button("Desplegar", lambda: self._press("unfold"), "Ver la chapa abierta y sacarla")
+        self.unfold_btn.setMinimumHeight(32)
+        self.unfold_btn.hide()
+        lay.addWidget(self.unfold_btn)
         self.fields: dict[str, QLineEdit] = {}
 
     def _go_bad(self) -> None:
@@ -858,6 +933,8 @@ class Ui(QObject):
             self.warn.setVisible(bool(say))
         self._camera()
         self.empty_show()
+        if self.sheet:
+            self.sheet.look()
 
     def _fill_tree(self) -> None:
         t, v = self.tree, self.v
@@ -889,6 +966,12 @@ class Ui(QObject):
                 it.setText(1, tr("apagada"))
             root.addChild(it)
             now = it if f["id"] == v.sel else now
+        if self.flange and self.flange.edges() and not v.busy:
+            it = QTreeWidgetItem([tr("Pestaña"), tr("sin aplicar")])
+            it.setIcon(0, RI.icon("flange", ACCENT, 18))
+            it.setFlags(Qt.NoItemFlags)
+            it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            root.addChild(it)
         root.setExpanded(True)
         t.setCurrentItem(now)
         QTimer.singleShot(0, self, lambda: t.currentItem() and t.scrollToItem(t.currentItem()))      # con el panel ya colocado
@@ -928,7 +1011,7 @@ class Ui(QObject):
         if t == "rotate":
             return " · ".join(f"{x['axis']} {self.worth(x['angle'])}°" for x in f["turns"])
         key = {"extrude": "distance", "push": "distance", "chamfer": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
-               "slot": "width", "revolve": "angle"}.get(t)
+               "slot": "width", "revolve": "angle", "flange": "length"}.get(t)
         if t == "extrude" and f.get("through"):
             return tr("pasante")
         if t == "hole" and f.get("thread"):
@@ -1008,9 +1091,15 @@ class Ui(QObject):
             e.selectAll()
 
     def _fill_props(self) -> None:
+        keep = next((k for k, e in self.fields.items() if e.hasFocus()), "") if self.v.tool == "flange" else ""
         self._clear()
         f = self.v.feature()
-        if self.v.tool == "hole" and self.v.has_engine and (f is None or f["type"] != "hole"):
+        if self.v.tool == "flange" and self.v.has_engine and f is None:
+            self.flange.props()
+            if keep in self.fields:
+                self.fields[keep].setFocus()
+                self.fields[keep].selectAll()
+        elif self.v.tool == "hole" and self.v.has_engine and (f is None or f["type"] != "hole"):
             self.p_lay.addWidget(label("EL PRÓXIMO AGUJERO", "fmLbl"))
             HC.fill(self, self.v.next_hole(), self.v.use_hole)
         elif self.v.tool in CC.TOOLS and self.v.has_engine and f is None:
@@ -1183,6 +1272,16 @@ class Ui(QObject):
     def _f_fillet(self, f: dict) -> None:
         self._field("radius", "Radio", f["radius"])
         self.p_lay.addWidget(label(f"{len(f['edges'])} aristas"))
+
+    def _f_flange(self, f: dict) -> None:
+        self._field("length", "Largo por fuera", f["length"])
+        self._field("angle", "Ángulo", f.get("angle", 90), "°")
+        self._field("radius", "Radio interior", f["radius"])
+        self._field("from", "Al empezar", f.get("from") or 0)
+        self._field("to", "Al acabar", f.get("to") or 0)
+        self.p_lay.addWidget(label("Al empezar y al acabar: lo que se separa de cada esquina."))
+        n = len(f["edges"])
+        self.p_lay.addWidget(label("En una arista" if n == 1 else f"En {n} aristas, todas iguales"))
 
     def _f_shell(self, f: dict) -> None:
         self._field("thickness", "Pared", f["thickness"])

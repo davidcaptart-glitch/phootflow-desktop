@@ -28,7 +28,8 @@ ACCENT = BI.ACCENT["forms"]
 AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y Z de la pieza
 DRAW = ("line", "rect", "circle", "arc", "polygon", "slot")
 ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
-EDGE = ("fillet", "chamfer")
+EDGE = ("fillet", "chamfer", "flange")
+LOOK = ("select", "dim", "unfold")            # sin dibujar: el botón izquierdo gira la vista
 MIX = ("union", "subtract", "intersect")
 NEAR = 10                                     # px a los que se coge una arista o un punto
 TO = np.linalg.inv(G.ZUP)[:3, :3]
@@ -64,6 +65,9 @@ class FormsViewer(SceneViewer):
         self.transformed.connect(self._placed)
         self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
         self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
+        self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
+        self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
+        self.promise_say = ("", None)
         self.marked: set[str] = set()         # croquis elegidos en el árbol
         self.where_bad: list = []             # puntos de los fallos
         self.draft: DR.Draft | None = None
@@ -300,6 +304,56 @@ class FormsViewer(SceneViewer):
                 near += [("end", ln[0]) for ln, c in s["lines"] if not c] + [("end", q) for q in s["points"]]
         return DR.snap(p, fr, near, NEAR * px, last, fine_step(px))
 
+    def _spots(self, i: int) -> dict:
+        """{pliegue: dónde va su número en esa vista}"""
+        out, (_x, _y, w, h) = {}, self._rect(i)
+        for n, parts in self.folds.get("bends") or ():
+            if parts:
+                a, b = max(parts, key=lambda s: math.dist(*s))
+                q, ok = GZ.project(self.layout3d.cams[i], w, h, UP @ ((np.array(a) + b) / 2))
+                if ok[0]:
+                    out[n] = q[0]
+        return out
+
+    def fold_at(self, x, y) -> int:
+        """El pliegue que se toca en la pieza, o 0: su número, o el más cercano si lo que hay debajo es un pliegue."""
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        if i is None:
+            return 0
+        a, b, _w, _h = self._rect(i)
+        for n, q in self._spots(i).items():
+            if math.hypot(q[0] - (x - a), q[1] - (y - b)) <= 13:
+                return n
+        got = self.face_at(x, y)
+        if not got or self.shown.faces[got[0]]["kind"] != "cylinder":
+            return 0
+        best, most = 0, 2 * self.shown.faces[got[0]].get("radius", 0) + 14 * self._scale(i, got[1])
+        for n, parts in self.folds.get("bends") or ():
+            for s in parts:
+                p, v = np.array(s[0]), np.array(s[1]) - s[0]
+                far = float(np.linalg.norm(p + v * np.clip((got[1] - p) @ v / max(v @ v, 1e-12), 0, 1) - got[1]))
+                if far < most:
+                    best, most = n, far
+        return best
+
+    def promise(self, r: dict | None, fid: str = "", say: str = "") -> None:
+        """Enseña lo que añadiría la operación `fid` de una prueba, encima de la pieza de ahora. None = nada."""
+        self.promised, self.promise_say = [], ("", None)
+        if self.sc:
+            self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-promise"]
+        if r and r.get("mesh"):
+            s = G.Shown(r)
+            new = {k for k, f in enumerate(s.faces) if any(n.startswith(fid + "/") for n in f["names"])}
+            tri = s.tri[np.isin(s.face, sorted(new))]
+            if len(tri):
+                mat = SC.add_material(self.sc, SC.material(color=ACCENT, opacity=0.32, alpha="blend"))
+                SC.add_object(self.sc, SC.prim(s.pos, tri, s.nrm, mat=mat), "Pestaña", G.ZUP, oid="ghost-promise")
+                self.promised = [ln for e, ln in zip(s.edges, s.lines) if new & set(e["faces"])]
+                p = s.pos[tri.reshape(-1)]
+                self.promise_say = (say, p[int(np.argmax(p @ np.array(s.faces[min(new)]["frame"]["n"] if s.faces[min(new)].get("frame") else (0, 0, 1.0))))])
+        self._dirty = True
+        self.update()
+
     # --- empujar
     def begin_push(self, x: float, y: float) -> bool:
         reg = self.region_at(x, y)
@@ -415,7 +469,7 @@ class FormsViewer(SceneViewer):
         x, y, lay, w, h = e.position().x(), e.position().y(), self.layout3d, self.width(), self.height()
         i = lay.at(x, y, w, h)
         if e.button() != Qt.LeftButton or self._press or i is None or lay.splitter(x, y, w, h) or not self.ready \
-                or self.work in ("select", "dim"):
+                or self.work in LOOK:
             return super().mousePressEvent(e)
         self.set_active(i)
         if self._cube_click(i, x, y):
@@ -509,7 +563,7 @@ class FormsViewer(SceneViewer):
                 self._out(self.draft.click(s.p))
 
     def mouseDoubleClickEvent(self, e) -> None:
-        if self.work in ("select", "dim"):
+        if self.work in LOOK:
             return super().mouseDoubleClickEvent(e)
         if self.draft and self.draft.bends and e.button() == Qt.LeftButton:
             self._out(self.draft.finish())
@@ -519,6 +573,8 @@ class FormsViewer(SceneViewer):
     def _click(self, x: float, y: float, add: bool) -> None:
         """Un clic que no dibuja: elegir caras, aristas o un contorno."""
         w = self.work
+        if w == "unfold":
+            return self.did.emit("fold", self.fold_at(x, y))
         if w in PLACE:
             k = self.body_at(x, y)
             if k and k != self.held_body:
@@ -576,7 +632,7 @@ class FormsViewer(SceneViewer):
     # --- teclado
     def event(self, e) -> bool:
         """Con una herramienta en la mano los números son la medida, no las vistas (0, 1, 3 y 7)."""
-        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in ("select", "dim") \
+        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in LOOK \
                 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             e.accept()
             return True
@@ -596,7 +652,9 @@ class FormsViewer(SceneViewer):
                 super().keyPressEvent(e)
                 self.update()
             return
-        if self.work in ("select", "dim") and not self._typed:
+        if self.work == "unfold" and k == Qt.Key_Escape:
+            return self.did.emit("fold", 0) if self.folds.get("sel") else self.toolWanted.emit("select")
+        if self.work in LOOK and not self._typed:
             if k == Qt.Key_Escape and self.work == "select" and (self.faces or self.edges):
                 self.edges = []
                 self.select([], [])
@@ -732,6 +790,31 @@ class FormsViewer(SceneViewer):
         self._over_draft(p, cam, w, h, line, dot)
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
+        for ln in self.promised:
+            line(ln, ACCENT, 1.4, Qt.DashLine)
+        if self.promised and self.promise_say[0]:
+            self._tag(p, cam, w, h, self.promise_say[1], self.promise_say[0])
+        if self.work == "unfold" and self.folds:
+            self._over_folds(p, cam, w, h, line)
+
+    def _over_folds(self, p, cam, w, h, line) -> None:
+        """Los pliegues numerados, el elegido marcado y el aviso que se está mirando."""
+        from forms_sheet_view import number
+        sel = self.folds.get("sel")
+        for n, parts in self.folds.get("bends") or ():
+            for s in parts if n == sel else ():
+                line(s, ACCENT, 3.4)
+        i = next(k for k, c in enumerate(self.layout3d.cams) if c is cam)
+        for n, q in self._spots(i).items():
+            number(p, QPointF(*map(float, q)), n, n == sel)
+        note = self.folds.get("note")
+        if note:
+            q, ok = GZ.project(cam, w, h, UP @ np.array(note[0], float))
+            if ok[0]:
+                p.setPen(QPen(QColor(note[2]), 3))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QPointF(*map(float, q[0])), 13, 13)
+                self._tag(p, cam, w, h, note[0], note[1], note[2])
 
     def _over_roles(self, p, cam, w, h, line) -> None:
         """Al combinar: cuál es la pieza y cuál la herramienta, con su color y su nombre."""

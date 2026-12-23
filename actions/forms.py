@@ -39,6 +39,8 @@ TOOLS = {
     "linear": ("repeat.linear", "Patrón lineal", (), "copias fila rejilla repetir"),
     "circular": ("repeat.circular", "Patrón circular", (), "copias alrededor repetir"),
     "mirror": ("repeat.mirror", "Simetría", (), "espejo reflejar"),
+    "flange": ("sheet.flange", "Chapa: pestaña", (), "ala solapa doblar pliegue reborde"),
+    "unfold": ("sheet.unfold", "Chapa: desplegar", (), "desarrollo abrir plegado plano factor k corte laser"),
     "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
 }
 # herramienta de un ensamblaje → lo mismo (mover, girar y elegir son las de la pieza)
@@ -67,6 +69,8 @@ ACTIONS = [
     _doc("file.vector", "Traer un dibujo de VECTOR o un SVG…", keywords="croquis plano enlazar"),
     _a("file.to_render", "Llevar la pieza a RENDER", effect="disk", keywords="imagen realista luz foto"),
     _a("file.export", "Exportar la pieza: STEP, STL o 3MF…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d fabricar cad"),
+    _a("sheet.to_vector", "Chapa: llevar el desplegado a VECTOR", effect="disk", keywords="plano corte laser pliegues"),
+    _a("sheet.save_dxf", "Chapa: guardar el desplegado en DXF…", effect="disk", keywords="corte laser taller plegado"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
