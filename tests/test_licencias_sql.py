@@ -504,3 +504,36 @@ class Pagos008(unittest.TestCase):
         self.assertEqual(len(lic), 1)
         self.assertIsNotNone(lic[0]["prueba_hasta"])
         self.assertEqual(lic[0]["producto"], "PHOOTFLOW COMPLETE")
+
+
+    # ---- disputas, precios y cliente (lo que usan `tienda` y `pagos`)
+    def test_disputa(self):
+        import json
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_di", lid, uid))
+        self.sql("select licencia.pago_registrar_factura('{\"ref\": \"in_di\", \"cargo\": \"ch_di\", "
+                 "\"suscripcion\": \"sub_di\"}')")
+        self.sql("select licencia.pago_disputa('stripe', 'ch_di', true, false, 'd1')")
+        self.assertEqual(self.contr(lid), "PF-DES:suspendida")
+        self.aplicar(self.sub("sub_di", lid, uid, leida="2027-01-02T10:00:00Z"))   # sigue suspendida
+        self.assertEqual(self.contr(lid), "PF-DES:suspendida")
+        r = json.loads(self.sql("select licencia.pago_disputa('stripe', 'ch_di', false, true, 'd2')"))
+        self.assertTrue(r["releer"])
+        self.aplicar(self.sub("sub_di", lid, uid, leida="2027-01-01T11:00:00Z"))   # se relee aunque sea anterior
+        self.assertEqual(self.contr(lid), "PF-DES:activa")
+        self.sql("select licencia.pago_disputa('stripe', 'ch_di', true, false, 'd3')")
+        self.sql("select licencia.pago_disputa('stripe', 'ch_di', false, false, 'd4')")    # perdida
+        self.assertEqual(self.contr(lid), "PF-DES:terminada")
+
+    def test_precios_y_cliente(self):
+        import json
+        pr = {p["producto"]: p for p in json.loads(self.sql("select licencia.precios()"))}
+        self.assertEqual(set(pr) >= {"PF-PHO", "PF-DES", "PF-CRV", "PF-ALL"}, True)
+        self.assertNotIn("PF-FSH", pr)                                         # no se vende
+        self.assertEqual([x["periodo"] for x in pr["PF-ALL"]["planes"]], ["anual"])
+        self.assertNotIn("stripe_price", json.dumps(pr))                      # el navegador nunca ve el price_
+        uid = self.pg.user()
+        self.assertEqual(self.sql(f"select licencia.cliente_de('{uid}') is null"), "t")
+        self.sql(f"select licencia.cliente_guardar('{uid}', 'stripe', 'cus_x{uid[:6]}')")
+        self.assertEqual(self.sql(f"select licencia.cliente_de('{uid}')"), f"cus_x{uid[:6]}")

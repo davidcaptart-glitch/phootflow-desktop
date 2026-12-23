@@ -15,6 +15,9 @@ drop function if exists licencia.pago_evento_marcar(text, text);
 drop function if exists licencia.pago_aplicar_suscripcion(jsonb, text);
 drop function if exists licencia.pago_registrar_factura(jsonb);
 drop function if exists licencia.pago_reembolso(text, text, text, integer, boolean, text);
+drop function if exists licencia.pago_disputa(text, text, boolean, boolean, text);
+drop function if exists licencia.precios();
+drop function if exists licencia.cliente_de(uuid);
 
 drop table if exists public.devoluciones;
 drop table if exists public.facturas;

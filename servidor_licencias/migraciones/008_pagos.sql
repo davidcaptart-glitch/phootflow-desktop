@@ -56,6 +56,7 @@ create table if not exists public.suscripciones (
     cancelar_al_final      boolean not null default false,
     actualizada_proveedor  timestamptz,               -- cuándo se leyó del proveedor lo aplicado
     reembolsada            timestamptz,               -- reembolso total: ya no da nada, diga lo que diga después
+    disputa                timestamptz,               -- disputa abierta: suspendida hasta que se cierre
     items                  text[] not null default '{}',   -- si_… aplicados la última vez
     creada                 timestamptz not null default now(),
     cambiada               timestamptz not null default now(),
@@ -292,6 +293,7 @@ begin
     c_fin := fin;
     c_estado := case
         when sub.reembolsada is not null then 'terminada'
+        when sub.disputa is not null and est in ('active', 'trialing', 'past_due', 'unpaid') then 'suspendida'
         when est in ('active', 'trialing') then 'activa'
         when est in ('past_due', 'unpaid') then 'impagada'
         when est = 'paused' then 'suspendida'
@@ -403,6 +405,62 @@ begin
     values (sub.licencia_id, 'pagos:' || coalesce(evento, '?'), 'reembolso', jsonb_build_object('factura', f.ref));
     return jsonb_build_object('total', true, 'suscripcion', sub.ref);
 end $$;
+
+-- Disputa de un cargo (§4.7): abierta = suspendida; cerrada a favor = la próxima lectura de la suscripción la
+-- devuelve a su estado; cerrada en contra = como un reembolso total.
+create or replace function licencia.pago_disputa(proveedor text, cargo text, abierta boolean, ganada boolean,
+                                                 evento text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+    f public.facturas;
+    sub public.suscripciones;
+begin
+    select * into f from public.facturas x where x.proveedor = pago_disputa.proveedor and x.cargo = pago_disputa.cargo;
+    if not found then raise exception 'huerfano'; end if;
+    select * into sub from public.suscripciones x where x.proveedor = pago_disputa.proveedor
+       and x.ref = f.suscripcion_ref;
+    if not found then raise exception 'huerfano'; end if;
+    perform 1 from public.licencias where id = sub.licencia_id for update;
+    if abierta then
+        update public.suscripciones set disputa = coalesce(disputa, now()), cambiada = now() where id = sub.id;
+        update public.contrataciones c set estado = 'suspendida', motivo = 'disputa', cambiada = now()
+         where c.origen = 'stripe' and c.licencia_id = sub.licencia_id and c.ref_proveedor = any (sub.items)
+           and c.estado in ('activa', 'impagada');
+    elsif ganada then
+        update public.suscripciones set disputa = null, actualizada_proveedor = null, cambiada = now()
+         where id = sub.id;
+    else
+        update public.suscripciones set disputa = null, reembolsada = coalesce(reembolsada, now()), cambiada = now()
+         where id = sub.id;
+        update public.contrataciones c set estado = 'terminada', fin_periodo = now(), motivo = 'disputa perdida',
+               cambiada = now()
+         where c.origen = 'stripe' and c.licencia_id = sub.licencia_id and c.ref_proveedor = any (sub.items)
+           and c.estado <> 'terminada';
+    end if;
+    insert into public.historial (licencia_id, quien, accion, despues)
+    values (sub.licencia_id, 'pagos:' || coalesce(evento, '?'), 'disputa',
+            jsonb_build_object('factura', f.ref, 'abierta', abierta, 'ganada', ganada));
+    return jsonb_build_object('suscripcion', sub.ref, 'releer', not abierta and ganada);
+end $$;
+
+-- Precios para la página «Precios» (sin importes inventados: los que haya en `planes`, o ninguno).
+create or replace function licencia.precios() returns jsonb
+language sql stable security definer set search_path = '' as $$
+    select coalesce(jsonb_agg(jsonb_build_object('producto', p.codigo, 'nombre', p.nombre, 'categoria', p.categoria,
+        'descripcion', p.descripcion, 'requiere', (select coalesce(array_agg(w.producto), '{}')
+                                                  from public.workspace_compatibles w where w.workspace = p.codigo),
+        'planes', (select coalesce(jsonb_agg(jsonb_build_object('plan', pl.id, 'periodo', pl.periodo,
+                     'precio_cent', pl.precio_cent, 'moneda', pl.moneda) order by pl.periodo), '[]'::jsonb)
+                     from public.planes pl where pl.producto = p.codigo and pl.activo and pl.stripe_price is not null
+                       and pl.periodo in ('mensual', 'anual')))
+        order by p.orden), '[]'::jsonb)
+      from public.productos p where p.vendible and p.activo
+$$;
+
+create or replace function licencia.cliente_de(cuenta uuid) returns text
+language sql stable security definer set search_path = '' as $$
+    select ref_cliente from public.clientes_pago where cuenta_id = cuenta and proveedor = 'stripe'
+$$;
 
 -- Las de 005 y las de aquí: solo la clave de servicio.
 do $$
