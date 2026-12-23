@@ -478,7 +478,7 @@ class Ui(QObject):
     def _fill_file(self, m: QMenu) -> None:
         from actions import bind as AB
         m.clear()
-        for a in ("new", "open", "rename", "duplicate", None, "save_version", None, "import", "garment", "vehicle"):
+        for a in ("new", "open", "rename", "duplicate", None, "save_version", None, "import", "garment", "vehicle", "piece", "figure"):
             self.entry(m, "render.file." + a, AB) if a else m.addSeparator()
 
     @staticmethod
@@ -529,7 +529,7 @@ class Ui(QObject):
     def _fill_add(self, m: QMenu) -> None:
         from actions import bind as AB
         m.clear()
-        for a in ("file.import", "file.garment", "file.vehicle", None, "scene.area", "scene.sun", "scene.spot", "scene.point", "scene.hdri", None,
+        for a in ("file.import", "file.garment", "file.vehicle", "file.piece", "file.figure", None, "scene.area", "scene.sun", "scene.spot", "scene.point", "scene.hdri", None,
                   "scene.backdrop", "scene.camera"):
             self.entry(m, "render." + a, AB) if a else m.addSeparator()
 
@@ -1425,7 +1425,7 @@ class Ui(QObject):
         self.viewer.release_gl()
 
 
-SOURCES = {"garment": "FASHION", "vehicle": "SIGNAGE"}
+SOURCES = {"garment": "FASHION", "vehicle": "SIGNAGE", "part": "FORMS", "figure": "SCULPT"}
 
 
 def human(s: float) -> str:

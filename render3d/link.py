@@ -1,12 +1,13 @@
-"""Prendas de FASHION y vehículos de SIGNAGE dentro de una escena, enlazados a su proyecto.
+"""Prendas de FASHION, vehículos de SIGNAGE, piezas de FORMS y figuras de SCULPT dentro de una escena, enlazados a su proyecto.
 
-    garments(cfg), vehicles(cfg)                    # lo que se puede traer: [{"kind", "path", "project", "item", "name", …}]
+    garments(cfg), vehicles(cfg), pieces(cfg), figures(cfg)     # lo que se puede traer: [{"kind", "path", "project", "item", "name", …}]
     got = read(cfg, src)                            # la lee y la prepara: puede tardar (la caída), mejor en un hilo
     mid, notes = add(doc, blobs, got)               # y esto es inmediato
     state(cfg, doc, mid)                            # ok | modified | missing | copied, también de los archivos importados
     update(doc, blobs, mid, read(cfg, source(doc, mid)))
 
-La prenda entra ya caída, con su color, su arte y el punto de su tela; el vehículo, con las láminas de su variante. Aquí
+La prenda entra ya caída, con su color, su arte y el punto de su tela; el vehículo, con las láminas de su variante; la
+pieza, con un objeto por cuerpo y las roscas con su hélice (hace falta el motor de FORMS); la figura, con uno por parte. Aquí
 no se cambia nada de ellos: se corrigen en su módulo y la escena avisa. Lo movido, oculto o con otro material se respeta.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ from render3d import model_import as MI
 from render3d import scene as SC
 from render3d import textures as TX
 
-KINDS = {"garment": "Prenda", "vehicle": "Vehículo"}
+KINDS = {"garment": "Prenda", "vehicle": "Vehículo", "part": "Pieza", "figure": "Figura"}
 ART_PPM = 6.0                                # px por mm del estampado (≈150 ppp)
 VEHICLE_PPM = 0.6
 MAX_TEX = 4096
@@ -283,9 +284,94 @@ def _read_vehicle(cfg: str, src: dict, progress=None) -> dict:
 
 
 # ------------------------------------------------------------------ lo común
+# ------------------------------------------------------------------ piezas de FORMS y figuras de SCULPT
+FORM_MESH = {"deflection": 0.03, "angle": 6.0}                                 # más fina que la de trabajo: las curvas se ven de cerca
+
+
+def _rows(store, cfg: str, kind: str, module: str) -> list[dict]:
+    return [{"kind": kind, "path": store.path_of(cfg, r["id"]), "project": r["id"], "item": r["id"], "name": r["name"], "project_name": module}
+            for r in store.list_projects(cfg) if r.get("parts")]
+
+
+def pieces(cfg: str) -> list[dict]:
+    from forms.store import STORE
+    return _rows(STORE, cfg, "part", "FORMS")
+
+
+def figures(cfg: str) -> list[dict]:
+    from sculpt.store import STORE
+    return _rows(STORE, cfg, "figure", "SCULPT")
+
+
+def _saved(store, cfg: str, src: dict, what: str) -> dict:
+    """Lo guardado, leído sin tocarlo. `LookupError` si ya no está."""
+    if not os.path.isfile(store.path_of(cfg, src["project"])):
+        raise LookupError(f"{what} ya no está")
+    return store.load(cfg, src["project"])
+
+
+def _piece_sig(d: dict) -> str:
+    """La receta: el nombre no se ve."""
+    return _sig("part", d["params"], [{k: v for k, v in p.items() if k != "name"} for p in d["parts"][:1]])
+
+
+def _read_piece(cfg: str, src: dict, progress=None) -> dict:
+    from forms import doc as FO
+    from forms import engine as EN
+    from forms import export as FX
+    from forms import gestures as FG
+    from forms.store import STORE
+    d = _saved(STORE, cfg, src, "La pieza")
+    part = FO.first(d)
+    eng = EN.Engine()
+    try:
+        r = eng.call("rebuild", {**FO.plan(part, common=d["params"], files=STORE.project_dir(cfg, d["id"])), "topology": True, "mesh": FORM_MESH},
+                     FX.HELIX_SECONDS if FX.helices(part) else None, progress=lambda f, *_a: progress(f) if progress else None)
+        if not r["body"]:
+            raise ValueError(f"«{d['name']}» no tiene volumen: ábrela en FORMS")
+        sc = FG.Shown(r).scene(part.get("color"), apart=True)[0]
+    except EN.EngineError as e:
+        raise ValueError(f"No se puede traer «{d['name']}» de FORMS: {e}") from e
+    finally:
+        eng.close()
+    names = {f"body-{f['id']}": f.get("name") for f in part["features"]}
+    for k, n in enumerate(sc["nodes"], 1):
+        n["name"] = names.get(n["id"]) or (f"Cuerpo {k}" if len(sc["nodes"]) > 1 else "Pieza")
+        for p in sc["meshes"][n["mesh"]]["prims"] if n.get("mesh") else ():
+            p.pop("lines", None)
+    for m in sc["materials"].values():
+        m["name"], m["roughness"] = "Material de la pieza", 0.45
+    return {"scene": sc, "notes": [f"«{d['name']}»: {f['message']}" for f in r["failed"]], "sig": _piece_sig(d), "name": d["name"]}
+
+
+def _figure_sig(d: dict) -> str:
+    return _sig("figure", [{k: v for k, v in p.items() if k != "name"} for p in d["parts"] if p.get("visible", True)])
+
+
+def _read_figure(cfg: str, src: dict, progress=None) -> dict:
+    from sculpt import scene as SS
+    from sculpt import store as ST
+    d = _saved(ST.STORE, cfg, src, "La figura")
+    model, note = ST.from_state(cfg, d)
+    return {"scene": SS.scene(model), "notes": [note] if note else [], "sig": _figure_sig(d), "name": d["name"]}
+
+
+def _now(cfg: str, s: dict) -> str:
+    """La huella de lo que se vería ahora."""
+    if s["kind"] == "garment":
+        return _garment_sig(*_garment(cfg, s)[:2])
+    if s["kind"] == "vehicle":
+        return _vehicle_sig(*_vehicle(cfg, s)[:3])
+    if s["kind"] == "part":
+        from forms.store import STORE
+        return _piece_sig(_saved(STORE, cfg, s, "La pieza"))
+    from sculpt.store import STORE
+    return _figure_sig(_saved(STORE, cfg, s, "La figura"))
+
+
 def read(cfg: str, src: dict, progress=None) -> dict:
-    """Lee una prenda o un vehículo tal como está ahora. Lanza `LookupError` si ya no existe."""
-    got = {"garment": _read_garment, "vehicle": _read_vehicle}[src["kind"]](cfg, src, progress)
+    """Lee lo enlazado tal como está ahora. Lanza `LookupError` si ya no existe."""
+    got = {"garment": _read_garment, "vehicle": _read_vehicle, "part": _read_piece, "figure": _read_figure}[src["kind"]](cfg, src, progress)
     keep = {k: src[k] for k in ("kind", "path", "project", "item", "colorway") if src.get(k)}
     return {**got, "source": {**keep, "linked": True, "sig": got["sig"]}}
 
@@ -306,11 +392,7 @@ def state(cfg: str, doc: dict, mid: str) -> str:
     if not s.get("linked"):
         return "copied"
     try:
-        if s["kind"] == "garment":
-            g, defn, _d = _garment(cfg, s)
-            sig = _garment_sig(g, defn)
-        else:
-            sig = _vehicle_sig(*_vehicle(cfg, s)[:3])
+        sig = _now(cfg, s)
     except (LookupError, OSError, ValueError, TypeError):
         return "missing"
     return "ok" if sig == s.get("sig") else "modified"

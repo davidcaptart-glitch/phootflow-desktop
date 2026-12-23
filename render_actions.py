@@ -69,6 +69,7 @@ def handlers(v) -> dict:
         "file.new": v.new_scene, "file.open": v.open_scene, "file.rename": v.rename, "file.duplicate": v.duplicate,
         "file.save_version": lambda: (v.save_now(version=True), ui.say(SL.tr("Versión guardada"), 1800)),
         "file.import": v.import_dialog, "file.garment": v.bring_garment, "file.vehicle": v.bring_vehicle,
+        "file.piece": v.bring_piece, "file.figure": v.bring_figure,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.duplicate": v.duplicate_item, "edit.delete": v.delete_item, "edit.floor": v.to_floor,
         "scene.camera": v.add_camera, "scene.hdri": v.photo_dialog, "scene.backdrop": v.add_backdrop,
         "material.library": lambda: ui.show_tab("materials"), "material.apply": lambda: v.set_tool("paint"),
@@ -108,7 +109,7 @@ def _entries(v, menu, ids) -> list:
 
 def fill_photo_menu(v, menu, shell=None) -> list:
     """Menú Foto del Shell en RENDER: la escena, lo que se trae y lo que se saca."""
-    return _entries(v, menu, ("file.new", "file.open", "file.rename", "file.save_version", None, "file.import", "file.garment", "file.vehicle",
+    return _entries(v, menu, ("file.new", "file.open", "file.rename", "file.save_version", None, "file.import", "file.garment", "file.vehicle", "file.piece", "file.figure",
                               None, "edit.undo", "edit.redo", None, "output.image", "output.turntable", "output.video"))
 
 

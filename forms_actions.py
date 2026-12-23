@@ -16,7 +16,7 @@ def handlers(v) -> dict:
     ui = v.ui
     h = {
         "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True),
-        "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog,
+        "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog, "file.to_render": v.to_render,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel), "piece.color": v.paint,
     }
     for tool, (aid, *_rest) in AF.TOOLS.items():
@@ -53,7 +53,7 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.open", "file.rename", "file.save_version", None, "file.import", "file.vector", "file.export", None, "edit.undo", "edit.redo")
+FILE = ("file.new", "file.open", "file.rename", "file.save_version", None, "file.import", "file.vector", "file.export", "file.to_render", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(v, menu, shell=None) -> list:

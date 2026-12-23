@@ -27,6 +27,8 @@ ACTIONS = [
     _doc("file.import", "Importar un modelo 3D…", ("Ctrl+I",), keywords="glb obj archivo traer"),
     _doc("file.garment", "Traer una prenda de FASHION…", keywords="camiseta sudadera enlazar"),
     _doc("file.vehicle", "Traer un vehículo de SIGNAGE…", keywords="furgoneta rotulacion enlazar"),
+    _doc("file.piece", "Traer una pieza de FORMS…", keywords="solido cad exacta enlazar"),
+    _doc("file.figure", "Traer una figura de SCULPT…", keywords="escultura personaje enlazar"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),

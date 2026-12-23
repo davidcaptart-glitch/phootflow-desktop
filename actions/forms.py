@@ -51,6 +51,7 @@ ACTIONS = [
     _a("file.save_version", "Guardar una versión de la pieza", ("Ctrl+S",), effect="disk", keywords="guardar"),
     _doc("file.import", "Importar STEP o IGES…", ("Ctrl+I",), keywords="cad solido archivo traer"),
     _doc("file.vector", "Traer un dibujo de VECTOR o un SVG…", keywords="croquis plano enlazar"),
+    _a("file.to_render", "Llevar la pieza a RENDER", effect="disk", keywords="imagen realista luz foto"),
     _a("file.export", "Exportar la pieza: STEP, STL o 3MF…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d fabricar cad"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),

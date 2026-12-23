@@ -355,6 +355,8 @@ class FormsView(QWidget):
             return self.paint()
         if tool == "erase":
             return self.delete(self.sel)
+        if tool == "to_render":
+            return self.to_render()
         if not self.has_engine and tool not in ("select", "dim"):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
             tool = "select"
@@ -863,6 +865,17 @@ class FormsView(QWidget):
                   "Exportando… Calcula la hélice de las roscas: puede tardar" if X.helices(self.part) else "Exportando…")
 
     # ------------------------------------------------------------------ documento
+    def to_render(self) -> bool:
+        """La pieza abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí."""
+        self.save_now()
+        if self.fresh or not os.path.isfile(self.path()):
+            self.ui.say(tr("Dibuja antes algo: la pieza está vacía"))
+            return False
+        if self.shell is None or not hasattr(self.shell, "open_in"):
+            self.ui.say(tr("RENDER se abre desde la ventana de PhootFlow"))
+            return False
+        return bool(self.shell.open_in("render", None, "forms", True)) and self.shell.render.bring_item("part", self.path(), self.s.doc["id"])
+
     def path(self) -> str:
         return ST.STORE.path_of(self.cfg, self.s.doc["id"])
 

@@ -33,6 +33,7 @@ from render3d import shots as SH
 
 tr = SL.tr
 MODEL_EXT = tuple(MI.EXTS)
+LINKED = {".pffashion": LNK.garments, ".pfsignage": LNK.vehicles, ".pfform": LNK.pieces, ".pfsculpt": LNK.figures}
 PHOTO_EXT = (".hdr", ".jpg", ".jpeg", ".png")
 # escenas listas: luz, color o material del fondo, y objetivo
 READY = (("sand", "Joyería sobre arena", "jewelry", {"color": "#D9C7A6", "roughness": 0.95}, 105),
@@ -301,8 +302,8 @@ class RenderView(QWidget):
             return self.import_file(path)
         if ext == ".hdr":
             return self.set_photo(path)
-        if ext in (".pffashion", ".pfsignage"):
-            rows = LNK.garments(self.cfg) if ext == ".pffashion" else LNK.vehicles(self.cfg)
+        if ext in LINKED:
+            rows = LINKED[ext](self.cfg)
             same = os.path.normcase(os.path.abspath(path))
             return self.bring([r for r in rows if os.path.normcase(os.path.abspath(r["path"])) == same])
         return False
@@ -388,8 +389,8 @@ class RenderView(QWidget):
         return True
 
     def bring_item(self, kind: str, path: str, item: str) -> bool:
-        """«Enviar a RENDER» desde FASHION o SIGNAGE: solo la prenda o la variante que se tiene abierta."""
-        rows = LNK.garments(self.cfg) if kind == "garment" else LNK.vehicles(self.cfg)
+        """«Enviar a RENDER» desde su módulo: solo la prenda, la variante, la pieza o la figura que se tiene abierta."""
+        rows = {"garment": LNK.garments, "vehicle": LNK.vehicles, "part": LNK.pieces, "figure": LNK.figures}[kind](self.cfg)
         same = os.path.normcase(os.path.abspath(path))
         return self.bring([r for r in rows if r["item"] == item and os.path.normcase(os.path.abspath(r["path"])) == same])
 
@@ -398,6 +399,12 @@ class RenderView(QWidget):
 
     def bring_vehicle(self) -> None:
         self._bring_from(LNK.vehicles(self.cfg), tr("Vehículo que quieres traer:"), tr("Aún no hay vehículos en SIGNAGE."))
+
+    def bring_piece(self) -> None:
+        self._bring_from(LNK.pieces(self.cfg), tr("Pieza que quieres traer:"), tr("Aún no hay piezas en FORMS."))
+
+    def bring_figure(self) -> None:
+        self._bring_from(LNK.figures(self.cfg), tr("Figura que quieres traer:"), tr("Aún no hay figuras en SCULPT."))
 
     def _bring_from(self, rows: list[dict], title: str, none: str) -> None:
         flat = []
@@ -520,7 +527,7 @@ class RenderView(QWidget):
 
     def open_source(self, mid: str) -> None:
         s = LNK.source(self.doc, mid)
-        where = {"garment": "fashion", "vehicle": "ws:signage"}.get(s.get("kind"))
+        where = {"garment": "fashion", "vehicle": "ws:signage", "part": "forms", "figure": "sculpt"}.get(s.get("kind"))
         if where and self.shell is not None:
             self.shell.open_in(where, s["path"], "render", True)
 
@@ -1161,7 +1168,7 @@ class RenderView(QWidget):
                 out += [p["path"]] if isinstance(p, dict) and p.get("path") else []
         except Exception:  # noqa: BLE001
             pass
-        ok = MODEL_EXT + (SD.EXT, ".hdr", ".pffashion", ".pfsignage")
+        ok = MODEL_EXT + (SD.EXT, ".hdr", *LINKED)
         return [p for p in dict.fromkeys(os.path.normpath(p) for p in out) if p.lower().endswith(ok)]
 
     def dragEnterEvent(self, e) -> None:
