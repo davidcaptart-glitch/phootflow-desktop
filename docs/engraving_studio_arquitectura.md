@@ -52,7 +52,8 @@ máquinas, y en las primeras fases **no se envía nada a la máquina**: se expor
    sobre la VectorView prestada, importar SVG/imagen a tamaño real, SVG en mm sin la guía.
 2. **Hecha** — Foto → grabado: motor común `dither.py` y ajustes por foto guardados en el trabajo (§5).
 3. **Hecha** — Materiales y operaciones: biblioteca propia, colores del diseño → operaciones, rejilla de prueba (§7).
-4. Máquina GRBL: perfil, G-code (vector y ráster con sobrebarrido, M4, `$30`), estimación de tiempo.
+4. Máquina GRBL: perfil, G-code (vector y ráster con sobrebarrido, M4, `$30`), estimación de tiempo. **Motor hecho (§8), sin pantalla
+   ni conexión, y sin probar en ninguna máquina.**
 5. Preflight de grabado y simulación aproximada.
 6. Vista 3D de la pieza (placa, cilindro).
 7. Lotes y anidado (motor común con DTF), datos variables con `flow_merge`.
@@ -122,3 +123,27 @@ fondo blanco de la vista previa del grabado son contenido.
 - Vista: páginas Material (`material_page.MaterialPage`) y Operaciones (`OperationsPage`), y «Guardar la tabla de
   operaciones (CSV)» al exportar. Nada se manda a una máquina (fase 4).
 
+## 8. Fase 4 en el código: del diseño al archivo para el láser (motor)
+
+**No se ha probado en ninguna máquina.** No hay conexión, USB, puerto serie ni librerías nuevas: solo se escribe un
+archivo. Falta la pantalla (lámina `EngravingLaser`, pendiente de David).
+
+- `engraving/machine.py`: perfil del láser (mesa, `$30`, modo láser `$32`, velocidad máxima, aceleración, `cut_m3`). Lo que
+  no se sabe queda en None y `missing` lo dice. `from_settings` lo lee del texto de `$$`. `Library` en
+  `engraving\maquinas`. `overscan` = lo que necesita para frenar, de su velocidad y su aceleración.
+- `engraving/toolpath.py`: `build(doc, vd, máquina, sitio)` → `Plan` (`legs`, `issues`, `ok`, `seconds`). Lee el diseño con el
+  recorrido de los exportadores (`vector_export._Walker`: simetría, recortes, texto en contornos). Relleno por líneas de ida
+  y vuelta (lo que se pisa, una vez), foto punto a punto de su tramado, contornos por cercanía, **corte siempre al final** y
+  los agujeros antes que lo de fuera. `facts` = tiempo, líneas y mm por operación; `at` y `draw` = vista previa hasta un
+  instante. El tiempo es calculado; sin aceleración sale corto (`exact_time`).
+- `engraving/gcode.py`: `write` (G21 G90 G94; M5 al empezar, entre operaciones y al acabar; M4, o M3 solo en cortes si el
+  perfil lo pide; **S0 en cada desplazamiento**), `save` y `save_each` (uno por operación). `read` = lector propio que
+  interpreta el archivo y no da por bueno nada que no entienda; `compare` lo mide contra el plan y `against_design` contra
+  el dibujo pintado por Vector. `save` lee del disco lo escrito, lo comprueba y solo entonces le da su nombre.
+- No se escribe nada si: falta potencia, velocidad, separación o datos de la máquina; el modo láser está apagado o no se
+  sabe; el material es «no»; algo sale de la mesa, contando la frenada; o la pieza es redonda (rotativo, sin hacer).
+- Prueba principal: `tests/test_engraving_gcode.py` (`test_archivo_igual_que_el_diseno`): foto, relleno con hueco, texto, curvas,
+  objeto girado y corte; el dibujo y lo quemado según el archivo difieren 0,2 mm como mucho, con líneas cada 0,2 mm.
+- Medido: foto de 144 × 48 mm a 254 ppp = 439 000 movimientos, archivo de 5,9 MB, 0,4 s el recorrido y 2,7 s escribir y
+  comprobar.
+- Para la fase 5: aviso de grabado muy cerca del corte y guardar en el trabajo la máquina y el sitio (`doc["machine"]`).
