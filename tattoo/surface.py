@@ -209,16 +209,24 @@ class Surface:
         d3 = np.linalg.norm(q - np.roll(q, -1, axis=1), axis=2)
         whole = (d2 <= 1.8 * d3 + 1e-6).all(axis=1)                                          # los que no cruzan el encuentro de los dos lados
         touch = ((c.min(axis=1) <= half + margin) & (c.max(axis=1) >= -half - margin)).all(axis=1)
-        keep = cand[whole & touch]
+        keep, torn = cand[whole & touch], cand[~whole & touch]
         if a["tri"] not in keep:
             raise SurfaceError("La malla está rota en ese punto: elige otro sitio.")
         pr = A.pairs(self.wt[keep]) if len(keep) > 1 else np.zeros((0, 2), np.int64)
         lab = M.components(np.column_stack([pr, pr[:, 1]]), len(keep))[1] if len(pr) else np.arange(len(keep))
         keep = keep[lab == lab[np.nonzero(keep == a["tri"])[0][0]]]
 
-        ids, vt = np.unique(self.wt[keep], return_inverse=True)
-        vt = vt.reshape(-1, 3)
-        u = _relax(xy[ids], vt, self.flat(keep), 2 if quick else 40)
+        more = self._mend(keep, torn)
+        for add in ([more, more[:0]] if len(more) else [more]):
+            all_ = np.concatenate([keep, add])
+            ids, vt = np.unique(self.wt[all_], return_inverse=True)
+            vt = vt.reshape(-1, 3)
+            u = _relax(xy[ids], vt, self.flat(all_), (8 if len(add) else 2) if quick else 40)
+            c = u[vt]
+            e1, e2 = c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]
+            if not len(add) or (e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0] > 0).all():        # si al cerrarla se dobla, se queda abierta
+                break
+        keep = all_
         i = int(np.nonzero(keep == a["tri"])[0][0])                                          # el ancla, otra vez en su sitio y derecha
         turn = _best_turn(self.flat(keep[i:i + 1]), u[vt[i:i + 1]])[0]
         want = _best_turn(self.flat(keep[i:i + 1]), ((near - o) @ np.stack([right, up]).T)[None])[0]
@@ -230,6 +238,24 @@ class Surface:
         faces, corners = np.concatenate([keep, f]), np.concatenate([u[vt], c])
         on = ((corners.min(axis=1) <= half) & (corners.max(axis=1) >= -half)).all(axis=1)
         return Patch(self, faces[on], corners[on], (float(w), float(h)))
+
+    def _mend(self, keep, torn):
+        """Los triángulos de una grieta que se puede cerrar. En una cúpula el mapa se abre por dentro sin que el dibujo dé la vuelta a nada:
+        al cerrarla, lo que hay sigue siendo un trozo sin agujeros. Si al cerrar queda un anillo o una bola, el dibujo sí da la vuelta y
+        ahí se tiene que cortar."""
+        if not len(torn):
+            return torn
+        pr = A.pairs(self.wt[torn]) if len(torn) > 1 else np.zeros((0, 2), np.int64)
+        lab = M.components(np.column_stack([pr, pr[:, 1]]), len(torn))[1] if len(pr) else np.arange(len(torn))
+
+        def shape(f):
+            return len(np.unique(self.wt[f])) - len(M.edges(self.wt[f])) + len(f)
+        now, on, order = shape(keep), np.zeros(len(torn), bool), np.argsort(-np.bincount(lab))
+        for g in order:
+            new = shape(np.concatenate([keep, torn[on | (lab == g)]]))
+            if now <= new <= 1:
+                now, on = new, on | (lab == g)
+        return torn[on]
 
     def _around(self, keep, vt, u, half):
         """Lo que falta hasta llenar el dibujo: donde se encuentran los dos extremos de uno que da la vuelta, cada triángulo se

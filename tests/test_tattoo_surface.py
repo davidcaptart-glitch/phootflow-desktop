@@ -37,6 +37,20 @@ class KnownShapes(unittest.TestCase):
         self.assertFalse(p.folded().any())
         self.assertFalse((p.raster(1.0) < 0).any())
 
+    def test_dome_does_not_tear(self):
+        s = Surface(*T.dome())
+        a = s.hit((0, 8, 500), (0, 0, -1))
+        for quick in (False, True):
+            p = s.lay(a, 88, 88, quick=quick)
+            r = P.report(p)
+            self.assertEqual(len(np.unique(p.faces)), len(p.faces))                          # ningún trozo puesto dos veces
+            self.assertEqual((r["twice_mm2"], r["missing_mm2"]), (0, 0))
+            z = {(q["row"], q["col"]): q["worst"] for q in r["zones"]}
+            self.assertLess(max(z.values()), 0.2 if quick else 0.14)
+            if not quick:
+                for row in range(3):                                                         # la forma es simétrica: el dibujo, también
+                    self.assertAlmostEqual(z[row, 0], z[row, 2], delta=0.025)
+
     def test_plano_exacto_y_giro_a_favor_del_reloj(self):
         s, a, p = on(T.plane(), 50, 50, 30)
         self.flat(p, 1e-6)

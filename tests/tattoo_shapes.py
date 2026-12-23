@@ -38,6 +38,14 @@ def sphere(r=60.0, nu=160, nv=80):
     return p.reshape(-1, 3), _grid(nu, nv, True)
 
 
+def dome():
+    """Una cúpula suave y simétrica, como un hombro. El mapa desde (0, 8) se abría por dentro y dejaba un rasgón abajo a la derecha."""
+    def r(a, y):
+        t = np.where(y > 0, y / 46, np.minimum(-y / 78, 0.74))
+        return (47 + 5 * np.sin(a) ** 2) * np.sqrt(np.maximum(1 - t ** 2, 0.0004))
+    return tube(r, 92, 200, 170)
+
+
 def forearm(muscle=0.0, bend=0.0, twist=0.0, nu=160, nv=170):
     """Un antebrazo inventado de 240 mm, con el codo abajo y la muñeca arriba. `muscle` lo engorda, `bend` (grados) dobla la muñeca
     y `twist` (grados) la gira: siempre los mismos triángulos."""
