@@ -398,7 +398,7 @@ class TestView(Tmp):
         self.assertFalse(self.v.nav.item(3).flags() & Qt.ItemIsEnabled)     # selección: sin sesión
         self.assertFalse(self.v.nav.item(4).flags() & Qt.ItemIsEnabled)     # retoque: sin sesión
         self.assertFalse(self.v.nav.item(5).flags() & Qt.ItemIsEnabled)     # luz, color y fondo: sin sesión
-        self.assertTrue(self.v.frame.is_locked("delivery"))                 # entrega: fase 6
+        self.assertFalse(self.v.frame.is_locked("delivery"))
 
     def test_built_with_kit(self):
         from PySide6.QtCore import Qt
@@ -406,15 +406,15 @@ class TestView(Tmp):
         from workspaces import registry as R
         f = self.v.frame
         self.assertIsInstance(f, VK.WorkspaceFrame)
-        self.assertEqual(f.keys()[:9], ["panel", "plan", "photos", "selection", "retouch", "light", "assistant",
-                                        "privacy", "profiles"])
+        self.assertEqual(f.keys()[:10], ["panel", "plan", "photos", "selection", "retouch", "light", "assistant",
+                                        "delivery", "privacy", "profiles"])
         planned = [w for w, _, st in R.get("portrait").workflows if st == "planned"]
-        self.assertEqual(planned, ["delivery"])             # el catálogo manda en lo bloqueado
+        self.assertEqual(planned, [])                       # el catálogo manda en lo bloqueado
         self.assertTrue(all(f.is_locked(k) for k in planned))
         self.assertEqual(f.current(), "panel")
         self.v.show_section("plan")                     # sin sesión: no se entra
         self.assertEqual(f.current(), "panel")
-        self.v.show_section("delivery")                 # «Próximamente»: tampoco
+        self.v.show_section("delivery")                 # tampoco
         self.assertEqual(f.current(), "panel")
         self.v.show_section("profiles")
         self.assertEqual(f.current(), "profiles")

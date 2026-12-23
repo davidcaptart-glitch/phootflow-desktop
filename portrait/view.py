@@ -12,6 +12,7 @@ Secciones de esta versión (las de las fases siguientes se ven en la navegación
   expresión leída con MediaPipe, comparar 2–4 y aceptar las sugerencias. Todo se deshace con Ctrl+Z.
 - Retoque: niveles Natural · Editorial · Beauty como capas de EDITS (`portrait.retouch`), por lotes en un hilo,
   con antes/después y la textura conservada medida; quitar solo las capas de Portrait; Ctrl+Z.
+- Entrega (`portrait.delivery_view`): galería para que el cliente elija, sus respuestas y la entrega final.
 - Privacidad: proyecto sensible, consentimientos del cliente y registro de operaciones sensibles.
 - Perfiles: los 10 tipos de retrato (datos) y los del usuario.
 
@@ -36,6 +37,7 @@ import theme
 import icons as I
 import backdrops as BD
 import portrait.assistant as AS
+import portrait.delivery_view as DVW
 import portrait.lighting as LT
 import portrait.model as RM
 import portrait.profiles as RP
@@ -56,9 +58,11 @@ REF_FILTER = "Referencias (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.heic *.pdf *
 SECTIONS = (("panel", "info", "Panel"), ("plan", "review", "Planificación"), ("photos", "events", "Fotos"),
             ("selection", "star", "Selección"), ("retouch", "edits", "Retoque"),
             ("light", "sun", "Luz, color y fondo"), ("assistant", "wand", "Asistente"),
+            ("delivery", "send", "Entrega"),
             ("privacy", "lock", "Privacidad"),
             ("profiles", "sliders", "Tipos de retrato"))
-NEEDS_DOC = ("plan", "photos", "selection", "retouch", "light", "assistant", "privacy")   # necesitan una sesión abierta
+NEEDS_DOC = ("plan", "photos", "selection", "retouch", "light", "assistant", "delivery",
+             "privacy")   # necesitan una sesión abierta
 THUMB = 150
 LIST_MIN = 380   # alto mínimo de rejillas y tablas dentro de una página del kit
 
@@ -383,7 +387,7 @@ class NewProjectDialog(QDialog):
         self.accept()
 
 
-class PortraitView(QWidget):
+class PortraitView(QWidget, DVW.DeliveryMixin):
     def __init__(self, cfg_dir: str, host=None, settings: QSettings | None = None):
         super().__init__()
         self.cfg = cfg_dir
@@ -421,12 +425,14 @@ class PortraitView(QWidget):
         self._light_undo: list = []        # [("edits" | "studio", entradas)]
         self._job = None
         self._light_res: dict | None = None
+        self._d_icons: dict = {}           # Entrega (portrait.delivery_view)
+        self._d_live: dict = {}
         self._a_rows: list[dict] = []
         self._a_sugs: list[dict] = []
         self._a_undo: list = []            # [("apply", entradas) | ("dismiss", (carpeta, ids))]
         builders = {"panel": self._dashboard_page, "plan": self._plan_page, "photos": self._photos_page,
                     "selection": self._selection_page, "retouch": self._retouch_page, "light": self._light_page,
-                    "assistant": self._assistant_page,
+                    "assistant": self._assistant_page, "delivery": self._delivery_page,
                     "privacy": self._privacy_page, "profiles": self._profiles_page}
         for key, icon, text in SECTIONS:
             self.frame.add_page(key, text, icon, builders[key]())
@@ -527,7 +533,7 @@ class PortraitView(QWidget):
         self.c_fields = {}
         for key, label, hint in (("name", "Nombre", "Persona retratada o quien encarga"),
                                  ("company", "Empresa", "Para retrato corporativo"),
-                                 ("email", "Correo", "Para la entrega (fase 6)"), ("phone", "Teléfono", "")):
+                                 ("email", "Correo", "Para enviarle la galería"), ("phone", "Teléfono", "")):
             e = QLineEdit()
             e.setPlaceholderText(hint)
             e.editingFinished.connect(lambda k=key, w=e: self._set_client(k, w.text().strip()))
@@ -753,6 +759,8 @@ class PortraitView(QWidget):
             self._light_sessions()
         elif key == "assistant":
             self._a_sessions()
+        elif key == "delivery":
+            self._d_reload()
 
     def show_section(self, key: str) -> None:
         """Va a una sección; si no existe, está bloqueada o necesita una sesión que no hay, al Panel."""
@@ -933,8 +941,13 @@ class PortraitView(QWidget):
     def _swap(self, doc: dict | None) -> None:
         if doc is None:
             return
+        # deshacer cambia el proyecto, no lo que ya pasó: lo compartido, lo entregado y el registro se quedan
+        kept = {k: self.doc[k] for k in ("galleries", "deliveries")}
+        log = self.doc["privacy"]["log"]
         self.doc.clear()
         self.doc.update(RM.normalize(doc))
+        self.doc.update(kept)
+        self.doc["privacy"]["log"] = log
         self.save_timer.start()
         self._refresh_all()
 
@@ -2511,6 +2524,8 @@ class PortraitView(QWidget):
             self._ret_sessions()
             self._light_sessions()
             self._a_sessions()
+            if self.frame.current() == "delivery":
+                self._d_reload()
             self._fill_projects()
             self._refresh_actions()
         finally:

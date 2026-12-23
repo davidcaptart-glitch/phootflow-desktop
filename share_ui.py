@@ -174,11 +174,12 @@ class ShareDialog(QDialog):
     """`kind` gallery | review | delivery. `images`: imágenes RGB (uint8) para la vista del cliente (las primeras).
     Al aceptar: `result` = {kind, name, profile, days, mark_scope ('' | once | always), comments}. `comments` (solo la
     entrega, D-247): True = el enlace permite comentar (por defecto en una nueva), False = solo ver; `was_view_only`
-    = ya estaba compartida solo para ver (empieza en «Solo ver»: no se amplía sin que se elija)."""
+    = ya estaba compartida solo para ver (empieza en «Solo ver»: no se amplía sin que se elija). `only_marked`: lo
+    sensible (PORTRAIT) sale siempre con marca y por correo: ni perfiles sin marca ni «Quitar la marca»."""
 
     def __init__(self, parent=None, kind: str = "gallery", name: str = "", count: int = 0, images=(),
                  cfg_dir: str | None = None, profile: str = "", days="default", title: str = "",
-                 comments: bool = True, was_view_only: bool = False):
+                 comments: bool = True, was_view_only: bool = False, only_marked: bool = False):
         super().__init__(parent)
         self.setObjectName("shareDialog")
         self.setStyleSheet(ASU.QSS + QSS)
@@ -194,6 +195,7 @@ class ShareDialog(QDialog):
         self.mark_scope = ""
         self.comments = bool(comments) and not was_view_only
         self.was_view_only = was_view_only
+        self.only_marked = only_marked
         self.result: dict | None = None
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -274,6 +276,8 @@ class ShareDialog(QDialog):
         v.addWidget(_lbl(tr("CÓMO LO VERÁ EL CLIENTE"), "shLbl"))
         self.cards = {}
         for c in SC.cards(self.kind, self.cfg, self.profile):
+            if self.only_marked and not c["marked"]:
+                continue
             f = QFrame()
             f.setObjectName("shCard")
             f.setCursor(Qt.PointingHandCursor)
@@ -287,7 +291,7 @@ class ShareDialog(QDialog):
             col.addWidget(_lbl(c["label"], "shName"))
             col.addWidget(_lbl(c["text"], "shMuted", True))
             h.addLayout(col, 1)
-            if c["default"]:
+            if c["default"] and not self.only_marked:
                 h.addWidget(_pill("ok", tr("Por defecto")))
             f.mousePressEvent = lambda _e, pid=c["id"]: self.set_profile(pid)
             self.cards[c["id"]] = f
@@ -399,7 +403,7 @@ class ShareDialog(QDialog):
             _polish(f, "on", i <= step)
         self.step_lb.setText(tr("Paso {a} de 2").format(a=step + 1))
         self.back.setVisible(step == 1 and not self.delivery)
-        self.next_btn.setText(tr("Crear enlace") if step == 1 else tr("Siguiente ›"))
+        self.next_btn.setText((tr("Enviar por correo") if self.only_marked else tr("Crear enlace")) if step == 1 else tr("Siguiente ›"))
         self._refresh()
 
     def _next(self) -> None:
@@ -430,7 +434,7 @@ class ShareDialog(QDialog):
     def ask_mark_off(self) -> str:
         """«¿Solo esta vez o siempre?». Devuelve el alcance elegido o ''."""
         ok, why = SC.can_turn_off(self.profile, self.cfg)
-        if not ok:
+        if not ok or self.only_marked:
             return ""
         dlg = MarkOffDialog(self)
         if dlg.exec() != QDialog.Accepted:
@@ -464,13 +468,13 @@ class ShareDialog(QDialog):
                                (tr("Descargar permitido") if dl.get("final") or dl.get("preview") else
                                 tr("Descargar desactivado")))
         ok, why = SC.can_turn_off(self.profile, self.cfg)
-        self.mark_btn.setVisible(not self.delivery)
+        self.mark_btn.setVisible(not self.delivery and not self.only_marked)
         self.mark_btn.setEnabled(ok)
         txt = why if not ok and not self.mark_scope else ""
         if self.mark_scope:
             from collab.transport import protection_prefs as PPF
             txt = tr("Sin marca · {s}").format(s=PPF.SCOPES[self.mark_scope].lower())
-        self.mark_why.setText(txt if not self.delivery else "")
+        self.mark_why.setText(txt if not self.delivery and not self.only_marked else "")
         for i, lb in enumerate(self.thumbs):
             if i < len(self.images):
                 try:

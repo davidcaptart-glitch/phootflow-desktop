@@ -5,14 +5,14 @@ Sustituye su entrada planificada de `workspaces/catalog.py` (mismo id y código)
 """
 import derechos as D
 from portrait.model import EXT
-from workspaces.registry import DEVELOPMENT, PLANNED, Workspace, register
+from workspaces.registry import DEVELOPMENT, Workspace, register
 
 PORTRAIT = register(Workspace(
     id="portrait",
     name="PORTRAIT STUDIO",
     icon="studio_photo",
-    tip="Fotografía de retrato: sesiones con su cliente, shot list, luz, referencias y fotos; selección, retoque "
-        "y entrega en camino",
+    tip="Fotografía de retrato: sesiones con su cliente, shot list, luz, referencias y fotos; selección, retoque, "
+        "galería para el cliente y entrega",
     grant=D.WS_PORTRAIT_ACCESS,
     product="WS-PORTRAIT",
     requires=("studio", "edits"),
@@ -22,7 +22,7 @@ PORTRAIT = register(Workspace(
     file_ext=EXT,
     description="Sesiones de retrato completas sobre Studio y Edits: cliente, tipo de retrato, shot list, "
                 "vestuario, fondos, esquema de luz y referencias; las fotos son sesiones de Events enlazadas. "
-                "Selección, retoque, luz, color, fondos y entrega llegan en las fases siguientes.",
+                "Selección, retoque, luz, color y fondos, galería para que el cliente elija y entrega final.",
     category="photography",
     status=DEVELOPMENT,
     optional_envs=("events", "flow"),
@@ -43,5 +43,5 @@ PORTRAIT = register(Workspace(
     workflows=(("sessions", "Sesiones y clientes", DEVELOPMENT), ("plan", "Shot list, luz y referencias", DEVELOPMENT),
                ("photos", "Fotos (sesiones de Events)", DEVELOPMENT), ("selection", "Selección", DEVELOPMENT),
                ("retouch", "Retoque de retrato", DEVELOPMENT), ("light", "Luz, color y fondos", DEVELOPMENT),
-               ("assistant", "Asistente", DEVELOPMENT), ("delivery", "Galerías y entrega", PLANNED)),
+               ("assistant", "Asistente", DEVELOPMENT), ("delivery", "Galerías y entrega", DEVELOPMENT)),
 ))

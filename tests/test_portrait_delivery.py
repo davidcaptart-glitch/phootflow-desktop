@@ -32,13 +32,15 @@ class LinkDrive(CommentDrive):
 
 
 class Base(SelTmp):
+    SIZE = (900, 600)                       # pequeñas: revelar es lo que más tarda
+
     def setUp(self):
         super().setUp()
         self.doc, self.s = self.make_session()
         self.doc["client"].update(name="Ana Pérez", email="ana@example.com")
         self.a, self.b, self.c = (os.path.join(self.folder, n) for n in ("a.jpg", "b.jpg", "c.jpg"))
         for p, col in ((self.a, (200, 150, 120)), (self.b, (60, 90, 160))):
-            Image.new("RGB", (2600, 1800), col).save(p)
+            Image.new("RGB", self.SIZE, col).save(p)
             RT.write(p, flag=1)
         self.drive = LinkDrive()
 
@@ -51,6 +53,8 @@ class Base(SelTmp):
 
 
 class ExportTest(Base):
+    SIZE = (2600, 1800)
+
     def test_only_with_live_consent_and_says_why(self):
         ok, why = DV.profile_state(self.doc, "linkedin")
         self.assertFalse(ok)
@@ -268,6 +272,117 @@ class FinalTest(Base):
         for spec in RP.EXPORTS.values():
             self.assertTrue(spec["use"] in ("", *RM.CONSENT_USES))
             self.assertIn("{cliente}", spec["file"])
+
+
+class DeliveryViewTest(Base):
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QSettings
+        import portrait.view as PV
+        self.v = PV.PortraitView(self.cfg, None, QSettings(os.path.join(self.dir, "p.ini"), QSettings.IniFormat))
+        self.v.ask = False
+        self.v.drive_factory = lambda: self.drive
+        self.v.create_project("Ana en estudio", "corporate", client="Ana Pérez")
+        self.v._set_client("email", "ana@example.com")
+        self.v.link_folder(self.folder)
+        self.v.show_section("delivery")
+
+    def tearDown(self):
+        self.v.close()
+        self.v.deleteLater()
+        super().tearDown()
+
+    def test_page_from_gallery_to_delivery(self):
+        v = self.v
+        self.assertEqual(v.frame.current(), "delivery")
+        self.assertEqual(v.d_grid.count(), 2)
+        cb, why = v.d_checks["linkedin"]
+        self.assertFalse(cb.isEnabled())                              # sin permiso no se puede marcar, y dice por qué
+        self.assertIn("Falta el permiso", why.text())
+        self.assertTrue(v.send_gallery())
+        self.assertEqual(self.shared(), {"a.jpg", "b.jpg"})
+        self.assertFalse(v.d_copy.isHidden())
+        self.assertIn("Caduca en 30 días", v.d_gal.text())
+        fid = next(k for k, f in self.drive.files.items() if f["name"] == "a.jpg")
+        self.drive.say(fid, "Me encanta esta")
+        self.assertTrue(v.collect_answers())
+        self.assertEqual(v.d_ans.count(), 1)
+        self.assertFalse(RT.read(self.a)["client"])
+        self.assertEqual(v.accept_answers(), 1)
+        self.assertTrue(RT.read(self.a)["client"])
+        self.assertEqual(v.d_ans.count(), 0)
+        v.d_scope.setCurrentIndex(v.d_scope.findData("client"))
+        v._d_fill()
+        self.assertEqual(v.d_grid.count(), 1)
+        self.assertTrue(v.send_delivery())                             # «A su tamaño», marcada de partida
+        self.assertEqual(self.drive.visible_to("x@example.com") and len(v.doc["deliveries"][-1]["files"]), 1)
+        self.assertIn("Compartida por Drive", v.d_fin.text())
+        n = len(v.doc["privacy"]["log"])
+        v.undo()                                                      # deshacer no borra lo que ya ha pasado
+        self.assertEqual((len(v.doc["galleries"]), len(v.doc["deliveries"]), len(v.doc["privacy"]["log"])), (1, 1, n))
+        self.assertTrue(v.close_share("gallery"))
+        self.assertTrue(v.close_share("delivery"))
+        self.assertEqual(self.shared(), set())
+        self.assertIn("ya no se puede abrir", v.d_gal.text())
+        self.assertTrue(os.path.isfile(v.doc["deliveries"][-1]["files"][0]["path"]))
+
+    def test_sensitive_page_only_by_mail(self):
+        v = self.v
+        v._set_sensitive(True)
+        v._d_reload()
+        self.assertFalse(v.d_people.isHidden())
+        self.assertIn("No hay enlace abierto", v.d_sens.text())
+        self.assertTrue(v.d_up.isHidden())
+        v.d_people.setText("esto no es")
+        self.assertFalse(v.send_gallery())
+        v.d_people.setText("ana@example.com, Luis@example.com")
+        seen = []
+        v.share_dialog = lambda x: seen.append(x) or {"name": "Privada", "profile": "", "days": 7}
+        self.assertTrue(v.send_gallery())
+        self.assertTrue(seen[0]["private"])
+        self.assertEqual(self.shared(), set())
+        self.assertEqual(len(self.shared("luis@example.com")), 2)
+        self.assertTrue(v.d_copy.isHidden())
+        self.assertFalse(v.send_delivery())                           # lo final, solo en carpeta
+        self.assertTrue(v.make_delivery())
+
+    def test_old_open_link_is_said_when_it_becomes_sensitive(self):
+        self.v.send_gallery()
+        self.v._set_sensitive(True)
+        self.v._d_reload()
+        self.assertIn("enlace abierto de antes", self.v.d_sens.text())
+        self.v.send_gallery()
+        self.assertEqual(self.shared(), set())
+        self.assertIn("No hay enlace abierto", self.v.d_sens.text())
+
+    def test_failed_access_removal_is_said(self):
+        self.v.send_gallery()
+        said = []
+        self.v._warn = said.append
+        self.drive.unshare = lambda _f: (_ for _ in ()).throw(OSError("sin conexión"))
+        self.v.close_share("gallery")
+        self.assertIn("no", said[0].lower())
+        self.assertTrue(self.shared())
+        self.assertFalse(self.v.d_close.isHidden())                   # sigue abierto y se ve
+
+    def test_private_dialog_has_no_way_without_mark(self):
+        import share_ui as SU
+        from collab.transport import person_share as PSH
+        from collab.transport import protection_prefs as PPF
+        PPF.set_default(self.cfg, "gallery", "clean")                 # aunque el de siempre vaya sin marca
+        d = SU.ShareDialog(None, "gallery", "x", 1, [], self.cfg, PSH.PROFILE, only_marked=True)
+        self.assertNotIn("clean", d.cards)
+        self.assertTrue(d.mark_btn.isHidden())
+        self.assertEqual(d.ask_mark_off(), "")
+        d.deleteLater()
+
+    def test_no_own_styles(self):
+        import re
+        import portrait.delivery_view as DVW
+        with open(DVW.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("setStyleSheet", src)
+        self.assertIsNone(re.search(r"[\"']#[0-9A-Fa-f]{6}", src))
 
 
 if __name__ == "__main__":
