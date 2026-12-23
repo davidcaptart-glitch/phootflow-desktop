@@ -229,6 +229,10 @@ class CreateTest(Base):
         self.assertEqual((out["pages"], out["count"]), ([1, 2], 3))
         self.call(d, "flow.page.section", section="Entrevista", page=2)
         self.assertEqual(d["pages"][2]["section"], "Entrevista")
+        first = d["pages"][0]["id"]
+        out = self.call(d, "flow.page.insert", after=0, before=True)          # una portada delante
+        self.assertEqual(out["pages"], [0])
+        self.assertEqual(d["pages"][1]["id"], first)
 
     def test_text_styles_survive(self):
         d = C.new_document(self.ctx, preset="Revista A4", brand=False)
@@ -310,6 +314,23 @@ class CreateTest(Base):
         self.assertTrue(d.get("brand"))
         e = C.new_document(ctx, template="menu")
         self.assertTrue(e.get("brand"))
+
+    def test_table_takes_brand_colors(self):
+        from tests.test_graphics_ai import make_brand
+        import brand_core.model as BM
+        import brand_core.store as BS
+        b = make_brand(self.cfg)
+        b["colors"] = [BM._norm_color({"hex": h, "role": r}) for h, r in
+                       (("#2F4A3A", "primary"), ("#F4EFE6", "neutral"))]
+        BS.save(self.cfg, b)
+        ctx = C.Ctx(cfg_dir=self.cfg, uploads_dir=self.up)
+        d = C.new_document(ctx, preset="Revista A4")
+        C.apply("flow.table.add", d, ctx, rows="Pieza;Precio\nTaza;18 €")
+        out = C.apply("flow.doc.check", d, ctx)
+        self.assertNotIn("colors_only_palette", rules(out))           # sin colores fuera de la paleta
+        plain = C.new_document(ctx, preset="Revista A4", brand=False)
+        C.apply("flow.table.add", plain, ctx, rows="Pieza;Precio\nTaza;18 €")
+        self.assertNotIn("colors_only_palette", rules(C.apply("flow.doc.check", plain, ctx)))   # sin marca, ni se mira
 
     def test_graphics_tools_on_a_page(self):
         names = photos(self.up, 1)

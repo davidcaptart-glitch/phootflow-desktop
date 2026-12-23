@@ -346,7 +346,7 @@ def issues(doc: dict, ctx: Ctx, page: int = -1) -> list[dict]:
                                      FC.message(st)))
         except Exception:  # noqa: BLE001
             pass
-    if brand or doc.get("brand"):
+    if doc.get("brand"):                                     # solo lo que usa una marca sigue sus reglas
         try:
             from brand_core import check as BC
             for x in BC.check(work, brand or {"id": "", "name": "", "rules": []}):
@@ -470,8 +470,10 @@ def new_document(ctx: Ctx, template: str = "", preset: str = "", kind: str = "",
     return doc
 
 
-def add_page(doc, ctx: Ctx, after: int = -1, count: int = 1, master: str = "", duplicate: bool = False) -> dict:
-    """Páginas nuevas detrás de `after` (por defecto la activa), con su maestra (o la de esa página)."""
+def add_page(doc, ctx: Ctx, after: int = -1, count: int = 1, master: str = "", duplicate: bool = False,
+             before: bool = False) -> dict:
+    """Páginas nuevas detrás de `after` (por defecto la activa; con `before`, delante: una portada), con su maestra
+    (o la de esa página)."""
     doc = _need(doc)
     i = _page(doc, ctx, after)
     count = max(1, min(int(count), 200))
@@ -482,8 +484,9 @@ def add_page(doc, ctx: Ctx, after: int = -1, count: int = 1, master: str = "", d
             raise ToolError(f"No hay maestra «{master}». Hay: {GC._list(m.get('name') for m in doc['masters'])}.")
         mid = m["id"]
     new = []
+    at = i if before else i + 1
     for n in range(count):
-        j = FM.add_page(doc, i + 1 + n, mid, duplicate_of=i if duplicate else None)
+        j = FM.add_page(doc, at + n, mid, duplicate_of=(i + n if before else i) if duplicate else None)
         new.append(j)
     ctx.page = new[0]
     return {"page": new[0], "select": [], "pages": new, "count": len(doc["pages"]), "pages_changed": True}
@@ -776,6 +779,24 @@ def _rows(data: str) -> list[list[str]]:
     return [r for r in rows if any(r)]
 
 
+def _table_style(doc, ctx: Ctx) -> dict | None:
+    """Con una marca aplicada, la tabla en sus colores (cabecera en el principal, bandas en el neutro, texto en el
+    principal): así no salen colores fuera de la paleta. Sin marca, los de siempre."""
+    if not doc.get("brand"):
+        return None
+    try:
+        cols = [c for c in (ctx.full_brand() or {}).get("colors") or [] if c.get("hex")]
+    except Exception:  # noqa: BLE001
+        return None
+    role = {c.get("role"): c["hex"] for c in cols}
+    main = role.get("primary") or (cols[0]["hex"] if cols else None)
+    if not main:
+        return None
+    light = role.get("neutral") or "#FFFFFF"
+    return {"header_fill": main, "header_color": "#FFFFFF", "fill": "#FFFFFF", "band": light, "color": main,
+            "line": light}
+
+
 def add_table(doc, ctx: Ctx, rows: str, page: int = -1, x=None, y=None, w=None, header: bool = True) -> dict:
     """Tabla con estas filas (una por línea, celdas con «;»), la primera de cabecera; sin caja, dentro de los
     márgenes. Es un grupo de textos y formas editable como los demás."""
@@ -787,7 +808,7 @@ def add_table(doc, ctx: Ctx, rows: str, page: int = -1, x=None, y=None, w=None, 
         raise ToolError("Como mucho 400 filas y 20 columnas.")
     t = FTB.new_table(doc, i, data, x=in_len(doc, x) if x is not None else None,
                       y=in_len(doc, y) if y is not None else None, w=in_len(doc, w) if w is not None else None,
-                      header=bool(header))
+                      header=bool(header), style=_table_style(doc, ctx))
     els = FTB.elements(doc, t["id"])
     ctx.page = i
     x0 = min(e["x"] for e in els)

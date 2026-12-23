@@ -529,9 +529,13 @@ def _better_y(d, back, s, el, ink, others=()):
     top, bottom = ink[1] - el["y"] - pad, ink[3] - el["y"] + pad
     step = max(1.0, h / 8)
     best = None
+    # sin saltar por encima de otro texto que tenga al lado: el título no pasa debajo de su subtítulo
+    side = [o for o in others if min(el["x"] + el["w"], o[2]) > max(el["x"], o[0])]
+    lo = max([o[3] for o in side if o[3] <= el["y"] + 1e-6] or [0.0])
+    hi = min([o[1] for o in side if o[1] >= el["y"] + h - 1e-6] or [d["h"]])
     for k in range(1, int(d["h"] / step) + 1):
         for y in (el["y"] + k * step, el["y"] - k * step):
-            if y < 0 or y + h > d["h"]:
+            if y < lo or y + h > hi:
                 continue
             if any(min(el["x"] + el["w"], o[2]) > max(el["x"], o[0]) and min(y + h, o[3]) > max(y, o[1])
                    for o in others):
@@ -539,7 +543,8 @@ def _better_y(d, back, s, el, ink, others=()):
             c = _profile(back, s, (ink[0], y + top, ink[2], y + bottom))
             if c is None:
                 continue
-            if _judge(c, el.get("color", "#000000"))[1] < SPLIT_DE:
+            j = _judge(c, el.get("color", "#000000"))
+            if j[1] < SPLIT_DE and j[0] >= 3.0:               # entero sobre un fondo y que se lea en él
                 best = y
                 break
         if best is not None:

@@ -499,6 +499,18 @@ class BackdropTest(Base):
         call(fix["tool"], **fix["params"])
         self.assertNotIn("text_split", {x["rule"] for x in call("graphics.doc.check")["issues"]})
 
+    def test_split_fix_keeps_the_order(self):
+        call("graphics.doc.new", size="Instagram cuadrado")
+        call("graphics.el.add_shape", shape="rect", x=0, y=500, w=1080, h=580, fill="#6B4A2B")
+        t = call("graphics.el.add_text", text="Partido por la mitad", y=470, size=50, color="#FFFFFF")["id"]
+        u = call("graphics.el.add_text", text="Debajo", y=600, size=40, color="#FFFFFF")["id"]
+        for x in call("graphics.doc.check")["issues"]:
+            if x["rule"] == "text_split" and x["element"] == t and x.get("fix"):
+                call(x["fix"]["tool"], **x["fix"]["params"])
+        d = call("graphics.doc.read")["document"]
+        box = {e["id"]: e for e in d["pages"][0]["elements"]}
+        self.assertLessEqual(box[t]["y"] + box[t]["h"], box[u]["y"] + 1)   # el título no pasa debajo del otro
+
     def test_contrast_over_a_photo(self):
         call("graphics.doc.new", size="Instagram cuadrado")
         call("graphics.el.add_photo", source="subidos:playa.jpg", x=0, y=0, w=1080, h=1080)

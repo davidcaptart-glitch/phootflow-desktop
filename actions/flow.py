@@ -185,11 +185,12 @@ AI_ACTIONS = [
           {"story": {"type": "str", "required": True, "max_len": 64, "help": "id del artículo (flow.doc.read)"}},
           {"added_pages": "páginas añadidas", "pages": "páginas del artículo", "overflow": "si aún desborda"}),
     # crear (punto 2)
-    _edit("page.insert", "Añadir páginas", "Páginas nuevas detrás de `after` (por defecto la activa) con su maestra o "
-          "la de esa página; con duplicate, copias de esa página.",
+    _edit("page.insert", "Añadir páginas", "Páginas nuevas detrás de `after` (por defecto la activa; con before, "
+          "delante) con su maestra o la de esa página; con duplicate, copias de esa página.",
           {"after": _PAGE, "count": {"type": "int", "min": 1, "max": 200, "default": 1},
            "master": {"type": "str", "max_len": 80, "help": "id o nombre de la maestra"},
-           "duplicate": {"type": "bool", "default": False}},
+           "duplicate": {"type": "bool", "default": False},
+           "before": {"type": "bool", "default": False, "help": "delante de esa página (una portada)"}},
           {"pages": "índices nuevos", "count": "páginas del documento"}),
     _edit("page.section", "Nombre de sección", "La sección de la página: sale en el índice y en {seccion}.",
           {"section": {"type": "str", "required": True, "max_len": 120}, "page": _PAGE}, {"section": "la sección"}),
