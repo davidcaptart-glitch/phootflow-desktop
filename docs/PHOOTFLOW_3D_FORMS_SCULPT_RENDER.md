@@ -1532,6 +1532,19 @@ centro, sin contar lo que estira la dobladora. Vale para cualquier perfil y en e
 como las demás. Una vuelta cerrada necesita una esquina sin curva; las placas de lado no van en un tubo doblado. El sólido son prismas y giros exactos
 (`occt_weld._bent`), con el volumen comprobado. Se pone en «Líneas»: dos líneas, o su punto, y «Radio». Pruebas: `tests/test_forms_weld_bend.py`.
 
+### 6.26 Peso y centro de gravedad (D-295): motor hecho, ventana pendiente de lámina
+
+`forms/mass.py` (sin Qt ni OCCT) sobre lo que mide el motor en el sólido acabado: cada cuerpo de `rebuild` trae ahora `center`
+(`occt_ops.center`: el cálculo rápido solo si da el mismo volumen que Gauss–Kronrod y no hay superficies libres; si no, el de Gauss–Kronrod). Taladros,
+refrentados y cortes quedan descontados. `part` (con `pick` para lo elegido; material por cuerpo o por trozo), `assembly` (una fila por copia, en su
+sitio), `beads` (cordones aparte: en ángulo a² × largo; a tope solo el largo), `in_cutlist` e `in_materials` (los pesos para las dos listas). Sin material o
+con uno desconocido no hay peso: total parcial y `missing` con los nombres. `part["weight"]` = {kg, center | None} a mano, para lo comprado o importado.
+Las densidades son hoy las de `weld.MATERIALS`; con la biblioteca de D-293 se pasan en `densities`. Pruebas: `tests/test_forms_mass.py` (caja, L, dos
+materiales, curva libre, arco de tubo, copias giradas, soldada taladrada y refrentada).
+
+**Falta**: la ventana, la marca en el 3D y que las listas usen estos pesos. Ojo al enganchar: `weld.density` da la del acero a un material que no conoce, y
+eso D-295 no lo permite: la lista de corte tiene que pasar por `in_cutlist`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

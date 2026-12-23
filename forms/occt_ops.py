@@ -103,6 +103,20 @@ def volume(shape) -> float:
     return g.Mass()
 
 
+def center(shape, vol: float) -> tuple:
+    """El centro de gravedad de un sólido cuyo volumen bueno es `vol`. El cálculo rápido vale si da ese mismo volumen y no hay superficies libres;
+    si no, el de Gauss–Kronrod, que en un cono entero tarda segundos."""
+    g = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, g, 1e-6)
+    free = any(BRepAdaptor_Surface(TopoDS.Face(f)).GetType() not in SURF for f in subshapes(shape, FACE))
+    if free or abs(g.Mass() - vol) > 1e-7 * abs(vol):
+        k = GProp_GProps()
+        if BRepGProp.VolumePropertiesGK_s(shape, k, 1e-9, False, True, True, False) >= 0 and abs(k.Mass() - vol) <= 1e-6 * abs(vol):
+            g = k
+    c = g.CentreOfMass()
+    return c.X(), c.Y(), c.Z()
+
+
 def area(shape) -> tuple[float, tuple]:
     g = GProp_GProps()
     BRepGProp.SurfaceProperties_s(shape, g, 1e-6)
@@ -1665,15 +1679,17 @@ def polylines(b: Body, deflection: float) -> list:
     return out
 
 
-def _sum(shape) -> dict:
+def _sum(shape, mass: bool = True) -> dict:
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
-    return {"valid": valid(shape), "volume": volume(shape), "area": area(shape)[0], "solids": len(subshapes(shape, SOLID)),
+    v = volume(shape)
+    return {"valid": valid(shape), "volume": v, **({"center": center(shape, v)} if mass else {}), "area": area(shape)[0], "solids": len(subshapes(shape, SOLID)),
             "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
 
 
 def _rebuild(data, d, progress) -> dict:
-    """{steps, mesh: {deflection, angle} | None, topology: bool} → cuerpo, fallos y, si se pide, malla y topología."""
+    """{steps, mesh: {deflection, angle} | None, topology: bool} → cuerpo, fallos y, si se pide, malla y topología. Cada cuerpo lleva su centro de
+    gravedad; con roscas modeladas cuesta el doble y solo va si se pide (`mass`)."""
     t = time.perf_counter()
     st, failed, rounds = run(data["steps"], progress)
     out = {"ok": not failed, "failed": failed, "rounds": rounds, "notes": st.notes, "body": None,
@@ -1710,7 +1726,7 @@ def _rebuild(data, d, progress) -> dict:
         marks += [{**m, "body": k} for m in ms]
     out["threads"] = [{k: v for k, v in m.items() if k not in ("thread", "wall", "seen", "run")} for m in marks]
     out["simple"] = simple
-    out["bodies"] = [{"id": k, **_sum(b.shape), "faces": len(b.names)} for k, _, b in done]
+    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass"))), "faces": len(b.names)} for k, one, b in done]
     lo, hi = zip(*(x["bbox"] for x in out["bodies"]))
     out["body"] = {"valid": all(x["valid"] for x in out["bodies"]), **{n: sum(x[n] for x in out["bodies"]) for n in ("volume", "area", "solids")},
                    "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]]}

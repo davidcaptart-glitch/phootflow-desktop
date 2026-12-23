@@ -159,9 +159,8 @@ def _write(data, d, progress) -> dict:
 
 
 def _mass(s) -> tuple[float, list[float]]:
-    p = O.GProp_GProps()
-    O.BRepGProp.VolumeProperties_s(s, p, 1e-6)
-    return O.volume(s), O._xyz(p.CentreOfMass())
+    v = O.volume(s)
+    return v, list(O.center(s, v))
 
 
 def _back(data, d, progress) -> dict:
