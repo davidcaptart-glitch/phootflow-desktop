@@ -58,7 +58,8 @@ class LinksTest(Base):
         self.assertAlmostEqual(rec["expires"], 90 * LD.DAY)
         self.assertEqual(ln.set_defaults({"review": 15, "delivery": None})["review"], 15)   # ⚙
         ln2 = self.links()                                            # se guarda en colab.db
-        self.assertEqual(ln2.defaults(), {"delivery": None, "gallery": 30, "review": 15, "proposal": 30})
+        self.assertEqual(ln2.defaults(), {"delivery": None, "gallery": 30, "review": 15, "proposal": 30,
+                                          "private": 30})
         self.assertIsNone(ln2.record("events", "y", "delivery", "B", "f2", "u", now=0.0)["expires"])
         self.assertAlmostEqual(ln2.record("flow", "s", "review", "R", "f3", "u", now=0.0)["expires"], 15 * LD.DAY)
         self.assertAlmostEqual(ln2.get(rec["id"])["expires"], 90 * LD.DAY)   # los ya creados no cambian
