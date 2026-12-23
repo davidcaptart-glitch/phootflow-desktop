@@ -139,5 +139,40 @@ class ModuleShareTest(unittest.TestCase):
         self.assertEqual(f["data"], b"solid x\nendsolid x\n")
 
 
+
+    def test_video_goes_reduced_and_marked(self):
+        """El vídeo de Render sube como copia MP4 reducida y con la marca en cada fotograma; el original no sale."""
+        import cv2
+        import numpy as np
+        from collab.transport import module_share as MS
+        import share_core as SC
+        mp4 = os.path.join(self.tmp, "giro.mp4")
+        w = cv2.VideoWriter(mp4, cv2.VideoWriter_fourcc(*"mp4v"), 30, (2560, 1440))
+        for k in range(10):
+            w.write(np.full((1440, 2560, 3), 40 + 10 * k, np.uint8))
+        w.release()
+        it = MS.Item(mp4, "Escena.mp4", key="video", source=mp4, video=True)
+        out = MS.publish(self.drive, self.cfg, "render", mp4, "Escena", [it], days=30)
+        self.assertEqual(out["uploaded"], 1)
+        up = next(f for f in self.drive.files.values() if not f.get("folder"))
+        self.assertEqual(up["name"], "Escena.mp4")
+        with open(mp4, "rb") as f:
+            self.assertNotEqual(up["data"], f.read())                     # nunca el original
+        got = os.path.join(self.tmp, "subido.mp4")
+        with open(got, "wb") as f:
+            f.write(up["data"])
+        cap = cv2.VideoCapture(got)
+        ok, a = cap.read()
+        n = 1
+        while cap.read()[0]:
+            n += 1
+        cap.release()
+        self.assertTrue(ok)
+        self.assertLessEqual(max(a.shape[:2]), 2048)
+        self.assertGreater(int(a.std()), 0)                                # la marca rompe el color liso
+        self.assertEqual(n, 10)
+        row = next(r for r in SC.rows(self.cfg) if r["origin"] == "render")
+        self.assertEqual(row["status"]["days_left"], 30)              # la caducidad elegida
+
 if __name__ == "__main__":
     unittest.main()

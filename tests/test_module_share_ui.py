@@ -82,6 +82,58 @@ class ShareUiTest(unittest.TestCase):
         self.assertIn("pieza.pfforms", self.uploaded())
         self.assertTrue(any("sin marca" in t for _ti, t, _b in self.asked))
 
+    def _render_view(self, answer):
+        """Una vista de Render de mentira: `answer(done)` decide cuándo y qué contesta el vídeo."""
+        import cv2
+        import numpy as np
+        mp4 = os.path.join(self.tmp, "giro.mp4")
+        w = cv2.VideoWriter(mp4, cv2.VideoWriter_fourcc(*"mp4v"), 30, (640, 360))
+        for k in range(6):
+            w.write(np.full((360, 640, 3), 50 + 20 * k, np.uint8))
+        w.release()
+        model = os.path.join(self.tmp, "escena.pfrender")
+        with open(model, "w", encoding="utf-8") as f:
+            f.write("{}")
+        viewer = QLabel("vista")
+        viewer.resize(320, 200)
+        self.addCleanup(viewer.deleteLater)
+        return types.SimpleNamespace(fresh=False, path=lambda: model, viewer=viewer,
+                                     video_to_share=lambda done: answer(done, mp4))
+
+    def test_render_video_with_the_view(self):
+        view = self._render_view(lambda done, mp4: (done(mp4, ""), "")[1])
+        self.answers = [1]                                   # «La vista y un vídeo de la escena»
+        out = self.MSU.share(view, "render", self.cfg)
+        self.assertEqual(self.asked[0][2][1], "La vista y un vídeo de la escena")
+        self.assertEqual(out["uploaded"], 2)
+        self.assertEqual(self.uploaded(), ["escena.jpg", "escena.mp4"])
+        self.assertTrue(any("cada fotograma" in t for _ti, t, _b in self.asked))
+
+    def test_render_video_waits_for_the_queue_and_says_why(self):
+        later = []
+        view = self._render_view(lambda done, mp4: (later.append((done, mp4)), "job1")[1])
+        self.answers = [1]
+        self.assertIsNone(self.MSU.share(view, "render", self.cfg))
+        self.assertEqual(self.uploaded(), [])                # aún no hay vídeo: nada sube
+        done, mp4 = later[0]
+        done(mp4, "")                                        # acaba en la cola: sigue Compartir
+        self.assertEqual(self.uploaded(), ["escena.jpg", "escena.mp4"])
+        view = self._render_view(lambda done, mp4: (done("", "Se ha cancelado."), "")[1])
+        self.answers = [1]
+        self.MSU.share(view, "render", self.cfg)
+        self.assertIn("Se ha cancelado", self.asked[-1][1])
+        self.assertEqual(len(self.uploaded()), 2)            # sin vídeo no se sube nada más
+
+    def test_forms_has_no_video_option(self):
+        model = os.path.join(self.tmp, "pieza.pfforms")
+        with open(model, "w", encoding="utf-8") as f:
+            f.write("{}")
+        viewer = QLabel("vista")
+        viewer.resize(320, 200)
+        self.answers = [0]
+        self.MSU.share(types.SimpleNamespace(fresh=False, path=lambda: model, viewer=viewer), "forms", self.cfg)
+        self.assertNotIn("La vista y un vídeo de la escena", self.asked[0][2])
+
     def test_says_why_when_it_cannot(self):
         n = len(self.drive.files)
         self.assertIsNone(self.MSU.share(types.SimpleNamespace(cur=None), "studio", self.cfg))

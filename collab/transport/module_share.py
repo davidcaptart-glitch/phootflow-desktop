@@ -10,6 +10,8 @@ Cada módulo solo dice **qué** comparte (`Item`: una imagen ya hecha de lo que 
 - **Marca**: cada imagen sube como copia reducida con la marca del perfil elegido (`protection.renditions`), sin
   metadatos; el original nunca sale. Un archivo editable (el 3D de Render, Forms o Sculpt) solo si se elige a
   propósito (`Item.editable`) y sube tal cual: no se le puede poner marca, y se dice (`EDITABLE_WARN`).
+- **Vídeo** (`Item.video`: el de la escena de Render): sube como copia reducida con la marca quemada en cada
+  fotograma (`protection.video`), sin sonido ni metadatos; el original nunca sale.
 - **Caducidad** (`share_core.apply_expiry`) y **comentarios** (enlace «commenter» o «reader»), como Flow.
 - Queda anotado en «Enlaces compartidos» (`drive.Links`, origen = el módulo) y los comentarios llegan a la bandeja y a
   «Te toca» (`drive_inbox.collect` recorre también estos enlaces: `record_files` liga cada archivo de Drive a su
@@ -38,6 +40,7 @@ class Item:
     key: str = ""                # estable dentro del enlace (para poner al día sin duplicar)
     source: str = ""             # el archivo del que sale (para quién sale, «solo referencia» y los comentarios)
     editable: bool = False       # el archivo editable: sin marca, solo a propósito
+    video: bool = False          # un vídeo (MP4): copia con la marca en cada fotograma
 
 
 def _catalog(cfg: str):
@@ -123,6 +126,11 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
         for n, it in enumerate(p["ok"]):
             if it.editable:
                 up = it.path
+            elif it.video:
+                from protection import video as PV
+                base = os.path.splitext(_safe_name(it.name))[0] + ".mp4"
+                up = os.path.join(tmp, f"{n:03d}", base)
+                PV.render(it.path, prof, up, fields={"studio": title, "project": title})
             else:
                 v = RN.render(it.path, prof, cache, fields={"studio": title, "project": title})
                 base = os.path.splitext(_safe_name(it.name))[0] + ".jpg"

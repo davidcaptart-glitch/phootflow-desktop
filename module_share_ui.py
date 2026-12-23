@@ -15,8 +15,10 @@ Qué se comparte desde cada módulo (`WHAT`; Events y Flow tienen el suyo: la en
 | Sculpt   | la vista del visor                          | imagen; el archivo 3D, solo a propósito   |
 
 Todo sube como copia reducida con marca (la pieza común). El archivo 3D editable de Render, Forms y Sculpt solo si se
-elige «También el archivo 3D…», con el aviso de que sale sin marca y se puede abrir y cambiar. Vídeo: aún no (el
-visor no graba; se dice). Un módulo sin nada abierto, o que no puede hacer la imagen, lo dice con el motivo
+elige «También el archivo 3D…», con el aviso de que sale sin marca y se puede abrir y cambiar. Render puede dar además
+un vídeo de la escena (`RenderView.video_to_share`: el último si la escena no ha cambiado, si no lo hace en su cola y
+Compartir sigue al acabar), que sube con la marca quemada en cada fotograma (`protection.video`). Forms y Sculpt: sin
+vídeo (su visor no graba). Un módulo sin nada abierto, o que no puede hacer la imagen, lo dice con el motivo
 (`NotYet`).
 
 `share_current(shell)` = Archivo › «Compartir…» y la acción `shell.share` (Ctrl+K): el módulo a la vista.
@@ -209,17 +211,55 @@ def share(view, module: str, cfg: str, parent=None, on_done=None) -> dict | None
         _ask(parent, tr("Compartir"), tr("No se ha podido preparar la imagen: {e}").format(e=e), [tr("Entendido")])
         return None
     items = [MS.Item(p, n, key=k, source=s) for p, n, s, k in raw]
-    if module in THREE_D and ref and os.path.isfile(ref):
+    video = module == "render" and callable(getattr(view, "video_to_share", None))
+    if module in THREE_D and (video or ref and os.path.isfile(ref)):
+        opts = [tr("La imagen de la vista")] + ([tr("La vista y un vídeo de la escena")] if video else [])
+        opts += [tr("También el archivo 3D…")] if ref and os.path.isfile(ref) else []
         c = _ask(parent, tr("¿Qué compartes?"),
-                 tr("Por defecto, la imagen de la vista, con marca. El archivo 3D editable solo si hace falta."),
-                 [tr("La imagen de la vista"), tr("También el archivo 3D…")])
+                 tr("Por defecto, la imagen de la vista, con marca. El vídeo también lleva la marca en cada fotograma. "
+                    "El archivo 3D editable solo si hace falta.") if video else
+                 tr("Por defecto, la imagen de la vista, con marca. El archivo 3D editable solo si hace falta."), opts)
         if c < 0:
             return None
-        if c == 1:
+        if opts[c] == tr("También el archivo 3D…"):
             if _ask(parent, tr("El archivo 3D sale sin protección"), MS.EDITABLE_WARN,
                     [tr("Compartirlo igualmente")]) != 0:
                 return None
             items.append(MS.Item(ref, os.path.basename(ref), key="editable", source=ref, editable=True))
+        elif opts[c] == tr("La vista y un vídeo de la escena"):
+            return _with_video(view, module, cfg, parent, on_done, title, ref, items)
+    return _go(view, module, cfg, parent, on_done, title, ref, items)
+
+
+def _with_video(view, module, cfg, parent, on_done, title, ref, items):
+    """Pide el vídeo a Render y sigue al tenerlo: al momento si ya estaba hecho, si no cuando acaba en su cola."""
+    from collab.transport import module_share as MS
+    state = {"out": None, "wait": None}
+
+    def got(path, why):
+        if state["wait"] is not None:
+            state["wait"].close()
+        if not path:
+            _ask(parent, tr("Compartir"), tr("No hay vídeo que compartir: {e}").format(e=why or tr("no se ha hecho.")),
+                 [tr("Entendido")])
+            return
+        name = os.path.splitext(items[0].name)[0] if items else title
+        state["out"] = _go(view, module, cfg, parent, on_done, title, ref,
+                           items + [MS.Item(path, f"{name}.mp4", key="video", source=ref or path, video=True)])
+    jid = view.video_to_share(got)
+    if jid and ask is None:                       # se está haciendo: se dice, sin bloquear la ventana
+        m = QMessageBox(QMessageBox.Information, tr("Compartir"),
+                        tr("Haciendo el vídeo de la escena: lo ves avanzar en Resultado. Al acabar sigue Compartir."),
+                        QMessageBox.Ok, parent)
+        m.setModal(False)
+        m.show()
+        state["wait"] = m
+    return state["out"]
+
+
+def _go(view, module, cfg, parent, on_done, title, ref, items):
+    from collab.transport import module_share as MS
+    import share_ui as SU
     if unsaved(view):
         if _ask(parent, tr("Hay cambios sin guardar"),
                 tr("Se comparte lo que ves ahora, aunque no esté guardado."), [tr("Seguir")]) != 0:
@@ -231,7 +271,7 @@ def share(view, module: str, cfg: str, parent=None, on_done=None) -> dict | None
         return None
     images = []
     for it in plan["ok"][:7]:
-        if not it.editable:
+        if not it.editable and not it.video:
             from PySide6.QtGui import QImage
             im = SU.qimage_rgb(QImage(it.path))
             if im is not None:
@@ -245,7 +285,9 @@ def share(view, module: str, cfg: str, parent=None, on_done=None) -> dict | None
     else:
         res = {"name": title, "profile": dlg.profile, "days": dlg.days, "comments": True, "mark_scope": ""}
     lines = [tr("Sale: {n} {w} de {m}, en copias reducidas con marca.").format(
-        n=len([i for i in plan["ok"] if not i.editable]), w=WHAT[module], m=MS.MODULES[module])]
+        n=len([i for i in plan["ok"] if not i.editable and not i.video]), w=WHAT[module], m=MS.MODULES[module])]
+    if any(i.video for i in plan["ok"]):
+        lines.append(tr("Y el vídeo de la escena, reducido y con la marca en cada fotograma, sin sonido."))
     lines += [f"· {n}: {w}" for n, w in plan["out"]] + plan["notes"]
     if _ask(parent, tr("Compartir"), "\n".join(lines) + "\n\n" + tr("¿Subir a tu Drive y crear el enlace?"),
             [tr("Compartir")]) != 0:
