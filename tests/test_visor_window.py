@@ -185,6 +185,43 @@ class Drawings(Base):
         self.assertLess(box.width(), .5)
 
 
+class Models(Base):
+    def test_a_box(self):
+        ms = VF.models(self.d)
+        before = state(self.d)
+        self.see(ms["3mf"])
+        self.assertEqual((self.w.shown, self.w.pill.text()), ("space", "Ancho 120 · Fondo 60 · Alto 80 mm · 12 triángulos"))
+        self.assertTrue(self.w.ruler.isHidden() and self.w.one.isHidden())
+        self.w.views["top"].click()
+        self.assertTrue(self.w.views["top"].isChecked() and not self.w.views["persp"].isChecked())
+        self.w.looks["wire"].click()
+        self.assertEqual(self.w.space.r.opts["mode"], "wire")
+        self.w.space._click(300, 300, False)
+        self.assertEqual(self.w.space.nodes, [])                         # mirar no elige nada
+        self.see(ms["stl"])
+        self.assertIn("(sin unidades)", self.w.pill.text())
+        self.assertTrue(self.w.views["persp"].isChecked())
+        self.see(self.at("f.jpg", VF.jpeg(VF.picture())))               # y de vuelta a una foto
+        self.assertTrue(self.w.views["top"].isHidden() and not self.w.one.isHidden())
+        self.w.close()
+        os.remove(self.at("f.jpg"))
+        self.assertEqual(state(self.d), before)
+
+    def test_measure_in_mm(self):
+        from visor.space import Space
+        s = Space()
+        s.measured.emit({"mm": 12.5})
+        self.assertEqual(s.result, "12,5 mm")
+        s.measured.emit(None)
+        self.assertEqual(s.result, "")
+
+    def test_a_broken_one_and_no_engine(self):
+        self.see(self.at("a.glb", b"glTF" + b"\1" * 300))
+        self.assertEqual(self.w.card.head.text(), "El archivo está dañado")
+        self.w._failed(self.w.loader.token, "engine", "")
+        self.assertEqual(self.w.card.head.text(), "Falta el motor de FORMS")
+
+
 class Around(Base):
     def test_nothing_open_and_drop(self):
         self.assertIn("Elegir un archivo…", self.buttons())

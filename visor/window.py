@@ -4,8 +4,9 @@ from __future__ import annotations
 import html
 import os
 import sys
+import threading
 
-from PySide6.QtCore import QPoint, QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
                                QToolButton, QVBoxLayout, QWidget)
@@ -18,6 +19,9 @@ from visor.canvas import Canvas
 from visor.loader import Loader
 
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
+# vistas (`render3d.views.VIEWS`) y formas de verlo (`render3d.pbr.MODES`), sin cargar el 3D para una foto
+VIEWS = (("persp", "Perspectiva"), ("front", "Frente"), ("right", "Lado"), ("top", "Arriba"))
+LOOKS = (("shaded", "Color"), ("clay", "Arcilla"), ("wire", "Alambre"))
 WAIT_MS = 350                                  # antes de enseñar «Abriendo…»: lo rápido no parpadea
 
 QSS = f"""
@@ -175,6 +179,7 @@ class Window(QWidget):
         self.paths, self.at, self.path, self.kind = [], 0, "", ""
         self.rows, self.shown, self.note, self.res = [], None, "", None
         self.space = None                      # el 3D se carga con el primer modelo
+        self.info, self._warm, self._view_on, self._look_on = None, None, "persp", "shaded"
         self.loader = Loader(self, client)
         tint(self)
         self.setMinimumSize(560, 380)
@@ -241,6 +246,15 @@ class Window(QWidget):
             lay.setSpacing(6)
             for w in ws:
                 lay.addWidget(w)
+        self.photo_ws = (self.lock, self.look, self.minus, self.zoom, self.plus, self.one)
+        self.looks = {k: self._btn(tr(n), fn=lambda k=k: self._look(k), check=True) for k, n in LOOKS}
+        self.views = {k: self._btn(tr(n), fn=lambda k=k: self._view(k), check=True) for k, n in VIEWS}
+        self.ruler = self._btn(tr("Medir"), "dist_h", tr("Medir entre dos puntos"), self._measure, True)
+        for w in (*self.looks.values(), self.ruler):
+            left.addWidget(w)
+        for i, w in enumerate(self.views.values()):
+            mid.insertWidget(i, w)
+        self.space_ws = (*self.looks.values(), *self.views.values(), self.ruler)
         left.addStretch(1)
         right.insertStretch(0, 1)
         lay = QHBoxLayout(self.bar)
@@ -290,8 +304,12 @@ class Window(QWidget):
         self.kind = F.kind_of(self.path)
         self.rows, self.shown, self.note, self.res = [], None, "", None
         self.setWindowTitle(f"{os.path.basename(self.path)}   {self.at + 1} {tr('de')} {len(self.paths)}")
+        self.info = None
         self._say("")
         self.loader.open(self.path)
+        if self.kind in F.SPACE and self._warm is None:          # mientras se lee, se va cargando el visor 3D
+            self._warm = threading.Thread(target=_load_space, daemon=True)
+            self._warm.start()
         self._wait.start()
         self._panel()
         self._bar()
@@ -362,7 +380,54 @@ class Window(QWidget):
             self._tell("warn", T.DANGER, head, text, nxt)
 
     def _model(self, n, r):
-        pass
+        if n != self.loader.token:
+            return
+        self._wait.stop()
+        if self.space is None:
+            self._warm.join()
+            try:
+                from visor.space import Space
+            except Exception:                  # noqa: BLE001 — una DLL bloqueada: se dice, no se cae
+                return self._failed(n, "library", "")
+            self.space = Space()
+            self.space.glFailed.connect(self._no_gl)
+            self.space.cameraChanged.connect(self._turned)
+            self.stack.addWidget(self.space)
+        self.shown, self.info, self._view_on = "space", r, "persp"
+        self.space.put(r)
+        self.stack.setCurrentWidget(self.space)
+        size = " · ".join(f"{tr(k)} {_size(v)}" for k, v in zip(("Ancho", "Fondo", "Alto"), r["size"]))
+        what = f"{r['parts']} {tr('pieza') if r['parts'] == 1 else tr('piezas')}" if r["solid"] else f"{r['tris']:,} {tr('triángulos')}".replace(",", ".")
+        self._say(f"{size} {'mm' if r['mm'] else tr('(sin unidades)')} · {what}", tip="\n".join(r["notes"]))
+        self._panel()
+        self._bar()
+
+    def _no_gl(self, _why):
+        self.shown = "card"
+        self._tell("warn", T.WARN, tr("No se puede ver en 3D"), tr("La tarjeta gráfica de este equipo no tiene lo que hace falta (OpenGL 3.3)."))
+
+    def _look(self, k):
+        self._look_on = k
+        self.space.set_option("mode", k)
+        self._bar()
+
+    def _view(self, k):
+        self._view_on = k
+        self.space.set_view(k)
+        self._view_on = k
+        self._bar()
+
+    def _turned(self, _i):
+        """Girar a mano deja la vista en perspectiva libre; las de frente, al girar, dejan de serlo."""
+        now = "persp" if not self.space.layout3d.cams[self.space.layout3d.active].ortho else self._view_on
+        if now != self._view_on:
+            self._view_on = now
+            self._bar()
+
+    def _measure(self):
+        self.space.set_tool("measure" if self.space.tool != "measure" else "select")
+        self.space.result = ""
+        self._bar()
 
     def _data(self, n, rows):
         if n == self.loader.token:
@@ -389,6 +454,13 @@ class Window(QWidget):
             size = F.size_text(os.path.getsize(self.path))
         except OSError:
             size = ""
+        if self.info:
+            i = self.info
+            rows += [(tr("Medidas"), " × ".join(_size(v) for v in i["size"]) + (" mm" if i["mm"] else "")),
+                     (tr("Piezas"), str(i["parts"])), (tr("Triángulos"), f"{i['tris']:,}".replace(",", "."))]
+            if not i["mm"]:
+                rows.append((tr("Unidades"), tr("El archivo no las dice")))
+            rows += [(tr("Nota"), x) for x in i["notes"][:3]]
         kind = "RAW " if self.kind == "raw" else ""
         rows += [(tr("Archivo"), f"{kind}{F.ext_of(self.path)[1:].upper()} · {size}"), (tr("Carpeta"), os.path.dirname(self.path))]
         self.panel.put({"svg": tr("Datos del dibujo"), "mesh": tr("Datos del modelo"), "solid": tr("Datos de la pieza")}.get(self.kind, tr("Datos de la foto")), rows)
@@ -396,8 +468,18 @@ class Window(QWidget):
     def _bar(self):
         img = self.shown == "image"
         z = self.canvas.zoom
-        for b in (self.minus, self.plus, self.fit_b, self.one):
-            b.setEnabled(img)
+        space, td = self.shown == "space", self.kind in F.SPACE
+        for ws, on in ((self.photo_ws, not td), (self.space_ws, td)):
+            for w in ws:
+                w.setVisible(on)
+                w.setEnabled(space if td else img or w in (self.lock, self.look))
+        self.ruler.setVisible(self.kind == "solid")
+        self.fit_b.setEnabled(img or space)
+        if space:
+            for d, on in ((self.looks, self._look_on), (self.views, self._view_on)):
+                for k, b in d.items():
+                    b.setChecked(k == on)
+            self.ruler.setChecked(self.space.tool == "measure")
         self.zoom.setText("" if not img else tr("Encajada") if z is None else f"{z * 100:.0f} %")
         self.fit_b.setChecked(img and z is None)
         self.one.setChecked(img and z is not None and abs(z - 1) < 1e-6)
@@ -421,7 +503,7 @@ class Window(QWidget):
         QTimer.singleShot(0, self._place)
 
     def fit(self):
-        self.canvas.set_zoom(None)
+        self.space.fit() if self.shown == "space" else self.canvas.set_zoom(None)
         self._bar()
 
     def toggle_data(self):
@@ -470,6 +552,11 @@ class Window(QWidget):
         else:
             super().keyPressEvent(e)
 
+    def event(self, e):
+        if e.type() == QEvent.WinIdChange:     # al entrar el 3D, Qt rehace la ventana y pierde el color de la cabecera
+            tint(self)
+        return super().event(e)
+
     def _dropped(self, e) -> str:
         return next((u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile() and F.kind_of(u.toLocalFile())), "")
 
@@ -497,6 +584,21 @@ class Window(QWidget):
             self._shut = True
             self._wait.stop()
             self.loader.close()
+            if self._warm is not None:
+                self._warm.join(20)
+            if self.space is not None:
+                self.space.release_gl()
+
+
+def _load_space() -> None:
+    try:
+        __import__("visor.space")
+    except Exception:                          # noqa: BLE001 — se dice al ir a enseñarlo
+        pass
+
+
+def _size(v: float) -> str:
+    return (f"{v:.0f}" if v >= 100 else f"{v:.1f}" if v >= 10 else f"{v:.3g}").removesuffix(".0").replace(".", ",")
 
 
 def _chevron(n: int) -> QPixmap:
