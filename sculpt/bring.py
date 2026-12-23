@@ -172,7 +172,7 @@ def _outwards(m: dict) -> dict:
 
 def _take(m: dict, f: np.ndarray) -> dict:
     ids, t = np.unique(m["tri"][f], return_inverse=True)
-    return {**{k: m[k][ids] for k in ("pos", "rest", "mask", "col") if k in m}, **{k: m[k][f] for k in ("side", "uvc") if k in m}, "tri": t.reshape(-1, 3)}
+    return {**{k: m[k][ids] for k in ("pos", "rest", "mask")}, **{k: m[k][f] for k in ("side", "uvc") if k in m}, "tri": t.reshape(-1, 3)}
 
 
 def _join(ms: list[dict]) -> dict:

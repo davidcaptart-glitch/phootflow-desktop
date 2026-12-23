@@ -8,6 +8,7 @@ import unittest
 import zipfile
 from unittest import mock
 
+import cv2
 import numpy as np
 
 from ai_core import onnx_graph as OG
@@ -135,6 +136,14 @@ def _drawing(n=400):
     return np.dstack([np.where(out[..., None], [220, 30, 30], 255), out * 255]).astype(np.uint8)
 
 
+def _seen_colours(d):
+    """El color de la textura en el centro de cada triángulo (RGB 0..1)."""
+    lay = d["layers"][0]
+    im = cv2.imdecode(np.frombuffer(lay["tex"], np.uint8), cv2.IMREAD_COLOR)
+    c = (lay["mesh"]["uvc"].mean(axis=1) * im.shape[1::-1]).astype(int)
+    return im[c[:, 1], c[:, 0], ::-1] / 255
+
+
 class TestFigura(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -142,7 +151,8 @@ class TestFigura(unittest.TestCase):
             rgba = _drawing().astype(np.float32) / 255
             cls.net, cls.log = Net(), []
             with P.watching(lambda v, n: cls.log.append((v, n))):
-                cls.d = A.figure({"rgba": rgba, "name": "Muñeco", "notes": []}, height=80, target=4000, net=cls.net)
+                cls.got = A.make({"rgba": rgba, "name": "Muñeco", "notes": []}, height=80, target=4000, net=cls.net)
+        cls.d = A.layer(cls.got)
         cls.m = cls.d["layers"][0]["mesh"]
 
     def test_limpia_de_pie_y_a_su_tamano(self):
@@ -165,10 +175,24 @@ class TestFigura(unittest.TestCase):
         self.assertEqual(A.told({"kind": "mesh"}), "")
 
     def test_color_de_la_imagen_delante_y_de_la_red_detras(self):
-        n, c = M.normals(self.m["pos"], self.m["tri"]), self.m["col"]
-        front, back = c[n[:, 2] > 0.9, :3].mean(axis=0), c[n[:, 2] < -0.5, :3].mean(axis=0)
+        n, c = M.normals(self.m["pos"], self.m["tri"])[self.m["tri"]].mean(axis=1), _seen_colours(self.d)
+        front, back = c[n[:, 2] > 0.9].mean(axis=0), c[n[:, 2] < -0.5].mean(axis=0)
         np.testing.assert_allclose(front, [220 / 255, 30 / 255, 30 / 255], atol=0.05)
         np.testing.assert_allclose(back, [0, 0, 1], atol=0.02)
+
+    def test_lo_que_se_elige_antes_de_quedarsela(self):
+        a, b = A.layer(self.got, front=False), A.layer(self.got, smooth=False)
+        np.testing.assert_allclose(_seen_colours(a), np.tile([0, 0, 1], (4000, 1)), atol=0.01, err_msg="sin tu dibujo, solo los colores de la IA")
+        p, q, t = self.m["pos"], b["layers"][0]["mesh"]["pos"], self.m["tri"]
+        self.assertTrue(M.closed(t) and M.report(p, t)["cuts"] == 0)
+        self.assertLess(np.abs(p - q).max(), 3, "alisar no cambia la figura")
+        self.assertLess(abs(M.volume(p, t) / M.volume(q, t) - 1), 0.03, "ni la encoge")
+
+    def test_muchos_puntos_en_la_imagen(self):
+        from sculpt.atlas import sample
+        im = np.arange(12, dtype=np.float32).reshape(3, 4)
+        x = np.tile([0.5, 2.0], 40_000)
+        np.testing.assert_allclose(sample(im, x, np.ones(80_000)), 4 + x)
 
     def test_avanza_sin_volver_atras_y_se_para(self):
         v = [a for a, _n in self.log]
@@ -185,8 +209,9 @@ class TestFigura(unittest.TestCase):
         with mock.patch.object(A, "RES", 64):
             rgba = np.zeros((200, 200, 4), np.float32)
             rgba[90:110] = 1
-            c = A.figure({"rgba": rgba, "name": "", "notes": []}, target=2000, net=Net())["layers"][0]["mesh"]["col"]
-        np.testing.assert_allclose(c[:, :3], np.tile([0, 0, 1], (len(c), 1)))
+            c = A.figure({"rgba": rgba, "name": "", "notes": []}, target=2000, net=Net())
+        c = _seen_colours(c)
+        np.testing.assert_allclose(c, np.tile([0, 0, 1], (len(c), 1)), atol=0.01)
 
     def test_entra_en_la_figura_y_se_sabe_que_es_de_la_ia(self):
         model = D.Model(D.new_doc())

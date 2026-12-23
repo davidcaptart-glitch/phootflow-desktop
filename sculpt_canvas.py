@@ -176,13 +176,19 @@ class SculptViewer(SceneViewer):
             return False
         step = d["st"].end()
         if step:
-            B.values(d["s"].m, step["kind"])[step["ids"]] = step["before"]
+            if step["kind"] == "color":
+                d["s"].m["skin"].put(step["ids"], step["before"])
+            else:
+                (d["s"].m["mask"] if step["kind"] == "mask" else d["s"].pos)[step["ids"]] = step["before"]
             self.apply_step(step, d["s"])
         return True
 
     def apply_step(self, step: dict, s=None) -> None:
         """Un trazo deshecho o rehecho: solo sus puntos vuelven a la tarjeta."""
         s = s or self._sculptor(step["part"])
+        if step["kind"] == "color":                   # `put` ya ha dejado dicho qué trozos de la textura cambian
+            self.update()
+            return
         ids = step["ids"].astype(np.int64)
         if step["kind"] == "mask":
             self._changed(step["part"], s, ids, "mask")
@@ -244,9 +250,34 @@ class SculptViewer(SceneViewer):
                 it["buf"].release()
             self._send = {}
             self.timing["upload"], self.timing["bytes"] = time.perf_counter() - t0, sent
+        if self.r.ok:
+            self._send_paint()
         if self._mask_dirty and self.r.ok and self.model:
             self._mask_dirty = False
             self.r.select(self.nodes if self.tint else (), self.live.masked(self.model))
+
+    def _send_paint(self) -> None:
+        """Lo que ha cambiado de cada textura que se está pintando, encima de la que ya tiene la tarjeta."""
+        f = None
+        for tid, d in (self.sc or {"textures": {}})["textures"].items():
+            k, (src, gt) = getattr(d, "skin", None), self.r.textures.get(tid, (None, None))
+            if k is None or not k.pending or src is not d or gt is None:
+                continue
+            todo, k.pending = k.pending, []
+            if gt.width() != k.w or gt.height() != k.h:           # la tarjeta la tiene reducida: entera otra vez
+                self.r.textures.pop(tid)[1].destroy()
+                self.r.set_scene(self.sc)
+                continue
+            f = f or self.context().functions()
+            gt.bind()
+            f.glPixelStorei(0x0CF5, 1)                            # GL_UNPACK_ALIGNMENT
+            if sum((c - a) * (e - b) for a, b, c, e in todo) > k.w * k.h:
+                todo = [(0, 0, k.w, k.h)]
+            for a, b, c, e in todo:
+                f.glTexSubImage2D(0x0DE1, 0, a, b, c - a, e - b, 0x1907, 0x1401, k.page[b:e, a:c].tobytes())       # RGB, bytes
+            f.glPixelStorei(0x0CF5, 4)
+            f.glGenerateMipmap(0x0DE1)
+            gt.release()
 
     def _fresh(self):
         self._raw, self._send, self._mask_dirty = {}, {}, True

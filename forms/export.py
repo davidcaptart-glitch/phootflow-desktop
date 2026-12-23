@@ -119,17 +119,23 @@ def write_3mf(path: str, meshes: list, name: str) -> None:
     pack_3mf(path, '<?xml version="1.0" encoding="UTF-8"?>\n' + body)
 
 
-def pack_3mf(path: str, body: str) -> None:
-    """El paquete de un 3MF con su documento ya escrito."""
+def pack_3mf(path: str, body: str, textures: dict | None = None) -> None:
+    """El paquete de un 3MF con su documento ya escrito y sus texturas PNG ({ruta: bytes})."""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.'
                    'openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/'
                    'vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/'
-                   'vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+                   'vnd.ms-package.3dmanufacturing-3dmodel+xml"/>' + ('<Default Extension="png" ContentType="image/png"/>' if textures else "") + '</Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.'
                    'openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" '
                    'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
         z.writestr("3D/3dmodel.model", body)
+        if textures:
+            z.writestr("3D/_rels/3dmodel.model.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                       'relationships">' + "".join(f'<Relationship Target="{at}" Id="tex{i}" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dtexture"/>'
+                                                   for i, at in enumerate(textures)) + '</Relationships>')
+            for at, data in textures.items():
+                z.writestr(at.lstrip("/"), data, zipfile.ZIP_STORED)
 
 
 def read_3mf(path: str) -> tuple[np.ndarray, np.ndarray]:

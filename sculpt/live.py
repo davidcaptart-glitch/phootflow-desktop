@@ -8,8 +8,7 @@
 """
 from __future__ import annotations
 
-import hashlib
-
+import cv2
 import numpy as np
 
 from render3d import scene as SC
@@ -18,19 +17,36 @@ from . import mesh as M
 from .scene import ROUGHNESS, cut, dressed
 
 
+class Page(dict):
+    """La textura de una parte que se está pintando: el archivo solo se hace si alguien lo pide (al subirla entera a la tarjeta)."""
+
+    def __init__(self, skin, name: str):
+        super().__init__(name=name, mime="image/bmp", wrap="clamp")
+        self.skin = skin
+
+    def __getitem__(self, k):
+        return cv2.imencode(".bmp", self.skin.page[..., ::-1])[1].tobytes() if k == "data" else super().__getitem__(k)
+
+
 class _Piece:
     """Una parte ya preparada: sus primitivas y de qué puntos y triángulos de la malla sale cada una."""
 
     def __init__(self, model, p: dict, m: dict):
-        self.m, self.rev, self.col = m, m["rev"], m.get("col_rev", 0)
+        self.m, self.rev, self.skin = m, m["rev"], m.get("skin")
         nrm = m["shape"].nrm if m.get("shape") is not None else M.normals(m["pos"], m["tri"])
         uv, plain, drawn = model.uv(p["id"]), p["id"] + "-color", p["id"] + "-dibujo"
-        m, sides, png = dressed(model, p)
         self.mats, self.tex = {}, {}
-        if any(on for _side, on in sides):
-            sha = model.paint(p["id"])[0] if png is model.textures.get(model.paint(p["id"])[0]) else hashlib.sha256(png).hexdigest()
-            self.tex[sha] = {"name": p["name"], "mime": "image/png", "data": png, "wrap": "clamp"}
-            self.mats[drawn] = SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": sha})
+        if self.skin is not None:
+            self.skin.dress(model, p["id"])
+            m, sides, tid = {**m, "uvc": self.skin.uvc}, [(None, True)], f"{p['id']}-piel"
+            self.tex[tid] = Page(self.skin, p["name"])
+        else:
+            m, sides, png = dressed(model, p)
+            tid = model.paint(p["id"])[0]
+            if png is not None:
+                self.tex[tid] = {"name": p["name"], "mime": "image/png", "data": png, "wrap": "clamp"}
+        if self.tex:
+            self.mats[drawn] = SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": tid})
         if not all(on for _side, on in sides):
             self.mats[plain] = SC.material(name=p["name"], color=p["color"], roughness=ROUGHNESS)
         sides = [(side, drawn if on else plain) for side, on in sides]
@@ -59,7 +75,7 @@ class Live:
             m = model.mesh(p["id"])
             key = p["color"], p["paint"], p["back_paint"], p["tex"], str(p["mirror"]), p["name"]
             old = self.kept.get(p["id"])
-            if old is None or old[0] != key or old[1].m is not m or old[1].rev != m["rev"] or old[1].col != m.get("col_rev", 0):
+            if old is None or old[0] != key or old[1].m is not m or old[1].rev != m["rev"] or old[1].skin is not m.get("skin"):
                 old = key, _Piece(model, p, m)
             now[p["id"]] = old
             if not p["visible"]:
@@ -75,7 +91,10 @@ class Live:
 
     def _same(self, sha: str, d: dict) -> dict:
         """La misma textura es el mismo objeto: no se vuelve a subir."""
-        return self._tex.setdefault(sha, d)
+        old = self._tex.get(sha)
+        if old is None or getattr(old, "skin", None) is not getattr(d, "skin", None):
+            self._tex[sha] = d
+        return self._tex[sha]
 
     def touched(self, pid: str) -> None:
         """Lo esculpido ya está puesto en las primitivas (`moved`): no hay que rehacer la parte."""

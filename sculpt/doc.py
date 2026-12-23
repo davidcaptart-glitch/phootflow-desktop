@@ -278,30 +278,24 @@ def spread(values: np.ndarray, t: np.ndarray) -> np.ndarray:
 
 
 def carry(old: dict, new_rest: np.ndarray, new_side: np.ndarray, new_xy: np.ndarray, new_tri: np.ndarray) -> tuple:
-    """(lo movido por los pinceles, máscara, color pintado o None) de la malla de antes, llevados a otra malla de la misma parte."""
-    disp, col = old["pos"] - old["rest"], old.get("col")
+    """(lo movido por los pinceles, máscara, lo pintado o None) de la malla de antes, llevados a otra malla de la misma parte."""
+    disp = old["pos"] - old["rest"]
     if len(old["rest"]) == len(new_rest) and np.array_equal(old["tri"], new_tri):
-        return disp, old["mask"], col
-
-    def place(rest, xy, side, tri):                       # sitio en el dibujo + altura, para no mezclar frente y espalda
-        z = rest[:, 2] - rest[:, 2].min()
-        return np.column_stack([xy, z * size / max(float(z.max()), 1e-9) * 0.5]).astype(np.float32)
-    size = float(np.ptp(old["xy"], axis=0).max())
-    a, b = place(old["rest"], old["xy"], old["side"], old["tri"]), place(new_rest, new_xy, new_side, new_tri)
+        return disp, old["mask"], old.get("skin")
+    a, b = _place(old["rest"], old["xy"], size := float(np.ptp(old["xy"], axis=0).max())), _place(new_rest, new_xy, size)
     ix = cv2.flann.Index(a, {"algorithm": 1, "trees": 4})
     k = min(4, len(a))
     i, d = ix.knnSearch(b, k, params={"checks": 64})
     w = 1.0 / np.maximum(d.astype(float), 1e-9 * size * size)
     w /= w.sum(axis=1, keepdims=True)
-    return (np.sum(disp[i] * w[..., None], axis=1), np.sum(old["mask"][i] * w, axis=1),
-            None if col is None else mix(col[i], w))
+    from .skin import carry as paint
+    return np.sum(disp[i] * w[..., None], axis=1), np.sum(old["mask"][i] * w, axis=1), paint(old.get("skin"), a, old["tri"], b, new_tri)
 
 
-def mix(col: np.ndarray, w: np.ndarray) -> np.ndarray:
-    """El color medio de varios puntos (…, k, 4) con sus pesos (…, k): lo que no tapa no ensucia a lo que sí."""
-    a = np.sum(col[..., 3] * w, axis=-1, keepdims=True)
-    rgb = np.sum(col[..., :3] * (col[..., 3] * w)[..., None], axis=-2) / np.maximum(a, 1e-9)
-    return np.clip(np.concatenate([rgb, a], axis=-1), 0, 1).astype(np.float32)
+def _place(rest, xy, size: float) -> np.ndarray:
+    """Sitio en el dibujo + altura, para no mezclar frente y espalda, valga lo que valga el grosor."""
+    z = rest[:, 2] - rest[:, 2].min()
+    return np.column_stack([xy, z * size / max(float(z.max()), 1e-9) * 0.5]).astype(np.float32)
 
 
 def _mirror_paint(png: bytes, box, rings, axis: float) -> tuple[bytes, list]:
@@ -428,10 +422,10 @@ class Model:
              "stamp": k, "rev": 0}
         if old is not None:
             m["mask"] = old["mask"] if len(old["mask"]) == len(rest) else m["mask"]
-            if self.sculpted(old) or old["mask"].any() or old.get("col") is not None:
-                d, m["mask"], col = carry(old, rest, b["side"], b["xy"], b["tri"])
-                if col is not None:
-                    m["col"] = col
+            if self.sculpted(old) or old["mask"].any() or old.get("skin") is not None:
+                d, m["mask"], skin = carry(old, rest, b["side"], b["xy"], b["tri"])
+                if skin is not None:
+                    m["skin"] = skin
                 m["pos"] = rest + d
                 if self.sculpted(old):
                     self.notes.append(f"Lo esculpido en «{p['name']}» se ha vuelto a poner sobre la forma nueva: repásalo.")
@@ -447,7 +441,7 @@ class Model:
         if old is None:
             raise ValueError(f"Falta la malla de «{get(self.doc, pid)['name']}»")
         by = np.array([0.0, 0.0, float(k.split()[1]) - float(old["stamp"].split()[1])])
-        m = {**{n: old[n] for n in ("tri", "side", "xy", "mask", "uvc", "col", "atlas") if old.get(n) is not None}, "pos": old["pos"] + by, "rest": old["rest"] + by,
+        m = {**{n: old[n] for n in ("tri", "side", "xy", "mask", "uvc", "skin") if old.get(n) is not None}, "pos": old["pos"] + by, "rest": old["rest"] + by,
              "stamp": k, "rev": old["rev"] + 1}
         self._mesh[pid] = m
         return m
@@ -458,7 +452,7 @@ class Model:
             raise ValueError("La malla no queda cerrada")
         p, old = get(self.doc, pid), self._mesh.get(pid)
         p["own"] = own or ({**p["own"], "worked": True} if p["own"] and p["own"]["kind"] != "mesh" else {"kind": "mesh"})
-        n = {k: m[k] for k in ("pos", "rest", "tri", "side", "mask", "uvc", "col") if m.get(k) is not None}
+        n = {k: m[k] for k in ("pos", "rest", "tri", "side", "mask", "uvc", "skin") if m.get(k) is not None}
         self._mesh[pid] = {**n, "xy": n["rest"][:, :2].copy(), "stamp": self._stamp(pid), "rev": old["rev"] + 1 if old else 0}
 
     # ------------------------------------------------------------------ tornear y extruir
@@ -539,7 +533,7 @@ class Model:
             self._repaint(pid, old)
             return
         if p["own"] and p["own"]["kind"] != "mesh":
-            self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "col", "atlas", "stamp") if old.get(k) is not None},
+            self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "skin", "stamp") if old.get(k) is not None},
                                "pos": old["rest"].copy(), "mask": np.zeros(len(old["rest"])), "rev": old["rev"] + 1}
             return
         p["own"] = None
@@ -548,13 +542,10 @@ class Model:
 
     def _repaint(self, pid: str, old: dict | None) -> None:
         """Lo pintado en la malla de antes, en la de ahora."""
-        if old is None or old.get("col") is None:
-            return
-        from .remesh import Surface
-        m = self.mesh(pid)
-        sf = Surface(old["rest"], old["tri"], float(np.ptp(old["rest"], axis=0).max()) / 60)
-        f, b, _d = sf.at(m["rest"], M.normals(m["rest"], m["tri"]))
-        m["col"] = mix(old["col"][old["tri"][f]], np.clip(b, 0, 1) / np.clip(b, 0, 1).sum(axis=1, keepdims=True))
+        from .skin import carry as paint
+        if old is not None and old.get("skin") is not None:
+            m = self.mesh(pid)
+            m["skin"] = paint(old["skin"], old["rest"], old["tri"], m["rest"], m["tri"])
 
     @staticmethod
     def sculpted(m: dict | None) -> bool:

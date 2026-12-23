@@ -5,8 +5,8 @@
 Se escribe en una carpeta aparte, se lee y se compara con la figura: mismas partes y triángulos, mallas cerradas, mismo volumen y
 mismas medidas. Solo entonces ocupa su sitio. Si algo no cuadra, `ExportError` y el archivo que hubiera sigue como estaba.
 
-GLB (en metros, como pide el formato) y OBJ (en mm, con su .mtl y sus .png) llevan color y dibujo; lo pintado va en su textura (`atlas`). 3MF (en
-mm y de pie sobre Z, para imprimir) lleva el color en cada esquina, que es lo que leen los programas de impresión. STL (en mm) solo forma.
+GLB (en metros, como pide el formato) y OBJ (en mm, con su .mtl y sus .png) llevan color y dibujo; lo pintado va en su textura (`skin`). 3MF (en
+mm y de pie sobre Z, para imprimir) lleva la misma textura. STL (en mm) solo forma.
 Las partes salen como cuerpos sueltos que se meten unos en otros. Los programas de impresión 3D suelen juntarlos solos, pero **no**
 es una sola piel: para eso hace falta unirlas (`manifold3d`, por decidir).
 """
@@ -26,10 +26,10 @@ from render3d import glb as GLB
 from render3d import model_import as MI
 from render3d import scene_glb as SG
 
-from . import atlas as A
 from . import mesh as M
-from .doc import Model
-from .scene import scene
+from . import skin as SK
+from .doc import Model, get
+from .scene import dressed, scene
 
 FORMATS = {".glb": "GLB", ".obj": "OBJ", ".stl": "STL", ".3mf": "3MF"}
 MAT = "http://schemas.microsoft.com/3dmanufacturing/material/2015/02"
@@ -54,11 +54,6 @@ def _weld(pieces: list[tuple]) -> tuple[np.ndarray, np.ndarray]:
 def _objects(sc: dict) -> list[tuple]:
     return [(n["name"], *_weld([(p["pos"], p["tri"]) for p in sc["meshes"][n["mesh"]]["prims"]]))
             for n in sc["nodes"] if n["mesh"]]
-
-
-def _whole_parts(model: Model, sc: dict) -> list[tuple]:
-    """Las partes de la escena con la malla tal cual (sin repetir los puntos de las costuras), de pie sobre Z."""
-    return [(n["name"], _up(model.mesh(n["id"])["pos"]), model.mesh(n["id"])["tri"]) for n in sc["nodes"]]
 
 
 def _whole(t: np.ndarray) -> bool:
@@ -151,59 +146,77 @@ def _colors(sc: dict) -> list[tuple]:
 
 
 # ------------------------------------------------------------------ 3MF
-def _corner_colors(model: Model, pid: str) -> np.ndarray:
-    """El color que se ve en cada esquina de cada triángulo (n, 3, 3), en 0..255."""
-    m = model.mesh(pid)
-    f, out = np.arange(len(m["tri"])), []
-    for k in range(3):
-        rgb = A.base_at(model, pid, f, np.tile(np.eye(3)[k], (len(f), 1)))
-        if m.get("col") is not None:
-            c = m["col"][m["tri"][:, k]]
-            rgb = rgb * (1 - c[:, 3:]) + c[:, :3] * c[:, 3:]
-        out.append(rgb)
-    return np.clip(np.round(np.stack(out, axis=1) * 255), 0, 255).astype(np.uint8)
-
-
 def _up(p: np.ndarray) -> np.ndarray:
     """De pie sobre Z, como pide el 3MF."""
     return np.column_stack([p[:, 0], -p[:, 2], p[:, 1]])
 
 
 def _write_3mf(path: str, title: str, parts: list[tuple]) -> None:
-    """`parts`: (nombre, puntos, triángulos, colores de las esquinas)."""
+    """`parts`: (nombre, puntos, triángulos, color de la parte, uv de cada esquina o None, qué triángulos llevan textura, PNG)."""
     from xml.sax.saxutils import escape, quoteattr
-    res, items = [], []
-    for i, (name, p, t, rgb) in enumerate(parts):
-        u, inv = np.unique(rgb.reshape(-1, 3), axis=0, return_inverse=True)
-        cols = "".join('<m:color color="#%02X%02X%02XFF"/>' % tuple(c) for c in u.tolist())
+    res, items, files, n = [], [], {}, 0
+    for name, p, t, color, uvc, on, png in parts:
+        base, obj, tex, grp = range(n + 1, n + 5)
+        n += 4
+        res.append(f'<basematerials id="{base}"><base name={quoteattr(name)} displaycolor="{color}FF"/></basematerials>')
+        put = np.zeros((len(t), 4), np.int64)
+        put[:, 0] = base
+        if png is not None:
+            at = f"/3D/Textures/{len(files) + 1}.png"
+            files[at] = png
+            u, inv = np.unique(np.round(uvc[on].reshape(-1, 2) * [1, -1] + [0, 1], 7), axis=0, return_inverse=True)       # la v, hacia arriba
+            res.append(f'<m:texture2d id="{tex}" path="{at}" contenttype="image/png" tilestyleu="clamp" tilestylev="clamp"/><m:texture2dgroup id="{grp}" texid="{tex}">'
+                       + "".join('<m:tex2coord u="%.7g" v="%.7g"/>' % tuple(x) for x in u.tolist()) + "</m:texture2dgroup>")
+            put[on] = np.column_stack([np.full(int(on.sum()), grp), inv.reshape(-1, 3)])
         vs = "".join('<vertex x="%.9g" y="%.9g" z="%.9g"/>' % tuple(x) for x in p.tolist())
-        ts = "".join('<triangle v1="%d" v2="%d" v3="%d" pid="%d" p1="%d" p2="%d" p3="%d"/>' % (*a, 2 * i + 1, *b)
-                     for a, b in zip(t.tolist(), inv.reshape(-1, 3).tolist()))
-        res.append(f'<m:colorgroup id="{2 * i + 1}">{cols}</m:colorgroup><object id="{2 * i + 2}" type="model" name={quoteattr(name)} pid="{2 * i + 1}"'
-                   f' pindex="0"><mesh><vertices>{vs}</vertices><triangles>{ts}</triangles></mesh></object>')
-        items.append(f'<item objectid="{2 * i + 2}"/>')
+        ts = "".join('<triangle v1="%d" v2="%d" v3="%d" pid="%d" p1="%d" p2="%d" p3="%d"/>' % (*a, *b) for a, b in zip(t.tolist(), put.tolist()))
+        res.append(f'<object id="{obj}" type="model" name={quoteattr(name)} pid="{base}" pindex="0"><mesh><vertices>{vs}</vertices><triangles>{ts}</triangles></mesh></object>')
+        items.append(f'<item objectid="{obj}"/>')
     body = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="es-ES" xmlns="{FE.NS}" xmlns:m="{MAT}">'
             f'<metadata name="Title">{escape(title)}</metadata><metadata name="Application">PhootFlow</metadata>'
             f'<resources>{"".join(res)}</resources><build>{"".join(items)}</build></model>')
-    FE.pack_3mf(path, body)
+    FE.pack_3mf(path, body, files)
 
 
 def _read_3mf(path: str) -> list[tuple]:
-    """Lo escrito, leído otra vez."""
+    """Lo escrito, leído otra vez, como se le dio a `_write_3mf`."""
+    q, c = "{" + FE.NS + "}", "{" + MAT + "}"
+    out = []
     with zipfile.ZipFile(path) as z:
         root = ET.fromstring(z.read("3D/3dmodel.model"))
-    if root.get("unit") != "millimeter":
-        raise ExportError("El 3MF no está en milímetros")
-    q, c = "{" + FE.NS + "}", "{" + MAT + "}"
-    cols = {g.get("id"): np.array([[int(x.get("color")[i:i + 2], 16) for i in (1, 3, 5)] for x in g.iter(c + "color")], np.uint8) for g in root.iter(c + "colorgroup")}
-    out = []
+        if root.get("unit") != "millimeter":
+            raise ExportError("El 3MF no está en milímetros")
+        base = {g.get("id"): g[0].get("displaycolor")[:7] for g in root.iter(q + "basematerials")}
+        tex = {g.get("id"): z.read(g.get("path").lstrip("/")) for g in root.iter(c + "texture2d")}
+        grp = {g.get("id"): (tex[g.get("texid")], np.array([[float(x.get("u")), 1 - float(x.get("v"))] for x in g])) for g in root.iter(c + "texture2dgroup")}
     for o in root.iter(q + "object"):
         tri = list(o.iter(q + "triangle"))
         p = np.array([[float(v.get(k)) for k in "xyz"] for v in o.iter(q + "vertex")])
         t = np.array([[int(x.get(k)) for k in ("v1", "v2", "v3")] for x in tri], np.int64)
         at = np.array([[int(x.get(k)) for k in ("p1", "p2", "p3")] for x in tri])
-        out.append((o.get("name"), p, t, cols[o.get("pid")][at]))
+        on = np.array([x.get("pid") in grp for x in tri])
+        png, uv = next((grp[x.get("pid")] for x in tri if x.get("pid") in grp), (None, None))
+        uvc = np.zeros((len(t), 3, 2))
+        if png is not None:
+            uvc[on] = uv[at[on]]
+        out.append((o.get("name"), p, t, base[o.get("pid")], uvc, on, png))
     return out
+
+
+def _dress_3mf(model: Model, sc: dict) -> list[tuple]:
+    out = []
+    for n in sc["nodes"]:
+        p = get(model.doc, n["id"])
+        m, sides, png = dressed(model, p)
+        drawn = [side for side, on in sides if on]
+        on = np.zeros(len(m["tri"]), bool) if not drawn else np.ones(len(m["tri"]), bool) if drawn == [None] else m["side"] == drawn[0]
+        uvc = np.asarray(m["uvc"], float) if m.get("uvc") is not None else model.uv(p["id"])[m["tri"]]
+        out.append((n["name"], _up(m["pos"]).astype(np.float32), m["tri"], p["color"], np.clip(uvc, 0, 1), on, png))
+    return out
+
+
+def _dressed_same(a: tuple, b: tuple) -> bool:
+    return a[3] == b[3] and a[6] == b[6] and np.array_equal(a[5], b[5]) and (a[6] is None or np.allclose(a[4][a[5]], b[4][a[5]], atol=1e-6))
 
 
 # ------------------------------------------------------------------ todos
@@ -221,10 +234,8 @@ def export(model: Model, path: str, parts=None) -> dict:
     notes = []
     if len(want) > 1 and ext in (".stl", ".3mf"):
         notes.append(f"Son {len(want)} cuerpos sueltos que se meten unos en otros, no una sola piel.")
-    if ext == ".stl" and any(A.painted(model.mesh(n["id"])) for n in sc["nodes"]):
+    if ext == ".stl" and any(SK.seen(model, n["id"]) for n in sc["nodes"]):
         notes.append("El STL no lleva color: para llevarlo, GLB, OBJ o 3MF.")
-    if ext == ".3mf" and any(model.paint(n["id"])[0] for n in sc["nodes"]):
-        notes.append("En el 3MF el dibujo va con un color por punto: lo más fino que los triángulos se pierde.")
     cut = [name for name, p, t in want if len(M.self_cuts(p, t))]
     if cut:
         notes.append("Se atraviesan a sí mismas: " + ", ".join(f"«{c}»" for c in cut) + ". Suaviza esa zona antes de imprimirla.")
@@ -240,10 +251,10 @@ def export(model: Model, path: str, parts=None) -> dict:
                 back, skipped = MI.load_obj(out)
             elif ext == ".3mf":
                 want = [(name, _up(p), t) for name, p, t in want]
-                put = [(name, p.astype(np.float32), t, _corner_colors(model, n["id"])) for (name, p, t), n in zip(_whole_parts(model, sc), sc["nodes"])]
+                put = _dress_3mf(model, sc)
                 _write_3mf(out, model.doc["name"], put)
                 read = _read_3mf(out)
-                if not all(np.array_equal(a[3], b[3]) for a, b in zip(put, read)):
+                if not all(_dressed_same(a, b) for a, b in zip(put, read)):
                     raise ExportError("Los colores no se leen igual")
                 got, back, skipped = [r[:3] for r in read], None, []
             else:

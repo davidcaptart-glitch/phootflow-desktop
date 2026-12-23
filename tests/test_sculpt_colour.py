@@ -14,9 +14,8 @@ from sculpt import live as LV
 from sculpt import mesh as M
 from sculpt import remesh as RM
 from sculpt import scene as SC
+from sculpt import skin as SK
 from sculpt import store as ST
-
-RED = np.float32([1, 0, 0])
 
 
 def ball(r=20.0, n=40):
@@ -46,7 +45,22 @@ def paint(m, pid, at=(0, 0, 60), way=(0, 0, -1), sym=None, to=None, **kw):
 
 
 def colour(m, pid, at, way):
-    return B.colour_at(m, pid, B.Sculptor(m, pid).pick(at, way))
+    return SK.colour_at(m, pid, B.Sculptor(m, pid).pick(at, way))
+
+
+def fill(m, pid, color, at=(0, 0, 60), way=(0, 0, -1), sym=None):
+    s = B.Sculptor(m, pid)
+    return SK.fill(s, s.pick(at, way), color, symmetry=sym)
+
+
+def spread(m, pid, rgb):
+    """Toda la parte pintada con un color por punto (0..1)."""
+    k = SK.ensure(m, pid)
+    t = m.mesh(pid)["tri"]
+    f, at, b = k.of(np.arange(len(t)))
+    k.px.reshape(-1, 4)[at] = np.column_stack([np.round(np.einsum("ij,ijk->ik", b, rgb[t[f]]) * 255), np.full(len(f), 255)])
+    k.show(0, 0, k.w, k.h)
+    return k
 
 
 class Base(unittest.TestCase):
@@ -61,13 +75,13 @@ class TestPintar(Base):
         h, before = B.History(m), m.mesh(pid)["pos"].copy()
         step = paint(m, pid, to=(10, 0, 60))
         h.push(step)
-        self.assertEqual((step["kind"], step["name"]), ("color", "Pintar"))
+        self.assertEqual((step["kind"], step["name"]), ("color", "Pintar color"))
         np.testing.assert_array_equal(m.mesh(pid)["pos"], before)
         self.assertFalse(m.sculpted(m.mesh(pid)))
         self.sees(m, pid, (5, 0, 60), (0, 0, -1), "#FF0000")
         self.sees(m, pid, (0, 0, -60), (0, 0, 1), "#C8C8C8", msg="la espalda no se mancha")
-        self.assertEqual(h.undo(), "Pintar")
-        self.assertFalse(A.painted(m.mesh(pid)))
+        self.assertEqual(h.undo(), "Pintar color")
+        self.assertIsNone(SK.seen(m, pid))
         h.redo()
         self.sees(m, pid, (5, 0, 60), (0, 0, -1), "#FF0000")
 
@@ -83,63 +97,87 @@ class TestPintar(Base):
         for f in (0.1, 0.4, 1.0):
             m, pid = figure()
             paint(m, pid, strength=f)
-            got.append(float(m.mesh(pid)["col"][:, 3].max()))
-        self.assertTrue(got[0] < 0.05 < got[1] < 0.4 < 0.95 < got[2], got)
+            got.append(m.mesh(pid)["skin"].px[..., 3].max() / 255)
+        np.testing.assert_allclose(got, [0.1, 0.4, 1.0], atol=0.02)
 
     def test_la_mascara_protege(self):
         m, pid = figure()
         me = m.mesh(pid)
         me["mask"][me["pos"][:, 0] > 0] = 1
         paint(m, pid)
-        self.assertEqual(me["col"][me["mask"] == 1, 3].max(), 0)
-        self.assertGreater(me["col"][:, 3].max(), 0.9)
+        self.sees(m, pid, (3, 0, 60), (0, 0, -1), "#C8C8C8")
+        self.sees(m, pid, (-3, 0, 60), (0, 0, -1), "#FF0000")
 
-    def test_borrar_fundir_y_encima(self):
+    def test_borrar_devuelve_lo_de_debajo(self):
         m, pid = figure()
-        B.fill(m, pid, "#0000FF")
-        paint(m, pid)
-        self.sees(m, pid, (0, 0, 60), (0, 0, -1), "#FF0000")
-        edge = m.mesh(pid)["col"][:, 0].std()
-        for _ in range(4):
-            paint(m, pid, kind="blend", radius=14, to=(4, 0, 60))
-        self.assertLess(m.mesh(pid)["col"][:, 0].std(), edge)
-        self.assertAlmostEqual(float(m.mesh(pid)["col"][:, 3].min()), 1, places=5)
-        paint(m, pid, invert=True, to=(1, 0, 60))
+        paint(m, pid, to=(10, 0, 60))
+        step = paint(m, pid, invert=True)
+        self.assertEqual(step["name"], "Borrar lo pintado")
         self.sees(m, pid, (0, 0, 60), (0, 0, -1), "#C8C8C8")
+        self.sees(m, pid, (12, 0, 60), (0, 0, -1), "#FF0000")
+
+    def test_pasar_dos_veces_en_un_trazo_no_carga_mas(self):
+        m, pid = figure()
+        s = B.Sculptor(m, pid)
+        h = s.pick((0, 0, 60), (0, 0, -1))
+        st = s.stroke(B.Brush("paint", radius=6, strength=0.5, color="#FF0000"), h["point"], h["normal"])
+        for x in (8, 0, 8, 0):
+            h = s.pick((x, 0, 60), (0, 0, -1))
+            st.move(h["point"], h["normal"])
+        st.end()
+        self.sees(m, pid, (4, 0, 60), (0, 0, -1), "#E46464", 3)
+
+    def test_el_borde_es_mas_fino_que_los_triangulos(self):
+        """Lo que se ve de una pincelada de borde duro: un círculo limpio aunque los triángulos sean grandes."""
+        m, pid = figure()
+        paint(m, pid, radius=5, edge=0.01)
+        k, me = m.mesh(pid)["skin"], m.mesh(pid)
+        f, at, b = k.of(np.arange(len(me["tri"])))
+        x = np.einsum("ij,ijk->ik", b, me["pos"][me["tri"][f]])
+        front = x[:, 2] > 0
+        d, a = np.linalg.norm(x - B.Sculptor(m, pid).pick((0, 0, 60), (0, 0, -1))["point"], axis=1)[front], k.px.reshape(-1, 4)[at[front], 3]
+        e = me["pos"][me["tri"]]
+        side = float(np.linalg.norm(e[:, 0] - e[:, 1], axis=1).mean())
+        self.assertEqual(a[d < 5 - 0.2 * side].min(), 255)
+        self.assertEqual(a[d > 5].max(), 0)
 
     def test_rellenar_y_quitar_son_un_paso(self):
         m, pid = figure()
         h = B.History(m)
-        h.push(B.fill(m, pid, "#12AB34"))
-        self.assertIsNone(B.fill(m, pid, "#12AB34"))
+        h.push(fill(m, pid, "#12AB34"))
         self.sees(m, pid, (0, 0, -60), (0, 0, 1), "#12AB34")
-        h.push(B.unpaint(m, pid))
-        self.assertFalse(A.painted(m.mesh(pid)))
+        h.push(SK.clear(m, pid))
+        self.assertIsNone(SK.seen(m, pid))
+        self.assertIsNone(SK.clear(m, pid))
         h.undo()
         self.sees(m, pid, (0, 0, -60), (0, 0, 1), "#12AB34")
         with self.assertRaises(ValueError):
             B.Brush("paint", color="rojo")
 
+    def test_el_bote_no_pasa_a_otro_color(self):
+        m, pid = figure()
+        x = m.mesh(pid)["pos"][:, :1]
+        spread(m, pid, np.where(np.abs(x) < 6, [0.1, 0.1, 0.8], [0.9, 0.8, 0.1]))
+        fill(m, pid, "#FF0000", at=(12, 0, 60), sym=0.0)
+        for at, want in ((12, "#FF0000"), (-12, "#FF0000"), (0, "#1A1ACC")):
+            self.sees(m, pid, (at, 0, 60), (0, 0, -1), want)
+        self.assertEqual([c[1] + c[3] + c[5] for c in SK.palette(m)], ["F00", "11C"], "sin las mezclas del borde")
+
 
 class TestSeQuedaDondeEstaba(Base):
     """El color sigue en su sitio aunque cambie la malla."""
-
-    def _same(self, a, b, tol):
-        """Los mismos colores en los mismos sitios."""
-        f, w, _d = RM.Surface(a["pos"], a["tri"], 1.0).at(b["pos"])
-        want = D.mix(a["col"][a["tri"][f]], np.clip(w, 0, 1))
-        err = np.abs(want[:, 3] - b["col"][:, 3])
-        self.assertLess(float(err.mean()), tol)
 
     def test_mallas_nuevas(self):
         m, pid = figure()
         paint(m, pid, to=(8, 0, 60))
         a = m.mesh(pid)
-        for b, tol in ((RM.subdivide(a), 1e-3), (RM.reduce(a, len(a["tri"]) // 2), 0.03), (RM.remesh(a, 4000)[0], 0.03)):
-            self.assertEqual(b["col"].shape, (len(b["pos"]), 4))
-            self._same(a, b, tol)
-            red = b["col"][b["col"][:, 3] > 0.05, :3]
-            np.testing.assert_allclose(red, np.tile(RED, (len(red), 1)), atol=0.02, err_msg="lo no pintado no ensucia el borde")
+        for b in (RM.subdivide(a), RM.reduce(a, len(a["tri"]) // 2), RM.remesh(a, 4000)[0]):
+            m.set_mesh(pid, b)
+            for at, z, want in ((0, 60, "#FF0000"), (8, 60, "#FF0000"), (-12, 60, "#C8C8C8"), (0, -60, "#C8C8C8")):
+                self.sees(m, pid, (at, 0, z), (0, 0, -np.sign(z)), want)
+            px = b["skin"].px.reshape(-1, 4)
+            hot = px[px[:, 3] > 20]
+            self.assertLess(np.abs(hot[:, :3].astype(int) - [255, 0, 0]).max(), 14, "lo no pintado no ensucia el borde")
 
     def test_mover_cambiar_la_receta_y_quitar_lo_esculpido(self):
         doc = D.new_doc()
@@ -164,11 +202,11 @@ class TestSeQuedaDondeEstaba(Base):
             paint(m, pid)
             ST.save(cfg, m)
             n = ST.open(cfg, m.doc["id"])[0] if isinstance(ST.open(cfg, m.doc["id"]), tuple) else ST.open(cfg, m.doc["id"])
-            np.testing.assert_allclose(n.mesh(pid)["col"], m.mesh(pid)["col"], atol=1e-4)
+            np.testing.assert_array_equal(n.mesh(pid)["skin"].px, m.mesh(pid)["skin"].px)
             self.assertTrue(os.path.exists(path))
         data = ST.pack(m.mesh(pid))
-        self.assertIn("col", ST.unpack(data))
-        self.assertNotIn("col", ST.unpack(ST.pack(ball() | {"xy": None})))
+        self.assertIn("skin", ST.unpack(data))
+        self.assertNotIn("skin", ST.unpack(ST.pack(ball() | {"xy": None})))
 
 
 def _tex_at(prim, png, p, n):
@@ -188,8 +226,8 @@ class TestTextura(Base):
         m, pid = figure()
         me = m.mesh(pid)
         rgb = 0.5 + 0.5 * np.sin(me["pos"] / 5)
-        B.values(me, "color")[:] = np.column_stack([rgb, np.ones(len(rgb))])
-        png, uvc = A.baked(m, pid)
+        k = spread(m, pid, rgb)
+        png, uvc = k.png(), k.uvc
         im = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
         n = np.zeros(im.shape[0] * im.shape[1], int)
         for _f, at, bar in A.pixels(uvc * im.shape[1::-1], im.shape[1]):
@@ -198,7 +236,7 @@ class TestTextura(Base):
         q = (uvc.mean(axis=1) * im.shape[1::-1] - 0.5).astype(np.float32)
         got = np.concatenate([cv2.remap(im, x[None, :, 0], x[None, :, 1], cv2.INTER_LINEAR)[0, :, ::-1] for x in np.array_split(q, len(q) // 20_000 + 1)]) / 255
         self.assertLess(np.abs(got - rgb[me["tri"]].mean(axis=1)).mean(), 0.012)
-        self.assertIs(A.baked(m, pid)[0], png, "no se rehace si no cambia nada")
+        self.assertIs(k.png(), png, "no se rehace si no cambia nada")
 
     def test_trozos_que_se_tapan_van_aparte(self):
         """Un muelle visto de arriba pasa por encima de sí mismo."""
@@ -217,7 +255,7 @@ class TestTextura(Base):
         im[:, :32], im[:, 32:] = (0, 255, 0), (255, 0, 0)         # BGR: izquierda verde, derecha azul
         png = cv2.imencode(".png", im)[1].tobytes()
         m, pid = figure(png, lambda b: (b["pos"][b["tri"]][..., :2] * [1, -1] + 24) / 48)
-        self.assertIsNone(A.baked(m, pid))
+        self.assertIsNone(SK.seen(m, pid))
         paint(m, pid, at=(0, 12, 60), radius=5)
         pr, data = self._one(SC.scene(m))
         for at, want in (((0, 12, 16), (255, 0, 0)), ((-12, 0, 16), (0, 255, 0)), ((12, 0, 16), (0, 0, 255))):
@@ -233,9 +271,15 @@ class TestTextura(Base):
         b = live.scene(m)
         self.assertEqual(len(b["textures"]), 1)
         self._one(b)
+        tex, = b["textures"].values()
+        first = tex["data"]
         self.assertIs(live.scene(m)["meshes"].popitem()[1]["prims"][0], b["meshes"].popitem()[1]["prims"][0])
+        paint(m, pid, color="#00FF00")
+        self.assertIs(next(iter(live.scene(m)["textures"].values())), tex, "no se vuelve a subir entera")
+        self.assertNotEqual(tex["data"], first)
         s = B.Sculptor(m, pid)
-        self.assertTrue(live.moved(pid, s, s.moved(step["ids"].astype(np.int64))), "y se puede seguir esculpiendo")
+        self.assertEqual(step["kind"], "color")
+        self.assertTrue(live.moved(pid, s, s.moved(np.arange(5))), "y se puede seguir esculpiendo")
 
 
 class TestExportar(unittest.TestCase):
@@ -261,13 +305,14 @@ class TestExportar(unittest.TestCase):
             m.change(pid, name='Bola <"1"> & ñ')
             paint(m, pid, at=(0, 60, 0), way=(0, -1, 0))
             r = X.export(m, os.path.join(tmp, "a.3mf"))
-            (name, p, t, rgb), = X._read_3mf(r["files"][0])
-            self.assertEqual(name, 'Bola <"1"> & ñ')
+            (name, p, t, color, uvc, on, png), = X._read_3mf(r["files"][0])
+            self.assertEqual((name, color, on.all()), ('Bola <"1"> & ñ', "#3060C0", True))
             self.assertTrue(M.closed(t))
             self.assertGreater(M.volume(p, t), 0)
-            top = p[t].mean(axis=1)[:, 2].argmax()
-            np.testing.assert_allclose(rgb[top], np.tile([255, 0, 0], (3, 1)), atol=3)
-            np.testing.assert_array_equal(rgb[p[t].mean(axis=1)[:, 2].argmin()], np.tile([0x30, 0x60, 0xC0], (3, 1)))
+            im, z = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR), p[t].mean(axis=1)[:, 2]
+            for i, want in ((z.argmax(), (255, 0, 0)), (z.argmin(), (0x30, 0x60, 0xC0))):
+                x, y = uvc[i].mean(axis=0) * im.shape[1::-1]
+                np.testing.assert_allclose(im[int(y), int(x), ::-1], want, atol=3)
             self.assertTrue(any("no lleva color" in n for n in X.export(m, os.path.join(tmp, "a.stl"))["notes"]))
 
 
@@ -281,8 +326,8 @@ class TestDeFuera(Base):
         m, pid = figure()
         me = m.mesh(pid)
         rgb = np.where(me["pos"][:, :1] > 0, [0.9, 0.2, 0.1], [0.1, 0.3, 0.9])
-        B.values(me, "color")[:] = np.column_stack([rgb, np.ones(len(rgb))])
-        png, uvc = A.baked(m, pid)
+        k = spread(m, pid, rgb)
+        png, uvc = k.png(), k.uvc
         im, t = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR), me["tri"]
         keep = np.linalg.norm(me["pos"][t].mean(axis=1) - [0, 20, 0], axis=1) > (4 if holes else 0)
         t, uvc = t[keep], uvc[keep]

@@ -5,8 +5,8 @@ import numpy as np
 
 from render3d import scene as SC
 
-from . import atlas as A
 from . import mesh as M
+from . import skin as SK
 from .doc import Model
 
 ROUGHNESS = 0.6
@@ -20,18 +20,22 @@ def cut(m: dict, uv, side) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
     if m.get("uvc") is None:
         ids, inv = np.unique(t, return_inverse=True)
         return f, ids, inv.reshape(-1, 3), uv[ids]
-    c = m["uvc"][f].reshape(-1, 2)
+    c = np.asarray(m["uvc"][f], float).reshape(-1, 2)
     key = np.column_stack([t.reshape(-1), np.round(c * 65536).astype(np.int64)])
-    _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    if key.min() >= 0 and key[:, 1:].max() < 1 << 17 and len(m["pos"]) < 1 << 28:      # en un solo número: diez veces más rápido
+        key = key[:, 0] << 34 | key[:, 1] << 17 | key[:, 2]
+        _u, first, inv = np.unique(key, return_index=True, return_inverse=True)
+    else:
+        _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     return f, t.reshape(-1)[first], inv.reshape(-1, 3), c[first]
 
 
 def dressed(model: Model, p: dict) -> tuple[dict, list[tuple], bytes | None]:
     """Cómo se viste una parte: (malla con sus uv, [(cara o None, ¿con textura?)], PNG o None). Lo pintado manda; debajo, el dibujo."""
     m, (sha, _box) = model.mesh(p["id"]), model.paint(p["id"])
-    got = A.baked(model, p["id"])
-    if got:
-        return {**m, "uvc": got[1]}, [(None, True)], got[0]
+    skin = SK.seen(model, p["id"])
+    if skin is not None:
+        return {**m, "uvc": skin.uvc}, [(None, True)], skin.png()
     if sha is None:
         return m, [(None, False)], None
     whole = p["back_paint"] == "drawing" or not (m["side"] == 1).any()
