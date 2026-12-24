@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -20,9 +21,11 @@ app = QApplication.instance() or QApplication([])
 from forms import doc as D  # noqa: E402
 from forms import engine as FE  # noqa: E402
 from jewelry import checks as C  # noqa: E402
+from jewelry import cost_page as CP  # noqa: E402
 from jewelry import fixes as F  # noqa: E402
 from jewelry import make as MK  # noqa: E402
 from jewelry import pages as PG  # noqa: E402
+from jewelry import photos as P  # noqa: E402
 from jewelry import project as PJ  # noqa: E402
 from jewelry import quick as Q  # noqa: E402
 from jewelry import rings as R  # noqa: E402
@@ -204,7 +207,7 @@ class Window(unittest.TestCase):
             self.assertEqual(v.page(), "design")
             self.assertEqual(v.ring["stone"] is None, m["group"] == "band")
         self.assertEqual(len(v.projects()), 10)
-        self.assertEqual(v.frame.route.steps["photos"].locked, True)
+        self.assertFalse(any(getattr(s, "locked", False) for s in v.frame.route.steps.values()))
 
     def test_a_new_shop_is_empty_and_says_so(self):
         v = self.start(shop=False)
@@ -366,6 +369,123 @@ class Window(unittest.TestCase):
         v.delete()
         self.assertEqual(v.page(), "panel")
         self.assertIsNone(v.doc)
+
+    # ------------------------------------------------------------------ piedras, coste, fotos y entregar
+    def test_stones_only_what_can_be_set_and_your_own(self):
+        v = self.start()
+        v.frame.go("stones")
+        p = v.stones
+        self.assertEqual([k for k, b in p.shapes.by.items() if b.isEnabled()], ["brilliant"])
+        self.assertEqual(len(p.gems.by), 14)
+        p.gems.picked.emit("ruby")
+        self.assertEqual(v.ring["stone"]["gem"], "ruby")
+
+        def fill(d, w, up, down):
+            for k, x in zip(("w", "crown", "pavilion"), (w, up, down)):
+                d.edits[k].setText(x)
+            d.accept()
+            return d.got is not None
+        with mock.patch.object(v, "run_dialog", lambda d: fill(d, "6,4", "9", "2,7")):   # una altura imposible no entra
+            p.own()
+        self.assertFalse(v.doc["stone_own"])
+        with mock.patch.object(v, "run_dialog", lambda d: fill(d, "6,4 mm", "1,1", "2,7")):
+            p.own()
+        s = v.ring["stone"]
+        self.assertTrue(v.doc["stone_own"])
+        self.assertAlmostEqual(s["crown"] * s["w"], 1.1, 3)
+        p.forget()
+        self.assertFalse(v.doc["stone_own"])
+        self.assertEqual(v.ring["stone"]["w"], 6.4)
+        v.set_setting("none")
+        self.assertIn("no lleva piedra", p.many.text())
+
+    def test_cost_asks_what_is_missing_and_never_invents(self):
+        v = self.start()
+        v.frame.go("cost")
+        p = v.cost
+        self.assertEqual(p.metals(), list(CP.START))
+        cell = p.by["gold750y"].cells
+        self.assertEqual(cell["metal"].button.text(), "Falta el precio")
+        self.assertEqual(cell["total"].text(), "Incompleto")
+        asked = iter(["92", "6", "1.450", "35", "20", "18", "25"])
+        with mock.patch.object(v, "_text", lambda *_a: next(asked)):
+            p.ask("price", "gold750y")
+            p.ask("loss")
+            p.ask("stones")
+            for k in ("cast", "clean", "set", "polish"):
+                p.ask(k)
+        self.assertEqual(v.doc["stones_price"], 1450)
+        self.assertFalse(p.cost("gold750y").partial)
+        self.assertIn("€", p.by["gold750y"].cells["total"].text())
+        self.assertEqual(p.by["platinum950"].cells["total"].text(), "Incompleto")     # el precio de uno no vale para otro
+        p._toggle("silver925")
+        self.assertNotIn("silver925", p.metals())
+        p.by["platinum950"].clicked.emit()
+        self.assertEqual(v.ring["metal"], "platinum950")
+
+    def test_an_old_price_is_said_and_confirmed(self):
+        v = self.start()
+        SH.put(v.shop, "price", 92, "gold750y", date="2020-01-02")
+        v.frame.go("cost")
+        v.cost.show_money(True)
+        self.assertIn("días", self.texts(v.cost.side))
+        self.assertEqual(v.cost.when.text(), "02/01/2020")
+        v.cost.put("price", 92, "gold750y")
+        self.assertEqual(CP.age(SH.fact(v.shop, "price", "gold750y")["date"]), 0)
+        self.assertNotIn("días", self.texts(v.cost.side))
+
+    def test_photos_every_variant_and_the_sheet_takes_only_this_ring(self):
+        v = self.start()
+        v.frame.go("photos")
+        p, made = v.photos, []
+        self.assertEqual(len(p.variants()), 12)
+        p.gems = ["ruby"]
+        p.refresh()
+        self.assertEqual(len(p.cells), 4)
+
+        def shoot(tasks, each, _progress, done, _bad):
+            for i, t in enumerate(tasks):
+                made.append(t)
+                path = os.path.join(self.cfg, f"{i}.jpg")
+                im = QImage(200, 200, QImage.Format.Format_RGB32)
+                im.fill(0xffffff)
+                im.save(path)
+                P.keep(v.cfg, v.doc["id"], t["ring"], t["what"], path)
+                each(i, path)
+            done(None)
+        with mock.patch.object(v, "shoot", shoot), mock.patch.object(v, "ask_folder", lambda _t: self.cfg), mock.patch("export_visible.note_exports") as note:
+            p.make_all()
+        self.assertEqual({t["ring"]["metal"] for t in made}, {"gold750y", "gold750r", "gold750w", "silver925"})
+        self.assertTrue(all(t["ring"]["stone"]["gem"] == "ruby" for t in made))
+        self.assertEqual(note.call_args[0][2], "jewelry")
+        self.assertEqual(P.album(v.cfg, v.doc), {})                                    # ninguna es la del diamante
+        v.edit(lambda r: r["stone"].update(gem="ruby"), "x")
+        self.assertEqual(list(P.album(v.cfg, v.doc)), ["whole"])
+        v.edit(lambda r: r["band"].update(thick=2.0), "x")
+        self.assertEqual(P.album(v.cfg, v.doc), {})                                    # el anillo ha cambiado: esa foto ya no es
+
+    def test_deliver_says_why_not_and_writes_the_three(self):
+        v = self.start()
+        v.frame.go("deliver")
+        with mock.patch.object(v.deliver, "blocked", lambda: "Falta de tu taller: cuánto encoge."):
+            v.deliver.open_kind("print")
+            self.assertEqual(v.deliver.next(), ("", None))
+        v.deliver.open_kind("client")
+        v.deliver.price.setText("2190")
+        v.deliver.price.editingFinished.emit()
+        self.assertEqual(v.doc["price"], "2190 €")
+
+        def put(path, *_a):
+            with open(path, "wb") as f:
+                f.write(path.encode())
+            return path
+        with mock.patch.object(v, "ask_folder", lambda _t: self.cfg), mock.patch.object(MK.Job, "write_print", lambda _s, p: {"path": put(p)}), \
+                mock.patch("jewelry.sheet.workshop", put), mock.patch("jewelry.sheet.client", put), mock.patch.object(v.deliver, "blocked", lambda: ""):
+            v.deliver.save_all()
+            self.wait(lambda: len(v.doc["log"]) == 3)
+        self.assertEqual([x["kind"] for x in v.doc["log"]], ["print", "shop", "client"])
+        v.undo()
+        self.assertEqual(len(v.doc["log"]), 3)                                         # deshacer no borra lo entregado
 
 
 class Space(unittest.TestCase):

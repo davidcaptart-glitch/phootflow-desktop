@@ -91,14 +91,17 @@ class Stage(SceneViewer):
         self._spin.stop()
         super().hideEvent(e)
 
-    def picture(self, sc: dict, w: int, h: int, yaw: float = YAW, pitch: float = PITCH) -> QImage:
+    def picture(self, sc: dict, w: int, h: int, yaw: float = YAW, pitch: float = PITCH, cam=None, light: float = 0.0) -> QImage:
         """Una imagen de otra escena con este mismo pintor; nula si aún no hay tarjeta gráfica."""
         if not self.r.ok:
             return QImage()
-        cam = ViewCamera()
-        cam.yaw, cam.pitch = yaw, pitch
-        cam.fit(SC.bbox(sc), w / max(h, 1))
-        cam.dist *= 0.95
+        if cam is None:
+            cam = ViewCamera()
+            cam.yaw, cam.pitch = yaw, pitch
+            cam.fit(SC.bbox(sc), w / max(h, 1))
+            cam.dist *= 0.95
+        was = self.r.opts["exposure"]
+        self.r.opts["exposure"] = EXPOSURE + light
         self.makeCurrent()
         try:
             self.r.set_scene(sc)
@@ -106,6 +109,7 @@ class Stage(SceneViewer):
             return RG.render_to_image(lambda fbo: self.r.draw([(cam, (0, 0, w, h), None)], w, h, fbo), w, h)
         finally:
             self.doneCurrent()
+            self.r.opts["exposure"] = was
             self._dirty = self._sel_dirty = True
             self.update()
 

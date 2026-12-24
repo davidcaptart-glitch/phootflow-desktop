@@ -21,6 +21,7 @@ import uuid
 import flow_store as FS
 from workspaces.project_store import ProjectStore
 
+from . import metals as ME
 from . import rings as R
 from . import shop as SH
 
@@ -35,7 +36,8 @@ def new_id() -> str:
 def new(name: str = "", ring: dict | None = None) -> dict:
     now, r = time.time(), R.clean(START if ring is None else ring)
     return {"format": FORMAT, "version": VERSION, "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
-            "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "accepted": {}, "log": []}
+            "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "accepted": {}, "log": [],
+            "compare": [], "photo": "", "price": "", "stone_own": False}
 
 
 def normalize(d) -> dict:
@@ -54,6 +56,11 @@ def normalize(d) -> dict:
     out["stones_price"] = float(p) if type(p) in (int, float) and math.isfinite(p) and p >= 0 else None
     ok = out["accepted"]
     out["accepted"] = {str(k): float(v) for k, v in ok.items() if type(v) in (int, float) and math.isfinite(v)} if isinstance(ok, dict) else {}
+    for k in ("photo", "price"):
+        out[k] = str(out[k] or "")
+    out["stone_own"] = out["stone_own"] is True and out["ring"]["stone"] is not None
+    seen = [m["id"] for m in ME.all_metals()]
+    out["compare"] = [m for m in dict.fromkeys(out["compare"]) if m in seen] if isinstance(out["compare"], list) and all(isinstance(m, str) for m in out["compare"]) else []
     out["mark"], out["log"] = out["mark"] is True, [x for x in out["log"] if isinstance(x, dict)] if isinstance(out["log"], list) else []
     return out
 

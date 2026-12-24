@@ -32,20 +32,25 @@ class Cost:
 
     @property
     def partial(self) -> bool:
-        return bool(self.missing)
+        """¿Falta algo del dinero? El canal no cuenta: solo dice cuánto metal hay que poner."""
+        return any(x.low is None for x in self.lines)
 
 
-def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float, stones: float | None = None, plating: bool = False, mark: bool = False) -> Cost:
-    """`stones` = lo que cuestan las piedras en total, escrito por el usuario. `plating` y `mark`: si lleva baño y contraste."""
+def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, stones: float | None = None, plating: bool = False, mark: bool = False) -> Cost:
+    """`stones` = lo que cuestan las piedras en total, escrito por el usuario. `plating` y `mark`: si lleva baño y contraste.
+    Sin `cast_mm3` (el taller no ha dicho cómo funde) sale lo que se sabe y se dice que falta."""
     r = R.clean(ring)
     m, alloy = r["metal"], SH.get(shop, "density", r["metal"])
-    done, raw = ME.weight(finished_mm3, m, alloy), ME.weight(cast_mm3, m, alloy)
+    done = ME.weight(finished_mm3, m, alloy)
+    raw = ME.Weight(None, None, "") if cast_mm3 is None else ME.weight(cast_mm3, m, alloy)
     c = Cost(done, raw, None)
+    if cast_mm3 is None:
+        c.missing.append("Cuánto metal se va al pulir y cómo van las garras")
     sprue, loss, price = SH.get(shop, "sprue"), SH.get(shop, "loss"), SH.get(shop, "price", m)
     if raw.known and sprue is not None:
         c.melt = (raw.low * (1 + sprue / 100), raw.high * (1 + sprue / 100))
-    lost = [t for t, v in ((SH.METAL["density"][0], raw.low), (SH.METAL["price"][0], price), (SH.DATA["loss"][0], loss)) if v is None]
-    if lost:
+    lost = [t for t, v in ((SH.METAL["density"][0], done.low), (SH.METAL["price"][0], price), (SH.DATA["loss"][0], loss)) if v is None]
+    if lost or not raw.known:
         c.lines.append(Line("Metal", None, None))
         c.missing += lost
     else:                                                      # el bebedero se vuelve a fundir: solo cuenta lo que no vuelve
@@ -65,6 +70,15 @@ def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float, stones: f
         if v is None:
             c.missing.append(f"Tarifa: {t.lower()}")
     return c
+
+
+def share(c: Cost) -> list[tuple[str, float]]:
+    """En qué se va el dinero, en partes de 1: [("Piedra", …), ("Metal", …), ("Trabajo", …)]. Vacío si aún no hay nada con precio."""
+    mid = lambda x: 0.0 if x.low is None else (x.low + x.high) / 2  # noqa: E731
+    stone, metal = (sum(mid(x) for x in c.lines if x.what == k) for k in ("Piedras", "Metal"))
+    work = sum(mid(x) for x in c.lines if x.what not in ("Piedras", "Metal"))
+    whole = stone + metal + work
+    return [(t, v / whole) for t, v in (("Piedra", stone), ("Metal", metal), ("Trabajo", work)) if v] if whole else []
 
 
 def _date(f: dict) -> str:

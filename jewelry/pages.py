@@ -117,7 +117,7 @@ class GalleryPage(QWidget):
         s.addStretch(1)
         s.addWidget(self.b_go)
         lay.addWidget(right)
-        self.size, self.picks = 54.0, None
+        self.mm, self.picks = 54.0, None
         self.show_group("all")
 
     def show_group(self, k: str) -> None:
@@ -179,7 +179,7 @@ class GalleryPage(QWidget):
 
     def _size_text(self) -> None:
         sys = self.v.system
-        self.b_size.setText(f"Talla {SZ.label(self.size, sys)}  ·  {SZ.SYSTEMS[sys]}")
+        self.b_size.setText(f"Talla {SZ.label(self.mm, sys)}  ·  {SZ.SYSTEMS[sys]}")
 
     def _size_menu(self) -> None:
         self.m_size.clear()
@@ -189,12 +189,12 @@ class GalleryPage(QWidget):
         self.m_size.addAction("Escribirla…", self._write)
 
     def _write(self) -> None:
-        mm = self.v.ask_size(self.size)
+        mm = self.v.ask_size(self.mm)
         if mm:
             self._set_size(mm)
 
     def _set_size(self, mm: float) -> None:
-        self.size = mm
+        self.mm = mm
         self._size_text()
 
     def go(self) -> None:
@@ -202,7 +202,7 @@ class GalleryPage(QWidget):
             self.v.open_project(self.cur)
         elif self.cur:
             m = self.models[self.cur]
-            self.v.new_project(m["ring"], self.size)
+            self.v.new_project(m["ring"], self.mm)
 
     def refresh(self) -> None:
         if self.what == "mine":
@@ -288,12 +288,12 @@ class DesignPage(StagePage):
         self.bands = U.Picks(c, [(k, t.split(",")[0], "aro_" + k, t) for k, t in R.BANDS.items()], 3, height=66)
         self.bands.picked.connect(lambda k: v.edit(lambda r: r["band"].update(type=k), "Cambiar el aro"))
         s.addWidget(self.bands)
-        self.width = U.Dial(c, "Ancho", 1.0, 8.0, 0.1)
+        self.wide = U.Dial(c, "Ancho", 1.0, 8.0, 0.1)
         self.thick = U.Dial(c, "Grosor", 0.8, 3.5, 0.1)
-        for d, k, t in ((self.width, "width", "Ancho del aro"), (self.thick, "thick", "Grosor del aro")):
+        for d, k, t in ((self.wide, "width", "Ancho del aro"), (self.thick, "thick", "Grosor del aro")):
             d.moved.connect(lambda x, k=k: v.try_edit(lambda r: r["band"].update({k: x})))
             d.done.connect(lambda x, k=k, t=t: v.edit(lambda r: r["band"].update({k: x}), t, k))
-        s.addWidget(U.row(self.width, self.thick, spacing=14))
+        s.addWidget(U.row(self.wide, self.thick, spacing=14))
         s.addWidget(U.title("Engaste"))
         self.sets = U.Picks(c, [("prongs4", "4 garras", "engaste_prongs4"), ("prongs6", "6 garras", "engaste_prongs6"), ("bezel", "Chatón", "engaste_bezel"),
                                 ("none", "Sin piedra", "engaste_none")], 4, height=60, spacing=4)
@@ -422,7 +422,7 @@ class DesignPage(StagePage):
         self.b_size.setText(f"{SZ.label(r['size'], v.system)}   ·   {coma(r['size']):g} mm")
         self.b_size.setToolTip(SZ.SYSTEMS[v.system])
         self.bands.set(r["band"]["type"])
-        self.width.set(r["band"]["width"])
+        self.wide.set(r["band"]["width"])
         self.thick.set(r["band"]["thick"])
         st = r["setting"]
         self.sets.set(f"prongs{st['count']}" if st["type"] == "prongs" else st["type"])
@@ -700,7 +700,7 @@ class CheckPage(StagePage):
             return "", None
         can = sum(F.fix(v.ring, i, v.limits()) is not None for i in v.live_issues())
         if not can:
-            return "", None
+            return "Peso y coste", lambda: v.frame.go("cost")
         return f"Arreglar los {can}" if can > 1 else "Arreglarlo", lambda: v.replace(F.fix_all(v.ring, v.limits(), v.doc["accepted"]), "Arreglar los avisos")
 
     def _place(self, i: C.Issue) -> list[QWidget]:
@@ -798,7 +798,7 @@ class Fact:
         if t == (W.shown(self.x, f["value"]) if f else ""):
             return
         try:
-            self.p.put(self.x, None if not t else U.read(t) / self.x["scale"])
+            self.p.put(self.x, None if not t else (U.euros if self.x["key"] in SH.TARIFFS else U.read)(t) / self.x["scale"])
         except ValueError as e:
             self.p.v.toast("Escribe solo el número, por ejemplo 0,8" if "convert" in str(e) else str(e))
             self.refresh()

@@ -17,8 +17,10 @@ class Worker(QObject):
     failed = Signal(object)
     _end = Signal(object, object)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, last=None):
+        """`last` = lo que hay que soltar al parar, en el mismo hilo (el pintor de las fotos)."""
         super().__init__(parent)
+        self.last = last
         self._cv = threading.Condition()
         self._wait: list[dict] = []
         self._now: dict | None = None
@@ -79,7 +81,7 @@ class Worker(QObject):
                 while not self._wait and not self._off:
                     self._cv.wait()
                 if self._off:
-                    return
+                    break
                 job = self._now = self._wait.pop(0)
             self._say(job["text"])
             try:
@@ -94,3 +96,5 @@ class Worker(QObject):
                 self._post(job, then)
             if last:
                 self._say("")
+        if self.last:
+            self.last()

@@ -39,7 +39,7 @@ tr = SL.tr
 
 WHAT = {"studio": "la foto con su revelado", "edits": "la foto con sus capas", "graphics": "el diseño",
         "vector": "las mesas de trabajo", "fashion": "la prenda como se ve", "render": "la vista del visor",
-        "forms": "la vista del visor", "sculpt": "la vista del visor"}
+        "forms": "la vista del visor", "sculpt": "la vista del visor", "jewelry": "la ficha del cliente"}
 THREE_D = ("render", "forms", "sculpt")
 SPACE_PAGES = ("gallery", "delivery", "portal")   # «Compartir…» en un espacio: su página para compartir, por este orden
 
@@ -139,8 +139,16 @@ def _three_d(view, tmp):
     return name, src, [(out, f"{name}.png", src or out, "vista")]
 
 
+def _jewelry(view, tmp):
+    """Joyería: la ficha del cliente, sin costes ni avisos."""
+    if not getattr(view, "doc", None) or not view.solid_ok():
+        raise NotYet(tr("La joya aún se está calculando."))
+    name, src = view.doc["name"], view.current_path() or ""
+    return name, src, [(p, f"{name} {i + 1}.png", src or p, f"ficha-{i + 1}") for i, p in enumerate(view.deliver.client_images(tmp))]
+
+
 ADAPTERS = {"studio": _studio, "edits": _edits, "graphics": _graphics, "vector": _vector, "fashion": _fashion,
-            "render": _three_d, "forms": _three_d, "sculpt": _three_d}
+            "render": _three_d, "forms": _three_d, "sculpt": _three_d, "jewelry": _jewelry}
 
 
 def unsaved(view) -> bool:

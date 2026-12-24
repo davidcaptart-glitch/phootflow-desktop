@@ -1,5 +1,5 @@
-"""Registro de JOYERÍA como espacio en desarrollo (D-355, D-358), sin Qt. Sin alta comercial: su derecho está reservado."""
-from workspaces.registry import DEVELOPMENT, PLANNED, Workspace, register
+"""Registro de JOYERÍA como espacio en desarrollo (D-355, D-358, D-366, D-368), sin Qt. Sin alta comercial: su derecho está reservado."""
+from workspaces.registry import DEVELOPMENT, Workspace, register
 
 JEWELRY = register(Workspace(
     id="jewelry",
@@ -13,10 +13,11 @@ JEWELRY = register(Workspace(
     keywords="joya joyeria anillo solitario alianza compromiso oro plata platino diamante piedra engaste garras chaton talla fundir",
     file_ext=".pfjewel",
     description="Un anillo eligiendo dibujos: talla, aro, engaste, piedra y metal. Avisa de lo que tu taller no puede hacer y dónde, "
-                "y prepara las tres medidas: terminada, fundida y para imprimir en cera.",
+                "y prepara las tres medidas, lo que cuesta en cada metal, las fotos y las fichas del taller y del cliente.",
     category="jewelry",
     status=DEVELOPMENT,
     spec="docs/joyeria_studio_arquitectura.md",
     workflows=(("design", "Diseño del anillo", DEVELOPMENT), ("check", "Revisar con los límites de tu taller", DEVELOPMENT),
-               ("stones", "Piedras", PLANNED), ("cost", "Peso y coste", PLANNED), ("photos", "Fotos", PLANNED), ("deliver", "Entregar", PLANNED)),
+               ("stones", "Piedras", DEVELOPMENT), ("cost", "Peso y coste", DEVELOPMENT), ("photos", "Fotos y vuelta en vídeo", DEVELOPMENT),
+               ("deliver", "Entregar: cera y fichas", DEVELOPMENT)),
 ))

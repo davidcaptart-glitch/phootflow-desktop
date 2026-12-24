@@ -16,7 +16,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QToolButton, QVBoxLayout, QWidget
 
 import flow_history as FH
 import icons as I
@@ -38,6 +38,10 @@ from . import shop as SH
 from . import sizes as SZ
 from . import stage as S
 from . import versions as V
+from .cost_page import CostPage
+from .deliver_page import DeliverPage
+from .photos_page import PhotosPage
+from .stones_page import StonesPage
 from .worker import Worker
 
 TITLE = "Joyería"
@@ -61,7 +65,9 @@ class JewelryView(QWidget):
         self.done: OrderedDict[str, dict] = OrderedDict()      # {clave: {"state", "vol", "cast"}}
         self._part: dict = {}                                  # lo que ya se sabe del que se está calculando
         self._found: tuple = ("", [])
-        self.work = Worker(self)
+        self.work, self.photo = Worker(self), Worker(self, self._release)     # lo de la pieza, y las fotos aparte: tardan más
+        self._surface = self._off = None
+        self._pictured = ""
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.calc_timer = QTimer(self, singleShot=True, interval=450, timeout=self._compute)
         self.setAcceptDrops(True)
@@ -81,13 +87,24 @@ class JewelryView(QWidget):
         self.design.take()                                     # ya en la ventana: meterlo después la para un momento
         self.check = PG.CheckPage(self)
         fr.add_page("design", "Diseño", "pen", self.design)
-        fr.add_locked("stones", "Piedras")
+        self.stones, self.cost, self.photos, self.deliver = StonesPage(self), CostPage(self), PhotosPage(self), DeliverPage(self)
+        fr.add_page("stones", "Piedras", "eye", self.stones)
         fr.add_page("check", "Revisar", "search", self.check)
-        for k, t in (("cost", "Peso y coste"), ("photos", "Fotos"), ("deliver", "Entregar")):
-            fr.add_locked(k, t)
+        fr.add_page("cost", "Peso y coste", "layers", self.cost)
+        fr.add_page("photos", "Fotos", "image", self.photos)
+        fr.add_page("deliver", "Entregar", "export", self.deliver)
+        self.of = {"design": self.design, "stones": self.stones, "check": self.check, "cost": self.cost, "photos": self.photos, "deliver": self.deliver}
         self.props = fr.props("", 306)
         self.props.page_card("design", self.design.side)
         self.props.page_card("check", self.check.side)
+        self.props.page_card("stones", self.stones.side)
+        self.props.page_card("cost", self.cost.side)
+        self.props.page_card("photos", self.photos.side)
+        self.props.page_card("deliver", self.deliver.side)
+        for k in ("stones", "cost", "photos", "deliver"):
+            fr.sides_for(k, False, True)
+        for p in self.of.values():
+            fr._tint(p.side)
         fr.sides_for("panel", False, False)
         self.foot = QLabel()
         self.foot.setObjectName("muted")
@@ -260,6 +277,10 @@ class JewelryView(QWidget):
         except OSError as e:
             self.saved_lbl.setText("Sin guardar: " + claro(e))
             return
+        look = json.dumps([self.doc["id"], self.ring], sort_keys=True)
+        if look == self._pictured:                             # escribir el precio no cambia la foto del proyecto
+            return
+        self._pictured = look
         im = self.stage.picture(L.scene(Q.mesh(self.ring), self.ring), 400, 420)
         if not im.isNull():
             try:
@@ -273,6 +294,7 @@ class JewelryView(QWidget):
         self.stage.spin(False)
         self.save_now()
         self.work.stop()
+        self.photo.stop()
         if self._own and self.engine is not None:
             self.engine.close()
             self.engine = None
@@ -350,6 +372,7 @@ class JewelryView(QWidget):
         if doc is None:
             return
         other = doc["shop"] != self.doc["shop"]
+        doc["log"] = self.doc["log"]                           # lo que se entregó, se entregó
         self.doc = doc
         if other:
             self.shop = PJ.shop_of(self.cfg, doc)
@@ -620,6 +643,86 @@ class JewelryView(QWidget):
             self._part["vol"][which] = volume
             if self.page() == "design":
                 self.design.refresh_facts() if self.design.stage_showing() else self.design.refresh()
+            elif self.page() in ("cost", "deliver"):
+                self.of[self.page()].refresh()
+
+    def job(self) -> MK.Job:
+        """La joya ya calculada, para escribirla sin repetir nada."""
+        return MK.Job(self.engine, copy.deepcopy(self.doc), copy.deepcopy(self.shop)).take(self.result()["state"])
+
+    # ------------------------------------------------------------------ fotos
+    def _ready(self) -> None:
+        """Lo que el hilo de las fotos necesita de este para pintar."""
+        if self._surface is None:
+            from render3d import gl as RG
+            self._surface = RG.offscreen_surface()
+
+    def _painter(self):
+        """El pintor de las fotos, uno para todas; se crea y se suelta en su hilo."""
+        if self._off is None:
+            from render3d.pbr import SceneOffscreen
+            self._off = SceneOffscreen(self._surface)
+        if not self._off.ok:
+            raise ValueError("Esta tarjeta gráfica no puede hacer la foto")
+        return self._off
+
+    def _release(self) -> None:
+        if self._off is not None:
+            self._off.close()
+            self._off = None
+
+    def shoot(self, tasks: list, each, progress, done, bad) -> None:
+        """Hace esas fotos (`photos.task`) en su hilo: `each(i, ruta)`, `progress(0..1)`, `done(None)`, `bad(error)`."""
+        self._ready()
+        cfg, pid = self.cfg, self.doc["id"]
+
+        def run(stop):
+            import export_visible  # noqa: F401 — la primera vez tarda: mejor aquí que en la ventana
+
+            from . import photos as P
+            off = self._painter()
+            for i, t in enumerate(tasks):
+                path = P.make(off, t, stop, progress and (lambda f: self.photo.tell(stop, progress, f)))
+                if t["what"] != "turn":
+                    P.keep(cfg, pid, t["ring"], t["what"], path)
+                self.photo.tell(stop, each, i, path)
+        self.photo.go("shoot", run, done, "Haciendo fotos", bad)
+
+    def still(self, key: str, sc: dict, shot: dict, done) -> None:
+        """Una imagen acabada para enseñarla, sin guardarla."""
+        self._ready()
+
+        def run(stop):
+            from . import photos as P
+            return P.still(self._painter(), sc, shot, stop)
+        self.photo.go(key, run, lambda im: im is not None and done(im), "", lambda _e: None)
+
+    # ------------------------------------------------------------------ guardar fuera
+    def ask_folder(self, title: str) -> str:
+        import free_export_ui as FEU
+        if not FEU.ask(self, "jewelry"):
+            return ""
+        d = QFileDialog.getExistingDirectory(self, title, self.qs.value("jewelry/out", "") or "")
+        if d:
+            self.qs.setValue("jewelry/out", d)
+        return d
+
+    def save_path(self, name: str, ext: str) -> str:
+        import free_export_ui as FEU
+        if not FEU.ask(self, "jewelry"):
+            return ""
+        path, _f = QFileDialog.getSaveFileName(self, "Guardar", os.path.join(self.qs.value("jewelry/out", "") or "", name), f"{ext[1:].upper()} (*{ext})")
+        if path:
+            path = path if path.lower().endswith(ext) else path + ext
+            self.qs.setValue("jewelry/out", os.path.dirname(path))
+        return path
+
+    def given(self, paths: list, said: str) -> None:
+        """Lo que ha salido: se cuenta a LIBRARY y se dice."""
+        import export_visible as EV
+        EV.note_exports(paths, PJ.STORE.path_of(self.cfg, self.doc["id"]) if self.doc else None, "jewelry")
+        if said:
+            self.toast(said)
 
     # ------------------------------------------------------------------ dibujar
     def parts(self, which: str, ring: dict | None = None) -> tuple[dict, dict | None]:
@@ -688,6 +791,8 @@ class JewelryView(QWidget):
         if key != "panel" and self.doc is None:
             self.frame.go("panel")
             return
+        if key != "cost":
+            self.cost.setCurrentIndex(0)
         if key != "check":
             self.stage.marks = []
             self.check.at = ""
@@ -700,7 +805,7 @@ class JewelryView(QWidget):
 
     def refresh(self) -> None:
         d, on = self.doc, self.doc is not None
-        for k in ("design", "check"):
+        for k in self.of:
             self.frame.set_enabled(k, on)
         if not self.name.hasFocus():
             self.name.setText(d["name"] if on else "")
@@ -713,9 +818,23 @@ class JewelryView(QWidget):
             self.gallery.refresh()
         elif on:
             self.frame.set_done("check", not any(i.level != C.MISSING for i in self.live_issues()) and self.solid_ok())
-            {"design": self.design, "check": self.check}[page].refresh()
+            self.of[page].refresh()
         if on:
-            self.props.set_next(*(("Revisar", lambda: self.frame.go("check")) if page == "design" else self.check.next() if page == "check" else ("", None)))
+            self.next_step()
+
+    def next_step(self) -> None:
+        """El botón fijo de abajo a la derecha: ir al paso siguiente, o lo que se hace en ese paso."""
+        page, own = self.page(), {"check": self.check, "photos": self.photos, "deliver": self.deliver}
+        if page in own:
+            text, fn = own[page].next()
+        else:
+            to = {"design": "stones" if self.ring["stone"] else "check", "stones": "check", "cost": "photos"}.get(page)
+            text, fn = ({"stones": "Piedras", "check": "Revisar", "photos": "Fotos"}[to], lambda: self.frame.go(to)) if to else ("", None)
+        self.props.set_quiet(text == "Cancelar")
+        self.props.set_next(text, fn)
+        if page in ("photos", "deliver"):                      # ahí no es un paso: es lo que se hace
+            self.props.next_lab.hide()
+            self.props.b_next.setText(text)
 
     # ------------------------------------------------------------------ a otros módulos
     def to_forms(self) -> None:

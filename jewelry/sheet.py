@@ -118,8 +118,30 @@ def _views(g: _Page, job: MK.Job) -> None:
     g.y += 6
 
 
-def _start(path: str, title: str, sub: str) -> _Page:
-    g = _Page(path, title)
+class _Shown(_Page):
+    """Lo mismo en imágenes, para verlo antes de guardarlo: `pages`."""
+
+    def __init__(self, title: str, px: float = 7.0):
+        self.px, self.pages, self.w, self.p = px, [], self, QPainter()
+        self.title, self.n, self.y = title, 1, M
+        self.newPage()
+
+    def newPage(self) -> None:
+        if self.p.isActive():
+            self.p.end()
+        im = QImage(round(W * self.px), round(H * self.px), QImage.Format.Format_RGB32)
+        im.fill(QColor("#FFFFFF"))
+        self.pages.append(im)
+        self.p.begin(im)
+        self.p.scale(self.px, self.px)
+        self.p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+
+    def setCreator(self, _t) -> None:
+        pass
+
+
+def _start(path: str | None, title: str, sub: str) -> _Page:
+    g = _Page(path, title) if path else _Shown(title)
     g.w.setCreator("PhootFlow")
     g.font(6.5, True)
     g.text(M, g.y, W - 2 * M, 10, title)
@@ -168,8 +190,12 @@ def _picture(g: _Page, picture: QImage | None, tall: float) -> None:
     g.y += h + 3
 
 
-def _save(path: str, fill) -> str:
-    """Escribe aparte y lo pone de golpe en un nombre libre: nunca pisa ni deja uno a medias."""
+def _save(path: str | None, fill):
+    """Escribe aparte y lo pone de golpe en un nombre libre: nunca pisa ni deja uno a medias. Sin `path`, devuelve las páginas en imágenes."""
+    if path is None:
+        g = fill(None)
+        g.end()
+        return g.pages
     path = MK.free(path)
     tmp = path + ".part"
     g = None
@@ -185,8 +211,8 @@ def _save(path: str, fill) -> str:
     return path
 
 
-def workshop(path: str, job: MK.Job, picture: QImage | None = None) -> str:
-    """La ficha del taller. Sale aunque falten datos: dice cuáles."""
+def workshop(path: str | None, job: MK.Job, picture: QImage | None = None) -> str:
+    """La ficha del taller. Sale aunque falten datos: dice cuáles. Sin `path`, sus páginas en imágenes."""
     d, r, shop = job.doc, job.ring, job.shop
     m, issues, lost = ME.get(r["metal"]), job.issues(), V.missing(r, shop)
     cost = None if lost or any(i.level == C.STOP for i in issues) else job.cost()
@@ -241,7 +267,7 @@ def workshop(path: str, job: MK.Job, picture: QImage | None = None) -> str:
     return _save(path, fill)
 
 
-def client(path: str, job: MK.Job, picture: QImage | None = None, price: str = "") -> str:
+def client(path: str | None, job: MK.Job, picture: QImage | None = None, price: str = "") -> str:
     """La ficha del cliente: lo que se lleva, en llano. `price` lo escribe el usuario; sin él, no se habla de precio."""
     d, r = job.doc, job.ring
     if any(i.level == C.STOP for i in C.ring(r)):

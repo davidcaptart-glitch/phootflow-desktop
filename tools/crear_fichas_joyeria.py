@@ -50,7 +50,8 @@ def shoot(off, name: str, sc: dict, size, yaw=28.0, pitch=22.0, near: float = 1.
 
 
 def main() -> int:
-    app = QApplication([])  # noqa: F841
+    app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
     os.makedirs(OUT, exist_ok=True)
     off = pbr.SceneOffscreen()
     if not off.ok:
@@ -78,6 +79,12 @@ def main() -> int:
         sc["env"], sc["lights"] = one["env"], []
         SC.add_object(sc, [SC.prim(L.up(pos), tri, L.up(nrm), None, SC.add_material(sc, L.gem({"w": 6.5, "gem": g["id"]})))], "Piedra")
         shoot(off, "gema_" + g["id"], sc, (240, 160), yaw=20.0, pitch=34.0, near=0.7)
+    for cut in ST.CUTS:                                        # las formas, vistas por arriba
+        s, sc = {"w": 6.5 if cut in ("brilliant", "cabochon") else 5.2, "cut": cut, "gem": "garnet" if cut == "cabochon" else "diamond"}, SC.new_scene()
+        pos, tri, nrm = ST.mesh(s)
+        sc["env"], sc["lights"] = L.scene(Q.mesh(R.clean(BASE)), BASE)["env"], []
+        SC.add_object(sc, [SC.prim(L.up(pos), tri, L.up(nrm), None, SC.add_material(sc, L.gem(s)))], "Piedra")
+        shoot(off, "forma_" + cut, sc, (300, 200), yaw=0.0, pitch=78.0, near=0.8)
     for m in ("gold750y", "gold750r", "gold750w", "silver925", "platinum950"):
         ring("metal_" + m, {**BASE, "metal": m}, size=(160, 200), near=0.88)
     with open(os.path.join(HERE, "assets", "jewelry", "modelos.json"), encoding="utf-8") as f:

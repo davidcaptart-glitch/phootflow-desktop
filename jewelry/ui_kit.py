@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
@@ -35,6 +36,12 @@ def read(text: str) -> float:
     return float(t.replace(",", "."))
 
 
+def euros(text: str) -> float:
+    """Como `read`, para dinero: «1.450» son mil cuatrocientos cincuenta."""
+    t = text.replace("€", "").replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
+    return read(t.replace(".", "") if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", t) else t)
+
+
 def grams(w, n: int = 1) -> str:
     if not w.known:
         return "—"
@@ -44,7 +51,7 @@ def grams(w, n: int = 1) -> str:
 
 def money(a: float, b: float | None = None) -> str:
     n = 2 if a < 10 else 0
-    a, b = num(a, n), num(a if b is None else b, n)
+    a, b = (num(x, n).replace(" ", ".") for x in (a, a if b is None else b))
     return f"{a} €" if a == b else f"{a}–{b} €"
 
 
