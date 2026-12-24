@@ -264,6 +264,7 @@ def clean_character(c: dict | None) -> dict:
     ps = c.get("pose")
     return {"id": str(c.get("id") or "")[:48], "name": str(c.get("name") or "Personaje")[:80],
             "group": str(c.get("group") or "")[:40], "style": c.get("style") if c.get("style") in G.STYLES else G.DEFAULT_STYLE,
+            "age": c["age"] if c.get("age") in ("adulto", "nino") else "nino" if c.get("id") == "nina" else "adulto",
             "body": clean_body(c.get("body")), "pose": pose_by(ps) if isinstance(ps, str) or not ps else clean_pose(ps),
             "face": F.clean(c.get("face") or {"mood": c.get("mood")}), "hands": M.clean(c.get("hands")),
             "look": G.clean_look(c.get("look")), "back": clean_back(c.get("back"))}

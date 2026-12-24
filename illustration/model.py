@@ -4,6 +4,7 @@
      "character": {anatomy.clean_character} | None,      # None = hoja en blanco
      "figure": bool,                                     # False = solo la guía, para calcar
      "guide": {"visible", "opacity"},
+     "model": {illustration.tracing.clean} | None,       # el modelo 3D para calcar debajo; nunca sale al guardar
      "sheet": {illustration.sheet.clean},
      "exports": [{"path", "format", "when"}]}
 
@@ -64,9 +65,67 @@ def normalize(doc: dict) -> dict:
     d["figure"] = bool(d.get("figure", True))
     g = d.get("guide") if isinstance(d.get("guide"), dict) else {}
     d["guide"] = {"visible": bool(g.get("visible", True)), "opacity": min(1.0, max(.05, _num(g.get("opacity"), .35)))}
+    d["model"] = _model(d.get("model"))
     d["sheet"] = SH.clean(d.get("sheet"))
     d["exports"] = [x for x in d.get("exports") or [] if isinstance(x, dict) and x.get("path")]
     return d
+
+
+def _model(m) -> dict | None:
+    if not isinstance(m, dict):
+        return None
+    from illustration import tracing as TR
+    return TR.clean(m)
+
+
+# ---------------------------------------------------------------- el modelo 3D para calcar
+def model_sig(m: dict) -> str:
+    """Huella de lo que se ve del modelo (no de cuánto se ve)."""
+    s = json.dumps({k: v for k, v in m.items() if k not in ("on", "opacity", "from")}, sort_keys=True)
+    return hashlib.sha256(s.encode()).hexdigest()[:20]
+
+
+def model_opacity(m: dict) -> float:
+    return 1.0 if m["look"] == "entero" else m["opacity"]
+
+
+def model_stale(doc: dict, project_dir: str) -> bool:
+    """¿Hay que volver a pintar el modelo del dibujo?"""
+    m = doc["model"]
+    if not m or not has_drawing(project_dir):
+        return bool(m)
+    g = SC.layer_of(load_drawing(project_dir), SC.MODEL)
+    if g is None or g.get("ilu_sig") != model_sig(m):
+        return True
+    p = g["children"][0]["href"]
+    return not os.path.isfile(p) or os.path.normcase(os.path.dirname(os.path.abspath(p))) != os.path.normcase(os.path.abspath(os.path.join(project_dir, DRAWING_DIR)))
+
+
+def sync_model(doc: dict, project_dir: str, image=None) -> None:
+    """Pone, cambia o quita la capa del modelo. `image` = el papel entero (QImage), solo si hay que pintarlo otra vez. Nada de lo dibujado se toca."""
+    import vector_model as VM
+    vd, m = load_drawing(project_dir), doc["model"]
+    g = SC.layer_of(vd, SC.MODEL)
+    if m is None:
+        if g is None:
+            return
+        SC.put_model(vd, "", "", 0)
+    elif image is None:
+        if g is None or (bool(g["visible"]), round(float(g["opacity"]), 3)) == (m["on"], round(model_opacity(m), 3)):
+            return
+        g.update(visible=m["on"], opacity=model_opacity(m))
+    else:
+        d, sig = os.path.join(project_dir, DRAWING_DIR), model_sig(m)
+        p = os.path.join(d, f"modelo-{sig}.png")                   # otro nombre: el lienzo no enseña el de antes
+        if not image.save(p + ".part", "PNG"):
+            raise OSError("No se ha podido guardar el modelo.")
+        os.replace(p + ".part", p)
+        SC.put_model(vd, p, sig, model_opacity(m), m["on"])
+    VM.save(vd, drawing_path(project_dir))
+    keep = os.path.basename(SC.layer_of(vd, SC.MODEL)["children"][0]["href"]) if m else ""
+    for f in os.listdir(os.path.join(project_dir, DRAWING_DIR)):   # los modelos de antes: los hace el programa y se vuelven a hacer
+        if re.fullmatch(r"modelo-[0-9a-f]{20}\.png", f) and f != keep:
+            os.remove(os.path.join(project_dir, DRAWING_DIR, f))
 
 
 # ---------------------------------------------------------------- el dibujo
@@ -126,11 +185,28 @@ def sync(doc: dict, project_dir: str) -> dict:
 
 
 def read_back(doc: dict, project_dir: str) -> bool:
-    """La guía, tal como la persona la ha dejado en el lienzo (vista u oculta, y cuánto). True si ha cambiado."""
-    if not has_drawing(project_dir) or not doc["character"]:
+    """La guía y el modelo 3D, tal como la persona los ha dejado en el lienzo (vistos u ocultos, y cuánto). True si han cambiado."""
+    if not has_drawing(project_dir) or not (doc["character"] or doc["model"]):
         return False
     import vector_model as VM
     vd = load_drawing(project_dir)
+    return _model_back(doc, vd) | (bool(doc["character"]) and _guide_back(doc, vd, project_dir, VM))
+
+
+def _model_back(doc: dict, vd: dict) -> bool:
+    m, g = doc["model"], SC.layer_of(vd, SC.MODEL)
+    if not m:
+        return False
+    new = {"on": False} if g is None else {"on": bool(g["visible"])}
+    if g is not None and abs(float(g["opacity"]) - model_opacity(m)) > .002:
+        new.update(opacity=min(1.0, max(.05, float(g["opacity"]))), look="calcar" if m["look"] == "entero" else m["look"])
+    if all(m[k] == v for k, v in new.items()):
+        return False
+    m.update(new)
+    return True
+
+
+def _guide_back(doc: dict, vd: dict, project_dir: str, VM) -> bool:
     g = SC.layer_of(vd, GD.ROLE)
     new = {"visible": bool(g["visible"]), "opacity": min(1.0, max(.05, float(g["opacity"])))} if g is not None else \
         dict(doc["guide"], visible=False)

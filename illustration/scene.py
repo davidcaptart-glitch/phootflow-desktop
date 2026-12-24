@@ -20,12 +20,13 @@ from illustration.ink import box
 
 ROLE = "ilu_figure"
 BACK = "ilu_back"
+MODEL = "ilu_model"
 SIDE = 2400.0                 # el papel, cuadrado, en px
 HEIGHT = 1650.0               # el personaje, sin sombrero
 FLOOR = 2230.0
 PAPER = "#F6F3EB"
 LAYERS = ("Boceto", "Color", "Sombras", "Tinta")
-HELP = (ROLE, GD.ROLE, BACK, "ilu_model")          # lo que hace el programa; lo demás es de la persona
+HELP = (ROLE, GD.ROLE, BACK, MODEL)          # lo que hace el programa; lo demás es de la persona
 KEPT = "Personaje retocado a mano"
 
 
@@ -140,6 +141,19 @@ def update(vd: dict, char: dict, figure: bool = True, guide: bool = True, opacit
         kids.insert(_index(vd, ROLE) + 1, g)
     _seal(vd)
     return {"kept": kept}
+
+
+def put_model(vd: dict, href: str, sig: str, opacity: float, visible: bool = True) -> None:
+    """El modelo 3D, en su capa con candado debajo de lo que se dibuja. Con `href` vacío, se quita."""
+    kids, i = vd["root"]["children"], _index(vd, MODEL)
+    old = kids.pop(i) if i >= 0 else None
+    if not href:
+        return
+    lay = VM.group([VM.image(href, 0, 0, SIDE, SIDE, "Modelo")], "Modelo 3D", layer=True)
+    lay.update(pf_role=MODEL, locked=True, opacity=opacity, visible=visible, ilu_sig=sig)
+    if old is not None:
+        lay["id"] = old["id"]
+    kids.insert(i if i >= 0 else max(_index(vd, r) for r in (BACK, ROLE, GD.ROLE)) + 1, lay)
 
 
 def painted(vd: dict) -> list[str]:
