@@ -12,11 +12,25 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 
 from ai_system.providers import Price, Usage
 
 DEFAULTS = {"per_task": 0.0, "per_month": 0.0}
+REPLACE_TRIES = 40            # Windows no deja sustituir un archivo que otro está leyendo: se reintenta un momento
+
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock(path: str) -> threading.RLock:
+    """Un candado por archivo para todo el proceso: dos encargos (el comparador) y la ventana leen y apuntan el gasto a
+    la vez. Sin él, uno pisaba lo que había sumado el otro (el tope contaba de menos) y, en Windows, sustituir el archivo
+    mientras otro hilo lo leía daba «Acceso denegado» y paraba el encargo."""
+    k = os.path.normcase(os.path.abspath(path))
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(k, threading.RLock())
 
 
 def month_key(t: float | None = None) -> str:
@@ -40,22 +54,36 @@ class Budget:
     def __init__(self, cfg_dir: str, clock=time.time):
         self.path = os.path.join(cfg_dir, "ia", "gasto.json")
         self.clock = clock
+        self.lock = _lock(self.path)
 
     # ------------------------------------------------------------------ archivo
     def _load(self) -> dict:
-        try:
-            with open(self.path, encoding="utf-8") as f:
-                d = json.load(f)
-            return d if isinstance(d, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        with self.lock:
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    d = json.load(f)
+                return d if isinstance(d, dict) else {}
+            except (OSError, ValueError):
+                return {}
 
     def _save(self, d: dict) -> None:
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+        with self.lock:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+            for i in range(REPLACE_TRIES):          # otro proceso (o el antivirus) puede tenerlo abierto un instante
+                try:
+                    os.replace(tmp, self.path)
+                    return
+                except PermissionError:
+                    if i == REPLACE_TRIES - 1:
+                        try:
+                            os.remove(tmp)
+                        except OSError:
+                            pass
+                        raise
+                    time.sleep(0.025)
 
     # ------------------------------------------------------------------ topes
     def limits(self) -> dict:
@@ -69,10 +97,11 @@ class Budget:
         return out
 
     def set_limits(self, per_task: float, per_month: float) -> None:
-        d = self._load()
-        d["per_task"] = max(0.0, float(per_task))
-        d["per_month"] = max(0.0, float(per_month))
-        self._save(d)
+        with self.lock:
+            d = self._load()
+            d["per_task"] = max(0.0, float(per_task))
+            d["per_month"] = max(0.0, float(per_month))
+            self._save(d)
 
     def configured(self) -> bool:
         lim = self.limits()
@@ -84,14 +113,17 @@ class Budget:
 
     def record(self, cost: float) -> float:
         """Suma lo gastado de verdad este mes; devuelve el total del mes."""
-        d = self._load()
-        months = d.setdefault("months", {})
-        k = month_key(self.clock())
-        months[k] = round(float(months.get(k, 0.0)) + max(0.0, cost), 6)
-        for old in sorted(months)[:-13]:                 # un año de historia como mucho
-            months.pop(old, None)
-        self._save(d)
-        return months[k]
+        with self.lock:                                 # leer, sumar y guardar de una vez
+            d = self._load()
+            months = d.setdefault("months", {})
+            if not isinstance(months, dict):
+                months = d["months"] = {}
+            k = month_key(self.clock())
+            months[k] = round(float(months.get(k, 0.0)) + max(0.0, cost), 6)
+            for old in sorted(months)[:-13]:             # un año de historia como mucho
+                months.pop(old, None)
+            self._save(d)
+            return months[k]
 
     def allow(self, task_spent: float, est: float) -> tuple[bool, str]:
         """¿Cabe una llamada que puede costar `est` en el encargo (que ya lleva `task_spent`) y en el mes?"""

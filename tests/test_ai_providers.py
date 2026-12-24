@@ -182,6 +182,42 @@ class KeysAndBudget(unittest.TestCase):
         cost = price.cost(PV.Usage(1000, 100, 600, 0))
         self.assertAlmostEqual(cost, (4000 + 2000 + 3000) / 1e6)
 
+    def test_budget_two_orders_at_once(self):
+        """Dos encargos (el comparador) apuntan gasto mientras la ventana lo lee: no se pierde ninguna suma y nadie se
+        para por «Acceso denegado» (Windows no deja sustituir un archivo que otro hilo está leyendo)."""
+        import threading
+        b = BU.Budget(self.cfg)
+        b.set_limits(1.0, 100.0)
+        errors, stop = [], threading.Event()
+
+        def write():
+            try:
+                for _ in range(60):
+                    BU.Budget(self.cfg).record(0.01)
+            except Exception as e:      # noqa: BLE001
+                errors.append(e)
+
+        def read():
+            while not stop.is_set():
+                try:
+                    with open(b.path, encoding="utf-8") as f:   # como otro proceso que lo lee sin el candado
+                        f.read()
+                    BU.Budget(self.cfg).spent_month()
+                except OSError:
+                    pass
+        readers = [threading.Thread(target=read) for _ in range(2)]
+        writers = [threading.Thread(target=write) for _ in range(3)]
+        for t in readers + writers:
+            t.start()
+        for t in writers:
+            t.join()
+        stop.set()
+        for t in readers:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertAlmostEqual(b.spent_month(), 1.8, places=6)
+        self.assertEqual([n for n in os.listdir(os.path.dirname(b.path)) if n.endswith(".tmp")], [])
+
     def test_haiku_long_price(self):
         p = AA.Anthropic(lambda: KEY)
         self.assertEqual(p.price_for("claude-haiku-5-5", 150_000).input, 0.50)
