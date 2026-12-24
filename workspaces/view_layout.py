@@ -508,6 +508,7 @@ class Sides(QObject):
         self.left: _Side | None = None
         self.right: _Side | None = None
         self.rules: dict[str, tuple[bool, bool]] = {}
+        frame.pages.setMinimumSize(320, 240)    # una página grande no agranda la ventana por estar ahí sin verse
         frame.installEventFilter(self)
 
     def add(self, panel: QWidget, title: str, left: bool) -> None:

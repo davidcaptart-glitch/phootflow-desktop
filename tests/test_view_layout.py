@@ -138,6 +138,15 @@ class PropsTest(unittest.TestCase):
         self.assertFalse(a.isVisible() or b.isVisible())
         f.close()
 
+    def test_una_pagina_grande_no_agranda_la_ventana(self):
+        f = frame()
+        big = QWidget()
+        big.setMinimumSize(1900, 1200)
+        f.add_page("big", "Grande", "image", big)
+        self.assertLess(f.minimumSizeHint().width(), 1291)
+        self.assertLess(f.minimumSizeHint().height(), 600)
+        f.close()
+
     def test_una_sola_accion_principal(self):
         f = frame()
         f.page("job").primary("Nuevo")

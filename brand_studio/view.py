@@ -22,8 +22,8 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QRect, QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QIcon, QImageReader, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFontComboBox,
                                QFormLayout, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
@@ -35,6 +35,7 @@ import icons as I
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+import workspaces.view_layout as VL
 from brand_core import applications as BA
 from brand_core import check as CK
 from brand_core import family as BF
@@ -102,7 +103,6 @@ def _swatch(c: str, w: int = 28, h: int = 28) -> QIcon:
 
 
 def _strip(colors: list[str], w: int = 260, h: int = 26) -> QPixmap:
-    from PySide6.QtGui import QPainter
     pm = QPixmap(w, h)
     pm.fill(Qt.transparent)
     if colors:
@@ -122,6 +122,42 @@ def _page(title: str, intro: str = "") -> tuple[VK.Page, QVBoxLayout]:
     """Página del kit común (h1 + línea muted) con su contenido en una tarjeta."""
     page = VK.Page(title, intro)
     return page, page.card().lay
+
+
+class LogoStage(QWidget):
+    """El logotipo elegido, en grande y sobre el fondo para el que está hecho."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(320, 220)
+        self.pic: QPixmap | None = None
+        self.bg = QColor("#FFFFFF")
+        self.note = ""
+
+    def show_logo(self, path: str, bg: str, note: str = "") -> None:
+        self.pic, self.bg, self.note = None, QColor(bg[:7]), note
+        if path:
+            r = QImageReader(path)
+            r.setAutoTransform(True)
+            if r.size().isValid() and max(r.size().width(), r.size().height()) > 1600:
+                r.setScaledSize(r.size().scaled(1600, 1600, Qt.KeepAspectRatio))
+            pm = QPixmap.fromImage(r.read())
+            self.pic = None if pm.isNull() else pm
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if self.pic is None:
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(self.rect().adjusted(20, 0, -20, 0), Qt.AlignCenter | Qt.TextWordWrap, self.note)
+            return
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.bg)
+        p.drawRoundedRect(self.rect(), 10, 10)
+        size = self.pic.size().scaled(self.width() * 7 // 10, self.height() * 7 // 10, Qt.KeepAspectRatio)
+        p.drawPixmap(QRect((self.width() - size.width()) // 2, (self.height() - size.height()) // 2,
+                           size.width(), size.height()), self.pic)
 
 
 class DesignerPage(VK.BorrowBand):
@@ -183,6 +219,20 @@ class BrandStudioView(QWidget):
         self.frame = VK.WorkspaceFrame("brand")
         v.addWidget(self.frame)
         self.nav, self.pages = self.frame.nav, self.frame.pages
+        # barra izquierda + tira y propiedades: docs/estilo_comun.md §6
+        self.strip = self.frame.strip("Logotipos", add=lambda: self.add_logo_files(),
+                                      add_tip="Añadir archivo… (.pfvector, SVG, PNG…, por referencia)",
+                                      empty="Aún no hay logotipos. Añade un archivo con «+» o dibújalo con «Nuevo en "
+                                            "Vector».")
+        self.l_list = self.strip.list
+        self.strip.picked.connect(lambda _i: self._load_logo())
+        self.strip.opened.connect(lambda _i: self.edit_logo())
+        self.strip.menuAsked.connect(self._logo_menu)
+        self.props = self.frame.props(width=280)
+        self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
+        for key in SECTION_KEYS:                       # los logotipos, en su página; Mockups ya trae su columna
+            if key not in ("panel", "logos"):
+                self.frame.sides_for(key, strip=False, props=key != "mockups")
         self._topbar()
         builders = (self._dash_page, self._identity_page, self._logos_page, self._color_page, self._type_page,
                     self._assets_page, self._manual_page, self._apps_page, self._mockups_page, self._check_page,
@@ -190,6 +240,11 @@ class BrandStudioView(QWidget):
         for (key, icon, title), build in zip(SECTIONS, builders):
             self.frame.add_page(key, title, icon, build())
         self.frame.add_planned()             # lo que el catálogo aún tenga planificado, con candado
+        self.props.page_card("logos", self.l_side)
+        for key, title in (("color", "Color"), ("type", "Tipografía"), ("check", "Coherencia")):
+            self.props.fact(key, title)
+        self.props.table("Proyecto", [("brand", "Marca"), ("colors", "Colores"), ("manual", "Manual"),
+                                      ("apps", "Aplicaciones")])
         self.designer = DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.frame.add_hidden("designer", self.designer)
@@ -198,6 +253,7 @@ class BrandStudioView(QWidget):
         self.empty.add(VK.note("Todavía no hay marcas. Crea la primera con «Nueva marca».", "empty"))
         self.empty.primary("Nueva marca", "plus").clicked.connect(lambda: self.new_brand())
         self.frame.add_hidden("empty", self.empty)
+        self.frame.sides_for("empty", strip=False, props=False)
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_now)):
@@ -328,6 +384,50 @@ class BrandStudioView(QWidget):
             if self._dirty:
                 self.save_now()
             self.mockups.set_brand(self.b)
+        self.side_timer.start()
+
+    # ------------------------------------------------------------------ propiedades
+    def _refresh_side(self) -> None:
+        """Lo de la derecha: cómo está la marca y qué toca ahora. No cambia nada."""
+        b, pr = self.b, self.props
+        if b is None:
+            return
+        colors, f = b["colors"], BM.fonts_for(b)
+        if colors:
+            c = colors[0]
+            ink = "sin CMYK" if not c.get("cmyk") else "CMYK aproximado" if c["cmyk"].get("source") == "aprox" else \
+                "CMYK comprobado"
+            pr.set_fact("color", f"{c['name']} {c['hex'][:7]} · {ink}" if c["name"] != c["hex"] else
+                        f"{c['hex'][:7]} · {ink}", ink != "CMYK comprobado")
+        else:
+            pr.set_fact("color", "Sin colores todavía", True)
+        fonts = [x for x in dict.fromkeys((f["title"], f["body"])) if x]
+        pr.set_fact("type", " / ".join(fonts) or "Sin tipografía todavía", not fonts)
+        res = self._ck_results if self._ck_brand == b["id"] else None
+        bad = {p for p, i in res or [] if i["level"] != "info"}
+        pr.set_fact("check", "Sin comprobar" if res is None else "Todo en su sitio" if not bad else
+                    f"{len(bad)} documento{'s' if len(bad) != 1 else ''} con avisos", bool(bad))
+        manuals = [GL.state(g, b) for g in GL.entries(b)]
+        apps = [BA.state(g, b)[0] for g in BA.entries(b)]
+        old = sum(s != "current" for s in apps)
+        pr.set_row("brand", f"revisión {b['revision']}")
+        pr.set_row("colors", str(len(colors)) if colors else "")
+        pr.set_row("manual", "" if not manuals else MANUAL_STATE["current"].capitalize() if
+                   all(s == "current" for s in manuals) else "por actualizar")
+        pr.set_row("apps", (f"{len(apps)}" + (f" · {old} por actualizar" if old else "")) if apps else "")
+        for need, text, key in ((not b["logos"], "Añadir un logotipo", "logos"),
+                                (not colors, "Elegir los colores", "colors"),
+                                (not fonts, "Elegir la tipografía", "type"),
+                                (not manuals, "Crear el manual", "guidelines"),
+                                (any(s != "current" for s in manuals), "Actualizar el manual", "guidelines"),
+                                (old, "Actualizar las aplicaciones", "applications"),
+                                (res is None, "Comprobar la coherencia", "consistency"),
+                                (True, "Compartir la marca", "portal")):
+            if need:
+                break
+        here = self.frame.current() == key
+        pr.set_next("" if here else text, None if here else (lambda: self.frame.go(key)))
+        pr.set_quiet(self.frame.current() == "portal")     # allí la acción principal es «Preparar paquete»
 
     def _changed(self, label: str, key: str | None = None, refresh: bool = False) -> None:
         if self.b is None or self._loading:
@@ -337,6 +437,7 @@ class BrandStudioView(QWidget):
         self._dirty = True
         self.saved.setText("Sin guardar…")
         self.save_timer.start()
+        self.side_timer.start()
         if refresh:
             self._show_all()
 
@@ -367,6 +468,7 @@ class BrandStudioView(QWidget):
     def _saved_text(self) -> None:
         if self.b is not None:
             self.saved.setText(f"Revisión {self.b['revision']}" + ("  ·  sin guardar" if self._dirty else ""))
+            self.side_timer.start()
 
     def _refresh_pick_name(self) -> None:
         i = self.pick.findData(self.b["id"]) if self.b else -1
@@ -756,19 +858,21 @@ class BrandStudioView(QWidget):
         sc, v = _page("Logotipos", "Cada logotipo es un archivo de la biblioteca (por referencia: nunca se copia). Se "
                                    "dibujan en Vector; las variantes de color se crean en un archivo nuevo.")
         v.addWidget(self._inh_note("logos"))
-        h = QHBoxLayout()
-        self.l_list = QListWidget()
-        self.l_list.setViewMode(QListWidget.IconMode)
-        self.l_list.setIconSize(QSize(140, 96))
-        self.l_list.setGridSize(QSize(160, 130))
-        self.l_list.setResizeMode(QListWidget.Adjust)
-        self.l_list.setMovement(QListWidget.Static)
-        self.l_list.setMinimumWidth(340)
-        self.l_list.currentRowChanged.connect(lambda _r: self._load_logo())
-        self.l_list.itemDoubleClicked.connect(lambda _it: self.edit_logo())
-        h.addWidget(self.l_list, 1)
-        right = QVBoxLayout()
+        chips = UI.FlowLayout()
+        for t, tip, fn in (("Paleta", "Los colores de la marca", lambda: self.frame.go("colors")),
+                           ("Tipografía", "Las fuentes de la marca", lambda: self.frame.go("type")),
+                           ("Manual", "El manual de marca", lambda: self.frame.go("guidelines")),
+                           ("Comprobar coherencia", "Mira si los diseños que usan la marca la respetan",
+                            self._check_now)):
+            chips.addWidget(_btn(t, "chip", None, tip, lambda _=False, f=fn: f()))
+        v.addLayout(chips)
+        self.l_stage = LogoStage()
+        v.addWidget(self.l_stage, 1)
+        self.l_side = QWidget()                        # sus datos van a Propiedades
+        right = QVBoxLayout(self.l_side)
+        right.setContentsMargins(0, 0, 0, 0)
         f = QFormLayout()
+        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.l_variant = QComboBox()
         for k, n in BM.LOGO_VARIANTS.items():
             self.l_variant.addItem(n, k)
@@ -785,22 +889,16 @@ class BrandStudioView(QWidget):
                                                                     hist="min"))
         self.l_min_px.valueChanged.connect(lambda x: self._logo_set("min", {"mm": self.l_min_mm.value(), "px": x},
                                                                     hist="min"))
-        r = QHBoxLayout()
-        r.addWidget(self.l_min_mm)
-        r.addWidget(QLabel("impreso ·"))
-        r.addWidget(self.l_min_px)
-        r.addWidget(QLabel("en pantalla"))
-        f.addRow("Tamaño mínimo", r)
+        f.addRow("Mínimo impreso", self.l_min_mm)
+        f.addRow("Mínimo en pantalla", self.l_min_px)
         self.l_cs = QDoubleSpinBox(decimals=2, minimum=0, maximum=1000)
         self.l_cs_unit = QComboBox()
         for k, n in BM.CLEAR_UNITS.items():
             self.l_cs_unit.addItem(n, k)
         self.l_cs.valueChanged.connect(lambda _x: self._logo_cs())
         self.l_cs_unit.activated.connect(lambda _i: self._logo_cs())
-        r = QHBoxLayout()
-        r.addWidget(self.l_cs)
-        r.addWidget(self.l_cs_unit, 1)
-        f.addRow("Área de protección", r)
+        f.addRow("Área de protección", self.l_cs)
+        f.addRow("", self.l_cs_unit)
         self.l_uses = {}
         ug = QGridLayout()
         for i, (k, n) in enumerate((k, n) for k, n in BM.SUPPORTS.items() if k):
@@ -816,7 +914,7 @@ class BrandStudioView(QWidget):
         right.addLayout(f)
         self.l_link = _label("", "warn")
         right.addWidget(self.l_link)
-        g = QGridLayout()
+        g = UI.FlowLayout()
         need = []
         for i, (t, icon, tip, fn) in enumerate((
                 ("Nuevo en Vector", "plus", "Un documento de Vector vacío con los colores de la marca", self.new_logo),
@@ -829,13 +927,35 @@ class BrandStudioView(QWidget):
             b = _btn(t, "ghost", icon, tip, fn)
             if i > 1:
                 need.append(b)
-            g.addWidget(b, i // 2, i % 2)
+            g.addWidget(b)
         VK.needs(self.l_list, *need)
-        right.addLayout(g)
-        right.addStretch(1)
-        h.addLayout(right, 1)
-        v.addLayout(h, 1)
+        v.addLayout(g)
+        sc.fill()
         return sc
+
+    def _check_now(self) -> None:
+        self.frame.go("consistency")
+        self.run_check()
+
+    def _logo_menu(self, _lid: str, pos) -> None:
+        m = QMenu(self)
+        m.addAction(I.icon("pen", 16), "Editar", self.edit_logo)
+        m.addAction(I.icon("invert", 16), "Crear variante…", self.derive_logo)
+        m.addAction(I.icon("up", 16), "Subir", lambda: self._move_logo(-1))
+        m.addAction(I.icon("down", 16), "Bajar", lambda: self._move_logo(1))
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Quitar de la marca", self.remove_logo)
+        m.exec(pos)
+
+    def _show_stage(self) -> None:
+        lg = self._cur_logo()
+        if lg is None:
+            self.l_stage.show_logo("", "#FFFFFF", "Aquí se ve el logotipo que elijas a la izquierda.")
+            return
+        png = BA.logo_png(self.cfg, self.b, lg)
+        pal = BM.palette(self.b)
+        bg = {"dark": "#14161B", "color": pal[0] if pal else "#14161B"}.get(lg["background"], "#FFFFFF")
+        self.l_stage.show_logo(png[0] if png else "", bg, "Este archivo no se puede ver aquí.")
 
     def _cur_logo(self) -> dict | None:
         it = self.l_list.currentItem()
@@ -845,18 +965,11 @@ class BrandStudioView(QWidget):
 
     def _fill_logos(self, select: str | None = None) -> None:
         cur = select or (self.l_list.currentItem().data(Qt.UserRole) if self.l_list.currentItem() else None)
-        self.l_list.blockSignals(True)
-        self.l_list.clear()
-        for lg in self.b["logos"]:
-            it = QListWidgetItem(self._thumb_icon(lg["asset"]),
-                                 f"{lg['asset'].get('name', '')}\n{BM.LOGO_VARIANTS[lg['variant']]}")
-            it.setData(Qt.UserRole, lg["id"])
-            self.l_list.addItem(it)
-            if lg["id"] == cur:
-                self.l_list.setCurrentItem(it)
-        if self.l_list.currentRow() < 0 and self.l_list.count():
-            self.l_list.setCurrentRow(0)
-        self.l_list.blockSignals(False)
+        ids = [lg["id"] for lg in self.b["logos"]]
+        self.strip.set_items([(lg["id"], lg["asset"].get("name", ""), BM.LOGO_VARIANTS[lg["variant"]],
+                               self._thumb_icon(lg["asset"]),
+                               not lg["asset"].get("path") or FA.link_status(lg["asset"]) == "missing")
+                              for lg in self.b["logos"]], cur if cur in ids else (ids or [""])[0])
         self._load_logo()
 
     def _load_logo(self) -> None:
@@ -882,6 +995,7 @@ class BrandStudioView(QWidget):
         else:
             self.l_link.setText("")
         self._loading = False
+        self._show_stage()
 
     def _add_logo_record(self, rec: dict, variant: str = "") -> dict:
         lg = BM.new_logo(rec, variant or ("principal" if not self.b["logos"] else "secundario"))
@@ -1068,7 +1182,7 @@ class BrandStudioView(QWidget):
         left = QVBoxLayout()
         self.c_list = QListWidget()
         self.c_list.setIconSize(QSize(28, 28))
-        self.c_list.setMinimumWidth(230)
+        self.c_list.setMinimumWidth(180)
         self.c_list.currentRowChanged.connect(lambda _r: self._load_color())
         left.addWidget(self.c_list, 1)
         r = QHBoxLayout()
@@ -1077,6 +1191,7 @@ class BrandStudioView(QWidget):
                 _btn("", "ghost", "down", "Bajar", lambda: self._move_color(1)),
                 _btn("", "ghost", "trash", "Quitar", self.remove_color)]
         for b in need:
+            b.setFixedWidth(36)
             r.addWidget(b)
         left.addLayout(r)
         left.addWidget(_btn("Propuestas…", "ghost", "wand", "Armonías, neutros, colores del logo o de una imagen y "
@@ -1750,8 +1865,8 @@ class BrandStudioView(QWidget):
         lg[field] = value
         self._changed("Logotipo", key=f"logo-{lg['id']}-{hist or field}")
         if field in ("variant", "background"):
-            it = self.l_list.currentItem()
-            it.setText(f"{lg['asset'].get('name', '')}\n{BM.LOGO_VARIANTS[lg['variant']]}")
+            self.l_list.currentItem().setData(VL.SUB_ROLE, BM.LOGO_VARIANTS[lg["variant"]])
+            self._show_stage()
 
     # ------------------------------------------------------------------ Manual de marca
     def _manual_page(self) -> QWidget:
@@ -2241,6 +2356,7 @@ class BrandStudioView(QWidget):
         h.addLayout(right, 2)
         v.addLayout(h, 1)
         self._ck_results: list[tuple[str, dict]] = []
+        self._ck_brand = ""                            # de qué marca es lo comprobado
         return sc
 
     def _fill_rules(self) -> None:
@@ -2326,6 +2442,8 @@ class BrandStudioView(QWidget):
         if paths is None:
             paths = [u["path"] for u in RF.uses(self.cfg, self.b)]
         self._ck_results = []
+        self._ck_brand = self.b["id"]
+        self.side_timer.start()
         for p in paths:
             try:
                 doc = CK.load(p)

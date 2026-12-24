@@ -391,6 +391,16 @@ class TestView(Tmp):
         self.v._changed("Nuevo logotipo")
         self.v._fill_logos(lg["id"])
         self.assertEqual(self.v.l_list.count(), 1)
+        # tira y propiedades (docs/estilo_comun.md §6): el logotipo elegido manda, y a la derecha lo que toca
+        self.v.frame.go("logos")
+        self.v._refresh_side()
+        self.assertEqual(self.v.strip.current(), self.v.b["logos"][0]["id"])
+        self.assertIsNotNone(self.v._cur_logo())
+        self.assertFalse(self.v.props.b_next.isHidden())
+        self.assertEqual(self.v.props.rows["brand"][1].text(), f"revisión {self.v.b['revision']}")
+        self.v.l_bg.setCurrentIndex(self.v.l_bg.findData("dark"))
+        self.v._logo_set("background", "dark")
+        self.assertEqual(self.v.l_stage.bg.name(), "#14161b")
         self.assertEqual(lg["variant"], "principal")
         self.v._logo_set("background", "light")
         self.v.edit_logo()                         # sin Shell que preste la vista: se abre en Vector

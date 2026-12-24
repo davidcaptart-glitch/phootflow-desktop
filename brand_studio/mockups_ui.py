@@ -21,8 +21,8 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QRadioButton, QSizePolicy, QStackedWidget,
-                               QVBoxLayout, QWidget)
+                               QListWidgetItem, QMenu, QPushButton, QRadioButton, QScrollArea, QSizePolicy,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 import theme as T
 import workspaces.view_kit as VK
@@ -387,7 +387,7 @@ class MockupsSection(QStackedWidget):
         left = QVBoxLayout()
         self.p_img = QLabel()
         self.p_img.setAlignment(Qt.AlignCenter)
-        self.p_img.setMinimumSize(560, 260)
+        self.p_img.setMinimumSize(360, 200)
         self.p_img.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.p_img.setStyleSheet(f"background: {T.SURFACE_3}; border-radius: 10px;")
         left.addWidget(self.p_img, 1)
@@ -471,7 +471,16 @@ class MockupsSection(QStackedWidget):
         self.p_make.add(self.p_make_open)
         right.addWidget(self.p_make)
         right.addStretch(1)
-        row.addLayout(right, 2)
+        col = QWidget()                      # en una pantalla baja se desplaza; antes se aplastaban los controles
+        col.setLayout(right)
+        right.setContentsMargins(0, 0, 6, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setMinimumWidth(300)
+        scroll.setWidget(col)
+        row.addWidget(scroll, 2)
         v.addLayout(row, 1)
         self.p_others = QLabel()
         self.p_others.setWordWrap(True)
@@ -684,7 +693,7 @@ class MockupsSection(QStackedWidget):
         row = QHBoxLayout()
         self.s_img = QLabel()
         self.s_img.setAlignment(Qt.AlignCenter)
-        self.s_img.setMinimumSize(560, 260)
+        self.s_img.setMinimumSize(360, 200)
         self.s_img.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         row.addWidget(self.s_img, 3)
         right = VK.Card("")
