@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import math
+import errno
 import os
 import queue
 import re
@@ -2063,7 +2064,26 @@ def build_exif(ph: Photo, version: str = "") -> bytes:
         return b""
 
 
+class FolderGone(OSError):
+    """La carpeta de las fotos (o la de salida) ha desaparecido a mitad de exportar: disco externo desconectado,
+    tarjeta sacada, carpeta movida. La exportación se para sin crear nada y sigue donde iba al volver a pulsar."""
+
+    def __init__(self, path: str):
+        super().__init__(errno.ENOENT, "Ya no está la carpeta", path)
+        self.path = path
+
+
+_GUARDS: list = []     # carpetas que tienen que seguir ahí mientras dura `export_many`
+
+
+def _check_guards() -> None:
+    for d in list(_GUARDS):
+        if not os.path.isdir(d):
+            raise FolderGone(d)
+
+
 def _save(img: np.ndarray, path: str, quality: int, exif: bytes = b"") -> None:
+    _check_guards()        # sin la carpeta, nada de volver a crearla con lo que se escribe después
     os.makedirs(os.path.dirname(path), exist_ok=True)
     kw = {"exif": exif} if exif else {}
     tmp = path + ".part"
@@ -2678,11 +2698,22 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
     set_camera_profile(st.camera_profile)
     done_before = exported_names(out_dir) if st.resume else set()
     lock = threading.Lock()
+    src_dirs = {os.path.dirname(os.path.abspath(p.path)) for p in photos}
+    out_abs = os.path.abspath(out_dir)
+    for d in sorted(src_dirs) + [out_abs if os.path.isdir(out_abs) else os.path.dirname(out_abs)]:
+        if not os.path.isdir(d):        # la salida se crea la primera vez; su carpeta de arriba, no
+            raise FolderGone(d)
     os.makedirs(os.path.dirname(_done_file(out_dir)), exist_ok=True)
+    guards = sorted(src_dirs | {out_abs})
+    written = exported_names(out_dir)       # `exportadas.txt` sin repetidos, también sin «Reanudar»
+    gone: list = []
 
     def one(ph):
         key = os.path.basename(ph.path)
-        if cancelled():
+        if cancelled() or gone:
+            return 0
+        if any(not os.path.isdir(d) for d in guards):
+            gone.append(next(d for d in guards if not os.path.isdir(d)))
             return 0
         # con el nombre repetido, «hecha» puede ser con su nombre de antes: solo vale si está el JPG del de ahora
         if key in done_before and (not ph.same_name or _delivered(ph, st, out_dir)):
@@ -2695,23 +2726,35 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
             n = len(export(ph, st, out_dir, version))
             if st.write_xmp:
                 xmp_sidecar(ph, st)
-            with lock, open(_done_file(out_dir), "a", encoding="utf-8") as f:
-                f.write(key + "\n")
+            with lock:
+                if key not in written:
+                    written.add(key)
+                    with open(_done_file(out_dir), "a", encoding="utf-8") as f:
+                        f.write(key + "\n")
             if on_event:
                 on_event("done", ph)
             return n
         except Exception as e:
+            if isinstance(e, FolderGone) or any(not os.path.isdir(d) for d in guards):
+                gone.append(getattr(e, "path", "") or next((d for d in guards if not os.path.isdir(d)), ""))
+                return 0               # no es un fallo de la foto: se hará cuando vuelva la carpeta
             ph.error = f"{type(e).__name__}: {e}"
             if on_event:
                 on_event("error", ph)
             return 0
 
     files = 0
-    with ThreadPoolExecutor(max_workers=max(1, st.workers)) as ex:
-        for k, n in enumerate(ex.map(one, photos), start=1):
-            files += n
-            if on_done:
-                on_done(k, len(photos))
+    _GUARDS[:] = guards
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, st.workers)) as ex:
+            for k, n in enumerate(ex.map(one, photos), start=1):
+                files += n
+                if on_done:
+                    on_done(k, len(photos))
+    finally:
+        _GUARDS.clear()
+    if gone:
+        raise FolderGone(gone[0])
     return files
 
 

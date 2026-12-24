@@ -320,8 +320,15 @@ class Worker(QThread):
         extra = f", {resumed} ya hechas antes" if resumed else ""
         self.progress.emit(0, len(keep), f"Editando {len(keep)} fotos ({self.st.workers} a la vez{extra})…")
         self.step.emit("edit", "active", f"{self.st.workers} a la vez{extra}")
-        files = E.export_many(keep, self.st, self.out, __version__, on_done, lambda: self.cancel,
-                              on_event=lambda ph_, ph: self.item.emit("edit", ph_, ph.path))
+        try:
+            files = E.export_many(keep, self.st, self.out, __version__, on_done, lambda: self.cancel,
+                                  on_event=lambda ph_, ph: self.item.emit("edit", ph_, ph.path))
+        except E.FolderGone as e:          # disco externo desconectado, tarjeta sacada: nada se crea ni se pierde
+            self.step.emit("edit", "error", "falta la carpeta")
+            return self.failed.emit(
+                f"Se ha parado la exportación: ya no está la carpeta\n{e.path}\n\n"
+                "¿Se ha desconectado el disco o se ha movido la carpeta? Vuelve a conectarla y pulsa «Exportar»: "
+                "sigue con las fotos que faltan. Lo ya exportado se conserva.")
         errs_edit = sum(1 for p in keep if p.error)
         self.step.emit("edit", "error" if errs_edit else ("done" if keep else "skip"),
                        f"{errs_edit} con error" if errs_edit else "")
