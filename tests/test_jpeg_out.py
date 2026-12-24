@@ -72,5 +72,25 @@ class JpegOut(unittest.TestCase):
                 self.assertFalse(os.path.exists(x + ".part"))
 
 
+class DeliverySaveFails(unittest.TestCase):
+    def test_disco_lleno_no_deja_part(self):
+        """Si no queda espacio a mitad de guardar una foto de la entrega, no queda ningún «.part» a medias en
+        Editadas: la foto falla (va al informe) y la próxima exportación la vuelve a hacer."""
+        import errno
+        from unittest import mock
+        import engine as E
+        d = tempfile.mkdtemp()
+        out = os.path.join(d, "Entrega", "Color", "a.jpg")
+
+        def full(img, path, *a, **k):
+            with open(path, "wb") as f:
+                f.write(b"\xff\xd8\xff")
+            raise OSError(errno.ENOSPC, "No queda espacio en el disco")
+        with mock.patch.object(JO, "save", full):
+            with self.assertRaises(OSError):
+                E._save(np.zeros((8, 8, 3), np.float32), out, 90)
+        self.assertEqual(os.listdir(os.path.dirname(out)), [])
+
+
 if __name__ == "__main__":
     unittest.main()

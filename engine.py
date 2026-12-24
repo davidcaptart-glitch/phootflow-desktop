@@ -2068,9 +2068,16 @@ def _save(img: np.ndarray, path: str, quality: int, exif: bytes = b"") -> None:
     kw = {"exif": exif} if exif else {}
     tmp = path + ".part"
     import jpeg_out
-    jpeg_out.save(Image.fromarray((img * 255 + 0.5).astype(np.uint8)), tmp, quality=quality, subsampling=0,
-                  optimize=True, icc_profile=_SRGB_ICC, **kw)
-    os.replace(tmp, path)  # un corte a mitad nunca deja un JPG a medias
+    try:
+        jpeg_out.save(Image.fromarray((img * 255 + 0.5).astype(np.uint8)), tmp, quality=quality, subsampling=0,
+                      optimize=True, icc_profile=_SRGB_ICC, **kw)
+        os.replace(tmp, path)  # un corte a mitad nunca deja un JPG a medias
+    except BaseException:
+        try:                   # disco lleno o sin permiso: sin restos «.part» a medias en la entrega
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 BOKEH_NONE = "No"  # en la revisión: esta foto sin desenfocar el fondo aunque la sesión lo haga
