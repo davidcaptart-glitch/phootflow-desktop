@@ -1478,6 +1478,48 @@ ubicación de la cámara no va.
 Repasa **Compruébalo tú** y pulsa **Preparar la entrega**. Si cambias fotos después, **Ponerla al día** rehace solo
 esas. Si la propiedad se vende, **Quitar el enlace**.
 """),
+    dict(id="comida-foto-de-carta", title="Comida: de una foto normal de un plato a la carta, las redes y la web",
+         envs=["studio", "edits", "graphics"], workspaces=["food"], categories=["fotografia.gastronomia"],
+         level="inicial", minutes=8, techniques=["limpiar el plato", "fondo", "recortes", "entrega"],
+         programs=["Lightroom", "Photoshop"], actions=[],
+         summary="Mejorar la foto de un plato sin cambiar la comida, elegir el fondo, un recorte para cada sitio y "
+                 "guardarlo todo.",
+         result="Cada plato en cuatro tamaños (carta para imprenta, redes, historia y web) y las plantillas en GRAPHICS.",
+         body_md="""## 1. Las fotos
+Crea una **Nueva carta** y, en **Fotos**, pulsa **Añadir fotos…**. Se usan donde están: el original nunca cambia.
+
+## 2. Lo que propongo
+En **Mejorar** ves la foto con antes y después: arrastra la línea para comparar. A la derecha está lo que propongo
+(limpiar el plato, luz, color, textura, fondo y enderezar) con lo que he visto en cada cosa. Quita la casilla de lo
+que no quieras o mueve su regulador. **Quitar todo** la deja como la hiciste.
+
+## 3. ¿Cuánto?
+Con **¿Cuánto? ›** eliges entre **Suave**, **Recomendado** y **Fuerte**. «Fuerte» puede engañar a quien pide: si el
+plato llega distinto de la foto, reclaman. Abajo se dice si la foto no da para más (movida, o pequeña para imprimir);
+**Consejos** dice cómo repetirla.
+
+## 4. Limpiar el plato
+En «Limpiar el plato» pulsa **Ver ›**. Cada miga o mancha está en un círculo: toca uno para dejarlo, o la foto para
+añadir otro. Lo que está pegado a la comida (puede ser una semilla del pan) se deja: lo quitas tú. La comida no se
+toca: nunca se añade ni se cambia nada de comer. **Cancelar** lo deja como estaba.
+
+## 5. El fondo
+En «Fondo» pulsa **Ver ›**. **El tuyo** y **Oscuro y borroso** son tu mesa. **Claro**, **Pizarra**, **Crema** o
+**Poner una foto mía…** son un montaje, y queda apuntado en el archivo: para la carta está bien; para un concurso o
+la prensa, dilo. Si el borde del plato no queda bien, **Repasar con pincel** lo abre en EDITS. Pulsa **Usar este**.
+
+## 6. Un recorte para cada sitio
+Pulsa **Me gusta**. En **Entrega** salen la carta (1:1, para imprenta), redes (4:5), historia (9:16) y web (16:9),
+buscando que el plato salga entero. Si en alguno no cabe, te lo dice: **Ver opciones** lo centra en la comida.
+Elige uno y usa **Mover el recorte**, **Más cerca** o **Dejar sitio para texto**. También te dice hasta cuántos cm
+se puede imprimir la carta.
+
+## 7. Guardar
+Pulsa **Entrega ›** y **Guardar todo**: los cuatro archivos van a la carpeta «Comida» junto a la foto, sin los datos
+de la cámara ni del sitio. **Abrir en GRAPHICS** crea la página de la carta y la historia con la foto; el nombre, el
+precio y los alérgenos los escribes tú. Con **Hacer lo mismo en las otras** las demás fotos toman los mismos ajustes
+y quedan «por revisar»: mira cada una antes de guardarla.
+"""),
     dict(id="studio-exportar-fotos", title="Studio: exportar fotos y elegir tamaño y formato",
          envs=["studio"], categories=["fotografia"], level="inicial", minutes=4,
          actions=["studio.file.export"], techniques=["exportación"], programs=["Lightroom"],

@@ -1,0 +1,41 @@
+{
+ "id": "comida-foto-de-carta",
+ "schema": 1,
+ "title": "Comida: de una foto normal de un plato a la carta, las redes y la web",
+ "summary": "Mejorar la foto de un plato sin cambiar la comida, elegir el fondo, un recorte para cada sitio y guardarlo todo.",
+ "body_md": "## 1. Las fotos\nCrea una **Nueva carta** y, en **Fotos**, pulsa **Añadir fotos…**. Se usan donde están: el original nunca cambia.\n\n## 2. Lo que propongo\nEn **Mejorar** ves la foto con antes y después: arrastra la línea para comparar. A la derecha está lo que propongo\n(limpiar el plato, luz, color, textura, fondo y enderezar) con lo que he visto en cada cosa. Quita la casilla de lo\nque no quieras o mueve su regulador. **Quitar todo** la deja como la hiciste.\n\n## 3. ¿Cuánto?\nCon **¿Cuánto? ›** eliges entre **Suave**, **Recomendado** y **Fuerte**. «Fuerte» puede engañar a quien pide: si el\nplato llega distinto de la foto, reclaman. Abajo se dice si la foto no da para más (movida, o pequeña para imprimir);\n**Consejos** dice cómo repetirla.\n\n## 4. Limpiar el plato\nEn «Limpiar el plato» pulsa **Ver ›**. Cada miga o mancha está en un círculo: toca uno para dejarlo, o la foto para\nañadir otro. Lo que está pegado a la comida (puede ser una semilla del pan) se deja: lo quitas tú. La comida no se\ntoca: nunca se añade ni se cambia nada de comer. **Cancelar** lo deja como estaba.\n\n## 5. El fondo\nEn «Fondo» pulsa **Ver ›**. **El tuyo** y **Oscuro y borroso** son tu mesa. **Claro**, **Pizarra**, **Crema** o\n**Poner una foto mía…** son un montaje, y queda apuntado en el archivo: para la carta está bien; para un concurso o\nla prensa, dilo. Si el borde del plato no queda bien, **Repasar con pincel** lo abre en EDITS. Pulsa **Usar este**.\n\n## 6. Un recorte para cada sitio\nPulsa **Me gusta**. En **Entrega** salen la carta (1:1, para imprenta), redes (4:5), historia (9:16) y web (16:9),\nbuscando que el plato salga entero. Si en alguno no cabe, te lo dice: **Ver opciones** lo centra en la comida.\nElige uno y usa **Mover el recorte**, **Más cerca** o **Dejar sitio para texto**. También te dice hasta cuántos cm\nse puede imprimir la carta.\n\n## 7. Guardar\nPulsa **Entrega ›** y **Guardar todo**: los cuatro archivos van a la carpeta «Comida» junto a la foto, sin los datos\nde la cámara ni del sitio. **Abrir en GRAPHICS** crea la página de la carta y la historia con la foto; el nombre, el\nprecio y los alérgenos los escribes tú. Con **Hacer lo mismo en las otras** las demás fotos toman los mismos ajustes\ny quedan «por revisar»: mira cada una antes de guardarla.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Cada plato en cuatro tamaños (carta para imprenta, redes, historia y web) y las plantillas en GRAPHICS.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.gastronomia"
+ ],
+ "envs": [
+  "studio",
+  "edits",
+  "graphics"
+ ],
+ "workspaces": [
+  "food"
+ ],
+ "actions": [],
+ "techniques": [
+  "limpiar el plato",
+  "fondo",
+  "recortes",
+  "entrega"
+ ],
+ "programs": [
+  "Lightroom",
+  "Photoshop"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

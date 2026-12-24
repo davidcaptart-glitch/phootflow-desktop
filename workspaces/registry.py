@@ -110,7 +110,7 @@ _REGISTRY: dict[str, Workspace] = {}
 _BUILTIN = ("workspaces.catalog", "tattoo.workspace", "dtf.workspace", "celebration.workspace", "nightlife.workspace", "product.workspace",
             "sports.workspace", "signage.workspace", "brand_studio.workspace", "print3d.workspace",
             "engraving.workspace", "jewelry.workspace", "realestate.workspace", "portrait.workspace", "live.workspace",
-            "illustration.workspace")
+            "illustration.workspace", "food.workspace")
 _loaded = False
 
 
