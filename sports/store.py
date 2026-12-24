@@ -40,8 +40,8 @@ def delete(cfg: str, pid: str) -> str:
 
 
 def expire_faces(cfg: str, today=None) -> int:
-    """Al abrir SPORTS: en **todos** los clubes, no solo en el que se abre, borra las caras de quien ya no tiene el
-    permiso vigente (temporada acabada). Devuelve de cuántos clubes se borró algo."""
+    """Al abrir SPORTS: en **todos** los clubes, no solo en el que se abre, borra las caras de las temporadas
+    acabadas. Devuelve de cuántos clubes se borró algo."""
     import sports.faces as SF
     d = os.path.join(cfg, "sports", "caras")
     n = 0
@@ -70,4 +70,5 @@ def duplicate(cfg: str, doc: dict) -> dict:
     consentimientos son de las personas de este. Las referencias de caras no se copian
     (viven aparte, `sports.faces`). Las temporadas nuevas van dentro del mismo club, no en una copia."""
     return STORE.duplicate(cfg, doc, clean=lambda d: d.update(athletes=[], events=[], log=[], galleries=[],
-                                                              orders=[]))
+                                                              orders=[],
+                                                              privacy=dict(d["privacy"], no_faces=[])))

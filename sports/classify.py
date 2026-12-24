@@ -12,7 +12,7 @@ junto a la sesión (`sports.assign`):
   Sin proveedor, no se intenta.
 - **Secuencias de acción**: disparos seguidos (≤ `SEQ_GAP` s) del mismo encuadre o con el sujeto moviéndose.
 
-Caras: solo si se pasa `faces` (`sports.faces.matcher`, con el permiso de cada deportista y los dos interruptores);
+Caras: solo si se pasa `faces` (`sports.faces.matcher`, con los dos interruptores encendidos);
 si no, no mira caras. Todo es sugerencia; confirmar es cosa de la persona. Una foto cuya firma de análisis
 no cambió no se vuelve a medir (salvo `force`), pero sí se recalculan sus sugerencias (por si cambió la plantilla).
 """

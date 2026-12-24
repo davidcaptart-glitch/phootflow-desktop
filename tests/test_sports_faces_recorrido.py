@@ -1,7 +1,8 @@
-"""SPORTS: el recorrido entero de las caras en la ventana, con caras sintéticas (D-345): permiso, referencia, agrupar,
-poner nombre, proponer en otro partido, retirar y **mirar en el disco** que no queda nada. Vectores inventados e
+"""SPORTS: el recorrido entero de las caras en la ventana, con caras sintéticas (D-348, sin permisos): referencia, agrupar,
+poner nombre, proponer en otro partido, «No reconocer» y **mirar en el disco** que no queda nada. Vectores inventados e
 imágenes de colores: ninguna cara real."""
 import base64
+import datetime as dt
 import json
 import os
 import re
@@ -37,9 +38,6 @@ class Recorrido(Agrupar):
     def setUp(self):
         super().setUp()
         import sports.view as V
-        SM.revoke_faces(self.doc, self.ana["id"])               # se empieza sin ningún permiso
-        self.ana["face_auth"] = SM._face_auth({})
-        SM.set_face_recognition(self.doc, False)
         self.ev2 = SM.add(self.doc, "events", teams=[self.team["id"]], rival="Otro")
         folder = os.path.join(self.dir, "Partido 2")
         shutil.copytree(os.path.join(self.dir, "Partido"), folder)
@@ -56,7 +54,6 @@ class Recorrido(Agrupar):
         self.v.qs = QSettings(os.path.join(self.dir, "s.ini"), QSettings.IniFormat)
         self.msgs = []
         self.v._info, self.v._ask = self.msgs.append, (lambda t: True)
-        self.v.face_notice = lambda grouping=False: True
         self.v.open_club(self.doc["id"])
         self.doc = self.v.doc
         self.ana = SM.item(self.doc, "athletes", self.ana["id"])
@@ -97,13 +94,8 @@ class Recorrido(Agrupar):
         SCL.classify_session(self.doc, self.ev2, self.ses2, faces=m)
         return SA.load(PS_out(self.ses2), club=self.doc["id"], event=self.ev2["id"])
 
-    def grant_and_reference(self):
+    def reference(self):
         import sports.faces_ui as FUI
-        dlg = FUI.PermitDialog(self.v, self.doc, self.ana)
-        dlg.e_by.setText("Ana")
-        dlg.c_paper.setChecked(True)
-        dlg.save()
-        self.v.c_faces.setChecked(True)
         self.assertTrue(self.doc["privacy"]["face_recognition"])
         refs = FUI.RefsDialog(self.v, self.ana)
 
@@ -115,8 +107,8 @@ class Recorrido(Agrupar):
 
     def test_recorrido(self):
         v, d, aid = self.v, self.doc, self.ana["id"]
-        # permiso y referencia
-        self.grant_and_reference()
+        # recién creado el club: ni permiso ni nada que aceptar
+        self.reference()
         self.assertEqual(SF.ref_count(self.cfg, d, aid), 1)
         # agrupar el primer partido y decir quién es
         v.open_groups()
@@ -142,8 +134,8 @@ class Recorrido(Agrupar):
         self.assertTrue(os.path.exists(SG.temp_path(self.cfg, d["id"], self.ev["id"])))
         self.assertTrue(self.with_vectors())                       # la búsqueda encuentra lo que hay
         self.assertTrue(all("caras" in p for p in self.with_vectors()))   # y solo cifrado, en su carpeta
-        # retirar el permiso
-        self.assertTrue(v.permit(self.ana))
+        # no reconocer
+        self.assertTrue(v.toggle_no_faces(self.ana))
         self.assertEqual(self.with_vectors(), [])                  # ni un vector en todo el disco
         self.assertEqual(os.listdir(os.path.join(self.cfg, "sports", "caras")), [])
         self.assertEqual(SF.leftovers(self.cfg, d, aid), [])
@@ -159,19 +151,18 @@ class Recorrido(Agrupar):
         # y ya no se la busca, ni al deshacer ni al volver a abrir
         for _ in range(20):
             v.undo()
-        self.assertFalse(SM.face_auth_ok(self.v.doc, SM.item(self.v.doc, "athletes", aid))[0]
-                         if SM.item(self.v.doc, "athletes", aid) else False)
-        self.assertFalse(self.v.doc["privacy"]["face_recognition"])
-        self.assertTrue(any("retirada" in x["detail"] for x in self.v.doc["log"]))
+        self.assertFalse(SM.can_recognize(self.v.doc, SM.item(self.v.doc, "athletes", aid))[0])
+        self.assertTrue(any("no reconocer" in x["detail"] for x in self.v.doc["log"]))
         v.save_now()
         v.open_club(d["id"])
         self.assertIsNone(SF.matcher(self.cfg, v.doc, self.ev2, v.doc["athletes"], describer=self.seen))
         self.assertEqual(self.with_vectors(), [])
 
-    def test_cambiar_el_texto_borra_lo_firmado_con_el_de_antes(self):
-        self.grant_and_reference()
+    def test_cambiar_el_texto_solo_cambia_el_registro(self):
+        self.reference()
+        SM.grant_faces(self.doc, self.ana["id"], "Ana", "2026-12-01")
         self.v.set_face_text("Lo que dice nuestro club.")
-        self.assertEqual(self.with_vectors(), [])
+        self.assertTrue(self.with_vectors())
         self.assertIn("otro texto", SM.face_auth_ok(self.doc, self.ana)[1])
         d = SM.normalize(json.loads(json.dumps(self.doc)))          # se guarda con el club
         self.assertEqual(SM.face_text(d)["terms"], ["Lo que dice nuestro club."])
@@ -182,31 +173,31 @@ class Recorrido(Agrupar):
         self.assertEqual(SM.face_text(d)["sha"], SM.text_sha(SM.FACE_TERMS))
 
     def test_apagar_y_acabar_la_temporada(self):
-        self.grant_and_reference()
+        self.reference()
         self.v.c_faces.setChecked(False)
         self.assertEqual(self.with_vectors(), [])
         self.v.c_faces.setChecked(True)
-        self.grant_and_reference()
+        self.reference()
         self.assertTrue(self.with_vectors())
-        self.doc["seasons"][0]["end"] = "2026-12-20"                # acabó; y se abre SPORTS, no ese club
+        self.doc["seasons"][0]["end"] = "2098-06-30"                # acabó; y se abre SPORTS, no ese club
         SS.STORE.save(self.cfg, self.doc)
-        self.assertEqual(SS.expire_faces(self.cfg), 1)
+        self.assertEqual(SS.expire_faces(self.cfg, dt.date(2098, 7, 1)), 1)
         self.assertEqual(self.with_vectors(), [])
         self.assertIn("Datos de caras borrados", SS.STORE.load(self.cfg, self.doc["id"])["log"][-1]["detail"])
 
     def test_carpeta_desconectada_se_dice(self):
-        self.grant_and_reference()
+        self.reference()
         self.classify2()
         away = self.ses2["folder"] + "-fuera"
         os.rename(self.ses2["folder"], away)                        # el disco externo no está
-        self.v.permit(self.ana)
+        self.v.toggle_no_faces(self.ana)
         self.assertTrue(any("no están conectadas" in m for m in self.msgs))
         os.rename(away, self.ses2["folder"])
         self.v.open_club(self.doc["id"])                            # vuelve: al abrir el club se borra
         self.assertEqual(SF.leftovers(self.cfg, self.v.doc, self.ana["id"]), [])
 
     def test_borrar_el_club(self):
-        self.grant_and_reference()
+        self.reference()
         self.classify2()
         self.v.delete_club()
         self.assertEqual(self.with_vectors(), [])
@@ -218,6 +209,7 @@ class Recorrido(Agrupar):
             if f.endswith(".py"):
                 txt = open_text(os.path.join(root, "sports", f))
                 self.assertIsNone(re.search(r"abogad|revisi[oó]n legal|BORRADOR|borrador-1", txt), f)
+                self.assertIsNone(re.search(r"cumple (con )?la ley|es legal", txt), f)
 
 
 def open_text(p: str) -> str:

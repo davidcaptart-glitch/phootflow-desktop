@@ -68,12 +68,13 @@ class Agrupar(Base):
         self.assertEqual(SG.hints(d, self.ev, g, big)[0][0]["id"], self.ana["id"])
         g.not_this(big, self.leo["id"])
         r = SG.name_group(self.cfg, d, self.ev, g, big, athlete_id=self.ana["id"])
-        self.assertEqual((r["photos"], r["refs"]), (3, 3))            # Ana tiene permiso: sus caras, de referencia
+        self.assertEqual((r["photos"], r["refs"]), (3, 3))            # sus caras, de referencia, sin permiso apuntado
         dd = SA.load(PS_out(self.ses), club=d["id"], event=self.ev["id"])
         got = {a["photo"]: (a["state"], a["source"]) for a in dd["assign"] if a["ref"] == self.ana["id"]}
         self.assertEqual(set(got.values()), {("confirmed", "manual")})   # lo ha dicho él: confirmadas
         self.assertEqual(len(got), 3)
-        # Leo no tiene permiso: el nombre vale para sus fotos y no se guarda ninguna cara
+        SM.set_no_faces(d, self.leo["id"], True)
+        # Leo está en «No reconocer»: el nombre vale para sus fotos y no se guarda ninguna cara
         r = SG.name_group(self.cfg, d, self.ev, g, small, athlete_id=self.leo["id"])
         self.assertEqual((r["photos"], r["refs"]), (2, 0))
         self.assertIn("No se guarda", r["why_no_refs"])
@@ -94,7 +95,7 @@ class Agrupar(Base):
         self.assertEqual(len(g.photos(a)), 4)
         r = SG.name_group(self.cfg, d, self.ev, g, a, new_name="Nora")
         self.assertEqual((r["athlete"]["name"], r["athlete"]["teams"]), ("Nora", [self.team["id"]]))
-        self.assertEqual(r["refs"], 0)                                 # nueva: sin autorización
+        self.assertEqual(r["refs"], 4)                                 # nueva: ya se la podrá proponer
         with self.assertRaises(ValueError):
             SG.name_group(self.cfg, d, self.ev, g, a)
 
@@ -119,8 +120,6 @@ class Pantallas(Agrupar):
         d = self.doc
         g = SG.build(self.cfg, d, self.ev, describer=self.describer)
         self.assertEqual(SG.propose_names(self.cfg, d, self.ev, g), {})      # sin referencias: nada
-        SF.store_vectors(self.cfg, d, self.ana["id"], [person(1)])
-        SM.set_face_recognition(d, True)
         SF.store_vectors(self.cfg, d, self.ana["id"], [person(1)])
         prop = SG.propose_names(self.cfg, d, self.ev, g)
         self.assertEqual([a["id"] for a, _s, _w in prop.values()], [self.ana["id"]])

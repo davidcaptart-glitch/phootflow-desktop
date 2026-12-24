@@ -33,8 +33,6 @@ class Pantallas(Agrupar):
         self.v.qs = QSettings(os.path.join(self.dir, "s.ini"), QSettings.IniFormat)
         self.msgs = []
         self.v._info, self.v._ask = self.msgs.append, (lambda t: True)
-        self.notices = []
-        self.v.face_notice = lambda grouping=False: self.notices.append(grouping) or True
         self.v.open_club(self.doc["id"])
         self.doc = self.v.doc
         self.ana = SM.item(self.doc, "athletes", self.ana["id"])
@@ -66,6 +64,7 @@ class Pantallas(Agrupar):
     def test_agrupar_nombrar_y_terminar(self):
         v = self.v
         SF.store_vectors(self.cfg, self.doc, self.ana["id"], [person(1)])
+        SM.set_no_faces(self.doc, self.leo["id"], True)
         v.open_groups()
         self.assertEqual(v.frame.current(), "groups")
         gp = v.groups
@@ -80,9 +79,9 @@ class Pantallas(Agrupar):
         gp.name(next(iter(gp.props)), self.ana["id"])              # «Sí, es Ana»
         v.group.list.setCurrentRow(next(i for i in range(v.group.list.count())
                                         if v.group.list.item(i).data(0x0100) == self.leo["id"]))
-        self.assertIn("no tiene permiso", v.group.info_title.text())
+        self.assertIn("No reconocer", v.group.info_title.text())
         v.group.confirm()
-        self.assertEqual(SF.ref_count(self.cfg, self.doc, self.leo["id"]), 0)   # sin permiso: ninguna cara
+        self.assertEqual(SF.ref_count(self.cfg, self.doc, self.leo["id"]), 0)   # «No reconocer»: ninguna cara
         self.assertEqual(len(gp.named), 2)
         gp.finish()
         self.assertFalse(os.path.exists(SG.temp_path(self.cfg, self.doc["id"], self.ev["id"])))
@@ -96,37 +95,40 @@ class Pantallas(Agrupar):
         V.SportsView(self.cfg).deleteLater()                       # «al volver a abrir»
         self.assertFalse(os.path.exists(path))
 
-    def test_encender_pasa_por_la_pantalla(self):
+    def test_viene_encendido_y_sin_ventana_que_aceptar(self):
+        import people
         import sports.faces_ui as FUI
+        from PySide6.QtWidgets import QLabel
         v, d = self.v, self.doc
-        dlg = FUI.NoticeDialog(v, d)
-        said = " ".join(x for t in FUI.NOTICE for x in t)
-        for must in ("quien no ha dado permiso", "cifrados", "termine la temporada", "Tú, como fotógrafo"):
-            self.assertIn(must, said)
-        dlg.show()
-        APP.processEvents()
-        for lab in dlg.texts:                                      # se lee entera, sin líneas cortadas
-            self.assertGreaterEqual(lab.height(), lab.heightForWidth(lab.width()))
-        dlg.hide()
-        self.assertFalse(dlg.b_ok.isDefault())                     # Intro no enciende
-        self.shot("caras_0_encender.png", dlg)
+        self.assertFalse(hasattr(FUI, "NoticeDialog"))
+        self.assertTrue(v.c_faces.isChecked())
+        v.show_section("privacy")
+        for page in (v.permits.window(), v.groups):                 # la línea, en Privacidad y al agrupar
+            self.assertIn(people.NOTICE, [x.text() for x in page.findChildren(QLabel)])
         v.c_faces.setChecked(False)
         self.assertFalse(d["privacy"]["face_recognition"])
-        v.face_notice = lambda grouping=False: False               # «Cancelar»
-        v.c_faces.setChecked(True)
-        self.assertFalse(d["privacy"]["face_recognition"])
-        self.assertFalse(v.c_faces.isChecked())
-        v.open_groups()
-        v.groups.build(wait=True)
-        self.assertEqual(self.n, 0)                                # sin aceptar no se mira ninguna cara
-        v.face_notice = lambda grouping=False: True
-        v.c_faces.setChecked(True)
+        v.c_faces.setChecked(True)                                  # se enciende sin preguntar
         self.assertTrue(d["privacy"]["face_recognition"])
-        self.assertTrue(d["privacy"]["face_notice"])
+        self.assertEqual(self.msgs, [])
+
+    def test_no_reconocer(self):
+        v, d = self.v, self.doc
+        SF.store_vectors(self.cfg, d, self.leo["id"], [person(2)])
+        v.show_section("privacy")
+        v._refresh_privacy()
+        self.assertIn("No reconocer  0", v.permits.chips["off"].text())
+        self.assertTrue(v.toggle_no_faces(self.leo))
+        self.assertEqual(SF.ref_count(self.cfg, d, self.leo["id"]), 0)
+        self.assertIn("No reconocer  1", v.permits.chips["off"].text())
+        v.undo()
+        self.assertFalse(SM.can_recognize(v.doc, SM.item(v.doc, "athletes", self.leo["id"]))[0])
+        self.assertTrue(v.toggle_no_faces(self.leo))                # «Volver a reconocer»
+        self.assertTrue(SM.can_recognize(v.doc, self.leo)[0])
 
     def test_texto_del_club(self):
         import sports.faces_ui as FUI
         v, d = self.v, self.doc
+        SM.grant_faces(d, self.ana["id"], "Ana", "2026-12-01")
         dlg = FUI.TextDialog(v, d)
         self.assertIn(SM.FACE_NOTE, dlg.state.text())
         self.assertFalse(dlg.b_save.isEnabled())
@@ -163,10 +165,11 @@ class Pantallas(Agrupar):
         self.shot("caras_3_referencias.png", refs)
         v.show_section("privacy")
         v._refresh_privacy()
-        self.assertIn("2 de 2", v.permits.title.text())
+        self.assertIn("2", v.permits.title.text())
         self.shot("caras_5_privacidad.png")
         self.assertTrue(v.permit(self.leo, ask=False))             # «Retirar…»
         self.assertFalse(SM.face_auth_ok(self.doc, self.leo)[0])
+        self.assertFalse(SM.can_recognize(self.doc, self.leo)[0])
         p = FUI.print_form(None, self.doc, [self.leo], os.path.join(self.dir, "firmar.pdf"))
         with open(p, "rb") as fh:
             self.assertTrue(fh.read(4) == b"%PDF")

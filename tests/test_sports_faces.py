@@ -50,34 +50,36 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.cfg = os.path.join(self.dir, "cfg")
-        self.was = E.FACES.get("enabled")
+        self.was = dict(E.FACES)
+        E.FACES["ready"] = True          # el describidor es de mentira: no se baja nada
         E.enable_faces(True)
         d = self.doc = SM.new_club("Club", today=TODAY)
         d["seasons"][0]["end"] = "2099-08-31"                       # que no caduque con el calendario
         self.team = SM.add(d, "teams", name="Infantil A")
         self.ana = SM.add(d, "athletes", name="Ana", teams=[self.team["id"]])
         self.leo = SM.add(d, "athletes", name="Leo", minor=True, teams=[self.team["id"]])
-        SM.grant_faces(d, self.ana["id"], "Ana", "2026-12-01")
-        SM.set_face_recognition(d, True)
         self.img = np.zeros((40, 40, 3), np.uint8)
 
     def tearDown(self):
-        E.enable_faces(bool(self.was))
+        E.FACES.clear()
+        E.FACES.update(self.was)
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
 class Referencias(Base):
     def test_puertas(self):
         d, a, ok = self.doc, self.ana, fake((person(1), 120, 200))
-        self.assertIn("autorización", SF.add_reference(self.cfg, d, self.leo["id"], self.img, describer=ok).why)
-        SM.update(d, "athletes", self.leo["id"], consent={"faces": True, "by": "Marta"})   # el sí antiguo
-        self.assertFalse(SF.add_reference(self.cfg, d, self.leo["id"], self.img, describer=ok).ok)
+        SM.set_no_faces(d, self.leo["id"], True)                              # la única puerta por persona
+        self.assertIn("No reconocer", SF.add_reference(self.cfg, d, self.leo["id"], self.img, describer=ok).why)
+        self.assertEqual(SF.store_vectors(self.cfg, d, self.leo["id"], [person(2)]), 0)
         E.enable_faces(False)                                                  # interruptor general
         self.assertIn("apagado", SF.add_reference(self.cfg, d, a["id"], self.img, describer=ok).why)
         E.enable_faces(True)
         self.assertTrue(SF.add_reference(self.cfg, d, a["id"], self.img, describer=ok).ok)
         self.assertEqual(SF.ref_count(self.cfg, d, a["id"]), 1)
-        self.assertEqual(SF.ref_count(self.cfg, d, self.leo["id"]), 0)       # nada calculado sin permiso
+        self.assertEqual(SF.ref_count(self.cfg, d, self.leo["id"]), 0)
+        SM.set_no_faces(d, self.leo["id"], False)                             # menor y sin permiso apuntado: funciona
+        self.assertTrue(SF.add_reference(self.cfg, d, self.leo["id"], self.img, describer=ok).ok)
 
     def test_fotos_que_no_valen(self):
         d, aid = self.doc, self.ana["id"]
@@ -130,14 +132,18 @@ class Referencias(Base):
         self.assertEqual(SF.sync(self.cfg, d)["refs"], 1)
         self.assertFalse(os.path.exists(SF.refs_path(self.cfg, d["id"])))    # sin nadie, ni el archivo
         SM.update(d, "athletes", aid, active=True)
-        SM.set_face_recognition(d, True)
         SF.add_reference(self.cfg, d, aid, self.img, describer=ok)
-        d["seasons"][0]["end"] = "2027-06-30"
-        self.assertEqual(SF.sync(self.cfg, d, today=dt.date(2027, 7, 1))["refs"], 1)   # acabó la temporada
+        d["seasons"][0]["end"] = "2099-06-30"
+        rec = SF._read(self.cfg, d["id"])["athletes"][aid]
+        late = dict(rec, day="2099-07-02")                                   # guardada con la temporada ya acabada
+        self.assertFalse(SF._expired(d, late, dt.date(2099, 8, 1)))          # se siguen repasando sus partidos
+        self.assertTrue(SF._expired(d, late, dt.date(2100, 8, 1)))           # pero no más de un año
+        self.assertTrue(SF._expired(d, dict(rec, season="otra")))
+        self.assertEqual(SF.sync(self.cfg, d, today=dt.date(2099, 7, 1))["refs"], 1)   # acabó la temporada
         self.assertEqual(SF.ref_count(self.cfg, d, aid), 0)
         d["seasons"][0]["end"] = "2099-08-31"
         SF.add_reference(self.cfg, d, aid, self.img, describer=ok)
-        SM.revoke_faces(d, aid)                                              # retirar
+        SM.set_no_faces(d, aid, True)                                        # no reconocer
         self.assertEqual(SF.sync(self.cfg, d)["refs"], 1)
         self.assertIn("Datos de caras borrados", d["log"][-1]["detail"])
 
@@ -148,12 +154,20 @@ class Referencias(Base):
         self.assertEqual(SF._rgb8(p).shape, (30, 50, 3))
         ready = E.FACES.get("ready")
         E.FACES["ready"] = False
+        got = []
+        setup, E.setup_faces = E.setup_faces, lambda folder, progress=None: got.append(folder)
         try:
+            self.assertFalse(SF.ensure(self.cfg))                             # hace falta: se intenta bajar
+            self.assertEqual(got, [os.path.join(self.cfg, "modelos")])
+            E.enable_faces(False)
+            self.assertFalse(SF.ensure(self.cfg))                             # apagado: ni se intenta
+            self.assertEqual(len(got), 1)
+            E.enable_faces(True)
             r = SF.add_reference(self.cfg, self.doc, self.ana["id"], p)
             self.assertEqual(r.ok, False)
             self.assertIn("modelo", r.why)
         finally:
-            E.FACES["ready"] = ready
+            E.FACES["ready"], E.setup_faces = ready, setup
 
 
 # ------------------------------------------------------------------ en los partidos
@@ -172,8 +186,6 @@ class Partido(Base):
         SM.update(d, "teams", self.team["id"], colors="Rojo")
         self.otro = SM.add(d, "teams", name="Cadete")
         self.leo2 = SM.add(d, "athletes", name="Pau", teams=[self.otro["id"]])   # no juega este partido
-        SM.grant_faces(d, self.leo2["id"], "Pau", "2026-12-01")
-        SM.grant_faces(d, self.leo["id"], "Marta (madre)", "2026-12-01", relation="mother")
         for who, seed in ((self.ana, 1), (self.leo, 2), (self.leo2, 3)):
             r = SF.add_reference(self.cfg, d, who["id"], self.img, describer=fake((person(seed), 120, 200)))
             self.assertTrue(r.ok, r.why)
@@ -246,7 +258,7 @@ class Partido(Base):
         a = SA.find(d, "a.arw", "athlete", self.ana["id"])
         SA.confirm(d, a["id"])
         SA.save(PS_out(self.ses), d)
-        SM.revoke_faces(self.doc, self.ana["id"])
+        SM.set_no_faces(self.doc, self.ana["id"], True)
         SF.sync(self.cfg, self.doc)
         d = SA.load(PS_out(self.ses), club=self.doc["id"], event=self.ev["id"])
         self.assertEqual(SA.find(d, "a.arw", "athlete", self.ana["id"])["state"], "confirmed")   # a mano: se queda

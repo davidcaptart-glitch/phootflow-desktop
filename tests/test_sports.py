@@ -1,6 +1,7 @@
 """SPORTS STUDIO fase 2: catálogo de deportes, club (un archivo por club), plantillas CSV/XLSX, consentimientos,
 eventos con sesiones de Events, almacén y vista. Sin fotos reales: carpetas vacías y hojas escritas aquí."""
 import datetime as dt
+import json
 import os
 import shutil
 import tempfile
@@ -55,7 +56,7 @@ class Modelo(Tmp):
         d = SM.new_club("X", today=TODAY)
         self.assertEqual(d["seasons"][0]["name"], "2026/27")
         self.assertEqual(d["current"], d["seasons"][0]["id"])
-        self.assertFalse(d["privacy"]["face_recognition"])
+        self.assertTrue(d["privacy"]["face_recognition"])            # encendido de fábrica (D-348)
         self.assertEqual(SM.default_season(dt.date(2027, 3, 1))["name"], "2026/27")
 
     def test_normalize_conserva_lo_desconocido_y_rechaza_lo_ajeno(self):
@@ -107,17 +108,15 @@ class Modelo(Tmp):
         self.assertIn("imagen sí", d["log"][0]["detail"])
 
     def test_caras_persona_por_persona(self):
-        """D-315: autorización por persona; la de la regla antigua (consent.faces) no vale sola."""
+        """D-348: no hace falta el permiso de nadie; apuntarlo es opcional y «No reconocer» manda."""
         d = self.club()
         season = d["seasons"][0]
         season["end"] = "2099-08-31"                                      # que la prueba no caduque con el calendario
-        with self.assertRaises(ValueError):
-            SM.set_face_recognition(d, True)                    # sin deportistas
         a = SM.add(d, "athletes", name="Ana")
         b = SM.add(d, "athletes", name="Leo", minor=True, guardian="Marta")
         SM.update(d, "athletes", a["id"], consent={"faces": True, "by": "Ana"})   # el sí antiguo
         self.assertEqual(SM.face_auth_ok(d, a)[0], False)
-        self.assertFalse(SM.can_enable_faces(d)[0])
+        self.assertEqual([SM.can_recognize(d, x) for x in (a, b)], [(True, "")] * 2)      # también el menor
         SM.update(d, "athletes", a["id"], face_auth={"granted": True})          # ni a mano por update
         self.assertFalse(a["face_auth"]["granted"])
         with self.assertRaises(ValueError):
@@ -127,10 +126,6 @@ class Modelo(Tmp):
         SM.grant_faces(d, b["id"], "Marta (madre)", "2026-12-01", relation="mother")
         self.assertEqual(SM.face_auth_ok(d, b), (True, ""))
         self.assertFalse(SM.face_auth_ok(d, a)[0])
-        ok, missing = SM.can_enable_faces(d)
-        self.assertEqual((ok, missing), (True, [a]))            # basta con uno: no todo el club
-        SM.set_face_recognition(d, True)
-        self.assertTrue(d["privacy"]["face_recognition"])
         b2 = dict(b, face_auth=dict(b["face_auth"], sha="otra"))
         self.assertIn("otro texto", SM.face_auth_ok(d, b2)[1])  # texto cambiado: se vuelve a pedir
         season["end"] = "2027-08-31"
@@ -139,10 +134,33 @@ class Modelo(Tmp):
         season["end"] = "2099-08-31"
         SM.revoke_faces(d, b["id"])
         self.assertIn("Retiró", SM.face_auth_ok(d, b)[1])
-        self.assertFalse(d["privacy"]["face_recognition"])      # nadie la tiene ya: se apaga
-        d["privacy"]["face_recognition"] = True
-        self.assertFalse(SM.normalize(d)["privacy"]["face_recognition"])   # tampoco a mano en el archivo
+        self.assertIn("No reconocer", SM.can_recognize(d, b)[1])      # quien retira su permiso ha dicho que no
+        self.assertTrue(d["privacy"]["face_recognition"])       # a los demás se les sigue reconociendo
+        before = SM.normalize(d)
+        SM.set_no_faces(d, a["id"], True)
+        self.assertEqual(SM.keep_faces_privacy(before, d)["privacy"]["no_faces"], [b["id"], a["id"]])   # Ctrl+Z no lo quita
+        SM.set_no_faces(d, a["id"], False)
+        self.assertTrue(SM.can_recognize(d, a)[0])
         self.assertNotIn("Marta", " ".join(x["detail"] for x in d["log"] if "retirada" in x["detail"]))
+
+    def test_club_de_antes(self):
+        """Uno guardado antes de D-348: encendido, salvo que alguien lo apagara a mano; quien retiró el permiso, no."""
+        d = self.club()
+        a = SM.add(d, "athletes", name="Ana")
+        SM.grant_faces(d, a["id"], "Ana", "2026-12-01")
+        SM.revoke_faces(d, a["id"])
+        old = json.loads(json.dumps(d))
+        del old["privacy"]["no_faces"]
+        old["privacy"]["face_recognition"] = False
+        old["log"].append({"t": 1, "action": "caras", "detail":
+                           "Reconocimiento de caras apagado: nadie tiene ya la autorización vigente"})
+        new = SM.normalize(old)
+        self.assertTrue(new["privacy"]["face_recognition"])               # se apagó solo, no a mano
+        self.assertEqual(new["privacy"]["no_faces"], [a["id"]])
+        old["log"].append({"t": 2, "action": "caras", "detail": "Reconocimiento de caras apagado"})
+        off = SM.normalize(old)
+        self.assertFalse(off["privacy"]["face_recognition"])
+        self.assertFalse(SM.normalize(off)["privacy"]["face_recognition"])  # y así se queda
 
     def test_sesiones_una_carpeta_un_evento(self):
         d = self.club()
@@ -305,10 +323,9 @@ class Vista(Tmp):
         os.makedirs(folder)
         v.link_session(folder, who="David")
         self.assertEqual(v.t_sess.rowCount(), 1)
-        # caras: no se encienden sin nadie con la autorización vigente
-        v.c_faces.setChecked(True)
-        self.assertFalse(v.doc["privacy"]["face_recognition"])
-        self.assertIn("autorización de caras", self.msgs[-1])
+        # caras: encendidas de fábrica, sin pedir nada
+        self.assertTrue(v.c_faces.isChecked())
+        self.assertTrue(v.doc["privacy"]["face_recognition"])
         # temporada nueva: lo de la anterior no se ve
         SM.add(v.doc, "seasons", name="2027/28")
         v._refresh_all()

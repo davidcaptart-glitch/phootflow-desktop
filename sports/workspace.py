@@ -8,7 +8,7 @@ SPORTS = register(Workspace(
     name="SPORTS STUDIO",
     icon="sport",
     tip="Fotografía deportiva: clubes, temporadas, equipos, deportistas con su consentimiento y partidos con sus "
-        "sesiones de Events, y clasificar sus fotos por equipación y dorsal",
+        "sesiones de Events, y clasificar sus fotos por equipación, dorsal y cara",
     grant=D.WS_SPORTS_ACCESS,
     product="WS-SPORTS",
     requires=("events",),
@@ -18,7 +18,7 @@ SPORTS = register(Workspace(
     file_ext=EXT,
     description="Fotografía deportiva sobre las sesiones de Events: un archivo por club con temporadas, equipos, "
                 "deportistas (plantillas desde CSV/XLSX) y consentimientos, los partidos con sus fotos y sugerencias de "
-                "equipo (equipación) y deportista (dorsal) por foto que se confirman a mano.",
+                "equipo (equipación) y deportista (dorsal o cara) por foto que se confirman a mano.",
     category="photography",
     status=DEVELOPMENT,
     optional_envs=("studio", "graphics"),

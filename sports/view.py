@@ -12,8 +12,8 @@ las demás del flujo se ven en la navegación, pero no se pulsan):
 - Clasificar (fase 3): sugerencias de equipo por la equipación y de deportista por el dorsal en las fotos de un
   evento (`sports.classify`, sobre el análisis de Events), con su origen y su confianza; confirmar, rechazar o
   asignar a mano (`sports.assign`, guardado junto a la sesión). Nada se confirma solo.
-- Privacidad: consentimiento de cada deportista, reconocimiento de caras del club (apagado; persona por
-  persona, con su permiso) y el registro.
+- Privacidad: consentimiento de cada deportista, reconocimiento de caras del club (encendido de
+  fábrica; «No reconocer» persona a persona; el permiso firmado es opcional) y el registro.
 """
 from __future__ import annotations
 
@@ -166,7 +166,7 @@ class ClassifyThread(QThread):
         # «match» y no «event»: ese nombre es de Qt y taparlo soltaba errores en la consola
         self.doc, self.match, self.sessions, self.force, self.cfg = doc, event, sessions, force, cfg
         self.reports: list = []
-        self.error = ""
+        self.error = self.note = ""
         self._cancel = False
 
     def cancel(self):
@@ -181,6 +181,9 @@ class ClassifyThread(QThread):
                 team_ids = set(self.match["teams"])
                 people = [a for a in self.doc["athletes"] if a["active"] and set(a["teams"]) & team_ids]
                 faces = SF.matcher(self.cfg, self.doc, self.match, people)
+                if faces is not None and not SF.ready():      # hay a quién buscar: la primera vez se baja el modelo
+                    if not SF.ensure(self.cfg, lambda a, b: self.progress.emit(a, b, SF.GET_TEXT)):
+                        faces, self.note = None, "Sin mirar caras: " + SF.NO_MODEL
             for s in self.sessions:
                 if self._cancel:
                     break
@@ -276,7 +279,7 @@ class SportsView(QWidget):
                        ("round", "Jornada o ronda", "text"), ("sport", "Deporte", "choice", sports),
                        ("status", "Estado", "choice", SM.EVENT_STATUS), ("score", "Resultado", "text"),
                        ("season", "Temporada", "ref", "seasons"), ("notes", "Notas", "long")],
-            "consent": CEL_SPEC["consent"],
+            "consent": [f for f in CEL_SPEC["consent"] if f[0] != "consent.faces"],     # aquí se dice en «No reconocer»
         }
 
     # ------------------------------------------------------------------ construcción
@@ -592,9 +595,8 @@ class SportsView(QWidget):
         page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
         import sports.faces_ui as FUI
         card = page.card("Reconocimiento de caras")
-        card.add(VK.note("Viene apagado. Se puede encender con una sola persona con permiso; también tiene que "
-                         "estar encendido en Ajustes de PhootFlow (Privacidad). Si nadie tiene ya el permiso, se "
-                         "apaga solo. Las fotos de menores nunca se usan para entrenar IA.", "muted"))
+        import people
+        card.add(VK.note(people.NOTICE, "muted"))
         self.c_faces = QCheckBox("Usar el reconocimiento de caras con este club")
         self.c_faces.toggled.connect(self._faces_toggled)
         card.add(self.c_faces)
@@ -604,7 +606,7 @@ class SportsView(QWidget):
             ("Deportista", lambda a: a["name"]), ("Menor", lambda a: _yes(a["minor"])),
             ("Imagen", lambda a: SM.CONSENT[a["consent"]["image"]]),
             ("Publicar", lambda a: SM.CONSENT[a["consent"]["publish"]]),
-            ("Caras", lambda a: _yes(a["consent"]["faces"])), ("Firma", lambda a: a["consent"]["by"]),
+            ("Firma", lambda a: a["consent"]["by"]),
             ("Estado", lambda a: SM.CONSENT_TEXT[SM.consent_state(a)])],
             rows=lambda: [a for a in SM.athletes_of(self.doc) if a["active"]], add_text="Añadir deportista")
         t.b_add.hide()
@@ -706,7 +708,7 @@ class SportsView(QWidget):
             self._refresh_stats()
         if key == "classify":
             self._fill_cls_events()
-            self.cl_how.setText("Caras: también se propone a quien ha dado su permiso y tiene fotos de referencia."
+            self.cl_how.setText("Caras: también se propone a quien ya tiene nombre en otro partido o fotos de referencia."
                                 if self.doc and SF.active(self.doc) else "No se miran caras.")
         if key == "finder":
             self.finder.refresh()
@@ -756,26 +758,15 @@ class SportsView(QWidget):
         self.frame.go("group")
 
     def permit(self, a: dict, ask: bool = True) -> bool:
-        """«Pedir permiso…» (el diálogo) o «Retirar…» (pregunta antes y borra al momento)."""
+        """«Apuntar permiso…» (el diálogo) o «Retirar permiso…» (pregunta antes; además no se le vuelve a reconocer)."""
         import sports.faces_ui as FUI
         if self.doc is None:
             return False
         if SM.face_auth_ok(self.doc, a)[0]:
-            n = SF.ref_count(self.cfg, self.doc, a["id"])
-            if ask and not self._ask(f"¿Retirar el permiso de {a['name']}? Se borran ahora sus {n} referencias y "
-                                     "las propuestas por su cara sin confirmar. Las fotos que ya confirmaste siguen "
-                                     "siendo suyas."
-                                     + (" Los grupos de caras que tienes a medias se cierran."
-                                        if self.groups.g is not None else "")):
+            if ask and not self._ask(f"¿Retirar el permiso de {a['name']}? " + self._wipe_text(a)):
                 return False
             SM.revoke_faces(self.doc, a["id"])
-            err = self._faces_wipe()
-            self._changed("Retirar el permiso de caras")
-            self.save_now()                      # que un cierre inesperado no devuelva el permiso
-            left = SF.leftovers(self.cfg, self.doc, a["id"])
-            if err or left:
-                self._info(f"El permiso de {a['name']} está retirado y ya no se le busca, pero queda por borrar: "
-                           + ("; ".join(left) or err) + ". Se vuelve a intentar cada vez que abras el club.")
+            self._wipe_person(a, "Retirar el permiso de caras")
         else:
             dlg = FUI.PermitDialog(self, self.doc, a)
             if dlg.exec() != dlg.Accepted:
@@ -784,10 +775,37 @@ class SportsView(QWidget):
         self._refresh_privacy()
         return True
 
-    def face_notice(self, grouping: bool = False) -> bool:
-        """La pantalla de qué se analiza y qué se guarda. True = la ha leído y quiere seguir."""
-        import sports.faces_ui as FUI
-        return FUI.NoticeDialog(self, self.doc, grouping).exec() == QDialog.Accepted
+    def toggle_no_faces(self, a: dict, ask: bool = True) -> bool:
+        """«No reconocer» (pregunta antes y borra al momento) o «Volver a reconocer»."""
+        if self.doc is None:
+            return False
+        if a["id"] in self.doc["privacy"]["no_faces"]:
+            SM.set_no_faces(self.doc, a["id"], False)
+            self._changed("Volver a reconocer")
+            self.save_now()
+        else:
+            if ask and not self._ask(f"¿No reconocer a {a['name']} por la cara? " + self._wipe_text(a)):
+                return False
+            SM.set_no_faces(self.doc, a["id"], True)
+            self._wipe_person(a, "No reconocer")
+        self._refresh_privacy()
+        return True
+
+    def _wipe_text(self, a: dict) -> str:
+        n = SF.ref_count(self.cfg, self.doc, a["id"])
+        refs = "su referencia" if n == 1 else f"sus {n} referencias"
+        return ("Se borran ahora " + (refs + " y " if n else "") + "las propuestas por su cara sin confirmar, y no se le "
+                "vuelve a proponer. Las fotos que ya confirmaste siguen siendo suyas."
+                + (" Los grupos de caras que tienes a medias se cierran." if self.groups.g is not None else ""))
+
+    def _wipe_person(self, a: dict, label: str) -> None:
+        err = self._faces_wipe()
+        self._changed(label)
+        self.save_now()                          # que un cierre inesperado no lo deshaga
+        left = SF.leftovers(self.cfg, self.doc, a["id"])
+        if err or left:
+            self._info(f"Ya no se reconoce a {a['name']}, pero queda por borrar: "
+                       + ("; ".join(left) or err) + ". Se vuelve a intentar cada vez que abras el club.")
 
     def edit_face_text(self) -> None:
         import sports.faces_ui as FUI
@@ -798,13 +816,12 @@ class SportsView(QWidget):
             self.set_face_text(dlg.value())
 
     def set_face_text(self, text: str | None) -> None:
-        """Cambia el texto del permiso y borra en el momento las caras de quien firmó otro."""
+        """Cambia el texto del permiso (el registro dice quién firmó otro)."""
         try:
             SM.set_face_text(self.doc, text)
         except ValueError as e:
             self._info(str(e))
             return
-        self._faces_sync()
         self._changed("Texto del permiso")
         self.save_now()
         self._refresh_privacy()
@@ -1164,28 +1181,15 @@ class SportsView(QWidget):
         dlg = RecordDialog(self, f"Consentimiento de {a['name']}", self.spec["consent"], values, self.doc, note=note)
         if dlg.exec() != QDialog.Accepted:
             return
-        was = self.doc["privacy"]["face_recognition"]
         SM.update(self.doc, "athletes", iid, consent=dlg.values()["consent"])
-        if was and not self.doc["privacy"]["face_recognition"]:
-            self._info("El reconocimiento de caras se ha apagado: nadie tiene ya la autorización de caras vigente.")
         self._changed("Consentimiento")
         self._refresh_all(select={"athletes": iid, "consent": iid})
 
     def _faces_toggled(self, on: bool) -> None:
         if self._loading or self.doc is None or on == self.doc["privacy"]["face_recognition"]:
             return
-        if on and SM.can_enable_faces(self.doc)[0] and not self.face_notice():
-            self._refresh_privacy()              # no ha seguido: la casilla vuelve a apagado
-            return
-        try:
-            SM.set_face_recognition(self.doc, on)
-        except ValueError as e:
-            self._info(claro(e))
-            self._refresh_privacy()
-            return
-        if on:
-            SM.accept_face_notice(self.doc)
-        elif (err := self._faces_wipe()):
+        SM.set_face_recognition(self.doc, on)
+        if not on and (err := self._faces_wipe()):
             self._info(f"Está apagado y no se mira ninguna cara, pero no se han podido borrar todos los datos: {err}. "
                        "Se vuelve a intentar cada vez que abras el club.")
         self._changed("Reconocimiento de caras")
@@ -1548,7 +1552,7 @@ class SportsView(QWidget):
         def prog(a, b, label):
             dlg.setMaximum(b)
             dlg.setValue(a)
-            dlg.setLabelText(f"Clasificando {label}: {a} de {b}")
+            dlg.setLabelText(label if label == SF.GET_TEXT else f"Clasificando {label}: {a} de {b}")
         th.progress.connect(prog)
         dlg.canceled.connect(th.cancel)
         th.finished.connect(lambda: self._classify_done(th, dlg, e["id"]))
@@ -1564,6 +1568,8 @@ class SportsView(QWidget):
         dlg.close()
         if th.error:
             self._info(f"No se pudo clasificar:\n{th.error}")
+        elif th.note:
+            self._info(th.note)
         e = SM.item(self.doc, "events", eid) if self.doc is not None else None
         if e is None:
             return
@@ -1664,9 +1670,8 @@ class SportsView(QWidget):
             self.pr_state.setText("")
             self.log_list.clear()
             return
-        ok, missing = SM.can_enable_faces(d)
-        self.pr_state.setText("" if ok else "Para encenderlo hace falta al menos un deportista con su autorización "
-                              "de caras vigente." if d["athletes"] else "Aún no hay deportistas.")
+        self.pr_state.setText("" if SF.global_on() else "Está apagado en Ajustes › Privacidad: no se mira ninguna cara.")
+        self.pr_state.setVisible(not SF.global_on())
         self.log_list.clear()
         for x in reversed(d["log"][-300:]):
             self.log_list.addItem(time.strftime("%d/%m/%Y %H:%M", time.localtime(x["t"])) +

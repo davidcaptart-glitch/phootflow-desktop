@@ -12,12 +12,12 @@ copiar a otro PC (`store.import_file`). Contenido:
 - `events`: partidos, pruebas, carreras o entrenamientos de una temporada, con equipos del club, rival, lugar,
   competición, jornada, resultado y las **sesiones de Events** enlazadas (`workspaces.photo_sessions`: enlazar no
   copia ni mueve; importar copia y nunca borra el origen). Las fotos se analizan, revisan y exportan en Events.
-- `privacy.face_recognition`: apagado de fábrica. Reconocer a un deportista por fotos suyas de referencia
-  (`sports.faces`, D-312/D-315) va **persona por persona**: solo quien tiene `face_auth` vigente (`face_auth_ok`:
-  concedida, sin retirar, de la temporada actual que no ha acabado, con quién firma, fecha y la huella del texto
-  en vigor `face_text`: el de PhootFlow o el del club; en un menor firma su tutor, nunca él mismo). El «sí» a caras del consentimiento antiguo
-  (`consent.faces`, todo el club o nadie) no vale para esto: se vuelve a pedir. Encender el club pide al menos uno
-  con la autorización vigente; además hace falta el interruptor general de PhootFlow (⚙ › Privacidad).
+- `privacy.face_recognition`: encendido de fábrica (D-348); un club que se apagó a mano sigue apagado. Además manda el
+  interruptor general de PhootFlow (Ajustes › Privacidad). No hace falta el permiso de nadie: tenerlo es cosa de quien
+  usa el programa. `privacy.no_faces` = ids de los deportistas marcados «No reconocer»: a esos ni se les guarda una
+  referencia ni se les propone (`can_recognize`, la única puerta). `face_auth` es un **registro opcional** del permiso
+  firmado (`face_auth_ok` dice si está al día: temporada, quién firma, texto en vigor `face_text`; en un menor firma su
+  tutor); retirarlo marca además «No reconocer».
 - `log`: registro de solo añadir de lo que importa (consentimientos, importar plantillas, sesiones, caras), con
   fecha; se guarda con el club y viaja con él.
 - `galleries`, `orders`: vacíos hasta sus fases (5 y 6).
@@ -152,9 +152,9 @@ def _athlete(d: dict) -> dict:
             "notes": _s(d.get("notes"), MAX_TEXT)}
 
 
-# Autorización de caras por persona (D-315, D-345): lo que se acepta al firmar. El texto en vigor del club es
+# Permiso de caras por persona (D-315, D-345), opcional desde D-348: lo que se acepta al firmar. El texto en vigor del club es
 # `face_text(doc)`: el que propone PhootFlow (`FACE_TERMS`) o el del propio club (`set_face_text`). Cada permiso
-# guarda la versión y la **huella** (SHA-256) del texto firmado: si el texto cambia, hay que volver a pedirlo.
+# guarda la versión y la **huella** (SHA-256) del texto firmado: así se sabe qué firmó cada uno.
 # Nadie ha revisado legalmente el texto de PhootFlow: `FACE_NOTE` va siempre con él y no se dice otra cosa.
 FACE_TEXT = "phootflow-1"
 FACE_NOTE = "Texto propuesto por PhootFlow. Compruébalo antes de usarlo con tu club."
@@ -279,12 +279,13 @@ def normalize(doc: dict) -> dict:
         e["sessions"] = keep
     _clean_refs(d)
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
-    d["privacy"] = {"face_recognition": bool(p.get("face_recognition", False)), "notes": _s(p.get("notes"), MAX_TEXT),
-                    "face_notice": _date(p.get("face_notice")), "face_texts": _face_texts(p.get("face_texts")),
-                    "face_own": bool(p.get("face_own", False))}
+    d["privacy"] = {"face_recognition": bool(p["face_recognition"]) if "no_faces" in p and "face_recognition" in p
+                    else not _hand_off(d.get("log")), "notes": _s(p.get("notes"), MAX_TEXT),
+                    "face_texts": _face_texts(p.get("face_texts")), "face_own": bool(p.get("face_own", False)),
+                    # antes de D-348 no había marca: quien retiró su permiso dijo que no
+                    "no_faces": _ids(p.get("no_faces")) if "no_faces" in p else
+                    [a["id"] for a in d["athletes"] if a["face_auth"]["revoked"]]}
     d["privacy"]["face_own"] = d["privacy"]["face_own"] and bool(d["privacy"]["face_texts"])
-    if d["privacy"]["face_recognition"] and not can_enable_faces(d)[0]:
-        d["privacy"]["face_recognition"] = False
     d["log"] = [{"t": _num(x.get("t"), 0.0), "action": _s(x.get("action"), 60), "detail": _s(x.get("detail"), 400)}
                 for x in d.get("log") or [] if isinstance(x, dict)][-MAX_LOG:]
     for k in ("galleries", "orders"):
@@ -350,7 +351,6 @@ def update(doc: dict, coll: str, iid: str, **fields) -> dict:
         if changed:
             log(doc, "consentimiento", f"{x['name']}: " + ", ".join(
                 f"{_CONSENT_LOG[k]} {_yes(x['consent'][k])}" for k in changed))
-        _faces_off_if_nobody(doc)
     return x
 
 
@@ -372,7 +372,6 @@ def remove(doc: dict, coll: str, iid: str) -> bool:
     _clean_refs(doc)
     if coll == "athletes":
         log(doc, "baja", f"Ficha de {x['name']} quitada")
-        _faces_off_if_nobody(doc)
     return True
 
 
@@ -474,7 +473,7 @@ def text_mark(t: dict) -> str:
 
 def set_face_text(doc: dict, text: str | None, today: dt.date | None = None) -> int:
     """Pone el texto del club (una línea por punto) o, con None, vuelve al de PhootFlow. Los permisos firmados con
-    otro texto dejan de valer (`sports.faces.sync` borra sus datos). Devuelve cuántos vigentes se pierden."""
+    otro texto dejan de estar al día en el registro. Devuelve cuántos."""
     had = [a for a in doc["athletes"] if face_auth_ok(doc, a, today)[0]]
     p = doc["privacy"]
     before = face_text(doc)["sha"]
@@ -498,55 +497,67 @@ def set_face_text(doc: dict, text: str | None, today: dt.date | None = None) -> 
     now = face_text(doc)
     if now["sha"] != before:
         log(doc, "caras", f"Texto del permiso cambiado: {text_mark(now)}")
-        _faces_off_if_nobody(doc)
     return sum(1 for a in had if not face_auth_ok(doc, a, today)[0])
 
 
-def _faces_off_if_nobody(doc: dict) -> None:
-    if doc["privacy"]["face_recognition"] and not can_enable_faces(doc)[0]:
-        doc["privacy"]["face_recognition"] = False
-        log(doc, "caras", "Reconocimiento de caras apagado: nadie tiene ya la autorización vigente")
+HAND_OFF, HAND_ON = "Reconocimiento de caras apagado", "Reconocimiento de caras activado"
 
 
-def accept_face_notice(doc: dict, today: dt.date | None = None) -> None:
-    """Se ha leído y aceptado la pantalla de qué se analiza y qué se guarda (D-345). Se apunta con su fecha."""
-    doc["privacy"]["face_notice"] = (today or dt.date.today()).isoformat()
-    log(doc, "caras", "Leído y aceptado qué analiza y qué guarda el reconocimiento de caras")
+def _hand_off(rows) -> bool:
+    """¿Se apagó a mano en este club, antes de D-348? Lo dice su registro: lo último fue apagarlo (que se apagara solo,
+    porque nadie tenía el permiso, lleva otra frase y no cuenta)."""
+    last = [x.get("detail") for x in rows or [] if isinstance(x, dict) and x.get("detail") in (HAND_OFF, HAND_ON)]
+    return bool(last) and last[-1] == HAND_OFF
 
 
-def keep_faces_privacy(new: dict, current: dict, today: dt.date | None = None) -> dict:
-    """Deshacer o volver a una versión nunca devuelve un permiso retirado, ni enciende las caras, ni quita líneas del
-    registro. Cambia `new` (el estado al que se vuelve) según `current` (el de ahora)."""
-    now = (today or dt.date.today()).isoformat()
+def can_recognize(doc: dict, a: dict | None) -> tuple[bool, str]:
+    """¿Se puede reconocer a esa persona por la cara? (sí o no, y por qué no). La única puerta: con «No reconocer» no se
+    calcula ni se guarda su referencia, ni se propone."""
+    if a is None or not a.get("active", True):
+        return False, "Está de baja en el club."
+    if a["id"] in doc["privacy"]["no_faces"]:
+        return False, "Está marcado «No reconocer»."
+    return True, ""
+
+
+def set_no_faces(doc: dict, aid: str, on: bool) -> None:
+    """Marca o quita «No reconocer». `sports.faces.sync` borra después lo que hubiera de su cara."""
+    a = item(doc, "athletes", aid)
+    if a is None:
+        raise KeyError(aid)
+    ids = doc["privacy"]["no_faces"]
+    if on == (aid in ids):
+        return
+    ids.append(aid) if on else ids.remove(aid)
+    log(doc, "caras", f"{a['name']}: " + ("no reconocer" if on else "se le vuelve a reconocer"))
+
+
+def keep_faces_privacy(new: dict, current: dict) -> dict:
+    """Deshacer o volver a una versión nunca quita un «No reconocer», ni devuelve un permiso retirado, ni enciende o apaga
+    las caras, ni quita líneas del registro. Cambia `new` (el estado al que se vuelve) según `current` (el de ahora)."""
     for a in new["athletes"]:
         cur = item(current, "athletes", a["id"])
-        if cur is None:                                # su ficha se quitó, y con ella sus datos: hay que pedirlo otra vez
-            if a["face_auth"]["granted"] and not a["face_auth"]["revoked"]:
-                a["face_auth"]["revoked"] = now
-        elif cur["face_auth"]["revoked"]:
+        if cur is not None and cur["face_auth"]["revoked"]:
             a["face_auth"] = copy.deepcopy(cur["face_auth"])
-    p, c = new["privacy"], current["privacy"]
-    p["face_recognition"] = p["face_recognition"] and c["face_recognition"]
-    for k in ("face_notice", "face_texts", "face_own"):
-        p[k] = copy.deepcopy(c[k])
+    for k in ("face_recognition", "no_faces", "face_texts", "face_own"):
+        new["privacy"][k] = copy.deepcopy(current["privacy"][k])
     new["log"] = copy.deepcopy(current["log"])
-    _faces_off_if_nobody(new)
     return new
 
 
 def face_auth_ok(doc: dict, a: dict, today: dt.date | None = None) -> tuple[bool, str]:
-    """¿Tiene `a` la autorización de caras vigente? (sí o no, y por qué no). Es la única puerta: sin ella no se
-    calcula ni se guarda su referencia, ni se propone nadie por su cara."""
+    """¿Está al día el permiso apuntado de `a`? (sí o no, y por qué no). Es solo el registro: reconocer no depende de
+    esto (`can_recognize`)."""
     f = a.get("face_auth") or {}
     today = (today or dt.date.today()).isoformat()
     if not a.get("active", True):
         return False, "Está de baja en el club."
     if not f.get("granted"):
-        return False, "No ha dado la autorización de caras."
+        return False, "Sin permiso de caras apuntado."
     if f.get("revoked"):
         return False, "Retiró la autorización."
     if f.get("sha") != face_text(doc)["sha"]:
-        return False, "La firmó con otro texto: hay que volver a pedirla."
+        return False, "La firmó con otro texto."
     if not f.get("by") or not f.get("date"):
         return False, "Falta quién firma o la fecha."
     if a.get("minor") and (_key(f["by"]) == _key(a["name"])
@@ -605,6 +616,7 @@ def grant_faces(doc: dict, aid: str, by: str, date: str, text: str = "", relatio
                                  "sha": t["sha"],
                                  "season": doc["current"], "relation": relation, "paper": paper})
     log(doc, "caras", f"{a['name']}: autorización de caras dada (firma {_s(by, 120)}, texto {text_mark(t)})")
+    set_no_faces(doc, aid, False)
     return a
 
 
@@ -621,37 +633,21 @@ def signed(doc: dict, a: dict) -> dict:
 
 
 def revoke_faces(doc: dict, aid: str, today: dt.date | None = None) -> dict:
-    """Retira la autorización. `sports.faces.sync` borra después su referencia y sus sugerencias por cara."""
+    """Retira el permiso y marca «No reconocer». `sports.faces.sync` borra después lo que hubiera de su cara."""
     a = item(doc, "athletes", aid)
     if a is None:
         raise KeyError(aid)
     if a["face_auth"]["granted"] and not a["face_auth"]["revoked"]:
         a["face_auth"]["revoked"] = (today or dt.date.today()).isoformat()
         log(doc, "caras", f"{a['name']}: autorización de caras retirada")
-        _faces_off_if_nobody(doc)
+        set_no_faces(doc, aid, True)
     return a
 
 
-def can_enable_faces(doc: dict) -> tuple[bool, list[dict]]:
-    """Persona por persona (D-315): se puede encender con al menos un deportista con la autorización vigente.
-    Devuelve (se puede, deportistas activos sin ella)."""
-    act = [a for a in doc["athletes"] if a["active"]]
-    missing = [a for a in act if not face_auth_ok(doc, a)[0]]
-    return len(missing) < len(act), missing
-
-
 def set_face_recognition(doc: dict, on: bool) -> None:
-    if on:
-        ok, missing = can_enable_faces(doc)
-        if not ok:
-            raise ValueError("Para activar el reconocimiento de caras hace falta al menos un deportista con su "
-                             "autorización de caras vigente (cada persona la da para sí; en un menor, su tutor)."
-                             if doc["athletes"] else "Aún no hay deportistas.")
     if doc["privacy"]["face_recognition"] != bool(on):
         doc["privacy"]["face_recognition"] = bool(on)
-        if not on:
-            doc["privacy"]["face_notice"] = ""         # al volver a encender se vuelve a leer
-        log(doc, "caras", "Reconocimiento de caras " + ("activado" if on else "apagado"))
+        log(doc, "caras", HAND_ON if on else HAND_OFF)
 
 
 # ------------------------------------------------------------------ sesiones de Events

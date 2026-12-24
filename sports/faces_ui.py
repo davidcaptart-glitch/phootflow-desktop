@@ -4,15 +4,15 @@
 - `GroupsPage` («Agrupar por caras», desde Clasificar): grupos de un partido, Sin nombre · Con nombre · Solo en una
   foto; «¿Es X?» cuando hay referencias (solo propuesta: Sí / No) y «Poner nombre…»; «Terminar» borra las caras.
 - `GroupPage` (un grupo): sus fotos con × para sacar las que no son, «¿Quién es?» con la plantilla y la pista del
-  dorsal, lo que se recuerda según su permiso, «No es del club» y «Unir con otro…».
-- `NoticeDialog`: la única pantalla al encender (D-345): qué analiza, qué guarda, cuánto tiempo y quién responde.
-- `PermitDialog`: el permiso de caras de una persona (quién firma, qué es suyo, fecha, lo que se acepta, «lo ha
+  dorsal, lo que se recuerda, «No es del club» y «Unir con otro…».
+- `PermitDialog`: apuntar el permiso (opcional, D-348) de caras de una persona (quién firma, qué es suyo, fecha, lo que se acepta, «lo ha
   firmado y tengo el papel»). Si falta algo no deja guardar. «Imprimir para firmar…».
 - `TextDialog`: el texto del permiso, el de PhootFlow o el del club, con su versión y su huella.
-- `RefsDialog`: sus fotos de referencia (1 a 5), «Ver lo firmado», «Retirar…».
-- `PermitsCard`: la lista de permisos de Privacidad.
+- `RefsDialog`: sus fotos de referencia (1 a 5), «No reconocer» y su permiso.
+- `PermitsCard`: a quién se reconoce y a quién no, en Privacidad.
 
-Todo apagado de fábrica. Con el interruptor general apagado no se calcula ninguna cara.
+Encendido de fábrica y sin ventana que aceptar: una línea (`people.NOTICE`). Con el interruptor general apagado no se
+calcula ninguna cara. El modelo se baja la primera vez que hace falta (`get_model`).
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QFileDi
                                QScrollArea, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
+import people as P
 import sports.classify as SCL
 import sports.faces as SF
 import sports.groups as SG
@@ -37,71 +38,37 @@ from workspaces import view_kit as VK
 
 FACE_PX = 64
 
-# La pantalla al encender (D-345). Cada frase es lo que hace el programa: si cambia el código, cambia aquí.
-NOTICE = (
-    ("Qué analiza", "Las caras de las fotos de los partidos que elijas. De todas las personas que salen, también "
-                    "rivales, público y menores, y también de quien no ha dado permiso: hay que mirar cada cara para "
-                    "saber de quién es."),
-    ("Qué guarda", "De quien ha dado permiso: unos números que describen su cara, cifrados y en este ordenador. "
-                   "De los demás, nada. Al agrupar un partido, las caras de todos se guardan cifradas mientras lo "
-                   "revisas y se borran al pulsar «Terminar» o la próxima vez que abras SPORTS."),
-    ("Cuánto tiempo", "Hasta que termine la temporada, o antes si alguien retira su permiso: entonces se borra en ese "
-                      "momento. Al acabar la temporada se borra la primera vez que abras SPORTS."),
-    ("Qué hace con ello", "Propone nombres. No da ninguno por bueno: lo confirmas tú. Estos datos no se mandan a la IA "
-                          "ni se suben a la nube."),
-    ("Quién es el responsable", "Tú, como fotógrafo. Informa a quien sale en las fotos y comprueba qué te exige la ley "
-                                "antes de usarlo, sobre todo con menores."),
-)
-NOTICE_EVENTS = ("Aparte de SPORTS: con «Reconocer caras» encendido en Ajustes, EVENTS también guarda las caras de las "
-                 "sesiones que analiza. Se borran en EVENTS, en ⚙ › Privacidad.")
-NOTICE_OFF = ("«Reconocer caras» está apagado en los Ajustes de PhootFlow (Privacidad). Hasta que lo enciendas allí no se "
-              "analiza ninguna cara.")
+OFF_TEXT = ("El reconocimiento de caras está apagado en Ajustes › Privacidad: no se mira ninguna cara. Lo demás de SPORTS "
+            "funciona igual.")
 
 
-class NoticeDialog(QDialog):
-    """«Antes de encender»: una sola pantalla. `grouping` = se abre al ir a agrupar un partido por primera vez."""
+class ModelThread(QThread):
+    """Baja el modelo de caras la primera vez que hace falta."""
+    progress = Signal(int, int)
 
-    def __init__(self, parent, doc: dict, grouping: bool = False):
-        super().__init__(parent)
-        self.setWindowTitle("Reconocimiento de caras")
-        self.setMinimumWidth(620)
-        v = QVBoxLayout(self)
-        v.setSpacing(10)
-        t = QLabel(f"Antes de buscar caras · {doc['name']}" if grouping else
-                   f"Encender el reconocimiento de caras · {doc['name']}")
-        t.setObjectName("h1")
-        t.setWordWrap(True)
-        v.addWidget(t)
-        c = VK.Card()
-        self.texts = []
-        for title, text in NOTICE:
-            head = QLabel(title)
-            head.setObjectName("cardTitle")
-            c.add(head)
-            self.texts.append(VK.note(text, "muted"))
-            c.add(self.texts[-1])
-        v.addWidget(c)
-        self.texts.append(VK.note(NOTICE_EVENTS, "muted"))
-        v.addWidget(self.texts[-1])
-        if not SF.global_on():
-            self.texts.append(VK.note(NOTICE_OFF, "warn"))
-            v.addWidget(self.texts[-1])
-        h = QHBoxLayout()
-        h.addStretch(1)
-        no = VK.button("Cancelar", "ghost")
-        no.clicked.connect(self.reject)
-        self.b_ok = VK.button("Entendido, buscar las caras" if grouping else "Entendido, encender", "primary")
-        self.b_ok.clicked.connect(self.accept)
-        h.addWidget(no)
-        h.addWidget(self.b_ok)
-        v.addLayout(h)
-        no.setDefault(True)              # Intro no enciende nada: se enciende a propósito
-        self.b_ok.setAutoDefault(False)
-        self.setFixedWidth(640)
-        self.ensurePolished()
-        for lab in self.texts:           # ni una línea cortada: es lo que hay que leer
-            lab.ensurePolished()
-            lab.setMinimumHeight(lab.heightForWidth(640 - 80))
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg, self.ok = cfg, False
+
+    def run(self):
+        self.ok = SF.ensure(self.cfg, self.progress.emit)
+
+
+def get_model(parent, cfg: str) -> bool:
+    """El modelo de caras listo; si hay que bajarlo, con una barra que se puede dejar de mirar. False = no se ha podido."""
+    if SF.ready() or not SF.global_on():
+        return SF.ready() and SF.global_on()
+    dlg = QProgressDialog(SF.GET_TEXT, "", 0, 100, parent)
+    dlg.setWindowTitle("Reconocer caras")
+    dlg.setCancelButton(None)
+    dlg.setWindowModality(Qt.WindowModal)
+    th = ModelThread(cfg)
+    th.progress.connect(lambda a, b: dlg.setValue(min(99, a * 100 // b) if b else 0))
+    th.finished.connect(dlg.reset)
+    th.start()
+    dlg.exec()
+    th.wait()
+    return th.ok
 
 
 class TextDialog(QDialog):
@@ -154,8 +121,8 @@ class TextDialog(QDialog):
                                f" · {SM.text_mark(cur)}" if same else "")))
         n = sum(1 for a in self.doc["athletes"] if SM.face_auth_ok(self.doc, a)[0])
         self.why.setText("" if same or not n else
-                         f"Hay {n} permiso(s) firmado(s) con el texto de ahora. Al cambiarlo dejan de valer, se borran "
-                         "sus fotos de referencia y hay que volver a pedirlos.")
+                         f"Hay {n} permiso(s) firmado(s) con el texto de ahora. Al cambiarlo constará que "
+                         "firmaron otro texto.")
         self.why.setVisible(bool(self.why.text()))
         self.b_own.setEnabled(own)
         self.b_save.setEnabled(bool(terms) and not same)
@@ -196,6 +163,7 @@ def face_pixmap(event: dict, g: SG.Grouping, key: str, size: int = FACE_PX) -> Q
 
 class BuildThread(QThread):
     progress = Signal(int, int)
+    label = Signal(str)
 
     def __init__(self, cfg, doc, event):
         super().__init__()
@@ -206,6 +174,11 @@ class BuildThread(QThread):
 
     def run(self):
         try:
+            if not SF.ready():
+                self.label.emit(SF.GET_TEXT)
+                if not SF.ensure(self.cfg, self.progress.emit):
+                    raise RuntimeError(SF.NO_MODEL)
+                self.label.emit("Buscando caras…")
             self.result = SG.build(self.cfg, self.doc, self.match, progress=self.progress.emit,
                                    cancelled=lambda: self._cancel)
         except (PermissionError, RuntimeError) as e:
@@ -229,6 +202,7 @@ class GroupsPage(QWidget):
         self.page = VK.Page("Agrupar por caras", "Sin foto de referencia: tú pones el nombre. No hace falta foto "
                                                  "de referencia.")
         v.addWidget(self.page)
+        self.page.add(VK.note(P.NOTICE, "faint"))
         back = self.page.ghost("‹ Clasificar")
         back.clicked.connect(lambda: self.view.show_section("classify"))
         row = QHBoxLayout()
@@ -276,8 +250,7 @@ class GroupsPage(QWidget):
             if e["sessions"]:
                 self.c_event.addItem(f"{e['date']} · {SM.event_title(d, e)}".strip(" ·"), e["id"])
         on = SF.global_on()
-        self.off.setText("" if on else "El reconocimiento de caras está apagado en PhootFlow (Ajustes › "
-                                       "Privacidad): no se calcula ninguna cara.")
+        self.off.setText("" if on else OFF_TEXT)
         self.off.setVisible(not on)
         self.b_build.setEnabled(on and self.c_event.count() > 0)
         self.draw()
@@ -290,19 +263,15 @@ class GroupsPage(QWidget):
         if e is None:
             return
         if not SF.global_on():
-            self.view._info("El reconocimiento de caras está apagado en PhootFlow: no se calcula ninguna cara.")
+            self.view._info(OFF_TEXT)
             return
-        if not d["privacy"]["face_notice"]:          # la primera vez: qué se analiza y qué se guarda
-            if not self.view.face_notice(grouping=True):
-                return
-            SM.accept_face_notice(d)
-            self.view._changed("Reconocimiento de caras")
         self.finish(ask=False)
         dlg = QProgressDialog("Buscando caras…", "Cancelar", 0, 0, self)
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(400)
         th = BuildThread(self.view.cfg, d, e)
         th.progress.connect(lambda a, b: (dlg.setMaximum(b), dlg.setValue(a)))
+        th.label.connect(dlg.setLabelText)
         dlg.canceled.connect(lambda: setattr(th, "_cancel", True))
         self._th = th
 
@@ -430,7 +399,7 @@ class GroupsPage(QWidget):
 
 
     def drop(self) -> None:
-        """Se ha retirado un permiso o apagado el club: los grupos a medias fuera, de la memoria y del disco."""
+        """Se ha marcado «No reconocer» o apagado el club: los grupos a medias fuera, de la memoria y del disco."""
         SF.forget_groups(self.view.cfg, self.view.doc["id"])
         self.g, self.props = None, {}
         _PREV.clear()
@@ -492,9 +461,9 @@ class GroupPage(QWidget):
         self.page.add(row)
         rules = VK.Card("Qué se recuerda al poner un nombre")
         h = QHBoxLayout()
-        for title, text in (("Con permiso de caras", "El nombre, en estas fotos. Y puedes usarlas como referencia "
-                                                    "para otros partidos."),
-                            ("Sin permiso de caras", "Solo el nombre, en estas fotos. Su cara se borra al terminar."),
+        for title, text in (("Le pones nombre", "El nombre, en estas fotos. Y sus mejores caras, cifradas, para proponerle "
+                                                "en otros partidos hasta que acabe la temporada."),
+                            ("Marcado «No reconocer»", "Solo el nombre, en estas fotos. Su cara se borra al terminar."),
                             ("No es del club", "Nada. El grupo se quita y su cara se borra.")):
             c = VK.Card(title)
             c.add(VK.note(text, "muted"))
@@ -557,12 +526,13 @@ class GroupPage(QWidget):
         n = len(self.gp.g.photos(self.pid))
         first = a["name"].split()[0]
         self.b_is.setText(f"Es {a['name']} · {n} fotos")
-        if SM.face_auth_ok(d, a)[0] and SF.active(d):
-            self.info_title.setText(f"{first} tiene permiso de caras")
+        if SM.can_recognize(d, a)[0] and SF.active(d):
+            self.info_title.setText(f"Se recordará a {first}")
             self.info_text.setText(f"Su nombre se pone en estas {n} fotos y sus mejores caras se guardan, cifradas, "
-                                   "para proponerla en otros partidos.")
+                                   "para proponerlo en otros partidos.")
         else:
-            self.info_title.setText(f"{first} no tiene permiso de caras")
+            self.info_title.setText(f"{first} está marcado «No reconocer»" if SF.active(d) else
+                                    "Este club tiene las caras apagadas")
             self.info_text.setText(f"Su nombre se pone en estas {n} fotos y nada más. En el próximo partido no se "
                                    "le reconocerá.")
 
@@ -716,10 +686,10 @@ def signed_text(doc: dict, a: dict) -> str:
     """«Ver lo firmado»: quién, qué es, cuándo y qué versión del texto (no hay papel escaneado)."""
     s = SM.signed(doc, a)
     if not s["granted"]:
-        return f"{a['name']} no ha dado la autorización de caras."
+        return f"{a['name']} no tiene permiso de caras apuntado."
     lines = [f"Firma: {s['by']}" + (f" ({s['relation'].lower()})" if s["relation"] else ""),
              f"Fecha: {s['date']}", f"Temporada: {s['season'] or '—'}",
-             f"Versión del texto: {s['text']}" + (f" · huella {s['sha'][:12]}" if s["sha"] else "") + ("" if s["current_text"] else " (ya no vale: hay que pedirlo otra vez)"),
+             f"Versión del texto: {s['text']}" + (f" · huella {s['sha'][:12]}" if s["sha"] else "") + ("" if s["current_text"] else " (el texto ha cambiado desde entonces)"),
              "Tengo el papel firmado: " + ("sí" if s["paper"] else "no consta")]
     if s["revoked"]:
         lines.append(f"Retirada el {s['revoked']}.")
@@ -731,7 +701,7 @@ def signed_text(doc: dict, a: dict) -> str:
 
 # ------------------------------------------------------------------ referencias
 class RefsDialog(QDialog):
-    """Sus fotos de referencia (1 a 5): solo con permiso vigente; se guarda un vector cifrado, nunca la foto."""
+    """Sus fotos de referencia (1 a 5; se guarda un vector cifrado, nunca la foto), «No reconocer» y su permiso."""
 
     def __init__(self, view, a: dict):
         super().__init__(view)
@@ -753,10 +723,13 @@ class RefsDialog(QDialog):
         h.addLayout(col, 1)
         self.b_seen = VK.button("Ver lo firmado", "ghost")
         self.b_seen.clicked.connect(lambda: self.view._info(signed_text(self.view.doc, self.a)))
-        self.b_perm = VK.button("Retirar…", "ghost")
+        self.b_perm = VK.button("Retirar permiso…", "ghost")
         self.b_perm.clicked.connect(self.toggle_permit)
+        self.b_no = VK.button("No reconocer", "ghost")
+        self.b_no.clicked.connect(self.toggle_no)
         h.addWidget(self.b_seen)
         h.addWidget(self.b_perm)
+        h.addWidget(self.b_no)
         self.perm.add(h)
         v.addWidget(self.perm)
         self.refs = VK.Card("Fotos de referencia")
@@ -791,27 +764,36 @@ class RefsDialog(QDialog):
         d, a = self.view.doc, self.a
         ok, why = SM.face_auth_ok(d, a)
         f = a["face_auth"]
-        self.perm_title.setText("Permiso de caras vigente" if ok else "Sin permiso de caras vigente")
+        can, no = SM.can_recognize(d, a)
+        self.perm_title.setText("Se le reconoce por la cara" if can else no.rstrip("."))
         rel = SM.RELATIONS.get(f["relation"], "")
-        self.perm_text.setText((f"Firma {rel.lower() + ', ' if rel and f['relation'] != 'self' else ''}{f['by']} · "
-                                f"{f['date']} · vale hasta el final de la temporada") if ok else why)
-        self.b_perm.setText("Retirar…" if ok else "Pedir permiso…")
+        self.perm_text.setText((f"Permiso apuntado: firma {rel.lower() + ', ' if rel and f['relation'] != 'self' else ''}{f['by']} · "
+                                f"{f['date']}") if ok else
+                               f"Permiso apuntado, pero no está al día. {why}" if f["granted"] else
+                               "Sin permiso apuntado. Apuntarlo es opcional.")
+        self.b_perm.setText("Retirar permiso…" if ok else "Apuntar permiso…")
+        self.b_no.setText("Volver a reconocer" if a["id"] in d["privacy"]["no_faces"] else "No reconocer")
+        self.b_no.setEnabled(a["active"])
         self.b_seen.setEnabled(f["granted"])
         n = SF.ref_count(self.view.cfg, d, a["id"])
         self.refs.title.setText(f"Fotos de referencia · {n} de {SF.MAX_REFS}")
         for i, lab in enumerate(self.slots):
             lab.setText("✓\nReferencia " + str(i + 1) if i < n else "Libre")
-        can = ok and SF.active(d)
+        can = can and SF.active(d)
         self.b_add.setEnabled(can and n < SF.MAX_REFS)
         self.b_clear.setEnabled(n > 0)
         if not can:
-            self.why.setText("Para añadir fotos hace falta su permiso vigente y el reconocimiento de caras encendido "
-                             "en el club y en PhootFlow.")
+            self.why.setText(no or "Para añadir fotos, el reconocimiento de caras tiene que estar encendido en el club y en "
+                                   "Ajustes › Privacidad.")
         self.why.setVisible(not can or bool(self.why.text()))
 
     def add_photos(self, paths: list | None = None, describer=None) -> list:
         if paths is None:
             paths, _f = QFileDialog.getOpenFileNames(self, "Fotos de referencia", "", "Imágenes (*.jpg *.jpeg *.png)")
+        if paths and describer is None and SF.active(self.view.doc) and not get_model(self, self.view.cfg):
+            self.why.setText(SF.NO_MODEL)
+            self.why.setVisible(True)
+            return []
         out = []
         for p in paths:
             r = SF.add_reference(self.view.cfg, self.view.doc, self.a["id"], p,
@@ -836,15 +818,21 @@ class RefsDialog(QDialog):
 
     def toggle_permit(self) -> None:
         self.view.permit(self.a)
+        self.why.setText("")
+        self.refresh()
+
+    def toggle_no(self) -> None:
+        self.view.toggle_no_faces(self.a)
+        self.why.setText("")
         self.refresh()
 
 
 # ------------------------------------------------------------------ Privacidad
-PERMIT_COLS = ("Deportista", "Estado", "Firma", "Referencias", "")
+PERMIT_COLS = ("Deportista", "Por la cara", "Referencias", "Permiso (opcional)", "")
 
 
 class PermitsCard(QWidget):
-    """«Permisos · n de m»: quién ha dado permiso para reconocer su cara, persona por persona, y retirarlo."""
+    """A quién se reconoce por la cara y a quién no. El permiso firmado se puede apuntar, pero no hace falta."""
 
     def __init__(self, view):
         super().__init__()
@@ -853,12 +841,12 @@ class PermitsCard(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         h = QHBoxLayout()
-        self.title = QLabel("Permisos")
+        self.title = QLabel("Deportistas")
         self.title.setObjectName("cardTitle")
         h.addWidget(self.title)
         h.addStretch(1)
         self.chips = {}
-        for k, t in (("all", "Todos"), ("missing", "Sin permiso")):
+        for k, t in (("all", "Todos"), ("off", "No reconocer")):
             b = QPushButton(t)
             b.setObjectName("chip")
             b.setCheckable(True)
@@ -881,51 +869,52 @@ class PermitsCard(QWidget):
         self.t.setEditTriggers(QTableWidget.NoEditTriggers)
         self.t.horizontalHeader().setStretchLastSection(True)
         self.t.setColumnWidth(0, 200)
-        self.t.setColumnWidth(1, 120)
-        self.t.setColumnWidth(2, 260)
-        self.t.setColumnWidth(3, 170)
+        self.t.setColumnWidth(1, 140)
+        self.t.setColumnWidth(2, 170)
+        self.t.setColumnWidth(3, 260)
         self.t.setMinimumHeight(220)
         self.t.cellDoubleClicked.connect(lambda r, _c: self.view.open_refs(self.rows[r]))
         v.addWidget(self.t)
-        v.addWidget(VK.note("Doble clic en una persona: sus fotos de referencia y «Ver lo firmado». Se borra solo al "
-                            "acabar la temporada, al dar de baja a la persona o quitar su ficha, al apagar el "
-                            "interruptor del club o borrar el club. No va en la copia del club para otro PC ni sube "
-                            "a la nube.", "faint"))
+        v.addWidget(VK.note("Doble clic en una persona: sus fotos de referencia y su permiso. «No reconocer» borra lo que "
+                            "haya de su cara y no se le vuelve a proponer. Los datos de caras van cifrados y se borran "
+                            "solos al acabar la temporada, al dar de baja a la persona o quitar su ficha, y al apagar o "
+                            "borrar el club. No van en la copia del club para otro PC ni suben a la nube.", "faint"))
         self.rows: list = []
 
     def missing(self) -> list:
+        """Los que no tienen el permiso al día (para imprimir sus hojas)."""
         d = self.view.doc
         return [a for a in d["athletes"] if a["active"] and not SM.face_auth_ok(d, a)[0]] if d else []
 
     def refresh(self) -> None:
         d = self.view.doc
         self.rows = [a for a in (d["athletes"] if d else []) if a["active"]]
-        ok_n = sum(1 for a in self.rows if SM.face_auth_ok(d, a)[0])
-        self.title.setText(f"Permisos · {ok_n} de {len(self.rows)}")
-        self.chips["missing"].setText(f"Sin permiso  {len(self.rows) - ok_n}")
-        self.b_print.setEnabled(len(self.rows) > ok_n)
-        self.b_print.setToolTip("Una hoja por cada persona sin permiso" if len(self.rows) > ok_n else
-                                "Todos tienen ya su permiso" if self.rows else "Todavía no hay deportistas")
-        if self.mode == "missing":
-            self.rows = self.missing()
+        off = [a for a in self.rows if not SM.can_recognize(d, a)[0]]
+        self.title.setText(f"Deportistas · {len(self.rows)}")
+        self.chips["off"].setText(f"No reconocer  {len(off)}")
+        self.b_print.setEnabled(bool(self.missing()))
+        self.b_print.setToolTip("Una hoja por cada persona sin el permiso apuntado" if self.b_print.isEnabled() else
+                                "Todos tienen ya su permiso apuntado" if self.rows else "Todavía no hay deportistas")
+        if self.mode == "off":
+            self.rows = off
         self.t.setRowCount(0)                     # fuera los botones de antes
         self.t.setRowCount(len(self.rows))
         for r, a in enumerate(self.rows):
-            ok, why = SM.face_auth_ok(d, a)
-            f = a["face_auth"]
-            state = "Vigente" if ok else "Retirado" if f["revoked"] else "Sin permiso"
+            can = SM.can_recognize(d, a)[0]
+            ok, f = SM.face_auth_ok(d, a)[0], a["face_auth"]
             rel = SM.RELATIONS.get(f["relation"], "")
             firma = (f"{rel + ', ' if rel and f['relation'] != 'self' else 'Firma '}{f['by']} · {f['date']}" if ok
-                     else "Retiró la autorización." if f["revoked"] else "No ha dado la autorización de caras.")
-            n = SF.ref_count(self.view.cfg, d, a["id"]) if ok else 0
-            refs = (("1 referencia" if n == 1 else f"{n} referencias") if n else "Sin fotos de referencia") if ok else \
-                ("Datos de caras borrados" if f["revoked"] else "No se le busca por la cara")
+                     else f"Retirado · {f['revoked']}" if f["revoked"] else
+                     "No está al día" if f["granted"] else "Sin apuntar")
+            n = SF.ref_count(self.view.cfg, d, a["id"]) if can else 0
+            refs = "—" if not can else "Sin fotos de referencia" if not n else \
+                "1 referencia" if n == 1 else f"{n} referencias"
             for c, txt in enumerate((f"{a['number'] or '·'}  {a['name']}" + (" · menor" if a["minor"] else ""),
-                                     "● " + state, firma, refs)):
+                                     "Se le reconoce" if can else "No reconocer", refs, firma)):
                 it = QTableWidgetItem(txt)
                 if c == 1:
-                    it.setForeground(QColor(T.OK if ok else T.DANGER if f["revoked"] else T.WARN))
+                    it.setForeground(QColor(T.OK if can else T.WARN))
                 self.t.setItem(r, c, it)
-            b = VK.button("Retirar…" if ok else "Pedir permiso…", "small")
-            b.clicked.connect(lambda _c=False, x=a: self.view.permit(x))
+            b = VK.button("No reconocer" if can else "Volver a reconocer", "small")
+            b.clicked.connect(lambda _c=False, x=a: self.view.toggle_no_faces(x))
             self.t.setCellWidget(r, 4, b)

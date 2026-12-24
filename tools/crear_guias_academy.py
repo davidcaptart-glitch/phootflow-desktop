@@ -1284,13 +1284,17 @@ algunas por exportar, te lo dice.
 En **Privacidad** apuntas quién ha dado permiso. Si el jugador es menor, hace falta decir quién firma: su padre, su madre o su
 tutor.
 
-## 6. Reconocer caras, si quieres
-Viene apagado. Cada persona da su permiso: **Imprimir para firmar…** saca una hoja por jugador y **Pedir permiso…** lo apunta
-cuando tienes el papel. El texto lo propone PhootFlow: compruébalo antes de usarlo, o pon el de tu club en
-**Texto del permiso…**
+## 6. Reconocer por la cara
+Viene encendido. En **Clasificar**, pulsa **Agrupar por caras…** y luego **Buscar las caras**: junta las fotos de cada persona
+y tú le pones nombre. En los demás partidos, Sports propone quién es y tú dices sí o no. La primera vez baja lo que necesita
+(39 MB).
 
-Al encenderlo, una pantalla te dice qué analiza, qué guarda y cuánto tiempo. Después, Sports propone quién es cada uno y tú
-dices sí o no. **Retirar…** borra sus datos de caras en el momento.
+Las caras se analizan solo en este equipo y se guardan cifradas hasta que acaba la temporada. Tener el permiso de las personas
+que salen es cosa de quien usa el programa. Si lo tienes por escrito, puedes apuntarlo en **Privacidad**, con doble clic en la
+persona; no hace falta para que funcione.
+
+Si alguien no quiere, pulsa **No reconocer** en su fila: se borra lo que haya de su cara y no se le vuelve a proponer. Para
+apagarlo del todo, ve a Ajustes › Privacidad.
 
 ## Si una carpeta ha cambiado de sitio
 Aparece un aviso. **Buscar la carpeta…** le dice a Sports dónde está ahora.

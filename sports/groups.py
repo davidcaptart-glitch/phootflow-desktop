@@ -10,13 +10,9 @@ nuevo. Lo dice él: las fotos del grupo quedan **confirmadas** para esa persona 
   `<cfg>/sports/caras/grupos_<club>_<evento>.bin`; se borra al pulsar «Terminar» (`finish`) y, si el programa se
   cerró a medias, al volver a abrir SPORTS (`sweep`). Los nombres ya puestos no se pierden: quedan en las fotos.
   Nunca en `analisis.json` ni en `personas/conocidas.json`.
-- Al nombrar un grupo, sus caras salen del temporal. **Solo** si esa persona tiene la autorización de caras vigente
-  (`SM.face_auth_ok`) y el reconocimiento del club está encendido, sus mejores caras (`sports.faces`, hasta
-  `MAX_REFS`) se guardan como referencia cifrada para reconocerla en otros partidos. Sin autorización, el nombre vale
-  para esas fotos y no se guarda ninguna cara.
-
-Agrupar trata las caras de **todos** los que salen, también de quien no ha dado permiso: la ventana lo dice antes de
-empezar (`faces_ui.NoticeDialog`, D-345).
+- Al nombrar un grupo, sus caras salen del temporal y las mejores (`sports.faces`, hasta `MAX_REFS`) se guardan como
+  referencia cifrada para reconocerla en otros partidos. No hace falta su permiso (D-348). Si está marcada «No
+  reconocer» (`SM.can_recognize`) o el club lo tiene apagado, el nombre vale para esas fotos y no se guarda su cara.
 """
 from __future__ import annotations
 
@@ -149,7 +145,10 @@ def build(cfg: str, doc: dict, event: dict, describer=None, progress=None, cance
     import sports.classify as SCL
     if not SF.global_on():
         raise PermissionError("El reconocimiento de caras está apagado en PhootFlow (⚙ › Privacidad).")
-    describer = describer or SF.describe
+    if describer is None:
+        if not SF.ensure(cfg):               # la ventana lo ha bajado antes, con su progreso
+            raise RuntimeError(SF.NO_MODEL)
+        describer = SF.describe
     shots = []
     for s in event["sessions"]:
         rows = SCL.analysis_rows(s)
@@ -191,7 +190,7 @@ def not_in_club(cfg: str, g: Grouping, pid: str) -> None:
 
 
 def propose_names(cfg: str, doc: dict, event: dict, g: Grouping) -> dict[str, tuple[dict, float, str]]:
-    """Con referencias guardadas (club y PhootFlow encendidos, autorización vigente): para cada grupo sin nombre,
+    """Con referencias guardadas (club y PhootFlow encendidos): para cada grupo sin nombre,
     el deportista del partido al que más se parece {grupo: (deportista, parecido, por qué)}. **Solo propuesta**:
     nada se confirma hasta que el fotógrafo dice «Sí». Apagado = {} sin leer nada."""
     team_ids = set(event["teams"])
@@ -248,8 +247,8 @@ def hints(doc: dict, event: dict, g: Grouping, pid: str) -> list[tuple[dict, int
 def name_group(cfg: str, doc: dict, event: dict, g: Grouping, pid: str, athlete_id: str = "",
                new_name: str = "") -> dict:
     """Pone nombre a un grupo: un deportista de la plantilla o uno nuevo (`new_name`, en el primer equipo del
-    evento). Confirma sus fotos para esa persona y saca sus caras del temporal; solo con autorización vigente y el
-    club encendido guarda las mejores como referencia. Devuelve {"athlete", "photos", "refs", "why_no_refs"}."""
+    evento). Confirma sus fotos para esa persona y saca sus caras del temporal; con el club encendido
+    y sin «No reconocer» guarda las mejores como referencia. Devuelve {"athlete", "photos", "refs", "why_no_refs"}."""
     if athlete_id:
         a = SM.item(doc, "athletes", athlete_id)
         if a is None:
@@ -276,9 +275,9 @@ def name_group(cfg: str, doc: dict, event: dict, g: Grouping, pid: str, athlete_
             n += 1
         SA.save(PS.out_dir(s), d)
     refs, why = 0, ""
-    ok, why_auth = SM.face_auth_ok(doc, a)
+    ok, why_not = SM.can_recognize(doc, a)
     if not ok:
-        why = why_auth + " No se guarda ninguna cara."
+        why = why_not + " No se guarda ninguna cara."
     elif not SF.active(doc):
         why = "El reconocimiento de caras del club está apagado: no se guarda ninguna cara."
     else:

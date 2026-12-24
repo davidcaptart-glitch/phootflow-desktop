@@ -1,26 +1,25 @@
 """SPORTS STUDIO: reconocer a cada deportista por fotos suyas de referencia (D-312, D-315; sin Qt).
 
-Cada deportista (o, si es menor, su tutor) da **su** autorización (`SM.grant_faces`, `SM.face_auth_ok`); el
-fotógrafo carga de 1 a `MAX_REFS` fotos suyas y el programa **propone** quién es en las fotos de los partidos. Todo
+El fotógrafo carga de 1 a `MAX_REFS` fotos suyas y el programa **propone** quién es en las fotos de los partidos. Todo
 en este PC y con los modelos que ya tiene Events (YuNet para encontrar caras, SFace para describirlas): nada nuevo.
 
 Reglas, comprobadas aquí y no solo en la ventana:
 
-- Nada sin `active(doc)`: el interruptor del club (apagado de fábrica) **y** el general de PhootFlow
-  (`engine.faces_enabled`, ⚙ › Privacidad). Y por persona: sin `face_auth_ok` no se calcula ni se guarda su
-  referencia ni se le propone por la cara.
+- Nada sin `active(doc)`: el interruptor del club **y** el general de PhootFlow (`engine.faces_enabled`, Ajustes ›
+  Privacidad), los dos encendidos de fábrica. No se exige el permiso de nadie (D-348: es cosa de quien usa el programa),
+  pero a quien está marcado «No reconocer» (`SM.can_recognize`) ni se le guarda una referencia ni se le propone.
+- El modelo (39 MB) se baja la primera vez que hace falta (`ensure`); sin él, lo demás de SPORTS funciona.
 - Referencias = vectores de SFace (nunca la foto ni el recorte), cifrados con DPAPI (`storage.secrets.SecretFile`)
   en `<cfg>/sports/caras/<club>.bin`: fuera del `.pfsports` (no viajan al exportar ni al duplicar), fuera de
   `personas/conocidas.json`, de la nube y de los registros. El `log` del club apunta el hecho, nunca el dato.
 - Una foto de referencia se rechaza, diciendo por qué, si no tiene cara, si tiene varias y no se ha elegido cual,
   si la cara es pequeña o si está borrosa.
-- En los partidos se compara solo con los deportistas de los equipos de ese evento que tienen autorización y
-  referencia. Las caras de los demás se comparan en memoria y se tiran: ni vector, ni recorte, ni recuento. No se usan
+- En los partidos se compara solo con los deportistas de los equipos de ese evento que tienen referencia. Las caras de los demás se comparan en memoria y se tiran: ni vector, ni recorte, ni recuento. No se usan
   los vectores que pueda traer `analisis.json` de Events: se calculan aquí, de la vista previa, y se olvidan.
 - Siempre sugerencia (`sports.assign`, origen `face`) con su confianza y motivo; lo rechazado no vuelve y lo
   confirmado no se toca. Si la cara se parece casi igual a dos deportistas (hermanos), se proponen los dos y se dice.
-- `sync`: retirar la autorización, dar de baja, quitar la ficha, cambiar el texto del permiso, apagar el club o acabar
-  la temporada borran su referencia y sus sugerencias por cara sin confirmar. En lo que ya decidió la persona se queda
+- `sync`: marcar «No reconocer» (o retirar el permiso), dar de baja, quitar la ficha, apagar el club o acabar la
+  temporada (`_expired`) borran su referencia y sus sugerencias por cara sin confirmar. En lo que ya decidió la persona se queda
   la decisión y se quita lo que salió de su cara (parecido y motivo). `forget_groups` quita además los grupos en
   revisión, donde también puede estar; `forget_club`, al borrar el club; `leftovers` dice qué queda en el disco.
 
@@ -63,6 +62,23 @@ def active(doc: dict) -> bool:
     return bool(doc["privacy"]["face_recognition"]) and global_on()
 
 
+GET_TEXT = "Bajando lo que hace falta para reconocer caras (39 MB, solo esta vez)…"
+NO_MODEL = ("No se ha podido bajar el modelo que hace falta para reconocer caras (39 MB). Comprueba la conexión y prueba otra "
+            "vez. Lo demás de SPORTS funciona igual.")
+
+
+def ready() -> bool:
+    import engine as E
+    return bool(E.FACES.get("ready"))
+
+
+def ensure(cfg: str, progress=None) -> bool:
+    """El modelo de caras, listo para usar; si no está en el equipo, lo baja (`progress(hecho, total)`). Tarda: en un
+    hilo. False si no se ha podido o si las caras están apagadas."""
+    import engine as E
+    return global_on() and (ready() or E.setup_faces(os.path.join(cfg, "modelos"), progress))
+
+
 # ------------------------------------------------------------------ describir caras (YuNet + SFace)
 @dataclass
 class Face:
@@ -96,7 +112,7 @@ def describe(img) -> list[Face]:
 
     import engine as E
     if not E.FACES.get("ready"):
-        raise RuntimeError("Falta el modelo de caras de PhootFlow (se descarga desde ⚙ › Privacidad).")
+        raise RuntimeError(NO_MODEL)
     rgb = _rgb8(img)
     h, w = rgb.shape[:2]
     s = min(1.0, MAX_SIDE / max(h, w))
@@ -131,10 +147,20 @@ def _dec(s: str) -> np.ndarray:
     return np.frombuffer(base64.b64decode(s), np.float32).copy()
 
 
-def _auth_key(a: dict) -> str:
-    """La referencia vale para esta autorización concreta: si cambia (otra firma, otra temporada), se rehace."""
-    f = a["face_auth"]
-    return "|".join((f["by"], f["date"], f["sha"], f["season"]))
+def _stamp(doc: dict, today: dt.date | None = None) -> dict:
+    """De qué temporada y qué día es una referencia: con eso se sabe cuándo caduca."""
+    return {"season": doc["current"], "day": (today or dt.date.today()).isoformat()}
+
+
+def _expired(doc: dict, rec: dict, today: dt.date | None = None) -> bool:
+    """¿Toca borrarla? Es de una temporada que no es la actual, la temporada ha acabado después de guardarla, o tiene más de
+    un año. Las guardadas con la temporada ya acabada (se siguen repasando sus partidos) duran hasta la siguiente."""
+    today = (today or dt.date.today()).isoformat()
+    if rec.get("season") != doc["current"]:
+        return True
+    s = SM.item(doc, "seasons", doc["current"]) if doc["current"] else None
+    day = rec.get("day") or ""
+    return bool(s and s["end"] and day <= s["end"] < today) or day < SM._year_before(today)
 
 
 def _read(cfg: str, club_id: str) -> dict:
@@ -147,6 +173,10 @@ def _read(cfg: str, club_id: str) -> dict:
         return {"v": VERSION, "athletes": {}}
     d["athletes"] = {k: x for k, x in (d.get("athletes") or {}).items()
                      if isinstance(x, dict) and isinstance(x.get("emb"), list)}
+    for x in d["athletes"].values():
+        if "season" not in x:                  # de antes de D-348: «firma|fecha|huella|temporada»
+            old = str(x.pop("auth", "")).rsplit("|", 3)
+            x["season"], x["day"] = (old[3], old[1]) if len(old) == 4 else ("", "")
     return d
 
 
@@ -177,7 +207,7 @@ def add_reference(cfg: str, doc: dict, aid: str, img, pick: int | None = None, d
         raise KeyError(aid)
     if not active(doc):
         return RefResult(False, "El reconocimiento de caras está apagado (en el club o en PhootFlow).")
-    ok, why = SM.face_auth_ok(doc, a)
+    ok, why = SM.can_recognize(doc, a)
     if not ok:
         return RefResult(False, why)
     sync(cfg, doc)
@@ -200,8 +230,8 @@ def add_reference(cfg: str, doc: dict, aid: str, img, pick: int | None = None, d
         return RefResult(False, f"La cara es pequeña ({f.side:.0f} px): hace falta al menos {MIN_SIDE} px.")
     if f.blur < MIN_BLUR:
         return RefResult(False, "La cara está borrosa.")
-    if rec is None or rec.get("auth") != _auth_key(a):
-        rec = d["athletes"][aid] = {"auth": _auth_key(a), "emb": []}
+    if rec is None:
+        rec = d["athletes"][aid] = dict(_stamp(doc), emb=[])
     rec["emb"].append(_enc(f.emb))
     _write(cfg, doc["id"], d)
     SM.log(doc, "caras", f"{a['name']}: foto de referencia añadida ({len(rec['emb'])} de {MAX_REFS})")
@@ -210,15 +240,15 @@ def add_reference(cfg: str, doc: dict, aid: str, img, pick: int | None = None, d
 
 def store_vectors(cfg: str, doc: dict, aid: str, embs: list) -> int:
     """Guarda como referencia los vectores dados (los mejores primero) hasta `MAX_REFS`, solo con el club encendido
-    y la autorización vigente de esa persona. Devuelve cuántos se guardaron (0 sin permiso)."""
+    y si no está marcada «No reconocer». Devuelve cuántos se guardaron."""
     a = SM.item(doc, "athletes", aid)
-    if a is None or not embs or not active(doc) or not SM.face_auth_ok(doc, a)[0]:
+    if a is None or not embs or not active(doc) or not SM.can_recognize(doc, a)[0]:
         return 0
     sync(cfg, doc)
     d = _read(cfg, doc["id"])
     rec = d["athletes"].get(aid)
-    if rec is None or rec.get("auth") != _auth_key(a):
-        rec = d["athletes"][aid] = {"auth": _auth_key(a), "emb": []}
+    if rec is None:
+        rec = d["athletes"][aid] = dict(_stamp(doc), emb=[])
     room = MAX_REFS - len(rec["emb"])
     new = [_enc(np.asarray(e, np.float32) / (np.linalg.norm(e) or 1.0)) for e in embs[:max(0, room)]]
     if not new:
@@ -278,14 +308,13 @@ def _purge_suggestions(doc: dict, keep: set) -> int:
 
 
 def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
-    """Borra las referencias y las sugerencias por cara de quien ya no puede tenerlas (sin autorización vigente, de
-    baja, sin ficha, o el club apagado). Idempotente: se llama al cambiar algo y antes de usar las referencias.
+    """Borra las referencias y las sugerencias por cara de quien ya no puede tenerlas («No reconocer», de
+    baja, sin ficha, temporada acabada, o el club apagado). Idempotente: se llama al cambiar algo y antes de usar las referencias.
     Devuelve {"refs": deportistas borrados, "suggestions": sugerencias quitadas}."""
     d = _read(cfg, doc["id"])
     club_off = not doc["privacy"]["face_recognition"]
-    keep = set() if club_off else {a["id"] for a in doc["athletes"] if face_ok(doc, a, today)}
-    gone = {aid for aid, rec in d["athletes"].items()
-            if aid not in keep or rec.get("auth") != _auth_key(SM.item(doc, "athletes", aid))}
+    keep = set() if club_off else {a["id"] for a in doc["athletes"] if SM.can_recognize(doc, a)[0]}
+    gone = {aid for aid, rec in d["athletes"].items() if aid not in keep or _expired(doc, rec, today)}
     for aid in gone:
         del d["athletes"][aid]
     if gone or (not keep and os.path.isfile(refs_path(cfg, doc["id"]))):     # también un archivo que ya no se lee
@@ -295,10 +324,6 @@ def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
         SM.log(doc, "caras", f"Datos de caras borrados: {len(gone)} referencia(s), {n} sugerencia(s) sin confirmar"
                + (" (reconocimiento apagado)" if club_off else ""))
     return {"refs": len(gone), "suggestions": n}
-
-
-def face_ok(doc: dict, a: dict, today: dt.date | None = None) -> bool:
-    return SM.face_auth_ok(doc, a, today)[0]
 
 
 def forget_groups(cfg: str, club_id: str) -> int:
@@ -394,8 +419,8 @@ class Matcher:
 
 def matcher(cfg: str, doc: dict, event: dict, athletes: list[dict], describer=None,
             today: dt.date | None = None) -> Matcher | None:
-    """Prepara la búsqueda por cara de un evento: solo `athletes` (los de los equipos del partido) con autorización
-    vigente y referencia. None si está apagado o no hay nadie."""
+    """Prepara la búsqueda por cara de un evento: solo `athletes` (los de los equipos del partido) con
+    referencia y sin «No reconocer». None si está apagado o no hay nadie."""
     if not active(doc):
         return None
     sync(cfg, doc, today)
@@ -403,7 +428,7 @@ def matcher(cfg: str, doc: dict, event: dict, athletes: list[dict], describer=No
     refs, names = {}, {}
     for a in athletes:
         rec = stored.get(a["id"])
-        if rec and rec["emb"] and SM.face_auth_ok(doc, a, today)[0] and rec.get("auth") == _auth_key(a):
+        if rec and rec["emb"] and SM.can_recognize(doc, a)[0]:
             refs[a["id"]] = np.stack([_dec(x) for x in rec["emb"]])
             names[a["id"]] = a["name"]
     return Matcher(refs, names, describer) if refs else None

@@ -189,7 +189,7 @@ Estados: **Completo** (funciona y tiene pruebas o uso real), **Parcial**, **Expe
   `Entrega/`).
 - **Lo deportivo son datos y configuración:** disciplinas en JSON; ningún `if deporte == "fútbol"` en el núcleo.
 - **Toda identificación es una sugerencia con origen y confianza** hasta que una persona la confirma.
-- **Privacidad por defecto:** sin biometría, sin publicar nada sin consentimiento registrado.
+- **Privacidad por defecto:** sin publicar nada sin consentimiento registrado (las caras, encendidas desde D-348).
 
 ### 4.2 Paquete `sports/` (sin Qt salvo `view.py`)
 
@@ -284,7 +284,7 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
 
 ### 6.1 Fase 1: qué se hizo
 
-- **Reconocer caras apagado por defecto en todo PhootFlow** (decisión de David): `E.FACES["enabled"]`, chip
+- **Reconocer caras apagado por defecto en todo PhootFlow** (decisión de entonces; **cambiada por D-348**, §6.5): `E.FACES["enabled"]`, chip
   «Reconocer caras (Personas)» en ⚙ › Privacidad con confirmación al encender (ajuste del equipo, no de la sesión),
   «Borrar datos de caras…» (vectores de la sesión, `personas.json` y `conocidas.json`). Apagado no se descarga ni
   carga SFace y el panel Personas no se usa aunque haya caras guardadas de antes; lo guardado no se borra solo.
@@ -344,51 +344,44 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
 
 ### 6.5 Reconocer a cada deportista por fotos de referencia (D-312, D-315; 23/12/2026; solo el motor)
 
-**Ya no espera a la revisión legal (D-345, 24/12/2026).** Sigue apagado de fábrica y persona por persona. El texto
-del permiso **no lo ha revisado ningún abogado** y no se dice lo contrario en ningún sitio: la hoja pone «Texto
-propuesto por PhootFlow. Compruébalo antes de usarlo con tu club». Nada de esto afirma que cumpla la ley.
+**Encendido de fábrica y sin permisos (D-348, 24/12/2026)**: «tiene que venir funcionando y nada de permisos, es cosa del
+fotógrafo por su lado». Sustituye a lo que D-312, D-315, D-324 y D-345 decían de eso; más abajo queda cómo funciona ahora.
+- **Interruptores**, los dos encendidos: el general (`engine.faces_enabled`, `privacy/faces`, Ajustes › Privacidad; quien lo
+  apagó sigue con él apagado) y el del club (`privacy.face_recognition`; un club de antes que se apagó a mano, según su
+  registro, sigue apagado; el que se apagó solo por falta de permisos, no).
+- **Sin ventana que aceptar**: una sola línea (`people.NOTICE`) en Ajustes, en Privacidad de SPORTS y en «Agrupar por caras».
+  No se dice que el uso sea legal ni que nadie lo haya revisado.
+- **«No reconocer»** (`privacy.no_faces`, `model.can_recognize`): la única puerta por persona. Borra en el momento sus
+  referencias, sus propuestas, el parecido de lo ya decidido y los grupos a medias; `faces.leftovers` lo comprueba en el disco y
+  avisa si queda algo. Deshacer o volver a una versión no lo quita. Quien había retirado su permiso queda marcado.
+- **El permiso firmado es un registro opcional** (`face_auth`, hoja para firmar, texto del club con versión y huella): no
+  abre ni cierra nada, salvo que retirarlo marca «No reconocer». La hoja sigue diciendo «Texto propuesto por PhootFlow.
+  Compruébalo antes de usarlo con tu club».
+- **Caducidad**: las referencias se borran al acabar la temporada, al cambiar de temporada o al año (`faces._expired`), también
+  las de los clubes que no se abren (`store.expire_faces`). Las guardadas con la temporada ya acabada duran hasta la siguiente.
+- **El modelo** (39 MB) se baja la primera vez que hace falta, diciéndolo (`faces.ensure`, `Main.need_faces`); sin él, lo demás
+  funciona.
+- **Events guardaba los vectores sin cifrar** en `analisis.json` y `conocidas.json`: ahora van con DPAPI (`people.seal`), y lo de
+  antes se cifra al abrirlo. En otro equipo no se pueden leer y las caras se vuelven a buscar.
+- Recorrido entero, mirando el disco: `tests/test_sports_faces_recorrido.py`. Cuánto tarda: `tools/medir_caras.py`.
 
-Lo que cambia con D-345:
-- **Una pantalla al encender** (`faces_ui.NoticeDialog`; también antes de agrupar por primera vez): qué analiza
-  (también la cara de quien no ha dado permiso), qué guarda, cuánto tiempo, qué hace con ello y que el responsable es
-  el fotógrafo. Se apunta en `privacy.face_notice`; al apagar se olvida.
-- **Texto del permiso** (`model.face_text`): el de PhootFlow («phootflow-1») o el del club (`set_face_text`,
-  «club-1», «club-2»…; «Texto del permiso…» en Privacidad). Cada permiso guarda versión y huella SHA-256 del texto
-  firmado; si el texto cambia, deja de valer y se borran sus datos. «Ver lo firmado» enseña el que se firmó.
-- **Borrado**: al retirar se borran en el momento las referencias, las propuestas sin confirmar, el parecido y el
-  motivo de lo ya confirmado o rechazado y los grupos a medias; `faces.leftovers` lo comprueba en el disco y avisa
-  si queda algo (una carpeta de fotos sin conectar). Deshacer o volver a una versión no devuelve un permiso retirado
-  (`model.keep_faces_privacy`). Al abrir SPORTS se borra lo de las temporadas acabadas de **todos** los clubes
-  (`store.expire_faces`). Una temporada sin fecha de fin vale un año desde la firma.
-- Recorrido entero, mirando el disco: `tests/test_sports_faces_recorrido.py`.
-- **Ojo:** SPORTS necesita el interruptor general «Reconocer caras», y con él encendido Events guarda las caras de
-  las sesiones que analiza en su `analisis.json`, sin cifrar y de todos los que salen. La pantalla lo dice.
-
-- **Autorización por persona** (`sports/model.py`): `face_auth` de cada deportista = concedida, quién firma, fecha,
-  versión y huella del texto, temporada y retirada. `grant_faces`/`revoke_faces` (al
-  `log`, sin datos de caras); `face_auth_ok` es la única puerta: activo, concedida y sin retirar, mismo texto, de la
-  temporada actual y sin acabar; en un menor firma su tutor, nunca él mismo. Sustituye al «todo el club o nadie»
-  de antes en SPORTS (CELEBRATION no cambia): el club se enciende con al menos uno autorizado. El «sí» a caras del
-  consentimiento antiguo (`consent.faces`) no vale para esto: se vuelve a pedir. `update` no puede tocar `face_auth`.
 - **Referencias** (`sports/faces.py`): de 1 a 5 fotos por persona con YuNet y SFace de Events (ni modelos ni
   dependencias nuevas). Se rechaza, diciendo por qué: sin cara, varias caras sin elegir cuál (devuelve las cajas),
   cara pequeña (< `MIN_SIDE`) o borrosa (< `MIN_BLUR`). Solo se guarda el vector, cifrado con DPAPI
   (`storage.secrets`) en `<cfg>/sports/caras/<club>.bin`: nunca en el `.pfsports`, ni al exportar o duplicar, ni en
   `personas/conocidas.json`, ni en la nube, ni en registros. Borrar el club lo borra (`sports.store.delete`).
 - **En los partidos** (`faces.matcher` → `classify_session(…, faces=)`): solo los deportistas de los equipos del
-  evento con autorización vigente y referencia. Las caras de la foto se calculan de la vista previa, se comparan en
+  evento con referencia y sin «No reconocer». Las caras de la foto se calculan de la vista previa, se comparan en
   memoria y se olvidan (de quien no está en la lista no queda ni vector, ni recorte, ni recuento); no se usan los
   vectores que pueda traer `analisis.json`. Sugerencia de origen `face` con confianza y motivo; si ya la propone el
   dorsal, la cara la refuerza (`face`, `face_note`) sin cambiar su origen; lo rechazado no vuelve; dos que se
   parecen casi igual (≤ `MARGIN`) se proponen los dos con el aviso. Sin `faces=` no se mira ninguna cara.
-- **Borrado** (`faces.sync`, idempotente; también antes de añadir o de comparar): retirar, baja, quitar la ficha,
+- **Borrado** (`faces.sync`, idempotente; también antes de añadir o de comparar): «No reconocer», baja, quitar la ficha,
   apagar el club o acabar la temporada borran la referencia y las sugerencias por cara sin confirmar; lo confirmado
   a mano se queda. El `log` dice el hecho («Datos de caras borrados: 1 referencia(s), 2 sugerencia(s)»), nunca el
   dato.
 - **Interruptores**: los dos hacen falta, el del club (`privacy.face_recognition`) y el general de PhootFlow
-  (`engine.faces_enabled`, ⚙ › Privacidad). Nada los enciende solo.
-- **Sin ventana todavía** (la dibuja Diseño): la vista de SPORTS no llama aún a `matcher` ni a `sync`; cuando la
-  haya, `sync` al guardar el club y al abrirlo. Recoger fotos por web: sin código (D-210 a D-221).
+  (`engine.faces_enabled`, Ajustes › Privacidad). `sync` corre al guardar el club y al abrirlo.
 - **Sin caras reales no se ha podido medir**: los umbrales `MATCH` (0,45) y `MARGIN` (0,05) vienen de `people.py`
   (SFace en LFW) y `MIN_SIDE`/`MIN_BLUR` son de partida; falta ver con fotos de partidos cuántas propuestas
   acierta, cuántas se equivocan, cómo van los niños pequeños (las caras cambian en una temporada), los hermanos,
@@ -398,19 +391,18 @@ Lo que cambia con D-345:
 - **La otra manera, sin fotos de referencia (D-316, `sports/groups.py`)**: `build` busca las caras de las fotos del
   evento (vista previa de Events) y las agrupa con `people.People` (el mismo agrupador; unir, sacar o pasar una cara,
   «No es X» = `not_this`). `hints` da como pista los deportistas que el dorsal o la equipación ya proponen en esas
-  fotos. `name_group` pone nombre (de la plantilla o uno nuevo) y **confirma** las fotos para esa persona; solo con
-  su autorización vigente y el club encendido guarda sus mejores caras como referencia (`faces.store_vectors`); sin
-  ella, el nombre vale para esas fotos y no se guarda ninguna cara. Los grupos viven en memoria y en un temporal
+  fotos. `name_group` pone nombre (de la plantilla o uno nuevo) y **confirma** las fotos para esa persona; con
+  el club encendido guarda sus mejores caras como referencia (`faces.store_vectors`); a quien está en «No reconocer», el
+  nombre le vale para esas fotos y no se guarda ninguna cara. Los grupos viven en memoria y en un temporal
   cifrado (`grupos_<club>_<evento>.bin`) que se borra al pulsar «Terminar» (`finish`) o, si se cerró a medias, al volver a abrir SPORTS (`sweep`); nunca
-  en `analisis.json` ni en `conocidas.json`. Pide solo el interruptor general (no el del club: aún no hay nadie
-  autorizado). Pruebas en `tests/test_sports_groups.py`.
+  en `analisis.json` ni en `conocidas.json`. Pide solo el interruptor general. Pruebas en `tests/test_sports_groups.py`.
 
 - **Pantallas (D-324, `sports/faces_ui.py`)**: «Agrupar por caras» (desde Clasificar), el grupo con «¿Quién es?»,
   el permiso persona a persona (quién firma, qué es del deportista, fecha, «lo ha firmado y tengo el papel»; si
   falta algo no guarda), «Imprimir para firmar», «Ver lo firmado», las fotos de referencia (1 a 5) y la lista de
-  permisos de Privacidad con «Retirar…». Todo apagado de fábrica. «Por la cara» solo propone (`groups.propose_names`, `faces.Matcher`).
+  deportistas de Privacidad con «No reconocer». «Por la cara» solo propone (`groups.propose_names`, `faces.Matcher`).
 
-**Preguntas para un abogado** (sin resolver; desde D-345 no impiden usarlo):
+**Preguntas para un abogado** (sin resolver; no impiden usarlo):
 1. El texto de autorización (`model.FACE_TERMS`): qué se trata, para qué, cuánto tiempo, quién lo ve, cómo retirarla; uno
    para mayores y otro para tutores. Al cambiarlo, se sube la versión y las anteriores dejan de valer.
 2. Una opción **sin caras** igual de válida para quien no la da (dorsal, equipación, a mano), sin peor servicio.

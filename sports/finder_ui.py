@@ -575,8 +575,8 @@ class FinderPage(QWidget):
         self.banner.setVisible(blocked)
         cur = self.view.doc
         on = bool(cur and cur["privacy"].get("face_recognition"))
-        self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Solo se puede "
-                                "encender en Privacidad, persona a persona.")
+        self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Se cambia "
+                                "en Privacidad.")
         if not has:
             self.page.set_title("Buscar fotos", "Las fotos de un deportista en todos los partidos del club.")
             return
