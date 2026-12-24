@@ -1,0 +1,382 @@
+"""JOYERÍA: la ventana. Con `offscreen` no hay tarjeta gráfica: se prueba todo menos cómo se ve. El motor es de mentira salvo donde se dice."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np  # noqa: E402
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+from forms import doc as D  # noqa: E402
+from forms import engine as FE  # noqa: E402
+from jewelry import checks as C  # noqa: E402
+from jewelry import fixes as F  # noqa: E402
+from jewelry import make as MK  # noqa: E402
+from jewelry import pages as PG  # noqa: E402
+from jewelry import project as PJ  # noqa: E402
+from jewelry import quick as Q  # noqa: E402
+from jewelry import rings as R  # noqa: E402
+from jewelry import shop as SH  # noqa: E402
+from jewelry import versions as V  # noqa: E402
+from jewelry import words as W  # noqa: E402
+from jewelry.view import JewelryView  # noqa: E402
+
+RING = {"size": 54.0, "metal": "gold750y", "band": {"thick": 1.4}, "stone": {"w": 6.5}, "setting": {"type": "prongs", "count": 6, "prong": 0.7}}
+
+
+def full_shop() -> dict:
+    s = SH.new("Fundición Sol")
+    for k, v in {"polish_out": 0.1, "polish_in": 0.1, "extra": 0.5, "band": 1.5, "prong": 0.8, "seat_mode": "cut", "gap": 0.3, "air": 0.4, "seat": 0.5, "cover": 0.33}.items():
+        SH.put(s, k, v)
+    SH.put(s, "shrink", 1.5, "gold750y")
+    return s
+
+
+def volume(parts) -> float:
+    out = 0.0
+    for pos, tri, _n in parts.values():
+        a, b, c = (pos[tri[:, k]] for k in range(3))
+        out += float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
+    return out
+
+
+class Quick(unittest.TestCase):
+    def test_every_ring_draws_outwards_and_smooth(self):
+        rings = [{"size": 54, **m["ring"]} for m in PG.models()["models"]]
+        for r in rings:
+            for cast in (None, {"out": 0.1, "in": 0.1, "extra": 0.5, "seat": "cut"}, {"out": 0.1, "in": 0.1, "extra": 0.5, "seat": "leave"}):
+                for k, (pos, tri, nrm) in Q.mesh(r, cast).items():
+                    f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+                    self.assertTrue(np.isfinite(nrm).all())
+                    self.assertGreater((np.einsum("ij,ij->i", f, nrm[tri].sum(axis=1)) >= -1e-9).mean(), 0.995, (r, k))
+                    self.assertGreater(volume({k: (pos, tri, nrm)}), 0, (r, k))
+
+    def test_the_finger_stays_free(self):
+        parts = Q.mesh({"size": 50, "stone": {"w": 7}, "setting": {"type": "prongs"}})
+        d = min(np.hypot(p[:, 0], p[:, 2]).min() for p, _t, _n in parts.values())
+        self.assertGreater(d, 50 / (2 * np.pi) - 0.01)
+
+    def test_every_notice_has_its_place(self):
+        for st in ("prongs", "bezel"):
+            r = R.clean({"size": 54, "stone": {"w": 6}, "setting": {"type": st, "air": 0.0}})
+            self.assertLessEqual({i.code for i in C.ring(r)}, set(Q.spots(r)))
+
+    @unittest.skipUnless(FE.find(), "sin el motor de FORMS")
+    def test_same_size_as_the_real_solid(self):
+        r, e = R.clean(RING), FE.Engine()
+        try:
+            j = MK.Job(e, PJ.new(ring=r), full_shop())
+            for s, cast in ((j.finished(), None), (j.cast(), V.cast(r, j.shop))):
+                p = np.concatenate([x[0] for x in Q.mesh(r, cast).values()])
+                np.testing.assert_allclose(p.min(axis=0), s.pos.min(axis=0), atol=0.02)
+                np.testing.assert_allclose(p.max(axis=0), s.pos.max(axis=0), atol=0.02)
+                kinds = Q.kinds(r, cast, s.pos, s.tri)
+                self.assertEqual(set(kinds.tolist()), {0, 1, 2})
+                self.assertEqual(sum(len(t) for _p, t, _n in Q.shade(s.pos, s.tri, kinds).values()), len(s.tri))
+        finally:
+            e.close()
+
+
+class Fixes(unittest.TestCase):
+    def test_a_fix_changes_only_its_measure(self):
+        lim = {"band": 1.5, "prong": 0.8, "seat": 0.3, "cover": 0.6, "air": 0.9}
+        for i in C.ring(RING, lim):
+            if i.level == C.MISSING:
+                continue
+            got, v = F.fix(RING, i, lim)
+            part, key = F.FIELD[i.code]
+            want = R.clean(RING)
+            want[part][key] = v
+            self.assertEqual(got, want)
+            self.assertNotIn(i.code, [x.code for x in C.ring(got, lim) if x.level != C.MISSING])
+
+    def test_all_at_once(self):
+        lim = {"band": 1.5, "prong": 0.8, "seat": 0.3, "cover": 0.6, "air": 0.9, "gap": 0.3}
+        self.assertFalse([i for i in C.ring(F.fix_all(RING, lim), lim)])
+
+    def test_what_has_no_clear_fix_is_not_offered(self):
+        lim = {"gap": 5.0}
+        i = next(x for x in C.ring(RING, lim) if x.code == "gap")
+        self.assertIsNone(F.fix(RING, i, lim))
+        self.assertIsNone(F.fix(RING, C.Issue("band", C.ASK, "", "", "", 1.4, 9.0), {"band": 9.0}))
+
+    def test_what_was_left_on_purpose_is_not_touched(self):
+        lim = {"band": 1.5, "prong": 0.8}
+        self.assertEqual(F.fix_all(RING, lim, {"band": 1.4})["band"]["thick"], 1.4)
+
+
+class Shop(unittest.TestCase):
+    def test_one_by_one_and_never_over(self):
+        s = SH.new()
+        SH.put(s, "band", 1.5, source="Marta")
+        self.assertEqual(SH.copy_values(s, [("stuller", "band"), ("materialise", "wall")]), ["wall"])
+        self.assertEqual(SH.fact(s, "band")["source"], "Marta")
+        self.assertFalse(SH.fact(s, "wall")["confirmed"])
+        self.assertIn("Materialise", W.who(SH.limits(s)["wall"]["source"]))
+        self.assertEqual(W.who(SH.limits(s)["band"]["source"]), "tu taller pide")
+
+    def test_cast_does_not_need_the_shrinkage(self):
+        s = full_shop()
+        SH.put(s, "shrink", None, "gold750y")
+        self.assertEqual(set(V.sizes(RING, s)), {"finished", "cast"})
+        with self.assertRaises(ValueError):
+            V.scale(RING, s)
+
+    def test_questions_are_only_what_is_missing(self):
+        self.assertEqual(W.needed(RING, full_shop()), [])
+        keys = [x["key"] for x in W.needed({"size": 54}, SH.new())]
+        self.assertEqual(sorted(keys), ["band", "polish_in", "polish_out", "shrink"])
+        t = W.questions(W.needed(RING, SH.new()))
+        self.assertIn("1. ¿Cuánto encoge al fundir", t)
+
+
+class FakeEngine:
+    def close(self):
+        self.closed = True
+
+
+class Window(unittest.TestCase):
+    def setUp(self):
+        self.cfg = tempfile.mkdtemp()
+        self.qs = QSettings(os.path.join(self.cfg, "q.ini"), QSettings.IniFormat)
+        solid = MK.Solid(200.0, np.zeros((3, 3)), np.array([[0, 1, 2]]))
+        self.error = ""
+
+        def state(job):
+            if self.error:
+                return {}, self.error, "", 0.0
+            made = {"finished": solid}
+            try:
+                V.cast(job.ring, job.shop)
+                made["cast"] = MK.Solid(250.0, solid.pos, solid.tri)
+            except ValueError:
+                pass
+            return made, "", "", 0.1
+        for p in (mock.patch.object(MK.Job, "state", state), mock.patch.object(Q, "shade", lambda *_a: {}), mock.patch.object(Q, "kinds", lambda *_a: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.v = JewelryView(self.cfg, ask=False, settings=self.qs, engine=FakeEngine())
+        self.v.calc_timer.setInterval(0)
+
+    def tearDown(self):
+        self.v.shutdown()
+        self.v.deleteLater()
+        shutil.rmtree(self.cfg, ignore_errors=True)
+
+    def wait(self, fn, seconds=8):
+        end = time.time() + seconds
+        while time.time() < end and not fn():
+            app.processEvents()
+            time.sleep(0.005)
+        self.assertTrue(fn())
+
+    def start(self, shop=True):
+        v = self.v
+        v.gallery.choose("sol6")
+        v.gallery.go()
+        v.replace(R.clean(RING), "x")
+        if shop:
+            v.use_shop(full_shop())
+            PJ.save_shop(self.cfg, v.shop)
+        self.wait(v.solid_ok)
+        return v
+
+    def texts(self, w) -> str:
+        return "\n".join(x.text() for x in w.findChildren(QLabel))
+
+    def test_starts_from_a_card(self):
+        v = self.v
+        self.assertEqual(v.page(), "panel")
+        self.assertFalse(v.frame.route.steps["design"].isEnabled())
+        for m in PG.models()["models"]:
+            v.gallery.choose(m["id"])
+            v.gallery.go()
+            self.assertEqual(v.page(), "design")
+            self.assertEqual(v.ring["stone"] is None, m["group"] == "band")
+        self.assertEqual(len(v.projects()), 10)
+        self.assertEqual(v.frame.route.steps["photos"].locked, True)
+
+    def test_a_new_shop_is_empty_and_says_so(self):
+        v = self.start(shop=False)
+        self.assertFalse(v.has_shop())
+        self.assertTrue(all(i.level == C.MISSING for i in v.issues()))
+        v.set_version("print")
+        self.assertEqual(v.version, "finished")
+        self.assertIn("Falta de tu taller", v.foot.text())
+        v.design.three(True)
+        self.assertIn("Si falta un dato, no se inventa", self.texts(v.design.three_page))
+
+    def test_design_changes_undo_and_reopen(self):
+        v = self.start()
+        v.set_metal("silver925")
+        v.set_setting("bezel")
+        self.assertEqual(v.ring["setting"]["type"], "bezel")
+        v.set_setting("none")
+        self.assertIsNone(v.ring["stone"])
+        self.assertIn("Alianza", v.doc["name"])
+        v.undo()
+        v.undo()
+        self.assertEqual((v.ring["setting"]["type"], v.ring["metal"]), ("prongs", "silver925"))
+        v.redo()
+        v.set_setting("prongs4")
+        self.assertEqual(v.ring["setting"]["count"], 4)
+        v.save_now()
+        self.assertEqual(PJ.STORE.load(self.cfg, v.doc["id"])["ring"], v.ring)
+
+    def test_size_in_every_system(self):
+        v = self.start()
+        for s in ("es", "us", "uk", "mm", "d"):
+            v.set_system(s)
+            a = v.ring["size"]
+            v.step_size(1)
+            self.assertGreater(v.ring["size"], a, s)
+            v.step_size(-1)
+            self.assertAlmostEqual(v.ring["size"], a, delta=1.1)
+        with mock.patch.object(v, "_text", lambda *_a: "6 1/2"):
+            v.set_system("us")
+            v.write_size()
+        self.assertAlmostEqual(v.ring["size"], 53.1, delta=0.1)
+
+    def test_an_impossible_measure_goes_back(self):
+        v = self.start()
+        v.edit(lambda r: r["setting"].update(prong=3.0, count=8), "x")
+        self.assertEqual(v.ring["setting"]["prong"], 0.7)
+        self.assertTrue(v.foot.text())
+
+    def test_a_hand_given_name_stays(self):
+        v = self.start()
+        v.name.setText("El de Ana")
+        v._rename()
+        v.step_size(2)
+        self.assertEqual(v.doc["name"], "El de Ana")
+
+    def test_the_three_sizes(self):
+        v = self.start()
+        self.assertEqual(v.weight("cast").low / v.weight("finished").low, 1.25)
+        v.design.three(True)
+        t = self.texts(v.design.three_page)
+        self.assertIn("53,4 mm", t)
+        self.assertIn("54,2 mm", t)
+        self.assertIn("Pesa un 25 % más", t)
+        for k in ("cast", "print"):
+            v.set_version(k)
+            self.assertEqual(v.version, k)
+            self.assertNotIn("stone", [n["id"] for n in v.stage.sc["nodes"]])
+
+    def test_check_go_to_and_fix(self):
+        v = self.start()
+        v.frame.go("check")
+        self.assertEqual([m[0] for m in v.stage.marks], ["1", "2"])
+        self.assertEqual({m[1] for m in v.stage.marks}, {PG.T.CROSS_WARN})
+        v.check.go_to("prong")
+        self.assertEqual(v.stage.marks[0][0], "0,70 mm")
+        self.assertIn("Por qué importa".upper(), self.texts(v.check.side))
+        v.replace(F.fix(v.ring, next(i for i in v.issues() if i.code == "prong"), v.limits())[0], "x")
+        self.assertEqual(v.check.at, "")
+        self.assertEqual(v.ring["setting"]["prong"], 0.8)
+        text, fn = v.check.next()
+        self.assertEqual(text, "Arreglarlo")
+        fn()
+        self.assertFalse([i for i in v.live_issues() if i.level != C.MISSING])
+        v.undo()
+        self.assertEqual(v.ring["band"]["thick"], 1.4)
+
+    def test_left_on_purpose_comes_back_if_it_changes(self):
+        v = self.start()
+        v.frame.go("check")
+        v.accept_all([i for i in v.live_issues() if i.level == C.ASK])
+        self.assertFalse(v.live_issues())
+        self.assertIn("Anotado: irá en la ficha", self.texts(v.check.side))
+        self.assertEqual(PJ.normalize(json.loads(json.dumps(v.doc)))["accepted"], {"band": 1.4, "prong": 0.7})
+        v.edit(lambda r: r["band"].update(thick=1.3), "x")
+        self.assertEqual([i.code for i in v.live_issues()], ["band"])
+
+    def test_the_first_fact_creates_the_shop(self):
+        v = self.start(shop=False)
+        v.open_shop()
+        self.assertEqual(v.page(), "check")
+        row = next(f for f in v.check.shop.facts if f.x["key"] == "seat")
+        row.val.setText("40")
+        row._value()
+        self.assertTrue(v.has_shop())
+        self.assertEqual(SH.get(v.shop, "seat"), 0.4)
+        self.assertEqual(PJ.shops(self.cfg)[0]["name"], "Mi taller")
+        self.assertEqual(SH.fact(v.shop, "seat")["source"], "Mi taller")
+        row = next(f for f in v.check.shop.facts if f.x["key"] == "seat")
+        for bad in ("mucho", "400"):
+            row.val.setText(bad)
+            row._value()
+            self.assertEqual(SH.get(v.shop, "seat"), 0.4)
+        row.val.setText("")
+        row._value()
+        self.assertIsNone(SH.get(v.shop, "seat"))
+
+    def test_references_one_per_fact_and_unconfirmed(self):
+        v = self.start(shop=False)
+        v.open_shop()
+        d = PG.ReferencesDialog(v, v.shop)
+        self.assertFalse(d.b_ok.isEnabled())
+        d.boxes[("stuller", "band")].setChecked(True)
+        d.boxes[("materialise", "band")].setChecked(True)
+        self.assertEqual(d.chosen(), [("materialise", "band")])
+        self.assertNotIn("shrink", {k for _s, k in d.boxes})
+        with mock.patch.object(v, "run_dialog", lambda dlg: dlg.boxes[("gia", "cover")].setChecked(True) or True):
+            v.check.shop.copy()
+        self.assertFalse(SH.fact(v.shop, "cover")["confirmed"])
+        v.check.shop.confirm({"key": "cover", "metal": ""})
+        self.assertTrue(SH.fact(v.shop, "cover")["confirmed"])
+        self.assertIn("GIA", SH.fact(v.shop, "cover")["source"])
+
+    def test_a_solid_that_fails_is_a_red_notice(self):
+        self.error = "El motor no ha podido"
+        v = self.v
+        v.gallery.choose("sol6")
+        v.gallery.go()
+        self.wait(lambda: v.trouble)
+        self.assertEqual(v.live_issues()[0].level, C.STOP)
+        self.assertFalse(v.solid_ok())
+
+    def test_a_copy_goes_to_forms(self):
+        v = self.start()
+        v.host = mock.Mock()
+        v.to_forms()
+        dest, path, back, trip = v.host.open_in.call_args[0]
+        self.assertEqual((dest, back, trip), ("forms", "ws:jewelry", True))
+        self.assertTrue(os.path.isfile(path))
+        from forms import store as FST
+        self.assertIn("garra", D.values(D.first(FST.STORE.read(path))))
+
+    def test_a_file_from_elsewhere_is_a_copy(self):
+        v = self.start()
+        path = os.path.join(self.cfg, "de_ana.pfjewel")
+        shutil.copy(v.current_path(), path)
+        self.assertTrue(v.open_path(path))
+        self.assertNotEqual(v.current_path(), path)
+        self.assertFalse(v.open_path(os.path.join(self.cfg, "x.stl")))
+        v.delete()
+        self.assertEqual(v.page(), "panel")
+        self.assertIsNone(v.doc)
+
+
+class Space(unittest.TestCase):
+    def test_registered_with_its_logo(self):
+        import brand_icons as BI
+        from workspaces import registry as RG
+        w = RG.get("jewelry")
+        self.assertEqual((w.name, w.status, w.file_ext), ("JOYERÍA", RG.DEVELOPMENT, ".pfjewel"))
+        self.assertEqual(BI.SPACE_BASE["jewelry"], "forms")
+        self.assertEqual(RG.load_errors(), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

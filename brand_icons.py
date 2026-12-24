@@ -96,6 +96,7 @@ SPACE_GRADIENT = {
     "automotive": ("#3A4C8F", "#8FA6FF"),
     "live": ("#D81B2A", "#FF6E5E"),          # PhootFlow en directo (D-243): rojo de grabación
 }
+SPACE_ACCENT = {"jewelry": "#8FEFFF"}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
 SPACE_BASE = {
     "tattoo": "vector",
     "dtf": "graphics",
@@ -112,7 +113,7 @@ SPACE_BASE = {
     "sports": "events",
     "accessory": "graphics",
     "footwear": "graphics",
-    "jewelry": "graphics",
+    "jewelry": "forms",
     "interior-design": "graphics",
     "automotive": "studio",
     "live": "events",

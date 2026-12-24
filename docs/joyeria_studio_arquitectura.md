@@ -366,6 +366,12 @@ salen. Con piedras pequeñas el motor a veces no une el engaste a la primera; `m
 en el peor caso. **En RENDER**, la piedra ya refracta el metal que la sujeta y ese metal la refleja (`look_around`, solo en la imagen acabada; en la vista de trabajo no): +0,1 a 0,4 s por
 imagen de 900 × 1000, y sin piedra tallada la imagen es idéntica. **Falta:** la pieza de prueba fundida (JY-1), otras tallas en el anillo, las ventanas y que pasen por la versión gratuita al exportar.
 
+**La ventana, primera parte** (D-358, 24/12; `jewelry/view.py`, espacio en desarrollo): galería de 10 anillos, Diseño, «Una joya, tres medidas», Revisar con «Ir al sitio», Mi taller y números
+orientativos. Lo que se mueve con los mandos es un dibujo aparte (`quick`, 3 a 22 ms, a menos de 0,02 mm del sólido de verdad); el sólido, el peso y si la pieza sale entera los calcula el motor en
+otro hilo (`worker`) y en su proceso, y la ventana no lo espera. Arreglar un aviso cambia solo su medida (`fixes`); dejarlo a sabiendas se guarda con su valor y vuelve si la medida cambia
+(`doc["accepted"]`). El primer dato que se escribe crea el taller; ninguno viene puesto. `python tools/crear_fichas_joyeria.py` rehace los dibujos de las tarjetas. **Próximamente en la ventana:**
+Piedras, Peso y coste, Fotos y Entregar (láminas D-366 y D-368, ya aprobadas).
+
 **Mucho render, desde el primer día:** la fase 1 ya saca su foto con lo que hay. Los tres arreglos de las gemas (§2.3) no dependen de Joyería: si la sesión de RENDER está libre, pueden ir
 **a la vez que la 1a** y adelantar la fase 4.
 

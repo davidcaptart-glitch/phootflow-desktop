@@ -42,7 +42,7 @@ class TestCatalog(unittest.TestCase):
             with self.subTest(w.id):
                 self.assertTrue(w.name and w.icon and w.description and w.category in R.CATEGORIES)
                 self.assertIn(w.status, R.STATUSES)
-                self.assertTrue(w.requires)
+                self.assertTrue(w.requires or w.id in ("print3d", "jewelry"), w.id)      # usan FORMS y RENDER, gratuitos
                 self.assertTrue(w.engines)
                 self.assertTrue(w.workflows)
                 self.assertTrue(w.config_schema)

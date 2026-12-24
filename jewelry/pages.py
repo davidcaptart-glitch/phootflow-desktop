@@ -1,0 +1,993 @@
+"""Las pantallas de Joyería (Qt): elegir con qué se empieza, Diseño (con «Una joya, tres medidas») y Revisar (con «Ir al sitio» y Mi taller).
+
+Láminas aprobadas: Joyeria (D-358) y la galería de Joyeria3 (D-368). Aquí no se calcula nada: se pregunta a la ventana (`view.JewelryView`).
+"""
+from __future__ import annotations
+
+import json
+import os
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout,
+                               QWidget)
+
+import theme as T
+import ui as UI
+import workspaces.view_kit as VK
+from textos import coma
+
+from . import checks as C
+from . import fixes as F
+from . import rings as R
+from . import shop as SH
+from . import sizes as SZ
+from . import stones as ST
+from . import ui_kit as U
+from . import versions as V
+from . import words as W
+
+MODELS = os.path.join(os.path.dirname(U.ART), "modelos.json")
+VERSIONS = [("finished", "Terminada"), ("cast", "Fundida"), ("print", "Para imprimir")]
+CAPTION = {"finished": "Es la joya acabada, como la llevará el cliente", "cast": "Como sale de fundir: con el metal que se irá al pulir",
+           "print": "El modelo de cera: la fundida, agrandada lo que encoge el metal"}
+HINT = "Los colores dicen cómo está cada parte de la joya terminada."
+GEMS = ("diamond", "sapphire", "ruby", "emerald")
+
+
+def models() -> dict:
+    with open(MODELS, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def column(parent=None, margins=(0, 0, 0, 0), spacing: int = 8) -> tuple[QWidget, QVBoxLayout]:
+    w = QWidget(parent)
+    v = QVBoxLayout(w)
+    v.setContentsMargins(*margins)
+    v.setSpacing(spacing)
+    return w, v
+
+
+class Side(QWidget):
+    """Lo de la derecha, que se rehace entero."""
+
+    def __init__(self):
+        super().__init__()
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(8)
+
+    def fill(self, *widgets) -> None:
+        VK.clear_layout(self.lay)
+        for w in widgets:
+            self.lay.addWidget(w)
+
+
+# ------------------------------------------------------------------ empezar
+class GalleryPage(QWidget):
+    def __init__(self, view):
+        super().__init__()
+        self.v, self.cur, self.what = view, "", "all"
+        self.models = {m["id"]: m for m in models()["models"]}
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        left, v = column(margins=(18, 14, 18, 14), spacing=10)
+        h1 = QLabel("Elige con qué empiezas")
+        h1.setObjectName("h1")
+        v.addWidget(U.row(h1, U.plain("Todo se puede cambiar después"), None))
+        self.chips = {}
+        for k, t in (("all", "Todos"), ("stone", "Con piedra"), ("band", "Alianzas"), ("mine", "Los míos")):
+            b = self.chips[k] = UI.chip(t)
+            b.clicked.connect(lambda _=False, k=k: self.show_group(k))
+        v.addWidget(U.row(*self.chips.values(), None))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        self.hold, self.grid = QWidget(), QVBoxLayout()
+        self.hold.setLayout(self.grid)
+        self.grid.setContentsMargins(0, 0, 6, 0)
+        self.grid.setSpacing(10)
+        scroll.setWidget(self.hold)
+        v.addWidget(scroll, 1)
+        lay.addWidget(left, 1)
+        right = QFrame()
+        right.setObjectName("jwSide")
+        right.setStyleSheet(f"QFrame#jwSide {{ background: {T.SURFACE}; border: none; border-left: 1px solid {T.LINE}; }}")
+        right.setFixedWidth(300)
+        s = QVBoxLayout(right)
+        s.setContentsMargins(14, 14, 14, 14)
+        s.setSpacing(8)
+        self.pic = QLabel()
+        self.pic.setAlignment(Qt.AlignCenter)
+        self.pic.setFixedHeight(210)
+        self.pic.setStyleSheet(f"background: {T.SURFACE_2}; border-radius: 10px;")
+        self.name, self.text = U.strong(px=16), VK.note("")
+        self.name.setWordWrap(True)
+        self.ask = U.title("¿Sabes la talla?")
+        self.b_size = VK.button("")
+        self.m_size = QMenu(self.b_size)
+        self.m_size.aboutToShow.connect(self._size_menu)
+        self.b_size.setMenu(self.m_size)
+        self.size_note = VK.note("Si no la sabes, sigue: se cambia cuando quieras.")
+        self.b_go = U.act("Empezar", self.go, "primary")
+        self.b_go.setMinimumHeight(36)
+        for w in (self.pic, self.name, self.text, self.ask, self.b_size, self.size_note):
+            s.addWidget(w)
+        s.addStretch(1)
+        s.addWidget(self.b_go)
+        lay.addWidget(right)
+        self.size, self.picks = 54.0, None
+        self.show_group("all")
+
+    def show_group(self, k: str) -> None:
+        self.what = k
+        for n, b in self.chips.items():
+            b.setChecked(n == k)
+        VK.clear_layout(self.grid)
+        if k == "mine":
+            rows = self.v.projects()
+            items = [(p["id"], p["name"], self.v.thumb_path(p["id"]), p.get("what", "")) for p in rows]
+        else:
+            items = [(m["id"], m["name"], "modelo_" + m["id"]) for m in self.models.values() if k in ("all", m["group"])]
+        self.picks = U.Picks(self.v.color, items, 5, height=172, spacing=10)
+        self.picks.picked.connect(self.choose)
+        self.grid.addWidget(self.picks)
+        if k == "mine" and not items:
+            self.grid.addWidget(VK.note("Todavía no has guardado ninguna joya. Empieza por una de la galería.", "empty"))
+        if k == "all":
+            soon = QWidget()
+            g = QGridLayout(soon)
+            g.setContentsMargins(0, 0, 0, 0)
+            g.setSpacing(10)
+            for i, t in enumerate(models()["soon"]):
+                box = QFrame()
+                box.setObjectName("jwSoon")
+                box.setStyleSheet(f"QFrame#jwSoon {{ border: 1px dashed {T.EDGE}; border-radius: 9px; }}")
+                b = QVBoxLayout(box)
+                b.setContentsMargins(10, 7, 10, 7)
+                b.setSpacing(0)
+                b.addWidget(U.strong(t))
+                b.addWidget(VK.note("Próximamente", "faint"))
+                g.addWidget(box, 0, i)
+            self.grid.addWidget(soon)
+        self.grid.addStretch(1)
+        self.choose(self.cur if self.cur in self.picks.by else next(iter(self.picks.by), ""))
+
+    def choose(self, key: str) -> None:
+        self.cur = key
+        self.picks.set(key)
+        mine = self.what == "mine"
+        for w in (self.ask, self.b_size, self.size_note):
+            w.setVisible(not mine)
+        self.b_go.setEnabled(bool(key))
+        self.b_go.setText("Abrir" if mine else "Empezar")
+        if not key:
+            self.pic.clear()
+            self.name.setText("")
+            self.text.setText("")
+            return
+        b = self.picks.by[key]
+        pix = U.art(b.pic) if b.pic else None
+        if pix is not None and not pix.isNull():
+            self.pic.setPixmap(pix.scaled(260, 196, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            self.pic.setText("Sin imagen todavía")
+        self.name.setText(b.text())
+        self.text.setText(b.sub if mine else self.models[key]["text"])
+        self._size_text()
+
+    def _size_text(self) -> None:
+        sys = self.v.system
+        self.b_size.setText(f"Talla {SZ.label(self.size, sys)}  ·  {SZ.SYSTEMS[sys]}")
+
+    def _size_menu(self) -> None:
+        self.m_size.clear()
+        for mm in range(46, 69):
+            self.m_size.addAction(f"{SZ.label(mm, self.v.system)}  ·  {mm} mm", lambda mm=mm: self._set_size(float(mm)))
+        self.m_size.addSeparator()
+        self.m_size.addAction("Escribirla…", self._write)
+
+    def _write(self) -> None:
+        mm = self.v.ask_size(self.size)
+        if mm:
+            self._set_size(mm)
+
+    def _set_size(self, mm: float) -> None:
+        self.size = mm
+        self._size_text()
+
+    def go(self) -> None:
+        if self.what == "mine":
+            self.v.open_project(self.cur)
+        elif self.cur:
+            m = self.models[self.cur]
+            self.v.new_project(m["ring"], self.size)
+
+    def refresh(self) -> None:
+        if self.what == "mine":
+            self.show_group("mine")
+        self._size_text()
+
+
+# ------------------------------------------------------------------ con el anillo delante
+class StagePage(QWidget):
+    """Una página con el visor común; `take` lo trae."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.v = view
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.pages = QStackedWidget()
+        lay.addWidget(self.pages)
+        self.main, self.box = column(spacing=0)
+        self.tools = QWidget()
+        self.bar = QHBoxLayout(self.tools)
+        self.bar.setContentsMargins(12, 8, 12, 8)
+        self.bar.setSpacing(8)
+        self.box.addWidget(self.tools)
+        self.hold, self.stage_box = column()
+        self.hold.setStyleSheet("")
+        self.box.addWidget(self.hold, 1)
+        self.pages.addWidget(self.main)
+
+    def take(self) -> None:
+        st = self.v.stage
+        if self.stage_box.indexOf(st) < 0:
+            self.stage_box.addWidget(st)
+            st.show()
+
+    def stage_showing(self) -> bool:
+        return self.pages.currentWidget() is self.main
+
+
+class DesignPage(StagePage):
+    def __init__(self, view):
+        super().__init__(view)
+        c = view.color
+        self.seg = U.Segments(c, VERSIONS)
+        self.seg.picked.connect(view.set_version)
+        self.bar.addWidget(self.seg)
+        self.b_three = U.act("¿Por qué tres?", lambda: self.three(True), "flat", tip="Qué cambia de una a otra y por qué")
+        self.bar.addWidget(self.b_three)
+        self.bar.addStretch(1)
+        self.b_spin = U.act("Girar", self._spin, tip="Da vueltas sola. También puedes girarla arrastrando")
+        self.b_fit = U.act("Encuadrar", view.stage.home, tip="Vuelve a ver el anillo entero")
+        self.b_forms = U.act("Abrir en FORMS", view.to_forms, tip="Una copia para retocarla a mano, con sus medidas con nombre")
+        for b in (self.b_spin, self.b_fit, self.b_forms):
+            self.bar.addWidget(b)
+        self.facts = U.Facts([("size", "Talla"), ("weight", "Peso"), ("stone", "Piedra"), ("issues", "Avisos")])
+        self.box.addWidget(self.facts)
+        self._make_three()
+        self._make_side()
+
+    # --- los mandos
+    def _make_side(self) -> None:
+        v, c = self.v, self.v.color
+        self.side, s = column(spacing=4)
+        s.addWidget(U.title("Talla"))
+        self.b_less, self.b_more = VK.button("−"), VK.button("+")
+        for b, d, tip in ((self.b_less, -1, "Una talla menos"), (self.b_more, 1, "Una talla más")):
+            b.setFixedWidth(38)
+            b.setAutoRepeat(True)
+            b.setAccessibleName(tip)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, d=d: v.step_size(d))
+        self.b_size = VK.button("")
+        self.b_size.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        m = QMenu(self.b_size)
+        m.addAction("Escribir la talla…", v.write_size)
+        m.addSeparator()
+        for k, t in SZ.SYSTEMS.items():
+            m.addAction(t, lambda k=k: v.set_system(k))
+        self.b_size.setMenu(m)
+        s.addWidget(U.row(self.b_less, self.b_size, self.b_more, spacing=6))
+        s.addWidget(U.title("Aro"))
+        self.bands = U.Picks(c, [(k, t.split(",")[0], "aro_" + k, t) for k, t in R.BANDS.items()], 3, height=66)
+        self.bands.picked.connect(lambda k: v.edit(lambda r: r["band"].update(type=k), "Cambiar el aro"))
+        s.addWidget(self.bands)
+        self.width = U.Dial(c, "Ancho", 1.0, 8.0, 0.1)
+        self.thick = U.Dial(c, "Grosor", 0.8, 3.5, 0.1)
+        for d, k, t in ((self.width, "width", "Ancho del aro"), (self.thick, "thick", "Grosor del aro")):
+            d.moved.connect(lambda x, k=k: v.try_edit(lambda r: r["band"].update({k: x})))
+            d.done.connect(lambda x, k=k, t=t: v.edit(lambda r: r["band"].update({k: x}), t, k))
+        s.addWidget(U.row(self.width, self.thick, spacing=14))
+        s.addWidget(U.title("Engaste"))
+        self.sets = U.Picks(c, [("prongs4", "4 garras", "engaste_prongs4"), ("prongs6", "6 garras", "engaste_prongs6"), ("bezel", "Chatón", "engaste_bezel"),
+                                ("none", "Sin piedra", "engaste_none")], 4, height=60, spacing=4)
+        self.sets.picked.connect(v.set_setting)
+        s.addWidget(self.sets)
+        self.t_stone = U.title("Piedra")
+        s.addWidget(self.t_stone)
+        self.gem_hold = QVBoxLayout()
+        s.addLayout(self.gem_hold)
+        self.gems, self._gems = None, ()
+        self.b_gold = VK.button("", "flat")
+        m = QMenu(self.b_gold)
+        for k, t in (("750", "18 quilates"), ("585", "14 quilates")):
+            m.addAction(t, lambda k=k: v.set_karat(k))
+        self.b_gold.setMenu(m)
+        s.addWidget(U.row(U.title("Metal"), None, self.b_gold))
+        self.metals = U.Picks(c, [("y", "Oro", "metal_gold750y"), ("r", "Rosa", "metal_gold750r"), ("w", "Blanco", "metal_gold750w"),
+                                  ("silver925", "Plata", "metal_silver925"), ("platinum950", "Platino", "metal_platinum950")], 5, height=64, spacing=4)
+        self.metals.picked.connect(v.set_metal)
+        s.addWidget(self.metals)
+
+    def _gem_cards(self, now: str) -> None:
+        keys = GEMS if now in GEMS else (*GEMS[:3], now)
+        if keys == self._gems:
+            return
+        VK.clear_layout(self.gem_hold)
+        self._gems = keys
+        self.gems = U.Picks(self.v.color, [(k, ST.gem(k)["name"].split()[0], "piedra_" + k, ST.gem(k)["name"]) for k in keys], 4, height=60, spacing=4)
+        self.gems.picked.connect(lambda k: self.v.edit(lambda r: r["stone"].update(gem=k), "Cambiar la piedra"))
+        self.gem_hold.addWidget(self.gems)
+
+    def _spin(self) -> None:
+        st = self.v.stage
+        st.spin(not st.spinning())
+        self.b_spin.setText("Parar" if st.spinning() else "Girar")
+
+    # --- una joya, tres medidas
+    def _make_three(self) -> None:
+        self.three_page, v = column(margins=(18, 12, 18, 14), spacing=12)
+        h1 = QLabel("Una joya, tres medidas")
+        h1.setObjectName("h1")
+        self.b_one = U.act("Ver una a una", lambda: self.three(False))
+        self.b_ok = U.act("Entendido", lambda: (self.v.set_version("finished"), self.three(False)), "primary")
+        v.addWidget(U.row(h1, U.plain("Tú solo cambias la primera; las otras salen solas"), None, self.b_one, self.b_ok))
+        self.cards = {}
+        h = QHBoxLayout()
+        h.setSpacing(16)
+        for i, (k, t) in enumerate(VERSIONS, 1):
+            f = QFrame()
+            f.setObjectName("jwThree")
+            f.setStyleSheet(f"QFrame#jwThree {{ background: {T.SURFACE_2}; border-radius: 12px; border: {2 if i == 1 else 1}px solid {self.v.color if i == 1 else T.LINE}; }}")
+            c = QVBoxLayout(f)
+            c.setContentsMargins(14, 10, 14, 10)
+            c.setSpacing(4)
+            pic = QLabel()
+            pic.setAlignment(Qt.AlignCenter)
+            pic.setWordWrap(True)
+            pic.setMinimumHeight(150)
+            pic.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+            c.addWidget(pic, 1)
+            c.addWidget(U.strong(f"{i} · {t}", 15))
+            c.addWidget(VK.note({"finished": "Lo que diseñas y lleva el cliente.", "cast": "Con el metal que se irá al pulir y las garras rectas.",
+                                 "print": "La fundida, agrandada lo que encoge el metal."}[k]))
+            rows = [U.line("Por dentro"), U.line("Grosor del aro"), U.line("Agrandada" if k == "print" else "Peso")]
+            for r in rows:
+                c.addWidget(r)
+            self.cards[k] = (pic, rows)
+            h.addWidget(f, 1)
+        v.addLayout(h, 1)
+        self.three_notes = QHBoxLayout()
+        self.three_notes.setSpacing(12)
+        v.addLayout(self.three_notes)
+        self.pages.addWidget(self.three_page)
+
+    def three(self, on: bool) -> None:
+        self.pages.setCurrentWidget(self.three_page if on else self.main)
+        self.v.sides()
+        self.refresh()
+
+    def _refresh_three(self) -> None:
+        v = self.v
+        ring, shop = v.ring, v.shop
+        lost = V.missing(ring, shop, shape=True)
+        try:
+            size = V.sizes(ring, shop)
+        except ValueError as e:
+            size, lost = {"finished": ring["size"]}, lost or [str(e)]
+        out = sum((SH.get(shop, k) or 0) for k in ("polish_out", "polish_in"))
+        thick = {"finished": ring["band"]["thick"], "cast": ring["band"]["thick"] + out}
+        grow = None
+        if "print" in size:
+            grow = V.scale(ring, shop)
+            thick["print"] = thick["cast"] * grow
+        for k, (pic, rows) in self.cards.items():
+            ok = k in size
+            im = v.picture(k, 360, 260) if ok else None
+            if im is not None and not im.isNull():
+                pic.setPixmap(im)
+            else:
+                pic.setText("" if ok else "Falta de tu taller:\n" + "\n".join(lost if lost else [SH.METAL["shrink"][0].split(" (")[0]]))
+            rows[0].value.setText(f"{U.num(size[k], 1)} mm" if ok else "—")
+            rows[1].value.setText(f"{U.num(thick[k])} mm" if ok else "—")
+        a, b = v.weight("finished"), v.weight("cast")
+        for k, w in (("finished", a), ("cast", b)):
+            self.cards[k][1][2].value.setText(U.grams(w) if w else ("calculando…" if k in size and v.busy() else "—"))
+        self.cards["print"][1][2].value.setText(f"un {U.short(SH.get(shop, 'shrink', ring['metal']))} %" if grow else "—")
+        VK.clear_layout(self.three_notes)
+        if a and b and a.known and b.known:
+            more = round(100 * ((b.low + b.high) / (a.low + a.high) - 1))
+            self.three_notes.addWidget(U.Notice("warn", "Compra metal para la fundida", f"Pesa un {more} % más que la terminada, sin contar el canal por donde entra."), 1)
+        if "print" not in size:
+            what = "«Fundida» y «Para imprimir» esperan" if "cast" not in size else "«Para imprimir» espera"
+            self.three_notes.addWidget(U.Notice("bad", "Si falta un dato, no se inventa", f"{what} a que tu taller diga lo que falta.", side=U.act("Mi taller ›", v.open_shop)), 1)
+
+    # --- poner al día
+    def refresh(self) -> None:
+        v, r = self.v, self.v.ring
+        if r is None:
+            return
+        self.take()
+        if not self.stage_showing():
+            self._refresh_three()
+            return
+        self.seg.set(v.version)
+        self.b_spin.setText("Parar" if v.stage.spinning() else "Girar")
+        self.b_size.setText(f"{SZ.label(r['size'], v.system)}   ·   {coma(r['size']):g} mm")
+        self.b_size.setToolTip(SZ.SYSTEMS[v.system])
+        self.bands.set(r["band"]["type"])
+        self.width.set(r["band"]["width"])
+        self.thick.set(r["band"]["thick"])
+        st = r["setting"]
+        self.sets.set(f"prongs{st['count']}" if st["type"] == "prongs" else st["type"])
+        on = r["stone"] is not None
+        self.t_stone.setVisible(on)
+        self._gem_cards(r["stone"]["gem"] if on else "diamond")
+        self.gems.setVisible(on)
+        if on:
+            self.gems.set(r["stone"]["gem"])
+        m = r["metal"]
+        gold = m.startswith("gold")
+        self.metals.set(m[-1] if gold else m)
+        self.b_gold.setVisible(gold)
+        if gold:
+            self.b_gold.setText("18 quilates" if "750" in m else "14 quilates")
+        self.refresh_facts()
+
+    def refresh_facts(self) -> None:
+        v, r = self.v, self.v.ring
+        mm = r["size"]
+        name = "Talla"
+        if v.version != "finished":
+            try:
+                mm, name = V.sizes(r, v.shop)[v.version], "Por dentro"
+            except (KeyError, ValueError):
+                pass
+        if name == "Talla":
+            self.facts.set("size", SZ.label(mm, v.system), f"{coma(mm):g} mm · {U.num(SZ.diameter(mm))} mm de diámetro", name)
+        else:
+            self.facts.set("size", f"{U.num(mm, 1)} mm", f"{U.num(SZ.diameter(mm))} mm de diámetro", name)
+        k = "cast" if v.version != "finished" else "finished"
+        w = v.weight(k)
+        if w is None:
+            self.facts.set("weight", "…" if v.busy() else "—", v.trouble or ("calculando" if v.busy() else ""))
+        elif not w.known:
+            self.facts.set("weight", "—", "falta la densidad de tu aleación")
+        else:
+            self.facts.set("weight", U.grams(w), "fundida, calculado" if k == "cast" else "calculado")
+        if r["stone"]:
+            ct = ST.carats(r["stone"])
+            self.facts.set("stone", f"{U.num(sum(ct) / 2)} ct" if ct else f"{U.short(r['stone']['w'])} mm", "calculado" if ct else "")
+        else:
+            self.facts.set("stone", "Sin piedra")
+        live = v.live_issues()
+        bad, ask = sum(i.level == C.STOP for i in live), sum(i.level == C.ASK for i in live)
+        lost = sum(i.level == C.MISSING for i in live)
+        if bad:
+            self.facts.set("issues", str(bad), "así no sale" + (f" · {ask} para tu taller" if ask else ""), color=T.DANGER)
+        elif ask:
+            self.facts.set("issues", str(ask), "para tu taller", color=T.WARN)
+        else:
+            self.facts.set("issues", "Ninguno" if not lost else str(lost), "" if not lost else "sin comprobar")
+
+
+# ------------------------------------------------------------------ por qué importa
+class WhyPic(QWidget):
+    """Un dibujo de lo que va mal o de lo que va bien."""
+
+    def __init__(self, color: str, code: str, good: bool):
+        super().__init__()
+        self.color, self.code, self.good = color, code, good
+        self.setMinimumSize(110, 96)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        k = min(self.width() / 130, self.height() / 96)
+        p.translate((self.width() - 130 * k) / 2, 0)
+        p.scale(k, k)
+        gold, stone, red, skin = QColor(U.TINT["warn"]), QColor(self.color), QColor(T.DANGER), QColor(T.EDGE_HOVER)
+        good, c = self.good, self.code
+        stone.setAlpha(190)
+
+        def rod(w, *pts):
+            path = QPainterPath(QPointF(*pts[0]))
+            for q in pts[1:]:
+                path.lineTo(*q)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(gold, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPath(path)
+
+        def gem(dx=0.0, dy=0.0):
+            p.setPen(Qt.NoPen)
+            p.setBrush(stone)
+            p.drawPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in ((30, 34), (48, 18), (126, 18), (126, 40), (88, 78))]))
+
+        def cracks(x, y):
+            p.setPen(QPen(red, 2))
+            for d in (0, 5):
+                p.drawLine(QPointF(x - 5, y - 2 + d), QPointF(x + 5, y + 2 + d))
+        if c == "band":
+            w = 13 if good else 5
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(gold, w))
+            p.drawEllipse(QRectF(33, 14, 64, 68) if good else QRectF(24, 24, 82, 52))
+        elif c == "prong":
+            gem()
+            rod(11 if good else 5, (44, 88), (30, 36), (46, 20))
+            if not good:
+                cracks(36, 60)
+        elif c == "wall":
+            p.setPen(Qt.NoPen)
+            p.setBrush(stone)
+            p.drawPolygon(QPolygonF([QPointF(*q) for q in ((30, 34), (46, 22), (84, 22), (100, 34), (65, 74))]))
+            w = 11 if good else 4
+            rod(w, (26 if good else 28, 84), (26 if good else 28, 30), (34, 24))
+            rod(w, (104 if good else 102, 84), (104 if good else 102, 30), (96, 24))
+            if not good:
+                cracks(28, 58)
+        elif c == "seat":
+            rod(13, (44, 88), (30, 36), (46, 20))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.SURFACE_2))
+            d = 3 if good else 9
+            p.drawPolygon(QPolygonF([QPointF(40 - d + 4, 34), QPointF(66, 14), QPointF(66, 58)]))
+            gem(6 if good else -1)
+            if not good:
+                cracks(27, 36)
+        elif c == "cover":
+            gem()
+            rod(9, (44, 88), (29, 36), (50, 15) if good else (34, 30))
+        elif c == "gap":
+            for x in ((38, 65, 92) if good else (53, 65, 77)):
+                rod(8, (x, 84), (65 + (x - 65) * 1.35, 20))
+            rod(5, (28, 84), (102, 84))
+        else:                                                  # la punta de la piedra y el dedo
+            p.setPen(Qt.NoPen)
+            p.setBrush(skin)
+            p.drawRoundedRect(QRectF(14, 64, 102, 40), 18, 18)
+            up = -8 if good else 14 if c == "culet" else 4
+            p.setBrush(stone)
+            p.drawPolygon(QPolygonF([QPointF(x, y + up) for x, y in ((32, 20), (46, 8), (84, 8), (98, 20), (65, 58))]))
+            if not good:
+                cracks(65, 66)
+
+
+def why(color: str, code: str) -> QWidget:
+    a, a2, b, b2, _more = W.WHY[code]
+    boxes = []
+    for good, head, text in ((False, a, a2), (True, b, b2)):
+        f = QFrame()
+        f.setObjectName("jwWhy")
+        f.setStyleSheet(f"QFrame#jwWhy {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}")
+        v = QVBoxLayout(f)
+        v.setContentsMargins(6, 8, 6, 8)
+        v.setSpacing(2)
+        v.addWidget(WhyPic(color, code, good))
+        h = QLabel(head)
+        h.setAlignment(Qt.AlignCenter)
+        h.setStyleSheet(f"color: {T.OK if good else T.DANGER}; font-weight: 700;")
+        t = VK.note(text)
+        t.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        v.addWidget(h)
+        v.addWidget(t, 1)
+        boxes.append(f)
+    return U.row(*boxes)
+
+
+# ------------------------------------------------------------------ revisar
+class CheckPage(StagePage):
+    def __init__(self, view):
+        super().__init__(view)
+        self.at = ""                                           # el aviso en el que se está («Ir al sitio»)
+        self.found: list[C.Issue] = []
+        self.b_back = U.act("‹ Los avisos", lambda: self.go_to(""))
+        self.bar.addWidget(self.b_back)
+        self.hint = U.plain(HINT)
+        self.bar.addWidget(self.hint, 1)
+        self.b_fit = U.act("Encuadrar", view.stage.home)
+        self.bar.addWidget(self.b_fit)
+        self.key = QLabel(" &nbsp; ".join(f"<span style='color:{c}'>■</span> {t}" for c, t in ((T.DANGER, "Así no sale"), (T.CROSS_WARN, "Pregunta al taller"), (T.TEXT_SOFT, "Bien o sin comprobar"))))
+        self.key.setObjectName("muted")
+        self.key.setContentsMargins(14, 8, 14, 10)
+        self.box.addWidget(self.key)
+        self.side = Side()
+        self.shop = ShopPage(view)
+        self.pages.addWidget(self.shop)
+        self.dial = None
+        view.stage.marked.connect(self._marked)
+
+    def _marked(self, i: int) -> None:
+        if self.v.page() == "check" and not self.at and i < len(self._marks):
+            self.go_to(self._marks[i])
+
+    def show_shop(self, on: bool) -> None:
+        self.pages.setCurrentWidget(self.shop if on else self.main)
+        self.v.refresh()
+
+    def go_to(self, code: str) -> None:
+        self.at = code
+        self.v.refresh()
+        if code:
+            self.v.stage.go_to(self.v.spots()[code])
+        else:
+            self.v.stage.home()
+
+    def refresh(self) -> None:
+        v = self.v
+        if v.ring is None:
+            return
+        self.take()
+        if not self.stage_showing():
+            self.shop.refresh()
+            self.side.fill(*self.shop.aside())
+            return
+        self.found = v.issues()
+        live = v.live_issues()
+        if self.at and self.at not in {i.code for i in self.found}:
+            self.at = ""                                       # ya está arreglado
+            v.stage.home()
+        self.b_back.setVisible(bool(self.at))
+        n = sum(i.level != C.MISSING for i in live)
+        self.b_back.setText("‹ Los avisos" if n != 1 else "‹ El aviso")
+        self.hint.setText("" if self.at else HINT)
+        places = v.spots()
+        self._marks = [i.code for i in self.found if i.level != C.MISSING and i.code in places]
+        color = {C.STOP: T.DANGER, C.ASK: T.CROSS_WARN}
+        if self.at:
+            i = next(x for x in self.found if x.code == self.at)
+            text = W.value(i.code, i.value) if i.value is not None and i.code != "culet" else "Aquí"
+            v.stage.marks = [(text, color.get(i.level, T.TEXT_SOFT), places[self.at])] if self.at in places else []
+            self.side.fill(*self._place(i))
+        else:
+            v.stage.marks = [(str(k + 1), color[next(i.level for i in self.found if i.code == c)], places[c]) for k, c in enumerate(self._marks)]
+            self.side.fill(*self._list(live))
+        v.stage.update()
+
+    def _list(self, live: list) -> list[QWidget]:
+        v, out = self.v, []
+        n, lost = sum(i.level != C.MISSING for i in live), [i for i in self.found if i.level == C.MISSING]
+        head = [f"{n} aviso{'' if n == 1 else 's'}"] if n else ["Sin avisos"]
+        if lost:
+            head.append(f"{len(lost)} sin comprobar")
+        out.append(U.title(" · ".join(head)))
+        k = 0
+        for i in self.found:
+            if i.level == C.MISSING:
+                continue
+            title, more = W.issue(i)
+            done = i not in live
+            k += i.code in self._marks
+            b = [("Ir al sitio", lambda c=i.code: self.go_to(c))] if i.code in self._marks else []
+            if done:
+                b.append(("Quitar la nota", lambda c=i.code: v.accept(c, None)))
+                more = "Anotado: irá en la ficha del taller."
+            elif got := F.fix(v.ring, i, v.limits()):
+                b.append((f"Poner {W.value(i.code, got[1])}", lambda g=got[0], c=i.code: v.replace(g, "Arreglar: " + W.DIAL[c].lower())))
+            out.append(U.Notice("bad" if i.level == C.STOP else "missing" if done else "warn", title, more, b, str(k) if i.code in self._marks else ""))
+        if lost:
+            parts = [W.issue(i)[0].removesuffix(": sin comprobar") for i in lost if i.code in W.ISSUE]
+            need = [x["label"] for x in W.needed(v.ring, v.shop) if x["key"] not in {i.code for i in lost}]
+            if parts:
+                out.append(U.Notice("missing", "Sin comprobar", "Falta el límite de tu taller: " + "; ".join(t[0].lower() + t[1:] for t in parts) + ".", [("Mi taller ›", v.open_shop)], "?"))
+            if need:
+                out.append(U.Notice("missing", "Para fundirla falta", "; ".join(need) + ".", [("Mi taller ›", v.open_shop)] if not parts else (), "?"))
+        spare, s = column()
+        spare.setMinimumHeight(4)
+        out.append(spare)
+        if v.solid_ok():
+            out.append(U.Notice("ok", "Lo demás, bien", "Es una sola pieza" + (" y la piedra no toca el dedo." if v.ring["stone"] and v.ring["setting"]["air"] > 0 else ".")))
+        elif v.busy():
+            out.append(VK.note("Comprobando que la pieza sale entera…"))
+        elif v.trouble:
+            out.append(U.Notice("bad", "No se ha podido comprobar la pieza", v.trouble))
+        todo = [i for i in live if i.level == C.ASK]
+        if todo:
+            out.append(U.act("Seguir y anotarlo en la ficha", lambda: v.accept_all(todo), tip="El taller lo verá en su ficha y decidirá"))
+        return out
+
+    def next(self) -> tuple:
+        """El siguiente paso, fijo abajo a la derecha."""
+        v = self.v
+        if self.at or not self.stage_showing():
+            return "", None
+        can = sum(F.fix(v.ring, i, v.limits()) is not None for i in v.live_issues())
+        if not can:
+            return "", None
+        return f"Arreglar los {can}" if can > 1 else "Arreglarlo", lambda: v.replace(F.fix_all(v.ring, v.limits(), v.doc["accepted"]), "Arreglar los avisos")
+
+    def _place(self, i: C.Issue) -> list[QWidget]:
+        v = self.v
+        title, _more = W.issue(i)
+        head = U.strong(title, 17)
+        head.setWordWrap(True)
+        out = [head, U.title("Por qué importa"), why(v.color, i.code), VK.note(W.WHY[i.code][4])]
+        if i.limit is not None:
+            out += [U.title("De quién es el límite"), U.line("La tuya" if i.code in ("prong", "wall") else "El tuyo", W.value(i.code, i.value), T.WARN)]
+            f = SH.fact(v.shop, i.code) or {}
+            out.append(U.line(v.shop["name"] if f.get("confirmed") else i.source.split(" · ")[0].split(",")[0], W.value(i.code, i.limit)))
+            if f.get("confirmed"):
+                by = f"Lo dio {f['source']}" if f["source"] and f["source"] != v.shop["name"] else "Lo dio tu taller"
+                out.append(VK.note(f"{by}, el {day(f['date'])}. No es una norma: otro taller puede pedir otra cosa."))
+            else:
+                out.append(VK.note(f"Es orientativo y tu taller aún no lo ha confirmado. {f.get('note', '')}".strip()))
+        if i.code in F.FIELD:
+            part, key = F.FIELD[i.code]
+            lo, hi, _t = R.RANGES[key]
+            pct = i.code in W.PCT
+            d = self.dial = U.Dial(v.color, W.DIAL[i.code], lo, {"thick": 3.5, "prong": 1.6, "wall": 1.6, "air": 2.5}.get(key, hi), 0.01, "%" if pct else "mm", 0 if pct else 2, 100.0 if pct else 1.0)
+            d.set(v.ring[part][key])
+            d.moved.connect(lambda x, c=i.code: v.try_edit(lambda r: r[part].update({key: x})))
+            d.done.connect(lambda x: v.edit(lambda r: r[part].update({key: x}), W.DIAL[i.code], key))
+            out.append(d)
+        b = []
+        if i.level == C.ASK and v.doc["accepted"].get(i.code) != i.value:
+            b.append(U.act("Dejarlo y anotarlo", lambda: (v.accept(i.code, i.value), self.go_to(""))))
+        got = F.fix(v.ring, i, v.limits())
+        if got:
+            b.append(U.act(f"Poner {W.value(i.code, got[1])}", lambda: v.replace(got[0], "Arreglar: " + W.DIAL[i.code].lower()), "primary"))
+        if b:
+            out.append(U.row(*b))
+        return out
+
+
+def day(d: str) -> str:
+    y = d.split("-")
+    months = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
+    return f"{int(y[2])} de {months[int(y[1]) - 1]}" if len(y) == 3 and all(x.isdigit() for x in y) else d or "día sin apuntar"
+
+
+# ------------------------------------------------------------------ mi taller
+class Fact:
+    """Una fila de la tabla: el valor y quién lo dio se escriben en su sitio."""
+
+    def __init__(self, page, x: dict, grid: QGridLayout, r: int):
+        self.p, self.x = page, x
+        lab = QLabel(x["label"])
+        lab.setWordWrap(True)
+        self.val = QLineEdit()
+        self.val.setPlaceholderText("Escribir…")
+        self.val.setAccessibleName(x["label"])
+        self.val.editingFinished.connect(self._value)
+        self.pick = VK.button("")
+        m = QMenu(self.pick)
+        for k, t in SH.SEATS.items():
+            m.addAction(t, lambda k=k: page.put(x, k))
+        m.addAction("No lo sé", lambda: page.put(x, None))
+        self.pick.setMenu(m)
+        mode = x["key"] == "seat_mode"
+        self.val.setVisible(not mode)
+        self.pick.setVisible(mode)
+        self.who = QLineEdit()
+        self.who.setPlaceholderText("—")
+        self.who.setAccessibleName(f"{x['label']}: quién lo dio")
+        self.who.editingFinished.connect(self._who)
+        self.who.setStyleSheet(f"QLineEdit {{ background: transparent; border: 1px solid transparent; color: {T.MUTED}; }} QLineEdit:focus {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; }}")
+        self.state = QLabel()
+        self.b_ok = U.act("Confirmar", lambda: page.confirm(x), "small", tip="Tu taller te ha dicho que sí")
+        for c, w in enumerate((lab, self.pick if mode else self.val, self.who, U.row(self.state, None, self.b_ok))):
+            grid.addWidget(w, r, c)
+        self.refresh()
+
+    def refresh(self) -> None:
+        f = SH.fact(self.p.v.shop, self.x["key"], self.x["metal"])
+        text = W.shown(self.x, f["value"]) if f else ""
+        self.val.setText(text)
+        self.pick.setText(text or "Elegir…")
+        self.val.setStyleSheet(f"QLineEdit {{ background: transparent; border: 1px solid transparent; color: {T.TEXT_STRONG}; font-weight: 700; }}"
+                               f" QLineEdit:hover, QLineEdit:focus {{ background: {T.SURFACE_2}; border-color: {T.EDGE_HOVER}; }}" if f else
+                               f"QLineEdit {{ background: transparent; border: 1px dashed {T.EDGE_HOVER}; }} QLineEdit:focus {{ border-style: solid; }}")
+        self.who.setEnabled(bool(f))
+        self.who.setText((f["source"] + (f" · {day(f['date'])}" if f["date"] and f["confirmed"] else "")) if f else "")
+        self.who.setCursorPosition(0)
+        self.who.setToolTip("\n".join(t for t in ((f or {}).get(k, "") for k in ("source", "note", "url")) if t))
+        name, color = ("Falta", T.MUTED) if not f else ("Confirmado", T.OK) if f["confirmed"] else ("Sin confirmar", T.WARN)
+        self.state.setText(f"● {name}")
+        self.state.setStyleSheet(f"color: {color}; font-weight: 600;")
+        self.b_ok.setVisible(bool(f) and not f["confirmed"])
+
+    def _value(self) -> None:
+        f, t = SH.fact(self.p.v.shop, self.x["key"], self.x["metal"]), self.val.text().strip()
+        if t == (W.shown(self.x, f["value"]) if f else ""):
+            return
+        try:
+            self.p.put(self.x, None if not t else U.read(t) / self.x["scale"])
+        except ValueError as e:
+            self.p.v.toast("Escribe solo el número, por ejemplo 0,8" if "convert" in str(e) else str(e))
+            self.refresh()
+
+    def _who(self) -> None:
+        f = SH.fact(self.p.v.shop, self.x["key"], self.x["metal"])
+        t = self.who.text().split(" · ")[0].strip()
+        if f and t and t != f["source"]:
+            f["source"] = t[:80]
+            self.p.changed()
+        self.refresh()
+
+
+class ShopPage(QWidget):
+    def __init__(self, view):
+        super().__init__()
+        self.v, self.facts, self._sig = view, [], None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(18, 12, 18, 8)
+        v.setSpacing(8)
+        h1 = QLabel("Mi taller")
+        h1.setObjectName("h1")
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Cómo se llama")
+        self.name.setAccessibleName("Nombre del taller")
+        self.name.setMaximumWidth(260)
+        self.name.editingFinished.connect(self._rename)
+        self.b_copy = U.act("Copiar orientativos…", self.copy)
+        self.b_back = U.act("‹ Volver al anillo", lambda: view.check.show_shop(False), "primary")
+        v.addWidget(U.row(h1, self.name, None, self.b_copy, self.b_back))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        self.hold = QWidget()
+        self.grid = QGridLayout(self.hold)
+        self.grid.setContentsMargins(0, 0, 10, 10)
+        self.grid.setHorizontalSpacing(12)
+        self.grid.setVerticalSpacing(5)
+        for c, k in enumerate((9, 5, 8, 7)):
+            self.grid.setColumnStretch(c, k)
+        scroll.setWidget(self.hold)
+        v.addWidget(scroll, 1)
+
+    def refresh(self) -> None:
+        shop = self.v.shop
+        if not self.name.hasFocus():
+            self.name.setText(shop["name"] if self.v.has_shop() else "")
+        groups = W.rows(self.v.ring, shop)
+        sig = (shop["id"], tuple((x["key"], x["metal"]) for _g, xs in groups for x in xs))
+        if sig == self._sig:
+            for f in self.facts:
+                f.refresh()
+            return
+        self._sig = sig
+        VK.clear_layout(self.grid)
+        self.facts = []
+        for c, t in enumerate(("Dato", "Valor", "Quién lo dio", "Estado")):
+            self.grid.addWidget(U.title(t), 0, c)
+        r = 1
+        for g, xs in groups:
+            lab = U.title(g)
+            lab.setContentsMargins(0, 8, 0, 0)
+            self.grid.addWidget(lab, r, 0, 1, 4)
+            r += 1
+            for x in xs:
+                self.facts.append(Fact(self, x, self.grid, r))
+                r += 1
+        self.grid.setRowStretch(r, 1)
+
+    def aside(self) -> list[QWidget]:
+        v, shop, ring = self.v, self.v.shop, self.v.ring
+        need = W.needed(ring, shop)
+        have = [f for f in self.facts if SH.fact(shop, f.x["key"], f.x["metal"])]
+        sure = sum(SH.fact(shop, f.x["key"], f.x["metal"])["confirmed"] for f in have)
+        out = [U.title("Cómo va"), U.line("Confirmados", str(sure), T.OK), U.line("Sin confirmar", str(len(have) - sure), T.WARN if len(have) - sure else ""),
+               U.line("Faltan para este anillo", str(len(need)))]
+        now = W.metal(ring["metal"])
+        lost = V.missing(ring, shop)
+        if not lost:
+            out.append(U.Notice("ok", f"Con esto puedes fundir en {now}"))
+        else:
+            out.append(U.Notice("warn", f"Para fundir en {now} falta{'n' if len(lost) > 1 else ''} {len(lost)}", "; ".join(t.split(" (")[0].lower() for t in lost) + "."))
+        if need:
+            out += [U.title("Preguntárselo"), VK.note("Te preparo la lista de lo que falta, en palabras de taller. La envías tú."),
+                    U.act(f"Copiar las {len(need)} preguntas" if len(need) > 1 else "Copiar la pregunta", lambda: v.copy_text(W.questions(need), "Preguntas copiadas. Pégalas en un mensaje para tu taller."))]
+        out.append(U.Notice("info", "PhootFlow no pone números por su cuenta", "Cada uno dice de quién es."))
+        return out
+
+    def _rename(self) -> None:
+        t = self.name.text().strip()
+        if t and t != self.v.shop["name"]:
+            self.v.shop["name"] = t[:80]
+            self.changed()
+
+    def put(self, x: dict, value) -> None:
+        SH.put(self.v.shop, x["key"], value, x["metal"])
+        self.changed()
+
+    def confirm(self, x: dict) -> None:
+        f = SH.fact(self.v.shop, x["key"], x["metal"])
+        f.update(confirmed=True)
+        self.changed()
+
+    def changed(self) -> None:
+        self.v.shop_changed()
+
+    def copy(self) -> None:
+        d = ReferencesDialog(self.v, self.v.shop)
+        if self.v.run_dialog(d):
+            done = SH.copy_values(self.v.shop, d.chosen())
+            if done:
+                self.changed()
+                self.v.toast(f"Copiado{'s' if len(done) > 1 else ''} {len(done)}. Quedan sin confirmar hasta que tu taller diga que sí.")
+
+
+class ReferencesDialog(QDialog):
+    """Números publicados por otros, uno a uno y con su nombre. Nada viene marcado."""
+
+    def __init__(self, parent, shop: dict):
+        super().__init__(parent)
+        self.setWindowTitle("Copiar números orientativos")
+        self.setMinimumWidth(560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(10)
+        h1 = QLabel("Copiar números orientativos")
+        h1.setObjectName("h1")
+        v.addWidget(h1)
+        v.addWidget(VK.note("Son de otros, no de tu taller. Se copian con su nombre al lado y quedan «sin confirmar»."))
+        rows = {x["key"]: x for _g, xs in W.rows({"size": 54.0}, SH.new()) for x in xs}
+        srcs = SH.references()
+        keys = [k for k in rows if any(k in s["values"] for s in srcs)]
+        self.boxes: dict[tuple, QCheckBox] = {}
+        hold, g = QWidget(), QGridLayout()
+        hold.setLayout(g)
+        g.setContentsMargins(0, 0, 8, 0)
+        g.setHorizontalSpacing(14)
+        g.setVerticalSpacing(5)
+        r = 0
+        for k in keys:
+            have = SH.fact(shop, k) is not None
+            who = [s for s in srcs if k in s["values"]]
+            lab = U.strong(rows[k]["label"])
+            g.addWidget(lab, r, 0, 1, 2)
+            if len({s["values"][k] for s in who}) > 1:
+                n = QLabel("No se ponen de acuerdo")
+                n.setStyleSheet(f"color: {T.WARN};")
+                g.addWidget(n, r, 2)
+            r += 1
+            for s in who:
+                b = QCheckBox(f"{W.shown(rows[k], s['values'][k])}")
+                b.setAccessibleName(f"{rows[k]['label']}: {b.text()}, de {s['name']}")
+                b.setEnabled(not have)
+                b.toggled.connect(lambda on, k=k, i=s["id"]: self._one(k, i, on))
+                self.boxes[(s["id"], k)] = b
+                g.addWidget(b, r, 0)
+                t = VK.note(s["name"].split(",")[0] + ("" if not s["notes"].get(k) else " · " + s["notes"][k]) + (" · Ya tienes este dato" if have else ""))
+                g.addWidget(t, r, 1, 1, 2)
+                r += 1
+        g.setColumnStretch(1, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(hold)
+        scroll.setMinimumHeight(340)
+        v.addWidget(scroll, 1)
+        v.addWidget(U.Notice("info", "Lo que encoge el metal no se copia", "Las cifras publicadas se contradicen: solo vale la que mide tu taller."))
+        b_src = VK.button("Ver las fuentes", "flat")
+        m = QMenu(b_src)
+        for s in srcs:
+            m.addAction(s["name"], lambda u=s["url"]: parent.open_url(u))
+        b_src.setMenu(m)
+        self.b_ok = U.act("Copiar", self.accept, "primary")
+        v.addWidget(U.row(b_src, None, U.act("Cancelar", self.reject), self.b_ok))
+        self._count()
+
+    def _one(self, key: str, sid: str, on: bool) -> None:
+        if on:                                                 # de cada dato, solo uno
+            for (s, k), b in self.boxes.items():
+                if k == key and s != sid:
+                    b.setChecked(False)
+        self._count()
+
+    def _count(self) -> None:
+        n = len(self.chosen())
+        self.b_ok.setText(f"Copiar {n}" if n else "Copiar")
+        self.b_ok.setEnabled(n > 0)
+
+    def chosen(self) -> list[tuple[str, str]]:
+        return [k for k, b in self.boxes.items() if b.isChecked()]
+
+
