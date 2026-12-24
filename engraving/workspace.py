@@ -24,8 +24,9 @@ ENGRAVING = register(Workspace(
     workflows=(("designer", "Designer a tamaño real con plantillas de pieza", DEVELOPMENT),
                ("photo_engrave", "Grabado de foto (tramado)", DEVELOPMENT),
                ("material_profiles", "Materiales, operaciones y rejilla de prueba", DEVELOPMENT),
-               ("machine", "Máquina GRBL y G-code", PLANNED),
-               ("output", "Salida de fabricación (SVG en mm; G-code GRBL)", DEVELOPMENT),
-               ("preflight", "Preflight de grabado", PLANNED),
-               ("nesting", "Lotes y aprovechamiento de material", PLANNED)),
+               ("laser", "Vista previa, recorrido y revisión", DEVELOPMENT),
+               ("output", "Archivo para láser GRBL y SVG en mm", DEVELOPMENT),
+               ("usb", "Enviarlo por USB", PLANNED),
+               ("view3d", "Vista 3D", PLANNED),
+               ("nesting", "Varias piezas a la vez", PLANNED)),
 ))

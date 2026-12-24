@@ -36,6 +36,7 @@ from textos import coma
 FINE = 50.0                    # puntos por mm al pasar curvas a tramos (error < 0,01 mm)
 MIN_MM = 0.005
 GAP_MM = 25.0                  # un hueco mayor se salta deprisa en vez de recorrerlo despacio
+NEAR_MM = 5.0                  # lo grabado a menos de esto del corte puede oscurecerse
 SMOOTH = math.cos(math.radians(20))
 EPS = 1e-6
 
@@ -47,6 +48,7 @@ class Leg:
     lines: int = 0
     open_paths: int = 0
     over: float = 0.0
+    step: float = 0.0          # mm entre línea y línea (relleno e imagen)
     times: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     @property
@@ -378,7 +380,7 @@ def _before(doc: dict, mc: dict) -> list[dict]:
         if ty["laser"] == "no":
             out.append(_issue("error", "material", f"{mat['name']}: no se debe grabar ni cortar con láser",
                               ty.get("warn", "") + " No se prepara ningún archivo."))
-        elif ty["laser"] == "caution":
+        elif ty.get("warn"):                                        # también lo que es apto puede tener su aviso
             out.append(_issue("warn", "material", mat["name"], ty.get("warn", "")))
     else:
         out.append(_issue("warn", "material", "No has dicho de qué material es la pieza",
@@ -472,6 +474,7 @@ def build(doc: dict, vd: dict, machine: dict, place: tuple = (0.0, 0.0), cancel=
         leg.times[0] = _run_time(float(np.hypot(*(leg.moves[0, :2] - at))), mc["max_speed"] or leg.op["speed"], mc)
         at = leg.moves[-1, :2]
     _limits(legs, issues, size, place, mc)
+    _near_cut(legs, issues, size, place)
     rank = {"error": 0, "warn": 1, "info": 2}
     issues.sort(key=lambda i: rank[i["level"]])
     return Plan(legs, issues, size, tuple(place), mc)
@@ -487,7 +490,7 @@ def _leg(doc, o, found, size, mc, issues) -> Leg | None:
                 issues.append(_issue("warn", "accel", "No se sabe cuánto tarda tu máquina en coger velocidad",
                                      "Sin la aceleración ($120 y $121) no se deja espacio para frenar: los bordes pueden "
                                      "quedar más oscuros, y el tiempo calculado se queda corto."))
-        rows: list = []
+        rows, step = [], o.get("interval_mm") or 0.0
         if o["kind"] == "image":
             for ph, cl in found:
                 try:
@@ -498,6 +501,7 @@ def _leg(doc, o, found, size, mc, issues) -> Leg | None:
                     issues.append(_issue("error", "photo", f"No se puede leer una foto: {ph.node.get('name') or 'Imagen'}",
                                          str(e), o["id"]))
                     continue
+                step = mm[1] / res.image.shape[0]
                 got = _photo_rows(res, ph.m, ph.rect)
                 rows += _clip_rows(got, [x[1] for x in cl]) if cl else got
         else:
@@ -510,7 +514,7 @@ def _leg(doc, o, found, size, mc, issues) -> Leg | None:
                     shp.append((pp, path.fillRule().value == 0))
             rows = _scan(shp, o["interval_mm"])
         mv, n = _weave(rows, over, power, passes)
-        return Leg(o, mv, n, 0, over)
+        return Leg(o, mv, n, 0, over, step)
     polys = []
     for path, cl in found:
         for a in _polys(path, FINE):
@@ -550,6 +554,50 @@ def _limits(legs, issues, size, place, mc) -> None:
            ((p < np.array(box[0]) - .05).any() or (p > np.array(box[1]) + .05).any())]
     if far:
         issues.append(_issue("warn", "outside", "Hay dibujo fuera de la pieza", ", ".join(far) + ": el láser grabaría la mesa."))
+
+
+def lit_segments(leg: Leg, plan_place: tuple, size: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Lo que quema, en mm de la pieza vista de frente (el cero arriba a la izquierda): (desde, hasta, potencia)."""
+    on = leg.moves[:, 2] > 0
+    p = np.vstack([leg.moves[:1, :2], leg.moves[:-1, :2]])
+    org, flip = np.array([plan_place[0], plan_place[1] + size[1]]), np.array([1.0, -1.0])
+    return (p[on] - org) * flip, (leg.moves[on, :2] - org) * flip, leg.moves[on, 2]
+
+
+def _near_cut(legs, issues, size, place) -> None:
+    """Lo que se graba pegado a un corte: el calor oscurece el canto. Cada aviso lleva `at`, dónde (mm de la pieza)."""
+    import cv2
+    cuts = [x for x in legs if x.op["kind"] == "cut"]
+    if not cuts:
+        return
+    k = min(10.0, math.sqrt(6e6 / max(1.0, size[0] * size[1])))        # puntos por mm: con piezas enormes, menos fino
+    h, w = max(1, math.ceil(size[1] * k)) + 1, max(1, math.ceil(size[0] * k)) + 1
+
+    def paint(leg):
+        m = np.zeros((h, w), np.uint8)
+        a, b, _s = lit_segments(leg, place, size)
+        s = np.clip(np.stack([a, b], 1) * k, -4 * max(w, h), 4 * max(w, h))
+        cv2.polylines(m, list(np.round(s * 16).astype(np.int32)), False, 255, 1, cv2.LINE_8, 4)
+        return m
+    cut = np.zeros((h, w), np.uint8)
+    for leg in cuts:
+        cut |= paint(leg)
+    if not cut.any():
+        return
+    dist = cv2.distanceTransform(255 - cut, cv2.DIST_L2, 5) / k
+    for leg in legs:
+        if leg.op["kind"] == "cut":
+            continue
+        d = np.where(paint(leg) > 0, dist, np.inf)
+        i = int(d.argmin())
+        mm = float(d.flat[i])
+        if mm > NEAR_MM + 1.5 / k:
+            continue
+        it = _issue("warn", "near_cut", f"{leg.op['name']}: muy cerca del corte, " +
+                    ("a menos de 1 mm" if mm < 1 else f"a {_mm(round(mm * 2) / 2)}"),
+                    "El canto se puede oscurecer.", leg.op["id"])
+        it["at"] = ((i % w) / k, (i // w) / k)
+        issues.append(it)
 
 
 def _run_time(length: float, speed: float, mc: dict) -> float:
@@ -594,7 +642,7 @@ def facts(plan: Plan) -> list[dict]:
         at = p[-1]
         out.append({"op": leg.op["id"], "name": leg.op["name"], "kind": leg.op["kind"], "seconds": leg.seconds,
                     "lines": leg.lines, "travel_mm": float(n.sum()), "lit_mm": float(n[leg.moves[:, 2] > 0].sum()),
-                    "overscan_mm": leg.over})
+                    "overscan_mm": leg.over, "step_mm": leg.step})
     return out
 
 

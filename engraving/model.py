@@ -80,6 +80,8 @@ def normalize(doc: dict) -> dict:
     d["design"] = d.get("design") if d.get("design") in d["assets"] else None
     for k in ("material", "machine"):
         d[k] = d.get(k) if isinstance(d.get(k), dict) else None
+    p = d.get("place")                               # la esquina de la pieza en la mesa del láser; None = centrada
+    d["place"] = [min(5000.0, max(0.0, _num(v, 0.0))) for v in p] if isinstance(p, (list, tuple)) and len(p) == 2 else None
     for k in ("operations", "images", "batches", "exports"):
         d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
     return d
@@ -422,8 +424,8 @@ def export_svg(doc: dict, path: str, outline_text: bool = True, processed: bool 
 # ------------------------------------------------------------------ estado del flujo
 # Pasos del trabajo (docs/engraving_studio_arquitectura.md). `AVAILABLE` = lo que ya existe en esta versión.
 STEPS = (("design", "Diseño"), ("image", "Imagen"), ("material", "Material"), ("operations", "Operaciones"),
-         ("machine", "Máquina"), ("preview", "Simulación"), ("preflight", "Preflight"), ("export", "Exportar"))
-AVAILABLE = {"design", "image", "material", "operations", "export"}
+         ("laser", "Láser"), ("export", "Exportar"))
+AVAILABLE = {"design", "image", "material", "operations", "laser", "export"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -443,8 +445,8 @@ def pipeline(doc: dict) -> list[dict]:
     live = [o for o in doc["operations"] if o.get("enabled") and not o.get("missing")]
     pending = [o for o in live if not OP.ready(o)]
     done = {"design": st in ("ok", "modified"), "image": image_done, "material": bool(doc["material"]),
-            "operations": bool(live) and not pending, "machine": bool(doc["machine"]), "preview": False,
-            "preflight": False, "export": bool(doc["exports"])}
+            "operations": bool(live) and not pending, "laser": any(e.get("format") == "gcode" for e in doc["exports"]),
+            "export": bool(doc["exports"])}
     detail = {"design": {"none": "Crea el diseño de la pieza", "ok": "Diseño listo",
                          "modified": "El diseño cambió fuera del trabajo", "missing": "No se encuentra el diseño"}[st],
               "image": ("Crea el diseño primero" if photos is None else "Sin fotos en el diseño" if not photos[0]
@@ -453,6 +455,7 @@ def pipeline(doc: dict) -> list[dict]:
               "operations": ("Abre la página para repartir el diseño por colores" if not doc["operations"]
                              else f"{len(pending)} de {len(live)} operación(es) sin valores" if pending
                              else f"{len(live)} operación(es) listas"),
+              "laser": "Mira cómo queda, revísalo y guarda el archivo para tu láser",
               "export": f"{len(doc['exports'])} exportación(es)" if doc["exports"] else "SVG a tamaño real"}
     out, nxt = [], False
     for key, label in STEPS:
@@ -460,7 +463,7 @@ def pipeline(doc: dict) -> list[dict]:
             state = "done"
         elif key not in AVAILABLE:
             state = "unavailable"
-        elif not nxt:
+        elif not nxt and not (key == "laser" and doc["exports"]):     # quien ya sacó el SVG no necesita el otro
             state, nxt = "next", True
         else:
             state = "todo"

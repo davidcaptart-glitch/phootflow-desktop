@@ -10,6 +10,7 @@ en tarjetas, una acción principal por página; las secciones `planned` del cat�
 - Imagen: foto → grabado (tramado a la resolución de la máquina y al tamaño real; engraving/image_page).
 - Material y Operaciones: biblioteca de materiales sin valores inventados, rejilla de prueba y el diseño repartido
   por colores con potencia, velocidad y pasadas (engraving/material_page).
+- Vista previa y Láser: cómo queda, por dónde pasa, la revisión y el archivo para láseres GRBL (engraving/laser_page).
 - Exportar: SVG con medidas en mm para LightBurn y otros programas de láser (con las fotos ya tramadas) y la tabla
   de operaciones en CSV.
 """
@@ -35,6 +36,7 @@ from engraving import designer as ED
 from engraving import image_page as EIP
 from engraving import material_page as EMP
 from engraving import model as EM
+from engraving import laser_page as ELP
 from engraving import operations as OP
 from engraving import products as PR
 from workspaces.strip_icons import LazyIcons, blank
@@ -49,8 +51,8 @@ LINK_TEXT = {"none": "Este trabajo todavía no tiene diseño.", "ok": "",
 SOURCE_TEXT = {"modified": "Has cambiado el dibujo original «{name}» después de traerlo. Este trabajo sigue con su copia.",
                "missing": "El dibujo original «{name}» ya no está en su sitio. Este trabajo sigue igual con su copia."}
 NEXT_TEXT = {"design": "Crear el diseño", "image": "Preparar las fotos", "material": "Elegir el material",
-             "operations": "Repartir las operaciones", "export": "Exportar el SVG"}
-SECTIONS = ("panel", "piece", "design", "image", "material", "operations", "export")
+             "operations": "Repartir las operaciones", "laser": "Preparar el archivo", "export": "Exportar el SVG"}
+SECTIONS = ("panel", "piece", "design", "image", "material", "operations", "preview", "laser", "export")
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
@@ -146,8 +148,13 @@ class EngravingView(QWidget):
         self.frame.add_page("material", "Material", "palette", self.material_page)
         self.ops_page = EMP.OperationsPage(self)
         self.frame.add_page("operations", "Operaciones", "sliders", self.ops_page)
+        self.bench = ELP.Bench(self)
+        self.preview_page = ELP.PreviewPage(self, self.bench)
+        self.frame.add_page("preview", "Vista previa", "eye", self.preview_page)
+        self.laser_page = ELP.LaserPage(self, self.bench)
+        self.frame.add_page("laser", "Láser", "zap", self.laser_page)
         self.frame.add_page("export", "Exportar", "save", self._export_page())
-        self.frame.add_planned()                           # máquina, preflight, lotes: «Próximamente»
+        self.frame.add_planned()                           # USB, 3D, varias piezas: «Próximamente»
         self.designer = ED.DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.designer.export_svg.connect(self.export_svg)
@@ -183,7 +190,7 @@ class EngravingView(QWidget):
             pr.fact(key, title)
         pr.table("Proyecto", [("piece", "Pieza"), ("material", "Material"), ("ops", "Operaciones"), ("out", "Salida")])
         for key in SECTIONS[1:]:
-            fr.sides_for(key, strip=key == "design", props=key != "material")   # Material ya trae su lista y su ficha
+            fr.sides_for(key, strip=key == "design", props=key not in ("material", "preview", "laser"))   # ya traen lo suyo a la derecha
         self.ops_page.table.itemSelectionChanged.connect(self.side_timer.start)
 
     def _design_doc(self) -> dict | None:
@@ -243,7 +250,7 @@ class EngravingView(QWidget):
                                          if s["exports"] else ""))
         key = next((x["key"] for x in self._steps if x["state"] == "next"), "export")
         text = "Buscar el archivo del diseño" if key == "design" and s["design"] == "missing" else NEXT_TEXT[key]
-        pr.set_next("" if key == here else text, None if key == here else (lambda: self.show_section(key)))
+        pr.set_next("" if key == here else text, None if key == here else (lambda: self.show_section("preview" if key == "laser" else key)))
         pr.set_quiet(here != "piece")               # las demás páginas ya tienen su acción principal arriba
 
     def _cur_operation(self) -> dict | None:
@@ -438,8 +445,8 @@ class EngravingView(QWidget):
         page = VK.Page("Exportar", "SVG a tamaño real (ancho y alto en mm), sin la guía de la pieza: lo abren "
                                    "LightBurn, Inkscape e Illustrator a su medida exacta. Las fotos preparadas en "
                                    "«Imagen» van ya tramadas a su resolución, y la tabla de operaciones lleva la "
-                                   "potencia, velocidad y pasadas de cada color. El archivo directo para la "
-                                   "máquina (G-code) aún no está disponible.")
+                                   "potencia, velocidad y pasadas de cada color. Si tu láser es de los que "
+                                   "usan GRBL, su archivo se prepara en «Láser».")
         self.b_export = page.primary("  Exportar SVG a tamaño real…", "save")
         self.b_export.clicked.connect(self.export_svg)
         opts = page.card("Opciones")
@@ -472,6 +479,10 @@ class EngravingView(QWidget):
             self.material_page.refresh()
         elif key == "operations":
             self.ops_page.refresh()
+        elif key == "preview":
+            self.bench.need()
+        elif key == "laser":
+            self.laser_page.enter()
 
     def sync_operations(self) -> dict | None:
         """Pone las operaciones al día con el diseño (colores nuevos o que ya no están). → el diseño, o None."""
@@ -516,6 +527,10 @@ class EngravingView(QWidget):
                     pass                                           # se intenta otra vez al guardar
             EM.prune_kept(self._pdir(), keep)
             self._keep_design()
+            m = self.bench.lib.get(doc["machine"].get("id")) if doc["machine"] else None
+            if m:
+                doc["machine"] = m                                 # los datos del láser son los de ahora
+        self.preview_page.point = None
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
             self.qs.setValue("engraving/last", doc["id"])
@@ -692,6 +707,7 @@ class EngravingView(QWidget):
         piece_before = dict(self.doc["product"])
         self.doc.clear()
         self.doc.update(EM.normalize(doc))
+        self.laser_page.follow_undo()
         if not EM.bring_design(self.doc, self._pdir()) and self.doc["product"] != piece_before and EM.design_status(self.doc) in ("ok", "modified"):
             EM.set_product(self.doc, self.doc["product"])   # la mesa del diseño sigue a la pieza
         self.saved_lbl.setText("Cambios sin guardar…")
@@ -714,6 +730,8 @@ class EngravingView(QWidget):
         if self.designer.view is not None:
             self.close_designer(go=False)
         self.save_now()
+        self.bench.stop()
+        self.laser_page.stop()
 
     def _rename(self) -> None:
         if self.doc and self.name.text().strip() and self.name.text().strip() != self.doc["name"]:
@@ -1026,6 +1044,24 @@ class EngravingView(QWidget):
         self._refresh_exports()
         self._refresh_project()
 
+    def note_exports(self, pid: str, recs: list, machine: dict) -> None:
+        """Apunta los archivos del láser en su trabajo, aunque mientras se guardaban se haya abierto otro."""
+        if self.doc is not None and self.doc["id"] == pid:
+            self.doc["exports"] += recs
+            self.doc["machine"] = self.doc["machine"] or machine
+            self._changed("Guardar el archivo para el láser")
+            self.save_now()
+            self.saved_lbl.setText("Archivo guardado" if len(recs) == 1 else f"{len(recs)} archivos guardados")
+            self._refresh_exports()
+            self._refresh_project()
+            return
+        try:
+            d = ES.load(self.cfg, pid)
+            d["exports"] += recs
+            ES.save(self.cfg, d)
+        except (OSError, ValueError) as e:
+            self.saved_lbl.setText(f"El archivo está guardado, pero no se ha podido apuntar en su trabajo: {claro(e)}")
+
     # ------------------------------------------------------------------ refrescar
     def _refresh_all(self) -> None:
         has = self.doc is not None
@@ -1051,6 +1087,8 @@ class EngravingView(QWidget):
             self.material_page.refresh()
         elif cur == "operations":
             self.ops_page.refresh()
+        elif cur in ("preview", "laser"):
+            self.bench.need()
         self._refresh_actions()
 
     def _refresh_actions(self) -> None:
@@ -1072,7 +1110,8 @@ class EngravingView(QWidget):
             self.p_summary.setText("")
             return
         self.p_title.setText(self.doc["name"])
-        go = {k: k for k in ("design", "image", "material", "operations", "export")}
+        go = {k: k for k in ("design", "image", "material", "operations", "laser", "export")}
+        go["laser"] = "preview"                                # antes de prepararlo, se mira
         self._steps = EM.pipeline(self.doc)
         self.side_timer.start()
         for i, step in enumerate(self._steps):

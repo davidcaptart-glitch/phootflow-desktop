@@ -224,11 +224,18 @@ def compare(plan, burn: Burn, only: str = "") -> list[str]:
     return out
 
 
-def _checked(text: str, plan, only: str) -> None:
+def check(text: str, plan, only: str = "") -> None:
+    """Lo lee con el lector propio y lo compara con el plan. Lanza `Unsafe` si algo no cuadra."""
     b = read(text, plan.machine)
     why = [f"Línea {n}: {w}." for n, w in b.problems[:5]] + compare(plan, b, only)
     if why:
         raise Unsafe(["El archivo no ha pasado la comprobación y no se ha guardado."] + why)
+
+
+def locked() -> str:
+    """Por qué no se puede guardar con esta licencia ("" = se puede)."""
+    import free_export as FE
+    return FE.blocked("vector", FE.PRINT, "El archivo para el láser")
 
 
 def save(doc: dict, plan, path: str, only: str = "") -> dict:
@@ -244,7 +251,7 @@ def save(doc: dict, plan, path: str, only: str = "") -> dict:
         with open(part, "w", encoding="ascii", newline="\n") as f:
             f.write(write(plan, doc["name"], only))
         with open(part, encoding="ascii", newline="") as f:
-            _checked(f.read(), plan, only)
+            check(f.read(), plan, only)
         os.replace(part, path)
     finally:
         if os.path.exists(part):
@@ -259,8 +266,11 @@ def save(doc: dict, plan, path: str, only: str = "") -> dict:
 
 def save_each(doc: dict, plan, folder: str, base: str) -> list[dict]:
     """Un archivo por operación, numerados en su orden. Cada uno empieza y acaba con el láser apagado."""
-    return [save(doc, plan, os.path.join(folder, f"{base} {n} {_plain(x.op['name']).replace('/', ' ').replace(':', ' ')}{EXT}"),
-                 x.op["id"]) for n, x in enumerate(plan.legs, 1)]
+    return [save(doc, plan, os.path.join(folder, name), x.op["id"]) for name, x in zip(each_names(plan, base), plan.legs)]
+
+
+def each_names(plan, base: str) -> list[str]:
+    return [f"{base} {n} {_plain(x.op['name']).replace('/', ' ').replace(':', ' ')}{EXT}" for n, x in enumerate(plan.legs, 1)]
 
 
 # ------------------------------------------------------------------ contra el dibujo

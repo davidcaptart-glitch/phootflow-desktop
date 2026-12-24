@@ -267,7 +267,7 @@ class TestModel(Tmp):
         steps = {s["key"]: s["state"] for s in EM.pipeline(doc)}
         self.assertEqual(steps["design"], "next")
         self.assertEqual(steps["material"], "todo")
-        self.assertEqual(steps["machine"], "unavailable")
+        self.assertEqual(steps["laser"], "todo")
         EM.create_design(doc, self.pdir(doc))
         self.assertEqual({s["key"]: s["state"] for s in EM.pipeline(doc)}["material"], "next")
 
@@ -508,7 +508,7 @@ class TestView(Tmp):
         self.assertEqual(len(btns), len(EM.STEPS))
         self.assertEqual(btns[0].objectName(), "stepNext")
         self.assertTrue(btns[2].isEnabled())    # Material
-        self.assertFalse(btns[4].isEnabled())   # Máquina: aún no existe
+        self.assertTrue(btns[4].isEnabled())    # Láser: vista previa, revisión y archivo
 
 
 def _photo(path, w=400, h=200, dpi=254):
@@ -936,10 +936,11 @@ class TestKit(Tmp):
         try:
             self.assertIsInstance(v.frame, VK.WorkspaceFrame)
             keys = v.frame.keys()
-            pages = ["panel", "piece", "design", "image", "material", "operations", "export"]
-            self.assertEqual(keys[:7], pages)
+            pages = ["panel", "piece", "design", "image", "material", "operations", "preview", "laser", "export"]
+            self.assertEqual(keys[:9], pages)
             planned = [w for w, _, st in WR.get("engraving").workflows if st == "planned"]
-            self.assertEqual(keys[7:], planned)
+            self.assertEqual(keys[9:], planned)
+            self.assertIn("usb", planned)                 # manejar la máquina: más adelante (D-341)
             self.assertNotIn("material_profiles", planned)   # ya existe: «Material» y «Operaciones»
             self.assertTrue(all(v.frame.is_locked(k) for k in planned))
             self.assertNotIn("photo_engrave", planned)    # ya existe: es «Imagen»
@@ -949,9 +950,10 @@ class TestKit(Tmp):
             self.assertNotIn("designer", keys)
             for key in pages:
                 page = v.frame.page(key)
-                self.assertIsInstance(page, VK.Page, key)
+                if key != "laser":                            # dos pantallas: revisión y archivo
+                    self.assertIsInstance(page, VK.Page, key)
                 prim = [b for b in page.findChildren(QWidget) if b.objectName() == "primary"]
-                self.assertLessEqual(len(prim), 1, key)
+                self.assertLessEqual(len(prim), 2 if key == "laser" else 1, key)
             doc = self.project()
             v.open_project(doc["id"])
             v.show_section("project")
@@ -1013,7 +1015,7 @@ class TestKit(Tmp):
     def test_sin_estilos_ni_colores_propios(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for rel in ("engraving/view.py", "engraving/designer.py", "engraving/image_page.py",
-                    "engraving/material_page.py"):
+                    "engraving/material_page.py", "engraving/laser_page.py"):
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 src = fh.read()
             self.assertNotIn("setStyleSheet", src, rel)

@@ -99,8 +99,6 @@ INVENTORY = {
     "edits_engine.py::export": ENGINE,
     "engraving/image_page.py::save_png": SPACE,
     "engraving/imageprep.py::export_svg_processed": SPACE,
-    "engraving/laser_page.py::save": SPACE + "; llama a gcode.save, con la puerta de formato de taller",
-    "engraving/laser_page.py::work": SPACE + "; llama a gcode.save, con la puerta de formato de taller",
     "engraving/material_page.py::save_csv": SPACE,
     "engraving/model.py::export_svg": SPACE,
     "engraving/view.py::export_svg": SPACE,
