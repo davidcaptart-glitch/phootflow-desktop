@@ -243,6 +243,33 @@ class Spaces(unittest.TestCase):
         self.assertEqual(EN.scope(M.route(q), q), ("flow", ""))
         self.assertEqual(EN.scope(M.route("fotos para mi tienda"), "fotos para mi tienda")[0], "")
 
+    def test_ai_in_the_spaces(self):
+        """Un espacio se reconoce y la IA solo lo hace en el módulo de al lado si allí sale bien, diciendo lo que le
+        falta (el rótulo, sin la plantilla del vehículo). Un tatuaje, una plancha DTF, un grabado, un manual de marca o
+        las fotos de un piso no los hace a medias en otro módulo; una pieza para esos negocios sí es de Graphics."""
+        from ai_system import entry as EN
+        q = "un rótulo para la furgoneta"
+        r = M.route(q)
+        self.assertEqual(r.module, "ws:signage")
+        mod, rest = EN.scope(r, q)
+        self.assertEqual(mod, "flow")
+        self.assertIn("plantilla del vehículo", rest)
+        self.assertIn("SIGNAGE", rest)
+        for q in ("un tatuaje para el brazo", "preparar la plancha de DTF", "grabar con láser el logo en madera",
+                  "un manual de marca para la cafetería", "las fotos del piso para la inmobiliaria"):
+            self.assertEqual(M.route(q).kind, "workspace", q)
+            self.assertEqual(EN.scope(M.route(q), q), ("", ""), q)
+        for q in ("un flyer para mi estudio de tatuaje", "un cartel para la inmobiliaria"):
+            self.assertEqual(EN.scope(M.route(q), q)[0], "graphics", q)
+        import json
+        import os
+        with open(os.path.join(M.DIR, "elegir.json"),
+                  encoding="utf-8") as f:
+            ids = {w["id"] for w in json.load(f)["workspaces"]}
+        from workspaces import registry as WR
+        WR.load_builtin()
+        self.assertEqual(ids, {w.id for w in WR.all_workspaces()})      # todos los espacios que existen, y solo esos
+
     def test_ai_says_in_plain_words_what_it_does_not_do(self):
         """Lo que la IA aún no hace se dice en llano, también lo nuevo (FORMS, SCULPT, RENDER, los espacios), y lo que
         PhootFlow no hace se avisa aunque venga junto a otra cosa."""

@@ -307,6 +307,11 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | fotos de la discoteca, fotos de discoteca, fotos de un festival, fotos del festival… | NIGHTLIFE STUDIO | Discotecas, fiestas y conciertos: la noche ordenada y una entrega para cada artista. | Events: Events edita la sesión entera. |
 | fotos de un jugador, fotos de cada jugador, fotos del jugador, fotos por jugador… | SPORTS STUDIO | Clubes y partidos: de quién es cada foto y las de cada jugador, juntas. | Events: Events edita las fotos del partido. |
 | fotos para mi tienda, fotos para la tienda, fotos para una tienda, fotos de mis productos… | PRODUCT STUDIO | Fotos de producto: sin fondo, en una escena y a la medida de cada tienda. | Edits: Edits quita el fondo de una foto. |
+| tatuaje, tatuajes, tattoo, tatuar… | TATTOO STUDIO | Tatuajes: el diseño a su tamaño en la piel, la prueba en el cuerpo y la hoja del stencil. | Vector: Vector dibuja el tatuaje en líneas limpias. |
+| dtf, plancha de dtf, transfer dtf, transfers dtf… | DTF PRODUCTION | DTF: los diseños preparados, la tinta blanca y la plancha de film llena, lista para imprimir. | Fashion: Fashion pone el diseño en la prenda y lo manda a DTF. |
+| grabar con laser, grabado laser, grabado con laser, laser… | ENGRAVING STUDIO | Grabado y corte láser: la pieza a su medida, el diseño y la foto tramada para la máquina. | Vector: Vector dibuja el diseño en vectores para la máquina. |
+| manual de marca, identidad de marca, identidad corporativa, guia de marca… | BRAND STUDIO | Marcas: logotipos, colores y letras en un solo sitio, el manual y la papelería, y que todo siga la marca. | Graphics: Graphics diseña piezas con los colores y letras de la marca. |
+| fotos del piso, fotos de la casa, fotos de la vivienda, fotos del inmueble… | REAL ESTATE STUDIO | Inmuebles: las fotos de cada estancia bien de luz y rectas, con los datos de verdad de la vivienda. | Studio: Studio revela y endereza las fotos. |
 
 ## Lo que PhootFlow no hace
 

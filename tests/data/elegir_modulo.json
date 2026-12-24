@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Peticiones reales en español y la respuesta esperada de module_cards.route. expect: «<módulo>», «plan:a>b», «ask:a-b» (pareja, en orden alfabético), «ask:*» (pregunta general), «out», «soon:<módulo>» o «locked:<módulo>». also = otras respuestas que también valen. ctx = contexto; envs = entornos de la licencia (sin envs, todos). new = 1 a 5: tandas escritas después de afinar las reglas: miden el acierto sin haber ajustado nada para ellas.",
+  "about": "Peticiones reales en español y la respuesta esperada de module_cards.route. expect: «<módulo>», «plan:a>b», «ask:a-b» (pareja, en orden alfabético), «ask:*» (pregunta general), «out», «soon:<módulo>» o «locked:<módulo>». also = otras respuestas que también valen. ctx = contexto; envs = entornos de la licencia (sin envs, todos). new = 1 a 6: tandas escritas después de afinar las reglas: miden el acierto sin haber ajustado nada para ellas.",
   "items": [
     {"q": "invitaciones de comunión", "cat": "corta", "expect": "graphics"},
     {"q": "un logo", "cat": "corta", "expect": "vector"},
@@ -284,6 +284,24 @@
     {"q": "quiero una tienda online", "cat": "espacios", "expect": "out"},
     {"q": "un cartel para la discoteca", "cat": "espacios", "expect": "graphics"},
     {"q": "maquetar un álbum de recetas", "cat": "espacios", "expect": "flow"},
-    {"q": "editar las 900 fotos del partido", "cat": "espacios", "expect": "events"}
+    {"q": "editar las 900 fotos del partido", "cat": "espacios", "expect": "events"},
+    {"q": "un tatuaje para el brazo", "cat": "espacios", "expect": "workspace:tattoo", "new": 6},
+    {"q": "diseño de un tatuaje de un león", "cat": "espacios", "expect": "workspace:tattoo", "new": 6},
+    {"q": "el stencil del tatuaje", "cat": "espacios", "expect": "workspace:tattoo", "new": 6},
+    {"q": "un flyer para mi estudio de tatuaje", "cat": "espacios", "expect": "graphics", "new": 6},
+    {"q": "una camiseta con un tatuaje estampado", "cat": "espacios", "expect": "fashion", "new": 6},
+    {"q": "preparar la plancha de DTF", "cat": "espacios", "expect": "workspace:dtf", "new": 6},
+    {"q": "imprimir transfers DTF para las camisetas", "cat": "espacios", "expect": "workspace:dtf", "new": 6},
+    {"q": "grabar con láser el logo en madera", "cat": "espacios", "expect": "workspace:engraving", "new": 6},
+    {"q": "grabar una taza con láser", "cat": "espacios", "expect": "workspace:engraving", "new": 6},
+    {"q": "un manual de marca para la cafetería", "cat": "espacios", "expect": "workspace:brand", "new": 6},
+    {"q": "la identidad de marca de mi empresa", "cat": "espacios", "expect": "workspace:brand", "new": 6},
+    {"q": "las fotos del piso para la inmobiliaria", "cat": "espacios", "expect": "workspace:real-estate", "new": 6},
+    {"q": "un cartel para la inmobiliaria", "cat": "espacios", "expect": "graphics", "new": 6},
+    {"q": "la tarjeta de visita de la inmobiliaria", "cat": "espacios", "expect": "graphics", "new": 6},
+    {"q": "un rótulo para la furgoneta", "cat": "espacios", "expect": "workspace:signage", "new": 6},
+    {"q": "buscar las fotos por dorsal", "cat": "espacios", "expect": "workspace:sports", "new": 6},
+    {"q": "un logo para mi cafetería", "cat": "espacios", "expect": "vector", "new": 6},
+    {"q": "un flyer y luego mándalo por correo", "cat": "espacios", "expect": "graphics", "new": 6}
   ]
 }

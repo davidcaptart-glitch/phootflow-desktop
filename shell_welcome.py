@@ -285,8 +285,13 @@ def _routed(text: str, ent=None) -> list[Hit]:
         out.append(hit(r.module, cs[r.module]["name"], r.message or r.reason, st, 9.0))
     elif r.kind == "workspace" and r.steps:           # un espacio; sin licencia, delante el módulo de al lado
         st = r.steps[0]
-        out.append(Hit("space", r.module, _nice(MC.space_name(r.module)), r.reason if st.state == "ok" else r.message,
-                       r.module, 9.0 if st.state == "ok" else 7.0, "ok" if st.state == "ok" else "lock"))
+        own = next((it for it in INTENTS if it.open == r.module), None)   # «Un tatuaje» ya abre TATTOO: esa opción
+        if own is not None:
+            out.append(Hit("intent", own.id, own.title, r.reason if st.state == "ok" else r.message, r.module,
+                           9.0 if st.state == "ok" else 7.0, "ok" if st.state == "ok" else "lock"))
+        else:
+            out.append(Hit("space", r.module, _nice(MC.space_name(r.module)), r.reason if st.state == "ok" else
+                           r.message, r.module, 9.0 if st.state == "ok" else 7.0, "ok" if st.state == "ok" else "lock"))
         for a in r.alternatives[:1]:
             out.append(hit(a.module, cs[a.module]["name"], a.why, a.state, 8.0))
     elif r.kind == "plan" and r.steps:

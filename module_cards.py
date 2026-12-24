@@ -370,6 +370,15 @@ def _out(toks: list[str]) -> tuple[dict | None, float]:
     return best, bs
 
 
+def workspace_entry(target: str) -> dict:
+    """La entrada de `elegir.json["workspaces"]` de un espacio («ws:signage»): nombre, por qué, el módulo de al lado
+    (`instead`) y, para el encargo a la IA, si puede hacerlo ahí (`ai`) y lo que no llega a hacer sola (`ai_limits`)."""
+    for w in _load()[1].get("workspaces", []):
+        if w.get("target") == target:
+            return w
+    return {}
+
+
 def out_of_scope(text: str) -> str:
     """Lo que PhootFlow no hace y se pide junto a otra cosa («un flyer y mándalo por correo»): su frase, o "".
     `route` solo lo dice si es lo único que se pide; quien hace la otra parte (el encargo a la IA) lo avisa con esto."""
