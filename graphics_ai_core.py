@@ -20,10 +20,12 @@ No hay otro camino: el mismo `apply(tool, d, ctx, **params)` (`TOOLS`) para los 
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import difflib
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 
 import graphics_engine as G
@@ -181,20 +183,97 @@ def photo_block(ctx: Ctx, path: str, aid: str = "") -> str:
         return REF_ONLY
     import ai_attachments as AT
     why = AT.leave_why(ctx.cfg_dir, path, aid)
-    if why:
-        return "Esa foto no se puede poner en el diseño: " + why + " Cámbialo donde se decidió si tienes permiso."
-    return ""
+    if not why:
+        return ""
+    from collab.transport import module_share as MS
+    if why in (AT.LEAVE_UNKNOWN, MS.UNREAD):
+        return "Esa foto no se puede poner en el diseño: " + why
+    return PHOTO_NO                           # sin el motivo: llevaría el nombre de quien dijo que no
+
+
+PHOTO_NO = ("Esa foto no se puede poner en el diseño: sale alguien que no ha dado permiso, o está marcada para no "
+            "compartirse (lo dice LIBRARY o su espacio). Usa otra; la persona puede cambiarlo allí si tiene permiso.")
+
+
+# ------------------------------------------------------------------ nombres neutros hacia el proveedor
+class Names:
+    """Nombres neutros de lo que el modelo no debe leer tal cual: cada foto es «foto N» (por su ruta) y cada logo
+    «logo N». La correspondencia se queda en el equipo (en el encargo); `real` la deshace cuando el modelo usa el
+    nombre neutro (`subidos:foto 2`). `pairs` = [(texto de verdad, neutro)] para limpiar lo que salga: nombre del
+    archivo y la ruta entera de la foto y de sus carpetas."""
+
+    def __init__(self):
+        self.by_path: dict[str, str] = {}
+        self.by_alias: dict[str, str] = {}
+        self.count: dict[str, int] = {}
+
+    def alias(self, path: str, kind: str = "foto") -> str:
+        key = os.path.normcase(os.path.abspath(path))
+        got = self.by_path.get(key)
+        if got is None:
+            self.count[kind] = self.count.get(kind, 0) + 1
+            got = f"{kind} {self.count[kind]}"
+            self.by_path[key] = got
+            self.by_alias[got] = path
+        return got
+
+    def real(self, alias: str) -> str:
+        return self.by_alias.get((alias or "").strip().lower(), "")
+
+    def pairs(self) -> list[tuple[str, str]]:
+        out = {}
+        for alias, path in self.by_alias.items():
+            out[os.path.abspath(path)] = alias
+            out[os.path.basename(path)] = alias      # con su extensión: un texto del diseño no se toca
+            d = os.path.dirname(os.path.abspath(path))
+            while d and os.path.dirname(d) != d:     # sus carpetas (suelen llevar el cliente o el evento), como ruta
+                out.setdefault(d, "una carpeta")
+                d = os.path.dirname(d)
+        return sorted(out.items(), key=lambda kv: -len(kv[0]))
+
+
+_NAMES = threading.local()
+
+
+@contextlib.contextmanager
+def naming(names: Names | None):
+    """Mientras dura (las herramientas de un encargo), las fotos y logos se leen con nombre neutro (`neutral`). Sin
+    `naming` (la ventana), todo como siempre."""
+    old = getattr(_NAMES, "t", None)
+    _NAMES.t = names
+    try:
+        yield
+    finally:
+        _NAMES.t = old
+
+
+def neutral(path: str, kind: str = "foto") -> str:
+    """El nombre con que el modelo ve esta foto: «foto N» dentro de un encargo; si no, el nombre del archivo."""
+    t = getattr(_NAMES, "t", None)
+    if t is None or not path:
+        return os.path.basename(path or "")
+    return t.alias(path, kind)
+
+
+def _upload_name(ctx: Ctx, name: str) -> str:
+    """El archivo de Subidos al que se refiere el modelo: su nombre de verdad o el neutro («foto 2»)."""
+    t = getattr(_NAMES, "t", None)
+    if t is not None:
+        real = t.real(name)
+        if real:
+            return os.path.basename(real)
+    return name
 
 
 def default_photo(ctx: Ctx, source: str) -> tuple[str, str]:
     """(ruta, id) de una foto de Subidos o LIBRARY que se puede usar en el diseño; nunca una ruta suelta."""
     s = (source or "").strip()
     if s.lower().startswith("subidos:"):
-        name = s.split(":", 1)[1]
+        name = _upload_name(ctx, s.split(":", 1)[1])
         path = next((p for p in upload_files(ctx) if os.path.basename(p) == name), "")
         if not path:
-            raise ToolError(f"No hay ninguna foto «{name}» en Subidos. Hay: "
-                            + (_list(os.path.basename(p) for p in upload_files(ctx)) or "ninguna") + ".")
+            raise ToolError(f"No hay ninguna foto «{s.split(':', 1)[1]}» en Subidos. Hay: "
+                            + (_list(neutral(p) for p in upload_files(ctx)) or "ninguna") + ".")
         sid = "subidos:" + name
     elif os.path.isabs(s) or "\\" in s or "/" in s:
         raise ToolError("Las fotos se ponen por su id de LIBRARY o de Subidos («subidos:<archivo>»), "
@@ -215,9 +294,9 @@ def default_photo(ctx: Ctx, source: str) -> tuple[str, str]:
             raise ToolError(f"No hay ningún activo «{s}» en LIBRARY.")
         path = a.get("path") or ""
         if not path.lower().endswith(IMAGE_EXT):
-            raise ToolError(f"«{a.get('name') or s}» no es una foto ni una imagen.")
+            raise ToolError(f"«{s}» no es una foto ni una imagen.")
         if not os.path.exists(path):
-            raise ToolError(f"«{a.get('name') or s}» ya no está en su sitio.")
+            raise ToolError(f"«{s}» ya no está en su sitio.")
         sid = s
     why = photo_block(ctx, path, "" if sid.startswith("subidos:") else sid)
     if why:
@@ -227,20 +306,24 @@ def default_photo(ctx: Ctx, source: str) -> tuple[str, str]:
 
 def source_of(el: dict, uploads: str = "") -> str:
     """De dónde es una foto, sin rutas: «lib:…», «subidos:<archivo>» o solo el nombre del archivo."""
-    if el.get("source"):
-        return el["source"]
     p = el.get("path") or ""
+    s = el.get("source") or ""
+    if s and not s.lower().startswith("subidos:"):
+        return s                                         # «lib:…», «adj:…»: ids que no dicen nada
     if not p:
-        return ""
-    if uploads and os.path.normcase(os.path.dirname(p)) == os.path.normcase(uploads):
-        return "subidos:" + os.path.basename(p)
-    return os.path.basename(p)
+        return s if getattr(_NAMES, "t", None) is None else ""
+    if s or (uploads and os.path.normcase(os.path.dirname(p)) == os.path.normcase(uploads)):
+        return "subidos:" + neutral(p)
+    return neutral(p)
 
 
 # ------------------------------------------------------------------ leer
 def el_info(d: dict, el: dict, page: int, uploads: str = "") -> dict:
     t = el.get("type")
-    out = {"id": el["id"], "type": t, "name": G.layer_name(el) if t else "", "page": page,
+    name = G.layer_name(el) if t else ""
+    if t == "image" and getattr(_NAMES, "t", None) is not None:      # nunca el nombre del archivo hacia fuera
+        name = "Foto  " + (neutral(el["path"]) if el.get("path") else "(hueco)")
+    out = {"id": el["id"], "type": t, "name": name, "page": page,
            "x": out_len(d, el["x"]), "y": out_len(d, el["y"]), "w": out_len(d, el["w"]), "h": out_len(d, el["h"]),
            "rot": round(float(el.get("rot", 0.0)), 1), "opacity": round(float(el.get("opacity", 1.0)), 2),
            "locked": bool(el.get("locked")), "hidden": bool(el.get("hidden"))}
@@ -363,7 +446,7 @@ def brand_info(d, ctx: Ctx) -> dict:
                       "colors": list(kit.get("colors") or []),
                       "palettes": [{"index": i, "name": p.get("name", ""), "colors": list(p.get("colors") or [])}
                                    for i, p in enumerate(kit.get("palettes") or [])],
-                      "logos": [os.path.basename(x) for x in kit.get("logos") or []]}}
+                      "logos": [neutral(x, "logo") for x in kit.get("logos") or []]}}
 
 
 def templates(d, ctx: Ctx, group: str = "") -> dict:
@@ -383,7 +466,7 @@ def uploads(d, ctx: Ctx) -> dict:
         if is_reference(ctx, p):
             continue
         w, h = ctx.cache.full_size(p)
-        out.append({"id": "subidos:" + os.path.basename(p), "name": os.path.basename(p), "w": w, "h": h})
+        out.append({"id": "subidos:" + neutral(p), "name": neutral(p), "w": w, "h": h})
     return {"uploads": out}
 
 

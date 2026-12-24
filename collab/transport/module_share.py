@@ -20,8 +20,10 @@ Cada módulo solo dice **qué** comparte (`Item`: una imagen ya hecha de lo que 
 `publish(drive, cfg, módulo, ref, título, items, …)` → {url, folder_id, link, uploaded, updated, out, notes}."""
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
+import threading
 from dataclasses import dataclass
 
 import temporales
@@ -70,6 +72,59 @@ def library_block(cat, a: dict) -> str:
     return ""
 
 
+COPY_OF = "Es una copia idéntica de un archivo que no puede salir: "
+_SHA: dict = {}
+_SHA_LOCK = threading.Lock()
+
+
+def file_sha(path: str) -> str:
+    """SHA-256 del contenido (recordado por ruta, tamaño y fecha: un archivo que cambia se vuelve a leer)."""
+    st = os.stat(path)
+    key = (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns)
+    with _SHA_LOCK:
+        got = _SHA.get(key)
+    if got:
+        return got
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    got = h.hexdigest()
+    with _SHA_LOCK:
+        if len(_SHA) > 20000:
+            _SHA.clear()
+        _SHA[key] = got
+    return got
+
+
+def copy_block(cat, path: str) -> str:
+    """Si `path` es una copia idéntica (mismo SHA-256) de otro archivo que LIBRARY o un espacio no deja salir, el
+    motivo; si no, ''. Solo se lee el contenido de los del mismo tamaño (`Catalog.with_size`): casi nunca hay ninguno.
+    Sirve para lo que se copió a Subidos, se pegó o se guardó en otra carpeta: el «no» va con la foto, no con su sitio."""
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return ""
+    me = os.path.normcase(os.path.abspath(path))
+    mine = None
+    for row in cat.with_size(size):
+        other = row["path"] or ""
+        if not other or os.path.normcase(os.path.abspath(other)) == me or not os.path.isfile(other):
+            continue
+        a = cat.asset(row["id"])
+        why = library_block(cat, a) if a else ""
+        if not why:
+            continue
+        if mine is None:
+            mine = file_sha(path)
+        try:
+            if file_sha(other) == mine:
+                return COPY_OF + why
+        except OSError:
+            continue
+    return ""
+
+
 class LeaveCheck:
     """La regla de `plan` para salir del equipo hacia algo que no es un enlace (un proveedor de IA), archivo a
     archivo, con LIBRARY y los espacios leídos una vez (`with LeaveCheck(cfg) as lc: lc.why(ruta)`). No mira «Solo
@@ -85,7 +140,11 @@ class LeaveCheck:
         if self.errors:
             return UNREAD
         a = (self.cat.asset(aid) if aid else None) or (self.cat.by_path(path) if path else None)
-        return library_block(self.cat, a) if a else ""
+        why = library_block(self.cat, a) if a else ""
+        target = path or (a or {}).get("path") or ""
+        if not why and target and os.path.isfile(target):
+            why = copy_block(self.cat, target)           # una copia de algo con «no», aunque esté en otro sitio
+        return why
 
     def close(self) -> None:
         self.cat.close()
@@ -133,11 +192,13 @@ def plan(cfg: str, items, own: str = "") -> dict:
                 block(it, "Es «Solo referencia»: no se comparte.")
                 continue
             a = cat.by_path(src) if cat is not None else None
-            if a is None:
+            why = library_block(cat, a) if a is not None else ""
+            if not why:
+                why = copy_block(cat, src if os.path.isfile(src) else it.path)   # una copia de algo con «no»
+            if a is None and not why:
                 unknown += 1
                 ok.append(it)
                 continue
-            why = library_block(cat, a)
             if why:
                 block(it, why)
                 continue

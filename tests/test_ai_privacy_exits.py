@@ -137,7 +137,8 @@ class Designs(Base):
         self.say_no()
         with self.assertRaises(GC.Refused) as cm:
             GC.default_photo(ctx, aid)
-        self.assertIn("Tía Carmen", str(cm.exception))
+        self.assertNotIn("Tía Carmen", str(cm.exception))             # el motivo, sin el nombre de quien dijo no
+        self.assertIn("permiso", str(cm.exception))
         d = GC.new_design(ctx, size="Póster A3", name="Cartel")
         with self.assertRaises(GC.Refused):
             GC.apply("graphics.el.add_photo", d, ctx, source=aid)
@@ -169,6 +170,113 @@ class Designs(Base):
         with self.assertRaises(GC.Refused) as cm:
             GC.default_photo(GC.Ctx(cfg_dir=self.cfg), aid)
         self.assertIn("espacio", str(cm.exception))
+
+
+class Copies(Base):
+    """Una copia idéntica de una foto con «no» (en Subidos, pegada o en otra carpeta) se reconoce por su contenido
+    (SHA-256), en la regla común: no sale ni al proveedor ni en un enlace."""
+
+    def copy(self, src, folder, name):
+        os.makedirs(folder, exist_ok=True)
+        dst = os.path.join(folder, name)
+        shutil.copyfile(src, dst)
+        return dst
+
+    def test_a_copy_in_uploads_is_refused_in_a_design(self):
+        up = os.path.join(self.tmp, "Subidos")
+        self.copy(self.c1, up, "portada.jpg")
+        self.copy(self.k1, up, "coctel.jpg")
+        self.say_no()
+        ctx = GC.Ctx(cfg_dir=self.cfg, uploads_dir=up)
+        with self.assertRaises(GC.Refused):
+            GC.default_photo(ctx, "subidos:portada.jpg")
+        self.assertTrue(GC.default_photo(ctx, "subidos:coctel.jpg")[0].endswith("coctel.jpg"))
+
+    def test_a_copy_elsewhere_does_not_leave_as_attachment_nor_in_a_link(self):
+        cp = self.copy(self.c1, os.path.join(self.tmp, "Otra carpeta"), "elegida.jpg")
+        self.say_no()
+        att = AA.read(cp, self.cfg)
+        self.blocked(att)
+        self.assertIn(MS.COPY_OF, att.why)
+        plan = self.plan([cp])                                          # y al compartir, igual
+        self.assertEqual(plan["ok"], [])
+        self.assertIn(MS.COPY_OF, dict(plan["out"])["elegida.jpg"])
+
+    def test_same_size_but_other_content_is_not_a_copy(self):
+        cp = self.copy(self.c1, os.path.join(self.tmp, "Otra"), "casi.jpg")
+        with open(cp, "r+b") as f:                                      # mismo tamaño, un byte distinto
+            f.seek(-3, 2)
+            last = f.read(1)
+            f.seek(-3, 2)
+            f.write(bytes([last[0] ^ 0xFF]))
+        self.say_no()
+        self.assertEqual(os.path.getsize(cp), os.path.getsize(self.c1))
+        self.assertEqual(MS.leave_block(self.cfg, cp), "")
+
+    def test_a_pasted_copy_kept_locally_is_refused_when_placed(self):
+        with open(self.c1, "rb") as f:
+            data = f.read()
+        self.say_no()
+        att = AA.read(data, self.cfg, use=AA.DESIGN)                     # pegada: se guarda en ia/adjuntos
+        self.assertTrue(att.local_path)
+        with self.assertRaises(GC.Refused):
+            AT.photo_fn(lambda: {"adj1": att})(GC.Ctx(cfg_dir=self.cfg), "adj1")
+
+
+class NeutralNames(Base):
+    """Lo que lee el modelo de un diseño: «foto N» y «logo N», nunca el nombre del archivo, su carpeta ni su ruta. La
+    correspondencia se queda en el encargo."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder2 = os.path.join(self.tmp, "Boda Ana y Luis 2027")
+        self.pablo = SP._photo(os.path.join(self.folder2, "Pablo_Garcia_Lopez.jpg"), 60)
+        self.up = os.path.join(self.tmp, "Subidos")
+        os.makedirs(self.up)
+        shutil.copyfile(self.k1, os.path.join(self.up, "Carmen_Ruiz_DNI.jpg"))
+
+    def secret(self, text):
+        for s in ("Pablo_Garcia", "Boda Ana y Luis", "Carmen_Ruiz", self.tmp, self.tmp.replace("\\", "\\\\")):
+            self.assertNotIn(s, text)
+
+    def test_reading_the_design_with_photos_already_in_it(self):
+        from ai_system import graphics_host as GH
+        aid = self.library_id(self.pablo)
+        h = GH.Host(self.cfg, uploads=self.up)
+        with GC.naming(h.names):
+            h.call("graphics.doc.new", {"size": "Póster A3", "name": "Cartel"})
+            ups = h.call("graphics.uploads.list", {}).value["uploads"]
+            self.assertEqual([u["name"] for u in ups], ["foto 1"])
+            h.call("graphics.el.add_photo", {"source": aid})
+            h.call("graphics.el.add_photo", {"source": "subidos:foto 1"})   # el nombre neutro vale para ponerla
+            read = json.dumps(h.call("graphics.doc.read", {}).value, ensure_ascii=False)
+        self.secret(read)
+        self.assertIn("foto 2", read)
+        paths = [e.get("path", "") for pg in h.d["pages"] for e in pg["elements"] if e.get("type") == "image"]
+        self.assertTrue(any(p.endswith("Pablo_Garcia_Lopez.jpg") for p in paths))   # en local, la de verdad
+        self.assertTrue(any(p.endswith("Carmen_Ruiz_DNI.jpg") for p in paths))
+        h2 = GH.Host(self.cfg, d=json.loads(json.dumps(h.d)))                       # abierto otra vez: ya tenía fotos
+        with GC.naming(h2.names):
+            again = json.dumps(h2.call("graphics.doc.read", {}).value, ensure_ascii=False)
+        self.secret(again)
+        msg = json.dumps({"x": f"«{os.path.basename(self.pablo)}» en {self.pablo}"}, ensure_ascii=False)
+        pairs = dict(h2.private_names())
+        for real, alias in sorted(pairs.items(), key=lambda kv: -len(kv[0])):
+            for form in (real, json.dumps(real, ensure_ascii=False)[1:-1]):
+                msg = msg.replace(form, alias)
+        self.secret(msg)                                                 # la red de seguridad del encargo
+
+    def test_flow_reads_neutral_names_too(self):
+        import flow_assets as FA
+        from ai_system import flow_host as FH
+        rec = FA.Library(self.cfg).import_files([self.pablo])[0]
+        h = FH.Host(self.cfg)
+        with GC.naming(h.names):
+            h.call("flow.doc.new", {"kind": "multipage"})
+            h.call("flow.el.add_frame", {"photo": rec["id"]})
+            read = json.dumps(h.call("flow.doc.read", {}).value, ensure_ascii=False)
+        self.secret(read)
+        self.assertIn("foto 1", read)
 
 
 class WhatTheModelSees(Base):
@@ -234,6 +342,8 @@ class WhatTheModelSees(Base):
         sent = json.dumps([[getattr(p, "text", "") for p in m.parts] for q in prov.requests for m in q.messages],
                           ensure_ascii=False)
         self.assertNotIn("C1.jpg", sent)
+        self.assertNotIn("Tía Carmen", sent)                          # ni el nombre de quien dijo que no
+        self.assertNotIn(self.tmp, sent)
 
 
 if __name__ == "__main__":

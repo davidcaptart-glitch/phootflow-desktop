@@ -371,6 +371,14 @@ class Catalog:
     def by_path(self, path: str) -> dict | None:
         return self.asset(asset_id(path))
 
+    def with_size(self, size: int) -> list[dict]:
+        """(id, path) de los activos locales que pesan exactamente `size` bytes: los únicos que pueden ser una copia
+        idéntica de un archivo (`collab.transport.module_share.copy_block` compara luego su contenido)."""
+        if size is None or size < 0:
+            return []
+        return [{"id": r["id"], "path": r["path"]}
+                for r in self._q("select id, path from asset where size=? and provider=?", (int(size), LOCAL[0]))]
+
     def index_folder(self, folder: str, module: str = "file", workspace: str = "", recursive: bool = True,
                      by: str = "") -> int:
         """Indexa los archivos de una carpeta (por referencia). Salta `.phootflow`, ocultas y los XMP gemelos."""

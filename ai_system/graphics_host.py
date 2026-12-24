@@ -109,6 +109,7 @@ class Host:
         self.ctx = C.Ctx(cfg_dir=cfg_dir, brand=dict(brand if brand is not None else self._active_brand()),
                          cache=self.real_cache, uploads_dir=uploads, photo=photo, fonts=fonts)
         self.layout_cache = LayoutCache(self.real_cache)
+        self.names = C.Names()                       # «foto N», «logo N»: la correspondencia se queda en el equipo
         self.snaps: dict[str, str] = {}
         self.order: list[tuple[str, str, float]] = []  # [(token, nombre de la acción, hora)]
         self.d = None
@@ -281,6 +282,33 @@ class Host:
     def preview_png(self, page: int = -1, side: int = 768, d: dict | None = None) -> bytes:
         """La vista previa de la persona, con las fotos de verdad (sobre una copia). Nunca se envía."""
         return self._png(d if d is not None else self.snapshot(), self.real_cache, page, side)
+
+    def private_names(self) -> list[tuple[str, str]]:
+        """[(texto de verdad, neutro)] de todo lo que no debe salir tal cual: nombres, carpetas y rutas de las fotos del
+        diseño (también las que ya estaban al abrirlo), de Subidos y de los logos de la marca. El encargo lo quita de
+        todo lo que manda al proveedor."""
+        def walk(v):
+            if isinstance(v, dict):
+                if v.get("type") == "image":
+                    for k in ("path", "orig", "cut_src"):
+                        if isinstance(v.get(k), str) and v[k]:
+                            self.names.alias(v[k])
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x)
+        walk(self.d or {})
+        try:
+            for p in C.upload_files(self.ctx):
+                self.names.alias(p)
+        except Exception:  # noqa: BLE001 - sin Subidos, nada
+            pass
+        for lg in (self.ctx.brand or {}).get("logos") or []:
+            p = lg if isinstance(lg, str) else ((lg or {}).get("asset") or {}).get("path", "")
+            if p:
+                self.names.alias(p, "logo")
+        return self.names.pairs()
 
     def snapshot(self) -> dict:
         return copy.deepcopy(self.d) if self.d is not None else {}

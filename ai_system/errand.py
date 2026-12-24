@@ -407,7 +407,9 @@ class Runner:
         self.e.steps += 1
         args = call.args if isinstance(call.args, dict) else {}
         try:
-            r = self.engine.call(self.task, aid, args)
+            import graphics_ai_core as GC
+            with GC.naming(getattr(self.host, "names", None)):          # fotos y logos con nombre neutro
+                r = self.engine.call(self.task, aid, args)
         except Exception as e:  # noqa: BLE001
             r = TL.ToolResult(False, TL.FAILED, f"No se pudo hacer: {e}", tool=aid)
         value = r.value
@@ -440,7 +442,16 @@ class Runner:
                          not r.ok, image)
 
     def _hide_names(self, text: str) -> str:
-        """Los nombres de archivo de los adjuntos (pueden llevar el de una persona) nunca salen: van por su id."""
+        """Los nombres de archivo de los adjuntos (pueden llevar el de una persona) nunca salen: van por su id. Ni los
+        de las fotos y logos del diseño, sus carpetas o sus rutas: «foto N», «una carpeta» (`Host.private_names`)."""
+        try:
+            pairs = self.host.private_names() if hasattr(self.host, "private_names") else []
+        except Exception:  # noqa: BLE001
+            pairs = []
+        for real, alias in pairs:
+            for form in (real, json.dumps(real, ensure_ascii=False)[1:-1]):      # también escrito dentro de JSON
+                if form and form in text:
+                    text = text.replace(form, alias)
         for a in self.atts.values():
             name = os.path.basename(getattr(a, "local_path", "") or "")
             if name:
