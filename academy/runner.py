@@ -31,6 +31,7 @@ import time
 import derechos as D
 from academy import model as M
 from academy import recipe as R
+from textos import claro
 
 PENDING, DONE, SKIPPED = "pending", "done", "skipped"
 READY, RUNNING, PAUSED, FINISHED, CANCELLED = "ready", "running", "paused", "finished", "cancelled"
@@ -284,7 +285,7 @@ class Runner:
             ok = bool(self.execute(a.id))
         except Exception as e:                       # la función del entorno falló: se dice y no se da por hecho
             self._log("fail", i, error=type(e).__name__)
-            return False, f"No se pudo hacer «{a.name}»: {e}"
+            return False, f"No se pudo hacer «{a.name}»: {claro(e)}"
         if not ok:
             self._log("fail", i, error="unavailable")
             return False, f"«{a.name}» no se puede hacer desde aquí ahora: hazlo tú en {_place_name(env)}."

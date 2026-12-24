@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog
 from academy import shortcuts as SC
 from actions import bind as AB
 from actions import registry as R
+from textos import claro
 
 ALL = "Todos los módulos"
 APPLY_NOTE = "Los cambios valen del todo al volver a abrir PhootFlow."
@@ -251,7 +252,7 @@ class ShortcutsEditor(QWidget):
         try:
             p = SC.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            self._info(f"No se pudo importar: {e}")
+            self._info(f"No se pudo importar: {claro(e)}")
             return
         SC.set_active(self.cfg, p["id"])
         self.fill_profiles(p["id"])
@@ -297,7 +298,7 @@ class ShortcutsEditor(QWidget):
         try:
             SC.save(self.cfg, p)
         except SC.ShortcutError as e:
-            self._info(str(e))
+            self._info(claro(e))
             return False
         self.fill_profiles(p["id"])
         self.changed.emit()

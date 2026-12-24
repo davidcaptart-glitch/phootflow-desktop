@@ -26,6 +26,7 @@ from academy import model as M
 from academy import sources as SRC
 from academy import store as S
 from academy.ui.bg import Background
+from textos import claro
 
 PAGES = (("discover", "Descubrir", "star"), ("tutorials", "Tutoriales", "academy"),
          ("learning", "Mi aprendizaje", "check"))
@@ -1082,7 +1083,7 @@ class AcademyWindow(QDialog):
         try:
             t = self.store.import_file(path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Academy", f"No se pudo importar: {e}")
+            QMessageBox.warning(self, "Academy", f"No se pudo importar: {claro(e)}")
             return
         warn = self.store.problems(t)
         self.open_tutorial(t["id"])
