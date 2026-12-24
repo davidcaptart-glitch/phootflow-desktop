@@ -9,6 +9,8 @@
 - **La pieza original no cambia**: `src` es la que llegó, `fix` la arreglada, y girar y vaciar son datos. Quitar el vaciado es olvidarlo.
 - Los agujeros se hacen para una postura: al cambiarla, el vaciado se quita (`set_turn` lo dice).
 - Un vaciado con resina atrapada no se puede usar: `set_hollow` lo rechaza.
+- Cada copia puede llevar su giro y su altura (`plate.pose`). Son para la postura de su pieza: si esa cambia, la copia vuelve a la cama (`tidy`).
+- Con piezas que se pisan el trabajo se guarda, pero no se manda a imprimir (`stops`).
 - Lo calculado (avisos, plástico, dibujos) no va en el trabajo: `Facts`, en `calculos.json`, se vuelve a hacer si falta.
 """
 from __future__ import annotations
@@ -76,6 +78,22 @@ def _piece(x) -> dict | None:
     return x
 
 
+def _item(o: dict) -> dict:
+    out = {"id": o["id"], "copy": o["copy"], "x": _f(o.get("x"), -1e5, 1e5, 0.0), "y": _f(o.get("y"), -1e5, 1e5, 0.0),
+           "turned": bool(o.get("turned")), "locked": bool(o.get("locked"))}
+    z, rot = _f(o.get("z"), 0, 1e5, 0.0), _turn(o.get("rot"))
+    nums = [[_f(v, -1e6, 1e6, None) for v in o.get(k) or ()] if isinstance(o.get(k), (list, tuple)) else [] for k in ("size", "low")]
+    if rot and all(len(v) == 3 and None not in v for v in nums):
+        out.update(rot=rot, size=nums[0], low=nums[1], turned=False)
+    if z:
+        out["z"] = z
+    if z or "rot" in out:
+        out["base"] = str(o.get("base") or "")
+    if isinstance(o.get("tower"), str) and z >= 0:
+        out["tower"] = o["tower"]
+    return out
+
+
 def normalize(d: dict) -> dict:
     d = dict(d) if isinstance(d, dict) else {}
     d.update(format=FORMAT, version=max(VERSION, int(_f(d.get("version"), 1, 1e6, VERSION))), id=str(d.get("id") or new_id()), name=str(d.get("name") or "Sin nombre")[:120])
@@ -91,10 +109,11 @@ def normalize(d: dict) -> dict:
             k = (o.get("id"), o.get("copy")) if isinstance(o, dict) else (None, None)
             if k[0] in by and isinstance(k[1], int) and 0 <= k[1] < by[k[0]] and k not in seen:
                 seen.add(k)
-                items.append({"id": k[0], "copy": k[1], "x": _f(o.get("x"), -1e5, 1e5, 0.0), "y": _f(o.get("y"), -1e5, 1e5, 0.0),
-                              "turned": bool(o.get("turned")), "locked": bool(o.get("locked"))})
+                items.append(_item(o))
         trays.append(items)
     d["trays"] = trays
+    d["meant"] = [str(m) for m in d.get("meant") or ()][-200:]      # enganches que el usuario quiere así (`stuck_key`)
+    tidy(d)
     return d
 
 
@@ -148,6 +167,11 @@ def signature(x: dict) -> str:
     return hashlib.sha256(json.dumps([x.get("fix") or x["src"], x["turn"], x["spin"], (x["hollow"] or {}).get("key")]).encode()).hexdigest()[:20]
 
 
+def stand(x: dict) -> str:
+    """Cambia si cambia la postura de la pieza (vaciarla no la mueve): el giro y la altura de sus copias son para esta."""
+    return hashlib.sha256(json.dumps([x.get("fix") or x["src"], x["turn"], x["spin"]]).encode()).hexdigest()[:12]
+
+
 def measure(cfg: str, doc: dict, x: dict) -> None:
     from sculpt import mesh as M
     p, t = mesh(cfg, doc, x)
@@ -194,6 +218,11 @@ def tidy(doc: dict) -> None:
     """Fuera de las bandejas lo que ya no existe, y las que se quedan vacías al final."""
     by = {x["id"]: x["qty"] for x in doc["pieces"]}
     doc["trays"] = [[o for o in tr if o["copy"] < by.get(o["id"], 0)] for tr in doc["trays"]]
+    base = {x["id"]: stand(x) for x in doc["pieces"]}
+    for o in _all(doc, own=True):
+        if ("rot" in o or o.get("z")) and o.get("base") != base[o["id"]]:
+            for k in ("rot", "size", "low", "z", "base", "tower"):
+                o.pop(k, None)
     while doc["trays"] and not doc["trays"][-1]:
         doc["trays"].pop()
 
@@ -248,8 +277,33 @@ def _arrange(doc: dict, printer: dict, kept: list[dict]) -> dict:
     return got
 
 
-def _all(doc: dict) -> list[dict]:
-    return [dict(o, tray=i) for i, tr in enumerate(doc["trays"]) for o in tr]
+def _all(doc: dict, own: bool = False) -> list[dict]:
+    return [o if own else dict(o, tray=i) for i, tr in enumerate(doc["trays"]) for o in tr]
+
+
+def pose_copy(x: dict, o: dict, points=None, rot=None, z: float | None = None) -> None:
+    """Girar una copia (`rot`, sobre su centro) o subirla. `points`: los más salientes de su pieza (`clash.Solid.corners`)."""
+    if rot is not None:
+        a = PL.extent(o, x["size"])
+        for k in ("rot", "size", "low", "turned"):
+            o.pop(k, None)
+        o["turned"] = False
+        if not np.allclose(rot, np.eye(3), atol=1e-9):
+            o.update(PL.turned_box(points, rot))
+        b = PL.extent(o, x["size"])
+        o["x"], o["y"] = round(o["x"] + (a[0] - b[0]) / 2, 3), round(o["y"] + (a[1] - b[1]) / 2, 3)
+    if z is not None:
+        o["z"] = round(max(0.0, float(z)), 3)
+    o.pop("tower", None)
+    if not o.get("z"):
+        o.pop("z", None)
+    o.pop("base", None)
+    if "rot" in o or "z" in o:
+        o["base"] = stand(x)
+
+
+def rotation(o: dict) -> np.ndarray:
+    return np.array(o["rot"], float) if o.get("rot") else PL.QUARTER if o.get("turned") else np.eye(3)
 
 
 def place(doc: dict, printer: dict) -> dict:
@@ -267,9 +321,72 @@ def unplaced(doc: dict) -> list[tuple[str, int]]:
     return [(x["id"], c) for x in doc["pieces"] for c in range(x["qty"]) if (x["id"], c) not in on]
 
 
-def check(doc: dict, k: int, printer: dict) -> dict:
-    """`plate.problems` de una bandeja."""
-    return PL.problems(doc["trays"][k], _plate(doc), printer, doc["gap_mm"])
+def outside(doc: dict, k: int, printer: dict) -> list[tuple]:
+    return PL.outside(doc["trays"][k], _plate(doc), printer)
+
+
+def height(doc: dict, k: int) -> float:
+    return max((PL.extent(o, piece(doc, o["id"])["size"])[2] + (o.get("z") or 0.0) for o in doc["trays"][k]), default=0.0)
+
+
+def tray_key(doc: dict, k: int) -> str:
+    """Cambia si cambia algo de lo que mira `found`."""
+    sig = {x["id"]: signature(x) for x in doc["pieces"]}
+    rows = sorted([sig[o["id"]], o["id"], o["copy"], o["x"], o["y"], o.get("z") or 0.0, bool(o["turned"]), o.get("rot"), o.get("tower")] for o in doc["trays"][k])
+    return hashlib.sha256(json.dumps([rows, doc["gap_mm"]]).encode()).hexdigest()[:20]
+
+
+def bodies(doc: dict, k: int, solid) -> list[dict]:
+    """Lo que pide `clash.look`. `solid(pieza)` → `clash.Solid`, de su malla de imprimir."""
+    out = []
+    for o in doc["trays"][k]:
+        x = piece(doc, o["id"])
+        r, d = PL.pose(o, x["size"])
+        out.append({"key": (o["id"], o["copy"]), "solid": solid(x), "rot": r, "at": d})
+    return out
+
+
+def found(doc: dict, k: int, solid, known: dict | None = None) -> dict:
+    """`clash.look` de una bandeja. En una torre, entre una y otra vale la separación de la torre."""
+    from . import clash as CL
+    got = CL.look(bodies(doc, k, solid), doc["gap_mm"], known)
+    tower = {(o["id"], o["copy"]): o.get("tower") for o in doc["trays"][k]}
+    got["close"] = [c for c in got["close"] if not (tower[c["a"]] and tower[c["a"]] == tower[c["b"]])]
+    for s in got["stuck"]:
+        s["key"] = stuck_key(doc, k, s["who"])
+        s["meant"] = s["key"] in doc["meant"]
+    return got
+
+
+def stuck_key(doc: dict, k: int, who: list) -> str:
+    """De un enganche: vale mientras esas piezas sigan igual una respecto a la otra."""
+    rows, org = [], None
+    for o in sorted((o for o in doc["trays"][k] if (o["id"], o["copy"]) in {tuple(w) for w in who}), key=lambda o: (o["id"], o["copy"])):
+        org = org or (o["x"], o["y"])
+        rows.append([signature(piece(doc, o["id"])), round(o["x"] - org[0], 2), round(o["y"] - org[1], 2), o.get("z") or 0.0, bool(o["turned"]), o.get("rot")])
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
+
+
+HOW = {"cross": "se atraviesan", "touch": "se tocan", "inside": "van una metida en la otra"}
+
+
+def names(doc: dict, who) -> str:
+    """«Robot y Torre», o «Anillo (copias 1 y 4)»."""
+    ids = [w[0] for w in who]
+    if len(set(ids)) == 1 and len(ids) > 1:
+        c = [str(w[1] + 1) for w in who]
+        return f"{piece(doc, ids[0])['name']} (copias {', '.join(c[:-1])} y {c[-1]})"
+    n = list(dict.fromkeys(piece(doc, i)["name"] for i in ids))
+    return " y ".join([", ".join(n[:-1]), n[-1]] if len(n) > 1 else n)
+
+
+def stops(doc: dict, k: int, printer: dict, review, got: dict) -> list[str]:
+    """Por qué no se puede mandar a imprimir esa bandeja, y qué hacer. `got`: lo de `found`. Guardar el trabajo se puede siempre."""
+    out = [f"{piece(doc, pid)['name']}: {text}. Míralo en «Revisar»." for pid, text in blocked(doc, k, review)]
+    out += [f"{names(doc, [c['a'], c['b']])} {HOW[c['how']]}: sepáralas." for c in got["clash"]]
+    out += [f"{names(doc, s['who'])}: no hemos encontrado por dónde sacarla{'' if s['how'] == 'inside' else 's una de otra'}. Muévela, o di que es a propósito."
+            for s in got["stuck"] if not s["meant"]]
+    return out + [f"{piece(doc, w[0])['name']} se sale de la zona de la impresora." for w in outside(doc, k, printer)]
 
 
 def totals(doc: dict, k: int, printer: dict, material: dict, plastic: dict | None = None) -> dict:
@@ -277,12 +394,12 @@ def totals(doc: dict, k: int, printer: dict, material: dict, plastic: dict | Non
     from . import estimate as E
     items = [(piece(doc, o["id"]), o) for o in doc["trays"][k]] if k < len(doc["trays"]) else []
     fil = printer.get("kind") == "filament"
+    tall = [PL.extent(o, x["size"])[2] + (o.get("z") or 0.0) for x, o in items]
     mm3 = [(plastic or {}).get(x["id"]) if fil else x["mm3"] for x, _o in items]
     if any(v is None for v in mm3):
         return {"waiting": True}
-    top = max(items, key=lambda i: i[0]["size"][2], default=None)
-    got = E.cost([{"mm3": sum(mm3), "height": top[0]["size"][2] if top else 0.0}], printer, material) if items else E.cost([], printer, material)
-    return {**got, "waiting": False, "tallest": top[0]["id"] if top else ""}
+    got = E.cost([{"mm3": sum(mm3), "height": max(tall)}] if items else [], printer, material)
+    return {**got, "waiting": False, "height": max(tall, default=0.0), "tallest": items[int(np.argmax(tall))][0]["id"] if items else ""}
 
 
 def output(cfg: str, doc: dict, k: int) -> list[dict]:

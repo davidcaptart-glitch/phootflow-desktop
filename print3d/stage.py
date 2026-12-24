@@ -1,7 +1,7 @@
 """El visor 3D de Impresión 3D: la cama y las piezas encima, sobre el visor común `render3d.viewer.SceneViewer` (Qt).
 
     prims = shown(pos, tri, kinds)                 # en otro hilo: lo que se sube a la tarjeta, por colores
-    stage.show_pieces([{"node", "prims", "at": (x, y)}], bed=(220, 220), lit="taza:0")
+    stage.show_pieces([{"node", "prims", "rot", "at": (x, y, z)}], bed=(220, 220), lit="taza:0")       # lo de `plate.pose`
 
 Las piezas llegan con Z arriba, en mm; la escena común lleva Y arriba: `up` y `down` van y vuelven.
 - Con `movable`, arrastrar una pieza la desliza sobre la cama (`moved(nodo, dx, dy)` al soltar); en el vacío, gira la vista.
@@ -25,7 +25,7 @@ GREY, BED, LINE, BOLD = "#DDE1EA", "#39435C", "#5A6788", "#7F8DB0"
 FAIL, HANG = "#F0503C", "#F0A030"
 KINDS = ("fine", "hang", "fail")
 MARK = 13
-QUARTER = np.array([[0, 0, 1.0], [0, 1, 0], [-1, 0, 0]])             # 90° alrededor de la vertical, con Y arriba
+UP = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])                    # de Z arriba a Y arriba: up(p) = UP · p
 
 
 def up(p) -> np.ndarray:
@@ -122,7 +122,7 @@ class Stage(SceneViewer):
 
     # ------------------------------------------------------------------ escena
     def show_pieces(self, items: list[dict], bed=None, lit: str = "", refit: bool | None = None) -> None:
-        """`items`: [{"node", "prims": lo de `shown`, "at": (x, y), "turned"}]. Encuadra solo si cambia lo que se mira (`refit` manda)."""
+        """`items`: [{"node", "prims": lo de `shown`[, "rot", "at"]}]. Encuadra solo si cambia lo que se mira (`refit` manda)."""
         sc = SC.new_scene()
         if bed:
             if self._bed is None or self._bed[0] != tuple(bed):
@@ -142,9 +142,9 @@ class Stage(SceneViewer):
             for q in i["prims"]:
                 q["mat"] = f"{pid}/{q['kind']}"
             m = np.eye(4)
-            if i.get("turned"):                                # un cuarto de vuelta, como lo escribe `save`
-                m[:3, :3] = QUARTER
-            m[:3, 3] = up([*i.get("at", (0, 0)), 0.0])
+            if i.get("rot") is not None:
+                m[:3, :3] = UP @ np.asarray(i["rot"], float) @ UP.T
+            m[:3, 3] = up(i.get("at", (0.0, 0.0, 0.0)))
             if id(i["prims"]) in meshes:                       # otra copia: la misma malla en la tarjeta
                 SC.add_node(sc, meshes[id(i["prims"])], i["node"], m, oid=i["node"])
             else:

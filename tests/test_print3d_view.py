@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from print3d import cards_ui as CU  # noqa: E402
 from print3d import job as J  # noqa: E402
+from print3d import plate as PL  # noqa: E402
 from print3d import save as SV  # noqa: E402
 from print3d import stage as S  # noqa: E402
 from print3d import ui_kit as U  # noqa: E402
@@ -294,6 +295,28 @@ class Tray(Case):
         self.v.plate.move(f"{o['id']}:{o['copy']}", 500, 0)
         self.assertFalse(self.buttons(self.v.plate)["Abrir en mi programa ›"].isEnabled())
 
+    def test_two_that_overlap_are_saved_but_not_sent_to_print(self):
+        self.machine()
+        self.bring("Caja", "Tapa", size=(20, 15, 10))
+        self.v.frame.go("tray")
+        self.idle()
+        d = self.v.doc
+        self.assertEqual(self.v.found_of(0), {"clash": [], "close": [], "stuck": []})
+        a, b = d["trays"][0]
+        self.v.plate.move(f"{a['id']}:0", b["x"] - a["x"] + 3, b["y"] - a["y"] + 3)
+        self.v.export(os.path.join(self.d, "mal.3mf"))                    # sin esperar a que la página lo sepa
+        self.idle()
+        self.assertFalse(os.path.exists(os.path.join(self.d, "mal.3mf")))
+        self.assertIn("Caja y Tapa", self.warned[-1])
+        self.assertIn("sí está guardado", self.warned[-1])
+        self.assertFalse(self.buttons(self.v.plate)["Abrir en mi programa ›"].isEnabled())
+        self.v.save_now()
+        kept = J.STORE.load(self.v.cfg, d["id"])["trays"][0]
+        self.assertAlmostEqual(kept[0]["x"], b["x"] + 3, places=2)
+        self.v.undo()
+        self.idle()
+        self.assertTrue(self.buttons(self.v.plate)["Abrir en mi programa ›"].isEnabled())
+
     def test_without_measures_it_asks_for_them(self):
         self.machine({"name": "Sin datos", "kind": "resin"}, None)
         self.bring("Caja")
@@ -347,10 +370,13 @@ class Kit(unittest.TestCase):
 
     def test_a_turned_copy_is_drawn_where_it_is_saved(self):
         p, t = box(30, 20, 10)
-        q, d = SV._turn([30, 20, 10], 5.0, 7.0, True)
-        want = p @ q.T + d
-        m = S.up(p) @ S.QUARTER.T + S.up([5.0 + 20, 7.0, 0])
-        np.testing.assert_allclose(S.down(m), want, atol=1e-9)
+        tilt = np.linalg.qr(np.random.default_rng(2).normal(size=(3, 3)))[0]
+        tilt *= np.sign(np.linalg.det(tilt))
+        for o in ({"x": 5.0, "y": 7.0, "turned": True}, {"x": 5.0, "y": 7.0, "z": 4.0, **PL.turned_box(p, tilt)}):
+            r, d = PL.pose(o, [30, 20, 10])
+            self.assertAlmostEqual(float((p @ r.T + d)[:, 0].min()), 5.0)
+            m = S.up(p) @ (S.UP @ r @ S.UP.T).T + S.up(d)
+            np.testing.assert_allclose(S.down(m), p @ r.T + d, atol=1e-9)
 
     def test_edges_stay_sharp(self):
         p, t = box(30, 20, 10)

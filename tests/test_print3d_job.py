@@ -3,15 +3,18 @@ import aislar
 
 aislar.activate(temp=True)
 
+import json
 import os
 import tempfile
 import unittest
 
 import numpy as np
 
+from print3d import clash as CL
 from print3d import hollow as H
 from print3d import job as J
 from print3d import picture as PI
+from print3d import plate as PL
 from sculpt import mesh as M
 from tests.test_print3d_check import bar, box
 
@@ -81,7 +84,7 @@ class TestTrabajo(Base):
 
     def test_un_archivo_raro_no_rompe(self):
         d = J.normalize({"pieces": [3, {"src": "x", "qty": "mil", "turn": [[1, 0], [0, 1]], "spin": "a", "hollow": 4, "fill": []}, {}], "trays": [7, [{"id": "nada", "copy": 0}, None]], "gap_mm": -4})
-        self.assertEqual((len(d["pieces"]), d["pieces"][0]["qty"], d["pieces"][0]["turn"], d["trays"], d["gap_mm"]), (1, 1, None, [[], []], J.GAP))
+        self.assertEqual((len(d["pieces"]), d["pieces"][0]["qty"], d["pieces"][0]["turn"], d["trays"], d["gap_mm"]), (1, 1, None, [], J.GAP))
 
 
 class TestBandejas(Base):
@@ -125,6 +128,59 @@ class TestBandejas(Base):
     def test_lo_grave_no_deja_guardar(self):
         J.place(self.doc, PR)
         self.assertEqual(J.blocked(self.doc, 0, lambda x: {"issues": [{"level": "stop" if x is self.b else "risk", "text": "Hueco"}]}), [(self.b["id"], "Hueco")])
+
+    def test_girar_y_subir_una_copia(self):
+        J.place(self.doc, PR)
+        o = next(o for o in self.doc["trays"][0] if o["id"] == self.b["id"])
+        o.update(x=20.0, y=20.0)
+        p = J.mesh(self.cfg, self.doc, self.b)[0]
+        J.pose_copy(self.b, o, p, TILT)
+        self.assertEqual(np.round(PL.extent(o, self.b["size"]), 6).tolist(), [10, 30, 10])
+        self.assertAlmostEqual(o["y"] + 15, 25)                    # gira sobre su centro
+        J.pose_copy(self.b, o, z=7.5)
+        self.assertAlmostEqual(J.height(self.doc, 0), 17.5)
+        self.assertEqual(J.totals(self.doc, 0, PR, MAT)["layers"], 350)
+        d = J.normalize(json.loads(json.dumps(self.doc)))
+        self.assertEqual(d["trays"], self.doc["trays"])
+        J.pose_copy(self.b, o, z=0)
+        J.pose_copy(self.b, o, p, np.eye(3))
+        self.assertEqual(set(o), {"id", "copy", "x", "y", "turned", "locked"})
+        J.pose_copy(self.b, o, p, TILT, 5)
+        J.set_spin(self.cfg, self.doc, self.b, 30)                 # otra postura de la pieza: la copia vuelve a la cama
+        J.tidy(self.doc)
+        self.assertNotIn("rot", o)
+        self.assertNotIn("z", o)
+
+    def test_lo_que_se_pisa_no_se_manda_a_imprimir(self):
+        J.place(self.doc, PR)
+        solid = {x["id"]: CL.Solid(*J.mesh(self.cfg, self.doc, x)) for x in self.doc["pieces"]}
+        ok = lambda: J.stops(self.doc, 0, PR, lambda x: None, J.found(self.doc, 0, lambda x: solid[x["id"]]))  # noqa: E731
+        self.assertEqual(ok(), [])
+        a, b = self.doc["trays"][0][:2]
+        b.update(x=a["x"] + 2, y=a["y"] + 2)
+        self.assertEqual(len(ok()), 1)
+        self.assertIn("se atraviesan: sepáralas", ok()[0])
+        J.STORE.save(self.cfg, self.doc)
+        self.assertEqual(J.STORE.load(self.cfg, self.doc["id"])["trays"], self.doc["trays"])
+
+    def test_enganchadas_a_proposito(self):
+        from tests.test_print3d_clash import STAND, ring
+        doc = J.new("Cadena")
+        x = J.add(self.cfg, doc, "Aro", *ring(), qty=2)
+        s = CL.Solid(*J.mesh(self.cfg, doc, x))
+        J.place(doc, {**PR, "x_mm": 120})
+        a, b = doc["trays"][0]
+        J.pose_copy(x, b, s.p, STAND)
+        a["z"], a["base"] = 10.0, J.stand(x)
+        b.update(x=a["x"] + 11, y=a["y"] + 10)
+        doc["gap_mm"] = 2.0
+        got = J.found(doc, 0, lambda x: s)
+        self.assertEqual((got["clash"], len(got["stuck"])), ([], 1))
+        self.assertIn("no hemos encontrado", J.stops(doc, 0, PR, lambda x: None, got)[0])
+        doc["meant"] = [got["stuck"][0]["key"]]
+        self.assertTrue(J.found(doc, 0, lambda x: s)["stuck"][0]["meant"])
+        b["x"] += 1
+        self.assertFalse(J.found(doc, 0, lambda x: s)["stuck"][0]["meant"])
 
     def test_salida(self):
         J.place(self.doc, PR)

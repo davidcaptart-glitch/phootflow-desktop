@@ -20,6 +20,14 @@ from tests.test_print3d_check import box, cup, together
 PR = {"kind": "filament", "x_mm": 130, "y_mm": 100, "z_mm": 100, "margin_mm": 5, "overhang_deg": 45}
 
 
+def near(items, pieces, gap):
+    """Las que van más juntas de `gap`, por su forma."""
+    from print3d import clash as CL
+    by = {x["id"]: (x["size"], CL.Solid(*box((0, 0, 0), x["size"]))) for x in pieces}
+    got = CL.look([dict(zip(("rot", "at"), PL.pose(o, by[o["id"]][0])), key=(o["id"], o["copy"]), solid=by[o["id"]][1]) for o in items], gap)
+    return [(c["a"], c["b"]) for c in got["clash"] + got["close"]]
+
+
 def turned(seed=3):
     r = np.linalg.qr(np.random.default_rng(seed).normal(size=(3, 3)))[0]
     return r * np.sign(np.linalg.det(r))
@@ -83,7 +91,7 @@ class TestBandejas(unittest.TestCase):
         self.assertGreater(len(r["trays"]), 1)
         self.assertIn("Propuesta", r["text"])
         for x in r["trays"]:
-            self.assertEqual(PL.problems(x["items"], pieces, PR, 4), {"close": [], "outside": []})
+            self.assertEqual((PL.outside(x["items"], pieces, PR), near(x["items"], pieces, 4)), ([], []))
             self.assertLessEqual(x["used"], 1)
 
     def test_lo_que_no_cabe_se_dice(self):
@@ -100,13 +108,24 @@ class TestBandejas(unittest.TestCase):
         self.assertEqual(len({i["copy"] for i in items}), 5)
         self.assertEqual([(i["x"], i["y"]) for i in items if i["locked"]], [(50.0, 40.0)])
         for x in r["trays"]:
-            self.assertEqual(PL.problems(x["items"], pieces, PR, 4)["close"], [])
+            self.assertEqual(near(x["items"], pieces, 4), [])
 
     def test_movida_a_mano(self):
         pieces = [{"id": "a", "size": [40, 30, 12]}]
         items = [{"id": "a", "copy": 0, "x": 5, "y": 5}, {"id": "a", "copy": 1, "x": 47, "y": 5}, {"id": "a", "copy": 2, "x": 100, "y": 60}]
-        r = PL.problems(items, pieces, PR, 4)
-        self.assertEqual((r["close"], r["outside"]), ([(("a", 0), ("a", 1))], [("a", 2)]))
+        self.assertEqual((near(items, pieces, 4), PL.outside(items, pieces, PR)), ([(("a", 0), ("a", 1))], [("a", 2)]))
+        self.assertEqual(PL.outside([{**items[0], "z": 88.5}], pieces, PR), [("a", 0)])           # 12 mm subida a 88,5 pasa de 100
+
+    def test_girada_como_se_quiera(self):
+        p, _t = box((0, 0, 0), (40, 30, 12))
+        r = turned()
+        o = {"x": 7.0, "y": 9.0, "z": 3.0, **PL.turned_box(p, r)}
+        m, d = PL.pose(o, [40, 30, 12])
+        q = p @ m.T + d
+        np.testing.assert_allclose(q.min(axis=0), [7, 9, 3], atol=1e-9)
+        np.testing.assert_allclose(np.ptp(q, axis=0), PL.extent(o, None))
+        q = p @ PL.pose({"x": 7, "y": 9, "turned": True}, [40, 30, 12])[0].T + PL.pose({"x": 7, "y": 9, "turned": True}, [40, 30, 12])[1]
+        np.testing.assert_allclose((q.min(axis=0), q.max(axis=0)), ([7, 9, 0], [37, 49, 12]))
 
     def test_sin_medidas_no_se_inventan(self):
         with self.assertRaises(ValueError):

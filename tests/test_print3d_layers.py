@@ -202,7 +202,7 @@ class TestGuardar(Files):
             w, d = (s[1], s[0]) if o["turned"] else s[:2]
             want.append(np.round([o["x"], o["y"], 0, o["x"] + w, o["y"] + d, s[2]], 6).tolist())
         self.assertEqual(got, sorted(want))
-        for p, t in SV.meshes([{**self.items[1], "spots": [(5, 5, True)]}]):
+        for p, t in SV.meshes([{**self.items[1], "spots": [PL.pose({"x": 5, "y": 5, "turned": True}, np.ptp(self.items[1]["pos"], axis=0))]}]):
             self.assertAlmostEqual(M.volume(p, t), 1200)
 
     def test_3mf_y_stl(self):

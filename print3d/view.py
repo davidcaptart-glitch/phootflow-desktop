@@ -4,7 +4,7 @@ Recorrido: Piezas › Revisar (avisos, tres posturas, girarla a mano) › Ahorra
 - El trabajo es `print3d.job`; todo cambio pasa por `commit` (Ctrl+Z) y se guarda solo.
 - Lo lento va en `Runner`, en un hilo: la ventana no espera. Lo ya calculado se recuerda (`job.Facts`).
 - **PhootFlow no habla con la impresora**: guarda el archivo y lo abre con el programa que Windows tenga para él.
-- Un aviso grave, o un vaciado con resina atrapada, no deja guardar la bandeja.
+- El trabajo se guarda siempre. Con un aviso grave, o con piezas que se pisan, lo que no se puede es mandar esa bandeja a imprimir.
 """
 from __future__ import annotations
 
@@ -56,6 +56,9 @@ class Print3DView(QWidget):
         self.thumbs: dict[str, object] = {}
         self._meshes: OrderedDict = OrderedDict()
         self._prims: OrderedDict = OrderedDict()
+        self._solids: dict = {}                                # la forma de cada pieza, para saber si se pisan
+        self._found: OrderedDict = OrderedDict()
+        self._pairs: dict = {}
         self._lock = threading.Lock()
         self._asked: set[str] = set()
         self.printers, self.materials = K.Library(cfg_dir, "printer"), K.Library(cfg_dir, "material")
@@ -232,6 +235,8 @@ class Print3DView(QWidget):
         self.run.cancel()
         self.doc, self.hist, self.facts = doc, FH.History(doc), J.Facts(self.cfg, doc)
         self._asked.clear()
+        self._solids, self._pairs = {}, {}
+        self._found.clear()
         self.thumbs.clear()
         self.cur, self.tray = (doc["pieces"][0]["id"] if doc["pieces"] else ""), 0
         self.qs.setValue("print3d/last", doc["id"])
@@ -387,6 +392,7 @@ class Print3DView(QWidget):
             for k in GEOMETRY:
                 if k in y:
                     now[k] = y[k]
+            J.tidy(self.doc)
             self.commit(label)
             if done:
                 done(got)
@@ -603,6 +609,52 @@ class Print3DView(QWidget):
                 self._meshes.popitem(last=False)
         return got
 
+    def solid_of(self, x: dict):
+        """Su forma, para medir distancias (en cualquier hilo)."""
+        from . import clash as CL
+        from . import piece as P
+        key = J.signature(x)
+        got = self._solids.get(key)
+        if got is None:
+            p, t = self.mesh_of(x)
+            got = self._solids[key] = CL.Solid(P.drop(p), t)
+        return got
+
+    def _look_tray(self, doc: dict, k: int) -> dict:
+        """En el otro hilo. Lo ya mirado de cada pareja se recuerda: mover una pieza solo vuelve a mirar las suyas."""
+        solids = {J.signature(x) for x in doc["pieces"]}
+        for key in [s for s in self._solids if s not in solids]:
+            self._solids.pop(key, None)
+        if len(self._pairs) > 50_000:
+            self._pairs.clear()
+        return J.found(doc, k, self.solid_of, self._pairs)
+
+    def found_of(self, k: int) -> dict | None:
+        """Lo que se pisa, va junto o no saldría en esa bandeja; None mientras se mira."""
+        if k >= len(self.doc["trays"]):
+            return {"clash": [], "close": [], "stuck": []}
+        key = J.tray_key(self.doc, k)
+        if key in self._found:
+            got = self._found[key]
+            for s in got["stuck"]:
+                s["meant"] = s["key"] in self.doc["meant"]
+            return got
+        doc, name = copy.deepcopy(self.doc), f"clash:{k}"
+
+        def end(got):
+            self._found[key] = got
+            while len(self._found) > 40:
+                self._found.popitem(last=False)
+            self._show_page()
+
+        def bad(e):
+            self._asked.discard(key)
+            self.saved_lbl.setText("No se ha podido mirar si se tocan: " + self.says(e))
+        if key not in self._asked:
+            self._asked.add(key)
+            self.run.go(name, lambda: self._look_tray(doc, k), end, "Mirando si se tocan", bad, first=True)
+        return None
+
     def review_of(self, x: dict) -> dict | None:
         return self.facts.get(J.review_key(x, self.printer(), self.material()))
 
@@ -739,7 +791,7 @@ class Print3DView(QWidget):
         self.plate.move(node, dx, dy)
 
     def export(self, path: str, then=None) -> None:
-        """Escribe la bandeja que se ve. Antes se miran las piezas: con un aviso grave no se guarda."""
+        """Escribe la bandeja que se ve. Antes se mira entera: con un aviso grave o con piezas que se pisan no se escribe nada."""
         from . import save as SV
         doc, k, pr, mt = copy.deepcopy(self.doc), self.tray, self.printer(), self.material()
         known = {x["id"]: self.review_of(x) for x in doc["pieces"]}
@@ -747,9 +799,7 @@ class Print3DView(QWidget):
         def work():
             import export_visible  # noqa: F401 — la primera vez tarda: mejor aquí que en la ventana
             import library.exports  # noqa: F401
-            bad = J.blocked(doc, k, lambda x: known[x["id"]] or C.look(*self.mesh_of(x), pr, mt))
-            if bad:
-                raise ValueError(f"{J.piece(doc, bad[0][0])['name']}: {bad[0][1]}. Así no se puede preparar: míralo en «Revisar».")
+            self.gate(doc, k, lambda x: known[x["id"]] or C.look(*self.mesh_of(x), pr, mt), pr)
             return SV.save(path, J.output(self.cfg, doc, k), doc["name"], overwrite=True)
 
         def end(got):
@@ -759,7 +809,13 @@ class Print3DView(QWidget):
             self._show_page()
             if then:
                 then(got["path"])
-        self.run.go("export", work, end, "Guardando la bandeja", lambda e: self._warn("No se ha guardado. " + self.says(e)), first=True)
+        self.run.go("export", work, end, "Guardando la bandeja", lambda e: self._warn("No se ha preparado para imprimir. " + self.says(e)), first=True)
+
+    def gate(self, doc: dict, k: int, review, printer: dict) -> None:
+        """La puerta de todo lo que sale para imprimir (en el otro hilo): `ValueError` con lo que hay que arreglar."""
+        why = J.stops(doc, k, printer, review, self._look_tray(doc, k))
+        if why:
+            raise ValueError(" ".join(why[:3]) + (f" Y {len(why) - 3} más." if len(why) > 3 else "") + " Tu trabajo sí está guardado.")
 
     def save_as(self, ext: str) -> None:
         name = "".join(c for c in self.doc["name"] if c not in '<>:"/\\|?*') + (f" - bandeja {self.tray + 1}" if len(self.doc["trays"]) > 1 else "") + ext

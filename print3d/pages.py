@@ -870,8 +870,12 @@ class TrayPage(StagePage):
     def _spin(self) -> None:
         """Un cuarto de vuelta de esa copia, sobre su centro."""
         o, x = self._item(), self.v.piece()
-        a, b = (x["size"][1], x["size"][0]) if o["turned"] else x["size"][:2]
-        self._change("Girar en la bandeja", turned=not o["turned"], x=o["x"] + (a - b) / 2, y=o["y"] + (b - a) / 2)
+        a, b, _c = PL.extent(o, x["size"])
+        if o.get("rot"):
+            J.pose_copy(x, o, self.v.solid_of(x).p, PL.QUARTER @ np.array(o["rot"]))
+            self._change("Girar en la bandeja")
+        else:
+            self._change("Girar en la bandeja", turned=not o["turned"], x=o["x"] + (a - b) / 2, y=o["y"] + (b - a) / 2)
 
     # ---------------------------------------------------------------- lo que se ve
     def refresh(self) -> None:
@@ -908,11 +912,13 @@ class TrayPage(StagePage):
             if prims is None:
                 late = True
                 continue
-            at = (o["x"] + (y["size"][1] if o["turned"] else 0.0), o["y"])
-            items.append({"node": f"{o['id']}:{o['copy']}", "prims": prims, "at": at, "turned": o["turned"]})
+            r, at = PL.pose(o, y["size"])
+            items.append({"node": f"{o['id']}:{o['copy']}", "prims": prims, "rot": r, "at": at})
         st.fixed = {f"{o['id']}:{o['copy']}" for tr in d["trays"] for o in tr if o["locked"]}
         st.show_pieces(items, bed=(pr["x_mm"], pr["y_mm"]), lit=self.node)
         st.caption = "Preparando las piezas…" if late else "Propuesta: puedes mover cualquiera"
+        got = v.found_of(v.tray)
+        st.marks = [(str(n + 1), T.DANGER, np.array(c["at"][len(c["at"]) // 2:][:1])) for n, c in enumerate((got or {}).get("clash", ())[:9])]
         self._totals(resin)
         self._side(x, resin, word)
 
@@ -925,14 +931,26 @@ class TrayPage(StagePage):
             names = dict.fromkeys(J.piece(d, i)["name"] + (f": {why[(i, c)].lower()}" if (i, c) in why else "") for i, c in lost)
             out.append(U.Notice("bad", f"{len(lost)} sin sitio", "; ".join(names), (("Colocarlas", lambda: self._try(J.put_new, "Colocar en la bandeja")),)))
         if v.tray < len(d["trays"]) and d["trays"][v.tray]:
-            p = J.check(d, v.tray, v.printer())
-            if p["outside"]:
-                names = dict.fromkeys(J.piece(d, k[0])["name"] for k in p["outside"])
+            off, got = J.outside(d, v.tray, v.printer()), v.found_of(v.tray)
+            if off:
+                names = dict.fromkeys(J.piece(d, k[0])["name"] for k in off)
                 out.append(U.Notice("bad", "Se sale de la zona", ", ".join(names)))
-            if p["close"]:
-                a, b = p["close"][0]
-                out.append(U.Notice("warn", "Van demasiado juntas", f"{J.piece(d, a[0])['name']} y {J.piece(d, b[0])['name']}" + (f", y {len(p['close']) - 1} más" if len(p["close"]) > 1 else "")))
-            if not (lost or p["outside"] or p["close"]):
+            if got is None:
+                out.append(U.Notice("info", "Mirando si se tocan…"))
+            for n, c in enumerate((got or {}).get("clash", ())[:4]):
+                out.append(U.Notice("bad", "Dos piezas " + J.HOW[c["how"]], f"{J.names(d, [c['a'], c['b']])}: saldrían pegadas.",
+                                    (("Ir al sitio", lambda c=c: v.stage.go_to(c["at"][0])),), str(n + 1)))
+            if len((got or {}).get("clash", ())) > 4:
+                out.append(VK.note(f"Y {len(got['clash']) - 4} choques más.", "muted"))
+            for s in (got or {}).get("stuck", ()):
+                if not s["meant"]:
+                    more = (f"{J.names(d, s['who'][:1])}, dentro de {J.names(d, s['who'][1:])}. No hemos encontrado por dónde sacarla." if s["how"] == "inside" else
+                            f"{J.names(d, s['who'])}. No se tocan, pero no hemos encontrado por dónde sacarlas.")
+                    out.append(U.Notice("bad", "Quedaría encerrada" if s["how"] == "inside" else "Quedarían como una cadena", more, (("Es a propósito", lambda s=s: self._mean(s)),)))
+            if got and got["close"]:
+                c = got["close"][0]
+                out.append(U.Notice("warn", "Van muy juntas", f"{J.names(d, [c['a'], c['b']])}: {U.num(c['mm'])} mm" + (f", y {len(got['close']) - 1} más" if len(got["close"]) > 1 else "")))
+            if got is not None and not (lost or off or got["close"] or got["clash"] or got["stuck"]):
                 n = sum(len(t) for t in d["trays"])
                 out.append(U.Notice("ok", "Cabe" if n == 1 else f"Caben las {n}", f"En {len(d['trays'])} {word.lower()}s" if len(d["trays"]) > 1 else "No se toca ninguna" if n > 1 else ""))
         bad = J.blocked(d, v.tray, v.review_of) if v.tray < len(d["trays"]) else []
@@ -962,8 +980,9 @@ class TrayPage(StagePage):
         pr = v.printer()
         rows += [head(word.upper()), U.line("Zona", f"{U.num(pr['x_mm'])} × {U.num(pr['y_mm'])} × {U.num(pr['z_mm'])} mm"), U.line("Entre piezas (mm)", gap), *self._notices(resin, word)]
         on = v.tray < len(d["trays"]) and bool(d["trays"][v.tray]) and not v.run.busy("export")
-        on = on and not J.blocked(d, v.tray, v.review_of) and not J.check(d, v.tray, pr)["outside"]
-        tip = "" if on else "Antes hay que resolver los avisos en rojo"
+        got = v.found_of(v.tray) or {"clash": [], "stuck": []}                     # mientras se mira, quien manda es `view.gate`
+        why = J.stops(d, v.tray, pr, v.review_of, got) if on else []
+        on, tip = on and not why, "\n".join(why[:4])
         two = QWidget()
         two_l = QHBoxLayout(two)
         two_l.setContentsMargins(0, 0, 0, 0)
@@ -974,6 +993,10 @@ class TrayPage(StagePage):
             rows.append(VK.note(self.said, "muted"))
         rows.append(VK.note("PhootFlow prepara la bandeja. No enciende la impresora. Los soportes los pone, por ahora, tu programa.", "faint"))
         self.side.fill(*rows)
+
+    def _mean(self, s: dict) -> None:
+        self.v.doc["meant"].append(s["key"])
+        self.v.commit("Enganchadas a propósito")
 
     def _qty(self, n: int) -> None:
         J.set_qty(self.v.doc, self.v.piece(), n)

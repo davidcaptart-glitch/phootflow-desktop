@@ -21,35 +21,32 @@ from sculpt import mesh as M
 from sculpt.progress import tick
 
 from . import piece as P
+from . import plate as PL
 
 FORMATS = {".3mf": "3MF", ".stl": "STL"}
 SaveError = FE.ExportError
 
 
 def placed(pieces: list[dict], tray: dict) -> list[dict]:
-    """Las piezas de una bandeja de `plate.arrange`: [{"id", "name", "pos", "tri", "spots": [(x, y, girada)]}], cada una una sola vez."""
+    """Las piezas de una bandeja de `plate.arrange`: [{"id", "name", "pos", "tri", "spots": [(giro, traslado)]}], cada una una sola vez."""
     by, out = {x["id"]: x for x in pieces}, {}
     for o in tray["items"]:
         x = by[o["id"]]
         out.setdefault(o["id"], {"id": o["id"], "name": x.get("name") or str(o["id"]), "pos": P.drop(x["pos"]), "tri": x["tri"], "spots": []})
-        out[o["id"]]["spots"].append((o["x"], o["y"], bool(o.get("turned"))))
+        i = out[o["id"]]
+        i["spots"].append(PL.pose(o, i.setdefault("size", np.ptp(i["pos"], axis=0))))
     return list(out.values())
 
 
-def _turn(size, x: float, y: float, turned: bool) -> tuple[np.ndarray, np.ndarray]:
-    """(giro, traslado) de una copia. Girada, un cuarto de vuelta: su caja vuelve a empezar en (x, y)."""
-    if not turned:
-        return np.eye(3), np.array([x, y, 0.0])
-    return np.array([[0, -1.0, 0], [1, 0, 0], [0, 0, 1]]), np.array([x + size[1], y, 0.0])
+def _spots(i: dict) -> list:
+    return i.get("spots") or [(np.eye(3), np.zeros(3))]
 
 
 def meshes(items: list[dict]) -> list[tuple[np.ndarray, np.ndarray]]:
     """Una malla por copia, en su sitio de la cama."""
     out = []
     for i in items:
-        size = np.ptp(i["pos"], axis=0)
-        for s in i.get("spots") or [(0.0, 0.0, False)]:
-            r, d = _turn(size, *s)
+        for r, d in _spots(i):
             out.append((i["pos"] @ r.T + d, i["tri"]))
     return out
 
@@ -69,9 +66,7 @@ def _model(items: list[dict], title: str):
         yield "</triangles></mesh></object>"
     yield "</resources><build>"
     for k, i in enumerate(items, 1):
-        size = np.ptp(i["pos"], axis=0)
-        for s in i.get("spots") or [(0.0, 0.0, False)]:
-            r, d = _turn(size, *s)
+        for r, d in _spots(i):
             m = " ".join(f"{v:.9g}" for v in (*r.T.reshape(-1), *d))           # el 3MF multiplica por la izquierda: el giro va traspuesto
             yield f'<item objectid="{k}" transform="{m}"/>'
     yield "</build></model>"
@@ -136,6 +131,6 @@ def save(path: str, items: list[dict], title: str = "", overwrite: bool = False)
         if os.path.exists(part):
             os.remove(part)
     tick(1.0)
-    return {"path": path, "format": fmt, "objects": len(items), "copies": sum(len(i.get("spots") or [0]) for i in items), "tris": want["tris"], "volume": want["volume"],
+    return {"path": path, "format": fmt, "objects": len(items), "copies": sum(len(_spots(i)) for i in items), "tris": want["tris"], "volume": want["volume"],
             "size": (want["hi"] - want["lo"]).tolist(), "bytes": os.path.getsize(path),
             "notes": ["El STL no dice en qué unidades está: ábrelo en milímetros"] if fmt == "STL" else []}
