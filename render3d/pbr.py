@@ -19,7 +19,8 @@ import math
 import numpy as np
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QImage, QImageReader, QVector2D, QVector3D, QVector4D
-from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLTexture, QOpenGLVertexArrayObject
+from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat, QOpenGLTexture,
+                              QOpenGLVertexArrayObject)
 
 from render3d import edges as ED
 from render3d import envmap as EM
@@ -40,7 +41,8 @@ MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "
 GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
 GL_CULL_FACE, GL_FRONT, GL_BACK, GL_CW, GL_CCW = 0x0B44, 0x0404, 0x0405, 0x0900, 0x0901
 MAP_UNIT = {"base": 0, "orm": 1, "normal": 2, "occlusion": 3, "emissive": 4}
-SHADOW_UNIT, ENV_UNIT = 5, 6                   # la foto del entorno ocupa la 6 y la 7
+SHADOW_UNIT, ENV_UNIT, NEAR_UNIT = 5, 6, 8      # la foto del entorno ocupa la 6 y la 7
+MAX_NEAR = 64                     # piedras que ven lo que tienen alrededor (`SceneRenderer.look_around`)
 SELECT = "#EB0573"                # el magenta de la interfaz
 OPTS = {"env": "",                                    # vacío = el de la escena
         "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
@@ -121,6 +123,11 @@ const int NP = 64;
 uniform vec4 uGem[NP];           // caras de una piedra tallada: hacia fuera y su distancia
 uniform int uGemN;               // 0 = no lo es
 uniform float uGemD;             // lo que mide (mm)
+uniform sampler2D uNear;         // lo que se ve desde el centro de la piedra: seis caras de un cubo; a = a cuántos mm
+uniform vec4 uNearC;             // ese centro; w = 1 si se ha mirado
+uniform int uSeeGem;             // este metal está junto a la piedra de `uGem`: la refleja
+uniform vec4 uGemMat;            // de qué es: color e índice
+uniform vec4 uLook;              // w = 1: se está mirando desde ese punto
 uniform float uTexel;
 uniform float uAmb, uExp, uSel, uXray;
 uniform float uFill;
@@ -188,7 +195,30 @@ vec3 around(vec3 P, vec3 d, float r) {
     return mix(c, uFloor.rgb / (1.0 + dot(q, q)), smoothstep(0.05 + 0.5 * r, -0.12 - 0.5 * r, d.y));
 }
 // Piedra tallada: el rayo entra, rebota por dentro entre sus caras y sale; cada color se dobla un poco distinto.
+vec4 nearAt(vec3 v) {
+    vec3 a = abs(v); float c; vec2 st; vec2 cell;
+    if (a.x >= a.y && a.x >= a.z) { c = v.x > 0.0 ? 0.0 : 1.0; st = vec2(sign(v.x) * v.z, v.y) / a.x; }
+    else if (a.y >= a.z) { c = v.y > 0.0 ? 2.0 : 3.0; st = vec2(sign(v.y) * v.x, v.z) / a.y; }
+    else { c = v.z > 0.0 ? 4.0 : 5.0; st = vec2(-sign(v.z) * v.x, v.y) / a.z; }
+    int n = textureSize(uNear, 0).y / 2;
+    cell = vec2(mod(c, 3.0), floor(c / 3.0));
+    return texelFetch(uNear, ivec2(clamp((st * 0.5 + 0.5) * float(n), 0.0, float(n) - 1.0)) + ivec2(cell) * n, 0);
+}
+vec4 nearHit(vec3 P, vec3 d, float from) {                               // a pasos cada vez más largos, ¿se mete detrás de algo?
+    if (uNearC.w < 0.5) return vec4(0.0);
+    float t = from * uGemD;
+    for (int i = 0; i < 8; i++) {
+        vec3 q = P + d * t - uNearC.xyz;
+        vec4 s = nearAt(q);
+        float r = length(q);
+        if (s.a > 0.0 && r > s.a - 0.01 * uGemD && r < s.a + 0.6 * t + 0.02 * uGemD) return vec4(s.rgb, 1.0);
+        t *= 1.7;
+    }
+    return vec4(0.0);
+}
 vec3 outside(vec3 P, vec3 d) {
+    vec4 h = nearHit(P, d, 0.03);
+    if (h.a > 0.5) return min(h.rgb, vec3(12.0 / uExp));
     vec3 s = around(P, d, 0.0) + panels(P, d, 0.0);
     for (int i = 0; i < uCount; i++) {                                    // focos y bombillas: los destellos
         int type = int(uLPos[i].w + 0.5);
@@ -200,10 +230,10 @@ vec3 outside(vec3 P, vec3 d) {
     }
     return min(s, vec3(12.0 / uExp));
 }
-vec3 gem(vec3 P, vec3 V, vec3 N, vec3 color) {
+vec3 gem(vec3 P, vec3 V, vec3 N, vec3 color, float index) {
     vec3 got = vec3(0.0), tint = max(color, vec3(0.002));
     for (int ch = 0; ch < 3; ch++) {
-        float ior = uIor + float(ch - 1) * 0.022 * (uIor - 1.0), thr = 1.0, path = 0.0, sum = 0.0;
+        float ior = index + float(ch - 1) * 0.022 * (index - 1.0), thr = 1.0, path = 0.0, sum = 0.0;
         vec3 d = refract(-V, N, 1.0 / ior), p = P;
         for (int b = 0; b < 8; b++) {
             float best = 1e9; vec3 n = N;
@@ -228,6 +258,23 @@ vec3 gem(vec3 P, vec3 V, vec3 N, vec3 color) {
         got[ch] = sum;
     }
     return got;
+}
+// Lo que refleja un metal junto a la piedra: la piedra, tallada de verdad; w = si la ve.
+vec4 beside(vec3 P, vec3 d) {
+    float a = 1e-3 * uGemD, z = 1e9; vec3 n = vec3(0.0); bool ok = false, out_ = false;
+    for (int k = 0; k < uGemN; k++) {
+        float dn = dot(uGem[k].xyz, d), gap = uGem[k].w - dot(uGem[k].xyz, P);
+        if (abs(dn) < 1e-6) { if (gap < 0.0) out_ = true; continue; }
+        float t = gap / dn;
+        if (dn < 0.0) { if (t > a) { a = t; n = uGem[k].xyz; ok = true; } }
+        else z = min(z, t);
+    }
+    if (ok && !out_ && a < z) {
+        vec3 p = P + d * a;
+        float f0 = pow((uGemMat.w - 1.0) / (uGemMat.w + 1.0), 2.0), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(-d, n), 0.0), 5.0);
+        return vec4(gem(p, -d, n, uGemMat.rgb, uGemMat.w) * (1.0 - F) + outside(p, reflect(d, n)) * F, 1.0);
+    }
+    return vec4(0.0);
 }
 vec2 onTex(vec2 p) { return vec2(dot(uTexM.xy, p), dot(uTexM.zw, p)); }
 void main() {
@@ -325,6 +372,12 @@ void main() {
     vec3 R = reflect(-V, N);
     vec3 seen = around(vPos, R, rough) * mix(1.0, sky, rough);
     if (clearly(rough) > 0.0) seen += panels(vPos, R, rough) * clearly(rough) * smoothstep(0.0, 0.12, nv);
+    if (uSeeGem == 1 && metal > 0.5) {
+        float k = clearly(rough) * (1.0 - smoothstep(1.2, 2.0, distance(vPos, uNearC.xyz) / uGemD));
+        vec3 q = vPos - uNearC.xyz;                    // tapado desde la piedra (la pared del chatón, otra garra): tampoco la ve
+        k *= 1.0 - smoothstep(0.03, 0.08, (length(q) - nearAt(q).a) / uGemD);
+        if (k > 0.0) { vec4 h = beside(vPos + Ng * 0.002 * uGemD, R); seen = mix(seen, min(h.rgb, vec3(6.0 / uExp)), k * h.a); }
+    }
     vec3 shine = ssum + envBRDF(F0, rough, nv) * seen * occ, col = diff * (dsum + envD(N) * occ * sky) + shine + emis;
     if (coat > 0.0) {
         float Fc = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * coat;
@@ -333,7 +386,7 @@ void main() {
     float alpha = base.a;
     if (trans > 0.0) {                                                       // cristal: se ve lo de detrás y el reflejo
         float F = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
-        if (uGemN > 0) col += gem(vPos, V, N, base.rgb) * (1.0 - F) * trans;     // ya lleva lo de detrás
+        if (uGemN > 0) col += gem(vPos, V, N, base.rgb, uIor) * (1.0 - F) * trans;     // ya lleva lo de detrás
         else {                                                               // el brillo tapa lo que haga falta para verse entero
             vec3 b = min(shine * uExp, vec3(1.0));
             float tint = 0.6 * (1.0 - min(base.r, min(base.g, base.b)));
@@ -342,6 +395,7 @@ void main() {
             alpha *= mix(1.0, A, trans);
         }
     }
+    if (uLook.w > 0.5) { frag = vec4(col, distance(vPos, uLook.xyz)); return; }
     col = shown(col * uExp);
     if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
     frag = vec4(col, alpha * uXray);
@@ -449,6 +503,21 @@ def grid_step(mm_per_px: float, px: float = 14.0) -> float:
     return 10.0 ** math.ceil(math.log10(max(mm_per_px * px, 1e-6)))
 
 
+class _Look:
+    """Una de las seis caras de lo que se ve desde un punto, en el orden que lee `nearAt`."""
+    ortho = False
+    FACES = (((1, 0, 0), (0, 1, 0)), ((-1, 0, 0), (0, 1, 0)), ((0, 1, 0), (0, 0, 1)), ((0, -1, 0), (0, 0, 1)), ((0, 0, 1), (0, 1, 0)), ((0, 0, -1), (0, 1, 0)))
+
+    def __init__(self, at, face: int, near: float, far: float):
+        self.at, (self.to, self.up), self.near, self.far = np.asarray(at, float), self.FACES[face], near, far
+
+    def eye(self):
+        return self.at
+
+    def matrices(self, aspect: float):
+        return perspective(90.0, aspect, self.near, self.far), look_at(self.at, self.at + np.array(self.to, float), self.up)
+
+
 class SceneRenderer:
     SHADOW = 2048
 
@@ -468,6 +537,8 @@ class SceneRenderer:
         self.sample = None
         self.sprog, self.strokes, self.tprog = None, None, None         # `render3d.strokes`: el programa se hace la primera vez
         self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
+        self.around: dict = {}                        # (objeto, primitiva) → lo que ve esa piedra (`look_around`)
+        self.main_gem = None                          # la que reflejan los metales de su alrededor
 
     # --- recursos
     def init(self, ctx) -> bool:
@@ -552,6 +623,7 @@ class SceneRenderer:
     def release(self) -> None:
         """Suelta todo lo de la GPU (contexto activo)."""
         self.set_scene(None)
+        self.around, self.main_gem = {}, None
         for it in self._sel_items:
             RG.destroy(it["gl"])
         self._sel_items = []
@@ -616,11 +688,85 @@ class SceneRenderer:
         near = max(dist - r, (dist + r) * 0.02)
         return perspective(fov, 1.0, near, dist + r) @ look_at(eye, tgt, up), 0.0006
 
+    # --- lo que rodea a una piedra
+    def look_around(self, on: bool = True) -> int:
+        """Pinta lo que se ve desde el centro de cada piedra tallada, para que refracte el metal que la sujeta y ese metal la refleje. Se hace una vez, para una
+        imagen acabada (`render3d.still`): si algo se mueve, hay que repetirlo. Apagado, todo sale como siempre. Devuelve cuántas piedras miran.
+
+        Cada una ve los objetos opacos, no las demás piedras ni el fondo elegido (ese ya se refleja). El metal solo refleja la piedra si hay una que
+        manda: con muchas iguales, un pavé, no se sabría cuál toca a cada punto."""
+        self.around, self.main_gem = {}, None
+        if not on or self.sc is None or self.opts["mode"] != "shaded" or self.opts["xray"]:
+            return 0
+        f, o = self.f, {**self.opts, "exposure": 0.0, "tone": "linear", "edges": False}
+        todo, cast, lights, slots = self._ready(None)
+        gems = []
+        for nid, m, it, mat in cast:
+            if it["gem"] is not None and mat["transmission"] > 0:
+                c = it["corners"] @ m[:3, :3].T + m[:3, 3]
+                gems.append((float(np.ptp(c, axis=0).max()), (c.min(axis=0) + c.max(axis=0)) / 2, nid, m, it, mat))
+        solid = [t for t in cast if t[3]["transmission"] == 0 and t[3]["opacity"] >= 1 and t[3]["alpha"] != "blend"]
+        if not gems or not solid:
+            return 0
+        gems = sorted(gems, key=lambda g: -g[0])[:MAX_NEAR]
+        side, e = 256 if len(gems) <= 4 else 128 if len(gems) <= 16 else 64, self._env(o)
+        lo, hi = self._box(solid)
+        for size, c, nid, m, it, mat in gems:
+            far = float(np.linalg.norm(np.maximum(np.abs(lo - c), np.abs(hi - c)))) * 1.01 + size
+            fmt = QOpenGLFramebufferObjectFormat()
+            fmt.setInternalTextureFormat(EM.RGBA16F)
+            fmt.setAttachment(QOpenGLFramebufferObject.CombinedDepthStencil)
+            fbo = QOpenGLFramebufferObject(side * 3, side * 2, fmt)
+            if not fbo.isValid():                              # sin memoria: esa piedra se queda como siempre
+                continue
+            fbo.bind()
+            for cap in (GL_SCISSOR_TEST, GL_CULL_FACE, RG.GL_BLEND):
+                f.glDisable(cap)
+            f.glEnable(RG.GL_DEPTH_TEST)
+            f.glDepthMask(True)
+            f.glDepthFunc(0x0201)
+            f.glViewport(0, 0, side * 3, side * 2)
+            f.glClearColor(0, 0, 0, 0)
+            f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
+            self.prog.bind()
+            self.prog.setUniformValue("uLook", QVector4D(*map(float, c), 1.0))
+            for k in range(6):
+                cam = _Look(c, k, 0.01 * size, far)
+                proj, view = cam.matrices(1.0)
+                f.glViewport(k % 3 * side, k // 3 * side, side, side)
+                self._draw_solid(cam, view, proj @ view, "shaded", o, e, "#000000", solid, lights, slots)
+            self.prog.bind()
+            self.prog.setUniformValue("uLook", QVector4D())
+            self.prog.release()
+            fbo.release()
+            self.around[(nid, id(it["prim"]))] = (fbo, c, size, m, it, mat)
+        first = next(iter(self.around), None)
+        if first and (len(gems) == 1 or gems[0][0] > 1.5 * gems[1][0]):
+            self.main_gem = first
+        return len(self.around)
+
+    def _beside(self, nid: str, it: dict, mat: dict) -> None:
+        """Lo que rodea a la piedra que se va a pintar o, si es un metal, a la que tiene cerca."""
+        p, key = self.prog, (nid, id(it["prim"]))
+        see = self.opts["mode"] == "shaded" and key not in self.around and self.main_gem is not None and mat["metallic"] > 0.5 and mat["transmission"] == 0
+        got = self.around.get(self.main_gem if see else key) if self.opts["mode"] == "shaded" else None
+        p.setUniformValue1i("uSeeGem", 1 if see else 0)
+        if got is None:
+            p.setUniformValue("uNearC", QVector4D())
+            return
+        fbo, c, _size, m, gem, stone = got
+        p.setUniformValue("uNearC", QVector4D(*map(float, c), 1.0))
+        self.f.glActiveTexture(RG.GL_TEXTURE0 + NEAR_UNIT)
+        self.f.glBindTexture(RG.GL_TEXTURE_2D, fbo.texture())
+        if see:
+            self._facets(gem, m, stone)
+            k = _lin3(stone["color"])
+            p.setUniformValue("uGemMat", QVector4D(k.x(), k.y(), k.z(), float(stone["ior"])))
+
     # --- dibujo
-    def draw(self, panes: list, w: int, h: int, target_fbo: int, sample: dict | None = None) -> None:
-        """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo.
-        `sample` = una muestra de `render3d.still`: {"lights": (u, v) de cada luz, "sky": dirección, "ground"}."""
-        f, o = self.f, self.opts
+    def _ready(self, sample: dict | None) -> tuple[list, list, list, list]:
+        """(lo que se pinta, lo que da sombra, luces, sombras ya hechas)."""
+        o = self.opts
         e = self._env(o)
         todo, slots, lights = [], [], []             # slots = [(luz, matriz, margen)]
         if self.sc is not None:
@@ -644,6 +790,13 @@ class SceneRenderer:
         self.sample = sample if cast else None
         if slots:
             self._draw_shadow(cast, slots)
+        return todo, cast, lights, slots
+
+    def draw(self, panes: list, w: int, h: int, target_fbo: int, sample: dict | None = None) -> None:
+        """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo.
+        `sample` = una muestra de `render3d.still`: {"lights": (u, v) de cada luz, "sky": dirección, "ground"}."""
+        f, o = self.f, self.opts
+        todo, _cast, lights, slots = self._ready(sample)
         f.glBindFramebuffer(RG.GL_FRAMEBUFFER, target_fbo)
         f.glEnable(RG.GL_MULTISAMPLE)
         for cap in (GL_SCISSOR_TEST, GL_CULL_FACE, 0x0B90):          # 0x0B90 = plantilla: lo que deja QPainter
@@ -809,7 +962,7 @@ class SceneRenderer:
                 p.setUniformValue(f"uLRY[{i}]", QVector3D(*map(float, y * 2 / li["size"][1])))
             p.setUniformValue(f"uLPar[{i}]", QVector4D(float(li["range"]), math.cos(math.radians(li["inner"])),
                                                        math.cos(math.radians(li["outer"])), rad))
-        for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT)):
+        for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT), ("uNear", NEAR_UNIT)):
             p.setUniformValue1i(k, unit)
         f.glActiveTexture(RG.GL_TEXTURE0 + SHADOW_UNIT)
         f.glBindTexture(RG.GL_TEXTURE_2D, self.shadow_fbo.texture() if slots else 0)
@@ -830,6 +983,7 @@ class SceneRenderer:
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
                 self._matrices(m)
                 self._facets(it, m, mat)
+                self._beside(nid, it, mat)
                 it["vao"].bind()
                 f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
                 if glass:                             # primero su cara de atrás y luego la de delante

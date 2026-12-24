@@ -2,8 +2,8 @@
 
 Cada muestra mueve un poco el píxel (bordes limpios), el punto del objetivo (desenfoque de verdad), el de cada luz (sombras
 suaves) y mira la luz del entorno desde otro sitio (los rincones y lo que apoya en el suelo se oscurecen). Lo que no hace:
-reflejos de unos objetos en otros, refracción (salvo en las piedras talladas, `pbr.gem_planes`) ni luz rebotada; eso es la
-calidad «Final» (D-186).
+reflejos de unos objetos en otros, refracción ni luz rebotada; eso es la calidad «Final» (D-186). Salvo en las piedras talladas
+(`pbr.gem_planes`): refractan, ven el metal que las sujeta y ese metal las refleja (`SceneRenderer.look_around`).
 
     s = Still(renderer, sc, shot, samples)      # con el contexto activo, como todo lo demás
     while s.step(): …                           # una muestra; se puede dejar en cualquier momento
@@ -156,6 +156,7 @@ class Still:
         self.r.hidden = self.hidden
         self.r.set_scene(sc)
         self.sc = sc
+        self.r.look_around()                                   # cada piedra tallada ve el metal que la sujeta, y ese metal a ella
         self.pattern = pattern(self.n, len(self.r._lights(self.r._env(self.r.opts))))
 
     def _clear(self) -> None:
@@ -257,6 +258,7 @@ class Still:
     def release(self) -> None:
         self.one = self.sum = None
         self.vao.destroy()
+        self.r.look_around(False)
         self.r.sample = None
 
 

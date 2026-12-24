@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import numpy as np
+from PySide6.QtGui import QImage
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
@@ -18,6 +19,7 @@ from render3d import scene as SC  # noqa: E402
 from render3d import scene_doc as SD  # noqa: E402
 from render3d import shots as SH  # noqa: E402
 from render3d import still as ST  # noqa: E402
+from tests.test_render3d_lights import cut_stone  # noqa: E402
 from tests.test_render3d_viewer import at, one, solid  # noqa: E402
 
 
@@ -91,7 +93,7 @@ class Imagen(unittest.TestCase):
             np.testing.assert_allclose(a[:3], [int(col[i:i + 2], 16) for i in (1, 3, 5)], atol=3, err_msg=col)
 
     def test_the_same_colour_with_or_without_a_texture(self):
-        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtGui import QColor
         from render3d.link import _png
         t = QImage(8, 8, QImage.Format_RGB888)
         t.fill(QColor("#27406B"))
@@ -220,6 +222,54 @@ class Imagen(unittest.TestCase):
             OFF.gl.done()
         after = OFF.render(sc)                                                     # el pintor queda como estaba
         self.assertFalse(after.isNull())
+
+
+@unittest.skipUnless(OFF.ok, "sin OpenGL")
+class PiedraYMetal(unittest.TestCase):
+    """La piedra tallada ve el metal de alrededor y ese metal la ve a ella; sin piedra, nada cambia."""
+    def scene(self, stone=True, wall=False):
+        sc = SC.new_scene()
+        red = SC.add_material(sc, SC.material(color="#FF2000", metallic=1.0, roughness=0.1))
+        r = 60
+        SC.add_object(sc, SC.prim([[-r, -r, 0], [r, -r, 0], [r, r, 0], [-r, r, 0]], [[0, 1, 2], [0, 2, 3]], mat=red), "Chapa", matrix=at(0, 0, -25))
+        if wall:                                                  # una pared negra entre las dos
+            SC.add_object(sc, SC.prim([[-r, -r, 0], [r, -r, 0], [r, r, 0], [-r, r, 0]], [[0, 1, 2], [0, 2, 3]],
+                                      mat=SC.add_material(sc, SC.material(color="#000000", roughness=1.0))), "Pared", matrix=at(0, 0, -22))
+        if stone:
+            p = cut_stone()
+            k = 30 / np.ptp(p["pos"], axis=0).max()
+            p = SC.prim(p["pos"] * k, p["tri"], p["nrm"], None, SC.add_material(sc, SC.material(color="#FFFFFF", roughness=0.0, transmission=1.0, ior=2.417)))
+            SC.add_object(sc, p, "Piedra")
+        return sc
+
+    def paint(self, sc, look=True):
+        real = pbr.SceneRenderer.look_around
+        try:
+            if not look:
+                pbr.SceneRenderer.look_around = lambda self, on=True: 0
+            im = ST.render(OFF, sc, shot(sc, half=40), 24).convertToFormat(QImage.Format_RGB888)
+        finally:
+            pbr.SceneRenderer.look_around = real
+        return np.frombuffer(im.constBits(), np.uint8).reshape(im.height(), im.bytesPerLine())[:, :600].reshape(200, 200, 3).astype(int)
+
+    def test_the_stone_takes_the_colour_of_its_metal(self):
+        sc = self.scene()
+        a, b = self.paint(sc, False)[85:115, 85:115], self.paint(sc)[85:115, 85:115]
+        red = lambda x: float((x[..., 0] - x[..., 2]).mean())  # noqa: E731
+        self.assertGreater(red(b), red(a) + 15)
+
+    def test_the_metal_shows_the_stone_unless_hidden(self):
+        moved = lambda sc: np.abs(self.paint(sc) - self.paint(sc, False)).max(axis=2)[:45].max()  # noqa: E731
+        self.assertGreater(np.abs(self.paint(self.scene()) - self.paint(self.scene(), False)).max(), 20)
+        self.assertLessEqual(moved(self.scene(wall=True)), 1)
+
+    def test_without_a_stone_nothing_changes(self):
+        sc = self.scene(stone=False)
+        np.testing.assert_array_equal(self.paint(sc), self.paint(sc, False))
+
+    def test_it_lets_go(self):
+        self.paint(self.scene())
+        self.assertEqual((OFF.r.around, OFF.r.main_gem), ({}, None))
 
 
 if __name__ == "__main__":
