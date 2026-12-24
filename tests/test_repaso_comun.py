@@ -167,6 +167,70 @@ class CommonTest(unittest.TestCase):
             m.update_steps()
         self.assertNotIn("Seguir", m.b_rev.text())
 
+    def test_counts_once_while_photos_arrive(self):
+        """Con 10.000 fotos la ventana se quedaba parada minutos al analizar: cada foto que llegaba volvía a contar
+        todas. Ahora, mientras llegan seguidas, se cuenta una vez cada poco y al final sale bien."""
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        m = self.sh.events
+        old = m.photos
+        m.photos = [NS(thumb=b"x", error="", reviewed=False, keep=i % 3 != 0, fav=False, warn="", name=f"F{i}",
+                       path=f"F{i}.jpg") for i in range(300)]
+        calls = []
+        real = m.refresh_counts
+        try:
+            with mock.patch.object(m, "refresh_counts", lambda: (calls.append(1), real())):
+                m._counts_timer = None
+                for i in range(300):
+                    m.on_photo(i)
+                self.assertEqual(calls, [])                # ninguna cuenta mientras llegan seguidas
+                t = time.time()
+                while not calls and time.time() - t < 3:
+                    self.qa.processEvents()
+                    time.sleep(0.01)
+            self.assertEqual(len(calls), 1)
+            self.assertIn("200", m.seg_btn["keep"].text())
+        finally:
+            m.photos = old
+            m.refresh_counts()
+
+    def test_review_burst_saves_once(self):
+        """Con 10.000 fotos cada decisión de la revisión tardaba casi un segundo en guardarse todo: decidir seguido
+        guarda una vez cuando se para (y al cerrar, siempre)."""
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        import app as A
+        import review
+        m = self.sh.events
+        old = m.photos
+        m.photos = [NS(thumb=b"x", error="", reviewed=False, keep=True, fav=False, warn="", name=f"F{i}",
+                       path=f"F{i}.jpg") for i in range(5)]
+        saved = []
+
+        class Fake:
+            def __init__(self, *a, on_change=None, **k):
+                self.on_change, self.action = on_change, ""
+
+            def exec(self):
+                for _ in range(5):
+                    self.on_change()
+                return 0
+        try:
+            with mock.patch.object(review, "ReviewDialog", Fake), \
+                    mock.patch.object(review, "pending_studio_paths", lambda *a: {}), \
+                    mock.patch.object(A.E, "save_review", lambda *a, **k: saved.append(1)), \
+                    mock.patch.object(m, "on_select", lambda *a: None):
+                m.autosave = True
+                m.open_review(0)
+                t = time.time()
+                while time.time() - t < 0.8:
+                    self.qa.processEvents()
+                    time.sleep(0.01)
+            self.assertEqual(len(saved), 1)
+        finally:
+            m.photos = old
+            m.refresh_counts()
+
     def test_preview_missing_says_it_in_words(self):
         """Con la carpeta de la sesión desconectada, la vista previa lo dice con una frase (antes, una traza)."""
         import numpy as np

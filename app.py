@@ -2153,6 +2153,9 @@ class Main(QMainWindow):
         self.people_bar.rebuild()
 
     def refresh_counts(self):
+        t = getattr(self, "_counts_timer", None)
+        if t is not None:
+            t.stop()                                     # esta cuenta ya vale por la que estaba en espera
         done = [p for p in self.photos if p.thumb or p.error]
         keep = sum(p.keep for p in done)
         warn = sum(1 for p in done if p.warn)
@@ -2800,7 +2803,7 @@ class Main(QMainWindow):
                                   lambda ph: os.path.normcase(ph.path) in overrides, start,
                                   bw_style=self.bw_style_cb.currentText(), bw_on=self.c_bw.isChecked(),
                                   look=self.look_cb.currentText(), before_fn=render_before,
-                                  tile_fn=self.zone_tile, on_change=self.save_review, prop=prop)
+                                  tile_fn=self.zone_tile, on_change=self.save_review_soon, prop=prop)
         dlg.exec()
         self.save_review(force=True)  # cerrar la revisión siempre deja guardado lo hecho
         self.refresh_counts()
@@ -2866,7 +2869,21 @@ class Main(QMainWindow):
         self.grid.viewport().update()
         if self.grid.currentRow() < 0 and self.photos[i].thumb:
             self.grid.setCurrentRow(i)
-        self.refresh_counts()
+        self.refresh_counts_soon()
+
+    COUNTS_SOON_MS = 250
+
+    def refresh_counts_soon(self):
+        """Contar recorre todas las fotos: con 10.000, hacerlo por cada foto analizada dejaba la ventana parada
+        minutos. Mientras llegan seguidas, una cuenta cada `COUNTS_SOON_MS`."""
+        t = getattr(self, "_counts_timer", None)
+        if t is None:
+            t = self._counts_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(self.COUNTS_SOON_MS)
+            t.timeout.connect(self.refresh_counts)
+        if not t.isActive():
+            t.start()
 
     def show_progress(self):
         if self.prog_panel is not None:

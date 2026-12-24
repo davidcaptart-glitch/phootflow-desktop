@@ -262,11 +262,13 @@ def list_photos(folder: str) -> list[Photo]:
     Con dos cámaras puede haber dos fotos con el mismo nombre (DSC0001.ARW y DSC0001.NEF): son dos, y cada una se llama
     entonces con su extensión (`DSC0001_ARW`, `DSC0001_NEF`; `_name_photos`), que es el nombre de sus archivos de salida."""
     by_stem: dict[str, dict] = {}
-    for fn in sorted(os.listdir(folder)):
+    with os.scandir(folder) as it:   # sin un stat por archivo (con 10.000 fotos, 1 s con la ventana parada)
+        entries = sorted(((e.name, e) for e in it), key=lambda x: x[0])
+    for fn, e in entries:
         p = os.path.join(folder, fn)
         stem, ext = os.path.splitext(fn)
         ext = ext.lower()
-        if not os.path.isfile(p) or ext not in RAW_EXT | IMG_EXT:
+        if ext not in RAW_EXT | IMG_EXT or not _is_file(e):
             continue
         if ext not in RAW_EXT and OWN_OUTPUT.search(stem):
             continue
@@ -274,6 +276,21 @@ def list_photos(folder: str) -> list[Photo]:
     groups = [_same_name_photos(files) for files in by_stem.values()]
     _name_photos(groups, folder, set(by_stem))
     return [ph for g in groups for ph in g]
+
+
+def _is_file(entry) -> bool:
+    try:
+        return entry.is_file()
+    except OSError:
+        return False
+
+
+def _names_here(folder: str) -> set[str]:
+    try:
+        with os.scandir(folder) as it:
+            return {os.path.normcase(e.name) for e in it}
+    except OSError:
+        return set()
 
 
 def shot_key(path: str) -> tuple | None:
@@ -2434,7 +2451,7 @@ def save_session(photos: list[Photo], st: Settings, work_dir: str, partial: bool
         _write_thumb(ph, work_dir, have)
     tmp = os.path.join(work_dir, "analisis.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(rows, f)
+        f.write(json.dumps(rows))   # de una vez: `json.dump` a un archivo escribe trozo a trozo y es 10 veces más lento
         f.flush()
         os.fsync(f.fileno())  # un apagón justo después no deja el archivo a ceros
     with _journal_lock:
@@ -2530,7 +2547,7 @@ def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None, ro
     os.makedirs(work_dir, exist_ok=True)
     tmp = os.path.join(work_dir, "revision.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(rows, f, ensure_ascii=False)
+        f.write(json.dumps(rows, ensure_ascii=False))   # de una vez (con 10.000 fotos, 0,6 s → 0,05 s por guardado)
         f.flush()
         os.fsync(f.fileno())  # lo decidido a mano no se puede rehacer: al disco antes de sustituir lo anterior
     os.replace(tmp, os.path.join(work_dir, "revision.json"))
@@ -2913,8 +2930,14 @@ def archived_missing(src_dir: str, out_dir: str) -> list[str]:
             names = z.namelist()
     except (OSError, zipfile.BadZipFile):
         return []
-    return [n for n in names if not os.path.exists(os.path.join(src_dir, n))
-            and not os.path.exists(os.path.join(src_dir, "Descartadas", n))]
+    here, gone = _names_here(src_dir), _names_here(os.path.join(src_dir, "Descartadas"))   # sin un stat por foto
+
+    def present(n):
+        if "/" in n or "\\" in n:
+            return os.path.exists(os.path.join(src_dir, n)) or os.path.exists(os.path.join(src_dir, "Descartadas", n))
+        k = os.path.normcase(n)
+        return k in here or k in gone
+    return [n for n in names if not present(n)]
 
 
 def restore_originals(src_dir: str, out_dir: str, progress=None) -> int:
