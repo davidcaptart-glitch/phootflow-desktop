@@ -183,6 +183,20 @@ class ShareUiTest(unittest.TestCase):
             self.assertEqual(PPF.defaults(self.cfg)["review"], "clean" if scope == "always" else "medium")
             text = next(t for t in reversed(said) if "Sale:" in t)
             self.assertEqual("sin marca" in text, bool(scope))
+            self.assertEqual(self._flat(self._last_upload()), bool(scope))   # lo que sube, píxel a píxel
+
+    def _last_upload(self):
+        import io
+        from PIL import Image
+        f = [f for f in self.drive.files.values() if not f.get("folder")][-1]
+        return Image.open(io.BytesIO(f["data"])).convert("RGB")
+
+    @staticmethod
+    def _flat(im):
+        """La foto de prueba es de un solo color: sin marca, la copia sigue lisa (solo el ruido del JPEG)."""
+        import numpy as np
+        a = np.asarray(im, np.int16)
+        return int(np.abs(a - a.reshape(-1, 3).mean(0)).max()) <= 6
 
     def test_action_and_menu(self):
         import actions.registry as R
