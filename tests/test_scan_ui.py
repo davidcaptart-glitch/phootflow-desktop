@@ -151,7 +151,8 @@ class Objects(Base):
                 time.sleep(0.005)
         self.how = slow
         self.w.make()
-        for _ in range(40):
+        t = time.time()
+        while self.w.bar.value() != 400 and time.time() - t < 20:                            # con el PC cargado, el trabajo tarda en empezar
             APP.processEvents()
             time.sleep(0.005)
         self.assertEqual((self.w.bar.value(), self.w.doing.text()), (400, "Emparejando las fotos"))
