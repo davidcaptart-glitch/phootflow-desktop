@@ -18,6 +18,9 @@ app = QApplication.instance() or QApplication([])
 
 from signage import catalog as SC  # noqa: E402
 from signage import client as CL  # noqa: E402
+from signage import measuring as ME  # noqa: E402
+from signage import measure_page as MS  # noqa: E402
+from signage import survey as SV  # noqa: E402
 from signage import model as SM  # noqa: E402
 from signage import placing as PL  # noqa: E402
 from signage import sheet as SH  # noqa: E402
@@ -323,6 +326,84 @@ class Cliente(Base):
         from collab import proposal_render as PR
         st = {"sheets": {"left": {"elements": [{"type": "image", "path": "x.jpg"}]}}}
         self.assertEqual(PR.photos_in({"module": "signage"}, st), ["x.jpg"])
+
+
+class Medir(Base):
+    def fill(self, p, k=1.0, main_only=False):
+        for key, r in list(p.rows.items()):
+            if r.r["main"] or not main_only:
+                r.edit.setText(MS.shown(round(r.r["mm"] * k, 1)))
+                r.done()
+
+    def test_las_cinco_de_la_lamina_y_lo_que_no_cuadra(self):
+        p = self.go("measure")
+        self.assertEqual(self.v.frame.current(), "vehicle")
+        self.assertEqual([(r["name"], round(r["mm"])) for r in p.rs if r["main"]],
+                         [("Largo total", 5000), ("Alto", 1950), ("Entre ruedas", 3100), ("De la puerta al final", 3350), ("Ancho de la puerta", 1000)])
+        for key, t in (("len", "4 963"), ("height", "1.971"), ("wheels", "3098"), ("door_end", "3331")):
+            p.rows[key].edit.setText(t)
+            p.rows[key].done()
+        self.assertIn("4 de 5 medidas", p.sub.text())
+        self.assertEqual(p.warned[0].title, "El alto y el largo no cuadran con el modelo")
+        self.assertEqual(self.doc["measurements"]["left"]["mm"]["height"], 1971)
+        p.rows["door"].edit.setText("ancha")
+        p.rows["door"].done()
+        self.assertNotIn("door", self.doc["measurements"]["left"]["mm"])
+
+    def test_estira_la_plantilla_y_el_rotulo_se_queda_pero_no_da_nada_por_bueno(self):
+        p = self.go("measure")
+        said = []
+        self.v._warn = said.append
+        self.fill(p, 1.01, main_only=True)
+        self.assertFalse(p.use())
+        self.assertIn("quién", said[0])                                     # sin quién, no
+        p.by.setText("Ana")
+        p._signed()
+        before = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], "left")
+        u = lambda d: d["signage"]["origin"][0] + PL.movable(d)[-1]["x"]  # noqa: E731 — dónde está en el vehículo
+        self.assertTrue(p.use(), said)
+        v = self.v._project_vehicle()
+        self.assertEqual(v["origin"], "measured")
+        out = [q[0] for q in v["faces"]["left"]["outline_mm"]]
+        self.assertAlmostEqual(max(out) - min(out), 5050, delta=2)
+        after = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], "left")
+        self.assertAlmostEqual(u(before), u(after), delta=0.1)
+        self.assertFalse(SV.ready(v, "left"))
+        self.assertFalse(SC.production_ready(SC.face_precision(v, "left")))
+        self.assertIn("largo", " ".join(ME.far(p.rs, p.n["mm"])))
+
+    def test_con_todas_y_firmadas_se_puede_fabricar(self):
+        p = self.go("measure")
+        p.by.setText("Ana")
+        asked = []
+        self.v._confirm = lambda t: asked.append(t) or True
+        self.fill(p)
+        self.assertTrue(p.use())
+        self.assertEqual(asked, [])                                         # sin lo que acepta el taller no hay nada que firmar
+        p.show_more(True)
+        p.tol.setText("5")
+        p._set_tol()
+        self.assertTrue(p.use())
+        self.assertIn("¿Confirmas que las has tomado", asked[0])
+        v = self.v._project_vehicle()
+        self.assertTrue(SV.complete(v, "left"), SV.todo(v, "left"))
+        self.assertTrue(SC.production_ready(SC.face_precision(v, "left")))
+        self.assertFalse(SC.production_ready(SC.face_precision(v, "right")))
+        self.assertFalse(SH.is_stale(SH.load_face(self.cfg, self.pid, self.doc["active_variant"], "left"), v))
+        p.rows["len"].edit.setText("5100")                                  # una medida cambia: lo firmado ya no vale
+        p.rows["len"].done()
+        self.v._confirm = lambda t: False
+        self.assertTrue(p.use())
+        self.assertFalse(SV.complete(self.v._project_vehicle(), "left"))
+
+    def test_la_hoja_para_medir(self):
+        p = self.go("measure")
+        out = p.print_sheet(os.path.join(self.dir, "medir"))
+        with open(out, "rb") as f:
+            self.assertEqual(f.read(5), b"%PDF-")
+        self.assertEqual(MS.number("4 963"), 4963)
+        self.assertEqual(MS.number("4963,5 mm"), 4963.5)
+        self.assertIsNone(MS.number("-3"))
 
 
 class Plato(unittest.TestCase):

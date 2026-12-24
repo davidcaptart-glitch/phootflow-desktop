@@ -216,16 +216,34 @@ class Cars(QObject):
 class Group(QStackedWidget):
     """Varias páginas dentro de una misma sección de la navegación, con sus pestañas arriba de cada una."""
 
-    def __init__(self, tabs: list[tuple[str, str]]):
+    def __init__(self, tabs: list[tuple[str, str]], go=None):
         super().__init__()
+        self.go = go
         self.tabs = tabs
         self.of: dict[str, WorkPage] = {}
 
     def add(self, key: str, page: "WorkPage") -> "WorkPage":
         self.of[key] = page
         self.addWidget(page)
-        page.set_tabs(self.tabs, key)
+        add_tabs(page, self.tabs, key, self.go)
         return page
+
+
+def add_tabs(page, tabs, mine: str, go) -> None:
+    bar = QFrame()
+    bar.setObjectName("segBar")
+    h = QHBoxLayout(bar)
+    h.setContentsMargins(2, 2, 2, 2)
+    h.setSpacing(2)
+    for key, label in tabs:
+        b = QPushButton(label)
+        b.setObjectName("seg")
+        b.setCheckable(True)
+        b.setChecked(key == mine)
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda _=False, k=key, b=b, on=key == mine: (b.setChecked(on), go(k)))
+        h.addWidget(b)
+    page.head_row.insertWidget(1, bar, 0, Qt.AlignTop)
 
 
 class WorkPage(VK.Page):
@@ -257,22 +275,6 @@ class WorkPage(VK.Page):
         self.lay.setStretch(self.lay.count() - 1, 0)
         self.lay.setStretchFactor(self._cards, 1)
         self._go = "project"
-
-    def set_tabs(self, tabs, mine: str) -> None:
-        bar = QFrame()
-        bar.setObjectName("segBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(2, 2, 2, 2)
-        h.setSpacing(2)
-        for key, label in tabs:
-            b = QPushButton(label)
-            b.setObjectName("seg")
-            b.setCheckable(True)
-            b.setChecked(key == mine)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, k=key, b=b, on=key == mine: (b.setChecked(on), self.v.show_section(k)))
-            h.addWidget(b)
-        self.head_row.insertWidget(1, bar, 0, Qt.AlignTop)
 
     # --- qué hay
     @property

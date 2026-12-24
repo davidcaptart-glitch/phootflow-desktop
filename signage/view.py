@@ -39,6 +39,7 @@ from signage import look_page as LP
 from signage import client as CL
 from signage import client_page as CP
 from signage import model as SM
+from signage import measure_page as MS
 from signage import move_page as MP
 from signage import page_kit as PK
 from signage import sheet as SH
@@ -90,9 +91,12 @@ class SignageView(QWidget):
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self.frame.add_page("panel", "Panel", "info", self._panel_page())
         self.frame.add_page("project", "Proyecto", "folder", self._project_page())
-        self.frame.add_page("vehicle", "Vehículo", "vehicle", self._vehicle_page())
+        self.veh = PK.Group([("vehicle", "Catálogo"), ("measure", "Medir")], self.show_section)
+        self.veh.add("vehicle", self._vehicle_page())
+        self.measure = self.veh.add("measure", MS.MeasurePage(self))
+        self.frame.add_page("vehicle", "Vehículo", "vehicle", self.veh)
         self.frame.add_page("design", "Diseño", "pen", self._design_page())
-        self.stage = PK.Group([("look3d", "Ver"), ("move3d", "Mover"), ("client", "Enseñar")])
+        self.stage = PK.Group([("look3d", "Ver"), ("move3d", "Mover"), ("client", "Enseñar")], self.show_section)
         self.look3d = self.stage.add("look3d", LP.LookPage(self))
         self.move3d = self.stage.add("move3d", MP.MovePage(self))
         self.offer = self.stage.add("client", CP.ClientPage(self))

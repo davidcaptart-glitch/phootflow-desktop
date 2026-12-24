@@ -127,6 +127,7 @@ def normalize(doc: dict) -> dict:
     t = p.get("tiling") if isinstance(p.get("tiling"), dict) else {}
     # sin valores por defecto inventados: lo que no se ha decidido queda en None (docs §8)
     d["production"] = {"profile": str(p.get("profile") or "generico"),
+                       "tol_mm": _num(p.get("tol_mm"), None, 0.1, 100),      # cuánto puede desviarse una medida: lo dice el taller
                        "tiling": {"roll_mm": _num(t.get("roll_mm"), None, 1, MAX_MM),
                                   "overlap_mm": _num(t.get("overlap_mm"), None, 0, MAX_MM),
                                   "excess_mm": _num(t.get("excess_mm"), None, 0, MAX_MM),
