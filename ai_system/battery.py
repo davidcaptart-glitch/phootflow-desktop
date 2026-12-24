@@ -254,6 +254,37 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
             "seconds": round(runner.e.seconds, 1)}
 
 
+def cost_plan(cfg_dir: str, module: str, provider=None) -> dict:
+    """Lo que costaría pasar la batería, antes de gastar nada: cuántos encargos, con qué modelo y su precio, lo más que
+    puede costar (cada encargo se para en el tope por encargo y todo en lo que queda del mes) y, si ya hay encargos
+    terminados con ese modelo, lo normal. `text` = lo mismo en una frase para la persona."""
+    from ai_system import budget as BU
+    n = len(load(module).get("cases", []))
+    b = BU.Budget(cfg_dir)
+    lim = b.limits()
+    left = max(0.0, lim["per_month"] - b.spent_month())
+    most = min(n * lim["per_task"], left)
+    model = getattr(provider, "default_model", "") if provider is not None else ""
+    price = (getattr(provider, "models", {}) or {}).get(model) if provider is not None else None
+    usual = 0.0
+    for a in b.averages().values():
+        if a.get("model") == model and a.get("n"):
+            usual = a["spent"] * n
+    who = f"{provider.name} · {model}" if provider is not None else ""
+    t = f"Hace {n} encargos de prueba" + (f" con {who}" if who else "") + "."
+    if price is not None:
+        t += f" Precio: {BU.money(price.input).replace(' US$', '')} / {BU.money(price.output)} por millón de tokens " \
+             f"(entrada / salida)."
+    if most <= 0:
+        t += " Con los topes de ahora no cabe ninguno: súbelos en Ajustes › IA y modelos."
+    else:
+        t += f" Como mucho {BU.money(most)} (cada encargo se para en su tope de {BU.money(lim['per_task'])}" + \
+             (f" y todo en lo que queda del mes, {BU.money(left)})." if left < n * lim["per_task"] else ").")
+        if usual:
+            t += f" Lo normal, por tus encargos de antes: unos {BU.money(usual)}."
+    return {"cases": n, "model": model, "most": most, "usual": usual, "month_left": left, "text": t}
+
+
 def run(cfg_dir: str, module: str, provider, save: bool = True) -> dict:
     data = load(module)
     cases = [run_case(cfg_dir, c, provider, module) for c in data["cases"]]

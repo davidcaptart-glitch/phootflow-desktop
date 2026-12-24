@@ -44,13 +44,18 @@ class TrialUi(unittest.TestCase):
         page = AJ.Page("ai")
         TU.build_group(page, self.s, self.cfg, AJ)
         g = page.groups[-1]
-        self.assertEqual([r.key for r in g.rows], ["ai_trial", "ai_trial_model", "ai_trial_notice", "ai_trial_key", "ai_trial_budget",
-                                                    "ai_trial_costs", "ai_trial_battery"])
+        self.assertEqual([r.key for r in g.rows], ["ai_trial_missing", "ai_trial", "ai_trial_model", "ai_trial_notice",
+                                                    "ai_trial_key", "ai_trial_budget", "ai_trial_costs", "ai_trial_battery",
+                                                    "ai_trial_battery_flow"])
+        todo = g.rows.pop(0).control                            # lo que falta, arriba y al día; nada de esto gasta
+        for x in ("encender la prueba", "la clave de Anthropic", "los topes de gasto", "pasar la batería"):
+            self.assertIn(x, todo.text())
         from ai_system import tiers as TI
         self.assertEqual(TI.get(self.s), TI.CHEAP)               # de partida, Económico
         self.assertEqual(g.rows[1].control.layout().itemAt(1).widget().currentText(), "Económico")
         g.rows[0].control.setChecked(True)
         self.assertTrue(EN.trial_on(self.s))
+        self.assertNotIn("encender", todo.text())
         self.assertTrue(g.rows[2].isHidden())                     # el aviso de DeepSeek, solo con DeepSeek
         box = g.rows[3].control
         lbl, field, save, drop = [box.layout().itemAt(i).widget() for i in range(4)]
@@ -60,10 +65,23 @@ class TrialUi(unittest.TestCase):
         self.assertTrue(KY.Keys(self.cfg).has("anthropic"))
         self.assertNotIn(KEY[8:-4], lbl.text())                  # no se vuelve a enseñar
         self.assertTrue(field.isHidden() and not drop.isHidden())
+        self.assertNotIn("la clave", todo.text())
         t, m = [g.rows[4].control.layout().itemAt(i).widget() for i in range(2)]
         t.setValue(0.5)
         m.setValue(5)
         self.assertEqual(BU.Budget(self.cfg).limits(), {"per_task": 0.5, "per_month": 5.0})
+        self.assertEqual(todo.text(), "Falta: pasar la batería de un módulo.")
+        page2 = AJ.Page("ai")                                    # con clave y topes, la batería dice cuánto antes de gastar
+        TU.build_group(page2, self.s, self.cfg, AJ)
+        bat = [r for r in page2.groups[-1].rows if r.key == "ai_trial_battery"][0]
+        from PySide6.QtWidgets import QLabel
+        self.assertIn("Como mucho", " ".join(x.text() for x in bat.findChildren(QLabel)))
+        self.assertIn("pide «sí»", " ".join(x.text() for x in bat.findChildren(QLabel)))
+        from ai_system import battery as BT
+        plan = BT.cost_plan(self.cfg, "graphics", EN.provider_for(self.s, self.cfg))
+        self.assertIn("Como mucho", plan["text"])
+        self.assertLessEqual(plan["most"], 5.0)
+        self.assertAlmostEqual(plan["most"], min(plan["cases"] * 0.5, 5.0))
         drop.click()
         self.assertFalse(KY.Keys(self.cfg).has("anthropic"))
 

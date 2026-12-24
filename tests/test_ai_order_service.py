@@ -100,6 +100,7 @@ class OrderServiceTests(unittest.TestCase):
         d = self.svc.draft("Un cartel para la fiesta de Nochevieja")
         self.assertTrue(d.can)
         self.assertIn("$", d.cap)                                 # la moneda que es verdad
+        self.assertIn("Este encargo, como mucho", d.cap)           # cuánto puede costar, antes de encargar
         self.assertIn("fotos tapadas en gris", d.egress.text)
         d = self.svc.draft("Un flyer para la fiesta y luego mándalo por correo a mis clientes")
         self.assertTrue(d.can)

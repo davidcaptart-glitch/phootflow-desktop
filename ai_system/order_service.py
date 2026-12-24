@@ -534,7 +534,10 @@ class Service:
     def draft(self, text: str, files=(), tier: str = "") -> AO.Draft:
         import module_cards as MC
         b = self.budget()
-        month, cap = BU.money(b.spent_month()), BU.money(b.limits().get("per_month", 0.0))
+        lim = b.limits()
+        month, cap = BU.money(b.spent_month()), BU.money(lim.get("per_month", 0.0))
+        if lim.get("per_task", 0.0) > 0:                 # lo más que puede costar este, antes de pulsar «Encargar»
+            cap += "\n" + f"Este encargo, como mucho {BU.money(lim['per_task'])}"
         try:
             r = MC.route(text or "", {}, self.ent)
         except Exception:  # noqa: BLE001

@@ -1,6 +1,7 @@
 """Pasa la batería de encargos de la IA de un módulo con el proveedor y la clave de Ajustes (D-250).
 
-    python tools/bateria_ia.py graphics            # cuesta dinero: unas llamadas al proveedor elegido
+    python tools/bateria_ia.py graphics            # cuesta dinero: antes dice cuánto como mucho y pide «sí»
+    python tools/bateria_ia.py graphics --si       # lo mismo sin preguntar (lo has visto ya)
     python tools/bateria_ia.py graphics --falso    # sin red, con el proveedor de prueba (no aprueba nada)
     python tools/bateria_ia.py flow --local        # la IA del equipo (PHOOTFLOW_IA_LOCAL): cuesta 0, no aprueba nada
 
@@ -58,6 +59,18 @@ def main(argv):
         if not BU.Budget(cfg).configured():
             print("Faltan los topes de gasto en Ajustes › IA y modelos.")
             return 1
+        plan = BT.cost_plan(cfg, module, prov)       # cuánto puede costar, antes de gastar nada
+        print(plan["text"])
+        if plan["most"] <= 0:
+            return 1
+        if "--si" not in argv:
+            try:
+                ok = input("¿La paso? Escribe «sí» para seguir: ").strip().lower() in ("sí", "si", "s")
+            except EOFError:
+                ok = False
+            if not ok:
+                print("No se ha gastado nada.")
+                return 1
     try:
         rep = BT.run(cfg, module, prov, save=save)
     finally:

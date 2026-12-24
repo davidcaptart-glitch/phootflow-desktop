@@ -1,4 +1,4 @@
-"""Ajustes › IA y modelos › «Prueba: encargos a la IA en Graphics» (D-250 puntos 2, 3 y 7).
+"""Ajustes › IA y modelos › «Prueba: encargos a la IA en Graphics y Flow» (D-250 puntos 2, 3 y 7).
 
 Solo se ve con `PHOOTFLOW_IA_PRUEBA=1` (`entry.trial_visible`): en una instalación normal no aparece. Tiene:
 - el interruptor de la prueba;
@@ -34,14 +34,22 @@ def _models(pid: str) -> dict:
 def build_group(page, settings, cfg_dir: str, aj) -> None:
     if not EN.trial_visible():
         return
-    g = page.group("Prueba: encargos a la IA en Graphics")
+    g = page.group("Prueba: encargos a la IA en Graphics y Flow")
     keys = KY.Keys(cfg_dir)
     bud = BU.Budget(cfg_dir)
+
+    todo = aj.label("", "ajDesc")
+    todo.setWordWrap(True)
+    g.add("Qué falta para encargar", "Lo que hay que hacer, en orden, para que la bienvenida acepte encargos. Nada de "
+          "esto gasta.", todo, key="ai_trial_missing")
+
+    def upd():
+        todo.setText(missing(settings, cfg_dir) or "Nada: escribe el encargo en la bienvenida.")
 
     tog = aj.Toggle(EN.trial_on(settings))
     g.add("Encender la prueba", "Solo para probar en este equipo. Lo que escribes en la bienvenida no se envía hasta "
           "que confirmas, viendo qué sale y a quién.", tog, "new", key="ai_trial")
-    tog.toggled.connect(lambda on: settings.setValue(EN.TRIAL_KEY, bool(on)))
+    tog.toggled.connect(lambda on: (settings.setValue(EN.TRIAL_KEY, bool(on)), upd()))
 
     prov = QComboBox()
     for pid, name in PROVIDERS.items():
@@ -130,10 +138,11 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
         finally:
             key_in.clear()
         refresh_key()
+        upd()
 
     save.clicked.connect(do_save)
-    drop.clicked.connect(lambda: (keys.remove(prov.currentData()), refresh_key()))
-    prov.currentIndexChanged.connect(lambda _i: fill_models())
+    drop.clicked.connect(lambda: (keys.remove(prov.currentData()), refresh_key(), upd()))
+    prov.currentIndexChanged.connect(lambda _i: (fill_models(), upd()))
 
     lim = bud.limits()
     per_task, per_month = _money(lim["per_task"]), _money(lim["per_month"])
@@ -144,6 +153,7 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
     def save_limits():
         bud.set_limits(per_task.value(), per_month.value())
         spent.setText(f"Este mes: {BU.money(bud.spent_month())}")
+        upd()
     per_task.valueChanged.connect(lambda _v: save_limits())
     per_month.valueChanged.connect(lambda _v: save_limits())
     spent.setText(f"Este mes: {BU.money(bud.spent_month())}")
@@ -162,11 +172,42 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
     g.add("Lo que cuesta un encargo", "Medido en tus encargos terminados, no supuesto.", aj.label(txt, "ajDesc"),
           key="ai_trial_costs")
 
-    ok = BT.passed(cfg_dir, "graphics")
-    g.add("Batería de Graphics", "Aprobada con las herramientas de ahora." if ok else
-          "Sin pasar (o cambió alguna herramienta): hasta pasarla, la IA no trabaja en Graphics. Pasarla cuesta "
-          "unas llamadas y la lanzas tú: python tools/bateria_ia.py graphics.", None, key="ai_trial_battery")
+    for mod in EN.TRIAL_MODULES:
+        ok = BT.passed(cfg_dir, mod)
+        name = mod.capitalize()
+        if ok:
+            why = "Aprobada con las herramientas de ahora."
+        else:
+            try:
+                cost = BT.cost_plan(cfg_dir, mod, EN.provider_for(settings, cfg_dir))["text"]
+            except Exception:  # noqa: BLE001 — sin clave o sin topes: lo dicen sus filas
+                cost = ""
+            why = (f"Sin pasar (o cambió alguna herramienta): hasta pasarla, la IA no trabaja en {name}. La lanzas tú "
+                   f"con python tools/bateria_ia.py {mod}, que antes de gastar dice cuánto y pide «sí». " + cost).strip()
+        g.add(f"Batería de {name}", why, None, key=f"ai_trial_battery_{mod}" if mod != "graphics" else "ai_trial_battery")
     fill_models()
+    upd()
+
+
+def missing(settings, cfg_dir: str) -> str:
+    """Lo que falta, en orden, para que la bienvenida acepte encargos (lo mismo que mira `Service.ready`)."""
+    out = []
+    if not EN.trial_on(settings):
+        out.append("encender la prueba")
+    pid = str(settings.value(EN.PROVIDER_KEY, "anthropic") or "anthropic")
+    if not KY.Keys(cfg_dir).has(pid):
+        out.append(f"la clave de {PROVIDERS.get(pid, pid)}")
+    if not BU.Budget(cfg_dir).configured():
+        out.append("los topes de gasto (por encargo y por mes)")
+    if not any(BT.passed(cfg_dir, m) for m in EN.TRIAL_MODULES):
+        out.append("pasar la batería de un módulo")
+    try:
+        import ai_mode as AM
+        if AM.get(settings) == AM.MANUAL:
+            out.append("salir del modo Manual (Híbrido o IA, en la barra de arriba)")
+    except Exception:  # noqa: BLE001
+        pass
+    return ("Falta: " + "; ".join(out) + ".") if out else ""
 
 
 def _pair(*ws) -> QWidget:

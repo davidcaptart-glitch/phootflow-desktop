@@ -47,7 +47,7 @@ def estimate(price: Price | None, in_tokens: int, out_max: int) -> float:
 def money(v: float) -> str:
     if v == float("inf"):
         return "—"
-    return (f"{v:.2f}" if v >= 0.1 else f"{v:.3f}").replace(".", ",") + " US$"   # «0,07 US$»: cobra en dólares
+    return (f"{v:.2f}" if v >= 0.1 or v == 0 else f"{v:.3f}").replace(".", ",") + " US$"   # «0,07 US$»: en dólares
 
 
 def replace_file(tmp: str, dst: str) -> None:
