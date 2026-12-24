@@ -136,6 +136,15 @@ class TestCoste(unittest.TestCase):
             self.assertAlmostEqual(E.plastic(p, t, 1.2, infill) / 1000 * 1.24, want, delta=want * 0.01)
         self.assertAlmostEqual(E.plastic(p, t, 30, 0.1), M.volume(p, t))
 
+    def test_otros_rellenos(self):
+        p, t = box((0, 0, 0), (30, 30, 30))
+        r = E.fills(p, t, 0.4, {"walls": 3, "infill": 0.2}, 1.24)
+        self.assertEqual([x["mm3"] for x in r], sorted(x["mm3"] for x in r))
+        self.assertEqual([(x["walls"], x["infill"], x["saved"]) for x in r if x["now"]], [(3, 0.2, 0.0)])
+        self.assertAlmostEqual(r[0]["mm3"], 27_000 - 28.4 ** 3 * 0.95, delta=120)
+        self.assertGreater(r[0]["saved"], 0.4)
+        self.assertIsNone(E.fills(p, t, 0.4, {"walls": 5, "infill": 0.5})[-1]["grams"])
+
     def test_resina_con_todo(self):
         r = E.cost([{"mm3": 20_000, "height": 50, "qty": 2}], self.PRINT, self.MAT, {"waste_pct": 10, "kwh_price": 0.2, "work_min": 30, "work_price": 20, "fail_pct": 10})
         self.assertEqual((r["layers"], r["missing"], r["partial"]), (2000, [], False))

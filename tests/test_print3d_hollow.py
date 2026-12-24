@@ -48,6 +48,14 @@ class TestVaciar(unittest.TestCase):
         self.assertGreater(r["holes"][0]["at"][2], 1.5, "no contra la plataforma")
         self.assertGreater(r["holes"][1]["at"][2], 15)
 
+    def test_aligerado_es_el_mismo(self):
+        m = torus(48, 24, 16, 7)
+        a, b = (H.make(m["pos"], m["tri"], {"wall_mm": 1.5, "hole_mm": 2, "light": x}) for x in (False, True))
+        self.good(b)
+        self.assertLess(len(b["tri"]), 0.5 * len(a["tri"]))
+        self.assertGreater(b["wall"], 1.46)
+        self.assertAlmostEqual(b["volume"] / a["volume"], 1, delta=0.005)
+
     def test_una_rosca_con_cada_refuerzo(self):
         m = torus(48, 24, 16, 7)
         none = H.make(m["pos"], m["tri"], {"wall_mm": 1.5, "hole_mm": 2})

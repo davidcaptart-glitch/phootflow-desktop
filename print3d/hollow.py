@@ -8,6 +8,7 @@ entra un agujero. La pared se mide después de hacerla (`wall`): es la más fina
 
 - `brace`: "columns" (columnas de pie) o "diagonal" (barras a 45°, que se sostienen solas al imprimir), cada `cell_mm`, de `thick_mm`.
   Da firmeza, pero cuánta no se calcula: aquí no hay kilos.
+- `light` (de fábrica, sí): la piel de dentro con menos triángulos, sin adelgazar la pared.
 - Agujeros: dos por hueco, uno abajo (junto a la plataforma, para que no haga ventosa) y otro lejos, para que entre aire. Los pone el
   programa si no se le dan (`holes`: [{"at": [x, y, z], "d": 3}]). Un hueco al que no se le encuentra salida deja `ok` en False.
 """
@@ -123,6 +124,23 @@ def _apart(c: np.ndarray, d: float, n: int = 24) -> list[list[float]]:
         out.append(c[0].tolist())
         c = c[np.linalg.norm(c - c[0], axis=1) > 2 * d]
     return out
+
+
+def lighten(h: dict, p: np.ndarray, t: np.ndarray, wall: float) -> dict:
+    """El mismo vaciado con bastantes menos triángulos por dentro; los de fuera no se tocan. Si así la pared adelgaza o algo se cruza, menos."""
+    from .check import cuts
+    n = len(p)
+    q, s = h["pos"][n:], h["tri"][h["outer"]:] - n
+    if len(s) < 4000:
+        return h
+    sf = L.Exact(p, t, max(2 * h["v"], (RM.surface_area(p, t) / 400_000) ** 0.5))
+    for part in (0.25, 0.5):
+        r = RM.reduce({"pos": q, "rest": q, "mask": np.zeros(len(q)), "tri": s, "side": np.zeros(len(s), np.uint8)}, int(len(s) * part))
+        a, f = r["pos"], r["tri"]
+        near = float(sf.at(np.concatenate([a, a[f].mean(axis=1)]), k=8)[2].min())
+        if near > min(h["wall"], wall) - 0.02 * wall and M.closed(f) and not len(cuts(a, f)):
+            return {**h, "pos": np.vstack([p, a]), "tri": np.vstack([t, f + n]), "wall": near}
+    return h
 
 
 def drains(h: dict, d: float, wall: float) -> tuple[list[dict], list[int]]:
@@ -367,6 +385,8 @@ def make(p: np.ndarray, t: np.ndarray, recipe: dict) -> dict:
     p = np.asarray(p, float)
     wall, d = recipe.get("wall_mm"), recipe.get("hole_mm")
     h = hollow(p, t, wall, recipe.get("brace"), recipe.get("detail_mm"))
+    if recipe.get("light", True):
+        h = lighten(h, p, t, wall)
     solid, notes = M.volume(p, t), []
     if h["wall"] < wall - h["v"] * 0.25:
         notes.append(f"La pared más fina mide {h['wall']:.2f} mm".replace(".", ","))

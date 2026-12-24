@@ -36,6 +36,24 @@ def plastic(p: np.ndarray, t: np.ndarray, shell_mm: float, infill: float, detail
     return vol - core * (1 - infill)
 
 
+def fills(p: np.ndarray, t: np.ndarray, line_mm: float, now: dict, density: float | None = None, walls=(2, 3, 4), infills=(0.05, 0.1, 0.15, 0.2)) -> list[dict]:
+    """Filamento: lo que gastaría con otras paredes y otro relleno, frente a lo que se usa ahora (`now` = {"walls", "infill"}).
+
+    [{"walls", "infill", "mm3", "grams", "saved": parte que se ahorra, "now"}], de lo que menos gasta a lo que más. Solo dice cuánto plástico
+    lleva cada una: cuál aguanta lo que le vas a pedir no se calcula. Se pone en el laminador; la pieza no cambia.
+    """
+    todo = {(int(w), float(i)) for w in walls for i in infills} | {(int(now["walls"]), float(now["infill"]))}
+    if line_mm <= 0 or min(w for w, _i in todo) < 1 or not all(0 <= i <= 1 for _w, i in todo):
+        raise ValueError("Revisa las paredes y el relleno")
+    solid = {w: plastic(p, t, w * line_mm, 0.0) for w in {w for w, _i in todo}}
+    vol = M.volume(p, t)
+    out = [{"walls": w, "infill": i, "mm3": solid[w] + i * (vol - solid[w])} for w, i in todo]
+    ref = next(x["mm3"] for x in out if (x["walls"], x["infill"]) == (int(now["walls"]), float(now["infill"])))
+    for x in out:
+        x.update(grams=x["mm3"] / 1000 * density if density else None, saved=1 - x["mm3"] / ref, now=(x["walls"], x["infill"]) == (int(now["walls"]), float(now["infill"])))
+    return sorted(out, key=lambda x: (x["mm3"], x["walls"]))
+
+
 def resin_time(height: float, printer: dict, material: dict) -> dict:
     """{"layers", "seconds"} de una cuba de esa altura, o {"missing": [...]}."""
     from .cards import NAMES
