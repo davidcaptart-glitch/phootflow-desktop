@@ -580,6 +580,16 @@ Lámina aprobada `Ilustracion`. Paquete `illustration/`, espacio en desarrollo (
 - **Ventana** (`view`, `parts`, `paint_page`). Pintar pide prestada la VectorView; mientras tanto se esconden su barra
   y su paleta (botón «Herramientas» para verlas) y queda abierto Capas. Al salir se deja como estaba.
 - **Usarlo en otro módulo**: el `.pfvector` del personaje, enlazado, por `shell_open.place_in` (ahora también Fashion).
-- **Pendiente de David**: los estilos Cómic y Realista (`figure.STYLES`, desactivados). **Por hacer**: viñetas y páginas
-  de cómic, 3D y animación.
-- Pruebas: `tests/test_illustration.py` (con la VectorView de verdad).
+- **Cómic** (D-374). `comic` pinta el personaje por piezas con línea de grosor desigual, sombra de borde duro y fondo
+  de puntos; `char["style"]`, `ink`, `shade`, `back`. Doce personajes. Página «Colores» para la ropa, los colores con su
+  sombra, la línea y la sombra. El fondo es una capa aparte (`ilu_back`) que solo sale si se marca «Con su fondo».
+- **Modelo 3D para calcar** (D-365, D-374). `tracing` = estado (`doc["model"]`), puntos que se arrastran, luz y
+  `Painter`, sobre el cuerpo común `body3d` y el pintor de `render3d`: **siempre vestido y solo adulto**. Va en la capa
+  «Modelo 3D» (`ilu_model`, con candado, debajo de lo dibujado, en `SCREEN_ONLY`: nunca sale). `model_page` es la
+  ventana en tres pasos. Vestirlo con FASHION espera a que FASHION vista al cuerpo común.
+- **Del dibujo al cuerpo común** (D-380). `body` nombra cada punto del muñeco con el hueso de `body3d` y busca la
+  postura 3D que, vista desde el lado del dibujo, pone cada miembro en el mismo ángulo; `match` dice qué casa. Las ocho
+  posturas y sus espejos van calculadas en `assets/illustration/posturas_3d.json`
+  (`python tools/crear_posturas_ilustracion.py` si cambian).
+- **Por hacer**: estilo Realista, viñetas y páginas de cómic (necesitan lámina), personaje en 3D con su ropa y animación.
+- Pruebas: `tests/test_illustration.py` (con la VectorView de verdad) y `tests/test_illustration_body.py`.
