@@ -215,7 +215,7 @@ class FinderPage(QWidget):
         self.q.textChanged.connect(lambda _t: self.fill_athletes())
         v.addWidget(self.q)
         self.c_cat = QComboBox()
-        self.c_cat.setToolTip("La categoría de su equipo en esta temporada (las de disciplinas.json).")
+        self.c_cat.setToolTip("La categoría de su equipo en esta temporada.")
         self.c_cat.currentIndexChanged.connect(lambda _i: self.fill_athletes())
         v.addWidget(self.c_cat)
         self.c_team = QComboBox()

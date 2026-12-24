@@ -46,6 +46,7 @@ from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
 from sports import store as PSTORE
 from sports.store import STORE, duplicate, export_copy
 from workspaces import photo_sessions as PS
+from textos import claro
 
 APP = "PhootFlow"
 TITLE = "SPORTS STUDIO"
@@ -138,7 +139,7 @@ class ImportDialog(QDialog):
             self.plan = RO.plan(self.doc, self.rows, self.mapping(), self.team.currentData() or "")
         except ValueError as e:
             self.plan = None
-            self.out.setText(str(e))
+            self.out.setText(claro(e))
             self.bb.button(QDialogButtonBox.Ok).setEnabled(False)
             return
         p, c = self.plan, self.plan["counts"]
@@ -189,7 +190,7 @@ class ClassifyThread(QThread):
                                            cancelled=lambda: self._cancel)
                 self.reports.append(rep)
         except Exception as e:          # una sesión dañada no tumba la ventana
-            self.error = f"{type(e).__name__}: {e}"
+            self.error = claro(e)
 
 
 class SportsView(QWidget):
@@ -845,7 +846,7 @@ class SportsView(QWidget):
         try:
             doc = STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._info(f"No se pudo abrir el club:\n{e}")
+            self._info(f"No se pudo abrir el club:\n{claro(e)}")
             return
         doc = STORE.recover(self.cfg, pid, doc, lambda: self._ask(
             "Este club tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -857,7 +858,7 @@ class SportsView(QWidget):
         try:
             doc = STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            self._info(f"No se pudo abrir el archivo:\n{e}")
+            self._info(f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_club(doc["id"])
         return True
@@ -877,7 +878,7 @@ class SportsView(QWidget):
             try:
                 export_copy(self.doc, p)
             except OSError as e:
-                self._info(f"No se pudo guardar la copia:\n{e}")
+                self._info(f"No se pudo guardar la copia:\n{claro(e)}")
                 return
             self._info("Copia guardada. Lleva datos personales y consentimientos: guárdala en un sitio seguro. En "
                        "el otro PC se abre con doble clic. Las fotos no van dentro: están en sus carpetas.")
@@ -914,7 +915,7 @@ class SportsView(QWidget):
         try:
             STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            self._info(str(e))
+            self._info(claro(e))
             return
         self.open_club(r["id"])
 
@@ -924,8 +925,13 @@ class SportsView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            STORE.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                STORE.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -988,7 +994,7 @@ class SportsView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         if self._thread is not None:
@@ -1119,7 +1125,7 @@ class SportsView(QWidget):
         try:
             SM.set_face_recognition(self.doc, on)
         except ValueError as e:
-            self._info(str(e))
+            self._info(claro(e))
             self._refresh_privacy()
             return
         self._changed("Reconocimiento de caras")
@@ -1137,7 +1143,7 @@ class SportsView(QWidget):
         try:
             cols, rows = RO.read(path)
         except (OSError, ValueError) as e:
-            self._info(f"No se pudo leer la hoja:\n{e}")
+            self._info(f"No se pudo leer la hoja:\n{claro(e)}")
             return
         if not rows:
             self._info("La hoja no tiene filas.")
