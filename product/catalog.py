@@ -16,6 +16,7 @@ import os
 import product.model as PM
 import product.scene as SC
 import product.shop as SH
+from textos import claro
 
 PER_ROW, PER_COL = 2, 2
 
@@ -92,5 +93,5 @@ def apply_scene(doc: dict, settings: dict, pids=None) -> tuple[list[dict], list[
         try:
             done.append(SC.save(doc, p["id"], src["cutout"]["id"], settings))
         except ValueError as e:
-            skipped.append(f"{p['name']}: {e}")
+            skipped.append(f"{p['name']}: {claro(e)}")
     return done, skipped

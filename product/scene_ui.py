@@ -19,6 +19,7 @@ import product.model as PM
 import product.scene as SC
 import theme
 import workspaces.view_kit as VK
+from textos import claro
 
 PREVIEW = 720
 # (clave, texto, mínimo, máximo, factor a la escala del regulador, ayuda)
@@ -129,7 +130,7 @@ class ScenePage(VK.Page):
             self.sliders[key] = (sl, k)
             f.addRow(text, sl)
         sw.add(form)
-        sw.add(VK.note("Fondos procedurales, sin IA. La luz del propio producto no cambia: todavía no está en "
+        sw.add(VK.note("Fondos dibujados por PhootFlow, sin IA. La luz del propio producto no cambia: todavía no está en "
                        "esta versión.", "faint"))
         sw.lay.addStretch(1)
         self._sync_controls()
@@ -193,7 +194,7 @@ class ScenePage(VK.Page):
             self.full = prod.shape[:2]          # tamaño real del producto: el de la escena guardada
             self.small = SC.preview_cutout(cv2.cvtColor(cut, cv2.COLOR_BGRA2RGBA), int(PREVIEW * 0.7))
         except ValueError as e:
-            self.status.setText(str(e))
+            self.status.setText(claro(e))
             return
         self.render()
 
@@ -243,7 +244,7 @@ class ScenePage(VK.Page):
         try:
             out, lay = SC.render(self.small, self.s)
         except ValueError as e:
-            self.status.setText(str(e))
+            self.status.setText(claro(e))
             return
         self.preview.img = _qimage(out)
         self.preview.update()
@@ -251,7 +252,7 @@ class ScenePage(VK.Page):
             full = SC.layout(*self.full, self.s)
             self.status.setText(f"Vista previa · la escena guardada medirá {full['w']} × {full['h']} px")
         except ValueError as e:
-            self.status.setText(str(e))
+            self.status.setText(claro(e))
 
     # ------------------------------------------------------------------ guardar y abrir
     def save(self) -> None:
@@ -263,7 +264,7 @@ class ScenePage(VK.Page):
             new = SC.save(self.view.doc, self.c_prod.currentData(), im["id"], self.s)
         except Exception as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Escena", f"No se pudo guardar la escena:\n{e}")
+            QMessageBox.warning(self, "Escena", f"No se pudo guardar la escena:\n{claro(e)}")
             return
         QApplication.restoreOverrideCursor()
         self.view._changed("Guardar escena")

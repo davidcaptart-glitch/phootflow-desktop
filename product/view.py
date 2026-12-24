@@ -37,6 +37,7 @@ import ui as UI
 import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank
+from textos import claro, coma
 
 APP = "PhootFlow"
 TITLE = "PRODUCT STUDIO"
@@ -611,7 +612,7 @@ class ProductView(QWidget):
                             dlg.category.currentData() or PP.DEFAULT, dlg.brand.text(), dlg.client.text(),
                             dlg.collection.text())
         except OSError as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo crear el proyecto:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo crear el proyecto:\n{claro(e)}")
             return
         self._set_doc(doc)
         self.show_section("products")
@@ -623,7 +624,7 @@ class ProductView(QWidget):
         try:
             doc = PS.STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el proyecto:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el proyecto:\n{claro(e)}")
             return
         doc = PS.STORE.recover(self.cfg, pid, doc, lambda: QMessageBox.question(
             self, TITLE, "Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -635,7 +636,7 @@ class ProductView(QWidget):
         try:
             doc = PS.STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_project(doc["id"])
         return True
@@ -678,7 +679,7 @@ class ProductView(QWidget):
         try:
             PS.STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, str(e))
+            QMessageBox.warning(self, TITLE, claro(e))
             return
         self.open_project(r["id"])
 
@@ -688,8 +689,13 @@ class ProductView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            PS.STORE.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                PS.STORE.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -747,7 +753,7 @@ class ProductView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             PS.STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         self.save_now()
@@ -954,7 +960,7 @@ class ProductView(QWidget):
             try:
                 PM.relink(self.doc, p["id"], im["id"], f)
             except ValueError as e:
-                QMessageBox.warning(self, TITLE, str(e))
+                QMessageBox.warning(self, TITLE, claro(e))
                 return
             self._changed("Volver a enlazar")
             self._refresh_images(select=im["id"])
@@ -1002,7 +1008,7 @@ class ProductView(QWidget):
         try:
             prev = W.apply(path, wid)
         except OSError as e:
-            QMessageBox.warning(self, TITLE, f"No se pudieron guardar los ajustes de Studio:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudieron guardar los ajustes de Studio:\n{claro(e)}")
             return
         self._wf_undo.setdefault(im["id"], prev)
         PM.set_image(self.doc, p["id"], im["id"], workflow=wid)
@@ -1045,7 +1051,7 @@ class ProductView(QWidget):
                 ("Tomas recomendadas", ", ".join(PM.ROLES[s] for s in p["shots"])),
                 ("Flujos de fotografía", ", ".join(wf[w] for w in p["workflows"]) or "—"),
                 ("Lado largo mínimo", f"{pf['min_long_px']} px"),
-                ("Ocupación del producto", f"{pf['fill_min']:g}–{pf['fill_max']:g} % del encuadre"),
+                ("Ocupación del producto", f"{coma(pf['fill_min']):g}–{coma(pf['fill_max']):g} % del encuadre"),
                 ("Fondo", PP.BACKGROUNDS[pf["background"]]),
                 ("Escenas", ", ".join(PP.plain(x) for x in p["scenes"]) or "—"),
                 ("Iluminación", ", ".join(PP.plain(x) for x in p["lighting"]) or "—")]

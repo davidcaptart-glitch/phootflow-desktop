@@ -22,6 +22,7 @@ import product.model as PM
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+from textos import claro
 
 SLIDERS = (("shift", "Crecer / encoger", -20, 20, "Mueve el borde hacia fuera (+) o hacia dentro (−)"),
            ("feather", "Difuminar", 0, 20, "Borde más suave"),
@@ -451,7 +452,7 @@ class CutoutPage(VK.Page):
             new = C.save(self.view.doc, pid, im["id"], self.s, outs)
         except Exception as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Recorte", f"No se pudo guardar el recorte:\n{e}")
+            QMessageBox.warning(self, "Recorte", f"No se pudo guardar el recorte:\n{claro(e)}")
             return
         QApplication.restoreOverrideCursor()
         self.view._changed("Guardar recorte")

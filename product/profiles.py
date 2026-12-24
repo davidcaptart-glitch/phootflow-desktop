@@ -21,6 +21,7 @@ import re
 
 import flow_store as FS
 import product.model as PM
+from textos import coma
 
 ASSET = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "product",
                      "categorias.json")
@@ -158,4 +159,4 @@ def delete_user(cfg_dir: str, pid: str) -> bool:
 
 
 def ratio_label(r) -> str:
-    return f"{r[0]:g}:{r[1]:g}"
+    return f"{coma(r[0]):g}:{coma(r[1]):g}"

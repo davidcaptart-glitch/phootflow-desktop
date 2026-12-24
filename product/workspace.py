@@ -19,8 +19,8 @@ PRODUCT = register(Workspace(
     keywords="producto catalogo tienda ecommerce bodegon packaging fondo blanco sku variante marca coleccion",
     file_ext=EXT,
     description="Fotografía y producción visual de producto: proyectos con marca, cliente y colección, productos "
-                "con variantes y fotos, revelado en Studio y retoque en Edits; escenas, iluminación virtual y "
-                "ecommerce en las fases siguientes.",
+                "con variantes y fotos, revelado en Studio y retoque en Edits, recorte del fondo, escenas y "
+                "fotos listas para tiendas online.",
     category="photography",
     status=DEVELOPMENT,
     optional_envs=("graphics", "flow"),

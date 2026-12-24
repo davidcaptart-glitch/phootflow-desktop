@@ -26,6 +26,7 @@ import product.thumbs as PT
 import theme as T
 import workspaces.view_kit as VK
 from workspaces.strip_icons import FitLabel
+from textos import claro
 
 ROWS = {"all": "Todos", "warn": "Con avisos", "todo": "Sin guardar"}
 STORE_PIC, ROLE_PIC, ROW_PIC = (150, 96), (52, 60), (48, 48)
@@ -434,7 +435,7 @@ class ShopPage(QStackedWidget):
             r = self._result(self.i)
         except Exception as e:  # noqa: BLE001
             self.r_img.clear()
-            self.r_status.setText(f"No se ha podido hacer: {e}")
+            self.r_status.setText(f"No se ha podido hacer: {claro(e)}")
             return
         self.r_img.setPixmap(_pix(r["img"], 520, 520))
         VK.clear_layout(self.r_checks)
@@ -668,7 +669,7 @@ class ShopPage(QStackedWidget):
         try:
             path, warns = CT.build(self.cfg, self.doc)
         except ValueError as e:
-            self.old_text.setText(str(e))
+            self.old_text.setText(claro(e))
             return None
         self.last_catalog = (path, warns)
         if getattr(self.view, "open_in", None) is not None:
