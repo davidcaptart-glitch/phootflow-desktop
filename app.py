@@ -4536,6 +4536,8 @@ def selftest() -> int:
     except Exception:
         with open(log, "w", encoding="utf-8") as f:
             f.write(traceback.format_exc())
+            if d:
+                f.write(f"Carpeta de la prueba (se conserva para mirarla): {d}\n")
         return 1
 
 
