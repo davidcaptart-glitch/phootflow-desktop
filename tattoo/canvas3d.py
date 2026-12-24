@@ -12,8 +12,8 @@ import math
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QMouseEvent, QPainter, QPen, QPolygonF
 
 import theme as T
 import workspaces.view_kit as VK
@@ -314,6 +314,10 @@ class TattooCanvas(SceneViewer):
     def mouseMoveEvent(self, e) -> None:
         self._mouse = (e.position().x(), e.position().y())
         o = self._own
+        if (o or self._press) and not e.buttons():                                # se soltó sin que llegara el aviso: no sigue pegado al ratón
+            b = Qt.LeftButton if o else self._press["button"]
+            self.mouseReleaseEvent(QMouseEvent(QEvent.MouseButtonRelease, e.position(), e.globalPosition(), b, Qt.NoButton, Qt.NoModifier))
+            o = self._own
         if o:
             if not o["moved"] and "at" in o and abs(self._mouse[0] - o["at"][0]) + abs(self._mouse[1] - o["at"][1]) < DRAG:
                 return

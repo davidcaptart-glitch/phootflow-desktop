@@ -11,8 +11,8 @@ import math
 import os
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QGuiApplication, QKeySequence, QPainter, QPainterPath,
-                           QPen, QPixmap, QPolygonF)
+from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QGuiApplication, QKeySequence, QMouseEvent, QPainter,
+                           QPainterPath, QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import QPlainTextEdit, QWidget
 
 import theme as T
@@ -203,6 +203,7 @@ class VectorCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMouseTracking(True)
+        self.setTabletTracking(True)     # el lápiz sin tocar también avisa: el círculo del pincel y un «soltar» perdido
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 200)
@@ -460,10 +461,10 @@ class VectorCanvas(QWidget):
         if VTT.is_tech_tool(tool) and self.tech_layer() is None:
             self.message.emit(VTT.NOT_TECH)
             return
+        self.settle()                    # cambiar de herramienta con el lápiz apoyado no pierde lo dibujado
         self.finish_pen()
         self.finish_text_edit()
         self.raster.cancel()
-        self.drag = None
         self.tool = tool
         if tool != "direct":
             self.nodesel = set()
@@ -1503,9 +1504,35 @@ class VectorCanvas(QWidget):
                     return "rot"
         return None
 
-    def mousePressEvent(self, e) -> None:
-        if self.doc is None:
+    def settle(self) -> None:
+        """Termina lo que haya a medias como si se soltara ahora: un trazo a medias se queda, no se pierde."""
+        d = self.drag
+        if d is None:
             return
+        if d["mode"] == "shape" and d["id"] is None or self.doc is None:     # aún no hay nada dibujado
+            self.drag = None
+            self.update()
+            return
+        p = QPointF(*self.to_screen(*self.mouse_world)) if self.mouse_world else QPointF()
+        d["tablet"] = False
+        self.mouseReleaseEvent(QMouseEvent(QEvent.MouseButtonRelease, p, self.mapToGlobal(p), Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
+
+    def _pen_drawing(self) -> bool:
+        """Hay un trazo de tableta a medias: el ratón (o la palma, que Qt convierte en ratón) no lo toca."""
+        return self.drag is not None and bool(self.drag.get("tablet"))
+
+    def focusOutEvent(self, e) -> None:
+        super().focusOutEvent(e)
+        if self._space:                  # la tecla se soltó en otra ventana: que no se quede en «mano»
+            self._space = False
+            self.setCursor(self._tool_cursor())
+        if self._pen_drawing():
+            self.settle()
+
+    def mousePressEvent(self, e) -> None:
+        if self.doc is None or self._pen_drawing():
+            return
+        self.settle()
         self.setFocus()
         sx, sy = _pt(e.position())
         wx, wy = self.to_world(sx, sy)
@@ -1961,8 +1988,10 @@ class VectorCanvas(QWidget):
         self.drag = {"mode": "ab_new", "start": (wx, wy), "tx": None, "ab": None}
 
     def mouseMoveEvent(self, e) -> None:
-        if self.doc is None:
+        if self.doc is None or self._pen_drawing():
             return
+        if self.drag is not None and not e.buttons():             # se soltó sin que llegara el aviso
+            self.settle()
         sx, sy = _pt(e.position())
         wx, wy = self.to_world(sx, sy)
         self.mouse_world = (wx, wy)
@@ -2270,6 +2299,8 @@ class VectorCanvas(QWidget):
         self.touch()
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._pen_drawing():
+            return
         d = self.drag
         self.drag = None
         self.guides = []
@@ -2381,20 +2412,29 @@ class VectorCanvas(QWidget):
     def tabletEvent(self, e) -> None:
         """Tableta: la presión llega aquí. Con el pincel se acepta (Qt ya no manda el ratón sintético); con el
         resto de herramientas se ignora y Qt la convierte en ratón."""
-        if self.doc is None or self.tool not in ("brush", "paint") or self._space:
+        t, pen = e.type(), self._pen_drawing()
+        if self.doc is None or not pen and (self.tool not in ("brush", "paint") or self._space):
             e.ignore()
             return
+        if t == QEvent.TabletPress:
+            self.settle()                # el trazo anterior no llegó a soltarse
+        elif pen and t == QEvent.TabletMove and not e.buttons():
+            self.settle()
         if self.tool == "paint":
             return self._tablet_paint(e)
         sx, sy = _pt(e.position())
         wx, wy = self.to_world(sx, sy)
-        pr = float(e.pressure())
-        t = e.type()
+        pr = self.tablet_in.pressure(e)
         if t == QEvent.TabletPress and e.button() == Qt.LeftButton:
             if self._ruler_hit(sx, sy):
                 e.ignore()
                 return
             self.setFocus()
+            if self.tablet_in.from_tablet(e, wx, wy, self._now_ms()).eraser:  # la punta de borrar borra, sin cambiar de herramienta
+                self._retouch_begin("erase", wx, wy, Qt.NoModifier)
+                self.drag["tablet"] = True
+                e.accept()
+                return
             self._brush_begin(wx, wy, pr, sx, sy, tablet=True)
         elif t == QEvent.TabletMove:
             self.mouse_world = (wx, wy)
@@ -2402,13 +2442,15 @@ class VectorCanvas(QWidget):
             d = self.drag
             if d is not None and d.get("mode") == "brush":
                 self._brush_add(wx, wy, pr, sx, sy)
+            elif d is not None and d.get("mode") == "erase":
+                self._retouch_move(d, wx, wy, Qt.NoModifier)
             else:
                 self.update()
         elif t == QEvent.TabletRelease:
             d = self.drag
-            if d is not None and d.get("mode") == "brush":
+            if d is not None and d.get("mode") in ("brush", "erase"):
                 self.drag = None
-                self._brush_end(d)
+                self._brush_end(d) if d["mode"] == "brush" else self._retouch_end(d)
         e.accept()
 
     def _tablet_paint(self, e) -> None:

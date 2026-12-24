@@ -327,6 +327,8 @@ class VectorView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         self.canvas = VC.VectorCanvas()
+        from draw.input import DeviceStore
+        self.canvas.tablet_in.store = DeviceStore(cfg_dir)       # la curva, el umbral y el borrador del lápiz, de Ajustes
         root.addWidget(self._top_bar())
         root.addWidget(self._context_bar())
         self.host = VST.DockHost(self)

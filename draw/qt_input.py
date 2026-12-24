@@ -7,6 +7,9 @@ perfil. Nada depende de la marca.
 """
 from __future__ import annotations
 
+import os
+
+from PySide6.QtCore import QEvent
 from PySide6.QtGui import QInputDevice, QPointingDevice
 
 from draw import input as DI
@@ -72,15 +75,19 @@ class TabletInput:
 
     def __init__(self, store: DI.DeviceStore | None = None):
         self.store = store
-        self._cache: dict[int, DI.DeviceProfile] = {}
+        self._cache: dict = {}
 
     def profile(self, dev) -> DI.DeviceProfile:
-        key = id(dev)
+        # no `id(dev)`: PySide hace un envoltorio nuevo en cada evento y ese número se repite entre dispositivos
+        key = None if dev is None else (dev.systemId(), dev.name(), dev.pointerType())
         p = self._cache.get(key)
         if p is None:
             uid, name, kind, caps = device_info(dev)
             if self.store is not None:
+                new = uid not in self.store.profiles
                 p = self.store.get(uid, name, kind, caps)
+                if new and kind == "pen":
+                    self.store.remember(p)
             else:
                 p = DI.DeviceProfile(uid, name, kind, caps)
             self._cache[key] = p
@@ -88,6 +95,8 @@ class TabletInput:
 
     def from_tablet(self, e, x: float, y: float, t: float = 0.0) -> DI.Sample:
         """Muestra de un QTabletEvent ya pasado a coordenadas del lienzo (x, y)."""
+        if e.type() == QEvent.TabletPress and self.store is not None and self.store.changed():
+            self.store, self._cache = DI.DeviceStore(os.path.dirname(os.path.dirname(self.store.path))), {}    # se tocó en Ajustes
         prof = self.profile(e.pointingDevice())
         raw = float(e.pressure())
         tx, ty = float(e.xTilt()), float(e.yTilt())
@@ -95,6 +104,11 @@ class TabletInput:
         tan = float(e.tangentialPressure())
         prof.observe(raw, tx, ty, rot, tan)
         return prof.sample(x, y, raw, tx, ty, rot, t, tip_eraser=is_eraser(e), buttons=buttons_mask(e))
+
+    def pressure(self, e) -> float:
+        """La presión con la curva y el umbral de Ajustes; si el aparato no dice que la mida, la que llega."""
+        s = self.from_tablet(e, 0.0, 0.0)
+        return s.p if "pressure" in self.profile(e.pointingDevice()).declared else float(e.pressure())
 
     def from_mouse(self, x: float, y: float, t: float = 0.0) -> DI.Sample:
         return DI.MOUSE.sample(x, y, 1.0, t=t)

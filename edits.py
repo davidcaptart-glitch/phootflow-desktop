@@ -334,6 +334,8 @@ class EditCanvas(QWidget):
         self.on_enter = None          # Intro sobre el lienzo (terminar la transformación)
         self.stroke_color = None      # color del trazo en curso (pincel); None = acento
         self._pressure, self._p_t = 1.0, 0.0
+        from draw.qt_input import TabletInput
+        self.tablet_in, self._tip = TabletInput(), False
         self.handler = None           # callback(tipo, x, y, evento) -> ¿consumido?
         self.space = False
         self.zoom_changed = None
@@ -393,8 +395,13 @@ class EditCanvas(QWidget):
 
     def tabletEvent(self, e):
         """Tableta (Wacom…): se guarda la presión y se deja pasar como ratón."""
-        self._pressure, self._p_t = float(e.pressure()), time.monotonic()
+        self._pressure, self._p_t = self.tablet_in.pressure(e), time.monotonic()
+        self._tip = self.tablet_in.from_tablet(e, 0.0, 0.0).eraser
         e.ignore()
+
+    def pen_erases(self) -> bool:
+        """El lápiz viene con la punta de borrar (o su botón de borrar)."""
+        return self._tip and time.monotonic() - self._p_t < 0.2
 
     def pressure(self) -> float:
         """Presión del lápiz (0..1) si llega de una tableta; con ratón, 1."""
@@ -414,6 +421,13 @@ class EditCanvas(QWidget):
             self.setCursor(Qt.OpenHandCursor)
             return
         super().keyPressEvent(e)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if self.space:                    # la tecla se soltó en otra ventana: que no se quede en «mano»
+            self.space = False
+            if self.handler:
+                self.handler("cursor", 0, 0, e)
 
     def keyReleaseEvent(self, e):
         if e.key() == Qt.Key_Space and not e.isAutoRepeat():
@@ -681,6 +695,8 @@ class EditsView(QWidget):
         menubar = self._build_menubar()
         root.addWidget(menubar)
         self.canvas = EditCanvas()
+        from draw.input import DeviceStore
+        self.canvas.tablet_in.store = DeviceStore(self.cfg_dir)  # la curva, el umbral y el borrador del lápiz, de Ajustes
         self.canvas.handler = self._mouse
         self.canvas.on_enter = self.end_transform
         self.canvas.zoom_changed = self._update_chrome
@@ -1908,7 +1924,13 @@ class EditsView(QWidget):
         return cb
 
     # ---------------------------------------------------------- herramientas
+    def _end_stroke(self) -> None:
+        """Termina el trazo a medias con su herramienta: cambiar a otra, o perder el aviso de soltar, no lo borra."""
+        if self.stroke_u and self.base is not None and self.doc is not None:
+            self._commit_paint() if self.tool in ("brush", "eraser") else self._commit_stroke()
+
     def set_tool(self, key):
+        self._end_stroke()
         self.tool = key
         self.tool_btn[key].setChecked(True)
         name = {k: tip.split(":")[0] for k, _, tip, _, _ in TOOLS}[key]
@@ -2048,6 +2070,9 @@ class EditsView(QWidget):
             return True
         if self.base is None or self.doc is None:
             return False
+        if kind in ("press", "hover") and self.stroke_u:                # el anterior no llegó a soltarse
+            self._end_stroke()
+            self._tip_up()
         if kind == "press" and getattr(self, "_remove_pick", False):   # «Quitar con un clic»: el clic propone
             self._remove_pick = False
             self.propose_remove(*self._to_u(x, y))
@@ -2168,6 +2193,9 @@ class EditsView(QWidget):
                 self.canvas.stroke_color = self.swatches.fg
             return True
         if kind == "press":
+            if self.tool == "brush" and self.canvas.pen_erases():       # la punta de borrar: el borrador, mientras dure el trazo
+                self.set_tool("eraser")
+                self._tip_back = True
             self.stroke_u = [(xu, yu)]
             self.stroke_p = [self.canvas.pressure()]
             self.canvas.stroke = [(x, y)]
@@ -2180,8 +2208,14 @@ class EditsView(QWidget):
             return True
         if kind == "release" and self.stroke_u:
             self._commit_paint()
+            self._tip_up()
             return True
         return False
+
+    def _tip_up(self) -> None:
+        if getattr(self, "_tip_back", False):
+            self._tip_back = False
+            self.set_tool("brush")
 
     def _paint_target(self, create: bool):
         sel = self._layer()

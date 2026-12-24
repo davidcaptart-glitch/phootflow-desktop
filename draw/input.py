@@ -173,6 +173,7 @@ class DeviceStore:
     def __init__(self, cfg_dir: str):
         self.path = os.path.join(cfg_dir, "dibujo", "dispositivos.json")
         self.profiles: dict[str, DeviceProfile] = {}
+        self.stamp = self._stamp()
         try:
             with open(self.path, encoding="utf-8") as f:
                 for d in json.load(f).get("devices", []):
@@ -192,6 +193,27 @@ class DeviceStore:
         else:  # lo declarado puede cambiar con otro driver
             p.declared = {c for c in declared if c in CAPS} or p.declared
         return p
+
+    def _stamp(self) -> int:
+        try:
+            return os.stat(self.path).st_mtime_ns
+        except OSError:
+            return 0
+
+    def changed(self) -> bool:
+        """¿Se ha guardado algo (Ajustes, otro módulo) desde que se leyó?"""
+        return self._stamp() != self.stamp
+
+    def remember(self, p: DeviceProfile) -> None:
+        """Un lápiz que se usa por primera vez queda en el archivo: así Ajustes lo conoce. No pisa lo guardado por otros."""
+        now = DeviceStore(os.path.dirname(os.path.dirname(self.path)))
+        if p.uid not in now.profiles:
+            now.profiles[p.uid] = p
+            try:
+                now.save()
+            except OSError:               # sin sitio o sin permiso: se dibuja igual
+                pass
+        self.stamp = self._stamp()
 
     def save(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
