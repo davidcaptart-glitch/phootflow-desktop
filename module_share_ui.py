@@ -41,6 +41,7 @@ WHAT = {"studio": "la foto con su revelado", "edits": "la foto con sus capas", "
         "vector": "las mesas de trabajo", "fashion": "la prenda como se ve", "render": "la vista del visor",
         "forms": "la vista del visor", "sculpt": "la vista del visor"}
 THREE_D = ("render", "forms", "sculpt")
+SPACE_PAGES = ("gallery", "delivery", "portal")   # «Compartir…» en un espacio: su página para compartir, por este orden
 
 # Sustituibles en pruebas
 drive_factory = None
@@ -367,6 +368,15 @@ def share_current(shell) -> None:
         _ask(shell, tr("Compartir"), tr("En Flow, la pestaña «Compartir» crea la galería o la revisión."),
              [tr("Entendido")])
         return
+    if env.startswith("ws:"):                      # un espacio con galería, entrega o portal propios: allí
+        try:
+            frame = getattr(shell._ws_views().get(env), "frame", None)
+            key = next((k for k in SPACE_PAGES if k in frame.keys() and not frame.is_locked(k)), None)
+        except Exception:  # noqa: BLE001 - sin vista o sin páginas: se dice abajo
+            key = None
+        if key:
+            frame.go(key)
+            return
     view = getattr(shell, env, None)
     if view is None or env not in ADAPTERS:
         _ask(shell, tr("Compartir"), tr("Desde aquí aún no se comparte."), [tr("Entendido")])

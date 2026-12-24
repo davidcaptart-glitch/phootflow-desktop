@@ -213,6 +213,27 @@ class ShareUiTest(unittest.TestCase):
         a = np.asarray(im, np.int16)
         return int(np.abs(a - a.reshape(-1, 3).mean(0)).max()) <= 6
 
+    def test_share_in_a_space_goes_to_its_gallery(self):
+        from PySide6.QtWidgets import QLabel as L
+        from workspaces import view_kit as VK
+        frames = {}
+        for ws, pages in (("celebration", ("panel", "photos", "gallery")), ("portrait", ("panel", "delivery")),
+                          ("brand", ("panel", "portal")), ("dtf", ("panel", "export"))):
+            f = VK.WorkspaceFrame(ws)
+            for k in pages:
+                f.add_page(k, k, "info", L(k))
+            f.go("panel")
+            frames["ws:" + ws] = f
+            self.addCleanup(f.deleteLater)
+        views = {k: types.SimpleNamespace(frame=f) for k, f in frames.items()}
+        for env, want in (("ws:celebration", "gallery"), ("ws:portrait", "delivery"), ("ws:brand", "portal")):
+            self.MSU.share_current(types.SimpleNamespace(env=env, _ws_views=lambda: views))
+            self.assertEqual(frames[env].current(), want)
+        self.asked.clear()
+        self.MSU.share_current(types.SimpleNamespace(env="ws:dtf", _ws_views=lambda: views))
+        self.assertEqual(frames["ws:dtf"].current(), "panel")            # sin página para compartir: se dice
+        self.assertIn("aún no se comparte", self.asked[-1][1])
+
     def test_action_and_menu(self):
         import actions.registry as R
         R.load_builtin()
