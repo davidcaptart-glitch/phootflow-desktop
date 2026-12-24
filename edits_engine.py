@@ -64,6 +64,7 @@ import numpy as np
 
 import engine as E
 import studio_engine as SE
+from textos import claro
 
 DOC_VERSION = 1
 KINDS = {"liquify": "Licuar", "retouch": "Retoque", "skin": "Piel", "light": "Ojos y luz", "portrait": "Retrato",
@@ -576,7 +577,7 @@ def ensure_lama(progress=None) -> str:
                 progress(done, total)
     if h.hexdigest() != LAMA_SHA256:
         os.remove(p + ".part")
-        raise RuntimeError("El modelo de borrado no supera la verificación SHA-256")
+        raise RuntimeError("El modelo de borrar con IA ha llegado dañado. Vuelve a descargarlo.")
     os.replace(p + ".part", p)
     return p
 
@@ -2719,7 +2720,7 @@ def export_for_events(photos, folder: str, out_dir: str, sizes, quality: int, pr
                 FE.finish("events", [dst])   # versión gratuita (D-274)
                 n += 1
             except Exception as e:
-                p.error = f"{type(e).__name__}: {e}"
+                p.error = claro(e)
     return n
 
 

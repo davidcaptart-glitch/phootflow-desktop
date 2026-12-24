@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDia
                                QWidget)
 
 import fx_engine as FX
+from textos import claro, coma
 
 
 def to_qimage(a: np.ndarray) -> QImage:
@@ -80,7 +81,7 @@ class UpscaleDialog(QDialog):
         self.factor = 2.0
         v = QVBoxLayout(self)
         w0, h0 = size
-        v.addWidget(QLabel(f"Tamaño actual: {w0} × {h0} px ({w0 * h0 / 1e6:.1f} MP)"))
+        v.addWidget(QLabel(f"Tamaño actual: {w0} × {h0} px ({coma(w0 * h0 / 1e6):.1f} MP)"))
         row = QHBoxLayout()
         self.rb = {}
         for f in (2, 3, 4):
@@ -90,7 +91,7 @@ class UpscaleDialog(QDialog):
             self.rb[f] = r
         row.addStretch(1)
         v.addLayout(row)
-        self.ai = QCheckBox("Con IA (Real-ESRGAN: bordes nítidos, sin dientes de sierra). La primera vez se "
+        self.ai = QCheckBox("Con IA (bordes nítidos, sin dientes de sierra). La primera vez se "
                             f"descarga el modelo ({FX.UPSCALE_MB} MB).")
         self.ai.setChecked(True)
         self.ai.toggled.connect(lambda *_: self._info())
@@ -408,7 +409,7 @@ class GeneratorDialog(QDialog):
             else:
                 rgba = self._render(w, h, True)
         except Exception as ex:  # noqa: BLE001
-            self.prev.setText(f"No se pudo: {ex}")
+            self.prev.setText(f"No se pudo: {claro(ex)}")
             return
         bg = checker(w, h) if self.tabs.currentIndex() != 0 else np.zeros((h, w, 3), np.float32)
         if self.tabs.currentIndex() == 1:

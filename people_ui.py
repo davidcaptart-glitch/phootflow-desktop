@@ -17,6 +17,7 @@ import icons as I
 import people as P
 import theme as T
 import ui as UI
+from textos import claro
 
 FACE = 52          # lado de la cara de muestra en el panel
 FACE_BIG = 96      # … y en la ventana de caras
@@ -225,7 +226,7 @@ class PeopleBar(QFrame):
                 if self.known is not None and self.known.sync(P.session_key(self.main.out_dir()), self.people):
                     self.known.save()  # lo nombrado aquí se reconocerá en las próximas sesiones
             except OSError as e:
-                self.main.status.setText(f"No se pudo guardar personas.json: {e}")
+                self.main.status.setText(f"No se pudieron guardar los nombres de las personas: {claro(e)}")
         self._index = self.people.index() if self.people else {}
 
     def match(self, ph) -> bool:

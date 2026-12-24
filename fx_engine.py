@@ -144,7 +144,7 @@ def ensure_upscaler(progress=None) -> str:
                 progress(done, total)
     if h.hexdigest() != UPSCALE_SHA256:
         os.remove(zp)
-        raise RuntimeError("El modelo de ampliación no supera la verificación SHA-256")
+        raise RuntimeError("El modelo de ampliar fotos ha llegado dañado. Vuelve a descargarlo.")
     out = os.path.join(d, UPSCALE_DIR)
     os.makedirs(out, exist_ok=True)
     with zipfile.ZipFile(zp) as z:
@@ -339,7 +339,7 @@ def ensure_face_model(progress=None, cancel=None) -> str:
                 progress(done, total)
     if h.hexdigest() != FACE_SHA256:
         os.remove(part)
-        raise RuntimeError("El modelo de caras no supera la verificación SHA-256")
+        raise RuntimeError("El modelo de las caras ha llegado dañado. Vuelve a descargarlo.")
     os.replace(part, face_model_path())
     return face_model_path()
 

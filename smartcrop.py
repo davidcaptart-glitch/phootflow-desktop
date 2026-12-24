@@ -62,7 +62,7 @@ def ensure_model(dest_dir: str, progress=None) -> str:
                 progress(done, total)
     if h.hexdigest() != MODEL_SHA256:
         os.remove(tmp)
-        raise RuntimeError("El modelo de objetos descargado no supera la verificación SHA-256")
+        raise RuntimeError("El modelo que encuentra personas y pelotas ha llegado dañado. Vuelve a descargarlo.")
     os.replace(tmp, path)
     return path
 

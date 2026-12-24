@@ -64,7 +64,7 @@ def ensure_model(dest_dir: str) -> str:
             f.write(chunk)
     if _sha256(tmp) != MODEL_SHA256:
         os.remove(tmp)
-        raise RuntimeError("face_landmarker.task: SHA-256 no coincide")
+        raise RuntimeError("El modelo que mira los ojos ha llegado dañado. Vuelve a descargarlo.")
     os.replace(tmp, path)
     return path
 

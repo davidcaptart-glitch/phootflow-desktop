@@ -13,6 +13,7 @@ import edits_engine as EE
 import edits_smart as ES
 import settings_link as SL
 from studio import ROLE, Section, _btn
+from textos import claro
 
 STATE_TEXT = {"ok": "Objeto inteligente: enlazado al original, al día.",
               "modified": SL.tr("⚠ El original ha cambiado: «Actualizar desde el original» trae la versión nueva."),
@@ -103,7 +104,7 @@ def add_vector(view, path: str, at=None):
         lay = EV.make_layer(view.doc, view.folder, path, above=sel["id"] if sel and sel["kind"] not in
                             EE.OVERLAY else None, at=at)
     except (OSError, ValueError) as e:
-        view.status.setText(f"No se pudo colocar el dibujo: {e}")
+        view.status.setText(f"No se pudo colocar el dibujo: {claro(e)}")
         return None
     view.layer_id = lay["id"]
     view.set_tool("move")

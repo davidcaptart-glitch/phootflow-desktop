@@ -139,7 +139,7 @@ def ensure_model(model_dir: str | None = None) -> str:
         return path
     data = net.urlopen(urllib.request.Request(SEG_URL, headers={"User-Agent": "PhootFlow"}), 60).read()
     if hashlib.sha256(data).hexdigest() != SEG_SHA256:
-        raise RuntimeError("El modelo de segmentación no supera la verificación SHA-256")
+        raise RuntimeError("El modelo que separa a las personas ha llegado dañado. Vuelve a descargarlo.")
     with open(path + ".part", "wb") as f:
         f.write(data)
     os.replace(path + ".part", path)

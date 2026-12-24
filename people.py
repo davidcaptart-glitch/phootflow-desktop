@@ -82,7 +82,7 @@ def ensure_model(dest_dir: str, progress=None) -> str:
                 progress(done, total)
     if h.hexdigest() != MODEL_SHA256:
         os.remove(tmp)
-        raise RuntimeError("El modelo de reconocimiento de caras no supera la verificación SHA-256")
+        raise RuntimeError("El modelo para reconocer caras ha llegado dañado. Vuelve a descargarlo.")
     os.replace(tmp, path)
     return path
 

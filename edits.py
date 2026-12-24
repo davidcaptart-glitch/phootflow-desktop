@@ -37,6 +37,7 @@ import settings_link as SL
 import theme as T
 from history import live as HL
 from studio import ROLE, FilmDelegate, Item, SliderRow, _btn, _pixmap, quick_thumb
+from textos import claro, coma
 
 PROXY_PX = 2048
 # clave, icono, consejo, atajo, tipo de capa sobre la que trabaja
@@ -782,7 +783,7 @@ class EditsView(QWidget):
         try:
             path = EE.import_image(self.folder, src)
         except OSError as e:
-            self.status.setText(f"No se pudo copiar la imagen: {e}")
+            self.status.setText(f"No se pudo copiar la imagen: {claro(e)}")
             return None
         kw = {"path": path}
         if at:
@@ -1131,9 +1132,9 @@ class EditsView(QWidget):
             pct = 0
         name = self.cur.name + os.path.splitext(self.cur.path)[1] if self.cur else "Sin foto"
         lay = self._layer()
-        self.doc_tab.setText(f"×   {name} @ {pct:.1f} % ({lay['name'] if lay else 'Fondo'}, RGB/8)"
+        self.doc_tab.setText(f"×   {name} @ {coma(pct):.1f} % ({lay['name'] if lay else 'Fondo'}, RGB/8)"
                              + ("*" if self.doc and len(self.hist) > 1 else ""))
-        self.st_zoom.setText(f"{pct:.1f} %" if pct else "—")
+        self.st_zoom.setText(f"{coma(pct):.1f} %" if pct else "—")
         if self.cur:
             try:
                 fw, fh = E.full_size(self.cur.path)
@@ -1455,8 +1456,8 @@ class EditsView(QWidget):
                 self.fmt.setItemData(self.fmt.count() - 1, why, Qt.ToolTipRole)
         self.size = QComboBox()
         self.size.addItems(["Tamaño original", "2048 px lado largo", "1080 px lado largo",
-                            "Ampliar ×2 con IA (Real-ESRGAN)"])
-        self.size.setItemData(3, "Dobla el ancho y el alto con IA local (Real-ESRGAN, la primera vez se descargan "
+                            "Ampliar ×2 con IA"])
+        self.size.setItemData(3, "Dobla el ancho y el alto con IA en tu equipo (la primera vez se descargan "
                                  "5 MB): bordes nítidos sin dientes de sierra. Para imprimir grande o recortes muy "
                                  "cerrados. Tarda unos minutos por foto.", Qt.ToolTipRole)
         qrow = QHBoxLayout()
@@ -1751,8 +1752,8 @@ class EditsView(QWidget):
 
         lay = page("enhance")
         self.enh_w = {}
-        for key, label, tip in (("detail", "Enfocar y limpiar", "Real-ESRGAN: quita ruido y artefactos y redibuja los bordes"),
-                                ("faces", "Caras", "GFPGAN: restaura las caras blandas; inventa pestañas, iris y dientes"),
+        for key, label, tip in (("detail", "Enfocar y limpiar", "Con IA: quita el ruido y las manchas de compresión y redibuja los bordes"),
+                                ("faces", "Caras", "Con IA: arregla las caras blandas; inventa pestañas, iris y dientes"),
                                 ("light", "Aclarar", "Sube la luz de lo que sigue oscuro (sin IA)")):
             c = QCheckBox(label)
             c.setToolTip(tip)
@@ -2543,7 +2544,7 @@ class EditsView(QWidget):
         try:
             path = EE.new_canvas(self.folder, wsp.value(), hsp.value(), color["v"], name.text())
         except OSError as e:
-            self.status.setText(f"No se pudo crear el lienzo: {e}")
+            self.status.setText(f"No se pudo crear el lienzo: {claro(e)}")
             return
         self._add_item(path)
         self.open_photo(path)
@@ -2823,7 +2824,7 @@ class EditsView(QWidget):
             elif isinstance(v, list):
                 v = f"{len(v)} elementos"
             elif isinstance(v, float):
-                v = f"{v:g}"
+                v = f"{coma(v):g}"
             vals.append(f"{k}: {v}")
         if vals:
             rows.append(" · ".join(vals)[:400])
@@ -2856,7 +2857,7 @@ class EditsView(QWidget):
         try:
             path = EE.import_image(self.folder, dlg.path)
         except OSError as e:
-            self.status.setText(f"No se pudo copiar la imagen: {e}")
+            self.status.setText(f"No se pudo copiar la imagen: {claro(e)}")
             return
         fh, fw = EE.apply_crop(self.base, self.box).shape[:2]
         try:
@@ -3606,7 +3607,7 @@ class EditsView(QWidget):
                     "esta vez)…"))
                 self.lama_done.emit("")
             except Exception as e:
-                self.lama_done.emit(f"{type(e).__name__}: {e}")
+                self.lama_done.emit(claro(e))
 
         self.pb.show()
         threading.Thread(target=job, daemon=True).start()
@@ -3889,7 +3890,7 @@ class EditsView(QWidget):
             except Exception as e:
                 if self._halt.is_set():
                     return
-                self.rendered.emit(n, None, f"{type(e).__name__}: {e}", {})
+                self.rendered.emit(n, None, claro(e), {})
 
     @staticmethod
     def _resolve_sources(comp, base, doc, key, box=None) -> list:
@@ -3947,7 +3948,7 @@ class EditsView(QWidget):
                 try:
                     EE.save(self.folder, self.cur.path, self.doc)
                 except OSError as e:
-                    self.status.setText(f"No se pudo guardar: {e}")
+                    self.status.setText(f"No se pudo guardar: {claro(e)}")
 
     def toggle_before(self):
         self.set_compare("off" if self.canvas.cmp.mode == "full" else "full")
@@ -3997,7 +3998,7 @@ class EditsView(QWidget):
                 try:
                     FX.ensure_upscaler()
                 except Exception as e:
-                    self.export_progress.emit(0, len(jobs), f"Sin el modelo de IA ({e}): ampliación clásica")
+                    self.export_progress.emit(0, len(jobs), f"Sin el modelo de IA ({claro(e)}): ampliación clásica")
             for i, (it, doc) in enumerate(jobs):
                 if self._halt.is_set():
                     return
@@ -4010,7 +4011,7 @@ class EditsView(QWidget):
                                                                 f"{os.path.splitext(out)[1][1:].upper()}")
                 except Exception as e:
                     fails.append(it.name)
-                    self.export_progress.emit(i, len(jobs), f"Error en {it.name}: {e}")
+                    self.export_progress.emit(i, len(jobs), f"Error en {it.name}: {claro(e)}")
                     continue
             self.export_progress.emit(len(jobs), len(jobs), EXV.export_summary(len(jobs), fails, "Edits"))
 
@@ -4041,7 +4042,7 @@ class EditsView(QWidget):
                 rgb = np.dstack([rgb, (np.clip(alpha, 0, 1) * 255 + 0.5).astype(np.uint8)])
         except Exception as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Vectorizar", f"No se pudo preparar la foto: {e}")
+            QMessageBox.warning(self, "Vectorizar", f"No se pudo preparar la foto: {claro(e)}")
             return
         QApplication.restoreOverrideCursor()
         out = os.path.join(self.folder, "Edits")
@@ -4070,7 +4071,7 @@ class EditsView(QWidget):
                 rgb = np.dstack([rgb, (np.clip(alpha, 0, 1) * 255 + 0.5).astype(np.uint8)])
         except Exception as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Convertir en vector", f"No se pudo preparar la foto: {e}")
+            QMessageBox.warning(self, "Convertir en vector", f"No se pudo preparar la foto: {claro(e)}")
             return
         QApplication.restoreOverrideCursor()
         action, job_id = VU.convert_to_vector(self, np.ascontiguousarray(rgb), "edits",
@@ -4085,7 +4086,7 @@ class EditsView(QWidget):
         try:
             eng.import_as(job_id, "file_png", dest=dest, size=int(max(rgb.shape[:2])))
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Convertir en vector", str(e))
+            QMessageBox.warning(self, "Convertir en vector", claro(e))
             return
         rec = eng.record(job_id) or {}
         sel = self._layer()
