@@ -37,7 +37,7 @@ class LicenciasFuncion(unittest.TestCase):
             pg.base(hasta="014")
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 6", r.stdout)
+            self.assertIn("pass 7", r.stdout)
         finally:
             pg.stop()
 

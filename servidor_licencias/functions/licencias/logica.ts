@@ -84,15 +84,21 @@ async function sha256(texto: string): Promise<string> {
 }
 
 // Derechos efectivos. `sinPrueba`: la prueba de esta licencia no es de este PC (014, `prueba_aqui`).
+export const RELOJ_MARGEN = 120;                          // segundos
+
 async function derechosDe(deps: Deps, lic: Fila, ahora: number, sinPrueba: boolean): Promise<Resultado> {
   const cat = await deps.catalogo();
   const [k, x] = await Promise.all([deps.contrataciones(String(lic.id)), deps.concesiones(String(lic.id))]);
   if (k.error || x.error) throw new Error("contrataciones");
+  // `inicio`/`desde` los pone now() de Postgres, y aquí se mira con el reloj de la función: si el de la base va un
+  // poco por delante, la prueba o la compra recién hechas saldrían «aún no empezadas» en la misma petición (y el PC,
+  // en gratuita). Lo que empieza dentro de RELOJ_MARGEN se da por empezado; más allá, sigue siendo futuro.
+  const ya = (t: number | null) => t != null && t > ahora && t - ahora <= RELOJ_MARGEN ? ahora : t;
   const contrataciones = k.data!.map((r) => ({
-    ...r, inicio: secs(r.inicio), fin_periodo: secs(r.fin_periodo), gracia_hasta: secs(r.gracia_hasta),
+    ...r, inicio: ya(secs(r.inicio)), fin_periodo: secs(r.fin_periodo), gracia_hasta: secs(r.gracia_hasta),
   })) as Parameters<typeof resolve>[1];
   const concesiones = x.data!.filter((r) => !(sinPrueba && r.motivo === "prueba"))
-    .map((r) => ({ ...r, desde: secs(r.desde), hasta: secs(r.hasta) })) as Parameters<typeof resolve>[2];
+    .map((r) => ({ ...r, desde: ya(secs(r.desde)), hasta: secs(r.hasta) })) as Parameters<typeof resolve>[2];
   return resolve(lic as { estado?: string }, contrataciones, concesiones, cat, ahora);
 }
 

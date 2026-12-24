@@ -249,6 +249,7 @@ test("backoffice: ver las pruebas de un PC y darle otra (con motivo, auditado)",
     return { status: r.status, body: await r.json() };
   };
   const eq = await psql(`select e.id from public.equipos e where e.huella = '${h1}'`);
+  assert.match(eq, /^[0-9a-f-]{36}$/, "el PC de la prueba ocupa su sitio en equipos");
   const l = await mandar({ accion: "pruebas", equipo: eq });
   assert.equal(l.status, 200, JSON.stringify(l.body));
   assert.deepEqual(l.body.pruebas.map((x) => x.bloquea), [true]);
@@ -264,4 +265,27 @@ test("backoffice: ver las pruebas de un PC y darle otra (con motivo, auditado)",
     and licencia_id = (select licencia_id from public.pruebas where id = '${prueba}')`);
   const otra = await persona();
   assert.equal((await entrar(otra, h1, h2, true)).body.prueba, "empezada");
+});
+
+test("el reloj de la base va por delante del de la función: la prueba recién empezada vale ya", conPg, async () => {
+  for (const atras of [60_000, 1_000]) {           // la función 60 s y 1 s por detrás de Postgres
+    const deps = { ...conBase, ahora: () => Date.now() - atras };
+    const yo = await persona();
+    const h1 = hex();
+    const r = await pedir(deps, { accion: "cuenta", huella: h1, huella2: hex(), nombre: "PC", version: VERSION,
+      prueba: true }, yo.auth);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.prueba, "empezada");
+    assert.equal(r.body.modo, "completo", `con ${atras} ms de diferencia`);
+    assert.equal(await psql(`select count(*) from public.equipos where huella = '${h1}'`), "1");
+  }
+  // lo que de verdad empieza más tarde sigue siendo futuro: una concesión dentro de una hora no da nada
+  const yo = await persona();
+  const h1 = hex();
+  await pedir(conBase, { accion: "cuenta", huella: h1, nombre: "PC", version: VERSION }, yo.auth);
+  const lic = await psql(`select id from public.licencias where cuenta_id = '${yo.uid}'`);
+  await psql(`insert into public.concesiones (licencia_id, derecho, desde, motivo) values ('${lic}',
+    'environment.events.access', now() + interval '1 hour', 'futura')`);
+  const r = await pedir(conBase, { accion: "cuenta", huella: h1, nombre: "PC", version: VERSION }, yo.auth);
+  assert.equal(r.body.modo, "gratuita");
 });
