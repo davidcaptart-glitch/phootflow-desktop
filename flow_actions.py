@@ -75,8 +75,18 @@ def handlers(view) -> dict:
         h["flow.add." + k] = lambda k=k: v.add_shape(k)
     for k, _n in AF.ALIGN:
         h["flow.object.align_" + k] = lambda k=k: v.align(k)
-    # sin documento abierto no hacen nada (Ctrl+K o una receta desde el inicio de Flow)
-    out = {aid: (fn if aid in _NO_DOC else (lambda fn=fn: fn() if v.doc else None)) for aid, fn in h.items()}
+    # sin documento abierto lo dicen en el inicio de Flow (Ctrl+K o una receta desde allí)
+    import actions.registry as AR
+
+    def need_doc(aid, fn):
+        def run():
+            if v.doc:
+                return fn()
+            if hasattr(v, "no_doc"):                   # dice qué falta en vez de no hacer nada
+                a = AR.get(aid)
+                v.no_doc(a.name if a else "")
+        return run
+    out = {aid: (fn if aid in _NO_DOC else need_doc(aid, fn)) for aid, fn in h.items()}
     import flow_ai
     out.update(flow_ai.handlers(v))          # las de la IA, con parámetros: sin documento lo dicen ellas
     return out

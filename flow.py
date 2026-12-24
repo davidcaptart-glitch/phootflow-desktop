@@ -823,6 +823,10 @@ class FlowView(QWidget):
         b.clicked.connect(self.recover_all)
         rb.addWidget(b)
         outer.addWidget(self.recover_bar)
+        self.home_hint = _label("", "warn")       # lo que se pidió sin documento abierto (no_doc)
+        self.home_hint.setWordWrap(True)
+        self.home_hint.hide()
+        outer.addWidget(self.home_hint)
         grid = QGridLayout()
         grid.setSpacing(10)
         icons = {FM.MULTIPAGE: "review", FM.CANVAS: "graphics", FM.PRESENTATION: "studio", FM.DIAGRAM: "sliders",
@@ -880,6 +884,19 @@ class FlowView(QWidget):
         self.recent.customContextMenuRequested.connect(self._recent_menu)
         outer.addWidget(self.recent, 1)
         return w
+
+    def no_doc(self, what: str = "") -> None:
+        """Una orden que necesita un documento, pedida desde el inicio: se dice qué falta (antes no hacía nada)."""
+        what = what.strip().rstrip("…") if what else ""
+        self.home_hint.setText((f"«{what}» necesita un documento abierto. " if what else "No hay ningún documento "
+                                "abierto. ") + "Crea uno con un tipo de abajo o abre uno de «Recientes».")
+        self.home_hint.show()
+        t = getattr(self, "_hint_timer", None)
+        if t is None:
+            t = self._hint_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.timeout.connect(self.home_hint.hide)
+        t.start(8000)
 
     def refresh_home(self):
         self.recent.clear()
@@ -2947,7 +2964,7 @@ class FlowView(QWidget):
 
     def export_dialog(self):
         if not self.doc:
-            return
+            return self.no_doc("Exportar")
         dlg = QDialog(self)
         dlg.setWindowTitle("Exportar y entregar")
         f = QFormLayout(dlg)

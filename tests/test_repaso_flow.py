@@ -68,6 +68,22 @@ class FlowTest(ShellCase):
         self.sh.switch("flow", quiet=True)      # al volver, el Shell pone el nombre, no el código del archivo
         self.assertEqual(self.sh.tabs.tabs["flow"].name.text(), "Álbum de Ana")
 
+    def test_flow_without_document_says_what_is_missing(self):
+        """Desde el inicio de FLOW, Ctrl+Z, Exportar o añadir dicen que falta un documento (antes, nada)."""
+        import actions.bind as AB
+        f = self.sh.flow
+        self.sh.switch("flow", quiet=True)
+        f.go_home()
+        f.export_dialog()
+        self.assertFalse(f.home_hint.isHidden())
+        self.assertIn("«Exportar» necesita un documento abierto", f.home_hint.text())
+        f.home_hint.hide()
+        import flow_actions
+        flow_actions.handlers(f)["flow.edit.undo"]()
+        self.assertFalse(f.home_hint.isHidden())
+        self.assertIn("necesita un documento abierto", f.home_hint.text())
+        self.assertIsNotNone(AB)
+
 
 if __name__ == "__main__":
     unittest.main()
