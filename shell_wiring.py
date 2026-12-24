@@ -748,6 +748,12 @@ def install(shell, v) -> None:
         shell._expiry_timer.start()
     except Exception:
         pass
+    try:   # una foto que pasa a «no» y sigue en enlaces abiertos: se avisa con «Quitarla de los enlaces» (nunca sola)
+        import exposure_ui as EXU
+        import library_ui as LU
+        EXU.install(shell, LU._cfg_dir(shell))
+    except Exception:
+        pass
     try:   # STORAGE (modo híbrido): retoma en un hilo lo que quedó en la cola; sin modo híbrido no hace nada
         _start_storage(shell)
     except Exception:

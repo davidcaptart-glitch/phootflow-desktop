@@ -62,6 +62,9 @@ class FakeDrive:
     def trash(self, fid):
         self.files[fid]["trashed"] = True
 
+    def metadata(self, fid):
+        return {"id": fid, "name": self.files[fid]["name"], "parents": [self.files[fid]["parent"]]}
+
     def visible(self, folder):
         """Lo que ve quien tiene el enlace de `folder` (sin la papelera ni lo sacado de ella)."""
         return sorted(f["name"] for f in self.files.values()

@@ -228,6 +228,9 @@ class FlowCompatTest(Base):
                 self.assertNotEqual(data, f.read())                  # vista protegida, no la foto
         rec = self.links().find("flow", g["id"])
         self.assertEqual((rec["kind"], rec["protection"], rec["role"]), ("gallery", "medium", "commenter"))
+        from collab.transport import drive_inbox as DI          # qué foto es cada archivo: para sacarla si pasa a «no»
+        got = {f["file_id"]: os.path.normcase(f["path"]) for f in DI.files_of(self.links().st, rec["id"])}
+        self.assertEqual(got, {it["file_id"]: os.path.normcase(os.path.abspath(it["src"])) for it in g["items"]})
 
     def test_existing_shares_keep_working(self):
         """Una compartición de antes (sin `protection`) sube lo mismo, con el mismo enlace y comentarios."""

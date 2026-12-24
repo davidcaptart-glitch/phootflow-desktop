@@ -128,8 +128,14 @@ def publish(drive, s: dict, items: list[dict], render, parent: str = "root", pro
     ln = _links(drive)
     if ln is not None:
         try:
-            ln.record(ORIGIN, s["id"], "gallery" if s.get("kind") == "gallery" else "review", s.get("name", ""),
-                      s.get("folder_id", ""), s.get("link", ""), ROLE, protection_of(s) or NO_PROTECTION)
+            rec = ln.record(ORIGIN, s["id"], "gallery" if s.get("kind") == "gallery" else "review", s.get("name", ""),
+                            s.get("folder_id", ""), s.get("link", ""), ROLE, protection_of(s) or NO_PROTECTION)
+            from collab.transport import drive_inbox as DI     # qué foto es cada archivo: para sacarla si pasa a «no»
+            DI._ready(ln.st)
+            with ln.st.tx() as db:
+                db.execute("delete from drive_file where link_id = ?", (rec["id"],))
+            DI.record_files(ln.st, rec["id"], [(it["file_id"], it["src"]) for it in s.get("items", [])
+                                               if it.get("file_id") and it.get("src")])
         except Exception:  # noqa: BLE001
             pass
         finally:

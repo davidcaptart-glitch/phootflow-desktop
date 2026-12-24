@@ -1,0 +1,127 @@
+"""El aviso de una foto con «no» que sigue en enlaces abiertos (Qt, sobre `collab.exposure`).
+
+`install(shell, cfg)` vigila: al cambiar en LIBRARY quién sale, un consentimiento o «no compartir» (`exposure.listen`),
+al arrancar y cada hora. Mira en un hilo; si encuentra algo, pregunta con los enlaces de cada foto y el botón
+«Quitarla de los enlaces». Nunca la quita sin ese clic ni la da por quitada sin comprobarlo: lo que no se puede se dice
+y se vuelve a avisar. «Ahora no» calla hasta que cambie lo encontrado (o al volver a abrir PhootFlow).
+"""
+from __future__ import annotations
+
+import threading
+
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtWidgets import QMessageBox
+
+from collab import exposure as EX
+
+TITLE = "Una foto que ya no puede salir sigue compartida"
+REMOVE = "Quitarla de los enlaces"
+LATER = "Ahora no"
+EVERY_MS = 60 * 60 * 1000
+WAIT_MS = 1500            # tras el cambio: varios cambios seguidos, una sola mirada
+
+# Sustituibles en pruebas
+ask = None                # fn(título, texto, botones) -> índice o -1
+drive_factory = None
+sync = False
+
+
+def _ask(parent, title, text, buttons):
+    if ask is not None:
+        return ask(title, text, buttons)
+    m = QMessageBox(QMessageBox.Warning, title, text, QMessageBox.NoButton, parent)
+    bs = [m.addButton(b, QMessageBox.AcceptRole if i == 0 else QMessageBox.RejectRole) for i, b in enumerate(buttons)]
+    m.exec()
+    return bs.index(m.clickedButton()) if m.clickedButton() in bs else -1
+
+
+def _drive(cfg):
+    if drive_factory is not None:
+        return drive_factory()
+    import drive as D
+    d = D.Drive(cfg)
+    return d if d.connected() else None
+
+
+def question(found: list[dict]) -> str:
+    n = len({x["path"] for x in found})
+    head = ("Has marcado que esta foto no puede salir, pero sigue a la vista en enlaces que ya compartiste:"
+            if n == 1 else f"Has marcado que {n} fotos no pueden salir, pero siguen a la vista en enlaces que ya "
+                           "compartiste:")
+    return (head + "\n\n" + EX.describe(found) + "\n\nNo se quitan solas. «Quitarla de los enlaces» las saca de cada "
+            "uno y comprueba que ya no las ve nadie; lo demás sigue igual.")
+
+
+def result_text(res: dict) -> str:
+    if not res["failed"]:
+        return "Sacada de los enlaces y comprobado: quien tiene el enlace ya no la ve."
+    return ("No se ha podido sacar todo; lo que falta sigue a la vista y se volverá a avisar:\n· "
+            + "\n· ".join(res["failed"]) + (f"\n\nSí se han sacado {res['done']}." if res["done"] else ""))
+
+
+class Watch(QObject):
+    poke = Signal()                 # desde cualquier hilo: algo pudo pasar a «no»
+    found = Signal(object)
+
+    def __init__(self, parent, cfg: str):
+        super().__init__(parent)
+        self.parent_w, self.cfg = parent, cfg
+        self.dismissed = ""         # firma de lo que se dejó para luego
+        self.busy = False
+        self.wait = QTimer(self)
+        self.wait.setSingleShot(True)
+        self.wait.setInterval(WAIT_MS)
+        self.wait.timeout.connect(self.check)
+        self.poke.connect(self.wait.start)
+        self.found.connect(self._show)
+        self.hourly = QTimer(self)
+        self.hourly.setInterval(EVERY_MS)
+        self.hourly.timeout.connect(self.check)
+        self.hourly.start()
+        self._fn = self.poke.emit
+        EX.listen(self._fn)
+        self.destroyed.connect(lambda *_: EX.unlisten(self._fn))
+
+    def check(self) -> None:
+        if self.busy:
+            return
+        self.busy = True
+
+        def run():
+            try:
+                out = EX.scan(self.cfg)
+            except Exception:  # noqa: BLE001 - se mira otra vez la próxima
+                out = []
+            self.found.emit(out)
+        if sync:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True, name="collab-exposure").start()
+
+    def _show(self, found) -> None:
+        self.busy = False
+        if not found or EX.signature(found) == self.dismissed:
+            return
+        if _ask(self.parent_w, TITLE, question(found), [REMOVE, LATER]) != 0:
+            self.dismissed = EX.signature(found)
+            return
+        self.dismissed = ""
+        drive = _drive(self.cfg)
+        if drive is None:
+            _ask(self.parent_w, TITLE, "Conecta Google Drive (Ajustes › Almacenamiento y nube) para sacarla: hasta "
+                                       "entonces sigue a la vista.", ["Entendido"])
+            self.dismissed = EX.signature(found)
+            return
+        try:
+            res = EX.withdraw(drive, self.cfg, found)
+        except Exception as e:  # noqa: BLE001
+            res = {"done": 0, "failed": [str(e)]}
+        _ask(self.parent_w, TITLE, result_text(res), ["Entendido"])
+        # lo que falló no se calla: se vuelve a avisar al cambiar algo y en la próxima mirada de cada hora
+
+
+def install(shell, cfg: str) -> Watch:
+    w = Watch(shell, cfg)
+    shell._exposure = w
+    QTimer.singleShot(5000, w.check)     # al arrancar, sin frenarlo
+    return w

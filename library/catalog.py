@@ -86,6 +86,15 @@ create index if not exists history_ref on history (ref);
 """
 
 
+def _privacy_changed() -> None:
+    """Algo pudo pasar a «no»: quien vigila los enlaces abiertos (`collab.exposure`) mira. Nunca lanza."""
+    try:
+        from collab import exposure
+        exposure.changed()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class CatalogError(ValueError):
     pass
 
@@ -496,6 +505,8 @@ class Catalog:
             for k in ("status", "perms", "owner", "org"):
                 if k in fields:
                     self._trail(db, aid, k, a[k], fields[k], source, None, by)
+        if "perms" in fields:
+            _privacy_changed()
         return self.asset(aid)
 
     def remove_asset(self, aid: str, by: str = "") -> None:
@@ -614,6 +625,8 @@ class Catalog:
             changed = ", ".join(k for k in fields if k not in ("by",))
             db.execute("insert into history (ref, action, detail, by, at) values (?,?,?,?,?)",
                        (ref, "update", changed, by, time.time()))
+        if "data" in fields or "sensitive" in fields:
+            _privacy_changed()                        # el consentimiento de una persona
         return self.entity(ref)
 
     def delete_entity(self, ref: str, by: str = "") -> None:
@@ -756,6 +769,8 @@ class Catalog:
             for ref in (subject, obj):
                 db.execute("insert into history (ref, action, detail, by, at) values (?,?,?,?,?)",
                            (ref, "relate", f"{subject} {predicate} {obj}", by, now))
+        if predicate == "depicts":
+            _privacy_changed()                        # ahora se sabe que sale alguien
         return self.relation(rid)
 
     def suggest(self, subject: str, predicate: str, obj: str, source: str, score: float, note: str = "") -> dict | None:
@@ -790,6 +805,8 @@ class Catalog:
         with self._tx() as db:
             db.execute("update relation set state=?, by=?, decided=? where id=?", (state, by, time.time(), rid))
             self._trail(db, rid, "state", r["state"], state, "manual", None, by)
+        if r["predicate"] == "depicts":
+            _privacy_changed()
         return self.relation(rid)
 
     def confirm(self, rid: str, by: str = "") -> dict:
