@@ -1922,9 +1922,15 @@ class Main(QMainWindow):
         y tipo de evento (89 MB). Si no hay red, la app usa los métodos sin IA."""
         model_dir = os.path.join(CFG_DIR, "modelos")
 
+        def say(text):
+            try:               # cerrar PhootFlow mientras carga: la ventana ya no está y el aviso no tiene a quién ir
+                self.models_status.emit(text)
+            except (RuntimeError, TypeError):
+                pass
+
         def prog(a, b):
             if b:
-                self.models_status.emit(f"Descargando el modelo de IA de tipo de evento ({a * 100 // b} %)…")
+                say(f"Descargando el modelo de IA de tipo de evento ({a * 100 // b} %)…")
 
         def job():
             ensure_extras()
@@ -1932,16 +1938,15 @@ class Main(QMainWindow):
             import masks as M
             M.configure(model_dir)
             E.setup_scene_ai(model_dir, prog)
-            E.setup_detector(model_dir, lambda a, b: b and self.models_status.emit(
+            E.setup_detector(model_dir, lambda a, b: b and say(
                 f"Descargando el modelo de IA de recorte ({a * 100 // b} %)…"))
             if E.faces_enabled():
                 self._setup_faces(model_dir)
             bits = ["ojos cerrados" if E.EYES["ready"] else "", "tipo de evento" if E.AI["ready"] else "",
                     "recorte inteligente" if E.DET["ready"] else "", "personas" if E.FACES["ready"] and E.faces_enabled() else ""]
             bits = [b for b in bits if b]
-            self.models_status.emit("IA lista: " + ", ".join(bits[:-1]) + (" y " if len(bits) > 1 else "")
-                                    + bits[-1] + "." if bits else
-                                    "IA no disponible (sin conexión la primera vez): se usan los métodos clásicos.")
+            say("IA lista: " + ", ".join(bits[:-1]) + (" y " if len(bits) > 1 else "") + bits[-1] + "." if bits else
+                "IA no disponible (sin conexión la primera vez): se usan los métodos clásicos.")
 
         threading.Thread(target=job, daemon=True).start()
 
