@@ -379,6 +379,10 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-370 | Joyería, **ida y vuelta** con FORMS y SCULPT (la joya se edita en FORMS, se detalla en SCULPT y se vuelve) y **varias gemas**, en FORMS y en el configurador: más, más grandes o más pequeñas. Lo cambiado a mano nunca se pierde y se dice qué vuelve como malla. | Pedida por David (24/12/2026) |
 | D-371 | Joyería: la **talla** del anillo se cambia en cualquier momento, también con la pieza terminada. | Pedida por David (24/12/2026) |
 | D-372 | Joyería, además de anillos: **colgantes, pendientes y pulseras**, cada uno con su modo y sus bases de partida. | Pedida por David (24/12/2026) |
+| D-373 | Lámina de Joyería «Varias gemas, FORMS y SCULPT» (Joyeria4, pantallas 15 a 21) **aprobada**: gemas por grupos con aviso si no caben, seguir en FORMS o SCULPT y volver, versiones que no se pierden, y cambiar la talla en cualquier paso, con varias tallas de un diseño a la vez. Con la joya cambiada a mano, por defecto «Adaptar solo el aro». | Aprobada por David (24/12/2026) |
+| D-374 | Segunda lámina de Ilustración (Ilustracion2) **aprobada**: personaje de cómic por piezas y modelo 3D para calcar (concreta D-365). | Aprobada por David (24/12/2026) |
+| D-375 | Lámina de PhootFlow Live «Invitados» y «Recibir fotos» (LiveInvitados) **aprobada**, con marca de agua pequeña en la esquina por defecto. | Aprobada por David (24/12/2026) |
+| D-376 | IA propia: **autorizada la descarga** al PC de David del modelo base Qwen3.5-4B Q8 (Hugging Face, unsloth, 4,48 GB, una vez, solo si el entrenamiento mejora la nota) y de lo aprendido cada día en Kaggle (unos 42 MB). Uso personal, no va en PhootFlow (D-362). | Aprobada por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
