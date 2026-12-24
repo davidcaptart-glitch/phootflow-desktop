@@ -1036,6 +1036,13 @@ class Edits(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(out_dir, "Entrega", "Color", "a.jpg")))  # 1080 = el de entrega
 
 
+def has_font(G, el: dict) -> bool:
+    """¿Qt tiene la fuente que pide el texto, o mide con otra?"""
+    from PySide6.QtGui import QFontInfo
+    want = (el.get("font") or "").lower()
+    return not want or QFontInfo(G.text_font(el)).family().lower() == want
+
+
 class Graphics(unittest.TestCase):
     """Diseño tipo Canva/Illustrator sobre imágenes sintéticas."""
 
@@ -1314,8 +1321,14 @@ class Graphics(unittest.TestCase):
                 for e in texts:
                     e["text"] = "Celebración del décimo octavo cumpleaños de Mireia y sus amigos " * 2
                     G.fit_text(e)
-                    self.assertLessEqual(e["h"], e["fit_h"] + 0.5, f"{name}: {e['text'][:10]}")
                     self.assertLessEqual(e["size"], e["size_max"])
+                    if not has_font(G, e):
+                        # sin su fuente, Qt mide con otra cualquiera (con offscreen, «Arial Black» y «Bahnschrift …»
+                        # no se encuentran por su nombre): cuánto cabe al tamaño mínimo no dice nada de la plantilla
+                        with self.subTest(plantilla=name, fuente=e.get("font")):
+                            self.skipTest(f"sin la fuente «{e.get('font')}» en esta máquina")
+                        continue
+                    self.assertLessEqual(e["h"], e["fit_h"] + 0.5, f"{name}: {e['text'][:10]}")
                 texts.sort(key=lambda e: e["y"])
                 for a_, b_ in zip(texts, texts[1:]):
                     if a_["x"] < b_["x"] + b_["w"] and b_["x"] < a_["x"] + a_["w"]:
