@@ -98,6 +98,32 @@ class LazyViews(unittest.TestCase):
             sh.close()
             APP.processEvents()
 
+    def test_ctrl_k_lists_modules_not_created(self):
+        """Ctrl+K enseña las acciones de un módulo aunque su vista aún no exista; al usarla, se entra y se crea."""
+        import actions.bind as AB
+        sh = _shell()
+        try:
+            env = [e for e in sh.LAZY_VIEWS if e != sh.env][0]
+            seen = []
+            entries = AB.palette_entries(go=lambda e: (seen.append(e), sh.switch(e, quiet=True)),
+                                         pending=[e for e in sh.LAZY_VIEWS if sh.made(e) is None])
+            mine = [x for x in entries if x[2].startswith(env + " ")]
+            self.assertTrue(mine, env)
+            self.assertIsNone(sh.made(env))
+            ran = []
+            real = AB.run
+            AB.run = lambda aid, *a, **k: ran.append(aid) or True     # no se ejecuta de verdad (abriría diálogos)
+            try:
+                mine[0][3]()
+            finally:
+                AB.run = real
+            self.assertEqual(seen[:1], [env])
+            self.assertEqual(len(ran), 1)
+            self.assertIsNotNone(sh.made(env))
+        finally:
+            sh.close()
+            APP.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

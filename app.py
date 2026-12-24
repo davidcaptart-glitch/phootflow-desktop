@@ -3258,7 +3258,8 @@ class Shell(QMainWindow):
                 ("academy", "Academy: seguir una receta…", "receta seguir paso a paso guiado ejecutar academia",
                  self.run_recipe),
                 # y las de cada entorno que ya están en el registro común de acciones (actions/)
-                *AB.palette_entries(go=self.switch)]
+                *AB.palette_entries(go=self.switch,
+                                    pending=[e for e in self.LAZY_VIEWS if self.made(e) is None])]
         UI.CommandPalette(self, acts).show_centered()
 
     def events_photo(self, path: str):

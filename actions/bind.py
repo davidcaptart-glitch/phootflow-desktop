@@ -204,12 +204,14 @@ def help_rows(envs) -> list[tuple[str, str]]:
     return [(name, display_keys(keys)) for name, keys in rows if keys]     # los gestos, con su texto
 
 
-def palette_entries(go=None, envs=None) -> list[tuple]:
+def palette_entries(go=None, envs=None, pending=()) -> list[tuple]:
     """Entradas para `ui.CommandPalette`: (icono, «Graphics › Agrupar   Ctrl+G», palabras clave, función).
-    `go(env)` cambia de entorno antes de ejecutar."""
+    `go(env)` cambia de entorno antes de ejecutar. `pending` = entornos cuya vista aún no existe (se crea al entrar,
+    y entonces se enlazan sus acciones): salen igual, y `go` los crea antes de ejecutar."""
     out = []
     for a in R.actions():
-        if not a.palette or a.kind == "gesture" or a.id not in _HANDLERS or (envs and a.env not in envs):
+        bound = a.id in _HANDLERS or (go is not None and a.env in pending)
+        if not a.palette or a.kind == "gesture" or not bound or (envs and a.env not in envs):
             continue
         label = f"{ENV_NAMES.get(a.env, a.env)} › {a.name}"
         if keys_for(a.id):
