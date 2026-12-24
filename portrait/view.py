@@ -663,7 +663,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_table.itemDoubleClicked.connect(lambda *_: self._open_ref())
         v.addWidget(self.r_table, 1)
         row = QHBoxLayout()
-        for text, icon, fn in (("Añadir…", "plus", self.add_references), ("Abrir", "open", self._open_ref),
+        for text, icon, fn in (("Añadir…", "plus", lambda: self.add_references()), ("Abrir", "open", self._open_ref),
                                ("Nota…", "edits", self._ref_note), ("Quitar", "trash", self._remove_ref),
                                ("Tablero…", "image", self.open_moodboard)):
             b = _btn(text, "ghost", icon)
@@ -2633,7 +2633,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                 b = QPushButton(("✓ " if st["state"] == "done" else "") + st["label"])
                 b.setObjectName({"done": "stepDone", "next": "stepNext"}.get(st["state"], "step"))
                 b.setEnabled(st["state"] != "unavailable")
-                b.setToolTip(st["detail"] or ("Llega en una fase siguiente" if st["state"] == "unavailable"
+                b.setToolTip(st["detail"] or ("Todavía no está en esta versión" if st["state"] == "unavailable"
                                               else ""))
                 b.clicked.connect(lambda _=False, k=st["key"]: self.show_section(k))
                 self.steps_row.addWidget(b)

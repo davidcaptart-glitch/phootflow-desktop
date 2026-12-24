@@ -419,7 +419,7 @@ class TestVista(Tmp):
         self.assertEqual(v.frame.current(), "timeline")
         # los pasos del panel con los nombres del tema; los que existen llevan a su sección
         steps = {v.steps_row.itemAt(i).widget().text(): v.steps_row.itemAt(i).widget()
-                 for i in range(v.steps_row.count() - 1)}
+                 for i in range(v.steps_row.count())}
         self.assertTrue(all(w.objectName() in ("step", "stepDone", "stepNext") for w in steps.values()))
         self.assertFalse(steps["Entrega"].isEnabled())
         steps["Consentimientos"].click()

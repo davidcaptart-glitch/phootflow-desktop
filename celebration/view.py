@@ -286,6 +286,9 @@ class NewProjectDialog(QDialog):
                 self.profiles[self.profile.currentData()])
 
 
+PICK_ROW = "Elige antes una fila de la tabla"
+
+
 # ------------------------------------------------------------------ tabla de fichas
 class RecordTable(QWidget):
     """Tabla de una colección con Añadir / Editar / Quitar (y subir y bajar si `movable`). Doble clic = editar."""
@@ -308,11 +311,13 @@ class RecordTable(QWidget):
         self.b_del = UI.icon_button("trash", "Quitar")
         self.b_del.clicked.connect(lambda: self.current() and view.remove_record(coll, self.current()))
         head.addWidget(self.b_edit)
+        moves = []
         if movable:
             for icon, step, tip in (("up", -1, "Subir"), ("down", 1, "Bajar")):
                 b = UI.icon_button(icon, tip)
                 b.clicked.connect(lambda _=False, s=step: self.current() and view.move_record(coll, self.current(), s))
                 head.addWidget(b)
+                moves.append(b)
         head.addWidget(self.b_del)
         v.addLayout(head)
         self.t = QTableWidget(0, len(columns))
@@ -327,6 +332,13 @@ class RecordTable(QWidget):
         hh.setStretchLastSection(True)
         self.t.cellDoubleClicked.connect(lambda r, _c: view.edit_record(coll, self.t.item(r, 0).data(Qt.UserRole)))
         self.t.itemSelectionChanged.connect(lambda: view.selection_changed(coll))
+        # sin una fila elegida, en gris y con el motivo; subir y bajar, también en la primera y en la última
+        VK.needs(self.t, self.b_edit, self.b_del, when=lambda: bool(self.current()), tip=PICK_ROW)
+        if moves:
+            VK.needs(self.t, moves[0], when=lambda: bool(self.current()) and self.t.currentRow() > 0,
+                     tip="Elige antes una fila que no sea la primera")
+            VK.needs(self.t, moves[1], when=lambda: bool(self.current()) and self.t.currentRow() < self.t.rowCount() - 1,
+                     tip="Elige antes una fila que no sea la última")
         v.addWidget(self.t, 1)
 
     def current(self) -> str | None:
@@ -349,9 +361,8 @@ class RecordTable(QWidget):
             if x["id"] == keep:
                 self.t.selectRow(r)
         self.t.blockSignals(False)
-        on = doc is not None
-        for b in (self.b_add, self.b_edit, self.b_del):
-            b.setEnabled(on)
+        self.b_add.setEnabled(doc is not None)
+        self.t.needs_sync()
 
 
 # ------------------------------------------------------------------ vista
@@ -402,12 +413,13 @@ class CelebrationView(QWidget):
         m = QMenu(b)
         m.addAction(I.icon("plus", 16), "Nueva celebración", self.new_project)
         m.addAction(I.icon("open", 16), "Abrir un archivo de celebración…", self.open_file)
-        m.addAction("Duplicar como plantilla (sin personas ni consentimientos)", self.duplicate_project)
+        a1 = m.addAction("Duplicar como plantilla (sin personas ni consentimientos)", self.duplicate_project)
         m.addSeparator()
-        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
-        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        a2 = m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        a3 = m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
         m.addSeparator()
-        m.addAction(I.icon("trash", 16), "Eliminar esta celebración (a la papelera)", self.delete_project)
+        a4 = m.addAction(I.icon("trash", 16), "Eliminar esta celebración (a la papelera)", self.delete_project)
+        VK.menu_needs(m, lambda: self.doc is not None, a1, a2, a3, a4)
         m.addAction("Recuperar una celebración eliminada…", self.restore_deleted)
         b.setMenu(m)
         fr.header_left(b)
@@ -442,8 +454,7 @@ class CelebrationView(QWidget):
         b_new.clicked.connect(self.new_project)
         state, lst = page.row("Estado", "Celebraciones", stretches=(3, 2))
         self.p_state = state
-        self.steps_row = QHBoxLayout()
-        self.steps_row.setSpacing(6)
+        self.steps_row = UI.FlowLayout()        # si no caben en una línea, siguen debajo
         state.add(self.steps_row)
         self.p_summary = state.add(_label("", ""))
         self.p_next = state.add(_label("", ""))
@@ -460,6 +471,7 @@ class CelebrationView(QWidget):
         b_open = VK.button("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
                                self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
+        VK.needs(self.proj_list, b_open)
         row.addWidget(b_open)
         row.addStretch(1)
         lst.add(row)
@@ -556,6 +568,7 @@ class CelebrationView(QWidget):
             ("Foto", lambda m: CM.SHOTS[m["shot"]]), ("Prioridad", lambda m: CM.PRIORITIES[m["priority"]]),
             ("Estado", lambda m: CM.MOMENT_STATUS[m["status"]])], movable=True, add_text="Añadir momento")
         t.setMinimumHeight(420)
+        VK.needs(t.t, row, when=lambda: bool(t.current()), tip=PICK_ROW)
         card.add(t, 1)
         return page
 
@@ -617,10 +630,11 @@ class CelebrationView(QWidget):
                        "expresamente (por defecto, no).")
         b = page.primary("Editar consentimiento…", "lock")
         b.clicked.connect(lambda: self._edit_consent(self.pv_table.current()))
+        b_cons = b
         f = QFormLayout()
         self.pv_faces = QCheckBox("Reconocimiento de caras en esta celebración")
         self.pv_faces.setToolTip("Apagado por defecto. Solo se puede activar si todas las personas registradas lo "
-                                 "han aceptado. Se usará en la fase de fotos para agrupar a las personas.")
+                                 "han aceptado. Todavía no agrupa a nadie: solo deja anotado que se puede.")
         self.pv_faces.clicked.connect(self._toggle_faces)
         self.pv_retention = QLineEdit()
         self.pv_retention.setPlaceholderText("AAAA-MM-DD")
@@ -647,6 +661,8 @@ class CelebrationView(QWidget):
             lambda r, _c: self._edit_consent(self.pv_table.t.item(r, 0).data(Qt.UserRole)))
         self.tables.setdefault("participants", []).append(self.pv_table)
         self.pv_table.setMinimumHeight(300)
+        VK.needs(self.pv_table.t, b_cons, when=lambda: bool(self.pv_table.current()),
+                 tip="Elige antes una persona de la tabla")
         page.card("Consentimientos", 1).add(self.pv_table, 1)
         return page
 
@@ -960,9 +976,13 @@ class CelebrationView(QWidget):
         self._refresh_all()
 
     def move_record(self, coll: str, iid: str, step: int) -> None:
-        if self.doc and CM.move(self.doc, coll, iid, step):
+        if not self.doc:
+            return
+        if CM.move(self.doc, coll, iid, step):
             self._changed("Ordenar")
             self._refresh_all(select={coll: iid})
+        elif coll == "moments":
+            self._info("La cronología va por la hora: para mover este momento, cambia su hora en «Editar».")
 
     def _set_moment_status(self, status: str) -> None:
         t = self.tables["moments"][0]
@@ -1179,15 +1199,14 @@ class CelebrationView(QWidget):
             if section:
                 lab.setCursor(Qt.PointingHandCursor)
                 lab.clicked.connect(lambda _=False, k=section: self.show_section(k))
-            tip = {"unavailable": "Llega en una fase siguiente de CELEBRATION STUDIO", "done": "Hecho",
+            tip = {"unavailable": "Todavía no está en esta versión", "done": "Hecho",
                    "next": "Lo siguiente", "todo": "Pendiente"}[st["state"]]
             lab.setToolTip(tip + (f": {st['detail']}" if st["detail"] else ""))
             self.steps_row.addWidget(lab)
-        self.steps_row.addStretch(1)
         self.p_summary.setText(
             f"{s['moments']} momentos ({s['moments_done']} hechos) · {s['participants']} personas "
-            f"({s['minors']} menores) · {s['groups']} grupos · {s['group_shots']} fotos de grupo "
-            f"({s['group_shots_done']} hechas)")
+            f"({s['minors']} {'menor' if s['minors'] == 1 else 'menores'}) · {s['groups']} grupos · {s['group_shots']} "
+            f"fotos de grupo ({s['group_shots_done']} hechas)")
         nxt = CM.next_moments(d)
         self.p_next.setText("<b>Lo siguiente</b>: " + ("; ".join(
             f"{m['start'] or 'sin hora'} {m['name']}" for m in nxt) if nxt else "nada pendiente en la cronología"))

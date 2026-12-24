@@ -15,18 +15,19 @@ import os
 import re
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
-from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QHBoxLayout, QHeaderView, QInputDialog, QListView, QListWidget, QListWidgetItem,
                                QMenu, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import celebration.model as CM
 import celebration.photos as CPH
+import portrait.thumbs as TH
 import workspaces.photo_sessions as PS
 import workspaces.view_kit as VK
 
-MAX_SHOWN = 600          # fotos que se pintan a la vez en la rejilla (el resto, filtrando)
+MAX_SHOWN = 6000         # fotos a la vez en la rejilla (el resto, filtrando); cada miniatura se abre al verse
 THUMB = 132
+_THUMBS = TH.Thumbs()
 
 
 # ------------------------------------------------------------------ desfases
@@ -83,11 +84,7 @@ class _ImportThread(QThread):
 
 
 def _photo_item(p: dict, label: str) -> QListWidgetItem:
-    it = QListWidgetItem(label)
-    if p["thumb"]:
-        pm = QPixmap(p["thumb"])
-        if not pm.isNull():
-            it.setIcon(QIcon(pm.scaled(THUMB, THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+    it = TH.ThumbItem(_THUMBS, p, label)
     it.setData(Qt.UserRole, p["key"])
     return it
 
@@ -120,6 +117,8 @@ class SyncDialog(QDialog):
             lst = QListWidget()
             lst.setViewMode(QListView.IconMode)
             lst.setIconSize(QSize(THUMB, THUMB))
+            lst.setGridSize(QSize(THUMB + 16, THUMB + 32))
+            lst.setUniformItemSizes(True)
             lst.setResizeMode(QListView.Adjust)
             lst.setMinimumSize(420, 420)
             cb.currentIndexChanged.connect(lambda _=0, c=cb, li=lst: self._fill(c, li))
@@ -179,6 +178,7 @@ class PhotosSection:
             btn.clicked.connect(lambda _=False, f=fn: f())
             row.addWidget(btn)
         row.addStretch(1)
+        src_row = [row.itemAt(i).widget() for i in range(row.count() - 1)]
         card.add(row)
         self.t = QTableWidget(0, 7)
         self.t.setHorizontalHeaderLabels(["Fuente", "Fotógrafo", "Cámaras", "Fotos", "Analizadas", "Conservadas",
@@ -191,6 +191,8 @@ class PhotosSection:
         self.t.horizontalHeader().setStretchLastSection(True)
         self.t.setMinimumHeight(140)
         self.t.cellDoubleClicked.connect(lambda *_: self.edit_source())
+        VK.needs(self.t, src_row[0], src_row[1], src_row[2], src_row[4], when=lambda: self._cur_source() is not None,
+                 tip="Elige antes una fuente de la tabla")
         card.add(self.t)
 
         grid = page.card("Todas las fotos", 1)
@@ -216,6 +218,7 @@ class PhotosSection:
         self.grid.setObjectName("list")
         self.grid.setViewMode(QListView.IconMode)
         self.grid.setIconSize(QSize(THUMB, THUMB))
+        self.grid.setGridSize(QSize(THUMB + 16, THUMB + 32))
         self.grid.setResizeMode(QListView.Adjust)
         self.grid.setUniformItemSizes(True)
         self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)

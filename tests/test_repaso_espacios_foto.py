@@ -13,7 +13,7 @@ import tests._qt_env  # noqa: E402,F401
 
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QToolButton  # noqa: E402
 
 
 def session(root, n, name="sesion"):
@@ -126,6 +126,52 @@ class PortraitTest(Base):
             v._sel_fill()
         self.assertEqual(len(v.s_grid.selectedItems()), 300)
         self.assertLessEqual(len(asked), 2)
+
+
+class CelebrationTest(Base):
+    def view(self):
+        import celebration.view as V
+        with mock.patch.object(V, "QSettings", lambda *a: self.qs):
+            v = self.keep(V.CelebrationView(os.path.join(self.d, "cfg")))
+        self.said = []
+        v._info = lambda t: self.said.append(t)
+        return v
+
+    def test_tables_say_what_is_missing(self):
+        """Editar, quitar y mover en gris sin una fila elegida; en la cronología, por qué no se mueve lo que tiene hora."""
+        import celebration.model as CM
+        v = self.view()
+        doc = CM.new_project("Boda", "boda", "2026-11-14")
+        a = CM.add(doc, "moments", name="Ceremonia", start="12:00")
+        CM.add(doc, "moments", name="Cena", start="21:00")
+        v._set_doc(doc)
+        v.frame.go("timeline")
+        t = v.tables["moments"][0]
+        up, down = (b for b in t.findChildren(QToolButton) if b.toolTip().startswith("Elige antes una fila que no"))
+        self.assertFalse(t.b_edit.isEnabled())
+        self.assertFalse(button(v, "Marcar hecho").isEnabled())
+        t.t.selectRow(0)
+        self.assertTrue(t.b_edit.isEnabled())
+        self.assertFalse(up.isEnabled())
+        self.assertTrue(down.isEnabled())
+        down.click()
+        self.assertEqual([m["id"] for m in v.doc["moments"]][0], a["id"])
+        self.assertIn("cambia su hora", self.said[-1])
+
+    def test_photos_open_thumbs_when_seen(self):
+        """La página de fotos abría 600 miniaturas de golpe (4 s) y no enseñaba más; ahora, todas y al verse."""
+        import celebration.model as CM
+        import portrait.thumbs as TH
+        v = self.view()
+        doc = CM.new_project("Boda", "boda", "2026-11-14")
+        CM.link_source(doc, session(self.d, 700))
+        v._set_doc(doc)
+        opened = []
+        real = TH.Thumbs.icon
+        with mock.patch.object(TH.Thumbs, "icon", lambda s, r: (opened.append(r["key"]), real(s, r))[1]):
+            v.frame.go("photos")
+        self.assertEqual(v.photos.grid.count(), 700)
+        self.assertLess(len(set(opened)), 100)
 
 
 if __name__ == "__main__":
