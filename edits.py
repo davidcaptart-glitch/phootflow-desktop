@@ -298,6 +298,18 @@ def _checker(img: np.ndarray, alpha: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------ lienzo con zoom
 
+
+def open_error(path: str, e: Exception) -> str:
+    """Lo que se dice cuando una foto no se abre: el nombre y qué pasa en palabras, sin el error de Python."""
+    name = os.path.basename(path)
+    if not os.path.exists(path):
+        return f"No se encuentra «{name}»: se ha movido o borrado."
+    if isinstance(e, MemoryError):
+        return f"No hay memoria suficiente para abrir «{name}». Cierra otras fotos o programas y vuelve a probar."
+    if isinstance(e, PermissionError):
+        return f"No se puede leer «{name}»: Windows no deja abrirlo (puede estar abierto en otro programa)."
+    return f"No se pudo abrir «{name}»: el archivo está dañado o no es una foto que PhootFlow sepa leer."
+
 class EditCanvas(QWidget):
     """Foto con zoom (rueda), mano (botón central, barra espaciadora o herramienta Mover), cursor de pincel,
     trazo en curso y antes/después."""
@@ -503,7 +515,7 @@ class EditCanvas(QWidget):
         p.fillRect(self.rect(), QColor(T.BG))
         if self.pm is None:
             p.setPen(QColor(T.MUTED))
-            p.drawText(self.rect(), Qt.AlignCenter, self.msg)
+            p.drawText(self.rect().adjusted(110, 0, -110, 0), Qt.AlignCenter | Qt.TextWordWrap, self.msg)  # sin tapar las herramientas flotantes
             return
         area = self._area()
         self.img_rect = r = self._rect()
@@ -3755,12 +3767,12 @@ class EditsView(QWidget):
         except Exception as e:
             if self._halt.is_set():
                 return
-            self.loaded.emit("ERROR:" + path, None, f"{type(e).__name__}: {e}")
+            self.loaded.emit("ERROR:" + path, None, open_error(path, e))
 
     def _on_loaded(self, path, base, s):
         if path.startswith("ERROR:"):
             if self.cur and self.cur.path == path[6:]:
-                self.canvas.clear("No se pudo abrir: " + str(s))
+                self.canvas.clear(s)
             return
         if not self.cur or self.cur.path != path:
             return
@@ -3933,6 +3945,7 @@ class EditsView(QWidget):
             FX.configure(os.path.join(self.cfg_dir, "modelos"))
 
         def job():
+            fails = []
             if scale > 1 and not FX.upscaler_ready():
                 self.export_progress.emit(0, len(jobs), "Descargando el modelo de ampliación (5 MB)…")
                 try:
@@ -3950,9 +3963,10 @@ class EditsView(QWidget):
                         self.export_progress.emit(i, len(jobs), f"{it.name}: con transparencia, se guarda en "
                                                                 f"{os.path.splitext(out)[1][1:].upper()}")
                 except Exception as e:
+                    fails.append(it.name)
                     self.export_progress.emit(i, len(jobs), f"Error en {it.name}: {e}")
                     continue
-            self.export_progress.emit(len(jobs), len(jobs), f"Exportadas {len(jobs)} en «Edits».")
+            self.export_progress.emit(len(jobs), len(jobs), EXV.export_summary(len(jobs), fails, "Edits"))
 
         self.pb.show()
         self._spawn(job)
@@ -4048,8 +4062,8 @@ class EditsView(QWidget):
         self.pb.setMaximum(max(n, 1))
         self.pb.setValue(i)
         self.status.setText(text)
-        if i >= n:
-            QTimer.singleShot(2500, self.pb.hide)
+        if i >= n:   # sin ocultar la barra de una exportación que empiece entretanto
+            QTimer.singleShot(2500, lambda: self.pb.value() >= self.pb.maximum() and self.pb.hide())
 
     # ---------------------------------------------------------- ida y vuelta con Events
     def edit_for_events(self, path, initial: dict, on_use, on_back) -> bool:

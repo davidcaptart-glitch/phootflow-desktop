@@ -197,3 +197,14 @@ def summary(res: Result) -> str:
     if res.cancelled:
         parts.append("cancelado")
     return ", ".join(parts)
+
+
+def export_summary(total: int, fails: list, where: str) -> str:
+    """El aviso al acabar de exportar: cuántas salieron y, si alguna no, cuáles."""
+    done = total - len(fails)
+    if not fails:
+        return f"Exportadas {done} en «{where}»."
+    names = ", ".join(fails[:3]) + (f" y {len(fails) - 3} más" if len(fails) > 3 else "")
+    verb = "No se pudo exportar" if len(fails) == 1 else "No se pudieron exportar"
+    return f"Exportadas {done} de {total} en «{where}». {verb}: {names}."
+

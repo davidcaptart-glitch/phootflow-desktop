@@ -3820,6 +3820,7 @@ class StudioView(QWidget):
         import export_visible as EXV
 
         def job():
+            fails = []
             for i, it in enumerate(targets):
                 self.export_progress.emit(i, len(targets), f"Exportando {it.name}…")
                 try:
@@ -3831,8 +3832,9 @@ class StudioView(QWidget):
                               else None, out_space=space)
                     EXV.note_exports([dst], it.path, "studio")
                 except Exception as e:
+                    fails.append(it.name)
                     self.export_progress.emit(i, len(targets), f"Error en {it.name}: {e}")
-            self.export_progress.emit(len(targets), len(targets), f"Exportadas {len(targets)} en «Studio».")
+            self.export_progress.emit(len(targets), len(targets), EXV.export_summary(len(targets), fails, "Studio"))
 
         self.pb.show()
         threading.Thread(target=job, daemon=True).start()
@@ -3919,8 +3921,8 @@ class StudioView(QWidget):
         self.pb.setMaximum(max(n, 1))
         self.pb.setValue(i)
         self.status.setText(text)
-        if i >= n:
-            QTimer.singleShot(2500, self.pb.hide)
+        if i >= n:   # sin ocultar la barra de una exportación que empiece entretanto
+            QTimer.singleShot(2500, lambda: self.pb.value() >= self.pb.maximum() and self.pb.hide())
 
     # ---------------------------------------------------------- ida y vuelta con Events
     def edit_for_events(self, path, initial: dict, on_use, on_back):
