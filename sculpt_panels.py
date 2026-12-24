@@ -33,6 +33,7 @@ from sculpt import lathe as LA
 from sculpt_ai_ui import QSS as AI_QSS
 from sculpt_canvas import ACCENT, COLOR_TOOLS, MAX_PX, MIN_PX, SculptViewer
 from sculpt_color_ui import ColorSide
+from textos import coma
 
 tr = SL.tr
 # (grupo, [(clave, nombre, ayuda, ¿ya se puede?)])
@@ -451,7 +452,7 @@ class Ui(QObject):
         units = QComboBox()
         units.setAccessibleName(tr("Unidades del modelo"))
         for u, k in MI.UNITS.items():
-            size = " × ".join(f"{x * k:.4g}" for x in info["size"])
+            size = " × ".join(f"{coma(x * k):.4g}" for x in info["size"])
             units.addItem(f"{tr(MI.UNIT_NAMES[u]).capitalize()}  →  {size} mm" + (tr("  (lo más probable)") if u == info["suggest"] else ""), u)
         units.setCurrentIndex(units.findData(info["suggest"]))
         lay.addWidget(units)

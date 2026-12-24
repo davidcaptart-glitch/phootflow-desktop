@@ -30,6 +30,7 @@ from workspaces import project_store as PS
 from . import doc as D
 from . import mesh as M
 from .skin import Skin
+from textos import claro
 
 AUTOSAVE = PS.AUTOSAVE
 MAX_BYTES = 1 << 30
@@ -113,7 +114,7 @@ def unpack(data: bytes) -> dict:
                 raise ValueError("lo pintado no se lee")
             skin = Skin(on, px.shape[1], px.shape[0], px)
     except (zipfile.BadZipFile, KeyError, OSError, EOFError, cv2.error) as e:
-        raise ValueError(f"malla ilegible ({e})") from None
+        raise ValueError(f"malla ilegible ({claro(e)})") from None
     if (rest.ndim != 2 or rest.shape[1] != 3 or pos.shape != rest.shape or mask.shape != (len(rest),) or tri.ndim != 2 or tri.shape[1] != 3
             or side.shape != (len(tri),) or not len(tri) or tri.min() < 0 or tri.max() >= len(rest)
             or uvc.shape != (len(tri), 3, 2) or not all(np.isfinite(x).all() for x in (rest, pos, mask, uvc)) or not M.closed(tri)):
@@ -250,7 +251,7 @@ def open(cfg: str, pid: str) -> tuple[D.Model, str]:  # noqa: A001
     except _BAD as e:
         good = next(_others(cfg, pid), None)
         if good is None:
-            raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({e}).") from None
+            raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({claro(e)}).") from None
         d, when, kind = good
         there = os.path.exists(path)
         aside = _aside(path) if there else ""

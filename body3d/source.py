@@ -52,7 +52,7 @@ def check(rel: str, data: bytes, size: int, sha: str) -> str:
     if len(data) != size:
         return f"mide {len(data)} bytes y no {size}"
     if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() != sha:
-        return "la huella no coincide"
+        return "ha llegado dañado"
     if rel.endswith(".target") and b"CC0" not in data[:4096]:
         return "no dice dentro que sea CC0"
     return ""

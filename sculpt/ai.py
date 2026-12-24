@@ -103,7 +103,7 @@ def ensure_model(progress=None) -> str:
         raise RuntimeError("La descarga se ha cortado: al volver a pedirla sigue por donde iba")
     if h.hexdigest() != MODEL_SHA256:
         os.remove(tmp)
-        raise RuntimeError("El modelo descargado no supera la verificación SHA-256")
+        raise RuntimeError("El modelo ha llegado dañado. Vuelve a descargarlo.")
     os.replace(tmp, path)
     return path
 

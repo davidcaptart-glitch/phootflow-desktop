@@ -300,7 +300,7 @@ class TestModelo(unittest.TestCase):
         self.assertTrue(A.model_ready())
 
     def test_otro_contenido_no_vale(self):
-        with self._serve(data=bytes(len(self.data))), self.assertRaisesRegex(RuntimeError, "SHA-256"):
+        with self._serve(data=bytes(len(self.data))), self.assertRaisesRegex(RuntimeError, "dañado"):
             A.ensure_model()
         self.assertEqual(os.listdir(self.dir.name), [])
 

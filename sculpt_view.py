@@ -36,6 +36,7 @@ from sculpt import source as SR
 from sculpt import store as ST
 from sculpt_ai_ui import IMAGE_EXT, Create
 from sculpt_canvas import COLOR_TOOLS
+from textos import claro, coma
 
 tr = SL.tr
 DRAW_EXT = (".pfvector", ".svg")
@@ -410,7 +411,7 @@ class SculptView(QWidget):
                 self.docChanged.emit()
             self._mark()
             self.ui.sync()
-            size = " × ".join(f"{x:.4g}" for x in np.ptp(np.vstack([model.mesh(i)["pos"] for i in ids]), axis=0))
+            size = " × ".join(f"{coma(x):.4g}" for x in np.ptp(np.vstack([model.mesh(i)["pos"] for i in ids]), axis=0))
             self.ui.say(". ".join([f"{tr('Mide')} {size} mm", *notes[:3]]))
         return self.run("Traer un modelo 3D", go, end, "Preparando:", refit=first)
 
@@ -1090,7 +1091,7 @@ class SculptView(QWidget):
             try:
                 return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
             except (OSError, ValueError) as e:
-                self._warn(str(e))
+                self._warn(claro(e))
         return False
 
     def rename(self) -> None:
