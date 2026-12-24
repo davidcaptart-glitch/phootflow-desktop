@@ -383,6 +383,8 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-374 | Segunda lámina de Ilustración (Ilustracion2) **aprobada**: personaje de cómic por piezas y modelo 3D para calcar (concreta D-365). | Aprobada por David (24/12/2026) |
 | D-375 | Lámina de PhootFlow Live «Invitados» y «Recibir fotos» (LiveInvitados) **aprobada**, con marca de agua pequeña en la esquina por defecto. | Aprobada por David (24/12/2026) |
 | D-376 | IA propia: **autorizada la descarga** al PC de David del modelo base Qwen3.5-4B Q8 (Hugging Face, unsloth, 4,48 GB, una vez, solo si el entrenamiento mejora la nota) y de lo aprendido cada día en Kaggle (unos 42 MB). Uso personal, no va en PhootFlow (D-362). | Aprobada por David (24/12/2026) |
+| D-377 | **Escanear para Android** publicada como versión de prueba en GitHub (phootflow-mobile, `escanear-prueba-1`) y enlazada en phootflow.com. Va con la firma de pruebas: la definitiva, con firma propia, obligará a desinstalarla. | Pedida por David (24/12/2026) |
+| D-378 | **Rehacer la landing** phootflow.com: la de ahora cuenta un programa que ya no es el que hay. Primero lámina; no se cambia la web publicada hasta que David la apruebe. | Pedida por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
