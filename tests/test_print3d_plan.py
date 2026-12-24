@@ -39,6 +39,21 @@ class TestPostura(unittest.TestCase):
             self.assertAlmostEqual(min(x["facts"]["height"] for x in got), 20, delta=0.3)
             self.assertFalse(best["facts"]["guessed"])
 
+    def test_dos_posturas_casi_iguales_son_una(self):
+        p, t = cup()
+        p = p @ turned().T
+        try:
+            O.ALIKE, near = 1.1, O.ALIKE                  # como si cada una fuera distinta
+            before = O.propose(p, t, {"kind": "resin"})
+        finally:
+            O.ALIKE = near
+        got = O.propose(p, t, {"kind": "resin"})
+        self.assertLessEqual(len(got), len(before))
+        self.assertEqual(sorted(sum((x["why"] for x in got), [])), sorted(sum((x["why"] for x in before), [])))     # ninguna razón se pierde
+        for i, a in enumerate(got):
+            for b in got[i + 1:]:
+                self.assertTrue(a["turn"][2] @ b["turn"][2] <= near or abs(a["facts"]["height"] - b["facts"]["height"]) > 0.02 * min(a["facts"]["height"], b["facts"]["height"]))
+
     def test_la_cara_que_se_ve(self):
         p, t = cup()
         r = O.propose(p, t, PR, show=(0, 0, 1))
