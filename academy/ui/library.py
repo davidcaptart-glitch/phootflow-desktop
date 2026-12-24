@@ -334,7 +334,7 @@ class TutorialCard(QWidget):
     def delete(self):
         builtin = self.store.is_builtin(self.t["id"])
         q = ("¿Quitar tus cambios y volver a la versión incluida?" if builtin
-             else f"¿Borrar «{self.t['title']}»? No se puede deshacer.")
+             else f"¿Borrar «{self.t['title']}»? Va a la Papelera.")
         if QMessageBox.question(self, "Academy", q) != QMessageBox.Yes:
             return
         tid = self.t["id"]

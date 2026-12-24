@@ -14,6 +14,7 @@ import copy
 import json
 import math
 import os
+import trash
 import threading
 import time
 
@@ -836,12 +837,12 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             QMessageBox.warning(self, "Cambiar nombre", f"No se pudo: {ex}")
 
     def delete_path(self, path: str, name: str) -> bool:
-        if QMessageBox.question(self, "Eliminar diseño", f"¿Eliminar «{name}»? No se puede deshacer. Las fotos "
-                                                         "que usa no se tocan.") != QMessageBox.Yes:
+        if QMessageBox.question(self, "Eliminar diseño", f"¿Eliminar «{name}»? Va a la Papelera. Las fotos que "
+                                                         "usa no se tocan.") != QMessageBox.Yes:
             return False
         for p in (path, os.path.splitext(path)[0] + ".png"):
             try:
-                os.remove(p)
+                trash.remove(p)
             except OSError:
                 pass
         if os.path.normcase(path) == os.path.normcase(os.path.join(self.ddir, self.d["id"] + ".json")):
@@ -1468,12 +1469,12 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if not it:
             return
         path = it.data(Qt.UserRole)
-        if QMessageBox.question(self, "Eliminar diseño", f"¿Eliminar «{it.text()}»? Las fotos que usa no se "
-                                                         "tocan.") != QMessageBox.Yes:
+        if QMessageBox.question(self, "Eliminar diseño", f"¿Eliminar «{it.text()}»? Va a la Papelera. Las fotos "
+                                                         "que usa no se tocan.") != QMessageBox.Yes:
             return
         for p in (path, os.path.splitext(path)[0] + ".png"):
             try:
-                os.remove(p)
+                trash.remove(p)
             except OSError:
                 pass
         if os.path.normcase(path) == os.path.normcase(os.path.join(self.ddir, self.d["id"] + ".json")):

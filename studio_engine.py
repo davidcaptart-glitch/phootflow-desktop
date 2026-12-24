@@ -13,6 +13,7 @@ import copy
 import json
 import math
 import os
+import trash
 import re
 
 import cv2
@@ -1276,7 +1277,7 @@ def delete_copy(folder: str, photo_path: str, n: int) -> None:
     if n:
         for p in (settings_file(folder, photo_path, n), snapshots_file(folder, photo_path, n)):
             try:
-                os.remove(p)
+                trash.remove(p)
             except OSError:
                 pass
 
@@ -1384,7 +1385,7 @@ def preset_name_free(cfg_dir: str, name: str) -> str:
 def delete_preset(cfg_dir: str, name: str) -> None:
     p = _preset_file(cfg_dir, name)
     if os.path.isfile(p):
-        os.remove(p)
+        trash.remove(p)
 
 
 def rename_preset(cfg_dir: str, old: str, new: str) -> str:

@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import trash
 import re
 
 import flow_store as FS
@@ -134,7 +135,7 @@ def save_user(cfg_dir: str, p: dict) -> str:
 def delete_user(cfg_dir: str, pid: str) -> bool:
     """Quita el perfil propio (si era una modificación de uno incluido, vuelve el incluido)."""
     try:
-        os.remove(os.path.join(user_dir(cfg_dir), pid + ".json"))
+        trash.remove(os.path.join(user_dir(cfg_dir), pid + ".json"))
         return True
     except OSError:
         return False

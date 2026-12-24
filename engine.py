@@ -2939,26 +2939,10 @@ def _crc32_file(path: str) -> int:
 
 
 def send_to_trash(paths: list[str]) -> None:
-    """Manda archivos a la Papelera de reciclaje de Windows (se pueden restaurar). Sin Papelera: error."""
-    if not paths:
-        return
-    if os.name != "nt":
-        raise OSError("La Papelera solo está disponible en Windows")
-    import ctypes
-    from ctypes import wintypes
-
-    class SHFILEOPSTRUCTW(ctypes.Structure):
-        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", ctypes.c_uint), ("pFrom", wintypes.LPCWSTR),
-                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
-                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
-
-    FO_DELETE, FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO = 3, 0x4, 0x10, 0x40
-    FOF_NOERRORUI, FOF_WANTNUKEWARNING = 0x400, 0x4000  # avisa en vez de borrar del todo si no cabe en la Papelera
-    op = SHFILEOPSTRUCTW(wFunc=FO_DELETE, pFrom="\0".join(os.path.abspath(p) for p in paths) + "\0\0",
-                         fFlags=FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING)
-    rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
-    if rc or op.fAnyOperationsAborted:
-        raise OSError(f"No se pudieron mandar a la Papelera (código {rc})")
+    """Manda archivos a la Papelera de reciclaje de Windows (se pueden restaurar). Sin Papelera: error. Es la de
+    `trash.py`, común a todo PhootFlow."""
+    import trash
+    trash.send_to_trash(paths)
 
 
 def trash_archived_originals(photos: list[Photo], zip_path: str, progress=None, trash=send_to_trash) -> tuple[int, int]:

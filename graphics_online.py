@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import os
+import trash
 import re
 import ssl
 import threading
@@ -1157,4 +1158,4 @@ def remove_user_font(store: Store, path: str) -> None:
     """Quita una fuente propia de PhootFlow (solo la copia de `_mias`; el archivo original no se toca)."""
     d = os.path.abspath(os.path.join(store.fonts, USER_FONTS))
     if os.path.dirname(os.path.abspath(path)) == d and os.path.exists(path):
-        os.remove(path)
+        trash.remove(path)

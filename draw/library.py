@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import trash
 import re
 import zipfile
 
@@ -190,7 +191,7 @@ class Library:
         if bid not in self.user:
             return False
         try:
-            os.remove(os.path.join(self.dir, safe_id(bid) + ".json"))
+            trash.remove(os.path.join(self.dir, safe_id(bid) + ".json"))
         except OSError:
             pass
         del self.user[bid]

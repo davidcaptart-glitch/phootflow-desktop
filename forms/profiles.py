@@ -17,6 +17,7 @@ import io
 import json
 import math
 import os
+import trash
 import re
 import unicodedata
 import uuid
@@ -349,7 +350,7 @@ class Library:
     def delete(self, fid: str) -> bool:
         """Quita la del usuario; si tapaba una incluida, vuelve la incluida."""
         try:
-            os.remove(os.path.join(self.dir, os.path.basename(fid) + ".json"))
+            trash.remove(os.path.join(self.dir, os.path.basename(fid) + ".json"))
         except OSError:
             return False
         self.reload()

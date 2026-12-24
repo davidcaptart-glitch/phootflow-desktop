@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import trash
 import re
 
 SUBDIR = "ajustes_sesion"
@@ -157,7 +158,7 @@ def delete_preset(cfg_dir: str, name: str) -> bool:
     for fn in os.listdir(d):
         p = os.path.join(d, fn)
         if fn.lower().endswith(".json") and ((_read(p) or {}).get("_name") or fn[:-5]) == name:
-            os.remove(p)
+            trash.remove(p)
             return True
     return False
 

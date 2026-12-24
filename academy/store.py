@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import trash
 import re
 import time
 
@@ -156,7 +157,7 @@ class Store:
         """Borra la ficha del usuario (las incluidas no se borran: borrar su copia la restaura)."""
         if not self.is_user(tid):
             return False
-        os.remove(self._user_path(tid))
+        trash.remove(self._user_path(tid))
         self._cache = None
         return True
 
@@ -377,7 +378,10 @@ class Store:
         """Borra la receta del usuario con sus versiones (las incluidas no: borrar su copia la restaura)."""
         if not self.is_user_recipe(rid):
             return False
-        shutil.rmtree(self._recipe_dir(rid), ignore_errors=True)
+        try:
+            trash.remove(self._recipe_dir(rid), missing_ok=True)   # a la Papelera, nunca borrado directo
+        except OSError:
+            pass
         self._rcache = None
         return True
 

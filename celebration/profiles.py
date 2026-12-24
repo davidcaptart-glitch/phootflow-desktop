@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import trash
 import re
 
 import celebration.model as CM
@@ -125,7 +126,7 @@ def save_user(cfg_dir: str, profile: dict) -> str:
 def delete_user(cfg_dir: str, pid: str) -> bool:
     """Borra un perfil propio (si sustituía a uno incluido, vuelve el incluido)."""
     try:
-        os.remove(os.path.join(user_dir(cfg_dir), pid + ".json"))
+        trash.remove(os.path.join(user_dir(cfg_dir), pid + ".json"))
         return True
     except OSError:
         return False

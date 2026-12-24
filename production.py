@@ -25,6 +25,7 @@ import io
 import json
 import math
 import os
+import trash
 import re
 import time
 import zipfile
@@ -347,7 +348,7 @@ class Profiles:
     def delete(self, pid: str) -> None:
         if pid != GENERIC_ID:
             try:
-                os.remove(os.path.join(self.dir, pid + ".json"))
+                trash.remove(os.path.join(self.dir, pid + ".json"))
             except OSError:
                 pass
 

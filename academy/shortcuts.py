@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import trash
 import re
 import time
 
@@ -271,7 +272,7 @@ def delete(cfg_dir: str, pid: str) -> bool:
     path = os.path.join(_dir(cfg_dir), pid + EXT)
     if not os.path.isfile(path):
         return False
-    os.remove(path)
+    trash.remove(path)
     if active_id(cfg_dir) == pid and pid not in builtin():
         set_active(cfg_dir, DEFAULT)
     else:

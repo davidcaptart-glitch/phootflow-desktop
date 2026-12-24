@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import trash
 import re
 import unicodedata
 
@@ -206,5 +207,5 @@ def delete_style(cfg_dir: str, sid: str) -> bool:
     p = os.path.join(styles_dir(cfg_dir), slug(sid) + ".json")
     if not os.path.exists(p):
         return False
-    os.remove(p)
+    trash.remove(p)
     return True

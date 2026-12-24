@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import trash
 import re
 
 import flow_store as FS
@@ -155,5 +156,5 @@ def delete_user(cfg_dir: str, pid: str) -> bool:
     path = os.path.join(user_dir(cfg_dir), pid + ".json")
     if not os.path.isfile(path):
         return False
-    os.remove(path)
+    trash.remove(path)
     return True

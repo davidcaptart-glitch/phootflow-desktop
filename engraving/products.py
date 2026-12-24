@@ -18,6 +18,7 @@ import copy
 import json
 import math
 import os
+import trash
 import re
 
 MM_PX = 96 / 25.4          # unidades de Vector por mm (las del importador de SVG y de TATTOO STUDIO)
@@ -246,6 +247,6 @@ def save_user_template(cfg_dir: str, p: dict, name: str) -> dict:
 def delete_user_template(cfg_dir: str, tid: str) -> bool:
     path = os.path.join(user_dir(cfg_dir), f"{tid}.json")
     if os.path.isfile(path):
-        os.remove(path)
+        trash.remove(path)
         return True
     return False

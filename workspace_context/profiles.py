@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import trash
 import re
 import time
 import unicodedata
@@ -215,7 +216,7 @@ class Store:
     def delete(self, pid: str) -> bool:
         """Borra el tuyo. Si sustituía a un incluido, vuelve el incluido."""
         try:
-            os.remove(self._path(pid))
+            trash.remove(self._path(pid))
             return True
         except OSError:
             return False

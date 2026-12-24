@@ -17,6 +17,7 @@ import copy
 import hashlib
 import json
 import os
+import trash
 import re
 
 import edits_engine as EE
@@ -176,7 +177,7 @@ def presets(cfg_dir: str) -> list[dict]:
 
 def delete_preset(cfg_dir: str, pid: str) -> None:
     try:
-        os.remove(os.path.join(_dir(cfg_dir), pid + ".json"))
+        trash.remove(os.path.join(_dir(cfg_dir), pid + ".json"))
     except OSError:
         pass
 
