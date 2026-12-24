@@ -480,7 +480,7 @@ SPACE_PRIVACY = (CelebrationPrivacy, NightlifePrivacy, PortraitPrivacy)
 # Espacios que no guardan quién sale ni consentimientos (la prueba exige que cada espacio registrado esté aquí o tenga
 # su adaptador de privacidad; SPORTS lo dice en `SportsAdapter`).
 NO_PEOPLE = {"brand": "marcas y logotipos, sin personas", "dtf": "diseños para imprimir, sin personas",
-             "engraving": "piezas para grabar, sin personas",
+             "engraving": "piezas para grabar, sin personas", "illustration": "personajes dibujados, sin personas de verdad",
              "live": "no guarda permisos de nadie: quién sale lo dicen los demás espacios y se mira antes de publicar", "product": "productos, sin personas",
              "real-estate": "inmuebles, sin personas", "signage": "vehículos y rótulos, sin personas",
              "tattoo": "las fotos de la persona se quedan en su carpeta privada y LIBRARY nunca las deja salir (D-305)"}

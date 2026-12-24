@@ -196,11 +196,11 @@ def current_ref(shell) -> str | None:
 # ------------------------------------------------------------------ la puerta
 def place_in(shell, dest: str, path: str, desde: str | None = None) -> tuple[bool, str]:
     """Coloca el archivo `path` en lo que está abierto en `dest` («graphics»: enlazado si es un .pfvector, con
-    `place_photo`; «flow»: a la biblioteca de Flow y a la página). Siempre por `shell.switch` (la puerta de la
+    `place_photo`; «flow»: a la biblioteca de Flow y a la página; «fashion»: arte enlazado en la prenda abierta). Siempre por `shell.switch` (la puerta de la
     licencia). Devuelve (hecho, motivo si no)."""
     if not path or not os.path.isfile(path):
         return False, "El archivo ya no está en su sitio."
-    if dest not in ("graphics", "flow"):
+    if dest not in ("graphics", "flow", "fashion"):
         return False, f"No se puede colocar en «{dest}»."
     if not shell.switch(dest):
         return False, ""
@@ -209,6 +209,10 @@ def place_in(shell, dest: str, path: str, desde: str | None = None) -> tuple[boo
         return False, "El módulo no está disponible."
     if dest == "graphics":
         return bool(view.place_photo(path)), ""
+    if dest == "fashion":
+        if view.add_design(path, quiet=True):
+            return True, ""
+        return False, "Abre o crea antes en FASHION un proyecto con una prenda."
     if not getattr(view, "doc", None):
         return False, "Abre o crea antes un documento en FLOW."
     recs = view.lib.import_files([path]) or []

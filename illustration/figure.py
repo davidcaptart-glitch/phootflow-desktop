@@ -1,6 +1,6 @@
 """El personaje vestido, por piezas (sin ventanas): cada una es un grupo de VECTOR con su nombre y su color.
 
-`STYLES` = los estilos de dibujo. Hoy hay uno, «plano»; los demás se añaden aquí cuando estén aprobadas sus muestras, con su
+`STYLES` = los estilos de dibujo. Hoy hay uno, «plano» (se llama Sencillo en la ventana); los demás se añaden aquí cuando estén aprobadas sus muestras, con su
 función en `draw`: mismas medidas, posturas, cara y manos."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from illustration import hands as M
 from illustration.ink import INK, alpha, at, box, group, limb, line, mix, oval, shape
 
 DEFAULT_STYLE = "plano"
-STYLES = {"plano": ("Plano", True), "realista": ("Realista", False), "comic": ("Cómic o manga", False)}   # (nombre, se puede usar)
+STYLES = {"plano": ("Sencillo", True), "comic": ("Cómic", False), "realista": ("Realista", False)}   # (nombre, se puede usar)
 
 HAIR = {   # (detrás, delante), en cabezas
     "calvo": ("Calvo", "", "M-.41 .1C-.45 -.02 -.44 -.14 -.4 -.2C-.35 -.14 -.35 0 -.36 .1ZM.41 .1C.45 -.02 .44 -.14 .4 -.2C.35 -.14 .35 0 .36 .1Z"),

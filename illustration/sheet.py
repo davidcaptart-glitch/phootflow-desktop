@@ -64,6 +64,7 @@ def build(name: str, char: dict | None, sheet: dict, drawing: str = "") -> dict:
         k = min(1.0, room / total, (floor - 230) / tall)
         gap = (W - 2 * GAP - total * k) / max(1, len(figs))
         x = GAP + gap / 2
+        floor = (230 + 1370 + tall * k) / 2                        # la fila, centrada en su hueco
         for g, b in figs:
             g["transform"] = VG.mul([k, 0, 0, k, x - b[0] * k, floor], g["transform"])
             row += [g, _label(g["name"], x + (b[2] - b[0]) * k / 2, floor + 75)]

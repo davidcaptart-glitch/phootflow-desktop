@@ -12,6 +12,8 @@ con el personaje sin tocar nada de lo pintado."""
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import os
 import re
 import time
@@ -19,12 +21,12 @@ import uuid
 
 from illustration import anatomy as AN
 from illustration import figure as FG
+from illustration import guide as GD
 from illustration import scene as SC
 from illustration import sheet as SH
 
 FORMAT, VERSION, EXT = "phootflow-illustration", 1, ".pfillustration"
 DRAWING_DIR, OUT_DIR = "dibujo", "salida"
-DRAWING = "personaje.pfvector"
 
 
 def new_id(prefix: str = "i") -> str:
@@ -69,11 +71,24 @@ def normalize(doc: dict) -> dict:
 
 # ---------------------------------------------------------------- el dibujo
 def drawing_path(project_dir: str) -> str:
-    return os.path.join(project_dir, DRAWING_DIR, DRAWING)
+    """El dibujo del proyecto; "" si aún no hay. Su nombre es el del personaje cuando se creó: así sale en Graphics o Flow."""
+    d = os.path.join(project_dir, DRAWING_DIR)
+    fs = sorted(f for f in os.listdir(d) if f.endswith(".pfvector")) if os.path.isdir(d) else []
+    return os.path.join(d, fs[0]) if fs else ""
 
 
 def has_drawing(project_dir: str) -> bool:
-    return os.path.isfile(drawing_path(project_dir))
+    return bool(drawing_path(project_dir))
+
+
+def _safe_name(name: str) -> str:
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" .")[:60] or "Personaje"
+
+
+def state_of(doc: dict) -> str:
+    """Huella de lo que decide el personaje del dibujo (no de lo pintado)."""
+    s = json.dumps([doc["character"], _args(doc)], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(s.encode()).hexdigest()[:20]
 
 
 def _args(doc: dict) -> dict:
@@ -82,9 +97,11 @@ def _args(doc: dict) -> dict:
 
 def create_drawing(doc: dict, project_dir: str) -> str:
     import vector_model as VM
-    p = drawing_path(project_dir)
+    p = os.path.join(project_dir, DRAWING_DIR, _safe_name(doc["name"]) + ".pfvector")
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    VM.save(SC.build(doc["name"], doc["character"], **_args(doc)), p)
+    vd = SC.build(doc["name"], doc["character"], **_args(doc))
+    vd["ilu_state"] = state_of(doc)
+    VM.save(vd, p)
     return p
 
 
@@ -101,10 +118,30 @@ def sync(doc: dict, project_dir: str) -> dict:
         return {"kept": "", "painted": []}
     vd = load_drawing(project_dir)
     out = {"kept": "", "painted": SC.painted(vd)}
-    if doc["character"]:
+    if doc["character"] and vd.get("ilu_state") != state_of(doc):
         out.update(SC.update(vd, doc["character"], **_args(doc)))
+        vd["ilu_state"] = state_of(doc)
         VM.save(vd, drawing_path(project_dir))
     return out
+
+
+def read_back(doc: dict, project_dir: str) -> bool:
+    """La guía, tal como la persona la ha dejado en el lienzo (vista u oculta, y cuánto). True si ha cambiado."""
+    if not has_drawing(project_dir) or not doc["character"]:
+        return False
+    import vector_model as VM
+    vd = load_drawing(project_dir)
+    g = SC.layer_of(vd, GD.ROLE)
+    new = {"visible": bool(g["visible"]), "opacity": min(1.0, max(.05, float(g["opacity"])))} if g is not None else \
+        dict(doc["guide"], visible=False)
+    if new == doc["guide"]:
+        return False
+    fresh = vd.get("ilu_state") == state_of(doc)
+    doc["guide"] = new
+    if fresh:                                                      # el dibujo ya está así: no hay nada que rehacer
+        vd["ilu_state"] = state_of(doc)
+        VM.save(vd, drawing_path(project_dir))
+    return True
 
 
 # ---------------------------------------------------------------- sacar
@@ -151,7 +188,7 @@ def sheet_document(doc: dict, project_dir: str) -> dict:
             p = os.path.join(project_dir, OUT_DIR, "hoja_dibujo.png")
             os.makedirs(os.path.dirname(p), exist_ok=True)
             try:
-                drawing = export_png(vd, p, 1.0)
+                drawing = export_png(vd, p, .5)
             except ValueError:
                 pass
     return SH.build(doc["name"], doc["character"], doc["sheet"], drawing)

@@ -357,5 +357,282 @@ class TestProyecto(Tmp):
         self.assertEqual(SH.clean({"poses": ["nada", {"ln": 3}], "moods": ["risa", "risa"]})["moods"], ["risa"])
 
 
+class Host:
+    """El Shell, reducido a prestar la VectorView de verdad."""
+
+    def __init__(self, cfg):
+        import vector as V
+        self.vector, self.holder, self.went = V.VectorView(cfg), None, []
+
+    def borrow_view(self, env, holder):
+        self.holder = holder
+        return self.vector
+
+    def return_views(self):
+        h, self.holder = self.holder, None
+        if h is not None:
+            h.release_view("vector", self.vector)
+
+    def switch(self, env):
+        self.went.append(env)
+        return True
+
+
+class TestVentana(Tmp):
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QSettings
+        from illustration.view import IllustrationView
+        QSettings("PhootFlow", "PhootFlow").remove("illustration/last")
+        self.host = Host(self.cfg)
+        self.v = IllustrationView(self.cfg, self.host)
+        self.said = []
+        self.v._info = self.said.append
+        self.v._confirm = lambda _t: True
+        self.addCleanup(self.v.deleteLater)
+        self.addCleanup(self.v.shutdown)
+
+    def begin(self, cid="exploradora"):
+        self.v.choose(cid)
+        self.v.start()
+        return self.v.doc
+
+    def paint_line(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        c = self.host.vector.canvas
+        c.resize(800, 600)
+        c.fit_artboard(0)
+        a, b = (QPoint(*(int(t) for t in c.to_screen(*q))) for q in ((400, 400), (900, 900)))
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, a)
+        for i in range(1, 6):
+            QTest.mouseMove(c, a + (b - a) * i / 5)
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, b)
+
+    def test_empezar(self):
+        v = self.v
+        self.assertEqual(len(v.tiles), 10)                                          # la hoja en blanco y los nueve
+        self.assertFalse(v.frame.nav.item(1).flags() & __import__("PySide6.QtCore", fromlist=["Qt"]).Qt.ItemIsEnabled)
+        self.assertEqual([k for k, b in v.style_chips.items() if b.isEnabled()], ["plano"])
+        self.assertIn("Próximamente", v.style_chips["realista"].text())
+        v.choose("maga")
+        v._look(top="#112233", hair="moño")
+        v.start()
+        self.assertEqual((v.doc["name"], v.doc["character"]["look"]["top"], v.doc["character"]["look"]["hair"]), ("Maga", "#112233", "moño"))
+        self.assertEqual(v.frame.current(), "measures")
+        self.assertEqual(A.character("maga")["look"]["hair"], "largo")              # el de fábrica no cambia
+        v.frame.go("panel")
+        self.assertEqual(v.chosen, "doc")
+        first = v.doc["id"]
+        self.begin("robot")
+        self.assertNotEqual(v.doc["id"], first)
+        self.assertEqual(len(ST.list_projects(self.cfg)), 2)
+        v.filters["Animales"].click()
+        self.assertEqual(list(v.tiles), ["zorro"])
+
+    def test_medidas_y_posturas_con_deshacer(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        v = self.v
+        self.begin()
+        v.ages["bebe"].click()
+        self.assertEqual(v.doc["character"]["body"]["heads"], 4)
+        v.bars["shoulders"].s.setValue(120)
+        self.assertEqual(v.doc["character"]["body"]["shoulders"], 1.2)
+        v.undo()
+        self.assertNotEqual(v.doc["character"]["body"]["shoulders"], 1.2)
+        v.frame.go("poses")
+        v.pose_cards["correr"].click()
+        st = v.st_pose
+        st.resize(600, 500)
+        q = st.to_view(*A.point(st.joints(), "W1")).toPoint()
+        n = len(v.hist.labels())
+        QTest.mousePress(st, Qt.LeftButton, Qt.NoModifier, q)
+        for i in range(1, 9):
+            QTest.mouseMove(st, q + QPoint(-4 * i, 6 * i))
+        QTest.mouseRelease(st, Qt.LeftButton, Qt.NoModifier, q + QPoint(-32, 48))
+        self.assertEqual(len(v.hist.labels()), n + 1)                               # un arrastre, un paso
+        self.assertEqual(v.j_name.text(), "MUÑECA DERECHA")
+        self.assertFalse(any(c.isChecked() for c in v.pose_cards.values()))
+        v.undo()
+        self.assertTrue(v.pose_cards["correr"].isChecked())
+        p = v.doc["character"]["pose"]
+        p["fa"][1] = p["ua"][1] + 175
+        v._refresh()
+        self.assertIn("El codo se dobla demasiado", v.n_force.t.text())
+        v._ask = lambda *_: "La mía"
+        v._save_pose()
+        self.assertEqual(v.doc["character"]["pose"]["name"], "La mía")
+        self.assertEqual(len(v.pose_cards), 9)
+
+    def test_cara_y_manos(self):
+        v = self.v
+        self.begin()
+        v.frame.go("face")
+        v.moods["risa"].click()
+        v.hand_cards["senalar"].click()
+        v.sides[0].click()
+        v.b_hturn.s.setValue(12)
+        c = v.doc["character"]
+        self.assertEqual((c["face"]["mood"], c["hands"][1]["shape"], c["hands"][0]["turn"]), ("risa", "senalar", 12))
+        v._turn_face()
+        self.assertEqual(v.doc["character"]["hands"][0]["shape"], "senalar")
+
+    def test_pintar_y_volver(self):
+        v = self.v
+        self.begin()
+        v.frame.go("paint")
+        vv = self.host.vector
+        self.assertIs(v.paint.view, vv)
+        lay = lambda: VM.find(vv.doc, vv.canvas.active_layer)[0]["name"]  # noqa: E731
+        self.assertEqual(lay(), "Tinta")
+        v.paint.use("pf.pencil")
+        self.assertEqual((lay(), vv.canvas.tool), ("Boceto", "paint"))
+        v.paint.b_steady.click()
+        self.assertEqual(vv.canvas.raster.brush["stab"], 5)
+        v.paint.use("pf.ink")
+        v.paint.set_color("#aa0000")
+        self.assertEqual(vv.canvas.brush_color(), "#AA0000")
+        self.paint_line()
+        v.frame.go("poses")                                                         # se devuelve el lienzo y todo queda guardado
+        self.assertIsNone(v.paint.view)
+        self.assertIsNone(self.host.holder)
+        self.assertEqual(v._painted(), ["Tinta"])
+        self.assertIn("Tinta", v.n_paint.s.text())
+        before = json.dumps(VM.layers(IM.load_drawing(v._pdir()))[-1])
+        v.pose_cards["saltar"].click()
+        v.frame.go("sheet")
+        vd = IM.load_drawing(v._pdir())
+        self.assertEqual(json.dumps(VM.layers(vd)[-1]), before)
+        self.assertEqual(vd["ilu_state"], IM.state_of(v.doc))
+        self.assertIsNotNone(v.sheet_pic.pm)
+        self.assertFalse(v.s_chips["drawing"].isHidden())
+
+    def test_la_guia_del_lienzo_se_respeta(self):
+        v = self.v
+        self.begin()
+        v.frame.go("paint")
+        vv = self.host.vector
+        g = SC.layer_of(vv.doc, D.ROLE)
+        vv._do("Ocultar", lambda tx: tx.set(g, "visible", False))
+        v.frame.go("measures")
+        self.assertFalse(v.doc["guide"]["visible"])
+        v.ages["heroe"].click()
+        v.frame.go("paint")
+        self.assertFalse(SC.layer_of(vv.doc, D.ROLE)["visible"])
+
+    def test_deshacer_tambien_rehace_el_dibujo(self):
+        v = self.v
+        self.begin()
+        v.frame.go("poses")
+        v._sync()
+        a = IM.load_drawing(v._pdir())["ilu_state"]
+        v.pose_cards["correr"].click()
+        v._sync()
+        self.assertNotEqual(IM.load_drawing(v._pdir())["ilu_state"], a)
+        v.undo()
+        v._sync()
+        self.assertEqual(IM.load_drawing(v._pdir())["ilu_state"], a)
+
+    def test_hoja_y_guardar(self):
+        import free_export as FE
+        v = self.v
+        self.begin()
+        v.frame.go("sheet")
+        v.s_chips["moods"].click()
+        self.assertEqual(v.doc["sheet"]["moods"], [])
+        out = {}
+        v._path = lambda name, kind: out.setdefault("p", os.path.join(self.cfg, name))
+        for k in ("png", "pdf", "svg"):
+            out.clear()
+            v.outs[k].click()
+            p = v.export()
+            self.assertTrue(os.path.getsize(p) > 500, k)
+        self.assertEqual([e["format"] for e in v.doc["exports"]], ["png", "pdf", "svg"])
+        self.assertEqual(self.said, [])
+        import entitlements as EN
+        import free_export_ui as FEU
+        old = FEU._show
+        FEU._show = lambda _p, _t, text, _b: self.said.append(text) or 0
+        FE.set_source(lambda: EN.Entitlements({"v": 2, "derechos": [], "uso": {"vector": "gratuita"}, "limites": {"export_max_px": 900}}))
+        try:
+            if FE.blocked("vector", FE.PRINT):
+                v.outs["pdf"].click()
+                self.assertEqual(v.export(), "")
+                self.assertTrue(self.said)
+        finally:
+            FE.set_source(None)
+            FEU._show = old
+
+    def test_usar_en_otro_modulo(self):
+        import shell_open as SO
+        v = self.v
+        self.begin()
+        put = []
+
+        class Fashion:
+            def add_design(self, p, quiet=False):
+                put.append(p)
+                return len(put) > 1
+        self.host.fashion = Fashion()
+        self.assertFalse(v.use_in("fashion"))
+        self.assertIn("FASHION", self.said[-1])
+        self.assertTrue(v.use_in("fashion"))
+        self.assertEqual(put[1], IM.drawing_path(v._pdir()))
+        self.assertEqual(os.path.basename(put[1]), "Exploradora.pfvector")
+        self.assertEqual(self.host.went, ["fashion", "fashion"])
+        self.assertFalse(SO.place_in(self.host, "nada", put[1])[0])
+        import graphics_vector_link as GL
+        a = GL.vector_sig(put[1])
+        v.pose_cards["correr"].click()
+        v._sync()
+        self.assertNotEqual(GL.vector_sig(put[1]), a)                               # allí avisará de que ha cambiado
+
+    def test_versiones_mios_y_papelera(self):
+        v = self.v
+        self.begin()
+        v._ask = lambda *_: "Ana"
+        v.save_mine()
+        self.assertIn("mi-ana", v.tiles if v.frame.current() == "panel" else [c["id"] for c in ST.own_characters(self.cfg)])
+        v.save_version()
+        self.assertEqual(ST.versions(self.cfg, v.doc["id"])[0]["label"], "Ana")
+        pid = v.doc["id"]
+        v.delete()
+        self.assertIsNone(v.doc)
+        self.assertEqual(v.frame.current(), "panel")
+        r, = ST.deleted_projects(self.cfg)
+        ST.restore_deleted(self.cfg, r["folder"])
+        self.assertTrue(v.open_project(pid))
+
+    def test_hoja_en_blanco(self):
+        v = self.v
+        self.begin("blank")
+        self.assertEqual(v.frame.current(), "paint")
+        self.assertIsNone(v.doc["character"])
+        self.paint_line()
+        for k in ("measures", "poses", "face", "sheet", "panel"):
+            v.frame.go(k)
+        self.assertEqual(v._painted(), ["Tinta"])
+
+    def test_cabe_en_1366(self):
+        v = self.v
+        self.begin()
+        for k in ("panel", "measures", "poses", "face", "paint", "sheet"):
+            v.frame.go(k)
+            app.processEvents()
+            self.assertLessEqual(v.minimumSizeHint().width(), 1290, k)
+        v.paint.view or v.frame.go("paint")
+        v.paint.b_more.click()
+        app.processEvents()
+        self.assertLessEqual(v.minimumSizeHint().width(), 1290)
+        self.assertTrue(v.paint.side.isHidden())
+
+    def test_registro(self):
+        from workspaces import registry as R
+        w = R.get("illustration")
+        self.assertTrue(w.functional and R.reserved(w))
+        self.assertEqual(R.load_errors(), {})
+
+
 if __name__ == "__main__":
     unittest.main()

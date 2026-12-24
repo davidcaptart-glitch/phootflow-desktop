@@ -71,7 +71,10 @@ def build(name: str, char: dict | None, figure: bool = True, guide: bool = True,
         kids.append(GD.layer(char, HEIGHT, SIDE / 2, FLOOR, SIDE * .08, SIDE * .92, opacity, guide))
     kids += [VM.group(name=n, layer=True) for n in LAYERS]
     kids[-2]["clip"] = True                                        # Sombras, dentro de Color
+    if char:
+        kids[-4]["opacity"] = .35                                  # el boceto, suave, para pasar a tinta encima
     vd["root"]["children"] = kids
+    vd["view"]["rulers"] = False
     vd["swatches"] = [c for _k, _n, c in FG.colors(char["look"])] if char else ["#1B1E2B"]
     return _seal(vd)
 
