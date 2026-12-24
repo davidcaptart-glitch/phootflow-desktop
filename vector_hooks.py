@@ -25,6 +25,7 @@ from PySide6.QtCore import Qt
 from actions import bind as AB
 from actions import registry as R
 import vector_model as VM
+from textos import claro
 
 
 # ------------------------------------------------------------------ instalación
@@ -202,7 +203,7 @@ def place_drawing(view, path: str, wx: float | None = None, wy: float | None = N
     try:
         src = VM.load(path)
     except (OSError, ValueError) as e:
-        view.canvas.message.emit(f"No se pudo leer el dibujo: {e}")
+        view.canvas.message.emit(f"No se pudo leer el dibujo: {claro(e)}")
         return None
     g = drawing_group(src, os.path.splitext(os.path.basename(path))[0])
     if g is None:
@@ -314,7 +315,7 @@ def export_eps_dialog(view) -> list[str]:
     try:
         files, rep = VX.export(doc, path)
     except (OSError, ValueError) as e:
-        _info(view, "Exportar EPS / PS / DXF", f"No se pudo exportar: {e}")
+        _info(view, "Exportar EPS / PS / DXF", f"No se pudo exportar: {claro(e)}")
         return []
     view.ui_state["export_dir"] = os.path.dirname(path)
     names = "\n".join(os.path.basename(f) for f in files)
@@ -474,7 +475,7 @@ class PaintBrushPanel(QWidget):
         try:
             got = self.lib.import_file(path)
         except (OSError, ValueError) as e:
-            self.view.canvas.message.emit(f"No se pudo importar: {e}")
+            self.view.canvas.message.emit(f"No se pudo importar: {claro(e)}")
             return 0
         self._changed(got[0]["id"] if got else None)
         self.view.canvas.message.emit(f"Importados: {len(got)}")

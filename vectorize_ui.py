@@ -22,6 +22,7 @@ import icons as I
 import theme as T
 from ai_core.vectorize import engine as VE
 from ai_core.vectorize import profiles as P
+from textos import claro, coma
 
 RESOLUTIONS = (("Automática (la del perfil)", 0), ("Rápida · 1000 px", 1000), ("Media · 1400 px", 1400),
                ("Alta · 2048 px", 2048))
@@ -354,7 +355,7 @@ class ConvertToVectorDialog(QDialog):
             self.provider.addItem(pinfo["name"], pinfo["id"])
         self.provider.setToolTip("Quién hace la conversión. Hoy solo el clásico, local.")
         self.provider.setEnabled(self.provider.count() > 1)
-        v.addLayout(self._row("Proveedor", self.provider))
+        v.addLayout(self._row("Método", self.provider))
         self.res = QComboBox()
         for txt, px in RESOLUTIONS:
             self.res.addItem(txt, px)
@@ -444,7 +445,7 @@ class ConvertToVectorDialog(QDialog):
                                   provider=self.provider.currentData() or "auto",
                                   on_update=lambda j: self._bridge.update.emit(j.id), origin=self.origin)
         except (VE.VectorizeError, ValueError) as e:
-            self.status.setText(str(e))
+            self.status.setText(claro(e))
             self.view.busy = ""
             return
         self.job_id = job.id
@@ -476,8 +477,8 @@ class ConvertToVectorDialog(QDialog):
                 f"{m.get('paths', 0)} trazados · {m.get('nodes', 0)} nodos · {m.get('colors', 0)} colores · "
                 f"{kb:.0f} KB · parecido: color {m.get('fidelity', 0):.0f}/100"
                 + (f", forma {m['ssim'] * 100:.0f}/100" if m.get("ssim") is not None else "")
-                + f" · {m.get('seconds', 0):.1f} s"
-                + (" · del caché" if rec.get("cached_from") else "")
+                + f" · {coma(m.get('seconds', 0)):.1f} s"
+                + (" · ya estaba hecho" if rec.get("cached_from") else "")
                 + (f"\n{m['gradients']} degradados" if m.get("gradients") else ""))
             self.status.setText("Listo")
             self._set_ready(True)
@@ -531,7 +532,7 @@ class ConvertToVectorDialog(QDialog):
                     FE.finish(self.module, [p])                  # versión gratuita (D-274)
                     self.status.setText(f"Guardado: {p}")
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Convertir en vector", str(e))
+            QMessageBox.warning(self, "Convertir en vector", claro(e))
 
     def _shell(self):
         """El Shell que abre en otro módulo (`open_in`), si el diálogo está dentro de PhootFlow."""
@@ -554,7 +555,7 @@ def convert_to_vector(parent, source, module: str, actions=(("insert", "Insertar
     try:
         dlg = ConvertToVectorDialog(parent, source, module, actions, **kw)
     except (VE.VectorizeError, OSError, ValueError) as e:
-        QMessageBox.warning(parent, "Convertir en vector", str(e))
+        QMessageBox.warning(parent, "Convertir en vector", claro(e))
         return None, None
     if dlg.exec() == QDialog.Accepted and dlg.action:
         return dlg.action, dlg.job_id

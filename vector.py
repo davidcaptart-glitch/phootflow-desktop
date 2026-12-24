@@ -46,6 +46,7 @@ import vector_render as VR
 import vector_studio as VST
 import vector_svg as VS
 import vector_symmetry_ui as VSYU
+from textos import claro, coma
 
 # iconos propios de Vector (se registran en el juego común sin tocar icons.py)
 I._P.update({
@@ -348,7 +349,7 @@ class VectorView(QWidget):
         self.canvas.docChanged.connect(self._doc_changed)
         self.canvas.viewOptionsChanged.connect(self._view_options_changed)
         self.canvas.viewChanged.connect(self._view_changed)
-        self.canvas.cursorMoved.connect(lambda x, y: self.st_pos.setText(f"X {x:.1f}   Y {y:.1f}"))
+        self.canvas.cursorMoved.connect(lambda x, y: self.st_pos.setText(f"X {coma(x):.1f}   Y {coma(y):.1f}"))
         self.canvas.toolChanged.connect(self._tool_changed)
         self.canvas.brushChanged.connect(self._brush_keys)
         self.canvas.message.connect(self.st_msg.setText)
@@ -1185,7 +1186,7 @@ class VectorView(QWidget):
                     VS.export_svg(self.doc, p, k, True, True, opts["outline"])
                 done.append(p)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{e}")
+            QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{claro(e)}")
         FE.finish("vector", done)
         self.export_panel.summary.setText(f"{len(done)} archivo(s) en {folder}")
         self.st_msg.setText(f"Exportados {len(done)} archivo(s)")
@@ -1537,7 +1538,7 @@ class VectorView(QWidget):
             self.history.mark_saved()
             self.st_msg.setText("Guardado")
         except OSError as e:
-            self.st_msg.setText(f"No se pudo guardar: {e}")
+            self.st_msg.setText(f"No se pudo guardar: {claro(e)}")
 
     def save(self) -> None:
         """Ctrl+S: guarda y siempre contesta. Un dibujo nuevo sin tocar también se escribe si lo pides."""
@@ -1577,7 +1578,7 @@ class VectorView(QWidget):
             try:
                 E.send_to_trash([p])
             except OSError as e:
-                QMessageBox.warning(self, "Vector", str(e))
+                QMessageBox.warning(self, "Vector", claro(e))
                 self.path = p
                 return
         rest = self._recent()
@@ -1651,7 +1652,7 @@ class VectorView(QWidget):
         try:
             g, rep = eng.import_as(job_id, "vector_nodes", module="vector")
         except (ValueError, OSError) as e:
-            QMessageBox.warning(self, "Convertir en vector", str(e))
+            QMessageBox.warning(self, "Convertir en vector", claro(e))
             return None
         rec = eng.record(job_id) or {}
         g["name"] = f"Vectorizado · {P.get(rec.get('profile', P.DEFAULT)).name}"
@@ -1754,7 +1755,7 @@ class VectorView(QWidget):
                         s = 1.0
                     new.append(VM.image(href, 0, 0, iw * s, ih * s, os.path.basename(p)))
             except (OSError, ValueError, SyntaxError) as e:
-                msgs.append(f"{os.path.basename(p)}: {e}")
+                msgs.append(f"{os.path.basename(p)}: {claro(e)}")
         if not new:
             if msgs:
                 self.st_msg.setText(" · ".join(msgs))
@@ -1807,7 +1808,7 @@ class VectorView(QWidget):
                     VS.export_svg(self.doc, p, k, dlg.embed.isChecked(), dlg.bg.isChecked(),
                                   dlg.outline.isChecked())
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{e}")
+            QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{claro(e)}")
             return
         import export_visible as EXV
         EXV.note_exports(paths, self.path, "vector")

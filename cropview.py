@@ -15,6 +15,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from textos import coma
 
 RATIOS = ["Original", "Libre", "1:1", "4:5", "3:2", "4:3", "16:9", "5:7"]
 MIN = 0.03
@@ -339,7 +340,7 @@ class CropTool:
                 p.setPen(QPen(col, ww, Qt.DashLine))
                 p.drawLine(a, b)
         if self.on_angle and (self._rot is not None or abs(self.target) > 0.005 or self._level is not None):
-            txt = f"{-self.target:+.1f}°"  # en pantalla: positivo = horario, como Lightroom
+            txt = f"{coma(-self.target):+.1f}°"  # en pantalla: positivo = horario, como Lightroom
             p.setRenderHint(QPainter.Antialiasing)
             box = QRectF(cr.center().x() - 34, cr.top() + 8, 68, 22)
             p.setPen(Qt.NoPen)

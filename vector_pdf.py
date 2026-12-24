@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPdf
 
 import vector_model as VM
 import vector_render as VR
+from textos import coma
 
 PX_PER_IN = 96.0
 MM_PER_IN = 25.4
@@ -98,8 +99,8 @@ def _paint_page(p: QPainter, doc: dict, page: tuple, n: int, total: int, bleed: 
     VR.paint_document(p, doc)
     p.restore()
     if marks:
-        info = (f"{doc.get('name', '')} · {name} · pág. {n + 1}/{total} · {tw:.1f}×{th:.1f} mm"
-                f" · sangrado {bleed:g} mm · {color}")
+        info = (f"{doc.get('name', '')} · {name} · pág. {n + 1}/{total} · {coma(tw):.1f}×{coma(th):.1f} mm"
+                f" · sangrado {coma(bleed):g} mm · {color}")
         _marks(p, dev_mm, slug, tw, th, bleed, info)
 
 

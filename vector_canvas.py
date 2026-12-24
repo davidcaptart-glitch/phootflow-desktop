@@ -27,6 +27,7 @@ import vector_perspective as VPE
 import vector_retouch as VRT
 import vector_snap as VSN
 import vector_symmetry_ui as VSYU
+from textos import claro, coma
 
 CLIP_MIME = "application/x-phootflow-vector"
 NEED_SEL = "Elige antes algo del dibujo: con Selección (V), clic en un objeto"
@@ -843,7 +844,7 @@ class VectorCanvas(QWidget):
                 g, _rep = VS.parse_svg(raw, untrusted=True)  # del portapapeles: de cualquier programa
                 nodes = [g]
             except (ValueError, SyntaxError) as e:
-                self.message.emit(f"No se pudo pegar el SVG: {e}")
+                self.message.emit(f"No se pudo pegar el SVG: {claro(e)}")
                 return
         if not nodes:
             self.message.emit("No hay ningún dibujo copiado que pegar")
@@ -1778,7 +1779,7 @@ class VectorCanvas(QWidget):
             v = round(v)
         d["tx"].set(self.doc, "guides", [dict(x, pos=float(v)) if x["id"] == d["gid"] else x for x in guides])
         o = self._origin()[0 if g["axis"] == "x" else 1]
-        self.message.emit(f"{'X' if g['axis'] == 'x' else 'Y'}: {v - o:.2f}  ·  suéltala en la regla para quitarla")
+        self.message.emit(f"{'X' if g['axis'] == 'x' else 'Y'}: {coma(v - o):.2f}  ·  suéltala en la regla para quitarla")
         self.touch()
 
     def _anchor_at(self, sx, sy):
@@ -2089,7 +2090,7 @@ class VectorCanvas(QWidget):
                 deg = round(deg / 15) * 15
             VO.transform_world(d["tx"], self.doc, list(d["starts"]), VG.about(VG.rotate(deg), cx, cy), d["starts"],
                                bake=False)
-            self.message.emit(f"Giro: {deg:.1f}°")
+            self.message.emit(f"Giro: {coma(deg):.1f}°")
             self.touch()
         elif mode in ("marquee", "nodemarquee", "zoombox"):
             d["cur_s"] = QPointF(sx, sy)
@@ -2172,7 +2173,7 @@ class VectorCanvas(QWidget):
         M = VG.mul_all(F, VG.about(VG.scale(sx, sy), ax, ay), Fi)
         VO.transform_world(d["tx"], self.doc, list(d["starts"]), M, d["starts"], bake=False)
         w, hgt = abs((x1 - x0) * sx), abs((y1 - y0) * sy)
-        self.message.emit(f"An: {w:.1f}  Al: {hgt:.1f}")
+        self.message.emit(f"An: {coma(w):.1f}  Al: {coma(hgt):.1f}")
         self.touch()
 
     def _drag_handle(self, d, wx, wy, mods) -> None:

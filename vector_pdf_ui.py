@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 import color_cmyk as CC
 
 import vector_pdf as VP
+from textos import claro
 
 _last = {"what": "all", "bleed": 0.0, "marks": False, "res": 300, "cmyk": False, "icc": ""}
 
@@ -125,7 +126,7 @@ class PdfDialog(QDialog):
             self.preview.setPixmap(QPixmap.fromImage(img).scaled(360, 240, Qt.KeepAspectRatio,
                                                                  Qt.SmoothTransformation))
         except Exception as e:  # noqa: BLE001
-            self.preview.setText(f"Sin vista previa: {e}")
+            self.preview.setText(f"Sin vista previa: {claro(e)}")
         sizes = sorted({f"{VP.px_to_mm(p[3]):.1f}×{VP.px_to_mm(p[4]):.1f} mm".replace(".", ",") for p in pages})
         txt = f"{len(pages)} página{'s' if len(pages) != 1 else ''} · {', '.join(sizes)} · {'CMYK' if o['cmyk'] else 'RGB'}, texto en contornos"
         if VP.has_raster(self.doc):
@@ -158,7 +159,7 @@ def export_dialog(view) -> str | None:
     try:
         rep = VP.export_pdf(view.doc, path, **o)
     except Exception as e:  # noqa: BLE001
-        QMessageBox.warning(view, "Exportar PDF", f"No se pudo exportar:\n{e}")
+        QMessageBox.warning(view, "Exportar PDF", f"No se pudo exportar:\n{claro(e)}")
         return None
     if rep.get("cmyk_note"):
         QMessageBox.warning(view, "Exportar PDF", rep["cmyk_note"])

@@ -25,6 +25,7 @@ import vector_technical as VTE
 import vector_technical_dxf as VX
 from settings_link import tr
 from sketch2d import dxf as DX
+from textos import claro
 
 SYNC = False                        # pruebas: leer sin hilo
 TITLE = "DXF"
@@ -297,7 +298,7 @@ def save_dialog(view, include_construction: bool | None = None) -> str:
     try:
         rep = VX.save(view.doc, p, include_construction)
     except (OSError, DX.DxfError) as e:
-        _info(view, title, tr(f"No se pudo guardar: {e}"))
+        _info(view, title, tr(f"No se pudo guardar: {claro(e)}"))
         return ""
     view._dxf_dir = os.path.dirname(p)
     lines = [tr(f"Guardado: {os.path.basename(p)} (R12, en mm)")]
