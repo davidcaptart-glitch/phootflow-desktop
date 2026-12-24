@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+from PySide6.QtWidgets import (QFormLayout, QFrame, QHBoxLayout, QLabel, QLayout, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 import icons as I
@@ -157,6 +157,39 @@ def clear_layout(lay) -> None:
         return
     while lay.count():
         drop(lay.takeAt(0))
+
+
+def needs(view, *buttons, when=None, tip: str = "Elige antes algo de la lista") -> None:
+    """Botones que solo valen con algo elegido en `view` (lista o tabla): en gris y con el motivo mientras no lo haya, en
+    vez de pulsarse y no hacer nada. Vale una fila de botones. `when()` cambia la condición (que haya algo en la lista)."""
+    flat = [w for b in buttons for w in ([b.itemAt(i).widget() for i in range(b.count())] if isinstance(b, QLayout)
+                                         else [b]) if w is not None]
+    own = {b: b.toolTip() for b in flat}
+
+    last = [None]
+
+    def sync(*_):
+        try:
+            on = bool(when()) if when is not None else view.currentRow() >= 0
+            if on == last[0]:           # al rellenar una lista larga se llama una vez por foto
+                return
+            last[0] = on
+            for b, t in own.items():
+                b.setEnabled(on)
+                b.setToolTip(t if on else tip)
+        except RuntimeError:            # la página se está cerrando
+            pass
+    m = view.model()
+    for sig in (view.itemSelectionChanged, view.selectionModel().currentChanged, m.rowsInserted, m.rowsRemoved, m.modelReset):
+        sig.connect(sync)
+    before = getattr(view, "needs_sync", None)      # para cuando `when` depende de algo más que de la lista
+    view.needs_sync = sync if before is None else lambda: (before(), sync())
+    sync()
+
+
+def menu_needs(menu, has, *actions) -> None:
+    """Entradas de un menú que solo valen con algo abierto: en gris mientras `has()` sea falso."""
+    menu.aboutToShow.connect(lambda: [a.setEnabled(bool(has())) for a in actions])
 
 
 def button(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
@@ -417,6 +450,18 @@ class WorkspaceFrame(QWidget):
         it.setFlags(it.flags() | Qt.ItemIsEnabled if on else it.flags() & ~Qt.ItemIsEnabled)
         if not on and self.current() == key:
             self.go(self._keys[0])
+
+    EXPORT_KEYS = ("export", "production", "shop", "delivery", "portal", "gallery")     # de la más directa a la menos
+
+    def go_export(self) -> str:
+        """El Exportar del carril dentro de un espacio: lleva a la página de la que salen los archivos. "" o por qué no."""
+        key = next((k for k in self.EXPORT_KEYS if k in self._index and k in self._keys), None)
+        if key is None:
+            return "Este espacio todavía no tiene una página para exportar."
+        if not self.nav.item(self._keys.index(key)).flags() & Qt.ItemIsEnabled:
+            return "Aún no hay nada abierto que exportar: crea o abre algo desde el Panel."
+        self.go(key)
+        return ""
 
     def is_locked(self, key: str) -> bool:
         return key in self._locked
