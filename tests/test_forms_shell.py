@@ -286,6 +286,7 @@ class EnElShell(unittest.TestCase):
         self.assertIs(v.s.doc, before)
         shoot(sh, "ll_sculpt")
 
+    @unittest.skipUnless(P.HAS, P.WHY + ": sin él las herramientas de dibujo no se activan")
     def test_numbers_are_the_measure_while_drawing(self):
         self.sh.resize(1500, 900)
         self.sh.show()
