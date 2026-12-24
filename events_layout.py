@@ -778,9 +778,15 @@ def install(m) -> None:
         orig_status(t)
         toast(m, t)
     m.status.setText = status_text
-    m.grid.currentRowChanged.connect(lambda _r: QTimer.singleShot(0, m, lambda: refresh(m)))
-    m.grid.model().rowsInserted.connect(lambda *_: QTimer.singleShot(0, m, lambda: refresh(m)))
-    m.grid.model().rowsRemoved.connect(lambda *_: QTimer.singleShot(0, m, lambda: refresh(m)))
+    # un solo repaso por tanda: llenar la rejilla añade una fila cada vez y `refresh` recorre la sesión entera
+    # (con 2 000 fotos, uno por fila dejaba la ventana parada 27 s al acabar de analizar)
+    soon = m._ev_refresh_timer = QTimer(m)
+    soon.setSingleShot(True)
+    soon.setInterval(0)
+    soon.timeout.connect(lambda: refresh(m))
+    m.grid.currentRowChanged.connect(lambda _r: soon.start())
+    m.grid.model().rowsInserted.connect(lambda *_: soon.start())
+    m.grid.model().rowsRemoved.connect(lambda *_: soon.start())
     m.out.textChanged.connect(lambda _t: load_adj(m))
     set_mode(m, m.s.value("events_view", "loupe") or "loupe")
     refresh(m)
