@@ -811,13 +811,17 @@ hitos ni lo aprobado.
     dict(id="render-primera-imagen", title="Render: de un modelo 3D a una foto de producto",
          envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
          techniques=["render", "iluminación", "materiales"], programs=["KeyShot", "Blender"],
-         actions=["render.file.import", "render.file.garment", "render.material.apply", "render.view.live",
+         actions=["render.file.import", "render.file.garment", "render.file.piece", "render.file.figure", "render.material.apply", "render.view.live",
                   "render.view.compare", "render.output.image", "render.output.turntable"],
          summary="Trae un modelo, elige una escena ya preparada, cambia el material y la luz y saca la imagen.",
          result="Una imagen realista del objeto y, si quieres, un giro de 360°.",
          body_md="""## 1. Trae el objeto
-Suelta un GLB o un OBJ sobre la ventana de Render, o usa **Importar un modelo 3D**. Las prendas de Fashion y los
-vehículos de Signage entran **enlazados**: si cambian allí, Render avisa y tú decides si actualizar.
+Suelta un GLB o un OBJ sobre la ventana de Render, o usa **Importar un modelo 3D**. Las prendas de Fashion, los vehículos de
+Signage, las piezas y ensamblajes de Forms, las figuras de Sculpt y los mockups de Brand entran **enlazados**: si cambian allí,
+Render avisa y tú decides si traer lo nuevo.
+
+Puedes juntar varios en la misma escena: cada uno llega al lado de los demás. La cámara se abre para que quepan todos, salvo que ya
+la hayas movido tú.
 
 ## 2. Empieza por una escena lista
 En **Escena lista** hay cuatro: **Joyería sobre arena**, **Producto blanco**, **Mesa de madera** y **Fondo negro**. Ponen la
@@ -834,6 +838,15 @@ En **Cámara** eliges la proporción, la focal y dónde enfocar.
 ## 5. Saca la imagen
 Abajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en
 **Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.
+
+La casilla **Simulación** escribe en la imagen guardada que no vale para producción. Déjala puesta si la vas a enseñar como idea,
+y quítala si quieres la imagen limpia.
+
+Si cierras a mitad de un render largo, al volver lo encuentras pendiente y puedes seguir.
+
+## Si cambia la marca
+Cuando un objeto lleva tu marca y cambias en Brand su logo o sus colores, Render te lo dice al abrir la escena. Con
+**Traer los cambios** se pone al día y se queda donde estaba. Si ya le habías puesto otro material, se respeta.
 """),
     dict(id="forms-pieza-soldada", title="Forms: un bastidor soldado, con su lista de corte",
          envs=["forms"], categories=["produccion"], level="intermedio", minutes=15,
@@ -881,8 +894,8 @@ la sierra. **Guardar la lista…** la deja en PDF para el taller o en CSV para u
          summary="Dibuja un rectángulo con su medida, dale grueso, ponle un agujero para un tornillo M6 y guárdala en STEP y en STL.",
          result="Una placa de 60 × 40 × 12 mm con un agujero roscado, en STEP para el taller y en STL para imprimirla en 3D.",
          body_md="""## Antes de empezar
-Forms necesita su motor de piezas. Si no está en este equipo, la pantalla lo dice al entrar: no se descarga solo. En la
-versión instalada (.exe) aún no funciona.
+Forms necesita su motor de piezas, que se instala una vez. Si no está en este equipo, la pantalla lo dice al entrar: pulsa
+**Instalar el motor** y lo descarga, lo comprueba y lo deja listo.
 
 ## 1. Dibuja el contorno
 Elige **Rectángulo** (R) y pulsa en el suelo, donde quieras una esquina. Mueve el ratón hacia donde va la pieza, escribe
@@ -925,6 +938,46 @@ van dentro.
 
 ## Consejo
 Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al taller qué rosca lleva cada agujero.
+"""),
+    dict(id="forms-conjunto-peso-render", title="Forms: de un STEP a un conjunto que pesa y se ve en Render",
+         envs=["forms", "render"], categories=["produccion", "fotografia.producto"], level="intermedio", minutes=12,
+         techniques=["ensamblajes", "modelado 3D", "CAD", "render"], programs=["SolidWorks", "Fusion 360", "Inventor"],
+         actions=["forms.file.new_assembly", "forms.asm.add", "forms.asm.axes", "forms.asm.faces", "forms.asm.clash", "forms.asm.list",
+                  "forms.asm.mass", "forms.file.to_render"],
+         summary="Trae piezas de un STEP o de Forms, móntalas, mira si chocan y cuánto pesan, y llévalas a Render.",
+         result="Un conjunto montado, con su lista de materiales y su peso, y una imagen realista.",
+         body_md="""## 1. Trae la pieza que te han pasado
+En el botón con el nombre de la pieza está **Importar STEP o IGES…** (Ctrl+I); también puedes soltar el archivo. Forms te enseña qué
+trae y eliges el cuerpo que entra. Lo que llegue abierto, sin cerrar del todo, solo sirve de referencia, y te lo dice.
+
+Una pieza con miles de agujeros puede tardar un minuto. Mientras tanto se ve el avance y puedes cancelar sin que cambie nada.
+
+## 2. Ponle material
+Con **Material**, en la barra de la izquierda, eliges de qué está hecha. Con él, Forms sabe cuánto pesa y Render cómo se ve. Es la misma
+biblioteca en los dos.
+
+## 3. Empieza un ensamblaje
+En el inicio elige **Un ensamblaje**. Con **Añadir pieza** traes las tuyas de Forms o un STEP; **Otra copia** repite la elegida. La
+primera se queda quieta y las demás se montan sobre ella.
+
+## 4. Únelas
+- **Eje con eje**: un tornillo en su agujero. Toca lo redondo de una y lo redondo de la otra.
+- **Cara con cara**: dos caras que se tocan, o a la distancia que escribas.
+- **Fija**: dos piezas que van siempre juntas.
+
+Al elegir una pieza te dice qué le queda libre: si aún puede girar o deslizarse.
+
+## 5. Compruébalo
+- **Choques** busca las piezas que se meten una en otra y te lleva a cada sitio.
+- **Lista de materiales** sale sola: una fila por pieza, con todas sus copias.
+- **Peso y centro** suma lo que pesa todo. Si a una pieza le falta el material, el total sale como parcial.
+
+## 6. Hazle la foto
+En el botón con el nombre del ensamblaje elige **Llevar a RENDER**. Llega entero y con sus materiales. Si después cambias una pieza,
+Render te avisa y decides si traer el cambio.
+
+## Consejo
+Forms no calcula si aguanta: eso lo decide quien fabrica la pieza o quien la calcula.
 """),
     dict(id="sculpt-dibujo-a-figura", title="Sculpt: de tu dibujo a una figura 3D",
          envs=["sculpt"], categories=["ilustracion", "produccion"], level="inicial", minutes=15,
@@ -981,10 +1034,11 @@ esculpido no se toca.
 ## 8. Llévala fuera
 La figura se guarda sola; Ctrl+S guarda además una versión a la que puedes volver.
 - **Enviar a RENDER** la pone en una escena con luz. Si luego la cambias aquí, Render te avisa.
-- **Exportar…** (Ctrl+E) la saca en GLB u OBJ, con su color, o en STL, solo la forma.
+- **Exportar…** (Ctrl+E) la saca en GLB, OBJ o 3MF, con su color, o en STL, solo la forma.
 
 ## Consejo
-Para imprimir en 3D, ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu
+Para imprimir en 3D a color, usa 3MF; para un solo color, vale STL. Los dos van en milímetros: pon antes en Sculpt la altura que
+quieres. Ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu
 programa de impresión si los une.
 """),
     dict(id="portrait-sesion-completa", title="Portrait: una sesión de retrato, de la idea a la entrega",

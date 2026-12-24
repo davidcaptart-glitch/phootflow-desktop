@@ -1,0 +1,49 @@
+{
+ "id": "forms-conjunto-peso-render",
+ "schema": 1,
+ "title": "Forms: de un STEP a un conjunto que pesa y se ve en Render",
+ "summary": "Trae piezas de un STEP o de Forms, móntalas, mira si chocan y cuánto pesan, y llévalas a Render.",
+ "body_md": "## 1. Trae la pieza que te han pasado\nEn el botón con el nombre de la pieza está **Importar STEP o IGES…** (Ctrl+I); también puedes soltar el archivo. Forms te enseña qué\ntrae y eliges el cuerpo que entra. Lo que llegue abierto, sin cerrar del todo, solo sirve de referencia, y te lo dice.\n\nUna pieza con miles de agujeros puede tardar un minuto. Mientras tanto se ve el avance y puedes cancelar sin que cambie nada.\n\n## 2. Ponle material\nCon **Material**, en la barra de la izquierda, eliges de qué está hecha. Con él, Forms sabe cuánto pesa y Render cómo se ve. Es la misma\nbiblioteca en los dos.\n\n## 3. Empieza un ensamblaje\nEn el inicio elige **Un ensamblaje**. Con **Añadir pieza** traes las tuyas de Forms o un STEP; **Otra copia** repite la elegida. La\nprimera se queda quieta y las demás se montan sobre ella.\n\n## 4. Únelas\n- **Eje con eje**: un tornillo en su agujero. Toca lo redondo de una y lo redondo de la otra.\n- **Cara con cara**: dos caras que se tocan, o a la distancia que escribas.\n- **Fija**: dos piezas que van siempre juntas.\n\nAl elegir una pieza te dice qué le queda libre: si aún puede girar o deslizarse.\n\n## 5. Compruébalo\n- **Choques** busca las piezas que se meten una en otra y te lleva a cada sitio.\n- **Lista de materiales** sale sola: una fila por pieza, con todas sus copias.\n- **Peso y centro** suma lo que pesa todo. Si a una pieza le falta el material, el total sale como parcial.\n\n## 6. Hazle la foto\nEn el botón con el nombre del ensamblaje elige **Llevar a RENDER**. Llega entero y con sus materiales. Si después cambias una pieza,\nRender te avisa y decides si traer el cambio.\n\n## Consejo\nForms no calcula si aguanta: eso lo decide quien fabrica la pieza o quien la calcula.",
+ "level": "intermedio",
+ "minutes": 12,
+ "result": "Un conjunto montado, con su lista de materiales y su peso, y una imagen realista.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion",
+  "fotografia.producto"
+ ],
+ "envs": [
+  "forms",
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.file.new_assembly",
+  "forms.asm.add",
+  "forms.asm.axes",
+  "forms.asm.faces",
+  "forms.asm.clash",
+  "forms.asm.list",
+  "forms.asm.mass",
+  "forms.file.to_render"
+ ],
+ "techniques": [
+  "ensamblajes",
+  "modelado 3D",
+  "CAD",
+  "render"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360",
+  "Inventor"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

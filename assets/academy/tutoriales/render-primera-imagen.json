@@ -3,7 +3,7 @@
  "schema": 1,
  "title": "Render: de un modelo 3D a una foto de producto",
  "summary": "Trae un modelo, elige una escena ya preparada, cambia el material y la luz y saca la imagen.",
- "body_md": "## 1. Trae el objeto\nSuelta un GLB o un OBJ sobre la ventana de Render, o usa **Importar un modelo 3D**. Las prendas de Fashion y los\nvehículos de Signage entran **enlazados**: si cambian allí, Render avisa y tú decides si actualizar.\n\n## 2. Empieza por una escena lista\nEn **Escena lista** hay cuatro: **Joyería sobre arena**, **Producto blanco**, **Mesa de madera** y **Fondo negro**. Ponen la\nluz, el fondo y la cámara; el modelo no cambia.\n\n## 3. Materiales y luz\n- En **Materiales**, elige uno y toca la pieza (tecla B). Con la I copias el de otra pieza.\n- En **Luz**, arrastra una luz en el visor: se mueve alrededor del objeto sin dejar de mirarlo.\n- Al parar, la **Vista en vivo** enseña cómo va a quedar.\n\n## 4. Encuadra\nEn **Cámara** eliges la proporción, la focal y dónde enfocar.\n\n## 5. Saca la imagen\nAbajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en\n**Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.",
+ "body_md": "## 1. Trae el objeto\nSuelta un GLB o un OBJ sobre la ventana de Render, o usa **Importar un modelo 3D**. Las prendas de Fashion, los vehículos de\nSignage, las piezas y ensamblajes de Forms, las figuras de Sculpt y los mockups de Brand entran **enlazados**: si cambian allí,\nRender avisa y tú decides si traer lo nuevo.\n\nPuedes juntar varios en la misma escena: cada uno llega al lado de los demás. La cámara se abre para que quepan todos, salvo que ya\nla hayas movido tú.\n\n## 2. Empieza por una escena lista\nEn **Escena lista** hay cuatro: **Joyería sobre arena**, **Producto blanco**, **Mesa de madera** y **Fondo negro**. Ponen la\nluz, el fondo y la cámara; el modelo no cambia.\n\n## 3. Materiales y luz\n- En **Materiales**, elige uno y toca la pieza (tecla B). Con la I copias el de otra pieza.\n- En **Luz**, arrastra una luz en el visor: se mueve alrededor del objeto sin dejar de mirarlo.\n- Al parar, la **Vista en vivo** enseña cómo va a quedar.\n\n## 4. Encuadra\nEn **Cámara** eliges la proporción, la focal y dónde enfocar.\n\n## 5. Saca la imagen\nAbajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en\n**Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.\n\nLa casilla **Simulación** escribe en la imagen guardada que no vale para producción. Déjala puesta si la vas a enseñar como idea,\ny quítala si quieres la imagen limpia.\n\nSi cierras a mitad de un render largo, al volver lo encuentras pendiente y puedes seguir.\n\n## Si cambia la marca\nCuando un objeto lleva tu marca y cambias en Brand su logo o sus colores, Render te lo dice al abrir la escena. Con\n**Traer los cambios** se pone al día y se queda donde estaba. Si ya le habías puesto otro material, se respeta.",
  "level": "inicial",
  "minutes": 8,
  "result": "Una imagen realista del objeto y, si quieres, un giro de 360°.",
@@ -23,6 +23,8 @@
  "actions": [
   "render.file.import",
   "render.file.garment",
+  "render.file.piece",
+  "render.file.figure",
   "render.material.apply",
   "render.view.live",
   "render.view.compare",

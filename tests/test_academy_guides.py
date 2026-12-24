@@ -183,6 +183,7 @@ class Guides(unittest.TestCase):
     def test_sculpt_guide(self):
         """Los pasos se siguen de verdad en `tests/test_sculpt_view.py` (`test_la_guia_de_academy_se_puede_seguir`)."""
         from actions import registry as R
+        self._check_guide("forms-conjunto-peso-render", ("forms_panels.py", "forms_assembly_panels.py", "forms_materials_ui.py", "forms_open.py", "render_panels.py"))
         self._check_guide("sculpt-dibujo-a-figura", ("sculpt_panels.py", "sculpt_view.py"), skip=("cada cosa en su capa",))
         for aid, key in (("file.vector", "Ctrl+I"), ("brush.symmetry", "X"), ("mesh.subdivide", "Shift+D"), ("mesh.remesh", "Ctrl+R"),
                          ("brush.bigger", "]"), ("brush.smaller", "["), ("file.save_version", "Ctrl+S"), ("file.export", "Ctrl+E"),
