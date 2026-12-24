@@ -174,5 +174,26 @@ class CelebrationTest(Base):
         self.assertLess(len(set(opened)), 100)
 
 
+class NightlifeTest(Base):
+    def test_fits_and_says_what_is_missing(self):
+        """Descarte hacía crecer la ventana hasta 1100 px de alto; los botones sin nada elegido, en gris."""
+        import nightlife.model as NM
+        import nightlife.view as V
+        with mock.patch.object(V, "QSettings", lambda *a: self.qs):
+            v = self.keep(V.NightlifeView(os.path.join(self.d, "cfg")))
+        doc = NM.new_event("Neón", "club", "2026-11-14")
+        NM.add_artist(doc, "Vera Lux", "dj", "18:00", "20:00")
+        NM.link_session(doc, session(self.d, 12))
+        v._set_doc(doc)
+        self.assertLess(v.minimumSizeHint().height(), 620)
+        quit_ = next(b for b in v.findChildren(QPushButton) if b.toolTip() == "Elige antes un artista de la tabla")
+        self.assertFalse(quit_.isEnabled())
+        v.t_art.selectRow(0)
+        self.assertTrue(quit_.isEnabled())
+        self.assertTrue(button(v, "Ver carpeta").isEnabled())          # una sola sesión: no hace falta elegirla
+        button(v, "Galería y entrega").click()
+        self.assertEqual(v.frame.current(), "gallery")
+
+
 if __name__ == "__main__":
     unittest.main()

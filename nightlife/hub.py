@@ -112,6 +112,7 @@ class Strip(CT.PhotoGrid):
     def __init__(self, thumbs, accent: str, n: int, cap: int = 0):
         super().__init__(thumbs, accent, 60)
         self.n, self.CAP = n, cap
+        self.setFixedHeight(0)          # sin fotos no ocupa: nacía con 480 px y la ventana entera crecía hasta 1100 de alto
 
     def cols(self) -> int:
         return self.n

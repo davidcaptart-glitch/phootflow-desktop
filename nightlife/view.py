@@ -136,12 +136,13 @@ class NightlifeView(QWidget):
         m = QMenu(b)
         m.addAction(I.icon("plus", 16), "Nuevo evento", self.new_event)
         m.addAction(I.icon("open", 16), "Abrir un archivo de evento…", self.open_file)
-        m.addAction("Duplicar este evento (sin sus sesiones)", self.duplicate_event)
+        a1 = m.addAction("Duplicar este evento (sin sus sesiones)", self.duplicate_event)
         m.addSeparator()
-        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
-        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        a2 = m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        a3 = m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
         m.addSeparator()
-        m.addAction(I.icon("trash", 16), "Eliminar este evento (a la papelera)", self.delete_event)
+        a4 = m.addAction(I.icon("trash", 16), "Eliminar este evento (a la papelera)", self.delete_event)
+        VK.menu_needs(m, lambda: self.doc is not None, a1, a2, a3, a4)
         m.addAction("Recuperar un evento eliminado…", self.restore_deleted)
         b.setMenu(m)
         fr.header_left(b)
@@ -170,8 +171,7 @@ class NightlifeView(QWidget):
         b_new = page.primary("  Nuevo evento", "plus")
         b_new.clicked.connect(self.new_event)
         main, side = page.row("Estado", "Eventos", stretches=(3, 2))
-        self.steps_row = QHBoxLayout()
-        self.steps_row.setSpacing(6)
+        self.steps_row = UI.FlowLayout()        # si no caben en una línea, siguen debajo
         main.add(self.steps_row)
         self.p_summary = _label("", "muted")
         main.add(self.p_summary)
@@ -201,9 +201,10 @@ class NightlifeView(QWidget):
         self.ev_list.setObjectName("list")
         self.ev_list.itemDoubleClicked.connect(lambda it: self.open_event(it.data(Qt.UserRole)))
         side.add(self.ev_list, 1)
-        side.add(_buttons(("Abrir", "open", lambda: self.ev_list.currentItem() and
+        row = side.add(_buttons(("Abrir", "open", lambda: self.ev_list.currentItem() and
                            self.open_event(self.ev_list.currentItem().data(Qt.UserRole)), ""),
                           ("Nuevo", "plus", self.new_event, "")))
+        VK.needs(self.ev_list, row.itemAt(0).widget())
         return page
 
     def _event_page(self) -> QWidget:
@@ -235,17 +236,19 @@ class NightlifeView(QWidget):
         self.t_art = self._table(("Nombre", "Papel", "Empieza", "Termina", "Escenario"))
         self.t_art.itemChanged.connect(lambda it: self._table_edit("artists", self.t_art, it))
         card.add(self.t_art)
-        card.add(_buttons(("  Añadir artista o DJ", "plus", self.add_artist, ""),
-                          ("  Quitar", "trash", lambda: self._remove_row("artists", self.t_art, "Quitar el artista"),
-                           "")))
+        row = card.add(_buttons(("  Añadir artista o DJ", "plus", self.add_artist, ""),
+                                ("  Quitar", "trash", lambda: self._remove_row("artists", self.t_art, "Quitar el artista"),
+                                 "")))
+        VK.needs(self.t_art, row.itemAt(1).widget(), tip="Elige antes un artista de la tabla")
 
         card = page.card("Horario de la noche")
         self.t_sched = self._table(("Franja", "Empieza", "Termina", "Escenario"))
         self.t_sched.itemChanged.connect(lambda it: self._table_edit("schedule", self.t_sched, it))
         card.add(self.t_sched)
-        card.add(_buttons(("  Añadir franja", "plus", self.add_slot, ""),
-                          ("  Quitar", "trash", lambda: self._remove_row("schedule", self.t_sched, "Quitar la franja"),
-                           "")))
+        row = card.add(_buttons(("  Añadir franja", "plus", self.add_slot, ""),
+                                ("  Quitar", "trash", lambda: self._remove_row("schedule", self.t_sched, "Quitar la franja"),
+                                 "")))
+        VK.needs(self.t_sched, row.itemAt(1).widget(), tip="Elige antes una franja de la tabla")
 
         card = page.card("Privacidad")
         self.c_private = QCheckBox("Evento privado (las fotos no se publican sin permiso)")
@@ -291,12 +294,14 @@ class NightlifeView(QWidget):
         card.add(self.t_sess, 1)
         self.s_total = _label("", "muted")
         card.add(self.s_total)
-        card.add(_buttons(
+        row = card.add(_buttons(
             ("  Enlazar carpeta…", "folder", self.link_session, "Una sesión que ya está en el disco"),
             ("  Abrir en EVENTS", "open", self.open_in_events, "Analizar, revisar y exportar"),
             ("  Ver carpeta", "folder", self.reveal_session, ""),
             ("  Quitar enlace", "trash", self.unlink_session, "Las fotos siguen en su carpeta"),
-            ("  Actualizar", "refresh", self._refresh_photos, "")))
+            ("  Actualizar", "refresh", self._refresh_photos, "Vuelve a contar las fotos analizadas, conservadas y exportadas")))
+        VK.needs(self.t_sess, *[row.itemAt(i).widget() for i in (1, 2, 3)],
+                 when=lambda: self._cur_session() is not None, tip="Elige antes una sesión de la tabla")
         return page
 
     # ------------------------------------------------------------------ navegación
@@ -602,6 +607,8 @@ class NightlifeView(QWidget):
     # ------------------------------------------------------------------ fotos
     def _cur_session(self) -> dict | None:
         r = self.t_sess.currentRow()
+        if r < 0 and self.doc and len(self.doc["sessions"]) == 1:      # solo hay una: no hace falta elegirla
+            r = 0
         if self.doc is None or r < 0 or r >= len(self.doc["sessions"]):
             return None
         return self.doc["sessions"][r]
@@ -770,11 +777,11 @@ class NightlifeView(QWidget):
             b.setObjectName({"done": "stepDone", "next": "stepNext"}.get(step["state"], "step"))
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"])
-            target = {"event": "event", "photos": "photos", "analysis": "photos", "export": "photos"}.get(step["key"])
+            target = {"event": "event", "photos": "photos", "analysis": "photos", "export": "photos",
+                      "delivery": "gallery"}.get(step["key"])
             if target:
                 b.clicked.connect(lambda _=False, t=target: self.show_section(t))
             self.steps_row.addWidget(b)
-        self.steps_row.addStretch(1)
         t = NM.totals(self._stats)
         parts = [f"{t['sessions']} sesión(es)", f"{t['photos']} foto(s)"]
         if t["analyzed"]:
