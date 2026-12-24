@@ -30,18 +30,9 @@ jobs:
       - name: Pruebas
         run: python -m unittest discover -s tests
       - name: Compilar .exe
-        run: >
-          pyinstaller --noconfirm --onefile --windowed --name PhootFlow
-          --icon assets/icon.ico --add-data "assets;assets" --add-data "forms;motor_forms/forms" --add-data "sketch2d;motor_forms/sketch2d"
-          --collect-all rawpy --collect-all pillow_heif --collect-data cv2 --collect-all mediapipe --collect-all onnxruntime
-          --hidden-import scene_ai --hidden-import eyes --hidden-import people --hidden-import people_ui --hidden-import luts --hidden-import dcp --hidden-import studio --hidden-import studio_engine --hidden-import review --hidden-import masks --hidden-import compare --hidden-import edits --hidden-import edits_engine --hidden-import edits_adjust --hidden-import edits_ui --hidden-import zoomview --hidden-import cropview --hidden-import icons --hidden-import ui --hidden-import propagate --hidden-import progress_panel --hidden-import export_formats --hidden-import fx_engine --hidden-import fx_ui --hidden-import graphics_elements --hidden-import graphics_home --hidden-import graphics_online --hidden-import graphics_templates --hidden-import graphics_textfx --hidden-import graphics_textfx_ui --hidden-import graphics_magic --hidden-import graphics_magic_ui --hidden-import graphics_pages --hidden-import graphics_richtext_ui --hidden-import session_setup --hidden-import session_setup_ui --hidden-import smartcrop --hidden-import bokeh --hidden-import license --hidden-import graphics --hidden-import graphics_engine --hidden-import PySide6.QtSvg --hidden-import PySide6.QtMultimedia --hidden-import PySide6.QtMultimediaWidgets --collect-submodules workspaces --collect-submodules celebration --collect-submodules visor --hidden-import app arranque.py
+        run: python tools/compilar.py onefile
       - name: Compilar la versión en carpeta (para el instalador)
-        run: >
-          pyinstaller --noconfirm --onedir --windowed --name PhootFlow
-          --distpath dist_dir --workpath build_dir
-          --icon assets/icon.ico --add-data "assets;assets" --add-data "forms;motor_forms/forms" --add-data "sketch2d;motor_forms/sketch2d"
-          --collect-all rawpy --collect-all pillow_heif --collect-data cv2 --collect-all mediapipe --collect-all onnxruntime
-          --hidden-import scene_ai --hidden-import eyes --hidden-import people --hidden-import people_ui --hidden-import luts --hidden-import dcp --hidden-import studio --hidden-import studio_engine --hidden-import review --hidden-import masks --hidden-import compare --hidden-import edits --hidden-import edits_engine --hidden-import edits_adjust --hidden-import edits_ui --hidden-import zoomview --hidden-import cropview --hidden-import icons --hidden-import ui --hidden-import propagate --hidden-import progress_panel --hidden-import export_formats --hidden-import fx_engine --hidden-import fx_ui --hidden-import graphics_elements --hidden-import graphics_home --hidden-import graphics_online --hidden-import graphics_templates --hidden-import graphics_textfx --hidden-import graphics_textfx_ui --hidden-import graphics_magic --hidden-import graphics_magic_ui --hidden-import graphics_pages --hidden-import graphics_richtext_ui --hidden-import session_setup --hidden-import session_setup_ui --hidden-import smartcrop --hidden-import bokeh --hidden-import license --hidden-import graphics --hidden-import graphics_engine --hidden-import PySide6.QtSvg --hidden-import PySide6.QtMultimedia --hidden-import PySide6.QtMultimediaWidgets --collect-submodules workspaces --collect-submodules celebration --collect-submodules visor --hidden-import app arranque.py
+        run: python tools/compilar.py onedir
       - name: Comprobar que va el programa del motor de FORMS
         shell: pwsh
         run: |
@@ -109,7 +100,7 @@ jobs:
           # todos los módulos de la raíz (menos la administración de licencias, que no se reparte) y los paquetes:
           # con una lista a mano se quedaban fuera los entornos nuevos y la instalación «source» no arrancaba
           Get-ChildItem *.py | Where-Object { $_.Name -notlike "admin_licencias*" } | Copy-Item -Destination pkg\PhootFlow
-          $paquetes = Get-ChildItem -Directory | Where-Object { Test-Path (Join-Path $_.FullName "__init__.py") } | ForEach-Object { $_.Name }
+          $paquetes = Get-ChildItem -Directory | Where-Object { $_.Name -ne "tests" -and (Test-Path (Join-Path $_.FullName "__init__.py")) } | ForEach-Object { $_.Name }
           foreach ($d in $paquetes) {
             Get-ChildItem $d -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch "\\__pycache__\\" } | ForEach-Object {
               $rel = Resolve-Path -Relative $_.FullName
@@ -133,6 +124,10 @@ jobs:
           $ok = $LASTEXITCODE
           Pop-Location
           if ($ok -ne 0) { throw "El paquete de código no importa" }
+          # la lista de lo que trae: al abrir, PhootFlow sabe si una actualización se quedó a medias (updater.ready)
+          $raiz = (Resolve-Path pkg\PhootFlow).Path.Length + 1
+          $lista = Get-ChildItem pkg\PhootFlow -Recurse -File | ForEach-Object { "$($_.Length)`t$($_.FullName.Substring($raiz))" }
+          [IO.File]::WriteAllLines("$PWD\pkg\PhootFlow\archivos.txt", $lista)
           Compress-Archive -Path pkg\PhootFlow -DestinationPath dist\PhootFlow-src.zip
       - name: Sumas de verificación
         shell: pwsh

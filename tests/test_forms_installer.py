@@ -5,7 +5,6 @@ import hashlib
 import http.server
 import io
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -175,11 +174,10 @@ class LoQueSeDescarga(unittest.TestCase):
 
 class EnElExe(unittest.TestCase):
     def test_build_ships_the_worker(self):
-        with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
-            y = f.read()
-        n = len(re.findall(r"pyinstaller --noconfirm", y))
+        from tests.test_compilar import C
+        a = C.args("onedir")
         for d in ("forms", "sketch2d"):
-            self.assertEqual(y.count(f'--add-data "{d};motor_forms/{d}"'), n, d)
+            self.assertIn(f"{d};motor_forms/{d}", a)
 
     @unittest.skipUnless(E.find(), "sin motor")
     def test_the_worker_needs_only_what_is_shipped(self):
