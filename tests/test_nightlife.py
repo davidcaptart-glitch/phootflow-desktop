@@ -286,6 +286,26 @@ class TestVista(Tmp):
         self.v.deleteLater()
         super().tearDown()
 
+    def test_version_que_no_se_guarda_no_dice_que_si(self):
+        from unittest import mock
+        v = self.v
+        doc = NM.new_event("Noche", "club", "2026-12-31")
+        STORE.save(self.cfg, doc)
+        v.open_event(doc["id"])
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(self.NV.QInputDialog, "getText", return_value=("Antes", True)):
+            with mock.patch.object(STORE, "snapshot", side_effect=full):
+                v.save_version()
+            self.assertIn("No se pudo guardar la versión", v.saved_lbl.text())
+            self.assertNotIn("space left", v.saved_lbl.text())
+            v.doc["name"] = "Otra"
+            v._changed("Cambiar el nombre")
+            with mock.patch.object(STORE, "save", side_effect=full):
+                v.save_version()
+            self.assertIn("No se pudo guardar", v.saved_lbl.text())
+            v.save_version()
+        self.assertEqual(v.saved_lbl.text(), "Versión guardada")
+
     def test_ficha_deshacer_y_guardar(self):
         v = self.v
         doc = NM.new_event("Noche", "club", "2026-12-31")

@@ -13,6 +13,7 @@ import nightlife.cull as NC
 import nightlife.hub as NH
 import theme
 import workspaces.view_kit as VK
+from textos import claro
 
 ICONS = {"flash": "zap", "motion": "sync", "dark": "clock"}
 
@@ -360,7 +361,7 @@ class CullSection(QObject):
                 ev.save_review(force=True)
             n = fn()
         except OSError as e:
-            self.v._info(str(e))
+            self.v._info(claro(e))
             return False
         if ev is not None:
             for ph in ev.photos:

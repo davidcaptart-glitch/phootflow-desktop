@@ -17,6 +17,7 @@ import time
 import nightlife.delivery as ND
 import nightlife.model as NM
 from workspaces import photo_delivery as FD
+from textos import claro
 
 LOG = "registro.jsonl"
 KINDS = {"withdraw": "Retirada", "back": "Devuelta", "gallery": "Galería enviada", "answer": "Respuesta", "delivery": "Entrega",
@@ -280,7 +281,7 @@ def close_open(cfg: str, doc: dict, drive) -> tuple[int, list[str]]:
             log(cfg, doc, "close", rec["title"], "el evento es privado")
             n += 1
         except Exception as e:  # noqa: BLE001 - se dice; los demás siguen
-            bad.append(f"{rec['title']}: {e}")
+            bad.append(f"{rec['title']}: {claro(e)}")
     return n, bad
 
 

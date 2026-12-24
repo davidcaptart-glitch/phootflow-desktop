@@ -15,8 +15,8 @@ NIGHTLIFE = register(Workspace(
     keywords="noche nightlife discoteca club concierto festival rave dj fiesta afterparty flash grano neon escenario",
     file_ext=EXT,
     description="Producción de fotografía nocturna: el evento (sala, promotor, artistas y horario) como proyecto que "
-                "reúne las sesiones de Events de cada fotógrafo/a y, en fases siguientes, looks nocturnos sobre Studio "
-                "y galerías y entregas para salas, promotores y artistas.",
+                "reúne las sesiones de Events de cada fotógrafo/a, con su descarte, y las galerías y entregas para "
+                "salas, promotores y artistas.",
     category="photography",
     status=DEVELOPMENT,
     optional_envs=("flow", "graphics"),

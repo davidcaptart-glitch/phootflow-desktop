@@ -38,6 +38,7 @@ from workspaces import photo_sessions as PS
 import workspaces.space_help as SHELP
 from workspaces import view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank, fit_to_current
+from textos import claro
 
 APP = "PhootFlow"
 TITLE = "NIGHTLIFE STUDIO"
@@ -436,7 +437,7 @@ class NightlifeView(QWidget):
         self.s_total = _label("", "muted")
         card.add(self.s_total)
         row = card.add(_buttons(
-            ("  Enlazar carpeta…", "folder", self.link_session, "Una sesión que ya está en el disco"),
+            ("  Enlazar una carpeta…", "folder", self.link_session, "Una sesión que ya está en el disco"),
             ("  Abrir en EVENTS", "open", self.open_in_events, "Analizar, revisar y exportar"),
             ("  Ver carpeta", "folder", self.reveal_session, ""),
             ("  Quitar enlace", "trash", self.unlink_session, "Las fotos siguen en su carpeta"),
@@ -500,7 +501,7 @@ class NightlifeView(QWidget):
         try:
             doc = STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el evento:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el evento:\n{claro(e)}")
             return
         doc = STORE.recover(self.cfg, pid, doc, lambda: QMessageBox.question(
             self, TITLE, "Este evento tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -512,7 +513,7 @@ class NightlifeView(QWidget):
         try:
             doc = STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_event(doc["id"])
         return True
@@ -561,7 +562,7 @@ class NightlifeView(QWidget):
         try:
             STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, str(e))
+            QMessageBox.warning(self, TITLE, claro(e))
             return
         self.open_event(r["id"])
 
@@ -571,8 +572,13 @@ class NightlifeView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            STORE.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                STORE.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -634,7 +640,7 @@ class NightlifeView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         if self._thread is not None:
@@ -772,7 +778,7 @@ class NightlifeView(QWidget):
         try:
             NM.link_session(self.doc, d, photographer=who)
         except ValueError as e:
-            QMessageBox.warning(self, TITLE, str(e))
+            QMessageBox.warning(self, TITLE, claro(e))
             return
         self.qs.setValue("nightlife/dir", os.path.dirname(d))
         self._changed("Enlazar una sesión")

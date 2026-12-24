@@ -20,6 +20,7 @@ import theme
 import workspaces.view_kit as VK
 from workspaces import photo_delivery as FD
 from workspaces import registry as R
+from textos import claro
 
 SHOWN = 10                   # fotos que se enseñan en «Entrega»: es un recordatorio, no la selección
 
@@ -457,7 +458,7 @@ class ShareSection(QObject):
             if way == "mail":
                 people = ND.people_from(self.mails.text(), r["name"])
         except ND.NotAllowed as e:
-            self.v._info(str(e))
+            self.v._info(claro(e))
             return
         n, o = len(p["ok"]), self.opts.get((r["id"], way), {})
         to = "por correo a " + ", ".join(x["email"] for x in people) if people else "con un enlace"
@@ -571,7 +572,7 @@ class ShareSection(QObject):
             try:
                 FD.decide(self.h.cfg, self.found[i]["id"], action)
             except (ValueError, OSError) as e:
-                self.v._info(str(e))
+                self.v._info(claro(e))
                 return
             self._answered(int(action == "select"))
 

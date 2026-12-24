@@ -1145,7 +1145,7 @@ Nightlife sabe qué fotos son de cada actuación, también pasada la medianoche.
 
 ## 2. Trae las fotos
 En **Fotos**, **Importar fotos…** las copia desde la tarjeta, sin borrar nada de ella. Si ya están en el disco, usa
-**Enlazar carpeta…**. Después, analízalas en Events.
+**Enlazar una carpeta…**. Después, analízalas en Events.
 
 ## 3. Revisa el descarte
 En **Descarte** ves lo que se propone quitar y lo que se queda porque es de noche. Con **Ver las dudosas** decides tú, una a

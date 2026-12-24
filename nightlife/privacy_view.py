@@ -18,6 +18,7 @@ import nightlife.privacy as NV
 import theme
 import workspaces.view_kit as VK
 from workspaces import photo_delivery as FD
+from textos import claro
 
 LOG_SHOWN = 200
 
@@ -393,7 +394,7 @@ class PrivacySection(QObject):
                 NV.log_pdf(self.h.cfg, self.doc, path)
                 self.v.saved_lbl.setText("Registro guardado")
             except OSError as e:
-                self.v._info(f"No se ha podido guardar: {e}")
+                self.v._info(f"No se ha podido guardar: {claro(e)}")
 
     def _ask_path(self, name: str) -> str:
         return QFileDialog.getSaveFileName(self.v, "Guardar el registro", name, "PDF (*.pdf)")[0]

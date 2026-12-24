@@ -24,6 +24,7 @@ import numpy as np
 
 import engine as E
 from workspaces import photo_sessions as PS
+from textos import coma
 
 KINDS = {"club": "Discoteca", "concert": "Concierto", "festival": "Festival", "press": "Prensa: solo nítidas"}
 WHY = {"flash": "Flash directo", "motion": "Movimiento", "dark": "Oscuridad"}
@@ -197,7 +198,7 @@ def _judge(p: dict, code: str, m: dict, st: dict) -> tuple[str, str, list]:
     why = [(drag, "El rastro va en una sola dirección: es un arrastre, no un desenfoque." if drag else
             "El rastro no va en ninguna dirección clara."), who]
     if p["exposure"]:
-        t = f"1/{round(1 / p['exposure'])} s" if p["exposure"] < 1 else f"{p['exposure']:g} s"
+        t = f"1/{round(1 / p['exposure'])} s" if p["exposure"] < 1 else f"{coma(p['exposure']):g} s"
         why.append((slow, f"Exposición larga ({t})." if slow else f"La exposición no fue larga ({t})."))
     if st["kind"] == "press" or not st["motion"]:
         return "out", "soft", why
