@@ -141,7 +141,7 @@ class Guides(unittest.TestCase):
         self._check_guide("ilustracion-primer-personaje", [os.path.join("illustration", f) for f in ("view.py", "paint_page.py", "figure.py", "model_page.py", "tracing.py")])
 
     def test_print3d_guide(self):
-        self._check_guide("print3d-primera-bandeja", [os.path.join("print3d", f) for f in ("view.py", "pages.py", "cards_ui.py")])
+        self._check_guide("print3d-primera-bandeja", [os.path.join("print3d", f) for f in ("view.py", "pages.py", "tray_ui.py", "result_ui.py", "cards_ui.py")])
 
     def test_jewelry_guide(self):
         self._check_guide("joyeria-primer-anillo", [os.path.join("jewelry", f) for f in ("view.py", "pages.py", "shop.py", "cost_page.py", "photos_page.py", "photos.py", "deliver_page.py")])

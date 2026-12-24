@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from sculpt import mesh as M
+from sculpt.progress import beat
 
 GREY = "#DDE1EA"
 LIGHT = np.array([-0.45, 0.62, -0.64])                    # en la vista: derecha, arriba, hacia dentro
@@ -122,3 +123,57 @@ def draw(p: np.ndarray, t: np.ndarray, w: int, h: int, yaw: float = -28.0, pitch
     out = cv2.resize(out, (w, h), interpolation=cv2.INTER_AREA)
     out[..., :3] /= np.maximum(out[..., 3:] / 255, 1e-3)
     return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
+def tray(bodies: list[dict], bed: tuple[float, float], w: int, h: int, colors: dict, yaw: float = -32.0, pitch: float = 28.0, base: str = "#39435C") -> np.ndarray:
+    """Una bandeja entera, a puntos: `bodies` como los de `clash`, `colors` = {pieza: color}. No abre la tarjeta y da igual cuántos triángulos lleven."""
+    A = axes(yaw, pitch)
+    floor = np.array([[0, 0, 0], [bed[0], 0, 0], [bed[0], bed[1], 0], [0, bed[1], 0]], float)
+    ends = [floor]
+    for b in bodies:
+        s = b["solid"]
+        c = np.array([[x, y, z] for x in (s.lo[0], s.hi[0]) for y in (s.lo[1], s.hi[1]) for z in (s.lo[2], s.hi[2])])
+        ends.append(c @ np.asarray(b["rot"], float).T + b["at"])
+    q = np.concatenate(ends) @ A.T
+    W, H = w * 2, h * 2
+    lo, hi = q[:, :2].min(axis=0), q[:, :2].max(axis=0)
+    k = 0.94 * min(W / (hi[0] - lo[0]), H / (hi[1] - lo[1]))
+    mid = (lo + hi) / 2
+
+    def px(v):
+        return (v[:, 0] - mid[0]) * k + W / 2, H / 2 - (v[:, 1] - mid[1]) * k
+    img = np.zeros((H, W, 4), np.uint8)
+    x, y = px(floor @ A.T)
+    cv2.fillConvexPoly(img, np.column_stack([x, y]).round().astype(np.int32), (*(int(v) for v in _rgb(base)), 255), cv2.LINE_AA)
+    deep = np.full((H + 2) * (W + 2), np.inf, np.float32)
+    rgb = np.zeros((len(deep), 3), np.uint8)
+    light = LIGHT / np.linalg.norm(LIGHT)
+    fill = FILL / np.linalg.norm(FILL)
+    for b in bodies:
+        beat()
+        s, R = b["solid"], np.asarray(b["rot"], float)
+        p, own, _h = s.cloud(1.1 / k)
+        v = (p @ R.T + b["at"]) @ A.T
+        n = M.face_normals(s.p, s.t)[own] @ (A @ R).T
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
+        front = n[:, 2] < 0.1
+        v, n = v[front], n[front]
+        lit = 0.42 + 0.62 * np.clip(n @ light, 0, 1) + 0.16 * np.clip(n @ fill, 0, 1)
+        col = np.clip(_rgb(colors.get(b["key"][0], GREY)) * lit[:, None], 0, 255).astype(np.uint8)
+        x, y = px(v)
+        x, y = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+        for dx in (0, 1):                                                          # cada punto llena dos por dos: sin agujeros
+            for dy in (0, 1):
+                i = np.clip(y + dy, 0, H + 1) * (W + 2) + np.clip(x + dx, 0, W + 1)
+                o = np.argsort(-v[:, 2], kind="stable")
+                i, z, c = i[o], v[o, 2].astype(np.float32), col[o]                 # el de delante, el último
+                near = z < deep[i]
+                deep[i[near]], rgb[i[near]] = z[near], c[near]
+    on = np.isfinite(deep).reshape(H + 2, W + 2)[:H, :W]
+    img[on, :3] = rgb.reshape(H + 2, W + 2, 3)[:H, :W][on]
+    img[on, 3] = 255
+    f = img.astype(np.float32)
+    f[..., :3] *= f[..., 3:] / 255
+    f = f.reshape(h, 2, w, 2, 4).mean(axis=(1, 3))
+    f[..., :3] /= np.maximum(f[..., 3:], 1) / 255
+    return np.clip(f, 0, 255).astype(np.uint8)

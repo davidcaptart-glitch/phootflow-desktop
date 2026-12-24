@@ -296,7 +296,8 @@ def pose_copy(x: dict, o: dict, points=None, rot=None, z: float | None = None) -
         o["x"], o["y"] = round(o["x"] + (a[0] - b[0]) / 2, 3), round(o["y"] + (a[1] - b[1]) / 2, 3)
     if z is not None:
         o["z"] = round(max(0.0, float(z)), 3)
-    o.pop("tower", None)
+    if rot is not None or z is not None:
+        o.pop("tower", None)
     if not o.get("z"):
         o.pop("z", None)
     o.pop("base", None)
@@ -403,6 +404,32 @@ def put_in(doc: dict, k: int, items: list[dict]) -> None:
     """Poner esas copias como dicen `items`; las demás se quedan."""
     new = {(o["id"], o["copy"]): o for o in items}
     doc["trays"][k] = [dict(new.get((o["id"], o["copy"]), o)) for o in doc["trays"][k]]
+
+
+def separate(doc: dict, k: int, printer: dict, solid, pairs: list) -> list[tuple]:
+    """Apartar lo justo una de cada pareja (la más pequeña que se pueda mover), sin cambiarle la postura. Las que no caben, sin mover: [(id, copia)]."""
+    from . import tower as TW
+    spots, moved, left = {(o["id"], o["copy"]): o for o in doc["trays"][k]}, set(), []
+    big = lambda key: float(np.prod(PL.extent(spots[key], piece(doc, key[0])["size"])))  # noqa: E731
+    for pair in pairs:
+        pair = [tuple(w) for w in pair]
+        if moved & set(pair):
+            continue
+        free = sorted((w for w in pair if w in spots and not spots[w]["locked"]), key=big)
+        for who in free:
+            here = bodies(doc, k, solid)
+            at = TW.nudge(next(b for b in here if b["key"] == who), [b for b in here if b["key"] != who], printer, doc["gap_mm"])
+            if at:
+                o = spots[who]
+                o["x"], o["y"] = round(at[0], 3), round(at[1], 3)
+                if at[2] or o.get("z"):
+                    pose_copy(piece(doc, who[0]), o, z=at[2] + 1e-3 if at[2] else 0.0)
+                o.pop("tower", None)
+                moved.add(who)
+                break
+        else:
+            left.append(pair[-1])
+    return left
 
 
 def tower_step(x: dict, sep: float, solid) -> float:

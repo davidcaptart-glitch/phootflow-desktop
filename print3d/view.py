@@ -34,6 +34,7 @@ from . import pages as PG
 from . import picture as PI
 from . import result_ui as RU
 from . import stage as S
+from . import tray_ui as TU
 from . import ui_kit as U
 from .runner import Runner
 
@@ -80,7 +81,7 @@ class Print3DView(QWidget):
         self.pieces = PG.PiecesPage(self)
         self.review = PG.ReviewPage(self)
         self.saving = PG.SavePage(self)
-        self.plate = PG.TrayPage(self)
+        self.plate = TU.TrayPage(self)
         fr.add_page("pieces", "Piezas", "part3d", self.pieces)
         fr.add_page("review", "Revisar", "search", self.review)
         fr.add_page("save", "Ahorrar", "coin", self.saving)
@@ -248,6 +249,7 @@ class Print3DView(QWidget):
         self.qs.setValue("print3d/last", doc["id"])
         self.saved_lbl.setText("Guardado")
         self.saving.reset()
+        self.plate.asked, self.plate.per, self.plate.mode = {}, {}, "move"
         self.refresh()
         if go:
             self.frame.go("pieces")
@@ -764,6 +766,7 @@ class Print3DView(QWidget):
         self.run.cancel()
         self._asked.clear()                                     # lo que haga falta se vuelve a pedir al cambiar algo
         self.saving.stopped()
+        self.plate.stopped()
         self._doing("", 1.0)
 
     def _doing(self, text: str, v: float) -> None:
@@ -810,6 +813,8 @@ class Print3DView(QWidget):
 
     def _page_changed(self, key: str) -> None:
         was, self._last_page = self._last_page, key
+        if was == "tray" and key != "tray":
+            self.plate.leave()
         if was == "cards" and key != "cards":
             self.cards.leave()
         if key == "tray" and self.doc:

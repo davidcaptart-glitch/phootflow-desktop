@@ -6,6 +6,8 @@
 Las piezas llegan con Z arriba, en mm; la escena común lleva Y arriba: `up` y `down` van y vuelven.
 - Con `movable`, arrastrar una pieza la desliza sobre la cama (`moved(nodo, dx, dy)` al soltar); en el vacío, gira la vista.
 - `mode` = "face": un clic da la cara tocada (`faced(normal, punto)`).
+- `grip`: los aros para girar una pieza y la flecha para subirla (`turned(nodo, [adelante, de lado, sobre sí])`, `raised(nodo, mm)` al soltar).
+- `dots`: puntos rojos donde dos piezas se tocan.
 - `marks` = [(texto, color, [punto…])]: números encima de la pieza; un clic avisa con `marked(i)`.
 """
 from __future__ import annotations
@@ -13,7 +15,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 
 import theme as T
 from render3d import gizmo as GZ
@@ -25,6 +27,7 @@ GREY, BED, LINE, BOLD = "#DDE1EA", "#39435C", "#5A6788", "#7F8DB0"
 FAIL, HANG = "#F0503C", "#F0A030"
 KINDS = ("fine", "hang", "fail")
 MARK = 13
+RINGS = ("#FF6B6B", "#4FD18B", "#5B9DFF")                              # adelante, de lado, sobre sí
 UP = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])                    # de Z arriba a Y arriba: up(p) = UP · p
 
 
@@ -36,6 +39,36 @@ def up(p) -> np.ndarray:
 def down(p) -> np.ndarray:
     p = np.asarray(p, float)
     return np.stack([p[..., 0], -p[..., 2], p[..., 1]], axis=-1)
+
+
+def angles(r) -> list[float]:
+    """Un giro como [adelante, de lado, sobre sí], en grados: primero hacia delante, luego de lado y al final sobre la cama."""
+    r = np.asarray(r, float)
+    b = np.arcsin(np.clip(-r[2, 0], -1, 1))
+    if abs(np.cos(b)) < 1e-6:                                             # de canto: los otros dos son el mismo giro
+        return [0.0, float(np.degrees(b)), float(np.degrees(np.arctan2(-r[0, 1], r[1, 1])))]
+    return [float(np.degrees(v)) for v in (np.arctan2(r[2, 1], r[2, 2]), b, np.arctan2(r[1, 0], r[0, 0]))]
+
+
+def _around(k: int, deg: float) -> np.ndarray:
+    a = np.radians(deg)
+    c, s = np.cos(a), np.sin(a)
+    if deg % 90 == 0:
+        c, s = np.round(c), np.round(s)
+    m = np.eye(3)
+    i, j = (k + 1) % 3, (k + 2) % 3
+    m[i, i], m[i, j], m[j, i], m[j, j] = c, -s, s, c
+    return m
+
+
+def rotation(deg) -> np.ndarray:
+    return _around(2, deg[2]) @ _around(1, deg[1]) @ _around(0, deg[0])
+
+
+def ring_axes(deg) -> np.ndarray:
+    """Filas: alrededor de qué gira cada uno de los tres."""
+    z, y = _around(2, deg[2]), _around(1, deg[1])
+    return np.stack([z @ y @ [1.0, 0, 0], z @ [0, 1.0, 0], [0, 0, 1.0]])
 
 
 def shown(p: np.ndarray, t: np.ndarray, kinds: np.ndarray | None = None) -> list[dict]:
@@ -160,6 +193,9 @@ class Stage(SceneViewer):
     chosen = Signal(str)
     faced = Signal(object, object)
     marked = Signal(int)
+    turned = Signal(str, object)
+    raised = Signal(str, float)
+    grabbed = Signal(object)                                  # mientras se arrastra: los grados o los mm de ahora
 
     def __init__(self, color: str, parent=None):
         super().__init__(parent)
@@ -170,6 +206,9 @@ class Stage(SceneViewer):
         self.fixed: set[str] = set()                          # con «No mover»
         self.marks: list[tuple] = []
         self.caption = ""
+        self.dots: list = []
+        self.grip: dict | None = None                         # {"node", "what": "turn" | "up", "deg", "rings": cuáles, "center", "radius", "low"}
+        self._hold: dict | None = None
         self._slide: dict | None = None
         self._bed = None
         self._sig = None
@@ -190,11 +229,13 @@ class Stage(SceneViewer):
         meshes: dict[int, str] = {}
         for i in items:
             pid = i["node"].split(":")[0]
+            if i.get("color"):                                 # una pieza de ayuda, con su propio color
+                SC.add_material(sc, SC.material(name=pid, color=i["color"], roughness=0.6), f"{pid}/own")
             for k, c in tone.items():
                 if f"{pid}/{k}" not in sc["materials"]:
                     SC.add_material(sc, SC.material(name=k, color=c, roughness=0.42), f"{pid}/{k}")
             for q in i["prims"]:
-                q["mat"] = f"{pid}/{q['kind']}"
+                q["mat"] = f"{pid}/own" if i.get("color") else f"{pid}/{q['kind']}"
             m = np.eye(4)
             if i.get("rot") is not None:
                 m[:3, :3] = UP @ np.asarray(i["rot"], float) @ UP.T
@@ -267,6 +308,9 @@ class Stage(SceneViewer):
     def mousePressEvent(self, e) -> None:
         x, y = e.position().x(), e.position().y()
         if e.button() == Qt.LeftButton and not self._press:
+            if self.grip and (got := self._grip_at(x, y)) is not None:
+                self._hold = got
+                return
             if (i := self.mark_at(x, y)) is not None:
                 self.marked.emit(i)
                 return
@@ -278,6 +322,9 @@ class Stage(SceneViewer):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e) -> None:
+        if self._hold is not None:
+            self._pull(e.position().x(), e.position().y())
+            return
         s = self._slide
         if s is None:
             super().mouseMoveEvent(e)
@@ -293,6 +340,12 @@ class Stage(SceneViewer):
         self.update()
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._hold is not None:
+            h, self._hold = self._hold, None
+            if h["moved"]:
+                self.turned.emit(self.grip["node"], h["deg"]) if h["ring"] is not None else self.raised.emit(self.grip["node"], h["z"])
+            self.update()
+            return
         s, self._slide = self._slide, None
         if s is None:
             super().mouseReleaseEvent(e)
@@ -312,6 +365,107 @@ class Stage(SceneViewer):
         else:
             self.chosen.emit(hit["node"])
 
+    # ------------------------------------------------------------------ girar y subir
+    def _xy(self, pts) -> np.ndarray:
+        return GZ.project(self.cam, self.width(), self.height(), up(pts))[0]
+
+    def _ring(self, i: int, deg=None) -> np.ndarray:
+        """El aro i en px, un punto por grado, en el sentido en que crece el giro."""
+        g = self.grip
+        a = ring_axes(g["deg"] if deg is None else deg)[i]
+        u = np.cross(a, [0.0, 0, 1] if abs(a[2]) < 0.9 else [1.0, 0, 0])
+        u /= np.linalg.norm(u)
+        t = np.radians(np.arange(360))[:, None]
+        return self._xy(np.asarray(g["center"]) + g["radius"] * (np.cos(t) * u + np.sin(t) * np.cross(a, u)))
+
+    def _arrow(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """La flecha de subir, en px: el pie en la base, el tirador a la altura de la pieza y lo que se mueve por mm."""
+        g = self.grip
+        c, z = np.array(g["center"], float), (self._hold or {}).get("z", g["low"])
+        c[0] += g["beside"]
+        p = self._xy([[c[0], c[1], 0], [c[0], c[1], z], [c[0], c[1], z + 1]])
+        return p[0], p[1], p[2] - p[1]
+
+    def _grip_at(self, x: float, y: float) -> dict | None:
+        g = self.grip
+        if g["what"] == "up":
+            _foot, tip, one = self._arrow()
+            ok = np.hypot(*(tip - (x, y))) < 20
+            return {"ring": None, "z": g["low"], "from": g["low"], "px": (x, y), "one": one, "moved": False} if ok else None
+        best = None
+        for i in g["rings"]:
+            d = np.hypot(*(self._ring(i) - (x, y)).T)
+            k = int(d.argmin())
+            if d[k] < 10 and (best is None or d[k] < best[0]):
+                best = float(d[k]), i, k
+        return best and {"ring": best[1], "at": best[2], "sum": 0.0, "deg": list(g["deg"]), "from": list(g["deg"]), "path": self._ring(best[1]), "moved": False}
+
+    def _pull(self, x: float, y: float) -> None:
+        h, g = self._hold, self.grip
+        nd = SC.node(self.sc, g["node"])
+        if nd is None:
+            return
+        if "m" not in h:
+            h["m"] = np.array(nd["matrix"], float)
+        m = h["m"].copy()
+        if h["ring"] is None:
+            one = h["one"]
+            h["z"] = float(np.clip(round(h["from"] + float(np.dot(np.subtract((x, y), h["px"]), one)) / max(float(one @ one), 1e-9), 1), 0, g["most"]))
+            m[:3, 3] += up([0.0, 0.0, h["z"] - h["from"]])
+            h["moved"] = h["z"] != h["from"]
+            self.grabbed.emit(h["z"])
+        else:
+            k = int(np.hypot(*(h["path"] - (x, y)).T).argmin())
+            d = (k - h["at"] + 180) % 360 - 180
+            h["at"], h["sum"] = k, h["sum"] + d
+            v = h["from"][h["ring"]] + h["sum"]
+            near = round(v / 15) * 15                          # se queda solo en los múltiplos de 15
+            v = near if abs(v - near) < 2.5 else round(v)
+            h["deg"][h["ring"]] = float((v + 180) % 360 - 180)
+            h["moved"] = h["deg"] != h["from"]
+            old, new = m[:3, :3].copy(), UP @ rotation(h["deg"]) @ UP.T
+            c = up(g["center"])
+            m[:3, 3] = c - new @ np.linalg.solve(old, c - m[:3, 3])
+            m[:3, :3] = new
+            self.grabbed.emit(h["deg"])
+        nd["matrix"] = m.tolist()
+        self.update()
+
+    def _paint_grip(self, p: QPainter) -> None:
+        g, h = self.grip, self._hold
+        p.setBrush(Qt.NoBrush)
+        if g["what"] == "turn":
+            deg = h["deg"] if h else g["deg"]
+            for i in g["rings"]:
+                xy = self._ring(i, deg)
+                on = h is not None and h["ring"] == i
+                p.setPen(QPen(QColor(RINGS[i]), 4 if on else 2.4))
+                p.drawPolygon(QPolygonF([QPointF(*v) for v in xy]))
+                if on:
+                    self._tag(p, *xy[h["at"]], f"{deg[i]:.0f}°", RINGS[i])
+            return
+        foot, tip, _one = self._arrow()
+        z = h["z"] if h else g["low"]
+        p.setPen(QPen(QColor(T.ICON), 1.5, Qt.DashLine))
+        p.drawLine(QPointF(*foot), QPointF(*tip))
+        p.setPen(QPen(QColor(T.WHITE), 2))
+        p.setBrush(QColor(self.color))
+        p.drawEllipse(QPointF(*tip), 13, 13)
+        p.setPen(QPen(QColor(T.BG), 2))
+        for s in (-1, 1):
+            p.drawPolyline(QPolygonF([QPointF(tip[0] - 4, tip[1] + s * 3), QPointF(tip[0], tip[1] + s * 7), QPointF(tip[0] + 4, tip[1] + s * 3)]))
+        self._tag(p, tip[0] + 62, tip[1], f"{z:.1f}".replace(".0", "").replace(".", ",") + " mm", T.CHROME)
+
+    @staticmethod
+    def _tag(p: QPainter, x: float, y: float, text: str, color: str) -> None:
+        w = p.fontMetrics().horizontalAdvance(text) + 16
+        r = QRectF(x - w / 2, y - 12, w, 24)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(color))
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(QColor(T.WHITE))
+        p.drawText(r, Qt.AlignCenter, text)
+
     # ------------------------------------------------------------------ encima
     def _spots(self) -> list[tuple[int, np.ndarray]]:
         out = []
@@ -327,6 +481,14 @@ class Stage(SceneViewer):
         f.setPixelSize(13)
         f.setBold(True)
         p.setFont(f)
+        if self.dots:
+            xy, ok = GZ.project(self.cam, self.width(), self.height(), up(np.asarray(self.dots, float)))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.DANGER))
+            for q in xy[ok]:
+                p.drawEllipse(QPointF(*q), 4, 4)
+        if self.grip and SC.node(self.sc, self.grip["node"]) is not None:
+            self._paint_grip(p)
         for i, (x, y) in self._spots():
             text, color, _pts = self.marks[i]
             p.setPen(QPen(QColor(T.WHITE), 2))

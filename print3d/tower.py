@@ -276,6 +276,35 @@ def nest(host: dict, movers: list[dict], others: list[dict], printer: dict, gap:
     return out
 
 
+def nudge(body: dict, others: list[dict], printer: dict, gap: float) -> tuple[float, float, float] | None:
+    """El sitio más cercano, en su misma postura y a su misma altura, donde queda a `gap` de las demás: la esquina de su caja (x, y, z).
+
+    Si a su altura no hay, el que menos la suba. None si no cabe en esa bandeja."""
+    w, d, z = PL.bed(printer)
+    m = printer.get("margin_mm") or 0.0
+    px = max(gap / 3, float((body["solid"].hi - body["solid"].lo).max()) / SIDE, max(w, d) / 400, 0.05)
+    b = Bed(w, d, z, px, gap)
+    for o in others:
+        beat()
+        a = CL.box(o)[0]
+        at = a[:2] - m
+        c = np.floor(at / px)
+        b.add(Shape(o["solid"], o["rot"], px, at - c * px), c.astype(int), float(a[2]))
+    s, now = Shape(body["solid"], body["rot"], px), CL.box(body)[0]
+    if b.seat(0, s) is None:
+        return None
+    low = b.low[0][1]
+    ok = low <= min(float(now[2]), z - s.size[2]) + UP
+    top = max(float(now[2]), 0.0)
+    if not ok.any():
+        fit = low <= z - s.size[2] + UP
+        top = float(low[fit].min())
+        ok = low <= top + UP
+    i, j = np.nonzero(ok)
+    k = int(((i * px + m - now[0]) ** 2 + (j * px + m - now[1]) ** 2).argmin())
+    return m + float(i[k]) * px, m + float(j[k]) * px, top
+
+
 def step(solid, sep: float, rot=None) -> float:
     """Cuánto más arriba va cada una en una torre para que entre dos iguales queden `sep` mm en cualquier dirección. Las que encajan suben menos que su alto."""
     r = np.eye(3) if rot is None else np.asarray(rot, float)
@@ -425,7 +454,7 @@ def tell(flat: dict, high: dict, printer: dict) -> dict:
     if resin and a and b and b > a * 1.02:
         cost.append("En total tarda más.")
     if not resin:
-        cost.append("Con hilo no se gana tiempo por pieza: cuenta lo que se dibuja, y los soportes también se dibujan.")
+        cost.append("Con filamento no se gana tiempo por pieza: cuenta lo que se dibuja, y los soportes también se dibujan.")
         cost.append("Si una pieza de abajo se suelta, se pierden las de encima.")
     more = high["air"]["mm3"] - flat["air"]["mm3"]
     worth = None if resin else more < 0.5 * high.get("mm3", 0.0) if high.get("mm3") else None

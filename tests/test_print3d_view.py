@@ -327,6 +327,150 @@ class Tray(Case):
         self.assertEqual(self.warned, [])
 
 
+class Height(Case):
+    def tray(self, *names, size=(30, 20, 10), pr=RESIN, qty=1):
+        self.machine(pr, GREY if pr["kind"] == "resin" else {"name": "PLA", "kind": "filament", "density": 1.24, "price": 20, "per": "kg", "min_wall_mm": 0.8})
+        self.bring(*names, size=size)
+        for x in self.v.doc["pieces"]:
+            self.v.cur = x["id"]
+            self.v.set_qty(qty)
+        self.v.frame.go("tray")
+        self.idle()
+        return self.v.plate
+
+    def item(self):
+        return self.v.doc["trays"][0][0]
+
+    def test_turn_with_a_ring_and_back(self):
+        pg = self.tray("Caja")
+        pg.set_mode("turn")
+        g = self.v.stage.grip
+        self.assertEqual((g["deg"], g["rings"]), ([0, 0, 0], (0, 1, 2)))
+        self.v.stage.turned.emit(pg.node, [90.0, 0.0, 30.0])
+        self.idle()
+        o = self.item()
+        np.testing.assert_allclose(S.angles(J.rotation(o)), [90, 0, 30], atol=1e-6)
+        self.assertAlmostEqual(PL.extent(o, [30, 20, 10])[2], 20, places=3)
+        self.assertEqual([b.n for b in pg.angle_boxes], [90, 0, 30])
+        self.buttons(pg)["De pie"].click()
+        self.idle()
+        np.testing.assert_allclose(S.angles(J.rotation(self.item())), [0, 0, 30], atol=1e-6)
+        self.v.undo()
+        self.v.undo()
+        self.assertNotIn("rot", self.item())
+
+    def test_the_ring_follows_the_mouse(self):
+        from render3d import scene as SC
+        pg = self.tray("Caja")
+        pg.set_mode("turn")
+        st, seen = self.v.stage, []
+        st.resize(700, 500)
+        st.look()
+        st.grabbed.connect(seen.append)
+        path = st._ring(2)
+        st._hold = st._grip_at(*path[40])
+        st._hold = {**st._hold, "ring": 2, "at": 40, "path": path, "deg": [0, 0, 0.0], "from": [0, 0, 0.0], "sum": 0.0}
+        for k in range(45, 104, 5):
+            st._pull(*path[k])
+        self.assertAlmostEqual(seen[-1][2], 60, delta=2)
+        m = np.array(SC.node(st.sc, pg.node)["matrix"])
+        np.testing.assert_allclose(m[:3, :3], S.UP @ S.rotation(seen[-1]) @ S.UP.T, atol=1e-9)
+        st._hold = None
+
+    def test_raise_and_lower(self):
+        pg = self.tray("Caja")
+        pg.set_mode("up")
+        self.v.stage.raised.emit(pg.node, 12.0)
+        self.assertEqual(self.item()["z"], 12)
+        pg.lift(9999)
+        self.assertEqual(self.item()["z"], 150)                          # no pasa de la máquina
+        self.buttons(pg)["Bajar hasta la base"].click()
+        self.assertNotIn("z", self.item())
+
+    def test_what_is_locked_does_not_turn(self):
+        pg = self.tray("Caja")
+        pg._change("No mover", locked=True)
+        pg.set_mode("turn")
+        self.assertIsNone(self.v.stage.grip)
+        pg.turn_to([90, 0, 0])
+        self.idle()
+        self.assertNotIn("rot", self.item())
+
+    def test_separate_moves_only_what_is_needed(self):
+        pg = self.tray("Caja", "Tapa", size=(20, 15, 10))
+        a, b = self.v.doc["trays"][0]
+        pg.move(f"{a['id']}:0", b["x"] - a["x"] + 3, b["y"] - a["y"] + 3)
+        self.idle()
+        self.assertTrue(self.v.stage.dots)
+        self.assertFalse(self.buttons(pg)["Abrir en mi programa ›"].isEnabled())
+        self.buttons(pg)["Separar todas"].click()
+        self.idle()
+        self.assertEqual(self.v.found_of(0), {"clash": [], "close": [], "stuck": []})
+        self.assertTrue(self.buttons(pg)["Abrir en mi programa ›"].isEnabled())
+        self.v.undo()
+        self.idle()
+        self.assertEqual(len(self.v.found_of(0)["clash"]), 1)
+
+    def test_place_in_height_is_a_proposal(self):
+        pg = self.tray("Caja", size=(60, 38, 20), qty=9)
+        was = [len(t) for t in self.v.doc["trays"]]
+        pg.ask_place()
+        self.idle()
+        self.assertEqual([len(t) for t in self.v.doc["trays"]], was)     # nada cambia hasta aceptar
+        flat, high = pg.cards
+        self.assertEqual((flat.rows[0][1], high.rows[0][1]), ("2", "9"))
+        self.assertIsNotNone(high.pix)
+        self.buttons(pg)["Usar esta"].click()
+        self.idle()
+        self.assertEqual([len(t) for t in self.v.doc["trays"]], [9])
+        self.assertEqual(pg.mode, "move")
+        got = self.v.found_of(0)
+        self.assertEqual((got["clash"], got["stuck"]), ([], []))
+        self.v.undo()
+        self.assertEqual([len(t) for t in self.v.doc["trays"]], was)
+
+    def test_towers(self):
+        pg = self.tray("Tapa", size=(40, 30, 4), pr=HILO, qty=6)
+        pg.set_mode("stack")
+        self.assertFalse(self.buttons(pg)["Poner las torres"].isEnabled())
+        pg._per(self.v.cur, 3)
+        self.idle()
+        self.buttons(pg)["Poner las torres"].click()
+        self.idle()
+        t = self.v.doc["trays"][0]
+        self.assertEqual(sorted(round(o.get("z", 0), 1) for o in t), [0, 0, 4.2, 4.2, 8.4, 8.4])
+        self.assertEqual(self.v.found_of(0), {"clash": [], "close": [], "stuck": []})
+        o = next(o for o in t if o.get("z"))
+        pg.move(f"{o['id']}:{o['copy']}", 3, 0)                          # la torre se mueve entera
+        self.idle()
+        self.assertEqual(self.v.found_of(0)["clash"], [])
+
+    def test_nothing_fits_inside_a_solid_box(self):
+        pg = self.tray("Caja", "Otra")
+        pg.set_mode("nest")
+        self.idle()
+        self.assertNotIn("Dejarlas dentro", self.buttons(pg))
+        self.buttons(pg)["Volver a la bandeja"].click()
+        self.assertEqual(pg.mode, "move")
+
+    def test_inside_a_cup(self):
+        from tests.test_print3d_check import cup
+        pg = self.tray("Dado", size=(9, 9, 9), pr=HILO)
+        p, t = cup()
+        self.v.add_files([self.file("Vaso", p - p.min(axis=0), t)])
+        self.idle()
+        self.v.doc["gap_mm"] = 1.0
+        pg.arrive()
+        self.v.commit("Separación")
+        pg.set_mode("nest")
+        self.idle()
+        self.buttons(pg)["Dejarlas dentro"].click()
+        self.idle()
+        o = next(o for o in self.v.doc["trays"][0] if o.get("z"))
+        self.assertAlmostEqual(o["z"], 3, delta=0.05)
+        self.assertEqual(self.v.found_of(0), {"clash": [], "close": [], "stuck": []})
+
+
 class Cards(Case):
     def test_nothing_is_invented(self):
         pg = self.v.cards
@@ -543,6 +687,19 @@ class Kit(unittest.TestCase):
         got = S.shown(p, t)
         self.assertEqual(sum(len(q["tri"]) for q in got), 12)
         self.assertTrue(np.allclose(np.abs(got[0]["nrm"]).max(axis=1), 1))
+
+    def test_angles_come_and_go(self):
+        rng = np.random.default_rng(3)
+        for _ in range(20):
+            d = rng.uniform((-179, -89, -179), (179, 89, 179))
+            np.testing.assert_allclose(S.angles(S.rotation(d)), d, atol=1e-6)
+        for d in ([40, 90, 10], [40, -90, 10]):
+            np.testing.assert_allclose(S.rotation(S.angles(S.rotation(d))), S.rotation(d), atol=1e-9)
+        for i in range(3):                                                # cada aro gira alrededor de su eje
+            a, b = [20.0, 30, 40], [20.0, 30, 40]
+            b[i] += 10
+            r = S.rotation(b) @ S.rotation(a).T
+            np.testing.assert_allclose(r @ S.ring_axes(a)[i], S.ring_axes(a)[i], atol=1e-9)
 
     def test_numbers(self):
         self.assertEqual((U.num(1234.5), U.cm3(390), U.clock(4260), U.money(1.5)), ("1 234,5", "0,39 cm³", "1 h 11 min", "1,50 €"))

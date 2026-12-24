@@ -1587,6 +1587,9 @@ tu programa de siempre.
 En Impresión 3D, pulsa **Elige tu impresora** arriba a la derecha y añade la tuya. Copia los datos de su manual y los
 del bote. Lo que no sepas, déjalo vacío: PhootFlow no se inventa nada, y lo que dependa de ese dato te lo dice.
 
+A la derecha queda apuntado quién dio cada dato: tú, el fabricante o tu prueba. Con **Buscar la mía…** se rellenan las
+medidas de unas pocas máquinas, leídas en la web de su fabricante. Al acabar, **Guardar**.
+
 La primera vez que eliges una de resina salen cuatro avisos de seguridad. Léelos: la resina líquida no se toca.
 
 ## 2. Trae las piezas
@@ -1615,8 +1618,25 @@ Elige antes la postura: al girar una pieza vaciada, el vaciado se quita, porque 
 En **Bandeja** las piezas se colocan solas. Es una propuesta: arrastra la que quieras, y con **No mover** se queda
 en su sitio. Abajo tienes el material, el coste y, con resina, el tiempo; todo calculado y sin soportes.
 
+- **Girar** y **Subir**: arrastra un aro o la flecha, o escribe los grados con − y +.
+- **Meter en un hueco**: busca piezas que quepan dentro de otra entrando por arriba.
+- **Apilar**: torres de iguales. Prueba con dos primero: si la separación es poca, se quedan pegadas.
+- **Colocar solas** compara ponerlas en una planta y aprovechar la altura, con lo que ganas y lo que cuesta. Llenarla no
+  siempre compensa: lo que va en el aire pide soportes.
+
+Si dos piezas se tocan, sale en rojo dónde. Tu trabajo se guarda igual, pero no se puede mandar a imprimir hasta que
+pulses **Separarlas** o las muevas.
+
 **Abrir en mi programa ›** guarda la bandeja y la abre con el programa que Windows use para los archivos 3MF. Si no
 hay ninguno, te dice dónde está el archivo.
+
+## 7. El resultado
+Con resina, en **Resultado** mueves la barra y ves crecer las piezas capa a capa. **Guardar las capas como imágenes** hace
+un .zip con una imagen por capa. No es el formato de tu impresora y no lleva soportes. Si no sabes si tu máquina pide la
+imagen en espejo, **Preparar la prueba** (en su ficha) hace una letra F para comprobarlo.
+
+Con filamento, abre la bandeja en tu programa, copia aquí las horas y los gramos que te diga y pulsa **Guardar el
+el coste se calcula con esos datos.
 
 ## Lo que falta comprobar
 Estos archivos aún no se han impreso en ninguna máquina. Prueba primero con una pieza pequeña.
