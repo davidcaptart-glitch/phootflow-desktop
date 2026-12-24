@@ -216,10 +216,13 @@ class EngravingView(QWidget):
         main.lay.addStretch(1)
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
+        self.proj_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
         side.add(self.proj_list, 1)
         row = QHBoxLayout()
         b_open = _btn("Abrir", "ghost", "open")
+        b_open.setEnabled(False)
+        self.proj_list.itemSelectionChanged.connect(lambda: b_open.setEnabled(bool(self.proj_list.selectedItems())))
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
                                self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
         b_new2 = _btn("Nuevo", "ghost", "plus")
@@ -272,6 +275,8 @@ class EngravingView(QWidget):
         b_add.clicked.connect(self._add_hole)
         b_del = _btn("Quitar", "ghost", "trash")
         b_del.clicked.connect(self._del_hole)
+        b_del.setEnabled(False)
+        self.holes.itemSelectionChanged.connect(lambda: b_del.setEnabled(self.holes.currentRow() >= 0))
         self.b_save_tpl = _btn("Guardar como plantilla propia…", "ghost", "save")
         self.b_save_tpl.clicked.connect(self._save_template)
         self.b_del_tpl = _btn("Borrar plantilla propia", "ghost", "trash")
@@ -305,7 +310,7 @@ class EngravingView(QWidget):
         self.d_file = VK.note("", "faint")
         card.add(self.d_file)
         row = QHBoxLayout()
-        self.b_use = _btn("Usar un .pfvector existente…", "ghost")
+        self.b_use = _btn("Usar un dibujo de Vector…", "ghost")
         self.b_use.clicked.connect(self.use_existing)
         self.b_accept = _btn("Aceptar el cambio", "ghost")
         self.b_accept.clicked.connect(self._accept_change)
@@ -328,9 +333,8 @@ class EngravingView(QWidget):
         page = VK.Page("Exportar", "SVG a tamaño real (ancho y alto en mm), sin la guía de la pieza: lo abren "
                                    "LightBurn, Inkscape e Illustrator a su medida exacta. Las fotos preparadas en "
                                    "«Imagen» van ya tramadas a su resolución, y la tabla de operaciones lleva la "
-                                   "potencia, velocidad y pasadas de cada color. El perfil de máquina, el "
-                                   "preflight y el G-code para láser de diodo GRBL llegan en las fases "
-                                   "siguientes.")
+                                   "potencia, velocidad y pasadas de cada color. El archivo directo para la "
+                                   "máquina (G-code) aún no está disponible.")
         self.b_export = page.primary("  Exportar SVG a tamaño real…", "save")
         self.b_export.clicked.connect(self.export_svg)
         opts = page.card("Opciones")
@@ -392,10 +396,25 @@ class EngravingView(QWidget):
 
     def _set_doc(self, doc: dict | None) -> None:
         self.doc = doc
+        if doc is not None:
+            keep = set()
+            for x in ES.versions(self.cfg, doc["id"]):
+                try:
+                    keep.add(ES.restore_version(x["path"]).get("design_rev"))
+                except (OSError, ValueError):
+                    pass
+            EM.prune_kept(self._pdir(), keep)
+            self._keep_design()
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
             self.qs.setValue("engraving/last", doc["id"])
         self._refresh_all()
+
+    def _keep_design(self) -> None:
+        try:
+            EM.keep_design(self.doc, self._pdir())
+        except OSError:                                            # disco lleno o archivo ocupado: sin copia no se deshace el dibujo
+            self.doc.pop("design_rev", None)
 
     def _pdir(self) -> str:
         return ES.project_dir(self.cfg, self.doc["id"])
@@ -489,6 +508,9 @@ class EngravingView(QWidget):
             return
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
+            if self.designer.view is not None:
+                self.designer.view.save_now()
+                self._after_design()
             self.save_now()
             ES.snapshot(self.cfg, self.doc, label.strip())
             self.saved_lbl.setText("Versión guardada")
@@ -505,12 +527,17 @@ class EngravingView(QWidget):
         choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
         if not ok:
             return
+        if self.designer.view is not None:
+            self.close_designer(go=True)
         self.save_now()
         ES.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = ES.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
         self.doc.clear()
         self.doc.update(doc)
+        if self.doc.get("design") and not EM.bring_design(self.doc, self._pdir()):
+            QMessageBox.information(self, TITLE, "Han vuelto la pieza y los ajustes de esa versión. El dibujo se queda como está: "
+                                    "de esa versión no se guardó copia.")
         self._changed("Volver a una versión")
         self._refresh_all()
 
@@ -518,15 +545,20 @@ class EngravingView(QWidget):
     def _changed(self, label: str, key: str | None = None) -> None:
         if self.doc is None or self.hist is None:
             return
+        self._keep_design()
         if self.hist.commit(self.doc, label, key):
             self.saved_lbl.setText("Cambios sin guardar…")
             self.save_timer.start()
         self._refresh_actions()
 
     def undo(self) -> None:
+        if self.designer.view is not None:                         # dibujando: lo último que se ha dibujado
+            return self.designer.view.undo()
         self._swap(self.hist.undo() if self.hist else None)
 
     def redo(self) -> None:
+        if self.designer.view is not None:
+            return self.designer.view.redo()
         self._swap(self.hist.redo() if self.hist else None)
 
     def _swap(self, doc: dict | None) -> None:
@@ -535,8 +567,9 @@ class EngravingView(QWidget):
         piece_before = dict(self.doc["product"])
         self.doc.clear()
         self.doc.update(EM.normalize(doc))
-        if self.doc["product"] != piece_before and EM.design_status(self.doc) in ("ok", "modified"):
+        if not EM.bring_design(self.doc, self._pdir()) and self.doc["product"] != piece_before and EM.design_status(self.doc) in ("ok", "modified"):
             EM.set_product(self.doc, self.doc["product"])   # la mesa del diseño sigue a la pieza
+        self.saved_lbl.setText("Cambios sin guardar…")
         self.save_timer.start()
         self._refresh_all()
 

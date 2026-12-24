@@ -20,6 +20,7 @@ conserva las claves que no conoce.
 from __future__ import annotations
 
 import copy
+import hashlib
 import os
 import re
 import shutil
@@ -152,6 +153,60 @@ def save_design(doc: dict, vdoc: dict) -> None:
 def accept_change(doc: dict) -> None:
     if doc.get("design"):
         FA.update_link(doc, doc["design"])
+
+
+KEPT_DIR = ".deshacer"       # dentro de `diseno/`: el dibujo de cada paso, para poder volver a él
+
+
+def _sha(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:16]
+
+
+def _own_design(doc: dict, project_dir: str) -> str | None:
+    """Ruta del diseño si es del trabajo. Uno de fuera, elegido por el usuario, no se cambia al deshacer."""
+    p = design_path(doc)
+    folder = os.path.normcase(os.path.abspath(os.path.join(project_dir, DESIGN_DIR))) + os.sep
+    return p if p and os.path.isfile(p) and os.path.normcase(p).startswith(folder) else None
+
+
+def keep_design(doc: dict, project_dir: str) -> None:
+    """Apunta en `doc["design_rev"]` cómo está el dibujo y guarda una copia: deshacer y las versiones vuelven a ella."""
+    p = _own_design(doc, project_dir)
+    if p is None:
+        doc.pop("design_rev", None)
+        return
+    rev = _sha(p)
+    copy_ = os.path.join(project_dir, DESIGN_DIR, KEPT_DIR, rev + ".pfvector")
+    if not os.path.isfile(copy_):
+        os.makedirs(os.path.dirname(copy_), exist_ok=True)
+        shutil.copyfile(p, copy_ + ".part")
+        os.replace(copy_ + ".part", copy_)
+    doc["design_rev"] = rev
+
+
+def bring_design(doc: dict, project_dir: str) -> bool:
+    """Deja el dibujo como dice `doc["design_rev"]`. False si no hay copia de ese momento."""
+    p, rev = _own_design(doc, project_dir), str(doc.get("design_rev") or "")
+    copy_ = os.path.join(project_dir, DESIGN_DIR, KEPT_DIR, rev + ".pfvector")
+    if p is None or not re.fullmatch(r"[0-9a-f]{16}", rev) or not os.path.isfile(copy_):
+        return False
+    if _sha(p) != rev:
+        shutil.copyfile(copy_, p + ".part")
+        os.replace(p + ".part", p)
+    FA.update_link(doc, doc["design"])
+    return True
+
+
+def prune_kept(project_dir: str, keep: set) -> None:
+    """Al abrir el trabajo ya no hay pasos que deshacer: quedan las copias de sus versiones."""
+    d = os.path.join(project_dir, DESIGN_DIR, KEPT_DIR)
+    for n in os.listdir(d) if os.path.isdir(d) else []:
+        if n.split(".")[0] not in keep:
+            try:
+                os.remove(os.path.join(d, n))
+            except OSError:
+                pass
 
 
 def relink(doc: dict, new_path: str) -> None:

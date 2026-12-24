@@ -417,7 +417,8 @@ class MaterialPage(VK.Page):
         self.view.sync_operations()
         filled = OP.apply_material(self.doc, self.mat)
         self.view._changed(f"Material: {self.mat['name']}")
-        self.view.saved_lbl.setText(f"Material en el trabajo · {len(filled)} operación(es) con sus valores")
+        self.view.saved_lbl.setText(f"Material en el trabajo · {len(filled)} operación(es) con sus valores" if filled else
+                                    "Material en el trabajo. Aún no tiene recetas: escribe sus valores o haz una prueba")
         self._refresh_job()
         self.view._refresh_project()
 
@@ -652,7 +653,8 @@ class OperationsPage(VK.Page):
         m = lib.get(self.doc["material"]["id"]) or self.doc["material"]
         filled = OP.apply_material(self.doc, m, overwrite=False)
         self.view._changed("Valores del material")
-        self.view.saved_lbl.setText(f"{len(filled)} operación(es) con los valores del material")
+        self.view.saved_lbl.setText(f"{len(filled)} operación(es) con los valores del material" if filled else
+                                    "Este material no tiene recetas para estas operaciones: escríbelas en «Material»")
         self.refresh()
         self.view._refresh_project()
 

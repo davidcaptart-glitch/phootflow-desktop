@@ -3481,9 +3481,12 @@ class Shell(QMainWindow):
                     break
         if callable(fn):
             fn()
+        elif (frame := getattr(view, "frame", None)) is not None and hasattr(frame, "go_export"):
+            why = frame.go_export()                                 # un espacio: su página de entrega
+            if why:
+                self._notify(APP, why)
         else:
-            self._notify(APP, "Este módulo todavía no tiene exportar. Llegará con la ventana común «Exportar lo "
-                              "que ves».")
+            self._notify(APP, "Este módulo todavía no tiene exportar.")
 
     def open_academy(self):
         """La biblioteca de Academy en su propia ventana: el proyecto abierto sigue detrás, intacto."""

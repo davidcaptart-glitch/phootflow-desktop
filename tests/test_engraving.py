@@ -359,6 +359,45 @@ class TestView(Tmp):
         self.assertFalse(self.v.nav.item(1).flags() & Qt.ItemIsEnabled)
         self.assertGreater(self.v.t_combo.count(), len(PR.BUILTIN))   # con los títulos de grupo
 
+    def test_deshacer_y_versiones_traen_el_dibujo(self):
+        """Repaso como usuario nuevo: deshacer una importación decía que sí y la imagen seguía en el dibujo."""
+        from unittest import mock
+        from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
+        v = self.v
+        v.open_project(self.project()["id"])
+        v.create_design()
+        v.close_designer()
+        many = lambda: len(IP.image_nodes(EM.load_design(v.doc)))  # noqa: E731
+        src = _photo(os.path.join(self.dir, "f.png"))
+        with mock.patch.object(QInputDialog, "getText", return_value=("limpia", True)):
+            v.save_version()
+        with mock.patch.object(QFileDialog, "getOpenFileName", return_value=(src, "")):
+            v.import_file()
+        self.assertEqual(many(), 1)
+        v.undo()
+        self.assertEqual((many(), EM.design_status(v.doc)), (0, "ok"))
+        v.redo()
+        self.assertEqual(many(), 1)
+        pid = v.doc["id"]
+        v.save_now()
+        v.open_project(pid)                                       # otra sesión: ya no hay pasos, pero la versión sigue entera
+        with mock.patch.object(QInputDialog, "getItem", side_effect=lambda *a, **k: (a[3][0], True)), \
+                mock.patch.object(QMessageBox, "information") as said:
+            v.open_versions()
+        self.assertEqual((many(), said.called), (0, False))
+        self.assertTrue(os.path.isfile(src))
+        self.assertEqual(v.frame.go_export(), "")                 # el Exportar del carril lleva a su página
+        self.assertEqual(v.frame.current(), "export")
+
+    def test_un_dibujo_de_fuera_no_se_cambia_al_deshacer(self):
+        doc = self.project()
+        out = os.path.join(self.dir, "logo.pfvector")
+        VM.save(VM.new_document(500, 500, "Logo"), out)
+        EM.set_design_file(doc, out)
+        EM.keep_design(doc, self.pdir(doc))
+        self.assertNotIn("design_rev", doc)
+        self.assertFalse(EM.bring_design(dict(doc, design_rev="0" * 16), self.pdir(doc)))
+
     def test_trabajo_pieza_diseno_designer_exportar(self):
         doc = self.project()
         self.v.open_project(doc["id"])
