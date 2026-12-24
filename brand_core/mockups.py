@@ -187,7 +187,7 @@ def issues(b: dict, m: dict) -> list[dict]:
     if not any(x["background"] == "dark" or x["variant"] == "negativo" for x in b.get("logos") or []):
         out.append({"kind": "no_negative", "text": "Falta el negativo · se hace en Logotipos", "fixes": []})
     col = m.get("color") or ""
-    if m["kind"] in TINTED and col and col.upper() != "#FFFFFF" and \
+    if BM.palette(b) and m["kind"] in TINTED and col and col.upper() != "#FFFFFF" and \
             col.lower()[:7] not in [c.lower()[:7] for c in BM.palette(b)]:
         out.append({"kind": "off_palette", "text": "Color de fuera de la paleta", "fixes": []})
     return out

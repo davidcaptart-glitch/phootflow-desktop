@@ -47,6 +47,12 @@ def _box(col: str) -> str:
             f" border-radius: 8px; }}")
 
 
+# dónde está lo que sí se fabrica: adónde lleva y lo que dice el botón
+MAKE = {"card": ("applications", "Abrir el diseño en GRAPHICS"), "poster": ("applications", "Abrir el diseño en GRAPHICS"),
+        "tshirt": ("fashion", "Ficha técnica, en FASHION"),
+        "mug": ("logos", "Abrir el logotipo en VECTOR"), "bag": ("logos", "Abrir el logotipo en VECTOR")}
+
+
 class Renderer:
     """Pinta con RENDER. Sin OpenGL 3.3 (`ok` False) no pinta y lo dice."""
 
@@ -280,7 +286,7 @@ class MockupsSection(QStackedWidget):
         self.warn_text = QLabel()
         self.warn_text.setWordWrap(True)
         wl.addWidget(self.warn_text, 1)
-        keep = VK.button("Déjalas como están", "flat")
+        keep = VK.button("Dejarlas como están", "flat")
         keep.clicked.connect(self.keep_all)
         self.b_compare = VK.button("Ver cómo quedarían", "ghost")
         self.b_compare.clicked.connect(self.open_compare)
@@ -353,7 +359,7 @@ class MockupsSection(QStackedWidget):
         self.b_sheet.setEnabled(bool(self.picked))
 
     def keep_all(self) -> None:
-        """«Déjalas como están»: no cambia nada; apunta que esta marca ya se vio para no volver a avisar."""
+        """«Dejarlas como están»: no cambia nada; apunta que esta marca ya se vio para no volver a avisar."""
         fp = BM.fingerprint(self.b)
         for m in self.items:
             if MK.state(self.b, m) == "stale":
@@ -450,12 +456,20 @@ class MockupsSection(QStackedWidget):
         self.p_save = VK.button("Guardar imagen…", "primary", "export")
         self.p_save.clicked.connect(self.save_dialog)
         self.p_render = VK.button("Llevar a RENDER", "ghost", "part3d")
+        self.p_render.setToolTip("Va la pieza en 3D con el logotipo puesto. Allí cambias luces, materiales y fondo, y "
+                                 "haces la foto final.")
         self.p_render.clicked.connect(self.to_render)
         self.p_approve = VK.button("Marcar como aprobada", "flat")
         self.p_approve.clicked.connect(self.toggle_approved)
         right.addWidget(self.p_save)
         right.addWidget(self.p_render)
         right.addWidget(self.p_approve)
+        self.p_make = VK.Card("Para fabricarlo de verdad")
+        self.p_make.add(VK.note("Una maqueta no sirve para imprimir.", "faint"))
+        self.p_make_open = VK.button("", "ghost")
+        self.p_make_open.clicked.connect(lambda: self.open_real())
+        self.p_make.add(self.p_make_open)
+        right.addWidget(self.p_make)
         right.addStretch(1)
         row.addLayout(right, 2)
         v.addLayout(row, 1)
@@ -482,6 +496,15 @@ class MockupsSection(QStackedWidget):
         self.p_width.setValue(float(m.get("width") or 0))
         self.p_place.setCurrentIndex(max(0, self.p_place.findData(m.get("place", "center"))))
         self.p_bg.setCurrentIndex(max(0, self.p_bg.findData(m.get("bg", "neutral"))))
+        lg = MK.logo_of(b, dict(m, logo="auto")) if tinted else None
+        name = "" if lg is None else " · negativo" if lg["background"] == "dark" else " · principal"
+        self.p_logo.setItemText(0, "El que toca para el fondo" + name)
+        self.p_make.setVisible(m["kind"] in MAKE)
+        where, text = MAKE.get(m["kind"], ("", ""))
+        used = MK.logo_of(b, m) if where == "logos" else None
+        if where == "logos" and not str((used or {"asset": {}})["asset"].get("path", "")).lower().endswith((".svg", ".pfvector")):
+            text = "Abrir el logotipo" if used else "Ir a Logotipos"      # una imagen no se abre en VECTOR
+        self.p_make_open.setText(text)
         VK.clear_layout(self.p_colors)
         if tinted:
             pal = BM.palette(b)
@@ -571,6 +594,30 @@ class MockupsSection(QStackedWidget):
             self.fill_piece()
 
     # ---------------------------------------------------------------- 6 · guardar y RENDER
+    def open_real(self) -> None:
+        """Una maqueta no se fabrica: lleva a donde está lo de verdad (el diseño, la prenda o el logotipo)."""
+        v, m = self.view, self.cur
+        if v is None or m is None or m["kind"] not in MAKE:
+            return
+        where = MAKE[m["kind"]][0]
+        if where == "fashion":
+            sh = v.window()
+            if hasattr(sh, "switch"):
+                sh.switch("fashion")
+        elif where == "applications":
+            v.frame.go("applications")
+            app = next((g for g in reversed(self.b.get("applications") or []) if g.get("kind") == m["kind"]
+                        and os.path.isfile((g.get("target") or {}).get("path", ""))), None)
+            if app is not None:                 # sin ella, se queda en Aplicaciones, que es donde se crea
+                v._fill_apps(app["id"])
+                v.open_app()
+        else:
+            lg = MK.logo_of(self.b, m)
+            v.frame.go("logos")
+            if lg is not None:
+                v._fill_logos(lg["id"])
+                v.edit_logo()
+
     def _ask_save(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("Guardar imagen")
@@ -800,7 +847,7 @@ class MockupsSection(QStackedWidget):
         pg = VK.Page("Mockups", "Así quedarían con la marca de ahora. Todavía no se ha cambiado nada.")
         self.c_update = pg.primary("Actualizar", "refresh")
         self.c_update.clicked.connect(self.update_stale)
-        keep = pg.ghost("Déjalas como están")
+        keep = pg.ghost("Dejarlas como están")
         keep.clicked.connect(lambda: (self.keep_all(), self.setCurrentIndex(0)))
         self.c_grid = QGridLayout()
         self.c_grid.setSpacing(12)

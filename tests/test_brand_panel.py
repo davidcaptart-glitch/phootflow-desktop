@@ -104,6 +104,25 @@ class EngineTest(unittest.TestCase):
 
 
 class GraphicsPanelTest(unittest.TestCase):
+    def test_marca_creada_sin_elegirla(self):
+        """Creada en Brand Studio y sin marca activa: el panel enseña la que sale en la lista, no «Aún no hay»."""
+        import brand_panel as BPN
+
+        class NoDoc:
+            def has_doc(self):
+                return False
+
+            def ref(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as cfg:
+            BS.save(cfg, BM.new_brand("Faro"))
+            p = BPN.BrandPanel(None, "graphics", cfg)
+            p.host = NoDoc()
+            p.refresh()
+            self.assertEqual(p.b["name"], "Faro")
+            self.assertNotIn("Aún no hay", p.status.text())
+
     def test_apply_stale_keep_undo(self):
         import graphics as GV
         with tempfile.TemporaryDirectory() as cfg:
@@ -202,6 +221,27 @@ class VectorPanelTest(unittest.TestCase):
 
 
 class MyBrandTest(unittest.TestCase):
+    def test_logo_para_cualquier_fondo_se_ve_y_se_cambia(self):
+        import brand_mine_ui as BMU
+        import flow_assets as FA
+        from PySide6.QtGui import QColor, QPixmap
+        with tempfile.TemporaryDirectory() as cfg:
+            files = []
+            for n in ("uno", "dos"):
+                pm = QPixmap(40, 20)
+                pm.fill(QColor("#AA3300"))
+                files.append(os.path.join(cfg, n + ".png"))
+                pm.save(files[-1])
+            b = BM.new_brand("Faro")
+            b["logos"] = [BM.new_logo(FA.asset_record(files[0], "brand"), "principal", "any")]
+            BS.save(cfg, b)
+            BP.set_mine(cfg, b["id"])
+            scr = BMU.MyBrandScreen(cfg)
+            self.assertNotIn("Sin logotipo", [x.text() for x in scr.findChildren(BMU.QLabel)])
+            scr.ask_file = lambda: files[1]
+            scr.change_logo("light")
+            self.assertEqual(BM.logo_for(BS.load(cfg, b["id"]), "light")["asset"]["path"], files[1])
+
     def test_create_edit_and_choose(self):
         with tempfile.TemporaryDirectory() as cfg:
             scr = BMU.MyBrandScreen(cfg)

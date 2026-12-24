@@ -456,6 +456,8 @@ class BrandPanel(QWidget):
             self.pick.setItemData(self.pick.count() - 1, sub, Qt.ToolTipRole)
         if not self.pick.count():
             self.pick.addItem("Sin marca todavía", "")
+        elif self.b is None:        # ninguna elegida aún (recién creada en Brand Studio): la que se ve en la lista
+            self.b = BS.load(self.cfg, self.pick.itemData(0))
         i = self.pick.findData(self.b["id"]) if self.b else -1
         self.pick.setCurrentIndex(max(0, i))
         self.pick.blockSignals(False)

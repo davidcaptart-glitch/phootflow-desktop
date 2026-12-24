@@ -355,13 +355,13 @@ class MyBrandScreen(QScrollArea):
         lg_row = QHBoxLayout()
         lg_row.setSpacing(12)
         for bg, word in (("light", "Para fondo claro"), ("dark", "Para fondo oscuro")):
-            lg = next((x for x in b.get("logos") or [] if x.get("background") == bg), None)
+            lg = next((x for want in (bg, "any") for x in b.get("logos") or [] if x.get("background") == want), None)
             col = QVBoxLayout()
             tile = QLabel()
             tile.setFixedSize(118, 76)
             tile.setAlignment(Qt.AlignCenter)
             tile.setStyleSheet(f"background: {T.TEXT_STRONG if bg == 'light' else BM.palette(b)[0][:7] if BM.palette(b) else T.SURFACE_3};"
-                               " border-radius: 8px;")
+                               f" border-radius: 8px; color: {T.CHROME if bg == 'light' else T.TEXT_STRONG};")
             path = (lg or {}).get("asset", {}).get("path", "")
             pm = QPixmap(path) if path and os.path.exists(path) else QPixmap()
             if not pm.isNull():
@@ -461,7 +461,7 @@ class MyBrandScreen(QScrollArea):
         import flow_assets as FA
         logos = [x for x in self.b.get("logos") or [] if x.get("background") != background]
         variant = "principal" if background == "light" else "negativo"
-        logos.append(BM.new_logo(FA.asset_record(path, "brand"), variant, background))
+        logos.insert(0, BM.new_logo(FA.asset_record(path, "brand"), variant, background))
         self.b["logos"] = logos
         self.save()
 
@@ -481,6 +481,7 @@ def show(shell) -> bool:
         scr.refresh()
     if shell.stack.currentWidget() is not scr:
         shell._my_brand_back = prev
+        scr.b_back.setText("‹ Volver a " + prev.upper() if prev in getattr(shell, "env_btn", {}) else "‹ Volver")
     shell.stack.setCurrentWidget(scr)
     if hasattr(shell, "env_group"):
         shell.env_group.setExclusive(False)

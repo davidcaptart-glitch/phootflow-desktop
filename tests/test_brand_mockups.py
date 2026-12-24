@@ -167,6 +167,8 @@ class SectionTest(unittest.TestCase):
             bag = next(m for m in s.items if m["kind"] == "bag")
             s.open_piece(bag["id"])
             self.assertEqual(s.p_fit_title.text(), "Se lee bien")
+            self.assertIn("negativo", s.p_logo.itemText(0), "dice cuál ha elegido solo")
+            self.assertIn("logotipo", s.p_make_open.text(), "y a dónde ir para fabricarlo")
             s.set_value("logo", "principal")
             self.assertEqual(s.p_fit_title.text(), "Algo no va bien")
             self.assertIn("negativo", " ".join(s.p_fixes.itemAt(i).widget().text()
