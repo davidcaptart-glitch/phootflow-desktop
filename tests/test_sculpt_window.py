@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401  (las fuentes de Windows: sin ellas, sola, la letra de reserva es el doble de ancha)
 import numpy as np  # noqa: E402
 
 import history.live as HL  # noqa: E402
