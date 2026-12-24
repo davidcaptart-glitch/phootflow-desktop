@@ -1,0 +1,38 @@
+{
+ "id": "signage-rotular-una-furgoneta",
+ "schema": 1,
+ "title": "Signage: rotular una furgoneta, de la propuesta al taller",
+ "summary": "Poner el rótulo, verlo en 3D, enseñárselo al cliente, medir el vehículo y sacar los archivos para el taller.",
+ "body_md": "## Antes de empezar\nLos modelos del catálogo son **genéricos**: sirven para diseñar y para enseñar. Para fabricar hay que medir el vehículo de verdad.\n\n## 1. Elige el vehículo y pon el rótulo\nEn **Vehículo**, escoge el que más se parece y pulsa **Usar en este proyecto**. En **Diseño**, **Crear la lámina** hace un dibujo\npor lado, a tamaño real. Con **Editar en Graphics** pones los textos, el logotipo y las franjas.\n\n## 2. Míralo y muévelo\nEn **Vista 3D** se ve puesto en el vehículo. En **Mover** lo arrastras en el 3D o en la lámina, y se mueve en los dos. Si algo cruza la\njunta de una puerta o pisa una manilla, te avisa.\n\nLas imágenes en 3D son para enseñar. Nada de lo que se fabrica sale de ahí.\n\n## 3. Enséñaselo al cliente\nEn **Enseñar** están todas las propuestas vistas desde el mismo sitio. Se mandan por enlace o en un PDF. La que apruebe queda\nbloqueada, para que no cambie sin querer.\n\n## 4. Mide el vehículo\nEn **Medir**, pulsa **Imprimir la hoja para medir** y llévatela con una cinta métrica. Las primeras medidas ya estiran la plantilla a su\ntamaño; el rótulo se queda en su sitio. Escríbelas y pulsa **Usar estas medidas**.\n\nPara fabricar hacen falta algunas más de cada lado: están en la misma lista, debajo. También la diferencia que acepta tu taller y\nque alguien confirme que las ha tomado. No hace falta medir los lados que no llevan rótulo.\n\n## 5. Pártelo en paños\nEn **Producción**, escribe el ancho útil del rollo, el solape y lo que se deja de más. Te lo dice tu taller: PhootFlow no pone\nninguna medida de fábrica. Verás dónde cae cada unión y si corta algún texto. El sentido se elige lado a lado.\n\n## 6. Revisa y guarda\nEn **Revisión y archivos**, lo rojo impide fabricar y lo amarillo conviene mirarlo. Cada aviso tiene un botón que te lleva al sitio.\n\n- **Guardar la prueba** hace un PDF pequeño para enseñar. Lleva «No apta para producción» en cada hoja.\n- **Guardar para el taller** crea una carpeta con los paños numerados, el vinilo de corte y la hoja para quien lo coloca. Solo se\n  puede pulsar cuando no queda nada en rojo.\n\nAntes de imprimirlo todo, imprime un trozo y pruébalo en el vehículo. PhootFlow no sabe cuánto se estira el vinilo en las curvas de la\nchapa.",
+ "level": "inicial",
+ "minutes": 15,
+ "result": "Una propuesta aprobada por el cliente y una carpeta con los paños, el vinilo de corte y la hoja para colocarlo.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "rotulacion"
+ ],
+ "envs": [
+  "graphics"
+ ],
+ "workspaces": [
+  "signage"
+ ],
+ "actions": [],
+ "techniques": [
+  "rotulación de vehículos",
+  "vinilo de corte",
+  "partir en paños"
+ ],
+ "programs": [
+  "Illustrator",
+  "CorelDRAW"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

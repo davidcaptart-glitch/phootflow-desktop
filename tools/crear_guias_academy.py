@@ -1299,6 +1299,49 @@ apagarlo del todo, ve a Ajustes › Privacidad.
 ## Si una carpeta ha cambiado de sitio
 Aparece un aviso. **Buscar la carpeta…** le dice a Sports dónde está ahora.
 """),
+    dict(id="signage-rotular-una-furgoneta", title="Signage: rotular una furgoneta, de la propuesta al taller",
+         envs=["graphics"], workspaces=["signage"], categories=["rotulacion"], level="inicial", minutes=15,
+         techniques=["rotulación de vehículos", "vinilo de corte", "partir en paños"], programs=["Illustrator", "CorelDRAW"], actions=[],
+         summary="Poner el rótulo, verlo en 3D, enseñárselo al cliente, medir el vehículo y sacar los archivos para el taller.",
+         result="Una propuesta aprobada por el cliente y una carpeta con los paños, el vinilo de corte y la hoja para colocarlo.",
+         body_md="""## Antes de empezar
+Los modelos del catálogo son **genéricos**: sirven para diseñar y para enseñar. Para fabricar hay que medir el vehículo de verdad.
+
+## 1. Elige el vehículo y pon el rótulo
+En **Vehículo**, escoge el que más se parece y pulsa **Usar en este proyecto**. En **Diseño**, **Crear la lámina** hace un dibujo
+por lado, a tamaño real. Con **Editar en Graphics** pones los textos, el logotipo y las franjas.
+
+## 2. Míralo y muévelo
+En **Vista 3D** se ve puesto en el vehículo. En **Mover** lo arrastras en el 3D o en la lámina, y se mueve en los dos. Si algo cruza la
+junta de una puerta o pisa una manilla, te avisa.
+
+Las imágenes en 3D son para enseñar. Nada de lo que se fabrica sale de ahí.
+
+## 3. Enséñaselo al cliente
+En **Enseñar** están todas las propuestas vistas desde el mismo sitio. Se mandan por enlace o en un PDF. La que apruebe queda
+bloqueada, para que no cambie sin querer.
+
+## 4. Mide el vehículo
+En **Medir**, pulsa **Imprimir la hoja para medir** y llévatela con una cinta métrica. Las primeras medidas ya estiran la plantilla a su
+tamaño; el rótulo se queda en su sitio. Escríbelas y pulsa **Usar estas medidas**.
+
+Para fabricar hacen falta algunas más de cada lado: están en la misma lista, debajo. También la diferencia que acepta tu taller y
+que alguien confirme que las ha tomado. No hace falta medir los lados que no llevan rótulo.
+
+## 5. Pártelo en paños
+En **Producción**, escribe el ancho útil del rollo, el solape y lo que se deja de más. Te lo dice tu taller: PhootFlow no pone
+ninguna medida de fábrica. Verás dónde cae cada unión y si corta algún texto. El sentido se elige lado a lado.
+
+## 6. Revisa y guarda
+En **Revisión y archivos**, lo rojo impide fabricar y lo amarillo conviene mirarlo. Cada aviso tiene un botón que te lleva al sitio.
+
+- **Guardar la prueba** hace un PDF pequeño para enseñar. Lleva «No apta para producción» en cada hoja.
+- **Guardar para el taller** crea una carpeta con los paños numerados, el vinilo de corte y la hoja para quien lo coloca. Solo se
+  puede pulsar cuando no queda nada en rojo.
+
+Antes de imprimirlo todo, imprime un trozo y pruébalo en el vehículo. PhootFlow no sabe cuánto se estira el vinilo en las curvas de la
+chapa.
+"""),
     dict(id="product-fotos-para-la-tienda", title="Product: de la foto del producto a tu tienda online",
          envs=["studio", "edits"], workspaces=["product"], categories=["fotografia.producto"], level="inicial",
          minutes=10, techniques=["quitar el fondo", "fondo blanco", "tamaños para tienda"],

@@ -157,6 +157,11 @@ class Guides(unittest.TestCase):
         self._check_guide("portrait-sesion-completa", [os.path.join("portrait", f) for f in (
             "view.py", "delivery_view.py", "privacy_view.py")])
 
+    def test_signage_guide(self):
+        """El recorrido entero se sigue de verdad en `tests/test_signage_pages.py` (clase `Revision`)."""
+        self._check_guide("signage-rotular-una-furgoneta", [os.path.join("signage", f) for f in os.listdir(os.path.join(ROOT, "signage"))
+                                                            if f.endswith(".py")])
+
     def test_photo_space_guides(self):
         """Los espacios de foto: cada negrita es un botón o una sección de verdad, y ninguna propone usar caras salvo
         SPORTS (D-348), que dice que viene encendido, que todo queda en el equipo y cómo decir que no a alguien."""
