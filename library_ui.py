@@ -1975,6 +1975,32 @@ class EntityTree(QTreeWidget):
         if sel_item is not None:
             self._expand(sel_item)
             self.setCurrentItem(sel_item)
+        if not self.topLevelItemCount():
+            self._empty(cat)
+
+    EXPLORE = "__explore__"
+
+    def _empty(self, cat) -> None:
+        """Sin entidades que enseñar: qué hacer, en vez de un árbol vacío (quien solo usa EVENTS tiene sesiones,
+        que no son de ningún grupo y están en Explorar)."""
+        if self.text:
+            lines = [(f"Nada con «{self.text}».", None)]
+        else:
+            n = len(cat.entities(type="session"))
+            lines = [("Aún no hay clubes, marcas, clientes", None), ("ni proyectos. Crea uno con ＋.", None)]
+            if n:
+                lines += [("", None), (f"{n} sesi{'ón' if n == 1 else 'ones'} de EVENTS:", None),
+                          ("Verlas en Explorar ›", self.EXPLORE)]
+            else:
+                lines += [("", None), ("Para traer tus fotos:", None), ("Añadir una carpeta en Explorar ›", self.EXPLORE)]
+        for text, data in lines:
+            it = QTreeWidgetItem([text])
+            it.setFlags(Qt.ItemIsEnabled)
+            it.setData(0, Qt.UserRole, data)
+            it.setForeground(0, QColor(T.ACCENT if data else T.MUTED))
+            if data:
+                it.setToolTip(0, "Abre Explorar")
+            self.addTopLevelItem(it)
 
     def _expand(self, it: QTreeWidgetItem) -> None:
         """Las áreas de entidades de la elegida, con su número (las vacías no salen)."""
@@ -1998,6 +2024,9 @@ class EntityTree(QTreeWidget):
     def _clicked(self, it: QTreeWidgetItem, _col: int) -> None:
         ref = it.data(0, Qt.UserRole)
         if not ref:
+            return
+        if ref == self.EXPLORE:
+            self.scr.go("explore")
             return
         area = it.data(0, Qt.UserRole + 1) or ""
         if not area:

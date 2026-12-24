@@ -47,6 +47,36 @@ def _png(path, color=0xFF3366):
     return path
 
 
+class EmptyTreeTest(unittest.TestCase):
+    """Quien solo usa EVENTS no tiene clubes, marcas ni clientes: el árbol dice qué hacer en vez de salir vacío."""
+
+    def test_says_what_to_do(self):
+        tmp = tempfile.mkdtemp()
+        cfg = os.path.join(tmp, "cfg")
+        cat = C.Catalog(C.default_path(cfg), S.Schema(cfg))
+        win = LU.LibraryScreen(cfg, Host(), catalog=cat)
+        win.sync_refresh = True
+        try:
+            win.tree.fill()
+            texts = [win.tree.topLevelItem(i).text(0) for i in range(win.tree.topLevelItemCount())]
+            self.assertTrue(any("Explorar" in t for t in texts), texts)
+            cat.create_entity("session", "Boda Ana")
+            win.tree.fill()
+            items = [win.tree.topLevelItem(i) for i in range(win.tree.topLevelItemCount())]
+            self.assertTrue(any("1 sesión de EVENTS" in it.text(0) for it in items))
+            link = next(it for it in items if it.data(0, Qt.UserRole) == win.tree.EXPLORE)
+            win.tree._clicked(link, 0)
+            self.assertEqual(win.page, "explore")
+            win.tree.text = "zzz"
+            win.tree.fill()
+            self.assertIn("zzz", win.tree.topLevelItem(0).text(0))
+        finally:
+            win.shutdown()
+            win.deleteLater()
+            app.processEvents()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class LibraryWindowTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

@@ -268,7 +268,9 @@ class WelcomeScreen(QWidget):
         self.modules_link.clicked.connect(lambda: self.act.emit("modules", None))
         h.addWidget(self.modules_link)
         h.addStretch(1)
-        h.addWidget(_label("🔒  Lo que tu licencia no incluye sale con candado", "wcMuted"))
+        lock = _label("🔒  Lo que tu licencia no incluye sale con candado", "wcMuted")
+        lock.setProperty("assistantAvoid", True)  # la mascota se pone encima, no lo tapa
+        h.addWidget(lock)
         return w
 
     def _never(self, on: bool) -> None:

@@ -841,6 +841,7 @@ class Host(QObject):
             self.propose_sheet.hide()
         self._sync_history()
         self.update_collab()
+        self._mascot()                              # Ajustes, Library…: la mascota se aparta de lo que marcan
         if self.collab_panel.isVisible():           # lo del archivo abierto solo donde hay uno
             self.show_collab(True)
 
