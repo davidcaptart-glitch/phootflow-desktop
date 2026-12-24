@@ -76,6 +76,17 @@ def clean(s: dict) -> dict:
     return out
 
 
+def resized(s: dict, w: float) -> dict:
+    """La misma piedra con otro ancho y las mismas proporciones."""
+    return {**s, "w": w, "l": None if s.get("l") is None else w * s["l"] / s["w"]}
+
+
+def size_text(s: dict) -> str:
+    """«6,5 mm» o «7 × 5 mm»."""
+    one = lambda v: f"{round(v, 2):g}".replace(".", ",")  # noqa: E731
+    return (f"{one(s['l'])} × " if s["cut"] != "brilliant" else "") + f"{one(s['w'])} mm"
+
+
 def heights(s: dict) -> dict[str, float]:
     """mm desde el centro del filetín: `top` (tabla), `edge` (borde de arriba del filetín, y −edge el de abajo) y `culet` (la punta, negativo)."""
     s = clean(s)

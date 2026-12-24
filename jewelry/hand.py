@@ -18,6 +18,7 @@ import re
 import numpy as np
 
 from forms import doc as D
+from forms import gems as GM
 
 from . import gems as G
 from . import heads as H
@@ -27,7 +28,7 @@ _ID = re.compile(r"(?<![\w@+])f(\d+)(?!\w)")
 _TOKEN = re.compile(r"(@[^/#]+#\d+|\+\d+)(?![\w#])")
 _TEXT = ("expr", "name", "text", "type")                       # aquí no hay identificadores
 FIELDS = {"talla": ("size",), "ancho": ("band", "width"), "grueso": ("band", "thick")}
-HEAD = {"piedra": ("stone", "w"), "aire": ("setting", "air"), "pared": ("setting", "wall"), "apoyo": ("setting", "lip"), "garra": ("setting", "prong"),
+HEAD = {"piedra": ("stone", "w"), "largo": ("stone", "l"), "lejos": ("far",), "aire": ("setting", "air"), "pared": ("setting", "wall"), "apoyo": ("setting", "lip"), "garra": ("setting", "prong"),
         "inclina": ("setting", "tilt"), "corte": ("setting", "cut"), "cubre": ("setting", "cover"), "garras": ("setting", "count"),
         "sitio": ("at",), "cuantas": ("count",), "hueco": ("gap",)}
 LOOK = ("paint", "groups", "color")
@@ -120,12 +121,15 @@ def marks(ring: dict) -> list[dict]:
     """Las gemas nuestras para que FORMS las enseñe, con sus medidas en cuentas: si allí se cambia una, se mueven con ella."""
     def one(gid, stone, n, turn, z="alto", w="piedra"):
         s = ST.clean(stone)
-        return {"id": gid, "gem": s["gem"], "stone": {k: s[k] for k in ("table", "crown", "pavilion", "girdle")}, "w": n(w), "z": n(z), "turn": n(turn)}
+        return {"id": gid, "gem": s["gem"], "stone": {k: s[k] for k in ("table", "crown", "pavilion", "girdle")}, "w": n(w), "z": n(z), "turn": n(turn),
+                **({"l": n("largo"), "along": not ring["setting"]["across"]} if s["cut"] == "oval" else {})}
     from .heads import Names
     pre, out = G.prefixes(ring), []
     if ring["stone"]:
         out.append(one("", ring["stone"], Names({}), "0"))
     for g in ring["groups"]:
+        if g["kind"] == "halo":                                # FORMS las pone él
+            continue
         n, k = Names({}, pre[g["id"]]), g["count"] if g["kind"] == "row" else 1
         if G.middle(ring, g):
             at = [f"({i}-({k}-1)/2)*paso" for i in range(k)]
@@ -221,6 +225,8 @@ def _rest(ring: dict, now: dict, sent: dict, part: dict, gems, sink: float, name
         new["hand"] = hand
     new["extra"] = []
     for fid, g in (gems or {}).items():
+        if fid in mine:                                        # las del halo son nuestras
+            continue
         name = ids.get(fid, fid)
         for i, a in enumerate(g["at"]):
             new["extra"].append({"id": f"{name}-{i}", "of": name, "stone": {"cut": "brilliant", "gem": g["gem"], "w": a["w"], **g["stone"]}, "o": a["o"], "n": a["n"],
@@ -296,13 +302,13 @@ def called(items: list[dict]) -> str:
 
 def apart(a: dict, b: dict) -> float:
     """Metal entre dos gemas, de filetín a filetín; negativo = se tocan."""
-    return math.dist(a["o"], b["o"]) - (a["stone"]["w"] + b["stone"]["w"]) / 2
+    return GM.between(*({"o": g["o"], "x": g.get("x", (1, 0, 0)), "w": g["stone"]["w"], "l": g["stone"].get("l", g["stone"]["w"])} for g in (a, b)))
 
 
 def ours(ring: dict) -> list[dict]:
     """Las gemas de Joyería, contadas como las de FORMS: {"id", "o", "stone"}."""
     from . import rings as R
-    return [{"id": p["id"], "stone": p["stone"], "o": [float(x) for x in np.array([0.0, 0.0, p["z"]]) @ G.turn(p["angle"])]} for p in G.placed(ring, R.values(ring))]
+    return [{"id": p["id"], "stone": p["stone"], "o": p["at"].tolist(), "x": p["m"][0].tolist()} for p in R.stones_at({**ring, "extra": []})]
 
 
 def shape(ring: dict):
@@ -319,7 +325,8 @@ def kinds(ring: dict, cast: dict | None, pos, tri) -> np.ndarray:
     near = np.zeros(len(tri), bool)
     for p in G.placed(ring, R.values(ring, cast)):
         q = mid @ G.turn(p["angle"]).T
-        near |= (np.hypot(q[:, 0], q[:, 1]) < H.reach(p["stone"], p["setting"]) + 0.8) & (q[:, 2] > 0)
+        most = max([H.reach(p["stone"], p["setting"], True), *(p.get("halo") or {}).get("out", ())])
+        near |= (np.hypot(q[:, 0], q[:, 1]) < most + 0.8) & (q[:, 2] > 0)
     out[~near] = 0
     return out
 

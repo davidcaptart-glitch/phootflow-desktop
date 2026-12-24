@@ -168,11 +168,11 @@ def _cut_and_hold(st, s: dict, rows: list, allg: list, wide: float) -> None:
         _put(st, fid, "cut", _named([_turned(g, how[g["w"]]["first"]) for g in allg], fid, "open"))
     metal = []
     for r in rows if s["hold"] == "beads" else ():
-        n = len(r)
-        for k in range(n + 1):                                 # entre dos, y en cada punta
-            a, b = r[max(0, k - 1)], r[min(k, n - 1)]
+        n, closed = len(r), "loop" in s
+        for k in range(n if closed else n + 1):                # entre dos, y en cada punta; un halo no tiene puntas
+            a, b = r[k - 1 if closed else max(0, k - 1)], r[min(k, n - 1)]
             q = GM.bead(a["w"], b["w"], s["gap"], kind, make)
-            if 0 < k < n:
+            if closed or 0 < k < n:
                 g = {"p": [(x + y) / 2 for x, y in zip(a["p"], b["p"])], "n": _unit([x + y for x, y in zip(a["n"], b["n"])])}
                 g["x"], off = _flat([y - x for x, y in zip(a["p"], b["p"])], g["n"]), 0.0
             else:
@@ -190,9 +190,8 @@ def _cut_and_hold(st, s: dict, rows: list, allg: list, wide: float) -> None:
     _put(st, fid, "cut", _named([_turned(g, how[g["w"]][last]) for g in allg], fid, "seat"))
 
 
-def op_gems(st, s: dict) -> None:
-    if st.body is None:
-        raise ValueError("No hay pieza donde engastar")
+def _on_face(st, s: dict) -> tuple[list, list]:
+    """Las gemas puestas en una cara: (las de un lado, todas las hileras)."""
     skin = Skin(st.body.faces()[O.find_faces(st.body, st.kin, s["face"])[0]][0])
     try:
         one = _walk(skin, s)
@@ -206,6 +205,17 @@ def op_gems(st, s: dict) -> None:
             v = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*g["p"])).Vertex(), st.body.shape)
             if not v.IsDone() or v.Value() > 0.02:
                 raise ValueError("Al otro lado la pieza no es igual: no hay dónde ponerlas")
+    return one, rows
+
+
+def op_gems(st, s: dict) -> None:
+    if st.body is None:
+        raise ValueError("No hay pieza donde engastar")
+    if "loop" in s:
+        rows = [[{**g, "w": w} for g, w in zip(s["loop"], s["sizes"])]]
+        one = rows[0]
+    else:
+        one, rows = _on_face(st, s)
     make, kind = s["make"], s["stone"]
     allg = [g for r in rows for g in r]
     how = {g["w"]: GM.shape(s["hold"], g["w"], kind, make) for g in allg}

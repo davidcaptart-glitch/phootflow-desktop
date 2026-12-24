@@ -69,7 +69,12 @@ def numbers(ring: dict, gid: str = "") -> dict:
 
 def cover(ring: dict, gid: str = "") -> float:
     """Qué parte de la corona tapa de verdad cada garra, a lo largo de su bisel."""
-    v = numbers(R.clean(ring), gid)
+    r = R.clean(ring)
+    n, st = numbers(r, gid), G.group(r, gid)["setting"] if gid else r["setting"]
+    return min(_cover(v) for _a, _d, v in H.claws(n, st))     # en una oval, la que menos
+
+
+def _cover(v: dict) -> float:
     tip = v["punta"] > 0.1 * v["garra"]
     r = (0.475 if tip else 0.5) * v["garra"]
     return ((v["punta"] if tip else 0) + math.sqrt(max(r * r - v["fuera"] ** 2, 0))) / v["bisel"]
@@ -114,6 +119,12 @@ def ring(ring: dict, limits: dict | None = None) -> list[Issue]:
         gid, name = g["id"], G.label(r, g["id"])
         if g["kind"] == "sides":
             head(g["stone"], g["setting"], gid)
+            continue
+        if g["kind"] == "halo":
+            h = G.halo(r, R.values(r))
+            look("under", h["under"], name, "Debajo de cada gema quedan", "Con poco metal debajo, la gema salta", gid=gid)
+            look("rim", G.HALO["rim"], name, "De cada gema al borde del halo quedan", "Con un borde fino, el metal se abolla y la gema se suelta", gid=gid, limit="between")
+            look("between", h["gap"], name, "Entre una gema y la siguiente quedan", "Sin metal entre ellas, los granos no agarran y una gema puede saltar a la otra", gid=gid)
             continue
         v = numbers(r, gid)
         under, rim = v["alto"] + ST.heights(g["stone"])["culet"] - v["radio"], (r["band"]["width"] - g["stone"]["w"]) / 2

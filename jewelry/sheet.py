@@ -189,9 +189,10 @@ def _sizes(mm: float) -> str:
 
 
 def _held(st: dict) -> str:
+    lay = {True: ", atravesada en el aro", False: ", a lo largo del dedo"}.get(st.get("across"), "")
     if st["type"] == "prongs":
-        return f"{st['count']} garras de {coma(st['prong']):g} mm, a {coma(st['tilt']):g}°, asiento al {100 * st['cut']:.0f} % de la garra"
-    return f"Chatón de {coma(st['wall']):g} mm de pared"
+        return f"{st['count']} garras de {coma(st['prong']):g} mm, a {coma(st['tilt']):g}°, asiento al {100 * st['cut']:.0f} % de la garra" + lay
+    return f"Chatón de {coma(st['wall']):g} mm de pared" + lay
 
 
 def _stones(r: dict) -> list:
@@ -203,6 +204,11 @@ def _stones(r: dict) -> list:
     near = {x["b"]: x["gap"] for x in G.gaps(r, R.values(r)) if x["a"] == x["b"]} if r["groups"] else {}
     for g in r["groups"]:
         n = G.many(r, g)
+        if g["kind"] == "halo":
+            h = G.halo(r, R.values(r))
+            rows += [(f"Halo · {n}", MK.stone_text(g["stone"]) + (" cada una" if ST.carats(g["stone"]) else "")),
+                     ("Cómo van", f"Alrededor de la central, a {coma(G.halo_far(r, g)):.2f} mm, con granos compartidos, a {coma(h['gap']):.2f} mm una de otra · " + deep(g["stone"]))]
+            continue
         how = _held(g["setting"]) if g["kind"] == "sides" else (f"{'En el centro' if G.middle(r, g) else str(g['count']) + (' por lado' if g['side'] == 'both' else ' a un lado')}, con granos compartidos"
                                                                   + (f", a {coma(near[g['id']]):.2f} mm una de otra" if g["id"] in near else ""))
         rows += [(f"{G.label(r, g['id'])} · {n}", f"{MK.stone_text(g['stone'])}" + (" cada una" if n > 1 and ST.carats(g["stone"]) else "")), ("Cómo van", how + " · " + deep(g["stone"]))]

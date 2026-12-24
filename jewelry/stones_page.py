@@ -87,7 +87,7 @@ class SideView(QWidget):
 
 class OwnStone(QDialog):
     """Las medidas de la piedra que ya se tiene, en mm."""
-    ROWS = (("w", "Ancho"), ("crown", "Parte de arriba"), ("pavilion", "Parte de abajo"))
+    ROWS = (("w", "Ancho"), ("l", "Largo"), ("crown", "Parte de arriba"), ("pavilion", "Parte de abajo"))
 
     def __init__(self, view):
         super().__init__(view)
@@ -102,9 +102,10 @@ class OwnStone(QDialog):
         lay.addWidget(h)
         lay.addWidget(VK.note("Con un calibre, en milímetros. Si viene con certificado, copia de ahí. Dos piedras del mismo ancho pueden ser más altas o más bajas."))
         s, form = ST.clean(view.group()["stone"]), QFormLayout()
+        self.rows = [x for x in self.ROWS if x[0] != "l" or s["cut"] != "brilliant"]
         self.edits = {}
-        for k, t in self.ROWS:
-            e = self.edits[k] = QLineEdit(U.short(s["w"] if k == "w" else s[k] * s["w"]) + " mm")
+        for k, t in self.rows:
+            e = self.edits[k] = QLineEdit(U.short(s[k] if k in ("w", "l") else s[k] * s["w"]) + " mm")
             e.setAccessibleName(t)
             form.addRow(t, e)
         lay.addLayout(form)
@@ -116,15 +117,18 @@ class OwnStone(QDialog):
 
     def accept(self) -> None:
         try:
-            w, up, down = (U.read(self.edits[k].text()) for k, _t in self.ROWS)
+            got = {k: U.read(self.edits[k].text()) for k, _t in self.rows}
+            w, up, down = got["w"], got["crown"], got["pavilion"]
         except ValueError:
-            return self._say("Escribe las tres medidas con números.")
+            return self._say("Escribe todas las medidas con números.")
         if not LO <= w <= HI:
             return self._say(f"El ancho va de {LO:g} a {HI:g} mm.")
         try:
-            self.got = ST.clean({**self.v.group()["stone"], "w": w, "l": None, "crown": up / w, "pavilion": down / w})
+            self.got = ST.clean({**self.v.group()["stone"], "w": w, "l": got.get("l"), "crown": up / w, "pavilion": down / w})
         except ValueError:
-            return self._say("Esas alturas no son de un brillante de ese ancho. Mira si has medido la parte de arriba y la de abajo por separado.")
+            if got.get("l", w) < w:
+                return self._say("El largo es el lado mayor de la piedra: ¿los has escrito al revés?")
+            return self._say("Esas alturas no son de una piedra de ese ancho. Mira si has medido la parte de arriba y la de abajo por separado.")
         super().accept()
 
     def _say(self, text: str) -> None:
@@ -149,9 +153,8 @@ class StonesPage(QWidget):
         self.which.setSpacing(6)
         v.addLayout(self.which)
         v.addWidget(U.title("Forma"))
-        self.shapes = U.Picks(c, [(k, t, "forma_" + k, "" if k == "brilliant" else "aún sin engaste") for k, t in SHAPES], 5, height=136, spacing=10)
-        for k, b in self.shapes.by.items():
-            b.setEnabled(k == "brilliant")
+        self.shapes = U.Picks(c, [(k, t, "forma_" + k, "" if k in ("brilliant", "oval") else "aún sin engaste") for k, t in SHAPES], 5, height=136, spacing=10)
+        self.shapes.picked.connect(self._shape)
         v.addWidget(self.shapes)
         v.addWidget(U.title("Cuál es"))
         self.gems = U.Picks(c, [(g["id"], g["name"], "gema_" + g["id"]) for g in ST.gems()], 7, height=104, spacing=8)
@@ -167,7 +170,7 @@ class StonesPage(QWidget):
         s.addWidget(self.pic)
         self.wide = U.Dial(c, "Ancho", LO, HI, 0.1)
         self.wide.moved.connect(self._live)
-        self.wide.done.connect(lambda x: self.edit(lambda g: g["stone"].update(w=x, l=None), "Medida de la piedra", "stone" + view.gid))
+        self.wide.done.connect(lambda x: self.edit(lambda g: g["stone"].update(ST.resized(g["stone"], x)), "Medida de la piedra", "stone" + view.gid))
         s.addWidget(self.wide)
         self.up, self.down = U.line("Parte de arriba"), U.line("Parte de abajo")
         s.addWidget(self.up)
@@ -179,8 +182,17 @@ class StonesPage(QWidget):
         gid = self.v.gid
         self.v.edit(lambda r: fn(G.group(r, gid) if gid else r), label, key)
 
+    def _shape(self, k: str) -> None:
+        """Otra forma, con el mismo ancho. Una oval lleva 4 o 6 garras."""
+        def put(g):
+            g["stone"] = {**{q: g["stone"][q] for q in ("gem", "w")}, "cut": k}
+            if g["setting"].get("count", 0) > 6:
+                g["setting"]["count"] = 6
+        self.v.doc["stone_own"] = self.v.doc["stone_own"] and bool(self.v.gid)
+        self.edit(put, "Cambiar la forma de la piedra")
+
     def _live(self, x: float) -> None:
-        self._heights({**self.v.group()["stone"], "w": x, "l": None})
+        self._heights(ST.resized(self.v.group()["stone"], x))
 
     def _is_own(self) -> bool:
         """¿Lleva medidas escritas a mano?"""
@@ -234,12 +246,14 @@ class StonesPage(QWidget):
             self.say.fill(VK.note("Para ponerle una, elige unas garras o un chatón en Diseño.", "empty"))
             return
         self.shapes.set(s["cut"])
+        for k, b in self.shapes.by.items():
+            b.setEnabled(k == "brilliant" or k == "oval" and not self.v.gid)
         self.gems.set(s["gem"])
         self.wide.set(s["w"])
         self._heights(s)
         own, ct, g = self._is_own(), ST.carats(s), ST.gem(s["gem"])
         self.facts.set("gem", g["name"], ST.CUTS[s["cut"]]["name"].lower())
-        self.facts.set("size", f"{U.short(s['w'])} mm", "de la tuya" if own else "")
+        self.facts.set("size", ST.size_text(s), "de la tuya" if own else "")
         self.facts.set("ct", U.num(sum(ct) / 2) if ct else "—", "calculados, no certificados" if ct else "no sabemos cuánto pesa esta piedra")
         near = next((i for i in self.v.issues() if i.code in tuple(c + ("@" + self.v.gid if self.v.gid else "") for c in ("culet", "air")) and i.level != C.MISSING), None)
         out = []

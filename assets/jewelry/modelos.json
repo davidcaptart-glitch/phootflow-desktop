@@ -7,6 +7,9 @@
   {"id": "solfine", "name": "Solitario fino", "group": "stone", "text": "Piedra de 5 mm y aro estrecho. Ligero: mira bien los avisos de grosor.", "ring": {"band": {"width": 1.8, "thick": 1.6}, "stone": {"w": 5.0}, "setting": {"type": "prongs", "count": 4}}},
   {"id": "bez", "name": "Chatón", "group": "stone", "text": "Una pared de metal abraza la piedra. No engancha la ropa y la protege.", "ring": {"stone": {"w": 6.0}, "setting": {"type": "bezel"}}},
   {"id": "bezflat", "name": "Chatón, aro plano", "group": "stone", "text": "El mismo chatón sobre un aro ancho y plano.", "ring": {"band": {"type": "flat", "width": 4.0, "thick": 1.7}, "stone": {"w": 5.0}, "setting": {"type": "bezel"}}},
+  {"id": "oval", "name": "Solitario oval", "group": "stone", "text": "Una piedra alargada, a lo largo del dedo: lo hace más fino. Se puede atravesar.", "ring": {"band": {"width": 2.2, "thick": 1.8}, "stone": {"cut": "oval", "w": 5.0}, "setting": {"type": "prongs", "count": 4}}},
+  {"id": "halo", "name": "Halo", "group": "many", "text": "Un cerco de piedras pequeñas alrededor de la central: la hace parecer más grande.", "ring": {"band": {"width": 2.2, "thick": 1.8}, "stone": {"w": 5.5}, "setting": {"type": "prongs", "count": 4}, "groups": [{"id": "g1", "kind": "halo", "stone": {"w": 1.3}}]}},
+  {"id": "halooval", "name": "Halo oval", "group": "many", "text": "Lo mismo alrededor de una oval.", "ring": {"band": {"width": 2.2, "thick": 1.8}, "stone": {"cut": "oval", "w": 5.0}, "setting": {"type": "prongs", "count": 4}, "groups": [{"id": "g1", "kind": "halo", "stone": {"w": 1.3}}]}},
   {"id": "three", "name": "Tresillo", "group": "many", "text": "Una piedra central y una más pequeña a cada lado.", "ring": {"band": {"width": 2.4, "thick": 1.7}, "stone": {"w": 6.0}, "setting": {"type": "prongs", "count": 4}, "groups": [{"id": "g1", "kind": "sides", "stone": {"w": 4.0}, "setting": {"type": "prongs", "count": 4}}]}},
   {"id": "solrow", "name": "Solitario con hilera", "group": "many", "text": "La piedra central y seis pequeñas a cada lado, metidas en el aro.", "ring": {"band": {"width": 2.4, "thick": 1.8}, "stone": {"w": 6.0}, "setting": {"type": "prongs", "count": 6}, "groups": [{"id": "g1", "kind": "row", "stone": {"w": 1.5}, "count": 6, "gap": 0.15}]}},
   {"id": "half", "name": "Media alianza", "group": "many", "text": "Una hilera de piedras iguales por la mitad de arriba. Se puede cambiar de talla.", "ring": {"band": {"width": 2.8, "thick": 1.9}, "groups": [{"id": "g1", "kind": "row", "stone": {"w": 2.0}, "count": 11, "gap": 0.15}]}},
@@ -15,4 +18,4 @@
   {"id": "wedcomfort", "name": "Alianza cómoda", "group": "band", "text": "Curva también por dentro: entra mejor y se nota menos.", "ring": {"band": {"type": "comfort", "width": 4.0, "thick": 1.9}}},
   {"id": "wedwide", "name": "Alianza ancha", "group": "band", "text": "Seis milímetros, plana. Un aro ancho aprieta más: suele pedir media talla más.", "ring": {"band": {"type": "flat", "width": 6.0, "thick": 1.7}}}
  ],
- "soon": ["Halo", "Sello"]}
+ "soon": ["Sello"]}

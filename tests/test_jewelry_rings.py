@@ -38,7 +38,7 @@ class Receta(unittest.TestCase):
     def test_what_cannot_be(self):
         for bad in ({"size": 20}, {"metal": "tin"}, {"band": {"type": "x"}}, {"band": {"thick": 0.1}}, {"band": {"width": "2"}}, {"setting": {"type": "bezel"}},
                     {**SOL, "setting": {"type": "none"}}, {**SOL, "setting": {"type": "prongs", "count": 5}}, {"stone": {"w": 14}},
-                    {"stone": {"w": 5, "cut": "oval"}}, {"stone": {"w": 1}, "setting": {"type": "prongs", "count": 8}}, {"stone": {"w": 1}, "setting": {"type": "bezel"}},
+                    {"stone": {"w": 5, "cut": "emerald"}}, {"stone": {"w": 5, "cut": "oval"}, "setting": {"type": "prongs", "count": 8}}, {"stone": {"w": 1}, "setting": {"type": "prongs", "count": 8}}, {"stone": {"w": 1}, "setting": {"type": "bezel"}},
                     {**SOL, "setting": {"type": "prongs", "tilt": float("nan")}}):
             with self.assertRaises(ValueError, msg=bad):
                 R.clean(bad)

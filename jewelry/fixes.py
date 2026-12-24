@@ -64,6 +64,11 @@ def options(ring: dict, issue: C.Issue, limits: dict) -> list[tuple[str, dict]]:
         small = copy.deepcopy(r)
         G.group(small, gid)["stone"].update(w=w, l=w)
         out.append((f"Poner {C.coma(w):g} mm", R.clean(small)))
+    if G.group(r, gid)["kind"] == "halo" and gid != who.split("+")[0]:                          # demasiado pegado a la central
+        far = copy.deepcopy(r)
+        G.group(far, gid)["far"] = None
+        far = R.clean(far)
+        return [*out, ("Separarlo", far)] if _gone(far, issue.code, limits) else out
     if who.split("+")[0] == gid:                               # la hilera se muerde la cola: menos gemas
         g = G.group(r, gid)
         for n in range(g["count"] - 1, 0, -1):

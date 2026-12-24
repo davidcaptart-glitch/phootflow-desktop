@@ -90,8 +90,10 @@ def mesh(g: dict) -> tuple:
     """(puntos, normales, triángulos) de una gema en su sitio."""
     pos, tri, nrm = _cut(tuple(sorted(g["stone"].items())))
     n, x = np.array(g["n"], float), np.array(g["x"], float)
-    m = np.stack([x, np.cross(n, x), n])
-    return pos * (g["w"] / 10) @ m + np.array(g["o"], float), nrm @ m, tri
+    m, k = np.stack([x, np.cross(n, x), n]), g.get("l", g["w"]) / g["w"]
+    nrm = nrm * [1 / k, 1, 1]
+    nrm = nrm / np.linalg.norm(nrm, axis=1, keepdims=True)
+    return pos * [k * g["w"] / 10, g["w"] / 10, g["w"] / 10] @ m + np.array(g["o"], float), nrm @ m, tri
 
 
 def color(gid: str) -> str:
@@ -177,6 +179,10 @@ def props(ui, f: dict) -> None:
     from forms_panels import button
     v, fid = ui.v, f["id"]
     ui.card, ui.hole_look, ui.hole_ahead = {}, False, lambda _m: None
+    if f.get("loop"):                                          # un halo de Joyería: se reparte allí
+        _note(ui, "Halo", tr("{} gemas alrededor de la central. Cuántas son y su tamaño se cambian en Joyería.").format(f["count"]))
+        ui.p_lay.addWidget(button("Quitar estas gemas", lambda: v.delete(fid), "Y sus asientos. Ctrl+Z las devuelve"))
+        return
 
     def use(**k):
         if not ui.hole_look:

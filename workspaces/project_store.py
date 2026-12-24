@@ -203,15 +203,20 @@ class ProjectStore:
         names = sorted(n for n in os.listdir(d) if n.endswith(self.ext))
         if min_gap and names and time.time() - os.path.getmtime(os.path.join(d, names[-1])) < min_gap:
             return None
-        path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}" + self.ext)
+        while True:
+            now = time.time()
+            path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}" + self.ext)
+            if not os.path.exists(path):
+                break
+            time.sleep(0.001)                                  # dos en la misma milésima: la segunda no pisa a la primera
         FS._write_json(path, dict(doc, version_label=label))
         for old in names[: max(0, len(names) + 1 - self.keep_versions)]:
             try:
                 with open(os.path.join(d, old), encoding="utf-8") as f:
                     if json.load(f).get("version_label"):      # las que tienen nombre no se tiran nunca
                         continue
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError):                      # si no se puede leer, no se sabe si tiene nombre
+                continue
             try:
                 os.remove(os.path.join(d, old))
             except OSError:

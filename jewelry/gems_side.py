@@ -8,7 +8,7 @@ import copy
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QAbstractButton, QCheckBox, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QCheckBox, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 import theme as T
 import workspaces.view_kit as VK
@@ -23,14 +23,16 @@ from . import ui_kit as U
 
 SETS = [("prongs4", "4 garras", "engaste_prongs4"), ("prongs6", "6 garras", "engaste_prongs6"), ("bezel", "Chatón", "engaste_bezel")]
 GEMS = ("diamond", "sapphire", "ruby", "emerald")
-SIZES = {"": (2.0, 12.0), "sides": (1.0, 8.0), "row": (0.8, 4.0)}
+SIZES = {"": (2.0, 12.0), "sides": (1.0, 8.0), "row": (0.8, 4.0), "halo": (0.8, 3.0)}
 
 
 def about(ring: dict, gid: str) -> tuple[str, str]:
     """(nombre con cuántas son, medida y cómo van) de un grupo; "" = la central."""
     g = G.group(ring, gid) if gid else ring
     s, st = g["stone"], g.get("setting")
-    size = f"{coma(s['w']):g} mm"
+    size = ST.size_text(s)
+    if gid and g["kind"] == "halo":
+        return f"{G.label(ring, gid)} · {g['count']}", f"{size} · con granos"
     if not gid or g["kind"] == "sides":
         how = f"{st['count']} garras" if st["type"] == "prongs" else "chatón"
         return G.label(ring, gid) + (f" · {G.many(ring, g)}" if gid else "") + one_side(g), f"{size} · {how}"
@@ -148,6 +150,14 @@ class GemsSide(QWidget):
         b.addLayout(self.size_hold)
         self.fits = VK.note("", "faint")
         b.addWidget(self.fits)
+        self.long = U.Dial(c, "Largo", 2.0, 20.0, 0.1)
+        self.long.moved.connect(lambda x: self.live(lambda g: g["stone"].update(l=max(x, g["stone"]["w"]))))
+        self.long.done.connect(lambda x: self.edit(lambda g: g["stone"].update(l=max(x, g["stone"]["w"])), "Largo de la piedra", "l"))
+        self.across = QCheckBox("Atravesada en el aro")
+        self.across.setToolTip("Sin marcar, el largo de la piedra va a lo largo del dedo")
+        self.across.clicked.connect(lambda on: self.edit(lambda g: g["setting"].update(across=on), "Girar la piedra", "across"))
+        b.addWidget(self.long)
+        b.addWidget(self.across)
         self.count = U.Dial(c, "Cuántas", 1, 24, 1, "", 0)
         self.count.done.connect(lambda x: self.edit(lambda g: g.update(count=round(x)), "Cuántas gemas", "count"))
         self.count.moved.connect(lambda x: self.live(lambda g: g.update(count=round(x))))
@@ -155,8 +165,8 @@ class GemsSide(QWidget):
         self.gap.done.connect(lambda x: self.edit(lambda g: g.update(gap=x), "Hueco entre gemas", "gap"))
         self.gap.moved.connect(lambda x: self.live(lambda g: g.update(gap=x)))
         self.far = U.Dial(c, "Separación", 0.0, 6.0, 0.05, n=2)
-        self.far.moved.connect(lambda x: view.draw(R.clean(G.spaced(view.ring, view.gid, x))))
-        self.far.done.connect(lambda x: view.replace(G.spaced(view.ring, view.gid, x), "Separar las gemas", "far"))
+        self.far.moved.connect(self._apart)
+        self.far.done.connect(lambda x: self._apart(x, True))
         self.same = QCheckBox("Iguales a los dos lados")
         self.same.clicked.connect(self._same)
         for w in (self.count, self.gap, self.far, self.same):
@@ -174,6 +184,17 @@ class GemsSide(QWidget):
         gid = self.v.gid
         self.v.try_edit(lambda r: fn(G.group(r, gid) if gid else r))
 
+    def _halo(self) -> bool:
+        return bool(self.v.gid) and G.group(self.v.ring, self.v.gid)["kind"] == "halo"
+
+    def _apart(self, x: float, done: bool = False) -> None:
+        if self._halo():
+            (self.edit(lambda g: g.update(far=x), "Separar el halo", "far") if done else self.live(lambda g: g.update(far=x)))
+        elif done:
+            self.v.replace(G.spaced(self.v.ring, self.v.gid, x), "Separar las gemas", "far")
+        else:
+            self.v.draw(R.clean(G.spaced(self.v.ring, self.v.gid, x)))
+
     def _add_menu(self) -> None:
         self.m_add.clear()
         r = self.v.ring
@@ -183,8 +204,9 @@ class GemsSide(QWidget):
         a.setEnabled(r["stone"] is not None)
         a.setToolTip("" if r["stone"] else "Van a los lados de una central: ponla antes")
         self.m_add.addAction("Hilera por el aro", lambda: self.add("row"))
-        self.m_add.addSeparator()
-        self.m_add.addAction("Halo alrededor de la central — próximamente").setEnabled(False)
+        a = self.m_add.addAction("Halo alrededor de la central", lambda: self.add("halo"))
+        a.setEnabled(r["stone"] is not None and all(g["kind"] != "halo" for g in r["groups"]))
+        a.setToolTip("" if a.isEnabled() else "Va alrededor de una piedra central: ponla antes" if not r["stone"] else "Ya lleva uno")
 
     def add(self, kind: str) -> None:
         if not kind:
@@ -216,8 +238,8 @@ class GemsSide(QWidget):
     def remove(self) -> None:
         gid, r = self.v.gid, self.v.ring
         if not gid:
-            if any(g["kind"] == "sides" for g in r["groups"]):
-                self.v.toast("Las laterales van a los lados de la central: quítalas antes.")
+            if any(g["kind"] in ("sides", "halo") for g in r["groups"]):
+                self.v.toast("Las laterales y el halo van con la central: quítalos antes.")
                 return
             self.v.set_setting("none")
             return
@@ -236,8 +258,8 @@ class GemsSide(QWidget):
         VK.clear_layout(self.size_hold)
         self._range = kind
         self.size = U.Dial(self.v.color, "Tamaño", *SIZES[kind], 0.1)
-        self.size.moved.connect(lambda x: self.live(lambda g: g["stone"].update(w=x, l=None)))
-        self.size.done.connect(lambda x: self.edit(lambda g: g["stone"].update(w=x, l=None), "Tamaño de la piedra", "w"))
+        self.size.moved.connect(lambda x: self.live(lambda g: g["stone"].update(ST.resized(g["stone"], x))))
+        self.size.done.connect(lambda x: self.edit(lambda g: g["stone"].update(ST.resized(g["stone"], x)), "Tamaño de la piedra", "w"))
         self.size_hold.addWidget(self.size)
 
     def refresh(self) -> None:
@@ -261,25 +283,37 @@ class GemsSide(QWidget):
         kind = g["kind"] if gid else ""
         self.name.setText((G.label(r, gid) + one_side(g)).upper())
         self.b_gem.setText(ST.gem(g["stone"]["gem"])["name"])
-        self.b_set.setVisible(kind != "row")
-        if kind != "row":
+        own = kind not in ("row", "halo")
+        self.b_set.setVisible(own)
+        oval = own and g["stone"]["cut"] == "oval"
+        for x in (self.long, self.across):
+            x.setVisible(oval)
+        if oval:
+            self.long.set(g["stone"]["l"])
+            self.across.setChecked(g["setting"]["across"])
+        if own:
             self.b_set.setText(f"{g['setting']['count']} garras" if g["setting"]["type"] == "prongs" else "Chatón")
         self._size_dial(kind)
         self.size.set(g["stone"]["w"])
-        w = G.most(r, gid, SIZES[kind][1] + 0.1)
-        self.fits.setText(f"Caben hasta {coma(w):g} mm sin moverlas." if w and gid else f"Cabe hasta {coma(w):g} mm." if w else "Aquí no cabe ninguna: sepáralas de lo de al lado.")
-        for x in (self.count, self.gap):
-            x.setVisible(kind == "row")
+        w = G.most(r, gid, SIZES[kind][1] + 0.1) if kind != "halo" else None
+        if kind == "halo":
+            self.fits.setText("Se reparten solas: tantas como caben alrededor, con ese hueco como poco.")
+        else:
+            self.fits.setText(f"Caben hasta {coma(w):g} mm sin moverlas." if w and gid else f"Cabe hasta {coma(w):g} mm." if w else "Aquí no cabe ninguna: sepáralas de lo de al lado.")
+        self.count.setVisible(kind == "row")
+        self.gap.setVisible(kind in ("row", "halo"))
+        if kind == "halo":
+            self.gap.set(g["gap"])
         if kind == "row":
             self.count.set(g["count"])
             self.gap.set(g["gap"])
             self.count.lab.setText("Cuántas" if G.middle(r, g) or g["side"] != "both" else "Cuántas por lado")
-        free = G.rooms(r).get(gid) if gid and not G.middle(r, g) else None
+        free = G.halo_far(r, g) if kind == "halo" else G.rooms(r).get(gid) if gid and not G.middle(r, g) else None
         self.far.setVisible(free is not None)
         if free is not None:
             self.far.set(max(free, 0.0))
-            mates = [x for x in r["groups"] if x["id"] != gid and x["at"] < g["at"] and set(G.SIDE[x["side"]]) & set(G.SIDE[g["side"]])]
+            mates = [] if kind == "halo" else [x for x in r["groups"] if x["id"] != gid and x["at"] < g["at"] and set(G.SIDE[x["side"]]) & set(G.SIDE[g["side"]])]
             self.far.lab.setText("Separación de " + ({"sides": "las laterales", "row": "la otra hilera"}[max(mates, key=lambda x: x["at"])["kind"]] if mates else "la central"))
-        self.same.setVisible(bool(gid) and not G.middle(r, g))
+        self.same.setVisible(bool(gid) and kind != "halo" and not G.middle(r, g))
         self.same.setChecked(g.get("side") == "both")
-        self.b_copy.setVisible(bool(gid))
+        self.b_copy.setVisible(bool(gid) and kind != "halo")

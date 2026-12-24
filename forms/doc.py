@@ -508,6 +508,10 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["angle"] = PA.number(360 if f.get("angle") is None else f["angle"], vals)
         if not 1e-6 <= abs(s["angle"]) <= 360 + 1e-9:
             raise ValueError("El ángulo de giro va de más de 0 a 360 grados")
+        if f.get("wide") is not None:                          # de una vuelta redonda, una oval: tantas veces más ancha hacia los lados del croquis
+            s["wide"] = PA.number(f["wide"], vals)
+            if not 0.1 <= s["wide"] <= 10 or abs(s["angle"]) < 360 - 1e-9:
+                raise ValueError("Una vuelta oval es entera y va de 0,1 a 10 veces el ancho")
     elif t == "slot":
         sk = solved[f["sketch"]]["solved"]
         have = {e["id"] for e in sk["entities"]}

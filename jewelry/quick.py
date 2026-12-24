@@ -9,6 +9,8 @@ import math
 
 import numpy as np
 
+from forms import gems as GM
+
 from . import gems as G
 from . import hand as HD
 from . import heads as H
@@ -162,11 +164,28 @@ def _band(v: dict, kind: str, rows: list | None = None) -> tuple:
     return _join(bits)
 
 
+def _oval(profile: list[tuple[float, float, float]], across: bool, turns: int = 96) -> tuple:
+    """Un perfil cerrado [(alto, medio corto, medio largo)…] que da la vuelta a una piedra oval."""
+    p = [q for i, q in enumerate(profile) if math.dist(q, profile[i - 1]) > 1e-9]
+    if sum(a[1] * b[0] - b[1] * a[0] for a, b in zip(p, p[1:] + p[:1])) < 0:
+        p = p[::-1]
+    t = np.linspace(0, 2 * math.pi, turns + 1)
+    c, s, out = np.cos(t), np.sin(t), []
+    for (z0, w0, l0), (z1, w1, l1) in zip(p, p[1:] + p[:1]):
+        pos = np.concatenate([np.stack([ln * c, w * s, np.full(turns + 1, z)], axis=1) for z, w, ln in ((z0, w0, l0), (z1, w1, l1))])
+        nrm = np.concatenate([np.stack([w * c * (z1 - z0), ln * s * (z1 - z0), -ln * s * s * (w1 - w0) - w * c * c * (l1 - l0)], axis=1) for w, ln in ((w0, l0), (w1, l1))])
+        i, m = np.arange(turns), turns + 1
+        tri = np.concatenate([np.stack([i, i + 1, i + 1 + m], axis=1), np.stack([i, i + 1 + m, i + m], axis=1)])
+        out.append((pos, tri, nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)))
+    x = _join(out)
+    return x if across else _to(np.array([[0, 1.0, 0], [-1.0, 0, 0], [0, 0, 1.0]]), x)
+
+
 def _tall(v: dict) -> tuple[float, float]:
     return v["alto"] - v["filetin"] / 2, v["alto"] + v["filetin"] / 2
 
 
-def _bezel(v: dict, cast: dict | None) -> tuple:
+def _bezel(v: dict, cast: dict | None, st: dict) -> tuple:
     w, lip, (low, up) = v["piedra"] / 2, v["apoyo"], _tall(v)
     out, inner = w + v["pared"] + v["pulido"], w - lip
     prof = [(v["base"], inner), (v["base"], out), (v["borde"], out)]
@@ -180,6 +199,9 @@ def _bezel(v: dict, cast: dict | None) -> tuple:
         z1 = v["base"]
     if z1 > v["base"] + 1e-6:
         prof.append((z1, inner))
+    if "across" in st:                                         # por dentro crece como la piedra; por fuera, la pared mide lo mismo
+        k, more = v["largo"] / v["piedra"], (v["largo"] - v["piedra"]) / 2
+        return _oval([(z, r, r + more if r == out else r * k) for z, r in prof], st["across"])
     return _to(ALONG_Z, _lathe(prof, 96))
 
 
@@ -196,17 +218,22 @@ def _axes(v: dict, cast: dict | None) -> tuple[list, float]:
 
 
 def _rail_at(v: dict) -> list[tuple[float, float]]:
-    """(radio, alto) de los aros de galería."""
-    out = [(v["pie_x"], v["base"])]
+    """(mm del canto de la piedra hacia dentro, alto) de los aros de galería."""
+    v = {**v, **H.Names({}, "par1", H._PAIR).local(v)}
+    half = v["piedra"] / 2
+    out = [(half - v["pie_x"], v["base"])]
     if v["alto"] - v["base"] > 2.2 * v["garra"] + v["filetin"]:
         z = v["base"] + 0.55 * (v["alto"] - v["base"])
-        out.append((v["codo_x"] - (v["codo_z"] - z) / math.tan(math.radians(v["inclina"])), z))
+        out.append((half - v["codo_x"] + (v["codo_z"] - z) / math.tan(math.radians(v["inclina"])), z))
     return out
 
 
-def _rails(v: dict) -> list:
+def _rails(v: dict, st: dict) -> list:
     r = v["galeria"] / 2 + v["pulido"]
-    return [_to(ALONG_Z, _lathe(_arc(z, x, r, 0, 2 * math.pi, 17)[:-1], 72)) for x, z in _rail_at(v)]
+    if "across" in st:                                         # de sección recta: así los dibuja también el motor
+        a, b = v["piedra"] / 2, v["largo"] / 2
+        return [_oval([(z + i * r, a - x + j * r, b - x + j * r) for i, j in ((-1, -1), (-1, 1), (1, 1), (1, -1))], st["across"]) for x, z in _rail_at(v)]
+    return [_to(ALONG_Z, _lathe(_arc(z, v["piedra"] / 2 - x, r, 0, 2 * math.pi, 17)[:-1], 72)) for x, z in _rail_at(v)]
 
 
 def _beads(ring: dict, g: dict, r: dict, cast: dict | None) -> list[tuple[float, float]]:
@@ -221,13 +248,62 @@ def _bead(r: dict, cast: dict | None) -> tuple[float, float, float]:
     return r["alto"] - r["grano"], r["alto"] + r["filetin"] / 2 + 0.5 * r["grano"] + (r["de_mas"] if cast else 0), r["grano"] + r["pulido"]
 
 
-def _head(v: dict, kind: str, cast: dict | None) -> dict:
+def _head(v: dict, st: dict, cast: dict | None) -> dict:
     """Un engaste de pie sobre su eje."""
-    if kind == "bezel":
-        return {"bezel": _bezel(v, cast)}
-    pts, rad = _axes(v, cast)
-    rods = [_rod(a, b, rad if i == 0 else 0.95 * rad) for i, (a, b) in enumerate(zip(pts, pts[1:]))]
-    return {"prongs": _join(_around(_join(rods), int(v["garras"]), v["giro"])), "rails": _join(_rails(v))}
+    if st["type"] == "bezel":
+        return {"bezel": _bezel(v, cast, st)}
+    out = []
+    for a, d, x in H.claws(v, st):
+        pts, rad = _axes(x, cast)
+        out.append(_to(_spin(a), _join([_rod(p, q, rad if i == 0 else 0.95 * rad) for i, (p, q) in enumerate(zip(pts, pts[1:]))]), np.array([0, d, 0]) @ _spin(a)))
+    return {"prongs": _join(out), "rails": _join(_rails(v, st))}
+
+
+def _halo(h: dict, cast: dict | None) -> dict:
+    """La mesa del halo, con el hueco de cada gema abierto, y sus granos."""
+    w, at, n = h["stone"]["w"], h["at"], len(h["at"])
+    (xo, yo), (xi, yi), hi, lo = h["out"], h["in"], h["top"], h["low"]
+    how = GM.shape("beads", w, h["stone"])
+    turn = np.unwrap([math.atan2(y / (yo + yi), x / (xo + xi)) for x, y, _c, _s in at])
+    turn = np.append(turn, turn[0] + 2 * math.pi)
+    side = _oval([(hi, yo, xo), (lo, yo, xo), (lo, yi, xi), (hi, yi, xi)], True)
+    top = len(side[1]) // 4                                    # la tapa de arriba se dibuja aparte, con sus huecos
+    keep = np.einsum("ij,ij->i", side[2][side[1][:, 0]], np.tile([0, 0, 1.0], (len(side[1]), 1))) < 0.99
+    bits = [(side[0], side[1][keep], side[2])] if top else []
+    t = np.linspace(0, 2 * math.pi, 33)
+    k = 1 / np.maximum(np.abs(np.cos(t)), np.abs(np.sin(t)))
+    for i, (x, y, _c, _s) in enumerate(at):
+        a, before, after = turn[i], (turn[i] - turn[i - 1]) % (2 * math.pi) / 2, (turn[i + 1] - turn[i]) / 2
+        u, r = np.cos(t) * k, 0.5 - 0.5 * np.sin(t) * k         # a lo largo del halo; de fuera (0) a dentro (1)
+        ang = a + np.where(u > 0, u * after, u * before)
+        edge = np.stack([(xo + r * (xi - xo)) * np.cos(ang), (yo + r * (yi - yo)) * np.sin(ang), np.full(33, hi)], axis=1)
+        d = edge - [x, y, hi]                                  # del centro de la gema a su trozo de borde: así no se cruza nada
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        rim = np.array([x, y, 0]) + d * w / 2
+        low, tip = h["z"] + how["mid"] - h["stone"]["girdle"] * w / 2, h["z"] + how["low"]
+        loops = [edge, rim + [0, 0, hi], rim + [0, 0, low], np.array([[x, y, tip]]) + 0.01 * d]
+        nrms = [np.tile([0, 0, 1.0], (33, 1)), -d, -0.75 * d + [0, 0, 0.66]]
+        for p, q, m in zip(loops, loops[1:], nrms):
+            j = np.arange(32)
+            tri = np.concatenate([np.stack([j, j + 1, j + 34], axis=1), np.stack([j, j + 34, j + 33], axis=1)])
+            pos = np.concatenate([p, q])
+            f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+            nn = np.concatenate([m, m])
+            bits.append((pos, tri[:, ::-1] if np.einsum("ij,ij->i", f, nn[tri[:, 0]]).sum() < 0 else tri, nn))
+    b, beads = GM.bead(w, w, h["gap"], h["stone"], cast and {"polish": cast["out"], "extra": cast["extra"]}), []
+    pin = _rod((0, h["z"] + b["lo"]), (0, h["z"] + b["hi"]), b["r"])
+    for i in range(n):
+        p, q = at[i - 1], at[i]
+        x, y, c, s = (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, q[0] - p[0], q[1] - p[1]
+        m = math.hypot(c, s)
+        beads += [(pin[0] + [x - j * b["side"] * s / m, y + j * b["side"] * c / m, 0], pin[1], pin[2]) for j in (1, -1)]
+    return {"rails": _join(bits), "beads": _join(beads)}
+
+
+def _spin(deg: float) -> np.ndarray:
+    """Un giro alrededor del eje de la piedra (`puntos @ m`)."""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return np.array([[c, s, 0], [-s, c, 0], [0, 0, 1.0]])
 
 
 def _rows(r: dict, v: dict) -> list[tuple[dict, list[float], dict]]:
@@ -242,12 +318,14 @@ def mesh(ring: dict, cast: dict | None = None) -> dict[str, tuple[np.ndarray, np
     rows = _rows(r, v)
     out = {"band": _band(v, r["band"]["type"], [(a, x) for _g, a, x in rows])}
     if r["stone"]:
-        out.update(_head(v, r["setting"]["type"], cast))
+        out.update(_head(v, r["setting"], cast))
     pre = G.prefixes(r)
     for g in r["groups"]:
         x = H.Names({}, pre[g["id"]]).local(v)
-        if g["kind"] == "sides":
-            for k, m in _head(x, g["setting"]["type"], cast).items():
+        if g["kind"] == "halo":
+            out.update({f"{k}@{g['id']}": m for k, m in _halo(G.halo(r, v), cast).items()})
+        elif g["kind"] == "sides":
+            for k, m in _head(x, g["setting"], cast).items():
                 out[f"{k}@{g['id']}"] = _join([_to(G.turn(a), m) for a in G.spread(r, g, x)])
         else:
             lo, hi, rad = _bead(x, cast)
@@ -266,7 +344,7 @@ def mesh(ring: dict, cast: dict | None = None) -> dict[str, tuple[np.ndarray, np
 def names(ring: dict) -> list[str]:
     """Los trozos que puede tener esa joya, en el orden de `kinds`."""
     r = R.clean(ring)
-    return [*PARTS[:4], *(f"{k}@{g['id']}" for g in r["groups"] for k in (PARTS[1:4] if g["kind"] == "sides" else PARTS[4:]))]
+    return [*PARTS[:4], *(f"{k}@{g['id']}" for g in r["groups"] for k in {"sides": PARTS[1:4], "row": PARTS[4:], "halo": ("rails", "beads")}[g["kind"]])]
 
 
 def kinds(ring: dict, cast: dict | None, pos: np.ndarray, tri: np.ndarray) -> np.ndarray:
@@ -287,15 +365,20 @@ def kinds(ring: dict, cast: dict | None, pos: np.ndarray, tri: np.ndarray) -> np
             out[mine] = n.index({"bezel": "bezel", "beads": "beads"}[kind] + tail)
             continue
         out[mine], c = n.index("rails" + tail), every @ G.turn(p["angle"]).T
-        pts, rad = _axes(x, cast)
-        for k in range(int(x["garras"])):
-            a = 2 * math.pi * k / x["garras"] + math.radians(x["giro"])
-            u = np.array([math.cos(a), math.sin(a), 0.0])
+        for a, far, x in H.claws(x, p["setting"]):
+            (u, side), (pts, rad) = _spin(a)[:2], _axes(x, cast)
             for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
-                p0, p1 = u * x0 + [0, 0, z0], u * x1 + [0, 0, z1]
+                p0, p1 = u * x0 + side * far + [0, 0, z0], u * x1 + side * far + [0, 0, z1]
                 d = p1 - p0
                 s = np.clip((c - p0) @ d / (d @ d), 0, 1)
                 out[mine & (np.linalg.norm(c - p0 - s[:, None] * d, axis=1) < rad * 1.04 + 0.01)] = n.index("prongs" + tail)
+    h = G.halo(r, v)
+    if h:                                                      # lo que queda por fuera de la central, a la altura de la mesa
+        (xo, yo), far = h["out"], v["halo_lejos"]
+        hx, hy = H.half(r["stone"], r["setting"])
+        mine = head & (np.hypot(every[:, 0] / (xo + 0.02), every[:, 1] / (yo + 0.02)) < 1) & (np.abs(every[:, 2] - (h["low"] + h["top"]) / 2) < (h["top"] - h["low"]) / 2 + 0.5 * h["stone"]["w"])
+        mine &= (np.hypot(every[:, 0] / (hx + far), every[:, 1] / (hy + far)) > 1) | (np.abs(out - n.index("rails")) == 0) & (every[:, 2] > h["low"] - 0.01)
+        out[mine] = np.where(every[mine, 2] > h["top"] + 0.01, n.index("beads@" + h["id"]), n.index("rails@" + h["id"]))
     return out
 
 
@@ -351,6 +434,11 @@ def spots(ring: dict) -> dict[str, tuple[float, float, float]]:
         side = min(v["aro_ancho"] / 2, 1.0)
         put = lambda deg, z, y=0.0: tuple(np.array([0.0, y, z]) @ G.turn(deg))  # noqa: E731
         for x in G.gaps(r, v):
+            if x["b"] == (G.halo(r, v) or {}).get("id"):
+                h = G.halo(r, v)
+                q = h["at"][min(range(len(h["at"])), key=lambda i: h["at"][i][1])]                   # la de delante
+                out.update({k: (q[0], q[1], h["top"]) for k in (pair("touch", x), *(f"{c}@{h['id']}" for c in ("between", "under", "rim")))})
+                continue
             out[pair("touch", x)] = put(x["angle"], v["aro_fuera"] + (0.1 if x["a"] == x["b"] else 1.2), -side)
     rows, mine = HD.lines(r), HD.ours(r) if r.get("extra") else []
     for k, items in rows.items():
@@ -386,13 +474,15 @@ def _head_spots(v: dict, st: dict) -> dict:
         return {**out, "culet": top, "rim": (0.0, -v["piedra"] / 2, v["alto"]), "between": top, "under": top}
     out["air"] = out["culet"]
     if st["type"] == "bezel":
-        return {**out, "wall": (0.0, -(v["piedra"] / 2 + v["pared"]), (v["base"] + v["borde"]) / 2)}
+        wide = v["largo"] if st.get("across") is False else v["piedra"]
+        return {**out, "wall": (0.0, -(wide / 2 + v["pared"]), (v["base"] + v["borde"]) / 2)}
+    claws = sorted(H.claws(v, st), key=lambda c: c[0] % 360)
+    k = min(range(len(claws)), key=lambda k: math.sin(math.radians(claws[k][0])) + 0.2 * math.cos(math.radians(claws[k][0])))
+    front, far, v = claws[k]
     pts, _r = _axes(v, None)
-    n = int(v["garras"])
-    front = min((2 * math.pi * k / n + math.radians(v["giro"]) for k in range(n)), key=lambda t: math.sin(t) + 0.2 * math.cos(t))
-    at = lambda x, z: (x * math.cos(front), x * math.sin(front), z)  # noqa: E731
+    at = lambda x, z, c=(front, far): tuple(float(q) for q in np.array([x, c[1], z]) @ _spin(c[0]))  # noqa: E731
     (x0, z0), (x1, z1) = pts[:2]
     out["prong"], out["seat"], out["cover"] = at((x0 + x1) / 2, (z0 + z1) / 2), at(x1, z1), at(*pts[-1])
-    side = front + math.pi / n
-    out["gap"] = (x0 * math.cos(side), x0 * math.sin(side), z0)
+    a, (turn, far, b) = np.array(at(x0, z0)), claws[(k + 1) % len(claws)]
+    out["gap"] = tuple(float(q) for q in (a + np.array(at(b["pie_x"], z0, (turn, far)))) / 2)
     return out

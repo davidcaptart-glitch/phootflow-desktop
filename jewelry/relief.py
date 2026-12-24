@@ -50,7 +50,7 @@ def hold(ring: dict, p: np.ndarray, cast: dict | None = None) -> np.ndarray:
     hand = {g["id"] for g in r.get("extra") or ()}
     for s in R.stones_at(r):
         q = (p - s["at"]) @ s["m"].T
-        most = s["stone"]["w"] / 2 + 0.35 if s["id"] in hand else H.reach(s["stone"], s["setting"]) + 0.35
+        most = s["stone"]["w"] / 2 + 0.35 if s["id"] in hand else H.reach(s["stone"], s["setting"], True) + 0.35
         near = np.clip(1 - (np.hypot(q[:, 0], q[:, 1]) - most) / SOFT, 0, 1)
         out = np.maximum(out, np.where(q[:, 2] > -1.5 * s["stone"]["w"] - 1.0, near, 0))
     return out
@@ -268,7 +268,7 @@ def over(ring: dict, r: Relief) -> list[str]:
     here = np.stack([moved[:, 0] * k, moved[:, 1], moved[:, 2] * k], axis=1)
     for s in R.stones_at(ring):
         q = (here - s["at"]) @ s["m"].T
-        if ((np.hypot(q[:, 0], q[:, 1]) < s["stone"]["w"] / 2) & (np.abs(q[:, 2]) < 2.0)).any():
+        if ((np.hypot(q[:, 0] / s["stone"]["l"], q[:, 1] / s["stone"]["w"]) < 0.5) & (np.abs(q[:, 2]) < 2.0)).any():
             out.append(s["id"])
     return out
 

@@ -59,8 +59,8 @@ def clean(r: dict) -> dict:
            "band": {"type": bt, **{k: H.number(band, k, START["band"][k], RANGES) for k in ("width", "thick")}}, "setting": {"type": kind}, "stone": None, "groups": []}
     if kind != "none":
         s = out["stone"] = ST.clean(stone)
-        if s["cut"] != "brilliant":
-            raise ValueError(f"El engaste para la talla {ST.CUTS[s['cut']]['name'].lower()} aún no está: de momento, brillante redondo")
+        if s["cut"] not in ("brilliant", "oval"):
+            raise ValueError(f"El engaste para la talla {ST.CUTS[s['cut']]['name'].lower()} aún no está: de momento, brillante redondo y oval")
         out["setting"] = H.clean(kind, setting, s)
         if H.reach(s, out["setting"]) > 0.8 * (SZ.diameter(out["size"]) / 2 + out["band"]["thick"]):
             raise ValueError("La piedra es demasiado grande para este aro")
@@ -147,11 +147,14 @@ def base(ring: dict, name: str = "", cast: dict | None = None, sink: float = SIN
     _measure(part["params"], r, cast or {"out": 0.0, "in": 0.0}, cast, sink)
     vals, how = D.values(part), cast["seat"] if cast else ""
     body, n = _band(part, r["band"]["type"], vals), H.Names(part["params"])
+    early = "across" in r["setting"] and r["setting"]["type"] == "bezel"      # el chatón oval ya trae su sitio: falta el del aro
+    if early and vals["alto"] - vals["filetin"] / 2 - vals["culata"] < vals["aro_fuera"] - 0.02:
+        H.seat(part, vals, n, "bezel", how, across=r["setting"]["across"])
     if r["stone"]:
-        D.add(part, "combine", op="union", target=body, tools=[H.head(part, vals, n, r["setting"], bool(cast))], name="Unir el engaste")
+        D.add(part, "combine", op="union", target=body, tools=[H.head(part, vals, n, r["setting"], bool(cast), seat=how)], name="Unir el engaste")
     G.heads(part, vals, r, cast, body)
-    if r["stone"]:
-        H.seat(part, vals, n, r["setting"]["type"], how)
+    if r["stone"] and not early:
+        H.seat(part, vals, n, r["setting"]["type"], how, across=r["setting"].get("across"))
     G.seats(part, vals, r, cast)
     _finger(part, r, vals)
     return part
@@ -174,7 +177,7 @@ def prong_gap(ring: dict, cast: dict | None = None, gid: str = "") -> float | No
     if not st or st["type"] != "prongs":
         return None
     v = H.Names({}, G.prefixes(r)[gid]).local(values(r, cast))
-    return 2 * v["pie_x"] * math.sin(math.pi / v["garras"]) - v["garra"] - 2 * v["pulido"]
+    return H.foot_gap(v, st) - 2 * v["pulido"]
 
 
 def resized(ring: dict, size: float | None = None, thick: float | None = None) -> dict:
@@ -190,9 +193,13 @@ def resized(ring: dict, size: float | None = None, thick: float | None = None) -
 def title(ring: dict) -> str:
     r = clean(ring)
     what = {"none": "Media alianza" if r["groups"] else "Alianza", "prongs": "Solitario", "bezel": "Solitario de chatón"}[r["setting"]["type"]]
-    if r["stone"] and r["groups"]:
-        sides = any(g["kind"] == "sides" for g in r["groups"])
-        what = "Tresillo" if sides and len(r["groups"]) == 1 else "Anillo de varias piedras"
+    kinds = [g["kind"] for g in r["groups"]]
+    if r["stone"] and [k for k in kinds if k != "halo"]:
+        what = "Tresillo" if kinds == ["sides"] else "Anillo de varias piedras"
+    if r["stone"] and r["stone"]["cut"] == "oval":
+        what += " oval" if what.startswith("Solitario") else ", oval"
+    if "halo" in kinds:
+        what += " con halo"
     return f"{what} · talla {SZ.label(r['size'], 'es')}"
 
 
@@ -212,7 +219,8 @@ def stone_at(ring: dict) -> dict | None:
 def stones_at(ring: dict) -> list[dict]:
     """Todas las gemas en su sitio, también las engastadas en FORMS: lo de `gems.placed` y "m", "at" (`puntos @ m + at` las pone)."""
     r = clean(ring)
-    out = [{**p, "m": (m := G.turn(p["angle"])), "at": np.array([0, 0, p["z"]]) @ m} for p in G.placed(r, values(r))]
+    v = values(r)
+    out = [{**p, "m": G.lay(m := G.turn(p["angle"]), p["setting"]), "at": np.array([0, 0, p["z"]]) @ m} for p in G.placed(r, v)] + G.halo_stones(r, v)
     for g in r.get("extra") or ():
         n, x = np.array(g["n"]), np.array(g["x"])
         out.append({"id": g["id"], "stone": g["stone"], "setting": {"type": g["hold"]}, "angle": math.degrees(math.atan2(g["o"][0], g["o"][2])), "z": math.hypot(g["o"][0], g["o"][2]),

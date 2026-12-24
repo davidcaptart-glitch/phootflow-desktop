@@ -22,7 +22,7 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_GTransform, BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
@@ -57,7 +57,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Shell, Topo
 from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape,
                              IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as Ancestors,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_GTrsf, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 
 from . import colors as CO
 from . import holes as HO
@@ -107,8 +107,8 @@ def volume(shape) -> float:
 
 
 def center(shape, vol: float) -> tuple:
-    """El centro de gravedad de un sólido cuyo volumen bueno es `vol`. El cálculo rápido vale si da ese mismo volumen y no hay superficies libres;
-    si no, el de Gauss–Kronrod, que en un cono entero tarda segundos."""
+    """El centro de gravedad de un sólido cuyo volumen bueno es `vol`. El cálculo rápido vale si da ese mismo volumen (con superficies
+    libres, a la millonésima: en las letras se va mucho más); si no, el de Gauss–Kronrod, que en un cono entero tarda segundos y en una pared oval, un minuto."""
     fs = subshapes(shape, FACE)
     free = any(BRepAdaptor_Surface(TopoDS.Face(f), False).GetType() not in SURF for f in fs)
     if len(fs) > RU.MANY and not free:
@@ -117,7 +117,7 @@ def center(shape, vol: float) -> tuple:
             return c
     g = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, g, 1e-6)
-    if free or abs(g.Mass() - vol) > 1e-7 * abs(vol):
+    if abs(g.Mass() - vol) > (1e-6 if free else 1e-7) * abs(vol):
         k = GProp_GProps()
         if BRepGProp.VolumePropertiesGK_s(shape, k, 1e-9, False, True, True, False) >= 0 and abs(k.Mass() - vol) <= 1e-6 * abs(vol):
             g = k
@@ -701,7 +701,7 @@ def _target(st: State, s: dict) -> str:
     if t in ("hole", "slot", "extrude", "revolve") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
-    elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange"):
+    elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange") and "loop" not in s:
         ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim", "gems") else s["edges"] if t != "shell" else s["open"])] or ids
     elif t in ("linear", "circular", "mirror") and s["of"] != "body":
         ids = [st.home[k] for k in s["of"] if k in st.home]
@@ -881,7 +881,20 @@ def op_revolve(st: State, s: dict) -> None:
         tool = _swept(s["id"], mk, made, st.kin, sk["from"], whole)
         if volume(tool.shape) < 0:                             # el contorno estaba al otro lado: sale del revés
             tool = _turned(tool)
+        if abs(s.get("wide", 1.0) - 1) > 1e-9:
+            tool = _wide(tool, o, [fr.y[k] * u[0] / m - fr.x[k] * u[1] / m for k in range(3)], s["wide"])
         st.body = _join(st, tool, s["op"] if r is regs[0] or s["op"] == "cut" else "add", s["id"])
+
+
+def _wide(b: Body, o, d, k: float) -> Body:
+    """El mismo cuerpo, `k` veces más ancho en la dirección `d`, desde `o`. Cada cara conserva su nombre."""
+    t = gp_GTrsf()
+    t.SetAffinity(gp_Ax2(o, gp_Dir(*d)), k)
+    mk = BRepBuilderAPI_GTransform(b.shape, t, True)
+    n = Body(mk.Shape())
+    for f, ns in b.faces():
+        n.tag(mk.ModifiedShape(f), ns)
+    return n
 
 
 def _turned(b: Body) -> Body:

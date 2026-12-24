@@ -245,6 +245,42 @@ class Window(Base):
         side.remove()
         self.assertEqual((v.ring["stone"], G.total(v.ring)), (None, 8))
 
+    def test_oval_and_halo_from_the_window(self):
+        """La central cambia de forma, se atraviesa y lleva un halo; cada paso se deshace."""
+        v = self.start()
+        side = v.design.gems_box
+        v.frame.go("stones")
+        v.stones.shapes.picked.emit("oval")
+        self.assertEqual((v.ring["stone"]["cut"], v.ring["setting"]["across"]), ("oval", False))
+        v.frame.go("design")
+        self.assertFalse(side.long.isHidden() or side.across.isHidden())
+        k = v.ring["stone"]["l"] / v.ring["stone"]["w"]
+        side.size.done.emit(5.0)
+        self.assertAlmostEqual(v.ring["stone"]["l"], 5.0 * k, 2)
+        side.long.done.emit(7.0)
+        side.across.click()
+        self.assertEqual((v.ring["stone"]["w"], v.ring["stone"]["l"], v.ring["setting"]["across"]), (5.0, 7.0, True))
+        side.add("halo")
+        n = G.total(v.ring)
+        self.assertGreater(n, 12)
+        self.assertTrue(side.across.isHidden() and side.b_copy.isHidden() and side.count.isHidden())
+        self.assertFalse([a for a in side.m_add.actions() if "Halo" in a.text() and a.isEnabled()])
+        side.size.done.emit(1.6)
+        self.assertLess(G.total(v.ring), n)
+        side.far.done.emit(1.0)
+        self.assertEqual(v.ring["groups"][0]["far"], 1.0)
+        v.frame.go("stones")
+        self.assertEqual([k for k, b in v.stones.shapes.by.items() if b.isEnabled()], ["brilliant"])
+        for page in ("check", "cost", "photos", "deliver", "design"):
+            v.frame.go(page)
+        v.pick_group("")
+        side.remove()                                          # con halo, la central no se quita
+        self.assertIsNotNone(v.ring["stone"])
+        v.undo()
+        v.undo()
+        v.undo()
+        self.assertEqual(v.ring["groups"], [])
+
     def test_size_from_any_step_keeps_the_gems(self):
         v = self.start()
         v.design.gems_box.add("row")
@@ -458,7 +494,7 @@ class Window(Base):
         v = self.start()
         v.frame.go("stones")
         p = v.stones
-        self.assertEqual([k for k, b in p.shapes.by.items() if b.isEnabled()], ["brilliant"])
+        self.assertEqual([k for k, b in p.shapes.by.items() if b.isEnabled()], ["brilliant", "oval"])
         self.assertEqual(len(p.gems.by), 14)
         p.gems.picked.emit("ruby")
         self.assertEqual(v.ring["stone"]["gem"], "ruby")

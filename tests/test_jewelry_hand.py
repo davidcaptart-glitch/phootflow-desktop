@@ -115,7 +115,18 @@ class Receta(unittest.TestCase):
             PJ.STORE.snapshot(cfg, d)
         rows = PJ.STORE.versions(cfg, d["id"])
         self.assertIn("Antes de FORMS", [r["label"] for r in rows])
-        self.assertLessEqual(len(rows), PJ.STORE.keep_versions + 1)
+        self.assertEqual(len(rows), PJ.STORE.keep_versions + 1)      # las últimas, y la que tiene nombre
+
+    def test_two_versions_at_the_same_instant(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as cfg:
+            d = PJ.new(ring=RING)
+            t = iter([1000.0, 1000.0, 1000.0, 1000.002])
+            with mock.patch("workspaces.project_store.time.time", lambda: next(t, 1000.003)):
+                PJ.STORE.snapshot(cfg, d, "Antes de FORMS")
+                PJ.STORE.snapshot(cfg, d)
+            self.assertEqual([r["label"] for r in PJ.STORE.versions(cfg, d["id"])], ["", "Antes de FORMS"])
 
 
 @unittest.skipUnless(P.HAS, P.WHY)
