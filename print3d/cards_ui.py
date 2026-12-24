@@ -176,6 +176,8 @@ class CardsPage(QWidget):
         d, old = self.values(), self.card["id"]
         if self.is_new:
             d.pop("id")
+        d.pop("touched", None)
+        d.pop("proposed", None)                                # ya lo ha mirado la persona
         try:
             got = self.lib().save(d)
         except OSError as e:
@@ -365,6 +367,8 @@ class CardsPage(QWidget):
         m = self.lib().clean(self.values())
         if self.box is not None:
             self.box.tell(m["x_mm"], m["y_mm"], m["z_mm"])
+        if key and self.card.get("proposed"):
+            self.card = {**self.card, "touched": True}         # ya la está corrigiendo la persona: la IA no la pisa
         group = next((g for g, _n, keys in K.GROUPS[self.what] if key in keys), "")
         if group:
             had, said = group in (self.card.get("said") or {}), dict(self.card.get("said") or {})
@@ -377,6 +381,8 @@ class CardsPage(QWidget):
     def _right(self) -> None:
         c, m = self.card, self.lib().clean(self.values())
         VK.clear_layout(self.side)
+        if c.get("proposed"):
+            self.side.addWidget(U.Notice("warn", "Propuesto por la IA, sin guardar", "Compruébalo antes de guardar: " + ", ".join(e.accessibleName() for k, e in self.edits.items() if k in c["proposed"]) + "."))
         lack = K.missing(m)
         self.side.addWidget(U.Notice("warn", f"Falta{'n' if len(lack) > 1 else ''} {len(lack)} dato{'s' if len(lack) > 1 else ''}", ", ".join(lack) + ". Puedes seguir sin ellos: lo que dependa de eso se avisa.") if lack else
                             U.Notice("ok", "Lista para preparar" if self.what == "printer" else "Lista para calcular", "Tiene todo lo necesario."))

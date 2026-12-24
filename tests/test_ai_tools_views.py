@@ -21,6 +21,7 @@ from actions import edits as AED  # noqa: E402
 from actions import events as AEV  # noqa: E402
 from actions import flow as AFL  # noqa: E402
 from actions import graphics as AGR  # noqa: E402
+from actions import print3d as AP3  # noqa: E402
 from actions import registry as R  # noqa: E402
 from actions import studio as AST  # noqa: E402
 from actions import vector as AVE  # noqa: E402
@@ -39,7 +40,7 @@ def _approve(test, eng, task, tool):
 def calls() -> set:
     """Las de trabajar con parámetros: diseñar (Graphics), revelar (Studio), retocar (Edits), componer (Flow) y dibujar
     (Vector, D-381)."""
-    return {a.id for a in AGR.DESIGN + AST.DEVELOP + AED.CALLS + AFL.AI_ACTIONS + AVE.AI_ACTIONS}
+    return {a.id for a in AGR.DESIGN + AST.DEVELOP + AED.CALLS + AFL.AI_ACTIONS + AVE.AI_ACTIONS + AP3.AI_ACTIONS}
 
 
 class Batch(unittest.TestCase):

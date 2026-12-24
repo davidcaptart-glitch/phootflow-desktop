@@ -25,6 +25,7 @@ import ui as UI
 import workspaces.view_kit as VK
 from textos import claro
 
+from . import assist as AS
 from . import cards as K
 from . import cards_ui as CU
 from . import check as C
@@ -121,6 +122,7 @@ class Print3DView(QWidget):
         fr.pageChanged.connect(self._page_changed)
         fr.go("panel")
         self.refresh()
+        AS.attach(self)
         QTimer.singleShot(0, self._open_last)
 
     # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)

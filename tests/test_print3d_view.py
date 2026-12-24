@@ -12,7 +12,7 @@ aislar.activate(temp=True)
 import tests._qt_env  # noqa: E402,F401
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 from print3d import cards_ui as CU  # noqa: E402
 from print3d import job as J  # noqa: E402
@@ -478,6 +478,73 @@ class Height(Case):
         o = next(o for o in self.v.doc["trays"][0] if o.get("z"))
         self.assertAlmostEqual(o["z"], 3, delta=0.05)
         self.assertEqual(self.v.found_of(0), {"clash": [], "close": [], "stuck": []})
+
+
+class Assist(Case):
+    """Lo que puede hacer la IA (D-381), por su motor de siempre: proponer sin guardar, con quién lo dijo, y usar con tu clic."""
+
+    def setUp(self):
+        super().setUp()
+        from ai_system import tools as T
+        self.eng = T.ToolEngine()
+        self.task = self.eng.task("hybrid", origin="agent")
+
+    def ai(self, tool, ok=True, **params):
+        import approval as AP
+        r = self.eng.call(self.task, "print3d." + tool, params)
+        if r.approval_id:
+            self.eng.answer(AP.response(AP.from_dict(r.approval), "approve"))
+            r = self.eng.call(self.task, "print3d." + tool, params, approval_id=r.approval_id)
+        self.assertEqual(r.ok, ok, r.message)
+        return r.value if ok else r.message
+
+    def test_a_printer_is_proposed_not_saved(self):
+        self.v.new_project("Uno")
+        got = self.ai("printer.propose", name="La nueva", kind="filament", x_mm=220, y_mm=220, z_mm=250, who="maker", source="https://ejemplo.test/ficha")
+        self.assertFalse(got["saved"])
+        self.assertIn("la altura de capa", got["missing"])                # no se la inventa
+        self.assertEqual(self.v.printers.all(), [])
+        pg = self.v.cards
+        self.assertEqual((self.v.frame.current(), pg.edits["x_mm"].text(), pg.edits["layer_mm"].text()), ("cards", "220", ""))
+        self.assertTrue(any("Propuesto por la IA" in w.text() for w in pg.findChildren(QLabel)))
+        self.ai("printer.propose", kind="filament", layer_mm=0.2, who="me")              # completa la misma propuesta
+        self.assertTrue(pg.save())
+        m = self.v.printers.all()[0]
+        self.assertEqual((m["x_mm"], m["layer_mm"], m["said"], m["source"]), (220, 0.2, {"size": "maker", "layer": "me"}, "https://ejemplo.test/ficha"))
+        self.assertNotIn("proposed", m)
+        self.assertEqual(self.ai("printer.list")["printers"][0]["name"], "La nueva")
+        self.assertEqual(self.ai("printer.read", card=m["id"])["said_by"], {"Medidas": "El fabricante", "Altura de capa": "Tú"})
+
+    def test_without_a_source_nothing_is_written(self):
+        self.assertIn("https://", self.ai("printer.propose", ok=False, kind="resin", x_mm=100, who="maker"))
+        self.ai("printer.propose", ok=False, kind="resin", x_mm=1, who="me")             # fuera de lo posible
+        self.ai("printer.propose", ok=False, kind="resin", x_mm=100)                     # sin decir quién
+        self.assertEqual(self.v.cards.drafts, {})
+
+    def test_what_the_person_is_typing_is_not_touched(self):
+        self.machine()
+        pg, m = self.v.cards, self.v.printer()
+        self.v.edit_card("printer", m)
+        pg.edits["watts"].setText("60")
+        pg._typed("watts")
+        self.assertIn("sin guardar", self.ai("printer.propose", ok=False, card=m["id"], watts=90, who="me"))
+        self.assertEqual(pg.edits["watts"].text(), "60")
+
+    def test_using_a_printer_can_be_undone(self):
+        self.machine()
+        was, other = self.v.printer()["id"], self.v.printers.save({**HILO, "name": "Otra"})
+        self.ai("printer.use", card=other["id"])
+        self.assertEqual(self.v.printer()["id"], other["id"])
+        self.assertTrue(all(ok for _e, ok in self.eng.undo(self.task)))
+        self.assertEqual(self.v.printer()["id"], was)
+        self.ai("printer.use", ok=False, card="noexiste")
+
+    def test_nothing_that_prints_or_writes_is_open(self):
+        from actions import registry as R
+        for a in R.actions("ws:print3d"):
+            if a.ai:
+                self.assertIn(a.effect, ("none", "view", "document"), a.id)
+                self.assertFalse(a.external, a.id)
 
 
 class Cards(Case):

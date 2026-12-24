@@ -202,7 +202,7 @@ def load_builtin() -> None:
     global _loaded
     if _loaded:
         return
-    from actions import ai, edits, events, fashion, flow, forms, graphics, library, references, render, sculpt, settings, shell, shell_links, studio, vector  # noqa: F401,E501
+    from actions import ai, edits, events, fashion, flow, forms, graphics, library, print3d, references, render, sculpt, settings, shell, shell_links, studio, vector  # noqa: F401,E501
     _loaded = True
 
 
