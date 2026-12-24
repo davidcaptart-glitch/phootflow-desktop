@@ -225,6 +225,26 @@ class TestVentana(Base):
         self.assertEqual(len(w.model.doc["parts"]), n)
         w._open_path = lambda *_a: ""
 
+    def test_abierto_con_detalle_pregunta_antes_de_cerrarlo(self):
+        from tests import test_sculpt_bring as TB
+        w, asked, used = self.w, [], []
+        path = os.path.join(self.tmp.name, "abierto.stl")
+        p, t = TB.fine(*TB.cube(20), times=7)
+        TB.stl(path, p, t[6:])
+        n = len(w.model.doc["parts"])
+        for k in ("_ask_model", "_ask_shut", "_add_model"):
+            self.addCleanup(w.__dict__.pop, k, None)
+        w._ask_model = lambda info: ("mm", "Z")
+        w._add_model = lambda info, units, up, detail: used.append(detail)
+        w._ask_shut = lambda opened: asked.append(opened)              # «Cancelar»
+        w.add_model(path)
+        self.wait()
+        self.assertEqual((asked, used, len(w.model.doc["parts"])), ([[len(t) - 6]], [], n))
+        w._ask_shut = lambda opened: 250_000
+        w.add_model(path)
+        self.wait()
+        self.assertEqual(used, [250_000])
+
     def test_traer_un_modelo(self):
         from tests import test_sculpt_bring as TB
         w, asked = self.w, []

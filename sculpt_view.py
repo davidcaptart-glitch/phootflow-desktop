@@ -368,6 +368,10 @@ class SculptView(QWidget):
         """(unidades, eje de arriba) de un archivo que no lo dice; None = no traerlo."""
         return self.ui.ask_model(info)
 
+    def _ask_shut(self, opened: list[int]) -> int | None:
+        """Con cuánto detalle se cierra lo que viene abierto; None = no traerlo."""
+        return self.ui.ask_shut(opened, BR.choices(opened, sum(len(m["tri"]) for m in self.model._mesh.values())))
+
     def add_model(self, path: str, fresh: bool = False) -> bool:
         """Los objetos de un modelo, como partes de la figura abierta (o de una nueva). El archivo no cambia."""
         def read(info, err):
@@ -377,19 +381,20 @@ class SculptView(QWidget):
                     self._warn(f"{os.path.basename(path)}: {err}")
                 return
             how = self._ask_model(info) if info["ask"] else (None, info["up"])
-            if how:
+            detail = BR.SHUT if not (how and info["open"]) else self._ask_shut(info["open"])
+            if how and detail:
                 if fresh and self.model.doc["parts"]:
                     self._flush()
                     self.save_now(wait=True)
                     self.new_doc()
-                self._add_model(info, *how)
+                self._add_model(info, *how, detail)
         return self.work(lambda: BR.read(path), read, "Leyendo el modelo…")
 
-    def _add_model(self, info: dict, units: str | None, up: str) -> bool:
+    def _add_model(self, info: dict, units: str | None, up: str, detail: int = BR.SHUT) -> bool:
         model, first, notes = self.model, not self.model.doc["parts"], []
 
         def go():
-            d = BR.objects(info, units, up)
+            d = BR.objects(info, units, up, detail)
             notes.extend(n for n in d["notes"] if n)
             if sum(len(L["mesh"]["tri"]) for L in d["layers"]) + sum(len(m["tri"]) for m in model._mesh.values()) > MOST:
                 raise ValueError(tr("Son demasiados triángulos para trabajar bien. Como mucho, en toda la figura:") + f" {MOST:,}".replace(",", "."))

@@ -129,6 +129,35 @@ class TestTraer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lámina"):
             BR.objects(BR.read(self.at("c.obj")), "mm")
 
+    def test_abierto_con_mucho_detalle_se_elige_con_cuanto_se_cierra(self):
+        from unittest import mock
+        p, t = fine(*cube(20), times=7)
+        stl(self.at("a.stl"), p, t[6:])
+        info = BR.read(self.at("a.stl"))
+        self.assertEqual(info["open"], [len(t) - 6])
+        stl(self.at("b.stl"), p, t)
+        self.assertEqual(BR.read(self.at("b.stl"))["open"], [])                 # cerrado: se queda como está, sin preguntar
+        got = []
+
+        def fake(m, target, wound=True):
+            got.append(target)
+            q, s = fine(*cube(20), times=2)
+            return {"pos": q, "rest": q, "tri": s, "side": np.zeros(len(s), np.uint8), "mask": np.zeros(len(q))}, 0.0
+        with mock.patch.object(BR.RM, "remesh", fake):
+            d = BR.objects(info, "mm")
+            BR.objects(info, "mm", detail=250_000)
+        self.assertEqual(got, [60_000, len(t) - 6])                             # nunca más de los que traía
+        self.assertIn("de 196.602 a 192", d["notes"][0])
+
+    def test_cuanto_detalle_cabe(self):
+        got = BR.choices([1_000_000], free=16e9)
+        self.assertEqual([(o["tris"], o["fits"]) for o in got], [(60_000, True), (250_000, True), (500_000, True), (1_000_000, True)])
+        self.assertEqual([o["fits"] for o in BR.choices([1_000_000], free=4e9)], [True, True, False, False])
+        self.assertEqual([o["fits"] for o in BR.choices([1_000_000], free=0)], [True, False, False, False])     # el de siempre, siempre
+        self.assertEqual([o["tris"] for o in BR.choices([100_000, 80_000], free=16e9)], [120_000, 180_000])
+        self.assertEqual([o["tris"] for o in BR.choices([1_000_000], others=1_600_000, free=16e9)], [60_000, 250_000])
+        self.assertGreater(BR.free_ram(), 0)
+
     def test_su_pintura(self):
         p, t = cube(20)
         four = png([[255, 0, 0], [0, 255, 0]], [[0, 0, 255], [255, 255, 0]])

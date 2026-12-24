@@ -468,6 +468,46 @@ class Ui(QObject):
         lay.addLayout(row)
         return (units.currentData(), "Z" if up.isChecked() else "Y") if d.exec() else None
 
+    def ask_shut(self, opened: list[int], options: list[dict]) -> int | None:
+        """El modelo viene abierto y al cerrarlo se rehace: antes se dice cuánto detalle pierde y se elige."""
+        def dots(n):
+            return f"{n:,}".replace(",", ".")
+        had = sum(opened)
+        d = QDialog(self.v)
+        d.setWindowTitle("SCULPT")
+        d.setMinimumWidth(440)
+        lay = QVBoxLayout(d)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+        lay.addWidget(label("Este modelo tiene la superficie abierta", "fmTitle", False))
+        lay.addWidget(label("Para esculpirlo hay que cerrarlo, y se rehace con triángulos nuevos. Tu archivo no cambia."))
+        pick = QComboBox()
+        pick.setAccessibleName(tr("Detalle al cerrarlo"))
+        for o in options:
+            if o["fits"]:
+                n = o["detail"]
+                long = "menos de un minuto" if n <= 60_000 else "un par de minutos" if n <= 250_000 else "varios minutos"
+                pick.addItem(f"{dots(o['tris'])} {tr('triángulos')} · {tr(long)}", (n, o["tris"]))
+        lay.addWidget(pick)
+        said = label("")
+        lay.addWidget(said)
+
+        def tell():
+            has = pick.currentData()[1]
+            said.setText(f"{tr('De')} {dots(had)} {tr('a')} {dots(has)}: " + tr("se pierde detalle" if has < 0.98 * had else "se conserva casi todo el detalle"))
+        pick.currentIndexChanged.connect(tell)
+        tell()
+        if not all(o["fits"] for o in options):
+            lay.addWidget(label("Con más detalle no cabe en la memoria libre de este equipo. Cierra otros programas y vuelve a traerlo."))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(button("Cancelar", d.reject))
+        ok = button("Cerrarlo y traer", d.accept, "", True)
+        ok.setDefault(True)
+        row.addWidget(ok)
+        lay.addLayout(row)
+        return pick.currentData()[0] if d.exec() else None
+
     def set_tab(self, k: str) -> None:
         self.tab = k
         for n, b in self.tabs.items():

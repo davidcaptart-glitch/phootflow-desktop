@@ -1,6 +1,7 @@
 """Traer un modelo 3D para esculpirlo: STL, OBJ, GLB, 3MF o PLY (sin Qt).
 
     info = read(ruta)                              # qué trae, cuánto mide y si hay que preguntar las unidades
+    choices(info["open"])                          # viene abierto y con mucho detalle: con cuántos triángulos se puede cerrar
     d = objects(info, units="mm", up="Z")          # {"layers": [{"name", "mesh", "color", "tex"}], "notes": […]}
     model.add_models(d)                            # una parte por objeto (`doc.Model`)
 
@@ -27,6 +28,8 @@ EXTS = (".stl", ".obj", ".glb", ".3mf", ".ply")
 Z_UP = (".stl", ".3mf")                     # de impresión 3D: lo de arriba suele ser Z (en 3MF, por norma)
 MOST = 2_000_000                            # triángulos
 MANY = 60                                   # más objetos que estos llegan unidos en una parte
+SHUT = 60_000                               # con cuántos triángulos se cierra cada trozo abierto, si no se pide más
+MORE = (SHUT, 250_000, 500_000, 1_000_000)
 LOOSE = 20                                  # más trozos abiertos que estos se cierran todos a la vez
 SIDE = 4096                                 # px de la textura
 PAD = 4
@@ -56,7 +59,47 @@ def read(path: str) -> dict:
     if m["textures"] and ext == ".3mf":
         notes.append("La textura del 3MF no se trae")
     return {"name": os.path.splitext(os.path.basename(path))[0], "ext": ext, "scene": sc, "size": size.tolist(), "tris": m["tris"], "ask": ask,
-            "suggest": MI.suggest_units(float(size.max())) if ask else None, "up": "Z" if ext in Z_UP else "Y", "notes": notes}
+            "suggest": MI.suggest_units(float(size.max())) if ask else None, "up": "Z" if ext in Z_UP else "Y", "notes": notes,
+            "open": _open(sc) if (m["tris"] or 0) > SHUT else []}
+
+
+def _open(sc: dict) -> list[int]:
+    """Los triángulos de cada trozo abierto que perdería detalle al cerrarse; [] si no hay ninguno."""
+    out = []
+    for _name, prims in _listed(sc, np.eye(4), "", []):
+        pos, tri, _uvc, _mat = _raw(prims)
+        if len(tri) > SHUT:
+            p, t, _keep = _sealed(pos, tri)
+            if len(t) and not M.closed(t):
+                out += [len(q["tri"]) for q in _split({"pos": p, "rest": p, "tri": t, "mask": np.zeros(len(p))})[1] if len(q["tri"]) > SHUT]
+    return out
+
+
+def choices(opened: list[int], others: int = 0, free: float | None = None) -> list[dict]:
+    """Con cuánto detalle se puede cerrar: [{"detail", "tris", "fits"}], de menos a más. `others`: los triángulos que ya hay. `fits`:
+    cabe en la memoria libre (medido: unos 8 KB por triángulo, 4,5 GB como mucho)."""
+    free, out = free_ram() if free is None else free, []
+    for k in MORE:
+        k = min(k, max(opened, default=0))
+        n = sum(min(x, k) for x in opened)
+        if out and n <= out[-1]["tris"] or n + others > MOST and out:
+            break
+        out.append({"detail": k, "tris": n, "fits": k <= SHUT or min(400e6 + 8000 * k, 4.5e9) < 0.7 * free})
+    return out
+
+
+def free_ram() -> float:
+    """La memoria libre, en bytes; 0 si no se sabe."""
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in ("all", "free", "pt", "pf", "vt", "vf", "x")]
+    s = Status()
+    s.size = ctypes.sizeof(s)
+    try:
+        return float(s.free) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else 0.0
+    except (AttributeError, OSError):
+        return 0.0
 
 
 def _ply_colours(path: str) -> bool:
@@ -65,15 +108,9 @@ def _ply_colours(path: str) -> bool:
     return any(line.split()[-1:] in ([b"red"], [b"diffuse_red"]) for line in head.splitlines() if line.startswith(b"property"))
 
 
-def objects(info: dict, units: str | None = None, up: str | None = None) -> dict:
-    """Los objetos del archivo, en mm, centrados y cada uno con su malla cerrada."""
-    from render3d import model_import as MI
+def _listed(sc: dict, base: np.ndarray, title: str, notes: list[str]) -> list[tuple]:
+    """[(nombre, [(malla, matriz)])] de lo que se ve; si son muchísimos, uno solo."""
     from render3d import scene as SC
-    if info["ask"] and units not in MI.UNITS:
-        raise ValueError("Este archivo no dice sus unidades: hay que elegirlas")
-    k = MI.UNITS[units] if info["ask"] else 1.0
-    base = np.diag([k, k, k, 1.0]) @ (MI.UP_Z if (up or info["up"]) == "Z" else np.eye(4))
-    sc, notes = info["scene"], list(info["notes"])
     world, got = SC.world_matrices(sc), []
     for n in SC.visible_nodes(sc):
         me = sc["meshes"].get(n["mesh"])
@@ -83,12 +120,24 @@ def objects(info: dict, units: str | None = None, up: str | None = None) -> dict
     got = [g for g in got if g[1]]
     if len(got) > MANY:
         notes.append(f"Trae {len(got)} objetos: llegan unidos en una parte")
-        got = [(info["name"], [x for _n, ps in got for x in ps])]
+        got = [(title, [x for _n, ps in got for x in ps])]
+    return got
+
+
+def objects(info: dict, units: str | None = None, up: str | None = None, detail: int = SHUT) -> dict:
+    """Los objetos del archivo, en mm, centrados y cada uno con su malla cerrada. `detail`: lo más que tiene cada trozo que se cierra."""
+    from render3d import model_import as MI
+    if info["ask"] and units not in MI.UNITS:
+        raise ValueError("Este archivo no dice sus unidades: hay que elegirlas")
+    k = MI.UNITS[units] if info["ask"] else 1.0
+    base = np.diag([k, k, k, 1.0]) @ (MI.UP_Z if (up or info["up"]) == "Z" else np.eye(4))
+    sc, notes = info["scene"], list(info["notes"])
+    got = _listed(sc, base, info["name"], notes)
     out = []
     for i, (name, prims) in enumerate(got):
         name = name if len(got) > 1 and name else info["name"]
         tick(i / len(got), name)
-        L = _object(sc, name, prims, notes)
+        L = _object(sc, name, prims, notes, detail)
         if L:
             out.append(L)
     if not out:
@@ -104,7 +153,8 @@ def objects(info: dict, units: str | None = None, up: str | None = None) -> dict
 
 
 # ------------------------------------------------------------------ la malla
-def _object(sc: dict, name: str, prims: list, notes: list[str]) -> dict | None:
+def _raw(prims: list) -> tuple:
+    """(puntos, triángulos, uv de cada esquina, material de cada uno) de todas las mallas del objeto, juntas."""
     pos, tri, uvc, mat, n = [], [], [], [], 0
     for p, w in prims:
         t = p["tri"][:, ::-1] if np.linalg.det(w[:3, :3]) < 0 else p["tri"]
@@ -113,21 +163,31 @@ def _object(sc: dict, name: str, prims: list, notes: list[str]) -> dict | None:
         uvc.append(p["uv"][t] if p.get("uv") is not None and len(p["uv"]) == len(p["pos"]) else np.zeros((len(t), 3, 2)))
         mat += [p["mat"]] * len(t)
         n += len(p["pos"])
-    pos, tri, uvc = np.vstack(pos), np.vstack(tri), np.vstack(uvc).astype(float)
-    kinds = list(dict.fromkeys(mat))
-    of = np.array([kinds.index(m) for m in mat])
-    color, tex, uvc = _paint([sc["materials"].get(m) for m in kinds], of, uvc, sc["textures"], notes, name)
+    return np.vstack(pos), np.vstack(tri), np.vstack(uvc).astype(float), mat
+
+
+def _sealed(pos, tri) -> tuple:
+    """(puntos, triángulos, cuáles de los de antes), con lo que se toca unido."""
     size = float(np.ptp(pos, axis=0).max())
-    if not size > 0:
-        return None
     for tol in (0.0, 1e-6 * size, 1e-5 * size):            # primero, solo lo que está exactamente en el mismo sitio
         p, t, keep = _weld(pos, tri, tol)
         if len(t) and M.closed(t):
             break
+    return p, t, keep
+
+
+def _object(sc: dict, name: str, prims: list, notes: list[str], detail: int = SHUT) -> dict | None:
+    pos, tri, uvc, mat = _raw(prims)
+    kinds = list(dict.fromkeys(mat))
+    of = np.array([kinds.index(m) for m in mat])
+    color, tex, uvc = _paint([sc["materials"].get(m) for m in kinds], of, uvc, sc["textures"], notes, name)
+    if not float(np.ptp(pos, axis=0).max()) > 0:
+        return None
+    p, t, keep = _sealed(pos, tri)
     if not len(t):
         return None
     m = {"pos": p, "rest": p, "tri": t, "side": np.zeros(len(t), np.uint8), "mask": np.zeros(len(p)), **({} if uvc is None else {"uvc": uvc[keep]})}
-    m = _outwards(m) if M.closed(t) else _shut(m, name, notes)
+    m = _outwards(m) if M.closed(t) else _shut(m, name, notes, detail)
     return m and {"name": name, "mesh": m, "color": color, "tex": tex}
 
 
@@ -180,8 +240,8 @@ def _join(ms: list[dict]) -> dict:
     return {**{k: np.concatenate([m[k] for m in ms]) for k in ms[0] if k != "tri"}, "tri": np.vstack([m["tri"] + a for m, a in zip(ms, at)])}
 
 
-def _shut(m: dict, name: str, notes: list[str]) -> dict | None:
-    """Una malla con agujeros, cerrada: lo que ya lo estaba se queda igual y lo abierto se remalla."""
+def _split(m: dict) -> tuple[list[dict], list[dict]]:
+    """(los trozos cerrados, los abiertos) de una malla."""
     n, lab = M.components(m["tri"], len(m["pos"]))
     of = lab[m["tri"][:, 0]]
     order = np.argsort(of, kind="stable")
@@ -190,10 +250,16 @@ def _shut(m: dict, name: str, notes: list[str]) -> dict | None:
     bad = [q for q in pieces if not M.closed(q["tri"])]
     if len(bad) > LOOSE:
         good, bad = [], [m]
-    size, lost, off = float(np.ptp(m["pos"], axis=0).max()), 0, 0.0
+    return good, bad
+
+
+def _shut(m: dict, name: str, notes: list[str], detail: int = SHUT) -> dict | None:
+    """Una malla con agujeros, cerrada: lo que ya lo estaba se queda igual y lo abierto se remalla."""
+    good, bad = _split(m)
+    size, lost, off, had, has = float(np.ptp(m["pos"], axis=0).max()), 0, 0.0, 0, 0
     for q in bad:
         big = float(np.ptp(q["pos"], axis=0).max())
-        want = int(np.clip(len(q["tri"]), 3_000 if big > 0.2 * size else 600, 60_000))
+        want = int(np.clip(len(q["tri"]), 3_000 if big > 0.2 * size else 600, max(SHUT, detail)))
         try:
             r, d = RM.remesh(q, want, wound=False)
             if not M.closed(r["tri"]):
@@ -205,10 +271,13 @@ def _shut(m: dict, name: str, notes: list[str]) -> dict | None:
             continue
         good.append({k: r[k] for k in m if k in r})
         off = max(off, d)
+        had, has = had + len(q["tri"]), has + len(r["tri"])
     if not good:
         notes.append(f"«{name}» es una lámina abierta, sin grosor: no se puede esculpir")
         return None
     text = f"«{name}» venía abierta: se ha cerrado con triángulos nuevos" if len(bad) > lost else ""
+    if has < 0.98 * had:
+        text += ", de " + f"{had:,} a {has:,}".replace(",", ".")
     if lost:
         text += (", y " if text else f"De «{name}», ") + (f"{lost} láminas sin grosor se han quedado fuera" if lost > 1 else "una lámina sin grosor se ha quedado fuera")
     if off > 0.03 * size:
