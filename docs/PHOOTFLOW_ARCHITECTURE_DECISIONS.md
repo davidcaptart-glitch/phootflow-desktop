@@ -351,6 +351,8 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-342 | LIBRARY: aprobada la lámina `LibraryNube` (dónde está cada archivo, liberar espacio con la Papelera y nunca originales, conflicto con «Quedarme con las dos» de entrada). | Aprobado por David (24/12/2026) |
 | D-343 | EVENTS, entrega privada al cliente: un «no publicar» avisa antes de subir y decide el usuario (quitarlas o entregarlas igual). Menores sin firma y fotos retiradas a petición se bloquean siempre. | Aprobado por David (24/12/2026) |
 | D-344 | SIGNAGE: no se puede aprobar una propuesta sin ningún diseño. | Aprobado por David (24/12/2026) |
+| D-345 | SPORTS: el reconocimiento y la agrupación por caras **ya no esperan a la revisión legal** («lo de las caras que esperan al abogado, saltatelo, adelante»). Cambia D-324 en ese punto. Sigue lo demás: apagado de fábrica, permiso por persona, firma del tutor en menores, todo en el PC y cifrado, borrado al retirar el permiso. El selfie de invitados (D-218, D-221) no entra aquí. | Decidida por David (24/12/2026) |
+| D-346 | **Adelante** con las apps de escaneo, de conexión con la cámara y la web para que los invitados de una boda se descarguen sus fotos («adelante, hazlas»). Se programan en local; desplegar, cuentas y tiendas, cuando lo diga David. El selfie, fuera de la primera versión. | Decidida por David (24/12/2026); lo del selfie, del coordinador |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
