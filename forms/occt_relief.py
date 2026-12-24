@@ -14,8 +14,11 @@ import functools
 import math
 
 from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeVertex,
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing)
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFill import BRepFill
 from OCP.BRepLib import BRepLib
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -25,7 +28,9 @@ from OCP.Geom import (Geom_ConicalSurface, Geom_CylindricalSurface, Geom_OffsetS
 from OCP.Geom2d import Geom2d_BezierCurve
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.GeomAbs import GeomAbs_SurfaceType as ST
-from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.gp import gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.BRepTools import BRepTools
 from OCP.TopAbs import TopAbs_ShapeEnum, TopAbs_State
 from OCP.TopoDS import TopoDS
 
@@ -116,7 +121,7 @@ class Ground:
             k = _dot(d, self.n)
             r = tuple(a - k * b for a, b in zip(d, self.n))
             if _dot(r, r) > 0.02 * _dot(d, d):
-                if d is not want and _dot(d, (0, 0, 1)) < -1e-9:
+                if d is not want and next((c for c in reversed(r) if abs(c) > 1e-6), 1) < 0:      # siempre igual, mire hacia donde mire el eje
                     r = tuple(-c for c in r)
                 return _unit(r)
         raise ValueError("Ahí la cara no tiene una dirección clara")
@@ -336,3 +341,174 @@ def tool(g: Ground, region: dict, low: float, high: float, fid: str, k: int):
     for f, name in ((caps[0], "low"), (caps[1], "high"), *((w, "side") for w in walls)):
         b.tag(sew.ModifiedSubShape(f), [f"{fid}/{name}/{k}"])
     return b
+
+
+# ------------------------------------------------------------------ la operación
+def _flat(loop, n: int = 6) -> list:
+    return [bez(s, i / k) for s in loop for k in (1 if len(s) == 2 else n,) for i in range(k)]
+
+
+def _rounds(face) -> tuple[list, list[list]]:
+    """El borde de fuera y el de cada agujero, en puntos."""
+    face = TopoDS.Face(face)
+    outer = BRepTools.OuterWire_s(face)
+    rim, holes = [], []
+    for w in O.subshapes(face, TopAbs_ShapeEnum.TopAbs_WIRE):
+        ps = []
+        for e in O.subshapes(w, O.EDGE):
+            if BRep_Tool.Degenerated_s(TopoDS.Edge(e)):
+                continue
+            c = BRepAdaptor_Curve(TopoDS.Edge(e))
+            a, z = c.FirstParameter(), c.LastParameter()
+            n = 1 if c.GetType().name == "GeomAbs_Line" else 24
+            ps += [O._xyz(c.Value(a + (z - a) * i / n)) for i in range(n + 1)]
+        if w.IsSame(outer):
+            rim = ps
+        else:
+            holes.append(ps)
+    return rim, holes
+
+
+def _span(g: Ground, rim) -> tuple[list[float], list[float]]:
+    """La cara en mm del dibujo, desde el punto de apoyo: ([x mínima, y mínima], [x máxima, y máxima]). En lo curvo, desenrollada si se puede."""
+    if g.type in (ST.GeomAbs_Cylinder, ST.GeomAbs_Cone):
+        ps = []
+        for p in rim:
+            u, v = GeomAPI_ProjectPointOnSurf(gp_Pnt(*p), g.surf).LowerDistanceParameters()
+            r = g.R + (v if g.type == ST.GeomAbs_Cone else 0) * math.sin(getattr(g, "half", 0.0))
+            ps.append(((u - g.u) * r, v - g.v))
+        whole = 2 * math.pi * min(abs(g.R + (v if g.type == ST.GeomAbs_Cone else 0) * math.sin(getattr(g, "half", 0.0))) for v in (g.v,))
+        _, du, dv = g.d1(g.surf, g.u, g.v)
+        a, b = _unit(du), _unit(dv)
+        out = [(x * _dot(a, g.x) + y * _dot(b, g.x), x * _dot(a, g.y) + y * _dot(b, g.y)) for x, y in ps]
+        us = [p[0] for p in ps]
+        if max(us) - min(us) > 0.955 * whole:                  # da la vuelta entera: el borde no dice dónde acaba
+            vs = [p[1] for p in ps]
+            c = [(x, y) for x in (-whole / 2, whole / 2) for y in (min(vs), max(vs))]
+            out = [(x * _dot(a, g.x) + y * _dot(b, g.x), x * _dot(a, g.y) + y * _dot(b, g.y)) for x, y in c]
+    else:
+        out = [tuple(_dot([a - b for a, b in zip(p, g.o)], d) for d in (g.x, g.y)) for p in rim]
+    if not out:
+        return [-1e4, -1e4], [1e4, 1e4]
+    return [min(p[k] for p in out) for k in (0, 1)], [max(p[k] for p in out) for k in (0, 1)]
+
+
+def _inside(p, loop) -> bool:
+    on = False
+    for a, b in zip(loop, loop[1:] + loop[:1]):
+        if (a[1] > p[1]) != (b[1] > p[1]) and p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]:
+            on = not on
+    return on
+
+
+def seat(st, s: dict):
+    """(apoyo ya en su sitio, la cara): la cara tocada o, si ahora está en trozos, el que queda más cerca."""
+    b = st.body
+    if b is None:
+        raise ValueError("No hay pieza donde ponerlo")
+    faces = [TopoDS.Face(b.map.FindKey(i + 1)) for i in O.find_faces(b, st.kin, s["face"])]
+    v = BRepBuilderAPI_MakeVertex(gp_Pnt(*s["at"])).Vertex()
+    face = faces[0] if len(faces) == 1 else min(faces, key=lambda f: BRepExtrema_DistShapeShape(v, f).Value())
+    g = Ground(face, s["at"], None, 0.0, s["way"])
+    if s["center"]:
+        lo, hi = _span(g, _rounds(face)[0])
+        mid = [(a + b) / 2 for a, b in zip(lo, hi)]
+        if g.type in FLAT or g.type == ST.GeomAbs_Plane:
+            w = Ground(face, s["at"], None, 0.0, "wrap")
+            g = Ground(face, O._xyz(w.surf.Value(*w.uv(mid, 0.0, w.surf))), None, 0.0, s["way"])
+    if s["angle"] or any(s["move"]):
+        g = Ground(face, O._xyz(g.surf.Value(*g.uv(s["move"], 0.0, g.surf))), None, s["angle"], s["way"])
+    return g, face
+
+
+def review(g: Ground, face, st, s: dict, regs: list[dict], low: float) -> dict:
+    """Lo que hay que saber antes de hacerlo: si cabe, qué agujeros pisa y cuánto material queda debajo."""
+    rim, holes = _rounds(face)
+    lo, hi = _span(g, rim)
+    pts = [p for r in regs for p in _flat(r["outer"])]
+    a, b = [min(p[k] for p in pts) for k in (0, 1)], [max(p[k] for p in pts) for k in (0, 1)]
+    out = {"kind": g.kind, "way": g.way, "deep": s["deep"], "depth": s["depth"], "size": [b[k] - a[k] for k in (0, 1)], "face": [hi[k] - lo[k] for k in (0, 1)],
+           "frame": {"o": list(g.o), "x": list(g.x), "y": list(g.y), "n": list(g.n)}, "holes": 0, "past": False, "left": None}
+    out["past"] = any(a[k] < lo[k] - 1e-6 or b[k] > hi[k] + 1e-6 for k in (0, 1))
+    flat = g.type == ST.GeomAbs_Plane
+    loops = [[_flat(lp) for lp in (r["outer"], *r["holes"])] for r in regs]
+    for h in holes:
+        if not flat or len(h) < 3:
+            continue
+        q = [tuple(_dot([c - d for c, d in zip(p, g.o)], ax) for ax in (g.x, g.y)) for p in h]
+        if min(p[0] for p in q) > b[0] or max(p[0] for p in q) < a[0] or min(p[1] for p in q) > b[1] or max(p[1] for p in q) < a[1]:
+            continue
+        m = (sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q))
+        q.sort(key=lambda p: math.atan2(p[1] - m[1], p[0] - m[0]))
+        if any(sum(_inside(p, lp) for lp in r) % 2 for p in q for r in loops) or any(_inside(p, q) for r in loops for p in r[0]):
+            out["holes"] += 1
+    step = max(1, len(pts) // 160)
+    if not out["past"]:
+        off = [p for p in pts[::step] if not g.covers(g.uv(p, 0.0, g.surf))]
+        out["past"] = bool(off) and not out["holes"]
+    if s["deep"]:
+        ray, left = IntCurvesFace_ShapeIntersector(), []
+        ray.Load(st.body.shape, 1e-6)
+        for p in pts[::max(1, len(pts) // 40)]:
+            surf = g.sheet(low)
+            u, v = g.uv(p, low, surf)
+            q, du, dv = g.d1(surf, u, v)
+            n = _unit(_cross(du, dv))
+            n = n if _dot(n, g.n) < 0 else tuple(-c for c in n)
+            ray.Perform(gp_Lin(gp_Pnt(*(c - 1e-4 * d for c, d in zip(q, n))), gp_Dir(*n)), 0.0, 1e6)
+            ds = [ray.WParameter(i) for i in range(1, ray.NbPnt() + 1)]
+            inside = len({round(x, 5) for x in ds}) % 2
+            left.append(max(0.0, min(ds) - 1e-4) if ds and inside else 0.0)
+        out["left"] = min(left, default=None)
+    out["box"] = _frame(g, a, b, SKIN if s["deep"] else s["depth"])
+    return out
+
+
+def _frame(g: Ground, a, b, h: float) -> list | None:
+    """El marco del dibujo sobre la cara: cuatro lados en puntos, para enseñarlo y tirar de él."""
+    try:
+        surf = g.sheet(h)
+        cs = [(a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1])]
+        n = 1 if g.type == ST.GeomAbs_Plane else 12
+        return [[O._xyz(surf.Value(*g.uv(tuple(p + (q - p) * i / n for p, q in zip(c, d)), h, surf))) for i in range(n + 1)] for c, d in zip(cs, cs[1:] + cs[:1])]
+    except ValueError:
+        return None
+
+
+def op_relief(st, s: dict) -> None:
+    g, face = seat(st, s)
+    regs = s["shapes"]
+    low, high = (-s["depth"], SKIN) if s["deep"] else (-SKIN, s["depth"])
+    if g.kind in ("cylinder", "cone") and g.way == "wrap":
+        wide = max(abs(p[0]) for r in regs for p in _flat(r["outer"]))
+        if wide > 0.97 * math.pi * abs(g.R + (g.v * math.sin(g.half) if g.kind == "cone" else 0)):
+            raise ValueError("Da la vuelta entera y se pisa a sí mismo. Hazlo más pequeño")
+    info = review(g, face, st, s, regs, low)
+    st.reliefs = {**st.reliefs, s["id"]: {**info, "body": st.focus}}
+    try:
+        _apply(st, s, g, regs, low, high, info)
+    except ValueError as e:
+        e.info = info                                          # aunque no salga, la tarjeta puede decir por qué y ofrecer el arreglo
+        raise
+
+
+def _apply(st, s: dict, g: Ground, regs, low: float, high: float, info: dict) -> None:
+    tools = [tool(g, r, low, high, s["id"], i) for i, r in enumerate(regs)]
+    if st.dry is not None:
+        st.dry += tools
+        return
+    was = len(O.subshapes(st.body.shape, O.SOLID))
+    try:
+        new = O._boolean(BRepAlgoAPI_Cut if s["deep"] else BRepAlgoAPI_Fuse, st.body, tools)
+    except ValueError:
+        raise ValueError("No se ha podido hacer sobre esa cara. Muévelo un poco o hazlo más pequeño") from None
+    if abs(new.volume() - st.body.volume()) < 1e-9:
+        raise ValueError("El dibujo no toca la pieza")
+    if len(O.subshapes(new.shape, O.SOLID)) > was:
+        raise ValueError("Rompería la pieza en trozos: hazlo menos hondo" if s["deep"] else "Una parte se quedaría en el aire: muévelo o hazlo más pequeño")
+    if not new.ok(st.body):
+        raise ValueError("Ahí se sale de la cara y no se puede hacer. Hazlo más pequeño" if info["past"] or info["holes"]
+                         else "No sale un sólido bueno sobre esa cara. Muévelo un poco o cambia su tamaño")
+    st.home[s["id"]] = st.focus
+    st.tools[s["id"]] = [*st.tools.get(s["id"], ()), *(("cut" if s["deep"] else "add", b) for b in tools)]
+    st.body = new

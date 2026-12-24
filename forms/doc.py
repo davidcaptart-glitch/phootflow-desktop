@@ -89,7 +89,7 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems")
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -97,7 +97,8 @@ COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
-         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas"}
+         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
+         "relief": "Grabar y relieve"}
 MAX_COPIES = 500
 
 
@@ -540,6 +541,9 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
     elif t == "gems":
         from . import gems
         s.update(gems.resolve(f, vals))
+    elif t == "relief":
+        from . import relief
+        s.update(relief.resolve(f, vals))
     elif t == "shell":
         s["thickness"], s["open"] = _positive(f["thickness"], vals, "El grosor de la pared"), f.get("open") or []
     else:

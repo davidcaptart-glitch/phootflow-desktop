@@ -637,6 +637,7 @@ class State:
         self.seams: dict[str, list] = {}                        # {cordón: sus líneas}
         self.loose: dict | None = None                          # un corte sobre todo el conjunto (`_everywhere`)
         self.gems: dict[str, dict] = {}                         # {engaste: sus gemas en su sitio} (`occt_gems`)
+        self.reliefs: dict[str, dict] = {}                      # {grabado o relieve: lo que ocupa y lo que queda debajo} (`occt_relief`)
         self.dry: list | None = None                            # con una lista, las herramientas se apuntan aquí y el cuerpo no se toca (`_peek`)
 
     @property
@@ -683,6 +684,7 @@ class State:
         s.sketches, s.tools = dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
         s.refs, s.seams, s.gems = self.refs, dict(self.seams), dict(self.gems)
+        s.reliefs = dict(self.reliefs)
         return s
 
 
@@ -694,6 +696,8 @@ def _target(st: State, s: dict) -> str:
     if t == "combine":
         return s["target"]
     ids = [s["body"]] if s.get("body") else []
+    if t == "relief":
+        ids = [s["face"].get("body") or st.first]
     if t in ("hole", "slot", "extrude", "revolve") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
@@ -1589,7 +1593,12 @@ def op_gems(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def op_relief(st: State, s: dict) -> None:
+    from .occt_relief import op_relief as go
+    go(st, s)
+
+
+APPLY = {"relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -1646,7 +1655,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
             except Exception as e:                             # noqa: BLE001 - una operación que falla no para las demás
                 text = str(e) if isinstance(e, ValueError) else f"OCCT: {type(e).__name__} {e}".strip()
                 bad = {"feature": s["id"], "code": getattr(e, "code", "error"), "message": text,
-                       "where": getattr(e, "where", None)}
+                       "where": getattr(e, "where", None), **({"info": e.info} if hasattr(e, "info") else {})}
                 new = st.copy()
             if s.get("_edges") and not bad:
                 rd = [_edge_info(e) for e in s["_edges"]]
@@ -1898,6 +1907,8 @@ def _rebuild(data, d, progress) -> dict:
         out["seams"] = st.seams
     if st.gems:
         out["gems"] = st.gems
+    if st.reliefs:
+        out["reliefs"] = st.reliefs
     if data.get("touch") is not None:
         from .occt_weld import touching
         out["touch"] = touching(st, data["touch"])
