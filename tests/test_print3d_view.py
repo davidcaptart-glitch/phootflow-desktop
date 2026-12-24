@@ -1,0 +1,366 @@
+"""La ventana de Impresión 3D: del archivo a la bandeja, sin tarjeta gráfica y sin abrir ningún programa."""
+import os
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import aislar  # noqa: E402
+
+aislar.activate(temp=True)
+import tests._qt_env  # noqa: E402,F401
+import numpy as np  # noqa: E402
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+from print3d import cards_ui as CU  # noqa: E402
+from print3d import job as J  # noqa: E402
+from print3d import save as SV  # noqa: E402
+from print3d import stage as S  # noqa: E402
+from print3d import ui_kit as U  # noqa: E402
+from print3d import view as V  # noqa: E402
+
+APP = QApplication.instance() or QApplication([])
+RESIN = {"name": "Cuba", "kind": "resin", "x_mm": 130, "y_mm": 80, "z_mm": 160, "margin_mm": 2, "layer_mm": 0.05, "lift_s": 6}
+GREY = {"name": "Resina gris", "kind": "resin", "density": 1.1, "price": 40, "per": "l", "min_wall_mm": 1.5, "exposure_s": 2.5, "bottom_exposure_s": 30, "bottom_layers": 5}
+HILO = {"name": "De hilo", "kind": "filament", "x_mm": 200, "y_mm": 200, "z_mm": 180, "layer_mm": 0.2, "overhang_deg": 45, "nozzle_mm": 0.4}
+
+
+def box(a, b, c):
+    p = np.array([[x, y, z] for x in (0, a) for y in (0, b) for z in (0, c)], float)
+    t = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    return p, t
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.qs = QSettings(os.path.join(self.d, "a.ini"), QSettings.IniFormat)
+        self.v = V.Print3DView(os.path.join(self.d, "cfg"), None, ask=False, settings=self.qs)
+        self.warned, self.opened = [], []
+        self.v._warn, self.v._start = self.warned.append, self.opened.append
+        self.v.resize(1280, 690)
+
+    def tearDown(self):
+        self.v.shutdown()
+        self.v.deleteLater()
+        APP.processEvents()
+
+    def idle(self, most=60):
+        end = time.time() + most
+        calm = 0
+        while time.time() < end and calm < 5:
+            APP.processEvents()
+            calm = 0 if self.v.run.busy() else calm + 1
+            time.sleep(0.005)
+        self.assertEqual(calm, 5, "sigue calculando")
+
+    def file(self, name, p, t):
+        path = os.path.join(self.d, name + ".3mf")
+        SV.save(path, [{"name": name, "pos": p, "tri": t}])
+        return path
+
+    def machine(self, pr=RESIN, mt=GREY):
+        self.v.use_card("printer", self.v.printers.save(pr))
+        if mt:
+            self.v.use_card("material", self.v.materials.save(mt))
+
+    def bring(self, *names, size=(30, 20, 40)):
+        self.v.add_files([self.file(n, *box(*size)) for n in names])
+        self.idle()
+
+    def buttons(self, page):
+        return {b.text(): b for b in page.side.findChildren(QPushButton)}
+
+
+class Pieces(Case):
+    def test_bring_review_and_undo(self):
+        self.machine()
+        self.bring("Caja")
+        x = self.v.piece()
+        self.assertEqual(x["name"], "Caja")
+        np.testing.assert_allclose(x["size"], [30, 20, 40], atol=1e-4)
+        self.assertIsNotNone(self.v.review_of(x))
+        self.assertEqual(self.v.frame.current(), "pieces")
+        self.v.set_qty(3)
+        self.v.undo()
+        self.assertEqual(self.v.piece()["qty"], 1)
+        self.v.undo()
+        self.assertEqual(self.v.doc["pieces"], [])
+        self.v.redo()
+        self.assertEqual(len(self.v.doc["pieces"]), 1)
+
+    def test_what_was_saved_comes_back(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.save_now()
+        pid = self.v.doc["id"]
+        other = V.Print3DView(self.v.cfg, None, ask=False, settings=self.qs)
+        try:
+            self.assertTrue(other.open_project(pid))
+            self.assertEqual([x["name"] for x in other.doc["pieces"]], ["Caja"])
+            self.assertEqual(other.printer()["name"], "Cuba")
+        finally:
+            other.shutdown()
+
+    def test_a_broken_file_says_so_and_nothing_enters(self):
+        self.v.new_project()
+        bad = os.path.join(self.d, "malo.stl")
+        with open(bad, "wb") as f:
+            f.write(b"esto no es una pieza")
+        self.v.add_files([bad])
+        self.idle()
+        self.assertEqual(len(self.warned), 1)
+        self.assertIn("malo.stl", self.warned[0])
+        self.assertEqual(self.v.doc["pieces"], [])
+
+    def test_resultado_is_not_ready_and_says_so(self):
+        self.assertTrue(self.v.frame.is_locked("result"))
+
+
+class Review(Case):
+    def test_a_warning_can_be_let_go_and_brought_back(self):
+        self.machine(mt={**GREY, "min_wall_mm": 3})
+        self.v.add_files([self.file("Placa", *box(30, 20, 1))])
+        self.idle()
+        self.assertEqual([i["key"] for i in self.v.warns(self.v.piece())], ["thin"])
+        self.v.frame.go("review")
+        self.v.review.let_go("thin")
+        self.assertEqual(self.v.warns(self.v.piece()), [])
+        self.v.review._recall()
+        self.assertEqual(len(self.v.warns(self.v.piece())), 1)
+
+    def test_use_a_posture(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("review")
+        self.v.review.mode("pose")
+        self.idle()
+        got = self.v.review.poses[self.v.review._key(self.v.piece())]
+        low = next(i for i, (q, _p) in enumerate(got) if "más rápida" in q["why"])
+        self.v.review.choose(low)
+        self.v.review.use()
+        self.idle()
+        self.assertAlmostEqual(self.v.piece()["size"][2], 20, places=3)
+        self.v.undo()
+        self.assertAlmostEqual(self.v.piece()["size"][2], 40, places=3)
+
+    def test_by_hand_and_the_good_face(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("review")
+        self.v.review.mode("hand")
+        self.v.stage.faced.emit(np.array([1.0, 0, 0]), np.zeros(3))       # la cara de 20 × 40, al suelo
+        self.idle()
+        self.assertAlmostEqual(self.v.piece()["size"][2], 30, places=3)
+        self.v.review.tip(0, 1)
+        self.idle()
+        self.assertAlmostEqual(self.v.piece()["size"][2], 20, places=3)
+        self.v.review.mode("show")
+        self.v.stage.faced.emit(np.array([0, 0, 1.0]), np.zeros(3))
+        self.assertEqual(self.v.review.at, "pose")
+        self.assertAlmostEqual(float(np.linalg.norm(self.v.piece()["show"])), 1, places=5)
+        self.idle()
+        self.assertTrue(any("mejor cara a la vista" in q["why"] for q, _p in self.v.review.poses[self.v.review._key(self.v.piece())]))
+
+    def test_an_open_piece_is_repaired_and_cannot_be_saved_before(self):
+        self.machine()
+        p, t = box(30, 20, 10)
+        self.v.new_project()
+        self.machine()
+        self.v.cur = J.add(self.v.cfg, self.v.doc, "abierta", p, t[:-1])["id"]
+        self.v.commit("Añadir")
+        self.idle()
+        self.assertEqual(self.v.warns(self.v.piece())[0]["level"], "stop")
+        self.v.frame.go("tray")
+        self.idle()
+        self.assertFalse(self.buttons(self.v.plate)["Abrir en mi programa ›"].isEnabled())
+        self.v.export(os.path.join(self.d, "no.3mf"))
+        self.idle()
+        self.assertFalse(os.path.exists(os.path.join(self.d, "no.3mf")))
+        self.assertIn("abierta", self.warned[-1])
+        src = self.v.piece()["src"]
+        self.v.review.repair(False)
+        self.idle()
+        self.assertEqual(self.v.piece()["src"], src)                       # la que llegó no cambia
+        self.assertEqual([w for w in self.v.warns(self.v.piece()) if w["level"] == "stop"], [])
+
+
+class Saving(Case):
+    def test_hollow_and_undo(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("save")
+        self.idle()
+        solid = self.v.piece()["mm3"]
+        self.v.saving.use()
+        self.idle()
+        x = self.v.piece()
+        self.assertIsNotNone(x["hollow"])
+        self.assertLess(x["mm3"], solid * 0.7)
+        self.v.saving.clear()
+        self.idle()
+        self.assertAlmostEqual(self.v.piece()["mm3"], solid, places=3)
+
+    def test_trapped_resin_cannot_be_used(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("save")
+        self.idle()
+        sv, x = self.v.saving, self.v.piece()
+        g = sv.got[sv._key(x, 1)]
+        g["made"] = {**g["made"], "ok": False, "trapped": [{"mm3": 900.0, "at": [15, 10, 20]}]}
+        sv.refresh()
+        b = self.buttons(sv)
+        self.assertFalse(b["Falta 1 cosa ›"].isEnabled())
+        self.assertNotIn("Usar este", b)
+        sv.use()                                                         # ni a la fuerza
+        self.idle()
+        self.assertIsNone(self.v.piece()["hollow"])
+        b["Dejarlo macizo"].click()
+        self.assertEqual(sv.recipe(x)["solid"], [[15.0, 10.0, 20.0]])
+        sv.ask_hole()
+        self.v.stage.faced.emit(np.array([0, -1.0, 0]), np.array([15.0, 0, 5]))
+        self.assertEqual(sv.recipe(x)["extra"][0]["at"], [15.0, 0.0, 5.0])
+
+    def test_what_is_to_be_cast_is_not_hollowed(self):
+        self.machine()
+        self.v.add_files([self.file("Anillo", *box(20, 5, 20))], no_hollow="Es para fundir")
+        self.idle()
+        self.v.frame.go("save")
+        self.idle()
+        self.assertTrue(self.v.saving.stack.isHidden())
+        self.assertNotIn("Usar este", self.buttons(self.v.saving))
+
+    def test_filament_saves_with_walls_and_infill(self):
+        self.machine(HILO, {"name": "PLA", "kind": "filament", "density": 1.24, "price": 20, "per": "kg"})
+        self.bring("Caja")
+        self.v.frame.go("save")
+        self.idle()
+        self.v.saving.set_fill({"walls": 2, "infill": 0.05})
+        self.idle()
+        self.assertEqual(self.v.piece()["fill"], {"walls": 2, "infill": 0.05})
+        self.assertLess(self.v.plastic_of(self.v.piece()), self.v.piece()["mm3"])
+
+
+class Tray(Case):
+    def test_place_move_lock_and_open(self):
+        self.machine()
+        self.bring("Caja", "Tapa", size=(20, 15, 10))
+        self.v.set_qty(3)
+        self.v.frame.go("tray")
+        self.idle()
+        d = self.v.doc
+        self.assertEqual(J.unplaced(d), [])
+        o = d["trays"][0][0]
+        node, was = f"{o['id']}:{o['copy']}", o["x"]
+        self.v.plate.move(node, 7.0, 0)
+        self.assertAlmostEqual(self.v.doc["trays"][0][0]["x"], was + 7, places=2)
+        self.v.plate._change("No mover", locked=True)
+        self.v.plate.move(node, 7.0, 0)
+        self.assertAlmostEqual(self.v.doc["trays"][0][0]["x"], was + 7, places=2)
+        self.v.plate.place()
+        self.assertTrue(any(o["locked"] and abs(o["x"] - was - 7) < 0.01 for o in self.v.doc["trays"][0]))
+        self.v.open_in_program()
+        self.idle()
+        self.v.open_in_program()                                         # otra vez: nunca encima de la de antes
+        self.idle()
+        self.assertEqual(len(set(self.opened)), 2)
+        for p in self.opened:
+            self.assertTrue(os.path.isfile(p))
+            self.assertTrue(p.endswith(".3mf"))
+
+    def test_without_a_program_for_3mf_it_says_where_the_file_is(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("tray")
+        self.idle()
+        said = []
+
+        def none(_p):
+            raise OSError(1155, "sin programa")
+        self.v._start, self.v._info = none, said.append
+        self.v.open_in_program()
+        self.idle()
+        self.assertIn("Windows no tiene", said[0])
+
+    def test_off_the_bed_is_not_saved(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("tray")
+        self.idle()
+        o = self.v.doc["trays"][0][0]
+        self.v.plate.move(f"{o['id']}:{o['copy']}", 500, 0)
+        self.assertFalse(self.buttons(self.v.plate)["Abrir en mi programa ›"].isEnabled())
+
+    def test_without_measures_it_asks_for_them(self):
+        self.machine({"name": "Sin datos", "kind": "resin"}, None)
+        self.bring("Caja")
+        self.v.frame.go("tray")
+        self.assertIn("Completar la ficha…", self.buttons(self.v.plate))
+        self.assertEqual(self.warned, [])
+
+
+class Cards(Case):
+    def test_nothing_is_invented(self):
+        dlg = CU.CardDialog(self.v.cfg, "printer")
+        self.assertEqual([e.text() for e in dlg.edits.values()], [""] * len(dlg.edits))
+        dlg.save()
+        self.assertIsNone(dlg.got)                                       # sin nombre
+        dlg.name.setText("La mía")
+        dlg.edits["x_mm"].setText("130,5")
+        dlg.edits["y_mm"].setText("mucho")
+        dlg.save()
+        self.assertIsNone(dlg.got)
+        self.assertIn("Fondo", dlg.warn.text())
+        dlg.edits["y_mm"].setText("")
+        dlg.save()
+        self.assertEqual((dlg.got["x_mm"], dlg.got["y_mm"]), (130.5, None))
+
+    def test_resin_safety_comes_once(self):
+        seen = []
+        self.v.safety = lambda: (seen.append(1), self.qs.setValue("print3d/resin_seen", True))
+        self.machine(HILO, None)
+        self.assertEqual(seen, [])
+        self.machine()
+        self.machine()
+        self.assertEqual(len(seen), 1)
+
+    def test_the_safety_sheet_is_linked_not_copied(self):
+        m = self.v.materials.save(GREY)
+        pdf = os.path.join(self.d, "ficha.pdf")
+        open(pdf, "wb").close()
+        dlg = CU.SafetyDialog(self.v.cfg, m, "#B7EE6A")
+        opened = []
+        dlg._choose, dlg._open = (lambda: pdf), opened.append
+        dlg.sheet()
+        self.assertEqual(self.v.materials.get(m["id"])["sds"], pdf)
+        dlg.sheet()
+        self.assertEqual(opened, [pdf])
+
+
+class Kit(unittest.TestCase):
+    def test_stage_goes_and_comes(self):
+        p = np.random.default_rng(1).normal(size=(5, 3))
+        np.testing.assert_allclose(S.down(S.up(p)), p)
+
+    def test_a_turned_copy_is_drawn_where_it_is_saved(self):
+        p, t = box(30, 20, 10)
+        q, d = SV._turn([30, 20, 10], 5.0, 7.0, True)
+        want = p @ q.T + d
+        m = S.up(p) @ S.QUARTER.T + S.up([5.0 + 20, 7.0, 0])
+        np.testing.assert_allclose(S.down(m), want, atol=1e-9)
+
+    def test_edges_stay_sharp(self):
+        p, t = box(30, 20, 10)
+        got = S.shown(p, t)
+        self.assertEqual(sum(len(q["tri"]) for q in got), 12)
+        self.assertTrue(np.allclose(np.abs(got[0]["nrm"]).max(axis=1), 1))
+
+    def test_numbers(self):
+        self.assertEqual((U.num(1234.5), U.cm3(390), U.clock(4260), U.money(1.5)), ("1 234,5", "0,39 cm³", "1 h 11 min", "1,50 €"))
+
+
+if __name__ == "__main__":
+    unittest.main()

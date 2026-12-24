@@ -95,8 +95,9 @@ SPACE_GRADIENT = {
     "interior-design": ("#5B6B2F", "#C6D96B"),
     "automotive": ("#3A4C8F", "#8FA6FF"),
     "live": ("#D81B2A", "#FF6E5E"),          # PhootFlow en directo (D-243): rojo de grabación
+    "print3d": ("#4F8A06", "#C8EC4E"),       # Impresión 3D (D-359): verde lima
 }
-SPACE_ACCENT = {"jewelry": "#8FEFFF"}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
+SPACE_ACCENT = {"print3d": "#B7EE6A"}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
 SPACE_BASE = {
     "tattoo": "vector",
     "dtf": "graphics",
@@ -113,10 +114,11 @@ SPACE_BASE = {
     "sports": "events",
     "accessory": "graphics",
     "footwear": "graphics",
-    "jewelry": "forms",
+    "jewelry": "graphics",
     "interior-design": "graphics",
     "automotive": "studio",
     "live": "events",
+    "print3d": "forms",
 }
 _SPACE_GLYPH = {
     "tattoo": '<path d="M14 34 L30 18"/><path d="M27 15 l6 6"/><path d="M31 13 l4 4"/><path d="M14 34 l-3 3"/><path d="M20 28 l-4 -4"/>',
@@ -137,6 +139,8 @@ _SPACE_GLYPH = {
     "jewelry": '<path d="M16 13 h16 l5 7 -13 16 -13-16z"/><path d="M11 20 h26"/><path d="M20 13 l4 7 4-7"/>',
     "interior-design": '<path d="M12 26 v-6 a3 3 0 0 1 6 0 v4 h12 v-4 a3 3 0 0 1 6 0 v6 v6 H12z"/><path d="M14 32 v4"/><path d="M34 32 v4"/>',
     "automotive": '<path d="M10 30 v-5 l4-7 h18 l5 7 v5z"/><circle cx="17" cy="31" r="3"/><circle cx="31" cy="31" r="3"/><path d="M14 23 h21"/>',
+    # la boquilla sobre dos capas (D-359)
+    "print3d": '<path d="M17 11 h14 v7 l-5 6 h-4 l-5-6z"/><path d="M13 30 h22"/><path d="M11 36 h26"/>',
     # «REC y ondas» (D-243): el punto lleno de grabar con dos ondas a cada lado
     "live": '<circle cx="24" cy="24" r="5" fill="#fff" stroke="none"/><path d="M16 17 a10 10 0 0 0 0 14"/>'
             '<path d="M32 17 a10 10 0 0 1 0 14"/><path d="M11 12 a17 17 0 0 0 0 24"/><path d="M37 12 a17 17 0 0 1 0 24"/>',

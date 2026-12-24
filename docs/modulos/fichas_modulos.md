@@ -314,7 +314,7 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | fotos del piso, fotos de la casa, fotos de la vivienda, fotos del inmueble… | REAL ESTATE STUDIO | Inmuebles: las fotos de cada estancia bien de luz y rectas, con los datos de verdad de la vivienda. | Studio: Studio revela y endereza las fotos. |
 | evento en directo, revelar las fotos en directo, revelar segun llegan, segun van llegando… | LIVE STUDIO | El evento en directo: cada foto se revela según llega y se enseña en la sala. | Events: Events edita la sesión entera después. |
 | crear un personaje, disenar un personaje, diseno de personajes, hoja de personaje… | ILLUSTRATION STUDIO | Personajes: empiezas con uno hecho por piezas, cambias medidas, postura, cara y manos con una guía, y lo pintas por capas. | Vector: Vector tiene el mismo lienzo y los mismos pinceles, sin el muñeco ni la guía. |
-| disenar un anillo, hacer un anillo, anillo de compromiso, anillo… | JOYERÍA | Joyería: un anillo eligiendo dibujos, con los límites de tu taller y las medidas para fundirlo. | Forms: Forms diseña la pieza con medidas, sin tallas, piedras ni avisos de taller. |
+| imprimir en 3d, impresion 3d, impresora 3d, imprimir la pieza… | IMPRESIÓN 3D | Impresión 3D prepara las piezas: qué puede fallar, en qué postura van y la bandeja para tu programa. | Forms: Forms diseña la pieza y la guarda en 3MF o STL. |
 
 ## Lo que PhootFlow no hace
 

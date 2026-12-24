@@ -1,0 +1,787 @@
+"""IMPRESIÓN 3D: la ventana del espacio (Qt), sobre el kit común (lámina aprobada Impresion3D, D-359).
+
+Recorrido: Piezas › Revisar (avisos, tres posturas, girarla a mano) › Ahorrar › Bandeja › Resultado (Próximamente).
+- El trabajo es `print3d.job`; todo cambio pasa por `commit` (Ctrl+Z) y se guarda solo.
+- Lo lento va en `Runner`, en un hilo: la ventana no espera. Lo ya calculado se recuerda (`job.Facts`).
+- **PhootFlow no habla con la impresora**: guarda el archivo y lo abre con el programa que Windows tenga para él.
+- Un aviso grave, o un vaciado con resina atrapada, no deja guardar la bandeja.
+"""
+from __future__ import annotations
+
+import copy
+import os
+import threading
+import time
+from collections import OrderedDict
+
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QDialog, QFileDialog, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QProgressBar, QHBoxLayout,
+                               QToolButton, QVBoxLayout, QWidget)
+
+import flow_history as FH
+import icons as I
+import ui as UI
+import workspaces.view_kit as VK
+from textos import claro
+
+from . import cards as K
+from . import cards_ui as CU
+from . import check as C
+from . import estimate as E
+from . import job as J
+from . import pages as PG
+from . import picture as PI
+from . import stage as S
+from . import ui_kit as U
+from .runner import Runner
+
+TITLE = "Impresión 3D"
+FILES = "Piezas 3D (*.stl *.3mf *.obj *.glb *.ply *.step *.stp *.iges *.igs);;Todos los archivos (*.*)"
+GEOMETRY = ("fix", "turn", "spin", "posture", "hollow", "fine", "size", "mm3")      # lo que cambia un trabajo hecho en el otro hilo
+THUMB = (176, 84)
+
+
+class Print3DView(QWidget):
+    def __init__(self, cfg_dir: str, host=None, ask: bool = True, settings: QSettings | None = None):
+        super().__init__()
+        self.cfg, self.host, self.ask = cfg_dir, host, ask
+        self.qs = settings if settings is not None else QSettings("PhootFlow", "PhootFlow")
+        self.doc: dict | None = None
+        self.hist: FH.History | None = None
+        self.facts: J.Facts | None = None
+        self.cur = ""
+        self.tray = 0
+        self.run = Runner(self)
+        self.thumbs: dict[str, object] = {}
+        self._meshes: OrderedDict = OrderedDict()
+        self._prims: OrderedDict = OrderedDict()
+        self._lock = threading.Lock()
+        self._asked: set[str] = set()
+        self.printers, self.materials = K.Library(cfg_dir, "printer"), K.Library(cfg_dir, "material")
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.setAcceptDrops(True)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.frame = fr = VK.WorkspaceFrame("print3d", layout="route")
+        self.color = VK.space_color(fr.ws)
+        v.addWidget(fr)
+        self._topbar()
+        self.stage = S.Stage(self.color, self)
+        self.stage.moved.connect(self._moved)
+        self.stage.chosen.connect(lambda n: self.pick(n.split(":")[0], node=n))
+        fr.add_page("panel", "Impresión 3D", "info", self._panel_page())
+        self.pieces = PG.PiecesPage(self)
+        self.review = PG.ReviewPage(self)
+        self.saving = PG.SavePage(self)
+        self.plate = PG.TrayPage(self)
+        fr.add_page("pieces", "Piezas", "part3d", self.pieces)
+        fr.add_page("review", "Revisar", "search", self.review)
+        fr.add_page("save", "Ahorrar", "coin", self.saving)
+        fr.add_page("tray", "Bandeja", "grid", self.plate)
+        fr.add_planned()
+        self.strip = fr.strip("Piezas", add=self.add_menu, add_tip="Añadir piezas", empty="Aún no hay piezas.\nPulsa + o suelta aquí un archivo STL o 3MF.")
+        self.strip.picked.connect(self.pick)
+        self.strip.menuAsked.connect(self._strip_menu)
+        self.props = fr.props("", 300)
+        for key, page in (("pieces", self.pieces), ("review", self.review), ("save", self.saving), ("tray", self.plate)):
+            self.props.page_card(key, page.side)
+        self.foot = QWidget()
+        h = QHBoxLayout(self.foot)
+        h.setContentsMargins(12, 4, 12, 4)
+        self.doing = QLabel()
+        self.doing.setObjectName("muted")
+        self.bar = QProgressBar()
+        self.bar.setFixedWidth(180)
+        self.bar.setTextVisible(False)
+        self.b_stop = VK.button("Cancelar", "flat")
+        self.b_stop.clicked.connect(self.cancel)
+        for w in (self.doing, self.bar, self.b_stop):
+            h.addWidget(w)
+        h.addStretch(1)
+        self.foot.setVisible(False)
+        v.addWidget(self.foot)
+        self.run.changed.connect(self._doing)
+        self.run.failed.connect(lambda _k, e: self._warn(self.says(e)))
+        for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo), (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version),
+                        (QKeySequence(Qt.Key_Delete), self.remove)):
+            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+        fr.pageChanged.connect(self._page_changed)
+        fr.go("panel")
+        self.refresh()
+        QTimer.singleShot(0, self._open_last)
+
+    # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
+    @staticmethod
+    def says(e) -> str:
+        return str(e) if isinstance(e, ValueError) else claro(e).strip("'")
+
+    def _warn(self, text: str) -> None:
+        if self.ask:
+            QMessageBox.warning(self, TITLE, text)
+
+    def _info(self, text: str) -> None:
+        if self.ask:
+            QMessageBox.information(self, TITLE, text)
+
+    def _yes(self, text: str) -> bool:
+        return not self.ask or QMessageBox.question(self, TITLE, text) == QMessageBox.Yes
+
+    def _text(self, title: str, text: str = "") -> str:
+        got, ok = QInputDialog.getText(self, TITLE, title, text=text)
+        return got.strip() if ok else ""
+
+    def _pick(self, title: str, items: list[str], now: int = 0) -> int:
+        got, ok = QInputDialog.getItem(self, TITLE, title, items, now, False)
+        return items.index(got) if ok else -1
+
+    def _files(self) -> list[str]:
+        return QFileDialog.getOpenFileNames(self, "Añadir piezas", self.qs.value("print3d/folder", "") or "", FILES)[0]
+
+    def _save_path(self, name: str, flt: str) -> str:
+        return QFileDialog.getSaveFileName(self, "Guardar la bandeja", os.path.join(self.qs.value("print3d/out", "") or "", name), flt)[0]
+
+    def _start(self, path: str) -> None:
+        os.startfile(path)  # noqa: S606 — el archivo del propio usuario, con el programa que Windows tenga para él
+
+    # ------------------------------------------------------------------ cabecera y panel
+    def _topbar(self) -> None:
+        fr = self.frame
+        b = UI.icon_button("folder", "Trabajos: nuevo, abrir, duplicar, eliminar, versiones")
+        b.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b)
+        m.addAction(I.icon("plus", 16), "Nuevo trabajo", lambda: self.new_project())
+        need = [m.addAction("Duplicar este trabajo", self.duplicate), m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version),
+                m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.versions), m.addAction(I.icon("trash", 16), "Eliminar este trabajo (a la papelera)", self.delete)]
+        m.addAction("Recuperar un trabajo eliminado…", self.restore_deleted)
+        VK.menu_needs(m, lambda: self.doc, *need)
+        b.setMenu(m)
+        fr.header_left(b)
+        self.name = QLineEdit()
+        self.name.setObjectName("wsTitle")
+        self.name.setMinimumWidth(240)
+        self.name.setPlaceholderText("Sin trabajo abierto")
+        self.name.setAccessibleName("Nombre del trabajo")
+        self.name.editingFinished.connect(self._rename)
+        fr.header_left(self.name)
+        self.saved_lbl = QLabel()
+        self.saved_lbl.setObjectName("faint")
+        fr.header_left(self.saved_lbl)
+        self.b_undo, self.b_redo = UI.icon_button("undo", "Deshacer (Ctrl+Z)"), UI.icon_button("redo", "Rehacer (Ctrl+Y)")
+        self.b_undo.clicked.connect(self.undo)
+        self.b_redo.clicked.connect(self.redo)
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
+        self.b_machine = VK.button("")
+        self.b_machine.setAccessibleName("Impresora y material")
+        self.m_machine = QMenu(self.b_machine)
+        self.m_machine.aboutToShow.connect(self._machine_menu)
+        self.b_machine.setMenu(self.m_machine)
+        fr.header_right(self.b_machine)
+
+    def _panel_page(self) -> QWidget:
+        page = VK.Page("Impresión 3D", "Prepara tus piezas y ábrelas en el programa de tu impresora. PhootFlow no la enciende ni habla con ella.")
+        page.primary("  Nuevo trabajo", "plus").clicked.connect(lambda: self.new_project())
+        main, side = page.row("Trabajos", "Para empezar", stretches=(3, 2))
+        self.list = QListWidget()
+        self.list.setObjectName("list")
+        self.list.setMinimumHeight(260)
+        self.list.itemActivated.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
+        main.add(self.list, 1)
+        self.list_empty = VK.note("Todavía no hay ningún trabajo. Un trabajo son las piezas que quieres imprimir juntas.", "empty")
+        main.add(self.list_empty)
+        b = VK.button("Abrir", "ghost", "open")
+        b.clicked.connect(lambda: self.list.currentItem() and self.open_project(self.list.currentItem().data(Qt.UserRole)))
+        VK.needs(self.list, b, tip="Elige antes un trabajo de la lista")
+        main.add(b)
+        self.start_box = QVBoxLayout()
+        side.add(self.start_box)
+        side.lay.addStretch(1)
+        return page
+
+    def _refresh_panel(self) -> None:
+        rows = J.STORE.list_projects(self.cfg)
+        self.list.clear()
+        for r in rows:
+            n = r.get("pieces", 0)
+            it = QListWidgetItem(f"{r['name']}  ·  {n} pieza{'' if n == 1 else 's'}")
+            it.setData(Qt.UserRole, r["id"])
+            self.list.addItem(it)
+            if self.doc and r["id"] == self.doc["id"]:
+                self.list.setCurrentItem(it)
+        self.list.setVisible(bool(rows))
+        self.list_empty.setVisible(not rows)
+        VK.clear_layout(self.start_box)
+        pr = self.printer()
+        steps = [(bool(pr), "Tu impresora", "Sus medidas: así se sabe si las piezas caben.", "Añadir mi impresora…", lambda: self.edit_card("printer")),
+                 (bool(self.material()), "Tu material", "Su precio y su densidad, para calcular lo que gastas.", "Añadir mi material…", lambda: self.edit_card("material")),
+                 (bool(self.doc and self.doc["pieces"]), "Tus piezas", "De un archivo, de FORMS o de SCULPT.", "Añadir piezas…", self.add_files)]
+        for done, title, text, label, fn in steps:
+            self.start_box.addWidget(U.Notice("ok" if done else "info", title, "" if done else text, () if done else ((label, fn),)))
+
+    # ------------------------------------------------------------------ trabajos
+    def _open_last(self) -> None:
+        pid = self.qs.value("print3d/last", "") or ""
+        if self.doc is None and pid and os.path.isfile(J.STORE.path_of(self.cfg, pid)):
+            self.open_project(pid, go=False)
+
+    def open_doc(self, doc: dict, go: bool = True) -> None:
+        self.save_now()
+        self.run.cancel()
+        self.doc, self.hist, self.facts = doc, FH.History(doc), J.Facts(self.cfg, doc)
+        self._asked.clear()
+        self.thumbs.clear()
+        self.cur, self.tray = (doc["pieces"][0]["id"] if doc["pieces"] else ""), 0
+        self.qs.setValue("print3d/last", doc["id"])
+        self.saved_lbl.setText("Guardado")
+        self.saving.reset()
+        self.refresh()
+        if go:
+            self.frame.go("pieces")
+
+    def new_project(self, name: str = "", go: bool = True) -> None:
+        d = J.new(name)
+        if self.doc:                                           # con la misma máquina que se estaba usando
+            d["printer"], d["material"] = self.doc["printer"], self.doc["material"]
+        else:
+            d["printer"], d["material"] = self.qs.value("print3d/printer", "") or "", self.qs.value("print3d/material", "") or ""
+        try:
+            J.STORE.save(self.cfg, d)
+        except OSError as e:
+            self._warn("No se ha podido crear: " + claro(e))
+            return
+        self.open_doc(d, go)
+
+    def open_project(self, pid: str, go: bool = True) -> bool:
+        try:
+            d = J.STORE.load(self.cfg, pid)
+            d = J.STORE.recover(self.cfg, pid, d, lambda: self._yes("Hay cambios de un cierre inesperado. ¿Los recupero?"))
+        except (OSError, ValueError) as e:
+            self._warn("No se ha podido abrir: " + self.says(e))
+            return False
+        self.open_doc(d, go)
+        return True
+
+    def open_path(self, path: str) -> bool:
+        """Un trabajo `.pfprint`, o una pieza 3D, que se añade al trabajo abierto."""
+        if path.lower().endswith(J.EXT):
+            head = os.path.dirname(os.path.abspath(path))
+            if os.path.normcase(os.path.dirname(head)) == os.path.normcase(os.path.abspath(J.STORE.projects_dir(self.cfg))):
+                return self.open_project(os.path.basename(head))
+            try:
+                got = J.STORE.import_file(self.cfg, path)
+            except (OSError, ValueError) as e:
+                self._warn("No se ha podido abrir: " + self.says(e))
+                return False
+            return self.open_project(got["id"])
+        self.add_files([path])
+        return True
+
+    def save_now(self) -> None:
+        self.save_timer.stop()
+        if self.doc is None or self.hist is None or self.hist.saved == self.hist.cur:
+            return
+        try:
+            J.STORE.save(self.cfg, self.doc)
+            self.hist.saved = self.hist.cur
+            self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
+        except OSError as e:
+            self.saved_lbl.setText("Sin guardar: " + claro(e))
+
+    def shutdown(self) -> None:
+        self.run.stop()
+        self.save_now()
+        self.stage.release_gl()
+
+    def _rename(self) -> None:
+        t = self.name.text().strip()
+        if self.doc and t and t != self.doc["name"]:
+            self.doc["name"] = t[:120]
+            self.commit("Cambiar el nombre")
+
+    def duplicate(self) -> None:
+        self.save_now()
+        try:
+            self.open_doc(J.STORE.duplicate(self.cfg, self.doc))
+        except OSError as e:
+            self._warn("No se ha podido duplicar: " + claro(e))
+
+    def save_version(self) -> None:
+        if self.doc is None:
+            return
+        self.save_now()
+        name = self._text("Nombre de la versión:", time.strftime("%d-%m-%Y %H:%M")) if self.ask else "Versión"
+        if name:
+            J.STORE.snapshot(self.cfg, self.doc, name)
+
+    def versions(self) -> None:
+        rows = J.STORE.versions(self.cfg, self.doc["id"])
+        if not rows:
+            self._info("Este trabajo aún no tiene versiones guardadas.")
+            return
+        k = self._pick("Volver a la versión:", [f"{i + 1}. {time.strftime('%d-%m-%Y %H:%M', time.localtime(r['when']))}  {r['label']}" for i, r in enumerate(rows)])
+        if k >= 0:
+            self.doc = J.STORE.restore_version(rows[k]["path"])
+            self.commit("Volver a una versión")
+
+    def delete(self) -> None:
+        if self._yes(f"¿Llevar «{self.doc['name']}» a la papelera? Se puede recuperar."):
+            self.save_now()
+            self.run.cancel()
+            pid, self.doc, self.hist, self.facts, self.cur = self.doc["id"], None, None, None, ""
+            try:
+                J.STORE.delete(self.cfg, pid)
+            except OSError as e:
+                self._warn("No se ha podido eliminar: " + claro(e))
+            self.refresh()
+            self.frame.go("panel")
+
+    def restore_deleted(self) -> None:
+        rows = J.STORE.deleted_projects(self.cfg)
+        if not rows:
+            self._info("No hay ningún trabajo eliminado.")
+            return
+        k = self._pick("Recuperar:", [f"{i + 1}. {r['name']}" for i, r in enumerate(rows)])
+        if k >= 0:
+            try:
+                J.STORE.restore_deleted(self.cfg, rows[k]["folder"])
+                self.open_project(rows[k]["id"])
+            except (OSError, ValueError) as e:
+                self._warn(self.says(e))
+
+    # ------------------------------------------------------------------ cambios
+    def commit(self, label: str, key: str | None = None) -> None:
+        if self.hist.commit(self.doc, label, key):
+            self.save_timer.start()
+        self.refresh()
+
+    def _back(self, doc: dict | None) -> None:
+        if doc is None:
+            return
+        self.doc = J.normalize(doc)
+        self.save_timer.start()
+        self.saving.reset()
+        self.refresh()
+
+    def undo(self) -> None:
+        if self.hist:
+            self._back(self.hist.undo())
+
+    def redo(self) -> None:
+        if self.hist:
+            self._back(self.hist.redo())
+
+    def piece(self) -> dict | None:
+        return J.piece(self.doc, self.cur) if self.doc else None
+
+    def edit(self, x: dict, label: str, fn, text: str, done=None) -> None:
+        """`fn(copia de la pieza)` en el otro hilo; al acabar, su geometría pasa a la pieza en un paso que se deshace."""
+        y, doc, pid = copy.deepcopy(x), self.doc, x["id"]
+
+        def end(got):
+            now = J.piece(self.doc, pid) if self.doc and self.doc["id"] == doc["id"] else None
+            if now is None:
+                return
+            for k in GEOMETRY:
+                if k in y:
+                    now[k] = y[k]
+            self.commit(label)
+            if done:
+                done(got)
+        self.run.go("edit:" + pid, lambda: fn(y), end, text, first=True)
+
+    # ------------------------------------------------------------------ impresora y material
+    def printer(self) -> dict:
+        return (self.printers.get(self.doc["printer"]) if self.doc and self.doc["printer"] else None) or {}
+
+    def material(self) -> dict:
+        m = (self.materials.get(self.doc["material"]) if self.doc and self.doc["material"] else None) or {}
+        pr = self.printer()
+        return m if not pr or m.get("kind") == pr.get("kind") else {}
+
+    def _machine_menu(self) -> None:
+        m, pr, mt = self.m_machine, self.printer(), self.material()
+        m.clear()
+        for x in self.printers.all():
+            a = m.addAction(f"{CU.KIND.get(x['kind'], '¿?')} · {x['name']}", lambda x=x: self.use_card("printer", x))
+            a.setCheckable(True)
+            a.setChecked(x["id"] == pr.get("id"))
+        m.addAction(I.icon("plus", 16), "Añadir una impresora…", lambda: self.edit_card("printer"))
+        if pr:
+            m.addAction(f"Cambiar «{pr['name']}»…", lambda: self.edit_card("printer", pr))
+            m.addAction(f"Quitar «{pr['name']}»…", lambda: self.drop_card("printer", pr))
+            m.addSeparator()
+            for x in self.materials.all():
+                if x["kind"] == pr["kind"]:
+                    a = m.addAction(x["name"], lambda x=x: self.use_card("material", x))
+                    a.setCheckable(True)
+                    a.setChecked(x["id"] == mt.get("id"))
+            m.addAction(I.icon("plus", 16), "Añadir un material…", lambda: self.edit_card("material"))
+            if mt:
+                m.addAction(f"Cambiar «{mt['name']}»…", lambda: self.edit_card("material", mt))
+                m.addAction(f"Quitar «{mt['name']}»…", lambda: self.drop_card("material", mt))
+        if pr.get("kind") == "resin":
+            m.addSeparator()
+            m.addAction(I.icon("warn", 16), "Antes de usar resina…", self.safety)
+
+    def edit_card(self, what: str, card: dict | None = None) -> None:
+        d = CU.CardDialog(self.cfg, what, card, self.printer().get("kind") or "", self)
+        if d.exec() == QDialog.Accepted and d.got:
+            self.use_card(what, d.got)
+
+    def drop_card(self, what: str, card: dict) -> None:
+        if self._yes(f"¿Quitar «{card['name']}» de tus fichas? Los trabajos que la usan se quedan sin ella."):
+            (self.printers if what == "printer" else self.materials).delete(card["id"])
+            self.refresh()
+
+    def use_card(self, what: str, card: dict) -> None:
+        if self.doc is None:
+            self.qs.setValue("print3d/" + what, card["id"])
+            self.new_project(go=False)
+        self.qs.setValue("print3d/" + what, card["id"])
+        self.doc[what] = card["id"]
+        if what == "printer" and not self.material():
+            same = [m for m in self.materials.all() if m["kind"] == card["kind"]]
+            self.doc["material"] = same[0]["id"] if len(same) == 1 else ""
+        self.saving.reset()
+        self.commit("Cambiar la impresora" if what == "printer" else "Cambiar el material")
+        if what == "printer" and card["kind"] == "resin" and not self.qs.value("print3d/resin_seen", False, type=bool):
+            self.safety()
+
+    def safety(self) -> None:
+        if not self.ask:
+            return
+        if CU.SafetyDialog(self.cfg, self.material() or None, self.color, self).exec() == QDialog.Accepted:
+            self.qs.setValue("print3d/resin_seen", True)
+
+    # ------------------------------------------------------------------ piezas
+    def add_menu(self) -> None:
+        m = QMenu(self)
+        m.addAction(I.icon("open", 16), "De un archivo…", lambda: self.add_files())
+        try:
+            from render3d import link as LK
+            for name, rows in (("De FORMS", LK.pieces(self.cfg)), ("De SCULPT", LK.figures(self.cfg))):
+                sub = m.addMenu(name)
+                sub.setEnabled(bool(rows))
+                for r in rows[:40]:
+                    sub.addAction(r["name"], lambda r=r: self.add_linked(r))
+        except (ImportError, OSError):
+            pass
+        b = self.strip.b_add
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()))
+        m.deleteLater()
+
+    def _ready(self) -> None:
+        if self.doc is None:
+            self.new_project(go=False)
+
+    def add_files(self, paths: list[str] | None = None, no_hollow: str = "") -> None:
+        """`no_hollow`: por qué estas piezas no se vacían (Joyería: la cera es para fundir)."""
+        paths = paths or self._files()
+        if not paths:
+            return
+        self._ready()
+        self.qs.setValue("print3d/folder", os.path.dirname(paths[0]))
+        for p in paths:
+            self._read(p, no_hollow)
+
+    def _read(self, path: str, no_hollow: str) -> None:
+        from . import piece as P
+        name = os.path.basename(path)
+
+        def got(info):
+            units = None
+            if info["ask"]:
+                from render3d import model_import as MI
+                keys = list(MI.UNITS)
+                k = self._pick(f"«{name}» no dice en qué unidades está. ¿Cuánto mide de verdad?",
+                               [f"{U.size([v * MI.UNITS[u] for v in info['size']])}  ({MI.UNIT_NAMES[u]})" for u in keys], keys.index(info["suggest"]))
+                if k < 0:
+                    return
+                units = keys[k]
+            self._bring("file:" + path, lambda: P.from_file(info, units=units), {"path": path}, name, no_hollow)
+        self.run.go("read:" + path, lambda: P.read(path), got, f"Abriendo {name}", lambda e: self._warn(f"No se ha podido abrir «{name}»: {self.says(e)}"))
+
+    def add_linked(self, row: dict) -> None:
+        from render3d import link as LK
+
+        from . import piece as P
+        self._ready()
+        self._bring("link:" + row["path"], lambda: P.from_scene(LK.read(self.cfg, row)["scene"], row["name"]), {"path": row["path"], "module": row["project_name"]}, row["name"], "")
+
+    def _bring(self, key: str, fn, source: dict, name: str, no_hollow: str) -> None:
+        doc = self.doc
+
+        def work():
+            pieces, notes = fn()
+            return [J.make(self.cfg, doc, x["name"], x["pos"], x["tri"], source=source, no_hollow=no_hollow) for x in pieces], notes
+
+        def end(got):
+            pieces, notes = got
+            if self.doc is None or self.doc["id"] != doc["id"] or not pieces:
+                return
+            for x in pieces:
+                last = J.put(self.doc, x)
+            self.cur = last["id"]
+            self.commit("Añadir " + last["name"])
+            if self.frame.current() == "panel":
+                self.frame.go("pieces")
+            if notes:
+                self._info("\n".join(notes[:6]))
+        self.run.go(key, work, end, f"Añadiendo {name}", lambda e: self._warn(f"No se ha podido añadir «{name}»: {self.says(e)}"))
+
+    def dragEnterEvent(self, e) -> None:
+        if self._dropped(e.mimeData()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        paths = self._dropped(e.mimeData())
+        if paths:
+            e.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self.add_files(paths))
+
+    @staticmethod
+    def _dropped(md) -> list[str]:
+        from sculpt.bring import EXTS
+        ends = (*EXTS, ".step", ".stp", ".iges", ".igs")
+        return [u.toLocalFile() for u in md.urls() if u.toLocalFile().lower().endswith(ends)] if md.hasUrls() else []
+
+    def pick(self, pid: str, node: str = "") -> None:
+        if not self.doc or J.piece(self.doc, pid) is None:
+            return
+        new = pid != self.cur
+        self.cur = pid
+        self.strip.set_current(pid)
+        self.plate.node = node or self.plate.first_node(pid)
+        if new or node:
+            self._show_page()
+
+    def _strip_menu(self, pid: str, at) -> None:
+        self.pick(pid)
+        m = QMenu(self)
+        m.addAction("Cambiar el nombre…", self.rename_piece)
+        m.addAction(I.icon("trash", 16), "Quitar del trabajo", self.remove)
+        m.exec(at)
+        m.deleteLater()
+
+    def rename_piece(self) -> None:
+        x = self.piece()
+        t = self._text("Nombre de la pieza:", x["name"]) if x else ""
+        if t:
+            x["name"] = t[:80]
+            self.commit("Cambiar el nombre de la pieza")
+
+    def remove(self) -> None:
+        """La quita del trabajo; su archivo no se toca y Ctrl+Z la devuelve."""
+        x = self.piece()
+        if x:
+            k = self.doc["pieces"].index(x)
+            J.remove(self.doc, x["id"])
+            left = self.doc["pieces"]
+            self.cur = left[min(k, len(left) - 1)]["id"] if left else ""
+            self.commit("Quitar " + x["name"])
+
+    def set_qty(self, n: int) -> None:
+        x = self.piece()
+        J.set_qty(self.doc, x, n)
+        self.commit("Copias", key="qty:" + x["id"])
+
+    # ------------------------------------------------------------------ lo que se calcula solo
+    def mesh_of(self, x: dict):
+        """La malla de una pieza (en cualquier hilo), con las últimas a mano."""
+        key = J.signature(x)
+        with self._lock:
+            if key in self._meshes:
+                self._meshes.move_to_end(key)
+                return self._meshes[key]
+        got = J.mesh(self.cfg, self.doc, x)
+        with self._lock:
+            self._meshes[key] = got
+            while len(self._meshes) > 8:
+                self._meshes.popitem(last=False)
+        return got
+
+    def review_of(self, x: dict) -> dict | None:
+        return self.facts.get(J.review_key(x, self.printer(), self.material()))
+
+    def plastic_of(self, x: dict) -> float | None:
+        return self.facts.get(J.plastic_key(x, self.printer()))
+
+    def warns(self, x: dict) -> list[dict]:
+        """Los avisos que piden algo y que no se han dejado pasar."""
+        return [i for i in (self.review_of(x) or {}).get("issues", ()) if i["level"] == "stop" or i["level"] == "risk" and i["key"] not in x["fine"]]
+
+    def _ask_for(self, key: str, fn, done, text: str) -> None:
+        if key in self._asked:
+            return
+        self._asked.add(key)
+
+        def bad(e):
+            if isinstance(e, FileNotFoundError):
+                self.saved_lbl.setText(self.says(e))
+            else:
+                self.run.failed.emit(key, e)
+        self.run.go(key, fn, done, text, bad)
+
+    def _compute(self) -> None:
+        """Lo que falta por saber de cada pieza: su dibujo, sus avisos y, en filamento, su plástico."""
+        pr, mt = self.printer(), self.material()
+        for x in self.doc["pieces"]:
+            y, sig, name = copy.deepcopy(x), J.signature(x), x["name"]
+            if sig not in self.thumbs:
+                def drawn(img, sig=sig):
+                    self.thumbs[sig] = U.pixmap(img, 2.0)
+                    self._refresh_strip()
+                self._ask_for("draw:" + sig, lambda y=y: PI.draw(*self.mesh_of(y), THUMB[0] * 2, THUMB[1] * 2), drawn, f"Dibujando {name}")
+            key = J.review_key(x, pr, mt)
+            if self.facts.get(key) is None:
+                def seen(got, key=key):
+                    self.facts.put(key, got)
+                    self._refresh_strip()
+                    self._show_page()
+                self._ask_for(key, lambda y=y: C.look(*self.mesh_of(y), pr, mt), seen, f"Revisando {name}")
+            key = J.plastic_key(x, pr)
+            if pr.get("kind") == "filament" and pr.get("nozzle_mm") and self.facts.get(key) is None:
+                def weighed(got, key=key):
+                    self.facts.put(key, got)
+                    self._show_page()
+                f = x["fill"]
+                self._ask_for(key, lambda y=y, f=dict(f): E.plastic(*self.mesh_of(y), f["walls"] * pr["nozzle_mm"], f["infill"]), weighed, f"Calculando el plástico de {name}")
+
+    def prims_for(self, x: dict, colored: bool, done) -> list | None:
+        """Lo que se sube a la tarjeta: ya hecho, o None y `done()` cuando esté."""
+        key = x["id"] + J.signature(x) + (":" + J.review_key(x, self.printer(), self.material()) if colored else "")
+        if key in self._prims:
+            self._prims.move_to_end(key)
+            return self._prims[key]
+        y, r, deg = copy.deepcopy(x), self.review_of(x) if colored else None, self.printer().get("overhang_deg")
+
+        def work():
+            p, t = self.mesh_of(y)
+            spots = [a for i in r["issues"] if i["level"] != "info" for a in i["at"]] if r else []
+            return S.shown(p, t, S.kinds(p, t, 45.0 if deg is None else deg, spots, 0.035 * max(y["size"])) if colored else None)
+
+        def end(got):
+            self._prims[key] = got
+            while len(self._prims) > 24:
+                self._prims.popitem(last=False)
+            done()
+        self.run.go("show:" + key, work, end, "", first=True)
+        return None
+
+    def cancel(self) -> None:
+        self.run.cancel()
+        self._asked.clear()                                     # lo que haga falta se vuelve a pedir al cambiar algo
+        self.saving.stopped()
+        self._doing("", 1.0)
+
+    def _doing(self, text: str, v: float) -> None:
+        self.foot.setVisible(bool(text))
+        if text:
+            self.doing.setText(text + "…")
+            self.bar.setRange(0, 1000 if v > 0 else 0)
+            self.bar.setValue(round(v * 1000))
+
+    # ------------------------------------------------------------------ enseñar
+    def refresh(self) -> None:
+        d = self.doc
+        self.name.setText(d["name"] if d else "")
+        self.name.setEnabled(d is not None)
+        self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
+        self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
+        pr, mt = self.printer(), self.material()
+        self.b_machine.setText(f"{CU.KIND.get(pr.get('kind'), '')} · {pr['name']}" if pr else "Elige tu impresora")
+        self.b_machine.setToolTip("Material: " + mt["name"] if mt else "Impresora y material")
+        has = bool(d and d["pieces"])
+        self.frame.set_enabled("pieces", d is not None)
+        for k in ("review", "save", "tray"):
+            self.frame.set_enabled(k, has)
+        if d and has and J.piece(d, self.cur) is None:
+            self.cur = d["pieces"][0]["id"]
+        if d:
+            self.tray = max(0, min(self.tray, len(d["trays"]) - 1))
+            self._compute()
+            self.frame.set_done("pieces", has)
+            looked = [self.review_of(x) for x in d["pieces"]]
+            self.frame.set_done("review", has and all(looked) and not any(self.warns(x) for x in d["pieces"]))
+            self.frame.set_done("save", any(x["hollow"] for x in d["pieces"]))
+            self.frame.set_done("tray", has and bool(d["trays"]) and not J.unplaced(d))
+        self._refresh_strip()
+        self._show_page()
+
+    def _refresh_strip(self) -> None:
+        rows = []
+        for x in self.doc["pieces"] if self.doc else ():
+            rows.append((x["id"], x["name"], f"×{x['qty']}", self.thumbs.get(J.signature(x)), bool(self.warns(x))))
+        n = sum(x["qty"] for x in self.doc["pieces"]) if self.doc else 0
+        self.strip.title.setText(f"PIEZAS · {n}" if n else "PIEZAS")
+        self.strip.set_items(rows, self.cur)
+
+    def _page_changed(self, key: str) -> None:
+        if key == "tray" and self.doc:
+            self.plate.arrive()
+        elif key == "review":
+            self.review.mode("look", show=False)
+        self._show_page()
+
+    def _show_page(self) -> None:
+        key = self.frame.current()
+        if key == "panel":
+            self._refresh_panel()
+        page = {"pieces": self.pieces, "review": self.review, "save": self.saving, "tray": self.plate}.get(key)
+        if page is not None and self.doc is not None:
+            page.refresh()
+
+    # ------------------------------------------------------------------ bandeja
+    def _moved(self, node: str, dx: float, dy: float) -> None:
+        self.plate.move(node, dx, dy)
+
+    def export(self, path: str, then=None) -> None:
+        """Escribe la bandeja que se ve. Antes se miran las piezas: con un aviso grave no se guarda."""
+        from . import save as SV
+        doc, k, pr, mt = copy.deepcopy(self.doc), self.tray, self.printer(), self.material()
+        known = {x["id"]: self.review_of(x) for x in doc["pieces"]}
+
+        def work():
+            import export_visible  # noqa: F401 — la primera vez tarda: mejor aquí que en la ventana
+            import library.exports  # noqa: F401
+            bad = J.blocked(doc, k, lambda x: known[x["id"]] or C.look(*self.mesh_of(x), pr, mt))
+            if bad:
+                raise ValueError(f"{J.piece(doc, bad[0][0])['name']}: {bad[0][1]}. Así no se puede preparar: míralo en «Revisar».")
+            return SV.save(path, J.output(self.cfg, doc, k), doc["name"], overwrite=True)
+
+        def end(got):
+            import export_visible as EV
+            EV.note_exports([got["path"]], module="print3d")
+            self.plate.said = f"Guardado: {os.path.basename(got['path'])}"
+            self._show_page()
+            if then:
+                then(got["path"])
+        self.run.go("export", work, end, "Guardando la bandeja", lambda e: self._warn("No se ha guardado. " + self.says(e)), first=True)
+
+    def save_as(self, ext: str) -> None:
+        name = "".join(c for c in self.doc["name"] if c not in '<>:"/\\|?*') + (f" - bandeja {self.tray + 1}" if len(self.doc["trays"]) > 1 else "") + ext
+        path = self._save_path(name, "3MF (*.3mf)" if ext == ".3mf" else "STL (*.stl)")
+        if path:
+            path = path if path.lower().endswith(ext) else path + ext
+            self.qs.setValue("print3d/out", os.path.dirname(path))
+            self.export(path)
+
+    def open_in_program(self) -> None:
+        """Guarda el 3MF en la carpeta del trabajo y lo abre con el programa que Windows tenga para esos archivos."""
+        folder = os.path.join(J.folder(self.cfg, self.doc), "salidas")
+        os.makedirs(folder, exist_ok=True)
+        base = ("".join(c for c in self.doc["name"] if c not in '<>:"/\\|?*').strip(" .") or "Bandeja") + (f" - bandeja {self.tray + 1}" if len(self.doc["trays"]) > 1 else "")
+        path, n = os.path.join(folder, base + ".3mf"), 1
+        while os.path.exists(path):
+            n += 1
+            path = os.path.join(folder, f"{base}-{n}.3mf")
+
+        def then(p):
+            try:
+                self._start(p)
+            except OSError:
+                self._info(f"Windows no tiene ningún programa para abrir archivos 3MF. Ábrelo desde el de tu impresora; está en:\n{p}")
+        self.export(path, then)
