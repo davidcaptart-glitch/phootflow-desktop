@@ -71,6 +71,7 @@ class Car:
     def _draw(self, now: tuple) -> None:
         var, v, sheets, folder, ref = now
         self.scene, warn = L.vehicle_scene(var, v, sheets, folder)
+        self.finish = var.get("finish", "gloss")
         self.sigs, self.vehicle = face_sigs(var, v, sheets), v
         self.notes = notes(ref, C.Catalog(self.cfg), v, sheets) + warn
 
@@ -99,6 +100,10 @@ class Car:
                 base, _orm, _rect = L._face_maps(v, f, sheets.get(f), color, cache)
                 self.scene["textures"].pop(m["maps"]["base"], None)
                 m["maps"]["base"] = SC.add_texture(self.scene, base, name=L.FACE_NAMES[f], wrap="clamp")
+        if var.get("finish", "gloss") != self.finish:
+            self.finish = var.get("finish", "gloss")
+            L.set_finish(self.scene, self.finish)
+            got["finish"] = True
         for m in self.scene["materials"].values():           # espejos, ruedas y demás van del color de la carrocería
             if m["name"] == "Pintura":
                 m["color"] = color

@@ -468,7 +468,8 @@ class Proyecto(Tmp):
         self.assertEqual(st["project"], "done")
         self.assertEqual(st["vehicle"], "next")
         self.assertEqual(st["design"], "todo")          # fase 2b: ya se puede
-        self.assertEqual(st["preview"], "unavailable")
+        self.assertEqual(st["preview"], "todo")
+        self.assertEqual(st["production"], "unavailable")
         SM.set_vehicle(doc, C.normalize(ficha()))
         self.assertEqual({s["key"]: s["state"] for s in SM.pipeline(doc)}["vehicle"], "done")
 
@@ -629,12 +630,12 @@ class Vista(Tmp):
         from PySide6.QtWidgets import QPushButton
         v = self.v
 
-        def btn(text, page="panel"):
+        def btn(text, page="project"):
             return next(b for b in v.frame.page(page).findChildren(QPushButton) if b.text().strip() == text)
         v.export()
         self.assertIn("proyecto", v.saved_lbl.text())
         with mock.patch("signage.view.QInputDialog.getText", return_value=("Furgo", True)):
-            btn("Nuevo proyecto").click()
+            btn("Nuevo proyecto", "panel").click()
             self.assertEqual(v.doc["name"], "Furgo")
             btn("Renombrar").click()
         self.assertEqual(v.doc["variants"][0]["name"], "Furgo")
@@ -771,7 +772,7 @@ class Vista(Tmp):
         v = self.v
         self.assertIsInstance(v.frame, VK.WorkspaceFrame)
         keys = v.frame.keys()
-        self.assertEqual(keys[:4], ["panel", "vehicle", "design", "production"])
+        self.assertEqual(keys[:6], ["panel", "project", "vehicle", "design", "look3d", "production"])
         self.assertFalse(v.frame.is_locked("design"))
         planned = [w for w, _, st in R.get("signage").workflows if st == "planned"]
         self.assertTrue(planned and all(v.frame.is_locked(w) for w in planned))

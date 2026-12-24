@@ -32,6 +32,7 @@ MAX_TEX = 4096
 PAINTS = {"paint": {"roughness": 0.4, "clearcoat": 1.0}, "glass": {"color": "#0C1117", "roughness": 0.05, "clearcoat": 1.0},
           "rubber": {"color": "#17181A", "roughness": 0.85}, "plastic": {"color": "#1B1C1F", "roughness": 0.6},
           "chrome": {"color": "#C9CBCE", "metallic": 1.0, "roughness": 0.22}}
+FINISH = {"gloss": (0.4, 1.0), "satin": (0.45, 0.25), "matte": (0.85, 0.0)}       # vinilo: rugosidad y capa brillante
 FACE_NAMES = {"left": "Lateral izquierdo", "right": "Lateral derecho", "front": "Frontal", "rear": "Trasera", "top": "Techo"}
 
 
@@ -210,7 +211,8 @@ def _images(d) -> list[str]:
 def _vehicle_sig(var: dict, v: dict, sheets: dict) -> str:
     from signage import sheet as SH
     seen = {f: [d.get("w"), d.get("h"), d.get("bg"), SH.art_elements(d)] for f, d in sheets.items() if d}
-    return _sig(v["sha256"], var.get("base_color"), seen, _files(p for d in seen.values() for p in _images(d[3])))
+    fin = [] if var.get("finish", "gloss") == "gloss" else [var["finish"]]         # con el de siempre, la huella de siempre
+    return _sig(v["sha256"], var.get("base_color"), seen, _files(p for d in seen.values() for p in _images(d[3])), *fin)
 
 
 def _face_maps(v: dict, face: str, d: dict | None, color: str, cache) -> tuple[bytes, bytes, tuple]:
@@ -239,13 +241,31 @@ def _face_maps(v: dict, face: str, d: dict | None, color: str, cache) -> tuple[b
     rough = np.full((H, W), PAINTS["paint"]["roughness"], np.float32)
     lamp = "#B3161C" if face == "rear" else "#E4E8EC"
     for ch, c, r in ((0, PAINTS["glass"]["color"], 0.05), (1, lamp, 0.12), (2, PAINTS["plastic"]["color"], 0.6), (3, "#EDEDE8", 0.5)):
-        m = mask[..., ch]
+        at = mask[..., ch] > 0                                    # casi todo es chapa: solo se tocan esas zonas
+        m = mask[..., ch][at]
         q = QColor(c)
-        rgb += (np.array([q.red(), q.green(), q.blue()], np.float32) - rgb) * m[..., None]
-        rough += (r - rough) * m
+        rgb[at] += (np.array([q.red(), q.green(), q.blue()], np.float32) - rgb[at]) * m[:, None]
+        rough[at] += (r - rough[at]) * m
     orm = np.dstack([np.zeros_like(rough), rough, np.ones_like(rough)])[..., :3]      # BGR: metal 0, rugosidad, oclusión 1
     enc = lambda a: cv2.imencode(".png", np.clip(a, 0, 255).round().astype(np.uint8))[1].tobytes()  # noqa: E731
     return enc(rgb[..., ::-1]), enc(orm * 255), (u0, v0, u1, v1)
+
+
+def set_finish(sc: dict, finish: str) -> None:
+    """El acabado del vinilo (`FINISH`) en la escena de un vehículo, sin volver a pintar el rótulo."""
+    import cv2
+    rough, coat = FINISH.get(finish, FINISH["gloss"])
+    lut = np.arange(256, dtype=np.uint8)
+    lut[[round(r * 255) for r, _c in FINISH.values()]] = round(rough * 255)          # la chapa; cristales y faros tienen otros valores
+    for m in sc["materials"].values():
+        if m["name"] == "Pintura":
+            m["roughness"], m["clearcoat"] = rough, coat
+        elif m["name"] in FACE_NAMES.values() and (t := sc["textures"].get(m["maps"].get("orm"))):
+            orm = cv2.imdecode(np.frombuffer(t["data"], np.uint8), cv2.IMREAD_COLOR)
+            orm[..., 1] = lut[orm[..., 1]]
+            sc["textures"].pop(m["maps"]["orm"])
+            m["maps"]["orm"] = SC.add_texture(sc, cv2.imencode(".png", orm)[1].tobytes(), name=m["name"], wrap="clamp")
+            m["clearcoat"] = coat
 
 
 def vehicle_scene(var: dict, v: dict, sheets: dict, folder: str | None) -> tuple[dict, list[str]]:
@@ -276,6 +296,8 @@ def vehicle_scene(var: dict, v: dict, sheets: dict, folder: str | None) -> tuple
         prims = SC.prim(np.concatenate([pc["pos"] for pc, _m in got]), np.concatenate([pc["tri"] + a for (pc, _m), a in zip(got, n)]),
                         np.concatenate([pc["nrm"] for pc, _m in got]), uv, mat)
         SC.add_object(sc, prims, f"{name} (cristal)" if sh == "glass" and _k in v["faces"] else name)
+    if var.get("finish", "gloss") != "gloss":
+        set_finish(sc, var["finish"])
     return sc, list(mesh["warnings"])
 
 

@@ -3,8 +3,8 @@
 Lógica en signage/model, catalog, parametric, drawing y store.
 
 Secciones de esta versión (fases 1, 2 y 2b; las que aún no existen se ven, pero no se pulsan ni fingen funcionar):
-- Panel: pasos del flujo con su estado real, estado del trabajo, cliente, notas, variantes (la aprobada queda
-  bloqueada), fotos de referencia del vehículo y la lista de proyectos.
+- Panel: pasos del flujo con su estado real y la lista de proyectos.
+- Proyecto: estado del trabajo, cliente, notas, variantes (la aprobada queda bloqueada) y fotos de referencia del vehículo.
 - Vehículo: el catálogo por categorías con su ficha (dimensiones conocidas, origen, precisión, licencia), cada cara
   dibujada con paneles, juntas, cristales y zonas no imprimibles, la superficie rotulable, exportar la plantilla SVG
   de una cara a 1:1 (orientativa si el modelo lo es) y elegir el del proyecto.
@@ -12,6 +12,7 @@ Secciones de esta versión (fases 1, 2 y 2b; las que aún no existen se ven, per
   ver cada cara con su plantilla y los avisos (arte sobre cristales o zonas no imprimibles), editarla con la vista
   de Graphics que presta el Shell bajo una banda de SIGNAGE (`gband`), rehacer la plantilla y exportar pruebas
   (PDF a escala, PNG). Producción sigue en la fase 7.
+- Vista 3D (`signage.look_page`): el vehículo con el rótulo puesto, solo para enseñarlo.
 - Producción: perfil del taller y panelado (ancho de bobina, solape, exceso) sin valores por defecto inventados.
 """
 from __future__ import annotations
@@ -34,7 +35,9 @@ import ui as UI
 import workspaces.view_kit as VK
 from signage import catalog as C
 from signage import drawing as SD
+from signage import look_page as LP
 from signage import model as SM
+from signage import page_kit as PK
 from signage import sheet as SH
 from signage import store as SS
 from textos import claro, coma
@@ -72,6 +75,8 @@ class SignageView(QWidget):
         self.catalog = C.Catalog(cfg_dir)
         self.profiles = PR.Profiles(cfg_dir)
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.cars = PK.Cars(self)
+        self._off = None
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -80,9 +85,11 @@ class SignageView(QWidget):
         v.addWidget(self.frame)
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
-        self.frame.add_page("panel", "Panel", "info", self._project_page())
+        self.frame.add_page("panel", "Panel", "info", self._panel_page())
+        self.frame.add_page("project", "Proyecto", "folder", self._project_page())
         self.frame.add_page("vehicle", "Vehículo", "vehicle", self._vehicle_page())
         self.frame.add_page("design", "Diseño", "pen", self._design_page())
+        self.look3d = self.frame.add_page("look3d", "Vista 3D", "part3d", LP.LookPage(self))
         self.frame.add_page("production", "Producción", "export", self._production_page())
         self.frame.add_planned()
         self.gband = VK.BorrowBand("signage", "Volver a la lámina")
@@ -100,6 +107,7 @@ class SignageView(QWidget):
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
         self.frame.go("panel")
+        self.frame.pageChanged.connect(lambda _k: self._refresh_page())
         self._fill_catalog()
         self._refresh_all()
         QTimer.singleShot(0, self._open_last)
@@ -139,9 +147,8 @@ class SignageView(QWidget):
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
 
-    def _project_page(self) -> QWidget:
-        page = VK.Page(TITLE, "El encargo abierto: en qué paso está, para quién es, sus variantes y las fotos del "
-                              "vehículo.")
+    def _panel_page(self) -> QWidget:
+        page = VK.Page(TITLE, "El encargo abierto y en qué paso está.")
         self.p_page = page
         self.p_title = page.h1
         b_new = page.primary("  Nuevo proyecto", "plus")
@@ -154,7 +161,33 @@ class SignageView(QWidget):
         main.add(self.p_summary)
         self.p_warn = VK.note("", "warn")
         main.add(self.p_warn)
+        self.p_empty = VK.note("Todavía no hay ningún proyecto abierto. Un proyecto reúne un encargo de rotulación: "
+                               "cliente, vehículo, propuestas y archivos para el taller.", "empty")
+        main.add(self.p_empty)
+        main.lay.addStretch(1)
 
+        self.proj_list = QListWidget()
+        self.proj_list.setObjectName("list")
+        self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
+        side.add(self.proj_list, 1)
+        row = QHBoxLayout()
+        b_open = VK.button("Abrir", "ghost", "open")
+        b_open.clicked.connect(lambda: self.proj_list.currentItem() and
+                               self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
+        b_new2 = VK.button("Nuevo", "ghost", "plus")
+        b_new2.clicked.connect(lambda: self.new_project())
+        VK.needs(self.proj_list, b_open, tip="Elige antes un proyecto de la lista")
+        row.addWidget(b_open)
+        row.addWidget(b_new2)
+        row.addStretch(1)
+        side.add(row)
+        page.add(VK.note("Empieza por el vehículo, crea la lámina en Diseño y edita cada cara en Graphics. En «Vista 3D» se ve "
+                         "puesto; lo que se imprime y se corta sale siempre de la lámina.", "faint"))
+        return page
+
+    def _project_page(self) -> QWidget:
+        page = VK.Page("Proyecto", "Para quién es, sus propuestas y las fotos del vehículo.")
+        main = page.card("Encargo")
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
         f.setContentsMargins(0, 12, 0, 0)
@@ -203,7 +236,7 @@ class SignageView(QWidget):
         vb.addWidget(self.b_unlock)
         vb.addStretch(1)
         vrow.addLayout(vb)
-        f.addRow("Variantes", vrow)
+        f.addRow("Propuestas", vrow)
         self.v_lock = VK.note("", "warn")
         f.addRow("", self.v_lock)
 
@@ -225,29 +258,8 @@ class SignageView(QWidget):
         rrow.addLayout(rb)
         f.addRow("Fotos del vehículo", rrow)
         main.add(self.p_form)
-        self.p_empty = VK.note("Todavía no hay ningún proyecto abierto. Un proyecto reúne un encargo de rotulación: "
-                               "cliente, vehículo, variantes del diseño y, más adelante, sus archivos de producción.",
-                               "empty")
-        main.add(self.p_empty)
-        main.lay.addStretch(1)
-
-        self.proj_list = QListWidget()
-        self.proj_list.setObjectName("list")
-        self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        side.add(self.proj_list, 1)
-        row = QHBoxLayout()
-        b_open = VK.button("Abrir", "ghost", "open")
-        b_open.clicked.connect(lambda: self.proj_list.currentItem() and
-                               self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
-        b_new2 = VK.button("Nuevo", "ghost", "plus")
-        b_new2.clicked.connect(lambda: self.new_project())
-        VK.needs(self.proj_list, b_open, tip="Elige antes un proyecto de la lista")
-        row.addWidget(b_open)
-        row.addWidget(b_new2)
-        row.addStretch(1)
-        side.add(row)
-        page.add(VK.note("Empieza por el vehículo, crea la lámina en Diseño y edita cada cara en Graphics. Los archivos "
-                         "de imprenta y corte todavía no están en esta versión.", "faint"))
+        self.p_none = VK.note("Abre o crea antes un proyecto, en el Panel.", "empty")
+        main.add(self.p_none)
         return page
 
     def _vehicle_page(self) -> QWidget:
@@ -386,7 +398,6 @@ class SignageView(QWidget):
 
     # ------------------------------------------------------------------ navegación
     def show_section(self, key: str) -> None:
-        key = {"project": "panel"}.get(key, key)
         if key in self.frame.keys() and not self.frame.is_locked(key):
             self.frame.go(key)
         else:
@@ -477,7 +488,7 @@ class SignageView(QWidget):
         SS.STORE.delete(self.cfg, self.doc["id"])
         self.qs.remove("signage/last")
         self._set_doc(None)
-        self.show_section("project")
+        self.show_section("panel")
 
     def restore_deleted(self) -> None:
         items = SS.STORE.deleted_projects(self.cfg)
@@ -571,7 +582,12 @@ class SignageView(QWidget):
     def shutdown(self) -> None:
         if self.gband.view is not None:
             self.close_face(go=False)
+        self.cars.stop()
         self.save_now()
+        self.look3d.release()
+        if self._off is not None:
+            self._off.close()
+            self._off = None
 
     def release_view(self, env: str, view) -> None:
         """El Shell recoge la vista de Graphics prestada (al cambiar de entorno o desde «Volver a la lámina»)."""
@@ -644,10 +660,17 @@ class SignageView(QWidget):
         v = self._cur_variant()
         if self._loading or v is None or v["id"] == self.doc["active_variant"]:
             return
-        self.doc["active_variant"] = v["id"]
+        self.activate_variant(v["id"])
+
+    def activate_variant(self, vid: str) -> None:
+        """La propuesta con la que se trabaja: la misma en todas las páginas."""
+        if not self.doc or SM.variant(self.doc, vid) is None or vid == self.doc["active_variant"]:
+            return
+        self.doc["active_variant"] = vid
         self._changed("Variante activa", "active_variant")
-        self._refresh_variant_state()
+        self._refresh_project()
         self._refresh_design()
+        self._refresh_page()
 
     def _variant_op(self, label: str, fn, *a) -> None:
         if not self.doc:
@@ -1209,6 +1232,22 @@ class SignageView(QWidget):
         self._refresh_design()
         self._refresh_production()
         self._refresh_actions()
+        self._refresh_page()
+
+    def _refresh_page(self) -> None:
+        """Las páginas del 3D y del taller se ponen al día al verlas."""
+        page = self.frame.pages.currentWidget()
+        if isinstance(page, PK.WorkPage):
+            page.refresh()
+
+    def offscreen(self):
+        """El pintor sin ventana de las imágenes que se guardan o se envían; uno para todo el espacio."""
+        if self._off is None:
+            from render3d import pbr
+            self._off = pbr.SceneOffscreen()
+        if not self._off.ok:
+            raise RuntimeError("este equipo no puede pintar en 3D (hace falta OpenGL 3.3)")
+        return self._off
 
     def _refresh_actions(self) -> None:
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
@@ -1218,6 +1257,7 @@ class SignageView(QWidget):
         has = self.doc is not None
         self.p_form.setVisible(has)
         self.p_empty.setVisible(not has)
+        self.p_none.setVisible(not has)
         VK.clear_layout(self.steps_row)
         if not has:
             self.p_title.setText(TITLE)
@@ -1234,8 +1274,8 @@ class SignageView(QWidget):
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"] if step["state"] != "unavailable"
                          else "Todavía no está en esta versión de SIGNAGE STUDIO")
-            if step["key"] in ("project", "vehicle", "design"):
-                b.clicked.connect(lambda _=False, k=step["key"]: self.show_section(k))
+            if key := {"preview": "look3d", "layout": "production"}.get(step["key"], step["key"]):
+                b.clicked.connect(lambda _=False, k=key: self.show_section(k))
             self.steps_row.addWidget(b)
         self.steps_row.addStretch(1)
         s = SM.summary(self.doc)

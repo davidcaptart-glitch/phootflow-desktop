@@ -24,9 +24,7 @@ SIGNAGE = register(Workspace(
     engines=("graphics_layout", "vector_geometry", "vectorize", "document_layout", "asset_management",
              "document_store", "production", "export", "viewer_3d", "material", "warp", "model_3d_import"),
     workflows=(("vehicle_wrap", "Rotulación de vehículos", DEVELOPMENT),
-               ("storefront", "Escaparates y cristaleras", PLANNED),
-               ("signage", "Rótulos y señalética", PLANNED),
-               ("large_format", "Gran formato", PLANNED)),
+               ("real_photo", "Sobre una foto real", PLANNED)),       # rótulos, lonas y escaparates se hacen en FLOW
     integrations=(("graphics", "Láminas por cara editadas con Graphics", PLANNED),
                   ("vector", "Logotipos y vinilo de corte en Vector", PLANNED),
                   ("production", "Panelado, preflight y exportación", PLANNED),

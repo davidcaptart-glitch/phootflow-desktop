@@ -29,13 +29,14 @@ STATUSES = {"draft": "Borrador", "design": "Diseño", "client_review": "Revisió
             "production": "En producción", "completed": "Terminado", "archived": "Archivado"}
 OPEN_STATUSES = ("draft", "design", "client_review", "approved", "production")
 REFERENCE_KINDS = ("photo", "image")
+FINISHES = {"gloss": "Brillo", "satin": "Satinado", "matte": "Mate"}
 MAX_VARIANTS = 50
 MAX_MM = 5000.0           # anchos de bobina, solapes y excesos: más es un error de unidades
 
 # pasos del flujo y los que existen en esta versión (los demás se ven, pero no se pulsan)
 STEPS = (("project", "Proyecto"), ("vehicle", "Vehículo"), ("design", "Diseño"), ("preview", "Vista 3D"),
          ("layout", "Paneles 2D"), ("production", "Producción"))
-AVAILABLE = {"project", "vehicle", "design"}
+AVAILABLE = {"project", "vehicle", "design", "preview"}
 
 
 def new_id(prefix: str = "sg") -> str:
@@ -68,6 +69,8 @@ def _variant(x: dict) -> dict | None:
             "base_color": x["base_color"] if isinstance(x.get("base_color"), str)
             and re.fullmatch(r"#[0-9A-Fa-f]{6}", x["base_color"]) else None,
             "notes": str(x.get("notes") or ""),
+            "finish": x["finish"] if x.get("finish") in FINISHES else "gloss",      # cómo se ve el vinilo en 3D
+            "show": bool(x.get("show", True)),                                      # ¿va en lo que se enseña al cliente?
             "approved": {"when": _num(ap.get("when"), time.time()), "status_log": int(_num(ap.get("status_log"), 0))}
             if ap else None,
             "created": _num(x.get("created"), time.time())}
@@ -252,11 +255,10 @@ def set_variant(doc: dict, vid: str, **fields) -> None:
         raise KeyError(vid)
     if is_locked(v):
         raise ValueError("La variante está aprobada: desbloquéala o duplícala para cambiarla.")
-    for k in ("base_color", "notes"):
-        if k in fields:
-            v[k] = fields[k]
+    keys = ("base_color", "notes", "finish")
+    v.update({k: fields[k] for k in keys if k in fields})
     new = _variant(v)
-    v.update({k: new[k] for k in ("base_color", "notes")})
+    v.update({k: new[k] for k in keys})
 
 
 # ------------------------------------------------------------------ fotos de referencia
@@ -306,7 +308,7 @@ def pipeline(doc: dict) -> list[dict]:
             "layout": False, "production": any(x.get("ready") for x in doc["exports"])}
     detail = {"project": STATUSES[doc["status"]],
               "vehicle": doc["vehicle"]["name"] if doc["vehicle"] else "Elige un vehículo del catálogo",
-              "design": "Lámina por cara, con Graphics", "preview": "", "layout": "", "production": ""}
+              "design": "Lámina por cara, con Graphics", "preview": "Cómo queda puesto, para enseñarlo", "layout": "", "production": ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:
