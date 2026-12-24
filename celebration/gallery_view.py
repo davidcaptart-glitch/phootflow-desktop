@@ -19,6 +19,7 @@ import celebration.delivery as CD
 import celebration.thumbs as CT
 import theme
 import workspaces.view_kit as VK
+from textos import claro
 
 NO_DRIVE = "Conecta Google Drive en Ajustes › Almacenamiento y nube para compartir."
 
@@ -336,7 +337,7 @@ class GallerySection(QObject):
             if way == "mail":
                 people = CD.people_from(self.mails.text(), d)
         except CD.NotAllowed as e:
-            self.v._info(str(e))
+            self.v._info(claro(e))
             return
         res = self._dialog(way == "mail")
         if not res:
@@ -464,7 +465,7 @@ class GallerySection(QObject):
             try:
                 CD.decide(self.v.cfg, self.found[i]["id"], action)
             except (ValueError, OSError) as e:
-                self.v._info(str(e))
+                self.v._info(claro(e))
             self.refresh()
 
     def accept_all(self) -> None:

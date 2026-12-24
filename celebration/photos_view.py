@@ -25,6 +25,7 @@ import portrait.thumbs as TH
 import ui as UI
 import workspaces.photo_sessions as PS
 import workspaces.view_kit as VK
+from textos import claro
 
 MAX_SHOWN = 6000         # fotos a la vez en la rejilla (el resto, filtrando); cada miniatura se abre al verse
 THUMB = 132
@@ -359,7 +360,7 @@ class PhotosSection:
         try:
             s = CM.link_source(self.doc, folder, team=team)
         except (OSError, ValueError) as e:
-            self.v._info(str(e))
+            self.v._info(claro(e))
             return None
         self.v._changed("Enlazar sesión de fotos")
         self._fill_sources(s["id"])
@@ -494,7 +495,7 @@ class PhotosSection:
         try:
             self.set_offset(s["id"], cam, parse_offset(text))
         except ValueError as e:
-            self.v._info(str(e))
+            self.v._info(claro(e))
 
     def sync(self, ref_key: str, other_key: str) -> int:
         by = {p["key"]: p for p in self.photos}
@@ -514,7 +515,7 @@ class PhotosSection:
             secs = self.sync(*dlg.chosen())
             self.v._info(f"Desfase de la cámara: {format_offset(secs)}.")
         except ValueError as e:
-            self.v._info(str(e))
+            self.v._info(claro(e))
 
     # ------------------------------------------------------------------ momentos a mano
     def selected_keys(self) -> list[str]:

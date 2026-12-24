@@ -42,6 +42,7 @@ import ui as UI
 import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank, fit_to_current
+from textos import claro
 
 APP = "PhootFlow"
 TITLE = "CELEBRATION STUDIO"
@@ -831,7 +832,7 @@ class CelebrationView(QWidget):
         try:
             doc = CS.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir la celebración:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir la celebración:\n{claro(e)}")
             return
         doc = CS.STORE.recover(self.cfg, pid, doc, lambda: self._ask(
             "Esta celebración tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -843,7 +844,7 @@ class CelebrationView(QWidget):
         try:
             doc = CS.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_project(doc["id"])
         return True
@@ -886,7 +887,7 @@ class CelebrationView(QWidget):
         try:
             CS.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, str(e))
+            QMessageBox.warning(self, TITLE, claro(e))
             return
         self.open_project(r["id"])
 
@@ -896,8 +897,13 @@ class CelebrationView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            CS.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                CS.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -955,7 +961,7 @@ class CelebrationView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             CS.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         self.gallery.stop()
@@ -1123,7 +1129,7 @@ class CelebrationView(QWidget):
             CM.set_face_recognition(self.doc, on)
         except ValueError as e:
             self.pv_faces.setChecked(False)
-            self._info(str(e))
+            self._info(claro(e))
             return
         self._changed("Reconocimiento de caras")
         self._refresh_privacy()

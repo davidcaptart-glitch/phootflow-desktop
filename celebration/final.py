@@ -25,6 +25,7 @@ import celebration.delivery as CD
 import celebration.model as CM
 import portrait.delivery as PD
 import workspaces.photo_sessions as PS
+from textos import claro, coma
 
 SCOPES = {"all": "Todas las que has conservado", "picked": "Las de «Selección»", "client": "Las que ha pedido el cliente"}
 WEB_PX = 2048
@@ -166,7 +167,7 @@ def prepare(cfg: str, doc: dict, rows: list[dict], dest: str = "", web: bool = F
     dest = os.path.normpath(dest or base_dir(doc))
     pv = preview(doc, rows, dest, web, pack)
     if not pv["fits"]:
-        raise PD.NotAllowed(f"No cabe en ese disco: faltan unos {pv['missing_bytes'] / 1e9:.1f} GB. Elige otra carpeta.")
+        raise PD.NotAllowed(f"No cabe en ese disco: faltan unos {coma(pv['missing_bytes'] / 1e9):.1f} GB. Elige otra carpeta.")
     known, taken = _known(doc), set()
     res = {"dest": dest, "files": [], "zip": "", "new": 0, "same": 0, "stale": [], "errors": [], "cancelled": False}
     sizes = [(FULL, None, 97)] + ([(WEB, WEB_PX, 88)] if web else [])
@@ -218,7 +219,7 @@ def prepare(cfg: str, doc: dict, rows: list[dict], dest: str = "", web: bool = F
                 except Exception as e:  # noqa: BLE001 - una foto rota no tumba la entrega
                     if isinstance(e, OSError) and (e.errno == errno.ENOSPC or getattr(e, "winerror", 0) in (39, 112)):
                         raise PD.NotAllowed("El disco se ha llenado. La carpeta queda como estaba: elige otra.") from e
-                    res["errors"].append((r["name"], f"{type(e).__name__}: {e}"))
+                    res["errors"].append((r["name"], claro(e)))
                 tick()
         if album is not None:
             import celebration.album as CA

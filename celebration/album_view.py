@@ -24,6 +24,7 @@ import theme
 import workspaces.view_kit as VK
 from celebration.gallery_view import _Job, _n
 from celebration.selection_view import ROLE, RowDelegate, _label, _scroll
+from textos import coma
 
 PORTADA = "·portada"
 SHOWN = 6                    # avisos de imprenta a la vista antes de «Ver los que faltan»
@@ -1254,8 +1255,8 @@ class AlbumSection(QObject):
             name = f"la foto {el.get('name', '')}" if el else "una foto"
             ppp = x["message"].split(" a ")[-1].split(" ppp")[0]
             title = f"Página {x['page'] + 1}: {name} " + ("se verá borrosa" if x["level"] == "error" else "va justa")
-            sub = (f"{ppp} ppp a este tamaño, y el mínimo son {prof.get('min_dpi', 150):g}." if x["level"] == "error" else
-                   f"{ppp} ppp. Se recomiendan {prof.get('rec_dpi', 300):g}; se puede imprimir.")
+            sub = (f"{ppp} ppp a este tamaño, y el mínimo son {coma(prof.get('min_dpi', 150)):g}." if x["level"] == "error" else
+                   f"{ppp} ppp. Se recomiendan {coma(prof.get('rec_dpi', 300)):g}; se puede imprimir.")
         elif x["code"] == "icc":
             title = "Falta el perfil de color de tu imprenta"
             sub = "Sin él, los colores del papel pueden variar un poco. Pídeselo a tu imprenta."
