@@ -120,16 +120,26 @@ class Files:
         return False
 
     def _png(self) -> bytes | None:
-        """La miniatura: lo que se ve ahora."""
+        """La miniatura: cómo se ve la pieza ahora, aunque el 3D esté tapado por otra página. None si el equipo no puede pintarla."""
         try:
             w = self.v
-            if not w.isVisible() or w.width() < 8:
+            if w.width() < 8:
                 return None
             im = w.grab_image(PNG_SIDE / max(w.width(), w.height()))
             b = QBuffer()
             b.open(QBuffer.WriteOnly)
             return bytes(b.data()) if im.save(b, "PNG") else None
         except Exception:                                      # noqa: BLE001 — sin miniatura, el archivo se guarda igual
+            return None
+
+    @staticmethod
+    def _last_png(path: str, doc_id: str) -> bytes | None:
+        """La miniatura que ya tenía el archivo, si es de este mismo documento: guardar encima no se la quita."""
+        from forms import package as PK
+        try:
+            got = PK.read(path, ("png",))
+            return got["png"] if got["doc"].get("id") == doc_id else None
+        except (OSError, ValueError):                          # no existe todavía, o no es de FORMS
             return None
 
     # ------------------------------------------------------------------ el archivo de PhootFlow
@@ -166,7 +176,7 @@ class Files:
             self.ui.say(tr("Espera un momento: aún está calculando"))
             return False
         self.save_now()                                       # aquí, no en el hilo: el guardado solo va en este
-        doc, step, png = self.file_doc(), not FE.blocked("forms", FE.PRINT), self._png()
+        doc, step, png = self.file_doc(), not FE.blocked("forms", FE.PRINT), self._png() or self._last_png(path, self.file_doc()["id"])
 
         def end(r, err):
             if err is not None:

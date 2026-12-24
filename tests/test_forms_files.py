@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import tests._qt_env  # noqa: F401
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
 import forms_files as FF
@@ -20,6 +21,12 @@ from tests.test_forms_combine import box
 from tests.test_forms_view import wait
 
 APP = QApplication.instance() or QApplication([])
+
+
+def picture() -> QImage:
+    im = QImage(64, 64, QImage.Format_RGB32)
+    im.fill(QColor("#3366AA"))
+    return im
 
 
 @unittest.skipUnless(P.HAS, P.WHY)
@@ -59,8 +66,31 @@ class Archivos(unittest.TestCase):
         w.change("Caja", lambda p: box(p, 0, 0, 60, 40, 20), True)
         self.idle(w)
 
+    def test_thumbnail_is_not_lost(self):
+        """Con el 3D tapado también sale; si el equipo no puede pintarla, se queda la que tenía el archivo."""
+        w = self.w
+        self.put()
+        p = os.path.join(self.t, "Tapa.pfpart")
+        w._save_path = lambda *a: p
+        with mock.patch.object(w.v, "grab_image", lambda *a, **k: picture()):
+            w.v.setVisible(False)
+            w.save_as()
+            self.idle()
+        first = PK.read(p)["png"]
+        self.assertTrue(first)
+        with mock.patch.object(w.v, "grab_image", lambda *a, **k: QImage()):
+            w.change("Alto", lambda d: d["features"][-1].update(distance=30))
+            self.idle()
+            w.save_now(True)
+            self.idle()
+            got = PK.read(p)
+            self.assertEqual((D.first(got["doc"])["features"][-1]["distance"], got["png"]), (30, first))
+            self.assertIsNone(w._last_png(p, "otra"))          # la de otro documento no vale
+
     def test_save_change_and_open_elsewhere(self):
         w = self.w
+        if not w.v.r.ok:                                       # sin tarjeta gráfica (offscreen) el visor no pinta
+            w.v.grab_image = lambda *a, **k: picture()
         self.assertEqual(w.save_as(), "")                      # vacía: no pregunta nada
         self.put()
         self.assertIn("Solo en PhootFlow", w.ui.name.toolTip())
