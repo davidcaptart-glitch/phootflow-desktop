@@ -23,6 +23,7 @@ from dtf import prep as DP
 from dtf import profile as DPF
 from dtf import sheet as DSH
 from dtf import white as DW
+from textos import claro, coma
 
 SIDE = DC.PREP_SIDE
 STATES = {"never": "Sin revisar", "current": "Revisado", "outdated": "Ha cambiado algo desde la última revisión"}
@@ -121,7 +122,7 @@ def design_issues(doc: dict, d: dict, profile: dict | None, link: str = "ok", ca
         except InterruptedError:
             raise Cancelled from None
         except Exception as e:  # noqa: BLE001 — un archivo ilegible es una incidencia, no un fallo del preflight
-            return [PC.issue(PC.ERROR, "unreadable", f"No se puede leer el diseño: {e}", where=d["name"], design=d["id"],
+            return [PC.issue(PC.ERROR, "unreadable", f"No se puede leer el diseño: {claro(e)}", where=d["name"], design=d["id"],
                              why="Sin él la plancha saldría con un hueco.", fix="Ábrelo en su editor y vuelve a guardarlo.",
                              go="designs")], None
     file_codes = {"missing", "modified", "no_size"}
@@ -162,7 +163,7 @@ def sheet_issues(doc: dict, s: dict, profile: dict | None, cuts: dict | None = N
                 "otra.", "Sepáralas o pulsa «Colocar automáticamente».", items=sorted({i for p in touch for i in p}))
         near = [p for p in c["overlap"] if p not in touch]
         if near:
-            add(PC.WARNING, "near", f"{len(near)} pareja(s) de copias están a menos de {s['gap_mm']:g} mm.",
+            add(PC.WARNING, "near", f"{len(near)} pareja(s) de copias están a menos de {coma(s['gap_mm']):g} mm.",
                 "Cuesta cortarlas o pelarlas sin dañar la de al lado.", "Sepáralas o baja la separación de la plancha.",
                 items=sorted({i for p in near for i in p}))
     if c["outside"]:
@@ -174,14 +175,14 @@ def sheet_issues(doc: dict, s: dict, profile: dict | None, cuts: dict | None = N
     L = DSH.used_length(s, D)
     p = DPF.section(profile)
     if p["roll_width_mm"] is not None and s["width_mm"] > p["roll_width_mm"] + 0.05:
-        add(PC.ERROR, "too_wide", f"La plancha mide {s['width_mm']:g} mm de ancho y el film del taller "
-            f"{p['roll_width_mm']:g} mm.", "Lo que sobra no se imprime.", "Pon el ancho del taller y vuelve a colocar.")
+        add(PC.ERROR, "too_wide", f"La plancha mide {coma(s['width_mm']):g} mm de ancho y el film del taller "
+            f"{coma(p['roll_width_mm']):g} mm.", "Lo que sobra no se imprime.", "Pon el ancho del taller y vuelve a colocar.")
     if p["max_length_mm"] is not None and L > p["max_length_mm"] + 0.05:
-        add(PC.ERROR, "too_long", f"La plancha mide {L:.0f} mm de largo y el taller admite {p['max_length_mm']:g} mm.",
+        add(PC.ERROR, "too_long", f"La plancha mide {L:.0f} mm de largo y el taller admite {coma(p['max_length_mm']):g} mm.",
             "El taller no podrá abrirla o imprimirla de una vez.", "Reparte los diseños en dos planchas.")
     for key, code, text in (("margin_mm", "small_margin", "margen"), ("gap_mm", "small_gap", "separación")):
         if p[key] is not None and s[key] < p[key] - 0.01:
-            add(PC.WARNING, code, f"La plancha tiene {s[key]:g} mm de {text} y el taller pide {p[key]:g} mm.",
+            add(PC.WARNING, code, f"La plancha tiene {coma(s[key]):g} mm de {text} y el taller pide {coma(p[key]):g} mm.",
                 "El taller puede rechazarla.", "Pon el valor del taller y vuelve a colocar.")
     dpi = DPF.dpi(profile)
     side = max(PC.px_for_mm(s["width_mm"], dpi), PC.px_for_mm(L, dpi))

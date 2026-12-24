@@ -37,6 +37,7 @@ from dtf import prep as DP
 from dtf import profile as DPF
 from dtf import sheet as DSH
 from dtf import white as DW
+from textos import claro, coma
 
 STRIPE = 256
 LEVEL = 3                    # compresión: más alta tarda mucho más y apenas ahorra
@@ -262,7 +263,7 @@ def export_plate(doc: dict, sheet_id: str, profile: dict | None, folder: str, op
     p = plan(doc, sheet, profile)
     os.makedirs(folder, exist_ok=True)
     if _free(tempfile.gettempdir()) < p["temp"] * 1.1 or _free(folder) < p["temp"] * 0.5:
-        raise ExportError(f"Falta espacio en el disco: hacen falta unos {p['temp'] * 1.6 / 1e9:.1f} GB libres mientras "
+        raise ExportError(f"Falta espacio en el disco: hacen falta unos {coma(p['temp'] * 1.6 / 1e9):.1f} GB libres mientras "
                           "se exporta.")
     cuts = {}
     formats = [k for k in ("svg", "dxf", "pdf") if opt[k]]
@@ -276,7 +277,7 @@ def export_plate(doc: dict, sheet_id: str, profile: dict | None, folder: str, op
     if not any(lines for _, lines in placed):
         formats = []
     if "pdf" in formats and max(p["width_mm"], p["length_mm"]) > DC.PDF_MAX_MM:
-        raise ExportError(f"Un PDF no admite páginas de más de {DC.PDF_MAX_MM / 1000:g} m: guarda el corte en SVG o DXF.")
+        raise ExportError(f"Un PDF no admite páginas de más de {coma(DC.PDF_MAX_MM / 1000):g} m: guarda el corte en SVG o DXF.")
     suffixes = ["_color.png"] + (["_blanco.png"] if opt["mask"] else []) + [f"_corte.{k}" for k in formats] + \
         ["_ficha.txt"] + ([".zip"] if opt["zip"] else [])
     finals = names(folder, f"{safe(doc['name'])}_{safe(sheet['name'])}", suffixes)
@@ -329,7 +330,7 @@ def export_plate(doc: dict, sheet_id: str, profile: dict | None, folder: str, op
             raise Cancelled from None
         if isinstance(e, OSError):
             full = e.errno == errno.ENOSPC or getattr(e, "winerror", 0) == 112
-            raise ExportError("Se ha llenado el disco." if full else f"No se pudo escribir: {e}") from e
+            raise ExportError("Se ha llenado el disco." if full else f"No se pudo escribir: {claro(e)}") from e
         if isinstance(e, MemoryError):
             raise ExportError("No hay memoria suficiente para uno de los diseños a su tamaño real.") from e
         raise
@@ -354,7 +355,7 @@ def _tiles(doc, sheet, profile, p, tmp, tiles, cancel, say, check) -> None:
         except (Cancelled, InterruptedError, MemoryError):
             raise
         except Exception as e:  # noqa: BLE001 — con el nombre del diseño
-            raise ExportError(f"No se puede leer «{d['name']}»: {e}") from e
+            raise ExportError(f"No se puede leer «{d['name']}»: {claro(e)}") from e
         if res.errors:
             raise ExportError(f"«{d['name']}»: un paso de Preparar no se pudo aplicar ({res.errors[0][1]}).")
         check()
@@ -498,8 +499,8 @@ def ticket(doc: dict, sheet: dict, profile: dict | None, rec: dict) -> str:
     L = [f"{doc['name']} — {sheet['name']}", time.strftime("%d/%m/%Y %H:%M", time.localtime(rec["when"]))]
     if doc.get("client"):
         L.append(f"Cliente: {doc['client']}")
-    L += [f"Medida: {rec['size_mm'][0]:g} × {rec['size_mm'][1]:g} mm · {rec['px'][0]} × {rec['px'][1]} px a "
-          f"{rec['dpi']:g} ppp", "Espejo: " + ("la plancha ya va en espejo" if rec["mirror"] else
+    L += [f"Medida: {coma(rec['size_mm'][0]):g} × {coma(rec['size_mm'][1]):g} mm · {rec['px'][0]} × {rec['px'][1]} px a "
+          f"{coma(rec['dpi']):g} ppp", "Espejo: " + ("la plancha ya va en espejo" if rec["mirror"] else
                                                "sin espejo (lo hace el RIP)")]
     if rec["mask"]:
         L.append("Máscara de blanco: " + ("lo oscuro lleva tinta blanca" if rec["mask"] == "dark" else
@@ -507,16 +508,16 @@ def ticket(doc: dict, sheet: dict, profile: dict | None, rec: dict) -> str:
     L += ["", "COPIAS"]
     for it in sorted(sheet["items"], key=lambda i: (i["y"], i["x"])):
         box = DSH.design_box(D[it["design"]], it["rot"])
-        L.append(f"  {D[it['design']]['name']}: {box[0]:g} × {box[1]:g} mm en x {it['x']:g}, y {it['y']:g} mm")
+        L.append(f"  {D[it['design']]['name']}: {coma(box[0]):g} × {coma(box[1]):g} mm en x {coma(it['x']):g}, y {coma(it['y']):g} mm")
     L += ["", "ARCHIVOS"]
     for f in rec["files"]:
-        L += [f"  {f['name']} ({f['bytes'] / 1e6:.1f} MB)", f"    SHA-256 {f['sha256']}"]
+        L += [f"  {f['name']} ({coma(f['bytes'] / 1e6):.1f} MB)", f"    SHA-256 {f['sha256']}"]
     L += ["", f"VALORES DEL TALLER ({rec['profile'] or 'sin perfil'})"]
     L.append("  " + DPF.describe(profile))
     for k in (*DPF.NUMBERS, *DPF.CHOICES):
         v, src = DPF.value(profile, k)
         if v is not None:
-            L.append(f"  {DPF.label(k)}: {f'{v:g}' if isinstance(v, (int, float)) else DPF.CHOICES[k][2][v]}" +
+            L.append(f"  {DPF.label(k)}: {f'{coma(v):g}' if isinstance(v, (int, float)) else DPF.CHOICES[k][2][v]}" +
                      ("" if src == DPF.SHOP else " (punto de partida, no lo ha dicho el taller)"))
     L += ["", UNVERIFIED, ""]
     return "\n".join(L)

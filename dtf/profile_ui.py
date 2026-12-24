@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 import dtf.profile as DPF
 import dtf.white as DW
 import workspaces.view_kit as VK
+from textos import coma
 
 UNSAID = "Sin decir"
 WHITE_ROWS = {"alpha_threshold": (1, 0, ""), "lpi": (5, 0, " lpp"), "angle": (7.5, 1, "°"),
@@ -37,7 +38,7 @@ class OptSpin(QDoubleSpinBox):
         self._unit = 10.0 ** -dec
         self.setRange(lo - self._unit, hi)
         self.setSuffix(suffix)
-        self.setSpecialValueText(UNSAID + (f" · se usa {start:g}{suffix}" if start is not None else ""))
+        self.setSpecialValueText(UNSAID + (f" · se usa {coma(start):g}{suffix}" if start is not None else ""))
         self.setMinimumWidth(210)
 
     def said(self) -> float | None:
@@ -108,7 +109,7 @@ class ProfileDialog(QDialog):
         self.verified = QCheckBox("Comprobado: hemos impreso una prueba con estos valores y ha salido bien")
         self.verified.setChecked(s["verified"])
         req.add(self.verified)
-        req.add(VK.note("PhootFlow no ha probado ninguna impresora ni ningún RIP. Márcalo solo después de vuestra "
+        req.add(VK.note("PhootFlow no ha probado ninguna impresora ni ningún RIP. Márcalo solo después de hacer una "
                         "prueba.", "warn"))
         lay.addWidget(req)
         area = QScrollArea()

@@ -28,6 +28,7 @@ from collections import OrderedDict
 import numpy as np
 
 import production_core as PC
+from textos import claro, coma
 
 MAX_PREVIEW = 1024
 VECTOR_KINDS = ("vector", "design")
@@ -46,7 +47,7 @@ STEPS = {
                "Brillo, contraste y saturación (-100…100)."),
     "denoise": ("Quitar ruido", {"strength": 30.0}, "Quita ruido y artefactos JPEG conservando los bordes."),
     "upscale": ("Mejorar resolución", {"factor": 2.0, "ai": True},
-                "Amplía ×2…×4 con IA (Real-ESRGAN si está descargado; si no, Lanczos). El detalle nuevo es inventado."),
+                "Amplía ×2…×4 con IA si su modelo está descargado; si no, con el método clásico. El detalle nuevo es inventado."),
     "alpha": ("Transparencias", {"threshold": 128, "despeckle_px": 0, "fill_px": 0},
               "Quita las semitransparencias (sólido o nada según el umbral) y las motas sueltas. En DTF bajo un "
               "píxel a medias el RIP pone blanco o nada: sale un halo."),
@@ -120,9 +121,9 @@ def clean_steps(steps) -> list[dict]:
 
 def describe(s: dict) -> str:
     p, kind = s["p"], s["type"]
-    extra = {"remove_bg": lambda: METHODS.get(p["method"], ""), "rotate": lambda: f"{p['angle']:g}°",
+    extra = {"remove_bg": lambda: METHODS.get(p["method"], ""), "rotate": lambda: f"{coma(p['angle']):g}°",
              "flip": lambda: "izquierda-derecha" if p["axis"] == "h" else "arriba-abajo",
-             "upscale": lambda: f"×{p['factor']:g}" + (" con IA" if p["ai"] else ""),
+             "upscale": lambda: f"×{coma(p['factor']):g}" + (" con IA" if p["ai"] else ""),
              "alpha": lambda: f"umbral {p['threshold']}", "edges": lambda: f"{p['shrink_px']} px",
              "trim": lambda: f"margen {p['margin_px']} px" if p["margin_px"] else ""}.get(kind, lambda: "")()
     return STEPS[kind][0] + (f" · {extra}" if extra else "")
@@ -436,7 +437,7 @@ def run(src: np.ndarray, source_px: tuple, steps: list[dict], full: bool = False
         except InterruptedError:
             raise
         except Exception as e:  # noqa: BLE001 — un paso roto no tumba la preparación
-            errors.append((s["id"], f"{STEPS[s['type']][0]}: {e}"))
+            errors.append((s["id"], f"{STEPS[s['type']][0]}: {claro(e)}"))
         if cache is not None and key and s["type"] in ("remove_bg", "denoise", "upscale"):
             cache.put(key, live[:i + 1], full, (a, factor, tuple(errors)))
     if full:
@@ -526,7 +527,7 @@ def issues(design: dict, rec: dict, res: Result | None, link: str = "ok", profil
         dpi = PC.effective_dpi(w, h, size[0], size[1])
         if rec.get("kind") in RASTER_KINDS and dpi is not None:
             if dpi < min_dpi:
-                add(PC.ERROR, "low_dpi", f"Resolución insuficiente: {dpi:.0f} ppp a {size[0]:g} × {size[1]:g} mm "
+                add(PC.ERROR, "low_dpi", f"Resolución insuficiente: {dpi:.0f} ppp a {coma(size[0]):g} × {coma(size[1]):g} mm "
                     f"(mínimo del perfil: {min_dpi:.0f}).", "Se verán los píxeles y los bordes dentados.",
                     "Imprímelo más pequeño, consigue un original mayor o añade «Mejorar resolución».", value=dpi)
             elif dpi < rec_dpi * 0.98:
@@ -549,7 +550,7 @@ def issues(design: dict, rec: dict, res: Result | None, link: str = "ok", profil
         add(PC.WARNING, "opaque", "Sin transparencia: se imprimirá el rectángulo entero, con su fondo.",
             "En DTF el fondo también lleva tinta y blanco.", "Añade «Quitar fondo» si el fondo no es parte del diseño.")
     elif st["semi_of_visible"] > 0.005:
-        add(PC.WARNING, "semi", f"Semitransparencias en el {st['semi_of_visible'] * 100:.1f} % de lo visible.",
+        add(PC.WARNING, "semi", f"Semitransparencias en el {coma(st['semi_of_visible'] * 100):.1f} % de lo visible.",
             "DTF no imprime transparencias: bajo un píxel a medias el RIP pone blanco o nada y sale un halo o un "
             "borde blanco.", "Añade «Transparencias» (o semitono, en la fase de tinta blanca).", value=st["semi_of_visible"])
     x0, y0, x1, y1 = st["bbox"]

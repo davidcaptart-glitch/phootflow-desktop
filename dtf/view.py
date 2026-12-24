@@ -44,6 +44,7 @@ import flow_history as FH
 import icons as I
 import ui as UI
 import workspaces.view_kit as VK
+from textos import claro, coma
 
 APP = "PhootFlow"
 TITLE = "DTF PRODUCTION"
@@ -463,11 +464,11 @@ class DtfView(QWidget):
         if d is not None:
             size, dpi = d["size_mm"], dpis[d["id"]]
             pr.set_fact("size", "" if fr.current() == "designs" else
-                        (f"{size[0]:g} × {size[1]:g} mm" + (f" · {dpi:.0f} ppp" if dpi else "")) if size else
+                        (f"{coma(size[0]):g} × {coma(size[1]):g} mm" + (f" · {dpi:.0f} ppp" if dpi else "")) if size else
                         "Sin tamaño todavía", not size)
             w = DM.white_settings(doc, d, prof)
             pr.set_fact("white", "" if fr.current() == "white" else
-                        f"Umbral {w['alpha_threshold']:g} · choke {w['choke_mm']:g} mm")
+                        f"Umbral {coma(w['alpha_threshold']):g} · encogido {coma(w['choke_mm']):g} mm")
             if not size:
                 notes.append("Falta su tamaño de impresión.")
             if dpi is not None and dpi < DPF.get(prof, "min_dpi"):
@@ -479,7 +480,7 @@ class DtfView(QWidget):
             pr.set_fact("white", "")
         pr.set_fact("notes", "\n".join(notes), True)
         sheets, s = doc["sheets"], DM.summary(doc)
-        pr.set_row("film", f"{sheets[0]['width_mm'] / 10:g} cm · {len(sheets)} plancha" + ("s" if len(sheets) != 1 else "")
+        pr.set_row("film", f"{coma(sheets[0]['width_mm'] / 10):g} cm · {len(sheets)} plancha" + ("s" if len(sheets) != 1 else "")
                    if sheets else "sin plancha")
         pr.set_row("designs", f"{s['designs']} · {s['units']} copia" + ("s" if s["units"] != 1 else ""))
         known = [x for x in dpis.values() if x]
@@ -546,7 +547,7 @@ class DtfView(QWidget):
         try:
             doc = DS.STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo abrir el trabajo:\n{e}")
+            self._warn(f"No se pudo abrir el trabajo:\n{claro(e)}")
             return
         doc = DS.STORE.recover(self.cfg, pid, doc, lambda: self._ask(
             "Este trabajo tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -560,7 +561,7 @@ class DtfView(QWidget):
         try:
             doc = DS.STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo abrir el archivo:\n{e}")
+            self._warn(f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_job(doc["id"])
         return True
@@ -605,7 +606,7 @@ class DtfView(QWidget):
         try:
             DS.STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return
         self.open_job(r["id"])
 
@@ -615,8 +616,13 @@ class DtfView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            DS.STORE.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                DS.STORE.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -732,7 +738,7 @@ class DtfView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             DS.STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         self.preflight.job_changed()
@@ -790,7 +796,7 @@ class DtfView(QWidget):
         try:
             saved = PR.Profiles(self.cfg).save(dlg.result_profile())
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo guardar el perfil:\n{e}")
+            self._warn(f"No se pudo guardar el perfil:\n{claro(e)}")
             return None
         self._set_field(("profile",), saved["id"])
         self._refresh_job()
@@ -826,7 +832,7 @@ class DtfView(QWidget):
                         sanitize(f.read())   # un SVG roto o peligroso no entra
                 added.append(DM.add_design(self.doc, p))
             except Exception as e:  # noqa: BLE001
-                bad.append(f"{os.path.basename(p)}: {e}")
+                bad.append(f"{os.path.basename(p)}: {claro(e)}")
         if added:
             self._changed("Añadir diseños")
             self._refresh_designs(select=added[-1]["id"])
@@ -885,7 +891,7 @@ class DtfView(QWidget):
             d = DM.add_design(self.doc, path, module=module, origin={"kind": origin if origin != "library"
                                                                      else "library"})
         except ValueError as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return None
         self._changed("Añadir diseño")
         self._refresh_designs(select=d["id"])
@@ -963,7 +969,7 @@ class DtfView(QWidget):
             try:
                 DM.relink(self.doc, d["id"], p)
             except ValueError as e:
-                self._warn(str(e))
+                self._warn(claro(e))
                 return
             self._changed("Volver a enlazar")
             self._refresh_designs(select=d["id"])
@@ -1043,7 +1049,7 @@ class DtfView(QWidget):
             return
         s = DM.summary(self.doc)
         self.j_page.set_title(self.doc["name"],
-                              f"{s['designs']} diseño(s), {s['units']} unidad(es), {s['area_cm2']:g} cm² de cajas "
+                              f"{s['designs']} diseño(s), {s['units']} unidad(es), {coma(s['area_cm2']):g} cm² de cajas "
                               "impresas" + (f" · {s['no_size']} sin tamaño" if s["no_size"] else "") +
                               f" · creado el {_when(self.doc['created'])}")
         if form:
@@ -1092,7 +1098,7 @@ class DtfView(QWidget):
                 lk = DM.links(self.doc)
                 for d in self.doc["designs"]:
                     rec = DM.design_asset(self.doc, d)
-                    size = f"{d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm" if d["size_mm"] else "sin tamaño"
+                    size = f"{coma(d['size_mm'][0]):g} × {coma(d['size_mm'][1]):g} mm" if d["size_mm"] else "sin tamaño"
                     warn = {"modified": "  · cambiado", "missing": "  · no se encuentra"}.get(lk[d["id"]], "")
                     items.append((d["id"], d["name"], f"{size} · ×{d['qty']}" + (" · espejo" if d["mirror"] else "")
                                   + warn, self._pic(rec), bool(warn) or not d["size_mm"]))
@@ -1160,7 +1166,7 @@ class DtfView(QWidget):
             lvl = "bad" if dpi < DPF.get(prof, "min_dpi") else ("low" if dpi < DPF.dpi(prof) * 0.98 else "")
             why = {"bad": " — insuficiente a este tamaño: se verán los píxeles.",
                    "low": " — justa: puede verse blanda de cerca."}.get(lvl, "")
-            self.d_dpi.setText(f"Resolución efectiva: {dpi:.0f} ppp a {d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm"
+            self.d_dpi.setText(f"Resolución efectiva: {dpi:.0f} ppp a {coma(d['size_mm'][0]):g} × {coma(d['size_mm'][1]):g} mm"
                                + why)
             self.d_dpi_level = lvl
             self.d_dpi.setObjectName("warn" if lvl else "")

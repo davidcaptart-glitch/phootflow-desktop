@@ -28,6 +28,7 @@ import ui as UI
 import workspaces.view_kit as VK
 from dtf.prep_ui import ISSUE_COLORS
 from dtf.sheet_ui import FILM, SheetView
+from textos import claro, coma
 
 MARK = {PC.ERROR: "✖", PC.WARNING: "⚠", PC.INFO: "ℹ"}
 THUMB = 1024
@@ -220,8 +221,8 @@ class CutPage(VK.Page):
         self.b_reset.setText("Volver a los del perfil" if job else "Volver a los del trabajo")
         self.b_reset.setVisible(own)
         v, src = DPF.value(prof, "cut_offset_mm")
-        self.source.setText(f"El taller pide {v:g} mm de distancia." if src == DPF.SHOP else
-                            f"El taller no ha dicho la distancia: {v:g} mm es un punto de partida.")
+        self.source.setText(f"El taller pide {coma(v):g} mm de distancia." if src == DPF.SHOP else
+                            f"El taller no ha dicho la distancia: {coma(v):g} mm es un punto de partida.")
 
     def _set(self, **fields) -> None:
         if self._loading or self.did is None:
@@ -356,7 +357,7 @@ class CutPage(VK.Page):
         self._add_lines(c.paths, cut_color())
         self.scene.setSceneRect(QRectF(-o - 10, -o - 10, w + 2 * o + 20, h + 2 * o + 20))
         on = DM.cut_settings(self.view.doc, d, self.view.prep.profile())["on"]
-        self.info.setText(f"{c.pieces} pieza(s) · {c.length_mm / 1000:.2f} m de corte por copia · {c.points} puntos" +
+        self.info.setText(f"{c.pieces} pieza(s) · {coma(c.length_mm / 1000):.2f} m de corte por copia · {c.points} puntos" +
                           ("" if on else "\nEste diseño no lleva corte: la línea es solo de muestra."))
         self._fill(DC.issues(d, c, self.view.prep.profile()))
 
@@ -384,7 +385,7 @@ class CutPage(VK.Page):
             self._add_lines(lines, QColor(theme.DANGER) if iid in bad else cut_color())
         self.scene.setSceneRect(QRectF(-20, -20, s["width_mm"] + 40, L + 40))
         total = sum(DC.Cut(lines, (0, 0), {}, 1, [], 0, 0).length_mm for _, lines in placed)
-        self.info.setText(f"{len(placed)} de {len(s['items'])} copias con corte · {total / 1000:.1f} m de corte" if placed
+        self.info.setText(f"{len(placed)} de {len(s['items'])} copias con corte · {coma(total / 1000):.1f} m de corte" if placed
                           else "Ningún diseño de esta plancha lleva corte. Marca «Lleva corte».")
         for d in self._wanted():
             if d["id"] in self.ready and DM.cut_settings(doc, d, self.view.prep.profile())["on"]:
@@ -460,6 +461,6 @@ class CutPage(VK.Page):
             DC.write(placed, s["width_mm"], DSH.used_length(s, DM.designs_by_id(doc)), path, self.view.prep.profile(),
                      doc["name"])
         except (OSError, ValueError) as e:
-            self.view._warn(f"No se pudo guardar: {e}")
+            self.view._warn(f"No se pudo guardar: {claro(e)}")
             return None
         return path

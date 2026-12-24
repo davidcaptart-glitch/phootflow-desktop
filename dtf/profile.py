@@ -35,7 +35,7 @@ NUMBERS = {
                     "Con él, las planchas enseñan su coste"),
     "dpi": ("file", "Resolución de la plancha", 72, 1440, 10, 0, " ppp", 300, "La del archivo que se entrega"),
     "min_dpi": ("file", "Resolución mínima de una imagen", 36, 1440, 10, 0, " ppp", 150,
-                "Por debajo, el preflight da error"),
+                "Por debajo, la revisión da error"),
     "max_side_px": ("file", "Lado máximo del archivo", 1000, 1000000, 1000, 0, " px", None,
                     "Si el RIP no abre archivos más largos"),
     "semi_lo": ("file", "Alfa que ya cuenta como nada", 0, 126, 1, 0, "", 8,

@@ -28,6 +28,7 @@ import dtf.sheet as DSH
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+from textos import coma
 
 THUMB = 512
 FILM = QColor(236, 236, 236)          # el film en el lienzo (contenido, no interfaz)
@@ -394,7 +395,7 @@ class SheetPage(VK.Page):
                 self.view._changed("Plancha para lo que no cabía")
                 self.refresh()
             elif not s["length_mm"]:
-                self.view._info(f"No caben {left} copia(s) en el largo máximo ({s['max_length_mm']:g} mm). Súbelo o "
+                self.view._info(f"No caben {left} copia(s) en el largo máximo ({coma(s['max_length_mm']):g} mm). Súbelo o "
                                 "crea otra plancha.")
         return res
 
@@ -575,7 +576,7 @@ class SheetPage(VK.Page):
                 continue
             g = ItemGfx(it["id"], rects[it["id"]], self._pixmap(designs[it["design"]], it["rot"]), it["locked"])
             g.bad = it["id"] in bad_ids
-            g.setToolTip(f"{designs[it['design']]['name']} · {rects[it['id']][2]:g} × {rects[it['id']][3]:g} mm"
+            g.setToolTip(f"{designs[it['design']]['name']} · {coma(rects[it['id']][2]):g} × {coma(rects[it['id']][3]):g} mm"
                          + (" · con candado" if it["locked"] else ""))
             self.scene.addItem(g)
             if it["id"] in keep:
@@ -586,18 +587,18 @@ class SheetPage(VK.Page):
             self.fit()
         m = DSH.metrics(s, designs, {k: v for k, v in self.opaque.items()} if self.opaque else None,
                         price_per_m=self._price())
-        txt = (f"{m['width_mm']:g} × {m['length_mm']:.0f} mm · {m['film_m']:.2f} m de film · {m['items']} copias\n"
+        txt = (f"{coma(m['width_mm']):g} × {m['length_mm']:.0f} mm · {coma(m['film_m']):.2f} m de film · {m['items']} copias\n"
                f"Aprovechamiento: {m['efficiency'] * 100:.0f} % con tinta"
                f" ({m['box_efficiency'] * 100:.0f} % por cajas)" if m["opaque_known"] else
-               f"{m['width_mm']:g} × {m['length_mm']:.0f} mm · {m['film_m']:.2f} m de film · {m['items']} copias\n"
+               f"{coma(m['width_mm']):g} × {m['length_mm']:.0f} mm · {coma(m['film_m']):.2f} m de film · {m['items']} copias\n"
                f"Aprovechamiento por cajas: {m['box_efficiency'] * 100:.0f} %")
-        txt += f"\nSin tinta: {m['waste_mm2'] / 1e4:.2f} dm²"
+        txt += f"\nSin tinta: {coma(m['waste_mm2'] / 1e4):.2f} dm²"
         if m["cost"] is not None:
-            txt += f" · coste del film ≈ {m['cost']:.2f}"
+            txt += f" · coste del film ≈ {coma(m['cost']):.2f}"
         self.info.setText(txt)
         probs = []
         if bad["overlap"]:
-            probs.append(f"{len(bad['overlap'])} par(es) se solapan o están a menos de {s['gap_mm']:g} mm.")
+            probs.append(f"{len(bad['overlap'])} par(es) se solapan o están a menos de {coma(s['gap_mm']):g} mm.")
         if bad["outside"]:
             probs.append(f"{len(bad['outside'])} copia(s) se salen de la zona imprimible.")
         if bad["no_size"]:

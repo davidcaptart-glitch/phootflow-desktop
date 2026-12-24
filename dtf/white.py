@@ -25,6 +25,7 @@ import math
 import numpy as np
 
 import production_core as PC
+from textos import coma
 
 SEMI_MODES = {"threshold": "Sólido o nada (umbral)", "halftone": "Semitono (trama de puntos)",
               "keep": "Blanco proporcional (solo si el RIP lo admite)"}
@@ -276,19 +277,19 @@ def issues(design: dict, w: White, min_line_mm: float = 0.3) -> list[dict]:
             "impresora imprimen blanco a media densidad; si no, se redondea y cambia el borde.",
             "Compruébalo con tu RIP o usa «Semitono».")
     if s["semi"] == "halftone" and s["lpi"] > 80:
-        add(PC.INFO, "fine_screen", f"Trama fina ({s['lpi']:g} lpp).", "Los puntos muy pequeños pueden no fijar el "
+        add(PC.INFO, "fine_screen", f"Trama fina ({coma(s['lpi']):g} lpp).", "Los puntos muy pequeños pueden no fijar el "
             "polvo o caerse al lavar.", "Prueba primero en un retal.")
     if s["choke_mm"] > 0:
         thin = _thinnest_mm(w)
         if thin is not None and thin < max(min_line_mm, 2 * s["choke_mm"]) and s["min_line_mm"] <= 0:
-            add(PC.WARNING, "thin_lost", f"Hay trazos de unos {thin:.2f} mm: con {s['choke_mm']:g} mm de choke "
+            add(PC.WARNING, "thin_lost", f"Hay trazos de unos {coma(thin):.2f} mm: con {coma(s['choke_mm']):g} mm de encogido "
                 "pueden quedarse sin blanco.", "Sin blanco debajo, el trazo sale transparente o apagado.",
                 "Sube «Conservar trazos de menos de» por encima de ese grosor.", value=thin)
     if s["choke_mm"] < 0:
-        add(PC.INFO, "spread", f"El blanco sobresale {-s['choke_mm']:g} mm del color.", "Asoma un filo blanco "
+        add(PC.INFO, "spread", f"El blanco sobresale {coma(-s['choke_mm']):g} mm del color.", "Asoma un filo blanco "
             "alrededor del diseño.", "Úsalo solo si el registro de tu impresora lo necesita.")
     if st["knocked_mm2"] > 0:
-        add(PC.INFO, "knockout", f"{st['knocked_mm2'] / 100:.1f} cm² del color de la prenda quedan sin tinta.",
+        add(PC.INFO, "knockout", f"{coma(st['knocked_mm2'] / 100):.1f} cm² del color de la prenda quedan sin tinta.",
             "Se ve la prenda: tacto más suave y menos tinta, pero el tono depende de la prenda real.",
             "Comprueba el color de la prenda.")
     if s["density"] < 100:

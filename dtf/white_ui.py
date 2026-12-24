@@ -26,6 +26,7 @@ import production_core as PC
 import ui as UI
 import workspaces.view_kit as VK
 from dtf.prep_ui import ISSUE_COLORS, Preview
+from textos import claro, coma
 
 VIEWS = (("combined", "Sobre la prenda"), ("mask", "Máscara de blanco"), ("original", "Diseño"))
 BRUSH = (("", "Sin pincel"), ("add", "Pincel: sumar blanco"), ("sub", "Pincel: quitar blanco"))
@@ -399,8 +400,8 @@ class WhitePage(VK.Page):
         self.preview.bg = "checker"
         self.preview.set_image(DW.view(w, mode, w.settings["garment"]))
         st = w.stats
-        self.info.setText(f"Blanco: {st['white_mm2'] / 100:.1f} cm² · {st['white_of_visible'] * 100:.0f} % de lo "
-                          f"que se imprime ({st['visible_mm2'] / 100:.1f} cm²)")
+        self.info.setText(f"Blanco: {coma(st['white_mm2'] / 100):.1f} cm² · {st['white_of_visible'] * 100:.0f} % de lo "
+                          f"que se imprime ({coma(st['visible_mm2'] / 100):.1f} cm²)")
 
     # ------------------------------------------------------------------ guardar
     def export_mask(self, path: str | None = None) -> str | None:
@@ -431,5 +432,5 @@ class WhitePage(VK.Page):
                 return DS.save_whole(path, lambda p: DW.save_mask(w.mask, p, eff, black), cancelled)
             return self.view.run_long(f"Calculando el blanco de «{d['name']}» a tamaño real…", work)
         except Exception as e:  # noqa: BLE001
-            self.view._warn(f"No se pudo guardar: {e}")
+            self.view._warn(f"No se pudo guardar: {claro(e)}")
             return None

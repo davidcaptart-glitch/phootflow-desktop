@@ -19,6 +19,7 @@ import dtf.preflight as DF
 import dtf.store as DS
 import production_core as PC
 import workspaces.view_kit as VK
+from textos import coma
 
 ALL = "*"
 CHECKS = (("mask", "Máscara de tinta blanca (PNG aparte)", "En grises, a la misma medida que el color"),
@@ -154,13 +155,13 @@ class ExportPage(VK.Page):
         lines = []
         for s in some:
             p = DE.plan(doc, s, prof)
-            lines.append((f"{s['name']}: " if len(some) > 1 else "") + f"{p['width_mm'] / 10:g} × {p['length_mm'] / 10:.1f} cm"
-                         f" · {p['w']} × {p['h']} px a {p['dpi']:g} ppp · {p['copies']} copias")
+            lines.append((f"{s['name']}: " if len(some) > 1 else "") + f"{coma(p['width_mm'] / 10):g} × {coma(p['length_mm'] / 10):.1f} cm"
+                         f" · {p['w']} × {p['h']} px a {coma(p['dpi']):g} ppp · {p['copies']} copias")
         self.size.setText("\n".join(lines) if some else "Abre un trabajo y coloca sus diseños en una plancha." if
                           doc is None or not doc["sheets"] else "Las planchas están vacías.")
         if some:
             self.how.setText(("La plancha sale ya en espejo: lo pide el taller." if p["mirror"] else
-                              "Sale sin espejo: lo hace el RIP del taller.") + " En la máscara, " +
+                              "Sale sin espejo: lo pone el programa de la impresora del taller (RIP).") + " En la máscara, " +
                              ("lo oscuro" if p["dark"] else "lo claro") + " lleva tinta blanca.")
         else:
             self.how.setText("")
@@ -178,7 +179,7 @@ class ExportPage(VK.Page):
             fs = r.get("files") or []
             size = sum(f.get("bytes", 0) for f in fs) / 1e6
             self.list.addItem(f"{self.view.when(r.get('when', 0))}  {r.get('sheet_name', '')} · {len(fs)} archivos · "
-                              f"{size:.1f} MB\n    {r.get('path', '')}")
+                              f"{coma(size):.1f} MB\n    {r.get('path', '')}")
         if not ex:
             self.list.addItem("Todavía no se ha exportado nada de este trabajo.")
 
@@ -240,7 +241,7 @@ class ExportPage(VK.Page):
             self.view.note_record()
         others = {s["id"] for s in self.job["doc"]["sheets"]} - set(self.job["ids"])
         errs = [i for i in rep["issues"] if i["level"] == PC.ERROR and i.get("sheet") not in others]
-        if errs and not self.view._ask("El preflight ha encontrado errores:\n" + "\n".join(
+        if errs and not self.view._ask("La revisión (preflight) ha encontrado errores:\n" + "\n".join(
                 f"• {i['where']}: {i['message']}" for i in errs[:6]) + ("\n…" if len(errs) > 6 else "") +
                 "\n\n¿Exportar igualmente?"):
             self._done(gen, [], "")
@@ -282,8 +283,8 @@ class ExportPage(VK.Page):
         cancelled = self.stop.is_set() and not err and len(recs) < len(self.job["ids"])
         if recs:
             c = recs[-1]["checked"]
-            text = (f"Exportado en {self.job['folder']}. Comprobado al leer el archivo: {c['width_mm'] / 10:.1f} × "
-                    f"{c['length_mm'] / 10:.1f} cm a {c['dpi']:g} ppp y {c['copies']} copias en su sitio.")
+            text = (f"Exportado en {self.job['folder']}. Comprobado al leer el archivo: {coma(c['width_mm'] / 10):.1f} × "
+                    f"{coma(c['length_mm'] / 10):.1f} cm a {coma(c['dpi']):g} ppp y {c['copies']} copias en su sitio.")
             if self.job["opt"]["svg"] or self.job["opt"]["dxf"] or self.job["opt"]["pdf"]:
                 if not any(r["cut"] for r in recs):
                     text += " Sin archivo de corte: ningún diseño lleva corte."

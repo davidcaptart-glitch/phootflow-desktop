@@ -26,6 +26,7 @@ import production_core as PC
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+from textos import claro, coma
 
 # parámetro: (texto, mínimo, máximo, paso, sufijo); los de lista van en CHOICES
 PARAMS = {
@@ -38,7 +39,7 @@ PARAMS = {
     "fill_px": ("Rellenar huecos menores de", 0, 100000, 10, " px²"), "shrink_px": ("Encoger el borde", 0, 50, 1, " px"),
 }
 CHOICES = {"method": ("Método", DP.METHODS), "axis": ("Eje", {"h": "Izquierda-derecha", "v": "Arriba-abajo"})}
-BOOLS = {"ai": "Con IA (Real-ESRGAN, si está descargado)", "decontaminate": "Quitar el color del fondo antiguo"}
+BOOLS = {"ai": "Con IA (si su modelo está descargado)", "decontaminate": "Quitar el color del fondo antiguo"}
 # fondos de la vista previa (contenido, no interfaz): cuadros o el color de la prenda, como RGB
 GARMENTS = {"white": (255, 255, 255), "black": (17, 17, 17)}
 BACKGROUNDS = (("checker", "Cuadros (transparente)"), ("white", "Prenda blanca"), ("black", "Prenda negra"),
@@ -482,7 +483,7 @@ class PrepPage(VK.Page):
         w, h = r.full_px
         txt = f"{w} × {h} px"
         if d["size_mm"]:
-            txt += f" · {d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm"
+            txt += f" · {coma(d['size_mm'][0]):g} × {coma(d['size_mm'][1]):g} mm"
             dpi = PC.effective_dpi(w, h, *d["size_mm"])
             rec = DM.design_asset(self.view.doc, d)
             if dpi and rec["kind"] in DP.RASTER_KINDS:
@@ -585,5 +586,5 @@ class PrepPage(VK.Page):
                     p, "PNG", dpi=(dpi, dpi) if dpi else (300, 300)), cancelled)
             return self.view.run_long(f"Preparando «{d['name']}» a tamaño real…", work)
         except Exception as e:  # noqa: BLE001
-            self.view._warn(f"No se pudo guardar: {e}")
+            self.view._warn(f"No se pudo guardar: {claro(e)}")
             return None

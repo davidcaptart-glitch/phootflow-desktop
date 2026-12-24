@@ -20,6 +20,7 @@ import production_core as PC
 import workspaces.view_kit as VK
 from dtf.cut_ui import MARK
 from dtf.prep_ui import ISSUE_COLORS
+from textos import claro
 
 GO = {"job": "Ir a Trabajo", "designs": "Ir a Diseños", "prep": "Ir a Preparar", "white": "Ir a Tinta blanca",
       "gang_sheet": "Ir a Planchas", "cut": "Ir a Corte"}
@@ -216,6 +217,6 @@ class PreflightPage(VK.Page):
                 f.write(DF.text(doc, rep))
             os.replace(path + ".part", path)
         except OSError as e:
-            self.view._warn(f"No se pudo guardar: {e}")
+            self.view._warn(f"No se pudo guardar: {claro(e)}")
             return None
         return path

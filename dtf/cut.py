@@ -20,6 +20,7 @@ import numpy as np
 
 import production_core as PC
 from dtf import sheet as DSH
+from textos import coma
 
 MODES = {"shape": "Siguiendo la forma", "box": "Rectángulo alrededor"}
 DEFAULTS = {"on": False, "mode": "shape", "offset_mm": 2.0, "holes": False, "simplify_mm": 0.1}
@@ -210,13 +211,13 @@ def issues(design: dict, cut: Cut, profile: dict | None = None) -> list[dict]:
              "romper el film.", "Sube la distancia del corte para que la entrada se cierre.")):
         ms = [m for m in cut.marks if m["kind"] == kind]
         for m in ms[:MAX_MARKS]:
-            add(PC.WARNING, code, f"{what}: {m['width_mm']:g} mm (límite {least[kind]:g} mm), a {m['x']:.0f} mm de la "
+            add(PC.WARNING, code, f"{what}: {coma(m['width_mm']):g} mm (límite {coma(least[kind]):g} mm), a {m['x']:.0f} mm de la "
                 f"izquierda y {m['y']:.0f} mm de arriba.", why, fix, at=[m["x"], m["y"]], value=m["width_mm"])
         if len(ms) > MAX_MARKS:
             add(PC.WARNING, code + "_more", f"Y {len(ms) - MAX_MARKS} sitios más como los anteriores.", why, fix)
     if coarse(cut.ppmm, *least.values()):
         add(PC.INFO, "cut_coarse", "El diseño es muy grande: no se han podido medir los trazos y huecos más finos.",
-            f"El contorno se calcula a {cut.ppmm:.1f} puntos por mm.", "Míralos en la vista previa con zoom.")
+            f"El contorno se calcula a {coma(cut.ppmm):.1f} puntos por mm.", "Míralos en la vista previa con zoom.")
     if cut.pieces > 1:
         add(PC.INFO, "cut_pieces", f"El corte sale en {cut.pieces} piezas sueltas" +
             (f" ({cut.small} de menos de 1 cm²)." if cut.small else "."), "Cada una se pela y se coloca aparte: pueden "
@@ -314,7 +315,7 @@ def write(placed: list, width_mm: float, length_mm: float, path: str, profile: d
         return PR.write_tech_dxf(paths, width_mm, length_mm, path, prof)
     if ext == "pdf":
         if max(width_mm, length_mm) > PDF_MAX_MM:
-            raise ValueError(f"Un PDF no admite páginas de más de {PDF_MAX_MM / 1000:g} m. Guarda el corte en DXF o SVG.")
+            raise ValueError(f"Un PDF no admite páginas de más de {coma(PDF_MAX_MM / 1000):g} m. Guarda el corte en DXF o SVG.")
         PR.write_tech_pdf(paths, width_mm, length_mm, path, prof, 0.0, name, "DTF")
         return path
     raise ValueError("El corte se guarda en SVG, DXF o PDF.")
