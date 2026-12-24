@@ -42,6 +42,7 @@ from signage import model as SM
 from signage import measure_page as MS
 from signage import move_page as MP
 from signage import page_kit as PK
+from signage import panels_page as PG
 from signage import sheet as SH
 from signage import store as SS
 from textos import claro, coma
@@ -101,7 +102,8 @@ class SignageView(QWidget):
         self.move3d = self.stage.add("move3d", MP.MovePage(self))
         self.offer = self.stage.add("client", CP.ClientPage(self))
         self.frame.add_page("look3d", "Vista 3D", "part3d", self.stage)
-        self.frame.add_page("production", "Producción", "export", self._production_page())
+        self.panels = PG.PanelsPage(self)
+        self.frame.add_page("production", "Producción", "export", self.panels)
         self.frame.add_planned()
         self.gband = VK.BorrowBand("signage", "Volver a la lámina")
         self.gband.back.connect(self.close_face)
@@ -372,39 +374,6 @@ class SignageView(QWidget):
         page.add(VK.note("Lo que se cambia en Graphics se guarda en la lámina; su deshacer vale mientras editas la "
                          "cara. La prueba es para enseñar el diseño: los archivos de impresión y corte todavía no están en "
                          "esta versión.", "faint"))
-        return page
-
-    def _production_page(self) -> QWidget:
-        page = VK.Page("Producción", "Los archivos se preparan desde las láminas a 1:1, nunca desde la vista 3D. Un "
-                                     "vehículo con precisión «Orientativo» solo exporta pruebas.")
-        card = page.card("Taller y panelado")
-        card.add(VK.note("Repartir el diseño en tiras y revisarlo para imprenta todavía no está en esta versión; estos "
-                         "datos ya se guardan con el proyecto.", "muted"))
-        self.prod_form = QWidget()
-        f = QFormLayout(self.prod_form)
-        self.profile = QComboBox()
-        self.profile.activated.connect(lambda _: self._set_profile(self.profile.currentData()))
-        f.addRow("Perfil del taller", self.profile)
-
-        def spin(key, tip):
-            s = QDoubleSpinBox(decimals=0, minimum=0, maximum=SM.MAX_MM, suffix=" mm")
-            s.setSpecialValueText("Sin definir")
-            s.setToolTip(tip)
-            s.editingFinished.connect(lambda k=key, w=s: self._set_tiling(k, w.value()))
-            return s
-        self.roll = spin("roll_mm", "Ancho útil de impresión de tu bobina")
-        self.overlap = spin("overlap_mm", "Solape entre tiras")
-        self.excess = spin("excess_mm", "Material de más alrededor de cada panel para la colocación")
-        self.direction = QComboBox()
-        self.direction.addItem("Tiras horizontales", "h")
-        self.direction.addItem("Tiras verticales", "v")
-        self.direction.activated.connect(lambda _: self._set_tiling("direction", self.direction.currentData()))
-        f.addRow("Ancho de bobina", self.roll)
-        f.addRow("Solape", self.overlap)
-        f.addRow("Exceso", self.excess)
-        f.addRow("Sentido", self.direction)
-        f.addRow(_label("Sin valores por defecto: pon los de tu taller o tu proveedor.", "faint"))
-        card.add(self.prod_form)
         return page
 
     # ------------------------------------------------------------------ navegación
@@ -1248,15 +1217,9 @@ class SignageView(QWidget):
         if self._loading or not self.doc or self.doc["production"]["profile"] == pid:
             return
         self.doc["production"]["profile"] = pid
+        has = self.profiles.get(pid).get("panels") or {}                     # lo que ese taller ya dice manda sobre lo que hubiera escrito a mano
+        SM.set_tiling(self.doc, **{k: None for k in ("roll_mm", "overlap_mm", "excess_mm") if has.get(k)})
         self._changed("Perfil del taller")
-
-    def _set_tiling(self, key: str, value) -> None:
-        if self._loading or not self.doc:
-            return
-        if key != "direction":
-            value = value or None    # 0 = «Sin definir»
-        SM.set_tiling(self.doc, **{key: value})
-        self._changed("Panelado", "tiling_" + key)
 
     # ------------------------------------------------------------------ refresco
     def _refresh_all(self) -> None:
@@ -1268,7 +1231,6 @@ class SignageView(QWidget):
         self._fill_projects()
         self._refresh_vehicle()
         self._refresh_design()
-        self._refresh_production()
         self._refresh_actions()
         self._refresh_page()
 
@@ -1388,24 +1350,3 @@ class SignageView(QWidget):
             self.v_current.setText(f"{ref['name']} · versión {ref['model_version']} · "
                                    f"{C.precision_label(ref['precision'])}" + (f"\n⚠ {warn}" if warn else ""))
         self._show_vehicle()
-
-    def _refresh_production(self) -> None:
-        has = self.doc is not None
-        self.prod_form.setEnabled(has)
-        self._loading = True
-        self.profile.clear()
-        for p in self.profiles.all():
-            self.profile.addItem(p["name"], p["id"])
-        if has:
-            pr = self.doc["production"]
-            i = self.profile.findData(pr["profile"])
-            if i < 0:
-                self.profile.addItem(f"{pr['profile']} (no está en este equipo)", pr["profile"])
-                i = self.profile.count() - 1
-            self.profile.setCurrentIndex(i)
-            t = pr["tiling"]
-            self.roll.setValue(t["roll_mm"] or 0)
-            self.overlap.setValue(t["overlap_mm"] or 0)
-            self.excess.setValue(t["excess_mm"] or 0)
-            self.direction.setCurrentIndex(max(0, self.direction.findData(t["direction"])))
-        self._loading = False

@@ -18,6 +18,8 @@ app = QApplication.instance() or QApplication([])
 
 from signage import catalog as SC  # noqa: E402
 from signage import client as CL  # noqa: E402
+from signage import panels as PN  # noqa: E402
+from signage import produce as PD  # noqa: E402
 from signage import measuring as ME  # noqa: E402
 from signage import measure_page as MS  # noqa: E402
 from signage import survey as SV  # noqa: E402
@@ -404,6 +406,51 @@ class Medir(Base):
         self.assertEqual(MS.number("4 963"), 4963)
         self.assertEqual(MS.number("4963,5 mm"), 4963.5)
         self.assertIsNone(MS.number("-3"))
+
+
+class Panos(Base):
+    def put(self, p, **kw):
+        for k, x in kw.items():
+            p.fields[k].setText(x)
+            p.fields[k].editingFinished.emit()
+
+    def test_sin_el_rollo_no_se_parte_nada(self):
+        p = self.go("production")
+        self.assertEqual([e.text() for e in p.fields.values()], ["", "", ""])
+        self.assertFalse(any(r["plan"]["ok"] for r in p.got.values()))
+        self.assertEqual(p.said[0].title, "Falta el ancho útil del rollo")
+        self.put(p, roll_mm="ancho")
+        self.assertIsNone(self.doc["production"]["tiling"]["roll_mm"])
+        self.put(p, roll_mm="1350")
+        self.assertEqual(p.said[0].title, "Falta el solape entre paños")
+
+    def test_los_numeros_de_la_lamina(self):
+        p = self.go("production")
+        self.put(p, roll_mm="1350", overlap_mm="15 mm", excess_mm="20")
+        p.set_way("h")
+        pl = p.got["left"]["plan"]
+        self.assertEqual((pl["count"], round(pl["panels"][0]["w"]), int(pl["panels"][0]["h"]), PN.meters(pl)), (2, 5040, 1022, "10,1"))
+        self.assertEqual(PN.count_text(p.got["rear"]["plan"]), "2 paños de pie")           # el sentido es de cada cara
+        self.assertEqual(p.said[0].kind, "ok")
+        self.assertIn("del suelo", p.said[0].title)
+        self.assertEqual(p.said[1].title, "De pie saldrían 4 paños")
+        p.set_way("v")
+        self.assertEqual(p.said[0].kind, "warn")
+        self.assertEqual(self.doc["production"]["tiling"]["faces"], {"left": "v"})
+        st = PD.settings(self.doc, self.v.profiles.get("generico"), "rear")
+        self.assertNotEqual(st["direction"], "v")
+        self.v.undo()
+        self.assertEqual(self.v.doc["production"]["tiling"]["faces"], {"left": "h"})
+
+    def test_el_perfil_del_taller_manda_sobre_lo_escrito(self):
+        shop = self.v.profiles.save({"name": "Taller de prueba", "panels": {"roll_mm": 1520, "overlap_mm": 10}})
+        p = self.go("production")
+        self.put(p, roll_mm="1000", excess_mm="5")
+        self.v._set_profile(shop["id"])
+        p.fill_page()
+        self.assertEqual(p.fields["roll_mm"].text(), "1520 mm")
+        self.assertEqual(p.fields["excess_mm"].text(), "5 mm")
+        self.assertEqual(self.v.profiles.get(shop["id"])["panels"]["roll_mm"], 1520)
 
 
 class Plato(unittest.TestCase):

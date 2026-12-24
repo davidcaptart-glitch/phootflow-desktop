@@ -51,10 +51,12 @@ class Face:
         return [i["message"] for i in self.issues if i["level"] == PR.ERROR]
 
 
-def settings(doc: dict, profile: dict) -> dict:
-    """Los paños de este proyecto: lo decidido en él y, lo que no, lo del perfil del taller."""
-    out = PR.panel_settings(profile)
-    out.update({k: v for k in KEYS if (v := doc["production"]["tiling"].get(k)) is not None})
+def settings(doc: dict, profile: dict, face: str | None = None) -> dict:
+    """Los paños de este proyecto: lo decidido en él y, lo que no, lo del perfil del taller. El sentido puede ser de una sola cara."""
+    out, t = PR.panel_settings(profile), doc["production"]["tiling"]
+    out.update({k: v for k in KEYS if (v := t.get(k)) is not None})
+    if way := (t.get("faces") or {}).get(face):
+        out["direction"] = way
     return out
 
 
@@ -257,7 +259,7 @@ def _vehicle(cfg: str, doc: dict) -> dict:
 
 
 def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache, fonts) -> tuple[dict, dict, dict[str, Face]]:
-    v, st = _vehicle(cfg, doc), settings(doc, profile)
+    v = _vehicle(cfg, doc)
     sheets = {f: d for f in SH.faces_of(v) if (faces is None or f in faces) and (d := SH.load_face(cfg, doc["id"], variant["id"], f)) and (faces or SH.art_elements(d))}
     if not sheets:
         raise ValueError("No hay nada que producir: ninguna cara tiene diseño en su lámina")
@@ -267,7 +269,7 @@ def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache
         stretch = ST.measure(v, C.Catalog(cfg).folder(v["id"]), flat=False)
     ref = C.check_ref(doc["vehicle"], C.Catalog(cfg))
     for f, d in sheets.items():
-        name = v["faces"][f].get("name") or C.FACES[f]
+        name, st = v["faces"][f].get("name") or C.FACES[f], settings(doc, profile, f)
         plan = PR.panel_plan(d["w"], d["h"], {**st, "overlap_mm": st.get("overlap_mm") or 0.0, "excess_mm": st.get("excess_mm") or 0.0})
         scale = 10 if plan["ok"] and max(max(p["w"], p["h"]) for p in plan["panels"]) + 2 * PR.PANEL_SLUG_MM > MAX_PAGE_MM else 1
         if profile.get("id") != PR.GENERIC_ID and float(profile.get("scale", 1)) == 10:
@@ -328,8 +330,6 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
         raise PermissionError(why)
     cache = cache or G.ImageCache()
     v, sheets, got = _look(cfg, doc, variant, profile, faces, stretch_max, cache, fonts)
-    st = settings(doc, profile)
-    st = {**st, "overlap_mm": st.get("overlap_mm") or 0.0, "excess_mm": st.get("excess_mm") or 0.0}
     if not any(f.plan["ok"] for f in got.values()):
         raise ValueError(next(iter(got.values())).plan["reason"])
     base = folder or SS.output_dir(cfg, doc["id"])
@@ -344,7 +344,8 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
                 progress(n / len(got), x.name)
             if not x.plan["ok"]:
                 continue
-            name = f"{doc['name']} · {variant['name']} · {x.name}"
+            name, st = f"{doc['name']} · {variant['name']} · {x.name}", settings(doc, profile, f)
+            st = {**st, "overlap_mm": st.get("overlap_mm") or 0.0, "excess_mm": st.get("excess_mm") or 0.0}
             stem = ("" if x.ready else "PRUEBA_") + _file(x.name)
             res = min(int(profile.get("export", {}).get("pdf_res", 300)) * x.scale, MAX_RES)
             files[f] = [stem + "_paños.pdf"]
@@ -357,7 +358,7 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
         with open(os.path.join(tmp, "informe.txt"), "w", encoding="utf-8") as h:
             h.write(report(doc, variant, v, got, settings(doc, profile), profile, files))
         with open(os.path.join(tmp, "informe.json"), "w", encoding="utf-8") as h:
-            json.dump({"project": doc["id"], "variant": variant["id"], "vehicle": {k: v[k] for k in ("id", "model_version", "sha256")}, "settings": st,
+            json.dump({"project": doc["id"], "variant": variant["id"], "vehicle": {k: v[k] for k in ("id", "model_version", "sha256")}, "settings": settings(doc, profile),
                        "faces": {f: {"ready": x.ready, "scale": x.scale, "sig": x.sig, "plan": x.plan, "issues": x.issues} for f, x in got.items()}}, h, ensure_ascii=False, indent=1)
         stem = ("" if all(x.ready for x in got.values()) else "PRUEBA ") + time.strftime("%Y-%m-%d %H.%M ") + _file(variant["name"])
         dest, k = os.path.join(base, stem), 2
@@ -377,10 +378,10 @@ def state(cfg: str, doc: dict, rec: dict, profile: dict) -> str:
     if not all(os.path.isfile(os.path.join(rec["folder"], x)) for f in rec["faces"].values() for x in f["files"]):
         return "missing"
     try:
-        v, st = _vehicle(cfg, doc), settings(doc, profile)
+        v = _vehicle(cfg, doc)
         for f, was in rec["faces"].items():
             d = SH.load_face(cfg, doc["id"], rec["variant"], f)
-            if d is None or _sig(d, v, f, st, profile) != was["sig"]:
+            if d is None or _sig(d, v, f, settings(doc, profile, f), profile) != was["sig"]:
                 return "modified"
     except (ValueError, OSError, KeyError):
         return "modified"

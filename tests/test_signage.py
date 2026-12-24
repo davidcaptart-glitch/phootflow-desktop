@@ -393,7 +393,7 @@ class Proyecto(Tmp):
         self.assertEqual(doc["active_variant"], doc["variants"][0]["id"])
         self.assertIsNone(doc["vehicle"])
         self.assertEqual(doc["production"]["tiling"], {"roll_mm": None, "overlap_mm": None, "excess_mm": None,
-                                                       "direction": "h"})
+                                                       "direction": None, "faces": {}})
         self.assertEqual(SM.normalize(json.loads(json.dumps(doc))), doc)
         with self.assertRaises(ValueError):
             SM.normalize({"format": "phootflow-tattoo"})
@@ -696,8 +696,8 @@ class Vista(Tmp):
         self.assertEqual(v.doc["status"], "draft")
         self.assertFalse(SM.is_locked(SM.active_variant(v.doc)))
         # panelado
-        v.roll.setValue(1370)
-        v._set_tiling("roll_mm", v.roll.value())
+        v.panels.fields["roll_mm"].setText("1370")
+        v.panels.fields["roll_mm"].editingFinished.emit()
         self.assertEqual(v.doc["production"]["tiling"]["roll_mm"], 1370)
         v.save_now()
         self.assertEqual(SS.STORE.load(self.cfg, doc["id"])["production"]["tiling"]["roll_mm"], 1370)

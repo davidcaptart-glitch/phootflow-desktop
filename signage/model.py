@@ -82,6 +82,9 @@ def new_project(name: str = "Proyecto sin título", client: str = "") -> dict:
                       "modified": now, "client": {"name": client}})
 
 
+WAYS = ("h", "v", "auto")        # paños tumbados, de pie, o como salgan menos
+
+
 def normalize(doc: dict) -> dict:
     """Completa y sanea un proyecto leído de disco (o recién creado). No inventa datos ni borra fichas."""
     if not isinstance(doc, dict) or doc.get("format") not in (None, FORMAT):
@@ -131,7 +134,9 @@ def normalize(doc: dict) -> dict:
                        "tiling": {"roll_mm": _num(t.get("roll_mm"), None, 1, MAX_MM),
                                   "overlap_mm": _num(t.get("overlap_mm"), None, 0, MAX_MM),
                                   "excess_mm": _num(t.get("excess_mm"), None, 0, MAX_MM),
-                                  "direction": t.get("direction") if t.get("direction") in ("h", "v") else "h"}}
+                                  "direction": t.get("direction") if t.get("direction") in WAYS else None,      # None = el del taller
+                                  "faces": {f: x for f, x in (t.get("faces") if isinstance(t.get("faces"), dict) else {}).items()
+                                            if f in C.FACES and x in WAYS}}}      # el sentido de los paños de cada cara
     s = d.get("proposal") if isinstance(d.get("proposal"), dict) else {}      # lo que recibe el cliente (signage.client)
     d["proposal"] = {**{k: bool(s.get(k, True)) for k in ("views", "flats", "notice")},
                      "how": s.get("how") if s.get("how") in ("link", "pdf") else "link", "fid": str(s.get("fid") or "")}
@@ -313,8 +318,11 @@ def set_tiling(doc: dict, **kw) -> None:
         if k in kw:
             lo = 1 if k == "roll_mm" else 0
             t[k] = _num(kw[k], None, lo, MAX_MM) if kw[k] is not None else None
-    if kw.get("direction") in ("h", "v"):
-        t["direction"] = kw["direction"]
+    if kw.get("direction") in WAYS:
+        if kw.get("face"):
+            t["faces"][kw["face"]] = kw["direction"]
+        else:
+            t["direction"] = kw["direction"]
 
 
 # ------------------------------------------------------------------ resumen
