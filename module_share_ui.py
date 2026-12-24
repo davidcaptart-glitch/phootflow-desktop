@@ -301,10 +301,11 @@ def _go(view, module, cfg, parent, on_done, title, ref, items):
         res = {"name": title, "profile": dlg.profile, "days": dlg.days, "comments": True, "mark_scope": ""}
     from collab.transport import protection_prefs as PPF
     scope = res.get("mark_scope", "")              # «Quitar la marca»: «once» o «always»; '' = con su perfil
-    says = tr("Sale: {n} {w} de {m}, en copias reducidas y sin marca de agua.") if scope else tr(
-        "Sale: {n} {w} de {m}, en copias reducidas con marca.")
-    lines = [says.format(
-        n=len([i for i in plan["ok"] if not i.editable and not i.video]), w=WHAT[module], m=MS.MODULES[module])]
+    says = tr("Sale: {w} de {m} ({n}), en copias reducidas y sin marca de agua.") if scope else tr(
+        "Sale: {w} de {m} ({n}), en copias reducidas con marca.")
+    k = len([i for i in plan["ok"] if not i.editable and not i.video])
+    lines = [says.format(n=tr("1 imagen") if k == 1 else tr("{k} imágenes").format(k=k), w=WHAT[module],
+                         m=MS.MODULES[module])]
     if any(i.video for i in plan["ok"]):
         lines.append(tr("Y el vídeo de la escena, reducido y sin marca de agua, sin sonido.") if scope else
                      tr("Y el vídeo de la escena, reducido y con la marca en cada fotograma, sin sonido."))
