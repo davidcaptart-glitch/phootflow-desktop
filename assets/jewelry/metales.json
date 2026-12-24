@@ -1,0 +1,12 @@
+{"format": "phootflow-metales", "version": 1,
+ "source": {"name": "Mettler Toledo, tabla de densidades de aleaciones de joyería (valores teóricos; la pieza acabada suele dar algo menos)", "url": "https://www.flume.de/media/4b/38/62/1671071625/pimFile_0000006262.pdf"},
+ "metals": [
+ {"id": "silver925", "name": "Plata 925", "family": "plata", "fineness": 925, "density": [10.40, 10.40], "look": "pf.silver"},
+ {"id": "gold750y", "name": "Oro amarillo de 18 quilates (750)", "family": "oro", "fineness": 750, "density": [14.84, 16.12], "look": "pf.gold"},
+ {"id": "gold750r", "name": "Oro rosa de 18 quilates (750)", "family": "oro", "fineness": 750, "density": [14.84, 16.12], "look": "pf.rose_gold"},
+ {"id": "gold750w", "name": "Oro blanco de 18 quilates (750)", "family": "oro", "fineness": 750, "density": null, "look": "pf.white_gold"},
+ {"id": "gold585y", "name": "Oro amarillo de 14 quilates (585)", "family": "oro", "fineness": 585, "density": [12.91, 14.44], "look": "pf.gold"},
+ {"id": "gold585r", "name": "Oro rosa de 14 quilates (585)", "family": "oro", "fineness": 585, "density": [12.91, 14.44], "look": "pf.rose_gold"},
+ {"id": "gold585w", "name": "Oro blanco de 14 quilates (585)", "family": "oro", "fineness": 585, "density": [14.82, 14.82], "look": "pf.white_gold"},
+ {"id": "platinum950", "name": "Platino 950", "family": "platino", "fineness": 950, "density": [19.84, 20.85], "look": "pf.platinum"}
+ ]}

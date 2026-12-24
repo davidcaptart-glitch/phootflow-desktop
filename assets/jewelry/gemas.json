@@ -1,0 +1,18 @@
+{"format": "phootflow-gemas", "version": 1,
+ "sources": {"ri": "https://gemsociety.org/article/table-refractive-index-double-refraction-gems", "sg": "https://www.gemsociety.org/article/select-gems-ordered-density/"},
+ "gems": [
+ {"id": "diamond", "name": "Diamante", "ri": [2.417, 2.419], "sg": [3.50, 3.53], "color": "#FFFFFF", "look": "pf.diamond"},
+ {"id": "sapphire", "name": "Zafiro", "ri": [1.762, 1.778], "sg": [3.95, 4.03], "color": "#2C5FD6", "look": "pf.sapphire"},
+ {"id": "ruby", "name": "Rubí", "ri": [1.762, 1.778], "sg": [3.97, 4.05], "color": "#D81E3F", "look": "pf.ruby"},
+ {"id": "emerald", "name": "Esmeralda", "ri": [1.565, 1.602], "sg": [2.67, 2.78], "color": "#1FA968", "look": "pf.emerald"},
+ {"id": "aquamarine", "name": "Aguamarina", "ri": [1.564, 1.596], "sg": [2.68, 2.74], "color": "#A9DDE8"},
+ {"id": "topaz", "name": "Topacio", "ri": [1.609, 1.643], "sg": [3.49, 3.57], "color": "#8CCBEA"},
+ {"id": "amethyst", "name": "Amatista", "ri": [1.544, 1.553], "sg": [2.65, 2.65], "color": "#8E55C4"},
+ {"id": "garnet", "name": "Granate piropo", "ri": [1.720, 1.756], "sg": [3.62, 3.87], "color": "#9B1C31"},
+ {"id": "spinel", "name": "Espinela", "ri": [1.712, 1.762], "sg": [3.54, 3.63], "color": "#D9496B"},
+ {"id": "tanzanite", "name": "Tanzanita", "ri": [1.691, 1.700], "sg": [3.35, 3.35], "color": "#5B5FD0"},
+ {"id": "tourmaline", "name": "Turmalina", "ri": [1.614, 1.666], "sg": null, "color": "#3E9C7A"},
+ {"id": "peridot", "name": "Peridoto", "ri": [1.650, 1.703], "sg": null, "color": "#A4C639"},
+ {"id": "zirconia", "name": "Circonita", "ri": [2.150, 2.180], "sg": [5.50, 6.00], "color": "#FFFFFF"},
+ {"id": "moissanite", "name": "Moissanita", "ri": null, "sg": [3.10, 3.22], "color": "#FFFFFF"}
+ ]}
