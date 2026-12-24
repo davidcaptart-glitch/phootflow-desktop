@@ -338,7 +338,7 @@ class ResultPage(StagePage):
         self.side.fill(*rows)
 
     def _filament(self, bill: dict, why: list[str], busy: bool) -> None:
-        v, d, pr, told = self.v, self.v.doc, self.v.printer(), bill["told"]
+        v, d, told = self.v, self.v.doc, bill["told"]
         self.key, self.got, self.shown = "", None, None
         self.take()
         v.plate.show_tray("Así la recibe tu programa")

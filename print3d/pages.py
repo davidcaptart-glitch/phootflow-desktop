@@ -203,7 +203,7 @@ class ReviewPage(StagePage):
 
     # ---------------------------------------------------------------- lo que se ve
     def refresh(self) -> None:
-        v, x = self.v, self.v.piece()
+        x = self.v.piece()
         if x is None:
             return
         for b, m in ((self.b_look, "look"), (self.b_pose, "pose"), (self.b_hand, "hand")):

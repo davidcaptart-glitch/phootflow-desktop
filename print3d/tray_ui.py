@@ -73,7 +73,7 @@ class TrayPage(StagePage):
         self.pick_no, self.whole = 0, False                                  # qué hueco se enseña; y si se ve entera o cortada
         self.per: dict[str, int] = {}                                        # cuántas por torre
         self.sep: float | None = None
-        self.tilt, self.tall, self.option = False, None, 1
+        self.tilt, self.tall, self.chosen = False, None, None
         self.asked: dict = {}                                                # lo que se está calculando o ya se sabe: {clave: resultado | {"wait"} | {"error"}}
         self.b_place = act("Colocar solas", self.ask_place, tip="Propone dos repartos y los compara. Las que llevan «No mover» se quedan.")
         self.tabs = {k: UI.chip(n) for k, n in MODES}
@@ -269,7 +269,7 @@ class TrayPage(StagePage):
 
     def show_tray(self, caption: str) -> None:
         """La bandeja tal cual en el visor de otra página."""
-        v, d, pr = self.v, self.v.doc, self.v.printer()
+        v, pr = self.v, self.v.printer()
         items, late = self._items()
         v.stage.marks = []
         v.stage.show_pieces(items, bed=(pr["x_mm"], pr["y_mm"]))
@@ -497,7 +497,7 @@ class TrayPage(StagePage):
             v.commit(label, key=("turn:" if rot is not None else "up:") + node)
         if rot is None:
             put(None)
-        elif J.signature(x) in v._solids:
+        elif getattr(v._solids.get(J.signature(x)), "_hull", None) is not None:      # ya se sabe: al momento
             put(v.solid_of(x).corners())
         else:
             y = copy.deepcopy(x)
@@ -747,9 +747,9 @@ class TrayPage(StagePage):
                 o["pix"] = PI.tray(J.bodies({**doc, "trays": o["items"]}, 0, v.solid_of), (pr["x_mm"], pr["y_mm"]), 460, 330, colors) if o["items"] else None
             return got
         got = self._solve("plac" + json.dumps([tilt, tall, sorted(plastic.items(), key=str)], default=str) + self._ctx(), work, "Comparando los dos repartos")
-        many = sum(x["qty"] for x in d["pieces"])
+        many, option = sum(x["qty"] for x in d["pieces"]), self._pick(got)
         for i, (c, o) in enumerate(zip(self.cards, (got.get("flat"), got.get("high")))):
-            c.setChecked(i == self.option)
+            c.setChecked(i == option)
             c.setEnabled(o is not None)
             if o is None:
                 c.tell(rows=[], pix=None, wait="Calculando…" if got.get("wait") else got["error"])
@@ -775,7 +775,7 @@ class TrayPage(StagePage):
         lean.clicked.connect(self._set_tilt)
         rows = []
         if "say" in got:
-            say, o = got["say"], (got["flat"], got["high"])[self.option]
+            say, o = got["say"], (got["flat"], got["high"])[option]
             rows += [head("QUÉ GANAS EN ALTURA"), VK.note(" ".join(say["gain"]) or "Nada: ya caben igual en una planta.", "muted")]
             rows += [head("QUÉ CUESTA"), VK.note(" ".join(say["cost"]) or "Nada que se vea en los números.", "muted")]
             rows.append(U.Notice("ok", "Ninguna enganchada", "Todas entran por arriba, así que salen por arriba."))
@@ -790,11 +790,15 @@ class TrayPage(StagePage):
             rows.append(U.Notice("bad", "No se ha podido", got["error"]))
         rows += [head("COLOCAR"), gap, Slide("Hasta qué altura", min(tall or top, top), min(10, top), top, 1, self._set_tall), lean,
                  VK.note("Tiempo calculado con tus segundos, sin soportes." if resin else "Soportes calculados por encima. Las horas te las dirá tu programa.", "faint"),
-                 act("Usar esta", lambda: self._use(got), "primary", on="say" in got and bool((got["flat"], got["high"])[self.option]["items"]))]
+                 act("Usar esta", lambda: self._use(got), "primary", on="say" in got and bool((got["flat"], got["high"])[option]["items"]))]
         self.side.fill(*rows)
 
+    def _pick(self, got: dict) -> int:
+        """La elegida; sin elegir, la altura solo si de verdad compensa."""
+        return self.chosen if self.chosen is not None else int("say" in got and got["say"]["worth"] is not False)
+
     def _choose(self, i: int) -> None:
-        self.option = i
+        self.chosen = i
         self.v._show_page()
 
     def _set_tilt(self, on: bool) -> None:
@@ -806,7 +810,7 @@ class TrayPage(StagePage):
         self.v._show_page()
 
     def _use(self, got: dict) -> None:
-        o = (got["flat"], got["high"])[self.option]
+        o, self.chosen = (got["flat"], got["high"])[self._pick(got)], None
         J.use(self.v.doc, o)
         self.left, self.mode, self.node, self.v.tray = o["left"], "move", "", 0
         self.v.commit("Colocar solas")

@@ -356,7 +356,8 @@ class Height(Case):
         self.idle()
         np.testing.assert_allclose(S.angles(J.rotation(self.item())), [0, 0, 30], atol=1e-6)
         self.v.undo()
-        self.v.undo()
+        if "rot" in self.item():                                         # dos giros muy seguidos son un solo paso
+            self.v.undo()
         self.assertNotIn("rot", self.item())
 
     def test_the_ring_follows_the_mouse(self):
@@ -428,6 +429,14 @@ class Height(Case):
         self.assertEqual((got["clash"], got["stuck"]), ([], []))
         self.v.undo()
         self.assertEqual([len(t) for t in self.v.doc["trays"]], was)
+
+    def test_flat_is_the_one_marked_when_height_saves_nothing(self):
+        pg = self.tray("Caja", qty=2)
+        pg.ask_place()
+        self.idle()
+        self.assertEqual([c.isChecked() for c in pg.cards], [True, False])
+        pg.cards[1].click()
+        self.assertEqual([c.isChecked() for c in pg.cards], [False, True])
 
     def test_towers(self):
         pg = self.tray("Tapa", size=(40, 30, 4), pr=HILO, qty=6)
