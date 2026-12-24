@@ -15,7 +15,7 @@ import time
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QMovie
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsView,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout, QWidget)
 
 import assistant_prefs as AP
 import assistant_state as AS
@@ -414,6 +414,8 @@ def _is_canvas(w) -> bool:
         return False
     if isinstance(w, QGraphicsView) or w.inherits("QOpenGLWidget"):
         return True
+    if isinstance(w, QListView):                         # una rejilla de fotos
+        return w.viewMode() == QListView.IconMode
     return w.layout() is None and not w.inherits("QAbstractScrollArea") and any(
         "paintEvent" in c.__dict__ for c in type(w).__mro__ if not c.__module__.startswith(("PySide6", "Shiboken")))
 
