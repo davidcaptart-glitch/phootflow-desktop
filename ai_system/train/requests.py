@@ -184,8 +184,12 @@ def typo(text: str, rng: random.Random, n: int) -> str:
 
 
 # ------------------------------------------------------------------ una petición
-def make(rng: random.Random) -> Spec:
-    phrases, size = rng.choice(PIECES)
+def make(rng: random.Random, focus: dict | None = None) -> Spec:
+    """Una petición. `focus` = {etiqueta: peso} para reforzar lo que falla («vaga», «no-puede», «faltas» o el
+    nombre de una medida): 2 = el doble de a menudo. Sin `focus`, el reparto de siempre."""
+    f = focus or {}
+    weights = [f.get(sz, 1.0) for _ph, sz in PIECES]
+    phrases, size = rng.choices(PIECES, weights=weights)[0]
     what, title_t, extras = rng.choice(SUBJECTS)
     person = any(k in title_t + " ".join(extras) for k in _PERSON)
     name = rng.choice(PEOPLE if person else PLACES)
@@ -204,7 +208,7 @@ def make(rng: random.Random) -> Spec:
     opener = rng.choice(OPEN)
     piece = rng.choice(phrases)
     tags = [size]
-    vague = rng.random() < 0.15
+    vague = rng.random() < min(0.6, 0.15 * f.get("vaga", 1.0))
     if vague:
         answer, size = rng.choice(VAGUE_USE)
         text = f"{opener} algo para {art(what)}: «{title}», el {date}."
@@ -229,12 +233,12 @@ def make(rng: random.Random) -> Spec:
     if text.startswith("¿"):
         text = text.rstrip(".") + "?"
     cannot = word = ""
-    if not vague and rng.random() < 0.12:
+    if not vague and rng.random() < min(0.6, 0.12 * f.get("no-puede", 1.0)):
         add, word, cannot = rng.choice(CANNOT)
         text = text.rstrip(".?") + f", {add}."
         tags.append("no-puede")
     n = 0
-    if rng.random() < 0.45:
+    if rng.random() < min(0.9, 0.45 * f.get("faltas", 1.0)):
         n = rng.randint(1, 3)
         text = typo(text, rng, n)
         tags.append("faltas")

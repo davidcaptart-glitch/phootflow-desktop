@@ -57,8 +57,17 @@ def _key(text: str) -> str:
     return re.sub(r"\W+", " ", X._fold(text)).strip()
 
 
-def generate(n: int, seed: int = 362, on_item=None, work: str = "") -> dict:
-    """Hasta `n` errands válidos. Devuelve {"examples": [registros], "report": {...}}."""
+AVOID_MAX = 0.7      # parecido de trigramas con una petición del juego apartado por encima del cual se descarta
+
+
+def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict | None = None,
+             avoid=()) -> dict:
+    """Hasta `n` encargos válidos. Devuelve {"examples": [registros], "report": {...}}.
+
+    `focus` refuerza tipos de petición (`requests.make`). `avoid` = peticiones que no pueden salir ni parecidas (las
+    del juego apartado, para que lo que se aprende no se mida con lo mismo)."""
+    avoid_tri = [X.trigrams(a) for a in avoid]
+    avoid_keys = {_key(a) for a in avoid}
     from ai_system import battery as BT
     from ai_system import budget as BU
     from ai_system import providers as PV
@@ -76,8 +85,11 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "") -> dict:
     try:
         while len({r["errand"] for r in out}) < n and tries < n * 4:
             tries += 1
-            spec = RQ.make(rng)
+            spec = RQ.make(rng, focus)
             k = _key(spec.text)
+            if k in avoid_keys or any(X._jac(X.trigrams(spec.text), a) > AVOID_MAX for a in avoid_tri):
+                rejected["como una apartada"] += 1
+                continue
             if k in seen:
                 rejected["repetida"] += 1
                 continue
@@ -122,7 +134,9 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "") -> dict:
     finally:
         if own:
             shutil.rmtree(work, ignore_errors=True)
-    return {"examples": out, "report": _report(out, stats, rejected, close, tries, turns_per, time.time() - t0)}
+    rep = _report(out, stats, rejected, close, tries, turns_per, time.time() - t0)
+    rep["focus"] = dict(focus or {})
+    return {"examples": out, "report": rep}
 
 
 def _ask(rec: dict) -> str:

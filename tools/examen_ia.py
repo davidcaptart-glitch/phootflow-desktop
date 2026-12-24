@@ -2,6 +2,8 @@
 
     python tools/examen_ia.py                                  # el modelo de hoy (el de PhootFlow), Graphics
     python tools/examen_ia.py --modelo C:\\IA\\afinado.gguf     # otro modelo GGUF, sin tocar el de PhootFlow
+    python tools/examen_ia.py --modelo C:\\IA\\Qwen3.5-4B-Q8_0.gguf --lora C:\\IA\\mejor-lora-f16.gguf
+                                                               # el 4B con lo aprendido en Kaggle (D-362)
     python tools/examen_ia.py --modulo flow                    # el examen de Flow (8 encargos)
     python tools/examen_ia.py --solo ex-cv post-cafe           # solo esos encargos
     python tools/examen_ia.py --comparar antes.json despues.json
@@ -60,6 +62,10 @@ def main(argv) -> int:
         return compare(*files)
     module = _arg(argv, "--modulo") or "graphics"
     model = _arg(argv, "--modelo")
+    lora = _arg(argv, "--lora")
+    if lora and not os.path.isfile(lora):
+        print("No encuentro lo aprendido (--lora):", lora)
+        return 1
     only = _arg(argv, "--solo", many=True) or None
     from PySide6.QtWidgets import QApplication
     _app = QApplication.instance() or QApplication([])
@@ -92,8 +98,12 @@ def main(argv) -> int:
     work = temporales.carpeta("phootflow_examen_")        # encargos aparte: nada toca los de PhootFlow
     BU.Budget(work).set_limits(1.0, 10.0)
     server = LA.LlamaServer(work, idle=0)
+    if lora:
+        server.extra = ["--lora", os.path.abspath(lora)]
     prov = LA.Local(server, work)
     name = os.path.splitext(os.path.basename(model))[0] if model else LA.MODEL
+    if lora:
+        name += "+" + os.path.splitext(os.path.basename(lora))[0]
     prov.default_model = name
     prov.models = {name: next(iter(prov.models.values()))}
 

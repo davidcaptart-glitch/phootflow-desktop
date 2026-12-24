@@ -85,6 +85,7 @@ class LlamaServer:
         self._lock = threading.RLock()
         self._last = 0.0
         self._timer: threading.Timer | None = None
+        self.extra: list[str] = []          # argumentos de más para llama-server (p. ej. --lora del examen)
         atexit.register(self.stop)
 
     @property
@@ -119,6 +120,7 @@ class LlamaServer:
                 "--offline", "-np", "1", "--log-file", os.path.join(self.log_dir, "servidor.log")]
         if self.vision:
             args += ["--mmproj", f["mmproj"]]
+        args += list(self.extra)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
