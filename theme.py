@@ -79,6 +79,11 @@ QListWidget#wsNav::item:hover {{ color: {TEXT_STRONG}; }}
 QListWidget#wsNav::item:selected {{ background: rgba(245, 13, 138, 0.14); color: {TEXT_STRONG};
     border-left: 2px solid {ACCENT}; }}
 QListWidget#wsNav::item:disabled {{ color: {FAINT}; }}
+QFrame#wsNotice {{ background: {SURFACE_2}; border: 1px solid {LINE}; border-radius: 10px; }}
+QFrame#wsNotice[kind="warn"] {{ border-color: {WARN}; }}
+QFrame#wsNotice[kind="error"] {{ border-color: {DANGER}; }}
+QFrame#wsNotice[kind="ok"] {{ border-color: {OK}; }}
+QLabel#noticeTitle {{ color: {TEXT_STRONG}; font-weight: 600; }}
 QFrame#wsCard {{ background: {SURFACE_2}; border: none; border-radius: 12px; }}
 QLineEdit#wsTitle {{ background: transparent; border: none; font-size: 12pt; font-weight: 600; color: {TEXT_STRONG};
     padding: 2px 6px; }}

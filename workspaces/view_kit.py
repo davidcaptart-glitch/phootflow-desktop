@@ -239,6 +239,48 @@ class Card(QFrame):
         return w
 
 
+class Notice(QFrame):
+    """Un aviso en su tarjeta, con el borde de su color: icono, título, una línea y, si hace falta, un botón.
+    `kind`: warn (revisar), error (lo impide), ok, plain. `say("")` la esconde."""
+    LOOK = {"warn": ("WARN", "warn"), "error": ("DANGER", "x"), "ok": ("OK", "check"), "plain": ("LINE", "")}
+
+    def __init__(self, kind: str = "warn", button_text: str = "", fn=None, icon: str = ""):
+        super().__init__()
+        import theme as T
+        name, ic = self.LOOK[kind]
+        color = getattr(T, name)
+        self.kind = kind
+        self.setObjectName("wsNotice")
+        self.setProperty("kind", kind)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(14, 10, 12, 10)
+        h.setSpacing(12)
+        if icon or ic:
+            lab = QLabel()
+            lab.setPixmap(I.icon(icon or ic, 20, None if kind == "plain" else color).pixmap(20, 20))
+            h.addWidget(lab)
+        v = QVBoxLayout()
+        v.setSpacing(2)
+        self.t, self.s = QLabel(), QLabel()
+        self.t.setObjectName("noticeTitle")
+        self.s.setObjectName("muted")
+        for lab in (self.t, self.s):
+            lab.setWordWrap(True)
+            v.addWidget(lab)
+        h.addLayout(v, 1)
+        self.b = button(button_text, "ghost")
+        self.b.setVisible(bool(button_text))
+        if fn:
+            self.b.clicked.connect(lambda: fn())
+        h.addWidget(self.b)
+
+    def say(self, title: str, text: str = "") -> None:
+        self.t.setText(title)
+        self.s.setText(text)
+        self.s.setVisible(bool(text))
+        self.setVisible(bool(title))
+
+
 class Page(QScrollArea):
     """Página de un workspace: `h1`, una línea `muted` y tarjetas en columna (o en filas con `row`)."""
 

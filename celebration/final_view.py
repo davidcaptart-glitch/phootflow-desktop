@@ -14,7 +14,7 @@ import os
 
 from PySide6.QtCore import QObject, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QProgressBar,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QProgressBar,
                                QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 import celebration.album as CA
@@ -27,6 +27,7 @@ import theme
 import workspaces.view_kit as VK
 from celebration.gallery_view import NO_DRIVE, _Job, _n
 from celebration.selection_view import _label, _scroll
+from workspaces.view_kit import Notice
 from disco import gb
 from textos import claro
 
@@ -46,42 +47,6 @@ def crumbs(path: str) -> str:
 
 def open_folder(path: str) -> None:
     QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-
-
-class Notice(QFrame):
-    """Una tarjeta con su borde de color: icono, título, una línea y, si hace falta, un botón."""
-    LOOK = {"warn": (theme.WARN, "warn"), "error": (theme.DANGER, "x"), "ok": (theme.OK, "check"), "plain": (theme.LINE, "")}
-
-    def __init__(self, kind: str = "warn", button: str = "", fn=None, icon: str = ""):
-        super().__init__()
-        color, ic = self.LOOK[kind]
-        self.setObjectName("feNotice")
-        self.setStyleSheet(f"QFrame#feNotice {{ background: {theme.SURFACE_2}; border: 1px solid {color}; "
-                           "border-radius: 10px; }")
-        h = QHBoxLayout(self)
-        h.setContentsMargins(14, 10, 12, 10)
-        h.setSpacing(12)
-        if icon or ic:
-            lab = QLabel()
-            lab.setPixmap(I.icon(icon or ic, 20, None if kind == "plain" else color).pixmap(20, 20))
-            h.addWidget(lab)
-        v = QVBoxLayout()
-        v.setSpacing(2)
-        self.t, self.s = _label("", "h2"), _label("", "muted")
-        v.addWidget(self.t)
-        v.addWidget(self.s)
-        h.addLayout(v, 1)
-        self.b = VK.button(button, "ghost")
-        self.b.setVisible(bool(button))
-        if fn:
-            self.b.clicked.connect(lambda: fn())
-        h.addWidget(self.b)
-
-    def say(self, title: str, text: str = "") -> None:
-        self.t.setText(title)
-        self.s.setText(text)
-        self.s.setVisible(bool(text))
-        self.setVisible(bool(title))
 
 
 class Folders(QWidget):
