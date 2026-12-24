@@ -242,6 +242,22 @@ class VistaClasificar(Base):
             v.classify_event(wait=True)
             self.assertEqual(v.t_cls.rowCount(), 2)
             self.assertEqual(SM.pipeline(doc)[7]["state"], "done")
+            v._refresh_side()                           # panel del espacio: partido, lo elegido y los equipos
+            facts = {k: x.text() for k, x in v.props.facts.items()}
+            self.assertEqual((facts["event"], facts["hint"], facts["state"]),
+                             (SM.event_title(doc, e), "", "2 por confirmar"))
+            v.t_cls.selectRow(0)
+            v._refresh_side()
+            self.assertIn("Equipo", v.props.facts["hint"].text())
+            self.assertEqual(v.props.facts["state"].text(), "Por confirmar")
+            self.assertEqual(v.side_teams.count(), 1)
+            v._team_athletes(v.side_teams.item(0).data(0x0100))
+            self.assertEqual((v.frame.current(), v.f_team.currentData()), ("athletes", t["id"]))
+            v._refresh_side()
+            self.assertIn("Pedir los consentimientos", v.props.b_next.text())
+            v.props._run_next()
+            self.assertEqual(v.frame.current(), "privacy")
+            v.show_section("classify")
             v.t_cls.selectRow(0)
             self.assertEqual(v.decide_selected("rejected"), 1)
             v.f_state.setCurrentIndex(v.f_state.findData(""))

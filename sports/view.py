@@ -40,6 +40,7 @@ import sports.model as SM
 import sports.roster as RO
 import ui as UI
 from workspaces import view_kit as VK
+from workspaces.strip_icons import FitLabel
 from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
 from sports import store as PSTORE
 from sports.store import STORE, duplicate, export_copy
@@ -49,6 +50,11 @@ APP = "PhootFlow"
 TITLE = "SPORTS STUDIO"
 
 PAGES = ("panel", "club", "teams", "athletes", "events", "classify", "finder", "privacy")
+SIDE_PAGES = ("club", "teams", "athletes", "events", "classify")      # Buscar fotos y los grupos ya traen su columna
+NEXT_TEXT = {"club": ("Completar la ficha del club", "club"), "teams": ("Añadir los equipos", "teams"),
+             "athletes": ("Añadir la plantilla", "athletes"), "consent": ("Pedir los consentimientos", "privacy"),
+             "events": ("Añadir los partidos", "events"), "photos": ("Traer las fotos", "events"),
+             "analysis": ("Analizar las fotos", "events"), "classify": ("Clasificar las fotos", "classify")}
 CLASS_COLS = ("Foto", "Qué", "Origen", "Confianza", "Estado", "Secuencia", "Sesión")
 CONFIRM_FROM = 0.8
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
@@ -221,6 +227,7 @@ class SportsView(QWidget):
                                         ("privacy", "Privacidad", "lock", self._privacy_page)):
             self.frame.add_page(key, title, icon, build())
         self.frame.add_planned()      # galerías y venta: del catálogo, con candado
+        self._space_panel()
         import sports.faces_ui as FUI
         import sports.groups as SG
         SG.sweep(cfg_dir)    # si se cerró a medias, las caras de los grupos no sobreviven (D-324)
@@ -411,7 +418,7 @@ class SportsView(QWidget):
         self.tables["teams"] = t
         card.add(t, 1)
         b = page.ghost("  Ver sus deportistas", "group")
-        b.clicked.connect(self._team_athletes)
+        b.clicked.connect(lambda: self._team_athletes())
         VK.needs(t.t, b, tip="Elige antes un equipo de la tabla")
         return page
 
@@ -472,7 +479,7 @@ class SportsView(QWidget):
         self.t_sess.setMinimumHeight(180)
         self.t_sess.cellDoubleClicked.connect(lambda *_: self.open_in_events())
         card.add(self.t_sess, 1)
-        row = QHBoxLayout()
+        row = UI.FlowLayout()                        # con el panel a la derecha no caben en una fila
         self.sess_btns = []
         for text, icon, fn, tip in (
                 ("  Importar fotos…", "down", self.import_photos,
@@ -486,7 +493,6 @@ class SportsView(QWidget):
             b.clicked.connect(fn)
             row.addWidget(b)
             self.sess_btns.append(b)
-        row.addStretch(1)
         card.add(row)
         VK.needs(self.t_sess, *self.sess_btns[2:], when=lambda: self._cur_session() is not None,
                  tip="Elige antes un evento y una de sus sesiones")
@@ -516,11 +522,13 @@ class SportsView(QWidget):
         self.b_ocr = VK.button("Descargar el lector de dorsales…", "ghost", "cloud",
                               "Opcional, unos 12 MB, una sola vez. Lee los números en tu equipo: nada sale de él.")
         self.b_ocr.clicked.connect(lambda: self.install_reader())
-        card.add(self.b_ocr)
+        tools = UI.FlowLayout()
+        tools.addWidget(self.b_ocr)
         b = VK.button("Agrupar por caras…", "ghost", "group",
                       "Sin fotos de referencia: se agrupan las caras de un partido y tú dices quién es cada grupo.")
         b.clicked.connect(self.open_groups)
-        card.add(b)
+        tools.addWidget(b)
+        card.add(tools)
         self.cl_warn = VK.note("", "warn")
         card.add(self.cl_warn)
         self.cl_sum = VK.note("", "muted")
@@ -551,7 +559,7 @@ class SportsView(QWidget):
         self.t_cls.setMinimumHeight(320)
         self.t_cls.itemSelectionChanged.connect(self._cls_buttons)
         card.add(self.t_cls, 1)
-        row = QHBoxLayout()
+        row = UI.FlowLayout()
         self.cls_btns = {}
         for key, text, icon, fn, tip in (
                 ("confirm", "  Confirmar", "check", lambda: self.decide_selected("confirmed"), "Es correcta"),
@@ -566,7 +574,6 @@ class SportsView(QWidget):
             b.clicked.connect(fn)
             row.addWidget(b)
             self.cls_btns[key] = b
-        row.addStretch(1)
         card.add(row)
         return page
 
@@ -610,8 +617,86 @@ class SportsView(QWidget):
         card.add(self.log_list)
         return page
 
+    # ------------------------------------------------------------------ panel del espacio (a la derecha)
+    def _space_panel(self) -> None:
+        """Barra izquierda, la tabla en el centro y a la derecha el panel del espacio (docs/estilo_comun.md §6)."""
+        pr = self.props = self.frame.props("Panel del espacio", width=280)
+        for key in self.frame.keys():
+            self.frame.sides_for(key, props=key in SIDE_PAGES)
+        for key in ("groups", "group"):
+            self.frame.sides_for(key, props=False)
+        self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
+        self.side_photo = FitLabel(200, 150)
+        self.side_photo_card = pr.page_card("classify", self.side_photo, "Foto elegida")
+        for key, title in (("event", "Partido"), ("hint", "Sugerencia"), ("state", "Estado")):
+            pr.fact(key, title)
+        self.side_teams_card = pr.card("Equipos")
+        self.side_teams = QListWidget()
+        self.side_teams.setObjectName("list")
+        self.side_teams.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.side_teams.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.side_teams.setToolTip("Ver sus deportistas")
+        self.side_teams.itemClicked.connect(lambda it: self._team_athletes(it.data(Qt.UserRole)))
+        self.side_teams_card.add(self.side_teams)
+        pr.table("Club", [("season", "Temporada"), ("athletes", "Deportistas"), ("consent", "Consentimientos"),
+                          ("events", "Eventos"), ("photos", "Fotos")])
+        for t in (self.tables["events"].t, self.tables["teams"].t, self.t_cls):
+            t.itemSelectionChanged.connect(self.side_timer.start)
+        self.f_team.currentIndexChanged.connect(lambda _i: self.side_timer.start())
+
+    def _refresh_side(self) -> None:
+        """Lo de la derecha: el partido, la foto elegida, los equipos y qué toca ahora. No cambia nada."""
+        pr, d, here = self.props, self.doc, self.frame.current()
+        e = None if d is None else self._cls_event() if here == "classify" else \
+            self._cur_event() if here == "events" else None
+        pr.set_fact("event", SM.event_title(d, e) if e else "")
+        sel = self._cls_selected() if here == "classify" and d is not None else []
+        hint = state = ""
+        pm = QPixmap()
+        if len(sel) == 1:
+            s, _doc, a = sel[0]
+            row = self.t_cls.selectedIndexes()[0].row()
+            hint = f"{self.t_cls.item(row, 1).text()} · {round(a['score'] * 100)} %"
+            state = "Por confirmar" if a["state"] == "suggested" else SA.STATES[a["state"]]
+            pm = QPixmap(os.path.join(PS.out_dir(s), ".phootflow", a["photo"] + ".thumb.jpg"))
+        elif here == "classify" and self._cls:
+            left = sum(SA.counts(x)["suggested"] for x in self._cls.values())
+            state = f"{left} por confirmar" if left else ""
+        pr.set_fact("hint", hint)
+        pr.set_fact("state", state, "onfirmar" in state)
+        self.side_photo.setPixmap(pm)
+        self.side_photo_card.setVisible(here == "classify" and not pm.isNull())
+        team = self.f_team.currentData() if here == "athletes" else \
+            self.tables["teams"].current() if here == "teams" else ""
+        self.side_teams.clear()
+        for t in SM.teams_in(d) if d is not None else []:
+            it = QListWidgetItem(f"{t['name']}  ·  {len(SM.athletes_of(d, t['id'], active_only=True))}")
+            it.setData(Qt.UserRole, t["id"])
+            self.side_teams.addItem(it)
+            it.setSelected(t["id"] == team)
+        n = self.side_teams.count()
+        self.side_teams_card.setVisible(n > 0)
+        self.side_teams.setFixedHeight(sum(self.side_teams.sizeHintForRow(i) for i in range(n)) + 12)
+        if d is None:
+            pr.set_next("", None)
+            return
+        active = [a for a in d["athletes"] if a["active"]]
+        wait = sum(SM.consent_state(a) in ("pending", "tutor") for a in active)
+        season = SM.item(d, "seasons", d["current"])
+        photos = SM.totals(list(self._stats.values()))["photos"]
+        pr.set_row("season", season["name"] if season else "")
+        pr.set_row("athletes", str(len(active) or ""))
+        pr.set_row("consent", (f"{wait} pendiente{'s' if wait != 1 else ''}" if wait else "al día") if active else "")
+        pr.set_row("events", str(len(SM.events_in(d)) or ""))
+        pr.set_row("photos", str(photos or ""))
+        step = next((s["key"] for s in SM.pipeline(d, list(self._stats.values())) if s["state"] == "next"), "")
+        text, key = NEXT_TEXT.get(step, ("Buscar las fotos de un deportista", "finder"))
+        pr.set_next("" if key == here else text, None if key == here else (lambda: self.show_section(key)))
+        pr.set_quiet(here in ("athletes", "classify"))        # allí ya hay una acción principal
+
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
+        self.side_timer.start()
         if key in ("panel", "events"):
             self._refresh_stats()
         if key == "classify":
@@ -699,8 +784,8 @@ class SportsView(QWidget):
         rows = SM.find_athletes(self.doc, self.f_text.text(), self.f_team.currentData() or None)
         return rows if self.f_inactive.isChecked() else [a for a in rows if a["active"]]
 
-    def _team_athletes(self) -> None:
-        iid = self.tables["teams"].current()
+    def _team_athletes(self, iid: str = "") -> None:
+        iid = iid or self.tables["teams"].current()
         if iid:
             self.f_team.setCurrentIndex(max(0, self.f_team.findData(iid)))
             self.show_section("athletes")
@@ -870,6 +955,7 @@ class SportsView(QWidget):
         if self.hist.commit(self.doc, label, key):
             self.saved_lbl.setText("Cambios sin guardar…")
             self.save_timer.start()
+            self.side_timer.start()
         self._refresh_actions()
 
     def undo(self) -> None:
@@ -1294,6 +1380,7 @@ class SportsView(QWidget):
                             f"sugerida(s), {tot['confirmed']} confirmada(s), {tot['rejected']} rechazada(s)."
                             if self._cls else "")
         self._cls_buttons()
+        self.side_timer.start()
 
     def _cls_selected(self) -> list:
         rows = sorted({i.row() for i in self.t_cls.selectedIndexes()})
@@ -1471,6 +1558,7 @@ class SportsView(QWidget):
             self._fill_cls_events()
         self._fill_clubs()
         self._refresh_actions()
+        self.side_timer.start()
 
     def _refresh_actions(self) -> None:
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
