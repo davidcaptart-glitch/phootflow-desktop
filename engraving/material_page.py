@@ -500,7 +500,7 @@ class OperationsPage(VK.Page):
         hh.setSectionResizeMode(QHeaderView.Fixed)
         hh.setSectionResizeMode(1, QHeaderView.Stretch)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
-        for c, w in ((0, 34), (2, 120), (3, 96), (4, 130), (5, 70), (6, 104)):
+        for c, w in ((0, 34), (2, 100), (3, 88), (4, 116), (5, 66), (6, 92)):
             self.table.setColumnWidth(c, w)
         self.table.setMinimumHeight(380)
         card.add(self.table, 1)

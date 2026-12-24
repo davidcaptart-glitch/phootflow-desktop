@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QMessageBox, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 import dither as DT
+import ui as UI
 import workspaces.view_kit as VK
 from engraving import imageprep as IP
 from engraving import model as EM
@@ -115,12 +116,15 @@ class ImagePage(VK.Page):
         self.b_png.clicked.connect(self.save_png)
         self.empty = VK.note("", "empty")
         self.add(self.empty)
-        self.cards = self.row("Ajustes", "Vista previa", stretches=(2, 3))
-        ctrl, prev = self.cards
-        ctrl.setMaximumWidth(540)
+        self.side = QWidget()                      # los ajustes van a Propiedades
+        prev = self.card("", 1)
+        self.fill()
+        self.cards = [self.side, prev]
 
-        left = QVBoxLayout()
+        left = QVBoxLayout(self.side)
+        left.setContentsMargins(0, 0, 0, 0)
         f = QFormLayout()
+        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.combo = QComboBox()
         self.combo.activated.connect(lambda _: self._pick())
         f.addRow("Foto", self.combo)
@@ -140,17 +144,17 @@ class ImagePage(VK.Page):
         self.method.activated.connect(lambda _: self._edit("method", "Método de tramado"))
         f.addRow("Método", self.method)
         self.m_help = _label("", "faint")
-        f.addRow("", self.m_help)
+        self.m_help.setMinimumHeight(46)            # hasta tres líneas, sin que se muevan los de abajo
+        self.m_help.setAlignment(Qt.AlignTop)
+        f.addRow(self.m_help)
         self.dpi = QDoubleSpinBox(decimals=0, minimum=DT.DPI_RANGE[0], maximum=DT.DPI_RANGE[1], suffix=" ppp")
         self.dpi.setKeyboardTracking(False)
         self.dpi.valueChanged.connect(lambda _: self._edit("dpi", "Resolución"))
         self.dpi.setToolTip("Líneas por pulgada de la máquina. 254 ppp = 0,1 mm entre líneas; con diodo, "
                             "habitualmente entre 200 y 400 según el punto del láser.")
-        drow = QHBoxLayout()
-        drow.addWidget(self.dpi)
         self.dpi_mm = _label("", "faint")
-        drow.addWidget(self.dpi_mm, 1)
-        f.addRow("Resolución", drow)
+        f.addRow("Resolución", self.dpi)
+        f.addRow("", self.dpi_mm)
         self.sl = {}
         for key, name, lo, hi, sc, fmt in (("brightness", "Brillo", -100, 100, 1, "{:+.0f}"),
                                            ("contrast", "Contraste", -100, 100, 1, "{:+.0f}"),
@@ -186,7 +190,7 @@ class ImagePage(VK.Page):
         f.addRow("", self.invert)
         f.addRow("", self.mirror)
         left.addLayout(f)
-        brow = QHBoxLayout()
+        brow = UI.FlowLayout()
         self.b_reset = _btn("Restablecer", "ghost", "refresh")
         self.b_reset.clicked.connect(self._reset)
         self.b_forget = _btn("Exportar sin tramar", "ghost",
@@ -194,14 +198,10 @@ class ImagePage(VK.Page):
         self.b_forget.clicked.connect(self._forget)
         brow.addWidget(self.b_reset)
         brow.addWidget(self.b_forget)
-        brow.addStretch(1)
         left.addLayout(brow)
-        left.addStretch(1)
         for c in (self.combo, self.preset, self.method):
             c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(16)
-        ctrl.add(left)
-
         right = QVBoxLayout()
         trow = QHBoxLayout()
         self.b_res = QPushButton("Resultado")
@@ -221,7 +221,7 @@ class ImagePage(VK.Page):
         right.addLayout(trow)
         self.area = QScrollArea()
         self.area.setAlignment(Qt.AlignCenter)
-        self.area.setMinimumHeight(440)
+        self.area.setMinimumHeight(240)
         self.canvas = Paper()
         self.canvas.setAlignment(Qt.AlignCenter)
         self.area.setWidget(self.canvas)
@@ -269,6 +269,13 @@ class ImagePage(VK.Page):
         self.combo.blockSignals(False)
         self.node = self.nodes[i] if self.nodes else None
         self._load()
+
+    def describe(self) -> str:
+        """El tramado de la foto elegida, en una línea (Propiedades)."""
+        if not self.node or self.doc is None:
+            return ""
+        s = self._prep()
+        return f"{DT.METHODS[s['method']][0]} · {s['dpi']:.0f} ppp"
 
     def _pick(self) -> None:
         self.node = self.nodes[self.combo.currentIndex()] if self.nodes else None

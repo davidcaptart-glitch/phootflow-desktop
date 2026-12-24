@@ -966,6 +966,50 @@ class TestKit(Tmp):
             v.close()
             v.deleteLater()
 
+    def test_capas_y_propiedades(self):
+        """Barra izquierda, las capas del diseño en la tira y las propiedades a la derecha (docs/estilo_comun.md §6)."""
+        import engraving.design_stage as EDS
+        import vector_model as VM
+        from engraving.view import EngravingView
+        v = EngravingView(self.cfg, None)
+        try:
+            v.open_project(self.project()["id"])
+            v.show_section("design")
+            v._refresh_side()
+            self.assertEqual(v.strip.list.count(), 0)
+            self.assertEqual(v.props.b_next.text(), "")              # aquí mismo se crea
+            EM.create_design(v.doc, v._pdir())
+            vd = EM.load_design(v.doc)
+            layer = next(n for n in VM.layers(vd) if not n.get("pf_role"))
+            for i in range(3):
+                layer["children"].append(VM.rect(5 + 8 * i, 5, 6, 6, name=f"Pieza {i}"))
+            EM.save_design(v.doc, vd)
+            with open(EM.design_path(v.doc), "rb") as fh:
+                before = fh.read()
+            v._refresh_all()
+            v._refresh_side()
+            names = [v.strip.list.item(i).text() for i in range(v.strip.list.count())]
+            self.assertEqual(names, ["Pieza 2", "Pieza 1", "Pieza 0"])        # la de arriba, primero; sin la guía
+            pid = EDS.parts(v._design_doc())[1]["id"]
+            v.strip.set_current(pid)
+            v._refresh_side()
+            self.assertEqual((v.strip.current(), v.d_stage.focus), (pid, pid))
+            self.assertIsNotNone(EDS.thumb(v._design_doc(), pid))
+            v.d_stage.resize(400, 300)
+            self.assertFalse(v.d_stage.grab().isNull())
+            with open(EM.design_path(v.doc), "rb") as fh:
+                self.assertEqual(fh.read(), before)                  # mirar no cambia el diseño
+            self.assertIn("Elegir el material", v.props.b_next.text())
+            v.props._run_next()
+            self.assertEqual(v.frame.current(), "material")
+            v.show_section("operations")
+            v.ops_page.table.selectRow(0)
+            v._refresh_side()
+            self.assertIn("faltan valores", v.props.facts["operation"].text())
+        finally:
+            v.close()
+            v.deleteLater()
+
     def test_sin_estilos_ni_colores_propios(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for rel in ("engraving/view.py", "engraving/designer.py", "engraving/image_page.py",

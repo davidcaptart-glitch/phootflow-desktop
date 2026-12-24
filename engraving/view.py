@@ -30,12 +30,14 @@ import icons as I
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+from engraving import design_stage as EDS
 from engraving import designer as ED
 from engraving import image_page as EIP
 from engraving import material_page as EMP
 from engraving import model as EM
 from engraving import operations as OP
 from engraving import products as PR
+from workspaces.strip_icons import LazyIcons, blank
 from engraving import store as ES
 
 APP = "PhootFlow"
@@ -45,6 +47,8 @@ LINK_TEXT = {"none": "Este trabajo todavía no tiene diseño.", "ok": "",
              "missing": "No se encuentra el archivo del diseño (se movió o se borró)."}
 SOURCE_TEXT = {"modified": "Has cambiado el dibujo original «{name}» después de traerlo. Este trabajo sigue con su copia.",
                "missing": "El dibujo original «{name}» ya no está en su sitio. Este trabajo sigue igual con su copia."}
+NEXT_TEXT = {"design": "Crear el diseño", "image": "Preparar las fotos", "material": "Elegir el material",
+             "operations": "Repartir las operaciones", "export": "Exportar el SVG"}
 SECTIONS = ("panel", "piece", "design", "image", "material", "operations", "export")
 
 
@@ -146,6 +150,7 @@ class EngravingView(QWidget):
         self.designer = ED.DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.designer.export_svg.connect(self.export_svg)
+        self._sides()
         self.frame.add_hidden("designer", self.designer)   # fuera de la navegación: se entra al abrir el diseño
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
@@ -155,6 +160,94 @@ class EngravingView(QWidget):
         self._fill_templates()
         self._refresh_all()
         QTimer.singleShot(0, self._open_last)
+
+    # ------------------------------------------------------------------ la tira y las propiedades
+    def _sides(self) -> None:
+        """Barra izquierda, las capas del diseño en la tira y las propiedades a la derecha (docs/estilo_comun.md §6)."""
+        fr = self.frame
+        self._steps: list[dict] = []
+        self._vd: dict | None = None            # el diseño que se ve, leído una vez por versión del archivo
+        self._vd_key = None
+        self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
+        self.strip = fr.strip("Capas", add=lambda: self.import_file(), add_tip="Importar SVG o imagen…",
+                              empty="El diseño está vacío. Ábrelo en el Designer o importa un SVG o una imagen con «+».")
+        self.icons = LazyIcons(self.strip, self._part_thumb, blank("layers"))
+        self.strip.picked.connect(lambda _i: self._show_design())
+        self.strip.opened.connect(lambda _i: self.open_design())
+        pr = self.props = fr.props(width=280)
+        pr.page_card("piece", self.k_side, "Medidas")
+        pr.page_card("design", self.d_side, "Archivo del diseño")
+        pr.page_card("image", self.image_page.side, "Ajustes")
+        for key, title in (("operation", "Operación"), ("dither", "Tramado"), ("guide", "Guía")):
+            pr.fact(key, title)
+        pr.table("Proyecto", [("piece", "Pieza"), ("material", "Material"), ("ops", "Operaciones"), ("out", "Salida")])
+        for key in SECTIONS[1:]:
+            fr.sides_for(key, strip=key == "design", props=key != "material")   # Material ya trae su lista y su ficha
+        self.ops_page.table.itemSelectionChanged.connect(self.side_timer.start)
+
+    def _design_doc(self) -> dict | None:
+        """El diseño guardado, para mirarlo. None si no hay o no se puede leer."""
+        path = EM.design_path(self.doc) if self.doc else None
+        try:
+            st = os.stat(path) if path else None
+        except OSError:
+            st = None
+        key = (path, st.st_mtime_ns, st.st_size) if st else None
+        if key != self._vd_key:
+            self._vd_key, self._vd = key, None
+            if key:
+                try:
+                    self._vd = EM.load_design(self.doc)
+                except (OSError, ValueError, KeyError):
+                    self._vd = None
+        return self._vd
+
+    def _part_thumb(self, key: str):
+        return EDS.thumb(self._vd, key.rsplit("|", 1)[1]) if self._vd is not None else None
+
+    def _show_design(self) -> None:
+        vd = self._design_doc()
+        found = EDS.parts(vd)
+        self.d_stage.show_design(vd, self.doc["product"] if self.doc else None,
+                                 self.strip.current() if len(found) > 1 else "",
+                                 "" if found else "El diseño está vacío" if vd is not None else "Aún sin diseño")
+
+    def _refresh_side(self) -> None:
+        """Las capas, lo de la derecha y qué toca ahora. No cambia nada."""
+        pr, d, here = self.props, self.doc, self.frame.current()
+        if here == "design":
+            ids = EDS.parts(self._design_doc())
+            keep = self.strip.current()
+            self.icons.fill([(n["id"], *EDS.part_name(n), f"{self._vd_key[1]}|{n['id']}") for n in ids],
+                            keep if keep in {n["id"] for n in ids} else "")
+            self._show_design()
+        pr.pages["image"].setVisible(here == "image" and bool(self.image_page.nodes))
+        op = self._cur_operation() if here == "operations" else None
+        pr.set_fact("operation", "" if op is None else " · ".join(
+            [OP.KINDS[op["kind"]]] + [f"{op[k]:g} {u}" for k, u in (("power", "%"), ("speed", "mm/min")) if op.get(k)] +
+            ([] if OP.ready(op) else ["faltan valores"])),
+            op is not None and not OP.ready(op))
+        pr.set_fact("dither", self.image_page.describe() if here == "image" else "")
+        pr.set_fact("guide", "La pieza no se exporta" if d is not None and here in ("design", "export") else "")
+        if d is None:
+            pr.set_next("", None)
+            return
+        s = EM.summary(d)
+        live = [o for o in d["operations"] if o.get("enabled") and not o.get("missing")]
+        kinds = list(dict.fromkeys(OP.KINDS[o["kind"]].lower() for o in live))
+        pr.set_row("piece", f"{s['product']} · {s['size']}")
+        pr.set_row("material", d["material"]["name"] if d["material"] else "")
+        pr.set_row("ops", f"{len(live)} · {', '.join(kinds)}" if live else "")
+        pr.set_row("out", "SVG en mm" + (f" · {s['exports']} hecha{'s' if s['exports'] != 1 else ''}"
+                                         if s["exports"] else ""))
+        key = next((x["key"] for x in self._steps if x["state"] == "next"), "export")
+        text = "Buscar el archivo del diseño" if key == "design" and s["design"] == "missing" else NEXT_TEXT[key]
+        pr.set_next("" if key == here else text, None if key == here else (lambda: self.show_section(key)))
+        pr.set_quiet(here != "piece")               # las demás páginas ya tienen su acción principal arriba
+
+    def _cur_operation(self) -> dict | None:
+        oid = self.ops_page._selected()
+        return next((o for o in self.doc["operations"] if o["id"] == oid), None) if self.doc and oid else None
 
     # ------------------------------------------------------------------ construcción
     def _topbar(self) -> None:
@@ -238,9 +331,13 @@ class EngravingView(QWidget):
     def _piece_page(self) -> QWidget:
         page = VK.Page("Pieza", "Medidas habituales como punto de partida: mide tu pieza y corrígelas. La mesa del "
                                 "diseño y su guía se ajustan solas; el dibujo no se mueve.")
-        card, view_card = page.row("Medidas", "Vista a escala", stretches=(3, 2))
-        left = QVBoxLayout()
+        view_card = page.card("Vista a escala", 1)
+        page.fill()
+        self.k_side = QWidget()                             # las medidas van a Propiedades
+        left = QVBoxLayout(self.k_side)
+        left.setContentsMargins(0, 0, 0, 0)
         f = QFormLayout()
+        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.t_combo = QComboBox()
         self.t_combo.activated.connect(lambda _: self._pick_template())
         f.addRow("Plantilla", self.t_combo)
@@ -253,6 +350,7 @@ class EngravingView(QWidget):
         def spin(maxi=PR.MAX_MM, dec=2):
             s = QDoubleSpinBox(decimals=dec, minimum=0.0, maximum=maxi, suffix=" mm")
             s.setKeyboardTracking(False)
+            s.setMinimumHeight(30)
             s.valueChanged.connect(lambda _: self._piece_changed())
             return s
 
@@ -272,7 +370,7 @@ class EngravingView(QWidget):
         self.holes.setMaximumHeight(130)
         self.holes.itemChanged.connect(lambda _: self._piece_changed())
         left.addWidget(self.holes)
-        row = QHBoxLayout()
+        row = UI.FlowLayout()
         b_add = _btn("Añadir agujero", "ghost", "plus")
         b_add.clicked.connect(self._add_hole)
         b_del = _btn("Quitar", "ghost", "trash")
@@ -283,37 +381,35 @@ class EngravingView(QWidget):
         self.b_save_tpl.clicked.connect(self._save_template)
         self.b_del_tpl = _btn("Borrar plantilla propia", "ghost", "trash")
         self.b_del_tpl.clicked.connect(self._delete_template)
-        for b in (b_add, b_del):
+        for b in (b_add, b_del, self.b_save_tpl, self.b_del_tpl):
             row.addWidget(b)
-        row.addStretch(1)
-        row.addWidget(self.b_save_tpl)
-        row.addWidget(self.b_del_tpl)
         left.addLayout(row)
         self.k_note = _label("", "muted")
         left.addWidget(self.k_note)
-        card.add(left)
         self.preview = PiecePreview()
         view_card.add(self.preview, 1)
         return page
 
     def _design_page(self) -> QWidget:
-        page = VK.Page("Diseño", "El diseño es un documento de Vector a tamaño real: texto, formas, logotipos, capas, "
-                                 "alinear y distribuir, simetría y trazados, con las herramientas de Vector. Arrastra "
-                                 "SVG o imágenes al lienzo, o impórtalos desde aquí (la imagen se copia al trabajo).")
+        page = VK.Page("Diseño", "El diseño es un documento de Vector a tamaño real, con todas sus herramientas. Importa SVG "
+                                 "o imágenes: se copian al trabajo.")
         self.b_main = page.primary("  Crear el diseño", "plus")
         self.b_main.clicked.connect(self._design_main)
         self.b_import = page.ghost("  Importar SVG o imagen…", "open")
         self.b_import.clicked.connect(self.import_file)
-        card = page.card("Archivo del diseño")
+        self.d_stage = EDS.DesignStage()
+        page.card("", 1).add(self.d_stage, 1)
+        page.fill()
+        self.d_side = QWidget()                             # el archivo va a Propiedades
+        card = QVBoxLayout(self.d_side)
+        card.setContentsMargins(0, 0, 0, 0)
         self.d_state = _label("", "")
-        card.add(self.d_state)
         self.d_link = VK.note("", "warn")
-        card.add(self.d_link)
         self.d_file = VK.note("", "faint")
-        card.add(self.d_file)
         self.d_source = VK.note("", "faint")
-        card.add(self.d_source)
-        row = QHBoxLayout()
+        for w in (self.d_state, self.d_link, self.d_source, self.d_file):
+            card.addWidget(w)
+        row = UI.FlowLayout()
         self.b_use = _btn("Usar un dibujo de Vector…", "ghost", None,
                           "Trae una copia: tu dibujo no se cambia nunca")
         self.b_use.clicked.connect(self.use_existing)
@@ -327,8 +423,7 @@ class EngravingView(QWidget):
         self.b_keep.clicked.connect(self._keep_copy)
         for b in (self.b_use, self.b_accept, self.b_relink, self.b_bring, self.b_keep):
             row.addWidget(b)
-        row.addStretch(1)
-        card.add(row)
+        card.addLayout(row)
         return page
 
     def _design_main(self) -> None:
@@ -363,6 +458,7 @@ class EngravingView(QWidget):
 
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
+        self.side_timer.start()
         if key == "designer":
             return
         if self.designer.view is not None:
@@ -571,6 +667,7 @@ class EngravingView(QWidget):
         if self.hist.commit(self.doc, label, key):
             self.saved_lbl.setText("Cambios sin guardar…")
             self.save_timer.start()
+            self.side_timer.start()
         self._refresh_actions()
 
     def undo(self) -> None:
@@ -963,12 +1060,16 @@ class EngravingView(QWidget):
         self.p_empty.setVisible(not has)
         VK.clear_layout(self.steps_row)
         if not has:
+            self._steps = []
+            self.side_timer.start()
             self.p_title.setText("Engraving Studio")
             self.p_summary.setText("")
             return
         self.p_title.setText(self.doc["name"])
         go = {k: k for k in ("design", "image", "material", "operations", "export")}
-        for i, step in enumerate(EM.pipeline(self.doc)):
+        self._steps = EM.pipeline(self.doc)
+        self.side_timer.start()
+        for i, step in enumerate(self._steps):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))
             b = QPushButton(("✓ " if step["state"] == "done" else "") + step["label"])
@@ -1021,7 +1122,11 @@ class EngravingView(QWidget):
         self.d_state.setText("" if not has else (f"Pieza: {self.doc['product']['name']} · "
                                                  f"{PR.describe(self.doc['product'])}"))
         self.d_link.setText(LINK_TEXT[st] if has else "")
-        self.d_file.setText(EM.design_path(self.doc) or "" if has else "")
+        path = (EM.design_path(self.doc) or "") if has else ""
+        self.d_file.setText(os.path.basename(path))
+        self.d_file.setToolTip(path)
+        for lab in (self.d_link, self.d_source, self.d_file):          # sin aviso, sin hueco
+            lab.setVisible(bool(lab.text()))
         self.b_export.setEnabled(st in ("ok", "modified"))
         self._refresh_project()
 

@@ -135,6 +135,7 @@ INVENTORY = {
     "portrait/delivery_view.py::comp_card_pdf": SPACE,
     "sports/faces_ui.py::print_form": SPACE + " (el permiso de caras para firmar, no una foto)",
     "sports/finder_ui.py::_pick": SPACE + " (carpeta donde copiar lo ya exportado en Events)",
+    "sports/finder_ui.py::relink": SPACE + " (dice dónde está ahora una carpeta; no exporta nada)",
     "tattoo/model_ui.py::_from_sculpt": OWN + " (la figura de SCULPT, dentro del proyecto)",
     "tattoo/sheet_ui.py::save": SPACE,
     "tattoo/store.py::add_scan": OWN + " (el escaneo, en la carpeta privada del proyecto)",
