@@ -43,7 +43,7 @@ class Archivos(unittest.TestCase):
         changed = dict(self.GOOD, **{"b/malla.obj": b"v 9 9 9\n"})
         with tempfile.TemporaryDirectory() as d:
             r, ready, _bad = self.install(changed, d)
-            self.assertIn("huella", r["bad"]["b/malla.obj"])
+            self.assertIn("dañado", r["bad"]["b/malla.obj"])
             self.assertFalse(ready)
             self.assertFalse(os.path.exists(os.path.join(d, "b", "malla.obj")))
             self.assertTrue(os.path.exists(os.path.join(d, "apartados", "b", "malla.obj")))
