@@ -354,6 +354,12 @@ La del cliente sale por el camino común (Compartir, propuestas y aprobación). 
 | **5. Taller** | Bebedero propuesto, pedidos de varias piezas, pavé libre, comparar presupuestos | Lo revisa un fundidor |
 | **6. Más joyas** | Colgantes, pendientes, pulseras; figuras de SCULPT con aro exacto | Una pieza de cada |
 
+**Hecho el 24/12, sin ventana** (paquete `jewelry/`): tallas en cinco sistemas; piedras (brillante, oval, esmeralda, baguette, cabujón) con quilates; metales y peso como
+margen; anillo en receta de FORMS con tres perfiles de aro y garras (4, 6 u 8) o chatón para brillante redondo; avisos contra los límites que dé el taller. Comprobado con el motor real:
+85 anillos entre las tallas 6 y 30 y piedras de 3 a 10 mm, todos válidos y de una pieza; el hueco mide su talla a ±0,01 mm; STL, 3MF y STEP se vuelven a leer igual. Rehacer uno
+tarda de 1 a 12 segundos: para la ventana hay que acelerarlo. **Aparte, hasta que David decida:** la versión fundida y la de imprimir (JY-2) y las referencias de mínimos (JY-3).
+Faltan también el proyecto guardado, el coste, las fichas y la foto lista.
+
 **Mucho render, desde el primer día:** la fase 1 ya saca su foto con lo que hay. Los tres arreglos de las gemas (§2.3) no dependen de Joyería: si la sesión de RENDER está libre, pueden ir
 **a la vez que la 1a** y adelantar la fase 4.
 
