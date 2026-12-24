@@ -37,6 +37,7 @@ from .now_view import NowPage
 from .review_view import ALL, ReviewPage
 from .wall_view import WallPage
 from .ui_kit import LIVE, Option, Step, Strip, Switch, Tag, ago, count, gb
+from textos import claro
 
 APP = "PhootFlow"
 SPACE = Workspace(id="live", name="LIVE STUDIO", icon="events", tip="", grant="", product="WS-LIVE", requires=("events",))
@@ -102,7 +103,7 @@ class DeliverThread(QThread):
         try:
             self.ended.emit(DL.run(*self.a, lambda k, n: self.step.emit(k, n), lambda: self.cancel))
         except Exception as e:
-            self.failed.emit(getattr(e, "strerror", "") or f"{type(e).__name__}: {e}")
+            self.failed.emit(getattr(e, "strerror", "") or claro(e))
 
 
 def _left(seconds: float) -> str:

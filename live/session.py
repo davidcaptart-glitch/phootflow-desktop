@@ -35,6 +35,7 @@ from . import faces as LF
 from . import ingest as G
 from . import store as ST
 from . import watch as W
+from textos import claro, coma
 
 DIR = "Directo"
 QUEUED, WORKING, DONE, ASIDE, FAILED, SKIPPED = "queued", "working", "done", "aside", "failed", "skipped"
@@ -303,7 +304,7 @@ class LiveSession:
             try:
                 more = self.tick()
             except Exception as e:                              # nunca deja de mirar
-                self._notice("internal", f"Error al mirar la carpeta: {type(e).__name__}: {e}")
+                self._notice("internal", f"Error al mirar la carpeta: {claro(e)}")
                 more = False
             self._poke.wait(0.01 if more else self.poll)
 
@@ -312,7 +313,7 @@ class LiveSession:
             try:
                 did = self.work_one()
             except Exception as e:
-                self._notice("internal", f"Error en el directo: {type(e).__name__}: {e}")
+                self._notice("internal", f"Error en el directo: {claro(e)}")
                 did = False
             if not did:
                 with self._lk:
@@ -1158,7 +1159,7 @@ class LiveSession:
             rows = {k: v for k, v in d.items() if k != "_meta" and isinstance(v, dict)}
         except (OSError, ValueError, AttributeError):
             if first:
-                self._notice("review", "No se puede leer lo decidido en la revisión (revision.json está dañado)")
+                self._notice("review", "No se puede leer lo decidido en la revisión (el archivo está dañado)")
             return []
         self._rows_stat = stat
         self._review_meta = dict(d.get("_meta") or {})
@@ -1220,7 +1221,7 @@ class LiveSession:
     def _no_room(self, free: int | None = None) -> None:
         with self._lk:
             if not self.hold:
-                left = f" (quedan {free / 2 ** 30:.1f} GB)" if free is not None else ""
+                left = f" (quedan {coma(free / 2 ** 30):.1f} GB)" if free is not None else ""
                 self.hold = f"Queda poco sitio en el disco{left}: el directo espera y sigue solo cuando haya sitio"
                 self._notice("disk", self.hold, free=free, need=self.min_free)
 

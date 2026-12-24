@@ -44,7 +44,7 @@ class PlanThread(QThread):
         try:
             p = K.plan(self.session, progress=lambda a, b: self.step.emit(a, b), cancelled=lambda: self.cancel)
         except Exception as e:
-            return self.failed.emit(getattr(e, "strerror", "") or f"{type(e).__name__}: {e}")
+            return self.failed.emit(getattr(e, "strerror", "") or claro(e))
         if p is not None and not self.cancel:
             self.ready.emit(p)
 
@@ -64,7 +64,7 @@ class _Render(QRunnable):
             a = (K.render(*self.a) * 255 + 0.5).astype("uint8").copy()
             img = QImage(a.data, a.shape[1], a.shape[0], a.shape[1] * 3, QImage.Format_RGB888).copy()
         except Exception as e:                                  # sin la vista se puede decidir igual
-            why = f"{type(e).__name__}: {e}"
+            why = claro(e)
         try:
             self.to.done.emit(self.token, img, why)
         except RuntimeError:

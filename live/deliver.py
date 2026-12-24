@@ -16,6 +16,7 @@ import shutil
 import edits_engine as EE
 
 from . import session as L
+from textos import claro
 
 PENDING, DONE = "pending", "done"
 
@@ -100,7 +101,7 @@ def run(session, photos: list, st, on_step=None, cancelled=lambda: False) -> dic
                     if st.write_xmp:
                         E.xmp_sidecar(p, st)
                 except Exception as e:
-                    p.error = f"{type(e).__name__}: {e}"
+                    p.error = claro(e)
                 if not p.error:
                     session.store.put("delivered", key, 1)
                     session.store.flush()
