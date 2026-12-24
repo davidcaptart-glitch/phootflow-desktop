@@ -30,7 +30,7 @@ TATTOO = register(Workspace(
                ("composer", "Composición sobre el cuerpo", "planned"),
                ("flash", "Hojas de flash", "planned"),
                ("export", "Exportar y preflight de tatuaje", "planned")),
-    integrations=(("vector", "Abre los diseños en la VectorView prestada", "development"),
+    integrations=(("vector", "Diseños editados en Vector", "development"),
                   ("flow_assets", "Diseños por referencia en la biblioteca", "development"),
                   ("ai_core", "Vectorizar referencias", "planned")),
     spec="docs/tattoo_studio_arquitectura.md",

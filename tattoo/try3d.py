@@ -38,6 +38,7 @@ from tattoo.canvas3d import TattooCanvas
 from tattoo.designer import stroke_style
 from tattoo.live3d import Engine
 from tattoo.split import Split
+from textos import claro
 
 MODES = (("2d", "Dibujo"), ("both", "2D + 3D"), ("3d", "3D"))
 SIDE_W = 336
@@ -658,7 +659,7 @@ class Try3DPage(QStackedWidget):
         try:
             b = BB.save(self.view.cfg, name, s)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", f"No se ha podido guardar: {e}")
+            QMessageBox.warning(self, "TATTOO STUDIO", f"No se ha podido guardar: {claro(e)}")
             return
         if m["name"] != b["name"]:
             m["name"] = b["name"]
@@ -697,7 +698,7 @@ class Try3DPage(QStackedWidget):
             try:
                 left = TS.forget_scan(self.view.cfg, self.doc, m["id"])
             except OSError as e:
-                QMessageBox.warning(self, "TATTOO STUDIO", f"No se ha podido borrar: {e}")
+                QMessageBox.warning(self, "TATTOO STUDIO", f"No se ha podido borrar: {claro(e)}")
                 return
             self.view.forget_history()                                                       # deshacer no puede traer de vuelta un escaneo borrado
             if left:
@@ -759,7 +760,7 @@ class Try3DPage(QStackedWidget):
         try:
             topo = S.from_scene(S.read_model(f, m.get("units"))[0]).topo
         except (PL.SurfaceError, ValueError, OSError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         if any(p["anchor"]["topo"] != topo for p in m["placements"]) and not self._sure(
                 "Ese archivo no es el mismo modelo: los tatuajes que tenías colocados no se verán en él. ¿Usarlo de todos modos?", "Usarlo"):
@@ -904,7 +905,7 @@ class Try3DPage(QStackedWidget):
                 self.draft = PL.place(self.doc, tmp, self._new_did, ch["anchor"])
             except (PL.SurfaceError, OSError, KeyError, ValueError) as e:
                 self.cancel()
-                QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+                QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
                 return
         elif self._begin() is None:
             return
@@ -1035,7 +1036,7 @@ class Try3DPage(QStackedWidget):
             PL.natural_mm(f)
             TM.relink(self.doc, d["id"], f)
         except (PL.SurfaceError, ValueError, OSError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         for m in self.doc["bodymaps"]:
             for q in m["placements"]:

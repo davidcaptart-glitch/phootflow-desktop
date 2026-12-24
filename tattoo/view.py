@@ -34,6 +34,7 @@ import tattoo.thumbs as TT
 import ui as UI
 import workspaces.project_store as PST
 import workspaces.view_kit as VK
+from textos import claro
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
@@ -543,7 +544,7 @@ class TattooView(QWidget):
         try:
             TS.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         self.open_project(r["id"])
 
@@ -553,8 +554,13 @@ class TattooView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            TS.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                TS.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -629,7 +635,7 @@ class TattooView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             TS.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         if self.designer.view is not None:
@@ -706,7 +712,7 @@ class TattooView(QWidget):
                                      dlg.w.value(), dlg.h.value(), self.doc["style"],
                                      palette=ST.get(self.cfg, self.doc["style"])["tools"]["palette"])
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         self._changed("Nuevo diseño")
         self._refresh_designs(select=d["id"])
@@ -731,7 +737,7 @@ class TattooView(QWidget):
                         raise ValueError("el SVG está dañado o no tiene ningún dibujo") from e
                 last = TM.add_design(self.doc, p, module="file", style=self.doc["style"])
             except Exception as e:  # noqa: BLE001
-                bad.append(f"{os.path.basename(p)}: {e}")
+                bad.append(f"{os.path.basename(p)}: {claro(e)}")
         if last is not None:
             self._changed("Añadir diseños")
             self._refresh_designs(select=last["id"])
@@ -837,7 +843,7 @@ class TattooView(QWidget):
             try:
                 TM.relink(self.doc, d["id"], p)
             except ValueError as e:
-                QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+                QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
                 return
             self._changed("Volver a enlazar")
             self._refresh_designs(select=d["id"])

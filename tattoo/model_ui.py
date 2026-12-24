@@ -14,6 +14,7 @@ import workspaces.view_kit as VK
 from tattoo import placement as PL
 from tattoo import stage as S
 from tattoo import store as TS
+from textos import claro
 
 KINDS = (("body", "Cuerpo", "move", "Hombre o mujer, con su talla y su postura."), ("scan", "Escaneo", "lock", "El brazo o la pierna de verdad, hecho con fotos. Privado."),
          ("character", "Personaje", "spark", "Una figura hecha en SCULPT."), ("object", "Objeto", "part3d", "Una prótesis, piel de práctica o cualquier pieza."))
@@ -198,7 +199,7 @@ class ModelDialog(QDialog):
         try:
             self._add()
         except (PL.SurfaceError, ValueError, OSError, RuntimeError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         if self.map is not None:
             self.accept()

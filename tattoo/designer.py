@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QDoubleSpinBox, QLabel
 
 import tattoo.model as TM
 import workspaces.view_kit as VK
+from textos import coma
 
 
 def stroke_style(style: dict) -> dict:
@@ -42,10 +43,10 @@ class DesignerPage(VK.BorrowBand):
         self.style = style
         size = design.get("size_mm")
         self.set_text(design["name"], "  ·  ".join(x for x in (project_name, style["name"],
-                                                              f"{size[0]:g} × {size[1]:g} mm" if size else "",
+                                                              f"{coma(size[0]):g} × {coma(size[1]):g} mm" if size else "",
                                                               TM.ZONES.get(design.get("zone", ""), "")) if x))
         lo, hi = style["tools"]["stroke_range_mm"]
-        self.stroke.setToolTip(f"Grosor de lo que dibujes. El estilo {style['name']} va de {lo:g} a {hi:g} mm.")
+        self.stroke.setToolTip(f"Grosor de lo que dibujes. El estilo {style['name']} va de {coma(lo):g} a {coma(hi):g} mm.")
         self.stroke.blockSignals(True)
         self.stroke.setValue(style["tools"]["stroke_mm"])
         self.stroke.blockSignals(False)

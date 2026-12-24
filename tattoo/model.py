@@ -19,6 +19,7 @@ import time
 import uuid
 
 import flow_assets as FA
+from textos import coma
 
 FORMAT = "phootflow-tattoo"
 VERSION = 1
@@ -219,7 +220,7 @@ def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: floa
     w_mm, h_mm = min(w_mm, MAX_SIZE_MM), min(h_mm, MAX_SIZE_MM)
     name = (name or "Diseño").strip()[:80]
     vd = VM.new_document(w_mm * MM_PX, h_mm * MM_PX, name)
-    vd["artboards"][0]["name"] = f"{name} · {w_mm:g} × {h_mm:g} mm"
+    vd["artboards"][0]["name"] = f"{name} · {coma(w_mm):g} × {coma(h_mm):g} mm"
     vd["swatches"] = [c for c in (palette or []) if isinstance(c, str)][:32]
     vd.setdefault("view", {})["stroke_unit"] = "mm"   # el tatuador piensa el trazo en mm
     os.makedirs(folder, exist_ok=True)

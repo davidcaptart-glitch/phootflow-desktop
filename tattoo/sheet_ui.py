@@ -13,6 +13,7 @@ import theme as T
 import workspaces.view_kit as VK
 from tattoo import placement as PL
 from tattoo import sheets as SH
+from textos import claro
 
 KEY = "tattoo/stencil_mirror"
 
@@ -211,7 +212,7 @@ class SheetPage(QWidget):
             self.pic = PL.picture(self.page.doc, p, 3200 / max(p["size_mm"]), self.page.folder())[0]
         except (PL.SurfaceError, OSError, ValueError) as e:
             self.pic = None
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
         self.thin = SH.thinnest(self.pic, 1.0) if self.pic is not None else 0.0                # por cada mm de ancho
         self.min_line = ST.get(self.page.view.cfg, self.page.doc["style"])["stencil"]["min_line_mm"]
         if self.qs.value(KEY) is None:
@@ -322,7 +323,7 @@ class SheetPage(QWidget):
         try:
             PL.change(self.page.map(), self.p["id"], w_mm=w)
         except PL.SurfaceError as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         self.here = w
         self.page.view._changed("Cambiar el tamaño")
@@ -347,7 +348,7 @@ class SheetPage(QWidget):
         try:
             files = SH.save(f, self.plan, self.sizes, self._pics(SH.DPI), self.name, self.mirror.isChecked(), self.paper)
         except OSError as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         for x in files:
             PL.note_sheet(self.page.doc, self.p, x, self.mirror.isChecked(), self.widths)
