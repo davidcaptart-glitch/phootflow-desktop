@@ -62,17 +62,23 @@ class EditsStudioTest(ShellCase):
                          "que PhootFlow sepa leer.")
         self.assertIn("se ha movido o borrado", edits.open_error("C:/no/existe.jpg", OSError("x")))
         d = tempfile.mkdtemp()
-        with open(os.path.join(d, "rota.jpg"), "wb") as f:
-            f.write(b"no es una foto")
+        from PIL import Image
+        Image.new("RGB", (80, 60), (60, 60, 200)).save(os.path.join(d, "buena.jpg"))
+        Image.new("RGB", (80, 60), (200, 60, 60)).save(os.path.join(d, "rota.jpg"))
         e = self.sh.edits
         self.sh.events.src.setText(d)
         self.sh.switch("edits", quiet=True)
         e.open_folder(d)
+        self._pump(lambda: len(e.items) == 2 and all(x.thumb for x in e.items))   # miniaturas de cuando se leían
+        with open(os.path.join(d, "rota.jpg"), "wb") as f:     # luego se estropea
+            f.write(b"no es una foto")
         e.open_photo(os.path.join(d, "rota.jpg"))
         self._pump(lambda: "No se pudo" in (e.canvas.msg or ""))
         self.assertEqual(e.canvas.msg, "No se pudo abrir «rota.jpg»: el archivo está dañado o no es una foto que "
                                        "PhootFlow sepa leer.")
         self.assertNotIn("Error", e.canvas.msg)
+        rota = next(x for x in e.items if x.name == "rota")
+        self.assertIsNone(e.thumb_pm(rota))                 # la tira ya no enseña la imagen de antes
 
     def test_bar_stays_for_next_export(self):
         """El temporizador de una exportación acabada no oculta la barra de la siguiente."""
@@ -85,6 +91,54 @@ class EditsStudioTest(ShellCase):
             v._on_export_progress(3, 3, "Exportadas 3")
             self._pump(lambda: v.pb.isHidden(), 4)
             self.assertTrue(v.pb.isHidden(), type(v).__name__)
+
+    def test_studio_export_dialog(self):
+        """El diálogo de exportar de STUDIO con el estilo común: las mismas opciones y la misma foto que antes."""
+        import glob
+        import numpy as np
+        from PIL import Image
+        from PySide6.QtWidgets import QComboBox, QDialog, QLabel, QPushButton, QSpinBox
+        import studio_engine as SE
+        d = tempfile.mkdtemp()
+        Image.fromarray((np.indices((60, 90)).sum(0) % 255).astype(np.uint8)).convert("RGB").save(
+            os.path.join(d, "a.jpg"))
+        s = self.sh.studio
+        self.sh.events.src.setText(d)
+        self.sh.switch("studio", quiet=True)
+        s.open_folder(d)
+        self._pump(lambda: s.cur is not None)
+        seen = {}
+        old = QDialog.exec
+
+        def fake(dlg):
+            seen["combos"] = [[c.itemText(i) for i in range(c.count())] for c in dlg.findChildren(QComboBox)]
+            seen["labels"] = [x.text() for x in dlg.findChildren(QLabel)]
+            seen["buttons"] = [(b.text(), b.objectName()) for b in dlg.findChildren(QPushButton)]
+            seen["quality"] = dlg.findChildren(QSpinBox)[0].value()
+            seen["settings"] = __import__("copy").deepcopy(s.cur.settings)
+            return QDialog.Accepted
+        QDialog.exec = fake
+        try:
+            s.export_dialog()
+        finally:
+            QDialog.exec = old
+        self.assertEqual(seen["combos"][0], ["Original", "2048 px lado largo", "1080 px lado largo",
+                                             "Ampliada ×2 con IA (copias grandes; unos minutos por foto)"])
+        self.assertEqual(len(seen["combos"][1]), 2)
+        self.assertEqual(seen["quality"], 95)
+        for t in ("Exportar 1 foto de Studio", "Tamaño", "Formato", "Calidad JPG"):
+            self.assertIn(t, seen["labels"])
+        self.assertIn(("Exportar", "primary"), seen["buttons"])
+        self.assertIn(("Cancelar", "ghost"), seen["buttons"])
+        out = os.path.join(d, "Studio", "a.jpg")
+        self._pump(lambda: os.path.exists(out) and "Exportadas" in s.status.text())
+        ref = os.path.join(d, "ref.jpg")
+        SE.export(s.cur.path, seen["settings"], ref, 95, None, 1.0, None, out_space=__import__("color_prefs").out_space())
+        import free_export as FE
+        FE.finish("studio", [ref], quiet=True)          # lo de después de exportar (versión gratuita), como la ventana
+        A_, B_ = np.asarray(Image.open(out)).astype(int), np.asarray(Image.open(ref)).astype(int)
+        self.assertTrue(np.array_equal(A_, B_))
+        self.assertEqual(glob.glob(os.path.join(d, "Studio", "*")), [out])
 
 
 if __name__ == "__main__":

@@ -3773,6 +3773,11 @@ class EditsView(QWidget):
         if path.startswith("ERROR:"):
             if self.cur and self.cur.path == path[6:]:
                 self.canvas.clear(s)
+            for it in self.items:          # la miniatura de antes ya no vale: el archivo no se puede leer
+                if it.path == path[6:]:
+                    it.thumb = None
+                    self._pm_cache.pop(it.path, None)
+            self.film.viewport().update()
             return
         if not self.cur or self.cur.path != path:
             return
