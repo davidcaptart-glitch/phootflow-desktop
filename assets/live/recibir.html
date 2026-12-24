@@ -9,6 +9,7 @@ h1{font-size:24px;color:#F5F6FA;margin:8px 0}p{margin:8px 0}.m{color:#8A90A2;fon
 .b.g{background:#1A1F2D}.b[aria-disabled=true]{opacity:.45;pointer-events:none}
 progress{width:100%;height:10px;accent-color:#F50D8A}input[type=file]{position:absolute;opacity:0;width:1px;height:1px}input[type=file]:focus-visible+label{outline:3px solid #F50D8A}
 #code{width:100%;background:#0C0C0E;color:#D9DCE6;border:1px solid #1F2534;border-radius:8px;padding:12px;font:14px monospace}.bad{color:#E8B04A}.ok{color:#4CC38A}ul{padding-left:20px}
+[hidden]{display:none!important}.b+.b{margin-top:10px}
 </style></head><body>
 <h1>Enviar fotos al PC</h1>
 <div class="card"><p><b>¿Tienes la app PhootFlow Cámara?</b></p><a class="b" id="app" href="#" style="text-decoration:none">Conectar la app con este PC</a>
@@ -51,7 +52,7 @@ async function send(){if(busy)return;busy=true;$("again").hidden=$("more").hidde
     catch(e){if(e.local||e.status===404||e.status===507)  {errs.push(`${f.name}: ${WHY[e.message]||(e.status===404?"este código ya no vale; pide otro en el PC":e.message)}`);if(e.status)throw e;break}
      if(t===5)errs.push(`${f.name}: ${WHY[e.message]||"se ha cortado la conexión"}`);else{$("say").textContent="Se ha cortado. Reintentando…";await wait(1000*2**t)}}}
    n++;$("bar").value=n/todo.length}
-  $("say").textContent=(errs.length?`Han llegado ${todo.length-errs.length} de ${todo.length}.`:todo.length?`Han llegado las ${todo.length}. Ya están en el PC.`:"No hay ninguna nueva.")+(before?` ${before} ya estaban.`:"")+(L.refused.length?` ${L.refused.length} no son fotos y no se envían.`:"");$("say").className=errs.length?"bad":"ok";$("bar").value=1;$("again").hidden=!errs.length}
+  $("say").textContent=(errs.length?`Han llegado ${todo.length-errs.length} de ${todo.length}.`:todo.length?(todo.length===1?"Ha llegado. Ya está en el PC.":`Han llegado las ${todo.length}. Ya están en el PC.`):"No hay ninguna nueva.")+(before?` ${before===1?"1 ya estaba":before+" ya estaban"}.`:"")+(L.refused.length?(L.refused.length===1?" 1 archivo no es una foto y no se envía.":` ${L.refused.length} archivos no son fotos y no se envían.`):"");$("say").className=errs.length?"bad":"ok";$("bar").value=1;$("again").hidden=!errs.length}
  catch(e){$("say").textContent=e.status===404?"Este código ya no vale. Pide otro en el PC.":e.status===507?"No queda sitio en el PC.":"Se ha cortado la conexión con el PC. Lo que ya ha llegado no se repite.";$("say").className="bad";$("again").hidden=false}
  for(const t of errs.slice(0,8)){const li=document.createElement("li");li.textContent=t;$("bad").append(li)}
  lock?.release?.();busy=false;$("more").hidden=false}
