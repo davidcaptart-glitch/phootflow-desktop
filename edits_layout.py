@@ -161,7 +161,10 @@ class VSlider(QWidget):
         p.setFont(ft)
         p.setPen(QColor(T.TEXT_SOFT))
         p.drawText(QRectF(0, 172, self.width(), 32), Qt.AlignHCenter | Qt.AlignTop,
-                   f"{self.label}\n{int(round(self.value))}{self.suffix}")
+                   f"{self.label}\n{self.number()}{self.suffix}")
+
+    def number(self) -> str:
+        return str(int(round(self.value)))
 
     def _from_y(self, y):
         r = self._bar()

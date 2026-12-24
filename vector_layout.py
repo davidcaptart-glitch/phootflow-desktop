@@ -89,6 +89,12 @@ QLabel#vxToast {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; bor
 class VectorVSlider(EDL.VSlider):
     ACCENT = GREEN
 
+    def number(self) -> str:
+        """Un trazo fino es de décimas de milímetro: redondeado salía «0 mm»."""
+        if self.value >= 10 or abs(self.value - round(self.value)) < 0.005:
+            return super().number()
+        return f"{self.value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
 
 class VectorBar(SL.BarSlider):
     ACCENT = GREEN
@@ -208,7 +214,7 @@ def _build_ctx(v) -> QFrame:
     bar.setObjectName("vxCtx")
     bar.setFixedHeight(46)
     h = QHBoxLayout(bar)
-    h.setContentsMargins(14, 0, 14, 0)
+    h.setContentsMargins(10, 0, 10, 0)     # con la barra de TATTOO al lado, cabe en una pantalla de 1366
     h.setSpacing(8)
     lb = QLabel("DIBUJO")
     lb.setObjectName("vxLbl")
@@ -501,6 +507,7 @@ def place(v) -> None:
         return
     c = v.canvas
     left = 34 if c.view_opt("rulers") else 14
+    _fit_palette(v, c.height() - left - 8)
     v.vx_palette.adjustSize()
     v.vx_palette.move(left, left)
     v.vx_vcard.adjustSize()
@@ -537,6 +544,20 @@ def place(v) -> None:
     v.vx_toast.move((c.width() - v.vx_toast.width()) // 2, left + 4)
     for w in (v.vx_palette, v.vx_vcard, card, v.vx_pill, v.vx_layers, v.vx_layers_btn, v.vx_toast):
         w.raise_()
+
+
+def _fit_palette(v, room: int) -> None:
+    """En un lienzo bajo (dentro de TATTOO, en un portátil) los botones encogen: ninguna herramienta queda fuera."""
+    lay = v.vx_tools_lay
+    n = sum(isinstance(lay.itemAt(i).widget(), (QPushButton, QToolButton)) for i in range(lay.count()))
+    if not n:
+        return
+    size = max(24, min(48, (room - 24) // n - lay.spacing()))     # 24: márgenes y la raya
+    for i in range(lay.count()):
+        b = lay.itemAt(i).widget()
+        if isinstance(b, (QPushButton, QToolButton)) and b.height() != size:
+            b.setFixedSize(48, size)
+    lay.activate()
 
 
 def _pill_hint(v) -> None:

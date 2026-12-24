@@ -189,6 +189,28 @@ class TestVectorLayout(unittest.TestCase):
                 self.assertLessEqual(w.geometry().bottom(), max(v.canvas.height(), v.vx_palette.geometry().bottom()))
             self.assertFalse(v.vx_vcard.geometry().intersects(v.vx_palette.geometry()))
 
+    def test_low_canvas_keeps_every_tool(self):
+        """Dentro de TATTOO el lienzo es bajo: los botones encogen y la última herramienta sigue dentro."""
+        import vector_layout as VXL
+        v, c = self.v, self.v.canvas
+        VXL.select_group(v, "shapes")
+        h = c.height()
+        try:
+            c.resize(c.width(), 370)
+            VXL.place(v)
+            self.assertLessEqual(v.vx_palette.y() + v.vx_palette.height(), 370)
+        finally:
+            c.resize(c.width(), h)
+            VXL.place(v)
+            VXL.select_group(v, "draw")
+
+    def test_fine_stroke_is_not_zero(self):
+        import vector_layout as VXL
+        s = VXL.VectorVSlider("Trazo", 0, 50, lambda *_: None)
+        for x, t in ((0.3, "0,3"), (0.25, "0,25"), (2, "2"), (12.4, "12")):
+            s.set("Trazo", 0, 50, x, " mm")
+            self.assertEqual(s.number(), t)
+
     def test_menus(self):
         import vector_layout as VXL
         from PySide6.QtWidgets import QMenu
