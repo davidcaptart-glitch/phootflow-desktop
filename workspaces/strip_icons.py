@@ -9,7 +9,7 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QSizePolicy
+from PySide6.QtWidgets import QLabel, QSizePolicy
 
 import icons as I
 import theme
@@ -109,6 +109,31 @@ class LazyIcons(QObject):
         if e.type() in (QEvent.Show, QEvent.Resize):
             self.timer.start()
         return False
+
+
+class FitLabel(QLabel):
+    """Una vista previa entera en el sitio que haya: se reduce con el panel, nunca se corta."""
+
+    def __init__(self, w: int, h: int):
+        super().__init__()
+        self._pm = QPixmap()
+        self.setAlignment(Qt.AlignCenter)
+        self.setMinimumSize(w, h)
+
+    def setPixmap(self, pm: QPixmap) -> None:
+        self._pm = pm
+        self._fit()
+
+    def _fit(self) -> None:
+        pm = self._pm
+        if not pm.isNull() and (pm.width() > self.width() or pm.height() > self.height()):
+            pm = pm.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        super().setPixmap(pm)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not self._pm.isNull():
+            self._fit()
 
 
 def fit_to_current(frame) -> None:

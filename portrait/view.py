@@ -51,7 +51,7 @@ import portrait.store as RS
 import ratings as RT
 import ui as UI
 import workspaces.view_kit as VK
-from workspaces.strip_icons import LazyIcons, blank, fit_to_current, frame_pixmap
+from workspaces.strip_icons import FitLabel, LazyIcons, blank, fit_to_current, frame_pixmap
 from workspaces import photo_sessions as PS
 
 APP = "PhootFlow"
@@ -92,31 +92,6 @@ def _buttons(*specs) -> UI.FlowLayout:
         b.clicked.connect(fn)
         row.addWidget(b)
     return row
-
-
-class _FitLabel(QLabel):
-    """Una vista previa entera en el sitio que haya: se reduce con el panel, nunca se corta."""
-
-    def __init__(self, w: int, h: int):
-        super().__init__()
-        self._pm = QPixmap()
-        self.setAlignment(Qt.AlignCenter)
-        self.setMinimumSize(w, h)
-
-    def setPixmap(self, pm: QPixmap) -> None:
-        self._pm = pm
-        self._fit()
-
-    def _fit(self) -> None:
-        pm = self._pm
-        if not pm.isNull() and (pm.width() > self.width() or pm.height() > self.height()):
-            pm = pm.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        super().setPixmap(pm)
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        if not self._pm.isNull():
-            self._fit()
 
 
 def _table(headers) -> QTableWidget:
@@ -1586,7 +1561,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         split.addWidget(self.s_grid)
         right = QWidget()
         rv = QVBoxLayout(right)
-        self.s_img = _FitLabel(240, 260)
+        self.s_img = FitLabel(240, 260)
         rv.addWidget(self.s_img, 1)
         self.s_name = _label("", "blockTitle")
         rv.addWidget(self.s_name)
@@ -1898,7 +1873,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         right = QWidget()
         rv = QVBoxLayout(right)
         imgs = QHBoxLayout()
-        self.r_before, self.r_after = _FitLabel(170, 220), _FitLabel(170, 220)
+        self.r_before, self.r_after = FitLabel(170, 220), FitLabel(170, 220)
         for lab, title in ((self.r_before, "Antes"), (self.r_after, "Después")):
             col = QVBoxLayout()
             col.addWidget(_label(title, "blockTitle"))
@@ -2131,7 +2106,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.l_list.currentRowChanged.connect(lambda _: self._light_current_changed())
         top.add(self.l_list, 1)
         imgs = QHBoxLayout()
-        self.l_before, self.l_after = _FitLabel(160, 200), _FitLabel(160, 200)
+        self.l_before, self.l_after = FitLabel(160, 200), FitLabel(160, 200)
         for lab, title in ((self.l_before, "Antes"), (self.l_after, "Después")):
             col = QVBoxLayout()
             col.addWidget(_label(title, "blockTitle"))

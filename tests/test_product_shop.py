@@ -60,6 +60,55 @@ class ProfilesTest(unittest.TestCase):
             self.assertEqual(s["name"], "WooCommerce")
 
 
+class NamesAndFitTest(Base):
+    def test_names(self):
+        self.assertEqual(SH.file_name(self.p, "principal"), "ALB-SER-30_principal.jpg")
+        self.assertIn("{foto}", SH.name_error("{referencia}"))
+        self.assertTrue(SH.name_error("{foto}"))
+        self.assertTrue(SH.name_error("{precio} {foto} {producto}"))
+        with self.assertRaises(ValueError):
+            SH.set_name_pattern(self.doc, "hola")
+        before = SH.plan(self.doc, ["shopify"], ("principal",), self.cfg)[0]
+        st = SH.load_state(self.doc)
+        first = SH.write(self.doc, before, SH.make(self.doc, before, self.cfg), st)
+        SH.save_state(self.doc, st)
+        SH.set_name_pattern(self.doc, "{producto} / {tienda} - {foto}")
+        jobs = SH.plan(self.doc, ["shopify", "etsy"], ("principal",), self.cfg)
+        self.assertEqual(os.path.basename(jobs[1]["dest"]), "Sérum facial Etsy - principal.jpg")
+        self.assertEqual(SH.target(self.doc, jobs[0], SH.load_state(self.doc)), first)     # la guardada, su nombre
+
+    def test_same_name_never_overwrites(self):
+        """Dos productos con la misma referencia: la segunda foto pisaba la primera."""
+        q = PM.add_product(self.doc, "Otro", sku="ALB-SER-30")
+        st = SH.load_state(self.doc)
+        a = SH.plan(self.doc, ["shopify"], ("principal",), self.cfg)[0]
+        one = SH.write(self.doc, a, SH.make(self.doc, a, self.cfg), st)
+        self.assertNotEqual(SH.target(self.doc, dict(a, pid=q["id"]), st), one)
+
+    def test_fit(self):
+        """«Encajarlo»: el producto pegado al borde queda dentro, idéntico, y la escena no cambia."""
+        im = PM.image(self.doc, self.p["id"], self.cut["id"])
+        im["scene"] = dict(im["scene"], x=0.0, floor=1.0, scale=0.98)
+        scene = json.dumps(im["scene"], sort_keys=True)
+        job = next(j for j in SH.plan(self.doc, ["instagram"], ("secundaria",), self.cfg))
+        r = SH.make(self.doc, job, self.cfg)
+        self.assertIn("fits", [c["key"] for c in SH.review(r)])
+        self.assertFalse(SH.can_save(SH.review(r)))
+        sig = r["src_sig"]
+        SH.set_fitted(self.doc, job)
+        r = SH.make(self.doc, job, self.cfg)
+        checks = {c["key"]: c["level"] for c in SH.review(r)}
+        self.assertNotIn("fits", checks)
+        self.assertEqual(checks["fidelity"], "ok")
+        self.assertTrue(SH.can_save(SH.review(r)))
+        self.assertNotEqual(r["src_sig"], sig)
+        self.assertEqual(json.dumps(im["scene"], sort_keys=True), scene)
+        wide = SH.fit_settings(np.full((100, 900, 4), 255, np.uint8), dict(im["scene"], aspect="4:5"))
+        lay = SC.layout(100, 900, wide)
+        self.assertGreater(lay["x0"], 0)
+        self.assertLess(lay["x0"] + 900, lay["w"])
+
+
 class ShopTest(Base):
     def test_plan_several_stores_and_aspects(self):
         jobs = SH.plan(self.doc, ["amazon", "shopify", "instagram"], cfg=self.cfg)

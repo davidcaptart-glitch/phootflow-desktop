@@ -25,6 +25,7 @@ import product.scene as SC
 import product.thumbs as PT
 import theme as T
 import workspaces.view_kit as VK
+from workspaces.strip_icons import FitLabel
 
 ROWS = {"all": "Todos", "warn": "Con avisos", "todo": "Sin guardar"}
 STORE_PIC, ROLE_PIC, ROW_PIC = (150, 96), (52, 60), (48, 48)
@@ -119,6 +120,51 @@ class StoreDialog(QDialog):
                 "verified": [], "background": "white" if self.c_white.isChecked() else "any", "label": "Medida tuya"}
 
 
+class NamesDialog(QDialog):
+    """Cómo se llaman las fotos de tienda: texto y datos del producto, con el resultado a la vista."""
+
+    def __init__(self, parent, pattern: str, product: dict, store: str):
+        super().__init__(parent)
+        self.setWindowTitle("Cambiar los nombres")
+        self.setMinimumWidth(460)
+        self.p, self.store = product, store
+        v = QVBoxLayout(self)
+        self.e = QLineEdit(pattern)
+        self.e.setAccessibleName("Nombre de los archivos")
+        v.addWidget(self.e)
+        row = QHBoxLayout()
+        for k, name in SH.NAME_FIELDS.items():
+            b = VK.button(name, "ghost", "plus", f"Pone {{{k}}} donde está el cursor")
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _=False, k=k: (self.e.insert(f"{{{k}}}"), self.e.setFocus()))
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.sample = VK.note("", "muted")
+        v.addWidget(self.sample)
+        self.wrong = VK.note("", "warn")
+        v.addWidget(self.wrong)
+        v.addWidget(VK.note("Vale para las que guardes desde ahora: las ya guardadas conservan su nombre.", "faint"))
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.b_ok = bb.button(QDialogButtonBox.Save)
+        self.b_ok.setText("Guardar")
+        bb.button(QDialogButtonBox.Cancel).setText("Cancelar")
+        b_def = bb.addButton("Los de siempre", QDialogButtonBox.ResetRole)
+        b_def.clicked.connect(lambda: self.e.setText(SH.NAME))
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self.e.textChanged.connect(lambda _t: self._sync())
+        self._sync()
+
+    def _sync(self) -> None:
+        bad = SH.name_error(self.e.text())
+        self.wrong.setText(bad)
+        self.wrong.setVisible(bool(bad))
+        self.sample.setText("" if bad else "Por ejemplo: " + SH.file_name(self.p, "principal", self.e.text(), self.store))
+        self.b_ok.setEnabled(not bad)
+
+
 class ShopPage(QStackedWidget):
     def __init__(self, view):
         super().__init__()
@@ -192,7 +238,12 @@ class ShopPage(QStackedWidget):
             h.addLayout(tx, 1)
             self.roles_row.addWidget(card, 1)
         self.where = VK.note("", "muted")
-        pg.add(self.where)
+        wrow = QHBoxLayout()
+        wrow.addWidget(self.where, 1)
+        self.b_names = VK.button("Cambiar los nombres…", "ghost", "pencil")
+        self.b_names.clicked.connect(self.edit_names)
+        wrow.addWidget(self.b_names, 0, Qt.AlignTop)
+        pg.add(wrow)
         self.missing_note = VK.note("", "warn")
         pg.add(self.missing_note)
         pg.add(VK.note("Las medidas de cada tienda salen de su página oficial, con la fecha en que se comprobaron. "
@@ -282,6 +333,7 @@ class ShopPage(QStackedWidget):
 
     def _sync(self) -> None:
         pid = self.c_prod.currentData()
+        self.b_names.setEnabled(bool(self.doc and pid))
         if not self.doc or not pid:
             self.b_review.setEnabled(False)
             return
@@ -290,10 +342,31 @@ class ShopPage(QStackedWidget):
         self.missing_note.setText(" · ".join(miss) + (" (se hace en Recorte o en Escena)." if miss else ""))
         self.missing_note.setVisible(bool(miss))
         p = PM.product(self.doc, pid)
-        self.where.setText(f"{SH.TIENDA} › <tienda> › {SH.file_name(p, 'principal')} · el nombre sale de la "
-                           "referencia del producto. Se guarda en sRGB, en JPG.")
+        names, store = SH.name_pattern(self.doc), self._sample_store()
+        self.where.setText(f"{SH.TIENDA} › {store} › {SH.file_name(p, 'principal', names, store)} · " +
+                           ("el nombre sale de la referencia del producto. " if names == SH.NAME else "") +
+                           "Se guarda en sRGB, en JPG.")
         self.b_review.setText(f"Revisar y guardar {len(self.jobs)} ›" if self.jobs else "Revisar y guardar ›")
         self.b_review.setEnabled(bool(self.jobs))
+
+    def _sample_store(self) -> str:
+        st, got = SH.stores(self.cfg), self.selected_stores()
+        return st[got[0]]["name"] if got else next(iter(st.values()))["name"]
+
+    def edit_names(self) -> None:
+        if not self.doc or not self.c_prod.currentData() or not self.has_folder():
+            return
+        p = PM.product(self.doc, self.c_prod.currentData())
+        dlg = NamesDialog(self, SH.name_pattern(self.doc), p, self._sample_store())
+        if dlg.exec() == QDialog.Accepted:
+            SH.set_name_pattern(self.doc, dlg.e.text())
+            self._sync()
+
+    def fit_product(self) -> None:
+        """«Encajarlo»: más fondo alrededor en esta foto de esta tienda; el producto, tal cual."""
+        SH.set_fitted(self.doc, self.jobs[self.i])
+        self.res.pop(self.i, None)
+        self.show_job(self.i)
 
     # ---------------------------------------------------------------- 5 · revisión
     def _review_page(self) -> None:
@@ -316,9 +389,7 @@ class ShopPage(QStackedWidget):
         top.addWidget(self.b_save_all)
         v.addLayout(top)
         row = QHBoxLayout()
-        self.r_img = QLabel()
-        self.r_img.setAlignment(Qt.AlignCenter)
-        self.r_img.setMinimumSize(420, 420)
+        self.r_img = FitLabel(300, 300)             # entera siempre: lo que se revisa es si algo se sale
         self.r_img.setStyleSheet(f"background: {T.SURFACE_3}; border-radius: 10px;")
         row.addWidget(self.r_img, 2)
         self.r_checks = QVBoxLayout()
@@ -378,6 +449,11 @@ class ShopPage(QStackedWidget):
             bl.addWidget(t)
             if c["text"]:
                 bl.addWidget(VK.note(c["text"], "muted"))
+            if c["key"] == "fits":
+                b = VK.button("Encajarlo", "ghost", "artboard", "Deja más fondo alrededor en esta foto. El producto y tu escena "
+                              "no cambian")
+                b.clicked.connect(self.fit_product)
+                bl.addWidget(b, 0, Qt.AlignLeft)
             self.r_checks.addWidget(box)
         if s.get("url") or SH.unverified(s):
             self.r_checks.addWidget(VK.note(SH.checked_text(s), "faint"))

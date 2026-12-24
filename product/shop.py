@@ -22,6 +22,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 import threading
 
 import cv2
@@ -40,6 +41,7 @@ FIELDS = {"aspect": "proporción", "long_px": "lado largo", "min_px": "mínimo",
 WHITE_TOL = 0                # «blanco puro» = 255, 255, 255
 FIDELITY_TOL = 3             # diferencia máxima (0..255) en el interior del producto tras reducir
 JPEG_Q = 92
+FIT_AIR = 0.04               # aire que deja «Encajarlo» a cada lado
 
 
 # ------------------------------------------------------------------ perfiles
@@ -152,15 +154,49 @@ def folder(doc: dict) -> str:
     return os.path.join(doc["folder"], TIENDA)
 
 
-def file_name(p: dict, role: str) -> str:
-    base = PM.safe_name(p.get("sku") or p.get("name") or "producto")
-    return f"{base}_{role}.jpg"
+NAME = "{referencia}_{foto}"       # cómo se llaman si no dices otra cosa
+NAME_FIELDS = {"referencia": "Referencia", "producto": "Producto", "tienda": "Tienda", "foto": "Foto"}
+
+
+def name_error(pattern: str) -> str:
+    """Por qué no vale un nombre («» = vale): sin el producto o sin la foto, dos archivos se llamarían igual."""
+    used = set(re.findall(r"\{([^{}]*)\}", pattern))
+    if used - set(NAME_FIELDS):
+        return "No se conoce «" + "», «".join(sorted(used - set(NAME_FIELDS))) + "»."
+    if "foto" not in used:
+        return "Falta {foto}: la principal y la secundaria se llamarían igual."
+    if not used & {"referencia", "producto"}:
+        return "Falta {referencia} o {producto}: todos los productos se llamarían igual."
+    return ""
+
+
+def name_pattern(doc: dict, st: dict | None = None) -> str:
+    """El de este proyecto (en el archivo de la tienda, junto a sus fotos) o el de siempre."""
+    got = ((st or load_state(doc)) if doc.get("folder") else {}).get("names")
+    return got if isinstance(got, str) and not name_error(got) else NAME
+
+
+def set_name_pattern(doc: dict, pattern: str) -> None:
+    """Para las que se guarden desde ahora: las ya guardadas conservan su nombre."""
+    if name_error(pattern):
+        raise ValueError(name_error(pattern))
+    st = load_state(doc)
+    st["names"] = pattern
+    save_state(doc, st)
+
+
+def file_name(p: dict, role: str, pattern: str = NAME, store: str = "") -> str:
+    vals = {"referencia": p.get("sku") or p.get("name") or "producto", "producto": p.get("name") or "producto",
+            "tienda": store, "foto": role}
+    # cada dato, saneado y con su tope: uno largo no se come el papel de la foto
+    name = re.sub(r"\{([^{}]*)\}", lambda m: PM.safe_name(vals[m[1]]), re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", pattern))
+    return re.sub(r"\s+", " ", name).strip(" .") + ".jpg"
 
 
 def plan(doc: dict, store_ids, roles=DEFAULT_ROLES, cfg: str | None = None, pids=None) -> list[dict]:
     """Un trabajo por producto × tienda × papel que tenga fuente. Las tiendas que solo piden la principal
     (`roles` del perfil) solo la llevan."""
-    st = stores(cfg)
+    st, names = stores(cfg), name_pattern(doc)
     jobs = []
     for p in doc["products"]:
         if pids is not None and p["id"] not in pids:
@@ -174,7 +210,8 @@ def plan(doc: dict, store_ids, roles=DEFAULT_ROLES, cfg: str | None = None, pids
                 if r not in have or (s.get("roles") and r not in s["roles"]):
                     continue
                 jobs.append({"pid": p["id"], "store": sid, "role": r,
-                             "dest": os.path.join(folder(doc), PM.safe_name(s["name"]), file_name(p, r))})
+                             "dest": os.path.join(folder(doc), PM.safe_name(s["name"]),
+                                                  file_name(p, r, names, s["name"]))})
     return jobs
 
 
@@ -215,6 +252,8 @@ def make(doc: dict, job: dict, cfg: str | None = None) -> dict:
         img, lay = SC.render(cut, st)
     elif src["kind"] == "scene":
         st = dict(src["cutout"].get("scene") or SC.DEFAULTS, aspect=s["aspect"])
+        if fitted(doc, job):
+            st = fit_settings(cut, st)
         img, lay = SC.render(cut, st)
     else:
         img, lay = _fit_photo(_read_rgba(PM.image_path(doc, src["image"]))[..., :3], s["aspect"]), None
@@ -222,6 +261,34 @@ def make(doc: dict, job: dict, cfg: str | None = None) -> dict:
     img = _to_size(img, s)
     return {"img": img, "full_shape": full.shape[:2], "lay": lay, "cutout": cut, "store": s, "category": cat,
             "kind": src["kind"], "src_sig": source_sig(doc, job)}
+
+
+def fit_settings(cut: np.ndarray, settings: dict) -> dict:
+    """La misma escena con el producto entero dentro y aire alrededor (`FIT_AIR`). El producto no se toca ni se
+    reduce: se ve más fondo y, si hace falta, se aparta del borde."""
+    s = SC.clean(settings) or dict(SC.DEFAULTS)
+    ph, pw = SC.crop_to_alpha(cut).shape[:2]
+    room = 1 - 2 * FIT_AIR
+    s["scale"] = max(0.15, min(s["scale"], room, room * SC.ASPECTS[s["aspect"]] * ph / pw))
+    lay = SC.layout(ph, pw, s)
+    half, tall = pw / lay["w"] / 2, ph / lay["h"]
+    # uno muy alargado no deja tanto aire: centrado
+    s["x"] = min(max(s["x"], half + FIT_AIR), 1 - half - FIT_AIR) if half + FIT_AIR < 0.5 else 0.5
+    s["floor"] = min(max(s["floor"], tall + FIT_AIR), 1 - FIT_AIR)
+    return s
+
+
+def fitted(doc: dict, job: dict) -> bool:
+    return bool(doc.get("folder")) and _key(job) in (load_state(doc).get("fit") or [])
+
+
+def set_fitted(doc: dict, job: dict, on: bool = True) -> None:
+    """«Encajarlo»: solo esta foto de esta tienda; la escena de «Escena» y las demás tiendas siguen igual."""
+    st = load_state(doc)
+    keys = set(st.get("fit") or [])
+    (keys.add if on else keys.discard)(_key(job))
+    st["fit"] = sorted(keys)
+    save_state(doc, st)
 
 
 def _fit_photo(rgb: np.ndarray, aspect: str) -> np.ndarray:
@@ -335,6 +402,8 @@ def source_sig(doc: dict, job: dict) -> str:
             a = doc["assets"].get(im["asset"], {})
             parts.append([a.get("size"), a.get("mtime"), im.get("scene")])
     parts.append(job["store"])
+    if fitted(doc, job):
+        parts.append("fit")
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -368,8 +437,8 @@ def target(doc: dict, job: dict, st: dict) -> str:
     if old and os.path.exists(old):
         return old
     dest, (base, ext), n = job["dest"], os.path.splitext(job["dest"]), 2
-    mine = {v.get("path") for v in st["made"].values()}
-    while os.path.exists(dest) and dest not in mine:
+    # también la de otro producto que se llame igual: antes la pisaba, por ser de PhootFlow
+    while os.path.exists(dest):
         dest, n = f"{base}-{n}{ext}", n + 1
     return dest
 
