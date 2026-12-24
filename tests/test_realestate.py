@@ -651,6 +651,60 @@ class TestSelection(unittest.TestCase):
             shutil.rmtree(cfg, ignore_errors=True)
 
 
+class TestAsNewUser(unittest.TestCase):
+    """Repaso como usuario nuevo: botones sin nada elegido, resultados que llegan con otra propiedad abierta."""
+
+    def test_buttons_and_late_results(self):
+        from PySide6.QtWidgets import QPushButton
+
+        from realestate.view import RealEstateView
+        cfg = tempfile.mkdtemp()
+        v = RealEstateView(cfg, None)
+        try:
+            v.qs = QSettings(os.path.join(cfg, "t.ini"), QSettings.IniFormat)
+            msgs = []
+            v._info = msgs.append
+
+            def btn(page, text):
+                return next(b for b in v.frame.page(page).findChildren(QPushButton) if b.text().strip() == text)
+            a, b = RM.new_property("Piso A", "piso"), RM.new_property("Piso B", "piso")
+            for d in (a, b):
+                RS.STORE.save(cfg, d)
+            v._set_doc(a)
+            v.show_section("perspective")
+            self.assertFalse(v.b_persp.isEnabled())                 # sin fotos no hay nada que corregir
+            self.assertIn("Añade antes fotos", v.pp_why.text())
+            self.assertFalse(v.b_hdr.isEnabled())
+            v.run_qc()
+            self.assertIn("Añade antes fotos", msgs[-1])
+            p = os.path.join(cfg, "sala.jpg")
+            cv2.imwrite(p, np.full((60, 90, 3), 120, np.uint8))
+            RM.add_files(a, [p])
+            v._after_add(a["items"], [])
+            v.show_section("photos")
+            self.assertFalse(btn("photos", "Abrir en Studio").isEnabled())
+            v.ph_list.item(0).setSelected(True)
+            self.assertTrue(btn("photos", "Abrir en Studio").isEnabled())
+            self.assertFalse(btn("photos", "HDR con las elegidas").isEnabled())
+            v.save_now()
+            # termina un HDR de A con B abierta: queda en A y se dice; B no cambia
+            x = dict(a["items"][0], id="hdr1", name="sala HDR")
+            v._set_doc(b)
+            a["items"].append(x)
+            v._hdr_done(x, a)
+            self.assertIn("Piso A", msgs[-1])
+            self.assertEqual(v.doc["items"], [])
+            self.assertEqual(len(RS.STORE.load(cfg, a["id"])["items"]), 2)
+            # la vista previa que llega tarde no tapa a la última pedida
+            v._hdr_gen = 5
+            v._hdr_shown((np.zeros((4, 4, 3), np.uint8), {"ref": 0, "aligned": []}), 4)
+            self.assertIsNone(v.hdr_view.img)
+        finally:
+            v.shutdown()
+            v.deleteLater()
+            shutil.rmtree(cfg, ignore_errors=True)
+
+
 class TestViewKit(unittest.TestCase):
     """La vista sigue docs/estilo_comun.md: el kit común, sin QSS ni colores de interfaz propios."""
 

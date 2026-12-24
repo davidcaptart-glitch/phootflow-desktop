@@ -89,8 +89,10 @@ class _Job(QThread):
     def run(self):
         try:
             self.done.emit(self.fn(lambda i, n: self.step.emit(i, n)))
+        except (ValueError, OSError) as e:  # ya vienen escritos para leerse
+            self.failed.emit(str(e))
         except Exception as e:  # el mensaje llega a la ventana, que lo enseña
-            self.failed.emit(f"{type(e).__name__}: {e}")
+            self.failed.emit(f"No se ha podido terminar ({type(e).__name__}: {e}). No se ha cambiado nada.")
 
 
 class ImagePane(QWidget):
@@ -236,6 +238,7 @@ class RealEstateView(QWidget):
         self._light_lin = None          # vista previa lineal de la foto de Luz
         self._light_src = ""
         self._light_gen = 0
+        self._hdr_gen = 0
         self.light_timer = QTimer(self, singleShot=True, interval=150, timeout=self._light_render)
 
         v = QVBoxLayout(self)
@@ -308,8 +311,7 @@ class RealEstateView(QWidget):
         self.p_page = page
         page.primary("  Nueva propiedad", "plus").clicked.connect(self.new_property)
         state, props = page.row("Estado", "Propiedades", stretches=(3, 2))
-        self.steps_row = QHBoxLayout()
-        self.steps_row.setSpacing(6)
+        self.steps_row = UI.FlowLayout()                          # ocho pasos: en dos filas si no caben
         state.add(self.steps_row)
         self.p_summary = VK.note("", "muted")
         state.add(self.p_summary)
@@ -319,11 +321,15 @@ class RealEstateView(QWidget):
         self.prop_list = QListWidget()
         self.prop_list.setObjectName("list")
         self.prop_list.setMinimumHeight(220)
+        self.prop_list.setMinimumWidth(240)                       # los pasos de al lado no la estrechan
+        self.prop_list.setWordWrap(True)
+        self.prop_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.prop_list.itemDoubleClicked.connect(lambda it: self.open_property(it.data(Qt.UserRole)))
         props.add(self.prop_list, 1)
         b_open = VK.button("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.prop_list.currentItem() and
                                self.open_property(self.prop_list.currentItem().data(Qt.UserRole)))
+        VK.needs(self.prop_list, b_open)
         props.add(b_open)
         return page
 
@@ -437,6 +443,7 @@ class RealEstateView(QWidget):
         f.addRow(self.i_link)
         f.addRow("Notas", self.i_notes)
         btns = QGridLayout()
+        acts = []
         for i, (txt, fn) in enumerate((("Abrir en Studio", lambda: self.open_item("studio")),
                                        ("Abrir en Edits", lambda: self.open_item("edits")),
                                        ("HDR con las elegidas", self._hdr_from_selection),
@@ -446,6 +453,12 @@ class RealEstateView(QWidget):
             b = VK.button(txt)
             b.clicked.connect(fn)
             btns.addWidget(b, i // 2, i % 2)
+            acts.append(b)
+        chosen = self.ph_list.selectedItems
+        VK.needs(self.ph_list, *acts[:2], *acts[3:], when=lambda: bool(chosen()), tip="Elige antes una foto o archivo")
+        VK.needs(self.ph_list, acts[2], when=lambda: len(chosen()) > 1,
+                 tip="Elige dos o más fotos de la misma escena con distinta exposición (Ctrl+clic)")
+        side.setMinimumWidth(330)                                 # los nombres de los botones, enteros
         side.add(btns)
         return page
 
@@ -468,12 +481,14 @@ class RealEstateView(QWidget):
         self.sel_filter.activated.connect(lambda _: self._refresh_selection())
         top.addWidget(self.sel_filter)
         top.addStretch(1)
+        picks = []
         for txt, icon, pick, tip in (("Elegir", "check", "yes", "Va a la entrega (P)"),
                                      ("Descartar", "x", "no", "No va a la entrega (X)"),
                                      ("Sin decidir", "minus", "", "Quitar la decisión (U)")):
             b = VK.button(txt, "ghost", icon, tip)
             b.clicked.connect(lambda _=False, v=pick: self.set_pick(v))
             top.addWidget(b)
+            picks.append(b)
         grid.add(top)
         self.sel_list = QListWidget()
         self.sel_list.setViewMode(QListWidget.IconMode)
@@ -484,6 +499,8 @@ class RealEstateView(QWidget):
         self.sel_list.setMinimumHeight(420)
         self.sel_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.sel_list.itemSelectionChanged.connect(self._sel_details)
+        VK.needs(self.sel_list, *picks, when=lambda: bool(self.sel_list.selectedItems()),
+                 tip="Elige antes una o más fotos")
         grid.add(self.sel_list, 1)
         for key, pick in (("P", "yes"), ("X", "no"), ("U", "")):
             QShortcut(QKeySequence(key), self.sel_list, lambda v=pick: self.set_pick(v),
@@ -515,6 +532,7 @@ class RealEstateView(QWidget):
         self.hdr_list.setObjectName("list")
         self.hdr_list.setMinimumHeight(110)
         self.hdr_list.currentRowChanged.connect(lambda _: self.hdr_preview())
+        VK.needs(self.hdr_list, self.b_hdr, tip="Elige antes una serie de la lista")
         ctl.add(self.hdr_list)
         f = QFormLayout()
         ctl.add(f)
@@ -558,18 +576,21 @@ class RealEstateView(QWidget):
         self.pp_photo = QComboBox()
         self.pp_photo.activated.connect(lambda _: self._persp_load())
         ctl.add(self.pp_photo)
-        row = QHBoxLayout()
+        row = UI.FlowLayout()                                     # los tres nombres no caben en una fila a 1366 px
+        self.pp_acts = [self.b_persp]
         for mode, name in PV.MODES.items():
             b = VK.button(name, "ghost", "auto")
             b.clicked.connect(lambda _=False, m=mode: self.persp_auto(m))
             row.addWidget(b)
+            self.pp_acts.append(b)
         ctl.add(row)
-        self.pp_guides = QCheckBox("Guiada: dibuja en la foto las líneas que deben quedar rectas")
+        self.pp_guides = QCheckBox("Guiada: dibuja las líneas que irán rectas")
         self.pp_guides.toggled.connect(self._toggle_guides)
         ctl.add(self.pp_guides)
         b_g = VK.button("Corregir con las guías", "ghost", "check")
         b_g.clicked.connect(lambda: self.persp_auto("guided"))
         ctl.add(b_g)
+        self.pp_acts.append(b_g)
         f = QFormLayout()
         ctl.add(f)
         self.p_sl: dict[str, _Slider] = {}
@@ -594,6 +615,7 @@ class RealEstateView(QWidget):
         ctl.add(self.pp_before)
         b_reset = VK.button("Restablecer", "ghost", "refresh")
         b_reset.clicked.connect(self._persp_reset)
+        self.pp_acts.append(b_reset)
         ctl.add(b_reset)
         self.pp_why = ctl.add(VK.note("", "muted"))
         self.pp_warn = ctl.add(VK.note("", "warn"))
@@ -616,6 +638,7 @@ class RealEstateView(QWidget):
         ctl, view = page.row("Foto y ajustes", "Vista previa", stretches=(1, 2))
         ctl.setMinimumWidth(360)
         self.lt_photo = QComboBox()
+        self.lt_acts = [self.b_light]
         self.lt_photo.activated.connect(lambda _: self._light_load())
         ctl.add(self.lt_photo)
         f = QFormLayout()
@@ -653,6 +676,7 @@ class RealEstateView(QWidget):
         ctl.add(self.lt_before)
         b_reset = VK.button("Restablecer", "ghost", "refresh")
         b_reset.clicked.connect(self._light_reset)
+        self.lt_acts.append(b_reset)
         ctl.add(b_reset)
         self.lt_why = ctl.add(VK.note("", "muted"))
         self.lt_warn = ctl.add(VK.note("", "warn"))
@@ -664,6 +688,7 @@ class RealEstateView(QWidget):
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
         if key == "panel":
+            self.save_now()                                       # la lista cuenta lo guardado
             self._fill_properties()
         elif key == "photos":
             self._refresh_photos()
@@ -698,7 +723,15 @@ class RealEstateView(QWidget):
         self._thumbs.clear()
         self._persp_lin, self._persp_src = None, ""
         self._light_lin, self._light_src = None, ""
+        self._light_gen += 1                                      # lo que siga calculándose es de la otra propiedad
+        self._hdr_gen += 1
         self.hdr_list.clear()
+        for pane, notes in ((self.hdr_view, (self.h_report,)), (self.pp_view, (self.pp_why, self.pp_warn)),
+                            (self.lt_view, (self.lt_why, self.lt_warn))):
+            pane.guides.clear()
+            pane.set_image(None)
+            for n in notes:
+                n.setText("")
         if doc is not None:
             self.qs.setValue("realestate/last", doc["id"])
         self._refresh_all()
@@ -973,6 +1006,9 @@ class RealEstateView(QWidget):
         x = self._cur_item()
         if x is None or self.open_in is None:
             return
+        if not os.path.exists(RM.item_path(self.doc, x)):
+            self._info(f"No se encuentra «{x['name']}» en su sitio. Si lo has movido, usa «Volver a enlazar…».")
+            return
         if x["kind"] != "photo":
             os.startfile(RM.item_path(self.doc, x)) if hasattr(os, "startfile") else None
             return
@@ -1005,6 +1041,8 @@ class RealEstateView(QWidget):
 
     def _item_caption(self, x: dict) -> str:
         tag = {"photo": "", "composite": " · virtual", "generative": " · IA"}.get(x["edit"], "")
+        if not os.path.exists(RM.item_path(self.doc, x)):
+            tag += "⚠ no se encuentra" if not x["room"] and not x["derived_from"] else " · ⚠ no se encuentra"
         room = RM.ROOMS[x["room"]] if x["room"] else ""
         return f"{x['name']}\n{room}{' · ' if room and x['derived_from'] else ''}" \
                f"{'resultado' if x['derived_from'] else ''}{tag}"
@@ -1044,9 +1082,11 @@ class RealEstateView(QWidget):
 
     def _lazy_icons(self, todo: list) -> None:
         """Miniaturas poco a poco, sin congelar la ventana. `todo` = [(QListWidgetItem, ficha)]."""
+        doc = self.doc
+
         def step(batch=todo):
             for _ in range(6):
-                if not batch:
+                if not batch or self.doc is not doc:        # se ha abierto otra propiedad
                     return
                 it, x = batch.pop(0)
                 try:
@@ -1217,18 +1257,21 @@ class RealEstateView(QWidget):
     def run_qc(self) -> None:
         if not self._need_doc():
             return
-        work = copy.deepcopy(self.doc)
+        if not RM.items(self.doc, "photo"):
+            self._info("Añade antes fotos en Fotografías.")
+            return
+        doc, work = self.doc, copy.deepcopy(self.doc)
         self.b_qc.setEnabled(False)
         self.sel_info.setText("Analizando las fotos…")
 
         def job(step):
             QC.measure_all(work, progress=step)
             return {x["id"]: x["qc"] for x in work["items"] if x["qc"]}
-        self._start(job, self._qc_done, lambda: self.b_qc.setEnabled(True))
+        self._start(job, lambda res: self._qc_done(res, doc), lambda: self.b_qc.setEnabled(True))
 
-    def _qc_done(self, res: dict) -> None:
+    def _qc_done(self, res: dict, doc: dict | None = None) -> None:
         self.b_qc.setEnabled(True)
-        if self.doc is None:
+        if self.doc is None or (doc is not None and self.doc is not doc):   # se ha abierto otra propiedad
             return
         for x in self.doc["items"]:
             if x["id"] in res:
@@ -1328,10 +1371,13 @@ class RealEstateView(QWidget):
         if len(ids) < 2 or self.doc is None:
             return
         doc, p = self.doc, self._hdr_params()
+        self._hdr_gen += 1
         self.h_report.setText("Calculando la vista previa…")
-        self._start(lambda _s: RP.hdr_preview(doc, ids, p, 1200), self._hdr_shown)
+        self._start(lambda _s: RP.hdr_preview(doc, ids, p, 1200), lambda r, g=self._hdr_gen: self._hdr_shown(r, g))
 
-    def _hdr_shown(self, res) -> None:
+    def _hdr_shown(self, res, gen: int | None = None) -> None:
+        if gen is not None and gen != self._hdr_gen:              # ya se ha pedido otra: esta llega tarde
+            return
         rgb, rep = res
         self.hdr_view.set_image(_qimage(rgb))
         bad = sum(1 for a in rep["aligned"] if not a)
@@ -1350,11 +1396,26 @@ class RealEstateView(QWidget):
         doc, cfg, p = self.doc, self.cfg, self._hdr_params()
         self.b_hdr.setEnabled(False)
         self.h_report.setText("Fusionando a tamaño completo…")
-        self._start(lambda s: RP.run_hdr(cfg, doc, ids, p, progress=s), self._hdr_done,
+        self._start(lambda s: RP.run_hdr(cfg, doc, ids, p, progress=s), lambda x: self._hdr_done(x, doc),
                     lambda: self.b_hdr.setEnabled(True))
 
-    def _hdr_done(self, x) -> None:
+    def _elsewhere(self, x: dict, doc: dict | None) -> bool:
+        """El resultado es de una propiedad que ya no está abierta: se guarda en la suya y se dice dónde está."""
+        if doc is None or self.doc is doc:
+            return False
+        if self.doc is not None and self.doc["id"] == doc["id"]:  # la misma, vuelta a abrir
+            if RM.item(self.doc, x["id"]) is None:
+                self.doc["items"].append(copy.deepcopy(x))
+            return False
+        if any(p["id"] == doc["id"] for p in RS.STORE.list_projects(self.cfg)):
+            RS.STORE.save(self.cfg, doc)
+        self._info(f"«{x['name']}» ya está hecha. La tienes en Fotografías de la propiedad «{doc['name']}».")
+        return True
+
+    def _hdr_done(self, x, doc: dict | None = None) -> None:
         self.b_hdr.setEnabled(True)
+        if self._elsewhere(x, doc):
+            return
         self.h_report.setText(f"Hecho: «{x['name']}» está en Fotografías (los originales siguen intactos).")
         self._changed("HDR")
         self._refresh_all()
@@ -1378,10 +1439,18 @@ class RealEstateView(QWidget):
             return
         for x in RM.items(self.doc, "photo"):
             self.pp_photo.addItem(x["name"] + (" (resultado)" if x["derived_from"] else ""), x["id"])
+        self._photo_acts(self.pp_photo, self.pp_acts, self.pp_why)
         i = self.pp_photo.findData(cur)
         self.pp_photo.setCurrentIndex(max(0, i))
         if self.pp_photo.count() and self.pp_photo.currentData() != self._persp_src:
             self._persp_load()
+
+    @staticmethod
+    def _photo_acts(combo, buttons, note) -> None:
+        for b in buttons:
+            b.setEnabled(combo.count() > 0)
+        if not combo.count():
+            note.setText("Añade antes fotos en Fotografías.")
 
     def _persp_load(self) -> None:
         iid = self.pp_photo.currentData()
@@ -1391,9 +1460,11 @@ class RealEstateView(QWidget):
         self.pp_view.guides.clear()
         self.pp_why.setText("Cargando…")
         path = RM.item_path(self.doc, RM.item(self.doc, iid))
-        self._start(lambda _s: RP.load_linear(path, RP.PREVIEW_PX), self._persp_loaded)
+        self._start(lambda _s: RP.load_linear(path, RP.PREVIEW_PX), lambda r, i=iid: self._persp_loaded(r, i))
 
-    def _persp_loaded(self, lin) -> None:
+    def _persp_loaded(self, lin, iid: str = "") -> None:
+        if iid and iid != self._persp_src:                        # ya se ha elegido otra foto
+            return
         self._persp_lin = lin
         self.pp_why.setText("")
         self._persp_render()
@@ -1460,11 +1531,13 @@ class RealEstateView(QWidget):
         doc, cfg = self.doc, self.cfg
         self.b_persp.setEnabled(False)
         self.pp_why.setText("Corrigiendo a tamaño completo…")
-        self._start(lambda _s: RP.run_perspective(cfg, doc, iid, p), self._persp_done,
+        self._start(lambda _s: RP.run_perspective(cfg, doc, iid, p), lambda x: self._persp_done(x, doc),
                     lambda: self.b_persp.setEnabled(True))
 
-    def _persp_done(self, x) -> None:
+    def _persp_done(self, x, doc: dict | None = None) -> None:
         self.b_persp.setEnabled(True)
+        if self._elsewhere(x, doc):
+            return
         warn = x["process"].get("report", {}).get("warning", "")
         self.pp_why.setText(f"Hecho: «{x['name']}» está en Fotografías." + (f" {warn}" if warn else ""))
         self._changed("Perspectiva")
@@ -1480,6 +1553,7 @@ class RealEstateView(QWidget):
             if x["pick"] == "no":
                 continue
             self.lt_photo.addItem(x["name"] + (" (resultado)" if x["derived_from"] else ""), x["id"])
+        self._photo_acts(self.lt_photo, self.lt_acts, self.lt_why)
         i = self.lt_photo.findData(cur)
         self.lt_photo.setCurrentIndex(max(0, i))
         if self.lt_photo.count() and self.lt_photo.currentData() != self._light_src:
@@ -1563,11 +1637,13 @@ class RealEstateView(QWidget):
         doc, cfg = self.doc, self.cfg
         self.b_light.setEnabled(False)
         self.lt_why.setText("Procesando a tamaño completo…")
-        self._start(lambda _s: RP.run_lighting(cfg, doc, iid, p), self._light_done,
+        self._start(lambda _s: RP.run_lighting(cfg, doc, iid, p), lambda x: self._light_done(x, doc),
                     lambda: self.b_light.setEnabled(True))
 
-    def _light_done(self, x) -> None:
+    def _light_done(self, x, doc: dict | None = None) -> None:
         self.b_light.setEnabled(True)
+        if self._elsewhere(x, doc):
+            return
         extra = " Marcada como composición virtual." if x["edit"] == "composite" else ""
         self.lt_why.setText(f"Hecho: «{x['name']}» está en Fotografías.{extra}")
         self._changed("Luz")
@@ -1649,7 +1725,6 @@ class RealEstateView(QWidget):
             b.setToolTip(st["detail"] or ("Próximamente" if st["state"] == "unavailable" else ""))
             b.clicked.connect(lambda _=False, k=st["key"]: self.show_section(STEP_PAGE.get(k, "panel")))
             self.steps_row.addWidget(b)
-        self.steps_row.addStretch(1)
         s = RM.summary(d)
         lines = [f"{RM.TYPES[d['type']]} · {RM.STATUSES[d['status']]}" + (f" · {d['address']}" if d["address"] else "")]
         facts = RM.fact_lines(d)
