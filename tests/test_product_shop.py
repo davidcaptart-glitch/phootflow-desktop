@@ -167,6 +167,45 @@ class PageTest(Base):
         self.assertTrue(os.path.exists(pg.export_csv()))
         self.assertTrue(os.path.exists(pg.catalog()))
 
+    def test_like_the_sheet(self):
+        """Lámina «ProductLuzTienda»: miniaturas, tienda propia, filtros y el botón de cada fila."""
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])
+        from product import shop_ui as SHU
+        bare = PM.add_product(self.doc, "Sin recorte")
+        went = []
+
+        class View:
+            doc, cfg = self.doc, self.cfg
+            cutout_for = staticmethod(went.append)
+        pg = SHU.ShopPage(View())
+        pg.refresh()
+        self.assertFalse(pg.role_pics["principal"].pixmap().isNull())
+        self.assertTrue(pg.role_pics["promocional"].pixmap().isNull())
+        self.assertTrue(all(not p.pixmap().isNull() for p in pg.store_pics.values()))
+        dlg = SHU.StoreDialog(pg, SH.stores(self.cfg))
+        self.assertFalse(dlg.b_ok.isEnabled())
+        dlg.e_name.setText("Mi tienda")
+        dlg.c_aspect.setCurrentText("4:5")
+        dlg.s_long.setValue(1500)
+        sid = pg.edit_store(dlg.profile())
+        s = SH.stores(self.cfg)[sid]
+        self.assertEqual((s["name"], s["aspect"], s["long_px"]), ("Mi tienda", "4:5", 1500))
+        self.assertEqual(SH.checked_text(s), "Medida tuya")
+        self.assertTrue(pg.store_checks[sid].isChecked())
+        dlg = SHU.StoreDialog(pg, SH.stores(self.cfg))        # cambiar una de las que vienen
+        dlg.c_which.setCurrentIndex(dlg.c_which.findData("woocommerce"))
+        dlg.s_long.setValue(900)
+        self.assertEqual(pg.edit_store(dlg.profile()), "woocommerce")
+        self.assertEqual(SH.stores(self.cfg)["woocommerce"]["long_px"], 900)
+        pg.open_all()
+        self.assertEqual([pg.chips[k].text().split()[-1] for k in ("all", "warn", "todo")], ["2", "1", "2"])
+        pg.chips["warn"].click()
+        self.assertTrue(pg.row_of[self.p["id"]][0].isHidden())
+        self.assertFalse(pg.row_of[bare["id"]][0].isHidden())
+        pg._row_action(bare["id"], True)
+        self.assertEqual(went, [bare["id"]])
+
 
 if __name__ == "__main__":
     unittest.main()

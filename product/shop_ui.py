@@ -13,16 +13,21 @@ from __future__ import annotations
 import os
 import threading
 
-from PySide6.QtCore import QTimer, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMessageBox, QProgressBar, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QRectF, QTimer, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                               QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
+                               QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 import product.model as PM
 import product.shop as SH
+import product.scene as SC
+import product.thumbs as PT
 import theme as T
 import workspaces.view_kit as VK
 
+ROWS = {"all": "Todos", "warn": "Con avisos", "todo": "Sin guardar"}
+STORE_PIC, ROLE_PIC, ROW_PIC = (150, 96), (52, 60), (48, 48)
 LEVEL = {"ok": ("check", T.OK), "warn": ("warn", T.WARN), "block": ("warn", T.DANGER)}
 
 
@@ -38,6 +43,80 @@ def _box(col: str) -> str:
     r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
     return (f"QFrame#shopBox {{ background: rgba({r},{g},{b},0.10); border: 1px solid rgba({r},{g},{b},0.6);"
             f" border-radius: 8px; }}")
+
+
+def _fit(pm: QPixmap | None, w: int, h: int, aspect: float | None = None, fill: float = 1.0) -> QPixmap:
+    """`pm` entera, centrada en una caja de w × h; con `aspect`, dentro de una hoja blanca de esa proporción."""
+    out = QPixmap(w, h)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    bw, bh = float(w), float(h)
+    if aspect:
+        bw, bh = (w, w / aspect) if w / h < aspect else (h * aspect, h)
+        p.fillRect(QRectF((w - bw) / 2, (h - bh) / 2, bw, bh), Qt.white)
+    if pm is not None and not pm.isNull():
+        s = pm.scaled(int(bw * fill), int(bh * fill), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        p.drawPixmap((w - s.width()) // 2, (h - s.height()) // 2, s)
+    p.end()
+    return out
+
+
+class StoreDialog(QDialog):
+    """Una tienda o medida: nueva, o los cambios tuyos sobre una de las que vienen (`product.shop.save_store`)."""
+
+    def __init__(self, parent, stores: dict[str, dict]):
+        super().__init__(parent)
+        self.setWindowTitle("Otra tienda o medida")
+        self.stores = stores
+        f = QFormLayout(self)
+        self.c_which = QComboBox()
+        self.c_which.addItem("Nueva", "")
+        for k, s in stores.items():
+            self.c_which.addItem(f"Cambiar {s['name']}", k)
+        self.e_name = QLineEdit()
+        self.e_name.setPlaceholderText("Mi tienda")
+        self.c_aspect = QComboBox()
+        self.c_aspect.addItems(list(SC.ASPECTS))
+        self.s_long = QSpinBox()
+        self.s_long.setRange(200, 8000)
+        self.s_long.setValue(2000)
+        self.s_long.setSuffix(" px")
+        self.c_white = QCheckBox("Pide el fondo blanco puro")
+        for t, w in (("Tienda", self.c_which), ("Nombre", self.e_name), ("Proporción", self.c_aspect),
+                     ("Lado largo", self.s_long), ("", self.c_white)):
+            f.addRow(t, w)
+        f.addRow(VK.note("Mira en la página de tu tienda qué medida pide.", "faint"))
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.b_ok = bb.button(QDialogButtonBox.Save)
+        self.b_ok.setText("Guardar")
+        bb.button(QDialogButtonBox.Cancel).setText("Cancelar")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        f.addRow(bb)
+        self.c_which.currentIndexChanged.connect(lambda _i: self._load())
+        self.e_name.textChanged.connect(lambda _t: self.b_ok.setEnabled(bool(self.e_name.text().strip())))
+        self._load()
+        self.b_ok.setEnabled(False)
+
+    def _load(self) -> None:
+        s = self.stores.get(self.c_which.currentData() or "")
+        self.e_name.setText(s["name"] if s else "")
+        self.c_aspect.setCurrentText(s["aspect"] if s else "1:1")
+        self.s_long.setValue(s["long_px"] if s else 2000)
+        self.c_white.setChecked(bool(s) and s["background"] == "white")
+
+    def profile(self) -> dict:
+        """El perfil para guardar: lo escrito es tuyo, así que ya no lleva la página ni la fecha de comprobación."""
+        name, k = self.e_name.text().strip(), self.c_which.currentData()
+        if not k:
+            base = k = PM.safe_name(name).lower()
+            n = 2
+            while k in self.stores:
+                k, n = f"{base}-{n}", n + 1
+        px, asp = self.s_long.value(), self.c_aspect.currentText()
+        return {"id": k, "name": name, "aspect": asp, "long_px": px, "min_px": 0, "width_px": None, "url": "",
+                "verified": [], "background": "white" if self.c_white.isChecked() else "any", "label": "Medida tuya"}
 
 
 class ShopPage(QStackedWidget):
@@ -80,19 +159,35 @@ class ShopPage(QStackedWidget):
         self.stores_grid = QGridLayout()
         self.stores_grid.setSpacing(10)
         pg.add(self.stores_grid)
+        b_new = VK.button("Otra tienda o medida…", "ghost", "plus")
+        b_new.clicked.connect(lambda: self.edit_store())
+        nrow = QHBoxLayout()
+        nrow.addWidget(b_new)
+        nrow.addStretch(1)
+        pg.add(nrow)
+        self.store_pics: dict[str, QLabel] = {}
         self.store_checks: dict[str, QCheckBox] = {}
         pg.add(VK.note("QUÉ FOTOS", "faint"))
         self.roles_row = QHBoxLayout()
         pg.add(self.roles_row)
         self.role_checks: dict[str, QCheckBox] = {}
+        self.role_pics: dict[str, QLabel] = {}
         for r, (name, sub) in SH.ROLES.items():
-            c = QCheckBox(f"{name}  ·  {sub}")
-            c.setObjectName("chip")
+            card = QFrame()
+            card.setObjectName("wsCard")
+            h = QHBoxLayout(card)
+            pic = self.role_pics[r] = QLabel()
+            pic.setFixedSize(*ROLE_PIC)
+            h.addWidget(pic)
+            tx = QVBoxLayout()
+            c = QCheckBox(name)
             c.setChecked(r in SH.DEFAULT_ROLES)
             c.toggled.connect(lambda _on: self._sync())
             self.role_checks[r] = c
-            self.roles_row.addWidget(c)
-        self.roles_row.addStretch(1)
+            tx.addWidget(c)
+            tx.addWidget(VK.note(sub, "muted"))
+            h.addLayout(tx, 1)
+            self.roles_row.addWidget(card, 1)
         self.where = VK.note("", "muted")
         pg.add(self.where)
         self.missing_note = VK.note("", "warn")
@@ -115,16 +210,21 @@ class ShopPage(QStackedWidget):
 
     def _fill_stores(self) -> None:
         VK.clear_layout(self.stores_grid)
-        self.store_checks = {}
+        on = {k for k, c in self.store_checks.items() if c.isChecked()} or {"amazon", "shopify", "instagram"}
+        self.store_checks, self.store_pics = {}, {}
         for i, (sid, s) in enumerate(SH.stores(self.cfg).items()):
             card = QFrame()
             card.setObjectName("wsCard")
             v = QVBoxLayout(card)
             c = QCheckBox(s["name"])
-            c.setChecked(sid in ("amazon", "shopify", "instagram"))
+            c.setChecked(sid in on)
             c.toggled.connect(lambda _on: self._sync())
             self.store_checks[sid] = c
             v.addWidget(c)
+            pic = self.store_pics[sid] = QLabel()
+            pic.setFixedHeight(STORE_PIC[1])
+            pic.setAlignment(Qt.AlignCenter)
+            v.addWidget(pic)
             v.addWidget(VK.note(f"{s.get('label') or s['aspect']} · {s['aspect']}, {s['long_px']} px", "muted"))
             chk = SH.checked_text(s)
             n = VK.note(chk if len(chk) < 70 else chk[:68] + "…", "warn" if SH.unverified(s) else "faint")
@@ -134,6 +234,40 @@ class ShopPage(QStackedWidget):
 
     def _fill_setup(self) -> None:
         self._sync()
+        self._pictures()
+
+    def _thumb(self, im: dict | None) -> QPixmap | None:
+        rec = self.doc["assets"].get(im["asset"]) if im else None
+        try:
+            t = PT.thumbnail(self.cfg, rec) if rec else None
+        except Exception:  # noqa: BLE001 - una miniatura que no se puede hacer no para la página
+            t = None
+        return QPixmap(t) if t else None
+
+    def _pictures(self) -> None:
+        """El producto en la forma de cada tienda y la foto que iría en cada papel (con las miniaturas: orientativo)."""
+        pid = self.c_prod.currentData()
+        have = SH.sources(self.doc, pid) if self.doc and pid else {}
+        pics = {r: self._thumb(have[r]["image"]) if r in have else None for r in SH.ROLES}
+        main = pics["principal"] or pics["detalle"]
+        for sid, s in SH.stores(self.cfg).items():
+            if sid in self.store_pics:
+                self.store_pics[sid].setPixmap(_fit(main, *STORE_PIC, SC.ASPECTS[s["aspect"]], 0.85))
+        for r, lab in self.role_pics.items():
+            lab.setPixmap(_fit(pics[r], *ROLE_PIC) if pics[r] else QPixmap())
+
+    def edit_store(self, profile: dict | None = None) -> str:
+        """Una tienda nueva o la medida cambiada de una; se guarda en el equipo y queda marcada."""
+        if profile is None:
+            dlg = StoreDialog(self, SH.stores(self.cfg))
+            if dlg.exec() != QDialog.Accepted:
+                return ""
+            profile = dlg.profile()
+        SH.save_store(self.cfg, profile)
+        self._fill_stores()
+        self.store_checks[profile["id"]].setChecked(True)
+        self._fill_setup()
+        return profile["id"]
 
     def selected_stores(self) -> list[str]:
         return [k for k, c in self.store_checks.items() if c.isChecked()]
@@ -274,6 +408,20 @@ class ShopPage(QStackedWidget):
         self.b_stop.clicked.connect(self.stop)
         back = pg.ghost("‹ Volver")
         back.clicked.connect(lambda: self.setCurrentIndex(0))
+        chips = QHBoxLayout()
+        self._chips = QButtonGroup(self)
+        self.chips = {}
+        for k in ROWS:
+            b = QPushButton()
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c=False, key=k: self._show_rows(key))
+            self._chips.addButton(b)
+            self.chips[k] = b
+            chips.addWidget(b)
+        self.chips["all"].setChecked(True)
+        chips.addStretch(1)
+        pg.add(chips)
         self.rows = QVBoxLayout()
         pg.add(self.rows)
         self.bar = QProgressBar()
@@ -329,20 +477,40 @@ class ShopPage(QStackedWidget):
         if doc is None:
             return
         roles = self.selected_roles()
+        self.row_of = {}
+        names = " · ".join(s["name"] for k, s in SH.stores(self.cfg).items() if k in self.selected_stores())
         for p in doc["products"]:
             row = QFrame()
             row.setObjectName("wsCard")
             h = QHBoxLayout(row)
+            have = SH.sources(doc, p["id"])
+            pic = QLabel()
+            pic.setFixedSize(*ROW_PIC)
+            src = have.get("principal") or have.get("detalle")
+            pm = self._thumb(src["image"]) if src else None
+            if pm:
+                pic.setPixmap(_fit(pm, *ROW_PIC))
+            h.addWidget(pic)
             h.addWidget(QLabel(f"<b>{p['name']}</b><br><span style='color:{T.MUTED}'>{p.get('sku') or ''}</span>"), 2)
             n = len(SH.plan(doc, self.selected_stores(), roles, self.cfg, pids={p["id"]}))
-            h.addWidget(VK.note(f"{n} fotos", "muted"), 1)
+            h.addWidget(VK.note("1 foto" if n == 1 else f"{n} fotos", "muted"), 1)
+            h.addWidget(VK.note(names, "muted"), 2)
             saved = SH.saved_for(doc, p["id"])
             miss = SH.missing(doc, p["id"], ["principal"])
             if miss:
                 h.addWidget(VK.note("⚠ " + miss[0], "warn"), 2)
             else:
-                h.addWidget(VK.note(f"✓ {len(saved)} archivos guardados" if saved else "Sin guardar", "muted"), 2)
+                h.addWidget(VK.note(("✓ 1 archivo guardado" if len(saved) == 1 else f"✓ {len(saved)} archivos guardados")
+                                    if saved else "Sin guardar", "muted"), 2)
+            b = VK.button("Ir a Recorte" if miss else "Abrir la carpeta", "ghost", None if miss else "folder")
+            b.clicked.connect(lambda _c=False, pid=p["id"], m=bool(miss): self._row_action(pid, m))
+            b.setEnabled(bool(miss or saved))
+            if not (miss or saved):
+                b.setToolTip("Todavía no hay fotos suyas guardadas")
+            h.addWidget(b)
             self.rows.addWidget(row)
+            self.row_of[p["id"]] = (row, bool(miss), not saved)
+        self._show_rows()
         pend = SH.Batch.pending(doc)
         self.b_run.setText(f"Seguir ({pend} pendientes)" if pend else "Hacer todas")
         self.b_stop.setEnabled(self._thread is not None and self._thread.is_alive())
@@ -351,6 +519,23 @@ class ShopPage(QStackedWidget):
                               f"{len(old)} archivo{'s' if len(old) != 1 else ''} de la tienda son de antes. Se avisa y "
                               "decides tú: nada se rehace solo.")
         self.old.setVisible(bool(old))
+
+    def _show_rows(self, key: str = "") -> None:
+        """Filtra la lista (Todos, Con avisos, Sin guardar) sin volver a hacerla."""
+        self._row_key = key or getattr(self, "_row_key", "all")
+        test = {"all": lambda r: True, "warn": lambda r: r[1], "todo": lambda r: r[2]}
+        for k, t in ROWS.items():
+            self.chips[k].setText(f"{t}  {sum(map(test[k], self.row_of.values()))}")
+        for r in self.row_of.values():
+            r[0].setVisible(test[self._row_key](r))
+
+    def _row_action(self, pid: str, miss: bool) -> None:
+        if miss:
+            self.view.cutout_for(pid)
+            return
+        saved = SH.saved_for(self.doc, pid)
+        if saved:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(saved[0])))
 
     def run_all(self, wait: bool = False) -> None:
         if self._thread is not None and self._thread.is_alive():
