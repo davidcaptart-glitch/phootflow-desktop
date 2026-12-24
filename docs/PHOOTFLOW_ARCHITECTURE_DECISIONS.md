@@ -374,6 +374,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-365 | Ilustración: el estilo cómic sigue adelante; el realista se sustituye por el cuerpo 3D común como modelo para calcar. | Aprobada por David (24/12/2026) |
 | D-366 | Segunda lámina de Joyería **aprobada**: peso y coste con los metales lado a lado, en qué se va el dinero, ficha del taller y ficha del cliente. Si falta un dato del taller, el total sale «incompleto». | Aprobada por David (24/12/2026) |
 | D-367 | IA propia para el PC de David: **adelante** con el entrenamiento en Kaggle partiendo de Qwen, en un ciclo **diario** dentro de las horas gratuitas. Cada día, ejemplos nuevos a partir de los fallos del examen; solo se queda una versión si mejora la nota. No comercial (D-362), cuaderno privado y sin datos de clientes. | Aprobada por David (24/12/2026) |
+| D-368 | Tercera lámina de Joyería **aprobada** (galería, piedras, fotos con variantes, de cerca y vuelta en vídeo): el recorrido queda aprobado entero. Después de la ventana: talla oval, halo e hileras. | Aprobada por David (24/12/2026); el orden de después, propuesto por el coordinador |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
