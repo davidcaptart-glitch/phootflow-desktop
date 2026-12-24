@@ -540,6 +540,39 @@ Doble clic lo abre donde se edita (una foto en Studio, o en Edits si tiene capas
 botón **▾** junto a **Abrir** da las demás opciones, también «En su sesión de Events». También puedes
 arrastrar las miniaturas a cualquier lienzo.
 """),
+    dict(id="library-nube", title="Library: dónde está cada archivo, liberar espacio y conflictos",
+         envs=["shell"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=5,
+         techniques=["almacenamiento", "nube", "copias"], programs=["Google Drive", "Lightroom"],
+         actions=["library.open", "library.explore"],
+         summary="Con una carpeta en modo híbrido, Library dice de cada archivo si está aquí, en la nube o en los "
+                 "dos sitios, libera espacio sin perder nada y te deja decidir cuando hay dos versiones.",
+         result="Sabes dónde está cada archivo, has liberado espacio con la copia de la nube comprobada y has "
+                "resuelto un conflicto sin perder ninguna versión.",
+         body_md="""## Antes de empezar
+Esto solo se ve si en Ajustes › Almacenamiento alguna carpeta trabaja en modo **Híbrido**: la copia buena
+aquí y otra en la nube. Conectar Drive no sube nada por sí solo.
+
+## Dónde está cada archivo
+En **Explorar**, la columna **DÓNDE ESTÁ** cuenta los archivos de cada estado: **Aquí y en la nube**,
+**Solo aquí**, **Solo en la nube**, **Subiendo**, **Bajando**, **Conflicto** y **No encontrado**. Pulsa uno
+para ver solo esos, o usa los filtros de encima de las fotos. Cada ficha dice su estado debajo del nombre.
+Lo que se sube va por detrás: puedes seguir trabajando, y **Parar** lo detiene.
+
+## Un archivo
+A la derecha, **DÓNDE ESTÁ** dice en qué carpeta de la nube está y cuándo se subió. **Traer a este equipo**,
+**Liberar espacio** y **Subir a la nube** dicen debajo por qué no se puede, cuando no se puede.
+
+## Liberar espacio
+**Liberar espacio…** enseña antes qué se puede quitar de aquí (la nube tiene la misma versión) y qué se queda:
+los originales nunca se quitan desde aquí, lo que no está subido tampoco y lo que tiene un conflicto, menos.
+Van a la Papelera de Windows, no se borran, y justo antes se comprueba otra vez la copia de la nube.
+
+## Dos versiones
+Si un archivo cambió aquí y en la nube a la vez, no se pisa nada. **Ver las dos versiones…** las pone lado a
+lado. De entrada está marcado **Quedarme con las dos**; también puedes elegir **Vale la de este equipo** o
+**Vale la de la nube**, y pulsar **Hacerlo**. La otra siempre queda en «Versiones anteriores». PhootFlow nunca
+elige por la fecha. **Decidir luego** lo deja como está.
+"""),
     dict(id="flow-primer-album", title="Tu primer álbum con las fotos de una sesión",
          envs=["flow", "events"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=10,
          techniques=["maquetación", "álbum", "storytelling"], programs=["InDesign", "Smart Albums"],

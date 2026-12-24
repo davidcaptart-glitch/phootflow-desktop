@@ -1829,6 +1829,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   exportar; `export_visible.note_exports` llama a `after_files` (solo lo exportado, nunca la carpeta donde cayó).
   Al arrancar, `shell_wiring._start_storage` (desde `install`) importa y llama a `hooks.start_in_background` en un
   hilo (≈4 ms en el principal; sin modo híbrido no abre ni la cola) y `aboutToQuit` → `hooks.stop`.
+  Conflictos (`storage/conflicts.py`): `info`, `resolve(queue, file_id, BOTH|LOCAL|CLOUD)` —la otra siempre en
+  «Versiones anteriores», aquí y en la nube; comprueba antes que las dos siguen siendo las del conflicto
+  (`ConflictChanged`); nunca por la fecha— y `cloud_copy` (la de la nube para mirarla). En LIBRARY (lámina
+  LibraryNube, D-342): `library/cloud.py` (sin Qt: palabras, recuentos, `free_plan`, `bring_plan`) y
+  `library_cloud_ui.install(screen)` (columna «Dónde está», filtros y estado en cada ficha, ficha de la derecha,
+  páginas Liberar espacio y Conflicto; todo lo que lee el disco o la nube en su `Worker`; sin modo híbrido no se ve).
+  Guía de Academy `library-nube`. Pruebas en `tests/test_storage_conflicts.py` y `tests/test_library_cloud.py`.
 - `history/` — **HISTORIAL por acciones** de cada archivo (sin Qt; H1–H5 del roadmap de COLLABORATION, D-127…D-134 =
   CO-29…CO-36, diseño en `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11). Motor hecho, **sin
   interfaz** (la tira «Historial ▴» es de la sesión de diseño; API resumida en `history/__init__.py`). `store.HistoryStore`
