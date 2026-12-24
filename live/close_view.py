@@ -25,6 +25,7 @@ from . import session as L
 from .now_view import KEY, NowPage, PhotoView
 from .review_view import PROPOSED, TODO
 from .ui_kit import LIVE, BigButton, Option, count, font, rgba
+from textos import claro
 
 EVERY, CHANGE, PROPOSE = "all", "change", "proposed"
 WHAT = {K.RESCUE: "se recupera", K.CROP: "el recorte", K.LIGHT: "la luz", K.LOOK: "el color"}
