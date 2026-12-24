@@ -773,6 +773,46 @@ Guardar no pone nada en marcha: es solo un archivo. Lo abres con el programa de 
 Estos archivos aún no se han probado en ninguna máquina. La primera prueba, en un trozo que te sobre: con las gafas
 de tu láser, la extracción en marcha y sin irte de delante.
 """),
+    dict(id="ilustracion-primer-personaje", title="Tu primer personaje: de la guía a la hoja",
+         envs=["vector"], workspaces=["illustration"], categories=["ilustracion"], level="inicial", minutes=12,
+         techniques=["diseño de personajes", "proporciones", "calco", "entintado"], programs=["Procreate", "Clip Studio Paint"],
+         summary="Empieza con un personaje hecho por piezas, cámbiale medidas, postura, cara y manos, píntalo y saca su hoja.",
+         result="Un personaje tuyo con su hoja en PDF y una imagen sin fondo para ponerla en otro diseño.",
+         body_md="""## 1. Elige con qué empiezas
+En ILLUSTRATION STUDIO, **Personajes** tiene nueve para empezar y la **Hoja en blanco**. Todos van por piezas: en
+**Pelo, ropa y lo que lleva** cambias el peinado, la ropa y los complementos, y con un clic en cada color, el color.
+
+Si prefieres dibujar tú encima de un muñeco, marca **Solo la guía, para calcar**. Pulsa **Empezar**.
+
+## 2. Las medidas
+En **Medidas** eliges una edad y la ajustas a tu gusto, con los reguladores o arrastrando un punto azul. La cabeza es
+la medida: cuanto más pequeña respecto al cuerpo, más adulto parece.
+
+El muñeco de líneas azules es la guía. Solo se ve en la pantalla: nunca sale en la imagen final.
+
+## 3. La postura
+En **Posturas** hay ocho para empezar. Arrastra la muñeca, el codo o la rodilla: la línea de puntos dice hasta dónde
+llega sin forzarse. Si te pasas, avisa, pero puedes dejarlo así. **Darle la vuelta** la pone mirando al otro lado y
+**Guardar la mía** la deja en tu lista.
+
+Cambia la postura antes de pintar: lo pintado a mano no se mueve solo.
+
+## 4. Cara y manos
+En **Cara y manos**, elige hacia dónde mira y qué siente. Abajo tienes seis manos, para la **Izquierda** o la
+**Derecha**, que siguen el giro del brazo.
+
+## 5. Pintar
+En **Pintar** los pinceles van por lo que quieres hacer. Al elegir uno pasas también a su capa: el lápiz a Boceto, la
+tinta a Tinta. **Pulso firme** tranquiliza la línea, **Simetría** repite lo que dibujas al otro lado y **Girar hoja**
+la pone cómoda para tu mano. En **Herramientas** está todo lo demás de VECTOR.
+
+## 6. La hoja del personaje
+**Hoja del personaje** junta sus posturas, sus caras y sus colores. En **Añadir** pones o quitas. Elige qué guardar,
+**Imagen sin fondo (PNG)**, **Hoja del personaje (PDF)** o **Líneas (SVG)**, y pulsa **Guardar…**.
+
+También puedes llevarlo a GRAPHICS, a FLOW o a una prenda de FASHION. Queda enlazado: si luego lo cambias aquí, te
+avisa allí.
+"""),
     dict(id="referencias-tablero-calco", title="Referencias: guardar, ordenar en un tablero y calcar en Vector",
          envs=["studio", "vector"], categories=["ilustracion", "diseno_vectorial", "fotografia.retrato"],
          level="inicial", minutes=6, techniques=["moodboard", "referencias", "calco"],

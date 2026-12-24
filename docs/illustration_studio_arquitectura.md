@@ -564,3 +564,22 @@ pinceles de otros programas (`.abr`, Procreate, GIMP, Krita) y que Edits use el 
   queda la forma y se retoca en PhootFlow); Krita `.kpp`; que Edits pinte con el motor sigue pendiente.
 - Probado con archivos sintéticos escritos con la estructura de cada formato (no hay pinceles reales en el
   repositorio): falta probarlo con los de David. Pruebas: `tests/test_draw_foreign.py`.
+
+## 22. El espacio, primera parte: personajes (24-12-2026, D-357)
+
+Lámina aprobada `Ilustracion`. Paquete `illustration/`, espacio en desarrollo (`workspace.illustration.access`).
+
+- **Motor, sin ventana.** `anatomy` (medidas en cabezas, postura con ángulos y límites por articulación: pasarse
+  avisa, no lo impide), `face`, `hands`, `ink`, `figure` (el personaje por piezas, como grupo de VECTOR), `guide`
+  (el muñeco azul), `scene` (el dibujo con sus capas Personaje · Guía · Boceto · Color · Sombras · Tinta), `sheet` (la
+  hoja), `model` (proyecto y exportar) y `store`. Posturas y personajes son datos (`assets/illustration/`).
+- **La guía nunca sale.** Su capa lleva `pf_role = "ilu_guide"`, está en `vector_model.SCREEN_ONLY` y
+  `vector_model.out_layers` la quita en PNG, SVG, EPS/DXF y PDF, también si se exporta desde VECTOR.
+- **Lo pintado a mano no se mueve.** `scene.rebuild` solo rehace Personaje y Guía; las demás capas no se tocan.
+  Si hay algo pintado, Medidas y Posturas lo dicen con los nombres de las capas.
+- **Ventana** (`view`, `parts`, `paint_page`). Pintar pide prestada la VectorView; mientras tanto se esconden su barra
+  y su paleta (botón «Herramientas» para verlas) y queda abierto Capas. Al salir se deja como estaba.
+- **Usarlo en otro módulo**: el `.pfvector` del personaje, enlazado, por `shell_open.place_in` (ahora también Fashion).
+- **Pendiente de David**: los estilos Cómic y Realista (`figure.STYLES`, desactivados). **Por hacer**: viñetas y páginas
+  de cómic, 3D y animación.
+- Pruebas: `tests/test_illustration.py` (con la VectorView de verdad).

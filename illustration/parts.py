@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel, QSizePolicy
 
 import icons as I
 import theme as T
+import vector_geom as VG
 import vector_compose as VCP
 import vector_render as VR
 import workspaces.view_kit as VK
@@ -42,7 +43,10 @@ def picture(nodes: list[dict], w: int, h: int, box: tuple, dpr: float = 1.0, bg:
 
 
 def figure_picture(char: dict, w: int, h: int, dpr: float = 1.0) -> QPixmap:
-    return picture([FG.draw(char, 1000, 0, 0)], w, h, (-420, -1130, 420, 45), dpr)
+    n = FG.draw(char, 1000, 0, 0)
+    b = VG.node_bbox(n) or (0, 0, 0, 0)
+    side = max(420, -b[0] + 25, b[2] + 25)                         # lo que lleva en la mano, entero
+    return picture([n], w, h, (-side, min(-1130, b[1] - 25), side, 45), dpr)
 
 
 def guide_picture(char: dict, w: int, h: int, dpr: float = 1.0, pad: float = 60) -> QPixmap:
@@ -426,7 +430,7 @@ class FacePanel(QWidget):
         if self.char:
             from illustration import face as F
             w, h = self.width(), self.height()
-            on = {"bruja": (1.5, 2.2, .36), "gorro": (1.25, 1.95, .24), "sombrero": (1.5, 1.6, .06)}      # con gorro, que quepa entero
+            on = {"bruja": (1.5, 2.2, .36), "gorro": (1.25, 1.95, .24), "sombrero": (1.72, 1.7, .08)}      # con gorro, que quepa entero
             a, b, down = next((v for k, v in on.items() if not self.is_guide and k in self.char["look"]["with"]), (1.25, 1.55, 0))
             size = min(w / a, h / b)
             node = SC.VM.group(F.guide(F.clean(self.char["face"]), GD.COLOR, 2 / size), "") if self.is_guide else FG.draw_head(self.char, 1, 0, 0)

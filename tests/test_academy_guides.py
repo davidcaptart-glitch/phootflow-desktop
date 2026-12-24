@@ -137,6 +137,9 @@ class Guides(unittest.TestCase):
     def test_engraving_guide(self):
         self._check_guide("engraving-archivo-laser", [os.path.join("engraving", f) for f in ("view.py", "laser_page.py")])
 
+    def test_illustration_guide(self):
+        self._check_guide("ilustracion-primer-personaje", [os.path.join("illustration", f) for f in ("view.py", "paint_page.py")])
+
     def test_tattoo_guide(self):
         self._check_guide("tattoo-del-dibujo-a-la-piel", [os.path.join("tattoo", f) for f in ("view.py", "try3d.py", "model_ui.py", "sheet_ui.py")])
         body = next(g for g in self.guides if g["id"] == "tattoo-del-dibujo-a-la-piel")["body_md"]
