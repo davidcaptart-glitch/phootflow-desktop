@@ -44,6 +44,7 @@ TOOLS = {
     "gem_many": ("gems.many", "Engastar varias gemas", (), "joyeria hilera pave granos piedras"),
     "gem_size": ("gems.size", "Gemas: cambiar tamaño", (), "joyeria piedra ancho"),
     "gem_off": ("gems.remove", "Gemas: quitar", (), "joyeria piedra borrar"),
+    "text3d": ("finish.relief", "Grabar y relieve", ("Shift+X",), "texto letras 3d logo dibujo hundido marcar rotular"),
     "flange": ("sheet.flange", "Chapa: pestaña", (), "ala solapa doblar pliegue reborde"),
     "unfold": ("sheet.unfold", "Chapa: desplegar", (), "desarrollo abrir plegado plano factor k corte laser"),
     "mass": ("check.mass", "Peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio volumen superficie"),

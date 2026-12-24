@@ -18,6 +18,7 @@ from forms import sheet_fix as FX
 import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_gem_card as GC
+import forms_relief_card as RC
 import forms_hole_card as HC
 import forms_move_card as MC
 import forms_prefs as FPR
@@ -67,7 +68,7 @@ GROUPS = (
     ("Gemas", (("gem_one", "Engastar una", "Una gema en la cara que toques, con su asiento", "", 1), ("gem_many", "Engastar varias", "Una hilera en la cara que toques, de un tamaño a otro", "", 1),
                ("gem_size", "Cambiar tamaño", "Toca una gema: su tarjeta sale a la derecha", "", 1), ("gem_off", "Quitar", "Toca una gema: se quita su hilera, con sus asientos", "", 1))),
     ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Las cotas se cambian en el árbol", "D", 1),
-               ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Texto 3D", "", "Shift+X", 0))),
+               ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Grabar y relieve", "Un texto o un dibujo hundido o en relieve, en la cara que toques", "Shift+X", 1))),
     ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color", "Pinta la pieza, una operación, un grupo o la cara que toques, para trabajar mejor", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
                         ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "Una copia para esculpirla, con el color de su material. La pieza de aquí no cambia", "", 1), ("to_render", "Llevar a RENDER", "Para hacerle una foto. Llega con sus materiales puestos; allí puedes cambiarlos y la pieza de FORMS no cambia. Queda enlazada: si la cambias, avisa", "", 1))),
     ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
@@ -103,8 +104,8 @@ OPTIONS = {
                ("mirror.plane", "Plano", (("YZ", "Izquierda y derecha"), ("XZ", "Delante y detrás"), ("XY", "Arriba y abajo"), ("face", "La cara elegida")), ""),
                ("mirror.offset", "a", None, "mm")),
 }
-APPLY = (*GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+APPLY = ("text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
+HINT = {**GC.HINT, "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
@@ -572,7 +573,7 @@ class Ui(QObject):
             self.weld.tool(tool)
         if self.laser:
             self._laser(tool)
-        if {"hole", "flange", "mass", "bucket", *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "flange", "mass", "bucket", RC.TOOL, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -1168,7 +1169,7 @@ class Ui(QObject):
         if f["type"] == "sketch":
             kinds = {e["type"] for e in f["sketch"]["entities"] if not e.get("construction")} - {"point"}
             return "circle" if kinds == {"circle"} else "vector" if f.get("source") else "rect"
-        return {"extrude": "push", "import": "cube", "gems": "gem_many", "combine": f.get("op")}.get(f["type"], f["type"])
+        return {"extrude": "push", "import": "cube", "gems": "gem_many", "relief": "text3d", "combine": f.get("op")}.get(f["type"], f["type"])
 
     def worth(self, v) -> str:
         """Lo que vale ahora una medida, aunque sea una cuenta."""
@@ -1196,7 +1197,7 @@ class Ui(QObject):
             return " · ".join(far) + " mm" if far else ""
         if t == "rotate":
             return " · ".join(f"{x['axis']} {self.worth(x['angle'])}°" for x in f["turns"])
-        key = {"extrude": "distance", "push": "distance", "chamfer": "distance", "skim": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
+        key = {"extrude": "distance", "push": "distance", "relief": "depth", "chamfer": "distance", "skim": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
                "slot": "width", "revolve": "angle", "flange": "length"}.get(t)
         if t == "extrude" and f.get("through"):
             return tr("pasante")
@@ -1298,7 +1299,7 @@ class Ui(QObject):
         f = self.v.feature()
         on = self.v.tool == "mass"
         for w in (self.ops_lbl, self.tree):
-            w.setVisible(not on)
+            w.setVisible(not on and self.v.tool != RC.TOOL)              # al grabar, el panel entero es para la tarjeta
         if not (self.weld and self.weld.on):
             self.r_title.setText(tr("Peso y centro") if on else tr("Piezas para láser") if self.v.tool == "laser" else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
@@ -1319,6 +1320,10 @@ class Ui(QObject):
         elif self.v.tool in CC.TOOLS and self.v.has_engine and f is None:
             self.p_lay.addWidget(label(D.COMBINE[self.v.tool].upper(), "fmLbl"))
             CC.fill(self, self.v.tool, self.v.mix, D.alive(self.v.part), self.v.use_mix, True)
+        elif self.v.tool == RC.TOOL and self.v.has_engine and f is None:
+            self.p_lay.addWidget(label("GRABAR Y RELIEVE", "fmLbl"))
+            t = self.v.trial if self.v.trial and self.v.trial["asked"] == self.v.rel else None
+            RC.fill(self, self.v.rel, self.v.use_relief, RC.seen(t, t["trial"]) if t else None, self.v.trial_bad() if t else "")
         elif self.v.tool in GC.PUT and self.v.has_engine and f is None:
             self.p_lay.addWidget(label("ENGASTAR UNA" if self.v.tool == "gem_one" else "ENGASTAR VARIAS", "fmLbl"))
             GC.fill(self, self.v.gem)
@@ -1571,6 +1576,10 @@ class Ui(QObject):
     def _f_skim(self, f: dict) -> None:
         self._field("distance", "Lo que se quita", f["distance"])
         self.p_lay.addWidget(label("Deja lisa toda la pieza por ese lado, ya soldada."))
+
+    def _f_relief(self, f: dict) -> None:
+        bad = next((x["message"] for x in self.v.s.failed if x["feature"] == f["id"]), "")
+        RC.fill(self, RC.of(f), lambda m, k=f["id"]: self.v.change_relief(k, m), RC.seen(self.v.s.result, f["id"]), bad, f["id"])
 
     def _f_gems(self, f: dict) -> None:
         GC.props(self, f)

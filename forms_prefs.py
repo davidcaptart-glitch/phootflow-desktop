@@ -42,6 +42,19 @@ def set_by_radius(on: bool) -> None:
         _q().setValue("forms/circle", "r" if on else "d")
 
 
+def least(what: str) -> float | None:
+    """Los mínimos de «Grabar y relieve» en mm: «line» = el trazo, «wall» = la pared que queda. None hasta que los pone el usuario."""
+    v = _q().value(f"forms/least_{what}", 0.0, float)
+    return v if 0 < v <= 100 else None
+
+
+def set_least(what: str, v: float | None) -> None:
+    if v is None or not 0 < v <= 100:
+        _q().remove(f"forms/least_{what}")
+    else:
+        _q().setValue(f"forms/least_{what}", float(v))
+
+
 def bar() -> float:
     """El largo de barra de la última vez, mm."""
     v = _q().value("forms/bar", 6000.0, float)

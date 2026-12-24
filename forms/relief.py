@@ -92,7 +92,7 @@ def warn(info: dict, stroke: float | None = None, least: float | None = None, wa
     if least and stroke and stroke < least * 0.97:
         out.append({"key": "thin", "title": "Trazo demasiado fino", "text": f"Tiene {mm(stroke)} mm. Tu máquina hace {mm(least)} o más.", "bad": False, "least": least})
     left = info.get("left")
-    if info["deep"] and left is not None:
+    if info["deep"] and left is not None and not info["past"]:           # lo que sale de la cara no dice nada de la pared
         if left <= 1e-3:
             out.append({"key": "wall", "title": "Atraviesa la pieza", "text": "No queda material debajo.", "bad": False, "depth": None})
         elif wall and left < wall:
@@ -109,10 +109,23 @@ def fine(info: dict) -> str:
     return "Cabe en la cara."
 
 
-def moved(info: dict, dx: float, dy: float) -> list[float]:
-    """Cuánto se puede mover sin salirse: el desplazamiento, recortado a la cara."""
-    out = []
-    for d, s, f in zip((dx, dy), info["size"], info["face"]):
-        room = max(0.0, (f - s) / 2)
-        out.append(min(room, max(-room, d)))
-    return out
+def dodge(info: dict, air: float = 0.5) -> list[float] | None:
+    """Lo que hay que moverlo, en los ejes del dibujo, para que no toque ningún agujero y siga dentro de la cara; None si no hay sitio."""
+    (w, h), (lo, hi), holes = info["size"], info["span"], info["near"]
+    if w > hi[0] - lo[0] or h > hi[1] - lo[1]:
+        return None
+    best = None
+    for k in (1, 0):                                            # primero, subir o bajar
+        half = (w / 2, h / 2)
+        for box in holes:
+            for d in (box[k] - half[k] - air, box[k + 2] + half[k] + air):
+                m = [0.0, 0.0]
+                m[k] = d
+                a = [m[0] - half[0], m[1] - half[1], m[0] + half[0], m[1] + half[1]]
+                if a[0] < lo[0] or a[1] < lo[1] or a[2] > hi[0] or a[3] > hi[1]:
+                    continue
+                if all(a[2] <= b[0] or a[0] >= b[2] or a[3] <= b[1] or a[1] >= b[3] for b in holes) and (best is None or abs(d) < abs(best[k])):
+                    best = m
+        if best:
+            return [round(math.copysign(math.ceil(abs(x) * 10 - 1e-9) / 10, x), 1) + 0.0 for x in best]
+    return None

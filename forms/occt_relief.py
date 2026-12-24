@@ -428,7 +428,8 @@ def review(g: Ground, face, st, s: dict, regs: list[dict], low: float) -> dict:
     pts = [p for r in regs for p in _flat(r["outer"])]
     a, b = [min(p[k] for p in pts) for k in (0, 1)], [max(p[k] for p in pts) for k in (0, 1)]
     out = {"kind": g.kind, "way": g.way, "deep": s["deep"], "depth": s["depth"], "size": [b[k] - a[k] for k in (0, 1)], "face": [hi[k] - lo[k] for k in (0, 1)],
-           "frame": {"o": list(g.o), "x": list(g.x), "y": list(g.y), "n": list(g.n)}, "holes": 0, "past": False, "left": None}
+           "frame": {"o": list(g.o), "x": list(g.x), "y": list(g.y), "n": list(g.n)}, "holes": 0, "past": False, "left": None,
+           "span": [lo, hi], "near": []}
     out["past"] = any(a[k] < lo[k] - 1e-6 or b[k] > hi[k] + 1e-6 for k in (0, 1))
     flat = g.type == ST.GeomAbs_Plane
     loops = [[_flat(lp) for lp in (r["outer"], *r["holes"])] for r in regs]
@@ -436,6 +437,8 @@ def review(g: Ground, face, st, s: dict, regs: list[dict], low: float) -> dict:
         if not flat or len(h) < 3:
             continue
         q = [tuple(_dot([c - d for c, d in zip(p, g.o)], ax) for ax in (g.x, g.y)) for p in h]
+        if len(out["near"]) < 300:
+            out["near"].append([min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q)])
         if min(p[0] for p in q) > b[0] or max(p[0] for p in q) < a[0] or min(p[1] for p in q) > b[1] or max(p[1] for p in q) < a[1]:
             continue
         m = (sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q))

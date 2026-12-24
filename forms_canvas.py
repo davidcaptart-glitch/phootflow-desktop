@@ -103,6 +103,7 @@ class FormsViewer(SceneViewer):
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
         self.promise_say = ("", None)
+        self.stamp = None                    # el marco de un grabado o relieve (`forms_relief_card.Grip`)
         self.gems: list[dict] = []            # las gemas que se ven (`forms_gem_card.shown`)
         self.typed_lines: list = []           # el contorno de la herramienta mientras se escribe su medida: va dentro de la pieza y no se vería
         self.marked: set[str] = set()         # croquis elegidos en el árbol
@@ -680,6 +681,9 @@ class FormsViewer(SceneViewer):
         if self._cube_click(i, x, y):
             return
         mine = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False}
+        if self.stamp and e.button() == Qt.LeftButton and self.stamp.press(x, y):
+            self._press = {**mine, "stamp": True}
+            return
         if self.work in DRAW + ("hole",):
             if self.draft is None:
                 mine["first"] = self._start_draft(x, y, e.modifiers())
@@ -704,6 +708,8 @@ class FormsViewer(SceneViewer):
     def mouseMoveEvent(self, e) -> None:
         x, y, p = e.position().x(), e.position().y(), self._press
         free = not e.modifiers() & Qt.ControlModifier
+        if p and p.get("stamp"):
+            return self.stamp.move(x, y, not free) if self.stamp else None
         if p and p.get("mine"):
             if abs(x - p["at"][0]) + abs(y - p["at"][1]) >= DRAG:
                 p["moved"] = True
@@ -766,6 +772,8 @@ class FormsViewer(SceneViewer):
         if e.button() != p["button"]:
             return
         self._press = None
+        if p.get("stamp"):
+            return self.stamp.release() if self.stamp else None
         if self._push:
             if p.get("end") or (p["moved"] and not self._typed):
                 self.end_push()
@@ -821,6 +829,12 @@ class FormsViewer(SceneViewer):
             k = self.body_at(x, y)
             if k:
                 self.did.emit("body", {"body": k})
+            return
+        if w == "text3d":
+            got = self.face_at(x, y)
+            if got:
+                self.select([], [(self.shown.oid, 0, got[0])])
+                self.did.emit("relief", {"face": self.shown.faces[got[0]], "p": got[1]})
             return
         if w in GC.PUT:
             got = self.face_at(x, y)
@@ -1081,6 +1095,8 @@ class FormsViewer(SceneViewer):
         self._over_draft(p, cam, w, h, line, dot)
         if self.skel:
             self.skel.over(p, cam, w, h, line, dot)
+        if self.stamp:
+            self.stamp.over(p, cam, w, h, line, dot)
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
         for ln in self.typed_lines:

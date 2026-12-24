@@ -36,7 +36,8 @@ class Datos(unittest.TestCase):
         info = {"size": [126, 15], "face": [120, 60], "past": True, "holes": 2, "deep": True, "depth": 1.2, "left": 0.8}
         self.assertEqual([w["key"] for w in RL.warn(info, 0.3)], ["past", "holes"])
         w = RL.warn(info, 0.3, 0.8, 1.0)
-        self.assertEqual([x["key"] for x in w], ["past", "holes", "thin", "wall"])
+        self.assertEqual([x["key"] for x in w], ["past", "holes", "thin"])
+        w.append(RL.warn({**info, "past": False}, 0.3, 0.8, 1.0)[-1])
         self.assertIn("mide 126 mm de ancho y la cara, 120", w[0]["text"])
         self.assertLess(126 * w[0]["scale"], 120)
         self.assertEqual(w[3]["depth"], 1.0)

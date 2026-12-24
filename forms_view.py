@@ -25,6 +25,7 @@ import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
 import forms_gem_card as GC
+import forms_relief_card as RC
 import forms_move_card as MC
 import forms_pictures as FP3
 import forms_prefs as FPR
@@ -140,7 +141,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(FF.Files, Desk):
+class FormsView(RC.ReliefMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -157,6 +158,7 @@ class FormsView(FF.Files, Desk):
         self.opts = {**START, "circle.by": "r" if FPR.by_radius() else "d"}
         self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
         self.mix = CC.fresh()                                # lo que se va a combinar
+        self.rel = RC.fresh()                                # lo que se va a grabar, y dónde
         self.gem = GC.fresh()                                # lo que se va a engastar, y dónde
         self.trial: dict | None = None                       # lo que saldría, sin haber cambiado nada
         self.mv = MC.fresh()                                 # el cuerpo que se mueve o se gira, y cuánto
@@ -528,6 +530,7 @@ class FormsView(FF.Files, Desk):
             self._place()
         self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
         self.v.mark(self.chosen_ops())
+        self.relief_grip()
         self.changed.emit()
 
     def _tidy_pick(self) -> None:
@@ -660,9 +663,15 @@ class FormsView(FF.Files, Desk):
             self.sel, self.group, self.picked, self.mass["write"] = "", "", [], False
             self.v.mark("")
         self.v.set_work("select" if tool in ("mass", "bucket", "laser") else tool)
+        if tool == RC.TOOL:
+            on = [f for f in self.v.chosen_faces() if f.get("ref")]
+            self.sel, self.rel, self.trial, self.rel_at = "", RC.fresh(), None, 0
+            if len(on) == 1:
+                self.rel["spot"] = RC.spot(on[0], on[0]["center"])
+        self.v.stamp = None
         if tool in GC.PUT:
             self.sel, self.gem, self.trial = "", GC.fresh(tool == "gem_one"), None
-        elif was in GC.PUT:
+        elif was in (*GC.PUT, RC.TOOL):
             self.trial = None
             self._show()
         if tool in CC.TOOLS:
@@ -743,6 +752,8 @@ class FormsView(FF.Files, Desk):
         """Prueba la combinación elegida y la enseña; la receta no cambia hasta «Aplicar»."""
         if self.tool in GC.PUT:
             return self._try_gems()
+        if self.tool == RC.TOOL:
+            return self._try_relief()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -877,6 +888,8 @@ class FormsView(FF.Files, Desk):
         elif kind == "slot":
             w, depth = self.value("slot.w"), self.value("slot.depth") if self.opts["slot.depth"] else None
             self.change("Ranura", lambda p: G.groove(p, at, d["a"], d["b"], w, depth))
+        elif kind == "relief":
+            self.use_relief({**self.rel, "spot": RC.spot(d["face"], d["p"]), "center": self.rel["center"], "move": [0.0, 0.0]})
         elif kind == "gem":
             self.use_gems({**self.gem, "spot": GC.spot(d["face"], d["p"])})
         elif kind in GC.TOOLS:
@@ -952,7 +965,9 @@ class FormsView(FF.Files, Desk):
 
     def _apply(self, t: str) -> None:
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
-        if t in GC.PUT:
+        if t == RC.TOOL:
+            self.put_relief()
+        elif t in GC.PUT:
             if not self.gem["spot"]:
                 raise ValueError(GC.HINT[t])
             if self.trial is None or self.trial_bad():
@@ -1135,6 +1150,8 @@ class FormsView(FF.Files, Desk):
             return self.ui.weld.name_of(fid)
         f = D.get(self.part, fid)
         same = [g["id"] for g in self.part["features"] if g["type"] == f["type"]]
+        if f["type"] == "relief" and not f.get("name"):
+            return f"{tr('Grabado' if f.get('deep', True) else 'Relieve')} {same.index(fid) + 1} · {RC.name_of(f)}"
         return f.get("name") or f"{tr(D.COMBINE.get(f.get('op'), '') or D.NAMES[f['type']])} {same.index(fid) + 1}"
 
     def set_param(self, name: str, text: str, old: str = "") -> bool:
