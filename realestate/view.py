@@ -274,6 +274,9 @@ class RealEstateView(QWidget):
         self.frame.add_page("hdr", "HDR", "sun", self._hdr_page())
         self.frame.add_page("perspective", "Perspectiva", "crop", self._persp_page())
         self.frame.add_page("lighting", "Luz", "sun", self._light_page())
+        from realestate import plans_view as PLV
+        self.extra = {"plans": PLV.PlansPage(self)}               # páginas de la lámina D-339, en su módulo
+        self.frame.add_page("plans", "Planos", "grid", self.extra["plans"].page)
         self.frame.add_planned()
         self._space_panel()
         self.frame.pageChanged.connect(self._go)
@@ -714,7 +717,7 @@ class RealEstateView(QWidget):
         pr = self.props = self.frame.props("Panel del espacio", width=310)
         self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
         for key, title in (("photos", "Elegido"), ("selection", "Tomas del inmueble"), ("hdr", "Serie y ajustes"),
-                           ("perspective", "Foto y ajustes"), ("lighting", "Foto y ajustes")):
+                           ("perspective", "Foto y ajustes"), ("lighting", "Foto y ajustes"), ("plans", "Plano")):
             pr.page_card(key, self.sides[key], title)
         for key, title in (("room", "Estancia"), ("verticals", "Verticales"), ("windows", "Ventanas")):
             pr.fact(key, title)
@@ -843,6 +846,8 @@ class RealEstateView(QWidget):
             self._fill_persp_photos()
         elif key == "lighting":
             self._fill_light_photos()
+        elif key in getattr(self, "extra", {}):
+            self.extra[key].refresh()
 
     def show_section(self, key: str) -> None:
         if key in self.frame.keys() and not self.frame.is_locked(key):
@@ -1834,6 +1839,8 @@ class RealEstateView(QWidget):
                     self.f_history.addItem(time.strftime("%d/%m %H:%M", time.localtime(h["t"])) + "  " + h["text"])
         finally:
             self._loading = False
+        for pg in getattr(self, "extra", {}).values():
+            pg.refresh()
         self._refresh_panel()
         self._refresh_actions()
         for key in ("property", "photos", "selection", "hdr", "perspective", "lighting"):

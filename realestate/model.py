@@ -63,7 +63,13 @@ STAGING_DISCLOSURE = "Amueblado virtual: el mobiliario no está incluido."
 FACTS = {"built_m2": ("Superficie construida", "m²", 1e6), "usable_m2": ("Superficie útil", "m²", 1e6),
          "plot_m2": ("Parcela", "m²", 1e8), "bedrooms": ("Dormitorios", "", 500),
          "bathrooms": ("Baños", "", 500), "floors": ("Plantas", "", 300), "year": ("Año de construcción", "", 2100),
-         "price": ("Precio", "€", 1e10)}
+         "price": ("Precio", "€", 1e10), "community": ("Gastos de comunidad", "€/mes", 1e6)}
+# Etiqueta energética (certificado de eficiencia): una letra, con su fuente. En España un anuncio de venta o alquiler
+# tiene que llevarla: si falta, se avisa y se deja entregar.
+ENERGY = ("A", "B", "C", "D", "E", "F", "G")
+ENERGY_NOTE = "En España, un anuncio de venta o alquiler tiene que llevarla."
+# Qué dirección se enseña en la ficha, el folleto y la entrega (la completa nunca sale si no se elige)
+ADDRESS_SHOW = {"zone": "Solo la zona", "street": "La calle", "full": "Completa"}
 HISTORY_MAX = 400
 
 # Selección: «yes» va a la entrega, «no» se descarta (el archivo no se mueve ni se borra), «» sin decidir
@@ -147,6 +153,14 @@ def normalize(doc: dict) -> dict:
             facts[k] = int(v) if k in ("bedrooms", "bathrooms", "floors", "year") else round(v, 2)
     d["facts"] = facts
     d["facts_source"] = _s(d.get("facts_source"), 300)
+    fs = d.get("fact_src") if isinstance(d.get("fact_src"), dict) else {}      # fuente de cada dato
+    d["fact_src"] = {k: {"src": _s(v.get("src"), 120), "t": _num(v.get("t"), None)}
+                     for k, v in fs.items() if (k in FACTS or k == "energy") and isinstance(v, dict)}
+    e = d.get("energy") if isinstance(d.get("energy"), dict) else {}
+    d["energy"] = {"letter": e.get("letter") if e.get("letter") in ENERGY else "",
+                   "consumption": _num(e.get("consumption"), None, 0, 1e5)}
+    d["zone"] = _s(d.get("zone"), 120)
+    d["address_show"] = d.get("address_show") if d.get("address_show") in ADDRESS_SHOW else "zone"
     d["features"] = [_s(x, 120) for x in d.get("features") or [] if str(x or "").strip()][:100]
     c = d.get("client") if isinstance(d.get("client"), dict) else {}
     d["client"] = {"name": _s(c.get("name"), 120), "agency": _s(c.get("agency"), 120),
@@ -339,14 +353,47 @@ def disclosure(x: dict) -> str:
 
 
 # ------------------------------------------------------------------ datos verificados
-def set_fact(doc: dict, key: str, value) -> None:
+def set_fact(doc: dict, key: str, value, source: str | None = None) -> None:
+    """Pone un dato. `source` = de dónde sale ese dato («Nota simple», «Cliente»…); sin ella vale la general."""
     if key not in FACTS:
         raise KeyError(key)
     v = _num(value, None, 0, FACTS[key][2])
     if v is None or value in ("", None):
         doc["facts"].pop(key, None)
+        doc["fact_src"].pop(key, None)
     else:
         doc["facts"][key] = int(v) if key in ("bedrooms", "bathrooms", "floors", "year") else round(v, 2)
+        if source is not None:
+            doc["fact_src"][key] = {"src": _s(source.strip(), 120), "t": time.time()}
+
+
+def fact_source(doc: dict, key: str) -> str:
+    """De dónde sale un dato: la suya o, si no tiene, la general de la propiedad («» si ninguna)."""
+    return (doc["fact_src"].get(key) or {}).get("src") or doc["facts_source"].strip()
+
+
+def set_energy(doc: dict, letter: str, source: str, consumption=None) -> None:
+    letter = (letter or "").strip().upper()
+    if letter and letter not in ENERGY:
+        raise ValueError("La etiqueta energética es una letra de la A a la G.")
+    if letter and not str(source or "").strip():
+        raise ValueError("Di de dónde sale (el certificado energético, el cliente…).")
+    doc["energy"] = {"letter": letter, "consumption": _num(consumption, None, 0, 1e5) if letter else None}
+    if letter:
+        doc["fact_src"]["energy"] = {"src": _s(source.strip(), 120), "t": time.time()}
+    else:
+        doc["fact_src"].pop("energy", None)
+
+
+def shown_address(doc: dict) -> str:
+    """La dirección que se enseña según `address_show`. «Solo la zona» sin zona escrita = nada (no se deduce)."""
+    mode = doc["address_show"]
+    if mode == "full":
+        return doc["address"]
+    if mode == "street":
+        street = re.split(r"\s*,\s*|\s+(?:n\.?º|nº|num\.?|número)?\s*\d", doc["address"], maxsplit=1)[0]
+        return street.strip()
+    return doc["zone"]
 
 
 def fact_lines(doc: dict) -> list[str]:

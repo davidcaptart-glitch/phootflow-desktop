@@ -48,7 +48,8 @@ class PlansTest(unittest.TestCase):
         r = PL.add_room(p, [[50, 50], [450, 50], [450, 350], [50, 350]], room="salon")
         self.assertEqual(r["name"], "Salón")
         self.assertAlmostEqual(PL.drawn_m2(p, r["poly"]), 48.0)
-        self.assertIsNone(r["area_m2"], "la superficie no se pone sola")
+        # sus esquinas sobre el plano que el usuario ha puesto a escala: es su medida, y lo dice (lámina D-339)
+        self.assertEqual((r["area_m2"], r["area_source"]), (48.0, PL.SCALE_SRC))
         with self.assertRaises(ValueError):
             PL.set_area(p, r["id"], 46, "")                        # sin fuente, no
         PL.set_area(p, r["id"], 46.5, "medida con láser")
@@ -56,6 +57,8 @@ class PlansTest(unittest.TestCase):
         PL.set_area(p, r["id"], 30, "medida con láser")
         self.assertTrue(any("no" in c["text"] or "Revisa" in c["text"] for c in PL.check(p)), "no cuadra: avisa")
         r2 = PL.add_room(p, [[450, 50], [850, 50], [850, 350]], "Cocina", "cocina")
+        self.assertEqual(r2["area_m2"], 24.0)
+        PL.set_area(p, r2["id"], "", "")                            # borrada a mano: sin medir
         t = PL.totals(self.doc)
         self.assertEqual(t["measured_m2"], 30)
         self.assertEqual(len(t["missing"]), 1)
