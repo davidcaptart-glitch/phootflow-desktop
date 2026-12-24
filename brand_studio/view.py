@@ -18,6 +18,7 @@ Secciones de la fase 1 (docs/brand_studio_arquitectura.md §11):
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 
@@ -62,6 +63,15 @@ MANUAL_STATUS = {"draft": "Borrador", "in_review": "En revisión", "approved": "
                  "archived": "Archivado"}
 MANUAL_STATE = {"current": "al día", "outdated": "la marca ha cambiado", "missing": "no se encuentra el archivo"}
 
+
+
+def _doc_name(path: str) -> str:
+    """El nombre que el usuario puso al diseño o documento; el del archivo es un código que no le dice nada."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return str(json.load(f).get("name") or "") or os.path.basename(path)
+    except (OSError, ValueError, AttributeError):
+        return os.path.basename(path)
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "", fn=None) -> QPushButton:
@@ -351,6 +361,8 @@ class BrandStudioView(QWidget):
         self._dirty = False
         self._saved_text()
         self._refresh_pick_name()
+        if self.frame.current() == "panel":                        # la revisión que enseña es la que se acaba de guardar
+            self._fill_dash()
 
     def _saved_text(self) -> None:
         if self.b is not None:
@@ -805,6 +817,7 @@ class BrandStudioView(QWidget):
         self.l_link = _label("", "warn")
         right.addWidget(self.l_link)
         g = QGridLayout()
+        need = []
         for i, (t, icon, tip, fn) in enumerate((
                 ("Nuevo en Vector", "plus", "Un documento de Vector vacío con los colores de la marca", self.new_logo),
                 ("Añadir archivo…", "folder", ".pfvector, SVG, PNG… (por referencia)", self.add_logo_files),
@@ -813,7 +826,11 @@ class BrandStudioView(QWidget):
                  self.derive_logo),
                 ("Subir", "up", "", lambda: self._move_logo(-1)), ("Bajar", "down", "", lambda: self._move_logo(1)),
                 ("Quitar de la marca", "trash", "El archivo no se borra", self.remove_logo))):
-            g.addWidget(_btn(t, "ghost", icon, tip, fn), i // 2, i % 2)
+            b = _btn(t, "ghost", icon, tip, fn)
+            if i > 1:
+                need.append(b)
+            g.addWidget(b, i // 2, i % 2)
+        VK.needs(self.l_list, *need)
         right.addLayout(g)
         right.addStretch(1)
         h.addLayout(right, 1)
@@ -1012,6 +1029,12 @@ class BrandStudioView(QWidget):
             self.designer.detach()
             self._after_design()
 
+    def shutdown(self) -> None:
+        """Al cerrar PhootFlow: el logotipo que se estaba dibujando y lo último escrito quedan guardados."""
+        if self.designer.view is not None:
+            self.close_designer(go=False)
+        self.save_now()
+
     def close_designer(self, go: bool = True) -> None:
         if self.designer.view is not None and hasattr(self.host, "return_views"):
             self.host.return_views()
@@ -1050,12 +1073,14 @@ class BrandStudioView(QWidget):
         left.addWidget(self.c_list, 1)
         r = QHBoxLayout()
         r.addWidget(_btn("Añadir", "ghost", "plus", "", self.add_color))
-        r.addWidget(_btn("", "ghost", "up", "Subir", lambda: self._move_color(-1)))
-        r.addWidget(_btn("", "ghost", "down", "Bajar", lambda: self._move_color(1)))
-        r.addWidget(_btn("", "ghost", "trash", "Quitar", self.remove_color))
+        need = [_btn("", "ghost", "up", "Subir", lambda: self._move_color(-1)),
+                _btn("", "ghost", "down", "Bajar", lambda: self._move_color(1)),
+                _btn("", "ghost", "trash", "Quitar", self.remove_color)]
+        for b in need:
+            r.addWidget(b)
         left.addLayout(r)
         left.addWidget(_btn("Propuestas…", "ghost", "wand", "Armonías, neutros, colores del logo o de una imagen y "
-                            "variantes accesibles. Solo cambian la marca si aceptas una.", self.suggest_colors))
+                            "variantes accesibles. Solo cambian la marca si aceptas una.", lambda: self.suggest_colors()))
         h.addLayout(left, 1)
         f = QFormLayout()
         self.c_name = QLineEdit()
@@ -1071,7 +1096,8 @@ class BrandStudioView(QWidget):
         self.c_hex.editingFinished.connect(self._color_hex)
         r = QHBoxLayout()
         r.addWidget(self.c_hex)
-        r.addWidget(_btn("Elegir…", "ghost", "dropper", "", self._color_pick))
+        need.append(_btn("Elegir…", "ghost", "dropper", "", self._color_pick))
+        r.addWidget(need[-1])
         f.addRow("HEX", r)
         self.c_info = _label("", "muted")
         f.addRow("", self.c_info)
@@ -1083,8 +1109,11 @@ class BrandStudioView(QWidget):
         f.addRow("CMYK", r)
         self.c_cmyk_src = _label("", "muted")
         r = QHBoxLayout()
-        r.addWidget(_btn("Con perfil ICC…", "ghost", "", "El perfil CMYK de tu imprenta (.icc/.icm)", self._color_icc))
-        r.addWidget(_btn("Aproximado", "ghost", "", "Fórmula simple, sin perfil", self._color_approx))
+        need += [_btn("Con perfil ICC…", "ghost", "", "El perfil CMYK de tu imprenta (.icc/.icm)", self._color_icc),
+                 _btn("Aproximado", "ghost", "", "Fórmula simple, sin perfil", self._color_approx)]
+        r.addWidget(need[-2])
+        r.addWidget(need[-1])
+        VK.needs(self.c_list, *need)
         r.addWidget(self.c_cmyk_src, 1)
         f.addRow("", r)
         self.c_ref_sys = QLineEdit()
@@ -1337,7 +1366,9 @@ class BrandStudioView(QWidget):
         left.addWidget(self.t_fams, 1)
         r = QHBoxLayout()
         r.addWidget(_btn("Añadir", "ghost", "plus", "", self.add_family))
-        r.addWidget(_btn("Quitar", "ghost", "trash", "", self.remove_family))
+        b = _btn("Quitar", "ghost", "trash", "", self.remove_family)
+        VK.needs(self.t_fams, b)
+        r.addWidget(b)
         left.addLayout(r)
         f = QFormLayout()
         self.t_family = QFontComboBox()
@@ -1572,11 +1603,14 @@ class BrandStudioView(QWidget):
             r.addWidget(cb)
         r.addStretch(1)
         r.addWidget(_btn("Añadir archivos…", "ghost", "plus", "", self.add_assets))
-        r.addWidget(_btn("Abrir", "ghost", "open", "En su entorno", self.open_asset))
-        r.addWidget(_btn("Quitar de la marca", "ghost", "trash", "El archivo no se borra", self.remove_asset))
+        need = [_btn("Abrir", "ghost", "open", "En su entorno", self.open_asset),
+                _btn("Quitar de la marca", "ghost", "trash", "El archivo no se borra", self.remove_asset)]
+        for b in need:
+            r.addWidget(b)
         v.addLayout(r)
         h = QHBoxLayout()
         self.a_list = QListWidget()
+        VK.needs(self.a_list, *need)
         self.a_list.setViewMode(QListWidget.IconMode)
         self.a_list.setIconSize(QSize(110, 80))
         self.a_list.setGridSize(QSize(130, 118))
@@ -1742,6 +1776,7 @@ class BrandStudioView(QWidget):
         self.m_info = _label("", "muted")
         left.addWidget(self.m_info)
         g = QGridLayout()
+        need = []
         for i, (t, icon, tip, fn) in enumerate((
                 ("Crear manual", "plus", "Un documento de Flow nuevo con las secciones marcadas", self.create_manual),
                 ("¿Qué cambiaría?", "search", "Qué secciones cambiarían al actualizarlo (no toca nada)",
@@ -1751,7 +1786,10 @@ class BrandStudioView(QWidget):
                 ("Exportar PDF…", "export", "Con el preflight del motor de imprenta", self.export_manual),
                 ("Quitar de la lista", "trash", "El documento no se borra", self.remove_manual))):
             b = _btn(t, "ghost", icon, tip, fn)
+            if i:
+                need.append(b)
             g.addWidget(b, i // 2, i % 2)
+        VK.needs(self.m_list, *need)
         left.addLayout(g)
         h.addLayout(left, 1)
         right = QVBoxLayout()
@@ -1814,7 +1852,8 @@ class BrandStudioView(QWidget):
                 bits.append("versión aprobada guardada en el historial del documento")
             if g.get("updated"):
                 bits.append("actualizado el " + _t.strftime("%d/%m/%Y %H:%M", _t.localtime(g["updated"])))
-            self.m_info.setText(" · ".join(bits) + f"\n{g.get('doc', '')}")
+            self.m_info.setText(" · ".join(bits))
+            self.m_info.setToolTip(g.get("doc", ""))
         else:
             self.m_info.setText("Aún no hay manual. Marca las secciones y pulsa «Crear manual».")
         self._loading = False
@@ -1980,13 +2019,18 @@ class BrandStudioView(QWidget):
         self.ap_info = _label("", "muted")
         right.addWidget(self.ap_info)
         g = QGridLayout()
+        need = []
         for i, (t, icon, tip, fn) in enumerate((
                 ("Abrir en Graphics", "graphics", "Editar y exportar en Graphics", self.open_app),
                 ("¿Qué cambiaría?", "search", "Qué se cambiaría al actualizarla (no toca nada)", self.app_changes),
                 ("Actualizar…", "refresh", "La pone al día con la marca sin tocar lo cambiado a mano",
                  self.update_app),
                 ("Quitar de la lista", "trash", "El diseño no se borra", self.remove_app))):
-            g.addWidget(_btn(t, "ghost", icon, tip, fn), i // 2, i % 2)
+            b = _btn(t, "ghost", icon, tip, fn)
+            if True:
+                need.append(b)
+            g.addWidget(b, i // 2, i % 2)
+        VK.needs(self.ap_list, *need)
         right.addLayout(g)
         h.addLayout(right, 1)
         v.addLayout(h, 1)
@@ -2161,15 +2205,20 @@ class BrandStudioView(QWidget):
         right = QVBoxLayout()
         right.addWidget(_label("RESULTADO", "cardTitle"))
         g = QGridLayout()
+        need = []
         for i, (t, icon, tip, fn) in enumerate((
                 ("Comprobar documentos", "check", "Todos los que usan esta marca", lambda: self.run_check()),
                 ("Comprobar un archivo…", "folder", "Un diseño de Graphics (.json) o un documento de Flow (.pfflow)",
                  self.check_file),
                 ("Corregir…", "wand", "Solo la incidencia elegida (colores y fuentes)", self.fix_issue),
                 ("Abrir el documento", "open", "En Graphics o en Flow", self.open_issue))):
-            g.addWidget(_btn(t, "ghost", icon, tip, fn), i // 2, i % 2)
+            b = _btn(t, "ghost", icon, tip, fn)
+            if i > 1:
+                need.append(b)
+            g.addWidget(b, i // 2, i % 2)
         right.addLayout(g)
         self.ck_list = QListWidget()
+        VK.needs(self.ck_list, *need)
         self.ck_list.itemDoubleClicked.connect(lambda _it: self.open_issue())
         right.addWidget(self.ck_list, 1)
         self.ck_info = _label("Todavía no se ha comprobado nada.", "muted")
@@ -2241,10 +2290,11 @@ class BrandStudioView(QWidget):
     def _show_results(self) -> None:
         self.ck_list.clear()
         total = {k: 0 for k in CK.LEVELS}
-        docs = len({p for p, _i in self._ck_results})
+        names = {p: _doc_name(p) for p in {p for p, _i in self._ck_results}}
+        docs = len(names)
         for path, i in self._ck_results:
             total[i["level"]] += 1
-            where = os.path.basename(path) + (f" · pág. {i['page'] + 1}" if i["page"] >= 0 else "")
+            where = names[path] + (f" · pág. {i['page'] + 1}" if i["page"] >= 0 else "")
             it = QListWidgetItem(f"{CK.LEVELS[i['level']]} · {i['rule']}\n{where} · {i['message']}"
                                  + ("  (se puede corregir)" if i["fix"] else ""))
             if i["level"] != "info":
@@ -2374,11 +2424,14 @@ class BrandStudioView(QWidget):
         left.addLayout(g)
         r = QHBoxLayout()
         r.addWidget(_btn("Preparar paquete", "primary", "export", "Carpeta y ZIP en tu equipo", self.build_package))
-        r.addWidget(_btn("Abrir la carpeta", "ghost", "folder", "", self.open_package))
-        r.addWidget(_btn("Quitar de la lista", "ghost", None, "La carpeta y el ZIP se quedan en el disco",
+        need = [_btn("Abrir la carpeta", "ghost", "folder", "", self.open_package)]
+        r.addWidget(need[0])
+        need.append(_btn("Quitar de la lista", "ghost", None, "La carpeta y el ZIP se quedan en el disco",
                          self.forget_package))
         left.addLayout(r)
+        r.addWidget(need[1])
         self.pt_pkgs = QListWidget()
+        VK.needs(self.pt_pkgs, *need)
         self.pt_pkgs.currentRowChanged.connect(lambda _r: self._pkg_info())
         left.addWidget(self.pt_pkgs, 1)
         self.pt_pkg_info = _label("", "muted")
@@ -2394,6 +2447,7 @@ class BrandStudioView(QWidget):
         f.addRow("Caduca el", self.pt_expires)
         right.addLayout(f)
         g2 = QGridLayout()
+        need = []
         for i, (t, icon, tip, fn) in enumerate((
                 ("Compartir el paquete…", "cloud", "Carpeta nueva en Drive, enlace de solo lectura", self.share_pkg),
                 ("Poner al día", "export", "El paquete elegido en el mismo enlace", self.update_share),
@@ -2401,9 +2455,13 @@ class BrandStudioView(QWidget):
                 ("Cambiar caducidad", None, "La fecha escrita arriba", self.set_expiry),
                 ("Dejar de compartir…", "stop", "Quita el acceso con el enlace", self.stop_share),
                 ("Quitar de la lista", None, "Solo los detenidos", self.forget_share))):
-            g2.addWidget(_btn(t, "ghost", icon, tip, fn), i // 2, i % 2)
+            b = _btn(t, "ghost", icon, tip, fn)
+            if i:
+                need.append(b)
+            g2.addWidget(b, i // 2, i % 2)
         right.addLayout(g2)
         self.pt_shares = QListWidget()
+        VK.needs(self.pt_shares, *need)
         self.pt_shares.currentRowChanged.connect(lambda _r: self._share_sel())
         right.addWidget(self.pt_shares, 1)
         self.pt_busy = _label("", "muted")

@@ -242,6 +242,9 @@ class MockupsSection(QStackedWidget):
             self._timer.start()
         elif self._queue:
             self.grid_note.setText("No se pueden pintar las maquetas en este equipo: " + self.render.err)
+            for t in self.findChildren(Tile):
+                if not t._path:
+                    t.img.setText("Sin imagen")
 
     def _paint_next(self) -> None:
         if not self._queue or self.b is None:
@@ -378,7 +381,7 @@ class MockupsSection(QStackedWidget):
         left = QVBoxLayout()
         self.p_img = QLabel()
         self.p_img.setAlignment(Qt.AlignCenter)
-        self.p_img.setMinimumSize(560, 420)
+        self.p_img.setMinimumSize(560, 260)
         self.p_img.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.p_img.setStyleSheet(f"background: {T.SURFACE_3}; border-radius: 10px;")
         left.addWidget(self.p_img, 1)
@@ -634,7 +637,7 @@ class MockupsSection(QStackedWidget):
         row = QHBoxLayout()
         self.s_img = QLabel()
         self.s_img.setAlignment(Qt.AlignCenter)
-        self.s_img.setMinimumSize(560, 400)
+        self.s_img.setMinimumSize(560, 260)
         self.s_img.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         row.addWidget(self.s_img, 3)
         right = VK.Card("")

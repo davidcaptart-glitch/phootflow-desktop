@@ -327,7 +327,7 @@ class ReviewsPage(QWidget):
         self.b_archive.setEnabled(r["status"] in (RV.FINAL, RV.REJECTED, RV.APPROVED))
         self.b_archive.clicked.connect(self.archive)
         self.b_pdf = _btn(tr("Informe PDF"))
-        self.b_pdf.clicked.connect(self.export_pdf)
+        self.b_pdf.clicked.connect(lambda: self.export_pdf())
         for b in (self.b_submit, self.b_reject, self.b_final, self.b_archive, self.b_pdf):
             acts.addWidget(b)
         acts.addStretch(1)

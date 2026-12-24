@@ -372,7 +372,7 @@ class MyBrandScreen(QScrollArea):
             col.addWidget(_label(word, "faint"))
             lg_row.addLayout(col)
         ch = _button("Cambiar…")
-        ch.clicked.connect(self.change_logo)
+        ch.clicked.connect(lambda: self.change_logo())
         lg_row.addWidget(ch, 0, Qt.AlignVCenter)
         lg_row.addStretch(1)
         v.addLayout(lg_row)

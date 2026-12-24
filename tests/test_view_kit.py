@@ -133,6 +133,14 @@ class TestPage(unittest.TestCase):
             VK.button("t", "magenta")
 
 
+class TestSpaces(unittest.TestCase):
+    def test_every_space_can_be_closed(self):
+        """`Shell.closeEvent` llama a `shutdown` de cada espacio abierto: si a uno le falta, el cierre se corta."""
+        from workspaces import registry as R
+        for ws in R.all_workspaces():
+            self.assertTrue(callable(getattr(ws.view_class(), "shutdown", None)), ws.id)
+
+
 class TestHelpers(unittest.TestCase):
     def test_frame_paints_app_background(self):
         f = VK.WorkspaceFrame("tattoo")

@@ -71,6 +71,47 @@ class TestView(unittest.TestCase):
             v.close()
             v.deleteLater()
 
+    def test_as_a_new_user(self):
+        """Lo que fallaba al usarlo por primera vez: el botón callado, botones sin nada elegido y el cierre."""
+        from unittest import mock
+
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication, QPushButton
+        QApplication.instance() or QApplication([])
+        import brand_studio.view as BV
+        from brand_core import store as BS
+        d = tempfile.mkdtemp()
+        v = BV.BrandStudioView(d, None, QSettings(os.path.join(d, "b.ini"), QSettings.IniFormat))
+        try:
+            b = BS.create(d, "Sol")
+            v._fill_pick(b["id"])
+            v._open_selected()
+
+            def btn(text, tip=""):
+                return next(x for x in v.findChildren(QPushButton) if x.text().strip() == text
+                            and tip in x.toolTip())
+            with mock.patch("brand_studio.suggest_ui.SuggestDialog") as dlg:       # clicked manda un False que lo callaba
+                btn("Propuestas…").click()
+                dlg.return_value.exec.assert_called_once()
+            self.assertFalse(btn("Elegir…").isEnabled())
+            self.assertFalse(btn("Crear variante…").isEnabled())
+            self.assertTrue(btn("Nuevo en Vector").isEnabled())
+            v.b["colors"].append(BM.new_color("#F2C14E", "Sol"))
+            v._changed("Añadir color")
+            v._fill_colors(v.b["colors"][0]["id"])
+            self.assertTrue(btn("Elegir…").isEnabled())
+            p = os.path.join(d, "3ec9b67b246a.pfflow")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write('{"name": "Carta de verano"}')
+            self.assertEqual(BV._doc_name(p), "Carta de verano")
+            v.b["identity"]["tagline"] = "Siempre arriba"
+            v._changed("Eslogan")
+            v.shutdown()                                            # lo llama el Shell al cerrar
+            self.assertEqual(BS.load(d, b["id"])["identity"]["tagline"], "Siempre arriba")
+        finally:
+            v.close()
+            v.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
