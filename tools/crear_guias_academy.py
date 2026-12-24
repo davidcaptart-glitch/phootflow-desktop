@@ -1247,6 +1247,14 @@ algunas por exportar, te lo dice.
 En **Privacidad** apuntas quién ha dado permiso. Si el jugador es menor, hace falta decir quién firma: su padre, su madre o su
 tutor.
 
+## 6. Reconocer caras, si quieres
+Viene apagado. Cada persona da su permiso: **Imprimir para firmar…** saca una hoja por jugador y **Pedir permiso…** lo apunta
+cuando tienes el papel. El texto lo propone PhootFlow: compruébalo antes de usarlo, o pon el de tu club en
+**Texto del permiso…**
+
+Al encenderlo, una pantalla te dice qué analiza, qué guarda y cuánto tiempo. Después, Sports propone quién es cada uno y tú
+dices sí o no. **Retirar…** borra sus datos de caras en el momento.
+
 ## Si una carpeta ha cambiado de sitio
 Aparece un aviso. **Buscar la carpeta…** le dice a Sports dónde está ahora.
 """),
