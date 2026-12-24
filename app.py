@@ -3185,22 +3185,7 @@ class Shell(QMainWindow):
         self.a_autosave.blockSignals(True)
         self.a_autosave.setChecked(self.events.autosave)
         self.a_autosave.blockSignals(False)
-        import studio_layout as SL  # distribución aprobada: grupos arriba, foto con herramientas flotantes, panel
-        self.studio = SL.make_view(CFG_DIR, self.events_photo)
         self.stack.addWidget(self.events)
-        self.stack.addWidget(self.studio)
-        import edits
-        import edits_layout as EDL  # distribución aprobada (EditsMezcla)
-        self.edits = EDL.make_view(CFG_DIR, self.events_photo)
-        self.stack.addWidget(self.edits)
-        edits.attach_studio_button(self.studio, self.studio_to_edits)
-        SL.install(self.studio, self)
-        EDL.install(self.edits, self)
-        import graphics
-        self.graphics = graphics.GraphicsView(CFG_DIR)
-        self.stack.addWidget(self.graphics)
-        import graphics_layout as GRL  # distribución aprobada (GraphicsMezcla)
-        GRL.install(self.graphics, self)
         if self.eager_views:       # el selftest y las pruebas que lo piden: todas al arrancar, como antes
             for env in self.LAZY_VIEWS:
                 self.view(env)
@@ -3381,8 +3366,12 @@ class Shell(QMainWindow):
     # Las de estos módulos no se construyen al arrancar (≈ 1 s cada una): la primera vez que se entra en el módulo
     # o que algo pide `shell.<módulo>`. `made(env)` solo pregunta (None si aún no existe): úsalo para lo que no
     # necesita la vista (¿hay cambios sin guardar?, cerrar, recorrer las vistas). Siempre en el hilo principal.
-    LAZY_VIEWS = (ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS, ENV_SCULPT)
+    LAZY_VIEWS = (ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS,
+                  ENV_SCULPT)           # EVENTS, siempre al arrancar
     eager_views = False
+    studio = property(lambda self: self.view(ENV_STUDIO), lambda self, v: self._set_view(ENV_STUDIO, v))
+    edits = property(lambda self: self.view(ENV_EDITS), lambda self, v: self._set_view(ENV_EDITS, v))
+    graphics = property(lambda self: self.view(ENV_GRAPHICS), lambda self, v: self._set_view(ENV_GRAPHICS, v))
     vector = property(lambda self: self.view(ENV_VECTOR), lambda self, v: self._set_view(ENV_VECTOR, v))
     flow = property(lambda self: self.view(ENV_FLOW), lambda self, v: self._set_view(ENV_FLOW, v))
     fashion = property(lambda self: self.view(ENV_FASHION), lambda self, v: self._set_view(ENV_FASHION, v))
@@ -3456,6 +3445,27 @@ class Shell(QMainWindow):
         QApplication.instance().removeEventFilter(self._quiet)
 
     def _build_view(self, env: str):
+        if env == ENV_STUDIO:
+            import edits
+            import studio_layout as SL  # distribución aprobada: grupos arriba, foto con herramientas flotantes, panel
+            v = SL.make_view(CFG_DIR, self.events_photo)
+            self.stack.addWidget(v)
+            edits.attach_studio_button(v, self.studio_to_edits)
+            SL.install(v, self)
+            return v
+        if env == ENV_EDITS:
+            import edits_layout as EDL  # distribución aprobada (EditsMezcla)
+            v = EDL.make_view(CFG_DIR, self.events_photo)
+            self.stack.addWidget(v)
+            EDL.install(v, self)
+            return v
+        if env == ENV_GRAPHICS:
+            import graphics
+            v = graphics.GraphicsView(CFG_DIR)
+            self.stack.addWidget(v)
+            import graphics_layout as GRL  # distribución aprobada (GraphicsMezcla)
+            GRL.install(v, self)
+            return v
         if env == ENV_VECTOR:
             import vector
             v = vector.VectorView(CFG_DIR)
@@ -3532,8 +3542,9 @@ class Shell(QMainWindow):
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
-        if env == ENV_EVENTS and (self.studio.folder or self.edits.folder) and not self.events.src.text().strip():
-            self.events.src.setText(self.studio.folder or self.edits.folder)
+        other = [getattr(v, "folder", "") for v in (self.made(ENV_STUDIO), self.made(ENV_EDITS)) if v is not None]
+        if env == ENV_EVENTS and any(other) and not self.events.src.text().strip():
+            self.events.src.setText(next(f for f in other if f))
         self.env = env
         import errores
         errores.set_context(entorno=None if env.startswith("ws:") else env,
@@ -3600,13 +3611,9 @@ class Shell(QMainWindow):
         """Exportar del carril: lo que se está viendo, con el exportar de cada módulo. (La ventana común
         «Exportar lo que ves» llegará en otra fase.)"""
         view = self.stack.currentWidget()
-        fn = {ENV_EVENTS: getattr(self.events, "start_export", None),
-              ENV_STUDIO: getattr(self.studio, "export_dialog", None),
-              ENV_EDITS: getattr(self.edits, "export_current", None),
-              ENV_GRAPHICS: getattr(self.graphics, "export", None),
-              ENV_VECTOR: lambda: getattr(self.vector, "export_dialog", None),
-              ENV_FLOW: lambda: getattr(self.flow, "export_dialog", None)}.get(self.env)
-        fn = fn() if fn is not None and self.env in (ENV_VECTOR, ENV_FLOW) else fn
+        name = {ENV_EVENTS: "start_export", ENV_STUDIO: "export_dialog", ENV_EDITS: "export_current",
+                ENV_GRAPHICS: "export", ENV_VECTOR: "export_dialog", ENV_FLOW: "export_dialog"}.get(self.env)
+        fn = getattr(getattr(self, self.env), name, None) if name else None   # solo la vista del módulo a la vista
         if fn is None:
             for name in ("export_current", "export_dialog", "export"):
                 fn = getattr(view, name, None)
@@ -3818,10 +3825,7 @@ class Shell(QMainWindow):
         self.events.closeEvent(e)
         if e.isAccepted():
             self.return_views()
-            self.studio.shutdown()
-            self.edits.shutdown()
-            self.graphics.shutdown()
-            for env in (ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS, ENV_SCULPT):
+            for env in self.LAZY_VIEWS:
                 if (v := self.made(env)) is not None:      # las que no se crearon no tienen nada que cerrar
                     v.shutdown()
             for wv in self._ws_views().values():
