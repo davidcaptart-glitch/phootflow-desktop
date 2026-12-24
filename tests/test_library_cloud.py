@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import tests._qt_env  # noqa: E402,F401
 
-from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -201,6 +200,52 @@ class ThumbsTest(ScreenTest):
         self.cloud.poll()
         wait(lambda: False, 0.3)
         self.assertEqual(len(asked), 1)
+
+
+class FindTest(ScreenTest):
+    """«Buscarlos…»: también lo que el registro no conoce, por nombre, tamaño y fecha; siempre se confirma."""
+
+    def test_moved_file_is_proposed_and_confirmed(self):
+        p = write(os.path.join(self.sess, "suelta.jpg"), b"una foto")
+        aid = self.cat.add_asset(p, type="photo")["id"]
+        club = self.cat.create_entity("client", "Ana")
+        self.cat.relate(self.cat.asset(aid)["ref"], "belongs_to", club["ref"])
+        other = os.path.join(self.tmp, "Disco2")
+        os.makedirs(other)
+        moved = os.path.join(other, "suelta.jpg")
+        shutil.copy2(p, moved)
+        os.remove(p)
+        self.explore()
+        self.assertTrue(wait(lambda: self.cloud.statuses.get(aid) and self.cloud.statuses[aid].state == "missing"))
+        self.assertTrue(self.cloud.miss_bar.title.text().startswith("1 archivo"))
+        seen = []
+        self.cloud.ask_folder = lambda: other
+        self.cloud.confirm_found = lambda props: (seen.extend(props), [x for x in props if x.new])[1]
+        self.cloud.find_missing()
+        self.assertTrue(wait(lambda: self.msgs))
+        self.assertEqual([x.new for x in seen if x.aid == aid], [moved])
+        new = self.cat.asset(C.asset_id(moved))
+        self.assertIsNotNone(new)
+        self.assertIsNone(self.cat.asset(aid))
+        self.assertIn(new["id"], self.cat.assets_of(club["ref"]))     # lo hecho a mano va con ella
+        self.assertTrue(os.path.exists(moved))                       # el archivo no se toca
+
+    def test_not_proposed_when_unsure(self):
+        from library import cloud_find as CFD
+        p = write(os.path.join(self.sess, "x.jpg"), b"12345")
+        aid = self.cat.add_asset(p, type="photo")["id"]
+        a, b = os.path.join(self.tmp, "A"), os.path.join(self.tmp, "B")
+        for d in (a, b):
+            os.makedirs(os.path.join(d, "s"))
+            shutil.copy2(p, os.path.join(d, "s", "x.jpg"))
+        os.remove(p)
+        props = CFD.propose(self.cat, [aid], self.tmp)
+        self.assertIsNone(props[0].new)
+        self.assertEqual(len(props[0].others), 2)
+        write(os.path.join(b, "s", "x.jpg"), b"otro tamano")
+        props = CFD.propose(self.cat, [aid], b)
+        self.assertIsNone(props[0].new)
+        self.assertIn("otro tamaño", props[0].why)
 
 
 class OffTest(unittest.TestCase):

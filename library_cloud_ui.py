@@ -19,7 +19,7 @@ import time
 
 from PySide6.QtCore import QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QImageReader, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QMessageBox, QPushButton, QRadioButton, QScrollArea, QStyledItemDelegate,
                                QVBoxLayout, QWidget)
 
@@ -643,6 +643,48 @@ class ConflictPage(QWidget):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(p))
 
 
+class FoundDialog(QDialog):
+    """«Buscarlos…»: lo encontrado se propone y la persona lo confirma; lo que no, con el motivo."""
+
+    def __init__(self, props: list, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Library")
+        self.props = props
+        v = QVBoxLayout(self)
+        found = [p for p in props if p.new]
+        v.addWidget(_label(f"Encontrados {len(found)} de {len(props)}" if found else
+                           "No se ha encontrado ninguno en esa carpeta", "h1"))
+        v.addWidget(_label("Se reconocen por el nombre, el tamaño y la fecha. Marca los que son: su ficha pasa a la "
+                           "carpeta nueva con todo lo suyo. No se mueve ni se copia ningún archivo.", "muted", True))
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        self.checks = []
+        for p in props:
+            if p.new:
+                cb = QCheckBox(f"{p.name}  →  {p.new}")
+                cb.setChecked(True)
+                bv.addWidget(cb)
+                self.checks.append((cb, p))
+            else:
+                bv.addWidget(_label(f"{p.name}: {p.why}", "faint", True))
+        bv.addStretch(1)
+        sc.setWidget(body)
+        v.addWidget(sc, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Son estos")
+        bb.button(QDialogButtonBox.Ok).setEnabled(bool(found))
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self.resize(640, 380)
+
+    def chosen(self) -> list:
+        return [p for cb, p in self.checks if cb.isChecked()]
+
+
 # ====================================================================== el que lo junta
 class Cloud:
     """Engancha las tres pantallas en `LibraryScreen` (solo si hay almacenamiento en uso)."""
@@ -784,11 +826,12 @@ class Cloud:
             self.thumb_paths.clear()
             self.tried.clear()
             self.where.update_thumbs(0)
-        elif tag == "find":
-            found, total = res
-            self.s.info(f"Encontrados {found} de {total}." + ("" if found == total else
-                                                              " Los demás siguen sin aparecer."))
-            self.poll()
+        elif tag == "found":
+            self._found(res)
+        elif tag == "accepted":
+            done, total = res
+            self.s.info(f"{done} de {total} vuelven a estar en Library." if total else "No se ha cambiado nada.")
+            self.s.refresh_results()
 
     def _failed(self, tag: str, msg: str) -> None:
         if not _alive(self.s) or getattr(self.s, "_closed", False):
@@ -942,19 +985,42 @@ class Cloud:
         self.job_bar.hide()
 
     def find_missing(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self.s, "¿Dónde pueden estar?")
+        folder = self.ask_folder()
         if not folder:
             return
-        refs = [fs.file_ref for fs in self.statuses.values() if fs.state == "missing" and fs.file_ref]
-        paths = [self.paths[a] for a, fs in self.statuses.items() if fs.state == "missing" and not fs.file_ref]
+        aids = [a for a, fs in self.statuses.items() if fs.state == "missing"]
+        cat = self.s.cat
 
         def job(st):
-            found = 0
-            for r in refs:
-                if st.reg.find_moved(r, [folder]):
-                    found += 1
-            return found, len(refs) + len(paths)
-        self.worker.run_task("find", job)
+            from library import cloud_find as CFD
+            return CFD.propose(cat, aids, folder)
+        self.worker.run_task("found", job)
+
+    def ask_folder(self) -> str:
+        return QFileDialog.getExistingDirectory(self.s, "¿Dónde pueden estar?")
+
+    def confirm_found(self, props: list) -> list:
+        """Las propuestas que la persona confirma (todas las que tienen sitio, marcadas; se puede desmarcar)."""
+        d = FoundDialog(props, self.s)
+        return d.chosen() if d.exec() else []
+
+    def _found(self, props: list) -> None:
+        ok = self.confirm_found(props)
+        if not ok:
+            return
+        cat = self.s.cat
+
+        def job(st):
+            from library import cloud_find as CFD
+            done = 0
+            for p in ok:
+                try:
+                    CFD.accept(cat, p, registry=st.reg)
+                    done += 1
+                except Exception:                       # noqa: BLE001 — se cuenta como no hecho
+                    pass
+            return done, len(ok)
+        self.worker.run_task("accepted", job)
 
     def open_settings(self) -> None:
         try:
