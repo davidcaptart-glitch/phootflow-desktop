@@ -357,17 +357,10 @@ class NightlifeView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, TITLE, f"No se pudo abrir el evento:\n{e}")
             return
-        rec = STORE.recovery(self.cfg, pid)
-        if rec is not None:
-            r = QMessageBox.question(self, TITLE, "Este evento tiene cambios que no se llegaron a guardar "
-                                     "(PhootFlow se cerró antes). ¿Recuperarlos?")
-            if r == QMessageBox.Yes:
-                doc = rec
-            STORE.discard_recovery(self.cfg, pid)
+        doc = STORE.recover(self.cfg, pid, doc, lambda: QMessageBox.question(
+            self, TITLE, "Este evento tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?") == QMessageBox.Yes)
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
-            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfnight (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""

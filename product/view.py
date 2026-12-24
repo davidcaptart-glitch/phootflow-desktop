@@ -507,17 +507,10 @@ class ProductView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, TITLE, f"No se pudo abrir el proyecto:\n{e}")
             return
-        rec = PS.STORE.recovery(self.cfg, pid)
-        if rec is not None:
-            r = QMessageBox.question(self, TITLE, "Este proyecto tiene cambios que no se llegaron a guardar "
-                                     "(PhootFlow se cerró antes). ¿Recuperarlos?")
-            if r == QMessageBox.Yes:
-                doc = rec
-            PS.STORE.discard_recovery(self.cfg, pid)
+        doc = PS.STORE.recover(self.cfg, pid, doc, lambda: QMessageBox.question(
+            self, TITLE, "Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?") == QMessageBox.Yes)
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
-            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfproduct (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""
@@ -852,6 +845,15 @@ class ProductView(QWidget):
         if p and im and not im["process"]:
             self.frame.go("cutout")
             self.cutout.select(p["id"], im["id"])
+
+    def cutout_for(self, pid: str) -> None:
+        """A «Recorte» con ese producto y su primera foto (desde «Tienda», cuando le falta el recorte)."""
+        p = PM.product(self.doc, pid)
+        photos = [im for im in (p["images"] if p else []) if not im["process"]]
+        self.frame.go("cutout")
+        if photos:
+            im = next((x for x in photos if x["role"] == "principal"), photos[0])
+            self.cutout.select(pid, im["id"])
 
     def open_scene(self) -> None:
         p, im = self._cur_product(), self._cur_image()

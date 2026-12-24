@@ -842,16 +842,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         except (OSError, ValueError) as e:
             self._warn(f"No se pudo abrir la sesión:\n{e}")
             return
-        rec = RS.STORE.recovery(self.cfg, pid)
-        if rec is not None:
-            if self._confirm("Esta sesión tiene cambios que no se llegaron a guardar (PhootFlow se cerró "
-                             "antes). ¿Recuperarlos?"):
-                doc = rec
-            RS.STORE.discard_recovery(self.cfg, pid)
+        doc = RS.STORE.recover(self.cfg, pid, doc, lambda: self._confirm(
+            "Esta sesión tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?"))
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
-            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfportrait (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""

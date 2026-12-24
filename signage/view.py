@@ -439,15 +439,10 @@ class SignageView(QWidget):
         except (OSError, ValueError) as e:
             self._warn(f"No se pudo abrir el proyecto:\n{e}")
             return
-        rec = SS.STORE.recovery(self.cfg, pid)
-        if rec is not None:
-            if self._confirm("Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró "
-                             "antes). ¿Recuperarlos?"):
-                doc = rec
-            SS.STORE.discard_recovery(self.cfg, pid)
+        doc = SS.STORE.recover(self.cfg, pid, doc, lambda: self._confirm(
+            "Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?"))
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self._changed("Recuperar cambios")
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfsignage (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""

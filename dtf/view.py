@@ -414,15 +414,10 @@ class DtfView(QWidget):
         except (OSError, ValueError) as e:
             self._warn(f"No se pudo abrir el trabajo:\n{e}")
             return
-        rec = DS.STORE.recovery(self.cfg, pid)
-        if rec is not None:
-            if self._ask("Este trabajo tiene cambios que no se llegaron a guardar "
-                         "(PhootFlow se cerró antes). ¿Recuperarlos?"):
-                doc = rec
-            DS.STORE.discard_recovery(self.cfg, pid)
+        doc = DS.STORE.recover(self.cfg, pid, doc, lambda: self._ask(
+            "Este trabajo tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?"))
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self._changed("Recuperar cambios")
         if go:
             self.show_section("job")
 

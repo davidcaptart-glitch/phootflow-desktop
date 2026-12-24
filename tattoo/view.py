@@ -31,6 +31,7 @@ import tattoo.store as TS
 import tattoo.styles as ST
 import tattoo.thumbs as TT
 import ui as UI
+import workspaces.project_store as PST
 import workspaces.view_kit as VK
 
 APP = "PhootFlow"
@@ -483,16 +484,10 @@ class TattooView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "TATTOO STUDIO", "No se pudo abrir el proyecto.\n" + _why(e))
             return
-        rec = TS.recovery(self.cfg, pid)
-        if rec is not None:
-            r = QMessageBox.question(self, "TATTOO STUDIO", "Este proyecto tiene cambios que no se llegaron a "
-                                     "guardar (PhootFlow se cerró antes). ¿Recuperarlos?")
-            if r == QMessageBox.Yes:
-                doc = rec
-            TS.discard_recovery(self.cfg, pid)
+        doc = PST.recover(TS, self.cfg, pid, doc, lambda: QMessageBox.question(
+            self, "TATTOO STUDIO", "Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?") == QMessageBox.Yes)
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self._changed("Recuperar cambios")
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pftattoo (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""

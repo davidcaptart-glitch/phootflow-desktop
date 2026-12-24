@@ -760,16 +760,10 @@ class SportsView(QWidget):
         except (OSError, ValueError) as e:
             self._info(f"No se pudo abrir el club:\n{e}")
             return
-        rec = STORE.recovery(self.cfg, pid)
-        if rec is not None:
-            if self._ask("Este club tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
-                         "¿Recuperarlos?"):
-                doc = rec
-            STORE.discard_recovery(self.cfg, pid)
+        doc = STORE.recover(self.cfg, pid, doc, lambda: self._ask(
+            "Este club tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?"))
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
-            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfsports (doble clic o «Abrir un archivo»). Si no está en la biblioteca se copia a ella."""

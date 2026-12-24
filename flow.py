@@ -1083,6 +1083,8 @@ class FlowView(QWidget):
         self.hist = FH.History(doc)
         if os.path.exists(path) and FS.recovery(path) is None:
             self.hist.mark_saved()
+        else:                           # nuevo o recuperado de un cierre inesperado: todavía no está en su archivo
+            self.hist.mark_unsaved()
         self.page = 0
         self.canvas.sel = []
         self.show_spreads = bool(doc["layout"].get("spreads"))

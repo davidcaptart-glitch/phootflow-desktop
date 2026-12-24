@@ -722,17 +722,10 @@ class CelebrationView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, TITLE, f"No se pudo abrir la celebración:\n{e}")
             return
-        rec = CS.recovery(self.cfg, pid)
-        if rec is not None:
-            r = self._ask("Esta celebración tiene cambios que no se llegaron a guardar "
-                                     "(PhootFlow se cerró antes). ¿Recuperarlos?")
-            if r:
-                doc = rec
-            CS.discard_recovery(self.cfg, pid)
+        doc = CS.STORE.recover(self.cfg, pid, doc, lambda: self._ask(
+            "Esta celebración tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?"))
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
-            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfcelebration (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""

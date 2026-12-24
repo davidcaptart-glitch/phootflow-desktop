@@ -461,16 +461,10 @@ class EngravingView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, TITLE, f"No se pudo abrir el trabajo:\n{e}")
             return
-        rec = ES.recovery(self.cfg, pid)
-        if rec is not None:
-            r = QMessageBox.question(self, TITLE, "Este trabajo tiene cambios que no se llegaron a guardar "
-                                     "(PhootFlow se cerró antes). ¿Recuperarlos?")
-            if r == QMessageBox.Yes:
-                doc = rec
-            ES.discard_recovery(self.cfg, pid)
+        doc = ES.STORE.recover(self.cfg, pid, doc, lambda: QMessageBox.question(
+            self, TITLE, "Este trabajo tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
+            "¿Recuperarlos?") == QMessageBox.Yes)
         self._set_doc(doc)
-        if rec is not None and doc is rec:
-            self._changed("Recuperar cambios")
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfengrave de fuera: entra en la biblioteca (con otro id si ya hay uno igual)."""

@@ -21,6 +21,25 @@ import flow_store as FS
 AUTOSAVE = FS.AUTOSAVE
 
 
+def recover(store, cfg: str, pid: str, doc: dict, ask: Callable[[], bool]) -> dict:
+    """Al abrir `doc` (lo guardado): si hay una copia más nueva de un cierre inesperado, se pregunta con `ask` y se
+    devuelve lo que hay que abrir. Lo recuperado se guarda **aquí, al momento**, y lo de antes queda como versión: si
+    cada vista lo dejaba para luego y se cerraba sin tocar nada, se perdía. Si el disco falla, la copia sigue en su
+    sitio y se volverá a preguntar. `store`: un `ProjectStore` o un módulo con sus mismas funciones."""
+    rec = store.recovery(cfg, pid)
+    if rec is None:
+        return doc
+    if not ask():
+        store.discard_recovery(cfg, pid)
+        return doc
+    try:
+        store.snapshot(cfg, doc, "Antes de recuperar")
+        store.save(cfg, rec)
+    except OSError:
+        pass
+    return rec
+
+
 class ProjectStore:
     def __init__(self, root_name: str, ext: str, normalize: Callable[[dict], dict], new_id: Callable[[], str],
                  summary: Callable[[dict], dict] | None = None, keep_versions: int = 40,
@@ -98,6 +117,10 @@ class ProjectStore:
             os.remove(self.path_of(cfg, pid) + AUTOSAVE)
         except OSError:
             pass
+
+    def recover(self, cfg: str, pid: str, doc: dict, ask: Callable[[], bool]) -> dict:
+        """El documento que hay que abrir: ver `recover` del módulo."""
+        return recover(self, cfg, pid, doc, ask)
 
     def load(self, cfg: str, pid: str) -> dict:
         return self.read(self.path_of(cfg, pid))
