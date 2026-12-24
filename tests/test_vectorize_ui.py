@@ -259,6 +259,7 @@ class TestModules(_EngineCase):
 
         class Fake:                       # sin el visor 3D: solo lo que usa add_vectorized
             cur = staticmethod(lambda: {"id": "g1"})
+            _needs_garment = staticmethod(lambda: {"id": "g1"})
             defn = staticmethod(lambda g: {})
             _default_piece = staticmethod(lambda: "front")
             _add_files = staticmethod(lambda paths, piece, at, extra=None: added.append((paths, piece, extra)))
