@@ -97,7 +97,7 @@ SPACE_GRADIENT = {
     "live": ("#D81B2A", "#FF6E5E"),          # PhootFlow en directo (D-243): rojo de grabación
     "print3d": ("#4F8A06", "#C8EC4E"),       # Impresión 3D (D-359): verde lima
 }
-SPACE_ACCENT = {"print3d": "#B7EE6A"}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
+SPACE_ACCENT = {"print3d": "#B7EE6A", "jewelry": "#8FEFFF"}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
 SPACE_BASE = {
     "tattoo": "vector",
     "dtf": "graphics",
@@ -114,7 +114,7 @@ SPACE_BASE = {
     "sports": "events",
     "accessory": "graphics",
     "footwear": "graphics",
-    "jewelry": "graphics",
+    "jewelry": "forms",
     "interior-design": "graphics",
     "automotive": "studio",
     "live": "events",

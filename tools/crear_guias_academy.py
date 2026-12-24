@@ -1567,6 +1567,46 @@ hay ninguno, te dice dónde está el archivo.
 ## Lo que falta comprobar
 Estos archivos aún no se han impreso en ninguna máquina. Prueba primero con una pieza pequeña.
 """),
+    dict(id="joyeria-primer-anillo", title="Tu primer anillo: del dibujo al taller",
+         envs=["forms"], workspaces=["jewelry"], categories=["produccion"], level="inicial", minutes=10,
+         techniques=["anillo", "engaste", "fundición a la cera perdida"], programs=["Rhino", "MatrixGold"],
+         summary="Diseña un solitario eligiendo dibujos, entiende por qué hay tres medidas y arregla lo que tu taller no puede hacer.",
+         result="Un anillo revisado con los límites de tu taller, y la lista de lo que tienes que preguntarle.",
+         body_md="""## Antes de empezar
+Casi todas las joyas de oro se hacen así: se imprime el anillo en cera, se rodea de yeso, se quema la cera y se echa el
+metal en el hueco. Después se pule y se pone la piedra. No hace falta que sepas hacerlo, pero sí que lo sepa el dibujo.
+
+## 1. Elige con qué empiezas
+En Joyería, elige una tarjeta: solitarios, chatón o alianzas. Pon la talla si la sabes y pulsa **Empezar**. Si no la
+sabes, sigue: se cambia cuando quieras.
+
+## 2. Diseña
+A la derecha tienes la talla, el aro, el engaste, la piedra y el metal, todo con su dibujo. El anillo cambia mientras
+mueves cada mando. El peso tarda unos segundos más: lo calcula el motor de FORMS con la pieza de verdad.
+
+Ctrl+Z deshace. **Abrir en FORMS** hace una copia para retocarla a mano.
+
+## 3. Por qué hay tres medidas
+Pulsa **¿Por qué tres?**. La **Terminada** es la que lleva el cliente, y es la única que cambias. La **Fundida** lleva
+el metal que se irá al pulir. La de **Para imprimir** es la fundida, agrandada lo que encoge ese metal al enfriarse.
+
+Si mandas la terminada a fundir, el anillo sale delgado y de otra talla. Es el error más caro.
+
+## 4. Los números de tu taller
+Arriba a la derecha, **Taller** y luego **Mi taller…**. Ahí van los límites de quien va a fundir: cuánto encoge, lo
+mínimo que acepta en el aro o en la garra. Empieza vacío: PhootFlow no pone números por su cuenta.
+
+- **Copiar las** preguntas que faltan te prepara el texto para enviárselo.
+- **Copiar orientativos…** trae los que publican otras empresas, con su nombre. Quedan **Sin confirmar** hasta que tu
+  taller te diga que sí.
+
+## 5. Revisa
+En **Revisar**, el anillo se pinta: rojo es que así no sale, y naranja, que preguntes a tu taller. **Ir al sitio** te
+lleva a la parte y te enseña por qué importa. Puedes arreglarlo con un botón, o **Dejarlo y anotarlo**.
+
+## Lo que falta comprobar
+Todavía no se ha fundido ningún anillo hecho aquí. Empieza con uno de plata, y que lo mire quien lo vaya a fundir.
+"""),
 ]
 
 

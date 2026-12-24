@@ -24,7 +24,7 @@ GROUPS = ("Fotografía", "Diseño y producción")
 # color de cada espacio (los que no están, salen de su id)
 COLORS = {"tattoo": "#E0405A", "dtf": "#FF7A59", "brand": "#9B6BFF", "signage": "#2EC4D6", "engraving": "#C9A26B",
           "portrait": "#E8B04A", "product": "#4C8DF6", "real-estate": "#4CC38A", "celebration": "#F50D8A",
-          "nightlife": "#B04CFF", "sports": "#12A36B", "food": "#F5A524", "illustration": "#62B4FF"}
+          "nightlife": "#B04CFF", "sports": "#12A36B", "food": "#F5A524", "jewelry": "#8FEFFF", "illustration": "#62B4FF"}
 _SPARE = ("#E0405A", "#FF7A59", "#9B6BFF", "#2EC4D6", "#E8B04A", "#4C8DF6", "#4CC38A", "#F50D8A", "#B04CFF")
 
 QSS = """

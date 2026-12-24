@@ -143,6 +143,9 @@ class Guides(unittest.TestCase):
     def test_print3d_guide(self):
         self._check_guide("print3d-primera-bandeja", [os.path.join("print3d", f) for f in ("view.py", "pages.py", "cards_ui.py")])
 
+    def test_jewelry_guide(self):
+        self._check_guide("joyeria-primer-anillo", [os.path.join("jewelry", f) for f in ("view.py", "pages.py", "shop.py")])
+
     def test_tattoo_guide(self):
         self._check_guide("tattoo-del-dibujo-a-la-piel", [os.path.join("tattoo", f) for f in ("view.py", "try3d.py", "model_ui.py", "sheet_ui.py")])
         body = next(g for g in self.guides if g["id"] == "tattoo-del-dibujo-a-la-piel")["body_md"]
