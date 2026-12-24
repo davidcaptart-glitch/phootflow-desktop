@@ -50,7 +50,7 @@ class CutoutCanvas(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(420, 360)
+        self.setMinimumSize(300, 320)
         self.setMouseTracking(True)
         self.img: QImage | None = None
         self.orig: QImage | None = None
@@ -160,7 +160,8 @@ class CutoutPage(VK.Page):
         self.c_prod.activated.connect(lambda _: self._fill_photos())
         self.c_photo = QComboBox()
         self.c_photo.activated.connect(lambda _: self._load())
-        top.addWidget(self.c_prod, 1)
+        self.c_prod.hide()              # el producto se elige en la tira
+        top.addWidget(self.c_prod)
         top.addWidget(self.c_photo, 2)
         cw.add(top)
         self.canvas = CutoutCanvas()
@@ -243,7 +244,7 @@ class CutoutPage(VK.Page):
     # ------------------------------------------------------------------ selección
     def refresh(self) -> None:
         doc = self.view.doc
-        cur = self.c_prod.currentData()
+        cur = self.view.current_pid() or self.c_prod.currentData()
         self.c_prod.clear()
         for p in (doc["products"] if doc else []):
             self.c_prod.addItem(p["name"], p["id"])

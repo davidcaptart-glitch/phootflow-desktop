@@ -35,6 +35,7 @@ import product.workflows as W
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+from workspaces.strip_icons import LazyIcons
 
 APP = "PhootFlow"
 TITLE = "PRODUCT STUDIO"
@@ -113,6 +114,7 @@ class ProductView(QWidget):
         self.doc: dict | None = None
         self.hist: FH.History | None = None
         self._loading = False
+        self._steps: list[dict] = []
         self._wf_undo: dict = {}        # imagen → ajustes de Studio de antes del flujo (esta sesión)
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.profiles = PP.all_profiles(cfg_dir)
@@ -120,7 +122,7 @@ class ProductView(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        self.frame = VK.WorkspaceFrame("product")
+        self.frame = VK.WorkspaceFrame("product", layout="route")     # propuesta C (docs/estilo_comun.md §6)
         v.addWidget(self.frame)
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
@@ -135,6 +137,7 @@ class ProductView(QWidget):
         self.frame.add_page("shop", "Tienda", "export", self.shop)
         self.frame.add_page("categories", "Categorías", "sliders", self._categories_page())
         self.frame.add_planned()
+        self._sides()
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -179,6 +182,115 @@ class ProductView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+
+    def _sides(self) -> None:
+        """La tira de productos (manda en todas las páginas) y las propiedades con el siguiente paso."""
+        fr = self.frame
+        self.strip = fr.strip("Productos", add=self.new_product, add_tip="Añadir un producto",
+                              empty="Aún no hay productos. Añade el primero con ＋.")
+        self.strip_icons = LazyIcons(self.strip, self._strip_pixmap, I.icon("image", 48))
+        self.strip.picked.connect(self.pick_product)
+        self.strip.opened.connect(lambda _id: self.show_section("products"))
+        self.strip.menuAsked.connect(self._strip_menu)
+        self.props = fr.props()
+        for key, title in (("sku", "SKU"), ("role", "Papel de la foto"), ("cut", "Recorte")):
+            self.props.fact(key, title)
+        self.props.table("Proyecto", [("brand", "Marca"), ("products", "Productos"), ("photos", "Fotos"),
+                                      ("category", "Categoría")])
+        fr.sides_for("categories", strip=False)
+
+    def _strip_pixmap(self, aid: str) -> QPixmap | None:
+        rec = self.doc["assets"].get(aid) if self.doc else None
+        t = PT.thumbnail(self.cfg, rec) if rec else None
+        return QPixmap(t) if t else None
+
+    def _strip_menu(self, pid: str, pos) -> None:
+        self.strip.set_current(pid)
+        self.pick_product(pid)
+        m = QMenu(self)
+        m.addAction(I.icon("image", 16), "Ver su ficha", lambda: self.show_section("products"))
+        m.addAction(I.icon("crop", 16), "Recortar el fondo", lambda: self.cutout_for(pid))
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Quitar del proyecto…", self.remove_product)
+        m.exec(pos)
+
+    def current_pid(self) -> str:
+        """El producto elegido: el mismo en la ficha, Recorte, Escena y Tienda."""
+        it = self.pr_list.currentItem()
+        return it.data(Qt.UserRole) if it else ""
+
+    def pick_product(self, pid: str) -> None:
+        row = next((i for i in range(self.pr_list.count()) if self.pr_list.item(i).data(Qt.UserRole) == pid), -1)
+        if row < 0 or row == self.pr_list.currentRow():
+            return
+        self.pr_list.setCurrentRow(row)                 # rellena la ficha
+        page = {"cutout": self.cutout, "scene": self.scene, "shop": self.shop}.get(self.frame.current())
+        if page is not None:
+            page.refresh()
+
+    def _refresh_strip(self) -> None:
+        items = []
+        for p in (self.doc["products"] if self.doc else []):
+            im = next((x for x in p["images"] if x["role"] == "principal"), p["images"][0] if p["images"] else None)
+            n = len(p["images"])
+            items.append((p["id"], p["name"], "Sin fotos" if not n else "1 foto" if n == 1 else f"{n} fotos",
+                          im["asset"] if im else "", not n))
+        self.strip_icons.fill(items, self.current_pid())
+
+    def _next_steps(self) -> dict:
+        """Paso → (texto, lo que hace, página donde se hace)."""
+        go = self.show_section
+        return {"products": ("Añadir un producto", self.new_product, ""),
+                "photos": ("Añadir las fotos", self._next_photos, ""),
+                "edit": ("Revelar en Studio", self._next_edit, ""),
+                "cutout": ("Recortar el fondo", lambda: go("cutout"), "cutout"),
+                "scene": ("Poner en escena", lambda: go("scene"), "scene"),
+                "shop": ("Preparar la tienda", lambda: go("shop"), "shop")}
+
+    def _next_photos(self) -> None:
+        """Al primer producto que no tiene fotos, a importarlas."""
+        p = next((x for x in self.doc["products"] if not any(not im["process"] for im in x["images"])), None)
+        if p:
+            self.pick_product(p["id"])
+        self.show_section("products")
+        self._refresh_strip()
+        self.import_photos()
+
+    def _next_edit(self) -> None:
+        if self._cur_image() is None:
+            p = next((x for x in self.doc["products"] if x["images"]), None)
+            if p:
+                self.pick_product(p["id"])
+        self.show_section("products")
+        self.open_image("studio")
+
+    def _refresh_props(self) -> None:
+        """Lo del producto y la foto elegidos, el resumen del proyecto y el siguiente paso."""
+        d, pr = self.doc, self.props
+        p, im = self._cur_product(), self._cur_image()
+        pr.set_fact("sku", (p["sku"] or "Sin referencia") if p else "", warn=bool(p and not p["sku"]))
+        pr.set_fact("role", " · ".join(x for x in (PM.ROLES[im["role"]], im["angle"]) if x) if im else "")
+        cuts = [x for x in p["images"] if x["process"] == "cutout"] if p else []
+        pr.set_fact("cut", "" if not p or not p["images"] else "Hecho" if len(cuts) == 1 else
+                    f"{len(cuts)} hechos" if cuts else "Sin recortar", warn=not cuts)
+        s = PM.summary(d) if d else None
+        prof = self.profiles.get(d["category"]) if d else None
+        nc = sum(1 for x in d["products"] for i in x["images"] if i["process"] == "cutout") if d else 0
+        pr.set_row("brand", d["brand"] if d else "")
+        pr.set_row("products", "" if not d else f"{s['products']}" + (f" · {s['variants']} variantes" if s["variants"]
+                                                                     else ""))
+        pr.set_row("photos", "" if not d else f"{s['images']}" + (("" if not nc else " · 1 recorte" if nc == 1 else f" · {nc} recortes")))
+        pr.set_row("category", prof["name"] if prof else "")
+        steps = {x["key"]: x["state"] for x in self._steps}
+        for page, keys in (("products", ("products", "photos")), ("cutout", ("cutout",)), ("scene", ("scene",)),
+                           ("shop", ("shop",))):
+            self.frame.set_done(page, all(steps.get(k) == "done" for k in keys))
+        todo, cur = self._next_steps(), self.frame.current()
+        keys = [k for k in steps if k in todo]
+        last = max((i for i, k in enumerate(keys) if steps[k] == "done"), default=-1)
+        # lo que sigue a lo último hecho; lo saltado antes (revelar, por ejemplo) solo si ya no queda nada delante
+        nxt = next((todo[k] for k in keys[last + 1:] + keys[:last + 1] if steps[k] != "done" and todo[k][2] != cur), None)
+        pr.set_next(*(nxt[:2] if nxt else ("", None)))
 
     def _dashboard_page(self) -> QWidget:
         page = VK.Page("Product Studio", "El proyecto abierto: en qué paso está, de qué marca es y dónde viven sus "
@@ -245,28 +357,23 @@ class ProductView(QWidget):
     def _products_page(self) -> QWidget:
         page = VK.Page("Productos", "Cada producto con su SKU, atributos y variantes, y sus fotos. Las fotos se copian a "
                                     "«Originales» de la carpeta del proyecto y se revelan o retocan en Studio y Edits.")
-        self.b_new_prod = page.primary("  Nuevo producto", "plus")
+        self.b_new_prod = page.ghost("Nuevo producto", "plus")
         self.b_new_prod.clicked.connect(self.new_product)
-        lw, fw, iw = page.row("Productos", "Ficha", "Fotos", stretches=(2, 3, 4))
+        fw, iw = page.row("Ficha", "Fotos", stretches=(3, 4))
 
-        # --- lista de productos
-        self.pr_list = QListWidget()
-        self.pr_list.setObjectName("list")
+        # --- el producto elegido (se ve y se elige en la tira)
+        self.pr_list = QListWidget(page)
+        self.pr_list.hide()
         self.pr_list.currentItemChanged.connect(lambda *_: self._load_product())
-        self.pr_list.setMinimumHeight(360)
-        lw.add(self.pr_list, 1)
-        r = QHBoxLayout()
-        self.b_del_prod = _btn("", "ghost", "trash", "Quitar el producto del proyecto (sus fotos no se borran)")
+        self.b_del_prod = _btn("Quitar el producto", "ghost", "trash", "Quitarlo del proyecto (sus fotos no se borran)")
         self.b_del_prod.clicked.connect(self.remove_product)
-        r.addWidget(self.b_del_prod)
-        r.addStretch(1)
-        lw.add(r)
 
         # --- ficha del producto
         self.pr_empty = VK.note("Registra un producto para empezar: nombre, SKU, categoría y sus fotos.", "empty")
         fw.add(self.pr_empty)
         self.pr_form = QWidget()
         f = QFormLayout(self.pr_form)
+        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
         f.setContentsMargins(0, 0, 0, 0)
         self.pr_name = QLineEdit()
         self.pr_name.editingFinished.connect(lambda: self._set_product(name=self.pr_name.text().strip()))
@@ -330,6 +437,10 @@ class ProductView(QWidget):
         self.pr_profile = _label("", "muted")
         f.addRow("", self.pr_profile)
         fw.add(self.pr_form)
+        dr = QHBoxLayout()
+        dr.addWidget(self.b_del_prod)
+        dr.addStretch(1)
+        fw.add(dr)
         fw.lay.addStretch(1)
 
         # --- fotos
@@ -406,7 +517,7 @@ class ProductView(QWidget):
         lrow.addWidget(self.b_relink)
         lrow.addStretch(1)
         iv.addLayout(lrow)
-        brow = QHBoxLayout()
+        brow = UI.FlowLayout()              # con la tira y las propiedades, los que no caben siguen debajo
         self.b_studio = _btn("Revelar en Studio", "ghost", "studio", "Exposición, color, nitidez, ruido, "
                                                                      "perspectiva y lente (doble clic)")
         self.b_studio.clicked.connect(lambda: self.open_image("studio"))
@@ -423,7 +534,6 @@ class ProductView(QWidget):
                                                                          "(página Escena)")
         self.b_scene.clicked.connect(self.open_scene)
         brow.addWidget(self.b_scene)
-        brow.addStretch(1)
         brow.addWidget(self.b_rm_img)
         iv.addLayout(brow)
         return page
@@ -455,6 +565,11 @@ class ProductView(QWidget):
             self.scene.refresh()
         elif key == "shop":
             self.shop.refresh()
+            self.props.set_quiet(True)      # la página ya tiene su acción principal
+        if key not in ("panel", ""):
+            self._steps = PM.pipeline(self.doc) if self.doc else []
+            self._refresh_strip()
+            self._refresh_props()
         if key == "panel":
             self._fill_projects()
             self._refresh_dashboard()       # lo guardado en Recorte, Escena o Tienda
@@ -700,6 +815,7 @@ class ProductView(QWidget):
         it = self.pr_list.currentItem()
         if it and ("name" in fields or "sku" in fields):
             it.setText(self._product_text(p))
+            self._refresh_strip()
         if "category" in fields:
             self._load_product()
         self._refresh_dashboard()
@@ -850,6 +966,7 @@ class ProductView(QWidget):
         """A «Recorte» con ese producto y su primera foto (desde «Tienda», cuando le falta el recorte)."""
         p = PM.product(self.doc, pid)
         photos = [im for im in (p["images"] if p else []) if not im["process"]]
+        self.pick_product(pid)
         self.frame.go("cutout")
         if photos:
             im = next((x for x in photos if x["role"] == "principal"), photos[0])
@@ -969,6 +1086,9 @@ class ProductView(QWidget):
 
     def _refresh_dashboard(self) -> None:
         has = self.doc is not None
+        self._steps = PM.pipeline(self.doc) if has else []
+        self._refresh_strip()
+        self._refresh_props()
         self.p_form.setVisible(has)
         self.p_empty.setVisible(not has)
         VK.clear_layout(self.steps_row)
@@ -978,7 +1098,7 @@ class ProductView(QWidget):
             return
         self._loading = True
         self.p_title.setText(self.doc["name"])
-        for i, step in enumerate(PM.pipeline(self.doc)):
+        for i, step in enumerate(self._steps):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))
             b = QPushButton(("✓ " if step["state"] == "done" else "") + step["label"])
@@ -1039,6 +1159,7 @@ class ProductView(QWidget):
         if self.pr_list.currentItem() is None and self.pr_list.count():
             self.pr_list.setCurrentRow(0)
         self.pr_list.blockSignals(False)
+        self._refresh_strip()
         self.b_new_prod.setEnabled(self.doc is not None)
         self._load_product()
 
@@ -1046,7 +1167,7 @@ class ProductView(QWidget):
         p = self._cur_product()
         self.pr_form.setVisible(p is not None)
         self.pr_empty.setVisible(p is None)
-        self.b_del_prod.setEnabled(p is not None)
+        self.b_del_prod.setVisible(p is not None)
         self.b_import.setEnabled(p is not None)
         if p is None:
             self._refresh_images()
@@ -1114,6 +1235,7 @@ class ProductView(QWidget):
             self.im_link.setText("")
             self.b_accept.hide()
             self.b_relink.hide()
+            self._refresh_props()
             return
         self._loading = True
         p = self._cur_product()
@@ -1130,7 +1252,8 @@ class ProductView(QWidget):
         st = PM.edit_state(path)
         self.im_state.setText(" · ".join(x for x, on in (("Revelado en Studio", st["studio"]),
                                                           ("Capas en Edits", st["edits"])) if on) or "Sin editar")
-        self.im_file.setText(path)
+        self.im_file.setText(path.replace(os.sep, os.sep + "\u200b"))    # sin espacios, que pueda partirse en líneas
+        self.im_file.setToolTip(path)
         self.im_flow.setCurrentIndex(max(0, self.im_flow.findData(im["workflow"] or self._default_workflow(p))))
         self.b_flow_undo.setEnabled(im["id"] in self._wf_undo)
         for w in (self.im_flow, self.b_flow, self.b_cut):
@@ -1142,3 +1265,4 @@ class ProductView(QWidget):
         self.b_accept.setVisible(link == "modified")
         self.b_relink.setVisible(link != "ok")
         self._loading = False
+        self._refresh_props()

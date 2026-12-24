@@ -1,0 +1,79 @@
+"""Miniaturas de la tira de un espacio (`view_layout.ItemStrip`) sin frenar la ventana.
+
+`fill` pone los elementos al momento con las miniaturas que ya se tienen; las demás se cargan de una en una, solo las que
+están a la vista y en ratos cortos, también al desplazarse. Con miles de elementos la tira sale igual de rápido.
+"""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QIcon, QPixmap
+
+SLICE = 0.012           # segundos seguidos cargando antes de devolver el turno a la ventana
+KEEP = 400              # miniaturas en memoria
+
+
+class LazyIcons(QObject):
+    """`load(ruta) -> QPixmap | None`; cada elemento trae la ruta (o clave) de su foto, «» si no tiene."""
+
+    def __init__(self, strip, load, placeholder: QIcon | None = None):
+        super().__init__(strip)
+        self.strip, self.load, self.placeholder = strip, load, placeholder
+        self.cache: dict[str, QPixmap | None] = {}
+        self.keys: list[str] = []
+        self.timer = QTimer(self, interval=0, timeout=self.step)
+        self.items = None
+        strip.list.verticalScrollBar().valueChanged.connect(lambda _v: self.timer.start())
+        strip.list.viewport().installEventFilter(self)
+
+    def fill(self, items, current: str = "") -> None:
+        """`items` = [(id, nombre, detalle, clave de la foto[, aviso])]. Si no ha cambiado nada, solo marca el elegido."""
+        items = [tuple(x) for x in items]
+        if items == self.items and self.strip.list.count() == len(items):
+            if self.strip.current() != current:
+                self.strip.set_current(current)
+            return
+        self.items = items
+        self.keys = [x[3] for x in items]
+        self.strip.set_items([(i, n, s, self.cache.get(k) or self.placeholder, *r) for i, n, s, k, *r in items], current)
+        self.timer.start()
+
+    def _pending(self):
+        lst = self.strip.list
+        if not lst.isVisible():
+            return
+        area = lst.viewport().rect()
+        first = lst.indexAt(area.topLeft())
+        row = max(0, first.row())
+        while row < min(lst.count(), len(self.keys)):
+            r = lst.visualItemRect(lst.item(row))
+            if r.top() > area.bottom():
+                return
+            if self.keys[row] and self.keys[row] not in self.cache:
+                yield row
+            row += 1
+
+    def step(self) -> None:
+        t = time.perf_counter()
+        for row in self._pending():
+            k = self.keys[row]
+            if len(self.cache) >= KEEP:
+                self.cache.pop(next(iter(self.cache)))
+            try:
+                pm = self.load(k)
+            except Exception:  # noqa: BLE001 - una miniatura que no se puede hacer no para la tira
+                pm = None
+            self.cache[k] = pm if pm is not None and not pm.isNull() else None
+            if self.cache[k] is not None:
+                for i, key in enumerate(self.keys):
+                    if key == k and i < self.strip.list.count():
+                        self.strip.list.item(i).setData(Qt.DecorationRole, QIcon(self.cache[k]))
+            if time.perf_counter() - t > SLICE:
+                return                          # sigue en la próxima vuelta
+        self.timer.stop()
+
+    def eventFilter(self, _o, e):
+        if e.type() in (QEvent.Show, QEvent.Resize):
+            self.timer.start()
+        return False

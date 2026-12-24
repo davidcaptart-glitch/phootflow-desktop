@@ -152,8 +152,11 @@ class ShopPage(QStackedWidget):
         top = QHBoxLayout()
         self.c_prod = QComboBox()
         self.c_prod.activated.connect(lambda _i: self._fill_setup())
-        top.addWidget(self.c_prod, 1)
-        top.addStretch(2)
+        self.c_prod.hide()                          # el producto se elige en la tira
+        self.which = QLabel()
+        self.which.setObjectName("blockTitle")
+        top.addWidget(self.c_prod)
+        top.addWidget(self.which, 1)
         pg.add(top)
         pg.add(VK.note("DÓNDE LAS VAS A PONER", "faint"))
         self.stores_grid = QGridLayout()
@@ -204,6 +207,7 @@ class ShopPage(QStackedWidget):
             return
         for p in doc["products"]:
             self.c_prod.addItem(f"{p['name']} · {p.get('sku') or 'sin referencia'}", p["id"])
+        self.c_prod.setCurrentIndex(max(0, self.c_prod.findData(getattr(self.view, "current_pid", str)())))
         self._fill_stores()
         self._fill_setup()
         self.setCurrentIndex(0)
@@ -233,6 +237,7 @@ class ShopPage(QStackedWidget):
             self.stores_grid.addWidget(card, i // 4, i % 4)
 
     def _fill_setup(self) -> None:
+        self.which.setText(self.c_prod.currentText())
         self._sync()
         self._pictures()
 

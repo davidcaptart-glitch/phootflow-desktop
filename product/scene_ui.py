@@ -43,7 +43,7 @@ def _qimage(rgb: np.ndarray) -> QImage:
 class _Preview(QWidget):
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(420, 360)
+        self.setMinimumSize(300, 320)
         self.img: QImage | None = None
 
     def paintEvent(self, _e) -> None:
@@ -82,7 +82,8 @@ class ScenePage(VK.Page):
         self.c_prod.activated.connect(lambda _: self._fill_cutouts())
         self.c_cut = QComboBox()
         self.c_cut.activated.connect(lambda _: self._load())
-        top.addWidget(self.c_prod, 1)
+        self.c_prod.hide()              # el producto se elige en la tira
+        top.addWidget(self.c_prod)
         top.addWidget(self.c_cut, 2)
         cw.add(top)
         self.preview = _Preview()
@@ -136,7 +137,7 @@ class ScenePage(VK.Page):
     # ------------------------------------------------------------------ selección
     def refresh(self) -> None:
         doc = self.view.doc
-        cur = self.c_prod.currentData()
+        cur = self.view.current_pid() or self.c_prod.currentData()
         self.c_prod.clear()
         for p in (doc["products"] if doc else []):
             self.c_prod.addItem(p["name"], p["id"])

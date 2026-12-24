@@ -14,6 +14,7 @@ import tests._qt_env  # noqa: E402,F401
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QToolButton  # noqa: E402
 
 
@@ -241,6 +242,45 @@ class ProductTest(Base):
             v.frame.go("panel")
             button(v, text).click()
             self.assertEqual(v.frame.current(), key)
+
+    def test_strip_and_next_step(self):
+        """Distribución aprobada: la tira manda en todas las páginas y el siguiente paso sale de lo que falta."""
+        import product.model as PM
+        v = self.view()
+        doc = PM.new_project("Zapatos")
+        a, b = PM.add_product(doc, "Bota Alta"), PM.add_product(doc, "Zapato")
+        v._set_doc(doc)
+        self.assertEqual(v.strip.list.count(), 2)
+        self.assertEqual(v.strip.current(), a["id"])
+        self.assertTrue(v.props.b_next.text().startswith("Añadir las fotos"))
+        v.frame.go("shop")
+        v.strip.list.setCurrentRow(1)                               # elegir en la tira
+        v.pick_product(b["id"])
+        self.assertEqual(v.shop.c_prod.currentData(), b["id"])
+        v.frame.go("cutout")
+        self.assertEqual(v.cutout.c_prod.currentData(), b["id"])
+        self.assertEqual(v.pr_name.text(), "Zapato")
+        v._set_product(name="Mocasín")
+        self.assertEqual(v.strip.list.count(), 2)
+        self.assertIn("Mocasín", v.strip.list.item(1).data(Qt.DisplayRole) or v.strip_icons.items[1][1])
+
+    def test_strip_with_2000(self):
+        """La tira sale al momento con 2.000 elementos: las miniaturas se cargan solo a la vista."""
+        import time
+        from PySide6.QtGui import QPixmap
+        from workspaces.strip_icons import LazyIcons
+        from workspaces.view_layout import ItemStrip
+        st = self.keep(ItemStrip("Fotos", "#4a8cf0"))
+        st.resize(196, 600)
+        st.show()
+        asked = []
+        ic = LazyIcons(st, lambda k: asked.append(k) or QPixmap(80, 60))
+        t = time.perf_counter()
+        ic.fill([(str(i), f"Foto {i}", "", f"f{i}") for i in range(2000)], "0")
+        self.assertLess(time.perf_counter() - t, 1.5)
+        QTest.qWait(300)
+        self.assertTrue(asked)
+        self.assertLess(len(asked), 40)
 
     def test_shop_needs_a_folder(self):
         """Un proyecto sin carpeta guardaba las fotos de tienda en la carpeta desde la que se abrió el programa."""
