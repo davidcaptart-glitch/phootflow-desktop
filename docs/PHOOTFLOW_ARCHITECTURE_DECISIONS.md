@@ -368,6 +368,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-359 | Lámina de Impresión 3D (seis pantallas) **aprobada**, con verde lima y su logo. Faltan por dibujar «Mi impresora y mis materiales» y «Resultado capa a capa». | Aprobada por David (24/12/2026) |
 | D-360 | Lámina de Comida (seis pantallas) **aprobada**. Va con PF-PHO y con Completo (PF-ALL). Nunca se añade comida; lo que acierta solo se comprobará con fotos reales. | Aprobada por David (24/12/2026) |
 | D-361 | IA propia: se preparan ya los **ejemplos y el examen**, inventados por nosotros y sin datos de clientes; no se entrena ni se gasta. Kaggle no vale para el producto: sus condiciones (22/06/2025) solo permiten uso personal no comercial. Entrenar y su presupuesto, decisión aparte. | Aprobada por David (24/12/2026) |
+| D-362 | Modelo de IA **para el PC de David**, partiendo de Qwen y entrenado en Kaggle, sin uso comercial («De momento nada comercial. Ya veremos en un futuro»). Matiza D-361. Un modelo hecho en Kaggle no se incluye en PhootFlow; si va bien, se repite el entrenamiento en un equipo alquilado, con los mismos ejemplos. Sin fotos ni datos de clientes. La cuenta de Kaggle la crea David. | Pedida por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
