@@ -217,6 +217,17 @@ class LoopTests(Base):
         self.assertTrue(last and last[0].is_error)               # «aún no hay diseño»: no se da por terminado
         self.assertNotEqual(r.e.state, ER.AWAITING)
 
+    def test_finish_refused_again_and_again_stops(self):
+        """Un modelo que insiste en terminar con errores se para con su motivo (antes se repetía hasta tumbar el
+        programa por recursión: lo encontró el generador de ejemplos, D-362)."""
+        prov = PV.FakeProvider(fn=lambda req: PV.Turn(stop=PV.TOOLS, calls=[call("finish", summary="hecho")]))
+        e = ER.new_errand("Un post", [], "graphics", "fake", "fake-1")
+        r = EN.make_runner(self.cfg, e, prov)
+        r.run_here()
+        self.assertEqual(r.e.state, ER.STOPPED)
+        self.assertIn("sin errores", r.e.reason)
+        self.assertLessEqual(len(prov.requests), ER.FINISH_TRIES + 2)
+
     def test_photos_never_leave(self):
         r, prov, _ev = self.runner([])
         r.host.load_design(__import__("graphics_engine").new_design(1080, 1080))

@@ -43,6 +43,7 @@ CONFIRM_SEND, WORKING, ASKING, CHOOSING, AWAITING, PAUSED, KEPT, UNDONE, CANCELL
     "cancelled", "stopped")
 OPEN = (CONFIRM_SEND, WORKING, ASKING, CHOOSING, AWAITING, PAUSED, STOPPED)
 MAX_STEPS = 60                 # llamadas a herramientas por encargo
+FINISH_TRIES = 4               # «termina» rechazado por errores: después, se para (antes se repetía sin fin)
 MAX_TURNS = 40                 # peticiones al proveedor por tanda
 MAX_OUTPUT = 8000
 SHRINK_AT = 0.85               # al 85 % del salto de precio se quitan las miniaturas viejas de la conversación
@@ -873,6 +874,9 @@ class Runner:
             e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": False, "text": why,
                                                                            "data": check, "note": DATA_NOTE},
                                                                           ensure_ascii=False), True)]))
+            self._refused = getattr(self, "_refused", 0) + 1
+            if self._refused > FINISH_TRIES:         # si no, cada «termina» rechazado volvía a empezar sin fin
+                return self._stop(STOPPED, "No consigo dejar el diseño sin errores: " + why[:300], "other")
             return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
         e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": True}))]))
         e.summary = str(args.get("summary", ""))[:1200]
