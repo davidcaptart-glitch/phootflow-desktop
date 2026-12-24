@@ -26,6 +26,7 @@ import dtf.prep as DP
 import dtf.profile as DPF
 import dtf.sheet as DSH
 import theme
+import ui as UI
 import workspaces.view_kit as VK
 
 THUMB = 512
@@ -156,7 +157,8 @@ class SheetPage(VK.Page):
             row.addWidget(b)
         row.addStretch(1)
         top.add(row)
-        form = QHBoxLayout()
+        holder = QWidget()
+        form = UI.FlowLayout(holder)
         self.w_mm = self._spin(20, 3000, 10, "Ancho del film (el del rollo)")
         self.fixed = QCheckBox("Largo fijo")
         self.fixed.setToolTip("Sin marcar, la plancha crece con lo colocado (rollo)")
@@ -167,12 +169,17 @@ class SheetPage(VK.Page):
         self.rot = QCheckBox("Girar 90° si cabe mejor")
         for text, w in (("Ancho", self.w_mm), ("", self.fixed), ("Largo", self.l_mm), ("Máximo", self.max_mm),
                         ("Margen", self.m_mm), ("Separación", self.g_mm), ("", self.rot)):
+            pair = QWidget()                             # el nombre va siempre con su casilla, también al bajar de línea
+            pl = QHBoxLayout(pair)
+            pl.setContentsMargins(0, 0, 0, 0)
             if text:
-                form.addWidget(QLabel(text))
-            form.addWidget(w)
-        form.addStretch(1)
-        top.add(form)
-        top.add(VK.note("Ancho, márgenes y separación son un punto de partida: dependen de la impresora, el film y "
+                pl.addWidget(QLabel(text))
+            pl.addWidget(w)
+            pair.setFixedHeight(self.w_mm.sizeHint().height())
+            form.addWidget(pair)
+        self.form = holder
+        top.add(holder)
+        self.form_note = top.add(VK.note("Ancho, márgenes y separación son un punto de partida: dependen de la impresora, el film y "
                         "el corte.", "faint"))
         self.w_mm.valueChanged.connect(lambda v: self._set(width_mm=v))
         self.l_mm.valueChanged.connect(lambda v: self._set(length_mm=v if self.fixed.isChecked() else None))
@@ -184,7 +191,7 @@ class SheetPage(VK.Page):
 
         body = self.card(stretch=1)
         split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(600)
+        split.setMinimumHeight(440)
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
@@ -320,6 +327,8 @@ class SheetPage(VK.Page):
                   self.rot, self.b_fit, self.c_snap):
             w.setEnabled(has)
         self.l_mm.setEnabled(has and self.fixed.isChecked())
+        self.form.setVisible(has)                        # sin plancha, sus medidas no dirían nada
+        self.form_note.setVisible(has)
         self._selection()
         self._later()
 

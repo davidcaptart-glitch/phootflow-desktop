@@ -273,6 +273,32 @@ class ViewCase(Tmp):
 
 
 class TestView(ViewCase):
+    def test_guardar_png_con_el_boton_y_planchas_en_una_ventana_estrecha(self):
+        """Repaso como usuario nuevo: el botón daba «False» como ruta y fallaba; en 1366 px la acción principal de Planchas se
+        salía, y sin plancha se veían medidas que no eran de nadie."""
+        from PySide6.QtWidgets import QApplication, QFileDialog
+        v = self.v
+        v.new_job()
+        v.add_paths([self.png(dpi=300)])
+        v.resize(1240, 640)
+        v.show()
+        v.frame.go("prep")
+        out, old = os.path.join(self.dir, "listo.png"), QFileDialog.getSaveFileName
+        QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (out, ""))
+        try:
+            v.prep.b_png.click()
+        finally:
+            QFileDialog.getSaveFileName = old
+        self.assertTrue(os.path.isfile(out))
+        v.frame.go("gang_sheet")
+        QApplication.processEvents()
+        self.assertFalse(v.sheets.form.isVisible())
+        v.sheets.new_sheet()
+        QApplication.processEvents()
+        self.assertTrue(v.sheets.form.isVisible())
+        self.assertEqual(v.frame.pages.currentWidget().horizontalScrollBar().maximum(), 0)
+        v.hide()
+
     def test_flujo_basico(self):
         v = self.v
         self.assertFalse(v.frame.is_locked("cut"))

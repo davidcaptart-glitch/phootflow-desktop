@@ -84,7 +84,7 @@ class CutPage(VK.Page):
         top.addWidget(self.b_fit)
         card.add(top)
         split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(600)
+        split.setMinimumHeight(440)
         self.scene = QGraphicsScene()
         self.canvas = SheetView(self.scene)
         self.canvas.setDragMode(SheetView.ScrollHandDrag)

@@ -156,7 +156,7 @@ class PrepPage(VK.Page):
         card = self.card(stretch=1)
         card.add(top)
         split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(620)
+        split.setMinimumHeight(440)
         self.preview = Preview()
         split.addWidget(self.preview)
         side = QWidget()
@@ -204,7 +204,7 @@ class PrepPage(VK.Page):
         self.b_fit.clicked.connect(self.fit_size)
         self.b_png = QPushButton("Guardar PNG preparado…")
         self.b_png.setToolTip("A resolución completa, en un archivo nuevo, con los ppp de su tamaño de impresión")
-        self.b_png.clicked.connect(self.export_png)
+        self.b_png.clicked.connect(lambda: self.export_png())
         for b in (self.b_fit, self.b_png):
             b.setObjectName("ghost")
             fit.addWidget(b)
