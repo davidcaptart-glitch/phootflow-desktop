@@ -345,6 +345,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-336 | D-322, **adelante**: maniquí adulto liso, sin generar ni mirar imágenes del cuerpo sin ropa durante el desarrollo; se comprueba con medidas y lo revisa David. | Aprobado por David (23/12/2026) |
 | D-337 | FORMS: **autorizada** la prueba real de descargar e instalar el motor desde el programa (≈ 59 MB). | Aprobado por David (23/12/2026) |
 | D-338 | CELEBRATION: aprobada la lámina de la entrega final (`CelebrationEntrega`): carpetas y tamaños antes de preparar, parar y retomar, y compartir. | Aprobado por David (24/12/2026) |
+| D-339 | REAL ESTATE: aprobada la lámina `RealEstateEntrega` (planos a escala, estancias, ficha, folleto, entrega y revisión). Si falta la etiqueta energética se avisa, pero no impide entregar. | Aprobado por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
