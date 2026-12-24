@@ -28,6 +28,7 @@ import flow_store as FS
 from render3d import scene as SC
 from render3d import shots as SH
 from workspaces.project_store import ProjectStore
+from textos import claro
 
 EXT = ".pfscene"
 FORMAT, VERSION = "phootflow-scene", 1
@@ -334,7 +335,7 @@ class SceneStore(ProjectStore):
                     os.replace(path, f"{path}.{time.strftime('%Y%m%d-%H%M%S')}.dañado")
                 FS._write_json(path, doc, compact=False)
                 return doc, "La escena estaba dañada: se ha recuperado su última versión."
-            raise ValueError(f"La escena no se puede leer ({e})") from None
+            raise ValueError(f"La escena no se puede leer ({claro(e)})") from None
 
 
 STORE = SceneStore()

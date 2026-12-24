@@ -14,6 +14,7 @@ import os
 import struct
 
 import numpy as np
+from textos import claro
 
 MAGIC = 0x46546C67               # «glTF»
 CHUNK_JSON = 0x4E4F534A
@@ -153,7 +154,7 @@ def read(data: bytes, strict: bool = True) -> tuple[dict, bytes]:
             try:
                 gl = json.loads(chunk.decode("utf-8"))
             except (ValueError, RecursionError) as e:
-                raise GlbError(f"JSON dañado: {e}") from None
+                raise GlbError(f"JSON dañado: {claro(e)}") from None
         elif kind == CHUNK_BIN and not binary:
             binary = chunk
         elif strict:

@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 
 from render3d import glb as GLB
+from textos import claro
 
 MAX_BYTES = GLB.MAX_BYTES
 LoadError = GLB.GlbError
@@ -80,7 +81,7 @@ def _nodes_of(gl: dict, binchunk: bytes) -> dict:
                     idx = (_accessor(gl, binchunk, pr["indices"]).reshape(-1) if "indices" in pr
                            else np.arange(len(p)))
                 except (LoadError, KeyError, IndexError) as ex:
-                    skipped.append(f"{name}: {ex}")
+                    skipped.append(f"{name}: {claro(ex)}")
                     continue
                 if len(idx) % 3 or (len(idx) and (idx.min() < 0 or idx.max() >= len(p))):
                     skipped.append(f"{name}: índices no válidos")

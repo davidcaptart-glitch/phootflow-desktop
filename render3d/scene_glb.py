@@ -14,6 +14,7 @@ import numpy as np
 from render3d import glb as GLB
 from render3d import scene as SC
 from render3d import uv as UV
+from textos import claro
 
 MM = 0.001
 IMAGES = ("image/png", "image/jpeg", "image/webp")
@@ -285,7 +286,7 @@ def _parse(gl: dict, binary: bytes) -> tuple[dict, list[str]]:
                 prims.append(SC.prim(pos * 1000.0, tri, get("NORMAL"), get("TEXCOORD_0"),
                                      mats[mi] if mi is not None else None))
             except ValueError as e:
-                skipped.append(f"{name}: {e}")
+                skipped.append(f"{name}: {claro(e)}")
             if "COLOR_0" in att:
                 skipped.append(f"{name}: colores por vértice")
         if prims:

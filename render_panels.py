@@ -27,6 +27,7 @@ from render3d import shots as SH
 from render3d import still as ST
 from render3d.studio_viewer import StudioViewer
 from ui import FlowLayout, chip
+from textos import coma
 
 tr = SL.tr
 ACCENT = BI.ACCENT["render"]
@@ -581,7 +582,7 @@ class Ui(QObject):
         env = v.doc["env"]
         row(None, tr("Entorno"), tr("Foto de 360°") if env["kind"] == "photo" else glsl.ENVIRONMENTS.get(env["kind"], {}).get("name", ""), "env", ("env", ""))
         for s in v.doc["shots"]:
-            row(None, s["name"], f"{s['focal']:.0f} mm" + (f" · f/{s['fstop']:g}" if s["fstop"] else ""), "camera", ("shot", s["id"]))
+            row(None, s["name"], f"{s['focal']:.0f} mm" + (f" · f/{coma(s['fstop']):g}" if s["fstop"] else ""), "camera", ("shot", s["id"]))
         t.setCurrentItem(cur)
         if cur:
             t.scrollToItem(cur)
@@ -1152,7 +1153,7 @@ class Ui(QObject):
         self.c_region_off = button("Renderizar todo", lambda: v.set_region(None))
         g.addWidget(flow(button("Elegir una zona", lambda: v.set_tool("region"), "Solo se renderiza esa parte, en la vista y en la imagen"), self.c_region_off))
         g.addWidget(label("ENFOQUE", "rdLbl"))
-        self.c_f = Pick("Diafragma", [(f, f"f/{f:g}" if f else "Todo nítido") for f in SH.FSTOPS], lambda f: v.edit_shot(fstop=float(f)))
+        self.c_f = Pick("Diafragma", [(f, f"f/{coma(f):g}" if f else "Todo nítido") for f in SH.FSTOPS], lambda f: v.edit_shot(fstop=float(f)))
         g.addWidget(self.c_f)
         self.c_dof = label("")
         g.addWidget(self.c_dof)

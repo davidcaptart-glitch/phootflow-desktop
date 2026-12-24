@@ -30,6 +30,7 @@ from render3d import queue as Q
 from render3d import scene as SC
 from render3d import scene_doc as SD
 from render3d import shots as SH
+from textos import claro, coma
 
 tr = SL.tr
 MODEL_EXT = tuple(MI.EXTS)
@@ -236,7 +237,7 @@ class RenderView(QWidget):
             SD.STORE.save(self.cfg, self.doc, version=version)
             self.hist.mark_saved()
         except OSError as e:
-            self._warn(tr("No se ha podido guardar la escena: ") + str(e))
+            self._warn(tr("No se ha podido guardar la escena: ") + claro(e))
 
     def new_scene(self) -> None:
         self.save_now()
@@ -248,7 +249,7 @@ class RenderView(QWidget):
         try:
             doc, note = SD.STORE.open(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return False
         self._set_doc(doc)
         self._shown()
@@ -300,7 +301,7 @@ class RenderView(QWidget):
             try:
                 return self.open_id(row["id"] if row else SD.STORE.import_file(self.cfg, path)["id"])
             except (OSError, ValueError) as e:
-                self._warn(str(e))
+                self._warn(claro(e))
                 return False
         if ext in MODEL_EXT:
             row = LNK.mockup_at(self.cfg, path) if ext == ".glb" else None      # «Llevar a RENDER» de BRAND STUDIO: enlazada a su marca
@@ -314,7 +315,7 @@ class RenderView(QWidget):
                 try:
                     path = FST.STORE.path_of(self.cfg, FST.STORE.bring(self.cfg, path)[0]["id"])
                 except (OSError, ValueError) as e:
-                    self._warn(str(e))
+                    self._warn(claro(e))
                     return False
                 rows = LINKED[ext](self.cfg)
             same = os.path.normcase(os.path.abspath(path))
@@ -347,12 +348,12 @@ class RenderView(QWidget):
         try:
             info = MI.probe(path)
         except ValueError as e:
-            self._warn(f"{os.path.basename(path)}: {e}")
+            self._warn(f"{os.path.basename(path)}: {claro(e)}")
             return False
         if info["ask_units"] and units is None:
             opts = []
             for u in MI.UNITS:
-                s = " × ".join(f"{x:.4g}" for x in MI.size_mm(info, u))
+                s = " × ".join(f"{coma(x):.4g}" for x in MI.size_mm(info, u))
                 opts.append((u != info["suggest"], u, f"{u}  →  {s} mm" + (tr("  (lo más probable)") if u == info["suggest"] else "")))
             opts.sort(key=lambda o: o[0])
             i = self._pick(tr("Este archivo no dice en qué unidades está. ¿Cuánto mide?"), [o[2] for o in opts])
@@ -363,7 +364,7 @@ class RenderView(QWidget):
         try:
             mid, skipped = MI.add_model(self.doc, self.blobs, path, units, up)
         except ValueError as e:
-            self._warn(f"{os.path.basename(path)}: {e}")
+            self._warn(f"{os.path.basename(path)}: {claro(e)}")
             return False
         finally:
             QApplication.restoreOverrideCursor()
@@ -525,7 +526,7 @@ class RenderView(QWidget):
             try:
                 LNK.update(d, self.blobs, mid, got)
             except (ValueError, OSError) as e:
-                self._warn(str(e))
+                self._warn(claro(e))
                 return
             self.viewer.set_scene(SD.resolve(d, self.blobs)[0], refit=False)
         self.read_model(mid, show)
@@ -535,7 +536,7 @@ class RenderView(QWidget):
             try:
                 notes = LNK.update(self.doc, self.blobs, mid, got)
             except (ValueError, OSError) as e:
-                self._warn(str(e))
+                self._warn(claro(e))
                 return
             self.compare_got.pop(mid, None)
             self._bases()
@@ -810,7 +811,7 @@ class RenderView(QWidget):
         try:
             HDR.set_photo(self.doc, self.blobs, path)
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return False
         self._photo_behind()
         self.item = ("env", "")
@@ -1147,7 +1148,7 @@ class RenderView(QWidget):
                 self._warn(tr("Ese formato no se puede guardar."))
                 return ""
         except OSError as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return ""
         import export_visible as XV
         XV.note_exports([dst], self.path(), "render")

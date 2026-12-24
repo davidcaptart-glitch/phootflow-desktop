@@ -23,6 +23,7 @@ import numpy as np
 from render3d import model_import as MI
 from render3d import scene as SC
 from render3d import textures as TX
+from textos import claro
 
 KINDS = {"garment": "Prenda", "vehicle": "Vehículo", "part": "Pieza", "figure": "Figura", "mockup": "Marca"}
 ART_PPM = 6.0                                # px por mm del estampado (≈150 ppp)
@@ -360,7 +361,7 @@ def _read_piece(cfg: str, src: dict, progress=None) -> dict:
     try:
         sc, notes = LK.scene(cfg, d, eng, store.project_dir(cfg, d["id"]), FORM_MESH, progress=progress)
     except EN.EngineError as e:
-        raise ValueError(f"No se puede traer «{d['name']}» de FORMS: {e}") from e
+        raise ValueError(f"No se puede traer «{d['name']}» de FORMS: {claro(e)}") from e
     finally:
         eng.close()
     return {"scene": sc, "notes": notes, "sig": _piece_sig(d), "name": d["name"]}
