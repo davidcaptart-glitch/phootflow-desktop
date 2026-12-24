@@ -344,6 +344,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-335 | Escaneo, SC-02 a SC-08, **como se recomendaba** (A, A, A, A, C, A, A): objeto, antebrazo y rostro, en ese orden; sin OpenMVS; en LIBRARY con accesos en SCULPT, PRODUCT y TATTOO; la app móvil actual con cámara nativa; incluido con el PC, y la zona del cuerpo con TATTOO; cuerpo y rostro solo con David hasta la revisión legal; iPhone, cuando el motor funcione. | Aprobado por David (23/12/2026) |
 | D-336 | D-322, **adelante**: maniquí adulto liso, sin generar ni mirar imágenes del cuerpo sin ropa durante el desarrollo; se comprueba con medidas y lo revisa David. | Aprobado por David (23/12/2026) |
 | D-337 | FORMS: **autorizada** la prueba real de descargar e instalar el motor desde el programa (≈ 59 MB). | Aprobado por David (23/12/2026) |
+| D-338 | CELEBRATION: aprobada la lámina de la entrega final (`CelebrationEntrega`): carpetas y tamaños antes de preparar, parar y retomar, y compartir. | Aprobado por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
