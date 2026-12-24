@@ -1,0 +1,14 @@
+{"format": "phootflow-jewel-models", "version": 1,
+ "models": [
+  {"id": "sol6", "name": "Solitario, 6 garras", "group": "stone", "text": "Una piedra sola, bien sujeta. Seis garras la agarran más que cuatro y tapan un poco más.", "ring": {"stone": {"w": 6.5}, "setting": {"type": "prongs", "count": 6}}},
+  {"id": "sol4", "name": "Solitario, 4 garras", "group": "stone", "text": "La piedra se ve más: solo la tocan cuatro garras.", "ring": {"stone": {"w": 6.5}, "setting": {"type": "prongs", "count": 4}}},
+  {"id": "solbig", "name": "Solitario grande", "group": "stone", "text": "Piedra de 8 mm y un aro con más cuerpo para llevarla.", "ring": {"band": {"width": 2.6, "thick": 1.9}, "stone": {"w": 8.0}, "setting": {"type": "prongs", "count": 6}}},
+  {"id": "solfine", "name": "Solitario fino", "group": "stone", "text": "Piedra de 5 mm y aro estrecho. Ligero: mira bien los avisos de grosor.", "ring": {"band": {"width": 1.8, "thick": 1.6}, "stone": {"w": 5.0}, "setting": {"type": "prongs", "count": 4}}},
+  {"id": "bez", "name": "Chatón", "group": "stone", "text": "Una pared de metal abraza la piedra. No engancha la ropa y la protege.", "ring": {"stone": {"w": 6.0}, "setting": {"type": "bezel"}}},
+  {"id": "bezflat", "name": "Chatón, aro plano", "group": "stone", "text": "El mismo chatón sobre un aro ancho y plano.", "ring": {"band": {"type": "flat", "width": 4.0, "thick": 1.7}, "stone": {"w": 5.0}, "setting": {"type": "bezel"}}},
+  {"id": "wedfine", "name": "Alianza fina", "group": "band", "text": "Una alianza estrecha, redondeada por fuera.", "ring": {"band": {"width": 2.0, "thick": 1.5}}},
+  {"id": "wed", "name": "Alianza media caña", "group": "band", "text": "La clásica: redonda por fuera y recta por dentro.", "ring": {"band": {"width": 3.5, "thick": 1.7}}},
+  {"id": "wedcomfort", "name": "Alianza cómoda", "group": "band", "text": "Curva también por dentro: entra mejor y se nota menos.", "ring": {"band": {"type": "comfort", "width": 4.0, "thick": 1.9}}},
+  {"id": "wedwide", "name": "Alianza ancha", "group": "band", "text": "Seis milímetros, plana. Un aro ancho aprieta más: suele pedir media talla más.", "ring": {"band": {"type": "flat", "width": 6.0, "thick": 1.7}}}
+ ],
+ "soon": ["Hilera de piedras", "Halo", "Sello", "Colgantes", "Pendientes"]}

@@ -59,12 +59,14 @@ def inner_size(pos: np.ndarray) -> float:
 
 
 class Job:
-    def __init__(self, engine, doc: dict, shop: dict, progress=None, cancel=None):
+    def __init__(self, engine, doc: dict, shop: dict, progress=None, cancel=None, soft=None, got=None):
+        """`soft` = otro `Event`: lo deja sin parar el motor. `got(versión, sólido)` avisa en cuanto sale cada una; si no unen bien, vuelve a avisar."""
+        self.soft, self.got = soft, got
         self.engine, self.doc, self.shop, self.ring = engine, doc, shop, R.clean(doc["ring"])
         self.progress, self.cancel, self._made, self._error, self.why, self.sink = progress, cancel, {}, "", "", 0.0
 
     def _solid(self, cast: dict | None, sink: float) -> Solid:
-        r = self.engine.call("rebuild", {**D.plan(R.build(self.ring, cast=cast, sink=sink)), "topology": False, "mesh": FINE}, None, self.progress, self.cancel)
+        r = self.engine.call("rebuild", {**D.plan(R.build(self.ring, cast=cast, sink=sink)), "topology": False, "mesh": FINE}, None, self.progress, self.cancel, self.soft)
         bad = C.solid(r)
         if bad:
             raise MakeError("El motor no ha podido hacer la pieza: " + "; ".join(i.text for i in bad))
@@ -84,14 +86,26 @@ class Job:
             cast, self.why = None, str(e)
         for sink in R.SINKS if self.ring["stone"] else (0.0,):
             try:
-                got = {"finished": self._solid(None, sink)}
-                if cast:
-                    got["cast"] = self._solid(cast, sink)
+                got = {}
+                for k, c in (("finished", None), ("cast", cast)):
+                    if k == "finished" or c:
+                        got[k] = self._solid(c, sink)
+                        if self.got:
+                            self.got(k, got[k])
             except MakeError as e:
                 self._error = self._error or str(e)
                 continue
             self._made, self._error, self.sink = got, "", sink
             return
+
+    def state(self) -> tuple:
+        """Lo hecho, para dárselo a otro `Job` del mismo anillo (`take`) y no repetirlo."""
+        self._make()
+        return self._made, self._error, self.why, self.sink
+
+    def take(self, state: tuple) -> Job:
+        self._made, self._error, self.why, self.sink = state
+        return self
 
     def _get(self, key: str) -> Solid:
         self._make()

@@ -79,8 +79,8 @@ def _made(value, source: str, confirmed: bool, date: str = "") -> dict:
     return {"value": value, "source": source, "date": date or time.strftime("%Y-%m-%d"), "confirmed": confirmed}
 
 
-def put(shop: dict, key: str, value, metal: str = "", date: str = "") -> None:
-    """Escribe un dato del taller (None lo quita). `key` de `DATA`, `TARIFFS`, «seat_mode», o de `METAL` con su `metal`."""
+def put(shop: dict, key: str, value, metal: str = "", date: str = "", source: str = "") -> None:
+    """Escribe un dato del taller (None lo quita); `source` = quién lo ha dicho, si no el taller. `key` de `DATA`, `TARIFFS`, «seat_mode», o de `METAL` con su `metal`."""
     if metal:
         ME.get(metal)
         box, spec = shop["metals"].setdefault(metal, dict.fromkeys(METAL)), METAL.get(key)
@@ -91,7 +91,7 @@ def put(shop: dict, key: str, value, metal: str = "", date: str = "") -> None:
     if key == "seat_mode" and not metal:
         if value is not None and value not in SEATS:
             raise ValueError("El asiento va hecho o lo corta quien engasta")
-        box[key] = None if value is None else _made(value, shop["name"], True, date)
+        box[key] = None if value is None else _made(value, source or shop["name"], True, date)
         return
     if spec is None:
         raise KeyError(key)
@@ -100,7 +100,7 @@ def put(shop: dict, key: str, value, metal: str = "", date: str = "") -> None:
         return
     if type(value) not in (int, float) or not spec[1] <= value <= spec[2]:
         raise ValueError(f"«{spec[0]}» va de {spec[1]:g} a {spec[2]:g}".replace(".", ","))
-    box[key] = _made(float(value), shop["name"], True, date)
+    box[key] = _made(float(value), source or shop["name"], True, date)
 
 
 def get(shop: dict, key: str, metal: str = ""):
@@ -109,15 +109,28 @@ def get(shop: dict, key: str, metal: str = ""):
     return (box.get(key) or {}).get("value")
 
 
+def fact(shop: dict, key: str, metal: str = "") -> dict | None:
+    """El dato entero: valor, quién lo dio, cuándo y si está confirmado."""
+    return (shop["metals"].get(metal, {}) if metal else shop["tariffs"] if key in TARIFFS else shop["data"]).get(key)
+
+
+def copy_values(shop: dict, pairs) -> list[str]:
+    """Copia los datos elegidos, [(fuente, clave)], sin confirmar. Nunca pisa lo que ya hay. Devuelve qué claves ha puesto."""
+    by, done = {s["id"]: s for s in _refs()}, []
+    for sid, k in pairs:
+        src = by[sid]
+        if shop["data"].get(k) is None:
+            shop["data"][k] = {**_made(float(src["values"][k]), src["name"], False), "url": src["url"], "note": src["notes"].get(k, "")}
+            done.append(k)
+    return done
+
+
 def copy_references(shop: dict, source: str) -> list[str]:
     """Rellena los huecos con los de una fuente, sin confirmar. Devuelve qué claves ha puesto."""
     src = next((s for s in _refs() if s["id"] == source), None)
     if src is None:
         raise KeyError(source)
-    done = [k for k in src["values"] if shop["data"].get(k) is None]
-    for k in done:
-        shop["data"][k] = {**_made(float(src["values"][k]), src["name"], False), "url": src["url"], "note": src["notes"].get(k, "")}
-    return done
+    return copy_values(shop, [(source, k) for k in src["values"]])
 
 
 def confirm(shop: dict, key: str) -> None:

@@ -4,9 +4,9 @@
     %APPDATA%\\PhootFlow\\joyeria\\talleres\\<id>.json                   los perfiles de taller (`shop`)
 
     {"format": "phootflow-jewel", "version": 1, "id", "name", "client", "notes", "ring": {…}, "shop": id del taller, "stones_price": n | null,
-     "plating": "", "mark": false, "log": [{"date", "kind", "file", "sha256", "text"}]}
+     "plating": "", "mark": false, "accepted": {código de aviso: valor}, "log": [{"date", "kind", "file", "sha256", "text"}]}
 
-`log` = lo que se ha entregado, con su huella: qué archivo exacto se mandó a fundir. Las claves que no conoce se conservan.
+`accepted` = los avisos que se han dejado a sabiendas, con lo que medía entonces: si cambia, el aviso vuelve. `log` = lo que se ha entregado, con su huella: qué archivo exacto se mandó a fundir. Las claves que no conoce se conservan.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def new_id() -> str:
 def new(name: str = "", ring: dict | None = None) -> dict:
     now, r = time.time(), R.clean(START if ring is None else ring)
     return {"format": FORMAT, "version": VERSION, "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
-            "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "log": []}
+            "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "accepted": {}, "log": []}
 
 
 def normalize(d) -> dict:
@@ -52,6 +52,8 @@ def normalize(d) -> dict:
     out["id"] = str(out["id"])
     p = out["stones_price"]
     out["stones_price"] = float(p) if type(p) in (int, float) and math.isfinite(p) and p >= 0 else None
+    ok = out["accepted"]
+    out["accepted"] = {str(k): float(v) for k, v in ok.items() if type(v) in (int, float) and math.isfinite(v)} if isinstance(ok, dict) else {}
     out["mark"], out["log"] = out["mark"] is True, [x for x in out["log"] if isinstance(x, dict)] if isinstance(out["log"], list) else []
     return out
 
