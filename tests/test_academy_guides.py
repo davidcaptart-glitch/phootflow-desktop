@@ -134,6 +134,16 @@ class Guides(unittest.TestCase):
         self._check_guide("dtf-primera-plancha", [os.path.join("dtf", f) for f in (
             "view.py", "prep_ui.py", "white_ui.py", "sheet_ui.py", "cut_ui.py", "preflight_ui.py", "export_ui.py")])
 
+    def test_tattoo_guide(self):
+        self._check_guide("tattoo-del-dibujo-a-la-piel", [os.path.join("tattoo", f) for f in ("view.py", "try3d.py", "model_ui.py", "sheet_ui.py")])
+        body = next(g for g in self.guides if g["id"] == "tattoo-del-dibujo-a-la-piel")["body_md"]
+        self.assertIn("persona adulta", body)
+        self.assertIn("privado", body)
+
+    def test_fashion_sizes_guide(self):
+        self._check_guide("fashion-tallas-coleccion", ("fashion.py", "fashion_layout.py", "fashion_collection_ui.py"),
+                          skip=("más lejos del cuello",))
+
     def test_brand_guide(self):
         self._check_guide("brand-marca-en-todo", ["brand_panel.py", "brand_mine_ui.py", "graphics.py",
                                                   os.path.join("brand_studio", "mockups_ui.py"),

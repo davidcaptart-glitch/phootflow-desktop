@@ -364,7 +364,7 @@ def _print_page(v, art_page) -> QWidget:
                                 ("vector", "Elementos", "Convertir una foto o un logo en vector y colocarlo",
                                  v.add_vectorized),
                                 ("text", "Texto", "Un texto sobre la pieza", v.add_text),
-                                ("open", "Subir", "Un diseño de Graphics (.json) o una imagen",
+                                ("open", "Subir", "Un diseño de Graphics, un dibujo de Vector o una imagen",
                                  lambda: _upload(v))):
         b = QToolButton()
         b.setObjectName("faAdd")

@@ -413,7 +413,7 @@ Todo se hace en tu equipo, sin subir nada. Los trabajos se guardan y se limpian 
 En Graphics, Archivo › **Llevar a una prenda…** guarda el diseño y lo abre en Fashion como arte **enlazado**: si
 lo cambias luego en Graphics, Fashion avisa y **Actualizar desde el original** lo vuelve a poner al día. Si la
 página es solo formas y textos, entra como vector; con fotos, como imagen a 300 ppp. El fondo de la página no se
-estampa.
+estampa. Un dibujo de Vector hace lo mismo: suéltalo sobre el patrón o tráelo con **Subir**.
 
 ## 2. Colocarlo en la prenda
 En el grupo **Estampado**, **Archivos de la sesión** lista lo hecho en Graphics, Vector y las fotos de la sesión:
@@ -431,7 +431,75 @@ de cada arte: **DTF**, **Serigrafía** o **Bordado**.
 - **Foto de producto**: la prenda en grande o fotos sobre blanco (frente, perfil y espalda).
 
 ## Consejo
-Ctrl+K busca cualquier acción de Fashion (añadir rayas, ribete, quitar una capa…) y Ctrl+S guarda una versión.
+Ctrl+K busca cualquier acción de Fashion (añadir rayas, ribete, quitar una capa…) y Ctrl+S guarda una versión. No hace
+falta para no perder nada: el proyecto se guarda solo mientras trabajas.
+"""),
+    dict(id="fashion-tallas-coleccion", title="Fashion: tallas, combinaciones de color y una colección",
+         envs=["fashion"], categories=["moda"], level="medio", minutes=10,
+         techniques=["tallas", "colección", "combinaciones de color"], programs=["CLO 3D"],
+         actions=["fashion.art.to_garments", "fashion.window.collections", "fashion.file.techpack"],
+         summary="Comprueba el estampado en cada talla, llévalo a otras prendas y prepara la hoja de la colección.",
+         result="Varias prendas con el mismo arte, sus combinaciones de color y una hoja para enseñarlas.",
+         body_md="""## 1. Mira el arte en cada talla
+En el grupo **Tallas** eliges la talla y ves sus medidas. El estampado conserva su tamaño en milímetros y su altura
+desde el bajo: al subir de talla la prenda crece por arriba y el dibujo queda **más lejos del cuello**. Revisa la talla
+más pequeña y la más grande antes de mandarlo.
+
+## 2. Cómo cae
+En las opciones del 3D, **Colgada de una percha** y las demás posturas cambian cómo se ve la prenda, y **Arrugas** las
+suaviza o las marca. El patrón y la impresión no cambian. La primera vez que ves una talla tarda unos segundos; luego
+queda guardada.
+
+## 3. El mismo arte en otras prendas
+Con Ctrl+K busca «Arte: llevar a otras prendas del proyecto…». Va a la misma distancia del cuello, y lo que no cabe en una
+prenda se dice. Si repites la orden, la copia se pone al día en lugar de duplicarse.
+
+## 4. La colección
+Ventana › **Colecciones** abre la tabla. Pulsa **Nueva**, añade prendas con **Añadir prenda ▾** o trae las de la prenda
+abierta con **Añadir todas sus combinaciones**. **Solo lo que cambia** enseña en qué se diferencian. Arrastra las
+miniaturas para ordenarlas y usa **Exportar hoja** para enseñarla.
+
+## 5. Al taller
+Saca la **Ficha técnica…** de cada prenda en la talla que tengas puesta. Las medidas del estampado son de esa talla.
+"""),
+    dict(id="tattoo-del-dibujo-a-la-piel", title="Tattoo: del dibujo a la piel y a la hoja del stencil",
+         envs=["vector"], workspaces=["tattoo"], categories=["tatuaje", "ilustracion"], level="inicial", minutes=12,
+         techniques=["tatuaje", "stencil", "prueba en 3D"], programs=["Procreate"],
+         summary="Enlaza un dibujo, pruébalo a su tamaño real sobre un cuerpo en 3D, retócalo al lado y saca la hoja "
+                 "con varias medidas.",
+         result="El tatuaje visto en su sitio y en varias posturas, y una hoja a tamaño real para el stencil.",
+         body_md="""## 1. El proyecto y el dibujo
+En TATTOO STUDIO crea un proyecto para cada cliente. En **Diseños** pulsa **Nuevo diseño en Vector…** para
+dibujarlo o **Añadir archivos…** si ya lo tienes. Se enlazan: el archivo sigue donde está.
+
+## 2. Pruébalo en 3D
+Elige el diseño y pulsa **Probar en 3D**. En **¿Dónde lo probamos?** hay cuatro opciones:
+- **Cuerpo**: hombre o mujer, con su altura y su postura.
+- **Escaneo**: el brazo o la pierna de verdad. Es privado y no sale de este PC. Tiene que ser de una persona adulta.
+- **Personaje**: una figura hecha en SCULPT.
+- **Objeto**: una prótesis o piel de práctica.
+
+Mueve el ratón hasta el sitio y haz clic para dejarlo. Si ahí no cabe, sigue en tu mano: llévalo a otro sitio.
+
+## 3. Ajústalo
+Arrástralo para moverlo y escribe el **Ancho** en milímetros. Debajo ves la medida real sobre la piel.
+**Ver la deformación en colores** señala dónde se estira. En **Mover el cuerpo** eliges una postura rápida o agarras un punto y
+arrastras: el tatuaje no se mueve de su sitio. **Volver a la postura normal** lo deja como estaba.
+
+## 4. Retoca el dibujo al lado
+Arriba, **2D + 3D** abre el dibujo junto al cuerpo. Cada trazo se ve en la piel al terminarlo. Ctrl+Z deshace en el lado
+que has tocado el último. Con una tableta, la punta de atrás del lápiz borra mientras usas el pincel.
+
+## 5. La hoja para el stencil
+**Hoja para el stencil…** pone el dibujo en varios anchos, cada uno con su letra, su nombre y su medida. Quita los que
+sobren o usa **Añadir un ancho**. **En espejo** le da la vuelta, para calcar por contacto. Te avisa si una línea queda
+demasiado fina.
+
+Usa **Imprimir…** (la impresora de Windows «Microsoft Print to PDF» lo deja en un PDF) o **Guardar PNG…**. Imprime
+siempre al 100 % y mide la regla: si no da 50 mm, esa hoja no vale.
+
+## Antes de tatuar
+La prueba en 3D es una ayuda, no una medida exacta de esa persona. Comprueba el tamaño con la hoja sobre la piel.
 """),
     dict(id="library-todo-junto", title="Library: tus sesiones, diseños y clientes en un solo sitio",
          envs=["shell", "events"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=6,
