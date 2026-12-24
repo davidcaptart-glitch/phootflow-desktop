@@ -5,6 +5,8 @@ en el panel y cada cambio llama a `use(agujero)` con el agujero entero (`forms.h
 """
 from __future__ import annotations
 
+import copy
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPushButton
 
@@ -57,10 +59,23 @@ def _field(ui, text: str, value, done, empty: str = "", tip: str = "") -> None:
     e.setToolTip(tr(tip or "Un número o una cuenta con tus parámetros"))
     was = e.text()
 
+    def ahead(t):                                              # tecla a tecla: se ve la broca, sin cambiar nada
+        try:
+            v = None if not t.strip() and empty else ui.v.read(t)
+        except ValueError:
+            return ui.hole_ahead(None)
+        ui.hole_look = True
+        try:
+            done(v)
+        finally:
+            ui.hole_look = False
+
     def go():
         t = e.text().strip()
-        if t == was:
-            return
+        e.setModified(False)
+        if t == go.was:
+            return ui.hole_ahead(None)
+        go.was = t
         if not t and empty:
             return done(None)
         try:
@@ -68,8 +83,12 @@ def _field(ui, text: str, value, done, empty: str = "", tip: str = "") -> None:
         except ValueError as x:
             ui.say(str(x))
             e.setText(was)
+            go.was = was
+            ui.hole_ahead(None)
             return
         done(v)
+    go.was = was
+    e.textEdited.connect(ahead)
     e.editingFinished.connect(go)
     ui.card[text] = ui.fields[text] = e
     ui._row(text, e)
@@ -82,9 +101,18 @@ def pitch_name(rows: list, r: dict) -> str:
     return text + (" · normal" if r is rows[0] else " · fino" if r["kind"] == "MF" else "")
 
 
-def fill(ui, h: dict, use) -> None:
+def fill(ui, h: dict, take, look=None) -> None:
+    """`take(agujero)` lo pone; `look(agujero)`, si se da, enseña cómo quedaría mientras se escribe (None = ya no)."""
     from forms_panels import label
-    ui.card = {}
+    h = copy.deepcopy(h)
+    ui.card, ui.hole_look, ui.hole_ahead = {}, False, look or (lambda _h: None)
+
+    def use(new: dict) -> None:
+        if ui.hole_look:
+            return ui.hole_ahead(new)
+        new = copy.deepcopy(new)
+        h.update(new)                                          # la tarjeta no se rehace hasta que la pieza sale: lo siguiente parte de esto
+        take(new)
 
     def hint(text: str) -> None:
         ui.p_lay.addWidget(label(text))

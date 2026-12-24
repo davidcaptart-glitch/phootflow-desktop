@@ -171,6 +171,11 @@ class FormsView(FF.Files, Desk):
         self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
         self.inside = None                                   # la pieza que se edita dentro de su ensamblaje (`forms_inplace_view.Inside`)
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
+        # escribir una medida: se ve la herramienta sin esperar a la pieza, y lo que se estaba calculando con la medida de antes se deja
+        self.soft, self._typed, self._next, self._owed = threading.Event(), False, None, ""
+        self._ask_peek, self._peeking, self._peek_stop = None, False, threading.Event()
+        self._look = QTimer(self, interval=220, singleShot=True, timeout=self._peek)
+        self._rest = QTimer(self, interval=1500, singleShot=True, timeout=self._catch_up)
         self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
         self.s.files = ST.STORE.project_dir(cfg, self.s.doc["id"])
         self.s.simple = FPR.threads() == "simple"
@@ -346,28 +351,101 @@ class FormsView(FF.Files, Desk):
         return FPN.BodyDialog(self, r, D.has_body(self.part)).ask()
 
     # ------------------------------------------------------------------ cambiar
-    def change(self, name: str, fn, refit: bool = False, then=None, text: str = "") -> bool:
-        """Cambia la receta con `fn(pieza)` y enseña lo que salga. Con `text` (lo que puede tardar) se ve el avance y se puede cancelar."""
+    def change(self, name: str, fn, refit: bool = False, then=None, text: str = "", typed: bool = False) -> bool:
+        """Cambia la receta con `fn(pieza)` y enseña lo que salga. Con `text` (lo que puede tardar) se ve el avance y se puede cancelar.
+        `typed` = una medida escrita: si llega otra mientras se calcula, se deja la de antes y se va a por la nueva."""
         if not self.has_engine:
             self.ui.say(tr("Falta el motor de FORMS: no se puede cambiar la pieza"))
             return False
+        if typed and self.busy and self._typed:
+            self._next = (name, fn)
+            self.soft.set()
+            return True
         out = []
 
         def end(_got, err):
+            was, self._typed = self._typed, False
+            more, self._next = self._next, None
+            if was and more and (err is None or self.soft.is_set()):
+                self._touched(name)
+                self.change(*more, typed=True)
+                return
+            if was and err is not None and self.soft.is_set():         # sigue escribiendo: lo de antes ya está en la receta
+                self._touched(name)
+                self._owe("solid")
+                return
             if err is not None:
                 self._show()
                 self.ui.say(str(err))
                 return
             if out and isinstance(out[0], str):
                 self.sel = out[0]
-            self._show(refit)
             self._touched(name)
+            if was and self.ui.typing():                               # rehacer el panel le quitaría lo que está escribiendo
+                self._owe("look")
+                return
+            self._show(refit)
             self._tell_fail()
             if then:
                 then()
         if text:
             return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p)), lambda v, _s: self.bg.progress(v, text), self.cancel), end, text)
+        if typed and not self.busy:
+            self._ask_peek = None
+            self._peek_stop.set()
+            self.soft.clear()
+            self._typed = True
+            return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p)), soft=self.soft), end)
         return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p))), end)
+
+    # ------------------------------------------------------------------ mientras se escribe una medida
+    def typing(self, fid: str, fn) -> None:
+        """Se está escribiendo una medida de la operación `fid`: `fn(pieza)` la pondría; None = lo escrito aún no vale o ya se ha dejado."""
+        if self.busy and self._typed:
+            self.soft.set()
+        self._peek_stop.set()
+        self._ask_peek = (fid, fn) if fn else None
+        if fn:
+            self._look.start()
+        else:
+            self.v.tool_ghost(None)
+
+    def _peek(self) -> None:
+        """Enseña la herramienta con lo escrito, encima de la pieza de ahora. La pieza se rehace al terminar de escribir."""
+        if self._ask_peek is None or self.closed or not self.has_engine:
+            return
+        if self.busy or self._peeking:
+            self._look.start()
+            return
+        ask = self._ask_peek
+        self._peeking = True
+        self._peek_stop.clear()
+
+        def go():
+            r = self.s.peek(ask[1], ask[0], self._peek_stop)
+            got = G.refs({"dir": r["dir"], "tool": {"t": r["tool"]}}, "tool").get("t") if r and r["tool"] else None
+            return (*got, r["tool"]["edges"]) if got else None
+
+        def end(got, _err):                                            # lo que no se pueda enseñar se dirá al terminar de escribir
+            self._peeking = False
+            if ask is self._ask_peek and not self.closed:
+                self._ask_peek = None
+                self.v.tool_ghost(got)
+        self.bg.run(go, end)
+
+    def _owe(self, what: str) -> None:
+        """Queda pendiente el sólido, o solo enseñarlo, hasta que deje de escribir."""
+        self._owed = "solid" if "solid" in (what, self._owed) else what
+        self._rest.start()
+
+    def _catch_up(self) -> None:
+        if self.closed or not self._owed:
+            return
+        if self.busy or self.ui.typing():
+            self._rest.start()
+            return
+        owed, self._owed = self._owed, ""
+        self.rebuild() if owed == "solid" or self.s.stale and not self.s.failed else self._show()
 
     def keep(self, name: str, fn) -> bool:
         """Cambia algo de la pieza que no es su forma: un paso que se deshace, sin rehacer el sólido."""
@@ -420,6 +498,7 @@ class FormsView(FF.Files, Desk):
         """La receta de ahora y el último sólido bueno, en el lienzo y en los paneles."""
         if self.closed:                                       # un cálculo que acaba cuando ya se ha cerrado
             return
+        self._owed = ""
         ids = {f["id"] for f in self.part["features"]}
         if self.sel not in ids:
             self.sel = ""
@@ -806,7 +885,7 @@ class FormsView(FF.Files, Desk):
             self.hole = {"thread": h["thread"], "head": h["head"]}
             self.opts["hole.d"], self.opts["hole.depth"] = written(h["diameter"]), written(h["depth"])
         if fid:
-            self.change("Agujero", lambda p: D.get(p, fid).update(copy.deepcopy(h)))
+            self.change("Agujero", lambda p: D.get(p, fid).update(copy.deepcopy(h)), typed=True)
         else:
             self.changed.emit()
         self.ui.options()
@@ -909,8 +988,9 @@ class FormsView(FF.Files, Desk):
     def feature(self) -> dict | None:
         return next((f for f in self.part["features"] if f["id"] == self.sel), None)
 
-    def set_value(self, fid: str, key: str, value, name: str = "") -> None:
-        """Una medida de una operación. `key` = su clave, «dim:<id>» (cota de un croquis) o «pt:<id>:<0|1>»."""
+    @staticmethod
+    def _put(fid: str, key: str, value):
+        """`fn(pieza)` que pone una medida de una operación. `key` = su clave, «dim:<id>» (cota de un croquis) o «pt:<id>:<0|1>»."""
         def go(p):
             f = D.get(p, fid)
             if key.startswith("dim:"):
@@ -925,7 +1005,19 @@ class FormsView(FF.Files, Desk):
                 f.pop(key, None)
             else:
                 f[key] = value
-        self.change(name or "Cambiar una medida", go)
+        return go
+
+    def set_value(self, fid: str, key: str, value, name: str = "") -> None:
+        """Una medida de una operación."""
+        self.change(name or "Cambiar una medida", self._put(fid, key, value), typed=True)
+
+    def type_ahead(self, fid: str, key: str, text: str) -> None:
+        """Lo que lleva escrito de una medida, tecla a tecla."""
+        try:
+            fn = self._put(fid, key, self.read(text))
+        except ValueError:
+            fn = None
+        self.typing(fid, fn)
 
     def type_value(self, fid: str, key: str, text: str) -> bool:
         try:
@@ -994,7 +1086,7 @@ class FormsView(FF.Files, Desk):
         except ValueError as e:
             self.ui.say(claro(e))
             return False
-        self.change("Parámetro", lambda p: D.set_param(p, name, v))
+        self.change("Parámetro", lambda p: D.set_param(p, name, v), typed=True)
         return True
 
     def _color(self, now: str) -> str:
@@ -1363,6 +1455,8 @@ class FormsView(FF.Files, Desk):
         self.cancel.set()
         self.save_now()
         self.closed = True
+        self.soft.set()
+        self._peek_stop.set()
         if self.inside is not None:                          # el borrador queda para la próxima vez
             self.inside.asm.shutdown()
         self._drop_assembly()

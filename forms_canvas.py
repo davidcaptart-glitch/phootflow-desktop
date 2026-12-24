@@ -102,6 +102,7 @@ class FormsViewer(SceneViewer):
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
         self.promise_say = ("", None)
+        self.typed_lines: list = []           # el contorno de la herramienta mientras se escribe su medida: va dentro de la pieza y no se vería
         self.marked: set[str] = set()         # croquis elegidos en el árbol
         self.where_bad: list = []             # puntos de los fallos
         self.draft: DR.Draft | None = None
@@ -119,6 +120,7 @@ class FormsViewer(SceneViewer):
     def show_result(self, r: dict | None, sketches: dict | None = None, refit: bool = False) -> None:
         self.shown = G.Shown(r) if r and r.get("mesh") else None
         self.sketches = sketches or {}
+        self.typed_lines = []
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
         tint = self.skel.tint if self.skel else {}
         sc = self.shown.scene(self.color, self.apart or bool(tint) or bool(self.skins), self.part)[0] if self.shown else SC.new_scene()
@@ -527,6 +529,21 @@ class FormsViewer(SceneViewer):
                 self.promised = [ln for e, ln in zip(s.edges, s.lines) if new & set(e["faces"])]
                 p = s.pos[tri.reshape(-1)]
                 self.promise_say = (say, p[int(np.argmax(p @ np.array(s.faces[min(new)]["frame"]["n"] if s.faces[min(new)].get("frame") else (0, 0, 1.0))))])
+        self._dirty = True
+        self.update()
+
+    def tool_ghost(self, m) -> None:
+        """La herramienta de lo que se está escribiendo, encima de la pieza: (puntos, normales, triángulos, aristas) o None."""
+        self.typed_lines = m[3] if m is not None else []
+        if not self.sc:
+            return
+        had = len(self.sc["nodes"])
+        self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-typed"]
+        if m is not None:
+            mat = SC.add_material(self.sc, SC.material(color=T.WARN, opacity=0.45, alpha="blend"))
+            SC.add_object(self.sc, SC.prim(m[0], m[2], m[1], mat=mat), "Herramienta", G.ZUP, oid="ghost-typed")
+        elif len(self.sc["nodes"]) == had:
+            return
         self._dirty = True
         self.update()
 
@@ -1044,6 +1061,8 @@ class FormsViewer(SceneViewer):
             self.skel.over(p, cam, w, h, line, dot)
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
+        for ln in self.typed_lines:
+            line(ln, T.WARN, 2.0)
         for ln in self.promised:
             line(ln, ACCENT, 1.4, Qt.DashLine)
         if self.promised and self.promise_say[0]:

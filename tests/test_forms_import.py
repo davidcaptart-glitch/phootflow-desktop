@@ -1,4 +1,5 @@
 """FORMS: traer STEP e IGES como cuerpo. Archivos sintéticos hechos aquí mismo."""
+import collections
 import copy
 import math
 import os
@@ -6,6 +7,8 @@ import shutil
 import tempfile
 import threading
 import unittest
+
+import numpy as np
 
 from forms import doc as D
 from forms import engine as E
@@ -172,6 +175,109 @@ class Importar(unittest.TestCase):
         with self.assertRaises(E.EngineError) as c:                               # se dice sin más, y con palabras
             I.look(self.e, os.path.join(self.f, "muchos.step"))
         self.assertEqual(str(c.exception), "El archivo trae 201 cuerpos: como mucho 200")
+
+    def same(self, a, b, tol=1e-7):
+        """Dos resultados del motor, iguales: nombres y referencias, tal cual; medidas, a `tol`."""
+        if isinstance(a, dict):
+            self.assertEqual(set(a), set(b))
+            for k in a:
+                self.same(a[k], b[k], tol)
+        elif isinstance(a, (list, tuple)):
+            self.assertEqual(len(a), len(b))
+            for x, y in zip(a, b):
+                self.same(x, y, tol)
+        elif isinstance(a, float) and isinstance(b, (int, float)):
+            self.assertLessEqual(abs(a - b), tol * max(1.0, abs(a)))
+        else:
+            self.assertEqual(a, b)
+
+    def test_reusing_gives_the_same_as_starting_over(self):
+        """Una chapa con cientos de agujeros, cambiada de muchas maneras: lo que sale aprovechando lo calculado es lo mismo que haciéndolo todo."""
+        n = 18
+        shutil.copy(os.path.join(self.e.call("_holes", {"n": n, "boxes": 1})["dir"], "chapa.step"), self.f)
+        r = I.look(self.e, os.path.join(self.f, "chapa.step"))
+        s = self.session(D.new_part())
+        s.change("Importar", lambda p: I.bring(p, r, 0, self.f))
+
+        def face(z):
+            return max((f for f in s.shown["topology"]["faces"] if f["kind"] == "plane" and abs(f["frame"]["n"][2] - z) < 1e-9), key=lambda f: f["area"])
+
+        def at(f, p):
+            q = [a - b for a, b in zip(p, f["frame"]["o"])]
+            return tuple(sum(a * b for a, b in zip(q, f["frame"][k])) for k in "xy")
+
+        def rim(top=True):
+            return next(e for e in s.shown["topology"]["edges"] if e["kind"] == "circle" and e["ref"] and abs(e["center"][2] - 3 * top) < 1e-6)
+
+        def corner():
+            return next(e for e in s.shown["topology"]["edges"] if e["kind"] == "line" and e["ref"] and abs(e["length"] - 3) < 1e-6)
+        steps = [
+            ("ciego", lambda p: G.drill(p, face(1), at(face(1), (6, 6, 3)), 1.0, 1.5)),
+            ("pasante", lambda p: G.drill(p, face(1), at(face(1), (12, 6, 3)), 1.2)),
+            ("mordiendo a otro", lambda p: G.drill(p, face(1), at(face(1), (15, 11.2, 3)), 1.6)),
+            ("en el borde", lambda p: G.drill(p, face(1), at(face(1), (0, 6, 3)), 1.0)),
+            ("esquina", lambda p: G.round_edges(p, [corner()], 0.6)),
+            ("boca", lambda p: G.bevel(p, [rim()], 0.3)),
+            ("más gruesa", lambda p: G.push(p, face(-1), 1.0)),
+            ("otra medida", lambda p: next(f for f in p["features"] if f["type"] == "hole").update(diameter=1.4)),
+        ]
+        patched = {}
+        for name_, fn in steps:
+            with self.subTest(name_):
+                fast = s.change(name_, fn)
+                self.assertEqual((s.error, s.failed), ("", []))
+                self.e.call("forget")
+                slow = s.rebuild()
+                self.assertTrue(slow["body"]["valid"])
+                for k in ("body", "bodies", "topology"):
+                    self.same(fast[k], slow[k])
+                self.assertEqual(len(fast["mesh"]["faces"]), len(slow["mesh"]["faces"]))
+                a, b = (G.Shown(x) for x in (fast, slow))
+                for x in (a, b):                                                # la malla, cerrada y con el volumen de la pieza
+                    t = x.pos[x.tri].astype(float)
+                    v = float((t[:, 0] * np.cross(t[:, 1], t[:, 2])).sum() / 6)
+                    self.assertAlmostEqual(v / slow["body"]["volume"], 1, delta=2e-3)
+                    name = {}
+                    k = np.array([name.setdefault(tuple(np.round(q, 3)), len(name)) for q in x.pos.tolist()])[x.tri]
+                    k = k[(k[:, 0] != k[:, 1]) & (k[:, 1] != k[:, 2]) & (k[:, 2] != k[:, 0])]
+                    way = collections.Counter(p for t in k.tolist() for p in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])))
+                    self.assertEqual([p for p in way if way[p] != way[p[::-1]]], [])     # cada lado, con su pareja: ni rendijas ni solapes
+                patched[name_] = fast["mesh"]["patched"]
+                self.assertEqual(slow["mesh"]["patched"], 0)
+        self.assertGreaterEqual(sum(1 for v in patched.values() if v), 6, patched)      # y de verdad se ha aprovechado
+
+    def test_what_changed_is_really_checked(self):
+        """Comprobar solo lo que cambia no da por bueno lo que no lo es: lo dudoso se mira entero."""
+        r = self.e.call("_spoiled", {"n": 18})
+        self.assertEqual({k: r[k] for k in ("good", "crossed", "outside", "inside", "open")},
+                         {"good": [True, True], "crossed": [False, False], "outside": [False, False], "inside": [False, False], "open": [False, False]})
+
+    def test_typing_shows_the_tool_and_stops_the_sum(self):
+        part = D.new_part()
+        shutil.copy(os.path.join(self.e.call("_holes", {"n": 18, "boxes": 1})["dir"], "chapa.step"), self.f)
+        r = I.look(self.e, os.path.join(self.f, "chapa.step"))
+        s = self.session(part)
+        s.change("Importar", lambda p: I.bring(p, r, 0, self.f))
+        top = next(f for f in s.shown["topology"]["faces"] if f["kind"] == "plane" and f["frame"]["n"][2] > 0.9)
+        q = [a - b for a, b in zip((6, 6, 3), top["frame"]["o"])]
+        c = tuple(sum(a * b for a, b in zip(q, top["frame"][k])) for k in "xy")
+        s.change("Agujero", lambda p: G.drill(p, top, c, 1.0, 1.5))
+        fid, doc, shown = s.part["features"][-1]["id"], copy.deepcopy(s.doc), s.shown
+        got = s.peek(lambda p: D.get(p, fid).update(diameter=2.0), fid)
+        pos = G.refs({"dir": got["dir"], "tool": {"t": got["tool"]}}, "tool")["t"][0]
+        self.assertAlmostEqual(float(np.ptp(pos[:, 0])), 2.0, delta=0.05)          # la broca de 2 mm, sin tocar la pieza
+        self.assertEqual((s.doc, s.shown is shown), (doc, True))
+        edge = next(e for e in s.shown["topology"]["edges"] if e["kind"] == "line" and e["ref"])
+        s.change("Redondeo", lambda p: G.round_edges(p, [edge], 0.5))
+        self.assertIsNone(s.peek(lambda p: None, s.part["features"][-1]["id"]))     # un redondeo no tiene herramienta que enseñar
+        pid, soft, n = self.e.pid, threading.Event(), len(s._undo)
+        soft.set()
+        with self.assertRaises(E.EngineError) as e:
+            s.change("Medida", lambda p: D.get(p, fid).update(diameter=1.8), soft=soft)
+        self.assertEqual((e.exception.code, self.e.pid), ("cancelled", pid))       # el motor sigue vivo, con lo que sabe
+        self.assertEqual((D.get(s.part, fid)["diameter"], len(s._undo), s.stale), (1.8, n + 1, True))      # y lo escrito, escrito
+        s.rebuild()
+        self.assertEqual((s.stale, s.failed), (False, []))
 
     def test_bad_files(self):
         for n, data in (("a.step", b"\0" * 900), ("b.igs", b"hola"), ("c.obj", b"")):

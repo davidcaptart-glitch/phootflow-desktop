@@ -35,6 +35,7 @@ def main() -> int:
         from forms import occt_import as I
         from forms import occt_laser as L
         from forms import occt_ops as O
+        from forms import occt_reuse as R
         from forms import occt_sheet as H
         from forms import occt_weld  # noqa: F401 - sus pasos se apuntan solos en `rebuild`
     except Exception as e:                             # noqa: BLE001 - falta una DLL, bloqueado…
@@ -57,6 +58,8 @@ def main() -> int:
             with open(os.path.join(d, "in.json"), encoding="utf-8") as f:
                 data = json.load(f)
             t = time.perf_counter()
+            halt = os.path.join(d, "stop")                     # dejarlo a medias sin parar el proceso, que perdería lo que ya sabe
+            R.stop = lambda: os.path.exists(halt)
             out = ops[op](data, d, lambda v, s="": say(id=n, event="progress", value=v, text=s)) or {}
             out["ms"] = round((time.perf_counter() - t) * 1000, 1)
             part = os.path.join(d, "out.json.part")
@@ -64,6 +67,8 @@ def main() -> int:
                 json.dump(out, f, ensure_ascii=False)
             os.replace(part, os.path.join(d, "out.json"))
             say(id=n, event="done")
+        except R.Stopped:
+            say(id=n, event="stopped")
         except Exception as e:                         # noqa: BLE001
             say(id=n, event="failed", message=f"{type(e).__name__}: {e}", said=str(e) if type(e) is ValueError else "")
     return 0

@@ -3,6 +3,7 @@ lienzo con una o cuatro vistas, la barra de vistas y «Árbol y propiedades». A
 cambia algo está en `forms_view.FormsView`."""
 from __future__ import annotations
 
+import copy
 import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
@@ -1248,15 +1249,26 @@ class Ui(QObject):
 
         def done():
             t = e.text().strip()
-            if t == was:
+            e.setModified(False)
+            if t == done.was:
+                self.v.typing(fid, None)
                 return
+            done.was = t
             if not t and empty:
                 self.v.set_value(fid, key, None)
             elif not self.v.type_value(fid, key, t):
                 e.setText(was)
+                done.was = was
+                self.v.typing(fid, None)
+        done.was = was
         e.editingFinished.connect(done)
+        e.textEdited.connect(lambda t: self.v.type_ahead(fid, key, t))
         self.fields[key] = e
         self._row(text, e)
+
+    def typing(self) -> bool:
+        """¿Hay una medida a medio escribir?"""
+        return any(e.isModified() and e.hasFocus() for e in self.fields.values() if isinstance(e, QLineEdit))
 
     def _choice(self, key: str, text: str, value, items) -> None:
         fid = self.v.sel
@@ -1551,7 +1563,8 @@ class Ui(QObject):
         self.p_lay.addWidget(label("Deja lisa toda la pieza por ese lado, ya soldada."))
 
     def _f_hole(self, f: dict) -> None:
-        HC.fill(self, HO.of(f), lambda h, fid=f["id"]: self.v.use_hole(h, fid))
+        HC.fill(self, HO.of(f), lambda h, fid=f["id"]: self.v.use_hole(h, fid),
+                lambda h, fid=f["id"]: self.v.typing(fid, h and (lambda p: D.get(p, fid).update(copy.deepcopy(h)))))
 
     def _f_slot(self, f: dict) -> None:
         self._field("width", "Ancho", f["width"])

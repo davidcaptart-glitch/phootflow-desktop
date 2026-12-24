@@ -12,6 +12,8 @@ from . import doc as D
 
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
+TOOLED = ("extrude", "revolve", "hole", "slot")              # lo que hace su herramienta aparte y luego la suma o la resta
+
 
 def hard(part: dict, failed: list[dict]) -> list[dict]:
     """Los fallos que cambian la forma. De una pieza soldada se enseña lo que sale, y se dice lo que no; una hélice que no sale es solo un aviso."""
@@ -43,16 +45,17 @@ class Session:
     def failed(self) -> list[dict]:
         return (self.result or {}).get("failed", [])
 
-    def rebuild(self, seconds: float | None = None, cancel=None, progress=None) -> dict | None:
+    def rebuild(self, seconds: float | None = None, cancel=None, progress=None, soft=None) -> dict | None:
         from .engine import EngineError
         from .export import HELIX_SECONDS, helices
         if seconds is None and not self.simple and helices(self.part):
             seconds = HELIX_SECONDS
         try:
             r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
-                                             "simple": self.simple}, seconds, progress, cancel)
+                                             "simple": self.simple}, seconds, progress, cancel, soft)
         except EngineError as e:
             if e.code == "cancelled":
+                self.stale = self.stale or soft is not None and soft.is_set()
                 raise
             self.error, self.stale = str(e), True
             return None
@@ -71,8 +74,22 @@ class Session:
         r["trial"] = fid
         return r
 
-    def change(self, name: str, fn, progress=None, cancel=None) -> dict | None:
-        """`fn(pieza)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla o se cancela, no ha pasado nada."""
+    def peek(self, fn, fid: str, soft=None) -> dict | None:
+        """La herramienta de la operación `fid` con `fn(pieza)` hecho: lo que añade o quita, sin operar con la pieza ni cambiar nada. De un croquis, la
+        de la primera operación que lo usa. None = esa operación no tiene nada que enseñar así."""
+        part = copy.deepcopy(self.part)
+        fn(part)
+        op = D.get(part, fid)
+        if op["type"] == "sketch":
+            op = next((f for f in part["features"] if f.get("sketch") == fid and not f.get("off")), None)
+        if op is None or op["type"] not in TOOLED:
+            return None
+        plan = D.plan(part, op["id"], self.doc["params"], self.files)
+        return self.engine.call("peek", {"steps": plan["steps"], "mesh": self.mesh}, soft=soft)
+
+    def change(self, name: str, fn, progress=None, cancel=None, soft=None) -> dict | None:
+        """`fn(pieza)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla o se cancela, no ha pasado nada. Con `soft` (se
+        está escribiendo otra medida) lo escrito se queda en la receta y solo se deja el cálculo: `stale`."""
         from .engine import EngineError
         new = copy.deepcopy(self.doc)
         fn(D.first(new))
@@ -83,8 +100,10 @@ class Session:
         self._redo.clear()
         self.doc = new
         try:
-            return self.rebuild(None, cancel, progress)
+            return self.rebuild(None, cancel, progress, soft)
         except EngineError:                         # solo sale de ahí lo cancelado
+            if soft is not None and soft.is_set():
+                raise
             self.doc, self._redo = self._undo.pop()[1], redo
             raise
 

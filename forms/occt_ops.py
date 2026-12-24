@@ -53,7 +53,7 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum, TopAbs_State
 from OCP.TopExp import TopExp, TopExp_Explorer  # noqa: F401 - lo usa `occt_laser`
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Vertex
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
 from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape,
                              IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as Ancestors,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
@@ -61,6 +61,8 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, 
 
 from . import colors as CO
 from . import holes as HO
+from . import occt_patch as PT
+from . import occt_reuse as RU
 from . import sheet as SH
 
 FACE, EDGE, VERTEX = TopAbs_ShapeEnum.TopAbs_FACE, TopAbs_ShapeEnum.TopAbs_EDGE, TopAbs_ShapeEnum.TopAbs_VERTEX
@@ -107,9 +109,14 @@ def volume(shape) -> float:
 def center(shape, vol: float) -> tuple:
     """El centro de gravedad de un sólido cuyo volumen bueno es `vol`. El cálculo rápido vale si da ese mismo volumen y no hay superficies libres;
     si no, el de Gauss–Kronrod, que en un cono entero tarda segundos."""
+    fs = subshapes(shape, FACE)
+    free = any(BRepAdaptor_Surface(TopoDS.Face(f), False).GetType() not in SURF for f in fs)
+    if len(fs) > RU.MANY and not free:
+        v, c = RU.mass(fs)
+        if abs(v - vol) <= 1e-7 * abs(vol):
+            return c
     g = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, g, 1e-6)
-    free = any(BRepAdaptor_Surface(TopoDS.Face(f)).GetType() not in SURF for f in subshapes(shape, FACE))
     if free or abs(g.Mass() - vol) > 1e-7 * abs(vol):
         k = GProp_GProps()
         if BRepGProp.VolumePropertiesGK_s(shape, k, 1e-9, False, True, True, False) >= 0 and abs(k.Mass() - vol) <= 1e-6 * abs(vol):
@@ -126,7 +133,7 @@ def area(shape) -> tuple[float, tuple]:
 
 
 def valid(shape) -> bool:
-    return shape is not None and not shape.IsNull() and BRepCheck_Analyzer(shape).IsValid()
+    return RU.check(shape)
 
 
 def subshapes(shape, kind) -> list:
@@ -191,7 +198,7 @@ class Body:
         self.map = ShapeMap()
         TopExp.MapShapes_s(shape, FACE, self.map)
         self.names: list[frozenset] = [frozenset()] * self.map.Extent()
-        self._edges = self._near = self._ok = None
+        self._edges = self._near = self._ok = self._vol = None
         self._same, self._turn, self._area = None, {}, {}
         self.marks: list[dict] = []                             # las roscas que hace al cortar (`_mark`)
         for f, ns in names or ():
@@ -205,14 +212,21 @@ class Body:
         return bool(i)
 
     # Lo que se pregunta por cada cara y cada arista se calcula una vez: en una chapa con miles de agujeros, buscarlo cada vez eran minutos.
-    def ok(self) -> bool:
+    def ok(self, old: "Body | None" = None) -> bool:
+        """¿Es un sólido válido? `old` = el cuerpo del que sale: si aquel lo era, basta con mirar lo que ha cambiado."""
         if self._ok is None:
-            self._ok = valid(self.shape)
+            self._ok = old is not None and bool(old._ok) and RU.valid_after(self, old) or valid(self.shape)
         return self._ok
+
+    def volume(self) -> float:
+        if self._vol is None:
+            self._vol = volume(self.shape)
+        return self._vol
 
     def area(self, i: int) -> tuple[float, tuple]:
         if i not in self._area:
-            self._area[i] = area(self.map.FindKey(i + 1))
+            f = self.map.FindKey(i + 1)
+            self._area[i] = RU.area(f) if self.map.Extent() > RU.MANY else area(f)
         return self._area[i]
 
     def same(self, names) -> list[int]:
@@ -356,8 +370,8 @@ def edge_ref(b: Body, kin: Kin, k: int) -> dict:
     if not a["names"] or not c["names"]:
         raise Lost("Esta arista no tiene nombre estable")
     ref = {"a": a, "b": c, "ends": b.ends(e, i, j)}
-    mine, his = ({k for f in (*b.same(b.names[x]), x) for k in b.near(f)} for x in (i, j))
-    maybe = min(mine, his, key=len)
+    mine, his = ([b.near(f) for f in {*b.same(b.names[x]), x}] for x in (i, j))
+    maybe = {k for near in min(mine, his, key=lambda ns: sum(map(len, ns))) for k in near}
     pair = [x for x in map(es.__getitem__, sorted(maybe)) if {x[1], x[2]} == {i, j}
             or {b.names[x[1]], b.names[x[2]]} == {b.names[i], b.names[j]}]
     ref["of"] = len(pair)
@@ -622,6 +636,7 @@ class State:
         self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
         self.seams: dict[str, list] = {}                        # {cordón: sus líneas}
         self.loose: dict | None = None                          # un corte sobre todo el conjunto (`_everywhere`)
+        self.dry: list | None = None                            # con una lista, las herramientas se apuntan aquí y el cuerpo no se toca (`_peek`)
 
     @property
     def body(self) -> Body | None:
@@ -701,6 +716,9 @@ def _chain(into: dict, k: str) -> list[str]:
 
 
 def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
+    if st.dry is not None:
+        st.dry.append(tool)
+        return st.body or tool
     if fid and (st.loose is None or st.loose["first"]):
         st.home[fid] = st.focus
         st.tools[fid] = [*st.tools.get(fid, ()), ("cut" if op == "cut" else "add", tool)]
@@ -721,10 +739,11 @@ def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
     if not mk.IsDone():
         raise ValueError("OCCT no ha podido " + ("sumar" if op == "add" else "cortar"))
     b = carry(st.body, mk, mk.Shape(), (tool,))
+    RU.tick()
     b = unify(b)
     if not b.names:
         raise ValueError("No queda nada de la pieza")
-    if op == "cut" and abs(volume(b.shape) - volume(st.body.shape)) < 1e-9:
+    if op == "cut" and abs(b.volume() - st.body.volume()) < 1e-9:
         if st.loose is not None:
             return st.body
         raise ValueError("Este corte no toca la pieza")
@@ -1006,7 +1025,7 @@ def _carve(body: Body, tools: list[tuple[Body, Body, float]]) -> Body | None:
     except ValueError:
         return None
     gone = volume(body.shape) - volume(new.shape)
-    if not new.names or not valid(new.shape) or gone <= 0:
+    if not new.names or not new.ok(body) or gone <= 0:
         return None
     want = sum(v for _, _, v in tools)
     if abs(gone - want) > 1e-3 * want:                         # no es lo de una rosca entera: ¿le falta sitio o se ha equivocado?
@@ -1314,7 +1333,7 @@ def _hollow(st: State, s: dict, gone: list[int], t: float, every: bool) -> Body 
         new = carry(b, cut, cut.Shape(), (hole,))
     # la pared mide lo que se pide: si las de dentro se cruzan o se dan la vuelta, OCCT no siempre lo dice
     inner = [f for f, ns in new.faces() if any(n.startswith(pre) for n in ns)]
-    if not inner or not valid(new.shape) or not 0 < volume(new.shape) < volume(b.shape):
+    if not inner or not new.ok(b) or not 0 < new.volume() < volume(b.shape):
         return None
     far = BRepExtrema_DistShapeShape(_compound(inner), _compound([f for i, (f, _) in enumerate(b.faces()) if i not in gone]))
     return new if far.IsDone() and abs(far.Value() - t) < 1e-5 else None
@@ -1543,7 +1562,7 @@ def op_combine(st: State, s: dict) -> None:
             raise ValueError(f"OCCT no ha podido {what}")
         new = unify(carry(a, mk, mk.Shape(), (t,)))
         want = {"union": va + vt - vc, "subtract": va - vc, "intersect": vc}[op]
-        if not new.names or not valid(new.shape) or abs(volume(new.shape) - want) > 1e-5 * (va + vt):      # a veces OCCT se equivoca y no avisa
+        if not new.names or not new.ok(a) or abs(new.volume() - want) > 1e-5 * (va + vt):      # a veces OCCT se equivoca y no avisa
             raise ValueError(f"El motor no sabe {what} estos dos cuerpos: el resultado no cuadra con sus volúmenes")
         m = len(subshapes(new.shape, SOLID))
         if m > n and not s.get("pieces"):
@@ -1568,6 +1587,13 @@ _CACHE: collections.OrderedDict[str, tuple] = collections.OrderedDict()
 
 
 def _edge_info(e) -> dict:
+    got = RU.about(e)
+    if "info" not in got:
+        got["info"] = _edge_measure(e)
+    return dict(got["info"])
+
+
+def _edge_measure(e) -> dict:
     c = BRepAdaptor_Curve(e)
     a, z = c.FirstParameter(), c.LastParameter()
     g = GProp_GProps()
@@ -1587,6 +1613,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
     for n, s in enumerate(steps):
         key = hashlib.sha1((key + json.dumps(s, sort_keys=True)).encode()).hexdigest()
         hit = _CACHE.get(key)
+        RU.tick()
         if hit:
             _CACHE.move_to_end(key)
             st, bad, rd = hit
@@ -1603,7 +1630,8 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                     if s["type"] != "sketch" and not s.get("ref"):
                         new.focus = _target(new, s)
                     (_everywhere if s.get("all") else APPLY[s["type"]])(new, s)
-                    if any(b is not st.bodies.get(k) and not b.ok() for k, b in new.bodies.items()):
+                    RU.tick()
+                    if any(b is not st.bodies.get(k) and not b.ok(st.bodies.get(k)) for k, b in new.bodies.items()):
                         raise ValueError("El sólido que sale no es válido")
             except Exception as e:                             # noqa: BLE001 - una operación que falla no para las demás
                 text = str(e) if isinstance(e, ValueError) else f"OCCT: {type(e).__name__} {e}".strip()
@@ -1642,6 +1670,8 @@ def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
         return out
     b, faces, edges = st.body, [], []
     for i, (f, names) in enumerate(b.faces()):
+        if not i % 200:
+            RU.tick()
         s = surface(f)
         a, c = b.area(i)
         d = {"names": sorted(names), "kind": SURF.get(s.GetType(), "other"), "area": a, "center": c}
@@ -1656,6 +1686,8 @@ def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
             d["ref"] = None
         faces.append(d)
     for k, (e, i, j) in enumerate(b.edges()):
+        if not k % 400:
+            RU.tick()
         d = _edge_info(e)
         d["faces"] = [i, j]
         try:
@@ -1670,20 +1702,40 @@ def mesh(shapes, path: str, deflection: float, angle: float, f64: bool = False) 
     """Triángulos por cara en un binario (float32, o float64 para exportar, y uint32); la cabecera dice dónde está cada una."""
     w = "d" if f64 else "f"
     shapes = shapes if isinstance(shapes, list) else [shapes]
-    for shape in shapes:
-        BRepMesh_IncrementalMesh(shape, deflection, False, math.radians(angle), True)
+    nets = None if f64 else _nets(shapes, deflection, angle)      # lo que se exporta, entero y de una vez
+    if nets is None:
+        nets = {}
+        for shape in shapes:
+            BRepMesh_IncrementalMesh(shape, deflection, False, math.radians(angle), True)
     out, head, at, tris = open(path + ".part", "wb"), {"faces": [], "edges": []}, 0, 0
     with out:
         for f in (f for shape in shapes for f in subshapes(shape, FACE)):
             f = TopoDS.Face(f)
+            net = nets.get(RU.number(f)) if nets else None
+            if net is not None:
+                data = _net_data(f, net, w)
+                out.write(data)
+                head["faces"].append({"at": at, "nodes": len(net.pts), "tris": len(net.tris)})
+                at += len(data)
+                tris += len(net.tris)
+                continue
             loc = TopLoc_Location()
             t = BRep_Tool.Triangulation_s(f, loc)
             if t is None:
                 head["faces"].append(None)
                 continue
+            rev = f.Orientation() == REVERSED
+            seen, key = RU.about(f), ("mesh", w, rev)
+            had = seen.get(key) if not f64 else None
+            if had and had[0] is t:                            # los triángulos de antes, sin volver a sacarlos
+                out.write(had[1])
+                head["faces"].append({"at": at, "nodes": t.NbNodes(), "tris": t.NbTriangles()})
+                at += len(had[1])
+                tris += t.NbTriangles()
+                continue
+            RU.tick()
             tr = loc.Transformation()
             t.ComputeNormals()
-            rev = f.Orientation() == REVERSED
             k = -1.0 if rev else 1.0
             pos, nrm, tri = [], [], []
             for i in range(1, t.NbNodes() + 1):
@@ -1695,31 +1747,106 @@ def mesh(shapes, path: str, deflection: float, angle: float, f64: bool = False) 
             data = struct.pack(f"<{len(pos)}{w}", *pos) + struct.pack(f"<{len(nrm)}{w}", *nrm) \
                 + struct.pack(f"<{len(tri)}I", *tri)
             out.write(data)
+            if not f64:
+                seen[key] = t, data
             head["faces"].append({"at": at, "nodes": t.NbNodes(), "tris": t.NbTriangles()})
             at += len(data)
             tris += t.NbTriangles()
     os.replace(path + ".part", path)
-    head.update(file=os.path.basename(path), tris=tris, f64=f64)
+    head.update(file=os.path.basename(path), tris=tris, f64=f64, patched=len(nets))
     return head
+
+
+def _nets(shapes: list, deflection: float, angle: float) -> dict | None:
+    """Triangula para mirar rehaciendo, de las caras planas enormes, solo lo que ha cambiado: {número de cara: su malla}. Las demás las hace OCCT.
+    None = no hay ninguna enorme: todo de una vez."""
+    look = (deflection, angle)
+    huge = [f for s in shapes for f in RU.shapes(s, FACE) if RU.about(f).get("huge", None) is not False and PT.big(f)]
+    for s in shapes:
+        for f in RU.shapes(s, FACE):
+            RU.about(f).setdefault("huge", False)
+    if not huge:
+        return None
+    for f in huge:
+        RU.about(f)["huge"] = True
+    todo = [f for f in huge if RU.about(f).get(("net", look)) is None and RU.about(f).get("done") != look]
+    skip = ShapeMap()
+    for f in todo:
+        skip.Add(f)
+    BRepMesh_IncrementalMesh(_compound([f for s in shapes for f in RU.shapes(s, FACE) if not skip.Contains(f) and RU.about(f).get("done") != look
+                                        and RU.about(f).get(("net", look)) is None]), deflection, False, math.radians(angle), True)
+    beside = Ancestors()
+    if todo:
+        for s in shapes:
+            TopExp.MapShapesAndAncestors_s(s, EDGE, FACE, beside)
+
+    def line(e):
+        """Los puntos de una arista, los mismos que tiene la cara de al lado."""
+        for f in items(beside.FindFromKey(e)):
+            loc = TopLoc_Location()
+            t = None if skip.Contains(f) else BRep_Tool.Triangulation_s(TopoDS.Face(f), loc)
+            g = BRep_Tool.PolygonOnTriangulation_s(TopoDS.Edge(e), t, loc) if t is not None else None
+            if g is not None:
+                return [_xyz(t.Node(g.Node(i)).Transformed(loc.Transformation())) for i in range(1, g.NbNodes() + 1)]
+        return None
+    whole = []
+    for f in todo:
+        RU.tick()
+        net = PT.patch(f, look, line)
+        if net is None:
+            whole.append(f)
+        else:
+            RU.about(f)["net", look] = net
+            RU.about(f)["patched"] = True
+    if whole:
+        RU.tick()
+        BRepMesh_IncrementalMesh(_compound(whole), deflection, False, math.radians(angle), True)
+        for f in whole:
+            RU.about(f)["done"] = look
+    for f in todo:
+        PT.remember(f, look)
+    for s in shapes:
+        for f in RU.shapes(s, FACE):
+            RU.about(f).setdefault("done", look)
+    return {RU.number(f): RU.about(f)["net", look] for f in huge if RU.about(f).get("patched") and RU.about(f).get(("net", look)) is not None}
+
+
+def _net_data(f, net, w: str) -> bytes:
+    """Una malla rehecha, con la misma forma que las de OCCT."""
+    rev = f.Orientation() == REVERSED
+    p = BRepAdaptor_Surface(f).Plane().Position()
+    n = p.XDirection().Crossed(p.YDirection())
+    n = tuple((-c if rev else c) for c in _xyz(n))
+    pos = [c for q in net.pts for c in q]
+    tri = [k for a, b, c in net.tris for k in ((a, c, b) if rev else (a, b, c))]
+    return struct.pack(f"<{len(pos)}{w}", *pos) + struct.pack(f"<{len(pos)}{w}", *(n * len(net.pts))) + struct.pack(f"<{len(tri)}I", *tri)
 
 
 def polylines(b: Body, deflection: float) -> list:
     out = []
     for e, _, _ in b.edges():
-        c = BRepAdaptor_Curve(e)
-        if c.GetType() == CT.GeomAbs_Line:
-            out.append([_xyz(c.Value(c.FirstParameter())), _xyz(c.Value(c.LastParameter()))])
-            continue
-        q = GCPnts_QuasiUniformDeflection(c, deflection)
-        out.append([_xyz(q.Value(i)) for i in range(1, q.NbPoints() + 1)])
+        got = RU.about(e)
+        if ("line", deflection) not in got:
+            got["line", deflection] = _polyline(e, deflection)
+        out.append(got["line", deflection])
     return out
 
 
-def _sum(shape, mass: bool = True, ok: bool | None = None) -> dict:
+def _polyline(e, deflection: float) -> list:
+    c = BRepAdaptor_Curve(e)
+    if c.GetType() == CT.GeomAbs_Line:
+        return [_xyz(c.Value(c.FirstParameter())), _xyz(c.Value(c.LastParameter()))]
+    q = GCPnts_QuasiUniformDeflection(c, deflection)
+    return [_xyz(q.Value(i)) for i in range(1, q.NbPoints() + 1)]
+
+
+def _sum(shape, mass: bool = True, ok: bool | None = None, v: float | None = None) -> dict:
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
-    v = volume(shape)
-    return {"valid": valid(shape) if ok is None else ok, "volume": v, **({"center": center(shape, v)} if mass else {}), "area": area(shape)[0], "solids": len(subshapes(shape, SOLID)),
+    v = volume(shape) if v is None else v
+    fs = subshapes(shape, FACE)
+    return {"valid": valid(shape) if ok is None else ok, "volume": v, **({"center": center(shape, v)} if mass else {}), "area": area(shape)[0] if len(fs) <= RU.MANY else sum(RU.area(f)[0] for f in fs),
+            "solids": len(subshapes(shape, SOLID)),
             "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
 
 
@@ -1743,7 +1870,7 @@ def _painted(done: list, st: State, ref: dict) -> list[int]:
 def _look(m: dict, n: int) -> tuple[float, float, bool]:
     """Con qué detalle se hace la malla. La de mirar, con miles de aristas, más basta: a la vista es igual y tarda la tercera parte."""
     angle, f64 = m.get("angle", 15.0), bool(m.get("f64"))
-    return m.get("deflection", 0.1), angle if f64 else max(angle, min(30.0, n / 170)), f64
+    return m.get("deflection", 0.1), angle if f64 else max(angle, 5.0 * math.ceil(min(30.0, n / 170) / 5) if n > 1700 else 0.0), f64
 
 
 def _rebuild(data, d, progress) -> dict:
@@ -1785,7 +1912,7 @@ def _rebuild(data, d, progress) -> dict:
         marks += [{**m, "body": k} for m in ms]
     out["threads"] = [{k: v for k, v in m.items() if k not in ("thread", "wall", "seen", "run")} for m in marks]
     out["simple"] = simple
-    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass")), b.ok()), "faces": len(b.names)} for k, one, b in done]
+    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass")), b.ok(), b.volume()), "faces": len(b.names)} for k, one, b in done]
     lo, hi = zip(*(x["bbox"] for x in out["bodies"]))
     out["body"] = {"valid": all(x["valid"] for x in out["bodies"]), **{n: sum(x[n] for x in out["bodies"]) for n in ("volume", "area", "solids")},
                    "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]]}
@@ -1814,6 +1941,28 @@ def _rebuild(data, d, progress) -> dict:
         name = str(data["step"])
         write_step([(b.shape, name if len(done) == 1 else f"{name} {i}") for i, (_, _, b) in enumerate(done, 1)], os.path.join(d, "pieza.step"))
     return out
+
+
+def _peek(data, d, progress) -> dict:
+    """La vista mientras se escribe: lo que añade o quita el último paso, tal cual, sin operar con la pieza. {tool: su malla o None (no tiene una que
+    enseñar: un redondeo, un vaciado…), message}. No cambia nada ni queda guardado."""
+    steps = data["steps"]
+    st = run(steps[:-1])[0].copy()
+    s, st.dry, text = dict(steps[-1]), [], ""
+    try:
+        if s.get("error"):
+            raise ValueError(s["error"])
+        if s["type"] != "sketch" and not s.get("ref"):
+            st.focus = _target(st, s)
+        APPLY[s["type"]](st, s)
+    except Exception as e:                                     # noqa: BLE001 - se sabrá al terminar de escribir
+        text = str(e) if isinstance(e, ValueError) else ""
+    m = data.get("mesh") or {}
+    tool = mesh([b.shape for b in st.dry], os.path.join(d, "tool.bin"), m.get("deflection", 0.1), m.get("angle", 15.0)) if st.dry else None
+    if tool:
+        tool["edges"] = [ln for b in st.dry for ln in polylines(b, m.get("deflection", 0.1))]
+    return {"tool": tool,
+            "message": "" if st.dry else text}
 
 
 def write_step(shapes: list, path: str) -> None:
@@ -1854,6 +2003,7 @@ def _measure(data, d, progress) -> dict:
 
 def _forget(data, d, progress) -> dict:
     _CACHE.clear()
+    RU.forget()
     return {}
 
 
@@ -1886,5 +2036,51 @@ def _hog(data, d, progress) -> dict:
         keep.append(bytearray(50 * 1024 * 1024))
 
 
-OPS = {"check": _check, "rebuild": _rebuild, "measure": _measure, "forget": _forget}
-TEST_OPS = {"_hang": _hang, "_crash": _crash, "_hog": _hog}
+def _spoiled(data, d, progress) -> dict:
+    """Chapas con la cara de arriba cambiada a mano, bien y mal: [lo que dice mirar solo lo que cambia (y si duda, todo), lo que dice mirarlo todo]."""
+    n = data["n"]
+    plate = BRepPrimAPI_MakeBox(6.0 * n, 6.0 * n, 3.0).Shape()
+    holes = [BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(6.0 * i + 3, 6.0 * j + 3, 0), gp_Dir(0, 0, 1)), 2.0, 3.0).Shape() for i in range(n) for j in range(n)]
+    mk, a, t = BRepAlgoAPI_Cut(), List_TopoDS_Shape(), List_TopoDS_Shape()
+    a.Append(plate)
+    for h in holes:
+        t.Append(h)
+    mk.SetArguments(a)
+    mk.SetTools(t)
+    mk.Build()
+    old = Body(subshapes(mk.Shape(), SOLID)[0])
+    assert old.ok()
+    top = next(f for f, _ in old.faces() if abs(old.area(old.map.FindIndex(f) - 1)[1][2] - 3) < 1e-9)
+    put = BRep_Builder()
+
+    def ring(x, y, r):
+        c = gp_Circ(gp_Ax2(gp_Pnt(x, y, 3), gp_Dir(0, 0, 1)), r)
+        return TopoDS.Wire(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(c).Edge()).Wire().Reversed())
+
+    def with_ring(*c):
+        """La cara de arriba con un contorno más, puesto a la fuerza."""
+        g = TopoDS.Face(top.EmptyCopied())
+        for w in subshapes(top, TopAbs_ShapeEnum.TopAbs_WIRE):
+            put.Add(g, w)
+        put.Add(g, ring(*c))
+        return g
+    olds = [(top, RU._edges(top))]
+    good = Body(BRepAlgoAPI_Cut(old.shape, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(6, 6, 0), gp_Dir(0, 0, 1)), 0.8, 3.0).Shape()).Shape())
+    out = {"good": [RU.valid_after(good, old), valid(good.shape)]}
+    for name, c in (("crossed", (6, 3, 1.5)), ("outside", (-20, 3, 1.0)), ("inside", (3, 3, 1.0))):
+        g = with_ring(*c)
+        out[name] = [RU._face_ok(g, olds), BRepCheck_Analyzer(g).IsValid()]
+    s = TopoDS_Solid()                                         # le falta una cara: abierto
+    put.MakeSolid(s)
+    sh = TopoDS_Shell()
+    put.MakeShell(sh)
+    for f, _ in old.faces()[1:]:
+        put.Add(sh, f)
+    put.Add(s, sh)
+    s = Body(s)
+    out["open"] = [RU.valid_after(s, old), valid(s.shape)]
+    return out
+
+
+OPS = {"check": _check, "rebuild": _rebuild, "peek": _peek, "measure": _measure, "forget": _forget}
+TEST_OPS = {"_spoiled": _spoiled, "_hang": _hang, "_crash": _crash, "_hog": _hog}

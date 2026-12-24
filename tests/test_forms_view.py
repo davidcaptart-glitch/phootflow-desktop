@@ -355,6 +355,74 @@ class Ventana(unittest.TestCase):
         w.select("")
         self.assertNotIn("Fondo de rosca", w.ui.fields)          # sin la herramienta, vuelven las propiedades de la pieza
 
+    def test_typing_a_measure(self):
+        """Mientras se escribe se ve la herramienta; escribir otra vez deja el cálculo de antes, y nunca se pierde lo escrito."""
+        w = self.w
+        self.plate()
+        top = next(f for f in w.s.shown["topology"]["faces"] if f.get("frame") and f["frame"]["n"][2] > 0.9)
+        w.change("Agujero", lambda p: G.drill(p, top, (30, 20), 4.0, 3.0))
+        self.idle()
+        fid, before = w.part["features"][-1]["id"], self.vol
+        w.select(fid)
+        ghost = lambda: next((n for n in self.v.sc["nodes"] if n["id"] == "ghost-typed"), None)      # noqa: E731
+        wide = lambda: float(np.ptp(self.v.sc["meshes"][ghost()["mesh"]]["prims"][0]["pos"][:, 0]))   # noqa: E731
+        real, calls = w.engine.call, []
+
+        def slow(op, data=None, *a):                             # una pieza que tarda: deja de esperar si se lo piden
+            calls.append(op)
+            soft = a[3] if len(a) > 3 else None
+            if op == "rebuild" and soft is not None and hold[0] and soft.wait(5):
+                raise E.EngineError("cancelled")
+            return real(op, data, *a) if op == "rebuild" else real(op, data)
+        hold = [False]
+        w.engine.call = lambda op, data=None, *a, **k: slow(op, data, *a) if op == "rebuild" else (calls.append(op), real(op, data, *a, **k))[1]
+        self.addCleanup(lambda: setattr(w.engine, "call", real))
+
+        def write(text, enter=True):
+            e = w.ui.fields["Diámetro"]
+            w.activateWindow()
+            e.setFocus()
+            e.selectAll()
+            QTest.keyClicks(e, text)
+            if enter:
+                QTest.keyClick(e, Qt.Key_Return)
+        write("8", False)
+        self.assertTrue(wait(until=ghost))
+        self.assertAlmostEqual(wide(), 8, delta=0.1)
+        self.assertGreaterEqual(len(self.v.typed_lines), 2)      # su contorno, por encima: dentro de la pieza no se vería
+        self.assertEqual((self.vol, w.feature()["diameter"], "rebuild" in calls), (before, 4.0, False))   # la pieza, sin tocar
+        write("hola", False)
+        self.assertEqual((ghost(), self.v.typed_lines), (None, []))      # lo que no es una medida no se enseña
+        write("6")
+        self.idle()
+        self.assertIsNone(ghost())
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8 - math.pi * 9 * 3, delta=1e-3)
+        hold[0] = True                                           # ahora, una que tarda: 7, y sin esperar, 9
+        write("7")
+        wait(60)
+        self.assertTrue(w.busy)
+        n = len(calls)
+        write("9", False)
+        self.assertTrue(wait(until=lambda: not w.busy, most=2000))      # se ha dejado al teclear
+        self.assertEqual((w.feature()["diameter"], w.s.stale, w.ui.fields["Diámetro"].text()), (7, True, "9"))   # ni lo de antes ni lo de ahora se pierde
+        hold[0] = False
+        QTest.keyClick(w.ui.fields["Diámetro"], Qt.Key_Return)
+        self.idle()
+        self.assertEqual((w.feature()["diameter"], w.s.stale, calls[n:].count("rebuild")), (9, False, 1))
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8 - math.pi * 81 / 4 * 3, delta=1e-3)
+        hold[0] = True                                           # y si se arrepiente y no escribe nada más, la pieza se pone al día sola
+        write("5")
+        wait(60)
+        write("5", False)
+        self.assertTrue(wait(until=lambda: not w.busy, most=2000))
+        hold[0] = False
+        QTest.keyClick(w.ui.fields["Diámetro"], Qt.Key_Return)
+        self.assertTrue(wait(until=lambda: not w.busy and not w.s.stale, most=6000))
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8 - math.pi * 25 / 4 * 3, delta=1e-3)
+        w.undo()
+        self.idle()
+        self.assertEqual(w.feature()["diameter"], 9)
+
     def bodies(self):
         """El bloque de 60 × 40 × 20 y un cilindro aparte que lo atraviesa."""
         w = self.w
