@@ -289,7 +289,7 @@ def intent(shell, iid: str) -> bool:
     if it.action == "soon":
         QMessageBox.information(shell, "Preparar para producción",
                                 "AI TO PRODUCTION llegará pronto: revisará un archivo y lo dejará listo para DTF, "
-                                "imprenta, corte o láser.\n\nMientras tanto, el preflight está en Flow (imprenta) y en "
+                                "imprenta, corte o láser.\n\nMientras tanto, la revisión para imprenta está en Flow (imprenta) y en "
                                 "DTF Production.")
         return False
     if it.action == "folder":

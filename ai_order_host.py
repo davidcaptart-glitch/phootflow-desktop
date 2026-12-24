@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QLineEdit, QMenu,
 
 import ai_order as O
 import settings_link as SL
+from textos import claro
 
 tr = SL.tr
 IDLE_S = 20.0                   # sin tocar ratón, teclado ni lápiz este rato = no está haciendo nada
@@ -214,7 +215,7 @@ class Ctl(QObject):
         except Exception as e:
             import traceback
             traceback.print_exc()
-            QMessageBox.warning(self.shell, tr("Encargo"), tr("No se ha podido empezar el encargo.") + f"\n\n{e}")
+            QMessageBox.warning(self.shell, tr("Encargo"), tr("No se ha podido empezar el encargo.") + f"\n\n{claro(e)}")
             return False
         self.follow(order)
         self.open(order.state.id)

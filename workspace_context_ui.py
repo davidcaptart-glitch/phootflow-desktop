@@ -27,6 +27,7 @@ from workspace_context import recommend as RC
 from workspace_context import signals as S
 from workspace_context import targets as T
 from workspace_context.model import ENVIRONMENT, SESSION_TYPE, WORKSPACE
+from textos import claro
 
 SOURCE_LABEL = {
     "proyecto": "lo que usaste en esta carpeta", "regla": "tu regla", "memoria": "lo que sueles elegir",
@@ -472,7 +473,7 @@ class ProfileManager(QDialog):
         try:
             p, notes = self.store.import_file(path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Importar perfil", f"No se pudo importar:\n{e}")
+            QMessageBox.warning(self, "Importar perfil", f"No se pudo importar:\n{claro(e)}")
             return
         self._fill(p["id"])
         if notes:

@@ -17,6 +17,7 @@ import tempfile
 
 import ratings as RT
 from workspaces import photo_sessions as PS
+from textos import claro
 
 HOW = {"edits": "con el retoque de Edits", "studio": "con el revelado de Studio", "events": "con la edición de Events",
        "base": "con el revelado de partida"}
@@ -254,7 +255,7 @@ def write_files(rows: list[dict], specs: dict, dest, known: dict, faces=None, pr
                     if progress:
                         progress(i * len(specs) + j + 1, total)
             except Exception as e:  # noqa: BLE001 - una foto rota no tumba la entrega
-                res["errors"].append((r["name"], f"{type(e).__name__}: {e}"))
+                res["errors"].append((r["name"], claro(e)))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if base:

@@ -33,6 +33,7 @@ import icons as I
 import theme as T
 from references import fetch as RF
 from references import model as RM
+from textos import claro
 
 try:
     from settings_link import tr
@@ -742,7 +743,7 @@ class ReferencesPanel(QWidget):
             try:
                 out.append(self.board.add_file(p))
             except (RM.RefError, OSError) as e:
-                errs.append(f"{os.path.basename(p)}: {e}")
+                errs.append(f"{os.path.basename(p)}: {claro(e)}")
         self._added(out, errs)
         return out
 

@@ -13,6 +13,7 @@ import ctypes
 import json
 import os
 import sys
+from textos import claro
 
 ENTROPY = b"PhootFlow-storage-secret-v1"
 
@@ -87,7 +88,7 @@ class SecretFile:
         try:
             return json.loads(unprotect(raw, self.entropy).decode("utf-8"))
         except (SecretError, ValueError, UnicodeDecodeError) as e:
-            raise SecretError(f"El permiso guardado no se puede leer: {e}") from e
+            raise SecretError(f"El permiso guardado no se puede leer: {claro(e)}") from e
 
     def write(self, data: dict) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)

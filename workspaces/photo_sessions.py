@@ -19,6 +19,7 @@ import re
 import shutil
 import time
 import uuid
+from textos import claro
 
 SIDECARS = (".xmp",)          # se copian con su foto al importar
 ORIGINS = ("link", "import")
@@ -217,7 +218,7 @@ def import_photos(sources, dest: str, progress=None, cancel=lambda: False) -> di
             rep["copied"] += 1
             rep["renamed"] += stem != base
         except OSError as e:
-            rep["errors"].append(f"{os.path.basename(src)}: {e}")
+            rep["errors"].append(f"{os.path.basename(src)}: {claro(e)}")
         finally:
             if progress:
                 progress(i + 1, len(order))

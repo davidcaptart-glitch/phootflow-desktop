@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDi
 import app_settings as AS
 import theme as T
 import settings_link as SL
+from textos import claro
 
 PINK, VIOLET = T.ACCENT, T.VIOLET
 WHITE = "#FFFFFF"
@@ -758,7 +759,7 @@ class SettingsScreen(QWidget):
             subprocess.Popen([sys.executable, "--formatos"] if frozen else
                              [sys.executable, os.path.join(here, "phootflow_visor.py"), "--formatos"])
         except OSError as e:
-            self._info("PhootFlow Visor", f"No se ha podido abrir: {e}")
+            self._info("PhootFlow Visor", f"No se ha podido abrir: {claro(e)}")
 
     def _build_general(self, p: Page) -> None:
         import shell_welcome as SWL
@@ -1126,7 +1127,7 @@ class SettingsScreen(QWidget):
             import drive as D
             D.Drive(self.cfg).disconnect()
         except Exception as e:
-            self._info("Google Drive", f"No se pudo desconectar: {e}")
+            self._info("Google Drive", f"No se pudo desconectar: {claro(e)}")
         self._refresh_storage()
 
     def _pexels_store(self):
@@ -1206,7 +1207,7 @@ class SettingsScreen(QWidget):
         try:
             PPF.set_default(self.cfg, kind, pid)
         except Exception as e:
-            self._info("Marca de agua", str(e))
+            self._info("Marca de agua", claro(e))
 
     # ---------------------------------------------------------- Privacidad
     def _build_privacy(self, p: Page) -> None:
@@ -1458,7 +1459,7 @@ class SettingsScreen(QWidget):
             try:
                 AS.remove_model(mid, self.cfg)
             except OSError as e:
-                self._info("Quitar el modelo", str(e))
+                self._info("Quitar el modelo", claro(e))
             self._refresh_ai()
             return
         self._busy.add(mid)
@@ -1469,7 +1470,7 @@ class SettingsScreen(QWidget):
             try:
                 AS.ensure_model(mid, self.cfg, lambda a, b: b and self._bridge.progress.emit(mid, int(a * 100 / b)))
             except Exception as e:      # sin red, suma que no cuadra…
-                err = f"{type(e).__name__}: {e}"
+                err = claro(e)
             self._bridge.done.emit(mid, err)
 
         threading.Thread(target=job, daemon=True).start()
@@ -1589,7 +1590,7 @@ class SettingsScreen(QWidget):
             import license as LIC
             e = LIC.evaluate()
         except Exception as ex:
-            self.r_lic.desc.setText(f"No se pudo leer: {ex}")
+            self.r_lic.desc.setText(f"No se pudo leer: {claro(ex)}")
             self.r_lic.desc.show()
             return
         state = {"activa": "Activa", "sin_licencia": "Sin licencia", "revocada": "Revocada", "caducada": "Caducada",

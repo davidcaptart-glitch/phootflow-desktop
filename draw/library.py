@@ -18,6 +18,7 @@ import re
 import zipfile
 
 from draw import brush as BR
+from textos import claro
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILTIN_DIR = os.path.join(HERE, "assets", "pinceles")
@@ -61,7 +62,7 @@ class Library:
                     with open(path, encoding="utf-8") as fh:
                         b, warn = BR.clean(json.load(fh))
                 except (OSError, ValueError) as e:
-                    self.warnings.append(f"{f}: {e}")
+                    self.warnings.append(f"{f}: {claro(e)}")
                     self._quarantine(path)
                     continue
                 if not b["id"]:
@@ -82,7 +83,7 @@ class Library:
             with open(path, encoding="utf-8") as fh:
                 pk = json.load(fh)
         except (OSError, ValueError) as e:
-            self.warnings.append(f"{os.path.basename(path)}: {e}")
+            self.warnings.append(f"{os.path.basename(path)}: {claro(e)}")
             return
         pid = pk.get("pack") or os.path.splitext(os.path.basename(path))[0]
         self.packs[pid] = pk.get("name", pid)

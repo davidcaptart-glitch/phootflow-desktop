@@ -18,6 +18,7 @@ from settings_link import tr
 from visor import files as F
 from visor.canvas import Canvas
 from visor.loader import Loader
+from textos import coma
 
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 # vistas (`render3d.views.VIEWS`) y formas de verlo (`render3d.pbr.MODES`), sin cargar el 3D para una foto
@@ -360,7 +361,7 @@ class Window(QWidget):
         self.canvas.set_image(r["levels"], r["full"], self.kind == "svg", keep)
         self.stack.setCurrentWidget(self.canvas)
         if self.kind == "svg":
-            w, h = (f"{v:g}" for v in (round(r["full"][0], 1), round(r["full"][1], 1)))
+            w, h = (f"{coma(v):g}" for v in (round(r["full"][0], 1), round(r["full"][1], 1)))
             self._say(f"{w} × {h} px · {tr('se ve nítido a cualquier tamaño')}" if not r["note"] else r["note"], bool(r["note"]))
         else:
             self._say(tr("Cargando la foto completa…") if r["stage"] == "quick" and self.kind == "raw" else r["note"], bool(r["note"]))

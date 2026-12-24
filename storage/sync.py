@@ -36,6 +36,7 @@ import uuid
 
 from storage import registry as RG
 from storage.providers import base as PB
+from textos import claro
 
 FILE = os.path.join("almacenamiento", "cola.db")
 KINDS = ("upload", "download", "free_local")
@@ -464,7 +465,7 @@ class SyncQueue:
             n = t["attempts"] + 1
             state = "queued" if n < MAX_ATTEMPTS else "failed"
             self._x("update task set state = ?, attempts = ?, error = ?, updated = ? where id = ?",
-                    (state, n, f"{type(e).__name__}: {e}", self._clock(), t["id"]))
+                    (state, n, claro(e), self._clock(), t["id"]))
             if t["file_id"]:
                 self._changed(t["file_id"])
             if state == "queued":

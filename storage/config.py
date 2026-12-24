@@ -29,6 +29,7 @@ import uuid
 
 from storage.registry import CATEGORIES
 from storage import providers as P
+from textos import claro
 
 SCHEMA = 1
 FILE = "almacenamiento.json"
@@ -38,7 +39,7 @@ MODES = {"local": "Solo en este equipo",
          "hybrid": "Híbrido: la copia buena aquí y otra en la nube",
          "cloud_cache": "En la nube; aquí solo lo que estás usando"}
 MODE_ALIASES = {"cloud_first": "cloud_cache"}      # nombre de la etapa S2
-KEEP_LOCAL = {"all": "Todo", "working": "Lo que estoy usando", "none": "Nada (solo caché)"}
+KEEP_LOCAL = {"all": "Todo", "working": "Lo que estoy usando", "none": "Nada (solo una copia temporal)"}
 FIELDS = ("account", "root", "structure", "mode", "keep_local", "versions", "backup")
 DEFAULTS = {"account": None, "root": "", "structure": "", "mode": "share", "keep_local": "working",
             "versions": 10, "backup": False}          # «share»: conectar una cuenta no enciende el híbrido
@@ -273,5 +274,5 @@ def problems(cfg: dict) -> list[str]:
         try:
             P.clean_path((r.get("target") or {}).get("root", ""))
         except P.PathError as e:
-            out.append(f"Regla {rid}: {e}")
+            out.append(f"Regla {rid}: {claro(e)}")
     return out
