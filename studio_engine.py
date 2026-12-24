@@ -771,11 +771,14 @@ def detail_stage(y: np.ndarray, s: dict, scale: float = 1.0, native: float = 204
     return y
 
 
-def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "") -> np.ndarray:
+def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "", zone=None) -> np.ndarray:
+    """Viñeta, grano y texturas. `zone` = (x, y, ancho, alto de la foto entera) si `y` es solo un trozo: la viñeta es
+    la de la foto."""
     h, w = y.shape[:2]
+    zx, zy, zw, zh = zone or (0, 0, w, h)
     if s["vignette"]:  # en lineal de pantalla: oscurecer multiplica, aclarar va hacia blanco sin quemar (finish.rs)
-        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        r = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2)) / math.sqrt(2)
+        yy, xx = np.mgrid[zy:zy + h, zx:zx + w].astype(np.float32)
+        r = np.hypot((xx - zw / 2) / (zw / 2), (yy - zh / 2) / (zh / 2)) / math.sqrt(2)
         t = (_smooth(r, 0.35, 1.0) * abs(s["vignette"]) / 100.0)[..., None]
         d = _lin(np.clip(y, 0, 1))
         d = d * (1 - 0.95 * t) if s["vignette"] < 0 else d + (1 - d) * t * 0.85
@@ -1373,7 +1376,7 @@ PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "pe
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:
-    safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in name).strip() or "Preset"
+    safe = "".join(c if c.isalnum() or c in " -_()" else "_" for c in name).strip() or "Preset"
     return os.path.join(user_presets_dir(cfg_dir), safe + ".json")
 
 

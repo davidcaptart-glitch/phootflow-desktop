@@ -1824,9 +1824,10 @@ def develop(ph: Photo, st: Settings) -> np.ndarray:
     return np.clip(rotate(develop_lin(load_full(ph), ph, st), ph.angle), 0, 1)
 
 
-def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | None = None) -> np.ndarray:
+def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | None = None, zone=None) -> np.ndarray:
     """El revelado de Events sobre una imagen lineal (entera o una zona), SIN girar. Todo es local salvo los
-    ajustes de sesión, que llegan en `st`: por eso sirve también para el detalle al 100 % de una zona."""
+    ajustes de sesión, que llegan en `st`: por eso sirve también para el detalle al 100 % de una zona (`zone`, dónde cae:
+    `event_presets.zone_of`)."""
     sty = dict(styles.BASE, **(ph.live_style or st.style or {}))
     g = tone(lin, ph.ev + float(sty["ev_bias"]))
     del lin
@@ -1871,7 +1872,7 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     if sty.get("cube"):
         k = float(sty.get("cube_strength", 1.0)) if ph.lut_strength is None else float(ph.lut_strength)
         out = luts.apply(out, sty["cube"], k)
-    out = apply_look(out, photo_look(ph, st))
+    out = apply_look(out, photo_look(ph, st), zone, ph.dhash & 0xFFFFFFFF)
     if sty.get("grain_s"):  # «Grano» de los ajustes de la sesión (barra derecha de Events): el grano común
         import night_fx as NF
         out = NF.studio_classic(out, float(sty["grain_s"]), seed=ph.dhash & 0xFFFFFFFF)
@@ -1961,9 +1962,13 @@ COLOR_LOOKS: dict[str, dict] = {
 }
 
 
-def apply_look(rgb01: np.ndarray, name: str) -> np.ndarray:
+def apply_look(rgb01: np.ndarray, name: str, zone=None, seed: int = 0) -> np.ndarray:
     """Look de color sobre la imagen ya revelada (sRGB 0..1), en Lab: calidez/matiz, saturación, contraste,
-    desvaído (negros levantados), tono en sombras y luces. «Natural» no cambia nada."""
+    desvaído (negros levantados), tono en sombras y luces. «Natural» no cambia nada. Un preset de eventos
+    («preset:…») es un look más: lo pone `event_presets`."""
+    if name and name.startswith("preset:"):
+        import event_presets
+        return event_presets.apply(rgb01, name, zone, seed)
     p = COLOR_LOOKS.get(name)
     if not p or p == _LK:
         return rgb01
@@ -1982,6 +1987,13 @@ def apply_look(rgb01: np.ndarray, name: str) -> np.ndarray:
     lab[..., 2] = lab[..., 2] * p["sat"] + p["warm"] + w_sh * p["sh"][1] + w_hi * p["hi"][1]
     lab[..., 0] = L * 100
     return np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB), 0, 1)
+
+
+def _mono_look(name: str) -> bool:
+    if not name.startswith("preset:"):
+        return False
+    import event_presets
+    return event_presets.look_is_mono(name)
 
 
 def photo_look(ph: "Photo", st: "Settings") -> str:
@@ -2207,15 +2219,16 @@ def export(ph: Photo, st: Settings, out_dir: str, version: str = "") -> list[str
         wanted.append("Original")
     wanted += [r for r in st.ratios if r in ph.crops and r not in wanted]
     written = []
+    mono = _mono_look(photo_look(ph, st))   # un preset de B/N: se entrega en «Blanco y negro», como desde Studio
     for ratio in wanted:
         x0, y0, x1, y1 = ph.crops[ratio]
         c = img[int(round(y0 * H)):int(round(y1 * H)), int(round(x0 * W)):int(round(x1 * W))]
         if ratio == ph.best:
-            written += save_delivery(c, out_dir, ph.name, False, st, exif)
+            written += save_delivery(c, out_dir, ph.name, mono, st, exif)
         else:
             written += save_sizes(c, os.path.join(out_dir, FORMATS_DIR, _tag(ratio)),
                                   f"{ph.name}_{_tag(ratio) if ratio != 'Original' else 'original'}", st, exif)
-    if st.bw and not st.style.get("bw") and photo_bw_style(ph, st) != BW_NONE:  # B/N del formato sugerido
+    if st.bw and not mono and not st.style.get("bw") and photo_bw_style(ph, st) != BW_NONE:  # B/N del formato sugerido
         x0, y0, x1, y1 = ph.crops[ph.best]
         c = img[int(round(y0 * H)):int(round(y1 * H)), int(round(x0 * W)):int(round(x1 * W))]
         del img
@@ -2554,6 +2567,10 @@ def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None, ro
     rows.update(rows_of or {})
     _tell_review(photos, work_dir, "before")
     os.makedirs(work_dir, exist_ok=True)
+    used = {r.get("look") for r in rows.values() if str(r.get("look") or "").startswith("preset:")}
+    if used:
+        import event_presets
+        event_presets.remember(work_dir, used)
     tmp = os.path.join(work_dir, "revision.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(json.dumps(rows, ensure_ascii=False))   # de una vez (con 10.000 fotos, 0,6 s → 0,05 s por guardado)
@@ -2579,6 +2596,8 @@ def load_review(photos: list[Photo], work_dir: str) -> int:
     except (OSError, ValueError):
         return 0
     n, looks = 0, live_looks(work_dir)
+    import event_presets
+    event_presets.attach(work_dir)          # los presets que usa la sesión, con su copia
     for ph in photos:
         r = rows.get(os.path.basename(ph.path))
         if r:

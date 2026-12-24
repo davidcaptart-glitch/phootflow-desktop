@@ -172,7 +172,12 @@ def save_for_session(work_dir: str, values: dict, preset: str = "") -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    if str(values.get("look") or "").startswith("preset:"):
+        import event_presets
+        event_presets.remember(work_dir, [values["look"]])       # con su copia: la sesión sale igual aunque se borre
 
 
 def load_for_session(work_dir: str) -> dict | None:
+    import event_presets
+    event_presets.attach(work_dir)
     return _read(os.path.join(work_dir, SESSION_FILE))

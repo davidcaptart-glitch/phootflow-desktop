@@ -160,7 +160,18 @@ def load(path: str) -> dict:
     return lut
 
 
+def put_table(name: str, table: np.ndarray) -> None:
+    """Registra una tabla ya calculada ([b, g, r, 3], 0..1) como un LUT más: la usan los presets de eventos."""
+    with _LOCK:
+        mine = [k for k in _CACHE if k.startswith("@preset/")]
+        for k in mine[:max(0, len(mine) - 95)]:
+            del _CACHE[k]
+        _CACHE[name] = {"size": table.shape[0], "table": np.asarray(table, np.float32), "is3d": True,
+                        "dmin": np.zeros(3, np.float32), "dmax": np.ones(3, np.float32)}
+
+
 _DENSE: dict[str, np.ndarray] = {}
+DENSE_KEEP = 3                # tablas a la vez: una sesión puede llevar un preset por parte, y dos fotos en paralelo
 DENSE_MIN_PIXELS = 2_000_000  # a partir de aquí compensa la tabla de 256³ (fotos a resolución completa)
 
 
@@ -178,7 +189,8 @@ def _dense(path: str) -> np.ndarray:
         block = np.stack([rr, gg, bb], -1).reshape(-1, 256, 3)
         t[r:r + 16] = (_trilinear(block, path, 1.0) * 255 + 0.5).astype(np.uint8).reshape(-1, 256, 256, 3)
     with _LOCK:
-        _DENSE.clear()  # una sola tabla en memoria: en una sesión se usa un único LUT
+        while len(_DENSE) >= DENSE_KEEP:
+            _DENSE.pop(next(iter(_DENSE)))
         _DENSE[path] = t
     return t
 

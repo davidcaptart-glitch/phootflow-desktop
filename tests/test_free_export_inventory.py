@@ -56,6 +56,7 @@ INVENTORY = {
     "app.py::run": ENGINE + ": el Worker llama a app.py::export",
     "app.py::selftest": "prueba de humo del programa",
     "app_settings_ui.py::_add_synced": OWN,
+    "event_presets.py::export": OWN + " (un preset tuyo)",
     "library_cloud_ui.py::ask_folder": OWN + " (dónde buscar lo que se ha perdido)",
     "brand_core/guidelines.py::export_pdf": SPACE + " (Brand Studio)",
     "brand_core/package.py::_write_logos": SPACE + " (Brand Studio)",

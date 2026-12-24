@@ -2475,7 +2475,8 @@ class Main(QMainWindow):
             E.develop_lin(self._full[1][::6, ::6], ph, st, stats)
 
         def dev(part):
-            out = E.develop_lin(part, ph, st, stats)
+            import event_presets as EP
+            out = E.develop_lin(part, ph, st, stats, EP.zone_of(part, self._full[1]))
             if bw_view and not st.style.get("bw"):
                 bws = E.photo_bw_style(ph, st)
                 if bws != E.BW_NONE:
