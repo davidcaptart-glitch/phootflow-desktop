@@ -2457,7 +2457,17 @@ class Main(QMainWindow):
         self.b_open.setVisible(not on and bool(self.src.text().strip()))
         self.p_card.setEnabled(not on and bool(self.cur and self.cur.thumb))
 
+    def _working(self) -> bool:
+        """Hay un trabajo de Events en marcha (p. ej. el análisis que recupera la sesión al abrirla): no se empieza
+        otro encima. Dos a la vez escribían los mismos archivos y Cancelar o cerrar ya no paraban el primero."""
+        if self.worker is not None and self.worker.isRunning():
+            self.status.setText("Espera a que termine el trabajo en curso (o cancélalo).")
+            return True
+        return False
+
     def start_analyze(self, auto: bool = False):
+        if self._working():
+            return None
         src = self.src.text().strip()
         if not os.path.isdir(src):
             return QMessageBox.warning(self, APP, "Elige primero la carpeta de la sesión.")
@@ -2561,6 +2571,8 @@ class Main(QMainWindow):
         return r == QMessageBox.Yes
 
     def start_export(self, reviewed: bool = False):
+        if self._working():
+            return None
         if self.c_review.isChecked() and not reviewed:
             return self.open_review()
         st = self.settings()
@@ -2742,6 +2754,8 @@ class Main(QMainWindow):
             self.request_edits.emit(dlg.studio_photo)
 
     def run(self, worker):
+        if self._working():
+            return None
         st_cube = worker.st.style.get("cube") or ""
         self.save_session_settings()  # la sesión recuerda con qué ajustes se analizó y exportó
         if worker.mode in ("analyze", "auto", "faces"):

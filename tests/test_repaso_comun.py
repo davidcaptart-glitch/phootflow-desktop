@@ -102,6 +102,40 @@ class CommonTest(unittest.TestCase):
         sh.events.src.setText("")
         sh.switch("events", quiet=True)
 
+    def test_no_second_job_while_recovering(self):
+        """Con el análisis que recupera una sesión al abrirla en marcha, «Exportar» (carril, Ctrl+K) y «Analizar» no
+        empiezan otro trabajo encima: dos a la vez escribían los mismos archivos y Cancelar ya no paraba el primero."""
+        m = self.sh.events
+
+        class Busy:
+            cancel = False
+
+            def isRunning(self):
+                return True
+        started = []
+        old = m.worker
+        m.worker = Busy()
+        try:
+            from unittest import mock
+            run = type(m).run
+            with mock.patch.object(m, "save", lambda *a, **k: started.append("save")), \
+                    mock.patch.object(m, "run", lambda w: started.append("run")), \
+                    mock.patch.object(m, "fill_grid", lambda *a: started.append("grid")), \
+                    mock.patch("app.QMessageBox.warning", lambda *a, **k: started.append("aviso")), \
+                    mock.patch("app.QMessageBox.information", lambda *a, **k: started.append("aviso")):
+                m.start_export(reviewed=True)
+                m.start_analyze(False)
+            fake = type("W", (), {"st": None, "mode": "export"})()
+            try:
+                run(m, fake)
+            except AttributeError:                 # sin la comprobación, el trabajo falso no llega a empezar
+                started.append("run2")
+            self.assertEqual(started, [])
+            self.assertIn("Espera a que termine", m.status.text())
+            self.assertIsInstance(m.worker, Busy)
+        finally:
+            m.worker = old
+
 
 if __name__ == "__main__":
     unittest.main()
