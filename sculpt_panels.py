@@ -34,6 +34,8 @@ from sculpt_ai_ui import QSS as AI_QSS
 from sculpt_canvas import ACCENT, COLOR_TOOLS, MAX_PX, MIN_PX, SculptViewer
 from sculpt_color_ui import ColorSide
 from textos import coma
+from sculpt_jewel import JewelCard
+from trip_band import TripBand
 
 tr = SL.tr
 # (grupo, [(clave, nombre, ayuda, ¿ya se puede?)])
@@ -230,6 +232,8 @@ class Ui(QObject):
         root.setSpacing(0)
         self.tab = "brush"
         self.bar = self._context()
+        self.trip = TripBand("sculpt", v.shell, v.ready_to_leave)
+        root.addWidget(self.trip)
         root.addWidget(self.bar)
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -887,6 +891,8 @@ class Ui(QObject):
         h.addWidget(self.title, 1)
         h.addWidget(self.folds[0].header())
         lay.addLayout(h)
+        self.jewel = JewelCard(self.v)
+        lay.addWidget(self.jewel)
         # --- el primer paso
         f = self.step = QFrame()
         f.setObjectName("scStep")

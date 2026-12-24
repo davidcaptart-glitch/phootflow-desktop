@@ -12,6 +12,7 @@ import json
 import os
 import time
 
+import flow_history as FH
 from forms import doc as D
 from forms import store as FST
 from textos import claro
@@ -161,8 +162,95 @@ class Trips:
     def _note(self, module: str, **kw) -> None:
         v = self.v
         v.doc["away"] = {**v.doc["away"], module: {**v.doc["away"].get(module, {}), **kw}}
-        v.commit(f"Ir a {NAMES[module]}")
+        v.hist.cur = FH._dump(v.doc)                           # no es un paso que se pueda deshacer
         v.save_now()
+
+    # ------------------------------------------------------------------ a SCULPT
+    def figure(self) -> str:
+        """El archivo de la figura de SCULPT de esta joya, o vacío."""
+        from sculpt import store as SST
+        a = self.v.doc["away"].get("sculpt")
+        path = SST.STORE.path_of(self.v.cfg, a["id"]) if a else ""
+        return path if os.path.isfile(path) else ""
+
+    def _carved(self) -> str:
+        """La huella de la malla del aro en esa figura: cambia al esculpir."""
+        try:
+            with open(self.figure(), encoding="utf-8") as f:
+                d = json.load(f)
+            return next(p["geo"]["sha"] for p in d["parts"] if p["id"] == d["jewel"]["part"])
+        except (OSError, ValueError, KeyError, StopIteration, TypeError):
+            return ""
+
+    def to_sculpt(self) -> None:
+        """La joya hecha figura, con las gemas, las garras y el hueco del dedo bloqueados. Si no ha cambiado desde la última vez, la misma figura de antes."""
+        v = self.v
+        if not self.ready() or not v.need_engine():
+            return
+        a = v.doc["away"].get("sculpt")
+        same = a and self.figure() and HD.shape(HD.without(a["ring"])) == HD.shape(HD.without(v.ring)) and shape(a["ring"]) == shape(v.ring) and a["ring"]["size"] == v.ring["size"]
+        self.keep("Antes de SCULPT" if not HD.made(v.ring) else "")
+        if same and (self.waiting("sculpt") or HD.relief(a["ring"]) == HD.relief(v.ring)):
+            self._go_sculpt()
+            return
+        ring, doc, shop, st, cfg = copy.deepcopy(v.ring), copy.deepcopy(v.doc), copy.deepcopy(v.shop), v.result()["state"], v.cfg
+
+        def make(stop):
+            from sculpt import store as SST
+
+            from . import make as MK
+            from . import relief as RL
+            job = MK.Job(v.engine, doc, shop, soft=stop, cfg=cfg).take(st)
+            m = RL.figure(ring, job.rough(), doc["name"], RL.load(cfg, HD.relief(ring)) if HD.relief(ring) else None)
+            m.doc["jewel"]["id"] = doc["id"]
+            SST.save(cfg, m, version=False)
+            return m.doc["id"]
+
+        def end(fid):
+            if v.doc is None or v.doc["id"] != doc["id"]:
+                return
+            self._note("sculpt", id=fid, sig="", ring=ring, sink=st[3])
+            self._note("sculpt", sig=self._carved())
+            self._go_sculpt()
+        v.toast("Preparándola para SCULPT…")
+        v.work.go("take", make, end, "Preparándola para SCULPT", lambda e: v._warn("No se ha podido preparar para SCULPT. " + v.says(e)))
+
+    def _go_sculpt(self) -> None:
+        note = "pasó por FORMS" if HD.form(self.v.ring) else "gemas, garras y talla, bloqueadas"
+        self._open("sculpt", self.figure(), self._back("sculpt", note))
+
+    def _take_sculpt(self) -> None:
+        v, a, sig = self.v, self.v.doc["away"].get("sculpt"), self._carved()
+        if not a or not sig:
+            v._warn("No encuentro la figura de SCULPT de esta joya. La joya está como estaba.")
+            return
+        if sig == a["sig"]:
+            v.toast("En SCULPT no ha cambiado nada: la joya está igual.")
+            return
+        cfg, pid = v.cfg, v.doc["id"]
+
+        def read(_stop):
+            from sculpt import store as SST
+
+            from . import relief as RL
+            r, said = RL.take(SST.open(cfg, a["id"])[0])
+            return (RL.save(cfg, r) if r else ""), said, r.height if r else 0.0
+
+        def end(got):
+            if v.doc is None or v.doc["id"] != pid:
+                return
+            sha, said, high = got
+            ring = HD.without(v.ring)
+            if sha:
+                ring["hand"] = {**(ring.get("hand") or {}), "relief": sha}
+            v.doc["away"] = {**v.doc["away"], "sculpt": {**a, "sig": sig, "ring": copy.deepcopy(ring) if shape(ring) == shape(a["ring"]) and ring["size"] == a["ring"]["size"] else a["ring"]}}
+            v.put_ring(ring, "Traer lo de SCULPT")
+            text = f"El relieve ya está en la joya: sobresale {high:.2f} mm como mucho.".replace(".", ",", 1) if sha else "En la figura no queda nada esculpido: la joya va sin relieve."
+            if said["blocked"] > 0.02:
+                text += " Lo que se movió en las gemas, las garras o el hueco del dedo no se ha traído."
+            v.toast(text)
+            v.design.show_tab("hand" if HD.made(ring) else "band")
+        v.work.go("take", read, end, "Trayendo el relieve", lambda e: v._warn("No se ha podido traer el relieve. " + v.says(e)))
 
     def _back(self, module: str, note: str):
         pid = self.v.doc["id"]
@@ -193,18 +281,21 @@ class Trips:
         a = self.v.doc["away"].get(module) if self.v.doc else None
         if not a:
             return False
-        d = self.forms_doc() if module == "forms" else None
+        if module == "sculpt":
+            return bool((sig := self._carved()) and sig != a["sig"])
+        d = self.forms_doc()
         return bool(d and signature(D.first(d)) != a["sig"])
 
     def leave(self, module: str) -> None:
-        d = self.forms_doc()
-        if d:
-            self._note(module, sig=signature(D.first(d)))
+        d = self.forms_doc() if module == "forms" else None
+        sig = self._carved() if module == "sculpt" else signature(D.first(d)) if d else ""
+        if sig:
+            self._note(module, sig=sig)
         self.v.refresh()
 
     def take(self, module: str) -> None:
         """Trae lo hecho allí a esta misma joya."""
-        self._take_forms()
+        self._take_forms() if module == "forms" else self._take_sculpt()
 
     def _live(self, fid: str) -> dict | None:
         """Lo que ya tiene calculado la ventana de FORMS de esa pieza."""

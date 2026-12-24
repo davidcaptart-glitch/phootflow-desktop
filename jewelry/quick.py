@@ -299,6 +299,28 @@ def kinds(ring: dict, cast: dict | None, pos: np.ndarray, tri: np.ndarray) -> np
     return out
 
 
+def _soften(corner: np.ndarray, f: np.ndarray, area: np.ndarray, tri: np.ndarray, n: int) -> None:
+    """En los puntos de un canto, cada esquina solo se alisa con las caras que miran como ella: si no, el brillo sale con dientes."""
+    sharp = np.zeros(n, bool)
+    sharp[tri[np.einsum("ijk,ik->ij", corner, f) < 0.97]] = True
+    c = np.nonzero(sharp[tri.reshape(-1)])[0]                    # las esquinas (cara*3 + lado) de esos puntos, juntas por punto
+    if not len(c):
+        return
+    c = c[np.argsort(tri.reshape(-1)[c], kind="stable")]
+    at = tri.reshape(-1)[c]
+    first = np.nonzero(np.r_[True, at[1:] != at[:-1]])[0]
+    many = np.diff(np.r_[first, len(c)])
+    out = np.zeros((len(c), 3))
+    start, size = np.repeat(first, many), np.repeat(many, many)
+    for k in range(int(many.max())):                           # la k-ésima cara de su punto
+        i = np.nonzero(size > k)[0]
+        a, b = c[i] // 3, c[start[i] + k] // 3
+        w = np.where(np.einsum("ij,ij->i", f[a], f[b]) > CREASE, area[b], 0)
+        out[i] += f[b] * w[:, None]
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-300)
+    corner.reshape(-1, 3)[c] = out
+
+
 def shade(pos: np.ndarray, tri: np.ndarray, kind: np.ndarray, names_: list | tuple = PARTS) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """La malla del motor como la de `mesh`: por trozos, lisa donde lo es y viva en los cantos."""
     f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
@@ -307,8 +329,10 @@ def shade(pos: np.ndarray, tri: np.ndarray, kind: np.ndarray, names_: list | tup
         for c in range(3):
             vn[:, c] += np.bincount(tri[:, j], f[:, c], len(pos))
     vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-300)
-    f = f / np.maximum(np.linalg.norm(f, axis=1, keepdims=True), 1e-300)
-    corner = np.where((np.einsum("ijk,ik->ij", vn[tri], f) < CREASE)[:, :, None], f[:, None, :], vn[tri])
+    area = np.linalg.norm(f, axis=1)
+    f = f / np.maximum(area[:, None], 1e-300)
+    corner = vn[tri]
+    _soften(corner, f, area, tri, len(pos))
     out = {}
     for i, k in enumerate(names_):
         on = kind == i

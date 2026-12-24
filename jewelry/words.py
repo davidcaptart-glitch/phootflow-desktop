@@ -40,6 +40,7 @@ WHY = {
     "between": ("Sin metal", "No hay de dónde levantar el grano.", "Con metal", "El grano agarra las dos.", "Quien engasta levanta un grano entre cada dos gemas: necesita metal ahí."),
     "rim": ("Fino", "El borde se abolla.", "Con borde", "La gema queda protegida.", "Al pulir se va metal también por los lados."),
     "under": ("Poco", "La punta casi asoma.", "Con metal", "El aro aguanta.", "Cada hueco debilita el aro: con gemas más pequeñas queda más metal."),
+    "relief": ("Muy fino", "El pulido se lo come.", "Con relieve", "Se sigue viendo tras pulir.", "Lo que decide es cuánto metal quita tu taller por fuera."),
     "touch": ("Se tocan", "Una rompe a la otra.", "Con aire", "Las garras se pueden cerrar.", "Hace falta sitio para meter la herramienta entre las dos."),
 }
 DIAL = {"band": "Grosor del aro", "prong": "Grosor de la garra", "wall": "Pared del chatón", "seat": "Cuánto se corta la garra", "cover": "Cuánto tapa la garra",

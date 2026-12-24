@@ -29,8 +29,6 @@ def missing(ring: dict, shop: dict, shape: bool = False) -> list[str]:
         out.append("Si el asiento de la piedra va hecho o lo corta quien engasta")
     if not shape and SH.get(shop, "shrink", r["metal"]) is None:
         out.append(SH.METAL["shrink"][0])
-    if [x for x in HD.form(r).get("extras", ()) if x["type"] not in ("gems", "sketch")]:
-        out.append("Lo añadido en FORMS que no son gemas (cortes, agujeros, volúmenes) va con sus medidas tal cual, sin metal de más para pulir")
     return out
 
 
@@ -81,4 +79,8 @@ def applied(ring: dict, shop: dict) -> list[str]:
     if what:
         text = " y ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what)
         out.insert(1, f"{SH.SEATS[c['seat']]}. {text[0].upper() + text[1:]} sin doblar, con {mm(c['extra'])} de más")
+    if HD.relief(r):
+        out.append("El relieve va como se esculpió, sin metal de más: al pulir se suaviza")
+    if [x for x in HD.form(r).get("extras", ()) if x["type"] not in ("gems", "sketch")]:
+        out.append("Lo añadido en FORMS que no son gemas (cortes, agujeros, volúmenes) va con sus medidas tal cual, sin metal de más para pulir")
     return out

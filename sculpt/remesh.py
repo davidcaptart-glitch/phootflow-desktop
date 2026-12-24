@@ -153,6 +153,36 @@ def _edge_ids(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.column_stack([u // n, u % n]), inv.reshape(-1, 3)
 
 
+def split_long(pos: np.ndarray, tri: np.ndarray, long, rounds: int = 16) -> tuple[np.ndarray, np.ndarray]:
+    """Parte por la mitad las aristas que diga `long(puntos, aristas)`, sin mover la superficie ni abrir juntas: la misma arista se parte igual en las dos caras
+    que la comparten."""
+    for _ in range(rounds):
+        e = np.sort(np.stack([tri, np.roll(tri, -1, axis=1)], axis=2), axis=2).reshape(-1, 2)
+        n = len(pos)
+        u, inv = np.unique(e[:, 0].astype(np.int64) * n + e[:, 1], return_inverse=True)
+        u = np.column_stack([u // n, u % n])
+        cutting = long(pos, u)
+        if not cutting.any():
+            break
+        at = np.full(len(u), -1, np.int64)
+        at[cutting] = n + np.arange(int(cutting.sum()))
+        pos = np.vstack([pos, (pos[u[cutting, 0]] + pos[u[cutting, 1]]) / 2])
+        mid = at[inv.reshape(-1)].reshape(-1, 3)              # el punto medio de ab, bc y ca, o -1
+        many, out = (mid >= 0).sum(axis=1), [tri[(mid < 0).all(axis=1)]]
+        t, m = tri[many == 3], mid[many == 3]
+        out += [np.c_[t[:, 0], m[:, 0], m[:, 2]], np.c_[m[:, 0], t[:, 1], m[:, 1]], np.c_[m[:, 2], m[:, 1], t[:, 2]], m]
+        for k in range(3):                                    # girados para que la partida (o la entera) quede en ab
+            r = [k, (k + 1) % 3, (k + 2) % 3]
+            one = (many == 1) & (mid[:, k] >= 0)
+            t, m = tri[one][:, r], mid[one][:, r]
+            out += [np.c_[t[:, 0], m[:, 0], t[:, 2]], np.c_[m[:, 0], t[:, 1], t[:, 2]]]
+            two = (many == 2) & (mid[:, k] < 0)
+            t, m = tri[two][:, r], mid[two][:, r]
+            out += [np.c_[m[:, 2], m[:, 1], t[:, 2]], np.c_[t[:, 0], t[:, 1], m[:, 1]], np.c_[t[:, 0], m[:, 1], m[:, 2]]]
+        tri = np.vstack(out)
+    return pos, tri
+
+
 def subdivide(m: dict) -> dict:
     """Cada triángulo en cuatro. El punto nuevo sigue la curva de la superficie; en una arista viva se queda en el medio."""
     p, t = np.asarray(m["pos"], float), m["tri"]

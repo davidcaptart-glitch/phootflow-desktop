@@ -19,6 +19,7 @@ def even(sc: dict, target: int = TRIS) -> None:
     """Reparte la malla para poder esculpirla: parte por la mitad las aristas largas, sin mover la superficie ni abrir juntas (la misma arista se parte
     igual en las dos caras que la comparten, porque solo depende de su largo)."""
     from render3d import scene as SC
+    from sculpt.remesh import split_long
     used = {}
     for n in sc["nodes"]:
         used[n["mesh"]] = used.get(n["mesh"], 0) + 1
@@ -30,28 +31,7 @@ def even(sc: dict, target: int = TRIS) -> None:
     most = math.sqrt(area / target * 4 / math.sqrt(3)) * 1.4
     for q, _k in prims:
         pos, tri = np.asarray(q["pos"], float), np.asarray(q["tri"], np.int64)
-        for _ in range(16):
-            e = np.sort(np.stack([tri, np.roll(tri, -1, axis=1)], axis=2), axis=2).reshape(-1, 2)
-            u, inv = np.unique(e, axis=0, return_inverse=True)
-            long = np.linalg.norm(pos[u[:, 0]] - pos[u[:, 1]], axis=1) > most
-            if not long.any():
-                break
-            at = np.full(len(u), -1, np.int64)
-            at[long] = len(pos) + np.arange(int(long.sum()))
-            pos = np.vstack([pos, (pos[u[long, 0]] + pos[u[long, 1]]) / 2])
-            mid = at[inv.reshape(-1)].reshape(-1, 3)                                 # el punto medio de ab, bc y ca, o -1
-            cut, out = (mid >= 0).sum(axis=1), [tri[(mid < 0).all(axis=1)]]
-            t, m = tri[cut == 3], mid[cut == 3]
-            out += [np.c_[t[:, 0], m[:, 0], m[:, 2]], np.c_[m[:, 0], t[:, 1], m[:, 1]], np.c_[m[:, 2], m[:, 1], t[:, 2]], m]
-            for k in range(3):                                                      # girados para que la partida (o la entera) quede en ab
-                r = [k, (k + 1) % 3, (k + 2) % 3]
-                one = (cut == 1) & (mid[:, k] >= 0)
-                t, m = tri[one][:, r], mid[one][:, r]
-                out += [np.c_[t[:, 0], m[:, 0], t[:, 2]], np.c_[m[:, 0], t[:, 1], t[:, 2]]]
-                two = (cut == 2) & (mid[:, k] < 0)
-                t, m = tri[two][:, r], mid[two][:, r]
-                out += [np.c_[m[:, 2], m[:, 1], t[:, 2]], np.c_[t[:, 0], t[:, 1], m[:, 1]], np.c_[t[:, 0], m[:, 1], m[:, 2]]]
-            tri = np.vstack(out)
+        pos, tri = split_long(pos, tri, lambda p, u: np.linalg.norm(p[u[:, 0]] - p[u[:, 1]], axis=1) > most)
         q.update(SC.prim(pos, tri, mat=q["mat"]))
 
 

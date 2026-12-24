@@ -34,6 +34,7 @@ from sculpt import remesh as RM
 from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
+import sculpt_jewel as JW
 from sculpt_ai_ui import IMAGE_EXT, Create
 from sculpt_canvas import COLOR_TOOLS
 from textos import claro, coma
@@ -883,9 +884,9 @@ class SculptView(QWidget):
         m = self.model._mesh.get(self.sel)
         if m is None or self.busy:
             return
-        after = np.zeros(len(m["mask"])) if how == "clear" else 1 - m["mask"]
+        after = JW.locked(self.model, self.sel, np.zeros(len(m["mask"])) if how == "clear" else 1 - m["mask"])
         if np.array_equal(after, m["mask"]):
-            self.ui.say("Esta parte no tiene máscara")
+            self.ui.say("Lo bloqueado de la joya no se puede quitar" if self.model.doc.get("jewel") and m["mask"].any() else "Esta parte no tiene máscara")
             return
         ids = np.arange(len(after), dtype=np.uint32)
         step = {"kind": "mask", "name": "Quitar la máscara" if how == "clear" else "Invertir la máscara", "part": self.sel, "ids": ids,
@@ -959,6 +960,16 @@ class SculptView(QWidget):
         self.fresh = not model.doc["parts"]                  # antes de avisar: la pestaña coge de aquí el nombre
         self.show_model(refit)
         self.docChanged.emit()
+
+    def ready_to_leave(self) -> bool:
+        """Antes de volver de un viaje: acaba el trazo y todo queda guardado."""
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return False
+        self.viewer.finish()
+        self._flush()
+        self.save_now(wait=True)
+        return True
 
     def path(self) -> str:
         return ST.STORE.path_of(self.cfg, self.model.doc["id"])
@@ -1194,6 +1205,7 @@ class SculptView(QWidget):
         super().showEvent(e)
         self._look.start()
         QTimer.singleShot(200, self.check_drawing)
+        QTimer.singleShot(0, self, self.ui.trip.look)          # el viaje se apunta justo después de abrir
         QTimer.singleShot(0, self, self.create.tell_shell)
 
     def hideEvent(self, e) -> None:

@@ -73,6 +73,18 @@ class Receta(unittest.TestCase):
         again, _s = HD.take(back, sent(back), {}, R.SINKS[0])                                 # otro viaje sin tocar nada: igual
         self.assertEqual(HD.form(again), HD.form(back))
 
+    def test_what_was_added_does_not_ask_the_workshop_for_more(self):
+        from jewelry import versions as V
+        p = sent(RING)
+        D.add(p, "fillet", radius=0.1, edges=[{"ends": [[["f2/side/e9"], ["f2/side/e8"]]], "near": [0, 0, 0]}])
+        back, _s = HD.take(RING, p, {}, R.SINKS[0])
+        shop = SH.new("Prueba")
+        for k, v in {"polish_out": 0.1, "polish_in": 0.05, "extra": 0.4, "seat_mode": "cut"}.items():
+            SH.put(shop, k, v)
+        SH.put(shop, "shrink", 1.5, RING["metal"])
+        self.assertEqual(V.missing(back, shop), [])
+        self.assertTrue(any("sin metal de más" in t for t in V.applied(back, shop)))
+
     def test_touching_our_own_steps_is_kept_and_said(self):
         p = sent(RING)
         p["features"][-1]["off"] = True

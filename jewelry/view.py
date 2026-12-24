@@ -610,9 +610,13 @@ class JewelryView(QWidget):
     # ------------------------------------------------------------------ avisos
     def issues(self) -> list:
         """Los de las medidas, al momento; y si la pieza no sale entera, el del sólido."""
-        key = json.dumps([self.ring, self.limits(), self.trouble], sort_keys=True)
+        key = json.dumps([self.ring, self.limits(), self.trouble, SH.get(self.shop, "polish_out")], sort_keys=True)
         if self._found[0] != key:
             out = C.ring(self.ring, self.limits())
+            if HD.relief(self.ring):
+                from . import relief as RL
+                out += RL.issues(self.ring, self.shop, self.cfg)
+                out.sort(key=lambda i: (C.STOP, C.ASK, C.MISSING).index(i.level))
             st = self.result().get("state")
             if st and st[1]:
                 out.insert(0, C.Issue("solid", C.STOP, "Pieza", "La pieza no sale entera", st[1]))
@@ -638,7 +642,13 @@ class JewelryView(QWidget):
         self.toast("Anotado. El taller lo verá en su ficha y podrá decir que no.")
 
     def spots(self) -> dict:
-        return Q.spots(self.ring)
+        out = Q.spots(self.ring)
+        if HD.relief(self.ring):
+            from . import relief as RL
+            at = RL.place(self.cfg, self.ring)
+            if at:
+                out["relief"] = at
+        return out
 
     # ------------------------------------------------------------------ el sólido
     def _key(self, ring: dict | None = None) -> str:
@@ -692,12 +702,12 @@ class JewelryView(QWidget):
     def solve(self, doc: dict, stop, got=None, shop: dict | None = None) -> dict:
         """El sólido de esa joya y su fundida, en el hilo de trabajo: {"state", "vol", "cast"}."""
         shop = shop or copy.deepcopy(self.shop)
-        job = MK.Job(self.engine, doc, shop, soft=stop, got=got)
+        job = MK.Job(self.engine, doc, shop, soft=stop, got=got, cfg=self.cfg)
         made, error, why, _sink = state = job.state()
-        out = {"state": state, "vol": {k: s.volume for k, s in made.items()}, "cast": None}
+        out = {"state": state, "vol": {k: s.volume for k, s in made.items() if k in ("finished", "cast")}, "cast": None}
         if HD.made(job.ring):                                  # el dibujo rápido no sabe de lo hecho a mano: se enseña lo que ha salido
             c = {"finished": None, "cast": V.cast(job.ring, shop) if "cast" in made else None}
-            out.update({k: Q.shade(s.pos, s.tri, HD.kinds(job.ring, c[k], s.pos, s.tri), Q.names(job.ring)) for k, s in made.items()})
+            out.update({k: Q.shade(s.pos, s.tri, HD.kinds(job.ring, c[k], s.pos, s.tri), Q.names(job.ring)) for k, s in made.items() if k in c})
             return out
         if "cast" in made:
             c, s = V.cast(job.ring, shop), made["cast"]
@@ -719,7 +729,7 @@ class JewelryView(QWidget):
 
         def end(got):
             self.done[key] = got
-            while len(self.done) > KEEP:
+            while len(self.done) > (6 if HD.made(self.ring) else KEEP):      # con relieve, cada uno pesa decenas de MB
                 self.done.popitem(last=False)
             self.trouble = got["state"][1]
             if key == self._key():
@@ -742,7 +752,7 @@ class JewelryView(QWidget):
 
     def job(self) -> MK.Job:
         """La joya ya calculada, para escribirla sin repetir nada."""
-        return MK.Job(self.engine, copy.deepcopy(self.doc), copy.deepcopy(self.shop)).take(self.result()["state"])
+        return MK.Job(self.engine, copy.deepcopy(self.doc), copy.deepcopy(self.shop), cfg=self.cfg).take(self.result()["state"])
 
     # ------------------------------------------------------------------ fotos
     def _ready(self) -> None:
@@ -965,6 +975,10 @@ class JewelryView(QWidget):
             d = HP.LeaveDialog(self)
             if self.run_dialog(d):
                 self.trips.copy_to_forms() if d.loose else self.trips.to_forms()
+
+    def to_sculpt(self) -> None:
+        """Un relieve en SCULPT, con vuelta a esta joya."""
+        self.trips.to_sculpt()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)

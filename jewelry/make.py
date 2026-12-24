@@ -159,6 +159,9 @@ class Job:
     def issues(self) -> list[C.Issue]:
         """Lo de la receta y lo que falta para poder fundirla; el sólido, si no sale, también es un aviso."""
         out, lost = C.ring(self.ring, SH.limits(self.shop)), V.missing(self.ring, self.shop)
+        if HD.relief(self.ring) and self.cfg:
+            from . import relief as RL
+            out += RL.issues(self.ring, self.shop, self.cfg)
         out += [C.Issue("shop", C.MISSING, "Taller", f"Falta de tu taller: {t}", "Sin él no se puede preparar el archivo para imprimir") for t in lost]
         self._make()
         if self._error or (self.why and not lost):

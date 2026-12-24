@@ -267,7 +267,12 @@ class DesignPage(StagePage):
         self.bar.addStretch(1)
         self.b_spin = U.act("Girar", self._spin, tip="Da vueltas sola. También puedes girarla arrastrando")
         self.b_fit = U.act("Encuadrar", view.stage.home, tip="Vuelve a ver el anillo entero")
-        self.b_forms = U.act("Abrir en FORMS", view.to_forms, tip="Con sus medidas y sus gemas, y vuelta a esta misma joya")
+        self.b_forms = VK.button("Seguir a mano", "ghost")
+        m = QMenu(self.b_forms)
+        m.addAction("En FORMS, con medidas…", view.to_forms).setToolTip("Con sus medidas y sus gemas, y vuelta a esta misma joya")
+        m.addAction("En SCULPT, un relieve…", view.to_sculpt).setToolTip("Con las gemas, las garras y el hueco del dedo bloqueados")
+        m.setToolTipsVisible(True)
+        self.b_forms.setMenu(m)
         for b in (self.b_spin, self.b_fit, self.b_forms):
             self.bar.addWidget(b)
         self.facts = U.Facts([("size", "Talla"), ("weight", "Peso"), ("stone", "Piedra"), ("issues", "Avisos")])
@@ -416,13 +421,12 @@ class DesignPage(StagePage):
         self.bands.set(r["band"]["type"])
         self.wide.set(r["band"]["width"])
         self.thick.set(r["band"]["thick"])
-        made = HD.made(r) or v.trips.waiting("forms")
+        made = HD.made(r) or v.trips.waiting("forms") or v.trips.waiting("sculpt")
         self.tab.by["hand"].setVisible(made)
         if not made and not self.hand_box.isHidden():
             self.show_tab("band")
         elif not self.hand_box.isHidden():
             self.hand_box.refresh()
-        self.b_forms.setText("Abrir en FORMS" if made else "Seguir a mano en FORMS ›")
         self.gems_box.refresh()
         m = r["metal"]
         gold = m.startswith("gold")
@@ -565,6 +569,15 @@ class WhyPic(QWidget):
                     p.drawEllipse(QPointF(65, y), 5, 5)
             if not good:
                 cracks(65 if c != "rim" else 38, 48 if c != "rim" else 26)
+        elif c == "relief":                                    # el lomo del aro, con sus hojas
+            p.setPen(Qt.NoPen)
+            p.setBrush(gold)
+            p.drawRoundedRect(QRectF(8, 50, 114, 34), 6, 6)
+            for x in (30, 65, 100):
+                d = 20 if good else 5
+                p.drawEllipse(QRectF(x - 15, 50 - d, 30, 2 * d))
+            if not good:
+                cracks(65, 40)
         elif c == "gap":
             for x in ((38, 65, 92) if good else (53, 65, 77)):
                 rod(8, (x, 84), (65 + (x - 65) * 1.35, 20))
@@ -730,7 +743,7 @@ class CheckPage(StagePage):
         v, r, out = self.v, self.v.ring, [U.title("Comprobado")]
         n, bad = G.total(r), {C.base(i.code)[0] for i in self.found if i.level == C.STOP}
         if v.solid_ok():
-            out.append(U.line("✓ Es una sola pieza y está cerrada", "FORMS", T.OK))
+            out.append(U.line("✓ Es una sola pieza y está cerrada", "FORMS y malla" if HD.relief(r) else "FORMS", T.OK))
             real = v.inside()
             if abs(real - r["size"]) <= 0.05:
                 out.append(U.line(f"✓ Por dentro sigue siendo la talla {SZ.label(r['size'], v.system)}", f"{coma(real):.1f} mm", T.OK))
@@ -742,6 +755,8 @@ class CheckPage(StagePage):
             out.append(U.line(f"✓ Las {n} gemas no se tocan", "", T.OK))
         out.append(U.title("No se puede comprobar"))
         out.append(VK.note("· Si se llenará bien al fundir."))
+        if HD.relief(r):
+            out.append(VK.note("· La medida exacta del relieve: es una malla, no una pieza con cotas."))
         if r.get("extra"):
             out.append(VK.note("· Si lo que sujeta las gemas aguantará: lo dice quien engasta."))
         if HD.bent(r) or HD.form(r).get("params") or any(x["type"] not in ("gems", "sketch") for x in HD.form(r).get("extras", ())):

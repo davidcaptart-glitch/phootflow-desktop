@@ -194,14 +194,15 @@ class HandSide(QWidget):
         for m in ("forms", "sculpt"):
             import brand_icons as BI
             tone[m] = BI.ACCENT[m]
-        for m, text in (("forms", "FORMS"),):
+        for m, text in TR.NAMES.items():
             if v.trips.waiting(m):
                 add(U.Notice("warn", f"En {text} hay cambios sin traer", "Los hiciste en la pieza de esta joya.", [("Traerlos", lambda m=m: v.trips.take(m)), ("Dejarlos", lambda m=m: v.trips.leave(m))]))
         add(U.title("De qué está hecha"))
         for text, where, k in HD.rows(r):
             add(U.line(text, where, tone[k]))
         self.b_forms = U.act("Abrir en FORMS", v.to_forms)
-        add(U.row(self.b_forms))
+        self.b_sculpt = U.act("Abrir en SCULPT", v.to_sculpt)
+        add(U.row(self.b_forms, self.b_sculpt))
         add(U.title("Qué puedes cambiar aquí"))
         add(U.line("Metal y color de las gemas", "Sin problema", T.OK))
         add(U.line("Talla", "Adapta el aro", T.OK))

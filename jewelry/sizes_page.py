@@ -313,7 +313,9 @@ class SizesPage(QWidget):
         kept = f"La {self.label(now['mm'])} se queda en la lista, y Ctrl+Z la devuelve."
         if HD.made(self.v.ring):
             a, b = self.label(now["mm"]), self.label(to["mm"])
-            pick = HP.Choice(self.v.color, [("adapt", "Adaptar solo el aro", "Las gemas y las garras quedan igual, también lo de FORMS."),
+            k = R.values(to["ring"])["aro_fuera"] / R.values(now["ring"])["aro_fuera"] - 1
+            stretch = f" El relieve se {'estira' if k > 0 else 'encoge'} un {coma(abs(100 * k)):.1f} % con el aro." if HD.relief(self.v.ring) else ""
+            pick = HP.Choice(self.v.color, [("adapt", "Adaptar solo el aro", "Las gemas y las garras quedan igual, también lo de FORMS." + stretch),
                                             ("new", "Hacer una versión nueva", f"Esta se queda en la {a} y la nueva, otra joya, sale en la {b}.")], lambda k: setattr(self, "how", k))
             pick.set(self.how, False)
             out += [U.title("Está cambiada a mano"), pick]
