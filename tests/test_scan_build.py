@@ -171,7 +171,7 @@ class Whole(Base):
         self.assertAlmostEqual(m.trim(tall - 3), 3, delta=0.05)
         self.assertAlmostEqual(m.size_mm()[1], tall - 3, places=6)
         E = np.sort(np.concatenate([m.Q[:, [k, (k + 1) % 4]] for k in range(4)]), 1)
-        self.assertTrue((np.unique(E, axis=0, return_counts=True)[1] % 2 == 0).all())        # sigue cerrada
+        self.assertEqual(set(np.unique(E, axis=0, return_counts=True)[1]), {2})              # sigue cerrada
         with self.assertRaisesRegex(C.ScanError, "dañado"):
             B.Model.load(b"nada")
 
@@ -269,6 +269,17 @@ class Pieces(Base):
         self.assertAlmostEqual(SF.volume(SF.smooth(P, Q), Q) / SF.volume(P, Q), 1, delta=0.01)
         E = np.sort(np.concatenate([Q[:, [k, (k + 1) % 4]] for k in range(4)]), 1)
         self.assertTrue((np.unique(E, axis=0, return_counts=True)[1] == 2).all())            # cerrada
+
+    def test_untie(self):
+        from sculpt import mesh as M
+        V = np.random.default_rng(1).normal(size=(24, 22, 20))
+        V[[0, -1]] = V[:, [0, -1]] = V[:, :, [0, -1]] = -1
+        ax = [np.arange(n, dtype=float) for n in V.shape]
+        self.assertFalse(M.closed(SF.triangles(SF.nets(V, ax)[1])))                          # trozos que se tocan por una arista
+        U = SF.untie(V)
+        self.assertTrue(M.closed(SF.triangles(SF.nets(U, ax)[1])))                           # SCULPT y una impresora la dan por cerrada
+        self.assertFalse(((U > 0) & (V <= 0)).any())
+        np.testing.assert_array_equal(SF.untie(U), U)
 
     def test_measures(self):
         P = np.array([[0, 0, 0], [3, 0, 4], [0, 10, 0]], float)

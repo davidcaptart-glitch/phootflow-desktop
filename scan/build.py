@@ -424,7 +424,7 @@ def reconstruct(photos: list[str], work: str, measure: dict | None = None, net=M
     lo, hi = box
     step = float((hi - lo).max()) / FINE
     g = H.grid(lo - 3 * step, hi + 3 * step, step)
-    P, Q = SF.nets(H.solid(H.field(use, sd, ax, g, _skip(len(use)), stop), g, step, ax.table), g)
+    P, Q = SF.nets(SF.untie(H.solid(H.field(use, sd, ax, g, _skip(len(use)), stop), g, step, ax.table)), g)
     if not len(Q):
         raise ScanError("No ha salido ninguna forma. Las fotos no dan la vuelta al objeto.")
     P, Q, loose = SF.biggest(P, Q)

@@ -6,6 +6,26 @@ import itertools
 import numpy as np
 
 
+def untie(V: np.ndarray) -> np.ndarray:
+    """Sin dos trozos que se toquen solo por una arista: la malla compartiría un lado entre cuatro caras y SCULPT o una impresora la darían por
+    abierta. En cada cuadro del volumen con dos puntos de dentro en diagonal, sale el que menos dentro está (como mucho, una casilla)."""
+    V = V.copy()
+    while True:
+        ins, drop = V > 0, []
+        for k in range(3):
+            u, v = np.eye(3, dtype=int)[(k + 1) % 3], np.eye(3, dtype=int)[(k + 2) % 3]
+            at = [tuple(slice(o[i], V.shape[i] - 1 + o[i]) if i != k else slice(None) for i in range(3)) for o in (0 * u, u, u + v, v)]
+            a, b, c, d = (ins[s] for s in at)
+            for w, s, t in ((np.argwhere(a & c & ~b & ~d), 0 * u, u + v), (np.argwhere(b & d & ~a & ~c), u, v)):
+                if len(w):
+                    s, t = w + s, w + t
+                    drop.append(np.where((V[tuple(s.T)] <= V[tuple(t.T)])[:, None], s, t))
+        if not drop:
+            return V
+        w = tuple(np.concatenate(drop).T)
+        V[w] = -np.maximum(np.abs(V[w]), 1e-6)
+
+
 def nets(V: np.ndarray, ax) -> tuple[np.ndarray, np.ndarray]:
     """La superficie V = 0 (dentro, V > 0) en cuadriláteros que miran hacia fuera. El borde del volumen tiene que estar fuera."""
     if min(V.shape) < 3:
