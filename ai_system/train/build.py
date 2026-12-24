@@ -22,10 +22,10 @@ import json
 import os
 import random
 import re
-import shutil
 import tempfile
 import time
 
+import temporales as T
 from ai_system import exam as X
 from ai_system.train import requests as RQ
 from ai_system.train import teacher as TC
@@ -74,7 +74,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
     rng = random.Random(seed)
     fmt = _Format()
     own = not work
-    work = work or tempfile.mkdtemp(prefix="phootflow_ejemplos_")
+    work = work or T.carpeta("phootflow-ejemplos-")
     BU.Budget(work).set_limits(1000.0, 10000.0)
     seen: set[str] = set()
     out, rejected, close = [], collections.Counter(), 0
@@ -133,7 +133,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
                 on_item(eid, spec, r)
     finally:
         if own:
-            shutil.rmtree(work, ignore_errors=True)
+            T.quitar(work)
     rep = _report(out, stats, rejected, close, tries, turns_per, time.time() - t0)
     rep["focus"] = dict(focus or {})
     return {"examples": out, "report": rep}

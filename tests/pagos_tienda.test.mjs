@@ -725,7 +725,7 @@ test("admin: conceder un derecho y quitarlo", conPg, async () => {
   assert.equal((await E.mandar(own, { accion: "conceder", licencia: lid, derecho: "no.existe",
     motivo: "derecho inventado" })).body.error, "peticion");
   const q = await E.mandar(own, { accion: "quitar_concesion", id: k.body.id, motivo: "ya no hace falta" });
-  assert.ok(Date.parse(q.body.hasta) <= Date.now() + 1000);
+  assert.ok(Date.parse(q.body.hasta) <= Date.now() + 120_000);           // lo pone el reloj de la base, que puede ir por delante
   const l = await E.mandar(own, { accion: "licencia", licencia: lid });
   assert.equal(l.body.concesiones.length, 1);                           // no se borra: queda con su fin
 });
