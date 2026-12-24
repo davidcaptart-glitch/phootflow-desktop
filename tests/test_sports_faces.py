@@ -53,7 +53,7 @@ class Base(unittest.TestCase):
         self.was = E.FACES.get("enabled")
         E.enable_faces(True)
         d = self.doc = SM.new_club("Club", today=TODAY)
-        d["seasons"][0]["end"] = ""                       # que no caduque con el calendario
+        d["seasons"][0]["end"] = "2099-08-31"                       # que no caduque con el calendario
         self.team = SM.add(d, "teams", name="Infantil A")
         self.ana = SM.add(d, "athletes", name="Ana", teams=[self.team["id"]])
         self.leo = SM.add(d, "athletes", name="Leo", minor=True, teams=[self.team["id"]])
@@ -135,7 +135,7 @@ class Referencias(Base):
         d["seasons"][0]["end"] = "2027-06-30"
         self.assertEqual(SF.sync(self.cfg, d, today=dt.date(2027, 7, 1))["refs"], 1)   # acabó la temporada
         self.assertEqual(SF.ref_count(self.cfg, d, aid), 0)
-        d["seasons"][0]["end"] = ""
+        d["seasons"][0]["end"] = "2099-08-31"
         SF.add_reference(self.cfg, d, aid, self.img, describer=ok)
         SM.revoke_faces(d, aid)                                              # retirar
         self.assertEqual(SF.sync(self.cfg, d)["refs"], 1)

@@ -110,7 +110,7 @@ class Modelo(Tmp):
         """D-315: autorización por persona; la de la regla antigua (consent.faces) no vale sola."""
         d = self.club()
         season = d["seasons"][0]
-        season["end"] = ""                                      # que la prueba no caduque con el calendario
+        season["end"] = "2099-08-31"                                      # que la prueba no caduque con el calendario
         with self.assertRaises(ValueError):
             SM.set_face_recognition(d, True)                    # sin deportistas
         a = SM.add(d, "athletes", name="Ana")
@@ -131,12 +131,12 @@ class Modelo(Tmp):
         self.assertEqual((ok, missing), (True, [a]))            # basta con uno: no todo el club
         SM.set_face_recognition(d, True)
         self.assertTrue(d["privacy"]["face_recognition"])
-        b2 = dict(b, face_auth=dict(b["face_auth"], text="caras-0"))
+        b2 = dict(b, face_auth=dict(b["face_auth"], sha="otra"))
         self.assertIn("otro texto", SM.face_auth_ok(d, b2)[1])  # texto cambiado: se vuelve a pedir
         season["end"] = "2027-08-31"
         self.assertIn("acabado", SM.face_auth_ok(d, b, dt.date(2027, 9, 2))[1])
         self.assertTrue(SM.face_auth_ok(d, b, dt.date(2027, 8, 31))[0])
-        season["end"] = ""
+        season["end"] = "2099-08-31"
         SM.revoke_faces(d, b["id"])
         self.assertIn("Retiró", SM.face_auth_ok(d, b)[1])
         self.assertFalse(d["privacy"]["face_recognition"])      # nadie la tiene ya: se apaga

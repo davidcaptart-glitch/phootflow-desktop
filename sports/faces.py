@@ -19,9 +19,10 @@ Reglas, comprobadas aquí y no solo en la ventana:
   los vectores que pueda traer `analisis.json` de Events: se calculan aquí, de la vista previa, y se olvidan.
 - Siempre sugerencia (`sports.assign`, origen `face`) con su confianza y motivo; lo rechazado no vuelve y lo
   confirmado no se toca. Si la cara se parece casi igual a dos deportistas (hermanos), se proponen los dos y se dice.
-- `sync`: retirar la autorización, dar de baja, quitar la ficha, apagar el club o acabar la temporada borran su
-  referencia y sus sugerencias por cara sin confirmar (las confirmadas a mano se quedan). `forget_club` al borrar
-  el club.
+- `sync`: retirar la autorización, dar de baja, quitar la ficha, cambiar el texto del permiso, apagar el club o acabar
+  la temporada borran su referencia y sus sugerencias por cara sin confirmar. En lo que ya decidió la persona se queda
+  la decisión y se quita lo que salió de su cara (parecido y motivo). `forget_groups` quita además los grupos en
+  revisión, donde también puede estar; `forget_club`, al borrar el club; `leftovers` dice qué queda en el disco.
 
 Lo que no se puede medir sin caras reales (y no hay ninguna en el repositorio): los umbrales `MATCH`, `MARGIN`,
 `MIN_SIDE` y `MIN_BLUR` vienen de SFace en LFW y de `people.py`; falta comprobarlos con fotos de partidos.
@@ -133,7 +134,7 @@ def _dec(s: str) -> np.ndarray:
 def _auth_key(a: dict) -> str:
     """La referencia vale para esta autorización concreta: si cambia (otra firma, otra temporada), se rehace."""
     f = a["face_auth"]
-    return "|".join((f["by"], f["date"], f["text"], f["season"]))
+    return "|".join((f["by"], f["date"], f["sha"], f["season"]))
 
 
 def _read(cfg: str, club_id: str) -> dict:
@@ -244,9 +245,9 @@ def remove_reference(cfg: str, doc: dict, aid: str, index: int | None = None) ->
 
 
 # ------------------------------------------------------------------ borrar lo que ya no vale
-def _purge_suggestions(doc: dict, ids: set | None) -> int:
-    """Quita de las sesiones del club las sugerencias por cara sin confirmar de esos deportistas (None = todos). En
-    las que vienen de otra razón (dorsal) solo se quita lo que añadió la cara. Confirmadas y rechazadas se quedan."""
+def _purge_suggestions(doc: dict, keep: set) -> int:
+    """Quita de las sesiones del club lo que salió de la cara de quien no está en `keep`: sus sugerencias por cara sin
+    confirmar, y el parecido y el motivo de las demás. Lo que decidió la persona (sí o no) se queda como suyo."""
     n = 0
     for e in doc["events"]:
         for s in e["sessions"]:
@@ -255,20 +256,23 @@ def _purge_suggestions(doc: dict, ids: set | None) -> int:
                 continue
             d = SA.load(out, club=doc["id"], event=e["id"])
             changed = False
-            keep = []
+            rows = []
             for x in d["assign"]:
-                mine = x["kind"] == "athlete" and (ids is None or x["ref"] in ids)
-                if mine and x["state"] == "suggested" and x["source"] == "face":
-                    n += 1
-                    changed = True
-                    continue
-                if mine and x["state"] == "suggested" and ("face" in x or "face_note" in x):
-                    x.pop("face", None)
-                    x.pop("face_note", None)
-                    changed = True
-                keep.append(x)
+                if x["kind"] == "athlete" and x["ref"] not in keep:
+                    if x["state"] == "suggested" and x["source"] == "face":
+                        n += 1
+                        changed = True
+                        continue
+                    if x["source"] == "face":
+                        x.update(source="manual", score=1.0 if x["state"] == "confirmed" else 0.0, note="")
+                        changed = True
+                    if "face" in x or "face_note" in x:
+                        x.pop("face", None)
+                        x.pop("face_note", None)
+                        changed = True
+                rows.append(x)
             if changed:
-                d["assign"] = keep
+                d["assign"] = rows
                 SA.save(out, d)
     return n
 
@@ -279,33 +283,66 @@ def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
     Devuelve {"refs": deportistas borrados, "suggestions": sugerencias quitadas}."""
     d = _read(cfg, doc["id"])
     club_off = not doc["privacy"]["face_recognition"]
-    gone = set()
-    for aid in list(d["athletes"]):
-        a = SM.item(doc, "athletes", aid)
-        if club_off or a is None or not SM.face_auth_ok(doc, a, today)[0] or d["athletes"][aid].get("auth") \
-                != _auth_key(a):
-            gone.add(aid)
+    keep = set() if club_off else {a["id"] for a in doc["athletes"] if face_ok(doc, a, today)}
+    gone = {aid for aid, rec in d["athletes"].items()
+            if aid not in keep or rec.get("auth") != _auth_key(SM.item(doc, "athletes", aid))}
     for aid in gone:
         del d["athletes"][aid]
-    if gone:
+    if gone or (not keep and os.path.isfile(refs_path(cfg, doc["id"]))):     # también un archivo que ya no se lee
         _write(cfg, doc["id"], d)
-    # sugerencias: también de quien ya no tiene referencia (las de una pasada anterior)
-    stale = None if club_off else {a["id"] for a in doc["athletes"] if not SM.face_auth_ok(doc, a, today)[0]} | gone
-    n = _purge_suggestions(doc, stale) if stale is None or stale else 0
+    n = _purge_suggestions(doc, keep - gone)
     if gone or n:
         SM.log(doc, "caras", f"Datos de caras borrados: {len(gone)} referencia(s), {n} sugerencia(s) sin confirmar"
                + (" (reconocimiento apagado)" if club_off else ""))
     return {"refs": len(gone), "suggestions": n}
 
 
+def face_ok(doc: dict, a: dict, today: dt.date | None = None) -> bool:
+    return SM.face_auth_ok(doc, a, today)[0]
+
+
+def forget_groups(cfg: str, club_id: str) -> int:
+    """Los grupos de caras en revisión de ese club, fuera del disco. Devuelve cuántos archivos."""
+    d = os.path.dirname(refs_path(cfg, club_id))
+    files = [f for f in os.listdir(d) if f.startswith(f"grupos_{club_id}_") and f.endswith((".bin", ".tmp"))] \
+        if os.path.isdir(d) else []
+    for f in files:
+        os.remove(os.path.join(d, f))
+    return len(files)
+
+
+def leftovers(cfg: str, doc: dict, aid: str) -> list[str]:
+    """Qué queda en el disco de la cara de esa persona, en palabras (vacío = nada). Una sesión en un disco que no está
+    conectado no se puede mirar: se dice, y se borra cuando vuelva (`sync` al abrir el club)."""
+    out = []
+    try:
+        d = SecretFile(refs_path(cfg, doc["id"]), ENTROPY).read()
+        if aid in ((d or {}).get("athletes") or {}):
+            out.append("sus fotos de referencia")
+    except SecretError:
+        out.append("un archivo de referencias que no se puede leer")
+    folder = os.path.dirname(refs_path(cfg, doc["id"]))
+    if os.path.isdir(folder) and any(f.startswith(f"grupos_{doc['id']}_") for f in os.listdir(folder)):
+        out.append("los grupos de un partido sin terminar")
+    away = 0
+    for e in doc["events"]:
+        for s in e["sessions"]:
+            if not os.path.isdir(s["folder"]):
+                away += 1
+                continue
+            rows = SA.load(PS.out_dir(s), club=doc["id"], event=e["id"])["assign"]
+            if any(x["kind"] == "athlete" and x["ref"] == aid and (x["source"] == "face" or "face" in x)
+                   for x in rows):
+                out.append(f"propuestas por su cara en «{SM.event_title(doc, e)}»")
+    if away:
+        out.append(f"lo que haya en {away} carpeta(s) de fotos que ahora no están conectadas")
+    return out
+
+
 def forget_club(cfg: str, club_id: str) -> None:
     """Al borrar un club: sus referencias y sus grupos de caras en revisión fuera (la papelera del club no los lleva)."""
     SecretFile(refs_path(cfg, club_id), ENTROPY).delete()
-    d = os.path.dirname(refs_path(cfg, club_id))
-    if os.path.isdir(d):
-        for f in os.listdir(d):
-            if f.startswith(f"grupos_{club_id}_") and f.endswith(".bin"):
-                os.remove(os.path.join(d, f))
+    forget_groups(cfg, club_id)
 
 
 # ------------------------------------------------------------------ proponer en los partidos

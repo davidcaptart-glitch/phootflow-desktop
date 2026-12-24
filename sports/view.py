@@ -12,8 +12,8 @@ las demás del flujo se ven en la navegación, pero no se pulsan):
 - Clasificar (fase 3): sugerencias de equipo por la equipación y de deportista por el dorsal en las fotos de un
   evento (`sports.classify`, sobre el análisis de Events), con su origen y su confianza; confirmar, rechazar o
   asignar a mano (`sports.assign`, guardado junto a la sesión). Nada se confirma solo.
-- Privacidad: consentimiento de cada deportista, reconocimiento de caras del club (apagado; solo con el sí de
-  todos) y el registro.
+- Privacidad: consentimiento de cada deportista, reconocimiento de caras del club (apagado; persona por
+  persona, con su permiso) y el registro.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ from workspaces import view_kit as VK
 from workspaces.strip_icons import FitLabel
 from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
 from sports import store as PSTORE
-from sports.store import STORE, duplicate, export_copy
+from sports.store import STORE, duplicate, expire_faces, export_copy
 from workspaces import photo_sessions as PS
 from textos import claro
 
@@ -232,6 +232,7 @@ class SportsView(QWidget):
         self._space_panel()
         import sports.faces_ui as FUI
         import sports.groups as SG
+        expire_faces(cfg_dir)    # temporadas acabadas de cualquier club: sus caras, fuera (D-345)
         SG.sweep(cfg_dir)    # si se cerró a medias, las caras de los grupos no sobreviven (D-324)
         self.groups = FUI.GroupsPage(self)
         self.group = FUI.GroupPage(self, self.groups)
@@ -512,14 +513,16 @@ class SportsView(QWidget):
         row.addWidget(self.c_event, 1)
         self.b_classify = page.primary("Clasificar fotos")
         self.b_classify.setToolTip("Equipo por el color de la equipación, deportista por el dorsal y secuencias "
-                                   "de disparos. Sin caras.")
+                                   "de disparos.")
         self.b_classify.clicked.connect(lambda: self.classify_event())
         row.addWidget(self.b_classify)
         card.add(row)
+        self.cl_how = VK.note("", "muted")
         card.add(VK.note("Equipación: se compara el color del torso con los «Colores de la equipación» de cada "
                          "equipo y los «Colores del rival» del evento (p. ej. «rojo y blanco», «azulgrana», "
-                         "«#0A2A6C»). Dorsal: el número leído se cruza con la plantilla. No se miran caras.",
+                         "«#0A2A6C»). Dorsal: el número leído se cruza con la plantilla.",
                          "muted"))
+        card.add(self.cl_how)
         self.cl_tools = VK.note("", "muted")
         card.add(self.cl_tools)
         self.b_ocr = VK.button("Descargar el lector de dorsales…", "ghost", "cloud",
@@ -588,7 +591,6 @@ class SportsView(QWidget):
     def _privacy_page(self) -> QWidget:
         page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
         import sports.faces_ui as FUI
-        page.head_row.addWidget(FUI.legal_badge(), 0, Qt.AlignTop)
         card = page.card("Reconocimiento de caras")
         card.add(VK.note("Viene apagado. Se puede encender con una sola persona con permiso; también tiene que "
                          "estar encendido en Ajustes de PhootFlow (Privacidad). Si nadie tiene ya el permiso, se "
@@ -704,6 +706,8 @@ class SportsView(QWidget):
             self._refresh_stats()
         if key == "classify":
             self._fill_cls_events()
+            self.cl_how.setText("Caras: también se propone a quien ha dado su permiso y tiene fotos de referencia."
+                                if self.doc and SF.active(self.doc) else "No se miran caras.")
         if key == "finder":
             self.finder.refresh()
         if key == "groups":
@@ -760,11 +764,18 @@ class SportsView(QWidget):
             n = SF.ref_count(self.cfg, self.doc, a["id"])
             if ask and not self._ask(f"¿Retirar el permiso de {a['name']}? Se borran ahora sus {n} referencias y "
                                      "las propuestas por su cara sin confirmar. Las fotos que ya confirmaste siguen "
-                                     "siendo suyas."):
+                                     "siendo suyas."
+                                     + (" Los grupos de caras que tienes a medias se cierran."
+                                        if self.groups.g is not None else "")):
                 return False
             SM.revoke_faces(self.doc, a["id"])
-            self._faces_sync()
+            err = self._faces_wipe()
             self._changed("Retirar el permiso de caras")
+            self.save_now()                      # que un cierre inesperado no devuelva el permiso
+            left = SF.leftovers(self.cfg, self.doc, a["id"])
+            if err or left:
+                self._info(f"El permiso de {a['name']} está retirado y ya no se le busca, pero queda por borrar: "
+                           + ("; ".join(left) or err) + ". Se vuelve a intentar cada vez que abras el club.")
         else:
             dlg = FUI.PermitDialog(self, self.doc, a)
             if dlg.exec() != dlg.Accepted:
@@ -772,6 +783,40 @@ class SportsView(QWidget):
             self._changed("Permiso de caras")
         self._refresh_privacy()
         return True
+
+    def face_notice(self, grouping: bool = False) -> bool:
+        """La pantalla de qué se analiza y qué se guarda. True = la ha leído y quiere seguir."""
+        import sports.faces_ui as FUI
+        return FUI.NoticeDialog(self, self.doc, grouping).exec() == QDialog.Accepted
+
+    def edit_face_text(self) -> None:
+        import sports.faces_ui as FUI
+        if self.doc is None:
+            return
+        dlg = FUI.TextDialog(self, self.doc)
+        if dlg.exec() == QDialog.Accepted:
+            self.set_face_text(dlg.value())
+
+    def set_face_text(self, text: str | None) -> None:
+        """Cambia el texto del permiso y borra en el momento las caras de quien firmó otro."""
+        try:
+            SM.set_face_text(self.doc, text)
+        except ValueError as e:
+            self._info(str(e))
+            return
+        self._faces_sync()
+        self._changed("Texto del permiso")
+        self.save_now()
+        self._refresh_privacy()
+
+    def _faces_wipe(self) -> str:
+        """Todo lo de caras que ya no vale, fuera ahora: referencias, propuestas y grupos a medias. Devuelve el error."""
+        err = self._faces_sync()
+        try:
+            self.groups.drop()
+        except OSError as e:
+            err = err or claro(e)
+        return err
 
     def open_refs(self, a: dict) -> None:
         import sports.faces_ui as FUI
@@ -804,6 +849,8 @@ class SportsView(QWidget):
             self._fill_clubs()
 
     def _set_doc(self, doc: dict | None) -> None:
+        if self.groups.g is not None and self.doc is not None:      # otro club: los grupos del de antes se terminan
+            self.groups.drop()
         self.doc = doc
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
@@ -814,12 +861,14 @@ class SportsView(QWidget):
         self._refresh_stats(redraw=False)
         self._refresh_all()
 
-    def _faces_sync(self) -> None:
-        """Borra referencias y sugerencias por cara de quien ya no puede tenerlas (al abrir y al guardar el club)."""
+    def _faces_sync(self) -> str:
+        """Borra referencias y sugerencias por cara de quien ya no puede tenerlas (al abrir y al guardar el club).
+        Devuelve el error, si lo hay: quien retira un permiso tiene que saberlo."""
         try:
             SF.sync(self.cfg, self.doc)
-        except Exception:        # sin DPAPI o archivo dañado: no se usa nada, pero la ventana sigue
-            pass
+        except Exception as e:        # sin DPAPI o archivo en uso: no se usa nada, pero la ventana sigue
+            return claro(e)
+        return ""
 
     def new_club(self) -> None:
         self.save_now()
@@ -896,6 +945,7 @@ class SportsView(QWidget):
                          "menú de clubes. Las fotos de sus eventos no se tocan."):
             return
         self.save_timer.stop()
+        self.groups.drop()
         STORE.save(self.cfg, self.doc, version=False)
         PSTORE.delete(self.cfg, self.doc["id"])          # también sus referencias de caras
         self.qs.remove("sports/last")
@@ -949,7 +999,7 @@ class SportsView(QWidget):
         STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = STORE.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
-        doc["log"] = self.doc["log"]            # el registro no vuelve atrás
+        SM.keep_faces_privacy(doc, self.doc)    # ni el registro ni un permiso retirado vuelven atrás
         SM.log(doc, "version", "Vuelta a una versión del " + names[names.index(choice)])
         self.doc.clear()
         self.doc.update(doc)
@@ -975,8 +1025,10 @@ class SportsView(QWidget):
     def _swap(self, doc: dict | None) -> None:
         if doc is None:
             return
+        doc = SM.keep_faces_privacy(SM.normalize(doc), self.doc)
         self.doc.clear()
-        self.doc.update(SM.normalize(doc))
+        self.doc.update(doc)
+        self.hist.cur = FH._dump(self.doc)
         self.save_timer.start()
         self._refresh_stats(redraw=False)
         self._refresh_all()
@@ -1122,13 +1174,22 @@ class SportsView(QWidget):
     def _faces_toggled(self, on: bool) -> None:
         if self._loading or self.doc is None or on == self.doc["privacy"]["face_recognition"]:
             return
+        if on and SM.can_enable_faces(self.doc)[0] and not self.face_notice():
+            self._refresh_privacy()              # no ha seguido: la casilla vuelve a apagado
+            return
         try:
             SM.set_face_recognition(self.doc, on)
         except ValueError as e:
             self._info(claro(e))
             self._refresh_privacy()
             return
+        if on:
+            SM.accept_face_notice(self.doc)
+        elif (err := self._faces_wipe()):
+            self._info(f"Está apagado y no se mira ninguna cara, pero no se han podido borrar todos los datos: {err}. "
+                       "Se vuelve a intentar cada vez que abras el club.")
         self._changed("Reconocimiento de caras")
+        self.save_now()
         self._refresh_privacy()
 
     # ------------------------------------------------------------------ plantillas

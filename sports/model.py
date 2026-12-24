@@ -14,8 +14,8 @@ copiar a otro PC (`store.import_file`). Contenido:
   copia ni mueve; importar copia y nunca borra el origen). Las fotos se analizan, revisan y exportan en Events.
 - `privacy.face_recognition`: apagado de fábrica. Reconocer a un deportista por fotos suyas de referencia
   (`sports.faces`, D-312/D-315) va **persona por persona**: solo quien tiene `face_auth` vigente (`face_auth_ok`:
-  concedida, sin retirar, de la temporada actual que no ha acabado, con quién firma, fecha y la versión del texto
-  `FACE_TEXT`; en un menor firma su tutor, nunca él mismo). El «sí» a caras del consentimiento antiguo
+  concedida, sin retirar, de la temporada actual que no ha acabado, con quién firma, fecha y la huella del texto
+  en vigor `face_text`: el de PhootFlow o el del club; en un menor firma su tutor, nunca él mismo). El «sí» a caras del consentimiento antiguo
   (`consent.faces`, todo el club o nadie) no vale para esto: se vuelve a pedir. Encender el club pide al menos uno
   con la autorización vigente; además hace falta el interruptor general de PhootFlow (⚙ › Privacidad).
 - `log`: registro de solo añadir de lo que importa (consentimientos, importar plantillas, sesiones, caras), con
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import hashlib
 import os
 import re
 import time
@@ -151,16 +152,19 @@ def _athlete(d: dict) -> dict:
             "notes": _s(d.get("notes"), MAX_TEXT)}
 
 
-# Autorización de caras por persona (D-315). La versión del texto que se firma: cuando el abogado lo revise y cambie,
-# se sube y las firmadas con la anterior dejan de valer (se vuelven a pedir).
-FACE_TEXT = "caras-borrador-1"
-# Lo que se acepta con FACE_TEXT (D-324). Es un BORRADOR: el texto definitivo lo escribe el abogado (§6.5); al
-# cambiarlo, sube FACE_TEXT y las autorizaciones dadas con el anterior dejan de valer.
-FACE_TERMS = ("Usar de 1 a 5 fotos suyas para proponer en qué fotos sale.",
-              "Todo se hace en el ordenador del fotógrafo.",
+# Autorización de caras por persona (D-315, D-345): lo que se acepta al firmar. El texto en vigor del club es
+# `face_text(doc)`: el que propone PhootFlow (`FACE_TERMS`) o el del propio club (`set_face_text`). Cada permiso
+# guarda la versión y la **huella** (SHA-256) del texto firmado: si el texto cambia, hay que volver a pedirlo.
+# Nadie ha revisado legalmente el texto de PhootFlow: `FACE_NOTE` va siempre con él y no se dice otra cosa.
+FACE_TEXT = "phootflow-1"
+FACE_NOTE = "Texto propuesto por PhootFlow. Compruébalo antes de usarlo con tu club."
+FACE_TERMS = ("Usar de 1 a 5 fotos suyas para proponer en qué fotos sale. Lo confirma siempre una persona.",
+              "De cada foto se guardan unos números que describen su cara, cifrados. La foto no se guarda.",
+              "Todo se hace en el ordenador del fotógrafo, que es el responsable de estos datos.",
               "Vale para esta temporada. Después se borra.",
               "Se puede retirar cuando se quiera, y se borra en ese momento.",
               "Si se dice que no, sus fotos se buscan igual: por la equipación o a mano.")
+MAX_FACE_TEXT = 6000
 # Qué es del deportista quien firma. En un menor, nunca «él mismo».
 RELATIONS = {"self": "Él o ella", "mother": "Su madre", "father": "Su padre", "guardian": "Su tutor legal"}
 
@@ -168,9 +172,32 @@ RELATIONS = {"self": "Él o ella", "mother": "Su madre", "father": "Su padre", "
 def _face_auth(v) -> dict:
     v = v if isinstance(v, dict) else {}
     return {"granted": bool(v.get("granted", False)), "by": _s(v.get("by"), 120), "date": _date(v.get("date")),
-            "text": _s(v.get("text"), 40), "season": _s(v.get("season"), 40), "revoked": _date(v.get("revoked")),
+            "text": _s(v.get("text"), 40), "sha": _s(v.get("sha"), 64), "season": _s(v.get("season"), 40), "revoked": _date(v.get("revoked")),
             "relation": v.get("relation") if v.get("relation") in RELATIONS else "",
             "paper": bool(v.get("paper", False))}
+
+
+def _terms(v) -> list[str]:
+    """Las líneas de un texto de permiso, sin vacías ni viñetas."""
+    lines = v.splitlines() if isinstance(v, str) else [str(x) for x in v or []]
+    out = [re.sub(r"^[•\-*]\s+", "", " ".join(x.split())) for x in lines]
+    return [x for x in out if x]
+
+
+def text_sha(terms) -> str:
+    """Huella de un texto de permiso: cambia si cambia una sola letra."""
+    return hashlib.sha256("\n".join(terms).encode("utf-8")).hexdigest()
+
+
+def _face_texts(v) -> list[dict]:
+    """Los textos propios del club, del primero al último (los firmados se conservan para «Ver lo firmado»)."""
+    out = []
+    for x in v if isinstance(v, list) else []:
+        t = _terms(x.get("terms")) if isinstance(x, dict) else []
+        if t:
+            out.append({"version": _s(x.get("version"), 40) or f"club-{len(out) + 1}", "terms": t,
+                        "sha": text_sha(t), "date": _date(x.get("date"))})
+    return out
 
 
 def _event(d: dict) -> dict:
@@ -252,7 +279,10 @@ def normalize(doc: dict) -> dict:
         e["sessions"] = keep
     _clean_refs(d)
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
-    d["privacy"] = {"face_recognition": bool(p.get("face_recognition", False)), "notes": _s(p.get("notes"), MAX_TEXT)}
+    d["privacy"] = {"face_recognition": bool(p.get("face_recognition", False)), "notes": _s(p.get("notes"), MAX_TEXT),
+                    "face_notice": _date(p.get("face_notice")), "face_texts": _face_texts(p.get("face_texts")),
+                    "face_own": bool(p.get("face_own", False))}
+    d["privacy"]["face_own"] = d["privacy"]["face_own"] and bool(d["privacy"]["face_texts"])
     if d["privacy"]["face_recognition"] and not can_enable_faces(d)[0]:
         d["privacy"]["face_recognition"] = False
     d["log"] = [{"t": _num(x.get("t"), 0.0), "action": _s(x.get("action"), 60), "detail": _s(x.get("detail"), 400)}
@@ -320,9 +350,7 @@ def update(doc: dict, coll: str, iid: str, **fields) -> dict:
         if changed:
             log(doc, "consentimiento", f"{x['name']}: " + ", ".join(
                 f"{_CONSENT_LOG[k]} {_yes(x['consent'][k])}" for k in changed))
-        if doc["privacy"]["face_recognition"] and not can_enable_faces(doc)[0]:
-            doc["privacy"]["face_recognition"] = False
-            log(doc, "caras", "Reconocimiento de caras apagado: nadie tiene ya la autorización vigente")
+        _faces_off_if_nobody(doc)
     return x
 
 
@@ -344,9 +372,7 @@ def remove(doc: dict, coll: str, iid: str) -> bool:
     _clean_refs(doc)
     if coll == "athletes":
         log(doc, "baja", f"Ficha de {x['name']} quitada")
-        if doc["privacy"]["face_recognition"] and not can_enable_faces(doc)[0]:
-            doc["privacy"]["face_recognition"] = False
-            log(doc, "caras", "Reconocimiento de caras apagado: nadie tiene ya la autorización vigente")
+        _faces_off_if_nobody(doc)
     return True
 
 
@@ -425,6 +451,89 @@ def minors_without_signature(doc: dict) -> list[dict]:
     return [a for a in doc["athletes"] if a["minor"] and not a["consent"]["by"]]
 
 
+def face_text(doc: dict) -> dict:
+    """El texto de permiso en vigor: {"version", "terms", "sha", "own"}. `own` = es el del club."""
+    p = doc["privacy"]
+    if p.get("face_own") and p.get("face_texts"):
+        x = p["face_texts"][-1]
+        return {"version": x["version"], "terms": list(x["terms"]), "sha": x["sha"], "own": True}
+    return {"version": FACE_TEXT, "terms": list(FACE_TERMS), "sha": text_sha(FACE_TERMS), "own": False}
+
+
+def face_text_by(doc: dict, sha: str) -> dict | None:
+    """El texto con esa huella (el que firmó alguien), aunque ya no sea el vigente. None si no se conserva."""
+    if sha and sha == text_sha(FACE_TERMS):
+        return {"version": FACE_TEXT, "terms": list(FACE_TERMS), "sha": sha, "own": False}
+    return next((dict(x, own=True) for x in doc["privacy"].get("face_texts") or [] if x["sha"] == sha), None)
+
+
+def text_mark(t: dict) -> str:
+    """Cómo se nombra un texto en la hoja y en pantalla: versión y principio de la huella."""
+    return f"{t['version']} · huella {t['sha'][:12]}"
+
+
+def set_face_text(doc: dict, text: str | None, today: dt.date | None = None) -> int:
+    """Pone el texto del club (una línea por punto) o, con None, vuelve al de PhootFlow. Los permisos firmados con
+    otro texto dejan de valer (`sports.faces.sync` borra sus datos). Devuelve cuántos vigentes se pierden."""
+    had = [a for a in doc["athletes"] if face_auth_ok(doc, a, today)[0]]
+    p = doc["privacy"]
+    before = face_text(doc)["sha"]
+    if text is None:
+        p["face_own"] = False
+    else:
+        terms = _terms(text)
+        if not terms:
+            raise ValueError("Escribe qué se acepta: el texto está vacío.")
+        if sum(len(x) for x in terms) > MAX_FACE_TEXT:
+            raise ValueError(f"El texto es demasiado largo (como mucho, {MAX_FACE_TEXT} letras).")
+        sha = text_sha(terms)
+        if not (p["face_own"] and p["face_texts"][-1]["sha"] == sha):
+            old = next((x for x in p["face_texts"] if x["sha"] == sha), None)
+            if old:                                    # uno de antes: el mismo texto conserva su versión
+                p["face_texts"].remove(old)
+            nums = [int(m.group(1)) for x in p["face_texts"] if (m := re.fullmatch(r"club-(\d+)", x["version"]))]
+            p["face_texts"].append(old or {"version": f"club-{max(nums, default=0) + 1}", "terms": terms, "sha": sha,
+                                           "date": (today or dt.date.today()).isoformat()})
+            p["face_own"] = True
+    now = face_text(doc)
+    if now["sha"] != before:
+        log(doc, "caras", f"Texto del permiso cambiado: {text_mark(now)}")
+        _faces_off_if_nobody(doc)
+    return sum(1 for a in had if not face_auth_ok(doc, a, today)[0])
+
+
+def _faces_off_if_nobody(doc: dict) -> None:
+    if doc["privacy"]["face_recognition"] and not can_enable_faces(doc)[0]:
+        doc["privacy"]["face_recognition"] = False
+        log(doc, "caras", "Reconocimiento de caras apagado: nadie tiene ya la autorización vigente")
+
+
+def accept_face_notice(doc: dict, today: dt.date | None = None) -> None:
+    """Se ha leído y aceptado la pantalla de qué se analiza y qué se guarda (D-345). Se apunta con su fecha."""
+    doc["privacy"]["face_notice"] = (today or dt.date.today()).isoformat()
+    log(doc, "caras", "Leído y aceptado qué analiza y qué guarda el reconocimiento de caras")
+
+
+def keep_faces_privacy(new: dict, current: dict, today: dt.date | None = None) -> dict:
+    """Deshacer o volver a una versión nunca devuelve un permiso retirado, ni enciende las caras, ni quita líneas del
+    registro. Cambia `new` (el estado al que se vuelve) según `current` (el de ahora)."""
+    now = (today or dt.date.today()).isoformat()
+    for a in new["athletes"]:
+        cur = item(current, "athletes", a["id"])
+        if cur is None:                                # su ficha se quitó, y con ella sus datos: hay que pedirlo otra vez
+            if a["face_auth"]["granted"] and not a["face_auth"]["revoked"]:
+                a["face_auth"]["revoked"] = now
+        elif cur["face_auth"]["revoked"]:
+            a["face_auth"] = copy.deepcopy(cur["face_auth"])
+    p, c = new["privacy"], current["privacy"]
+    p["face_recognition"] = p["face_recognition"] and c["face_recognition"]
+    for k in ("face_notice", "face_texts", "face_own"):
+        p[k] = copy.deepcopy(c[k])
+    new["log"] = copy.deepcopy(current["log"])
+    _faces_off_if_nobody(new)
+    return new
+
+
 def face_auth_ok(doc: dict, a: dict, today: dt.date | None = None) -> tuple[bool, str]:
     """¿Tiene `a` la autorización de caras vigente? (sí o no, y por qué no). Es la única puerta: sin ella no se
     calcula ni se guarda su referencia, ni se propone nadie por su cara."""
@@ -436,22 +545,29 @@ def face_auth_ok(doc: dict, a: dict, today: dt.date | None = None) -> tuple[bool
         return False, "No ha dado la autorización de caras."
     if f.get("revoked"):
         return False, "Retiró la autorización."
-    if f.get("text") != FACE_TEXT:
+    if f.get("sha") != face_text(doc)["sha"]:
         return False, "La firmó con otro texto: hay que volver a pedirla."
     if not f.get("by") or not f.get("date"):
         return False, "Falta quién firma o la fecha."
-    if a.get("minor") and _key(f["by"]) == _key(a["name"]):
+    if a.get("minor") and (_key(f["by"]) == _key(a["name"])
+                           or f.get("relation") not in ("mother", "father", "guardian")):
         return False, "Es menor de edad: tiene que firmar su tutor."
     s = item(doc, "seasons", f.get("season") or "")
     if s is None or s["id"] != doc["current"]:
         return False, "Es de otra temporada."
     if s["end"] and s["end"] < today:
         return False, "La temporada ha acabado."
+    if not s["end"] and f["date"] < _year_before(today):      # temporada sin fecha de fin: un año, no para siempre
+        return False, "Hace más de un año que se firmó y la temporada no tiene fecha de fin."
     return True, ""
 
 
+def _year_before(day: str) -> str:
+    return (dt.date.fromisoformat(day) - dt.timedelta(days=366)).isoformat()
+
+
 def grant_problems(doc: dict, a: dict, by: str, date: str, relation: str = "", paper: bool = True,
-                   text: str = FACE_TEXT) -> list[str]:
+                   text: str = "") -> list[str]:
     """Lo que falta para guardar la autorización («Si falta algo, no deja guardar»). Vacío = se puede."""
     out = []
     by, date = _s(by, 120), _date(date)
@@ -462,7 +578,7 @@ def grant_problems(doc: dict, a: dict, by: str, date: str, relation: str = "", p
             out.append(f"Falta qué es de {a['name']} quien firma (madre, padre o tutor legal).")
     if not by or not date:
         out.append("Hace falta quién firma y la fecha.")
-    if text != FACE_TEXT:
+    if text and text != face_text(doc)["version"]:
         out.append("Ese no es el texto de autorización vigente.")
     if not paper:
         out.append("Marca que lo ha firmado y que tienes el papel.")
@@ -471,7 +587,7 @@ def grant_problems(doc: dict, a: dict, by: str, date: str, relation: str = "", p
     return out
 
 
-def grant_faces(doc: dict, aid: str, by: str, date: str, text: str = FACE_TEXT, relation: str = "",
+def grant_faces(doc: dict, aid: str, by: str, date: str, text: str = "", relation: str = "",
                 paper: bool = True) -> dict:
     """Apunta la autorización de caras de un deportista para la temporada actual. En un menor firma su madre, su
     padre o su tutor legal (`relation`), nunca él mismo. Lanza ValueError si falta algo o el texto no es el vigente.
@@ -484,9 +600,11 @@ def grant_faces(doc: dict, aid: str, by: str, date: str, text: str = FACE_TEXT, 
     probs = grant_problems(doc, a, by, date, relation, paper, text)
     if probs:
         raise ValueError(" ".join(probs))
-    a["face_auth"] = _face_auth({"granted": True, "by": _s(by, 120), "date": _date(date), "text": text,
+    t = face_text(doc)
+    a["face_auth"] = _face_auth({"granted": True, "by": _s(by, 120), "date": _date(date), "text": t["version"],
+                                 "sha": t["sha"],
                                  "season": doc["current"], "relation": relation, "paper": paper})
-    log(doc, "caras", f"{a['name']}: autorización de caras dada (firma {_s(by, 120)}, texto {text})")
+    log(doc, "caras", f"{a['name']}: autorización de caras dada (firma {_s(by, 120)}, texto {text_mark(t)})")
     return a
 
 
@@ -495,9 +613,10 @@ def signed(doc: dict, a: dict) -> dict:
     PhootFlow no guarda copia escaneada del papel (lo decide David)."""
     f = a["face_auth"]
     season = item(doc, "seasons", f["season"]) if f["season"] else None
+    t = face_text_by(doc, f["sha"])
     return {"granted": f["granted"], "by": f["by"], "relation": RELATIONS.get(f["relation"], ""),
-            "date": f["date"], "text": f["text"], "current_text": f["text"] == FACE_TEXT,
-            "terms": list(FACE_TERMS) if f["text"] == FACE_TEXT else [],
+            "date": f["date"], "text": f["text"], "sha": f["sha"], "current_text": f["sha"] == face_text(doc)["sha"],
+            "terms": t["terms"] if t else [], "own": bool(t and t["own"]),
             "season": season["name"] if season else "", "revoked": f["revoked"], "paper": f["paper"]}
 
 
@@ -509,9 +628,7 @@ def revoke_faces(doc: dict, aid: str, today: dt.date | None = None) -> dict:
     if a["face_auth"]["granted"] and not a["face_auth"]["revoked"]:
         a["face_auth"]["revoked"] = (today or dt.date.today()).isoformat()
         log(doc, "caras", f"{a['name']}: autorización de caras retirada")
-        if doc["privacy"]["face_recognition"] and not can_enable_faces(doc)[0]:
-            doc["privacy"]["face_recognition"] = False
-            log(doc, "caras", "Reconocimiento de caras apagado: nadie tiene ya la autorización vigente")
+        _faces_off_if_nobody(doc)
     return a
 
 
@@ -532,6 +649,8 @@ def set_face_recognition(doc: dict, on: bool) -> None:
                              if doc["athletes"] else "Aún no hay deportistas.")
     if doc["privacy"]["face_recognition"] != bool(on):
         doc["privacy"]["face_recognition"] = bool(on)
+        if not on:
+            doc["privacy"]["face_notice"] = ""         # al volver a encender se vuelve a leer
         log(doc, "caras", "Reconocimiento de caras " + ("activado" if on else "apagado"))
 
 

@@ -33,6 +33,8 @@ class Pantallas(Agrupar):
         self.v.qs = QSettings(os.path.join(self.dir, "s.ini"), QSettings.IniFormat)
         self.msgs = []
         self.v._info, self.v._ask = self.msgs.append, (lambda t: True)
+        self.notices = []
+        self.v.face_notice = lambda grouping=False: self.notices.append(grouping) or True
         self.v.open_club(self.doc["id"])
         self.doc = self.v.doc
         self.ana = SM.item(self.doc, "athletes", self.ana["id"])
@@ -94,6 +96,50 @@ class Pantallas(Agrupar):
         V.SportsView(self.cfg).deleteLater()                       # «al volver a abrir»
         self.assertFalse(os.path.exists(path))
 
+    def test_encender_pasa_por_la_pantalla(self):
+        import sports.faces_ui as FUI
+        v, d = self.v, self.doc
+        dlg = FUI.NoticeDialog(v, d)
+        said = " ".join(x for t in FUI.NOTICE for x in t)
+        for must in ("quien no ha dado permiso", "cifrados", "termine la temporada", "Tú, como fotógrafo"):
+            self.assertIn(must, said)
+        dlg.show()
+        APP.processEvents()
+        for lab in dlg.texts:                                      # se lee entera, sin líneas cortadas
+            self.assertGreaterEqual(lab.height(), lab.heightForWidth(lab.width()))
+        dlg.hide()
+        self.assertFalse(dlg.b_ok.isDefault())                     # Intro no enciende
+        self.shot("caras_0_encender.png", dlg)
+        v.c_faces.setChecked(False)
+        self.assertFalse(d["privacy"]["face_recognition"])
+        v.face_notice = lambda grouping=False: False               # «Cancelar»
+        v.c_faces.setChecked(True)
+        self.assertFalse(d["privacy"]["face_recognition"])
+        self.assertFalse(v.c_faces.isChecked())
+        v.open_groups()
+        v.groups.build(wait=True)
+        self.assertEqual(self.n, 0)                                # sin aceptar no se mira ninguna cara
+        v.face_notice = lambda grouping=False: True
+        v.c_faces.setChecked(True)
+        self.assertTrue(d["privacy"]["face_recognition"])
+        self.assertTrue(d["privacy"]["face_notice"])
+
+    def test_texto_del_club(self):
+        import sports.faces_ui as FUI
+        v, d = self.v, self.doc
+        dlg = FUI.TextDialog(v, d)
+        self.assertIn(SM.FACE_NOTE, dlg.state.text())
+        self.assertFalse(dlg.b_save.isEnabled())
+        dlg.edit.setPlainText("• Lo que dice nuestro club.\n\nOtra línea.")
+        self.assertIn("1 permiso", dlg.why.text())
+        self.shot("caras_6_texto.png", dlg)
+        v.set_face_text(dlg.value())
+        t = SM.face_text(d)
+        self.assertEqual((t["version"], t["terms"], t["own"]),
+                         ("club-1", ["Lo que dice nuestro club.", "Otra línea."], True))
+        self.assertIn("otro texto", SM.face_auth_ok(d, self.ana)[1])
+        self.assertIn(SM.FACE_TERMS[0], FUI.signed_text(d, self.ana))   # lo que firmó de verdad, no lo de ahora
+
     def test_permiso_referencias_y_privacidad(self):
         import sports.faces_ui as FUI
         v = self.v
@@ -124,6 +170,8 @@ class Pantallas(Agrupar):
         p = FUI.print_form(None, self.doc, [self.leo], os.path.join(self.dir, "firmar.pdf"))
         with open(p, "rb") as fh:
             self.assertTrue(fh.read(4) == b"%PDF")
+        self.assertFalse(SM.item(self.v.doc, "athletes", self.leo["id"])["face_auth"]["granted"]
+                         and not self.leo["face_auth"]["revoked"])
 
 
 if __name__ == "__main__":

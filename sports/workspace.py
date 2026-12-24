@@ -8,7 +8,7 @@ SPORTS = register(Workspace(
     name="SPORTS STUDIO",
     icon="sport",
     tip="Fotografía deportiva: clubes, temporadas, equipos, deportistas con su consentimiento y partidos con sus "
-        "sesiones de Events, y clasificar sus fotos por equipación y dorsal (sin caras)",
+        "sesiones de Events, y clasificar sus fotos por equipación y dorsal",
     grant=D.WS_SPORTS_ACCESS,
     product="WS-SPORTS",
     requires=("events",),

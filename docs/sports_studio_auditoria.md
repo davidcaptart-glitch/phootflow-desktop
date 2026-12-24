@@ -344,11 +344,28 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
 
 ### 6.5 Reconocer a cada deportista por fotos de referencia (D-312, D-315; 23/12/2026; solo el motor)
 
-**Uso limitado hasta la revisión legal (D-315):** apagado de fábrica y sin usarlo con niños reales ni venderlo
-hasta que un abogado revise la autorización y el procedimiento. Nada de esto afirma que cumpla la ley.
+**Ya no espera a la revisión legal (D-345, 24/12/2026).** Sigue apagado de fábrica y persona por persona. El texto
+del permiso **no lo ha revisado ningún abogado** y no se dice lo contrario en ningún sitio: la hoja pone «Texto
+propuesto por PhootFlow. Compruébalo antes de usarlo con tu club». Nada de esto afirma que cumpla la ley.
+
+Lo que cambia con D-345:
+- **Una pantalla al encender** (`faces_ui.NoticeDialog`; también antes de agrupar por primera vez): qué analiza
+  (también la cara de quien no ha dado permiso), qué guarda, cuánto tiempo, qué hace con ello y que el responsable es
+  el fotógrafo. Se apunta en `privacy.face_notice`; al apagar se olvida.
+- **Texto del permiso** (`model.face_text`): el de PhootFlow («phootflow-1») o el del club (`set_face_text`,
+  «club-1», «club-2»…; «Texto del permiso…» en Privacidad). Cada permiso guarda versión y huella SHA-256 del texto
+  firmado; si el texto cambia, deja de valer y se borran sus datos. «Ver lo firmado» enseña el que se firmó.
+- **Borrado**: al retirar se borran en el momento las referencias, las propuestas sin confirmar, el parecido y el
+  motivo de lo ya confirmado o rechazado y los grupos a medias; `faces.leftovers` lo comprueba en el disco y avisa
+  si queda algo (una carpeta de fotos sin conectar). Deshacer o volver a una versión no devuelve un permiso retirado
+  (`model.keep_faces_privacy`). Al abrir SPORTS se borra lo de las temporadas acabadas de **todos** los clubes
+  (`store.expire_faces`). Una temporada sin fecha de fin vale un año desde la firma.
+- Recorrido entero, mirando el disco: `tests/test_sports_faces_recorrido.py`.
+- **Ojo:** SPORTS necesita el interruptor general «Reconocer caras», y con él encendido Events guarda las caras de
+  las sesiones que analiza en su `analisis.json`, sin cifrar y de todos los que salen. La pantalla lo dice.
 
 - **Autorización por persona** (`sports/model.py`): `face_auth` de cada deportista = concedida, quién firma, fecha,
-  versión del texto (`FACE_TEXT`, hoy «caras-borrador-1»), temporada y retirada. `grant_faces`/`revoke_faces` (al
+  versión y huella del texto, temporada y retirada. `grant_faces`/`revoke_faces` (al
   `log`, sin datos de caras); `face_auth_ok` es la única puerta: activo, concedida y sin retirar, mismo texto, de la
   temporada actual y sin acabar; en un menor firma su tutor, nunca él mismo. Sustituye al «todo el club o nadie»
   de antes en SPORTS (CELEBRATION no cambia): el club se enciende con al menos uno autorizado. El «sí» a caras del
@@ -391,11 +408,10 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
 - **Pantallas (D-324, `sports/faces_ui.py`)**: «Agrupar por caras» (desde Clasificar), el grupo con «¿Quién es?»,
   el permiso persona a persona (quién firma, qué es del deportista, fecha, «lo ha firmado y tengo el papel»; si
   falta algo no guarda), «Imprimir para firmar», «Ver lo firmado», las fotos de referencia (1 a 5) y la lista de
-  permisos de Privacidad con «Retirar…». Todo apagado de fábrica y con el aviso «Sin usar con personas reales
-  hasta la revisión legal» a la vista. «Por la cara» solo propone (`groups.propose_names`, `faces.Matcher`).
+  permisos de Privacidad con «Retirar…». Todo apagado de fábrica. «Por la cara» solo propone (`groups.propose_names`, `faces.Matcher`).
 
-**Pendiente de llevar al abogado** (nada de esto está resuelto):
-1. El texto de autorización (`FACE_TEXT`): qué se trata, para qué, cuánto tiempo, quién lo ve, cómo retirarla; uno
+**Preguntas para un abogado** (sin resolver; desde D-345 no impiden usarlo):
+1. El texto de autorización (`model.FACE_TERMS`): qué se trata, para qué, cuánto tiempo, quién lo ve, cómo retirarla; uno
    para mayores y otro para tutores. Al cambiarlo, se sube la versión y las anteriores dejan de valer.
 2. Una opción **sin caras** igual de válida para quien no la da (dorsal, equipación, a mano), sin peor servicio.
 3. Terceros que salen en las fotos (rivales, público, árbitros): sus caras se comparan aunque luego se tiren; si
@@ -406,7 +422,7 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
    aunque luego se borre. Va en memoria y en un temporal cifrado que se borra al pulsar «Terminar» o al volver a
    abrir SPORTS si se cerró a medias (D-324). ¿Es tratamiento de datos biométricos de terceros sin base legal?
 7. El texto «Qué se acepta» (`FACE_TERMS`) y la hoja «Imprimir para firmar» (`sports/face_form.py`) son
-   **borradores** y lo dicen en cada hoja. PhootFlow no guarda copia escaneada del papel (lo decide David): solo
+   una propuesta de PhootFlow y lo dicen en cada hoja. PhootFlow no guarda copia escaneada del papel (lo decide David): solo
    quién firma, qué es del deportista, la fecha y la versión del texto. ¿Basta con eso como prueba?
 8. Si hace falta una evaluación de impacto (EIPD) antes de usarlo con un club, y quién es responsable y quién
    encargado (el fotógrafo, el club).

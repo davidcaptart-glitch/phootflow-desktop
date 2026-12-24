@@ -15,8 +15,8 @@ nuevo. Lo dice él: las fotos del grupo quedan **confirmadas** para esa persona 
   `MAX_REFS`) se guardan como referencia cifrada para reconocerla en otros partidos. Sin autorización, el nombre vale
   para esas fotos y no se guarda ninguna cara.
 
-Agrupar trata las caras de **todos** los que salen, también de quien no ha dado permiso (pendiente de la revisión
-legal, docs/sports_studio_auditoria.md §6.5).
+Agrupar trata las caras de **todos** los que salen, también de quien no ha dado permiso: la ventana lo dice antes de
+empezar (`faces_ui.NoticeDialog`, D-345).
 """
 from __future__ import annotations
 
