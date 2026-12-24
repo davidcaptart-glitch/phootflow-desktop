@@ -189,11 +189,43 @@ class TestModel(Tmp):
         doc = self.project()
         other = os.path.join(self.dir, "logo.pfvector")
         VM.save(VM.new_document(500, 500, "Logo"), other)
-        EM.set_design_file(doc, other)
+        with open(other, "rb") as f:
+            before = f.read()
+        mine = EM.use_design(doc, self.pdir(doc), other)
         EM.set_product(doc, doc["product"])
-        self.assertAlmostEqual(VM.load(other)["artboards"][0]["w"] / K, 50, places=3)
+        self.assertNotEqual(mine, other)
+        self.assertAlmostEqual(VM.load(mine)["artboards"][0]["w"] / K, 50, places=3)
+        with open(other, "rb") as f:
+            self.assertEqual(f.read(), before)                     # el dibujo del usuario, tal cual
+        self.assertEqual(EM.source_status(doc), "ok")
+        VM.save(VM.new_document(700, 300, "Logo nuevo"), other)
+        self.assertEqual((EM.source_status(doc), EM.design_status(doc)), ("modified", "ok"))
+        EM.keep_copy(doc)
+        self.assertEqual(EM.source_status(doc), "ok")
+        os.remove(other)
+        self.assertEqual((EM.source_status(doc), EM.design_status(doc)), ("missing", "ok"))
         with self.assertRaises(ValueError):
-            EM.set_design_file(doc, os.path.join(self.dir, "no.svg"))
+            EM.use_design(doc, self.pdir(doc), os.path.join(self.dir, "no.svg"))
+
+    def test_las_pinturas_de_la_copia_son_suyas(self):
+        import vector_raster as VRA
+        tiles = os.path.join(self.dir, "recursos", "raster")
+        vd = VM.new_document(300, 300, "Pintado")
+        n = VRA.make(0, 0, 64, 64)
+        n["src"] = os.path.join(tiles, n["id"])
+        os.makedirs(n["src"])
+        with open(os.path.join(n["src"], "0_0.png"), "wb") as f:
+            f.write(b"x")
+        vd["root"]["children"] = [VM.group(name="Capa", layer=True)]
+        vd["root"]["children"][0]["children"] = [n]
+        other = os.path.join(self.dir, "pintado.pfvector")
+        VM.save(vd, other)
+        doc = self.project()
+        EM.use_design(doc, self.pdir(doc), other)
+        c = VRA.raster_nodes(EM.load_design(doc))[0]
+        self.assertNotEqual(c["id"], n["id"])
+        self.assertTrue(os.path.isfile(os.path.join(c["src"], "0_0.png")))
+        self.assertFalse(os.path.normcase(c["src"]).startswith(os.path.normcase(tiles)))
 
     def test_importar_imagen_con_ppp_y_sin(self):
         doc = self.project("placa_puerta", "Placa")
@@ -388,6 +420,40 @@ class TestView(Tmp):
         self.assertTrue(os.path.isfile(src))
         self.assertEqual(v.frame.go_export(), "")                 # el Exportar del carril lleva a su página
         self.assertEqual(v.frame.current(), "export")
+
+    def test_trabajo_antiguo_pasa_a_una_copia(self):
+        """Los guardados antes apuntaban al dibujo del usuario: se abren igual, y desde entonces no se le toca."""
+        from unittest import mock
+        from PySide6.QtWidgets import QMessageBox
+        out = os.path.join(self.dir, "logo.pfvector")
+        VM.save(VM.new_document(500, 500, "Logo"), out)
+        doc = self.project()
+        EM.set_design_file(doc, out)
+        ES.save(self.cfg, doc)
+        with open(out, "rb") as f:
+            before = f.read()
+        v = self.v
+        v.open_project(doc["id"])
+        self.assertEqual(EM.design_status(v.doc), "ok")
+        self.assertTrue(EM.design_path(v.doc).startswith(self.pdir(doc)))
+        self.assertEqual(EM.design_path(ES.load(self.cfg, doc["id"])), EM.design_path(v.doc))     # ya guardado así
+        v.k_w.setValue(60)
+        v.open_design()
+        v.close_designer()
+        with open(out, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertIn("Copia de tu dibujo «logo»", v.d_source.text())
+        self.assertTrue(v.b_bring.isHidden())
+        VM.save(VM.new_document(900, 900, "Otro logo"), out)
+        v._refresh_design()
+        self.assertFalse(v.b_bring.isHidden())
+        self.assertIn("Has cambiado", v.d_source.text())
+        name = EM.load_design(v.doc)["name"]
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            v._bring_source()
+        self.assertEqual((EM.load_design(v.doc)["name"], EM.source_status(v.doc)), ("Otro logo", "ok"))
+        v.undo()
+        self.assertEqual((EM.load_design(v.doc)["name"], EM.source_status(v.doc)), (name, "modified"))
 
     def test_un_dibujo_de_fuera_no_se_cambia_al_deshacer(self):
         doc = self.project()

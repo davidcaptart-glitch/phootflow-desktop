@@ -61,9 +61,10 @@ def _relink_images(doc: dict, old_root: str, new_root: str) -> None:
     vd = EM.load_design(doc)
     changed = False
     for n in _walk(vd["root"]):
-        h = n.get("href") if n.get("type") == "image" else None
+        key = {"image": "href", "raster": "src"}.get(n.get("type"))
+        h = n.get(key) if key else None
         if h and os.path.normcase(os.path.abspath(h)).startswith(old_root):
-            n["href"] = os.path.join(new_root, os.path.abspath(h)[len(old_root):])
+            n[key] = os.path.join(new_root, os.path.abspath(h)[len(old_root):])
             changed = True
     if changed:
         EM.save_design(doc, vd)
@@ -71,6 +72,8 @@ def _relink_images(doc: dict, old_root: str, new_root: str) -> None:
 
 def _walk(n):
     yield n
+    if isinstance(n.get("mask"), dict):
+        yield n["mask"]
     for c in n.get("children", ()):
         yield from _walk(c)
 

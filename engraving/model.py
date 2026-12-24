@@ -120,6 +120,7 @@ def create_design(doc: dict, project_dir: str) -> str:
         path, n = os.path.join(folder, f"{base} {n}{VM.EXT}"), n + 1
     VM.save(VM.normalize(vd), path)
     set_design_file(doc, path)
+    doc.pop("design_source", None)
     return path
 
 
@@ -209,6 +210,93 @@ def prune_kept(project_dir: str, keep: set) -> None:
                 pass
 
 
+# El dibujo del usuario no se toca: el trabajo va sobre su copia y recuerda de cuál salió (`doc["design_source"]`).
+def _source_rec(path: str) -> dict:
+    st = os.stat(path)
+    return {"path": os.path.abspath(path), "sha": _sha(path), "mtime": st.st_mtime, "size": st.st_size}
+
+
+def _copy_drawing(project_dir: str, src: str, path: str) -> dict:
+    """Escribe en `path` el dibujo `src` y devuelve {id de antes: id nuevo} de sus pinturas. Los píxeles de una pintura
+    están en una carpeta aparte y se guardan por id: también se copian, con otro id."""
+    import vector_model as VM
+    import vector_raster as VRA
+    vd, ids = VM.load(src), {}
+    for n in VRA.raster_nodes(vd):
+        old, n["id"] = n["id"], VM.new_id()
+        ids[old] = n["id"]
+        dst = os.path.join(project_dir, ASSETS_DIR, "raster", n["id"])
+        if n.get("src") and os.path.isdir(n["src"]):
+            shutil.copytree(n["src"], dst)
+        n["src"] = dst
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    VM.save(vd, path)
+    return ids
+
+
+def use_design(doc: dict, project_dir: str, src: str) -> str:
+    """Usa un dibujo del usuario: copia en el trabajo, con enlace al original. Devuelve la ruta de la copia."""
+    import vector_model as VM
+    src = os.path.abspath(src)
+    if not os.path.isfile(src) or not src.lower().endswith(VM.EXT):
+        raise ValueError("El diseño tiene que ser un documento de Vector (.pfvector).")
+    folder, base = os.path.join(project_dir, DESIGN_DIR), _safe_name(os.path.splitext(os.path.basename(src))[0])
+    path, n = os.path.join(folder, base + VM.EXT), 2
+    while os.path.exists(path):
+        path, n = os.path.join(folder, f"{base} {n}{VM.EXT}"), n + 1
+    source = _source_rec(src)
+    ids = _copy_drawing(project_dir, src, path)
+    for x in doc["images"]:
+        if x.get("id") in ids:
+            x["id"] = ids[x["id"]]
+    set_design_file(doc, path)
+    doc["design_source"] = source
+    doc.pop("design_outside", None)
+    return path
+
+
+def adopt_design(doc: dict, project_dir: str) -> bool:
+    """Trabajos de antes, que apuntaban al dibujo del usuario: pasan a su copia. True si ha cambiado algo. Mientras no
+    se pueda copiar, `design_outside` impide escribir en él."""
+    p = design_path(doc)
+    if not p or not os.path.isfile(p) or _own_design(doc, project_dir):
+        return False
+    doc["design_outside"] = True
+    use_design(doc, project_dir, p)
+    return True
+
+
+def source_status(doc: dict) -> str:
+    """El original del que salió la copia: «none», «ok», «modified» (el usuario lo ha cambiado) o «missing»."""
+    s = doc.get("design_source")
+    if not isinstance(s, dict) or not s.get("path") or not doc.get("design"):
+        return "none"
+    try:
+        st = os.stat(s["path"])
+        if st.st_size == s.get("size") and abs(st.st_mtime - _num(s.get("mtime"), 0)) < 0.01:
+            return "ok"
+        return "ok" if _sha(s["path"]) == s.get("sha") else "modified"
+    except OSError:
+        return "missing"
+
+
+def bring_source(doc: dict, project_dir: str) -> None:
+    """El dibujo del trabajo pasa a ser el original tal como está ahora."""
+    p, src = _own_design(doc, project_dir), doc["design_source"]["path"]
+    if p is None or not os.path.isfile(src):
+        raise ValueError("No se encuentra el dibujo original.")
+    source = _source_rec(src)
+    _copy_drawing(project_dir, src, p)
+    doc["design_source"] = source
+    FA.update_link(doc, doc["design"])
+    set_product(doc, doc["product"])
+
+
+def keep_copy(doc: dict) -> None:
+    """Seguir con la copia: no se vuelve a avisar hasta que el original cambie otra vez."""
+    doc["design_source"] = _source_rec(doc["design_source"]["path"])
+
+
 def relink(doc: dict, new_path: str) -> None:
     if not os.path.isfile(new_path):
         raise ValueError(f"No existe el archivo: {new_path}")
@@ -221,7 +309,7 @@ def set_product(doc: dict, product: dict) -> dict:
     """Cambia la pieza (plantilla o medidas). Si ya hay diseño, su mesa y su capa guía se ajustan; el dibujo se
     queda donde estaba (si ya no cabe, lo dirá el preflight)."""
     doc["product"] = PR.normalize(product)
-    if design_status(doc) in ("ok", "modified"):
+    if design_status(doc) in ("ok", "modified") and not doc.get("design_outside"):
         vd = load_design(doc)
         PR.apply_to_vector(vd, doc["product"])
         save_design(doc, vd)

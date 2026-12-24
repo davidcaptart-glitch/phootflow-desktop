@@ -43,6 +43,8 @@ TITLE = "ENGRAVING STUDIO"
 LINK_TEXT = {"none": "Este trabajo todavía no tiene diseño.", "ok": "",
              "modified": "El diseño se ha cambiado fuera de este trabajo (en Vector).",
              "missing": "No se encuentra el archivo del diseño (se movió o se borró)."}
+SOURCE_TEXT = {"modified": "Has cambiado el dibujo original «{name}» después de traerlo. Este trabajo sigue con su copia.",
+               "missing": "El dibujo original «{name}» ya no está en su sitio. Este trabajo sigue igual con su copia."}
 SECTIONS = ("panel", "piece", "design", "image", "material", "operations", "export")
 
 
@@ -309,14 +311,21 @@ class EngravingView(QWidget):
         card.add(self.d_link)
         self.d_file = VK.note("", "faint")
         card.add(self.d_file)
+        self.d_source = VK.note("", "faint")
+        card.add(self.d_source)
         row = QHBoxLayout()
-        self.b_use = _btn("Usar un dibujo de Vector…", "ghost")
+        self.b_use = _btn("Usar un dibujo de Vector…", "ghost", None,
+                          "Trae una copia: tu dibujo no se cambia nunca")
         self.b_use.clicked.connect(self.use_existing)
         self.b_accept = _btn("Aceptar el cambio", "ghost")
         self.b_accept.clicked.connect(self._accept_change)
         self.b_relink = _btn("Buscar el archivo…", "ghost")
         self.b_relink.clicked.connect(self._relink)
-        for b in (self.b_use, self.b_accept, self.b_relink):
+        self.b_bring = _btn("Traer los cambios…", "ghost", None, "El dibujo del trabajo pasa a ser el original de ahora")
+        self.b_bring.clicked.connect(self._bring_source)
+        self.b_keep = _btn("Seguir con la copia", "ghost", None, "No se vuelve a avisar hasta que lo cambies otra vez")
+        self.b_keep.clicked.connect(self._keep_copy)
+        for b in (self.b_use, self.b_accept, self.b_relink, self.b_bring, self.b_keep):
             row.addWidget(b)
         row.addStretch(1)
         card.add(row)
@@ -403,12 +412,25 @@ class EngravingView(QWidget):
                     keep.add(ES.restore_version(x["path"]).get("design_rev"))
                 except (OSError, ValueError):
                     pass
+            if self._adopt():
+                try:
+                    ES.save(self.cfg, doc, version=False)
+                except OSError:
+                    pass                                           # se intenta otra vez al guardar
             EM.prune_kept(self._pdir(), keep)
             self._keep_design()
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
             self.qs.setValue("engraving/last", doc["id"])
         self._refresh_all()
+
+    def _adopt(self) -> bool:
+        """Un trabajo que apunta al dibujo del usuario pasa a una copia suya."""
+        try:
+            return EM.adopt_design(self.doc, self._pdir())
+        except (OSError, ValueError) as e:
+            self.saved_lbl.setText(f"No se pudo copiar el dibujo al trabajo: {e}")
+            return False
 
     def _keep_design(self) -> None:
         try:
@@ -533,8 +555,14 @@ class EngravingView(QWidget):
         ES.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = ES.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
+        now = {k: self.doc.get(k) for k in ("assets", "design", "design_source")}
         self.doc.clear()
         self.doc.update(doc)
+        src = (now["design_source"] or {}).get("path")
+        if src and EM.design_path(self.doc) == src:                # versión de cuando se dibujaba en el original
+            self.doc.update(now)
+        else:
+            self._adopt()
         if self.doc.get("design") and not EM.bring_design(self.doc, self._pdir()):
             QMessageBox.information(self, TITLE, "Han vuelto la pieza y los ajustes de esa versión. El dibujo se queda como está: "
                                     "de esa versión no se guardó copia.")
@@ -780,12 +808,13 @@ class EngravingView(QWidget):
         if not p:
             return
         try:
-            EM.set_design_file(self.doc, p)
+            EM.use_design(self.doc, self._pdir(), p)
             EM.set_product(self.doc, self.doc["product"])   # mesa y guía de la pieza en ese documento
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, TITLE, str(e))
             return
-        self._changed("Usar un diseño existente")
+        self._changed("Usar un dibujo de Vector")
+        self.saved_lbl.setText("Copiado al trabajo. Tu dibujo original no se cambia.")
         self._refresh_design()
 
     def open_design(self) -> bool:
@@ -795,6 +824,9 @@ class EngravingView(QWidget):
         view = borrow("vector", self) if borrow else None
         if view is None:
             return False   # sin Shell (pruebas) o sin Vector
+        if self.doc.get("design_outside") and not self._adopt():
+            self.host.return_views()
+            return False
         self.save_now()
         if not view.open_path(EM.design_path(self.doc)):
             self.host.return_views()
@@ -832,6 +864,25 @@ class EngravingView(QWidget):
             self._changed("Aceptar cambio del diseño")
             self._refresh_design()
 
+    def _bring_source(self) -> None:
+        if not self.doc or QMessageBox.question(
+                self, TITLE, "El dibujo de este trabajo se sustituye por el original tal como está ahora. Lo que hayas cambiado "
+                "aquí vuelve con Ctrl+Z. ¿Traerlo?") != QMessageBox.Yes:
+            return
+        try:
+            EM.bring_source(self.doc, self._pdir())
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo traer el original:\n{e}")
+            return
+        self._changed("Traer los cambios del original")
+        self._refresh_design()
+
+    def _keep_copy(self) -> None:
+        if self.doc and EM.source_status(self.doc) == "modified":
+            EM.keep_copy(self.doc)
+            self._changed("Seguir con la copia")
+            self._refresh_design()
+
     def _relink(self) -> None:
         if not self.doc or not self.doc.get("design"):
             return
@@ -842,6 +893,7 @@ class EngravingView(QWidget):
             except ValueError as e:
                 QMessageBox.warning(self, TITLE, str(e))
                 return
+            self._adopt()
             self._changed("Volver a enlazar")
             self._refresh_design()
 
@@ -964,6 +1016,14 @@ class EngravingView(QWidget):
         self.b_use.setEnabled(has)
         self.b_accept.setVisible(st == "modified")
         self.b_relink.setVisible(st == "missing")
+        src = EM.source_status(self.doc) if has else "none"
+        path = self.doc["design_source"]["path"] if src != "none" else ""
+        name = os.path.splitext(os.path.basename(path))[0]
+        self.d_source.setText("" if src == "none" else SOURCE_TEXT[src].format(name=name) if src != "ok" else
+                              f"Copia de tu dibujo «{name}»: el original no se cambia.")
+        self.d_source.setToolTip(path)
+        self.b_bring.setVisible(src == "modified")
+        self.b_keep.setVisible(src == "modified")
         self.d_state.setText("" if not has else (f"Pieza: {self.doc['product']['name']} · "
                                                  f"{PR.describe(self.doc['product'])}"))
         self.d_link.setText(LINK_TEXT[st] if has else "")
