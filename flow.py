@@ -1042,12 +1042,16 @@ class FlowView(QWidget):
 
     def open_path(self, path: str):
         rec = FS.recovery(path)
+        name = os.path.basename(path)
         try:
             doc = FS.read(path) if os.path.exists(path) else None
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError):
             doc = None
             if not rec:
-                return QMessageBox.warning(self, "Flow", f"No se pudo abrir:\n{e}")
+                return QMessageBox.warning(self, "Flow", f"«{name}» está dañado o no es un documento de FLOW: no se "
+                                                         "ha abierto.")
+        if doc is None and not rec:   # se movió o se borró (un reciente, por ejemplo)
+            return QMessageBox.warning(self, "Flow", f"No se encuentra «{name}»: se ha movido o borrado.")
         if rec and (doc is None or QMessageBox.question(
                 self, "Flow", "Hay cambios autoguardados más recientes que lo guardado (la app se cerró sin "
                               "guardar). ¿Recuperarlos?") == QMessageBox.Yes):
@@ -1068,6 +1072,7 @@ class FlowView(QWidget):
         self.c_spreads.setChecked(self.show_spreads)
         self._thumbs.clear()
         self.name_edit.setText(doc.get("name", ""))
+        self._tab_title()
         self.kind_lbl.setText(FM.KINDS.get(doc["kind"], ""))
         self.stack.setCurrentWidget(self.editor)
         self.refresh_pages()
@@ -1083,10 +1088,20 @@ class FlowView(QWidget):
         FX.check_comments(self)
         QTimer.singleShot(0, self.canvas.fit)
 
+    def _tab_title(self):
+        """La pestaña del Shell con el documento abierto (la pone al entrar; aquí, al abrir o crear otro)."""
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "tabs"):
+            w = w.parentWidget()
+        tabs = getattr(w, "tabs", None)
+        if tabs is not None and hasattr(tabs, "set_title"):
+            tabs.set_title("flow", (self.doc.get("name") or "") if self.doc else "")
+
     def go_home(self):
         if self.doc and self.hist and self.hist.dirty():
             self.save_now()
         self.doc = None
+        self._tab_title()
         self.refresh_home()
         self.stack.setCurrentWidget(self.home)
 
@@ -2868,6 +2883,7 @@ class FlowView(QWidget):
         if self.doc and self.name_edit.text().strip() and self.name_edit.text() != self.doc.get("name"):
             self.doc["name"] = self.name_edit.text().strip()
             self.commit("Renombrar")
+            self._tab_title()
 
     def _toggle_spreads(self, on):
         self.show_spreads = on
