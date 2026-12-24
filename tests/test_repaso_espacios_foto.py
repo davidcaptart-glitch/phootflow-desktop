@@ -195,5 +195,80 @@ class NightlifeTest(Base):
         self.assertEqual(v.frame.current(), "gallery")
 
 
+class SportsTest(Base):
+    def test_panel_fits_and_buttons_say_what_is_missing(self):
+        """Los nueve pasos ensanchaban el panel; «Ver sus deportistas», «Consentimiento…» y los de sesión, en gris."""
+        import sports.model as SM
+        import sports.view as V
+        with mock.patch.object(V, "QSettings", lambda *a: self.qs):
+            v = self.keep(V.SportsView(os.path.join(self.d, "cfg")))
+        self.assertEqual(v.name.text(), "")                    # sin club no se llama «SPORTS STUDIO»
+        v.create_club("CD Prueba", "club", ["football"])
+        t = SM.add(v.doc, "teams", name="Infantil A", sport="football")
+        SM.add(v.doc, "athletes", name="Marc Pons", teams=[t["id"]], number="7")
+        ev = SM.add(v.doc, "events", name="Partido", date="2026-11-14", teams=[t["id"]])
+        SM.link_session(v.doc, ev["id"], session(self.d, 6))
+        v._changed("Añadir")
+        v._refresh_all()
+        self.assertLess(v.steps_row.minimumSize().width(), 300)          # los que no caben siguen debajo
+        see = button(v, "Ver sus deportistas")
+        self.assertFalse(see.isEnabled())
+        v.tables["teams"].t.selectRow(0)
+        self.assertTrue(see.isEnabled())
+        self.assertFalse(button(v, "Mostrar la carpeta").isEnabled())
+        v.tables["events"].t.selectRow(0)
+        self.assertTrue(button(v, "Mostrar la carpeta").isEnabled())     # una sola sesión: no hace falta elegirla
+
+
+class RecoverTest(Base):
+    """Cierre inesperado → «¿Recuperarlos?» → Sí → cerrar sin tocar nada: lo recuperado tiene que estar en el disco."""
+
+    def check(self, mod, cls, store, doc, open_):
+        from PySide6.QtWidgets import QMessageBox
+        import importlib
+        V = importlib.import_module(mod)
+        cfg = os.path.join(self.d, "cfg")
+        doc["name"] = "Antes"
+        store.save(cfg, doc)
+        path = store.path_of(cfg, doc["id"])
+        os.utime(path, (1, 1))
+        store.autosave(cfg, dict(doc, name="Después"))
+        with mock.patch.object(V, "QSettings", lambda *a: self.qs):
+            v = self.keep(getattr(V, cls)(cfg))
+        for ask in ("_confirm", "_ask"):
+            if hasattr(v, ask):
+                setattr(v, ask, lambda *a, **k: True)
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            getattr(v, open_)(doc["id"])
+        self.assertEqual(v.doc["name"], "Después")
+        v.shutdown()
+        self.assertEqual(store.load(cfg, doc["id"])["name"], "Después")
+
+    def test_celebration(self):
+        import celebration.model as M
+        from celebration.store import STORE
+        self.check("celebration.view", "CelebrationView", STORE, M.new_project("x", "boda", "2026-11-14"), "open_project")
+
+    def test_nightlife(self):
+        import nightlife.model as M
+        from nightlife.store import STORE
+        self.check("nightlife.view", "NightlifeView", STORE, M.new_event("x", "club", "2026-11-14"), "open_event")
+
+    def test_portrait(self):
+        import portrait.model as M
+        from portrait.store import STORE
+        self.check("portrait.view", "PortraitView", STORE, M.new_project("x"), "open_project")
+
+    def test_product(self):
+        import product.model as M
+        from product.store import STORE
+        self.check("product.view", "ProductView", STORE, M.new_project("x"), "open_project")
+
+    def test_sports(self):
+        import sports.model as M
+        from sports.store import STORE
+        self.check("sports.view", "SportsView", STORE, M.new_club("x"), "open_club")
+
+
 if __name__ == "__main__":
     unittest.main()

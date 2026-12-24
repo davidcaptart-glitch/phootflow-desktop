@@ -155,7 +155,8 @@ class ClassifyThread(QThread):
 
     def __init__(self, doc: dict, event: dict, sessions: list, force: bool = False, cfg: str = ""):
         super().__init__()
-        self.doc, self.event, self.sessions, self.force, self.cfg = doc, event, sessions, force, cfg
+        # «match» y no «event»: ese nombre es de Qt y taparlo soltaba errores en la consola
+        self.doc, self.match, self.sessions, self.force, self.cfg = doc, event, sessions, force, cfg
         self.reports: list = []
         self.error = ""
         self._cancel = False
@@ -169,13 +170,13 @@ class ClassifyThread(QThread):
             reader = OCR.reader()
             faces = None
             if self.cfg and SF.active(self.doc):     # el club y PhootFlow encendidos; si no, ni se mira
-                team_ids = set(self.event["teams"])
+                team_ids = set(self.match["teams"])
                 people = [a for a in self.doc["athletes"] if a["active"] and set(a["teams"]) & team_ids]
-                faces = SF.matcher(self.cfg, self.doc, self.event, people)
+                faces = SF.matcher(self.cfg, self.doc, self.match, people)
             for s in self.sessions:
                 if self._cancel:
                     break
-                rep = SCL.classify_session(self.doc, self.event, s, ai=ai, reader=reader, force=self.force,
+                rep = SCL.classify_session(self.doc, self.match, s, ai=ai, reader=reader, force=self.force,
                                            faces=faces,
                                            progress=lambda a, b, lbl=s["label"]: self.progress.emit(a, b, lbl),
                                            cancelled=lambda: self._cancel)
@@ -277,13 +278,14 @@ class SportsView(QWidget):
         m = QMenu(b)
         m.addAction(I.icon("plus", 16), "Nuevo club", self.new_club)
         m.addAction(I.icon("open", 16), "Abrir un archivo de club…", self.open_file)
-        m.addAction(I.icon("save", 16), "Guardar una copia para otro PC…", self.export_file)
-        m.addAction("Nuevo club con la misma estructura (sin deportistas)", self.duplicate_club)
+        a1 = m.addAction(I.icon("save", 16), "Guardar una copia para otro PC…", self.export_file)
+        a2 = m.addAction("Nuevo club con la misma estructura (sin deportistas)", self.duplicate_club)
         m.addSeparator()
-        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
-        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        a3 = m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        a4 = m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
         m.addSeparator()
-        m.addAction(I.icon("trash", 16), "Eliminar este club (a la papelera)", self.delete_club)
+        a5 = m.addAction(I.icon("trash", 16), "Eliminar este club (a la papelera)", self.delete_club)
+        VK.menu_needs(m, lambda: self.doc is not None, a1, a2, a3, a4, a5)
         m.addAction("Recuperar un club eliminado…", self.restore_deleted)
         b.setMenu(m)
         fr.header_left(b)
@@ -317,8 +319,7 @@ class SportsView(QWidget):
         self.b_new = page.primary("  Nuevo club", "plus")
         self.b_new.clicked.connect(self.new_club)
         main, side = page.row("Estado", "Clubes", stretches=(3, 2))
-        self.steps_row = QHBoxLayout()
-        self.steps_row.setSpacing(6)
+        self.steps_row = UI.FlowLayout()        # nueve pasos: a 1366 px siguen en otra línea
         main.add(self.steps_row)
         self.p_next = _label("", "")
         main.add(self.p_next)
@@ -354,6 +355,7 @@ class SportsView(QWidget):
         b_open = VK.button("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.club_list.currentItem() and
                                self.open_club(self.club_list.currentItem().data(Qt.UserRole)))
+        VK.needs(self.club_list, b_open, tip="Elige antes un club de la lista")
         b_new2 = VK.button("Nuevo", "ghost", "plus")
         b_new2.clicked.connect(self.new_club)
         row.addWidget(b_open)
@@ -410,6 +412,7 @@ class SportsView(QWidget):
         card.add(t, 1)
         b = page.ghost("  Ver sus deportistas", "group")
         b.clicked.connect(self._team_athletes)
+        VK.needs(t.t, b, tip="Elige antes un equipo de la tabla")
         return page
 
     def _athletes_page(self) -> QWidget:
@@ -441,6 +444,7 @@ class SportsView(QWidget):
         self.tables["athletes"] = t
         card.add(t, 1)
         b.clicked.connect(lambda: self.edit_consent(t.current()))
+        VK.needs(t.t, b, tip="Elige antes un deportista de la tabla")
         return page
 
     def _events_page(self) -> QWidget:
@@ -484,6 +488,8 @@ class SportsView(QWidget):
             self.sess_btns.append(b)
         row.addStretch(1)
         card.add(row)
+        VK.needs(self.t_sess, *self.sess_btns[2:], when=lambda: self._cur_session() is not None,
+                 tip="Elige antes un evento y una de sus sesiones")
         return page
 
     def _classify_page(self) -> QWidget:
@@ -637,7 +643,8 @@ class SportsView(QWidget):
             self.b_ocr.setEnabled(True)
             self.b_ocr.setText("Descargar el lector de dorsales…")
             if box["err"]:
-                self._info("No se ha podido descargar el lector de dorsales: " + box["err"])
+                self._info("No se ha podido descargar el lector de dorsales. Mira si hay conexión a internet y vuelve a "
+                           "intentarlo; mientras tanto, puedes asignar las fotos a mano.\n\nDetalle: " + box["err"])
             self._load_classes() if self.doc else None
 
         import threading
@@ -761,7 +768,8 @@ class SportsView(QWidget):
             STORE.discard_recovery(self.cfg, pid)
         self._set_doc(doc)
         if rec is not None and doc is rec:
-            self._changed("Recuperar cambios")
+            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
+            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfsports (doble clic o «Abrir un archivo»). Si no está en la biblioteca se copia a ella."""
@@ -888,6 +896,8 @@ class SportsView(QWidget):
     def save_now(self) -> None:
         self.save_timer.stop()
         if self.doc is None or self.hist is None or not self.hist.dirty():
+            if self.saved_lbl.text().startswith("Cambios"):     # deshecho hasta lo guardado: ya no falta nada
+                self.saved_lbl.setText("Guardado")
             return
         self._faces_sync()
         try:
@@ -1072,6 +1082,8 @@ class SportsView(QWidget):
     def _cur_session(self) -> dict | None:
         e = self._cur_event()
         r = self.t_sess.currentRow()
+        if r < 0 and e and len(e["sessions"]) == 1:        # solo hay una: no hace falta elegirla
+            r = 0
         return e["sessions"][r] if e and 0 <= r < len(e["sessions"]) else None
 
     def _ask_photographer(self) -> tuple[str, bool]:
@@ -1433,7 +1445,7 @@ class SportsView(QWidget):
         self._loading = True
         try:
             self.name.setEnabled(has)
-            self.name.setText(self.doc["name"] if has else TITLE)
+            self.name.setText(self.doc["name"] if has else "")        # sin club, «Sin club abierto»
             if not has:
                 self.saved_lbl.setText("")
             self.season.clear()
@@ -1536,7 +1548,6 @@ class SportsView(QWidget):
             if step["key"] in PAGES:
                 b.clicked.connect(lambda _=False, k=step["key"]: self.show_section(k))
             self.steps_row.addWidget(b)
-        self.steps_row.addStretch(1)
         nxt = SM.next_events(d)
         self.p_next.setText("Próximos: " + "  ·  ".join(
             f"{dt.date.fromisoformat(e['date']).strftime('%d/%m')} {e['time']} {SM.event_title(d, e)}".replace("  ", " ")
@@ -1566,8 +1577,9 @@ class SportsView(QWidget):
                     st["analyzed"], st["kept"], st["exported"], s["folder"])
             for c, val in enumerate(vals):
                 self.t_sess.setItem(r, c, QTableWidgetItem(str(val)))
-        for i, b in enumerate(self.sess_btns):
-            b.setEnabled(e is not None and (i < 2 or bool(sessions)))
+        for b in self.sess_btns[:2]:
+            b.setEnabled(e is not None)
+        self.t_sess.needs_sync()
 
     def _fill_clubs(self) -> None:
         self.club_list.clear()

@@ -609,7 +609,7 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
               else "Importa o enlaza las fotos de un evento",
               "analysis": f"{t['analyzed']} analizada(s)" if t["analyzed"] else "Abre la sesión en EVENTS",
               "classify": f"{classified} sesión(es) clasificada(s)" if classified
-              else "Sugerir equipo y deportista de cada foto", "galleries": "Llegan en la fase 5"}
+              else "Sugerir equipo y deportista de cada foto", "galleries": "Todavía no están en esta versión"}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

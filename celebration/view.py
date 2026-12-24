@@ -731,7 +731,8 @@ class CelebrationView(QWidget):
             CS.discard_recovery(self.cfg, pid)
         self._set_doc(doc)
         if rec is not None and doc is rec:
-            self._changed("Recuperar cambios")
+            self.hist.mark_unsaved()        # si no se toca nada más, también tiene que quedar guardado
+            self.save_now()
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfcelebration (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""
@@ -841,6 +842,8 @@ class CelebrationView(QWidget):
     def save_now(self) -> None:
         self.save_timer.stop()
         if self.doc is None or self.hist is None or not self.hist.dirty():
+            if self.saved_lbl.text().startswith("Cambios"):     # deshecho hasta lo guardado: ya no falta nada
+                self.saved_lbl.setText("Guardado")
             return
         try:
             CS.save(self.cfg, self.doc)

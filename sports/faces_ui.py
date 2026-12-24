@@ -728,7 +728,7 @@ class PermitsCard(QWidget):
             h.addWidget(b)
             self.chips[k] = b
         self.chips["all"].setChecked(True)
-        b = VK.button("Imprimir para firmar…", "ghost")
+        b = self.b_print = VK.button("Imprimir para firmar…", "ghost")
         b.clicked.connect(lambda: print_form(self, self.view.doc, self.missing()) if self.missing() else None)
         h.addWidget(b)
         v.addLayout(h)
@@ -761,6 +761,9 @@ class PermitsCard(QWidget):
         ok_n = sum(1 for a in self.rows if SM.face_auth_ok(d, a)[0])
         self.title.setText(f"Permisos · {ok_n} de {len(self.rows)}")
         self.chips["missing"].setText(f"Sin permiso  {len(self.rows) - ok_n}")
+        self.b_print.setEnabled(len(self.rows) > ok_n)
+        self.b_print.setToolTip("Una hoja por cada persona sin permiso" if len(self.rows) > ok_n else
+                                "Todos tienen ya su permiso" if self.rows else "Todavía no hay deportistas")
         if self.mode == "missing":
             self.rows = self.missing()
         self.t.setRowCount(0)                     # fuera los botones de antes

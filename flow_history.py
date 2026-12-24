@@ -107,5 +107,9 @@ class History:
     def mark_saved(self) -> None:
         self.saved = self.cur
 
+    def mark_unsaved(self) -> None:
+        """Lo abierto no está en el disco (cambios recuperados tras un cierre inesperado): hay que guardarlo."""
+        self.saved = None
+
     def dirty(self) -> bool:
         return self.saved != self.cur

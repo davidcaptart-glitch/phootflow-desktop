@@ -8,7 +8,7 @@ partidos del club, sobre `sports.finder` y el kit común (`workspaces.view_kit`)
   equipo (`finder.group_hits`); Todas · Confirmadas · Por confirmar, «Añadir las de su equipo», temporada.
   Una sugerida se confirma o rechaza en la miniatura; clic derecho = «Esta foto es de…».
 - «Por confirmar»: de una en una («¿Es X?», el motivo de la propuesta, Sí · No · Es otra persona · Saltar; deshacer).
-  Dónde estaba el dorsal depende del lector, que aún no está: «Próximamente».
+  Dónde estaba el dorsal depende del lector, que es opcional y se descarga desde Clasificar.
 - «Copiar sus fotos…»: `finder.export_plan` antes de copiar (cuántas se copian, cuáles faltan por exportar en
   EVENTS, las por confirmar no van) y carpetas club / categoría / deportista / partido a elegir. Sin permiso de
   imagen, el aviso con lo que dice `can_export` y nada se copia.
@@ -444,8 +444,8 @@ class FinderPage(QWidget):
         c = VK.Card("De dónde salen las propuestas")
         for t in ("✓ A mano · lo que tú marcas manda siempre",
                   "✓ Color de la equipación · dice el equipo, no la persona",
-                  "✓ Número del dorsal · propone a la persona; el lector aún no está en el programa "
-                  "(Próximamente)"):
+                  "✓ Número del dorsal · propone a la persona. El lector se descarga aparte, en "
+                  "«Clasificar»"):
             c.add(VK.note(t, "muted"))
         self.faces_note = VK.note("", "faint")
         c.add(self.faces_note)
