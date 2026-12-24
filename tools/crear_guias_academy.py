@@ -1130,7 +1130,7 @@ copias van a la Papelera, con la lista delante. Quien ya descargó una foto la c
          actions=[],
          summary="Bodas, comuniones y cumpleaños: ordenar las fotos por momentos, elegir, hacer el álbum y que el cliente "
                  "conteste.",
-         result="Un álbum listo para la imprenta y una galería con enlace para el cliente.",
+         result="Un álbum listo para la imprenta, una galería para que elijan y la carpeta con las fotos acabadas.",
          body_md="""## Antes de empezar
 Celebration no sustituye a Events: pone en orden lo que haces allí. Tus fotos originales no se tocan en ningún paso.
 
@@ -1161,9 +1161,18 @@ Cuando esté, **PDF para imprenta…** lo revisa y lo guarda. Pide a tu imprenta
 En **Galería**, **Enviar la galería…** sube a tu Google Drive copias pequeñas con marca de agua. Cuando comenten, pulsa
 **Buscar respuestas**: tú confirmas cuáles son las elegidas.
 
+## 6. Dales las fotos
+En **Entrega** eliges qué fotos van y qué lleva: la copia para el móvil, el álbum en PDF, un ZIP. A la derecha ves cómo
+quedan las carpetas, una por momento. Pulsa **Preparar la entrega** y sigue trabajando: si la paras, no queda nada a medias.
+
+¿Has cambiado alguna foto después? Vuelve a **Entrega**: te enseña cuáles y **Ponerla al día** solo rehace esas.
+
+Para mandarla, **Subir y copiar el enlace…** la sube a tu Google Drive a tamaño completo y sin marca. Si se corta, pulsa
+**Seguir** y continúa por donde iba.
+
 ## Si alguien no quiere salir
-Apúntalo en **Privacidad**, con **Editar consentimiento…**. Si puede estar en alguna foto, la galería no se envía hasta que
-mires en cuáles sale. PhootFlow no reconoce a nadie: lo miras tú.
+Apúntalo en **Privacidad**, con **Editar consentimiento…**. Si puede estar en alguna foto, ni la galería ni el enlace de la
+entrega salen hasta que mires en cuáles aparece. PhootFlow no reconoce a nadie: lo miras tú.
 
 ## Si cierras a mitad
 No pasa nada. Todo se guarda solo y al volver sigues donde estabas.

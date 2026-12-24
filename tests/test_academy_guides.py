@@ -155,7 +155,8 @@ class Guides(unittest.TestCase):
             "view.py", "delivery_view.py", "privacy_view.py")])
 
     def test_photo_space_guides(self):
-        """Los espacios de foto: cada negrita es un botón o una sección de verdad, y ninguna propone usar caras."""
+        """Los espacios de foto: cada negrita es un botón o una sección de verdad, y ninguna propone usar caras salvo
+        SPORTS (D-345), que dice que viene apagado y que cada persona da su permiso."""
         for gid, folder, extra in (("celebration-boda-completa", "celebration", ()),
                                    ("nightlife-noche-completa", "nightlife", ()),
                                    ("sports-club-y-partidos", "sports", ()),
@@ -163,7 +164,10 @@ class Guides(unittest.TestCase):
             self._check_guide(gid, [os.path.join(folder, f) for f in os.listdir(os.path.join(ROOT, folder))
                                     if f.endswith(".py")] + list(extra))
             body = next(g for g in self.guides if g["id"] == gid)["body_md"].lower()
-            self.assertNotIn("caras", body, gid)
+            if folder == "sports":
+                self.assertIn("viene apagado. cada persona da su permiso", body)
+            else:
+                self.assertNotIn("caras", body, gid)
         self._check_guide("papelera-recuperar", ("app.py", os.path.join("celebration", "view.py"),
                                                  os.path.join("sports", "view.py")))
 
