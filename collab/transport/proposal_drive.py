@@ -28,6 +28,7 @@ import time
 
 from collab.transport import drive as LD
 from collab.transport import drive_people as DP
+from textos import claro
 
 RETIRED = "PhootFlow · retirado de propuestas"
 ORIGIN, KIND = "history", "proposal"           # en «Enlaces compartidos»
@@ -123,7 +124,7 @@ def publish(drive, props, rid: str, parent: str = "root", profile: str | None = 
                 drive.trash(g["folder"])
             except Exception as e:  # noqa: BLE001
                 if not DP.gone(e):
-                    tries.failed.append(f"quitar la carpeta de {g['email']}: {e}")
+                    tries.failed.append(f"quitar la carpeta de {g['email']}: {claro(e)}")
                     continue
             del d["people"][pid]
             save()

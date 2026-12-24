@@ -24,6 +24,7 @@ import collab_ui as CU
 import settings_link as SL
 import share_ui as SHU
 import theme as T
+from textos import claro
 
 tr = SL.tr
 _lbl, _btn = SHU._lbl, SHU._btn
@@ -499,7 +500,7 @@ class InboxPage(QWidget):
         try:
             return fn(box, *a)
         except Exception as e:  # noqa: BLE001 - se dice, nada a medias
-            self.say(str(e))
+            self.say(claro(e))
             return None
         finally:
             box.close()

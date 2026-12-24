@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLay
 import icons as I
 import settings_link as SL
 import theme as T
+from textos import claro
 
 tr = SL.tr
 TRACKED = ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms", "sculpt")
@@ -539,7 +540,7 @@ class HistoryStrip(QFrame):
         try:
             fn(st)
         except Exception as e:  # noqa: BLE001
-            self._info(str(e))
+            self._info(claro(e))
         self.refresh()
 
     def goto(self, aid: int) -> bool:

@@ -22,6 +22,7 @@ import collab_ui as CU
 import settings_link as SL
 import share_ui as SHU
 import theme as T
+from textos import claro
 
 tr = SL.tr
 _lbl, _btn = SHU._lbl, SHU._btn
@@ -396,7 +397,7 @@ class CollabScreen(QWidget):
         try:
             CC.assign(self.cfg, card.paths, ref, new_name)
         except Exception as e:  # noqa: BLE001 - se dice
-            self.sub.setText(str(e))
+            self.sub.setText(claro(e))
             return
         self.sub.setText(tr("Cliente apuntado en LIBRARY para «{t}».").format(t=card.group or card.title))
         self.refresh()

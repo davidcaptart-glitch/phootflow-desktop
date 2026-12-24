@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
+from textos import claro
 
 IMAGE, VIDEO, VECTOR, PRINT, OWN = "image", "video", "vector", "print", "own"
 RASTER = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".avif")
@@ -276,7 +277,7 @@ def finish(env: str, paths, quiet: bool = False) -> list[str]:
             if (_limit_image if k == IMAGE else _limit_video)(f, p):
                 done.append(f)
         except Exception as e:  # noqa: BLE001 - nunca a tamaño completo en silencio: fuera esa copia
-            why = why or f"{type(e).__name__}: {e}"
+            why = why or claro(e)
             try:
                 os.remove(f)
             except OSError:

@@ -29,6 +29,7 @@ import time
 
 from collab import model as M
 from collab.store import Store
+from textos import claro
 
 DRAFT, READY, IN_REVIEW, CHANGES, APPROVED, REJECTED, FINAL, ARCHIVED = (
     "draft", "ready_for_review", "in_review", "changes_requested", "approved", "rejected", "final", "archived")
@@ -392,7 +393,7 @@ class Reviews:
                     else:
                         out["problems"].append(f"{it['title']}: el registro no tiene esa versión")
                 except Exception as e:  # noqa: BLE001 - un archivo no para los demás
-                    out["problems"].append(f"{it['title']}: {e}")
+                    out["problems"].append(f"{it['title']}: {claro(e)}")
             if catalog is not None:
                 try:
                     from library import catalog as LC
@@ -401,7 +402,7 @@ class Reviews:
                         catalog.update_asset(a["id"], by=by, source="review", status="approved")
                         out["library"] += 1
                 except Exception as e:  # noqa: BLE001
-                    out["problems"].append(f"{it['title']} (LIBRARY): {e}")
+                    out["problems"].append(f"{it['title']} (LIBRARY): {claro(e)}")
         with self.st.tx() as db:
             db.execute("update review_request set state = ?, final_at = ? where id = ?", (FINAL, now, rid))
             self.st.log(db, "review.final", "", by, rid, json.dumps(out, ensure_ascii=False)[:500])

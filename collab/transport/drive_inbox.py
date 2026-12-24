@@ -18,6 +18,7 @@ import time
 from collab import inbox as IB
 from collab.store import Store
 from collab.transport import drive as LD
+from textos import claro
 
 COMMENT_ROLES = ("commenter", "writer")           # con «reader» (solo ver) nadie de fuera puede comentar
 VIEW_ONLY_NOTE = ("Esta entrega se compartió solo para ver: el cliente no puede comentar en Drive, así que de ella "
@@ -199,12 +200,12 @@ def collect(drive, cfg_dir: str | None = None, flow_docs=(), now: float | None =
                                else from_module(drive, box, ln))
                 out["links"] += 1
             except Exception as e:  # noqa: BLE001 - Drive puede fallar en uno y seguir con los demás
-                out["errors"].append(f"{ln.get('title') or ln['id']}: {e}")
+                out["errors"].append(f"{ln.get('title') or ln['id']}: {claro(e)}")
         for doc in flow_docs:
             try:
                 out["new"] += from_flow(box, doc)
             except Exception as e:  # noqa: BLE001
-                out["errors"].append(f"{doc.get('name', 'Flow')}: {e}")
+                out["errors"].append(f"{doc.get('name', 'Flow')}: {claro(e)}")
         with links.st.tx() as db:
             links.st.log(db, "inbox.collect", "", "owner", "", f"{out['new']} nuevas · {out['links']} entregas")
     finally:

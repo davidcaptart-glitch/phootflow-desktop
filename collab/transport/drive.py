@@ -22,6 +22,7 @@ import time
 
 from collab import model as M
 from collab.store import Store
+from textos import claro
 
 KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión", "portal": "Portal",
          "proposal": "Propuesta", "private": "Galería por correo"}
@@ -157,7 +158,7 @@ class Links:
             try:
                 n = mod.revoke_link(self.cfg, drive, rec["origin_ref"])
             except Exception as e:
-                self.mark_pending(rec["id"], f"{why}: {e}")
+                self.mark_pending(rec["id"], f"{why}: {claro(e)}")
                 raise
         else:
             try:

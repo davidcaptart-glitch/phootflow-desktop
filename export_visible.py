@@ -19,6 +19,7 @@ import re
 from dataclasses import dataclass, field
 
 import shell_views as SV
+from textos import claro
 
 ENV_LABEL = {"events": "EVENTS", "studio": "STUDIO", "edits": "EDITS", "graphics": "GRAPHICS", "vector": "VECTOR",
              "fashion": "FASHION", "flow": "FLOW", "render": "RENDER", "forms": "FORMS",
@@ -94,7 +95,7 @@ def plan(state: dict, exporters: dict, folder: str, opts: dict | None = None) ->
             try:
                 got = ex.describe(dict(p), opts)
             except Exception as e:  # noqa: BLE001  (un exportador roto no tumba el plan)
-                got = f"No se pudo preparar: {e}"
+                got = f"No se pudo preparar: {claro(e)}"
             if isinstance(got, str) or not got:
                 t.reason = got or "No hay nada que exportar"
             elif fmt_blocked(env, got):

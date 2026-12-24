@@ -43,6 +43,7 @@ import uuid
 import zlib
 
 from history import delta as D
+from textos import claro
 
 SCHEMA = 2                  # 2: varios hitos por acción, cada uno con su origen (a mano = "")
 MERGE_SECONDS = 2.0              # pasos seguidos con la misma clave (arrastrar, teclear) = una acción
@@ -238,7 +239,7 @@ class HistoryStore:
             with open(self._obj(h), "rb") as f:
                 return zlib.decompress(f.read())
         except (OSError, zlib.error) as e:
-            raise HistoryError(f"Falta un trozo del historial ({h[:12]}): {e}") from e
+            raise HistoryError(f"Falta un trozo del historial ({h[:12]}): {claro(e)}") from e
 
     # ------------------------------------------------------------------ archivos
     def file_for(self, key: str = "", path: str = "", module: str = "", name: str = "", raster: bool = False) -> str:

@@ -43,6 +43,7 @@ import os
 
 from collab.transport import drive as LD
 from collab.transport import drive_people as DP
+from textos import claro
 
 IMAGE_EXT = DP.IMAGE_EXT
 SHARED_ROLES = ("direction", "communication", "coach", "photographer")     # el equipo: comparten carpeta
@@ -220,7 +221,7 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
                         drive.trash(g["folder"])
                 except Exception as e:  # noqa: BLE001
                     if not _gone(e):
-                        failed.append(f"quitar la carpeta «{g.get('name', gk)}»: {e}")
+                        failed.append(f"quitar la carpeta «{g.get('name', gk)}»: {claro(e)}")
                         continue
                 del st.d["groups"][gk]
                 st.save()
@@ -311,7 +312,7 @@ def unpublish(drive, hub, ref: str) -> int:
                 try:
                     _unshare_member(drive, st, links, gk, mid, stats)
                 except Exception as e:  # noqa: BLE001 - se sigue con los demás
-                    failed.append(f"{st.d['groups'][gk]['members'][mid].get('email', mid)}: {e}")
+                    failed.append(f"{st.d['groups'][gk]['members'][mid].get('email', mid)}: {claro(e)}")
     finally:
         links.close()
     cfg = hub.config(ref)

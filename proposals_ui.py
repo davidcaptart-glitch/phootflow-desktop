@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QInp
 import icons as I
 import settings_link as SL
 import theme as T
+from textos import claro
 
 tr = SL.tr
 DAY = 86400.0
@@ -1014,7 +1015,7 @@ class ProposeSheet(QFrame):
             p = self.props().create(self.fid, list(self.picked), people, labels=labels, title=title,
                                     sources=self.sources(), message=self.msg.text().strip())
         except P.PrivacyBlocked as e:
-            self._info(str(e))
+            self._info(claro(e))
             self.update_send()
             return False
         except Exception as e:  # noqa: BLE001
@@ -1323,14 +1324,14 @@ class ProposeSheet(QFrame):
         try:
             self.props().confirm(self.rid, iid)
         except Exception as e:  # noqa: BLE001
-            self._info(str(e))
+            self._info(claro(e))
         self._reload()
 
     def dismiss_item(self, iid: str) -> None:
         try:
             self.props().box.dismiss(iid)
         except Exception as e:  # noqa: BLE001
-            self._info(str(e))
+            self._info(claro(e))
         self._reload()
 
     def mark_chosen(self, branch: str) -> dict:
@@ -1349,7 +1350,7 @@ class ProposeSheet(QFrame):
         try:
             chk = self.props().recheck(self.rid)
         except Exception as e:  # noqa: BLE001 - un «no» confirmado: no se envía
-            self._info(str(e))
+            self._info(claro(e))
             return False
         try:
             drive = self.drive()
@@ -1357,7 +1358,7 @@ class ProposeSheet(QFrame):
                 self._info(tr("Para enviarla hace falta conectar Google Drive (Ajustes › Almacenamiento y nube)."))
                 return False
         except Exception as e:  # noqa: BLE001
-            self._info(str(e))
+            self._info(claro(e))
             return False
         people = [x for x in p["people"] if x.get("email")]
         text = confirm_text(people, [it["label"] for it in p["items"]], chk.get("warnings") or [],
@@ -1387,7 +1388,7 @@ class ProposeSheet(QFrame):
             if rec:
                 ln = LD.Links.for_cfg(self.cfg)
                 try:
-                    ln.mark_pending(rec["id"], f"manual: {e}")
+                    ln.mark_pending(rec["id"], f"manual: {claro(e)}")
                 finally:
                     ln.close()
             self._info(tr("No se ha podido quitar el acceso ahora: queda pendiente y se reintenta solo."))

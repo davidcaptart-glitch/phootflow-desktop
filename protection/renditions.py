@@ -23,6 +23,7 @@ from PIL import Image, ImageOps
 
 from protection import watermark as WM
 from protection.profiles import clean_profile
+from textos import claro
 
 ALGO = 1                      # súbelo si cambia cómo se pinta: invalida la caché
 READABLE = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp")
@@ -71,7 +72,7 @@ def _read(src: str) -> np.ndarray:
         import cv2                         # TIFF de 16 bits en color que Pillow no abre
         a = cv2.imdecode(np.fromfile(src, np.uint8), cv2.IMREAD_UNCHANGED)
         if a is None:
-            raise RenditionError(f"No se puede leer la imagen: {e}") from e
+            raise RenditionError(f"No se puede leer la imagen: {claro(e)}") from e
         if a.dtype != np.uint8:
             a = (a.astype(np.float32) / 257.0 + 0.5).clip(0, 255).astype(np.uint8)
         if a.ndim == 2:
