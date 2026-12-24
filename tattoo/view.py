@@ -584,6 +584,17 @@ class TattooView(QWidget):
         self._refresh_all()
 
     # ------------------------------------------------------------------ cambios, deshacer, guardar
+    def bring_scan(self, kind: str, path: str, name: str) -> bool:
+        """Un escaneo hecho en PhootFlow, al proyecto abierto: un objeto por su archivo; un antebrazo, como copia cifrada."""
+        if self.doc is None:
+            return False
+        from tattoo import placement as PL
+        m = PL.add_map(self.doc, path, "object", False, name) if kind == "object" else TS.add_scan(self.cfg, self.doc, path, True, None, name, False)
+        self._changed("Añadir dónde probarlo")
+        self.frame.go("body_mapping")
+        self.try3d.open_map(m["id"])
+        return True
+
     def _changed(self, label: str, key: str | None = None) -> None:
         if self.doc is None or self.hist is None:
             return

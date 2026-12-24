@@ -35,7 +35,13 @@ def handlers(get_shell) -> dict:
             if scr is not None:
                 fn(scr)
         return run
+    def scan():
+        sh = get_shell()
+        if sh is not None:
+            import scan_ui
+            scan_ui.open_scan(sh)
     return {
+        "library.scan": scan,
         "library.open": on(lambda s: None),
         "library.explore": on(lambda s: s.go("explore")),
         "library.pending": on(lambda s: s.go("pending")),

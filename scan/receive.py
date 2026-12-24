@@ -32,7 +32,7 @@ from scan.cameras import ScanError
 
 MINUTES, STRIKES = 30, 20
 MOST_ALL = 3_000_000_000                     # todo lo que se guarda en memoria
-PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pagina.html")
+PAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "scan", "pagina.html")
 
 
 def lan_address() -> str:

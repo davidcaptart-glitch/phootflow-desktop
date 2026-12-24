@@ -2394,6 +2394,7 @@ class LibraryScreen(QWidget):
         add.setIcon(IC.icon("plus", 16))
         menu = QMenu(add)
         for text, fn in (("Una carpeta…", self.add_folder), ("Archivos sueltos…", self.add_files),
+                         ("Escanear un objeto…", self.scan),
                          ("Leer la biblioteca de Flow", self.sync_flow), ("Volver a leer los espacios",
                                                                         self.reload_workspaces),
                          ("Buscar duplicados", self.find_dupes)):
@@ -2592,6 +2593,10 @@ class LibraryScreen(QWidget):
         if paths:
             self.info(f"{len(paths)} archivos en Library.")
             self.refresh_results()
+
+    def scan(self) -> None:
+        import scan_ui
+        scan_ui.open_scan(self.shell or self.window())
 
     def sync_flow(self) -> None:
         n = self.cat.sync_flow_library(os.path.join(self.cfg, "flow", "biblioteca.json"))

@@ -718,6 +718,11 @@ def install(shell, v) -> None:
         LA.attach(shell)
     except Exception:
         pass
+    try:   # fotos de un escaneo privado que un corte de luz dejara sin cifrar en la carpeta temporal
+        from scan import store as SCS
+        SCS.sweep()
+    except Exception:
+        pass
     try:   # shell.open_in.*, shell.send.* y shell.back (enlace entre módulos) en Ctrl+K y para Academy
         import shell_open_actions as SOA
         SOA.attach(shell)

@@ -223,7 +223,7 @@ class Store:
             os.makedirs(work, exist_ok=True)
             yield [os.path.join(home, *p["file"].split("/")) for p in d["photos"]], work
             return
-        desk = os.path.join(bench_root(), sid)
+        desk = desk_for(sid)
         _gone(desk)
         work = os.path.join(desk, "trabajo")
         os.makedirs(work)
@@ -290,11 +290,32 @@ class Pairs:
         return bytes.fromhex(v["key"]) if v else None
 
 
-def sweep(alive=()) -> int:
-    """Lo que un cierre de golpe dejara en claro. Se llama al abrir, antes de empezar ningún trabajo."""
+def desk_for(name: str) -> str:
+    """Una carpeta temporal en claro, con el número del programa que la usa: `sweep` sabe así si sigue vivo."""
+    return os.path.join(bench_root(), f"{os.getpid()}-{name}")
+
+
+def _running(pid: int) -> bool:
+    if pid == os.getpid():
+        return True
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x1000, False, pid)                                                    # solo preguntar
+    if not h:
+        return ctypes.get_last_error() == 5
+    code = ctypes.c_ulong()
+    k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+    k.CloseHandle(ctypes.c_void_p(h))
+    return code.value == 259
+
+
+def sweep() -> int:
+    """Lo que un cierre de golpe dejara en claro. Se llama al abrir PhootFlow; lo de otro que siga trabajando no se toca."""
     n, top = 0, bench_root()
     for d in os.listdir(top) if os.path.isdir(top) else []:
-        if d not in alive:
+        pid = d.split("-")[0]
+        if not (pid.isdigit() and _running(int(pid))):
             with contextlib.suppress(ScanError):
                 _gone(os.path.join(top, d))
                 n += 1

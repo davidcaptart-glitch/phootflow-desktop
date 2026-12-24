@@ -37,12 +37,14 @@ _LIN = I.lin(np.arange(256) / 255).astype(np.float32)
 def read_model(path: str, units: str | None = None) -> tuple[dict, dict]:
     """(escena en mm, ficha de `library.models3d`). `units`: las que ha dicho la persona si el archivo no las trae."""
     from library import models3d as M3
+    from tattoo import store as TS
     try:
         if os.path.getsize(path) > MAX_BYTES:
             raise SurfaceError("Ese modelo pesa demasiado para probar tatuajes en él.")
     except OSError as e:
         raise SurfaceError("No se encuentra el archivo del modelo.") from e
-    m, sc = M3.read(path, want_scene=True)
+    with TS.readable(path) as p:                                                             # un escaneo va cifrado
+        m, sc = M3.read(p, want_scene=True)
     if m["error"] or sc is None:
         raise SurfaceError(_why(m["error"]))
     if not m["units"]:

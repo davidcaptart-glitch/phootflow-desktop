@@ -16,6 +16,7 @@ register_all([
     _a("add_folder", "Library: añadir una carpeta…", effect="disk",
        keywords="biblioteca importar indexar sesion fotos"),
     _a("add_files", "Library: añadir archivos…", effect="disk", keywords="biblioteca importar sueltos"),
+    _a("scan", "Escanear un objeto con el móvil…", effect="disk", keywords="biblioteca escaneo 3d fotos modelo taza qr telefono"),
     _a("new_entity", "Library: nueva entidad…", effect="disk",
        keywords="biblioteca cliente empresa persona campaña proveedor crear"),
     _a("duplicates", "Library: buscar archivos repetidos", keywords="biblioteca duplicados copias iguales"),

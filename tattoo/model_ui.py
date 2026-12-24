@@ -31,7 +31,7 @@ class ModelDialog(QDialog):
 
     def __init__(self, cfg: str, doc: dict, parent=None):
         super().__init__(parent)
-        self.cfg, self.doc, self.map, self.kind = cfg, doc, None, "body"
+        self.cfg, self.doc, self.map, self.kind, self.scan = cfg, doc, None, "body", False
         self._cancel = threading.Event()
         self._job: _Load | None = None
         self.setWindowTitle("¿Dónde lo probamos?")
@@ -139,6 +139,9 @@ class ModelDialog(QDialog):
         self.units.activated.connect(self._sync)
         f.addRow("Figura", self.figure)
         f.addRow("Archivo", row)
+        self.b_scan = VK.button("Escanearlo ahora con el móvil…", "ghost", "part3d")
+        self.b_scan.clicked.connect(self._scan)
+        f.addRow("", self.b_scan)
         f.addRow("Sus medidas están en", self.units)
         self.form = f
         return w
@@ -151,6 +154,7 @@ class ModelDialog(QDialog):
         self.private.setVisible(kind == "scan")
         self.adult.setVisible(kind in ("scan", "character"))
         self.form.setRowVisible(0, kind == "character")
+        self.form.setRowVisible(self.b_scan, kind in ("scan", "object"))
         if kind == "character" and not self.figure.count():
             self.figure.addItem("De un archivo", "")
             from sculpt import store as SS
@@ -161,9 +165,13 @@ class ModelDialog(QDialog):
         self._sync()
 
     def _ask_units(self, on: bool) -> None:
-        self.form.setRowVisible(2, on)
+        self.form.setRowVisible(self.units, on)
         if not on:
             self.units.setCurrentIndex(0)
+
+    def _scan(self) -> None:
+        self.scan = True                                                                     # lo abre quien ha llamado, ya sin esta ventana delante
+        self.reject()
 
     def _browse(self) -> None:
         p, _ = QFileDialog.getOpenFileName(self, "Elegir el modelo", os.path.dirname(self.path.text()), FILES)
@@ -185,7 +193,7 @@ class ModelDialog(QDialog):
                 ok = False
             if self.kind != "object" and not self.adult.isChecked():
                 ok, text = False, PL.ADULTS
-            elif self.form.isRowVisible(2) and not self.units.currentData():
+            elif self.form.isRowVisible(self.units) and not self.units.currentData():
                 ok, text = False, "Este archivo no dice en qué unidad están sus medidas. Elígela: de eso depende el tamaño del tatuaje."
         self.say.setText(text)
         self.b_ok.setEnabled(ok and self._job is None)

@@ -334,6 +334,10 @@ class SculptView(QWidget):
         if p:
             self.add_model(p)
 
+    def scan(self) -> None:
+        import scan_ui
+        scan_ui.open_scan(self.shell or self.window())
+
     def add_created(self, d: dict, name: str) -> bool:
         """La figura hecha con IA, como una parte más: un solo paso, que Ctrl+Z quita."""
         model, first = self.model, not self.model.doc["parts"]

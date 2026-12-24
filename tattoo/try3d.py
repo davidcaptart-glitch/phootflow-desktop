@@ -567,7 +567,11 @@ class Try3DPage(QStackedWidget):
         from tattoo.model_ui import ModelDialog
         d = ModelDialog(self.view.cfg, self.doc, self)
         d.choose(kind or "body")                                                             # un botón manda False
-        if d.exec() != d.DialogCode.Accepted or d.map is None:
+        ok = d.exec() == d.DialogCode.Accepted
+        if d.scan:
+            import scan_ui
+            scan_ui.open_scan(self.view.host or self.window(), "forearm" if d.kind == "scan" else "object")
+        if not ok or d.map is None:
             return False
         self.view._changed("Añadir dónde probarlo")
         self.open_map(d.map["id"])

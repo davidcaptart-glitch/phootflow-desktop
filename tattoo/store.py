@@ -11,6 +11,7 @@ en las fases siguientes guardará sus stencils y, aparte (`privado/`), las fotos
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -152,8 +153,58 @@ def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
     return new
 
 
-def add_scan(cfg_dir: str, doc: dict, path: str, adult: bool, units: str | None = None, name: str = "") -> dict:
-    """Un escaneo entra en el proyecto como copia propia en `privado/`, en mm. El archivo de partida no se toca."""
+SEALED, KEYFILE = ".sellado", "clave.bin"
+
+
+def _key(folder: str, make: bool = False) -> bytes:
+    """La clave de los escaneos de un proyecto: solo la abre este usuario de Windows en este equipo."""
+    from storage import secrets as SEC
+    from tattoo import placement as PL
+    f = SEC.SecretFile(os.path.join(folder, KEYFILE), b"PhootFlow-tattoo-v1")
+    try:
+        d = f.read()
+    except (OSError, RuntimeError, ValueError):
+        d = None
+    if d:
+        return bytes.fromhex(d["key"])
+    if not make or os.path.exists(os.path.join(folder, KEYFILE)):
+        raise PL.SurfaceError("Este escaneo está cifrado y solo se abre en el equipo y con el usuario de Windows que lo guardó.")
+    from scan import crypt as X
+    k = X.new_key()
+    f.write({"key": k.hex()})
+    return k
+
+
+@contextlib.contextmanager
+def readable(path: str):
+    """Un modelo del proyecto listo para leer: el escaneo cifrado se abre un momento en una carpeta temporal del equipo; lo demás, tal cual."""
+    if not path.endswith(SEALED):
+        yield path
+        return
+    from scan import crypt as X
+    from scan import store as ST
+    from tattoo import placement as PL
+    with open(path, "rb") as f:
+        b = f.read()
+    try:
+        b = X.unseal(_key(os.path.dirname(path)), b, os.path.basename(path).encode())
+    except X.CryptError as e:
+        raise PL.SurfaceError("El escaneo está dañado. Vuelve a añadirlo desde donde lo hiciste.") from e
+    desk = ST.desk_for(TM.new_id("tatuaje"))
+    try:
+        os.makedirs(desk)
+        p = os.path.join(desk, "modelo.glb")
+        with open(p, "wb") as f:
+            f.write(b)
+        yield p
+    finally:
+        shutil.rmtree(desk, ignore_errors=True)
+
+
+def add_scan(cfg_dir: str, doc: dict, path: str, adult: bool, units: str | None = None, name: str = "", keep_origin: bool = True) -> dict:
+    """Un escaneo entra en el proyecto como copia propia **cifrada** en `privado/`, en mm. El archivo de partida no se toca."""
+    from scan import crypt as X
+    from scan import store as ST
     from render3d import scene_glb as SG
     from tattoo import placement as PL
     from tattoo import stage as S
@@ -162,10 +213,19 @@ def add_scan(cfg_dir: str, doc: dict, path: str, adult: bool, units: str | None 
     sc, _info = S.read_model(path, units)
     folder = private_dir(cfg_dir, doc["id"])
     os.makedirs(folder, exist_ok=True)
-    out = os.path.join(folder, TM.new_id("e") + ".glb")
-    SG.export(out, sc, "Escaneo")
+    out = os.path.join(folder, TM.new_id("e") + SEALED)
+    desk = ST.desk_for(TM.new_id("tatuaje"))
+    try:
+        os.makedirs(desk)
+        tmp = os.path.join(desk, "modelo.glb")
+        SG.export(tmp, sc, "Escaneo")
+        with open(tmp, "rb") as f:
+            b = f.read()
+    finally:
+        shutil.rmtree(desk, ignore_errors=True)
+    ST._write(out, X.seal(_key(folder, True), b, os.path.basename(out).encode()))
     m = PL.add_map(doc, out, "scan", adult, name or os.path.splitext(os.path.basename(path))[0])
-    m["origin"] = os.path.abspath(path)
+    m["origin"] = os.path.abspath(path) if keep_origin else ""
     return m
 
 

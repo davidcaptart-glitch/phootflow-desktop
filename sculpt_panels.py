@@ -533,6 +533,7 @@ class Ui(QObject):
         for it in (("Nueva figura", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Traer un dibujo de VECTOR o un SVG…", "Ctrl+I", v.bring_drawing),
                    ("Crear en 3D con IA…", "", lambda: v.create.start()), ("Traer un modelo 3D…", "", v.bring_model),
+                   ("Escanear un objeto con el móvil…", "", v.scan),
                    ("Tornear un perfil…", "", lambda: v.press("lathe")), ("Extruir un trazo…", "", lambda: v.press("ribbon")), ("Exportar…", "Ctrl+E", v.export_dialog),
                    ("Enviar a RENDER", "", v.to_render), None,
                    ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
@@ -693,6 +694,7 @@ class Ui(QObject):
         lay.addWidget(button("Traer un dibujo de VECTOR o un SVG…", v.bring_drawing, "También puedes soltarlo aquí", True))
         lay.addWidget(button("Crear en 3D con IA desde una imagen…", lambda: v.create.start(), "En tu equipo. Sirve de base para esculpir"))
         lay.addWidget(button("Traer un modelo 3D…", v.bring_model, "STL, OBJ, GLB, 3MF o PLY"))
+        lay.addWidget(button("Escanear un objeto con el móvil…", v.scan, "Con fotos, a tamaño real y con color"))
         lay.addWidget(button("Abrir una figura guardada…", v.open_dialog))
         return f
 

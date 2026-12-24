@@ -454,6 +454,9 @@ class ProductView(QWidget):
         self.b_import = _btn("  Importar fotos…", "ghost", "image",
                              "RAW, JPG, TIFF, PNG… Se copian a «Originales» de la carpeta del proyecto")
         self.b_import.clicked.connect(self.import_photos)
+        self.b_scan = _btn("  Escanear en 3D…", "ghost", "part3d", "Con fotos del móvil: sale un modelo a tamaño real y con color")
+        self.b_scan.clicked.connect(self.scan)
+        ir.addWidget(self.b_scan)
         ir.addWidget(self.b_import)
         iv.addLayout(ir)
         self.im_list = QListWidget()
@@ -876,6 +879,10 @@ class ProductView(QWidget):
     def _cur_image(self) -> dict | None:
         p, it = self._cur_product(), self.im_list.currentItem()
         return PM.image(self.doc, p["id"], it.data(Qt.UserRole)) if (p and it) else None
+
+    def scan(self) -> None:
+        import scan_ui
+        scan_ui.open_scan(self.host or self.window())
 
     def import_photos(self) -> None:
         p = self._cur_product()
