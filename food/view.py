@@ -789,7 +789,7 @@ class FoodView(QWidget):
         except (OSError, ValueError) as e:
             self._info(f"No se pudo abrir: {claro(e)}")
             return
-        self._set_doc(doc)
+        self.open_project(doc["id"])        # pasa por recuperar, como abrirla de la lista
 
     def duplicate_project(self) -> None:
         if self.doc is None:
