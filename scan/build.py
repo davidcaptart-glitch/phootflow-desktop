@@ -1,20 +1,24 @@
 """De unas fotos dando la vuelta a un objeto a su modelo 3D con color y en milímetros (sin Qt). El método que funcionó con un objeto real.
 
     m = reconstruct(fotos, trabajo, measure={"what": "height", "mm": 95})
-    m.size_mm(), m.report, m.glb(ruta)
+    m.size_mm(), m.report, m.glb(ruta)         # m.report["weak"]: dónde faltan fotos, y al lado de cuál
 
 1. El objeto se separa del fondo en cada foto (`masks`). 2. COLMAP sitúa las cámaras con el objeto **tapado** (`colmap`). 3. Las cámaras
 se afinan con las siluetas y sale el volumen (`hull`). 4. Una medida conocida da el tamaño. 5. El color sale de las fotos (`color`).
 
-En `trabajo` quedan las fotos reducidas (sin GPS ni otros datos), las siluetas y las cámaras: repetir con las mismas fotos sigue desde ahí.
+En `trabajo` quedan las fotos reducidas (sin GPS ni otros datos), las siluetas y las cámaras: repetir con las mismas fotos sigue desde ahí, y al
+añadir fotos solo se trabaja con las nuevas.
 Las originales no se tocan. Las fotos no salen de este equipo.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
+import zipfile
 from dataclasses import dataclass, field
 
 import cv2
@@ -34,7 +38,7 @@ FEW = 12                                     # fotos situadas con las que se int
 COARSE, FINE = 60, 150                       # puntos del volumen a lo largo del objeto: al afinar y al final
 GOOD = 0.90                                  # acuerdo mínimo de una foto para dar forma
 WHAT = {"height": "alto", "width": "ancho máximo visto desde arriba"}
-VERSION = 1
+VERSION = 2
 WORK_BYTES = 12_000_000                     # por foto, a lo alto: la reducida, su silueta, su tapa y los puntos de COLMAP
 
 
@@ -79,6 +83,19 @@ class Model:
             self.unit = mm / was
         self.report["scaled"] = self.unit is not None
 
+    def trim(self, mm: float) -> float:
+        """Con el tamaño puesto por otra medida, aplana la tapa abombada que sale cuando ninguna foto ve el borde de arriba de canto. Devuelve
+        cuántos mm ha quitado. Solo quita: a un modelo bajo no le añade nada, y si sobra más de un 10 % es que algo está mal y no lo tapa."""
+        if self.unit is None:
+            raise ScanError("Primero hace falta una medida.")
+        top, was = mm / self.unit, float(self.P[:, 1].max())
+        if not (np.isfinite(mm) and mm > 0) or not 1.002 < was / top < 1.10:
+            return 0.0
+        self.P = np.c_[self.P[:, 0], np.minimum(self.P[:, 1], top), self.P[:, 2]]
+        self.N = SF.normals(self.P, self.Q)
+        self.report["trimmed_mm"] = round((was - top) * self.unit, 2)
+        return (was - top) * self.unit
+
     def check(self, m: dict) -> float:
         """Una segunda medida, para comprobar: cuánto se equivoca el modelo, en tanto por uno (+ = sale grande)."""
         if self.unit is None:
@@ -90,6 +107,26 @@ class Model:
         return None if self.unit is None else tuple(float(v) * self.unit for v in np.ptp(self.P, axis=0))
 
     # ------------------------------------------------------------------ guardar
+    def dump(self) -> bytes:
+        """Todo menos el tamaño, para poder poner otra medida sin repetir nada."""
+        ok, data = cv2.imencode(".png", self.image[..., ::-1])
+        if not ok:
+            raise ScanError("No se ha podido guardar el color.")
+        f = io.BytesIO()
+        np.savez_compressed(f, P=self.P.astype(np.float32), Q=self.Q.astype(np.int32), N=self.N.astype(np.float32), uv=self.uv.astype(np.float32), image=data,
+                            report=np.frombuffer(json.dumps(self.report, ensure_ascii=False).encode(), np.uint8))
+        return f.getvalue()
+
+    @staticmethod
+    def load(data: bytes) -> "Model":
+        try:
+            with np.load(io.BytesIO(data), allow_pickle=False) as z:
+                im = cv2.imdecode(z["image"], cv2.IMREAD_COLOR)
+                r = json.loads(z["report"].tobytes().decode())
+                return Model(z["P"].astype(float), z["Q"].astype(int), z["N"].astype(float), z["uv"].astype(float), im[..., ::-1].copy(), None, dict(r, scaled=False))
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+            raise ScanError("El modelo guardado está dañado. Vuelve a hacerlo: las fotos siguen ahí.") from None
+
     def scene(self, name: str = "Escaneo") -> dict:
         from render3d import scene as SC
         if self.unit is None:
@@ -161,27 +198,57 @@ def _keep(work: str, d: dict) -> None:
     os.replace(p + ".tmp", p)
 
 
+def _sha(path: str) -> str:
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h.update(b)
+    except OSError:
+        raise ScanError(f"No se puede leer «{os.path.basename(path)}».") from None
+    return h.hexdigest()
+
+
 def _prepare(photos: list[str], work: str, net, tell, cancelled) -> dict:
-    sig = hashlib.sha256(json.dumps([VERSION, SIDE, [(os.path.abspath(p), os.path.getsize(p), os.stat(p).st_mtime_ns) for p in photos]]).encode()).hexdigest()
+    """Las fotos reducidas y recortadas. Lo hecho con una foto vale mientras la foto sea la misma, esté donde esté."""
     st = _state(work)
-    if st.get("sig") != sig:                                                                 # otras fotos: lo de antes no vale
+    if st.get("version") != VERSION or st.get("side") != SIDE or not all(isinstance(st.get(k), dict) for k in ("names", "sizes", "focals", "sha")):
         for d in ("fotos", "siluetas", "tapas", "situadas"):
             shutil.rmtree(os.path.join(work, d), ignore_errors=True)
-        st = {"sig": sig, "names": {}, "sizes": {}, "located": ""}
+        CM.forget(work)
+        st = {"version": VERSION, "side": SIDE, "names": {}, "sizes": {}, "focals": {}, "sha": {}, "located": ""}
     for d in ("fotos", "siluetas", "tapas"):
         os.makedirs(os.path.join(work, d), exist_ok=True)
-    for i, p in enumerate(photos):
+    want = {}
+    for p in photos:
         cancelled()
-        tell(i / len(photos), "Separando el objeto del fondo")
-        n = f"{i + 1:04d}.jpg"
-        if st["names"].get(n) == p:
-            continue
+        want.setdefault(_sha(p), p)                                                          # la misma foto dos veces no aporta nada
+    gone = [n for n, h in st["sha"].items() if h not in want]
+    if gone:                                                                                 # sin una de antes, los emparejamientos ya no valen; los recortes, sí
+        for n in gone:
+            for d, e in (("fotos", ""), ("siluetas", ".png"), ("tapas", ".png")):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(work, d, n + e))
+            for k in ("names", "sizes", "focals", "sha"):
+                st[k].pop(n, None)
+        CM.forget(work)
+        st["located"] = ""
+        _keep(work, st)
+    have, n = {h: k for k, h in st["sha"].items()}, max((int(k[:4]) for k in st["sha"]), default=0)
+    new = [(h, p) for h, p in want.items() if h not in have]
+    for h, k in have.items():
+        st["names"][k] = want[h]
+    for i, (h, p) in enumerate(new):
+        cancelled()
+        tell(i / len(new), "Separando el objeto del fondo")
+        n += 1
+        k = f"{n:04d}.jpg"
         a = _load(p)
         m = M.find(a[..., ::-1], net)
-        _write(os.path.join(work, "fotos", n), a, cv2.IMWRITE_JPEG_QUALITY, 96)
-        _write(os.path.join(work, "siluetas", n + ".png"), np.round(m * 255).astype(np.uint8))
-        _write(os.path.join(work, "tapas", n + ".png"), M.cover(m))
-        st["names"][n], st["sizes"][n] = p, [a.shape[1], a.shape[0]]
+        _write(os.path.join(work, "fotos", k), a, cv2.IMWRITE_JPEG_QUALITY, 96)
+        _write(os.path.join(work, "siluetas", k + ".png"), np.round(m * 255).astype(np.uint8))
+        _write(os.path.join(work, "tapas", k + ".png"), M.cover(m))
+        st["names"][k], st["sizes"][k], st["focals"][k], st["sha"][k], st["located"] = p, [a.shape[1], a.shape[0]], round(_focal(p, max(a.shape[:2])), 2), h, ""
         _keep(work, st)
     return st
 
@@ -272,6 +339,37 @@ def _align(shots: list, alphas, sd, ax, net, photo, tell, cancelled, rounds: int
     return shots, good, (lo, hi)
 
 
+LAPS = ((0, "a la altura del objeto"), (35, "desde media altura"), (62, "casi desde arriba"))
+GAP = 50.0                                   # grados sin fotos, en una vuelta, que ya se notan
+
+
+def weak(use, ax: C.Axes, names: dict, bad=()) -> list[dict]:
+    """Dónde conviene hacer más fotos: {"why": "gap" | "lap" | "bad", "text", "near" (la foto que sirve de guía), "turn" (grados; + = a tu derecha), "tilt"}.
+
+    La guía es una foto ya hecha: «ponte como en esta y muévete a tu derecha» lo entiende cualquiera; «a 130° de azimut», nadie."""
+    E = np.array([ax.local(s.eye) for s in use])
+    el = np.degrees(np.arcsin(np.clip(E[:, 2] / np.linalg.norm(E, axis=1), -1, 1)))
+    az = np.degrees(np.arctan2(E[:, 1], E[:, 0])) % 360
+    lap = np.array([0 if e < 22 else 1 if e < 50 else 2 for e in el], int)
+    file = lambda i: os.path.basename(names[use[i].name])                                    # noqa: E731
+    out = []
+    for k, (tilt, say) in enumerate(LAPS):
+        i = np.nonzero(lap == k)[0]
+        if len(i) < 3:
+            j = int(np.argmin(np.abs(el - tilt)))
+            out.append({"why": "lap", "text": f"Falta la vuelta {say}: unas {'8' if k == 2 else '16'} fotos.", "near": file(j), "turn": 0.0, "tilt": round(tilt - float(el[j]), 1)})
+            continue
+        if k == 2:                                                                           # desde arriba con unas pocas basta
+            continue
+        i = i[np.argsort(az[i])]
+        d = np.diff(np.r_[az[i], az[i[0]] + 360])
+        for g in np.argsort(-d)[:3]:
+            if d[g] > GAP:
+                out.append({"why": "gap", "text": f"Falta un lado, {say}: unas {int(np.ceil(d[g] / 18)) - 1} fotos.", "near": file(i[g]), "turn": round(float(d[g]) / 2, 1), "tilt": 0.0})
+    out += [{"why": "bad", "text": "Esta foto no ha servido: repítela desde el mismo sitio.", "near": os.path.basename(names[n]), "turn": 0.0, "tilt": 0.0} for n in list(bad)[:6]]
+    return out
+
+
 def reconstruct(photos: list[str], work: str, measure: dict | None = None, net=M.default_net, tool=None, located: str = "", progress=None, cancelled=None,
                 tile: int = K.TILE) -> Model:
     """El modelo con su informe. `tool`: el programa COLMAP (`colmap.find()` si no se dice); `located`: una carpeta ya situada, para no
@@ -300,8 +398,7 @@ def reconstruct(photos: list[str], work: str, measure: dict | None = None, net=M
     if not located:
         located = os.path.join(work, st["located"]) if st["located"] else ""
         if not (located and os.path.isfile(os.path.join(located, "images.txt"))):
-            n = next(iter(st["sizes"]))
-            located = CM.locate(work, "fotos", "tapas", tool, _focal(st["names"][n], max(st["sizes"][n])), st["sizes"][n], part(0.3, 0.6), stop)
+            located = CM.locate(work, "fotos", "tapas", tool, {n: (*st["sizes"][n], st["focals"][n]) for n in st["sizes"]}, part(0.3, 0.6), stop)
             st["located"] = os.path.relpath(located, work)
             _keep(work, st)
     cams = C.read(located)
@@ -356,7 +453,7 @@ def reconstruct(photos: list[str], work: str, measure: dict | None = None, net=M
         notes.append(f"El {paint['unseen'] * 100:.0f} % de la superficie no sale en ninguna foto; su color es el de lo que tiene al lado.")
     notes.append("Los huecos hacia dentro, como el interior de una taza, salen macizos.")
     m.report = {"photos": len(photos), "located": len(cams.shots), "used": len(use), "agree": round(float(np.median([good[s.name] for s in use])), 4),
-                "bad": [os.path.basename(st["names"][s.name]) for s in shots if good[s.name] < GOOD], "table": ax.table, "lowest_deg": round(float(low), 1), "loose": loose, "unseen": round(paint["unseen"], 4),
+                "bad": [os.path.basename(st["names"][s.name]) for s in shots if good[s.name] < GOOD], "table": ax.table, "lowest_deg": round(float(low), 1), "weak": weak(use, ax, st["names"], [s.name for s in shots if good[s.name] < GOOD]), "loose": loose, "unseen": round(paint["unseen"], 4),
                 "faces": len(Q), "notes": notes, "engine": "siluetas", "version": VERSION, "scaled": False}
     m.measure(measure)
     return m

@@ -1,6 +1,9 @@
 """El método de escaneo con un objeto inventado del que se conoce cada milímetro. Sin COLMAP de verdad, sin modelos y sin red."""
+import contextlib
 import json
 import os
+import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -119,6 +122,59 @@ class Whole(Base):
             raise AssertionError("esa foto ya estaba recortada")
         self.assertEqual(B._prepare([os.path.abspath(p) for p in self.photos], w, never, lambda *_: None, lambda: None)["located"], st["located"])
 
+    def test_only_the_new_ones(self):
+        """Añadir fotos no repite las de antes; quitar una, sí empieza de nuevo a situarlas, pero no a recortarlas."""
+        w, cut = self.at("w"), []
+        os.makedirs(w)
+        go = lambda ps: (cut.clear(), B._prepare(ps, w, lambda a: (cut.append(1), SS.net(a))[1], lambda *_: None, lambda: None), len(cut) // 2)[1:]   # noqa: E731
+        st, n = go(self.photos[:3])
+        self.assertEqual((n, sorted(st["names"])), (3, ["0001.jpg", "0002.jpg", "0003.jpg"]))
+        with contextlib.closing(sqlite3.connect(os.path.join(w, CM.DB))) as c:
+            c.executescript("create table images(image_id, name, camera_id); create table descriptors(image_id);"
+                            + "".join(f"insert into images values({i}, '{k}', 1); insert into descriptors values({i});" for i, k in enumerate(st["names"])))
+        moved = shutil.copy(self.photos[0], self.at("otro sitio.png"))                       # la misma foto, desde otra carpeta
+        st, n = go([moved, *self.photos[1:5], self.photos[2]])
+        self.assertEqual((n, len(st["names"]), st["names"]["0001.jpg"]), (2, 5, moved))
+        with self.assertRaises(C.ScanError):                                                 # el falso no deja nada situado
+            CM.locate(w, "fotos", "tapas", [sys.executable, "-c", "import sys; open('orden.txt', 'a').write(' '.join(sys.argv[1:]) + chr(10))"],
+                      {k: (*v, 0) for k, v in st["sizes"].items()})
+        self.assertEqual(Path(w, CM.LIST).read_text().split(), ["0004.jpg", "0005.jpg"])
+        self.assertIn("--ImageReader.existing_camera_id 1", Path(w, "orden.txt").read_text())
+        st, n = go(self.photos[1:5])
+        self.assertEqual((n, "0001.jpg" in st["names"], os.path.exists(os.path.join(w, CM.DB)), os.path.exists(os.path.join(w, "fotos", "0001.jpg"))), (0, False, False, False))
+
+    def test_where_to_add(self):
+        """Con un lado y la vuelta de arriba sin hacer, lo dice con la foto de al lado y hacia dónde moverse."""
+        O = C.Axes(np.zeros(3), np.eye(3), 300.0, True)
+        use = []
+        for el, turns in ((5, range(0, 240, 20)), (35, range(0, 360, 20))):
+            for a in turns:
+                e, t = np.radians(el), np.radians(a)
+                use.append(SS.look([300 * np.cos(e) * np.cos(t), 300 * np.cos(e) * np.sin(t), 300 * np.sin(e)], [0, 0, 0], f"{el}-{a}"))
+        got = B.weak(use, O, {s.name: s.name + ".jpg" for s in use} | {"mala": "mala.jpg"}, ["mala"])
+        self.assertEqual([g["why"] for g in got], ["gap", "lap", "bad"])
+        self.assertEqual((got[0]["near"], got[0]["turn"]), ("5-220.jpg", 70.0))              # de 220° a 360°
+        self.assertIn("a la altura del objeto", got[0]["text"])
+        self.assertIn("casi desde arriba", got[1]["text"])
+        s = next(x for x in use if x.name == "5-220")                                        # girar «a tu derecha» es, en la foto, hacia la x que crece
+        self.assertGreater(float(s.R[0] @ np.array([-np.sin(np.radians(220)), np.cos(np.radians(220)), 0])), 0.9)
+
+    def test_keeps_and_trims(self):
+        m = B.Model.load(self.m.dump())
+        self.assertEqual((m.unit, m.report["scaled"], len(m.Q)), (None, False, len(self.m.Q)))
+        self.assertLess(np.abs(m.P - self.m.P).max(), 1e-6)
+        with self.assertRaises(C.ScanError):
+            m.trim(90)
+        m.measure({"what": "width", "mm": SS.HANDLE + SS.RX})
+        tall = m.size_mm()[1]
+        self.assertEqual((m.trim(tall + 1), m.trim(tall * 0.8)), (0.0, 0.0))                 # no añade, ni esconde un error grande
+        self.assertAlmostEqual(m.trim(tall - 3), 3, delta=0.05)
+        self.assertAlmostEqual(m.size_mm()[1], tall - 3, places=6)
+        E = np.sort(np.concatenate([m.Q[:, [k, (k + 1) % 4]] for k in range(4)]), 1)
+        self.assertTrue((np.unique(E, axis=0, return_counts=True)[1] % 2 == 0).all())        # sigue cerrada
+        with self.assertRaisesRegex(C.ScanError, "dañado"):
+            B.Model.load(b"nada")
+
     def test_glb(self):
         from render3d import model_import as MI
         p = self.at("bote.glb")
@@ -159,11 +215,11 @@ class Pieces(Base):
             if len(n) > 3:
                 raise B.Cancelled()
         with self.assertRaises(B.Cancelled):
-            CM.locate(self.dir, "f", "t", [sys.executable, slow], cancelled=stop)
+            CM.locate(self.dir, "f", "t", [sys.executable, slow], {"a.jpg": (9, 9, 0)}, cancelled=stop)
         with open(slow, "w") as f:
             f.write("import sys\nsys.exit(3)\n")
         with self.assertRaisesRegex(C.ScanError, "COLMAP"):
-            CM.locate(self.dir, "f", "t", [sys.executable, slow])
+            CM.locate(self.dir, "f", "t", [sys.executable, slow], {"a.jpg": (9, 9, 0)})
 
     def test_cover_hides_the_object_with_room(self):
         a = np.zeros((400, 600), np.float32)

@@ -1,15 +1,17 @@
 """COLMAP, el programa aparte que sitúa las cámaras (BSD-3). **Opcional: PhootFlow ni lo trae ni lo descarga.** Si no está, se dice.
 
     exe = find()                             # None si no está
-    folder = locate(work, "fotos", "tapas", tool=exe, focal=1479)       # cameras.txt, images.txt y points3D.txt
+    folder = locate(work, "fotos", "tapas", exe, {"0001.jpg": (1536, 2040, 1479)})       # cameras.txt, images.txt y points3D.txt
 
 Todo con el procesador y dentro de la carpeta de trabajo, con nombres sin acentos: COLMAP no se lleva bien con ellos.
 """
 from __future__ import annotations
 
+import contextlib
 import glob
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -17,6 +19,7 @@ import time
 from scan.cameras import ScanError
 
 ENV = "PHOOTFLOW_COLMAP"
+DB, LIST = "colmap.db", "lista.txt"
 MISSING = "Falta COLMAP, el programa que calcula desde dónde se hizo cada foto. Es gratuito y se instala aparte."
 STAGES = (("feature_extractor", "Buscando detalles en las fotos"), ("exhaustive_matcher", "Emparejando las fotos"), ("mapper", "Situando las cámaras"),
           ("model_converter", "Situando las cámaras"))
@@ -61,28 +64,58 @@ def threads() -> int:
     return max(1, min(6, (os.cpu_count() or 2) - 2))
 
 
-def locate(work: str, photos: str, covers: str, tool, focal: float = 0.0, size=(0, 0), progress=None, cancelled=None) -> str:
+def forget(work: str) -> None:
+    for p in ("", "-shm", "-wal"):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(work, DB + p))
+
+
+def _known(work: str) -> dict[str, int]:
+    """Las fotos que COLMAP ya ha mirado, con su cámara. Con una base a medias o dañada se empieza de cero."""
+    p = os.path.join(work, DB)
+    if not os.path.isfile(p):
+        return {}
+    try:
+        with contextlib.closing(sqlite3.connect(p)) as c:
+            return {n: int(k) for n, k in c.execute("select i.name, i.camera_id from images i join descriptors d on d.image_id = i.image_id")}
+    except sqlite3.Error:
+        forget(work)
+        return {}
+
+
+def locate(work: str, photos: str, covers: str, tool, shots: dict[str, tuple], progress=None, cancelled=None) -> str:
     """Sitúa las fotos de `work/photos` sin mirar lo que tapa `work/covers`. Devuelve la carpeta con el resultado en texto.
 
-    `focal`, en px, si se sabe por los datos de la foto. Todas tienen que ser de la misma cámara y sin tocar el zoom."""
+    `shots`: nombre → (ancho, alto, focal en px o 0). Las del mismo tamaño y focal son de la misma cámara: no se puede tocar el zoom.
+    Llamado otra vez con más fotos, solo mira y empareja las nuevas; situarlas sí se hace con todas."""
     if not tool:
         raise ScanError(MISSING)
-    db, out, log, n = "colmap.db", "situadas", os.path.join(work, "colmap.log"), str(threads())
-    for p in (db, db + "-shm", db + "-wal"):                                                 # de un intento a medias
-        if os.path.exists(os.path.join(work, p)):
-            os.remove(os.path.join(work, p))
+    out, log, n = "situadas", os.path.join(work, "colmap.log"), str(threads())
+    known, groups = _known(work), {}
+    for k, v in sorted(shots.items()):
+        groups.setdefault(tuple(v), []).append(k)
     shutil.rmtree(os.path.join(work, out), ignore_errors=True)
     os.makedirs(os.path.join(work, out))
-    lens = ["--ImageReader.camera_params", f"{focal:.2f},{size[0] / 2:.1f},{size[1] / 2:.1f},0"] if focal > 0 else []
-    steps = {"feature_extractor": ["--database_path", db, "--image_path", photos, "--ImageReader.mask_path", covers, "--ImageReader.single_camera", "1",
-                                   "--ImageReader.camera_model", "SIMPLE_RADIAL", *lens, "--FeatureExtraction.use_gpu", "0", "--FeatureExtraction.num_threads", n],
-             "exhaustive_matcher": ["--database_path", db, "--FeatureMatching.use_gpu", "0", "--FeatureMatching.num_threads", n,
-                                    "--FeatureMatching.guided_matching", "1"],
-             "mapper": ["--database_path", db, "--image_path", photos, "--output_path", out, "--Mapper.num_threads", n]}
-    for i, (k, text) in enumerate(STAGES[:3]):
+
+    def run(i: float, name: str, *args) -> None:
         if progress is not None:
-            progress(i / 3, text)
-        _call(tool, [k, *steps[k]], work, log, cancelled)
+            progress(i / 3, dict(STAGES)[name])
+        _call(tool, [name, *args], work, log, cancelled)
+
+    for j, ((w, h, focal), names) in enumerate(groups.items()):
+        new = [k for k in names if k not in known]
+        if not new:
+            continue
+        with open(os.path.join(work, LIST), "w", encoding="ascii", newline="\n") as f:
+            f.write("\n".join(new) + "\n")
+        cam = next((known[k] for k in names if k in known), 0)
+        lens = ["--ImageReader.existing_camera_id", str(cam)] if cam else ["--ImageReader.single_camera", "1", "--ImageReader.camera_model", "SIMPLE_RADIAL"]
+        if not cam and focal > 0:
+            lens += ["--ImageReader.camera_params", f"{focal:.2f},{w / 2:.1f},{h / 2:.1f},0"]
+        run(j / len(groups), "feature_extractor", "--database_path", DB, "--image_path", photos, "--image_list_path", LIST, "--ImageReader.mask_path", covers, *lens,
+            "--FeatureExtraction.use_gpu", "0", "--FeatureExtraction.num_threads", n)
+    run(1, "exhaustive_matcher", "--database_path", DB, "--FeatureMatching.use_gpu", "0", "--FeatureMatching.num_threads", n, "--FeatureMatching.guided_matching", "1")
+    run(2, "mapper", "--database_path", DB, "--image_path", photos, "--output_path", out, "--Mapper.num_threads", n)
     best, most = None, 0
     for d in sorted(os.listdir(os.path.join(work, out))):                                    # a veces salen varios trozos sueltos: vale el que tiene más fotos
         rel = os.path.join(out, d)
