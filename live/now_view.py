@@ -226,6 +226,7 @@ class NowPage(QWidget):
     go = Signal(str)            # «event»: ir a cambiar la carpeta o el estilo
     edit = Signal(str)          # «Retocar en Studio»: la ruta de la foto
     decided = Signal()          # se ha decidido o deshecho algo: la sala lo nota ya
+    receive = Signal()          # «Recibir fotos»: de la cámara o del móvil
     wall_photo = Signal(str)    # quitar de la pantalla del evento, o volver a poner
 
     def __init__(self):
@@ -277,6 +278,11 @@ class NowPage(QWidget):
         self.b_pause = BigButton(tr("Pausar"), "pause", "Espacio", height=48)
         self.b_pause.setSizePolicy(self.b_pause.sizePolicy().Policy.Fixed, self.b_pause.sizePolicy().Policy.Fixed)
         self.b_pause.clicked.connect(self.toggle_pause)
+        self.b_receive = BigButton(tr("Recibir fotos"), "camera", height=48, tip=tr("De la cámara por Wi-Fi, o de un móvil con un código"))
+        self.b_receive.setSizePolicy(self.b_pause.sizePolicy())
+        self.b_receive.clicked.connect(lambda: self.receive.emit())
+        h.addWidget(self.b_receive)
+        h.addSpacing(8)
         h.addWidget(self.b_pause)
         v.addWidget(top)
 

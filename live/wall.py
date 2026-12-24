@@ -4,7 +4,7 @@
 
 Qué puede salir lo decide `session.LiveSession.wall`: aquí solo se ordena. Lo que se ve en cada evento va en su `directo.json`
 («meta»/«wall»); el aspecto y la pantalla se recuerdan además en el equipo (`directo\\pantalla.json`), pero **qué fotos salen
-nunca se hereda** de otro evento: siempre se empieza por las que conservas.
+nunca se hereda** de otro evento: siempre se empieza por las que conservas. Tampoco el QR de la galería.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from . import store as ST
 
 KEPT, FAV, ALL = "kept", "fav", "all"
 FADE, CUT, ZOOM = "fade", "cut", "zoom"
-DEFAULTS = {"which": KEPT, "effect": FADE, "every": 6, "ahead": True, "logo": True, "title": False, "screen": ""}
+DEFAULTS = {"which": KEPT, "effect": FADE, "every": 6, "ahead": True, "logo": True, "title": False, "screen": "", "qr": False}
 CHOICES = {"which": (KEPT, FAV, ALL), "effect": (FADE, CUT, ZOOM), "every": (4, 6, 10)}
 
 
@@ -44,14 +44,14 @@ def load(cfg_dir: str, session) -> dict:
             d = json.load(f)
     except (OSError, ValueError):
         d = {}
-    return dict(clean(d), which=KEPT)
+    return dict(clean(d), which=KEPT, qr=False)
 
 
 def save(cfg_dir: str, session, opts: dict) -> None:
     session.store.put("meta", "wall", opts)
     session.store.flush()
     os.makedirs(os.path.dirname(_file(cfg_dir)), exist_ok=True)
-    ST.write_atomic(_file(cfg_dir), json.dumps({k: v for k, v in opts.items() if k != "which"}, ensure_ascii=False).encode("utf-8"))
+    ST.write_atomic(_file(cfg_dir), json.dumps({k: v for k, v in opts.items() if k not in ("which", "qr")}, ensure_ascii=False).encode("utf-8"))
 
 
 class Playlist:

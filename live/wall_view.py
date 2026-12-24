@@ -23,7 +23,7 @@ from workspaces import view_kit as VK
 
 from . import wall as W
 from .now_view import _Load, _Loaded
-from .ui_kit import LIVE, BigButton, Option, Switch, Tag
+from .ui_kit import LIVE, BigButton, Option, Switch, qr_image
 
 FADE_S = 0.8
 TITLE_S = 5.0
@@ -87,6 +87,7 @@ class Stage(QObject):
         self.since = self.due = self.title_until = 0.0
         self.name = ""
         self.logo, self.logo_light = QPixmap(), False
+        self.link, self.qr = "", None                           # el código de la galería de invitados
         self._want: tuple | None = None
         self._cut = False
         self._failed = 0
@@ -220,6 +221,11 @@ class Stage(QObject):
         self.logo, self.logo_light = QPixmap(path) if path else QPixmap(), light
         self.repaint.emit()
 
+    def set_link(self, link: str) -> None:
+        if link != self.link:
+            self.link, self.qr = link, qr_image(link) if link else None
+            self.repaint.emit()
+
     def _busy(self) -> bool:
         now = self.clock()
         return self.running and not self.black and (now < self.title_until + FRAME_MS / 500 or now - self._fade_from < FADE_S + .05 or (
@@ -257,6 +263,8 @@ class Stage(QObject):
             self._photo(p, r, self.cur[2], a, self._zoom(now))
         if self.opts["logo"] and not self.logo.isNull():
             self._logo(p, r)
+        if self.opts["qr"] and self.qr is not None and self.running:
+            self._code(p, r)
         p.restore()
 
     def _zoom(self, now: float) -> float | None:
@@ -287,6 +295,17 @@ class Stage(QObject):
         p.setFont(f)
         p.setPen(QColor(T.WHITE))
         p.drawText(r, Qt.AlignCenter, self.name)
+
+    def _code(self, p, r) -> None:
+        """Abajo a la derecha, a un quinto del alto: se lee desde unos metros. Sin texto, como todo en la sala."""
+        n = self.qr.width()
+        side = r.height() * .22
+        side = max(1, int(side / n)) * n if side >= n else side     # módulos enteros: bordes limpios
+        pad = r.height() * .037
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform, side < n)
+        p.drawImage(QRectF(QRectF(r.right() - pad - side, r.bottom() - pad - side, side, side).toRect()), self.qr)
+        p.restore()
 
     def _logo(self, p, r) -> None:
         k = r.height() / 1080
@@ -463,8 +482,7 @@ class WallPage(VK.Page):
         self._chips(c, tr("Cada"), "every", tuple((n, tr("{n} s").format(n=n)) for n in W.CHOICES["every"]))
         self._chips(c, tr("Nuevas"), "ahead", ((True, tr("Saltan delante")), (False, tr("Esperan su turno"))))
         self.sw_logo, self.logo_text = self._switch(c, tr("Tu logo"), "logo")
-        sw, _t = self._switch(c, tr("QR de la galería"), "", tr("Solo con la galería de invitados encendida"), tr("PRÓXIMAMENTE"))
-        sw.setEnabled(False)
+        self.sw_qr, _t = self._switch(c, tr("QR de la galería"), "qr", tr("Solo con la galería de invitados abierta"))
         self.sw_title, _t = self._switch(c, tr("Nombre del evento al empezar"), "title")
         c.lay.addStretch(1)
 
@@ -488,7 +506,7 @@ class WallPage(VK.Page):
         h.addStretch(1)
         card.add(h)
 
-    def _switch(self, card, title: str, key: str, text: str = "", tag: str = "") -> tuple[Switch, QLabel]:
+    def _switch(self, card, title: str, key: str, text: str = "") -> tuple[Switch, QLabel]:
         h = QHBoxLayout()
         col = QVBoxLayout()
         col.setSpacing(2)
@@ -499,8 +517,6 @@ class WallPage(VK.Page):
         col.addWidget(sub)
         sub.setVisible(bool(text))
         h.addLayout(col, 1)
-        if tag:
-            h.addWidget(Tag(tag, T.MUTED, dashed=False))
         sw = Switch(False, title)
         if key:
             sw.toggled.connect(lambda on: self.set(key, on))
@@ -512,11 +528,18 @@ class WallPage(VK.Page):
     def bind(self, session, name: str = "") -> None:
         self.turn_off()
         self.s = session
+        self.stage.link, self.stage.qr = "", None
         self.opts = W.load(self.cfg, session) if session else dict(W.DEFAULTS)
         self.stage.bind(session, self.opts, name)
         self.timer.start() if session else self.timer.stop()
         self._read_logo()
         self._fill()
+
+    def set_link(self, link: str) -> None:
+        """El enlace de la galería de invitados; «» = no hay o ya no vale, y el código sale de la sala en el acto."""
+        if link != self.stage.link:
+            self.stage.set_link(link)
+            self._fill()
 
     def set_name(self, name: str) -> None:
         self.stage.name = name
@@ -549,12 +572,13 @@ class WallPage(VK.Page):
             o.setChecked(k == self.opts["which"])
         for (key, v), b in self.chips.items():
             b.setChecked(self.opts[key] == v)
-        for sw, key in ((self.sw_logo, "logo"), (self.sw_title, "title")):
+        for sw, key in ((self.sw_logo, "logo"), (self.sw_title, "title"), (self.sw_qr, "qr")):
             sw.blockSignals(True)
-            sw.setChecked(bool(self.opts[key]) and (key != "logo" or self.logo is not None))
+            sw.setChecked(bool(self.opts[key]) and (key != "logo" or self.logo is not None) and (key != "qr" or bool(self.stage.link)))
             sw.blockSignals(False)
             sw.update()
         self.sw_logo.setEnabled(self.logo is not None)
+        self.sw_qr.setEnabled(bool(self.stage.link))
         self.logo_text.setText(tr("{n} · de tu marca").format(n=self.logo["name"]) if self.logo else
                                tr("Tu marca activa no tiene un logotipo. Se pone en Graphics › Marca"))
         self.logo_text.show()

@@ -7,7 +7,8 @@
 - Evento: «Empezar un evento» (dónde llegan las fotos, con qué estilo, qué pasa con cada una). Abierto uno, cambia el estilo.
 - En directo: `now_view.NowPage`.
 - Revisar: `review_view.ReviewPage`. Cerrar el evento: `close_view.ClosePage`, fuera de la navegación.
-- Pantalla del evento, Invitados y Cámara conectada: se ven con candado hasta que existan.
+- Pantalla del evento: `wall_view.WallPage`. Invitados: `guests_view.GuestsPage`, sobre `guests.Guests` (sigue publicando aunque el evento
+  esté cerrado). Recibir fotos: `receive_view.ReceivePage`, dentro de «En directo», sobre `receive.Desk`.
 
 El motor avisa desde sus hilos (`on_change`); `_Bridge` lo pasa al hilo de la ventana, un aviso a la vez.
 """
@@ -30,10 +31,14 @@ from workspaces import view_kit as VK
 
 from . import deliver as DL
 from . import events as EV
+from . import guests as GU
+from . import receive as RC
 from . import session as L
 from . import store as ST
 from .close_view import ClosePage, PlanThread
+from .guests_view import GuestsPage
 from .now_view import NowPage
+from .receive_view import PHONE, ReceivePage
 from .review_view import ALL, ReviewPage
 from .wall_view import WallPage
 from .workspace import LIVE_STUDIO as SPACE
@@ -116,6 +121,9 @@ class LiveView(QWidget):
         super().__init__()
         self.cfg, self.host, self._kw = cfg_dir, host, dict(session_kw or {})
         self.s: L.LiveSession | None = None
+        self.guests: GU.Guests | None = None                    # la galería de invitados del evento abierto
+        self.desk: RC.Desk | None = None                        # lo que llega de la cámara y del móvil
+        self.desk_kw: dict = {}
         self.info: dict = {}                                    # {name, preset, values, propose} del evento abierto
         self.folder, self.values, self.preset = "", {}, ""      # lo elegido en «Evento»
         self.delivery: DeliverThread | None = None
@@ -157,14 +165,26 @@ class LiveView(QWidget):
             p.decided.connect(self.wall.sync)
         self.wall.changed.connect(self.now._second)
         self.wall.changed.connect(self.now._wall_button)
-        for key, name, icon in (("guests", tr("Invitados"), "send"),
-                                ("camera", tr("Cámara conectada"), "lock")):
-            self.frame.add_locked(key, name, icon)
-        it = self.frame.nav.item(self.frame.keys().index("camera"))
-        it.setText(tr("Cámara conectada") + "\n" + tr("Próximamente · Sony"))
-        for k in ("now", "review", "wall"):
+        self.gpage = GuestsPage(self.cfg)
+        self.gpage.show_photo.connect(self.show_in_review)
+        self.gpage.changed.connect(self._guests_changed)
+        self.gpage.wall_qr.connect(lambda on: self.wall.set("qr", on))
+        self.gpage.on_wall = lambda: bool(self.wall.opts["qr"])
+        self.frame.add_page("guests", tr("Invitados"), "qr", self.gpage)
+        self.badge = QLabel("", self.frame.nav.viewport())      # cuántas cosas hay en la bandeja
+        self.badge.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.badge.setAlignment(Qt.AlignCenter)
+        self.badge.setStyleSheet(f"background: {T.DANGER}; color: {T.WHITE}; border-radius: 9px; padding: 1px 6px; font-weight: 700;")
+        self.badge.hide()
+        self.receive = ReceivePage()
+        self.receive.back.connect(lambda: self.frame.go("now"))
+        self.receive.card.connect(self.add_card)
+        self.frame.add_hidden("receive", self.receive)
+        self.now.receive.connect(self.open_receive)
+        for k in ("now", "review", "wall", "guests"):
             self.frame.set_enabled(k, False)
         self.frame.pageChanged.connect(self._page)
+        self.frame.nav.itemClicked.connect(self._nav_again)
         self.frame.go("panel")
         self._fill_event()
         self._refresh_panel()
@@ -204,6 +224,9 @@ class LiveView(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         self.c_late.add(row)
+        self.c_gone = page.card(tr("Galerías que se borran pronto"))
+        self.gone_box = QVBoxLayout()
+        self.c_gone.add(self.gone_box)
         self.c_out = page.card(tr("Entrega"))
         self.out_name = QLabel("")
         self.out_name.setObjectName("h1")
@@ -251,6 +274,22 @@ class LiveView(QWidget):
                 tr("En pausa") if st["paused"] else tr("La carpeta no responde") if st["folder_lost"] else
                 tr("Parado: queda poco disco") if st["hold"] else tr("Recibiendo fotos"))
             self.now_text.setText(doing + " · " + " · ".join(bits))
+        soon = [r for r in GU.expiring(self.cfg) if not on or not EV._same(r["folder"], self.s.folder)]
+        self.c_gone.setVisible(bool(soon))
+        VK.clear_layout(self.gone_box)
+        for r in soon:
+            h = QHBoxLayout()
+            t = QLabel(tr("«{n}»: {d}. Ábrelo para alargarla.").format(n=r["title"], d=tr("hoy") if not r["left"] else tr("en 1 día") if r["left"] == 1
+                                                                      else tr("en {n} días").format(n=r["left"])))
+            t.setTextFormat(Qt.PlainText)
+            t.setWordWrap(True)
+            h.addWidget(t, 1)
+            b = VK.button(tr("Abrir el evento"), "ghost", "play")
+            b.setMinimumHeight(44)
+            b.setEnabled(os.path.isdir(r["folder"]))
+            b.clicked.connect(lambda _=False, f=r["folder"]: self.open_guests(f))
+            h.addWidget(b)
+            self.gone_box.addLayout(h)
         VK.clear_layout(self.last_box)
         rows = [e for e in EV.recent(self.cfg) if not on or not EV._same(e["folder"], self.s.folder)][:8]
         if not rows:
@@ -378,7 +417,7 @@ class LiveView(QWidget):
         self.name.editingFinished.connect(self._renamed)
         c.add(self.name)
         o1 = Option(tr("Una carpeta donde la cámara o su programa dejan las fotos"),
-                    tr("Por cable con el programa de la cámara, tarjeta con Wi-Fi o un FTP local: si llegan a la carpeta, valen"))
+                    tr("Por cable con el programa de la cámara o tarjeta con Wi-Fi: si llegan a la carpeta, valen"))
         o1.setChecked(True)
         o2 = Option(tr("Controlar la cámara desde PhootFlow"), tr("Sony primero"), tr("Próximamente"))
         o2.setEnabled(False)
@@ -390,6 +429,11 @@ class LiveView(QWidget):
         self.b_card.setToolTip(tr("Copia a la carpeta del evento lo que haya y lo que vaya llegando. De la tarjeta no se borra nada"))
         self.b_card.clicked.connect(self.add_card)
         c.add(self.b_card)
+        self.b_receive = VK.button(tr("Recibir de la cámara o del móvil ›"), "ghost", "camera")
+        self.b_receive.setMinimumHeight(44)
+        self.b_receive.setToolTip(tr("Por la Wi-Fi: la cámara, si tiene «Transferencia FTP», o cualquier móvil con un código"))
+        self.b_receive.clicked.connect(self.open_receive)
+        c.add(self.b_receive)
         c.lay.addStretch(1)
 
         c = self._card(row, 2, tr("¿Con qué estilo?"))
@@ -414,18 +458,16 @@ class LiveView(QWidget):
         line.setFixedHeight(1)
         line.setStyleSheet(f"background: {T.LINE};")
         c.add(line)
-        for text in (tr("¿Qué se publica?"), tr("Galería de invitados con QR")):
-            h = QHBoxLayout()
-            lab = QLabel(text)
-            lab.setObjectName("faint")
-            h.addWidget(lab, 1)
-            h.addWidget(Tag(tr("SIN DECIDIR")))
-            c.add(h)
         self.b_wall = VK.button(tr("Pantalla del evento ›"), "ghost", "monitor", tr("Las fotos en otra pantalla o un proyector"))
         self.b_wall.setMinimumHeight(44)
         self.b_wall.clicked.connect(lambda: self.frame.go("wall"))
         c.add(self.b_wall)
-        c.add(VK.note(tr("Ahora mismo no se publica nada: todo se queda en este equipo."), "muted"))
+        self.b_guests = VK.button(tr("Galería para los invitados ›"), "ghost", "qr", tr("Escanean un código y ven en su móvil las fotos que tú conservas"))
+        self.b_guests.setMinimumHeight(44)
+        self.b_guests.clicked.connect(lambda: self.frame.go("guests"))
+        c.add(self.b_guests)
+        self.published = VK.note("", "muted")
+        c.add(self.published)
         c.lay.addStretch(1)
         return page
 
@@ -439,6 +481,10 @@ class LiveView(QWidget):
         self.b_start.setEnabled(on or bool(self.folder))
         self.b_card.setVisible(on and not self.s.closed())
         self.b_wall.setEnabled(on)
+        self.b_guests.setEnabled(on)
+        self.b_receive.setVisible(on)
+        self.published.setText(tr("La galería está abierta: sale lo que has elegido en «Invitados», en copias reducidas.") if on and self.guests and
+                               self.guests.is_open() else tr("Ahora mismo no se publica nada: todo se queda en este equipo."))
         self.path.setText(self.folder)
         self.path.setToolTip(self.folder)
         self.path.setCursorPosition(len(self.folder))              # lo que distingue una carpeta es el final
@@ -593,7 +639,13 @@ class LiveView(QWidget):
         for page in (self.now, self.review, self.close_page):
             page.bind(s)
         self.wall.bind(s, self.info["name"])
-        for k in ("now", "review", "wall"):
+        self.guests = GU.Guests(self.cfg, s, on_change=self.bridge.poke)
+        self.desk = RC.Desk(self.cfg, s, self.info["name"], self.bridge.poke, **self.desk_kw)
+        self.receive.bind(s, self.desk)
+        self.gpage.bind(s, self.guests, self.info["name"])
+        if self.guests.is_open():
+            self.guests.start()
+        for k in ("now", "review", "wall", "guests"):
             self.frame.set_enabled(k, True)
         self.frame.nav.item(self.frame.keys().index("now")).setIcon(_dot_icon("eye"))
         self._fill_event()
@@ -626,8 +678,18 @@ class LiveView(QWidget):
                     job.cancel = True
                     self._wait(job.wait)
             self.preparing = self.delivery = None
-            for page in (self.wall, self.now, self.review, self.close_page):
+            for page in (self.receive, self.wall, self.now, self.review, self.close_page):
                 page.bind(None)
+            g, d, self.guests, self.desk = self.guests, self.desk, None, None
+            self.gpage.bind(None)
+            self._guests_changed()
+
+            def off():                                          # lo que esté subiendo o llegando acaba su trozo
+                d.stop()
+                g.stop()
+            halt = threading.Thread(target=off, daemon=True)
+            halt.start()
+            self._wait(lambda ms: (halt.join(ms / 1000), not halt.is_alive() and not self.gpage.waiting())[1])
             s, self.s = self.s, None
             why = ""
             halt = threading.Thread(target=s.stop, daemon=True)
@@ -641,9 +703,9 @@ class LiveView(QWidget):
             QApplication.restoreOverrideCursor()
         self.title.setText("")
         self.frame.nav.item(self.frame.keys().index("now")).setIcon(I.icon("eye", 18))
-        for k in ("now", "review", "wall"):
+        for k in ("now", "review", "wall", "guests"):
             self.frame.set_enabled(k, False)
-        if self.frame.current() == "close":
+        if self.frame.current() in ("close", "receive"):
             self.frame.go("panel")
         self._fill_event()
         self._refresh_panel()
@@ -679,15 +741,52 @@ class LiveView(QWidget):
             self.close_page.tick()
         elif self.isVisible() and page in ("now", "review"):
             self.frame.page(page).refresh()
+        if page == "receive":
+            self.receive.refresh()
+        self.gpage.refresh()                                    # también sin mirarla: el código de la sala y lo que espera
 
     def _page(self, key: str) -> None:
+        if key == "receive":                                    # sigue marcado «En directo»: es parte de él
+            nav = self.frame.nav
+            nav.blockSignals(True)
+            nav.setCurrentRow(self.frame.keys().index("now"))
+            nav.blockSignals(False)
         if key == "panel":
             self._refresh_panel()
         elif key == "event":
             self._fill_event()
-        elif key in ("now", "review"):
+        elif key in ("now", "review", "guests", "receive"):
             QTimer.singleShot(0, self, self.frame.page(key).refresh)
 
+    # ------------------------------------------------------------------ invitados y recibir
+    def _guests_changed(self) -> None:
+        n, g = self.gpage.badge(), self.guests
+        self.wall.set_link(g.link() if g is not None and not g.state().get("closing") else "")
+        self.badge.setText(str(n) if n < 100 else "99+")
+        self.badge.adjustSize()
+        r = self.frame.nav.visualItemRect(self.frame.nav.item(self.frame.keys().index("guests")))
+        self.badge.move(r.right() - self.badge.width() - 10, r.center().y() - self.badge.height() // 2)
+        self.badge.setVisible(bool(n))
+
+    def open_guests(self, folder: str) -> None:
+        e = next((e for e in EV.recent(self.cfg) if EV._same(e["folder"], folder)), None) or {"folder": folder}
+        if self.resume_event(e):
+            self.frame.go("guests")
+
+    def _nav_again(self, it) -> None:
+        """Pulsar «En directo» desde «Recibir fotos», que ya lo tiene marcado, vuelve al directo."""
+        if self.frame.current() == "receive" and self.frame.nav.row(it) == self.frame.keys().index("now"):
+            self.frame.go("now")
+
+    def open_receive(self, tab: str = "") -> None:
+        if self.s is not None:
+            if tab == PHONE:
+                self.receive.show_tab(PHONE)
+            self.frame.go("receive")
+
+    def show_in_review(self, key: str) -> None:
+        self.open_review()
+        self.review.show_key(key)
     # ------------------------------------------------------------------ revisar y cerrar
     def open_review(self, which: str = ALL) -> None:
         self.review.set_filter(which)

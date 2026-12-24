@@ -484,6 +484,7 @@ def _install_settings(shell) -> None:
     ref = weakref.ref(shell)
     SL.set_opener(lambda sec, key: bool(ref()) and show_settings(ref(), sec, key))
     SL.set_links_opener(lambda: bool(ref()) and show_links(ref()))
+    SL.set_space_opener(lambda ws: bool(ref()) and ref().switch("ws:" + ws))
     import modules_help as MH
     MH.set_opener(lambda m, page: bool(ref()) and show_modules(ref(), m, page))
     try:

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 import theme as T
 
-_OPENER = {"fn": None, "links": None}
+_OPENER = {"fn": None, "links": None, "space": None}
 
 
 def tr(text: str) -> str:
@@ -49,6 +49,11 @@ def open_links() -> bool:
     """La pantalla «Enlaces compartidos» del Shell; sin Shell no hace nada."""
     fn = _OPENER["links"]
     return bool(fn()) if fn is not None else False
+
+
+def set_space_opener(fn) -> None:
+    """El Shell registra aquí cómo abrir un espacio: fn(id) -> bool."""
+    _OPENER["space"] = fn
 
 
 LINKS = "links"          # «sección» de un aviso que lleva a «Enlaces compartidos» y no a Ajustes
@@ -149,6 +154,15 @@ def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
                                   LINKS, ""))
     except Exception:
         pass
+    try:   # galerías de invitados de «En directo» a punto de borrarse, aunque no esté abierto su evento
+        if os.path.isdir(os.path.join(cfg_dir, "directo", "invitados")):
+            from live import guests as GU
+            for r in GU.expiring(cfg_dir, now=now):
+                out.append(Notice(f"guests.expiring.{int(r['until'])}", tr("La galería de invitados «{n}» se borra {d}.").format(
+                    n=r["title"], d=tr("hoy") if not r["left"] else tr("en 1 día") if r["left"] == 1 else tr("en {n} días").format(n=r["left"])),
+                    "ws:live", ""))
+    except Exception:
+        pass
     try:   # Drive con el permiso de antes (todo el Drive): volver a conectar para pedir solo lo de PhootFlow (D-334)
         import drive as gdrive
         dv = gdrive.Drive(cfg_dir)
@@ -231,7 +245,8 @@ class NoticeBar(QFrame):
         self.cur = self.queue.pop(0)
         self.setStyleSheet(self._qss(self.cur.level))
         self.text.setText(self.cur.text)
-        self.go.setText(tr("Ver los enlaces ›") if self.cur.section == LINKS else tr("Ir a Ajustes ›"))
+        self.go.setText(tr("Ver los enlaces ›") if self.cur.section == LINKS else tr("Verla ›") if self.cur.section.startswith("ws:")
+                        else tr("Ir a Ajustes ›"))
         self.show()
         self.changed.emit()
 
@@ -241,6 +256,9 @@ class NoticeBar(QFrame):
         if n is not None:
             if n.section == LINKS:
                 open_links()
+            elif n.section.startswith("ws:"):
+                if _OPENER["space"] is not None:
+                    _OPENER["space"](n.section[3:])
             else:
                 open_settings(n.section, n.key)
 

@@ -22,7 +22,8 @@ LIVE_STUDIO = register(Workspace(
     spec="docs/PHOOTFLOW_LIVE.md",
     workflows=(("folder", "Carpeta en directo", DEVELOPMENT), ("review", "Revisar", DEVELOPMENT),
                ("wall", "Pantalla del evento", DEVELOPMENT), ("close", "Cerrar y entregar", DEVELOPMENT),
-               ("guests", "Galería de invitados con QR", PLANNED), ("camera", "Cámara conectada", PLANNED)),
+               ("guests", "Galería de invitados con QR", DEVELOPMENT), ("receive", "Recibir de la cámara o del móvil", DEVELOPMENT),
+               ("camera", "Cámara conectada", PLANNED)),
     config_schema={"which": {"type": "choice", "label": "Qué sale en la pantalla", "choices": ["kept", "fav", "all"],
                              "default": "kept"}},
 ))

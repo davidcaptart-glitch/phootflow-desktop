@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 import icons as I
@@ -50,6 +50,62 @@ def font(widget, px: int, bold: bool = False) -> QFont:
     f.setPixelSize(px)
     f.setWeight(QFont.Bold if bold else QFont.Normal)
     return f
+
+
+CHIP = "QPushButton#chip { min-height: 26px; border-radius: 18px; }"      # los del tema son bajos para el dedo
+
+
+def qr_image(text: str) -> QImage:
+    """El código a un píxel por módulo, con el margen blanco que necesitan los lectores. Se agranda sin suavizar."""
+    import cv2
+    import numpy as np
+    a = cv2.QRCodeEncoder.create().encode(text)
+    dark = a < 128
+    a = np.pad(a[np.ix_(dark.any(1), dark.any(0))], 4, constant_values=255)
+    a = np.ascontiguousarray(a)
+    return QImage(a.data, a.shape[1], a.shape[0], a.shape[1], QImage.Format_Grayscale8).copy()
+
+
+class QrView(QWidget):
+    """El código en blanco y negro; sin él, por qué no lo hay."""
+
+    def __init__(self, side: int):
+        super().__init__()
+        self.setFixedSize(side, side)
+        self.text, self.why, self._im = "", "", None
+
+    def set(self, text: str, why: str = "") -> None:
+        if (text, why) != (self.text, self.why):
+            self.text, self.why, self._im = text, why, qr_image(text) if text else None
+            self.setAccessibleName(tr("Código QR") if text else why)
+            self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen if self._im else QPen(QColor(T.EDGE), 1, Qt.DashLine))
+        p.setBrush(QColor(T.WHITE) if self._im else QColor(T.SURFACE))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 8, 8)
+        if self._im:
+            n = self._im.width()
+            k = max(1, self.width() // n)
+            at = (self.width() - n * k) // 2
+            p.drawPixmap(at, at, QPixmap.fromImage(self._im.scaled(n * k, n * k)))
+        else:
+            p.setPen(QColor(T.MUTED))
+            p.drawText(self.rect().adjusted(18, 18, -18, -18), Qt.AlignCenter | Qt.TextWordWrap, self.why)
+        p.end()
+
+
+class Plain(QLabel):
+    """Texto que ha escrito otra persona (un invitado, el nombre de un móvil): tal cual, nunca como formato."""
+
+    def __init__(self, text: str = "", name: str = ""):
+        super().__init__(text)
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(True)
+        if name:
+            self.setObjectName(name)
 
 
 class Strip(QWidget):
@@ -207,8 +263,8 @@ class Option(QAbstractButton):
         p.end()
 
     def nextCheckState(self):                                   # elegida, no se apaga pulsándola otra vez
-        if not self.isChecked():
-            self.setChecked(True)
+        g = self.group()                                        # Qt también llama aquí para apagar la anterior del grupo
+        self.setChecked(g is None or not self.isChecked() or g.checkedButton() is self)
 
 
 class Switch(QAbstractButton):
@@ -345,3 +401,57 @@ class Figure(QWidget):
         p.setPen(QColor(T.LINE))
         p.drawLine(0, 8, 0, self.height() - 8)
         p.end()
+
+
+class Note(QWidget):
+    """Aviso en su recuadro, como en las láminas: icono, título, una línea y sus botones. `kind`: ok, warn, no o plain."""
+
+    LOOK = {"ok": ("check", T.OK), "warn": ("warn", T.CROSS_WARN), "no": ("x", T.DANGER), "plain": ("info", T.MUTED)}
+
+    def __init__(self, kind: str, title: str, text: str = "", *buttons):
+        super().__init__()
+        ic, self.color = self.LOOK[kind]
+        h = QHBoxLayout(self)
+        h.setContentsMargins(12, 10, 12, 10)
+        h.setSpacing(10)
+        i = QLabel()
+        i.setPixmap(I.pixmap(ic, 18, self.color))
+        h.addWidget(i, 0, Qt.AlignTop)
+        v = QVBoxLayout()
+        v.setSpacing(3)
+        self.title, self.text = Plain(title), Plain(text, "muted")
+        self.title.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 600;")
+        v.addWidget(self.title)
+        v.addWidget(self.text)
+        self.text.setVisible(bool(text))
+        if buttons:
+            r = QHBoxLayout()
+            r.setSpacing(8)
+            for b in buttons:
+                r.addWidget(b)
+            r.addStretch(1)
+            v.addLayout(r)
+        h.addLayout(v, 1)
+
+    def say(self, title: str, text: str = "") -> None:
+        self.title.setText(title)
+        self.text.setText(text)
+        self.text.setVisible(bool(text))
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = QColor(self.color)
+        c.setAlphaF(.4)
+        p.setPen(QPen(c, 1))
+        p.setBrush(QColor(T.SURFACE))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        p.end()
+
+
+class Dot(QLabel):
+    """«● Abierta»."""
+
+    def say(self, text: str, color: str) -> None:
+        self.setText("●  " + text)
+        self.setStyleSheet(f"color: {color}; font-weight: 600;")
