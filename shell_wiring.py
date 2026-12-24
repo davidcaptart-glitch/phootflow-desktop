@@ -737,14 +737,24 @@ def install(shell, v) -> None:
     except Exception:
         import traceback
         traceback.print_exc()
-    try:   # COLLABORATION: quita en un hilo los enlaces de Drive caducados (nunca bloquea ni lanza)
-        __import__("collab.transport.drive", fromlist=["x"]).enforce_in_background()
+    try:   # COLLABORATION: quita en un hilo los enlaces de Drive caducados (nunca bloquea ni lanza); y cada hora, para que
+        # un enlace que caduca con PhootFlow abierto días, o un «pendiente de quitar», no siga abriéndose hasta reiniciar
+        from PySide6.QtCore import QTimer
+        _expiry = __import__("collab.transport.drive", fromlist=["x"]).enforce_in_background
+        _expiry()
+        shell._expiry_timer = QTimer(shell)
+        shell._expiry_timer.setInterval(EXPIRY_EVERY_MS)
+        shell._expiry_timer.timeout.connect(lambda: _expiry())
+        shell._expiry_timer.start()
     except Exception:
         pass
     try:   # STORAGE (modo híbrido): retoma en un hilo lo que quedó en la cola; sin modo híbrido no hace nada
         _start_storage(shell)
     except Exception:
         pass
+
+
+EXPIRY_EVERY_MS = 60 * 60 * 1000        # caducidad y «pendiente de quitar» de los enlaces, con el programa abierto
 
 
 def _start_storage(shell) -> None:

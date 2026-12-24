@@ -849,7 +849,9 @@ class LinksScreen(QWidget):
             finally:
                 ln.close()
         except Exception as e:   # noqa: BLE001
-            self.info(tr("Quitar el acceso público"), tr("No se pudo quitar: {e}").format(e=e))
+            self.info(tr("Quitar el acceso público"),          # nunca se da por quitado lo que sigue abierto
+                      tr("No se ha podido quitar: el enlace sigue abriéndose. Queda «Pendiente de quitar» y se "
+                         "vuelve a intentar solo (al abrir PhootFlow y cada hora). Motivo: {e}").format(e=e))
         self.refresh()
 
 

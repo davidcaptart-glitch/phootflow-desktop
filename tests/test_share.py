@@ -217,6 +217,33 @@ class Screen(Base):
         scr.set_filter("revoked")
         self.assertEqual(scr.table.rowCount(), 1)
 
+    def test_quitar_sin_red_queda_pendiente_y_se_dice(self):
+        said = []
+        self.scr.info = lambda t, x: said.append(x)
+
+        class Off:
+            def unshare(self_, fid):
+                raise OSError("Sin conexión")
+        self.scr.drive_factory = Off
+        scr = self.scr
+        scr.sel = self.links().find("events", "/s")["id"]
+        scr.refresh()
+        scr.revoke()
+        rec = self.links().find("events", "/s")
+        self.assertIsNone(rec["revoked_at"])                          # nunca se da por quitado
+        self.assertEqual(LD.status(rec)["state"], "pending")
+        self.assertIn("sigue abriéndose", said[-1])
+        self.assertTrue(scr.b_revoke.isEnabled())                      # se puede volver a intentar
+        LD.enforce_expiry(self.cfg, drive=type("D", (), {"unshare": lambda s, f: self.revoked.append(f) or 1})())
+        self.assertIsNotNone(self.links().find("events", "/s")["revoked_at"])   # el reintento lo quita
+        self.assertEqual(self.revoked, ["f2"])
+
+    def test_la_caducidad_se_cumple_con_el_programa_abierto(self):
+        import shell_wiring as SW
+        self.assertLessEqual(SW.EXPIRY_EVERY_MS, 60 * 60 * 1000)
+        src = open(SW.__file__, encoding="utf-8").read()
+        self.assertIn("_expiry_timer.timeout.connect", src)
+
     def test_prorrogar_los_que_caducan(self):
         before = self.links().find("flow", "a")["expires"]
         self.scr.extend_expiring()
