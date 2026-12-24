@@ -265,8 +265,8 @@ def cannot_do(text: str) -> str:
 
 
 def small_mode(provider, errand) -> bool:
-    """Paso a paso para un modelo pequeño (small.py): de momento solo en Graphics, que es donde están sus pasos."""
-    return bool(getattr(provider, "small", False)) and errand.module == "graphics"
+    """Paso a paso para un modelo pequeño (small.py): en los módulos que tienen sus pasos (Graphics y Vector)."""
+    return bool(getattr(provider, "small", False)) and errand.module in SM.MODULES
 
 
 def new_errand(text: str, files=(), module: str = "graphics", provider: str = "", model: str = "") -> Errand:
@@ -373,6 +373,10 @@ class Runner:
                 continue
             specs.append(PV.ToolSpec(tool_name(t["id"]), t["description"][:1000], t["parameters"]))
         for name, (desc, schema) in META.items():
+            if self.e.module == "vector":                   # Graphics y Flow, como siempre (ejemplos ya entrenados)
+                if name == "graphics_formats":
+                    continue
+                desc = desc.replace("graphics.doc.", "vector.doc.").replace("el diseño", "el dibujo")
             specs.append(PV.ToolSpec(name, desc, schema))
         return specs
 
@@ -485,8 +489,9 @@ class Runner:
             return PV.Result(call.id, json.dumps({"ok": False, "text": "Aún no hay diseño: créalo primero."},
                                                  ensure_ascii=False), True)
         if not getattr(self.p, "vision", True):
-            return PV.Result(call.id, json.dumps({"ok": False, "text": "Este modelo no ve imágenes: usa graphics.doc.read "
-                                                  "y graphics.doc.check para revisar."}, ensure_ascii=False), True)
+            m = "vector" if self.e.module == "vector" else "graphics"
+            return PV.Result(call.id, json.dumps({"ok": False, "text": f"Este modelo no ve imágenes: usa {m}.doc.read "
+                                                  f"y {m}.doc.check para revisar."}, ensure_ascii=False), True)
         page = call.args.get("page", -1) if isinstance(call.args, dict) else -1
         try:
             png = self.host.layout_png(int(page if page is not None else -1), LOOK_SIDE)
@@ -621,7 +626,7 @@ class Runner:
             while self.inbox and e.messages and e.messages[-1].role == PV.USER:
                 x = self.inbox.pop(0)
                 e.messages[-1].parts.append(PV.Text("La persona dice ahora: " + x) if isinstance(x, str) else x)
-            system = self.system + ("\n\nAhora: " + SM.hint(e.stage) if small else "")
+            system = self.system + ("\n\nAhora: " + SM.hint(e.stage, e.module) if small else "")
             req = PV.Request(model=e.model or self.p.default_model, system=system,
                              messages=SM.shorten(e.messages) if small else e.messages,
                              tools=[SM.compact(x) for x in specs] if small else specs,
@@ -738,7 +743,7 @@ class Runner:
             if small:
                 failed = {r.call_id for r in results if r.is_error}
                 for c in turn.calls:
-                    nxt = SM.NEXT_ON.get(action_id(c.name) if "__" in c.name else c.name)
+                    nxt = SM.next_on(e.module).get(action_id(c.name) if "__" in c.name else c.name)
                     if c.id not in failed and nxt and SM.ORDER.index(nxt) > SM.ORDER.index(e.stage or SM.BRIEF):
                         e.stage = nxt
             if small and bad_run > SM.RETRIES:
@@ -780,7 +785,7 @@ class Runner:
 
     # ------------------------------------------------------------------ modelo pequeño (small.py)
     def _stage_specs(self, all_specs):
-        allowed = SM.stage_tools(self.e.stage)
+        allowed = SM.stage_tools(self.e.stage, self.e.module)
         out = [s for s in all_specs if (action_id(s.name) if "__" in s.name else s.name) in allowed]
         brand = getattr(self.host, "brand", None)
         if not (isinstance(brand, dict) and (brand.get("colors") or brand.get("palettes") or brand.get("logos")
@@ -794,7 +799,7 @@ class Runner:
         if spec is None:
             ok = ", ".join(sorted(names))
             return PV.Result(c.id, json.dumps({"ok": False, "text": f"En este paso no está «{c.name}». "
-                                               f"{SM.hint(self.e.stage)} Puedes usar: {ok}."},
+                                               f"{SM.hint(self.e.stage, self.e.module)} Puedes usar: {ok}."},
                                               ensure_ascii=False), True)
         args = c.args if isinstance(c.args, dict) else None
         if args is None or "__invalid_json__" in args:
@@ -804,7 +809,7 @@ class Runner:
         if c.name == "ask_person" and asked >= SM.ASKS:
             return PV.Result(c.id, json.dumps({"ok": False, "text": f"Ya has preguntado {asked} veces: no preguntes más. "
                                                "Lo que falte, supón algo razonable, sigue y dilo en el resumen. "
-                                               + SM.hint(self.e.stage)}, ensure_ascii=False), True)
+                                               + SM.hint(self.e.stage, self.e.module)}, ensure_ascii=False), True)
         if (action_id(c.name) if "__" in c.name else c.name) == "graphics.templates.slots" \
                 and self.e.stage == SM.START:
             self.e.peeks += 1
@@ -971,7 +976,7 @@ class Runner:
         self._to_history(path)
         self.e.state = KEPT
         self._save()
-        where = {"flow": "Flow"}.get(self.host.module, "Graphics")
+        where = {"flow": "Flow", "vector": "Vector"}.get(self.host.module, "Graphics")
         self._emit("status", f"Guardado en {where}" + (f" con {len(more)} documento{'s' * (len(more) > 1)} más"
                                                        if more else "") + (" y con su PDF." if pdf else "."),
                    state=KEPT, path=path, pdf=pdf)

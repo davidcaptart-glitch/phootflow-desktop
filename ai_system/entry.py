@@ -27,7 +27,10 @@ TRIAL_ENV = "PHOOTFLOW_IA_PRUEBA"
 TRIAL_KEY = "ai/trial"                      # QSettings: «prueba de la IA en Graphics» (solo visible con TRIAL_ENV)
 PROVIDER_KEY = "ai/provider"                # «anthropic» | «openai»
 MODEL_KEY = "ai/model"
-TRIAL_MODULES = ("graphics", "flow")       # D-250: Graphics; Flow desde que sus herramientas están (cada uno, con su batería)
+TRIAL_MODULES = ("graphics", "flow", "vector")   # D-250: Graphics; Flow y Vector (D-381) desde que sus herramientas están
+                                               # (cada uno, con su batería)
+VIA = {"fashion": "vector"}                    # lo de un módulo que la IA aún no maneja, empezado en otro: el dibujo para
+                                               # la camiseta en VECTOR; ponerlo en la prenda queda dicho como lo que falta
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".hif", ".avif")
 RAW_EXT = (".arw", ".nef", ".cr2", ".cr3", ".dng", ".raf", ".orf", ".rw2")
 
@@ -96,6 +99,8 @@ def scope(route, text: str) -> tuple[str, str]:
         return next(m for m in steps if m in TRIAL_MODULES), ("; ".join(rest) if rest else "")
     if mod in TRIAL_MODULES:
         return mod, ""
+    if kind == "module" and VIA.get(mod) in TRIAL_MODULES:
+        return VIA[mod], other_task(mod)
     if wants_piece(text) and kind in ("module", "ask", "none"):
         return "graphics", ""
     return "", ""
@@ -284,6 +289,9 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     if errand.module == "flow":
         from ai_system import flow_host as FH
         cls = FH.Host
+    elif errand.module == "vector":
+        from ai_system import vector_host as VXH
+        cls = VXH.Host
     else:
         cls = GH.Host
     host = cls(cfg_dir, design, brand={} if restricted else None,              # sin marca ni logotipos (D-258)
@@ -296,7 +304,8 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     keys = KY.Keys(cfg_dir)
     return ER.Runner(cfg_dir, errand, provider, host, engine, BU.Budget(cfg_dir), mode=mode, on_event=on_event,
                      guide=lambda topic: KN.guide(topic, errand.module),
-                     system=(SM.PROMPT if ER.small_mode(provider, errand) else KN.system_prompt(errand.module, mode)),
+                     system=(SM.prompt(errand.module) if ER.small_mode(provider, errand)
+                             else KN.system_prompt(errand.module, mode)),
                      scrub=keys.scrub)
 
 

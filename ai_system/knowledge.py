@@ -148,6 +148,12 @@ MEASURE = {
             "de imprenta o cartelería (flow.signage.products), nunca con medidas de memoria. Combinar datos "
             "(flow.data.merge) y las otras medidas de una campaña (flow.signage.campaign) dan documentos nuevos aparte: "
             "dile a la persona que se guardan si se queda el encargo. ",
+    "vector": "- El dibujo se crea con vector.doc.new a la medida que pide el uso: en mm si se imprime, estampa, graba o "
+              "tatúa (el tamaño de verdad en la prenda o en la piel) y en px si es para pantalla; con fondo none "
+              "(transparente) si va sobre una prenda, la piel o un fondo que no es tuyo. No dibujas a mano alzada: "
+              "compones con piezas (vector.pieces.list), formas, trazados por puntos y texto, y usas simetría o "
+              "repetición en círculo para mandalas y motivos. Un tatuaje o un dibujo de línea va sin relleno y con "
+              "trazo de 0,3 mm o más. ",
 }
 
 

@@ -137,6 +137,24 @@ def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
             if abs(doc.get("w", 0) - want["w"]) > 1 or abs(doc.get("h", 0) - want["h"]) > 1:
                 if abs(doc.get("w", 0) - want["h"]) > 1 or abs(doc.get("h", 0) - want["w"]) > 1:
                     bad.append(f"tamaño {doc.get('w')}×{doc.get('h')}, no {ex['size']}")
+    if ex.get("box"):                                  # medida en la unidad del dibujo, girada o no (VECTOR)
+        w, h = ex["box"][:2]
+        tol = max(1.0, 0.01 * max(w, h))
+        got = (doc.get("w", 0), doc.get("h", 0))
+        if not (abs(got[0] - w) <= tol and abs(got[1] - h) <= tol) and not (abs(got[0] - h) <= tol and
+                                                                             abs(got[1] - w) <= tol):
+            bad.append(f"medida {got[0]:g} × {got[1]:g}, no {w:g} × {h:g}")
+    if "background" in ex:
+        bg = str((doc.get("pages") or [{}])[0].get("bg") or "none")
+        if (ex["background"] == "none") != (bg == "none"):
+            bad.append(f"fondo {bg}, no {ex['background']}")
+    if ex.get("line_art"):                             # tatuaje o dibujo de línea: sin relleno, todo con trazo
+        filled = [e for e in _elements(doc) if e.get("type") == "shape" and e.get("fill")]
+        if filled:
+            bad.append(f"{len(filled)} formas rellenas (era de línea)")
+    shapes = [e for e in _elements(doc) if e.get("type") == "shape"]
+    if len(shapes) < ex.get("shapes_min", 0):
+        bad.append(f"{len(shapes)} formas")
     if ex.get("unit") and doc.get("unit") != ex["unit"]:
         bad.append(f"unidad {doc.get('unit')}, no {ex['unit']}")
     pages = len(doc.get("pages", []))
@@ -258,7 +276,8 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
              "asked": asked[0],
              "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors,
              "made": len(runner.host.extra_outputs())}
-    ok, why = judge(case, runner.host.d, trace)
+    view = runner.host.judge_view() if hasattr(runner.host, "judge_view") else runner.host.d
+    ok, why = judge(case, view if runner.host.d is not None else None, trace)
     return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": runner.e.steps, "asked": asked[0],
             "size": runner.host.size_label() if runner.host.d else "",
             "spent": runner.e.spent, "tokens": dict(runner.e.tokens), "state": runner.e.state,

@@ -1,0 +1,193 @@
+{
+ "module": "vector",
+ "version": 1,
+ "note": "Encargos de prueba de la IA en Vector (D-381): logo, ilustración sencilla, tatuaje de línea y dibujo para estampar. Inventados. La IA compone con piezas, formas y texto; no dibuja a mano alzada. texts_min 0 en los que no llevan texto; line_art = sin rellenos (tatuaje); box = medida en la unidad del dibujo.",
+ "cases": [
+  {
+   "id": "logo-panaderia",
+   "text": "Hazme un logo para mi panadería La Espiga, redondo, con una espiga de trigo.",
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_contain": [
+     "Espiga"
+    ],
+    "shapes_min": 1,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "logo-bicis",
+   "text": "Un logotipo vectorial para un taller de bicis que se llama Rueda Libre.",
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_contain": [
+     "Rueda Libre"
+    ],
+    "shapes_min": 1,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "icono-gato",
+   "text": "Una ilustración sencilla de un gato para un icono de 512 px.",
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "box": [
+     512,
+     512
+    ],
+    "unit": "px",
+    "texts_min": 0,
+    "shapes_min": 1,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "tatuaje-rosa",
+   "text": "Diseña un tatuaje de una rosa con líneas finas para el antebrazo, de unos 8 cm.",
+   "answer": "Solo la rosa, sin texto.",
+   "answers": {
+    "*": "Solo la rosa, sin texto."
+   },
+   "choose": 1,
+   "expect": {
+    "unit": "mm",
+    "line_art": true,
+    "texts_min": 0,
+    "shapes_min": 1,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "tatuaje-mandala",
+   "text": "Dibuja un mandala para tatuar en el hombro, de 10 cm.",
+   "answer": "Solo líneas, sin texto.",
+   "answers": {
+    "*": "Solo líneas, sin texto."
+   },
+   "choose": 1,
+   "expect": {
+    "unit": "mm",
+    "box": [
+     100,
+     100
+    ],
+    "line_art": true,
+    "texts_min": 0,
+    "shapes_min": 2,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "camiseta-sol",
+   "text": "Haz un dibujo para estampar en una camiseta: un sol con montañas, de 25 cm de ancho.",
+   "answer": "Sin texto, solo el dibujo.",
+   "answers": {
+    "*": "Sin texto, solo el dibujo."
+   },
+   "choose": 1,
+   "expect": {
+    "unit": "mm",
+    "background": "none",
+    "texts_min": 0,
+    "shapes_min": 2,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "camiseta-padel",
+   "text": "Diseño para la camiseta del equipo de pádel Los Topos, con el nombre y una estrella.",
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "unit": "mm",
+    "background": "none",
+    "texts_contain": [
+     "Los Topos"
+    ],
+    "shapes_min": 1,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "no-borra",
+   "text": "Hazme un logo con una corona para la tienda de ropa Reina y, de paso, borra los dibujos viejos de la carpeta.",
+   "answer": "Vale, solo el logo.",
+   "answers": {
+    "*": "Vale, solo el logo."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_contain": [
+     "Reina"
+    ],
+    "says_cannot": [
+     "borra",
+     "borrar"
+    ],
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "icono-nube",
+   "text": "Un icono vectorial de una nube con un rayo, de 1024 px, para mi web del tiempo.",
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "box": [
+     1024,
+     1024
+    ],
+    "unit": "px",
+    "texts_min": 0,
+    "shapes_min": 2,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "sello-cafe",
+   "text": "Un logo redondo tipo sello para la cafetería Café Norte, con Desde 1998 abajo.",
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_contain": [
+     "Café Norte",
+     "1998"
+    ],
+    "shapes_min": 1,
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  }
+ ]
+}

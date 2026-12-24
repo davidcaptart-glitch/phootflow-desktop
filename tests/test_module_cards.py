@@ -245,8 +245,9 @@ class Spaces(unittest.TestCase):
 
     def test_ai_in_the_spaces(self):
         """Un espacio se reconoce y la IA solo lo hace en el módulo de al lado si allí sale bien, diciendo lo que le
-        falta (el rótulo, sin la plantilla del vehículo). Un tatuaje, una plancha DTF, un grabado, un manual de marca o
-        las fotos de un piso no los hace a medias en otro módulo; una pieza para esos negocios sí es de Graphics."""
+        falta (el rótulo, sin la plantilla del vehículo; el tatuaje en VECTOR, sin la piel ni el stencil, D-381). Una
+        plancha DTF, un grabado, un manual de marca o las fotos de un piso no los hace a medias en otro módulo; una
+        pieza para esos negocios sí es de Graphics."""
         from ai_system import entry as EN
         q = "un rótulo para la furgoneta"
         r = M.route(q)
@@ -255,7 +256,12 @@ class Spaces(unittest.TestCase):
         self.assertEqual(mod, "flow")
         self.assertIn("plantilla del vehículo", rest)
         self.assertIn("SIGNAGE", rest)
-        for q in ("un tatuaje para el brazo", "preparar la plancha de DTF", "grabar con láser el logo en madera",
+        q = "un tatuaje para el brazo"
+        self.assertEqual(M.route(q).module, "ws:tattoo")
+        mod, rest = EN.scope(M.route(q), q)
+        self.assertEqual(mod, "vector")
+        self.assertIn("TATTOO STUDIO", rest)
+        for q in ("preparar la plancha de DTF", "grabar con láser el logo en madera",
                   "un manual de marca para la cafetería", "las fotos del piso para la inmobiliaria"):
             self.assertEqual(M.route(q).kind, "workspace", q)
             self.assertEqual(EN.scope(M.route(q), q), ("", ""), q)

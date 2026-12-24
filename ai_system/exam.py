@@ -30,7 +30,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(HERE, "assets", "ai", "examen")
 LOCK = os.path.join(DIR, "examen.lock")
 MAX_WARNINGS = 2
-MODULES = ("graphics", "flow")
+MODULES = ("graphics", "flow", "vector")
+FIRST = ("graphics", "flow")         # la huella de siempre (D-362): sin cambiar, para comparar con lo ya pasado
+EXTRA = ("vector",)                  # cada módulo nuevo, con su huella aparte en el mismo examen.lock (D-381)
 
 
 def _load(path: str) -> dict:
@@ -45,15 +47,22 @@ def cases(module: str) -> list[dict]:
         base = _load(os.path.join(BT.DIR, "banco_graphics.json"))["cases"]
     elif module == "flow":
         base = _load(os.path.join(BT.DIR, "flow.json"))["cases"]
+    elif module in EXTRA:
+        base = _load(os.path.join(BT.DIR, f"{module}.json"))["cases"]
     else:
         raise ValueError(f"No hay examen de «{module}».")
     return [dict(c) for c in base] + [dict(c) for c in extra.get(module, [])]
 
 
-def fingerprint() -> str:
-    """Huella de todo el examen (los dos módulos): cambia si cambia cualquier encargo."""
-    raw = json.dumps({m: cases(m) for m in MODULES}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+def fingerprint(modules=FIRST) -> str:
+    """Huella del examen de esos módulos: cambia si cambia cualquiera de sus encargos. La de siempre = Graphics + Flow;
+    los módulos nuevos llevan cada uno la suya (`fingerprint((m,))`), para no cambiar la de lo ya pasado."""
+    raw = json.dumps({m: cases(m) for m in modules}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def module_fingerprint(module: str) -> str:
+    return fingerprint() if module in FIRST else fingerprint((module,))
 
 
 def frozen() -> bool:
@@ -61,12 +70,14 @@ def frozen() -> bool:
         lock = _load(LOCK)
     except (OSError, ValueError):
         return False
-    return lock.get("sha256") == fingerprint()
+    return lock.get("sha256") == fingerprint() and all(
+        (lock.get("modules") or {}).get(m) == fingerprint((m,)) for m in EXTRA)
 
 
 def write_lock() -> dict:
     """Solo al cambiar el examen a propósito (otra versión)."""
-    lock = {"sha256": fingerprint(), "counts": {m: len(cases(m)) for m in MODULES},
+    lock = {"sha256": fingerprint(), "modules": {m: fingerprint((m,)) for m in EXTRA},
+            "counts": {m: len(cases(m)) for m in MODULES},
             "note": "Huella del examen fijo (ai_system/exam.py). No se cambia sin subir la versión de nuevos.json."}
     with open(LOCK, "w", encoding="utf-8", newline="\n") as f:
         json.dump(lock, f, ensure_ascii=False, indent=1)
@@ -180,7 +191,7 @@ def run(cfg_dir: str, provider, module: str = "graphics", only=None, on_case=Non
         out.append(r)
         if on_case:
             on_case(r)
-    return {"exam": fingerprint()[:16], "frozen": frozen(), "module": module, "provider": provider.id,
+    return {"exam": module_fingerprint(module)[:16], "frozen": frozen(), "module": module, "provider": provider.id,
             "model": provider.default_model, "when": time.strftime("%Y-%m-%d %H:%M"), "cases": out,
             "usable": sum(1 for r in out if r["usable"]), "total": len(out),
             "finished": sum(1 for r in out if r.get("state") == "awaiting_validation"),

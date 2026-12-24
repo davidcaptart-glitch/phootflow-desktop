@@ -23,6 +23,7 @@ from actions import flow as AFL  # noqa: E402
 from actions import graphics as AGR  # noqa: E402
 from actions import registry as R  # noqa: E402
 from actions import studio as AST  # noqa: E402
+from actions import vector as AVE  # noqa: E402
 from ai_system import tools as T  # noqa: E402
 
 R.load_builtin()
@@ -36,8 +37,9 @@ def _approve(test, eng, task, tool):
 
 
 def calls() -> set:
-    """Las de trabajar con parámetros: diseñar (Graphics), revelar (Studio), retocar (Edits) y componer (Flow)."""
-    return {a.id for a in AGR.DESIGN + AST.DEVELOP + AED.CALLS + AFL.AI_ACTIONS}
+    """Las de trabajar con parámetros: diseñar (Graphics), revelar (Studio), retocar (Edits), componer (Flow) y dibujar
+    (Vector, D-381)."""
+    return {a.id for a in AGR.DESIGN + AST.DEVELOP + AED.CALLS + AFL.AI_ACTIONS + AVE.AI_ACTIONS}
 
 
 class Batch(unittest.TestCase):
@@ -46,7 +48,8 @@ class Batch(unittest.TestCase):
         lists = set(AEV.AI_TOOLS) | set(AST.AI_TOOLS) | set(AGR.AI_TOOLS) | calls()
         self.assertEqual(marked, lists)                       # cada id existe y no hay otros
         self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 50))
-        self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI and AFL.FLOW_AI)   # con parámetros
+        self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI and AFL.FLOW_AI and AVE.VECTOR_AI)
+        self.assertEqual(len(AVE.AI_ACTIONS), 33)
         self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (49, 28, 24, 47))   # 49: graphics.el.hide
 
     def test_only_reading_and_undoable(self):

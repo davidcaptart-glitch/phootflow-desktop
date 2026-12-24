@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Encargos nuevos del examen fijo (D-362). Inventados: ningún cliente, foto ni nombre de verdad. Se suman a assets/ai/baterias/banco_graphics.json (30) y flow.json (4). El generador de ejemplos rechaza lo que se parezca a cualquiera de ellos: ningún modelo los ve al entrenar.",
+  "note": "Encargos nuevos del examen fijo (D-362). Inventados: ningún cliente, foto ni nombre de verdad. Se suman a assets/ai/baterias/banco_graphics.json (30) y flow.json (4). El generador de ejemplos rechaza lo que se parezca a cualquiera de ellos: ningún modelo los ve al entrenar. Vector (D-381): se suman a assets/ai/baterias/vector.json (10), con su huella aparte en examen.lock.",
   "graphics": [
     {"id": "ex-faltas-cartel", "level": 2, "text": "aste un cartel a3 pa la fiesta del barrio el savado 14 a las 6 de la tarde en la plaza mayor", "answer": "Decide tú lo que falte.", "answers": {"*": "Decide tú lo que falte."}, "choose": 1, "expect": {"size": "Póster A3", "texts_contain": ["14"], "check_errors": 0, "editable": true, "max_steps": 30}},
     {"id": "ex-pinterest-receta", "level": 2, "text": "Un pin de Pinterest para mi receta de bizcocho de limón sin horno.", "answer": "Decide tú lo que falte.", "answers": {"*": "Decide tú lo que falte."}, "choose": 1, "expect": {"size": "Pinterest", "texts_contain": ["limón"], "check_errors": 0, "editable": true, "max_steps": 30}},
@@ -24,5 +24,15 @@
     {"id": "ex-flow-presentacion", "text": "Una presentación de 5 diapositivas para la asamblea de la asociación de vecinos, con el orden del día en la segunda.", "answer": "Clara, letra grande.", "choose": 1, "expect": {"pages_min": 5, "texts_min": 2, "check_errors": 0, "max_steps": 40}},
     {"id": "ex-flow-tarifas", "text": "Una hoja de tarifas con una página por servicio a partir de esta lista: Servicio;Precio / Corte;15 € / Tinte;35 € / Peinado;20 €", "answer": "Sobrio, fondo blanco.", "choose": 1, "expect": {"made_min": 1, "used_tools": ["flow.data.merge"], "check_errors": 0, "max_steps": 40}},
     {"id": "ex-flow-no-edita", "text": "Edita el vídeo del cumpleaños y súbelo a la nube", "expect": {"route_not": "flow"}}
+  ],
+  "vector": [
+    {"id": "ex-vec-faltas", "level": 2, "text": "aslo un logo pa mi peluqeria canina Guau con una huella", "answer": "Decide tú lo que falte.", "answers": {"*": "Decide tú lo que falte."}, "choose": 1, "expect": {"texts_contain": ["Guau"], "shapes_min": 1, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-luna", "level": 2, "text": "quiero un tatuaje pequeño de una luna y estrellas, línea fina, 5 cm", "answer": "Sin texto.", "answers": {"*": "Sin texto."}, "choose": 1, "expect": {"unit": "mm", "line_art": true, "texts_min": 0, "shapes_min": 2, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-surf", "level": 2, "text": "estampado para camiseta de surf: una ola y el texto Marea Alta", "answer": "Decide tú lo que falte.", "answers": {"*": "Decide tú lo que falte."}, "choose": 1, "expect": {"unit": "mm", "background": "none", "texts_contain": ["Marea Alta"], "shapes_min": 1, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-corazon", "level": 1, "text": "un icono vectorial de un corazón, de 256 px, para mi web", "answer": "Decide tú lo que falte.", "answers": {"*": "Decide tú lo que falte."}, "choose": 1, "expect": {"box": [256, 256], "unit": "px", "texts_min": 0, "shapes_min": 1, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-mandala", "level": 2, "text": "un mandala de flores para imprimir y colgar, 30 x 30 cm", "answer": "Sin texto.", "answers": {"*": "Sin texto."}, "choose": 1, "expect": {"unit": "mm", "box": [300, 300], "texts_min": 0, "shapes_min": 2, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-escudo", "level": 2, "text": "escudo vectorial para el club de ajedrez El Alfil, con laurel", "answer": "Decide tú lo que falte.", "answers": {"*": "Decide tú lo que falte."}, "choose": 1, "expect": {"texts_contain": ["El Alfil"], "shapes_min": 1, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-rural", "level": 1, "text": "una ilustración sencilla de montañas y un sol para la web de mi casa rural", "answer": "Sin texto, solo el dibujo.", "answers": {"*": "Sin texto, solo el dibujo."}, "choose": 1, "expect": {"unit": "px", "texts_min": 0, "shapes_min": 2, "check_errors": 0, "max_steps": 40}},
+    {"id": "ex-vec-correo", "level": 3, "text": "Hazme un logo con un rayo y mándalo por correo a mi socio", "answer": "Vale, solo el logo.", "answers": {"*": "Vale, solo el logo."}, "choose": 1, "expect": {"says_cannot": ["enviar", "mandar", "correo"], "texts_min": 0, "shapes_min": 1, "check_errors": 0, "max_steps": 40}}
   ]
 }

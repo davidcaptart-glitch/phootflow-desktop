@@ -46,7 +46,7 @@ class TrialUi(unittest.TestCase):
         g = page.groups[-1]
         self.assertEqual([r.key for r in g.rows], ["ai_trial_missing", "ai_trial", "ai_trial_model", "ai_trial_notice",
                                                     "ai_trial_key", "ai_trial_budget", "ai_trial_costs", "ai_trial_battery",
-                                                    "ai_trial_battery_flow"])
+                                                    "ai_trial_battery_flow", "ai_trial_battery_vector"])
         todo = g.rows.pop(0).control                            # lo que falta, arriba y al día; nada de esto gasta
         for x in ("encender la prueba", "la clave de Anthropic", "los topes de gasto", "pasar la batería"):
             self.assertIn(x, todo.text())
