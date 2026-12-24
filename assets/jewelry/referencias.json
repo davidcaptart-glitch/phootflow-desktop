@@ -1,0 +1,10 @@
+{"format": "phootflow-jewel-refs", "version": 1,
+ "sources": [
+  {"id": "stuller", "name": "Stuller, normas de producción CAD/CAM (sin fecha)", "url": "https://cdn.hackaday.io/files/1657037089437152/CADCAMProductionStandards.pdf",
+   "values": {"band": 1.7, "gap": 0.4, "wall": 0.45, "seat": 0.25, "air": 0.5, "polish_out": 0.2},
+   "notes": {"band": "1,2 mm arriba y 1,7 mm abajo: en un aro de grosor igual manda el de abajo", "polish_out": "Dice «hasta 0,2 mm»: es el máximo"}},
+  {"id": "materialise", "name": "Materialise, guía de diseño en oro", "url": "https://www.materialise.com/en/academy/industrial/design-am/gold",
+   "values": {"band": 1.0, "prong": 0.8, "wall": 0.8, "gap": 0.3, "polish_out": 0.15}, "notes": {"polish_out": "Dice de 0,1 a 0,15 mm: es el máximo"}},
+  {"id": "gia", "name": "GIA, control de calidad de garras", "url": "https://www.gia.edu/articles/bench-tip-avoid-stone-loss-with-quality-assurance-benchmarks",
+   "values": {"seat": 0.5, "cover": 0.33}, "notes": {"seat": "Dice del 40 al 50 %: es el máximo", "cover": "Dice del 33 al 50 %: es el mínimo"}}
+ ]}

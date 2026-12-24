@@ -357,8 +357,14 @@ La del cliente sale por el camino común (Compartir, propuestas y aprobación). 
 **Hecho el 24/12, sin ventana** (paquete `jewelry/`): tallas en cinco sistemas; piedras (brillante, oval, esmeralda, baguette, cabujón) con quilates; metales y peso como
 margen; anillo en receta de FORMS con tres perfiles de aro y garras (4, 6 u 8) o chatón para brillante redondo; avisos contra los límites que dé el taller. Comprobado con el motor real:
 85 anillos entre las tallas 6 y 30 y piedras de 3 a 10 mm, todos válidos y de una pieza; el hueco mide su talla a ±0,01 mm; STL, 3MF y STEP se vuelven a leer igual. Rehacer uno
-tarda de 1 a 12 segundos: para la ventana hay que acelerarlo. **Aparte, hasta que David decida:** la versión fundida y la de imprimir (JY-2) y las referencias de mínimos (JY-3).
-Faltan también el proyecto guardado, el coste, las fichas y la foto lista.
+tarda de 1 a 12 segundos: para la ventana hay que acelerarlo.
+
+**El solitario, de principio a fin** (D-355, también sin ventana): proyecto `.pfjewel`; taller con los huecos vacíos y, si se pide, referencias de una fuente «sin confirmar» (`shop`);
+terminada → fundida → para imprimir (`versions`: pulido, garras rectas y largas, encogimiento del metal una sola vez); peso y coste con el precio que escriba el usuario (`cost`); STL y 3MF
+que se vuelven a leer y medir (`make`); ficha del taller y del cliente en PDF, distintas (`sheet`). 57 anillos más, terminados y fundidos, entre 46 y 70 mm y piedras de 3 a 10 mm: todos
+salen. Con piedras pequeñas el motor a veces no une el engaste a la primera; `make` lo hunde unas décimas más en el aro y lo repite. Las dos versiones juntas tardan 10 segundos de media y 42
+en el peor caso. **En RENDER**, la piedra ya refracta el metal que la sujeta y ese metal la refleja (`look_around`, solo en la imagen acabada; en la vista de trabajo no): +0,1 a 0,4 s por
+imagen de 900 × 1000, y sin piedra tallada la imagen es idéntica. **Falta:** la pieza de prueba fundida (JY-1), otras tallas en el anillo, las ventanas y que pasen por la versión gratuita al exportar.
 
 **Mucho render, desde el primer día:** la fase 1 ya saca su foto con lo que hay. Los tres arreglos de las gemas (§2.3) no dependen de Joyería: si la sesión de RENDER está libre, pueden ir
 **a la vez que la 1a** y adelantar la fase 4.
@@ -386,6 +392,8 @@ Primero, la 2, la 4 y la 5: con ellas se ve si la idea funciona. Falta también 
 ---
 
 ## 9. Decisiones para David
+
+De JY-2 a JY-8, aprobadas por David como se recomendaban (D-355, 24/12). JY-1, sin contestar.
 
 | # | Pregunta | Recomiendo |
 |---|---|---|

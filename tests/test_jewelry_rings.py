@@ -45,13 +45,13 @@ class Receta(unittest.TestCase):
 
 
 class Avisos(unittest.TestCase):
-    LIM = {"band": 1.2, "prong": 0.8, "seat": 0.5, "air": 0.4, "cover": 0.33, "wall": 0.45}
+    LIM = {"gap": 0.4, "band": 1.2, "prong": 0.8, "seat": 0.5, "air": 0.4, "cover": 0.33, "wall": 0.45}
 
     def codes(self, ring, limits=None):
         return {i.code: i.level for i in C.ring(ring, limits)}
 
     def test_without_the_workshop_nothing_is_assumed(self):
-        self.assertEqual(self.codes(SOL), dict.fromkeys(("band", "air", "prong", "seat", "cover"), C.MISSING))
+        self.assertEqual(self.codes(SOL), dict.fromkeys(("band", "air", "prong", "seat", "cover", "gap"), C.MISSING))
         self.assertEqual(self.codes(BEZ), dict.fromkeys(("band", "air", "wall"), C.MISSING))
         self.assertEqual(self.codes({"size": 54}), {"band": C.MISSING})
 

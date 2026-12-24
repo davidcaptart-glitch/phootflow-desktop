@@ -1,0 +1,279 @@
+"""Las dos fichas de una joya en PDF (A4), sin ventana: la del **taller** (medidas, versiones, piedras, avisos) y la del **cliente** (imagen y lo que se lleva).
+
+No son la misma: en la del cliente no van costes ni avisos internos. Los dibujos salen de la malla, a escala exacta; las cotas, de lo elegido. La foto
+(`picture`) la pone quien la tenga: aquí no se pinta con RENDER.
+"""
+from __future__ import annotations
+
+import math
+import os
+import time
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
+
+from forms import doc as D
+from forms_weld_pdf import INK, LINE, SOFT, H, M, W, _Page
+from textos import coma
+
+from . import checks as C
+from . import make as MK
+from . import metals as ME
+from . import rings as R
+from . import shop as SH
+from . import sizes as SZ
+from . import stones as ST
+from . import versions as V
+
+PX = 24                                      # píxeles por mm de la pieza en los dibujos
+VIEWS = {"front": ((1, 0, 0), (0, 0, 1)), "side": ((0, 1, 0), (0, 0, 1)), "top": ((1, 0, 0), (0, 1, 0))}       # (hacia la derecha, hacia arriba)
+STONE = (176, 205, 232)
+
+
+def drawing(meshes: list, view: str, px: float = PX) -> tuple[QImage, QRectF]:
+    """La pieza de frente, de lado o por arriba, en gris sobre transparente: (imagen, lo que abarca en mm). `meshes` = [(puntos, triángulos, color)]."""
+    u, v = (np.array(a, float) for a in VIEWS[view])
+    n = np.cross(u, v)
+    every = np.concatenate([p for p, _t, _c in meshes])
+    x, y, pad = every @ u, every @ v, 0.3
+    box = QRectF(x.min() - pad, y.min() - pad, np.ptp(x) + 2 * pad, np.ptp(y) + 2 * pad)
+    im = QImage(math.ceil(box.width() * px), math.ceil(box.height() * px), QImage.Format.Format_ARGB32_Premultiplied)
+    im.fill(0)
+    todo = []
+    for pos, tri, color in meshes:
+        P = pos[tri]
+        m = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        k = (m @ n) / np.maximum(np.linalg.norm(m, axis=1), 1e-12)
+        see = k > 1e-6                                         # lo que mira hacia aquí
+        P, k = P[see], k[see]
+        rgb = (np.array(color) * (0.45 + 0.55 * k[:, None])).astype(int)
+        at = np.stack([(P @ u - box.x()) * px, (box.y() + box.height() - P @ v) * px], axis=2)
+        todo += list(zip((P @ n).mean(axis=1).tolist(), at.tolist(), rgb.tolist()))
+    p = QPainter(im)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for _z, q, c in sorted(todo, key=lambda t: t[0]):
+        col = QColor(*c)
+        p.setPen(QPen(col, 0.7))
+        p.setBrush(col)
+        p.drawPolygon(QPolygonF([QPointF(*a) for a in q]))
+    p.end()
+    return im, box
+
+
+def _meshes(job: MK.Job) -> list:
+    s = job.finished()
+    out = [(s.pos, s.tri, (205, 208, 214))]
+    if job.ring["stone"]:
+        out.append((*MK.stone_mesh(job.ring), STONE))
+    return out
+
+
+def _dim(g: _Page, a: tuple, b: tuple, text: str, off: float) -> None:
+    """Una cota de `a` a `b` (mm del papel), horizontal o vertical, separada `off`."""
+    p, flat = g.p, abs(a[1] - b[1]) < abs(a[0] - b[0])
+    p.setPen(QPen(QColor(SOFT), 0.18))
+    if flat:
+        y = (max(a[1], b[1]) if off > 0 else min(a[1], b[1])) + off
+        for q in (a, b):
+            p.drawLine(QPointF(q[0], q[1]), QPointF(q[0], y + math.copysign(1, off)))
+            p.drawLine(QPointF(q[0] - 0.7, y + 0.7), QPointF(q[0] + 0.7, y - 0.7))
+        p.drawLine(QPointF(a[0], y), QPointF(b[0], y))
+        g.font(2.9, True)
+        g.text((a[0] + b[0]) / 2 - 20, y + (0.4 if off > 0 else -4.4), 40, 4, text, INK, Qt.AlignmentFlag.AlignCenter)
+        return
+    x = (max(a[0], b[0]) if off > 0 else min(a[0], b[0])) + off
+    for q in (a, b):
+        p.drawLine(QPointF(q[0], q[1]), QPointF(x + math.copysign(1, off), q[1]))
+        p.drawLine(QPointF(x - 0.7, q[1] + 0.7), QPointF(x + 0.7, q[1] - 0.7))
+    p.drawLine(QPointF(x, a[1]), QPointF(x, b[1]))
+    g.font(2.9, True)
+    g.text(x + 1 if off > 0 else x - 31, (a[1] + b[1]) / 2 - 2, 30, 4, text, INK, (Qt.AlignmentFlag.AlignLeft if off > 0 else Qt.AlignmentFlag.AlignRight) | Qt.AlignmentFlag.AlignVCenter)
+
+
+def _views(g: _Page, job: MK.Job) -> None:
+    """De frente y de lado a la misma escala, con lo que hay que medir."""
+    r, v, ms = job.ring, D.values(R.build(job.ring)), _meshes(job)
+    (fi, fb), (si, sb) = drawing(ms, "front"), drawing(ms, "side")
+    k = min(2.6, 78 / fb.height(), 100 / fb.width())
+    g.need(fb.height() * k + 24)
+    y0, x1, x2 = g.y + 8, M + 14, M + 14 + fb.width() * k + 38
+    mm = lambda n: f"{coma(n):.2f}".removesuffix("0")  # noqa: E731
+
+    def at(box, x0):
+        return lambda x, z: (x0 + (x - box.x()) * k, y0 + (box.y() + box.height() - z) * k)
+    for im, b, x in ((fi, fb, x1), (si, sb, x2)):
+        g.p.drawImage(QRectF(x, y0, b.width() * k, b.height() * k), im)
+    f, s = at(fb, x1), at(sb, x2)
+    R0, R1, half = v["radio"], v["radio"] + v["grueso"], v["ancho"] / 2
+    _dim(g, f(-R0, 0), f(R0, 0), f"Ø {mm(2 * R0)}", 2)
+    _dim(g, f(0, -R1), f(0, -R0), f"{mm(v['grueso'])} de grosor", x1 + fb.width() * k - f(0, 0)[0] + 4)
+    _dim(g, s(-half, -R1), s(half, -R1), f"{mm(2 * half)} de ancho", 4)
+    if r["stone"]:
+        top = float(ms[0][0][:, 2].max())
+        _dim(g, s(half, -R1), s(half, top), mm(top + R1), s(sb.x() + sb.width(), 0)[0] - s(half, 0)[0] + 3)
+    g.y = y0 + fb.height() * k + 12
+    g.font(2.9)
+    g.text(M, g.y, W - 2 * M, 4, f"De frente y de lado, {coma(k):.1f} veces su tamaño. Medidas de la joya terminada, en mm.", SOFT)
+    g.y += 6
+
+
+def _start(path: str, title: str, sub: str) -> _Page:
+    g = _Page(path, title)
+    g.w.setCreator("PhootFlow")
+    g.font(6.5, True)
+    g.text(M, g.y, W - 2 * M, 10, title)
+    g.y += 10
+    g.font(3.6)
+    g.text(M, g.y, W - 2 * M, 6, sub, SOFT)
+    g.y += 8
+    return g
+
+
+def _pairs(g: _Page, rows: list) -> None:
+    for a, b in rows:
+        g.font(3.5)
+        wide = W - 2 * M - 52
+        h = max(g.tall(wide, b), 5)
+        g.need(h + 2)
+        g.font(3.5)
+        g.text(M, g.y + 0.6, 50, 5, a, SOFT)
+        g.text(M + 52, g.y + 0.6, wide, h + 1, b, INK, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
+        g.y += h + 1.8
+        g.p.setPen(QPen(QColor(LINE), 0.2))
+        g.p.drawLine(QPointF(M, g.y), QPointF(W - M, g.y))
+
+
+def _para(g: _Page, text: str, color=INK, bold: bool = False) -> None:
+    g.font(3.3, bold)
+    h = g.tall(W - 2 * M, text)
+    g.need(h + 1)
+    g.font(3.3, bold)
+    g.text(M, g.y, W - 2 * M, h + 1, text, color, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
+    g.y += h + 1.4
+
+
+def _sizes(mm: float) -> str:
+    t = SZ.table(mm)
+    return f"{t['mm']} mm de perímetro · España {t['es']} · EE. UU. {t['us']} · Reino Unido {t['uk']} · Ø {t['d']} mm"
+
+
+def _picture(g: _Page, picture: QImage | None, tall: float) -> None:
+    if picture is None or picture.isNull():
+        return
+    s = picture.size().scaled(int((W - 2 * M) * 10), int(tall * 10), Qt.AspectRatioMode.KeepAspectRatio)
+    w, h = s.width() / 10, s.height() / 10
+    g.need(h + 3)
+    g.p.drawImage(QRectF((W - w) / 2, g.y, w, h), picture)
+    g.y += h + 3
+
+
+def _save(path: str, fill) -> str:
+    """Escribe aparte y lo pone de golpe en un nombre libre: nunca pisa ni deja uno a medias."""
+    path = MK.free(path)
+    tmp = path + ".part"
+    g = None
+    try:
+        g = fill(tmp)
+        g.end()
+        os.replace(tmp, path)
+    finally:
+        if g is not None and g.p.isActive():
+            g.p.end()
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return path
+
+
+def workshop(path: str, job: MK.Job, picture: QImage | None = None) -> str:
+    """La ficha del taller. Sale aunque falten datos: dice cuáles."""
+    d, r, shop = job.doc, job.ring, job.shop
+    m, issues, lost = ME.get(r["metal"]), job.issues(), V.missing(r, shop)
+    cost = None if lost or any(i.level == C.STOP for i in issues) else job.cost()
+
+    def fill(tmp):
+        g = _start(tmp, d["name"], " · ".join(t for t in ("Ficha del taller", d["client"], shop["name"], time.strftime("%d/%m/%Y")) if t))
+        _picture(g, picture, 60)
+        _views(g, job)
+        g.head("Qué se hace")
+        w = ME.weight(job.finished().volume, r["metal"], SH.get(shop, "density", r["metal"]))
+        rows = [("Talla", _sizes(r["size"])), ("Aro", f"{R.BANDS[r['band']['type']]}, {coma(r['band']['width']):g} × {coma(r['band']['thick']):g} mm"),
+                ("Metal", f"{m['name']} · ley {m['fineness']}"), ("Baño", d["plating"] or "Ninguno apuntado"), ("Peso terminada", w.text() + " · calculado")]
+        if cost:
+            rows += [("Peso fundida", cost.cast.text() + ", sin bebedero")]
+            if cost.melt:
+                rows += [("Metal que hay que fundir", ME.Weight(*cost.melt, "").text() + ", con bebedero")]
+        _pairs(g, rows)
+        if r["stone"]:
+            s, st = r["stone"], r["setting"]
+            how = (f"{st['count']} garras de {coma(st['prong']):g} mm, a {coma(st['tilt']):g}°, asiento al {100 * st['cut']:.0f} % de la garra" if st["type"] == "prongs"
+                   else f"Chatón de {coma(st['wall']):g} mm de pared")
+            g.head("Piedras")
+            _pairs(g, [("1 piedra", MK.stone_text(r)), ("Alto y fondo", "corona {:.2f} mm · culata {:.2f} mm · tabla {:.2f} mm".format(*(coma(s[k] * s["w"]) for k in ("crown", "pavilion", "table")))),
+                       ("Engaste", how)])
+        g.head("De la pieza terminada al modelo de cera")
+        if lost:
+            _para(g, "No se puede preparar el modelo para imprimir. Falta de tu taller:", bold=True)
+            for t in lost:
+                _para(g, "·  " + t)
+        else:
+            for t in V.applied(r, shop):
+                _para(g, "·  " + t)
+        g.head("Avisos")
+        for i in issues:
+            tag = {C.STOP: "ASÍ NO SALE", C.ASK: "PREGUNTAR", C.MISSING: "SIN COMPROBAR"}[i.level]
+            _para(g, f"{tag} · {i.where}: {i.text.removeprefix('Sin comprobar: ')}" + (f" ({i.source})" if i.source else "") + (f". {i.why}." if i.why and i.level != C.MISSING else "."))
+        if not issues:
+            _para(g, "Ninguno con los límites de este taller.")
+        loose = [SH.DATA[k][0].split(" (")[0].lower() for k in SH.unconfirmed(shop) if k in SH.DATA]
+        if loose:
+            _para(g, "Datos copiados de una fuente que el taller aún no ha confirmado: " + "; ".join(loose) + ".", SOFT)
+        if d["log"]:
+            g.head("Archivos entregados")
+            for x in d["log"][-6:]:
+                _para(g, f"·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(x['date']))} · {x['file']} · huella {x['sha256'][:16]}")
+        if d["notes"]:
+            g.head("Notas")
+            _para(g, d["notes"])
+        g.y += 3
+        _para(g, "Pesos y quilates calculados, no certificados. PhootFlow no comprueba si la pieza aguanta la fundición: lo decide quien la funde.", SOFT)
+        return g
+    return _save(path, fill)
+
+
+def client(path: str, job: MK.Job, picture: QImage | None = None, price: str = "") -> str:
+    """La ficha del cliente: lo que se lleva, en llano. `price` lo escribe el usuario; sin él, no se habla de precio."""
+    d, r = job.doc, job.ring
+    if any(i.level == C.STOP for i in C.ring(r)):
+        raise MK.MakeError("Esta joya no se puede fabricar así: revisa los avisos antes de enseñársela al cliente")
+    m = ME.get(r["metal"])
+
+    def fill(tmp):
+        g = _start(tmp, d["name"], " · ".join(t for t in (d["client"], time.strftime("%d/%m/%Y")) if t))
+        if picture is None or picture.isNull():
+            im, _b = drawing(_meshes(job), "front")
+            _picture(g, im, 90)
+        else:
+            _picture(g, picture, 130)
+        w = ME.weight(job.finished().volume, r["metal"], SH.get(job.shop, "density", r["metal"]))
+        rows = [("Metal", m["name"] + (f", con baño de {d['plating'].lower()}" if d["plating"] else ""))]
+        if r["stone"]:
+            ct = ST.carats(r["stone"])
+            rows.append(("Piedra", f"{ST.gem(r['stone']['gem'])['name']}, {ST.CUTS[r['stone']['cut']]['name'].lower()} de {coma(r['stone']['w']):g} mm"
+                         + (f", unos {coma(sum(ct) / 2):.2f} quilates" if ct else "")))
+            rows.append(("Engaste", R.SETTINGS[r["setting"]["type"]]))
+        t = SZ.table(r["size"])
+        rows += [("Talla", f"{t['es']} española · {t['mm']} mm de perímetro"), ("Aro", f"{coma(r['band']['width']):g} mm de ancho")]
+        if w.known:
+            rows.append(("Peso aproximado", w.text()))
+        if price:
+            rows.append(("Precio", price))
+        g.y += 4
+        _pairs(g, rows)
+        g.y += 4
+        _para(g, "Imagen de diseño: la pieza real puede variar un poco en peso, brillo y color. Los quilates y el peso son calculados, no certificados.", SOFT)
+        return g
+    return _save(path, fill)
+
+
+__all__ = ["client", "drawing", "workshop", "H"]
