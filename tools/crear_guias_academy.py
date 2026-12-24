@@ -447,9 +447,9 @@ falta para no perder nada: el proyecto se guarda solo mientras trabajas.
          summary="Comprueba el estampado en cada talla, llévalo a otras prendas y prepara la hoja de la colección.",
          result="Varias prendas con el mismo arte, sus combinaciones de color y una hoja para enseñarlas.",
          body_md="""## 1. Mira el arte en cada talla
-En el grupo **Tallas** eliges la talla y ves sus medidas. El estampado conserva su tamaño en milímetros y su altura
-desde el bajo: al subir de talla la prenda crece por arriba y el dibujo queda **más lejos del cuello**. Revisa la talla
-más pequeña y la más grande antes de mandarlo.
+En el grupo **Tallas** eliges la talla y ves sus medidas. El estampado conserva su tamaño en milímetros y su
+**distancia al cuello**, como se mide en el taller (en las mangas, la distancia al hombro). En una talla pequeña puede
+quedar más cerca del bajo: revisa la talla más pequeña y la más grande antes de mandarlo.
 
 ## 2. Cómo cae
 En las opciones del 3D, **Colgada de una percha** y las demás posturas cambian cómo se ve la prenda, y **Arrugas** las
@@ -488,7 +488,8 @@ Elige el diseño y pulsa **Probar en 3D**. En **¿Dónde lo probamos?** hay cuat
 Mueve el ratón hasta el sitio y haz clic para dejarlo. Si ahí no cabe, sigue en tu mano: llévalo a otro sitio.
 
 ## 3. Ajústalo
-Arrástralo para moverlo y escribe el **Ancho** en milímetros. Debajo ves la medida real sobre la piel.
+Arrástralo para moverlo y escribe el **Ancho** en milímetros. El ancho es el de lo dibujado, no el del papel o la
+mesa de VECTOR donde está: el papel en blanco alrededor no cuenta. Debajo ves la medida real sobre la piel.
 **Ver la deformación en colores** señala dónde se estira. En **Mover el cuerpo** eliges una postura rápida o agarras un punto y
 arrastras: el tatuaje no se mueve de su sitio. **Volver a la postura normal** lo deja como estaba.
 

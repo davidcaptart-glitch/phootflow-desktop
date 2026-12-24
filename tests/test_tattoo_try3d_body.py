@@ -118,7 +118,7 @@ class OnBody(B.Window):
         self.assertTrue(pose)
         self.assertTrue(self.c.joints)
         self.assertFalse(self.t.bend_mm.isHidden())
-        self.assertEqual(self.t.mm["rest"].text(), "30 × 20 mm")
+        self.assertEqual(self.t.mm["rest"].text(), "30 × 15 mm")                           # lo dibujado mide 40 × 20 (D-353)
         self.assertRegex(self.t.mm["bent"].text(), r"\d+ × \d+ mm")
         self.t.b_on.click()
         self.assertEqual(self.c.joints, [])
@@ -182,7 +182,7 @@ class OnBody(B.Window):
         self.assertAlmostEqual(m["body"]["firm"], 0.2)                                       # más caído = menos firme
         self.assertEqual(json.dumps(self.p, sort_keys=True), a)                              # ni el sitio ni los milímetros cambian
         la = self.c.current()
-        self.assertEqual([round(x) for x in la["size_mm"]], [30, 20])
+        self.assertEqual([round(x) for x in la["size_mm"]], [30, 15])
         self.assertTrue(t.last["report"]["can"])
         self.assertEqual(t.setup.say.text(), "")
         n = 0

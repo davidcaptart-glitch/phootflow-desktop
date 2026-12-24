@@ -31,6 +31,8 @@ NOTICE, STRONG = 0.08, 0.20                  # desde cuánto se avisa. Punto de 
 MISSING = 1.0                                # mm² de tinta sin piel debajo que se pasan por alto
 MAX_PX = 12000
 COPY_PX = 2048                               # lado largo de la copia del dibujo
+INK_PX = 2048                                # lado largo al medir dónde hay tinta (`ink_box`)
+_INK: dict = {}
 ADULTS = "TATTOO solo trabaja con personas adultas: hay que confirmarlo antes de añadir el modelo."
 ROWS, COLS = ("arriba", "en el centro", "abajo"), ("a la izquierda", "", "a la derecha")
 
@@ -84,6 +86,14 @@ def _clean(p) -> dict | None:
            "name": str(p.get("name") or "Tatuaje")[:120], "rot": round(TM._num(p.get("rot"), 0.0, -1e6, 1e6) % 360, 3),
            "opacity": TM._num(p.get("opacity"), 1.0, 0.0, 1.0), "visible": p.get("visible") is not False,
            "locked": bool(p.get("locked")), "board": int(TM._num(p.get("board"), 0, 0, 999)), "sig": str(p.get("sig") or "")}
+    c = p.get("crop")
+    try:
+        c = [float(x) for x in c] if c is not None else None
+        c = c if c and len(c) == 4 and 0 <= c[0] < c[2] <= 1 and 0 <= c[1] < c[3] <= 1 else None
+    except (TypeError, ValueError):
+        c = None
+    if "crop" in p:                                    # sin la clave = una colocación de antes de D-353: mide la mesa entera
+        out["crop"] = c
     s = p.get("seen")
     out["seen"] = [float(s[0]), int(s[1])] if isinstance(s, (list, tuple)) and len(s) == 2 and all(TM._num(x) is not None for x in s) else None
     return out
@@ -106,13 +116,13 @@ def place(doc: dict, m: dict, did: str, anchor: dict, w_mm: float | None = None,
     if d is None:
         raise KeyError(did)
     path = doc["assets"][d["asset"]]["path"]
-    nat = natural_mm(path, board)
+    box, nat = drawn_mm(path, board)                   # lo dibujado, no la mesa (D-353)
     w = float(w_mm) if w_mm else (d["size_mm"] or nat)[0]
     size = [w, w * nat[1] / nat[0]]
     if not (0 < min(size) and max(size) <= MAX_SIDE):
         raise SurfaceError("El tamaño del tatuaje tiene que estar entre 0 y 2000 mm.")
     p = _clean({"asset": d["asset"], "design": did, "name": d["name"], "anchor": anchor, "size_mm": size, "rot": rot, "board": board,
-                "sig": signature(path, board), "seen": list(FA._stat(path))})
+                "sig": signature(path, board), "seen": list(FA._stat(path)), "crop": box})
     if p is None:
         raise SurfaceError("Ese sitio no es válido.")
     m["placements"].append(p)
@@ -174,6 +184,40 @@ def natural_mm(path: str, board: int = 0, live: dict | None = None) -> tuple[flo
         raise SurfaceError("Ese diseño no se puede poner en un modelo: usa un dibujo de VECTOR, un SVG o una imagen.") from e
 
 
+def ink_box(path: str, board: int = 0, live: dict | None = None) -> list[float] | None:
+    """La parte de la mesa (o del SVG, o de la imagen) que tiene tinta, en fracciones [x0, y0, x1, y1] de arriba a la izquierda;
+    None si no hay nada dibujado. Se mide pintándolo a `INK_PX` de lado largo (±½ píxel: 0,015 mm en una mesa de 60 mm)."""
+    key = None if live is not None else (os.path.normcase(os.path.abspath(path)), board, signature(path, board))
+    if key is not None and key in _INK:
+        return _INK[key]
+    nat = natural_mm(path, board, live)
+    k = INK_PX / max(nat)
+    a = _picture(path, max(1, round(nat[0] * k)), max(1, round(nat[1] * k)), board, live)
+    ys, xs = np.nonzero(a[..., 3] > 127)                     # el borde de la tinta: donde cubre más de medio píxel
+    if not len(xs):
+        ys, xs = np.nonzero(a[..., 3] > 8)                   # solo trazos más finos que un píxel
+    if not len(xs):
+        box = None
+    else:
+        hgt, wid = a.shape[:2]
+        box = [xs.min() / wid, ys.min() / hgt, (xs.max() + 1) / wid, (ys.max() + 1) / hgt]
+        box = None if box == [0.0, 0.0, 1.0, 1.0] else [round(v, 6) for v in box]
+    if key is not None:
+        if len(_INK) > 64:
+            _INK.clear()
+        _INK[key] = box
+    return box
+
+
+def drawn_mm(path: str, board: int = 0, live: dict | None = None) -> tuple[list[float] | None, tuple[float, float]]:
+    """(`ink_box`, lo que mide lo dibujado en mm). Sin nada dibujado, la mesa entera."""
+    nat = natural_mm(path, board, live)
+    box = ink_box(path, board, live)
+    if box is None:
+        return None, nat
+    return box, (nat[0] * (box[2] - box[0]), nat[1] * (box[3] - box[1]))
+
+
 def _svg(path: str):
     from ai_core.vectorize.sanitize import sanitize
     with open(path, "rb") as f:
@@ -212,7 +256,10 @@ def update(doc: dict, p: dict) -> dict:
     sig = signature(path, p["board"])
     if not sig:
         raise SurfaceError("El diseño original no se puede leer.")
-    nat = natural_mm(path, p["board"])
+    if "crop" in p:                                    # mide lo dibujado (D-353); las de antes, la mesa
+        p["crop"], nat = drawn_mm(path, p["board"])
+    else:
+        nat = natural_mm(path, p["board"])
     p["size_mm"] = TM._size([p["size_mm"][0], p["size_mm"][0] * nat[1] / nat[0]])
     p["sig"], p["seen"] = sig, list(FA._stat(path))
     return p
@@ -223,11 +270,11 @@ def keep_copy(doc: dict, p: dict, folder: str) -> str:
     cambia, se sigue viendo este. '' si no se pudo."""
     if not p["sig"]:
         return ""
-    name = f"{p['sig'][:16]}-{p['board']}.png"
+    name = f"{p['sig'][:16]}-{p['board']}{'-t' if p.get('crop') else ''}.png"
     out = os.path.join(folder, name)
     if not os.path.isfile(out):
         from PIL import Image
-        a = art(doc["assets"][p["asset"]]["path"], p["size_mm"], COPY_PX / max(p["size_mm"]), p["board"])
+        a = art(doc["assets"][p["asset"]]["path"], p["size_mm"], COPY_PX / max(p["size_mm"]), p["board"], crop=p.get("crop"))
         os.makedirs(folder, exist_ok=True)
         Image.fromarray(a).save(out + ".part", "PNG", compress_level=4)
         os.replace(out + ".part", out)
@@ -262,22 +309,51 @@ def picture(doc: dict, p: dict, ppmm: float, folder: str, live: dict | None = No
     """(el dibujo que toca, si es la copia reducida). `live`: el documento de VECTOR abierto."""
     path = (doc["assets"].get(p["asset"]) or {}).get("path", "")
     if live is not None and not p["locked"]:
-        return art(path, p["size_mm"], ppmm, p["board"], live), False
+        return art(path, p["size_mm"], ppmm, p["board"], live, p.get("crop")), False
     kept = os.path.join(folder, p["copy"]) if p.get("copy") else ""
     st = state(doc, p)
     if kept and os.path.isfile(kept) and (st == "missing" or st == "changed" and p["locked"]):
         return art(kept, p["size_mm"], ppmm), True
     if st == "missing":
         raise SurfaceError(f"No se encuentra «{p['name']}».")
-    return art(path, p["size_mm"], ppmm, p["board"]), False
+    return art(path, p["size_mm"], ppmm, p["board"], crop=p.get("crop")), False
 
 
-def art(path: str, size_mm, ppmm: float, board: int = 0, live: dict | None = None) -> np.ndarray:
+def art(path: str, size_mm, ppmm: float, board: int = 0, live: dict | None = None, crop=None) -> np.ndarray:
     """El dibujo a ese tamaño y resolución (px por mm): RGBA uint8 sin premultiplicar. En una imagen sin transparencia, el blanco es
-    papel y no se tatúa. `live`: el documento de VECTOR abierto, en vez del guardado."""
+    papel y no se tatúa. `live`: el documento de VECTOR abierto, en vez del guardado. `crop`: la parte del original que se tatúa
+    (`ink_box`): `size_mm` es lo que mide esa parte."""
     w, h = (max(1, round(v * ppmm)) for v in size_mm)
     if max(w, h) > MAX_PX:
         raise SurfaceError("El tatuaje es demasiado grande para esa resolución.")
+    if crop and path.lower().endswith(".pfvector"):              # de VECTOR se pinta solo el trozo con tinta
+        import graphics_vector_link as GL
+        doc = live or GL._load(path)
+        ab = GL._board(doc, board)
+        x0, y0, x1, y1 = crop
+        part = {**ab, "x": ab["x"] + x0 * ab["w"], "y": ab["y"] + y0 * ab["h"], "w": (x1 - x0) * ab["w"], "h": (y1 - y0) * ab["h"]}
+        a = _picture(path, w, h, 0, {**doc, "artboards": [part]})
+    elif crop:
+        x0, y0, x1, y1 = crop
+        fw, fh = max(1, round(w / (x1 - x0))), max(1, round(h / (y1 - y0)))
+        if max(fw, fh) > 2 * MAX_PX:
+            raise SurfaceError("El tatuaje es demasiado grande para esa resolución.")
+        a = _picture(path, fw, fh, board, live)
+        ah, aw = a.shape[:2]
+        a = a[min(ah - 1, int(y0 * ah)):max(int(y0 * ah) + 1, round(y1 * ah)), min(aw - 1, int(x0 * aw)):max(int(x0 * aw) + 1, round(x1 * aw))]
+    else:
+        a = _picture(path, w, h, board, live)
+    if a.shape[:2] != (h, w):
+        f = a.astype(np.float32)
+        f[..., :3] *= f[..., 3:] / 255
+        f = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA if w < a.shape[1] else cv2.INTER_CUBIC)
+        k = np.clip(f[..., 3:], 0, 255)
+        a = np.dstack([np.clip(f[..., :3] * 255 / np.maximum(k, 1), 0, 255), k]).round().astype(np.uint8)
+    return a
+
+
+def _picture(path: str, w: int, h: int, board: int = 0, live: dict | None = None) -> np.ndarray:
+    """El original entero, pintado a (w, h) si es de VECTOR o SVG; una imagen, a su tamaño (ya sin el papel)."""
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pfvector":
         import graphics_vector_link as GL
@@ -301,12 +377,6 @@ def art(path: str, size_mm, ppmm: float, board: int = 0, live: dict | None = Non
             raise SurfaceError("El diseño original no se puede leer.") from e
         if not clear:
             a = _no_paper(a)
-    if a.shape[:2] != (h, w):
-        f = a.astype(np.float32)
-        f[..., :3] *= f[..., 3:] / 255
-        f = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA if w < a.shape[1] else cv2.INTER_CUBIC)
-        k = np.clip(f[..., 3:], 0, 255)
-        a = np.dstack([np.clip(f[..., :3] * 255 / np.maximum(k, 1), 0, 255), k]).round().astype(np.uint8)
     return a
 
 

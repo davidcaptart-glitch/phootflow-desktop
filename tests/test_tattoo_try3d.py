@@ -236,15 +236,18 @@ class Window(Stage):
         self.assertTrue(all(q.isEnabled() for q in self.v._undo_keys))
         disk, undo, a, art = Path(self.path).read_bytes(), self.v.hist.can_undo(), self.p["anchor"], self.t.last["scene"]
         gen = self.t.gen
-        vec.stroke(w=vec.doc["artboards"][0]["w"] * 2)                                        # el doble de ancho: el alto pasa a la mitad
+        was = self.p["size_mm"][1]
+        vec.stroke(w=vec.doc["artboards"][0]["w"] * 2)                                        # otro trazo: lo dibujado cambia de proporciones
         APP.processEvents()
         self.assertGreater(self.t.gen, gen)
         self.ready()
         self.assertIsNot(self.t.last["scene"], art)
         self.assertEqual(Path(self.path).read_bytes(), disk)                                  # no hace falta guardar
         w, h = self.t.last["layers"][0]["size_mm"]
+        _box, ink = P.drawn_mm(self.path, 0, vec.doc)                                         # lo dibujado, no la mesa (D-353)
         self.assertAlmostEqual(w, 30)
-        self.assertAlmostEqual(h, self.p["size_mm"][1] / 2, delta=0.1)
+        self.assertAlmostEqual(h, 30 * ink[1] / ink[0], delta=0.1)                            # el alto sigue al ancho
+        self.assertGreater(abs(h - was), 1)
         self.t.set_mode("3d")                                                                # se devuelve: se guarda y se sigue desde el archivo
         self.ready()
         self.assertIsNone(self.t.vector)

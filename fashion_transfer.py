@@ -81,6 +81,33 @@ def relocate(L: dict, src: list, dst: list, scale: str = "keep") -> tuple[dict |
     return n, ""
 
 
+def follow_size(g: dict, old: list, new: list) -> int:
+    """Al cambiar de talla (D-353): cada capa conserva su distancia **al cuello** en delantero y espalda (como se mide
+    en taller) y a la copa en las mangas, y su distancia en mm al centro de la pieza; el resto, su sitio relativo en la
+    pieza. El tamaño de la impresión no cambia y los ribetes siguen su borde. Devuelve cuántas se han movido."""
+    moved = 0
+    for L in DZ.layers(g):
+        if L.get("type") == "trim" or "piece" not in L:
+            continue
+        ps, pd = DZ._piece(old, L["piece"]), DZ._piece(new, L["piece"])
+        if ps is None or pd is None:
+            continue
+        (slo, shi), (dlo, dhi) = _box(ps), _box(pd)
+        x = float(dlo[0] + dhi[0]) / 2 + float(L["x"]) - float(slo[0] + shi[0]) / 2
+        if L["piece"] in ("front", "back"):
+            y = DZ._neck_y(pd) - (DZ._neck_y(ps) - float(L["y"]))
+        elif ps.get("draft") == "sleeve":
+            y = float(dhi[1]) - (float(shi[1]) - float(L["y"]))
+        else:
+            y = float(dlo[1]) + (float(L["y"]) - float(slo[1])) / max(float(shi[1] - slo[1]), 1e-6) * float(dhi[1] - dlo[1])
+        x = float(np.clip(x, dlo[0], dhi[0]))                    # el centro, siempre dentro de la pieza
+        y = float(np.clip(y, dlo[1], dhi[1]))
+        if abs(x - float(L["x"])) > 1e-9 or abs(y - float(L["y"])) > 1e-9:
+            L["x"], L["y"] = x, y
+            moved += 1
+    return moved
+
+
 def plan(g_src: dict, src: list, g_dst: dict, dst: list, lids=None, scale: str = "keep") -> list[dict]:
     """[{layer: id de origen, name, new: capa colocada o None, why, replaces: id de la copia anterior o None}]."""
     if scale not in SCALES:

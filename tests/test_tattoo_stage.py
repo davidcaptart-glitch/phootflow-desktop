@@ -174,15 +174,17 @@ class Stage(unittest.TestCase):
         drawing(self.path, "#FF0000", 60, 60)
         os.utime(self.path, (time.time() + 5,) * 2)
         got = P.follow(self.doc, self.map, self.kept)
-        self.assertEqual(got, [{"id": p["id"], "what": "updated", "size_mm": p["size_mm"]}, {"id": q["id"], "what": "locked"}])
-        np.testing.assert_allclose(p["size_mm"], [60, 60], atol=0.05)                        # el ancho se queda; el alto lo sigue
+        # la mesa pasa a 60 × 60 pero lo dibujado sigue midiendo 40 × 20 (D-353): el tamaño no cambia
+        self.assertEqual(got, [{"id": p["id"], "what": "updated"}, {"id": q["id"], "what": "locked"}])
+        np.testing.assert_allclose(p["size_mm"], [40, 20], atol=0.15)
         self.assertEqual((p["anchor"], p["rot"]), (at, 20))
-        self.assertEqual((q["sig"], q["size_mm"][1]), (was, 40))
+        self.assertEqual(q["sig"], was)
+        self.assertAlmostEqual(q["size_mm"][1], 20, delta=0.15)
         red = P.picture(self.doc, p, 2, self.kept)[0]
         old, reduced = P.picture(self.doc, q, 2, self.kept)
         self.assertTrue(reduced)
-        self.assertGreater(red[40, 60, 0], 200)
-        self.assertLess(old[40, 60, 0], 40)
+        self.assertGreater(red[red.shape[0] // 2, red.shape[1] // 2, 0], 200)                # el centro de lo dibujado
+        self.assertLess(old[old.shape[0] // 2, old.shape[1] // 2, 0], 40)
         self.assertEqual(P.sheet_state(p, n), "old")
         self.assertEqual(open_bytes(sheet), before)
         self.assertEqual(P.follow(self.doc, self.map, self.kept), [{"id": q["id"], "what": "locked"}])

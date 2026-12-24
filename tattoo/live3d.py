@@ -122,7 +122,11 @@ class Engine(QObject):
         live = self._once(("live", ink), lambda: VL.load(photo)) if photo else None
         size = p["size_mm"]
         if live is not None:                                                                 # si cambian las proporciones, el alto sigue al ancho
-            nat = PL.natural_mm(path, p["board"], live)
+            if "crop" in p:                                                                  # lo dibujado, no la mesa (D-353)
+                box, nat = self._once(("ink", ink, p["board"]), lambda: PL.drawn_mm(path, p["board"], live))
+                p = {**p, "crop": box}
+            else:
+                nat = PL.natural_mm(path, p["board"], live)
             size = [size[0], size[0] * nat[1] / nat[0]]
             p = {**p, "size_mm": size}
         spot = json.dumps([p["anchor"], size, p["rot"], p.get("band")], sort_keys=True)

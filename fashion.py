@@ -1461,9 +1461,10 @@ class FashionView(QWidget):
         g = self.cur()
         if self._building_ui or not g or not size or size == g["size"]:
             return
-        FD.set_size(g, self.defn(g), size)
+        FD.set_size(g, self.defn(g), size)              # el arte conserva su distancia al cuello (D-353)
         self.commit(f"Talla {size}", what="mesh")
         self._fill_garments()
+        self._fill_layer_props()
 
     def _color(self, color: str) -> None:
         g = self.cur()

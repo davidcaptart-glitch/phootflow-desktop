@@ -216,9 +216,9 @@ class Placements(unittest.TestCase):
 
     def test_tamano_natural_capas_y_guardar(self):
         p = P.place(self.doc, self.map, self.did, self.at)
-        np.testing.assert_allclose(p["size_mm"], [60, 40], atol=0.05)
+        np.testing.assert_allclose(p["size_mm"], [40, 20], atol=0.15)                       # lo dibujado, no la mesa de 60 × 40 (D-353)
         q = P.place(self.doc, self.map, self.did, self.at, w_mm=30, rot=-90)
-        np.testing.assert_allclose(q["size_mm"], [30, 20], atol=0.05)
+        np.testing.assert_allclose(q["size_mm"], [30, 15], atol=0.15)
         self.assertEqual(q["rot"], 270)
         P.reorder(self.map, q["id"], 0)
         self.assertEqual([x["id"] for x in self.map["placements"]], [q["id"], p["id"]])
@@ -226,7 +226,7 @@ class Placements(unittest.TestCase):
         self.assertEqual(back["bodymaps"], self.doc["bodymaps"])
         self.assertAlmostEqual(P.report(P.lay(self.surface, back["bodymaps"][0]["placements"][0]))["real_mm"][0], 30, delta=0.4)
         P.change(self.map, p["id"], w_mm=45, rot=10)
-        np.testing.assert_allclose(P.get(self.map, p["id"])["size_mm"], [45, 30], atol=0.05)
+        np.testing.assert_allclose(P.get(self.map, p["id"])["size_mm"], [45, 22.5], atol=0.15)
         P.change(self.map, p["id"], locked=True)
         with self.assertRaises(SurfaceError):
             P.change(self.map, p["id"], rot=5)
@@ -253,7 +253,7 @@ class Placements(unittest.TestCase):
         self.assertEqual(P.state(self.doc, p), "changed")
         P.update(self.doc, p)
         self.assertEqual(P.state(self.doc, p), "ok")
-        np.testing.assert_allclose(p["size_mm"], [60, 60], atol=0.05)
+        np.testing.assert_allclose(p["size_mm"], [40, 20], atol=0.15)                       # la mesa crece, lo dibujado no
         os.remove(self.path)
         self.assertEqual(P.state(self.doc, p), "missing")
         with self.assertRaises(SurfaceError):
@@ -266,6 +266,29 @@ class Placements(unittest.TestCase):
         self.assertAlmostEqual(ink.any(axis=0).sum() / 10, 40, delta=0.2)
         self.assertAlmostEqual(ink.any(axis=1).sum() / 10, 20, delta=0.2)
 
+    def test_mide_y_recorta_lo_dibujado(self):
+        """D-353: «70 mm» es lo que mide la tinta. El dibujo ocupa todo el tatuaje, en la hoja y en el 3D; las de antes, igual."""
+        box, mm = P.drawn_mm(self.path)
+        np.testing.assert_allclose(mm, [40, 20], atol=0.15)
+        np.testing.assert_allclose(box, [10 / 60, 10 / 40, 50 / 60, 30 / 40], atol=0.002)
+        p = P.place(self.doc, self.map, self.did, self.at, w_mm=70)
+        np.testing.assert_allclose(p["size_mm"], [70, 35], atol=0.3)
+        a = P.picture(self.doc, p, 4, self.dir)[0]
+        self.assertEqual(a.shape[:2], (round(p["size_mm"][1] * 4), 280))
+        ink = a[..., 3] > 127
+        self.assertGreater(ink.any(axis=0).mean(), 0.98)                                    # de borde a borde, sin papel alrededor
+        self.assertGreater(ink.any(axis=1).mean(), 0.97)
+        old = {k: v for k, v in p.items() if k != "crop"}                                    # una colocación de antes: la mesa entera
+        old = P._clean(old)
+        self.assertNotIn("crop", old)
+        b = P.picture(self.doc, {**old, "size_mm": [60, 40]}, 4, self.dir)[0]
+        self.assertAlmostEqual((b[..., 3] > 127).any(axis=0).sum() / 4, 40, delta=0.5)
+        back = TM.normalize(json.loads(json.dumps(self.doc)))
+        self.assertEqual(back["bodymaps"][0]["placements"][0]["crop"], p["crop"])
+        empty = os.path.join(self.dir, "vacio.pfvector")
+        VM.save(VM.new_document(30 * TM.MM_PX, 20 * TM.MM_PX, "v"), empty)
+        self.assertEqual(P.drawn_mm(empty)[0], None)                                         # sin nada dibujado: la mesa
+
     def test_en_una_imagen_el_papel_no_se_tatua(self):
         from PIL import Image
         path = os.path.join(self.dir, "a.png")
@@ -273,6 +296,7 @@ class Placements(unittest.TestCase):
         im[40:60, 50:150] = 0
         Image.fromarray(im).save(path, dpi=(254, 254))
         np.testing.assert_allclose(P.natural_mm(path), [20, 10], atol=0.01)
+        np.testing.assert_allclose(P.drawn_mm(path)[1], [10, 2], atol=0.15)                 # la tinta, sin el papel
         a = P.art(path, [20, 10], 10)
         self.assertEqual(int(a[5, 5, 3]), 0)
         self.assertEqual(int(a[50, 100, 3]), 255)
@@ -292,7 +316,7 @@ class Placements(unittest.TestCase):
         from PIL import Image
         with Image.open(out) as im:
             mm = im.width / im.info["dpi"][0] * 25.4
-        self.assertAlmostEqual(mm, 60 + 24, delta=0.3)
+        self.assertAlmostEqual(mm, 56 + 24, delta=0.3)                                      # 40 mm dibujados: la hoja, al ancho de la regla de 50
 
     def test_la_hoja_en_espejo(self):
         a = P.art(self.path, [60, 40], 5)

@@ -90,6 +90,41 @@ class Transfer(unittest.TestCase):
 
 
 class Ventana(unittest.TestCase):
+    def test_changing_size_keeps_the_distance_to_the_neck(self):
+        """D-353: el estampado del pecho queda a la misma distancia del cuello en cada talla, la manga a la misma de la
+        copa; el tamaño no cambia, el ribete sigue su borde y volver a la talla de antes lo deja donde estaba."""
+        d = CAT["tee-classic"]
+        g = FD.new_garment(d, size="M")
+        pcs = FD.garment_pieces(g, d)
+        chest = DZ.new_layer("shape", "front")
+        DZ.place(chest, "chest", pcs)
+        sleeve = DZ.new_layer("shape", "sleeve_l")
+        DZ.place(sleeve, "sleeve_l", pcs)
+        trim = DZ.new_layer("trim", "front")
+        for L in (chest, sleeve, trim):
+            DZ.layers(g).append(L)
+        start = {L["id"]: dict(L) for L in (chest, sleeve, trim)}
+
+        def to_neck():
+            return DZ._neck_y(DZ._piece(FD.garment_pieces(g, d), "front")) - chest["y"]
+
+        def to_cap():
+            sl = DZ._piece(FD.garment_pieces(g, d), "sleeve_l")
+            return float(FT._box(sl)[1][1]) - sleeve["y"]
+        neck, cap = to_neck(), to_cap()
+        for size in ("XL", "XS", "XXL"):
+            y = chest["y"]
+            FD.set_size(g, d, size)
+            self.assertAlmostEqual(to_neck(), neck, places=6)
+            self.assertAlmostEqual(to_cap(), cap, places=6)
+            self.assertEqual(chest["w"], start[chest["id"]]["w"])
+            self.assertEqual(trim, start[trim["id"]])
+        self.assertNotEqual(y, chest["y"])                                      # de la XS a la XXL se ha movido
+        FD.set_size(g, d, "M")
+        for L in (chest, sleeve):
+            self.assertAlmostEqual(L["y"], start[L["id"]]["y"], places=6)
+            self.assertAlmostEqual(L["x"], start[L["id"]]["x"], places=6)
+
     def test_action_from_the_view(self):
         import tempfile
         from unittest import mock

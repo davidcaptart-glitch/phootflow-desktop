@@ -374,9 +374,16 @@ def garment_pieces(g: dict, defn: dict, pieces: list | None = None) -> list:
 
 
 def set_size(g: dict, defn: dict, size: str) -> None:
+    """Cambia la talla. El arte conserva su distancia al cuello (y a la copa en las mangas), no al bajo (D-353)."""
     if size not in defn.get("sizes", FG.SIZES):
         raise ValueError(f"talla «{size}» no disponible")
+    if size == g.get("size") or not g.get("layers"):
+        g["size"] = size
+        return
+    import fashion_transfer as FT                    # con Qt: solo si hay arte que recolocar
+    old = garment_pieces(g, defn)
     g["size"] = size
+    FT.follow_size(g, old, garment_pieces(g, defn))
 
 
 def set_material(g: dict, mid: str, piece: str | None = None) -> None:
