@@ -29,7 +29,8 @@ con el registro de decisiones, mandan estos.
 
 - **FastAPI, PostgreSQL propio, Redis, MinIO, Next.js, Tauri y Rust.** No existen en el proyecto. Para la nube está decidido
   Supabase (D-42).
-- **Guardar las fotos en un servidor nuestro.** Van en el almacenamiento de cada cliente (regla 0; D-63, D-68).
+- **Guardar las fotos en un servidor nuestro.** Van en el almacenamiento de cada cliente (regla 0; D-63, D-68). Excepción: las copias
+  reducidas de la galería de invitados, 30 días (D-350).
 - **Studio y Edits como herramientas de Events** (documento 13). Siguen siendo módulos propios.
 - **Avisos en tiempo real a los invitados.** Los invitados van sin Realtime (D-58): la web pregunta cada cierto tiempo.
 
@@ -214,3 +215,21 @@ Internet» llegará con el paso de publicar.
   con el mismo monitor, aunque cambie su resolución. Nunca se ofrece la pantalla en la que está PhootFlow. El QR espera a la galería.
 - Con 2000 fotos, ponerla al día cuesta unos 4 ms.
 - Las pruebas usan un `QEventLoop`: `QTest.qWait` no deja trabajar a los hilos del motor.
+
+## 8. Invitados y app de la cámara (D-346, 24/12/2026)
+
+Hecho y probado en local; **nada desplegado**. La web, el servidor simulado y la app están en `C:\Proyectos\PhootFlow Capture Live`
+(`LEEME.md`, `docs/CONTRATO.md`, `docs/CAMARAS.md`). Aquí, tres motores sin Qt; **aún sin ventana** (faltan láminas):
+
+- `live/guests.py` (`Guests`): publica solo copias reducidas de lo que elige el fotógrafo, respeta todo «no» y a los menores sin firma
+  antes y después de subir, trae las peticiones de retirada y las fotos de los invitados. Apagado sin `invitados.json`. `answer`, `look` y
+  `accept` usan la red: desde un hilo.
+- `live/ftp.py` (`Receiver`): la cámara manda por FTP a este PC. Solo recibe, solo en red privada, con contraseña y tope de intentos.
+  Sin FTPS: no va cifrado, y hay que decirlo.
+- `live/phone.py` (`Receiver`): el móvil manda por la red del local. La app cifra con la clave del QR; la página
+  `assets/live/recibir.html` vale para cualquier móvil, iPhone incluido, sin cifrar y diciéndolo.
+
+Los dos últimos dejan las fotos en `session.inbox()` (`.phootflow/entrada`), y de ahí pasan a la carpeta del evento con la copia
+comprobada de las tarjetas (`ingest.Source(own=True)`): nunca pisa, y la bandeja se vacía solo de lo que ya está entero en la sesión.
+
+**La Sony α6700 no tiene FTP** (guía de Sony, 24/12/2026): con ella, hoy, la tarjeta por cable. Foto a foto, el SDK de Sony (§4).
