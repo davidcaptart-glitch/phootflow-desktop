@@ -44,6 +44,7 @@ from library import link as LK
 import library_models3d_ui as MU
 from library import sessions as LS
 from library import schema as S
+from textos import claro
 
 PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"),
          ("models", "3D", "layers"))
@@ -404,7 +405,7 @@ class NewEntityDialog(QDialog):
         f.addRow("Descripción", self.desc)
         f.addRow("Correo", self.email)
         f.addRow("Teléfono", self.phone)
-        f.addRow(_label("Los clubes, marcas y productos se crean en su workspace (SPORTS, BRAND, PRODUCT) y aparecen "
+        f.addRow(_label("Los clubes, marcas y productos se crean en su espacio (SPORTS, BRAND, PRODUCT) y aparecen "
                         "aquí solos.", "faint", True))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -855,7 +856,7 @@ class AssetPanel(QScrollArea):
         try:
             self.win.hub.decide(self.ref, H.OWNER, self.aid, decision, text)
         except H.HubError as exc:
-            self.win.info(str(exc))
+            self.win.info(claro(exc))
         self.show_asset(self.aid)
         self.win.refresh_board()
 
@@ -880,7 +881,7 @@ class AssetPanel(QScrollArea):
             try:
                 self.cat.relate(C.asset_ref(self.aid), d.pred.currentData(), d.target_ref)
             except C.CatalogError as exc:
-                self.win.info(str(exc))
+                self.win.info(claro(exc))
             self.show_asset(self.aid)
 
     def _decide(self, yes: bool) -> None:
@@ -1210,7 +1211,7 @@ class EntityView(QWidget):
                 self.cat.update_entity(self.ref, name=vals["name"], description=vals["description"],
                                        data={"email": vals["data"].get("email"), "phone": vals["data"].get("phone")})
             except C.CatalogError as exc:
-                self.win.info(str(exc))
+                self.win.info(claro(exc))
             if self.chrome:
                 self.set_entity(self.ref)
             else:
@@ -1226,7 +1227,7 @@ class EntityView(QWidget):
             try:
                 self.cat.relate(self.ref, d.pred.currentData(), d.target_ref)
             except C.CatalogError as exc:
-                self.win.info(str(exc))
+                self.win.info(claro(exc))
             self.set_entity(self.ref)
 
     def new_project(self) -> None:
@@ -1252,7 +1253,7 @@ class EntityView(QWidget):
                     self.win.board.set_entity(self.ref)
                     self.win.board.show_project(p["ref"])
             except (H.HubError, C.CatalogError) as exc:
-                self.win.info(str(exc))
+                self.win.info(claro(exc))
 
     def change_template(self, _i=None) -> None:
         if self.ref:
@@ -1268,7 +1269,7 @@ class EntityView(QWidget):
             try:
                 self.hub.add_member(self.ref, vals["name"], vals["role"], areas=vals["areas"], email=vals["email"])
             except H.HubError as exc:
-                self.win.info(str(exc))
+                self.win.info(claro(exc))
             self.show_area("collaboration")
 
     def remove_member(self) -> None:
@@ -2363,7 +2364,7 @@ class LibraryScreen(QWidget):
             try:
                 e = self.cat.create_entity(vals["type"], vals["name"], vals["description"], data=vals["data"])
             except C.CatalogError as exc:
-                self.info(str(exc))
+                self.info(claro(exc))
                 return
             self.show_entity(e["ref"])
 

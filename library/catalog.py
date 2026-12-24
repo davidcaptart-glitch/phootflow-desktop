@@ -33,11 +33,12 @@ import unicodedata
 import uuid
 
 from library import schema as S
+from textos import claro
 
 SCHEMA_VERSION = 1
 STATES = {"suggested": "Sugerida", "confirmed": "Confirmada", "rejected": "Rechazada"}
-SOURCES = {"manual": "A mano", "workspace": "Del workspace", "rule": "Regla", "name": "Por el nombre",
-           "ai": "IA", "metadata": "Metadatos", "import": "Importación", "export": "Al exportar",
+SOURCES = {"manual": "A mano", "workspace": "De su espacio", "rule": "Regla", "name": "Por el nombre",
+           "ai": "IA", "metadata": "Datos del archivo", "import": "Importación", "export": "Al exportar",
            "folder": "Por la carpeta", "date": "Por la fecha", "scene": "Por la escena"}
 BATCH = 400                           # activos por transacción al leer los módulos (cede el catálogo entre lotes)
 STATUSES = {"active": "Activo", "draft": "Borrador", "approved": "Aprobado", "delivered": "Entregado",
@@ -671,7 +672,7 @@ class Catalog:
             try:
                 data = ad.collect()
             except Exception as exc:          # un workspace roto no tumba LIBRARY
-                errors.append(f"{ad.name}: {exc}")
+                errors.append(f"{ad.name}: {claro(exc)}")
                 continue
             for e in data.get("entities", []):
                 ents[e["ref"]] = e

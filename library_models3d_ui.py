@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFrame, QHB
 
 import icons as IC
 from library import models3d as M
+from textos import claro
 
 OPENS_IN = {".glb": "RENDER", ".obj": "RENDER", ".step": "FORMS", ".stp": "FORMS", ".iges": "FORMS", ".igs": "FORMS",
             ".pfpart": "FORMS", ".pfweld": "FORMS", ".pfasm": "FORMS", ".pfform": "FORMS", ".pfsculpt": "SCULPT"}
@@ -429,7 +430,7 @@ class ModelSection(QWidget):
             M.set_rights(self.cat, self.aid, self.lic.currentData(), self.author.text(), self.url.text(),
                          self.note.text())
         except ValueError as e:
-            self.panel.win.info(str(e))
+            self.panel.win.info(claro(e))
             return
         self.panel.show_asset(self.aid)
         page = getattr(self.panel.win, "models_page", None)

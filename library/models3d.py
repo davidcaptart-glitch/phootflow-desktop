@@ -44,6 +44,7 @@ import numpy as np
 
 from forms import kinds as FK
 from library import catalog as C
+from textos import claro
 
 VERSION = 2                              # 2: miniaturas con aristas vivas y de los sólidos
 MAX_BYTES = 512 << 20                    # como `render3d.glb.MAX_BYTES`
@@ -244,9 +245,9 @@ def _gltf_scene(path: str) -> tuple[dict, list[str], dict]:
     try:
         gl = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError) as e:
-        raise ModelError(f"El glTF no es un JSON válido ({type(e).__name__}).") from None
+        raise ModelError(f"El archivo glTF está dañado ({type(e).__name__}).") from None
     if not isinstance(gl, dict):
-        raise ModelError("El glTF no es un JSON válido.")
+        raise ModelError("El archivo glTF está dañado.")
     skipped, used, total = [], [], 0
 
     def fetch(uri: str, what: str) -> bytes | None:
@@ -905,10 +906,10 @@ def _measure(path: str, m: dict, engine, stop=None, seconds: float | None = None
             m["notes"].append(f"Medirlo tardaba más de {seconds:.0f} s y se ha dejado sin medir. "
                               "«Volver a leer» lo intenta otra vez.")
         elif e.code != "cancelled":
-            m["notes"].append(f"El motor de sólidos no lo ha podido leer: {e}"[:300])
+            m["notes"].append(f"El motor de sólidos no lo ha podido leer: {claro(e)}"[:300])
         return
     except Exception as e:                       # sin motor, caído o el archivo no vale: se dice y se sigue
-        m["notes"].append(f"El motor de sólidos no lo ha podido leer: {e}"[:300])
+        m["notes"].append(f"El motor de sólidos no lo ha podido leer: {claro(e)}"[:300])
         return
     finally:
         if timer:
@@ -1032,7 +1033,7 @@ def _solid_scene(engine, path: str, r: dict | None, stop=None, seconds: float | 
                                          "simple": True}, None, None, _Either(stop, late))
         except EngineError as e:
             raise ModelError("tardaba demasiado" if late.is_set() else "parado" if e.code == "cancelled"
-                             else f"el motor no ha podido ({e})") from None
+                             else f"el motor no ha podido ({claro(e)})") from None
         finally:
             if timer:
                 timer.cancel()
