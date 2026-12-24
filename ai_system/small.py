@@ -93,8 +93,11 @@ def hint(stage: str) -> str:
     return h
 
 
-KEEP_FULL = 6           # resultados de herramientas que van enteros (los últimos); el resto, recortados
-SHORT = 240             # lo que queda de un resultado viejo (vago-boda llenó los 32 768 de contexto en 31 pasos)
+KEEP_FULL = 2           # resultados de herramientas que van enteros (los últimos); el resto, recortados. Eran 6: con
+                        # 6, un turno pasaba de 8 000 tokens una vez de cada cuatro (D-362)
+SHORT = 160             # lo que queda de un resultado viejo (vago-boda llenó los 32 768 de contexto en 31 pasos)
+DESC = 70               # largo de la descripción de cada parámetro que se manda (la de la herramienta va entera)
+_LOOSE = 1000           # topes de números por encima de esto no dicen nada al modelo (±100 000): no se mandan
 
 
 def shorten(messages: list) -> list:
@@ -159,3 +162,32 @@ def schema_errors(schema: dict, value, path: str = "") -> list[str]:
         for i, v in enumerate(value[:50]):
             errs += schema_errors(schema.get("items") or {}, v, f"{where}[{i}]")
     return errs[:6]
+
+
+def _compact_schema(s):
+    if not isinstance(s, dict):
+        return s
+    out = {}
+    for k, v in s.items():
+        if k in ("maxLength", "additionalProperties", "maxItems", "minItems"):
+            continue
+        if k in ("minimum", "maximum") and isinstance(v, (int, float)) and (abs(v) >= _LOOSE or 0 < abs(v) < 1):
+            continue
+        if k == "description" and isinstance(v, str) and len(v) > DESC:
+            v = v[:DESC].rsplit(" ", 1)[0] + "…"
+        if k == "properties" and isinstance(v, dict):
+            v = {name: _compact_schema(x) for name, x in v.items()}
+        elif isinstance(v, dict):
+            v = _compact_schema(v)
+        elif isinstance(v, list):
+            v = [_compact_schema(x) for x in v]
+        out[k] = v
+    return out
+
+
+def compact(spec):
+    """La herramienta tal como se le manda a un modelo pequeño: mismos nombres, tipos, valores permitidos y
+    obligatorios, sin topes que no dicen nada ni textos largos en cada parámetro. Lo que se comprueba antes de ejecutar
+    (`schema_errors`) sigue siendo el esquema entero (D-362: un turno medio pasa de ≈ 5 400 a menos tokens)."""
+    from ai_system import providers as PV
+    return PV.ToolSpec(spec.name, spec.description, _compact_schema(spec.schema))

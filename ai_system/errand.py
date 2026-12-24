@@ -624,7 +624,8 @@ class Runner:
             system = self.system + ("\n\nAhora: " + SM.hint(e.stage) if small else "")
             req = PV.Request(model=e.model or self.p.default_model, system=system,
                              messages=SM.shorten(e.messages) if small else e.messages,
-                             tools=specs, max_output=MAX_OUTPUT, effort="medium")
+                             tools=[SM.compact(x) for x in specs] if small else specs,
+                             max_output=MAX_OUTPUT, effort="medium")
             n_in = self.p.count_tokens(req) or PV.rough_tokens(req)
             limit = self.p.long_limit(req.model) if hasattr(self.p, "long_limit") else None
             if limit and n_in > limit * SHRINK_AT and self._shrink():
@@ -781,6 +782,10 @@ class Runner:
     def _stage_specs(self, all_specs):
         allowed = SM.stage_tools(self.e.stage)
         out = [s for s in all_specs if (action_id(s.name) if "__" in s.name else s.name) in allowed]
+        brand = getattr(self.host, "brand", None)
+        if not (isinstance(brand, dict) and (brand.get("colors") or brand.get("palettes") or brand.get("logos")
+                                             or brand.get("title_font"))):
+            out = [s for s in out if not s.name.startswith("graphics__brand__")]   # sin marca, sobran (D-362)
         return out or all_specs
 
     def _small_refuse(self, c: PV.Call, specs) -> PV.Result | None:

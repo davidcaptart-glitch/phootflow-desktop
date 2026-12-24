@@ -62,6 +62,37 @@ class Shorten(unittest.TestCase):
         self.assertTrue(all(len(p.text) == 1000 for m in msgs for p in m.parts if isinstance(p, PV.Result)))
 
 
+class Compact(unittest.TestCase):
+    """D-362: al modelo pequeño le llegan las herramientas sin topes que no dicen nada ni textos largos por
+    parámetro (la mitad de cada turno eran sus esquemas); lo que se comprueba antes de ejecutar es el esquema entero."""
+    SCHEMA = {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {
+        "text": {"type": "string", "maxLength": 2000},
+        "role": {"enum": ["title", "body"], "default": "body", "description": "tamaño de partida y fuente de la marca"},
+        "x": {"type": "number", "minimum": -100000, "maximum": 100000, "description": "izquierda"},
+        "w": {"type": "number", "minimum": 0.01, "maximum": 100000},
+        "page": {"type": "integer", "minimum": -1, "maximum": 999,
+                 "description": "página (0 = la primera); sin ella, la activa, y si no hay ninguna se crea una nueva"},
+        "items": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {
+            "k": {"type": "string", "maxLength": 40}}}}}}
+
+    def test_same_names_types_choices_and_required(self):
+        spec = PV.ToolSpec("graphics__el__add_text", "Un texto editable.", self.SCHEMA)
+        c = SM.compact(spec).schema
+        self.assertEqual(c["required"], ["text"])
+        self.assertEqual(set(c["properties"]), set(self.SCHEMA["properties"]))
+        self.assertEqual(c["properties"]["role"]["enum"], ["title", "body"])
+        self.assertEqual(c["properties"]["page"]["minimum"], -1)              # los topes que dicen algo, se quedan
+        self.assertEqual(c["properties"]["page"]["maximum"], 999)
+        self.assertNotIn("maximum", c["properties"]["x"])
+        self.assertNotIn("minimum", c["properties"]["w"])
+        self.assertNotIn("maxLength", json.dumps(c))
+        self.assertNotIn("additionalProperties", c)
+        self.assertLessEqual(len(c["properties"]["page"]["description"]), SM.DESC + 1)
+        self.assertEqual(SM.compact(spec).description, "Un texto editable.")
+        self.assertEqual(self.SCHEMA["properties"]["text"]["maxLength"], 2000)  # el de verdad, sin tocar
+        self.assertLess(len(json.dumps(c)), len(json.dumps(self.SCHEMA)) * 0.8)
+
+
 class Small(unittest.TestCase):
     setUp = LocalTests.setUp
     tearDown = getattr(LocalTests, "tearDown", unittest.TestCase.tearDown)
@@ -101,6 +132,23 @@ class Small(unittest.TestCase):
         self.assertTrue(json.loads(res[2]).get("ok", True))
         self.assertEqual((r.host.d["w"], r.host.d["h"]), (1080, 1920))
         self.assertIn("Miniatura de YouTube (1280 × 720 px)", p.requests[0].system)
+
+    def test_small_model_gets_compact_tools_and_no_brand_tools_without_a_brand(self):
+        sent = []
+        def fn(req):
+            sent.append(req.tools)
+            return PV.Turn(calls=[PV.Call("c1", "finish", {"summary": "x"})], stop=PV.TOOLS)
+        p = PV.FakeProvider(fn=fn)
+        p.small = True
+        e = ER.new_errand("Un flyer A5 para la feria", [], "graphics", "fake", "fake-1")
+        e.stage = SM.FILL
+        r = EN.make_runner(self.cfg, e, p)
+        r.host.brand = {}
+        r.run_here()
+        names = [s.name for s in sent[0]]
+        self.assertTrue(names)
+        self.assertFalse([n for n in names if n.startswith("graphics__brand__")])
+        self.assertNotIn("maxLength", json.dumps([s.schema for s in sent[0]]))
 
     def test_three_questions_at_most(self):
         c = TE.call
