@@ -169,18 +169,66 @@ class ContentThread(QThread):
         super().__init__()
         self.cat, self.cfg = cat, cfg_dir
         self._stop = False
+        self.paused = None                           # función → True mientras se busca: cede el paso entre archivos
 
     def stop(self) -> None:
         self._stop = True
+
+    def _cancelled(self) -> bool:
+        while not self._stop and self.paused is not None and self.paused():
+            time.sleep(0.05)
+        return self._stop
 
     def run(self) -> None:
         from library import content as CT
         n = 0
         try:
-            n = CT.run(self.cat, CT.Tagger.for_cfg(self.cfg), cancelled=lambda: self._stop)
+            n = CT.run(self.cat, CT.Tagger.for_cfg(self.cfg), cancelled=self._cancelled)
         except Exception:                            # noqa: BLE001  (catálogo cerrado: no pasa nada)
             pass
         self.done.emit(n)
+
+
+class SearchThread(QThread):
+    """La búsqueda de Explorar sin parar la ventana: con su propia conexión de lectura (`Catalog.reader`), primero
+    una página (`PAGE`) y luego el resto. `cancel()` la corta (otra búsqueda nueva la sustituye)."""
+    page = Signal(int, list, bool)                   # generación, filas, ¿es la última parte?
+
+    PAGE = 200
+
+    def __init__(self, cat: C.Catalog, gen: int, kw: dict):
+        super().__init__()
+        self.cat, self.gen, self.kw = cat, gen, kw
+        self._cancel = False
+        self.db = None
+
+    def cancel(self) -> None:
+        self._cancel = True
+        db = self.db
+        if db is not None:
+            try:
+                db.interrupt()
+            except Exception:                        # noqa: BLE001
+                pass
+
+    def run(self) -> None:
+        try:
+            self.db = self.cat.reader()
+            first = self.cat.find(**dict(self.kw, limit=self.PAGE), db=self.db)
+            if self._cancel:
+                return
+            self.page.emit(self.gen, first, len(first) < self.PAGE)
+            if len(first) < self.PAGE:
+                return
+            rows = self.cat.find(**self.kw, db=self.db)
+            if not self._cancel:
+                self.page.emit(self.gen, rows[len(first):], True)
+        except Exception:                            # noqa: BLE001 — cortada o catálogo cerrado
+            if not self._cancel:
+                self.page.emit(self.gen, [], True)
+        finally:
+            if self.db is not None:
+                self.db.close()
 
 
 # ====================================================================== miniaturas
@@ -275,6 +323,11 @@ class AssetGrid(QListWidget):
         self.clear()
         self._items = {}
         self._paths = {}
+        self.append(rows)
+
+    def append(self, rows: list[dict]) -> None:
+        """Añade fichas al final (la segunda parte de una búsqueda): no cambia lo elegido ni el sitio."""
+        self.setUpdatesEnabled(False)
         icons: dict[str, QIcon] = {}
         for r in rows:
             ic = icons.get(r["type"])
@@ -2198,7 +2251,11 @@ class LibraryScreen(QWidget):
         self._debounce.stop()
         if getattr(self, "cloud", None) is not None:
             self.cloud.shutdown()
-        threads = [self.loader, self._content, self._refresher, self._restore, self.models_page.thread]
+        for t in [getattr(self, "_search", None)] + getattr(self, "_searches_old", []):
+            if t is not None:
+                t.cancel()
+        threads = [self.loader, self._content, self._refresher, self._restore, self.models_page.thread,
+                   getattr(self, "_search", None)] + getattr(self, "_searches_old", [])
         threads = [t for t in threads if t is not None and t.isRunning()]
         self.loader.stop(0)
         for t in (self._content, self._restore, self.models_page.thread):
@@ -2470,17 +2527,68 @@ class LibraryScreen(QWidget):
                                                       self.refresh_results()))
             self.rel_box.addWidget(b)
 
+    def _search_kw(self) -> dict:
+        t = self.kind.currentData()
+        return dict(text=self.q.text(), types=[t] if t else (), related=list(self.related),
+                    include_suggested=self.sugg.isChecked(), publishable=self.publ.isChecked(),
+                    sort=self.sort.currentData(), limit=2000, client_selected=self.client_sel.isChecked())
+
     def refresh_results(self) -> None:
+        """Explorar: la búsqueda va en un hilo (`SearchThread`), primero una página y luego el resto; una búsqueda
+        nueva corta la anterior. Lo elegido y el sitio de la lista se conservan. Las pruebas buscan sin hilo."""
         if self._closed:
             return
-        t = self.kind.currentData()
-        rows = self.cat.find(text=self.q.text(), types=[t] if t else (), related=self.related,
-                             include_suggested=self.sugg.isChecked(), publishable=self.publ.isChecked(),
-                             sort=self.sort.currentData(), limit=2000, client_selected=self.client_sel.isChecked())
-        self.results.fill(rows)
-        self.count.setText(f"{len(rows)} archivos" + (" (los primeros 2000)" if len(rows) == 2000 else ""))
+        kw = self._search_kw()
+        if self.sync_refresh:
+            self._show_results(self.cat.find(**kw), True, True)
+            return
+        self._search_gen = getattr(self, "_search_gen", 0) + 1
+        old = getattr(self, "_search", None)
+        if old is not None:
+            old.cancel()
+            self._searches_old = [t for t in getattr(self, "_searches_old", []) if t.isRunning()] + [old]
+        th = SearchThread(self.cat, self._search_gen, kw)
+        th.page.connect(self._search_page)
+        self._search = th
+        th.start()
+
+    def searching(self) -> bool:
+        th = getattr(self, "_search", None)
+        return th is not None and th.isRunning()
+
+    def _search_page(self, gen: int, rows: list, last: bool) -> None:
+        if self._closed or gen != getattr(self, "_search_gen", 0):
+            return                                   # de una búsqueda que ya se sustituyó
+        first = not getattr(self, "_search_got", None) or self._search_got[0] != gen
+        if first:
+            self._search_got = (gen, list(rows))
+        else:
+            self._search_got[1].extend(rows)
+        self._show_results(rows, first, last)
+
+    def _show_results(self, rows: list, first: bool, last: bool) -> None:
+        g = self.results
+        keep = self.panel.aid
+        if first:
+            scroll = g.verticalScrollBar().value()
+            g.fill(rows)
+        else:
+            scroll = None
+            g.append(rows)
+        if keep and keep in g._items and not g.currentItem():
+            g.blockSignals(True)
+            g.setCurrentItem(g._items[keep])         # lo elegido sigue elegido (sin volver a cargar la ficha)
+            g.blockSignals(False)
+        if scroll is not None:
+            QTimer.singleShot(0, lambda v=scroll: _alive(g) and g.verticalScrollBar().setValue(v))
+        if not last:
+            self.count.setText(f"{g.count()} archivos…")
+            return
+        n = g.count()
+        self.count.setText(f"{n} archivos" + (" (los primeros 2000)" if n == 2000 else ""))
         if getattr(self, "cloud", None) is not None:
-            self.cloud.results_filled(rows)          # el estado de cada ficha, en un hilo
+            allrows = self._search_got[1] if not self.sync_refresh else rows
+            self.cloud.results_filled(allrows)       # el estado de cada ficha, en un hilo
         self.refresh_stats()
 
     # ---------------------------------------------------------- por decidir
@@ -2645,6 +2753,7 @@ class LibraryScreen(QWidget):
         if self._closed or self.sync_refresh or (self._content is not None and self._content.isRunning()):
             return
         self._content = ContentThread(self.cat, self.cfg)
+        self._content.paused = self.searching        # mientras se busca, no escribe
         self._content.done.connect(self._content_done)
         self._content.start()
 

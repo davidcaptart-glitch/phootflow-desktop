@@ -243,6 +243,14 @@ class Catalog:
         with self._lock:
             return self.db.execute(sql, args).fetchall()
 
+    def reader(self) -> sqlite3.Connection:
+        """Una conexión propia, solo para leer, para buscar desde un hilo (`find(db=…)`): con WAL no espera a quien
+        escribe ni le hace esperar. Quien la pide la cierra; `interrupt()` la corta desde otro hilo."""
+        db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("pragma query_only=1")
+        return db
+
     # ================================================================== activos
     def classify(self, path: str, flow_kind: str | None = None) -> tuple[str, str]:
         """(tipo, cómo): por la extensión del catálogo de tipos; un .json de Graphics es un diseño; si la biblioteca
@@ -988,11 +996,13 @@ class Catalog:
     def find(self, text: str = "", types=(), related=(), any_related=(), deep: bool = True, module: str = "",
              workspace: str = "", status=(), tags=(), since: float | None = None, until: float | None = None,
              include_suggested: bool = False, publishable: bool = False, sort: str = "created",
-             limit: int | None = None, client_selected: bool = False) -> list[dict]:
+             limit: int | None = None, client_selected: bool = False, db: sqlite3.Connection | None = None
+             ) -> list[dict]:
         """Búsqueda combinada. `related` = TODAS estas entidades (un activo de este club Y de esta temporada);
         `any_related` = alguna. `types` incluye los subtipos (photo = también RAW y JPEG). `publishable` quita lo
         que la privacidad no deja publicar (`privacy`). `client_selected` = solo las que el dueño confirmó como
-        elegidas por el cliente (`ratings.client`, que llega en `meta["studio"]`; COLLABORATION C3)."""
+        elegidas por el cliente (`ratings.client`, que llega en `meta["studio"]`; COLLABORATION C3). `db` = una
+        conexión de `reader()` (desde un hilo: no toma el candado del catálogo)."""
         ids: set[str] | None = None
         for ref in related or ():
             s = self.assets_of(ref, deep=deep, include_suggested=include_suggested)
@@ -1002,7 +1012,11 @@ class Catalog:
             for ref in any_related:
                 u |= self.assets_of(ref, deep=deep, include_suggested=include_suggested)
             ids = u if ids is None else ids & u
-        sql, args = "select * from asset where 1=1", []
+        cols = "*"
+        light = bool(limit) and not (tags or publishable or client_selected)
+        if light:                                 # con límite: ordenar con lo justo y decodificar solo lo que sale
+            cols = "id, name, added, modified, created"
+        sql, args = f"select {cols} from asset where 1=1", []
         tt = self._expand_types(types)
         if tt:
             sql += f" and type in ({','.join('?' * len(tt))})"
@@ -1026,14 +1040,20 @@ class Catalog:
         for r in self._private():
             sql += " and substr(npath, 1, ?) <> ?"
             args += [len(r) + 1, r + os.sep]
-        raw = self._q(sql, args)
+        raw = db.execute(sql, args).fetchall() if db is not None else self._q(sql, args)
         if ids is not None:                       # antes de decodificar: de 18 000 filas solo las de la entidad
             raw = [r for r in raw if r["id"] in ids]
         key = {"name": lambda r: norm(r["name"]), "added": lambda r: -r["added"],
                "modified": lambda r: -r["modified"]}.get(sort, lambda r: -r["created"])
-        if limit and not (tags or publishable or client_selected):
-            raw = sorted(raw, key=key)[:limit]     # ordenar las filas tal cual y decodificar solo las que salen
-            return [self._row(r) for r in raw]
+        if light:
+            want = [r["id"] for r in sorted(raw, key=key)[:limit]]
+            full: dict = {}
+            for i in range(0, len(want), 500):
+                part = want[i:i + 500]
+                q = f"select * from asset where id in ({','.join('?' * len(part))})"
+                for r in (db.execute(q, part).fetchall() if db is not None else self._q(q, part)):
+                    full[r["id"]] = r
+            return [self._row(full[a]) for a in want if a in full]
         rows = [self._row(r) for r in raw]
         if tags:
             rows = [r for r in rows if all(t in r["tags"] for t in tags)]

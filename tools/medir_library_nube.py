@@ -121,8 +121,17 @@ def main() -> int:
         gaps["max"] = 0.0
         last[0] = clock.elapsed()
         t0 = time.time()
+        prof = None
+        if "--perfil-paso" in sys.argv and name.startswith(sys.argv[sys.argv.index("--perfil-paso") + 1]):
+            import cProfile
+            prof = cProfile.Profile()
+            prof.enable()
         fn()
         settle(secs, until)
+        if prof is not None:
+            import pstats
+            prof.disable()
+            pstats.Stats(prof).sort_stats("tottime").print_stats(12)
         results.append((name, gaps["max"], time.time() - t0))
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
