@@ -187,7 +187,7 @@ def gallery_people(doc: dict) -> list[dict]:
 def plan_gallery(cfg: str, doc: dict, rows: list[dict]) -> dict:
     """Lo que saldría en la galería, sin tocar nada: {rows, out: [(foto, motivo)], notes, sensitive}."""
     from collab.transport import module_share as MS
-    plan = MS.plan(cfg, [MS.Item(r["path"], r["name"], source=r["path"]) for r in rows])
+    plan = MS.plan(cfg, [MS.Item(r["path"], r["name"], source=r["path"]) for r in rows], own="portrait")
     ok = {i.path for i in plan["ok"]}
     keep = [r for r in rows if r["path"] in ok]
     notes = list(plan["notes"])

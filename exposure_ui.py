@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QMessageBox
 from collab import exposure as EX
 
 TITLE = "Una foto que ya no puede salir sigue compartida"
+TITLE_UNREAD = "No se sabe quién puede salir"
 REMOVE = "Quitarla de los enlaces"
 LATER = "Ahora no"
 EVERY_MS = 60 * 60 * 1000
@@ -52,6 +53,11 @@ def question(found: list[dict]) -> str:
             "uno y comprueba que ya no las ve nadie; lo demás sigue igual.")
 
 
+def unread_text(errors: list[str]) -> str:
+    return ("No se ha podido leer lo que sabe un espacio de quién sale. Hasta arreglarlo no se comparte nada nuevo (por "
+            "si alguien de ahí dijo que no), y lo ya compartido no se puede revisar:\n· " + "\n· ".join(errors))
+
+
 def result_text(res: dict) -> str:
     if not res["failed"]:
         return "Sacada de los enlaces y comprobado: quien tiene el enlace ya no la ve."
@@ -67,6 +73,7 @@ class Watch(QObject):
         super().__init__(parent)
         self.parent_w, self.cfg = parent, cfg
         self.dismissed = ""         # firma de lo que se dejó para luego
+        self.told = ""              # lo que no se pudo leer, ya dicho
         self.busy = False
         self.wait = QTimer(self)
         self.wait.setSingleShot(True)
@@ -88,18 +95,26 @@ class Watch(QObject):
         self.busy = True
 
         def run():
+            errors = []
             try:
-                out = EX.scan(self.cfg)
+                out = EX.scan(self.cfg, errors)
             except Exception:  # noqa: BLE001 - se mira otra vez la próxima
                 out = []
-            self.found.emit(out)
+            self.found.emit((out, errors))
         if sync:
             run()
         else:
             threading.Thread(target=run, daemon=True, name="collab-exposure").start()
 
-    def _show(self, found) -> None:
+    def _show(self, res) -> None:
         self.busy = False
+        found, errors = res
+        sig = "|".join(errors)
+        if errors and sig != self.told:            # se dice una vez; vuelve a decirse si cambia
+            self.told = sig
+            _ask(self.parent_w, TITLE_UNREAD, unread_text(errors), ["Entendido"])
+        elif not errors:
+            self.told = ""
         if not found or EX.signature(found) == self.dismissed:
             return
         if _ask(self.parent_w, TITLE, question(found), [REMOVE, LATER]) != 0:

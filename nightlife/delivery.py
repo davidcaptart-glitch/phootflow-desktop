@@ -86,7 +86,7 @@ def _posing(p: dict) -> bool:
 def plan(cfg: str, doc: dict, r: dict, rows: list[dict]) -> dict:
     """{ok: [foto], out: [(foto, motivo)], doubt: [foto], notes}, sin tocar nada."""
     from collab.transport import module_share as MS
-    lib = MS.plan(cfg, [MS.Item(_source(p), p["key"], source=p["path"]) for p in rows])
+    lib = MS.plan(cfg, [MS.Item(_source(p), p["key"], source=p["path"]) for p in rows], own="nightlife")
     why, said = dict(lib["out"]), doc["said"].get(r["id"], {})
     ok, out, doubt = [], [], []
     for p in rows:

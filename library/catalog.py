@@ -196,6 +196,18 @@ class Catalog:
             adapters = A.default_adapters(cfg_dir)
         return cls(default_path(cfg_dir), S.Schema(cfg_dir), adapters)
 
+    @classmethod
+    def for_sharing(cls, cfg_dir: str, own: str = "") -> "Catalog":
+        """El catálogo con lo que saben los espacios de quién sale (sin leer los 7 módulos): el único con que se decide
+        qué puede salir al compartir. `own` = el espacio que comparte, que aplica sus propias reglas de quién sale (por
+        correo, «por revisar»…): su adaptador de privacidad no se lee. Lo que no se ha podido leer, en `read_errors()`."""
+        from library import adapters as A
+        return cls(default_path(cfg_dir), S.Schema(cfg_dir), A.sharing_adapters(cfg_dir, own))
+
+    def read_errors(self) -> list[str]:
+        """Lo que los módulos y espacios no han podido leer en la última lectura."""
+        return list(self._implicit_data()["errors"])
+
     def close(self) -> None:
         with self._lock:
             self.db.close()
@@ -687,6 +699,7 @@ class Catalog:
             except Exception as exc:          # un workspace roto no tumba LIBRARY
                 errors.append(f"{ad.name}: {claro(exc)}")
                 continue
+            errors += [str(x) for x in data.get("errors") or []]
             for e in data.get("entities", []):
                 ents[e["ref"]] = e
             items = data.get("assets", [])

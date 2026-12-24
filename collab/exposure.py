@@ -53,8 +53,9 @@ def _db(cfg: str) -> str:
     return os.path.join(cfg, "colaboracion", "colab.db")
 
 
-def scan(cfg: str) -> list[dict]:
-    """[{link, title, kind, origin, origin_ref, file_id, path, name, why}] de lo que sigue a la vista y no debería."""
+def scan(cfg: str, errors: list | None = None) -> list[dict]:
+    """[{link, title, kind, origin, origin_ref, file_id, path, name, why}] de lo que sigue a la vista y no debería. Lo
+    que un espacio no ha podido leer (no se sabe si alguien de ahí dijo que no) se añade a `errors`, si se pasa."""
     from collab.transport import drive as LD
     from collab.transport import drive_inbox as DI
     from collab.transport import module_share as MS
@@ -75,8 +76,9 @@ def scan(cfg: str) -> list[dict]:
     if not paths:
         return []
     plan = MS.plan(cfg, [MS.Item(p, os.path.basename(p), source=p) for p in paths])
-    # todas existen: cada «no» deja una fila en `out` y otra en `blocked`, en el mismo orden
-    why = {os.path.normcase(os.path.abspath(it.path)): w for it, (_n, w) in zip(plan["blocked"], plan["out"])}
+    if errors is not None:
+        errors += plan["errors"]
+    why = {os.path.normcase(os.path.abspath(it.path)): w for it, w in zip(plan["blocked"], plan["blocked_why"])}
     bad = set(why)
     out = []
     for rec, f, p in rows:

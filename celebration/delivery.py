@@ -105,7 +105,7 @@ def plan(cfg: str, doc: dict, rs: list[dict], way: str = "link") -> dict:
         raise ValueError(way)
     items = [MS.Item(r["path"] if os.path.isfile(r["path"]) else _delivered(r), r["key"], source=r["path"])
              for r in rs]
-    lib = MS.plan(cfg, items)
+    lib = MS.plan(cfg, items, own="celebration")         # quién sale aquí lo decide lo de abajo
     why = dict(lib["out"])
     no = refuses(doc, way)
     where = {p["id"]: CPH.person_moments(doc, p["id"]) for p in doc["participants"]}

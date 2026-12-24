@@ -86,7 +86,8 @@ class PersonShares:
         """Antes de tocar Drive: lo que LIBRARY ya no deja salir para el envío."""
         from collab.transport import module_share as MS
         p = self.get(rid)
-        plan = MS.plan(self.cfg, [MS.Item(it["source"], it["label"], source=it["source"]) for it in p["items"]])
+        plan = MS.plan(self.cfg, [MS.Item(it["source"], it["label"], source=it["source"]) for it in p["items"]],
+                       own=self.origin)
         if plan["out"]:
             raise DP.Blocked("No se envía: " + "; ".join(f"{n}: {w}" for n, w in plan["out"]))
         return {"warnings": plan["notes"]}
@@ -108,7 +109,7 @@ def publish(drive, cfg: str, origin: str, rid: str, title: str, people: list[dic
         raise ValueError("Falta el correo de al menos una persona.")
     if not items:
         raise ValueError("No hay fotos que enviar.")
-    items, out = _without_no(cfg, items)           # una foto que pasó a «no»: fuera de la lista, y por eso fuera
+    items, out = _without_no(cfg, items, origin)   # una foto que pasó a «no»: fuera de la lista, y por eso fuera
     if not items:                                  # de la carpeta de cada persona (se retira comprobado al enviar)
         n = remove_sources(drive, cfg, rid, [s for s, _n, _w in out]) if PersonShares(cfg).exists(rid) else 0
         raise ValueError("No queda nada que enviar: " + "; ".join(f"{n_}: {w}" for _s, n_, w in out)
@@ -150,12 +151,12 @@ def publish(drive, cfg: str, origin: str, rid: str, title: str, people: list[dic
     return stats
 
 
-def _without_no(cfg: str, items: list[dict]) -> tuple[list[dict], list[tuple[str, str, str]]]:
+def _without_no(cfg: str, items: list[dict], own: str = "") -> tuple[list[dict], list[tuple[str, str, str]]]:
     """(lo que puede salir, [(original, nombre, motivo)] de lo que LIBRARY ya no deja salir). Lo que falta en el
     disco no se aparta aquí: lo dice `recheck`."""
     from collab.transport import module_share as MS
     plan = MS.plan(cfg, [MS.Item(i["source"], i.get("label") or os.path.basename(i["source"]), source=i["source"])
-                         for i in items])
+                         for i in items], own=own)
     why = dict(plan["out"])
     bad = {os.path.normcase(os.path.abspath(it.path)): it.name for it in plan["blocked"]}
     keep = [i for i in items if os.path.normcase(os.path.abspath(i["source"])) not in bad]

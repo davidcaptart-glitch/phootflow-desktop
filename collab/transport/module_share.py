@@ -48,33 +48,45 @@ class Item:
     final: bool = False          # entrega final: el archivo ya exportado para el cliente, tal cual (sin marca)
 
 
-def _catalog(cfg: str):
+UNREAD = ("No se ha podido leer lo que sabe un espacio de quién sale; no se comparte hasta arreglarlo, por si "
+          "alguien de ahí dijo que no.")
+
+
+def _catalog(cfg: str, own: str = ""):
+    """LIBRARY con lo que saben los espacios de quién sale (SPORTS, CELEBRATION, NIGHTLIFE, PORTRAIT…): el único sitio
+    del que sale la regla. Se abre aunque aún no haya catálogo: un «no» de un espacio frena igual."""
     from library import catalog as C
-    if not os.path.isfile(C.default_path(cfg)):
-        return None
-    return C.Catalog.for_cfg(cfg, with_adapters=False)
+    return C.Catalog.for_sharing(cfg, own)
 
 
-def plan(cfg: str, items) -> dict:
-    """{ok: [Item], out: [(nombre, motivo)], blocked: [Item], notes: [...]}: lo que sale y lo que no, sin tocar nada.
-    `blocked` = lo que existe pero no puede salir (un «no», «Solo referencia», marcado para no compartirse): si ya
-    estaba en el enlace, `publish` lo saca."""
+def plan(cfg: str, items, own: str = "") -> dict:
+    """{ok: [Item], out: [(nombre, motivo)], blocked: [Item], blocked_why: [motivo], errors: [texto], notes: [...]}: lo
+    que sale y lo que no, sin tocar nada. `blocked` = lo que existe pero no puede salir (un «no», también el de un
+    espacio, «Solo referencia», marcado para no compartirse): si ya estaba en el enlace, `publish` lo saca. Si un espacio
+    no se ha podido leer (`errors`), nada sale: no se sabe si alguien de ahí dijo que no (no va a `blocked`: no se saca
+    de lo ya compartido por un archivo dañado). `own` = el espacio que comparte (CELEBRATION, NIGHTLIFE, PORTRAIT): aplica
+    él sus reglas de quién sale, así que lo suyo no se mira dos veces."""
     from references import model as RM
     try:
         refs = RM.ref_only_paths(cfg)
     except Exception:  # noqa: BLE001 - sin tableros, ninguna referencia
         refs = set()
-    cat = _catalog(cfg)
-    ok, out, blocked, unknown = [], [], [], 0
+    cat = _catalog(cfg, own)
+    ok, out, blocked, why_b, unknown = [], [], [], [], 0
+
+    def block(it, why):
+        out.append((it.name, why))
+        blocked.append(it)
+        why_b.append(why)
     try:
+        errors = cat.read_errors() if cat is not None else []
         for it in items:
             src = it.source or it.path
             if not it.path or not os.path.isfile(it.path):
                 out.append((it.name, "No se encuentra el archivo."))
                 continue
             if RM.is_ref_only(src, cfg, refs) or RM.is_ref_only(it.path, cfg, refs):
-                out.append((it.name, "Es «Solo referencia»: no se comparte."))
-                blocked.append(it)
+                block(it, "Es «Solo referencia»: no se comparte.")
                 continue
             a = cat.by_path(src) if cat is not None else None
             if a is None:
@@ -82,22 +94,24 @@ def plan(cfg: str, items) -> dict:
                 ok.append(it)
                 continue
             if a["perms"].get("share") is False:
-                out.append((it.name, "Marcado en LIBRARY para no compartirse."))
-                blocked.append(it)
+                block(it, "Marcado en LIBRARY para no compartirse.")
                 continue
             pv = cat.privacy(a["id"])
             if pv["blocked"]:
-                out.append((it.name, " ".join(pv["reasons"]) or "LIBRARY no deja publicarlo."))
-                blocked.append(it)
+                block(it, " ".join(pv["reasons"]) or "LIBRARY no deja publicarlo.")
                 continue
             ok.append(it)
     finally:
         if cat is not None:
             cat.close()
     notes = [UNKNOWN_NOTE.format(n=unknown)] if unknown else []
+    if errors:
+        out += [(it.name, UNREAD) for it in ok]
+        ok, unknown = [], 0
+        notes = [UNREAD + "\n· " + "\n· ".join(errors)]
     if any(i.editable for i in ok):
         notes.append(EDITABLE_WARN)
-    return {"ok": ok, "out": out, "blocked": blocked, "notes": notes}
+    return {"ok": ok, "out": out, "blocked": blocked, "blocked_why": why_b, "errors": errors, "notes": notes}
 
 
 def _safe_name(name: str) -> str:
@@ -209,7 +223,7 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
     from protection import renditions as RN
     if module not in MODULES:
         raise ValueError(f"Módulo desconocido: {module}")
-    p = plan(cfg, items)
+    p = plan(cfg, items, own=module)
     if not p["ok"]:
         withdraw_blocked(drive, cfg, module, ref, p["blocked"])   # lo de antes que ya no puede salir, fuera
         raise ValueError("No queda nada que compartir: " + "; ".join(w for _n, w in p["out"]) if p["out"]
