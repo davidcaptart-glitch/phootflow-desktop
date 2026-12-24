@@ -26,10 +26,11 @@ def main() -> int:
         proto.write(json.dumps(kw, ensure_ascii=False) + "\n")
         proto.flush()
 
-    t = time.perf_counter()
+    t, cpu = time.perf_counter(), time.process_time()
     sys.path.insert(0, a.packages)
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     try:
+        from forms import clock as K
         from forms import occt_assembly as A
         from forms import occt_export as X
         from forms import occt_import as I
@@ -42,7 +43,7 @@ def main() -> int:
         say(event="ready_failed", message=f"{type(e).__name__}: {e}")
         return 1
     say(event="ready", engine="occt", version=O.version(), pid=os.getpid(),
-        load_ms=round((time.perf_counter() - t) * 1000))
+        load_ms=round((time.perf_counter() - t) * 1000), cpu_ms=round((time.process_time() - cpu) * 1000))
     ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS, **L.OPS}
     if a.test:
         ops.update({**O.TEST_OPS, **I.TEST_OPS})
@@ -52,25 +53,35 @@ def main() -> int:
             n, op, d = msg["id"], msg["op"], msg["dir"]
         except (ValueError, KeyError, TypeError):
             continue
+        t0, cpu, miss, wrote = time.perf_counter(), time.process_time(), K.faults(), 0.0
+        read = 0.0
+
+        def clock() -> dict:
+            """Cuánto ha tardado y cuánto de eso ha sido calcular: la diferencia es esperar al equipo."""
+            return {"work": time.perf_counter() - t0 - read - wrote, "cpu": time.process_time() - cpu, "worker_files": read + wrote,
+                    "faults": K.faults() - miss}
         try:
             if op not in ops:
                 raise ValueError(f"operación desconocida: {op}")
             with open(os.path.join(d, "in.json"), encoding="utf-8") as f:
                 data = json.load(f)
+            read = time.perf_counter() - t0
             t = time.perf_counter()
             halt = os.path.join(d, "stop")                     # dejarlo a medias sin parar el proceso, que perdería lo que ya sabe
             R.stop = lambda: os.path.exists(halt)
             out = ops[op](data, d, lambda v, s="": say(id=n, event="progress", value=v, text=s)) or {}
             out["ms"] = round((time.perf_counter() - t) * 1000, 1)
+            t = time.perf_counter()
             part = os.path.join(d, "out.json.part")
             with open(part, "w", encoding="utf-8") as f:
                 json.dump(out, f, ensure_ascii=False)
             os.replace(part, os.path.join(d, "out.json"))
-            say(id=n, event="done")
+            wrote = time.perf_counter() - t
+            say(id=n, event="done", clock=clock())
         except R.Stopped:
             say(id=n, event="stopped")
         except Exception as e:                         # noqa: BLE001
-            say(id=n, event="failed", message=f"{type(e).__name__}: {e}", said=str(e) if type(e) is ValueError else "")
+            say(id=n, event="failed", message=f"{type(e).__name__}: {e}", said=str(e) if type(e) is ValueError else "", clock=clock())
     return 0
 
 

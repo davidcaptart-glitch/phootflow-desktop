@@ -24,6 +24,8 @@ import weakref
 
 import temporales
 
+from . import clock as CK
+
 ENV = "PHOOTFLOW_OCCT"
 START_SECONDS = 30.0
 SECONDS, MB = 60.0, 4000
@@ -277,13 +279,30 @@ class Engine:
              cancel: threading.Event | None = None, soft: threading.Event | None = None) -> dict:
         """Hace `op` y devuelve su resultado. `progress(valor, texto)`; `cancel` = un `Event` (el de `ai_core.jobs.Job`): para el proceso en el
         acto. `soft` = otro: le pide que lo deje, y el proceso sigue vivo con lo que ya sabe; si tarda en contestar, se para."""
+        log, t0 = {"op": op}, time.perf_counter()
+        try:
+            return self._call(op, data, seconds, progress, cancel, soft, log, t0)
+        except EngineError as e:
+            log["end"] = e.code
+            raise
+        finally:
+            CK.note({**log, "total": time.perf_counter() - t0})      # solo lo que tarda de más, y solo en este equipo
+
+    def _call(self, op, data, seconds, progress, cancel, soft, log: dict, t0: float) -> dict:
         with self._lock:
+            t = time.perf_counter()
+            log["queue"] = t - t0
+            fresh = not self.running
             self.start()
+            if fresh:
+                log.update(start=time.perf_counter() - t, start_cpu=self.info.get("cpu_ms", 0) / 1000)
+            t = time.perf_counter()
             n = next(self._ids)
             job = os.path.join(self.work_dir, f"{n}")
             os.makedirs(job, exist_ok=True)
             with open(os.path.join(job, "in.json"), "w", encoding="utf-8") as f:
                 json.dump(data or {}, f, ensure_ascii=False)
+            log.update(files=time.perf_counter() - t, steps=len((data or {}).get("steps") or ()))
             faces = sum(len(s.get("faces") or ()) for s in (data or {}).get("steps") or () if s.get("path"))
             asked, end = False, time.monotonic() + (seconds or max(self.seconds, PER_FACE * faces))
             try:
@@ -319,10 +338,14 @@ class Engine:
                 elif msg.get("event") == "stopped":
                     raise EngineError("cancelled")
                 elif msg.get("event") == "failed":
+                    log.update(msg.get("clock") or {})
                     raise EngineError("failed", str(msg.get("message") or ""), str(msg.get("said") or ""))
                 elif msg.get("event") == "done":
+                    log.update(msg.get("clock") or {})
+                    t = time.perf_counter()
                     with open(os.path.join(job, "out.json"), encoding="utf-8") as f:
                         out = json.load(f)
+                    log["files"] += log.pop("worker_files", 0.0) + time.perf_counter() - t
                     out["dir"] = job
                     self._trim(n)
                     return out
