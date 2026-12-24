@@ -1376,6 +1376,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if getattr(self, "brand_panel", None) is not None:
             self.brand_panel.refresh()      # «puesta · al día» o «la marca ha cambiado» de este diseño
         self.name.setText(d.get("name", ""))
+        self._tab_title()
         self.size_lbl.setText(G.size_label(d))
         self.top_size.setText("· " + G.size_label(d))
         self.canvas.set_page()
@@ -1445,9 +1446,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
 
     def open_path(self, path):
         try:
-            self.load_design(G.load(path))
-        except Exception as ex:
-            QMessageBox.warning(self, "Abrir diseño", f"No se pudo abrir: {ex}")
+            d = G.load(path)
+        except FileNotFoundError:
+            return QMessageBox.warning(self, "Abrir diseño", f"No se encuentra «{os.path.basename(path)}»: se ha "
+                                                             "movido o borrado.")
+        except Exception:  # noqa: BLE001 - un archivo que no es un diseño o está dañado
+            return QMessageBox.warning(self, "Abrir diseño", f"«{os.path.basename(path)}» no es un diseño de GRAPHICS "
+                                                             "o está dañado: no se ha abierto.")
+        self.load_design(d)
 
     def duplicate_design(self):
         d = copy.deepcopy(self.d)
@@ -1484,11 +1490,21 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             it.setData(Qt.UserRole, path)
             self.mine.addItem(it)
 
+    def _tab_title(self):
+        """La pestaña del Shell con el nombre del diseño abierto (la pone al entrar; aquí, al abrir otro o renombrar)."""
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "tabs"):
+            w = w.parentWidget()
+        tabs = getattr(w, "tabs", None)
+        if tabs is not None and hasattr(tabs, "set_title"):
+            tabs.set_title("graphics", self.d.get("name", ""))
+
     def _rename(self):
         n = self.name.text().strip() or "Diseño sin título"
         if n != self.d.get("name"):
             self.d["name"] = n
             self.commit()
+            self._tab_title()
 
     def save_now(self):
         if not self.d.get("elements") and not self.undo_st:
