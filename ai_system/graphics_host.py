@@ -165,6 +165,10 @@ class Host:
         return f"{self.module}:{(self.d or {}).get('id')}"
 
     def export_pdf(self, path: str) -> None:
+        import free_export as FE
+        why = FE.blocked_path(self.module, path)     # versión gratuita: el PDF es de imprenta o vectorial
+        if why:
+            raise PermissionError(why)
         d = self.snapshot()
         mm = d.get("unit") == "mm"
         G.export_pdf(d, path, self.real_cache, bleed_mm=3.0 if mm else 0.0, marks=mm)

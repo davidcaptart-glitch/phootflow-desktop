@@ -189,6 +189,24 @@ class Errand(unittest.TestCase):
         r2 = EN.resume(self.cfg, r.e.id, PV.FakeProvider([]))
         self.assertIsInstance(r2.host, VXH.Host)
 
+    def test_in_the_free_version_it_keeps_the_drawing_without_the_pdf(self):
+        """Versión gratuita de VECTOR (D-289): «Me lo quedo» guarda el dibujo, no escribe el PDF y dice por qué."""
+        import free_export as FE
+        from tests.test_free_export import ent_of
+        self.addCleanup(FE.set_source, None)
+        FE.set_source(lambda: ent_of("PF-PHO"))
+        r = EN.make_runner(self.cfg, ER.new_errand("Un tatuaje de una rosa de línea", [], "vector", "fake",
+                                                   "fake-1"), PV.FakeProvider(script()))
+        r.run_here()
+        path = r.keep(os.path.join(self.cfg, "diseños"))
+        self.assertTrue(os.path.isfile(path))
+        self.assertNotIn("pdf", r.e.results[0])
+        self.assertFalse(any(f.endswith(".pdf") for _, _, fs in os.walk(self.cfg) for f in fs))
+        said = [x["text"] for x in r.e.log if x["kind"] == "status"]
+        self.assertIn("Sin PDF", said[-1])
+        with self.assertRaises(PermissionError):                       # y el anfitrión tampoco lo escribe
+            r.host.export_pdf(os.path.join(self.cfg, "a.pdf"))
+
     def test_the_battery_judges_drawings(self):
         cases = {c["id"]: c for c in BT.load("vector")["cases"]}
         p = PV.FakeProvider(script())

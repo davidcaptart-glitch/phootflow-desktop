@@ -978,12 +978,17 @@ class Runner:
         self._save()
         where = {"flow": "Flow", "vector": "Vector"}.get(self.host.module, "Graphics")
         self._emit("status", f"Guardado en {where}" + (f" con {len(more)} documento{'s' * (len(more) > 1)} más"
-                                                       if more else "") + (" y con su PDF." if pdf else "."),
+                                                       if more else "") + (" y con su PDF." if pdf else ".")
+                   + (f" Sin PDF: {self._no_pdf}" if not pdf and getattr(self, "_no_pdf", "") else ""),
                    state=KEPT, path=path, pdf=pdf)
         return path
 
     def _pdf(self, out_dir: str) -> str:
         """El PDF del diseño en un archivo nuevo (de imprenta si va en mm). '' si no se pudo: no impide guardarlo."""
+        import free_export as FE
+        self._no_pdf = FE.blocked_path(self.host.module, "diseño.pdf")   # versión gratuita: sin PDF, y se dice
+        if self._no_pdf:
+            return ""
         try:
             d = self.host.snapshot()
             os.makedirs(out_dir, exist_ok=True)

@@ -61,6 +61,10 @@ class Host(GH.Host):
         return len((self.d or {}).get("artboards") or [])
 
     def export_pdf(self, path: str) -> None:
+        import free_export as FE
+        why = FE.blocked_path(self.module, path)     # versión gratuita: el PDF es de imprenta o vectorial
+        if why:
+            raise PermissionError(why)
         import vector_pdf as VPDF
         VPDF.export_pdf(self.snapshot(), path)
 

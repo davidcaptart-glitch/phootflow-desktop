@@ -69,6 +69,10 @@ class Host(GH.Host):
         return len((self.d or {}).get("pages") or [])
 
     def export_pdf(self, path: str) -> None:
+        import free_export as FE
+        why = FE.blocked_path(self.module, path)     # versión gratuita: el PDF es de imprenta o vectorial
+        if why:
+            raise PermissionError(why)
         import production as PR
         d = self.snapshot()
         PR.export_print_pdf(d, path, self.real_cache, FC._profile(d, self.ctx))

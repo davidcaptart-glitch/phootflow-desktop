@@ -37,7 +37,6 @@ SPACE = "espacio: cerrado en la versión gratuita (piden el derecho del entorno)
 THREE_D = "módulo 3D (D-281): pide la ruta para una exportación que ya pregunta a la gratuita, o lo propio"
 REPORT = "informe de comentarios de una revisión, no la obra"
 NOT_EXPORT = "no es una salida de archivos (mensajes del encargo o del servidor de herramientas)"
-PENDING_AI = "PENDIENTE: herramientas de la IA (ai_system/, de otra sesión): pedido que preguntan a free_export"
 
 INVENTORY = {
     "academy/ui/library.py::export": OWN + " (tutorial .pftutorial)",
@@ -46,8 +45,6 @@ INVENTORY = {
     "ai_order.py::send": NOT_EXPORT,
     "ai_order_host.py::_compare_act": NOT_EXPORT,
     "ai_order_ui.py::__init__": NOT_EXPORT,
-    "ai_system/flow_host.py::export_pdf": PENDING_AI,
-    "ai_system/graphics_host.py::export_pdf": PENDING_AI,
     "ai_system/local_check.py::speed_test": NOT_EXPORT,
     "ai_system/mcp_server.py::error": NOT_EXPORT,
     "ai_system/mcp_server.py::result": NOT_EXPORT,
