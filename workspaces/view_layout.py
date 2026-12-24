@@ -350,6 +350,7 @@ class PropsPanel(QFrame):
     def __init__(self, title: str = "Propiedades", width: int = PROPS_WIDTH):
         super().__init__()
         self.setObjectName("wsProps")
+        self.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota se aparta a su izquierda
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(f"QFrame#wsProps {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}")
         self.setFixedWidth(width)

@@ -147,6 +147,12 @@ class PropsTest(unittest.TestCase):
         self.assertLess(f.minimumSizeHint().height(), 600)
         f.close()
 
+    def test_la_mascota_no_tapa_las_propiedades(self):
+        import assistant_ui
+        f = frame()
+        self.assertTrue(f.datos.property(assistant_ui.AVOID))
+        f.close()
+
     def test_una_sola_accion_principal(self):
         f = frame()
         f.page("job").primary("Nuevo")
