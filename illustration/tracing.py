@@ -289,13 +289,12 @@ class Painter:
 
     def crop(self, m: dict, w: int, h: int, samples: int = 12):
         """El modelo encuadrado para una miniatura."""
-        side = int(max(w / 1.0, h) * 1.36)
         v = self.view(m)
-        img = self._still(m, side, samples, False)
-        xs = [p[0] for p in v.handles().values()]
-        cx = (min(xs) + max(xs)) / 2 / SC.SIDE * side
-        x, y = int(cx - w / 2), int((SC.FLOOR + 60) / SC.SIDE * side - h)
-        return img.copy(x, y, w, h)
+        q = np.array([v.at(p) for p in self.body(m)["v"][::211] + [0, v.floor, 0]])
+        (x0, y0), (x1, y1) = q.min(axis=0) - 70, q.max(axis=0) + 70
+        k = min(w / (x1 - x0), h / max(1500.0, y1 - y0))           # quien se agacha no sale más grande que quien está de pie
+        img = self._still(m, max(8, round(SC.SIDE * k)), samples, False)
+        return img.copy(round((x0 + x1) / 2 * k - w / 2), round(y1 * k - h), w, h)
 
     def _still(self, m: dict, side: int, samples: int, lines: bool):
         from render3d import shots as SH, still as ST

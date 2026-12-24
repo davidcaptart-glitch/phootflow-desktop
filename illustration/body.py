@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import json
 import math
+import os
 
 import numpy as np
 
@@ -130,7 +131,7 @@ def _fit(key: str, folder: str | None) -> dict:
         if best and best[0] < .06:                                 # ya casa: no se busca más
             break
         a = math.radians(yaw)
-        trunk = {"side": -d["ln"] * math.cos(a), "bend": d["ln"] * -math.sin(a), "look": d["yaw"], "nod": -d["pitch"] - d["ht"] * math.sin(a)}
+        trunk = {"side": -d["ln"] * math.cos(a), "bend": d["ln"] * -math.sin(a), "nod": -d["ht"] * math.sin(a)}
         trunk = BP.clean({k: v for k, v in trunk.items() if abs(v) > .05})
         pose, off, total = dict(trunk), {}, .02 * abs(abs(yaw) - 62) / 30
         for (m, s), ch in chains.items():
@@ -145,14 +146,34 @@ def _fit(key: str, folder: str | None) -> dict:
     return best[1]
 
 
+@functools.lru_cache(maxsize=1)
+def _known() -> dict:
+    """Las posturas de la casa y sus espejos, ya calculadas (`tools/crear_posturas_ilustracion.py`)."""
+    try:
+        with open(os.path.join(AN.ASSETS, "posturas_3d.json"), encoding="utf-8") as f:
+            return json.load(f)["posturas"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def key_of(pose: dict) -> str:
+    p = AN.clean_pose(pose)
+    return json.dumps({k: p[k] for k in ("ln", "ht", "ua", "fa", "th", "sh", "fs", "side")}, sort_keys=True)
+
+
+def quick(pose: dict) -> bool:
+    """¿Se sabe ya? Si no, `fit` tarda un par de segundos: en un hilo."""
+    return key_of(pose) in _known()
+
+
 def fit(pose: dict, face: dict | None = None, folder: str | None = None) -> dict:
     """La postura del dibujo en los mandos del cuerpo común, vista desde `yaw`. `off`: lo que se separa cada miembro, en grados."""
-    p = AN.clean_pose(pose)
-    f = face or {}
-    key = {k: p[k] for k in ("ln", "ht", "ua", "fa", "th", "sh", "fs", "side")}
-    key.update(yaw=round(float(f.get("yaw", 0)), 1), pitch=round(float(f.get("pitch", 0)), 1))
-    r = _fit(json.dumps(key, sort_keys=True), folder)
-    return {"yaw": r["yaw"], "pose": dict(r["pose"]), "off": dict(r["off"])}
+    from body3d import pose as BP
+    k = key_of(pose)
+    r = _known().get(k) or _fit(k, folder)
+    out, f = dict(r["pose"]), face or {}
+    out["look"], out["nod"] = float(f.get("yaw", 0)), out.get("nod", 0.0) - float(f.get("pitch", 0))
+    return {"yaw": r["yaw"], "pose": {k: v for k, v in BP.clean(out).items() if v or k not in ("look", "nod")}, "off": dict(r["off"])}
 
 
 # ---------------------------------------------------------------- medidas

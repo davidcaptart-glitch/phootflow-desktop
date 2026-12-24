@@ -314,6 +314,15 @@ class Bar(QWidget):
         self.s.blockSignals(False)
         self.val.setText(self.say(v))
 
+    def set_range(self, lo: float, hi: float) -> None:
+        self.s.blockSignals(True)
+        self.s.setRange(round(lo / self.step), round(hi / self.step))
+        self.s.blockSignals(False)
+
+    def set_title(self, title: str) -> None:
+        self.lab.setText(title)
+        self.s.setAccessibleName(title)
+
     def value(self) -> float:
         return self.s.value() * self.step
 

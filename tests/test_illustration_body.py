@@ -1,5 +1,6 @@
 """ILLUSTRATION STUDIO y el cuerpo 3D común (D-365, D-374, D-380): la postura del dibujo en el esqueleto, el modelo para calcar y su capa.
 El modelo va siempre vestido: aquí también se comprueba."""
+import copy
 import glob
 import json
 import math
@@ -197,6 +198,182 @@ class TestCuerpo(unittest.TestCase):
         self.assertGreater(im.pixelColor(200, 190).alpha(), 200)
         li = p.picture(dict(m, look="lineas"), 400, 4)
         self.assertLess(sum(li.pixelColor(200, y).alpha() > 128 for y in range(400)), 60)
+
+class FakePainter:
+    """Como el de verdad pero sin OpenGL: una mancha del color del papel del modelo."""
+    ok, why = True, ""
+    made = []
+
+    def __init__(self, folder=None):
+        self.asked = []
+        FakePainter.made.append(self)
+
+    def view(self, m):
+        return T.View(m)
+
+    def picture(self, m, side, samples=1, lines=None):
+        self.asked.append((side, samples))
+        return flat()
+
+    def crop(self, m, w, h, samples=1):
+        return flat().scaled(w, h)
+
+    def close(self):
+        pass
+
+
+class TestVentana(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        from PySide6.QtCore import QSettings
+        from illustration.view import IllustrationView
+        from tests.test_illustration import Host
+        self.cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.cfg, True)
+        QSettings("PhootFlow", "PhootFlow").remove("illustration/last")
+        for p in (mock.patch.object(T, "Painter", FakePainter),):
+            p.start()
+            self.addCleanup(p.stop)
+        self.host = Host(self.cfg)
+        self.v = IllustrationView(self.cfg, self.host)
+        self.v._info, self.v._confirm = (lambda _t: None), (lambda _t: True)
+        self.addCleanup(self.v.deleteLater)
+        self.addCleanup(self.v.shutdown)
+        self.p = self.v.p_model
+
+    def wait(self, ok, secs=40):
+        import time
+        end = time.time() + secs
+        while not ok() and time.time() < end:
+            app.processEvents()
+            time.sleep(.01)
+        self.assertTrue(ok())
+
+    def begin(self, cid="abuelo"):
+        self.v.style_chips["comic"].click()
+        self.v.choose(cid)
+        self.v.c_model.setChecked(True)
+        self.v.start()
+        self.wait(lambda: self.p.ready and self.v.doc["model"] and not self.p._want)
+
+    def test_sin_el_cuerpo_se_ofrece(self):
+        from unittest import mock
+        self.v.choose("exploradora")
+        self.v.start()
+        with mock.patch.object(source, "ready", return_value=False), mock.patch.object(source, "install") as get:
+            self.v.frame.go("model")
+            self.assertEqual(self.p.root.currentIndex(), 0)
+            self.assertFalse(self.p.b_get.isHidden())
+            get.assert_not_called()                                                 # nada se descarga solo
+            self.assertIsNone(self.p.image(T.clean({})))
+        self.assertIsNone(self.v.doc["model"])
+
+    def test_sin_opengl_se_dice(self):
+        from unittest import mock
+        self.v.choose("exploradora")
+        self.v.start()
+        with mock.patch.object(source, "ready", return_value=True), mock.patch.object(FakePainter, "ok", False), \
+                mock.patch.object(FakePainter, "why", "Este equipo no puede"):
+            self.v.frame.go("model")
+        self.assertEqual((self.p.root.currentIndex(), self.p.miss_text.text()), (0, "Este equipo no puede"))
+        self.assertTrue(self.p.b_get.isHidden())
+
+    @unittest.skipUnless(source.ready(), "sin los archivos del cuerpo")
+    def test_empezar_calcando(self):
+        self.begin()
+        doc = self.v.doc
+        self.assertEqual((self.v.frame.current(), doc["figure"], doc["guide"]["visible"]), ("model", False, False))
+        self.assertEqual((doc["model"]["spec"]["sex"], doc["model"]["from"]), ("male", doc["character"]["pose"]["id"]))
+        self.p.lights["lado"].click()
+        self.p.go("trace")
+        self.p.looks["entero"].click()
+        self.assertEqual((T.light_of(doc["model"]), doc["model"]["look"]), ("lado", "entero"))
+        self.p.b_op.s.setValue(12)
+        self.assertAlmostEqual(self.v.doc["model"]["opacity"], .6)
+        self.assertFalse(self.p.b_fashion.isEnabled())
+        self.p.steps["trace"].primary.click()
+        self.assertEqual(self.v.frame.current(), "paint")
+        vd = IM.load_drawing(self.v._pdir())
+        g = SC.layer_of(vd, SC.MODEL)
+        self.assertEqual((g["locked"], g["opacity"], g["visible"]), (True, 1, True))
+        self.assertIsNone(SC.layer_of(vd, SC.ROLE))
+        n = len(self.p.painter.asked)
+        self.v.frame.go("sheet")
+        self.v.frame.go("paint")
+        self.assertEqual(len(self.p.painter.asked), n)                              # sin cambios no se vuelve a pintar
+
+    @unittest.skipUnless(source.ready(), "sin los archivos del cuerpo")
+    def test_cuerpo_postura_y_deshacer(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        self.begin("exploradora")
+        self.assertEqual(self.v.doc["model"]["spec"]["sex"], "female")
+        self.p.sexes["male"].click()
+        self.p.kinds["heavy"].click()
+        self.assertEqual((self.v.doc["model"]["spec"]["sex"], self.p.kinds["heavy"].title), ("male", "Grueso"))
+        self.p.b_tall.s.setValue(190)
+        self.assertEqual(self.v.doc["model"]["spec"]["height_mm"], 1900)
+        self.p.pose_cards["senalar"].click()
+        self.assertEqual(self.v.doc["model"]["from"], "senalar")
+        st, was = self.p.stage, copy.deepcopy(self.v.doc["model"])
+        st.resize(500, 600)
+        a = st.to_view(*st.view.handles()["codo.L"]).toPoint()
+        QTest.mousePress(st, Qt.LeftButton, Qt.NoModifier, a)
+        QTest.mouseMove(st, a + QPoint(10, -20))
+        QTest.mouseMove(st, a + QPoint(20, -40))
+        QTest.mouseRelease(st, Qt.LeftButton, Qt.NoModifier, a + QPoint(20, -40))
+        now = self.v.doc["model"]
+        self.assertNotEqual(now["pose"], was["pose"])
+        self.assertEqual((st.focus_key, now["from"]), ("codo.L", ""))
+        self.assertIn("CODO IZQUIERDO", self.p.j_head.text().upper())
+        self.v.b_undo.click()                                                       # un arrastre, un paso
+        self.assertEqual(self.v.doc["model"], was)
+        self.assertEqual(self.p.m, was)
+        q = QPoint(12, 300)
+        QTest.mousePress(st, Qt.LeftButton, Qt.NoModifier, q)
+        QTest.mouseMove(st, q + QPoint(40, 0))
+        QTest.mouseRelease(st, Qt.LeftButton, Qt.NoModifier, q + QPoint(40, 0))
+        self.assertAlmostEqual(A.wrap(self.v.doc["model"]["yaw"] - was["yaw"]), -20)
+        self.assertEqual(self.v.doc["model"]["pose"], was["pose"])
+        self.p.remove()
+        self.assertIsNone(self.v.doc["model"])
+
+    @unittest.skipUnless(source.ready(), "sin los archivos del cuerpo")
+    def test_la_bola_de_la_luz(self):
+        self.begin()
+        b = self.p.ball
+        b.resize(200, 176)
+        for yaw, pitch in ((32, 52), (-78, 14), (0, 0), (90, 0), (120, 20)):
+            b.set(yaw, pitch)
+            q = b.spot()
+            b._to(q)
+            got = self.v.doc["model"]["light"]
+            self.assertAlmostEqual(got[0], yaw, delta=1.5)
+            self.assertAlmostEqual(got[1], pitch, delta=1.5)
+
+    def test_la_edad(self):
+        self.v.choose("exploradora")
+        self.v.start()
+        self.v.ages["nino"].click()
+        self.assertEqual(self.v.doc["character"]["age"], "nino")
+        self.assertTrue(B.can_be_3d(self.v.doc["character"]))
+        self.v.ages["adulto"].click()
+        self.assertFalse(B.can_be_3d(self.v.doc["character"]))
+
+
+class TestGuardadas(unittest.TestCase):
+    def test_estan_todas_y_son_las_de_ahora(self):
+        for p in A.poses():
+            self.assertTrue(B.quick(p) and B.quick(A.mirror(p)), p["name"])
+        self.assertFalse(B.quick(dict(A.pose_by("correr"), ln=31.5)))
+
+    @unittest.skipUnless(source.ready(), "sin los archivos del cuerpo")
+    def test_calculada_otra_vez_da_lo_mismo(self):
+        k = B.key_of(A.pose_by("senalar"))
+        now, was = B._fit(k, None), B._known()[k]
+        self.assertAlmostEqual(now["yaw"], was["yaw"], 3)
+        for c, v in was["pose"].items():
+            self.assertAlmostEqual(now["pose"][c], v, 2)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-"""ILLUSTRATION STUDIO: la ventana del espacio (Qt; lámina aprobada Ilustracion, seis pantallas, D-357).
+"""ILLUSTRATION STUDIO: la ventana del espacio (Qt; láminas aprobadas Ilustracion, D-357, e Ilustracion2, D-374).
 
-Empezar → Medidas → Posturas → Cara y manos → Pintar → Hoja. La lógica está en `anatomy`, `scene`, `sheet`, `model` y
+Empezar → Medidas → Posturas → Cara y manos → Colores → (Modelo 3D: `model_page`) → Pintar → Hoja. La lógica está en `anatomy`, `scene`, `sheet`, `model` y
 `store`; el lienzo de Pintar es la VectorView del Shell (`paint_page`). Lo pintado a mano no se mueve con la postura, y se dice."""
 from __future__ import annotations
 
@@ -154,11 +154,15 @@ class IllustrationView(QWidget):
         self.frame = VK.WorkspaceFrame(WS)
         v.addWidget(self.frame)
         self._topbar()
+        from illustration.model_page import ModelPage
         self.paint = PaintPage(self)
+        self.p_model = ModelPage(self)
+        self.p_model.done.connect(lambda: self.frame.go("paint"))
         self.paint.next_step.connect(lambda: self.frame.go("sheet"))
         for key, title, icon, w in (("panel", "Personajes", "person", self._start_page()), ("measures", "Medidas", "sliders", self._body_page()),
                                     ("poses", "Posturas", "dance", self._pose_page()), ("face", "Cara y manos", "eyes", self._face_page()),
                                     ("colors", "Colores", "palette", self._color_page()),
+                                    ("model", "Modelo 3D", "part3d", self.p_model),
                                     ("paint", "Pintar", "pencil", self.paint), ("sheet", "Hoja del personaje", "layers", self._sheet_page())):
             self.frame.add_page(key, title, icon, w)
             self.frame.nav.item(self.frame.nav.count() - 1).setToolTip(title)
@@ -294,8 +298,9 @@ class IllustrationView(QWidget):
         d.addWidget(self.d_with)
         self.c_whole = _chip("El dibujo entero", on=True)
         self.c_guide = _chip("Solo la guía, para calcar", "Se ve el muñeco y dibujas tú encima")
+        self.c_model = _chip("Un modelo 3D, para calcar", "Un cuerpo con su postura y su luz, debajo de tu dibujo. Nunca sale en la imagen")
         gg = QButtonGroup(w)
-        for x in (self.c_whole, self.c_guide):
+        for x in (self.c_whole, self.c_guide, self.c_model):
             gg.addButton(x)
             x.clicked.connect(lambda: self._figure(self.c_whole.isChecked()))
             d.addWidget(x)
@@ -408,13 +413,13 @@ class IllustrationView(QWidget):
             b.clicked.connect(lambda _=False, k=k, n=n: self._color(k, n))
             self.d_colors.addWidget(b)
         self.d_colors.addStretch(1)
-        for w in (self.d_colors_t, self.b_look, self.d_with, self.c_whole, self.c_guide):
+        for w in (self.d_colors_t, self.b_look, self.d_with, self.c_whole, self.c_guide, self.c_model):
             w.setVisible(c is not None)
         self.d_back.setVisible(comic)
         if comic:
             self.back_chips[c["back"]["kind"]].setChecked(True)
         if doc and c:
-            (self.c_whole if self.doc["figure"] else self.c_guide).setChecked(True)
+            (self.c_whole if self.doc["figure"] else self.c_model if self.doc["model"] else self.c_guide).setChecked(True)
         self.b_start.setText("Seguir" if doc else "Empezar")
 
     def _look(self, **new) -> None:
@@ -473,16 +478,20 @@ class IllustrationView(QWidget):
 
     def start(self) -> None:
         """Empezar: un proyecto nuevo. El que hubiera queda guardado en «Mis personajes»."""
+        calco = self.chosen not in ("doc", "blank") and self.c_model.isChecked()      # `_set_doc` vuelve a marcar lo del proyecto
         if self.chosen != "doc":
             self.save_now()
             c = copy.deepcopy(self.draft) if self.chosen != "blank" else None
             doc = IM.new_project(c["name"] if c else "Mi dibujo", c, self.c_whole.isChecked() or c is None)
+            if c and self.c_model.isChecked():
+                doc["guide"]["visible"] = False                    # manda el modelo: el muñeco de líneas estorba
             try:
                 ST.save(self.cfg, doc)
             except OSError as e:
                 return self._info(f"No se ha podido guardar el personaje:\n{claro(e)}")
             self._set_doc(doc)
-        self.frame.go("measures" if self.doc["character"] else "paint")
+        calco = self.doc["character"] is not None and (calco or self.c_model.isChecked())
+        self.frame.go("model" if calco else "measures" if self.doc["character"] else "paint")
 
     # ---------------------------------------------------------------- 2 · Medidas
     def _body_page(self) -> QWidget:
@@ -493,7 +502,7 @@ class IllustrationView(QWidget):
         self.ages = {}
         for i, (k, n, b) in enumerate(AN.AGES):
             c = self.ages[k] = PicCard(n, lambda a, h, r, b=b: guide_picture({"body": b}, a, h, r, 20), size=(60, 94))
-            c.clicked.connect(lambda _=False, b=b: self._age(b))
+            c.clicked.connect(lambda _=False, b=b, k=k: self._age(b, k))
             g.addWidget(c, i // 3, i % 3)
         w.left.addLayout(g)
         w.left.addWidget(_head("A tu gusto"))
@@ -556,8 +565,8 @@ class IllustrationView(QWidget):
         setattr(stage, what, chip.isChecked())
         stage.update()
 
-    def _age(self, body: dict) -> None:
-        self._edit({"body": AN.clean_body(body)}, "Cambiar de edad o estilo")
+    def _age(self, body: dict, kind: str) -> None:
+        self._edit({"body": AN.clean_body(body), "age": "nino" if kind in ("bebe", "nino") else "adulto"}, "Cambiar de edad o estilo")
         self._commit()
 
     def _measure(self, key: str, v: float) -> None:
@@ -1155,6 +1164,9 @@ class IllustrationView(QWidget):
         out = IM.sync(self.doc, self._pdir())
         if out["kept"]:
             self.kept = f"Lo que retocaste a mano está en la capa «{out['kept']}», oculta"
+        img = self.p_model.image(self.doc["model"]) if IM.model_stale(self.doc, self._pdir()) else None
+        if img is not None or not IM.model_stale(self.doc, self._pdir()):
+            IM.sync_model(self.doc, self._pdir(), img)
 
     def _load_paint(self) -> None:
         """Lo pintado, para verlo suave debajo del muñeco y avisar de que no se mueve."""
@@ -1196,7 +1208,7 @@ class IllustrationView(QWidget):
             view.save_now()
             self.paint.detach()
             if self.doc and IM.read_back(self.doc, self._pdir()):
-                self._commit("La guía")
+                self._commit("La guía y el modelo")
             self._buttons()
 
     def close_paint(self) -> None:
@@ -1218,6 +1230,10 @@ class IllustrationView(QWidget):
             self._refresh()
         elif key == "face":
             self._refresh()
+        elif key == "model" and self.doc:
+            if not IM.has_drawing(self._pdir()):
+                IM.create_drawing(self.doc, self._pdir())
+            self.p_model.open()
         elif key == "colors" and self.doc:
             self.before = copy.deepcopy(self.doc["character"])
             self._show_colors()
@@ -1305,6 +1321,8 @@ class IllustrationView(QWidget):
             self._show_colors()
         self._load_paint()
         self._buttons()
+        if self.frame.current() == "model":
+            self.p_model.swapped()
         if self.frame.current() == "sheet":
             self._sync() if self.doc else None
             self._refresh_sheet()
@@ -1321,7 +1339,7 @@ class IllustrationView(QWidget):
         self._tell("")
         self.chosen = "doc" if doc else "exploradora"
         self.draft = None
-        for k in ("measures", "poses", "face", "colors", "paint", "sheet"):
+        for k in ("measures", "poses", "face", "colors", "model", "paint", "sheet"):
             self.frame.set_enabled(k, doc is not None and (k != "colors" or doc["character"] is not None))
         self._fill_poses()
         if doc:
@@ -1379,6 +1397,7 @@ class IllustrationView(QWidget):
 
     def shutdown(self) -> None:
         self.close_paint()
+        self.p_model.close()
         self.save_now()
 
     def _rename(self) -> None:
