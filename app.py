@@ -14,6 +14,17 @@ import traceback
 if "--selftest" in sys.argv:      # antes que nada: la prueba del build no toca los ajustes ni los datos de este equipo
     import aislar
     aislar.activate()
+elif __name__ == "__main__" and not getattr(sys, "frozen", False):
+    import updater                # una actualización que se quedó a medias se arregla antes de cargar lo demás
+    if hasattr(updater, "ready"):
+        updater.ready()
+    elif updater.mode() == "source":                 # ni el actualizador llegó a cambiarse: es aún el de antes
+        try:
+            updater.apply(updater.latest())
+        except Exception:
+            ctypes.windll.user32.MessageBoxW(None, "La última actualización se quedó a medias. Comprueba que hay internet y espacio libre "
+                                             "en el disco y vuelve a abrir PhootFlow. Tus fotos y tus trabajos no se han tocado.", "PhootFlow", 0x30)
+        sys.exit(0)
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
@@ -2116,7 +2127,9 @@ class Main(QMainWindow):
 
     def fill_grid(self):
         self._thumbs.clear()
+        self.grid.blockSignals(True)      # al vaciarla «elige» fotos de la sesión de antes, que ya no están
         self.grid.clear()
+        self.grid.blockSignals(False)
         for i, ph in enumerate(self.photos):
             it = QListWidgetItem()
             it.setData(ROLE_IDX, i)
@@ -3929,6 +3942,12 @@ def selftest() -> int:
         assert E._detector("yunet") is not False, "falta el modelo YuNet"
         assert not E._detector("eye").empty()
         # la IA tiene que viajar dentro del .exe (los modelos se descargan al usarla; aquí solo los paquetes)
+        # los espacios se cargan por su nombre: si el compilado no los trae, el programa abriría igual, pero sin ellos
+        import importlib
+        import workspaces.registry as WSR
+        assert not WSR.load_errors(), WSR.load_errors()
+        for w_ in WSR.all_workspaces():
+            importlib.import_module(w_.view.partition(":")[0])
         import eyes
         import onnxruntime  # noqa: F401
         import scene_ai  # noqa: F401

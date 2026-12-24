@@ -27,6 +27,7 @@ Copy-Item -Recurse -Force (Join-Path $x "PhootFlow\*") $dest
 
 Write-Host "Instalando dependencias…"
 & $py -m pip install --disable-pip-version-check -q -r (Join-Path $dest "requirements.txt")
+if ($LASTEXITCODE -ne 0) { throw "No se han podido instalar las dependencias. Comprueba la conexión y el espacio libre, y vuelve a ejecutar este instalador." }
 & $py -m pip install --disable-pip-version-check -q --no-deps -r (Join-Path $dest "requirements-nodeps.txt")
 
 $pyw = Join-Path (Split-Path $py) "pythonw.exe"

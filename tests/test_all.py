@@ -1507,11 +1507,11 @@ class Updater(unittest.TestCase):
         open(os.path.join(target, "app.py"), "w").write("viejo")
         open(os.path.join(target, "requirements.txt"), "w").write("x")
         with zipfile.ZipFile(z, "w") as zz:
-            zz.writestr("PhootFlow/app.py", "nuevo")
+            zz.writestr("PhootFlow/app.py", "nuevo = 1")
             zz.writestr("PhootFlow/assets/a.png", "png")
             zz.writestr("PhootFlow/requirements.txt", "x")
         updater.install_source(z, target)
-        self.assertEqual(open(os.path.join(target, "app.py")).read(), "nuevo")
+        self.assertEqual(open(os.path.join(target, "app.py")).read(), "nuevo = 1")
         self.assertTrue(os.path.exists(os.path.join(target, "assets", "a.png")))
         with zipfile.ZipFile(z, "w") as zz:
             zz.writestr("../fuera.py", "x")
