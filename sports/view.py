@@ -1177,7 +1177,9 @@ class SportsView(QWidget):
                 self.open_in_events()
 
     def open_in_events(self) -> None:
-        s = self._cur_session()
+        self.open_session(self._cur_session())
+
+    def open_session(self, s: dict | None) -> None:
         if s is None:
             return
         if not os.path.isdir(s["folder"]):

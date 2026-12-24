@@ -58,6 +58,22 @@ def link(sessions: list, folder: str, label: str = "", photographer: str = "", o
     return s
 
 
+def relink(sessions: list, s: dict, folder: str) -> dict:
+    """La carpeta de `s` se ha movido a `folder`: cambia solo el enlace (y la salida, si estaba dentro de la de antes)."""
+    folder = os.path.normpath(os.path.abspath(folder))
+    if not os.path.isdir(folder):
+        raise ValueError(f"No existe la carpeta: {folder}")
+    if any(x is not s and os.path.normcase(x["folder"]) == os.path.normcase(folder) for x in sessions):
+        raise ValueError("Esa carpeta ya está enlazada en este evento.")
+    if not stats(dict(s, folder=folder, out=""))["photos"]:
+        raise ValueError("En esa carpeta no hay fotos. Elige la que tiene las fotos de la sesión.")
+    old = s["folder"]
+    if s["out"] and os.path.normcase(s["out"]).startswith(os.path.normcase(old) + os.sep):
+        s["out"] = os.path.join(folder, os.path.relpath(s["out"], old))
+    s["folder"] = folder
+    return s
+
+
 def default_out(folder: str) -> str:
     """Carpeta de salida de una sesión: la de su archivo «.phootflow» si lo tiene; si no, «Editadas»."""
     import session_file as SF

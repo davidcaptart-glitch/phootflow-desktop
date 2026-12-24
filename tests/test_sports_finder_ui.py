@@ -65,6 +65,52 @@ class Ventana(Base):
                 return
         raise AssertionError(name)
 
+    def test_sin_fotos_un_solo_aviso_y_carpeta_perdida(self):
+        v, f = self.v, self.v.finder
+        v.show_section("finder")
+        self.assertFalse(f.e_pick.isHidden())
+        self.assertTrue(f.e_none.isHidden() and f.lost_card.isHidden())
+        self.pick("Ana")
+        self.assertTrue(f.empty.isHidden())
+        SM.add(self.doc, "athletes", name="Bea Sin Fotos", teams=list(self.ana["teams"]))
+        f.refresh()
+        self.pick("Bea")
+        self.assertTrue(f.e_pick.isHidden())
+        self.assertFalse(f.empty.isHidden() or f.e_none.isHidden())
+        self.assertTrue(f.folders.isHidden())
+        # la carpeta del partido se ha movido
+        s = self.ev_session()
+        old, new = s["folder"], self.folder + " movida"
+        os.rename(old, new)
+        f.refresh()
+        self.assertFalse(f.lost_card.isHidden())
+        empty = os.path.join(self.dir, "vacia")
+        os.makedirs(empty)
+        self.assertFalse(f.relink(empty))                        # sin fotos: no se acepta
+        self.assertIn("no hay fotos", self.msgs[-1])
+        with open(os.path.join(new, "DSC00001.arw"), "wb") as fh:
+            fh.write(b"x")
+        self.assertTrue(f.relink(new))
+        self.assertTrue(f.lost_card.isHidden())
+        self.pick("Ana")
+        self.assertEqual(len(f.hits), 6)
+
+    def test_ver_en_events_las_que_faltan(self):
+        opened = []
+        self.v.open_session = opened.append
+        f = self.v.finder
+        self.v.show_section("finder")
+        self.pick("Ana")
+        f._copied = {"missing_hits": f.hits[:2]}
+        f.done_row.show()
+        f.b_see_missing.click()
+        self.assertEqual([s["id"] for s in opened], [self.ev_session()["id"]])
+        f.show_athlete("")
+        self.assertTrue(f.done_row.isHidden())
+
+    def ev_session(self):
+        return SM.item(self.doc, "events", self.ev["id"])["sessions"][0]
+
     def test_buscar_confirmar_y_copiar(self):
         v = self.v
         v.show_section("finder")

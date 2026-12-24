@@ -328,7 +328,7 @@ def export_athlete(doc: dict, athlete_id: str, hits: list[Hit], dest: str, progr
     plan = export_plan(doc, athlete_id, hits, dest, parts)
     jobs, base = plan["jobs"], plan["folder"]
     rep = {"copied": 0, "same": 0, "missing": len(plan["missing"]), "folder": base,
-           "missing_names": [h.photo for h in plan["missing"]]}
+           "missing_names": [h.photo for h in plan["missing"]], "missing_hits": plan["missing"]}
     for i, (src, dst) in enumerate(jobs):
         s = os.stat(src)
         if os.path.exists(dst) and os.path.getsize(dst) == s.st_size and os.stat(dst).st_mtime_ns >= s.st_mtime_ns:

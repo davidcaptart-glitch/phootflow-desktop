@@ -29,6 +29,7 @@ import sports.finder as F
 import sports.model as SM
 import theme as T
 from sports.store import STORE
+from workspaces import photo_sessions as PS
 from workspaces import view_kit as VK
 
 ALL_CLUBS = "*"
@@ -410,38 +411,56 @@ class FinderPage(QWidget):
         self.grid.setSpacing(10)
         pg.add(self.grid_host)
         self.done_note = VK.note("", "muted")
-        pg.add(self.done_note)
+        self.b_open_copied = VK.button("Abrir la carpeta", "ghost", "folder")
+        self.b_open_copied.clicked.connect(self.open_copied)
+        self.b_see_missing = VK.button("", "ghost", "events")
+        self.b_see_missing.clicked.connect(self.see_missing)
+        self.done_row = QWidget()
+        drow = QHBoxLayout(self.done_row)
+        drow.setContentsMargins(0, 0, 0, 0)
+        drow.addWidget(self.done_note, 1)
+        drow.addWidget(self.b_open_copied)
+        drow.addWidget(self.b_see_missing)
+        self.done_row.hide()
+        pg.add(self.done_row)
         self.folders = VK.Card("Cómo quedan las carpetas al copiar")
         self.folders_text = QLabel()
         self.folders.add(self.folders_text)
         self.folders.add(VK.note("Se eligen al copiar (club, categoría, deportista, partido). Las reglas de permiso son "
                                  "las de siempre: sin permiso de imagen no se copia.", "faint"))
         pg.add(self.folders)
+        self.lost_card = self._lost_card()
+        pg.add(self.lost_card)
         self.empty = self._empty_state()
         pg.add(self.empty)
 
     def _empty_state(self) -> QWidget:
+        """Lo que se ve sin fotos: una tarjeta según el momento (elige a alguien / aún no hay suyas), la de la carpeta que
+        falta solo si falta, y de dónde salen las propuestas."""
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(VK.note("TRES MOMENTOS · no se ven a la vez", "faint"))
-        row = QHBoxLayout()
-        for title, text, btns in (
-                ("Elige a un deportista", "Verás sus fotos de todos los partidos del club, juntas.", ()),
-                ("Aún no hay fotos suyas", "Clasifica un partido o márcalas a mano: «Esta foto es de…».",
-                 (("Ir a Clasificar", lambda: self.view.show_section("classify")),
-                  ("Ver las de su equipo", lambda: self.c_with_team.setChecked(True)))),
-                ("Falta una carpeta", "No se encuentra la carpeta de un partido. Lo demás se sigue viendo.",
-                 (("Ir a Eventos", lambda: self.view.show_section("events")),))):
+
+        def card(title, text, btns=()):
             c = VK.Card(title)
-            c.add(VK.note(text, "muted"))
+            n = VK.note(text, "muted")
+            c.add(n)
+            row = QHBoxLayout()
             for t, fn in btns:
                 b = VK.button(t, "ghost")
                 b.clicked.connect(fn)
-                c.add(b)
-            row.addWidget(c, 1)
-        v.addLayout(row)
-        c = VK.Card("De dónde salen las propuestas")
+                row.addWidget(b)
+            row.addStretch(1)
+            if btns:
+                c.add(row)
+            v.addWidget(c)
+            return c, n
+        self.e_pick, self.e_pick_text = card("Elige a un deportista", "")
+        self.e_none, _n = card(
+            "Aún no hay fotos suyas", "Clasifica un partido o márcalas a mano: «Esta foto es de…».",
+            (("Ir a Clasificar", lambda: self.view.show_section("classify")),
+             ("Ver las de su equipo", lambda: self.c_with_team.setChecked(True))))
+        c = self.e_sources = VK.Card("De dónde salen las propuestas")
         for t in ("✓ A mano · lo que tú marcas manda siempre",
                   "✓ Color de la equipación · dice el equipo, no la persona",
                   "✓ Número del dorsal · propone a la persona. El lector se descarga aparte, en "
@@ -451,6 +470,48 @@ class FinderPage(QWidget):
         c.add(self.faces_note)
         v.addWidget(c)
         return w
+
+    def _lost_card(self) -> QWidget:
+        c = VK.Card("Falta una carpeta")
+        self.e_lost_text = VK.note("", "warn")
+        c.add(self.e_lost_text)
+        self.b_relink = VK.button("Buscar la carpeta…", "ghost", "folder")
+        self.b_relink.clicked.connect(lambda: self.relink())
+        row = QHBoxLayout()
+        row.addWidget(self.b_relink)
+        row.addStretch(1)
+        c.add(row)
+        return c
+
+    def lost(self) -> list[tuple[dict, dict, dict]]:
+        """(club, evento, sesión) de los partidos cuya carpeta ya no está donde estaba."""
+        return [(d, e, s) for d in self.docs() for e in d["events"] for s in e["sessions"]
+                if not os.path.isdir(s["folder"])]
+
+    def relink(self, folder: str = "") -> bool:
+        """Dice dónde está ahora la carpeta de un partido perdido. Solo cambia el enlace; no toca archivos."""
+        gone = self.lost()
+        if not gone or self.read_only:
+            return False
+        k = 0
+        if len(gone) > 1 and not folder:
+            names = [f"{F.event_label(d, e)} · {s['folder']}" for d, e, s in gone]
+            pick, ok = QInputDialog.getItem(self, "Buscar la carpeta", "¿De qué partido?", names, 0, False)
+            if not ok:
+                return False
+            k = names.index(pick)
+        d, e, s = gone[k]
+        folder = folder or QFileDialog.getExistingDirectory(self, f"¿Dónde está la carpeta de «{F.event_label(d, e)}»?")
+        if not folder:
+            return False
+        try:
+            PS.relink(e["sessions"], s, folder)
+        except ValueError as x:
+            self.view._info(str(x))
+            return False
+        self.view._changed("Buscar la carpeta de un partido")
+        self.load_hits()
+        return True
 
     # ---- datos
     def _doc_of(self, key: str) -> tuple[dict | None, dict | None]:
@@ -462,6 +523,7 @@ class FinderPage(QWidget):
 
     def show_athlete(self, key: str) -> None:
         self.athlete = key or ""
+        self.done_row.hide()                    # lo copiado era de otra persona
         d, a = self._doc_of(self.athlete)
         self.c_season.blockSignals(True)
         self.c_season.clear()
@@ -494,24 +556,36 @@ class FinderPage(QWidget):
         has = a is not None
         for w in (self.bar, self.grid_host, self.folders):
             w.setVisible(has)
-        self.empty.setVisible(not has)
+        self.team_note.hide()
+        gone = self.lost()
+        self.lost_card.setVisible(bool(gone))
+        if gone:
+            self.e_lost_text.setText(f"No se encuentra la carpeta de «{F.event_label(gone[0][0], gone[0][1])}»"
+                                     + (f" ni otras {len(gone) - 1}" if len(gone) > 1 else "")
+                                     + ". Lo demás se sigue viendo.")
+            self.b_relink.setVisible(not self.read_only)
+        self.empty.setVisible(not self.hits)
+        self.e_pick.setVisible(not has)
+        self.e_none.setVisible(has)
+        self.e_pick_text.setText("Verás sus fotos de todos los partidos del club, juntas." if self.list.count() else
+                                 "Aquí no sale nadie todavía. Añade a los deportistas en «Deportistas».")
         self.b_copy.setVisible(has)
         self.b_copy.setEnabled(has and not self.read_only and F.can_export(a)[0])
         blocked = has and not F.can_export(a)[0]
         self.banner.setVisible(blocked)
+        cur = self.view.doc
+        on = bool(cur and cur["privacy"].get("face_recognition"))
+        self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Solo se puede "
+                                "encender en Privacidad, persona a persona.")
         if not has:
             self.page.set_title("Buscar fotos", "Las fotos de un deportista en todos los partidos del club.")
-            cur = self.view.doc
-            on = bool(cur and cur["privacy"].get("face_recognition"))
-            self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Solo se puede "
-                                    "encender en Privacidad, persona a persona.")
             return
         parts = tuple(self.view.qs.value("sports/copy_parts", "") or F.DEFAULT_PARTS)
         h0 = self.hits[0] if self.hits else None
         bits = {"club": d["name"], "category": (F.category_of(d, a, h0.event) if h0 else "") or "Categoría",
                 "athlete": a["name"], "event": F.event_label(d, h0.event) if h0 else "Partido"}
         self.folders_text.setText("  ›  ".join("📁 " + bits[p] for p in F.PARTS if p in parts))
-        self.folders.setVisible(not self.read_only)
+        self.folders.setVisible(not self.read_only and bool(self.hits))
         s = F.summary(self.hits)
         ev = s["events"]
         minor = " · MENOR" if a["minor"] else ""
@@ -781,7 +855,27 @@ class FinderPage(QWidget):
                                   if rep["missing"] else "")
                                + ". Si lo repites, las que ya están no se copian otra vez ni se pisan.")
         self._copied = rep
+        n = rep["missing"]
+        self.b_see_missing.setText("Ver esa en EVENTS" if n == 1 else f"Ver esas {n} en EVENTS")
+        self.b_see_missing.setToolTip(", ".join(rep["missing_names"][:12]) + ("…" if n > 12 else ""))
+        self.b_see_missing.setVisible(bool(n))
+        self.done_row.show()
         return rep
+
+    def see_missing(self) -> None:
+        """La sesión de EVENTS donde faltan por exportar; si son de varios partidos, pregunta cuál."""
+        by = {}
+        for h in (getattr(self, "_copied", None) or {}).get("missing_hits", []):
+            by.setdefault(h.session["id"], (h, []))[1].append(h.photo)
+        opts = {f"{F.event_label(self.view.doc, h.event)} · {len(ph)}": h.session for h, ph in by.values()}
+        if not opts:
+            return
+        name = next(iter(opts))
+        if len(opts) > 1:
+            name, ok = QInputDialog.getItem(self, "Ver en EVENTS", "¿De qué partido?", list(opts), 0, False)
+            if not ok:
+                return
+        self.view.open_session(opts[name])
 
     def open_copied(self) -> None:
         rep = getattr(self, "_copied", None)
