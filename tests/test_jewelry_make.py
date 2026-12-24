@@ -196,6 +196,8 @@ class DePrincipioAFin(unittest.TestCase):
             self.assertTrue(any(i.code == "shop" for i in job.issues()))
 
     def test_the_workshop_sheet_squeezes_to_one_page_only_if_it_fits(self):
+        from PySide6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])      # sin aplicación, medir letras tumba Python
         from jewelry import sheet
 
         def fill(rows):
