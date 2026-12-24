@@ -39,7 +39,7 @@ class Laptop(TV.Base):
         for b in (now.b_keep, now.b_out, now.b_fav, now.b_edit):
             self.assertGreaterEqual(b.height(), 44)                         # se toca con el dedo
             self.assertEqual(b.visibleRegion().boundingRect().size(), b.size(), b.text())
-        for page in (now, self.v.review):
+        for page in (now, self.v.review, self.v.wall):
             self.assertTrue(any(w.property(AVOID) for w in page.findChildren(QWidget)))
 
 

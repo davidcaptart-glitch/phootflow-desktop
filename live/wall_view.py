@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QImage, 
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 import theme as T
+from assistant_ui import AVOID
 from settings_link import tr
 from workspaces import view_kit as VK
 
@@ -456,6 +457,7 @@ class WallPage(VK.Page):
         b.lay.addStretch(1)
 
         self._head(c, tr("Cómo se ve"))
+        c.setProperty(AVOID, True)                              # la mascota no tapa los interruptores
         self.chips: dict[tuple, QPushButton] = {}
         self._chips(c, tr("Transición"), "effect", ((W.FADE, tr("Fundido")), (W.CUT, tr("Corte")), (W.ZOOM, tr("Acercar despacio"))))
         self._chips(c, tr("Cada"), "every", tuple((n, tr("{n} s").format(n=n)) for n in W.CHOICES["every"]))
