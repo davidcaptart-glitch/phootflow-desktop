@@ -35,6 +35,7 @@ COARSE, FINE = 60, 150                       # puntos del volumen a lo largo del
 GOOD = 0.90                                  # acuerdo mínimo de una foto para dar forma
 WHAT = {"height": "alto", "width": "ancho máximo visto desde arriba"}
 VERSION = 1
+WORK_BYTES = 12_000_000                     # por foto, a lo alto: la reducida, su silueta, su tapa y los puntos de COLMAP
 
 
 class Cancelled(Exception):
@@ -281,6 +282,11 @@ def reconstruct(photos: list[str], work: str, measure: dict | None = None, net=M
     tool = tool or ("" if located else CM.find())
     if not tool and not located:
         raise ScanError(CM.MISSING)
+    import disco
+    try:
+        disco.require(work, WORK_BYTES * len(photos), "el escaneo")
+    except disco.NoCabe as e:
+        raise ScanError(str(e)) from None
     os.makedirs(work, exist_ok=True)
 
     def stop():

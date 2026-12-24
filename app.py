@@ -2535,7 +2535,9 @@ class Main(QMainWindow):
         mode = "analyze" if (not auto or self._review_after) else "auto"
         if mode == "auto" and not self.confirm_delete_discards(self.settings(), known=False):
             return
-        self.run(Worker(mode, self.photos, self.settings(), src, self.out_dir(), cloud))
+        w = Worker(mode, self.photos, self.settings(), src, self.out_dir(), cloud)
+        if self.enough_disk(w):
+            self.run(w)
 
     def restore_session(self, ask: bool = True) -> int:
         """Saca de «Originales.zip» los RAW que se quitaron, para volver a editar la sesión."""
@@ -2624,7 +2626,28 @@ class Main(QMainWindow):
         import review
         w = Worker("export", self.photos, st, self.src.text().strip(), self.out_dir(), cloud)
         w.overrides = review.pending_studio_paths(self.src.text().strip())
+        if not self.enough_disk(w):
+            return
         self.run(w)
+
+    def enough_disk(self, w) -> bool:
+        """Si lo que va a escribir ese trabajo no cabe, se dice cuánto falta y se pregunta. Es a ojo: puede seguir igualmente."""
+        import disco
+        try:
+            if w.mode == "analyze":
+                needs = [(w.out, disco.ANALYSIS * len(w.photos), "las vistas y los datos del análisis")]
+            else:
+                needs = disco.events_needs(w.photos, w.st, w.out, w.src, w.cloud, all_kept=w.mode == "auto")
+            gaps = disco.short(needs)
+        except OSError:
+            return True                      # una carpeta que ya no está: lo dice el propio trabajo
+        if not gaps:
+            return True
+        tip = "Puedes apagar «Originales.zip» en ⚙ o elegir otra carpeta de salida." if w.mode != "analyze" and w.st.archive_originals \
+            else "Libera espacio o elige otra carpeta de salida."
+        r = QMessageBox.warning(self, APP, f"Puede que no quepa en el disco.\n\n{disco.text(gaps)}\n\n{tip}\n\n¿Seguir de todos modos?",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return r == QMessageBox.Yes
 
     def export_people(self, pids: list, per_folder: bool, only_keep: bool, together: bool):
         """Exporta solo las fotos de esas personas (y, si se pide, una carpeta por persona en «Personas»)."""
@@ -3953,7 +3976,8 @@ def selftest() -> int:
         import cv2
         import rawpy
         from PIL import Image
-        d = tempfile.mkdtemp(prefix="phootflow_")
+        import temporales
+        d = temporales.carpeta("phootflow_prueba_")
         rng = np.random.default_rng(1)
         for k in range(2):
             a = np.full((900, 600, 3), 18, np.uint8)
@@ -4536,8 +4560,6 @@ def selftest() -> int:
     except Exception:
         with open(log, "w", encoding="utf-8") as f:
             f.write(traceback.format_exc())
-            if d:
-                f.write(f"Carpeta de la prueba (se conserva para mirarla): {d}\n")
         return 1
 
 

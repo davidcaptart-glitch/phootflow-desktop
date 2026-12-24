@@ -406,6 +406,13 @@ def save_tiff16(lin: np.ndarray, path: str) -> str:
     img = to_srgb16(lin)
     if img.ndim == 3:
         img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-    if not cv2.imwrite(path, img):
-        raise OSError(f"No se pudo escribir {path}")
+    import disco
+    disco.require(path, img.nbytes, "el resultado")
+    try:
+        if not cv2.imwrite(path, img):
+            raise OSError(f"No se pudo escribir {path}")
+    except BaseException:
+        if os.path.exists(path):            # a medias: no estaba antes, lo ha creado esto
+            os.remove(path)
+        raise
     return path

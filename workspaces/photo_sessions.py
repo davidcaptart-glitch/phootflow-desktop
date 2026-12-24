@@ -184,6 +184,9 @@ def import_photos(sources, dest: str, progress=None, cancel=lambda: False) -> di
     su .xmp con el mismo nombre nuevo). `progress(hechas, total)`.
     Devuelve {copied, skipped, renamed, errors, dest, total}."""
     files = import_candidates(sources)
+    import disco
+    new = [p for p in files if not os.path.exists(os.path.join(dest, os.path.basename(p)))]
+    disco.require(dest, sum(disco._size(p) for p in new), "la copia de las fotos")
     os.makedirs(dest, exist_ok=True)
     dest_key = os.path.normcase(os.path.abspath(dest))
     rep = {"copied": 0, "skipped": 0, "renamed": 0, "errors": [], "dest": dest, "total": len(files)}
@@ -213,8 +216,13 @@ def import_photos(sources, dest: str, progress=None, cancel=lambda: False) -> di
                 rep["errors"].append(f"{os.path.basename(src)}: ya hay otro archivo con ese nombre")
                 continue
             tmp = target + ".part"
-            shutil.copy2(src, tmp)
-            os.replace(tmp, target)
+            try:
+                shutil.copy2(src, tmp)
+                os.replace(tmp, target)
+            except OSError:
+                if os.path.exists(tmp):
+                    os.remove(tmp)                     # media foto no se queda; la de la tarjeta, intacta
+                raise
             rep["copied"] += 1
             rep["renamed"] += stem != base
         except OSError as e:

@@ -2852,25 +2852,31 @@ def archive_originals(photos: list[Photo], out_dir: str, progress=None, src_dir:
         except zipfile.BadZipFile:
             carry = []
     manifest = _read_manifest(out_dir)
+    import disco
+    disco.require(path, sum(os.path.getsize(p) for p in files) + sum(i.compress_size for i in carry), f"«{ZIP_NAME}»")
     tmp = path + ".tmp"
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
-        for i, p in enumerate(files):
-            z.write(p, os.path.basename(p), compress_type=zip_compression(p))
-            manifest[os.path.basename(p)] = os.stat(p).st_mtime_ns
-            if progress:
-                progress(i + 1, len(files))
-        if carry:
-            with zipfile.ZipFile(old_path) as old:
-                for info in carry:  # con la compresión de ahora (un ZIP antiguo venía todo en deflate)
-                    zi = zipfile.ZipInfo(info.filename, info.date_time)
-                    zi.compress_type, zi.external_attr = zip_compression(info.filename), info.external_attr
-                    with old.open(info) as src, z.open(zi, "w", force_zip64=True) as dst:
-                        shutil.copyfileobj(src, dst, 1 << 20)
-    with zipfile.ZipFile(tmp) as z:
-        bad = z.testzip()
-        if bad or len(z.namelist()) != len(files) + len(carry):
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
+            for i, p in enumerate(files):
+                z.write(p, os.path.basename(p), compress_type=zip_compression(p))
+                manifest[os.path.basename(p)] = os.stat(p).st_mtime_ns
+                if progress:
+                    progress(i + 1, len(files))
+            if carry:
+                with zipfile.ZipFile(old_path) as old:
+                    for info in carry:  # con la compresión de ahora (un ZIP antiguo venía todo en deflate)
+                        zi = zipfile.ZipInfo(info.filename, info.date_time)
+                        zi.compress_type, zi.external_attr = zip_compression(info.filename), info.external_attr
+                        with old.open(info) as src, z.open(zi, "w", force_zip64=True) as dst:
+                            shutil.copyfileobj(src, dst, 1 << 20)
+        with zipfile.ZipFile(tmp) as z:
+            bad = z.testzip()
+            if bad or len(z.namelist()) != len(files) + len(carry):
+                raise RuntimeError(f"El ZIP de originales no pasó la verificación ({bad})")
+    except BaseException:                   # disco lleno, un original que no se lee…: el ZIP a medias (gigas) no se queda; el anterior, intacto
+        if os.path.exists(tmp):
             os.remove(tmp)
-            raise RuntimeError(f"El ZIP de originales no pasó la verificación ({bad})")
+        raise
     os.replace(tmp, path)
     if old_path and os.path.normcase(old_path) != os.path.normcase(path):
         os.remove(old_path)  # el de antes, dentro de «Editadas»: todo su contenido ya está en el nuevo
@@ -2920,12 +2926,19 @@ def restore_originals(src_dir: str, out_dir: str, progress=None) -> int:
     manifest = _read_manifest(out_dir)
     n = 0
     with zipfile.ZipFile(_existing_zip(out_dir, src_dir)) as z:
+        import disco
+        disco.require(src_dir, sum(z.getinfo(name).file_size for name in missing), "lo que hay en «Originales.zip»")
         for i, name in enumerate(missing):
             dest = os.path.join(src_dir, name)
             tmp = dest + ".part"
-            with z.open(name) as src, open(tmp, "wb") as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
-            os.replace(tmp, dest)
+            try:
+                with z.open(name) as src, open(tmp, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+                os.replace(tmp, dest)
+            except BaseException:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                raise
             mt = manifest.get(name)
             if mt is None:
                 mt = int(dt.datetime(*z.getinfo(name).date_time).timestamp() * 1e9)
