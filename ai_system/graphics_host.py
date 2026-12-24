@@ -324,9 +324,10 @@ def file_sig(path: str) -> str:
 
 
 def write_json(path: str, obj) -> None:
-    tmp = path + ".tmp"
+    from ai_system import budget as BU
+    tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    BU.replace_file(tmp, path)        # LIBRARY o GRAPHICS pueden estar leyéndolo en ese momento

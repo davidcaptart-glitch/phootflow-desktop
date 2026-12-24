@@ -50,6 +50,23 @@ def money(v: float) -> str:
     return (f"{v:.2f}" if v >= 0.1 else f"{v:.3f}").replace(".", ",") + " US$"   # «0,07 US$»: cobra en dólares
 
 
+def replace_file(tmp: str, dst: str) -> None:
+    """`os.replace` que espera un momento si otro (un hilo, otro proceso, LIBRARY leyendo, el antivirus) tiene `dst`
+    abierto: en Windows eso da «Acceso denegado» y el encargo se paraba. Si no se puede, quita el temporal y lo dice."""
+    for i in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == REPLACE_TRIES - 1:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.025)
+
+
 class Budget:
     def __init__(self, cfg_dir: str, clock=time.time):
         self.path = os.path.join(cfg_dir, "ia", "gasto.json")
@@ -72,18 +89,7 @@ class Budget:
             tmp = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False, indent=1)
-            for i in range(REPLACE_TRIES):          # otro proceso (o el antivirus) puede tenerlo abierto un instante
-                try:
-                    os.replace(tmp, self.path)
-                    return
-                except PermissionError:
-                    if i == REPLACE_TRIES - 1:
-                        try:
-                            os.remove(tmp)
-                        except OSError:
-                            pass
-                        raise
-                    time.sleep(0.025)
+            replace_file(tmp, self.path)
 
     # ------------------------------------------------------------------ topes
     def limits(self) -> dict:

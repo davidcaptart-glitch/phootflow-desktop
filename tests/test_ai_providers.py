@@ -218,6 +218,21 @@ class KeysAndBudget(unittest.TestCase):
         self.assertAlmostEqual(b.spent_month(), 1.8, places=6)
         self.assertEqual([n for n in os.listdir(os.path.dirname(b.path)) if n.endswith(".tmp")], [])
 
+    def test_saving_while_someone_reads_it(self):
+        """LIBRARY o GRAPHICS leen el diseño justo cuando el encargo lo guarda: espera y lo guarda (antes, en Windows,
+        «Acceso denegado» paraba el encargo)."""
+        import threading
+        from ai_system import graphics_host as GH
+        p = os.path.join(self.cfg, "d.json")
+        GH.write_json(p, {"v": 1})
+        f = open(p, encoding="utf-8")
+        threading.Timer(0.2, f.close).start()
+        GH.write_json(p, {"v": 2})
+        f.close()
+        with open(p, encoding="utf-8") as g:
+            self.assertEqual(json.load(g), {"v": 2})
+        self.assertEqual([n for n in os.listdir(self.cfg) if n.endswith(".tmp")], [])
+
     def test_haiku_long_price(self):
         p = AA.Anthropic(lambda: KEY)
         self.assertEqual(p.price_for("claude-haiku-5-5", 150_000).input, 0.50)

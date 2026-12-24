@@ -185,12 +185,12 @@ class Errand:
         for name, obj in (("encargo.json", data), ("diseño.json", design)):
             if obj is None:
                 continue
-            tmp = os.path.join(d, name + ".tmp")
+            tmp = os.path.join(d, f"{name}.{threading.get_ident()}.tmp")
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(obj, f, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, os.path.join(d, name))
+            BU.replace_file(tmp, os.path.join(d, name))
 
     @classmethod
     def load(cls, cfg_dir: str, eid: str) -> tuple["Errand", dict | None]:
