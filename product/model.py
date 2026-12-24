@@ -445,9 +445,11 @@ def add_derived(doc: dict, pid: str, src_iid: str, path: str, process: str) -> d
     return im
 
 
-def links(doc: dict) -> dict:
-    """{id de imagen: «ok» | «modified» | «missing»}."""
-    return {im["id"]: FA.link_status(doc["assets"][im["asset"]]) for p in doc["products"] for im in p["images"]}
+def links(doc: dict, images: list[dict] | None = None) -> dict:
+    """{id de imagen: «ok» | «modified» | «missing»}; de todo el proyecto o solo de `images`."""
+    if images is None:
+        images = [im for p in doc["products"] for im in p["images"]]
+    return {im["id"]: FA.link_status(doc["assets"][im["asset"]]) for im in images}
 
 
 def accept_change(doc: dict, pid: str, iid: str) -> None:

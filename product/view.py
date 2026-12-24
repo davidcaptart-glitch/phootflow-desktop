@@ -273,13 +273,14 @@ class ProductView(QWidget):
         cuts = [x for x in p["images"] if x["process"] == "cutout"] if p else []
         pr.set_fact("cut", "" if not p or not p["images"] else "Hecho" if len(cuts) == 1 else
                     f"{len(cuts)} hechos" if cuts else "Sin recortar", warn=not cuts)
-        s = PM.summary(d) if d else None
         prof = self.profiles.get(d["category"]) if d else None
-        nc = sum(1 for x in d["products"] for i in x["images"] if i["process"] == "cutout") if d else 0
+        ims = [i for x in d["products"] for i in x["images"]] if d else []       # sin mirar el disco
+        nv = sum(len(x["variants"]) for x in d["products"]) if d else 0
+        nc = sum(1 for i in ims if i["process"] == "cutout")
         pr.set_row("brand", d["brand"] if d else "")
-        pr.set_row("products", "" if not d else f"{s['products']}" + (f" · {s['variants']} variantes" if s["variants"]
-                                                                     else ""))
-        pr.set_row("photos", "" if not d else f"{s['images']}" + (("" if not nc else " · 1 recorte" if nc == 1 else f" · {nc} recortes")))
+        pr.set_row("products", "" if not d else f"{len(d['products'])}" + (f" · {nv} variantes" if nv > 1 else
+                                                                            " · 1 variante" if nv else ""))
+        pr.set_row("photos", "" if not d else f"{len(ims)}" + (("" if not nc else " · 1 recorte" if nc == 1 else f" · {nc} recortes")))
         pr.set_row("category", prof["name"] if prof else "")
         steps = {x["key"]: x["state"] for x in self._steps}
         for page, keys in (("products", ("products", "photos")), ("cutout", ("cutout",)), ("scene", ("scene",)),
@@ -1208,7 +1209,7 @@ class ProductView(QWidget):
         cur = select or (self.im_list.currentItem().data(Qt.UserRole) if self.im_list.currentItem() else None)
         self.im_list.blockSignals(True)
         self.im_list.clear()
-        links = PM.links(self.doc) if self.doc else {}
+        links = PM.links(self.doc, p["images"]) if p else {}
         for im in (p["images"] if p else []):
             rec = self.doc["assets"][im["asset"]]
             thumb = PT.thumbnail(self.cfg, rec)
@@ -1260,7 +1261,7 @@ class ProductView(QWidget):
             w.setEnabled(not im["process"])
         self.b_cut.setVisible(not im["process"])
         self.b_scene.setVisible(im["process"] == "cutout")
-        link = PM.links(self.doc)[im["id"]]
+        link = PM.links(self.doc, [im])[im["id"]]
         self.im_link.setText(LINK_TEXT[link])
         self.b_accept.setVisible(link == "modified")
         self.b_relink.setVisible(link != "ok")
