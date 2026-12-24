@@ -14,12 +14,13 @@ El motor avisa desde sus hilos (`on_change`); `_Bridge` lo pasa al hilo de la ve
 from __future__ import annotations
 
 import os
+import threading
 import time
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEventLoop, QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
+                               QMessageBox, QProgressBar, QProgressDialog, QPushButton, QVBoxLayout, QWidget)
 
 import icons as I
 import session_presets as SP
@@ -614,7 +615,7 @@ class LiveView(QWidget):
         except OSError as e:
             self._warn(tr("No se ha podido guardar el evento: {e}").format(e=e.strerror or e))
 
-    def stop_event(self) -> None:
+    def stop_event(self, quiet: bool = False) -> None:
         """Deja de recibir y guarda. No entrega nada (eso es cerrar el evento)."""
         if self.s is None:
             return
@@ -624,12 +625,19 @@ class LiveView(QWidget):
             for job in (self.preparing, self.delivery):
                 if job is not None:
                     job.cancel = True
-                    job.wait()
+                    self._wait(job.wait)
             self.preparing = self.delivery = None
             for page in (self.wall, self.now, self.review, self.close_page):
                 page.bind(None)
             s, self.s = self.s, None
-            s.close()
+            why = ""
+            halt = threading.Thread(target=s.stop, daemon=True)
+            halt.start()
+            self._wait(lambda ms: (halt.join(ms / 1000), not halt.is_alive())[1])
+            try:
+                s.close()
+            except OSError as e:                                # sin la carpeta: lo decidido ya estaba guardado, foto a foto
+                why = e.strerror or str(e)
         finally:
             QApplication.restoreOverrideCursor()
         self.title.setText("")
@@ -640,6 +648,24 @@ class LiveView(QWidget):
             self.frame.go("panel")
         self._fill_event()
         self._refresh_panel()
+        if why and not quiet:
+            self._warn(tr("El evento ha parado, pero no se ha podido guardar del todo: {e}. Lo que decidiste está a salvo; el "
+                          "resto se repasa al seguirlo.").format(e=why))
+
+    def _wait(self, done) -> None:
+        """Espera a que acaben las fotos a medias (una de 24 MP a tamaño completo tarda) sin que la ventana parezca colgada."""
+        if done(300):
+            return
+        box = QProgressDialog(tr("Terminando las fotos que están a medias…"), "", 0, 0, self.window())
+        box.setWindowTitle(tr("En directo"))
+        box.setCancelButton(None)
+        box.setWindowModality(Qt.ApplicationModal)
+        box.setMinimumDuration(0)
+        box.show()
+        while not done(40):
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        box.hide()
+        box.deleteLater()
 
     # ------------------------------------------------------------------ puesta al día
     def _changed(self) -> None:
@@ -682,7 +708,10 @@ class LiveView(QWidget):
             if not self._ask(tr("¿Seguir en directo?"), tr("Lo que llegue vuelve a entrar en el evento. Para entregarlo, se cierra "
                                                           "otra vez; lo ya entregado se queda como está.")):
                 return
-            self.s.reopen()
+            try:
+                self.s.reopen()
+            except OSError as e:
+                return self._warn(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
         self.frame.go("now")
 
     def _closed(self, plan) -> None:
@@ -783,7 +812,10 @@ class LiveView(QWidget):
         self._refresh_panel()
 
     def _show_folder(self, path: str) -> None:
-        os.startfile(path if os.path.isdir(path) else self.s.folder)
+        try:
+            os.startfile(path if os.path.isdir(path) else self.s.folder)
+        except OSError as e:
+            self._warn(tr("No se puede abrir la carpeta: {e}").format(e=e.strerror or e))
 
     def open_events(self) -> None:
         if self.host is None or not hasattr(self.host, "open_session_file"):
@@ -809,7 +841,7 @@ class LiveView(QWidget):
         """Al salir del espacio: el directo sigue recibiendo; lo decidido ya está guardado."""
 
     def shutdown(self) -> None:
-        self.stop_event()
+        self.stop_event(quiet=True)                             # nada impide cerrar el programa
 
     # ------------------------------------------------------------------ diálogos (sustituibles en pruebas)
     def _choose_dir(self, title: str, start: str) -> str:

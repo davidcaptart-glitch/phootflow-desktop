@@ -333,17 +333,25 @@ def accept(p: Plan, aspect: str = SESSION, per: dict | None = None, late: str = 
             s._undo = []
             for k in changed:
                 s._apply_row(k)
-        for ph in p.photos:
-            if not ph.error:
-                s.store.put("closed", os.path.basename(ph.path), _state(ph, look))
-        s.store.put("meta", "closed_at", dt.datetime.now().isoformat(timespec="seconds"))
-        s.store.put("meta", "late_mode", late)
-        s.store.put("meta", "late_until", 0 if late == L.STOP else s.now() + minutes * 60)
+        new = [("closed", os.path.basename(ph.path), _state(ph, look)) for ph in p.photos if not ph.error] + [
+            ("meta", "closed_at", dt.datetime.now().isoformat(timespec="seconds")), ("meta", "late_mode", late),
+            ("meta", "late_until", 0 if late == L.STOP else s.now() + minutes * 60),
+            # la entrega queda apuntada a la vez: si el programa muere aquí mismo, al volver se sigue (`deliver.PENDING`)
+            ("meta", "delivery", "pending")] + [("delivered", k, None) for k in s.store.section("delivered")]
+        old = [(sec, k, s.store.get(sec, k)) for sec, k, _ in new]
+        for x in new:
+            s.store.put(*x)
+        try:
+            s.store.flush()
+        except OSError:                                 # no consta en el disco: sigue abierto también aquí
+            for x in old:
+                s.store.put(*x)
+            raise
         known = {os.path.basename(x.path) for x in p.photos} | set(p.missing)
         came = [k for k, x in s.photos.items() if k not in known and not x.live.get("out")]
         if came and late != L.ADD:                      # entró después de hacer el resumen
             s._hold_late(came)
-        s.store.flush()
+        s._flush()
         s._touch()
     if keep_faces:
         s.faces.regroup()

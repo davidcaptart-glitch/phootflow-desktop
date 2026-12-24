@@ -77,10 +77,12 @@ class Store:
         with self._lk:
             if self._lock_f is None:
                 return
-            self.flush()
-            if self._count:
-                self.compact()
-            self._drop_lock()
+            try:
+                self.flush()
+                if self._count:
+                    self.compact()
+            finally:                 # aunque no se pueda guardar, la carpeta se suelta
+                self._drop_lock()
 
     def _take_lock(self) -> None:
         f = open(self._p(".lock"), "a+b")

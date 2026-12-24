@@ -385,6 +385,10 @@ class LiveSession:
                 elif e.kind == W.MISSING:
                     self._notice(W.MISSING, f"{e.name} ya no está en la carpeta", e.name, file=e.name)
             self._arrived([e for e in events if e.kind in (W.NEW, W.REPLACED)])
+            for n in [n for n in self.notices if n["kind"] == W.DAMAGED]:       # la que se cortó y luego llegó entera
+                f = self.watch.files.get(n["about"].lower())
+                if f is not None and f.status == W.READY:
+                    self._clear(W.DAMAGED, n["about"])
             self._save_files()
             self._room()
             self._sync_rows()
@@ -517,6 +521,7 @@ class LiveSession:
                     ok = False
                     break
                 self._clear("copy", src)
+                self._clear(W.DAMAGED, src)
                 if r and r["renamed"]:
                     self._notice("renamed", f"{os.path.basename(src)} entra como {r['name']}: ya había otra foto con ese "
                                             "nombre", r["name"], file=os.path.basename(src), now=r["name"])
@@ -658,6 +663,11 @@ class LiveSession:
         if key in self.photos:
             r["name"] = self.photos[key].name
         self.store.put("photos", key, r)
+
+    def _still_there(self) -> None:
+        """Con el disco o la tarjeta fuera no se crea otra carpeta vacía en su sitio: al volver taparía la de verdad."""
+        if not os.path.isdir(self.folder):
+            raise FileNotFoundError(errno.ENOENT, "La carpeta del evento no responde")
 
     def _flush(self) -> None:
         try:
@@ -824,6 +834,7 @@ class LiveSession:
             name = self._out_name(key)
             self.store.put("outs", name, key)                   # antes de escribirlo ya consta que es nuestro
             self.store.flush()
+            self._still_there()
             os.makedirs(self.dir, exist_ok=True)
             os.replace(tmp, os.path.join(self.dir, name))
             old = r.get("out")
@@ -1173,6 +1184,7 @@ class LiveSession:
 
     def _write_rows(self) -> None:
         import engine as E
+        self._still_there()
         os.makedirs(self.wd, exist_ok=True)
         meta = {k: v for k, v in self._review_meta.items() if k not in ("saved_at", "reviewed")} or {"stage": "revisando"}
         touched = [self.photos[k] for k in self.rows if k in self.photos]
@@ -1241,6 +1253,7 @@ class LiveSession:
                     phs.append(c)
                 self._dirty = False
             try:
+                self._still_there()
                 E.save_session(phs, self.st, self.wd)
                 self._saved_at = self.clock()
             except OSError as e:
