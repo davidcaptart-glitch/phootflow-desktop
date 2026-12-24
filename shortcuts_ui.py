@@ -263,6 +263,20 @@ class ShortcutsEditor(QWidget):
     # ------------------------------------------------------------------ tabla
     def refresh(self, *_) -> None:
         self.rows = SC.rows(self.profile, self.module.currentData(), self.search.text())
+        # «ajustar al contenido» vuelve a medir la columna entera con cada celda: con cientos de atajos, 25 s
+        hh = self.table.horizontalHeader()
+        modes = [hh.sectionResizeMode(c) for c in range(self.table.columnCount())]
+        for c in range(self.table.columnCount()):
+            hh.setSectionResizeMode(c, QHeaderView.Fixed)
+        self.table.setUpdatesEnabled(False)
+        try:
+            self._fill_rows()
+        finally:
+            for c, m in enumerate(modes):
+                hh.setSectionResizeMode(c, m)                 # se mide una vez, ya lleno
+            self.table.setUpdatesEnabled(True)
+
+    def _fill_rows(self) -> None:
         self.table.setRowCount(len(self.rows))
         for i, r in enumerate(self.rows):
             keys = AB.display_keys(r["keys"]) or "—"

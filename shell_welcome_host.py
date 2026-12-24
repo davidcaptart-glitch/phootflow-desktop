@@ -314,13 +314,25 @@ def open_recent(shell, r) -> bool:
     if r.kind == "order":
         import ai_order_host as AOH
         return AOH.ctl(shell).resume(r.ref)
+    if r.path and not os.path.exists(r.path):
+        return _missing(shell, r.path)
     if r.kind == "session" or os.path.isdir(r.path):
         shell.open_folder(r.path)
         return True
     return bool(shell.open_in(None, r.path))
 
 
+def _missing(shell, path: str) -> bool:
+    """Un reciente o algo soltado que ya no está: se dice (antes no pasaba nada)."""
+    from PySide6.QtWidgets import QWidget
+    QMessageBox.information(shell if isinstance(shell, QWidget) else None, "Abrir", f"No se encuentra «{os.path.basename(path.rstrip(chr(92) + '/')) or path}»"
+                                            f": se ha movido o borrado.\n\n{path}")
+    return False
+
+
 def open_path(shell, path: str) -> bool:
+    if not os.path.exists(path):
+        return _missing(shell, path)
     if os.path.isdir(path):
         shell.open_folder(path)
         return True

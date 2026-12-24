@@ -188,6 +188,7 @@ class Host(unittest.TestCase):
         H.act(self.sh, "intent", "event")
         H.act(self.sh, "space", "ws:tattoo")
         H.act(self.sh, "drop", self.tmp)
+        open(os.path.join(self.tmp, "s.ini"), "a").close()      # un reciente que existe (el que no, se avisa)
         H.act(self.sh, "recent", W.Recent("x", "Vector", "vector", 0, os.path.join(self.tmp, "s.ini")))
         self.assertEqual(self.sh.calls, [("switch", "ws:tattoo"), ("folder", ""), ("switch", "ws:tattoo"),
                                          ("folder", self.tmp), ("open_in", os.path.join(self.tmp, "s.ini"))])

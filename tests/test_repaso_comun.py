@@ -1,0 +1,65 @@
+"""Repaso como usuario nuevo de lo común (bienvenida, Ajustes, Academy, LIBRARY, Compartir, Colaboración, Historial y
+encargo a la IA) en el Shell real: lo arreglado, con su prueba."""
+import os
+import sys
+import tempfile
+import time
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
+os.environ["APPDATA"] = tempfile.mkdtemp()
+
+
+class CommonTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import app as A
+        import entitlements as EN
+        cls.qa = A.make_app()
+        A.Shell.remember_start = False
+        cls.sh = A.Shell()
+        cls.sh._ent = EN.Entitlements(None)
+        cls.sh.apply_rights()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.sh.close()
+        cls.sh.deleteLater()
+
+    def test_welcome_missing_path(self):
+        """Soltar en la bienvenida algo que ya no está, o abrir un reciente borrado, lo dice (antes no pasaba nada)."""
+        from PySide6.QtWidgets import QMessageBox
+        import shell_welcome_host as WH
+        said = []
+        old = QMessageBox.information
+        QMessageBox.information = staticmethod(lambda *a, **k: said.append(a[2]))
+        try:
+            p = os.path.join(tempfile.mkdtemp(), "Álbum.pfflow")
+            self.assertFalse(WH.open_path(self.sh, p))
+
+            class R:
+                kind, path, ref = "file", p, ""
+            self.assertFalse(WH.open_recent(self.sh, R()))
+        finally:
+            QMessageBox.information = old
+        self.assertEqual(len(said), 2)
+        self.assertTrue(said[0].startswith("No se encuentra «Álbum.pfflow»: se ha movido o borrado."), said[0])
+
+    def test_shortcuts_fill_fast(self):
+        """Ajustes › Atajos con todas las acciones: antes 25 s (las columnas se medían con cada celda)."""
+        import shortcuts_ui as SU
+        ed = SU.ShortcutsEditor(tempfile.mkdtemp())
+        ed.resize(900, 600)
+        t = time.time()
+        ed.refresh()
+        self.assertGreater(ed.table.rowCount(), 300)
+        self.assertLess(time.time() - t, 4.0)
+        hh = ed.table.horizontalHeader()
+        self.assertEqual(hh.sectionResizeMode(1), SU.QHeaderView.Stretch)     # el modo de cada columna, como estaba
+        self.assertEqual(hh.sectionResizeMode(0), SU.QHeaderView.ResizeToContents)
+
+
+if __name__ == "__main__":
+    unittest.main()
