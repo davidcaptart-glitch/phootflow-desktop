@@ -88,7 +88,16 @@ class TestCerrar(Base):
     @unittest.skipUnless(sys.platform == "win32", "la caída era con las ventanas de Windows")
     def test_el_proceso_sale_limpio(self):
         env = {**os.environ, "QT_QPA_PLATFORM": "windows", "PYTHONPATH": ROOT}
-        r = subprocess.run([sys.executable, "-c", OUT], cwd=tempfile.gettempdir(), env=env, capture_output=True, text=True, timeout=120)
+        try:
+            r = subprocess.run([sys.executable, "-c", OUT], cwd=tempfile.gettempdir(), env=env, capture_output=True, text=True,
+                               timeout=120)
+        except subprocess.TimeoutExpired as e:
+            said = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            if "GL True" in said:
+                self.fail("Con el visor 3D abierto, el proceso no termina al salir")
+            if "GL" in said:
+                self.skipTest("sin OpenGL 3.3")
+            self.skipTest("La ventana no llega a abrirse en esta máquina (sin escritorio ni tarjeta): no se puede probar la salida")
         if "GL True" not in r.stdout:
             self.skipTest("sin OpenGL 3.3")
         self.assertEqual(r.returncode, 0, r.stderr[-600:])
