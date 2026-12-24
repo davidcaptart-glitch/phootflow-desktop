@@ -145,6 +145,29 @@ class Turntable(unittest.TestCase):
 
 
 class Ventana(unittest.TestCase):
+    def test_closing_stops_the_drape_in_progress(self):
+        """Al cerrar, la caída que se estaba calculando se deja: si seguía con numpy mientras Python terminaba, el
+        proceso se caía al salir."""
+        import time
+        import fashion
+        with tempfile.TemporaryDirectory() as cfg:
+            v = fashion.FashionView(cfg)
+            try:
+                v.set_doc(FD.new_project("Club"), new=True)
+                FD.add_garment(v.doc, FG.catalog(cfg)["tee-classic"])
+                v.commit("Añadir prenda", what="all")
+                end = time.time() + 5
+                while not any(t.is_alive() for t in getattr(v, "_drapes", [])) and time.time() < end:
+                    QApplication.processEvents()
+                self.assertTrue(any(t.is_alive() for t in v._drapes))       # sin caché: se está calculando
+                t0 = time.time()
+            finally:
+                v.shutdown()
+                v.deleteLater()
+            self.assertFalse(any(t.is_alive() for t in v._drapes))
+            self.assertLess(time.time() - t0, 3)
+            self.assertFalse(os.listdir(v.drape_dir) if os.path.isdir(v.drape_dir) else [])   # nada a medias
+
     def test_export_glb_from_the_view(self):
         from unittest import mock
         import fashion

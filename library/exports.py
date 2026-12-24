@@ -14,6 +14,7 @@ que LIBRARY ya lee no hace daño: es el mismo id (`catalog.asset_id`).
 """
 from __future__ import annotations
 
+import atexit
 import os
 import queue
 import threading
@@ -75,6 +76,21 @@ def _ensure_worker() -> None:
             _WORKER.start()
 
 
+@atexit.register
+def shutdown(timeout: float = 5.0) -> None:
+    """Al terminar el proceso: acaba lo que hay en la cola y cierra el hilo y su catálogo. Si siguiera dentro de
+    sqlite mientras Python se apaga, el proceso se caía al salir (access violation). Nunca lanza."""
+    try:
+        w = _WORKER
+        if w is None or not w.is_alive():
+            return
+        flush(timeout)
+        _QUEUE.put(None)
+        w.join(timeout)
+    except Exception:                              # noqa: BLE001
+        pass
+
+
 def _run() -> None:
     cats: dict[str, C.Catalog] = {}
     try:
@@ -83,6 +99,9 @@ def _run() -> None:
                 job = _QUEUE.get(timeout=30)
             except queue.Empty:
                 return                             # sin trabajo: el hilo se va (volverá con la próxima llamada)
+            if job is None:                        # `shutdown`
+                _QUEUE.task_done()
+                return
             try:
                 for attempt in range(RETRIES):
                     try:

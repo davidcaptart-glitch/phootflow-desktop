@@ -96,6 +96,10 @@ def _field(text: str) -> QLabel:
     return lab
 
 
+class _Closing(Exception):
+    """La ventana se cierra: la caída en marcha se deja."""
+
+
 class _Loader(QObject):
     done = Signal(object, object)       # (clave, malla o Exception)
     progress = Signal(object, float)    # (clave, 0..1) mientras la tela cae sobre el cuerpo
@@ -941,15 +945,21 @@ class FashionView(QWidget):
                 kw = {"pose": key[2], "wrinkles_level": key[3]} if len(key) == 4 else {}
                 res = FS.drape(defn, size, spacing, cache_dir=self.drape_dir,
                                progress=lambda f: self._emit_progress(key, f), **kw)
+            except _Closing:         # la ventana se cierra: nada que enseñar
+                return
             except Exception as e:   # se informa en la interfaz
                 res = e
             try:
                 self.loader.done.emit(key, res)
             except RuntimeError:     # la ventana se cerró mientras se calculaba
                 pass
-        threading.Thread(target=work, daemon=True).start()
+        t = threading.Thread(target=work, daemon=True)
+        self._drapes = [x for x in getattr(self, "_drapes", []) if x.is_alive()] + [t]
+        t.start()
 
     def _emit_progress(self, key, f: float) -> None:
+        if getattr(self, "_closing", False):  # al cerrar: la caída se para aquí (sin caché a medias)
+            raise _Closing()
         try:
             self.loader.progress.emit(key, f)
         except RuntimeError:
@@ -1096,6 +1106,9 @@ class FashionView(QWidget):
             return False
 
     def shutdown(self) -> None:
+        self._closing = True                  # las caídas en marcha se paran en su próximo aviso de progreso
+        for t in getattr(self, "_drapes", []):
+            t.join(3)                         # que no sigan con numpy mientras Python termina (se caía al salir)
         self.save_timer.stop()
         self.save_now()
         self.viewer.release_gl()

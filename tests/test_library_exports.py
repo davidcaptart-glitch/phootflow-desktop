@@ -39,6 +39,13 @@ class ExportsTest(unittest.TestCase):
         rels = self.cat.relations(a["ref"], "derived_from", direction="out")
         self.assertEqual([(r["object"], r["state"], r["source"]) for r in rels], [(s["ref"], "confirmed", "export")])
 
+    def test_at_exit_the_queue_is_done_and_the_thread_stops(self):
+        out = _w(os.path.join(self.tmp, "Escritorio", "fin.png"))
+        LX.record_export(out, module="graphics", cfg_dir=self.cfg)
+        LX.shutdown()                                                       # lo que llama atexit
+        self.assertFalse(LX._WORKER.is_alive())
+        self.assertEqual(self.cat.by_path(out)["module"], "graphics")       # apuntado antes de irse
+
     def test_never_raises(self):
         n = len(LX.errors())
         LX.record_export(os.path.join(self.tmp, "no", "existe.png"), cfg_dir=self.cfg)
