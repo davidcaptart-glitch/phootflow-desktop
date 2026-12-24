@@ -40,7 +40,7 @@ from textos import claro
 
 FILE = os.path.join("almacenamiento", "cola.db")
 KINDS = ("upload", "download", "free_local")
-TASK_STATES = ("queued", "running", "done", "failed", "cancelled", "conflict", "blocked")
+TASK_STATES = ("queued", "running", "done", "failed", "cancelled", "conflict", "blocked", "resolved")
 OPEN = ("queued", "running")
 MAX_ATTEMPTS = 3
 VERSIONS_DIR = "Versiones anteriores"
@@ -569,7 +569,8 @@ class SyncQueue:
                 self.reg.set_location(t["file_id"], None, self._kind_of(acc), acc, rp, old.remote_id, old.size,
                                       old.mtime, "conflict", self._clock())
                 self._finish(t, "conflict", f"En la nube «{rp}» es distinto: lo de este equipo se ha subido como "
-                                            f"«{side}». No se ha pisado nada.", {"side": side})
+                                            f"«{side}». No se ha pisado nada.",
+                             {"side": side, "ours": local_md5, "theirs": there})
                 return
         e = prov.write_from(path, rp, overwrite=False, progress=cb)
         throttle.add(max(0, os.path.getsize(path) - sent[0]))
@@ -585,8 +586,10 @@ class SyncQueue:
         if prov.stat(rp) is None:
             raise PB.NotFound(f"Ya no está en la nube: «{rp}»")
         dst = _true_case_dst(t["local_path"], rp)
+        ours = None
         if os.path.isfile(dst):
-            if there and md5_of(dst) == there:
+            ours = md5_of(dst)
+            if there and ours == there:
                 self._local_copy(t["file_id"], dst)
                 self._finish(t, "done", result={"same": True})
                 return
@@ -612,7 +615,8 @@ class SyncQueue:
         else:
             self._finish(t, "conflict", f"En este equipo ya había otro «{os.path.basename(t['local_path'])}» "
                                         f"distinto: el de la nube se ha bajado al lado, como "
-                                        f"«{os.path.basename(dst)}». No se ha pisado nada.", {"side": dst})
+                                        f"«{os.path.basename(dst)}». No se ha pisado nada.",
+                         {"side": dst, "ours": ours, "theirs": there})
 
     def _local_copy(self, file_id: str, dst: str) -> None:
         """Apunta `dst` como copia en este equipo del mismo archivo lógico (no crea otro)."""
