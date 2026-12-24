@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 from collab import exposure as EX
 
@@ -68,6 +68,8 @@ def result_text(res: dict) -> str:
 class Watch(QObject):
     poke = Signal()                 # desde cualquier hilo: algo pudo pasar a «no»
     found = Signal(object)
+    step = Signal(int, int, str)    # sacando: hechos, total, qué
+    withdrew = Signal(object)
 
     def __init__(self, parent, cfg: str):
         super().__init__(parent)
@@ -81,6 +83,10 @@ class Watch(QObject):
         self.wait.timeout.connect(self.check)
         self.poke.connect(self.wait.start)
         self.found.connect(self._show)
+        self.step.connect(self._step)
+        self.withdrew.connect(self._withdrawn)
+        self.progress = None
+        self.steps = []             # lo enseñado en el progreso (para las pruebas)
         self.hourly = QTimer(self)
         self.hourly.setInterval(EVERY_MS)
         self.hourly.timeout.connect(self.check)
@@ -127,10 +133,41 @@ class Watch(QObject):
                                        "entonces sigue a la vista.", ["Entendido"])
             self.dismissed = EX.signature(found)
             return
-        try:
-            res = EX.withdraw(drive, self.cfg, found)
-        except Exception as e:  # noqa: BLE001
-            res = {"done": 0, "failed": [str(e)]}
+        self.busy = True            # mientras se saca, no se vuelve a mirar
+        self.steps = []
+        pd = self.progress = QProgressDialog("Sacando de los enlaces…", "", 0, max(1, len(found)), self.parent_w)
+        pd.setWindowTitle(TITLE)
+        pd.setCancelButton(None)    # a medias quedaría a la vista sin decirlo: se acaba y se comprueba
+        pd.setWindowModality(Qt.NonModal)
+        pd.setMinimumDuration(0)
+        pd.setAutoClose(False)
+        pd.setAutoReset(False)
+        pd.show()
+
+        def run():
+            try:
+                res = EX.withdraw(drive, self.cfg, found, progress=self.step.emit)
+            except Exception as e:  # noqa: BLE001
+                res = {"done": 0, "failed": [str(e)]}
+            self.withdrew.emit(res)
+        if sync:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True, name="collab-exposure-withdraw").start()
+
+    def _step(self, done: int, total: int, name: str) -> None:
+        self.steps.append((done, total, name))
+        if self.progress is not None:
+            self.progress.setMaximum(max(1, total))
+            self.progress.setValue(done)
+            self.progress.setLabelText(f"Sacando de los enlaces… {done} de {total}" + (f"\n{name}" if name else ""))
+
+    def _withdrawn(self, res) -> None:
+        if self.progress is not None:
+            self.progress.close()
+            self.progress.deleteLater()
+            self.progress = None
+        self.busy = False
         _ask(self.parent_w, TITLE, result_text(res), ["Entendido"])
         # lo que falló no se calla: se vuelve a avisar al cambiar algo y en la próxima mirada de cada hora
 

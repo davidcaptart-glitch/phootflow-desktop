@@ -111,21 +111,32 @@ def describe(found: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def withdraw(drive, cfg: str, found: list[dict]) -> dict:
-    """{done: archivos sacados y comprobados, failed: [texto]}. Al acabar vuelve a mirar: lo que siga, fallido."""
+def withdraw(drive, cfg: str, found: list[dict], progress=None) -> dict:
+    """{done: archivos sacados y comprobados, failed: [texto]}. Al acabar vuelve a mirar: lo que siga, fallido.
+    `progress(hechos, total, nombre)` antes de cada archivo (y al acabar), desde el hilo en que se llame."""
     from collab.transport import drive as LD
     from collab.transport import drive_inbox as DI
     from collab.transport import drive_people as DP
     from collab.transport import module_share as MS
     from collab.transport import person_share as PS
-    done, failed = 0, []
+    done, failed, step = 0, [], [0]
+    total = len(found)
+
+    def tick(name=""):
+        if progress is not None:
+            try:
+                progress(min(step[0], total), total, name)
+            except Exception:  # noqa: BLE001 - el progreso nunca para lo que se saca
+                pass
     groups: dict[str, list[dict]] = {}
     for x in found:
         groups.setdefault(x["link"], []).append(x)
     box = ""
     for lid, xs in groups.items():
         x0 = xs[0]
+        tick(x0["name"])
         if x0["kind"] == "proposal":
+            step[0] += len(xs)
             failed.append(f"«{x0['title']}» es una propuesta al cliente: retírala o quita el acceso en «Proponer al "
                           "cliente»")
             continue
@@ -134,6 +145,7 @@ def withdraw(drive, cfg: str, found: list[dict]) -> dict:
                 done += PS.remove_sources(drive, cfg, x0["origin_ref"], [x["path"] for x in xs])
             except Exception as e:  # noqa: BLE001 - se dice; sigue apuntada
                 failed.append(f"«{x0['title']}»: {e}")
+            step[0] += len(xs)
             continue
         links = LD.Links.for_cfg(cfg)
         try:
@@ -144,6 +156,8 @@ def withdraw(drive, cfg: str, found: list[dict]) -> dict:
                     raise DP.Blocked(f"La carpeta «{MS.RETIRED}» está compartida ({DP.who(bad)}): lo que se saca "
                                      "seguiría a la vista. Quita ese acceso en Drive.", bad)
             for x in xs:
+                tick(x["name"])
+                step[0] += 1
                 try:
                     meta = drive.metadata(x["file_id"])                 # su carpeta de verdad (entregas con subcarpetas)
                     parent = (meta.get("parents") or [links.get(lid)["folder_id"]])[0]
@@ -158,6 +172,8 @@ def withdraw(drive, cfg: str, found: list[dict]) -> dict:
             break
         finally:
             links.close()
+    step[0] = total
+    tick("Comprobando…")
     left = {(x["link"], x["file_id"]) for x in scan(cfg)}
     still = [x for x in found if (x["link"], x["file_id"]) in left and x["kind"] != "proposal"]
     if still and not failed:

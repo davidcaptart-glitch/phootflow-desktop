@@ -82,6 +82,37 @@ class ExposureTest(unittest.TestCase):
         self.assertEqual(self.drive.visible(self.other["folder_id"]), [])
         self.assertEqual(EX.scan(self.cfg), [])
 
+    def test_removing_runs_in_a_thread_with_progress(self):
+        import threading
+        from collab import exposure as EX
+        self.say_no(self.src[0])
+        self.say_no(self.src[1])
+        self.EXU.sync = False
+        seen = []
+        real = EX.withdraw
+
+        def slow(*a, **k):
+            seen.append(threading.current_thread() is threading.main_thread())
+            return real(*a, **k)
+        EX.withdraw = slow
+        try:
+            self.answers = [0, 0]
+            self.watch.check()
+            for _ in range(400):                       # mirar y sacar, cada uno en su hilo
+                APP.processEvents()
+                if len(self.asked) >= 2:
+                    break
+                threading.Event().wait(0.01)
+        finally:
+            EX.withdraw = real
+        self.assertEqual(seen, [False])                 # nunca en el hilo de la ventana
+        self.assertIn("comprobado", self.asked[-1][1])
+        totals = {t for _d, t, _n in self.watch.steps}
+        self.assertEqual(totals, {3})                   # foto0 y foto1 en «Cartel», foto0 en «Suelta»
+        self.assertEqual(self.watch.steps[-1][:2], (3, 3))
+        self.assertIsNone(self.watch.progress)
+        self.assertFalse(self.watch.busy)
+
     def test_what_cannot_be_removed_is_said_and_still_counts(self):
         from collab import exposure as EX
         self.say_no(self.src[0])
