@@ -55,14 +55,16 @@ def _catalog(cfg: str):
 
 
 def plan(cfg: str, items) -> dict:
-    """{ok: [Item], out: [(nombre, motivo)], notes: [...]}: lo que sale y lo que no, sin tocar nada."""
+    """{ok: [Item], out: [(nombre, motivo)], blocked: [Item], notes: [...]}: lo que sale y lo que no, sin tocar nada.
+    `blocked` = lo que existe pero no puede salir (un «no», «Solo referencia», marcado para no compartirse): si ya
+    estaba en el enlace, `publish` lo saca."""
     from references import model as RM
     try:
         refs = RM.ref_only_paths(cfg)
     except Exception:  # noqa: BLE001 - sin tableros, ninguna referencia
         refs = set()
     cat = _catalog(cfg)
-    ok, out, unknown = [], [], 0
+    ok, out, blocked, unknown = [], [], [], 0
     try:
         for it in items:
             src = it.source or it.path
@@ -71,6 +73,7 @@ def plan(cfg: str, items) -> dict:
                 continue
             if RM.is_ref_only(src, cfg, refs) or RM.is_ref_only(it.path, cfg, refs):
                 out.append((it.name, "Es «Solo referencia»: no se comparte."))
+                blocked.append(it)
                 continue
             a = cat.by_path(src) if cat is not None else None
             if a is None:
@@ -79,10 +82,12 @@ def plan(cfg: str, items) -> dict:
                 continue
             if a["perms"].get("share") is False:
                 out.append((it.name, "Marcado en LIBRARY para no compartirse."))
+                blocked.append(it)
                 continue
             pv = cat.privacy(a["id"])
             if pv["blocked"]:
                 out.append((it.name, " ".join(pv["reasons"]) or "LIBRARY no deja publicarlo."))
+                blocked.append(it)
                 continue
             ok.append(it)
     finally:
@@ -91,7 +96,7 @@ def plan(cfg: str, items) -> dict:
     notes = [UNKNOWN_NOTE.format(n=unknown)] if unknown else []
     if any(i.editable for i in ok):
         notes.append(EDITABLE_WARN)
-    return {"ok": ok, "out": out, "notes": notes}
+    return {"ok": ok, "out": out, "blocked": blocked, "notes": notes}
 
 
 def _safe_name(name: str) -> str:
@@ -149,6 +154,38 @@ def remove_sources(drive, cfg: str, rec: dict, sources) -> int:
         links.close()
 
 
+def shared_blocked(cfg: str, module: str, ref: str, blocked) -> dict:
+    """{clave: id de Drive} de lo que ya está en el enlace vivo de (`module`, `ref`) y ahora no puede salir. Sin tocar
+    nada: para decirlo antes y para `withdraw_blocked`."""
+    from collab.transport import drive as LD
+    from collab.transport import drive_inbox as DI
+    if not blocked or not os.path.isfile(os.path.join(cfg, "colaboracion", "colab.db")):
+        return {}
+    links = LD.Links.for_cfg(cfg)
+    try:
+        rec = links.find(module, ref)
+        if not rec or rec.get("revoked_at"):
+            return {}
+        keys = {_key(it) for it in blocked}
+        return {f["path"]: f["file_id"] for f in DI.files_of(links.st, rec["id"]) if f["path"] in keys}
+    finally:
+        links.close()
+
+
+def withdraw_blocked(drive, cfg: str, module: str, ref: str, blocked) -> int:
+    """Saca del enlace ya compartido lo que ahora no puede salir (una foto que pasó a «no» después de compartirla).
+    Cuántos; `drive_people.Blocked` si alguno sigue a la vista."""
+    from collab.transport import drive as LD
+    gone = shared_blocked(cfg, module, ref, blocked)
+    if not gone:
+        return 0
+    links = LD.Links.for_cfg(cfg)
+    try:
+        return _retire(drive, links, links.find(module, ref)["folder_id"], gone)
+    finally:
+        links.close()
+
+
 def cut_journal(cfg: str, module: str, ref: str) -> str:
     """El cuaderno de una subida en marcha. Si existe, la última se cortó."""
     import hashlib
@@ -173,6 +210,7 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
         raise ValueError(f"Módulo desconocido: {module}")
     p = plan(cfg, items)
     if not p["ok"]:
+        withdraw_blocked(drive, cfg, module, ref, p["blocked"])   # lo de antes que ya no puede salir, fuera
         raise ValueError("No queda nada que compartir: " + "; ".join(w for _n, w in p["out"]) if p["out"]
                          else "No hay nada que compartir.")
     prof = PP.get(profile or PP.DEFAULT, cfg)
@@ -195,10 +233,16 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
         if there is not None:                               # borrado a mano en Drive: se vuelve a subir
             known = {k: f for k, f in known.items() if f in there}
         known.update({k: v[0] for k, v in jr.done.items()})        # también lo de una subida a medias sin enlace todavía
+        bad = {_key(it) for it in p["blocked"]}
+        gone = {k: f for k, f in known.items() if k in bad}        # compartido antes, y ahora es un «no»: fuera
+        if gone:
+            stats["removed"] = _retire(drive, links, folder, gone)
+            jr.forget(gone)
+            known = {k: f for k, f in known.items() if k not in gone}
         if prune and known:
             keep = {_key(it) for it in p["ok"]}
             gone = {k: f for k, f in known.items() if k not in keep}
-            stats["removed"] = _retire(drive, links, folder, gone)
+            stats["removed"] += _retire(drive, links, folder, gone)
             jr.forget(gone)
         pairs = []
         for n, it in enumerate(p["ok"]):

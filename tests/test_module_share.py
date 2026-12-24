@@ -42,6 +42,31 @@ class FakeDrive:
     def comments(self, fid):
         return self.notes.get(fid, [])
 
+    # lo justo para sacar algo de lo compartido (`drive_people.retire_file`)
+    offline = False
+
+    def permissions(self, fid):
+        out, k = [], fid
+        while k:                                               # el enlace de la carpeta lo heredan los de dentro
+            if k in self.links:
+                out.append({"id": "anyone", "type": "anyone", "role": self.links[k], "inherited": k != fid})
+            k = self.files.get(k, {}).get("parent")
+        return out
+
+    def move(self, fid, new_parent=None, old_parent=None, new_name=None):
+        if self.offline:
+            raise OSError("Sin conexión")
+        self.files[fid]["parent"] = new_parent
+        return {}
+
+    def trash(self, fid):
+        self.files[fid]["trashed"] = True
+
+    def visible(self, folder):
+        """Lo que ve quien tiene el enlace de `folder` (sin la papelera ni lo sacado de ella)."""
+        return sorted(f["name"] for f in self.files.values()
+                      if not f.get("folder") and f["parent"] == folder and not f.get("trashed"))
+
 
 class ModuleShareTest(unittest.TestCase):
     def setUp(self):
@@ -106,6 +131,43 @@ class ModuleShareTest(unittest.TestCase):
         self.assertTrue(whys["Página 1"])
         with self.assertRaises(ValueError):
             MS.publish(self.drive, self.cfg, "studio", "x", "Nada", self.items()[:2])
+
+    def _says_no(self, path):
+        from library import catalog as C
+        cat = C.Catalog.for_cfg(self.cfg, with_adapters=False)
+        try:
+            kid = cat.create_entity("person", "Niño", data={"minor": True})
+            a = cat.by_path(path) or cat.add_asset(path)
+            cat.relate(a["ref"], "depicts", kid["ref"])
+        finally:
+            cat.close()
+
+    def test_a_no_after_sharing_is_taken_out_of_the_link(self):
+        """Compartido y luego «no»: al volver a compartir se saca del enlace (no solo deja de subirse)."""
+        from collab.transport import module_share as MS
+        out = MS.publish(self.drive, self.cfg, "graphics", "dis1", "Cartel", self.items())
+        self.assertEqual(len(self.drive.visible(out["folder_id"])), 3)
+        self._says_no(self.src[0])
+        self.assertEqual(len(MS.shared_blocked(self.cfg, "graphics", "dis1", MS.plan(self.cfg, self.items())["blocked"])), 1)
+        again = MS.publish(self.drive, self.cfg, "graphics", "dis1", "Cartel", self.items())
+        self.assertEqual(again["removed"], 1)
+        self.assertEqual(self.drive.visible(out["folder_id"]), ["Página 2.jpg", "Página 3.jpg"])
+        self.assertEqual(MS.shared_blocked(self.cfg, "graphics", "dis1", MS.plan(self.cfg, self.items())["blocked"]), {})
+
+    def test_a_no_when_nothing_else_is_left_still_leaves_the_link(self):
+        from collab.transport import drive_people as DP
+        from collab.transport import module_share as MS
+        one = self.items()[:1]
+        out = MS.publish(self.drive, self.cfg, "studio", "foto", "Foto", one)
+        self._says_no(self.src[0])
+        self.drive.offline = True                              # sin red: no se puede sacar, y se dice
+        with self.assertRaises(DP.Blocked):
+            MS.publish(self.drive, self.cfg, "studio", "foto", "Foto", one)
+        self.assertEqual(len(self.drive.visible(out["folder_id"])), 1)
+        self.drive.offline = False
+        with self.assertRaises(ValueError):                    # nada que subir, pero lo de antes ya no se ve
+            MS.publish(self.drive, self.cfg, "studio", "foto", "Foto", one)
+        self.assertEqual(self.drive.visible(out["folder_id"]), [])
 
     def test_comments_reach_the_inbox_on_the_original(self):
         from collab import inbox as IB

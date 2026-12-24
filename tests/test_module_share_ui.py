@@ -150,6 +150,21 @@ class ShareUiTest(unittest.TestCase):
         self.assertEqual(self.asked[0][0], "Hay cambios sin guardar")
         self.assertEqual(self.uploaded(), [])
 
+    def test_a_no_after_sharing_leaves_the_link_and_is_said(self):
+        from library import catalog as C
+        view = types.SimpleNamespace(cur=types.SimpleNamespace(path=self.photo), settings={}, dirty=False)
+        out = self.MSU.share(view, "studio", self.cfg)
+        cat = C.Catalog.for_cfg(self.cfg, with_adapters=False)
+        try:
+            kid = cat.create_entity("person", "Niño", data={"minor": True})
+            cat.relate((cat.by_path(self.photo) or cat.add_asset(self.photo))["ref"], "depicts", kid["ref"])
+        finally:
+            cat.close()
+        self.assertIsNone(self.MSU.share(view, "studio", self.cfg))
+        self.assertEqual(self.asked[-1][0], "No queda nada que compartir")
+        self.assertIn("se ha sacado", self.asked[-1][1])
+        self.assertEqual(self.drive.visible(out["folder_id"]), [])
+
     def test_mark_off_really_removes_the_mark(self):
         """La ventana de verdad (no la respuesta de las pruebas): sin marca sube limpia, y «siempre» cambia el perfil."""
         from unittest import mock

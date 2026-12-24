@@ -270,8 +270,19 @@ def _go(view, module, cfg, parent, on_done, title, ref, items):
             return None
     plan = MS.plan(cfg, items)
     if not plan["ok"]:
-        _ask(parent, tr("No queda nada que compartir"),
-             "\n".join(f"· {n}: {w}" for n, w in plan["out"]), [tr("Entendido")])
+        text = "\n".join(f"· {n}: {w}" for n, w in plan["out"])
+        left = MS.shared_blocked(cfg, module, ref or title, plan["blocked"])
+        if left:                                   # ya estaba en el enlace y ahora no puede salir: se saca
+            drive = _drive(cfg)
+            try:
+                if drive is None:
+                    raise RuntimeError(tr("Google Drive no está conectado"))
+                n = MS.withdraw_blocked(drive, cfg, module, ref or title, plan["blocked"])
+                text += "\n\n" + tr("{n} ya estaba en el enlace compartido: se ha sacado y ya no se ve.").format(n=n)
+            except Exception as e:  # noqa: BLE001 - se dice: sigue a la vista hasta que se quite
+                text += "\n\n" + tr("{n} ya estaba en el enlace compartido y sigue a la vista ({e}). Quita el acceso "
+                                    "en «Enlaces compartidos».").format(n=len(left), e=e)
+        _ask(parent, tr("No queda nada que compartir"), text, [tr("Entendido")])
         return None
     images = []
     for it in plan["ok"][:7]:
