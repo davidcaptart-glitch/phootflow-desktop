@@ -64,6 +64,40 @@ def norm_path(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
+def true_case(path: str) -> str:
+    """`path` con las mayúsculas que tiene en el disco, y nada más: una carpeta que se llega por su nombre corto
+    (RUNNER~1), una unión o una unidad `subst` sigue escrita como la dio quien llama (`os.path.realpath` las
+    desenrolla y la ruta deja de ser la misma que guarda el registro). Solo se corrige lo que es igual salvo
+    mayúsculas, pieza a pieza."""
+    a = os.path.abspath(path)
+    try:
+        r = os.path.realpath(a)
+    except (OSError, ValueError):
+        return a
+    if os.path.normcase(r) == os.path.normcase(a):
+        return r
+    pa, pr = a.split(os.sep), r.split(os.sep)
+    if len(pa) != len(pr):
+        return a
+    ps = _short(r).split(os.sep)                 # un nombre corto, como lo escribe Windows (NOMBRE~1)
+    if len(ps) != len(pr):
+        ps = pr
+    return os.sep.join(y if os.path.normcase(x) == os.path.normcase(y) else
+                       z if os.path.normcase(x) == os.path.normcase(z) else x for x, y, z in zip(pa, pr, ps))
+
+
+def _short(path: str) -> str:
+    if os.name != "nt":
+        return path
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
+        return buf.value if 0 < n < len(buf) else path
+    except (OSError, AttributeError, ValueError):
+        return path
+
+
 def legacy_asset_id(path: str) -> str:
     """El id de `flow_assets.asset_id` (misma fórmula)."""
     return "a" + hashlib.sha1(norm_path(path).encode("utf-8")).hexdigest()[:12]

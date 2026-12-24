@@ -221,5 +221,32 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.reg.count(), 40)
 
 
+class TrueCaseTest(unittest.TestCase):
+    """Las mayúsculas del disco, sin cambiar el camino por el que se llega (nombre corto, unión)."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.dir = os.path.join(os.path.realpath(self.tmp), "Carpeta Con Nombre Largo")
+        os.makedirs(self.dir)
+        self.f = os.path.join(self.dir, "Foto.JPG")
+        open(self.f, "wb").close()
+
+    def test_lowercase_gets_the_case_of_the_disk(self):
+        self.assertEqual(R.true_case(self.f.lower()), self.f)
+
+    @unittest.skipUnless(os.name == "nt", "nombres cortos y uniones de Windows")
+    def test_short_name_and_junction_stay_as_given(self):
+        short = R._short(self.f)
+        if "~" in short:                                 # el disco puede no tener nombres cortos
+            self.assertEqual(R.true_case(short.lower()), short)
+            self.assertNotEqual(R.norm_path(R.true_case(short)), R.norm_path(self.f))
+        import _winapi
+        link = os.path.join(os.path.realpath(self.tmp), "union")
+        _winapi.CreateJunction(self.dir, link)
+        self.addCleanup(os.rmdir, link)
+        via = os.path.join(link, "foto.jpg")
+        self.assertEqual(R.true_case(via), os.path.join(link, "Foto.JPG"))
+
+
 if __name__ == "__main__":
     unittest.main()

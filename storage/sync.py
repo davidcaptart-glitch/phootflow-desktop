@@ -196,7 +196,7 @@ def _true_case_dst(local: str, remote_path: str) -> str:
     for i, part in enumerate(rparts[-n:]):
         cand = os.path.join(out, part)
         if i < n - 1 and os.path.isdir(cand):
-            out = os.path.realpath(cand)
+            out = RG.true_case(cand)
         else:
             out = cand
     return out

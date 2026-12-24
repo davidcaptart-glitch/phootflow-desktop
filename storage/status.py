@@ -95,7 +95,7 @@ def _rel_true_case(path: str, folder: str, resolve: bool = True) -> str:
     except ValueError:                                   # otra unidad
         rel = ".."
     n = 1 if rel.startswith("..") else len(rel.replace("\\", "/").split("/"))
-    true = os.path.realpath(path) if resolve and os.path.exists(path) else path
+    true = RG.true_case(path) if resolve and os.path.exists(path) else path
     parts = os.path.normpath(true).replace("\\", "/").split("/")
     return "/".join(parts[-n:])
 

@@ -18,6 +18,7 @@ import time
 from collab import inbox as IB
 from collab.store import Store
 from collab.transport import drive as LD
+from storage import registry as RG
 from textos import claro
 
 COMMENT_ROLES = ("commenter", "writer")           # con «reader» (solo ver) nadie de fuera puede comentar
@@ -136,7 +137,7 @@ def from_events(drive, box: IB.Inbox, link: dict) -> int:
         rows = []
         for fid, rel, md5 in _walk(drive, link["folder_id"]):
             local = os.path.join(link["origin_ref"], rel)
-            rows.append((fid, os.path.realpath(local) if os.path.exists(local) else "", md5 or None))  # con sus mayúsculas
+            rows.append((fid, RG.true_case(local) if os.path.exists(local) else "", md5 or None))  # con sus mayúsculas
         record_files(box.st, link["id"], [(fid, p) for fid, p, _ in rows if p])
     n = 0
     for fid, path, md5 in rows:
