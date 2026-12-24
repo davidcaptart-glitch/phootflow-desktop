@@ -11,6 +11,7 @@ from forms import mass as M
 from forms import place as PL
 from forms import weld as W
 from sketch2d import model as SK
+from tests import forms_parts as P
 from tests.test_forms_weld import table
 from tests.test_forms_weld_bend import bow
 
@@ -114,6 +115,7 @@ class Cuentas(unittest.TestCase):
         self.assertAlmostEqual(r["kg"], 16 * 1000 * 7.85e-6)
 
 
+@unittest.skipUnless(P.HAS, P.WHY)
 class Solidos(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

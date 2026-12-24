@@ -8,6 +8,7 @@ from forms import engine as E
 from forms import weld as W
 from forms import weld_bend as WB
 from forms import weld_pick as WP
+from tests import forms_parts as P
 from tests.test_forms_weld import prof
 
 
@@ -93,6 +94,7 @@ class Cuentas(unittest.TestCase):
         self.assertEqual([c["a"] for c in WP.corners(s)], [i])
 
 
+@unittest.skipUnless(P.HAS, P.WHY)
 class Solido(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
