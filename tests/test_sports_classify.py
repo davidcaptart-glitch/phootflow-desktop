@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 
 import cv2
 import numpy as np
@@ -230,6 +231,12 @@ class VistaClasificar(Base):
             self.analysis([("a.arw", [RED], 0), ("b.arw", [BLUE], 10)])
             v._refresh_all()
             v.show_section("classify")
+            with unittest.mock.patch("ai_core.ocr.ppocr.install") as get:       # pulsar el botón pregunta antes de bajar nada
+                asked, v._ask = [], lambda t: asked.append(t)
+                v.b_ocr.setEnabled(True)
+                v.b_ocr.click()
+                self.assertEqual((len(asked), get.called), (1, False))
+                v._ask = lambda t: True
             self.assertEqual(v.frame.current(), "classify")
             self.assertEqual(v.c_event.currentData(), e["id"])
             v.classify_event(wait=True)

@@ -509,7 +509,7 @@ class SportsView(QWidget):
         card.add(self.cl_tools)
         self.b_ocr = VK.button("Descargar el lector de dorsales…", "ghost", "cloud",
                               "Opcional, unos 12 MB, una sola vez. Lee los números en tu equipo: nada sale de él.")
-        self.b_ocr.clicked.connect(self.install_reader)
+        self.b_ocr.clicked.connect(lambda: self.install_reader())
         card.add(self.b_ocr)
         b = VK.button("Agrupar por caras…", "ghost", "group",
                       "Sin fotos de referencia: se agrupan las caras de un partido y tú dices quién es cada grupo.")
