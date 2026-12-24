@@ -40,7 +40,7 @@ READY = (("sand", "Joyería sobre arena", "jewelry", {"color": "#D9C7A6", "rough
          ("white", "Producto blanco", "product", {"color": "#FFFFFF", "roughness": 0.95}, 85),
          ("wood", "Mesa de madera", "window", "pf.wood", 85),
          ("black", "Fondo negro", "backlight", {"color": "#121316", "roughness": 0.5}, 85))
-OUTPUT = {"kind": "image", "quality": "normal", "format": "png", "seconds": 6.0, "photos": 0}
+OUTPUT = {"kind": "image", "quality": "normal", "format": "png", "seconds": 6.0, "photos": 0, "label": True}
 
 
 def linear(n: dict) -> np.ndarray:
@@ -303,7 +303,8 @@ class RenderView(QWidget):
                 self._warn(str(e))
                 return False
         if ext in MODEL_EXT:
-            return self.import_file(path)
+            row = LNK.mockup_at(self.cfg, path) if ext == ".glb" else None      # «Llevar a RENDER» de BRAND STUDIO: enlazada a su marca
+            return self.bring([row]) if row else self.import_file(path)
         if ext == ".hdr":
             return self.set_photo(path)
         if ext in LINKED:
@@ -474,8 +475,11 @@ class RenderView(QWidget):
     def check_links(self) -> None:
         got = {m: LNK.state(self.cfg, self.doc, m) for m in self.doc["models"]}
         if got != self.states:
+            new = [m for m in got if got[m] == "modified" and self.states.get(m) != "modified" and LNK.source(self.doc, m).get("kind") == "mockup"]
             self.states = got
             self.changed.emit()
+            if new:
+                self.ui.say(tr("Ha cambiado en BRAND STUDIO:") + f" «{self.doc['models'][new[0]]['name']}». " + tr("Elígela en Escena para traer los cambios"), 9000)
 
     def model_of(self, nid: str) -> str:
         n = SC.node(self.doc, nid)
@@ -539,7 +543,7 @@ class RenderView(QWidget):
 
     def open_source(self, mid: str) -> None:
         s = LNK.source(self.doc, mid)
-        where = {"garment": "fashion", "vehicle": "ws:signage", "part": "forms", "figure": "sculpt"}.get(s.get("kind"))
+        where = {"garment": "fashion", "vehicle": "ws:signage", "part": "forms", "figure": "sculpt", "mockup": "ws:brand"}.get(s.get("kind"))
         if where and self.shell is not None:
             self.shell.open_in(where, s["path"], "render", True)
 
@@ -1016,7 +1020,7 @@ class RenderView(QWidget):
         o, d, s = self.output, self.renders_dir(), self.shot()
         n = len(self.queue.history(self.doc["id"])) + 1
         name = f"{self.doc['name']} · " + tr("Render ") + str(n)
-        kw = {"quality": o["quality"], "name": name}
+        kw = {"quality": o["quality"], "name": name, "label": bool(o["label"]) and LNK.has_mockup(self.doc)}
         if o["kind"] == "turntable":
             tasks = [MO.turntable_task(s, d, o["seconds"], o["photos"], **kw)]
         elif o["kind"] == "path":
@@ -1024,7 +1028,7 @@ class RenderView(QWidget):
         else:
             many = self.doc["shots"] if all_shots else [s]
             tasks = [Q.task(x, d, o["quality"], o["format"], (f"{name} · {x['name']}" if len(many) > 1 else name)
-                            + (tr(" · zona") if x.get("region") else "")) for x in many]
+                            + (tr(" · zona") if x.get("region") else ""), label=kw["label"]) for x in many]
         self.save_now()
         self.job_id = self.queue.add(self.doc, tasks).id
         self.ui.show_tab("result")

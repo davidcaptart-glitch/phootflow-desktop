@@ -94,7 +94,11 @@ class Run:
                     if owed > 0.03:                            # juntas: Windows redondea cada espera corta a 15 ms
                         time.sleep(min(0.25, owed))
                         owed = 0.0
-                yield s.image()
+                img = s.image()
+                if self.task.get("label"):                     # la marca puesta sobre algo que no existe: se dice en la imagen
+                    from brand_core import mockups as MK
+                    img = MK.label(img)
+                yield img
         finally:
             if s is not None:
                 s.release()

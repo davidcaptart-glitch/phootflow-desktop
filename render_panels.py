@@ -17,6 +17,7 @@ import fold_panel as FP
 import render_icons as RI
 import settings_link as SL
 import theme as T
+from brand_core import mockups as BMK
 from render3d import glsl
 from render3d import lights as LT
 from render3d import link as LNK
@@ -835,6 +836,10 @@ class Ui(QObject):
         self.secs.setFixedWidth(112)
         self.secs.valueChanged.connect(lambda n: v.set_output(seconds=n * 2.0))
         h.addWidget(self.secs)
+        self.sim = QCheckBox(tr("Simulación"))
+        self.sim.setToolTip(tr("Pone «Simulación, no válida para producción» en la imagen guardada. En el programa se ve siempre"))
+        self.sim.clicked.connect(lambda on: v.set_output(label=bool(on)))
+        h.addWidget(self.sim)
         seg = QFrame()
         seg.setObjectName("rdSeg")
         seg.setFixedHeight(34)
@@ -1256,6 +1261,10 @@ class Ui(QObject):
         put(self.quality[o["quality"]], True)
         cut = s["region"] if s and o["kind"] == "image" else None
         self.size_btn.setText((tr("Zona ") if cut else "") + " × ".join(map(str, SH.region_px(cut, *s["size"])[2:])) if s else tr("Sin cámara"))
+        sim = LNK.has_mockup(v.doc)                          # una marca puesta sobre algo que no existe
+        self.sim.setVisible(sim)
+        put(self.sim, bool(o["label"]))
+        self.viewer.note = BMK.LABEL if sim else ""
         self.fmt.setVisible(o["kind"] == "image")
         self.fmt.setCurrentIndex(self.fmt.findData(o["format"]))
         self.turn.setVisible(o["kind"] == "turntable")
@@ -1297,13 +1306,18 @@ class Ui(QObject):
             return
         src, state = LNK.source(v.doc, mid), v.states.get(mid, "ok")
         mod = src.get("kind") in LNK.KINDS
-        self.o_file.setText(os.path.basename(src.get("path") or "") or v.doc["models"][mid]["name"])
+        self.o_file.setText("" if mod else os.path.basename(src.get("path") or "") or v.doc["models"][mid]["name"])
+        self.o_file.setVisible(not mod)                     # lo de un módulo se llama como arriba; su archivo es un código
         self.o_where.setText({"copied": tr("Sin enlazar: esta escena guarda su copia"), "missing": tr("El original ya no está en su sitio; aquí se conserva")}.get(
             state, SOURCES.get(src.get("kind"), tr("Archivo del disco")) + " · " + tr("enlazado")))
         self.o_about.setText(tr(src.get("about") or ""))
         self.o_about.setVisible(bool(src.get("about")))
         self.o_warn.setVisible(state == "modified")
         self.o_msg.setText(tr("Ha cambiado en ") + (SOURCES.get(src.get("kind"), tr("el disco"))) + ".")
+        if src.get("kind") == "mockup":
+            if state == "modified" and LNK.brand_changed(v.cfg, v.doc, mid):
+                self.o_msg.setText(tr("La marca ha cambiado:") + f" «{src.get('brand', '')}».")
+        self.o_upd.setText(tr("Traer los cambios" if src.get("kind") == "mockup" else "Actualizar"))
         self.o_see.setVisible(mod)
         put(self.o_see, False) if state != "modified" else None
         self.o_open.setVisible(mod and v.shell is not None)
@@ -1465,7 +1479,7 @@ class Ui(QObject):
         self.viewer.release_gl()
 
 
-SOURCES = {"garment": "FASHION", "vehicle": "SIGNAGE", "part": "FORMS", "figure": "SCULPT"}
+SOURCES = {"garment": "FASHION", "vehicle": "SIGNAGE", "part": "FORMS", "figure": "SCULPT", "mockup": "BRAND STUDIO"}
 
 
 def human(s: float) -> str:

@@ -208,5 +208,57 @@ class EnPantalla(unittest.TestCase):
             self.assertGreater(px[1].blue(), px[1].red() + 50)
 
 
+class Marca(unittest.TestCase):
+    """La marca puesta en la escena: maquetas de BRAND STUDIO (D-326)."""
+
+    def setUp(self):
+        from brand_core import mockups as MK
+        from tests import test_brand_mockups as TB
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.cfg, self.MK = t.name, MK
+        self.b = TB.brand(self.cfg)
+        self.m = MK.new("bag", self.b)
+        MK.save(self.cfg, self.b["id"], [self.m])
+        self.glb = os.path.join(MK.folder(self.cfg, self.b["id"]), self.m["id"] + ".glb")
+
+    def bring(self):
+        doc = SD.new_doc()
+        blobs = SD.STORE.blobs(self.cfg, doc["id"])
+        mid, notes = LK.add(doc, blobs, LK.read(self.cfg, LK.mockup_at(self.cfg, self.glb)))
+        self.assertEqual(notes, [])
+        return doc, blobs, mid
+
+    def test_the_brand_changes_and_it_is_brought_only_when_asked(self):
+        from brand_core import store as BS
+        self.assertIsNone(LK.mockup_at(self.cfg, os.path.join(self.cfg, self.m["id"] + ".glb")))
+        doc, blobs, mid = self.bring()
+        self.assertFalse({n["name"] for n in doc["nodes"]} & set(LK.ROOM))        # el suelo lo pone RENDER
+        self.assertTrue(LK.has_mockup(doc))
+        self.assertEqual((LK.state(self.cfg, doc, mid), LK.brand_changed(self.cfg, doc, mid)), ("ok", False))
+        self.b["colors"][0]["hex"] = "#224488"
+        self.b = BS.save(self.cfg, self.b)
+        ids = [n["id"] for n in doc["nodes"]]
+        self.assertEqual((LK.state(self.cfg, doc, mid), LK.brand_changed(self.cfg, doc, mid)), ("modified", True))
+        got = LK.read(self.cfg, LK.source(doc, mid))
+        self.assertEqual(LK._mockup(self.cfg, LK.source(doc, mid))[1]["color"].upper(), "#224488")     # el n.º 1 de la paleta sigue siéndolo
+        LK.update(doc, blobs, mid, got)
+        self.assertEqual((LK.state(self.cfg, doc, mid), LK.brand_changed(self.cfg, doc, mid)), ("ok", False))
+        self.assertEqual([n["id"] for n in doc["nodes"]], ids)
+        self.MK.update(self.cfg, self.b, [{**self.m, "palette": [c.upper() for c in LK.source(doc, mid)["palette"]]}], [self.m["id"]])
+        self.assertEqual(LK.state(self.cfg, doc, mid), "ok")                       # actualizarla también en BRAND no la desfasa
+        LK.unlink(doc, mid)
+        self.assertEqual((LK.state(self.cfg, doc, mid), LK.has_mockup(doc)), ("copied", True))
+        SD.STORE.save(self.cfg, doc)
+        self.assertTrue(LK.has_mockup(SD.STORE.load(self.cfg, doc["id"])))
+
+    def test_moving_the_logo_in_brand_is_not_a_brand_change(self):
+        doc, _blobs, mid = self.bring()
+        self.MK.save(self.cfg, self.b["id"], [{**self.m, "width": 200}])
+        self.assertEqual((LK.state(self.cfg, doc, mid), LK.brand_changed(self.cfg, doc, mid)), ("modified", False))
+        self.MK.save(self.cfg, self.b["id"], [])
+        self.assertEqual(LK.state(self.cfg, doc, mid), "missing")
+
+
 if __name__ == "__main__":
     unittest.main()

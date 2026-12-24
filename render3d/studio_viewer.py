@@ -54,6 +54,7 @@ class StudioViewer(SceneViewer):
         self.live = True
         self.shot_like: dict | None = None   # exposición, tono y diafragma de la toma, también fuera de la cámara
         self.show_lights = False
+        self.note = ""                       # se lee siempre abajo a la izquierda de lo que se ve
         self.light = ""                      # la elegida
         self._grab_light: dict | None = None
         self._band: list | None = None       # la zona que se está arrastrando: [x0, y0, x1, y1] del encuadre
@@ -193,6 +194,25 @@ class StudioViewer(SceneViewer):
                     p.drawEllipse(QPointF(*q[0]), 6, 6)
             p.restore()
         self._paint_region(p, accent)
+        self._paint_note(p)
+
+    def _paint_note(self, p: QPainter) -> None:
+        r = self.frame() or QRectF(*self.layout3d.rects(self.width(), self.height()).get(self.layout3d.main, (0, 0, 0, 0)))
+        if not self.note or r.width() < 60:
+            return
+        p.save()
+        f = p.font()
+        f.setPixelSize(11)
+        f.setBold(True)
+        p.setFont(f)
+        t = p.fontMetrics().elidedText(self.note, Qt.ElideRight, int(r.width() - 40))
+        b = QRectF(r.x() + 12, r.bottom() - 34, p.fontMetrics().horizontalAdvance(t) + 16, 22)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(10, 12, 16, 215))
+        p.drawRoundedRect(b, 7, 7)
+        p.setPen(QColor(T.WHITE))
+        p.drawText(b, Qt.AlignCenter, t)
+        p.restore()
 
     # --- la zona
     def frame(self) -> QRectF | None:

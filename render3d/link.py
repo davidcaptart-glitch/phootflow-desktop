@@ -1,6 +1,7 @@
 """Prendas de FASHION, vehículos de SIGNAGE, piezas de FORMS y figuras de SCULPT dentro de una escena, enlazados a su proyecto.
 
     garments(cfg), vehicles(cfg), pieces(cfg), figures(cfg)     # lo que se puede traer: [{"kind", "path", "project", "item", "name", …}]
+    mockup_at(cfg, ruta)                            # la maqueta de BRAND STUDIO de la que salió ese GLB, o None
     got = read(cfg, src)                            # la lee y la prepara: puede tardar (la caída), mejor en un hilo
     mid, notes = add(doc, blobs, got)               # y esto es inmediato
     state(cfg, doc, mid)                            # ok | modified | missing | copied, también de los archivos importados
@@ -23,7 +24,7 @@ from render3d import model_import as MI
 from render3d import scene as SC
 from render3d import textures as TX
 
-KINDS = {"garment": "Prenda", "vehicle": "Vehículo", "part": "Pieza", "figure": "Figura"}
+KINDS = {"garment": "Prenda", "vehicle": "Vehículo", "part": "Pieza", "figure": "Figura", "mockup": "Marca"}
 ART_PPM = 6.0                                # px por mm del estampado (≈150 ppp)
 VEHICLE_PPM = 0.6
 MAX_TEX = 4096
@@ -377,8 +378,70 @@ def _read_figure(cfg: str, src: dict, progress=None) -> dict:
     return {"scene": SS.scene(model), "notes": [note] if note else [], "sig": _figure_sig(d), "name": d["name"]}
 
 
+# ------------------------------------------------------------------ maquetas de BRAND STUDIO (D-326)
+ROOM = ("suelo", "pared")                                                      # el sitio de la foto de BRAND: aquí lo pone RENDER
+
+
+def mockup_at(cfg: str, path: str) -> dict | None:
+    from brand_core import mockups as MK
+    from brand_core import store as BS
+    base, name = os.path.split(os.path.abspath(path))
+    bid, mid = os.path.basename(base), os.path.splitext(name)[0]
+    if os.path.normcase(base) != os.path.normcase(os.path.abspath(MK.folder(cfg, bid))):
+        return None
+    b, m = BS.load(cfg, bid), next((m for m in MK.load(cfg, bid) if m["id"] == mid), None)
+    return b and m and {"kind": "mockup", "path": BS.STORE.path_of(cfg, bid), "project": bid, "item": mid, "name": f"{MK.KINDS[m['kind']][0]} · {b['name']}",
+                        "project_name": b["name"]}
+
+
+def _mockup(cfg: str, src: dict) -> tuple[dict, dict]:
+    """(la marca de ahora, la maqueta con ella): un color que era de la paleta de entonces pasa al de ahora."""
+    from brand_core import mockups as MK
+    from brand_core import store as BS
+    b = BS.load(cfg, src["project"])
+    m = next((m for m in MK.load(cfg, src["project"]) if m["id"] == src["item"]), None)
+    if b is None or m is None:
+        raise LookupError("La maqueta ya no está en BRAND STUDIO")
+    if not m.get("palette"):                                                   # aún sin imagen en BRAND: vale la que había al traerla
+        m = {**m, "palette": src.get("palette") if src.get("color") == (m.get("color") or "") else None}
+    return b, {**MK.remap(b, m), "was": m.get("color") or ""}
+
+
+def _mockup_sig(b: dict, m: dict) -> str:
+    from brand_core import mockups as MK
+    from brand_core import model as BM
+    lg = MK.logo_of(b, m)
+    return _sig(BM.fingerprint(b), [m.get(k) for k in ("kind", "logo", "color", "width", "place")], _files([lg["asset"]["path"]] if lg else []))
+
+
+def _read_mockup(cfg: str, src: dict, progress=None) -> dict:
+    from brand_core import mockups as MK
+    from brand_core import model as BM
+    b, m = _mockup(cfg, src)
+    sc, _view = MK.scene(cfg, b, m)
+    sc["nodes"] = [n for n in sc["nodes"] if n["name"] not in ROOM]
+    return {"scene": sc, "notes": [], "sig": _mockup_sig(b, m), "name": f"{MK.KINDS[m['kind']][0]} · {b['name']}", "palette": m.get("palette") or BM.palette(b),
+            "color": m["was"], "brand": b["name"], "fp": BM.fingerprint(b)}
+
+
+def brand_changed(cfg: str, doc: dict, mid: str) -> bool:
+    """Lo que ha cambiado es la marca, no solo cómo está puesta en la maqueta."""
+    from brand_core import model as BM
+    from brand_core import store as BS
+    s = source(doc, mid)
+    b = BS.load(cfg, s["project"]) if s.get("kind") == "mockup" else None
+    return b is not None and BM.fingerprint(b) != s.get("fp")
+
+
+def has_mockup(doc: dict) -> bool:
+    """¿Hay una marca puesta sobre algo que no existe? Entonces la imagen es una simulación, también si ya no está enlazada."""
+    return any((m.get("source") or {}).get("kind") == "mockup" for m in doc["models"].values())
+
+
 def _now(cfg: str, s: dict) -> str:
     """La huella de lo que se vería ahora."""
+    if s["kind"] == "mockup":
+        return _mockup_sig(*_mockup(cfg, s))
     if s["kind"] == "garment":
         return _garment_sig(*_garment(cfg, s)[:2])
     if s["kind"] == "vehicle":
@@ -391,9 +454,9 @@ def _now(cfg: str, s: dict) -> str:
 
 def read(cfg: str, src: dict, progress=None) -> dict:
     """Lee lo enlazado tal como está ahora. Lanza `LookupError` si ya no existe."""
-    got = {"garment": _read_garment, "vehicle": _read_vehicle, "part": _read_piece, "figure": _read_figure}[src["kind"]](cfg, src, progress)
+    got = {"garment": _read_garment, "vehicle": _read_vehicle, "part": _read_piece, "figure": _read_figure, "mockup": _read_mockup}[src["kind"]](cfg, src, progress)
     keep = {k: src[k] for k in ("kind", "path", "project", "item", "colorway") if src.get(k)}
-    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **{k: got[k] for k in ("faces", "about") if got.get(k)}}}
+    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **{k: got[k] for k in ("faces", "about", "palette", "color", "brand", "fp") if got.get(k)}}}
 
 
 def add(doc: dict, blobs, got: dict) -> tuple[str, list[str]]:

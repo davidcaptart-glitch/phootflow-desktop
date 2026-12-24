@@ -400,6 +400,40 @@ class DeVerdad(Base):
         QTest.qWait(500)
         self.assertIsNone(w._live_img)
 
+    def test_una_marca_puesta_en_la_escena(self):
+        from brand_core import mockups as MK
+        from brand_core import store as BS
+        from tests import test_brand_mockups as TB
+        v = self.v
+        self.assertTrue(v.ui.sim.isHidden())                       # sin marca no hay nada que decir
+        b = TB.brand(self.cfg)
+        m = MK.new("bag", b)
+        MK.save(self.cfg, b["id"], [m])
+        v.new_scene()
+        self.assertTrue(v.open_path(os.path.join(MK.folder(self.cfg, b["id"]), m["id"] + ".glb")))
+        self.assertEqual((v.ui.sim.isHidden(), v.ui.sim.isChecked(), v.viewer.note), (False, True, MK.LABEL))
+        b["colors"][0]["hex"] = "#224488"
+        BS.save(self.cfg, b)
+        v.check_links()
+        self.assertIn("ha cambiado", v.ui.o_msg.text())
+        self.assertEqual((v.ui.o_warn.isHidden(), v.ui.o_upd.text()), (False, "Traer los cambios"))
+        v.update_model(next(iter(v.doc["models"])))
+        self.assertTrue(v.ui.o_warn.isHidden())
+        v.edit_shot(size=[400, 300])
+        v.set_output(quality="draft")
+        corner = []
+        for on in (True, False):
+            v.ui.sim.setChecked(not on)
+            v.ui.sim.click()
+            self.assertTrue(v.render())
+            self.wait(lambda: v.job().is_final, 60)
+            im = QImage(v.renders()[0]["path"])
+            corner.append(im.pixelColor(13, im.height() - 16).lightness())
+        self.assertLess(corner[0], 60)                              # el rótulo, solo si se deja puesto
+        self.assertGreater(corner[1], 120)
+        self.assertEqual(v.viewer.note, MK.LABEL)                   # en el programa se ve siempre
+        self.assertEqual(self.said, [])
+
     def test_elegir_el_fondo_no_tine_la_escena(self):
         v, w = self.v, self.v.viewer
         v.ui.set_live(False)
