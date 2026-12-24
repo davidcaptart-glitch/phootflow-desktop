@@ -225,6 +225,7 @@ class ThumbLoader(QThread):
                 k = THUMB / max(sz.width(), sz.height())
                 r.setScaledSize(QSize(max(1, int(sz.width() * k)), max(1, int(sz.height() * k))))
             img = r.read()
+            del r                                   # suelta el archivo (en Windows, abierto impide borrarlo)
             if not img.isNull():
                 self.ready.emit(aid, img)
 

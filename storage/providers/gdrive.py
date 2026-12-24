@@ -115,6 +115,12 @@ class GoogleDriveProvider(StorageProvider):
         names = [e.name for e in self.list(path)]
         return sorted({n for n in names if names.count(n) > 1})
 
+    def thumbnail(self, path: str) -> bytes | None:
+        m = self._meta(path)
+        if not m or m.get("mimeType") == FOLDER or not hasattr(self.drive, "thumbnail"):
+            return None
+        return self.drive.thumbnail(m["id"])
+
     def md5(self, path: str) -> str | None:
         m = self._meta(path)
         return (m or {}).get("md5Checksum") if m and m.get("mimeType") != FOLDER else None

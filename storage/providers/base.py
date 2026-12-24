@@ -120,6 +120,10 @@ class StorageProvider:
     def read_to(self, path: str, local_path: str, progress=None) -> str:
         self._no("leer archivos")
 
+    def thumbnail(self, path: str) -> bytes | None:
+        """La miniatura que da el proveedor (o None: no todos la dan)."""
+        return None
+
     def local_path(self, path: str) -> str | None:
         """Ruta del disco donde ya está el archivo (local y sincronizada), sin copiar. None si no aplica."""
         return None

@@ -210,6 +210,9 @@ class WhereBox(QWidget):
         v.addWidget(self.freeable)
         self.b_free = _button("Liberar espacio…", "ghost", ctl.open_free)
         v.addWidget(self.b_free)
+        self.thumbs = _label("", "faint", True)
+        self.thumbs.linkActivated.connect(lambda _h: ctl.clear_thumbs())
+        v.addWidget(self.thumbs)
 
     def update_summary(self, s: LC.Summary) -> None:
         for st, (_b, n) in self.rows.items():
@@ -217,6 +220,11 @@ class WhereBox(QWidget):
         self.here.setText(f"En este equipo: <b>{LC.size_text(s.here_bytes)}</b>")
         self.freeable.setText(f"Se pueden liberar: <b>{LC.size_text(s.freeable_bytes)}</b>")
         self.b_free.setEnabled(bool(s.freeable) or s.counts.get("cloud", 0) > 0)
+
+    def update_thumbs(self, n: int) -> None:
+        self.thumbs.setText(f'Miniaturas guardadas: {LC.size_text(n)} · <a href="#" style="color:{T.MUTED};">'
+                            'Borrar</a>' if n > 0 else "")
+        self.thumbs.setVisible(n > 0)
 
 
 class Bars(QWidget):
@@ -651,6 +659,8 @@ class Cloud:
         self.jobs: dict[str, object] = {}  # trabajos pedidos aquí → qué hacer al acabar
         self._bytes = (0.0, None)
         self.rate = None
+        self.thumb_paths: dict[str, str] = {}   # id de la ficha → miniatura guardada (lo que solo está en la nube)
+        self.tried: set[str] = set()           # a la nube se le pide una vez
         self.worker = Worker(self.cfg, storage)
         self.worker.done.connect(self._done)
         self.worker.failed.connect(self._failed)
@@ -712,11 +722,13 @@ class Cloud:
         def job(st):
             if not LC.active(cfg):
                 return {"active": False}
+            from library import cloud_thumbs as CT
             res = st.status_many(paths=list(paths.values()))
             by_aid = {aid: res[p] for aid, p in paths.items() if p in res}
+            thumbs = {aid: CT.cached(cfg, paths[aid]) for aid, fs in by_aid.items() if fs.state == "cloud"}
             jobs = {j: st.job(j) for j in jids}
             return {"active": True, "statuses": by_aid, "queue": LC.queue_counts(st.queue.stats()),
-                    "jobs": jobs, "t": time.time()}
+                    "jobs": jobs, "t": time.time(), "thumbs": thumbs, "thumbs_size": CT.size(cfg)}
         self.worker.run_task("status", job)
 
     def _set_on(self, on: bool) -> None:
@@ -764,6 +776,14 @@ class Cloud:
                                      else "La otra está en «Versiones anteriores», por si la necesitas."))
             self.back()
             self.s.refresh_results()
+        elif tag == "thumbs":
+            for aid, p in res.items():
+                if p:
+                    self._use_thumb(aid, p)
+        elif tag == "thumbs_cleared":
+            self.thumb_paths.clear()
+            self.tried.clear()
+            self.where.update_thumbs(0)
         elif tag == "find":
             found, total = res
             self.s.info(f"Encontrados {found} de {total}." + ("" if found == total else
@@ -810,11 +830,61 @@ class Cloud:
                 cb = self.jobs.pop(jid, None)
                 if callable(cb):
                     cb(job)
+        self.where.update_thumbs(res.get("thumbs_size", 0))
+        self._thumbs(res.get("thumbs", {}))
         aid = self.s.panel.aid
         if aid in self.statuses:
             self.block.show_status(aid, self.statuses[aid])
         busy = q["up"] or q["down"] or self.jobs
         self.timer.start(POLL_MS if busy else IDLE_MS)
+
+    # ---------------------------------------------------------- miniaturas de lo que solo está en la nube
+    def _use_thumb(self, aid: str, p: str) -> None:
+        if self.thumb_paths.get(aid) == p:
+            return
+        self.thumb_paths[aid] = p
+        g = self.s.results
+        if aid in getattr(g, "_paths", {}):
+            g._paths[aid] = p
+            if self.s.thumbs.get(aid) is None:
+                self.s.loader.forget(aid)
+                self.s.loader.want(aid, p)
+
+    def _thumbs(self, found: dict) -> None:
+        """Las guardadas, a la rejilla; las que faltan se piden a la nube, una vez cada una y en el hilo."""
+        ask = []
+        for aid, p in found.items():
+            if p:
+                self._use_thumb(aid, p)
+            elif aid not in self.tried:
+                fs = self.statuses.get(aid)
+                place = next((x for x in (fs.cloud if fs else []) if x.state == "synced"), None)
+                if place is not None and aid in self.paths:
+                    self.tried.add(aid)
+                    ask.append((aid, self.paths[aid], place.account, place.remote_path))
+        if not ask:
+            return
+        cfg = self.cfg
+
+        def job(st):
+            from library import cloud_thumbs as CT
+            out = {}
+            for aid, path, acc, rp in ask:
+                try:
+                    data = st.queue.provider(acc).thumbnail(rp)
+                except Exception:                       # noqa: BLE001 — sin red: el icono del tipo
+                    data = None
+                out[aid] = CT.save_bytes(cfg, path, data) if data else None
+            return out
+        self.worker.run_task("thumbs", job)
+
+    def clear_thumbs(self) -> None:
+        cfg = self.cfg
+
+        def job(st):
+            from library import cloud_thumbs as CT
+            return CT.clear(cfg)
+        self.worker.run_task("thumbs_cleared", job)
 
     def _apply_filter(self) -> None:
         g = self.s.results
@@ -852,7 +922,14 @@ class Cloud:
     def request(self, action: str, items, on_job=None) -> None:
         items = list(items)
 
+        cfg = self.cfg
+
         def job(st):
+            if action == "free_local":                     # la miniatura, guardada antes de quitarlo de aquí
+                from library import cloud_thumbs as CT
+                for p in items:
+                    if isinstance(p, str) and os.path.isfile(p):
+                        CT.save_from_file(cfg, p)
             return st.request(action, items, screen=True), on_job
         self.worker.run_task("request", job)
 

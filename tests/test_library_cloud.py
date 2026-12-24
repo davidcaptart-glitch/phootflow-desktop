@@ -148,6 +148,61 @@ class ScreenTest(Base):
         self.assertEqual(read(self.here), b"de este equipo")
 
 
+def _jpg(path, color=(200, 60, 90)):
+    from PIL import Image
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    Image.new("RGB", (64, 48), color).save(path, "JPEG")
+    return path
+
+
+class ThumbsTest(ScreenTest):
+    """Lo que solo está en la nube se ve con su miniatura: la guardada al liberar o, si no, la de Drive (una vez)."""
+
+    def test_saved_before_freeing(self):
+        from library import cloud_thumbs as CT
+        p = _jpg(os.path.join(self.sess, "Entrega", "Color", "foto.jpg"))
+        self.upload(p)
+        aid = self.cat.add_asset(p, type="photo")["id"]
+        self.explore()
+        self.assertTrue(wait(lambda: aid in self.cloud.statuses))
+        self.cloud.request("free_local", [p])
+        self.assertTrue(wait(lambda: self.cloud.jobs, 5))
+        self.assertTrue(CT.cached(self.cfg_dir, p))                   # antes de quitarlo de aquí
+        self.q.run_all()
+        self.assertFalse(os.path.exists(p))
+        self.win.refresh_results()
+        self.assertTrue(wait(lambda: self.cloud.thumb_paths.get(aid)))
+        self.assertEqual(self.win.results._paths[aid], CT.cached(self.cfg_dir, p))
+        self.assertTrue(wait(lambda: self.win.thumbs.get(aid) is not None))
+        self.assertTrue(self.cloud.where.thumbs.text())
+        self.cloud.clear_thumbs()
+        self.assertTrue(wait(lambda: not os.path.isdir(CT.folder(self.cfg_dir))))
+
+    def test_asked_to_drive_once(self):
+        import io
+        from PIL import Image
+        from library import cloud_thumbs as CT
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 30), (10, 200, 10)).save(buf, "PNG")
+        asked = []
+
+        def thumb(fid):
+            asked.append(fid)
+            return buf.getvalue()
+        self.fake.thumbnail = thumb
+        p = _jpg(os.path.join(self.sess, "Entrega", "Color", "otra.jpg"))
+        self.upload(p)
+        aid = self.cat.add_asset(p, type="photo")["id"]
+        self.st.request("free_local", [p])                           # liberada sin guardar miniatura
+        self.q.run_all()
+        self.assertIsNone(CT.cached(self.cfg_dir, p))
+        self.explore()
+        self.assertTrue(wait(lambda: self.cloud.thumb_paths.get(aid)))
+        self.cloud.poll()
+        wait(lambda: False, 0.3)
+        self.assertEqual(len(asked), 1)
+
+
 class OffTest(unittest.TestCase):
     """Sin almacenamiento en uso, LIBRARY es la de siempre."""
 

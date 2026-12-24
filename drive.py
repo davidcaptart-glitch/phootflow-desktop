@@ -388,6 +388,23 @@ class Drive:
             if not token:
                 return out
 
+    THUMB_MAX = 2 << 20
+
+    def thumbnail(self, file_id: str) -> bytes | None:
+        """La miniatura que Drive hace de un archivo (`thumbnailLink`), o None si no la tiene. Una llamada para
+        el enlace y otra para la imagen, como mucho `THUMB_MAX` bytes; solo enlaces https."""
+        d, _ = self._call("GET", f"{API}/files/{file_id}?fields=thumbnailLink&supportsAllDrives=true")
+        link = (d or {}).get("thumbnailLink") or ""
+        if not link.startswith("https://"):
+            return None
+        req = urllib.request.Request(link, headers={"Authorization": "Bearer " + self._access()})
+        try:
+            with net.urlopen(req, timeout=30) as r:
+                data = r.read(self.THUMB_MAX + 1)
+        except urllib.error.HTTPError as e:
+            raise DriveError(f"Drive respondió {e.code} al pedir la miniatura", e.code)
+        return data if 0 < len(data) <= self.THUMB_MAX else None
+
     def download(self, file_id: str, path: str, progress=None) -> str:
         """Descarga a `path` (se escribe en «.part» y se renombra al terminar)."""
         req = urllib.request.Request(f"{API}/files/{file_id}?alt=media&supportsAllDrives=true",
