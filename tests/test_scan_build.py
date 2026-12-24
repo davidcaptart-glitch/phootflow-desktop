@@ -78,6 +78,19 @@ class Whole(Base):
         self.assertAlmostEqual(w.max(), 2 * SS.RX, delta=2.0)
         self.assertAlmostEqual(w.min(), 2 * SS.RY, delta=2.5)
 
+    def test_a_tight_box_grows(self):
+        """Con las cámaras sin afinar, la primera caja puede dejar fuera un asa fina: se agranda, no la corta."""
+        box = B._box
+
+        def tight(*a):
+            lo, hi = box(*a)
+            cut = 0.2 * (hi - lo) * [1, 1, 0.5]
+            return lo + cut * [1, 1, 0], hi - cut
+        with unittest.mock.patch.object(B, "_box", tight):
+            m = B.reconstruct(self.photos, os.path.join(self.root, "trabajo"), {"what": "height", "mm": SS.HIGH}, SS.net, self.tool)
+        self.assertLess(abs(m.check({"what": "width", "mm": SS.HANDLE + SS.RX})), 0.02)
+        self.assertEqual(m.report["bad"], [])
+
     def test_not_mirrored(self):
         """Visto desde arriba, el asa y el dibujo giran hacia el mismo lado que en el objeto."""
         P, Q = self.m.P * self.m.unit, self.m.Q

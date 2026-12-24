@@ -284,6 +284,26 @@ def _box(shots, sd, ax: C.Axes) -> tuple[np.ndarray, np.ndarray]:
     return lo, hi
 
 
+def _volume(shots, sd, ax: C.Axes, box, points: int, cancelled=None) -> tuple[np.ndarray, list, float, tuple]:
+    """El volumen, sus puntos, el paso y la caja. Si el objeto llega a una pared, la caja se agranda por ahí y se repite: con las cámaras aún sin
+    afinar, un asa fina no aparece, y con la primera caja saldría después cortada por un plano."""
+    lo, hi = (np.array(v, float) for v in box)
+    for last in (*[False] * 8, True):
+        step = float((hi - lo).max()) / points
+        g = H.grid(lo - 3 * step, hi + 3 * step, step)
+        V = H.field(shots, sd, ax, g, _skip(len(shots)), cancelled)
+        more = 0.2 * float((hi - lo).max())
+        grown = False
+        for k in range(3):
+            W = np.moveaxis(V, k, 0)
+            if (W[0] > 0).any() and not (k == 2 and ax.table):
+                lo[k], grown = lo[k] - more, True
+            if (W[-1] > 0).any():
+                hi[k], grown = hi[k] + more, True
+        if last or not grown:
+            return H.solid(V, g, step, ax.table), g, step, (lo, hi)
+
+
 def _footprint(shots, sd, ax: C.Axes, box) -> tuple[np.ndarray, float]:
     """El centro y el radio de su planta, a media altura."""
     lo, hi = box
@@ -305,14 +325,12 @@ def _skip(n: int) -> int:
 def _align(shots: list, alphas, sd, ax, net, photo, tell, cancelled, rounds: int = 4) -> tuple[list, dict, tuple]:
     """Volumen y cámaras, por turnos. Las fotos cuya silueta no cuadra se vuelven a recortar mirando solo donde está el objeto."""
     good, first = {s.name: 1.0 for s in shots}, list(shots)
-    lo, hi = _box(shots, sd, ax)
+    box = _box(shots, sd, ax)
     for r in range(rounds):
         use = [s for s in shots if good[s.name] > (0.75 if r < 2 else GOOD)] or shots
         if len(use) < FEW // 2:
             use = sorted(shots, key=lambda s: -good[s.name])[:max(3, len(shots) // 2)]
-        step = float((hi - lo).max()) / COARSE
-        g = H.grid(lo - 3 * step, hi + 3 * step, step)
-        V = H.solid(H.field(use, sd, ax, g, _skip(len(use)), cancelled), g, step, ax.table)
+        V, g, step, box = _volume(use, sd, ax, box, COARSE, cancelled)
         X = ax.world(SF.nets(V, g)[0])                                                       # la superficie exacta: con los puntos de dentro, el objeto encoge en cada vuelta
         if len(X) < 50:
             raise ScanError("Las siluetas de las fotos no coinciden entre sí. Comprueba que el objeto no se ha movido entre foto y foto.")
@@ -336,7 +354,7 @@ def _align(shots: list, alphas, sd, ax, net, photo, tell, cancelled, rounds: int
                 if b > a:
                     shots[i], a = t, b
             good[s.name] = a
-    return shots, good, (lo, hi)
+    return shots, good, box
 
 
 LAPS = ((0, "a la altura del objeto"), (35, "desde media altura"), (62, "casi desde arriba"))
@@ -421,10 +439,8 @@ def reconstruct(photos: list[str], work: str, measure: dict | None = None, net=M
     if len(use) < FEW:
         raise ScanError("Las siluetas de las fotos no coinciden entre sí. Comprueba que el objeto no se ha movido entre foto y foto.")
     tell(1.0, "Sacando la forma")
-    lo, hi = box
-    step = float((hi - lo).max()) / FINE
-    g = H.grid(lo - 3 * step, hi + 3 * step, step)
-    P, Q = SF.nets(SF.untie(H.solid(H.field(use, sd, ax, g, _skip(len(use)), stop), g, step, ax.table)), g)
+    V, g, step, _box_ = _volume(use, sd, ax, box, FINE, stop)
+    P, Q = SF.nets(SF.untie(V), g)
     if not len(Q):
         raise ScanError("No ha salido ninguna forma. Las fotos no dan la vuelta al objeto.")
     P, Q, loose = SF.biggest(P, Q)
