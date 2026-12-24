@@ -587,8 +587,8 @@ def open_library(shell) -> None:
         fn(shell)
         return
     from PySide6.QtWidgets import QMessageBox
-    QMessageBox.information(shell, "Library", "Library, el catálogo de todos tus recursos de PhootFlow, está en "
-                            "desarrollo: este botón la abrirá en cuanto esté.")
+    QMessageBox.information(shell, "Library", "No se ha podido abrir Library. Tus archivos siguen en su sitio: "
+                            "cierra PhootFlow, vuelve a abrirlo y prueba otra vez.")
 
 
 def _menus(shell, mb) -> None:

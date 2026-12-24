@@ -326,8 +326,8 @@ class SessionTabs(QFrame):
         self.view_group = QButtonGroup(self)
         self.view_buttons = {}
         for key, text, tip in (("one", "Una", "Un módulo a pantalla completa"),
-                               ("split", "Dividida", "Dos módulos lado a lado (llega en la fase 3)"),
-                               ("four", "Cuatro", "Cuatro a la vez (llega en la fase 3)")):
+                               ("split", "Dividida", "Dos módulos lado a lado"),
+                               ("four", "Cuatro", "Cuatro a la vez")):
             b = QPushButton(text)
             b.setObjectName("segBtn")
             b.setCheckable(True)
