@@ -43,6 +43,7 @@ class Base(unittest.TestCase):
         self.folder = os.path.join(self.root, "Boda de prueba", "Llegan")
         os.makedirs(self.folder)
         self.cam = C.Camera(self.folder, size=(480, 320))
+        C.share_develops(self)
         self.views = []
         self.v = self.view()
 

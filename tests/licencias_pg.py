@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,9 +41,68 @@ class PgError(RuntimeError):
     pass
 
 
+class Session:
+    """psql con la sesión abierta. Abrir WSL + Docker + psql cuesta 0,3–0,5 s y antes se pagaba en cada consulta (eran casi
+    todo el tiempo de estas pruebas). Cada `run` se porta como una conexión nueva: al acabar deshace la transacción que
+    haya quedado abierta y olvida papel, variables y planes; al primer error psql sale (`ON_ERROR_STOP`) y se abre otro."""
+
+    def __init__(self, name: str):
+        self.name, self.p, self.err, self.reader = name, None, [], None
+
+    def _open(self) -> None:
+        self.p = subprocess.Popen(["wsl", "-d", DISTRO, "--", "docker", "exec", "-i", self.name, "psql", "-U", "postgres",
+                                   "-v", "ON_ERROR_STOP=1", "-At", "-q"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+        self.err = []
+        self.reader = threading.Thread(target=lambda p=self.p, e=self.err: e.extend(p.stderr), daemon=True)
+        self.reader.start()
+
+    def run(self, text: str, timeout: float = 120) -> str:
+        if self.p is None or self.p.poll() is not None:
+            self.close()
+            self._open()
+        del self.err[:]
+        mark, out = "fin-" + uuid.uuid4().hex, []
+        guard = threading.Timer(timeout, self.p.kill)
+        guard.start()
+        try:
+            try:
+                self.p.stdin.write(f"{text}\n;\nrollback;\ndiscard all;\n\\echo {mark}\n".encode())
+                self.p.stdin.flush()
+            except OSError:                              # ya había salido por el error: lo cuenta stderr
+                pass
+            for raw in self.p.stdout:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line == mark:
+                    return "\n".join(out).strip()
+                out.append(line)
+        finally:
+            guard.cancel()
+        self.p.wait(10)
+        self.reader.join(10)
+        msg = b"".join(self.err).decode("utf-8", "replace").strip()
+        self.close()
+        raise PgError(msg)
+
+    def close(self) -> None:
+        p, self.p = self.p, None
+        if p is None:
+            return
+        try:
+            p.stdin.close()                              # psql acaba solo al quedarse sin entrada
+            p.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            p.kill()
+            p.wait()
+        self.reader.join(5)
+        p.stdout.close()
+        p.stderr.close()
+
+
 class Pg:
     def __init__(self, prefijo: str = "pf-licencias"):
         self.name = f"{prefijo}-{uuid.uuid4().hex[:8]}"
+        self.session_ = Session(self.name)
 
     # ---- contenedor
     def start(self) -> None:
@@ -60,15 +120,12 @@ class Pg:
         raise RuntimeError("Postgres no arranca")
 
     def stop(self) -> None:
+        self.session_.close()
         _wsl("docker", "rm", "-f", self.name)
 
     # ---- SQL
     def sql(self, text: str) -> str:
-        r = _wsl("docker", "exec", "-i", self.name, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-At", "-q",
-                 input_=text)
-        if r.returncode != 0:
-            raise PgError(r.stderr.strip())
-        return r.stdout.strip()
+        return self.session_.run(text)
 
     def popen(self, text: str) -> subprocess.Popen:
         """Otra conexión a la vez (para probar los bloqueos)."""

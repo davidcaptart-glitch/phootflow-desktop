@@ -589,7 +589,9 @@ def _lama_session():
     with _LAMA["lock"]:
         if _LAMA["session"] is None:
             import onnxruntime as ort
-            _LAMA["session"] = ort.InferenceSession(lama_path(), providers=["CPUExecutionProvider"])
+            o = ort.SessionOptions()
+            o.enable_mem_reuse = False      # planificar la memoria de sus 10 000 nodos costaba ≈25 s; sin ello, el mismo resultado y la misma memoria
+            _LAMA["session"] = ort.InferenceSession(lama_path(), o, providers=["CPUExecutionProvider"])
     return _LAMA["session"]
 
 

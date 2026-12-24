@@ -392,8 +392,14 @@ def texture(doc: dict, ctx: Ctx) -> float | None:
     lays = [dict(l, clip=False) for l in lays]
     for l in lays:
         l.pop("parent", None)
-    after = EE.compose(ctx.base, {"layers": lays}, [0.0, 0.0, 1.0, 1.0], ctx.key)[0]
-    return _r(pores_kept(ctx.base, after, skin), 3)
+    seen = ctx.__dict__.setdefault("_textures", {})          # una misma orden lo pregunta dos o tres veces: revelarlo es lo caro
+    key = repr((person_ready(), mesh_ready(), lays))
+    if key not in seen:
+        after = EE.compose(ctx.base, {"layers": lays}, [0.0, 0.0, 1.0, 1.0], ctx.key)[0]
+        if len(seen) >= 32:
+            seen.clear()
+        seen[key] = _r(pores_kept(ctx.base, after, skin), 3)
+    return seen[key]
 
 
 def pores_kept(before: np.ndarray, after: np.ndarray, mask: np.ndarray, sigma: float = 1.5) -> float:

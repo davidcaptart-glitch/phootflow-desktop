@@ -29,6 +29,46 @@ def scene(seed: int, w: int, h: int, blur: float = 0.0, dark: float = 1.0) -> np
     return np.clip(a * dark, 0, 1)
 
 
+def share_develops(case) -> None:
+    """Las cámaras de una prueba y de la siguiente hacen las mismas fotos: cada RAW se revela una vez y se da una copia. La
+    clave es el contenido y todo lo que cambia el revelado, así que una foto distinta se revela de verdad."""
+    import hashlib
+    from unittest import mock
+    import engine as E
+    real = E._develop_raw
+
+    def develop(path, half, rebuild, src="", clip=True):
+        try:
+            with open(path, "rb") as f:
+                key = hashlib.sha256(f.read()).digest(), half, rebuild, src and os.path.splitext(src)[1], clip, E.CAMERA_PROFILE
+        except OSError:
+            return real(path, half, rebuild, src, clip)
+        got = _DEVELOPED.get(key)
+        if got is None:
+            if len(_DEVELOPED) >= 1500:
+                _DEVELOPED.clear()
+            got = _DEVELOPED[key] = real(path, half, rebuild, src, clip).copy()
+        return got.copy()
+
+    clean = E._nlm                      # la limpieza de ruido: no toca lo que recibe
+
+    def denoise(a, *args, **kw):
+        key = hashlib.sha256(np.ascontiguousarray(a)).digest(), a.shape, a.dtype.str, repr((args, sorted(kw.items())))
+        got = _DEVELOPED.get(key)
+        if got is None:
+            if len(_DEVELOPED) >= 1500:
+                _DEVELOPED.clear()
+            got = _DEVELOPED[key] = clean(a, *args, **kw).copy()
+        return got.copy()
+    for name, fn in (("_develop_raw", develop), ("_nlm", denoise)):
+        p = mock.patch.object(E, name, fn)
+        p.start()
+        case.addCleanup(p.stop)
+
+
+_DEVELOPED: dict = {}
+
+
 def _exif(make, model, when, iso=400):
     ex = Image.Exif()
     ex[0x010F], ex[0x0110], ex[0x0132] = make, model, when.strftime("%Y:%m:%d %H:%M:%S")

@@ -42,6 +42,7 @@ class Base(unittest.TestCase):
         os.makedirs(self.folder)
         self.clock = Clock()
         self.cam = C.Camera(self.folder, size=(240, 160))
+        C.share_develops(self)
         self.open_ones = []
         self.addCleanup(lambda: [s.close() for s in self.open_ones])
 

@@ -23,7 +23,11 @@ import tests.studio_scenes as S  # noqa: E402
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if hasattr(Base, "ctx"):                     # las mismas fotos para todas las clases: dibujarlas y revelarlas es lo que tarda
+            return
+        cls = Base
         cls.dir = tempfile.mkdtemp()
+        unittest.addModuleCleanup(cls.clean)
         cls.cfg = os.path.join(cls.dir, "cfg")
         cls.photos = os.path.join(cls.dir, "fotos")
         os.makedirs(cls.photos)
@@ -33,8 +37,9 @@ class Base(unittest.TestCase):
             cls.ctx[n] = A.Ctx(S.save(cls.photos, n + ".jpg", lin, noise))
 
     @classmethod
-    def tearDownClass(cls):
+    def clean(cls):
         shutil.rmtree(cls.dir, ignore_errors=True)
+        del cls.ctx
 
     def m(self, name, **kw):
         return A.measure(SE.new_settings(**kw), self.ctx[name])

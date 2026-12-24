@@ -1,4 +1,5 @@
 """La ventana de SCULPT: traer un dibujo, darle profundidad, ordenar partes, esculpir y deshacer (sin tarjeta gráfica)."""
+import copy
 import os
 import tempfile
 import time
@@ -48,8 +49,27 @@ class Base(unittest.TestCase):
                 raise AssertionError("no acaba")
         APP.processEvents()
 
+    made = {}                                        # el dibujo ya convertido: hacerlo cuesta segundos y sale siempre igual
+
     def bring(self):
-        self.w.import_drawing(self.path)
+        """Trae el dibujo por el camino de siempre. La cuenta se hace una vez por dibujo; después, una copia con otro id."""
+        w, st = self.w, os.stat(self.path)
+        real, key = w.work, (self.path, st.st_mtime_ns, st.st_size)
+
+        def work(go, end, *a, **k):
+            def once():
+                if key not in Base.made:
+                    Base.made.clear()
+                    Base.made[key] = copy.deepcopy(go())
+                got = copy.deepcopy(Base.made[key])
+                got[0].doc["id"] = D.new_id()
+                return got
+            return real(once, end, *a, **k)
+        w.work = work
+        try:
+            w.import_drawing(self.path)
+        finally:
+            del w.work
         self.wait()
         self.id = {p["name"]: p["id"] for p in self.w.model.doc["parts"]}
 

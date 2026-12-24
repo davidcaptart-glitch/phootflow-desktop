@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -64,6 +65,14 @@ def spread(m, pid, rgb):
 
 
 class Base(unittest.TestCase):
+    PAGE = 1024                 # textura más pequeña que en el programa: lo que se comprueba no depende de su tamaño…
+    REAL = ("test_el_borde_es_mas_fino_que_los_triangulos", "test_el_bote_no_pasa_a_otro_color")      # …salvo en estas
+
+    def setUp(self):
+        p = mock.patch.object(SK, "PAGE", SK.PAGE if self._testMethodName in self.REAL else self.PAGE)
+        p.start()
+        self.addCleanup(p.stop)
+
     def sees(self, m, pid, at, way, want, tol=8, msg=""):
         a, b = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (colour(m, pid, at, way), want))
         self.assertLessEqual(max(abs(x - y) for x, y in zip(a, b)), tol, f"{a} y no {b} {msg}")
@@ -249,6 +258,7 @@ def _tex_at(prim, png, p, n):
 
 
 class TestTextura(Base):
+    PAGE = SK.PAGE
     def _one(self, sc):
         pr, = [p for me in sc["meshes"].values() for p in me["prims"]]
         return pr, sc["textures"][sc["materials"][pr["mat"]]["maps"]["base"]]["data"]
@@ -399,7 +409,7 @@ class TestDeFuera(Base):
                         self.sees(m, pid, (-10, 3, 60), (0, 0, -1), "#1A4DE6", 14)
 
 
-class TestRender(unittest.TestCase):
+class TestRender(Base):
     def test_llega_a_render_y_avisa_al_cambiar(self):
         from render3d import link as RL
         with tempfile.TemporaryDirectory() as cfg:

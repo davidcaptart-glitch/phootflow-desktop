@@ -1,0 +1,146 @@
+"""El guion que pasa la batería (`tools/bateria.py`), con módulos de prueba falsos en una carpeta temporal."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import bateria as B  # noqa: E402
+
+BROKEN = """test_a (tests.test_x.X.test_a) ... FAIL
+======================================================================
+FAIL: test_a (tests.test_x.X.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "x.py", line 3, in test_a
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.1s
+
+FAILED (failures=1, skipped=1)
+"""
+
+
+class Fake:
+    """Un proceso que tarda dos miradas y acaba como diga `ends`."""
+    ends: dict = {}
+    live = most = most_win = 0
+    order: list = []
+
+    def __init__(self, module, out, again=False, detail=False, plat=""):
+        self.module, self.plat, self.again, self.tmp, self.left = module, plat, again, "", 2
+        Fake.order.append((module, again))
+        Fake.live += 1
+        Fake.most = max(Fake.most, Fake.live)
+
+    def poll(self, limit):
+        self.left -= 1
+        if self.left:
+            return None
+        Fake.live -= 1
+        state = Fake.ends.get(self.module, [B.OK])[int(self.again):][0]
+        return {"state": state, "tests": 2, "skipped": 0, "secs": 1.0, "cpu": 0.5, "platform": self.plat, "why": ["x"], "log": "l"}
+
+    def kill(self):
+        Fake.order.append((self.module, "cortado"))
+
+
+class Pure(unittest.TestCase):
+    def setUp(self):
+        Fake.ends, Fake.order, Fake.live, Fake.most = {}, [], 0, 0
+
+    def test_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("test_uno", "test_uno_dos", "test_tres", "ayuda"):
+                open(os.path.join(d, n + ".py"), "w").close()
+            self.assertEqual(B.modules((), d), ["test_tres", "test_uno", "test_uno_dos"])
+            self.assertEqual(B.modules(["uno"], d), ["test_uno"])                 # el nombre exacto gana al trozo
+            self.assertEqual(B.modules(["dos", "tests/test_tres.py"], d), ["test_tres", "test_uno_dos"])
+            with self.assertRaises(SystemExit) as e:
+                B.modules(["cuatro"], d)
+            self.assertIn("cuatro", str(e.exception))
+
+    def test_reading_the_log(self):
+        self.assertEqual(B.read_result(1, BROKEN), (B.FAIL, 3, 1))
+        self.assertEqual(B.read_result(0, "Ran 4 tests in 2.0s\n\nOK\n"), (B.OK, 4, 0))
+        self.assertEqual(B.read_result(0xC0000005, "test_a (tests.test_x.X.test_a) ... ")[0], B.CRASH)
+        self.assertEqual(B.read_result(None, "")[0], B.LATE)
+        self.assertEqual(B.read_result(5, "Ran 0 tests in 0.0s\n\nNO TESTS RAN\n")[0], B.EMPTY)
+        self.assertEqual(B.reasons(BROKEN), ["test_a · AssertionError: 1 != 2"])
+        self.assertEqual(B.reasons("test_a (tests.test_x.X.test_a) ... ok\ntest_b (tests.test_x.X.test_b) ... "), ["iba por test_b"])
+
+    def test_once_again_and_alone(self):
+        Fake.ends = {"b": [B.FAIL, B.OK], "c": [B.CRASH, B.FAIL]}
+        with tempfile.TemporaryDirectory() as d:
+            res = B.run_all(list("abcde"), 3, 2, 10, d, {"e": 99}, plat="offscreen", start=Fake, say=lambda s: None)
+        self.assertEqual(Fake.most, 3)
+        self.assertEqual(Fake.order[0], ("e", False))                             # los largos, primero
+        self.assertEqual([o for o in Fake.order if o[1]], [("b", True), ("c", True)])
+        self.assertEqual({m: B.verdict(d) for m, d in res.items()}, {"a": B.OK, "b": "inestable", "c": B.CRASH, "d": B.OK, "e": B.OK})
+        text = B.summary(res, 60)
+        self.assertIn("5 módulos, 10 pruebas (0 saltadas) en 1.0 min: 1 fallan, 1 inestables", text)
+        self.assertLess(text.index("FALLAN"), text.index("INESTABLES"))
+
+    def test_few_windows_at_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            B.run_all(list("abcd"), 4, 1, 10, d, plat="windows", start=Fake, say=lambda s: None)
+        self.assertEqual(Fake.most, 1)
+
+    def test_interrupted_leaves_none_running(self):
+        class Stops(Fake):
+            def poll(self, limit):
+                raise KeyboardInterrupt
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(KeyboardInterrupt):
+            B.run_all(["a"], 1, 1, 10, d, plat="offscreen", start=Stops, say=lambda s: None)
+        self.assertIn(("a", "cortado"), Fake.order)
+
+    def test_each_run_has_its_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(B.KEEP + 3):
+                os.makedirs(os.path.join(d, f"20260101-0000{i:02d}-1"))
+            os.makedirs(os.path.join(d, "otra cosa"))
+            new = B.new_folder(d)
+            left = sorted(os.listdir(d))
+            self.assertEqual(len(left), B.KEEP + 1)
+            self.assertIn(os.path.basename(new), left)
+            self.assertIn("otra cosa", left)
+
+
+class Real(unittest.TestCase):
+    """Con procesos de verdad."""
+
+    def go(self, body, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "tests"))
+            open(os.path.join(d, "tests", "__init__.py"), "w").close()
+            with open(os.path.join(d, "tests", "test_x.py"), "w", encoding="utf-8") as f:
+                f.write("import os, sys, subprocess, tempfile, time, unittest\nclass X(unittest.TestCase):\n    def test_a(self):\n        " + body)
+            with mock.patch.object(B, "ROOT", d):
+                res = B.run_all(["test_x"], 1, 1, kw.get("limit", 60), os.path.join(d, "out"), plat="offscreen", say=lambda s: None)
+            return res["test_x"]
+
+    def test_own_temp_and_platform(self):
+        d = self.go(f"self.assertNotEqual(os.path.normcase(tempfile.gettempdir()), os.path.normcase({tempfile.gettempdir()!r})); self.assertEqual(os.environ['QT_QPA_PLATFORM'], 'offscreen')")
+        self.assertEqual((d["state"], d["tests"]), (B.OK, 1))
+
+    def test_a_crash_is_told_apart(self):
+        d = self.go("os._exit(7)")
+        self.assertEqual((d["state"], d["retry"]["state"]), (B.CRASH, B.CRASH))
+        self.assertIn("iba por test_a", d["why"])
+
+    def test_too_long_is_cut_with_its_children(self):
+        with tempfile.TemporaryDirectory() as t:
+            mark = os.path.join(t, "vivo")
+            child = f"import time\nfor i in range(600):\n    open({mark!r}, 'a').write('.'); time.sleep(.05)"
+            d = self.go(f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(120)", limit=6)
+            self.assertEqual(d["state"], B.LATE)
+            import time
+            was = os.path.getsize(mark) if os.path.exists(mark) else 0
+            time.sleep(0.5)
+            self.assertEqual(os.path.getsize(mark) if os.path.exists(mark) else 0, was)      # el que lanzó tampoco sigue
+
+
+if __name__ == "__main__":
+    unittest.main()

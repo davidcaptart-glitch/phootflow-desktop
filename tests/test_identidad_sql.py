@@ -16,6 +16,8 @@ import subprocess
 import unittest
 import uuid
 
+from tests.licencias_pg import PgError, Session
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MIG = os.path.join(ROOT, "servidor_licencias", "migraciones")
@@ -39,16 +41,11 @@ def _available() -> str:
     return "" if r.returncode == 0 and "ok" in r.stdout else "sin Docker o sin la imagen postgres:16"
 
 
-class PgError(RuntimeError):
-    pass
+SESSION = Session(NAME)
 
 
 def sql(text: str) -> str:
-    r = _wsl("docker", "exec", "-i", NAME, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-At", "-q",
-             input_=text)
-    if r.returncode != 0:
-        raise PgError(r.stderr.strip())
-    return r.stdout.strip()
+    return SESSION.run(text)
 
 
 def apply(name: str) -> None:
@@ -88,6 +85,7 @@ class Identidad004(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        SESSION.close()
         _wsl("docker", "rm", "-f", NAME)
 
     # ---- ayudas

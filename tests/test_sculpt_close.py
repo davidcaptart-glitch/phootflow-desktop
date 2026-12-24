@@ -38,7 +38,7 @@ w.deleteLater()                 # y nadie lo atiende: el bucle de eventos ya no 
 
 class TestCerrar(Base):
     def fresh(self):
-        w = SculptView(os.path.join(self.tmp.name, self.id()))
+        w = SculptView(tempfile.mkdtemp(dir=self.tmp.name))
         self.addCleanup(w.deleteLater)
         w._warn = w._info = self.said.append
         return w
