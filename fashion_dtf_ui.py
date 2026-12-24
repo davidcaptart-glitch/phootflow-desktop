@@ -12,6 +12,7 @@ import fashion_dtf as FX
 import fashion_garments as FG
 import theme as T
 from icons import icon
+from textos import claro, coma
 
 TECH_NAMES = {"screen": "Serigrafía", "embroidery": "Bordado", "sublimation": "Sublimación"}
 
@@ -82,7 +83,7 @@ class SendDialog(QDialog):
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if tech in (None, "dtf") else Qt.Unchecked)
             it.setData(Qt.UserRole, z["id"])
-            it.setToolTip(f"{w / 10:.1f} × {h / 10:.1f} cm (antes de recortar al contenido)")
+            it.setToolTip(f"{coma(w / 10):.1f} × {coma(h / 10):.1f} cm (antes de recortar al contenido)")
             self.list.addItem(it)
         if not self.zones:
             e = QLabel("Esta prenda no tiene arte. Añade imágenes, texto, formas o ribetes en la pestaña Arte.")
@@ -165,7 +166,7 @@ class SendDialog(QDialog):
                 qty=self.qty.value(), dpi=self.dpi.currentData())
         except Exception as e:  # noqa: BLE001 — se enseña aquí mismo y se puede volver a intentar
             self.unsetCursor()
-            self.err.setText(f"No se pudo enviar: {e}")
+            self.err.setText(f"No se pudo enviar: {claro(e)}")
             self.err.show()
             return
         self.unsetCursor()

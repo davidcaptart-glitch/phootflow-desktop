@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QWidget
 import fashion_design as DZ
 import fashion_pattern as P
 import theme as T
+from textos import coma
 
 GAP = 70.0          # mm entre piezas
 RULER = 18          # px
@@ -354,14 +355,14 @@ class PatternCanvas(QWidget):
                 if horiz:
                     p.drawLine(QPointF(s, RULER - ln), QPointF(s, RULER))
                     if big:
-                        p.drawText(QPointF(s + 2, 9), f"{v / 10:g}")
+                        p.drawText(QPointF(s + 2, 9), f"{coma(v / 10):g}")
                 else:
                     p.drawLine(QPointF(RULER - ln, s), QPointF(RULER, s))
                     if big:
                         p.save()
                         p.translate(9, s - 2)
                         p.rotate(-90)
-                        p.drawText(QPointF(0, 0), f"{v / 10:g}")
+                        p.drawText(QPointF(0, 0), f"{coma(v / 10):g}")
                         p.restore()
         p.fillRect(QRectF(0, 0, RULER, RULER), QColor(T.SURFACE))
         p.drawText(QRectF(0, 0, RULER, RULER), Qt.AlignCenter, "cm")

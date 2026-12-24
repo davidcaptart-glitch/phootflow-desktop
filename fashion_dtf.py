@@ -24,6 +24,7 @@ from PySide6.QtGui import QImage, QPainter, QPainterPath, QPolygonF
 import fashion_design as DZ
 import fashion_garments as FG
 import fashion_pattern as P
+from textos import coma
 
 DPI = 300.0
 ZONE_GAP = 25.0          # mm: capas más cerca que esto van en la misma zona (un logo con su texto)
@@ -158,10 +159,10 @@ def describe_position(z: dict, piece: dict) -> str:
     elif piece["id"] in ("front", "back"):
         # delantero: +x = lado izquierdo de quien la lleva; espalda (vista por fuera): al revés
         left = (c > 0) == (piece["id"] == "front")
-        side = f"{abs(c) / 10:.1f} cm hacia el lado {'izquierdo' if left else 'derecho'} de quien la lleva"
+        side = f"{coma(abs(c) / 10):.1f} cm hacia el lado {'izquierdo' if left else 'derecho'} de quien la lleva"
     else:
-        side = f"{abs(c) / 10:.1f} cm del centro de la pieza"
-    txt = f"{piece['name']}: {p['size_mm'][0] / 10:.1f} × {p['size_mm'][1] / 10:.1f} cm, a {p['below_mm'] / 10:.1f} cm " \
+        side = f"{coma(abs(c) / 10):.1f} cm del centro de la pieza"
+    txt = f"{piece['name']}: {coma(p['size_mm'][0] / 10):.1f} × {coma(p['size_mm'][1] / 10):.1f} cm, a {coma(p['below_mm'] / 10):.1f} cm " \
           f"del {p['from']}, {side}"
     return txt.replace(".", ",")
 

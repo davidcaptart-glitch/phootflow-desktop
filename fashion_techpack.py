@@ -30,6 +30,7 @@ import fashion_dtf as FX
 import fashion_garments as FG
 import fashion_materials as MA
 import fashion_pattern as P
+from textos import coma
 
 TECHNIQUES = {
     "dtf": {"name": "DTF (transfer de film)",
@@ -112,11 +113,11 @@ def zone_info(g: dict, z: dict, technique: str, garment_color: str) -> dict:
         if photos:
             warn.append("Las fotos no se pueden bordar: vectorizar o simplificar a pocos colores.")
         if w > EMB_HOOP[0] or h > EMB_HOOP[1]:
-            warn.append(f"{w / 10:.1f} × {h / 10:.1f} cm no cabe en un bastidor habitual "
+            warn.append(f"{coma(w / 10):.1f} × {coma(h / 10):.1f} cm no cabe en un bastidor habitual "
                         f"({EMB_HOOP[0] / 10:.0f} × {EMB_HOOP[1] / 10:.0f} cm).")
         for L in ls:
             if L["type"] == "text" and DZ.height_mm(L) < EMB_MIN_TEXT:
-                warn.append(f"El texto «{L.get('text', '')[:20]}» mide {DZ.height_mm(L):.1f} mm de alto: "
+                warn.append(f"El texto «{L.get('text', '')[:20]}» mide {coma(DZ.height_mm(L)):.1f} mm de alto: "
                             f"menos de {EMB_MIN_TEXT:.0f} mm no se lee bordado.")
         extra["stitches"] = int(round(coverage_mm2(g, z) * EMB_DENSITY, -2))
     elif technique == "sublimation":

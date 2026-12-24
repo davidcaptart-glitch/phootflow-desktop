@@ -33,6 +33,7 @@ import uuid
 
 import fashion_garments as FG
 import fashion_materials as MA
+from textos import claro
 
 FORMAT = "phootflow-fashion"
 VERSION = 1
@@ -503,7 +504,7 @@ def load(cfg_dir: str, pid: str) -> tuple[dict, str]:
             except OSError:
                 pass
         if not vs:
-            raise ValueError(f"No se pudo abrir el proyecto ({e}) y no tiene versiones guardadas.")
+            raise ValueError(f"No se pudo abrir el proyecto ({claro(e)}) y no tiene versiones guardadas.")
         doc = restore_version(vs[0]["path"])
         save(cfg_dir, doc, version=False)
         when = time.strftime("%d/%m %H:%M", time.localtime(vs[0]["time"]))

@@ -43,6 +43,7 @@ from save_timer import SaveTimer
 import theme as T
 import ui as UI
 from flow_history import History
+from textos import claro, coma
 
 QSS = f"""
 QFrame#fashBar {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
@@ -191,7 +192,7 @@ class ProjectsDialog(QDialog):
             try:
                 FD.restore_deleted(self.cfg, pid)
             except (OSError, ValueError) as e:
-                QMessageBox.warning(self, "FASHION", str(e))
+                QMessageBox.warning(self, "FASHION", claro(e))
             self.fill()
             self.tabs.setCurrentIndex(0)
 
@@ -1003,7 +1004,7 @@ class FashionView(QWidget):
         try:
             doc, warn = FD.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "FASHION", str(e))
+            QMessageBox.warning(self, "FASHION", claro(e))
             return
         self.set_doc(doc, warn=warn)
 
@@ -1055,8 +1056,11 @@ class FashionView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de esta versión:",
                                          text=time.strftime("Versión %d/%m %H:%M"))
         if ok:
-            FD.save(self.cfg, self.doc, version=False)
-            FD.snapshot(self.cfg, self.doc, label=label.strip() or "Versión")
+            try:
+                FD.save(self.cfg, self.doc, version=False)
+                FD.snapshot(self.cfg, self.doc, label=label.strip() or "Versión")
+            except OSError as e:
+                return self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
             self.saved_lbl.setText(f"Versión «{label.strip() or 'Versión'}» guardada")
         elif done:
             self.saved_lbl.setText("Proyecto guardado, sin versión con nombre")
@@ -1088,7 +1092,7 @@ class FashionView(QWidget):
             self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
             return True
         except OSError as e:
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
             return False
 
     def shutdown(self) -> None:
@@ -1351,7 +1355,7 @@ class FashionView(QWidget):
     def _fill_seams(self, mesh) -> None:
         self.seams.clear()
         for name, gap in FM.seam_report(mesh):
-            it = QTreeWidgetItem([name, f"{gap:.2f} mm" + ("" if gap <= 1.0 else "  ⚠")])
+            it = QTreeWidgetItem([name, f"{coma(gap):.2f} mm" + ("" if gap <= 1.0 else "  ⚠")])
             self.seams.addTopLevelItem(it)
 
     def _fill_props(self) -> None:
@@ -1384,8 +1388,8 @@ class FashionView(QWidget):
             for k, label in FG.MEASURE_NAMES:
                 if k in m:
                     val = m[k]
-                    rows.append(f"<tr><td>{label}</td><td align='right'>&nbsp;&nbsp;{val / 10:.1f} cm</td></tr>")
-            rows.append(f"<tr><td>Largo total</td><td align='right'>&nbsp;&nbsp;{FG.total_length(m) / 10:.1f} cm</td></tr>")
+                    rows.append(f"<tr><td>{label}</td><td align='right'>&nbsp;&nbsp;{coma(val / 10):.1f} cm</td></tr>")
+            rows.append(f"<tr><td>Largo total</td><td align='right'>&nbsp;&nbsp;{coma(FG.total_length(m) / 10):.1f} cm</td></tr>")
             self.meas.setText("<table>" + "".join(rows) + "</table>")
             # alcance
             self.scope_cb.clear()
@@ -1579,7 +1583,7 @@ class FashionView(QWidget):
         try:
             tex = DZ.art_textures(g, self.pieces_of(g), DZ.PPM_DRAG if fast else DZ.PPM_VIEW, only=pids)
         except Exception as e:   # un archivo dañado no debe tumbar el entorno
-            self.saved_lbl.setText(f"No se pudo pintar el arte: {e}")
+            self.saved_lbl.setText(f"No se pudo pintar el arte: {claro(e)}")
             return
         self.viewer.set_art(tex, replace=pids is None)
         self.canvas.set_textures(tex, replace=pids is None)
@@ -1964,7 +1968,7 @@ class FashionView(QWidget):
             try:
                 DZ.update_from_original(self.cfg, L)
             except (OSError, ValueError) as e:
-                QMessageBox.warning(self, "Actualizar desde el original", str(e))
+                QMessageBox.warning(self, "Actualizar desde el original", claro(e))
                 return
             label = "Actualizar desde el original"
         else:
@@ -2021,7 +2025,7 @@ class FashionView(QWidget):
         try:
             rec = get_engine().import_as(job_id, "library", name=name)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Convertir en vector", str(e))
+            QMessageBox.warning(self, "Convertir en vector", claro(e))
             return
         # de qué foto sale (como Vector, Graphics y Edits): Library lo enlaza como «sale de»
         prof = (get_engine().record(job_id) or {}).get("profile")
@@ -2066,7 +2070,7 @@ class FashionView(QWidget):
                 if extra:
                     L.update(copy.deepcopy(extra))
             except (OSError, ValueError) as e:
-                errors.append(f"{os.path.basename(fn)}: {e}")
+                errors.append(f"{os.path.basename(fn)}: {claro(e)}")
                 continue
             self._auto_place(L)
             if at is not None:
@@ -2149,8 +2153,8 @@ class FashionView(QWidget):
 
     def _gl_failed(self, msg: str) -> None:
         self.gl_ok = False
-        self.nogl.setText("El visor 3D necesita OpenGL 3.3 y este equipo no lo ofrece "
-                          f"(controlador de vídeo antiguo o escritorio remoto).\n\n{msg[:300]}\n\n"
+        self.nogl.setText("La tarjeta gráfica de este equipo no puede enseñar la prenda en 3D "
+                          f"(hace falta OpenGL 3.3: suele ser un controlador antiguo o el escritorio remoto).\n\n{msg[:300]}\n\n"
                           "El proyecto, el color, el material y las medidas siguen funcionando.")
         self.stack.setCurrentWidget(self.nogl)
 
@@ -2221,7 +2225,7 @@ class FashionView(QWidget):
             s = TP.export(fn, self.doc, g, self.defn(g), tech, self.pieces_of(g), renders)
         except OSError as e:
             QGuiApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Ficha técnica", f"No se pudo guardar: {e}")
+            QMessageBox.warning(self, "Ficha técnica", f"No se pudo guardar: {claro(e)}")
             return
         QGuiApplication.restoreOverrideCursor()
         self._note_export(fn)
@@ -2249,7 +2253,7 @@ class FashionView(QWidget):
             MO.export_file(fn, self.doc, g, self.defn(g), self.meshes.get(self._key(g)), self.drape_dir)
         except Exception as e:      # se informa
             QGuiApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Exportar para el móvil", f"No se pudo exportar la prenda: {e}")
+            QMessageBox.warning(self, "Exportar para el móvil", f"No se pudo exportar la prenda: {claro(e)}")
             return
         QGuiApplication.restoreOverrideCursor()
         self._note_export(fn)
@@ -2321,7 +2325,7 @@ class FashionView(QWidget):
             X3.export_glb(fn, g, self.defn(g), mesh, self.pieces_of(g))
         except Exception as e:      # se informa
             QGuiApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Exportar en 3D (GLB)", f"No se pudo exportar la prenda: {e}")
+            QMessageBox.warning(self, "Exportar en 3D (GLB)", f"No se pudo exportar la prenda: {claro(e)}")
             return
         QGuiApplication.restoreOverrideCursor()
         self._note_export(fn)
@@ -2345,7 +2349,7 @@ class FashionView(QWidget):
         if not hasattr(self, "_off"):
             self._off = FGL.OffscreenRenderer()
         if not self._off.ok:
-            QMessageBox.warning(self, "Vídeo girando", "No se pudo abrir OpenGL para pintar el vídeo.")
+            QMessageBox.warning(self, "Vídeo girando", "La tarjeta gráfica no ha podido preparar el vídeo. Cierra otros programas y prueba otra vez.")
             return
         mann = self.manns.get(self._key(g)) if (g["view"].get("mannequin") or mesh.get("pose") == "hanging") else None
         dlg = QProgressDialog("Pintando la vuelta…", "Cancelar", 0, 100, self)
@@ -2362,12 +2366,12 @@ class FashionView(QWidget):
                                       cancelled=dlg.wasCanceled)
         except Exception as e:      # se informa
             dlg.close()
-            QMessageBox.warning(self, "Vídeo girando", f"No se pudo hacer el vídeo: {e}")
+            QMessageBox.warning(self, "Vídeo girando", f"No se pudo hacer el vídeo: {claro(e)}")
             return
         dlg.close()
         if out:
             self._note_export(out)
-            self.saved_lbl.setText(f"Vídeo guardado ({X3.TURN_SECONDS:g} s)")
+            self.saved_lbl.setText(f"Vídeo guardado ({coma(X3.TURN_SECONDS):g} s)")
 
     def import_mobile(self) -> None:
         if self.doc is None:
@@ -2387,7 +2391,7 @@ class FashionView(QWidget):
                                  "traer los cambios.")
             g, done = MO.apply_changes(self.cfg, self.doc, data)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Traer los cambios del móvil", str(e))
+            QMessageBox.warning(self, "Traer los cambios del móvil", claro(e))
             return
         if not done:
             QMessageBox.information(self, "Traer los cambios del móvil", "La prenda no tiene cambios del móvil.")
@@ -2453,7 +2457,7 @@ class FashionView(QWidget):
         if not hasattr(self, "_off"):
             self._off = FGL.OffscreenRenderer()
         if not self._off.ok:
-            QMessageBox.warning(self, "Fotos de producto", "No se pudo abrir OpenGL para pintar las fotos.")
+            QMessageBox.warning(self, "Fotos de producto", "La tarjeta gráfica no ha podido preparar las fotos. Cierra otros programas y prueba otra vez.")
             return
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
@@ -2463,7 +2467,7 @@ class FashionView(QWidget):
             FE.finish("fashion", paths)                # versión gratuita (D-274)
         except OSError as e:
             QGuiApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Fotos de producto", str(e))
+            QMessageBox.warning(self, "Fotos de producto", claro(e))
             return
         QGuiApplication.restoreOverrideCursor()
         QMessageBox.information(self, "Fotos de producto", f"{len(paths)} fotos de "
