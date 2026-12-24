@@ -651,6 +651,61 @@ class TestSelection(unittest.TestCase):
             shutil.rmtree(cfg, ignore_errors=True)
 
 
+class TestSpacePanel(unittest.TestCase):
+    """Barra izquierda, la foto en el centro y el panel del espacio a la derecha (docs/estilo_comun.md §6)."""
+
+    def test_panel(self):
+        from realestate.view import RealEstateView
+        cfg = tempfile.mkdtemp()
+        v = RealEstateView(cfg, None)
+        try:
+            v.qs = QSettings(os.path.join(cfg, "t.ini"), QSettings.IniFormat)
+            v._info = lambda _t: None
+            v._set_doc(RM.new_property("Piso A", "piso"))
+            v.show_section("property")
+            v._refresh_side()
+            self.assertEqual(v.props.b_next.text(), "")             # aquí mismo se rellena la ficha
+            files = []
+            for i in range(3):
+                files.append(os.path.join(cfg, f"f{i}.jpg"))
+                cv2.imwrite(files[-1], np.full((60, 90, 3), 90 + 40 * i, np.uint8))
+            RM.add_files(v.doc, files)
+            for x, room in zip(v.doc["items"], ("salon", "salon", "cocina")):
+                x["room"] = room
+            v.show_section("photos")
+            v._refresh_side()
+            self.assertFalse(v.props.pages["photos"].isHidden())
+            self.assertTrue(v.props.pages["hdr"].isHidden())        # cada página, sus ajustes
+            self.assertIn("Analizar las fotos", v.props.b_next.text())
+            self.assertEqual(v.rooms.count(), 2)
+            v.ph_list.item(0).setSelected(True)
+            v._refresh_side()
+            self.assertEqual(v.props.facts["room"].text(), "Salón · 2 fotos")
+            kitchen = next(v.rooms.item(i) for i in range(2) if v.rooms.item(i).data(Qt.UserRole) == "cocina")
+            v._room_clicked(kitchen)                                # solo las de la cocina; otra vez, todas
+            self.assertEqual(v.ph_list.count(), 1)
+            v._refresh_side()
+            v._room_clicked(next(v.rooms.item(i) for i in range(2) if v.rooms.item(i).data(Qt.UserRole) == "cocina"))
+            self.assertEqual(v.ph_list.count(), 3)
+            for x in v.doc["items"]:
+                x["pick"], x["qc"] = "yes", {"sig": [1], "vertical": 0.2, "sharp": 5, "burnt": 0, "dark": 0}
+            crooked = v.doc["items"][1]
+            crooked["qc"]["vertical"] = -3.0
+            v._refresh_side()
+            self.assertIn("Enderezar verticales", v.props.b_next.text())
+            v.props._run_next()                                     # abre Perspectiva con la foto torcida
+            self.assertEqual((v.frame.current(), v._persp_src), ("perspective", crooked["id"]))
+            v._refresh_side()
+            self.assertEqual(v.props.facts["verticals"].text(), "Caen 3,0°")
+            v._set_doc(None)
+            v._refresh_side()
+            self.assertEqual(v.props.b_next.text(), "")
+            v.shutdown()
+            v.deleteLater()
+        finally:
+            shutil.rmtree(cfg, ignore_errors=True)
+
+
 class TestAsNewUser(unittest.TestCase):
     """Repaso como usuario nuevo: botones sin nada elegido, resultados que llegan con otra propiedad abierta."""
 
@@ -666,7 +721,8 @@ class TestAsNewUser(unittest.TestCase):
             v._info = msgs.append
 
             def btn(page, text):
-                return next(b for b in v.frame.page(page).findChildren(QPushButton) if b.text().strip() == text)
+                places = [v.frame.page(page)] + ([v.sides[page]] if page in v.sides else [])   # página o panel
+                return next(b for w in places for b in w.findChildren(QPushButton) if b.text().strip() == text)
             a, b = RM.new_property("Piso A", "piso"), RM.new_property("Piso B", "piso")
             for d in (a, b):
                 RS.STORE.save(cfg, d)
