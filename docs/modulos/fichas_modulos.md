@@ -312,6 +312,7 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | grabar con laser, grabado laser, grabado con laser, laser… | ENGRAVING STUDIO | Grabado y corte láser: la pieza a su medida, el diseño y la foto tramada para la máquina. | Vector: Vector dibuja el diseño en vectores para la máquina. |
 | manual de marca, identidad de marca, identidad corporativa, guia de marca… | BRAND STUDIO | Marcas: logotipos, colores y letras en un solo sitio, el manual y la papelería, y que todo siga la marca. | Graphics: Graphics diseña piezas con los colores y letras de la marca. |
 | fotos del piso, fotos de la casa, fotos de la vivienda, fotos del inmueble… | REAL ESTATE STUDIO | Inmuebles: las fotos de cada estancia bien de luz y rectas, con los datos de verdad de la vivienda. | Studio: Studio revela y endereza las fotos. |
+| evento en directo, revelar las fotos en directo, revelar segun llegan, segun van llegando… | LIVE STUDIO | El evento en directo: cada foto se revela según llega y se enseña en la sala. | Events: Events edita la sesión entera después. |
 
 ## Lo que PhootFlow no hace
 

@@ -109,7 +109,7 @@ _REGISTRY: dict[str, Workspace] = {}
 # de un workspace con código sustituye después su entrada planificada (mismo id y código)
 _BUILTIN = ("workspaces.catalog", "tattoo.workspace", "dtf.workspace", "celebration.workspace", "nightlife.workspace", "product.workspace",
             "sports.workspace", "signage.workspace", "brand_studio.workspace",
-            "engraving.workspace", "realestate.workspace", "portrait.workspace")
+            "engraving.workspace", "realestate.workspace", "portrait.workspace", "live.workspace")
 _loaded = False
 
 
@@ -120,6 +120,12 @@ def _cat() -> dict:
 
 def _grants() -> set:
     return {g for g, _, _ in D.GRANTS}
+
+
+def reserved(ws: Workspace) -> bool:
+    """En desarrollo y aún sin alta comercial: su derecho es solo un nombre reservado, no está en el catálogo. Se ve en
+    «Espacios» y entra solo quien tiene los siete entornos (COMPLETE, donde se ha dicho que irá incluido)."""
+    return ws.status == DEVELOPMENT and ws.grant == f"workspace.{ws.id}.access" and ws.grant not in _grants()
 
 
 def _check(ws: Workspace) -> None:
@@ -133,7 +139,7 @@ def _check(ws: Workspace) -> None:
             raise ValueError(f"{w}: un workspace planificado no tiene vista")
         if ws.grant != f"workspace.{w}.access":
             raise ValueError(f"{w}: el derecho reservado debe ser 'workspace.{w}.access'")
-    elif ws.grant not in _grants():
+    elif ws.grant not in _grants() and not reserved(ws):
         raise ValueError(f"{w}: el derecho {ws.grant!r} no está en el catálogo (derechos.GRANTS)")
     if not ws.product:
         raise ValueError(f"{w}: falta el código interno (product)")
@@ -325,6 +331,11 @@ def access(ws: Workspace, ent, catalogo: dict | None = None, ahora: float | None
     cat = catalogo or _cat()
     if not ws.functional:
         return Access(False, [], f"{ws.name} todavía no existe: está {STATUS_LABEL[ws.status]}.", {})
+    if reserved(ws):
+        missing = [g for g in D.ENV_GRANTS if not ent.allowed(g, ahora)]
+        if missing:
+            return Access(False, missing, f"{ws.name} está en desarrollo y todavía no se puede contratar.", {})
+        return Access(True, [], "", {})
     need = [ws.grant] + [D.env_grant(e) for e in ws.requires]
     missing = [g for g in need if not ent.allowed(g, ahora)]
     try:

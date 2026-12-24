@@ -94,8 +94,19 @@ class Base(unittest.TestCase):
 
 
 class Start(Base):
-    def test_not_registered_as_a_space_yet(self):
-        self.assertIsNone(R.get("live"))
+    def test_registered_in_development_and_not_for_sale(self):
+        import derechos as D
+        import entitlements as E
+        w = R.get("live")
+        self.assertIn(w, R.all_workspaces())
+        self.assertNotIn(w.grant, {g for g, _, _ in D.GRANTS})              # sin alta comercial (D-212)
+        self.assertNotIn(w.product, D.catalog_v1()["productos"])
+        self.assertTrue(R.access(w, E.Entitlements(None)).ok)
+        photo = E.Entitlements({g: None for g in D.CATALOGO_V1["composiciones"]["PF-PHO"]})
+        no = R.access(w, photo)
+        self.assertFalse(no.ok)
+        self.assertIn("en desarrollo", no.message)
+        self.assertTrue(R.access(w, E.Entitlements({g: None for g in D.CATALOGO_V1["composiciones"]["PF-ALL"]})).ok)
 
     def test_empty_folder_waits_and_the_first_photo_shows_up_alone(self):
         self.assertFalse(self.v.frame.nav.item(2).flags() & Qt.ItemIsEnabled)

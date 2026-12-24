@@ -163,9 +163,9 @@ class TestRegisterRules(unittest.TestCase):
 
     def test_code_replaces_its_planned_entry(self):
         R.register(self.base(engines=("vector_geometry",), workflows=(("a", "A", R.PLANNED),)))
-        # sin el derecho en el catálogo comercial no puede dejar de estar planificado
+        # sin el derecho en el catálogo comercial solo puede estar en desarrollo (reservado: ver `R.reserved`)
         with self.assertRaises(ValueError):
-            R.register(self.base(status=R.DEVELOPMENT, view="tattoo.view:TattooView"))
+            R.register(self.base(status=R.BETA, view="tattoo.view:TattooView"))
         self.assertEqual(R.get("prueba-x").status, R.PLANNED)
         grants = R._grants() | {"workspace.prueba-x.access"}
         with mock.patch.object(R, "_grants", return_value=grants):

@@ -1,7 +1,7 @@
 """PhootFlow en directo: la ventana (Qt). Láminas aprobadas D-217 y D-221; motor en `live/session.py`.
 
-`LiveView(cfg_dir, host)` con el kit común de los espacios (`workspaces/view_kit`). **Aún no está dado de alta** en
-`workspaces.registry` ni en las licencias (falta el sí de David): `SPACE` es solo para pintar la cabecera y no se registra.
+`LiveView(cfg_dir, host)` con el kit común de los espacios (`workspaces/view_kit`). Registrado en
+`live/workspace.py` como espacio en desarrollo, sin alta en las licencias (D-212).
 
 - Panel: el evento abierto, la entrega tras cerrar, las fotos tardías y los últimos.
 - Evento: «Empezar un evento» (dónde llegan las fotos, con qué estilo, qué pasa con cada una). Abierto uno, cambia el estilo.
@@ -27,7 +27,6 @@ import session_presets as SP
 import theme as T
 from settings_link import tr
 from workspaces import view_kit as VK
-from workspaces.registry import Workspace
 
 from . import deliver as DL
 from . import events as EV
@@ -37,11 +36,11 @@ from .close_view import ClosePage, PlanThread
 from .now_view import NowPage
 from .review_view import ALL, ReviewPage
 from .wall_view import WallPage
+from .workspace import LIVE_STUDIO as SPACE
 from .ui_kit import LIVE, Option, Step, Strip, Switch, Tag, ago, count, gb
 from textos import claro
 
 APP = "PhootFlow"
-SPACE = Workspace(id="live", name="LIVE STUDIO", icon="events", tip="", grant="", product="WS-LIVE", requires=("events",))
 
 
 class _Bridge(QObject):
