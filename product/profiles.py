@@ -31,6 +31,22 @@ DEFAULT = "otros"
 _builtin: dict | None = None
 
 
+# Nombres de las escenas y luces de los perfiles, para enseñarlos (en el archivo van por clave)
+PLAIN = {"beauty": "Belleza", "cinematic": "Cine", "clinical": "Clínico", "color_pop": "Color vivo",
+         "dark_studio": "Estudio oscuro", "editorial": "Editorial", "futuristic": "Futurista", "glass": "Cristal",
+         "industrial": "Industrial", "interior": "Interior", "luxury": "Lujo", "metallic": "Metal", "minimal": "Minimal",
+         "natural": "Natural", "organic": "Orgánico", "playful": "Alegre", "tech": "Tecnología", "urban": "Urbano",
+         "ambiente": "Luz ambiente", "contraluz": "Contraluz", "degradado_fondo": "Degradado en el fondo",
+         "destellos": "Destellos", "difusa_envolvente": "Difusa y envolvente", "dura_lateral": "Lateral dura",
+         "lateral_suave": "Lateral suave", "luz_color": "Luz de color", "rim": "Luz de contorno",
+         "sombra_contacto": "Sombra de contacto", "ventana": "Luz de ventana"}
+
+
+def plain(key: str) -> str:
+    """El nombre para leer; una clave propia del usuario, sin guiones bajos."""
+    return PLAIN.get(key) or key.replace("_", " ").capitalize()
+
+
 def _load_builtin() -> dict:
     global _builtin
     if _builtin is None:

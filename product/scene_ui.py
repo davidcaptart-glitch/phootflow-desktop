@@ -128,8 +128,8 @@ class ScenePage(VK.Page):
             self.sliders[key] = (sl, k)
             f.addRow(text, sl)
         sw.add(form)
-        sw.add(VK.note("Fondos procedurales, sin IA. La iluminación del propio producto (relight) llega en la fase "
-                       "de Iluminación.", "faint"))
+        sw.add(VK.note("Fondos procedurales, sin IA. La luz del propio producto no cambia: todavía no está en "
+                       "esta versión.", "faint"))
         sw.lay.addStretch(1)
         self._sync_controls()
 

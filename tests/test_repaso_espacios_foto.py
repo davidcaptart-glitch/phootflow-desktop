@@ -13,6 +13,7 @@ import tests._qt_env  # noqa: E402,F401
 
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QToolButton  # noqa: E402
 
 
@@ -218,6 +219,75 @@ class SportsTest(Base):
         self.assertFalse(button(v, "Mostrar la carpeta").isEnabled())
         v.tables["events"].t.selectRow(0)
         self.assertTrue(button(v, "Mostrar la carpeta").isEnabled())     # una sola sesión: no hace falta elegirla
+
+
+class ProductTest(Base):
+    def view(self):
+        import product.view as V
+        with mock.patch.object(V, "QSettings", lambda *a: self.qs):
+            return self.keep(V.ProductView(os.path.join(self.d, "cfg")))
+
+    def test_without_project_and_steps(self):
+        """Tienda sin proyecto fallaba; el panel la daba por no disponible y Recorte y Escena no llevaban a su página."""
+        import product.model as PM
+        v = self.view()
+        v.shop.open_all()                       # sin proyecto: no falla
+        nav = v.frame.nav.item(v.frame.keys().index("shop"))
+        self.assertFalse(nav.flags() & Qt.ItemIsEnabled)
+        doc = PM.new_project("Zapatos")
+        PM.add_product(doc, "Bota Alta")
+        v._set_doc(doc)
+        for text, key in (("Recorte", "cutout"), ("Escena", "scene"), ("Tienda", "shop")):
+            v.frame.go("panel")
+            button(v, text).click()
+            self.assertEqual(v.frame.current(), key)
+
+    def test_shop_needs_a_folder(self):
+        """Un proyecto sin carpeta guardaba las fotos de tienda en la carpeta desde la que se abrió el programa."""
+        import product.model as PM
+        from PySide6.QtWidgets import QMessageBox
+        v = self.view()
+        doc = PM.new_project("Zapatos")
+        PM.add_product(doc, "Bota Alta")
+        v._set_doc(doc)
+        v.frame.go("shop")
+        v.shop.jobs = [{"pid": "x"}]
+        with mock.patch.object(QMessageBox, "information") as said, \
+                mock.patch.object(QFileDialog, "getExistingDirectory", return_value=""):
+            v.shop.start_review()
+            v.shop.run_all()
+            v.shop.open_folder()
+        self.assertEqual(said.call_count, 3)
+        self.assertEqual(v.shop.currentIndex(), 0)
+        self.assertIsNone(v.shop.batch)
+
+
+    def test_import_stops_and_keeps_what_was_copied(self):
+        """Si el disco falla a mitad, lo ya copiado se queda en la ficha y se guarda (antes quedaba a medias)."""
+        import product.model as PM
+        import product.profiles as PP
+        from PySide6.QtWidgets import QMessageBox
+        import glob
+        v = self.view()
+        doc = PM.new_project("Zapatos", folder=os.path.join(self.d, "Fotos"))
+        p = PM.add_product(doc, "Bota Alta")
+        v._set_doc(doc)
+        v.frame.go("products")
+        paths = sorted(glob.glob(os.path.join(session(self.d, 3), "*.jpg")))
+        real = PM.import_photos
+
+        def copy(d, pid, files):
+            if files[0] == paths[2]:
+                raise OSError("disco lleno")
+            return real(d, pid, files)
+        with mock.patch.object(PM, "import_photos", copy), mock.patch.object(QMessageBox, "warning") as said, \
+                mock.patch.object(QFileDialog, "getOpenFileNames", return_value=(paths, "")):
+            v.import_photos()
+        self.assertIn("2 de 3", said.call_args[0][2])
+        self.assertEqual([i["role"] for i in PM.product(v.doc, p["id"])["images"]], ["principal", "secundaria"])
+        self.assertTrue(v.hist.dirty())
+        for c in PP.all_profiles(v.cfg).values():
+            self.assertFalse([x for x in c["scenes"] + c["lighting"] if x not in PP.PLAIN])
 
 
 class RecoverTest(Base):

@@ -16,7 +16,7 @@ import threading
 from PySide6.QtCore import QTimer, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QMessageBox, QProgressBar, QStackedWidget, QVBoxLayout, QWidget)
 
 import product.model as PM
 import product.shop as SH
@@ -191,8 +191,17 @@ class ShopPage(QStackedWidget):
         v.addWidget(self.r_status)
         self.addWidget(w)
 
+    def has_folder(self) -> bool:
+        """Sin carpeta del proyecto no hay dónde guardar (irían a parar a la del programa): se pide antes."""
+        if not self.doc["folder"]:
+            QMessageBox.information(self, "PRODUCT STUDIO", "Este proyecto no tiene carpeta de fotos y las de tienda se "
+                                    f"guardan dentro de ella, en «{SH.TIENDA}». Elige ahora qué carpeta es.")
+            self.view._change_folder()
+            self._fill_setup()
+        return bool(self.doc["folder"])
+
     def start_review(self) -> None:
-        if not self.jobs:
+        if not self.jobs or not self.has_folder():
             return
         self.res = {}
         self.setCurrentIndex(1)
@@ -290,7 +299,7 @@ class ShopPage(QStackedWidget):
         b_csv = VK.button("Lista en CSV…", "ghost")
         b_csv.clicked.connect(self.export_csv)
         b_open = VK.button("Abrir la carpeta", "ghost", "folder")
-        b_open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(SH.folder(self.doc))))
+        b_open.clicked.connect(self.open_folder)
         b_cat = VK.button("Catálogo en FLOW", "ghost", "flow",
                           "Un documento de FLOW con todos los productos (2 × 2 por página) para retocarlo allí")
         b_cat.clicked.connect(self.catalog)
@@ -302,6 +311,14 @@ class ShopPage(QStackedWidget):
         self.addWidget(pg)
         self._poll = QTimer(self, interval=200, timeout=self._tick)
 
+    def open_folder(self) -> None:
+        d = SH.folder(self.doc)
+        if self.doc["folder"] and os.path.isdir(d):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+        else:
+            QMessageBox.information(self, "PRODUCT STUDIO", "Todavía no hay fotos de tienda guardadas: la carpeta se crea "
+                                    "al guardar la primera.")
+
     def open_all(self) -> None:
         self.setCurrentIndex(2)
         self.fill_all()
@@ -309,6 +326,8 @@ class ShopPage(QStackedWidget):
     def fill_all(self) -> None:
         VK.clear_layout(self.rows)
         doc = self.doc
+        if doc is None:
+            return
         roles = self.selected_roles()
         for p in doc["products"]:
             row = QFrame()
@@ -335,6 +354,8 @@ class ShopPage(QStackedWidget):
 
     def run_all(self, wait: bool = False) -> None:
         if self._thread is not None and self._thread.is_alive():
+            return
+        if not self.has_folder():
             return
         doc = self.doc
         if SH.Batch.pending(doc):

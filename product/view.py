@@ -19,7 +19,7 @@ from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import flow_assets as FA
@@ -153,12 +153,13 @@ class ProductView(QWidget):
         m = QMenu(b)
         m.addAction(I.icon("plus", 16), "Nuevo proyecto…", self.new_project)
         m.addAction(I.icon("open", 16), "Abrir un archivo de proyecto…", self.open_file)
-        m.addAction("Duplicar este proyecto", self.duplicate_project)
+        a1 = m.addAction("Duplicar este proyecto", self.duplicate_project)
         m.addSeparator()
-        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
-        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        a2 = m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        a3 = m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
         m.addSeparator()
-        m.addAction(I.icon("trash", 16), "Eliminar este proyecto (a la papelera)", self.delete_project)
+        a4 = m.addAction(I.icon("trash", 16), "Eliminar este proyecto (a la papelera)", self.delete_project)
+        VK.menu_needs(m, lambda: self.doc is not None, a1, a2, a3, a4)
         m.addAction("Recuperar un proyecto eliminado…", self.restore_deleted)
         b.setMenu(m)
         fr.header_left(b)
@@ -187,8 +188,7 @@ class ProductView(QWidget):
         b_new = page.primary("  Nuevo proyecto", "plus")
         b_new.clicked.connect(self.new_project)
         main, side = page.row("Estado", "Proyectos", stretches=(3, 2))
-        self.steps_row = QHBoxLayout()
-        self.steps_row.setSpacing(6)
+        self.steps_row = UI.FlowLayout()        # a 1366 px los pasos siguen en otra línea
         main.add(self.steps_row)
         self.p_summary = _label("", "muted")
         main.add(self.p_summary)
@@ -233,6 +233,7 @@ class ProductView(QWidget):
         b_open = _btn("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
                                self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
+        VK.needs(self.proj_list, b_open, tip="Elige antes un proyecto de la lista")
         b_new2 = _btn("Nuevo", "ghost", "plus")
         b_new2.clicked.connect(self.new_project)
         row.addWidget(b_open)
@@ -293,6 +294,7 @@ class ProductView(QWidget):
         b_add_attr.clicked.connect(self._add_attr)
         b_del_attr = _btn("Quitar", "ghost", "minus")
         b_del_attr.clicked.connect(self._del_attr)
+        VK.needs(self.attr, b_del_attr, tip="Elige antes un atributo de la tabla")
         arow.addWidget(b_add_attr)
         arow.addWidget(b_del_attr)
         arow.addStretch(1)
@@ -310,6 +312,7 @@ class ProductView(QWidget):
         b_add_var.clicked.connect(self._add_variant)
         b_del_var = _btn("Quitar", "ghost", "minus")
         b_del_var.clicked.connect(self._del_variant)
+        VK.needs(self.var_list, b_del_var, tip="Elige antes una variante de la lista")
         vrow.addWidget(b_add_var)
         vrow.addWidget(b_del_var)
         vrow.addStretch(1)
@@ -454,6 +457,7 @@ class ProductView(QWidget):
             self.shop.refresh()
         if key == "panel":
             self._fill_projects()
+            self._refresh_dashboard()       # lo guardado en Recorte, Escena o Tienda
 
     def show_section(self, key: str) -> None:
         key = SECTION_KEYS.get(key, key)
@@ -764,16 +768,31 @@ class ProductView(QWidget):
         if not paths:
             return
         self.qs.setValue("product/import_dir", os.path.dirname(paths[0]))
-        try:
-            new = PM.import_photos(self.doc, p["id"], paths)
-        except OSError as e:
-            QMessageBox.warning(self, TITLE, f"No se pudieron copiar las fotos:\n{e}")
-            return
+        dlg = QProgressDialog("Copiando las fotos…", "Parar", 0, len(paths), self)     # con 2.000 son minutos
+        dlg.setWindowTitle(TITLE)
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(400)
+        new, tried, error = [], 0, ""
+        for i, path in enumerate(paths):
+            dlg.setValue(i)
+            if dlg.wasCanceled():
+                break
+            try:
+                new += PM.import_photos(self.doc, p["id"], [path])
+            except OSError as e:
+                error = str(e)
+                break
+            tried += 1
+        dlg.reset()
+        dlg.deleteLater()
+        if error:           # lo copiado hasta aquí se queda en la ficha
+            QMessageBox.warning(self, TITLE, f"Se han copiado {len(new)} de {len(paths)} fotos y ha habido que parar:\n"
+                                             f"{error}")
         if new:
             self._changed("Importar fotos")
             self._refresh_images(select=new[0]["id"])
             self._refresh_dashboard()
-        skipped = len(paths) - len(new)
+        skipped = tried - len(new)
         if skipped:
             self.saved_lbl.setText(f"{skipped} foto(s) no añadidas: ya estaban o no son fotos")
 
@@ -906,13 +925,13 @@ class ProductView(QWidget):
                 ("Lado largo mínimo", f"{pf['min_long_px']} px"),
                 ("Ocupación del producto", f"{pf['fill_min']:g}–{pf['fill_max']:g} % del encuadre"),
                 ("Fondo", PP.BACKGROUNDS[pf["background"]]),
-                ("Escenas (fase 3)", ", ".join(p["scenes"]) or "—"),
-                ("Iluminación (fase 4)", ", ".join(p["lighting"]) or "—")]
+                ("Escenas", ", ".join(PP.plain(x) for x in p["scenes"]) or "—"),
+                ("Iluminación", ", ".join(PP.plain(x) for x in p["lighting"]) or "—")]
         body = "".join(f"<tr><td style='color:{theme.MUTED};padding:3px 14px 3px 0'>{k}</td><td>{v}</td></tr>"
                        for k, v in rows)
         return (f"<h3>{p['name']}</h3><table>{body}</table><p style='color:{theme.MUTED}'>{p['notes']}</p>"
-                f"<p style='color:{theme.FAINT}'>Los requisitos se comprobarán en el preflight (fase 5); los de cada "
-                f"tienda online se configuran aparte: no hay requisitos universales.</p>")
+                f"<p style='color:{theme.FAINT}'>Se comprueban en «Tienda», al revisar cada foto; la medida "
+                f"la pone cada tienda online: no hay requisitos universales.</p>")
 
     def _load_category(self) -> None:
         it = self.c_list.currentItem()
@@ -930,6 +949,7 @@ class ProductView(QWidget):
         self.frame.set_enabled("products", has)
         self.frame.set_enabled("cutout", has)
         self.frame.set_enabled("scene", has)
+        self.frame.set_enabled("shop", has)
         self._refresh_dashboard()
         self._refresh_products()
         self.cutout.refresh()
@@ -964,10 +984,9 @@ class ProductView(QWidget):
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"] if step["state"] != "unavailable"
                          else "Todavía no está en esta versión de PRODUCT STUDIO")
-            if step["key"] in ("products", "photos", "edit"):
-                b.clicked.connect(lambda: self.show_section("products"))
+            target = {"photos": "products", "edit": "products"}.get(step["key"], step["key"])
+            b.clicked.connect(lambda _=False, t=target: self.show_section(t))
             self.steps_row.addWidget(b)
-        self.steps_row.addStretch(1)
         s = PM.summary(self.doc)
         parts = [f"{s['products']} producto(s)", f"{s['images']} foto(s)"]
         if s["variants"]:

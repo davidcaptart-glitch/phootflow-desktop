@@ -105,7 +105,11 @@ def _session():
             import onnxruntime as ort
             opt = ort.SessionOptions()
             opt.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) - 1))
-            _S["session"] = ort.InferenceSession(model_path(), opt, providers=["CPUExecutionProvider"])
+            path = model_path()
+            ses = ort.InferenceSession(path, opt, providers=["CPUExecutionProvider"])
+            if path != model_path():        # la carpeta de modelos cambió mientras se cargaba
+                return ses
+            _S["session"] = ses
         return _S["session"]
 
 

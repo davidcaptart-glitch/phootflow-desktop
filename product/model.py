@@ -478,8 +478,8 @@ def is_documentary(im: dict) -> bool:
 # Los pasos de PRODUCT STUDIO (docs/product_studio_arquitectura.md §5). `AVAILABLE` dice cuáles existen ya; los
 # demás se ven, pero no se pueden pulsar.
 STEPS = (("products", "Productos"), ("photos", "Fotos"), ("edit", "Revelado y retoque"), ("cutout", "Recorte"),
-         ("scene", "Escena"), ("light", "Iluminación"), ("ecommerce", "Ecommerce"), ("export", "Exportar"))
-AVAILABLE = {"products", "photos", "edit", "cutout", "scene"}
+         ("scene", "Escena"), ("light", "Iluminación"), ("shop", "Tienda"))
+AVAILABLE = {"products", "photos", "edit", "cutout", "scene", "shop"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -489,12 +489,15 @@ def pipeline(doc: dict) -> list[dict]:
     imgs = [(p, im) for p, im in every if not im["process"]]      # las fotos; los resultados van aparte
     edited = sum(1 for _, im in imgs if im["origin"] == "edited" or any(edit_state(image_path(doc, im)).values()))
     cut = sum(1 for _, im in every if im["process"] == "cutout")
+    import product.shop as SH          # aquí: product.shop usa este módulo
+    made = SH.load_state(doc)["made"].values() if doc["folder"] else ()
+    in_shop = {v["pid"] for v in made if os.path.exists(v["path"])}
+    shop = sum(1 for p in prods if p["id"] in in_shop)
     done = {"products": bool(prods),
             "photos": bool(prods) and all(any(not im["process"] for im in p["images"]) for p in prods),
             "edit": bool(imgs) and edited > 0, "cutout": cut > 0,
             "scene": any(im["process"] == "scene" for _, im in every), "light": False,
-            "ecommerce": any(o.get("kind") == "ecommerce" for o in doc["outputs"]),
-            "export": bool(doc["outputs"])}
+            "shop": shop > 0}
     no_photos = sum(1 for p in prods if not any(not im["process"] for im in p["images"]))
     detail = {"products": f"{len(prods)} producto(s)" if prods else "Registra el primer producto",
               "photos": f"{len(imgs)} foto(s)" + (f", {no_photos} producto(s) sin fotos" if no_photos else "")
@@ -502,7 +505,9 @@ def pipeline(doc: dict) -> list[dict]:
               "cutout": f"{cut} recorte(s)" if cut else ("Quita el fondo de las fotos" if imgs else ""),
               "scene": (f"{sum(1 for _, im in every if im['process'] == 'scene')} escena(s)"
                         if any(im["process"] == "scene" for _, im in every)
-                        else ("Pon los recortes en un fondo" if cut else "")), "light": "", "ecommerce": "", "export": ""}
+                        else ("Pon los recortes en un fondo" if cut else "")), "light": "",
+              "shop": f"{shop} de {len(prods)} con sus fotos de tienda guardadas" if shop
+              else ("Guarda las fotos a la medida de cada tienda" if imgs else "")}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:
