@@ -62,6 +62,18 @@ class Pure(unittest.TestCase):
                 B.modules(["cuatro"], d)
             self.assertIn("cuatro", str(e.exception))
 
+    def test_what_needs_a_window_gets_one(self):
+        """Los módulos de verdad: el que se salta pruebas sin OpenGL o sin ventanas va con ventanas, o pasarían por buenas sin haberse hecho."""
+        import re
+        out = []
+        for m in B.modules():
+            with open(os.path.join(B.TESTS, m + ".py"), encoding="utf-8") as f:
+                src = f.read()
+            if re.search(r'skip\w*\(.*(OpenGL|offscreen|sin ventanas)', src) and not B.ONLY_OFF.search(src) and B.platform(m) != "windows":
+                out.append(m)
+        self.assertEqual(out, [] if sys.platform == "win32" else out)
+        self.assertEqual(B.platform("test_forms_view"), "windows" if sys.platform == "win32" else "offscreen")
+
     def test_reading_the_log(self):
         self.assertEqual(B.read_result(1, BROKEN), (B.FAIL, 3, 1))
         self.assertEqual(B.read_result(0, "Ran 4 tests in 2.0s\n\nOK\n"), (B.OK, 4, 0))
