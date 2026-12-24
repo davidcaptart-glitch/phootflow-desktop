@@ -116,7 +116,8 @@ class ClientPage(PK.WorkPage):
         m.addAction("Empezar una en blanco", lambda: self.another(False))
         self.b_more.setMenu(m)
         self.b_send = self.primary("Preparar el envío ›")
-        self.b_send.clicked.connect(lambda: self.prepare())
+        self.b_send.clicked.connect(lambda: self.v.show_section("design") if self.empty else self.prepare())
+        self.empty = False
         self.cards: dict[str, Card] = {}
         self.pix: dict = {}                      # {propuesta: (huella de lo pintado, QPixmap, PNG pequeño)}
         self.sheet: ClientSheet | None = None
@@ -182,7 +183,8 @@ class ClientPage(PK.WorkPage):
             c = self.cards[var["id"]] = Card(self, var, design)
             self.grid.addWidget(c, i // cols, i % cols)
             if not design:
-                c.pic.words = "Todavía no tiene nada puesto. Ponle el rótulo en Diseño."
+                c.pic.words = "Se aprobó sin ningún diseño puesto: no hay nada que enseñar." if SM.is_locked(var) else \
+                    "Todavía no tiene nada puesto. Ponle el rótulo en Diseño."
                 continue
             if var["id"] in self.pix:
                 c.pic.pix = self.pix[var["id"]][1]
@@ -201,6 +203,9 @@ class ClientPage(PK.WorkPage):
         self.sub.setText("Las dos desde el mismo sitio, para compararlas bien" if n == 2 else
                            "Todas desde el mismo sitio, para compararlas bien" if n > 2 else "Con dos o más, el cliente puede comparar y elegir")
         self._sent()
+        self.empty = self.live is None and not any(CL.has_design(self.v.cfg, doc, x) for x in vs)
+        self.b_send.setText("Falta el diseño ›" if self.empty else "Preparar el envío ›")
+        self.b_send.setToolTip("Sin ningún diseño no hay nada que enviar. Te lleva a Diseño." if self.empty else "")
 
     def _sent(self) -> None:
         VK.clear_layout(self.answer)

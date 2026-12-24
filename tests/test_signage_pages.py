@@ -306,6 +306,39 @@ class Cliente(Base):
         self.assertIn("ningún diseño", self.said[-1])
         self.assertNotIn(new["id"], [v["id"] for v in CL.ready(self.cfg, self.doc)])
 
+    def _strip(self):
+        """Todas las propuestas, solo con la plantilla del vehículo."""
+        for x in self.doc["variants"]:
+            for f, d in CL.sheets(self.cfg, self.doc, x).items():
+                d["elements"] = [e for e in d["elements"] if SH.is_template(e)]
+                SH.save_face(self.cfg, self.pid, x["id"], d)
+
+    def test_el_boton_dice_lo_que_falta_y_lleva_a_diseno(self):
+        self.go("project")
+        self.assertEqual(self.v.b_approve.text(), "Aprobar")
+        self._strip()
+        self.go("project")
+        self.assertEqual(self.v.b_approve.text(), "Falta el diseño ›")
+        self.v.b_approve.click()
+        self.assertEqual(self.v.frame.current(), "design")
+        self.assertFalse(SM.is_locked(SM.active_variant(self.doc)))
+        self.go("client")
+        self.assertEqual(self.p.b_send.text(), "Falta el diseño ›")
+        self.p.b_send.click()
+        self.assertEqual(self.v.frame.current(), "design")
+        self.assertIsNone(self.p.sheet)
+
+    def test_la_aprobada_de_antes_sin_diseno_se_abre_y_avisa(self):
+        SM.set_status(self.doc, "approved")
+        self._strip()
+        self.v._changed("Aprobada")
+        self.v.save_now()
+        self.v.open_project(self.pid)
+        self.go("project")
+        self.assertTrue(SM.is_locked(SM.active_variant(self.v.doc)))
+        self.assertIn("sin ningún diseño", self.v.v_lock.text())
+        self.assertFalse(self.v.b_approve.isVisibleTo(self.v))
+
     def test_por_enlace_hacen_falta_dos(self):
         self.p.cards[self.doc["variants"][1]["id"]].show_box.setChecked(False)
         self.assertFalse(self.p.prepare())

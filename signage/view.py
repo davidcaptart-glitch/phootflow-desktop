@@ -246,6 +246,9 @@ class SignageView(QWidget):
             b = VK.button(text, "ghost", icon, tip)
             b.clicked.connect(fn)
             vb.addWidget(b)
+        self.b_approve = VK.button("", "ghost")
+        self.b_approve.clicked.connect(self._approve)
+        vb.addWidget(self.b_approve)
         self.b_unlock = VK.button("Desbloquear", "ghost", "unlock",
                                   "Quitar la aprobación de esta variante para cambiarla")
         self.b_unlock.clicked.connect(self.unlock_variant)
@@ -380,6 +383,8 @@ class SignageView(QWidget):
 
     # ------------------------------------------------------------------ navegación
     def show_section(self, key: str) -> None:
+        if key == "project" and self.doc:
+            self._refresh_variant_state()                               # el diseño puede haber cambiado en otra sección
         for k in self.frame.keys():
             group = self.frame.page(k) if not self.frame.is_locked(k) else None
             if isinstance(group, PK.Group) and key in group.of:
@@ -1324,9 +1329,22 @@ class SignageView(QWidget):
         v = SM.active_variant(self.doc) if self.doc else None
         locked = bool(v and SM.is_locked(v))
         self.b_unlock.setVisible(locked)
+        design = bool(v) and CL.has_design(self.cfg, self.doc, v)              # la plantilla del vehículo no cuenta (D-344)
         self.v_lock.setText(
             f"🔒 «{v['name']}» está aprobada ({time.strftime('%d/%m/%Y', time.localtime(v['approved']['when']))}): "
-            "duplícala para seguir probando sin tocarla." if locked else "")
+            "duplícala para seguir probando sin tocarla." + ("" if design else " Se aprobó sin ningún diseño puesto: no hay nada que enseñar ni que fabricar.")
+            if locked else "")
+        self.b_approve.setVisible(bool(v) and not locked)
+        self.b_approve.setText("Aprobar" if design else "Falta el diseño ›")
+        self.b_approve.setToolTip("Queda bloqueada, para que se fabrique lo aprobado" if design else "Sin ningún diseño no se puede aprobar. Te lleva a Diseño.")
+
+    def _approve(self) -> None:
+        if self.doc and CL.has_design(self.cfg, self.doc, SM.active_variant(self.doc)):
+            if self.doc["status"] == "approved":                        # el proyecto ya estaba aprobado con otra propuesta
+                SM.set_status(self.doc, "client_review")
+            self.set_status("approved")
+        elif self.doc:
+            self.show_section("design")
 
     def _fill_projects(self) -> None:
         self.proj_list.clear()

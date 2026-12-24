@@ -4359,18 +4359,16 @@ def selftest() -> int:
         sv.use_vehicle()
         assert spj["vehicle"]["id"] == "van_medium_generic" and spj["vehicle"]["precision"] == "illustrative"
         sv.add_variant()
-        sv.set_status("approved")
-        sv.save_now()
-        ssaved = SGS.STORE.load(sv.cfg, spj["id"])
-        assert ssaved["status"] == "approved" and SGM.is_locked(SGM.active_variant(ssaved))
-        sv.undo()
-        assert sv.doc["status"] == "draft"
+        sv.set_status("approved")                                      # sin ningún diseño no se aprueba (D-344)
+        assert sv.doc["status"] == "draft" and not SGM.is_locked(SGM.active_variant(sv.doc))
         # fase 2b: lámina por cara con la vista de Graphics del Shell (guarda en la lámina; Graphics recupera lo suyo)
         import graphics_engine as SGG
         import signage.sheet as SGH
         sh.graphics.ddir = SGG.designs_dir(os.path.join(d, "gcfg"))   # nada en los diseños reales del equipo
         sgprev = sh.graphics.d
-        assert len(sv.create_sheet()) == 5 and sv.open_face("left")
+        assert len(sv.create_sheet()) == 5
+        sv.set_status("approved")                                      # la plantilla del vehículo tampoco cuenta como diseño
+        assert not SGM.is_locked(SGM.active_variant(sv.doc)) and sv.open_face("left")
         assert sh.stack.indexOf(sh.graphics) < 0 and sv.gband.view is sh.graphics
         sh.graphics.d["elements"].insert(0, SGG.base_el("shape", 900, 600, 1200, 400, shape="rect", name="Franja"))
         sh.graphics.commit()
@@ -4379,6 +4377,11 @@ def selftest() -> int:
         sgleft = SGH.load_face(sv.cfg, spj["id"], SGM.active_variant(sv.doc)["id"], "left")
         assert [e["name"] for e in SGH.art_elements(sgleft)] == ["Franja"]
         assert os.path.getsize(sv.export_proof(os.path.join(d, "signage_prueba.pdf"))) > 1000
+        sv.set_status("approved")                                      # con la franja puesta, sí
+        ssaved = SGS.STORE.load(sv.cfg, spj["id"])
+        assert ssaved["status"] == "approved" and SGM.is_locked(SGM.active_variant(ssaved))
+        sv.undo()
+        assert sv.doc["status"] == "draft"
         # DTF PRODUCTION: trabajo con un diseño a tamaño real (ppp efectivos) y su estado
         import dtf.model as DTM
         import dtf.store as DTS
