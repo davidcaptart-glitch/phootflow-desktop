@@ -192,6 +192,26 @@ class Window(Stage):
         self.assertEqual(self.p["anchor"], a)
         self.assertEqual(self.v.hist.can_undo(), undo)
 
+    def test_inks_when_vector_already_had_the_drawing(self):
+        """VECTOR ya tenía abierto este dibujo (se venía de dibujarlo): el trazo del estilo se pone igual."""
+        self.host.vector = FakeVector()
+        self.host.vector.open_path(self.path)
+        self.t.set_mode("both")
+        self.ready()
+        self.assertGreater(self.t.s_line.value(), self.t.s_line.minimum())
+        self.assertGreater(self.t.ink_row.count(), 0)
+
+    def test_no_size_without_a_tattoo(self):
+        self.t.remove()
+        self.ready()
+        self.assertEqual((self.t.s_w.text(), self.t.s_h.text()), ("—", "—"))
+        self.assertFalse(self.t.s_w.isEnabled())
+        self.v.undo()
+        self.ready()
+        self.t.choose(self.t.map()["placements"][0]["id"])
+        self.ready()
+        self.assertIn("30", self.t.s_w.text())
+
     def test_locked_ignores_strokes(self):
         self.t._flag("locked")
         self.t.set_mode("both")

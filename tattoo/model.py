@@ -240,6 +240,10 @@ STEPS = (("design", "Diseño"), ("composition", "Composición"), ("body", "Cuerp
 AVAILABLE = {"design", "body", "stencil"}
 
 
+def count(n: int, one: str, many: str = "") -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
 def pipeline(doc: dict) -> list[dict]:
     """Estado real de cada paso: «done» (hecho), «next» (lo siguiente que toca), «todo» o «unavailable»."""
     live = [d for d in doc["designs"] if d["status"] != "descartado"]
@@ -249,9 +253,9 @@ def pipeline(doc: dict) -> list[dict]:
             "stencil": bool(doc["stencils"]),
             "validate": any(e.get("preflight") for e in doc["exports"]),
             "export": bool(doc["exports"])}
-    detail = {"design": f"{len(live)} diseño(s)" if live else "Crea o añade un diseño",
-              "composition": "", "body": "", "stencil": f"{len(doc['stencils'])} stencil(s)" if doc["stencils"]
-              else "", "validate": "", "export": f"{len(doc['exports'])} exportación(es)" if doc["exports"] else ""}
+    detail = {"design": count(len(live), "diseño") if live else "Crea o añade un diseño",
+              "composition": "", "body": "", "stencil": count(len(doc["stencils"]), "stencil") if doc["stencils"]
+              else "", "validate": "", "export": count(len(doc["exports"]), "exportación", "exportaciones") if doc["exports"] else ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
@@ -387,6 +388,43 @@ class TestView(Tmp):
         self.assertIsNone(self.v.doc)
         self.assertFalse(self.v.b_new_design.isEnabled())
         self.assertEqual(self.v.s_list.count(), 14)
+
+    def test_styles_answer(self):
+        """«Guardar» y «Usar en este proyecto» dicen lo que han hecho; sin proyecto, el segundo no se puede pulsar."""
+        self.assertFalse(self.v.b_s_use.isEnabled())
+        doc = TM.new_project("Manga")
+        TS.save(self.cfg, doc)
+        self.v.open_project(doc["id"])
+        self.assertTrue(self.v.b_s_use.isEnabled())
+        self.v.s_list.setCurrentRow(1)
+        self.v.b_s_use.click()
+        self.assertIn("usa ahora", self.v.saved_lbl.text())
+        self.assertEqual(self.v.doc["style"], self.v.s_list.currentItem().data(256))
+        self.v.b_s_use.click()
+        self.assertIn("ya usa", self.v.saved_lbl.text())
+        self.v.b_s_save.click()
+        self.assertIn("guardado", self.v.saved_lbl.text())
+
+    def test_damaged_files_in_plain_words(self):
+        bad, svg = os.path.join(self.dir, "malo.pftattoo"), os.path.join(self.dir, "malo.svg")
+        for p, t in ((bad, "{no"), (svg, "<svg")):
+            with open(p, "w") as f:
+                f.write(t)
+        said = []
+        with mock.patch.object(self.TV.QMessageBox, "warning", lambda *a: said.append(a[2])):
+            self.assertFalse(self.v.open_path(bad))
+            doc = TM.new_project("Manga")
+            TS.save(self.cfg, doc)
+            self.v.open_project(doc["id"])
+            with mock.patch.object(self.TV.QFileDialog, "getOpenFileNames", lambda *a: ([svg], "")):
+                self.v.add_files()
+        self.assertIn("El archivo está dañado", said[0])
+        self.assertIn("malo.svg: el SVG está dañado", said[1])
+        self.assertEqual(self.v.doc["designs"], [])
+
+    def test_counts_read_well(self):
+        self.assertEqual([TM.count(n, "exportación", "exportaciones") for n in (1, 2)], ["1 exportación", "2 exportaciones"])
+        self.assertEqual([TM.count(n, "diseño") for n in (0, 1)], ["0 diseños", "1 diseño"])
 
     def test_project_designs_undo_save(self):
         doc = TM.new_project("Manga")

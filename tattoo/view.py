@@ -12,6 +12,7 @@ secciones planificadas del catálogo salen bloqueadas, con «Próximamente».
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 
@@ -51,6 +52,15 @@ def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "")
     return b
 
 
+def _why(e: Exception) -> str:
+    """El motivo en palabras: el de un JSON roto es una frase técnica en inglés."""
+    if isinstance(e, OSError):
+        return f"Windows no deja leerlo: {e.strerror or e}"
+    if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)):
+        return "El archivo está dañado."
+    return str(e)
+
+
 def _label(text: str, kind: str = "") -> QLabel:
     lab = QLabel(text)
     if kind:
@@ -70,8 +80,9 @@ class NewDesignDialog(QDialog):
         f.addRow("Nombre", self.name)
         f.addRow("Ancho", self.w)
         f.addRow("Alto", self.h)
+        line = f"{style['tools']['stroke_mm']:g}".replace(".", ",")
         f.addRow(_label(f"Se crea en Vector con una mesa de trabajo de ese tamaño real. Estilo: {style['name']} "
-                        f"(trazo de {style['tools']['stroke_mm']:g} mm).", "muted"))
+                        f"(trazo de {line} mm).", "muted"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -362,8 +373,7 @@ class TattooView(QWidget):
         self.b_s_del = _btn("Eliminar", "ghost", "trash")
         self.b_s_del.clicked.connect(self._del_style)
         self.b_s_use = _btn("Usar en este proyecto", "ghost", "check")
-        self.b_s_use.clicked.connect(lambda: self.s_list.currentItem() and
-                                     self._set_project_style(self.s_list.currentItem().data(Qt.UserRole)))
+        self.b_s_use.clicked.connect(self._use_style)
         for b in (self.b_s_dup, self.b_s_del, self.b_s_use):
             brow.addWidget(b)
         brow.addStretch(1)
@@ -471,7 +481,7 @@ class TattooView(QWidget):
         try:
             doc = TS.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", f"No se pudo abrir el proyecto:\n{e}")
+            QMessageBox.warning(self, "TATTOO STUDIO", "No se pudo abrir el proyecto.\n" + _why(e))
             return
         rec = TS.recovery(self.cfg, pid)
         if rec is not None:
@@ -489,7 +499,7 @@ class TattooView(QWidget):
         try:
             doc = TS.read(path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "TATTOO STUDIO", f"No se pudo abrir el archivo:\n{e}")
+            QMessageBox.warning(self, "TATTOO STUDIO", f"No se pudo abrir «{os.path.basename(path)}».\n" + _why(e))
             return False
         if os.path.normcase(os.path.abspath(path)) != os.path.normcase(TS.path_of(self.cfg, doc["id"])):
             if os.path.exists(TS.path_of(self.cfg, doc["id"])):
@@ -673,6 +683,17 @@ class TattooView(QWidget):
         self._changed("Estilo del proyecto")
         self._refresh_project()
 
+    def _use_style(self) -> None:
+        it = self.s_list.currentItem()
+        if it is None or not self.doc:
+            return
+        sid, name = it.data(Qt.UserRole), self.s_name.text()
+        if self.doc["style"] == sid:
+            self.saved_lbl.setText(f"El proyecto ya usa «{name}»")
+            return
+        self._set_project_style(sid)
+        self.saved_lbl.setText(f"El proyecto usa ahora «{name}»")
+
     # ------------------------------------------------------------------ diseños
     def _cur_design(self) -> dict | None:
         it = self.d_list.currentItem()
@@ -707,7 +728,11 @@ class TattooView(QWidget):
                 if p.lower().endswith(".svg"):
                     from ai_core.vectorize.sanitize import sanitize
                     with open(p, "rb") as f:
-                        sanitize(f.read())   # un SVG roto o peligroso no entra
+                        raw = f.read()
+                    try:
+                        sanitize(raw)   # un SVG roto o peligroso no entra
+                    except Exception as e:  # noqa: BLE001 — su mensaje habla de la IA, no de un archivo
+                        raise ValueError("el SVG está dañado o no tiene ningún dibujo") from e
                 last = TM.add_design(self.doc, p, module="file", style=self.doc["style"])
             except Exception as e:  # noqa: BLE001
                 bad.append(f"{os.path.basename(p)}: {e}")
@@ -890,6 +915,7 @@ class TattooView(QWidget):
         if it:
             s = ST.save_style(self.cfg, self._style_from_form(it.data(Qt.UserRole)))
             self._fill_styles(select=s["id"])
+            self.saved_lbl.setText(f"Estilo «{s['name']}» guardado")
 
     def _dup_style(self) -> None:
         it = self.s_list.currentItem()
@@ -919,6 +945,8 @@ class TattooView(QWidget):
         self.name.setText(self.doc["name"] if has else "")
         if not has:
             self.saved_lbl.setText("")
+        self.b_s_use.setEnabled(has)
+        self.b_s_use.setToolTip("" if has else "Abre o crea un proyecto para darle este estilo")
         self.frame.set_enabled("designs", has)
         self.frame.set_enabled("body_mapping", has)
         if self.frame.current() == "body_mapping":
@@ -960,7 +988,7 @@ class TattooView(QWidget):
             self.steps_row.addWidget(b)
         self.steps_row.addStretch(1)
         s = TM.summary(self.doc)
-        parts = [f"{s['designs']} diseño(s)"] + [f"{n} {TM.STATUSES[k].lower()}" for k, n in s["by_status"].items()
+        parts = [TM.count(s["designs"], "diseño")] + [f"{TM.STATUSES[k].lower()}: {n}" for k, n in s["by_status"].items()
                                                 if n]
         if s["broken_links"]:
             parts.append(f"⚠ {s['broken_links']} con el archivo cambiado o perdido")
@@ -977,7 +1005,7 @@ class TattooView(QWidget):
         for p in TS.list_projects(self.cfg):
             when = time.strftime("%d/%m/%Y", time.localtime(p["modified"]))
             extra = f" · {p['alias']}" if p["alias"] else ""
-            it = QListWidgetItem(f"{p['name']}{extra}\n{p['designs']} diseño(s) · {when}")
+            it = QListWidgetItem(f"{p['name']}{extra}\n{TM.count(p['designs'], 'diseño')} · {when}")
             it.setData(Qt.UserRole, p["id"])
             if self.doc and p["id"] == self.doc["id"]:
                 f = it.font()
@@ -993,7 +1021,7 @@ class TattooView(QWidget):
         for d in (self.doc["designs"] if self.doc else []):
             rec = TM.design_asset(self.doc, d)
             thumb = TT.thumbnail(self.cfg, rec)
-            icon = QIcon(QPixmap(thumb)) if thumb else I.icon({"vector": "vector", "design": "graphics"}
+            icon = TT.icon(QPixmap(thumb)) if thumb else I.icon({"vector": "vector", "design": "graphics"}
                                                                .get(rec["kind"], "image"), 64)
             text = d["name"] + ("  ⚠" if links.get(d["id"]) != "ok" else "")
             it = QListWidgetItem(icon, text)

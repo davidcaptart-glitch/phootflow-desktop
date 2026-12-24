@@ -778,6 +778,10 @@ class Try3DPage(QStackedWidget):
         self._busy_fill = True
         for s in (self.s_w, self.s_h, self.s_rot):
             s.setEnabled(p is not None and not p["locked"])
+        for s in (self.s_w, self.s_h):                                                       # sin tatuaje no hay medida que enseñar
+            s.setSpecialValueText("" if p else "—")
+            if not p:
+                s.setValue(s.minimum())
         if la:
             for s, x in ((self.s_w, la["size_mm"][0]), (self.s_h, la["size_mm"][1]), (self.s_rot, la["rot"] if la["rot"] <= 180 else la["rot"] - 360)):
                 if not s.hasFocus() or self.draft is not None:
@@ -1027,7 +1031,7 @@ class Try3DPage(QStackedWidget):
             if t is None and p.get("copy"):
                 t = os.path.join(self.folder(), p["copy"])
             tags = [f"{p['size_mm'][0]:.0f} × {p['size_mm'][1]:.0f} mm · {p['opacity'] * 100:.0f} %"] + ["oculto"] * (not p["visible"]) + ["con candado"] * p["locked"]
-            it = QListWidgetItem(QIcon(QPixmap(t)) if t else I.icon("image", 44), f"{p['name']}\n{' · '.join(tags)}")
+            it = QListWidgetItem(TT.icon(QPixmap(t)) if t else I.icon("image", 44), f"{p['name']}\n{' · '.join(tags)}")
             it.setData(Qt.UserRole, p["id"])
             self.lst.addItem(it)
             if p["id"] == self.pick:
@@ -1247,13 +1251,13 @@ class Try3DPage(QStackedWidget):
 
     def _attach(self) -> None:
         """Pide prestada la vista de VECTOR con el dibujo del tatuaje elegido."""
-        path = self._design_path()
+        path, fresh = self._design_path(), False
         ok = path.lower().endswith(".pfvector") and os.path.isfile(path)
         host = self.view.host
         if ok and self.vector is None and hasattr(host, "borrow_view"):
             v = host.borrow_view("vector", self.view)
             if v is not None:
-                self.vector = v
+                self.vector, fresh = v, True
                 self._compact(v, True)
                 self.slot.addWidget(v)
                 v.show()
@@ -1261,8 +1265,10 @@ class Try3DPage(QStackedWidget):
         if self.vector is not None and ok and not VL.same(self.vector.path or "", path):
             self.vector.save_now()
             self.vector.open_path(path, True)
-            self._inks(self.placed().get("design", ""))
+            fresh = True
             QTimer.singleShot(0, self.vector, lambda v=self.vector: getattr(v, "canvas", None) and v.canvas.fit_artboard())
+        if fresh and ok:                                                                     # también si VECTOR ya tenía abierto este dibujo
+            self._inks(self.placed().get("design", ""))
         show = ok and self.vector is not None
         if self.vector is not None:
             self.vector.setVisible(show)

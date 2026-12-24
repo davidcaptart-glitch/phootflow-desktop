@@ -58,6 +58,14 @@ def _image(src: str, out: str) -> None:
         im.save(out)
 
 
+def icon(pm):
+    """La miniatura como icono de lista, también con sus colores cuando está elegida (Qt la teñía de azul)."""
+    from PySide6.QtGui import QIcon
+    ic = QIcon(pm)
+    ic.addPixmap(pm, QIcon.Selected)
+    return ic
+
+
 def thumbnail(cfg_dir: str, rec: dict, sub: str = "tattoo") -> str | None:
     """Ruta de la miniatura del recurso `rec` (ficha de flow_assets) o None si no se puede hacer. `sub`: carpeta
     de la caché (cada workspace la suya: BRAND STUDIO usa «marcas»)."""
