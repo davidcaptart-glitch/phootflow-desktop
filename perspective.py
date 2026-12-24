@@ -30,6 +30,7 @@ import math
 
 import cv2
 import numpy as np
+from textos import coma
 
 DEFAULTS = {"vertical": 0.0, "horizontal": 0.0, "rotate": 0.0, "distortion": 0.0, "aspect": 0.0, "scale": 100.0,
             "focal35": 0.0, "crop": "auto"}
@@ -383,7 +384,7 @@ def auto(img: np.ndarray, mode: str = "vertical", focal35: float = 0.0, guides: 
             out["why"] = "Las líneas de la foto no coinciden en un giro claro."
             return out
         out.update(rotate=round(float(roll), 2), ok=True,
-                   why=f"Enderezada {abs(roll):.1f}° con {len(vs)} líneas verticales." +
+                   why=f"Enderezada {coma(abs(roll)):.1f}° con {len(vs)} líneas verticales." +
                    ("" if mode == "level" else " Solo se endereza: faltan verticales a los dos lados para corregir "
                     "la convergencia."))
         return out

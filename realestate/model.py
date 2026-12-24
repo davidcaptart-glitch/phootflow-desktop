@@ -27,6 +27,7 @@ import uuid
 
 import flow_assets as FA
 from workspaces import photo_sessions as PS
+from textos import coma
 
 FORMAT = "phootflow-property"
 VERSION = 1
@@ -355,7 +356,7 @@ def fact_lines(doc: dict) -> list[str]:
         if k in doc["facts"]:
             v = doc["facts"][k]
             txt = f"{v:,.0f}".replace(",", ".") if isinstance(v, (int, float)) and v >= 1000 and k != "year" \
-                else f"{v:g}"
+                else f"{coma(v):g}"
             out.append(f"{label}: {txt}{(' ' + unit) if unit else ''}")
     return out
 

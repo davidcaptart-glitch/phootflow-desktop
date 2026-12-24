@@ -35,6 +35,7 @@ import stack as ST
 import theme as T
 import ui as UI
 from workspaces import view_kit as VK
+from textos import claro, coma
 
 APP = "PhootFlow"
 TITLE = "REAL ESTATE STUDIO"
@@ -92,7 +93,7 @@ class _Job(QThread):
         except (ValueError, OSError) as e:  # ya vienen escritos para leerse
             self.failed.emit(str(e))
         except Exception as e:  # el mensaje llega a la ventana, que lo enseña
-            self.failed.emit(f"No se ha podido terminar ({type(e).__name__}: {e}). No se ha cambiado nada.")
+            self.failed.emit(f"No se ha podido terminar ({claro(e)}). No se ha cambiado nada.")
 
 
 class _Controls(QWidget):
@@ -900,7 +901,7 @@ class RealEstateView(QWidget):
         try:
             doc = RS.STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._info(f"No se pudo abrir la propiedad:\n{e}")
+            self._info(f"No se pudo abrir la propiedad:\n{claro(e)}")
             return
         doc = RS.STORE.recover(self.cfg, pid, doc, lambda: self._ask(
             "Esta propiedad tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -912,7 +913,7 @@ class RealEstateView(QWidget):
         try:
             doc = RS.STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            self._info(f"No se pudo abrir el archivo:\n{e}")
+            self._info(f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_property(doc["id"])
         return True
@@ -953,7 +954,7 @@ class RealEstateView(QWidget):
         try:
             RS.STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            self._info(str(e))
+            self._info(claro(e))
             return
         self.open_property(r["id"])
 
@@ -963,8 +964,13 @@ class RealEstateView(QWidget):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            RS.STORE.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                RS.STORE.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -1022,7 +1028,7 @@ class RealEstateView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             RS.STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         self.save_now()
@@ -1061,7 +1067,7 @@ class RealEstateView(QWidget):
         if txt and key not in self.doc["facts"]:
             if before is not None:      # lo que no es un número no borra el dato que había
                 self.doc["facts"][key] = before
-            self.f_facts[key].setText("" if before is None else f"{before:g}" if isinstance(before, float)
+            self.f_facts[key].setText("" if before is None else f"{coma(before):g}" if isinstance(before, float)
                                       else str(before))
             self._info(f"«{txt}» no es un número válido para {RM.FACTS[key][0].lower()}.")
             return
@@ -1103,7 +1109,7 @@ class RealEstateView(QWidget):
         try:
             _, added = RP.link_session(self.doc, folder)
         except (OSError, ValueError) as e:
-            self._info(str(e))
+            self._info(claro(e))
             return
         self._after_add(added, [])
 
@@ -1162,7 +1168,7 @@ class RealEstateView(QWidget):
             try:
                 RM.relink(self.doc, x["id"], p)
             except ValueError as e:
-                self._info(str(e))
+                self._info(claro(e))
                 return
             self._changed("Volver a enlazar")
             self._refresh_photos()
@@ -1346,11 +1352,11 @@ class RealEstateView(QWidget):
         q = x["qc"]
         parts = []
         if q.get("tilt") is not None:
-            parts.append(f"giro {q['tilt']:+.1f}°")
+            parts.append(f"giro {coma(q['tilt']):+.1f}°")
         if q.get("vertical") is not None:
-            parts.append(f"verticales {q['vertical']:+.1f}°")
+            parts.append(f"verticales {coma(q['vertical']):+.1f}°")
         if "burnt" in q:
-            parts.append(f"quemado {q['burnt'] * 100:.1f} %")
+            parts.append(f"quemado {coma(q['burnt'] * 100):.1f} %")
         if not q.get("sig"):
             parts.append("sin analizar")
         elif q.get("error"):
@@ -1436,8 +1442,8 @@ class RealEstateView(QWidget):
             return
         ai = QC.room_ai()
         if ai is None:
-            self._info("La IA de escena no está disponible: falta el modelo de CLIP (se descarga desde Events) o los "
-                       "textos de estancias.")
+            self._info("Para reconocer las estancias falta un modelo de IA. Se descarga en Ajustes › IA y modelos: "
+                       "«Tipo de escena».")
             return
         work = copy.deepcopy(self.doc)
         self.b_rooms.setEnabled(False)
@@ -1470,7 +1476,7 @@ class RealEstateView(QWidget):
         try:
             groups = RP.find_brackets(self.doc)
         except Exception as e:  # EXIF ilegible: no rompe la ventana
-            self._info(f"No se pudieron leer las tomas: {e}")
+            self._info(f"No se pudieron leer las tomas: {claro(e)}")
             groups = []
         for g in groups:
             names = [RM.item(self.doc, i)["name"] for i in g]
@@ -1521,7 +1527,7 @@ class RealEstateView(QWidget):
         bad = sum(1 for a in rep["aligned"] if not a)
         txt = f"Referencia: toma {rep['ref'] + 1}. "
         if rep.get("ghost", 0) > 0.002:
-            txt += f"Movimiento corregido en un {rep['ghost'] * 100:.1f} % de la imagen. "
+            txt += f"Movimiento corregido en un {coma(rep['ghost'] * 100):.1f} % de la imagen. "
         if bad:
             txt += f"{bad} toma(s) sin alinear: comprueba los bordes. "
         self.h_report.setText(txt + "Vista previa reducida.")
@@ -1817,7 +1823,7 @@ class RealEstateView(QWidget):
                 self.f_address.setText(d["address"])
                 for k, e in self.f_facts.items():
                     v = d["facts"].get(k)
-                    e.setText("" if v is None else f"{v:g}" if isinstance(v, float) else str(v))
+                    e.setText("" if v is None else f"{coma(v):g}" if isinstance(v, float) else str(v))
                 self.f_source.setText(d["facts_source"])
                 self.f_features.setPlainText("\n".join(d["features"]))
                 self.f_client.setText(d["client"]["name"])

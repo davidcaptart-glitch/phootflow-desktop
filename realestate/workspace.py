@@ -21,7 +21,7 @@ REAL_ESTATE = register(Workspace(
     file_ext=EXT,
     description="Fotografía inmobiliaria y presentación de propiedades: la propiedad como proyecto (datos "
                 "verificados, fotos por estancia, originales intactos y versiones), fusión HDR y corrección de "
-                "perspectiva; después staging virtual señalizado, galería y material comercial.",
+                "perspectiva.",
     category="photography",
     status=DEVELOPMENT,
     optional_envs=("events", "flow", "graphics"),

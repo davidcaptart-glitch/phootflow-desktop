@@ -19,6 +19,7 @@ import time
 import graphics_engine as G
 import realestate.model as RM
 import realestate.plans as PL
+from textos import coma
 
 KINDS = {"sheet": "Ficha A4", "brochure": "Folleto (3 páginas)", "social": "Publicación para redes 4:5"}
 ROOM_ORDER = ("fachada", "salon", "cocina", "comedor", "dormitorio", "bano", "terraza", "jardin", "piscina",
@@ -231,7 +232,7 @@ def social(doc: dict) -> tuple[dict, list[str]]:
     if src:
         for k, word in (("bedrooms", "dorm."), ("bathrooms", "baños"), ("built_m2", "m²")):
             if k in f:
-                bits.append(f"{f[k]:g} {word}")
+                bits.append(f"{coma(f[k]):g} {word}")
     if bits:
         _text(d, "  ·  ".join(bits), m, H * 0.84, W - 2 * m, W * 0.04, color=MUTED)
     _footer(d, doc, src, notes, m)
