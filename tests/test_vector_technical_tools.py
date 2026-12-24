@@ -302,7 +302,7 @@ class CanvasTest(unittest.TestCase):
         VTEU.new_layer(self.v)
         self.assertTrue(self.v.vx_toast.isVisible())
         # se quita solo: 4,5 s desde el último aviso (el autoguardado lo sustituye por «Guardado» al 1,5 s)
-        for _ in range(80):
+        for _ in range(400):
             if not self.v.vx_toast.isVisible():
                 break
             QTest.qWait(100)

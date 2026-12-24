@@ -340,11 +340,14 @@ class ProductTest(Base):
         st.show()
         asked = []
         ic = LazyIcons(st, lambda k: asked.append(k) or QPixmap(80, 60))
-        t = time.perf_counter()
+        t = time.thread_time()                        # lo que gasta esto, no el reloj: con el PC cargado no vale
         ic.fill([(str(i), f"Foto {i}", "", f"f{i}") for i in range(2000)], "0")
-        self.assertLess(time.perf_counter() - t, 1.5)
-        QTest.qWait(300)
+        self.assertLess(time.thread_time() - t, 1.5)
+        end = time.time() + 30
+        while not asked and time.time() < end:
+            QTest.qWait(20)
         self.assertTrue(asked)
+        QTest.qWait(300)
         self.assertLess(len(asked), 40)
 
     def test_shop_needs_a_folder(self):

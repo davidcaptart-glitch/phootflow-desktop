@@ -508,10 +508,10 @@ class TestSolids(Base):
 
     def test_tope_de_tiempo(self):
         self.fill(1)
-        eng = FakeEngine(wait=5)
+        eng = FakeEngine(wait=60)
         t = time.monotonic()
         M.scan(self.cat, self.cfg, engine=eng, seconds=0.2)
-        self.assertLess(time.monotonic() - t, 3)
+        self.assertLess(time.monotonic() - t, 30)
         m = next(a for a in M.models(self.cat) if a["name"] == "pieza0.step")["meta"]["m3d"]
         self.assertTrue(m["solid"]["timeout"])
         self.assertTrue(any("se ha dejado sin medir" in n for n in m["notes"]))
@@ -520,11 +520,16 @@ class TestSolids(Base):
     def test_parar_a_medias(self):
         import threading
         self.fill(2)
-        eng, stop = FakeEngine(wait=5), threading.Event()
-        threading.Timer(0.2, stop.set).start()
+        eng, stop = FakeEngine(wait=60), threading.Event()
+
+        def halt():
+            while not eng.calls:                                         # con el primero ya empezado
+                time.sleep(0.01)
+            stop.set()
+        threading.Thread(target=halt, daemon=True).start()
         t = time.monotonic()
         r = M.scan(self.cat, self.cfg, engine=eng, stop=stop)
-        self.assertLess(time.monotonic() - t, 3)
+        self.assertLess(time.monotonic() - t, 30)
         self.assertEqual((r["measured"], len(eng.calls)), (0, 1))          # ni la malla del que se paró
         self.assertEqual(len(M.to_measure(self.cat)), 2)                 # la próxima vez, otra vez
 

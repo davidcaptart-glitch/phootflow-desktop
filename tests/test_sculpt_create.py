@@ -71,7 +71,7 @@ class Con(Base):
         self.c._hide()
         self.c._float()
 
-    def until(self, f, s=20):
+    def until(self, f, s=60):
         t = time.time()
         while not f():
             APP.processEvents()

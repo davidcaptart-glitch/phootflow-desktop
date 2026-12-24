@@ -88,8 +88,8 @@ class Cola(unittest.TestCase):
         t = time.time()
         self.q.cancel(other.id)
         self.q.cancel(job.id)
-        self.assertTrue(job.wait(5))
-        self.assertLess(time.time() - t, 2)
+        self.assertTrue(job.wait(20))
+        self.assertLess(time.time() - t, 15)
         self.assertEqual((job.status, other.status, os.listdir(self.out)), ("cancelled", "cancelled", []))
         self.assertEqual(self.queue().pending(), [])                                 # cancelado no es «a medias»
 

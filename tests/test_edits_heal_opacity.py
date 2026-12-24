@@ -96,10 +96,6 @@ class View(unittest.TestCase):
                 v.undo()
                 ops = [o for l in v.doc["layers"] if l["kind"] == "retouch" for o in l["ops"]]
                 self.assertEqual(len(ops), 3)
-                t0 = time.time()
-                while time.time() - t0 < 3:   # que la vista termine de componer antes de cerrarla
-                    app.processEvents()
-                    time.sleep(0.05)
             finally:
                 v.shutdown()
 

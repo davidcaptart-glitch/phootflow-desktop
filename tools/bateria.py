@@ -5,6 +5,7 @@
     python tools/bateria.py --fallos              # solo lo que falló la última vez
     python tools/bateria.py --lentos 30           # cuántos enseña en la lista de los más lentos
     python tools/bateria.py --detalle test_flow   # además, cuánto tarda cada prueba
+    python tools/bateria.py --mezcla 7            # en otro orden, para cazar las que dependen de otra
 
 Cada módulo va con `QT_QPA_PLATFORM=windows` si alguna de sus pruebas necesita OpenGL o ventanas de verdad (`platform`) y
 con `offscreen` si no. De los de ventanas van pocos a la vez (`--ventanas`): se quitan el foco unos a otros. Pasado el
@@ -34,8 +35,11 @@ TIMES = "tiempos.json"
 LAST = "ultima.json"
 LIMIT = 600
 KEEP = 8
+SEED = ""                                # orden mezclado (`--mezcla`)
 LOW = False                              # prioridad baja (`--baja`)
 GL = re.compile(r"OpenGL|SceneOffscreen|OffscreenRenderer|QT_QPA_PLATFORM=windows|!= \"offscreen\"")
+BASE = re.compile(r"^(?:from tests\.(test_\w+) import|from tests import (?:\w+, )*(test_\w+))", re.M)
+SKIPS = re.compile(r"skip\w*\(.*OpenGL|SkipTest\(.*OpenGL")
 ONLY_OFF = re.compile(r"solo offscreen")
 OK, FAIL, CRASH, LATE, EMPTY = "bien", "falla", "se cae", "no acaba", "sin pruebas"
 
@@ -61,7 +65,17 @@ def platform(module: str, tests: str = TESTS) -> str:
     """«windows» si el módulo tiene pruebas que se saltarían sin OpenGL o sin ventanas de verdad."""
     with open(os.path.join(tests, module + ".py"), encoding="utf-8") as f:
         src = f.read()
-    return "windows" if sys.platform == "win32" and GL.search(src) and not ONLY_OFF.search(src) else "offscreen"
+    if sys.platform != "win32" or ONLY_OFF.search(src):
+        return "offscreen"
+    if GL.search(src):
+        return "windows"
+    for other in {x for pair in BASE.findall(src) for x in pair if x}:                      # la clase base, y su condición, pueden estar en otro módulo
+        path = os.path.join(tests, other + ".py")
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                if SKIPS.search(f.read()):
+                    return "windows"
+    return "offscreen"
 
 
 def read_result(code: int | None, log: str) -> tuple[str, int, int]:
@@ -137,11 +151,11 @@ class Run:
         self.tmp = tempfile.mkdtemp(prefix="b")                 # corto: con rutas de más de 260 letras Windows no abre
         env = {**os.environ, "QT_QPA_PLATFORM": self.plat, "PYTHONUTF8": "1", "PYTHONFAULTHANDLER": "1",
                "TEMP": self.tmp, "TMP": self.tmp}
-        how = [os.path.abspath(__file__), "--hijo"] if detail else ["-m", "unittest", "-v"]
+        how = [os.path.abspath(__file__), "--hijo"] if detail or SEED else ["-m", "unittest", "-v"]
         flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if LOW else 0
         self.t0 = time.monotonic()
         with open(self.log, "wb") as f:
-            self.p = subprocess.Popen([sys.executable, *how, "tests." + module], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+            self.p = subprocess.Popen([sys.executable, *how, "tests." + module, *([SEED] if SEED else [])], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                       stdout=f, stderr=subprocess.STDOUT, creationflags=flags)
 
     def kill(self) -> None:
@@ -243,7 +257,7 @@ def summary(res: dict, secs: float, slow: int = 20) -> str:
         for m in ms:
             out.append(f"  {m} [{res[m]['platform']}]: {res[m]['state']} · {res[m]['log']}")
             out += ["      " + w for w in res[m]["why"]]
-    gl = [m for m in sorted(res) if res[m].get("no_gl")]
+    gl = [m for m in sorted(res) if res[m].get("no_gl") and res[m]["platform"] == "offscreen"]
     if gl:
         out.append("SE SALTAN PRUEBAS POR NO HABER OPENGL: " + ", ".join(f"{m} ({res[m]['no_gl']})" for m in gl))
     top = sorted(res, key=lambda m: -res[m]["secs"])[:slow]
@@ -262,7 +276,24 @@ def _load(path: str) -> dict:
         return {}
 
 
-def _child(module: str) -> int:
+def shuffle(suite, seed: str):
+    """Las pruebas de cada clase y las clases, en otro orden (el mismo para la misma semilla): lo que solo pasa detrás de otra, cae."""
+    import random
+    import unittest
+    by = {}
+
+    def walk(s):
+        for t in s:
+            walk(t) if isinstance(t, unittest.TestSuite) else by.setdefault(type(t), []).append(t)
+    walk(suite)
+    r, classes = random.Random(seed), list(by)
+    r.shuffle(classes)
+    for c in classes:
+        r.shuffle(by[c])
+    return unittest.TestSuite(unittest.TestSuite(by[c]) for c in classes)
+
+
+def _child(module: str, seed: str = "") -> int:
     """El módulo con lo que tarda cada prueba (y la preparación de cada clase, que se apunta a la primera suya)."""
     import unittest
     sys.path.insert(0, ROOT)
@@ -276,8 +307,10 @@ def _child(module: str) -> int:
             super().stopTest(test)
     t0 = time.perf_counter()
     suite = unittest.defaultTestLoader.loadTestsFromName(module)
+    if seed:
+        suite = shuffle(suite, seed)
     mark[0] = time.perf_counter()
-    ok = unittest.TextTestRunner(resultclass=Result).run(suite).wasSuccessful()
+    ok = unittest.TextTestRunner(resultclass=Result, verbosity=2).run(suite).wasSuccessful()
     print(f"\nTIEMPOS (importar: {mark[0] and time.perf_counter() - t0 - sum(s for s, _ in took):.1f} s)")
     for s, name in sorted(took, reverse=True)[:15]:
         print(f"  {s:6.2f} s  {name.removeprefix(module + '.')}")
@@ -288,7 +321,7 @@ def _child(module: str) -> int:
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--hijo"]:
-        return _child(argv[1])
+        return _child(*argv[1:3])
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors="replace")
@@ -301,10 +334,11 @@ def main(argv=None) -> int:
     ap.add_argument("--fallos", action="store_true", help="solo lo que falló o fue inestable la última vez")
     ap.add_argument("--lentos", type=int, default=20, metavar="N", help="cuántos de los más lentos enseña (20)")
     ap.add_argument("--detalle", action="store_true", help="cuánto tarda cada prueba, en el registro de su módulo")
+    ap.add_argument("--mezcla", default="", metavar="SEMILLA", help="las pruebas de cada módulo en otro orden: descubre las que dependen de otra")
     ap.add_argument("--baja", action="store_true", help="con prioridad baja, para seguir usando el PC")
     a = ap.parse_args(argv)
-    global LOW
-    LOW = a.baja
+    global LOW, SEED
+    LOW, SEED = a.baja, a.mezcla
     mods = modules(a.modulos)
     if a.fallos:
         old = _load(os.path.join(OUT, LAST))

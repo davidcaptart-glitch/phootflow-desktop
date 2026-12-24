@@ -344,7 +344,7 @@ class TestFlowEnginesUI(unittest.TestCase):
         v.undo()
         self.assertIn(nid, st["notes"] if st.get("notes") else v.doc["stories"][st["id"]]["notes"])
 
-    def _wait(self, cond, secs=3.0):
+    def _wait(self, cond, secs=30.0):
         import time
         end = time.time() + secs
         while not cond() and time.time() < end:

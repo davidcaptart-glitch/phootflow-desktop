@@ -82,6 +82,24 @@ class Exit(unittest.TestCase):
         for p in ps:
             self.assertEqual(self.ends(p), [])
 
+    def test_leaving_studio_as_soon_as_a_photo_opens(self):
+        """Lo mismo en Studio: se cierra y se destruye la vista con las miniaturas, la foto y el revelado en marcha."""
+        code = EDITS.replace("import edits, edits_engine as EE", "import studio").replace("edits.EditsView", "studio.StudioView") + textwrap.dedent("""
+            from PySide6.QtCore import QEvent
+            v.open_folder(d + "/fotos")
+            until(lambda: v.cur is not None)
+            v._set("exposure", 0.5, True)
+            v.close()
+            left = alive()
+            v.deleteLater()
+            qa.sendPostedEvents(None, QEvent.DeferredDelete)
+            import studio_engine as SE
+            print(json.dumps([left, SE.load(d + "/fotos", d + "/fotos/a.jpg").get("exposure")]))
+        """)
+        ps = [start(code, os.path.join(self.d, "s" + str(i))) for i in range(4)]
+        for p in ps:
+            self.assertEqual(self.ends(p), [[], 0.5])
+
     def test_shutdown_waits_for_work_and_the_last_edit_is_saved(self):
         for how in ("close", "shutdown"):
             r = self.ends(start(EDITS + textwrap.dedent(f"""

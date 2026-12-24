@@ -300,10 +300,10 @@ class SignalsTest(_Folder):
 
     def test_fast_with_2000_files(self):
         d = self.folder("Sesion grande", n=2000, ext=".arw")
-        t0 = time.perf_counter()
+        t0 = time.thread_time()                       # lo que gasta esto, no el reloj: con el PC cargado no vale
         sig = S.collect(d, deep=False)
         RC.recommend(sig, _disc())
-        self.assertLess(time.perf_counter() - t0, 0.3 + 0.7 * bool(os.environ.get("CI")))
+        self.assertLess(time.thread_time() - t0, 0.3 + 0.7 * bool(os.environ.get("CI")))
         self.assertEqual(sig.n_photos, 2000)
 
     def test_with_ai(self):

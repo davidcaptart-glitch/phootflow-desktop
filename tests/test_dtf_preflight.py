@@ -183,7 +183,7 @@ class TestPreflightView(T.ViewCase):
         gate, real = threading.Event(), DF.run
 
         def slow(*a, **k):
-            gate.wait(5)
+            gate.wait(60)
             return real(*a, **k)
         DF.run = slow
         try:
@@ -191,7 +191,7 @@ class TestPreflightView(T.ViewCase):
             self.assertTrue(p.busy and p.bar.isVisibleTo(p) and not p.b_run.isEnabled())
             v.new_job()                                                          # cambia el trabajo a mitad
             gate.set()
-            end = time.time() + 5
+            end = time.time() + 60
             while threading.active_count() > 1 and time.time() < end:
                 T.app.processEvents()
                 time.sleep(0.01)

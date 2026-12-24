@@ -102,10 +102,10 @@ class SeenTest(unittest.TestCase):
         for i in range(500):
             rv.comment(r["id"], "Ana", f"Comentario {i}", key=key)
         rv.close()
-        t0 = time.perf_counter()
+        t0 = time.thread_time()                       # lo que gasta esto, no el reloj: con el PC cargado no vale
         s = SN.summary(self.cfg)
         self.assertEqual(s["parts"]["comment"], 501)
-        self.assertLess(time.perf_counter() - t0, 0.5)
+        self.assertLess(time.thread_time() - t0, 0.5)
 
 
 if __name__ == "__main__":

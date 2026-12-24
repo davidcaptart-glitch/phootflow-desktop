@@ -119,9 +119,9 @@ class Resolver(unittest.TestCase):
         self.assertGreaterEqual(n, 200)
         t = []
         for _ in range(3):
-            t0 = time.perf_counter()
+            t0 = time.thread_time()               # lo que gasta esto, no el reloj: con el PC cargado no vale
             out, rep = SO.solve(sk, vals)
-            t.append(time.perf_counter() - t0)
+            t.append(time.thread_time() - t0)
         self.assertTrue(rep.ok, rep.message)
         self.assertEqual(rep.dof, 0)
         self.assertLess(min(t), 0.25)                            # el umbral (50 ms) se mide aparte: aquí, sin sobresaltos

@@ -75,6 +75,10 @@ def _tidy_exit() -> None:
         if qa is None:
             return
         qa.clipboard().clear()
+        for w in qa.allWidgets():
+            stop = getattr(w, "stop_threads", None)     # Studio y Edits: sus hilos avisan a la ventana, y destruirla a la vez tumba el proceso
+            if stop is not None:
+                stop()
         for w in qa.topLevelWidgets():
             w.deleteLater()            # sin close(): un closeEvent podría abrir un diálogo y dejar la salida esperando
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

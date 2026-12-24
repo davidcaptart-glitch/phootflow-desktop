@@ -138,14 +138,17 @@ class ModelsPageTest(unittest.TestCase):
         self.assertNotIn("elige cuál entra", self.win.panel.model3d.notes.text())
 
     def test_hilo_cierra_el_motor_al_parar(self):
-        eng = T.FakeEngine(wait=5)
+        eng = T.FakeEngine(wait=60)
         M.add_folder(self.cfg, self.dir)
         th = LU.MU.ScanThread(self.cat, self.cfg, None, lambda: eng)
         th.start()
         import time
-        time.sleep(0.4)
+        end = time.time() + 30
+        while not eng.calls and time.time() < end:              # hasta que esté midiendo de verdad
+            time.sleep(0.01)
+        self.assertTrue(eng.calls)
         th.stop()
-        self.assertTrue(th.wait(3000))
+        self.assertTrue(th.wait(30000))
         self.assertTrue(eng.closed)
 
     def test_figura_de_sculpt(self):

@@ -216,9 +216,9 @@ class Pelicula(unittest.TestCase):
         import time
         img = np.full((3000, 4500, 3), 0.2, np.float32)
         img[1000:1100, 1000:1100] = 1
-        t = time.perf_counter()
+        t = time.thread_time()                     # lo que gasta esto, no el reloj: con el PC cargado no vale
         NF.halation(img, 50)
-        self.assertLess(time.perf_counter() - t, 8.0)
+        self.assertLess(time.thread_time() - t, 8.0)
 
 
 class EnStudio(unittest.TestCase):

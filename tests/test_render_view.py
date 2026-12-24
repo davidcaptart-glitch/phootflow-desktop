@@ -70,7 +70,7 @@ class Base(unittest.TestCase):
     def node(self, name):
         return next(n["id"] for n in self.v.doc["nodes"] if n["name"] == name)
 
-    def wait(self, ok, secs=20):
+    def wait(self, ok, secs=60):
         end = time.time() + secs
         while not ok() and time.time() < end:
             app.processEvents()
@@ -464,8 +464,14 @@ class DeVerdad(Base):
 
         def seen(ids):
             w.select(ids)
-            self.wait(lambda: not w._timer.isActive(), 60)          # hasta que la vista se queda quieta
-            im = w.grabFramebuffer()
+            last = [None]
+
+            def still():                                            # hasta que la vista se queda quieta: dos veces lo mismo
+                QTest.qWait(150)
+                was, last[0] = last[0], w.grabFramebuffer()
+                return not w._timer.isActive() and was is not None and was == last[0]
+            self.wait(still)
+            im = last[0]
             c = im.pixelColor(im.width() // 20, im.height() - im.height() // 20)
             return c.red(), c.green(), c.blue()
         a, b = seen([]), seen([nid])
@@ -612,6 +618,7 @@ class DeVerdad(Base):
         self.assertFalse(v.job().is_final)
         v.cancel_render()
         self.wait(lambda: v.job().is_final)
+        self.wait(lambda: [d["status"] for d in v._queue._read()] == ["cancelled"])         # y apuntado en el disco
         self.assertEqual(v.renders(), [])
 
     def test_muestras_de_la_biblioteca(self):

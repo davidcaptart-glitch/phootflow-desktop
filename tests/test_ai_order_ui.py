@@ -30,7 +30,7 @@ APP = QApplication.instance() or QApplication([])
 TEXT = "Hazme el cartel de la fiesta"
 
 
-def pump(fn=lambda: False, t=3.0):
+def pump(fn=lambda: False, t=30.0):
     end = time.time() + t
     while time.time() < end:
         APP.processEvents()

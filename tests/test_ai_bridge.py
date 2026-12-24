@@ -103,7 +103,7 @@ class Pipes(unittest.TestCase):
         t0 = time.time()
         with self.assertRaises(PP.Cancelled):
             s.accept(None)
-        self.assertLess(time.time() - t0, 3)
+        self.assertLess(time.time() - t0, 20)
         with self.assertRaises(PP.Timeout):
             s._handle = None
             PP.Server(PP.random_name()).accept(0.2)

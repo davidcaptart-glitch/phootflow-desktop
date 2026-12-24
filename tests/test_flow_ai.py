@@ -424,10 +424,12 @@ class WindowTest(unittest.TestCase):
         import flow
         import flow_store as FS
         cls.cfg = tempfile.mkdtemp()
-        cls.v = flow.FlowView(cls.cfg)
-        doc = FTP.create("revista_boda")
+        cls.v, cls.FS = flow.FlowView(cls.cfg), FS
+
+    def setUp(self):
+        doc = FTP.create("revista_boda")                               # cada prueba, el suyo: otras abren otro
         FM.normalize(doc)
-        cls.v.load_doc(doc, FS.doc_path(cls.cfg, doc["id"]))
+        self.v.load_doc(doc, self.FS.doc_path(self.cfg, doc["id"]))
 
     @classmethod
     def tearDownClass(cls):

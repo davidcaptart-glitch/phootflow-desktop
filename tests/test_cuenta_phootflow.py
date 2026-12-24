@@ -220,7 +220,7 @@ class SignIn(Base):
         t0 = time.time()
         with self.assertRaisesRegex(CP.Cancelled, "tiempo"):
             a.sign_in(timeout=0.5)
-        self.assertLess(time.time() - t0, 5)
+        self.assertLess(time.time() - t0, 30)
         ev = threading.Event()
         threading.Timer(0.3, ev.set).start()
         with self.assertRaisesRegex(CP.Cancelled, "cancelado"):

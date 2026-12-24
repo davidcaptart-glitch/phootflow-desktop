@@ -129,7 +129,7 @@ class ReviewSave(unittest.TestCase):
             self.assertEqual(sv.call_count, 1)
         self.assertAlmostEqual(self._reloaded(m, wd)[1].lut_strength, 0.4)
         m.p_lut.setValue(55)
-        deadline = time.time() + 3
+        deadline = time.time() + 30
         while m._rev_timer.isActive() and time.time() < deadline:
             _pump()
             time.sleep(0.02)

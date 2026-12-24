@@ -1236,6 +1236,7 @@ class Gratuita014(unittest.TestCase):
             ver(u4, h4)
 
     def test_idempotente_y_down(self):
+        self.sql("delete from public.pruebas")          # las de otras pruebas: sin la 014, dos de una persona cuentan como vivas
         self.pg.apply("014_gratuita_cuenta.sql")
         self.pg.apply("014_gratuita_cuenta_down.sql")
         self.assertEqual(self.sql("select to_regclass('public.equipos_gratuitos') is null"), "t")

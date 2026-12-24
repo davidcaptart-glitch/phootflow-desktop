@@ -36,6 +36,7 @@ import theme as T
 from history import live as HL
 
 DRAFT_PX, FULL_PX = 860, 1600
+STOP_S = 3.0  # al cerrar, lo que se espera como mucho a los hilos (entre todos)
 SURVEY_PX = 1200  # lado largo de cada foto de la encuesta
 CURVE_NAMES = {"curve_pts": "Curva de puntos", "curve_r": "Curva roja", "curve_g": "Curva verde",
                "curve_b": "Curva azul"}
@@ -650,7 +651,8 @@ class StudioView(QWidget):
         self._req = 0
         self._jobs: queue.Queue = queue.Queue()
         self._before_cache: dict = {}
-        threading.Thread(target=self._render_loop, daemon=True).start()
+        self._halt, self._threads = threading.Event(), []
+        self._spawn(self._render_loop)
         self.mask_i: int | None = None      # máscara seleccionada
         self.comp_i = 0                     # zona elegida de esa máscara (0 = su zona principal)
         self._pending_comp = 0
@@ -2039,7 +2041,7 @@ class StudioView(QWidget):
         self.title.setText(os.path.basename(folder))
         self.cur = None
         self.canvas.set(msg="Elige una foto")
-        threading.Thread(target=self._thumb_loop, args=(list(self.items),), daemon=True).start()
+        self._spawn(self._thumb_loop, list(self.items))
         if self.items:
             self.film.setCurrentRow(0)
 
@@ -2125,7 +2127,7 @@ class StudioView(QWidget):
         self._fill_film()
         self.apply_filter()
         self.film.setCurrentRow(idx)
-        threading.Thread(target=self._thumb_loop, args=([it],), daemon=True).start()
+        self._spawn(self._thumb_loop, [it])
 
     # ---------------------------------------------------------- instantáneas (S6)
     def _refresh_snapshots(self):
@@ -2226,7 +2228,7 @@ class StudioView(QWidget):
 
     def _thumb_loop(self, items):
         for i, it in enumerate(items):
-            if it not in self.items:
+            if self._halt.is_set() or it not in self.items:
                 return
             it.thumb = quick_thumb(it.path)
             if i % 8 == 0 or i == len(items) - 1:
@@ -2277,7 +2279,7 @@ class StudioView(QWidget):
             self.request(draft=False)
         else:
             self.canvas.set(msg="Cargando…")
-            threading.Thread(target=self._load_proxy, args=(it.path, wide), daemon=True).start()
+            self._spawn(self._load_proxy, it.path, wide)
 
     def _show_exif(self, it: Item):
         ph = E.Photo(path=it.path)
@@ -2395,6 +2397,8 @@ class StudioView(QWidget):
             job = self._jobs.get()
             while not self._jobs.empty():  # solo cuenta la última petición
                 job = self._jobs.get()
+            if job is None or self._halt.is_set():
+                return
             n, path, s, draft, show = job[:5]
             want_before = len(job) > 5 and job[5]
             cropped = show is None and not (len(job) > 6 and job[6])
@@ -2537,7 +2541,7 @@ class StudioView(QWidget):
         it.settings["ws"] = e
         self._save_cur()
         if SE.is_wide(it.settings) and it.path in self._proxy and self._proxy[it.path][2] is None:
-            threading.Thread(target=self._load_proxy, args=(it.path, True), daemon=True).start()
+            self._spawn(self._load_proxy, it.path, True)
         else:
             self.request(draft=False)
 
@@ -3552,12 +3556,12 @@ class StudioView(QWidget):
             it = self.items[i]
             s = copy.deepcopy(it.settings or self._initial_settings(it))
             jobs.append((i, it.path, s))
-        threading.Thread(target=self._survey_render, args=(gen, jobs), daemon=True).start()
+        self._spawn(self._survey_render, gen, jobs)
         return True
 
     def _survey_render(self, gen, jobs):
         for i, path, s in jobs:
-            if gen != self._survey_gen:
+            if self._halt.is_set() or gen != self._survey_gen:
                 return
             try:
                 if path in self._proxy:
@@ -3843,6 +3847,8 @@ class StudioView(QWidget):
         def job():
             fails = []
             for i, it in enumerate(targets):
+                if self._halt.is_set():
+                    return
                 self.export_progress.emit(i, len(targets), f"Exportando {it.name}…")
                 try:
                     dst = os.path.join(out, it.name + (".x2" if upscale > 1 else "") + ext)
@@ -3858,7 +3864,7 @@ class StudioView(QWidget):
             self.export_progress.emit(len(targets), len(targets), EXV.export_summary(len(targets), fails, "Studio"))
 
         self.pb.show()
-        threading.Thread(target=job, daemon=True).start()
+        self._spawn(job)
 
     def _illustration_rgb(self):
         """El revelado actual (con recorte, sin IA lenta) en RGB uint8, o None si no se pudo (ya avisado)."""
@@ -4020,5 +4026,29 @@ class StudioView(QWidget):
         cb, self._events_cb = self._events_cb[0 if use else 1], None
         cb()
 
+    def _spawn(self, fn, *args) -> None:
+        """Un hilo que se espera al cerrar."""
+        t = threading.Thread(target=fn, args=args, daemon=True)
+        self._threads = [x for x in self._threads if x.is_alive()] + [t]
+        t.start()
+
+    def stop_threads(self, limit: float = STOP_S) -> bool:
+        """Avisa a los hilos y los espera, `limit` segundos entre todos (como en Edits): salir o destruir la vista con uno
+        a mitad de código nativo o avisando a la ventana tumba el proceso. False si alguno no ha acabado."""
+        self._halt.set()
+        self._jobs.put(None)
+        end = time.monotonic() + limit
+        for t in self._threads:
+            t.join(max(0.0, end - time.monotonic()))
+        self._threads = [t for t in self._threads if t.is_alive()]
+        return not self._threads
+
     def shutdown(self):
-        self._save_cur()
+        self._save_cur()                                        # lo primero: lo editado, a salvo
+        self.stop_threads()
+
+    def closeEvent(self, e):
+        if self._save_timer.isActive():
+            self._save_cur()
+        self.stop_threads()
+        super().closeEvent(e)

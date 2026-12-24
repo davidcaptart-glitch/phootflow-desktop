@@ -96,6 +96,18 @@ class Pure(unittest.TestCase):
             B.run_all(["a"], 1, 1, 10, d, plat="offscreen", start=Stops, say=lambda s: None)
         self.assertIn(("a", "cortado"), Fake.order)
 
+    def test_other_order(self):
+        class A(unittest.TestCase):
+            for i in range(6):
+                locals()[f"test_{i}"] = lambda self: None
+        s = unittest.defaultTestLoader.loadTestsFromTestCase(A)
+
+        def names(seed):
+            return [t.id()[-1] for c in B.shuffle(s, seed) for t in c]
+        self.assertEqual(sorted(names("7")), list("012345"))
+        self.assertEqual(names("7"), names("7"))
+        self.assertNotEqual(names("7"), list("012345"))
+
     def test_each_run_has_its_folder(self):
         with tempfile.TemporaryDirectory() as d:
             for i in range(B.KEEP + 3):
