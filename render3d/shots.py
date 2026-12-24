@@ -126,7 +126,14 @@ def _seen(s: dict) -> list:
 
 def untouched(sc: dict, s: dict) -> bool:
     """¿Sigue como la puso el programa, encuadrando toda la escena `sc`? Entonces nadie la ha elegido y se puede volver a encuadrar."""
-    return _seen(s) == _seen(new(sc, "", s["size"], s["focal"], hidden=s.get("hidden") or ()))
+    was = s.get("fit")
+    if not (isinstance(was, dict) and was.get("view") == _seen(s)):
+        return _seen(s) == _seen(new(sc, "", s["size"], s["focal"], hidden=s.get("hidden") or ()))
+    t = new(sc, "", was["size"], s["focal"], hidden=s.get("hidden") or ())       # solo se ha cambiado la proporción
+    if abs(camera(t).half - float(was["half"])) > 1e-4 * camera(t).half:
+        return False
+    set_size(t, *s["size"])
+    return _seen(t) == _seen(s)
 
 
 def set_size(s: dict, w: int, h: int) -> None:

@@ -170,7 +170,11 @@ class Escena(Base):
         self.assertEqual(json.loads(json.dumps(v.viewer.shot["view"])), two)
         v.undo()
         self.assertEqual(json.loads(json.dumps(v.doc["shots"][0]["view"])), one)
-        v.edit_shot(focal=50)
+        v.edit_shot(size=[800, 600])                  # cambiar la proporción no es mover la cámara
+        one = json.loads(json.dumps(v.doc["shots"][0]["view"]))
+        v.open_path(self.path)
+        self.assertNotEqual(json.loads(json.dumps(v.doc["shots"][0]["view"])), one)
+        v.undo()
         v.doc["shots"][0]["view"]["dist"] *= 0.7
         mine = json.loads(json.dumps(v.doc["shots"][0]["view"]))
         v.open_path(self.path)
@@ -597,10 +601,15 @@ class DeVerdad(Base):
         v.render()
         self.wait(lambda: v.job().progress > 0.02)
         v.pause_render()
-        QTest.qWait(200)
-        p = v.job().progress
-        QTest.qWait(300)
-        self.assertEqual(v.job().progress, p)
+        seen = [-1.0]
+
+        def still():                                # el trozo que estaba a medias se acaba: con el PC cargado tarda más
+            p = v.job().progress
+            QTest.qWait(300)
+            seen.append(p)
+            return v.job().progress == p == seen[-2]
+        self.wait(still, 60)
+        self.assertFalse(v.job().is_final)
         v.cancel_render()
         self.wait(lambda: v.job().is_final)
         self.assertEqual(v.renders(), [])
