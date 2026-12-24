@@ -64,6 +64,9 @@ class FlowTest(ShellCase):
         f.name_edit.setText("Álbum de Ana")
         f._rename()
         self.assertEqual(self.sh.tabs.tabs["flow"].name.text(), "Álbum de Ana")
+        self.sh.switch("events", quiet=True)
+        self.sh.switch("flow", quiet=True)      # al volver, el Shell pone el nombre, no el código del archivo
+        self.assertEqual(self.sh.tabs.tabs["flow"].name.text(), "Álbum de Ana")
 
 
 if __name__ == "__main__":

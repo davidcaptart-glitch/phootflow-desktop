@@ -888,6 +888,9 @@ def _doc_title(shell, env: str) -> str:
         if env == "graphics":
             return (view.d or {}).get("name", "") or ""
         if env in ("vector", "flow", "fashion"):
+            doc = getattr(view, "doc", None)    # el nombre del documento: el del archivo de FLOW es un código
+            if isinstance(doc, dict) and str(doc.get("name") or "").strip():
+                return str(doc["name"]).strip()
             p = getattr(view, "path", "") or ""
             return os.path.splitext(os.path.basename(p))[0] if p else ""
         if env == "render":
