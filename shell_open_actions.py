@@ -33,9 +33,18 @@ def handlers(get_shell) -> dict:
                 sh.switch(dest)
         return go
 
+    def back(sh):
+        """Como el botón de la banda: un retoque para EVENTS (Studio o Edits desde la revisión) se aprueba y se
+        guarda para la exportación antes de volver; si no, solo se vuelve."""
+        made = getattr(sh, "made", None)
+        view = made(sh.env) if callable(made) else getattr(sh, sh.env, None)
+        if view is not None and getattr(view, "_events_cb", None) and hasattr(view, "_finish_events"):
+            return view._finish_events(True)
+        return SO.go_back(sh)
+
     h = {f"shell.open_in.{k}": on(open_in(k)) for k, _n in SL.ENVS}
     h.update({f"shell.send.{k}": on(open_in(k, True)) for k, _n in SL.SEND})
-    h["shell.back"] = on(lambda sh: SO.go_back(sh))
+    h["shell.back"] = on(back)
     h["shell.share"] = on(lambda sh: __import__("module_share_ui").share_current(sh))     # C6, D-256
     return h
 

@@ -76,6 +76,32 @@ class CommonTest(unittest.TestCase):
             self.assertIs(bar.parentWidget(), h._dock.parentWidget())
         self.sh.hide()
 
+    def test_ctrl_k_back_keeps_the_events_retouch(self):
+        """Ctrl+K «Volver a donde estabas» desde un retoque de Studio pedido por la revisión de EVENTS hace lo mismo
+        que «Aprobar y volver a Events»: ese retoque se usa al exportar (antes volvía sin marcarlo)."""
+        import actions.bind as AB
+        import numpy as np
+        from PIL import Image
+        import review
+        d = tempfile.mkdtemp()
+        for i in range(2):
+            Image.fromarray(np.full((60, 90, 3), 40 + 60 * i, np.uint8)).save(os.path.join(d, f"F{i}.jpg"))
+        sh = self.sh
+        sh.events.src.setText(d)
+        self.assertTrue(sh.switch("studio", quiet=True))
+        sh.studio.open_folder(d)
+        for _ in range(40):
+            self.qa.processEvents()
+            time.sleep(0.01)
+        path = os.path.join(d, "F1.jpg")
+        used = []
+        sh.studio.edit_for_events(path, {}, lambda: used.append(True), lambda: used.append(False))
+        self.assertTrue(AB.run("shell.back"))
+        self.assertEqual(used, [True])
+        self.assertIn(os.path.normcase(path), review.pending_studio_paths(d))
+        sh.events.src.setText("")
+        sh.switch("events", quiet=True)
+
 
 if __name__ == "__main__":
     unittest.main()
