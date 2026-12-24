@@ -360,8 +360,7 @@ Opciones:
 - Tres estados en ⚙: **Preguntar cada vez** (por defecto) · **Enviar automáticamente** · **No enviar nunca**.
   «Nunca» tampoco pregunta (pero sigue apuntando en local, y el usuario puede enviar a mano desde ⚙).
 - La base jurídica del envío es el **consentimiento** (art. 6.1.a) y se puede retirar en cualquier momento; los datos
-  van seudonimizados y minimizados (art. 5.1.c, art. 25). Es el mismo criterio que la biometría de Personas
-  (apagada por defecto, se pide al encender).
+  van seudonimizados y minimizados (art. 5.1.c, art. 25).
 - Sin revisión legal (ER-06, decisión de David). El texto de §7.2–7.3 dice quién trata los datos (PhootFlow, de
   David), para qué (corregir errores), con qué base (consentimiento, art. 6.1.a RGPD), cuánto tiempo (§8.4), que se
   retira en ⚙ › Privacidad en un clic sin perder nada, y cómo ejercer acceso y supresión (id de informes, §7.4).

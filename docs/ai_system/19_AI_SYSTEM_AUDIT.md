@@ -70,7 +70,7 @@ cuenta (`fx_engine.py:106`, `edits_engine.py:544`, `flow_moments.py:68`, `sports
 | CLIP ViT-B/32 visión (cuantizado, 89 MB) | escena de Events, momentos de Flow, disciplinas de SPORTS, estancias de REAL ESTATE | `scene_ai.ensure_model` L45-73 | sí (después solo tamaño) | MIT |
 | YuNet 2023mar (232 KB) | caras | incluido en `assets/` | no | MIT |
 | Haar | caras/ojos de respaldo | OpenCV | — | OpenCV |
-| SFace (39 MB) | Personas (biometría, **apagada** por defecto) | `people.ensure_model` L61-87 | sí | Apache-2.0 |
+| SFace (39 MB) | Personas y SPORTS (encendido de fábrica, D-348; se baja la primera vez que hace falta) | `people.ensure_model` L61-87 | sí | Apache-2.0 |
 | YOLOX-tiny (20 MB) | personas y pelota (recorte) | `smartcrop.ensure_model` L41-67 | sí | Apache-2.0 |
 | Real-ESRGAN x4v3 (≈5 MB) | ampliar, «Mejorar con IA» | `fx_engine.ensure_upscaler` L122+ | sí (zip) | BSD-3 |
 | GFPGAN 1.4 (≈340 MB) | restaurar caras | `fx_engine.ensure_face_model` L286-317 | sí | código Apache-2.0, **entrenado con FFHQ CC BY-NC-SA** (D-109: fuera de lo automático) |

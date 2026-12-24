@@ -145,7 +145,7 @@ Paquete `live/` (sin Qt). No está registrado como espacio ni en licencias.
 
 **Agrupar caras, solo para el fotógrafo (D-218, `live/faces.py`)**
 
-- Dos permisos: «Reconocer caras» del equipo y el interruptor **de este evento**, apagado. Con el del evento apagado no se calcula
+- Dos interruptores: «Reconocer caras» del equipo (encendido de fábrica, D-348) y el **de este evento**, apagado. Con el del evento apagado no se calcula
   ninguna, aunque «Personas» esté encendida en Events.
 - Va lo último: solo cuando no queda nada por revelar, y desde la vista previa, sin volver a abrir el RAW.
 - Cada foto suma sus caras a los grupos sin rehacerlos; se conserva lo corregido a mano, también si el RAW llega después del JPG.

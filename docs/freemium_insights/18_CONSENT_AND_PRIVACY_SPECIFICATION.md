@@ -9,7 +9,7 @@ de errores (D-90) y para los textos legales de la venta (D-84); se propone hacer
 
 | Pieza | Estado | Dónde |
 |---|---|---|
-| Ajustes › Privacidad | EXISTING | `app_settings_ui._build_privacy`: «Reconocer caras (Personas)», apagado y con confirmación, y «Borrar datos de caras…» |
+| Ajustes › Privacidad | EXISTING | `app_settings_ui._build_privacy`: «Reconocer caras (Personas y SPORTS)», encendido de fábrica y sin pregunta (D-348), y «Borrar datos de caras…» |
 | Casilla «Enviar informes de errores — Próximamente» | PARTIAL (desactivada) | `app_settings_ui.py` ≈1000 |
 | Consentimiento de errores (registrar en local siempre; enviar se pregunta en el primer fallo) | PROPOSED, aprobado | D-85, `registro_errores.md` §7 |
 | Aceptación de condiciones con versión | PROPOSED | `perfiles.condiciones` (IDENTITY) |

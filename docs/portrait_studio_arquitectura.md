@@ -371,8 +371,8 @@ Cambios respecto a lo propuesto en §7–8, por lo que ya existía al empezar (o
   EVENTS/STUDIO/EDITS), Privacidad y Tipos de retrato. Selección, Retoque, Luz/color/fondo, Asistente y Entrega
   se ven bloqueados con su fase. Tiene deshacer y guardado automático.
 - **Pruebas**: `tests/test_portrait.py` (16) y un bloque en `selftest()` (`ws:portrait`).
-- Nota: la biometría ya está apagada por defecto en todo PhootFlow (`E.FACES["enabled"]`). La decisión §9.6
-  (mantener Known en proyectos sensibles) se apoya en eso.
+- Nota: desde D-348 «Reconocer caras» viene encendido (`E.FACES["enabled"]`), así que Events también recuerda a quien se
+  nombra en una sesión de un proyecto sensible. Para esos: «Olvidar sus caras…» en Privacidad.
 
 ---
 

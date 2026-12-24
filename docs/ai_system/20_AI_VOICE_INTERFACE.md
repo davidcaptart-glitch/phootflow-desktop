@@ -479,7 +479,7 @@ sin cascos con «interrumpir hablando» → aviso de eco.
 ### 11.1 Quién puede aprobar qué (pregunta 5)
 
 La voz no prueba **quién** habla: un invitado, una tele, un vídeo que suena o la propia IA por los altavoces pueden
-decir «sí». Reconocer la voz del dueño no es fiable (y sería biometría, que está apagada por defecto en todo PhootFlow).
+decir «sí». Reconocer la voz del dueño no es fiable (y sería un dato biométrico más que guardar).
 Por eso:
 
 | Qué | ¿De viva voz? |

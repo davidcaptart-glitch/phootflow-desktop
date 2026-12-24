@@ -35,7 +35,7 @@ Antes de entrar al contexto, cada dato pasa por:
 2. **COLLABORATION**: lo compartido conmigo solo si `collab.policy.decide(ctx, "view")` lo permite.
 3. **Privacidad de LIBRARY**: `Catalog.privacy` (persona representada confirmada + consentimiento) → lo sensible se
    quita (nombres de personas, menores: SPORTS, CELEBRATION, PORTRAIT marcan menores y consentimientos).
-4. **Biometría**: si «Reconocer caras» está apagado (por defecto), ningún dato de caras ni de Personas.
+4. **Caras**: ningún dato de caras ni de Personas, esté «Reconocer caras» encendido (de fábrica, D-348) o apagado.
 5. **Qué sale del equipo** (D-165): con un proveedor externo, el **resumen** de cada ámbito; un archivo que la tarea
    necesita sale con aviso visible (D-165 B), reducido y sin metadatos, y nunca lo que filtra el punto 2.
 6. **Tamaño**: tope de contexto por tarea; se prioriza Session > Asset > Project > Workspace > User.

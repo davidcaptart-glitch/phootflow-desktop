@@ -363,7 +363,10 @@ fotógrafo por su lado». Sustituye a lo que D-312, D-315, D-324 y D-345 decían
   funciona.
 - **Events guardaba los vectores sin cifrar** en `analisis.json` y `conocidas.json`: ahora van con DPAPI (`people.seal`), y lo de
   antes se cifra al abrirlo. En otro equipo no se pueden leer y las caras se vuelven a buscar.
-- Recorrido entero, mirando el disco: `tests/test_sports_faces_recorrido.py`. Cuánto tarda: `tools/medir_caras.py`.
+- Recorrido entero, mirando el disco: `tests/test_sports_faces_recorrido.py`. Cuánto tarda: `tools/medir_caras.py`. Con el PC cargado, 400 fotos
+  de 3000 px analizadas de las dos maneras (1345 caras dibujadas): 808 s apagado y 855 s encendido, un 6 % más (entre tandas
+  de 50 varía más que eso). Con 2000 fotos y 7000 vectores inventados: agrupar 0,4–1 s, guardar 3–4 s la primera vez (luego
+  menos de 0,5 s) y abrir 2 s. No se han analizado 2000 fotos seguidas, y el acierto con caras reales sigue sin medir.
 
 - **Referencias** (`sports/faces.py`): de 1 a 5 fotos por persona con YuNet y SFace de Events (ni modelos ni
   dependencias nuevas). Se rechaza, diciendo por qué: sin cara, varias caras sin elegir cuál (devuelve las cajas),
