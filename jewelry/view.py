@@ -42,11 +42,12 @@ from . import versions as V
 from .cost_page import CostPage
 from .deliver_page import DeliverPage
 from .photos_page import PhotosPage
+from .sizes_page import SizesPage
 from .stones_page import StonesPage
 from .worker import Worker
 
 TITLE = "Joyería"
-KEEP = 12                                        # anillos ya calculados que se recuerdan
+KEEP = 24                                        # anillos ya calculados que se recuerdan
 
 
 class JewelryView(QWidget):
@@ -95,6 +96,8 @@ class JewelryView(QWidget):
         fr.add_page("photos", "Fotos", "image", self.photos)
         fr.add_page("deliver", "Entregar", "export", self.deliver)
         self.of = {"design": self.design, "stones": self.stones, "check": self.check, "cost": self.cost, "photos": self.photos, "deliver": self.deliver}
+        self.sizes = self.of["sizes"] = SizesPage(self)
+        fr.add_hidden("sizes", self.sizes)
         self.props = fr.props("", 306)
         self.props.page_card("design", self.design.side)
         self.props.page_card("check", self.check.side)
@@ -102,7 +105,8 @@ class JewelryView(QWidget):
         self.props.page_card("cost", self.cost.side)
         self.props.page_card("photos", self.photos.side)
         self.props.page_card("deliver", self.deliver.side)
-        for k in ("stones", "cost", "photos", "deliver"):
+        self.props.page_card("sizes", self.sizes.side)
+        for k in ("stones", "cost", "photos", "deliver", "sizes"):
             fr.sides_for(k, False, True)
         for p in self.of.values():
             fr._tint(p.side)
@@ -194,6 +198,7 @@ class JewelryView(QWidget):
             b.clicked.connect(lambda _=False, d=d: self.step_size(d))
         self.m_size = QMenu(self.b_size)
         self.m_size.addAction("Escribir la talla…", self.write_size)
+        self.m_size.addAction("Varias tallas a la vez…", self.show_sizes)
         self.m_size.addSeparator()
         for k, t in SZ.SYSTEMS.items():
             self.m_size.addAction(t, lambda k=k: self.set_system(k))
@@ -493,9 +498,25 @@ class JewelryView(QWidget):
     def set_size(self, mm: float, key: str | None = None) -> None:
         """Otra talla: solo cambia el aro, y cada gema guarda su distancia a la de al lado."""
         try:
-            self.replace(R.resized(self.ring, mm), "Cambiar la talla", key)
+            r = R.resized(self.ring, mm)
         except ValueError as e:
             self.toast(str(e))
+            return
+        was = {i.code for i in C.ring(self.ring) if i.level == C.STOP}
+        self.replace(r, "Cambiar la talla", key)
+        new = [i.text for i in C.ring(r) if i.level == C.STOP and i.code not in was]
+        if new:
+            self.toast(f"En la talla {SZ.label(mm, self.system)}: {new[0][0].lower() + new[0][1:]}. Míralo en Diseño › Gemas.")
+
+    def show_sizes(self, mm: float = 0.0) -> None:
+        """Varias tallas a la vez; con `mm`, qué cambia al pasar a esa."""
+        if self.page() != "sizes":
+            self.sizes.back = self.page()
+        if mm and round(mm, 3) not in self.sizes.sizes():
+            self.sizes.put(mm)
+        self.sizes.target = round(mm, 3)
+        self.frame.go("sizes")
+        self.refresh()
 
     def set_system(self, k: str) -> None:
         self.system = k
@@ -608,13 +629,22 @@ class JewelryView(QWidget):
         return Q.spots(self.ring)
 
     # ------------------------------------------------------------------ el sólido
-    def _key(self) -> str:
-        r, bare = self.ring, lambda s: s and {k: v for k, v in s.items() if k != "gem"}  # noqa: E731 — cuál es la piedra no cambia el metal
+    def _key(self, ring: dict | None = None) -> str:
+        r, bare = ring or self.ring, lambda s: s and {k: v for k, v in s.items() if k != "gem"}  # noqa: E731 — cuál es la piedra no cambia el metal
         try:
             cast = V.cast(r, self.shop)
         except ValueError:
             cast = None
         return json.dumps([r["size"], r["band"], r["setting"], bare(r["stone"]), [{**g, "stone": bare(g["stone"])} for g in r["groups"]], cast], sort_keys=True)
+
+    def solved(self, ring: dict) -> dict:
+        """Lo que ya ha hecho el motor de ese anillo; vacío si nada."""
+        return self.done.get(self._key(ring), {})
+
+    def keep(self, ring: dict, got: dict) -> None:
+        self.done[self._key(ring)] = got
+        while len(self.done) > KEEP:
+            self.done.popitem(last=False)
 
     def result(self) -> dict:
         if self.doc is None:
@@ -634,27 +664,38 @@ class JewelryView(QWidget):
         vol = self.result().get("vol", {}).get(which)
         return None if vol is None else ME.weight(vol, self.ring["metal"], SH.get(self.shop, "density", self.ring["metal"]))
 
-    def _compute(self) -> None:
-        if self.doc is None or self._key() in self.done:
-            return
+    def need_engine(self) -> bool:
         if self.engine is None:
             if not FE.find():
                 self.trouble = "Falta el motor de FORMS: ábrelo una vez para instalarlo"
-                self.refresh()
-                return
+                self.toast(self.trouble)
+                return False
             self.engine = FE.Engine()
+        return True
+
+    def solve(self, doc: dict, stop, got=None, shop: dict | None = None) -> dict:
+        """El sólido de esa joya y su fundida, en el hilo de trabajo: {"state", "vol", "cast"}."""
+        shop = shop or copy.deepcopy(self.shop)
+        job = MK.Job(self.engine, doc, shop, soft=stop, got=got)
+        made, error, why, _sink = state = job.state()
+        out = {"state": state, "vol": {k: s.volume for k, s in made.items()}, "cast": None}
+        if "cast" in made:
+            c, s = V.cast(job.ring, shop), made["cast"]
+            head = Q.shade(s.pos, s.tri, Q.kinds(job.ring, c, s.pos, s.tri), Q.names(job.ring))
+            out["cast"] = {**head, "band": Q.mesh(job.ring, c)["band"]}          # el aro es el mismo y sale más liso
+        return out
+
+    def _compute(self) -> None:
+        if self.doc is None or self._key() in self.done:
+            return
+        if not self.need_engine():
+            self.refresh()
+            return
         key, doc, shop = self._key(), copy.deepcopy(self.doc), copy.deepcopy(self.shop)
         self._part = {"key": key, "vol": {}}
 
         def run(stop):
-            job = MK.Job(self.engine, doc, shop, soft=stop, got=lambda k, s: self.work.tell(stop, self._step, key, k, s.volume))
-            made, error, why, _sink = state = job.state()
-            got = {"state": state, "vol": {k: s.volume for k, s in made.items()}, "cast": None}
-            if "cast" in made:
-                c, s = V.cast(job.ring, shop), made["cast"]
-                head = Q.shade(s.pos, s.tri, Q.kinds(job.ring, c, s.pos, s.tri))
-                got["cast"] = {**head, "band": Q.mesh(job.ring, c)["band"]}      # el aro es el mismo y sale más liso
-            return got
+            return self.solve(doc, stop, lambda k, s: self.work.tell(stop, self._step, key, k, s.volume), shop)
 
         def end(got):
             self.done[key] = got
@@ -676,7 +717,7 @@ class JewelryView(QWidget):
             self._part["vol"][which] = volume
             if self.page() == "design":
                 self.design.refresh_facts() if self.design.stage_showing() else self.design.refresh()
-            elif self.page() in ("cost", "deliver"):
+            elif self.page() in ("cost", "deliver", "sizes"):
                 self.of[self.page()].refresh()
 
     def job(self) -> MK.Job:
@@ -783,6 +824,16 @@ class JewelryView(QWidget):
         pm.setDevicePixelRatio(k)
         return pm
 
+    def ring_picture(self, ring: dict, w: int, h: int) -> QPixmap | None:
+        """Una foto rápida de ese anillo, terminado."""
+        k = self.devicePixelRatioF()
+        im = self.stage.picture(L.scene(Q.mesh(ring), ring), round(w * k), round(h * k))
+        if im.isNull():
+            return None
+        pm = QPixmap.fromImage(im)
+        pm.setDevicePixelRatio(k)
+        return pm
+
     def draw(self, ring: dict | None = None, refit: bool = False) -> None:
         """Pone en el visor lo que toca en esta página."""
         r = ring or self.ring
@@ -849,7 +900,8 @@ class JewelryView(QWidget):
     def refresh(self) -> None:
         d, on = self.doc, self.doc is not None
         for k in self.of:
-            self.frame.set_enabled(k, on)
+            if k != "sizes":
+                self.frame.set_enabled(k, on)
         if not self.name.hasFocus():
             self.name.setText(d["name"] if on else "")
             self.name.setCursorPosition(0)
@@ -874,7 +926,7 @@ class JewelryView(QWidget):
 
     def next_step(self) -> None:
         """El botón fijo de abajo a la derecha: ir al paso siguiente, o lo que se hace en ese paso."""
-        page, own = self.page(), {"check": self.check, "photos": self.photos, "deliver": self.deliver}
+        page, own = self.page(), {"sizes": self.sizes, "check": self.check, "photos": self.photos, "deliver": self.deliver}
         if page in own:
             text, fn = own[page].next()
         else:

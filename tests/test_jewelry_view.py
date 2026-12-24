@@ -253,6 +253,41 @@ class Window(unittest.TestCase):
         self.assertEqual(v.ring["size"], 57.0)
         self.assertEqual({**v.ring["groups"][0], "at": 0}, {**was, "at": 0})
 
+    def test_several_sizes_of_one_design(self):
+        """Lámina Joyeria4, 21: se añaden, se ve qué cambia, se pasa a una y ninguna se pierde; cada una con sus archivos."""
+        v = self.start()
+        SH.put(v.shop, "price", 92, "gold750y", "2026-12-24")
+        SH.put(v.shop, "loss", 5)
+        v.frame.go("cost")
+        v.show_sizes(58.0)
+        p = v.sizes
+        self.assertEqual((v.page(), p.sizes(), v.doc["sizes"]), ("sizes", [54.0, 58.0], [58.0]))
+        self.assertIn("De la 14 a la 18", self.texts(p.side))
+        self.assertIn("Las gemas y su tamaño", self.texts(p.side))
+        self.assertEqual(p.next()[0], "Pasar a la 18")
+        v.edit(lambda r: r["band"].update(width=3.0), "Ancho")              # un solo diseño
+        self.assertTrue(all(p._ring(mm)["band"]["width"] == 3.0 for mm in p.sizes()))
+        self.wait(v.solid_ok)
+        p.go()
+        self.assertEqual((v.ring["size"], v.doc["sizes"]), (58.0, [54.0]))
+        v.undo()
+        self.assertEqual((v.ring["size"], p.sizes()), (54.0, [54.0, 58.0]))
+        wrote = []
+
+        def put(path):
+            with open(path, "wb") as f:
+                f.write(b"x")
+            wrote.append(os.path.basename(path))
+            return path
+        with mock.patch.object(v, "ask_folder", lambda _t: self.cfg), mock.patch.object(MK.Job, "write_print", lambda _s, x: {"path": put(x)}), \
+                mock.patch("jewelry.sheet.workshop", lambda x, *_a: put(x)), mock.patch("export_visible.note_exports"), mock.patch.object(v.deliver, "_denied", lambda _k: False):
+            p.prepare()
+            self.wait(lambda: len(v.doc["log"]) == 4)
+        self.assertEqual(len(set(wrote)), 4)
+        self.assertTrue(all(any(f"talla {n}" in w for w in wrote) for n in (14, 18)))
+        p.leave()
+        self.assertEqual(v.page(), "cost")
+
     def test_a_new_shop_is_empty_and_says_so(self):
         v = self.start(shop=False)
         self.assertFalse(v.has_shop())
