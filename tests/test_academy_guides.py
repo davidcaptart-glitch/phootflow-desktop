@@ -144,6 +144,24 @@ class Guides(unittest.TestCase):
         self._check_guide("portrait-sesion-completa", [os.path.join("portrait", f) for f in (
             "view.py", "delivery_view.py", "privacy_view.py")])
 
+    def test_photo_space_guides(self):
+        """Los espacios de foto: cada negrita es un botón o una sección de verdad, y ninguna propone usar caras."""
+        for gid, folder, extra in (("celebration-boda-completa", "celebration", ()),
+                                   ("nightlife-noche-completa", "nightlife", ()),
+                                   ("sports-club-y-partidos", "sports", ()),
+                                   ("product-fotos-para-la-tienda", "product", ())):
+            self._check_guide(gid, [os.path.join(folder, f) for f in os.listdir(os.path.join(ROOT, folder))
+                                    if f.endswith(".py")] + list(extra))
+            body = next(g for g in self.guides if g["id"] == gid)["body_md"].lower()
+            self.assertNotIn("caras", body, gid)
+        self._check_guide("papelera-recuperar", ("app.py", os.path.join("celebration", "view.py"),
+                                                 os.path.join("sports", "view.py")))
+
+    def test_studio_export_guide(self):
+        from actions import registry as R
+        self._check_guide("studio-exportar-fotos", ("studio.py",))
+        self.assertIn("Ctrl+E", R.get("studio.file.export").keys)
+
     def test_forms_guide(self):
         """Los pasos se siguen de verdad en `tests/test_forms_view.py` (`test_the_academy_guide_can_be_followed`)."""
         from actions import registry as R

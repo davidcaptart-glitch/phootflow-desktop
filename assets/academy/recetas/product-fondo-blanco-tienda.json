@@ -1,0 +1,78 @@
+{
+  "id": "product-fondo-blanco-tienda",
+  "schema": 1,
+  "name": "Una foto con fondo blanco para la tienda",
+  "description": "Quitar el fondo a un producto y sacarlo a la medida de tu tienda.",
+  "inputs": "Un proyecto de Product con un producto y su foto.",
+  "result": "La foto con fondo blanco, en la carpeta de esa tienda.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "ws:product",
+      "action": null,
+      "params": {},
+      "text_md": "En la tira de la izquierda, elige el producto.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "manual",
+      "env": "ws:product",
+      "action": null,
+      "params": {},
+      "text_md": "En **Recorte**, repasa el borde y pulsa **Guardar recorte**.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "manual",
+      "env": "ws:product",
+      "action": null,
+      "params": {},
+      "text_md": "En **Tienda**, marca tu tienda y pulsa **Revisar y guardar ›**.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p4",
+      "kind": "manual",
+      "env": "ws:product",
+      "action": null,
+      "params": {},
+      "text_md": "Míralas una a una y pulsa **Guardar las** que estén bien.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "product-fotos-para-la-tienda"
+  ],
+  "envs": [
+    "ws:product"
+  ],
+  "workspaces": [
+    "product"
+  ],
+  "tags": [
+    "producto",
+    "tienda",
+    "fondo blanco"
+  ]
+}

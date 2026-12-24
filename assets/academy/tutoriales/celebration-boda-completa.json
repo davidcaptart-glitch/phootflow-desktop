@@ -1,0 +1,40 @@
+{
+ "id": "celebration-boda-completa",
+ "schema": 1,
+ "title": "Celebration: una boda, de las fotos al álbum y la entrega",
+ "summary": "Bodas, comuniones y cumpleaños: ordenar las fotos por momentos, elegir, hacer el álbum y que el cliente conteste.",
+ "body_md": "## Antes de empezar\nCelebration no sustituye a Events: pone en orden lo que haces allí. Tus fotos originales no se tocan en ningún paso.\n\n## 1. Crea la celebración\nEn **Panel**, pulsa **Nueva celebración** y di qué es: una boda, una comunión, un cumpleaños… Según el tipo, ya vienen\npuestos los momentos del día. Cámbialos en **Cronología** y pon las horas: con ellas se reparten las fotos.\n\n## 2. Trae las fotos\nEdita antes la sesión en Events, como siempre. Luego, en **Fotos**, pulsa **Enlazar sesión de Events…**. No se copia nada:\nCelebration lee lo que ya hay. Si erais dos fotógrafos, enlaza las dos carpetas.\n\nCada foto cae sola en su momento, por la hora. Si alguna está mal, márcala y usa **Pasar a un momento…**.\n\n## 3. Elige\nEn **Selección** ves los momentos a la izquierda y, en cada uno, las fotos que se proponen. **Elegir** la añade y\n**Dejar fuera** la aparta. Nada se elige solo, y Ctrl+Z deshace.\n\nPulsa **Ver la historia** para ver lo elegido seguido, como lo verán ellos.\n\n## 4. Haz el álbum\nEn **Álbum**, pulsa **Crear el álbum**. Se maqueta solo, con tus fotos y en el orden de tu historia. Después cambias lo que\nquieras: pulsa una doble página para ver otras formas o cambiar una foto. **Retocar en FLOW** lo abre para colocar\ncada cosa a mano.\n\nCuando esté, **PDF para imprenta…** lo revisa y lo guarda. Pide a tu imprenta la medida y el sangrado antes de mandarlo.\n\n## 5. Que lo vea el cliente\nEn **Galería**, **Enviar la galería…** sube a tu Google Drive copias pequeñas con marca de agua. Cuando comenten, pulsa\n**Buscar respuestas**: tú confirmas cuáles son las elegidas.\n\n## Si alguien no quiere salir\nApúntalo en **Privacidad**, con **Editar consentimiento…**. Si puede estar en alguna foto, la galería no se envía hasta que\nmires en cuáles sale. PhootFlow no reconoce a nadie: lo miras tú.\n\n## Si cierras a mitad\nNo pasa nada. Todo se guarda solo y al volver sigues donde estabas.",
+ "level": "inicial",
+ "minutes": 12,
+ "result": "Un álbum listo para la imprenta y una galería con enlace para el cliente.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events",
+  "flow"
+ ],
+ "workspaces": [
+  "celebration"
+ ],
+ "actions": [],
+ "techniques": [
+  "selección",
+  "álbum",
+  "entrega"
+ ],
+ "programs": [
+  "Lightroom",
+  "Pixieset",
+  "SmartAlbums"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

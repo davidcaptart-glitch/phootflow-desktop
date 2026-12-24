@@ -1,0 +1,40 @@
+{
+ "id": "product-fotos-para-la-tienda",
+ "schema": 1,
+ "title": "Product: de la foto del producto a tu tienda online",
+ "summary": "Quitar el fondo, poner el producto en una escena y sacar las fotos a la medida de cada tienda.",
+ "body_md": "## Antes de empezar\nEl producto sale tal cual en la foto: Product no lo inventa ni lo retoca. Y no sube nada a ninguna tienda: los archivos los\nsubes tú.\n\n## 1. Crea el proyecto\nEn **Panel**, pulsa **Nuevo proyecto** y elige su carpeta. En **Productos**, añade uno, pon su referencia y pulsa\n**Importar fotos…**. Las copia dentro de la carpeta del proyecto; las de la tarjeta se quedan como están.\n\nEl producto que eliges en la tira de la izquierda es el mismo en todos los pasos.\n\n## 2. Quita el fondo\nEn **Recorte** ves el producto sobre cuadros: es la parte transparente. Si falta o sobra un trozo, píntalo con el pincel.\n**Fondo blanco** te enseña cómo queda. Pulsa **Guardar recorte**.\n\n## 3. Ponlo en una escena, si quieres\nEn **Escena** eliges fondo, luz y sombra. **Usar en todos** pone la misma en los demás productos, para que la tienda se vea\nigual. Pulsa **Guardar escena**.\n\n## 4. Sácalas para la tienda\nEn **Tienda** marca dónde las vas a poner y qué fotos quieres. Cada tarjeta dice qué medida pide esa tienda y si está\ncomprobada. Si la tuya no está, usa **Otra tienda o medida…**.\n\nPulsa **Revisar y guardar ›** y míralas una a una. Si una avisa de que el producto se sale del cuadro, **Encajarlo** deja más\nfondo alrededor. Las que tienen un fallo no se guardan.\n\n## 5. Muchos productos\n**Todos los productos** enseña lo que le falta a cada uno. **Hacer todas** las prepara de una vez; se puede parar y seguir\nluego.\n\n## Los nombres\nCon **Cambiar los nombres…** decides cómo se llaman los archivos: con la referencia, el producto o la tienda. Ves un ejemplo\nantes de aceptar.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Una carpeta por tienda, con las fotos a su medida y con el nombre que tú digas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "studio",
+  "edits"
+ ],
+ "workspaces": [
+  "product"
+ ],
+ "actions": [],
+ "techniques": [
+  "quitar el fondo",
+  "fondo blanco",
+  "tamaños para tienda"
+ ],
+ "programs": [
+  "Photoshop",
+  "remove.bg",
+  "Canva"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

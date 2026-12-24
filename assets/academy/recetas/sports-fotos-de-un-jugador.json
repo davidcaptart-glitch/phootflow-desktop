@@ -1,0 +1,67 @@
+{
+  "id": "sports-fotos-de-un-jugador",
+  "schema": 1,
+  "name": "Dar a un jugador sus fotos",
+  "description": "Reunir las fotos de un deportista en todos los partidos y copiarlas a una carpeta.",
+  "inputs": "Un club con su plantilla y algún partido clasificado y exportado en Events.",
+  "result": "Una carpeta con copias de sus fotos.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "ws:sports",
+      "action": null,
+      "params": {},
+      "text_md": "En **Buscar fotos**, escribe su nombre o su dorsal.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "manual",
+      "env": "ws:sports",
+      "action": null,
+      "params": {},
+      "text_md": "Mira las que están **Por confirmar** y di si es esa persona o no.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "manual",
+      "env": "ws:sports",
+      "action": null,
+      "params": {},
+      "text_md": "Pulsa **Copiar sus fotos…** y elige la carpeta.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "sports-club-y-partidos"
+  ],
+  "envs": [
+    "ws:sports"
+  ],
+  "workspaces": [
+    "sports"
+  ],
+  "tags": [
+    "deporte",
+    "club",
+    "partido"
+  ]
+}

@@ -77,7 +77,29 @@ class Files(unittest.TestCase):
 
     def test_every_module_has_one(self):
         envs = {e for r in GEN.all_recipes() for e in r["envs"]}
-        self.assertEqual(envs, {"events", "studio", "edits", "graphics", "vector", "fashion", "flow"})
+        self.assertEqual(envs, {"events", "studio", "edits", "graphics", "vector", "fashion", "flow",
+                                "ws:celebration", "ws:nightlife", "ws:sports", "ws:product", "ws:portrait"})
+
+    def test_spaces_recipes_are_guided(self):
+        """Las de los espacios son guiadas: cada paso lo da la persona y sus botones existen."""
+        import re
+        for r in GEN.all_recipes():
+            if not r["envs"][0].startswith("ws:"):
+                continue
+            folder = os.path.join(os.path.dirname(GEN.OUT), "..", "..", r["envs"][0][3:])
+            src = ""
+            for name in os.listdir(folder):
+                if name.endswith(".py"):
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        src += f.read()
+            run = RN.Runner(_recipe(r["id"]), execute=AB.run, history=AB.history)
+            run.start()
+            for s in r["steps"]:
+                for label in re.findall(r"\*\*([^*]+)\*\*", s["text_md"]):
+                    self.assertIn(label, src, f"{r['id']}: {label}")
+                self.assertIsNone(run.mode(run.index), r["id"])
+                run.done()
+            self.assertEqual(run.status, RN.FINISHED, r["id"])
 
     def test_linked_from_their_guide(self):
         for r in GEN.all_recipes():

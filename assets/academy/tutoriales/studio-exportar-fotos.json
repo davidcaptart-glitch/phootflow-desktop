@@ -1,0 +1,35 @@
+{
+ "id": "studio-exportar-fotos",
+ "schema": 1,
+ "title": "Studio: exportar fotos y elegir tamaño y formato",
+ "summary": "Qué poner en la ventana de exportar de Studio según para qué sea la foto.",
+ "body_md": "## 1. Elige las fotos\nEn la tira de abajo, pulsa una foto o varias con Ctrl. Luego, **Exportar** (Ctrl+E). La ventana dice cuántas van a salir.\n\n## 2. Tamaño\n- **Original**: para imprimir o para guardar.\n- **2048 px lado largo**: para enviar por correo o ver en pantalla.\n- **1080 px lado largo**: para redes.\n\n## 3. Formato\n- **JPG** vale para casi todo. Con **Calidad JPG** entre 90 y 95 no se nota diferencia.\n- **TIFF de 16 bits (sin pérdida)** pesa mucho más. Úsalo si vas a seguir retocando en otro programa.\n\n## 4. Exporta\nPulsa **Exportar**. Salen con tus ajustes, en la carpeta «Studio» de la sesión. El original no se toca.\n\nAl acabar te dice cuántas han salido. Si alguna no se ha podido, te da su nombre.\n\n## El espacio de color\nDéjalo en sRGB si no te han pedido otra cosa: es el que se ve bien en móviles y en la web.",
+ "level": "inicial",
+ "minutes": 4,
+ "result": "Las fotos acabadas en la carpeta «Studio» de la sesión.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia"
+ ],
+ "envs": [
+  "studio"
+ ],
+ "workspaces": [],
+ "actions": [
+  "studio.file.export"
+ ],
+ "techniques": [
+  "exportación"
+ ],
+ "programs": [
+  "Lightroom"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

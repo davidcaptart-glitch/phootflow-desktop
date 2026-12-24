@@ -1,0 +1,35 @@
+{
+ "id": "papelera-recuperar",
+ "schema": 1,
+ "title": "He eliminado algo sin querer: cómo recuperarlo",
+ "summary": "Lo que creas en PhootFlow y eliminas no se pierde: dónde está y cómo traerlo de vuelta.",
+ "body_md": "## Diseños, ajustes, pinceles y plantillas tuyas\nVan a la Papelera de Windows. Ábrela en el escritorio, busca el archivo y elige *Restaurar*. Cierra y abre PhootFlow si no\naparece al momento.\n\n## Proyectos de los espacios\nUna boda, un club o una sesión de retrato se recuperan desde el propio programa. Entra en el espacio y abre el menú de la\ncarpeta, arriba a la izquierda. La última línea recupera los eliminados: por ejemplo,\n**Recuperar una celebración eliminada…** o **Recuperar un club eliminado…**.\n\n## Tus fotos\nPhootFlow no borra tus originales por su cuenta. Las descartadas de Events se quedan en su sitio o pasan a la carpeta\n«Descartadas», según lo que elijas al exportar.\n\n## Lo que no se puede recuperar\n- **Borrar las descartadas**, en Events: borra para siempre esas fotos. Está apagado y pregunta cada vez.\n- Lo que vacíes tú de la Papelera de Windows.",
+ "level": "inicial",
+ "minutes": 3,
+ "result": "El diseño, el ajuste o el proyecto otra vez en su sitio.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "events",
+  "studio",
+  "graphics"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "recuperar",
+  "papelera"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,39 @@
+{
+ "id": "nightlife-noche-completa",
+ "schema": 1,
+ "title": "Nightlife: una noche de discoteca, de la tarjeta al artista",
+ "summary": "Fiestas, clubes y conciertos: el horario de la noche, un descarte que entiende la noche y una galería para cada artista.",
+ "body_md": "## Antes de empezar\nDe noche, el movimiento, el grano o el contraluz se hacen a propósito. Nightlife lo tiene en cuenta: no propone tirar una\nfoto solo por eso.\n\n## 1. Crea el evento\nEn **Panel**, pulsa **Nuevo evento**. En **Evento** pon el local, los artistas y a qué hora actúa cada uno. Con el horario,\nNightlife sabe qué fotos son de cada actuación, también pasada la medianoche.\n\n## 2. Trae las fotos\nEn **Fotos**, **Importar fotos…** las copia desde la tarjeta, sin borrar nada de ella. Si ya están en el disco, usa\n**Enlazar carpeta…**. Después, analízalas en Events.\n\n## 3. Revisa el descarte\nEn **Descarte** ves lo que se propone quitar y lo que se queda porque es de noche. Con **Ver las dudosas** decides tú, una a\nuna: **Se queda** o **Descartar**.\n\nHasta que no pulsas **Aceptar la propuesta…** no cambia nada en Events. Y aun así no se borra ninguna foto:\n**Deshacer lo aceptado** lo deja como estaba.\n\n## 4. Una galería para cada uno\nEn **Galería**, elige a la izquierda para quién es: el artista, la sala, el promotor. **Enviar la galería…** sube copias\npequeñas a tu Google Drive y te da el enlace. Luego, **Buscar respuestas** trae lo que han contestado.\n\n## 5. La entrega\nEn **Entrega** dices cuáles y para qué son: redes, prensa… **Preparar en una carpeta** las saca a esa medida.\n**Compartir la entrega…** las sube, si quieres mandar un enlace.\n\n## Si alguien pide que quites sus fotos\nEn **Privacidad**, **Marcar en qué fotos salen…** te deja señalarlas a mano. **Quitarlas de todo…** las saca de las galerías y\nlas entregas, y queda apuntado qué se hizo. Tus originales siguen en su sitio.",
+ "level": "inicial",
+ "minutes": 9,
+ "result": "Las fotos de la noche revisadas y una entrega a su medida para cada persona.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events",
+  "studio"
+ ],
+ "workspaces": [
+  "nightlife"
+ ],
+ "actions": [],
+ "techniques": [
+  "selección",
+  "entrega",
+  "privacidad"
+ ],
+ "programs": [
+  "Lightroom",
+  "Pixieset"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,89 @@
+{
+  "id": "celebration-primer-album",
+  "schema": 1,
+  "name": "El primer álbum de una boda",
+  "description": "De una sesión ya editada en Events a un álbum maquetado, paso a paso.",
+  "inputs": "Una sesión de fotos analizada en Events.",
+  "result": "Un álbum en dobles páginas, listo para retocar.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "ws:celebration",
+      "action": null,
+      "params": {},
+      "text_md": "En **Panel**, pulsa **Nueva celebración** y elige qué es.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "manual",
+      "env": "ws:celebration",
+      "action": null,
+      "params": {},
+      "text_md": "En **Cronología**, pon la hora de cada momento.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "manual",
+      "env": "ws:celebration",
+      "action": null,
+      "params": {},
+      "text_md": "En **Fotos**, pulsa **Enlazar sesión de Events…** y elige la carpeta.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p4",
+      "kind": "manual",
+      "env": "ws:celebration",
+      "action": null,
+      "params": {},
+      "text_md": "En **Selección**, elige las fotos de cada momento.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p5",
+      "kind": "manual",
+      "env": "ws:celebration",
+      "action": null,
+      "params": {},
+      "text_md": "En **Álbum**, pulsa **Crear el álbum**.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "celebration-boda-completa"
+  ],
+  "envs": [
+    "ws:celebration"
+  ],
+  "workspaces": [
+    "celebration"
+  ],
+  "tags": [
+    "boda",
+    "álbum",
+    "comunión"
+  ]
+}

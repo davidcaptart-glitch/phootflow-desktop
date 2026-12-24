@@ -1,0 +1,78 @@
+{
+  "id": "portrait-que-elija-el-cliente",
+  "schema": 1,
+  "name": "Que el cliente elija sus retratos",
+  "description": "Mandar al cliente copias pequeñas con marca de agua y recoger las que elige.",
+  "inputs": "Una sesión de Portrait con fotos elegidas y tu Google Drive conectado.",
+  "result": "Las fotos que ha elegido el cliente, confirmadas por ti.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "ws:portrait",
+      "action": null,
+      "params": {},
+      "text_md": "En **Selección**, marca con P las que le quieres enseñar.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "manual",
+      "env": "ws:portrait",
+      "action": null,
+      "params": {},
+      "text_md": "En **Privacidad**, apunta los permisos que te ha dado.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "manual",
+      "env": "ws:portrait",
+      "action": null,
+      "params": {},
+      "text_md": "En **Entrega**, pulsa **Enviar para elegir…** y mándale el enlace.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p4",
+      "kind": "manual",
+      "env": "ws:portrait",
+      "action": null,
+      "params": {},
+      "text_md": "Cuando conteste, pulsa **Buscar respuestas** y confirma las elegidas.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "portrait-sesion-completa"
+  ],
+  "envs": [
+    "ws:portrait"
+  ],
+  "workspaces": [
+    "portrait"
+  ],
+  "tags": [
+    "retrato",
+    "galería",
+    "cliente"
+  ]
+}

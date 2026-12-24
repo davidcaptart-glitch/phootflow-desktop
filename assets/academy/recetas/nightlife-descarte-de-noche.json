@@ -1,0 +1,67 @@
+{
+  "id": "nightlife-descarte-de-noche",
+  "schema": 1,
+  "name": "Revisar el descarte de una noche",
+  "description": "Decidir qué fotos de la noche se quedan, sin tirar las movidas o con grano que son a propósito.",
+  "inputs": "Un evento de Nightlife con su sesión analizada en Events.",
+  "result": "La revisión de Events con lo que has aceptado. No se borra ninguna foto.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "ws:nightlife",
+      "action": null,
+      "params": {},
+      "text_md": "En **Descarte**, pulsa **Ver las dudosas**.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "manual",
+      "env": "ws:nightlife",
+      "action": null,
+      "params": {},
+      "text_md": "Di en cada una **Se queda** o **Descartar**.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "manual",
+      "env": "ws:nightlife",
+      "action": null,
+      "params": {},
+      "text_md": "Pulsa **Aceptar la propuesta…**. **Deshacer lo aceptado** la deja como estaba.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "nightlife-noche-completa"
+  ],
+  "envs": [
+    "ws:nightlife"
+  ],
+  "workspaces": [
+    "nightlife"
+  ],
+  "tags": [
+    "discoteca",
+    "fiesta",
+    "concierto"
+  ]
+}

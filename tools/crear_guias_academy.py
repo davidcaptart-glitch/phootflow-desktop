@@ -963,6 +963,209 @@ Marca **Sesión sensible** en **Privacidad** (en boudoir ya viene marcada). Desd
 Desmarca el permiso: Portrait te enseña lo que ya habías compartido y te ofrece cerrarlo. Con **Ver y borrar las copias…** eliges qué
 copias van a la Papelera, con la lista delante. Quien ya descargó una foto la conserva.
 """),
+    dict(id="celebration-boda-completa", title="Celebration: una boda, de las fotos al álbum y la entrega",
+         envs=["events", "flow"], workspaces=["celebration"], categories=["fotografia.eventos"], level="inicial",
+         minutes=12, techniques=["selección", "álbum", "entrega"], programs=["Lightroom", "Pixieset", "SmartAlbums"],
+         actions=[],
+         summary="Bodas, comuniones y cumpleaños: ordenar las fotos por momentos, elegir, hacer el álbum y que el cliente "
+                 "conteste.",
+         result="Un álbum listo para la imprenta y una galería con enlace para el cliente.",
+         body_md="""## Antes de empezar
+Celebration no sustituye a Events: pone en orden lo que haces allí. Tus fotos originales no se tocan en ningún paso.
+
+## 1. Crea la celebración
+En **Panel**, pulsa **Nueva celebración** y di qué es: una boda, una comunión, un cumpleaños… Según el tipo, ya vienen
+puestos los momentos del día. Cámbialos en **Cronología** y pon las horas: con ellas se reparten las fotos.
+
+## 2. Trae las fotos
+Edita antes la sesión en Events, como siempre. Luego, en **Fotos**, pulsa **Enlazar sesión de Events…**. No se copia nada:
+Celebration lee lo que ya hay. Si erais dos fotógrafos, enlaza las dos carpetas.
+
+Cada foto cae sola en su momento, por la hora. Si alguna está mal, márcala y usa **Pasar a un momento…**.
+
+## 3. Elige
+En **Selección** ves los momentos a la izquierda y, en cada uno, las fotos que se proponen. **Elegir** la añade y
+**Dejar fuera** la aparta. Nada se elige solo, y Ctrl+Z deshace.
+
+Pulsa **Ver la historia** para ver lo elegido seguido, como lo verán ellos.
+
+## 4. Haz el álbum
+En **Álbum**, pulsa **Crear el álbum**. Se maqueta solo, con tus fotos y en el orden de tu historia. Después cambias lo que
+quieras: pulsa una doble página para ver otras formas o cambiar una foto. **Retocar en FLOW** lo abre para colocar
+cada cosa a mano.
+
+Cuando esté, **PDF para imprenta…** lo revisa y lo guarda. Pide a tu imprenta la medida y el sangrado antes de mandarlo.
+
+## 5. Que lo vea el cliente
+En **Galería**, **Enviar la galería…** sube a tu Google Drive copias pequeñas con marca de agua. Cuando comenten, pulsa
+**Buscar respuestas**: tú confirmas cuáles son las elegidas.
+
+## Si alguien no quiere salir
+Apúntalo en **Privacidad**, con **Editar consentimiento…**. Si puede estar en alguna foto, la galería no se envía hasta que
+mires en cuáles sale. PhootFlow no reconoce a nadie: lo miras tú.
+
+## Si cierras a mitad
+No pasa nada. Todo se guarda solo y al volver sigues donde estabas.
+"""),
+    dict(id="nightlife-noche-completa", title="Nightlife: una noche de discoteca, de la tarjeta al artista",
+         envs=["events", "studio"], workspaces=["nightlife"], categories=["fotografia.eventos"], level="inicial",
+         minutes=9, techniques=["selección", "entrega", "privacidad"], programs=["Lightroom", "Pixieset"], actions=[],
+         summary="Fiestas, clubes y conciertos: el horario de la noche, un descarte que entiende la noche y una galería "
+                 "para cada artista.",
+         result="Las fotos de la noche revisadas y una entrega a su medida para cada persona.",
+         body_md="""## Antes de empezar
+De noche, el movimiento, el grano o el contraluz se hacen a propósito. Nightlife lo tiene en cuenta: no propone tirar una
+foto solo por eso.
+
+## 1. Crea el evento
+En **Panel**, pulsa **Nuevo evento**. En **Evento** pon el local, los artistas y a qué hora actúa cada uno. Con el horario,
+Nightlife sabe qué fotos son de cada actuación, también pasada la medianoche.
+
+## 2. Trae las fotos
+En **Fotos**, **Importar fotos…** las copia desde la tarjeta, sin borrar nada de ella. Si ya están en el disco, usa
+**Enlazar carpeta…**. Después, analízalas en Events.
+
+## 3. Revisa el descarte
+En **Descarte** ves lo que se propone quitar y lo que se queda porque es de noche. Con **Ver las dudosas** decides tú, una a
+una: **Se queda** o **Descartar**.
+
+Hasta que no pulsas **Aceptar la propuesta…** no cambia nada en Events. Y aun así no se borra ninguna foto:
+**Deshacer lo aceptado** lo deja como estaba.
+
+## 4. Una galería para cada uno
+En **Galería**, elige a la izquierda para quién es: el artista, la sala, el promotor. **Enviar la galería…** sube copias
+pequeñas a tu Google Drive y te da el enlace. Luego, **Buscar respuestas** trae lo que han contestado.
+
+## 5. La entrega
+En **Entrega** dices cuáles y para qué son: redes, prensa… **Preparar en una carpeta** las saca a esa medida.
+**Compartir la entrega…** las sube, si quieres mandar un enlace.
+
+## Si alguien pide que quites sus fotos
+En **Privacidad**, **Marcar en qué fotos salen…** te deja señalarlas a mano. **Quitarlas de todo…** las saca de las galerías y
+las entregas, y queda apuntado qué se hizo. Tus originales siguen en su sitio.
+"""),
+    dict(id="sports-club-y-partidos", title="Sports: un club, sus partidos y las fotos de cada jugador",
+         envs=["events"], workspaces=["sports"], categories=["fotografia.deporte"], level="inicial", minutes=10,
+         techniques=["clasificar fotos", "plantillas", "consentimiento"], programs=["Lightroom", "Excel"], actions=[],
+         summary="Apuntar el club y su plantilla, clasificar un partido y sacar en una carpeta las fotos de un jugador.",
+         result="Las fotos de cada partido con su equipo y su jugador, y una carpeta por deportista.",
+         body_md="""## Antes de empezar
+Un archivo es un club. Los clubes no se mezclan entre ellos.
+
+## 1. Apunta el club
+En **Panel**, pulsa **Nuevo club** y pon su deporte. En **Equipos**, añade los equipos y escribe el color de su camiseta:
+sirve para reconocer de qué equipo es cada foto.
+
+En **Deportistas**, **Importar plantilla…** lee la lista del club en Excel o CSV. Antes de guardar te enseña cómo queda.
+
+## 2. Apunta el partido y trae las fotos
+En **Eventos**, añade el partido con sus equipos y el color del rival. Con el partido elegido, pulsa **Importar fotos…**
+para copiarlas de la tarjeta o **Enlazar una sesión…** si ya las tienes. Analízalas en Events.
+
+## 3. Clasifica
+En **Clasificar**, elige el partido y pulsa **Clasificar fotos**. Se fija en el color de la camiseta y, si descargas el lector,
+en el dorsal. Son propuestas: tú dices sí o no a cada una.
+
+## 4. Las fotos de un jugador
+En **Buscar fotos** escribe el nombre o el dorsal. Salen sus fotos de todos los partidos del club. Las que están
+**Por confirmar** se miran de una en una.
+
+**Copiar sus fotos…** crea una carpeta con las que ya has exportado en Events. Son copias: no mueve ni borra nada. Si faltan
+algunas por exportar, te lo dice.
+
+## 5. Los permisos
+En **Privacidad** apuntas quién ha dado permiso. Si el jugador es menor, hace falta decir quién firma: su padre, su madre o su
+tutor.
+
+## Si una carpeta ha cambiado de sitio
+Aparece un aviso. **Buscar la carpeta…** le dice a Sports dónde está ahora.
+"""),
+    dict(id="product-fotos-para-la-tienda", title="Product: de la foto del producto a tu tienda online",
+         envs=["studio", "edits"], workspaces=["product"], categories=["fotografia.producto"], level="inicial",
+         minutes=10, techniques=["quitar el fondo", "fondo blanco", "tamaños para tienda"],
+         programs=["Photoshop", "remove.bg", "Canva"], actions=[],
+         summary="Quitar el fondo, poner el producto en una escena y sacar las fotos a la medida de cada tienda.",
+         result="Una carpeta por tienda, con las fotos a su medida y con el nombre que tú digas.",
+         body_md="""## Antes de empezar
+El producto sale tal cual en la foto: Product no lo inventa ni lo retoca. Y no sube nada a ninguna tienda: los archivos los
+subes tú.
+
+## 1. Crea el proyecto
+En **Panel**, pulsa **Nuevo proyecto** y elige su carpeta. En **Productos**, añade uno, pon su referencia y pulsa
+**Importar fotos…**. Las copia dentro de la carpeta del proyecto; las de la tarjeta se quedan como están.
+
+El producto que eliges en la tira de la izquierda es el mismo en todos los pasos.
+
+## 2. Quita el fondo
+En **Recorte** ves el producto sobre cuadros: es la parte transparente. Si falta o sobra un trozo, píntalo con el pincel.
+**Fondo blanco** te enseña cómo queda. Pulsa **Guardar recorte**.
+
+## 3. Ponlo en una escena, si quieres
+En **Escena** eliges fondo, luz y sombra. **Usar en todos** pone la misma en los demás productos, para que la tienda se vea
+igual. Pulsa **Guardar escena**.
+
+## 4. Sácalas para la tienda
+En **Tienda** marca dónde las vas a poner y qué fotos quieres. Cada tarjeta dice qué medida pide esa tienda y si está
+comprobada. Si la tuya no está, usa **Otra tienda o medida…**.
+
+Pulsa **Revisar y guardar ›** y míralas una a una. Si una avisa de que el producto se sale del cuadro, **Encajarlo** deja más
+fondo alrededor. Las que tienen un fallo no se guardan.
+
+## 5. Muchos productos
+**Todos los productos** enseña lo que le falta a cada uno. **Hacer todas** las prepara de una vez; se puede parar y seguir
+luego.
+
+## Los nombres
+Con **Cambiar los nombres…** decides cómo se llaman los archivos: con la referencia, el producto o la tienda. Ves un ejemplo
+antes de aceptar.
+"""),
+    dict(id="studio-exportar-fotos", title="Studio: exportar fotos y elegir tamaño y formato",
+         envs=["studio"], categories=["fotografia"], level="inicial", minutes=4,
+         actions=["studio.file.export"], techniques=["exportación"], programs=["Lightroom"],
+         summary="Qué poner en la ventana de exportar de Studio según para qué sea la foto.",
+         result="Las fotos acabadas en la carpeta «Studio» de la sesión.",
+         body_md="""## 1. Elige las fotos
+En la tira de abajo, pulsa una foto o varias con Ctrl. Luego, **Exportar** (Ctrl+E). La ventana dice cuántas van a salir.
+
+## 2. Tamaño
+- **Original**: para imprimir o para guardar.
+- **2048 px lado largo**: para enviar por correo o ver en pantalla.
+- **1080 px lado largo**: para redes.
+
+## 3. Formato
+- **JPG** vale para casi todo. Con **Calidad JPG** entre 90 y 95 no se nota diferencia.
+- **TIFF de 16 bits (sin pérdida)** pesa mucho más. Úsalo si vas a seguir retocando en otro programa.
+
+## 4. Exporta
+Pulsa **Exportar**. Salen con tus ajustes, en la carpeta «Studio» de la sesión. El original no se toca.
+
+Al acabar te dice cuántas han salido. Si alguna no se ha podido, te da su nombre.
+
+## El espacio de color
+Déjalo en sRGB si no te han pedido otra cosa: es el que se ve bien en móviles y en la web.
+"""),
+    dict(id="papelera-recuperar", title="He eliminado algo sin querer: cómo recuperarlo",
+         envs=["events", "studio", "graphics"], categories=["fotografia", "diseno_grafico"], level="inicial", minutes=3,
+         actions=[], techniques=["recuperar", "papelera"], programs=[],
+         summary="Lo que creas en PhootFlow y eliminas no se pierde: dónde está y cómo traerlo de vuelta.",
+         result="El diseño, el ajuste o el proyecto otra vez en su sitio.",
+         body_md="""## Diseños, ajustes, pinceles y plantillas tuyas
+Van a la Papelera de Windows. Ábrela en el escritorio, busca el archivo y elige *Restaurar*. Cierra y abre PhootFlow si no
+aparece al momento.
+
+## Proyectos de los espacios
+Una boda, un club o una sesión de retrato se recuperan desde el propio programa. Entra en el espacio y abre el menú de la
+carpeta, arriba a la izquierda. La última línea recupera los eliminados: por ejemplo,
+**Recuperar una celebración eliminada…** o **Recuperar un club eliminado…**.
+
+## Tus fotos
+PhootFlow no borra tus originales por su cuenta. Las descartadas de Events se quedan en su sitio o pasan a la carpeta
+«Descartadas», según lo que elijas al exportar.
+
+## Lo que no se puede recuperar
+- **Borrar las descartadas**, en Events: borra para siempre esas fotos. Está apagado y pregunta cada vez.
+- Lo que vacíes tú de la Papelera de Windows.
+"""),
 ]
 
 
