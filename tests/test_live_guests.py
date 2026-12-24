@@ -307,7 +307,7 @@ class Publish(TS.Base):
         end = g.state()["until"]
         self.assertAlmostEqual(end, time.time() + 30 * day, delta=60)
         self.assertEqual((g.state()["ends_soon"], G.expiring(self.cfg)), (False, []))
-        r, = G.expiring(self.cfg, now=end - 2.5 * day)          # también sin tener abierto el evento
+        r, = G.expiring(self.cfg, now=end - 2 * day)            # también sin tener abierto el evento
         self.assertEqual((r["title"], r["folder"], r["left"]), (EVENT["title"], self.s.folder, 2))
         with open(G._ends_path(self.cfg), encoding="utf-8") as f:
             self.assertNotIn(g.keys.read()["enlace"], f.read())

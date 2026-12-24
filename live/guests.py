@@ -10,6 +10,7 @@
 - **Quién sale**: antes de cada tanda, la regla común de compartir (`collab.transport.module_share.plan`) sobre el original y su gemelo.
   Con un «no» no sube, y si ya estaba se retira. Si un espacio no se puede leer, no sube nada nuevo.
 - **Qué sube**: tres copias reducidas sin metadatos (480, 1600 y 2048 px) hechas del JPG de «Directo». El original no sale nunca.
+- **Marca de agua**: pequeña en la esquina de fábrica; cambiarla vuelve a subir las copias. Las fotos de los invitados no la llevan: no son tuyas.
 - **Sin cobertura**: espera y sigue; todo lo publicado consta en `directo.json`, así que al reabrir no se repite ni se olvida.
 - El enlace y la clave de publicar van cifrados con DPAPI (`directo\\invitados\\<huella>.bin`), nunca en `directo.json` ni en el registro.
 - `answer`, `look` y `accept` usan la red: la ventana los llama en un hilo.
@@ -34,6 +35,7 @@ import urllib.request
 from . import store as ST
 
 KEPT, FAV, HAND = "kept", "fav", "hand"
+CLEAN, CORNER, TILED = "clean", "basic", "high"            # perfiles de `protection`; el pequeño de la esquina, de fábrica (D-375)
 WHICH = (KEPT, FAV, HAND)
 SIZES = (("mini", 480, 80), ("media", 1600, 84), ("grande", 2048, 88))
 DAYS = 30                                                   # D-124, D-350
@@ -101,10 +103,16 @@ def _note_end(cfg: str, who: str, row: dict | None) -> None:
             pass                                            # se queda sin aviso; la galería no depende de esto
 
 
-def expiring(cfg: str, days: float = WARN_DAYS, now: float | None = None) -> list[dict]:
-    """Las galerías que se borran en `days` días, la primera la que antes: {title, folder, until, left (días enteros)}."""
+def days_left(until: float, now: float | None = None) -> int:
+    """Días de calendario: 0 = hoy, 1 = mañana."""
     now = time.time() if now is None else now
-    rows = [dict(v, left=int((v["until"] - now) // 86400)) for v in _ends(cfg).values() if now < v["until"] <= now + days * 86400]
+    return max(0, (dt.date.fromtimestamp(until) - dt.date.fromtimestamp(now)).days)
+
+
+def expiring(cfg: str, days: float = WARN_DAYS, now: float | None = None) -> list[dict]:
+    """Las galerías que se borran en `days` días, la primera la que antes: {title, folder, until, left (días de calendario)}."""
+    now = time.time() if now is None else now
+    rows = [dict(v, left=days_left(v["until"], now)) for v in _ends(cfg).values() if now < v["until"] <= now + days * 86400]
     return sorted(rows, key=lambda r: r["until"])
 
 
@@ -189,8 +197,8 @@ class Guests:
             for k, v in kw.items():
                 self.s.store.put(S, k, v)
             self._flush()
-            if {"until", "closed", "closing", "event"} & set(kw):
-                on = self.is_open() and not self._get("closing")
+            if {"until", "closed", "closing", "event", "let"} & set(kw):
+                on = self.is_open() and not self._get("closing") and self._get("let") != self._get("until")
                 _note_end(self.cfg, self.who, {"until": self._get("until"), "title": self._get("event", {}).get("title", ""), "folder": self.s.folder} if on else None)
 
     def _flush(self) -> None:
@@ -204,7 +212,7 @@ class Guests:
 
     # -------------------------------------------------------------- lo que decide el fotógrafo
     def open(self, event: dict, days: int = DAYS, download: bool = True, upload: bool = False, which: str = KEPT,
-             mark: str = "clean") -> None:
+             mark: str = CORNER, moments=(), groups=()) -> None:
         """Abre la galería (sin red, en cuanto la haya). `event`: title, date, place, studio, contact. `mark` = perfil de marca de agua."""
         if not enabled(self.cfg):
             raise GuestError("off")
@@ -221,6 +229,8 @@ class Guests:
                 self.s.store.put(P, k, None)
         self._put(opened=time.time(), until=time.time() + max(1, min(366, days)) * 86400, event=ev, download=bool(download),
                   upload=bool(upload), which=which if which in WHICH else KEPT, mark=mark, moments=[], groups=[], dirty=True)
+        if moments or groups:
+            self.configure(moments=moments, groups=groups)
         self.poke()
 
     @staticmethod
@@ -247,18 +257,31 @@ class Guests:
                 out[k] = str(kw[k] or "")
         for k in ("moments", "groups"):
             if k in kw:
-                old, used, rows = {r["name"]: r["id"] for r in self._get(k, [])}, set(), []
+                had = self._get(k, [])
+                old, ids, used, rows = {r["name"]: r["id"] for r in had}, {r["id"] for r in had}, set(), []
                 for r in kw[k]:
                     r = r if isinstance(r, dict) else {"name": r}
                     name = str(r.get("name") or "").strip()[:60]
                     if not name or any(x["name"] == name for x in rows):
                         continue
-                    i = old.get(name) or _slug(name, used | set(old.values()))
+                    i = r.get("id") if r.get("id") in ids else old.get(name)      # con su id se cambia el nombre sin soltar sus fotos
+                    if not i or i in used:
+                        i = _slug(name, used | ids)
                     used.add(i)
                     rows.append({"id": i, "name": name, **({"from": r["from"]} if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(r.get("from") or "")) else {})})
                 out[k] = rows
         self._put(**out, dirty=True)
         self.poke()
+
+    def extend(self, days: int = DAYS) -> None:
+        """Alargar: tantos días más de los que ya tenía."""
+        now = time.time()
+        self._put(until=min(max(self._get("until"), now) + days * 86400, now + 366 * 86400), dirty=True)
+        self.poke()
+
+    def let_go(self) -> None:
+        """«Dejar que se borre»: no se vuelve a avisar, salvo que se cambie la fecha."""
+        self._put(let=self._get("until"))
 
     def choose(self, keys, on: bool = True) -> None:
         """Elige fotos una a una (para «solo las elegidas»)."""
@@ -302,7 +325,10 @@ class Guests:
 
     def link(self) -> str:
         """La dirección para el QR. Mientras un cambio de enlace no haya llegado al servidor, «»: el nuevo aún no vale."""
-        d = (self.keys.read() or {}) if self.is_open() else {}
+        try:
+            d = (self.keys.read() or {}) if self.is_open() else {}
+        except Exception:                                   # de otro usuario de Windows, o dañado
+            d = {}
         return "" if not d or d.get("nuevo") or not self._get("id") else f"{server(self.cfg)}/#{d['enlace']}"
 
     def close(self) -> None:
@@ -323,12 +349,17 @@ class Guests:
                 continue
             ph = self.s.photos.get(k)
             if ph is not None:
-                out[k] = {"path": r["path"], "version": str(r["version"]), "when": ph.when, "sources": [ph.path, *ph.extras]}
+                out[k] = {"path": r["path"], "version": self._version(r["version"]), "mark": self._get("mark", CLEAN), "when": ph.when, "sources": [ph.path, *ph.extras]}
         for k, u in st.section("guest_uploads").items():    # las de los invitados que has aceptado
             path = os.path.join(self.dir, u["file"])
             if k not in off and k not in gone and os.path.isfile(path):
-                out[k] = {"path": path, "version": "1", "when": dt.datetime.fromtimestamp(u["at"]), "sources": [path]}
+                out[k] = {"path": path, "version": "1", "mark": CLEAN, "when": dt.datetime.fromtimestamp(u["at"]), "sources": [path]}
         return out
+
+    def _version(self, developed) -> str:
+        """Lo que hace que una copia ya no valga: otro revelado, otra marca u otro nombre en ella."""
+        mark = self._get("mark", CLEAN)
+        return str(developed) if mark == CLEAN else f"{developed}|{mark}|{self._get('event', {}).get('studio', '')}"
 
     def _allowed(self, want: dict) -> tuple[dict, dict]:
         """(lo que puede salir, {foto: motivo}). La regla es la de siempre; aquí solo se le pregunta."""
@@ -503,7 +534,6 @@ class Guests:
         from PIL import Image
         from protection import profiles as PP
         from protection import renditions as R
-        base = PP.get(self._get("mark", "clean"), self.cfg)
         studio = self._get("event", {}).get("studio", "")
         fotos, rows, first = {}, {}, self._first()
         try:
@@ -517,6 +547,7 @@ class Guests:
                     self._flush()
                 src = w["path"]
                 stamp = f"{k}|{w['version']}"
+                base = PP.get(w["mark"], self.cfg)
                 try:
                     for size, px, q in SIZES:
                         top = base.get("max_px") or px
@@ -550,6 +581,8 @@ class Guests:
                 for k, row in rows.items():
                     if row["id"] not in bad and row["id"] not in gone:
                         self.s.store.put(P, k, row)
+                if rows and not self._get("first"):
+                    self.s.store.put(S, "first", time.time())
                 self._flush()
             self._gone([k for k, row in rows.items() if row["id"] in gone])
         finally:
@@ -691,17 +724,51 @@ class Guests:
     def state(self) -> dict:
         st = self.s.store
         if not st or not self._get("opened"):
-            return {"open": False, "enabled": enabled(self.cfg)}
+            return {"open": False, "closed": False, "enabled": enabled(self.cfg)}
         have, want = st.section(P), self.wanted() if self.is_open() else {}
         box = st.section("guest_inbox").values()
         return {"open": self.is_open(), "enabled": enabled(self.cfg), "closing": bool(self._get("closing")), "until": self._get("until"),
-                "ends_soon": self.is_open() and time.time() >= self._get("until") - WARN_DAYS * 86400,
+                "closed": bool(self._get("closed")), "created": bool(self._get("id")), "first": self._get("first"), "mark": self._get("mark", CLEAN),
+                "expired": self.is_open() and time.time() >= self._get("until"),
+                "ends_soon": self.is_open() and time.time() >= self._get("until") - WARN_DAYS * 86400 and self._get("let") != self._get("until"),
                 "published": sum(bool(r["version"]) for r in have.values()), "waiting": sum((have.get(k) or {}).get("version") != w["version"] and k not in self.blocked
                                                        for k, w in want.items()),
                 "blocked": dict(self.blocked), "unread": list(self.unread), "offline": self.offline, "error": self.error,
                 "requests": sum(r["kind"] == "remove" for r in box), "uploads": sum(r["kind"] == "upload" for r in box),
                 "which": self._get("which", KEPT), "event": self._get("event", {}), "moments": self._get("moments", []),
                 "groups": self._get("groups", []), "download": self._get("download", True), "upload": self._get("upload", False)}
+
+    def listing(self) -> list[dict]:
+        """Las fotos que conservas, en orden: {key, name, path, version, moment, groups, guest, state, why}. `state`: out (publicada), queue
+        (en cola), pick (falta elegirla), off (quitada de la galería), wall (quitada de la pantalla), gone (la pidieron quitar) o blocked
+        (no puede salir, con su `why`)."""
+        st, s = self.s.store, self.s
+        if not st:
+            return []
+        have, tags = st.section(P), st.section("guest_tags")
+        off, hand, gone = st.section("guest_off"), st.section("guest_hand"), set(self._get("gone", []))
+        which, moments, first = self._get("which", KEPT), self._get("moments", []), self._first()
+        groups = {g["id"] for g in self._get("groups", [])}
+        rows = [dict(r, guest=False) for r in s.wall("fav" if which == FAV else "kept")]
+        for k in s.wall_hidden():
+            ph, out = s.photos.get(k), (s.rec.get(k) or {}).get("out")
+            if ph is not None and out and ph.keep and (ph.fav or (ph.reviewed and which != FAV)):
+                rows.append({"key": k, "name": ph.name, "path": os.path.join(s.dir, out), "version": s.rec[k].get("at", ""), "guest": False, "wall": True})
+        for k, u in st.section("guest_uploads").items():
+            rows.append({"key": k, "name": u.get("who") or "", "path": os.path.join(self.dir, u["file"]), "version": "1", "guest": True, "at": u["at"]})
+        out = []
+        for r in rows:
+            k = r["key"]
+            ph = s.photos.get(k)
+            when = ph.when if ph is not None else dt.datetime.fromtimestamp(r["at"]) if r["guest"] else None
+            t, sent = tags.get(k, {}), have.get(k) or {}
+            want = "1" if r["guest"] else self._version(r["version"])
+            state = ("gone" if k in gone else "off" if k in off else "wall" if r.get("wall") else "blocked" if k in self.blocked else
+                     "pick" if which == HAND and not r["guest"] and k not in hand else "out" if sent.get("version") == want else "queue")
+            out.append({"key": k, "name": r["name"], "path": r["path"], "version": str(r["version"]), "guest": r["guest"], "state": state,
+                        "why": self.blocked.get(k, ""), "moment": t["m"] if "m" in t else moment_at(moments, when, first),
+                        "groups": [g for g in t.get("g", []) if g in groups], "when": when.replace(tzinfo=None) if when else None})
+        return sorted(out, key=lambda r: r["when"] or dt.datetime.max)
 
     def _tell(self) -> None:
         if self.on_change:

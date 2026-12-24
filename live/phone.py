@@ -70,7 +70,7 @@ class Receiver:
         self.key = base64.urlsafe_b64decode(keys["key"] + "=")
         self.done, self.on_event = done or _Memory(), on_event or (lambda _k, _d: None)
         self.address, self.port, self.min_free, self.now = address or lan_address(), port, min_free, now
-        self.phones: dict[str, dict] = {}                   # móvil -> {name, photos, at, left}
+        self.phones: dict[str, dict] = {}                   # móvil -> {name, photos, at, left, refused, app}
         self.lk = threading.Lock()
         self.files: dict[str, threading.Lock] = {}          # un trozo de cada foto a la vez
         self.bad: dict[str, tuple[int, float]] = {}
@@ -109,11 +109,11 @@ class Receiver:
 
     def _tell(self, kind: str, phone: str, **d) -> None:
         with self.lk:
-            p = self.phones.setdefault(phone, {"name": "", "photos": 0, "at": 0.0, "left": 0})
+            p = self.phones.setdefault(phone, {"name": "", "photos": 0, "at": 0.0, "left": 0, "refused": 0, "app": False})
             if kind == "hello":
                 p["name"] = d["name"]
             elif kind == "list":
-                p["left"] = d["left"]
+                p["left"], p["refused"] = d["left"], d["refused"]
             elif kind == "photo":
                 p["photos"] += 1
                 p["left"] = max(0, p["left"] - 1)
@@ -153,7 +153,7 @@ class Receiver:
                 no.append(fid)
             else:
                 have[fid] = self._have(phone, fid)
-        self._tell("list", phone, left=sum(n >= 0 for n in have.values()))
+        self._tell("list", phone, left=sum(n >= 0 for n in have.values()), refused=len(no))
         return {"have": have, "refused": no}
 
     def chunk(self, phone: str, fid: str, offset: int, b: bytes) -> dict:
@@ -289,6 +289,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 except X.CryptError:
                     raise PhoneError(422, "key") from None
             out, code = self._do(r, phone, p, b), 200
+            if phone in r.phones:
+                r.phones[phone]["app"] = sealed
         except PhoneError as e:
             out, code = e.body, e.status
         data = json.dumps(out, ensure_ascii=False).encode()
