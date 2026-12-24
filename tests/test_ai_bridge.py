@@ -73,12 +73,44 @@ def drop_zz():
         REG._REGISTRY.pop(k)
 
 
+def full_sids(sddl: str) -> str:
+    """La SDDL con cada cuenta como S-1-…: Windows abrevia las conocidas («LA» = el administrador local, RID 500, la
+    cuenta de las máquinas de GitHub), y es la misma cuenta escrita de otra forma."""
+    import ctypes
+    import re
+    from ctypes import wintypes as W
+    adv, k32 = ctypes.windll.advapi32, ctypes.windll.kernel32
+    adv.ConvertStringSidToSidW.argtypes = [W.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(W.LPWSTR)]
+    k32.LocalFree.argtypes = [ctypes.c_void_p]
+
+    def one(m):
+        psid, out = ctypes.c_void_p(), W.LPWSTR()
+        if not adv.ConvertStringSidToSidW(m.group(2), ctypes.byref(psid)):
+            raise OSError(f"SID desconocido en la DACL: {m.group(2)}")
+        try:
+            if not adv.ConvertSidToStringSidW(psid, ctypes.byref(out)):
+                raise OSError("ConvertSidToStringSid")
+            text = out.value
+            k32.LocalFree(out)
+            return m.group(1) + text + ")"
+        finally:
+            k32.LocalFree(psid)
+    return re.sub(r"(\([^;()]*;[^;()]*;[^;()]*;[^;()]*;[^;()]*;)([^;()]+)\)", one, sddl)
+
+
 class Pipes(unittest.TestCase):
+    def test_full_sids_only_spells_out_the_same_account(self):
+        me = PP.current_sid()
+        self.assertEqual(full_sids(f"D:P(A;;FA;;;{me})"), f"D:P(A;;FA;;;{me})")
+        self.assertEqual(full_sids("D:P(A;;FA;;;BA)"), "D:P(A;;FA;;;S-1-5-32-544)")     # administradores: otra
+        self.assertNotEqual(full_sids("D:P(A;;FA;;;WD)"), f"D:P(A;;FA;;;{me})")           # todos: nunca
+
     def test_owner_only_and_single(self):
         name = PP.random_name()
         s = PP.Server(name)
         try:
-            self.assertEqual(PP.dacl_of(s.h), f"D:P(A;;FA;;;{PP.current_sid()})")   # nadie más: ni otras cuentas
+            self.assertEqual(full_sids(PP.dacl_of(s.h)), f"D:P(A;;FA;;;{PP.current_sid()})")  # nadie más
             t = threading.Thread(target=lambda: s.accept(5))
             t.start()
             c = PP.Client(name)
