@@ -1,0 +1,8 @@
+{
+ "sha256": "931a1d197995ca6c0ef14096fea6665f3bb6dfe384048184d950eb1ce447d045",
+ "counts": {
+  "graphics": 46,
+  "flow": 8
+ },
+ "note": "Huella del examen fijo (ai_system/exam.py). No se cambia sin subir la versión de nuevos.json."
+}
