@@ -353,6 +353,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-344 | SIGNAGE: no se puede aprobar una propuesta sin ningún diseño. | Aprobado por David (24/12/2026) |
 | D-345 | SPORTS: el reconocimiento y la agrupación por caras **ya no esperan a la revisión legal** («lo de las caras que esperan al abogado, saltatelo, adelante»). Cambia D-324 en ese punto. Sigue lo demás: apagado de fábrica, permiso por persona, firma del tutor en menores, todo en el PC y cifrado, borrado al retirar el permiso. El selfie de invitados (D-218, D-221) no entra aquí. | Decidida por David (24/12/2026) |
 | D-346 | **Adelante** con las apps de escaneo, de conexión con la cámara y la web para que los invitados de una boda se descarguen sus fotos («adelante, hazlas»). Se programan en local; desplegar, cuentas y tiendas, cuando lo diga David. El selfie, fuera de la primera versión. | Decidida por David (24/12/2026); lo del selfie, del coordinador |
+| D-347 | Las palabras en inglés aprobadas (Preflight, Preset, Check-in, Staging, Moodboard, Mockups, Stencil, Look, Comp card) **se quedan como están** («están bien así»). | Decidida por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
