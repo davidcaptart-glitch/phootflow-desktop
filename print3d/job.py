@@ -321,6 +321,105 @@ def unplaced(doc: dict) -> list[tuple[str, int]]:
     return [(x["id"], c) for x in doc["pieces"] for c in range(x["qty"]) if (x["id"], c) not in on]
 
 
+# ---------------------------------------------------------- aprovechar la altura (`tower`). `solid(pieza)` → `clash.Solid`; se llaman en otro hilo
+SUPPORT_FILL = 0.15                          # de partida: cuánto del aire de debajo se llena de soporte. Lo de verdad lo dice el programa del usuario
+
+
+def _put(doc: dict, trays: list[dict]) -> None:
+    """Las bandejas de una propuesta, en el trabajo."""
+    by = {x["id"]: stand(x) for x in doc["pieces"]}
+    doc["trays"] = [[{**o, **({"base": by[o["id"]]} if "rot" in o or o.get("z") else {})} for o in t["items"]] for t in trays]
+
+
+def _shapes(doc: dict, solid) -> list[dict]:
+    """Lo que piden `tower.fill` y compañía. Una vaciada no se vuelca: sus agujeros son para su postura."""
+    return [{"id": x["id"], "solid": solid(x), "qty": x["qty"], "tilt": x["hollow"] is None} for x in doc["pieces"]]
+
+
+def _sum_up(doc: dict, got: dict, printer: dict, material: dict, solid, plastic: dict) -> dict:
+    """Una propuesta con sus cuentas, para compararla con otra."""
+    from . import estimate as E
+    from . import tower as TW
+    d = {**doc, "trays": []}
+    _put(d, got["trays"])
+    resin = printer.get("kind") == "resin"
+    limit = printer.get("overhang_deg")
+    air = TW.air(bodies(d, 0, solid), 45.0 if limit is None else limit) if d["trays"] else TW.air([])
+    mm3 = [plastic.get(o["id"]) if not resin else piece(doc, o["id"])["mm3"] for o in (d["trays"][0] if d["trays"] else ())]
+    times = [E.resin_time(t["height"], printer, material) for t in got["trays"]] if resin else []
+    known = bool(times) and not any(t["missing"] for t in times)
+    dens = material.get("density")
+    return {"trays": len(got["trays"]), "most": max((len(t["items"]) for t in got["trays"]), default=0), "count": sum(len(t["items"]) for t in got["trays"]),
+            "height": max((t["height"] for t in got["trays"]), default=0.0), "air": air, "seconds": sum(t["seconds"] for t in times) if known else None,
+            "first": times[0]["seconds"] if known else None, "mm3": None if None in mm3 else sum(mm3),
+            "support_g": air["mm3"] / 1000 * SUPPORT_FILL * dens if dens and not resin else None, "items": d["trays"], "left": got["left"]}
+
+
+def compare(doc: dict, printer: dict, material: dict, solid, plastic: dict | None = None, tilt: bool = False, tall: float | None = None) -> dict:
+    """«Colocar solas», de las dos formas: {"flat", "high", "say": lo de `tower.tell`}. No cambia el trabajo: `use` pone la que se elija."""
+    from . import tower as TW
+    kept, pieces = [o for o in _all(doc) if o["locked"]], _shapes(doc, solid)
+    a = PL.arrange(_plate(doc), printer, doc["gap_mm"], kept)              # por la caja; por la forma a veces caben más
+    b = TW.fill(pieces, printer, doc["gap_mm"], flat=True, keep=kept)
+    flat = min((a, b), key=lambda g: (len(g["left"]), len(g["trays"]), -max((len(t["items"]) for t in g["trays"]), default=0)))
+    high = TW.fill(pieces, printer, doc["gap_mm"], tilt=tilt, tall=tall, keep=kept)
+    was = {(o["id"], o["copy"]) for o in kept}
+    for g in (flat, high):
+        for t in g["trays"]:
+            t["items"] = [{**o, "locked": (o["id"], o["copy"]) in was} for o in t["items"]]
+    flat, high = (_sum_up(doc, g, printer, material, solid, plastic or {}) for g in (flat, high))
+    return {"flat": flat, "high": high, "say": TW.tell(flat, high, printer)}
+
+
+def use(doc: dict, option: dict) -> None:
+    doc["trays"] = json.loads(json.dumps(option["items"]))
+
+
+def hollows(doc: dict, k: int, printer: dict, solid) -> list[dict]:
+    """Qué piezas de esa bandeja caben en el hueco de otra: [{"host": (id, copia), "who": id, "items": ya puestas, "up": lo que se levantan del suelo}]."""
+    from . import tower as TW
+    here = bodies(doc, k, solid)
+    free = {(o["id"], o["copy"]) for o in doc["trays"][k] if not o["locked"]}
+    out, done = [], set()
+    for host in here:
+        x = piece(doc, host["key"][0])
+        if x["id"] in done:                                    # otra copia de la misma daría lo mismo
+            continue
+        done.add(x["id"])
+        for y in doc["pieces"]:
+            who = [b for b in here if b["key"][0] == y["id"] and b["key"] in free and b["key"] != host["key"]]
+            if y["id"] == x["id"] or not who or y["mm3"] >= x["size"][0] * x["size"][1] * x["size"][2]:
+                continue
+            rest = [b for b in here if b["key"] != host["key"] and b["key"][0] != y["id"]]
+            got = TW.nest(host, [{"key": b["key"], "solid": b["solid"], "tilt": y["hollow"] is None} for b in who], rest, printer, doc["gap_mm"])
+            if got:
+                out.append({"host": host["key"], "who": y["id"], "items": [{**o, "base": stand(y)} for o in got], "up": min(o["z"] for o in got)})
+    return sorted(out, key=lambda h: -len(h["items"]) * piece(doc, h["who"])["size"][0] * piece(doc, h["who"])["size"][1])
+
+
+def put_in(doc: dict, k: int, items: list[dict]) -> None:
+    """Poner esas copias como dicen `items`; las demás se quedan."""
+    new = {(o["id"], o["copy"]): o for o in items}
+    doc["trays"][k] = [dict(new.get((o["id"], o["copy"]), o)) for o in doc["trays"][k]]
+
+
+def tower_step(x: dict, sep: float, solid) -> float:
+    from . import tower as TW
+    return TW.step(solid(x), sep)
+
+
+def stack(doc: dict, printer: dict, tall: dict) -> dict:
+    """Torres: {pieza: (cuántas por torre, cuánto sube cada una: `tower_step`)}. Las demás piezas se quedan sueltas; lo que lleva candado, en su sitio."""
+    from . import tower as TW
+    kept = [o for o in _all(doc) if o["locked"]]
+    got = TW.towers(_plate(doc), printer, doc["gap_mm"], tall, kept)
+    was = {(o["id"], o["copy"]) for o in kept}
+    for t in got["trays"]:
+        t["items"] = [{**o, "locked": (o["id"], o["copy"]) in was} for o in t["items"]]
+    _put(doc, got["trays"])
+    return got
+
+
 def outside(doc: dict, k: int, printer: dict) -> list[tuple]:
     return PL.outside(doc["trays"][k], _plate(doc), printer)
 

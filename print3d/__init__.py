@@ -6,6 +6,7 @@
     hollow    vaciar dejando una pared, con refuerzo por dentro y agujeros de salida (`drill`)
     orient    tres posturas para imprimirla, cada una con su razón
     plate     repartir piezas y copias en bandejas o cubas: una propuesta
+    tower     aprovechar la altura: unas sobre otras, en el hueco de otra y en torres. También propuestas
     clash     si se pisan, van muy juntas o no se podrían separar, por su forma
     cards     las fichas de impresora y de material del usuario
     estimate  material, tiempo de resina y coste: calculados, nunca medidos

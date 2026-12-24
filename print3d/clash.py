@@ -183,7 +183,7 @@ def pair(a: dict, b: dict, gap: float) -> dict | None:
             k = pts[deep][np.linspace(0, deep.sum() - 1, min(5, int(deep.sum()))).astype(int)]
             if _buried(y["solid"].p, y["solid"].t, (k - y["at"]) @ y["rot"]).any():
                 return {"how": "inside", "at": _few(k)}
-    return {"mm": least, "at": _few(q[[int(d.argmin())]])} if least < gap - 1e-6 else None
+    return {"mm": least, "at": _few(q[[int(d.argmin())]])} if least < gap * 0.99 - 1e-6 else None
 
 
 # ------------------------------------------------------------------ por dónde se saca

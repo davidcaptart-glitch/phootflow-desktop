@@ -182,6 +182,45 @@ class TestBandejas(Base):
         b["x"] += 1
         self.assertFalse(J.found(doc, 0, lambda x: s)["stuck"][0]["meant"])
 
+    def test_colocar_solas_de_las_dos_formas(self):
+        J.set_qty(self.doc, self.a, 14)
+        J.place(self.doc, PR)
+        self.doc["trays"][0][0]["locked"] = True
+        fixed, was = dict(self.doc["trays"][0][0]), json.dumps(self.doc)
+        solid = {x["id"]: CL.Solid(*J.mesh(self.cfg, self.doc, x)) for x in self.doc["pieces"]}
+        look = lambda x: solid[x["id"]]  # noqa: E731
+        got = J.compare(self.doc, PR, MAT, look)
+        self.assertEqual(json.dumps(self.doc), was)
+        self.assertEqual((got["flat"]["count"], got["high"]["count"]), (15, 15))
+        self.assertLess(got["high"]["trays"], got["flat"]["trays"])
+        self.assertTrue(got["say"]["gain"] and got["say"]["cost"])
+        J.use(self.doc, got["high"])
+        self.assertIn(fixed, self.doc["trays"][0])
+        self.assertEqual(J.stops(self.doc, 0, PR, lambda x: None, J.found(self.doc, 0, look)), [])
+        self.assertEqual(J.normalize(json.loads(json.dumps(self.doc)))["trays"], self.doc["trays"])
+        json.dumps(got["say"])
+
+    def test_meter_en_un_hueco_y_torres(self):
+        from tests.test_print3d_check import cup
+        big = J.add(self.cfg, self.doc, "Vaso", *cup())
+        self.doc["pieces"] = [big, self.a]
+        p, t = box((0, 0, 0), (9, 9, 9))
+        self.doc["pieces"].append(J.make(self.cfg, self.doc, "Dado", p, t))
+        self.doc["gap_mm"] = 1.0
+        J.place(self.doc, {**PR, "x_mm": 120})
+        solid = {x["id"]: CL.Solid(*J.mesh(self.cfg, self.doc, x)) for x in self.doc["pieces"]}
+        look = lambda x: solid[x["id"]]  # noqa: E731
+        got = J.hollows(self.doc, 0, {**PR, "x_mm": 120}, look)
+        self.assertEqual([(h["host"], len(h["items"])) for h in got], [((big["id"], 0), 1)])
+        J.put_in(self.doc, 0, got[0]["items"])
+        self.assertAlmostEqual(got[0]["up"], 3, delta=0.02)
+        r = J.found(self.doc, 0, look)
+        self.assertEqual((r["clash"], r["close"], r["stuck"]), ([], [], []))
+        up = J.tower_step(self.a, 0.2, look)
+        J.stack(self.doc, PR, {self.a["id"]: (2, up)})
+        self.assertAlmostEqual(max(o.get("z", 0) for o in self.doc["trays"][0] if o["id"] == self.a["id"]), 10.2, delta=0.03)
+        self.assertEqual(J.found(self.doc, 0, look)["close"], [])       # en la torre vale su separación
+
     def test_salida(self):
         J.place(self.doc, PR)
         items = J.output(self.cfg, self.doc, 0)
