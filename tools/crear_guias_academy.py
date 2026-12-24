@@ -78,6 +78,12 @@ repetidas y el recorte sugerido. Marca descartes, pero **no mueve ni borra nada*
 **3 Exportar** revela a resolución completa las conservadas. El panel de progreso dice cuánto queda y
 puedes seguir trabajando. Si lo prefieres, el botón del rayo, **Procesar todo**, hace los tres pasos sin parar.
 
+## 5. Subir la entrega al cliente
+Si subes la entrega a Google Drive y alguna foto no se puede publicar (alguien sin permiso, por ejemplo), antes de
+subir te dice cuáles y por qué: **Quitarlas** o **Entregarlas igual**, porque es una entrega privada. Lo que eliges
+queda apuntado. Las fotos de un menor sin quién firme y las retiradas a petición de alguien no se suben nunca. Con
+**Procesar todo** no se para a preguntar: sube lo demás, aparta esas y te lo dice al final. En el disco no cambia nada.
+
 ## Consejo
 El trabajo se guarda en `<salida>/.phootflow/`: si cierras a medias, al volver a abrir la carpeta se reanuda.
 """),

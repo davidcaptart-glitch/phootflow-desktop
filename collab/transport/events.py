@@ -168,3 +168,119 @@ def publish_session(drive, session: str, out: str, tree, zip_path=None, original
     except Exception:  # noqa: BLE001 - el registro nunca tumba una entrega
         pass
     return link
+
+
+# ------------------------------------------------------------------ quién sale en la entrega (D-343)
+WARN_TITLE = "Hay fotos que no se pueden publicar"
+ANYWAY = "events.deliver_anyway"     # actividad: «Entregarlas igual», con las originales
+HELD = "events.deliver_held"         # actividad: lo que se apartó
+
+
+def originals_of(photos) -> dict:
+    """{nombre de salida (minúsculas): ruta del original} de las fotos de la sesión (`ph.name`, `ph.path`)."""
+    return {str(p.name).lower(): p.path for p in photos if getattr(p, "path", "")}
+
+
+def _original(f: str, names: dict) -> str:
+    import engine as E
+    stem = os.path.splitext(f)[0]
+    return names.get(stem.lower()) or names.get(E.OWN_OUTPUT.sub("", stem).lower(), "")
+
+
+def check(cfg_dir: str, out: str, tree, names: dict) -> dict:
+    """Antes de subir la entrega al cliente: {warn, hard, errors}. `warn` / `hard` = [{original, name, why, files}].
+    `warn` = un «no publicar» (alguien sin permiso para publicar, una sesión sensible, marcado «no compartir»…): decide
+    el usuario, «Quitarlas» o «Entregarlas igual». `hard` = no salen nunca: un menor sin quién firma, una foto retirada a
+    petición de alguien. Si un espacio no se ha podido leer (`errors`), nada sale hasta arreglarlo. Sin tocar nada; no
+    cambia lo exportado al disco."""
+    from collab.transport import module_share as MS
+    by_orig: dict[str, list[str]] = {}
+    for r, f in tree:
+        o = _original(f, names)
+        if o:
+            by_orig.setdefault(o, []).append(os.path.join(r, f))
+    if not by_orig:
+        return {"warn": [], "hard": [], "errors": []}
+    items = [MS.Item(o, os.path.basename(o), source=o) for o in by_orig if os.path.isfile(o)]
+    plan = MS.plan(cfg_dir, items)
+    strict = {id(it) for it in plan["hard"]}
+    warn, hard = [], []
+    for it, why in zip(plan["blocked"], plan["blocked_why"]):
+        row = {"original": it.path, "name": it.name, "why": why, "files": by_orig.get(it.path, [])}
+        (hard if id(it) in strict else warn).append(row)
+    return {"warn": warn, "hard": hard, "errors": plan["errors"]}
+
+
+def without(tree, rows) -> list:
+    """El árbol sin los archivos de esas fotos."""
+    drop = {os.path.normcase(os.path.abspath(f)) for r in rows for f in r["files"]}
+    return [(r, f) for r, f in tree if os.path.normcase(os.path.abspath(os.path.join(r, f))) not in drop]
+
+
+def note(cfg_dir: str | None, out: str, action: str, rows, by: str = "") -> None:
+    """Lo decidido, a la actividad de COLLABORATION (solo se añade). Nunca falla."""
+    note_ref(cfg_dir, ref_of(out), action, rows, by)
+
+
+def note_ref(cfg_dir: str | None, ref: str, action: str, rows, by: str = "") -> None:
+    if not cfg_dir or not rows:
+        return
+    try:
+        from collab.store import Store
+        st = Store.for_cfg(cfg_dir)
+        try:
+            with st.tx() as db:
+                st.log(db, action, "", by, ref,
+                       json.dumps([{"original": r["original"], "why": r["why"]} for r in rows], ensure_ascii=False))
+        finally:
+            st.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def delivered_anyway(cfg_dir: str, ref: str) -> set:
+    """Originales (normcase) que se decidió entregar igual en esa entrega (`ANYWAY`): el aviso de los enlaces no insiste."""
+    path = os.path.join(cfg_dir, "colaboracion", "colab.db")
+    if not os.path.isfile(path):
+        return set()
+    from collab.store import Store
+    st = Store.for_cfg(cfg_dir)
+    try:
+        rows = st.q("select detail from activity where action = ? and target = ?", (ANYWAY, ref))
+    finally:
+        st.close()
+    out = set()
+    for r in rows:
+        try:
+            out |= {os.path.normcase(os.path.abspath(x["original"])) for x in json.loads(r["detail"])}
+        except (ValueError, TypeError, KeyError):
+            continue
+    return out
+
+
+def question(c: dict) -> str:
+    """El texto del aviso: qué fotos y por qué."""
+    def lines(rows):
+        return "\n".join(f"· {r['name']} — {r['why'].rstrip('.')}" for r in rows[:30]) + (
+            f"\n· y {len(rows) - 30} más" if len(rows) > 30 else "")
+    parts = []
+    if c["warn"]:
+        parts.append("Estas fotos no se pueden publicar. Es una entrega privada al cliente: decide tú si van.\n"
+                     + lines(c["warn"]))
+    if c["hard"]:
+        parts.append("Estas no se entregan nunca (un menor sin quién firma, o retiradas a petición de alguien):\n"
+                     + lines(c["hard"]))
+    return "\n\n".join(parts)
+
+
+def unattended_text(c: dict) -> str:
+    """Lo que se dice al final de un proceso desatendido: se subió lo demás y se apartaron estas."""
+    rows = c["warn"] + c["hard"]
+    if c["errors"]:
+        return (" No se ha subido la entrega: no se ha podido leer lo que sabe un espacio de quién sale ("
+                + "; ".join(c["errors"]) + ").")
+    if not rows:
+        return ""
+    return (f" Apartadas de la entrega en Drive {len(rows)} fotos que no se pueden publicar o no se entregan nunca: "
+            + ", ".join(r["name"] for r in rows[:12]) + ("…" if len(rows) > 12 else "")
+            + ". Siguen en el disco; súbelas tú si quieres.")

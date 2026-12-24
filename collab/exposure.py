@@ -5,8 +5,9 @@ vista en los enlaces de antes hasta que se saque. Esto lo encuentra y lo saca, n
 
 - `scan(cfg)` = lo que está en un enlace vivo (`drive_link` sin quitar) y LIBRARY ya no deja salir (`module_share.plan`,
   la misma regla que al compartir). Lee lo apuntado en `drive_file` (qué archivo de Drive es cada original); no toca
-  nada ni pregunta a Drive. Las entregas de Events no se miran: si cuentan como publicar lo decide David (duda 1 del
-  repaso del 24-12-2026).
+  nada ni pregunta a Drive. Las entregas de Events (D-343) son privadas al cliente: una foto con un «no publicar» sale
+  `soft` (se ofrece sin insistir: si se dijo «Entregarlas igual» o «Dejarla» no vuelve) y la de un menor sin quién firma
+  o retirada a petición de alguien sale como las demás.
 - `describe(found)` = cuáles y en qué enlaces, para enseñarlo antes de quitar nada.
 - `withdraw(drive, cfg, found)` = la saca de cada enlace: fuera de la carpeta compartida, comprobado que ya no la ve
   nadie más y a la papelera (`drive_people.retire_file`); en un envío por correo, de la carpeta de cada persona
@@ -20,7 +21,7 @@ from __future__ import annotations
 import os
 import threading
 
-SKIP_KINDS = ("delivery",)
+SKIP_KINDS = ()
 _LISTENERS: list = []
 _LOCK = threading.Lock()
 
@@ -69,7 +70,10 @@ def scan(cfg: str, errors: list | None = None) -> list[dict]:
         rows = []
         for rec in live:
             for f in DI.files_of(links.st, rec["id"]):
-                rows.append((rec, f, MS.original_path(f["path"])))
+                p = MS.original_path(f["path"])
+                if rec["kind"] == "delivery" and rec["origin"] == "events":
+                    p = DI.original_of(p)              # la foto de Entrega, por su original
+                rows.append((rec, f, p))
     finally:
         links.close()
     paths = sorted({p for _r, _f, p in rows if p and os.path.isfile(p)})
@@ -80,14 +84,35 @@ def scan(cfg: str, errors: list | None = None) -> list[dict]:
         errors += plan["errors"]
     why = {os.path.normcase(os.path.abspath(it.path)): w for it, w in zip(plan["blocked"], plan["blocked_why"])}
     bad = set(why)
+    strict = {os.path.normcase(os.path.abspath(it.path)) for it in plan["hard"]}
+    from collab.transport import events as CTE
+    anyway: dict = {}
     out = []
     for rec, f, p in rows:
         k = os.path.normcase(os.path.abspath(p))
-        if k in bad:
-            out.append({"link": rec["id"], "title": rec["title"], "kind": rec["kind"], "origin": rec["origin"],
-                        "origin_ref": rec["origin_ref"], "file_id": f["file_id"], "path": p,
-                        "name": os.path.basename(p), "why": why[k]})
+        if k not in bad:
+            continue
+        soft = rec["kind"] == "delivery" and k not in strict
+        if soft:
+            if rec["origin_ref"] not in anyway:
+                anyway[rec["origin_ref"]] = CTE.delivered_anyway(cfg, rec["origin_ref"])
+            if k in anyway[rec["origin_ref"]]:
+                continue                               # se decidió entregarla igual: no se insiste
+        out.append({"link": rec["id"], "title": rec["title"], "kind": rec["kind"], "origin": rec["origin"],
+                    "origin_ref": rec["origin_ref"], "file_id": f["file_id"], "path": p,
+                    "name": os.path.basename(p), "why": why[k], "soft": soft})
     return out
+
+
+def keep_anyway(cfg: str, found: list[dict]) -> None:
+    """«Dejarla» en una entrega privada: queda apuntado (como «Entregarlas igual») y el aviso no vuelve a insistir."""
+    from collab.transport import events as CTE
+    by_ref: dict[str, list] = {}
+    for x in found:
+        if x.get("soft"):
+            by_ref.setdefault(x["origin_ref"], []).append({"original": x["path"], "why": x["why"]})
+    for ref, rows in by_ref.items():
+        CTE.note_ref(cfg, ref, CTE.ANYWAY, rows, "aviso")
 
 
 def signature(found: list[dict]) -> str:

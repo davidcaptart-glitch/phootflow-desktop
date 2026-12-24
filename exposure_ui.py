@@ -18,6 +18,7 @@ TITLE = "Una foto que ya no puede salir sigue compartida"
 TITLE_UNREAD = "No se sabe quién puede salir"
 REMOVE = "Quitarla de los enlaces"
 LATER = "Ahora no"
+KEEP = "Dejarla en la entrega"
 EVERY_MS = 60 * 60 * 1000
 WAIT_MS = 1500            # tras el cambio: varios cambios seguidos, una sola mirada
 
@@ -49,8 +50,10 @@ def question(found: list[dict]) -> str:
     head = ("Has marcado que esta foto no puede salir, pero sigue a la vista en enlaces que ya compartiste:"
             if n == 1 else f"Has marcado que {n} fotos no pueden salir, pero siguen a la vista en enlaces que ya "
                            "compartiste:")
-    return (head + "\n\n" + EX.describe(found) + "\n\nNo se quitan solas. «Quitarla de los enlaces» las saca de cada "
-            "uno y comprueba que ya no las ve nadie; lo demás sigue igual.")
+    priv = ("\n\nEs una entrega privada al cliente: puedes dejarla; no se volverá a preguntar."
+            if any(x.get("soft") for x in found) else "")
+    return (head + "\n\n" + EX.describe(found) + priv + "\n\nNo se quitan solas. «Quitarla de los enlaces» las saca "
+            "de cada uno y comprueba que ya no las ve nadie; lo demás sigue igual.")
 
 
 def unread_text(errors: list[str]) -> str:
@@ -123,7 +126,9 @@ class Watch(QObject):
             self.told = ""
         if not found or EX.signature(found) == self.dismissed:
             return
-        if _ask(self.parent_w, TITLE, question(found), [REMOVE, LATER]) != 0:
+        soft = all(x.get("soft") for x in found)
+        if _ask(self.parent_w, TITLE, question(found), [REMOVE, KEEP if soft else LATER]) != 0:
+            EX.keep_anyway(self.cfg, found)       # en una entrega privada, no se insiste (D-343)
             self.dismissed = EX.signature(found)
             return
         self.dismissed = ""

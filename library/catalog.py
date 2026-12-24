@@ -1174,9 +1174,10 @@ class Catalog:
         """¿Se puede publicar? No, si muestra (depicts confirmado, también el de su original o de lo que compone:
         `lineage`) a alguien sensible sin permiso de publicar —un
         menor sin quién firma, un «no», o una persona propia sin consentimiento registrado—, si su tipo es sensible
-        o si el activo es privado. Nunca usa caras: solo relaciones confirmadas."""
+        o si el activo es privado. Nunca usa caras: solo relaciones confirmadas. `hard` = los motivos que ni una entrega
+        privada al cliente deja pasar (D-343): un menor sin quién firma, una foto retirada a petición de alguien."""
         a = self.asset(aid)
-        reasons = []
+        reasons, hard = [], []
         if not a:
             return {"blocked": True, "reasons": ["No está en el catálogo."]}
         if self.schema.is_sensitive_asset(a["type"]):
@@ -1194,11 +1195,18 @@ class Catalog:
                 continue
             p = e.get("privacy") or {}
             if e["source"] == "library":
-                c = (e.get("data") or {}).get("consent_publish", "")
-                p = {"publish": c == "si", "reason": "" if c == "si" else "sin consentimiento para publicar"}
+                d = e.get("data") or {}
+                c = d.get("consent_publish", "")
+                p = {"publish": c == "si", "reason": "" if c == "si" else
+                     ("menor sin quién firma" if d.get("minor") else "sin consentimiento para publicar"),
+                     "hard": bool(d.get("minor")) and c != "si"}
             if not p.get("publish", False):
-                reasons.append(f"{e['name']}: {p.get('reason') or 'no se puede publicar'}.")
-        return {"blocked": bool(reasons), "reasons": reasons, "visibility": a["perms"].get("visibility", "private")}
+                text = f"{e['name']}: {p.get('reason') or 'no se puede publicar'}."
+                reasons.append(text)
+                if p.get("hard"):
+                    hard.append(text)
+        return {"blocked": bool(reasons), "reasons": reasons, "hard": hard,
+                "visibility": a["perms"].get("visibility", "private")}
 
     # ================================================================== sugerencias
     def suggest_from_names(self, aid: str, min_len: int = 4) -> list[dict]:

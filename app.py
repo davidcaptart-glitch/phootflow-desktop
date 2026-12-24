@@ -65,6 +65,7 @@ _APPDATA = os.environ.get("APPDATA") or os.path.expanduser("~/.config")
 CFG_DIR = os.path.join(_APPDATA, APP)
 CLOUDS = ["No subir", "Google Drive (sube y crea enlace)", "Carpeta sincronizada (Amazon Photos u otra)"]
 UPDATE_EVERY_MS = 4 * 3600 * 1000
+DELIVERY_ASK = None   # pruebas: fn(comprobación) -> «remove» / «anyway» en lugar de la ventana (D-343)
 ROLE_IDX = Qt.UserRole + 1
 THUMB_CACHE = 600  # miniaturas decodificadas en memoria a la vez (con 2000 fotos no caben todas)
 
@@ -114,11 +115,15 @@ class Worker(QThread):
     calibrated = Signal(dict)  # ajustes únicos de la sesión (curva, color) para el revelado
     done = Signal(str, str)  # resumen, enlace
     failed = Signal(str)
+    ask_delivery = Signal(object)  # fotos que no se pueden publicar antes de subir la entrega (D-343)
 
     def __init__(self, mode, photos, st, src, out, cloud=None):
         super().__init__()
         self.mode, self.photos, self.st, self.src, self.out, self.cloud = mode, photos, st, src, out, cloud or {}
         self.cancel = False
+        self.held_note = ""        # lo apartado de la entrega, para el resumen
+        self.answer = None         # «remove» / «anyway», de la ventana
+        self.answered = threading.Event()
         self.overrides: dict = {}  # ruta (normcase) -> ajustes de Studio para exportar esa foto con ellos
 
     def run(self):
@@ -447,7 +452,42 @@ class Worker(QThread):
         if errs:
             msg += f" {errs} fotos fallaron (ver informe.csv)."
         msg += E.same_name_text(self.photos, self.st, self.out)
+        msg += self.held_note
         self.done.emit(msg, link)
+
+    def delivery_privacy(self, tree):
+        """D-343: antes de subir la entrega, las fotos que no se pueden publicar se dicen y decide el usuario
+        («Quitarlas» / «Entregarlas igual»); un menor sin quién firma y lo retirado a petición no salen nunca. En
+        «procesar todo» (desatendido) no se espera: se apartan y se dice al final. Un espacio que no se puede leer: no
+        sale nada (None). Lo exportado al disco no cambia. Queda en la actividad de COLLABORATION."""
+        from collab.transport import events as CTE
+        c = CTE.check(CFG_DIR, self.out, tree, CTE.originals_of(self.photos))
+        if c["errors"]:
+            self.held_note = CTE.unattended_text(c)
+            if self.mode != "auto":
+                self._ask_window(c)
+            return None
+        if not c["warn"] and not c["hard"]:
+            return tree
+        anyway = False
+        if self.mode != "auto":
+            anyway = self._ask_window(c) == "anyway" and bool(c["warn"])
+        if anyway:
+            CTE.note(CFG_DIR, self.out, CTE.ANYWAY, c["warn"])
+        held = c["hard"] + ([] if anyway else c["warn"])
+        CTE.note(CFG_DIR, self.out, CTE.HELD, held, "desatendido" if self.mode == "auto" else "")
+        self.held_note = CTE.unattended_text({"warn": held, "hard": [], "errors": []})
+        return CTE.without(tree, held)
+
+    def _ask_window(self, c) -> str:
+        """Pregunta en la ventana y espera la respuesta (cancelar = quitarlas)."""
+        self.answer = None
+        self.answered.clear()
+        self.ask_delivery.emit(c)
+        while not self.answered.wait(0.2):
+            if self.cancel:
+                return "remove"
+        return self.answer or "remove"
 
     def upload(self, zip_path) -> str:
         kind = self.cloud.get("kind", 0)
@@ -457,6 +497,10 @@ class Worker(QThread):
         # JPG de antes con un nombre que ahora comparten dos fotos: se quedan en el disco, no en la entrega nueva
         old = {os.path.normcase(p) for p in E.stale_outputs(self.photos, self.out)}
         tree = [(r, f) for r, f in tree if os.path.normcase(os.path.join(r, f)) not in old]
+        if kind in (1, 2):
+            tree = self.delivery_privacy(tree)
+            if tree is None:                 # un espacio que no se puede leer: no se sube nada (se dice)
+                return ""
         if kind == 2:  # carpeta local que sincroniza otra aplicación (proveedor común de storage/)
             import storage.providers as SPR
             prov = SPR.SyncedFolderProvider(SPR.Account("events", "synced", root=self.cloud["folder"]))
@@ -2851,6 +2895,8 @@ class Main(QMainWindow):
         worker.calibrated.connect(lambda d: setattr(self, "session_extra", dict(d, _cube=st_cube)))
         worker.done.connect(self.on_done)
         worker.failed.connect(self.on_failed)
+        if hasattr(worker, "ask_delivery"):
+            worker.ask_delivery.connect(lambda c, w=worker: self.on_delivery_ask(w, c))
         self.busy(True)
         worker.start()
 
@@ -2894,6 +2940,28 @@ class Main(QMainWindow):
     def _progress_end(self, msg, ok=True):
         if self.prog_panel is not None:
             self.prog_panel.finish(msg, ok)
+
+    def on_delivery_ask(self, worker, c):
+        """D-343: qué fotos de la entrega no se pueden publicar y por qué. «Quitarlas» (por defecto) o «Entregarlas
+        igual»; lo que no sale nunca solo se dice. La respuesta vuelve al hilo de la exportación."""
+        from collab.transport import events as CTE
+        if DELIVERY_ASK is not None:
+            ans = DELIVERY_ASK(c)
+        else:
+            m = QMessageBox(QMessageBox.Warning, CTE.WARN_TITLE,
+                            CTE.unattended_text(c).strip() if c["errors"] else CTE.question(c), QMessageBox.NoButton, self)
+            if c["warn"] and not c["errors"]:
+                rm = m.addButton("Quitarlas", QMessageBox.AcceptRole)
+                m.addButton("Entregarlas igual", QMessageBox.DestructiveRole)
+                m.setDefaultButton(rm)
+                m.exec()
+                ans = "remove" if m.clickedButton() in (rm, None) else "anyway"
+            else:
+                m.addButton("Entendido", QMessageBox.AcceptRole)
+                m.exec()
+                ans = "remove"
+        worker.answer = ans
+        worker.answered.set()
 
     def on_failed(self, msg):
         self.worker = None

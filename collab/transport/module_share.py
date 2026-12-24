@@ -168,19 +168,22 @@ def plan(cfg: str, items, own: str = "") -> dict:
     espacio, «Solo referencia», marcado para no compartirse): si ya estaba en el enlace, `publish` lo saca. Si un espacio
     no se ha podido leer (`errors`), nada sale: no se sabe si alguien de ahí dijo que no (no va a `blocked`: no se saca
     de lo ya compartido por un archivo dañado). `own` = el espacio que comparte (CELEBRATION, NIGHTLIFE, PORTRAIT): aplica
-    él sus reglas de quién sale, así que lo suyo no se mira dos veces."""
+    él sus reglas de quién sale, así que lo suyo no se mira dos veces. `hard` = lo de `blocked` que ni una entrega
+    privada al cliente deja pasar (un menor sin quién firma, una foto retirada a petición de alguien: D-343)."""
     from references import model as RM
     try:
         refs = RM.ref_only_paths(cfg)
     except Exception:  # noqa: BLE001 - sin tableros, ninguna referencia
         refs = set()
     cat = _catalog(cfg, own)
-    ok, out, blocked, why_b, unknown = [], [], [], [], 0
+    ok, out, blocked, why_b, hard, unknown = [], [], [], [], [], 0
 
-    def block(it, why):
+    def block(it, why, strict=False):
         out.append((it.name, why))
         blocked.append(it)
         why_b.append(why)
+        if strict:
+            hard.append(it)
     try:
         errors = cat.read_errors() if cat is not None else []
         for it in items:
@@ -200,7 +203,7 @@ def plan(cfg: str, items, own: str = "") -> dict:
                 ok.append(it)
                 continue
             if why:
-                block(it, why)
+                block(it, why, a is not None and bool(cat.privacy(a["id"]).get("hard")))
                 continue
             ok.append(it)
     finally:
@@ -213,7 +216,8 @@ def plan(cfg: str, items, own: str = "") -> dict:
         notes = [UNREAD + "\n· " + "\n· ".join(errors)]
     if any(i.editable for i in ok):
         notes.append(EDITABLE_WARN)
-    return {"ok": ok, "out": out, "blocked": blocked, "blocked_why": why_b, "errors": errors, "notes": notes}
+    return {"ok": ok, "out": out, "blocked": blocked, "blocked_why": why_b, "hard": hard, "errors": errors,
+            "notes": notes}
 
 
 def _safe_name(name: str) -> str:

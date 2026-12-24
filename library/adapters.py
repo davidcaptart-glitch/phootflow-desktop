@@ -74,6 +74,11 @@ def _unreadable(path: str) -> bool:
         return True
 
 
+def _unsigned_minor(p: dict) -> bool:
+    """Un menor por el que nadie ha firmado: no sale nunca, ni en una entrega privada (D-343)."""
+    return bool(p.get("minor")) and not (p.get("consent") or {}).get("by")
+
+
 class Adapter:
     name = "adapter"
     editable_in = ""
@@ -181,7 +186,8 @@ class SportsAdapter(Adapter):
                               data={"number": a.get("number", ""), "position": a.get("position", ""),
                                     "minor": a.get("minor", False), "active": a.get("active", True),
                                     "consent": st},
-                              sensitive=True, privacy={"publish": st == "ok", "reason": why}))
+                              sensitive=True, privacy={"publish": st == "ok", "reason": why,
+                                                       "hard": _unsigned_minor(a)}))
                 R.append((cref, "has", aref))
                 for tid in a.get("teams") or []:
                     R.append((f"{cref}/team:{tid}", "has", aref))
@@ -349,11 +355,11 @@ class SpacePrivacy(Adapter):
     def blocks(self, doc: dict):
         raise NotImplementedError
 
-    def _person(self, ref: str, name: str, reason: str, hidden: bool = False, **data) -> dict:
+    def _person(self, ref: str, name: str, reason: str, hidden: bool = False, hard: bool = False, **data) -> dict:
         """`hidden` = no es alguien con nombre («Un menor», «Puede salir Ana»): no sale en las listas de LIBRARY (como
         archivada), pero cuenta igual para la privacidad."""
         e = _ent(ref, "person", name, self.name, self.editable_in, data=data, sensitive=True,
-                 privacy={"publish": False, "reason": reason})
+                 privacy={"publish": False, "reason": reason, "hard": hard})
         e["archived"] = hidden
         return e
 
@@ -407,7 +413,8 @@ class CelebrationPrivacy(SpacePrivacy):
             for p in no:
                 base = f"celebration:{doc['id']}/person:{p['id']}"
                 if said.get(p["id"]) is True:
-                    out.append((path, self._person(base, p["name"], CM_REASON.get(_state(p), "no da permiso"))))
+                    out.append((path, self._person(base, p["name"], CM_REASON.get(_state(p), "no da permiso"),
+                                                   hard=_unsigned_minor(p))))
                 elif p["id"] not in said and moment.get(ph["key"]) in where[p["id"]]:
                     out.append((path, self._person(base + "/maybe", f"Puede salir {p['name']}",
                                                    "no da permiso y no se ha dicho si sale: míralo en CELEBRATION",
@@ -436,12 +443,12 @@ class NightlifePrivacy(SpacePrivacy):
             return os.path.join(folder[sid], name) if sid in folder and name else None
         out = []
         gone = self._person(f"nightlife:{doc['id']}/withdrawn", "Alguien que pidió quitar sus fotos",
-                            "pidió que se quitaran sus fotos de este evento", hidden=True)
+                            "pidió que se quitaran sus fotos de este evento", hidden=True, hard=True)
         for k in doc.get("withdrawn") or {}:
             if path(k):
                 out.append((path(k), gone))
         if (doc.get("privacy") or {}).get("minors"):
-            minor = self._person(f"nightlife:{doc['id']}/minor", "Un menor", "sale un menor y nadie ha firmado", hidden=True)
+            minor = self._person(f"nightlife:{doc['id']}/minor", "Un menor", "sale un menor y nadie ha firmado", hidden=True, hard=True)
             for k, by in (doc.get("minor_photos") or {}).items():
                 if by == "" and path(k):
                     out.append((path(k), minor))

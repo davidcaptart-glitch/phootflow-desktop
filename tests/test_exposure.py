@@ -146,7 +146,9 @@ class ExposureTest(unittest.TestCase):
             cat.close()
         self.assertTrue(self.watch.wait.isActive())
         found = EX.scan(self.cfg)
-        self.assertEqual([x["title"] for x in found], ["Cartel"])   # la entrega de Events, no (duda 1, la decide David)
+        self.assertEqual(sorted((x["title"], x["soft"]) for x in found), [("Cartel", False), ("Entrega", True)])
+        EX.keep_anyway(self.cfg, found)          # «Dejarla en la entrega» (D-343): no se insiste
+        self.assertEqual([x["title"] for x in EX.scan(self.cfg)], ["Cartel"])
 
 
 if __name__ == "__main__":
