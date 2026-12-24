@@ -336,16 +336,23 @@ class ItemStrip(QFrame):
 
 
 # ------------------------------------------------------------------ propiedades
+class _Body(QWidget):
+    """El contenido se ajusta siempre al ancho del panel: nada se queda debajo de la barra."""
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+
 class PropsPanel(QFrame):
     """Propiedades: tarjetas con un dato (`fact`) o con controles (`card`), la ficha del proyecto (`table`) y abajo,
     fijo, el siguiente paso (`set_next`)."""
 
-    def __init__(self, title: str = "Propiedades"):
+    def __init__(self, title: str = "Propiedades", width: int = PROPS_WIDTH):
         super().__init__()
         self.setObjectName("wsProps")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(f"QFrame#wsProps {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}")
-        self.setFixedWidth(PROPS_WIDTH)
+        self.setFixedWidth(width)
         v = QVBoxLayout(self)
         v.setContentsMargins(10, 6, 10, 10)
         v.setSpacing(8)
@@ -357,13 +364,14 @@ class PropsPanel(QFrame):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.body = QWidget()
+        self.body = _Body()
         self.lay = QVBoxLayout(self.body)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(8)
         self.lay.addStretch(1)
         scroll.setWidget(self.body)
         v.addWidget(scroll, 1)
+        self.pages: dict[str, QWidget] = {}
         self.facts: dict[str, QLabel] = {}
         self.rows: dict[str, tuple[QLabel, QLabel]] = {}
         self.next_lab = QLabel("Siguiente paso")
@@ -374,6 +382,7 @@ class PropsPanel(QFrame):
         self.b_next.setCursor(Qt.PointingHandCursor)
         self.b_next.clicked.connect(self._run_next)
         self._next = None
+        self._page = ""
         v.addWidget(self.next_lab)
         v.addWidget(self.b_next)
         self.set_next("", None)
@@ -387,6 +396,21 @@ class PropsPanel(QFrame):
         c = Card(title)
         c.lay.setContentsMargins(12, 10, 12, 10)
         return self._add(c)
+
+    def page_card(self, page: str, widget: QWidget, title: str = ""):
+        """Los ajustes de una página (lo que antes llevaba a su derecha): arriba del todo y solo en esa página."""
+        c = self.card(title)
+        self.lay.removeWidget(c)
+        self.lay.insertWidget(len(self.pages), c)
+        c.add(widget)
+        c.setVisible(page == self._page)
+        self.pages[page] = c
+        return c
+
+    def show_page(self, key: str) -> None:
+        self._page = key
+        for k, c in self.pages.items():
+            c.setVisible(k == key)
 
     def fact(self, key: str, title: str) -> QLabel:
         """Una tarjeta con un dato que se cambia con `set_fact`; sin texto, no se ve."""
@@ -507,7 +531,8 @@ class Sides(QObject):
         for s, on in ((self.left, strip), (self.right, props)):
             if s is not None:
                 s.holder.setVisible(on)
-        if self.right is not None and hasattr(self.right.panel, "set_quiet"):
+        if self.right is not None:
+            self.right.panel.show_page(key)
             self.right.panel.set_quiet(isinstance(w, Page) and w._primary is not None)
         self.fit()
 

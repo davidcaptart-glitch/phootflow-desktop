@@ -281,6 +281,11 @@ class Page(QScrollArea):
         self._cards.addWidget(c, stretch)
         return c
 
+    def fill(self) -> None:
+        """La tarjeta con `stretch` llega hasta abajo (sin hueco vacío debajo): para una zona de trabajo."""
+        self.lay.setStretch(self.lay.count() - 1, 0)
+        self.lay.setStretchFactor(self._cards, 1)
+
     def row(self, *cards_titles: str, stretches: tuple = ()) -> list[Card]:
         """Tarjetas lado a lado."""
         h = QHBoxLayout()
@@ -398,10 +403,10 @@ class WorkspaceFrame(QWidget):
         self._side().add(w, title, True)
         return w
 
-    def props(self, title: str = "Propiedades"):
+    def props(self, title: str = "Propiedades", width: int = 0):
         """Las propiedades a la derecha, con el siguiente paso (`view_layout.PropsPanel`)."""
         from workspaces import view_layout as VL
-        w = VL.PropsPanel(title)
+        w = VL.PropsPanel(title, width or VL.PROPS_WIDTH)
         self._side().add(w, title, False)
         return w
 

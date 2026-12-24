@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGraphicsItem,
                                QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
-                               QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QSplitter, QVBoxLayout,
+                               QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QVBoxLayout,
                                QWidget)
 
 import dtf.model as DM
@@ -178,9 +178,13 @@ class SheetPage(VK.Page):
             pair.setFixedHeight(self.w_mm.sizeHint().height())
             form.addWidget(pair)
         self.form = holder
-        top.add(holder)
-        self.form_note = top.add(VK.note("Ancho, márgenes y separación son un punto de partida: dependen de la impresora, el film y "
-                        "el corte.", "faint"))
+        plate = QWidget()                    # sus medidas van a Propiedades: aquí queda sitio para el film
+        pv = QVBoxLayout(plate)
+        pv.setContentsMargins(0, 0, 0, 0)
+        pv.addWidget(holder)
+        self.form_note = VK.note("Ancho, márgenes y separación son un punto de partida: dependen de la impresora, el film y "
+                        "el corte.", "faint")
+        pv.addWidget(self.form_note)
         self.w_mm.valueChanged.connect(lambda v: self._set(width_mm=v))
         self.l_mm.valueChanged.connect(lambda v: self._set(length_mm=v if self.fixed.isChecked() else None))
         self.max_mm.valueChanged.connect(lambda v: self._set(max_length_mm=v))
@@ -190,12 +194,8 @@ class SheetPage(VK.Page):
         self.rot.toggled.connect(lambda on: self._set(rotate=bool(on)))
 
         body = self.card(stretch=1)
-        split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(440)
-        left = QWidget()
-        lv = QVBoxLayout(left)
-        lv.setContentsMargins(0, 0, 0, 0)
-        tools = QHBoxLayout()
+        lv = body.lay
+        tools = UI.FlowLayout()
         self.b_dup = VK.button("Duplicar", "ghost", None, "Ctrl+D")
         self.b_dup.clicked.connect(self.duplicate)
         self.b_rot = VK.button("Girar 90°", "ghost", None, "R")
@@ -219,7 +219,6 @@ class SheetPage(VK.Page):
         self.b_fit.clicked.connect(self.fit)
         for w in (self.b_dup, self.b_rot, self.b_lock, self.b_align, self.b_remove, self.c_snap):
             tools.addWidget(w)
-        tools.addStretch(1)
         tools.addWidget(self.b_fit)
         lv.addLayout(tools)
         self.scene = QGraphicsScene()
@@ -228,10 +227,11 @@ class SheetPage(VK.Page):
         self.canvas.zoomed.connect(lambda: setattr(self, "_fit_next", False))
         self.scene.selectionChanged.connect(self._selection)
         lv.addWidget(self.canvas, 1)
-        split.addWidget(left)
-        side = QWidget()
+        self.canvas.setMinimumHeight(220)
+        side = self.side = QWidget()
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 0, 0, 0)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.addWidget(plate)
         sv.addWidget(self._title("CIFRAS"))
         self.info = QLabel("")
         self.info.setWordWrap(True)
@@ -245,10 +245,6 @@ class SheetPage(VK.Page):
         self.missing.setToolTip("Doble clic: añade una copia debajo de lo colocado")
         self.missing.itemDoubleClicked.connect(lambda it: self.add_copy(it.data(Qt.UserRole)))
         sv.addWidget(self.missing, 1)
-        split.addWidget(side)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 1)
-        body.add(split, 1)
         for seq, fn in ((QKeySequence.Copy, self.copy), (QKeySequence.Cut, self.cut), (QKeySequence.Paste, self.paste),
                         (QKeySequence("Ctrl+D"), self.duplicate), (QKeySequence("R"), self.rotate),
                         (QKeySequence("L"), self.toggle_lock), (QKeySequence.Delete, self.remove),

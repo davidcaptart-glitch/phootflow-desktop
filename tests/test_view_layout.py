@@ -125,6 +125,19 @@ class PropsTest(unittest.TestCase):
         self.assertEqual(ran, [1])
         f.close()
 
+    def test_ajustes_de_una_pagina(self):
+        f = frame()
+        a, b = QWidget(), QWidget()
+        f.datos.page_card("prep", a)
+        f.go("prep")
+        f.datos.page_card("white", b)
+        self.assertTrue(a.isVisible() and not b.isVisible())
+        f.go("white")
+        self.assertTrue(b.isVisible() and not a.isVisible())
+        f.go("job")
+        self.assertFalse(a.isVisible() or b.isVisible())
+        f.close()
+
     def test_una_sola_accion_principal(self):
         f = frame()
         f.page("job").primary("Nuevo")

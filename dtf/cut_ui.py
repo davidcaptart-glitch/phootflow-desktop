@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPainterPath, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsPathItem,
                                QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QRadioButton, QSplitter, QVBoxLayout, QWidget)
+                               QListWidgetItem, QRadioButton, QVBoxLayout, QWidget)
 
 import dtf.cut as DC
 import dtf.model as DM
@@ -24,6 +24,7 @@ import dtf.sheet as DSH
 import dtf.store as DS
 import production_core as PC
 import theme
+import ui as UI
 import workspaces.view_kit as VK
 from dtf.prep_ui import ISSUE_COLORS
 from dtf.sheet_ui import FILM, SheetView
@@ -83,16 +84,13 @@ class CutPage(VK.Page):
         self.b_fit.clicked.connect(self.fit)
         top.addWidget(self.b_fit)
         card.add(top)
-        split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(440)
         self.scene = QGraphicsScene()
         self.canvas = SheetView(self.scene)
         self.canvas.setDragMode(SheetView.ScrollHandDrag)
-        split.addWidget(self.canvas)
-        side = QWidget()
+        side = self.side = QWidget()
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 0, 0, 0)
-        scope = QHBoxLayout()
+        sv.setContentsMargins(0, 0, 0, 0)
+        scope = UI.FlowLayout()
         self.r_job = QRadioButton("Todo el trabajo")
         self.r_design = QRadioButton("Solo este diseño")
         self.r_job.setChecked(True)
@@ -100,13 +98,13 @@ class CutPage(VK.Page):
         scope.addWidget(QLabel("Ajustes de:"))
         scope.addWidget(self.r_job)
         scope.addWidget(self.r_design)
-        scope.addStretch(1)
         sv.addLayout(scope)
         self.on = QCheckBox("Lleva corte")
         self.on.setToolTip("Sin marcar, el diseño no sale en el archivo de corte")
         self.on.toggled.connect(lambda v: self._set(on=bool(v)))
         sv.addWidget(self.on)
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.mode = QComboBox()
         for k, text in DC.MODES.items():
             self.mode.addItem(text, k)
@@ -138,13 +136,8 @@ class CutPage(VK.Page):
         self.issues.setToolTip("Clic en un aviso: lleva al sitio")
         self.issues.itemClicked.connect(self._to_issue)
         sv.addWidget(self.issues, 1)
-        split.addWidget(side)
-        self.canvas.setMinimumWidth(360)
-        split.setChildrenCollapsible(False)
-        split.setSizes([900, 480])
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 0)
-        card.add(split, 1)
+        self.canvas.setMinimumSize(360, 220)
+        card.add(self.canvas, 1)
         card.add(VK.note("Es solo la línea: la cuchilla, la fuerza y las marcas de registro las pone la máquina. No se ha "
                          "comprobado con ninguna plotter; haz una prueba antes de cortar un pedido.", "faint"))
 
@@ -170,6 +163,8 @@ class CutPage(VK.Page):
             self.did = key
             if self.design() is None:
                 self.r_job.setChecked(True)
+            else:
+                self.view.mark_design(key)
             self.refresh()
 
     def refresh(self) -> None:

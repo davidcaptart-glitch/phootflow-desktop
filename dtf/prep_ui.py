@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
-                               QSpinBox, QSplitter, QVBoxLayout, QWidget)
+                               QSpinBox, QVBoxLayout, QWidget)
 
 import dtf.model as DM
 import dtf.prep as DP
@@ -24,6 +24,7 @@ import dtf.profile as DPF
 import dtf.store as DS
 import production_core as PC
 import theme
+import ui as UI
 import workspaces.view_kit as VK
 
 # parámetro: (texto, mínimo, máximo, paso, sufijo); los de lista van en CHOICES
@@ -135,12 +136,20 @@ class PrepPage(VK.Page):
         self._busy = False
         self.timer = QTimer(self, singleShot=True, interval=180, timeout=self.render)
 
+        tools = UI.FlowLayout()
+        self.quick: list[QPushButton] = []
         top = QHBoxLayout()
-        self.design_box = QComboBox()
+        self.design_box = QComboBox(self)
         self.design_box.setMinimumWidth(260)
         self.design_box.activated.connect(lambda _: self._pick(self.design_box.currentData()))
-        top.addWidget(self.design_box)
-        top.addStretch(1)
+        self.design_box.hide()               # se elige en la tira de diseños
+        for kind in ("remove_bg", "trim", "adjust", "edges"):      # los pasos de casi siempre, a un clic
+            b = QPushButton(DP.STEPS[kind][0])
+            b.setObjectName("chip")
+            b.setToolTip(DP.STEPS[kind][2])
+            b.clicked.connect(lambda _=False, k=kind: self.add_step(k))
+            self.quick.append(b)
+            tools.addWidget(b)
         self.bg_box = QComboBox()
         for k, text in BACKGROUNDS:
             self.bg_box.addItem(text, k)
@@ -154,18 +163,17 @@ class PrepPage(VK.Page):
         top.addWidget(self.c_before)
         top.addWidget(self.c_semi)
         card = self.card(stretch=1)
+        top.addStretch(1)
+        card.add(tools)
         card.add(top)
-        split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(440)
         self.preview = Preview()
-        split.addWidget(self.preview)
-        side = QWidget()
+        side = self.side = QWidget()
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 0, 0, 0)
+        sv.setContentsMargins(0, 0, 0, 0)
         sv.addWidget(self._title("PASOS (EL ORIGINAL NO SE TOCA)"))
         self.steps = QListWidget()
         self.steps.setObjectName("list")
-        self.steps.setMaximumHeight(190)
+        self.steps.setFixedHeight(132)
         self.steps.currentRowChanged.connect(lambda _: self._load_params())
         self.steps.itemChanged.connect(self._toggled)
         sv.addWidget(self.steps)
@@ -193,12 +201,13 @@ class PrepPage(VK.Page):
         self.p_box = QWidget()
         self.p_form = QFormLayout(self.p_box)
         self.p_form.setContentsMargins(0, 0, 0, 0)
+        self.p_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         sv.addWidget(self.p_box)
         sv.addWidget(self._title("RESULTADO"))
         self.info = QLabel("")
         self.info.setWordWrap(True)
         sv.addWidget(self.info)
-        fit = QHBoxLayout()
+        fit = UI.FlowLayout()
         self.b_fit = QPushButton("Ajustar el alto a la imagen")
         self.b_fit.setToolTip("Conserva el ancho en mm y adapta el alto a la proporción del resultado")
         self.b_fit.clicked.connect(self.fit_size)
@@ -208,14 +217,13 @@ class PrepPage(VK.Page):
         for b in (self.b_fit, self.b_png):
             b.setObjectName("ghost")
             fit.addWidget(b)
-        fit.addStretch(1)
         sv.addLayout(fit)
         self.issues = QListWidget()
         self.issues.setObjectName("list")
         self.issues.setWordWrap(True)
         sv.addWidget(self.issues, 1)
         sv.addWidget(self._title("RECETAS"))
-        rr = QHBoxLayout()
+        rr = UI.FlowLayout()
         self.b_recipe = QPushButton("Aplicar receta")
         self.recipe_menu = QMenu(self.b_recipe)
         self.recipe_menu.aboutToShow.connect(self._fill_recipes)
@@ -228,12 +236,8 @@ class PrepPage(VK.Page):
         for b in (self.b_recipe, self.b_save_recipe, self.b_all):
             b.setObjectName("ghost")
             rr.addWidget(b)
-        rr.addStretch(1)
         sv.addLayout(rr)
-        split.addWidget(side)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        card.add(split, 1)
+        card.add(self.preview, 1)
         self.did: str | None = None
 
     @staticmethod
@@ -290,7 +294,7 @@ class PrepPage(VK.Page):
             self._loading = False
         on = self.design() is not None
         for w in (self.b_add, self.b_up, self.b_down, self.b_del, self.b_fit, self.b_png, self.b_recipe,
-                  self.b_save_recipe, self.b_all, self.steps, self.p_box):
+                  self.b_save_recipe, self.b_all, self.steps, self.p_box, *self.quick):
             w.setEnabled(on)
         self._fill_steps()
         if not on:

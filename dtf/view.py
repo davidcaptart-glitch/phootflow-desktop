@@ -20,20 +20,22 @@ import os
 import threading
 import time
 
-from PySide6.QtCore import QEventLoop, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QSettings, Qt, QTimer
 from PySide6.QtGui import QImageReader, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QProgressDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                               QMessageBox, QPlainTextEdit, QSpinBox, QSplitter,
+                               QMessageBox, QPlainTextEdit, QSpinBox,
                                QToolButton, QVBoxLayout, QWidget)
 
 import dtf.cut_ui as DCU
 import dtf.export_ui as DEU
 import dtf.model as DM
+import dtf.preflight as DPR
 import dtf.preflight_ui as DFP
 import dtf.prep_ui as DPU
 import dtf.profile as DPF
 import dtf.profile_ui as DFU
+import dtf.sheet as DSH
 import dtf.sheet_ui as DSU
 import dtf.white_ui as DWU
 import dtf.store as DS
@@ -47,6 +49,11 @@ TITLE = "DTF PRODUCTION"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
 LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió.",
              "missing": "No se encuentra el archivo (se movió o se borró)."}
+# «Siguiente paso» de cada página: texto y a dónde lleva
+NEXT = {"job": ("Ver los diseños", "designs"), "designs": ("Preparar los diseños", "prep"),
+        "prep": ("Poner la tinta blanca", "white"), "white": ("Colocar en la plancha", "gang_sheet"),
+        "gang_sheet": ("Ver el corte", "cut"), "cut": ("Revisar antes de imprimir", "preflight"),
+        "preflight": ("Exportar", "export")}
 # (icono, texto, existe ya): el orden de la especificación (§17)
 SECTION_KEYS = {"dashboard": "panel", "panel": "panel", "job": "job", "designs": "designs", "prep": "prep",
                 "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet", "cut": "cut",
@@ -93,10 +100,18 @@ class DtfView(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        self.frame = VK.WorkspaceFrame("dtf")
+        self.frame = VK.WorkspaceFrame("dtf", layout="route")      # propuesta C, docs/estilo_comun.md §6
         v.addWidget(self.frame)
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.strip = self.frame.strip("Diseños", add=lambda: self.add_files(), add_tip="Añadir archivos…",
+                                      empty="Aún no hay diseños. Añádelos con «+» o en el paso Diseños.")
+        self.d_list = self.strip.list
+        self.strip.picked.connect(self._design_picked)
+        self.strip.opened.connect(lambda _d: self.open_design())
+        self.strip.menuAsked.connect(self._design_menu)
+        self.props = self.frame.props(width=300)
+        self._pics: dict[tuple, QPixmap] = {}
         self.frame.add_page("panel", "Panel", "star", self._dashboard_page())
         self.frame.add_page("job", "Trabajo", "info", self._job_page())
         self.frame.add_page("designs", "Diseños", "image", self._designs_page())
@@ -107,6 +122,17 @@ class DtfView(QWidget):
         self.preflight = self.frame.add_page("preflight", "Preflight", "check", DFP.PreflightPage(self))
         self.export = self.frame.add_page("export", "Exportar", "export", DEU.ExportPage(self))
         self.frame.add_planned()          # lo que quede por hacer, del catálogo
+        for key, page in (("prep", self.prep), ("white", self.white), ("gang_sheet", self.sheets), ("cut", self.cut)):
+            self.props.page_card(key, page.side)
+            page.fill()
+        self.frame.page("designs").fill()
+        self.props.fact("size", "Tamaño de impresión")
+        self.props.fact("white", "Tinta blanca")
+        self.props.fact("notes", "Avisos")
+        self.props.table("Trabajo", [("film", "Film"), ("designs", "Diseños"), ("dpi", "Ppp efectivos"),
+                                     ("status", "Estado")])
+        self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
+        self.sheets.bridge.thumb.connect(lambda *_: self._show_big())
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -289,17 +315,12 @@ class DtfView(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         card.add(row)
-        split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(460)
-        self.d_list = QListWidget()
-        self.d_list.setObjectName("list")
-        self.d_list.setIconSize(QSize(56, 56))
-        self.d_list.currentItemChanged.connect(lambda *_: self._load_design_props())
-        self.d_list.itemDoubleClicked.connect(lambda _: self.open_design())
-        split.addWidget(self.d_list)
+        self.d_big = DPU.Preview()
+        card.add(self.d_big, 1)
         props = QWidget()
         f = QFormLayout(props)
-        f.setContentsMargins(16, 0, 0, 0)
+        f.setContentsMargins(0, 0, 0, 0)
+        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.d_name = QLineEdit()
         self.d_name.editingFinished.connect(lambda: self._set_design(name=self.d_name.text().strip()))
         self.d_w = QDoubleSpinBox(decimals=1, minimum=0, maximum=DM.MAX_SIZE_MM, suffix=" mm")
@@ -324,14 +345,13 @@ class DtfView(QWidget):
         self.d_dpi = _label("", "")
         self.d_dpi_level = ""
         self.d_link = VK.note("", "warn")
-        lr = QHBoxLayout()
+        lr = UI.FlowLayout()
         self.b_accept = VK.button("Aceptar el cambio", "ghost")
         self.b_accept.clicked.connect(self._accept_change)
         self.b_relink = VK.button("Buscar el archivo…", "ghost")
         self.b_relink.clicked.connect(self._relink)
         lr.addWidget(self.b_accept)
         lr.addWidget(self.b_relink)
-        lr.addStretch(1)
         f.addRow("Nombre", self.d_name)
         f.addRow("Ancho", self.d_w)
         f.addRow("Alto", self.d_h)
@@ -345,10 +365,7 @@ class DtfView(QWidget):
         f.addRow(self.d_link)
         f.addRow(lr)
         self.d_props = props
-        split.addWidget(props)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        card.add(split, 1)
+        self.props.page_card("designs", props)
         self.d_empty = card.add(VK.note("", "empty"))
         return page
 
@@ -358,18 +375,134 @@ class DtfView(QWidget):
             self._refresh_dashboard()
         elif key == "job":
             self._refresh_job()                 # los diseños y las planchas pueden haber cambiado en su página
-        elif key == "prep":
-            self.prep.refresh()
-        elif key == "white":
-            self.white.refresh()
+        elif key == "designs":
+            self._show_big()
+        elif key in ("prep", "white"):
+            self._to_page(getattr(self, key))
         elif key == "gang_sheet":
             self.sheets.refresh()
         elif key == "cut":
-            self.cut.refresh()
+            if self.cut.sheet() is None:        # con una plancha a la vista, sigue la plancha
+                self._to_page(self.cut)
+            else:
+                self.cut.refresh()
         elif key == "preflight":
             self.preflight.refresh()
         elif key == "export":
             self.export.refresh()
+        self.side_timer.start()
+
+    def _to_page(self, page) -> None:
+        """La página, con el diseño elegido en la tira."""
+        did = self.strip.current()
+        if did and page.did != did:
+            page._pick(did)
+        else:
+            page.refresh()
+
+    def _design_picked(self, did: str) -> None:
+        self._load_design_props()
+        page = {"prep": self.prep, "white": self.white, "cut": self.cut}.get(self.frame.current())
+        if page is not None:
+            page._pick(did)
+        self._show_big()
+        self.side_timer.start()
+
+    def mark_design(self, did: str) -> None:
+        """Una página ha elegido otro diseño: la tira y sus datos lo siguen."""
+        if did != self.strip.current():
+            self.strip.set_current(did)
+            self._load_design_props()
+            self.side_timer.start()
+
+    def _design_menu(self, did: str, pos) -> None:
+        m = QMenu(self)
+        m.addAction(I.icon("wand", 16), "Preparar", self.prepare_design)
+        m.addAction("Duplicar", self.duplicate_design)
+        m.addAction(I.icon("open", 16), "Abrir en su editor", self.open_design)
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Quitar del trabajo", self.remove_design)
+        m.exec(pos)
+
+    def _show_big(self) -> None:
+        """El diseño elegido, en grande, como quedará (con sus pasos, su espejo y su giro)."""
+        if self.frame.current() != "designs":
+            return
+        d = self._cur_design()
+        pm = None
+        self.d_big.note = ""
+        if d is None:
+            self.d_big.note = "" if self.doc is None or not self.doc["designs"] else "Elige un diseño en la tira."
+        else:
+            self.sheets._request(d)
+            pm = self.sheets._pixmap(d, 0)
+            if pm is None:
+                ready = self.sheets._thumb_key(d) in self.sheets.thumbs
+                self.d_big.note = "Sin vista previa de este archivo." if ready else "Cargando…"
+        self.d_big.img = pm.toImage() if pm is not None else None
+        self.d_big.setVisible(d is not None or bool(self.d_big.note))
+        self.d_big.update()
+
+    # ------------------------------------------------------------------ propiedades y recorrido
+    def _refresh_side(self) -> None:
+        """Lo de la derecha y las ✓ del recorrido. No cambia nada del trabajo."""
+        fr, pr, doc, d = self.frame, self.props, self.doc, self._cur_design()
+        if doc is None:
+            for k in ("size", "white", "notes"):
+                pr.set_fact(k, "")
+            for k in pr.rows:
+                pr.set_row(k, "")
+            for k in fr.keys():
+                fr.set_done(k, False)
+            pr.set_next("", None)
+            return
+        prof, links = self.cur_profile(), DM.links(doc)
+        dpis = {x["id"]: DM.effective_dpi(doc, x) for x in doc["designs"]}
+        notes = []
+        if d is not None:
+            size, dpi = d["size_mm"], dpis[d["id"]]
+            pr.set_fact("size", "" if fr.current() == "designs" else
+                        (f"{size[0]:g} × {size[1]:g} mm" + (f" · {dpi:.0f} ppp" if dpi else "")) if size else
+                        "Sin tamaño todavía", not size)
+            w = DM.white_settings(doc, d, prof)
+            pr.set_fact("white", "" if fr.current() == "white" else
+                        f"Umbral {w['alpha_threshold']:g} · choke {w['choke_mm']:g} mm")
+            if not size:
+                notes.append("Falta su tamaño de impresión.")
+            if dpi is not None and dpi < DPF.get(prof, "min_dpi"):
+                notes.append(f"Resolución insuficiente: {dpi:.0f} ppp.")
+            if links[d["id"]] != "ok":
+                notes.append(LINK_TEXT[links[d["id"]]])
+        else:
+            pr.set_fact("size", "")
+            pr.set_fact("white", "")
+        pr.set_fact("notes", "\n".join(notes), True)
+        sheets, s = doc["sheets"], DM.summary(doc)
+        pr.set_row("film", f"{sheets[0]['width_mm'] / 10:g} cm · {len(sheets)} plancha" + ("s" if len(sheets) != 1 else "")
+                   if sheets else "sin plancha")
+        pr.set_row("designs", f"{s['designs']} · {s['units']} copia" + ("s" if s["units"] != 1 else ""))
+        known = [x for x in dpis.values() if x]
+        pr.set_row("dpi", f"el más pobre, {min(known):.0f}" if known else "")
+        pr.set_row("status", DM.STATUSES[doc["status"]])
+        has, by = bool(doc["designs"]), DM.designs_by_id(doc)
+        fr.set_done("job", has)
+        fr.set_done("designs", has and not s["no_size"] and all(v == "ok" for v in links.values()))
+        fr.set_done("prep", has and all(x["steps"] for x in doc["designs"]))
+        bad = [DSH.conflicts(x, by) for x in sheets]
+        fr.set_done("gang_sheet", bool(sheets) and not DSH.missing(doc) and not any(c["overlap"] or c["outside"] for c in bad))
+        last = DPR.last(doc)
+        fr.set_done("preflight", DPR.state(doc, prof) == "current" and
+                    not any(i.get("level") == "error" for i in (last or {}).get("issues", [])))
+        fr.set_done("export", bool(doc["exports"]))
+        if not has:
+            pr.set_next("Añadir diseños", self._next_add)
+        else:
+            text, key = NEXT.get(fr.current(), ("", ""))
+            pr.set_next(text, (lambda: self.show_section(key)) if key else None)
+
+    def _next_add(self) -> None:
+        self.show_section("designs")
+        self.add_files()
 
     def export_current(self) -> None:
         """El Exportar del carril: la página, para ver qué va a salir antes de pulsar."""
@@ -564,8 +697,8 @@ class DtfView(QWidget):
         key, did, sid = i.get("go") or "job", i.get("design"), i.get("sheet")
         if did and DM.design(self.doc, did):
             self.prep.did = self.white.did = self.cut.did = did
-            if key == "designs":
-                self._refresh_designs(select=did)
+            self.strip.set_current(did)
+            self._load_design_props()
         if sid and DM.sheet(self.doc, sid):
             self.sheets.sid = sid
             self.sheets._keep = list(i.get("items") or []) or None
@@ -760,7 +893,6 @@ class DtfView(QWidget):
     def prepare_design(self) -> None:
         d = self._cur_design()
         if d is not None:
-            self.prep.did = d["id"]
             self.show_section("prep")
 
     def duplicate_design(self) -> None:
@@ -864,8 +996,9 @@ class DtfView(QWidget):
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
         self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
         has = self.doc is not None
-        for b in (self.b_add, self.b_from):
+        for b in (self.b_add, self.b_from, self.strip.b_add):
             b.setEnabled(has)
+        self.side_timer.start()
 
     def _profiles(self) -> list[dict]:
         try:
@@ -951,7 +1084,7 @@ class DtfView(QWidget):
         was = self._loading
         self._loading = True
         try:
-            self.d_list.clear()
+            items = []
             if self.doc is None:
                 self.d_empty.setText("Abre o crea un trabajo para añadir diseños.")
             else:
@@ -960,22 +1093,31 @@ class DtfView(QWidget):
                     rec = DM.design_asset(self.doc, d)
                     size = f"{d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm" if d["size_mm"] else "sin tamaño"
                     warn = {"modified": "  · cambiado", "missing": "  · no se encuentra"}.get(lk[d["id"]], "")
-                    it = QListWidgetItem(f"{d['name']}\n{size} · ×{d['qty']}" + (" · espejo" if d["mirror"] else "")
-                                         + warn)
-                    it.setIcon(QPixmap(_thumb(rec["path"], rec["kind"])))
-                    it.setData(Qt.UserRole, d["id"])
-                    self.d_list.addItem(it)
-                    if d["id"] == cur:
-                        self.d_list.setCurrentItem(it)
+                    items.append((d["id"], d["name"], f"{size} · ×{d['qty']}" + (" · espejo" if d["mirror"] else "")
+                                  + warn, self._pic(rec), bool(warn) or not d["size_mm"]))
                 self.d_empty.setText("" if self.doc["designs"] else
                                      "Añade los archivos de este trabajo. Se enlazan por referencia: el original no "
                                      "se copia ni se modifica.")
-                if self.d_list.currentItem() is None and self.d_list.count():
-                    self.d_list.setCurrentRow(0)
+            ids = [x[0] for x in items]
+            self.strip.set_items(items, cur if cur in ids else (ids or [""])[0])
         finally:
             self._loading = was
         if props:
             self._load_design_props()
+        self._show_big()
+        self.side_timer.start()
+
+    def _pic(self, rec: dict) -> QPixmap:
+        """La imagen de la tira; cada archivo se lee una vez mientras no cambie."""
+        try:
+            key = (rec["path"], os.stat(rec["path"]).st_mtime_ns)
+        except OSError:
+            key = (rec["path"], 0)
+        if key not in self._pics:
+            if len(self._pics) > 300:
+                self._pics.clear()
+            self._pics[key] = QPixmap(_thumb(rec["path"], rec["kind"], 160))
+        return self._pics[key]
 
     def _load_design_props(self, form: bool = True) -> None:
         d = self._cur_design()
@@ -1005,7 +1147,7 @@ class DtfView(QWidget):
             finally:
                 self._loading = was
         px = DM.pixel_size(rec["path"]) if rec["kind"] in ("image", "photo") else None
-        self.d_info.setText(f"{rec['path']}\n" + (f"{px[0]} × {px[1]} px" if px else
+        self.d_info.setText(rec["path"].replace("\\", "\\\u200b") + "\n" + (f"{px[0]} × {px[1]} px" if px else
                                                   "Vector: el tamaño de impresión lo das tú."))
         dpi = DM.effective_dpi(self.doc, d)
         if dpi is None:

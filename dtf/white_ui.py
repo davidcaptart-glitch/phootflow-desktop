@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QRadioButton,
-                               QSpinBox, QSplitter, QVBoxLayout, QWidget)
+                               QSpinBox, QVBoxLayout, QWidget)
 
 import dtf.model as DM
 import dtf.prep as DP
@@ -23,6 +23,7 @@ import dtf.profile as DPF
 import dtf.store as DS
 import dtf.white as DW
 import production_core as PC
+import ui as UI
 import workspaces.view_kit as VK
 from dtf.prep_ui import ISSUE_COLORS, Preview
 
@@ -105,10 +106,10 @@ class WhitePage(VK.Page):
         self.timer = QTimer(self, singleShot=True, interval=150, timeout=self.render)
 
         top = QHBoxLayout()
-        self.design_box = QComboBox()
+        self.design_box = QComboBox(self)
         self.design_box.setMinimumWidth(240)
         self.design_box.activated.connect(lambda _: self._pick(self.design_box.currentData()))
-        top.addWidget(self.design_box)
+        self.design_box.hide()               # se elige en la tira de diseños
         top.addStretch(1)
         self.view_box = QComboBox()
         for k, text in VIEWS:
@@ -120,15 +121,12 @@ class WhitePage(VK.Page):
         top.addWidget(self.b_garment)
         card = self.card(stretch=1)
         card.add(top)
-        split = QSplitter(Qt.Horizontal)
-        split.setMinimumHeight(620)
         self.preview = PaintPreview()
         self.preview.stroke.connect(self.add_stroke)
-        split.addWidget(self.preview)
-        side = QWidget()
+        side = self.side = QWidget()
         sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 0, 0, 0)
-        scope = QHBoxLayout()
+        sv.setContentsMargins(0, 0, 0, 0)
+        scope = UI.FlowLayout()
         self.r_job = QRadioButton("Todo el trabajo")
         self.r_design = QRadioButton("Solo este diseño")
         self.r_job.setChecked(True)
@@ -136,7 +134,6 @@ class WhitePage(VK.Page):
         scope.addWidget(QLabel("Ajustes de:"))
         scope.addWidget(self.r_job)
         scope.addWidget(self.r_design)
-        scope.addStretch(1)
         sv.addLayout(scope)
         self.source = VK.note("", "faint")
         sv.addWidget(self.source)
@@ -147,6 +144,7 @@ class WhitePage(VK.Page):
         self.b_reset.clicked.connect(self.reset_design)
         sv.addWidget(self.b_reset)
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.semi = QComboBox()
         for k, text in DW.SEMI_MODES.items():
             self.semi.addItem(text, k)
@@ -157,6 +155,7 @@ class WhitePage(VK.Page):
             w = QDoubleSpinBox(decimals=dec, minimum=lo, maximum=hi, singleStep=step, suffix=suf) if dec or \
                 isinstance(DW.DEFAULTS[key], float) else QSpinBox(minimum=lo, maximum=hi, singleStep=step, suffix=suf)
             w.setKeyboardTracking(False)
+            w.setMinimumHeight(30)
             w.valueChanged.connect(lambda x, k=key: self._set(**{k: x}))
             self.fields[key] = w
             form.addRow(text, w)
@@ -164,7 +163,7 @@ class WhitePage(VK.Page):
         self.knock.toggled.connect(lambda on: self._set(knockout=bool(on)))
         form.addRow("", self.knock)
         sv.addLayout(form)
-        br = QHBoxLayout()
+        br = UI.FlowLayout()
         self.brush = QComboBox()
         for k, text in BRUSH:
             self.brush.addItem(text, k)
@@ -186,7 +185,7 @@ class WhitePage(VK.Page):
         self.issues.setObjectName("list")
         self.issues.setWordWrap(True)
         sv.addWidget(self.issues, 1)
-        sr = QHBoxLayout()
+        sr = UI.FlowLayout()
         self.c_black = QCheckBox("Negro = tinta")
         self.c_black.setToolTip("Algunos RIP piden la máscara invertida. Compruébalo con el tuyo.")
         self.b_save = QPushButton("Guardar máscara PNG…")
@@ -194,12 +193,8 @@ class WhitePage(VK.Page):
         self.b_save.clicked.connect(lambda: self.export_mask())
         sr.addWidget(self.b_save)
         sr.addWidget(self.c_black)
-        sr.addStretch(1)
         sv.addLayout(sr)
-        split.addWidget(side)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        card.add(split, 1)
+        card.add(self.preview, 1)
 
     def _later(self) -> None:
         """Recalcula la vista previa en un momento (en las pruebas, `sync_render`, al instante)."""

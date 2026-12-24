@@ -328,6 +328,40 @@ class TestView(ViewCase):
         loaded = DS.STORE.load(self.cfg, v.doc["id"])
         self.assertEqual((loaded["status"], len(loaded["designs"])), ("approved", 2))
 
+    def test_tira_y_propiedades(self):
+        """Propuesta C: el diseño se elige en la tira y manda en todas las páginas; a la derecha, sus datos."""
+        v = self.v
+        v.sync_render = True
+        v._refresh_side()
+        self.assertTrue(v.props.b_next.isHidden())
+        v.new_job()
+        v._refresh_side()
+        self.assertEqual(v.props.b_next.text().strip(" →"), "Añadir diseños")
+        v.add_paths([logo(os.path.join(self.dir, "a.png")), logo(os.path.join(self.dir, "b.png"))])
+        a, b = (d["id"] for d in v.doc["designs"])
+        v.frame.go("prep")
+        v.d_list.setCurrentRow(0)
+        self.assertEqual((v.strip.current(), v.prep.did), (a, a))
+        v.d_list.setCurrentRow(1)
+        self.assertEqual(v.prep.did, b)
+        for key, page in (("white", v.white), ("cut", v.cut)):      # al cambiar de página sigue el mismo
+            v.frame.go(key)
+            self.assertEqual(page.did, b)
+        v.cut._pick(a)                                              # y si lo cambia la página, la tira la sigue
+        self.assertEqual((v.strip.current(), v._cur_design()["id"]), (a, a))
+        v._refresh_side()
+        self.assertIn("Umbral 128", v.props.facts["white"].text())
+        self.assertIn("mm", v.props.facts["size"].text())
+        self.assertTrue(v.props.rows["designs"][1].text().startswith("2 · 2 copias"))
+        v._run = v.props._run_next
+        v.props._run_next()
+        self.assertEqual(v.frame.current(), "preflight")
+        v.prep.did = None
+        v.frame.go("prep")
+        n = len(v.prep.design()["steps"])
+        v.prep.quick[1].click()                                     # un paso de los de siempre, a un clic
+        self.assertEqual([s["type"] for s in v.prep.design()["steps"][n:]], ["trim"])
+
     def test_preparar(self):
         import graphics_engine as G
         v = self.v
