@@ -37,6 +37,7 @@ from signage import catalog as C
 from signage import drawing as SD
 from signage import look_page as LP
 from signage import model as SM
+from signage import move_page as MP
 from signage import page_kit as PK
 from signage import sheet as SH
 from signage import store as SS
@@ -89,7 +90,10 @@ class SignageView(QWidget):
         self.frame.add_page("project", "Proyecto", "folder", self._project_page())
         self.frame.add_page("vehicle", "Vehículo", "vehicle", self._vehicle_page())
         self.frame.add_page("design", "Diseño", "pen", self._design_page())
-        self.look3d = self.frame.add_page("look3d", "Vista 3D", "part3d", LP.LookPage(self))
+        self.stage = PK.Group([("look3d", "Ver"), ("move3d", "Mover")])
+        self.look3d = self.stage.add("look3d", LP.LookPage(self))
+        self.move3d = self.stage.add("move3d", MP.MovePage(self))
+        self.frame.add_page("look3d", "Vista 3D", "part3d", self.stage)
         self.frame.add_page("production", "Producción", "export", self._production_page())
         self.frame.add_planned()
         self.gband = VK.BorrowBand("signage", "Volver a la lámina")
@@ -398,6 +402,14 @@ class SignageView(QWidget):
 
     # ------------------------------------------------------------------ navegación
     def show_section(self, key: str) -> None:
+        for k in self.frame.keys():
+            group = self.frame.page(k) if not self.frame.is_locked(k) else None
+            if isinstance(group, PK.Group) and key in group.of:
+                group.setCurrentWidget(group.of[key])
+                if self.frame.current() == k:
+                    self._refresh_page()
+                    return
+                key = k
         if key in self.frame.keys() and not self.frame.is_locked(key):
             self.frame.go(key)
         else:
@@ -554,9 +566,13 @@ class SignageView(QWidget):
         self._refresh_actions()
 
     def undo(self) -> None:
+        if self.move3d.isVisible() and self.move3d.undo():
+            return                                   # lo movido en la lámina va antes que lo del proyecto
         self._swap(self.hist.undo() if self.hist else None)
 
     def redo(self) -> None:
+        if self.move3d.isVisible() and self.move3d.redo():
+            return
         self._swap(self.hist.redo() if self.hist else None)
 
     def _swap(self, doc: dict | None) -> None:
@@ -585,6 +601,7 @@ class SignageView(QWidget):
         self.cars.stop()
         self.save_now()
         self.look3d.release()
+        self.move3d.release()
         if self._off is not None:
             self._off.close()
             self._off = None
@@ -1236,9 +1253,13 @@ class SignageView(QWidget):
 
     def _refresh_page(self) -> None:
         """Las páginas del 3D y del taller se ponen al día al verlas."""
-        page = self.frame.pages.currentWidget()
+        page = self.current_page()
         if isinstance(page, PK.WorkPage):
             page.refresh()
+
+    def current_page(self) -> QWidget:
+        page = self.frame.pages.currentWidget()
+        return page.currentWidget() if isinstance(page, PK.Group) else page
 
     def offscreen(self):
         """El pintor sin ventana de las imágenes que se guardan o se envían; uno para todo el espacio."""
@@ -1250,8 +1271,9 @@ class SignageView(QWidget):
         return self._off
 
     def _refresh_actions(self) -> None:
-        self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
-        self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
+        mv = self.move3d if self.move3d.isVisible() else None
+        self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo() or mv and mv.past))
+        self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo() or mv and mv.future))
 
     def _refresh_project(self) -> None:
         has = self.doc is not None

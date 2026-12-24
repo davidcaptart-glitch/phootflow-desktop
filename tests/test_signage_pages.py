@@ -9,13 +9,16 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
 
-from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtCore import QPoint, QSettings, Qt  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
+from signage import catalog as SC  # noqa: E402
 from signage import model as SM  # noqa: E402
+from signage import placing as PL  # noqa: E402
 from signage import sheet as SH  # noqa: E402
 from signage import stage3d as S3  # noqa: E402
 from signage import store as SS  # noqa: E402
@@ -68,7 +71,165 @@ class Base(unittest.TestCase):
     def go(self, key):
         self.v.show_section(key)
         app.processEvents()
-        return self.v.frame.pages.currentWidget()
+        return self.v.current_page()
+
+
+class Sitio(unittest.TestCase):
+    """Medidas, juntas y copias, sin ventana."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        cls.doc = N.project(cls.dir, False)
+        cls.veh = SC.Catalog(cls.dir).get(N.VAN)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def face(self, f):
+        return SH.load_face(self.dir, self.doc["id"], self.doc["active_variant"], f)
+
+    def el(self, d, name):
+        return next(e for e in SH.art_elements(d) if PL.name(e) == name)
+
+    def test_la_junta_se_mide_con_las_letras_y_no_con_su_hueco(self):
+        left, right = self.face("left"), self.face("right")
+        self.assertEqual(PL.crosses(left, self.veh, "left"), [])
+        got = PL.crosses(right, self.veh, "right")
+        self.assertEqual({PL.name(e) for e, _g in got}, {"Logotipo", "Climatización", "Teléfono"})
+        self.assertTrue(all(g["opens"] and g["name"] == "la junta de la puerta corredera" for _e, g in got))
+        e = self.el(left, "Logotipo")                          # el hueco del texto es más ancho que lo escrito
+        e["w"] += 3000
+        self.assertEqual(PL.crosses(left, self.veh, "left"), [])
+
+    def test_las_franjas_y_los_fondos_no_avisan(self):
+        d = self.face("right")
+        self.assertFalse(any(PL.matters(e, d) for e in SH.art_elements(d) if e["type"] not in ("text", "image", "qr")
+                             and SH._el_box(e)[2] - SH._el_box(e)[0] > 0.6 * d["w"]))
+
+    def test_apartar_mueve_lo_justo_y_dice_lo_que_no_cabe(self):
+        d = self.face("right")
+        y = {PL.name(e): e["y"] for e in PL.movable(d)}
+        left = PL.apart(d, self.veh, "right")
+        self.assertEqual(left, [PL.said(e) for e, _g in PL.crosses(d, self.veh, "right")])
+        self.assertNotIn("NORTE", left)
+        self.assertEqual(self.el(d, "Logotipo")["y"], y["Logotipo"])
+        self.assertEqual(PL.hits(d, self.veh, "right"), [])    # apartarse de una junta no lo pone sobre un cristal
+
+    def test_pisar_la_manilla_se_dice_con_sus_dm2(self):
+        h = PL.hits(self.face("rear"), self.veh, "rear")[0]
+        self.assertEqual((PL.said(h["el"]), h["what"]), ("NORTE", "la manilla"))
+        self.assertAlmostEqual(h["dm2"], 1.3, delta=0.1)
+
+    def test_en_el_otro_lado_a_la_misma_distancia_del_morro_y_sin_invertir(self):
+        a, b = self.face("left"), self.face("right")
+        e = self.el(a, "Logotipo")
+        self.assertTrue(PL.take_off(e, b))
+        self.assertIsNone(PL.twin(e, b))
+        n = PL.copy_to(e, a, "left", b, "right")
+        self.assertNotEqual(n["id"], e["id"])
+        self.assertEqual(n["text"], e["text"])
+        self.assertFalse(n.get("flip_x"))
+        for (k1, v1), (k2, v2) in zip(PL.measures(e, a, "left"), PL.measures(n, b, "right")):
+            self.assertEqual(k1, k2)
+            self.assertAlmostEqual(float("".join(c for c in v1 if c.isdigit())), float("".join(c for c in v2 if c.isdigit())), delta=1)
+        self.assertLess([x["id"] for x in b["elements"]].index(n["id"]),
+                        next(i for i, x in enumerate(b["elements"]) if SH.is_template(x)))
+
+    def test_escalar_deja_quieta_la_esquina_contraria(self):
+        d = self.face("left")
+        e = self.el(d, "Logotipo")
+        a, cap = PL.ink(e), PL.cap_mm(e)
+        PL.scale(e, 1.5, (0, 0))
+        b = PL.ink(e)
+        self.assertAlmostEqual(a[0], b[0], delta=0.5)
+        self.assertAlmostEqual(a[1], b[1], delta=0.5)
+        self.assertAlmostEqual((b[2] - b[0]) / (a[2] - a[0]), 1.5, delta=0.02)
+        self.assertAlmostEqual(PL.cap_mm(e), cap * 1.5, delta=0.5)
+
+
+class Mover(Base):
+    def drag(self, w, a, dx, dy):
+        QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, a)
+        for i in range(1, 5):
+            QTest.mouseMove(w, a + QPoint(dx * i // 4, dy * i // 4))
+        QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, a + QPoint(dx, dy))
+        app.processEvents()
+
+    def saved(self, face="left"):
+        d = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], face)
+        return PL.ink(next(e for e in d["elements"] if PL.name(e) == "Logotipo"))
+
+    def middle(self, p):
+        b = PL.ink(p.el)
+        return p.canvas.px((b[0] + b[2]) / 2, (b[1] + b[3]) / 2).toPoint()
+
+    def test_arrastrar_en_la_lamina_guarda_y_se_deshace(self):
+        p = self.go("move3d")
+        self.assertEqual(self.v.frame.current(), "look3d")     # la barra sigue en «Vista 3D»
+        self.assertEqual(PL.name(p.el), "Logotipo")
+        a, k = self.saved(), p.canvas.geom()[0]
+        self.drag(p.canvas, self.middle(p), 40, 12)
+        b = self.saved()
+        self.assertAlmostEqual(b[0] - a[0], 40 / k, delta=1)
+        self.assertAlmostEqual(b[1] - a[1], 12 / k, delta=1)
+        self.v.undo()
+        self.assertEqual(self.saved(), a)
+        self.v.redo()
+        self.assertEqual(self.saved(), b)
+
+    def test_las_flechas_son_un_solo_paso(self):
+        p = self.go("move3d")
+        a = self.saved()
+        for _ in range(3):
+            QTest.keyClick(p.canvas, Qt.Key_Right)
+        QTest.keyClick(p.canvas, Qt.Key_Down, Qt.ShiftModifier)
+        p._keys_done()
+        self.assertAlmostEqual(self.saved()[0] - a[0], 3, delta=0.01)
+        self.assertAlmostEqual(self.saved()[1] - a[1], 10, delta=0.01)
+        self.assertEqual(len(p.past), 1)
+
+    def test_avisa_de_la_junta_y_la_aparta(self):
+        p = self.go("move3d")
+        right = next(n for n in p.said if n.title.startswith("En el lado derecho"))
+        self.assertEqual(right.title, "En el lado derecho, el teléfono cruza la junta de la puerta corredera")
+        self.assertIn("Lado izquierdo: ningún texto", " ".join(x.title for x in p.said if x.kind == "ok"))
+        p.apart("right")
+        self.assertEqual(p.face, "right")
+        self.assertNotIn("NORTE", [PL.said(e) for e, _g in p.problems()["right"]["cross"]])
+
+    def test_ponerlo_y_quitarlo_de_otro_lado(self):
+        p = self.go("move3d")
+        p.other["rear"].setChecked(False)
+        self.assertIsNone(PL.twin(p.el, SH.load_face(self.cfg, self.pid, p.vid, "rear")))
+        p.other["rear"].setChecked(True)
+        self.assertIsNotNone(PL.twin(p.el, SH.load_face(self.cfg, self.pid, p.vid, "rear")))
+
+    def test_lo_aprobado_no_se_mueve(self):
+        SM.set_status(self.doc, "approved")
+        p = self.go("move3d")
+        a = self.saved()
+        self.drag(p.canvas, self.middle(p), 40, 0)
+        QTest.keyClick(p.canvas, Qt.Key_Right)
+        p._keys_done()
+        self.assertEqual(self.saved(), a)
+        self.assertFalse(any(c.isEnabled() for c in p.other.values()))
+        self.assertIn("aprobada", p.said[-1].title)
+
+    @unittest.skipUnless(GL, "sin OpenGL en offscreen")
+    def test_mover_en_el_3d_mueve_la_lamina(self):
+        p = self.go("move3d")
+        a = self.saved()
+        b = PL.ink(p.el)
+        c = p.view.to_px((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+        got = p.view.mm(c)                                     # ida y vuelta por la chapa
+        self.assertEqual(got[0], "left")
+        self.assertAlmostEqual(got[1], (b[0] + b[2]) / 2, delta=3)
+        self.assertAlmostEqual(got[2], (b[1] + b[3]) / 2, delta=3)
+        self.drag(p.view, c.toPoint(), 50, 0)
+        self.assertGreater(self.saved()[0] - a[0], 200)
+        self.assertAlmostEqual(self.saved()[1], a[1], delta=60)
 
 
 class Plato(unittest.TestCase):

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 import icons as I
 import theme as T
@@ -212,6 +213,21 @@ class Cars(QObject):
             self.job = None
 
 
+class Group(QStackedWidget):
+    """Varias páginas dentro de una misma sección de la navegación, con sus pestañas arriba de cada una."""
+
+    def __init__(self, tabs: list[tuple[str, str]]):
+        super().__init__()
+        self.tabs = tabs
+        self.of: dict[str, WorkPage] = {}
+
+    def add(self, key: str, page: "WorkPage") -> "WorkPage":
+        self.of[key] = page
+        self.addWidget(page)
+        page.set_tabs(self.tabs, key)
+        return page
+
+
 class WorkPage(VK.Page):
     """`need` = lo que hace falta para que la página tenga algo: "vehicle" o "sheet"."""
 
@@ -241,6 +257,22 @@ class WorkPage(VK.Page):
         self.lay.setStretch(self.lay.count() - 1, 0)
         self.lay.setStretchFactor(self._cards, 1)
         self._go = "project"
+
+    def set_tabs(self, tabs, mine: str) -> None:
+        bar = QFrame()
+        bar.setObjectName("segBar")
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(2, 2, 2, 2)
+        h.setSpacing(2)
+        for key, label in tabs:
+            b = QPushButton(label)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            b.setChecked(key == mine)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key, b=b, on=key == mine: (b.setChecked(on), self.v.show_section(k)))
+            h.addWidget(b)
+        self.head_row.insertWidget(1, bar, 0, Qt.AlignTop)
 
     # --- qué hay
     @property
