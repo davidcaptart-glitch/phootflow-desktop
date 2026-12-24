@@ -49,6 +49,7 @@ from brand_core import package as PK
 from brand_core import refs as RF
 from brand_core import store as BS
 from brand_core import suggest as SG
+from textos import claro, coma
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
@@ -454,7 +455,7 @@ class BrandStudioView(QWidget):
         try:
             self.b = BS.save(self.cfg, self.b)
         except (OSError, ValueError) as e:
-            self.saved.setText(f"No se pudo guardar: {e}")
+            self.saved.setText(f"No se pudo guardar: {claro(e)}")
             return
         self._rev = self.b["revision"]
         if self.hist is not None:
@@ -557,7 +558,7 @@ class BrandStudioView(QWidget):
             try:
                 BS.restore_deleted(self.cfg, gone[items.index(it)]["folder"])
             except (OSError, ValueError) as e:
-                QMessageBox.warning(self, "BRAND STUDIO", str(e))
+                QMessageBox.warning(self, "BRAND STUDIO", claro(e))
                 return
             self._fill_pick(gone[items.index(it)]["id"])
             self._open_selected()
@@ -592,7 +593,7 @@ class BrandStudioView(QWidget):
         try:
             b = BS.import_file(self.cfg, p)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo importar:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo importar:\n{claro(e)}")
             return
         self._fill_pick(b["id"])
         self._open_selected()
@@ -1033,7 +1034,7 @@ class BrandStudioView(QWidget):
                         sanitize(f.read())   # un SVG roto o peligroso no entra
                 last = self._add_logo_record(FA.asset_record(p, "file"))
             except Exception as e:  # noqa: BLE001
-                bad.append(f"{os.path.basename(p)}: {e}")
+                bad.append(f"{os.path.basename(p)}: {claro(e)}")
         if last:
             self._changed("Añadir logotipos")
             self._fill_logos(last["id"])
@@ -1090,7 +1091,7 @@ class BrandStudioView(QWidget):
         try:
             path, rep = BL.derive_variant(src, kind, color)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", str(e))
+            QMessageBox.warning(self, "BRAND STUDIO", claro(e))
             return
         new = self._add_logo_record(FA.asset_record(path, "vector"), kind)
         new["background"] = {"negativo": "dark", "positivo": "light"}.get(kind, lg["background"])
@@ -1301,9 +1302,9 @@ class BrandStudioView(QWidget):
             self.c_hex.setText(c["hex"])
             d = C.describe(c["hex"])
             self.c_info.setText(f"RGB {d['rgb'][0]}, {d['rgb'][1]}, {d['rgb'][2]}   ·   HSL {d['hsl'][0]:g}°, "
-                                f"{d['hsl'][1]:g} %, {d['hsl'][2]:g} %\nContraste con blanco {d['on_white']:g}:1 "
+                                f"{coma(d['hsl'][1]):g} %, {coma(d['hsl'][2]):g} %\nContraste con blanco {coma(d['on_white']):g}:1 "
                                 f"({C.wcag(d['on_white']) or 'insuficiente para texto'})   ·   con negro "
-                                f"{d['on_black']:g}:1 ({C.wcag(d['on_black']) or 'insuficiente para texto'})")
+                                f"{coma(d['on_black']):g}:1 ({C.wcag(d['on_black']) or 'insuficiente para texto'})")
             cm = c.get("cmyk") or {}
             for sp, k in zip(self.c_cmyk, "cmyk"):
                 sp.setValue(int(cm.get(k, 0)))
@@ -1438,7 +1439,7 @@ class BrandStudioView(QWidget):
             for c in targets:
                 c["cmyk"] = C.cmyk_icc(c["hex"], p)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo convertir:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo convertir:\n{claro(e)}")
             return
         self._changed("CMYK con perfil")
         self._load_color()
@@ -1574,7 +1575,7 @@ class BrandStudioView(QWidget):
         for lv in t["hierarchy"]:
             fam_ = BM.family(self.b, lv["family"])
             it = QListWidgetItem(f"{lv['name']}  ·  {fam_['family'] if fam_ else '—'} {lv['weight']}  "
-                                 f"{lv['size_pt']:g} pt")
+                                 f"{coma(lv['size_pt']):g} pt")
             it.setData(Qt.UserRole, lv["id"])
             self.t_levels.addItem(it)
             if lv["id"] == cur_l:
@@ -1675,7 +1676,7 @@ class BrandStudioView(QWidget):
         self._changed("Jerarquía", key=f"lvl-{lv['id']}-{key}")
         it = self.t_levels.currentItem()
         fam_ = BM.family(self.b, lv["family"])
-        it.setText(f"{lv['name']}  ·  {fam_['family'] if fam_ else '—'} {lv['weight']}  {lv['size_pt']:g} pt")
+        it.setText(f"{lv['name']}  ·  {fam_['family'] if fam_ else '—'} {lv['weight']}  {coma(lv['size_pt']):g} pt")
         self._load_level()
 
     def add_level(self) -> None:
@@ -1996,7 +1997,7 @@ class BrandStudioView(QWidget):
         try:
             g = GL.create_manual(self.cfg, self.b, secs)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo crear el manual:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo crear el manual:\n{claro(e)}")
             return
         self._changed("Crear manual")
         self.save_now()
@@ -2029,7 +2030,7 @@ class BrandStudioView(QWidget):
         try:
             GL.update_manual(self.cfg, g, self.b, self._sections())
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo actualizar:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo actualizar:\n{claro(e)}")
             return
         self._changed("Actualizar manual")
         self.save_now()
@@ -2068,7 +2069,7 @@ class BrandStudioView(QWidget):
         try:
             r, issues = GL.export_pdf(g, p, target=target)
         except (OSError, ValueError, RuntimeError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo exportar:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo exportar:\n{claro(e)}")
             return
         errs = [i for i in issues if i["level"] == "error"]
         warns = [i for i in issues if i["level"] == "warning"]
@@ -2229,7 +2230,7 @@ class BrandStudioView(QWidget):
         try:
             g = BA.create(self.cfg, self.b, kind, template=tpl)
         except (OSError, ValueError, KeyError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo crear la aplicación:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo crear la aplicación:\n{claro(e)}")
             return None
         self._changed("Crear aplicación")
         self.save_now()
@@ -2285,7 +2286,7 @@ class BrandStudioView(QWidget):
         try:
             ng, _rep = BA.update_application(self.cfg, g, self.b)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo actualizar:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo actualizar:\n{claro(e)}")
             return
         self._changed("Actualizar aplicación")
         self.save_now()
@@ -2449,7 +2450,7 @@ class BrandStudioView(QWidget):
                 doc = CK.load(p)
             except (OSError, ValueError) as e:
                 self._ck_results.append((p, {"level": "error", "code": "", "rule": "Abrir", "page": -1,
-                                             "message": f"No se pudo leer: {e}", "fix": False, "element": "",
+                                             "message": f"No se pudo leer: {claro(e)}", "fix": False, "element": "",
                                              "data": {}}))
                 continue
             self._ck_results += [(p, i) for i in CK.check(doc, self.b)]
@@ -2486,7 +2487,7 @@ class BrandStudioView(QWidget):
                 return False
             CK.save(self.cfg, doc, path, self.b)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo corregir:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo corregir:\n{claro(e)}")
             return False
         self.run_check(sorted({p for p, _i in self._ck_results}))
         return True
@@ -2684,7 +2685,7 @@ class BrandStudioView(QWidget):
         try:
             pkg = PK.build(self.cfg, self.b, contents)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo preparar el paquete:\n{e}")
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo preparar el paquete:\n{claro(e)}")
             return None
         finally:
             QApplication.restoreOverrideCursor()

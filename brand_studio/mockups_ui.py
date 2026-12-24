@@ -65,7 +65,7 @@ class Renderer:
             try:
                 from render3d import pbr
                 self._off = pbr.SceneOffscreen()
-                self.err = "" if self._off.ok else (self._off.err or "Este equipo no tiene OpenGL 3.3.")
+                self.err = "" if self._off.ok else (self._off.err or "La tarjeta gráfica de este equipo no tiene lo que hace falta (OpenGL 3.3).")
             except Exception as ex:  # noqa: BLE001
                 self.err = str(ex)
                 self._off = False

@@ -26,6 +26,7 @@ import time
 import graphics_engine as G
 from brand_core import color as C
 from brand_core import model as BM
+from textos import coma
 
 LEVELS = {"error": "Error", "warning": "Aviso", "info": "Nota"}
 # kind: (nombre, parámetros por defecto, severidad por defecto, qué comprueba)
@@ -283,7 +284,7 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
                     ratio = C.contrast(fg, under)
                     need = rc["params"]["min_large"] if _large(doc, el) else rc["params"]["min"]
                     if ratio < need:
-                        out.append(_issue(rc, f"Contraste {ratio:.1f}:1 sobre {under} (mínimo {need:g}:1).", i, el,
+                        out.append(_issue(rc, f"Contraste {coma(ratio):.1f}:1 sobre {under} (mínimo {coma(need):g}:1).", i, el,
                                           ratio=round(ratio, 2)))
             lg = _logo_of(el, doc, b, paths) if t == "image" or el.get("asset") else None
             if lg:
@@ -299,8 +300,8 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
                 mn = lg.get("min") or {}
                 if rm:
                     if ppmm and mn.get("mm") and el["w"] / ppmm < mn["mm"] - 0.05:
-                        out.append(_issue(rm, f"«{name}» mide {el['w'] / ppmm:.1f} mm de ancho; el mínimo es "
-                                          f"{mn['mm']:g} mm.", i, el))
+                        out.append(_issue(rm, f"«{name}» mide {coma(el['w'] / ppmm):.1f} mm de ancho; el mínimo es "
+                                          f"{coma(mn['mm']):g} mm.", i, el))
                     elif not ppmm and mn.get("px") and el["w"] < mn["px"] - 0.5:
                         out.append(_issue(rm, f"«{name}» mide {el['w']:.0f} px de ancho; el mínimo es "
                                           f"{mn['px']} px.", i, el))
@@ -327,7 +328,7 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
                 m = rg["params"]["mm"] * ppmm
                 x, y, w, h = _rect(el)
                 if x < m or y < m or x + w > W - m or y + h > H - m:
-                    out.append(_issue(rg, f"A menos de {rg['params']['mm']:g} mm del borde.", i, el))
+                    out.append(_issue(rg, f"A menos de {coma(rg['params']['mm']):g} mm del borde.", i, el))
     rl = active.get("font_license")
     if rl:
         for f, n in used_fonts.items():

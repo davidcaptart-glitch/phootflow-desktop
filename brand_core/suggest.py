@@ -12,6 +12,7 @@ import os
 
 from brand_core import color as C
 from brand_core import model as BM
+from textos import coma
 
 KINDS = {"image": "Colores de una imagen", "logo": "Colores del logotipo", "harmony": "Armonía",
          "neutral": "Neutros de la marca", "accessible": "Variantes accesibles"}
@@ -95,7 +96,7 @@ def accessible(b: dict) -> dict | None:
         return None
     return {"id": "accessible", "kind": "accessible", "name": "Variantes para texto sobre blanco",
             "colors": [v for _o, v in pairs], "pairs": pairs,
-            "why": "; ".join(f"{o} → {v} ({C.contrast(v, '#FFFFFF'):.1f}:1)" for o, v in pairs)
+            "why": "; ".join(f"{o} → {v} ({coma(C.contrast(v, '#FFFFFF')):.1f}:1)" for o, v in pairs)
                    + ". Mismo tono, más oscuro, hasta el contraste AA (4,5:1) para texto."}
 
 

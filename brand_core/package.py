@@ -27,6 +27,7 @@ import uuid
 import zipfile
 
 from brand_core import model as BM
+from textos import claro
 
 CONTENTS = {"logos": "Logotipos", "palette": "Paleta de colores", "fonts": "Tipografía (nombres y licencias)",
             "manual": "Manual de marca en PDF", "templates": "Plantillas aprobadas", "assets": "Recursos aprobados"}
@@ -219,7 +220,7 @@ def _write_logos(cfg: str, folder: str, b: dict, notes: list[str]) -> list[str]:
                         fh.write(VSV.to_svg(VM.load(src)))
                     out.append(dst)
                 except Exception as e:  # noqa: BLE001 — sin SVG queda el PNG
-                    notes.append(f"Logotipo «{stem}»: sin SVG ({e}).")
+                    notes.append(f"Logotipo «{stem}»: sin SVG ({claro(e)}).")
     return out
 
 
@@ -233,7 +234,7 @@ def _write_manual(folder: str, b: dict, notes: list[str]) -> list[str]:
         try:
             GL.export_pdf(g, p, target="screen")
         except Exception as e:  # noqa: BLE001
-            notes.append(f"Manual: no se pudo hacer el PDF ({e}).")
+            notes.append(f"Manual: no se pudo hacer el PDF ({claro(e)}).")
             return []
         if g.get("status") not in APPROVED:
             notes.append("El manual va en borrador (no está aprobado).")

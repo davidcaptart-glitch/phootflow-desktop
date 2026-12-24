@@ -33,8 +33,8 @@ BRAND = register(Workspace(
                ("portal", "Portal de marca", DEVELOPMENT)),
     integrations=(("graphics", "Panel «Marca» común en Graphics (D-325)", DEVELOPMENT),
                   ("flow", "Panel «Marca» común en Flow y aviso de marca cambiada", DEVELOPMENT),
-                  ("vector", "Logotipos en la VectorView prestada", DEVELOPMENT),
-                  ("production", "Comprobar la marca en el preflight", PLANNED),
+                  ("vector", "Logotipos editados en Vector", DEVELOPMENT),
+                  ("production", "Comprobar la marca al revisar para imprenta", PLANNED),
                   ("academy", "Tutoriales de branding", PLANNED)),
     spec="docs/brand_studio_arquitectura.md",
 ))

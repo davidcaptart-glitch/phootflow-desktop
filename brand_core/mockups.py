@@ -29,6 +29,7 @@ import numpy as np
 
 from brand_core import color as C
 from brand_core import model as BM
+from textos import coma
 
 LABEL = "Simulación, no válida para producción"
 KINDS = {   # id: (nombre, categoría, de dónde sale)
@@ -182,8 +183,8 @@ def issues(b: dict, m: dict) -> list[dict]:
     lg = logo_of(b, m)
     mn = float((lg or {}).get("min", {}).get("mm", 0) or 0)
     if m["kind"] in TINTED and mn and m.get("width", 0) < mn:
-        out.append({"kind": "small", "text": f"Muy pequeño · {m['width']:g} mm; el mínimo de tu marca es {mn:g}",
-                    "fixes": [{"text": f"Ponerlo a {mn:g} mm", "set": {"width": mn}}]})
+        out.append({"kind": "small", "text": f"Muy pequeño · {coma(m['width']):g} mm; el mínimo de tu marca es {coma(mn):g}",
+                    "fixes": [{"text": f"Ponerlo a {coma(mn):g} mm", "set": {"width": mn}}]})
     if not any(x["background"] == "dark" or x["variant"] == "negativo" for x in b.get("logos") or []):
         out.append({"kind": "no_negative", "text": "Falta el negativo · se hace en Logotipos", "fixes": []})
     col = m.get("color") or ""

@@ -24,6 +24,7 @@ import time
 import graphics_engine as G
 from brand_core import color as C
 from brand_core import model as BM
+from textos import coma
 
 PRESET = "Manual A4"
 DARK, MUTED, LINE, BAD = "#1A1A1F", "#6B7080", "#D9DBE1", "#D92D3A"
@@ -283,12 +284,12 @@ def _protection(P: _Pages) -> None:
         _logo(P, lg, ox, oy, lw, lh, k + ".logo")
         lines = [f"{lg['asset'].get('name', '')} ({BM.LOGO_VARIANTS[lg['variant']]})"]
         if cs.get("value"):
-            lines.append(f"Área de protección: {cs['value']:g} {BM.CLEAR_UNITS[cs['unit']]} alrededor, sin textos "
+            lines.append(f"Área de protección: {coma(cs['value']):g} {BM.CLEAR_UNITS[cs['unit']]} alrededor, sin textos "
                          "ni otros elementos.")
         if mn.get("mm"):
-            lines.append(f"Tamaño mínimo impreso: {mn['mm']:g} mm de ancho.")
+            lines.append(f"Tamaño mínimo impreso: {coma(mn['mm']):g} mm de ancho.")
         if mn.get("px"):
-            lines.append(f"Tamaño mínimo en pantalla: {mn['px']:g} px de ancho.")
+            lines.append(f"Tamaño mínimo en pantalla: {coma(mn['px']):g} px de ancho.")
         P.add(P.text_el("\n".join(lines), "body", 10, x=P.x0 + box + _pt(P.doc, 16),
                         w=P.cw - box - _pt(P.doc, 16), y=top), k + ".text")
         P.y = top + box + _pt(P.doc, 24)
@@ -386,8 +387,8 @@ def _tints(P: _Pages) -> None:
                             align="center"), f"{k}.t{t}.label")
         P.y += _pt(P.doc, 58)
         d = C.describe(c["hex"])
-        P.text(f"Texto blanco encima: {d['on_white']:g}:1 ({C.wcag(d['on_white']) or 'no apto para texto'})   ·   "
-               f"texto negro encima: {d['on_black']:g}:1 ({C.wcag(d['on_black']) or 'no apto para texto'})",
+        P.text(f"Texto blanco encima: {coma(d['on_white']):g}:1 ({C.wcag(d['on_white']) or 'no apto para texto'})   ·   "
+               f"texto negro encima: {coma(d['on_black']):g}:1 ({C.wcag(d['on_black']) or 'no apto para texto'})",
                "body", 8.5, k + ".contrast", color=MUTED, gap=16)
 
 
@@ -409,8 +410,8 @@ def _hierarchy(P: _Pages) -> None:
     for lv in P.b["typography"]["hierarchy"]:
         fam = BM.family(P.b, lv["family"])
         k = f"hierarchy.{lv['id']}"
-        P.text(f"{lv['name']} — {fam['family'] if fam else '—'} {lv['weight']} · {lv['size_pt']:g} pt · "
-               f"interlineado {lv['leading']:g}" + (f" · {lv['uses']}" if lv["uses"] else ""), "body", 8.5,
+        P.text(f"{lv['name']} — {fam['family'] if fam else '—'} {lv['weight']} · {coma(lv['size_pt']):g} pt · "
+               f"interlineado {coma(lv['leading']):g}" + (f" · {lv['uses']}" if lv["uses"] else ""), "body", 8.5,
                k + ".spec", color=MUTED, font="Segoe UI", gap=2)
         P.text(sample, "title" if lv["id"] in ("titulo", "subtitulo") else "body", min(lv["size_pt"], 48),
                k + ".sample", font=fam["family"] if fam else None, bold=lv["weight"] >= 600,
