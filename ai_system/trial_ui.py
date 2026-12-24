@@ -176,10 +176,12 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
         ok = BT.passed(cfg_dir, mod)
         name = mod.capitalize()
         if ok:
-            why = "Aprobada con las herramientas de ahora."
+            st = BT.last(cfg_dir, mod)
+            how = TI.NAMES.get(st.get("tier", ""), "") or st.get("model", "")
+            why = "Aprobada con las herramientas de ahora" + (f", con {how}" if how else "") + "."
         else:
             try:
-                cost = BT.cost_plan(cfg_dir, mod, EN.provider_for(settings, cfg_dir))["text"]
+                cost = BT.cost_plan(cfg_dir, mod, EN.provider_for(settings, cfg_dir), TI.get(settings))["text"]
             except Exception:  # noqa: BLE001 — sin clave o sin topes: lo dicen sus filas
                 cost = ""
             why = (f"Sin pasar (o cambió alguna herramienta): hasta pasarla, la IA no trabaja en {name}. La lanzas tú "

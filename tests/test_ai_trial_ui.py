@@ -86,5 +86,31 @@ class TrialUi(unittest.TestCase):
         self.assertFalse(KY.Keys(self.cfg).has("anthropic"))
 
 
+    def test_battery_with_the_level_of_settings(self):
+        """La batería se pasa con el nivel de Ajustes (el que usarán los encargos) y antes dice lo que costaría con
+        cada uno; lo aprobado recuerda con cuál."""
+        from ai_system import anthropic_api as AN
+        from ai_system import battery as BT
+        from ai_system import providers as PV
+        BU.Budget(self.cfg).set_limits(0.5, 10.0)
+        prov = AN.Anthropic(lambda: KEY)
+        plan = BT.cost_plan(self.cfg, "graphics", prov, "cheap")
+        self.assertEqual(plan["model"], "claude-haiku-5-5")
+        self.assertEqual([x["tier"] for x in plan["levels"]], ["cheap", "balanced", "best"])
+        self.assertLess(plan["levels"][0]["cost"], plan["levels"][2]["cost"])
+        self.assertIn("Económico unos", plan["text"])
+        self.assertIn("orientativo", plan["text"])
+        self.assertEqual(BT.cost_plan(self.cfg, "graphics", prov, "best")["model"], "claude-opus-5-6")
+
+        class Fake(PV.FakeProvider):
+            id = "anthropic"
+        f = Fake(fn=lambda req: PV.Turn(text="No sé.", stop=PV.END))
+        f.models = {m: PV.Price(1.0, 5.0) for m in ("claude-haiku-5-5", "claude-opus-5-6")}
+        rep = BT.run(self.cfg, "graphics", f, save=True, tier="cheap")
+        self.assertEqual({r.model for r in f.requests}, {"claude-haiku-5-5"})   # el de Ajustes, no el más caro
+        self.assertEqual((rep["model"], rep["tier"]), ("claude-haiku-5-5", "cheap"))
+        self.assertEqual(BT.last(self.cfg, "graphics")["tier"], "cheap")
+
+
 if __name__ == "__main__":
     unittest.main()

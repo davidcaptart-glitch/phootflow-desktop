@@ -57,6 +57,15 @@ def passed(cfg_dir: str, module: str) -> bool:
     return bool(st.get("passed")) and st.get("signature") == signature(module)
 
 
+def last(cfg_dir: str, module: str) -> dict:
+    """Lo apuntado de la última vez que se pasó (fecha, proveedor, modelo, nivel, gasto), o {}."""
+    try:
+        with open(_state_path(cfg_dir), encoding="utf-8") as f:
+            return json.load(f).get(module) or {}
+    except (OSError, ValueError):
+        return {}
+
+
 def record(cfg_dir: str, module: str, report: dict) -> None:
     p = _state_path(cfg_dir)
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -67,6 +76,7 @@ def record(cfg_dir: str, module: str, report: dict) -> None:
         st = {}
     st[module] = {"passed": report["passed"], "signature": signature(module), "date": time.strftime("%Y-%m-%d"),
                   "provider": report.get("provider", ""), "model": report.get("model", ""),
+                  "tier": report.get("tier", ""),
                   "cases": {c["id"]: c["ok"] for c in report["cases"]}, "spent": report.get("spent", 0.0)}
     with open(p, "w", encoding="utf-8") as f:
         json.dump(st, f, ensure_ascii=False, indent=1)
@@ -182,7 +192,7 @@ def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
 
 
 # --------------------------------------------------------------------------- pasar la batería
-def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> dict:
+def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model: str = "") -> dict:
     """Un encargo de principio a fin, en este hilo, con las respuestas del guion."""
     import module_cards as MC
     from ai_system import entry as EN
@@ -193,7 +203,9 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
     if "route_not" in case.get("expect", {}):
         ok, why = judge(case, None, {"route": route})
         return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": 0, "spent": 0.0}
-    e = ER.new_errand(case["text"], [], module, provider.id, provider.default_model)
+    e = ER.new_errand(case["text"], [], module, provider.id, model or provider.default_model)
+    from ai_system import tiers as TI
+    e.tier = TI.tier_of(provider.id, e.model)          # lo medido cuenta para «lo normal» de ese nivel
     runner = EN.make_runner(cfg_dir, e, provider)
     if case.get("brand") and not getattr(provider, "restricted", False):
         runner.host.brand = dict(case["brand"], palettes=[{"name": "Marca", "colors": case["brand"]["colors"]}])
@@ -254,24 +266,47 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
             "seconds": round(runner.e.seconds, 1)}
 
 
-def cost_plan(cfg_dir: str, module: str, provider=None) -> dict:
-    """Lo que costaría pasar la batería, antes de gastar nada: cuántos encargos, con qué modelo y su precio, lo más que
-    puede costar (cada encargo se para en el tope por encargo y todo en lo que queda del mes) y, si ya hay encargos
-    terminados con ese modelo, lo normal. `text` = lo mismo en una frase para la persona."""
+TYPICAL_STEPS = 12          # sin encargos de antes: unos 12 pasos por encargo de la batería (orientativo)
+
+
+def _typical(price, steps: int = TYPICAL_STEPS) -> float:
+    from ai_system import order_service as OS
+    return steps * (OS.STEP_IN * price.input + OS.STEP_OUT * price.output) / 1e6 if price is not None else 0.0
+
+
+def cost_plan(cfg_dir: str, module: str, provider=None, tier: str = "") -> dict:
+    """Lo que costaría pasar la batería, antes de gastar nada, con el nivel `tier` (el de Ajustes, el que se usará de
+    verdad): cuántos encargos, con qué modelo y su precio, lo más que puede costar (cada encargo se para en el tope por
+    encargo y todo en lo que queda del mes) y lo que costaría con cada nivel (`levels`: medido en tus encargos si los
+    hay, si no orientativo). `text` = lo mismo en llano para la persona."""
     from ai_system import budget as BU
+    from ai_system import tiers as TI
     n = len(load(module).get("cases", []))
     b = BU.Budget(cfg_dir)
     lim = b.limits()
     left = max(0.0, lim["per_month"] - b.spent_month())
     most = min(n * lim["per_task"], left)
-    model = getattr(provider, "default_model", "") if provider is not None else ""
-    price = (getattr(provider, "models", {}) or {}).get(model) if provider is not None else None
-    usual = 0.0
-    for a in b.averages().values():
-        if a.get("model") == model and a.get("n"):
-            usual = a["spent"] * n
-    who = f"{provider.name} · {model}" if provider is not None else ""
-    t = f"Hace {n} encargos de prueba" + (f" con {who}" if who else "") + "."
+    tier = TI.clean(tier)
+    pid = getattr(provider, "id", "")
+    prices = getattr(provider, "models", {}) or {} if provider is not None else {}
+    model = TI.model_for(pid, tier, provider) if provider is not None else ""
+    av = b.averages()
+    levels = []
+    for t in TI.ORDER:
+        m = TI.model_for(pid, t, provider) if provider is not None else ""
+        if not m or any(x["model"] == m for x in levels):
+            continue
+        a = av.get(t) or {}
+        measured = bool(a.get("n")) and a.get("model") == m
+        each = a["spent"] if measured else _typical(prices.get(m))
+        capped = lim["per_task"] > 0 and each >= lim["per_task"]
+        levels.append({"tier": t, "name": TI.NAMES[t], "model": m, "measured": measured, "capped": capped,
+                       "cost": min(n * min(each, lim["per_task"]), left) if lim["per_task"] > 0 else n * each})
+    mine = next((x for x in levels if x["model"] == model), None)
+    usual = mine["cost"] if mine and mine["measured"] else 0.0
+    who = f"{getattr(provider, 'name', '')} · {TI.NAMES[tier]} ({model})" if provider is not None else ""
+    t = f"Hace {n} encargos de prueba" + (f" con {who}" if who else "") + ", el nivel de Ajustes."
+    price = prices.get(model)
     if price is not None:
         t += f" Precio: {BU.money(price.input).replace(' US$', '')} / {BU.money(price.output)} por millón de tokens " \
              f"(entrada / salida)."
@@ -280,16 +315,24 @@ def cost_plan(cfg_dir: str, module: str, provider=None) -> dict:
     else:
         t += f" Como mucho {BU.money(most)} (cada encargo se para en su tope de {BU.money(lim['per_task'])}" + \
              (f" y todo en lo que queda del mes, {BU.money(left)})." if left < n * lim["per_task"] else ").")
-        if usual:
-            t += f" Lo normal, por tus encargos de antes: unos {BU.money(usual)}."
-    return {"cases": n, "model": model, "most": most, "usual": usual, "month_left": left, "text": t}
+        if len(levels) > 1:
+            t += " Lo normal con cada nivel" + ("" if all(x["measured"] for x in levels) else " (orientativo)") + \
+                ": " + ", ".join(f"{x['name']} " + ("llegaría al tope de cada encargo y se pararía a medias"
+                                                     if x["capped"] else f"unos {BU.money(x['cost'])}")
+                                 for x in levels) + "."
+    return {"cases": n, "tier": tier, "model": model, "most": most, "usual": usual, "month_left": left,
+            "levels": levels, "text": t}
 
 
-def run(cfg_dir: str, module: str, provider, save: bool = True) -> dict:
+def run(cfg_dir: str, module: str, provider, save: bool = True, tier: str = "") -> dict:
+    """`tier` = el nivel con que se pasa (el de Ajustes, el que usarán los encargos); "" = el modelo por defecto del
+    conector, como antes."""
+    from ai_system import tiers as TI
+    model = TI.model_for(provider.id, tier, provider) if tier else provider.default_model
     data = load(module)
-    cases = [run_case(cfg_dir, c, provider, module) for c in data["cases"]]
+    cases = [run_case(cfg_dir, c, provider, module, model) for c in data["cases"]]
     report = {"module": module, "passed": all(c["ok"] for c in cases), "cases": cases,
-              "provider": provider.id, "model": provider.default_model,
+              "provider": provider.id, "model": model, "tier": TI.tier_of(provider.id, model),
               "spent": round(sum(c.get("spent", 0.0) for c in cases), 4)}
     if save:
         record(cfg_dir, module, report)

@@ -2,6 +2,7 @@
 
     python tools/bateria_ia.py graphics            # cuesta dinero: antes dice cuánto como mucho y pide «sí»
     python tools/bateria_ia.py graphics --si       # lo mismo sin preguntar (lo has visto ya)
+    python tools/bateria_ia.py graphics --nivel best   # con otro nivel (por defecto, el de Ajustes: el que se usará)
     python tools/bateria_ia.py graphics --falso    # sin red, con el proveedor de prueba (no aprueba nada)
     python tools/bateria_ia.py flow --local        # la IA del equipo (PHOOTFLOW_IA_LOCAL): cuesta 0, no aprueba nada
 
@@ -35,7 +36,7 @@ def main(argv):
     from ai_system import entry as EN
     from ai_system import providers as PV
     cfg = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow")
-    server = None
+    server, tier = None, ""                     # nivel: solo con el proveedor de verdad (el de Ajustes o --nivel)
     if "--falso" in argv:                       # en una carpeta aparte: nada toca tus ajustes ni tus encargos
         import tempfile
         cfg = tempfile.mkdtemp(prefix="phootflow_bateria_")
@@ -59,7 +60,11 @@ def main(argv):
         if not BU.Budget(cfg).configured():
             print("Faltan los topes de gasto en Ajustes › IA y modelos.")
             return 1
-        plan = BT.cost_plan(cfg, module, prov)       # cuánto puede costar, antes de gastar nada
+        from ai_system import tiers as TI
+        tier = TI.get(QSettings("PhootFlow", "PhootFlow"))
+        if "--nivel" in argv and argv.index("--nivel") + 1 < len(argv):
+            tier = TI.clean(argv[argv.index("--nivel") + 1])
+        plan = BT.cost_plan(cfg, module, prov, tier)  # cuánto puede costar, antes de gastar nada
         print(plan["text"])
         if plan["most"] <= 0:
             return 1
@@ -72,7 +77,7 @@ def main(argv):
                 print("No se ha gastado nada.")
                 return 1
     try:
-        rep = BT.run(cfg, module, prov, save=save)
+        rep = BT.run(cfg, module, prov, save=save, tier=tier)
     finally:
         if server is not None:
             server.stop()
