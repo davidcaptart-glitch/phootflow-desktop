@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
@@ -190,6 +191,35 @@ class TestFashionLayout(unittest.TestCase):
         c.resize(260, 360)
         c.resizeEvent(QResizeEvent(c.size(), c.size()))
         self.assertLess(c.zoom, z)                                  # al estrecharse sigue entero
+
+    def test_saved_is_told_and_ctrl_s_answers(self):
+        import fashion
+        import fashion_doc as FD
+        v = fashion.FashionView(tempfile.mkdtemp())
+        self.addCleanup(v.deleteLater)
+        self.addCleanup(v.hide)
+        self.FAL.install(v)
+        v.resize(1290, 640)
+        v.show()
+        v.set_doc(FD.new_project("Prueba"))
+        FD.add_garment(v.doc, v.cat["tee-classic"])
+        v.commit("Añadir", what="none")
+        self.assertIn("sin guardar", v.fa_saved.text())
+        v.save_now()
+        self.assertRegex(v.fa_saved.text(), r"^Guardado · \d\d:\d\d$")
+        self.assertLessEqual(v.minimumSizeHint().width(), 1290)
+        keys = [k for k in v.findChildren(fashion.QShortcut) if k.key().toString() == "Ctrl+S"]
+        self.assertEqual(len(keys), 1)
+        FD.add_garment(v.doc, v.cat["tee-classic"])
+        for answer, said in ((("", False), "Proyecto guardado"), (("Lista", True), "«Lista» guardada")):
+            with mock.patch.object(fashion.QInputDialog, "getText", return_value=answer):
+                keys[0].activated.emit()
+            self.assertIn(said, v.fa_toast.text())
+            self.assertTrue(v.fa_toast.isVisible())
+        self.assertEqual(len(FD.load(v.cfg, v.doc["id"])[0]["garments"]), 2)      # cancelar el nombre no pierde nada
+        with mock.patch.object(fashion.FD, "save", side_effect=OSError("disco lleno")):
+            v.save_now()
+        self.assertEqual(v.fa_saved.text(), "No se pudo guardar")
 
     def test_shell_menus(self):
         v = self.v

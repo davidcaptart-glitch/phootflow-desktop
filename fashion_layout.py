@@ -1060,6 +1060,16 @@ def _bottom_bar(v, cam: QFrame) -> QFrame:
     lay = cam.layout()
     lay.setContentsMargins(14, 8, 14, 8)
     lay.setSpacing(6)
+    v.fa_saved = QLabel("")                                      # «Guardado · 12:30»: el proyecto se guarda solo
+    v.fa_saved.setObjectName("meta")
+    v.fa_saved.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # nunca ensancha la ventana
+    v.fa_saved.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    at = lay.indexOf(v.c_mann)
+    if at and lay.itemAt(at - 1).spacerItem() is not None:         # su sitio es el hueco que había
+        lay.takeAt(at - 1)
+        at -= 1
+    lay.insertWidget(at, v.fa_saved, 1)
+    lay.insertSpacing(at + 1, 6)
     return cam
 
 
@@ -1067,6 +1077,9 @@ def _bottom_bar(v, cam: QFrame) -> QFrame:
 def _toast(v, text: str) -> None:
     """Los avisos de la vista: iban a la etiqueta de la barra antigua, que ya no se ve."""
     t = v.fa_toast
+    if text.startswith(("Guardado ", "Cambios sin guardar", "No se pudo guardar")) and hasattr(v, "fa_saved"):
+        v.fa_saved.setText("No se pudo guardar" if text.startswith("No se") else text)
+        v.fa_saved.setToolTip(text)
     if not text or text.startswith(("Guardado ", "Cambios sin guardar")):   # el guardado automático no avisa
         return
     t.setText(text)

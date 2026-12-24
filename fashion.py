@@ -1045,14 +1045,20 @@ class FashionView(QWidget):
             self.set_doc(FD.duplicate_project(self.cfg, self.doc))
 
     def save_version(self) -> None:
+        """Ctrl+S: guarda ya y ofrece ponerle nombre a esta versión. Si se cancela, queda guardado igual."""
         if not self.doc:
+            self.saved_lbl.setText("No hay ningún proyecto abierto que guardar")
             return
+        self.save_timer.stop()
+        done = self.save_now()
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de esta versión:",
                                          text=time.strftime("Versión %d/%m %H:%M"))
         if ok:
             FD.save(self.cfg, self.doc, version=False)
             FD.snapshot(self.cfg, self.doc, label=label.strip() or "Versión")
-            self.saved_lbl.setText(f"Versión «{label.strip()}» guardada")
+            self.saved_lbl.setText(f"Versión «{label.strip() or 'Versión'}» guardada")
+        elif done:
+            self.saved_lbl.setText("Proyecto guardado, sin versión con nombre")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -1071,16 +1077,18 @@ class FashionView(QWidget):
             self.doc["name"] = self.name.text().strip()
             self.commit("Renombrar proyecto", what="none")
 
-    def save_now(self) -> None:
+    def save_now(self) -> bool:
         if self.doc is None:
-            return
+            return False
         try:
             FD.save(self.cfg, self.doc)
             if self.hist:
                 self.hist.mark_saved()
-            self.saved_lbl.setText("Guardado " + time.strftime("%H:%M:%S"))
+            self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
+            return True
         except OSError as e:
             self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            return False
 
     def shutdown(self) -> None:
         self.save_timer.stop()
