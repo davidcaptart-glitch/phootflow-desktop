@@ -21,7 +21,7 @@ import datetime as dt
 import time
 
 from PySide6.QtCore import QDate, QSettings, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdi
 import celebration.album_view as CAV
 import celebration.gallery_view as CGV
 import celebration.model as CM
+import celebration.photos as CPH
 import celebration.photos_view as CPV
 import celebration.profiles as CP
 import celebration.selection_view as CSV
@@ -39,6 +40,7 @@ import flow_history as FH
 import icons as I
 import ui as UI
 import workspaces.view_kit as VK
+from workspaces.strip_icons import LazyIcons, blank, fit_to_current
 
 APP = "PhootFlow"
 TITLE = "CELEBRATION STUDIO"
@@ -376,6 +378,7 @@ class CelebrationView(QWidget):
         self.hist: FH.History | None = None
         self._loading = False
         self.tables: dict[str, list[RecordTable]] = {}
+        self._moment_photos: dict[str, int] = {}
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
 
         v = QVBoxLayout(self)
@@ -396,6 +399,7 @@ class CelebrationView(QWidget):
         for key, icon, text in NAV:
             self.frame.add_page(key, text, icon, builders[key]())
         self.frame.add_planned()
+        self._sides()
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -439,6 +443,108 @@ class CelebrationView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+
+    def _sides(self) -> None:
+        """La tira de momentos y las propiedades con el siguiente paso (distribución aprobada, estilo_comun §6)."""
+        fr = self.frame
+        self.strip = fr.strip("Momentos", add=lambda: self.doc and self.add_record("moments"),
+                              add_tip="Añadir un momento",
+                              empty="Aún no hay momentos. Añade el primero con ＋ o aplica un perfil en «Evento».")
+        self.strip_icons = LazyIcons(self.strip, QPixmap, blank("events"))
+        self.strip.picked.connect(self.pick_moment)
+        self.strip.opened.connect(self._open_moment)
+        self.strip.menuAsked.connect(self._moment_menu)
+        self.props = fr.props()
+        for key, title in (("moment", "Momento"), ("team", "Responsable"), ("shots", "Fotos de grupo"),
+                           ("photos", "Fotos")):
+            self.props.fact(key, title)
+        self.props.table("Celebración", [("event", "Evento"), ("moments", "Momentos"), ("people", "Personas"),
+                                         ("consent", "Permisos")])
+        fr.sides_for("privacy", strip=False)
+        for key in ("selection", "gallery", "album"):       # sus láminas ya traen su propia lista y su derecha
+            fr.sides_for(key, strip=False, props=False)
+        fit_to_current(fr)
+
+    def current_moment(self) -> str:
+        return self.tables["moments"][0].current() or ""
+
+    def pick_moment(self, mid: str) -> None:
+        """Elegir en la tira: la misma fila de la cronología y, en «Fotos», las de ese momento."""
+        t = self.tables["moments"][0].t
+        row = next((r for r in range(t.rowCount()) if t.item(r, 0).data(Qt.UserRole) == mid), -1)
+        if row >= 0 and row != t.currentRow():
+            t.selectRow(row)
+        if self.frame.current() == "photos":
+            i = self.photos.f_moment.findData(mid)
+            if i >= 0 and i != self.photos.f_moment.currentIndex():
+                self.photos.f_moment.setCurrentIndex(i)
+                self.photos.fill_grid()
+        self._refresh_props()
+
+    def _open_moment(self, mid: str) -> None:
+        self.pick_moment(mid)
+        if self.frame.current() == "timeline":
+            self.edit_record("moments", mid)
+        else:
+            self.show_section("timeline")
+
+    def _moment_menu(self, mid: str, pos) -> None:
+        self.strip.set_current(mid)
+        self.pick_moment(mid)
+        m = QMenu(self)
+        m.addAction(I.icon("pencil", 16), "Editar…", lambda: self.edit_record("moments", mid))
+        m.addAction(I.icon("image", 16), "Ver sus fotos", lambda: (self.show_section("photos"), self.pick_moment(mid)))
+        m.addSeparator()
+        for status, text in (("hecho", "Marcar hecho"), ("pendiente", "Marcar pendiente"), ("omitido", "Omitir")):
+            m.addAction(text, lambda s=status: self._set_moment_status(s))
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Quitar…", lambda: self.remove_record("moments", mid))
+        m.exec(pos)
+
+    def _refresh_strip(self) -> None:
+        """Los momentos en orden, cada uno con su primera foto (la favorita si la hay) y cuántas tiene."""
+        d, items, self._moment_photos = self.doc, [], {}
+        if d:
+            photos = CPH.collect(d) if d["sources"] else []
+            groups = {m["id"]: ps for m, ps in CPH.by_moment(d, photos) if m}
+            for m in d["moments"]:
+                ps = groups.get(m["id"], [])
+                self._moment_photos[m["id"]] = len(ps)
+                kept = [p for p in ps if p["keep"]] or ps
+                first = next((p for p in kept if p["fav"]), kept[0] if kept else None)
+                done = {"hecho": "✓ ", "omitido": "Omitido · "}.get(m["status"], "")
+                items.append((m["id"], m["name"], done + (m["start"] or "Sin hora") +
+                              (f" · {len(ps)} fotos" if len(ps) > 1 else " · 1 foto" if ps else ""),
+                              (first["thumb"] or "") if first else ""))
+        self.strip_icons.fill(items, self.current_moment())
+
+    def _refresh_props(self) -> None:
+        d, pr = self.doc, self.props
+        m = CM.item(d, "moments", self.current_moment()) if d and self.current_moment() else None
+        pr.set_fact("moment", " · ".join(x for x in (m["name"], _time_span(m)) if x) if m else "")
+        pr.set_fact("team", (self._ref_name("team", m["assignee"]) or "Sin asignar") if m else "",
+                    warn=bool(m and not m["assignee"]))
+        fs = [f for f in d["group_shots"] if f["moment"] == m["id"]] if m else []
+        n = sum(f["status"] == "hecha" for f in fs)
+        pr.set_fact("shots", f"{fs[0]['title']}" if len(fs) == 1 else f"{len(fs)} · {n} hechas" if fs else "")
+        n = self._moment_photos.get(m["id"], 0) if m else 0
+        pr.set_fact("photos", str(n) if n else "")
+        s = CM.summary(d) if d else None
+        nxt = CM.next_moments(d, n=1) if d else []
+        pr.set_row("event", " · ".join(x for x in (s["type"], d["places"][0]["name"] if d["places"] else "") if x)
+                   if s else "")
+        pr.set_row("moments", (f"{s['moments']}" + (f" · sigue {nxt[0]['name']}" if nxt else "")) if s else "")
+        pr.set_row("people", (f"{s['participants']}" + (f" · {s['groups']} grupos" if s["groups"] > 1 else " · 1 grupo"
+                                                        if s["groups"] else "")) if s else "")
+        pr.set_row("consent", f"{s['consent']['ok']} de {s['participants']}" if s and s["participants"] else "")
+        go, cur = self.show_section, self.frame.current()
+        todo = {"event": ("Completar el evento", "event"), "timeline": ("Hacer la cronología", "timeline"),
+                "people": ("Añadir a las personas", "people"), "consent": ("Pedir los permisos", "privacy"),
+                "photos": ("Enlazar las fotos", "photos"), "selection": ("Elegir las fotos", "selection"),
+                "gallery": ("Enviar la galería", "gallery"), "album": ("Hacer el álbum", "album")}
+        step = next((todo[x["key"]] for x in (CM.pipeline(d) if d else [])
+                     if x["state"] in ("next", "todo") and x["key"] in todo and todo[x["key"]][1] != cur), None)
+        pr.set_next(step[0], lambda k=step[1]: go(k)) if step else pr.set_next("", None)
 
     def _table(self, coll: str, title: str, columns: list, **kw) -> RecordTable:
         t = RecordTable(self, coll, title, columns, **kw)
@@ -678,6 +784,9 @@ class CelebrationView(QWidget):
             self.album.reload()
         elif key == "photos":
             self.photos.reload()      # lo que se haya analizado en Events mientras tanto
+        if key in ("event", "timeline", "people", "groups", "photos", "privacy"):
+            self._refresh_strip()
+            self._refresh_props()
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in self.frame.keys() and not self.frame.is_locked(key) else "panel")
@@ -1061,6 +1170,10 @@ class CelebrationView(QWidget):
     def selection_changed(self, coll: str) -> None:
         if coll == "participants":
             self._refresh_person_info()
+        elif coll == "moments" and not self._loading:
+            if self.strip.current() != self.current_moment():
+                self.strip.set_current(self.current_moment())
+            self._refresh_props()
 
     def _refresh_person_info(self) -> None:
         t = self.tables["participants"][0]
@@ -1106,6 +1219,8 @@ class CelebrationView(QWidget):
             if self.frame.current() in ("selection", "gallery", "album") or self.doc is None:
                 self.selection.last_out = None
                 self.selection.reload()
+            self._refresh_strip()
+            self._refresh_props()
             self._refresh_panel()
             self._refresh_actions()
         finally:

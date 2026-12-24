@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 import celebration.model as CM
 import celebration.photos as CPH
 import portrait.thumbs as TH
+import ui as UI
 import workspaces.photo_sessions as PS
 import workspaces.view_kit as VK
 
@@ -166,7 +167,7 @@ class PhotosSection:
             "que es donde se analizan y se editan. Aquí solo se juntan.", "empty"))
 
         card = page.card("Fuentes")
-        row = QHBoxLayout()
+        row = UI.FlowLayout()                  # los que no caben siguen debajo
         for text, icon, fn, tip in (
                 ("Abrir en Events", "events", self.open_in_events, "Analizar o editar esta sesión en Events"),
                 ("Cambiar…", "pencil", self.edit_source, "Nombre y quién del equipo hizo las fotos"),
@@ -177,8 +178,7 @@ class PhotosSection:
             btn = VK.button(text, "ghost", icon, tip)
             btn.clicked.connect(lambda _=False, f=fn: f())
             row.addWidget(btn)
-        row.addStretch(1)
-        src_row = [row.itemAt(i).widget() for i in range(row.count() - 1)]
+        src_row = [row.itemAt(i).widget() for i in range(row.count())]
         card.add(row)
         self.t = QTableWidget(0, 7)
         self.t.setHorizontalHeaderLabels(["Fuente", "Fotógrafo", "Cámaras", "Fotos", "Analizadas", "Conservadas",
@@ -196,18 +196,18 @@ class PhotosSection:
         card.add(self.t)
 
         grid = page.card("Todas las fotos", 1)
-        f = QHBoxLayout()
+        f = UI.FlowLayout()
         self.f_moment, self.f_cam, self.f_person = QComboBox(), QComboBox(), QComboBox()
         for cb, tip in ((self.f_moment, "Momento"), (self.f_cam, "Fuente y cámara"),
                         (self.f_person, "Persona: las fotos de los momentos en que sale (sin reconocer caras)")):
             cb.setToolTip(tip)
+            cb.setMaximumWidth(230)
             cb.activated.connect(lambda _=0: self.fill_grid())
             f.addWidget(cb)
         self.f_kept, self.f_fav = QCheckBox("Solo conservadas"), QCheckBox("Solo ★")
         for c in (self.f_kept, self.f_fav):
             c.toggled.connect(lambda _=False: self.fill_grid())
             f.addWidget(c)
-        f.addStretch(1)
         self.b_assign = VK.button("Pasar a un momento…", "ghost", None,
                                   "Pasa las fotos elegidas a otro momento, a ninguno o al reparto por la hora")
         self.b_assign.clicked.connect(self._assign_menu)

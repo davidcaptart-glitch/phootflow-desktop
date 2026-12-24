@@ -160,6 +160,26 @@ class CelebrationTest(Base):
         self.assertEqual([m["id"] for m in v.doc["moments"]][0], a["id"])
         self.assertIn("cambia su hora", self.said[-1])
 
+    def test_strip_of_moments(self):
+        """Los momentos en la tira: elegir uno lo elige en la cronología y filtra sus fotos; la ventana no crece."""
+        import celebration.model as CM
+        v = self.view()
+        doc = CM.new_project("Boda", "boda", "2026-11-14")
+        CM.add(doc, "moments", name="Ceremonia", start="18:00")
+        b = CM.add(doc, "moments", name="Banquete", start="21:00")
+        CM.link_source(doc, session(self.d, 12))
+        v._set_doc(doc)
+        v.frame.go("photos")
+        self.assertEqual(v.strip.list.count(), 2)
+        v.strip.list.setCurrentRow(1)
+        self.assertEqual(v.current_moment(), b["id"])
+        self.assertEqual(v.photos.f_moment.currentData(), b["id"])
+        self.assertTrue(v.props.b_next.text().startswith("Completar el evento"))
+        v.frame.go("timeline")
+        v._set_moment_status("hecho")
+        self.assertEqual(v.strip.current(), b["id"])                      # sigue elegido tras cambiar
+        self.assertLess(v.minimumSizeHint().width(), 1200)
+
     def test_photos_open_thumbs_when_seen(self):
         """La página de fotos abría 600 miniaturas de golpe (4 s) y no enseñaba más; ahora, todas y al verse."""
         import celebration.model as CM

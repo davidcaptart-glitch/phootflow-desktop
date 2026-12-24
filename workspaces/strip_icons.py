@@ -8,10 +8,24 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QSizePolicy
+
+import icons as I
+import theme
 
 SLICE = 0.012           # segundos seguidos cargando antes de devolver el turno a la ventana
 KEEP = 400              # miniaturas en memoria
+
+
+def blank(name: str) -> QIcon:
+    """El hueco de un elemento sin foto: su icono, pequeño y apagado, en el centro."""
+    pm = QPixmap(160, 90)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.drawPixmap(66, 31, I.icon(name, 28, theme.FAINT).pixmap(28, 28))
+    p.end()
+    return QIcon(pm)
 
 
 class LazyIcons(QObject):
@@ -77,3 +91,19 @@ class LazyIcons(QObject):
         if e.type() in (QEvent.Show, QEvent.Resize):
             self.timer.start()
         return False
+
+
+def fit_to_current(frame) -> None:
+    """Solo la página a la vista pide su ancho: sin esto, una página ancha escondida sumada a la tira y a las
+    propiedades ensanchaba la ventana entera (a 1366 px se salía de la pantalla)."""
+    def sync(_key: str = "") -> None:
+        cur = frame.pages.currentWidget()
+        for i in range(frame.pages.count()):
+            w = frame.pages.widget(i)
+            sp = w.sizePolicy()
+            want = QSizePolicy.Preferred if w is cur else QSizePolicy.Ignored
+            if sp.horizontalPolicy() != want:
+                sp.setHorizontalPolicy(want)
+                w.setSizePolicy(sp)
+    frame.pageChanged.connect(sync)
+    sync()

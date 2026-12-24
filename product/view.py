@@ -35,7 +35,7 @@ import product.workflows as W
 import theme
 import ui as UI
 import workspaces.view_kit as VK
-from workspaces.strip_icons import LazyIcons
+from workspaces.strip_icons import LazyIcons, blank
 
 APP = "PhootFlow"
 TITLE = "PRODUCT STUDIO"
@@ -188,7 +188,7 @@ class ProductView(QWidget):
         fr = self.frame
         self.strip = fr.strip("Productos", add=self.new_product, add_tip="Añadir un producto",
                               empty="Aún no hay productos. Añade el primero con ＋.")
-        self.strip_icons = LazyIcons(self.strip, self._strip_pixmap, I.icon("image", 48))
+        self.strip_icons = LazyIcons(self.strip, self._strip_pixmap, blank("image"))
         self.strip.picked.connect(self.pick_product)
         self.strip.opened.connect(lambda _id: self.show_section("products"))
         self.strip.menuAsked.connect(self._strip_menu)
