@@ -130,6 +130,9 @@ class Ensayo(Base):
         v.bring(LK.vehicles(self.cfg) + LK.garments(self.cfg) + LK.pieces(self.cfg) + LK.figures(self.cfg))
         kinds = ("garment", "vehicle", "part", "figure")
         self.assertEqual({LK.source(v.doc, m)["kind"] for m in v.doc["models"]}, set(kinds))
+        for kind, on in (("vehicle", True), ("figure", False)):                     # las medidas orientativas, en la ficha del vehículo
+            v.select("node", v.doc["models"][self.mid(kind)]["root"])
+            self.assertEqual((not v.ui.o_about.isHidden(), "no para fabricar" in v.ui.o_about.text()), (on, on))
         # cada una a la vista, a un tamaño que se pueda ver junto a las otras
         for kind, k, at in (("garment", 1.4, (-900, 900)), ("part", 9.0, (-100, 1500)), ("figure", 4.0, (900, 1100))):
             root = v.doc["models"][self.mid(kind)]["root"]

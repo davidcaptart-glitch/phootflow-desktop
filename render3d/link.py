@@ -284,7 +284,9 @@ def _read_vehicle(cfg: str, src: dict, progress=None) -> dict:
     from signage.store import STORE
     sc, notes = vehicle_scene(var, v, sheets, folder)
     ref = STORE.load(cfg, src["project"])["vehicle"]
-    return {"scene": sc, "notes": V3.notes(ref, C.Catalog(cfg), v, sheets) + notes, "sig": _vehicle_sig(var, v, sheets), "name": name,
+    about = V3.rough(v)                                       # no es un fallo: se queda escrito en su ficha, sin interrumpir
+    warn = [n for n in V3.notes(ref, C.Catalog(cfg), v, sheets) if n != about]
+    return {"scene": sc, "notes": warn + notes, "about": about, "sig": _vehicle_sig(var, v, sheets), "name": name,
             "faces": V3.face_sigs(var, v, sheets)}
 
 
@@ -391,7 +393,7 @@ def read(cfg: str, src: dict, progress=None) -> dict:
     """Lee lo enlazado tal como está ahora. Lanza `LookupError` si ya no existe."""
     got = {"garment": _read_garment, "vehicle": _read_vehicle, "part": _read_piece, "figure": _read_figure}[src["kind"]](cfg, src, progress)
     keep = {k: src[k] for k in ("kind", "path", "project", "item", "colorway") if src.get(k)}
-    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **({"faces": got["faces"]} if got.get("faces") else {})}}
+    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **{k: got[k] for k in ("faces", "about") if got.get(k)}}}
 
 
 def add(doc: dict, blobs, got: dict) -> tuple[str, list[str]]:

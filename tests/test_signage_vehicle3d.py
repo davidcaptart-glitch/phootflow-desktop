@@ -124,10 +124,11 @@ class Coche(Base):
         doc = SD.new_doc()
         blobs = SD.STORE.blobs(self.cfg, doc["id"])
         mid, notes = LK.add(doc, blobs, LK.read(self.cfg, LK.vehicles(self.cfg)[0]))
-        self.assertIn("no para fabricar", " ".join(notes))
+        self.assertEqual(notes, [])                                                      # orientativo no es un fallo: va en su ficha
         SD.STORE.save(self.cfg, doc)
         doc = SD.STORE.load(self.cfg, doc["id"])                                         # las huellas sobreviven al guardar
         self.assertEqual((LK.state(self.cfg, doc, mid), LK.changed_faces(self.cfg, doc, mid)), ("ok", []))
+        self.assertIn("no para fabricar", LK.source(doc, mid)["about"])
         self.rect("rear", -200, 1200, 400, 300)
         self.assertEqual((LK.state(self.cfg, doc, mid), LK.changed_faces(self.cfg, doc, mid)), ("modified", ["Trasera"]))
 

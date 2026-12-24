@@ -44,9 +44,15 @@ def notes(ref: dict | None, cat: C.Catalog, v: dict, sheets: dict) -> list[str]:
     gone = sorted({p for d in sheets.values() if d for p in L._images(SH.art_elements(d)) if p and not os.path.isfile(p)})
     if gone:
         out.append("Faltan imágenes de la lámina: " + ", ".join(os.path.basename(p) for p in gone) + ".")
-    if soft := [f for f in faces if not C.production_ready(C.face_precision(v, f))]:
-        out.append("Medidas orientativas" + ("" if soft == faces else f" en {names(soft)}") + ": sirve para enseñar la idea, no para fabricar.")
-    return out
+    return out + ([t] if (t := rough(v)) else [])
+
+
+def rough(v: dict) -> str:
+    """Si las medidas de alguna cara son orientativas, lo que hay que saber; si no, «»."""
+    faces = SH.faces_of(v)
+    soft = [f for f in faces if not C.production_ready(C.face_precision(v, f))]
+    where = "" if soft == faces else " en " + ", ".join(L.FACE_NAMES[f].lower() for f in soft)
+    return f"Medidas orientativas{where}: sirve para enseñar la idea, no para fabricar." if soft else ""
 
 
 class Car:

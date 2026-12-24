@@ -949,6 +949,8 @@ class Ui(QObject):
         s.addWidget(self.o_file)
         self.o_where = label("")
         s.addWidget(self.o_where)
+        self.o_about = label("")
+        s.addWidget(self.o_about)
         self.o_warn = QFrame()
         self.o_warn.setObjectName("rdWarn")
         w = QVBoxLayout(self.o_warn)
@@ -1298,6 +1300,8 @@ class Ui(QObject):
         self.o_file.setText(os.path.basename(src.get("path") or "") or v.doc["models"][mid]["name"])
         self.o_where.setText({"copied": tr("Sin enlazar: esta escena guarda su copia"), "missing": tr("El original ya no está en su sitio; aquí se conserva")}.get(
             state, SOURCES.get(src.get("kind"), tr("Archivo del disco")) + " · " + tr("enlazado")))
+        self.o_about.setText(tr(src.get("about") or ""))
+        self.o_about.setVisible(bool(src.get("about")))
         self.o_warn.setVisible(state == "modified")
         self.o_msg.setText(tr("Ha cambiado en ") + (SOURCES.get(src.get("kind"), tr("el disco"))) + ".")
         self.o_see.setVisible(mod)

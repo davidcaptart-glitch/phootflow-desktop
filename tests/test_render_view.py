@@ -407,7 +407,7 @@ class DeVerdad(Base):
 
         def seen(ids):
             w.select(ids)
-            QTest.qWait(60)
+            self.wait(lambda: not w._timer.isActive(), 60)          # hasta que la vista se queda quieta
             im = w.grabFramebuffer()
             c = im.pixelColor(im.width() // 20, im.height() - im.height() // 20)
             return c.red(), c.green(), c.blue()
