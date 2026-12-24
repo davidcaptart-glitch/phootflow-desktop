@@ -13,6 +13,7 @@ Los originales no se tocan. Aún no tiene pantalla: la decide David con la lámi
 from __future__ import annotations
 
 import errno
+import json
 import os
 import re
 import shutil
@@ -27,6 +28,7 @@ import workspaces.photo_sessions as PS
 
 SCOPES = {"all": "Todas las que has conservado", "picked": "Las de «Selección»", "client": "Las que ha pedido el cliente"}
 WEB_PX = 2048
+MOVES = "pasar.json"                            # qué se iba a poner y dónde, por si se corta al pasarlo
 STAGE = ".preparando"                          # la carpeta de al lado donde se hace todo antes de pasarlo
 FULL, WEB, ALBUM, LOOSE = "Fotos", "Para el móvil", "Álbum.pdf", "Otras"
 
@@ -178,7 +180,7 @@ def prepare(cfg: str, doc: dict, rows: list[dict], dest: str = "", web: bool = F
             progress(step, total)
 
     tmp = dest + STAGE                                            # en el mismo disco: pasarla es cambiarle el nombre
-    shutil.rmtree(tmp, ignore_errors=True)                        # lo que dejara un corte de luz
+    _settle(tmp, known)                                           # lo que dejara un corte de luz
     os.makedirs(tmp)
     moves: list = []                                              # [(preparado, sitio de verdad)]
 
@@ -244,8 +246,15 @@ def prepare(cfg: str, doc: dict, rows: list[dict], dest: str = "", web: bool = F
         if cancel():
             return drop()
         _commit(moves, tmp, known)
-    finally:
+    except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    finally:
+        for n in os.listdir(tmp) if os.path.isdir(tmp) else ():     # la lista se queda hasta que se apunte en `record`
+            if res["cancelled"] or n != MOVES:
+                _drop(os.path.join(tmp, n))
+        if res["cancelled"]:
+            shutil.rmtree(tmp, ignore_errors=True)
     root = os.path.normcase(dest) + os.sep
     failed = {n for n, _w in res["errors"]}
     res["stale"] = [f for k, f in known.items() if k not in taken and k.startswith(root) and os.path.exists(f["path"])
@@ -275,6 +284,12 @@ def _commit(moves: list, tmp: str, known: dict) -> None:
     """Pasa lo preparado a su sitio: todo o nada. Si algo no se deja (un archivo abierto en otro programa, o uno que
     apareció mientras tanto), se deshace lo pasado y la carpeta queda como estaba."""
     done, made = [], []
+    rows = [{"part": part, "path": path, "back": os.path.join(tmp, f"antes{n:06d}"), "size": os.path.getsize(part),
+             "mtime": os.path.getmtime(part)} for n, (part, path) in enumerate(moves)]
+    with open(os.path.join(tmp, MOVES), "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
     try:
         for n, (part, path) in enumerate(moves):
             up, new = os.path.dirname(path), []
@@ -310,6 +325,32 @@ def _commit(moves: list, tmp: str, known: dict) -> None:
         raise
 
 
+def _settle(tmp: str, known: dict) -> None:
+    """Deshace una entrega que se cortó al pasarla a su sitio y no llegó a apuntarse: lo nuevo se quita (solo si sigue tal
+    cual se escribió) y lo de antes vuelve. Sin esto, al repetirla quedarían copias con «-2» en la carpeta del cliente."""
+    try:
+        with open(os.path.join(tmp, MOVES), encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        rows = []
+    for x in reversed(rows):
+        old = known.get(os.path.normcase(x["path"]))
+        if old and PD.same_file(old):                              # apuntado y en su sitio: es lo bueno
+            continue
+        if not os.path.exists(x["part"]) and PD.same_file(x):
+            _drop(x["path"])
+        if os.path.exists(x["back"]) and not os.path.exists(x["path"]):
+            os.replace(x["back"], x["path"])
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _drop(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def _zip(part: str, dest: str, files: list[tuple], cancel) -> bool:
     """`files` = [(dónde está ahora, dónde irá)]."""
     with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED, allowZip64=True) as z:           # los JPG ya van comprimidos
@@ -322,6 +363,7 @@ def _zip(part: str, dest: str, files: list[tuple], cancel) -> bool:
 
 def record(doc: dict, res: dict, scope: str = "all") -> dict | None:
     """Apunta en el proyecto lo que ha quedado escrito: cada archivo, una sola vez."""
+    shutil.rmtree(res["dest"] + STAGE, ignore_errors=True)
     if not res["files"]:
         return None
     here = {os.path.normcase(f["path"]) for f in res["files"]}

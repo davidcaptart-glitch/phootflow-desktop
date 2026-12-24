@@ -26,20 +26,20 @@ def sig(path: str) -> str:
 
 class Journal:
     def __init__(self, path: str):
-        self.path, self.folder, self.done, self.next = path, "", {}, None
+        self.path, self.folder, self.done, self.next, self.name = path, "", {}, None, ""
         try:
             with open(path, encoding="utf-8") as f:
                 d = json.load(f)
             self.folder = str(d["folder"])
             self.done = {str(k): (str(v[0]), str(v[1])) for k, v in d["done"].items()}
-            self.next = d.get("next")
+            self.next, self.name = d.get("next"), str(d.get("name") or "")
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
             pass                                                   # sin cuaderno o dañado: se empieza de cero
 
     def save(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with open(self.path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"folder": self.folder, "done": self.done, "next": self.next}, f, ensure_ascii=False)
+            json.dump({"folder": self.folder, "done": self.done, "next": self.next, "name": self.name}, f, ensure_ascii=False)
         os.replace(self.path + ".tmp", self.path)
 
     def start(self, drive, folder: str) -> set | None:
@@ -50,6 +50,10 @@ class Journal:
         elif self.done or self.next:
             there = {f["id"] for f in drive.children(folder)}
             self.done = {k: v for k, v in self.done.items() if v[0] in there}
+            if self.next and self.name:                             # la que se estaba subiendo al cortarse
+                fid = self.adopt(drive, self.next, self.name)
+                if fid:
+                    self.done[self.next], self.next = (fid, ""), None    # sin huella: se vuelve a poner entera
         self.save()
         return there
 
@@ -60,13 +64,19 @@ class Journal:
         mine = {v[0] for v in self.done.values()}
         return next((f["id"] for f in drive.children(self.folder, name) if f["id"] not in mine), "")
 
-    def begin(self, key: str) -> None:
-        self.next = key
+    def begin(self, key: str, name: str = "") -> None:
+        self.next, self.name = key, name
         self.save()
 
     def add(self, key: str, fid: str, s: str) -> None:
         self.done[key], self.next = (fid, s), None
         self.save()
+
+    def remove(self) -> None:
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
 
     def forget(self, keys) -> None:
         for k in keys:

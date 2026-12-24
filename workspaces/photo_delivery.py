@@ -181,8 +181,25 @@ def same_file(f: dict) -> bool:
     return st.st_size == f.get("size") and abs(st.st_mtime - (f.get("mtime") or 0)) < 2
 
 
-def _free(path: str, known: dict, source: str, taken: set) -> str:
-    """Una ruta donde escribir sin pisar nada: la misma si la hizo esta entrega para la misma foto y sigue intacta."""
+def _equal(a: str, b: str) -> bool:
+    """El mismo JPG, sin contar la fecha del perfil de color (cambia cada vez que se abre el programa)."""
+    def data(p: str) -> bytes:
+        with open(p, "rb") as f:
+            d = bytearray(f.read())
+        i = d.find(b"ICC_PROFILE\0", 0, 65536)
+        if i >= 0:
+            for x, y in ((24, 36), (84, 100)):                      # fecha y huella, tras los 14 bytes de la marca
+                d[i + 14 + x:i + 14 + y] = bytes(y - x)
+        return bytes(d)
+    try:
+        return os.path.getsize(a) == os.path.getsize(b) and data(a) == data(b)
+    except OSError:
+        return False
+
+
+def _free(path: str, known: dict, source: str, taken: set, ready: str = "") -> str:
+    """Una ruta donde escribir sin pisar nada: la misma si la hizo esta entrega para la misma foto y sigue intacta. `ready` =
+    lo que se va a poner, ya hecho: si ahí hay justo eso (una entrega que se cortó antes de apuntarse), también vale."""
     base, ext = os.path.splitext(path)
     n = 1
     while True:
@@ -190,6 +207,8 @@ def _free(path: str, known: dict, source: str, taken: set) -> str:
         k = os.path.normcase(p)
         old = known.get(k)
         if k not in taken and (not os.path.exists(p) or old and old.get("source") == source and same_file(old)):
+            return p
+        if k not in taken and not old and ready and _equal(ready, p):
             return p
         n += 1
 
@@ -213,16 +232,19 @@ def write_files(rows: list[dict], specs: dict, dest, known: dict, faces=None, pr
                 base += how == "base"
                 rgb = face = None
                 for j, (pid, spec) in enumerate(specs.items()):
-                    path = _free(dest(r, i, pid), known, r["path"], taken)
-                    os.makedirs(os.path.dirname(path), exist_ok=True)
                     if rgb is None:
                         rgb = _read(full)
                         face = faces(rgb) if faces and any(x.get("ratio") for x in specs.values()) else None
                     img, note = fit(rgb, spec, face)
-                    _write(img, path, 95)
-                    FE.finish("studio", [path])                 # versión gratuita, como lo demás que se exporta
+                    part = os.path.join(tmp, "lista.jpg")
+                    _write(img, part, 95)
+                    FE.finish("studio", [part])                 # versión gratuita, como lo demás que se exporta
                     if spec.get("credit"):
-                        put_credit(path, **spec["credit"](r))
+                        put_credit(part, **spec["credit"](r))
+                    path = _free(dest(r, i, pid), known, r["path"], taken, part)
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    shutil.copyfile(part, path + ".part")       # entera o nada: un corte no deja media foto
+                    os.replace(path + ".part", path)
                     if note:
                         res["notes"].append(f"{os.path.basename(path)}: {note}.")
                     st = os.stat(path)
