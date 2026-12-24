@@ -37,6 +37,7 @@ KEPT, FAV, HAND = "kept", "fav", "hand"
 WHICH = (KEPT, FAV, HAND)
 SIZES = (("mini", 480, 80), ("media", 1600, 84), ("grande", 2048, 88))
 DAYS = 30                                                   # D-124, D-350
+WARN_DAYS = 3                                               # desde cuándo se avisa de que se van a borrar
 BATCH = 8                                                   # fotos por tanda: las primeras se ven enseguida
 ASK_EVERY = 30.0                                            # cada cuánto se miran peticiones y fotos de invitados
 CHECK_EVERY = 60.0                                          # y si ha aparecido un «no» en algo ya publicado
@@ -63,6 +64,48 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def config_path(cfg: str) -> str:
     return os.path.join(cfg, "invitados.json")
+
+
+def _ends_path(cfg: str) -> str:
+    return os.path.join(cfg, "directo", "invitados", "plazos.json")
+
+
+_ends_lk = threading.Lock()
+
+
+def _ends(cfg: str) -> dict:
+    try:
+        with open(_ends_path(cfg), encoding="utf-8") as f:
+            d = json.load(f)
+        return {k: v for k, v in d.items() if isinstance(v, dict) and isinstance(v.get("until"), (int, float))}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _note_end(cfg: str, who: str, row: dict | None) -> None:
+    """Apunta (o quita) hasta cuándo dura una galería, para avisar sin tener abierto el evento. Sin enlaces ni claves."""
+    with _ends_lk:
+        d = _ends(cfg)
+        if d.get(who) == row:
+            return
+        d.pop(who, None)
+        if row:
+            d[who] = row
+        try:
+            os.makedirs(os.path.dirname(_ends_path(cfg)), exist_ok=True)
+            tmp = _ends_path(cfg) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False)
+            os.replace(tmp, _ends_path(cfg))
+        except OSError:
+            pass                                            # se queda sin aviso; la galería no depende de esto
+
+
+def expiring(cfg: str, days: float = WARN_DAYS, now: float | None = None) -> list[dict]:
+    """Las galerías que se borran en `days` días, la primera la que antes: {title, folder, until, left (días enteros)}."""
+    now = time.time() if now is None else now
+    rows = [dict(v, left=int((v["until"] - now) // 86400)) for v in _ends(cfg).values() if now < v["until"] <= now + days * 86400]
+    return sorted(rows, key=lambda r: r["until"])
 
 
 def server(cfg: str) -> str:
@@ -122,6 +165,7 @@ class Guests:
         import net
         self._opener = opener or urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=net.context()))
         who = hashlib.sha256(os.path.normcase(session.out).encode("utf-8")).hexdigest()[:24]
+        self.who = who
         self.keys = SecretFile(os.path.join(cfg, "directo", "invitados", who + ".bin"))
         self.tmp = os.path.join(session.wd, "invitados")    # copias mientras suben; no queda ninguna
         self.dir = os.path.join(session.out, "Invitados")   # las fotos de los invitados que aceptas
@@ -145,6 +189,9 @@ class Guests:
             for k, v in kw.items():
                 self.s.store.put(S, k, v)
             self._flush()
+            if {"until", "closed", "closing", "event"} & set(kw):
+                on = self.is_open() and not self._get("closing")
+                _note_end(self.cfg, self.who, {"until": self._get("until"), "title": self._get("event", {}).get("title", ""), "folder": self.s.folder} if on else None)
 
     def _flush(self) -> None:
         try:
@@ -648,6 +695,7 @@ class Guests:
         have, want = st.section(P), self.wanted() if self.is_open() else {}
         box = st.section("guest_inbox").values()
         return {"open": self.is_open(), "enabled": enabled(self.cfg), "closing": bool(self._get("closing")), "until": self._get("until"),
+                "ends_soon": self.is_open() and time.time() >= self._get("until") - WARN_DAYS * 86400,
                 "published": sum(bool(r["version"]) for r in have.values()), "waiting": sum((have.get(k) or {}).get("version") != w["version"] and k not in self.blocked
                                                        for k, w in want.items()),
                 "blocked": dict(self.blocked), "unread": list(self.unread), "offline": self.offline, "error": self.error,

@@ -300,6 +300,27 @@ class Publish(TS.Base):
                 g.accept(r["key"], True)
         self.assertFalse(os.path.exists(g.dir) and os.listdir(g.dir))
 
+    def test_warns_before_the_copies_are_deleted(self):
+        g = G.Guests(self.cfg, self.s)
+        g.open(EVENT)
+        day = 86400
+        end = g.state()["until"]
+        self.assertAlmostEqual(end, time.time() + 30 * day, delta=60)
+        self.assertEqual((g.state()["ends_soon"], G.expiring(self.cfg)), (False, []))
+        r, = G.expiring(self.cfg, now=end - 2.5 * day)          # también sin tener abierto el evento
+        self.assertEqual((r["title"], r["folder"], r["left"]), (EVENT["title"], self.s.folder, 2))
+        with open(G._ends_path(self.cfg), encoding="utf-8") as f:
+            self.assertNotIn(g.keys.read()["enlace"], f.read())
+        g.configure(days=2)
+        self.assertTrue(g.state()["ends_soon"])
+        self.assertEqual(len(G.expiring(self.cfg)), 1)
+        g.configure(days=60)                                    # alargada
+        self.assertEqual((g.state()["ends_soon"], G.expiring(self.cfg)), (False, []))
+        self.assertEqual(G.expiring(self.cfg, now=end + 40 * day), [])
+        g.configure(days=1)
+        g.close()
+        self.assertEqual(G.expiring(self.cfg), [])
+
     def test_closing_also_without_network(self):
         self.shoot(1)
         g = self.gallery()
