@@ -20,6 +20,11 @@ ENVIRONMENTS = {
                  "bg": "#E7E7E4", "floor": "#D9D9D6",
                  "boxes": [((0.0, 1.0, 0.0), 0.9, 2.0), ((0.0, 0.3, 1.0), 0.95, 1.4), ((0.0, 0.3, -1.0), 0.95, 1.4)],
                  "key": (0.2, 0.9, 0.35), "key_i": 1.0, "amb": 0.85},
+    # para metal pulido: claro por arriba, por abajo y a los lados, con una franja más oscura en medio que le da forma
+    "tent": {"name": "Caja de luz", "top": (0.62, 0.62, 0.62), "horizon": (0.30, 0.30, 0.31), "ground": (0.56, 0.55, 0.54),
+             "bg": "#D9D8D5", "floor": "#CFCDC9",
+             "boxes": [((0.0, 1.0, 0.0), 0.92, 1.2), ((0.8, -0.5, 0.45), 0.93, 1.1), ((-0.7, -0.6, 0.5), 0.95, 1.3)],
+             "key": (0.3, 0.85, 0.4), "key_i": 1.0, "amb": 0.85},
 }
 
 # Ruido y sombras proyectadas (gobos: ventana, persiana, hojas…). Los usan FASHION y el pintor de escenas: una letra

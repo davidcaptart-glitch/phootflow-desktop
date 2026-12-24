@@ -21,7 +21,7 @@
   "lights": [
    {"name": "Foco", "type": "spot", "yaw": 25, "pitch": 55, "dist": 4.5, "outer": 20, "inner": 12, "radius": 0.08, "lux": 14.0, "kelvin": 4800},
    {"name": "Contorno", "type": "area", "yaw": -150, "pitch": 40, "dist": 3.0, "size": [0.5, 1.6], "lux": 4.0, "kelvin": 7000, "shadow": false}]},
- {"id": "jewelry", "name": "Joyería", "help": "Paneles blancos que se reflejan en el metal, entorno oscuro y destellos pequeños en las piedras.", "env": "studio", "strength": 0.6, "backdrop": "#E9E6E1",
+ {"id": "jewelry", "name": "Joyería", "help": "Una caja de luz que se refleja en todo el metal, también por abajo, y destellos pequeños en las piedras.", "env": "tent", "strength": 1.0, "backdrop": "#E9E6E1",
   "lights": [
    {"name": "Izquierda", "type": "area", "yaw": -65, "pitch": 30, "dist": 2.4, "size": [1.2, 2.6], "lux": 5.0, "kelvin": 5600},
    {"name": "Derecha", "type": "area", "yaw": 70, "pitch": 25, "dist": 2.4, "size": [0.7, 2.6], "lux": 2.6, "kelvin": 5600, "shadow": false},

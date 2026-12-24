@@ -210,6 +210,27 @@ class Reflejos(unittest.TestCase):
         self.assertGreater(sum(v > 200 for v in side), 15)                    # un panel, no un punto
 
     @unittest.skipUnless(OFF.ok, "sin OpenGL")
+    def test_jewelry_light_reaches_under_the_metal(self):
+        """Un metal pulido solo enseña lo que refleja: con la luz «Joyería», por abajo no puede quedar negro ni quemado."""
+        a, b = np.meshgrid(np.linspace(0, 2 * np.pi, 65), np.linspace(0, np.pi, 33))
+        n = np.column_stack([(np.sin(b) * np.cos(a)).ravel(), np.cos(b).ravel(), (np.sin(b) * np.sin(a)).ravel()])
+        i = (np.arange(32)[:, None] * 65 + np.arange(64)).ravel()
+        tri = np.concatenate([np.column_stack([i, i + 1, i + 65]), np.column_stack([i + 1, i + 66, i + 65])])
+        r = next(x for x in LT.recipes() if x["id"] == "jewelry")
+        for color in ("#F2C063", "#F3F1EC", "#E9E4D8"):                       # oro, plata y platino
+            sc = SC.new_scene()
+            SC.add_object(sc, SC.prim(n * 50, tri, n, None, SC.add_material(sc, SC.material(color=color, metallic=1.0, roughness=0.14))), "Bola")
+            sc["env"].update(kind=r["env"], strength=r["strength"])
+            c, rad, _y = LT.subject(sc)
+            sc["lights"] = [LT.make(s, c, rad) for s in r["lights"]]
+            v = ViewCamera("front")
+            v.fit((np.full(3, -50.0), np.full(3, 50.0)))
+            im = OFF.render(sc, v, QSize(200, 200), opts={"grid": False, "edges": False, "bg": "#000000"})
+            low = [im.pixelColor(x, y).lightness() for x in range(80, 121, 4) for y in range(115, 161, 5)]
+            self.assertGreater(min(low), 60, color)
+            self.assertLess(np.mean(low), 235, color)
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL")
     def test_facets_sparkle(self):
         """La piedra tallada refracta: sus facetas quedan muy distintas entre sí y con destellos de color."""
         sc = SC.new_scene()
