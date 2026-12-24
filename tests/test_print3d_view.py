@@ -564,6 +564,56 @@ class Assist(Case):
         self.ai("material.propose", name=rows[0]["name"], kind="filament", density=rows[0]["density"], who="table", source=rows[0]["source"])
         self.assertEqual(self.v.cards.values()["said"], {"density": "table"})
 
+    def test_the_result_with_resin(self):
+        self.assertIn("piezas", self.ai("result.read", ok=False))
+        self.machine({**RESIN, "px_x": 650, "px_y": 400, "layer_mm": 0.5})
+        self.bring("Caja", "Tapa", size=(20, 15, 10))
+        self.v.frame.go("result")
+        self.idle()
+        got = self.ai("result.read")
+        self.assertTrue(got["ready"])
+        self.assertEqual((got["calculated"]["layers"], got["pieces"], got["stops"]), (20, 2, []))
+        self.assertAlmostEqual(got["calculated"]["cm3"], 6, delta=0.05)
+        self.assertGreater(got["calculated"]["hours"], 0)
+        self.assertFalse(got["calculated"]["cost_complete"])              # no ha dado el precio de la luz ni el suyo
+        self.assertEqual(self.ai("result.layer", layer=5), {"layer": 5, "of": 20, "height_mm": 2.5})
+        self.idle()
+        self.assertEqual(self.v.result.shown["layer"], 4)
+        self.assertIn("20 capas", self.ai("result.layer", ok=False, layer=21))
+        self.assertIn("filamento", self.ai("result.propose", ok=False, hours=3))
+        self.ai("result.tray", ok=False, tray=9)
+        self.ai("result.tray", tray=1)
+
+    def test_what_the_program_said_is_written_not_saved(self):
+        self.machine(HILO, {"name": "PLA", "kind": "filament", "density": 1.24, "price": 20, "per": "kg", "min_wall_mm": 0.8})
+        self.bring("Caja")
+        self.v.frame.go("result")
+        self.idle()
+        self.assertNotIn("hours", self.ai("result.read")["calculated"])   # con filamento no se calcula
+        self.assertFalse(self.ai("result.propose", hours=2.5, grams=31)["saved"])
+        pg = self.v.result
+        self.assertEqual(([b.text() for b in pg.boxes], self.v.doc["results"]), (["2,5", "31"], []))
+        self.assertTrue(any("Escrito por la IA" in w.text() for w in pg.side.findChildren(QLabel)))
+        pg._typed(1, "3")
+        self.assertIn("escribiendo", self.ai("result.propose", ok=False, hours=9))
+        pg.keep_result()
+        self.idle()
+        self.assertEqual(self.ai("result.read")["said_by_program"], {"hours": 3, "grams": 31})
+        self.assertFalse(any("Escrito por la IA" in w.text() for w in pg.side.findChildren(QLabel) if w.isVisibleTo(pg.side)))
+
+    def test_saving_the_layers_says_why_not(self):
+        from actions import bind as AB
+        said = []
+        self.v._info = said.append
+        self.machine()
+        AB.run("print3d.result.save_layers")
+        self.assertIn("coloca las piezas", said[-1])
+        self.bring("Caja")
+        self.v.frame.go("result")
+        self.idle()
+        AB.run("print3d.result.save_layers")
+        self.assertIn("puntos", said[-1])
+
     def test_nothing_that_prints_or_writes_is_open(self):
         from actions import registry as R
         for a in R.actions("ws:print3d"):

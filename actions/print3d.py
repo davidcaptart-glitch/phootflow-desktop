@@ -69,6 +69,20 @@ MATERIALS = [
     _ai("material.use", "Usar un material en el trabajo", "Pone ese material en el trabajo abierto; tiene que ser del tipo de la impresora. Se deshace.", {"card": _ID}, "document"),
 ]
 
-ACTIONS = PRINTERS + MATERIALS
+_TRAY = {"type": "int", "min": 1, "max": 500, "required": True, "help": "número de la bandeja, desde 1"}
+RESULTS = [
+    _a("result.open", "Resultado", kind="navigate", keywords="capas coste tiempo bandeja"),
+    _ai("result.read", "Leer el resultado de la bandeja", "Material, coste, tiempo, capas, lo que falta para calcular y lo que impide imprimir la bandeja abierta. Son cálculos sin soportes, "
+        "no medidas. Con filamento, las horas solo las sabe el programa de la persona.", result={"calculated": "las cifras", "missing": "datos que faltan", "stops": "qué arreglar antes de imprimir"}),
+    _ai("result.tray", "Ver otra bandeja", "Enseña en Resultado la bandeja con ese número.", {"tray": _TRAY}, "view"),
+    _ai("result.layer", "Ver una capa", "Con resina, enseña lo que ilumina la pantalla en esa capa.", {"layer": {"type": "int", "min": 1, "max": 200000, "required": True, "help": "número de capa, desde 1"}}, "view",
+        result={"layer": "la capa", "height_mm": "su altura"}),
+    _ai("result.propose", "Escribir lo que dijo tu programa", "Con filamento, escribe en sus casillas las horas y los gramos que la persona ha leído en su programa. Nunca los calcules ni los supongas. Los guarda ella.",
+        {"hours": {"type": "number", "min": 0, "max": 10000, "default": 0, "help": "horas que dice su programa"},
+         "grams": {"type": "number", "min": 0, "max": 1000000, "default": 0, "help": "gramos que dice su programa"}}, "view", result={"proposed": "lo escrito"}),
+    _a("result.save_layers", "Guardar las capas como imágenes…", effect="disk", keywords="zip png resina exportar"),
+]
+
+ACTIONS = PRINTERS + MATERIALS + RESULTS
 AI_ACTIONS = [a for a in ACTIONS if a.ai]
 register_all(ACTIONS)

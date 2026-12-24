@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 
 from actions import bind as AB
 
@@ -82,6 +83,89 @@ def use(v, what: str, card: str) -> None:
     v.use_card(what, m)
 
 
+# ---------------------------------------------------------------- resultado
+def _tray(v) -> list:
+    d = v.doc
+    if d is None or v.tray >= len(d["trays"]) or not d["trays"][v.tray]:
+        raise ValueError("aún no hay piezas colocadas en la bandeja")
+    return d["trays"][v.tray]
+
+
+def result(v) -> dict:
+    items, d, pr = _tray(v), v.doc, v.printer()
+    found, bill = v.found_of(v.tray), J.bill(d, v.tray, pr, v.material(), {x["id"]: v.plastic_of(x) for x in d["pieces"]})
+    out = {"tray": v.tray + 1, "trays": len(d["trays"]), "pieces": len(items), "kind": pr.get("kind"), "ready": found is not None and not bill["waiting"],
+           "missing": list(dict.fromkeys(K.missing(pr) + list(bill["lack"]))) if pr else ["la impresora"]}
+    if found is not None and pr:
+        out["stops"] = J.stops(d, v.tray, pr, v.review_of, found)
+    if not bill["waiting"]:
+        told = bill["told"]
+        high = bill.get("height") or 0.0
+        got = {"cm3": bill.get("cm3"), "height_mm": high, "cost_eur": bill.get("total"), "cost_complete": not bill["lack"],
+               "layers": math.ceil(high / pr["layer_mm"] - 1e-6) if pr.get("layer_mm") else None, "hours": bill["seconds"] / 3600 if pr.get("kind") == "resin" and bill.get("seconds") else None}
+        out["calculated"] = {k: round(x, 3) if isinstance(x, float) else x for k, x in got.items() if x is not None}
+        if told:
+            out["said_by_program"] = {k: told[k] for k in ("hours", "grams") if told[k]}
+    out["note"] = "Calculado, sin soportes." if out["ready"] else "Aún se está calculando: vuelve a leerlo en un momento."
+    return out
+
+
+def show_tray(v, tray: int) -> None:
+    if v.doc is None or tray > len(v.doc["trays"]):
+        raise ValueError("no hay ninguna bandeja con ese número")
+    v.tray = tray - 1
+    v.frame.go("result")
+    v.refresh()
+
+
+def show_layer(v, layer: int) -> dict:
+    _tray(v)
+    if v.printer().get("kind") != "resin":
+        raise ValueError("las capas se ven con una impresora de resina: con filamento las corta el programa de la persona")
+    v.frame.go("result")
+    got = v.result.got
+    if got is None:
+        raise ValueError("las capas se están preparando: vuelve a pedirlo en un momento" if v.run.busy("layers") else "no se pueden ver las capas: " + (v.result.bad or "faltan datos de la impresora"))
+    if layer > got.count:
+        raise ValueError(f"esta bandeja tiene {got.count} capas")
+    v.result.stop()
+    v.result.slider.setValue(layer - 1)
+    return {"layer": layer, "of": got.count, "height_mm": round(layer * got.st.layer, 3)}
+
+
+def tell(v, hours: float = 0, grams: float = 0) -> dict:
+    """Las casillas de Resultado, escritas y sin guardar."""
+    _tray(v)
+    if v.printer().get("kind") != "filament":
+        raise ValueError("esto es para impresoras de filamento: con resina, el tiempo se calcula")
+    if not hours and not grams:
+        raise ValueError("di las horas o los gramos que ha leído la persona en su programa")
+    v.frame.go("result")
+    v.result.propose(hours, grams)
+    return {"proposed": {k: x for k, x in (("hours", hours), ("grams", grams)) if x}, "saved": False, "note": "Lo guarda la persona, después de mirarlo."}
+
+
+def _open_result(v) -> None:
+    if v.doc and v.doc["pieces"]:
+        v.frame.go("result")
+
+
+def _save_layers(v) -> None:
+    """Como el botón de Resultado: solo si allí se puede pulsar."""
+    from .raster import missing
+    d, pr = v.doc, v.printer()
+    if d is None or v.tray >= len(d["trays"]) or not d["trays"][v.tray]:
+        return v._info("Antes, coloca las piezas en la bandeja.")
+    if pr.get("kind") != "resin":
+        return v._info("Las capas en imágenes son para impresoras de resina.")
+    found = v.found_of(v.tray)
+    why = ["Aún se está mirando si las piezas se tocan. Vuelve a probar en un momento."] if found is None else J.stops(d, v.tray, pr, v.review_of, found)
+    lack = missing(pr)
+    if why or lack or v.run.busy("export"):
+        return v._info("\n".join(why[:3]) or ("Falta en la ficha: " + ", ".join(lack) if lack else "Ya se está guardando algo."))
+    v.save_layers()
+
+
 class RecipeHistory:
     """El trabajo abierto, para las recetas y para «Deshacer lo de la IA»: volver es un paso más del historial."""
 
@@ -112,7 +196,9 @@ def handlers(v) -> dict:
             "print3d.material.open": lambda: v.edit_card("material", v.material() or None), "print3d.material.list": lambda: rows(v, "material"),
             "print3d.material.read": lambda card: read(v, "material", card),
             "print3d.material.starters": lambda: {"materials": [{k: m[k] for k in ("name", "kind", "density", "source")} for m in K.starters()]},
-            "print3d.material.propose": lambda **kw: propose(v, "material", **kw), "print3d.material.use": lambda card: use(v, "material", card)}
+            "print3d.material.propose": lambda **kw: propose(v, "material", **kw), "print3d.material.use": lambda card: use(v, "material", card),
+            "print3d.result.open": lambda: _open_result(v), "print3d.result.read": lambda: result(v), "print3d.result.tray": lambda tray: show_tray(v, tray),
+            "print3d.result.layer": lambda layer: show_layer(v, layer), "print3d.result.propose": lambda **kw: tell(v, **kw), "print3d.result.save_layers": lambda: _save_layers(v)}
 
 
 def attach(v) -> None:

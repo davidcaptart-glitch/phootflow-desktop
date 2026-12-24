@@ -95,6 +95,7 @@ class ResultPage(StagePage):
     def __init__(self, view):
         super().__init__(view)
         self.n, self.key, self.got, self.shown, self.said, self.bad, self.jump = 0, "", None, None, "", "", 0
+        self.by_hand = self.by_ai = ""                         # de qué bandeja son las casillas a medias, y de quién
         mid = QHBoxLayout()
         mid.setSpacing(12)
         mid.addWidget(self.hold, 3)
@@ -362,6 +363,8 @@ class ResultPage(StagePage):
             e.textEdited.connect(lambda t, i=i: self._typed(i, t))
             self.boxes.append(e)
             rows.append(U.line(f"{label} ({unit})", e))
+        if self.by_ai == key:
+            rows.append(U.Notice("warn", "Escrito por la IA, sin guardar", "Compruébalo con lo que dice tu programa."))
         rows += self._cost(bill, "Filamento")
         a = act("Guardar el resultado", self.keep_result, "primary" if opened or told else "ghost", on=self._numbers() is not None)
         self.b_keep = a
@@ -371,8 +374,16 @@ class ResultPage(StagePage):
             rows.append(VK.note(self.said, "muted"))
         self.side.fill(*rows)
 
+    def propose(self, hours: float, grams: float) -> None:
+        """Lo que la IA escribe por la persona, en las casillas y sin guardar. Lo que haya a medias no se pisa."""
+        key = J._result_key(self.v.doc, self.v.tray)
+        if self.by_hand == key:
+            raise ValueError("la persona está escribiendo ahí: espera a que lo guarde")
+        self.typed, self.by_ai = [key, CU.says(hours or None), CU.says(grams or None)], key
+        self.v._show_page()
+
     def _typed(self, i: int, text: str) -> None:
-        self.typed[i] = text
+        self.typed[i], self.by_hand = text, self.typed[0]
         self.b_keep.setEnabled(self._numbers() is not None)
 
     def _numbers(self) -> tuple | None:
@@ -391,6 +402,7 @@ class ResultPage(StagePage):
         got = self._numbers()
         if got:
             J.set_result(self.v.doc, self.v.tray, *got)
+            self.by_hand = self.by_ai = ""
             self.v.commit("Guardar el resultado")
 
     def _cells(self, bill: dict, resin: bool) -> None:
