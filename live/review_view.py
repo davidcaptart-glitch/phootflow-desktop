@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListView, QPushButton, QVBoxLayout
 
 import theme as T
+from assistant_ui import AVOID
 from settings_link import tr
 
 from . import alerts as A
@@ -149,6 +150,7 @@ class ReviewPage(NowPage):
 
         strip = QFrame()
         strip.setObjectName("filmstrip")
+        strip.setProperty(AVOID, True)
         strip.setFixedHeight(100)
         sh = QHBoxLayout(strip)
         sh.setContentsMargins(14, 0, 14, 0)

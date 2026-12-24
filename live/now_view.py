@@ -8,11 +8,12 @@ import time
 from PySide6.QtCore import (QAbstractListModel, QModelIndex, QObject, QPoint, QRect, QRectF, QRunnable, QSize, Qt, QThreadPool,
                             QTimer, Signal)
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QListView, QStyledItemDelegate, QStyle, QVBoxLayout,
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QListView, QScrollArea, QStyledItemDelegate, QStyle, QVBoxLayout,
                                QWidget)
 
 import icons as I
 import theme as T
+from assistant_ui import AVOID
 from settings_link import tr
 
 from . import alerts as A
@@ -21,6 +22,7 @@ from .ui_kit import LIVE, AlertBand, BigButton, Figure, ago, font, gb
 
 GUARD_MS = 600                  # recién entrada otra foto, un toque a esta velocidad iba para la anterior
 KEY = Qt.UserRole + 1
+LOW = 700                       # con menos alto de página (un portátil), los botones van a 44 px
 FEW = 300                       # con sitio para menos fotos que estas, la fila «Disco» se pone ámbar
 
 
@@ -284,10 +286,10 @@ class NowPage(QWidget):
         self.photo = PhotoView()
         mid.addWidget(self.photo, 1)
         side = QWidget()
-        side.setFixedWidth(236)
         c = QVBoxLayout(side)
         c.setContentsMargins(0, 0, 0, 0)
         c.setSpacing(10)
+        self.col = c
         self.b_keep = BigButton(tr("Conservar"), "check", "P", T.OK)
         self.b_out = BigButton(tr("Descartar"), "x", "X", T.DANGER, tip=tr("Descartar (X). No se borra ni se mueve nada"))
         self.b_fav = BigButton(tr("Favorita"), "star", "F", T.SNAP, 48)
@@ -326,11 +328,20 @@ class NowPage(QWidget):
             g.addWidget(val, i, 1)
             self.state[k] = val
         c.addWidget(box)
-        mid.addWidget(side)
+        self.tall = [(b, b.height()) for b in side.findChildren(BigButton)]
+        area = QScrollArea()                                    # en un portátil el estado se ve bajando; los botones, siempre
+        area.setWidget(side)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        area.setFocusPolicy(Qt.NoFocus)
+        area.setFixedWidth(236)
+        mid.addWidget(area)
         v.addLayout(mid, 1)
 
         strip = QFrame()
         strip.setObjectName("filmstrip")
+        strip.setProperty(AVOID, True)                          # la mascota no tapa las que llegan
         strip.setFixedHeight(112)
         sh = QHBoxLayout(strip)
         sh.setContentsMargins(18, 0, 10, 0)
@@ -559,6 +570,11 @@ class NowPage(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        if hasattr(self, "tall"):                               # «Revisar» tiene los suyos en fila
+            low = self.height() < LOW
+            for b, h in self.tall:
+                b.setFixedHeight(44 if low else h)
+            self.col.setSpacing(6 if low else 10)
         QTimer.singleShot(150, self, self._show_photo)
 
     def showEvent(self, e):

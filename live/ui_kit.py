@@ -93,7 +93,8 @@ class BigButton(QPushButton):
             w += 8 + QFontMetrics(font(self, 11)).horizontalAdvance(tr(self.key))
         return QSize(w, self.height())
 
-    minimumSizeHint = sizeHint
+    def minimumSizeHint(self):                                  # en una ventana estrecha, sin la tecla (sigue en la ayuda)
+        return QSize(QFontMetrics(font(self, 14, True)).horizontalAdvance(self.text()) + 20 + 9 + 24, self.height())
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -119,12 +120,14 @@ class BigButton(QPushButton):
         f, fk = font(self, 14, True), font(self, 11)
         tw = QFontMetrics(f).horizontalAdvance(self.text())
         kw = QFontMetrics(fk).horizontalAdvance(tr(self.key)) + 8 if self.key else 0
+        if 29 + tw + kw > self.width() - 12:
+            kw = 0
         x = (self.width() - (29 + tw + kw)) / 2
         p.drawPixmap(int(x), (self.height() - 20) // 2, I.pixmap(self.icon_name, 20, ink))
         p.setFont(f)
         p.setPen(QColor(ink))
         p.drawText(QRectF(x + 29, 0, tw + 2, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
-        if self.key:
+        if kw:
             p.setFont(fk)
             p.setPen(QColor(T.CHROME if on else T.MUTED))
             p.drawText(QRectF(x + 29 + tw + 8, 0, kw, self.height()), Qt.AlignVCenter | Qt.AlignLeft, tr(self.key))
