@@ -68,6 +68,36 @@ class LazyViews(unittest.TestCase):
         finally:
             A.Shell.eager_views = False
 
+    def test_last_module_prepared_when_quiet(self):
+        """El último módulo usado se prepara solo, con la ventana quieta; no si se está tocando o trabajando."""
+        import time
+        sh = _shell()
+        try:
+            env = [e for e in sh.LAZY_VIEWS if e != sh.env][0]
+            sh._last_env = env
+            sh.show()
+            sh._prewarm_start()
+            sh._quiet.last = time.monotonic()                    # se acaba de mover el ratón: espera
+            sh._prewarm_try()
+            self.assertIsNone(sh.made(env))
+            import ai_order_host as AOH
+            real = AOH._working
+            AOH._working = lambda _s: True                       # exportando: espera
+            try:
+                sh._quiet.last = time.monotonic() - 10
+                sh._prewarm_try()
+                self.assertIsNone(sh.made(env))
+            finally:
+                AOH._working = real
+            sh._prewarm_try()                                    # quieta y sin trabajo: se prepara
+            self.assertIsNotNone(sh.made(env))
+            self.assertIsNot(sh.stack.currentWidget(), sh.made(env))   # sin cambiar de módulo
+            others = [e for e in sh.LAZY_VIEWS if e not in (env, sh.env)]
+            self.assertTrue(all(sh.made(e) is None for e in others))   # solo ese
+        finally:
+            sh.close()
+            APP.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

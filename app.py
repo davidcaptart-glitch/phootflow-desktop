@@ -3046,6 +3046,27 @@ class ModeDialog(QDialog):
         return self.preset.currentData() or SP.KEEP
 
 
+from PySide6.QtCore import QEvent as _QE, QObject as _QObject  # noqa: E402
+
+
+class _QuietWatch(_QObject):
+    """Cuándo se tocó por última vez el ratón, el teclado, el lápiz o la pantalla (para no hacer nada pesado entonces)."""
+    KINDS = {_QE.MouseMove, _QE.MouseButtonPress, _QE.MouseButtonRelease, _QE.KeyPress, _QE.Wheel, _QE.TabletMove,
+             _QE.TabletPress, _QE.TouchBegin, _QE.TouchUpdate}
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.last = time.monotonic()
+
+    def eventFilter(self, obj, e):  # noqa: N802 (Qt)
+        if e.type() in self.KINDS:
+            self.last = time.monotonic()
+        return False
+
+    def idle_ms(self) -> float:
+        return (time.monotonic() - self.last) * 1000
+
+
 class Shell(QMainWindow):
     """Ventana principal: cabecera con la marca, el interruptor de entorno y «Abrir carpeta»."""
     opens_fashion = True   # open_in abre un .pffashion en Fashion (LIBRARY lo mira antes de pedirlo)
@@ -3191,6 +3212,7 @@ class Shell(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Tab"), self, lambda: self.switch(
             WG.next_allowed(ENVS, self.env, self._entitlements()) or self.env or ENV_EVENTS))
         self.folder = self.events.src.text().strip()
+        self._last_env = str(self.s.value("env", "") or "") if self.remember_start else ""
         self.env = ""
         self.apply_rights()
         self._started = False  # el cambio de entorno del arranque no anota la carpeta (contexto.json)
@@ -3200,6 +3222,7 @@ class Shell(QMainWindow):
         SWH.install(self)
         self._rights_timer = QTimer(self, interval=10 * 60 * 1000, timeout=self.refresh_rights)
         self._rights_timer.start()  # license.watch renueva el token; aquí se vuelven a aplicar los derechos
+        self._prewarm_start()       # el último módulo usado, preparado de antemano cuando la ventana esté quieta
 
     def command_palette(self):
         """Ctrl+K: todas las acciones a mano escribiendo lo que se quiere hacer. Las de Events, Studio, Edits…
@@ -3374,8 +3397,9 @@ class Shell(QMainWindow):
             return self.__dict__.get("_made_views", {}).get(env)
         return self.__dict__.get(env)
 
-    def view(self, env: str):
-        """La vista del módulo, creándola si hace falta (en el hilo principal; desde otro hilo, None)."""
+    def view(self, env: str, quiet: bool = False):
+        """La vista del módulo, creándola si hace falta (en el hilo principal; desde otro hilo, None). `quiet` = sin
+        «Abriendo…» (al prepararla de antemano)."""
         made = self.__dict__.setdefault("_made_views", {})
         if env in made:
             return made[env]
@@ -3383,7 +3407,7 @@ class Shell(QMainWindow):
         if QThread.currentThread() is not QApplication.instance().thread():
             return None
         note = None
-        if self.isVisible():                 # la ventana responde enseguida: «Abriendo…» mientras se construye
+        if self.isVisible() and not quiet:   # la ventana responde enseguida: «Abriendo…» mientras se construye
             import shell_bars as SB
             note = QLabel(f"Abriendo {SB.NAMES.get(env, env)}…", self)
             note.setObjectName("muted")
@@ -3400,6 +3424,35 @@ class Shell(QMainWindow):
                 note.deleteLater()
         self._view_built(env, v)
         return v
+
+    # Preparar de antemano solo el último módulo usado (los demás, al entrar: no se gasta memoria de más), unos
+    # segundos después de abrir y solo con la ventana quieta: sin ratón ni teclado en QUIET_MS y sin analizar,
+    # exportar ni procesar nada.
+    PREWARM_AFTER_MS = 4000
+    QUIET_MS = 2000
+
+    def _prewarm_start(self) -> None:
+        target = getattr(self, "_last_env", "")
+        if self.eager_views or target not in self.LAZY_VIEWS:
+            return
+        self._quiet = _QuietWatch(self)
+        QApplication.instance().installEventFilter(self._quiet)
+        self._prewarm_timer = QTimer(self, singleShot=True, interval=self.PREWARM_AFTER_MS, timeout=self._prewarm_try)
+        self._prewarm_timer.start()
+
+    def _prewarm_try(self) -> None:
+        target = self._last_env
+        done = (self.made(target) is not None or not WG.env_access(target, self._entitlements()).ok
+                or not self.isVisible())
+        if not done:
+            import ai_order_host as AOH
+            if self._quiet.idle_ms() < self.QUIET_MS or AOH._working(self) or QApplication.activePopupWidget() \
+                    or QApplication.activeModalWidget():
+                self._prewarm_timer.setInterval(1000)
+                self._prewarm_timer.start()
+                return
+            self.view(target, quiet=True)
+        QApplication.instance().removeEventFilter(self._quiet)
 
     def _build_view(self, env: str):
         if env == ENV_VECTOR:
