@@ -131,7 +131,7 @@ def propose(p: np.ndarray, t: np.ndarray, printer: dict | None = None, show=None
         turn = turns[k]
         q = P.drop(p, turn)
         facts = {"height": float(h[k]), "size": np.ptp(q, axis=0).tolist(), "support_mm2": area[k], "support_cm3": air[k] / 1000, "base_mm2": base[k],
-                 "guessed": pr.get("overhang_deg") is None}
+                 "guessed": pr.get("overhang_deg") is None, "tried": len(dirs)}
         if show is not None:
             facts["marked_mm2"] = mark[k]
         if pr.get("kind") == "resin":

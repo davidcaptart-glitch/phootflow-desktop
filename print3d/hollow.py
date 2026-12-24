@@ -11,6 +11,7 @@ entra un agujero. La pared se mide después de hacerla (`wall`): es la más fina
 - `light` (de fábrica, sí): la piel de dentro con menos triángulos, sin adelgazar la pared.
 - Agujeros: dos por hueco, uno abajo (junto a la plataforma, para que no haga ventosa) y otro lejos, para que entre aire. Los pone el
   programa si no se le dan (`holes`: [{"at": [x, y, z], "d": 3}]). Un hueco al que no se le encuentra salida deja `ok` en False.
+- `solid`: [[x, y, z]…] dentro de los huecos que se dejan macizos. `extra`: agujeros que se suman a los del programa.
 """
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ def clean_brace(b) -> dict | None:
     return {"kind": b["kind"], "cell_mm": c, "thick_mm": w}
 
 
-def hollow(p: np.ndarray, t: np.ndarray, wall: float, brace: dict | None = None, v: float | None = None) -> dict:
+def hollow(p: np.ndarray, t: np.ndarray, wall: float, brace: dict | None = None, v: float | None = None, solid=()) -> dict:
     """{"pos", "tri", "outer": cuántos triángulos son los de fuera, "rooms": [{"id", "mm3" aproximados}], "wall", "field", "org", "v"}; sin agujeros aún."""
     p, brace = np.asarray(p, float), clean_brace(brace)
     if not wall or wall <= 0:
@@ -98,6 +99,13 @@ def hollow(p: np.ndarray, t: np.ndarray, wall: float, brace: dict | None = None,
     lab, n = L.regions(f > 0.3 * v)                       # un paso más estrecho que eso no deja salir nada
     size = np.bincount(lab.reshape(-1), minlength=n + 1) * v ** 3
     keep = np.append(False, size[1:] >= DROP_MM3)
+    for x in solid:                                       # los que se han pedido macizos
+        k = np.round((np.asarray(x, float) - g["org"]) / v).astype(int)
+        lo = np.maximum(k - 3, 0)
+        box = lab[tuple(slice(i, max(j + 4, 0)) for i, j in zip(lo, k))]
+        at = np.argwhere(box)
+        if len(at):
+            keep[box[tuple(at[np.argmin(((at + lo - k) ** 2).sum(axis=1))])]] = False
     big = keep[lab]
     near = big.copy()
     for ax in range(3):
@@ -384,7 +392,7 @@ def make(p: np.ndarray, t: np.ndarray, recipe: dict) -> dict:
     """La receta entera, comprobada."""
     p = np.asarray(p, float)
     wall, d = recipe.get("wall_mm"), recipe.get("hole_mm")
-    h = hollow(p, t, wall, recipe.get("brace"), recipe.get("detail_mm"))
+    h = hollow(p, t, wall, recipe.get("brace"), recipe.get("detail_mm"), recipe.get("solid") or ())
     if recipe.get("light", True):
         h = lighten(h, p, t, wall)
     solid, notes = M.volume(p, t), []
@@ -395,6 +403,7 @@ def make(p: np.ndarray, t: np.ndarray, recipe: dict) -> dict:
         if not d:
             raise ValueError("Di de qué ancho hacer los agujeros de salida")
         want, lost = drains(h, d, wall)
+        want = [dict(x) for x in recipe.get("extra") or ()] + want
     q, s = h["pos"], h["tri"]
     for x in want:
         beat()
