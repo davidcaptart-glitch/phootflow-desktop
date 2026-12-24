@@ -6,7 +6,7 @@
 - **Registro de Windows:** escribir en HKEY_CURRENT_USER da PermissionError.
 - **Datos:** %APPDATA% y %LOCALAPPDATA% pasan a esa carpeta, y abrir, borrar o mover algo de la carpeta PhootFlow de verdad da
   PermissionError. Los modelos y motores ya descargados se ven por enlaces duros (no ocupan) y son de solo lectura.
-- **Red:** solo 127.0.0.1. **Portapapeles:** uno propio. **Impresora:** nada sale en papel. **Abrir** webs, carpetas y archivos: se apunta
+- **Red:** solo 127.0.0.1. **Portapapeles:** uno propio, también para Ctrl+C y Ctrl+V de los campos. **Impresora:** nada sale en papel. **Abrir** webs, carpetas y archivos: se apunta
   en `OPENED` y no se abre.
 Lo cortado queda en `BLOCKED` y se resume al salir. El programa normal no importa este archivo.
 
@@ -26,6 +26,7 @@ READ_ONLY = ("modelos", "motores", "herramientas")
 PROBE = "Software\\PhootFlow-prueba-"      # clave propia que algunas pruebas crean y borran entera (test_visor_assoc)
 OPENED: list[str] = []
 BLOCKED: list[str] = []
+_keep: list = []            # funciones que Windows llama: si se recogen, se cae
 ROOT = ""          # la carpeta temporal ("" = sin aislar)
 REAL = ""          # la carpeta PhootFlow de verdad
 _mine = ""         # dentro de ROOT, lo enlazado con archivos de verdad
@@ -203,6 +204,72 @@ def _core(m) -> None:
     m.QSettings = QSettings
 
 
+def _own_clipboard() -> bool:
+    """El portapapeles de Qt para ventanas, dentro de este proceso: también Ctrl+C y Ctrl+V de los campos de texto, que no pasan por Python.
+
+    Qt llega al de Windows solo por cuatro funciones de OLE que importa `qwindows.dll`. Se cambian en la tabla de importación de esa DLL ya
+    cargada (memoria de este proceso; el archivo no se toca), y lo copiado se queda en una variable."""
+    if sys.platform != "win32":
+        return False
+    import ctypes as C
+    from ctypes import wintypes as W
+    from PySide6.QtCore import QLibraryInfo
+    dll = os.path.join(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath), "platforms", "qwindows.dll")
+    if not os.path.isfile(dll):
+        return False
+    k = C.WinDLL("kernel32", use_last_error=True)
+    k.LoadLibraryW.restype, k.LoadLibraryW.argtypes = C.c_void_p, [C.c_wchar_p]
+    k.VirtualProtect.argtypes = [C.c_void_p, C.c_size_t, W.DWORD, C.POINTER(W.DWORD)]
+    base = k.LoadLibraryW(os.path.abspath(dll))           # la misma que cargará Qt: se queda con lo cambiado
+    if not base:
+        return False
+    held = [0]                                            # el IDataObject copiado, con su referencia
+
+    def count(obj, slot):                                 # IUnknown: 1 = AddRef, 2 = Release
+        if obj:
+            table = C.cast(C.c_void_p(obj), C.POINTER(C.POINTER(C.c_void_p)))[0]
+            C.WINFUNCTYPE(C.c_ulong, C.c_void_p)(table[slot])(obj)
+
+    def put(obj):
+        old, held[0] = held[0], obj or 0
+        count(obj, 1)
+        count(old, 2)
+        return 0
+
+    def get(out):
+        count(held[0], 1)
+        out[0] = held[0] or None
+        return 0
+
+    one = C.WINFUNCTYPE(C.c_long, C.c_void_p)
+    ours = {b"OleSetClipboard": one(put), b"OleIsCurrentClipboard": one(lambda obj: 0 if obj and obj == held[0] else 1),
+            b"OleGetClipboard": C.WINFUNCTYPE(C.c_long, C.POINTER(C.c_void_p))(get), b"OleFlushClipboard": C.WINFUNCTYPE(C.c_long)(lambda: 0)}
+    u32 = lambda at: C.c_uint32.from_address(base + at).value                      # noqa: E731
+    imports = u32(u32(0x3C) + 24 + 112 + 8)               # PE de 64 bits: segunda entrada del directorio de datos
+    if C.sizeof(C.c_void_p) != 8 or not imports:
+        return False
+    slots = {}
+    while u32(imports + 12):
+        names, table, i = u32(imports), u32(imports + 16), 0
+        while names and (at := C.c_uint64.from_address(base + names + 8 * i).value):
+            if not at >> 63:
+                name = C.string_at(base + at + 2)
+                if name in ours:
+                    slots[name] = base + table + 8 * i
+            i += 1
+        imports += 20
+    if set(slots) != set(ours):                           # otra versión de Qt: se queda el de respaldo
+        return False
+    for name, at in slots.items():
+        old = W.DWORD()
+        if not k.VirtualProtect(at, 8, 4, C.byref(old)):
+            return False
+        C.c_void_p.from_address(at).value = C.cast(ours[name], C.c_void_p).value
+        k.VirtualProtect(at, 8, old.value, C.byref(old))
+    _keep.append(ours)
+    return True
+
+
 def _gui(m) -> None:
     from PySide6.QtCore import QMimeData, QObject, Signal
     app, real = m.QGuiApplication, m.QGuiApplication.clipboard
@@ -210,7 +277,7 @@ def _gui(m) -> None:
         return
 
     class Clipboard(QObject):
-        """Lo que se usa de QClipboard, sin salir del proceso."""
+        """De respaldo, si no se puede cambiar el de Qt: lo que se usa de QClipboard, sin salir del proceso."""
         dataChanged = Signal()
 
         def __init__(self):
@@ -250,9 +317,10 @@ def _gui(m) -> None:
             self.setImage(pm.toImage())
 
     box: list = []
+    own = _own_clipboard()
 
     def clipboard():
-        if app.platformName() != "windows":               # «offscreen» ya tiene uno propio, que también usan los campos de texto
+        if own or app.platformName() != "windows":        # «offscreen» ya tiene uno propio
             return real()
         if not box:
             box.append(Clipboard())

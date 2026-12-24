@@ -115,8 +115,34 @@ class Isolated(unittest.TestCase):
         app = tests._qt_env.app()
         app.clipboard().setText("hola")
         self.assertEqual(app.clipboard().text(), "hola")
-        if app.platformName() == "windows":
-            self.assertNotEqual(type(app.clipboard()).__name__, "QClipboard")
+
+    @unittest.skipUnless(sys.platform == "win32", "solo en Windows")
+    def test_text_fields_do_not_reach_the_real_clipboard(self):
+        """Con ventanas de verdad, Ctrl+C y Ctrl+V de un campo no pasan por Python: el número de cambios de Windows no se mueve."""
+        code = """
+import ctypes, os, sys
+import aislar
+from PySide6.QtCore import QMimeData, Qt
+from PySide6.QtGui import QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit
+seq = ctypes.windll.user32.GetClipboardSequenceNumber
+app = QApplication([]); n = seq()
+a, b = QLineEdit("copiado en un campo"), QPlainTextEdit()
+a.selectAll(); QTest.keyClick(a, Qt.Key_C, Qt.ControlModifier)
+b.setFocus(); QTest.keyClick(b, Qt.Key_V, Qt.ControlModifier)
+ok = [b.toPlainText() == a.text(), app.clipboard().text() == a.text()]
+im = QImage(9, 7, QImage.Format_ARGB32); im.fill(0xff336699)
+app.clipboard().setImage(im); ok.append(app.clipboard().image().size() == im.size())
+m = QMimeData(); m.setData("application/x-pf", b"123"); app.clipboard().setMimeData(m)
+ok.append(bytes(app.clipboard().mimeData().data("application/x-pf")) == b"123")
+app.clipboard().clear(); ok.append(app.clipboard().text() == "")
+ok.append(app.platformName() == "windows"); print(ok, seq() - n)
+"""
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=90,
+                             env={**os.environ, "QT_QPA_PLATFORM": "windows"})
+        self.assertEqual(out.stdout.strip(), f"{[True] * 6} 0", out.stderr[-900:])
+        self.assertEqual(out.returncode, 0)
 
     def test_children_too(self):
         code = ("import os, sys, aislar; from PySide6.QtCore import QSettings; "
