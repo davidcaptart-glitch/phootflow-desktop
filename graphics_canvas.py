@@ -38,6 +38,7 @@ from graphics_style import (  # noqa: F401
     GUIDE,
     VC,
 )
+from textos import coma
 
 # ------------------------------------------------------------------ elemento en el lienzo
 
@@ -796,7 +797,7 @@ class Canvas(QGraphicsView):
         for a, b, dist in segs:
             p.drawLine(a, b)
             v = self.owner._to_unit(dist)
-            txt = f"{v:.1f} mm" if self.owner._mm() else f"{v:.0f}"
+            txt = f"{coma(v):.1f} mm" if self.owner._mm() else f"{v:.0f}"
             m = (a + b) / 2
             fm = p.fontMetrics()
             r = QRectF(m.x() - (fm.horizontalAdvance(txt) + 8 / s) / 2, m.y() - 9 / s,

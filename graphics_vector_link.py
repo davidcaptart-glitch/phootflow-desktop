@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import os
+from textos import claro
 
 EXT = ".pfvector"
 LINK_DIR = "vectores_enlazados"
@@ -38,7 +39,7 @@ def _load(path: str) -> dict:
     try:
         return VM.load(path)
     except Exception as e:  # noqa: BLE001
-        raise LinkError(f"No se pudo abrir el dibujo: {e}") from e
+        raise LinkError(f"No se pudo abrir el dibujo: {claro(e)}") from e
 
 
 def _svg(doc: dict, board: int, path: str) -> str:

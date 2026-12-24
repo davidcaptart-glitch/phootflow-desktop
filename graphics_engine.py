@@ -23,6 +23,7 @@ import uuid
 
 import cv2
 import numpy as np
+from textos import coma
 
 MM_PER_IN = 25.4
 PRINT_DPI = 300
@@ -339,7 +340,7 @@ def layer_info(el: dict, d: dict | None = None) -> str:
     dpi = (d or {}).get("dpi", PRINT_DPI)
 
     def u(v):
-        return f"{v / dpi * MM_PER_IN:.1f} mm" if mm else f"{v:.0f} px"
+        return f"{coma(v / dpi * MM_PER_IN):.1f} mm" if mm else f"{v:.0f} px"
 
     t = el["type"]
     rows = [layer_name(el).strip(),
@@ -374,7 +375,7 @@ def layer_info(el: dict, d: dict | None = None) -> str:
             rows.append("Crédito: " + str(cr.get("author", cr) if isinstance(cr, dict) else cr))
     elif t == "shape":
         rows.append(f"Forma: {el.get('shape')}   Relleno: {el.get('fill')}"
-                    + (f"   Contorno: {el.get('stroke')} {el.get('stroke_w', 0):.1f} px" if el.get("stroke_w") else ""))
+                    + (f"   Contorno: {el.get('stroke')} {coma(el.get('stroke_w', 0)):.1f} px" if el.get("stroke_w") else ""))
     elif t == "vector":
         cols = sorted({p_.get("fill", "") for p_ in el.get("paths", [])})
         rows.append(f"Trazados: {len(el.get('paths', []))}   Colores: " + ", ".join(cols[:8])
@@ -2605,7 +2606,7 @@ def _paint_print(p, d, cache, bleed, marks, cmyk, res):
         f = p.font()
         f.setPixelSize(int(2.0 * dev_per_mm))
         p.setFont(f)
-        info = f"{d.get('name', '')} · {tw:.0f}×{th:.0f} mm · sangrado {bleed:g} mm · {'CMYK' if cmyk else 'RGB'}"
+        info = f"{d.get('name', '')} · {tw:.0f}×{th:.0f} mm · sangrado {coma(bleed):g} mm · {'CMYK' if cmyk else 'RGB'}"
         p.drawText(QRectF((margin + 6) * dev_per_mm, 0.5 * dev_per_mm, (pw - 2 * margin) * dev_per_mm,
                           (margin - bleed - 1) * dev_per_mm), Qt.AlignLeft | Qt.AlignVCenter, info)
 

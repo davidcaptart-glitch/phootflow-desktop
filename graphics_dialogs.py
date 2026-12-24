@@ -38,6 +38,7 @@ from graphics_style import (  # noqa: F401
     _checker,
     _qimage,
 )
+from textos import claro, coma
 
 # ------------------------------------------------------------------ diálogos
 
@@ -163,7 +164,7 @@ class VectorizeDialog(QDialog):
             nodes = sum(sp["d"].count("C") + sp["d"].count("L") for sp in self.vec["paths"])
             nc = len(self.vec["paths"])
             self.info.setText(f"{nc} {'color' if nc == 1 else 'colores'} · {nodes} segmentos · "
-                              f"{time.time() - t:.1f} s")
+                              f"{coma(time.time() - t):.1f} s")
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -187,7 +188,7 @@ class VectorizeDialog(QDialog):
         try:
             EF.save_vector(self.final(), path, self.width_mm.value() or None, self.cmyk.isChecked(), self.name)
         except Exception as ex:
-            QMessageBox.warning(self, "Vectorizar", f"No se pudo guardar: {ex}")
+            QMessageBox.warning(self, "Vectorizar", f"No se pudo guardar: {claro(ex)}")
             return
         self.saved = path
         if self.export_only:
@@ -275,7 +276,7 @@ class BackgroundDialog(QDialog):
             self.info.setText(f"Método: {G.BG_METHODS.get(used, used)}. El original no se modifica: se guarda un "
                               f"PNG recortado aparte.")
         except Exception as ex:
-            self.info.setText(f"No se pudo: {ex}")
+            self.info.setText(f"No se pudo: {claro(ex)}")
         finally:
             QApplication.restoreOverrideCursor()
 

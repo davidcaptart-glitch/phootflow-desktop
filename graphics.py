@@ -89,6 +89,7 @@ from graphics_dialogs import (  # noqa: F401
     EXPORT_FORMATS,
     ExportDialog,
 )
+from textos import claro, coma
 
 # ------------------------------------------------------------------ entorno
 
@@ -525,9 +526,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             sub, sub2 = m.addMenu(g), cp.addMenu(g)
             for gg, n, ww, hh, u in G.PRESETS:
                 if gg == g:
-                    sub.addAction(f"{n}   ({ww:g} × {hh:g} {u})").triggered.connect(
+                    sub.addAction(f"{n}   ({coma(ww):g} × {coma(hh):g} {u})").triggered.connect(
                         lambda _=False, n=n: self.resize_design(n))
-                    sub2.addAction(f"{n}   ({ww:g} × {hh:g} {u})").triggered.connect(
+                    sub2.addAction(f"{n}   ({coma(ww):g} × {coma(hh):g} {u})").triggered.connect(
                         lambda _=False, n=n: self.copy_resized(n))
         rs.setMenu(m)
         h.addWidget(rs)
@@ -833,7 +834,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             d["name"] = name
             G.save(d, self.ddir)
         except Exception as ex:
-            QMessageBox.warning(self, "Cambiar nombre", f"No se pudo: {ex}")
+            QMessageBox.warning(self, "Cambiar nombre", f"No se pudo: {claro(ex)}")
 
     def delete_path(self, path: str, name: str) -> bool:
         if QMessageBox.question(self, "Eliminar diseño", f"¿Eliminar «{name}»? Va a la Papelera. Las fotos que "
@@ -1235,7 +1236,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         try:
             el = GVL.make_element(self.d, self.ddir, path, board)
         except GVL.LinkError as e:
-            QMessageBox.warning(self, SL.tr("Dibujo de VECTOR"), str(e))
+            QMessageBox.warning(self, SL.tr("Dibujo de VECTOR"), claro(e))
             return None
         if at is not None:
             el["x"], el["y"] = at.x() - el["w"] / 2, at.y() - el["h"] / 2
@@ -1252,7 +1253,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             try:
                 new = GVL.refresh(el, self.d, self.ddir)
             except GVL.LinkError as e:
-                QMessageBox.warning(self, SL.tr("Dibujo de VECTOR"), str(e))
+                QMessageBox.warning(self, SL.tr("Dibujo de VECTOR"), claro(e))
                 continue
             for pg in self.d.get("pages") or [self.d]:
                 els = pg.get("elements", [])
@@ -1514,7 +1515,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             G.thumbnail(G.page_views(self.d)[0], self.canvas.cache, 220).save(os.path.splitext(path)[0] + ".png")
             self.saved_lbl.setText("Guardado")
         except OSError as ex:
-            self.saved_lbl.setText(f"No se pudo guardar: {ex}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(ex)}")
 
     def set_folder(self, folder: str):
         if not folder or folder == self.folder or not os.path.isdir(folder):
@@ -2146,7 +2147,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             try:
                 shutil.copy2(p, dst)
             except OSError as ex:
-                QMessageBox.warning(self, "Subir", f"No se pudo copiar {os.path.basename(p)}: {ex}")
+                QMessageBox.warning(self, "Subir", f"No se pudo copiar {os.path.basename(p)}: {claro(ex)}")
         self._save_upload_links(links)
         self.refresh_uploads()
         self.show_library(2)
@@ -2319,7 +2320,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             try:
                 self._add(G.qr_el(self.d, text.strip()))
             except Exception as ex:
-                QMessageBox.warning(self, "Código QR", str(ex))
+                QMessageBox.warning(self, "Código QR", claro(ex))
 
     def toggle_lock(self):
         sel = self.selected()

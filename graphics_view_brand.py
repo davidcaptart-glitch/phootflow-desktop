@@ -41,6 +41,7 @@ from graphics_style import (  # noqa: F401
 from graphics_widgets import (  # noqa: F401
     HintList, PhotoList,
 )
+from textos import claro
 
 
 class BrandMixin:
@@ -71,7 +72,7 @@ class BrandMixin:
         try:
             self.brand = BK.save(self.cfg_dir, self.brand)
         except (OSError, ValueError) as ex:
-            QMessageBox.warning(self, "Marca", f"No se pudo guardar: {ex}")
+            QMessageBox.warning(self, "Marca", f"No se pudo guardar: {claro(ex)}")
         self._brand_refresh()
 
     def _brand_add_palette(self):

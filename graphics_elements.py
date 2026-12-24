@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, 
 import graphics_engine as G
 import graphics_online as O
 import ui as PUI
+from textos import claro
 
 MIME = "application/x-phootflow-online"
 MODES = [("icons", "Gráficos"), ("stickers", "Stickers"), ("photos", "Fotos"), ("fonts", "Fuentes"),
@@ -160,7 +161,7 @@ class ElementsPanel(QWidget):
         self.source.currentIndexChanged.connect(self._source_changed)
         src.addWidget(self.source, 1)
         self.key_btn = QPushButton("Clave…")
-        self.key_btn.setToolTip("Clave gratuita de la API de Pexels (pexels.com/api). Se guarda cifrada, solo en este "
+        self.key_btn.setToolTip("Clave gratuita de Pexels (se pide en pexels.com/api). Se guarda cifrada, solo en este "
                                 "equipo.")
         self.key_btn.clicked.connect(self.ask_pexels_key)
         src.addWidget(self.key_btn)
@@ -603,7 +604,7 @@ class ElementsPanel(QWidget):
         try:
             copied = O.import_fonts(self.store, files, src)
         except Exception as ex:
-            self.info.setText(f"No se pudieron añadir: {ex}")
+            self.info.setText(f"No se pudieron añadir: {claro(ex)}")
             return []
         fams = register_fonts(self.store, copied)
         installed = 0

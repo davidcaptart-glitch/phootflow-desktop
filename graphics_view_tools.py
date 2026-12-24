@@ -43,6 +43,7 @@ from graphics_dialogs import (  # noqa: F401
     ExportDialog,
     VectorizeDialog,
 )
+from textos import claro, coma
 
 
 class ToolsMixin:
@@ -191,14 +192,14 @@ class ToolsMixin:
             else:
                 Image.fromarray(a8, "RGB").save(path, quality=96, subsampling=0)
         except Exception as ex:
-            QMessageBox.warning(self, "Ampliar con IA", f"No se pudo guardar: {ex}")
+            QMessageBox.warning(self, "Ampliar con IA", f"No se pudo guardar: {claro(ex)}")
             return
         el["orig"] = el.get("orig") or src
         el["path"] = path
         self.items[el["id"]].update()
         self.commit()
         self.build_props()
-        self.status_msg(f"Ampliada ×{dlg.factor:g}: {os.path.basename(path)}")
+        self.status_msg(f"Ampliada ×{coma(dlg.factor):g}: {os.path.basename(path)}")
 
     def status_msg(self, text):
         bar = getattr(self, "status", None)
@@ -252,7 +253,7 @@ class ToolsMixin:
         try:
             FXU.save_png(dlg.result, path)
         except Exception as ex:
-            QMessageBox.warning(self, "Texturas y efectos", f"No se pudo guardar: {ex}")
+            QMessageBox.warning(self, "Texturas y efectos", f"No se pudo guardar: {claro(ex)}")
             return
         if dlg.kind == "effect" and target is not None:
             el = G.image_el(self.d, path, 1.0, x=target["x"] - target["w"] * m, y=target["y"] - target["h"] * m,
@@ -313,7 +314,7 @@ class ToolsMixin:
             src = el.get("orig") or el["path"]
             path = G.save_cutout(out, G.cutout_path(self.cfg_dir, src, used))
         except Exception as ex:
-            QMessageBox.warning(self, "Quitar fondo", f"No se pudo: {ex}")
+            QMessageBox.warning(self, "Quitar fondo", f"No se pudo: {claro(ex)}")
             return
         el["orig"] = src
         el["path"] = path
@@ -355,7 +356,7 @@ class ToolsMixin:
             try:
                 vec = GO.svg_to_vector(eng.clean_svg(job_id))
             except Exception as e:
-                QMessageBox.warning(self, "Convertir en vector", f"No se pudo insertar el resultado: {e}")
+                QMessageBox.warning(self, "Convertir en vector", f"No se pudo insertar el resultado: {claro(e)}")
                 return
         v = G.vector_el(vec, el["x"], el["y"], el["w"], el["h"], rot=el.get("rot", 0.0),
                         opacity=el.get("opacity", 1.0))
@@ -479,7 +480,7 @@ class ToolsMixin:
                                         cmyk=dlg.cmyk.isChecked() and k == "tif")
         except Exception as ex:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Exportar", f"No se pudo exportar: {ex}")
+            QMessageBox.warning(self, "Exportar", f"No se pudo exportar: {claro(ex)}")
             return
         QApplication.restoreOverrideCursor()
         import export_visible as EXV
@@ -588,7 +589,7 @@ class ToolsMixin:
                 if t < acc + du or i == len(views) - 1:
                     img = G.render_frame(vw, self.canvas.cache, s, t - acc, wait=False)
                     lab.setPixmap(QPixmap.fromImage(img))
-                    info.setText(f"Página {i + 1} de {len(views)} · {t:4.1f} s de {total:.1f} s")
+                    info.setText(f"Página {i + 1} de {len(views)} · {coma(t):4.1f} s de {coma(total):.1f} s")
                     return
                 acc += du
         timer = QTimer(dlg)

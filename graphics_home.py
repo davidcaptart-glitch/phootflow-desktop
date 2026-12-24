@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QComboBox, QDial
 import graphics_engine as G
 import icons as I
 import theme as T
+from textos import coma
 
 TILE = "#161a25"        # fondo de las tarjetas
 TILE_HOVER = "#1d2230"
@@ -646,7 +647,7 @@ class HomePage(QWidget):
         m = QMenu(self)
         m.addAction("Abrir").triggered.connect(lambda: self.owner.open_path_editor(path))
         m.addAction("Duplicar").triggered.connect(lambda: (self.owner.duplicate_path(path), self.refresh()))
-        m.addAction("Cambiar nombre…").triggered.connect(lambda: self._rename(path, it.text()))
+        m.addAction("Cambiar el nombre…").triggered.connect(lambda: self._rename(path, it.text()))
         m.addSeparator()
         m.addAction("Eliminar…").triggered.connect(lambda: self.owner.delete_path(path, it.text()) and
                                                    self.refresh())
@@ -740,7 +741,7 @@ class HomePage(QWidget):
             self.cv.addLayout(_section("Tamaños"))
             grid = CardGrid(176, 130)
             for g, n, w, h, u in sizes:
-                grid.add(n, f"{w:g} × {h:g} {u}", n, QIcon(size_mockup(w, h, g, 130)))
+                grid.add(n, f"{coma(w):g} × {coma(h):g} {u}", n, QIcon(size_mockup(w, h, g, 130)))
             grid.activated_payload.connect(self.owner.new_from_preset)
             self.cv.addWidget(grid)
         mine = [(p, d) for p, d in designs if q in fold(d.get("name", ""))]
@@ -855,7 +856,7 @@ class CreateDialog(QDialog):
         grid = CardGrid(186, 146)
         for n in names:
             g, _, w, hh, u = G.preset_info(n)
-            grid.add(n, f"{w:g} × {hh:g} {u}", n, QIcon(size_mockup(w, hh, g, 150)))
+            grid.add(n, f"{coma(w):g} × {coma(hh):g} {u}", n, QIcon(size_mockup(w, hh, g, 150)))
         grid.activated_payload.connect(lambda n: self._pick(("preset", n)))
         v.addWidget(grid)
 
