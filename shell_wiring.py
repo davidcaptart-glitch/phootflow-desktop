@@ -809,9 +809,27 @@ def add_spaces_screen(shell) -> None:
     shell.spaces.pins_changed.connect(lambda p: _set_pins(shell, p))
     shell.stack.addWidget(shell.spaces)
     for env in ("forms", "sculpt"):       # la pestaña coge el nombre al abrir el documento, no solo al entrar
-        view = getattr(shell, env, None)
+        view = made(shell, env)
         if view is not None:
-            view.docChanged.connect(lambda env=env: shell.tabs.set_title(env, _doc_title(shell, env)))
+            view_built(shell, env, view)
+
+
+def made(shell, env: str):
+    """La vista del módulo si ya existe; nunca la crea (las de algunos módulos se crean al entrar)."""
+    fn = getattr(shell, "made", None)
+    return fn(env) if callable(fn) else getattr(shell, env, None)
+
+
+def view_built(shell, env: str, view) -> None:
+    """Una vista recién creada (al arrancar o al entrar la primera vez en su módulo): lo que necesita del Shell."""
+    if env in ("forms", "sculpt") and hasattr(view, "docChanged"):
+        view.docChanged.connect(lambda env=env: shell.tabs.set_title(env, _doc_title(shell, env)))
+    if getattr(view, "refs", None) is not None:      # el panel de Referencias, al tablero de esta sesión
+        try:
+            import references_hook as RH
+            RH.sync(view, getattr(view, "refs_folder", None))
+        except Exception:
+            pass
 
 
 def on_switch(shell, env: str, ws) -> None:

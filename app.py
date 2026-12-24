@@ -3191,15 +3191,9 @@ class Shell(QMainWindow):
         self.stack.addWidget(self.fashion)
         import fashion_layout as FAL  # distribución aprobada (FashionMezcla)
         FAL.install(self.fashion, self)
-        import render_view  # «Estudio» (RENDER A): sus paneles ya vienen puestos
-        self.render = render_view.RenderView(CFG_DIR, self)
-        self.stack.addWidget(self.render)
-        import forms_view  # «Taller» (FORMS A): su motor no se arranca hasta usarlo
-        self.forms = forms_view.FormsView(CFG_DIR, shell=self)
-        self.stack.addWidget(self.forms)
-        import sculpt_view  # «Estudio de escultura» (SCULPT A)
-        self.sculpt = sculpt_view.SculptView(CFG_DIR, shell=self)
-        self.stack.addWidget(self.sculpt)
+        if self.eager_views:       # el selftest y las pruebas que lo piden: todas al arrancar, como antes
+            for env in self.LAZY_VIEWS:
+                self.view(env)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
@@ -3371,6 +3365,75 @@ class Shell(QMainWindow):
             self._note_use(d, choice, session_type,  # la carpeta recuerda dónde se trabajó (contexto.json)
                            (profile or {}).get("id", ""))
 
+    # ---------------------------------------------------------------- vistas que se crean al entrar
+    # Las de estos módulos no se construyen al arrancar (≈ 1 s cada una): la primera vez que se entra en el módulo
+    # o que algo pide `shell.<módulo>`. `made(env)` solo pregunta (None si aún no existe): úsalo para lo que no
+    # necesita la vista (¿hay cambios sin guardar?, cerrar, recorrer las vistas). Siempre en el hilo principal.
+    LAZY_VIEWS = (ENV_RENDER, ENV_FORMS, ENV_SCULPT)
+    eager_views = False
+    render = property(lambda self: self.view(ENV_RENDER), lambda self, v: self._set_view(ENV_RENDER, v))
+    forms = property(lambda self: self.view(ENV_FORMS), lambda self, v: self._set_view(ENV_FORMS, v))
+    sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
+
+    def _set_view(self, env: str, v) -> None:
+        self.__dict__.setdefault("_made_views", {})[env] = v
+
+    def made(self, env: str):
+        if env in self.LAZY_VIEWS:
+            return self.__dict__.get("_made_views", {}).get(env)
+        return self.__dict__.get(env)
+
+    def view(self, env: str):
+        """La vista del módulo, creándola si hace falta (en el hilo principal; desde otro hilo, None)."""
+        made = self.__dict__.setdefault("_made_views", {})
+        if env in made:
+            return made[env]
+        from PySide6.QtCore import QThread
+        if QThread.currentThread() is not QApplication.instance().thread():
+            return None
+        note = None
+        if self.isVisible():                 # la ventana responde enseguida: «Abriendo…» mientras se construye
+            import shell_bars as SB
+            note = QLabel(f"Abriendo {SB.NAMES.get(env, env)}…", self)
+            note.setObjectName("muted")
+            note.setAlignment(Qt.AlignCenter)
+            from PySide6.QtCore import QPoint
+            note.setGeometry(self.stack.geometry().translated(self.stack.parentWidget().mapTo(self, QPoint(0, 0))))
+            note.show()
+            note.raise_()
+            note.repaint()
+        try:
+            made[env] = v = self._build_view(env)
+        finally:
+            if note is not None:
+                note.deleteLater()
+        self._view_built(env, v)
+        return v
+
+    def _build_view(self, env: str):
+        if env == ENV_RENDER:
+            import render_view  # «Estudio» (RENDER A): sus paneles ya vienen puestos
+            v = render_view.RenderView(CFG_DIR, self)
+        elif env == ENV_FORMS:
+            import forms_view  # «Taller» (FORMS A): su motor no se arranca hasta usarlo
+            v = forms_view.FormsView(CFG_DIR, shell=self)
+        elif env == ENV_SCULPT:
+            import sculpt_view  # «Estudio de escultura» (SCULPT A)
+            v = sculpt_view.SculptView(CFG_DIR, shell=self)
+        else:
+            raise KeyError(env)
+        self.stack.addWidget(v)
+        return v
+
+    def _view_built(self, env: str, v) -> None:
+        """Lo que antes se enganchaba al arrancar con todas las vistas hechas."""
+        import shell_wiring as SW
+        try:
+            SW.view_built(self, env, v)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
     def switch(self, env: str, quiet: bool = False) -> bool:
         """Cambia de entorno conservando la carpeta: lo de un lado se ve en el otro. Es la única puerta: si la
         licencia no da ese entorno o workspace (workspaces.gate), avisa (salvo `quiet`) y devuelve False."""
@@ -3414,10 +3477,7 @@ class Shell(QMainWindow):
             self.graphics.brand_reload()   # la marca activa (brand_core) puede haber cambiado en BRAND STUDIO o Flow
         if env == ENV_FLOW and hasattr(self.flow, "refresh_brand"):
             self.flow.refresh_brand()      # avisa si la marca del documento cambió después de aplicarla
-        self.stack.setCurrentWidget(self._workspace_view(ws) if ws is not None else {
-            ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits, ENV_GRAPHICS: self.graphics,
-            ENV_VECTOR: self.vector, ENV_FLOW: self.flow, ENV_FASHION: self.fashion,
-            ENV_RENDER: self.render, ENV_FORMS: self.forms, ENV_SCULPT: self.sculpt}[env])
+        self.stack.setCurrentWidget(self._workspace_view(ws) if ws is not None else getattr(self, env))
         if env in self.env_btn:
             self.env_btn[env].setChecked(True)
         else:  # en un workspace no se marca ningún entorno
@@ -3477,8 +3537,9 @@ class Shell(QMainWindow):
               ENV_STUDIO: getattr(self.studio, "export_dialog", None),
               ENV_EDITS: getattr(self.edits, "export_current", None),
               ENV_GRAPHICS: getattr(self.graphics, "export", None),
-              ENV_VECTOR: getattr(self.vector, "export_dialog", None),
-              ENV_FLOW: getattr(self.flow, "export_dialog", None)}.get(self.env)
+              ENV_VECTOR: lambda: getattr(self.vector, "export_dialog", None),
+              ENV_FLOW: lambda: getattr(self.flow, "export_dialog", None)}.get(self.env)
+        fn = fn() if fn is not None and self.env in (ENV_VECTOR, ENV_FLOW) else fn
         if fn is None:
             for name in ("export_current", "export_dialog", "export"):
                 fn = getattr(view, name, None)
@@ -3611,7 +3672,7 @@ class Shell(QMainWindow):
     def borrow_view(self, env: str, holder):
         """Presta la vista de un entorno a un workspace (TATTOO STUDIO usa la misma VectorView: ningún segundo
         editor). Se devuelve con `return_views`, que llama a `holder.release_view(env, vista)`."""
-        view = {ENV_VECTOR: self.vector, ENV_GRAPHICS: self.graphics}.get(env)
+        view = getattr(self, env) if env in (ENV_VECTOR, ENV_GRAPHICS) else None
         if view is None:
             return None
         lent = self.__dict__.setdefault("_lent", {})
@@ -3623,7 +3684,7 @@ class Shell(QMainWindow):
     def return_views(self) -> None:
         lent = self.__dict__.get("_lent") or {}
         for env, (holder, idx) in list(lent.items()):
-            view = {ENV_VECTOR: self.vector, ENV_GRAPHICS: self.graphics}[env]
+            view = getattr(self, env)
             del lent[env]
             holder.release_view(env, view)
             if self.stack.indexOf(view) < 0:
@@ -3693,12 +3754,9 @@ class Shell(QMainWindow):
             self.studio.shutdown()
             self.edits.shutdown()
             self.graphics.shutdown()
-            self.vector.shutdown()
-            self.flow.shutdown()
-            self.fashion.shutdown()
-            self.render.shutdown()
-            self.forms.shutdown()
-            self.sculpt.shutdown()
+            for env in (ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS, ENV_SCULPT):
+                if (v := self.made(env)) is not None:      # las que no se crearon no tienen nada que cerrar
+                    v.shutdown()
             for wv in self._ws_views().values():
                 wv.shutdown()
             scr = getattr(self, "library_screen", None)
@@ -3815,6 +3873,7 @@ def selftest() -> int:
         # los dos entornos y el interruptor
         global _SELFTEST_SHELL
         Shell.remember_start = False
+        Shell.eager_views = True   # el selftest crea todas las vistas al arrancar, como antes
         import entitlements as EN0
         Shell._entitlements = lambda self: EN0.Entitlements(None)  # el selftest no usa licencia: todo abierto
         sh = _SELFTEST_SHELL = Shell()

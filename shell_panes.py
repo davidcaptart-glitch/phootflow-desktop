@@ -67,7 +67,9 @@ def _detach(shell):
 
 def _views(shell, create: str = "") -> dict:
     """Las vistas que pueden ir en un panel: los módulos y, si existe (o se pide con `create`), LIBRARY."""
-    out = {e: getattr(shell, e) for e in ENVS if getattr(shell, e, None) is not None}
+    made = getattr(shell, "made", None)          # las que aún no existen no se crean, salvo la que se pide
+    out = {e: (getattr(shell, e) if e == create or not callable(made) else made(e)) for e in ENVS}
+    out = {e: v for e, v in out.items() if v is not None}
     scr = getattr(shell, "library_screen", None)
     if scr is None and create == "library":
         import shell_wiring as SW
@@ -318,6 +320,9 @@ class PaneHost(QWidget):
         self.release()
         self.state = state
         views = _views(self.shell, "library" if any(p["env"] == "library" for p in state["panes"]) else "")
+        for p in state["panes"]:                  # un módulo que va en un panel y aún no tenía vista: se crea
+            if p.get("env") in ENVS and p["env"] not in views and getattr(self.shell, p["env"], None) is not None:
+                views[p["env"]] = getattr(self.shell, p["env"])
         n = SV.COUNT[state["mode"]]
         self.frames = [PaneFrame(i, self) for i in range(n)]
         for f in self.frames:
