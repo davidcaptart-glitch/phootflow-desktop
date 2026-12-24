@@ -102,7 +102,9 @@ class Produccion(Base):
         n = f.plan["count"]
         self.assertGreater(n, 2)
         files = rec["faces"]["left"]["files"]
-        self.assertEqual(len(files), n + 1)
+        self.assertEqual(files[n + 1:], ["Lateral izquierdo_vinilo.pdf", "Lateral izquierdo_vinilo.svg", "Lateral izquierdo_vinilo.dxf", PD.MOUNTING])
+        with open(os.path.join(rec["folder"], files[-3]), encoding="utf-8") as h:
+            self.assertRegex(h.read()[:400], r'width="[\d.]+mm"')
         pdf = PR.inspect_pdf(os.path.join(rec["folder"], files[0]))
         self.assertEqual(pdf["pages"], n)
         # los paños cubren la cara entera y se montan lo que dice el solape

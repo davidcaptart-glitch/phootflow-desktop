@@ -35,8 +35,8 @@ MAX_MM = 5000.0           # anchos de bobina, solapes y excesos: más es un erro
 
 # pasos del flujo y los que existen en esta versión (los demás se ven, pero no se pulsan)
 STEPS = (("project", "Proyecto"), ("vehicle", "Vehículo"), ("design", "Diseño"), ("preview", "Vista 3D"),
-         ("layout", "Paneles 2D"), ("production", "Producción"))
-AVAILABLE = {"project", "vehicle", "design", "preview"}
+         ("layout", "Paños"), ("production", "Archivos"))
+AVAILABLE = {"project", "vehicle", "design", "preview", "layout", "production"}
 
 
 def new_id(prefix: str = "sg") -> str:
@@ -130,6 +130,7 @@ def normalize(doc: dict) -> dict:
     t = p.get("tiling") if isinstance(p.get("tiling"), dict) else {}
     # sin valores por defecto inventados: lo que no se ha decidido queda en None (docs §8)
     d["production"] = {"profile": str(p.get("profile") or "generico"),
+                       "icc": str(p.get("icc") or ""),                       # el perfil de color de su imprenta, si se elige aquí
                        "tol_mm": _num(p.get("tol_mm"), None, 0.1, 100),      # cuánto puede desviarse una medida: lo dice el taller
                        "tiling": {"roll_mm": _num(t.get("roll_mm"), None, 1, MAX_MM),
                                   "overlap_mm": _num(t.get("overlap_mm"), None, 0, MAX_MM),
@@ -330,10 +331,10 @@ def pipeline(doc: dict) -> list[dict]:
     """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
     done = {"project": bool(doc["name"]), "vehicle": doc["vehicle"] is not None,
             "design": any(v["sheet"] for v in doc["variants"]), "preview": bool(doc["renders"]),
-            "layout": False, "production": any(x.get("ready") for x in doc["exports"])}
+            "layout": bool(doc["production"]["tiling"]["roll_mm"]), "production": any(x.get("ready") for x in doc["exports"])}
     detail = {"project": STATUSES[doc["status"]],
               "vehicle": doc["vehicle"]["name"] if doc["vehicle"] else "Elige un vehículo del catálogo",
-              "design": "Lámina por cara, con Graphics", "preview": "Cómo queda puesto, para enseñarlo", "layout": "", "production": ""}
+              "design": "Lámina por cara, con Graphics", "preview": "Cómo queda puesto, para enseñarlo", "layout": "Cómo se parte para imprimirlo", "production": "Revisión y archivos para el taller"}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

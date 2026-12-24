@@ -25,9 +25,9 @@ SIGNAGE = register(Workspace(
              "document_store", "production", "export", "viewer_3d", "material", "warp", "model_3d_import"),
     workflows=(("vehicle_wrap", "Rotulación de vehículos", DEVELOPMENT),
                ("real_photo", "Sobre una foto real", PLANNED)),       # rótulos, lonas y escaparates se hacen en FLOW
-    integrations=(("graphics", "Láminas por cara editadas con Graphics", PLANNED),
+    integrations=(("graphics", "Láminas por cara editadas con Graphics", DEVELOPMENT),
                   ("vector", "Logotipos y vinilo de corte en Vector", PLANNED),
-                  ("production", "Panelado, preflight y exportación", PLANNED),
+                  ("production", "Paños, revisión y archivos para el taller", DEVELOPMENT),
                   ("academy", "Tutoriales del espacio", DEVELOPMENT)),
     spec="docs/signage_studio_arquitectura.md",
 ))

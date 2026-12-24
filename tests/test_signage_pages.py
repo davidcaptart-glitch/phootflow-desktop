@@ -18,6 +18,7 @@ app = QApplication.instance() or QApplication([])
 
 from signage import catalog as SC  # noqa: E402
 from signage import client as CL  # noqa: E402
+from signage import handover as HO  # noqa: E402
 from signage import panels as PN  # noqa: E402
 from signage import produce as PD  # noqa: E402
 from signage import measuring as ME  # noqa: E402
@@ -451,6 +452,97 @@ class Panos(Base):
         self.assertEqual(p.fields["roll_mm"].text(), "1520 mm")
         self.assertEqual(p.fields["excess_mm"].text(), "5 mm")
         self.assertEqual(self.v.profiles.get(shop["id"])["panels"]["roll_mm"], 1520)
+
+
+class Revision(Base):
+    def ready(self, faces=("left", "right")):
+        """Medido y firmado, con los paños puestos y sin rótulo en lo que no se ha medido."""
+        SM.set_tiling(self.doc, roll_mm=1350, overlap_mm=15, excess_mm=20)
+        self.doc["production"]["tol_mm"] = 5
+        self.v._confirm = lambda _t: True
+        m = self.go("measure")
+        for f in faces:
+            m.set_face(f)
+            m.by.setText("Ana")
+            for r in m.rows.values():
+                r.edit.setText(MS.shown(round(r.r["mm"], 1)))
+                r.done()
+        m._signed()
+        self.assertTrue(m.use())
+        for f in ("front", "rear"):
+            d = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], f)
+            d["elements"] = [e for e in d["elements"] if SH.is_template(e)]
+            SH.save_face(self.cfg, self.pid, self.doc["active_variant"], d)
+
+    def test_las_tarjetas_de_la_lamina(self):
+        SM.set_tiling(self.doc, roll_mm=1350, overlap_mm=15, excess_mm=20)
+        p = self.go("review")
+        by = {c["title"]: c for c in p.cards}
+        self.assertEqual(p.cards[0]["title"], "Las medidas del vehículo no están comprobadas")
+        for t, kind, more in (("En la trasera, «NORTE» cae sobre la manilla", "bad", "1,3 dm²"), ("En el lado derecho, tres textos cruzan una junta", "warn", "La de la puerta corredera."),
+                              ("Falta el perfil de color de la imprenta", "warn", "Los colores"), ("La web de la trasera solo se lee hasta unos 6 m", "warn", "50 mm")):
+            self.assertEqual(by[t]["kind"], kind)
+            self.assertIn(more, by[t]["more"])
+        self.assertIn("impiden fabricar", p.sub.text())
+        self.assertFalse(p.b_make.isEnabled())
+        self.assertFalse(p.make(self.dir))
+        self.assertEqual([w.state for w in p.files], ["Falta medir"] * 3)
+        self.assertEqual([w.state for w in p.shows], ["Listas", "Lista"])
+        p.said[0].buttons[0].click()
+        self.assertIs(self.v.current_page(), self.v.measure)
+
+    def test_ver_lleva_a_lo_que_falla(self):
+        p = self.go("review")
+        self.assertTrue(any(c["go"][0] == "panels" for c in p.cards))           # aún no se ha dicho el rollo
+        c = next(c for c in p.cards if "tres textos" in c["title"])
+        p.go(*c["go"])
+        self.assertIs(self.v.current_page(), self.v.move3d)
+        self.assertEqual((self.v.move3d.face, self.v.move3d.el["id"]), ("right", c["go"][2]))
+
+    def test_medido_y_corregido_se_guarda_todo(self):
+        self.ready()
+        p = self.go("review")
+        self.assertFalse([c for c in p.cards if c["kind"] == "bad"], p.cards)
+        self.assertTrue(p.make(self.dir))
+        rec = self.v.doc["exports"][-1]
+        names = os.listdir(rec["folder"])
+        self.assertTrue(rec["ready"])
+        for n in ("Lateral izquierdo_paños.pdf", "Lateral izquierdo_vinilo.pdf", "Lateral izquierdo_vinilo.svg", "Lateral izquierdo_vinilo.dxf", "Para colocar.pdf"):
+            self.assertIn(n, names)
+        self.assertFalse([n for n in names if n.startswith("PRUEBA")])
+        self.assertIn("Sigue siendo", p.last_text.text())
+        d = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], "left")
+        PL.movable(d)[-1]["x"] += 5
+        SH.save_face(self.cfg, self.pid, self.doc["active_variant"], d)
+        p.refresh()
+        self.assertIn("han cambiado", p.last_text.text())
+
+    def test_el_vinilo_y_la_hoja_de_colocar(self):
+        import export_formats as EF
+        import graphics_engine as G
+        v = self.v._project_vehicle()
+        d = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], "left")
+        d["elements"].insert(0, G.base_el("image", 100, 100, 200, 200, path="x.png", name="Foto"))
+        vec, left = HO.vinyl(d, v, "left")
+        self.assertEqual(left, ["Foto"])
+        self.assertGreater(len(vec["paths"]), 4)
+        xs = [x for q in vec["paths"] for poly in EF.polygons(q["d"]) for x in poly[:, 0]]
+        self.assertGreaterEqual(min(xs), -0.5)                               # nada fuera de la chapa
+        self.assertLessEqual(max(xs), d["w"] + 0.5)
+        st = {"roll_mm": 1350, "overlap_mm": 15, "excess_mm": 20, "direction": "h"}
+        a, b = HO.mounting_lines(d, v, "left", PN.plan(d, st))
+        self.assertIn("a 1970 mm del suelo", a[0])
+        self.assertTrue(any("«NORTE»" in t and "de la junta de la puerta delantera, hacia atrás" in t for t in b), b)
+
+    def test_un_perfil_que_no_es_de_imprenta_no_entra(self):
+        p = self.go("review")
+        said = []
+        self.v._warn = said.append
+        bad = os.path.join(self.dir, "x.icc")
+        with open(bad, "wb") as f:
+            f.write(b"no")
+        self.assertFalse(p.pick_icc(bad))
+        self.assertEqual((len(said), self.doc["production"]["icc"]), (1, ""))
 
 
 class Plato(unittest.TestCase):

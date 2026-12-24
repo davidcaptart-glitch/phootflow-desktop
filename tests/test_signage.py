@@ -469,7 +469,7 @@ class Proyecto(Tmp):
         self.assertEqual(st["vehicle"], "next")
         self.assertEqual(st["design"], "todo")          # fase 2b: ya se puede
         self.assertEqual(st["preview"], "todo")
-        self.assertEqual(st["production"], "unavailable")
+        self.assertEqual((st["layout"], st["production"]), ("todo", "todo"))
         SM.set_vehicle(doc, C.normalize(ficha()))
         self.assertEqual({s["key"]: s["state"] for s in SM.pipeline(doc)}["vehicle"], "done")
 

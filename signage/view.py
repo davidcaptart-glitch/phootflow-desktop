@@ -2,18 +2,18 @@
 
 Lógica en signage/model, catalog, parametric, drawing y store.
 
-Secciones de esta versión (fases 1, 2 y 2b; las que aún no existen se ven, pero no se pulsan ni fingen funcionar):
+Secciones (lámina aprobada SignageProduccion, D-340; «Sobre una foto real» aún no existe: se ve, pero no se pulsa):
 - Panel: pasos del flujo con su estado real y la lista de proyectos.
 - Proyecto: estado del trabajo, cliente, notas, variantes (la aprobada queda bloqueada) y fotos de referencia del vehículo.
 - Vehículo: el catálogo por categorías con su ficha (dimensiones conocidas, origen, precisión, licencia), cada cara
   dibujada con paneles, juntas, cristales y zonas no imprimibles, la superficie rotulable, exportar la plantilla SVG
-  de una cara a 1:1 (orientativa si el modelo lo es) y elegir el del proyecto.
+  de una cara a 1:1 (orientativa si el modelo lo es) y elegir el del proyecto. «Medir» (`measure_page`): sus medidas de verdad.
 - Diseño: la lámina de la variante activa, una cara por diseño de Graphics a tamaño real (`signage.sheet`): crearla,
   ver cada cara con su plantilla y los avisos (arte sobre cristales o zonas no imprimibles), editarla con la vista
   de Graphics que presta el Shell bajo una banda de SIGNAGE (`gband`), rehacer la plantilla y exportar pruebas
-  (PDF a escala, PNG). Producción sigue en la fase 7.
-- Vista 3D (`signage.look_page`): el vehículo con el rótulo puesto, solo para enseñarlo.
-- Producción: perfil del taller y panelado (ancho de bobina, solape, exceso) sin valores por defecto inventados.
+  (PDF a escala, PNG).
+- Vista 3D: ver (`look_page`), mover en el 3D y en la lámina a la vez (`move_page`) y enseñárselo al cliente (`client_page`).
+- Producción: los paños (`panels_page`, sin medidas de fábrica) y la revisión con los archivos del taller (`review_page`).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import time
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QPlainTextEdit, QPushButton, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -43,6 +43,7 @@ from signage import measure_page as MS
 from signage import move_page as MP
 from signage import page_kit as PK
 from signage import panels_page as PG
+from signage import review_page as RP
 from signage import sheet as SH
 from signage import store as SS
 from textos import claro, coma
@@ -102,8 +103,10 @@ class SignageView(QWidget):
         self.move3d = self.stage.add("move3d", MP.MovePage(self))
         self.offer = self.stage.add("client", CP.ClientPage(self))
         self.frame.add_page("look3d", "Vista 3D", "part3d", self.stage)
-        self.panels = PG.PanelsPage(self)
-        self.frame.add_page("production", "Producción", "export", self.panels)
+        self.out = PK.Group([("production", "Paños"), ("review", "Revisión y archivos")], self.show_section)
+        self.panels = self.out.add("production", PG.PanelsPage(self))
+        self.review = self.out.add("review", RP.ReviewPage(self))
+        self.frame.add_page("production", "Producción", "export", self.out)
         self.frame.add_planned()
         self.gband = VK.BorrowBand("signage", "Volver a la lámina")
         self.gband.back.connect(self.close_face)
@@ -372,8 +375,7 @@ class SignageView(QWidget):
         row.addStretch(1)
         face.add(row)
         page.add(VK.note("Lo que se cambia en Graphics se guarda en la lámina; su deshacer vale mientras editas la "
-                         "cara. La prueba es para enseñar el diseño: los archivos de impresión y corte todavía no están en "
-                         "esta versión.", "faint"))
+                         "cara. La prueba es para enseñar el diseño: los archivos para el taller salen de «Producción».", "faint"))
         return page
 
     # ------------------------------------------------------------------ navegación
@@ -576,6 +578,7 @@ class SignageView(QWidget):
             self.close_face(go=False)
         self.cars.stop()
         self.offer.release()
+        self.review.release()
         self.save_now()
         self.look3d.release()
         self.move3d.release()
@@ -1279,7 +1282,7 @@ class SignageView(QWidget):
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"] if step["state"] != "unavailable"
                          else "Todavía no está en esta versión de SIGNAGE STUDIO")
-            if key := {"preview": "look3d", "layout": "production"}.get(step["key"], step["key"]):
+            if key := {"preview": "look3d", "layout": "production", "production": "review"}.get(step["key"], step["key"]):
                 b.clicked.connect(lambda _=False, k=key: self.show_section(k))
             self.steps_row.addWidget(b)
         self.steps_row.addStretch(1)

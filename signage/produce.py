@@ -24,12 +24,14 @@ from dataclasses import dataclass, field
 
 import production as PR
 from signage import catalog as C
+from signage import handover as HO
 from signage import sheet as SH
 from signage import store as SS
 from textos import coma
 
 MAX_PAGE_MM = 5000.0             # el PDF llega a 14 400 puntos (5080 mm) por lado
 MAX_RES = 1500                   # ppp del archivo cuando va a escala
+MOUNTING = "Para colocar.pdf"
 MARK = "PRUEBA · NO APTA PARA PRODUCCIÓN"
 SKIP = {"bleed", "no_bleed", "safe_area", "cut_missing", "page_size", "dimensions", "empty", "pages"}      # de un impreso de medida fija, no de un vehículo
 BACKDROP = 0.25                  # lo que cubre más de esta parte de la cara se toma por fondo: puede cruzar juntas y paños
@@ -57,11 +59,13 @@ def settings(doc: dict, profile: dict, face: str | None = None) -> dict:
     out.update({k: v for k in KEYS if (v := t.get(k)) is not None})
     if way := (t.get("faces") or {}).get(face):
         out["direction"] = way
+    if doc["production"].get("icc"):
+        out["icc"] = doc["production"]["icc"]
     return out
 
 
 # ---------------------------------------------------------------------------------------------- la cara como documento
-def page_doc(d: dict, name: str, scale: int = 1, paint: str = "") -> dict:
+def page_doc(d: dict, name: str, scale: int = 1, paint: str = "", icc: str = "") -> dict:
     """La lámina de una cara como documento de imprenta de una página (1 px = 1 mm real, también a escala). `paint` = el color de la
     carrocería: si el fondo de la lámina es ese, es la chapa que se ve, no tinta, y no se imprime."""
     import copy
@@ -71,7 +75,7 @@ def page_doc(d: dict, name: str, scale: int = 1, paint: str = "") -> dict:
     out.update(w=float(d["w"]), h=float(d["h"]), dpi=SH.SHEET_DPI * scale)
     out["layout"].update(bleed=0.0, margins=[0.0] * 4, spreads=False)
     out["pages"][0].update(master=None, bg="#FFFFFF" if (d.get("bg") or "").upper() in ("", paint.upper()) else d["bg"], elements=copy.deepcopy([e for e in SH.art_elements(d) if not e.get("hidden")]))
-    out["production"] = PR.new_spec(scale=float(scale), bleed_mm=0.0, safe_mm=0.0)
+    out["production"] = PR.new_spec(scale=float(scale), bleed_mm=0.0, safe_mm=0.0, icc=icc)
     return out
 
 
@@ -221,7 +225,7 @@ def _issues(d: dict, v: dict, face: str, plan: dict, st: dict, page: dict, profi
     for h in SH.zone_hits(d, v, face):
         if (h["element"], h["zone"]) not in seen and h["element"] in {e["id"] for e in _front(d)}:
             seen.add((h["element"], h["zone"]))
-            add(PR.WARNING, "in_no_print", f"«{names[h['element']]}» cae sobre {SH.ZONE_TEXT[h['zone']]}.", h["element"])
+            add(PR.ERROR if h["zone"] == "no_print" else PR.WARNING, "in_no_print", f"«{names[h['element']]}» cae sobre {SH.ZONE_TEXT[h['zone']]}.", h["element"])
     u0, _v0, _u1, v1 = SH._box(v, face)
     outline = [(u - u0, v1 - w) for u, w in v["faces"][face]["outline_mm"]]
     gaps = [[(u - u0, v1 - w) for u, w in g["line_mm"]] for g in v.get("gaps") or [] if g.get("face") == face and g.get("line_mm")]
@@ -267,7 +271,7 @@ def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache
     if limit is not None:
         from signage import stretch as ST
         stretch = ST.measure(v, C.Catalog(cfg).folder(v["id"]), flat=False)
-    ref = C.check_ref(doc["vehicle"], C.Catalog(cfg))
+    ref, icc = C.check_ref(doc["vehicle"], C.Catalog(cfg)), doc["production"]["icc"]
     for f, d in sheets.items():
         name, st = v["faces"][f].get("name") or C.FACES[f], settings(doc, profile, f)
         plan = PR.panel_plan(d["w"], d["h"], {**st, "overlap_mm": st.get("overlap_mm") or 0.0, "excess_mm": st.get("excess_mm") or 0.0})
@@ -275,7 +279,7 @@ def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache
         if profile.get("id") != PR.GENERIC_ID and float(profile.get("scale", 1)) == 10:
             scale = 10
         got = Face(f, name, plan, scale=scale, sig=_sig(d, v, f, st, profile))
-        got.issues = _issues(d, v, f, plan, st, page_doc(d, name, scale, SH._base_color(variant)), profile, cache, stretch, limit, fonts)
+        got.issues = _issues(d, v, f, plan, st, page_doc(d, name, scale, SH._base_color(variant), icc), profile, cache, stretch, limit, fonts)
         if ref:
             got.issues.insert(0, PR._issue(PR.ERROR, "vehicle_changed", ref, 0))
         if not variant.get("approved"):
@@ -336,6 +340,7 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
     os.makedirs(base, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix=".produciendo-", dir=base)
     files: dict[str, list[str]] = {}
+    icc = doc["production"]["icc"]
     try:
         for n, (f, x) in enumerate(got.items()):
             if cancel is not None and cancel.is_set():
@@ -349,12 +354,24 @@ def produce(cfg: str, doc: dict, variant: dict, profile: dict, faces=None, folde
             stem = ("" if x.ready else "PRUEBA_") + _file(x.name)
             res = min(int(profile.get("export", {}).get("pdf_res", 300)) * x.scale, MAX_RES)
             files[f] = [stem + "_paños.pdf"]
-            rep = PR.export_panels_pdf(page_doc(sheets[f], name, x.scale, SH._base_color(variant)), 0, os.path.join(tmp, files[f][0]), cache, profile, st, res=res, mark="" if x.ready else MARK)
+            rep = PR.export_panels_pdf(page_doc(sheets[f], name, x.scale, SH._base_color(variant), icc), 0, os.path.join(tmp, files[f][0]), cache, profile, st, res=res, mark="" if x.ready else MARK)
             if rep.get("errors"):
                 raise ValueError(f"{x.name}: " + "; ".join(rep["errors"]))
             for p in x.plan["panels"] if x.ready else ():
                 files[f].append(f"{stem}_corte_{p['n']}de{x.plan['count']}.dxf")
                 PR.write_tech_dxf(lines(v, f, p, cut_shapes(v, f, used_panels(sheets[f], v, f))), p["w"], p["h"], os.path.join(tmp, files[f][-1]), profile)
+            if x.ready:
+                more, left = HO.write_vinyl(sheets[f], v, f, tmp, stem, name)
+                files[f] += more
+                if left:
+                    x.issues.append(PR._issue(PR.INFO, "vinyl_photo", "En el vinilo de corte no van las fotos: " + ", ".join(f"«{t}»" for t in left) + ".", 0))
+        good = [f for f, x in got.items() if x.ready and x.plan["ok"]]
+        if good:
+            one = settings(doc, profile).get("overlap_print") == "one"
+            HO.write_mounting(os.path.join(tmp, MOUNTING), [(f, got[f].name, sheets[f], got[f].plan, SH._base_color(variant)) for f in good], v,
+                              f"{doc['name']} · {variant['name']}", "Cada paño va encima del anterior." if one else "")
+            for f in good:
+                files[f].append(MOUNTING)
         with open(os.path.join(tmp, "informe.txt"), "w", encoding="utf-8") as h:
             h.write(report(doc, variant, v, got, settings(doc, profile), profile, files))
         with open(os.path.join(tmp, "informe.json"), "w", encoding="utf-8") as h:
