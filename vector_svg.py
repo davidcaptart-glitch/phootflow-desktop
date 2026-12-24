@@ -401,7 +401,7 @@ def subs_to_d(subs: list[dict]) -> str:
 
 def content_bbox(doc: dict):
     box = None
-    for lay in VM.layers(doc):
+    for lay in VM.out_layers(doc):
         if lay.get("visible", True):
             for c in lay.get("children", ()):
                 if c.get("visible", True):
@@ -442,7 +442,7 @@ def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_
                        f'fill="{col}"{op} data-pf-type="artboard-bg"/>')
     defs: list[str] = []
     body: list[str] = []
-    for lay in VM.layers(doc):
+    for lay in VM.out_layers(doc):
         _node_svg(lay, body, "  ", embed_images, base_dir, outline_text, defs)
     if defs:
         out.append("  <defs>")

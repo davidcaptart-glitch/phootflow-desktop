@@ -105,7 +105,7 @@ class _Walker:
         self.ops: list = []
 
     def doc(self, doc: dict) -> list:
-        self.children(VM.layers(doc), VM.IDENTITY, 1.0)
+        self.children(VM.out_layers(doc), VM.IDENTITY, 1.0)
         return self.ops
 
     # grupos: en orden, con los recortes agrupados sobre su base (VCP.paint_children)

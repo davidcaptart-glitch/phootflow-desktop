@@ -344,7 +344,7 @@ def paint_document(p: QPainter, doc: dict, skip: set | None = None, screen: bool
     (`vector_technical`); exportar, imprimir y miniaturas pintan los nodos tal como están guardados."""
     import vector_compose as VCP
     if not screen:
-        VCP.paint_children(p, VM.layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
+        VCP.paint_children(p, VM.out_layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
         return
     import vector_technical as VTE
 

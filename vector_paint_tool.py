@@ -285,7 +285,7 @@ class RasterTool:
                 if cv.view_opt("grid"):
                     cv._paint_grid(q)
             q.setTransform(VR.qtransform(cv.view()))
-            VR.paint_document(q, cv.doc, skip=skip)
+            VR.paint_document(q, cv.doc, skip=skip, screen=True)
             q.end()
             return pm
         self.below = render(after | {nid}, True)

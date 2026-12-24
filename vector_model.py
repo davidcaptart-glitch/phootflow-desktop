@@ -202,6 +202,14 @@ def layers(doc: dict) -> list[dict]:
     return doc["root"]["children"]
 
 
+SCREEN_ONLY = ("ilu_guide",)     # `pf_role` de las capas que son solo una ayuda en pantalla (Ilustración)
+
+
+def out_layers(doc: dict) -> list[dict]:
+    """Las capas que salen al exportar, imprimir y en las miniaturas: todas menos las de ayuda (`SCREEN_ONLY`)."""
+    return [n for n in layers(doc) if n.get("pf_role") not in SCREEN_ONLY]
+
+
 def layer_of(doc: dict, nid: str) -> dict | None:
     ch = parent_chain(doc, nid)
     if len(ch) >= 2:

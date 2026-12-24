@@ -186,7 +186,7 @@ def preview(doc: dict, n: int = 0, boards: list[int] | None = None, bleed_mm: fl
 
 def has_raster(doc: dict) -> bool:
     """¿Hay algo visible que irá como imagen (fotos, pintura, grupos con opacidad, máscaras o fusión)?"""
-    for lay in VM.layers(doc):
+    for lay in VM.out_layers(doc):
         if not lay.get("visible", True):
             continue
         for n, _, _ in VM.walk(lay):

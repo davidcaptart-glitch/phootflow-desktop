@@ -1,0 +1,13 @@
+{
+ "_nota": "Grados desde la vertical hacia abajo; + = a la derecha de la imagen. ln tronco, ht cabeza (sobre el tronco); ua y fa, brazo y antebrazo; th y sh, muslo y pierna, [izquierda, derecha] de la imagen. side: 0 de frente, 1 mira a la derecha (así se sabe hacia dónde doblan codos y rodillas). fs acorta el muslo que viene hacia ti; up separa del suelo, en cabezas.",
+ "posturas": [
+  {"id": "de-pie", "name": "De pie", "ln": 0, "ht": 0, "ua": [-12, 12], "fa": [-6, 6], "th": [-4, 4], "sh": [-2, 2]},
+  {"id": "relajada", "name": "Relajada", "ln": 3, "ht": -5, "ua": [-22, 36], "fa": [-8, -42], "th": [-3, 14], "sh": [-1, 8]},
+  {"id": "saludar", "name": "Saludar", "ln": -2, "ht": 5, "ua": [-14, 74], "fa": [-6, 158], "th": [-6, 6], "sh": [-3, 3]},
+  {"id": "andar", "name": "Andar", "ln": 4, "ht": 0, "ua": [-34, 30], "fa": [-6, 62], "th": [-22, 24], "sh": [-34, 8], "side": 1},
+  {"id": "correr", "name": "Correr", "ln": 14, "ht": -6, "ua": [-48, 44], "fa": [20, 122], "th": [-28, 62], "sh": [-92, -6], "side": 1},
+  {"id": "saltar", "name": "Saltar", "ln": 2, "ht": -4, "ua": [-138, 138], "fa": [-160, 160], "th": [-34, 40], "sh": [-78, -20], "up": 0.7},
+  {"id": "sentada", "name": "Sentada", "ln": 0, "ht": 3, "ua": [-18, 18], "fa": [34, -34], "th": [-62, 62], "sh": [4, -4], "fs": 0.55},
+  {"id": "senalar", "name": "Señalar", "ln": -4, "ht": 6, "ua": [-20, 82], "fa": [24, 88], "th": [-8, 10], "sh": [-4, 6]}
+ ]
+}

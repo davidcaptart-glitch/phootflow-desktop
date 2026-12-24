@@ -1,0 +1,23 @@
+{
+ "_nota": "Personajes de partida del estilo plano. body = medidas (anatomy.BODY); look = colores y ropa (figure). Los estilos realista y cómic se añaden en figure.STYLES cuando estén aprobadas sus muestras.",
+ "personajes": [
+  {"id": "exploradora", "name": "Exploradora", "group": "Personas", "pose": "relajada", "body": {"heads": 7},
+   "look": {"skin": "#C98A5E", "hair": "largo", "hair_color": "#4A2A1C", "top": "#7FA05A", "bottom": "#8A6B45", "shoes": "#5A3820", "straw": "#C79A5B", "with": ["mochila", "sombrero", "puños"]}},
+  {"id": "abuelo", "name": "Abuelo", "group": "Personas", "pose": "de-pie", "body": {"heads": 6.5, "wide": 1.08},
+   "look": {"skin": "#F0C3A0", "hair": "calvo", "hair_color": "#E9E9EE", "top": "#4F6FA8", "bottom": "#6B6F80", "with": ["gafas", "barba", "tirantes"]}},
+  {"id": "nina", "name": "Niña", "group": "Personas", "pose": "saludar", "mood": "risa", "body": {"heads": 4.4},
+   "look": {"skin": "#8A5A3C", "hair": "rizos", "hair_color": "#241812", "top": "#FFC44D", "sleeves": false, "bottom": "#E0567E", "wear": "falda", "shoes": "#FFFFFF"}},
+  {"id": "cocinero", "name": "Cocinero", "group": "Oficios", "pose": "senalar", "body": {"heads": 7, "wide": 1.1},
+   "look": {"skin": "#E8B48F", "hair": "corto", "hair_color": "#2B1E1A", "top": "#F4F2EC", "bottom": "#39465E", "with": ["gorro", "delantal", "puños"]}},
+  {"id": "guitarrista", "name": "Guitarrista", "group": "Oficios", "pose": "de-pie", "body": {"heads": 7.3},
+   "look": {"skin": "#E3A67E", "hair": "moño", "hair_color": "#A8442A", "top": "#2E3350", "bottom": "#1F2333", "shoes": "#A03030", "with": ["guitarra"]}},
+  {"id": "corredora", "name": "Corredora", "group": "Deporte", "pose": "correr", "body": {"heads": 7.3, "wide": 0.95},
+   "look": {"skin": "#6E452E", "hair": "moño", "hair_color": "#17110F", "top": "#D9304F", "sleeves": false, "bottom": "#20263A", "wear": "corto", "shoes": "#6FE3FF", "with": ["dorsal"]}},
+  {"id": "maga", "name": "Maga", "group": "Fantasía", "pose": "saludar", "body": {"heads": 6.6, "wide": 0.95},
+   "look": {"skin": "#F2D0B6", "hair": "largo", "hair_color": "#C9CEDB", "top": "#7A55C7", "bottom": "#4A3384", "wear": "falda", "shoes": "#2B1F4A", "with": ["capa", "bruja"]}},
+  {"id": "robot", "name": "Robot", "group": "Fantasía", "pose": "relajada", "body": {"heads": 4.6, "wide": 1.15},
+   "look": {"kind": "robot", "top": "#D5DEEA", "bottom": "#7F8DA3", "shoes": "#3A4358"}},
+  {"id": "zorro", "name": "Zorro", "group": "Animales", "pose": "de-pie", "body": {"heads": 4.6, "wide": 1.05},
+   "look": {"kind": "zorro", "skin": "#3A2A24", "hair_color": "#EE8A3C", "top": "#2F8F6B", "bottom": "#E0762F", "shoes": "#3A2A24", "with": ["cola", "bufanda"]}}
+ ]
+}
