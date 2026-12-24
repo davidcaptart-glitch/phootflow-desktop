@@ -106,7 +106,7 @@ class CopiesTest(Base):
         lib = os.path.join(self.dir, "conocidas.json")
         out = os.path.join(self.folder, "Editadas")
         k = P.Known(lib)
-        k.people = {"Ana": {P.session_key(out): "", "otra": ""}, "Luis": {P.session_key(out): ""}}
+        k.people = {"Ana": {P.session_key(out): "AA==", "otra": "AA=="}, "Luis": {P.session_key(out): "AA=="}}
         k.save()
         aj = os.path.join(out, ".phootflow", "analisis.json")
         with open(aj, encoding="utf-8") as f:
@@ -115,7 +115,7 @@ class CopiesTest(Base):
         with open(aj, "w", encoding="utf-8") as f:
             json.dump(rows, f)
         self.assertEqual(PV.forget_faces(self.doc, lib), 2)
-        self.assertEqual(P.Known(lib).people, {"Ana": {"otra": ""}})
+        self.assertEqual(P.Known(lib).people, {"Ana": {"otra": "AA=="}})
         with open(aj, encoding="utf-8") as f:
             self.assertFalse(any(r["data"].get("people") for r in json.load(f).values()))
 
@@ -270,7 +270,7 @@ class PrivacyViewTest(Base):
         v = self.v
         v.faces_path = os.path.join(self.dir, "conocidas.json")
         k = P.Known(v.faces_path)
-        k.people = {"Ana": {P.session_key(os.path.join(self.folder, "Editadas")): "", "otra": ""}}
+        k.people = {"Ana": {P.session_key(os.path.join(self.folder, "Editadas")): "AA==", "otra": "AA=="}}
         k.save()
         said = []
         v._confirm = lambda t: said.append(t) or False
@@ -280,7 +280,7 @@ class PrivacyViewTest(Base):
         v._confirm = lambda t: True
         v.delete_project()
         self.assertIn("1 enlace con sus fotos sigue abierto", said[0])
-        self.assertEqual(P.Known(v.faces_path).people, {"Ana": {"otra": ""}})
+        self.assertEqual(P.Known(v.faces_path).people, {"Ana": {"otra": "AA=="}})
 
     def test_until_and_sensitive_warning(self):
         v = self.v

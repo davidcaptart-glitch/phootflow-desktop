@@ -119,14 +119,15 @@ class Live(Base):
             self.addCleanup(p.stop)
 
     def on_disk(self):
-        """Archivos de la sesión que llevan vectores de caras."""
+        """Archivos de la sesión que llevan vectores de caras: siempre cifrados («x»), nunca en claro («e»)."""
         out = []
         for d, _, fs in os.walk(self.folder):
             for f in fs:
                 if f.endswith((".json", ".jsonl", ".tmp", ".log")) or "." not in f:
                     with open(os.path.join(d, f), encoding="utf-8", errors="replace") as h:
                         t = h.read()
-                    if '"e": "' in t and '"e": ""' not in t or '"assign"' in t:
+                    self.assertNotRegex(t, '"e": "[^"]')
+                    if '"x": "' in t or '"assign"' in t:
                         out.append(f)
         return out
 

@@ -3,7 +3,8 @@
 - Reconocimiento: SFace de OpenCV Zoo (`face_recognition_sface_2021dec.onnx`, Apache-2.0, 38,7 MB) con
   `cv2.FaceRecognizerSF`; la cara se alinea con los 5 puntos que ya da YuNet. Se descarga la primera vez
   (`ensure_model`, SHA-256 como `scene_ai`). `describe()` saca de cada foto las cajas normalizadas, la calidad
-  y el vector de 128 valores (float16 en base64: `Photo.people`, guardado en `analisis.json`).
+  y el vector de 128 valores (float16 en base64: `Photo.people`). En el disco (`analisis.json`) va cifrado con DPAPI
+  (`seal`/`unseal`): solo lo abre este usuario de Windows en este equipo. En otro, las caras se vuelven a buscar.
 - Agrupado (`People.build`): sin número fijo de grupos. Cada cara usable (ni diminuta ni borrosa ni dudosa) se
   une al grupo cuyo centro se le parece más (coseno ≥ `JOIN`); si no, abre grupo; luego se unen los grupos cuyos
   centros se parecen (≥ `MERGE`) y se reasigna. Lo decidido a mano (nombres, uniones, caras sacadas) se guarda
@@ -11,12 +12,14 @@
   más parecida y el resto forma grupos nuevos.
 - Personas conocidas (`Known`, `%APPDATA%\\PhootFlow\\personas\\conocidas.json`, solo en este equipo): al nombrar
   (o aceptar) a alguien se guardan sus mejores caras de esa sesión; en otra sesión, un grupo sin nombre que se le
-  parece (`KNOWN`, con margen) recibe ese nombre como «reconocida» hasta que lo aceptes o digas «No es X».
+  parece (`KNOWN`, con margen) recibe ese nombre como «reconocida» hasta que lo aceptes o digas «No es X». Sus caras,
+  cifradas. A quien se marca «No reconocer» (`off`) no se le recuerda ninguna.
 - Exportar: `copy_to_folders` copia el JPG de entrega ya revelado a `Personas/<nombre>/` (sin revelar dos veces).
 """
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import os
@@ -34,6 +37,10 @@ MODEL_SHA256 = "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
 MODEL_SIZE = 38_696_353
 
 VERSION = 1
+
+# La única línea que se enseña (Ajustes, Events y SPORTS; D-348). No dice que el uso sea legal ni que esté revisado.
+NOTICE = ("Las caras se analizan solo en este equipo. Tener el permiso de las personas que salen es cosa de quien usa el "
+          "programa.")
 MAX_FACES = 12        # caras por foto que se describen (las más grandes): una foto de grupo no se come el tiempo
 MIN_PX = 36           # lado mínimo de la cara en la imagen de análisis (1600 px): más pequeña no se reconoce
 MIN_SCORE = 0.75      # confianza mínima de YuNet
@@ -108,6 +115,41 @@ def decode(s: str, n: int) -> np.ndarray:
         return np.zeros((0, 128), np.float32)
     a = np.frombuffer(base64.b64decode(s), np.float16).astype(np.float32).reshape(n, -1)
     return _unit(a)
+
+
+ENTROPY = b"PhootFlow-personas-v1"
+
+
+@functools.lru_cache(maxsize=8192)          # guardar otra vez la misma sesión no cifra otra vez lo mismo
+def _protect(e: str) -> str:
+    from storage.secrets import protect
+    return base64.b64encode(protect(e.encode("ascii"), ENTROPY)).decode("ascii")
+
+
+def _unprotect(x: str) -> str:
+    from storage.secrets import unprotect
+    return unprotect(base64.b64decode(x), ENTROPY).decode("ascii")
+
+
+def seal(d: dict) -> dict:
+    """`Photo.people` para el disco: los vectores, cifrados en `x`. Si Windows no puede cifrar, {} (nunca en claro)."""
+    if not d or not d.get("e"):
+        return dict(d or {})
+    try:
+        return {"v": d.get("v", VERSION), "b": d.get("b") or [], "x": _protect(d["e"])}
+    except (RuntimeError, OSError, ValueError):
+        return {}
+
+
+def unseal(d) -> dict:
+    """Lo contrario. {} si es de otro equipo o de otro usuario (las caras se vuelven a buscar). Lo guardado en claro por
+    una versión anterior vale tal cual."""
+    if not isinstance(d, dict) or "x" not in d:
+        return dict(d) if isinstance(d, dict) else {}
+    try:
+        return {"v": d.get("v", VERSION), "b": d.get("b") or [], "e": _unprotect(d["x"])}
+    except (RuntimeError, OSError, ValueError, TypeError):
+        return {}
 
 
 def _overlap(a, b) -> float:
@@ -537,14 +579,33 @@ class Known:
     def __init__(self, path: str = ""):
         self.path = path or library_path()
         self.people: dict = {}
+        self.off: list = []                # a quien no hay que reconocer: solo el nombre
         self._embs: dict = {}
+        plain = False
         try:
             with open(self.path, encoding="utf-8") as f:
                 d = json.load(f)
-            self.people = {n: dict(v) for n, v in (d.get("people") or {}).items() if isinstance(v, dict)}
+            self.off = [n for n in d.get("off") or [] if isinstance(n, str)]
+            plain = not d.get("sealed") and bool(d.get("people"))
+            for n, by in (d.get("people") or {}).items():
+                by = {s: b if plain else self._open(b) for s, b in by.items()}
+                if by := {s: b for s, b in by.items() if b}:
+                    self.people[n] = by
         except (OSError, ValueError, AttributeError):
-            self.people = {}
+            pass
         self._index()
+        if plain:                          # de una versión que las guardaba en claro: cifradas desde ya
+            try:
+                self.save()
+            except (OSError, RuntimeError):
+                pass
+
+    @staticmethod
+    def _open(b: str) -> str:
+        try:
+            return _unprotect(b)
+        except (RuntimeError, OSError, ValueError, TypeError):
+            return ""                      # de otro equipo o de otro usuario
 
     def _index(self):
         self._embs = {}
@@ -580,6 +641,8 @@ class Known:
         no está (caras sacadas, nombres cambiados). Devuelve True si cambió algo."""
         now: dict = {}
         for pid, name in people.confirmed().items():
+            if self.is_off(name):
+                continue
             keys = people.members(pid)[:KNOWN_PER_SESSION]
             if not keys:
                 continue
@@ -603,6 +666,15 @@ class Known:
             self._index()
         return changed
 
+    def is_off(self, name: str) -> bool:
+        return name.lower() in {n.lower() for n in self.off}
+
+    def set_off(self, name: str, on: bool) -> None:
+        """«No reconocer»: se borra lo que se recordaba de esa persona y no se vuelve a aprender hasta que se quite."""
+        self.off = [n for n in self.off if n.lower() != name.lower()] + ([name] if on else [])
+        if on:
+            self.forget(name)
+
     def forget(self, name: str) -> None:
         """Olvidar a una persona en todas las sesiones."""
         for n in [n for n in self.people if n.lower() == name.lower()]:
@@ -612,7 +684,8 @@ class Known:
     def save(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with open(self.path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"v": VERSION, "people": self.people}, f)
+            json.dump({"v": VERSION, "sealed": True, "off": self.off,
+                       "people": {n: {s: _protect(b) for s, b in by.items()} for n, by in self.people.items()}}, f)
         os.replace(self.path + ".tmp", self.path)
 
 

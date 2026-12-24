@@ -83,7 +83,9 @@ class Faces:
                     try:
                         d = json.loads(line)
                         if d["k"] in self.s.photos and d["sha"] == self.s._sha(self.s.photos[d["k"]]):
-                            self.data[d["k"]] = d["people"]
+                            faces = P.unseal(d["people"])
+                            if faces:                       # de otro equipo no se pueden leer: se vuelve a mirar
+                                self.data[d["k"]] = faces
                     except (ValueError, KeyError, TypeError):   # una línea a medias: esa foto se vuelve a mirar
                         continue
             with open(os.path.join(self._dir(), GROUPS), encoding="utf-8") as f:
@@ -129,6 +131,7 @@ class Faces:
 
     def work_one(self) -> bool:
         import engine as E
+        import people as P
         s = self.s
         with s._lk:
             key = self._next()
@@ -151,7 +154,7 @@ class Faces:
                     try:
                         os.makedirs(self._dir(), exist_ok=True)
                         with open(os.path.join(self._dir(), VECTORS), "a", encoding="utf-8") as f:
-                            f.write("\n" + json.dumps({"k": key, "sha": sha, "people": c.people}) + "\n")
+                            f.write("\n" + json.dumps({"k": key, "sha": sha, "people": P.seal(c.people)}) + "\n")
                     except OSError:                         # sin sitio: esta foto se mirará otra vez al reabrir
                         pass
                     self._dirty = True

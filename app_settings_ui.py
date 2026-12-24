@@ -1217,8 +1217,8 @@ class SettingsScreen(QWidget):
         self.w_faces.clicked.connect(self._set_faces)
         if ev is not None and hasattr(ev, "c_faces"):
             ev.c_faces.toggled.connect(self._sync_faces)
-        g.add("Reconocer caras (Personas)", "Apagado por defecto. Solo en este equipo; nada sale de él", self.w_faces,
-              "moved", key="faces")
+        import people as PE
+        g.add("Reconocer caras (Personas y SPORTS)", PE.NOTICE, self.w_faces, "moved", key="faces")
         b = button("Borrar…")
         b.clicked.connect(lambda: ev.forget_faces() if ev is not None else None)
         b.setEnabled(ev is not None)
@@ -1262,7 +1262,7 @@ class SettingsScreen(QWidget):
         ev = self._events()
         if ev is None or not hasattr(ev, "c_faces"):
             return
-        ev.c_faces.setChecked(bool(on))       # Events pregunta y, si se dice que no, lo vuelve a apagar
+        ev.c_faces.setChecked(bool(on))
         self._sync_faces()
 
     def _sync_faces(self, *_a) -> None:

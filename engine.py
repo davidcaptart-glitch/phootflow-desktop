@@ -867,14 +867,15 @@ _MAKERS = {"yunet": _make_yunet, "haar": _haar("haarcascade_frontalface_default.
            "eye": _haar("haarcascade_eye_tree_eyeglasses.xml"), "sface": _make_sface}
 
 # --- reconocer personas (SFace): opcional; sin el modelo, Events funciona igual sin el panel «Personas».
-# Es identificación biométrica: **apagado por defecto en todo PhootFlow** (`enabled`). Apagado no se calculan
-# vectores de caras al analizar ni se completan las sesiones antiguas; lo guardado solo se borra si se pide
-# (`forget_faces`, `people.forget_all`). La app lo enciende desde ⚙ › Privacidad (`Main.c_faces`).
-FACES = {"ready": False, "path": "", "enabled": False}
+# **Encendido de fábrica** (D-348) y se apaga en Ajustes › Privacidad (`Main.c_faces`). Apagado no se calculan vectores
+# de caras al analizar ni se completan las sesiones antiguas; lo guardado solo se borra si se pide (`forget_faces`,
+# `people.forget_all`). Los vectores van cifrados al disco (`people.seal`) y no salen de este equipo.
+FACES = {"ready": False, "path": "", "enabled": True}
+_faces_lock = threading.Lock()          # una sola descarga aunque la pidan a la vez Events y SPORTS
 
 
 def faces_enabled() -> bool:
-    """¿Está encendido «Reconocer caras (Personas)»? (Lo decide la persona; por defecto, no.)"""
+    """¿Está encendido «Reconocer caras (Personas)»? De fábrica, sí."""
     return bool(FACES.get("enabled"))
 
 
@@ -893,7 +894,12 @@ def forget_faces(photos: list) -> int:
 
 
 def setup_faces(model_dir: str, progress=None) -> bool:
-    """Descarga/verifica el modelo SFace (39 MB, la primera vez) y comprueba que carga. Llamar una vez."""
+    """Descarga/verifica el modelo SFace (39 MB, la primera vez) y comprueba que carga. Si ya está, no hace nada."""
+    with _faces_lock:
+        return FACES["ready"] or _setup_faces(model_dir, progress)
+
+
+def _setup_faces(model_dir: str, progress) -> bool:
     try:
         import people
         path = people.ensure_model(model_dir, progress)
@@ -2395,6 +2401,9 @@ def _cache_row(ph: Photo, st: Settings) -> dict | None:
     if not sig:
         return None
     d = {k: v for k, v in ph.__dict__.items() if k not in _CACHE_SKIP}
+    if ph.people:
+        import people
+        d["people"] = people.seal(ph.people)      # los vectores de las caras, nunca en claro en el disco
     d["when"] = ph.when.isoformat() if ph.when else None
     d["meta"] = {k: str(v) if not isinstance(v, (int, float, str)) else v for k, v in ph.meta.items()}
     return {"sig": sig, "data": d}
@@ -2619,6 +2628,25 @@ def apply_review_row(ph: Photo, r: dict, looks: dict | None = None) -> bool:
     return bool(r.get("reviewed"))
 
 
+def _seal_old(rows: dict, work_dir: str) -> None:
+    """Un análisis de una versión que guardaba los vectores de las caras en claro: se cifran al abrirlo."""
+    import people
+    n = 0
+    for r in rows.values() if isinstance(rows, dict) else ():
+        d = r.get("data") if isinstance(r, dict) else None
+        if isinstance(d, dict) and isinstance(d.get("people"), dict) and d["people"].get("e"):
+            d["people"] = people.seal(d["people"])
+            n += 1
+    if n:
+        p = os.path.join(work_dir, "analisis.json")
+        try:
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                f.write(json.dumps(rows))
+            os.replace(p + ".tmp", p)
+        except OSError:                 # carpeta de solo lectura: se usa igual
+            pass
+
+
 def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
     """Recupera el análisis guardado de las fotos que no han cambiado (analisis.json y, encima, el diario de un
     análisis que no llegó a acabar). Devuelve cuántas se recuperaron."""
@@ -2627,6 +2655,7 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
             rows = json.load(f)
     except (OSError, ValueError):
         rows = {}
+    _seal_old(rows, work_dir)
     rows.update(_read_journal(work_dir))
     try:        # las que no cuentan para la sesión (`live["out"]`) se saben antes de calibrarla
         with open(os.path.join(work_dir, "revision.json"), encoding="utf-8") as f:
@@ -2662,6 +2691,9 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
             if hasattr(ph, k) and k not in _CACHE_FROM_FOLDER:
                 setattr(ph, k, v)
         _sticky_name(ph, d.get("name"), taken)
+        if ph.people:
+            import people
+            ph.people = people.unseal(ph.people)
         ph.when = dt.datetime.fromisoformat(d["when"]) if d.get("when") else None
         ph.crops = {k: tuple(v) for k, v in d.get("crops", {}).items()}
         with open(os.path.join(work_dir, name + ".thumb.jpg"), "rb") as f:

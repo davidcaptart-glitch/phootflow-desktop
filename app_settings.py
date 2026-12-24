@@ -72,8 +72,8 @@ HELP = {
     "share": ("Compartir", "Pasada la fecha se quita el enlace de Drive; nada se borra. Lo que se entrega nunca lleva "
               "marca ni se reduce.",
               [("flow", "Galería o revisión de este documento"), ("events", "Subir la entrega de esta sesión")]),
-    "privacy": ("Privacidad", "Reconocer caras está apagado por defecto. Son datos biométricos: úsalo solo con el "
-                "consentimiento de las personas fotografiadas.",
+    "privacy": ("Privacidad", "Las caras se analizan solo en este equipo. Tener el permiso de las personas que "
+                "salen es cosa de quien usa el programa.",
                 [("events", "Personas de esta sesión")]),
     "ai": ("IA y modelos", "Ningún modelo manda tus fotos fuera. Quitar uno lo manda a la Papelera; se vuelve a "
            "descargar la próxima vez que haga falta.",

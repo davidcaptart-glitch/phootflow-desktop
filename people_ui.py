@@ -108,6 +108,7 @@ class PeopleBar(QFrame):
         head.setSpacing(6)
         self.title = QLabel("Personas")
         self.title.setObjectName("muted")
+        self.title.setToolTip(P.NOTICE)
         self.b_fold = UI.icon_button("eye", "Mostrar u ocultar las caras", checkable=True, size=16)
         self.b_fold.setChecked(True)
         self.b_fold.toggled.connect(lambda on: self.scroll.setVisible(on))
@@ -153,9 +154,10 @@ class PeopleBar(QFrame):
     def rebuild(self, regroup: bool = False):
         """Agrupa de nuevo con lo guardado en personas.json (lo hecho a mano se respeta)."""
         photos = [p for p in self.main.photos if p.thumb and not p.error]
-        # «Reconocer caras» apagado (por defecto): el panel no se usa aunque la sesión guarde caras de antes
+        # «Reconocer caras» apagado: el panel no se usa aunque la sesión guarde caras de antes
         with_faces = [p for p in photos if p.people] if E.faces_enabled() else []
         self._faces_off_note(bool(photos) and not E.faces_enabled())
+        self._show_status()
         if not with_faces:
             self.people = None
             self.selected = []
@@ -173,6 +175,43 @@ class PeopleBar(QFrame):
         self.render()
         self.show()
         self._refilter()
+
+    def set_status(self, text: str) -> None:
+        """Lo que pasa con el modelo de caras (bajando, o no se ha podido). "" = nada."""
+        self._status = text
+        self._show_status()
+
+    def _show_status(self) -> None:
+        """Una línea gris bajo la barra: el modelo que se baja o las fotos que nadie ha mirado, con «Buscar caras»."""
+        text, ask = getattr(self, "_status", ""), False
+        if not E.faces_enabled():
+            text = ""
+        elif not text and not getattr(self.main, "worker", None):
+            shot = [p for p in self.main.photos if p.thumb and not p.error]
+            if shot and not any(p.people for p in shot):       # analizadas con las caras apagadas o sin el modelo
+                text, ask = f"Personas: aún no se han mirado las caras de estas {len(shot)} fotos", True
+        note = getattr(self, "work_note", None)
+        if note is None:
+            lay = self.parentWidget().layout() if text and self.parentWidget() is not None else None
+            if lay is None:
+                return
+            note = self.work_note = QFrame()
+            h = QHBoxLayout(note)
+            h.setContentsMargins(10, 2, 6, 2)
+            h.setSpacing(6)
+            self.work_text = QLabel()
+            self.work_text.setObjectName("muted")
+            self.b_find = QPushButton("Buscar caras")
+            self.b_find.setObjectName("ghost")
+            self.b_find.setToolTip(P.NOTICE)
+            self.b_find.clicked.connect(self.backfill_requested.emit)
+            h.addWidget(self.work_text)
+            h.addWidget(self.b_find)
+            h.addStretch(1)
+            lay.insertWidget(lay.indexOf(self) + 1, note)
+        self.work_text.setText(text)
+        self.b_find.setVisible(ask)
+        note.setVisible(bool(text))
 
     OFF_KEY = "dismissed/faces.off"
 
@@ -225,7 +264,7 @@ class PeopleBar(QFrame):
                 self.people.save(self.work_dir())
                 if self.known is not None and self.known.sync(P.session_key(self.main.out_dir()), self.people):
                     self.known.save()  # lo nombrado aquí se reconocerá en las próximas sesiones
-            except OSError as e:
+            except (OSError, RuntimeError) as e:
                 self.main.status.setText(f"No se pudieron guardar los nombres de las personas: {claro(e)}")
         self._index = self.people.index() if self.people else {}
 
@@ -322,6 +361,11 @@ class PeopleBar(QFrame):
         sub.setEnabled(len(self.people.groups()) > 1)
         m.addSeparator()
         m.addAction("Exportar sus fotos…", lambda: self.ask_export([pid]))
+        name = self.people.confirmed().get(pid)
+        if name and self.known is not None:
+            a = m.addAction(f"No reconocer a {name} en otras sesiones", lambda: self.toggle_off(name))
+            a.setCheckable(True)
+            a.setChecked(self.known.is_off(name))
         m.exec(w.mapToGlobal(w.rect().bottomLeft()))
 
     def _more_menu(self):
@@ -333,7 +377,7 @@ class PeopleBar(QFrame):
         a.setEnabled(bool(self.known and self.known.names()))
         missing = sum(1 for p in self.main.photos if p.thumb and not p.error and not p.people)
         a = m.addAction(f"Buscar caras en las fotos sin mirar ({missing})", self.backfill_requested.emit)
-        a.setEnabled(bool(missing) and E.FACES["ready"] and E.faces_enabled())
+        a.setEnabled(bool(missing) and E.faces_enabled())
         m.exec(self.b_more.mapToGlobal(self.b_more.rect().bottomLeft()))
 
     # ---------------------------------------------------------- cambios a mano
@@ -342,6 +386,15 @@ class PeopleBar(QFrame):
         self._save()
         self.render()
         self._refilter()
+
+    def toggle_off(self, name: str) -> None:
+        """«No reconocer»: se borra lo que se recordaba de esa persona; otra vez = volver a recordarla."""
+        self.known.set_off(name, not self.known.is_off(name))
+        try:
+            self.known.save()
+        except (OSError, RuntimeError) as e:
+            self.main.status.setText(f"No se ha podido guardar: {claro(e)}")
+        self._save()
 
     def forget(self):
         """Quitar a alguien de las personas conocidas (no se reconocerá más en otras sesiones)."""

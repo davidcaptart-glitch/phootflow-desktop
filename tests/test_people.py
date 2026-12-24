@@ -1,5 +1,6 @@
 """Personas de Events: agrupado, personas.json, personas conocidas entre sesiones y copia a «Personas/», con
 vectores de cara simulados (nada de fotos reales)."""
+import json
 import os
 import sys
 import tempfile
@@ -235,7 +236,7 @@ class PeopleTest(unittest.TestCase):
 
 
 class FaceRecognitionSwitchTest(unittest.TestCase):
-    """Reconocer caras es biometría: apagado por defecto en todo PhootFlow y se puede borrar lo guardado."""
+    """Encendido de fábrica (D-348), se puede apagar y borrar lo guardado, y en el disco va cifrado."""
 
     def setUp(self):
         self._faces = dict(E.FACES)
@@ -244,12 +245,12 @@ class FaceRecognitionSwitchTest(unittest.TestCase):
         E.FACES.clear()
         E.FACES.update(self._faces)
 
-    def test_off_by_default(self):
+    def test_on_by_default(self):
         import subprocess
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         out = subprocess.run([sys.executable, "-c", "import engine; print(engine.faces_enabled())"], cwd=root,
                              capture_output=True, text=True, timeout=120)
-        self.assertEqual(out.stdout.strip(), "False", out.stderr)
+        self.assertEqual(out.stdout.strip(), "True", out.stderr)
 
     def test_off_means_no_vectors_even_with_model(self):
         E.FACES.update(ready=True, enabled=False)
@@ -257,6 +258,48 @@ class FaceRecognitionSwitchTest(unittest.TestCase):
         ph = photo("a", [])
         ph.people = {}
         self.assertEqual(E.face_pass_many([ph]), 0)
+
+    def test_vectors_never_plain_on_disk(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "x.jpg")
+            open(src, "wb").write(b"x")
+            ph = E.Photo(path=src, name="x")
+            ph.thumb = b"t"
+            e = P.encode(IDS[[2]])
+            ph.people = {"v": 1, "b": [[0, 0, 1, 1, 80, 0.9, 100]], "e": e}
+            st, f = E.Settings(), os.path.join(d, "analisis.json")
+            E.save_session([ph], st, d, partial=True)
+            self.assertNotIn(e, open(os.path.join(d, E._JOURNAL), encoding="utf-8").read())
+            E.save_session([ph], st, d)
+            raw = open(f, encoding="utf-8").read()
+            self.assertNotIn(e, raw)
+            rows = json.loads(raw)                                 # de una versión anterior: en claro
+            rows["x.jpg"]["data"]["people"] = dict(ph.people)
+            open(f, "w", encoding="utf-8").write(json.dumps(rows))
+            back = E.Photo(path=src, name="x")
+            self.assertEqual(E.load_session([back], st, d), 1)
+            self.assertEqual(back.people, ph.people)
+            self.assertNotIn(e, open(f, encoding="utf-8").read())  # al abrirla queda cifrada
+            self.assertEqual(P.unseal({"v": 1, "b": [[0]], "x": "bm8="}), {})   # de otro equipo: se vuelve a mirar
+
+    def test_known_people_sealed_and_do_not_recognize(self):
+        with tempfile.TemporaryDirectory() as d:
+            lib, e = os.path.join(d, "conocidas.json"), P.encode(IDS[[0]])
+            open(lib, "w", encoding="utf-8").write(json.dumps({"v": 1, "people": {"Ana": {"s": e}}}))
+            self.assertEqual(P.Known(lib).names(), ["Ana"])        # lo de antes vale, y queda cifrado
+            self.assertNotIn(e, open(lib, encoding="utf-8").read())
+            k = P.Known(lib)
+            self.assertEqual(k.people["Ana"]["s"], e)
+            k.set_off("Ana", True)
+            k.save()
+            k = P.Known(lib)
+            self.assertTrue(k.is_off("ana"))
+            self.assertEqual(k.names(), [])
+            ppl = P.People().build(session({"A": [0], "B": [0], "C": [0]}))
+            ppl.rename(ppl.groups()[0], "Ana")
+            self.assertFalse(k.sync("s2", ppl))                    # con nombre aquí, pero no se recuerda
+            k.set_off("Ana", False)
+            self.assertTrue(k.sync("s2", ppl))
 
     def test_forget_faces_clears_vectors(self):
         ps = session({"A": [0], "B": [], "C": [1, 2]})

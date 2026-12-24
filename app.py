@@ -1037,6 +1037,7 @@ class Main(QMainWindow):
     request_studio = Signal(object)    # la revisión pide retocar esta foto en Studio
     request_edits = Signal(object)     # … o retocarla en Edits
     models_status = Signal(str)        # mensajes de la descarga/carga de los modelos de IA
+    faces_status = Signal(str)         # bajando el modelo de caras, o por qué no se ha podido ("" = nada que decir)
     faces_ready = Signal()             # el modelo de personas cargó tras encender «Reconocer caras»
     enh_ready = Signal(object)         # vista previa «Mejorar con IA» calculada en segundo plano
 
@@ -1046,8 +1047,9 @@ class Main(QMainWindow):
         self.setWindowIcon(QIcon(E.asset("icon.ico")))
         self.resize(1440, 900)
         self.s = QSettings(APP, APP)
-        # reconocer caras (Personas) es biometría: apagado salvo que se haya encendido en ⚙ › Privacidad
-        E.enable_faces(self.s.value("privacy/faces", False, type=bool))
+        # reconocer caras (Personas): encendido de fábrica (D-348); quien lo apagó sigue con él apagado
+        E.enable_faces(self.s.value("privacy/faces", True, type=bool))
+        self._faces_loading = self._faces_pending = False
         self.photos, self.worker, self.filter = [], None, "all"
         self._threads: set = set()
         self._thumbs: OrderedDict[int, QPixmap] = OrderedDict()
@@ -1074,8 +1076,8 @@ class Main(QMainWindow):
         QTimer.singleShot(1500, lambda: self.check_update(False))
         self.recalibrated.connect(self.on_recalibrated)
         self.models_status.connect(lambda t: self.status.setText(t))
-        self.faces_ready.connect(lambda: any(p.thumb and not p.error and not p.people for p in self.photos)
-                                 and self.find_faces())
+        self.faces_ready.connect(self._on_faces_ready)
+        self.faces_status.connect(self.people_bar.set_status)
         QTimer.singleShot(800, self.load_models)
         import events_actions
         events_actions.attach(self)  # teclas, Ctrl+K y recetas desde el registro común (actions/events.py)
@@ -1179,8 +1181,7 @@ class Main(QMainWindow):
         self.undereye = E.UNDEREYE_DEFAULT  # ojeras de ese retoque (lo elige «¿Cómo editar esta sesión?»)
         self.c_faces = UI.as_chip(QCheckBox("Reconocer caras (Personas)"), "eyes",
                                   "Agrupa las caras de la sesión por persona y recuerda a las que nombras en\n"
-                                  "otras sesiones. Son datos biométricos: apagado por defecto en todo PhootFlow.\n"
-                                  "Encendido, se calculan al analizar y se guardan en este equipo.")
+                                  "otras sesiones. Se guardan cifradas.\n" + PUI.P.NOTICE.replace(". ", ".\n"))
         self.c_faces.setChecked(E.faces_enabled())  # ajuste del equipo, no de la sesión (no va en los perfiles)
         self.c_faces.toggled.connect(self.set_faces)
         self.c_focus = QCheckBox("Desenfocadas")
@@ -2015,8 +2016,9 @@ class Main(QMainWindow):
             E.setup_scene_ai(model_dir, prog)
             E.setup_detector(model_dir, lambda a, b: b and say(
                 f"Descargando el modelo de IA de recorte ({a * 100 // b} %)…"))
-            if E.faces_enabled():
-                self._setup_faces(model_dir)
+            import people as PE
+            if E.faces_enabled() and os.path.exists(os.path.join(model_dir, PE.MODEL_FILE)):
+                E.setup_faces(model_dir)     # si no está, se baja la primera vez que hace falta (`need_faces`)
             bits = ["ojos cerrados" if E.EYES["ready"] else "", "tipo de evento" if E.AI["ready"] else "",
                     "recorte inteligente" if E.DET["ready"] else "", "personas" if E.FACES["ready"] and E.faces_enabled() else ""]
             bits = [b for b in bits if b]
@@ -2025,44 +2027,58 @@ class Main(QMainWindow):
 
         threading.Thread(target=job, daemon=True).start()
 
-    def _setup_faces(self, model_dir: str) -> bool:
-        return E.setup_faces(model_dir, lambda a, b: b and self.models_status.emit(
-            f"Descargando el modelo de IA de personas ({a * 100 // b} %)…"))
+    def need_faces(self):
+        """Hacen falta las caras (se va a analizar, o se pide buscarlas): si falta el modelo, se baja en segundo plano y se
+        dice. Mientras tanto todo lo demás sigue; al llegar se miran las fotos que falten."""
+        if not E.faces_enabled() or E.FACES["ready"] or self._faces_loading:
+            return
+        self._faces_loading = True
+        self.faces_status.emit("Preparando el reconocimiento de caras…")
+
+        def say(a, b):
+            if b:
+                self.faces_status.emit(f"Bajando lo que hace falta para reconocer caras (39 MB, solo esta vez): "
+                                       f"{a * 100 // b} %. Puedes seguir trabajando.")
+
+        def job():
+            try:
+                ok = E.setup_faces(os.path.join(CFG_DIR, "modelos"), say)
+                self._faces_loading = False
+                if ok:
+                    self.faces_status.emit("")
+                    self.faces_ready.emit()
+                else:
+                    self.faces_status.emit("No se ha podido bajar lo que hace falta para reconocer caras. Todo lo demás "
+                                           "funciona; se intentará otra vez en el próximo análisis.")
+            except RuntimeError:           # se ha cerrado la ventana mientras bajaba
+                pass
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_faces_ready(self):
+        """El modelo ya está: las fotos analizadas sin caras se miran ahora o, si hay algo en marcha, al acabar."""
+        if self.worker:
+            self._faces_pending = True
+        elif any(p.thumb and not p.error and not p.people for p in self.photos):
+            self.find_faces()
 
     # ---------------------------------------------------------- privacidad: reconocer caras
     def set_faces(self, on: bool):
         """Encender o apagar «Reconocer caras (Personas)» en todo PhootFlow (ajuste del equipo)."""
-        if on and not E.faces_enabled():
-            ok = QMessageBox.question(
-                self, "Reconocer caras",
-                "PhootFlow calculará una huella de cada cara al analizar para agruparlas por persona, y recordará "
-                "en otras sesiones a las personas que nombres.\n\nSon datos biométricos: úsalo solo si tienes el "
-                "consentimiento de las personas fotografiadas (de sus tutores si son menores). Todo se queda en "
-                "este equipo y se puede borrar en ⚙ › Privacidad.\n\n¿Encenderlo?") == QMessageBox.Yes
-            if not ok:
-                self.c_faces.blockSignals(True)
-                self.c_faces.setChecked(False)
-                self.c_faces.blockSignals(False)
-                return
         E.enable_faces(on)
         self.s.setValue("privacy/faces", bool(on))
         if not on:
             self.people_bar.rebuild()
             self.apply_filter()
             self.status.setText("Reconocer caras, apagado: no se calcularán más. Lo ya guardado se borra en "
-                                "⚙ › Privacidad › «Borrar datos de caras».")
+                                "Ajustes › Privacidad › «Borrar datos de caras».")
             return
-        model_dir = os.path.join(CFG_DIR, "modelos")
-
-        def job():
-            if self._setup_faces(model_dir):
-                self.models_status.emit("Reconocer caras, encendido.")
-                self.faces_ready.emit()  # busca las caras de la sesión abierta, si la hay
-            else:
-                self.models_status.emit("No se pudo cargar el modelo de personas: " + E.FACES.get("error", ""))
-
-        threading.Thread(target=job, daemon=True).start()
+        self.status.setText("Reconocer caras, encendido.")
         self.people_bar.rebuild()
+        if E.FACES["ready"]:
+            self._on_faces_ready()       # busca las caras de la sesión abierta, si la hay
+        elif self.photos:
+            self.need_faces()
 
     def forget_faces(self):
         """Borra los datos de caras: vectores de esta sesión, sus nombres (personas.json) y personas conocidas."""
@@ -2073,7 +2089,9 @@ class Main(QMainWindow):
                 self, "Borrar datos de caras",
                 f"Se borrarán las caras para reconocer personas de esta sesión ({n_ph} fotos), los nombres que "
                 f"les pusiste y {'todas las personas conocidas de otras sesiones' if known else 'nada más'}.\n\n"
-                "Las fotos, los recortes y la revisión no se tocan. No se puede deshacer. ¿Borrar?") \
+                "Las fotos, los recortes y la revisión no se tocan. No se puede deshacer."
+                + (" Si no lo apagas, las caras se volverán a mirar la próxima vez que analices."
+                   if E.faces_enabled() else "") + " ¿Borrar?") \
                 != QMessageBox.Yes:
             return
         E.forget_faces(self.photos)
@@ -2713,8 +2731,10 @@ class Main(QMainWindow):
 
     def find_faces(self):
         """Busca las caras para reconocer personas en las fotos analizadas con una versión anterior."""
-        if self.worker or not (E.FACES["ready"] and E.faces_enabled()):
+        if self.worker or not E.faces_enabled():
             return
+        if not E.FACES["ready"]:
+            return self.need_faces()     # al acabar de bajar, se buscan solas
         self.run(Worker("faces", self.photos, self.settings(), self.src.text().strip(), self.out_dir()))
 
     # ----------------------------------------------------- revisión
@@ -2871,6 +2891,8 @@ class Main(QMainWindow):
             E.prepare_detectors(worker.st.workers)  # en el hilo principal (ver engine.prepare_detectors)
         self.worker = worker
         self._worker_mode = worker.mode
+        if worker.mode in ("analyze", "auto"):
+            self.need_faces()
         # se guarda hasta que el hilo termine de verdad: destruir un QThread en marcha aborta el programa
         self._threads.add(worker)
         worker.finished.connect(lambda w=worker: self._threads.discard(w))
@@ -2977,6 +2999,9 @@ class Main(QMainWindow):
         self.worker = None
         if getattr(self, "_worker_mode", "") in ("analyze", "auto", "faces"):
             self.people_bar.rebuild()
+        if self._faces_pending:          # el modelo de caras llegó mientras tanto: ahora, las fotos que falten
+            self._faces_pending = False
+            QTimer.singleShot(0, self._on_faces_ready)
         self._progress_end(msg, ok="cancelad" not in msg)
         QTimer.singleShot(0, self._warn_dng)
         resume, self._resume = self._resume, False
@@ -4120,7 +4145,7 @@ def selftest() -> int:
         for p_ in ps[:2]:
             p_.people = {"v": 1, "b": [[0.1, 0.1, 0.3, 0.3, 80, 0.95, 200]], "e": PE.encode(v)}
         faces_before = E.faces_enabled()
-        E.enable_faces(False)  # apagado (por defecto): el panel no se usa aunque haya caras guardadas
+        E.enable_faces(False)  # apagado: el panel no se usa aunque haya caras guardadas
         m.people_bar.rebuild()
         assert m.people_bar.people is None
         E.enable_faces(True)
@@ -4624,7 +4649,7 @@ def selftest() -> int:
         spv.link_session(d, who="")
         assert spv.t_sess.rowCount() == 1 and int(spv.t_sess.item(0, 2).text()) >= 1
         spv.c_faces.setChecked(True)
-        assert not spv.doc["privacy"]["face_recognition"] and "autorización de caras" in smsgs[-1]
+        assert spv.doc["privacy"]["face_recognition"]      # encendido de fábrica (D-348)
         for i in range(spv.nav.count()):
             spv.nav.setCurrentRow(i)
         spv.save_now()
