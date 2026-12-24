@@ -39,6 +39,7 @@ import dtf.sheet as DSH
 import dtf.sheet_ui as DSU
 import dtf.white_ui as DWU
 import dtf.store as DS
+from save_timer import SaveTimer
 import flow_history as FH
 import icons as I
 import ui as UI
@@ -95,7 +96,7 @@ class DtfView(QWidget):
         self.doc: dict | None = None
         self.hist: FH.History | None = None
         self._loading = False
-        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.save_timer = SaveTimer(self, 1200, self.save_now)
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)

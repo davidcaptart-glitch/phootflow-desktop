@@ -39,6 +39,7 @@ import fashion_materials as MA
 import fashion_mesh as FM
 import fashion_sim as FS
 import icons as I
+from save_timer import SaveTimer
 import theme as T
 import ui as UI
 from flow_history import History
@@ -278,7 +279,7 @@ class FashionView(QWidget):
         self.drape_dir = os.path.join(FD.root(cfg_dir), "cache", "caida")
         self.thumbs_dir = os.path.join(FD.root(cfg_dir), "miniaturas")
         self._thumb_queue: list[str] = []
-        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.save_timer = SaveTimer(self, 1200, self.save_now)
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -1697,13 +1698,14 @@ class FashionView(QWidget):
         self.b_update.setVisible(changed)
         note = ""
         if changed:
-            note = ("El diseño de Graphics ha cambiado" if L.get("design") else "El original ha cambiado") + \
+            note = ("El diseño de Graphics ha cambiado" if L.get("design") else "El dibujo de VECTOR ha cambiado" if L.get("drawing")
+                    else "El original ha cambiado") + \
                 " desde que lo añadiste. El proyecto sigue usando su copia."
         elif DZ.original_missing(L):
             note = "El original ya no está en su carpeta; el proyecto usa su copia guardada."
         elif L["type"] == "image":
             note = ("Diseño de Graphics: " + DZ.design_name(L["orig"])) if L.get("design") and L.get("orig") \
-                else "Original: " + os.path.basename(L.get("orig") or "")
+                else ("Dibujo de VECTOR: " if L.get("drawing") else "Original: ") + os.path.basename(L.get("orig") or "")
         self.orig_lbl.setText(note)
         self.text_box.setVisible(L["type"] == "text")
         piece = next((p for p in pcs if p["id"] == L["piece"]), None)
@@ -2053,6 +2055,9 @@ class FashionView(QWidget):
             try:
                 if DZ.is_design_file(fn):     # diseño de Graphics: pintado y enlazado
                     L = DZ.new_layer("image", piece, name=DZ.design_name(fn), **DZ.import_design(self.cfg, fn, page))
+                elif DZ.is_drawing_file(fn):  # dibujo de VECTOR: igual, pintado y enlazado
+                    L = DZ.new_layer("image", piece, name=os.path.splitext(os.path.basename(fn))[0],
+                                     **DZ.import_drawing(self.cfg, fn))
                 else:
                     L = DZ.new_layer("image", piece, name=os.path.splitext(os.path.basename(fn))[0],
                                      **DZ.import_asset(self.cfg, fn))

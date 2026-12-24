@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QCheckBox, QCombo
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import icons as I
+from save_timer import SaveTimer
 import theme as T
 import ui as UI
 import vector_canvas as VC
@@ -353,10 +354,7 @@ class VectorView(QWidget):
         self.canvas.message.connect(self.st_msg.setText)
         self.canvas.filesDropped.connect(self._files_dropped)
 
-        self.save_timer = QTimer(self)
-        self.save_timer.setSingleShot(True)
-        self.save_timer.setInterval(1500)
-        self.save_timer.timeout.connect(self.save_now)
+        self.save_timer = SaveTimer(self, 1500, self.save_now)
         self.tree_timer = QTimer(self)
         self.tree_timer.setSingleShot(True)
         self.tree_timer.setInterval(120)

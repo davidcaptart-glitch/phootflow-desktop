@@ -104,7 +104,6 @@ INVENTORY = {
     "fashion_collection_ui.py::_ask_path": ENGINE + ": lo pide export_sheet",
     "fashion_design.py::_write_design_svg": OWN + " (recurso interno de Fashion)",
     "fashion_dtf_ui.py::_send": ENGINE + ": solo desde fashion.send_to_dtf, que lo niega en gratuita",
-    "fashion_layout.py::vector_to_svg": OWN + " (recurso interno de Fashion)",
     "flow.py::scan_session": OWN,
     "flow.py::share_report": REPORT,
     "flow_actions.py::handlers": ENGINE + ": flow_extras.export_epub lo niega en gratuita",

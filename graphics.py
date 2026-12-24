@@ -43,6 +43,7 @@ import graphics_history as GH
 import graphics_textfx as TFX
 import icons as I
 from history import live as HL
+from save_timer import SaveTimer
 import theme as T
 import ui as PUI
 from graphics_style import (  # noqa: F401
@@ -146,9 +147,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self._closing = False
         self.d = G.design_from_preset("Instagram vertical 4:5")
         self.canvas = Canvas(self)
-        self.save_timer = QTimer(self)
-        self.save_timer.setSingleShot(True)
-        self.save_timer.timeout.connect(self.save_now)
+        self.save_timer = SaveTimer(self, 1500, self.save_now)
 
         # entorno tipo Canva: inicio («¿Qué diseñamos hoy?») y editor con barra superior, barra lateral de iconos
         # que abre un panel (Diseño, Elementos, Texto, Marca, Subidos, Herramientas, Proyectos), lienzo con la tira

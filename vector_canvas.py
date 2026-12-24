@@ -1521,6 +1521,10 @@ class VectorCanvas(QWidget):
         """Hay un trazo de tableta a medias: el ratón (o la palma, que Qt convierte en ratón) no lo toca."""
         return self.drag is not None and bool(self.drag.get("tablet"))
 
+    def hideEvent(self, e) -> None:
+        self.settle()                     # cambiar de módulo o de vista con el lápiz apoyado: el trazo se queda
+        super().hideEvent(e)
+
     def focusOutEvent(self, e) -> None:
         super().focusOutEvent(e)
         if self._space:                  # la tecla se soltó en otra ventana: que no se quede en «mano»

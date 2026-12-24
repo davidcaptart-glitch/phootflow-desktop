@@ -38,6 +38,7 @@ import flow_text as FT
 import graphics_engine as G
 import icons as I
 import production as PR
+from save_timer import SaveTimer
 import theme as T
 import ui as UI
 
@@ -777,7 +778,7 @@ class FlowView(QWidget):
         self._thumbs: dict = {}
         self._loading = False
         self.open_in = None     # app.py: open_in(entorno, ruta) abre un recurso en su módulo
-        self.autosave_timer = QTimer(self, singleShot=True, interval=AUTOSAVE_MS, timeout=self._autosave)
+        self.autosave_timer = SaveTimer(self, AUTOSAVE_MS, self._autosave)
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)

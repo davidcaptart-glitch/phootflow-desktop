@@ -39,7 +39,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPainte
 import fashion_pattern as P
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".svg")
-DROP_EXT = IMAGE_EXT + (".json",)    # lo que se suelta en el patrón: imágenes y diseños de Graphics
+DROP_EXT = IMAGE_EXT + (".json", ".pfvector")    # lo que se suelta en el patrón: imágenes, diseños de Graphics y dibujos de Vector
 PPM_VIEW = 2.0          # px por mm de las texturas del visor (≈51 ppp)
 PPM_DRAG = 1.0          # mientras se arrastra
 MIN_DPI = 150           # por debajo, aviso de calidad de impresión
@@ -108,6 +108,9 @@ def original_changed(layer: dict) -> bool:
         return False
     if abs(os.path.getmtime(o) - float(layer.get("orig_mtime", 0))) < 1e-6:
         return False
+    if layer.get("drawing"):
+        import graphics_vector_link as GVL
+        return GVL.vector_sig(o, int(layer["drawing"].get("board", 0))) not in ("", layer.get("sha"))
     if layer.get("design"):
         try:
             dz = layer["design"]
@@ -230,6 +233,52 @@ def import_design(cfg_dir: str, path: str, page: int | None = None, dpi: int = D
         os.replace(tmp, dst)
     return {"src": dst, "orig": os.path.abspath(path), "orig_mtime": os.path.getmtime(path), "sha": sig,
             "design": {"page": i, "dpi": int(dpi), "w_mm": round(w_mm, 2), "keep_bg": bool(keep_bg), "format": fmt}}
+
+
+# ------------------------------------------------------------------ dibujos de VECTOR como arte enlazado
+# La mesa de un .pfvector, sin su fondo, igual que un diseño de Graphics: SVG saneado (textos en contornos) o, si
+# lleva pintura, fotos, efectos, máscaras o fusión, PNG transparente. `orig` = el .pfvector, `sha` = la huella de lo que
+# se ve de la mesa y `drawing` = {board, w_mm, format}.
+
+def is_drawing_file(path: str) -> bool:
+    return path.lower().endswith(".pfvector")
+
+
+def import_drawing(cfg_dir: str, path: str, board: int = 0) -> dict:
+    """Escribe la mesa en los recursos y devuelve los campos de la capa que la enlazan. ValueError si no se puede leer."""
+    import graphics_vector_link as GVL
+    import vector_model as VM
+    import vector_pdf as VPDF
+    try:
+        doc = VM.load(path)
+        ab = GVL._board(doc, board)
+        svg = GVL._svg(doc, board, path)
+    except OSError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"no se pudo abrir el dibujo ({e})") from e
+    shown = [n for lay in VM.layers(doc) if lay.get("visible", True) for n, _, _ in VM.walk(lay)
+             if n.get("type") != "group" and n.get("visible", True)]
+    if not shown:
+        raise ValueError("el dibujo está vacío")
+    sig = hashlib.sha256(svg.encode("utf-8")).hexdigest()
+    base = os.path.join(resources_dir(cfg_dir), f"drawing_{sig[:16]}")
+    plain = not VPDF.has_raster(doc) and not any(n.get("clip") for lay in VM.layers(doc) for n, _, _ in VM.walk(lay))
+    dst = base + (".svg" if plain else ".png")
+    if not os.path.exists(dst):
+        tmp = base + (".tmp.svg" if plain else ".tmp.png")
+        if plain:
+            from ai_core.vectorize.sanitize import sanitize
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(sanitize(svg.encode("utf-8"), optimize=False).svg)
+        else:
+            import vector_render as VR
+            scale = min(DESIGN_DPI / 96, DESIGN_MAX_PX / max(float(ab["w"]), float(ab["h"]), 1.0))
+            if not VR.render_image(doc, board, scale, transparent=True).save(tmp, "PNG"):
+                raise OSError("no se pudo guardar la imagen del dibujo")
+        os.replace(tmp, dst)
+    return {"src": dst, "orig": os.path.abspath(path), "orig_mtime": os.path.getmtime(path), "sha": sig,
+            "drawing": {"board": int(board), "w_mm": round(float(ab["w"]) * 25.4 / 96, 2), "format": "svg" if plain else "png"}}
 
 
 # ------------------------------------------------------------------ imágenes de las capas
@@ -608,6 +657,8 @@ def update_from_original(cfg_dir: str, layer: dict) -> None:
     if dz:
         layer.update(import_design(cfg_dir, layer["orig"], int(dz.get("page", 0)), int(dz.get("dpi", DESIGN_DPI)),
                                    bool(dz.get("keep_bg"))))
+    elif layer.get("drawing"):
+        layer.update(import_drawing(cfg_dir, layer["orig"], int(layer["drawing"].get("board", 0))))
     else:
         layer.update(import_asset(cfg_dir, layer["orig"]))
     layer["crop"] = None

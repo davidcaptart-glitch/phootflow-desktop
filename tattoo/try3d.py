@@ -1303,8 +1303,8 @@ class Try3DPage(QStackedWidget):
             self.vector.save_now()
             self.vector.open_path(path, True)
             fresh = True
-            QTimer.singleShot(0, self.vector, lambda v=self.vector: getattr(v, "canvas", None) and v.canvas.fit_artboard())
         if fresh and ok:                                                                     # también si VECTOR ya tenía abierto este dibujo
+            QTimer.singleShot(0, self.vector, lambda v=self.vector: getattr(v, "canvas", None) and v.canvas.fit_artboard())    # el hueco es otro: sin esto podía quedar fuera de la vista
             self._inks(self.placed().get("design", ""))
         show = ok and self.vector is not None
         if self.vector is not None:

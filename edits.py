@@ -422,6 +422,11 @@ class EditCanvas(QWidget):
             return
         super().keyPressEvent(e)
 
+    def hideEvent(self, e):
+        if self.handler:
+            self.handler("hidden", 0, 0, e)      # cambiar de módulo con el lápiz apoyado: el trazo se queda
+        super().hideEvent(e)
+
     def focusOutEvent(self, e):
         super().focusOutEvent(e)
         if self.space:                    # la tecla se soltó en otra ventana: que no se quede en «mano»
@@ -2070,9 +2075,11 @@ class EditsView(QWidget):
             return True
         if self.base is None or self.doc is None:
             return False
-        if kind in ("press", "hover") and self.stroke_u:                # el anterior no llegó a soltarse
+        if kind in ("press", "hover", "hidden") and self.stroke_u:      # el anterior no llegó a soltarse
             self._end_stroke()
             self._tip_up()
+        if kind == "hidden":
+            return False
         if kind == "press" and getattr(self, "_remove_pick", False):   # «Quitar con un clic»: el clic propone
             self._remove_pick = False
             self.propose_remove(*self._to_u(x, y))

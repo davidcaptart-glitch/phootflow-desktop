@@ -621,8 +621,8 @@ def _thumb(f: dict, size: int) -> QPixmap:
 
 
 def place_file(v, path: str) -> bool:
-    """Un archivo de la sesión en la pieza elegida (o la de siempre): diseño de Graphics enlazado, imagen o SVG; un
-    documento de Vector se pasa antes a SVG (su primera mesa) en los recursos de Fashion."""
+    """Un archivo de la sesión en la pieza elegida (o la de siempre): diseño de Graphics o
+    dibujo de Vector enlazados, imagen o SVG."""
     g = v.cur()
     if not g or v.defn(g) is None:
         from PySide6.QtWidgets import QMessageBox
@@ -630,29 +630,8 @@ def place_file(v, path: str) -> bool:
         return False
     piece = v.scope or v._default_piece()
     n = len(g.get("layers", []))
-    if path.lower().endswith(".pfvector"):
-        try:
-            path = vector_to_svg(v.cfg, path)
-        except (OSError, ValueError) as e:
-            from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(v, "Vector", f"No se pudo pasar a SVG: {e}")
-            return False
     v._add_files([path], piece, None)
     return len(g.get("layers", [])) > n
-
-
-def vector_to_svg(cfg: str, path: str) -> str:
-    import fashion_doc as FD
-    import vector_model as VM
-    import vector_svg as VS
-    doc = VM.load(path)
-    out_dir = os.path.join(FD.root(cfg), "recursos", "vector")
-    os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + ".svg")
-    svg = VS.to_svg(doc, 0)
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(svg if isinstance(svg, str) else svg.decode("utf-8"))
-    return out
 
 
 # ------------------------------------------------------------------ centro: 3D + patrón a escala

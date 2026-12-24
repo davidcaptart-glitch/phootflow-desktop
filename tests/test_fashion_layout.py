@@ -113,15 +113,41 @@ class TestFashionLayout(unittest.TestCase):
         none = self.FAL.session_files(self.v, cat=None, folder=os.path.join(d, "no"))
         self.assertFalse([f for f in none if f["mod"] == "studio"])
 
-    def test_vector_to_svg(self):
+    def test_a_vector_drawing_is_linked(self):
+        """Dice «enlazado» y lo está: dos dibujos con el mismo nombre no se pisan y avisa si cambia."""
+        import fashion_design as DZ
         import vector_model as VM
-        doc = VM.new_document(200, 100, "Logo")
-        p = os.path.join(tempfile.mkdtemp(), "Logo.pfvector")
+        v, paths = self.v, []
+        for color in ("#C8102E", "#1040C0"):
+            doc = VM.new_document(200, 100, "Logo")
+            n = VM.rect(20, 20, 160, 60)
+            n["style"]["fill"] = color
+            VM.layers(doc)[0]["children"].append(n)
+            p = os.path.join(tempfile.mkdtemp(), "Logo.pfvector")
+            VM.save(doc, p)
+            paths.append((p, doc, n))
+        import fashion_doc as FD
+        v.set_doc(FD.new_project("Enlace"), new=True)                          # (new_project pregunta el nombre)
+        v.add_from_catalog("tee-classic")
+        before = len(v.cur()["layers"])
+        v._files_dropped([paths[0][0]], "front", 10.0, 300.0)                  # soltado en el patrón
+        self.assertTrue(self.FAL.place_file(v, paths[1][0]))                   # y desde la tira de la sesión
+        a, b = v.cur()["layers"][before:]
+        mid = lambda im: im.pixelColor(im.width() // 2, im.height() // 2)  # noqa: E731
+        px = lambda L: mid(DZ.layer_image(L, 200)).name()  # noqa: E731
+        self.assertEqual((px(a), px(b), a["drawing"]["format"]), ("#c8102e", "#1040c0", "svg"))
+        self.assertEqual(DZ.layer_image(a, 200).pixelColor(3, 3).alpha(), 0)   # sin el fondo de la mesa
+        self.assertFalse(DZ.original_changed(a))
+        p, doc, n = paths[0]
+        n["style"]["fill"] = "#00AA00"
+        n["fx"] = [{"type": "blur", "on": True, "blur": 2.0, "opacity": 1.0}]  # ya no cabe en un SVG limpio
         VM.save(doc, p)
-        out = self.FAL.vector_to_svg(self.cfg, p)
-        self.assertTrue(out.endswith("Logo.svg"))
-        with open(out, encoding="utf-8") as f:
-            self.assertIn("<svg", f.read())
+        os.utime(p, (a["orig_mtime"] + 5, a["orig_mtime"] + 5))
+        self.assertTrue(DZ.original_changed(a))
+        w = a["w"]
+        DZ.update_from_original(v.cfg, a)
+        self.assertEqual((px(a), a["w"], a["drawing"]["format"], DZ.original_changed(a)), ("#00aa00", w, "png", False))
+        v.set_doc(FD.new_project("Sin nada"), new=True)
 
     def test_header_without_layer(self):
         v = self.v

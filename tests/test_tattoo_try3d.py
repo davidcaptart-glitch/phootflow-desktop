@@ -211,6 +211,21 @@ class Window(Stage):
         self.assertFalse(self.t.b_find.isHidden())
 
     # ------------------------------------------------------------------ el dibujo al lado
+    def test_the_drawing_is_in_sight_at_the_side(self):
+        """VECTOR ya lo tenía abierto, con otra vista: al lado del 3D salía fuera del hueco y se dibujaba en la nada."""
+        from types import SimpleNamespace
+        self.t.set_mode("both")
+        self.ready()
+        vec, fits = self.t.vector, []
+        self.t.set_mode("3d")
+        vec.canvas = SimpleNamespace(fit_artboard=lambda: fits.append(1), current_style={})
+        self.addCleanup(lambda: delattr(vec, "canvas"))
+        self.t.set_mode("both")                                                               # el mismo dibujo, sin abrirlo otra vez
+        APP.processEvents()
+        self.assertIs(self.t.vector, vec)
+        self.assertTrue(VL.same(vec.path, self.path))
+        self.assertEqual(fits, [1])
+
     def test_live_stroke_keeps_the_place(self):
         self.t.set_mode("both")
         self.ready()

@@ -127,6 +127,12 @@ class InVector(unittest.TestCase):
         self.assertIsNone(self.c.drag)
         self.assertAlmostEqual(self.nodes("rect")[0]["w"], 100, delta=2)
 
+    def test_leaving_the_module_with_the_pen_down(self):
+        line(self.c, self.at(100, 100), self.at(300, 100), up=False)
+        self.v.hide()
+        self.assertIsNone(self.c.drag)
+        self.assertEqual(len(self.nodes()), 1)
+
     def test_space_released_in_another_window(self):
         self.c.setFocus()
         QTest.keyPress(self.c, Qt.Key_Space)
@@ -229,6 +235,11 @@ class InEdits(unittest.TestCase):
         line(self.c, self.at(.2, .4), self.at(.6, .4), up=False)
         line(self.c, self.at(.2, .6), self.at(.6, .6))
         self.assertEqual(len(self.strokes()), 3)
+
+    def test_leaving_the_module_with_the_pen_down(self):
+        line(self.c, self.at(.2, .2), self.at(.6, .2), up=False)
+        self.v.hide()
+        self.assertEqual((len(self.strokes()), self.v.stroke_u), (1, []))
 
     def test_the_other_end_erases_and_the_brush_comes_back(self):
         line(self.c, self.at(.2, .3), self.at(.6, .3))
