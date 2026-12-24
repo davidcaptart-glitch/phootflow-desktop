@@ -331,9 +331,9 @@ class ReviewDialog(QDialog):
         erow.addWidget(self.b_enh_all)
         orow = QHBoxLayout()
         self.c_detail = QCheckBox("Enfocar y limpiar")
-        self.c_detail.setToolTip("Real-ESRGAN: quita ruido y artefactos y redibuja los bordes (≈1 min por foto al exportar)")
+        self.c_detail.setToolTip("Con IA: quita el ruido y las manchas de compresión y redibuja los bordes (≈1 min por foto al exportar)")
         self.c_faces = QCheckBox("Caras")
-        self.c_faces.setToolTip("GFPGAN: restaura las caras blandas (≈1 s por cara). Inventa pestañas, iris y dientes")
+        self.c_faces.setToolTip("Con IA: arregla las caras blandas (≈1 s por cara). Inventa pestañas, iris y dientes")
         self.c_light = QCheckBox("Aclarar")
         self.c_light.setToolTip("Sube la luz de lo que sigue oscuro (sin IA)")
         for c in (self.c_detail, self.c_faces, self.c_light):

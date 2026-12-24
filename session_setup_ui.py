@@ -23,6 +23,7 @@ import session_setup as SS
 import styles as S
 import theme as T
 import ui as UI
+from textos import claro
 
 APP = "PhootFlow"
 LAST = "Los últimos usados"
@@ -561,7 +562,7 @@ class SessionSetupDialog(QDialog):
         try:
             SP.save_preset(self.cfg_dir, name, self.values())
         except (OSError, ValueError) as e:
-            return QMessageBox.warning(self, APP, f"No se pudo guardar: {e}")
+            return QMessageBox.warning(self, APP, f"No se pudo guardar: {claro(e)}")
         self.preset_name = name
         self.fill_presets()
         if hasattr(self.main, "reload_presets"):

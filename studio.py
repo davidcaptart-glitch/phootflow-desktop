@@ -2733,8 +2733,8 @@ class StudioView(QWidget):
         sec.lay.addWidget(self.ai_cb)
         row = QHBoxLayout()
         self.ai_checks = {}
-        for key, text, tip in (("ai_detail", "Enfocar y limpiar", "Real-ESRGAN: quita ruido y artefactos y redibuja los bordes"),
-                               ("ai_faces", "Caras", "GFPGAN: restaura las caras blandas; inventa pestañas, iris y dientes"),
+        for key, text, tip in (("ai_detail", "Enfocar y limpiar", "Con IA: quita el ruido y las manchas de compresión y redibuja los bordes"),
+                               ("ai_faces", "Caras", "Con IA: arregla las caras blandas; inventa pestañas, iris y dientes"),
                                ("ai_light", "Aclarar", "Sube la luz de lo que sigue oscuro (sin IA)")):
             c = QCheckBox(text)
             c.setToolTip(tip)

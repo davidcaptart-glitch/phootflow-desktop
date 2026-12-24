@@ -19,7 +19,7 @@ import threading
 import cv2
 import numpy as np
 
-NONE = "Sin perfil (LibRaw)"
+NONE = "Sin perfil"
 DEFAULT = "Adobe Standard"
 AUTO = "Automático (el de la cámara)"  # el estilo elegido en la cámara al disparar (MakerNotes) -> su DCP
 

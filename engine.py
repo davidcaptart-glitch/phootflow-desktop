@@ -29,6 +29,7 @@ import dcp
 import luts
 import smartcrop as SC
 import styles
+from textos import claro, coma
 
 try:
     import rawpy
@@ -490,7 +491,7 @@ def load_linear(path: str, half: bool, rebuild_highlights: bool = False, clip: b
                     hint = ("El Adobe DNG Converter tampoco ha podido convertirlo: ¿está dañado o es de una cámara "
                             "que tu versión del conversor aún no conoce?" if dng_converter() else
                             "Instala el Adobe DNG Converter (gratis) y PhootFlow lo convertirá solo.")
-                    raise RuntimeError(f"Este RAW no se puede leer ({type(e).__name__}: {e}). {hint}") from e
+                    raise RuntimeError(f"Este RAW no se puede leer ({claro(e)}). {hint}") from e
                 PREVIEW_ONLY.add(path)
                 return x
         x = _raw_preview(path, half)
@@ -883,7 +884,7 @@ def setup_faces(model_dir: str, progress=None) -> bool:
             raise RuntimeError("OpenCV no puede cargar el modelo de reconocimiento de caras")
         FACES["path"], FACES["ready"] = path, True
     except Exception as e:
-        FACES["ready"], FACES["error"] = False, f"{type(e).__name__}: {e}"
+        FACES["ready"], FACES["error"] = False, claro(e)
     return FACES["ready"]
 
 
@@ -990,7 +991,7 @@ def setup_eyes(model_dir: str) -> bool:
         eyes._mediapipe()
         EYES["ready"] = True
     except Exception as e:  # sin red, sin mediapipe… la app sigue funcionando
-        EYES["ready"], EYES["error"] = False, f"{type(e).__name__}: {e}"
+        EYES["ready"], EYES["error"] = False, claro(e)
     return EYES["ready"]
 
 
@@ -1006,7 +1007,7 @@ def setup_scene_ai(model_dir: str, progress=None) -> bool:
         AI["obj"].scores(np.zeros((224, 224, 3), np.float32))  # carga la sesión de onnxruntime
         AI["ready"] = True
     except Exception as e:
-        AI["ready"], AI["error"] = False, f"{type(e).__name__}: {e}"
+        AI["ready"], AI["error"] = False, claro(e)
     return AI["ready"]
 
 
@@ -1021,7 +1022,7 @@ def setup_detector(model_dir: str, progress=None) -> bool:
         DET["obj"].detect(np.zeros((64, 64, 3), np.float32))
         DET["ready"] = True
     except Exception as e:  # sin red: recorte con caras y saliencia
-        DET["ready"], DET["error"] = False, f"{type(e).__name__}: {e}"
+        DET["ready"], DET["error"] = False, claro(e)
     return DET["ready"]
 
 
@@ -1362,7 +1363,7 @@ def analyze(ph: Photo, st: Settings, people: bool = True) -> Photo:
         t.save(b, "JPEG", quality=82)
         ph.thumb = b.getvalue()
     except Exception as e:  # una foto ilegible no para la sesión
-        ph.error = f"{type(e).__name__}: {e}"
+        ph.error = claro(e)
         ph.keep, ph.reason = False, "No se pudo leer"
     return ph
 
@@ -1504,7 +1505,7 @@ def cull(photos: list[Photo], st: Settings) -> None:
             if p.clipped > 0.30:
                 p.keep, p.reason = False, f"Sobreexpuesta ({p.clipped:.0%} quemado)"
             elif p.ev_raw > EV_HOPELESS:
-                p.keep, p.reason = False, f"Subexpuesta sin arreglo ({p.ev_raw:+.1f} EV)"
+                p.keep, p.reason = False, f"Subexpuesta sin arreglo ({coma(p.ev_raw):+.1f} EV)"
     if st.cull_focus:
         med = float(np.median([p.sharp for p in ok])) if len(ok) >= 5 else 0.0
         thr = max(SHARP_ABS_MIN, SENS[st.sensitivity] * med)
@@ -2738,7 +2739,7 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
             if isinstance(e, FolderGone) or any(not os.path.isdir(d) for d in guards):
                 gone.append(getattr(e, "path", "") or next((d for d in guards if not os.path.isdir(d)), ""))
                 return 0               # no es un fallo de la foto: se hará cuando vuelva la carpeta
-            ph.error = f"{type(e).__name__}: {e}"
+            ph.error = claro(e)
             if on_event:
                 on_event("error", ph)
             return 0

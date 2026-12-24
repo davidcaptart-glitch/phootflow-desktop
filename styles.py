@@ -23,6 +23,7 @@ import re
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
+from textos import coma
 
 AUTO = "Automático (detectar)"
 BASE = {"ev_bias": 0.0, "contrast": 0.28, "black": 0.035, "saturation": 1.08, "warmth": 0.0, "tint": 0.0,
@@ -363,10 +364,10 @@ def describe(style: dict) -> str:
         bits.append("cálido" if style["warmth"] > 0 else "frío")
     c = style.get("chroma", 1.0) * style.get("saturation", 1.0)
     if abs(c - 1) > 0.05:
-        bits.append(f"saturación ×{c:.2f}")
+        bits.append(f"saturación ×{coma(c):.2f}")
     if style.get("bw"):
         bits.append("blanco y negro")
     if style.get("ev_bias"):
-        bits.append(f"{style['ev_bias']:+.2f} EV")
+        bits.append(f"{coma(style['ev_bias']):+.2f} EV")
     return ", ".join(bits) or "neutro"
 
