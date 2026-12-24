@@ -1,5 +1,4 @@
 """El examen fijo de la IA (D-362): congelado, válido y separado de los ejemplos."""
-import os
 import unittest
 
 import tests._qt_env  # noqa: F401

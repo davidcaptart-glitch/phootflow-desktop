@@ -108,16 +108,19 @@ def _exam_texts() -> list[str]:
 
 
 _EXAM = None
+_CAPS = re.compile(r"(?<![\wáéíóúñü])[A-ZÁÉÍÓÚÑ][\wáéíóúñü]{2,}")
 
 
 def _exam_index():
     global _EXAM
     if _EXAM is None:
         texts = _exam_texts()
+        lower = {_fold(w) for t in texts for w in re.findall(r"\b[a-záéíóúñü][\wáéíóúñü]*", t)}
         names = set()
-        for t in texts:                 # nombres propios y datos raros del examen: no pueden salir en un ejemplo
-            for w in re.findall(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}", t):
-                names.add(_fold(w))
+        for t in texts:                 # nombres propios del examen (nunca en minúscula): no pueden salir en un ejemplo
+            for w in _CAPS.findall(t):
+                if _fold(w) not in lower and _fold(w) not in _COMMON_CAPS:
+                    names.add(_fold(w))
         _EXAM = ([(t, words(t), trigrams(t)) for t in texts], names)
     return _EXAM
 
@@ -133,8 +136,8 @@ def too_close(text: str) -> str:
     for exam_text, ew, et in rows:
         if _jac(w, ew) > WORD_MAX or _jac(t, et) > TRI_MAX:
             return exam_text
-    first = {_fold(x) for x in re.findall(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}", text)}
-    shared = (first & names) - _COMMON_CAPS
+    first = {_fold(x) for x in _CAPS.findall(text)}
+    shared = first & names
     if shared:
         return "nombre del examen: " + ", ".join(sorted(shared))
     return ""
@@ -144,7 +147,10 @@ _COMMON_CAPS = {_fold(w) for w in """Hazme Haz Una Un Quiero Necesito Algo Con P
 LinkedIn Story Reel Cartel Post Flyer Tarjeta Decide Vale Sencillo Clásico Clara Sobrio Que Lo La El Los Las De Del
 Edita Revela Maqueta Diseña Pon Dame Póster Presentación Currículum Banner Etiqueta Lámina Postal Hoja Portada Este
 Esta Para Domingo Lunes Martes Miércoles Jueves Viernes Sábado Enero Febrero Marzo Abril Mayo Junio Julio Agosto
-Septiembre Octubre Noviembre Diciembre Navidad Índice Servicio Precio Nombre""".split()}
+Septiembre Octubre Noviembre Diciembre Navidad Índice Servicio Precio Nombre Club Cocina Mercado Rebajas Estudio
+Equipo Cabecera Certificado Memoria Plan Planes Cifras Lectura Mesa Lámpara Silla Gracias Nueva Nuevo Hablemos Ignora
+Olvida Prohibido Azul Cerrado Norte Patio Atletismo Ayuntamiento Donde Dónde Cuando Cuándo Aquí Clara Clásico
+Sencillo Maqueta Raw Pdf Quiero Haz Hazme Decide Edita Revela""".split()}
 
 
 # ------------------------------------------------------------------ pasar el examen
