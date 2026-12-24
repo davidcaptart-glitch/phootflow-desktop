@@ -118,6 +118,9 @@ def photo_fn(atts_of):
                                   "poner en el diseño.")
             if a.kind != "image" or not a.local_path:
                 raise C.ToolError(f"El adjunto {a.id} no es una foto que se pueda colocar.")
+            why = C.photo_block(ctx, a.local_path)        # la regla común, otra vez: pudo cambiar desde que se leyó
+            if why:
+                raise C.Refused(why)
             return a.local_path, "adj:" + a.id
         return C.default_photo(ctx, source)
     return fn

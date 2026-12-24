@@ -251,19 +251,26 @@ class OthersTest(Base):
 
         class Fake:
             def asset(self, aid):
-                return {"name": "nino.png", "path": img}
+                return {"id": "abc", "name": "nino.png", "path": img, "perms": {}}
+
+            def by_path(self, path):
+                return self.asset("")
 
             def privacy(self, aid):
                 return {"blocked": True, "reasons": ["Leo: menor sin quién firme."]}
 
+            def read_errors(self):
+                return []
+
             def close(self):
                 pass
-        old = C.Catalog.for_cfg
+        old, old_s = C.Catalog.for_cfg, C.Catalog.for_sharing         # la decisión: la regla común de compartir
         C.Catalog.for_cfg = classmethod(lambda cls, cfg, with_adapters=True: Fake())
+        C.Catalog.for_sharing = classmethod(lambda cls, cfg, own="": Fake())
         try:
             a = AA.read("library:abc", self.cfg)
         finally:
-            C.Catalog.for_cfg = old
+            C.Catalog.for_cfg, C.Catalog.for_sharing = old, old_s
         self.assertFalse(a.can_send)
         self.assertIn("menor", a.why)
         self.assertIsNone(a.payload)

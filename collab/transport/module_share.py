@@ -59,6 +59,50 @@ def _catalog(cfg: str, own: str = ""):
     return C.Catalog.for_sharing(cfg, own)
 
 
+def library_block(cat, a: dict) -> str:
+    """Por qué no puede salir un archivo que LIBRARY conoce ('' = puede): marcado «no compartir» o `Catalog.privacy`
+    (con lo que saben los espacios si `cat` es el de `Catalog.for_sharing`). La regla de `plan`, archivo a archivo."""
+    if a["perms"].get("share") is False:
+        return "Marcado en LIBRARY para no compartirse."
+    pv = cat.privacy(a["id"])
+    if pv["blocked"]:
+        return " ".join(pv["reasons"]) or "LIBRARY no deja publicarlo."
+    return ""
+
+
+class LeaveCheck:
+    """La regla de `plan` para salir del equipo hacia algo que no es un enlace (un proveedor de IA), archivo a
+    archivo, con LIBRARY y los espacios leídos una vez (`with LeaveCheck(cfg) as lc: lc.why(ruta)`). No mira «Solo
+    referencia»: eso lo decide quien llama (una referencia puede ir como estilo). Un espacio que no se ha podido leer
+    = no sale nada (`UNREAD`)."""
+
+    def __init__(self, cfg: str, own: str = ""):
+        self.cat = _catalog(cfg, own)
+        self.errors = self.cat.read_errors()
+
+    def why(self, path: str = "", aid: str = "") -> str:
+        """'' = puede salir; si no, el motivo."""
+        if self.errors:
+            return UNREAD
+        a = (self.cat.asset(aid) if aid else None) or (self.cat.by_path(path) if path else None)
+        return library_block(self.cat, a) if a else ""
+
+    def close(self) -> None:
+        self.cat.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def leave_block(cfg: str, path: str = "", aid: str = "", own: str = "") -> str:
+    """`LeaveCheck(cfg).why(path, aid)` para un solo archivo."""
+    with LeaveCheck(cfg, own) as lc:
+        return lc.why(path, aid)
+
+
 def plan(cfg: str, items, own: str = "") -> dict:
     """{ok: [Item], out: [(nombre, motivo)], blocked: [Item], blocked_why: [motivo], errors: [texto], notes: [...]}: lo
     que sale y lo que no, sin tocar nada. `blocked` = lo que existe pero no puede salir (un «no», también el de un
@@ -93,12 +137,9 @@ def plan(cfg: str, items, own: str = "") -> dict:
                 unknown += 1
                 ok.append(it)
                 continue
-            if a["perms"].get("share") is False:
-                block(it, "Marcado en LIBRARY para no compartirse.")
-                continue
-            pv = cat.privacy(a["id"])
-            if pv["blocked"]:
-                block(it, " ".join(pv["reasons"]) or "LIBRARY no deja publicarlo.")
+            why = library_block(cat, a)
+            if why:
+                block(it, why)
                 continue
             ok.append(it)
     finally:

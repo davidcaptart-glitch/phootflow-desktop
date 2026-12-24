@@ -527,7 +527,9 @@ def _photos(ctx: Ctx, photos) -> list[dict]:
         raise ToolError("Da al menos una foto (ids de LIBRARY o «subidos:<archivo>», separados por comas).")
     if len(items) > 2000:
         raise ToolError("Como mucho 2000 fotos de una vez.")
-    return [photo_record(ctx, s) for s in items]             # todas antes de tocar nada
+    import ai_attachments as AT
+    with AT.leave_scope(ctx.cfg_dir):                        # LIBRARY y los espacios, leídos una vez
+        return [photo_record(ctx, s) for s in items]         # todas antes de tocar nada
 
 
 def _box_or_area(doc: dict, i: int, x, y, w, h) -> tuple[float, float, float, float]:
@@ -868,10 +870,12 @@ def merge(doc, ctx: Ctx, data: str, pages: str = "", cols: int = 1, rows: int = 
         raise ToolError(f"La plantilla usa campos que la hoja no tiene: {GC._list(missing)}. La hoja tiene: "
                         f"{GC._list(head)}.")
     _t, images = FMG.fields_in(doc, idx)
-    for r in recs:                                           # fotos por su id, nunca rutas
-        for k in list(r):
-            if FMG._key(k) in images and r[k].strip():
-                r[k] = photo_record(ctx, r[k].strip())["path"]
+    import ai_attachments as AT
+    with AT.leave_scope(ctx.cfg_dir):                        # la regla común, leída una vez para todas las filas
+        for r in recs:                                       # fotos por su id, nunca rutas
+            for k in list(r):
+                if FMG._key(k) in images and r[k].strip():
+                    r[k] = photo_record(ctx, r[k].strip())["path"]
     try:
         out, warns = FMG.merge(doc, recs, "", idx, cols=int(cols), grid_rows=int(rows), name=name.strip()[:120])
     except ValueError as ex:

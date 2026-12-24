@@ -29,11 +29,13 @@ Nada de esto envía nada: el envío lo decide quien llama (la ventana del encarg
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import io
 import json
 import os
 import re
+import threading
 import zipfile
 from dataclasses import asdict, dataclass, field
 
@@ -108,9 +110,10 @@ class Attachment:
 def read_many(items, cfg_dir: str | None = None, use=None) -> list[Attachment]:
     """Varios adjuntos; uno que falla da un adjunto con `ok=False` y su motivo, los demás siguen."""
     out = []
-    for n, it in enumerate(items, 1):
-        u = use[n - 1] if isinstance(use, (list, tuple)) else use
-        out.append(read(it, cfg_dir, use=u, n=n))
+    with leave_scope(cfg_dir):                       # LIBRARY y los espacios, leídos una vez para todos
+        for n, it in enumerate(items, 1):
+            u = use[n - 1] if isinstance(use, (list, tuple)) else use
+            out.append(read(it, cfg_dir, use=u, n=n))
     return out
 
 
@@ -134,7 +137,7 @@ def read(item, cfg_dir: str | None = None, use: str | None = None, n: int = 1) -
             _keep_local(att, _from_url(att, item.strip()), cfg_dir)
         elif isinstance(item, str):
             att.source = "file"
-            _from_path(att, item)
+            _from_path(att, item, cfg_dir=cfg_dir)
         else:
             raise ValueError("No sé qué es este adjunto.")
     except Exception as e:  # noqa: BLE001 - uno roto no tumba nada
@@ -194,9 +197,66 @@ def _plain(e: Exception) -> str:
 
 
 # ================================================================== orígenes
-def _from_path(att: Attachment, path: str, sensitive_why: str = "") -> None:
+LEAVE_UNKNOWN = "No he podido comprobar en LIBRARY ni en los espacios si este archivo puede salir, así que no sale."
+
+
+_LEAVE = threading.local()
+
+
+@contextlib.contextmanager
+def leave_scope(cfg_dir: str | None):
+    """Mientras dura, `leave_why` lee LIBRARY y los espacios una sola vez (colocar 2000 fotos, leer varios adjuntos).
+    Solo en este hilo: la conexión del catálogo no se comparte."""
+    if not cfg_dir or getattr(_LEAVE, "check", None) is not None:
+        yield
+        return
+    try:
+        from collab.transport import module_share as MS
+        lc = MS.LeaveCheck(cfg_dir)
+    except Exception:  # noqa: BLE001 - sin poder leerlo, cada consulta lo dirá
+        yield
+        return
+    _LEAVE.check, _LEAVE.cfg = lc, os.path.normcase(os.path.abspath(cfg_dir))
+    try:
+        yield
+    finally:
+        _LEAVE.check = None
+        lc.close()
+
+
+def leave_why(cfg_dir: str | None, path: str = "", aid: str = "") -> str:
+    """Por qué este archivo no puede salir hacia un proveedor ('' = puede): la regla común de compartir
+    (`collab.transport.module_share.LeaveCheck`: un «no» de LIBRARY o de cualquier espacio —SPORTS, CELEBRATION,
+    NIGHTLIFE, PORTRAIT…—, «no compartir»; un espacio que no se puede leer, no). La usan los adjuntos y las fotos que
+    la IA pone en un diseño (`graphics_ai_core.photo_block`). Sin carpeta de datos no hay nada que mirar."""
+    if not cfg_dir:
+        return ""
+    try:
+        lc = getattr(_LEAVE, "check", None)
+        if lc is not None and _LEAVE.cfg == os.path.normcase(os.path.abspath(cfg_dir)):
+            return lc.why(path, aid)
+        from collab.transport import module_share as MS
+        return MS.leave_block(cfg_dir, path, aid)
+    except Exception:  # noqa: BLE001 - sin poder comprobarlo, no sale
+        return LEAVE_UNKNOWN
+
+
+def _from_path(att: Attachment, path: str, sensitive_why: str = "", cfg_dir: str | None = None) -> None:
     if not os.path.isfile(path):
         raise FileNotFoundError("El archivo no está (se ha movido o borrado).")
+    if not sensitive_why:
+        sensitive_why = leave_why(cfg_dir, path)
+        if sensitive_why:
+            sensitive_why = "No sale del equipo: " + sensitive_why
+    try:
+        _read_path(att, path, sensitive_why)
+    finally:
+        if sensitive_why:                               # nada de este archivo sale: ni foto, ni texto, ni caras
+            _block(att, sensitive_why)
+            att.faces = []
+
+
+def _read_path(att: Attachment, path: str, sensitive_why: str) -> None:
     att.title = att.title or os.path.basename(path)
     att.local_path = os.path.abspath(path)
     size = os.path.getsize(path)
@@ -248,13 +308,12 @@ def _from_library(att: Attachment, aid: str, cfg_dir: str | None) -> None:
         a = cat.asset(aid)
         if not a:
             raise ValueError("Ese archivo ya no está en Library.")
-        priv = cat.privacy(aid)
     finally:
         cat.close()
     att.title = a.get("name") or "Archivo de Library"
     path = a.get("path") or ""
-    blocked = " ".join(priv.get("reasons") or []) if priv.get("blocked") else ""
-    _from_path(att, path, sensitive_why=blocked)
+    blocked = leave_why(cfg_dir, path, aid)            # la regla común: LIBRARY y lo que saben los espacios
+    _from_path(att, path, sensitive_why=blocked and "En Library no se puede compartir: " + blocked)
     if blocked:
         _block(att, "En Library no se puede compartir: " + blocked)
 
@@ -269,7 +328,7 @@ def _from_reference(att: Attachment, spec: str, cfg_dir: str | None) -> None:
         att.use_why = "Está marcada «Solo referencia» en Referencias: sirve de estilo o información, nunca va dentro."
     kind = it.get("kind")
     if kind == "image":
-        _from_path(att, board.path_of(it))
+        _from_path(att, board.path_of(it), cfg_dir=cfg_dir)
         att.title = it.get("title") or "Referencia"
     elif kind == "note":
         att.kind = "text"

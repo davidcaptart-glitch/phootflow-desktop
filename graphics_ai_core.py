@@ -173,30 +173,16 @@ REF_ONLY = ("Esa imagen es una referencia «Solo referencia»: sirve para inspir
 
 def photo_block(ctx: Ctx, path: str, aid: str = "") -> str:
     """Por qué esta foto no se puede poner en un diseño de la IA ('' = se puede), venga de donde venga (Subidos,
-    LIBRARY, la biblioteca de Flow): «Solo referencia», o lo que LIBRARY no deja compartir (`Catalog.privacy`: sale
-    alguien sensible sin permiso —un menor sin quién firme, una persona sin consentimiento— o es un documento
-    sensible). La misma regla que los adjuntos (`ai_attachments`). Si LIBRARY existe y no se puede leer, no."""
+    LIBRARY, la biblioteca de Flow, un adjunto): «Solo referencia», o la regla común de compartir
+    (`ai_attachments.leave_why` → `module_share.leave_block`: un «no» de LIBRARY o de cualquier espacio —un menor sin
+    quién firme, una persona sin consentimiento, una retirada a petición—, un documento sensible). Si un espacio no se
+    puede leer, no."""
     if is_reference(ctx, path):
         return REF_ONLY
-    if not ctx.cfg_dir:
-        return ""
-    from library import catalog as LC
-    db = LC.default_path(ctx.cfg_dir)
-    if not os.path.exists(db):
-        return ""
-    try:
-        from library import schema as LS
-        cat = LC.Catalog(db, LS.Schema(ctx.cfg_dir), [])
-        try:
-            a = (cat.asset(aid) if aid else None) or (cat.by_path(path) if path else None)
-            priv = cat.privacy(a["id"]) if a else {"blocked": False}
-        finally:
-            cat.close()
-    except Exception:  # noqa: BLE001 — sin poder comprobarlo, no se usa
-        return "No he podido comprobar en LIBRARY si esa foto se puede usar, así que no la pongo."
-    if priv.get("blocked"):
-        return "Esa foto no se puede poner en el diseño: " + " ".join(priv.get("reasons") or []) + \
-            " Cámbialo en LIBRARY si tienes permiso."
+    import ai_attachments as AT
+    why = AT.leave_why(ctx.cfg_dir, path, aid)
+    if why:
+        return "Esa foto no se puede poner en el diseño: " + why + " Cámbialo donde se decidió si tienes permiso."
     return ""
 
 
