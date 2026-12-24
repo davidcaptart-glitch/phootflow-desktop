@@ -11,6 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,8 +28,23 @@ jobs:
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
           Set-Content -Path version.py -Value "__version__ = `"$v`"" -Encoding utf8
+      # Un proceso por módulo, tantos a la vez como núcleos, con tope por módulo y para toda la batería. Aquí no hay
+      # pantalla ni tarjeta gráfica (el OpenGL de Windows sin tarjeta es el 1.1 de GDI) y nadie cierra un diálogo:
+      # todo va sin pantalla («offscreen»; lo que necesita OpenGL se salta y el resumen lo dice). Cada 2 min dice qué
+      # módulos siguen y por qué prueba van; el que no acaba se corta a los 10 min y el resumen dice en qué línea se
+      # quedó. Antes, `unittest discover` en un solo proceso se quedaba colgado horas sin decir dónde.
       - name: Pruebas
-        run: python -m unittest discover -s tests
+        timeout-minutes: 100
+        env:
+          PYTHONUTF8: "1"
+        run: python tools/bateria.py -j 0 --plataforma offscreen --max 600 --total 5400 --latido 120 --pila --registros "${{ runner.temp }}/bateria"
+      - name: Registros de las pruebas (si algo ha fallado)
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registros-pruebas
+          path: ${{ runner.temp }}/bateria
+          if-no-files-found: ignore
       - name: Compilar .exe
         run: python tools/compilar.py onefile
       - name: Compilar la versión en carpeta (para el instalador)

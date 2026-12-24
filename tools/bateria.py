@@ -6,12 +6,19 @@
     python tools/bateria.py --lentos 30           # cuántos enseña en la lista de los más lentos
     python tools/bateria.py --detalle test_flow   # además, cuánto tarda cada prueba
     python tools/bateria.py --mezcla 7            # en otro orden, para cazar las que dependen de otra
+    python tools/bateria.py -j 0 --total 4800 --latido 120 --pila   # como en GitHub: tantos como núcleos, con tope y
+                                                                    # diciendo cuál tarda y dónde se ha quedado
 
 Cada módulo va con `QT_QPA_PLATFORM=windows` si alguna de sus pruebas necesita OpenGL o ventanas de verdad (`platform`) y
 con `offscreen` si no. De los de ventanas van pocos a la vez (`--ventanas`): se quitan el foco unos a otros. Pasado el
 tiempo máximo se corta el proceso con los que haya lanzado. Lo que falla se repite **una** vez, solo, al acabar lo demás:
 si entonces pasa, es «inestable» (se dice siempre: no es un acierto). `--baja` los pone con prioridad baja para seguir
 trabajando mientras; con otras sesiones ocupando todo el PC, así no les toca turno y se cortarían por tiempo.
+
+Para la compilación de GitHub (un Windows sin pantalla ni tarjeta, donde nadie cierra un diálogo): `--total` = tiempo
+máximo de toda la batería (se cortan los que sigan y lo que falta sale como «sin pasar»), `--latido` = cada tantos
+segundos dice qué módulos llevan más de eso y por qué prueba van, y `--pila` = poco antes del tope de un módulo escribe
+en su registro dónde está cada hilo (`faulthandler`): el resumen dice en qué línea se quedó el que no acaba.
 
 Cada vez usa su carpeta de registros en `%TEMP%\\phootflow-bateria` (quedan las últimas `KEEP`: dos sesiones a la vez no se
 pisan); con los tiempos de la última vez se empieza por los más largos. Sale con 1 si algo falla también a la segunda.
@@ -41,7 +48,9 @@ GL = re.compile(r"OpenGL|SceneOffscreen|OffscreenRenderer|QT_QPA_PLATFORM=window
 BASE = re.compile(r"^(?:from tests\.(test_\w+) import|from tests import (?:\w+, )*(test_\w+))", re.M)
 SKIPS = re.compile(r"skip\w*\(.*OpenGL|SkipTest\(.*OpenGL")
 ONLY_OFF = re.compile(r"solo offscreen")
-OK, FAIL, CRASH, LATE, EMPTY = "bien", "falla", "se cae", "no acaba", "sin pruebas"
+OK, FAIL, CRASH, LATE, EMPTY, NOT_RUN = "bien", "falla", "se cae", "no acaba", "sin pruebas", "sin pasar"
+DUMP = "PF_BATERIA_PILA"                 # segundos tras los que el hijo escribe dónde está cada hilo (`--pila`)
+PILA = False
 
 
 def modules(names=(), tests: str = TESTS) -> list[str]:
@@ -105,7 +114,33 @@ def reasons(log: str, n: int = 4) -> list[str]:
     if not re.search(r"^Ran \d+ tests? in", log, re.M):                          # cortado o caído: por dónde iba
         at = re.findall(r"^(\w+) \(tests\.[\w.]+\)", log, re.M)
         out += [f"iba por {at[-1]}"] if at else []
+        out += stuck_at(log)
     return out[:n] + ([f"… y {len(out) - n} más"] if len(out) > n else [])
+
+
+def stuck_at(log: str) -> list[str]:
+    """Con `--pila`: la línea del programa (no de Python ni de las librerías) donde estaba el hilo de las pruebas cuando
+    se acabó su tiempo, y la de lo que esperaba si es otra («esperando en …»)."""
+    if "Timeout (" not in log:
+        return []
+    dump = log[log.rindex("Timeout ("):]
+    for block in re.split(r"\n(?=Thread 0x|Current thread)", dump):
+        if "unittest" not in block:
+            continue
+        frames = re.findall(r'File "([^"]+)", line (\d+) in (\S+)', block)
+        own = [(f, ln, fn) for f, ln, fn in frames if _own(f)]
+        if not own:
+            return []
+        f, ln, fn = own[0]
+        top = frames[0]
+        where = f"se quedó en {os.path.relpath(f, ROOT)}:{ln} {fn}"
+        return [where + (f" (esperando en {os.path.basename(top[0])}:{top[1]} {top[2]})" if top != own[0] else "")]
+    return []
+
+
+def _own(path: str) -> bool:
+    p = os.path.normcase(os.path.abspath(path))
+    return p.startswith(os.path.normcase(ROOT) + os.sep) and "site-packages" not in p
 
 
 def no_gl(log: str) -> int:
@@ -145,14 +180,16 @@ def busy(seconds: float = 1.0) -> int:
 class Run:
     """Un módulo en su proceso, con su carpeta temporal (se borra al acabar, también si se cae)."""
 
-    def __init__(self, module: str, out: str, again: bool = False, detail: bool = False, plat: str = ""):
+    def __init__(self, module: str, out: str, again: bool = False, detail: bool = False, plat: str = "", limit: float = 0):
         self.module, self.plat, self.again = module, plat or platform(module), again
         self.log = os.path.join(out, module + (".2.log" if again else ".log"))
         self.tmp = tempfile.mkdtemp(prefix="b")                 # corto: con rutas de más de 260 letras Windows no abre
         env = {**os.environ, "QT_QPA_PLATFORM": self.plat, "PYTHONUTF8": "1", "PYTHONFAULTHANDLER": "1",
                "TEMP": self.tmp, "TMP": self.tmp}
-        how = [os.path.abspath(__file__), "--hijo"] if detail or SEED else ["-m", "unittest", "-v"]
+        how = [os.path.abspath(__file__), "--hijo"] if detail or SEED or PILA else ["-m", "unittest", "-v"]
         flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if LOW else 0
+        if PILA:
+            env[DUMP] = str(max(5.0, (limit or LIMIT) - 20))
         self.t0 = time.monotonic()
         with open(self.log, "wb") as f:
             self.p = subprocess.Popen([sys.executable, *how, "tests." + module, *([SEED] if SEED else [])], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
@@ -187,22 +224,50 @@ class Run:
 
 
 def run_all(mods: list[str], jobs: int = 4, windows: int = 2, limit: float = LIMIT, out: str = OUT, times: dict | None = None,
-            detail: bool = False, plat: str = "", start=Run, say=print) -> dict:
-    """{módulo: resultado}. `result["retry"]` = el de la repetición, si falló a la primera."""
+            detail: bool = False, plat: str = "", start=Run, say=print, total: float = 0, beat: float = 0,
+            clock=time.monotonic) -> dict:
+    """{módulo: resultado}. `result["retry"]` = el de la repetición, si falló a la primera. `total` = segundos como
+    mucho para todo (0 = sin tope): pasado, se cortan los que sigan y lo que falta queda «sin pasar». `beat` = cada
+    tantos segundos, qué módulos llevan más de eso en marcha y por qué prueba van."""
     times = times or {}
     os.makedirs(out, exist_ok=True)
     todo = sorted(mods, key=lambda m: -times.get(m, 60.0))                       # los largos primero: no queda uno solo al final
     plats = {m: plat or platform(m) for m in mods}
     live, res = [], {}
+    t0 = last_beat = clock()
+    over = lambda: bool(total) and clock() - t0 >= total                          # noqa: E731
+
+    def cut(r) -> None:
+        """Cortado porque se acabó el tiempo de toda la batería."""
+        r.kill()
+        shutil.rmtree(getattr(r, "tmp", "") or "", ignore_errors=True)
+        log = _read(getattr(r, "log", ""))
+        took = round(clock() - getattr(r, "t0", t0), 1)
+        res[r.module] = {"state": LATE, "tests": 0, "skipped": 0, "secs": took, "cpu": 0.0, "no_gl": 0,
+                         "platform": r.plat, "log": getattr(r, "log", ""),
+                         "why": [f"cortado: se acabó el tiempo de toda la batería ({total / 60:.0f} min)"] + reasons(log)}
+        say(f"✗ {r.module}: cortado al acabarse el tiempo de la batería")
+
+    def heartbeat() -> None:
+        nonlocal last_beat
+        if not beat or clock() - last_beat < beat:
+            return
+        last_beat = clock()
+        slow = [r for r in live if clock() - getattr(r, "t0", t0) >= beat]
+        if slow:
+            say(f"… {len(res)}/{len(mods)} hechos, {(clock() - t0) / 60:.0f} min. Siguen: " + "; ".join(
+                f"{r.module} ({clock() - getattr(r, 't0', t0):.0f} s" + (f", en {at}" if (at := now_at(getattr(r, 'log', ''))) else "") + ")"
+                for r in slow))
+
     try:
-        while todo or live:
+        while (todo or live) and not over():
             for m in list(todo):
                 if len(live) >= jobs:
                     break
                 if plats[m] == "windows" and sum(r.plat == "windows" for r in live) >= max(1, windows):
                     continue
                 todo.remove(m)
-                live.append(start(m, out, detail=detail, plat=plats[m]))
+                live.append(start(m, out, detail=detail, plat=plats[m], limit=limit))
             for r in list(live):
                 d = r.poll(limit)
                 if d is not None:
@@ -210,11 +275,21 @@ def run_all(mods: list[str], jobs: int = 4, windows: int = 2, limit: float = LIM
                     res[r.module] = d
                     if d["state"] != OK:
                         say(f"✗ {r.module}: {d['state']} ({len(res)}/{len(mods)})")
+            heartbeat()
             time.sleep(0.05)
-        for m in sorted(m for m, d in res.items() if d["state"] not in (OK, EMPTY)):    # una sola vez y a solas
-            r = start(m, out, again=True, detail=detail, plat=plats[m])
+        for r in list(live):
+            live.remove(r)
+            cut(r)
+        for m in todo:
+            res[m] = {"state": NOT_RUN, "tests": 0, "skipped": 0, "secs": 0.0, "cpu": 0.0, "no_gl": 0, "platform": plats[m],
+                      "log": "", "why": ["no le ha tocado: se acabó el tiempo de toda la batería"]}
+        for m in sorted(m for m, d in res.items() if d["state"] not in (OK, EMPTY, NOT_RUN)):    # una sola vez y a solas
+            if over() or (res[m]["why"][:1] and res[m]["why"][0].startswith("cortado: se acabó")):
+                continue
+            room = limit if not total else max(1.0, min(limit, total - (clock() - t0)))
+            r = start(m, out, again=True, detail=detail, plat=plats[m], limit=room)
             live.append(r)
-            while (d := r.poll(limit)) is None:
+            while (d := r.poll(room)) is None:
                 time.sleep(0.05)
             live.remove(r)
             res[m]["retry"] = d
@@ -224,6 +299,20 @@ def run_all(mods: list[str], jobs: int = 4, windows: int = 2, limit: float = LIM
             r.kill()
             shutil.rmtree(r.tmp, ignore_errors=True)
     return res
+
+
+def _read(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (OSError, TypeError):
+        return ""
+
+
+def now_at(path: str) -> str:
+    """La prueba por la que va un módulo en marcha, por su registro (la última que ha empezado)."""
+    at = re.findall(r"^(\w+) \(tests\.[\w.]+\)", _read(path), re.M)
+    return at[-1] if at else ""
 
 
 def new_folder(root: str = OUT) -> str:
@@ -296,7 +385,10 @@ def shuffle(suite, seed: str):
 def _child(module: str, seed: str = "") -> int:
     """El módulo con lo que tarda cada prueba (y la preparación de cada clase, que se apunta a la primera suya)."""
     import unittest
-    sys.path.insert(0, ROOT)
+    sys.path.insert(0, os.getcwd())                                              # el padre lo lanza en la raíz (`ROOT`)
+    if os.environ.get(DUMP):                                                     # `--pila`: dónde está cada hilo, antes del tope
+        import faulthandler
+        faulthandler.dump_traceback_later(float(os.environ[DUMP]), exit=False)
     took, mark = [], [time.perf_counter()]
 
     class Result(unittest.TextTestResult):
@@ -319,6 +411,7 @@ def _child(module: str, seed: str = "") -> int:
 
 
 def main(argv=None) -> int:
+    global LOW, SEED, PILA, OUT
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--hijo"]:
         return _child(*argv[1:3])
@@ -327,7 +420,7 @@ def main(argv=None) -> int:
             s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Pasa las pruebas, un proceso por módulo.")
     ap.add_argument("modulos", nargs="*", help="solo estos (el nombre o un trozo)")
-    ap.add_argument("-j", type=int, default=4, metavar="N", help="cuántos a la vez (4)")
+    ap.add_argument("-j", type=int, default=4, metavar="N", help="cuántos a la vez (4; 0 = tantos como núcleos)")
     ap.add_argument("--ventanas", type=int, default=2, metavar="N", help="de ellos, con ventanas de verdad (2)")
     ap.add_argument("--max", type=float, default=LIMIT, metavar="S", help=f"segundos como mucho por módulo ({LIMIT})")
     ap.add_argument("--plataforma", choices=("windows", "offscreen"), default="", help="la misma para todos")
@@ -336,9 +429,14 @@ def main(argv=None) -> int:
     ap.add_argument("--detalle", action="store_true", help="cuánto tarda cada prueba, en el registro de su módulo")
     ap.add_argument("--mezcla", default="", metavar="SEMILLA", help="las pruebas de cada módulo en otro orden: descubre las que dependen de otra")
     ap.add_argument("--baja", action="store_true", help="con prioridad baja, para seguir usando el PC")
+    ap.add_argument("--total", type=float, default=0, metavar="S", help="segundos como mucho para toda la batería (sin tope)")
+    ap.add_argument("--latido", type=float, default=0, metavar="S", help="cada S segundos, qué módulos llevan más de S y por dónde van")
+    ap.add_argument("--pila", action="store_true", help="poco antes del tope de un módulo, escribe dónde está cada hilo")
+    ap.add_argument("--registros", default="", metavar="CARPETA", help=f"dónde dejar los registros ({OUT})")
     a = ap.parse_args(argv)
-    global LOW, SEED
-    LOW, SEED = a.baja, a.mezcla
+    LOW, SEED, PILA = a.baja, a.mezcla, a.pila
+    OUT = os.path.abspath(a.registros) if a.registros else OUT
+    jobs = a.j if a.j > 0 else (os.cpu_count() or 2)
     mods = modules(a.modulos)
     if a.fallos:
         old = _load(os.path.join(OUT, LAST))
@@ -351,8 +449,9 @@ def main(argv=None) -> int:
         print(f"Aviso: el PC ya está ocupado al {load} %. Los tiempos no valen para comparar.")
     times = _load(os.path.join(OUT, TIMES))
     t0 = time.monotonic()
-    res = run_all(mods, max(1, a.j), a.ventanas, a.max, new_folder(), times, detail=a.detalle, plat=a.plataforma,
-                  say=lambda s: print(s, flush=True))
+    print(f"{len(mods)} módulos, {jobs} a la vez" + (f", {a.total / 60:.0f} min como mucho" if a.total else ""), flush=True)
+    res = run_all(mods, jobs, a.ventanas, a.max, new_folder(OUT), times, detail=a.detalle, plat=a.plataforma,
+                  say=lambda s: print(s, flush=True), total=a.total, beat=a.latido)
     times = _load(os.path.join(OUT, TIMES))                                      # otra sesión puede haber apuntado los suyos
     times.update({m: d["secs"] for m, d in res.items()})
     for name, d in ((TIMES, times), (LAST, {**(_load(os.path.join(OUT, LAST)) if a.modulos or a.fallos else {}), **res})):
