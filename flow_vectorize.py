@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 
 import graphics_engine as G
+from textos import claro
 
 ACTIONS = (("insert", "Insertar encima"), ("replace", "Sustituir la imagen"))
 SHORTCUT = "Ctrl+Shift+T"
@@ -87,7 +88,7 @@ def convert(view) -> dict | None:
     try:
         vec = vector_from_job(eng, job_id)
     except Exception as e:
-        QMessageBox.warning(view, "Convertir en vector", f"No se pudo insertar el resultado: {e}")
+        QMessageBox.warning(view, "Convertir en vector", f"No se pudo insertar el resultado: {claro(e)}")
         return None
     page = view.doc["pages"][view.page]
     v = place_result(page, el, vec, job_id, (eng.record(job_id) or {}).get("profile"), action)

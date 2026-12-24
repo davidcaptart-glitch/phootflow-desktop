@@ -37,6 +37,7 @@ import graphics_engine as G
 from production_core import (ERROR, INFO, LEVELS, MM_PER_IN, PT_PER_MM, UNITS, WARNING,  # noqa: F401
                              from_mm, summary, to_mm)
 import production_core as PC
+from textos import coma
 NOFILL = "#00000000"   # «sin relleno» de Graphics
 
 
@@ -482,8 +483,8 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
                                            f"(acepta: {', '.join(profile.get('formats', [])).upper()})."))
     # escala
     if profile.get("id") != GENERIC_ID and abs(float(sp.get("scale", 1)) - float(profile.get("scale", 1))) > 1e-6:
-        out.append(_issue(ERROR, "scale", f"El documento está a escala 1:{sp.get('scale', 1):g} y el fabricante "
-                                          f"pide 1:{profile.get('scale', 1):g}."))
+        out.append(_issue(ERROR, "scale", f"El documento está a escala 1:{coma(sp.get('scale', 1)):g} y el fabricante "
+                                          f"pide 1:{coma(profile.get('scale', 1)):g}."))
     # páginas
     n = len(doc["pages"])
     body = [i for i, pg in enumerate(doc["pages"]) if not pg.get("cover")]
@@ -495,7 +496,7 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
     sizes = {tuple(round(v, 1) for v in trim_mm(doc, i)) for i in body}
     if len(sizes) > 1:
         out.append(_issue(ERROR, "page_size", "Las páginas interiores no miden todas lo mismo: "
-                                              + ", ".join(f"{w:g}×{h:g} mm" for w, h in sorted(sizes))))
+                                              + ", ".join(f"{coma(w):g}×{coma(h):g} mm" for w, h in sorted(sizes))))
     tol = float(profile.get("size_tolerance_mm", 0.5))
     if profile.get("sizes_mm"):
         for i in range(n):
@@ -503,13 +504,13 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
             if doc["pages"][i].get("cover"):
                 continue
             if not any(abs(w - a) <= tol and abs(h - b) <= tol for a, b in profile["sizes_mm"]):
-                out.append(_issue(ERROR, "dimensions", f"Página {i + 1}: {w:.1f}×{h:.1f} mm no es una medida del "
+                out.append(_issue(ERROR, "dimensions", f"Página {i + 1}: {coma(w):.1f}×{coma(h):.1f} mm no es una medida del "
                                                        f"fabricante ({'; '.join(f'{a:g}×{b:g}' for a, b in profile['sizes_mm'])})", i))
     # sangrado y zona segura
     bleed_mm = px_to_mm(doc, doc["layout"].get("bleed", 0.0)) * float(sp.get("scale", 1))
     need_bleed = float(profile.get("bleed_mm", 0.0))
     if need_bleed > 0 and bleed_mm + 0.05 < need_bleed:   # 0,05 mm: redondeo de mm → px → mm
-        out.append(_issue(ERROR, "bleed", f"Sangrado de {bleed_mm:.1f} mm; el fabricante pide {need_bleed:g} mm."))
+        out.append(_issue(ERROR, "bleed", f"Sangrado de {coma(bleed_mm):.1f} mm; el fabricante pide {coma(need_bleed):g} mm."))
     safe_px = mm_to_px(doc, float(profile.get("safe_mm", 0.0)) / float(sp.get("scale", 1)))
     fonts = installed_fonts() if fonts is None else {f.lower() for f in fonts}
     links = FA.check_links(doc)
@@ -547,15 +548,15 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
                     (x0 < safe_px or y0 < safe_px or x1 > w - safe_px or y1 > h - safe_px) and \
                     not (x1 <= 0 or y1 <= 0 or x0 >= w or y0 >= h):
                 out.append(_issue(WARNING, "safe_area", f"Página {i + 1}: «{nm}» invade la zona de seguridad "
-                                                        f"({profile.get('safe_mm', 0):g} mm del corte).", i, el["id"]))
+                                                        f"({coma(profile.get('safe_mm', 0)):g} mm del corte).", i, el["id"]))
             if el.get("type") == "image" and not FR_is_vector(doc, el):
                 dpi = effective_dpi(doc, el, cache)
                 if dpi is not None and dpi < min_dpi:
                     out.append(_issue(ERROR, "dpi", f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales (mínimo "
-                                                    f"{min_dpi:g}).", i, el["id"]))
+                                                    f"{coma(min_dpi):g}).", i, el["id"]))
                 elif dpi is not None and dpi < rec_dpi:
                     out.append(_issue(WARNING, "dpi", f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales "
-                                                      f"(recomendado {rec_dpi:g}).", i, el["id"]))
+                                                      f"(recomendado {coma(rec_dpi):g}).", i, el["id"]))
             if el.get("type") == "text":
                 fam = (el.get("font") or "").lower()
                 if fonts and fam and fam not in fonts:
@@ -563,13 +564,13 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
                                                              "en este equipo.", i, el["id"]))
                 size_pt = px_to_mm(doc, float(el.get("size", 12))) * float(sp.get("scale", 1)) * PT_PER_MM
                 if size_pt < float(profile.get("min_text_pt", 6)):
-                    out.append(_issue(WARNING, "small_text", f"Página {i + 1}: texto de {size_pt:.1f} pt (mínimo "
-                                                             f"aconsejado {profile.get('min_text_pt', 6):g} pt).", i, el["id"]))
+                    out.append(_issue(WARNING, "small_text", f"Página {i + 1}: texto de {coma(size_pt):.1f} pt (mínimo "
+                                                             f"aconsejado {coma(profile.get('min_text_pt', 6)):g} pt).", i, el["id"]))
             sw = float(el.get("stroke_w") or 0.0)
             if el.get("type") == "shape" and el.get("stroke") and sw > 0:
                 sw_pt = px_to_mm(doc, sw) * float(sp.get("scale", 1)) * PT_PER_MM
                 if sw_pt < float(profile.get("min_line_pt", 0.25)):
-                    out.append(_issue(WARNING, "thin_line", f"Página {i + 1}: línea de {sw_pt:.2f} pt, puede no "
+                    out.append(_issue(WARNING, "thin_line", f"Página {i + 1}: línea de {coma(sw_pt):.2f} pt, puede no "
                                                             "imprimirse.", i, el["id"]))
             if float(el.get("opacity", 1.0)) < 0.999 or el.get("tfx") or el.get("shadow") or \
                     (el.get("path") or "").lower().endswith((".png", ".webp", ".gif")):
@@ -659,7 +660,7 @@ def signage_issues(doc: dict, profile: dict, cache) -> list[dict]:
     if vm:
         need, letter = distance_ppi(vm), distance_letter_mm(vm)
         out.append(_issue(INFO, "view_distance",
-                          f"Se mira a {vm:g} m: a esa distancia el ojo distingue unos {need:.0f} ppp (agudeza visual "
+                          f"Se mira a {coma(vm):g} m: a esa distancia el ojo distingue unos {need:.0f} ppp (agudeza visual "
                           f"normal, 1 minuto de arco) y se lee bien una mayúscula de {letter:.0f} mm (regla habitual "
                           f"de rotulación: 1 pulgada por cada 10 pies). Son cifras de partida: manda lo que diga tu "
                           f"taller."))
@@ -672,14 +673,14 @@ def signage_issues(doc: dict, profile: dict, cache) -> list[dict]:
                 dpi = effective_dpi(doc, el, cache)
                 if dpi is not None and dpi < need:
                     out.append(_issue(WARNING, "view_dpi",
-                                      f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales; a {vm:g} m el ojo distingue "
+                                      f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales; a {coma(vm):g} m el ojo distingue "
                                       f"≈ {need:.0f} ppp y se notará (cifra de la agudeza visual; manda tu taller).",
                                       i, el["id"]))
             if vm and el.get("type") == "text":
                 cap = px_to_mm(doc, float(el.get("size", 12))) * sc * CAP_HEIGHT
                 if cap < letter:
                     out.append(_issue(WARNING, "view_text",
-                                      f"Página {i + 1}: «{nm}» con mayúsculas de ≈ {cap:.0f} mm; a {vm:g} m se leen "
+                                      f"Página {i + 1}: «{nm}» con mayúsculas de ≈ {cap:.0f} mm; a {coma(vm):g} m se leen "
                                       f"bien desde ≈ {letter:.0f} mm (regla habitual de rotulación; manda tu taller).",
                                       i, el["id"]))
             if hems and el.get("type") in ("text", "vector", "path", "qr", "image"):
@@ -692,7 +693,7 @@ def signage_issues(doc: dict, profile: dict, cache) -> list[dict]:
                     hit = {"t": y0 < d, "b": y1 > h - d, "l": x0 < d, "r": x1 > w - d}[side]
                     if hit and el.get("type") != "image":
                         out.append(_issue(WARNING, "hem", f"Página {i + 1}: «{nm}» cae en el doblez del dobladillo "
-                                                          f"({hm.get('hem_mm', 0):g} mm): no se verá.", i, el["id"]))
+                                                          f"({coma(hm.get('hem_mm', 0)):g} mm): no se verá.", i, el["id"]))
                         break
     return out
 
@@ -759,8 +760,8 @@ def panel_plan(w_mm: float, h_mm: float, settings: dict, bleed_mm: float = 0.0) 
         return out
     useful = float(roll) - 2 * ex
     if useful <= ov:
-        out["reason"] = (f"El solape ({ov:g} mm) y el material de más ({ex:g} mm por lado) no caben en el ancho "
-                         f"útil del rollo ({float(roll):g} mm).")
+        out["reason"] = (f"El solape ({coma(ov):g} mm) y el material de más ({coma(ex):g} mm por lado) no caben en el ancho "
+                         f"útil del rollo ({coma(float(roll)):g} mm).")
         return out
     full_w, full_h = w_mm + 2 * bleed_mm, h_mm + 2 * bleed_mm
 
@@ -792,7 +793,7 @@ def panel_plan(w_mm: float, h_mm: float, settings: dict, bleed_mm: float = 0.0) 
         out["notes"].append("Cabe en un solo paño.")
     else:
         out["notes"].append(f"{n} paños de {P:.0f} mm{' + ' + format(2 * ex, 'g') + ' mm de más' if ex else ''} "
-                            f"({'tiras verticales' if d == 'v' else 'tiras horizontales'}), solape de {ov:g} mm "
+                            f"({'tiras verticales' if d == 'v' else 'tiras horizontales'}), solape de {coma(ov):g} mm "
                             + ("con imagen en los dos paños." if st.get('overlap_print') != 'one'
                                else "con imagen solo en el de encima."))
     return out
@@ -976,8 +977,8 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
             f.setPixelSize(max(1, int(2.0 * dev_mm)))
             p.setFont(f)
             sc = float(spec(doc).get("scale", 1))
-            info = (f"{doc.get('name', '')} · pág. {i + 1}/{len(doc['pages'])} · {tw * sc:.1f}×{th * sc:.1f} mm"
-                    + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · sangrado {bleed_mm * sc:g} mm · "
+            info = (f"{doc.get('name', '')} · pág. {i + 1}/{len(doc['pages'])} · {coma(tw * sc):.1f}×{coma(th * sc):.1f} mm"
+                    + (f" (a escala 1:{coma(sc):g})" if sc != 1 else "") + f" · sangrado {coma(bleed_mm * sc):g} mm · "
                     + ("CMYK" if cmyk else "RGB") + f" · {profile.get('name', '')}"
                     + (" · ESPEJO (vinilo por dentro del cristal)" if spec(doc).get("mirror") else ""))
             if slug - bleed_mm > 3:
@@ -1130,7 +1131,7 @@ def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settin
         na = [str(pn["n"] + 1)] if pn["n"] < plan["count"] else []
         info = (f"PAÑO {pn['label']}" + (f"  ← {nb[0]}" if nb else "") + (f"  {na[0]} →" if na else "")
                 + f"  ·  {doc.get('name', '')} · pág. {i + 1} · {pn['w']:.0f}×{pn['h']:.0f} mm"
-                + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · solape {float(st.get('overlap_mm') or 0):g} mm"
+                + (f" (a escala 1:{coma(sc):g})" if sc != 1 else "") + f" · solape {coma(float(st.get('overlap_mm') or 0)):g} mm"
                 + (" · ESPEJO" if spec(doc).get("mirror") else ""))
         info = f"{mark}  ·  {info}" if mark else info
         p.drawText(QRectF((slug + off + ln) * dev_mm, 0, max(1.0, pw_ - 2 * (off + ln)) * dev_mm,

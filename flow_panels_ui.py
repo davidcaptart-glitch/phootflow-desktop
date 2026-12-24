@@ -137,7 +137,7 @@ def _finish_dialog(view, title: str, rows: list, note: str, accept=None):
 def add_hem(view, accept=None):
     st = PR.signage_settings(view._profile())
     r = _finish_dialog(view, "Dobladillo", [("hem", "Doblez (mm reales)", st["hem_mm"])],
-                       "Valor de partida del perfil de tu taller: el que manda es el suyo. El preflight avisa de lo "
+                       "Valor de partida del perfil de tu taller: el que manda es el suyo. La revisión para imprenta avisa de lo "
                        "que caiga en el doblez.", accept)
     if not r or not r[1]:
         return []
@@ -255,7 +255,7 @@ def set_view_distance(view, value: float | None = None) -> float | None:
         from PySide6.QtWidgets import QInputDialog
         cur = PR.view_distance_m(view.doc) or 0.0
         value, ok = QInputDialog.getDouble(view, "Distancia de lectura",
-                                           "¿A cuántos metros se mira? (0 = sin decir)\nEl preflight avisa de las "
+                                           "¿A cuántos metros se mira? (0 = sin decir)\nLa revisión para imprenta avisa de las "
                                            "fotos y los textos que no aguantan esa distancia.", cur, 0, 1000, 1)
         if not ok:
             return None

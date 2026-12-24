@@ -24,6 +24,7 @@ import flow_model as FM
 import flow_suggest as FSG
 import flow_table as FTB
 import flow_toc as FTOC
+from textos import claro
 
 TOC_TITLE = "ÍNDICE Y TABLAS"
 SUGGEST_TITLE = "SUGERENCIAS DE COMPOSICIÓN"
@@ -255,7 +256,7 @@ def table_dialog(v, rows: int | None = None, cols: int | None = None, path: str 
         else:
             t = FTB.new_table(doc, v.page, [[""] * int(cols or 1) for _ in range(int(rows or 1))])
     except Exception as ex:
-        QMessageBox.warning(v, "Flow", f"No se pudo hacer la tabla:\n{ex}")
+        QMessageBox.warning(v, "Flow", f"No se pudo hacer la tabla:\n{claro(ex)}")
         return None
     v.canvas.sel = [e["id"] for e in FTB.elements(doc, t["id"])]
     _done(v, "Tabla")
@@ -557,7 +558,7 @@ def export_epub(v, pages: list[int] | None = None, path: str | None = None) -> d
         r = FEP.export(v.doc, path, v.cache, pages=pages, progress=prog)
     except Exception as ex:
         dlg.close()
-        QMessageBox.warning(v, "Flow", f"No se pudo escribir el EPUB:\n{ex}")
+        QMessageBox.warning(v, "Flow", f"No se pudo escribir el EPUB:\n{claro(ex)}")
         return None
     dlg.close()
     v.commit("Exportar EPUB")     # guarda el id del libro (`epub_id`) para la próxima vez
@@ -639,8 +640,8 @@ def analyze_moments(parent, recs: list[dict], size_of=None, ai=None) -> dict | N
     from PySide6.QtWidgets import QProgressDialog
     ai = ai or FMO.classifier()
     if ai is None:
-        QMessageBox.information(parent, "Flow", "La IA de momentos necesita el modelo de escenas de Events (CLIP). "
-                                                "Se descarga desde Events; mientras, los capítulos van por la hora.")
+        QMessageBox.information(parent, "Flow", "Para reconocer los momentos falta un modelo de IA. Se descarga "
+                                                "en Ajustes › IA y modelos («Tipo de escena»); mientras, los capítulos van por la hora.")
         return None
     photos = FST.photo_info(recs, size_of)
     if not photos:

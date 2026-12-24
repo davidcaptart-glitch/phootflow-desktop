@@ -23,6 +23,7 @@ from PySide6.QtCore import QEvent, QObject, QPointF, QSettings, QSize, Qt, QTime
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QListView,
                                QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
                                QTabWidget, QVBoxLayout, QWidget)
+from textos import coma
 
 
 CYAN = "#2EC4D6"
@@ -586,7 +587,7 @@ def _build_right(v, props_sc) -> QFrame:
     for c in v.fl_chk.values():
         bv.addWidget(c)
     v.fl_ai = _chip("Sustituir por la versión ampliada con IA", lambda: upscale_selected(v),
-                    "Amplía la foto con IA (Real-ESRGAN, local) hasta la resolución recomendada del fabricante; "
+                    "Amplía la foto con IA, en tu equipo, hasta la resolución recomendada del fabricante; "
                     "el original no se toca", "flAI")
     bv.addWidget(v.fl_ai)
     v.fl_photo_box = box
@@ -869,8 +870,8 @@ def _checks(v, el: dict) -> None:
         v.fl_chk["dpi"].set("", "vector o sin medir")
     else:
         state = "error" if dpi < min_dpi else "warn" if dpi < rec_dpi else "ok"
-        v.fl_chk["dpi"].set(state, f"{dpi:.0f} ppp · mín. {rec_dpi:g}" if state != "ok" else f"{dpi:.0f} ppp",
-                            f"Mínimo del fabricante {min_dpi:g} ppp, recomendado {rec_dpi:g}")
+        v.fl_chk["dpi"].set(state, f"{dpi:.0f} ppp · mín. {coma(rec_dpi):g}" if state != "ok" else f"{dpi:.0f} ppp",
+                            f"Mínimo del fabricante {coma(min_dpi):g} ppp, recomendado {coma(rec_dpi):g}")
     issues = [i for i in getattr(v, "fl_issues", []) if i.get("el") == el.get("id")]
     edge = next((i for i in issues if i.get("code") in ("outside", "no_bleed", "safe_area")), None)
     if edge:
@@ -905,8 +906,8 @@ def upscale_selected(v) -> None:
     factor = int(min(4, max(2, math.ceil(rec_dpi / max(dpi, 1)))))
     ai = FX.upscaler_ready()
     if not ai:
-        r = QMessageBox.question(v, "Ampliar con IA", "Hace falta el modelo de ampliación (Real-ESRGAN, 5 MB, se "
-                                 "descarga una vez). ¿Descargarlo?\n\nSin él, se amplía con Lanczos.")
+        r = QMessageBox.question(v, "Ampliar con IA", "Hace falta el modelo de ampliar fotos (5 MB, se "
+                                 "descarga una vez). ¿Descargarlo?\n\nSin él, se amplía con el método clásico, menos nítido.")
         ai = r == QMessageBox.Yes
     folder = os.path.join(FS.root(v.cfg_dir), "ampliadas")
     stem = os.path.splitext(os.path.basename(src))[0] or "foto"
@@ -1109,7 +1110,7 @@ def _print_info(v) -> None:
     try:
         mm = PR.spine_mm(prof, len(doc["pages"]))
         gsm = (prof.get("paper") or {}).get("gsm")
-        v.fl_print["spine"].setText(f"{mm:g} mm" + (f" · {gsm:g} g" if gsm else ""))
+        v.fl_print["spine"].setText(f"{coma(mm):g} mm" + (f" · {coma(gsm):g} g" if gsm else ""))
     except Exception:
         v.fl_print["spine"].setText("sin el papel del fabricante")
     try:
