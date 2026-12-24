@@ -13,6 +13,7 @@ from forms import materials as FM
 from forms import weld_pick as WP
 from forms_canvas import ACCENT, UP
 from render3d import gizmo as GZ
+from textos import claro
 
 AXIS = ("#E5636B", "#7BC96F", "#5B9BF0")
 
@@ -375,7 +376,7 @@ class PieceAct:
                 self._again()
         except ValueError as e:
             self.v.mass["write"] = True
-            self.v.ui.say(str(e))
+            self.v.ui.say(claro(e))
 
     def copy(self) -> None:
         copy(self.v.ui, self.m)
@@ -421,7 +422,7 @@ class AssemblyAct(PieceAct):
         try:
             MA.set_weight({}, n, c)
         except ValueError as e:
-            return self.v.ui.say(str(e))
+            return self.v.ui.say(claro(e))
         self.v.mass["write"] = False
         self.v.do("Peso a mano" if n is not None else "Quitar el peso a mano", lambda a: a.weigh(pid, n, c, source))
 

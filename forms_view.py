@@ -44,6 +44,7 @@ from forms import params as PA
 from forms import session as SS
 from forms import source as SR
 from forms import store as ST
+from textos import claro
 
 tr = SL.tr
 MESH = {"deflection": 0.05, "angle": 10.0}
@@ -314,7 +315,7 @@ class FormsView(FF.Files, Desk):
         try:
             doc, note = A.open_doc(self.cfg, aid)
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return False
         def then(_o):
             from forms_inplace_view import resume
@@ -703,7 +704,7 @@ class FormsView(FF.Files, Desk):
         try:
             PA.number(expr, D.values(self.part, self.s.doc["params"]))
         except PA.ParamError as e:
-            raise ValueError(f"«{text}» no vale: {e}") from None
+            raise ValueError(f"«{text}» no vale: {claro(e)}") from None
         return expr
 
     def _did(self, kind: str, d) -> None:
@@ -712,7 +713,7 @@ class FormsView(FF.Files, Desk):
             if not self.ui.weld.did(kind, d):
                 self._gesture(kind, d or {})
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
 
     def _gesture(self, kind: str, d) -> None:
         common = self.s.doc["params"]
@@ -815,7 +816,7 @@ class FormsView(FF.Files, Desk):
         try:
             self._apply(self.tool)
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
 
     def _apply(self, t: str) -> None:
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
@@ -930,7 +931,7 @@ class FormsView(FF.Files, Desk):
         try:
             v = self.read(text)
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
             return False
         self.set_value(fid, key, v)
         return True
@@ -991,7 +992,7 @@ class FormsView(FF.Files, Desk):
                 raise ValueError("Falta el valor")
             D.set_param({"params": dict(self.part["params"])}, name, v)
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
             return False
         self.change("Parámetro", lambda p: D.set_param(p, name, v))
         return True
@@ -1215,7 +1216,7 @@ class FormsView(FF.Files, Desk):
                 self._after_save()
             self._last = doc
         except OSError as e:
-            self._warn(tr("No se ha podido guardar la pieza: ") + str(e))
+            self._warn(tr("No se ha podido guardar la pieza: ") + claro(e))
 
     def _set_doc(self, doc: dict, fresh: bool) -> None:
         self.v.cancel()
@@ -1255,7 +1256,7 @@ class FormsView(FF.Files, Desk):
         try:
             doc, note = ST.open(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return False
         self._set_doc(doc, False)
         if note:
@@ -1303,7 +1304,7 @@ class FormsView(FF.Files, Desk):
                 doc, note = (A.bring if asm else ST.STORE.bring)(self.cfg, path)
                 ok = (self.open_assembly if asm else self.open_id)(doc["id"])
             except (OSError, ValueError) as e:
-                self._warn(tr("No se puede abrir «{}».").format(os.path.basename(path)) + " " + str(e))
+                self._warn(tr("No se puede abrir «{}».").format(os.path.basename(path)) + " " + claro(e))
                 return False
             if ok and note:
                 self._info(note)
@@ -1337,7 +1338,7 @@ class FormsView(FF.Files, Desk):
         try:
             old = D.first(ST.STORE.restore_version(path))
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return
         nxt = max(old["next"], self.part["next"])
         self.change("Volver a una versión", lambda p: (p.clear(), p.update(old, next=nxt), None)[2], refit=True)

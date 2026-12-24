@@ -509,7 +509,7 @@ def _stale(sk: dict, node: dict, data: dict, full, new_ids) -> dict:
     err = _hausdorff(sk, GE.curve(tmp, M.get(tmp, eid)), new_ids)
     name = NAMES.get(exact["type"], "La entidad")
     return {"node": node.get("id"), "ids": list(new_ids), "entity": exact, "kind": exact["type"], "error": err,
-            "message": f"{name} cambió en VECTOR: vuelve lo que se ve y la forma exacta queda propuesta, a {err:.4f} mm "
+            "message": f"{name} cambió en VECTOR: vuelve lo que se ve y la forma exacta queda propuesta, a {f'{err:.4f}'.replace('.', ',')} mm "
                        "de lo dibujado."}
 
 

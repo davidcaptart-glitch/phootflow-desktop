@@ -26,6 +26,7 @@ from forms import sheet as S
 from forms import sheet_check as SC
 from forms import sheet_out as SO
 from forms.engine import EngineError
+from textos import claro
 
 tr = SL.tr
 num = S.num
@@ -914,7 +915,7 @@ class SheetDesk(QObject):
         try:
             path = SO.save_vector(self.u, self._name(), self.v.cfg)
         except (OSError, ValueError) as e:
-            self.v._warn(tr("No se ha podido llevar a VECTOR: ") + str(e))
+            self.v._warn(tr("No se ha podido llevar a VECTOR: ") + claro(e))
             return False
         self._note(path)
         if self.v.shell is None or not hasattr(self.v.shell, "open_in"):
@@ -935,7 +936,7 @@ class SheetDesk(QObject):
         try:
             SO.save_dxf(self.u, path)
         except (OSError, ValueError) as e:
-            self.v._warn(tr("No se ha guardado el DXF: ") + str(e))
+            self.v._warn(tr("No se ha guardado el DXF: ") + claro(e))
             return ""
         self._note(path)
         self.ui.say(tr("DXF guardado en milímetros: ") + os.path.basename(path))

@@ -425,7 +425,7 @@ def slot_loop(sk: dict, eid: str, width: float) -> list[dict]:
         p, q, out, inn, first, last = q, p, inn, out, last, first
     R = GE.curve(sk, e).r
     if h >= R - 1e-9:
-        raise ValueError(f"La ranura es demasiado ancha para un arco de radio {R:g} mm")
+        raise ValueError(f"La ranura es demasiado ancha para un arco de radio {f'{R:g}'.replace('.', ',')} mm")
     sweep = (math.atan2(q[1] - c[1], q[0] - c[0]) - math.atan2(p[1] - c[1], p[0] - c[0])) % (2 * math.pi)
     if sweep > math.pi and 2 * R * math.sin(sweep / 2) <= width + 1e-9:
         raise ValueError("La ranura se junta consigo misma")

@@ -33,6 +33,7 @@ from forms import weld_sketch as WS
 from forms_canvas import ACCENT, UP
 from forms_weld_canvas import DRAW, LETTERS, SEAM, WORKS, Layer
 from settings_link import tr
+from textos import claro
 
 TABS = (("lines", "Líneas"), ("members", "Trozos"), ("corners", "Esquinas"), ("weld", "Soldar"), ("after", "Después"), ("list", "Lista"))
 GO = {"lines": "wl_line", "members": "wl_member", "corners": "wl_corner", "weld": "wl_bead", "after": "select", "list": "wl_list"}
@@ -276,7 +277,7 @@ class WeldDesk(QObject):
             go(D.first(test))
             same = self._plan(D.first(test)) == self._plan(v.part)
         except (ValueError, KeyError) as e:
-            self.ui.say(str(e) if isinstance(e, ValueError) else "Eso ya no está en la pieza")
+            self.ui.say(claro(e) if isinstance(e, ValueError) else "Eso ya no está en la pieza")
             return False
         if same:
             if v.keep(name, go) and then:
@@ -367,7 +368,7 @@ class WeldDesk(QObject):
             self.s = W.solve(w, vals)
         except (ValueError, KeyError) as e:
             self._empty_state()
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
             return
         s, has = self.s, WB.cover(w)
         rep = self.rep = WS.solved(w, vals)[1]
@@ -650,14 +651,14 @@ class WeldDesk(QObject):
                 if not self.put_rule(kind, [ls[0], k]):
                     return
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
 
     def one(self, kind: str, of: list[str], value=None, **more) -> None:
         """`put_rule` desde un botón."""
         try:
             self.put_rule(kind, of, value, **more)
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
 
     def drop_rule(self, i: str) -> None:
         self.clash = []
@@ -1092,7 +1093,7 @@ class WeldDesk(QObject):
         try:
             x = PA.number(self.number(text), self.vals())
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
             return
 
         def go(w, vals):

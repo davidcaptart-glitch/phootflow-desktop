@@ -326,7 +326,7 @@ def hint(size) -> dict:
     for u in HINT_UNITS:
         k = UNIT_MM[u]
         opts.append({"units": u, "w_mm": w * k, "h_mm": h * k,
-                     "label": f"{w:g} × {h:g} {u} = {w * k:g} × {h * k:g} mm"})
+                     "label": f"{f'{w:g}'.replace('.', ',')} × {f'{h:g}'.replace('.', ',')} {u} = {f'{w * k:g}'.replace('.', ',')} × {f'{h * k:g}'.replace('.', ',')} mm"})
     return {"size": [w, h], "options": opts, "suggest": suggest_units(max(w, h))}
 
 

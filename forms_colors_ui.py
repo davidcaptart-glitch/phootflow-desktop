@@ -13,6 +13,7 @@ from forms import doc as D
 from forms_canvas import ACCENT, UP
 from render3d import gizmo as GZ
 from settings_link import tr
+from textos import claro
 
 QSS = f"""
 QPushButton#fmLink {{ border: 0; background: transparent; color: {ACCENT}; font-weight: 700; padding: 0 2px; min-height: 20px; }}
@@ -126,7 +127,7 @@ def put(v, c: str) -> None:
         if v.keep(("Color " if c else "Quitar el color ") + what, go):
             v.repaint()
     except ValueError as e:
-        v.ui.say(str(e))
+        v.ui.say(claro(e))
 
 
 # ------------------------------------------------------------------------------------------------- la paleta

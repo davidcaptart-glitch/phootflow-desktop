@@ -29,6 +29,7 @@ from forms import store as ST
 from forms_assembly_canvas import JOIN, TYPED
 from forms_move_card import TOOLS as PLACE
 from forms_view import CAD_EXT, MESH, Desk, _Bg, num, tr
+from textos import claro
 
 TABS = {"add": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", "laser": "materiales"}      # herramienta → pestaña
 
@@ -305,7 +306,7 @@ class AssemblyView(FF.Files, Desk):
         try:
             self._gesture(kind, d or {})
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
 
     def _gesture(self, kind: str, d: dict) -> None:
         if kind == "piece":
@@ -395,7 +396,7 @@ class AssemblyView(FF.Files, Desk):
         try:
             PA.number(expr, PA.resolve(self.doc["params"]))
         except PA.ParamError as e:
-            raise ValueError(f"«{text}» no vale: {e}") from None
+            raise ValueError(f"«{text}» no vale: {claro(e)}") from None
         return expr
 
     def set_value(self, text: str) -> None:
@@ -440,7 +441,7 @@ class AssemblyView(FF.Files, Desk):
             j["trial"] = None
             self.marks()
             if self.v._typed not in ("-", ""):
-                self.ui.say(str(e))
+                self.ui.say(claro(e))
             return
 
         def go():
@@ -497,7 +498,7 @@ class AssemblyView(FF.Files, Desk):
         try:
             v = self.read(text)
         except ValueError as e:
-            self.ui.say(str(e))
+            self.ui.say(claro(e))
             return False
         return self.do("Cambiar la unión", lambda a: a.set_joint(jid, **{A.VALUE[kind]: v}))
 
@@ -742,7 +743,7 @@ class AssemblyView(FF.Files, Desk):
             if version:
                 self._after_save()
         except OSError as e:
-            self._warn(tr("No se ha podido guardar el ensamblaje: ") + str(e))
+            self._warn(tr("No se ha podido guardar el ensamblaje: ") + claro(e))
 
     def rename(self) -> None:
         n = self._name(tr("Nombre del ensamblaje:"), self.doc["name"])
@@ -758,7 +759,7 @@ class AssemblyView(FF.Files, Desk):
         try:
             old = A.STORE.restore_version(path)
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return
 
         def go(a):
@@ -783,7 +784,7 @@ class AssemblyView(FF.Files, Desk):
             if note:
                 self._info(note)
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
         return True
 
     def shutdown(self) -> None:

@@ -14,6 +14,7 @@ from forms import materials as FM
 from forms_canvas import ACCENT
 from forms_panels import QSS, button, label, put, tr
 from render3d import materials as MT
+from textos import claro
 
 KINDS = ("Metal", "Madera", "Plástico", "Cristal", "Piedra", "Tela y cuero", "Pintura", "Joyería", "Luz")
 GROUPS = (("fav", "Favoritos"), ("shop", "Los de mi taller"), ("mine", "Los míos"))
@@ -489,7 +490,7 @@ class OwnDialog(QDialog):
                 self.made = self.lib.make(self.m["id"], self.name.text())
                 self.lib.set_density(self.made, t, s)
         except (ValueError, OSError) as e:
-            self.bad.setText(tr(str(e)))
+            self.bad.setText(tr(claro(e)))
             self.bad.show()
             return
         super().accept()

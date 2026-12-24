@@ -199,7 +199,7 @@ def push(doc: dict, face: dict, d: float, common: dict | None = None) -> str:
         # la tapa de lo que suma mira hacia donde crece; el fondo de un corte mira al revés
         step = math.copysign(1.0, now) * (d if role != "cut" else -d)
         if now * (now + step) <= 1e-12:
-            raise GestureError(f"Como mucho {abs(now):g} mm: la cara llegaría al otro lado")
+            raise GestureError(f"Como mucho {f'{abs(now):g}'.replace('.', ',')} mm: la cara llegaría al otro lado")
         _add_to(doc, f, "distance", step)
         return "Cambiar la distancia"
     D.add(doc, "push", face=copy.deepcopy(face["ref"]), distance=_tidy(d))

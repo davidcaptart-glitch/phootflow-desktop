@@ -25,6 +25,7 @@ from forms import sheet as S
 from forms import sheet_check as C
 from forms import sheet_fix as F
 from forms.engine import EngineError
+from textos import claro
 
 tr, num = SL.tr, S.num
 ACCENT = BI.ACCENT["forms"]
@@ -939,7 +940,7 @@ class FixDesk(QObject):
             try:
                 self.shops.save(sid, mat, t, mins, self.d.rule(t))
             except (OSError, ValueError) as e:
-                self.v._warn(tr("No se ha guardado para el taller: ") + str(e))
+                self.v._warn(tr("No se ha guardado para el taller: ") + claro(e))
                 return False
         # la pieza se lleva las cifras: si mañana el taller cambia las suyas, esta no cambia sola
         self.d._keep("Distancias mínimas", lambda c: {**c, "mins": mins, "shop": sid, "material": mat, "only": what == "own", "rule": c["rule"] or self.d.rule(t)})
@@ -1106,7 +1107,7 @@ class MinsDialog(QDialog):
                 name = self.v._name(tr("Nombre del taller"), "")
                 sid = self.shops.add(name)["id"] if name else self.at[0]
         except (OSError, ValueError) as e:
-            self.v._warn(str(e))
+            self.v._warn(claro(e))
             sid = self.at[0]
         self._load(sid, self.at[1])
 
@@ -1120,7 +1121,7 @@ class MinsDialog(QDialog):
                     sid = sid or self.shops.add(tr("Mi taller"))["id"]
                     m = self.shops.add_material(sid, name)
         except (OSError, ValueError) as e:
-            self.v._warn(str(e))
+            self.v._warn(claro(e))
         self._load(sid, m)
 
     def _load(self, sid: str, m: str) -> None:
@@ -1151,7 +1152,7 @@ class MinsDialog(QDialog):
             if what == "shop" and not sid:
                 sid = self.shops.add(tr("Mi taller"))["id"]
         except (OSError, ValueError) as e:
-            self.bad.setText(str(e))
+            self.bad.setText(claro(e))
             self.bad.show()
             return
         self.got = (what, mins, sid, mat)

@@ -243,7 +243,7 @@ def _triangles(engine, t: dict, kind: str, folder: str, name: str, deflection, a
         back = sum(x["volume"] for x in b)
     limit = max(1e-4, 2 * deflection * area / want)            # los triángulos cortan las curvas
     if abs(back - want) / want > limit:
-        raise ExportError(f"Lo escrito no cuadra con la pieza (volumen {back:.3f} de {want:.3f} mm³)")
+        raise ExportError(f"Lo escrito no cuadra con la pieza (volumen {f'{back:.3f}'.replace('.', ',')} de {f'{want:.3f}'.replace('.', ',')} mm³)")
     return {"volume": want, "back": back, "bodies": len(put), "solids": sum(got[k]["r"]["body"]["solids"] for k in uses), "tris": sum(tris), "marks": [m for x in got.values() for m in x["r"].get("threads") or []],
             "failed": [{"part": p["name"], **f} for p in t["parts"] for f in got[p["id"]]["r"]["failed"]]}, files
 

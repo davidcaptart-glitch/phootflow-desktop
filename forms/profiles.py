@@ -107,7 +107,7 @@ def draw(kind: str, d: dict) -> dict:
         except (TypeError, ValueError):
             raise ValueError(f"Falta una medida: {DIM_NAMES[k].lower()}") from None
         if not math.isfinite(v[k]) or v[k] > 5000 or v[k] < 0 or (v[k] <= 0 and k[0] != "r"):
-            raise ValueError(f"{DIM_NAMES[k]} no puede ser {v[k]:g} mm")
+            raise ValueError(f"{DIM_NAMES[k]} no puede ser {f'{v[k]:g}'.replace('.', ',')} mm")
     if kind == "round":
         sk = SK.new_sketch()
         SK.add_circle(sk, (0, 0), v["d"] / 2)

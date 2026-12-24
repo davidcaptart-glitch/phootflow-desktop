@@ -16,6 +16,7 @@ from forms import profiles as PF
 from forms import weld_pick as WP
 from forms_canvas import ACCENT
 from forms_panels import QSS, button, label, tr
+from textos import claro
 
 GROUPS = (("", "Todos"), ("own", "Los tuyos"), ("shs", "Tubo cuadrado"), ("rhs", "Tubo rectangular"), ("chs", "Tubo redondo"), ("la lu", "Ángulo en L"),
           ("upn", "Perfil en U"), ("flat", "Pletina"), ("bar", "Redondo macizo"), ("t", "Perfil en T"), ("ipe hea heb", "Viga"))
@@ -225,7 +226,7 @@ class LibraryDialog(QDialog):
             try:
                 s = self.shops.add(name) if name else None
             except (OSError, ValueError) as e:
-                self.v._warn(str(e))
+                self.v._warn(claro(e))
                 s = None
             self._shops(s["id"] if s else None)
         self.fill()
@@ -268,7 +269,7 @@ class LibraryDialog(QDialog):
         try:
             self._added([make(name)])
         except (OSError, ValueError) as e:
-            self.v._warn(tr("No vale como perfil: ") + str(e))
+            self.v._warn(tr("No vale como perfil: ") + claro(e))
 
     def from_drawing(self) -> None:
         from forms import source as SO
@@ -300,7 +301,7 @@ class LibraryDialog(QDialog):
         try:
             got, bad = self.lib.add_csv(p)
         except (OSError, ValueError) as e:
-            self.v._warn(tr("No se puede usar esa tabla: ") + str(e))
+            self.v._warn(tr("No se puede usar esa tabla: ") + claro(e))
             return
         if got:
             self._added(got)

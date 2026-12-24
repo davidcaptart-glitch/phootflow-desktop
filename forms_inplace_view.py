@@ -20,6 +20,7 @@ from forms import session as SS
 from forms_assembly_canvas import full
 from forms_canvas import ACCENT, DRAW, ON_FACE, UP
 from settings_link import tr
+from textos import claro
 
 MODES = (("dim", "Atenuadas"), ("full", "Normales"), ("off", "Ocultas"))
 QSS = f"""
@@ -331,7 +332,7 @@ class Inside:
             IP.keep(h.cfg, self.draft)
             h._last = h.s.doc
         except OSError as e:
-            h._warn(tr("No se ha podido guardar lo que llevas: ") + str(e))
+            h._warn(tr("No se ha podido guardar lo que llevas: ") + claro(e))
 
     def cancel(self) -> bool:
         h = self.host
@@ -457,7 +458,7 @@ def edit(a, cid: str) -> bool:
     try:
         draft = IP.start(a.cfg, a.doc, cid, only, name)
     except (OSError, ValueError) as e:
-        a.ui.say(str(e))
+        a.ui.say(claro(e))
         return False
     Inside(h, a, draft).enter()
     return True

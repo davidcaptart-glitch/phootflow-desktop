@@ -25,6 +25,7 @@ from forms.engine import EngineError
 from forms.shops import Shops
 from forms_sheet_view import ACCENT, QSS, Flat, pill, tr
 from render3d import gizmo as GZ
+from textos import claro
 
 num = L.num
 TONES = (T.OK, T.TECH, "#B48CF2", T.WARN, "#5BC0C8", "#E58FB5")
@@ -162,7 +163,7 @@ class ShopDialog(QDialog):
                 name = self.v._name(tr("Nombre del taller"), "")
                 sid = self.shops.add(name)["id"] if name else self.at[0]
         except (OSError, ValueError) as e:
-            self.v._warn(str(e))
+            self.v._warn(claro(e))
             sid = self.at[0]
         self._fill(sid, self.at[1])
 
@@ -191,7 +192,7 @@ class ShopDialog(QDialog):
                 self.shops.save(sid, mat, self.t, {**old["mins"], "hole": hole}, old["rule"])
             self.shops.remember(sid, mat)
         except (OSError, ValueError) as e:
-            self.bad.setText(str(e))
+            self.bad.setText(claro(e))
             self.bad.show()
             return
         self.accept()
@@ -1024,7 +1025,7 @@ class LaserDesk(QObject):
         try:
             path = SO.keep(LO.to_vector(rows, self._name(), self.doc, self._files()), self._name(), self.v.cfg)
         except (OSError, ValueError) as e:
-            self.v._warn(tr("No se ha podido llevar a VECTOR: ") + str(e))
+            self.v._warn(tr("No se ha podido llevar a VECTOR: ") + claro(e))
             return False
         self._note([path])
         if self.v.shell is None or not hasattr(self.v.shell, "open_in"):
@@ -1050,7 +1051,7 @@ class LaserDesk(QObject):
         try:
             out = LO.save(rows, folder, d.choice(), d.marks.isChecked(), d.bends.isChecked())
         except (OSError, ValueError) as e:
-            self.v._warn(tr("No se han guardado los DXF: ") + str(e))
+            self.v._warn(tr("No se han guardado los DXF: ") + claro(e))
             return []
         self._note(out)
         self._stamp(rows)

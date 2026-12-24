@@ -286,7 +286,7 @@ def issues(sk: dict, ids=None) -> list[dict]:
             continue
         if err > tol.LINEAR:
             out.append({"kind": "arc_radius", "ent": e["id"], "p": xy(sk, e["e"]), "error": err,
-                        "message": f"El fin del arco no está a su radio: le sobran o faltan {err:.6f} mm "
+                        "message": f"El fin del arco no está a su radio: le sobran o faltan {f'{err:.6f}'.replace('.', ',')} mm "
                                    f"(mandan el centro y el inicio)"})
     return out
 
