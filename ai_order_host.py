@@ -89,7 +89,8 @@ def _working(shell) -> bool:
     """¿Hay una exportación o un proceso en marcha? No se le quita de delante."""
     for name in ("events", "studio", "edits", "flow"):
         for a in ("worker", "exporter", "export_thread"):
-            w = getattr(getattr(shell, name, None), a, None)
+            made = getattr(shell, "made", None)  # solo pregunta: una vista que no existe no exporta nada
+            w = getattr(made(name) if callable(made) else getattr(shell, name, None), a, None)
             try:
                 if w is not None and w.isRunning():
                     return True

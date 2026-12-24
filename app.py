@@ -3175,22 +3175,6 @@ class Shell(QMainWindow):
         self.stack.addWidget(self.graphics)
         import graphics_layout as GRL  # distribución aprobada (GraphicsMezcla)
         GRL.install(self.graphics, self)
-        import vector
-        self.vector = vector.VectorView(CFG_DIR)
-        self.stack.addWidget(self.vector)
-        import vector_layout as VXL  # distribución aprobada (VectorMezcla)
-        VXL.install(self.vector, self)
-        import flow
-        self.flow = flow.FlowView(CFG_DIR, lambda: self.events.src.text().strip() or self.folder)
-        self.flow.open_in = self.open_from_flow
-        self.stack.addWidget(self.flow)
-        import flow_layout as FLL  # distribución aprobada (FlowMezcla)
-        FLL.install(self.flow, self)
-        import fashion
-        self.fashion = fashion.FashionView(CFG_DIR)
-        self.stack.addWidget(self.fashion)
-        import fashion_layout as FAL  # distribución aprobada (FashionMezcla)
-        FAL.install(self.fashion, self)
         if self.eager_views:       # el selftest y las pruebas que lo piden: todas al arrancar, como antes
             for env in self.LAZY_VIEWS:
                 self.view(env)
@@ -3369,8 +3353,11 @@ class Shell(QMainWindow):
     # Las de estos módulos no se construyen al arrancar (≈ 1 s cada una): la primera vez que se entra en el módulo
     # o que algo pide `shell.<módulo>`. `made(env)` solo pregunta (None si aún no existe): úsalo para lo que no
     # necesita la vista (¿hay cambios sin guardar?, cerrar, recorrer las vistas). Siempre en el hilo principal.
-    LAZY_VIEWS = (ENV_RENDER, ENV_FORMS, ENV_SCULPT)
+    LAZY_VIEWS = (ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS, ENV_SCULPT)
     eager_views = False
+    vector = property(lambda self: self.view(ENV_VECTOR), lambda self, v: self._set_view(ENV_VECTOR, v))
+    flow = property(lambda self: self.view(ENV_FLOW), lambda self, v: self._set_view(ENV_FLOW, v))
+    fashion = property(lambda self: self.view(ENV_FASHION), lambda self, v: self._set_view(ENV_FASHION, v))
     render = property(lambda self: self.view(ENV_RENDER), lambda self, v: self._set_view(ENV_RENDER, v))
     forms = property(lambda self: self.view(ENV_FORMS), lambda self, v: self._set_view(ENV_FORMS, v))
     sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
@@ -3411,6 +3398,28 @@ class Shell(QMainWindow):
         return v
 
     def _build_view(self, env: str):
+        if env == ENV_VECTOR:
+            import vector
+            v = vector.VectorView(CFG_DIR)
+            self.stack.addWidget(v)
+            import vector_layout as VXL  # distribución aprobada (VectorMezcla)
+            VXL.install(v, self)
+            return v
+        if env == ENV_FLOW:
+            import flow
+            v = flow.FlowView(CFG_DIR, lambda: self.events.src.text().strip() or self.folder)
+            v.open_in = self.open_from_flow
+            self.stack.addWidget(v)
+            import flow_layout as FLL  # distribución aprobada (FlowMezcla)
+            FLL.install(v, self)
+            return v
+        if env == ENV_FASHION:
+            import fashion
+            v = fashion.FashionView(CFG_DIR)
+            self.stack.addWidget(v)
+            import fashion_layout as FAL  # distribución aprobada (FashionMezcla)
+            FAL.install(v, self)
+            return v
         if env == ENV_RENDER:
             import render_view  # «Estudio» (RENDER A): sus paneles ya vienen puestos
             v = render_view.RenderView(CFG_DIR, self)
