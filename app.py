@@ -3422,26 +3422,39 @@ class Shell(QMainWindow):
     QUIET_MS = 2000
 
     def _prewarm_start(self) -> None:
-        target = getattr(self, "_last_env", "")
-        if self.eager_views or target not in self.LAZY_VIEWS:
+        if self.eager_views:
             return
         self._quiet = _QuietWatch(self)
         QApplication.instance().installEventFilter(self._quiet)
         self._prewarm_timer = QTimer(self, singleShot=True, interval=self.PREWARM_AFTER_MS, timeout=self._prewarm_try)
         self._prewarm_timer.start()
 
+    def _prewarm_wanted(self) -> list:
+        """Lo que conviene tener preparado: el último módulo usado y, con EVENTS a la vista y una sesión cargada,
+        STUDIO (el paso natural: «Editar en Studio»). Lo que ya existe o la licencia no da, fuera."""
+        want = [getattr(self, "_last_env", "")]
+        if self.env == ENV_EVENTS and getattr(self.events, "photos", None):
+            want.append(ENV_STUDIO)
+        ent = self._entitlements()
+        return [e for e in dict.fromkeys(want) if e in self.LAZY_VIEWS and self.made(e) is None
+                and WG.env_access(e, ent).ok]
+
     def _prewarm_try(self) -> None:
-        target = self._last_env
-        done = (self.made(target) is not None or not WG.env_access(target, self._entitlements()).ok
-                or not self.isVisible())
-        if not done:
+        if not self.isVisible():
+            QApplication.instance().removeEventFilter(self._quiet)
+            return
+        want = self._prewarm_wanted()
+        studio_later = self.made(ENV_STUDIO) is None and WG.env_access(ENV_STUDIO, self._entitlements()).ok
+        if want:
             import ai_order_host as AOH
-            if self._quiet.idle_ms() < self.QUIET_MS or AOH._working(self) or QApplication.activePopupWidget() \
-                    or QApplication.activeModalWidget():
-                self._prewarm_timer.setInterval(1000)
-                self._prewarm_timer.start()
-                return
-            self.view(target, quiet=True)
+            if not (self._quiet.idle_ms() < self.QUIET_MS or AOH._working(self) or QApplication.activePopupWidget()
+                    or QApplication.activeModalWidget()):
+                self.view(want[0], quiet=True)      # una por vuelta: la ventana vuelve a responder entre medias
+        if self._prewarm_wanted() or studio_later and self.made(ENV_STUDIO) is None:
+            self._prewarm_timer.setInterval(1000)  # STUDIO puede hacer falta más tarde (al cargar una sesión)
+            self._prewarm_timer.start()
+            return
+        self._prewarm_timer.stop()
         QApplication.instance().removeEventFilter(self._quiet)
 
     def _build_view(self, env: str):

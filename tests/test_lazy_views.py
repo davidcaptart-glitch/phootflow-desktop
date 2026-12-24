@@ -98,6 +98,34 @@ class LazyViews(unittest.TestCase):
             sh.close()
             APP.processEvents()
 
+    def test_studio_prepared_with_a_session_in_events(self):
+        """Con EVENTS a la vista y una sesión cargada, STUDIO se prepara (con la ventana quieta); sin sesión, no."""
+        import time
+        sh = _shell()
+        try:
+            sh.switch("events", quiet=True)
+            sh._last_env = ""
+            sh.show()
+            sh._prewarm_start()
+            sh._quiet.last = time.monotonic() - 10
+            sh.events.photos = []
+            sh._prewarm_try()
+            self.assertIsNone(sh.made("studio"))                 # sin sesión
+            self.assertTrue(sh._prewarm_timer.isActive())        # sigue mirando
+            sh.events.photos = [object()]
+            sh._quiet.last = time.monotonic()                    # tocando: espera
+            sh._prewarm_try()
+            self.assertIsNone(sh.made("studio"))
+            sh._quiet.last = time.monotonic() - 10
+            sh._prewarm_try()
+            self.assertIsNotNone(sh.made("studio"))
+            self.assertIs(sh.stack.currentWidget(), sh.events)   # sin cambiar de módulo
+            self.assertFalse(sh._prewarm_timer.isActive())       # ya no hay nada más que preparar
+        finally:
+            sh.events.photos = []
+            sh.close()
+            APP.processEvents()
+
     def test_ctrl_k_lists_modules_not_created(self):
         """Ctrl+K enseña las acciones de un módulo aunque su vista aún no exista; al usarla, se entra y se crea."""
         import actions.bind as AB
