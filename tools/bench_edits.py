@@ -17,12 +17,12 @@ import argparse
 import os
 import shutil
 import sys
-import tempfile
 import time
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 
 import cv2  # noqa: E402
 
@@ -76,7 +76,7 @@ def _t(fn) -> float:
 
 
 def run(n: int = 30, full: bool = False, shape=MP26, keep: str | None = None) -> dict:
-    folder = keep or tempfile.mkdtemp(prefix="pf_bench_edits_")
+    folder = keep or temporales.carpeta("pf_bench_edits_")
     try:
         t0 = time.perf_counter()
         paths = sorted(os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".jpg"))[:n] \

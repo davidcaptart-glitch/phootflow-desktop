@@ -8,13 +8,13 @@ import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 os.chdir(HERE)
 import tests._qt_env  # noqa: E402,F401
-import tempfile  # noqa: E402
 
-os.environ["APPDATA"] = tempfile.mkdtemp()
+os.environ["APPDATA"] = temporales.carpeta("pf_medir_")
 from PySide6.QtCore import QEvent, QPoint, QSettings, QStandardPaths  # noqa: E402
 
 QStandardPaths.setTestModeEnabled(True)

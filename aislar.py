@@ -16,7 +16,6 @@ los guiones de `tools/` que abren ventanas y `app.py --selftest`. Sin Qt al impo
 import atexit
 import importlib.util
 import os
-import shutil
 import socket
 import sys
 import tempfile
@@ -36,8 +35,9 @@ def active() -> bool:
     return bool(ROOT)
 
 
-def activate() -> str:
-    """Aísla este proceso (una sola vez) y devuelve la carpeta temporal."""
+def activate(temp: bool = False) -> str:
+    """Aísla este proceso (una sola vez) y devuelve la carpeta temporal. `temp`: lo que se cree con `tempfile` va también ahí (las
+    pruebas), y así se borra con ella; antes quedaban miles de carpetas «tmp…» en %TEMP%."""
     global ROOT, REAL, _mine
     if ROOT:
         return ROOT
@@ -48,7 +48,9 @@ def activate() -> str:
     else:
         real = os.environ.get("APPDATA", "")
         REAL = os.path.join(real, "PhootFlow") if real else ""
-        ROOT = tempfile.mkdtemp(prefix=f"phootflow-aislado-{os.getpid()}-")
+        import temporales
+        temporales.limpiar(seconds=5)                     # lo de una prueba que se cayó hace más de un día
+        ROOT = temporales.carpeta("phootflow-aislado-")
         _mine = os.path.join(ROOT, "Roaming", "PhootFlow")
         os.makedirs(_mine)
         os.makedirs(os.path.join(ROOT, "Local"))
@@ -56,6 +58,8 @@ def activate() -> str:
             _link(os.path.join(REAL, d), os.path.join(_mine, d)) if REAL else None
         os.environ.update({"APPDATA": os.path.join(ROOT, "Roaming"), "LOCALAPPDATA": os.path.join(ROOT, "Local"),
                            ENV: ROOT, ENV + "_REAL": REAL})
+        if temp:
+            tempfile.tempdir = os.environ["TEMP"] = os.environ["TMP"] = ROOT
         _children()
         atexit.register(_finish)
     _patch_open()
@@ -98,7 +102,27 @@ def _finish() -> None:
         seen = list(dict.fromkeys(BLOCKED))
         text = f"aislar: {len(BLOCKED)} intentos cortados: " + "; ".join(seen[:12]) + ("; ..." if len(seen) > 12 else "")
         print(text.encode("ascii", "replace").decode() if (sys.stderr.encoding or "").lower() not in ("utf-8", "utf8") else text, file=sys.stderr)
-    shutil.rmtree(ROOT, ignore_errors=True)
+    tempfile.tempdir = None
+    import temporales
+    if not temporales.quitar(ROOT):                       # bases de datos que nadie cerró: en Windows no dejan borrar
+        _close_databases()
+        temporales.quitar(ROOT)
+
+
+def _close_databases() -> None:
+    import gc
+    import sqlite3
+    try:
+        hs = sys.modules.get("history_shell")
+        if hs is not None:
+            hs.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    for c in [o for o in gc.get_objects() if isinstance(o, sqlite3.Connection)]:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001 - de otro hilo: se queda para la próxima limpieza
+            pass
 
 
 # ------------------------------------------------------------------ lo que Windows y Python dejan vigilar

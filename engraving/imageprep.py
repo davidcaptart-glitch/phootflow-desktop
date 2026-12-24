@@ -15,8 +15,8 @@ import copy
 import math
 import os
 import shutil
-import tempfile
 
+import temporales
 import dither as DT
 from engraving import model as EM
 from engraving import products as PR
@@ -127,7 +127,7 @@ def processed_design(doc: dict, vd: dict, folder: str) -> tuple[dict, list[dict]
 def export_svg_processed(doc: dict, vd: dict, path: str, outline_text: bool) -> list[dict]:
     """Escribe el SVG (sin guía, en mm) con las imágenes ya tramadas e incrustadas."""
     import vector_svg as VS
-    tmp = tempfile.mkdtemp(prefix="pfengrave_")
+    tmp = temporales.carpeta("pfengrave_")
     try:
         out, done = processed_design(doc, vd, tmp)
         VS.export_svg(out, path, 0, embed_images=True, background=False, outline_text=outline_text, units="mm")

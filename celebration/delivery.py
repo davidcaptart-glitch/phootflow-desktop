@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 import time
 
+import temporales
 import celebration.curation as CU
 import celebration.model as CM
 import celebration.photos as CPH
@@ -181,7 +181,7 @@ def publish(drive, cfg: str, doc: dict, rs: list[dict], way: str = "link", peopl
         raise NotAllowed("Pon al menos un correo.")
     title = title or doc["name"]
     ref, n = ref_of(doc, way), len(p["ok"])
-    tmp = tempfile.mkdtemp(prefix="pf_celebracion_")
+    tmp = temporales.carpeta("pf_celebracion_")
     try:
         done = []
         for i, r in enumerate(p["ok"]):

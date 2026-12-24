@@ -31,6 +31,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import temporales  # noqa: E402
 
 
 def _cfg_dir() -> str:
@@ -102,7 +103,7 @@ def main(argv=None) -> int:
     parent = gdrive.folder_id_from(a.carpeta)
     say(f"Carpeta destino: {d.check_folder(parent)} ({parent})")
 
-    work = tempfile.mkdtemp(prefix="phootflow_drive_")
+    work = temporales.carpeta("phootflow_drive_")
     ok = True
     try:
         t = time.perf_counter()

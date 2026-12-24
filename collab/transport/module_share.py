@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 from dataclasses import dataclass
+
+import temporales
 
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
            "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio",
@@ -216,7 +217,7 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
     prof = PP.get(profile or PP.DEFAULT, cfg)
     cache = RN.default_dir(cfg)
     links = LD.Links.for_cfg(cfg)
-    tmp = tempfile.mkdtemp(prefix="pf_share_")
+    tmp = temporales.carpeta("pf_share_")
     stats = {"uploaded": 0, "updated": 0, "removed": 0, "out": p["out"], "notes": p["notes"], "views": []}
     try:
         old = links.find(module, ref)

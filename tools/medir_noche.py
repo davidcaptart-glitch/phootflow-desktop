@@ -7,12 +7,12 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 
@@ -45,7 +45,7 @@ def main(n=2000, shots=""):
     app = QApplication.instance() or QApplication([])
     import theme
     app.setStyleSheet(theme.QSS)
-    d = tempfile.mkdtemp(prefix="pf_medir_noche_")
+    d = temporales.carpeta("pf_medir_noche_")
     try:
         folder = os.path.join(d, "sesion")
         work = os.path.join(folder, "Editadas", ".phootflow")

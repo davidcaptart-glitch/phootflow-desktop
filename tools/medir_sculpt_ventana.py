@@ -7,11 +7,11 @@ Cada movimiento se mide desde que llega el ratón hasta que la tarjeta ha termin
 """
 import os
 import sys
-import tempfile
 import time
 
 os.environ["QT_QPA_PLATFORM"] = "windows"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 import numpy as np  # noqa: E402
@@ -32,7 +32,7 @@ def main() -> None:
     QSurfaceFormat.setDefaultFormat(f)
     app = QApplication(sys.argv[:1])
     app.setStyleSheet(T.QSS)
-    tmp = tempfile.mkdtemp()
+    tmp = temporales.carpeta("pf_medir_")
     w = SculptView(os.path.join(tmp, "cfg"))
     w._warn = w._info = print
     w.setAttribute(Qt.WA_ShowWithoutActivating)

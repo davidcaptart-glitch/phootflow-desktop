@@ -13,8 +13,8 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import tempfile
 
+import temporales
 import ratings as RT
 from workspaces import photo_sessions as PS
 from textos import claro
@@ -221,7 +221,11 @@ def write_files(rows: list[dict], specs: dict, dest, known: dict, faces=None, pr
     import free_export as FE
     res = {"files": [], "notes": [], "errors": [], "cancelled": False}
     taken, base, total = set(), 0, len(rows) * len(specs)
-    tmp = tempfile.mkdtemp(prefix="pf_fotos_")
+    if rows and specs:
+        import disco
+        each = sum(min(disco._size(r["path"]) or 12e6, 12e6) for r in rows)
+        disco.require(os.path.dirname(dest(rows[0], 0, next(iter(specs)))), each * len(specs), "la entrega")
+    tmp = temporales.carpeta("pf_fotos_")
     try:
         for i, r in enumerate(rows):
             if cancel():

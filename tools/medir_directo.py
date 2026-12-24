@@ -15,7 +15,6 @@ import os
 import shutil
 import statistics
 import sys
-import tempfile
 import time
 from ctypes import wintypes
 from unittest import mock
@@ -23,6 +22,7 @@ from unittest import mock
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 import engine as E                                # noqa: E402
@@ -197,7 +197,7 @@ if __name__ == "__main__":
     ap.add_argument("n", type=int, nargs="?", default=0)
     ap.add_argument("--hilos", type=int, default=2)
     a = ap.parse_args()
-    d = tempfile.mkdtemp(prefix="pf_directo_")
+    d = temporales.carpeta("pf_directo_")
     try:
         {"fotos": photos, "sesion": session, "caras": faces}[a.que](d, a.n or {"fotos": 6, "sesion": 500, "caras": 2000}[a.que], a.hilos)
     finally:

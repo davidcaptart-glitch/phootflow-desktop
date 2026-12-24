@@ -14,8 +14,9 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
+
+import temporales
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -70,7 +71,7 @@ def child(path: str, upscale: float) -> None:
 
 
 def run(mp: float, upscale: float) -> dict:
-    tmp = tempfile.mkdtemp()
+    tmp = temporales.carpeta("pf_medir_")
     try:
         p = os.path.join(tmp, "sintetica.tif")
         w, h = make_tiff(p, mp)

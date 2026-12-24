@@ -999,14 +999,14 @@ def _solid_scene(engine, path: str, r: dict | None, stop=None, seconds: float | 
     o, en una pieza de FORMS, rehaciendo su receta. Cada cuerpo de un STEP/IGES va como referencia: sin unirlos, nada que pueda
     fallar. Devuelve (escena, cuerpo de la pieza o {}). `ModelError` si no sale."""
     import shutil
-    import tempfile
+    import temporales
     import threading
     from forms import doc as FD
     from forms import export as FX
     from forms import importer as FI
     from forms import package as FP
     from forms.engine import EngineError
-    tmp = tempfile.mkdtemp(prefix="pf3d-")
+    tmp = temporales.carpeta("pf3d-")
     try:
         if r is not None:
             part = FD.new_part()

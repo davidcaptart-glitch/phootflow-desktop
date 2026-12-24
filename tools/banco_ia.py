@@ -11,9 +11,9 @@ Markdown) va a %APPDATA%\\PhootFlow\\ia\\bancos\\. Lo lanza la persona: nunca un
 """
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # Sin las fuentes de Windows, «offscreen» pinta y mide con una de respaldo: los textos no caben como en PhootFlow y la
 # comprobación no ve fuentes que faltan (el banco del 23/12 se pasó así). Las mismas que las pruebas (tests/_qt_env).
@@ -44,7 +44,7 @@ def main(argv):
         if not LA.installed(cfg):
             print("La IA del equipo no está: pon PHOOTFLOW_IA_LOCAL con la carpeta del programa y el modelo.")
             return 1
-        work = tempfile.mkdtemp(prefix="phootflow_banco_")       # encargos aparte: nada toca los tuyos
+        work = temporales.carpeta("phootflow_banco_")       # encargos aparte: nada toca los tuyos
         BU.Budget(work).set_limits(1.0, 10.0)
         server = LA.LlamaServer(work, idle=0)
         prov = LA.Local(server, work)

@@ -21,9 +21,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # NamedTemporaryFile, el APPDATA de prueba…) y para los procesos que lancen (TEMP/TMP), borrada al salir. Antes
 # quedaba todo en %TEMP%: decenas de miles de carpetas `tmp*`. Solo se borra la que crea este mismo proceso (su ruta
 # exacta, nunca por patrón), así que vale con varias baterías a la vez. Si quien importa esto ya va dentro de la
-# carpeta de otro proceso de pruebas (un hijo), crea la suya dentro y borra solo esa.
+# carpeta de otro proceso de pruebas (un hijo), crea la suya dentro y borra solo esa. Está dentro de la de `aislar`, que
+# se borra después y, si el proceso se cae, la quita `temporales.limpiar`.
 _BASE = tempfile.gettempdir()
-TEMP_ROOT = tempfile.mkdtemp(prefix=f"phootflow-pruebas-{os.getpid()}-", dir=_BASE)
+TEMP_ROOT = tempfile.mkdtemp(prefix="p-", dir=_BASE)
 tempfile.tempdir = TEMP_ROOT
 os.environ["TEMP"] = os.environ["TMP"] = TEMP_ROOT
 

@@ -8,10 +8,10 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from library import adapters as A  # noqa: E402
 from library import catalog as C  # noqa: E402
@@ -55,7 +55,7 @@ def timed(fn):
 
 
 def main():
-    tmp = tempfile.mkdtemp()
+    tmp = temporales.carpeta("pf_medir_")
     cfg = os.path.join(tmp, "cfg")
     os.makedirs(cfg)
     per = N // len(SESSIONS)

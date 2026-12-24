@@ -26,9 +26,9 @@ vídeo (su visor no graba). Un módulo sin nada abierto, o que no puede hacer la
 from __future__ import annotations
 
 import os
-import tempfile
 import threading
 
+import temporales
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QMessageBox
@@ -202,7 +202,7 @@ def share(view, module: str, cfg: str, parent=None, on_done=None) -> dict | None
     if fn is None:
         _ask(parent, tr("Compartir"), tr("Desde aquí aún no se comparte: usa Exportar."), [tr("Entendido")])
         return None
-    tmp = tempfile.mkdtemp(prefix="pf_compartir_")
+    tmp = temporales.carpeta("pf_compartir_")
     try:
         title, ref, raw = fn(view, tmp)
     except NotYet as e:

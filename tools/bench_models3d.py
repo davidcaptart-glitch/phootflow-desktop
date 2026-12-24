@@ -9,10 +9,10 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 
@@ -67,7 +67,7 @@ def main() -> None:
     app = QApplication.instance() or QApplication([])
     from library import catalog as C
     from library import models3d as M
-    tmp = tempfile.mkdtemp()
+    tmp = temporales.carpeta("pf_medir_")
     try:
         cfg, models = os.path.join(tmp, "cfg"), os.path.join(tmp, "modelos")
         t0 = time.time()

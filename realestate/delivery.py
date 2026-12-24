@@ -21,9 +21,9 @@ import csv
 import json
 import os
 import shutil
-import tempfile
 import time
 
+import temporales
 import cv2
 import numpy as np
 
@@ -237,7 +237,7 @@ def publish_gallery(drive, cfg: str, doc: dict, title: str = "", profile: str = 
     plan = plan_gallery(cfg, doc)
     if not plan["rows"]:
         raise ValueError("No hay fotos elegidas que enviar.")
-    tmp = tempfile.mkdtemp(prefix="pf_inmo_")
+    tmp = temporales.carpeta("pf_inmo_")
     try:
         items = []
         for i, x in enumerate(plan["rows"]):

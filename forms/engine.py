@@ -8,6 +8,7 @@ Una línea JSON por mensaje; lo grande va en archivos de la carpeta del trabajo 
 """
 from __future__ import annotations
 
+import atexit
 import collections
 import contextlib
 import itertools
@@ -17,14 +18,17 @@ import queue
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
+import weakref
+
+import temporales
 
 ENV = "PHOOTFLOW_OCCT"
 START_SECONDS = 30.0
 SECONDS, MB = 60.0, 4000
 PER_FACE = 0.1                  # s de más por cada cara importada: una chapa con 2.500 agujeros tarda medio minuto en rehacerse
+STOP_SECONDS = 30.0             # lo que se espera a que deje un cálculo antes de parar el proceso (OCCT no se puede interrumpir a mitad de una operación)
 CODES = {
     "missing": "El motor de sólidos no está instalado.",
     "start": "El motor de sólidos no ha podido arrancar.",
@@ -173,7 +177,9 @@ class Engine:
     @property
     def work_dir(self) -> str:
         if not self._work or not os.path.isdir(self._work):
-            self._work = tempfile.mkdtemp(prefix="pf_forms_")
+            self._work = temporales.carpeta("pf_forms_")
+            me = weakref.ref(self)                     # si nadie lo cierra: el proceso la tiene abierta y no dejaría borrarla al salir
+            atexit.register(lambda: (e := me()) is not None and e.close())
         return self._work
 
     def start(self) -> dict:
@@ -268,8 +274,9 @@ class Engine:
 
     # --- trabajos
     def call(self, op: str, data: dict | None = None, seconds: float | None = None, progress=None,
-             cancel: threading.Event | None = None) -> dict:
-        """Hace `op` y devuelve su resultado. `progress(valor, texto)`; `cancel` = un `Event` (el de `ai_core.jobs.Job`)."""
+             cancel: threading.Event | None = None, soft: threading.Event | None = None) -> dict:
+        """Hace `op` y devuelve su resultado. `progress(valor, texto)`; `cancel` = un `Event` (el de `ai_core.jobs.Job`): para el proceso en el
+        acto. `soft` = otro: le pide que lo deje, y el proceso sigue vivo con lo que ya sabe; si tarda en contestar, se para."""
         with self._lock:
             self.start()
             n = next(self._ids)
@@ -278,7 +285,7 @@ class Engine:
             with open(os.path.join(job, "in.json"), "w", encoding="utf-8") as f:
                 json.dump(data or {}, f, ensure_ascii=False)
             faces = sum(len(s.get("faces") or ()) for s in (data or {}).get("steps") or () if s.get("path"))
-            end = time.monotonic() + (seconds or max(self.seconds, PER_FACE * faces))
+            asked, end = False, time.monotonic() + (seconds or max(self.seconds, PER_FACE * faces))
             try:
                 self._p.stdin.write(json.dumps({"id": n, "op": op, "dir": job}) + "\n")
                 self._p.stdin.flush()
@@ -289,12 +296,15 @@ class Engine:
                 if cancel is not None and cancel.is_set():
                     self.kill()
                     raise EngineError("cancelled")
+                if soft is not None and soft.is_set() and not asked:
+                    asked, end = True, min(end, time.monotonic() + STOP_SECONDS)
+                    open(os.path.join(job, "stop"), "w").close()
                 left = end - time.monotonic()
                 if left <= 0:
                     self.kill()
-                    raise EngineError("timeout")
+                    raise EngineError("cancelled" if asked else "timeout")
                 try:
-                    msg = self._out.get(timeout=min(left, 0.05 if cancel is not None else left))
+                    msg = self._out.get(timeout=min(left, 0.05 if cancel is not None or soft is not None and not asked else left))
                 except queue.Empty:
                     continue
                 if msg is None:
@@ -306,6 +316,8 @@ class Engine:
                 if msg.get("event") == "progress":
                     if progress:
                         progress(float(msg.get("value") or 0), str(msg.get("text") or ""))
+                elif msg.get("event") == "stopped":
+                    raise EngineError("cancelled")
                 elif msg.get("event") == "failed":
                     raise EngineError("failed", str(msg.get("message") or ""), str(msg.get("said") or ""))
                 elif msg.get("event") == "done":

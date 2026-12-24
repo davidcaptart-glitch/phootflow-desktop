@@ -38,17 +38,17 @@ def main(argv):
     cfg = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow")
     server, tier = None, ""                     # nivel: solo con el proveedor de verdad (el de Ajustes o --nivel)
     if "--falso" in argv:                       # en una carpeta aparte: nada toca tus ajustes ni tus encargos
-        import tempfile
-        cfg = tempfile.mkdtemp(prefix="phootflow_bateria_")
+        import temporales
+        cfg = temporales.carpeta("phootflow_bateria_")
         BU.Budget(cfg).set_limits(1.0, 10.0)
         prov, save = PV.FakeProvider([]), False
     elif "--local" in argv:                     # la IA del equipo, en una carpeta aparte; solo mide, no aprueba
-        import tempfile
+        import temporales
         from ai_system import local_api as LA
         if not LA.installed(cfg):
             print("La IA del equipo no está: pon PHOOTFLOW_IA_LOCAL con la carpeta del programa y el modelo.")
             return 1
-        cfg = tempfile.mkdtemp(prefix="phootflow_bateria_")
+        cfg = temporales.carpeta("phootflow_bateria_")
         BU.Budget(cfg).set_limits(1.0, 10.0)
         server = LA.LlamaServer(cfg, idle=0)
         prov, save = LA.Local(server, cfg), False

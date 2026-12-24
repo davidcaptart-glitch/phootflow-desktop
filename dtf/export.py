@@ -28,6 +28,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
+import temporales
 import numpy as np
 
 import production_core as PC
@@ -283,7 +284,7 @@ def export_plate(doc: dict, sheet_id: str, profile: dict | None, folder: str, op
     finals = names(folder, f"{safe(doc['name'])}_{safe(sheet['name'])}", suffixes)
     parts = [_part(f) for f in finals]
     by = dict(zip(suffixes, parts))
-    tmp = tempfile.mkdtemp(prefix="phootflow_dtf_")
+    tmp = temporales.carpeta("phootflow_dtf_")
     tiles: dict[tuple, Tile] = {}
     moved: list[str] = []
     try:

@@ -3,14 +3,15 @@ JPG de Entrega/Color). Archivos vacíos en una carpeta temporal que se borra al 
 
     python tools/bench_library.py [N]
 """
-import os, sys, json, time, tempfile, shutil
+import os, sys, json, time, shutil
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from library import catalog as C, modules as M, adapters as A, sessions as LS
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 10000
-tmp = tempfile.mkdtemp(); cfg = os.path.join(tmp, "cfg"); os.makedirs(cfg)
+tmp = temporales.carpeta("pf_medir_"); cfg = os.path.join(tmp, "cfg"); os.makedirs(cfg)
 ses = os.path.join(tmp, "Boda"); out = os.path.join(ses, "Editadas"); work = os.path.join(out, ".phootflow")
 os.makedirs(work); os.makedirs(os.path.join(out, "Entrega", "Color"))
 rows = {}; rev = {}

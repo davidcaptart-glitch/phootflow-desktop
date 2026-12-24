@@ -39,6 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 
@@ -354,7 +355,7 @@ def _bench_ui(photos, folder, out, rep: Report, problems: list, review_steps: in
     from PySide6.QtWidgets import QApplication
 
     # los ajustes de la ventana, en una carpeta temporal: nunca los de David
-    qs_dir = tempfile.mkdtemp(prefix="phootflow_bench_qs_")
+    qs_dir = temporales.carpeta("phootflow_bench_qs_")
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, qs_dir)
     import app as A

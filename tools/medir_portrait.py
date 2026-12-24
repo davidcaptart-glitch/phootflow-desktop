@@ -8,10 +8,10 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import temporales  # noqa: E402
 import aislar  # noqa: E402
 aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 import tests._qt_env  # noqa: E402,F401
@@ -57,7 +57,7 @@ def main() -> None:
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     app = QApplication.instance() or QApplication([])
-    d = tempfile.mkdtemp()
+    d = temporales.carpeta("pf_medir_")
     out = []
 
     def step(name, fn):

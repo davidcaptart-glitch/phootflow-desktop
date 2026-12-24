@@ -16,9 +16,9 @@ from __future__ import annotations
 import datetime as dt
 import os
 import shutil
-import tempfile
 import time
 
+import temporales
 import nightlife.model as NM
 import nightlife.photos as NP
 from workspaces import photo_delivery as FD
@@ -188,7 +188,7 @@ def publish(drive, cfg: str, doc: dict, r: dict, rows: list[dict], way: str = "l
     if way == "mail" and not people:
         raise NotAllowed("Pon al menos un correo.")
     title, ref, n = title or f"{doc['name']} · {r['name']}", ref_of(doc, r["id"], way), len(p["ok"])
-    tmp = tempfile.mkdtemp(prefix="pf_noche_")
+    tmp = temporales.carpeta("pf_noche_")
     try:
         done = []
         for i, x in enumerate(p["ok"]):

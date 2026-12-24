@@ -371,7 +371,7 @@ def _forms(path: str) -> dict:
     """Pieza, pieza soldada o ensamblaje (D-287): se ve el STEP que lleva dentro; sin él (versión gratuita) o sin motor, su
     miniatura. La receta suelta de antes se rehace. El STEP se saca a una carpeta temporal, nunca junto al archivo."""
     import shutil
-    import tempfile
+    import temporales
 
     from forms import doc as D
     from forms import kinds as K
@@ -392,7 +392,7 @@ def _forms(path: str) -> dict:
     extra = {"what": what.name if what else "", "warn": "Se ve como estaba antes de los últimos cambios" if r["stale"] else ""}
     why = ""
     if r["step"]:
-        tmp = tempfile.mkdtemp(prefix="visor-")
+        tmp = temporales.carpeta("visor-")
         try:
             p = os.path.join(tmp, "solido.step")
             with open(p, "wb") as f:

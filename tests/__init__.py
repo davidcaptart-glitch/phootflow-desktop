@@ -8,4 +8,4 @@ if _ROOT not in sys.path:
 
 import aislar  # noqa: E402
 
-aislar.activate()
+aislar.activate(temp=True)

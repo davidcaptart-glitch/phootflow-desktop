@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 
+import temporales
 import numpy as np
 
 from . import colors as CO
@@ -288,7 +289,7 @@ def package(engine, store, cfg: str, doc: dict, path: str, png: bytes | None = N
     receta es lo que manda. `step=False` = sin sólido (versión gratuita)."""
     folder, raw, notes = store.project_dir(cfg, doc["id"]), None, []
     if step:
-        tmp = tempfile.mkdtemp(prefix="phootflow-step-")
+        tmp = temporales.carpeta("phootflow-step-")
         try:
             r = save(engine, tree(doc, folder), os.path.join(tmp, "solido.step"), progress=progress, cancel=cancel)
             with open(r["path"], "rb") as f:

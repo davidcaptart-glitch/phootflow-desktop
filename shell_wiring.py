@@ -748,6 +748,11 @@ def install(shell, v) -> None:
         shell._expiry_timer.start()
     except Exception:
         pass
+    try:   # carpetas temporales que dejó un PhootFlow que se cayó hace más de un día: solo las suyas (`temporales`)
+        import temporales
+        temporales.limpiar_aparte()
+    except Exception:
+        pass
     try:   # una foto que pasa a «no» y sigue en enlaces abiertos: se avisa con «Quitarla de los enlaces» (nunca sola)
         import exposure_ui as EXU
         import library_ui as LU

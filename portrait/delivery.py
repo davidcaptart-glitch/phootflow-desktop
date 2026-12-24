@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 import time
 
+import temporales
 import portrait.model as RM
 import portrait.profiles as RP
 import portrait.selection as SEL
@@ -215,7 +215,7 @@ def publish_gallery(drive, cfg: str, doc: dict, rows: list[dict], title: str = "
             raise NotAllowed("Es una sesión sensible: solo se envía por correo a personas concretas. Pon el correo del "
                              "cliente.")
         _close_open_links(cfg, doc, drive)                       # si antes se compartió con enlace, se cierra
-    tmp = tempfile.mkdtemp(prefix="pf_retrato_")
+    tmp = temporales.carpeta("pf_retrato_")
     try:
         imgs = []
         for i, r in enumerate(plan["rows"]):
