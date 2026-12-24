@@ -160,6 +160,50 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(a.geometry(), free)
         sh.close()
 
+    def test_sobre_un_lienzo_se_encoge_y_baja_a_la_barra(self):
+        import assistant_state as S
+        import assistant_ui as AU
+        from PySide6.QtWidgets import QFrame, QPushButton, QWidget
+
+        class Lienzo(QWidget):
+            def paintEvent(self, _e):
+                pass
+        sh = self.make()
+        sh.show()
+        a = sh.assistant
+        a._place()
+        free = a.geometry()
+        bar = QFrame(sh)
+        bar.setObjectName(AU.DOCK)
+        bar.setGeometry(0, 568, 900, 32)
+        b = QPushButton("Colaboración", bar)
+        b.setGeometry(770, 2, 120, 28)
+        cv = Lienzo(sh)
+        cv.setGeometry(0, 0, 900, 568)
+        for w in (bar, cv):
+            w.show()
+        a._place()
+        self.assertTrue(a.small)
+        self.assertFalse(a.geometry().intersects(cv.geometry()))
+        self.assertLess(a.geometry().right(), 770)
+        a.show_state(S.AssistantState("error", 0.0, message="No se pudo guardar"))
+        self.assertTrue(a.badge.isVisibleTo(a) and a.bubble.isVisibleTo(a))
+        a._fold_bubble()                                      # la nube se recoge; el aviso no se pierde
+        self.assertFalse(a.bubble.isVisibleTo(a))
+        self.assertTrue(a.badge.isVisibleTo(a))
+        self.assertFalse(a.geometry().intersects(cv.geometry()))
+        a.toggle_bubble()
+        a._fold_bubble()                                      # abierta a propósito, se queda
+        self.assertTrue(a.bubble.isVisibleTo(a))
+        a.toggle_bubble()
+        a.show_state(S.AssistantState("idle", 0.0))
+        cv.hide()
+        bar.hide()
+        a._place()
+        self.assertFalse(a.small)
+        self.assertEqual(a.geometry(), free)
+        sh.close()
+
     def test_estados_y_nube(self):
         import assistant_state as S
         sh = self.make()

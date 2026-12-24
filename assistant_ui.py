@@ -14,8 +14,8 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QMovie
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsView,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
 
 import assistant_prefs as AP
 import assistant_state as AS
@@ -27,6 +27,10 @@ BADGE_COLOR = {"error": T.DANGER, "completed": T.OK, "waiting_approval": T.WARN}
 SIZE = 96
 AVOID = "assistantAvoid"   # propiedad de lo que la mascota no debe tapar (los módulos la ponen en sus botones)
 CONTROLS = (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit)   # nunca debajo de la mascota
+SMALL = 30                # sobre un lienzo se encoge y baja a la barra de abajo: no tapa el dibujo
+CANVAS = "assistantCanvas"   # propiedad para decir a mano que algo es (True) o no es (False) un lienzo
+DOCK = "hsBar"            # la barra «Historial ▴ · Colaboración ▴» de abajo del Shell
+BUBBLE_MS = 7000          # encogida, la nube se recoge sola; el distintivo del aviso se queda hasta atenderlo
 PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
 QSS = f"""
@@ -124,7 +128,10 @@ class Assistant(QWidget):
         self.bubble.mute.connect(self._mute)
         self.bubble.seen.connect(self._seen)
         v.addWidget(self.bubble, 0, Qt.AlignRight)
-        holder = QWidget()
+        holder = self.holder = QWidget()
+        self.side = SIZE
+        self.small = False
+        self._fold = QTimer(self, singleShot=True, interval=BUBBLE_MS, timeout=self._fold_bubble)
         holder.setFixedSize(SIZE, SIZE)
         self.view = MU.MascotView(self.mascot, SIZE, "idle", holder)
         self.view.setGeometry(0, 0, SIZE, SIZE)
@@ -161,13 +168,15 @@ class Assistant(QWidget):
         self._go_pose(pose)
         b = m.badge(st.state) if m else ""
         if b:
-            self.badge.setPixmap(icons.pixmap(BADGE_ICON.get(b, b), 15, BADGE_COLOR.get(st.state, T.ACCENT_HOVER)))
+            self._badge = (BADGE_ICON.get(b, b), BADGE_COLOR.get(st.state, T.ACCENT_HOVER))
+            self.badge.setPixmap(icons.pixmap(self._badge[0], self._badge_px(), self._badge[1]))
         self.badge.setVisible(bool(b))
         text = st.message or ""
         auto = st.state in ("suggesting", "waiting_approval", "error", "completed")
         if text and (auto or self.bubble_open):
             self.bubble.set_content(m.name if m else "", st.state, text)
             self.bubble.show()
+            self._fold.start()
         elif not self.bubble_open or not text:
             self.bubble.hide()
         self._place()
@@ -180,6 +189,7 @@ class Assistant(QWidget):
             text = self.state.message or SL.tr("¿En qué te ayudo? Pronto podrás pedírmelo aquí.")
             self.bubble.set_content(self.mascot.name if self.mascot else "", self.state.state, text)
             self.bubble.show()
+            self._fold.stop()                # abierta a propósito: se queda
         else:
             self.bubble.hide()
         self._place()
@@ -205,15 +215,17 @@ class Assistant(QWidget):
         mv.jumpToFrame(0)
         fs = mv.currentImage().size()
         if fs.height() > 0:
-            mv.setScaledSize(QSize(round(fs.width() * SIZE / fs.height()), SIZE))
+            mv.setScaledSize(QSize(round(fs.width() * self.side / fs.height()), self.side))
         self._movie, self._then = mv, then
         self.view.pose = "transition"
-        self.view.setMovie(mv)
-        if reverse:
+        if reverse:                          # hacia atrás QMovie no reduce el fotograma: se reduce aquí
+            mv.setScaledSize(QSize())
             self._frame = mv.frameCount() - 1
             mv.jumpToFrame(self._frame)
+            self._show_frame()
             self._rev.start(max(20, mv.nextFrameDelay() or 42))
         else:
+            self.view.setMovie(mv)
             mv.frameChanged.connect(lambda i: i >= mv.frameCount() - 1 and QTimer.singleShot(0, self._end_transition))
             mv.start()
 
@@ -223,6 +235,15 @@ class Assistant(QWidget):
             self._end_transition()
             return
         self._movie.jumpToFrame(self._frame)
+        self._show_frame()
+
+    def _show_frame(self) -> None:
+        pm = self._movie.currentPixmap()
+        if not pm.isNull():
+            r = self.devicePixelRatioF()
+            pm = pm.scaledToHeight(round(self.side * r), Qt.SmoothTransformation)
+            pm.setDevicePixelRatio(r)
+            self.view.setPixmap(pm)
 
     def _end_transition(self) -> None:
         then = getattr(self, "_then", self.pose)
@@ -261,25 +282,91 @@ class Assistant(QWidget):
         return True
 
     # ------------------------------------------------------------------ sitio
+    def _badge_px(self) -> int:
+        return 9 if self.small else 15
+
+    def _fold_bubble(self) -> None:
+        """Sobre un lienzo la nube no se queda encima del dibujo: el aviso sigue en el distintivo, y un clic la abre."""
+        if self.small and self.bubble.isVisible() and not self.bubble_open:
+            self.bubble.hide()
+            self._place()
+
+    def _set_small(self, on: bool) -> None:
+        if on == self.small:
+            return
+        import icons
+        self.small, self.side = on, SMALL if on else SIZE
+        self._stop_transition()
+        self.holder.setFixedSize(self.side, self.side)
+        self.view.setGeometry(0, 0, self.side, self.side)
+        self.view.h = self.side
+        self.view.pose = ""
+        self.view.show_pose(self.pose)
+        b = 15 if on else 26
+        self.badge.setFixedSize(b, b)
+        self.badge.setStyleSheet(f"border-radius: {b // 2}px;")
+        self.badge.move(self.side - b, 0)
+        if getattr(self, "_badge", None):
+            self.badge.setPixmap(icons.pixmap(self._badge[0], self._badge_px(), self._badge[1]))
+        self.view.setToolTip(self.mascot.name if on and self.mascot else "")
+        self.layout().activate()
+
+    def _over_canvas(self, p, seen: list) -> bool:
+        """¿Caería encima de un lienzo a su tamaño normal?"""
+        x, y = self._clear_of(p, QRect(p.width() - SIZE - 24, p.height() - SIZE - 34, SIZE, SIZE), seen)
+        r = QRect(x, y, SIZE, SIZE)
+        for w in seen:
+            if _is_canvas(w):
+                g = w.visibleRegion().boundingRect()
+                if QRect(w.mapTo(p, g.topLeft()), g.size()).intersects(r):
+                    return True
+        return False
+
+    def _dock(self, p, seen: list) -> bool:
+        """Encogida, en la barra de abajo y a la izquierda de sus botones. False si no hay barra o no cabe."""
+        bar = next((w for w in seen if w.objectName() == DOCK), None)
+        if bar is None:
+            return False
+        kids = []
+        for w in seen:
+            if w.parentWidget() is bar:                  # de una etiqueta estirada cuenta su texto, no el hueco que ocupa
+                wide = min(w.width(), w.sizeHint().width() if w.text() else 0) if isinstance(w, QLabel) else w.width()
+                if wide:
+                    kids.append(QRect(w.mapTo(p, QPoint(0, 0)), QSize(wide, w.height())))
+        g = QRect(bar.mapTo(p, QPoint(0, 0)), bar.size())
+        y = g.center().y() - SMALL // 2 + 1
+        for x in range(g.right() - SMALL - 8, g.left(), -4):
+            if not any(k.intersects(QRect(x - 8, y, SMALL + 16, SMALL)) for k in kids):
+                self.adjustSize()
+                sz = self.sizeHint()
+                self.resize(sz)
+                self.move(max(0, x + SMALL - sz.width()), max(0, y + SMALL - sz.height()))
+                self.raise_()
+                return True
+        return False
+
     def _place(self) -> None:
         p = self.parentWidget()
         if p is None:
+            return
+        seen = _on_screen(p)
+        self._set_small(self._over_canvas(p, seen))
+        if self.small and self._dock(p, seen):
             return
         self.adjustSize()
         sz = self.sizeHint()
         self.resize(sz)
         x, y = p.width() - sz.width() - 24, p.height() - sz.height() - 34
-        x, y = self._clear_of(p, QRect(x, y, sz.width(), sz.height()))
+        x, y = self._clear_of(p, QRect(x, y, sz.width(), sz.height()), seen)
         self.move(max(0, x), max(0, y))
         self.raise_()
 
     @staticmethod
-    def _clear_of(p, r: QRect) -> tuple[int, int]:
+    def _clear_of(p, r: QRect, seen: list) -> tuple[int, int]:
         """Dónde no tapa nada de lo que un módulo marca con la propiedad AVOID. Un panel alto de un lado (Propiedades,
         Referencias, la ficha de Events) la aparta a su izquierda con 16 px de aire; un botón o una tarjeta de la
         esquina (como «Capas ▴» de Vector), la sube hasta quedar encima con 8 px."""
         x, y = r.x(), r.y()
-        seen = _on_screen(p)
         marked = [w for w in seen if w.property(AVOID)]
         tall = lambda g: g.height() > 2 * r.height() and g.height() > p.height() // 2   # noqa: E731
         boxes = [QRect(w.mapTo(p, QPoint(0, 0)), w.size()) for w in marked]
@@ -316,6 +403,19 @@ class Assistant(QWidget):
             if best is None or c < best[0]:
                 best = (c, x, y)
         return best[1:] if best else (r.x(), r.y())
+
+
+def _is_canvas(w) -> bool:
+    """Una zona de trabajo grande que se pinta sola (dibujo, foto, plancha, 3D): lo marcado manda; si no, por lo que es."""
+    mark = w.property(CANVAS)
+    if mark is not None:
+        return bool(mark)
+    if w.width() < 240 or w.height() < 180:
+        return False
+    if isinstance(w, QGraphicsView) or w.inherits("QOpenGLWidget"):
+        return True
+    return w.layout() is None and not w.inherits("QAbstractScrollArea") and any(
+        "paintEvent" in c.__dict__ for c in type(w).__mro__ if not c.__module__.startswith(("PySide6", "Shiboken")))
 
 
 def _on_screen(p) -> list:
