@@ -482,6 +482,7 @@ def work_note() -> QFrame:
     ic = QLabel()
     ic.setPixmap(svg_pixmap("gear", 16, T.MUTED))
     h.addWidget(ic, 0, Qt.AlignTop)
+    f.setProperty("assistantAvoid", True)       # la mascota no tapa la nota
     t = label("<b style='color:#fff'>Aquí, cómo funciona PhootFlow.</b> Cómo se edita cada trabajo (LUT, revelado, "
               "B/N, formatos, qué exportar) sigue en ⚙ de su sesión, con sus perfiles.", "ajNoteText", True)
     h.addWidget(t, 1)
@@ -519,16 +520,55 @@ class SettingsScreen(QWidget):
         self.help.setFixedWidth(286)
         self.help.setProperty("assistantAvoid", True)   # la mascota no tapa la ayuda
         h.addWidget(self.help)
-        self.pages: dict[str, Page] = {}
+        # Cada sección se rellena al verse la primera vez (o, sin prisa, poco después de abrir): abrir los Ajustes
+        # no construye las catorce de golpe. Lo que necesita todas (buscar, resaltar un ajuste, `pages`, un control
+        # de otra sección) las termina antes.
+        self._pages: dict[str, Page] = {}
+        self._unbuilt: list[str] = []
         for key, _t, _s in AS.SECTIONS:
             p = Page(key)
-            getattr(self, "_build_" + key)(p)
-            self.pages[key] = p
+            self._pages[key] = p
+            self._unbuilt.append(key)
             self.stack.addWidget(p)
             self.help.addWidget(self._help(key))
         self.current = ""
-        self.rows_by_key = {r.key: (k, r) for k, pg in self.pages.items() for r in pg.rows() if r.key}
         self.show_section("general")
+        self._later = QTimer(self, singleShot=True, interval=400, timeout=self._build_next)
+        self._later.start()
+
+    def _ensure(self, key: str) -> None:
+        if key in self._unbuilt:
+            self._unbuilt.remove(key)
+            getattr(self, "_build_" + key)(self._pages[key])
+
+    def _ensure_all(self) -> None:
+        for key in list(self.__dict__.get("_unbuilt") or ()):
+            self._ensure(key)
+
+    def _build_next(self) -> None:
+        """Una sección por vuelta, sin parar la ventana más de lo que tarda una."""
+        if self._unbuilt:
+            self._ensure(self._unbuilt[0])
+            if self._unbuilt:
+                self._later.setInterval(0)
+                self._later.start()
+
+    @property
+    def pages(self) -> dict:
+        self._ensure_all()
+        return self._pages
+
+    @property
+    def rows_by_key(self) -> dict:
+        return {r.key: (k, r) for k, pg in self.pages.items() for r in pg.rows() if r.key}
+
+    def __getattr__(self, name: str):
+        """Un control de una sección que aún no se ha rellenado: se rellenan todas y se busca otra vez."""
+        d = self.__dict__
+        if name.startswith("__") or not d.get("_unbuilt"):
+            raise AttributeError(name)
+        self._ensure_all()
+        return object.__getattribute__(self, name)
 
     # ---------------------------------------------------------- columnas
     def _nav(self) -> QFrame:
@@ -626,11 +666,12 @@ class SettingsScreen(QWidget):
 
     # ---------------------------------------------------------- navegar y buscar
     def show_section(self, key: str) -> None:
-        if key not in self.pages:
+        if key not in self._pages:
             return
+        self._ensure(key)
         self.current = key
         self.nav_btns[key].setChecked(True)
-        self.stack.setCurrentWidget(self.pages[key])
+        self.stack.setCurrentWidget(self._pages[key])
         self.help.setCurrentIndex([k for k, _t, _s in AS.SECTIONS].index(key))
         refresh = getattr(self, "_refresh_" + key, None)
         if refresh is not None:
@@ -669,8 +710,9 @@ class SettingsScreen(QWidget):
         self.search_box.style().polish(self.search_box)
         self.search_icon.setPixmap(svg_pixmap("search", 15, PINK_SOFT if q else T.MUTED))
         first = ""
+        pages = self.pages if q else self._pages     # buscar mira en todas: se terminan de rellenar
         for key, _t, _s in AS.SECTIONS:
-            n = self.pages[key].filter(q)
+            n = pages[key].filter(q)
             if key == "keys" and q:
                 n += self._filter_keys(q)
             c = self.counts[key]

@@ -211,8 +211,34 @@ class Pantalla(unittest.TestCase):
         self.scr.search.setText("")
         self.assertFalse(self.scr.nav_btns["storage"].property("dim"))
 
+    def test_secciones_al_verse(self):
+        """Abrir los Ajustes rellena solo la sección que se ve; las demás, al verse o poco después."""
+        import app_settings as AS
+        from PySide6.QtWidgets import QWidget
+        import app_settings_ui as ASU
+        scr = ASU.SettingsScreen(self.cfg, self.sh)
+        try:
+            self.assertEqual(len(scr._unbuilt), len(AS.SECTIONS) - 1)
+            self.assertNotIn("general", scr._unbuilt)
+            scr.show_section("color")
+            self.assertNotIn("color", scr._unbuilt)
+            self.assertTrue(scr.rows_by_key)                     # lo que necesita todas las termina
+            self.assertEqual(scr._unbuilt, [])
+        finally:
+            scr.deleteLater()
+        import app_settings_ui as ASU
+        scr = ASU.SettingsScreen(self.cfg, self.sh)
+        try:
+            missing = [n for n in ("keys_ed",) if n not in scr.__dict__]
+            self.assertTrue(missing)
+            self.assertIsInstance(scr.keys_ed, QWidget)          # un control de otra sección: se rellenan antes
+            self.assertEqual(scr._unbuilt, [])
+        finally:
+            scr.deleteLater()
+
     def test_etiquetas_de_la_maqueta(self):
         from PySide6.QtWidgets import QLabel
+        self.scr.pages                       # las secciones se rellenan al verse: aquí, todas
         moved = [lb for lb in self.scr.findChildren(QLabel, "ajMoved")]
         new = [lb for lb in self.scr.findChildren(QLabel, "ajNew")]
         self.assertEqual(len(moved), 5)      # nube, caras ×2, hilos, calidad
