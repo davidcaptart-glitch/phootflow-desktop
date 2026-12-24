@@ -80,10 +80,13 @@ class Source:
     """Una carpeta o tarjeta de la que entran fotos (con sus subcarpetas). `store` guarda lo ya traído."""
 
     def __init__(self, root: str, dest: str, store, settle: float = 1.5, give_up: float = 60.0, min_free: int = 0,
-                 clock=None):
+                 clock=None, own: bool = False):
+        """`own` = la bandeja de PhootFlow donde deja fotos la cámara o el móvil (`live/ftp.py`, `live/phone.py`): lo que ya
+        está copiado y comprobado en la sesión se quita de ella. En una tarjeta nunca se borra nada."""
         self.root, self.dest, self.store, self.min_free = os.path.abspath(root), os.path.abspath(dest), store, min_free
         a, b = os.path.normcase(self.root), os.path.normcase(self.dest)
-        if a == b or b.startswith(a.rstrip("\\/") + os.sep) or a.startswith(b.rstrip("\\/") + os.sep):
+        self.own = own
+        if a == b or not own and (b.startswith(a.rstrip("\\/") + os.sep) or a.startswith(b.rstrip("\\/") + os.sep)):
             raise ValueError("La carpeta de origen y la de la sesión no pueden estar una dentro de la otra")
         self.kw = dict(settle=settle, give_up=give_up, **({"clock": clock} if clock else {}))
         self.dirs: dict[str, W.FolderWatch] = {}
@@ -120,7 +123,25 @@ class Source:
                     self.todo.append((w, e.name))
                 elif e.kind == W.DAMAGED:
                     out.append(W.Event(e.kind, w.path(e.name), e.reason))
+        if self.own:
+            self._tidy()
         return out
+
+    def _tidy(self) -> None:
+        """Vacía la bandeja: solo lo que está entero en la sesión con el mismo contenido (también si se repitió el envío)."""
+        done, waiting = self.store.section("copied"), {(id(w), n.lower()) for w, n in self.todo}
+        for w in self.dirs.values():
+            for f in w.files.values():
+                if f.status != W.READY or f.gone or (id(w), f.name.lower()) in waiting:
+                    continue
+                r = done.get(self._key(w, f.name))
+                if r and r["sha"] == f.sha and os.path.isfile(os.path.join(self.dest, r["to"])):
+                    try:
+                        os.remove(w.path(f.name))
+                    except OSError:
+                        pass                                 # a la próxima
+                else:                                        # se envió otra vez y aquí ya no estaba
+                    self.todo.append((w, f.name))
 
     def copy_next(self) -> dict | None:
         """Trae la siguiente: {src, name (en la sesión), copied, renamed} o None si no hay. Si falla, la foto se queda

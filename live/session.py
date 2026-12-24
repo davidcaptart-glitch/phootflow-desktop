@@ -178,6 +178,8 @@ class LiveSession:
                 E.prepare_detectors(self.workers + 1)
             if self.store.recovered:
                 self._notice("recovered", self.store.recovered)
+            if os.path.isdir(os.path.join(self.wd, "entrada")):    # lo que llegó y no dio tiempo a pasar
+                self.inbox()
             shutil.rmtree(self.stage, ignore_errors=True)       # solo JPG nuestros a medias
             self.watch = W.FolderWatch(self.folder, **self._watch_kw)
             files = self.store.section("files")
@@ -371,6 +373,17 @@ class LiveSession:
             self.sources.append(s)
         self.poke()
         return s
+
+    def inbox(self) -> str:
+        """La bandeja donde deja fotos la cámara por FTP o el móvil (`live/ftp.py`, `live/phone.py`): de ahí pasan a la carpeta con
+        la misma copia comprobada que las de una tarjeta, y la bandeja se vacía."""
+        d = os.path.join(self.wd, "entrada")
+        with self._lk:
+            if not any(s.own for s in self.sources):
+                os.makedirs(d, exist_ok=True)
+                G.clean_parts(self.folder)
+                self.sources.append(G.Source(d, self.folder, self.store, min_free=self.min_free, own=True, **self._watch_kw))
+        return d
 
     def tick(self) -> bool:
         """Una mirada: archivos nuevos, copias de las tarjetas, sitio en el disco y guardado. True = hay más ya."""
