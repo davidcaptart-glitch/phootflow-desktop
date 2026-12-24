@@ -1,6 +1,6 @@
 """IMPRESIÓN 3D: la ventana del espacio (Qt), sobre el kit común (lámina aprobada Impresion3D, D-359).
 
-Recorrido: Piezas › Revisar (avisos, tres posturas, girarla a mano) › Ahorrar › Bandeja › Resultado (Próximamente).
+Recorrido: Piezas › Revisar (avisos, tres posturas, girarla a mano) › Ahorrar › Bandeja › Resultado. «Mi impresora» y «Mis materiales», en el menú de la impresora.
 - El trabajo es `print3d.job`; todo cambio pasa por `commit` (Ctrl+Z) y se guarda solo.
 - Lo lento va en `Runner`, en un hilo: la ventana no espera. Lo ya calculado se recuerda (`job.Facts`).
 - **PhootFlow no habla con la impresora**: guarda el archivo y lo abre con el programa que Windows tenga para él.
@@ -32,6 +32,7 @@ from . import estimate as E
 from . import job as J
 from . import pages as PG
 from . import picture as PI
+from . import result_ui as RU
 from . import stage as S
 from . import ui_kit as U
 from .runner import Runner
@@ -84,12 +85,17 @@ class Print3DView(QWidget):
         fr.add_page("review", "Revisar", "search", self.review)
         fr.add_page("save", "Ahorrar", "coin", self.saving)
         fr.add_page("tray", "Bandeja", "grid", self.plate)
-        fr.add_planned()
+        self.result = RU.ResultPage(self)
+        fr.add_page("result", "Resultado", "check", self.result)
+        self.cards = CU.CardsPage(self)
+        fr.add_hidden("cards", self.cards)
+        fr.sides_for("cards", False, False)
+        self.opened, self._last_page = "", ""                  # la última bandeja abierta en su programa; la página en la que se estaba
         self.strip = fr.strip("Piezas", add=self.add_menu, add_tip="Añadir piezas", empty="Aún no hay piezas.\nPulsa + o suelta aquí un archivo STL o 3MF.")
         self.strip.picked.connect(self.pick)
         self.strip.menuAsked.connect(self._strip_menu)
         self.props = fr.props("", 300)
-        for key, page in (("pieces", self.pieces), ("review", self.review), ("save", self.saving), ("tray", self.plate)):
+        for key, page in (("pieces", self.pieces), ("review", self.review), ("save", self.saving), ("tray", self.plate), ("result", self.result)):
             self.props.page_card(key, page.side)
         self.foot = QWidget()
         h = QHBoxLayout(self.foot)
@@ -297,6 +303,7 @@ class Print3DView(QWidget):
 
     def shutdown(self) -> None:
         self.run.stop()
+        self.cards.keep()
         self.save_now()
         self.stage.release_gl()
 
@@ -416,8 +423,7 @@ class Print3DView(QWidget):
             a.setChecked(x["id"] == pr.get("id"))
         m.addAction(I.icon("plus", 16), "Añadir una impresora…", lambda: self.edit_card("printer"))
         if pr:
-            m.addAction(f"Cambiar «{pr['name']}»…", lambda: self.edit_card("printer", pr))
-            m.addAction(f"Quitar «{pr['name']}»…", lambda: self.drop_card("printer", pr))
+            m.addAction("Mi impresora…", lambda: self.edit_card("printer", pr))
             m.addSeparator()
             for x in self.materials.all():
                 if x["kind"] == pr["kind"]:
@@ -426,21 +432,52 @@ class Print3DView(QWidget):
                     a.setChecked(x["id"] == mt.get("id"))
             m.addAction(I.icon("plus", 16), "Añadir un material…", lambda: self.edit_card("material"))
             if mt:
-                m.addAction(f"Cambiar «{mt['name']}»…", lambda: self.edit_card("material", mt))
-                m.addAction(f"Quitar «{mt['name']}»…", lambda: self.drop_card("material", mt))
+                m.addAction("Mis materiales…", lambda: self.edit_card("material", mt))
         if pr.get("kind") == "resin":
             m.addSeparator()
             m.addAction(I.icon("warn", 16), "Antes de usar resina…", self.safety)
 
     def edit_card(self, what: str, card: dict | None = None) -> None:
-        d = CU.CardDialog(self.cfg, what, card, self.printer().get("kind") or "", self)
-        if d.exec() == QDialog.Accepted and d.got:
-            self.use_card(what, d.got)
+        """La pantalla de las fichas, en esa o en una nueva."""
+        if self.frame.current() != "cards":
+            self.cards.back = self.frame.current()
+        self.cards.open(what, card)
+        self.frame.go("cards")
 
-    def drop_card(self, what: str, card: dict) -> None:
-        if self._yes(f"¿Quitar «{card['name']}» de tus fichas? Los trabajos que la usan se quedan sin ella."):
-            (self.printers if what == "printer" else self.materials).delete(card["id"])
-            self.refresh()
+    def cards_back(self) -> None:
+        self.frame.go(self.cards.back if self.doc else "panel")
+
+    def drop_card(self, what: str, card: dict) -> bool:
+        if not self._yes(f"¿Quitar «{card['name']}» de tus fichas? Los trabajos que la usan se quedan sin ella."):
+            return False
+        (self.printers if what == "printer" else self.materials).delete(card["id"])
+        self.refresh()
+        return True
+
+    def this_tray(self, material: dict) -> list[tuple[str, str]]:
+        """Lo que gasta la bandeja abierta con esa ficha de material."""
+        d, pr = self.doc, self.printer()
+        if not d or not d["trays"] or not pr or material["kind"] != pr["kind"]:
+            return []
+        got = J.totals(d, self.tray, pr, material, {x["id"]: self.plastic_of(x) for x in d["pieces"]})
+        if got["waiting"]:
+            return []
+        line = next((x for x in got["lines"] if x["what"] == "Material"), None)
+        return [("Resina" if pr["kind"] == "resin" else "Filamento", U.cm3(got["cm3"] * 1000)), ("Coste", U.money(line["value"]) if line else "falta un dato")]
+
+    def mirror_test(self, card: dict) -> None:
+        """Un trabajo nuevo con una letra F en relieve: si al imprimir las imágenes de PhootFlow se lee al revés, la ficha pide espejo."""
+        from . import piece as P
+        self.new_project("Prueba: ¿sale al revés?", go=False)
+        self.use_card("printer", card)
+        p, t = P.letter()
+        J.put(self.doc, J.make(self.cfg, self.doc, "Letra F", p, t))
+        self.cur = self.doc["pieces"][0]["id"]
+        self.commit("Preparar la prueba")
+        self.plate.arrive()
+        self.frame.go("result")
+        self._info("Es una F para apoyar plana. Guarda las capas como imágenes e imprímelas con el programa de tu impresora. Con la base hacia abajo, "
+                   "la F tiene que leerse bien. Si se lee al revés, marca «Sí» en la ficha de tu impresora.")
 
     def use_card(self, what: str, card: dict) -> None:
         if self.doc is None:
@@ -748,7 +785,7 @@ class Print3DView(QWidget):
         self.b_machine.setToolTip("Material: " + mt["name"] if mt else "Impresora y material")
         has = bool(d and d["pieces"])
         self.frame.set_enabled("pieces", d is not None)
-        for k in ("review", "save", "tray"):
+        for k in ("review", "save", "tray", "result"):
             self.frame.set_enabled(k, has)
         if d and has and J.piece(d, self.cur) is None:
             self.cur = d["pieces"][0]["id"]
@@ -772,7 +809,12 @@ class Print3DView(QWidget):
         self.strip.set_items(rows, self.cur)
 
     def _page_changed(self, key: str) -> None:
+        was, self._last_page = self._last_page, key
+        if was == "cards" and key != "cards":
+            self.cards.leave()
         if key == "tray" and self.doc:
+            self.plate.arrive()
+        elif key == "result" and self.doc and not self.doc["trays"]:
             self.plate.arrive()
         elif key == "review":
             self.review.mode("look", show=False)
@@ -782,7 +824,10 @@ class Print3DView(QWidget):
         key = self.frame.current()
         if key == "panel":
             self._refresh_panel()
-        page = {"pieces": self.pieces, "review": self.review, "save": self.saving, "tray": self.plate}.get(key)
+        if key == "cards":
+            self.cards.refresh()
+            return
+        page = {"pieces": self.pieces, "review": self.review, "save": self.saving, "tray": self.plate, "result": self.result}.get(key)
         if page is not None and self.doc is not None:
             page.refresh()
 
@@ -805,11 +850,50 @@ class Print3DView(QWidget):
         def end(got):
             import export_visible as EV
             EV.note_exports([got["path"]], module="print3d")
-            self.plate.said = f"Guardado: {os.path.basename(got['path'])}"
+            self.plate.said = self.result.said = f"Guardado: {os.path.basename(got['path'])}"
             self._show_page()
             if then:
                 then(got["path"])
         self.run.go("export", work, end, "Guardando la bandeja", lambda e: self._warn("No se ha preparado para imprimir. " + self.says(e)), first=True)
+
+    def save_layers(self) -> None:
+        """«Guardar las capas como imágenes»: un .zip con una imagen por capa, a todos los puntos de la pantalla, y leído otra vez antes de darlo por bueno."""
+        name = "".join(c for c in self.doc["name"] if c not in '<>:"/\\|?*') + (f" - cuba {self.tray + 1}" if len(self.doc["trays"]) > 1 else "") + " - capas.zip"
+        path = self._save_path(name, "Imágenes por capas (*.zip)")
+        if path:
+            path = path if path.lower().endswith(".zip") else path + ".zip"
+            self.qs.setValue("print3d/out", os.path.dirname(path))
+            self.write_layers(path)
+
+    def write_layers(self, path: str) -> None:
+        from . import raster as RA
+        from . import save as SV
+        doc, k, pr, mt = copy.deepcopy(self.doc), self.tray, self.printer(), self.material()
+        known = {x["id"]: self.review_of(x) for x in doc["pieces"]}
+
+        def work():
+            import export_visible  # noqa: F401
+            import library.exports  # noqa: F401
+            self.gate(doc, k, lambda x: known[x["id"]] or C.look(*self.mesh_of(x), pr, mt), pr)
+            meshes, tmp = SV.meshes(J.output(self.cfg, doc, k)), path + ".nuevo"
+            try:
+                got = RA.write(tmp, RA.Stack(meshes, pr, aa=2), mt, overwrite=True)
+                same = RA.compare(tmp, meshes)
+                if same["off"] is not None and abs(same["off"]) > 0.02 or same["extra"]["share"] > 0.001:
+                    raise ValueError("Al volver a leer las capas no coinciden con las piezas. No se ha guardado nada.")
+                os.replace(tmp, path)
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            return {**got, "path": path, "same": same}
+
+        def end(got):
+            import export_visible as EV
+            EV.note_exports([got["path"]], module="print3d")
+            fine = "" if not got["same"]["missing"]["share"] else " Hay detalles más finos que un punto de la pantalla: esos no salen."
+            self.result.said = f"Guardado: {os.path.basename(got['path'])}, {got['layers']} capas. Leído otra vez: coincide con las piezas.{fine} {'. '.join(got['notes'])}"
+            self._show_page()
+        self.run.go("export", work, end, "Guardando las capas", lambda e: self._warn("No se han guardado las capas. " + self.says(e)), first=True)
 
     def gate(self, doc: dict, k: int, review, printer: dict) -> None:
         """La puerta de todo lo que sale para imprimir (en el otro hilo): `ValueError` con lo que hay que arreglar."""
@@ -830,7 +914,7 @@ class Print3DView(QWidget):
         folder = os.path.join(J.folder(self.cfg, self.doc), "salidas")
         os.makedirs(folder, exist_ok=True)
         base = ("".join(c for c in self.doc["name"] if c not in '<>:"/\\|?*').strip(" .") or "Bandeja") + (f" - bandeja {self.tray + 1}" if len(self.doc["trays"]) > 1 else "")
-        path, n = os.path.join(folder, base + ".3mf"), 1
+        path, n, key = os.path.join(folder, base + ".3mf"), 1, J.tray_key(self.doc, self.tray)
         while os.path.exists(path):
             n += 1
             path = os.path.join(folder, f"{base}-{n}.3mf")
@@ -838,6 +922,8 @@ class Print3DView(QWidget):
         def then(p):
             try:
                 self._start(p)
+                self.opened = key
+                self._show_page()
             except OSError:
                 self._info(f"Windows no tiene ningún programa para abrir archivos 3MF. Ábrelo desde el de tu impresora; está en:\n{p}")
         self.export(path, then)

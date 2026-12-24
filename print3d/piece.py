@@ -48,3 +48,23 @@ def turn_z(p: np.ndarray, degrees: float) -> np.ndarray:
     if degrees % 90 == 0:                                 # exacto: un cuarto de vuelta no mueve nada por redondeo
         c, s = np.round(c), np.round(s)
     return drop(p, np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]))
+
+
+def letter(cell: float = 5.0, tall: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+    """Una F maciza de 3 × 5 casillas, apoyada en plano: no es igual que su reflejo, y se nota a simple vista."""
+    on = {(0, j) for j in range(5)} | {(1, 4), (2, 4), (1, 2)}
+    ids: dict = {}
+    tri: list = []
+
+    def v(i, j, k):
+        return ids.setdefault((i, j, k), len(ids))
+
+    def quad(a, b, c, d):
+        tri.extend([(a, b, c), (a, c, d)])
+    for i, j in sorted(on):
+        quad(v(i, j, 1), v(i + 1, j, 1), v(i + 1, j + 1, 1), v(i, j + 1, 1))
+        quad(v(i, j, 0), v(i, j + 1, 0), v(i + 1, j + 1, 0), v(i + 1, j, 0))
+        for (di, dj), (p, q) in (((0, -1), ((i, j), (i + 1, j))), ((1, 0), ((i + 1, j), (i + 1, j + 1))), ((0, 1), ((i + 1, j + 1), (i, j + 1))), ((-1, 0), ((i, j + 1), (i, j)))):
+            if (i + di, j + dj) not in on:
+                quad(v(*p, 0), v(*q, 0), v(*q, 1), v(*p, 1))
+    return np.array(list(ids), float) * (cell, cell, tall), np.array(tri, np.int64)

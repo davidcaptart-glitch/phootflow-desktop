@@ -86,6 +86,50 @@ class Notice(QFrame):
         h.addLayout(v, 1)
 
 
+def head(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName("cardTitle")
+    lab.setWordWrap(True)
+    return lab
+
+
+def cell(name: str, value: str, how: str = "", color: str = "") -> QLabel:
+    """Una cifra del pie: su nombre, el valor y de dónde sale."""
+    return QLabel(f"<span style='color:{T.MUTED}'>{name}</span><br><b style='color:{color or T.TEXT_STRONG}; font-size:15px'>{value}</b> <span style='color:{T.FAINT}'>{how}</span>")
+
+
+class Row(QAbstractButton):
+    """Una fila que se elige: nombre, una línea debajo y un punto de color a la derecha."""
+
+    def __init__(self, color: str, title: str, text: str, dot: str):
+        super().__init__()
+        self.color, self.sub, self.dot = color, text, dot
+        self.setText(title)
+        self.setAccessibleName(f"{title}, {text}")
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(52)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on = self.isChecked() or self.hasFocus()
+        p.setPen(QPen(QColor(self.color if on else T.EDGE_HOVER if self.underMouse() else T.LINE), 2 if on else 1))
+        p.setBrush(QColor(T.SURFACE_2))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self.dot))
+        p.drawEllipse(self.width() - 18, 15, 7, 7)
+        f, w = p.font(), self.width() - 34
+        for text, y, px, bold, c in ((self.text(), 8, 13, True, T.TEXT_STRONG), (self.sub, 27, 11, False, T.MUTED)):
+            f.setPixelSize(px)
+            f.setBold(bold)
+            p.setFont(f)
+            p.setPen(QColor(c))
+            p.drawText(QRectF(12, y, w + (12 if y > 20 else 0), 18), Qt.AlignVCenter, p.fontMetrics().elidedText(text, Qt.ElideRight, w))
+
+
 def line(name: str, value: QWidget | str) -> QWidget:
     """Una fila: el nombre a la izquierda y su valor a la derecha."""
     w = QWidget()

@@ -1,5 +1,5 @@
 """Registro de IMPRESIÓN 3D como espacio en desarrollo (D-359), sin Qt. Sin alta comercial: su derecho está reservado."""
-from workspaces.registry import DEVELOPMENT, PLANNED, Workspace, register
+from workspaces.registry import DEVELOPMENT, Workspace, register
 
 PRINT3D = register(Workspace(
     id="print3d",
@@ -19,6 +19,6 @@ PRINT3D = register(Workspace(
     engines=("viewer_3d", "gang_sheet", "document_store"),
     spec="docs/impresion3d_studio_arquitectura.md",
     workflows=(("review", "Revisar y elegir la postura", DEVELOPMENT), ("save", "Ahorrar material", DEVELOPMENT),
-               ("tray", "Bandeja y archivo para tu programa", DEVELOPMENT), ("result", "Resultado", PLANNED)),
+               ("tray", "Bandeja y archivo para tu programa", DEVELOPMENT), ("result", "Resultado", DEVELOPMENT)),
     config_schema={"gap_mm": {"type": "float", "label": "Separación entre piezas (mm)", "default": 5.0}},
 ))

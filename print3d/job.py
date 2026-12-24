@@ -112,6 +112,8 @@ def normalize(d: dict) -> dict:
                 items.append(_item(o))
         trays.append(items)
     d["trays"] = trays
+    d["results"] = [r for r in ({"key": str(r.get("key") or ""), "hours": _f(r.get("hours"), 0, 1e4, 0.0), "grams": _f(r.get("grams"), 0, 1e6, 0.0), "when": _f(r.get("when"), 0, 1e11, 0.0)}
+                                for r in d.get("results") or () if isinstance(r, dict)) if r["key"]][-100:]      # lo que dijo su programa de cada bandeja
     d["meant"] = [str(m) for m in d.get("meant") or ()][-200:]      # enganches que el usuario quiere así (`stuck_key`)
     tidy(d)
     return d
@@ -499,6 +501,43 @@ def totals(doc: dict, k: int, printer: dict, material: dict, plastic: dict | Non
         return {"waiting": True}
     got = E.cost([{"mm3": sum(mm3), "height": max(tall)}] if items else [], printer, material)
     return {**got, "waiting": False, "height": max(tall, default=0.0), "tallest": items[int(np.argmax(tall))][0]["id"] if items else ""}
+
+
+def _result_key(doc: dict, k: int) -> str:
+    """Con otra máquina, otro material u otro relleno, su programa diría otra cosa."""
+    ids = {o["id"] for o in doc["trays"][k]} if k < len(doc["trays"]) else set()
+    return hashlib.sha256(json.dumps([tray_key(doc, k) if ids else "", doc["printer"], doc["material"], [x["fill"] for x in doc["pieces"] if x["id"] in ids]]).encode()).hexdigest()[:20]
+
+
+def result(doc: dict, k: int) -> dict | None:
+    """Lo que el usuario copió de su programa para esa bandeja tal como está ahora; si la bandeja cambia, deja de valer."""
+    key = _result_key(doc, k)
+    return next((r for r in reversed(doc["results"]) if r["key"] == key), None)
+
+
+def set_result(doc: dict, k: int, hours: float, grams: float) -> None:
+    key = _result_key(doc, k)
+    doc["results"] = [r for r in doc["results"] if r["key"] != key] + [{"key": key, "hours": hours, "grams": grams, "when": time.time()}]
+
+
+def bill(doc: dict, k: int, printer: dict, material: dict, plastic: dict | None = None) -> dict:
+    """El coste de una bandeja, con lo que dijo su programa si se ha copiado. `totals` más "told": eso, y "lack": lo que falta, en palabras."""
+    from . import estimate as E
+    got, told = totals(doc, k, printer, material, plastic), result(doc, k)
+    job = {"kwh_price": printer.get("kwh_price")}
+    if told and printer.get("kind") == "filament":
+        dens = material.get("density")
+        cm3 = told["grams"] / dens if dens and told["grams"] else None
+        if cm3 is not None or not got["waiting"]:
+            c = E.cost([{"mm3": cm3 * 1000 if cm3 is not None else got["cm3"] * 1000, "height": 0}], printer, material, {**job, "hours": told["hours"] or None})
+            got = {**got, **c, "waiting": False, "before": got.get("grams")}
+            got["grams"] = told["grams"] or got["grams"]
+    elif not got["waiting"] and doc["trays"][k:k + 1]:
+        c = E.cost([{"mm3": got["cm3"] * 1000, "height": got["height"]}], printer, material, job)
+        got = {**got, **c}
+    lack = list(got.get("missing", ()))
+    lack += [n for f, n in (("hour_price", "tu precio por hora"), ("kwh_price", "el precio de la luz")) if printer.get(f) is None]
+    return {**got, "told": told, "lack": list(dict.fromkeys(lack))}
 
 
 def output(cfg: str, doc: dict, k: int) -> list[dict]:

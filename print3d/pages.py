@@ -47,11 +47,7 @@ class Side(QWidget):
                 self.lay.addWidget(w)
 
 
-def head(text: str) -> QLabel:
-    lab = QLabel(text)
-    lab.setObjectName("cardTitle")
-    lab.setWordWrap(True)
-    return lab
+head = U.head
 
 
 def act(text: str, fn, kind: str = "ghost", tip: str = "", on: bool = True):
@@ -905,6 +901,25 @@ class TrayPage(StagePage):
             b.setChecked(k == v.tray)
             b.clicked.connect(lambda _=False, k=k: self.go(k))
             self.trays.addWidget(b)
+        items, late = self._items()
+        st.fixed = {f"{o['id']}:{o['copy']}" for tr in d["trays"] for o in tr if o["locked"]}
+        st.show_pieces(items, bed=(pr["x_mm"], pr["y_mm"]), lit=self.node)
+        st.caption = "Preparando las piezas…" if late else "Propuesta: puedes mover cualquiera"
+        got = v.found_of(v.tray)
+        st.marks = [(str(n + 1), T.DANGER, np.array(c["at"][len(c["at"]) // 2:][:1])) for n, c in enumerate((got or {}).get("clash", ())[:9])]
+        self._totals(resin)
+        self._side(x, resin, word)
+
+    def show_tray(self, caption: str) -> None:
+        """La bandeja tal cual en el visor de otra página."""
+        v, d, pr = self.v, self.v.doc, self.v.printer()
+        items, late = self._items()
+        v.stage.marks = []
+        v.stage.show_pieces(items, bed=(pr["x_mm"], pr["y_mm"]))
+        v.stage.caption = "Preparando las piezas…" if late else caption
+
+    def _items(self) -> tuple[list[dict], bool]:
+        v, d = self.v, self.v.doc
         items, late = [], False
         for o in d["trays"][v.tray] if v.tray < len(d["trays"]) else ():
             y = J.piece(d, o["id"])
@@ -914,13 +929,7 @@ class TrayPage(StagePage):
                 continue
             r, at = PL.pose(o, y["size"])
             items.append({"node": f"{o['id']}:{o['copy']}", "prims": prims, "rot": r, "at": at})
-        st.fixed = {f"{o['id']}:{o['copy']}" for tr in d["trays"] for o in tr if o["locked"]}
-        st.show_pieces(items, bed=(pr["x_mm"], pr["y_mm"]), lit=self.node)
-        st.caption = "Preparando las piezas…" if late else "Propuesta: puedes mover cualquiera"
-        got = v.found_of(v.tray)
-        st.marks = [(str(n + 1), T.DANGER, np.array(c["at"][len(c["at"]) // 2:][:1])) for n, c in enumerate((got or {}).get("clash", ())[:9])]
-        self._totals(resin)
-        self._side(x, resin, word)
+        return items, late
 
     def _notices(self, resin: bool, word: str) -> list:
         v, d = self.v, self.v.doc
@@ -1028,6 +1037,5 @@ class TrayPage(StagePage):
             else:
                 cells.append(("Tiempo", "—", "lo dirá tu programa"))
         for a, b, c in cells:
-            lab = QLabel(f"<span style='color:{T.MUTED}'>{a}</span><br><b style='color:{T.TEXT_STRONG}; font-size:15px'>{b}</b> <span style='color:{T.FAINT}'>{c}</span>")
-            self.foot.addWidget(lab)
+            self.foot.addWidget(U.cell(a, b, c))
         self.foot.addStretch(1)

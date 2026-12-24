@@ -11,7 +11,7 @@ import aislar  # noqa: E402
 aislar.activate(temp=True)
 import tests._qt_env  # noqa: E402,F401
 import numpy as np  # noqa: E402
-from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from print3d import cards_ui as CU  # noqa: E402
@@ -46,6 +46,8 @@ class Case(unittest.TestCase):
     def tearDown(self):
         self.v.shutdown()
         self.v.deleteLater()
+        self.v = None
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         APP.processEvents()
 
     def idle(self, most=60):
@@ -116,8 +118,8 @@ class Pieces(Case):
         self.assertIn("malo.stl", self.warned[0])
         self.assertEqual(self.v.doc["pieces"], [])
 
-    def test_resultado_is_not_ready_and_says_so(self):
-        self.assertTrue(self.v.frame.is_locked("result"))
+    def test_no_page_is_a_promise(self):
+        self.assertFalse(any(self.v.frame.is_locked(k) for k in ("pieces", "review", "save", "tray", "result")))
 
 
 class Review(Case):
@@ -327,19 +329,67 @@ class Tray(Case):
 
 class Cards(Case):
     def test_nothing_is_invented(self):
-        dlg = CU.CardDialog(self.v.cfg, "printer")
-        self.assertEqual([e.text() for e in dlg.edits.values()], [""] * len(dlg.edits))
-        dlg.save()
-        self.assertIsNone(dlg.got)                                       # sin nombre
-        dlg.name.setText("La mía")
-        dlg.edits["x_mm"].setText("130,5")
-        dlg.edits["y_mm"].setText("mucho")
-        dlg.save()
-        self.assertIsNone(dlg.got)
-        self.assertIn("Fondo", dlg.warn.text())
-        dlg.edits["y_mm"].setText("")
-        dlg.save()
-        self.assertEqual((dlg.got["x_mm"], dlg.got["y_mm"]), (130.5, None))
+        pg = self.v.cards
+        self.v.edit_card("printer")
+        self.assertEqual(self.v.frame.current(), "cards")
+        self.assertEqual([e.text() for e in pg.edits.values()], [""] * len(pg.edits))
+        self.assertFalse(pg.save())                                      # sin nombre
+        pg.name.setText("La mía")
+        pg.edits["x_mm"].setText("130,5")
+        pg.edits["y_mm"].setText("mucho")
+        self.assertFalse(pg.save())
+        self.assertIn("Fondo", pg.warn.text())
+        pg.edits["y_mm"].setText("")
+        self.assertTrue(pg.save())
+        got = self.v.printer()                                           # el trabajo no tenía: usa esta
+        self.assertEqual((got["x_mm"], got["y_mm"], got["said"]), (130.5, None, {"size": "me"}))
+
+    def test_who_said_each_thing(self):
+        self.machine()
+        self.v.edit_card("material", self.v.material())
+        pg = self.v.cards
+        pg._who("density", "maker")
+        pg._who("light", "test")
+        self.assertTrue(pg.dirty())
+        self.assertTrue(pg.save())
+        self.assertFalse(pg.dirty())
+        said = self.v.material()["said"]
+        self.assertEqual((said["density"], said["light"], said["price"]), ("maker", "test", "me"))
+        pg.edits["density"].setText("1,3")
+        pg._typed("density")                                             # al cambiarlo a mano, ya no lo dice el bote
+        pg.save()
+        self.assertEqual((self.v.material()["density"], self.v.material()["said"]["density"]), (1.3, "me"))
+
+    def test_what_was_typed_is_not_lost(self):
+        self.machine()
+        pg = self.v.cards
+        self.v.edit_card("printer", self.v.printer())
+        pg.edits["watts"].setText("60")
+        pg._typed("watts")
+        self.v._yes = lambda _t: False
+        self.v.cards_back()
+        self.assertIsNone(self.v.printer()["watts"])
+        self.v.edit_card("printer", self.v.printer())
+        self.assertEqual(pg.edits["watts"].text(), "60")
+        self.v._yes = lambda _t: True
+        self.v.cards_back()
+        self.assertEqual(self.v.printer()["watts"], 60)
+
+    def test_duplicate_find_and_remove(self):
+        self.machine(HILO, None)
+        pg, first = self.v.cards, self.v.printer()
+        self.v.edit_card("printer", first)
+        pg.duplicate()
+        self.v._pick = lambda _t, rows, now=0: 0
+        pg.find()
+        self.assertTrue(pg.save())
+        rows = self.v.printers.all()
+        self.assertEqual(len(rows), 2)
+        new = next(r for r in rows if r["id"] != first["id"])
+        self.assertEqual((new["z_mm"], new["said"]["size"], new["source"][:8], new["nozzle_mm"]), (250, "maker", "https://", 0.4))
+        self.assertEqual(self.v.printer()["id"], first["id"])            # guardar otra no cambia la del trabajo
+        pg.drop()
+        self.assertEqual([r["id"] for r in self.v.printers.all()], [first["id"]])
 
     def test_resin_safety_comes_once(self):
         seen = []
@@ -363,7 +413,117 @@ class Cards(Case):
         self.assertEqual(opened, [pdf])
 
 
+class Result(Case):
+    LITTLE = {**RESIN, "px_x": 650, "px_y": 400, "layer_mm": 0.5, "mirror": True}
+
+    def test_layer_by_layer(self):
+        self.machine(self.LITTLE)
+        self.bring("Caja", "Tapa", size=(20, 15, 10))
+        self.v.frame.go("result")
+        self.idle()
+        pg = self.v.result
+        self.assertEqual((pg.got.count, pg.slider.maximum()), (20, 19))
+        pg.slider.setValue(4)
+        self.idle()
+        self.assertEqual(pg.shown["layer"], 4)
+        top = max(float((S.down(q["pos"]) @ np.asarray(i.get("rot", np.eye(3))).T + i.get("at", (0, 0, 0)))[:, 2].max()) for i in pg.shown["items"] for q in i["prims"])
+        self.assertAlmostEqual(top, 2.5)
+        lit = (pg.shown["img"] > 0).sum() / pg.shown["img"].size * 130 * 80
+        self.assertAlmostEqual(lit, 600, delta=12)
+        self.v.undo()
+
+    def test_the_layers_are_saved_and_read_again(self):
+        self.machine(self.LITTLE)
+        self.bring("Caja", size=(20, 15, 10))
+        self.v.frame.go("result")
+        self.idle()
+        out = os.path.join(self.d, "capas.zip")
+        self.v._save_path = lambda *_a: out
+        self.buttons(self.v.result)["Guardar las capas como imágenes"].click()
+        self.idle()
+        self.assertEqual(self.warned, [])
+        self.assertTrue(os.path.isfile(out))
+        self.assertIn("20 capas", self.v.result.said)
+        self.assertIn("coincide", self.v.result.said)
+        self.assertFalse(os.path.exists(out + ".nuevo"))
+
+    def test_nothing_leaves_when_it_does_not_fit(self):
+        self.machine(self.LITTLE)
+        self.bring("Caja", size=(20, 15, 10))
+        self.v.frame.go("tray")
+        self.idle()
+        o = self.v.doc["trays"][0][0]
+        self.v.plate.move(f"{o['id']}:0", 500, 0)
+        out = os.path.join(self.d, "capas.zip")
+        self.v.write_layers(out)
+        self.idle()
+        self.assertFalse(os.path.exists(out) or os.path.exists(out + ".nuevo"))
+        self.assertIn("se sale", self.warned[-1].lower())
+        self.v.frame.go("result")
+        self.idle()
+        self.assertFalse(self.buttons(self.v.result)["Guardar las capas como imágenes"].isEnabled())
+
+    def test_without_the_dots_it_says_so(self):
+        self.machine()
+        self.bring("Caja")
+        self.v.frame.go("result")
+        self.idle()
+        self.assertFalse(self.buttons(self.v.result)["Guardar las capas como imágenes"].isEnabled())
+        self.assertTrue(self.buttons(self.v.result)["Abrir en mi programa ›"].isEnabled())
+
+    def test_filament_keeps_what_the_program_said(self):
+        self.machine(HILO, {"name": "PLA", "kind": "filament", "density": 1.24, "price": 20, "per": "kg", "min_wall_mm": 0.8})
+        self.bring("Caja")
+        self.v.frame.go("result")
+        self.idle()
+        pg = self.v.result
+        self.assertIsNone(J.result(self.v.doc, 0))
+        self.buttons(pg)["Abrir en mi programa ›"].click()
+        self.idle()
+        self.assertEqual(len(self.opened), 1)
+        for e, t in zip(pg.boxes, ("9,5", "182")):
+            e.setText(t)
+            e.textEdited.emit(t)
+        self.buttons(pg)["Guardar el resultado"].click()
+        self.idle()
+        got = J.bill(self.v.doc, 0, self.v.printer(), self.v.material())
+        self.assertEqual((got["told"]["hours"], round(got["total"], 2)), (9.5, 3.64))
+        self.assertIn("tu precio por hora", got["lack"])
+        self.assertEqual(J.normalize(self.v.doc)["results"], self.v.doc["results"])
+        o = self.v.doc["trays"][0][0]
+        self.v.plate.move(f"{o['id']}:0", 4, 0)
+        self.assertIsNone(J.result(self.v.doc, 0))                       # la bandeja ya es otra
+        self.v.undo()
+        self.assertIsNotNone(J.result(self.v.doc, 0))
+
+    def test_the_letter_of_the_mirror_test(self):
+        from print3d import piece as P
+        from print3d import raster as RA
+        from sculpt import mesh as M
+        p, t = P.letter()
+        self.assertTrue(M.closed(t))
+        self.assertAlmostEqual(float(M.volume(p, t)), 8 * 25 * 3)
+        img = RA.Stack((p, t), {"x_mm": 15, "y_mm": 25, "z_mm": 10, "layer_mm": 1}, px=(3, 5)).image(0) > 0
+        self.assertEqual(["".join("#" if v else "." for v in r) for r in img], ["###", "#..", "##.", "#..", "#.."])
+        self.v.printers.save(self.LITTLE)
+        self.v.mirror_test(self.v.printers.all()[0])
+        self.idle()
+        self.assertEqual((self.v.frame.current(), len(self.v.doc["trays"][0])), ("result", 1))
+        self.assertIsNotNone(self.v.result.got)
+
+
 class Kit(unittest.TestCase):
+    def test_a_cut_piece_ends_where_the_layer_does(self):
+        p, t = box(30, 20, 10)
+        for rot in (np.eye(3), PL.QUARTER, np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])):
+            q = p @ rot.T
+            low = q.min(axis=0)
+            got = S.cut(S.shown(p, t), rot, 4 + low[2])
+            z = np.concatenate([(S.down(g["pos"]) @ rot.T)[:, 2] for g in got])
+            self.assertAlmostEqual(float(z.max() - low[2]), 4)
+            self.assertAlmostEqual(float(z.min()), float(low[2]))
+        self.assertEqual(S.cut(S.shown(p, t), np.eye(3), -1), [])
+
     def test_stage_goes_and_comes(self):
         p = np.random.default_rng(1).normal(size=(5, 3))
         np.testing.assert_allclose(S.down(S.up(p)), p)

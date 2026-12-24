@@ -84,6 +84,60 @@ def kinds(p: np.ndarray, t: np.ndarray, degrees: float, spots: list, reach: floa
     return out
 
 
+def cut(prims: list[dict], rot, h: float) -> list[dict]:
+    """Lo de `shown` por debajo de la altura `h` (de la pieza ya girada con `rot`); los triángulos que cruzan, partidos. Sin tapa: la pone `cap`."""
+    up3 = np.asarray(rot, float)[2] @ UP.T                                    # la altura de un punto de la escena
+    out = []
+    for q in prims:
+        pos, tri, nrm = np.asarray(q["pos"], float), np.asarray(q["tri"], np.int64), np.asarray(q["nrm"], float)
+        z = pos @ up3 - h
+        over = z[tri] > 0
+        n = over.sum(axis=1)
+        keep, new = [tri[n == 0]], []
+        base = len(pos)
+        for k, one_over in ((1, True), (2, False)):                            # uno por encima: queda un cuadrilátero; dos: un triángulo
+            t = tri[n == k]
+            if not len(t):
+                continue
+            i = np.arange(len(t))
+            a = (over[n == k] if one_over else ~over[n == k]).argmax(axis=1)
+            a, b, c = t[i, a], t[i, (a + 1) % 3], t[i, (a + 2) % 3]
+            s, u = (z[a] / (z[a] - z[b]))[:, None], (z[a] / (z[a] - z[c]))[:, None]
+            m = len(t)
+            new.append((pos[a] + (pos[b] - pos[a]) * s, nrm[a]))
+            new.append((pos[a] + (pos[c] - pos[a]) * u, nrm[a]))
+            p1, p2 = base + np.arange(m), base + m + np.arange(m)
+            keep += [np.column_stack([p1, b, c]), np.column_stack([p1, c, p2])] if one_over else [np.column_stack([a, p1, p2])]
+            base += 2 * m
+        t = np.concatenate(keep)
+        if not len(t):
+            continue
+        pos = np.concatenate([pos, *(p for p, _n in new)])
+        nrm = np.concatenate([nrm, *(v for _p, v in new)])
+        use = np.zeros(len(pos), bool)
+        use[t.reshape(-1)] = True
+        idx = np.cumsum(use) - 1
+        out.append({"kind": q["kind"], **SC.prim(pos[use], idx[t], nrm[use])})
+    return out
+
+
+def cap(img: np.ndarray, size, h: float, most: int = 420) -> dict | None:
+    """La cara de arriba de lo que ha crecido: los tramos encendidos de la capa (`raster.Stack.image`, sin espejo) a la altura `h`."""
+    k = max(1, max(img.shape) // most)
+    on = np.pad(img[k // 2::k, k // 2::k] > 0, ((0, 0), (1, 1))).astype(np.int8)
+    d = np.diff(on, axis=1)
+    r, a = np.nonzero(d == 1)
+    if not len(r):
+        return None
+    b = np.nonzero(d == -1)[1]
+    px, py = size[0] * k / img.shape[1], size[1] * k / img.shape[0]
+    x1, x2, y1 = a * px, np.minimum(b * px, size[0]), size[1] - r * py
+    y0, z, m = np.maximum(y1 - py, 0), np.full(len(r), h), len(r)
+    pos = up(np.concatenate([np.column_stack(c) for c in ((x1, y0, z), (x2, y0, z), (x2, y1, z), (x1, y1, z))]))
+    i = np.arange(m)
+    return {"kind": "fine", **SC.prim(pos, np.concatenate([np.column_stack([i, i + m, i + 2 * m]), np.column_stack([i, i + 2 * m, i + 3 * m])]), np.tile([0.0, 1, 0], (4 * m, 1)))}
+
+
 def bed_prim(sc: dict, w: float, d: float) -> dict:
     """La cama, con una raya cada 10 mm y otra más clara cada 50."""
     k = min(8.0, 2048 / max(w, d))
