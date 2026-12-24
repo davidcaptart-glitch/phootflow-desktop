@@ -369,8 +369,15 @@ imagen de 900 × 1000, y sin piedra tallada la imagen es idéntica. **Falta:** l
 **La ventana, primera parte** (D-358, 24/12; `jewelry/view.py`, espacio en desarrollo): galería de 10 anillos, Diseño, «Una joya, tres medidas», Revisar con «Ir al sitio», Mi taller y números
 orientativos. Lo que se mueve con los mandos es un dibujo aparte (`quick`, 3 a 22 ms, a menos de 0,02 mm del sólido de verdad); el sólido, el peso y si la pieza sale entera los calcula el motor en
 otro hilo (`worker`) y en su proceso, y la ventana no lo espera. Arreglar un aviso cambia solo su medida (`fixes`); dejarlo a sabiendas se guarda con su valor y vuelve si la medida cambia
-(`doc["accepted"]`). El primer dato que se escribe crea el taller; ninguno viene puesto. `python tools/crear_fichas_joyeria.py` rehace los dibujos de las tarjetas. **Próximamente en la ventana:**
-Piedras, Peso y coste, Fotos y Entregar (láminas D-366 y D-368, ya aprobadas).
+(`doc["accepted"]`). El primer dato que se escribe crea el taller; ninguno viene puesto. `python tools/crear_fichas_joyeria.py` rehace los dibujos de las tarjetas.
+
+**La ventana, segunda parte** (D-366 y D-368, 24/12). *Piedras* (`stones_page`): 14 piedras, vista de lado con cotas y «La tengo comprada» (sus medidas mandan, `doc["stone_own"]`); oval,
+esmeralda, baguette y cabujón se ven pero no se eligen: aún no tienen engaste. *Peso y coste* (`cost_page`): hasta 6 metales lado a lado (`doc["compare"]`), lo que falta se escribe en su celda y
+el total dice «Incompleto»; «En qué se va el dinero», con el precio del gramo y su día (a los 7 días, aviso). *Fotos* (`photos` sin ventana + `photos_page`): metales × piedras, de cerca y la vuelta
+en MP4, todas con «Imagen de diseño»; un hilo aparte con un solo pintor (≈6 s por foto web, ≈15 s por segundo de vídeo en el PC de David). *Entregar* (`deliver_page`): 3MF o STL ya agrandado, ficha del
+taller y ficha del cliente vistas antes de guardarlas (`sheet` sin ruta da las páginas en imágenes), los tres juntos, y «Enviar para que lo apruebe…» por `module_share_ui`. Lo entregado se
+apunta con su huella y Ctrl+Z no lo borra. La ficha solo ofrece fotos del anillo tal como está (`photos.album`). **Sin hacer:** «Brillo de la piedra» (pide un mando nuevo en RENDER), los demás
+engastes, varias piedras y la pieza de prueba fundida (JY-1).
 
 **Mucho render, desde el primer día:** la fase 1 ya saca su foto con lo que hay. Los tres arreglos de las gemas (§2.3) no dependen de Joyería: si la sesión de RENDER está libre, pueden ir
 **a la vez que la 1a** y adelantar la fase 4.

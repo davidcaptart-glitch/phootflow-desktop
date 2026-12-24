@@ -1570,8 +1570,8 @@ Estos archivos aún no se han impreso en ninguna máquina. Prueba primero con un
     dict(id="joyeria-primer-anillo", title="Tu primer anillo: del dibujo al taller",
          envs=["forms"], workspaces=["jewelry"], categories=["produccion"], level="inicial", minutes=10,
          techniques=["anillo", "engaste", "fundición a la cera perdida"], programs=["Rhino", "MatrixGold"],
-         summary="Diseña un solitario eligiendo dibujos, entiende por qué hay tres medidas y arregla lo que tu taller no puede hacer.",
-         result="Un anillo revisado con los límites de tu taller, y la lista de lo que tienes que preguntarle.",
+         summary="Diseña un solitario eligiendo dibujos, arregla lo que tu taller no puede hacer y prepara fotos, coste y fichas.",
+         result="Un anillo revisado con los límites de tu taller, con su archivo para imprimir y sus dos fichas.",
          body_md="""## Antes de empezar
 Casi todas las joyas de oro se hacen así: se imprime el anillo en cera, se rodea de yeso, se quema la cera y se echa el
 metal en el hueco. Después se pule y se pone la piedra. No hace falta que sepas hacerlo, pero sí que lo sepa el dibujo.
@@ -1603,6 +1603,20 @@ mínimo que acepta en el aro o en la garra. Empieza vacío: PhootFlow no pone n�
 ## 5. Revisa
 En **Revisar**, el anillo se pinta: rojo es que así no sale, y naranja, que preguntes a tu taller. **Ir al sitio** te
 lleva a la parte y te enseña por qué importa. Puedes arreglarlo con un botón, o **Dejarlo y anotarlo**.
+
+## 6. Lo que te cuesta
+En **Peso y coste** ves el mismo anillo en cada metal. Lo que falta sale como un botón: púlsalo y escribe el número. Si
+falta algo, el total dice **Incompleto**, y no una cifra a medias. **En qué se va el dinero ›** lo reparte entre piedra,
+metal y trabajo. Es lo que te cuesta a ti: el precio de venta lo pones tú.
+
+## 7. Las fotos
+En **Fotos** eliges metales y piedras y salen todas a la vez, con la misma luz. Pulsa una para verla en grande, de cerca
+o dando la vuelta en vídeo. Todas llevan el aviso **Imagen de diseño**, porque la joya aún no existe.
+
+## 8. Entrega
+**Entregar** prepara tres cosas: el **Archivo para imprimir**, que ya lleva lo que encoge el metal (no lo agrandes otra
+vez), la **Ficha del taller**, con medidas y avisos, y la **Ficha del cliente**, sin costes ni avisos.
+**Guardar los tres juntos** los deja en una carpeta.
 
 ## Lo que falta comprobar
 Todavía no se ha fundido ningún anillo hecho aquí. Empieza con uno de plata, y que lo mire quien lo vaya a fundir.
