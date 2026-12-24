@@ -525,8 +525,8 @@ class Close(Base):
         page = self.open(4)
         s, p = self.v.s, page.plan
         keys = sorted(s.photos)
-        p.before[keys[0]]["ev"] += 0.8                                      # como si se hubiera visto más clara
-        p.before[keys[1]]["ev"] += 0.8
+        for k in keys[:2]:                       # como si se hubiera visto más clara (en directo se guarda a 4 decimales)
+            p.before[k]["ev"] = round(p.before[k]["ev"] + 0.8, 4)
         s.decide(keys[2], crop=(.1, .1, .8, .8))
         s.decide(keys[3], keep=False)
         page._recount()
