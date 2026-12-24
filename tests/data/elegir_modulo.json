@@ -4,7 +4,7 @@
   "items": [
     {"q": "invitaciones de comunión", "cat": "corta", "expect": "graphics"},
     {"q": "un logo", "cat": "corta", "expect": "vector"},
-    {"q": "álbum de boda", "cat": "corta", "expect": "flow"},
+    {"q": "álbum de boda", "cat": "corta", "expect": "workspace:celebration"},
     {"q": "revelar RAW", "cat": "corta", "expect": "studio"},
     {"q": "quitar granos", "cat": "corta", "expect": "edits"},
     {"q": "post instagram", "cat": "corta", "expect": "graphics"},
@@ -268,6 +268,22 @@
     {"q": "un photocall para la boda", "cat": "flow-carteleria", "expect": "flow", "new": 5},
     {"q": "diseñar rápido una invitación de cumpleaños", "cat": "flow-carteleria", "expect": "graphics", "new": 5},
     {"q": "el rótulo luminoso de la fachada del bar", "cat": "flow-carteleria", "expect": "flow", "new": 5},
-    {"q": "poner el logo en los coches de la empresa", "cat": "flow-carteleria", "expect": "workspace:signage", "new": 5, "also": ["ask:*"]}
+    {"q": "poner el logo en los coches de la empresa", "cat": "flow-carteleria", "expect": "workspace:signage", "new": 5, "also": ["ask:*"]},
+    {"q": "quiero un álbum de boda", "cat": "espacios", "expect": "workspace:celebration"},
+    {"q": "el álbum de la comunión de mi hija", "cat": "espacios", "expect": "workspace:celebration"},
+    {"q": "fotos para mi tienda", "cat": "espacios", "expect": "workspace:product"},
+    {"q": "fotos de mis productos con fondo blanco", "cat": "espacios", "expect": "workspace:product"},
+    {"q": "fotos para mi tienda online", "cat": "espacios", "expect": "workspace:product"},
+    {"q": "las fotos de la discoteca", "cat": "espacios", "expect": "workspace:nightlife"},
+    {"q": "clasificar las fotos del partido por equipos", "cat": "espacios", "expect": "workspace:sports"},
+    {"q": "las fotos de un jugador en todos los partidos", "cat": "espacios", "expect": "workspace:sports"},
+    {"q": "preparar una sesión de retrato", "cat": "espacios", "expect": "workspace:portrait"},
+    {"q": "retratos corporativos para una empresa", "cat": "espacios", "expect": "workspace:portrait"},
+    {"q": "carteles de un partido", "cat": "espacios", "expect": "graphics"},
+    {"q": "un logo para mi tienda", "cat": "espacios", "expect": "vector"},
+    {"q": "quiero una tienda online", "cat": "espacios", "expect": "out"},
+    {"q": "un cartel para la discoteca", "cat": "espacios", "expect": "graphics"},
+    {"q": "maquetar un álbum de recetas", "cat": "espacios", "expect": "flow"},
+    {"q": "editar las 900 fotos del partido", "cat": "espacios", "expect": "events"}
   ]
 }

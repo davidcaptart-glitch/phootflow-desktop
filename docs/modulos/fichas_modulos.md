@@ -204,6 +204,80 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Palabras | render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
 | De dónde sale | CLAUDE.md · render_view.py, render3d/ |
 
+## Los espacios de foto
+
+Salen al pulsar «?» o F1 dentro del espacio. No puntúan: a qué espacio va una petición está más abajo.
+
+### Celebration Studio
+
+| | |
+|---|---|
+| En una frase | Bodas, comuniones y cumpleaños: de las fotos del día al álbum y la entrega. |
+| Para qué sirve | Ordena las fotos por los momentos del día, te ayuda a elegir, hace el álbum y prepara la galería para que el cliente diga cuáles quiere. Las fotos se editan antes en Events. |
+| Cuándo usarlo | · Tienes las fotos de una boda, una comunión, un bautizo o un cumpleaños.<br>· Quieres un álbum que cuente el día en orden.<br>· Trabajáis dos fotógrafos y hay que juntar las fotos.<br>· Quieres que el cliente elija. |
+| Cuándo no (y cuál entonces) | · Todavía hay que editar las fotos: luz, color y descartes. → **Events**<br>· Es un álbum o un catálogo que no es de una celebración. → **Flow**<br>· Son las invitaciones o los recordatorios. → **Graphics** |
+| «Quiero…» | · Quiero un álbum de boda.<br>· Quiero un álbum de comunión.<br>· Quiero una galería para los novios. |
+| Qué entra | · Una o varias sesiones de Events. |
+| Qué sale | · Álbum para imprenta en PDF.<br>· Galería en tu Google Drive.<br>· Una carpeta con las fotos acabadas. |
+| Sigue con | · **Flow**: Retocar el álbum a mano. |
+| Si vienes de… | · **Pixieset o SmartAlbums**: La galería del cliente y el álbum que se maqueta solo. |
+
+### Portrait Studio
+
+| | |
+|---|---|
+| En una frase | Sesiones de retrato: planificar, elegir, retocar y entregar. |
+| Para qué sirve | Lleva una sesión de retrato de principio a fin: las tomas que quieres hacer, la selección, un retoque natural, los permisos y lo que se entrega al cliente. |
+| Cuándo usarlo | · Haces retratos de empresa, moda, familia o para un book.<br>· Quieres retocar la piel sin que se note.<br>· Necesitas apuntar para qué te han dado permiso. |
+| Cuándo no (y cuál entonces) | · Es una sola foto que quieres ajustar. → **Studio**<br>· Es un montaje o quitar algo de la foto. → **Edits**<br>· Es una boda o una comunión. → **Celebration Studio** |
+| «Quiero…» | · Quiero preparar una sesión de retrato.<br>· Quiero hacer un book de fotos.<br>· Quiero retratos corporativos para una empresa. |
+| Qué entra | · Fotos de la tarjeta o una sesión de Events. |
+| Qué sale | · Fotos acabadas en una carpeta.<br>· Galería para que elija el cliente. |
+| Sigue con | · **Edits**: Retocar más a fondo una foto. |
+| Si vienes de… | · **Lightroom y Pixieset**: La selección con estrellas y la galería del cliente. |
+
+### Nightlife Studio
+
+| | |
+|---|---|
+| En una frase | Discotecas, fiestas y conciertos: la noche ordenada y una entrega para cada artista. |
+| Para qué sirve | Junta las fotos de la noche con su horario, propone qué quitar sin tirar lo que de noche se hace a propósito, y prepara lo de cada uno: el artista, la sala, la prensa. |
+| Cuándo usarlo | · Tienes las fotos de una discoteca, un festival o un concierto.<br>· Cada artista quiere las suyas.<br>· Alguien pide que quites sus fotos. |
+| Cuándo no (y cuál entonces) | · Todavía hay que editar las fotos. → **Events**<br>· Es el cartel o el flyer de la fiesta. → **Graphics** |
+| «Quiero…» | · Quiero ordenar las fotos de la discoteca.<br>· Quiero mandar las fotos al DJ.<br>· Quiero entregar las fotos de un festival. |
+| Qué entra | · Una o varias sesiones de Events. |
+| Qué sale | · Galería para cada persona.<br>· Carpetas a la medida de redes o de prensa. |
+| Sigue con | · **Studio**: Dar un look de noche a una foto. |
+| Si vienes de… | · **Lightroom y Pixieset**: El descarte y la galería. |
+
+### Sports Studio
+
+| | |
+|---|---|
+| En una frase | Clubes y partidos: de quién es cada foto y las de cada jugador, juntas. |
+| Para qué sirve | Guarda el club con sus equipos y jugadores, propone de qué equipo y de quién es cada foto por la camiseta y el dorsal, y saca las de un jugador en una carpeta. |
+| Cuándo usarlo | · Haces las fotos de un club o de una liga.<br>· Una familia te pide las fotos de su hijo.<br>· Quieres saber de quién tienes permiso. |
+| Cuándo no (y cuál entonces) | · Todavía hay que editar las fotos del partido. → **Events**<br>· Es el cartel de un partido o un post con el resultado. → **Graphics**<br>· Es diseñar la equipación. → **Fashion** |
+| «Quiero…» | · Quiero las fotos de un jugador.<br>· Quiero clasificar las fotos del partido.<br>· Quiero separar las fotos por dorsal. |
+| Qué entra | · Sesiones de Events.<br>· La plantilla del club en Excel o CSV. |
+| Qué sale | · Una carpeta con las fotos de cada deportista. |
+| Sigue con | · **Graphics**: Hacer el cartel o el post del partido. |
+| Si vienes de… | · **Excel y carpetas a mano**: La plantilla se importa y las fotos se buscan por nombre o dorsal. |
+
+### Product Studio
+
+| | |
+|---|---|
+| En una frase | Fotos de producto: sin fondo, en una escena y a la medida de cada tienda. |
+| Para qué sirve | Quita el fondo, pone el producto en una escena y saca las fotos con la medida que pide cada tienda. El producto sale tal cual. No sube nada: los archivos los subes tú. |
+| Cuándo usarlo | · Vendes por internet y necesitas fotos con fondo blanco.<br>· Tienes muchos productos y todos deben verse igual.<br>· Cada tienda te pide una medida distinta. |
+| Cuándo no (y cuál entonces) | · Es quitar el fondo de una foto suelta. → **Edits**<br>· Es un catálogo con páginas. → **Flow**<br>· Es un anuncio con texto. → **Graphics**<br>· Es una imagen de un objeto en 3D. → **Render** |
+| «Quiero…» | · Quiero fotos para mi tienda.<br>· Quiero fotos de mis productos con fondo blanco.<br>· Quiero fotos para Amazon. |
+| Qué entra | · Fotos de tus productos. |
+| Qué sale | · JPG a la medida de cada tienda.<br>· Recortes con transparencia.<br>· Lista en CSV. |
+| Sigue con | · **Flow**: Hacer un catálogo con todos los productos. |
+| Si vienes de… | · **remove.bg y Canva**: Quitar el fondo y poner otro, para todos a la vez. |
+
 ## Los que se confunden
 
 Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con sus dos respuestas.
@@ -228,6 +302,11 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | Petición | Espacio | Por qué | Si no se abre |
 |---|---|---|---|
 | rotular la furgoneta, rotular una furgoneta, rotular el coche, rotular un coche… | SIGNAGE STUDIO | Rotular vehículos: plantilla del vehículo por caras, diseño a medida real y producción. | Flow: Flow prepara para imprenta lo que se fabrica a su medida real. |
+| album de boda, album de la boda, album para la boda, album para una boda… | CELEBRATION STUDIO | Bodas y celebraciones: las fotos por momentos, el álbum y la entrega. | Flow: Flow maqueta el álbum con tus fotos. |
+| sesion de retrato, sesion de retratos, book de fotos, book para… | PORTRAIT STUDIO | Sesiones de retrato: planificar, elegir, retocar y entregar. | Events: Events edita la sesión entera. |
+| fotos de la discoteca, fotos de discoteca, fotos de un festival, fotos del festival… | NIGHTLIFE STUDIO | Discotecas, fiestas y conciertos: la noche ordenada y una entrega para cada artista. | Events: Events edita la sesión entera. |
+| fotos de un jugador, fotos de cada jugador, fotos del jugador, fotos por jugador… | SPORTS STUDIO | Clubes y partidos: de quién es cada foto y las de cada jugador, juntas. | Events: Events edita las fotos del partido. |
+| fotos para mi tienda, fotos para la tienda, fotos para una tienda, fotos de mis productos… | PRODUCT STUDIO | Fotos de producto: sin fondo, en una escena y a la medida de cada tienda. | Edits: Edits quita el fondo de una foto. |
 
 ## Lo que PhootFlow no hace
 

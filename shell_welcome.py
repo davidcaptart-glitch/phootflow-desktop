@@ -229,7 +229,7 @@ def search(text: str, ent=None, spaces=(), profiles=(), tutorials=(), limit: int
     by_intent = {it.open for it in INTENTS if it.open.startswith("ws:")}
     for w in spaces:
         wid = w.id if w.id.startswith("ws:") else "ws:" + w.id
-        if getattr(w, "state", "active") == "planned" or wid in by_intent:   # «Un tatuaje» ya lo lleva
+        if getattr(w, "state", "active") == "planned" or wid in by_intent or wid in taken:   # «Un tatuaje» ya lo lleva
             continue
         s = _score(q, norm(f"{w.name} {getattr(w, 'keywords', '')}"))
         if s:
@@ -283,6 +283,12 @@ def _routed(text: str, ent=None) -> list[Hit]:
     if r.kind in ("module", "locked") and r.module:
         st = r.steps[0].state if r.steps else "ok"
         out.append(hit(r.module, cs[r.module]["name"], r.message or r.reason, st, 9.0))
+    elif r.kind == "workspace" and r.steps:           # un espacio; sin licencia, delante el módulo de al lado
+        st = r.steps[0]
+        out.append(Hit("space", r.module, _nice(MC.space_name(r.module)), r.reason if st.state == "ok" else r.message,
+                       r.module, 9.0 if st.state == "ok" else 7.0, "ok" if st.state == "ok" else "lock"))
+        for a in r.alternatives[:1]:
+            out.append(hit(a.module, cs[a.module]["name"], a.why, a.state, 8.0))
     elif r.kind == "plan" and r.steps:
         first = r.steps[0]
         title = " → ".join(cs[s.module]["name"] for s in r.steps)

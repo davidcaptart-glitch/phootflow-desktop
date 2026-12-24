@@ -35,6 +35,7 @@ import nightlife.share_view as NSV
 import ui as UI
 from nightlife.store import STORE
 from workspaces import photo_sessions as PS
+import workspaces.space_help as SHELP
 from workspaces import view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank, fit_to_current
 
@@ -167,6 +168,7 @@ class NightlifeView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+        self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
     def _sides(self) -> None:
         """El horario de la noche en la tira y las propiedades con el siguiente paso (estilo_comun §6)."""

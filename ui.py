@@ -300,6 +300,14 @@ class CommandPalette(QDialog):
 
         if r.kind in ("module", "locked") and r.module:
             add(r.module, f"Ir a {cs[r.module]['name']} · {cs[r.module]['tagline']}")
+        elif r.kind == "workspace" and r.module:         # un espacio, y detrás el módulo de al lado
+            name = MC.space_name(r.module)
+            for ic, label, _keys, fn in self.actions:
+                if label == f"Ir a {name}":
+                    rows.append((ic, f"{label} · {r.reason}", fn))
+                    break
+            for a in r.alternatives[:1]:
+                add(a.module, f"Ir a {cs[a.module]['name']} · {a.why}")
         elif r.kind == "plan" and r.steps:
             rest = ", luego ".join(cs[s.module]["name"] for s in r.steps[1:])
             add(r.steps[0].module, f"Ir a {cs[r.steps[0].module]['name']} (luego {rest})")

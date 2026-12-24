@@ -50,6 +50,7 @@ import portrait.skin_color as SC
 import portrait.store as RS
 import ratings as RT
 import ui as UI
+import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from workspaces.strip_icons import FitLabel, LazyIcons, blank, fit_to_current, frame_pixmap
 from workspaces import photo_sessions as PS
@@ -503,6 +504,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+        self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
     def _sides(self) -> None:
         """La shot list en la tira y las propiedades con el siguiente paso (distribución aprobada, estilo_comun §6)."""

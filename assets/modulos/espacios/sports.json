@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "id": "ws:sports",
+  "name": "Sports Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 40,
+  "tagline": "Clubes y partidos: de quién es cada foto y las de cada jugador, juntas.",
+  "purpose": "Guarda el club con sus equipos y jugadores, propone de qué equipo y de quién es cada foto por la camiseta y el dorsal, y saca las de un jugador en una carpeta.",
+  "use_when": [
+    "Haces las fotos de un club o de una liga.",
+    "Una familia te pide las fotos de su hijo.",
+    "Quieres saber de quién tienes permiso."
+  ],
+  "not_when": [
+    {
+      "when": "Todavía hay que editar las fotos del partido.",
+      "use": "events"
+    },
+    {
+      "when": "Es el cartel de un partido o un post con el resultado.",
+      "use": "graphics"
+    },
+    {
+      "when": "Es diseñar la equipación.",
+      "use": "fashion"
+    }
+  ],
+  "examples": [
+    "Quiero las fotos de un jugador.",
+    "Quiero clasificar las fotos del partido.",
+    "Quiero separar las fotos por dorsal."
+  ],
+  "inputs": [
+    "Sesiones de Events.",
+    "La plantilla del club en Excel o CSV."
+  ],
+  "outputs": [
+    "Una carpeta con las fotos de cada deportista."
+  ],
+  "next": [
+    {
+      "module": "graphics",
+      "why": "Hacer el cartel o el post del partido."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "Excel y carpetas a mano",
+      "text": "La plantilla se importa y las fotos se buscan por nombre o dorsal."
+    }
+  ],
+  "guide": "sports-club-y-partidos",
+  "source": "sports/"
+}

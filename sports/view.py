@@ -39,6 +39,7 @@ import sports.faces as SF
 import sports.model as SM
 import sports.roster as RO
 import ui as UI
+import workspaces.space_help as SHELP
 from workspaces import view_kit as VK
 from workspaces.strip_icons import FitLabel
 from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
@@ -318,6 +319,7 @@ class SportsView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+        self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
     def _panel_page(self) -> QWidget:
         page = VK.Page(TITLE, "El club abierto: en qué paso está, los próximos eventos y lo que hay que revisar.")

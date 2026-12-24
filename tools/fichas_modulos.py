@@ -58,6 +58,21 @@ def render() -> str:
             f"· **{_cell(x['program'])}**: {_cell(x['text'])}" for x in c.get("coming_from", [])) + " |")
         o.append(f"| Palabras | {_cell(', '.join(p for p, w in c.get('signals', []) if w > 0))} |")
         o.append(f"| De dónde sale | {_cell(c.get('source', ''))} |")
+    o += ["", "## Los espacios de foto", "",
+          "Salen al pulsar «?» o F1 dentro del espacio. No puntúan: a qué espacio va una petición está más abajo."]
+    for c in M.spaces().values():
+        name = lambda ref: M.card(ref)["name"]     # noqa: E731
+        o += ["", f"### {c['name']}", "", "| | |", "|---|---|",
+              f"| En una frase | {_cell(c['tagline'])} |", f"| Para qué sirve | {_cell(c['purpose'])} |",
+              f"| Cuándo usarlo | {'<br>'.join('· ' + _cell(x) for x in c['use_when'])} |",
+              "| Cuándo no (y cuál entonces) | " + "<br>".join(
+                  f"· {_cell(x['when'])} → **{name(x['use'])}**" for x in c["not_when"]) + " |",
+              f"| «Quiero…» | {'<br>'.join('· ' + _cell(x) for x in c['examples'])} |",
+              f"| Qué entra | {'<br>'.join('· ' + _cell(x) for x in c['inputs'])} |",
+              f"| Qué sale | {'<br>'.join('· ' + _cell(x) for x in c['outputs'])} |",
+              "| Sigue con | " + "<br>".join(f"· **{name(x['module'])}**: {_cell(x['why'])}" for x in c["next"]) + " |",
+              "| Si vienes de… | " + "<br>".join(
+                  f"· **{_cell(x['program'])}**: {_cell(x['text'])}" for x in c["coming_from"]) + " |"]
     o += ["", "## Los que se confunden", "",
           "Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con sus dos respuestas.", "",
           "| Pareja | Regla | Pregunta | Respuestas |", "|---|---|---|---|"]

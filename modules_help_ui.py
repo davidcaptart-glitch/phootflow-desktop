@@ -90,14 +90,26 @@ def svg_pixmap(svg: str, w: int, h: int, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
+def _space(target: str):
+    """El espacio de «ws:<id>» en el registro."""
+    import workspaces.registry as R
+    return R.get(target)
+
+
 def accent(module: str) -> str:
+    if module.startswith("ws:"):
+        import shell_spaces as SS
+        return SS.color(_space(module))
     return BI.ACCENT.get(module, T.EDGE_HOVER)
 
 
 def logo_label(module: str, size: int, muted: bool = False) -> QLabel:
     lab = QLabel()
     lab.setFixedSize(size, size)
-    if module in getattr(BI, "_GLYPH", {}):
+    if module.startswith("ws:"):
+        import shell_spaces as SS
+        lab.setPixmap(SS.badge(_space(module), size))
+    elif module in getattr(BI, "_GLYPH", {}):
         lab.setPixmap(BI.pixmap(module, size, muted=muted))
     else:   # LIBRARY: el mismo botón del carril (borde y su icono)
         lab.setAlignment(Qt.AlignCenter)
@@ -710,6 +722,9 @@ class ModulesScreen(QWidget):
         if e.state == "lock" and e.message:
             col.addWidget(_label("🔒  " + e.message, "mhLock", True))
         hero.addLayout(col, 1)
+        if c.get("kind") == "space":                 # un espacio no tiene dibujo de antes y después
+            v.addLayout(hero)
+            return self._card_rest(v, c, body)
         art = QVBoxLayout()
         art.setSpacing(6)
         ba = BeforeAfter(e.module, 170, muted=e.state == "soon")
@@ -723,7 +738,10 @@ class ModulesScreen(QWidget):
         art.addStretch(1)
         hero.addLayout(art)
         v.addLayout(hero)
+        return self._card_rest(v, c, body)
 
+    def _card_rest(self, v: QVBoxLayout, c: dict, body: QWidget) -> QWidget:
+        """Lo de debajo de la cabecera: cuándo sí y cuándo no, ejemplos, qué entra y sale, con qué sigue."""
         r1 = QHBoxLayout()
         r1.setSpacing(12)
         yes, yv = section(tr("Cuándo sí"))

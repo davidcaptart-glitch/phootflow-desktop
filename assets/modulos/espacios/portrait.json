@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "id": "ws:portrait",
+  "name": "Portrait Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 20,
+  "tagline": "Sesiones de retrato: planificar, elegir, retocar y entregar.",
+  "purpose": "Lleva una sesión de retrato de principio a fin: las tomas que quieres hacer, la selección, un retoque natural, los permisos y lo que se entrega al cliente.",
+  "use_when": [
+    "Haces retratos de empresa, moda, familia o para un book.",
+    "Quieres retocar la piel sin que se note.",
+    "Necesitas apuntar para qué te han dado permiso."
+  ],
+  "not_when": [
+    {
+      "when": "Es una sola foto que quieres ajustar.",
+      "use": "studio"
+    },
+    {
+      "when": "Es un montaje o quitar algo de la foto.",
+      "use": "edits"
+    },
+    {
+      "when": "Es una boda o una comunión.",
+      "use": "ws:celebration"
+    }
+  ],
+  "examples": [
+    "Quiero preparar una sesión de retrato.",
+    "Quiero hacer un book de fotos.",
+    "Quiero retratos corporativos para una empresa."
+  ],
+  "inputs": [
+    "Fotos de la tarjeta o una sesión de Events."
+  ],
+  "outputs": [
+    "Fotos acabadas en una carpeta.",
+    "Galería para que elija el cliente."
+  ],
+  "next": [
+    {
+      "module": "edits",
+      "why": "Retocar más a fondo una foto."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "Lightroom y Pixieset",
+      "text": "La selección con estrellas y la galería del cliente."
+    }
+  ],
+  "guide": "portrait-sesion-completa",
+  "source": "portrait/"
+}

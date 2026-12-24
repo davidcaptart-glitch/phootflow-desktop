@@ -253,5 +253,35 @@ class ScreenTest(unittest.TestCase):
         self.assertIsNotNone(a)
 
 
+class SpaceHelp(unittest.TestCase):
+    def test_question_mark_and_f1_open_its_card(self):
+        import module_cards as MC
+        import modules_help as H
+        import modules_help_ui as U
+        import workspaces.space_help as SHELP
+        import workspaces.view_kit as VK
+        from PySide6.QtGui import QShortcut
+        opened, got = [], []
+        scr = U.ModulesScreen(on_open=got.append)
+        before = H._OPENER["fn"]
+        H.set_opener(lambda m, page: opened.append(m) or scr.show_card(m))
+        try:
+            for target in MC.spaces():
+                fr = VK.WorkspaceFrame(target[3:])
+                b = SHELP.install(fr)
+                b.click()
+                self.assertEqual((opened[-1], scr.page(), scr.current), (target, "card", target))
+                fr.findChildren(QShortcut)[-1].activated.emit()
+                self.assertEqual(len(opened), 2)
+                next(x for x in scr.card_scroll.widget().findChildren(U.QPushButton)
+                     if x.objectName() == "mhPrimary").click()
+                self.assertEqual(got[-1], target)
+                opened.clear()
+                fr.deleteLater()
+        finally:
+            H.set_opener(before)
+            scr.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()

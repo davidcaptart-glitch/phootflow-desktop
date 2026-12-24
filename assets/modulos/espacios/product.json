@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "ws:product",
+  "name": "Product Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 50,
+  "tagline": "Fotos de producto: sin fondo, en una escena y a la medida de cada tienda.",
+  "purpose": "Quita el fondo, pone el producto en una escena y saca las fotos con la medida que pide cada tienda. El producto sale tal cual. No sube nada: los archivos los subes tú.",
+  "use_when": [
+    "Vendes por internet y necesitas fotos con fondo blanco.",
+    "Tienes muchos productos y todos deben verse igual.",
+    "Cada tienda te pide una medida distinta."
+  ],
+  "not_when": [
+    {
+      "when": "Es quitar el fondo de una foto suelta.",
+      "use": "edits"
+    },
+    {
+      "when": "Es un catálogo con páginas.",
+      "use": "flow"
+    },
+    {
+      "when": "Es un anuncio con texto.",
+      "use": "graphics"
+    },
+    {
+      "when": "Es una imagen de un objeto en 3D.",
+      "use": "render"
+    }
+  ],
+  "examples": [
+    "Quiero fotos para mi tienda.",
+    "Quiero fotos de mis productos con fondo blanco.",
+    "Quiero fotos para Amazon."
+  ],
+  "inputs": [
+    "Fotos de tus productos."
+  ],
+  "outputs": [
+    "JPG a la medida de cada tienda.",
+    "Recortes con transparencia.",
+    "Lista en CSV."
+  ],
+  "next": [
+    {
+      "module": "flow",
+      "why": "Hacer un catálogo con todos los productos."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "remove.bg y Canva",
+      "text": "Quitar el fondo y poner otro, para todos a la vez."
+    }
+  ],
+  "guide": "product-fotos-para-la-tienda",
+  "source": "product/"
+}

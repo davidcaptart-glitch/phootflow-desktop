@@ -34,6 +34,7 @@ import product.thumbs as PT
 import product.workflows as W
 import theme
 import ui as UI
+import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank
 
@@ -182,6 +183,7 @@ class ProductView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+        self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
     def _sides(self) -> None:
         """La tira de productos (manda en todas las páginas) y las propiedades con el siguiente paso."""

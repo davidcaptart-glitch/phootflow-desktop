@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "ws:celebration",
+  "name": "Celebration Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 10,
+  "tagline": "Bodas, comuniones y cumpleaños: de las fotos del día al álbum y la entrega.",
+  "purpose": "Ordena las fotos por los momentos del día, te ayuda a elegir, hace el álbum y prepara la galería para que el cliente diga cuáles quiere. Las fotos se editan antes en Events.",
+  "use_when": [
+    "Tienes las fotos de una boda, una comunión, un bautizo o un cumpleaños.",
+    "Quieres un álbum que cuente el día en orden.",
+    "Trabajáis dos fotógrafos y hay que juntar las fotos.",
+    "Quieres que el cliente elija."
+  ],
+  "not_when": [
+    {
+      "when": "Todavía hay que editar las fotos: luz, color y descartes.",
+      "use": "events"
+    },
+    {
+      "when": "Es un álbum o un catálogo que no es de una celebración.",
+      "use": "flow"
+    },
+    {
+      "when": "Son las invitaciones o los recordatorios.",
+      "use": "graphics"
+    }
+  ],
+  "examples": [
+    "Quiero un álbum de boda.",
+    "Quiero un álbum de comunión.",
+    "Quiero una galería para los novios."
+  ],
+  "inputs": [
+    "Una o varias sesiones de Events."
+  ],
+  "outputs": [
+    "Álbum para imprenta en PDF.",
+    "Galería en tu Google Drive.",
+    "Una carpeta con las fotos acabadas."
+  ],
+  "next": [
+    {
+      "module": "flow",
+      "why": "Retocar el álbum a mano."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "Pixieset o SmartAlbums",
+      "text": "La galería del cliente y el álbum que se maqueta solo."
+    }
+  ],
+  "guide": "celebration-boda-completa",
+  "source": "celebration/"
+}

@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "ws:nightlife",
+  "name": "Nightlife Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 30,
+  "tagline": "Discotecas, fiestas y conciertos: la noche ordenada y una entrega para cada artista.",
+  "purpose": "Junta las fotos de la noche con su horario, propone qué quitar sin tirar lo que de noche se hace a propósito, y prepara lo de cada uno: el artista, la sala, la prensa.",
+  "use_when": [
+    "Tienes las fotos de una discoteca, un festival o un concierto.",
+    "Cada artista quiere las suyas.",
+    "Alguien pide que quites sus fotos."
+  ],
+  "not_when": [
+    {
+      "when": "Todavía hay que editar las fotos.",
+      "use": "events"
+    },
+    {
+      "when": "Es el cartel o el flyer de la fiesta.",
+      "use": "graphics"
+    }
+  ],
+  "examples": [
+    "Quiero ordenar las fotos de la discoteca.",
+    "Quiero mandar las fotos al DJ.",
+    "Quiero entregar las fotos de un festival."
+  ],
+  "inputs": [
+    "Una o varias sesiones de Events."
+  ],
+  "outputs": [
+    "Galería para cada persona.",
+    "Carpetas a la medida de redes o de prensa."
+  ],
+  "next": [
+    {
+      "module": "studio",
+      "why": "Dar un look de noche a una foto."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "Lightroom y Pixieset",
+      "text": "El descarte y la galería."
+    }
+  ],
+  "guide": "nightlife-noche-completa",
+  "source": "nightlife/"
+}

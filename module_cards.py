@@ -88,8 +88,21 @@ def cards() -> dict:
     return _load()[0]
 
 
+def spaces() -> dict:
+    """Las fichas de los espacios («ws:<id>», `assets/modulos/espacios`): solo ayuda para personas. No puntúan ni se
+    mandan al modelo; a qué espacio va una petición lo dice `elegir.json["workspaces"]`."""
+    if "spaces" not in _CACHE:
+        out = []
+        for p in glob.glob(os.path.join(DIR, "espacios", "*.json")):
+            with open(p, encoding="utf-8") as f:
+                out.append(json.load(f))
+        _CACHE["spaces"] = {c["id"]: c for c in sorted(out, key=lambda c: c.get("order", 999))}
+    return _CACHE["spaces"]
+
+
 def card(module: str) -> dict | None:
-    return cards().get(module)
+    """La ficha de un módulo o de un espacio («ws:celebration»)."""
+    return spaces().get(module) if str(module).startswith("ws:") else cards().get(module)
 
 
 def confusions() -> list[dict]:
@@ -140,6 +153,13 @@ def problems() -> list[str]:
                 [x["module"] for x in c.get("meanwhile", [])]:
             if ref not in cs:
                 out.append(f"{m}: nombra «{ref}», que no existe.")
+    for m, c in spaces().items():
+        for k in need:
+            if k != "signals" and not c.get(k):
+                out.append(f"{m}: falta «{k}».")
+        for ref in [x["use"] for x in c.get("not_when", [])] + [x["module"] for x in c.get("next", [])]:
+            if card(ref) is None:
+                out.append(f"{m}: nombra «{ref}», que no existe.")
     cmp = comparison()
     for row in cmp["rows"]:
         for k in cmp["columns"]:
@@ -159,6 +179,8 @@ def access(module: str, ent=None) -> tuple[str, str]:
     c = card(module)
     if c is None:
         return "lock", f"No existe el módulo «{module}»."
+    if c.get("kind") == "space":
+        return ws_access(module, ent)
     if c.get("state") == "soon":
         return "soon", f"{c['name']} todavía no está: llegará más adelante."
     if module == "forms" and getattr(sys, "frozen", False):          # su motor aún no va en el .exe (forms.engine)
@@ -369,6 +391,11 @@ def ws_access(target: str, ent=None) -> tuple[str, str]:
     return ("ok", "") if acc.ok else ("lock", acc.message or "Ese espacio no está en tu licencia.")
 
 
+def space_name(target: str) -> str:
+    """«ws:celebration» → el nombre del espacio en `elegir.json`."""
+    return next((w["name"] for w in _load()[1].get("workspaces", []) if w["target"] == target), target)
+
+
 def _why(module: str, hits: dict) -> str:
     c = card(module) or {}
     h = hits.get(module, [])
@@ -411,14 +438,14 @@ def _rules_said(text: str, ctx: dict) -> Route:
         hits.setdefault(m, []).insert(0, cs[m]["name"])
     out, out_s = _out(toks)
     best_s = max(scores.values(), default=0.0)
-    if out is not None and out_s >= 3 and out_s >= best_s and not names:
+    ws, ws_s = _ws(toks)
+    if out is not None and out_s >= 3 and out_s >= ws_s and out_s >= best_s and not names:
         r = Route("out", reason=out["message"], message=out["message"], confidence=0.8, scores=scores)
         inst = out.get("instead")
         if inst:
             r.alternatives = [Step(inst["module"], inst["why"])]
         return r
 
-    ws, ws_s = _ws(toks)
     if ws is not None and ws_s >= 3 and ws_s >= best_s and not names:
         r = Route("workspace", ws["target"], [Step(ws["target"], ws["why"])], 0.8, ws["why"], scores=scores)
         r.message = ws["name"]

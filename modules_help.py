@@ -98,6 +98,10 @@ def lit(text: str, ent=None, ctx: dict | None = None) -> Lit:
         if r.kind in ("soon", "locked"):
             mods += [a.module for a in r.alternatives[:1] if a.module in MC.cards() and a.module not in mods]
         return Lit(mods, r.message or r.reason, r.kind, r)
+    if r.kind == "workspace":                        # se dice el espacio y se enciende el módulo de al lado
+        ws = MC.card(r.module) or {}
+        text = r.message if r.steps and r.steps[0].state != "ok" else f"{ws.get('name', r.message)}: {r.reason}"
+        return Lit([a.module for a in r.alternatives[:1]], text, r.kind, r)
     return Lit([], r.message or r.reason, r.kind, r)
 
 
@@ -131,6 +135,9 @@ def tutorial_of(module: str) -> dict | None:
         except OSError:
             pass
         _TUT["all"] = items
+    guide = (MC.card(module) or {}).get("guide")
+    if guide:                                        # un espacio dice cuál es la suya
+        return next((t for t in _TUT["all"] if t.get("id") == guide), None)
     own = [t for t in _TUT["all"] if str(t.get("id", "")).startswith(module + "-")]
     if not own:
         own = [t for t in _TUT["all"] if (t.get("envs") or [None])[0] == module]

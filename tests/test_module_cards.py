@@ -205,5 +205,44 @@ class Carteleria(unittest.TestCase):
         self.assertEqual([a.module for a in r.alternatives], ["flow"])
         self.assertTrue(M.describe(r).startswith("ws:signage"))
 
+
+class Spaces(unittest.TestCase):
+    PHOTO = ("celebration", "portrait", "nightlife", "sports", "product")
+
+    def test_cards_and_examples(self):
+        import modules_help as H
+        import workspaces.registry as R
+        known = {w.id for w in R.all_workspaces()}
+        self.assertEqual(set(M.spaces()), {"ws:" + i for i in self.PHOTO})
+        for t, c in M.spaces().items():
+            self.assertIn(t[3:], known)
+            self.assertNotIn(t, M.cards())                    # ni puntúan ni van al modelo
+            self.assertEqual(H.tutorial_of(t)["id"], c["guide"])
+            self.assertEqual(H.entry(t).state, "ok")
+            self.assertNotIn("caras", json.dumps(c, ensure_ascii=False).lower())
+            for q in c["examples"]:
+                self.assertEqual(M.route(q).module, t, q)
+
+    def test_welcome_and_help_offer_the_space_and_the_module(self):
+        import modules_help as H
+        import shell_welcome as SW
+        hits = SW.search("quiero un álbum de boda", spaces=())
+        self.assertEqual([(h.kind, h.id) for h in hits[:2]], [("space", "ws:celebration"), ("intent", "album")])
+        none = E.Entitlements({D.env_grant("flow"): None})    # sin el espacio: delante lo que sí puede abrir
+        hits = SW.search("quiero un álbum de boda", ent=none)
+        self.assertEqual((hits[0].id, hits[0].state), ("album", "ok"))
+        self.assertIn(("ws:celebration", "lock"), [(h.id, h.state) for h in hits])
+        lit = H.lit("quiero un álbum de boda")
+        self.assertEqual(lit.modules, ["flow"])
+        self.assertIn("Celebration Studio", lit.reason)
+
+    def test_ai_still_takes_the_module(self):
+        """La IA no trabaja en los espacios: un álbum de boda sigue siendo un encargo para Flow."""
+        from ai_system import entry as EN
+        q = "quiero un álbum de boda"
+        self.assertEqual(EN.scope(M.route(q), q), ("flow", ""))
+        self.assertEqual(EN.scope(M.route("fotos para mi tienda"), "fotos para mi tienda")[0], "")
+
+
 if __name__ == "__main__":
     unittest.main()

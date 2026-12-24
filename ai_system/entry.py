@@ -60,6 +60,9 @@ def scope(route, text: str) -> tuple[str, str]:
     steps = [getattr(x, "module", x) for x in (getattr(route, "steps", None) or [])]
     if kind in ("out", "soon", "locked"):
         return "", ""
+    if kind == "workspace":                    # la IA aún no trabaja en los espacios: vale el módulo de al lado
+        alts = getattr(route, "alternatives", None) or []
+        mod = getattr(alts[0], "module", "") if alts else ""
     if kind == "plan" and any(m in TRIAL_MODULES for m in steps):
         rest = [OTHER.get(m, m) for m in steps if m not in TRIAL_MODULES]
         return next(m for m in steps if m in TRIAL_MODULES), ("; ".join(rest) if rest else "")
