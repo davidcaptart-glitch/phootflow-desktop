@@ -124,6 +124,66 @@ class TestAvisos(unittest.TestCase):
         self.assertAlmostEqual(C.overhang(p, t, 40)[0], 10 * 200 ** 0.5, places=6)
 
 
+def bar(section, length=20.0):
+    """Una sección (x, z) antihoraria y convexa, estirada en y."""
+    a = np.asarray(section, float)
+    n = len(a)
+    p = np.array([[x, y, z] for y in (0, length) for x, z in a])
+    t = [f for i in range(1, n - 1) for f in ([0, i, i + 1], [n, n + i + 1, n + i])]
+    t += [f for i in range(n) for j in [(i + 1) % n] for f in ([i, i + n, j + n], [i, j + n, j])]
+    t = np.array(t)
+    return p, t if M.volume(p, t) > 0 else t[:, ::-1]
+
+
+def wedge(degrees, h=15.0):
+    return bar([[0, 0], [h, 0], [h, h * np.tan(np.radians(degrees))]])
+
+
+def rod(d, n=8):
+    a = np.arange(n) * 2 * np.pi / n
+    return bar(np.column_stack([np.cos(a), np.sin(a)]) * d / 2 / np.cos(np.pi / n))
+
+
+class TestFino(unittest.TestCase):
+    """El canto vivo de algo grueso no es una pared fina; una pared, una hoja o una varilla, sí."""
+
+    def test_aristas_y_cunas_no_avisan(self):
+        for g in (30, 45, 60):               # la otra punta tiene 60, 45 y 30
+            with self.subTest(g):
+                self.assertIsNone(C.thin(*wedge(g), 1.0))
+        self.assertIsNone(C.thin(*box((0, 0, 0), (10, 10, 10)), 1.0))
+        self.assertIsNone(C.thin(*rod(3, 3), 1.0), "una barra de tres caras")
+
+    def test_paredes_hojas_y_varillas_si(self):
+        for name, m, want in (("pared", box((0, 0, 0), (20, 0.8, 20)), 0.8), ("varilla", rod(0.9), 0.9), ("varilla cuadrada", box((0, 0, 0), (0.7, 20, 0.7)), 0.7)):
+            with self.subTest(name):
+                r = C.thin(*m, 1.0)
+                self.assertAlmostEqual(r["min"], want, places=6)
+                self.assertGreater(r["share"], 0.4)
+        self.assertIsNotNone(C.thin(*wedge(8), 1.0), "una hoja muy afilada")
+
+    def test_una_aleta_en_un_bloque(self):
+        """Avisa en la aleta, no en el bloque, aunque al lado quepa la bola."""
+        s = [[0, 0], [20, 0], [20, 10], [10.7, 10], [10.7, 20], [10, 20], [10, 10], [0, 10]]
+        p = np.array([[x, y, z] for y in (0, 20) for x, z in s], float)
+        cap = [[0, 1, 2], [0, 2, 3], [0, 3, 6], [0, 6, 7], [3, 4, 5], [3, 5, 6]]
+        t = [f for a, b, c in cap for f in ([a, b, c], [a + 8, c + 8, b + 8])] + [f for i in range(8) for j in [(i + 1) % 8] for f in ([i, i + 8, j + 8], [i, j + 8, j])]
+        t = np.array(t)
+        self.assertTrue(M.closed(t))
+        self.assertAlmostEqual(M.volume(p, t), 20 * (200 + 7))
+        r = C.thin(p, t, 1.0)
+        self.assertAlmostEqual(r["min"], 0.7, places=6)
+        self.assertGreater(r["at"][:, 2].min(), 10)
+
+    def test_una_pared_pegada_a_un_bloque_sin_tocarlo(self):
+        r = C.thin(*together(box((0, 0, 0), (10, 20, 20)), box((10.2, 0, 0), (10.9, 20, 20))), 1.0)
+        self.assertAlmostEqual(r["min"], 0.7, places=6)
+
+    def test_lo_metido_en_otro_cuerpo_no_es_pared(self):
+        """Una placa hundida a 0,5 mm de la cara del bloque: todo es macizo."""
+        self.assertIsNone(C.thin(*together(box((0, 0, 0), (20, 20, 20)), box((5, 5, 19.5), (15, 15, 25))), 1.0))
+
+
 class TestArreglar(unittest.TestCase):
     def test_lo_bueno_no_se_mueve(self):
         p, t = box((0, 0, 0), (20, 20, 20))

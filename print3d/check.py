@@ -15,14 +15,18 @@ from forms import export as FE
 from sculpt import bring as B
 from sculpt import mesh as M
 from sculpt import remesh as RM
-from sculpt.progress import tick
+from sculpt.progress import beat, tick
 
 from . import layers as L
 from . import orient as O
+from .hollow import _hits
 
 LEVELS = ("stop", "risk", "info")
 SPOTS = 40                                  # sitios que se enseñan de cada aviso
 SAMPLES = 25_000
+NEAR = 2.8                                  # a cuántos grosores se busca dónde cabe la bola
+RAYS = 60
+STEPS = np.array([0.0, 0.2, 0.4, 0.6, 0.8])
 
 
 def _mm(v: float) -> str:
@@ -56,24 +60,92 @@ def cuts(p: np.ndarray, t: np.ndarray) -> np.ndarray:
     return c[off > 1e-7]
 
 
+def _buried(p, t, q: np.ndarray) -> np.ndarray:
+    """Qué puntos quedan dentro de la pieza, contando caras hacia arriba (con todo un poco girado: ningún rayo pasa justo por un lado)."""
+    a, b = 0.0123, 0.0217
+    turn = np.array([[1, 0, a], [0, 1, b], [0, 0, 1.0]])
+    c, q = (p @ turn.T)[t], q @ turn.T
+    lo, hi = c[:, :, :2].min(axis=1), c[:, :, :2].max(axis=1)
+    out = np.zeros(len(q), bool)
+    for i, x in enumerate(q):
+        k = c[((lo <= x[:2]) & (hi >= x[:2])).all(axis=1)]
+        e = [(k[:, (j + 1) % 3, 0] - k[:, j, 0]) * (x[1] - k[:, j, 1]) - (k[:, (j + 1) % 3, 1] - k[:, j, 1]) * (x[0] - k[:, j, 0]) for j in range(3)]
+        up, down = (e[0] > 0) & (e[1] > 0) & (e[2] > 0), (e[0] < 0) & (e[1] < 0) & (e[2] < 0)
+        z = (e[1] * k[:, 0, 2] + e[2] * k[:, 1, 2] + e[0] * k[:, 2, 2]) / np.where(up | down, e[0] + e[1] + e[2], 1)
+        out[i] = (up & (z > x[2])).sum() > (down & (z > x[2])).sum()
+    return out
+
+
+def _edge(sf, x: np.ndarray, least: float) -> np.ndarray:
+    """De cada punto (dentro, en lo fino), si es solo el canto de algo grueso: cerca y sin salir de la pieza cabe una bola de `least`."""
+    def deep(q):                                          # mm hasta la superficie; negativo fuera
+        f, b, d = sf.at(q, k=6)
+        return np.where(np.sum((q - sf.take(sf.p, f, b)) * sf.n[f], axis=1) < 0, d, -d)
+    g = np.arange(-9, 10) * least / 3
+    ball = np.stack(np.meshgrid(g, g, g, indexing="ij"), axis=-1).reshape(-1, 3)
+    ball = ball[np.argsort(np.sum(ball ** 2, axis=1), kind="stable")]
+    ball = ball[np.linalg.norm(ball, axis=1) <= NEAR * least * (1 + 1e-9)]
+    few = (np.round(ball / (least / 3)).astype(int) % 2 == 0).all(axis=1)
+    out = _roomy(deep, x, ball[few], least)
+    left = np.nonzero(~out)[0]
+    out[left] = _roomy(deep, x[left], ball[~few], least)
+    return out
+
+
+def _roomy(deep, x: np.ndarray, ball: np.ndarray, least: float) -> np.ndarray:
+    out = np.zeros(len(x), bool)
+    for s in range(0, len(x), 100):
+        beat()
+        q = x[s:s + 100, None] + ball[None]
+        ok = deep(q.reshape(-1, 3)).reshape(q.shape[:2]) >= least * 0.47
+        # de las que caben, las más cercanas; y el camino hasta ellas, por dentro
+        i, j = np.nonzero(ok & (np.cumsum(ok, axis=1) <= 6))
+        if len(i):
+            way = q[i, j][:, None] * STEPS[:, None] + x[s + i][:, None] * (1 - STEPS[:, None])
+            inside = (deep(way.reshape(-1, 3)).reshape(len(i), -1) > 0).all(axis=1)
+            out[s + i[inside]] = True
+    return out
+
+
 def thin(p: np.ndarray, t: np.ndarray, least: float) -> dict | None:
-    """Dónde hay menos de `least` mm de una cara a la de enfrente: {"min", "at", "share"}. Un canto cuenta si tiene menos de 60°."""
+    """Dónde hay menos de `least` mm de una cara a la de enfrente: {"min", "at", "share"}.
+
+    El canto vivo de algo grueso no es una pared: solo cuenta donde, alrededor, no cabe por dentro una bola de `least`. Una cuña avisa
+    si es tan afilada (menos de unos 20°) que lo fino llega lejos: como una hoja. Una varilla fina avisa.
+    """
     area = RM.surface_area(p, t)
     sf = L.Exact(p, t, max(least / 2, (area / SAMPLES) ** 0.5))
     tri, own = sf.tri, sf.own
     if len(tri) > SAMPLES:
-        k = np.random.default_rng(1).choice(len(tri), SAMPLES, replace=False)
+        size = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+        k = np.random.default_rng(1).choice(len(tri), SAMPLES, replace=False, p=(size + size.mean() * 0.05) / (size + size.mean() * 0.05).sum())
         tri, own = tri[k], own[k]
     c, n = tri.mean(axis=1), sf.n[own]
     f, b, _d = sf.at(c - n * least / 2, k=10)
     q = sf.take(sf.p, f, b)
-    t_ = np.sum((c - q) * n, axis=1)
-    bad = (np.sum(sf.n[f] * n, axis=1) < -0.5) & (t_ > 1e-6) & (t_ < least * 0.995)
-    if not bad.any():
+    w = np.sum((c - q) * n, axis=1)
+    bad = np.nonzero((np.sum(sf.n[f] * n, axis=1) < -0.5) & (w > 1e-6) & (w < least * 0.995))[0]
+    if not len(bad):
+        return None
+    # un punto por zona, el más fino
+    cell = np.floor(c[bad] / least).astype(np.int64)
+    order = np.argsort(w[bad], kind="stable")
+    _u, first, inv = np.unique(cell[order], axis=0, return_index=True, return_inverse=True)
+    one, zone = bad[order[first]], np.empty(len(bad), np.int64)
+    zone[order] = inv.reshape(-1)
+    real = np.ones(len(one), bool)
+    if M.components(t, len(p))[0] > 1:                    # lo que queda metido en otro cuerpo no es superficie
+        eps = least * 0.01
+        real &= ~_buried(p, t, c[one] + n[one] * eps) & ~_buried(p, t, q[one] + sf.n[f[one]] * eps)
+    real[real] = ~_edge(sf, c[one[real]] - n[one[real]] * w[one[real], None] / 20, least)
+    bad, one = bad[real[zone]], one[real]
+    if not len(bad):
         return None
     size = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
-    order = np.argsort(np.where(bad, t_, np.inf))[:int(bad.sum())]
-    return {"min": float(t_[bad].min()), "at": c[order[:SPOTS]], "share": float(size[bad].sum() / size.sum())}
+    one = one[np.argsort(w[one], kind="stable")]
+    # el grosor de verdad, derecho de cara a cara, en los que parecen más finos
+    wide = [d[k[0]] for i in one[:RAYS] if len(k := np.nonzero((d := _hits(p, t, c[i], -n[i])[0]) > 1e-6)[0])]
+    return {"min": float(min(wide, default=w[one[0]])), "at": c[one[:SPOTS]], "share": float(size[bad].sum() / size.sum())}
 
 
 def overhang(p: np.ndarray, t: np.ndarray, degrees: float, floor: float = 0.05) -> tuple[float, np.ndarray]:
