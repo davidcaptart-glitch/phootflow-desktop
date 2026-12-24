@@ -157,6 +157,25 @@ class Escena(Base):
         self.assertGreater(b[0][0], a[1][0])
         self.assertEqual(len(v.doc["shots"]), 1)
 
+    def test_lo_que_llega_se_ve(self):
+        """La cámara que nadie ha movido abarca lo nuevo; la que has puesto tú no se toca. Y no se queda el resultado de antes a la vista."""
+        v = self.v
+        v.open_path(self.path)
+        one = json.loads(json.dumps(v.doc["shots"][0]["view"]))
+        v.ui.show_tab("result")
+        v.open_path(self.path)
+        self.assertEqual(v.ui.tab, "scene")
+        two = json.loads(json.dumps(v.doc["shots"][0]["view"]))
+        self.assertGreater(two["dist"], one["dist"] * 1.2)
+        self.assertEqual(json.loads(json.dumps(v.viewer.shot["view"])), two)
+        v.undo()
+        self.assertEqual(json.loads(json.dumps(v.doc["shots"][0]["view"])), one)
+        v.edit_shot(focal=50)
+        v.doc["shots"][0]["view"]["dist"] *= 0.7
+        mine = json.loads(json.dumps(v.doc["shots"][0]["view"]))
+        v.open_path(self.path)
+        self.assertEqual(json.loads(json.dumps(v.doc["shots"][0]["view"])), mine)
+
     def test_las_escenas_listas(self):
         v = self.v
         v.open_path(self.path)

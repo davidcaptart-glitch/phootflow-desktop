@@ -438,6 +438,7 @@ class RenderView(QWidget):
                 n["base"] = linear(n).tolist()
 
     def _arrived(self, mids: list[str], notes: list[str], label: str) -> None:
+        loose = [s for s in self.doc["shots"] if SH.untouched(self.sc, s)]      # antes de que entre lo nuevo
         self._bases()
         self.sc, _n = SD.resolve(self.doc, self.blobs)
         roots = [self.doc["models"][m]["root"] for m in mids]
@@ -465,8 +466,16 @@ class RenderView(QWidget):
             if LT.backdrop_short(self.sc):
                 LT.set_backdrop(self.doc, self.sc, self.blobs)
                 self._bases()
+        if loose:                                     # la cámara que nadie ha movido abarca también lo nuevo
+            self.sc, _n = SD.resolve(self.doc, self.blobs)
+            for s in loose:
+                s["view"] = SH.new(self.sc, "", s["size"], s["focal"], hidden=s.get("hidden") or ())["view"]
         self.states.update({m: LNK.state(self.cfg, self.doc, m) for m in mids})
         self.commit(label, fit=not self.through)
+        if self.through and loose:
+            self.viewer.set_shot(self.shot())
+        if self.ui.tab == "result":                   # se quedaría a la vista la imagen de antes, sin lo que acaba de llegar
+            self.ui.show_tab("scene")
         self.viewer.select([roots[-1]])
         self.selected.emit()
         if notes:

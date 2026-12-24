@@ -124,6 +124,11 @@ def _seen(s: dict) -> list:
     return [f"{v:.5g}" for v in (*c.eye(), *c.axes()[2], c.dist, s["focal"])]
 
 
+def untouched(sc: dict, s: dict) -> bool:
+    """¿Sigue como la puso el programa, encuadrando toda la escena `sc`? Entonces nadie la ha elegido y se puede volver a encuadrar."""
+    return _seen(s) == _seen(new(sc, "", s["size"], s["focal"], hidden=s.get("hidden") or ()))
+
+
 def set_size(s: dict, w: int, h: int) -> None:
     """Cambia la proporción sin dejar fuera lo que se veía en el centro: se conserva el lado que se queda corto.
     El encuadre de partida se recuerda en `fit` mientras nadie mueva la cámara: probar formatos no la aleja cada vez más."""
