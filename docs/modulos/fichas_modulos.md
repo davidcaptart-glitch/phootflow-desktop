@@ -316,7 +316,7 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | musica, audio, podcast, cancion… | PhootFlow no trabaja con audio ni música. | — |
 | pagina web, sitio web, wordpress, tienda online… | PhootFlow no hace páginas web ni aplicaciones. | Graphics: Graphics hace las imágenes y banners que luego subes a tu web. |
 | factura, facturas, facturar, contabilidad… | PhootFlow no lleva facturas, contabilidad, agenda ni presupuestos. | — |
-| enviar un correo, mandar un correo, mandar un email, enviar un email… | PhootFlow no envía correos ni publica en tus redes: prepara lo que luego compartes tú. | Graphics: Graphics deja el post con el tamaño de cada red, listo para que lo publiques. |
+| enviar un correo, por correo, por email, por mail… | PhootFlow no envía correos ni publica en tus redes: prepara lo que luego compartes tú. | Graphics: Graphics deja el post con el tamaño de cada red, listo para que lo publiques. |
 | midjourney, dall e, generar una imagen, crear una imagen de la nada… | Generar imágenes con IA todavía no está en PhootFlow. | — |
 | traducir, traduccion… | PhootFlow no traduce textos. | — |
 | imprimirmelo, que me lo impriman, comprar, pedir el album… | PhootFlow prepara los archivos para imprenta, pero no imprime ni hace pedidos. | Flow: Flow revisa el PDF y lo deja listo para mandarlo a tu imprenta. |

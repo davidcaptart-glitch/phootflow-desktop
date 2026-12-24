@@ -39,7 +39,28 @@ PIECE_WORDS = ("anunciar", "anuncio", "promocionar", "difundir", "cartel", "post
                "felicitacion", "diploma", "certificado", "etiqueta", "pegatina")
 OTHER = {"flow": "maquetar el álbum o la revista", "events": "elegir y editar las fotos de la sesión",
          "studio": "revelar las fotos", "edits": "retocar fotos", "vector": "ilustrar a mano",
-         "fashion": "ponerlo en una prenda"}
+         "fashion": "ponerlo en una prenda", "forms": "modelar la pieza en 3D", "sculpt": "esculpirlo en 3D",
+         "render": "verlo en 3D", "library": "ordenarlo en LIBRARY"}
+
+
+def other_task(m: str) -> str:
+    """Lo que la IA aún no hace, en llano: «verlo en 3D», o el nombre del espacio («SIGNAGE STUDIO»), nunca «render»."""
+    if m in OTHER:
+        return OTHER[m]
+    try:
+        if str(m).startswith("ws:"):
+            import shell_spaces as SS
+            from workspaces import registry as WR
+            WR.load_builtin()
+            w = WR.get(m[3:])
+            return "lo de " + (SS.nice_name(w) if w is not None else m[3:].upper())
+        import module_cards as MC
+        c = MC.card(m) or {}
+        if c.get("name"):
+            return "lo de " + c["name"]
+    except Exception:  # noqa: BLE001
+        pass
+    return "el resto"
 
 
 def _plain(s: str) -> str:
@@ -64,7 +85,7 @@ def scope(route, text: str) -> tuple[str, str]:
         alts = getattr(route, "alternatives", None) or []
         mod = getattr(alts[0], "module", "") if alts else ""
     if kind == "plan" and any(m in TRIAL_MODULES for m in steps):
-        rest = [OTHER.get(m, m) for m in steps if m not in TRIAL_MODULES]
+        rest = [other_task(m) for m in steps if m not in TRIAL_MODULES]
         return next(m for m in steps if m in TRIAL_MODULES), ("; ".join(rest) if rest else "")
     if mod in TRIAL_MODULES:
         return mod, ""
@@ -237,6 +258,9 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
     e.photos = bool(photos)
     if rest:
         e.limits = f"De este encargo aún no sé {rest}: hago el diseño y te digo hasta dónde llego."
+    out = MC.out_of_scope(text or "")
+    if out:                                    # «…y mándalo por correo»: lo hace la persona, y se le dice
+        e.limits = (e.limits + " " if e.limits else "") + out + " Hago el diseño; eso lo haces tú."
     e.save(cfg_dir)
     return Start(True, "", module, r, e, notice(prov.destination(), e, b.limits()))
 

@@ -101,6 +101,9 @@ class OrderServiceTests(unittest.TestCase):
         self.assertTrue(d.can)
         self.assertIn("$", d.cap)                                 # la moneda que es verdad
         self.assertIn("fotos tapadas en gris", d.egress.text)
+        d = self.svc.draft("Un flyer para la fiesta y luego mándalo por correo a mis clientes")
+        self.assertTrue(d.can)
+        self.assertIn("no envía correos", d.what)                 # antes de encargar, no después
         d = self.svc.draft("Edita el vídeo de la boda")
         self.assertFalse(d.can)
 

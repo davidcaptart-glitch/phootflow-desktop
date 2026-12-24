@@ -243,6 +243,22 @@ class Spaces(unittest.TestCase):
         self.assertEqual(EN.scope(M.route(q), q), ("flow", ""))
         self.assertEqual(EN.scope(M.route("fotos para mi tienda"), "fotos para mi tienda")[0], "")
 
+    def test_ai_says_in_plain_words_what_it_does_not_do(self):
+        """Lo que la IA aún no hace se dice en llano, también lo nuevo (FORMS, SCULPT, RENDER, los espacios), y lo que
+        PhootFlow no hace se avisa aunque venga junto a otra cosa."""
+        from ai_system import entry as EN
+        q = "diseña el cartel y luego renderízalo en 3D"
+        self.assertEqual(EN.scope(M.route(q), q), ("graphics", "verlo en 3D"))
+        for m in ("forms", "sculpt", "render"):
+            self.assertNotIn(m, EN.other_task(m).lower(), m)
+        self.assertIn("SIGNAGE", EN.other_task("ws:signage").upper())
+        q = "un flyer y luego mándalo por correo"                 # «mándalo» no es «mandala» (VECTOR)
+        self.assertEqual(M.route(q).modules(), ["graphics"])
+        self.assertIn("correos", M.out_of_scope(q))
+        self.assertEqual(M.out_of_scope("un cartel para la fiesta"), "")
+        self.assertFalse(M._tok_ok("modelo", "modela"))
+        self.assertTrue(M._tok_ok("invitacion", "imbitasion"))
+
 
 if __name__ == "__main__":
     unittest.main()

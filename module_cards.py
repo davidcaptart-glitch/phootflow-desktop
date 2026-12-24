@@ -279,6 +279,8 @@ def _tok_ok(sig: str, tok: str) -> bool:
         return True
     if len(sig) < 7 or len(tok) < 6 or ps[:1] != pt[:1]:     # «prensa» no es «prenda»
         return False
+    if len(ps) == len(pt) and ps[:-1] == pt[:-1] and ps[-1] in "aeiou" and pt[-1] in "aeiou":
+        return False                 # la última vocal cambia la palabra: «mándalo» no es «mandala», «modela» no es «modelo»
     cap = 2 if len(sig) >= 10 else 1
     return _lev(ps, pt, cap) <= cap
 
@@ -366,6 +368,13 @@ def _out(toks: list[str]) -> tuple[dict | None, float]:
         if s > bs:
             best, bs = o, s
     return best, bs
+
+
+def out_of_scope(text: str) -> str:
+    """Lo que PhootFlow no hace y se pide junto a otra cosa («un flyer y mándalo por correo»): su frase, o "".
+    `route` solo lo dice si es lo único que se pide; quien hace la otra parte (el encargo a la IA) lo avisa con esto."""
+    o, sc = _out(fold(text or "").split())
+    return o["message"] if o is not None and sc >= 2 else ""
 
 
 def _ws(toks: list[str]) -> tuple[dict | None, float]:

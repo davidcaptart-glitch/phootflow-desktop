@@ -562,6 +562,9 @@ class Service:
             t += " Lo que sueltas no sale: solo «foto 1, horizontal»."
         photos = any(a.kind == "image" and a.can_send for a in atts)
         what = f"Hago el diseño; {rest}, aún no." if rest else ""
+        out = MC.out_of_scope(text or "")
+        if out:                                         # «…y mándalo por correo»: antes de encargar, no después
+            what = (what + " " if what else "") + out + " Eso lo haces tú."
         return AO.Draft(can=True, what=what, egress=AO.Egress("none", "Aún no ha salido nada.", t), photos=photos,
                         month=month, cap=cap, **kw)
 
