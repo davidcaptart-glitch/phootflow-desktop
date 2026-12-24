@@ -211,6 +211,14 @@ class Pantalla(unittest.TestCase):
         self.scr.search.setText("")
         self.assertFalse(self.scr.nav_btns["storage"].property("dim"))
 
+    def test_mascota_fuera_de_la_lista(self):
+        """La mascota se queda en el hueco de la ayuda (encima de la leyenda), no en la lista de ajustes."""
+        from PySide6.QtWidgets import QLabel
+        self.assertFalse(self.scr.help.property("assistantAvoid"))
+        marked = [lb for lb in self.scr.findChildren(QLabel, "ajLegend") if lb.property("assistantAvoid")]
+        self.assertEqual(len(marked), len(self.scr.findChildren(QLabel, "ajLegend")))
+        self.assertTrue(marked)
+
     def test_secciones_al_verse(self):
         """Abrir los Ajustes rellena solo la sección que se ve; las demás, al verse o poco después."""
         import app_settings as AS

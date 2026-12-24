@@ -518,7 +518,6 @@ class SettingsScreen(QWidget):
         h.addWidget(self.stack, 1)
         self.help = QStackedWidget()
         self.help.setFixedWidth(286)
-        self.help.setProperty("assistantAvoid", True)   # la mascota no tapa la ayuda
         h.addWidget(self.help)
         # Cada sección se rellena al verse la primera vez (o, sin prisa, poco después de abrir): abrir los Ajustes
         # no construye las catorce de golpe. Lo que necesita todas (buscar, resaltar un ajuste, `pages`, un control
@@ -659,9 +658,11 @@ class SettingsScreen(QWidget):
                 ih.addWidget(label(t, "ajItemText", True), 1)
                 v.addWidget(it)
         v.addStretch(1)
-        v.addWidget(label(f"<b style='color:{PINK_SOFT}'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
-                          f"el panel de la sesión. <b style='color:{VIOLET_SOFT}'>NUEVO</b> = ya existe por dentro y aquí "
-                          "tiene por fin dónde cambiarse.", "ajLegend", True))
+        legend = label(f"<b style='color:{PINK_SOFT}'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
+                       f"el panel de la sesión. <b style='color:{VIOLET_SOFT}'>NUEVO</b> = ya existe por dentro y aquí "
+                       "tiene por fin dónde cambiarse.", "ajLegend", True)
+        legend.setProperty("assistantAvoid", True)   # la mascota se queda en el hueco de la ayuda, encima de esto,
+        v.addWidget(legend)                          # fuera de la lista de ajustes
         return f
 
     # ---------------------------------------------------------- navegar y buscar
