@@ -203,6 +203,18 @@ class Stage(unittest.TestCase):
         self.assertTrue((x[-30:] != y[-30:]).any())                                          # el texto de abajo cambia
         self.assertTrue((x[:-32] == y[:-32]).all())
 
+    def test_a_copy_of_the_project_has_its_own_figure(self):
+        """Una figura de SCULPT vive dentro del proyecto: la copia no puede depender del original."""
+        d = os.path.join(TS.project_dir(self.cfg, self.doc["id"]), "modelos")
+        os.makedirs(d)
+        P.add_map(self.doc, arm(os.path.join(d, "f.glb")), "character", True)
+        P.add_map(self.doc, arm(os.path.join(self.dir, "fuera.glb")), "object")
+        TS.save(self.cfg, self.doc)
+        new = TS.duplicate(self.cfg, self.doc)
+        self.assertTrue(new["bodymaps"][0]["path"].startswith(TS.project_dir(self.cfg, new["id"])))
+        self.assertTrue(os.path.isfile(new["bodymaps"][0]["path"]))
+        self.assertEqual(new["bodymaps"][1]["path"], self.doc["bodymaps"][1]["path"])          # lo de fuera, enlazado como estaba
+
     def test_scan_is_private(self):
         src = arm(os.path.join(self.dir, "ana.glb"))
         TS.save(self.cfg, self.doc)

@@ -44,7 +44,7 @@ def read_model(path: str, units: str | None = None) -> tuple[dict, dict]:
         raise SurfaceError("No se encuentra el archivo del modelo.") from e
     m, sc = M3.read(path, want_scene=True)
     if m["error"] or sc is None:
-        raise SurfaceError(m["error"] or "Ese archivo no tiene una superficie que se pueda usar aquí.")
+        raise SurfaceError(_why(m["error"]))
     if not m["units"]:
         k = M3.UNITS_MM.get(units or "", 1.0)
         m["asked"] = True
@@ -58,6 +58,15 @@ def read_model(path: str, units: str | None = None) -> tuple[dict, dict]:
                 n["matrix"] = (turn @ np.asarray(n["matrix"], float)).tolist()
     sc["lights"], sc["cameras"] = [], []
     return sc, m
+
+
+def _why(error: str) -> str:
+    """Lo que dice el lector del archivo, para quien no sabe qué es un bloque ni un JSON."""
+    if not error:
+        return "Ese archivo no tiene una superficie que se pueda usar aquí."
+    if any(x in error.lower() for x in ("mal formad", "json", "bloque", "longitud", "ni binario", "gltf")):
+        return f"Ese archivo está dañado, incompleto o no es un modelo 3D. Vuelve a exportarlo o a copiarlo.\n\nDetalle: {error}"
+    return error
 
 
 def size_mm(sc: dict) -> list[float]:

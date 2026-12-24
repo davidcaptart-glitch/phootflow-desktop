@@ -323,6 +323,10 @@ class Try3DPage(QStackedWidget):
         self.wait = QLabel("Preparando el modelo…", self.canvas)
         self.wait.setObjectName("chip")
         self.wait.hide()
+        self.b_lost = VK.button("Buscar el archivo del modelo…", "primary", "folder")
+        self.b_lost.setParent(self.canvas)
+        self.b_lost.clicked.connect(self.find_model)
+        self.b_lost.hide()
         self.canvas.installEventFilter(self)
         return w
 
@@ -725,16 +729,44 @@ class Try3DPage(QStackedWidget):
                 m["placements"][i] = self.draft
         self.gen += 1
         self.wait.setVisible(self.canvas.stage is None)
+        self.b_lost.hide()
         self._place()
         self.engine.ask({"gen": self.gen, "map": m, "assets": copy.deepcopy(self.doc["assets"]), "folder": self.folder(), "pose": dict(self.pose), "tone": self.tone,
                          "pick": self.draft["id"] if self.draft else self.pick, "colors": self.colors, "live": dict(self.live)})
 
     def _failed(self, mid: str, why: str) -> None:
         if mid == self.map_id:
-            self.canvas.stage = None
+            m = self.map()
+            self.canvas.stage = self.canvas.surface = None
+            self.canvas.show_result(None, None, [])                                          # lo de antes no es este modelo: no se queda a la vista
+            self.canvas.say = ""
+            self._refit = True
             self.wait.setText(why)
             self.wait.show()
+            self.b_lost.setVisible(m is not None and not m["private"] and not isinstance(m.get("body"), dict) and not os.path.isfile(m["path"]))
             self._place()
+
+    def find_model(self) -> None:
+        """El archivo del modelo se ha movido: se dice dónde está ahora y los tatuajes siguen en su sitio."""
+        from tattoo import stage as S
+        from tattoo.model_ui import FILES
+        m = self.map()
+        if m is None:
+            return
+        f, _ = QFileDialog.getOpenFileName(self, "Buscar el archivo del modelo", os.path.dirname(m["path"]), FILES)
+        if not f:
+            return
+        try:
+            topo = S.from_scene(S.read_model(f, m.get("units"))[0]).topo
+        except (PL.SurfaceError, ValueError, OSError) as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", str(e))
+            return
+        if any(p["anchor"]["topo"] != topo for p in m["placements"]) and not self._sure(
+                "Ese archivo no es el mismo modelo: los tatuajes que tenías colocados no se verán en él. ¿Usarlo de todos modos?", "Usarlo"):
+            return
+        m["path"] = os.path.abspath(f)
+        self.view._changed("Buscar el archivo del modelo")
+        self.refresh()
 
     def _show(self, r: dict) -> None:
         if r["map"] != self.map_id or self.map() is None:
@@ -805,7 +837,9 @@ class Try3DPage(QStackedWidget):
             self.one_real.setText("")
         self.b_fit.setVisible(rep is not None)
         c = self.canvas
-        if self.canvas.carry:
+        if c.carry and c.red and first:
+            c.say = first["text"].rstrip(".") + " · llévalo a otro sitio y haz clic"
+        elif self.canvas.carry:
             c.say = "Lleva el dibujo a su sitio y haz clic para dejarlo"
         elif c.red and first:
             c.say = first["text"]
@@ -898,6 +932,9 @@ class Try3DPage(QStackedWidget):
         """Ya se sabe cómo queda: si hay piel debajo, entra en el proyecto; si no, se queda en rojo, sin guardar."""
         label, self.settle = self.settle, ""
         if rep is None or not rep["can"] or self.draft is None:
+            if self.new and self.draft is not None:                                          # uno nuevo sigue en la mano hasta que cabe o se cancela
+                self.canvas.carry = True
+                self._say(self.last)
             return
         m, p = self.map(), self.draft
         i = next((i for i, x in enumerate(m["placements"]) if x["id"] == p["id"]), None)
@@ -1451,6 +1488,9 @@ class Try3DPage(QStackedWidget):
         self.wait.adjustSize()
         self.wait.move(max(8, (w - self.wait.width()) // 2), h // 2)
         self.wait.raise_()
+        self.b_lost.adjustSize()
+        self.b_lost.move(max(8, (w - self.b_lost.width()) // 2), self.wait.geometry().bottom() + 10)
+        self.b_lost.raise_()
 
     def _narrow(self) -> None:
         small = self.width() < (1180 if self.mode == "both" else 860)

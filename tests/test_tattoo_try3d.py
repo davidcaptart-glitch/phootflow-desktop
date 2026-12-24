@@ -19,6 +19,7 @@ import tattoo.sheets as SH  # noqa: E402
 import tattoo.split as SP  # noqa: E402
 import tattoo.stage as S  # noqa: E402
 import tattoo.store as TS  # noqa: E402
+import tattoo.try3d as TR  # noqa: E402
 import vector_live as VL  # noqa: E402
 import vector_model as VM  # noqa: E402
 from tattoo.view import TattooView  # noqa: E402
@@ -128,6 +129,50 @@ class Window(Stage):
         self.assertEqual(self.p["size_mm"][0], 30)
         self.assertIn("Mientras esté en rojo", self.t.one_fit.text())
         self.assertEqual(self.p["anchor"], a)
+
+    def test_a_new_one_that_does_not_fit_stays_in_hand(self):
+        """Un clic donde no cabe no lo suelta: antes, el clic siguiente lo hacía desaparecer sin decir nada."""
+        cv = self.t.canvas
+        self.t.carry(self.did)
+        self.t._moved({"anchor": cv.stage.hit((0, 30, 500), (0, 0, -1))}, False)
+        self.t.draft["size_mm"] = [900.0, 900.0]
+        self.t._release("Colocar un tatuaje")
+        self.ready()
+        self.assertTrue(cv.red and cv.carry and self.t.new)
+        self.assertIn("llévalo a otro sitio", cv.say)
+        self.t.draft["size_mm"] = [20.0, 20.0]
+        self.t._moved({"anchor": cv.stage.hit((0, -20, 500), (0, 0, -1))}, False)
+        self.t._release("Colocar un tatuaje")
+        self.ready()
+        self.assertEqual(len(self.v.doc["bodymaps"][0]["placements"]), 2)
+        self.assertFalse(cv.carry)
+
+    def test_a_model_that_moved_is_found_again(self):
+        m = self.v.doc["bodymaps"][0]
+        old, new = m["path"], os.path.join(self.dir, "otra carpeta.glb")
+        os.replace(old, new)
+        self.t.engine._key = None                                                             # como al abrir el proyecto otro día
+        self.t._use(m["id"])
+        self.t.refresh()
+        end = time.time() + 20
+        while self.t.b_lost.isHidden() and time.time() < end:
+            APP.processEvents()
+            time.sleep(0.005)
+        self.assertFalse(self.t.b_lost.isHidden())
+        self.assertIsNone(self.t.canvas.sc)                                                   # no se queda a la vista el modelo de antes
+        self.assertIn("No se encuentra", self.t.wait.text())
+        with open(old + ".glb", "wb") as f:
+            f.write(Path(new).read_bytes()[:3000])
+        with mock.patch.object(TR.QFileDialog, "getOpenFileName", return_value=(old + ".glb", "")), \
+                mock.patch.object(TR.QMessageBox, "warning") as w:
+            self.t.find_model()
+        self.assertIn("dañado", w.call_args[0][2])
+        self.assertEqual(m["path"], old)
+        with mock.patch.object(TR.QFileDialog, "getOpenFileName", return_value=(new, "")):
+            self.t.find_model()
+        self.ready()
+        self.assertTrue(self.t.b_lost.isHidden())
+        self.assertEqual((m["path"], len(self.t.last["layers"])), (new, 1))
 
     def test_new_one_goes_with_the_mouse(self):
         self.t.carry(self.did)

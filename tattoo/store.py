@@ -141,7 +141,7 @@ def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
     if os.path.isdir(src):
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns(PROJECT_FILE + "*", "privado"))
     old_root = os.path.normcase(os.path.abspath(src)) + os.sep
-    for rec in new["assets"].values():
+    for rec in [*new["assets"].values(), *new["bodymaps"]]:                     # también las figuras de SCULPT, que se copian dentro
         p = os.path.abspath(rec["path"])
         if os.path.normcase(p).startswith(old_root):
             rec["path"] = os.path.join(dst, p[len(old_root):])
