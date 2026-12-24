@@ -274,13 +274,16 @@ class RealEstateView(QWidget):
         self.frame.add_page("hdr", "HDR", "sun", self._hdr_page())
         self.frame.add_page("perspective", "Perspectiva", "crop", self._persp_page())
         self.frame.add_page("lighting", "Luz", "sun", self._light_page())
-        from realestate import marketing_view as MKV, plans_view as PLV
-        self.extra = {"plans": PLV.PlansPage(self), "marketing": MKV.MarketingPage(self)}   # lámina D-339
+        from realestate import handover_view as HOV, marketing_view as MKV, plans_view as PLV
+        self.extra = {"plans": PLV.PlansPage(self), "marketing": MKV.MarketingPage(self),      # lámina D-339
+                      "handover": HOV.HandoverPage(self)}
         self.frame.add_page("plans", "Planos", "grid", self.extra["plans"].page)
         self.frame.add_page("marketing", "Ficha y folleto", "layers", self.extra["marketing"].page)
+        self.frame.add_page("handover", "Entrega", "send", self.extra["handover"].page)
         self.frame.add_planned()
         self._space_panel()
-        self.frame.sides_for("marketing", strip=False, props=False)   # la hoja ocupa la página (la lámina)
+        for k in ("marketing", "handover"):
+            self.frame.sides_for(k, strip=False, props=False)      # la hoja ocupa la página (la lámina)
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):

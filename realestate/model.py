@@ -123,6 +123,8 @@ def _item(x: dict) -> dict | None:
            "qc": dict(x["qc"]) if isinstance(x.get("qc"), dict) else {},   # caché del control de calidad
            "rating": int(_num(x.get("rating"), 0, 0, 5)),
            "notes": _s(x.get("notes"), 2000),
+           # marcas de privacidad que pone el usuario al revisar (handover.MARKS); nada las busca solo
+           "privacy": [m for m in x.get("privacy") or [] if m in ("document", "house_number")],
            "added": _num(x.get("added"), time.time())}
     out["selected"] = out["pick"] == "yes"      # compatibilidad con propiedades guardadas antes
     return out

@@ -49,7 +49,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertIn("si admite texto encima", DL.unverified(ps["habitaclia"]))
         self.assertEqual(DL.unverified(ps["web"]), [])
 
-    def test_portals_footer_only_where_allowed(self):
+    def test_portals_notice_always_in_photo_and_file(self):
         foreign = os.path.join(self.dest, DL.PORTALES, "habitaclia", "01-Salón.jpg")
         os.makedirs(os.path.dirname(foreign))
         with open(foreign, "wb") as f:
@@ -58,15 +58,18 @@ class DeliveryTest(unittest.TestCase):
         with open(foreign, "rb") as f:
             self.assertEqual(f.read(), b"ajeno", "nunca pisa lo que no hizo esta entrega")
         by = {(f["portal"], f["edit"]): f for f in e["files"]}
+        import realestate.handover as HO
         h = by[("habitaclia", "composite")]
-        self.assertFalse(h["in_image"])
+        self.assertTrue(h["in_image"], "el aviso va en la foto aunque el portal no diga que admite texto encima")
         img = cv2.imdecode(np.fromfile(h["path"], np.uint8), cv2.IMREAD_COLOR)
-        self.assertEqual(img.shape[1], 1600, "al ancho del portal, sin aviso encima")
-        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(h["path"]), "aviso_para_el_anuncio.txt")))
+        self.assertEqual(img.shape[1], 1600, "al ancho del portal: el aviso va dentro, sin cambiar la medida")
+        self.assertEqual(HO.read_notice(h["path"]), h["notice"], "y en los datos del archivo")
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(h["path"]), "aviso_para_el_anuncio.txt")),
+                        "y, para el texto del anuncio, aparte")
         w = by[("web", "composite")]
         self.assertTrue(w["in_image"])
-        img = cv2.imdecode(np.fromfile(w["path"], np.uint8), cv2.IMREAD_COLOR)
-        self.assertGreater(img.shape[0], 2048 * 2 // 3, "la franja del aviso va debajo de la foto")
+        self.assertEqual(HO.read_notice(w["path"]), w["notice"])
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(w["path"]), "aviso_para_el_anuncio.txt")))
         small = next(f for f in e["files"] if f["portal"] == "habitaclia" and f["edit"] == "original"
                      and RM.item(self.doc, f["item"])["room"] == "cocina")
         self.assertEqual(cv2.imdecode(np.fromfile(small["path"], np.uint8), 1).shape[1], 1000, "nunca amplía")

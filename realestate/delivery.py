@@ -4,10 +4,10 @@ Nada propio que no exista ya: la galería y la entrega por Drive son `collab.tra
 PORTRAIT y CELEBRATION: marca, caducidad, «Enlaces compartidos», bandeja de comentarios); aquí solo se dice qué va.
 
 - **Qué va**: las fotos elegidas, con el resultado más nuevo en lugar de su original (`marketing.photos`).
-- **Aviso de composición al pie**: una imagen `composite` o `generative` lleva su aviso (`model.disclosure`) en una
-  franja al pie de la propia imagen en la galería y en la web de la agencia. En los portales **solo si el portal admite
-  texto encima** (`overlay` del perfil); si no o no se sabe, el aviso va en `aviso_para_el_anuncio.txt` y en la lista
-  CSV para ponerlo en el texto del anuncio, y la foto sale limpia.
+- **Aviso de composición en la foto y en el archivo** (D-339): una imagen `composite` o `generative` lleva su aviso
+  (`model.disclosure`) en una franja al pie de la propia imagen (en la galería, debajo; en los portales, dentro, sin
+  cambiar la medida: `handover.with_notice`) y en los datos del archivo (`handover.put_notice`). No se quita aunque el
+  portal no admita texto encima: además va en `aviso_para_el_anuncio.txt` y en la lista CSV, para el texto del anuncio.
 - **Portales** (`assets/realestate/portales.json`, mismo formato que las tiendas de PRODUCT: página oficial, fecha y
   «sin comprobar»; los del usuario en `inmobiliaria\\portales\\<id>.json` mandan por id): cada foto sale con su mejor
   acabado (Edits, Studio o Events; RAW incluidos) por la pieza común `workspaces.photo_delivery.write_files`, reducida
@@ -169,21 +169,23 @@ def export_portals(cfg: str, doc: dict, dest: str, portal_ids, progress=None, ca
     listing: dict[str, list[str]] = {}
     for f in res["files"]:
         x, pid = by_path[f["source"]], f["profile"]
+        import realestate.handover as HO
         warn = RM.disclosure(x)
-        inside = bool(warn and ps[pid].get("overlay") is True)
-        if inside:                                   # el aviso al pie, solo donde el portal admite texto encima
-            _save_jpg(with_footer(_read(f["path"]), warn), f["path"])
-        elif warn:
-            listing.setdefault(pid, []).append(f"{os.path.basename(f['path'])}: {warn}")
+        inside = bool(warn)
+        if warn:                                     # el aviso siempre dentro de la foto y en sus datos
+            _save_jpg(HO.with_notice(_read(f["path"]), warn), f["path"])
+            HO.put_notice(f["path"], warn)
+            if ps[pid].get("overlay") is not True:   # y, si el portal no dice que admite texto encima, en el anuncio
+                listing.setdefault(pid, []).append(f"{os.path.basename(f['path'])}: {warn}")
         st = os.stat(f["path"])
         files.append(dict(f, portal=pid, item=x["id"], edit=x["edit"], notice=warn, in_image=inside,
                           size=st.st_size, mtime=st.st_mtime, n=order[f["source"]]))
     for pid, lines in listing.items():
         with open(os.path.join(folder_of(pid), "aviso_para_el_anuncio.txt"), "w", encoding="utf-8") as fh:
-            fh.write("Pon este aviso en el texto del anuncio (el portal no admite texto sobre la foto o no "
-                     "se ha comprobado):\n\n" + "\n".join(lines) + "\n")
-        notes.append(f"{ps[pid]['name']}: {len(lines)} imagen(es) con modificaciones; el aviso va en "
-                     "«aviso_para_el_anuncio.txt», no sobre la foto.")
+            fh.write("Pon este aviso también en el texto del anuncio (la foto ya lo lleva, pero no se ha "
+                     "comprobado que el portal admita texto sobre la foto):\n\n" + "\n".join(lines) + "\n")
+        notes.append(f"{ps[pid]['name']}: {len(lines)} imagen(es) con modificaciones; el aviso va en la foto y en "
+                     "«aviso_para_el_anuncio.txt», para el texto del anuncio.")
     if files:
         write_csv(doc, files, os.path.join(root, "lista.csv"))
     entry = {"id": RM.new_id("e"), "kind": "delivery", "what": "portals", "t": time.time(), "dest": dest,

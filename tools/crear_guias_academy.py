@@ -1374,6 +1374,21 @@ Son cuatro páginas: portada, por dentro, plano y datos. El texto de «Por dentr
 
 Una foto cambiada (por ejemplo, el cielo) lleva su aviso al pie, y no se puede quitar mientras la foto sea esa. Si
 cambias el precio después de hacerlo, te lo dice. **Ponerlos al día** hace uno nuevo; **Dejarlos** lo deja como está.
+
+## 5. La entrega
+En **Entrega**, arrastra las fotos para ordenarlas: los portales las reciben numeradas en ese orden. Elige a qué
+tamaño (portales, imprenta, redes, escaparate), qué le llega a la agencia y si la recibe en una carpeta o con un
+enlace de Drive. PhootFlow no sube nada a los portales: los archivos los subes tú.
+
+Si en una foto se lee un documento o se ve el número del portal, márcalo con el clic derecho: nada lo busca solo.
+
+## 6. Revisa y prepara
+Pulsa **Revisar y preparar ›**. Un documento que se lee impide preparar hasta taparlo (**Abrir en EDITS**) o cambiar
+la foto. Lo demás avisa. El aviso de una foto modificada va dentro de la foto y en los datos del archivo, y la
+ubicación de la cámara no va.
+
+Repasa **Compruébalo tú** y pulsa **Preparar la entrega**. Si cambias fotos después, **Ponerla al día** rehace solo
+esas. Si la propiedad se vende, **Quitar el enlace**.
 """),
     dict(id="studio-exportar-fotos", title="Studio: exportar fotos y elegir tamaño y formato",
          envs=["studio"], categories=["fotografia"], level="inicial", minutes=4,

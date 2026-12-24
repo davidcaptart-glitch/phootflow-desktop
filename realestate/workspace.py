@@ -35,8 +35,8 @@ REAL_ESTATE = register(Workspace(
                ("perspective", "Verticales, perspectiva y lente", DEVELOPMENT),
                ("lighting", "Ventanas, color y cielo", DEVELOPMENT),
                ("staging", "Amueblado virtual (señalizado)", "planned"),
-               ("exteriors", "Exteriores y cielo", "planned"),
                ("plans", "Planos", DEVELOPMENT),
                ("marketing", "Ficha y folleto", DEVELOPMENT),
-               ("gallery", "Galería y entrega", "planned")),
+               ("handover", "Entrega", DEVELOPMENT),
+               ("video", "Vídeo", "planned")),
 ))
