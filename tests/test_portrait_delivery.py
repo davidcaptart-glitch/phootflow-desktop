@@ -231,6 +231,40 @@ class SensitiveTest(Base):
         self.assertEqual(LD.enforce_expiry(self.cfg, self.drive, now=time.time() + 31 * LD.DAY), 1)
         self.assertEqual(self.shared("ana@example.com"), set())
 
+    def _say_no(self, path):
+        from library import catalog as C
+        cat = C.Catalog.for_cfg(self.cfg, with_adapters=False)
+        try:
+            kid = cat.create_entity("person", "Niño", data={"minor": True})
+            cat.relate((cat.by_path(path) or cat.add_asset(path))["ref"], "depicts", kid["ref"])
+        finally:
+            cat.close()
+
+    def test_a_no_leaves_each_persons_folder_and_the_rest_is_resent(self):
+        """El envío por correo común (`person_share.publish`) con la lista entera: lo que pasó a «no» sale de la
+        carpeta de cada persona, comprobado, y lo demás se reenvía; si no queda nada, se saca igual y se dice."""
+        from collab.transport import person_share as PSH
+        DV.publish_gallery(self.drive, self.cfg, self.doc, self.rows())
+        self.assertEqual(len(self.shared("ana@example.com")), 2)
+        imgs = []
+        for n, src in enumerate((self.a, self.b)):
+            im = os.path.join(self.folder, f"vista{n}.jpg")
+            Image.open(src).save(im)
+            imgs.append({"source": src, "image": im, "label": f"Foto {n + 1:02d}"})
+
+        def send(items):
+            return PSH.publish(self.drive, self.cfg, DV.MODULE, DV.private_ref(self.doc), "Sesión",
+                               DV.gallery_people(self.doc), items)
+        self._say_no(self.a)
+        out = send(imgs)                                                      # antes: «No se envía» y seguía arriba
+        self.assertEqual([n for n, _w in out["taken_out"]], ["Foto 01"])
+        self.assertEqual(self.shared("ana@example.com"), {"Foto 02.jpg"})    # comprobado: Ana ya no ve la otra
+        self._say_no(self.b)
+        with self.assertRaises(ValueError) as e:
+            send(imgs)
+        self.assertIn("Ya no se ve", str(e.exception))
+        self.assertEqual(self.shared("ana@example.com"), set())
+
     def test_turning_sensitive_closes_the_open_link(self):
         self.doc["privacy"]["sensitive"] = False
         DV.publish_gallery(self.drive, self.cfg, self.doc, self.rows())

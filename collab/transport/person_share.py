@@ -20,9 +20,9 @@ import json
 import os
 import re
 import shutil
-import tempfile
 import time
 
+import temporales
 from collab import model as M
 from collab.transport import drive as LD
 from collab.transport import drive_people as DP
@@ -108,7 +108,12 @@ def publish(drive, cfg: str, origin: str, rid: str, title: str, people: list[dic
         raise ValueError("Falta el correo de al menos una persona.")
     if not items:
         raise ValueError("No hay fotos que enviar.")
-    tmp = tempfile.mkdtemp(prefix="pf_privada_")
+    items, out = _without_no(cfg, items)           # una foto que pasó a «no»: fuera de la lista, y por eso fuera
+    if not items:                                  # de la carpeta de cada persona (se retira comprobado al enviar)
+        n = remove_sources(drive, cfg, rid, [s for s, _n, _w in out]) if PersonShares(cfg).exists(rid) else 0
+        raise ValueError("No queda nada que enviar: " + "; ".join(f"{n_}: {w}" for _s, n_, w in out)
+                         + (f". Ya no se ve en la carpeta de cada persona ({n} archivo(s) sacados)." if n else ""))
+    tmp = temporales.carpeta("pf_privada_")
     ps = PersonShares(cfg, origin, cache_dir=tmp)
     try:
         p = ps.get(rid) if ps.exists(rid) else {"id": rid, "created": time.time(), "status": "draft"}
@@ -141,7 +146,22 @@ def publish(drive, cfg: str, origin: str, rid: str, title: str, people: list[dic
         import share_core as SC
         SC.apply_expiry(cfg, origin, rid, days)
     stats["people"] = [x["email"] for x in people]
+    stats["taken_out"] = [(n, w) for _s, n, w in out]      # lo que ya no sale (y, si se había enviado, se ha sacado)
     return stats
+
+
+def _without_no(cfg: str, items: list[dict]) -> tuple[list[dict], list[tuple[str, str, str]]]:
+    """(lo que puede salir, [(original, nombre, motivo)] de lo que LIBRARY ya no deja salir). Lo que falta en el
+    disco no se aparta aquí: lo dice `recheck`."""
+    from collab.transport import module_share as MS
+    plan = MS.plan(cfg, [MS.Item(i["source"], i.get("label") or os.path.basename(i["source"]), source=i["source"])
+                         for i in items])
+    why = dict(plan["out"])
+    bad = {os.path.normcase(os.path.abspath(it.path)): it.name for it in plan["blocked"]}
+    keep = [i for i in items if os.path.normcase(os.path.abspath(i["source"])) not in bad]
+    out = [(os.path.abspath(i["source"]), bad[k], why.get(bad[k], ""))
+           for i in items for k in [os.path.normcase(os.path.abspath(i["source"]))] if k in bad]
+    return keep, out
 
 
 def remove_sources(drive, cfg: str, rid: str, sources) -> int:
