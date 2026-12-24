@@ -13,6 +13,8 @@ import time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import aislar  # noqa: E402
+aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402

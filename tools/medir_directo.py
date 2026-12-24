@@ -23,6 +23,8 @@ from unittest import mock
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import aislar  # noqa: E402
+aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 import engine as E                                # noqa: E402
 import people as P                                # noqa: E402
 import styles as S                                # noqa: E402

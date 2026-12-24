@@ -5,6 +5,8 @@ JPG de Entrega/Color). Archivos vacíos en una carpeta temporal que se borra al 
 """
 import os, sys, json, time, tempfile, shutil
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import aislar  # noqa: E402
+aislar.activate()      # ni los ajustes, ni los datos, ni la red de quien lo pasa
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from library import catalog as C, modules as M, adapters as A, sessions as LS
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 10000

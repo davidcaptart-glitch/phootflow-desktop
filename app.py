@@ -11,6 +11,10 @@ import threading
 import time
 import traceback
 
+if "--selftest" in sys.argv:      # antes que nada: la prueba del build no toca los ajustes ni los datos de este equipo
+    import aislar
+    aislar.activate()
+
 import numpy as np
 from PySide6.QtCore import QByteArray, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,
