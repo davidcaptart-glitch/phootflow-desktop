@@ -393,6 +393,10 @@ class SyncQueue:
                 out[r["local_path"]] = {"kind": r["kind"], "state": r["state"], "progress": prog, "job": r["job_id"]}
         return out
 
+    def active_jobs(self) -> list[str]:
+        """Los trabajos con algo aún por hacer (para «Parar»)."""
+        return [r["job_id"] for r in self._q("select distinct job_id from task where state in ('queued', 'running')")]
+
     def conflicts(self, file_ids=None) -> set[str]:
         rows = self._q("select distinct file_id from task where state = 'conflict'")
         s = {r["file_id"] for r in rows}

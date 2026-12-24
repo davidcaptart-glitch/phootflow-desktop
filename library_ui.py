@@ -725,8 +725,12 @@ class AssetPanel(QScrollArea):
             for w in (self.who_rule, self.who_head, self.rev_rule, self.rev_head, self.rev_state, self.rev_last,
                       self.b_approve, self.b_changes):
                 w.hide()
+            if getattr(self.win, "cloud", None) is not None:
+                self.win.cloud.show_asset(None)
             return
         a = card["asset"]
+        if getattr(self.win, "cloud", None) is not None:
+            self.win.cloud.show_asset(a)
         sch = self.cat.schema
         self._busy = True
         self.title.setText(a["name"])
@@ -2095,6 +2099,8 @@ class LibraryScreen(QWidget):
         self.center.addWidget(self.models_page)
         root.addWidget(self.center, 1)
         root.addWidget(self.panel)
+        import library_cloud_ui as CU                # dónde está cada archivo (lámina LibraryNube, D-342)
+        self.cloud = CU.install(self)
         self.go("entities")
         QTimer.singleShot(0, self.reload_workspaces)
 
@@ -2189,6 +2195,8 @@ class LibraryScreen(QWidget):
             return
         self._shut = self._closed = True
         self._debounce.stop()
+        if getattr(self, "cloud", None) is not None:
+            self.cloud.shutdown()
         threads = [self.loader, self._content, self._refresher, self._restore, self.models_page.thread]
         threads = [t for t in threads if t is not None and t.isRunning()]
         self.loader.stop(0)
@@ -2303,6 +2311,7 @@ class LibraryScreen(QWidget):
         v.addWidget(self.pend_card)
         self.stats = _label("", "faint", True)
         v.addWidget(self.stats)
+        self.left_v = v                              # `library_cloud_ui` pone ahí «DÓNDE ESTÁ»
         return nav
 
     def _tree_filter(self, text: str) -> None:
@@ -2333,6 +2342,8 @@ class LibraryScreen(QWidget):
             b.setChecked(k == page)
         self.seg.setExclusive(True)
         self.center.setCurrentIndex([k for k, _, _ in PAGES].index(page))
+        if getattr(self, "cloud", None) is not None:
+            self.cloud.page_changed(page)
         if not refresh:
             return
         if page == "entities":
@@ -2425,6 +2436,7 @@ class LibraryScreen(QWidget):
         self.count = _label("", "meta")
         v.addWidget(self.count)
         self.results = AssetGrid(self)
+        self.explore_v = v                           # `library_cloud_ui` pone ahí los filtros y las barras
         self.results.picked.connect(lambda aid: self.pick_asset(aid))
         self.grids.append(self.results)
         v.addWidget(self.results, 1)
@@ -2465,6 +2477,8 @@ class LibraryScreen(QWidget):
                              sort=self.sort.currentData(), limit=2000, client_selected=self.client_sel.isChecked())
         self.results.fill(rows)
         self.count.setText(f"{len(rows)} archivos" + (" (los primeros 2000)" if len(rows) == 2000 else ""))
+        if getattr(self, "cloud", None) is not None:
+            self.cloud.results_filled(rows)          # el estado de cada ficha, en un hilo
         self.refresh_stats()
 
     # ---------------------------------------------------------- por decidir
