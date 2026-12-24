@@ -141,13 +141,14 @@ def _match(old: list[dict], new: list[dict]) -> list[int | None]:
     return [g[0] if len(g) == 1 and used.count(g[0]) == 1 else None for g in got]
 
 
-def refresh(engine, part: dict, fid: str, folder: str, r: dict | None = None, i: int | None = None) -> tuple[dict, dict]:
+def refresh(engine, part: dict, fid: str, folder: str, r: dict | None = None, i: int | None = None, progress=None,
+            cancel=None) -> tuple[dict, dict]:
     """(otra pieza con el cuerpo al día, {same, new, gone}). Sin `r` se vuelve a leer el original."""
     out = copy.deepcopy(part)
     f = D.get(out, fid)
     src = next(s for s in out["sources"] if s["id"] == f["source"])
     if r is None:
-        r = look(engine, src["path"])
+        r = look(engine, src["path"], progress, cancel)
     if i is None:
         named = [k for k, b in enumerate(r["bodies"]) if b["name"] and b["name"] == src.get("name")]
         i = named[0] if len(named) == 1 else src["body"] if len(r["bodies"]) > src["body"] else None

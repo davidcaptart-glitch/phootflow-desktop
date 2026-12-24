@@ -345,8 +345,8 @@ class FormsView(FF.Files, Desk):
         return FPN.BodyDialog(self, r, D.has_body(self.part)).ask()
 
     # ------------------------------------------------------------------ cambiar
-    def change(self, name: str, fn, refit: bool = False, then=None) -> bool:
-        """Cambia la receta con `fn(pieza)` y enseña lo que salga."""
+    def change(self, name: str, fn, refit: bool = False, then=None, text: str = "") -> bool:
+        """Cambia la receta con `fn(pieza)` y enseña lo que salga. Con `text` (lo que puede tardar) se ve el avance y se puede cancelar."""
         if not self.has_engine:
             self.ui.say(tr("Falta el motor de FORMS: no se puede cambiar la pieza"))
             return False
@@ -364,6 +364,8 @@ class FormsView(FF.Files, Desk):
             self._tell_fail()
             if then:
                 then()
+        if text:
+            return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p)), lambda v, _s: self.bg.progress(v, text), self.cancel), end, text)
         return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p))), end)
 
     def keep(self, name: str, fn) -> bool:
@@ -1098,10 +1100,13 @@ class FormsView(FF.Files, Desk):
             if got is None:
                 return
             i, op, ref = got
-            if self.fresh and not self.part["features"]:
-                self.s.doc["name"] = self.part["name"] = os.path.splitext(os.path.basename(path))[0][:80]
-                self.docChanged.emit()
-            self.change("Importar", lambda p: IM.bring(p, r, i, self.s.files, op, ref), refit=True)
+            new = self.fresh and not self.part["features"]
+
+            def named():                                     # cuando ya está dentro: si se cancela, el documento sigue como estaba
+                if new:
+                    self.s.doc["name"] = self.part["name"] = os.path.splitext(os.path.basename(path))[0][:80]
+                    self.docChanged.emit()
+            self.change("Importar", lambda p: IM.bring(p, r, i, self.s.files, op, ref), refit=True, then=named, text="Poniendo el cuerpo en la pieza…")
         return self.work(lambda: IM.look(self.engine, path, self.bg.progress, self.cancel), end, "Leyendo el archivo…")
 
     def refresh_import(self, fid: str) -> None:
@@ -1109,13 +1114,14 @@ class FormsView(FF.Files, Desk):
         box = {}
 
         def go():
-            new, rep = IM.refresh(self.engine, self.part, fid, self.s.files)
+            new, rep = IM.refresh(self.engine, self.part, fid, self.s.files, progress=self.bg.progress, cancel=self.cancel)
             box.update(rep)
-            self.s.change("Actualizar desde el original", lambda p: (p.clear(), p.update(new)))
+            self.s.change("Actualizar desde el original", lambda p: (p.clear(), p.update(new)), self.bg.progress, self.cancel)
 
         def end(_g, err):
             if err is not None:
-                self._warn(str(err))
+                if getattr(err, "code", "") != "cancelled":
+                    self._warn(str(err))
                 return
             self._show()
             self._touched("Actualizar desde el original")

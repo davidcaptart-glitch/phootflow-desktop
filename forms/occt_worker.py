@@ -65,7 +65,7 @@ def main() -> int:
             os.replace(part, os.path.join(d, "out.json"))
             say(id=n, event="done")
         except Exception as e:                         # noqa: BLE001
-            say(id=n, event="failed", message=f"{type(e).__name__}: {e}")
+            say(id=n, event="failed", message=f"{type(e).__name__}: {e}", said=str(e) if type(e) is ValueError else "")
     return 0
 
 

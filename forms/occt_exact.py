@@ -157,8 +157,19 @@ def _faces(shape, areas: list[float]):
     return rs.Apply(shape)
 
 
+def _plain(solid) -> bool:
+    """¿Ya llega con sus formas de verdad (planos, cilindros, rectas, círculos)? Es lo normal en un STEP."""
+    return (all(O.BRepAdaptor_Surface(TopoDS.Face(f)).GetType() in O.SURF for f in O.subshapes(solid, O.FACE))
+            and all(BRep_Tool.Degenerated_s(TopoDS.Edge(e)) or O.BRepAdaptor_Curve(TopoDS.Edge(e)).GetType() in O.CURVE for e in O.subshapes(solid, O.EDGE)))
+
+
 def exact(solid, free):
     """El mismo sólido con sus formas exactas, o None si no se puede asegurar que es el mismo. `free` cuenta lados abiertos."""
+    if _plain(solid):                                          # nada que cambiar: como mucho, juntar caras partidas
+        u = O.ShapeUpgrade_UnifySameDomain(BRepBuilderAPI_Copy(solid).Shape(), True, True, False)
+        u.Build()
+        if all(len(O.subshapes(u.Shape(), k)) == len(O.subshapes(solid, k)) for k in (O.FACE, O.EDGE)):
+            return solid
     v, a = O.volume(solid), O.area(solid)[0]
     areas = [O.area(f)[0] for f in O.subshapes(solid, O.FACE)]
     for edges in (True, False):                                # si las aristas estorban, al menos las caras

@@ -52,6 +52,8 @@ class Session:
             r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
                                              "simple": self.simple}, seconds, progress, cancel)
         except EngineError as e:
+            if e.code == "cancelled":
+                raise
             self.error, self.stale = str(e), True
             return None
         self.error, self.result = "", r
@@ -69,16 +71,22 @@ class Session:
         r["trial"] = fid
         return r
 
-    def change(self, name: str, fn) -> dict | None:
-        """`fn(pieza)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla, no ha pasado nada."""
+    def change(self, name: str, fn, progress=None, cancel=None) -> dict | None:
+        """`fn(pieza)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla o se cancela, no ha pasado nada."""
+        from .engine import EngineError
         new = copy.deepcopy(self.doc)
         fn(D.first(new))
         if new == self.doc:
             return self.result
+        redo = self._redo[:]
         self._undo.append((name, self.doc))
         self._redo.clear()
         self.doc = new
-        return self.rebuild()
+        try:
+            return self.rebuild(None, cancel, progress)
+        except EngineError:                         # solo sale de ahí lo cancelado
+            self.doc, self._redo = self._undo.pop()[1], redo
+            raise
 
     def _move(self, a: list, b: list) -> str:
         if not a:

@@ -17,7 +17,7 @@ from OCP.IGESControl import IGESControl_Reader
 from OCP.Quantity import Quantity_Color
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.ShapeFix import ShapeFix_Solid
-from OCP.TCollection import TCollection_ExtendedString
+from OCP.TCollection import TCollection_AsciiString, TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label
 from OCP.TDocStd import TDocStd_Document
@@ -26,7 +26,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
-from OCP.collections import Sequence_TCollection_AsciiString, Sequence_TDF_Label
+from OCP.collections import DataMap_TCollection_AsciiString_TCollection_AsciiString, Sequence_TCollection_AsciiString, Sequence_TDF_Label
 
 from . import occt_exact as EX
 from . import occt_ops as O
@@ -34,6 +34,7 @@ from . import occt_ops as O
 SHELL = TopAbs_ShapeEnum.TopAbs_SHELL
 TOLS = (1e-4, 1e-3, 1e-2, 5e-2)                 # mm; más sería juntar cosas que no van juntas
 MAX_BODIES = 200
+JUNK = "Open CASCADE STEP translator"                         # el nombre que pone quien exporta sin nombre
 
 
 def _name(label) -> str:
@@ -93,12 +94,19 @@ def walk(d, faces: list | None = None) -> list:
     return out
 
 
-def _read_step(path: str, faces: list | None = None) -> tuple[list, str]:
+def _read_step(path: str, faces: list | None = None, quick: bool = False) -> tuple[list, str]:
+    """`quick`: sin buscar contornos que se cruzan, que crece con el cuadrado de los agujeros de una cara (2.500: de 55 a 3 s). Solo hace
+    falta en un archivo sucio, así que quien lo pide comprueba después cada sólido y, si uno no vale, lo lee entero."""
     r = STEPCAFControl_Reader()
     r.SetNameMode(True)
     r.SetColorMode(True)
     if r.ReadFile(path) != O.IFSelect_ReturnStatus.IFSelect_RetDone:
         raise ValueError("No es un STEP que se pueda leer")
+    if quick:                                                  # después de leer: `ReadFile` los borra
+        skip = DataMap_TCollection_AsciiString_TCollection_AsciiString()
+        for k in ("FixSelfIntersectionMode", "FixIntersectingWiresMode"):
+            skip.Bind(TCollection_AsciiString("FixShape." + k), TCollection_AsciiString("0"))
+        r.SetShapeFixParameters(skip)
     units = [Sequence_TCollection_AsciiString() for _ in range(3)]
     r.ChangeReader().FileUnits(*units)
     d = TDocStd_Document(TCollection_ExtendedString("XmlXCAF"))
@@ -212,20 +220,34 @@ def _import(data, d, progress) -> dict:
     """{path, format} → {unit, bodies: [{file, sha256, name, color, valid, repaired, tol, free, open, volume, …}]}"""
     kind, path = data["format"], data["path"]
     progress(0.02, "Leer el archivo")
-    shapes, unit = (_read_step if kind == "STEP" else _read_iges)(path)
+    shapes, unit = _read_step(path, quick=True) if kind == "STEP" else _read_iges(path)
+    mended, n, step = {}, 0, kind == "STEP"
+    total = sum(len(O.subshapes(s, O.SOLID)) for s, _n, _c in shapes) if step else 0
+    if total > MAX_BODIES:                                     # antes de mirarlos uno a uno
+        raise ValueError(f"El archivo trae {total} cuerpos: como mucho {MAX_BODIES}")
+    for k, (s, _name, _color) in enumerate(shapes if step else ()):
+        for i, x in enumerate(O.subshapes(s, O.SOLID)):
+            progress(0.2 + 0.3 * n / total, "Comprobar los cuerpos")
+            mended[k, i], n = (x, False) if O.valid(x) else None, n + 1
+    if step and (None in mended.values() or any(_loose(s) for s, _n, _c in shapes)):
+        progress(0.2, "Leerlo reparando lo que venga mal")
+        shapes, unit = _read_step(path)
+        mended = {}
     found = []                                                 # (forma, nombre, color, tolerancia, válido, reparado)
     for k, (s, name, color) in enumerate(shapes):
-        base = 0.2 + 0.6 * k / len(shapes)
+        base = 0.5 + 0.3 * k / len(shapes) if step else 0.2 + 0.6 * k / len(shapes)
+        name = "" if JUNK in name else name
         solids = O.subshapes(s, O.SOLID)
-        for x in solids:
-            y, fixed = _mend(x)
+        for i, x in enumerate(solids):
+            progress(base, "Comprobar los cuerpos")
+            y, fixed = mended.get((k, i)) or _mend(x)
             ok = fixed is not None and not _free(y) and O.volume(y) > 0
             found.append((y, name, color, None, ok, bool(fixed)))
         loose = _loose(s)
         if loose:
-            shells, tol, _ = _sew(loose, lambda v, t: progress(base + 0.6 * v / len(shapes), t))
+            shells, tol, _ = _sew(loose, lambda v, t: progress(base + (0.3 if step else 0.6) * v / len(shapes), t))
             for n, sh in enumerate(shells):
-                progress(base + 0.6 * (0.8 + 0.2 * n / len(shells)) / len(shapes), "Comprobar los cuerpos")
+                progress(base + (0.3 if step else 0.6) * (0.8 + 0.2 * n / len(shells)) / len(shapes), "Comprobar los cuerpos")
                 if sh.ShapeType() == SHELL and not _free(sh):
                     y, fixed = _mend(_solid(sh))
                     found.append((y, name, color, tol, fixed is not None, bool(fixed)))
@@ -318,4 +340,25 @@ def _samples(data, d, progress) -> dict:
     return {}
 
 
-TEST_OPS = {"_samples": _samples}
+def _holes(data, d, progress) -> dict:
+    """Pruebas: `chapa.step`, una chapa con n × n agujeros en una cara; `muchos.step`, `boxes` cuerpos sueltos."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Vec
+    from OCP.TopoDS import TopoDS_Compound
+    n = data["n"]
+    face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 0, 6 * n, 0, 6 * n)
+    for i in range(n * n):
+        c = gp_Circ(gp_Ax2(gp_Pnt(3 + 6 * (i % n), 3 + 6 * (i // n), 0), gp_Dir(0, 0, -1)), 2)
+        face.Add(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(c).Edge()).Wire())
+    O.write_step([(BRepPrimAPI_MakePrism(face.Face(), gp_Vec(0, 0, 3)).Shape(), "Chapa")], os.path.join(d, "chapa.step"))
+    many = TopoDS_Compound()
+    BRep_Builder().MakeCompound(many)
+    for i in range(data["boxes"]):
+        BRep_Builder().Add(many, BRepPrimAPI_MakeBox(gp_Pnt(3 * i, 0, 0), 1, 1, 1).Shape())
+    O.write_step([(many, "Muchos")], os.path.join(d, "muchos.step"))
+    return {}
+
+
+TEST_OPS = {"_samples": _samples, "_holes": _holes}

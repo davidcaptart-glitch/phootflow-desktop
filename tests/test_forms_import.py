@@ -4,6 +4,7 @@ import math
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 
 from forms import doc as D
@@ -143,6 +144,34 @@ class Importar(unittest.TestCase):
         self.assertTrue(s.failed and all(x["code"] in ("lost", "doubt") for x in s.failed))
         os.remove(path)
         self.assertEqual(I.state(s.part["sources"][0]), "missing")
+
+    def test_a_plate_full_of_holes_and_cancelling(self):
+        n = 12
+        at = self.e.call("_holes", {"n": n, "boxes": 201})["dir"]
+        for x in ("chapa.step", "muchos.step"):
+            shutil.copy(os.path.join(at, x), self.f)
+        said = []
+        r = I.look(self.e, os.path.join(self.f, "chapa.step"), lambda v, s: said.append((v, s)))
+        b = r["bodies"][0]
+        self.assertEqual((b["valid"], b["repaired"], b["kinds"]), (True, False, {"plane": 6, "cylinder": n * n}))
+        self.assertAlmostEqual(b["volume"], 3 * ((6 * n) ** 2 - n * n * math.pi * 4), delta=1e-3)
+        self.assertEqual([v for v, _ in said], sorted(v for v, _ in said))         # el avance no vuelve atrás
+        s = self.session(D.new_part())
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaises(E.EngineError):                                    # cancelar al ponerla: no ha pasado nada
+            s.change("Importar", lambda p: I.bring(p, r, 0, self.f), cancel=stop)
+        self.assertEqual((s.part["features"], s._undo, s.error), ([], [], ""))
+        s.change("Importar", lambda p: I.bring(p, r, 0, self.f))
+        tp = s.shown["topology"]
+        self.assertEqual((s.failed, len(tp["faces"]), len(tp["edges"])), ([], n * n + 6, 2 * n * n + 12))
+        rim = next(e for e in tp["edges"] if e["kind"] == "circle")
+        self.assertEqual((rim["ref"]["of"], "twins" in rim["ref"]), (1, False))    # cada borde se distingue de los demás
+        s.change("Redondear", lambda p: G.round_edges(p, [rim], 0.5))
+        self.assertEqual(s.failed, [])
+        with self.assertRaises(E.EngineError) as c:                               # se dice sin más, y con palabras
+            I.look(self.e, os.path.join(self.f, "muchos.step"))
+        self.assertEqual(str(c.exception), "El archivo trae 201 cuerpos: como mucho 200")
 
     def test_bad_files(self):
         for n, data in (("a.step", b"\0" * 900), ("b.igs", b"hola"), ("c.obj", b"")):

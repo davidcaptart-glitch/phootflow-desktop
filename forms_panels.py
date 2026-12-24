@@ -1417,7 +1417,7 @@ class Ui(QObject):
             f = faces[0]
             kind = {"plane": "Cara plana", "cylinder": "Cilindro", "cone": "Cono", "sphere": "Esfera", "torus": "Toro"}.get(f["kind"], "Cara curva")
             out.append(f"{tr(kind)} · {num(f['area'])} mm²" + (f" · Ø {num(2 * f['radius'])}" if "radius" in f else ""))
-            shown, model = self.v.s.shown, {g["id"] for g in self.v.part["features"] if (g.get("thread") or {}).get("make") == "model"}
+            shown, model = self.v.s.shown or {}, {g["id"] for g in self.v.part["features"] if (g.get("thread") or {}).get("make") == "model"}
             if shown.get("simple") and any(k in model for n in f["names"] for k in n.split("/")):
                 out.append(tr("Es el agujero simplificado, sin la hélice"))
         elif faces:

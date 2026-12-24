@@ -24,6 +24,7 @@ import time
 ENV = "PHOOTFLOW_OCCT"
 START_SECONDS = 30.0
 SECONDS, MB = 60.0, 4000
+PER_FACE = 0.1                  # s de más por cada cara importada: una chapa con 2.500 agujeros tarda medio minuto en rehacerse
 CODES = {
     "missing": "El motor de sólidos no está instalado.",
     "start": "El motor de sólidos no ha podido arrancar.",
@@ -35,8 +36,9 @@ CODES = {
 
 
 class EngineError(RuntimeError):
-    def __init__(self, code: str, detail: str = ""):
-        super().__init__(CODES.get(code, code) + (f" ({detail})" if detail else ""))
+    def __init__(self, code: str, detail: str = "", said: str = ""):
+        """`said`: el motivo, ya en palabras claras; entonces es lo único que se dice."""
+        super().__init__(said or CODES.get(code, code) + (f" ({detail})" if detail else ""))
         self.code, self.detail = code, detail
 
 
@@ -275,7 +277,8 @@ class Engine:
             os.makedirs(job, exist_ok=True)
             with open(os.path.join(job, "in.json"), "w", encoding="utf-8") as f:
                 json.dump(data or {}, f, ensure_ascii=False)
-            end = time.monotonic() + (seconds or self.seconds)
+            faces = sum(len(s.get("faces") or ()) for s in (data or {}).get("steps") or () if s.get("path"))
+            end = time.monotonic() + (seconds or max(self.seconds, PER_FACE * faces))
             try:
                 self._p.stdin.write(json.dumps({"id": n, "op": op, "dir": job}) + "\n")
                 self._p.stdin.flush()
@@ -304,7 +307,7 @@ class Engine:
                     if progress:
                         progress(float(msg.get("value") or 0), str(msg.get("text") or ""))
                 elif msg.get("event") == "failed":
-                    raise EngineError("failed", str(msg.get("message") or ""))
+                    raise EngineError("failed", str(msg.get("message") or ""), str(msg.get("said") or ""))
                 elif msg.get("event") == "done":
                     with open(os.path.join(job, "out.json"), encoding="utf-8") as f:
                         out = json.load(f)

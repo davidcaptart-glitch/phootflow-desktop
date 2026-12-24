@@ -51,7 +51,7 @@ from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_Reader, STEPControl_StepModelType, STEPControl_Writer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum, TopAbs_State
-from OCP.TopExp import TopExp, TopExp_Explorer
+from OCP.TopExp import TopExp, TopExp_Explorer  # noqa: F401 - lo usa `occt_laser`
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Vertex
 from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape,
@@ -191,7 +191,8 @@ class Body:
         self.map = ShapeMap()
         TopExp.MapShapes_s(shape, FACE, self.map)
         self.names: list[frozenset] = [frozenset()] * self.map.Extent()
-        self._edges = None
+        self._edges = self._near = self._ok = None
+        self._same, self._turn, self._area = None, {}, {}
         self.marks: list[dict] = []                             # las roscas que hace al cortar (`_mark`)
         for f, ns in names or ():
             self.tag(f, ns)
@@ -200,7 +201,45 @@ class Body:
         i = self.map.FindIndex(face)
         if i:
             self.names[i - 1] = self.names[i - 1] | frozenset(names)
+            self._same = None
         return bool(i)
+
+    # Lo que se pregunta por cada cara y cada arista se calcula una vez: en una chapa con miles de agujeros, buscarlo cada vez eran minutos.
+    def ok(self) -> bool:
+        if self._ok is None:
+            self._ok = valid(self.shape)
+        return self._ok
+
+    def area(self, i: int) -> tuple[float, tuple]:
+        if i not in self._area:
+            self._area[i] = area(self.map.FindKey(i + 1))
+        return self._area[i]
+
+    def same(self, names) -> list[int]:
+        """Las caras con justo esos nombres."""
+        if self._same is None:
+            self._same = {}
+            for i, n in enumerate(self.names):
+                self._same.setdefault(n, []).append(i)
+        return self._same.get(names, [])
+
+    def near(self, i: int) -> list[int]:
+        """Qué aristas (su sitio en `edges()`) son de la cara `i`."""
+        if self._near is None:
+            near = [[] for _ in self.names]
+            for k, (_, x, y) in enumerate(self.edges()):
+                near[x].append(k)
+                near[y].append(k)
+            self._near = near
+        return self._near[i]
+
+    def backwards(self, e, i: int) -> bool:
+        """¿Recorre la cara `i` esta arista al revés?"""
+        if i not in self._turn:
+            self._turn[i] = ShapeMap()
+            TopExp.MapShapes_s(self.map.FindKey(i + 1), EDGE, self._turn[i])
+        k = self._turn[i].FindIndex(e)
+        return bool(k) and self._turn[i].FindKey(k).Orientation() == REVERSED
 
     def faces(self):
         return [(TopoDS.Face(self.map.FindKey(i + 1)), n) for i, n in enumerate(self.names)]
@@ -224,13 +263,7 @@ class Body:
     def ends(self, e, i: int, j: int) -> list[list[list[str]]]:
         """Las otras caras que tocan cada punta de la arista, recorrida como la recorre la cara `i`."""
         self.edges()
-        rev = False
-        ex = TopExp_Explorer(self.map.FindKey(i + 1), EDGE)
-        while ex.More():
-            if ex.Current().IsSame(e):
-                rev = ex.Current().Orientation() == REVERSED
-                break
-            ex.Next()
+        rev = self.backwards(e, i)
         out = []
         for v in (TopExp.FirstVertex_s(e), TopExp.LastVertex_s(e)):
             fs = {self.map.FindIndex(f) - 1 for f in items(self._verts.FindFromKey(v))} if self._verts.Contains(v) else set()
@@ -323,7 +356,9 @@ def edge_ref(b: Body, kin: Kin, k: int) -> dict:
     if not a["names"] or not c["names"]:
         raise Lost("Esta arista no tiene nombre estable")
     ref = {"a": a, "b": c, "ends": b.ends(e, i, j)}
-    pair = [x for x in es if {x[1], x[2]} & {i} and {x[1], x[2]} & {j}
+    mine, his = ({k for f in (*b.same(b.names[x]), x) for k in b.near(f)} for x in (i, j))
+    maybe = min(mine, his, key=len)
+    pair = [x for x in map(es.__getitem__, sorted(maybe)) if {x[1], x[2]} == {i, j}
             or {b.names[x[1]], b.names[x[2]]} == {b.names[i], b.names[j]}]
     ref["of"] = len(pair)
     if len(pair) > 1:
@@ -374,18 +409,18 @@ def _find_edges(b: Body, kin: Kin, ref: dict) -> list:
 
 
 def _around(b: Body, i: int) -> list[list[str]]:
-    return sorted({tuple(sorted(b.names[y if x == i else x])) for _, x, y in b.edges() if i in (x, y)})
+    return sorted({tuple(sorted(b.names[y if x == i else x])) for _, x, y in map(b.edges().__getitem__, b.near(i))})
 
 
 def face_ref(b: Body, kin: Kin, i: int) -> dict:
     ref = _name_ref(kin, b.names[i])
     if not ref["names"]:
         raise Lost("Esta cara no tiene nombre estable")
-    same = [k for k, n in enumerate(b.names) if n == b.names[i]]
+    same = b.same(b.names[i])
     ref["of"], ref["around"] = len(same), [list(t) for t in _around(b, i)]
-    if sum(_around(b, k) == _around(b, i) for k in same) > 1:
+    if len(same) > 1 and sum(_around(b, k) == _around(b, i) for k in same) > 1:
         ref["twins"] = True
-    ref["near"] = [round(x, 6) for x in area(b.map.FindKey(i + 1))[1]]
+    ref["near"] = [round(x, 6) for x in b.area(i)[1]]
     return ref
 
 
@@ -1568,7 +1603,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                     if s["type"] != "sketch" and not s.get("ref"):
                         new.focus = _target(new, s)
                     (_everywhere if s.get("all") else APPLY[s["type"]])(new, s)
-                    if any(b is not st.bodies.get(k) and not valid(b.shape) for k, b in new.bodies.items()):
+                    if any(b is not st.bodies.get(k) and not b.ok() for k, b in new.bodies.items()):
                         raise ValueError("El sólido que sale no es válido")
             except Exception as e:                             # noqa: BLE001 - una operación que falla no para las demás
                 text = str(e) if isinstance(e, ValueError) else f"OCCT: {type(e).__name__} {e}".strip()
@@ -1608,7 +1643,7 @@ def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
     b, faces, edges = st.body, [], []
     for i, (f, names) in enumerate(b.faces()):
         s = surface(f)
-        a, c = area(f)
+        a, c = b.area(i)
         d = {"names": sorted(names), "kind": SURF.get(s.GetType(), "other"), "area": a, "center": c}
         if d["kind"] == "plane":
             d["frame"] = face_frame(f).as_list()
@@ -1680,11 +1715,11 @@ def polylines(b: Body, deflection: float) -> list:
     return out
 
 
-def _sum(shape, mass: bool = True) -> dict:
+def _sum(shape, mass: bool = True, ok: bool | None = None) -> dict:
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
     v = volume(shape)
-    return {"valid": valid(shape), "volume": v, **({"center": center(shape, v)} if mass else {}), "area": area(shape)[0], "solids": len(subshapes(shape, SOLID)),
+    return {"valid": valid(shape) if ok is None else ok, "volume": v, **({"center": center(shape, v)} if mass else {}), "area": area(shape)[0], "solids": len(subshapes(shape, SOLID)),
             "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
 
 
@@ -1703,6 +1738,12 @@ def _painted(done: list, st: State, ref: dict) -> list[int]:
             got[k] = [i + at for i in mine]
         at += len(b.names)
     return got.get(want) or next(iter(got.values()), [])
+
+
+def _look(m: dict, n: int) -> tuple[float, float, bool]:
+    """Con qué detalle se hace la malla. La de mirar, con miles de aristas, más basta: a la vista es igual y tarda la tercera parte."""
+    angle, f64 = m.get("angle", 15.0), bool(m.get("f64"))
+    return m.get("deflection", 0.1), angle if f64 else max(angle, min(30.0, n / 170)), f64
 
 
 def _rebuild(data, d, progress) -> dict:
@@ -1744,7 +1785,7 @@ def _rebuild(data, d, progress) -> dict:
         marks += [{**m, "body": k} for m in ms]
     out["threads"] = [{k: v for k, v in m.items() if k not in ("thread", "wall", "seen", "run")} for m in marks]
     out["simple"] = simple
-    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass"))), "faces": len(b.names)} for k, one, b in done]
+    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass")), b.ok()), "faces": len(b.names)} for k, one, b in done]
     lo, hi = zip(*(x["bbox"] for x in out["bodies"]))
     out["body"] = {"valid": all(x["valid"] for x in out["bodies"]), **{n: sum(x[n] for x in out["bodies"]) for n in ("volume", "area", "solids")},
                    "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]]}
@@ -1764,8 +1805,9 @@ def _rebuild(data, d, progress) -> dict:
             out["painted"] = {CO.key(ref): _painted(done, st, ref) for ref in data["paint"]}
     if data.get("mesh") is not None:
         m = data["mesh"]
-        out["mesh"] = mesh([b.shape for _, _, b in done], os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0),
-                           bool(m.get("f64")))
+        if progress:
+            progress(1.0, "Preparando la vista…")
+        out["mesh"] = mesh([b.shape for _, _, b in done], os.path.join(d, "mesh.bin"), *_look(m, sum(len(b.edges()) for _, _, b in done)))
         out["mesh"]["edges"] = [ln for _, _, b in done for ln in polylines(b, m.get("deflection", 0.1))]
     if data.get("step"):
         out["step"] = {"file": "pieza.step"}
