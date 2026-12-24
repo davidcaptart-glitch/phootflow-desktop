@@ -349,6 +349,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-340 | SIGNAGE: aprobada la lámina `SignageProduccion` (vista 3D, mover en 3D y lámina, propuestas, medir el vehículo, paños, revisión y archivos). Los datos del taller los pone el taller; sin medir el vehículo, solo pruebas. | Aprobado por David (24/12/2026) |
 | D-341 | ENGRAVING: aprobada la lámina `EngravingLaser`, pantallas 1 a 4 (vista previa, recorrido, revisión y archivo). Manejar la máquina por USB (5 y 6), más adelante, cuando los archivos funcionen en una máquina de verdad. | Aprobado por David (24/12/2026) |
 | D-342 | LIBRARY: aprobada la lámina `LibraryNube` (dónde está cada archivo, liberar espacio con la Papelera y nunca originales, conflicto con «Quedarme con las dos» de entrada). | Aprobado por David (24/12/2026) |
+| D-343 | EVENTS, entrega privada al cliente: un «no publicar» avisa antes de subir y decide el usuario (quitarlas o entregarlas igual). Menores sin firma y fotos retiradas a petición se bloquean siempre. | Aprobado por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
