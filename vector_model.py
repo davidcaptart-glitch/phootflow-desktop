@@ -202,7 +202,7 @@ def layers(doc: dict) -> list[dict]:
     return doc["root"]["children"]
 
 
-SCREEN_ONLY = ("ilu_guide",)     # `pf_role` de las capas que son solo una ayuda en pantalla (Ilustración)
+SCREEN_ONLY = ("ilu_guide", "ilu_back", "ilu_model")     # `pf_role` de las capas que son solo una ayuda en pantalla (Ilustración)
 
 
 def out_layers(doc: dict) -> list[dict]:

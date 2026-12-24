@@ -159,9 +159,9 @@ def cropped(img, margin: float = .02):
     return img.copy(int(x0), int(y0), int(min(img.width(), xs[-1] + m + 1) - x0), int(min(img.height(), ys[-1] + m + 1) - y0))
 
 
-def export_png(vd: dict, path: str, scale: float = 2.0) -> str:
-    """El dibujo sin fondo y sin guías, recortado a lo que ocupa. Lanza ValueError si está vacío."""
-    img = cropped(SC.picture(vd, scale))
+def export_png(vd: dict, path: str, scale: float = 2.0, back: bool = False) -> str:
+    """El dibujo sin guías: sin fondo y recortado a lo que ocupa o, con `back`, el papel entero con su fondo. Lanza ValueError si está vacío."""
+    img = SC.picture(SC.with_back(vd), scale, transparent=False) if back else cropped(SC.picture(vd, scale))
     if img is None:
         raise ValueError("El dibujo está vacío: no hay nada que guardar.")
     tmp = path + ".part"

@@ -266,13 +266,29 @@ def clean_character(c: dict | None) -> dict:
             "group": str(c.get("group") or "")[:40], "style": c.get("style") if c.get("style") in G.STYLES else G.DEFAULT_STYLE,
             "body": clean_body(c.get("body")), "pose": pose_by(ps) if isinstance(ps, str) or not ps else clean_pose(ps),
             "face": F.clean(c.get("face") or {"mood": c.get("mood")}), "hands": M.clean(c.get("hands")),
-            "look": G.clean_look(c.get("look"))}
+            "look": G.clean_look(c.get("look")), "back": clean_back(c.get("back"))}
 
 
-def characters() -> list[dict]:
-    return [clean_character(c) for c in _load("personajes.json", "personajes")]
+def clean_back(b) -> dict:
+    """El fondo de cómic: {kind: puntos, liso o nada, colors: [fondo, puntos]}."""
+    b = b if isinstance(b, dict) else {}
+    cs = b.get("colors")
+    ok = isinstance(cs, (list, tuple)) and len(cs) == 2 and all(isinstance(x, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", x) for x in cs)
+    return {"kind": b.get("kind") if b.get("kind") in ("puntos", "liso", "nada") else "nada", "colors": [x.upper() for x in cs] if ok else ["#9DF3F0", "#6FDCDD"]}
 
 
-def character(cid: str = "exploradora") -> dict:
-    cs = characters()
+def characters(style: str = "plano") -> list[dict]:
+    """Los de partida, en ese estilo. En cómic, con sus propias medidas, colores y fondo (`comic` en el archivo)."""
+    out = []
+    for c in _load("personajes.json", "personajes"):
+        x = c.get(style) if style != "plano" else {}
+        if x is not None and c.get("only", style) == style:
+            c = dict(c, **{k: v for k, v in x.items() if k not in ("look", "body")}, style=style,
+                     body=dict(c.get("body") or {}, **x.get("body", {})), look=dict(c.get("look") or {}, **x.get("look", {})))
+            out.append(clean_character(c))
+    return out
+
+
+def character(cid: str = "exploradora", style: str = "plano") -> dict:
+    cs = characters(style)
     return copy.deepcopy(next((c for c in cs if c["id"] == cid), cs[0]))

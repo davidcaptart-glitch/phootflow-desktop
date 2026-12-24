@@ -1,5 +1,6 @@
 """El personaje y su guía en un dibujo de VECTOR normal (sin ventanas): una capa por paso, de abajo arriba.
 
+    Fondo (`BACK`)      los puntos o el color del cómic, con candado; al exportar, solo si se pide (`with_back`)
     Personaje (`ROLE`)  las piezas; la postura, las medidas, la cara y los colores la rehacen
     Guía (`guide.ROLE`) el maniquí, con candado; nunca sale al exportar
     Boceto · Color · Sombras (recortada a Color) · Tinta: lo que pinta la persona. **Aquí no se toca nunca.**
@@ -15,13 +16,16 @@ import vector_model as VM
 from illustration import anatomy as AN
 from illustration import figure as FG
 from illustration import guide as GD
+from illustration.ink import box
 
 ROLE = "ilu_figure"
+BACK = "ilu_back"
 SIDE = 2400.0                 # el papel, cuadrado, en px
 HEIGHT = 1650.0               # el personaje, sin sombrero
 FLOOR = 2230.0
 PAPER = "#F6F3EB"
 LAYERS = ("Boceto", "Color", "Sombras", "Tinta")
+HELP = (ROLE, GD.ROLE, BACK, "ilu_model")          # lo que hace el programa; lo demás es de la persona
 KEPT = "Personaje retocado a mano"
 
 
@@ -51,6 +55,25 @@ def _figure_layer(char: dict) -> dict:
     return lay
 
 
+def _back_layer(char: dict) -> dict | None:
+    b = char.get("back") or {}
+    if char.get("style") != "comic" or b.get("kind", "nada") == "nada":
+        return None
+    from illustration import comic
+    kids = [box(0, 0, SIDE, SIDE, 0, b["colors"][0], name="Color")]
+    if b["kind"] == "puntos":
+        kids.append(comic.dots(0, 0, SIDE, SIDE, b["colors"][1], SIDE / 48))
+    lay = VM.group(kids, "Fondo", layer=True)
+    lay.update(pf_role=BACK, locked=True)
+    return lay
+
+
+def with_back(vd: dict) -> dict:
+    """El mismo dibujo, para guardarlo con su fondo."""
+    ch = [{k: v for k, v in n.items() if k != "pf_role"} if n.get("pf_role") == BACK else n for n in vd["root"]["children"]]
+    return dict(vd, root=dict(vd["root"], children=ch))
+
+
 def _seal(vd: dict) -> dict:
     """Completa el documento y apunta la huella de las piezas tal como quedan guardadas."""
     vd = VM.normalize(vd)
@@ -64,7 +87,7 @@ def build(name: str, char: dict | None, figure: bool = True, guide: bool = True,
     """El dibujo nuevo. Sin `char`, la hoja en blanco: solo las capas para pintar."""
     vd = VM.new_document(SIDE, SIDE, name)
     vd["artboards"][0].update(name="Papel", bg=PAPER)
-    kids = []
+    kids = [_back_layer(char)] if char and _back_layer(char) else []
     if char and figure:
         kids.append(_figure_layer(char))
     if char:
@@ -82,6 +105,13 @@ def build(name: str, char: dict | None, figure: bool = True, guide: bool = True,
 def update(vd: dict, char: dict, figure: bool = True, guide: bool = True, opacity: float = .35) -> dict:
     """Rehace el personaje y la guía en `vd`. Devuelve {"kept": nombre de la capa con lo retocado a mano, o ""}."""
     kids, kept = vd["root"]["children"], ""
+    b, i = _back_layer(char), _index(vd, BACK)
+    if i >= 0:
+        was = kids.pop(i)
+        if b:
+            b.update(id=was["id"], visible=was["visible"], opacity=was["opacity"])
+    if b:
+        kids.insert(0, b)
     i = _index(vd, ROLE)
     old = kids[i] if i >= 0 else None
     if old is not None and old.get("ilu_sig") and signature(old) != old["ilu_sig"]:
@@ -112,7 +142,7 @@ def update(vd: dict, char: dict, figure: bool = True, guide: bool = True, opacit
 
 def painted(vd: dict) -> list[str]:
     """Capas con algo hecho a mano. No se mueve solo al cambiar la postura."""
-    return [n["name"] for n in VM.layers(vd) if n.get("pf_role") not in (ROLE, GD.ROLE) and n.get("children")]
+    return [n["name"] for n in VM.layers(vd) if n.get("pf_role") not in HELP and n.get("children")]
 
 
 def skeleton(char: dict) -> dict:
@@ -124,6 +154,6 @@ def picture(vd: dict, scale: float, only: str = "", transparent: bool = True):
     """El dibujo como QImage. `only`: «figure» = solo el personaje, «paint» = solo lo hecho a mano."""
     import vector_render as VR
     if only:
-        keep = (lambda n: n.get("pf_role") == ROLE) if only == "figure" else (lambda n: n.get("pf_role") not in (ROLE, GD.ROLE))
+        keep = (lambda n: n.get("pf_role") == ROLE) if only == "figure" else (lambda n: n.get("pf_role") not in HELP)
         vd = dict(vd, root=dict(vd["root"], children=[n for n in vd["root"]["children"] if keep(n)]))
     return VR.render_image(vd, 0, scale, transparent)

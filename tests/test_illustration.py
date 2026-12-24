@@ -135,7 +135,7 @@ class TestAnatomia(unittest.TestCase):
             p = A.clean_pose(bad)
             self.assertTrue(all(math.isfinite(v) for v in (p["ln"], p["ht"], *p["ua"], p["fs"])))
         c = A.clean_character({"look": {"skin": "javascript:", "with": ["capa", "bomba"]}, "style": "realista", "pose": 4})
-        self.assertEqual((c["look"]["skin"], c["look"]["with"], c["style"]), (G.LOOK["skin"], ["capa"], "realista"))
+        self.assertEqual((c["look"]["skin"], c["look"]["with"], c["style"]), (G.LOOK["skin"], ["capa"], "plano"))
         self.assertEqual(A.clean_character(c), c)
 
 
@@ -186,10 +186,76 @@ class TestDibujo(unittest.TestCase):
             self.assertLess((a[0] * a[3] - a[1] * a[2]) * (b[0] * b[3] - b[1] * b[2]), 0)   # una es el espejo de la otra
         self.assertEqual(M.clean([{"shape": "garra"}, None])[0]["shape"], M.SIMPLE)
 
-    def test_estilos_por_venir(self):
-        ready = [k for k, (_n, ok) in G.STYLES.items() if ok]
-        self.assertEqual(ready, ["plano"])
-        self.assertEqual(set(G.STYLES), {"plano", "realista", "comic"})
+    def test_comic_todos_en_todas_las_posturas(self):
+        self.assertEqual(list(G.STYLES), ["plano", "comic"])                        # el realista es el modelo 3D (D-365)
+        cs = A.characters("comic")
+        self.assertEqual(len(cs), 12)
+        self.assertEqual({c["style"] for c in cs}, {"comic"})
+        self.assertNotIn("fotografa", [c["id"] for c in A.characters()])
+        for c in cs:
+            self.assertEqual(A.clean_character(c), c)
+            self.assertEqual(c["back"]["kind"], "puntos")
+            for p in A.poses():
+                g = G.draw(dict(c, pose=p), 400)
+                names = {n["name"] for n, _p, _d in VM.walk(g)}
+                self.assertTrue({"Cabeza", "Ropa", "Brazo izquierda", "Pierna derecha", "Sombra", "Línea"} <= names, c["name"])
+                for n, _p, _d in VM.walk(g):
+                    for s in n.get("subs", ()):
+                        self.assertTrue(all(math.isfinite(v) for q in s["nodes"] for v in (*q["p"], *q["i"], *q["o"])))
+        a = IM.cropped(self.img(G.draw(cs[1], 400)))
+        self.assertTrue(385 <= a.height() <= 425, a.height())
+
+    def test_comic_color_con_su_sombra(self):
+        def fills(c):
+            top = next(n for n, _p, _d in VM.walk(G.draw(c, 400)) if n["name"] == "Ropa")
+            return [n["style"]["fill"] for n in top["children"][1:3]]
+        from illustration import comic as C
+        c = A.character("exploradora", "comic")
+        a = fills(c)
+        self.assertEqual(a, [C.dark(c["look"]["top"]), c["look"]["top"]])
+        c["look"]["top"] = "#D8506A"
+        b = fills(c)
+        self.assertEqual(b, [C.dark("#D8506A"), "#D8506A"])                         # cambia el color y su sombra va con él
+        c["look"]["shades"] = {"top": "#101010", "otro": "#FFFFFF"}
+        self.assertEqual(fills(c)[0], "#101010")                                    # o la que elijas
+        self.assertEqual(A.clean_character(c)["look"]["shades"], {"top": "#101010"})
+        self.assertEqual([n for _k, n, _c in G.colors(c["look"], "comic")], ["Piel", "Pelo", "Camisa", "Pantalón", "Botas", "Sombrero", "Ojos"])
+        thin, thick = (self.img(G.draw(dict(c, look=dict(c["look"], ink=k)), 400)) for k in (.5, 1.8))
+        self.assertNotEqual(thin, thick)
+        self.assertNotIn("Sombra", {n["name"] for n, _p, _d in VM.walk(G.draw(dict(c, look=dict(c["look"], shade=0)), 400)["children"][-2])})
+
+    def test_comic_caras_y_manos(self):
+        c = A.character("corredora", "comic")
+        pics = [self.img(G.draw_head(dict(c, face={"mood": m, "yaw": 28}), 300, 0, 0), y=300) for m in F.MOODS]
+        self.assertFalse([1 for i, p in enumerate(pics) for q in pics[:i] if p == q])
+        r, le = (self.img(G.draw_head(dict(c, face={"yaw": y}), 300, 0, 0), y=300) for y in (28, -28))
+        from PySide6.QtCore import Qt as Q
+        m = r.flipped(Q.Horizontal) if hasattr(r, "flipped") else r.mirrored(True, False)
+        self.assertLess(abs(sum(m.pixelColor(x, 250).lightness() - le.pixelColor(x, 250).lightness() for x in range(0, 500, 5))), 400)
+        for name in M.SHAPES:
+            c["hands"] = M.clean([{"shape": name}, {"shape": name}])
+            a, b = (n["transform"] for n, _p, _d in VM.walk(G.draw(dict(c, pose=A.pose_by("de-pie")), 400)) if n["name"] == "Mano" and n["type"] == "group" and n["children"][0]["type"] == "group")
+            self.assertLess((a[0] * a[3] - a[1] * a[2]) * (b[0] * b[3] - b[1] * b[2]), 0)
+
+    def test_miembro_de_una_pieza(self):
+        """El contorno de un miembro no se cruza y la luz queda siempre dentro."""
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from illustration import comic as C
+        for end in ((200, 60), (120, 90), (0, 95), (100, 200)):
+            t = C.tube([(0, 0), (100, 0), end], [22, 18, 14])
+            self.assertEqual(len(t.subs()), 1)
+            a, b = VR.subs_qpath(t.subs()), VR.subs_qpath(t.subs((-10, -4)))
+            for q in (0, 1), (100, 0), end:
+                self.assertTrue(a.contains(__import__("PySide6.QtCore", fromlist=["QPointF"]).QPointF(*q)))
+            pic = [QImage(260, 260, QImage.Format_Grayscale8) for _ in (a, b)]
+            for im, path in zip(pic, (a, b)):
+                im.fill(0)
+                q = QPainter(im)
+                q.translate(30, 30)
+                q.fillPath(path, QColor("white"))
+                q.end()
+            out = sum(pic[1].pixelColor(x, y).value() > 0 and not pic[0].pixelColor(x, y).value() for x in range(260) for y in range(260))
+            self.assertLess(out, 30)
 
 
 class TestEscena(Tmp):
@@ -378,6 +444,28 @@ class Host:
         return True
 
 
+class TestFondo(Tmp):
+    def test_puntos_solo_si_se_piden(self):
+        c = A.character("exploradora", "comic")
+        vd = SC.build("Prueba", c)
+        self.assertEqual(vd["root"]["children"][0]["pf_role"], SC.BACK)
+        self.assertEqual(SC.painted(vd), [])
+        out = os.path.join(self.cfg, "a.png")
+        from PySide6.QtGui import QImage
+        IM.export_png(vd, out, .2)
+        self.assertEqual(QImage(out).pixelColor(1, 1).alpha(), 0)
+        IM.export_png(vd, out, .2, back=True)
+        im = QImage(out)
+        self.assertEqual((im.width(), im.pixelColor(1, 1).name().upper()), (480, c["back"]["colors"][0]))
+        IM.export_svg(vd, out + ".svg")
+        with open(out + ".svg", encoding="utf-8") as f:
+            self.assertNotIn(c["back"]["colors"][1].lower(), f.read().lower())
+        self.assertEqual(SC.update(vd, dict(c, back={"kind": "nada", "colors": c["back"]["colors"]}))["kept"], "")
+        self.assertIsNone(SC.layer_of(vd, SC.BACK))
+        SC.update(vd, A.character("abuelo", "comic"))
+        self.assertEqual(vd["root"]["children"][0]["children"][0]["style"]["fill"], "#FFE766")
+
+
 class TestVentana(Tmp):
     def setUp(self):
         super().setUp()
@@ -413,8 +501,7 @@ class TestVentana(Tmp):
         v = self.v
         self.assertEqual(len(v.tiles), 10)                                          # la hoja en blanco y los nueve
         self.assertFalse(v.frame.nav.item(1).flags() & __import__("PySide6.QtCore", fromlist=["Qt"]).Qt.ItemIsEnabled)
-        self.assertEqual([k for k, b in v.style_chips.items() if b.isEnabled()], ["plano"])
-        self.assertIn("Próximamente", v.style_chips["realista"].text())
+        self.assertEqual([k for k, b in v.style_chips.items() if b.isEnabled()], ["plano", "comic"])
         v.choose("maga")
         v._look(top="#112233", hair="moño")
         v.start()

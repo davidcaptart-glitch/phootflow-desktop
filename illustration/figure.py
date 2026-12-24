@@ -1,7 +1,7 @@
 """El personaje vestido, por piezas (sin ventanas): cada una es un grupo de VECTOR con su nombre y su color.
 
-`STYLES` = los estilos de dibujo. Hoy hay uno, «plano» (se llama Sencillo en la ventana); los demás se añaden aquí cuando estén aprobadas sus muestras, con su
-función en `draw`: mismas medidas, posturas, cara y manos."""
+`STYLES` = los estilos de dibujo: «plano» (Sencillo) y «comic» (`illustration.comic`, D-374). Mismas medidas, posturas, cara, manos y
+aspecto: se puede pasar de uno a otro."""
 from __future__ import annotations
 
 import math
@@ -15,7 +15,7 @@ from illustration import hands as M
 from illustration.ink import INK, alpha, at, box, group, limb, line, mix, oval, shape
 
 DEFAULT_STYLE = "plano"
-STYLES = {"plano": ("Sencillo", True), "comic": ("Cómic", False), "realista": ("Realista", False)}   # (nombre, se puede usar)
+STYLES = {"plano": ("Sencillo", True), "comic": ("Cómic", True)}   # (nombre, se puede usar)
 
 HAIR = {   # (detrás, delante), en cabezas
     "calvo": ("Calvo", "", "M-.41 .1C-.45 -.02 -.44 -.14 -.4 -.2C-.35 -.14 -.35 0 -.36 .1ZM.41 .1C.45 -.02 .44 -.14 .4 -.2C.35 -.14 .35 0 .36 .1Z"),
@@ -30,11 +30,15 @@ HAIR = {   # (detrás, delante), en cabezas
 WEAR = {"pantalon": "Pantalón", "corto": "Pantalón corto", "falda": "Falda"}
 EXTRAS = {"sombrero": "Sombrero", "gorra": "Gorra", "gorro": "Gorro de cocina", "bruja": "Sombrero de pico", "gafas": "Gafas",
           "barba": "Barba", "bufanda": "Bufanda", "mochila": "Mochila", "tirantes": "Tirantes", "delantal": "Delantal",
-          "puños": "Puños", "dorsal": "Dorsal", "capa": "Capa", "cola": "Cola", "guitarra": "Guitarra"}
+          "puños": "Puños", "dorsal": "Dorsal", "capa": "Capa", "cola": "Cola", "guitarra": "Guitarra", "camara": "Cámara de fotos", "pecas": "Pecas"}
+SHIRTS = {"camisa": "Camisa", "camiseta": "Camiseta", "deporte": "De deporte, sin mangas"}        # solo cambia en el cómic
 KINDS = {"persona": "Persona", "robot": "Robot", "zorro": "Zorro"}
 LOOK = {"kind": "persona", "skin": "#E8B48F", "hair": "corto", "hair_color": "#3A2A24", "top": "#4F6FA8", "sleeves": True,
-        "bottom": "#39465E", "wear": "pantalon", "shoes": "#2B2F3E", "straw": "#C79A5B", "with": []}
-COLOR_NAMES = {"skin": "Piel", "hair_color": "Pelo", "top": "Ropa", "bottom": "Pantalón", "shoes": "Zapatos", "straw": "Paja"}
+        "bottom": "#39465E", "wear": "pantalon", "shoes": "#2B2F3E", "straw": "#C79A5B", "eye": "#5B3A1E",
+        "shirt": "camisa", "with": [], "shades": {}, "ink": 1.0, "shade": 1.0}
+COLOR_NAMES = {"skin": "Piel", "hair_color": "Pelo", "top": "Ropa", "bottom": "Pantalón", "shoes": "Zapatos", "straw": "Paja", "eye": "Ojos"}
+COMIC_NAMES = {"straw": "Sombrero", "shoes": "Botas"}
+RANGES = {"ink": (.5, 1.8), "shade": (0.0, 2.0)}         # grosor de la línea y cuánta sombra (cómic)
 
 
 def clean_look(v: dict | None) -> dict:
@@ -46,15 +50,19 @@ def clean_look(v: dict | None) -> dict:
             x = [e for e in EXTRAS if e in (x if isinstance(x, (list, tuple)) else ())]
         elif k == "sleeves":
             x = bool(x)
+        elif k == "shades":                                        # la sombra elegida a mano de un color
+            x = {c: h.upper() for c, h in x.items() if c in COLOR_NAMES and isinstance(h, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", h)} if isinstance(x, dict) else {}
+        elif k in RANGES:
+            x = AN._num(x, *RANGES[k], d)
         elif isinstance(d, str) and d.startswith("#"):
             x = x.upper() if isinstance(x, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", x) else d
         else:
-            x = x if x in {"kind": KINDS, "hair": HAIR, "wear": WEAR}[k] else d
+            x = x if x in {"kind": KINDS, "hair": HAIR, "wear": WEAR, "shirt": SHIRTS}[k] else d
         out[k] = x
     return out
 
 
-def colors(look: dict) -> list[tuple[str, str, str]]:
+def colors(look: dict, style: str = DEFAULT_STYLE) -> list[tuple[str, str, str]]:
     """[(clave, nombre, color)] de lo que lleva puesto."""
     w = clean_look(look)
     keys = ["skin", "hair_color", "top", "bottom", "shoes"] if w["kind"] == "persona" else ["hair_color", "top", "bottom", "shoes"] \
@@ -62,6 +70,9 @@ def colors(look: dict) -> list[tuple[str, str, str]]:
     if "sombrero" in w["with"]:
         keys.append("straw")
     names = dict(COLOR_NAMES, bottom=WEAR[w["wear"]].split()[0])
+    if style == "comic":
+        keys.append("eye") if w["kind"] != "robot" else None
+        names.update(COMIC_NAMES, top=SHIRTS[w["shirt"]].split()[0] if w["shirt"] != "deporte" else "Camiseta", shoes="Botas" if w["wear"] == "pantalon" else "Zapatos")
     return [(k, names[k], w[k]) for k in keys]
 
 
@@ -263,6 +274,11 @@ def _over(char: dict, J: dict, w: dict, o: float) -> list[dict]:
     if w["kind"] == "robot":
         s.append(group([box(-.42 * u, .3 * u, .84 * u, .5 * u, .1 * u, "#15243B", o * 1.3, "Panel"),
                         oval(-.18 * u, .55 * u, .1 * u, .1 * u, "#FFC44D", 0, "Luz"), oval(.16 * u, .55 * u, .1 * u, .1 * u, "#3DD68C", 0, "Luz")], "Panel", m))
+    if "camara" in X:
+        y = min(.95 * u, T * .62)
+        s.append(group([line([(-.24 * u, 0), (-.32 * u, y)], .07 * u, "#3A3F4E", "Correa"), line([(.24 * u, 0), (.32 * u, y)], .07 * u, "#3A3F4E", "Correa"),
+                        box(-.16 * u, y - .4 * u, .32 * u, .2 * u, .05 * u, "#3A3F4E", lw, "Visor"), box(-.46 * u, y - .3 * u, .92 * u, .58 * u, .1 * u, "#4A5062", lw, "Cuerpo"),
+                        oval(0, y, .2 * u, .2 * u, "#3C6FA8", o * 2.4, "Objetivo")], "Cámara", m))
     if "bufanda" in X:
         s.append(group(limb([(.2 * u, 0), (.34 * u, .95 * u)], .22 * u, "#D8453B", o, "Punta") +
                        limb([(-.3 * u, -.02 * u), (.3 * u, -.02 * u)], .26 * u, "#D8453B", o, "Vuelta"), "Bufanda", m))
@@ -276,23 +292,31 @@ def _over(char: dict, J: dict, w: dict, o: float) -> list[dict]:
 
 
 # ---------------------------------------------------------------- entrada
-_DRAW = {"plano": flat}
-
-
 def ink_width(h: float) -> float:
     return max(1.1, h / 190)
+
+
+def pieces(c: dict, J: dict, o: float) -> list[dict]:
+    if c["style"] == "comic":
+        from illustration import comic
+        return comic.draw(c, clean_look(c["look"]), J, o * .82)
+    return flat(c, J, o)
 
 
 def draw(char: dict, h: float = 1000.0, cx: float = 0.0, base: float = 0.0, name: str = "") -> dict:
     """El personaje entero en un grupo, de `h` px de alto y con los pies en (cx, base)."""
     c = AN.clean_character(char)
     J = AN.skeleton(c["body"], c["pose"], h, cx, base)
-    return group(_DRAW.get(c["style"], flat)(c, J, ink_width(h)), name or c["name"])
+    return group(pieces(c, J, ink_width(h)), name or c["name"])
 
 
 def draw_head(char: dict, size: float, cx: float, cy: float) -> dict:
     """Solo la cabeza, con `size` px de alto de cabeza."""
     c = AN.clean_character(char)
-    h = head(c, .018)
+    if c["style"] == "comic":
+        from illustration import comic
+        h = group(comic.head(c, clean_look(c["look"]), .016), "Cabeza")
+    else:
+        h = head(c, .018)
     h["transform"] = at(cx, cy, 0, size)
     return h
