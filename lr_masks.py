@@ -33,6 +33,30 @@ _NAMES = {"GradientBasedCorrections": "Graduado", "CircularGradientBasedCorrecti
           "MaskGroupBasedCorrections": "Máscara"}
 
 
+class Ignored(int):
+    """Cuántos ajustes de un preset no se han traído (un número, como siempre) y cuáles: `names`, sin repetir y en
+    palabras de quien edita."""
+    names: tuple
+
+    def __new__(cls, n: int = 0, names=()):
+        x = super().__new__(cls, n)
+        x.names = tuple(dict.fromkeys(names))
+        return x
+
+
+_LOST = {"PaintBasedCorrections": "el pincel", "RetouchAreas": "quitar manchas"}
+
+
+def _lost(a: dict) -> str:
+    """Cómo se llama una zona sin equivalente."""
+    w = a.get("What", "")
+    if w == "Mask/Paint":
+        return "el pincel"
+    if "Range" in w:
+        return "el rango de color o de luz"
+    return "una máscara"
+
+
 def _attrs(s: str) -> dict:
     """Atributos `crs:X="…"` y elementos `<crs:X>…</crs:X>` sencillos de un trozo de XMP."""
     out = {k: v for k, v in re.findall(r'crs:(\w+)="([^"]*)"', s)}
@@ -105,15 +129,17 @@ def _zone(a: dict, old_radial: bool) -> tuple[dict | None, bool]:
 
 
 def parse(text: str) -> tuple[list[dict], int, int]:
-    """(máscaras de Studio, zonas o correcciones ignoradas, máscaras aproximadas)."""
+    """(máscaras de Studio, zonas o correcciones ignoradas (`Ignored`: cuántas y cuáles), máscaras aproximadas)."""
     import masks as M
     out, ignored, approx = [], 0, 0
+    lost: list[str] = []
     for b in BLOCKS:
         body = _block(text, b)
         if not body:
             continue
         if b not in _NAMES:                               # pinceladas y retoques: sin equivalente
             ignored += max(1, len(_items(body)))
+            lost.append(_LOST[b])
             continue
         for n, corr in enumerate(_items(body), start=1):
             head = re.split(r"<crs:CorrectionMasks>", corr, maxsplit=1)
@@ -126,11 +152,14 @@ def parse(text: str) -> tuple[list[dict], int, int]:
                     z, ap = _zone(_attrs(li), b == "CircularGradientBasedCorrections")
                     if z is None:
                         ignored += 1
+                        lost.append(_lost(_attrs(li)))
                     else:
                         zones.append(z)
                         approx += ap
             if not zones:
                 ignored += 1
+                if len(head) < 2:
+                    lost.append("una máscara")
                 continue
             adj = {k: v for k, _, _, _, _, v in M.ADJ}
             for lr, (key, scale) in LOCAL.items():
@@ -144,4 +173,4 @@ def parse(text: str) -> tuple[list[dict], int, int]:
             if len(zones) > 1:
                 m["parts"] = [dict(z, mode="add", enabled=True) for z in zones[1:]]
             out.append(m)
-    return out, ignored, approx
+    return out, Ignored(ignored, lost), approx

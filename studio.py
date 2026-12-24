@@ -1037,7 +1037,7 @@ class StudioView(QWidget):
                     self.bw_cb = QCheckBox("Blanco y negro")
                     self.bw_cb.toggled.connect(self._bw_toggled)
                     self.bw_style = QComboBox()
-                    self.bw_style.addItems(list(E.BW_STYLES))
+                    self.bw_style.addItems(list(E.BW_STYLES) + [SE.BW_PRESET])
                     self.bw_style.activated.connect(lambda _: self._set("bw_style", self.bw_style.currentText(), True))
                     row.addWidget(self.bw_cb)
                     row.addWidget(self.bw_style, 1)
@@ -3720,20 +3720,21 @@ class StudioView(QWidget):
             self, "Importar presets", "", "Presets (*.xmp *.lrtemplate *.json);;Todos los archivos (*)")
         if not files:
             return
-        names, bad, ignored = [], [], 0
+        names, bad, ignored, lost = [], [], 0, []
         for p in files:
             try:
                 n, ig = SE.import_preset_file(self.cfg_dir, p)
                 names.append(n)
                 ignored += ig
+                lost += [x for x in getattr(ig, "names", ()) if x not in lost]
             except Exception as e:
                 bad.append(f"{os.path.basename(p)}: {e}")
         self.preset_search.setCurrentIndex(0)
         self.reload_presets()
         msg = f"{len(names)} preset(s) importado(s) a «Mis presets»."
         if ignored:
-            msg += (f"\n\n{ignored} ajuste(s) no tienen equivalente en Studio y no se aplican "
-                    "(temperatura en kelvin, curvas de puntos, máscaras, perfiles…).")
+            msg += (f"\n\n{ignored} ajuste(s) no tienen equivalente en Studio y no se aplican"
+                    + (": " + ", ".join(lost[:12]) + "." if lost else "."))
         if bad:
             msg += "\n\nNo se pudieron importar:\n" + "\n".join(bad[:10])
         QMessageBox.information(self, "Importar presets", msg)

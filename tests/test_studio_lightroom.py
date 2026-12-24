@@ -43,6 +43,52 @@ XMP = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.o
 </rdf:Description></rdf:RDF></x:xmpmeta>"""
 
 
+class Ignorados(unittest.TestCase):
+    """Qué se dice de lo que un preset trae y no se ha podido traer."""
+
+    def _read(self, attrs, body=""):
+        return SE.lightroom_to_settings(f'<rdf:Description {attrs}>{body}</rdf:Description>')
+
+    def test_la_version_y_la_cantidad_no_son_ajustes(self):
+        look = ('<crs:Look><rdf:Description crs:Name="Adobe Color" crs:Amount="1.000000"><crs:Parameters>'
+                '<rdf:Description crs:Contrast2012="77"/></crs:Parameters></rdf:Description></crs:Look>')
+        s, _, ign = self._read('crs:ProcessVersion="15.4" crs:Version="17.0" crs:Contrast2012="+10" crs:GrainSize="40"', look)
+        self.assertEqual((s, ign, ign.names), ({"contrast": 10.0}, 0, ()))    # sin grano, su tamaño no hace nada
+
+    def test_dice_cuales(self):
+        _, _, ign = self._read('crs:GrainAmount="20" crs:GrainSize="40" crs:LensProfileEnable="1" crs:CosaNueva="3"',
+                               '<crs:Look><rdf:Description crs:Name="Adobe Vivid"/></crs:Look>')
+        self.assertEqual(ign, 4)
+        self.assertEqual(set(ign.names), {"el perfil de color «Adobe Vivid»", "el tamaño del grano",
+                                          "la corrección de lente", "«CosaNueva»"})
+
+    def test_bn_con_mezcla_y_virado(self):
+        s, _, ign = self._read('crs:ConvertToGrayscale="True" crs:GrayMixerRed="+60" crs:GrayMixerBlue="-60" '
+                               'crs:LuminanceAdjustmentGreen="30" crs:ColorGradeShadowHue="35" crs:ColorGradeShadowSat="40"')
+        self.assertEqual((s["bw_style"], s["hsl_red_l"], s["hsl_blue_l"], s["hsl_green_l"], ign),
+                         (SE.BW_PRESET, 60, -60, 0, 0))
+        lin = np.zeros((40, 40, 3), np.float32)
+        lin[:20] = (0.25, 0.03, 0.03)
+        lin[20:] = (0.03, 0.03, 0.4)
+        out = SE.render(lin, s, display=True)
+        gray = SE.render(lin, dict(s, hsl_red_l=0, hsl_blue_l=0), display=True)
+        self.assertGreater(out[10, 10].mean(), gray[10, 10].mean() + 0.02)   # el rojo, más claro
+        self.assertLess(out[30, 30].mean(), gray[30, 30].mean() - 0.02)      # el azul, más oscuro
+        self.assertGreater(out[30, 30, 0], out[30, 30, 2] + 0.02)            # y virado a cálido
+        flat = SE.render(lin, dict(s, grade_sh_sat=0), display=True)
+        self.assertLess(float(np.ptp(flat, axis=-1).max()), 0.01)            # sin virado, gris
+
+    def test_bn_a_secas_como_siempre(self):
+        s, _, _ = self._read('crs:ConvertToGrayscale="True"')
+        self.assertEqual(s, {"bw": True})
+        lin = np.full((8, 8, 3), 0.2, np.float32)
+        a = SE.new_settings(bw=True)
+        self.assertIs(SE.mono_settings(a), a)
+        # en color, la mezcla de grises no cuenta
+        self.assertEqual(self._read('crs:ConvertToGrayscale="False" crs:GrayMixerRed="+60"')[0], {"bw": False})
+        self.assertEqual(SE.render(lin, a).shape, (8, 8, 3))
+
+
 class Temperatura(unittest.TestCase):
     def test_locus(self):
         w = WB.white_rgb(6500)
@@ -87,6 +133,7 @@ class Mascaras(unittest.TestCase):
         self.assertEqual(m[2]["name"], "Cielo")
         self.assertEqual(m[2]["adj"]["temp"], -20.0)
         self.assertEqual(ignored, 2)                                         # la pincelada y PaintBased
+        self.assertEqual(ignored.names, ("el pincel",))                      # y cuáles, sin repetir
 
     def test_radial_antiguo_por_fuera(self):
         txt = XMP.replace(' crs:Flipped="true"', "")

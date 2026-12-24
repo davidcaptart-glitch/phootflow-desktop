@@ -890,6 +890,20 @@ def blur_stage(y: np.ndarray, s: dict, key: str = "") -> np.ndarray:
     return y
 
 
+BW_PRESET = "Del preset"  # B/N con la mezcla de grises y el virado que trae un preset, no uno de `engine.BW_STYLES`
+
+
+def mono_settings(s: dict) -> dict:
+    """Los ajustes con los que se revela un B/N «Del preset»: el color a cero, la luz de cada color según la «Mezcla
+    B/N» (las luminancias del HSL) y la gradación encima, que es el virado (sepia, platino…). Los demás, tal cual."""
+    if not s.get("bw") or s.get("bw_style") != BW_PRESET or s.get("splash"):
+        return s
+    out = dict(s, bw=False, saturation=-100, vibrance=0)
+    for b, _, _ in HSL_BANDS:
+        out.update({f"hsl_{b}_h": 0, f"hsl_{b}_s": 0})
+    return out
+
+
 def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str = "",
            show_mask: int | None = None, ai: bool = False, ppl: float | None = None, native: float | None = None,
            display: bool = False, out_space: str = CS.DEFAULT) -> np.ndarray:
@@ -902,7 +916,7 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     la vista reducida se parece a la exportación. `display`: la foto ya viene revelada (JPEG, PNG, TIFF):
     `is_display(ruta)`."""
     import masks as M
-    s = dict(DEFAULTS, **s)
+    s = mono_settings(dict(DEFAULTS, **s))
     if LN.active(s):  # corrección de lente (S4): viñeteo y aberración cromática, sobre el lineal de la foto entera
         lin = LN.lens_stage(lin, s)
     if NF.flash_active(s):  # flash simulado y recuperación de luces del sujeto (night_fx), sobre el lineal
@@ -1456,10 +1470,56 @@ def _lr_curve(text: str, name: str) -> list | None:
     return clean_points([[nums[i] / 255, nums[i + 1] / 255] for i in range(0, len(nums) - 1, 2)])
 
 
+_LR_PLAIN_LOOKS = ("Adobe Color", "Adobe Standard", "Adobe Monochrome", "Adobe Standard B&W")  # los de siempre
+_LR_META = {"ProcessVersion", "Version", "Amount", "CompatibleVersion", "HasSettings", "HasCrop", "AlreadyApplied"}
+# lo que no hace nada si el ajuste del que depende está a cero
+_LR_NEEDS = {"PostCropVignette": "PostCropVignetteAmount", "Grain": "GrainAmount",
+             "ColorNoiseReduction": "ColorNoiseReduction", "LuminanceNoiseReduction": "LuminanceSmoothing",
+             "DefringePurple": "DefringePurpleAmount", "DefringeGreen": "DefringeGreenAmount",
+             "VignetteMidpoint": "VignetteAmount"}
+_LR_USUAL = {"PostCropVignetteMidpoint": 50, "PostCropVignetteFeather": 50, "PostCropVignetteStyle": 1, "GrainSize": 25,
+             "GrainFrequency": 50, "GrainRoughness": 50, "ColorNoiseReductionDetail": 50,
+             "ColorNoiseReductionSmoothness": 50, "LuminanceNoiseReductionDetail": 50, "ParametricShadowSplit": 25,
+             "ParametricMidtoneSplit": 50, "ParametricHighlightSplit": 75}
+_LR_WORDS = (("PostCropVignette", "la forma de la viñeta"), ("Vignette", "la viñeta de la lente"),
+             ("GrainSize", "el tamaño del grano"), ("Grain", "la rugosidad del grano"),
+             ("ColorNoise", "el detalle del ruido de color"), ("LuminanceNoise", "el detalle del ruido"),
+             ("Parametric", "los cortes de la curva por zonas"), ("Defringe", "quitar los bordes de color"),
+             ("AutoLateralCA", "la aberración cromática automática"), ("LensProfile", "la corrección de lente"),
+             ("Perspective", "enderezar la perspectiva"), ("Crop", "el recorte"),
+             ("ColorGradeGlobal", "el tono de color general"), ("ColorGrade", "la luz del tono de color"))
+
+
+def _lr_float(v) -> float | None:
+    try:
+        return float(str(v).replace("+", ""))
+    except ValueError:
+        return None
+
+
+def _lr_moot(k: str, v: str, vals: dict) -> bool:
+    """¿Este ajuste sin equivalente no cambia nada? (versión del proceso, valor de fábrica o de algo que está a cero;
+    la mezcla de grises va con el B/N y en color no hace nada)."""
+    x = _lr_float(v)
+    if x is None or k in _LR_META or x == _LR_USUAL.get(k, 0) or k.startswith("GrayMixer"):
+        return True
+    for pre, need in _LR_NEEDS.items():
+        if k.startswith(pre) and k != need:
+            return not _lr_float(vals.get(need))
+    return False
+
+
+def _lr_label(k: str) -> str:
+    return next((w for pre, w in _LR_WORDS if k.startswith(pre)), f"«{k}»")
+
+
 def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
     """Lee un preset de Lightroom (.xmp o .lrtemplate). Devuelve (ajustes de Studio, nombre, ajustes que
-    no tienen equivalente y se ignoran). Solo trae lo que el preset fija, como en Lightroom."""
+    no tienen equivalente y se ignoran: un número, con cuáles en `.names`). Solo trae lo que el preset fija, como en
+    Lightroom. Un B/N con mezcla de grises o virado llega como «Del preset» (`BW_PRESET`)."""
     import lr_masks as LRM
+    local, looks = text, re.findall(r"<crs:Look>(.*?)</crs:Look>", text, re.S)
+    text = re.sub(r"<crs:Look>.*?</crs:Look>", "", text, flags=re.S)  # el perfil: su nombre y su curva no son del preset
     flat = LRM.strip(text)  # sin las correcciones locales: sus crs: no son ajustes globales
     vals: dict[str, str] = {}
     for k, v in re.findall(r'crs:(\w+)="([^"]*)"', flat):  # atributos
@@ -1476,6 +1536,12 @@ def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
         name = m.group(1).strip()
     out: dict = {}
     ignored = 0
+    lost: list[str] = []
+    for look in looks:
+        m = re.search(r'crs:Name="([^"]+)"', look) or re.search(r"<crs:Name>([^<]+)</crs:Name>", look)
+        if m and m.group(1).strip() not in _LR_PLAIN_LOOKS:
+            ignored += 1
+            lost.append(f"el perfil de color «{m.group(1).strip()}»")
     for lr, key in _LR_CURVES.items():  # curvas de puntos (0..255) -> 0..1
         pts = _lr_curve(text, lr)
         if pts and not is_identity(pts):
@@ -1495,8 +1561,9 @@ def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
                     out["wb_k"] = round(x)
                 elif k == "Tint":
                     out["wb_tint"] = round(max(-150.0, min(150.0, x)), 1)
-            elif re.fullmatch(r"-?\+?[\d.]+", v) and v not in ("0", "0.0", "+0", "+0.0"):
-                ignored += 1  # temperatura absoluta, curvas de puntos, máscaras…: sin equivalente
+            elif not _lr_moot(k, v, vals):
+                ignored += 1
+                lost.append(_lr_label(k))
             continue
         if key.startswith("grade_") and key in out and k.startswith("SplitToning"):
             continue  # manda la gradación de color nueva
@@ -1506,11 +1573,16 @@ def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
             continue
         lo, hi = _RANGES.get(key, (-100, 100))
         out[key] = round(min(max(x, lo), hi), 3)
-    lm, lign, _approx = LRM.parse(text)
+    if out.get("bw"):
+        mix = {b: _lr_float(vals.get("GrayMixer" + lr)) for lr, b in _LR_BANDS.items()}
+        if any(x is not None for x in mix.values()):  # manda la mezcla de grises; la luminancia del color no cuenta
+            out.update({f"hsl_{b}_l": min(max(x or 0.0, -100), 100) for b, x in mix.items()})
+        if any(mix.values()) or any(out.get(k) for k in ("grade_sh_sat", "grade_mid_sat", "grade_hi_sat")):
+            out["bw_style"] = BW_PRESET
+    lm, lign, _approx = LRM.parse(local)
     if lm:
         out["masks"] = lm
-    ignored += lign
-    return out, name, ignored
+    return out, name, LRM.Ignored(ignored + lign, lost + list(lign.names))
 
 
 def merge_preset(s: dict, preset: dict) -> dict:
