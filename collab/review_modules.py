@@ -109,6 +109,10 @@ def _sync_signage(cfg, link_id, state) -> str | None:
         return doc["status"]                    # otra variante, o ya aprobado allí: no se toca
     want = ("approved" if state in DONE else "design" if state in (RV.CHANGES, RV.REJECTED)
             else "client_review" if state in OPEN else "")
+    if want == "approved":
+        from signage import client as CL
+        if CL.why_not_approve(cfg, doc, SM.active_variant(doc)):
+            return doc["status"]                # sin diseño no se aprueba (D-344)
     if want and want in SM.STATUSES and SM.set_status(doc, want, "Revisión de colaboración"):
         SS.STORE.save(cfg, doc)
     return doc["status"]

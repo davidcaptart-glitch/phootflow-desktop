@@ -36,6 +36,8 @@ import workspaces.view_kit as VK
 from signage import catalog as C
 from signage import drawing as SD
 from signage import look_page as LP
+from signage import client as CL
+from signage import client_page as CP
 from signage import model as SM
 from signage import move_page as MP
 from signage import page_kit as PK
@@ -90,9 +92,10 @@ class SignageView(QWidget):
         self.frame.add_page("project", "Proyecto", "folder", self._project_page())
         self.frame.add_page("vehicle", "Vehículo", "vehicle", self._vehicle_page())
         self.frame.add_page("design", "Diseño", "pen", self._design_page())
-        self.stage = PK.Group([("look3d", "Ver"), ("move3d", "Mover")])
+        self.stage = PK.Group([("look3d", "Ver"), ("move3d", "Mover"), ("client", "Enseñar")])
         self.look3d = self.stage.add("look3d", LP.LookPage(self))
         self.move3d = self.stage.add("move3d", MP.MovePage(self))
+        self.offer = self.stage.add("client", CP.ClientPage(self))
         self.frame.add_page("look3d", "Vista 3D", "part3d", self.stage)
         self.frame.add_page("production", "Producción", "export", self._production_page())
         self.frame.add_planned()
@@ -599,6 +602,7 @@ class SignageView(QWidget):
         if self.gband.view is not None:
             self.close_face(go=False)
         self.cars.stop()
+        self.offer.release()
         self.save_now()
         self.look3d.release()
         self.move3d.release()
@@ -656,6 +660,10 @@ class SignageView(QWidget):
         if not self.doc or status == self.doc["status"]:
             return
         v = SM.active_variant(self.doc)
+        if status == "approved" and (why := CL.why_not_approve(self.cfg, self.doc, v)):
+            self._warn(why)                          # D-344
+            self._refresh_project()
+            return
         if status == "approved" and not self._confirm(
                 f"Se aprobará la variante «{v['name']}» y quedará bloqueada: nada la cambiará sin desbloquearla. "
                 "Se guarda además una versión del proyecto. ¿Seguir?"):
@@ -666,6 +674,15 @@ class SignageView(QWidget):
         if status == "approved":
             self.save_now()
             SS.STORE.snapshot(self.cfg, self.doc, f"Aprobada: {v['name']}")
+        self._refresh_all()
+
+    def client_chose(self, vid: str) -> None:
+        """El cliente ha elegido y tú lo has confirmado: esa propuesta queda aprobada y bloqueada."""
+        name = SM.variant(self.doc, vid)["name"]
+        SM.approve_variant(self.doc, vid, "Elegida por el cliente")
+        self._changed("Elegida por el cliente")
+        self.save_now()
+        SS.STORE.snapshot(self.cfg, self.doc, f"Aprobada: {name}")
         self._refresh_all()
 
     # ------------------------------------------------------------------ variantes
@@ -704,7 +721,7 @@ class SignageView(QWidget):
         self._variant_op("Nueva variante", SM.add_variant, name)
 
     def duplicate_variant(self) -> None:
-        v = self._cur_variant()
+        v = self._cur_variant() or (SM.active_variant(self.doc) if self.doc else None)
         if not v or not self.doc:
             return
         try:

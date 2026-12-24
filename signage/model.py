@@ -131,6 +131,9 @@ def normalize(doc: dict) -> dict:
                                   "overlap_mm": _num(t.get("overlap_mm"), None, 0, MAX_MM),
                                   "excess_mm": _num(t.get("excess_mm"), None, 0, MAX_MM),
                                   "direction": t.get("direction") if t.get("direction") in ("h", "v") else "h"}}
+    s = d.get("proposal") if isinstance(d.get("proposal"), dict) else {}      # lo que recibe el cliente (signage.client)
+    d["proposal"] = {**{k: bool(s.get(k, True)) for k in ("views", "flats", "notice")},
+                     "how": s.get("how") if s.get("how") in ("link", "pdf") else "link", "fid": str(s.get("fid") or "")}
     for k in ("renders", "exports"):
         d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
     d["notes"] = str(d.get("notes") or "")
@@ -152,6 +155,19 @@ def set_status(doc: dict, status: str, note: str = "") -> bool:
         v = active_variant(doc)
         v["approved"] = {"when": time.time(), "status_log": len(doc["log"]) - 1}
     return True
+
+
+def approve_variant(doc: dict, vid: str, note: str = "") -> None:
+    """Aprueba **esa** propuesta (la que ha elegido el cliente) y la deja bloqueada, aunque se estuviera trabajando en otra."""
+    v = variant(doc, vid)
+    if v is None:
+        raise KeyError(vid)
+    doc["active_variant"] = vid
+    if doc["status"] in ("draft", "design", "client_review"):
+        set_status(doc, "approved", note)
+    elif not is_locked(v):
+        doc["log"].append({"when": time.time(), "from": doc["status"], "to": doc["status"], "note": str(note)[:200], "variant": vid})
+        v["approved"] = {"when": time.time(), "status_log": len(doc["log"]) - 1}
 
 
 # ------------------------------------------------------------------ vehículo

@@ -681,6 +681,11 @@ class Vista(Tmp):
         # variantes y aprobación
         v.add_variant()
         self.assertEqual(len(doc["variants"]), 2)
+        v.set_status("approved")                                             # sin diseño no se aprueba (D-344)
+        self.assertFalse(SM.is_locked(SM.active_variant(doc)))
+        from signage import client as CL
+        real, CL.has_design = CL.has_design, lambda *_a: True                # esta ficha de prueba no tiene caras
+        self.addCleanup(setattr, CL, "has_design", real)
         v.set_status("approved")
         self.assertTrue(SM.is_locked(SM.active_variant(doc)))
         self.assertTrue(v.b_unlock.isVisibleTo(v))

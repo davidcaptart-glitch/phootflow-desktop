@@ -327,13 +327,22 @@ class ModulesTest(Base):
         doc = SM.new_project("Furgoneta")
         SS.STORE.save(self.cfg, doc)
         v = SM.active_variant(doc)
-        _w(os.path.join(SS.sheets_dir(self.cfg, doc["id"]), v["id"], "left.json"), b'{"pages": []}')
+        import graphics_engine as G
+        path = os.path.join(SS.sheets_dir(self.cfg, doc["id"]), v["id"], "left.json")
+        d = G.new_design(500, 200)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        G.save(d, os.path.dirname(path))
+        os.replace(os.path.join(os.path.dirname(path), d["id"] + ".json"), path)
         rid = RM.request_signage(self.rv, self.cfg, doc["id"], approvers=("Cliente",))
         self.assertEqual(RM.sync(self.rv, rid, self.cfg), "client_review")
         key = self.rv.items(rid)[0]["key"]
         self.rv.decide(rid, key, "Cliente", "changes", "el logo más grande")
         self.assertEqual(RM.sync(self.rv, rid, self.cfg), "design")
         self.rv.decide(rid, key, "Cliente", "approved")
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "design")          # sin ningún diseño no se aprueba (D-344)
+        from signage import client as CL
+        real, CL.has_design = CL.has_design, lambda *_a: True
+        self.addCleanup(setattr, CL, "has_design", real)
         self.assertEqual(RM.sync(self.rv, rid, self.cfg), "approved")
         self.assertTrue(SM.active_variant(SS.STORE.load(self.cfg, doc["id"]))["approved"])
 

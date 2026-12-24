@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from signage import catalog as SC  # noqa: E402
+from signage import client as CL  # noqa: E402
 from signage import model as SM  # noqa: E402
 from signage import placing as PL  # noqa: E402
 from signage import sheet as SH  # noqa: E402
@@ -230,6 +231,98 @@ class Mover(Base):
         self.drag(p.view, c.toPoint(), 50, 0)
         self.assertGreater(self.saved()[0] - a[0], 200)
         self.assertAlmostEqual(self.saved()[1], a[1], delta=60)
+
+
+class Cliente(Base):
+    """Proponer por el camino común, con un Drive simulado."""
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_proposals_ui import SimDrive
+        self.drive = SimDrive()
+        self.p = self.go("client")
+        self.p.drive_factory = lambda: self.drive
+        self.said = []
+        self.v._warn = self.said.append
+
+    def send(self):
+        self.assertTrue(self.p.prepare())
+        sh = self.p.sheet
+        sh.sync = True
+        sh._confirm = lambda title, text, ok: self.said.append(text) or True
+        sh._info = self.said.append
+        sh.people_rows = [{"name": "Ana", "email": "ana@example.com", "chooses": True}]
+        sh._fill_people()
+        sh.update_send()
+        self.assertTrue(sh.send(), self.said)
+        return sh
+
+    def test_se_envia_por_el_camino_comun_y_la_elegida_queda_bloqueada(self):
+        self.assertEqual(self.v.frame.current(), "look3d")
+        a, b = self.doc["variants"]
+        sh = self.send()
+        self.assertEqual([x["name"] for x in sh.branches()], [a["name"], b["name"]])
+        pr = sh.props().get(sh.rid)
+        self.assertEqual([it["label"] for it in pr["items"]], ["Propuesta 1", "Propuesta 2"])
+        img = QImage(pr["items"][0]["image"])
+        self.assertEqual(img.width(), CL.W)
+        self.assertNotIn(a["name"], self.said[0].replace("Propuesta 1", ""))
+        self.assertEqual(self.doc["active_variant"], a["id"])
+        self.assertFalse(SM.is_locked(b))
+        r = sh.mark_chosen(pr["items"][1]["branch"])                       # el cliente quiere la segunda, aunque se trabaje en la primera
+        self.assertTrue(r["ok"], r)
+        a, b = self.doc["variants"]
+        self.assertTrue(SM.is_locked(b))
+        self.assertFalse(SM.is_locked(a))
+        self.assertEqual((self.doc["active_variant"], self.doc["status"]), (b["id"], "approved"))
+        self.assertTrue(SM.is_locked(SM.variant(SS.STORE.load(self.cfg, self.pid), b["id"])))
+        self.p._closed()
+        self.assertEqual(self.p.live["applied"]["branch"], pr["items"][1]["branch"])
+
+    def test_si_la_lamina_cambia_despues_no_se_aprueba(self):
+        sh = self.send()
+        pr = sh.props().get(sh.rid)
+        vid = self.doc["variants"][0]["id"]
+        d = SH.load_face(self.cfg, self.pid, vid, "left")
+        PL.movable(d)[-1]["x"] += 50
+        SH.save_face(self.cfg, self.pid, vid, d)
+        r = sh.mark_chosen(pr["items"][0]["branch"])
+        self.assertFalse(r["ok"])
+        self.assertIn("ha cambiado desde que se propuso", r["why"])
+        self.assertFalse(any(SM.is_locked(v) for v in self.doc["variants"]))
+
+    def test_sin_diseno_ni_se_ensena_ni_se_aprueba(self):
+        self.p.another(False)                                              # en blanco
+        new = SM.active_variant(self.doc)
+        self.assertFalse(self.p.cards[new["id"]].show_box.isEnabled())
+        self.v.set_status("approved")
+        self.assertFalse(SM.is_locked(new))
+        self.assertIn("ningún diseño", self.said[-1])
+        self.assertNotIn(new["id"], [v["id"] for v in CL.ready(self.cfg, self.doc)])
+
+    def test_por_enlace_hacen_falta_dos(self):
+        self.p.cards[self.doc["variants"][1]["id"]].show_box.setChecked(False)
+        self.assertFalse(self.p.prepare())
+        self.assertIn("dos o más", self.said[-1])
+        self.p.set_how("pdf")
+        out = self.p.save_pdf(os.path.join(self.dir, "cliente"))
+        self.assertTrue(out.endswith(".pdf"))
+        with open(out, "rb") as f:
+            self.assertEqual(f.read(5), b"%PDF-")
+        self.assertFalse(os.path.exists(out + ".part"))
+
+    def test_siempre_recibe_algo_y_sin_medir_el_aviso_no_se_quita(self):
+        self.assertFalse(self.p.takes["notice"].isEnabled())
+        self.p.takes["views"].setChecked(False)
+        self.p.takes["flats"].setChecked(False)
+        self.assertTrue(self.doc["proposal"]["views"])
+        n = SM.normalize(self.doc)["proposal"]
+        self.assertEqual((n["views"], n["flats"], n["how"]), (True, False, "link"))
+
+    def test_las_fotos_de_la_lamina_se_comprueban(self):
+        from collab import proposal_render as PR
+        st = {"sheets": {"left": {"elements": [{"type": "image", "path": "x.jpg"}]}}}
+        self.assertEqual(PR.photos_in({"module": "signage"}, st), ["x.jpg"])
 
 
 class Plato(unittest.TestCase):

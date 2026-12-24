@@ -22,8 +22,8 @@ from render3d.viewer import SceneViewer
 from signage import sheet as SH
 
 SIDES = {"left": "Lado izquierdo", "right": "Lado derecho", "rear": "Trasera", "front": "Frontal", "top": "Techo"}
-VIEWS = (("quarter", "Tres cuartos", 42, 9, 1.0), ("left", "Lado izquierdo", 90, 3, 0.96), ("front", "Frontal", 0, 4, 0.8),
-         ("rear", "Trasera", 180, 4, 0.8), ("quarter_rear", "Tres cuartos atrás", 215, 10, 1.0))       # …, giro, altura y cuánto se acerca
+VIEWS = (("quarter", "Tres cuartos", 42, 9, 1.0), ("left", "Lado izquierdo", 90, 3, 0.96), ("front", "Frontal", 0, 4, 0.97),
+         ("rear", "Trasera", 180, 4, 0.97), ("quarter_rear", "Tres cuartos atrás", 215, 10, 1.0))       # …, giro, altura y cuánto se acerca
 MORE = (("right", "Lado derecho", 270, 3, 0.96), ("top", "Techo", 90, 72, 0.9))
 EXPOSURE = -0.45                         # con las luces de estudio, que la chapa blanca no se queme
 FOCAL = 70.0
@@ -135,21 +135,28 @@ def _over(v: dict, face: str, W: int, H: int):
     return _MASKS[key]
 
 
-def repaint(car, face: str, d: dict, color: str, cache, ppm: float = 0.3) -> None:
-    """El rótulo de una cara, rápido y en pequeño, mientras se arrastra. Al soltar, `Car.refresh` lo pone a su resolución."""
-    from PySide6.QtCore import QBuffer, QIODevice, QRectF
+def face_picture(v: dict, face: str, d: dict | None, color: str, cache, ppm: float):
+    """Una cara en plano como se ve puesta: el color, el rótulo y encima los cristales y los plásticos (QImage)."""
+    from PySide6.QtCore import QRectF
     from PySide6.QtGui import QColor, QImage, QPainter
-    v = car.vehicle
     u0, v0, u1, v1 = (float(x) for x in v["faces"][face]["rect_mm"])
     W, H = max(4, round((u1 - u0) * ppm)), max(4, round((v1 - v0) * ppm))
     img = QImage(W, H, QImage.Format_RGB888)
     img.fill(QColor(color))
     p = QPainter(img)
-    ou, ov1 = (d.get("signage") or {}).get("origin") or (u0, v1)
-    p.drawImage(QRectF((ou - u0) * ppm, (v1 - ov1) * ppm, d["w"] * ppm, d["h"] * ppm),
-                SH.render_face(dict(d, bg="#00000000"), v, face, ppm, guides=False, cache=cache))
+    if d is not None:
+        ou, ov1 = (d.get("signage") or {}).get("origin") or (u0, v1)
+        p.drawImage(QRectF((ou - u0) * ppm, (v1 - ov1) * ppm, d["w"] * ppm, d["h"] * ppm),
+                    SH.render_face(dict(d, bg="#00000000"), v, face, ppm, guides=False, cache=cache))
     p.drawImage(0, 0, _over(v, face, W, H))
     p.end()
+    return img
+
+
+def repaint(car, face: str, d: dict, color: str, cache, ppm: float = 0.3) -> None:
+    """El rótulo de una cara, rápido y en pequeño, mientras se arrastra. Al soltar, `Car.refresh` lo pone a su resolución."""
+    from PySide6.QtCore import QBuffer, QIODevice
+    img = face_picture(car.vehicle, face, d, color, cache, ppm)
     buf = QBuffer()
     buf.open(QIODevice.WriteOnly)
     img.save(buf, "PNG", 100)

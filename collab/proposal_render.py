@@ -49,6 +49,10 @@ def photos_in(frow: dict, state) -> list[str] | None:
         for pg in pages:
             walk_g(pg.get("elements"))
         return list(dict.fromkeys(out))
+    if module == "signage":                      # las láminas de una propuesta de rotulación (`signage.client.state`)
+        for d in (state.get("sheets") or {}).values():
+            out += photos_in({"module": "graphics"}, d) or []
+        return list(dict.fromkeys(out))
     if module == "vector":
         def walk_v(n):
             if not isinstance(n, dict):
