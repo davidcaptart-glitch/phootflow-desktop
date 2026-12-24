@@ -153,7 +153,21 @@ class TestPdf(Tmp):
         self.assertTrue(os.path.isfile(out))
         self.assertEqual(r["pages"], 2)
         self.assertTrue(r["ok"])
-        self.assertIsInstance(issues, list)
+        self.assertIn("bleed", {i["code"] for i in issues})             # para imprenta, sí
+        r, issues = GL.export_pdf(g, out, target="screen")
+        self.assertTrue(r["ok"])
+        self.assertFalse({"bleed", "icc", "profile"} & {i["code"] for i in issues})
+
+    def test_el_manual_no_se_avisa_de_si_mismo(self):
+        from brand_core import check as CK
+        g = GL.create_manual(self.cfg, self.b)
+        doc = GL.load_manual(g)
+        self.assertEqual([i["message"] for i in CK.check(doc, self.b)], [])
+        t = next(e for pg in doc["pages"] for e in pg["elements"] if e.get("bg_key") and e["type"] == "text")
+        t["color"] = "#00FF7F"                                          # lo que cambia el usuario, sí
+        own = CK.check(doc, self.b)
+        self.assertLessEqual({i["element"] for i in own}, {t["id"], ""})  # "" = la licencia de su fuente
+        self.assertIn("colors_only_palette", {i["code"] for i in own})
 
 
 class TestView(Tmp):

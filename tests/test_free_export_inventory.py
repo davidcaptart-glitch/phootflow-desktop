@@ -84,10 +84,12 @@ INVENTORY = {
     "collab_portal_ui.py::publish": "portal de ENTITY HUB: archivos de LIBRARY, no de un módulo; sube con su perfil "
                                     "de protección (marca y tamaño). Por confirmar con David",
     "collab_portal_ui.py::run": "como collab_portal_ui.py::publish",
+    "collab_reviews_ui.py::_paint_detail": REPORT + " (el botón que llama a export_pdf)",
     "collab_reviews_ui.py::export_pdf": REPORT,
     "dtf/cut_ui.py::export_cut": SPACE + " (DTF)",
     "dtf/export_ui.py::choose_folder": SPACE + " (DTF)",
     "dtf/preflight_ui.py::export_report": SPACE + " (DTF)",
+    "dtf/prep_ui.py::__init__": SPACE + " (DTF: el botón que llama a export_png)",
     "dtf/prep_ui.py::export_png": SPACE + " (DTF)",
     "dtf/white_ui.py::export_mask": SPACE + " (DTF)",
     "edits.py::convert_to_vector": OWN + " (una capa nueva en Edits)",

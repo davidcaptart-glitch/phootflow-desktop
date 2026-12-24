@@ -1783,7 +1783,7 @@ class BrandStudioView(QWidget):
                  self.manual_changes),
                 ("Actualizar…", "refresh", "Guarda una versión y lo pone al día con la marca", self.update_manual),
                 ("Abrir en Flow", "flow", "Editar, presentar o exportar en Flow", self.open_manual),
-                ("Exportar PDF…", "export", "Con el preflight del motor de imprenta", self.export_manual),
+                ("Exportar PDF…", "export", "Para pantalla o para imprenta", self.export_manual),
                 ("Quitar de la lista", "trash", "El documento no se borra", self.remove_manual))):
             b = _btn(t, "ghost", icon, tip, fn)
             if i:
@@ -1928,15 +1928,30 @@ class BrandStudioView(QWidget):
         if self.open_in is not None:
             self.open_in("flow", g["doc"])
 
+    def _ask_target(self) -> str:
+        """¿El manual es para leerlo o para imprimirlo? "" = cancelado."""
+        box = QMessageBox(QMessageBox.Question, "BRAND STUDIO", "¿Para qué es el PDF?", parent=self)
+        box.setInformativeText("Para pantalla: colores de pantalla y sin marcas de corte.\n"
+                               "Para imprenta: CMYK, marcas de corte y revisión de imprenta.")
+        screen = box.addButton("Para pantalla", QMessageBox.AcceptRole)
+        paper = box.addButton("Para imprenta", QMessageBox.AcceptRole)
+        box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(screen)
+        box.exec()
+        return {screen: "screen", paper: "print"}.get(box.clickedButton(), "")
+
     def export_manual(self) -> None:
         g = self._cur_manual()
         if g is None:
+            return
+        target = self._ask_target()
+        if not target:
             return
         p, _ = QFileDialog.getSaveFileName(self, "Exportar el manual", g.get("name", "Manual") + ".pdf", "PDF (*.pdf)")
         if not p:
             return
         try:
-            r, issues = GL.export_pdf(g, p)
+            r, issues = GL.export_pdf(g, p, target=target)
         except (OSError, ValueError, RuntimeError) as e:
             QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo exportar:\n{e}")
             return
@@ -1944,7 +1959,7 @@ class BrandStudioView(QWidget):
         warns = [i for i in issues if i["level"] == "warning"]
         msg = f"PDF de {r['pages']} páginas · {r['fonts_embedded']} fuentes incrustadas."
         if errs or warns:
-            msg += f"\n\nPreflight: {len(errs)} error(es), {len(warns)} aviso(s).\n" + "\n".join(
+            msg += ("\n\nAntes de mandarlo a imprenta, revisa:\n" if target == "print" else "\n\nRevisa:\n") + "\n".join(
                 "• " + i["message"] for i in (errs + warns)[:8])
         QMessageBox.information(self, "BRAND STUDIO", msg)
 

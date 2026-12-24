@@ -703,13 +703,29 @@ def update_manual(cfg: str, g: dict, b: dict, sections=None) -> dict:
     return rep
 
 
-def export_pdf(g: dict, path: str, cache=None, profile: dict | None = None) -> tuple[dict, list[dict]]:
-    """PDF del manual con el motor de imprenta de siempre. Devuelve (inspección del PDF, incidencias del preflight)."""
+PRINT_ONLY = {"bleed", "no_bleed", "safe_area", "icc", "icc_pdf", "spot", "thin_line"}
+
+
+def screen_profile() -> dict:
+    """El manual para leerlo o mandarlo: colores de pantalla, sin marcas de corte y sin lo que solo pide una imprenta."""
+    import production as PR
+    p = PR.generic_profile()
+    p.update(id="pantalla", name="Pantalla", color="rgb", bleed_mm=0.0, safe_mm=0.0, min_dpi=72, rec_dpi=96, min_line_pt=0.0)
+    p["export"] = dict(p["export"], marks=False)
+    return p
+
+
+def export_pdf(g: dict, path: str, cache=None, profile: dict | None = None, target: str = "print") -> tuple[dict, list[dict]]:
+    """PDF del manual con el motor de imprenta de siempre; `target` "screen" = para leerlo en pantalla. Devuelve
+    (inspección del PDF, incidencias del preflight)."""
     import production as PR
     doc = load_manual(g)
     if doc is None:
         raise ValueError("No se encuentra el documento del manual.")
     cache = cache or G.ImageCache()
-    profile = profile or PR.generic_profile()
+    screen = profile is None and target == "screen"
+    profile = profile or (screen_profile() if screen else PR.generic_profile())
     issues = PR.preflight(doc, profile, cache, "pdf")
+    if screen:
+        issues = [i for i in issues if i["code"] not in PRINT_ONLY]
     return PR.export_print_pdf(doc, path, cache, profile), issues

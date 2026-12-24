@@ -231,7 +231,7 @@ def _write_manual(folder: str, b: dict, notes: list[str]) -> list[str]:
         os.makedirs(folder, exist_ok=True)
         p = os.path.join(folder, _slug(g.get("name") or "Manual de marca") + ".pdf")
         try:
-            GL.export_pdf(g, p)
+            GL.export_pdf(g, p, target="screen")
         except Exception as e:  # noqa: BLE001
             notes.append(f"Manual: no se pudo hacer el PDF ({e}).")
             return []

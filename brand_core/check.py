@@ -118,6 +118,16 @@ def _pages(doc: dict):
             yield i, pg["elements"], pg.get("bg") or "#FFFFFF", doc["w"], doc["h"]
 
 
+def _generated(doc: dict) -> set:
+    """Lo que puso el manual de marca y nadie ha cambiado: PhootFlow no se avisa de sí mismo. Se mira en los elementos de
+    verdad: los de las páginas, con los campos ya escritos, no conservan la huella."""
+    if not is_flow(doc) or not doc.get("brand_manual"):
+        return set()
+    from brand_core.guidelines import edited
+    return {e.get("id") for pg in [*doc["pages"], *(doc.get("masters") or [])] for e in pg.get("elements") or []
+            if e.get("bg_key") and not edited(e)}
+
+
 def _real(doc: dict, page: int, eid: str) -> dict | None:
     """El elemento de verdad (los de las maestras y los textos con campos se ven como copias)."""
     pools = [doc["pages"][page]["elements"]]
@@ -218,6 +228,7 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
     out: list[dict] = []
     used_fonts: dict[str, int] = {}
     shown: dict[str, str] = {}
+    own = _generated(doc)
 
     r = active.get("stale_brand")
     ref = doc.get("brand") if isinstance(doc.get("brand"), dict) else None
@@ -244,7 +255,8 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
             if el.get("hidden"):
                 continue
             t = el.get("type")
-            if r and pal and t in ("text", "shape"):
+            auto = el.get("id") in own          # solo cuenta lo que el usuario le ponga encima o alrededor
+            if r and pal and not auto and t in ("text", "shape"):
                 keys = ["color"] if t == "text" else ["fill"] + (["stroke"] if float(el.get("stroke_w", 0)) > 0
                                                                  else [])
                 for key in keys:
@@ -256,7 +268,7 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
                     if h and not color_ok(h, tol, neu):
                         out.append(_issue(r, f"{h} (en parte del texto) no es de la paleta.", i, el,
                                           key=f"runs.{n}", color=h))
-            if t == "text":
+            if t == "text" and not auto:
                 f = (el.get("font") or "").strip()
                 if f:
                     used_fonts[f.lower()] = used_fonts.get(f.lower(), 0) + 1
@@ -276,14 +288,14 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
             lg = _logo_of(el, doc, b, paths) if t == "image" or el.get("asset") else None
             if lg:
                 name = (lg.get("asset") or {}).get("name") or "el logotipo"
-                rb = active.get("logo_background")
+                rb = active.get("logo_background") if not auto else None
                 under = _under(els, k, bg) if rb else None
                 if rb and under and lg["background"] in ("light", "dark"):
                     dark = C.luminance(under) < 0.35
                     if dark != (lg["background"] == "dark"):
                         out.append(_issue(rb, f"«{name}» es para fondos {BM.BACKGROUNDS[lg['background']].lower()[7:]}"
                                           f" y está sobre {under}.", i, el, background=under))
-                rm = active.get("logo_min_size")
+                rm = active.get("logo_min_size") if not auto else None
                 mn = lg.get("min") or {}
                 if rm:
                     if ppmm and mn.get("mm") and el["w"] / ppmm < mn["mm"] - 0.05:
@@ -301,7 +313,7 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
                            "x": h * 0.25 * cs["value"]}.get(cs.get("unit"), 0.0)
                     zx, zy, zw, zh = x - pad, y - pad, w + 2 * pad, h + 2 * pad
                     for e in els:
-                        if e is el or e.get("hidden") or e.get("type") not in ("text", "image", "vector") \
+                        if e is el or e.get("hidden") or auto and e.get("id") in own or e.get("type") not in ("text", "image", "vector") \
                                 and not e.get("asset"):
                             continue
                         ex, ey, ew, eh = _rect(e)
@@ -311,7 +323,7 @@ def check(doc: dict, b: dict, only: list[str] | None = None) -> list[dict]:
                             out.append(_issue(rs, f"«{e.get('name') or e.get('type')}» invade el área de "
                                               f"protección de «{name}».", i, el, other=e.get("id", "")))
             rg = active.get("margins")
-            if rg and ppmm and (t == "text" or lg):
+            if rg and ppmm and not auto and (t == "text" or lg):
                 m = rg["params"]["mm"] * ppmm
                 x, y, w, h = _rect(el)
                 if x < m or y < m or x + w > W - m or y + h > H - m:
