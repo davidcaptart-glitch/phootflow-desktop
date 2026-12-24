@@ -182,6 +182,24 @@ def file_sig(path: str) -> str:
 
 
 # ------------------------------------------------------------------ Drive
+def _take_out(drive, s: dict, it: dict, tries) -> bool:
+    """Saca un archivo del enlace: fuera de la carpeta compartida, comprobado y a la papelera (la papelera de Drive
+    sola no quita el acceso a quien tiene el enlace: `drive_people.retire_file`). False si sigue a la vista."""
+    from collab.transport import drive_people as DP
+    from collab.transport import module_share as MS
+    box = drive.ensure_folder(MS.RETIRED, "root")
+    if not tries.run(it["name"], DP.retire_file, drive, it["file_id"], box, s.get("folder_id") or "", it["name"]):
+        return False
+    s["comments"].pop(it["file_id"], None)
+    return True
+
+
+def _left_up(tries) -> RuntimeError:
+    from collab.transport import drive_people as DP
+    return DP.Blocked("No se ha podido sacar del enlace lo que ya no debe verse (sigue a la vista; se vuelve a "
+                      "intentar al publicar otra vez):\n" + "\n".join(tries.failed))
+
+
 def publish(drive, s: dict, items: list[dict], render, parent: str = "root", progress=None) -> dict:
     """Sube o actualiza la compartición. `items` = la lista deseada (de `gallery_items`/`review_items`);
     `render(item)` devuelve la ruta del JPG que se sube. Devuelve el recuento de lo hecho."""
@@ -192,10 +210,13 @@ def publish(drive, s: dict, items: list[dict], render, parent: str = "root", pro
         gone = {n for n, _w in out}
         items = [it for it in items if it["name"] not in gone]       # una ya subida se quita del enlace (abajo)
         if not items:
+            from collab.transport import drive_people as DP
+            tries = DP.Attempts()
             for it in [x for x in s.get("items", []) if x["name"] in gone and x.get("file_id")]:
-                drive.trash(it["file_id"])                           # lo ya subido no se queda en el enlace
-                s["comments"].pop(it["file_id"], None)
-                s["items"].remove(it)
+                if _take_out(drive, s, it, tries):                   # lo ya subido no se queda en el enlace
+                    s["items"].remove(it)
+            if tries.failed:
+                raise _left_up(tries)
             raise ValueError("No queda nada que compartir:\n" + blocked_text(out))
     if not s.get("folder_id"):
         s["folder_id"] = drive.ensure_folder(s["name"], parent)
@@ -223,12 +244,16 @@ def publish(drive, s: dict, items: list[dict], render, parent: str = "root", pro
             stats["uploaded"] += 1
         rec["sig"] = sig
         new_items.append(rec)
-    for gone in old.values():          # ya no están: a la papelera de Drive (recuperables), con sus comentarios
+    from collab.transport import drive_people as DP
+    tries = DP.Attempts()
+    for gone in old.values():          # ya no están: fuera del enlace y a la papelera (recuperables), con sus comentarios
         if gone.get("file_id"):
-            drive.trash(gone["file_id"])
-            s["comments"].pop(gone["file_id"], None)
-            stats["removed"] += 1
+            if _take_out(drive, s, gone, tries):
+                stats["removed"] += 1
+            else:
+                new_items.append(gone)                               # sigue arriba: apuntada, se reintenta
     s["items"] = new_items
+    stats["still_shared"] = list(tries.failed)    # no se lanza: lo subido ya está apuntado y no debe perderse
     if not s.get("shared") or not s.get("link"):
         s["link"] = drive.share_link(s["folder_id"], ROLE)
         s["shared"] = True

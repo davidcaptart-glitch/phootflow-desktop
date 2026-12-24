@@ -41,6 +41,7 @@ import production as PR
 from save_timer import SaveTimer
 import theme as T
 import ui as UI
+from textos import claro, coma
 
 MIME = "application/x-phootflow-asset"
 TREE_QSS = (f"QTreeWidget {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 6px; "
@@ -319,7 +320,7 @@ class Canvas(QWidget):
         try:
             FT.link_after(self.doc, src, el["id"])
         except ValueError as ex:
-            return QMessageBox.information(self, "Flow", str(ex))
+            return QMessageBox.information(self, "Flow", claro(ex))
         self.sel = [el["id"]]
         self.changed.emit("Enlazar marcos", "")
         self.selection_changed.emit()
@@ -1813,7 +1814,7 @@ class FlowView(QWidget):
         try:
             text, runs = FT.read_text_file(path)
         except Exception as ex:
-            return QMessageBox.warning(self, "Flow", f"No se pudo leer el texto:\n{ex}")
+            return QMessageBox.warning(self, "Flow", f"No se pudo leer el texto:\n{claro(ex)}")
         if not text.strip():
             return QMessageBox.information(self, "Flow", "El archivo no tiene texto.")
         before = len(self.doc["pages"])
@@ -1852,7 +1853,7 @@ class FlowView(QWidget):
         try:
             FT.link_frames(self.doc, ids)
         except ValueError as ex:
-            return QMessageBox.information(self, "Flow", str(ex))
+            return QMessageBox.information(self, "Flow", claro(ex))
         self.commit("Enlazar marcos")
         self.refresh_props()
         self.canvas.update()
@@ -2078,10 +2079,10 @@ class FlowView(QWidget):
         try:
             lay = PR.cover_layout(prof, *PR.trim_mm(self.doc, 0, real=False), len(self.doc["pages"]))
         except ValueError as e:
-            return QMessageBox.warning(self, "Flow", f"{e}.\nEl lomo depende del papel y la encuadernación de tu "
+            return QMessageBox.warning(self, "Flow", f"{claro(e)}.\nEl lomo depende del papel y la encuadernación de tu "
                                                      "fabricante: complétalos en Exportar › Fabricante.")
-        if QMessageBox.question(self, "Cubierta", f"Cubierta de {lay['w']:.1f}×{lay['h']:.1f} mm con lomo de "
-                                f"{lay['spine']:.2f} mm ({len(self.doc['pages'])} páginas, perfil "
+        if QMessageBox.question(self, "Cubierta", f"Cubierta de {coma(lay['w']):.1f}×{coma(lay['h']):.1f} mm con lomo de "
+                                f"{coma(lay['spine']):.2f} mm ({len(self.doc['pages'])} páginas, perfil "
                                 f"«{prof['name']}»). ¿Añadirla al principio?") != QMessageBox.Yes:
             return
         PR.add_cover(self.doc, prof)
@@ -2499,8 +2500,8 @@ class FlowView(QWidget):
         if "production" in self.doc:
             sp = PR.spec(self.doc)
             tw, th = PR.trim_mm(self.doc, self.page)
-            extra = (f"\n{sp.get('product', '')}: {tw:.1f}×{th:.1f} mm reales"
-                     + (f" (1:{float(sp['scale']):g})" if float(sp.get("scale", 1)) != 1 else "")
+            extra = (f"\n{sp.get('product', '')}: {coma(tw):.1f}×{coma(th):.1f} mm reales"
+                     + (f" (1:{coma(float(sp['scale'])):g})" if float(sp.get("scale", 1)) != 1 else "")
                      + f"\nFabricante: {self.profiles.get(sp.get('profile', PR.GENERIC_ID))['name']}")
         self.doc_info.setText(f"{st['pages']} páginas · {st['elements']} elementos · {st['assets']} recursos"
                               + extra)
@@ -2673,7 +2674,7 @@ class FlowView(QWidget):
             new = get_engine().import_as(job_id, "library", name=os.path.splitext(rec.get("name") or "")[0],
                                          library=self.lib)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Convertir en vector", str(e))
+            QMessageBox.warning(self, "Convertir en vector", claro(e))
             return
         self.refresh_library()
         self.place_asset(new)
@@ -2852,7 +2853,7 @@ class FlowView(QWidget):
                 FS.autosave(self.cfg_dir, self.doc, self.path)
                 self.state_lbl.setText("Cambios sin guardar · autoguardado " + time.strftime("%H:%M:%S"))
             except OSError as e:
-                self.state_lbl.setText(f"No se pudo autoguardar: {e}")
+                self.state_lbl.setText(f"No se pudo autoguardar: {claro(e)}")
 
     def save_now(self):
         if not self.doc:
@@ -2862,7 +2863,7 @@ class FlowView(QWidget):
             self.hist.mark_saved()
             self._update_state()
         except OSError as e:
-            QMessageBox.warning(self, "Flow", f"No se pudo guardar:\n{e}")
+            QMessageBox.warning(self, "Flow", f"No se pudo guardar:\n{claro(e)}")
 
     def versions_menu(self):
         if not self.doc:
@@ -3090,7 +3091,7 @@ class FlowView(QWidget):
                 msg = f"{len(outs)} archivo(s) exportados."
             QMessageBox.information(self, "Flow", msg)
         except Exception as e:
-            QMessageBox.warning(self, "Flow", f"No se pudo exportar:\n{e}")
+            QMessageBox.warning(self, "Flow", f"No se pudo exportar:\n{claro(e)}")
 
     # ================================================================ compartir (GALLERY / REVIEW por Drive)
     def _build_share(self) -> QWidget:
@@ -3300,7 +3301,7 @@ class FlowView(QWidget):
             try:
                 d.install_client(found)
             except Exception as e:      # noqa: BLE001
-                return QMessageBox.warning(self, "Flow", str(e))
+                return QMessageBox.warning(self, "Flow", claro(e))
         self._busy(True, "Autoriza el acceso en el navegador…")
 
         def ok(_):
@@ -3403,7 +3404,7 @@ class FlowView(QWidget):
         try:
             paths = self._render_share(s, items)
         except Exception as e:      # noqa: BLE001
-            return QMessageBox.warning(self, "Flow", f"No se pudo preparar:\n{e}")
+            return QMessageBox.warning(self, "Flow", f"No se pudo preparar:\n{claro(e)}")
         if paths is None:
             return
         work = copy.deepcopy(s)
@@ -3416,7 +3417,10 @@ class FlowView(QWidget):
             self._share_changed(work, "Publicar en Drive")
             QMessageBox.information(self, "Flow", f"«{work['name']}» en Drive: {st['uploaded']} subidos, "
                                     f"{st['updated']} actualizados, {st['unchanged']} sin cambios"
-                                    + (f", {st['removed']} a la papelera de Drive" if st["removed"] else "")
+                                    + (f", {st['removed']} sacados del enlace" if st["removed"] else "")
+                                    + (".\n\nSigue a la vista (no se ha podido sacar del enlace; se vuelve a intentar "
+                                       "al publicar otra vez):\n" + "\n".join(st["still_shared"])
+                                       if st.get("still_shared") else "")
                                     + (".\n\n" + SH.blocked_text(st["blocked"]) if st.get("blocked") else "")
                                     + ".\n\nEl enlace está copiado: envíaselo al cliente. Puede ver sin cuenta; "
                                       "para comentar necesita iniciar sesión con Google.")
@@ -3694,7 +3698,7 @@ class FlowView(QWidget):
         except InterruptedError:
             return
         except Exception as e:      # noqa: BLE001
-            return QMessageBox.warning(self, "Flow", f"No se pudo preparar la entrega:\n{e}")
+            return QMessageBox.warning(self, "Flow", f"No se pudo preparar la entrega:\n{claro(e)}")
         prog.setValue(prog.maximum())
         FX.note_exports(self, [r.get("path") for r in out])
         over = [r for r in out if r["over"]]
@@ -4036,7 +4040,7 @@ class ProfilesDialog(QDialog):
         self.notes.setPlainText(p.get("notes", ""))
         self.refs.clear()
         for r in p.get("references", []):
-            it = QListWidgetItem(r["name"] + (f"  ({', '.join(f'{a:g}×{b:g}' for a, b in r.get('pages_mm', []))} mm)"
+            it = QListWidgetItem(r["name"] + (f"  ({', '.join(f'{coma(a):g}×{coma(b):g}' for a, b in r.get('pages_mm', []))} mm)"
                                               if r.get("pages_mm") else ""))
             it.setData(Qt.UserRole, r["path"])
             self.refs.addItem(it)
@@ -4308,7 +4312,7 @@ class TextStylesDialog(QDialog):
             self.p_based.setCurrentIndex(max(0, self.p_based.findData(st.get("based_on", ""))))
             self.p_font.setCurrentFont(QFont(r.get("font", "Segoe UI")))
             self.p_size.setValue(float(r.get("size", 24)))
-            self.p_pt.setText(f"{float(r.get('size', 24)) * 72 / self.doc.get('dpi', 96):.1f} pt")
+            self.p_pt.setText(f"{coma(float(r.get('size', 24)) * 72 / self.doc.get('dpi', 96)):.1f} pt")
             self.p_bold.setChecked(bool(r.get("bold")))
             self.p_italic.setChecked(bool(r.get("italic")))
             self.p_upper.setChecked(bool(r.get("upper")))
@@ -4572,7 +4576,7 @@ class StoryEditor(QDialog):
             try:
                 text, runs = FT.read_text_file(path)
             except Exception as ex:
-                return QMessageBox.warning(self, "Flow", f"No se pudo leer:\n{ex}")
+                return QMessageBox.warning(self, "Flow", f"No se pudo leer:\n{claro(ex)}")
             self._load(text, runs)
 
     def _count(self):
@@ -4649,7 +4653,7 @@ class MergeDialog(QDialog):
         try:
             self.columns, self.rows = MG.read_table(path)
         except Exception as ex:
-            return QMessageBox.warning(self, "Combinar datos", f"No se pudo leer la hoja:\n{ex}")
+            return QMessageBox.warning(self, "Combinar datos", f"No se pudo leer la hoja:\n{claro(ex)}")
         self.path = path
         self.file_lbl.setText(f"{os.path.basename(path)} · {len(self.rows)} registros · {len(self.columns)} columnas")
         self.table.clear()
@@ -4689,5 +4693,5 @@ class MergeDialog(QDialog):
             self.result_doc, self.warnings = MG.merge(self.doc, self.rows, os.path.dirname(self.path), self.pages(),
                                                       self.cols.value(), self.grows.value())
         except ValueError as ex:
-            return QMessageBox.information(self, "Combinar datos", str(ex))
+            return QMessageBox.information(self, "Combinar datos", claro(ex))
         self.accept()

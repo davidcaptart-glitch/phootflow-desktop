@@ -46,6 +46,26 @@ class FakeDrive:
     def trash(self, file_id):
         self.trashed.add(file_id)
 
+    offline = False
+
+    def move(self, file_id, new_parent=None, old_parent=None, new_name=None):
+        if self.offline:
+            raise OSError("Sin conexión")
+        self.files[file_id]["parent"] = new_parent
+        return {}
+
+    def permissions(self, file_id):
+        out, k = [], file_id
+        while k:                                     # el enlace de la carpeta lo heredan los de dentro
+            out += [{"id": "anyone", "type": "anyone", "role": r} for r in self.perms.get(k, [])]
+            k = self.files.get(k, {}).get("parent")
+        return out
+
+    def visible(self, folder):
+        """Lo que ve quien tiene el enlace de `folder`."""
+        return sorted(f["name"] for k, f in self.files.items()
+                      if not f.get("folder") and f.get("parent") == folder and k not in self.trashed)
+
     def share_link(self, file_id, role="reader"):
         self.perms.setdefault(file_id, []).append(role)
         return f"https://drive.google.com/drive/folders/{file_id}"

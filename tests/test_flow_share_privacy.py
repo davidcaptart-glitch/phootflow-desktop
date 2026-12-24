@@ -67,6 +67,23 @@ class GalleryPrivacy(unittest.TestCase):
             SH.publish(drive, s, items, lambda it: it["src"])
         self.assertIn(fid, drive.trashed)                               # la que ya estaba se retira del enlace
         self.assertEqual(s["items"], [])
+        self.assertEqual(drive.visible(s["folder_id"]), [])             # y quien tiene el enlace ya no la ve
+
+    def test_lo_que_no_se_puede_sacar_se_dice_y_queda_apuntado(self):
+        drive = FakeDrive()
+        s = {"id": "s2", "kind": "gallery", "name": "G", "items": [], "comments": {}}
+        c = self.paths[2]
+        items = [{"key": "c", "name": "c.jpg", "src": c}, {"key": "d", "name": "d.jpg", "src": c}]
+        SH.publish(drive, s, items, lambda it: it["src"])
+        drive.offline = True                                            # sin red al sacar «d»
+        st = SH.publish(drive, s, items[:1], lambda it: it["src"])
+        self.assertEqual(st["removed"], 0)
+        self.assertTrue(st["still_shared"])
+        self.assertEqual(sorted(it["name"] for it in s["items"]), ["c.jpg", "d.jpg"])   # sigue apuntada
+        drive.offline = False
+        st = SH.publish(drive, s, items[:1], lambda it: it["src"])
+        self.assertEqual((st["removed"], st["still_shared"]), (1, []))
+        self.assertEqual(drive.visible(s["folder_id"]), ["c.jpg"])
 
 
 if __name__ == "__main__":
