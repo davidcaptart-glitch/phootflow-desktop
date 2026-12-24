@@ -1,7 +1,8 @@
 """Las fichas del usuario: su impresora y sus materiales (sin Qt). **Aquí no se conecta con nada.**
 
 impresora = {"id", "name", "kind": "resin" | "filament", "x_mm", "y_mm", "z_mm", "margin_mm", "layer_mm", "min_wall_mm",
-             "overhang_deg" (desde la vertical, filamento), "nozzle_mm", "lift_s" (por capa, sin contar la luz, resina), "watts", "hour_price"}
+             "overhang_deg" (desde la vertical, filamento), "nozzle_mm", "lift_s" (por capa, sin contar la luz, resina), "px_x", "px_y" (puntos de la pantalla, resina),
+             "mirror" (si pide las imágenes en espejo: True | False | None = no se sabe), "watts", "hour_price"}
 material  = {"id", "name", "kind", "density" (g/cm³), "price", "per": "kg" | "l", "min_wall_mm", "exposure_s", "bottom_exposure_s",
              "bottom_layers", "shrink_pct", "source": de dónde salen los datos}
 
@@ -19,11 +20,11 @@ import uuid
 FORMAT, VERSION = "phootflow-print3d-card", 1
 KINDS = ("resin", "filament")
 PRINTER = {"x_mm": (10, 3000), "y_mm": (10, 3000), "z_mm": (10, 3000), "margin_mm": (0, 100), "layer_mm": (0.005, 5), "min_wall_mm": (0.01, 50),
-           "overhang_deg": (0, 89), "nozzle_mm": (0.05, 5), "lift_s": (0, 600), "watts": (0, 20000), "hour_price": (0, 10000)}
+           "overhang_deg": (0, 89), "nozzle_mm": (0.05, 5), "lift_s": (0, 600), "px_x": (100, 40000), "px_y": (100, 40000), "watts": (0, 20000), "hour_price": (0, 10000)}
 MATERIAL = {"density": (0.05, 25), "price": (0, 100000), "min_wall_mm": (0.01, 50), "exposure_s": (0.05, 600), "bottom_exposure_s": (0.05, 600),
             "bottom_layers": (0, 200), "shrink_pct": (0, 20)}
 NAMES = {"x_mm": "el ancho de la zona de impresión", "y_mm": "su fondo", "z_mm": "su altura", "layer_mm": "la altura de capa",
-         "overhang_deg": "el ángulo que aguanta sin soportes", "lift_s": "los segundos entre capa y capa", "min_wall_mm": "la pared mínima",
+         "overhang_deg": "el ángulo que aguanta sin soportes", "px_x": "los puntos a lo ancho de la pantalla", "px_y": "los puntos a lo largo de la pantalla", "lift_s": "los segundos entre capa y capa", "min_wall_mm": "la pared mínima",
          "density": "la densidad", "price": "el precio", "exposure_s": "los segundos de luz por capa",
          "bottom_exposure_s": "los segundos de luz de las primeras capas", "bottom_layers": "cuántas primeras capas"}
 NEED = {("printer", "resin"): ("x_mm", "y_mm", "z_mm", "layer_mm", "lift_s"), ("printer", "filament"): ("x_mm", "y_mm", "z_mm", "layer_mm", "overhang_deg"),
@@ -54,7 +55,9 @@ def _clean(m, what: str, ranges: dict, name: str) -> dict:
 
 def printer(m: dict | None) -> dict:
     """Saneada: lo que falta o no tiene sentido queda en None, nunca en un valor inventado."""
-    return _clean(m, "printer", PRINTER, "Mi impresora")
+    out = _clean(m, "printer", PRINTER, "Mi impresora")
+    out["mirror"] = out.get("mirror") if isinstance(out.get("mirror"), bool) else None
+    return out
 
 
 def material(m: dict | None) -> dict:

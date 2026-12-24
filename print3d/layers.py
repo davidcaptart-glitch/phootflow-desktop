@@ -1,6 +1,6 @@
 """La pieza mirada capa a capa, en una rejilla (numpy + OpenCV, sin Qt).
 
-    g = grid(pos, tri, 0.4)          # {"in": dentro o fuera (x, y, z), "org", "v"}
+    g = grid(pos, tri, 0.4)          # {"in": dentro o fuera (x, y, z), "org", "v"[, "vz": alto de capa, si es otro]}
     look(g) → {"islands", "cups", "trapped", "layers"}
 
 - **Isla**: un trozo de capa que empieza sin nada debajo. En resina se queda pegado al fondo; en filamento cae.
@@ -49,7 +49,7 @@ def grid(p: np.ndarray, t: np.ndarray, v: float, aside=(0.0, 0.0, 0.0)) -> dict:
 
 
 def spot(g: dict, x, y, z) -> list[float]:
-    return (g["org"] + g["v"] * np.array([x, y, z], float)).tolist()
+    return (g["org"] + np.array([g["v"], g["v"], g.get("vz", g["v"])]) * np.array([x, y, z], float)).tolist()
 
 
 class Union:
@@ -105,7 +105,7 @@ def regions(mask: np.ndarray) -> tuple[np.ndarray, int]:
 
 def look(g: dict, least_mm2: float = 1.0) -> dict:
     """`least_mm2`: ventosas más pequeñas que esto no se cuentan. Cada aviso lleva `at`, un punto en mm, y su superficie."""
-    ins, v = g["in"], g["v"]
+    ins, v, vz = g["in"], g["v"], g.get("vz", g["v"])
     u, islands, cups = Union(), [], {}
     used = np.nonzero(ins.any(axis=(0, 1)))[0]
     area, where, solid, last, floor = {}, {}, None, None, ()
@@ -156,5 +156,5 @@ def look(g: dict, least_mm2: float = 1.0) -> dict:
     # lo que acabó saliendo fue mientras tanto una ventosa; lo que no sale nunca ya va en `trapped`
     big = [{"at": spot(g, *at), "mm2": float(a * v * v)} for r, (a, at) in cups.items() if u.root(r) == 0]
     return {"islands": islands, "cups": sorted(big, key=lambda c: -c["mm2"]), "layers": len(used), "v": v,
-            "trapped": [{"at": spot(g, *where[r]), "mm3": float(a * v ** 3)} for r, a in sorted(trapped.items(), key=lambda x: -x[1])
-                                                                                if a * v ** 3 >= BUBBLE_MM3]}
+            "trapped": [{"at": spot(g, *where[r]), "mm3": float(a * v * v * vz)} for r, a in sorted(trapped.items(), key=lambda x: -x[1])
+                                                                                if a * v * v * vz >= BUBBLE_MM3]}
