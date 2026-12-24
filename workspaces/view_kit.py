@@ -19,6 +19,17 @@ vista prestada ni en theme.QSS; el degradado queda solo en la acción principal.
     frame.add_planned()                            # las secciones `planned` del catálogo, bloqueadas
     frame.add_hidden("designer", banda_y_vista)    # fuera de la navegación
     frame.go("designs")
+
+Distribución aprobada de cada espacio (docs/estilo_comun.md §6), opcional; piezas en `workspaces.view_layout`:
+
+    frame = VK.WorkspaceFrame("dtf", layout="route")          # C: recorrido numerado arriba; sin nada, barra izquierda (A)
+    tira = frame.strip("Diseños", add=self.add_files)          # elementos a la izquierda; tira.set_items([...])
+    tira.picked.connect(self.elegir)
+    props = frame.props()                                      # a la derecha
+    props.fact("size", "Tamaño de impresión"); props.table("Proyecto", [("film", "Film")])
+    props.set_next("Preparar los diseños", lambda: frame.go("prep"))
+    frame.sides_for("job", strip=False)                        # qué lados se ven en una página
+    frame.set_done("job", True)                                # ✓ en el recorrido
 """
 from __future__ import annotations
 
@@ -310,8 +321,11 @@ class WorkspaceFrame(QWidget):
 
     pageChanged = Signal(str)
 
-    def __init__(self, ws, parent=None):
+    def __init__(self, ws, parent=None, layout: str = "nav"):
+        """`layout`: «nav» = secciones a la izquierda (la de siempre, propuesta A); «route» = recorrido arriba (C)."""
         super().__init__(parent)
+        if layout not in ("nav", "route"):
+            raise ValueError(f"distribución desconocida: {layout!r}")
         self.ws = _ws(ws)
         # «root» = el fondo de la aplicación (theme.QSS): así el espacio no depende de la ventana que lo aloje
         self.setObjectName("root")
@@ -345,7 +359,8 @@ class WorkspaceFrame(QWidget):
         self._right.setSpacing(4)
         h.addLayout(self._right)
         v.addWidget(self.header)
-        body = QHBoxLayout()
+        self.body = body = QHBoxLayout()
+        self.route = self._sides = None
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         self.nav = QListWidget()
@@ -363,6 +378,44 @@ class WorkspaceFrame(QWidget):
         self.qss = space_qss(self.ws)
         for w in (self.nav, self.header):
             w.setStyleSheet(self.qss)
+        if layout == "route":
+            from workspaces import view_layout as VL
+            self.route = VL.RouteBar(self, space_color(self.ws), self.badge.pixmap())
+            v.insertWidget(1, self.route)
+            self.nav.hide()                 # sigue siendo la navegación; el recorrido la pinta
+
+    # ---------------------------------------------------------------- distribución (opcional)
+    def _side(self):
+        if self._sides is None:
+            from workspaces import view_layout as VL
+            self._sides = VL.Sides(self)
+        return self._sides
+
+    def strip(self, title: str, add=None, add_tip: str = "Añadir", empty: str = ""):
+        """La tira de elementos a la izquierda de las páginas (`view_layout.ItemStrip`)."""
+        from workspaces import view_layout as VL
+        w = VL.ItemStrip(title, space_color(self.ws), add, add_tip, empty)
+        self._side().add(w, title, True)
+        return w
+
+    def props(self, title: str = "Propiedades"):
+        """Las propiedades a la derecha, con el siguiente paso (`view_layout.PropsPanel`)."""
+        from workspaces import view_layout as VL
+        w = VL.PropsPanel(title)
+        self._side().add(w, title, False)
+        return w
+
+    def sides_for(self, key: str, strip: bool = True, props: bool = True) -> None:
+        """Qué lados se ven en esa página. Sin decir nada: los dos, menos en el Panel y en una vista prestada."""
+        s = self._side()
+        s.rules[key] = (strip, props)
+        if self.current() == key:
+            s.show_for(key)
+
+    def set_done(self, key: str, on: bool = True) -> None:
+        """Paso terminado (✓) en el recorrido; con la barra izquierda no cambia nada."""
+        if self.route is not None:
+            self.route.set_done(key, on)
 
     # ---------------------------------------------------------------- cabecera
     def header_left(self, w: QWidget) -> QWidget:
@@ -387,7 +440,12 @@ class WorkspaceFrame(QWidget):
         self.nav.addItem(it)
         self._keys.append(key)
         self._index[key] = self.pages.addWidget(self._tint(widget))
+        self._synced()
         return widget
+
+    def _synced(self) -> None:
+        if self.route is not None:
+            self.route.sync()
 
     def add_locked(self, key: str, title: str, icon: str = "lock") -> None:
         """Sección que todavía no existe: se ve con el candado y «Próximamente» (en FAINT), no se pulsa."""
@@ -402,6 +460,7 @@ class WorkspaceFrame(QWidget):
         self.nav.addItem(it)
         self._keys.append(key)
         self._locked.add(key)
+        self._synced()
 
     def add_planned(self, icon: str = "lock") -> list[str]:
         """Las secciones `planned` del catálogo del workspace (sus `workflows`), bloqueadas. Así la lista vive en un
@@ -426,6 +485,7 @@ class WorkspaceFrame(QWidget):
         it.setToolTip("")
         self._locked.discard(key)
         self._index[key] = self.pages.addWidget(widget)
+        self._synced()
         return widget
 
     def add_hidden(self, key: str, widget: QWidget) -> QWidget:
@@ -500,6 +560,8 @@ class WorkspaceFrame(QWidget):
 
     def _show(self, key: str) -> None:
         self.pages.setCurrentIndex(self._index[key])
+        if self._sides is not None:
+            self._sides.show_for(key)
         self.pageChanged.emit(key)
 
 

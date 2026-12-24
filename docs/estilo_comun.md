@@ -150,7 +150,8 @@ una página por espacio con sus ventanas de hoy y las propuestas A, B y C. David
 | Engraving | barra izquierda de A + entorno de C | secciones a la izquierda; capas en la tira, trabajo y propiedades de C |
 | Sports | barra izquierda de A + entorno de B | secciones a la izquierda; lienzo de Events y panel del espacio a la derecha |
 
-Mientras se terminan los 7 módulos, la coordinadora mantiene en pausa llevar esto al código.
+La pieza común está en `workspaces/view_layout.py` y se pide desde `view_kit.WorkspaceFrame` (`layout="route"`,
+`strip`, `props`, `set_done`); un espacio que no la pide queda como estaba.
 
 Pendiente de implantar (fases siguientes, de la sesión del estilo):
 - vistas Una/Dividida/Cuatro;

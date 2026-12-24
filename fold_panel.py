@@ -140,7 +140,7 @@ class Fold(QObject):
             self.strip = Strip(title, side)
             self.strip.clicked.connect(lambda: self.set_open(True))
             lay.insertWidget(idx + (1 if side in ("right",) else 0), self.strip)
-        self.pin_btn = QPushButton(tr("Fijar"))
+        self.pin_btn = QPushButton(tr("Fijar"), panel)     # con padre: suelto se vería como ventana
         self.pin_btn.setObjectName("foldPin")
         self.pin_btn.setCheckable(True)
         self.pin_btn.setChecked(self._pin)
@@ -148,7 +148,7 @@ class Fold(QObject):
         self.pin_btn.setToolTip(tr("Fijado, el panel no se pliega al tocar el lienzo"))
         self.pin_btn.setStyleSheet(QSS)
         self.pin_btn.toggled.connect(self.set_pinned)
-        self.fold_btn = QPushButton({"right": "›", "bottom": "﹀"}.get(side, "‹"))
+        self.fold_btn = QPushButton({"right": "›", "bottom": "﹀"}.get(side, "‹"), panel)
         self.fold_btn.setObjectName("foldBtn")
         self.fold_btn.setCursor(Qt.PointingHandCursor)
         self.fold_btn.setToolTip(tr("Plegar el panel (Tab)"))
