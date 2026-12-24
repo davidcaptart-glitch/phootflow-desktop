@@ -296,7 +296,9 @@ class Network(Base):
 
     def test_qr_reads_back(self):
         import cv2
-        self.assertEqual(cv2.QRCodeDetector().detectAndDecode(self.r.qr())[0], self.r.url)
+        # el detector clásico de OpenCV no encuentra ~4 % de QR válidos a este tamaño de módulo (con 4 o 12 px sí lo
+        # lee); el de ArUco lee 1000 de 1000: así se comprueba el QR y no el lector
+        self.assertEqual(cv2.QRCodeDetectorAruco().detectAndDecode(self.r.qr())[0], self.r.url)
 
 
 if __name__ == "__main__":

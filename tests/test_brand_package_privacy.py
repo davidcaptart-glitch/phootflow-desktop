@@ -23,9 +23,9 @@ class PackagePrivacy(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         b = BS.create(self.dir, "Café Sol", colors=[BM.new_color("#C0392B", "Rojo")])
         self.paths = []
-        for n in ("equipo.jpg", "local.jpg"):
-            p = os.path.join(self.dir, n)
-            Image.new("RGB", (40, 30), (120, 80, 40)).save(p)
+        for n, rgb in (("equipo.jpg", (120, 80, 40)), ("local.jpg", (40, 90, 160))):   # dos fotos distintas: una
+            p = os.path.join(self.dir, n)                                              # copia idéntica de «equipo»
+            Image.new("RGB", (40, 30), rgb).save(p)                                    # tampoco saldría
             self.paths.append(p)
             r = BM.new_resource(FA.asset_record(p, "brand"), "photo")
             r["status"] = "approved"
@@ -54,6 +54,13 @@ class PackagePrivacy(unittest.TestCase):
         self.assertNotIn("equipo", blob)
         self.assertEqual([w["name"] for w in pkg["withheld"]], ["equipo.jpg"])
         self.assertIn("Luis Pérez", pkg["withheld"][0]["why"])           # el detalle, en PhootFlow
+
+    def test_una_copia_identica_tampoco_entra(self):
+        shutil.copyfile(self.paths[0], self.paths[1])                    # «local» = la misma foto que «equipo»
+        pkg = PK.build(self.dir, self.b, contents=("assets",))
+        with zipfile.ZipFile(pkg["zip"]) as z:
+            self.assertFalse(any(n.endswith(".jpg") for n in z.namelist()))
+        self.assertEqual(sorted(w["name"] for w in pkg["withheld"]), ["equipo.jpg", "local.jpg"])
 
     def test_se_ve_en_el_portal(self):
         from PySide6.QtCore import QSettings

@@ -675,8 +675,8 @@ class Vista3D(Base):
         self.assertFalse(p.shots["left"].pix.isNull())
         # cambiar la lámina se ve aquí al volver
         d = SH.load_face(self.cfg, self.pid, self.doc["active_variant"], "rear")
-        d["bg"] = "#C02020"
-        d["elements"] = [e for e in d["elements"] if e.get("name") != "Logotipo"]
+        d["bg"] = "#C02020"                                       # sin el diseño encima, para que el rojo se vea:
+        d["elements"] = [e for e in d["elements"] if e.get("guide")]   # quitar solo el logotipo cambia muy poco
         SH.save_face(self.cfg, self.pid, self.doc["active_variant"], d)
         was = p.view.grab_image(1)
         self.go("design")
