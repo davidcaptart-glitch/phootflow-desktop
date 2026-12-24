@@ -622,6 +622,36 @@ class Vista(Tmp):
         self.qs = QSettings(os.path.join(self.dir, "signage.ini"), QSettings.IniFormat)
         self.v = SignageView(self.cfg, ask=False, settings=self.qs)
 
+    def test_as_a_new_user(self):
+        """Botones que daban error (clicked manda un False), exportar sin nada y exportar donde no se puede."""
+        from unittest import mock
+
+        from PySide6.QtWidgets import QPushButton
+        v = self.v
+
+        def btn(text, page="panel"):
+            return next(b for b in v.frame.page(page).findChildren(QPushButton) if b.text().strip() == text)
+        v.export()
+        self.assertIn("proyecto", v.saved_lbl.text())
+        with mock.patch("signage.view.QInputDialog.getText", return_value=("Furgo", True)):
+            btn("Nuevo proyecto").click()
+            self.assertEqual(v.doc["name"], "Furgo")
+            btn("Renombrar").click()
+        self.assertEqual(v.doc["variants"][0]["name"], "Furgo")
+        btn("Nueva").click()
+        self.assertEqual(len(v.doc["variants"]), 2)
+        self.assertFalse(btn("Quitar").isEnabled())
+        v.export()
+        self.assertIn("nada que exportar", v.saved_lbl.text())
+        top = v.cat_tree.topLevelItem(0)
+        v.cat_tree.setCurrentItem(top.child(0))
+        had = v._selected_vehicle()["id"]
+        v.reload_catalog()
+        self.assertEqual(v._selected_vehicle()["id"], had)          # releer no pierde el elegido
+        if v.v_face.count():
+            self.assertIsNone(v.export_template(os.path.join(self.dir, "no", "existe.svg")))
+            self.assertIn("No se pudo", v.saved_lbl.text())
+
     def select(self, view, vid):
         for i in range(view.cat_tree.topLevelItemCount()):
             top = view.cat_tree.topLevelItem(i)

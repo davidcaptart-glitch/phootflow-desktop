@@ -110,11 +110,11 @@ class SignageView(QWidget):
         b = UI.icon_button("folder", "Proyectos: nuevo, abrir, duplicar, eliminar, versiones")
         b.setPopupMode(QToolButton.InstantPopup)
         m = QMenu(b)
-        m.addAction(I.icon("plus", 16), "Nuevo proyecto", self.new_project)
+        m.addAction(I.icon("plus", 16), "Nuevo proyecto", lambda: self.new_project())
         m.addAction(I.icon("open", 16), "Abrir un archivo de proyecto…", self.open_file)
         m.addAction("Duplicar este proyecto", self.duplicate_project)
         m.addSeparator()
-        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", lambda: self.save_version())
         m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
         m.addSeparator()
         m.addAction(I.icon("trash", 16), "Eliminar este proyecto (a la papelera)", self.delete_project)
@@ -144,7 +144,7 @@ class SignageView(QWidget):
         self.p_page = page
         self.p_title = page.h1
         b_new = page.primary("  Nuevo proyecto", "plus")
-        b_new.clicked.connect(self.new_project)
+        b_new.clicked.connect(lambda: self.new_project())
         main, side = page.row("Estado", "Proyectos", stretches=(3, 2))
         self.steps_row = QHBoxLayout()
         self.steps_row.setSpacing(6)
@@ -189,9 +189,9 @@ class SignageView(QWidget):
         self.variants.itemDoubleClicked.connect(lambda _: self.rename_variant())
         vrow.addWidget(self.variants, 1)
         vb = QVBoxLayout()
-        for text, icon, fn, tip in (("Nueva", "plus", self.add_variant, "Otra propuesta para el mismo vehículo"),
+        for text, icon, fn, tip in (("Nueva", "plus", lambda: self.add_variant(), "Otra propuesta para el mismo vehículo"),
                                     ("Duplicar", None, self.duplicate_variant, "Copia editable (también de la aprobada)"),
-                                    ("Renombrar", None, self.rename_variant, ""),
+                                    ("Renombrar", None, lambda: self.rename_variant(), ""),
                                     ("Eliminar", "trash", self.remove_variant, "")):
             b = VK.button(text, "ghost", icon, tip)
             b.clicked.connect(fn)
@@ -214,10 +214,11 @@ class SignageView(QWidget):
         rrow.addWidget(self.refs, 1)
         rb = QVBoxLayout()
         b = VK.button("Añadir…", "ghost", "image", "Fotos del vehículo real. Son para presentar y simular, no para medir")
-        b.clicked.connect(self.add_references)
+        b.clicked.connect(lambda: self.add_references())
         rb.addWidget(b)
         b = VK.button("Quitar", "ghost", "minus", "Quita la foto del proyecto (el archivo no se toca)")
         b.clicked.connect(self.remove_reference)
+        VK.needs(self.refs, b, tip="Elige antes una foto de la lista")
         rb.addWidget(b)
         rb.addStretch(1)
         rrow.addLayout(rb)
@@ -238,13 +239,14 @@ class SignageView(QWidget):
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
                                self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
         b_new2 = VK.button("Nuevo", "ghost", "plus")
-        b_new2.clicked.connect(self.new_project)
+        b_new2.clicked.connect(lambda: self.new_project())
+        VK.needs(self.proj_list, b_open, tip="Elige antes un proyecto de la lista")
         row.addWidget(b_open)
         row.addWidget(b_new2)
         row.addStretch(1)
         side.add(row)
-        page.add(VK.note("Diseño (láminas por cara con Graphics, logotipos en Vector y vista 3D) todavía no está en "
-                         "esta versión: llega en las próximas fases, sin un editor nuevo.", "faint"))
+        page.add(VK.note("Empieza por el vehículo, crea la lámina en Diseño y edita cada cara en Graphics. Los archivos "
+                         "de imprenta y corte todavía no están en esta versión.", "faint"))
         return page
 
     def _vehicle_page(self) -> QWidget:
@@ -344,16 +346,16 @@ class SignageView(QWidget):
         row.addStretch(1)
         face.add(row)
         page.add(VK.note("Lo que se cambia en Graphics se guarda en la lámina; su deshacer vale mientras editas la "
-                         "cara. Los archivos de impresión y corte salen del panelado (fase 7), nunca de la prueba.",
-                         "faint"))
+                         "cara. La prueba es para enseñar el diseño: los archivos de impresión y corte todavía no están en "
+                         "esta versión.", "faint"))
         return page
 
     def _production_page(self) -> QWidget:
         page = VK.Page("Producción", "Los archivos se preparan desde las láminas a 1:1, nunca desde la vista 3D. Un "
                                      "vehículo con precisión «Orientativo» solo exporta pruebas.")
         card = page.card("Taller y panelado")
-        card.add(VK.note("El panelado y el preflight de rotulación llegan en la fase 7; estos datos ya se guardan con "
-                         "el proyecto.", "muted"))
+        card.add(VK.note("Repartir el diseño en tiras y revisarlo para imprenta todavía no está en esta versión; estos "
+                         "datos ya se guardan con el proyecto.", "muted"))
         self.prod_form = QWidget()
         f = QFormLayout(self.prod_form)
         self.profile = QComboBox()
@@ -724,12 +726,22 @@ class SignageView(QWidget):
         rec = self.doc["assets"].get(it.data(Qt.UserRole)) if self.doc else None
         if rec and os.path.exists(rec["path"]):
             QDesktopServices.openUrl(QUrl.fromLocalFile(rec["path"]))
+        elif rec:
+            self._warn(f"No se encuentra «{os.path.basename(rec['path'])}» en su sitio.")
 
     # ------------------------------------------------------------------ vehículo
     def reload_catalog(self) -> None:
+        had = self._selected_vehicle()
         self.catalog.reload()
         self._fill_catalog()
+        if had is not None:                                       # releer no pierde el que se estaba mirando
+            for i in range(self.cat_tree.topLevelItemCount()):
+                top = self.cat_tree.topLevelItem(i)
+                for j in range(top.childCount()):
+                    if top.child(j).data(0, Qt.UserRole) == had["id"]:
+                        self.cat_tree.setCurrentItem(top.child(j))
         self._refresh_vehicle()
+        self.saved_lbl.setText(f"Catálogo leído: {len(self.catalog.vehicles)} vehículos")
 
     def _fill_catalog(self) -> None:
         self.cat_tree.clear()
@@ -785,7 +797,7 @@ class SignageView(QWidget):
                 dims + (f"<br><i>Fuente de las medidas: {v['dims_source']}</i>" if v["dims_source"] else ""),
                 f"Versión del modelo: {v['model_version']}"]
         lic = v["license"]
-        if any(lic.values()):
+        if any(lic.values()) and v["origin"] != "parametric":       # los nuestros no tienen licencia que mirar
             rows.append("Licencia: " + " · ".join(x for x in (lic["name"], lic["author"], lic["source"]) if x))
         self.v_info.setText("<br><br>".join(rows))
         warn = C.problems(v)
@@ -848,8 +860,13 @@ class SignageView(QWidget):
             path, _ = QFileDialog.getSaveFileName(self, "Exportar plantilla", f"{v['id']}_{face}.svg", "SVG (*.svg)")
             if not path:
                 return None
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(SD.face_svg(v, face))
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(SD.face_svg(v, face))
+        except OSError as e:
+            self._warn(f"No se pudo guardar la plantilla: {e.strerror or e}")
+            return None
+        self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}")
         if self.ask and not C.production_ready(C.face_precision(v, face)):
             QMessageBox.information(self, TITLE, "Plantilla orientativa guardada. Sirve para diseñar y presentar; "
                                                  "para imprimir o cortar hay que medir el vehículo real.")
@@ -946,7 +963,9 @@ class SignageView(QWidget):
         missing = any(not r["exists"] for r in self._rows)
         locked = bool(var and SM.is_locked(var))
         if not msg and not exists:
-            msg = (f"La variante «{var['name']}» aún no tiene lámina. «Crear la lámina» prepara una cara por diseño, "
+            msg = (f"La variante «{var['name']}» se aprobó sin lámina. Para diseñarla, desbloquéala o duplícala en el "
+                   "Panel.") if locked else (
+                   f"La variante «{var['name']}» aún no tiene lámina. «Crear la lámina» prepara una cara por diseño, "
                    "con la plantilla del vehículo encima.")
         self.d_empty.setText(msg)
         self.d_empty.setVisible(bool(msg))
@@ -1109,7 +1128,9 @@ class SignageView(QWidget):
         return out
 
     def export_proof(self, path: str | None = None, scale: int = 10) -> str | None:
-        if not self.doc or self._project_vehicle() is None:
+        if not self.doc or self._project_vehicle() is None or not self._pages():
+            self._warn("Todavía no hay nada que exportar: elige el vehículo del proyecto y crea la lámina en Diseño."
+                       if self.doc else "Abre o crea antes un proyecto.")
             return None
         if self.gband.view is not None:
             self.gband.view.save_now()
@@ -1127,6 +1148,7 @@ class SignageView(QWidget):
         except (OSError, ValueError) as e:
             self._warn(f"No se pudo exportar: {e}")
             return None
+        self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}")
         return path
 
     def export_face_png(self, path: str | None = None, face: str | None = None) -> str | None:
@@ -1145,7 +1167,9 @@ class SignageView(QWidget):
             if not path:
                 return None
         try:
-            return SH.export_face_png(d, v, face, path)
+            out = SH.export_face_png(d, v, face, path)
+            self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}")
+            return out
         except OSError as e:
             self._warn(str(e))
             return None
