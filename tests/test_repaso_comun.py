@@ -136,6 +136,72 @@ class CommonTest(unittest.TestCase):
         finally:
             m.worker = old
 
+    def test_exported_session_offers_to_keep_reviewing(self):
+        """Al reabrir una sesión revisada a medias: si ya está exportada no se abre sola la revisión, se ofrece
+        «Seguir revisando»; si no, se abre como siempre."""
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        import app as A
+        m = self.sh.events
+        old = m.photos
+        m.photos = [NS(thumb=b"x", error="", reviewed=i < 2, keep=True, fav=False, warns=[], name=f"F{i}")
+                    for i in range(5)]
+        opened = []
+        try:
+            for exported, want in (({"F0.jpg"}, []), (set(), ["abre"])):
+                opened.clear()
+                with mock.patch.object(A.E, "review_meta", lambda *a: {"last": 1}), \
+                        mock.patch.object(A.E, "exported_names", lambda *a: exported), \
+                        mock.patch.object(m, "open_review", lambda *a: opened.append("abre")):
+                    m._after_resume()
+                    for _ in range(40):
+                        self.qa.processEvents()
+                        time.sleep(0.01)
+                self.assertEqual(opened, want)
+                if exported:
+                    self.assertIn("Seguir revisando", m.status.text())
+            m.update_steps()
+            self.assertIn("Seguir revisando", m.b_rev.text())
+        finally:
+            m.photos = old
+            m.update_steps()
+        self.assertNotIn("Seguir", m.b_rev.text())
+
+    def test_preview_missing_says_it_in_words(self):
+        """Con la carpeta de la sesión desconectada, la vista previa lo dice con una frase (antes, una traza)."""
+        import numpy as np
+        from PIL import Image
+        import engine as E
+        d = tempfile.mkdtemp()
+        Image.fromarray(np.full((20, 30, 3), 90, np.uint8)).save(os.path.join(d, "F0.jpg"))
+        ph = E.list_photos(d)[0]
+        ph.preview_path = os.path.join(d, "no", "F0.prev.jpg")
+        m = self.sh.events
+        old = m.cur
+        m.cur = ph
+        try:
+            m.show_preview()
+            self.assertIsNone(m.preview.pm)
+            self.assertIn("desconectado", m.preview.message)
+            m.preview.repaint()
+        finally:
+            m.cur = old
+
+    def test_progress_panel_late_item_after_finish(self):
+        """«Internal C++ object (QListWidgetItem) already deleted»: `finish` vaciaba la lista de las fotos en curso
+        (Qt borra sus elementos) y `running` seguía apuntando a ellos; el «hecha» que llegaba después —de un segundo
+        trabajo o tras cerrar— tocaba un elemento borrado. Ahora se ignora."""
+        import progress_panel as PP
+        pp = PP.ExportProgress(self.sh.events)
+        try:
+            pp.on_item("edit", "start", "C:/x/F0.jpg")
+            pp.finish("Exportación cancelada (lo ya exportado se conserva).", ok=False)
+            pp.on_item("edit", "done", "C:/x/F0.jpg")       # antes: RuntimeError
+            self.assertEqual(pp.running, {})
+        finally:
+            pp.close()
+            pp.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

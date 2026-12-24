@@ -571,7 +571,12 @@ class ReviewDialog(QDialog):
         """Foto revelada entera (sin recortar) con el estilo de la sesión, en color o B/N."""
         key = (ph.path, round(ph.ev, 2), round(self._angle_of(ph), 2), self.is_studio(ph))
         if key not in self._cache:
-            a = self.studio_render_fn(ph, False) if self.is_studio(ph) else self.render_fn(ph, False)
+            try:
+                a = self.studio_render_fn(ph, False) if self.is_studio(ph) else self.render_fn(ph, False)
+            except OSError as e:           # carpeta de la sesión desconectada: se dice, sin caché ni traza
+                self.name.setToolTip(str(e))
+                self.name.setText(f"{ph.name} · no se encuentra: ¿disco desconectado?")
+                return np.full((400, 600, 3), 40, np.uint8)
             self._cache[key] = a
             if len(self._cache) > 40:
                 self._cache.pop(next(iter(self._cache)))

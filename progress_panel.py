@@ -195,6 +195,8 @@ class ExportProgress(QDialog):
         self.step_text.setText(text.split(" · quedan")[0])
 
     def on_item(self, step, phase, path):
+        if self.finished:        # un aviso que llega tarde (de otro trabajo o tras cerrar): la lista ya se vació
+            return
         ph = self._photo(path)
         name = ph.name if ph is not None else os.path.splitext(os.path.basename(path))[0]
         key = step + "|" + path
@@ -231,7 +233,8 @@ class ExportProgress(QDialog):
                 r.set("skip", "cancelado" if not ok else None)
             elif r.state == "active":
                 r.set("done" if ok else "error")
-        self.now.clear()
+        self.now.clear()                   # borra los elementos: `running` no puede seguir apuntando a ellos
+        self.running.clear()
         self.head.setText("Exportación terminada" if ok else "Exportación detenida")
         self.total.setMaximum(1)
         self.total.setValue(1)

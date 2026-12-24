@@ -766,12 +766,23 @@ def render_studio_review(path: str, s: dict, bw: bool, long_px: int = 1600) -> n
                      display=SE.is_display(path), native=SE.native_long(path) or None)
 
 
+class PreviewMissing(OSError):
+    """No se puede leer la vista previa de una foto: casi siempre, la carpeta de la sesión ya no está."""
+
+    def __init__(self, name: str):
+        super().__init__(f"No se encuentra la vista previa de {name}. ¿Se ha desconectado el disco o se ha movido "
+                         "la carpeta de la sesión? Vuelve a conectarla y elige la foto otra vez.")
+
+
 def render_preview(ph: E.Photo, style: dict | None = None) -> np.ndarray:
     """Vista previa con la exposición y el giro actuales, el color de la sesión y el LUT (si hay)."""
     from PIL import Image
     import io
     src = ph.preview_path if ph.preview_path else io.BytesIO(ph.preview)
-    a = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32) / 255.0
+    try:
+        a = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32) / 255.0
+    except OSError as e:               # la carpeta de la sesión ya no está (disco desconectado, carpeta movida)
+        raise PreviewMissing(ph.name) from e
     d_ev, d_ang = ph.ev - ph.preview_ev, ph.angle - ph.preview_angle
     if abs(d_ev) > 0.01:  # aproximación: deshace la curva sRGB, cambia la exposición y la vuelve a aplicar
         lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
@@ -893,8 +904,8 @@ class PreviewLabel(QLabel):
         self.zoom = Z.Zoom(self)
         self.r = QRectF()
 
-    def set_image(self, pm, crop, dim=False, before=None):
-        self.pm, self.crop, self.dim, self.before = pm, crop, dim, before
+    def set_image(self, pm, crop, dim=False, before=None, message=""):
+        self.pm, self.crop, self.dim, self.before, self.message = pm, crop, dim, before, message
         self.update()
 
     def zoom_pixmap(self):
@@ -939,7 +950,8 @@ class PreviewLabel(QLabel):
         p.drawRoundedRect(QRectF(self.rect()), 10, 10)
         if not self.pm:
             p.setPen(QColor(T.MUTED))
-            p.drawText(self.rect(), Qt.AlignCenter, "Elige una foto de la rejilla")
+            p.drawText(QRectF(self.rect()).adjusted(24, 0, -24, 0), Qt.AlignCenter | Qt.TextWordWrap,
+                       getattr(self, "message", "") or "Elige una foto de la rejilla")
             return
         area = self._area()
         r = self.zoom.rect(area, self.pm.size())
@@ -2159,6 +2171,9 @@ class Main(QMainWindow):
         state = {self.b_an: "stepDone" if analyzed else "stepNext",
                  self.b_rev: "stepDone" if reviewed else ("stepNext" if analyzed else "step"),
                  self.b_ex: "stepNext" if reviewed else "step"}
+        shown = [p for p in self.photos if p.thumb and not p.error]
+        half = reviewed and any(not p.reviewed for p in shown)
+        self.b_rev.setText("  2  Seguir revisando" if half else "  2  Revisar")
         for b_, name in state.items():
             if b_.objectName() != name:
                 b_.setObjectName(name)
@@ -2286,7 +2301,7 @@ class Main(QMainWindow):
         done = E.delivery_path(self.out_dir(), ph.name, E.delivery_size(st.sizes), False, st.sizes)
         if os.path.exists(done):
             src = done
-        elif ph.preview or ph.preview_path:
+        elif (ph.preview or ph.preview_path) and (not ph.preview_path or os.path.exists(ph.preview_path)):
             src = render_preview(ph, st.style)
         else:
             src = ph.path  # sin analizar: el original (el motor revela el RAW)
@@ -2298,7 +2313,10 @@ class Main(QMainWindow):
         if not ph or not (ph.preview or ph.preview_path):
             pm = self.thumb_pixmap(ph) if ph else None
             return self.preview.set_image(pm, None)
-        arr = render_preview(ph, self.settings().style)
+        try:
+            arr = render_preview(ph, self.settings().style)
+        except PreviewMissing as e:
+            return self.preview.set_image(None, None, message=str(e))
         before = np_to_pixmap(render_before(ph)) if self.preview.cmp.active else None
         if ph.enhance:
             e = self._enhanced_preview(ph, arr)
@@ -2903,6 +2921,10 @@ class Main(QMainWindow):
         self.status.setText(f"Trabajo recuperado: {n} de {len(shown)} fotos revisadas por ti"
                             + (f" (guardado el {when})." if when else "."))
         if 0 < n < len(shown):  # estaba revisando: volver a la revisión, en la foto en la que se quedó
+            if E.exported_names(self.out_dir()):   # ya exportada: no se abre sola, se ofrece
+                self.status.setText(self.status.text() + " Ya está exportada: «2  Seguir revisando» continúa donde "
+                                    "lo dejaste.")
+                return
             last = meta.get("last")
             QTimer.singleShot(150, lambda: self.open_review(last if isinstance(last, int) else None))
 
