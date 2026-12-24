@@ -123,10 +123,10 @@ fondo blanco de la vista previa del grabado son contenido.
 - Vista: páginas Material (`material_page.MaterialPage`) y Operaciones (`OperationsPage`), y «Guardar la tabla de
   operaciones (CSV)» al exportar. Nada se manda a una máquina (fase 4).
 
-## 8. Fase 4 en el código: del diseño al archivo para el láser (motor)
+## 8. Fase 4 en el código: del diseño al archivo para el láser
 
 **No se ha probado en ninguna máquina.** No hay conexión, USB, puerto serie ni librerías nuevas: solo se escribe un
-archivo. Falta la pantalla (lámina `EngravingLaser`, pendiente de David).
+archivo. Pantallas 1 a 4 de la lámina `EngravingLaser`, aprobadas por David (D-341); el USB (5 y 6), «Próximamente».
 
 - `engraving/machine.py`: perfil del láser (mesa, `$30`, modo láser `$32`, velocidad máxima, aceleración, `cut_m3`). Lo que
   no se sabe queda en None y `missing` lo dice. `from_settings` lo lee del texto de `$$`. `Library` en
@@ -146,4 +146,13 @@ archivo. Falta la pantalla (lámina `EngravingLaser`, pendiente de David).
   objeto girado y corte; el dibujo y lo quemado según el archivo difieren 0,2 mm como mucho, con líneas cada 0,2 mm.
 - Medido: foto de 144 × 48 mm a 254 ppp = 439 000 movimientos, archivo de 5,9 MB, 0,4 s el recorrido y 2,7 s escribir y
   comprobar.
-- Para la fase 5: aviso de grabado muy cerca del corte y guardar en el trabajo la máquina y el sitio (`doc["machine"]`).
+- `near_cut`: lo grabado a menos de `NEAR_MM` (5 mm) del corte se avisa, con la distancia y el sitio (`at`). No impide.
+- `engraving/preview.py` (sin ventanas): `burn` = superficie que pasa el láser encendido, de los mismos movimientos del
+  plan; `paint` la pone sobre el material (`look` en `materiales.json`, orientativo); `Track` = el recorrido en el tiempo.
+- `engraving/laser_page.py`: `Bench` calcula el plan una vez, en un hilo, para las dos páginas (solo vale lo último
+  pedido). «Vista previa»: Resultado, Recorrido y Solo el diseño. «Láser»: Revisión (`review` = tarjetas con su botón) y
+  Archivo. `doc["machine"]` = copia de los datos del láser, que también se guardan en `Library`; vacíos hasta que los
+  escribe el usuario. `doc["place"]` = esquina de la pieza en la mesa, o None = centrada.
+- «Guardar…» solo se enciende cuando el archivo, escrito en memoria, pasa la misma comprobación que al guardar. En la
+  versión gratuita sale en gris con el motivo.
+- Pruebas de las pantallas en `tests/test_engraving_laser_page.py`; `test_nada_se_conecta` vigila que no haya conexión.

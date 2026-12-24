@@ -736,6 +736,43 @@ elige los archivos y pulsa **Exportar plancha**.
 ## Antes de imprimir el pedido
 PhootFlow no ha comprobado estos archivos con ningún RIP ni impresora. Haz con tu taller una prueba pequeña.
 """),
+    dict(id="engraving-archivo-laser", title="Grabar con láser: de tu diseño al archivo de la máquina",
+         envs=["vector"], workspaces=["engraving"], categories=["produccion.grabado"], level="inicial", minutes=10,
+         techniques=["grabado láser", "corte láser", "GRBL"], programs=["LightBurn", "LaserGRBL"],
+         summary="Mira cómo quedará la pieza, por dónde pasa el láser, revísalo y guarda el archivo para tu máquina.",
+         result="Un archivo comprobado para un láser de diodo con GRBL, que abres con el programa de tu láser.",
+         body_md="""## 1. La potencia y la velocidad
+En ENGRAVING STUDIO, cada color del diseño es una operación. En **Operaciones** pones su potencia y su velocidad.
+PhootFlow no trae valores de fábrica: sácalos de una prueba en tu material, en **Material**.
+
+## 2. Cómo va a quedar
+**Vista previa** enseña la pieza quemada, el orden y el tiempo. Pulsa en la pieza para mirar ese sitio de cerca. El
+tono es orientativo; lo exacto es dónde se quema y dónde no.
+
+Con **Recorrido** ves pasar el láser: en rojo lo que ya está grabado y en gris lo que falta. El corte va siempre el
+último, para que la pieza no se mueva.
+
+## 3. La revisión
+Pulsa **Revisar ›**. Lo rojo impide seguir y lo amarillo avisa: por ejemplo, algo que queda muy cerca del corte y
+cuyo canto se puede oscurecer. Cada aviso tiene un botón que te lleva a arreglarlo.
+
+## 4. Los datos de tu láser
+Pulsa **Preparar el archivo ›**. La primera vez, los datos de la máquina están vacíos: la mesa, la velocidad y la
+potencia máximas, la aceleración y si tiene el modo láser. Cópialos del manual o del programa de tu láser. Se quedan
+guardados para la próxima vez.
+
+Di también dónde pones la pieza en la mesa, o pulsa **Centrarla**.
+
+## 5. Guardar
+Elige **Un archivo con todo** o **Uno por operación** y pulsa **Guardar…**. PhootFlow comprueba que empieza y acaba
+con el láser apagado; si algo no cuadra, no lo guarda.
+
+Guardar no pone nada en marcha: es solo un archivo. Lo abres con el programa de tu láser o lo llevas en una tarjeta.
+
+## Antes de grabar la pieza buena
+Estos archivos aún no se han probado en ninguna máquina. La primera prueba, en un trozo que te sobre: con las gafas
+de tu láser, la extracción en marcha y sin irte de delante.
+"""),
     dict(id="referencias-tablero-calco", title="Referencias: guardar, ordenar en un tablero y calcar en Vector",
          envs=["studio", "vector"], categories=["ilustracion", "diseno_vectorial", "fotografia.retrato"],
          level="inicial", minutes=6, techniques=["moodboard", "referencias", "calco"],
