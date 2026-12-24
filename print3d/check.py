@@ -25,6 +25,7 @@ LEVELS = ("stop", "risk", "info")
 SPOTS = 40                                  # sitios que se enseñan de cada aviso
 SAMPLES = 25_000
 NEAR = 2.8                                  # a cuántos grosores se busca dónde cabe la bola
+CLOSE = 1.5                                  # lo mismo, si sus dos caras van paralelas
 RAYS = 60
 STEPS = np.array([0.0, 0.2, 0.4, 0.6, 0.8])
 
@@ -76,8 +77,11 @@ def _buried(p, t, q: np.ndarray) -> np.ndarray:
     return out
 
 
-def _edge(sf, x: np.ndarray, least: float) -> np.ndarray:
-    """De cada punto (dentro, en lo fino), si es solo el canto de algo grueso: cerca y sin salir de la pieza cabe una bola de `least`."""
+def _edge(sf, x: np.ndarray, least: float, flat: np.ndarray) -> np.ndarray:
+    """De cada punto (dentro, en lo fino), si es solo el canto de algo grueso: cerca y sin salir de la pieza cabe una bola de `least`.
+
+    `flat`: sus dos caras van paralelas. Un canto se abre; una varilla o una pared, no: a esas solo se las perdona pegadas a lo grueso
+    (el relieve de una letra), no a mitad de camino entre dos cosas gruesas."""
     def deep(q):                                          # mm hasta la superficie; negativo fuera
         f, b, d = sf.at(q, k=6)
         return np.where(np.sum((q - sf.take(sf.p, f, b)) * sf.n[f], axis=1) < 0, d, -d)
@@ -86,18 +90,19 @@ def _edge(sf, x: np.ndarray, least: float) -> np.ndarray:
     ball = ball[np.argsort(np.sum(ball ** 2, axis=1), kind="stable")]
     ball = ball[np.linalg.norm(ball, axis=1) <= NEAR * least * (1 + 1e-9)]
     few = (np.round(ball / (least / 3)).astype(int) % 2 == 0).all(axis=1)
-    out = _roomy(deep, x, ball[few], least)
+    out = _roomy(deep, x, ball[few], least, flat)
     left = np.nonzero(~out)[0]
-    out[left] = _roomy(deep, x[left], ball[~few], least)
+    out[left] = _roomy(deep, x[left], ball[~few], least, flat[left])
     return out
 
 
-def _roomy(deep, x: np.ndarray, ball: np.ndarray, least: float) -> np.ndarray:
-    out = np.zeros(len(x), bool)
+def _roomy(deep, x: np.ndarray, ball: np.ndarray, least: float, flat: np.ndarray) -> np.ndarray:
+    out, close = np.zeros(len(x), bool), np.linalg.norm(ball, axis=1) <= CLOSE * least
     for s in range(0, len(x), 100):
         beat()
         q = x[s:s + 100, None] + ball[None]
         ok = deep(q.reshape(-1, 3)).reshape(q.shape[:2]) >= least * 0.47
+        ok &= close | ~flat[s:s + 100, None]
         # de las que caben, las más cercanas; y el camino hasta ellas, por dentro
         i, j = np.nonzero(ok & (np.cumsum(ok, axis=1) <= 6))
         if len(i):
@@ -137,7 +142,9 @@ def thin(p: np.ndarray, t: np.ndarray, least: float) -> dict | None:
     if M.components(t, len(p))[0] > 1:                    # lo que queda metido en otro cuerpo no es superficie
         eps = least * 0.01
         real &= ~_buried(p, t, c[one] + n[one] * eps) & ~_buried(p, t, q[one] + sf.n[f[one]] * eps)
-    real[real] = ~_edge(sf, c[one[real]] - n[one[real]] * w[one[real], None] / 20, least)
+    face = sf.at(c[one] - n[one] * w[one, None], k=6)[0]     # la de enfrente, derecha: en una varilla de pocas caras, la más cercana es la vecina
+    flat = np.sum(sf.n[face] * n[one], axis=1) < -0.97
+    real[real] = ~_edge(sf, c[one[real]] - n[one[real]] * w[one[real], None] / 20, least, flat[real])
     bad, one = bad[real[zone]], one[real]
     if not len(bad):
         return None

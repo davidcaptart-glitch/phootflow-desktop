@@ -25,6 +25,7 @@ from . import piece as P
 LOOKS = 220
 FLATS = 24
 FACES = 60_000
+ALIKE = 0.99                                 # coseno: dos posturas a menos de 8° y de igual altura (2 %) son una
 
 
 def _dirs(n: np.ndarray, size: np.ndarray) -> np.ndarray:
@@ -124,7 +125,8 @@ def propose(p: np.ndarray, t: np.ndarray, printer: dict | None = None, show=None
         picks.append(("mejor cara a la vista", best(mark, 0.002 * size.sum())))
     out = []
     for why, k in picks:
-        same = next((x for x in out if x["look"] == k), None)
+        # casi la misma: para quien elige es una sola
+        same = next((x for x in out if x["look"] == k or dirs[x["look"]] @ dirs[k] > ALIKE and abs(h[x["look"]] - h[k]) <= 0.02 * h[k]), None)
         if same:
             same["why"].append(why)
             continue

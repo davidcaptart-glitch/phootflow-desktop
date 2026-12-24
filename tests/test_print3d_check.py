@@ -162,6 +162,20 @@ class TestFino(unittest.TestCase):
                 self.assertGreater(r["share"], 0.4)
         self.assertIsNotNone(C.thin(*wedge(8), 1.0), "una hoja muy afilada")
 
+    def test_una_varilla_corta_entre_dos_cosas_gruesas(self):
+        """La antena de un muñeco: por los dos lados hay algo grueso cerca, y aun así es lo que se rompe."""
+        a = np.arange(16) * np.pi / 8
+        rows = [(5, 0), (5, 6), (0.45, 6), (0.45, 13), (3, 13), (3, 18)]                        # radio y altura
+        p = np.vstack([[[r * np.cos(b), r * np.sin(b), z] for b in a] for r, z in rows] + [[[0, 0, 0], [0, 0, 18]]])
+        k = np.arange(16)
+        j, n = (k + 1) % 16, len(rows) * 16
+        t = [np.column_stack(q) for i in range(len(rows) - 1) for q in ((16 * i + k, 16 * i + j, 16 * i + 16 + j), (16 * i + k, 16 * i + 16 + j, 16 * i + 16 + k))]
+        t = np.vstack([*t, np.column_stack([np.full(16, n), j, k]), np.column_stack([np.full(16, n + 1), n - 16 + k, n - 16 + j])])
+        got = C.thin(p, t, 1.5)
+        self.assertIsNotNone(got)
+        self.assertAlmostEqual(got["min"], 0.9, delta=0.05)
+        self.assertTrue(all(6 < q[2] < 13 for q in got["at"]))
+
     def test_una_aleta_en_un_bloque(self):
         """Avisa en la aleta, no en el bloque, aunque al lado quepa la bola."""
         s = [[0, 0], [20, 0], [20, 10], [10.7, 10], [10.7, 20], [10, 20], [10, 10], [0, 10]]

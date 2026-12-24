@@ -161,14 +161,21 @@ def piece(doc: dict, pid: str) -> dict | None:
 
 def add(cfg: str, doc: dict, name: str, pos, tri, qty: int = 1, source: dict | None = None, no_hollow: str = "") -> dict:
     """Una pieza más. `no_hollow`: por qué no hay que vaciarla (lo dice quien la manda, p. ej. Joyería)."""
-    names = {x["name"] for x in doc["pieces"]}
-    base_name, n = (name or "Pieza")[:70], 1
-    name = base_name
-    while name in names:
-        n += 1
-        name = f"{base_name} {n}"
-    x = _piece({"src": keep(cfg, doc, pos, tri), "name": name, "qty": qty, "from": source or {}, "no_hollow": no_hollow})
+    return put(doc, make(cfg, doc, name, pos, tri, qty, source, no_hollow))
+
+
+def make(cfg: str, doc: dict, name: str, pos, tri, qty: int = 1, source: dict | None = None, no_hollow: str = "") -> dict:
+    """La pieza ya guardada y medida, sin meterla aún en el trabajo (lo lento de `add`: vale en otro hilo)."""
+    x = _piece({"src": keep(cfg, doc, pos, tri), "name": (name or "Pieza")[:70], "qty": qty, "from": source or {}, "no_hollow": no_hollow})
     measure(cfg, doc, x)
+    return x
+
+
+def put(doc: dict, x: dict) -> dict:
+    names, base_name, n = {y["name"] for y in doc["pieces"]}, x["name"], 1
+    while x["name"] in names:
+        n += 1
+        x["name"] = f"{base_name} {n}"
     doc["pieces"].append(x)
     return x
 
