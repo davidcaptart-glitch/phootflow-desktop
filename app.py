@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import traceback
+from textos import claro, coma
 
 if "--selftest" in sys.argv:      # antes que nada: la prueba del build no toca los ajustes ni los datos de este equipo
     import aislar
@@ -145,7 +146,7 @@ class Worker(QThread):
         except Exception as e:
             import errores
             errores.report(e, nivel="error", accion="events." + self.mode)
-            self.failed.emit(f"{e}\n\n{traceback.format_exc(limit=3)}")
+            self.failed.emit(f"{claro(e)}\n\n{traceback.format_exc(limit=3)}")
         else:
             if self.mode not in ("analyze", "faces") and not self.cancel:
                 SH.after_stage(self.out)    # solo hace algo si el usuario eligió el modo híbrido
@@ -260,7 +261,7 @@ class Worker(QThread):
                     files += len(SE.export_events(p, self.overrides[os.path.normcase(p.path)], self.st, self.out,
                                                   __version__))
                 except Exception as e:
-                    p.error = f"{type(e).__name__}: {e}"
+                    p.error = claro(e)
                 self.item.emit("edit", "error" if p.error else "done", p.path)
         if edits and not self.cancel:  # el retoque de Edits sustituye a la foto en Entrega/Color
             files += EE.export_for_events(edits, self.src, self.out, sizes, self.st.quality)
@@ -355,7 +356,7 @@ class Worker(QThread):
                 try:  # como las demás: sugerido (el recorte de Studio), formatos elegidos y B/N
                     files += len(SE.export_events(p, s, self.st, self.out, __version__))
                 except Exception as e:
-                    p.error = f"{type(e).__name__}: {e}"
+                    p.error = claro(e)
                 self.item.emit("studio", "error" if p.error else "done", p.path)
             self.step.emit("studio", "done", "")
             keep = keep + studio_keep
@@ -421,14 +422,14 @@ class Worker(QThread):
                     self.step.emit("trash", "done", f"{trashed} archivos" + (f", {left} se quedan" if left else ""))
                 except Exception as e:
                     left = -1
-                    self.step.emit("trash", "error", f"{type(e).__name__}: {e}")
+                    self.step.emit("trash", "error", claro(e))
             else:
                 self.step.emit("trash", "skip", "")
         deleted = freed = 0
         if self.st.delete_discards:
             self.step.emit("delete", "active", "")
             deleted, freed = E.delete_discards(self.photos, self.src)
-            self.step.emit("delete", "done", f"{deleted} archivos · {freed / 1e9:.1f} GB")
+            self.step.emit("delete", "done", f"{deleted} archivos · {coma(freed / 1e9):.1f} GB")
         self._write_session_file()
         errs = sum(1 for p in keep if p.error)
         msg = prefix + f"Listo: {len(keep) - errs} fotos editadas ({files} archivos JPG nuevos) en " \
@@ -436,7 +437,7 @@ class Worker(QThread):
         if moved:
             msg += f" {moved} originales descartados movidos a «Descartadas»."
         if deleted:
-            msg += f" {deleted} originales descartados borrados ({freed / 1e9:.1f} GB liberados)."
+            msg += f" {deleted} originales descartados borrados ({coma(freed / 1e9):.1f} GB liberados)."
         if trashed:
             msg += f" {trashed} originales a la Papelera (están en Originales.zip)."
         if left > 0:
@@ -882,7 +883,7 @@ class ThumbDelegate(QStyledItemDelegate):
         p.drawText(foot, Qt.AlignLeft | Qt.AlignVCenter, ph.name)
         if ph.thumb:
             p.setPen(QColor(T.MUTED))
-            p.drawText(foot, Qt.AlignRight | Qt.AlignVCenter, f"{ph.ev:+.1f} EV · {ph.best}")
+            p.drawText(foot, Qt.AlignRight | Qt.AlignVCenter, f"{coma(ph.ev):+.1f} EV · {ph.best}")
         if sel or hover:
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T.ACCENT if sel else "#3A4163"), 2))
@@ -1115,7 +1116,7 @@ class Main(QMainWindow):
             "(Estándar, Vívido, Retrato…), como se ve en su pantalla; si no se sabe, el Estándar o Adobe Standard.\n"
             "Los de blanco y negro se revelan en color (el B/N lo hace PhootFlow aparte).\n"
             "Usa los perfiles .dcp que instala el Adobe DNG Converter (gratis). Vale para Events, Studio, Edits\n"
-            "y Graphics. Apagado: la matriz de color genérica de LibRaw.")
+            "y Graphics. Apagado: un color genérico, igual para todas las cámaras.")
         self._prof_name = DCP.AUTO  # un perfil fijo guardado en un ajuste se respeta mientras siga marcado
         self.c_prof.toggled.connect(lambda on: E.set_camera_profile(self.camera_profile()))
         self.c_crop = UI.as_chip(QCheckBox("Recorte inteligente"), "crop",
@@ -1408,7 +1409,7 @@ class Main(QMainWindow):
         self.b_open = UI.icon_button("open", "Abrir la carpeta de salida")
         self.b_ca = button("  Cancelar", "ghost")
         self.b_ca.setIcon(I.icon("stop", 16))
-        self.b_prog = button("  Ver progreso", "ghost", "Pasos de la exportación, fotos en curso y tiempo que queda")
+        self.b_prog = button("  Ver el progreso", "ghost", "Pasos de la exportación, fotos en curso y tiempo que queda")
         self.b_prog.setIcon(I.icon("eye", 16))
         self.b_prog.clicked.connect(self.show_progress)
         self.b_prog.hide()
@@ -1834,7 +1835,7 @@ class Main(QMainWindow):
         try:
             SP.save_preset(CFG_DIR, name, self.snapshot())
         except (OSError, ValueError) as e:
-            return QMessageBox.warning(self, APP, f"No se pudo guardar: {e}")
+            return QMessageBox.warning(self, APP, f"No se pudo guardar: {claro(e)}")
         self.preset_name = name
         self.reload_presets(name)
         self.save_session_settings()
@@ -1907,7 +1908,7 @@ class Main(QMainWindow):
         try:
             done = L.import_luts(CFG_DIR, kind, files)
         except Exception as e:
-            return QMessageBox.warning(self, APP, f"No se pudo importar: {e}")
+            return QMessageBox.warning(self, APP, f"No se pudo importar: {claro(e)}")
         self.reload_luts()
         self.lut_cb.setCurrentIndex(max(0, self.lut_cb.findData(done[-1])))
         self.status.setText(f"{len(done)} LUT añadidos a «{kind}».")
@@ -2042,7 +2043,7 @@ class Main(QMainWindow):
             if PE.forget_all():
                 msgs.append("personas conocidas")
         except OSError as e:
-            return self.status.setText(f"No se pudo borrar todo: {e}")
+            return self.status.setText(f"No se pudo borrar todo: {claro(e)}")
         self.people_bar.rebuild()
         self.apply_filter()
         self.status.setText(f"Datos de caras borrados ({n_ph} fotos" + (", " + ", ".join(msgs) if msgs else "")
@@ -2104,7 +2105,7 @@ class Main(QMainWindow):
                 self.drive.connect()
                 self.status.setText("Google Drive conectado.")
         except Exception as e:
-            QMessageBox.warning(self, APP, str(e))
+            QMessageBox.warning(self, APP, claro(e))
         self.cloud_ui()
 
     # ---------------------------------------------------------- rejilla y vista previa
@@ -2244,7 +2245,7 @@ class Main(QMainWindow):
         bits = []
         if ph.thumb:
             bits.append(f"{ph.faces} cara(s)")
-            bits.append(f"nitidez {ph.sharp:.3f}")
+            bits.append(f"nitidez {coma(ph.sharp):.3f}")
         state = ph.error or ph.reason or ("Para editar" if ph.thumb else "Sin analizar")
         info = " · ".join(bits)
         shot = E.shot_info(ph)
@@ -2563,7 +2564,7 @@ class Main(QMainWindow):
             n = E.restore_originals(src, self.out_dir(), prog)
         except Exception as e:
             dlg.close()
-            QMessageBox.warning(self, APP, f"No se pudieron recuperar los originales:\n{e}")
+            QMessageBox.warning(self, APP, f"No se pudieron recuperar los originales:\n{claro(e)}")
             return 0
         dlg.close()
         if ask:
@@ -2583,7 +2584,7 @@ class Main(QMainWindow):
             if cloud["kind"] == 2 and not os.path.isdir(cloud["folder"]):
                 raise gdrive.DriveError("Elige la carpeta sincronizada, o cambia el destino a «No subir».")
         except Exception as e:
-            QMessageBox.warning(self, APP, str(e))
+            QMessageBox.warning(self, APP, claro(e))
             return None
         import share_ui as SHU   # ventana C de la entrega: sin marca, tamaño completo; solo la caducidad
         if cloud["kind"] == 1 and not SHU.events_before(self, cloud):
@@ -2599,7 +2600,7 @@ class Main(QMainWindow):
             if not files:
                 return True
             gb = sum(os.path.getsize(p) for p in files) / 1e9
-            what = f"{len(files)} archivos de fotos descartadas ({gb:.1f} GB)"
+            what = f"{len(files)} archivos de fotos descartadas ({coma(gb):.1f} GB)"
         else:
             what = "las fotos que se descarten"
         r = QMessageBox.warning(
@@ -2685,7 +2686,7 @@ class Main(QMainWindow):
             E.save_review(self.photos, work_dir(self.out_dir()), {"stage": stage, "last": self._review_pos})
             self.dirty = False
         except OSError as e:
-            self.status.setText(f"No se pudo guardar el trabajo: {e}")
+            self.status.setText(f"No se pudo guardar el trabajo: {claro(e)}")
         self._save_hint()
 
     def save_now(self):
@@ -2858,7 +2859,11 @@ class Main(QMainWindow):
         self.worker = None
         self._progress_end("Se ha parado por un error: " + msg.split("\n")[0], ok=False)
         self.busy(False)
-        QMessageBox.critical(self, APP, msg)
+        text, _sep, tech = msg.partition("\n\n")           # lo técnico, solo en «Mostrar detalles»
+        box = QMessageBox(QMessageBox.Critical, APP, "Se ha parado por un error:\n" + text, QMessageBox.Ok, self)
+        if tech.strip():
+            box.setDetailedText(tech)
+        box.exec()
 
     def on_done(self, msg, link):
         self.worker = None
@@ -2976,7 +2981,7 @@ class Main(QMainWindow):
             QApplication.quit()
         except Exception as e:
             self.b_apply.setEnabled(True)
-            QMessageBox.warning(self, APP, f"No se pudo actualizar: {e}")
+            QMessageBox.warning(self, APP, f"No se pudo actualizar: {claro(e)}")
 
     def closeEvent(self, e):
         if not self.ask_save():
@@ -3314,7 +3319,7 @@ class Shell(QMainWindow):
         try:
             src, out = SF.read(path) if os.path.isfile(path) else (os.path.normpath(path), "")
         except (OSError, ValueError) as e:
-            return QMessageBox.warning(self, APP, f"No se pudo abrir la sesión:\n{e}")
+            return QMessageBox.warning(self, APP, f"No se pudo abrir la sesión:\n{claro(e)}")
         if not self.switch(ENV_EVENTS):
             return None
         self.folder = src
@@ -4531,8 +4536,6 @@ def selftest() -> int:
     except Exception:
         with open(log, "w", encoding="utf-8") as f:
             f.write(traceback.format_exc())
-            if d:
-                f.write(f"Carpeta de la prueba (se conserva para mirarla): {d}\n")
         return 1
 
 
