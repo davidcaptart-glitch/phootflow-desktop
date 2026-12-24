@@ -1297,6 +1297,43 @@ luego.
 Con **Cambiar los nombres…** decides cómo se llaman los archivos: con la referencia, el producto o la tienda. Ves un ejemplo
 antes de aceptar.
 """),
+    dict(id="inmobiliaria-plano-ficha-entrega", title="Real Estate: el plano a escala, la ficha, el folleto y la entrega",
+         envs=["studio", "graphics"], workspaces=["real-estate"], categories=["fotografia.inmobiliaria"],
+         level="inicial", minutes=10, techniques=["plano", "ficha", "folleto", "entrega"], programs=["CubiCasa"],
+         actions=[],
+         summary="Poner el plano a escala, marcar las estancias, hacer la ficha y el folleto con los datos comprobados y "
+                 "entregar a la agencia.",
+         result="El plano, la ficha y el folleto en PDF, y las fotos para portales e imprenta.",
+         body_md="""## 1. El plano a escala
+En **Planos**, abre el plano: una foto, un PDF, un SVG o un DXF. El archivo de partida no se toca.
+
+Traza una pared de punta a punta y escribe lo que mide. Luego traza otra y escribe también su medida: si las dos
+cuadran, el plano está a escala. Abajo queda de dónde sale la medida y quién la tomó.
+
+## 2. Las estancias
+Pulsa **Marcar las estancias ›** y arrastra de esquina a esquina sobre cada cuarto. Tú le pones el nombre y el uso:
+nada se adivina mirando el plano. Las esquinas se pueden mover después.
+
+La suma es la de dentro, sin paredes; la terraza va aparte. Si no cuadra con el documento, el folleto lleva la del
+documento y la suma solo como «superficie aproximada».
+
+## 3. La ficha
+En **Ficha y folleto**, cada dato dice de dónde sale: la nota simple, el cliente, el catastro. Lo que falta dice
+«Falta»; pulsa **Ponerlo** y escribe también su fuente. Un dato sin fuente no sale en la ficha.
+
+Elige qué dirección se enseña: solo la zona, la calle o completa. Si falta la etiqueta energética, te avisa
+(**Añadirla**), pero puedes seguir.
+
+Elige el estilo, **Clara**, **Con plano** o **Escaparate**, y pulsa **Guardar en PDF…**. Con **Abrir en GRAPHICS**
+la retocas.
+
+## 4. El folleto
+Son cuatro páginas: portada, por dentro, plano y datos. El texto de «Por dentro» lo escribes tú, con
+**Texto de «Por dentro»…**: no se redacta nada solo.
+
+Una foto cambiada (por ejemplo, el cielo) lleva su aviso al pie, y no se puede quitar mientras la foto sea esa. Si
+cambias el precio después de hacerlo, te lo dice. **Ponerlos al día** hace uno nuevo; **Dejarlos** lo deja como está.
+"""),
     dict(id="studio-exportar-fotos", title="Studio: exportar fotos y elegir tamaño y formato",
          envs=["studio"], categories=["fotografia"], level="inicial", minutes=4,
          actions=["studio.file.export"], techniques=["exportación"], programs=["Lightroom"],

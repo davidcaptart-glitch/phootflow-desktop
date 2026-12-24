@@ -274,11 +274,13 @@ class RealEstateView(QWidget):
         self.frame.add_page("hdr", "HDR", "sun", self._hdr_page())
         self.frame.add_page("perspective", "Perspectiva", "crop", self._persp_page())
         self.frame.add_page("lighting", "Luz", "sun", self._light_page())
-        from realestate import plans_view as PLV
-        self.extra = {"plans": PLV.PlansPage(self)}               # páginas de la lámina D-339, en su módulo
+        from realestate import marketing_view as MKV, plans_view as PLV
+        self.extra = {"plans": PLV.PlansPage(self), "marketing": MKV.MarketingPage(self)}   # lámina D-339
         self.frame.add_page("plans", "Planos", "grid", self.extra["plans"].page)
+        self.frame.add_page("marketing", "Ficha y folleto", "layers", self.extra["marketing"].page)
         self.frame.add_planned()
         self._space_panel()
+        self.frame.sides_for("marketing", strip=False, props=False)   # la hoja ocupa la página (la lámina)
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -1039,6 +1041,8 @@ class RealEstateView(QWidget):
         self.save_now()
         for j in self.jobs:
             j.wait(5000)
+        for pg in getattr(self, "extra", {}).values():
+            getattr(pg, "wait", lambda: None)()
 
     # ------------------------------------------------------------------ ficha
     def _rename(self) -> None:

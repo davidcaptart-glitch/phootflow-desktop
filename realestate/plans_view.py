@@ -604,10 +604,12 @@ class PlansPage:
                 self.ck_state.setText(("✓ Cuadra: " if st["ok"] else "⚠ No cuadra: ") + f"{cm} cm de diferencia. "
                                       + ("El plano está bien proporcionado." if st["ok"] else
                                          "Revisa la primera medida o el plano (¿está torcido o estirado?)."))
-                self.ck_state.setObjectName("ok" if st["ok"] else "warn")
+                self.ck_state.setObjectName("muted" if st["ok"] else "warn")
+                self.ck_state.setStyleSheet(f"color: {T.OK};" if st["ok"] else "")
             else:
                 self.ck_state.setText("Sin comprobar todavía." if has and PL.calibrated(p) else "")
                 self.ck_state.setObjectName("muted")
+                self.ck_state.setStyleSheet("")
             self.ck_state.style().unpolish(self.ck_state)
             self.ck_state.style().polish(self.ck_state)
             self.src_file.setText(os.path.basename(RM.item_path(self.doc, RM.item(self.doc, p["item"]))) if has

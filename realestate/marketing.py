@@ -2,9 +2,12 @@
 
 Son **diseños de Graphics** (no exigen FLOW): se guardan en los diseños de Graphics y se abren allí para
 retocarlos. Reglas:
-- **Solo datos verificados con su fuente** (`model.FACTS` + `facts_source`): si los datos no dicen de dónde salen,
-  no se ponen y se avisa. Lo que falta no se nombra. Superficies de estancias: solo las medidas por el usuario
-  (`plans.totals`), nunca las dibujadas. Nada se deduce de las fotos ni se inventa texto comercial.
+- **Solo datos verificados con su fuente** (`model.FACTS`, la fuente de cada dato o la general): un dato que no
+  dice de dónde sale no se pone y se avisa. Lo que falta no se nombra (la etiqueta energética que falta se avisa:
+  `missing_energy`). La suma de las estancias solo como «superficie aproximada»; si no cuadra con la del documento,
+  va la del documento (`plans.compare_document`). Nada se deduce de las fotos ni se inventa texto comercial: el texto
+  de «Por dentro» es el que escribe el usuario (`doc["description"]`).
+- La dirección, la que se elige enseñar (`model.shown_address`: solo la zona, la calle o completa).
 - Fotos: las elegidas (`pick` = yes); de una foto con resultados (HDR, perspectiva, luz) va el resultado más nuevo.
   Una imagen `composite` o `generative` lleva su aviso (`model.disclosure`) debajo, y el pie lo repite.
 - Cada diseño recuerda de qué propiedad sale y la huella de sus datos (`d["realestate"]`); `outdated` avisa si
@@ -21,7 +24,12 @@ import realestate.model as RM
 import realestate.plans as PL
 from textos import coma
 
-KINDS = {"sheet": "Ficha A4", "brochure": "Folleto (3 páginas)", "social": "Publicación para redes 4:5"}
+KINDS = {"sheet": "Ficha A4", "brochure": "Folleto (4 páginas)", "social": "Publicación para redes 4:5",
+         "window": "Ficha A3 para el escaparate"}
+SHEET_STYLES = {"clear": "Clara", "plan": "Con plano", "window": "Escaparate"}
+BROCHURE_STYLES = {"clear": "Folleto claro", "photo": "Folleto con foto grande"}
+BROCHURE_PAGES = ("Portada", "Por dentro", "Plano", "Datos")
+SHOWN = ("built_m2", "usable_m2", "bedrooms", "bathrooms", "year", "price", "energy", "community")
 ROOM_ORDER = ("fachada", "salon", "cocina", "comedor", "dormitorio", "bano", "terraza", "jardin", "piscina",
               "vistas")
 INK, MUTED, WARN = "#1D2433", "#5B6475", "#8A5A00"
@@ -48,23 +56,94 @@ def photos(doc: dict, n: int = 12) -> list[dict]:
     return sorted(uniq, key=rank)[:n]
 
 
+def value_text(doc: dict, key: str) -> str:
+    if key == "energy":
+        return doc["energy"]["letter"]
+    v = doc["facts"].get(key)
+    if v is None:
+        return ""
+    unit = RM.FACTS[key][1]
+    if key == "price":
+        return f"{v:,.0f}".replace(",", ".") + " €"
+    txt = f"{v:,.0f}".replace(",", ".") if v >= 1000 and key != "year" else f"{coma(v):g}"
+    return txt + (f" {unit}" if unit else "")
+
+
+def rows(doc: dict) -> list[dict]:
+    """La tabla «Datos comprobados y su fuente»: lo que hay y, siempre, la etiqueta energética y los gastos de
+    comunidad (con «Falta» si no están). {key, label, value, source, missing}."""
+    out = []
+    for key in SHOWN + tuple(k for k in RM.FACTS if k not in SHOWN):
+        label = "Etiqueta energética" if key == "energy" else RM.FACTS[key][0]
+        has = bool(doc["energy"]["letter"]) if key == "energy" else key in doc["facts"]
+        if not has and key not in ("energy", "community"):
+            continue
+        out.append({"key": key, "label": label, "value": value_text(doc, key) if has else "",
+                    "source": RM.fact_source(doc, key) if has else "", "missing": not has})
+    return out
+
+
+def missing_energy(doc: dict) -> bool:
+    return not doc["energy"]["letter"]
+
+
 def facts(doc: dict) -> tuple[list[str], str, list[str]]:
-    """(líneas de datos, línea de la fuente, avisos). Sin fuente, sin datos."""
-    lines = RM.fact_lines(doc)
-    warns = []
-    if lines and not doc["facts_source"].strip():
-        warns.append("Los datos no dicen de dónde salen: no se ponen. Escribe la fuente (nota simple, cliente…).")
-        lines = []
+    """(líneas de datos, línea de las fuentes, avisos). Un dato sin fuente no se pone."""
+    warns, lines, by_src = [], [], {}
+    cmp = PL.compare_document(doc)
+    nosrc = []
+    for r in rows(doc):
+        if r["missing"]:
+            continue
+        if not r["source"]:
+            nosrc.append(r["label"].lower())
+            continue
+        lines.append(f"{r['label']}: {r['value']}")
+        by_src.setdefault(r["source"], []).append(r["label"].lower())
+    if nosrc:
+        warns.append(f"{', '.join(nosrc).capitalize()}: no dice de dónde sale, así que no se pone. Escribe la "
+                     "fuente (nota simple, cliente…).")
     t = PL.totals(doc)
-    if t["measured_m2"] and doc["facts_source"].strip():
-        lines.append(f"Estancias medidas: {PL.fmt_m2(t['measured_m2'])}")
-    src = f"Datos: {doc['facts_source'].strip()}." if lines else ""
+    if t["inside_m2"] and lines:
+        lines.append(f"Superficie aproximada de las estancias: {PL.fmt_m2(t['inside_m2'])}")
+    if t["outside_m2"] and lines:
+        lines.append(f"Terraza y exteriores, aparte: {PL.fmt_m2(t['outside_m2'])}")
+    if cmp:
+        warns.append(f"La suma de las estancias ({PL.fmt_m2(cmp['sum'])}) no cuadra con la superficie {cmp['kind']} "
+                     f"del documento: va la del documento y la suma solo como aproximada.")
+    if len(by_src) == 1:
+        src = f"Datos: {next(iter(by_src))}."
+    elif by_src:
+        src = "Datos: " + "; ".join(f"{k} ({', '.join(v)})" for k, v in by_src.items()) + "."
+    else:
+        src = ""
+    if src and t["inside_m2"]:
+        src += " La superficie aproximada, medida sobre el plano, sin paredes."
     return lines, src, warns
 
 
+def notices(doc: dict) -> list[str]:
+    """Una frase por foto cambiada que lleva el material («El cielo de la terraza está cambiado, y se dice al
+    pie»). El aviso no se puede quitar mientras la foto sea esa."""
+    out = []
+    for x in photos(doc):
+        if not RM.disclosure(x):
+            continue
+        room = RM.ROOMS.get(x["room"], "") if x["room"] else ""
+        where = f"de {('la ' if room.endswith('a') else 'el ')}{room.lower()}" if room else f"«{x['name']}»"
+        if x["process"].get("op") == "lighting" and (x["process"].get("params") or {}).get("sky"):
+            out.append(f"El cielo {where} está cambiado, y se dice al pie")
+        elif x["process"].get("op") == "staging":
+            out.append(f"La foto {where} lleva muebles virtuales, y se dice al pie")
+        else:
+            out.append(f"La foto {where} está cambiada ({RM.EDITS[x['edit']].lower()}), y se dice al pie")
+    return out
+
+
 def signature(doc: dict) -> str:
-    """Huella de lo que lleva el material: datos, fuente, características, dirección, fotos y planos."""
-    data = [doc["name"], doc["address"], doc["facts"], doc["facts_source"], doc["features"],
+    """Huella de lo que lleva el material: datos, fuentes, características, dirección, fotos y planos."""
+    data = [doc["name"], RM.shown_address(doc), doc["facts"], doc["facts_source"], doc["fact_src"], doc["energy"],
+            doc["features"], doc["description"],
             [x["id"] for x in photos(doc)], [(p["id"], [(r["name"], r["area_m2"]) for r in p["rooms"]])
                                              for p in PL.plans(doc)]]
     return hashlib.sha1(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -122,13 +201,29 @@ def _footer(d, doc, src, notes, m):
               min(d["w"], d["h"]) * 0.013, color=MUTED)
 
 
-def _stamp(d, doc, kind):
-    d["realestate"] = {"property": doc["id"], "kind": kind, "sig": signature(doc), "t": time.time()}
+def _stamp(d, doc, kind, style=""):
+    d["realestate"] = {"property": doc["id"], "kind": kind, "style": style, "sig": signature(doc), "t": time.time(),
+                       "facts": dict(doc["facts"]), "energy": doc["energy"]["letter"],
+                       "address": RM.shown_address(doc), "photos": [x["id"] for x in photos(doc)]}
 
 
-def sheet(doc: dict) -> tuple[dict, list[str]]:
-    """Ficha A4 vertical: foto grande, tres pequeñas, datos, características y plano."""
-    d = G.new_design(210, 297, "mm", f"Ficha · {doc['name']}")
+ACCENT = "#1F8F5F"            # el verde de la lámina para el precio y la marca (contenido del folleto)
+
+
+def _price(doc) -> str:
+    return value_text(doc, "price") if "price" in doc["facts"] and RM.fact_source(doc, "price") else ""
+
+
+def _agency(d, doc, x, y, w, size):
+    if doc["client"]["agency"]:
+        _text(d, doc["client"]["agency"], x, y, w, size, bold=True, color=ACCENT)
+
+
+def sheet(doc: dict, style: str = "clear", size_mm=(210, 297)) -> tuple[dict, list[str]]:
+    """Ficha vertical (A4; el escaparate, A3): título, precio, foto grande, tres pequeñas, datos y, «Con plano», el
+    plano grande. Estilos `SHEET_STYLES`."""
+    style = style if style in SHEET_STYLES else "clear"
+    d = G.new_design(size_mm[0], size_mm[1], "mm", f"Ficha · {doc['name']}")
     W, H = d["w"], d["h"]
     m = W * 0.06
     lines, src, warns = facts(doc)
@@ -136,77 +231,109 @@ def sheet(doc: dict) -> tuple[dict, list[str]]:
     ph = photos(doc, 4)
     if not ph:
         warns.append("No hay fotos elegidas: la ficha sale sin fotos.")
-    _text(d, doc["name"], m, m, W - 2 * m, W * 0.05, bold=True)
-    if doc["address"]:
-        _text(d, doc["address"], m, m + W * 0.07, W - 2 * m, W * 0.025, color=MUTED)
-    top = m + W * 0.12
-    big_h = H * 0.33
+    top = m
+    big_h = H * (0.5 if style == "window" else 0.3)
     if ph:
         _photo(d, doc, ph[0], m, top, W - 2 * m, big_h, notes)
-    small_y = top + big_h + H * 0.03
-    sw = (W - 2 * m - 2 * W * 0.02) / 3
-    for i, x in enumerate(ph[1:4]):
-        _photo(d, doc, x, m + i * (sw + W * 0.02), small_y, sw, sw * 0.7, notes)
-    y = small_y + sw * 0.7 + H * 0.04
+    y = top + big_h + H * 0.025
+    _text(d, doc["name"], m, y, (W - 2 * m) * 0.65, W * 0.05, bold=True)
+    price = _price(doc)
+    if price:
+        _text(d, price, m + (W - 2 * m) * 0.6, y, (W - 2 * m) * 0.4, W * 0.045, bold=True, color=ACCENT,
+              align="right")
+    addr = RM.shown_address(doc)
+    sub = " · ".join(x for x in (addr, value_text(doc, "built_m2") + " construidos" if "built_m2" in doc["facts"]
+                                 and RM.fact_source(doc, "built_m2") else "") if x)
+    if sub:
+        _text(d, sub, m, y + W * 0.07, W - 2 * m, W * 0.022, color=MUTED)
+    y += W * 0.12
+    if style != "window" and len(ph) > 1:
+        sw = (W - 2 * m - 2 * W * 0.02) / 3
+        for i, x in enumerate(ph[1:4]):
+            _photo(d, doc, x, m + i * (sw + W * 0.02), y, sw, sw * 0.7, notes)
+        y += sw * 0.7 + H * 0.035
     col = (W - 2 * m) / 2
     if lines:
-        _text(d, "\n".join(lines), m, y, col - W * 0.02, W * 0.024)
+        _text(d, "\n".join(lines), m, y, col - W * 0.02, W * 0.021)
     if doc["features"]:
-        _text(d, "\n".join("· " + f for f in doc["features"][:12]), m + col, y, col, W * 0.022)
+        _text(d, "\n".join("· " + f for f in doc["features"][:10]), m + col, y, col, W * 0.02)
     plan = plan_image(doc)
-    if plan:
-        py = y + H * 0.16
+    if plan and style == "plan":
+        py = y + H * 0.15
         foot = H - m - 4 * H * 0.016 - H * 0.012           # el pie (fuente, avisos, agencia) va debajo
         if foot - py > H * 0.05:
             _plan(d, plan, m, py, W - 2 * m, foot - py)
     _footer(d, doc, src, notes, m)
-    _stamp(d, doc, "sheet")
+    _stamp(d, doc, "window" if size_mm[0] > 250 else "sheet", style)
     G.sync_page(d)
     return d, warns
 
 
-def brochure(doc: dict) -> tuple[dict, list[str]]:
-    """Folleto A4 horizontal de tres páginas: portada, galería y datos con el plano."""
-    d = G.new_design(297, 210, "mm", f"Folleto · {doc['name']}")
+def window(doc: dict, style: str = "window") -> tuple[dict, list[str]]:
+    """Ficha A3 con su foto grande, para el escaparate de la agencia."""
+    return sheet(doc, "window", (297, 420))
+
+
+def _page(d, i):
+    d["pages"].append({"bg": "#FFFFFF", "elements": []})
+    G.set_page(d, i)
+    G.ensure_pages(d)
+
+
+def brochure(doc: dict, style: str = "clear") -> tuple[dict, list[str]]:
+    """Folleto A4 vertical de cuatro páginas (`BROCHURE_PAGES`): portada, por dentro (el texto que escribe el
+    usuario y dos fotos), plano y datos. Estilos `BROCHURE_STYLES`."""
+    style = style if style in BROCHURE_STYLES else "clear"
+    d = G.new_design(210, 297, "mm", f"Folleto · {doc['name']}")
     W, H = d["w"], d["h"]
-    m = H * 0.07
+    m = W * 0.07
     lines, src, warns = facts(doc)
     notes: list[str] = []
-    ph = photos(doc, 7)
+    ph = photos(doc, 6)
     if not ph:
         warns.append("No hay fotos elegidas: el folleto sale sin fotos.")
     # 1 · portada
+    cover = H * (0.82 if style == "photo" else 0.66)
     if ph:
-        _photo(d, doc, ph[0], 0, 0, W, H * 0.78, notes)
-    _text(d, doc["name"], m, H * 0.81, W - 2 * m, H * 0.065, bold=True)
-    if doc["address"]:
-        _text(d, doc["address"], m, H * 0.9, W - 2 * m, H * 0.032, color=MUTED)
-    _stamp(d, doc, "brochure")
+        _photo(d, doc, ph[0], 0, 0, W, cover, notes)
+    _text(d, doc["name"], m, cover + H * 0.03, W - 2 * m, W * 0.07, bold=True)
+    if RM.shown_address(doc):
+        _text(d, RM.shown_address(doc), m, cover + H * 0.03 + W * 0.1, W - 2 * m, W * 0.03, color=MUTED)
+    _agency(d, doc, m, H - m - W * 0.04, W - 2 * m, W * 0.032)
+    _stamp(d, doc, "brochure", style)
     G.sync_page(d)
-    # 2 · galería (hasta 6)
-    d["pages"].append({"bg": "#FFFFFF", "elements": []})
-    G.set_page(d, 1)
-    G.ensure_pages(d)
-    cw, ch = (W - 2 * m - 2 * m * 0.4) / 3, (H - 2 * m - m * 0.8) / 2
-    for i, x in enumerate(ph[1:7]):
-        cx, cy = m + (i % 3) * (cw + m * 0.4), m + (i // 3) * (ch + m * 0.8)
-        _photo(d, doc, x, cx, cy, cw, ch * 0.86, notes)
-        if x["room"]:
-            _text(d, RM.ROOMS[x["room"]], cx, cy + ch * 0.9, cw, H * 0.022, color=MUTED)
+    # 2 · por dentro: dos fotos y el texto escrito por el usuario (nada redactado por PhootFlow)
+    _page(d, 1)
+    for i, x in enumerate(ph[1:3]):
+        _photo(d, doc, x, m, m + i * H * 0.31, W - 2 * m, H * 0.27, notes)
+    _text(d, "Por dentro", m, m + H * 0.63, W - 2 * m, W * 0.05, bold=True)
+    if doc["description"].strip():
+        _text(d, doc["description"].strip(), m, m + H * 0.63 + W * 0.08, W - 2 * m, W * 0.026)
+    else:
+        warns.append("«Por dentro» no lleva texto: escríbelo tú (nada se redacta solo).")
     G.sync_page(d)
-    # 3 · datos y plano
-    d["pages"].append({"bg": "#FFFFFF", "elements": []})
-    G.set_page(d, 2)
-    G.ensure_pages(d)
-    col = (W - 2 * m) * 0.42
-    _text(d, "El inmueble", m, m, col, H * 0.05, bold=True)
-    if lines:
-        _text(d, "\n".join(lines), m, m + H * 0.1, col, H * 0.03)
-    if doc["features"]:
-        _text(d, "\n".join("· " + f for f in doc["features"][:14]), m, m + H * 0.42, col, H * 0.026)
+    # 3 · plano
+    _page(d, 2)
+    _text(d, "Plano", m, m, W - 2 * m, W * 0.05, bold=True)
     plan = plan_image(doc)
     if plan:
-        _plan(d, plan, m + col + m, m, W - 3 * m - col, H - 2 * m - H * 0.12)
+        _plan(d, plan, m, m + W * 0.1, W - 2 * m, H * 0.7)
+    t = PL.totals(doc)
+    if t["inside_m2"]:
+        _text(d, "Superficies aproximadas, medidas sobre el plano. Superficie útil según "
+              + (RM.fact_source(doc, "usable_m2") or "el documento") + "." if "usable_m2" in doc["facts"]
+              else "Superficies aproximadas, medidas sobre el plano.", m, H - m - W * 0.06, W - 2 * m, W * 0.022,
+              color=MUTED)
+    G.sync_page(d)
+    # 4 · datos
+    _page(d, 3)
+    if len(ph) > 3:
+        _photo(d, doc, ph[3], 0, 0, W, H * 0.38, notes)
+    _text(d, "Los datos", m, H * 0.42, W - 2 * m, W * 0.06, bold=True)
+    if lines:
+        _text(d, "\n".join(lines), m, H * 0.42 + W * 0.1, W - 2 * m, W * 0.03)
+    if doc["features"]:
+        _text(d, "\n".join("· " + f for f in doc["features"][:10]), m, H * 0.72, W - 2 * m, W * 0.025)
     _footer(d, doc, src, notes, m)
     G.sync_page(d)
     G.set_page(d, 0)
@@ -214,8 +341,8 @@ def brochure(doc: dict) -> tuple[dict, list[str]]:
     return d, warns
 
 
-def social(doc: dict) -> tuple[dict, list[str]]:
-    """Publicación 1080 × 1350 (4:5): foto, nombre y, si están verificados, dormitorios, baños y superficie."""
+def social(doc: dict, style: str = "") -> tuple[dict, list[str]]:
+    """Publicación 1080 × 1350 (4:5): foto, nombre y, si tienen fuente, dormitorios, baños y superficie."""
     d = G.new_design(1080, 1350, "px", f"Redes · {doc['name']}")
     W, H = d["w"], d["h"]
     m = W * 0.06
@@ -229,10 +356,9 @@ def social(doc: dict) -> tuple[dict, list[str]]:
     _text(d, doc["name"], m, H * 0.76, W - 2 * m, W * 0.06, bold=True)
     f = doc["facts"]
     bits = []
-    if src:
-        for k, word in (("bedrooms", "dorm."), ("bathrooms", "baños"), ("built_m2", "m²")):
-            if k in f:
-                bits.append(f"{coma(f[k]):g} {word}")
+    for k, word in (("bedrooms", "dorm."), ("bathrooms", "baños"), ("built_m2", "m²")):
+        if k in f and RM.fact_source(doc, k):
+            bits.append(f"{coma(f[k]):g} {word}")
     if bits:
         _text(d, "  ·  ".join(bits), m, H * 0.84, W - 2 * m, W * 0.04, color=MUTED)
     _footer(d, doc, src, notes, m)
@@ -241,20 +367,83 @@ def social(doc: dict) -> tuple[dict, list[str]]:
     return d, warns
 
 
-BUILDERS = {"sheet": sheet, "brochure": brochure, "social": social}
+BUILDERS = {"sheet": sheet, "brochure": brochure, "social": social, "window": window}
 
 
-def make(cfg: str, doc: dict, kind: str) -> tuple[str, list[str]]:
+def make(cfg: str, doc: dict, kind: str, style: str = "") -> tuple[str, list[str]]:
     """Crea el diseño en Graphics y lo apunta en la propiedad. Devuelve (ruta, avisos)."""
-    d, warns = BUILDERS[kind](doc)
+    d, warns = BUILDERS[kind](doc, style) if style else BUILDERS[kind](doc)
     path = G.save(d, G.designs_dir(cfg))
-    doc["deliveries"].append({"kind": "marketing", "what": kind, "design": d["id"], "path": path,
-                              "sig": d["realestate"]["sig"], "t": time.time()})
+    st = d["realestate"]
+    doc["deliveries"].append({"id": RM.new_id("m"), "kind": "marketing", "what": kind, "style": st["style"],
+                              "design": d["id"], "path": path, "sig": st["sig"], "t": time.time(),
+                              "facts": st["facts"], "energy": st["energy"], "address": st["address"],
+                              "photos": st["photos"]})
     RM.log(doc, f"{KINDS[kind]} en Graphics")
     return path, warns
 
 
+def latest(doc: dict, kind: str) -> dict | None:
+    xs = [x for x in doc["deliveries"] if x.get("kind") == "marketing" and x.get("what") == kind
+          and not x.get("replaced")]
+    return max(xs, key=lambda x: x.get("t", 0)) if xs else None
+
+
 def outdated(doc: dict) -> list[dict]:
-    """El material hecho antes de cambiar los datos, las fotos o los planos (se avisa; nada se rehace solo)."""
+    """El material hecho antes de cambiar los datos, las fotos o los planos (se avisa; nada se rehace solo). «Dejarlos»
+    (`keep`) lo da por bueno hasta el siguiente cambio."""
     sig = signature(doc)
-    return [x for x in doc["deliveries"] if x.get("kind") == "marketing" and x.get("sig") != sig]
+    return [x for x in doc["deliveries"] if x.get("kind") == "marketing" and not x.get("replaced")
+            and x.get("sig") != sig and x.get("kept") != sig]
+
+
+def changes(doc: dict, entry: dict) -> list[str]:
+    """Qué ha cambiado desde que se hizo (en palabras): «El precio ha cambiado: 245.000 → 239.000 €»."""
+    out = []
+    old = entry.get("facts") or {}
+    for k, (label, _u, _) in RM.FACTS.items():
+        a, b = old.get(k), doc["facts"].get(k)
+        if a == b:
+            continue
+        if k == "price" and a is not None and b is not None:
+            out.append(f"El precio ha cambiado: {a:,.0f} → {b:,.0f} €".replace(",", "."))
+        elif b is None:
+            out.append(f"Ya no hay {label.lower()}")
+        else:
+            out.append(f"{label} ha cambiado")
+    if entry.get("energy", "") != doc["energy"]["letter"]:
+        out.append("La etiqueta energética ha cambiado" if entry.get("energy") else "Ya hay etiqueta energética")
+    if entry.get("address", None) not in (None, RM.shown_address(doc)):
+        out.append("La dirección que se enseña ha cambiado")
+    if entry.get("photos") is not None and entry["photos"] != [x["id"] for x in photos(doc)]:
+        out.append("Han cambiado las fotos")
+    if not out and entry.get("sig") != signature(doc):
+        out.append("Han cambiado los datos o el plano")
+    return out
+
+
+def keep(doc: dict, entry: dict) -> None:
+    """«Dejarlos»: se queda como está y no se vuelve a avisar hasta el siguiente cambio."""
+    entry["kept"] = signature(doc)
+
+
+def update(cfg: str, doc: dict, entry: dict) -> tuple[str, list[str]]:
+    """«Ponerlos al día»: otro diseño con lo de ahora (el de antes no se borra ni se pisa)."""
+    path, warns = make(cfg, doc, entry["what"], entry.get("style") or "")
+    entry["replaced"] = doc["deliveries"][-1]["id"]
+    return path, warns
+
+
+def export_pdf(path: str, out: str) -> str:
+    """El diseño a PDF (sin sangrado ni marcas: para la agencia y el móvil)."""
+    d = G.load(path)
+    return G.export_pdf(d, out, G.ImageCache(), bleed_mm=0.0, marks=False)
+
+
+def preview(path: str, px: int = 900) -> list:
+    """Las páginas del diseño como QImage (para ver cómo queda)."""
+    d = G.load(path)
+    out = []
+    for pv in G.page_views(d) if d.get("pages") else [d]:
+        out.append(G.render_image(pv, G.ImageCache(), px / max(pv["w"], pv["h"]), opaque=True))
+    return out

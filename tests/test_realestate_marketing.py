@@ -70,6 +70,7 @@ class MarketingTest(unittest.TestCase):
 
     def test_sheet_brochure_social(self):
         self.doc["facts_source"] = "Nota simple del Registro"
+        self.doc["description"] = "Salón con salida a la terraza."
         photos = MK.photos(self.doc)
         self.assertEqual(photos[0]["room"], "salon")
         self.assertEqual(photos[-1]["edit"], "composite", "el resultado sustituye a su original")
@@ -78,17 +79,18 @@ class MarketingTest(unittest.TestCase):
             self.assertFalse(warns, (kind, warns))
             txt = self._texts(path)
             self.assertIn("Datos: Nota simple del Registro.", txt)
-            if kind != "social":
+            if kind in ("sheet", "brochure", "window"):
                 self.assertIn("Dormitorios: 2", txt)
-                self.assertIn("Estancias medidas: 47,2 m²", txt)
-                self.assertIn(RM.STAGING_DISCLOSURE, txt, "el amueblado virtual lo dice")
+                self.assertIn("Superficie aproximada de las estancias: 47,2 m²", txt)
+                if kind != "window":                               # el escaparate lleva solo la foto grande
+                    self.assertIn(RM.STAGING_DISCLOSURE, txt, "el amueblado virtual lo dice")
                 self.assertNotIn("Baños", txt, "lo que falta no se nombra")
             else:
                 self.assertIn("2 dorm.", txt)
-        self.assertEqual(len(G.load(MK.make(self.cfg, self.doc, "brochure")[0])["pages"]), 3)
+        self.assertEqual(len(G.load(MK.make(self.cfg, self.doc, "brochure")[0])["pages"]), 4)
         self.assertEqual(MK.outdated(self.doc), [])
         RM.set_fact(self.doc, "bathrooms", 1)
-        self.assertEqual(len(MK.outdated(self.doc)), 4, "cambió un dato: avisa de todo lo hecho")
+        self.assertEqual(len(MK.outdated(self.doc)), 5, "cambió un dato: avisa de todo lo hecho")
 
 
 if __name__ == "__main__":

@@ -394,11 +394,11 @@ def totals(doc: dict) -> dict:
             "outside_m2": round(outside, 2), "missing": missing}
 
 
-DOC_AREAS = (("usable_m2", "útil"), ("built_m2", "construida"))
+DOC_AREAS = (("usable_m2", "útil"),)      # la construida lleva paredes y zonas comunes: no se compara
 
 
 def compare_document(doc: dict) -> dict | None:
-    """Si la suma de dentro no cuadra con la superficie del documento (la útil; si no hay, la construida): {sum,
+    """Si la suma de dentro no cuadra con la superficie útil del documento: {sum,
     value, kind, source}. En la ficha y el folleto va la del documento; la suma solo como «superficie aproximada»."""
     t = totals(doc)
     if not t["inside_m2"]:

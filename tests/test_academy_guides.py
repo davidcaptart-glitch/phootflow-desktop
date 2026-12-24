@@ -160,7 +160,8 @@ class Guides(unittest.TestCase):
         for gid, folder, extra in (("celebration-boda-completa", "celebration", ()),
                                    ("nightlife-noche-completa", "nightlife", ()),
                                    ("sports-club-y-partidos", "sports", ()),
-                                   ("product-fotos-para-la-tienda", "product", ())):
+                                   ("product-fotos-para-la-tienda", "product", ()),
+                                   ("inmobiliaria-plano-ficha-entrega", "realestate", ())):
             self._check_guide(gid, [os.path.join(folder, f) for f in os.listdir(os.path.join(ROOT, folder))
                                     if f.endswith(".py")] + list(extra))
             body = next(g for g in self.guides if g["id"] == gid)["body_md"].lower()

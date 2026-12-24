@@ -37,6 +37,6 @@ REAL_ESTATE = register(Workspace(
                ("staging", "Amueblado virtual (señalizado)", "planned"),
                ("exteriors", "Exteriores y cielo", "planned"),
                ("plans", "Planos", DEVELOPMENT),
-               ("marketing", "Fichas y dossier", "planned"),
+               ("marketing", "Ficha y folleto", DEVELOPMENT),
                ("gallery", "Galería y entrega", "planned")),
 ))

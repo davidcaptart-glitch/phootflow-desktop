@@ -160,6 +160,7 @@ def normalize(doc: dict) -> dict:
     d["energy"] = {"letter": e.get("letter") if e.get("letter") in ENERGY else "",
                    "consumption": _num(e.get("consumption"), None, 0, 1e5)}
     d["zone"] = _s(d.get("zone"), 120)
+    d["description"] = _s(d.get("description"), 3000)     # el texto de «Por dentro»: lo escribe el usuario
     d["address_show"] = d.get("address_show") if d.get("address_show") in ADDRESS_SHOW else "zone"
     d["features"] = [_s(x, 120) for x in d.get("features") or [] if str(x or "").strip()][:100]
     c = d.get("client") if isinstance(d.get("client"), dict) else {}

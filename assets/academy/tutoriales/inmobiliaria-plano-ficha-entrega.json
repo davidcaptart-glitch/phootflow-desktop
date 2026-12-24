@@ -1,0 +1,39 @@
+{
+ "id": "inmobiliaria-plano-ficha-entrega",
+ "schema": 1,
+ "title": "Real Estate: el plano a escala, la ficha, el folleto y la entrega",
+ "summary": "Poner el plano a escala, marcar las estancias, hacer la ficha y el folleto con los datos comprobados y entregar a la agencia.",
+ "body_md": "## 1. El plano a escala\nEn **Planos**, abre el plano: una foto, un PDF, un SVG o un DXF. El archivo de partida no se toca.\n\nTraza una pared de punta a punta y escribe lo que mide. Luego traza otra y escribe también su medida: si las dos\ncuadran, el plano está a escala. Abajo queda de dónde sale la medida y quién la tomó.\n\n## 2. Las estancias\nPulsa **Marcar las estancias ›** y arrastra de esquina a esquina sobre cada cuarto. Tú le pones el nombre y el uso:\nnada se adivina mirando el plano. Las esquinas se pueden mover después.\n\nLa suma es la de dentro, sin paredes; la terraza va aparte. Si no cuadra con el documento, el folleto lleva la del\ndocumento y la suma solo como «superficie aproximada».\n\n## 3. La ficha\nEn **Ficha y folleto**, cada dato dice de dónde sale: la nota simple, el cliente, el catastro. Lo que falta dice\n«Falta»; pulsa **Ponerlo** y escribe también su fuente. Un dato sin fuente no sale en la ficha.\n\nElige qué dirección se enseña: solo la zona, la calle o completa. Si falta la etiqueta energética, te avisa\n(**Añadirla**), pero puedes seguir.\n\nElige el estilo, **Clara**, **Con plano** o **Escaparate**, y pulsa **Guardar en PDF…**. Con **Abrir en GRAPHICS**\nla retocas.\n\n## 4. El folleto\nSon cuatro páginas: portada, por dentro, plano y datos. El texto de «Por dentro» lo escribes tú, con\n**Texto de «Por dentro»…**: no se redacta nada solo.\n\nUna foto cambiada (por ejemplo, el cielo) lleva su aviso al pie, y no se puede quitar mientras la foto sea esa. Si\ncambias el precio después de hacerlo, te lo dice. **Ponerlos al día** hace uno nuevo; **Dejarlos** lo deja como está.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "El plano, la ficha y el folleto en PDF, y las fotos para portales e imprenta.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.inmobiliaria"
+ ],
+ "envs": [
+  "studio",
+  "graphics"
+ ],
+ "workspaces": [
+  "real-estate"
+ ],
+ "actions": [],
+ "techniques": [
+  "plano",
+  "ficha",
+  "folleto",
+  "entrega"
+ ],
+ "programs": [
+  "CubiCasa"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
