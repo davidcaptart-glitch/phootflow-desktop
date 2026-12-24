@@ -46,7 +46,117 @@ def figure_picture(char: dict, w: int, h: int, dpr: float = 1.0) -> QPixmap:
     n = FG.draw(char, 1000, 0, 0)
     b = VG.node_bbox(n) or (0, 0, 0, 0)
     side = max(420, -b[0] + 25, b[2] + 25)                         # lo que lleva en la mano, entero
-    return picture([n], w, h, (-side, min(-1130, b[1] - 25), side, 45), dpr)
+    top = min(-1130, b[1] - 25)
+    return picture(backdrop(char, w, h, (-side, top, side, 45)) + [n], w, h, (-side, top, side, 45), dpr)
+
+
+def backdrop(char: dict, w: int, h: int, box: tuple) -> list[dict]:
+    """El fondo del cómic para un dibujo de ese tamaño que enseña `box`."""
+    c = AN.clean_character(char)
+    if c["style"] != "comic" or c["back"]["kind"] == "nada":
+        return []
+    from illustration import comic
+    from illustration.ink import box as rect
+    k = min(w / (box[2] - box[0]), h / (box[3] - box[1]))
+    W, H = w / k + 4, h / k + 4
+    x, y = (box[0] + box[2] - W) / 2, (box[1] + box[3] - H) / 2
+    out = [rect(x, y, W, H, 0, c["back"]["colors"][0])]
+    return out + ([comic.dots(x, y, W, H, c["back"]["colors"][1], max(5, h / 34) / k)] if c["back"]["kind"] == "puntos" else [])
+
+
+class Pieces(QWidget):
+    """Las piezas del personaje, sueltas, cada una con su nombre."""
+    NAMES = (("Cabeza", "Cabeza"), ("Ropa", "Ropa"), ("Brazo derecha", "Brazo"), ("Pierna izquierda", "Pierna"), ("Brazo izquierda", "Brazo"))
+
+    def __init__(self):
+        super().__init__()
+        self.char, self._pm, self._key = None, None, None
+        self.setFixedWidth(128)
+
+    def set_char(self, char: dict | None) -> None:
+        self.char, self._key = char, None
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        r = QPainterPath()
+        r.addRoundedRect(QRectF(self.rect()), 8, 8)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillPath(r, QColor(SC.PAPER))
+        key = (self.width(), self.height())
+        if self.char and self._key != key:
+            c = AN.clean_character(self.char)
+            kids = {n["name"]: n for n in FG.draw(c, 1000)["children"]}
+            belt = [n for n in FG.draw(c, 1000)["children"] if n["name"] in ("Cuello de la camisa", "Cinturón")]
+            h = (self.height() - 8) // len(self.NAMES)
+            self._pm = []
+            for k, title in self.NAMES:
+                n = kids.get(k)
+                if n is None:
+                    continue
+                nodes = [n] + (belt if k == "Ropa" else [])
+                b = VG.node_bbox(n)
+                m = .06 * max(b[2] - b[0], b[3] - b[1])
+                self._pm.append((title, picture(nodes, self.width() - 16, h - 22, (b[0] - m, b[1] - m, b[2] + m, b[3] + m), self.devicePixelRatioF())))
+            self._key = key
+        p.setPen(QColor(SC.FG.INK))
+        if self.char:
+            h = (self.height() - 8) // len(self.NAMES)
+            for i, (title, pm) in enumerate(self._pm):
+                p.drawPixmap(8, 4 + i * h, pm)
+                p.drawText(QRectF(0, 4 + i * h + h - 22, self.width(), 18), Qt.AlignCenter, title)
+        p.end()
+
+
+class Swatch(QAbstractButton):
+    """Un color con su sombra. Clic en el primero = el color; en el segundo, la sombra."""
+    color_, shade_ = Signal(), Signal()
+
+    def __init__(self, title: str, color: str, shade: str = "", own: bool = False):
+        super().__init__()
+        self.title, self.c, self.d, self.own = title, color, shade, own
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName(title)
+        self.setToolTip(f"{title}: clic en el color para cambiarlo" + ("; en el segundo, su sombra" if shade else ""))
+        self.setFixedHeight(36)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.clicked.connect(self.color_)
+
+    def sizeHint(self) -> QSize:
+        return QSize(180, 36)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self.d and 34 <= e.position().x() <= 60 and self.rect().contains(e.position().toPoint()):
+            self.setDown(False)
+            self.shade_.emit()
+        else:
+            super().mouseReleaseEvent(e)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on = self.underMouse() or self.hasFocus()
+        p.setPen(QPen(QColor(VK.space_color(VK._ws(WS)) if on else T.LINE), 1))
+        p.setBrush(QColor(T.SURFACE_2))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 8, 8)
+        x = 8
+        for c in (self.c, self.d) if self.d else (self.c,):
+            p.setBrush(QColor(c))
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(QRectF(x, 6, 24, 24), 6, 6)
+            x += 28
+        p.setPen(QColor(T.TEXT))
+        p.drawText(QRectF(x + 6, 0, self.width() - x - 10, 36), Qt.AlignVCenter | Qt.AlignLeft, self.title)
+        if self.own:
+            p.setPen(QColor(T.MUTED))
+            p.drawText(QRectF(0, 0, self.width() - 10, 36), Qt.AlignVCenter | Qt.AlignRight, "a mano")
+        p.end()
+
+    def enterEvent(self, _e) -> None:
+        self.update()
+
+    def leaveEvent(self, _e) -> None:
+        self.update()
 
 
 def guide_picture(char: dict, w: int, h: int, dpr: float = 1.0, pad: float = 60) -> QPixmap:
@@ -227,6 +337,7 @@ class Stage(QWidget):
         self.focus_key = "W1" if mode == "pose" else ""
         self.opacity = SOFT
         self._panning = None
+        self.wide = self.VIEW.width() / 2
         self.setMouseTracking(True)
         self.setMinimumSize(320, 260)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -234,11 +345,20 @@ class Stage(QWidget):
 
     def set_char(self, char: dict | None, paint=None) -> None:
         self.char, self.paint = char, paint
+        if not self.drag:
+            self._reach()
         self.update()
+
+    def _reach(self) -> None:
+        """Que quepan los brazos abiertos; mientras se arrastra, el papel no se mueve."""
+        self.wide = self.VIEW.width() / 2
+        if self.char and self.mode == "pose":
+            J = self.joints()
+            self.wide = min(SC.SIDE / 2, max([self.wide] + [abs(J[k][i][0] - self.VIEW.center().x()) + 170 for k in "EWKA" for i in (0, 1)]))
 
     # ---------------------------------------------------------------- papel ↔ ventana
     def _k(self) -> float:
-        return min((self.width() - 20) / self.VIEW.width(), (self.height() - 20) / self.VIEW.height()) * self.zoom
+        return min((self.width() - 20) / (2 * self.wide), (self.height() - 20) / self.VIEW.height()) * self.zoom
 
     def to_view(self, x: float, y: float) -> QPointF:
         k, c = self._k(), self.VIEW.center()
@@ -269,7 +389,23 @@ class Stage(QWidget):
         a = self.to_view(0, 0)
         k = self._k()
         paper = QRectF(a.x(), a.y(), SC.SIDE * k, SC.SIDE * k).intersected(QRectF(self.rect()).adjusted(6, 6, -6, -6))
+        back = SC.back_layer(self.char) if self.char and self.mode == "pose" else None
         p.fillRect(paper, QColor(SC.PAPER))
+        if back:                                                   # el cómic se mueve tal como es: entero y con su fondo
+            key = (repr(self.char["back"]), round(k, 5), a.x(), a.y(), self.size())
+            if getattr(self, "_back_key", None) != key:
+                self._back_pm = QPixmap(self.size() * self.devicePixelRatioF())
+                self._back_pm.setDevicePixelRatio(self.devicePixelRatioF())
+                self._back_pm.fill(Qt.transparent)
+                q = QPainter(self._back_pm)
+                q.setRenderHint(QPainter.Antialiasing)
+                q.setClipRect(paper)
+                q.translate(a)
+                q.scale(k, k)
+                paint_nodes(q, back["children"])
+                q.end()
+                self._back_key = key
+            p.drawPixmap(0, 0, self._back_pm)
         if self.char is None:
             p.setPen(QColor(SC.FG.INK))
             p.drawText(paper, Qt.AlignCenter | Qt.TextWordWrap, "La hoja está en blanco: no hay muñeco que mover.\nVe a «Pintar» para dibujar.")
@@ -277,6 +413,7 @@ class Stage(QWidget):
             return
         p.setClipRect(paper)
         J = self.joints()
+        whole = self.mode == "pose" and self.char["style"] == "comic"
         p.save()
         p.translate(a)
         p.scale(k, k)
@@ -293,11 +430,15 @@ class Stage(QWidget):
             q.end()
             p.save()
             p.resetTransform()
-            p.setOpacity(self.opacity if self.guide else 1.0)
+            p.setOpacity(self.opacity if self.guide and not whole else 1.0)
             p.drawPixmap(0, 0, pm)
             p.restore()
         w = 2.2 / k
-        if self.guide:
+        if self.guide and whole:                                   # solo los huesos, para ver el dibujo
+            p.setPen(QPen(QColor(GD.COLOR), w, Qt.SolidLine, Qt.RoundCap))
+            for x, y in [(J["neck"], J["hip"]), (J["neck"], J["C"]), J["S"], J["H"]] + [(J[m][i], J[n][i]) for m, n in ("SE", "EW", "HK", "KA") for i in (0, 1)]:
+                p.drawLine(QPointF(*x), QPointF(*y))
+        elif self.guide:
             c = AN.clean_character(self.char)
             nodes = GD.body(c, J, w)
             if self.mode == "body":
@@ -389,6 +530,7 @@ class Stage(QWidget):
         was, self.drag, self._panning = self.drag, "", None
         if was:
             self.dropped.emit()
+            self._reach()
         self.update()
 
     def wheelEvent(self, e) -> None:
@@ -434,6 +576,11 @@ class FacePanel(QWidget):
             a, b, down = next((v for k, v in on.items() if not self.is_guide and k in self.char["look"]["with"]), (1.25, 1.55, 0))
             size = min(w / a, h / b)
             node = SC.VM.group(F.guide(F.clean(self.char["face"]), GD.COLOR, 2 / size), "") if self.is_guide else FG.draw_head(self.char, 1, 0, 0)
+            if not self.is_guide:
+                p.save()
+                p.translate(w / 2, h / 2)
+                paint_nodes(p, backdrop(self.char, w, h, (-w / 2, -h / 2, w / 2, h / 2)))
+                p.restore()
             p.save()
             p.translate(w / 2, h / 2 + (0 if self.is_guide else (down - .02) * size))
             p.scale(size, size)

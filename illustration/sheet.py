@@ -75,10 +75,12 @@ def build(name: str, char: dict | None, sheet: dict, drawing: str = "") -> dict:
             c = dict(copy.deepcopy(char), face=dict(F.clean(char["face"]), mood=m, amount=1.0, yaw=0.0, pitch=0.0))
             c["look"]["with"] = [e for e in c["look"]["with"] if e in ("gafas", "barba")]
             x = GAP + 170 + i * 330
-            faces += [FG.draw_head(c, 270, x, 1770), _label(F.MOODS[m][0], x, 2030)]
+            head = FG.draw_head(c, 270, x, 1770)
+            low = VG.node_bbox(head)[3]                            # el pelo largo no pisa el nombre
+            faces += [head, _label(F.MOODS[m][0], x, max(2030, low + 40))]
     cols = []
     if char and s["colors"]:
-        cs = FG.colors(char["look"])
+        cs = FG.colors(char["look"], char["style"])
         x0 = W - GAP - len(cs) * 118
         if s["moods"]:
             x0 = max(x0, GAP + 170 + len(s["moods"]) * 330 - 100)

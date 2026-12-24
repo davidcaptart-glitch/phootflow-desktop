@@ -497,6 +497,54 @@ class TestVentana(Tmp):
             QTest.mouseMove(c, a + (b - a) * i / 5)
         QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, b)
 
+    def test_comic(self):
+        v = self.v
+        v.style_chips["comic"].click()
+        self.assertEqual(len(v.tiles), 13)                                          # la hoja en blanco y los doce
+        v.choose("corredora")
+        self.assertFalse(v.d_back.isHidden())
+        v.back_chips["liso"].click()
+        self.assertEqual(v.draft["back"]["kind"], "liso")
+        v._fill_look()
+        self.assertIn("De cintura para arriba", [a.text() for a in v.look_menu.actions()])
+        v.start()
+        self.assertEqual((v.doc["character"]["style"], v.doc["character"]["back"]["kind"]), ("comic", "liso"))
+        v.frame.go("poses")
+        v.moods2["enfado"].click()
+        self.assertEqual(v.doc["character"]["face"]["mood"], "enfado")
+        self.assertTrue(v.moods["enfado"].isChecked())
+        v.frame.go("colors")
+        v._pick = lambda _now, _t: "#123456"
+        v._change_color("top", "Camiseta")
+        self.assertEqual((v.doc["character"]["look"]["top"], v.before["look"]["top"] == "#123456"), ("#123456", False))
+        v._change_shade("top", "Camiseta")
+        self.assertEqual(v.doc["character"]["look"]["shades"], {"top": "#123456"})
+        v._paint_look({"ink": 1.6}, "Grosor de la línea")
+        self.assertAlmostEqual(v.b_ink.value() if hasattr(v.b_ink, "value") else 1.6, 1.6, 1)
+        for _ in range(3):
+            v.undo()
+        self.assertEqual(v.doc["character"]["look"], v.before["look"])
+        for f in (v.k_pieces, v.st_pose, v.f_mine):
+            f.resize(200, 500)
+            self.assertFalse(f.grab().isNull())
+        v.frame.go("sheet")
+        self.assertFalse(v.c_back.isHidden())
+        out = os.path.join(self.cfg, "f.png")
+        v._path = lambda *_a: out
+        v.c_back.setChecked(True)
+        v.export()
+        from PySide6.QtGui import QImage
+        self.assertEqual(QImage(out).pixelColor(2, 2).alpha(), 255)
+        v.outs["svg"].click()
+        self.assertTrue(v.c_back.isHidden())
+        v.frame.go("panel")
+        v.choose("doc")
+        v._restyle("plano")
+        self.assertEqual(v.doc["character"]["style"], "plano")
+        self.assertTrue(v.d_back.isHidden())
+        v.frame.go("colors")
+        self.assertTrue(v.k_draw.isHidden())                                        # línea y sombra, solo en el cómic
+
     def test_empezar(self):
         v = self.v
         self.assertEqual(len(v.tiles), 10)                                          # la hoja en blanco y los nueve

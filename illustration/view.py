@@ -9,9 +9,9 @@ import os
 import time
 
 from PySide6.QtCore import QRectF, QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMenu, QMessageBox, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
+                               QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 import flow_history as FH
 import icons as I
@@ -27,7 +27,7 @@ from illustration import scene as SC
 from illustration import store as ST
 from illustration.ink import at, group
 from illustration.paint_page import PaintPage
-from illustration.parts import WS, Bar, FacePanel, Option, PicCard, Stage, figure_picture, guide_picture, picture
+from illustration.parts import WS, Bar, FacePanel, Option, PicCard, Pieces, Stage, Swatch, backdrop, figure_picture, guide_picture, picture
 from textos import claro
 
 APP, TITLE = "PhootFlow", "ILUSTRACIÓN"
@@ -158,6 +158,7 @@ class IllustrationView(QWidget):
         self.paint.next_step.connect(lambda: self.frame.go("sheet"))
         for key, title, icon, w in (("panel", "Personajes", "person", self._start_page()), ("measures", "Medidas", "sliders", self._body_page()),
                                     ("poses", "Posturas", "dance", self._pose_page()), ("face", "Cara y manos", "eyes", self._face_page()),
+                                    ("colors", "Colores", "palette", self._color_page()),
                                     ("paint", "Pintar", "pencil", self.paint), ("sheet", "Hoja del personaje", "layers", self._sheet_page())):
             self.frame.add_page(key, title, icon, w)
             self.frame.nav.item(self.frame.nav.count() - 1).setToolTip(title)
@@ -229,10 +230,11 @@ class IllustrationView(QWidget):
         r.addStretch(1)
         r.addWidget(_lab("Estilo", "muted", False))
         self.style_chips = {}
+        gs = QButtonGroup(w)
         for k, (n, ready) in FG.STYLES.items():
-            c = self.style_chips[k] = _chip(n if ready else f"{n} · {SOON}", "" if ready else "Se está dibujando", ready)
+            c = self.style_chips[k] = _chip(n if ready else f"{n} · {SOON}", "" if ready else "Se está dibujando", k == FG.DEFAULT_STYLE, self._fill_grid)
             c.setEnabled(ready)
-            c.clicked.connect(lambda _=False, b=c: b.setChecked(True))
+            gs.addButton(c)
             r.addWidget(c)
         v.addLayout(r)
         r = QHBoxLayout()
@@ -261,7 +263,7 @@ class IllustrationView(QWidget):
         side.setSpacing(0)
         c, d = _column(270)
         side.addWidget(c, 1)
-        self.d_pic = PicCard("", size=(240, 196))
+        self.d_pic = PicCard("", size=(240, 176))
         self.d_pic.setEnabled(False)
         self.d_name, self.d_text = _lab("", "h1"), _lab("", "muted")
         for x in (self.d_pic, self.d_name, self.d_text):
@@ -276,6 +278,18 @@ class IllustrationView(QWidget):
         self.look_menu.aboutToShow.connect(self._fill_look)
         self.b_look.setMenu(self.look_menu)
         d.addWidget(self.b_look)
+        self.d_back = QWidget()
+        x = QHBoxLayout(self.d_back)
+        x.setContentsMargins(0, 0, 0, 0)
+        x.setSpacing(6)
+        x.addWidget(_head("Fondo"))
+        x.addStretch(1)
+        self.back_chips, gb = {}, QButtonGroup(w)
+        for k, n in (("puntos", "Puntos"), ("liso", "Liso"), ("nada", "Ninguno")):
+            c = self.back_chips[k] = _chip(n, "Para dibujar encima. La imagen sale sin fondo, salvo que lo pidas al guardar", False, lambda k=k: self._backdrop(k))
+            gb.addButton(c)
+            x.addWidget(c)
+        d.addWidget(self.d_back)
         self.d_with = _head("Empezar con")
         d.addWidget(self.d_with)
         self.c_whole = _chip("El dibujo entero", on=True)
@@ -305,8 +319,10 @@ class IllustrationView(QWidget):
             rows.append(("doc", self.doc["name"], "En curso", self.doc["character"]))
         if what == "Todos":
             rows.append(("blank", "Hoja en blanco", "", None))
-        mine = ST.own_characters(self.cfg)
-        rows += [(c["id"], c["name"], c["group"], c) for c in AN.characters() + mine if what in ("Todos", c["group"])]
+        rows += [(c["id"], c["name"], c["group"], c) for c in self._gallery() if what in ("Todos", c["group"])]
+        if self.style() != getattr(self, "_style_was", self.style()) and self.chosen != "doc":
+            self.draft, self.chosen = None, self.chosen if any(k == self.chosen for k, *_ in rows) else ""
+        self._style_was = self.style()
         for i, (key, name, sub, c) in enumerate(rows):
             t = PicCard(name, (lambda w, h, r, c=c: figure_picture(c, w, h, r)) if c else None, sub, (120, 178),
                         "Dibujas desde cero")
@@ -322,11 +338,45 @@ class IllustrationView(QWidget):
         self.grid.setRowStretch(len(rows) // 5 + 1, 1)
         self.choose(self.chosen if self.chosen in self.tiles else next(iter(self.tiles), self.chosen))
 
+    def style(self) -> str:
+        """El estilo que se está mirando en la galería."""
+        return next((k for k, b in self.style_chips.items() if b.isChecked()), FG.DEFAULT_STYLE)
+
+    def _gallery(self) -> list[dict]:
+        s = self.style()
+        return AN.characters(s) + [c for c in ST.own_characters(self.cfg) if c["style"] == s]
+
+    def _backdrop(self, kind: str) -> None:
+        c = self._char()
+        if c is None:
+            return
+        c = dict(c, back=dict(c["back"], kind=kind))
+        if self.chosen == "doc":
+            self._edit({"back": c["back"]}, "Cambiar el fondo")
+            self._commit()
+        else:
+            self.draft = c
+        self.tiles[self.chosen].refresh(lambda w, h, r: figure_picture(c, w, h, r))
+        self._show_choice()
+
+    def _restyle(self, style: str) -> None:
+        """El mismo personaje, dibujado de otra manera."""
+        c = AN.clean_character(dict(self._char(), style=style))
+        if style == "comic" and c["back"]["kind"] == "nada":
+            c["back"]["kind"] = "puntos"
+        if self.chosen == "doc":
+            self._edit({"style": style, "back": c["back"]}, f"Estilo {FG.STYLES[style][0]}")
+            self._commit()
+        else:
+            self.draft = c
+        self.tiles[self.chosen].refresh(lambda w, h, r: figure_picture(c, w, h, r))
+        self._show_choice()
+
     def choose(self, key: str) -> None:
         if key not in getattr(self, "tiles", {}):
             return
         if key != self.chosen or (self.draft is None and key not in ("doc", "blank")):
-            c = next((c for c in AN.characters() + ST.own_characters(self.cfg) if c["id"] == key), None)
+            c = next((c for c in self._gallery() if c["id"] == key), None)
             self.draft = copy.deepcopy(c)
         self.chosen = key
         for k, t in self.tiles.items():
@@ -340,18 +390,19 @@ class IllustrationView(QWidget):
     def _show_choice(self) -> None:
         c, doc = self._char(), self.chosen == "doc"
         self.d_name.setText(self.doc["name"] if doc else c["name"] if c else "Hoja en blanco")
-        self.d_text.setText("Viene por piezas: cambia el pelo, la ropa, los colores, la altura y la postura." if c else
+        comic = bool(c) and c["style"] == "comic"
+        self.d_text.setText("Línea de tinta gruesa y dos tonos por color. Va por piezas: todo se cambia." if comic else "Viene por piezas: cambia el pelo, la ropa, los colores, la altura y la postura." if c else
                             "El papel y cuatro capas para dibujar: Boceto, Color, Sombras y Tinta.")
         self.d_pic.refresh((lambda w, h, r: figure_picture(c, w, h, r)) if c else (lambda w, h, r: picture([], w, h, (0, 0, 1, 1), r)))
         VK.clear_layout(self.d_colors)
-        for k, n, col in FG.colors(c["look"]) if c else ():
+        for k, n, col in FG.colors(c["look"], c["style"]) if c else ():
             b = QToolButton()
             b.setObjectName("iconBtn")
             pm = QPixmap(22, 22)
             pm.fill(QColor(col))
             b.setIcon(pm)
             b.setIconSize(pm.size())
-            b.setFixedSize(32, 32)
+            b.setFixedSize(30, 32)
             b.setToolTip(f"{n}: cambiar el color")
             b.setAccessibleName(n)
             b.clicked.connect(lambda _=False, k=k, n=n: self._color(k, n))
@@ -359,6 +410,9 @@ class IllustrationView(QWidget):
         self.d_colors.addStretch(1)
         for w in (self.d_colors_t, self.b_look, self.d_with, self.c_whole, self.c_guide):
             w.setVisible(c is not None)
+        self.d_back.setVisible(comic)
+        if comic:
+            self.back_chips[c["back"]["kind"]].setChecked(True)
         if doc and c:
             (self.c_whole if self.doc["figure"] else self.c_guide).setChecked(True)
         self.b_start.setText("Seguir" if doc else "Empezar")
@@ -384,6 +438,13 @@ class IllustrationView(QWidget):
     def _fill_look(self) -> None:
         m, w = self.look_menu, self._char()["look"]
         m.clear()
+        c = self._char()
+        s = m.addMenu("Estilo de dibujo")
+        for k, (n, ready) in FG.STYLES.items():
+            a = s.addAction(n, lambda k=k: self._restyle(k))
+            a.setCheckable(True)
+            a.setChecked(c["style"] == k)
+            a.setEnabled(ready)
 
         def one(menu, text, on, new):
             a = menu.addAction(text, lambda: self._look(**new))
@@ -396,6 +457,10 @@ class IllustrationView(QWidget):
         s = m.addMenu("De cintura para abajo")
         for k, n in FG.WEAR.items():
             one(s, n, w["wear"] == k, {"wear": k})
+        if c["style"] == "comic":
+            s = m.addMenu("De cintura para arriba")
+            for k, n in FG.SHIRTS.items():
+                one(s, n, w["shirt"] == k, {"shirt": k})
         one(m, "Manga larga", w["sleeves"], {"sleeves": not w["sleeves"]})
         s = m.addMenu("Lleva")
         for k, n in FG.EXTRAS.items():
@@ -542,8 +607,15 @@ class IllustrationView(QWidget):
         self.j_name, self.j_text = _head(""), _lab("", "muted")
         w.right.addWidget(self.j_name)
         w.right.addWidget(self.j_text)
-        w.right.addWidget(_head("Mi dibujo"))
-        w.right.addWidget(_lab("La ropa y el pelo siguen la postura mientras el personaje va por piezas.", "muted"))
+        w.right.addWidget(_head("Cara"))
+        g = QGridLayout()
+        g.setSpacing(6)
+        self.moods2 = {}
+        for i, k in enumerate(k for k in F.MOODS if k != "dormida"):
+            c = self.moods2[k] = PicCard(F.MOODS[k][0], size=(62, 82))
+            c.clicked.connect(lambda _=False, k=k: self._face({"mood": k}, "Cambiar el gesto"))
+            g.addWidget(c, i // 3, i % 3)
+        w.right.addLayout(g)
         w.right.addStretch(1)
         self.n_force = VK.Notice("warn")
         self.n_paint = VK.Notice("warn")
@@ -558,6 +630,7 @@ class IllustrationView(QWidget):
         self.pose_cards = {}
         for i, p in enumerate(AN.poses() + ST.own_poses(self.cfg)):
             c = PicCard(p["name"], lambda a, h, r, p=p: guide_picture({"pose": p}, a, h, r), size=(96, 100))
+            c.pose = p
             c.clicked.connect(lambda _=False, p=p: self._pose(p))
             if p.get("own") or p["id"].startswith("mi-"):
                 c.setToolTip("Clic derecho: quitarla")
@@ -565,6 +638,7 @@ class IllustrationView(QWidget):
                 c.customContextMenuRequested.connect(lambda _q, p=p: self._drop_pose(p))
             self.pose_cards[p["id"]] = c
             self.pose_grid.addWidget(c, i // 2, i % 2)
+        self._look_sig = None
 
     def _pose(self, p: dict) -> None:
         self._edit({"pose": AN.clean_pose(p)}, f"Postura «{p['name']}»")
@@ -687,8 +761,135 @@ class IllustrationView(QWidget):
         w.right.addWidget(_lab("Los ojos caen a media cabeza, y la boca entre la nariz y la barbilla. La guía ya lo tiene en cuenta.", "muted"))
         w.right.addStretch(1)
         w.primary.setText("Poner cara y mano")
-        w.primary.clicked.connect(lambda: self.frame.go("paint"))
+        w.primary.clicked.connect(lambda: self.frame.go("colors"))
         return w
+
+    # ---------------------------------------------------------------- 5 · Colores
+    def _color_page(self) -> QWidget:
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(16, 0, 0, 0)
+        h.setSpacing(0)
+        v = QVBoxLayout()
+        v.setContentsMargins(0, 10, 12, 12)
+        v.setSpacing(8)
+        r = QHBoxLayout()
+        r.setSpacing(6)
+        self.c_before = _chip("Antes y ahora", "Ver al lado cómo estaba", True, self._show_colors)
+        self.c_pieces = _chip("Ver las piezas", "", True, self._show_colors)
+        r.addWidget(self.c_before)
+        r.addWidget(self.c_pieces)
+        r.addStretch(1)
+        self.b_undo3 = VK.button("Deshacer", "ghost", None, "Ctrl+Z")
+        self.b_undo3.clicked.connect(self.undo)
+        r.addWidget(self.b_undo3)
+        v.addLayout(r)
+        r = QHBoxLayout()
+        r.setSpacing(10)
+        self.k_before, self.k_now, self.k_pieces = PicCard("Antes", size=(200, 300)), PicCard("Ahora", size=(200, 300)), Pieces()
+        for x in (self.k_before, self.k_now):
+            x.setEnabled(False)
+            x.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            r.addWidget(x, 1)
+        r.addWidget(self.k_pieces)
+        v.addLayout(r, 1)
+        h.addLayout(v, 1)
+        side = QVBoxLayout()
+        side.setSpacing(0)
+        c, d = _column(268)
+        side.addWidget(c, 1)
+        d.addWidget(_head("Colores"))
+        self.k_list = QVBoxLayout()
+        self.k_list.setSpacing(6)
+        d.addLayout(self.k_list)
+        self.k_hint = _lab("El segundo color es la sombra. Sale sola, y también puedes cambiarla.", "muted")
+        d.addWidget(self.k_hint)
+        self.k_draw = QWidget()
+        x = QVBoxLayout(self.k_draw)
+        x.setContentsMargins(0, 0, 0, 0)
+        x.addWidget(_head("Dibujo"))
+        say = lambda a, b: lambda v: "normal" if abs(v - 1) < .06 else a if v < 1 else b                         # noqa: E731
+        self.b_ink = Bar("Grosor de la línea", *FG.RANGES["ink"], say("más fina", "más gruesa"), .05)
+        self.b_shade = Bar("Cuánta sombra", *FG.RANGES["shade"], lambda v: "ninguna" if v < .03 else say("menos", "más")(v), .05)
+        for b, k, t in ((self.b_ink, "ink", "Grosor de la línea"), (self.b_shade, "shade", "Cuánta sombra")):
+            b.changed.connect(lambda v, k=k, t=t, b=b: self._paint_look({k: v}, t, not b.s.isSliderDown()))
+            b.s.sliderReleased.connect(self._commit)
+            x.addWidget(b)
+        d.addWidget(self.k_draw)
+        d.addStretch(1)
+        f = QVBoxLayout()
+        f.setContentsMargins(12, 0, 12, 12)
+        b = VK.button("Pintar encima", "primary")
+        b.setMinimumHeight(34)
+        b.clicked.connect(lambda: self.frame.go("paint"))
+        f.addWidget(b)
+        side.addLayout(f)
+        h.addLayout(side)
+        self.before = None
+        return w
+
+    def _paint_look(self, new: dict, label: str, commit: bool = True) -> None:
+        self._edit({"look": FG.clean_look(dict(self.doc["character"]["look"], **new))}, label)
+        if commit:
+            self._commit()
+
+    def _pick(self, now: str, title: str) -> str:
+        """Elegir un color. "" si no."""
+        q = QColorDialog.getColor(QColor(now), self, title)
+        return q.name().upper() if q.isValid() else ""
+
+    def _change_color(self, key: str, name: str) -> None:
+        q = self._pick(self.doc["character"]["look"][key], name)
+        if q:
+            self._paint_look({key: q}, f"Color: {name.lower()}")
+
+    def _change_shade(self, key: str, name: str) -> None:
+        look = self.doc["character"]["look"]
+        if key in look["shades"]:                                  # ya era a mano: quitarla o cambiarla
+            m = QMenu(self)
+            m.addAction("Otra sombra…", lambda: self._pick_shade(key, name))
+            m.addAction("Que salga sola", lambda: self._paint_look({"shades": {k: v for k, v in look["shades"].items() if k != key}}, f"Sombra automática: {name.lower()}"))
+            m.exec(QCursor.pos())
+        else:
+            self._pick_shade(key, name)
+
+    def _pick_shade(self, key: str, name: str) -> None:
+        from illustration import comic
+        look = self.doc["character"]["look"]
+        q = self._pick(comic.Look(look).dark(key), f"La sombra de: {name.lower()}")
+        if q:
+            self._paint_look({"shades": dict(look["shades"], **{key: q})}, f"Sombra: {name.lower()}")
+
+    def _show_colors(self) -> None:
+        c = self.doc["character"] if self.doc else None
+        if c is None:
+            return
+        comic = c["style"] == "comic"
+        old = self.before or c
+        self.k_before.setVisible(self.c_before.isChecked())
+        self.k_pieces.setVisible(self.c_pieces.isChecked())
+        self.k_before.refresh(lambda w, h, r: figure_picture(old, w, h, r))
+        now = copy.deepcopy(c)
+        self.k_now.refresh(lambda w, h, r: figure_picture(now, w, h, r))
+        if self.c_pieces.isChecked():
+            self.k_pieces.set_char(now)
+        rows = FG.colors(c["look"], c["style"])
+        sig = repr((rows, c["look"]["shades"], c["look"]["shade"] if comic else 0, comic))
+        if sig != getattr(self, "_rows_sig", None):
+            self._rows_sig = sig
+            VK.clear_layout(self.k_list)
+            from illustration import comic as CO
+            L = CO.Look(c["look"])
+            for k, n, col in rows:
+                b = Swatch(n, col, L.dark(k) if comic and k != "eye" else "", k in c["look"]["shades"])
+                b.color_.connect(lambda k=k, n=n: self._change_color(k, n))
+                b.shade_.connect(lambda k=k, n=n: self._change_shade(k, n))
+                self.k_list.addWidget(b)
+        self.k_hint.setVisible(comic)
+        self.k_draw.setVisible(comic)
+        self.b_ink.set(c["look"]["ink"])
+        self.b_shade.set(c["look"]["shade"])
+        self.b_undo3.setEnabled(bool(self.hist and self.hist.can_undo()))
 
     def _face(self, new: dict, label: str, commit: bool = True) -> None:
         self._edit({"face": F.clean(dict(self.doc["character"]["face"], **new))}, label)
@@ -754,6 +955,9 @@ class IllustrationView(QWidget):
             b.setChecked(k == "png")
             g.addButton(b)
             d.addWidget(b)
+        self.c_back = _chip("Con su fondo", "La imagen entera, con los puntos o el color del cómic", False)
+        d.addWidget(self.c_back, 0, Qt.AlignLeft)
+        g.buttonClicked.connect(lambda _b: self._see_back())
         d.addWidget(_head("Usarlo en"))
         r = UI.FlowLayout()
         self.b_use = {}
@@ -808,10 +1012,15 @@ class IllustrationView(QWidget):
             a.setCheckable(True)
             a.setChecked(k in s["moods"])
 
+    def _see_back(self) -> None:
+        c = self.doc["character"] if self.doc else None
+        self.c_back.setVisible(bool(c) and SC.back_layer(c) is not None and self.outs["png"].isChecked())
+
     def _refresh_sheet(self) -> None:
         import vector_render as VR
         if not self.doc:
             return
+        self._see_back()
         s, has = self.doc["sheet"], self.doc["character"] is not None
         painted = bool(self._painted())
         for k, c in self.s_chips.items():
@@ -854,7 +1063,7 @@ class IllustrationView(QWidget):
             elif k == "svg":
                 IM.export_svg(IM.load_drawing(self._pdir()), p)
             else:
-                IM.export_png(IM.load_drawing(self._pdir()), p)
+                IM.export_png(IM.load_drawing(self._pdir()), p, back=self.c_back.isChecked() and not self.c_back.isHidden())
                 FE.finish("vector", [p])
         except (OSError, ValueError) as e:
             self._info(f"No se ha podido guardar:\n{claro(e)}")
@@ -889,6 +1098,8 @@ class IllustrationView(QWidget):
         self.doc["character"].update(copy.deepcopy(new))
         self._label = label
         self._refresh()
+        if self.frame.current() == "colors":
+            self._show_colors()
 
     def _commit(self, label: str = "") -> None:
         if self.doc is None or self.hist is None or self._loading:
@@ -902,7 +1113,8 @@ class IllustrationView(QWidget):
         paint = self.paint.view is not None
         self.b_undo.setEnabled(paint or bool(self.hist and self.hist.can_undo()))
         self.b_redo.setEnabled(paint or bool(self.hist and self.hist.can_redo()))
-        self.b_undo2.setEnabled(bool(self.hist and self.hist.can_undo()))
+        for b in (self.b_undo2, self.b_undo3):
+            b.setEnabled(bool(self.hist and self.hist.can_undo()))
 
     def undo(self) -> None:
         if self.paint.view is not None:                            # dibujando: lo último que se ha dibujado
@@ -1006,6 +1218,9 @@ class IllustrationView(QWidget):
             self._refresh()
         elif key == "face":
             self._refresh()
+        elif key == "colors" and self.doc:
+            self.before = copy.deepcopy(self.doc["character"])
+            self._show_colors()
         elif key == "sheet" and self.doc:
             self._sync()
             self._refresh_sheet()
@@ -1037,15 +1252,25 @@ class IllustrationView(QWidget):
             for i, card in enumerate(self.looks):
                 card.setChecked(F.LOOKS[i] == (round(f["yaw"]), round(f["pitch"])))
             head = dict(c, look=c["look"])
-            sig = repr(c["look"])
+            sig = repr((c["look"], c["style"], c["back"], c["body"] if c["style"] == "comic" else 0))
+            new = getattr(self, "_look_sig", None) != sig
+            if new:
+                yaw = abs(f["yaw"]) if c["style"] == "comic" else 0
+                bust = lambda k: lambda w, h, r: picture(backdrop(head, w, h, (-.62, -.72, .62, .62)) + [FG.draw_head(dict(head, face={"mood": k, "yaw": yaw}), 1, 0, 0)],   # noqa: E731
+                                                         w, h, (-.62, -.72, .62, .62), r)
+                for k, card in list(self.moods.items()) + list(self.moods2.items()):
+                    card.refresh(bust(k))
+                for card in self.pose_cards.values():
+                    card.refresh((lambda a, h, r, p=card.pose: figure_picture(dict(head, pose=p), a, h, r)) if c["style"] == "comic" else
+                                 (lambda a, h, r, p=card.pose: guide_picture({"pose": p}, a, h, r)))
+            for k, card in self.moods2.items():
+                card.setChecked(k == f["mood"])
             for k, card in self.moods.items():
                 card.setChecked(k == f["mood"])
-                if getattr(self, "_look_sig", None) != sig:
-                    card.refresh(lambda w, h, r, k=k: picture([FG.draw_head(dict(head, face={"mood": k}), 1, 0, 0)], w, h, (-.62, -.72, .62, .62), r))
-            if getattr(self, "_look_sig", None) != sig:
+            if new:
                 for k, card in self.hand_cards.items():
                     card.refresh(lambda w, h, r, k=k: picture([group(M.guide(k, GD.COLOR, .02), "", at(0, -.12)),
-                                                               group(M.draw(k, head["look"]["skin"], .02), "", at(0, 1.18))], w, h, (-.7, -1.34, .7, 1.28), r))
+                                                               group(self._hand_nodes(head, k), "", at(0, 1.18))], w, h, (-.7, -1.34, .7, 1.28), r))
                 self._look_sig = sig
             self.b_much.set(f["amount"])
             self.b_much.setEnabled(f["mood"] != "normal")
@@ -1067,8 +1292,17 @@ class IllustrationView(QWidget):
             self.n_force.say("")
         self._loading = False
 
+    @staticmethod
+    def _hand_nodes(c: dict, k: str) -> list[dict]:
+        if c["style"] != "comic":
+            return M.draw(k, c["look"]["skin"], .02)
+        from illustration import comic
+        return comic.hand(comic.Look(c["look"]), k, "skin", .024)
+
     def _refresh_all(self) -> None:
         self._refresh()
+        if self.frame.current() == "colors":
+            self._show_colors()
         self._load_paint()
         self._buttons()
         if self.frame.current() == "sheet":
@@ -1087,8 +1321,8 @@ class IllustrationView(QWidget):
         self._tell("")
         self.chosen = "doc" if doc else "exploradora"
         self.draft = None
-        for k in ("measures", "poses", "face", "paint", "sheet"):
-            self.frame.set_enabled(k, doc is not None)
+        for k in ("measures", "poses", "face", "colors", "paint", "sheet"):
+            self.frame.set_enabled(k, doc is not None and (k != "colors" or doc["character"] is not None))
         self._fill_poses()
         if doc:
             self.qs.setValue("illustration/last", doc["id"])

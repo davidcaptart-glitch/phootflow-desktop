@@ -55,7 +55,8 @@ def _figure_layer(char: dict) -> dict:
     return lay
 
 
-def _back_layer(char: dict) -> dict | None:
+def back_layer(char: dict) -> dict | None:
+    """El fondo del cómic, o None."""
     b = char.get("back") or {}
     if char.get("style") != "comic" or b.get("kind", "nada") == "nada":
         return None
@@ -87,7 +88,8 @@ def build(name: str, char: dict | None, figure: bool = True, guide: bool = True,
     """El dibujo nuevo. Sin `char`, la hoja en blanco: solo las capas para pintar."""
     vd = VM.new_document(SIDE, SIDE, name)
     vd["artboards"][0].update(name="Papel", bg=PAPER)
-    kids = [_back_layer(char)] if char and _back_layer(char) else []
+    back = back_layer(char) if char else None
+    kids = [back] if back else []
     if char and figure:
         kids.append(_figure_layer(char))
     if char:
@@ -105,7 +107,7 @@ def build(name: str, char: dict | None, figure: bool = True, guide: bool = True,
 def update(vd: dict, char: dict, figure: bool = True, guide: bool = True, opacity: float = .35) -> dict:
     """Rehace el personaje y la guía en `vd`. Devuelve {"kept": nombre de la capa con lo retocado a mano, o ""}."""
     kids, kept = vd["root"]["children"], ""
-    b, i = _back_layer(char), _index(vd, BACK)
+    b, i = back_layer(char), _index(vd, BACK)
     if i >= 0:
         was = kids.pop(i)
         if b:
