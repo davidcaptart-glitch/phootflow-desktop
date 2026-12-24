@@ -239,6 +239,29 @@ class NightlifeTest(Base):
         self.assertEqual(v.frame.current(), "gallery")
 
 
+    def test_strip_of_the_night(self):
+        """Artistas y franjas en la tira, en el orden de la noche; elegir uno elige su fila; la ventana no crece."""
+        import nightlife.model as NM
+        import nightlife.view as V
+        with mock.patch.object(V, "QSettings", lambda *a: self.qs):
+            v = self.keep(V.NightlifeView(os.path.join(self.d, "cfg")))
+        doc = NM.new_event("Neón", "club", "2026-11-14")
+        NM.add_slot(doc, "Cierre", "05:30", "06:00")
+        art = NM.add_artist(doc, "Vera Lux", "dj", "01:30", "03:00")
+        NM.add_slot(doc, "Apertura", "23:00", "23:30")
+        v._set_doc(doc)
+        v.frame.go("event")
+        self.assertEqual([x[1] for x in v.strip_icons.items], ["Apertura", "Vera Lux", "Cierre"])
+        v.strip.list.setCurrentRow(1)
+        self.assertEqual(v.t_art.currentRow(), 0)
+        self.assertEqual(v.t_sched.currentRow(), -1)
+        v.t_sched.selectRow(1)                                 # al revés: desde la tabla
+        self.assertEqual(v.t_art.currentRow(), -1)
+        self.assertNotEqual(v.strip.current(), art["id"])
+        self.assertTrue(v.props.b_next.text().startswith("Traer las fotos"))
+        self.assertLess(v.minimumSizeHint().width(), 1200)
+
+
 class SportsTest(Base):
     def test_panel_fits_and_buttons_say_what_is_missing(self):
         """Los nueve pasos ensanchaban el panel; «Ver sus deportistas», «Consentimiento…» y los de sesión, en gris."""

@@ -18,7 +18,7 @@ import os
 import time
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
@@ -29,12 +29,14 @@ import icons as I
 import nightlife.cull_view as NCV
 import nightlife.hub as NH
 import nightlife.model as NM
+import nightlife.photos as NP
 import nightlife.privacy_view as NPV
 import nightlife.share_view as NSV
 import ui as UI
 from nightlife.store import STORE
 from workspaces import photo_sessions as PS
 from workspaces import view_kit as VK
+from workspaces.strip_icons import LazyIcons, blank, fit_to_current
 
 APP = "PhootFlow"
 TITLE = "NIGHTLIFE STUDIO"
@@ -55,14 +57,13 @@ def _split(text: str) -> list[str]:
     return [x.strip() for x in text.replace(";", ",").split(",") if x.strip()]
 
 
-def _buttons(*specs) -> QHBoxLayout:
-    """Fila de botones secundarios: (texto, icono, función, ayuda)."""
-    row = QHBoxLayout()
+def _buttons(*specs) -> UI.FlowLayout:
+    """Botones secundarios (texto, icono, función, ayuda); los que no caben siguen debajo."""
+    row = UI.FlowLayout()
     for text, icon, fn, tip in specs:
         b = VK.button(text, "ghost", icon, tip)
         b.clicked.connect(fn)
         row.addWidget(b)
-    row.addStretch(1)
     return row
 
 
@@ -98,6 +99,8 @@ class NightlifeView(QWidget):
         self.hist: FH.History | None = None
         self._loading = False
         self._stats: list[dict] = []
+        self._cur_slot = ""
+        self._slot_photos: dict[str, int] = {}
         self._thread: _ImportThread | None = None
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
 
@@ -119,6 +122,7 @@ class NightlifeView(QWidget):
         self.frame.add_page("delivery", "Entrega", "folder", self.share.delivery)
         self.frame.add_page("privacy", "Privacidad", "lock", self.priv.page)
         self.frame.add_planned()
+        self._sides()
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -163,6 +167,141 @@ class NightlifeView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+
+    def _sides(self) -> None:
+        """El horario de la noche en la tira y las propiedades con el siguiente paso (estilo_comun §6)."""
+        fr = self.frame
+        self.strip = fr.strip("Horario", add=self._add_menu, add_tip="Añadir un artista o una franja",
+                              empty="Aún no hay horario. Añade con ＋ los artistas y las franjas de la noche.")
+        self.strip_icons = LazyIcons(self.strip, QPixmap, blank("events"))
+        self.strip.picked.connect(self.pick_slot)
+        self.strip.opened.connect(self._open_slot)
+        self.strip.menuAsked.connect(self._slot_menu)
+        for t in (self.t_art, self.t_sched):
+            t.itemSelectionChanged.connect(lambda t=t: self._slot_changed(t))
+        self.hub.loaded.connect(self._refresh_sides)
+        self.props = fr.props()
+        for key, title in (("slot", "Franja"), ("stage", "Escenario"), ("photos", "Fotos"), ("session", "Sesión")):
+            self.props.fact(key, title)
+        self.props.table("Evento", [("type", "Tipo"), ("artists", "Artistas"), ("sessions", "Sesiones"),
+                                    ("privacy", "Privacidad")])
+        for key in PHOTO_PAGES:             # sus láminas ya traen su propia lista y su derecha
+            fr.sides_for(key, strip=False, props=False)
+        fit_to_current(fr)
+
+    def _slots(self) -> list[tuple[str, dict, str]]:
+        """(colección, ficha, nombre) de artistas y franjas, en el orden de la noche; sin hora, al final."""
+        if not self.doc:
+            return []
+        rows = [("artists", a, a["name"]) for a in self.doc["artists"]] + \
+               [("schedule", s, s["label"] or "Franja") for s in self.doc["schedule"]]
+        return sorted(rows, key=lambda r: (2, "") if not r[1]["start"] else (int(r[1]["start"] < "12:00"), r[1]["start"]))
+
+    def _slot(self, iid: str) -> tuple[str, dict, str] | None:
+        return next((r for r in self._slots() if r[1]["id"] == iid), None)
+
+    def pick_slot(self, iid: str) -> None:
+        """Elegir en la tira: la misma fila de «Artistas y DJs» o de «Horario de la noche»."""
+        got = self._slot(iid)
+        self._cur_slot = iid if got else ""
+        for coll, t in (("artists", self.t_art), ("schedule", self.t_sched)):
+            row = next((r for r in range(t.rowCount()) if t.item(r, 0) and t.item(r, 0).data(Qt.UserRole) == iid), -1)
+            t.blockSignals(True)
+            t.selectRow(row) if row >= 0 else t.setCurrentItem(None)
+            t.blockSignals(False)
+            t.needs_sync()
+        self._refresh_props()
+
+    def _slot_changed(self, t: QTableWidget) -> None:
+        it = t.item(t.currentRow(), 0) if t.currentRow() >= 0 else None
+        if self._loading or it is None or it.data(Qt.UserRole) == self._cur_slot:
+            return
+        self.pick_slot(it.data(Qt.UserRole))
+        self.strip.set_current(self._cur_slot)
+
+    def _open_slot(self, iid: str) -> None:
+        self.show_section("event")
+        self.pick_slot(iid)
+        got = self._slot(iid)
+        if got:
+            t = self.t_art if got[0] == "artists" else self.t_sched
+            self.frame.pages.currentWidget().ensureWidgetVisible(t)
+            t.setFocus()
+
+    def _add_menu(self) -> None:
+        if not self.doc:
+            return
+        m = QMenu(self)
+        m.addAction("Artista o DJ…", self.add_artist)
+        m.addAction("Franja del horario…", self.add_slot)
+        m.exec(self.strip.b_add.mapToGlobal(self.strip.b_add.rect().bottomLeft()))
+
+    def _slot_menu(self, iid: str, pos) -> None:
+        self.strip.set_current(iid)
+        self.pick_slot(iid)
+        got = self._slot(iid)
+        if not got:
+            return
+        t, label = (self.t_art, "Quitar el artista") if got[0] == "artists" else (self.t_sched, "Quitar la franja")
+        m = QMenu(self)
+        m.addAction(I.icon("pencil", 16), "Cambiar en «Evento»", lambda: self._open_slot(iid))
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), label, lambda: self._remove_row(got[0], t, label))
+        m.exec(pos)
+
+    def _refresh_sides(self) -> None:
+        """El horario con la primera foto de cada actuación (cuando Events ya ha leído las horas)."""
+        photos = self.hub.photos if self.doc and self.hub.doc_id == self.doc["id"] else []
+        self._slot_photos, items, rows = {}, [], self._slots()
+        for coll, x, name in rows:
+            win = NP.window(self.doc, x)
+            ps = [p for p in photos if NP.in_window(p, self.hub.day, win)] if photos and win else []
+            self._slot_photos[x["id"]] = len(ps)
+            kept = [p for p in ps if p["keep"]] or ps
+            first = next((p for p in kept if p["fav"]), kept[0] if kept else None)
+            hours = "–".join(h for h in (x["start"], x["end"]) if h) or "Sin hora"
+            items.append((x["id"], name, hours + (f" · {len(ps)} fotos" if len(ps) > 1 else " · 1 foto" if ps else ""),
+                          first["thumb"] if first else "", not x["start"]))
+        if self._slot(self._cur_slot) is None:
+            self._cur_slot = ""
+        self.strip_icons.fill(items, self._cur_slot)
+        self._refresh_props()
+
+    def _refresh_props(self) -> None:
+        d, pr, got = self.doc, self.props, self._slot(self._cur_slot)
+        x = got[1] if got else None
+        pr.set_fact("slot", " · ".join(b for b in (got[2], "–".join(h for h in (x["start"], x["end"]) if h)) if b)
+                    if got else "")
+        pr.set_fact("stage", x["stage"] if x else "")
+        n = self._slot_photos.get(self._cur_slot, 0)
+        pr.set_fact("photos", str(n) if n else "")
+        s = self._cur_session() if d and self.frame.current() == "photos" else None
+        st = next((b for a, b in zip(d["sessions"], self._stats) if a is s), None) if s else None
+        pr.set_fact("session", f"{s['label']} · {st['photos']} fotos" if st else "")
+        t = NM.totals(self._stats) if d else None
+        pr.set_row("type", " · ".join(b for b in (NM.EVENT_TYPES[d["type"]], d["venue"]["name"]) if b) if d else "")
+        pr.set_row("artists", str(len(d["artists"])) if d and d["artists"] else "")
+        pr.set_row("sessions", f"{t['sessions']} · {t['photos']} fotos" if t and t["sessions"] else "")
+        pr.set_row("privacy", " · ".join(b for b, on in (("Privado", d["privacy"]["private"]),
+                                                         ("Hay menores", d["privacy"]["minors"])) if on) if d else "")
+        go = self.show_section
+        todo = {"event": ("Completar el evento", lambda: go("event"), "event"),
+                "photos": ("Traer las fotos", lambda: go("photos"), "photos"),
+                "analysis": ("Analizar en Events", self._next_analysis, ""),
+                "export": ("Revisar el descarte", lambda: go("cull"), "cull"),
+                "delivery": ("Enviar la galería", lambda: go("gallery"), "gallery")}
+        nxt = next((todo[p["key"]] for p in (NM.pipeline(d, self._stats) if d else [])
+                    if p["state"] in ("next", "todo") and p["key"] in todo and todo[p["key"]][2] != self.frame.current()),
+                   None)
+        pr.set_next(*(nxt[:2] if nxt else ("", None)))
+
+    def _next_analysis(self) -> None:
+        """Abre en Events la primera sesión que tiene fotos sin analizar."""
+        self.show_section("photos")
+        row = next((i for i, st in enumerate(self._stats) if st["photos"] > st["analyzed"]), -1)
+        if row >= 0:
+            self.t_sess.selectRow(row)
+        self.open_in_events()
 
     def _panel_page(self) -> QWidget:
         page = VK.Page(PANEL_TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
@@ -310,6 +449,10 @@ class NightlifeView(QWidget):
             self._refresh_stats()
         elif key in PHOTO_PAGES and self.doc is not None:
             self.hub.reload()
+        if key in ("event", "photos"):
+            if key == "photos" and self.doc and self.doc["sessions"] and self.hub.doc_id != self.doc["id"]:
+                self.hub.reload()                    # en su hilo: las horas y las miniaturas de cada actuación
+            self._refresh_sides()
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in self.frame.keys() else "panel")
@@ -841,6 +984,8 @@ class NightlifeView(QWidget):
                     it.setData(Qt.UserRole, s["id"])
                 self.t_sched.setItem(r, c, it)
         self._loading = False
+        self._refresh_sides()
+        self.pick_slot(self._cur_slot)            # la fila elegida sigue elegida
 
     def _refresh_photos(self, recount: bool = True) -> None:
         if recount:
