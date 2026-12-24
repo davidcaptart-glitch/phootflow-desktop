@@ -196,6 +196,28 @@ class CelebrationTest(Base):
         self.assertLess(len(set(opened)), 100)
 
 
+class PortraitTest(Base):
+    def test_strip_of_shots(self):
+        """La shot list en la tira: elegir, marcar y quitar es lo mismo que en su tabla; la ventana no crece."""
+        import portrait.view as V
+        v = self.keep(V.PortraitView(os.path.join(self.d, "cfg"), settings=self.qs))
+        v.create_project("Laura", client="Laura Gil")
+        for x in list(v.doc["shots"]):
+            v.pick_shot(x["id"])
+            v._remove_item("shots")
+        self.assertEqual(v.strip.list.count(), 0)
+        v.add_item("shots", title="Frontal", ratio="4:5")
+        b = v.add_item("shots", title="De pie", ratio="2:3")
+        v.frame.go("photos")
+        v.strip.list.setCurrentRow(1)
+        self.assertEqual(v.current_shot(), b["id"])
+        v._toggle_item("shots")
+        self.assertEqual(b["status"], "done")
+        self.assertEqual(v.strip.current(), b["id"])
+        self.assertTrue(v.strip_icons.items[1][2].startswith("✓"))
+        self.assertLess(v.minimumSizeHint().width(), 1200)
+
+
 class NightlifeTest(Base):
     def test_fits_and_says_what_is_missing(self):
         """Descarte hacía crecer la ventana hasta 1100 px de alto; los botones sin nada elegido, en gris."""

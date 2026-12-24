@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy
 
 import icons as I
@@ -26,6 +26,24 @@ def blank(name: str) -> QIcon:
     p.drawPixmap(66, 31, I.icon(name, 28, theme.FAINT).pixmap(28, 28))
     p.end()
     return QIcon(pm)
+
+
+def frame_pixmap(ratio: str) -> QPixmap:
+    """El encuadre de una toma que aún no tiene foto: un marco con su proporción («4:5»)."""
+    try:
+        a, b = (float(x) for x in ratio.replace(",", ".").split(":"))
+        k = min(3.0, max(1 / 3, a / b))
+    except (ValueError, ZeroDivisionError):
+        return blank("studio_photo").pixmap(160, 90)
+    h = min(74.0, 120 / k)
+    pm = QPixmap(160, 90)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(theme.FAINT), 1.6))
+    p.drawRoundedRect(QRectF(80 - h * k / 2, 45 - h / 2, h * k, h), 4, 4)
+    p.end()
+    return pm
 
 
 class LazyIcons(QObject):

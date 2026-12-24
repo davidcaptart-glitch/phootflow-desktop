@@ -51,6 +51,7 @@ import portrait.store as RS
 import ratings as RT
 import ui as UI
 import workspaces.view_kit as VK
+from workspaces.strip_icons import LazyIcons, blank, fit_to_current, frame_pixmap
 from workspaces import photo_sessions as PS
 
 APP = "PhootFlow"
@@ -83,16 +84,39 @@ def _label(text: str, kind: str = "") -> QLabel:
     return lab
 
 
-def _buttons(*specs) -> QHBoxLayout:
-    """Fila de botones (texto, tipo, icono, función, ayuda) alineada a la izquierda."""
-    row = QHBoxLayout()
-    row.setSpacing(6)
+def _buttons(*specs) -> UI.FlowLayout:
+    """Fila de botones (texto, tipo, icono, función, ayuda) alineada a la izquierda; los que no caben, debajo."""
+    row = UI.FlowLayout()
     for text, kind, icon, fn, tip in specs:
         b = _btn(text, kind, icon, tip)
         b.clicked.connect(fn)
         row.addWidget(b)
-    row.addStretch(1)
     return row
+
+
+class _FitLabel(QLabel):
+    """Una vista previa entera en el sitio que haya: se reduce con el panel, nunca se corta."""
+
+    def __init__(self, w: int, h: int):
+        super().__init__()
+        self._pm = QPixmap()
+        self.setAlignment(Qt.AlignCenter)
+        self.setMinimumSize(w, h)
+
+    def setPixmap(self, pm: QPixmap) -> None:
+        self._pm = pm
+        self._fit()
+
+    def _fit(self) -> None:
+        pm = self._pm
+        if not pm.isNull() and (pm.width() > self.width() or pm.height() > self.height()):
+            pm = pm.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        super().setPixmap(pm)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not self._pm.isNull():
+            self._fit()
 
 
 def _table(headers) -> QTableWidget:
@@ -441,6 +465,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         for key, icon, text in SECTIONS:
             self.frame.add_page(key, text, icon, builders[key]())
         self.frame.add_planned()
+        self._sides()
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -503,6 +528,95 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+
+    def _sides(self) -> None:
+        """La shot list en la tira y las propiedades con el siguiente paso (distribución aprobada, estilo_comun §6)."""
+        fr = self.frame
+        self.strip = fr.strip("Shot list", add=lambda: self._add_item("shots"), add_tip="Añadir una toma",
+                              empty="Aún no hay tomas. Añade con ＋ lo que hay que conseguir.")
+        self.strip_icons = LazyIcons(self.strip, frame_pixmap, blank("studio_photo"))
+        self.strip.picked.connect(self.pick_shot)
+        self.strip.opened.connect(self._open_shot)
+        self.strip.menuAsked.connect(self._shot_menu)
+        self.tables["shots"].itemSelectionChanged.connect(self._shot_changed)
+        self.props = fr.props()
+        for key, title in (("shot", "Toma"), ("light", "Luz"), ("background", "Fondo"), ("retouch", "Retoque")):
+            self.props.fact(key, title)
+        self.props.table("Sesión", [("client", "Cliente"), ("shots", "Shot list"), ("photos", "Fotos"),
+                                    ("picked", "Selección"), ("done", "Retocadas")])
+        for key in ("selection", "retouch", "light", "assistant", "privacy", "profiles"):  # traen su lista de fotos
+            fr.sides_for(key, strip=False)
+        fr.sides_for("delivery", strip=False, props=False)       # su lámina ya reparte la página
+        fit_to_current(fr)
+
+    def current_shot(self) -> str:
+        return self._cur_id(self.tables["shots"]) or ""
+
+    def pick_shot(self, iid: str) -> None:
+        t = self.tables["shots"]
+        row = next((r for r in range(t.rowCount()) if t.item(r, 0).data(Qt.UserRole) == iid), -1)
+        if row >= 0 and row != t.currentRow():
+            t.selectRow(row)
+
+    def _shot_changed(self) -> None:
+        if self._loading:
+            return
+        if self.strip.current() != self.current_shot():
+            self.strip.set_current(self.current_shot())
+        self._refresh_props()
+
+    def _open_shot(self, iid: str) -> None:
+        self.pick_shot(iid)
+        if self.frame.current() == "plan" and self.plan_tabs.currentIndex() == 0:
+            self._edit_item("shots")
+        else:
+            self.plan_tabs.setCurrentIndex(0)
+            self.show_section("plan")
+
+    def _shot_menu(self, iid: str, pos) -> None:
+        self.strip.set_current(iid)
+        self.pick_shot(iid)
+        m = QMenu(self)
+        m.addAction(I.icon("pencil", 16), "Editar…", lambda: self._edit_item("shots"))
+        m.addAction(I.icon("check", 16), "Marcar hecha / pendiente", lambda: self._toggle_item("shots"))
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Quitar", lambda: self._remove_item("shots"))
+        m.exec(pos)
+
+    def _refresh_sides(self) -> None:
+        items = [(x["id"], x["title"], ("✓ " if x["status"] == "done" else "") + RM.SHOT_STATUS[x["status"]] +
+                  (f" · {x['ratio']}" if x["ratio"] else ""), x["ratio"])
+                 for x in (self.doc["shots"] if self.doc else [])]
+        self.strip_icons.fill(items, self.current_shot())
+        self._refresh_props()
+
+    def _refresh_props(self) -> None:
+        d, pr = self.doc, self.props
+        x = RM.find(d, "shots", self.current_shot()) if d and self.current_shot() else None
+        pr.set_fact("shot", " · ".join(b for b in (x["title"], x["ratio"]) if b) if x else "")
+        pr.set_fact("light", self.l_scheme.currentText() if d and d["lighting"]["scheme"] else "")
+        bg = [b["name"] for b in d["backgrounds"]] if d else []
+        pr.set_fact("background", ", ".join(bg[:2]) + (f" y {len(bg) - 2} más" if len(bg) > 2 else ""))
+        pr.set_fact("retouch", RTC.LEVELS[self._level()]["name"] if d and self.frame.current() == "retouch" else "")
+        tot = PS.totals(self._stats) if d else None
+        n = len(d["shots"]) if d else 0
+        ok = sum(1 for s in d["shots"] if s["status"] == "done") if d else 0
+        pr.set_row("client", d["client"]["name"] if d else "")
+        pr.set_row("shots", f"{n} · {ok} hechas" if n else "")
+        pr.set_row("photos", str(tot["photos"]) if tot and tot["photos"] else "")
+        pr.set_row("picked", f"{self._picked} elegidas" if d and self._picked else "")
+        pr.set_row("done", str(self._retouched) if d and self._retouched else "")
+        todo = {"plan": ("Planificar las tomas", "plan"), "photos": ("Traer las fotos", "photos"),
+                "selection": ("Hacer la selección", "selection"), "retouch": ("Retocar las elegidas", "retouch"),
+                "light": ("Mirar la luz y el fondo", "light"), "delivery": ("Preparar la entrega", "delivery")}
+        steps = [s for s in (RM.pipeline(d, self._stats, self._picked, self._retouched, self._lit) if d else [])
+                 if s["key"] in todo]
+        last = max((i for i, s in enumerate(steps) if s["state"] == "done"), default=-1)
+        cur = self.frame.current()
+        # lo que sigue a lo último hecho; lo saltado antes, solo si ya no queda nada delante
+        nxt = next((todo[s["key"]] for s in steps[last + 1:] + steps[:last + 1]
+                    if s["state"] in ("next", "todo") and todo[s["key"]][1] != cur), None)
+        pr.set_next(nxt[0], lambda k=nxt[1]: self.show_section(k)) if nxt else pr.set_next("", None)
 
     def _dashboard_page(self) -> QWidget:
         page = VK.Page(TITLE, "La sesión abierta: en qué paso está, para quién es y cuándo se hace.")
@@ -577,7 +691,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         t.setMinimumHeight(LIST_MIN - 80)
         t.itemDoubleClicked.connect(lambda *_: self._edit_item(key))
         v.addWidget(t, 1)
-        row = QHBoxLayout()
+        row = UI.FlowLayout()
         for text, icon, fn in (("Añadir", "plus", lambda: self._add_item(key)),
                                ("Editar", "edits", lambda: self._edit_item(key)),
                                ("Subir", "up", lambda: self._move_item(key, -1)),
@@ -589,7 +703,6 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         b = _btn("Marcar hecho / pendiente", "ghost", "check")
         b.clicked.connect(lambda: self._toggle_item(key))
         row.addWidget(b)
-        row.addStretch(1)
         v.addLayout(row)
         VK.needs(t, *[row.itemAt(i).widget() for i in range(1, 6)])
         self.tables[key] = t
@@ -599,7 +712,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.tables: dict[str, QTableWidget] = {}
         page = VK.Page("Planificación", "Lo que hay que conseguir y cómo: tomas, vestuario, fondos, luz y "
                                         "referencias. Todo se puede cambiar y Ctrl+Z lo deshace.")
-        tabs = QTabWidget()
+        tabs = self.plan_tabs = QTabWidget()
         tabs.addTab(self._list_tab("shots", ["Toma", "Formato", "Estado", "Notas"],
                                    "Las tomas que hay que conseguir. El formato es la proporción del recorte."),
                     "Shot list")
@@ -781,6 +894,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self._d_reload()
         elif key == "privacy":
             self._refresh_privacy()
+        if key not in ("panel", "delivery"):
+            self._refresh_sides()
 
     def show_section(self, key: str) -> None:
         """Va a una sección; si no existe, está bloqueada o necesita una sesión que no hay, al Panel."""
@@ -1471,20 +1586,17 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         split.addWidget(self.s_grid)
         right = QWidget()
         rv = QVBoxLayout(right)
-        self.s_img = QLabel()
-        self.s_img.setAlignment(Qt.AlignCenter)
-        self.s_img.setMinimumSize(360, 300)
+        self.s_img = _FitLabel(240, 260)
         rv.addWidget(self.s_img, 1)
         self.s_name = _label("", "blockTitle")
         rv.addWidget(self.s_name)
-        stars = QHBoxLayout()
+        stars = UI.FlowLayout()
         for n in range(6):
             b = _btn("☆" if n == 0 else "★" * n, "ghost", tip="Sin estrellas" if n == 0 else f"{n} estrella(s)")
             b.clicked.connect(lambda _=False, n=n: self.apply_marks(None, rating=n))
             stars.addWidget(b)
-        stars.addStretch(1)
         rv.addLayout(stars)
-        flags = QHBoxLayout()
+        flags = UI.FlowLayout()
         for text, kw in (("⚑ Elegida", {"flag": 1}), ("✕ Rechazada", {"flag": -1}), ("Sin marca", {"flag": 0})):
             b = _btn(text, "ghost")
             b.clicked.connect(lambda _=False, kw=kw: self.apply_marks(None, **kw))
@@ -1497,7 +1609,6 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.s_client = QCheckBox("Elegida por el cliente")
         self.s_client.clicked.connect(lambda on: self.apply_marks(None, client=on))
         flags.addWidget(self.s_client)
-        flags.addStretch(1)
         rv.addLayout(flags)
         VK.needs(self.s_grid, stars, flags, *sel_top[3:], when=lambda: bool(self.s_grid.selectedItems()),
                  tip="Elige antes una foto")
@@ -1761,14 +1872,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_about = _label("", "muted")
         lv.addWidget(self.r_about, 1)
         v.addLayout(lv)
-        opts = QHBoxLayout()
+        opts = UI.FlowLayout()
         self.r_blem = QCheckBox("Quitar granos y rojeces (repásalo en EDITS: lo que sea de la persona, se devuelve)")
         opts.addWidget(self.r_blem)
         self.r_deliver = QCheckBox("Entregar desde EVENTS la versión retocada")
         self.r_deliver.setChecked(True)
         self.r_deliver.setToolTip("Al exportar en EVENTS, las aprobadas con este retoque salen de EDITS")
         opts.addWidget(self.r_deliver)
-        opts.addStretch(1)
         v.addLayout(opts)
         self.r_count = _label("", "muted")
         v.addWidget(self.r_count)
@@ -1788,12 +1898,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         right = QWidget()
         rv = QVBoxLayout(right)
         imgs = QHBoxLayout()
-        self.r_before, self.r_after = QLabel(), QLabel()
+        self.r_before, self.r_after = _FitLabel(170, 220), _FitLabel(170, 220)
         for lab, title in ((self.r_before, "Antes"), (self.r_after, "Después")):
             col = QVBoxLayout()
             col.addWidget(_label(title, "blockTitle"))
-            lab.setAlignment(Qt.AlignCenter)
-            lab.setMinimumSize(260, 260)
             col.addWidget(lab, 1)
             imgs.addLayout(col)
         rv.addLayout(imgs, 1)
@@ -2023,12 +2131,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.l_list.currentRowChanged.connect(lambda _: self._light_current_changed())
         top.add(self.l_list, 1)
         imgs = QHBoxLayout()
-        self.l_before, self.l_after = QLabel(), QLabel()
+        self.l_before, self.l_after = _FitLabel(160, 200), _FitLabel(160, 200)
         for lab, title in ((self.l_before, "Antes"), (self.l_after, "Después")):
             col = QVBoxLayout()
             col.addWidget(_label(title, "blockTitle"))
-            lab.setAlignment(Qt.AlignCenter)
-            lab.setMinimumSize(220, 220)
             col.addWidget(lab, 1)
             imgs.addLayout(col)
         top.add(imgs)
@@ -2699,6 +2805,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                 name = os.path.basename(RM.reference_path(d, x))
                 for c, txt in enumerate((name, label[st[x["id"]]], x["note"])):
                     self.r_table.setItem(r, c, _cell(txt, x["id"] if c == 0 else None))
+            self._refresh_sides()
         finally:
             self._loading = loading
 
