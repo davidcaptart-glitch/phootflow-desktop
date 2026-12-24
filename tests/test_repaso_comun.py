@@ -60,6 +60,22 @@ class CommonTest(unittest.TestCase):
         self.assertEqual(hh.sectionResizeMode(1), SU.QHeaderView.Stretch)     # el modo de cada columna, como estaba
         self.assertEqual(hh.sectionResizeMode(0), SU.QHeaderView.ResizeToContents)
 
+    def test_collab_box_ready_before_the_views(self):
+        """La caja del panel de Colaboración se hace con la zona de trabajo aún vacía: abrir el panel la primera vez
+        ya no mueve todas las vistas (5 s parada). El panel sigue cerrado y la barra de avisos va encima de la caja."""
+        from PySide6.QtWidgets import QApplication
+        h = self.sh.history_host
+        self.assertIsNotNone(h._dock)
+        self.assertIs(self.sh.stack.parentWidget(), h._dock)
+        self.sh.show()
+        for _ in range(5):
+            QApplication.processEvents()
+        self.assertFalse(h.collab_panel.isVisible())
+        bar = getattr(self.sh, "notice_bar", None)
+        if bar is not None:
+            self.assertIs(bar.parentWidget(), h._dock.parentWidget())
+        self.sh.hide()
+
 
 if __name__ == "__main__":
     unittest.main()

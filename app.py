@@ -3151,6 +3151,11 @@ class Shell(QMainWindow):
 
         from PySide6.QtWidgets import QStackedWidget
         self.stack = QStackedWidget()
+        v.addWidget(self.stack, 1)
+        if getattr(self, "history_host", None) is not None:
+            # la caja del panel de Colaboración, con la zona de trabajo aún vacía: hacerla después (con las vistas
+            # dentro) les vuelve a aplicar el estilo a todas y paraba la ventana 5 s al abrir el panel
+            self.history_host.dock()
         self.events = Main()
         self.events.brand.hide()  # la marca ya está en la cabecera
         import events_layout as EVL  # distribución aprobada: barra de revisión, foto grande, tira y ficha
@@ -3180,7 +3185,6 @@ class Shell(QMainWindow):
                 self.view(env)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
-        v.addWidget(self.stack, 1)
         SW.add_spaces_screen(self)  # «Ver todos los espacios…»
         QShortcut(QKeySequence("Ctrl+O"), self, self.open_folder)
         QShortcut(QKeySequence("Ctrl+K"), self, self.command_palette)

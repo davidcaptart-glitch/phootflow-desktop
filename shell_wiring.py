@@ -521,9 +521,12 @@ def _add_notice_bar(shell) -> None:
         return
     try:
         import settings_link as SL
-        lay = shell.stack.parentWidget().layout()
+        zone = shell.stack                       # la zona de trabajo, o la caja con el panel de Colaboración
+        if zone.parentWidget() is not None and zone.parentWidget().objectName() == "cbDock":
+            zone = zone.parentWidget()
+        lay = zone.parentWidget().layout()
         bar = SL.NoticeBar(shell.s)
-        lay.insertWidget(lay.indexOf(shell.stack), bar)
+        lay.insertWidget(lay.indexOf(zone), bar)
         shell.notice_bar = bar
         SL.set_notice_sink(bar.push)
     except Exception:

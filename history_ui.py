@@ -969,9 +969,12 @@ class Host(QObject):
         lay.removeWidget(st)
         lay.insertWidget(i, box, stretch or 1)
         h.addWidget(st, 1)
+        shown = self.collab_panel.isVisible()
         self.collab_panel.setParent(box)
         self.collab_panel.set_docked(True)
         h.addWidget(self.collab_panel)
+        if not shown:
+            self.collab_panel.hide()                 # cerrado hasta que se abra (al enseñar la ventana no sale solo)
         box.show()                                   # lo que entra tarde en un layout no siempre se enseña solo
         st.show()
         self._dock = box
