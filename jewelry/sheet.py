@@ -91,11 +91,16 @@ def _dim(g: _Page, a: tuple, b: tuple, text: str, off: float) -> None:
     g.text(x + 1 if off > 0 else x - 31, (a[1] + b[1]) / 2 - 2, 30, 4, text, INK, (Qt.AlignmentFlag.AlignLeft if off > 0 else Qt.AlignmentFlag.AlignRight) | Qt.AlignmentFlag.AlignVCenter)
 
 
-def _views(g: _Page, job: MK.Job) -> None:
-    """De frente y de lado a la misma escala, con lo que hay que medir."""
-    r, v, ms = job.ring, D.values(R.build(job.ring)), _meshes(job)
-    (fi, fb), (si, sb) = drawing(ms, "front"), drawing(ms, "side")
-    k = min(2.6, 78 / fb.height(), 100 / fb.width())
+def _drawn(job: MK.Job) -> tuple:
+    """Lo lento de `_views`, una vez aunque la ficha se mida varias."""
+    ms = _meshes(job)
+    return D.values(R.build(job.ring)), ms, drawing(ms, "front"), drawing(ms, "side")
+
+
+def _views(g: _Page, job: MK.Job, drawn: tuple, tight: float = 1.0, beside: QImage | None = None) -> None:
+    """De frente y de lado a la misma escala, con lo que hay que medir. `beside` = la foto, en el hueco de la derecha."""
+    r, (v, ms, (fi, fb), (si, sb)) = job.ring, drawn
+    k = min(2.6, 78 / fb.height(), 100 / fb.width()) * tight
     g.need(fb.height() * k + 24)
     y0, x1, x2 = g.y + 8, M + 14, M + 14 + fb.width() * k + 38
     mm = lambda n: f"{coma(n):.2f}".removesuffix("0")  # noqa: E731
@@ -112,6 +117,10 @@ def _views(g: _Page, job: MK.Job) -> None:
     if r["stone"]:
         top = float(ms[0][0][:, 2].max())
         _dim(g, s(half, -R1), s(half, top), mm(top + R1), s(sb.x() + sb.width(), 0)[0] - s(half, 0)[0] + 3)
+    left = x2 + sb.width() * k + 14
+    if beside is not None and not beside.isNull():
+        a = min((W - M - left) / beside.width(), fb.height() * k / beside.height())
+        g.p.drawImage(QRectF(W - M - beside.width() * a, y0, beside.width() * a, beside.height() * a), beside)
     g.y = y0 + fb.height() * k + 12
     g.font(2.9)
     g.text(M, g.y, W - 2 * M, 4, f"De frente y de lado, {coma(k):.1f} veces su tamaño. Medidas de la joya terminada, en mm.", SOFT)
@@ -152,27 +161,27 @@ def _start(path: str | None, title: str, sub: str) -> _Page:
     return g
 
 
-def _pairs(g: _Page, rows: list) -> None:
+def _pairs(g: _Page, rows: list, tight: float = 1.0) -> None:
     for a, b in rows:
-        g.font(3.5)
+        g.font(3.5 * tight)
         wide = W - 2 * M - 52
-        h = max(g.tall(wide, b), 5)
+        h = max(g.tall(wide, b), 5 * tight)
         g.need(h + 2)
-        g.font(3.5)
-        g.text(M, g.y + 0.6, 50, 5, a, SOFT)
+        g.font(3.5 * tight)
+        g.text(M, g.y + 0.6, 50, 5 * tight, a, SOFT)
         g.text(M + 52, g.y + 0.6, wide, h + 1, b, INK, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
-        g.y += h + 1.8
+        g.y += h + 1.8 * tight
         g.p.setPen(QPen(QColor(LINE), 0.2))
         g.p.drawLine(QPointF(M, g.y), QPointF(W - M, g.y))
 
 
-def _para(g: _Page, text: str, color=INK, bold: bool = False) -> None:
-    g.font(3.3, bold)
+def _para(g: _Page, text: str, color=INK, bold: bool = False, tight: float = 1.0) -> None:
+    g.font(3.3 * tight, bold)
     h = g.tall(W - 2 * M, text)
     g.need(h + 1)
-    g.font(3.3, bold)
+    g.font(3.3 * tight, bold)
     g.text(M, g.y, W - 2 * M, h + 1, text, color, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
-    g.y += h + 1.4
+    g.y += h + 1.4 * tight
 
 
 def _sizes(mm: float) -> str:
@@ -215,13 +224,20 @@ def workshop(path: str | None, job: MK.Job, picture: QImage | None = None) -> st
     """La ficha del taller. Sale aunque falten datos: dice cuáles. Sin `path`, sus páginas en imágenes."""
     d, r, shop = job.doc, job.ring, job.shop
     m, issues, lost = ME.get(r["metal"]), job.issues(), V.missing(r, shop)
+    told = [i for i in issues if not (lost and i.level == C.MISSING and i.where == "Taller")]      # eso ya se dice en su apartado
     cost = None if lost or any(i.level == C.STOP for i in issues) else job.cost()
 
-    def fill(tmp):
+    drawn = _drawn(job)
+
+    def fill(tmp, tight=1.0):
+        def head(g, text):
+            g.head(text, 20 if tight == 1 else 8)
+            g.y -= 0 if tight == 1 else 1.6
         g = _start(tmp, d["name"], " · ".join(t for t in ("Ficha del taller", d["client"], shop["name"], time.strftime("%d/%m/%Y")) if t))
-        _picture(g, picture, 60)
-        _views(g, job)
-        g.head("Qué se hace")
+        if tight == 1:
+            _picture(g, picture, 60)
+        _views(g, job, drawn, tight ** 3, picture if tight < 1 else None)
+        head(g, "Qué se hace")
         w = ME.weight(job.finished().volume, r["metal"], SH.get(shop, "density", r["metal"]))
         rows = [("Talla", _sizes(r["size"])), ("Aro", f"{R.BANDS[r['band']['type']]}, {coma(r['band']['width']):g} × {coma(r['band']['thick']):g} mm"),
                 ("Metal", f"{m['name']} · ley {m['fineness']}"), ("Baño", d["plating"] or "Ninguno apuntado"), ("Peso terminada", w.text() + " · calculado")]
@@ -229,42 +245,52 @@ def workshop(path: str | None, job: MK.Job, picture: QImage | None = None) -> st
             rows += [("Peso fundida", cost.cast.text() + ", sin bebedero")]
             if cost.melt:
                 rows += [("Metal que hay que fundir", ME.Weight(*cost.melt, "").text() + ", con bebedero")]
-        _pairs(g, rows)
+        _pairs(g, rows, tight)
         if r["stone"]:
             s, st = r["stone"], r["setting"]
             how = (f"{st['count']} garras de {coma(st['prong']):g} mm, a {coma(st['tilt']):g}°, asiento al {100 * st['cut']:.0f} % de la garra" if st["type"] == "prongs"
                    else f"Chatón de {coma(st['wall']):g} mm de pared")
-            g.head("Piedras")
+            head(g, "Piedras")
             _pairs(g, [("1 piedra", MK.stone_text(r)), ("Alto y fondo", "corona {:.2f} mm · culata {:.2f} mm · tabla {:.2f} mm".format(*(coma(s[k] * s["w"]) for k in ("crown", "pavilion", "table")))),
-                       ("Engaste", how)])
-        g.head("De la pieza terminada al modelo de cera")
+                       ("Engaste", how)], tight)
+        head(g, "De la pieza terminada al modelo de cera")
         if lost:
-            _para(g, "No se puede preparar el modelo para imprimir. Falta de tu taller:", bold=True)
+            _para(g, "No se puede preparar el modelo para imprimir. Falta de tu taller:", bold=True, tight=tight)
             for t in lost:
-                _para(g, "·  " + t)
+                _para(g, "·  " + t, tight=tight)
         else:
             for t in V.applied(r, shop):
-                _para(g, "·  " + t)
-        g.head("Avisos")
-        for i in issues:
+                _para(g, "·  " + t, tight=tight)
+        head(g, "Avisos")
+        for i in told:
             tag = {C.STOP: "ASÍ NO SALE", C.ASK: "PREGUNTAR", C.MISSING: "SIN COMPROBAR"}[i.level]
-            _para(g, f"{tag} · {i.where}: {i.text.removeprefix('Sin comprobar: ')}" + (f" ({i.source})" if i.source else "") + (f". {i.why}." if i.why and i.level != C.MISSING else "."))
+            _para(g, f"{tag} · {i.where}: {i.text.removeprefix('Sin comprobar: ')}" + (f" ({i.source})" if i.source else "") + (f". {i.why}." if i.why and i.level != C.MISSING else "."), tight=tight)
         if not issues:
-            _para(g, "Ninguno con los límites de este taller.")
+            _para(g, "Ninguno con los límites de este taller.", tight=tight)
         loose = [SH.DATA[k][0].split(" (")[0].lower() for k in SH.unconfirmed(shop) if k in SH.DATA]
         if loose:
-            _para(g, "Datos copiados de una fuente que el taller aún no ha confirmado: " + "; ".join(loose) + ".", SOFT)
+            _para(g, "Datos copiados de una fuente que el taller aún no ha confirmado: " + "; ".join(loose) + ".", SOFT, tight=tight)
         if d["log"]:
-            g.head("Archivos entregados")
-            for x in d["log"][-6:]:
-                _para(g, f"·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(x['date']))} · {x['file']} · huella {x['sha256'][:16]}")
+            head(g, "Archivos entregados")
+            for x in d["log"][-3:]:
+                _para(g, f"·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(x['date']))} · {x['file']} · huella {x['sha256'][:16]}", tight=tight)
         if d["notes"]:
-            g.head("Notas")
-            _para(g, d["notes"])
+            head(g, "Notas")
+            _para(g, d["notes"], tight=tight)
         g.y += 3
-        _para(g, "Pesos y quilates calculados, no certificados. PhootFlow no comprueba si la pieza aguanta la fundición: lo decide quien la funde.", SOFT)
+        _para(g, "Pesos y quilates calculados, no certificados. PhootFlow no comprueba si la pieza aguanta la fundición: lo decide quien la funde.", SOFT, tight=tight)
         return g
-    return _save(path, fill)
+    return _save(path, lambda tmp: fill(tmp, _fits(fill)))
+
+
+def _fits(fill) -> float:
+    """Cuánto hay que apretar para que quepa en una página. Si ni así cabe, sin apretar: dos páginas que se lean bien."""
+    for tight in (1.0, 0.94, 0.88, 0.84, 0.8):
+        g = fill(None, tight)
+        g.end()
+        if len(g.pages) == 1:
+            return tight
+    return 1.0
 
 
 def client(path: str | None, job: MK.Job, picture: QImage | None = None, price: str = "") -> str:

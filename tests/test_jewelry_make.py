@@ -107,6 +107,11 @@ class Coste(unittest.TestCase):
         self.assertAlmostEqual(c.melt[0], 4.16)
         self.assertAlmostEqual(c.total[0], 2.6 * 1.05 * 1.5 + 300 + 20 + 15 + 12 + 10)
         self.assertFalse(c.partial)
+        s = full()
+        SH.put(s, "shrink", None, "silver925")                 # se sabe todo el dinero, pero no se puede fundir: no hay total
+        c = CO.cost(SOL, s, 200, 250, stones=300)
+        self.assertTrue(c.partial)
+        self.assertIn("Encogimiento", c.missing[0])
         self.assertIn("24/12/2026", c.lines[0].note)
 
     def test_what_is_missing_has_a_name(self):
@@ -189,6 +194,19 @@ class DePrincipioAFin(unittest.TestCase):
                 job.write_print(os.path.join(out, "cera.stl"))
             self.assertEqual(os.listdir(out), ["referencia.3mf"])
             self.assertTrue(any(i.code == "shop" for i in job.issues()))
+
+    def test_the_workshop_sheet_squeezes_to_one_page_only_if_it_fits(self):
+        from jewelry import sheet
+
+        def fill(rows):
+            def go(_path, tight):
+                g = sheet._start(None, "x", "y")
+                sheet._pairs(g, [("a", "b")] * rows, tight)
+                return g
+            return go
+        self.assertEqual(sheet._fits(fill(10)), 1.0)
+        self.assertLess(sheet._fits(fill(40)), 1.0)
+        self.assertEqual(sheet._fits(fill(200)), 1.0)          # ni apretada cabe: dos páginas que se lean bien
 
     def test_two_sheets(self):
         from PySide6.QtWidgets import QApplication

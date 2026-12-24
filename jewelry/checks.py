@@ -18,8 +18,8 @@ from . import rings as R
 from . import stones as ST
 
 STOP, ASK, MISSING = "stop", "ask", "missing"
-LIMITS = {"band": "Grosor mínimo del aro (mm)", "gap": "Hueco mínimo entre garras (mm)", "prong": "Garra mínima (mm)", "wall": "Pared mínima del chatón (mm)", "seat": "Cuánto se puede cortar una garra (0 a 1)",
-          "air": "De la punta de la piedra al dedo, mínimo (mm)", "cover": "Cuánta corona tiene que tapar la garra (0 a 1)"}
+LIMITS = {"band": "Grosor mínimo del aro (mm)", "gap": "Hueco mínimo entre garras (mm)", "prong": "Garra mínima (mm)", "wall": "Pared mínima del chatón (mm)", "seat": "Cuánto se puede cortar una garra, como mucho (%)",
+          "air": "De la punta de la piedra al dedo, mínimo (mm)", "cover": "Cuánto tiene que tapar la garra de la parte de arriba de la piedra, como poco (%)"}
 
 
 @dataclass(frozen=True)

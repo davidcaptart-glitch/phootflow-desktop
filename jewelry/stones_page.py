@@ -215,5 +215,7 @@ class StonesPage(QWidget):
             out.append(U.Notice("info", "Son las medidas de tu piedra", "Mandan sobre las de tabla.", [("Quitar mis medidas", self.forget)]))
         else:
             out.append(U.Notice("info", "¿Ya la tienes?", "Escribe sus medidas de verdad: mandan sobre las mías."))
+        if g["ri"] is None:
+            out.append(VK.note(f"{g['name']}: vista como diamante. Aún no tenemos un dato fiable de cómo dobla la luz."))
         out.append(VK.note("Más piedras en una joya: próximamente.", "faint"))
         self.say.fill(*out)

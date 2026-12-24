@@ -312,12 +312,16 @@ class CostPage(QStackedWidget):
             if c.finished.known and c.finished.low != c.finished.high:
                 out.append(VK.note("El peso va con margen porque cada taller hace su mezcla de metal."))
             if c.partial:
-                out.append(U.Notice("warn", "Falta por saber", "; ".join(x.split(" (")[0].removeprefix("Tarifa: ").lower() for x in c.missing).capitalize() + "."))
+                out.append(self._lost(c))
         for m in self.metals():
             if SH.get(v.shop, "shrink", m) is None and (m == now or SH.get(v.shop, "price", m) is not None):
                 out.append(U.Notice("bad", f"En {W.metal(m)} no se puede fundir aún", "Tu taller no ha dicho cuánto encoge.", [("Escribirlo", lambda m=m: self.ask("shrink", m))]))
         out += [U.act("En qué se va el dinero ›", lambda: self.show_money(True)), VK.note("Es lo que te cuesta a ti. El precio de venta lo pones tú.", "faint")]
         self.side.fill(*out)
+
+    @staticmethod
+    def _lost(c: CO.Cost) -> QWidget:
+        return U.Notice("warn", "Falta por saber", "; ".join(x.split(" (")[0].removeprefix("Tarifa: ").lower() for x in c.missing).capitalize() + ".")
 
     def _money(self) -> None:
         v, m = self.v, self.v.ring["metal"]
@@ -402,6 +406,10 @@ class CostPage(QStackedWidget):
             out.append(U.Notice("warn", f"Tiene {n} días" if n is not None else "No sabemos de qué día es", "El metal cambia de precio. Míralo antes de dar un presupuesto.",
                                 [("Sigue igual", lambda: self.put("price", f["value"], m))]))
         out.append(U.Notice("info", "PhootFlow no busca precios en internet"))
+        if c is not None and c.partial:
+            out.append(self._lost(c))
+            if SH.get(v.shop, "shrink", m) is None:
+                out.append(U.act("Escribir cuánto encoge", lambda: self.ask("shrink", m)))
         if c is not None:
             out += [U.title("Metal que hay que poner"), U.line("La pieza", U.grams(c.cast)), U.line("Con el canal por donde entra", U.grams(ME.Weight(*c.melt, "")) if c.melt else "—"),
                     VK.note("Lo que sobra del canal se vuelve a fundir. Aquí no se cobra: solo lo que se pierde.")]

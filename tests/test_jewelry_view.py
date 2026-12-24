@@ -407,10 +407,11 @@ class Window(unittest.TestCase):
         cell = p.by["gold750y"].cells
         self.assertEqual(cell["metal"].button.text(), "Falta el precio")
         self.assertEqual(cell["total"].text(), "Incompleto")
-        asked = iter(["92", "6", "1.450", "35", "20", "18", "25"])
+        asked = iter(["92", "6", "60", "1.450", "35", "20", "18", "25"])
         with mock.patch.object(v, "_text", lambda *_a: next(asked)):
             p.ask("price", "gold750y")
             p.ask("loss")
+            p.ask("sprue")
             p.ask("stones")
             for k in ("cast", "clean", "set", "polish"):
                 p.ask(k)

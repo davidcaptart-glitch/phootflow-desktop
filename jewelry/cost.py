@@ -32,8 +32,8 @@ class Cost:
 
     @property
     def partial(self) -> bool:
-        """¿Falta algo del dinero? El canal no cuenta: solo dice cuánto metal hay que poner."""
-        return any(x.low is None for x in self.lines)
+        """¿Falta algún dato? Entonces no hay total: se dice «incompleto» y qué falta (D-366)."""
+        return bool(self.missing)
 
 
 def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, stones: float | None = None, plating: bool = False, mark: bool = False) -> Cost:
@@ -46,6 +46,8 @@ def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, st
     c = Cost(done, raw, None)
     if cast_mm3 is None:
         c.missing.append("Cuánto metal se va al pulir y cómo van las garras")
+    if SH.get(shop, "shrink", m) is None:                      # no cambia el dinero, pero sin él esta pieza no se puede fundir
+        c.missing.append(SH.METAL["shrink"][0])
     sprue, loss, price = SH.get(shop, "sprue"), SH.get(shop, "loss"), SH.get(shop, "price", m)
     if raw.known and sprue is not None:
         c.melt = (raw.low * (1 + sprue / 100), raw.high * (1 + sprue / 100))
