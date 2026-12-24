@@ -31,6 +31,7 @@ from engraving import machine as MC
 from engraving import materials as MT
 from engraving import operations as OP
 from engraving import products as PR
+from textos import coma
 
 FINE = 50.0                    # puntos por mm al pasar curvas a tramos (error < 0,01 mm)
 MIN_MM = 0.005
@@ -402,8 +403,8 @@ def _before(doc: dict, mc: dict) -> list[dict]:
             out.append(_issue("error", "values", f"{o['name']}: falta {' y '.join(lack)}",
                               "Sin eso no se prepara. PhootFlow no lo inventa: haz una rejilla de prueba.", o["id"]))
         elif mc["max_speed"] and o["speed"] > mc["max_speed"]:
-            out.append(_issue("warn", "speed", f"{o['name']}: tu máquina no llega a {o['speed']:g} mm/min",
-                              f"Irá a {mc['max_speed']:g}, que es su máximo.", o["id"]))
+            out.append(_issue("warn", "speed", f"{o['name']}: tu máquina no llega a {coma(o['speed']):g} mm/min",
+                              f"Irá a {coma(mc['max_speed']):g}, que es su máximo.", o["id"]))
     return out
 
 

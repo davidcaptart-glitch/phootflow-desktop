@@ -20,6 +20,7 @@ import math
 import os
 import trash
 import re
+from textos import coma
 
 MM_PX = 96 / 25.4          # unidades de Vector por mm (las del importador de SVG y de TATTOO STUDIO)
 SHAPES = {"rect": "Rectángulo", "circle": "Círculo", "cylinder": "Cilindro (desarrollado, con rotativo)"}
@@ -134,10 +135,10 @@ def zone_rect_mm(p: dict) -> tuple[float, float, float, float]:
 def describe(p: dict) -> str:
     if p["shape"] == "cylinder":
         w, _ = flat_size_mm(p)
-        return f"Ø {p['w_mm']:g} mm · zona de {p['h_mm']:g} mm de alto (desarrollo de {w:.1f} mm)"
+        return f"Ø {coma(p['w_mm']):g} mm · zona de {coma(p['h_mm']):g} mm de alto (desarrollo de {coma(w):.1f} mm)"
     if p["shape"] == "circle":
-        return f"Ø {p['w_mm']:g} mm"
-    return f"{p['w_mm']:g} × {p['h_mm']:g} mm"
+        return f"Ø {coma(p['w_mm']):g} mm"
+    return f"{coma(p['w_mm']):g} × {coma(p['h_mm']):g} mm"
 
 
 # ------------------------------------------------------------------ capa guía en Vector

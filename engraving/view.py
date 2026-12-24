@@ -39,6 +39,7 @@ from engraving import operations as OP
 from engraving import products as PR
 from workspaces.strip_icons import LazyIcons, blank
 from engraving import store as ES
+from textos import claro, coma
 
 APP = "PhootFlow"
 TITLE = "ENGRAVING STUDIO"
@@ -108,12 +109,12 @@ class PiecePreview(QWidget):
         for hx, hy, hd in self.p["holes"]:
             g.drawEllipse(QPointF(ox + hx * s, oy + hy * s), hd * s / 2, hd * s / 2)
         g.setPen(QColor(theme.MUTED))
-        g.drawText(QRectF(ox, oy + h * s + 4, w * s, 18), Qt.AlignHCenter, f"{w:g} mm" if not PR.rotary(self.p)
-                   else f"{w:.1f} mm (perímetro de Ø {self.p['w_mm']:g})")
+        g.drawText(QRectF(ox, oy + h * s + 4, w * s, 18), Qt.AlignHCenter, f"{coma(w):g} mm" if not PR.rotary(self.p)
+                   else f"{coma(w):.1f} mm (perímetro de Ø {coma(self.p['w_mm']):g})")
         g.save()
         g.translate(ox - 6, oy + h * s / 2)
         g.rotate(-90)
-        g.drawText(QRectF(-60, -16, 120, 16), Qt.AlignHCenter, f"{h:g} mm")
+        g.drawText(QRectF(-60, -16, 120, 16), Qt.AlignHCenter, f"{coma(h):g} mm")
         g.restore()
         g.end()
 
@@ -224,7 +225,7 @@ class EngravingView(QWidget):
         pr.pages["image"].setVisible(here == "image" and bool(self.image_page.nodes))
         op = self._cur_operation() if here == "operations" else None
         pr.set_fact("operation", "" if op is None else " · ".join(
-            [OP.KINDS[op["kind"]]] + [f"{op[k]:g} {u}" for k, u in (("power", "%"), ("speed", "mm/min")) if op.get(k)] +
+            [OP.KINDS[op["kind"]]] + [f"{coma(op[k]):g} {u}" for k, u in (("power", "%"), ("speed", "mm/min")) if op.get(k)] +
             ([] if OP.ready(op) else ["faltan valores"])),
             op is not None and not OP.ready(op))
         pr.set_fact("dither", self.image_page.describe() if here == "image" else "")
@@ -525,7 +526,7 @@ class EngravingView(QWidget):
         try:
             return EM.adopt_design(self.doc, self._pdir())
         except (OSError, ValueError) as e:
-            self.saved_lbl.setText(f"No se pudo copiar el dibujo al trabajo: {e}")
+            self.saved_lbl.setText(f"No se pudo copiar el dibujo al trabajo: {claro(e)}")
             return False
 
     def _keep_design(self) -> None:
@@ -555,7 +556,7 @@ class EngravingView(QWidget):
         try:
             doc = ES.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el trabajo:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el trabajo:\n{claro(e)}")
             return
         doc = ES.STORE.recover(self.cfg, pid, doc, lambda: QMessageBox.question(
             self, TITLE, "Este trabajo tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -567,7 +568,7 @@ class EngravingView(QWidget):
         try:
             doc = ES.STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_project(doc["id"])
         return True
@@ -611,7 +612,7 @@ class EngravingView(QWidget):
         try:
             ES.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, str(e))
+            QMessageBox.warning(self, TITLE, claro(e))
             return
         self.open_project(r["id"])
 
@@ -624,8 +625,13 @@ class EngravingView(QWidget):
                 self.designer.view.save_now()
                 self._after_design()
             self.save_now()
-            ES.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                ES.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -702,7 +708,7 @@ class EngravingView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             ES.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         if self.designer.view is not None:
@@ -767,7 +773,7 @@ class EngravingView(QWidget):
         try:
             EM.set_product(self.doc, new)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo ajustar el diseño a la pieza:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo ajustar el diseño a la pieza:\n{claro(e)}")
             self.doc["product"] = new
         self._changed(label, key)
         self._load_piece()
@@ -848,7 +854,7 @@ class EngravingView(QWidget):
         self.holes.blockSignals(False)
         note = p["note"]
         if cyl:
-            note = (note + " " if note else "") + (f"Se diseña desarrollado: {PR.flat_size_mm(p)[0]:.1f} mm de "
+            note = (note + " " if note else "") + (f"Se diseña desarrollado: {coma(PR.flat_size_mm(p)[0]):.1f} mm de "
                                                   "perímetro. Hace falta rotativo en la máquina.")
         self.k_note.setText(note)
         self.preview.set_piece(p)
@@ -861,7 +867,7 @@ class EngravingView(QWidget):
         try:
             EM.create_design(self.doc, self._pdir())
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo crear el diseño:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo crear el diseño:\n{claro(e)}")
             return
         self._changed("Crear diseño")
         self.save_now()
@@ -880,13 +886,13 @@ class EngravingView(QWidget):
         try:
             r = EM.import_into_design(self.doc, self._pdir(), p)
         except (OSError, ValueError, SyntaxError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo importar:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo importar:\n{claro(e)}")
             return
         self._changed("Importar al diseño")
         self.save_now()
         msg = f"Importado en la capa «{', '.join(r['layers'])}»"
         if r["size_mm"]:
-            msg += f" · {r['size_mm'][0]:.1f} × {r['size_mm'][1]:.1f} mm"
+            msg += f" · {coma(r['size_mm'][0]):.1f} × {coma(r['size_mm'][1]):.1f} mm"
         if r["fitted"]:
             msg += " (ajustado a la zona de grabado: la imagen no traía su tamaño real o no cabía)"
         self.saved_lbl.setText(msg)
@@ -902,7 +908,7 @@ class EngravingView(QWidget):
             EM.use_design(self.doc, self._pdir(), p)
             EM.set_product(self.doc, self.doc["product"])   # mesa y guía de la pieza en ese documento
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, str(e))
+            QMessageBox.warning(self, TITLE, claro(e))
             return
         self._changed("Usar un dibujo de Vector")
         self.saved_lbl.setText("Copiado al trabajo. Tu dibujo original no se cambia.")
@@ -963,7 +969,7 @@ class EngravingView(QWidget):
         try:
             EM.bring_source(self.doc, self._pdir())
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo traer el original:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo traer el original:\n{claro(e)}")
             return
         self._changed("Traer los cambios del original")
         self._refresh_design()
@@ -982,7 +988,7 @@ class EngravingView(QWidget):
             try:
                 EM.relink(self.doc, p)
             except ValueError as e:
-                QMessageBox.warning(self, TITLE, str(e))
+                QMessageBox.warning(self, TITLE, claro(e))
                 return
             self._adopt()
             self._changed("Volver a enlazar")
@@ -1004,7 +1010,7 @@ class EngravingView(QWidget):
         try:
             rec = EM.export_svg(self.doc, p, outline_text=self.x_outline.isChecked())
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo exportar:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo exportar:\n{claro(e)}")
             return
         self.qs.setValue("engraving/export_dir", os.path.dirname(p))
         csv_note = ""
@@ -1013,10 +1019,10 @@ class EngravingView(QWidget):
                 OP.export_csv(self.doc, os.path.splitext(p)[0] + "_operaciones.csv")
                 csv_note = " + tabla de operaciones"
             except OSError as e:
-                QMessageBox.warning(self, TITLE, f"El SVG está guardado, pero no la tabla de operaciones:\n{e}")
+                QMessageBox.warning(self, TITLE, f"El SVG está guardado, pero no la tabla de operaciones:\n{claro(e)}")
         self._changed("Exportar SVG")
         self.save_now()
-        self.saved_lbl.setText(f"SVG exportado · {rec['size_mm'][0]:g} × {rec['size_mm'][1]:g} mm{csv_note}")
+        self.saved_lbl.setText(f"SVG exportado · {coma(rec['size_mm'][0]):g} × {coma(rec['size_mm'][1]):g} mm{csv_note}")
         self._refresh_exports()
         self._refresh_project()
 
@@ -1136,7 +1142,7 @@ class EngravingView(QWidget):
             when = time.strftime("%d/%m/%Y %H:%M", time.localtime(e.get("when", 0)))
             size = e.get("size_mm") or ["?", "?"]
             it = QListWidgetItem(f"{os.path.basename(e.get('path', ''))}  ·  {e.get('format', '').upper()}  ·  "
-                                 f"{size[0]:g} × {size[1]:g} mm  ·  {when}")
+                                 f"{coma(size[0]):g} × {coma(size[1]):g} mm  ·  {when}")
             it.setToolTip(e.get("path", ""))
             self.x_list.addItem(it)
 

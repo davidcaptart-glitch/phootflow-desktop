@@ -22,6 +22,7 @@ import ui as UI
 import workspaces.view_kit as VK
 from engraving import imageprep as IP
 from engraving import model as EM
+from textos import claro, coma
 
 TITLE = "ENGRAVING STUDIO"
 
@@ -250,7 +251,7 @@ class ImagePage(VK.Page):
             try:
                 self.nodes = IP.image_nodes(EM.load_design(self.doc))
             except (OSError, ValueError, KeyError) as e:
-                msg = f"No se pudo leer el diseño: {e}"
+                msg = f"No se pudo leer el diseño: {claro(e)}"
             if not self.nodes and not msg:
                 msg = ("El diseño no tiene fotos. Impórtalas en «Diseño» o arrástralas al lienzo del Designer; "
                        "los dibujos y textos de Vector no necesitan este paso.")
@@ -403,7 +404,7 @@ class ImagePage(VK.Page):
             return
         self.result = res
         w, h = DT.output_px(res.size_mm, self._form()["dpi"])
-        txt = (f"{res.size_mm[0]:.1f} × {res.size_mm[1]:.1f} mm  ·  salida {w} × {h} px a "
+        txt = (f"{coma(res.size_mm[0]):.1f} × {coma(res.size_mm[1]):.1f} mm  ·  salida {w} × {h} px a "
                f"{self._form()['dpi']:.0f} ppp")
         txt += f"  ·  se graba el {res.coverage:.0%}" if res.binary else f"  ·  potencia media {res.coverage:.0%}"
         if res.scaled:
@@ -449,7 +450,7 @@ class ImagePage(VK.Page):
         try:
             res = IP.export_png(self.doc, self.node, p)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo guardar:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo guardar:\n{claro(e)}")
             return
         self.view.qs.setValue("engraving/export_dir", os.path.dirname(p))
         self.doc["exports"].append({"path": os.path.abspath(p), "format": "png", "units": "mm",

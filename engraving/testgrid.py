@@ -24,6 +24,7 @@ from engraving import materials as MT
 from engraving import model as EM
 from engraving import operations as OP
 from engraving import products as PR
+from textos import coma
 
 KINDS = {"fill": "Relleno (cuadros llenos)", "line": "Línea (contornos)", "cut": "Corte (contornos que atraviesan)"}
 MAX_STEPS = 12
@@ -101,7 +102,7 @@ def build(spec: dict) -> tuple[list[dict], dict[str, list[int]]]:
             else:
                 st = VM.style(fill=None, stroke=col, stroke_w=0.2 * k)
             nodes.append(VM.rect(x, y, s, s, st=st,
-                                 name=f"{spec['powers'][r]:g} % · {spec['speeds'][c]:g} mm/min"))
+                                 name=f"{coma(spec['powers'][r]):g} % · {coma(spec['speeds'][c]):g} mm/min"))
             cells[col] = [r, c]
     if spec.get("labels", True):
         size = 2.6 * k
@@ -110,11 +111,11 @@ def build(spec: dict) -> tuple[list[dict], dict[str, list[int]]]:
         nodes.append(VM.text("% ↓", 1.0 * k, 4.0 * k, st=lab, size=size * 0.9, name="Potencia"))
         for c, v in enumerate(spec["speeds"]):
             x = (L["left"] + c * (L["cell"] + L["gap"]) + L["cell"] / 2) * k
-            nodes.append(VM.text(f"{v:g}", x, (L["top"] - 2.0) * k, st=lab, size=size, align="center",
-                                 name=f"{v:g} mm/min"))
+            nodes.append(VM.text(f"{coma(v):g}", x, (L["top"] - 2.0) * k, st=lab, size=size, align="center",
+                                 name=f"{coma(v):g} mm/min"))
         for r, v in enumerate(spec["powers"]):
             y = (L["top"] + r * (L["cell"] + L["gap"]) + L["cell"] / 2 + 1.0) * k
-            nodes.append(VM.text(f"{v:g}", 1.0 * k, y, st=lab, size=size, name=f"{v:g} %"))
+            nodes.append(VM.text(f"{coma(v):g}", 1.0 * k, y, st=lab, size=size, name=f"{coma(v):g} %"))
     return nodes, cells
 
 
@@ -149,7 +150,7 @@ def create_job(cfg_dir: str, material: dict, spec: dict, store=None) -> dict:
         o = OP.by_key(doc, f"{src}:{col}")
         OP.update(doc, o["id"], kind=spec["kind"], power=spec["powers"][r], speed=spec["speeds"][c],
                   passes=doc["test"]["passes"], interval_mm=spec.get("interval_mm"), source="test",
-                  name=f"{spec['powers'][r]:g} % · {spec['speeds'][c]:g} mm/min")
+                  name=f"{coma(spec['powers'][r]):g} % · {coma(spec['speeds'][c]):g} mm/min")
         doc["test"]["cells"][o["key"]] = [r, c]
     lab = OP.by_key(doc, f"fill:{LABEL_COLOR}")
     if lab is not None:

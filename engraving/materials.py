@@ -25,6 +25,7 @@ import os
 import re
 import time
 import uuid
+from textos import coma
 
 FORMAT = "phootflow-engraving-material"
 VERSION = 1
@@ -172,11 +173,11 @@ def describe(m: dict) -> str:
 def recipe_text(r: dict | None, kind: str) -> str:
     if not r or not complete(r, kind):
         return "sin ajustar"
-    s = f"{r['power']:g} % · {r['speed']:g} mm/min"
+    s = f"{coma(r['power']):g} % · {coma(r['speed']):g} mm/min"
     if r.get("passes", 1) > 1:
         s += f" · {r['passes']} pasadas"
     if r.get("interval_mm"):
-        s += f" · {r['interval_mm']:g} mm"
+        s += f" · {coma(r['interval_mm']):g} mm"
     if r.get("source") == "test":
         s += " · de una prueba"
     return s.replace(".", ",")

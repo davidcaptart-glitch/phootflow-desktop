@@ -24,6 +24,7 @@ from engraving import materials as MT
 from engraving import model as EM
 from engraving import operations as OP
 from engraving import testgrid as TG
+from textos import claro, coma
 
 TITLE = "ENGRAVING STUDIO"
 LEVEL = {"error": "warn", "warn": "warn", "info": "muted"}
@@ -282,16 +283,16 @@ class MaterialPage(VK.Page):
             return
         t = self.doc["test"]
         for c, s in enumerate(t["speeds"]):
-            self.res_grid.addWidget(VK.note(f"{s:g}", "faint"), 0, c + 1, Qt.AlignCenter)
+            self.res_grid.addWidget(VK.note(f"{coma(s):g}", "faint"), 0, c + 1, Qt.AlignCenter)
         for r, p in enumerate(t["powers"]):
-            self.res_grid.addWidget(VK.note(f"{p:g} %", "faint"), r + 1, 0)
+            self.res_grid.addWidget(VK.note(f"{coma(p):g} %", "faint"), r + 1, 0)
             for c in range(len(t["speeds"])):
                 b = QPushButton("✓" if t.get("chosen") == [r, c] else "")
                 b.setObjectName("chip")
                 b.setCheckable(True)
                 b.setChecked(t.get("chosen") == [r, c])
                 b.setFixedSize(34, 26)
-                b.setToolTip(f"{p:g} % · {t['speeds'][c]:g} mm/min")
+                b.setToolTip(f"{coma(p):g} % · {coma(t['speeds'][c]):g} mm/min")
                 b.clicked.connect(lambda _=False, rr=r, cc=c: self.choose(rr, cc))
                 self.res_grid.addWidget(b, r + 1, c + 1)
         for i in range(self.res_grid.columnCount()):
@@ -426,7 +427,7 @@ class MaterialPage(VK.Page):
         try:
             m = TG.choose(self.doc, r, c, self.lib)
         except ValueError as e:
-            QMessageBox.information(self, TITLE, str(e))
+            QMessageBox.information(self, TITLE, claro(e))
             self._refresh_result()
             return
         self.view._changed("Elegir celda de la prueba")
@@ -462,7 +463,7 @@ class MaterialPage(VK.Page):
         try:
             job = TG.create_job(self.view.cfg, self.mat, self.spec())
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, TITLE, f"No se pudo crear la prueba:\n{e}")
+            QMessageBox.warning(self, TITLE, f"No se pudo crear la prueba:\n{claro(e)}")
             return
         self.lib.save(self.mat)
         self.view.open_project(job["id"])
