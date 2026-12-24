@@ -37,6 +37,7 @@ from signage import drawing as SD
 from signage import model as SM
 from signage import sheet as SH
 from signage import store as SS
+from textos import claro, coma
 
 APP = "PhootFlow"
 TITLE = "SIGNAGE STUDIO"
@@ -255,7 +256,7 @@ class SignageView(QWidget):
         self.b_use = page.primary("  Usar en este proyecto", "check")
         self.b_use.clicked.connect(self.use_vehicle)
         b = page.ghost("Carpeta de vehículos propios", "folder",
-                       "Cada vehículo es una carpeta con su ficha vehiculo.json (y su modelo, cuando lo tenga)")
+                       "Cada vehículo es una carpeta con su ficha (y su modelo 3D, cuando lo tenga)")
         b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(C.user_dir(self.cfg))))
         b = page.ghost("", "refresh", "Volver a leer el catálogo")
         b.clicked.connect(self.reload_catalog)
@@ -437,7 +438,7 @@ class SignageView(QWidget):
         try:
             doc = SS.STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo abrir el proyecto:\n{e}")
+            self._warn(f"No se pudo abrir el proyecto:\n{claro(e)}")
             return
         doc = SS.STORE.recover(self.cfg, pid, doc, lambda: self._confirm(
             "Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -449,7 +450,7 @@ class SignageView(QWidget):
         try:
             doc = SS.STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo abrir el archivo:\n{e}")
+            self._warn(f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_project(doc["id"])
         return True
@@ -491,7 +492,7 @@ class SignageView(QWidget):
         try:
             SS.STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return
         self.open_project(r["id"])
 
@@ -503,8 +504,13 @@ class SignageView(QWidget):
             if not ok:
                 return
         self.save_now()
-        SS.STORE.snapshot(self.cfg, self.doc, label.strip())
-        self.saved_lbl.setText("Versión guardada")
+        try:
+            SS.STORE.snapshot(self.cfg, self.doc, label.strip())
+        except OSError as e:
+            self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+            return
+        if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+            self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -560,7 +566,7 @@ class SignageView(QWidget):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             SS.STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         if self.gband.view is not None:
@@ -649,7 +655,7 @@ class SignageView(QWidget):
         try:
             fn(self.doc, *a)
         except (ValueError, KeyError) as e:
-            self._warn(str(e).strip("'"))
+            self._warn(claro(e).strip("'"))
             return
         self._changed(label)
         self._refresh_project()
@@ -665,7 +671,7 @@ class SignageView(QWidget):
             new = SM.duplicate_variant(self.doc, v["id"])
             SH.duplicate(self.cfg, self.doc["id"], v, new)      # la lámina también (nunca pisa nada)
         except (ValueError, KeyError, OSError) as e:
-            self._warn(str(e).strip("'"))
+            self._warn(claro(e).strip("'"))
             return
         self._changed("Duplicar variante")
         self._refresh_project()
@@ -703,7 +709,7 @@ class SignageView(QWidget):
             try:
                 SM.add_reference(self.doc, p)
             except ValueError as e:
-                bad.append(f"{os.path.basename(p)}: {e}")
+                bad.append(f"{os.path.basename(p)}: {claro(e)}")
         if paths:
             self._changed("Añadir fotos")
             self._refresh_project()
@@ -757,7 +763,7 @@ class SignageView(QWidget):
         n = len(self.catalog.vehicles)
         msg = []
         if not n:
-            msg.append("El catálogo está vacío. Puedes añadir tus vehículos como carpetas con su ficha vehiculo.json.")
+            msg.append("El catálogo está vacío. Puedes añadir tus vehículos en «Carpeta de vehículos propios».")
         if self.catalog.errors:
             msg.append(f"⚠ {len(self.catalog.errors)} ficha(s) no se pudieron leer: " +
                        "; ".join(f"{os.path.basename(d)} ({e})" for d, e in self.catalog.errors[:3]))
@@ -829,8 +835,8 @@ class SignageView(QWidget):
         zones = [z for z in v["zones"] if z.get("face") == face]
         nz = {k: sum(1 for z in zones if z.get("kind") == k) for k in ("glass", "no_print", "obstacle")}
         self.v_panels.setText(
-            f"{len(ps)} paneles · {C.printable_area(v, face):.2f} m² rotulables en esta cara "
-            f"({C.printable_area(v):.2f} m² en todo el vehículo, sin descontar cristales ni zonas) · "
+            f"{len(ps)} paneles · {coma(C.printable_area(v, face)):.2f} m² rotulables en esta cara "
+            f"({coma(C.printable_area(v)):.2f} m² en todo el vehículo, sin descontar cristales ni zonas) · "
             f"{nz['glass']} cristales · {nz['no_print']} zonas no imprimibles · {nz['obstacle']} obstáculos\n"
             + ", ".join(p["name"] for p in ps))
 
@@ -877,7 +883,7 @@ class SignageView(QWidget):
         try:
             SM.set_vehicle(self.doc, v)
         except ValueError as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return
         self._changed("Vehículo")
         self._refresh_all()
@@ -900,7 +906,7 @@ class SignageView(QWidget):
         try:
             made = SH.create(self.cfg, self.doc, var, v)
         except (ValueError, OSError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return []
         self._changed("Crear la lámina")
         self.save_now()
@@ -1012,7 +1018,7 @@ class SignageView(QWidget):
                 k = 640 / max(1.0, d["w"])
                 self.d_img.setPixmap(QPixmap.fromImage(SH.render_face(d, v, r["face"], k, cache=self.gcache)))
             except (OSError, ValueError, KeyError) as e:
-                self.d_warn.setText(f"No se pudo leer la cara: {e}")
+                self.d_warn.setText(f"No se pudo leer la cara: {claro(e)}")
 
     def sync_face(self, face: str | None = None) -> bool:
         face = face or self._cur_face()
@@ -1141,7 +1147,7 @@ class SignageView(QWidget):
             SH.export_proof_pdf(self._pages(), self._project_vehicle(), path, scale,
                                 f"{self.doc['name']} · {var['name']}")
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo exportar: {e}")
+            self._warn(f"No se pudo exportar: {claro(e)}")
             return None
         self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}")
         return path
@@ -1166,7 +1172,7 @@ class SignageView(QWidget):
             self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}")
             return out
         except OSError as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return None
 
     def export(self) -> None:

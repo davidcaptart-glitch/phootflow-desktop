@@ -27,9 +27,9 @@ SIGNAGE = register(Workspace(
                ("storefront", "Escaparates y cristaleras", PLANNED),
                ("signage", "Rótulos y señalética", PLANNED),
                ("large_format", "Gran formato", PLANNED)),
-    integrations=(("graphics", "Láminas por cara editadas con Graphics (fase 2b)", PLANNED),
+    integrations=(("graphics", "Láminas por cara editadas con Graphics", PLANNED),
                   ("vector", "Logotipos y vinilo de corte en Vector", PLANNED),
-                  ("production", "Panelado, preflight y exportación (fase 7)", PLANNED),
-                  ("academy", "Tutoriales del workspace", DEVELOPMENT)),
+                  ("production", "Panelado, preflight y exportación", PLANNED),
+                  ("academy", "Tutoriales del espacio", DEVELOPMENT)),
     spec="docs/signage_studio_arquitectura.md",
 ))

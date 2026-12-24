@@ -27,6 +27,7 @@ import graphics_engine as G
 from signage import catalog as C
 from signage import parametric as P
 from signage import store as SS
+from textos import claro
 
 SHEET_DPI = 25.4                 # 1 px = 1 mm
 FORMAT = "signage-sheet"
@@ -343,7 +344,7 @@ def state(cfg: str, pid: str, variant: dict, v: dict | None) -> list[dict]:
         try:
             d = load_face(cfg, pid, variant["id"], face) if variant.get("sheet") else None
         except (OSError, ValueError) as ex:
-            d, row["error"] = None, f"No se pudo leer: {ex}"
+            d, row["error"] = None, f"No se pudo leer: {claro(ex)}"
         if d is not None:
             row.update(exists=True, art=len(art_elements(d)), stale=is_stale(d, v), hits=zone_hits(d, v, face))
         out.append(row)

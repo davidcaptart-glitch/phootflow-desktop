@@ -26,6 +26,7 @@ import production as PR
 from signage import catalog as C
 from signage import sheet as SH
 from signage import store as SS
+from textos import coma
 
 MAX_PAGE_MM = 5000.0             # el PDF llega a 14 400 puntos (5080 mm) por lado
 MAX_RES = 1500                   # ppp del archivo cuando va a escala
@@ -237,7 +238,7 @@ def _issues(d: dict, v: dict, face: str, plan: dict, st: dict, page: dict, profi
             from signage import stretch as ST
             got = ST.under(stretch, face, (r[0] + u0, v1 - r[3], r[2] + u0, v1 - r[1]))
             if got and got["p95"] > limit:
-                add(PR.WARNING, "high_stretch", f"«{nm}» está en una zona que lo alarga un {got['p95'] * 100:.0f} % ({got['panel']}); pusiste un máximo del {limit * 100:g} %.", e["id"])
+                add(PR.WARNING, "high_stretch", f"«{nm}» está en una zona que lo alarga un {got['p95'] * 100:.0f} % ({got['panel']}); pusiste un máximo del {coma(limit * 100):g} %.", e["id"])
     order = {PR.ERROR: 0, PR.WARNING: 1, PR.INFO: 2}
     return sorted(out, key=lambda i: order[i["level"]])
 
@@ -294,7 +295,7 @@ def _file(text: str) -> str:
 
 
 def report(doc: dict, variant: dict, v: dict, got: dict[str, Face], st: dict, profile: dict, files: dict) -> str:
-    num = lambda x: "sin decidir" if x is None else f"{x:g} mm"  # noqa: E731
+    num = lambda x: "sin decidir" if x is None else f"{coma(x):g} mm"  # noqa: E731
     out = [f"{doc['name']} · {variant['name']}", f"Vehículo: {v['name']} (versión {v['model_version']}, huella {v['sha256'][:12]})",
            f"Taller: {profile.get('name', '')}",
            f"Rollo {num(st.get('roll_mm'))} · solape {num(st.get('overlap_mm'))} · material de más {num(st.get('excess_mm'))}", ""]

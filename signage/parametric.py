@@ -20,6 +20,7 @@ construirlo, los proyectos que lo usan reciben el aviso de que el modelo cambió
 from __future__ import annotations
 
 import math
+from textos import coma
 
 # nombres de los paneles y zonas para la interfaz y las plantillas
 NAMES = {
@@ -172,7 +173,7 @@ def check_params(p: dict, spec: dict = VAN_PARAMS) -> dict:
         except (TypeError, ValueError):
             raise ValueError(f"{s[0]}: no es un número ({v!r})") from None
         if not (s[1] <= v <= s[2]):
-            raise ValueError(f"{s[0]}: {v:g} mm fuera de lo posible ({s[1]}–{s[2]} mm)")
+            raise ValueError(f"{s[0]}: {coma(v):g} mm fuera de lo posible ({s[1]}–{s[2]} mm)")
         out[k] = v
     return out
 

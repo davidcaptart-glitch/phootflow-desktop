@@ -29,6 +29,7 @@ import os
 import re
 
 import numpy as np
+from textos import coma
 
 KINDS = {"dist": "de punto a punto", "along": "en horizontal", "height": "del suelo al punto"}
 LIMITS = ("Se comprueban las esquinas de cada panel. Los bordes curvos entre ellas son los del dibujo de partida: deja material de más y recorta en el vehículo.",
@@ -402,7 +403,7 @@ def missing(v: dict, face: str, pid: str) -> list[dict]:
         for m in near:
             if abs(d := value(v, m) - m["mm"]) > s["tol_mm"] + 1e-6:
                 where = point_name(v, face, m["a"]) + (f" a {point_name(v, face, m['b'])}" if m["b"] else "")
-                out.append({"code": "off", "measure": m["id"], "message": f"De {where} mediste {m['mm']:g} mm y el dibujo tiene {value(v, m):.0f}: {abs(d):.0f} mm de "
+                out.append({"code": "off", "measure": m["id"], "message": f"De {where} mediste {coma(m['mm']):g} mm y el dibujo tiene {value(v, m):.0f}: {abs(d):.0f} mm de "
                             f"diferencia. " + ("Repite esa medida, o úsala para ajustar y toma otra de comprobación." if m["check"] else "Ajusta la forma o repite la medida.")})
     if pairs := suggest(v, face, ids):
         out.append({"code": "shape", "pairs": pairs, "message": f"Falta{'n' if len(pairs) > 1 else ''} {len(pairs)} medida{'s' if len(pairs) > 1 else ''} para fijar la forma: "
