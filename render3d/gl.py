@@ -73,7 +73,7 @@ def upload(prog: QOpenGLShaderProgram, pos, nrm, uv, tri, extra=None) -> dict:
     idx = np.asarray(tri).reshape(-1)
     if extra is None:
         extra = np.zeros((len(pos), 4))
-    data = np.concatenate([pos[idx], nrm[idx], uv[idx], extra[idx]], axis=1).astype(np.float32)
+    data = np.concatenate([np.asarray(a, np.float32) for a in (pos, nrm, uv, extra)], axis=1)[idx]
     vao = QOpenGLVertexArrayObject()
     vao.create()
     vao.bind()

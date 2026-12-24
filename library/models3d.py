@@ -508,7 +508,10 @@ def _xml(data: bytes):
     if b"<!DOCTYPE" in head or b"<!ENTITY" in data.upper():
         raise ModelError("El 3MF trae declaraciones que no se admiten.")
     try:
-        return ET.fromstring(data)
+        parser = ET.XMLParser()
+        for i in range(0, len(data), 1 << 18):          # a trozos: de una vez, un archivo grande para la ventana aunque se lea en otro hilo
+            parser.feed(data[i:i + (1 << 18)])
+        return parser.close()
     except ET.ParseError:
         raise ModelError("El XML del 3MF está dañado.") from None
 

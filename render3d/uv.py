@@ -98,6 +98,10 @@ def sphere(p: dict) -> dict:
 def tangents(p: dict) -> np.ndarray:
     """(n, 4): tangente unitaria perpendicular a la normal y el signo de la bitangente (convenio de glTF)."""
     pos, uv, t, n = p["pos"], p["uv"], p["tri"], p["nrm"]
+    if not uv.any():                                       # sin UV no hay dirección que seguir: basta una perpendicular
+        alt = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0, 0]], [[0, 0, 1.0]])
+        alt = alt - n * np.sum(n * alt, axis=1, keepdims=True)
+        return np.column_stack([alt / np.maximum(np.linalg.norm(alt, axis=1, keepdims=True), 1e-12), np.ones(len(pos))])
     e1, e2 = pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]]
     d1, d2 = uv[t[:, 1]] - uv[t[:, 0]], uv[t[:, 2]] - uv[t[:, 0]]
     det = d1[:, 0] * d2[:, 1] - d2[:, 0] * d1[:, 1]
