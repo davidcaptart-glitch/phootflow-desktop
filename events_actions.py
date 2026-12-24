@@ -27,6 +27,10 @@ def handlers(main) -> dict:
         if m.cur:
             m.set_fav(not m.cur.fav)
 
+    def presets():
+        import events_layout as EVL
+        EVL.open_presets(m)
+
     def split():
         m.preview.cmp.next_split()
         m.set_compare(m.preview.cmp.mode)
@@ -52,6 +56,7 @@ def handlers(main) -> dict:
         "events.photo.fav": fav,
         "events.photo.vectorize": m.convert_to_vector,
         "events.look.bw": m.c_bw.toggle,
+        "events.look.presets": presets,
         "events.look.import_lut": m.import_luts,
         "events.look.learn_style": m.learn_style,
         "events.view.split": split,

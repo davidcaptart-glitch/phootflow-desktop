@@ -340,6 +340,12 @@ def remember(work_dir: str, looks) -> None:
         _write(path, dict(have, **new))
 
 
+def keep(cfg_dir: str, look: str) -> None:
+    """Lo que llevan los ajustes de este equipo (los últimos usados, un perfil): su copia, como en las sesiones."""
+    if is_preset(look):
+        remember(os.path.join(cfg_dir, SUBDIR), [look])
+
+
 def attach(work_dir: str) -> int:
     """Lee los presets que usa una sesión: a partir de aquí sus looks se entienden."""
     rows = _read(os.path.join(work_dir, SESSION_FILE))
@@ -412,6 +418,7 @@ class Library:
             if not isinstance(self.info.get(k), t):
                 self.info[k] = t()
         self._all: list[Preset] | None = None
+        attach(self.dir)
 
     def _save(self) -> None:
         _write(os.path.join(self.dir, INFO_FILE), self.info)
@@ -741,6 +748,19 @@ def inspect(path: str) -> Incoming:
 
 
 # ------------------------------------------------------------------------------------------ ponerlo
+
+def retouched_names(folder: str) -> set[str]:
+    """Las fotos (nombre de archivo, en minúsculas) que se entregan con su retoque de Studio o de Edits."""
+    out = set()
+    for d in ("studio", "edits"):
+        base = os.path.join(folder, ".phootflow", d)
+        try:
+            files = [f for f in os.listdir(base) if f.lower().endswith(".json")] if folder else []
+        except OSError:
+            continue
+        out |= {f[:-5].lower() for f in files if _read(os.path.join(base, f)).get("_events_override")}
+    return out
+
 
 def parts(photos: list, gap_min: float = 25) -> list[dict]:
     """Los momentos de la sesión, por las pausas entre fotos: [{name, photos}] (los de `flow_story.chapters`)."""

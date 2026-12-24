@@ -19,6 +19,7 @@ import icons as I
 import zoomview as Z
 import bokeh as BK
 import engine as E
+import event_presets as EP
 import fx_engine as FX
 import theme as T
 
@@ -607,7 +608,7 @@ class ReviewDialog(QDialog):
                                  self.photo_look(ph))
         img = color
         bws = self.photo_bw(ph)
-        label = f"Formato: {'Studio' if studio else ph.best}" + ("" if studio else f"  ·  Look {self.photo_look(ph)}")
+        label = f"Formato: {'Studio' if studio else ph.best}" + ("" if studio else f"  ·  Look {EP.label(self.photo_look(ph))}")
         if not studio and ph.crop_why and ph.best == E.suggested_crop(ph):
             label += f"  ·  encuadra {ph.crop_why}"
         if ss is not None and ss.get("bw"):  # B/N hecho en Studio: se ve (y se exporta) tal cual
@@ -1015,9 +1016,10 @@ class ReviewDialog(QDialog):
         else:
             self.bw_t.setText("LOOK DE COLOR DE ESTA FOTO")
             cur, session, names = self.photo_look(ph), self.look, list(E.COLOR_LOOKS)
+            names = [n for n in dict.fromkeys((session, cur)) if EP.is_preset(n)] + names
             make = lambda n: E.apply_look(small, n)  # noqa: E731
         for name in names:
-            label = ("● " if name == cur else "") + name + (" (sesión)" if name == session else "")
+            label = ("● " if name == cur else "") + EP.label(name) + (" (sesión)" if name == session else "")
             it = QListWidgetItem(QIcon(_pm(make(name))), label)
             it.setData(ROLE, name)
             self.bw_list.addItem(it)

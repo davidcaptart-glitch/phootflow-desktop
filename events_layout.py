@@ -607,6 +607,9 @@ def install(m) -> None:
     m.ev_ai.clicked.connect(lambda: do(m, "ai"))
     for b in (m.ev_ok, m.ev_no, m.ev_crop, m.ev_level, m.ev_bw, m.ev_ai):
         ch.addWidget(b)
+    m.ev_presets = _act("Presets", "Presets para eventos: elegir cómo se ven las fotos de la sesión")
+    m.ev_presets.clicked.connect(lambda: open_presets(m))
+    ch.addWidget(m.ev_presets)
     ch.addStretch(1)
     m.ev_count = QLabel("")
     m.ev_count.setObjectName("evCount")
@@ -721,6 +724,7 @@ def install(m) -> None:
     FP.install_tab(m, [m.ev_fold, m.refs_fold])
     pv.addLayout(body, 1)
     old.addWidget(page, 1)
+    m._ev_root, m._ev_page = old, page
     m.h1.hide()
     m.sub.hide()
 
@@ -729,7 +733,7 @@ def install(m) -> None:
         if sc.key() == QKeySequence(Qt.Key_Space):
             sc.setEnabled(False)
     QShortcut(QKeySequence(Qt.Key_Space), m, lambda: toggle_radial(m))
-    QShortcut(QKeySequence(Qt.Key_Escape), m, m.ev_radial.hide)
+    QShortcut(QKeySequence(Qt.Key_Escape), m, lambda: escape(m))
     QShortcut(QKeySequence("Ctrl+E"), m, lambda: export_session(m))
     QShortcut(QKeySequence("Ctrl+Z"), m, lambda: do(m, "undo"))
     m.ev_filter = _MouseFilter(m)
@@ -912,6 +916,20 @@ def refresh_export(m) -> None:
 
 
 # ------------------------------------------------------------------ acciones (barra y menú radial)
+def open_presets(m):
+    """La pantalla «Presets» (event_presets_ui), en el sitio de la revisión."""
+    import event_presets_ui as EPU
+    m.ev_radial.hide()
+    return EPU.open_page(m)
+
+
+def escape(m) -> None:
+    page = getattr(m, "presets_page", None)
+    if page is not None and not page.isHidden():
+        return page.back()
+    m.ev_radial.hide()
+
+
 def do(m, key: str) -> None:
     ph = m.cur
     if key == "undo":
@@ -940,6 +958,11 @@ def undo(m) -> None:
     A = _app_module(m)
     while m._ev_undo:
         kind, ph, old = m._ev_undo.pop()
+        if kind == "preset":
+            import event_presets_ui as EPU
+            page = getattr(m, "presets_page", None) or EPU.open_page(m)
+            page.undo_put(ph)
+            return refresh(m)
         if ph not in m.photos:
             continue
         if m.cur is not ph:

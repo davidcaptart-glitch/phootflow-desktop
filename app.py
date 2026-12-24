@@ -45,6 +45,8 @@ import session_setup as SSU
 import actions.bind as AB
 import compare as CMP
 import zoomview as Z
+import event_presets as EP
+import event_presets_ui as EPU
 import engine as E
 import people_ui as PUI
 import dcp as DCP
@@ -1684,7 +1686,7 @@ class Main(QMainWindow):
         self.c_xmp.setChecked(b("xmp", False))
         self.c_bw.setChecked(b("bw", False))
         self.bw_style_cb.setCurrentText(g("bw_style", "Editorial"))
-        self.look_cb.setCurrentText(g("look", "Natural"))
+        EPU.set_look(self.look_cb, g("look", "Natural"), CFG_DIR)
         self.c_uniform.setChecked(b("uniform", True))
         self.c_cam.setChecked(b("cam", True))
         self.set_camera_profile(g("cam_prof", DCP.AUTO))
@@ -1707,6 +1709,7 @@ class Main(QMainWindow):
 
     def save(self):
         st = self.settings()
+        EP.keep(CFG_DIR, st.look)
         self.s.setValue("autosave", getattr(self, "autosave", True))
         for k, v in [("src", self.src.text()), ("out", self.out.text()), ("nr", st.nr), ("sens", st.sensitivity),
                      ("ratios", ",".join(st.ratios)), ("sizes", ",".join(st.sizes)),
@@ -1761,7 +1764,7 @@ class Main(QMainWindow):
             trash_originals=self.c_zip.isChecked() and self.c_trash.isChecked(),
             delete_discards=self.c_del_disc.isChecked(), keep_exif=self.c_exif.isChecked(),
             write_xmp=self.c_xmp.isChecked(), workers=self.workers.value(), bw=self.c_bw.isChecked(),
-            bw_style=self.bw_style_cb.currentText(), look=self.look_cb.currentText(),
+            bw_style=self.bw_style_cb.currentText(), look=EPU.look_of(self.look_cb),
             bokeh=self.bokeh_cb.currentData() or "", portrait=self.c_portrait.isChecked(),
             undereye=self.undereye, smart_crop=self.c_crop.isChecked(), auto_enhance=self.c_enh.isChecked(),
             cache_dir=os.path.join(work_dir(self.out_dir()), "previas"), resume=True)
@@ -1770,7 +1773,7 @@ class Main(QMainWindow):
     def snapshot(self) -> dict:
         """Los ajustes de la sesión tal como están en la ventana (las claves de `session_presets.KEYS`)."""
         return {
-            "style": self.style_cb.currentText(), "look": self.look_cb.currentText(),
+            "style": self.style_cb.currentText(), "look": EPU.look_of(self.look_cb),
             "nr": self.nr.currentText(), "evc": round(self.evc.value(), 2), "straight": self.straight.isChecked(),
             "uniform": self.c_uniform.isChecked(), "cam": self.c_cam.isChecked(),
             "focus": self.c_focus.isChecked(), "exp": self.c_exp.isChecked(), "dup": self.c_dup.isChecked(),
@@ -1796,7 +1799,9 @@ class Main(QMainWindow):
                   "zip": self.c_zip, "trash_orig": self.c_trash, "del_disc": self.c_del_disc,
                   "up_orig": self.c_up_orig, "portrait": self.c_portrait}
         checks.update(crop=self.c_crop, enhance=self.c_enh)
-        combos = {"look": self.look_cb, "nr": self.nr, "sens": self.sens, "bw_style": self.bw_style_cb}
+        if d.get("look"):
+            EPU.set_look(self.look_cb, str(d["look"]), CFG_DIR)
+        combos = {"nr": self.nr, "sens": self.sens, "bw_style": self.bw_style_cb}
         if "style" in d and self.style_cb.findText(d["style"]) >= 0:
             self.style_cb.setCurrentText(d["style"])  # antes que el LUT: cambia la lista de LUT
         for k, cb in combos.items():
@@ -2330,7 +2335,7 @@ class Main(QMainWindow):
             w.blockSignals(True)
         self.p_enh.setChecked(bool(ph.enhance))
         self.p_enh.setText("Mejorar con IA" + (f" (sugerido: {E.fix_text(ph)})" if ph.fix else ""))
-        self.p_look.setCurrentText(ph.look or "Como la sesión")
+        EPU.set_look(self.p_look, ph.look or "Como la sesión")
         self.p_bw.setCurrentText(ph.bw_style or "Como la sesión")
         has_lut = self.lut_cb.currentData() is not None
         self.p_lut.setEnabled(has_lut)
@@ -2475,7 +2480,6 @@ class Main(QMainWindow):
             E.develop_lin(self._full[1][::6, ::6], ph, st, stats)
 
         def dev(part):
-            import event_presets as EP
             out = E.develop_lin(part, ph, st, stats, EP.zone_of(part, self._full[1]))
             if bw_view and not st.style.get("bw"):
                 bws = E.photo_bw_style(ph, st)
@@ -2490,9 +2494,19 @@ class Main(QMainWindow):
         self.cmp_bar.set_mode(mode)
         self.show_preview()
 
+    def set_session_look(self, look: str):
+        """Pone el look (o el preset) de toda la sesión y lo guarda con ella."""
+        EPU.set_look(self.look_cb, look, CFG_DIR)
+        self.save()
+        self.save_review()
+        if self.photos:
+            self.save_session_settings()
+        self.show_preview()
+        self.grid.viewport().update()
+
     def on_photo_look(self, text):
         if self.cur:
-            self.cur.look = "" if text == "Como la sesión" else text
+            self.cur.look = "" if text == "Como la sesión" else self.p_look.itemData(self.p_look.findText(text)) or text
             self.save_review()
             self.show_preview()
             self.grid.viewport().update()
@@ -2867,7 +2881,7 @@ class Main(QMainWindow):
         dlg = review.ReviewDialog(self, render_fn, studio_fn,
                                   lambda ph: os.path.normcase(ph.path) in overrides, start,
                                   bw_style=self.bw_style_cb.currentText(), bw_on=self.c_bw.isChecked(),
-                                  look=self.look_cb.currentText(), before_fn=render_before,
+                                  look=EPU.look_of(self.look_cb), before_fn=render_before,
                                   tile_fn=self.zone_tile, on_change=self.save_review_soon, prop=prop)
         dlg.exec()
         self.save_review(force=True)  # cerrar la revisión siempre deja guardado lo hecho

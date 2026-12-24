@@ -142,6 +142,9 @@ def save_preset(cfg_dir: str, name: str, values: dict, desc: str = "") -> str:
     data = dict(clean(values), _name=name)
     if desc:
         data["_desc"] = desc
+    if str(data.get("look") or "").startswith("preset:"):
+        import event_presets
+        event_presets.keep(cfg_dir, data["look"])
     path = os.path.join(folder(cfg_dir), _safe(name) + ".json")
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

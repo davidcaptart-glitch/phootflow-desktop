@@ -43,6 +43,8 @@ ACTIONS = [
        keywords="vectorizar ilustracion svg silueta album recuerdo grafico dibujo"),
     # Look
     _a("look.bw", "Versión en blanco y negro (activar / desactivar)", kind="toggle", icon="bw", keywords="b/n byn bn"),
+    _a("look.presets", "Presets para eventos…", kind="panel", icon="wand",
+       keywords="estilo boda comunion fiesta discoteca deporte retrato color lightroom xmp cube favoritos"),
     _a("look.import_lut", "Importar LUT…", effect="disk", icon="lut", keywords="cube color"),
     _a("look.learn_style", "Aprender mi estilo…", effect="disk", icon="wand", keywords="preset aprender"),
     # Vista previa
