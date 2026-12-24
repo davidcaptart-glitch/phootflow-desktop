@@ -515,6 +515,17 @@ class Assist(Case):
         self.assertEqual(self.ai("printer.list")["printers"][0]["name"], "La nueva")
         self.assertEqual(self.ai("printer.read", card=m["id"])["said_by"], {"Medidas": "El fabricante", "Altura de capa": "Tú"})
 
+    def test_leaving_does_not_offer_to_save_what_nobody_looked_at(self):
+        self.machine()
+        asked = []
+        self.v._yes = lambda t: asked.append(t) or True
+        n = len(self.v.printers.all())
+        self.ai("printer.propose", name="Otra", kind="resin", x_mm=100, who="me")
+        self.v.cards_back()
+        self.assertEqual((asked, len(self.v.printers.all())), ([], n))
+        self.v.edit_card("printer")                                      # sigue ahí, sin guardar
+        self.assertEqual(self.v.cards.edits["x_mm"].text(), "100")
+
     def test_without_a_source_nothing_is_written(self):
         self.assertIn("https://", self.ai("printer.propose", ok=False, kind="resin", x_mm=100, who="maker"))
         self.ai("printer.propose", ok=False, kind="resin", x_mm=1, who="me")             # fuera de lo posible

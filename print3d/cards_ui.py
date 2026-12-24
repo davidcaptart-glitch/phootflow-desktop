@@ -215,6 +215,8 @@ class CardsPage(QWidget):
     def leave(self) -> None:
         """Al salir de la pantalla se pregunta por lo que está sin guardar; si no, sigue aquí al volver."""
         self.keep()
+        if self.card.get("proposed") and not self.card.get("touched"):
+            return                                             # lo propuso la IA y nadie lo ha mirado: espera aquí, sin ofrecer guardarlo
         if self.dirty() and not self.wrong() and self.name.text().strip() and self.v._yes(f"¿Guardar los cambios de «{self.name.text().strip()}»?"):
             self.save()
 
