@@ -5,7 +5,7 @@
     job.issues()              # avisos (receta + sólido + lo que falta del taller)
     job.cost()                # peso y coste
     job.write_print(ruta)     # STL o 3MF para la impresora de cera, ya agrandado; se vuelve a leer antes de darlo por bueno
-    job.write_reference(ruta) # 3MF de la joya terminada con su piedra, para quien la revisa
+    job.write_reference(ruta) # 3MF de la joya terminada con sus piedras, para quien la revisa
 
 El archivo de imprimir va sin colocar ni soportes: eso es de Impresión 3D. Nunca pisa uno que ya exista.
 """
@@ -23,6 +23,7 @@ from textos import coma
 
 from . import checks as C
 from . import cost as CO
+from . import gems as G
 from . import rings as R
 from . import shop as SH
 from . import stones as ST
@@ -84,7 +85,7 @@ class Job:
             cast, self.why = V.cast(self.ring, self.shop), ""
         except ValueError as e:
             cast, self.why = None, str(e)
-        for sink in R.SINKS if self.ring["stone"] else (0.0,):
+        for sink in R.SINKS if self.ring["stone"] or self.ring["groups"] else (0.0,):
             try:
                 got = {}
                 for k, c in (("finished", None), ("cast", cast)):
@@ -167,12 +168,12 @@ class Job:
         return {"path": path, "size": size, "volume": want, "tris": len(s.tri), "bbox": np.ptp(pos, axis=0).tolist(), "note": NOTE}
 
     def write_reference(self, path: str) -> str:
-        """La joya terminada con la piedra en su sitio, a tamaño real. Es para mirar y medir, no para fundir."""
+        """La joya terminada con las piedras en su sitio, a tamaño real. Es para mirar y medir, no para fundir."""
         s, path = self.finished(), free(path)
         meshes, names = [(s.pos, s.tri)], ["Joya terminada (no fundir)"]
-        if self.ring["stone"]:
-            meshes.append(stone_mesh(self.ring))
-            names.append(stone_text(self.ring))
+        for p, pos, tri in stone_meshes(self.ring):
+            meshes.append((pos, tri))
+            names.append(stone_text(p["stone"]))
         tmp = path + ".part"
         try:
             X.write_3mf(tmp, meshes, self.doc["name"], names)
@@ -188,16 +189,21 @@ def _volume(pos, tri) -> float:
     return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
 
 
-def stone_mesh(ring: dict) -> tuple[np.ndarray, np.ndarray]:
-    """La piedra en los ejes del anillo, con sus esquinas soldadas."""
-    at = R.stone_at(ring)
-    pos, tri, _n = ST.mesh(at["stone"], girdle=True)
-    pos, tri = X.weld(pos + [0, 0, at["z"]], tri)
-    return pos, tri
+def stone_meshes(ring: dict) -> list[tuple]:
+    """Las gemas en los ejes de la joya, con sus esquinas soldadas: [(ficha de su sitio, puntos, triángulos)]."""
+    out, cut = [], {}
+    for p in R.stones_at(ring):
+        k = tuple(p["stone"].items())
+        if k not in cut:
+            pos, tri, _n = ST.mesh(p["stone"], girdle=True)
+            cut[k] = X.weld(pos, tri)
+        pos, tri = cut[k]
+        out.append((p, (pos + [0, 0, p["z"]]) @ G.turn(p["angle"]), tri))
+    return out
 
 
-def stone_text(ring: dict) -> str:
-    s = R.clean(ring)["stone"]
+def stone_text(stone: dict) -> str:
+    s = ST.clean(stone)
     ct = ST.carats(s)
     size = f"{coma(s['w']):.2f} mm" if s["cut"] == "brilliant" else f"{coma(s['l']):.2f} × {coma(s['w']):.2f} mm"
     return f"{ST.gem(s['gem'])['name']} · {ST.CUTS[s['cut']]['name'].lower()} · {size}" + (f" · {coma(sum(ct) / 2):.2f} ct calculados" if ct else "")

@@ -21,6 +21,7 @@ from render3d import motion as MO
 from render3d import queue as RQ
 from render3d import shots as SH
 
+from . import gems as G
 from . import look as L
 from . import project as PJ
 from . import quick as Q
@@ -48,7 +49,7 @@ def variant(ring: dict, metal: str, gem: str | None) -> dict:
 def title(ring: dict) -> str:
     from . import words as W
     r = R.clean(ring)
-    return W.metal(r["metal"]).capitalize() + (f" · {ST.gem(r['stone']['gem'])['name'].lower()}" if r["stone"] else "")
+    return W.metal(r["metal"]).capitalize() + (f" · {ST.gem(every[0][0]['gem'])['name'].lower()}" if (every := G.stones(r)) else "")
 
 
 def scene(ring: dict, back: str = "warm") -> dict:
@@ -72,7 +73,7 @@ def shot(sc: dict, ring: dict, kind: str = "whole", zoom: float = 3.0, light: fl
 
 def target(ring: dict) -> np.ndarray:
     r = R.clean(ring)
-    z = R.stone_at(r)["z"] - 0.12 * r["stone"]["w"] if r["stone"] else r["size"] / (2 * np.pi)
+    z = R.stone_at(r)["z"] - 0.12 * r["stone"]["w"] if r["stone"] else r["size"] / (2 * np.pi) + r["band"]["thick"] * bool(r["groups"])
     return L.up([0.0, 0.0, z])
 
 

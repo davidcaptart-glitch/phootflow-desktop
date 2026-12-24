@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButto
 import theme as T
 import workspaces.view_kit as VK
 
+from . import gems as G
 from . import checks as C
 from . import photos as P
 from . import ui_kit as U
@@ -206,7 +207,7 @@ class DeliverPage(QWidget):
     def _shop_side(self) -> None:
         v = self.v
         out = [U.strong("Ficha del taller", 17), U.title("Lleva")]
-        out += [VK.note("✓  " + t) for t in ("Medidas y dibujo con cotas", "Metal y peso de cada versión", *(("La piedra y cómo se engasta",) if v.ring["stone"] else ()), "Lo que ya se ha agrandado",
+        out += [VK.note("✓  " + t) for t in ("Medidas y dibujo con cotas", "Metal y peso de cada versión", *(("Las piedras y cómo se engastan" if G.total(v.ring) > 1 else "La piedra y cómo se engasta",) if G.total(v.ring) else ()), "Lo que ya se ha agrandado",
                                               "Los avisos que dejaste pasar")]
         rows = v.issues()
         a, b = sum(i.level != C.MISSING for i in rows), sum(i.level == C.MISSING for i in rows)

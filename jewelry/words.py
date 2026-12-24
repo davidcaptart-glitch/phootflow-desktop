@@ -1,9 +1,12 @@
 """Los avisos y los datos del taller dichos en llano (sin Qt): lo que se lee en la ventana. Las cuentas son de `checks` y `shop`."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from textos import coma
 
 from . import checks as C
+from . import gems as G
 from . import metals as ME
 from . import rings as R
 from . import shop as SH
@@ -19,6 +22,10 @@ ISSUE = {
     "gap": ("Las garras están muy juntas", "Hueco entre garras", "Quedan", "Por un hueco estrecho el yeso se rompe al fundir y sale sucio."),
     "air": ("La piedra queda cerca del dedo", "De la piedra al dedo", "Quedan", "Si la punta asoma, pincha y se puede romper."),
     "culet": ("La piedra pincha el dedo", "", "", "La punta sale por dentro del aro. Sube la piedra."),
+    "between": ("Muy poco metal entre las gemas", "Metal entre las gemas", "Quedan", "Los granos no agarran bien y una gema puede saltar a la otra."),
+    "rim": ("El borde del aro queda fino", "De las gemas al borde", "Quedan", "Un borde fino se abolla y la gema se suelta."),
+    "under": ("Poco metal debajo de las gemas", "Metal debajo de las gemas", "Quedan", "El aro se dobla por ahí y la gema salta."),
+    "touch": ("Se tocan", "", "", "Dos gemas que se tocan se rompen, y sus garras no se pueden cerrar."),
 }
 # aviso: (lo que va mal, por qué, lo que va bien, por qué, para saber más)
 WHY = {
@@ -30,9 +37,13 @@ WHY = {
     "gap": ("Muy juntas", "El yeso de en medio se rompe.", "Con aire", "El yeso aguanta y se puede limpiar.", "Ese hueco también es por donde se pule y se lava el anillo."),
     "air": ("Muy cerca", "La punta roza el dedo.", "Con aire", "El dedo no llega a la piedra.", "Subir la piedra deja pasar más luz, pero engancha más."),
     "culet": ("Asoma", "La punta pincha.", "Dentro", "El dedo no la toca.", "Subir la piedra deja pasar más luz, pero engancha más."),
+    "between": ("Sin metal", "No hay de dónde levantar el grano.", "Con metal", "El grano agarra las dos.", "Quien engasta levanta un grano entre cada dos gemas: necesita metal ahí."),
+    "rim": ("Fino", "El borde se abolla.", "Con borde", "La gema queda protegida.", "Al pulir se va metal también por los lados."),
+    "under": ("Poco", "La punta casi asoma.", "Con metal", "El aro aguanta.", "Cada hueco debilita el aro: con gemas más pequeñas queda más metal."),
+    "touch": ("Se tocan", "Una rompe a la otra.", "Con aire", "Las garras se pueden cerrar.", "Hace falta sitio para meter la herramienta entre las dos."),
 }
 DIAL = {"band": "Grosor del aro", "prong": "Grosor de la garra", "wall": "Pared del chatón", "seat": "Cuánto se corta la garra", "cover": "Cuánto tapa la garra",
-        "air": "De la piedra al dedo", "culet": "De la piedra al dedo"}
+        "air": "De la piedra al dedo", "culet": "De la piedra al dedo", "between": "Hueco entre gemas"}
 METAL = {"gold750y": "oro de 18", "gold750r": "oro rosa de 18", "gold750w": "oro blanco de 18", "gold585y": "oro de 14", "gold585r": "oro rosa de 14",
          "gold585w": "oro blanco de 14", "silver925": "plata", "platinum950": "platino"}
 
@@ -41,8 +52,13 @@ def metal(mid: str) -> str:
     return METAL.get(mid) or ME.get(mid)["name"].lower()
 
 
+def dial(code: str) -> str:
+    """La medida de la que habla un aviso, para el historial."""
+    return DIAL.get(C.base(code)[0], "que quepan las gemas")
+
+
 def value(code: str, v: float) -> str:
-    if code in PCT:
+    if C.base(code)[0] in PCT:
         return f"{100 * v:.0f} %"
     return f"{coma(v):.2f} mm"
 
@@ -57,6 +73,12 @@ def who(source: str) -> str:
 
 def issue(i: C.Issue) -> tuple[str, str]:
     """(título, explicación) de un aviso."""
+    code, gid = C.base(i.code)
+    if code == "touch":
+        return i.text, ISSUE["touch"][3]
+    if code in ISSUE and gid:                                  # el de un grupo dice de cuál
+        head, more = issue(replace(i, code=code))
+        return f"{i.where}: {head[0].lower() + head[1:]}", more
     if i.code not in ISSUE:
         return i.text, i.why + ("." if i.why and not i.why.endswith(".") else "")
     bad, name, how, why = ISSUE[i.code]
@@ -64,6 +86,8 @@ def issue(i: C.Issue) -> tuple[str, str]:
         return f"{name}: sin comprobar", f"Ahora {how[0].lower() + how[1:]} {value(i.code, i.value)}. Falta el límite de tu taller."
     if i.code == "culet":
         return bad, why
+    if i.limit is None:                                        # así no sale con ningún taller
+        return i.text, i.why + "."
     lim = value(i.code, i.limit)
     ask = who(i.source)
     ask = f"{ask} {'hasta ' if i.code == 'seat' else ''}{lim}"
@@ -89,7 +113,9 @@ def rows(ring: dict, shop: dict) -> list[tuple[str, list[dict]]]:
              it("wall", "Pared del chatón", "mm", "¿Qué pared mínima en un chatón? (mm)"), it("gap", "Hueco entre garras", "mm", "¿Qué hueco mínimo entre garras? (mm)"),
              it("air", "De la piedra al dedo", "mm", "¿Qué distancia mínima de la punta de la piedra al dedo? (mm)"),
              it("seat", "Cuánto se corta la garra, como mucho", "%", "¿Cuánto se puede cortar una garra para el asiento, como mucho? (%)", 100.0),
-             it("cover", "Cuánto tapa la garra, como poco", "%", "¿Cuánto tiene que tapar la garra de la corona de la piedra, como poco? (%)", 100.0)]
+             it("cover", "Cuánto tapa la garra, como poco", "%", "¿Cuánto tiene que tapar la garra de la corona de la piedra, como poco? (%)", 100.0),
+             it("between", "Entre gemas de una hilera", "mm", "En una hilera, ¿cuánto metal mínimo quieres entre gema y gema, y de ellas al borde? (mm)"),
+             it("under", "Debajo de una gema de hilera", "mm", "¿Y cuánto metal mínimo debajo de cada gema de una hilera? (mm)")]
     pay = [it("price", f"Precio del metal: {metal(m)}", "€/g", f"¿A cuánto está el gramo de {metal(m)}? (€)", metal=m) for m in metals]
     pay += [it("density", f"Densidad de tu aleación: {metal(m)}", "g/cm³", f"¿Qué densidad tiene tu aleación de {metal(m)}? (g/cm³)", metal=m) for m in metals]
     pay += [it(k, t, "€", f"¿Cuánto cobras por {t[0].lower() + t[1:]}? (€)") for k, t in SH.TARIFFS.items()]
@@ -99,8 +125,9 @@ def rows(ring: dict, shop: dict) -> list[tuple[str, list[dict]]]:
 def needed(ring: dict, shop: dict) -> list[dict]:
     """Lo que hace falta para fundir y revisar **este** anillo y el taller aún no ha dado."""
     r = R.clean(ring)
-    codes = {"none": (), "prongs": ("prong", "gap", "seat", "cover", "air"), "bezel": ("wall", "air")}[r["setting"]["type"]]
-    want = {"shrink", "polish_out", "polish_in", "band", *codes, *(("extra", "seat_mode") if r["stone"] else ())}
+    by = {"none": (), "prongs": ("prong", "gap", "seat", "cover", "air"), "bezel": ("wall", "air"), "beads": ("between", "under")}
+    codes = {c for t in (r["setting"]["type"], *(g.get("setting", {"type": "beads"})["type"] for g in r["groups"])) for c in by[t]}
+    want = {"shrink", "polish_out", "polish_in", "band", *codes, *(("extra", "seat_mode") if G.total(r) else ())}
     return [x for _g, xs in rows(ring, shop) for x in xs if x["key"] in want and x["metal"] in ("", r["metal"]) and SH.get(shop, x["key"], x["metal"]) is None]
 
 

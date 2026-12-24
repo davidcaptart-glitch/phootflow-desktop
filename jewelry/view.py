@@ -27,6 +27,7 @@ from forms import engine as FE
 from textos import claro
 
 from . import checks as C
+from . import gems as G
 from . import look as L
 from . import make as MK
 from . import metals as ME
@@ -59,7 +60,7 @@ class JewelryView(QWidget):
         self.doc: dict | None = None
         self.shop = SH.new("Sin taller")
         self.hist: FH.History | None = None
-        self.version = "finished"
+        self.version, self.gid = "finished", ""               # y el grupo de gemas elegido: "" = la central
         self.trouble = ""                                      # por qué no hay sólido
         self.engine, self._own = engine, engine is None
         self.done: OrderedDict[str, dict] = OrderedDict()      # {clave: {"state", "vol", "cast"}}
@@ -183,6 +184,22 @@ class JewelryView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+        self.b_less, self.b_size, self.b_more = VK.button("−"), VK.button(""), VK.button("+")
+        for b, d, tip in ((self.b_less, -1, "Una talla menos"), (self.b_more, 1, "Una talla más")):
+            b.setFixedWidth(32)
+            b.setStyleSheet("padding: 5px 0;")
+            b.setAutoRepeat(True)
+            b.setAccessibleName(tip)
+            b.setToolTip(tip + ": cambia el aro; las piedras y sus garras se quedan como están")
+            b.clicked.connect(lambda _=False, d=d: self.step_size(d))
+        self.m_size = QMenu(self.b_size)
+        self.m_size.addAction("Escribir la talla…", self.write_size)
+        self.m_size.addSeparator()
+        for k, t in SZ.SYSTEMS.items():
+            self.m_size.addAction(t, lambda k=k: self.set_system(k))
+        self.b_size.setMenu(self.m_size)
+        self.size_box = PG.U.row(self.b_less, self.b_size, self.b_more, spacing=3)
+        fr.header_right(self.size_box)
         self.b_shop = VK.button("")
         self.b_shop.setAccessibleName("Taller")
         self.m_shop = QMenu(self.b_shop)
@@ -416,13 +433,22 @@ class JewelryView(QWidget):
             self.doc["name"] = R.title(self.ring)
         self.commit(label, key)
 
-    def set_setting(self, k: str) -> None:
+    def pick_group(self, gid: str) -> None:
+        self.gid = gid
+        self.refresh()
+
+    def group(self) -> dict | None:
+        """El grupo de gemas elegido, o el anillo si es la central: los dos llevan su piedra en «stone»."""
+        return G.group(self.ring, self.gid) if self.gid else self.ring
+
+    def set_setting(self, k: str, gid: str = "") -> None:
         kind = "prongs" if k.startswith("prongs") else k
         if k == "none":
             self.edit(lambda r: r.update(stone=None, setting={"type": "none"}), "Quitar la piedra")
             return
 
         def put(r):
+            r = G.group(r, gid) if gid else r
             air = r["setting"].get("air")
             if kind != r["setting"]["type"]:
                 r["setting"] = {"type": kind, **({} if air is None else {"air": air})}
@@ -447,7 +473,7 @@ class JewelryView(QWidget):
         n = round(now / step) + d
         mm = {"mm": lambda x: x, "es": lambda x: x + 40, "us": lambda x: (SZ._US0 + SZ._US * x) * 3.141592653589793, "uk": lambda x: (x - 2) * SZ._UK + SZ._UK0,
               "d": lambda x: x * 3.141592653589793}[s](n * step)
-        self.edit(lambda r: r.update(size=mm), "Cambiar la talla", "size")
+        self.set_size(mm, "size")
 
     def ask_size(self, now: float) -> float | None:
         t = self._text(f"Talla ({SZ.SYSTEMS[self.system]}):", SZ.label(now, self.system))
@@ -462,7 +488,14 @@ class JewelryView(QWidget):
     def write_size(self) -> None:
         mm = self.ask_size(self.ring["size"])
         if mm:
-            self.edit(lambda r: r.update(size=mm), "Cambiar la talla")
+            self.set_size(mm)
+
+    def set_size(self, mm: float, key: str | None = None) -> None:
+        """Otra talla: solo cambia el aro, y cada gema guarda su distancia a la de al lado."""
+        try:
+            self.replace(R.resized(self.ring, mm), "Cambiar la talla", key)
+        except ValueError as e:
+            self.toast(str(e))
 
     def set_system(self, k: str) -> None:
         self.system = k
@@ -576,12 +609,12 @@ class JewelryView(QWidget):
 
     # ------------------------------------------------------------------ el sólido
     def _key(self) -> str:
-        r = self.ring
+        r, bare = self.ring, lambda s: s and {k: v for k, v in s.items() if k != "gem"}  # noqa: E731 — cuál es la piedra no cambia el metal
         try:
             cast = V.cast(r, self.shop)
         except ValueError:
             cast = None
-        return json.dumps([r["size"], r["band"], r["setting"], r["stone"] and {k: v for k, v in r["stone"].items() if k != "gem"}, cast], sort_keys=True)
+        return json.dumps([r["size"], r["band"], r["setting"], bare(r["stone"]), [{**g, "stone": bare(g["stone"])} for g in r["groups"]], cast], sort_keys=True)
 
     def result(self) -> dict:
         if self.doc is None:
@@ -757,15 +790,13 @@ class JewelryView(QWidget):
             return
         try:
             if self.page() == "check":
-                tone = {k: T.TEXT_SOFT for k in Q.PARTS}
-                part = {"band": "band", "wall": "bezel", "prong": "prongs", "seat": "prongs", "cover": "prongs", "gap": "rails", "solid": "band"}
-                for i in reversed(C.ring(r, self.limits()) if ring else self.issues()):
-                    if i.level != C.MISSING and i.code in part:
-                        tone[part[i.code]] = T.DANGER if i.level == C.STOP else T.CROSS_WARN
-                sc = L.scene(Q.mesh(r), r, tint=tone)
+                sc = L.scene(Q.mesh(r), r, tint={**{k: T.TEXT_SOFT for k in Q.PARTS}, **self._tones(C.ring(r, self.limits()) if ring else self.issues())})
                 self.stage.set_option("exposure", S.EXPOSURE - 0.75)
             else:
                 sc = self.scene(self.version, ring)
+                stop = [i for i in C.ring(r) if i.level == C.STOP] if self.version == "finished" and r["groups"] else []
+                if stop:                                       # lo que no cabe, en rojo también mientras se diseña
+                    sc = L.scene(self.parts("finished", ring)[0], r, tint=self._tones(stop))
                 self.stage.set_option("exposure", S.EXPOSURE)
         except ValueError as e:                                # la versión ya no se puede: se vuelve a la terminada
             self.toast(str(e))
@@ -773,6 +804,18 @@ class JewelryView(QWidget):
             sc = self.scene("finished", ring)
         self.stage.caption = PG.CAPTION[self.version] if self.page() != "check" else ""
         self.stage.show_ring(sc, refit)
+
+    @staticmethod
+    def _tones(issues: list) -> dict:
+        """{trozo: color} de lo que tiene avisos; manda el peor."""
+        part = {"band": ("band",), "solid": ("band",), "wall": ("bezel",), "prong": ("prongs",), "seat": ("prongs",), "cover": ("prongs",), "gap": ("rails",),
+                "between": ("beads",), "under": ("beads",), "rim": ("beads",), "culet": ("beads",), "touch": Q.PARTS[1:]}
+        out = {}
+        for i in reversed(issues):
+            code, who = C.base(i.code)
+            for g in who.split("+") if i.level != C.MISSING else ():
+                out.update({p + ("@" + g if g else ""): T.DANGER if i.level == C.STOP else T.CROSS_WARN for p in part.get(code, ())})
+        return out
 
     def _changed(self, refit: bool = False) -> None:
         self.trouble = ""
@@ -809,9 +852,16 @@ class JewelryView(QWidget):
             self.frame.set_enabled(k, on)
         if not self.name.hasFocus():
             self.name.setText(d["name"] if on else "")
+            self.name.setCursorPosition(0)
         self.name.setEnabled(on)
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
         self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
+        self.size_box.setVisible(on)
+        if on:
+            if self.gid not in [g["id"] for g in self.ring["groups"]]:
+                self.gid = "" if self.ring["stone"] or not self.ring["groups"] else self.ring["groups"][0]["id"]
+            self.b_size.setText(f"Talla {SZ.label(self.ring['size'], self.system)}")
+            self.b_size.setToolTip(f"{PG.coma(self.ring['size']):g} mm por dentro · {SZ.SYSTEMS[self.system]}")
         self.b_shop.setText(f"Taller: {self.shop['name']}" if self.has_shop() else "Taller: sin poner")
         page = self.page()
         if page == "panel":
@@ -828,7 +878,7 @@ class JewelryView(QWidget):
         if page in own:
             text, fn = own[page].next()
         else:
-            to = {"design": "stones" if self.ring["stone"] else "check", "stones": "check", "cost": "photos"}.get(page)
+            to = {"design": "stones" if G.total(self.ring) else "check", "stones": "check", "cost": "photos"}.get(page)
             text, fn = ({"stones": "Piedras", "check": "Revisar", "photos": "Fotos"}[to], lambda: self.frame.go(to)) if to else ("", None)
         self.props.set_quiet(text == "Cancelar")
         self.props.set_next(text, fn)

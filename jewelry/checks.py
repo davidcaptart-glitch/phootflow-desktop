@@ -1,7 +1,7 @@
 """Avisos antes de fabricar (sin Qt ni OCCT): qué pasa, dónde, por qué importa y de quién es el límite.
 
 Los límites son **del taller** y no vienen puestos: `limits` = {clave: número o {"value", "source"}} con las claves de `LIMITS`. Sin él, no se comprueba y
-sale un aviso `missing` que lo dice. Solo es rojo (`stop`) lo que no puede ser con ningún taller; pasar un límite es ámbar (`ask`): se pregunta.
+sale un aviso `missing` que lo dice. El aviso de un grupo de gemas lleva su nombre detrás: «prong@g1»; el de dos que se tocan, los dos: «touch@+g1». Solo es rojo (`stop`) lo que no puede ser con ningún taller; pasar un límite es ámbar (`ask`): se pregunta.
 
 Se miran las medidas de la receta, que son exactas, y lo que mide el motor en el sólido (`solid`). Todo es de la joya terminada: que el modelo aguante la
 fundición no se comprueba aquí todavía.
@@ -11,15 +11,18 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from forms import doc as D
 from textos import coma
 
+from . import gems as G
+from . import heads as H
+from . import quick as Q
 from . import rings as R
 from . import stones as ST
 
 STOP, ASK, MISSING = "stop", "ask", "missing"
 LIMITS = {"band": "Grosor mínimo del aro (mm)", "gap": "Hueco mínimo entre garras (mm)", "prong": "Garra mínima (mm)", "wall": "Pared mínima del chatón (mm)", "seat": "Cuánto se puede cortar una garra, como mucho (%)",
-          "air": "De la punta de la piedra al dedo, mínimo (mm)", "cover": "Cuánto tiene que tapar la garra de la parte de arriba de la piedra, como poco (%)"}
+          "air": "De la punta de la piedra al dedo, mínimo (mm)", "cover": "Cuánto tiene que tapar la garra de la parte de arriba de la piedra, como poco (%)",
+          "between": "Metal mínimo entre las gemas de una hilera, y de ellas al borde (mm)", "under": "Metal mínimo debajo de una gema de una hilera (mm)"}
 
 
 @dataclass(frozen=True)
@@ -52,9 +55,20 @@ def _limit(limits: dict, k: str) -> tuple[float, str] | None:
     return float(v), source
 
 
-def cover(ring: dict) -> float:
+def base(code: str) -> tuple[str, str]:
+    """(aviso, grupo) de «prong@g1»; el de la piedra central no lleva grupo. En «touch», los dos: «+g1»."""
+    a, _s, b = code.partition("@")
+    return a, b
+
+
+def numbers(ring: dict, gid: str = "") -> dict:
+    """Las medidas de un anillo ya limpio, con las de ese grupo por su nombre corto."""
+    return H.Names({}, G.prefixes(ring)[gid]).local(R.values(ring))
+
+
+def cover(ring: dict, gid: str = "") -> float:
     """Qué parte de la corona tapa de verdad cada garra, a lo largo de su bisel."""
-    v = D.values(R.build(ring))
+    v = numbers(R.clean(ring), gid)
     tip = v["punta"] > 0.1 * v["garra"]
     r = (0.475 if tip else 0.5) * v["garra"]
     return ((v["punta"] if tip else 0) + math.sqrt(max(r * r - v["fuera"] ** 2, 0))) / v["bisel"]
@@ -66,29 +80,58 @@ def ring(ring: dict, limits: dict | None = None) -> list[Issue]:
     unknown = set(limits) - set(LIMITS)
     if unknown:
         raise ValueError(f"No conozco el límite «{sorted(unknown)[0]}»")
-    st, out = r["setting"], []
+    out = []
 
-    def look(k, value, where, what, why, show=_mm, most=False):
-        got = _limit(limits, k)
+    def look(k, value, where, what, why, show=_mm, most=False, gid="", limit=""):
+        got, code = _limit(limits, limit or k), f"{k}@{gid}" if gid else k
         if got is None:
-            out.append(Issue(k, MISSING, where, f"Sin comprobar: falta el dato de tu taller «{LIMITS[k]}»", why, value))
+            if not limit:
+                out.append(Issue(code, MISSING, where, f"Sin comprobar: falta el dato de tu taller «{LIMITS[k]}»", why, value))
         elif value > got[0] + 1e-9 if most else value < got[0] - 1e-9:
-            out.append(Issue(k, ASK, where, f"{what} {show(value)} y tu límite es {show(got[0])}", why, value, *got))
+            out.append(Issue(code, ASK, where, f"{what} {show(value)} y tu límite es {show(got[0])}", why, value, *got))
+
+    def head(stone, st, gid=""):
+        tail, name = f"@{gid}" if gid else "", G.label(r, gid) if gid else ""
+        v = numbers(r, gid)
+        if st["air"] <= 0:
+            out.append(Issue("culet" + tail, STOP, name or "Piedra", "La punta de la piedra llega al dedo", "Pincha y se rompe: sube la piedra", st["air"]))
+        else:
+            look("air", v["alto"] + ST.heights(stone)["culet"] - v["radio"], name or "Piedra", "De la punta de la piedra al dedo hay", "Si asoma, pincha y se puede romper", gid=gid)
+        if st["type"] == "prongs":
+            where = name or "Garras"
+            look("prong", st["prong"], where, "La garra mide", "Una garra fina no se llena bien al fundir o se abre con un golpe", gid=gid)
+            look("seat", st["cut"], where, "El asiento corta la garra un", "Cuanto más se corta, menos metal sujeta la piedra", _pct, most=True, gid=gid)
+            look("cover", cover(r, gid), where, "La garra tapa de la corona un", "Si tapa poco, la piedra se suelta", _pct, gid=gid)
+            look("gap", R.prong_gap(r, gid=gid), where, "Entre garras, por abajo, quedan", "Por un hueco estrecho el yeso se rompe al fundir y la garra sale sucia", gid=gid)
+        else:
+            look("wall", st["wall"], name or "Chatón", "La pared mide", "Una pared fina no se llena bien al fundir y se dobla", gid=gid)
     look("band", r["band"]["thick"], "Aro", "El aro tiene", "Un aro fino se dobla con el uso, y el pulido lo adelgaza más")
-    if not r["stone"]:
-        return out
-    if st["air"] <= 0:
-        out.append(Issue("culet", STOP, "Piedra", "La punta de la piedra llega al dedo", "Pincha y se rompe: sube la piedra", st["air"]))
-    else:
-        v = D.values(R.build(r))
-        look("air", v["alto"] + ST.heights(r["stone"])["culet"] - v["radio"], "Piedra", "De la punta de la piedra al dedo hay", "Si asoma, pincha y se puede romper")
-    if st["type"] == "prongs":
-        look("prong", st["prong"], "Garras", "La garra mide", "Una garra fina no se llena bien al fundir o se abre con un golpe")
-        look("seat", st["cut"], "Garras", "El asiento corta la garra un", "Cuanto más se corta, menos metal sujeta la piedra", _pct, most=True)
-        look("cover", cover(r), "Garras", "La garra tapa de la corona un", "Si tapa poco, la piedra se suelta", _pct)
-        look("gap", R.prong_gap(r), "Garras", "Entre garras, por abajo, quedan", "Por un hueco estrecho el yeso se rompe al fundir y la garra sale sucia")
-    else:
-        look("wall", st["wall"], "Chatón", "La pared mide", "Una pared fina no se llena bien al fundir y se dobla")
+    if r["stone"]:
+        head(r["stone"], r["setting"])
+    near = G.gaps(r, R.values(r)) if r["groups"] else []
+    for g in r["groups"]:
+        gid, name = g["id"], G.label(r, g["id"])
+        if g["kind"] == "sides":
+            head(g["stone"], g["setting"], gid)
+            continue
+        v = numbers(r, gid)
+        under, rim = v["alto"] + ST.heights(g["stone"])["culet"] - v["radio"], (r["band"]["width"] - g["stone"]["w"]) / 2
+        if under <= 0:
+            out.append(Issue(f"culet@{gid}", STOP, name, "La punta de las gemas atraviesa el aro y llega al dedo", "Pinchan y se rompen", under))
+        else:
+            look("under", under, name, "Debajo de cada gema quedan", "Con poco metal debajo, el aro se dobla y la gema salta", gid=gid)
+        mine = min((x["gap"] for x in near if x["a"] == x["b"] == gid), default=None)
+        if rim <= 0:
+            out.append(Issue(f"rim@{gid}", STOP, name, "Las gemas son más anchas que el aro", "No queda metal que las sujete", rim))
+        else:
+            look("rim", rim, name, "De cada gema al borde del aro quedan", "Con un borde fino, el metal se abolla y la gema se suelta", gid=gid, limit="between")
+        if mine is not None and mine >= 0:
+            look("between", mine, name, "Entre una gema y la siguiente quedan", "Sin metal entre ellas, los granos no agarran y una gema puede saltar a la otra", gid=gid)
+    for x in near:
+        if x["gap"] < 0:
+            one, two = (G.label(r, k) for k in (x["b"], x["a"]))
+            text = f"{one}: se tocan entre sí" if x["a"] == x["b"] else f"{one} y {two[0].lower() + two[1:]} se tocan"
+            out.append(Issue(Q.pair("touch", x), STOP, one, text, "Dos gemas que se tocan se rompen, y sus garras no se pueden cerrar", x["gap"]))
     return sorted(out, key=lambda i: (STOP, ASK, MISSING).index(i.level))
 
 

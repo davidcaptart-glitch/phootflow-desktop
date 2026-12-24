@@ -13,11 +13,11 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 
-from forms import doc as D
 from forms_weld_pdf import INK, LINE, SOFT, H, M, W, _Page
 from textos import coma
 
 from . import checks as C
+from . import gems as G
 from . import make as MK
 from . import metals as ME
 from . import rings as R
@@ -64,9 +64,7 @@ def drawing(meshes: list, view: str, px: float = PX) -> tuple[QImage, QRectF]:
 def _meshes(job: MK.Job) -> list:
     s = job.finished()
     out = [(s.pos, s.tri, (205, 208, 214))]
-    if job.ring["stone"]:
-        out.append((*MK.stone_mesh(job.ring), STONE))
-    return out
+    return out + [(pos, tri, STONE) for _p, pos, tri in MK.stone_meshes(job.ring)]
 
 
 def _dim(g: _Page, a: tuple, b: tuple, text: str, off: float) -> None:
@@ -94,7 +92,7 @@ def _dim(g: _Page, a: tuple, b: tuple, text: str, off: float) -> None:
 def _drawn(job: MK.Job) -> tuple:
     """Lo lento de `_views`, una vez aunque la ficha se mida varias."""
     ms = _meshes(job)
-    return D.values(R.build(job.ring)), ms, drawing(ms, "front"), drawing(ms, "side")
+    return R.values(job.ring), ms, drawing(ms, "front"), drawing(ms, "side")
 
 
 def _views(g: _Page, job: MK.Job, drawn: tuple, tight: float = 1.0, beside: QImage | None = None) -> None:
@@ -189,6 +187,27 @@ def _sizes(mm: float) -> str:
     return f"{t['mm']} mm de perímetro · España {t['es']} · EE. UU. {t['us']} · Reino Unido {t['uk']} · Ø {t['d']} mm"
 
 
+def _held(st: dict) -> str:
+    if st["type"] == "prongs":
+        return f"{st['count']} garras de {coma(st['prong']):g} mm, a {coma(st['tilt']):g}°, asiento al {100 * st['cut']:.0f} % de la garra"
+    return f"Chatón de {coma(st['wall']):g} mm de pared"
+
+
+def _stones(r: dict) -> list:
+    """Cada grupo con cuántas son, cómo son y cómo van."""
+    deep = lambda s: "corona {:.2f} mm · culata {:.2f} mm · tabla {:.2f} mm".format(*(coma(s[k] * s["w"]) for k in ("crown", "pavilion", "table")))  # noqa: E731
+    rows = []
+    if r["stone"]:
+        rows += [("Central" if r["groups"] else "1 piedra", MK.stone_text(r["stone"])), ("Alto y fondo", deep(r["stone"])), ("Engaste", _held(r["setting"]))]
+    near = {x["b"]: x["gap"] for x in G.gaps(r, R.values(r)) if x["a"] == x["b"]} if r["groups"] else {}
+    for g in r["groups"]:
+        n = G.many(r, g)
+        how = _held(g["setting"]) if g["kind"] == "sides" else (f"{'En el centro' if G.middle(r, g) else str(g['count']) + (' por lado' if g['side'] == 'both' else ' a un lado')}, con granos compartidos"
+                                                                  + (f", a {coma(near[g['id']]):.2f} mm una de otra" if g["id"] in near else ""))
+        rows += [(f"{G.label(r, g['id'])} · {n}", f"{MK.stone_text(g['stone'])}" + (" cada una" if n > 1 and ST.carats(g["stone"]) else "")), ("Cómo van", how + " · " + deep(g["stone"]))]
+    return rows
+
+
 def _picture(g: _Page, picture: QImage | None, tall: float) -> None:
     if picture is None or picture.isNull():
         return
@@ -246,13 +265,9 @@ def workshop(path: str | None, job: MK.Job, picture: QImage | None = None) -> st
             if cost.melt:
                 rows += [("Metal que hay que fundir", ME.Weight(*cost.melt, "").text() + ", con bebedero")]
         _pairs(g, rows, tight)
-        if r["stone"]:
-            s, st = r["stone"], r["setting"]
-            how = (f"{st['count']} garras de {coma(st['prong']):g} mm, a {coma(st['tilt']):g}°, asiento al {100 * st['cut']:.0f} % de la garra" if st["type"] == "prongs"
-                   else f"Chatón de {coma(st['wall']):g} mm de pared")
-            head(g, "Piedras")
-            _pairs(g, [("1 piedra", MK.stone_text(r)), ("Alto y fondo", "corona {:.2f} mm · culata {:.2f} mm · tabla {:.2f} mm".format(*(coma(s[k] * s["w"]) for k in ("crown", "pavilion", "table")))),
-                       ("Engaste", how)], tight)
+        if G.total(r):
+            head(g, f"Piedras · {G.total(r)}" if r["groups"] else "Piedras")
+            _pairs(g, _stones(r), tight)
         head(g, "De la pieza terminada al modelo de cera")
         if lost:
             _para(g, "No se puede preparar el modelo para imprimir. Falta de tu taller:", bold=True, tight=tight)
@@ -309,10 +324,11 @@ def client(path: str | None, job: MK.Job, picture: QImage | None = None, price: 
             _picture(g, picture, 130)
         w = ME.weight(job.finished().volume, r["metal"], SH.get(job.shop, "density", r["metal"]))
         rows = [("Metal", m["name"] + (f", con baño de {d['plating'].lower()}" if d["plating"] else ""))]
+        for x, n in G.stones(r):
+            ct = ST.carats(x)
+            rows.append(("Piedra" if n == 1 else f"{n} piedras", f"{ST.gem(x['gem'])['name']}, {ST.CUTS[x['cut']]['name'].lower()} de {coma(x['w']):g} mm"
+                         + (f", unos {coma(n * sum(ct) / 2):.2f} quilates" + (" en total" if n > 1 else "") if ct else "")))
         if r["stone"]:
-            ct = ST.carats(r["stone"])
-            rows.append(("Piedra", f"{ST.gem(r['stone']['gem'])['name']}, {ST.CUTS[r['stone']['cut']]['name'].lower()} de {coma(r['stone']['w']):g} mm"
-                         + (f", unos {coma(sum(ct) / 2):.2f} quilates" if ct else "")))
             rows.append(("Engaste", R.SETTINGS[r["setting"]["type"]]))
         t = SZ.table(r["size"])
         rows += [("Talla", f"{t['es']} española · {t['mm']} mm de perímetro"), ("Aro", f"{coma(r['band']['width']):g} mm de ancho")]

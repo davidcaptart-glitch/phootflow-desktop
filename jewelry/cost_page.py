@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
 import theme as T
 import workspaces.view_kit as VK
 
+from . import gems as G
 from . import cost as CO
 from . import metals as ME
 from . import shop as SH
@@ -345,12 +346,13 @@ class CostPage(QStackedWidget):
                 note = "" if x.low is None else f"{U.grams(c.cast)} a {U.short(price)} €/g, más un {U.short(loss)} % que se pierde"
                 fn = (lambda: self.ask("density", m)) if not c.finished.known else (lambda: self.ask("price", m)) if price is None else (lambda: self.ask("loss")) if loss is None else v.open_shop
             elif x.what == "Piedras":
-                s = v.ring["stone"]
-                note, fn = f"1 {ST.gem(s['gem'])['name'].lower()} de {U.short(s['w'])} mm · precio tuyo", lambda: self.ask("stones")
+                every = G.stones(v.ring)
+                s, n = every[0]
+                note, fn = f"{n} {ST.gem(s['gem'])['name'].lower()} de {U.short(s['w'])} mm" + (f" y {G.total(v.ring) - n} más" if len(every) > 1 else "") + " · precio tuyo", lambda: self.ask("stones")
             else:
                 f = SH.fact(v.shop, key)
-                note, fn = f"Tarifa de {v.shop['name']}" if f else "", lambda k=key: self.ask(k)
-            rows.append(self._line("Piedra" if x.what == "Piedras" else x.what.split(",")[0], note, None if x.low is None else U.money(x.low, x.high), fn))
+                note, fn = " · ".join(t for t in (x.note, f"Tarifa de {v.shop['name']}" if f else "") if t), lambda k=key: self.ask(k)
+            rows.append(self._line(("Piedra" if G.total(v.ring) == 1 else "Piedras") if x.what == "Piedras" else x.what.split(",")[0], note, None if x.low is None else U.money(x.low, x.high), fn))
         rows.append(self._line("Total", "", "Incompleto" if c.partial else U.money(*c.total), None, True, T.WARN if c.partial else ""))
         self.lines.fill(*rows)
         self.lines.lay.addStretch(1)

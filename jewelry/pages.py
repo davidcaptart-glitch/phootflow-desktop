@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
@@ -19,6 +20,8 @@ from textos import coma
 
 from . import checks as C
 from . import fixes as F
+from . import gems as G
+from . import gems_side as GS
 from . import rings as R
 from . import shop as SH
 from . import sizes as SZ
@@ -32,7 +35,6 @@ VERSIONS = [("finished", "Terminada"), ("cast", "Fundida"), ("print", "Para impr
 CAPTION = {"finished": "Es la joya acabada, como la llevará el cliente", "cast": "Como sale de fundir: con el metal que se irá al pulir",
            "print": "El modelo de cera: la fundida, agrandada lo que encoge el metal"}
 HINT = "Los colores dicen cómo está cada parte de la joya terminada."
-GEMS = ("diamond", "sapphire", "ruby", "emerald")
 
 
 def models() -> dict:
@@ -75,9 +77,17 @@ class GalleryPage(QWidget):
         left, v = column(margins=(18, 14, 18, 14), spacing=10)
         h1 = QLabel("Elige con qué empiezas")
         h1.setObjectName("h1")
+        kinds = []                                             # la primera pregunta: lo que aún no funciona se ve, pero no se elige
+        for k in models()["kinds"]:
+            b = UI.chip(k["name"] + (" · próximamente" if k.get("soon") else ""))
+            b.setChecked(not k.get("soon"))
+            b.setEnabled(not k.get("soon"))
+            b.clicked.connect(lambda _=False, b=b: b.setChecked(True))
+            kinds.append(b)
+        v.addWidget(U.row(U.title("¿Qué quieres hacer?"), *kinds, None))
         v.addWidget(U.row(h1, U.plain("Todo se puede cambiar después"), None))
         self.chips = {}
-        for k, t in (("all", "Todos"), ("stone", "Con piedra"), ("band", "Alianzas"), ("mine", "Los míos")):
+        for k, t in (("all", "Todos"), ("stone", "Con piedra"), ("many", "Varias piedras"), ("band", "Alianzas"), ("mine", "Los míos")):
             b = self.chips[k] = UI.chip(t)
             b.clicked.connect(lambda _=False, k=k: self.show_group(k))
         v.addWidget(U.row(*self.chips.values(), None))
@@ -267,43 +277,25 @@ class DesignPage(StagePage):
     def _make_side(self) -> None:
         v, c = self.v, self.v.color
         self.side, s = column(spacing=4)
-        s.addWidget(U.title("Talla"))
-        self.b_less, self.b_more = VK.button("−"), VK.button("+")
-        for b, d, tip in ((self.b_less, -1, "Una talla menos"), (self.b_more, 1, "Una talla más")):
-            b.setFixedWidth(38)
-            b.setAutoRepeat(True)
-            b.setAccessibleName(tip)
-            b.setToolTip(tip)
-            b.clicked.connect(lambda _=False, d=d: v.step_size(d))
-        self.b_size = VK.button("")
-        self.b_size.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        m = QMenu(self.b_size)
-        m.addAction("Escribir la talla…", v.write_size)
-        m.addSeparator()
-        for k, t in SZ.SYSTEMS.items():
-            m.addAction(t, lambda k=k: v.set_system(k))
-        self.b_size.setMenu(m)
-        s.addWidget(U.row(self.b_less, self.b_size, self.b_more, spacing=6))
+        self.tab = U.Segments(c, [("band", "Aro y metal"), ("gems", "Gemas")])
+        self.tab.picked.connect(self.show_tab)
+        s.addWidget(self.tab)
+        self.band_box, s = column(spacing=4)
+        self.gems_box = GS.GemsSide(v)
+        self.side.layout().addWidget(self.band_box)
+        self.side.layout().addWidget(self.gems_box)
+        self.show_tab("band")
         s.addWidget(U.title("Aro"))
         self.bands = U.Picks(c, [(k, t.split(",")[0], "aro_" + k, t) for k, t in R.BANDS.items()], 3, height=66)
         self.bands.picked.connect(lambda k: v.edit(lambda r: r["band"].update(type=k), "Cambiar el aro"))
         s.addWidget(self.bands)
         self.wide = U.Dial(c, "Ancho", 1.0, 8.0, 0.1)
         self.thick = U.Dial(c, "Grosor", 0.8, 3.5, 0.1)
-        for d, k, t in ((self.wide, "width", "Ancho del aro"), (self.thick, "thick", "Grosor del aro")):
-            d.moved.connect(lambda x, k=k: v.try_edit(lambda r: r["band"].update({k: x})))
-            d.done.connect(lambda x, k=k, t=t: v.edit(lambda r: r["band"].update({k: x}), t, k))
+        self.wide.moved.connect(lambda x: v.try_edit(lambda r: r["band"].update(width=x)))
+        self.wide.done.connect(lambda x: v.edit(lambda r: r["band"].update(width=x), "Ancho del aro", "width"))
+        self.thick.moved.connect(lambda x: v.try_edit(lambda r: r.update(R.resized(r, thick=x))))
+        self.thick.done.connect(lambda x: v.edit(lambda r: r.update(R.resized(r, thick=x)), "Grosor del aro", "thick"))
         s.addWidget(U.row(self.wide, self.thick, spacing=14))
-        s.addWidget(U.title("Engaste"))
-        self.sets = U.Picks(c, [("prongs4", "4 garras", "engaste_prongs4"), ("prongs6", "6 garras", "engaste_prongs6"), ("bezel", "Chatón", "engaste_bezel"),
-                                ("none", "Sin piedra", "engaste_none")], 4, height=60, spacing=4)
-        self.sets.picked.connect(v.set_setting)
-        s.addWidget(self.sets)
-        self.t_stone = U.title("Piedra")
-        s.addWidget(self.t_stone)
-        self.gem_hold = QVBoxLayout()
-        s.addLayout(self.gem_hold)
-        self.gems, self._gems = None, ()
         self.b_gold = VK.button("", "flat")
         m = QMenu(self.b_gold)
         for k, t in (("750", "18 quilates"), ("585", "14 quilates")):
@@ -315,15 +307,10 @@ class DesignPage(StagePage):
         self.metals.picked.connect(v.set_metal)
         s.addWidget(self.metals)
 
-    def _gem_cards(self, now: str) -> None:
-        keys = GEMS if now in GEMS else (*GEMS[:3], now)
-        if keys == self._gems:
-            return
-        VK.clear_layout(self.gem_hold)
-        self._gems = keys
-        self.gems = U.Picks(self.v.color, [(k, ST.gem(k)["name"].split()[0], "piedra_" + k, ST.gem(k)["name"]) for k in keys], 4, height=60, spacing=4)
-        self.gems.picked.connect(lambda k: self.v.edit(lambda r: r["stone"].update(gem=k), "Cambiar la piedra"))
-        self.gem_hold.addWidget(self.gems)
+    def show_tab(self, k: str) -> None:
+        self.tab.set(k)
+        self.band_box.setVisible(k == "band")
+        self.gems_box.setVisible(k == "gems")
 
     def _spin(self) -> None:
         st = self.v.stage
@@ -419,19 +406,10 @@ class DesignPage(StagePage):
             return
         self.seg.set(v.version)
         self.b_spin.setText("Parar" if v.stage.spinning() else "Girar")
-        self.b_size.setText(f"{SZ.label(r['size'], v.system)}   ·   {coma(r['size']):g} mm")
-        self.b_size.setToolTip(SZ.SYSTEMS[v.system])
         self.bands.set(r["band"]["type"])
         self.wide.set(r["band"]["width"])
         self.thick.set(r["band"]["thick"])
-        st = r["setting"]
-        self.sets.set(f"prongs{st['count']}" if st["type"] == "prongs" else st["type"])
-        on = r["stone"] is not None
-        self.t_stone.setVisible(on)
-        self._gem_cards(r["stone"]["gem"] if on else "diamond")
-        self.gems.setVisible(on)
-        if on:
-            self.gems.set(r["stone"]["gem"])
+        self.gems_box.refresh()
         m = r["metal"]
         gold = m.startswith("gold")
         self.metals.set(m[-1] if gold else m)
@@ -461,11 +439,14 @@ class DesignPage(StagePage):
             self.facts.set("weight", "—", "falta la densidad de tu aleación")
         else:
             self.facts.set("weight", U.grams(w), "fundida, calculado" if k == "cast" else "calculado")
-        if r["stone"]:
-            ct = ST.carats(r["stone"])
-            self.facts.set("stone", f"{U.num(sum(ct) / 2)} ct" if ct else f"{U.short(r['stone']['w'])} mm", "calculado" if ct else "")
+        n, ct = G.total(r), G.carats(r)
+        if n > 1:
+            self.facts.set("stone", str(n), f"{U.num(ct)} ct en total" if ct else "", "Gemas")
+        elif n:
+            one = G.stones(r)[0][0]
+            self.facts.set("stone", f"{U.num(ct)} ct" if ct else f"{U.short(one['w'])} mm", "calculado" if ct else "", "Piedra")
         else:
-            self.facts.set("stone", "Sin piedra")
+            self.facts.set("stone", "Sin piedra", "", "Piedra")
         live = v.live_issues()
         bad, ask = sum(i.level == C.STOP for i in live), sum(i.level == C.ASK for i in live)
         lost = sum(i.level == C.MISSING for i in live)
@@ -545,6 +526,31 @@ class WhyPic(QWidget):
         elif c == "cover":
             gem()
             rod(9, (44, 88), (29, 36), (50, 15) if good else (34, 30))
+        elif c in ("touch", "between", "rim", "under"):
+            p.setPen(Qt.NoPen)
+            if c == "under":                                   # el aro cortado, con su gema dentro
+                p.setBrush(gold)
+                p.drawRoundedRect(QRectF(16, 34, 98, 48 if good else 28), 6, 6)
+                p.setBrush(stone)
+                p.drawPolygon(QPolygonF([QPointF(*q) for q in ((42, 34), (50, 24), (80, 24), (88, 34), (65, 60))]))
+                if not good:
+                    cracks(65, 66)
+                return
+            if c != "touch":                                   # desde arriba
+                p.setBrush(gold)
+                p.drawRoundedRect(QRectF(8, 12, 114, 72) if good or c == "between" else QRectF(8, 24, 114, 48), 6, 6)
+            d = {"touch": 32 if good else 20, "between": 28 if good else 22.5, "rim": 27}[c]
+            p.setBrush(stone)
+            p.setPen(QPen(QColor(T.WHITE), 1))
+            for x in (65 - d, 65 + d):
+                p.drawEllipse(QPointF(x, 48), 22, 22)
+            if c == "between" and good:
+                p.setPen(Qt.NoPen)
+                p.setBrush(gold.lighter(130))
+                for y in (32, 64):
+                    p.drawEllipse(QPointF(65, y), 5, 5)
+            if not good:
+                cracks(65 if c != "rim" else 38, 48 if c != "rim" else 26)
         elif c == "gap":
             for x in ((38, 65, 92) if good else (53, 65, 77)):
                 rod(8, (x, 84), (65 + (x - 65) * 1.35, 20))
@@ -651,9 +657,18 @@ class CheckPage(StagePage):
             self.side.fill(*self._list(live))
         v.stage.update()
 
+    def _ways(self, i: C.Issue) -> list[tuple[str, dict]]:
+        """[(botón, el anillo arreglado)]"""
+        v = self.v
+        if F.field(v.ring, i.code) is None:
+            return F.options(v.ring, i, v.limits())
+        got = F.fix(v.ring, i, v.limits())
+        return [(f"Poner {W.value(i.code, got[1])}", got[0])] if got else []
+
     def _list(self, live: list) -> list[QWidget]:
         v, out = self.v, []
-        n, lost = sum(i.level != C.MISSING for i in live), [i for i in self.found if i.level == C.MISSING]
+        n, lost = sum(i.level != C.MISSING for i in live), {C.base(i.code)[0]: i for i in reversed(self.found) if i.level == C.MISSING}
+        lost = [replace(i, code=k) for k, i in reversed(lost.items())]      # el dato que falta es uno, lo pidan los grupos que lo pidan
         head = [f"{n} aviso{'' if n == 1 else 's'}"] if n else ["Sin avisos"]
         if lost:
             head.append(f"{len(lost)} sin comprobar")
@@ -669,12 +684,12 @@ class CheckPage(StagePage):
             if done:
                 b.append(("Quitar la nota", lambda c=i.code: v.accept(c, None)))
                 more = "Anotado: irá en la ficha del taller."
-            elif got := F.fix(v.ring, i, v.limits()):
-                b.append((f"Poner {W.value(i.code, got[1])}", lambda g=got[0], c=i.code: v.replace(g, "Arreglar: " + W.DIAL[c].lower())))
+            else:
+                b += [(t, lambda x=x, c=i.code: v.replace(x, "Arreglar: " + W.dial(c).lower())) for t, x in self._ways(i)]
             out.append(U.Notice("bad" if i.level == C.STOP else "missing" if done else "warn", title, more, b, str(k) if i.code in self._marks else ""))
         if lost:
-            parts = [W.issue(i)[0].removesuffix(": sin comprobar") for i in lost if i.code in W.ISSUE]
-            need = [x["label"] for x in W.needed(v.ring, v.shop) if x["key"] not in {i.code for i in lost}]
+            parts = [W.issue(i)[0].removesuffix(": sin comprobar") for i in lost if C.base(i.code)[0] in W.ISSUE]
+            need = [x["label"] for x in W.needed(v.ring, v.shop) if x["key"] not in {C.base(i.code)[0] for i in lost}]
             if parts:
                 out.append(U.Notice("missing", "Sin comprobar", "Falta el límite de tu taller: " + "; ".join(t[0].lower() + t[1:] for t in parts) + ".", [("Mi taller ›", v.open_shop)], "?"))
             if need:
@@ -683,7 +698,8 @@ class CheckPage(StagePage):
         spare.setMinimumHeight(4)
         out.append(spare)
         if v.solid_ok():
-            out.append(U.Notice("ok", "Lo demás, bien", "Es una sola pieza" + (" y la piedra no toca el dedo." if v.ring["stone"] and v.ring["setting"]["air"] > 0 else ".")))
+            out.append(U.Notice("ok", "Lo demás, bien", "Es una sola pieza" + (
+                "" if not (n := G.total(v.ring)) or any(C.base(i.code)[0] == "culet" for i in self.found) else " y la piedra no toca el dedo" if n == 1 else " y ninguna piedra toca el dedo") + "."))
         elif v.busy():
             out.append(VK.note("Comprobando que la pieza sale entera…"))
         elif v.trouble:
@@ -706,33 +722,33 @@ class CheckPage(StagePage):
     def _place(self, i: C.Issue) -> list[QWidget]:
         v = self.v
         title, _more = W.issue(i)
+        code = C.base(i.code)[0]
         head = U.strong(title, 17)
         head.setWordWrap(True)
-        out = [head, U.title("Por qué importa"), why(v.color, i.code), VK.note(W.WHY[i.code][4])]
+        out = [head, U.title("Por qué importa"), why(v.color, code), VK.note(W.WHY[code][4])]
         if i.limit is not None:
-            out += [U.title("De quién es el límite"), U.line("La tuya" if i.code in ("prong", "wall") else "El tuyo", W.value(i.code, i.value), T.WARN)]
-            f = SH.fact(v.shop, i.code) or {}
+            out += [U.title("De quién es el límite"), U.line("La tuya" if code in ("prong", "wall") else "El tuyo", W.value(i.code, i.value), T.WARN)]
+            f = SH.fact(v.shop, "between" if code == "rim" else code) or {}
             out.append(U.line(v.shop["name"] if f.get("confirmed") else i.source.split(" · ")[0].split(",")[0], W.value(i.code, i.limit)))
             if f.get("confirmed"):
                 by = f"Lo dio {f['source']}" if f["source"] and f["source"] != v.shop["name"] else "Lo dio tu taller"
                 out.append(VK.note(f"{by}, el {day(f['date'])}. No es una norma: otro taller puede pedir otra cosa."))
             else:
                 out.append(VK.note(f"Es orientativo y tu taller aún no lo ha confirmado. {f.get('note', '')}".strip()))
-        if i.code in F.FIELD:
-            part, key = F.FIELD[i.code]
+        at = F.field(v.ring, i.code)
+        if at:
+            box, key = at
             lo, hi, _t = R.RANGES[key]
-            pct = i.code in W.PCT
-            d = self.dial = U.Dial(v.color, W.DIAL[i.code], lo, {"thick": 3.5, "prong": 1.6, "wall": 1.6, "air": 2.5}.get(key, hi), 0.01, "%" if pct else "mm", 0 if pct else 2, 100.0 if pct else 1.0)
-            d.set(v.ring[part][key])
-            d.moved.connect(lambda x, c=i.code: v.try_edit(lambda r: r[part].update({key: x})))
-            d.done.connect(lambda x: v.edit(lambda r: r[part].update({key: x}), W.DIAL[i.code], key))
+            pct = code in W.PCT
+            d = self.dial = U.Dial(v.color, W.DIAL[code], lo, {"thick": 3.5, "prong": 1.6, "wall": 1.6, "air": 2.5, "gap": 1.0}.get(key, hi), 0.01, "%" if pct else "mm", 0 if pct else 2, 100.0 if pct else 1.0)
+            d.set(box[key])
+            d.moved.connect(lambda x: v.try_edit(lambda r: r.update(F.put(r, i.code, x))))
+            d.done.connect(lambda x: v.edit(lambda r: r.update(F.put(r, i.code, x)), W.DIAL[code], key + i.code))
             out.append(d)
         b = []
         if i.level == C.ASK and v.doc["accepted"].get(i.code) != i.value:
             b.append(U.act("Dejarlo y anotarlo", lambda: (v.accept(i.code, i.value), self.go_to(""))))
-        got = F.fix(v.ring, i, v.limits())
-        if got:
-            b.append(U.act(f"Poner {W.value(i.code, got[1])}", lambda: v.replace(got[0], "Arreglar: " + W.DIAL[i.code].lower()), "primary"))
+        b += [U.act(t, lambda x=x: v.replace(x, "Arreglar: " + W.dial(i.code).lower()), "ghost" if k else "primary") for k, (t, x) in enumerate(self._ways(i))]
         if b:
             out.append(U.row(*b))
         return out

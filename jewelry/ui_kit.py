@@ -222,7 +222,7 @@ class Dial(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(2)
-        lab = QLabel(name)
+        lab = self.lab = QLabel(name)
         lab.setObjectName("muted")
         self.edit = QLineEdit()
         self.edit.setObjectName("wsTitle")

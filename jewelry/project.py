@@ -3,7 +3,7 @@
     %APPDATA%\\PhootFlow\\joyeria\\proyectos\\<id>\\proyecto.pfjewel     la joya: lo elegido, no el sólido, que se rehace
     %APPDATA%\\PhootFlow\\joyeria\\talleres\\<id>.json                   los perfiles de taller (`shop`)
 
-    {"format": "phootflow-jewel", "version": 1, "id", "name", "client", "notes", "ring": {…}, "shop": id del taller, "stones_price": n | null,
+    {"format": "phootflow-jewel", "version": 1, "kind": "ring", "id", "name", "client", "notes", "ring": {…}, "shop": id del taller, "stones_price": n | null,
      "plating": "", "mark": false, "accepted": {código de aviso: valor}, "log": [{"date", "kind", "file", "sha256", "text"}]}
 
 `accepted` = los avisos que se han dejado a sabiendas, con lo que medía entonces: si cambia, el aviso vuelve. `log` = lo que se ha entregado, con su huella: qué archivo exacto se mandó a fundir. Las claves que no conoce se conservan.
@@ -25,6 +25,7 @@ from . import metals as ME
 from . import rings as R
 from . import shop as SH
 
+KINDS = ("ring",)                                              # colgante, pendientes y pulsera, cuando existan
 FORMAT, VERSION, EXT = "phootflow-jewel", 1, ".pfjewel"
 START = {"size": 54.0, "metal": "silver925", "stone": {"cut": "brilliant", "gem": "diamond", "w": 6.5}, "setting": {"type": "prongs"}}
 
@@ -35,7 +36,7 @@ def new_id() -> str:
 
 def new(name: str = "", ring: dict | None = None) -> dict:
     now, r = time.time(), R.clean(START if ring is None else ring)
-    return {"format": FORMAT, "version": VERSION, "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
+    return {"format": FORMAT, "version": VERSION, "kind": "ring", "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
             "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "accepted": {}, "log": [],
             "compare": [], "photo": "", "price": "", "stone_own": False}
 
@@ -45,6 +46,8 @@ def normalize(d) -> dict:
         raise ValueError("No es un proyecto de Joyería")
     if type(d.get("version")) is not int or d["version"] > VERSION:
         raise ValueError("Este proyecto es de una versión más nueva de PhootFlow")
+    if d.get("kind", "ring") not in KINDS:
+        raise ValueError("Esta joya no es un anillo: es de una versión más nueva de PhootFlow")
     if not isinstance(d.get("ring"), dict):
         raise ValueError("El proyecto está dañado: no tiene el anillo")
     out = {**new(ring=d["ring"]), **copy.deepcopy(d)}

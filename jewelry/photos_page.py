@@ -19,7 +19,8 @@ from . import photos as P
 from . import rings as R
 from . import stones as ST
 from . import ui_kit as U
-from .pages import GEMS, Side, column
+from .gems_side import GEMS
+from .pages import Side, column
 
 METALS = (("y", "Oro"), ("r", "Oro rosa"), ("w", "Oro blanco"), ("silver925", "Plata"), ("platinum950", "Platino"))
 

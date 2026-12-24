@@ -7,19 +7,22 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
 
 import theme as T
+import ui as UI
 import workspaces.view_kit as VK
 from textos import coma
 
 from . import checks as C
+from . import gems as G
 from . import stones as ST
 from . import ui_kit as U
+from .gems_side import about
 from .pages import Side, column
 
 SHAPES = (("brilliant", "Brillante"), ("oval", "Oval"), ("emerald", "Esmeralda"), ("baguette", "Baguette"), ("cabochon", "Cabujón"))
-LO, HI = 2.0, 12.0
+LO, HI = 0.8, 12.0
 
 
 class SideView(QWidget):
@@ -97,7 +100,7 @@ class OwnStone(QDialog):
         h.setObjectName("h1")
         lay.addWidget(h)
         lay.addWidget(VK.note("Con un calibre, en milímetros. Si viene con certificado, copia de ahí. Dos piedras del mismo ancho pueden ser más altas o más bajas."))
-        s, form = ST.clean(view.ring["stone"]), QFormLayout()
+        s, form = ST.clean(view.group()["stone"]), QFormLayout()
         self.edits = {}
         for k, t in self.ROWS:
             e = self.edits[k] = QLineEdit(U.short(s["w"] if k == "w" else s[k] * s["w"]) + " mm")
@@ -118,7 +121,7 @@ class OwnStone(QDialog):
         if not LO <= w <= HI:
             return self._say(f"El ancho va de {LO:g} a {HI:g} mm.")
         try:
-            self.got = ST.clean({**self.v.ring["stone"], "w": w, "l": None, "crown": up / w, "pavilion": down / w})
+            self.got = ST.clean({**self.v.group()["stone"], "w": w, "l": None, "crown": up / w, "pavilion": down / w})
         except ValueError:
             return self._say("Esas alturas no son de un brillante de ese ancho. Mira si has medido la parte de arriba y la de abajo por separado.")
         super().accept()
@@ -141,6 +144,9 @@ class StonesPage(QWidget):
         self.many = U.plain("")
         self.b_own = U.act("La tengo comprada", self.own, tip="Escribe las medidas de tu piedra: mandan sobre las de tabla")
         v.addWidget(U.row(h, self.many, None, self.b_own))
+        self.which = QHBoxLayout()
+        self.which.setSpacing(6)
+        v.addLayout(self.which)
         v.addWidget(U.title("Forma"))
         self.shapes = U.Picks(c, [(k, t, "forma_" + k, "" if k == "brilliant" else "aún sin engaste") for k, t in SHAPES], 5, height=136, spacing=10)
         for k, b in self.shapes.by.items():
@@ -148,7 +154,7 @@ class StonesPage(QWidget):
         v.addWidget(self.shapes)
         v.addWidget(U.title("Cuál es"))
         self.gems = U.Picks(c, [(g["id"], g["name"], "gema_" + g["id"]) for g in ST.gems()], 7, height=104, spacing=8)
-        self.gems.picked.connect(lambda k: view.edit(lambda r: r["stone"].update(gem=k), "Cambiar la piedra"))
+        self.gems.picked.connect(lambda k: self.edit(lambda g: g["stone"].update(gem=k), "Cambiar la piedra"))
         v.addWidget(self.gems)
         v.addStretch(1)
         lay.addWidget(body, 1)
@@ -160,7 +166,7 @@ class StonesPage(QWidget):
         s.addWidget(self.pic)
         self.wide = U.Dial(c, "Ancho", LO, HI, 0.1)
         self.wide.moved.connect(self._live)
-        self.wide.done.connect(lambda x: view.edit(lambda r: r["stone"].update(w=x, l=None), "Medida de la piedra", "stone"))
+        self.wide.done.connect(lambda x: self.edit(lambda g: g["stone"].update(w=x, l=None), "Medida de la piedra", "stone" + view.gid))
         s.addWidget(self.wide)
         self.up, self.down = U.line("Parte de arriba"), U.line("Parte de abajo")
         s.addWidget(self.up)
@@ -168,8 +174,28 @@ class StonesPage(QWidget):
         self.say = Side()
         s.addWidget(self.say)
 
+    def edit(self, fn, label: str, key: str | None = None) -> None:
+        gid = self.v.gid
+        self.v.edit(lambda r: fn(G.group(r, gid) if gid else r), label, key)
+
     def _live(self, x: float) -> None:
-        self._heights({**self.v.ring["stone"], "w": x, "l": None})
+        self._heights({**self.v.group()["stone"], "w": x, "l": None})
+
+    def _is_own(self) -> bool:
+        """¿Lleva medidas escritas a mano?"""
+        s = self.v.group()["stone"]
+        return self.v.doc["stone_own"] if not self.v.gid else s != ST.clean({k: s[k] for k in ("cut", "gem", "w")})
+
+    def _groups(self) -> None:
+        VK.clear_layout(self.which)
+        r = self.v.ring
+        ids = [""] * bool(r["stone"]) + [g["id"] for g in r["groups"]]
+        for gid in ids if len(ids) > 1 else ():
+            b = UI.chip(about(r, gid)[0])
+            b.setChecked(gid == self.v.gid)
+            b.clicked.connect(lambda _=False, k=gid: self.v.pick_group(k))
+            self.which.addWidget(b)
+        self.which.addStretch(1)
 
     def _heights(self, stone: dict) -> None:
         s = ST.clean(stone)
@@ -180,17 +206,19 @@ class StonesPage(QWidget):
     def own(self) -> None:
         d = OwnStone(self.v)
         if self.v.run_dialog(d) and d.got:
-            self.v.doc["stone_own"] = True
-            self.v.edit(lambda r: r.update(stone=d.got), "Medidas de la piedra comprada")
+            self.v.doc["stone_own"] = self.v.doc["stone_own"] or not self.v.gid
+            self.edit(lambda g: g.update(stone=d.got), "Medidas de la piedra comprada")
 
     def forget(self) -> None:
-        self.v.doc["stone_own"] = False
-        self.v.edit(lambda r: r.update(stone={k: r["stone"][k] for k in ("cut", "gem", "w")}), "Volver a las medidas de tabla")
+        self.v.doc["stone_own"] = self.v.doc["stone_own"] and bool(self.v.gid)
+        self.edit(lambda g: g.update(stone={k: g["stone"][k] for k in ("cut", "gem", "w")}), "Volver a las medidas de tabla")
 
     def refresh(self) -> None:
-        s = self.v.ring["stone"]
+        g, n = self.v.group(), G.total(self.v.ring)
+        s = g["stone"]
+        self._groups()
         self.b_own.setEnabled(s is not None)
-        self.many.setText("1 piedra" if s else "Este anillo no lleva piedra")
+        self.many.setText(f"{n} piedra{'s' if n > 1 else ''}" if s else "Este anillo no lleva piedra")
         for w in (self.shapes, self.gems, self.wide, self.pic, self.up, self.down, self.facts):
             w.setVisible(s is not None)
         if s is None:
@@ -200,22 +228,22 @@ class StonesPage(QWidget):
         self.gems.set(s["gem"])
         self.wide.set(s["w"])
         self._heights(s)
-        ct, g = ST.carats(s), ST.gem(s["gem"])
+        own, ct, g = self._is_own(), ST.carats(s), ST.gem(s["gem"])
         self.facts.set("gem", g["name"], ST.CUTS[s["cut"]]["name"].lower())
-        self.facts.set("size", f"{U.short(s['w'])} mm", "de la tuya" if self.v.doc["stone_own"] else "")
+        self.facts.set("size", f"{U.short(s['w'])} mm", "de la tuya" if own else "")
         self.facts.set("ct", U.num(sum(ct) / 2) if ct else "—", "calculados, no certificados" if ct else "no sabemos cuánto pesa esta piedra")
-        near = next((i for i in self.v.issues() if i.code in ("culet", "air") and i.level != C.MISSING), None)
+        near = next((i for i in self.v.issues() if i.code in tuple(c + ("@" + self.v.gid if self.v.gid else "") for c in ("culet", "air")) and i.level != C.MISSING), None)
         out = []
         if near is None:
             out.append(U.Notice("ok", "Cabe en el anillo", "La punta no llega al dedo."))
         else:
-            out.append(U.Notice("bad" if near.level == C.STOP else "warn", "La punta llega al dedo" if near.code == "culet" else "La punta queda cerca del dedo",
+            out.append(U.Notice("bad" if near.level == C.STOP else "warn", "La punta llega al dedo" if near.code.startswith("culet") else "La punta queda cerca del dedo",
                                 "Pon una piedra más baja o súbela.", [("Ver en Revisar", lambda: self.v.frame.go("check"))]))
-        if self.v.doc["stone_own"]:
+        if own:
             out.append(U.Notice("info", "Son las medidas de tu piedra", "Mandan sobre las de tabla.", [("Quitar mis medidas", self.forget)]))
         else:
             out.append(U.Notice("info", "¿Ya la tienes?", "Escribe sus medidas de verdad: mandan sobre las mías."))
         if g["ri"] is None:
             out.append(VK.note(f"{g['name']}: vista como diamante. Aún no tenemos un dato fiable de cómo dobla la luz."))
-        out.append(VK.note("Más piedras en una joya: próximamente.", "faint"))
+        out.append(VK.note("Para añadir o quitar piedras: Diseño › Gemas.", "faint"))
         self.say.fill(*out)

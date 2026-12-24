@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import gems as G
 from . import metals as ME
 from . import rings as R
 from . import shop as SH
@@ -60,15 +61,17 @@ def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, st
         c.lines.append(Line("Metal", raw.low * k, raw.high * k, f"Precio del {_date(shop['metals'][m]['price'])}"))
     if sprue is None:
         c.missing.append(SH.DATA["sprue"][0])
-    if r["stone"]:
+    n = G.total(r)
+    if n:
         c.lines.append(Line("Piedras", stones, stones))
         if stones is None:
             c.missing.append("Precio de las piedras")
     for k, t in SH.TARIFFS.items():
-        if (k == "set" and not r["stone"]) or (k == "plating" and not plating) or (k == "mark" and not mark):
+        if (k == "set" and not n) or (k == "plating" and not plating) or (k == "mark" and not mark):
             continue
         v = SH.get(shop, k)
-        c.lines.append(Line(t, v, v))
+        many = n if k == "set" else 1                          # engastar se cobra por piedra
+        c.lines.append(Line(t, v and v * many, v and v * many, f"{n} piedras" if many > 1 else ""))
         if v is None:
             c.missing.append(f"Tarifa: {t.lower()}")
     return c

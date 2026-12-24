@@ -23,6 +23,7 @@ from forms import engine as FE  # noqa: E402
 from jewelry import checks as C  # noqa: E402
 from jewelry import cost_page as CP  # noqa: E402
 from jewelry import fixes as F  # noqa: E402
+from jewelry import gems as G  # noqa: E402
 from jewelry import make as MK  # noqa: E402
 from jewelry import pages as PG  # noqa: E402
 from jewelry import photos as P  # noqa: E402
@@ -205,9 +206,52 @@ class Window(unittest.TestCase):
             v.gallery.choose(m["id"])
             v.gallery.go()
             self.assertEqual(v.page(), "design")
-            self.assertEqual(v.ring["stone"] is None, m["group"] == "band")
-        self.assertEqual(len(v.projects()), 10)
+            self.assertEqual(G.total(v.ring), {"stone": 1, "band": 0}.get(m["group"], G.total(v.ring)))
+        self.assertEqual(len(v.projects()), len(PG.models()["models"]))
         self.assertFalse(any(getattr(s, "locked", False) for s in v.frame.route.steps.values()))
+
+    def test_several_gems_from_the_side(self):
+        """Lámina Joyeria4, 15: añadir, cambiar una sin tocar las demás, y si no cabe, decirlo con sus dos salidas."""
+        v = self.start()
+        side = v.design.gems_box
+        side.add("sides")
+        side.add("row")
+        self.assertEqual((G.total(v.ring), v.gid), (11, "g2"))
+        self.assertEqual(list(side.cards.by), ["", "g1", "g2"])
+        side.set_gem("sapphire")
+        self.assertEqual([s["gem"] for s, _n in G.stones(v.ring)], ["diamond", "diamond", "sapphire"])
+        v.pick_group("g1")
+        side.size.done.emit(5.5)
+        self.assertEqual(v.ring["groups"][0]["stone"]["w"], 5.5)
+        notice = side.warn.itemAt(0).widget()
+        self.assertIn("se tocan", notice.head)
+        self.assertEqual([t.split()[0] for t in notice.buttons], ["Poner", "Separarlas"])
+        self.assertIn("prongs@g1", v._tones(v.issues()))
+        notice.buttons["Separarlas"].click()
+        self.assertFalse(G.touching(v.ring))
+        self.assertEqual(v.ring["groups"][0]["stone"]["w"], 5.5)
+        v.frame.go("check")
+        v.frame.go("stones")
+        v.stones.edit(lambda g: g["stone"].update(gem="ruby"), "Cambiar la piedra")
+        self.assertEqual(v.ring["groups"][0]["stone"]["gem"], "ruby")
+        v.pick_group("")
+        side.remove()                                          # con laterales puestas, la central no se quita
+        self.assertIsNotNone(v.ring["stone"])
+        v.pick_group("g1")
+        side.remove()
+        side.remove()
+        self.assertEqual((v.ring["stone"], G.total(v.ring)), (None, 8))
+
+    def test_size_from_any_step_keeps_the_gems(self):
+        v = self.start()
+        v.design.gems_box.add("row")
+        was = v.ring["groups"][0]
+        for page in ("cost", "photos", "deliver"):
+            v.frame.go(page)
+            self.assertFalse(v.size_box.isHidden())
+            v.b_more.click()
+        self.assertEqual(v.ring["size"], 57.0)
+        self.assertEqual({**v.ring["groups"][0], "at": 0}, {**was, "at": 0})
 
     def test_a_new_shop_is_empty_and_says_so(self):
         v = self.start(shop=False)

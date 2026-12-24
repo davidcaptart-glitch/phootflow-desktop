@@ -16,6 +16,7 @@ from render3d import lights as LT
 from render3d import materials as MT
 from render3d import scene as SC
 
+from . import gems as G
 from . import metals as ME
 from . import rings as R
 from . import stones as ST
@@ -52,27 +53,35 @@ def gem(stone: dict) -> dict:
     return SC.material(name=ST.gem(stone["gem"])["name"], **v)
 
 
-def stone_mesh(ring: dict) -> tuple:
-    """La piedra en los ejes del anillo: (puntos, triángulos, normales)."""
-    at = R.stone_at(ring)
-    pos, tri, nrm = ST.mesh(at["stone"])
-    return pos + [0, 0, at["z"]], tri, nrm
+def stone_meshes(ring: dict) -> list[tuple]:
+    """Las gemas en los ejes de la joya: [(ficha de su sitio, puntos, triángulos, normales)]."""
+    out = []
+    for p in R.stones_at(ring):
+        pos, tri, nrm = _cut(json.dumps(p["stone"], sort_keys=True))
+        m = G.turn(p["angle"])
+        out.append((p, (pos + [0, 0, p["z"]]) @ m, tri, nrm @ m))
+    return out
+
+
+@functools.lru_cache(32)
+def _cut(key: str) -> tuple:
+    return ST.mesh(json.loads(key))
 
 
 def scene(parts: dict, ring: dict, stone: bool = True, tint: dict | None = None, plain: str = "", bg: str = "#12151D", grow: float = 1.0) -> dict:
-    """`tint` = {trozo: color} en vez del metal (los avisos); `plain` = todo de un color mate (la cera); `grow` = por cuánto se agranda."""
+    """`tint` = {trozo: color} en vez del metal (los avisos; lo que no esté, de metal); `plain` = todo de un color mate (la cera); `grow` = por cuánto se agranda."""
     r, sc = R.clean(ring), SC.new_scene()
     base = SC.add_material(sc, SC.material(name="Cera", color=plain, roughness=0.55) if plain else metal(r["metal"]), "metal")
     prims = []
     for k, (pos, tri, nrm) in parts.items():
         mat = base
-        if tint is not None:
-            mat = SC.add_material(sc, SC.material(name=k, color=tint[k], roughness=0.38, metallic=0.0), "tint/" + k)
+        if tint and (c := tint.get(k) or tint.get(k.partition("@")[0])):
+            mat = SC.add_material(sc, SC.material(name=k, color=c, roughness=0.38, metallic=0.0), "tint/" + k)
         prims.append(SC.prim(up(pos) * grow, tri, up(nrm), None, mat))
     SC.add_object(sc, prims, "Anillo", oid="ring")
-    if stone and r["stone"]:
-        pos, tri, nrm = stone_mesh(r)
-        SC.add_object(sc, [SC.prim(up(pos) * grow, tri, up(nrm), None, SC.add_material(sc, gem(r["stone"]), "gem"))], "Piedra", oid="stone")
+    for i, (p, pos, tri, nrm) in enumerate(stone_meshes(r) if stone else []):
+        mat = SC.add_material(sc, gem(p["stone"]), "gem" + ("/" + p["stone"]["gem"] if p["id"] else ""))
+        SC.add_object(sc, [SC.prim(up(pos) * grow, tri, up(nrm), None, mat)], "Piedra", oid=f"stone{i or ''}")
     rec = _light()
     center, radius, _floor = LT.subject(sc)
     sc["env"].update(kind=rec["env"], strength=rec["strength"])
