@@ -376,6 +376,9 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-367 | IA propia para el PC de David: **adelante** con el entrenamiento en Kaggle partiendo de Qwen, en un ciclo **diario** dentro de las horas gratuitas. Cada día, ejemplos nuevos a partir de los fallos del examen; solo se queda una versión si mejora la nota. No comercial (D-362), cuaderno privado y sin datos de clientes. | Aprobada por David (24/12/2026) |
 | D-368 | Tercera lámina de Joyería **aprobada** (galería, piedras, fotos con variantes, de cerca y vuelta en vídeo): el recorrido queda aprobado entero. Después de la ventana: talla oval, halo e hileras. | Aprobada por David (24/12/2026); el orden de después, propuesto por el coordinador |
 | D-369 | Lámina «Bandeja en 3D» de Impresión 3D **aprobada** (concreta D-364): girar, subir, meter en un hueco, apilar, choques y «Colocar solas» en una planta o en altura. Cambio: con choques el trabajo se guarda siempre; lo que se impide es mandarlo a imprimir. | Aprobada por David (24/12/2026) |
+| D-370 | Joyería, **ida y vuelta** con FORMS y SCULPT (la joya se edita en FORMS, se detalla en SCULPT y se vuelve) y **varias gemas**, en FORMS y en el configurador: más, más grandes o más pequeñas. Lo cambiado a mano nunca se pierde y se dice qué vuelve como malla. | Pedida por David (24/12/2026) |
+| D-371 | Joyería: la **talla** del anillo se cambia en cualquier momento, también con la pieza terminada. | Pedida por David (24/12/2026) |
+| D-372 | Joyería, además de anillos: **colgantes, pendientes y pulseras**, cada uno con su modo y sus bases de partida. | Pedida por David (24/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
