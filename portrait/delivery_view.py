@@ -21,6 +21,7 @@ import portrait.model as RM
 import portrait.thumbs as TH
 import portrait.selection as SEL
 import workspaces.view_kit as VK
+from textos import claro
 
 NO_DRIVE = "Conecta Google Drive en Ajustes › Almacenamiento y nube para compartir."
 
@@ -363,7 +364,7 @@ class DeliveryMixin:
             if sens:
                 people = self._emails()
         except DV.NotAllowed as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return False
         plan = DV.plan_gallery(self.cfg, self.doc, self._d_shown)
         if not plan["rows"]:
@@ -487,7 +488,7 @@ class DeliveryMixin:
             else:
                 DV.confirm(self.cfg, it["id"], action)
         except (ValueError, OSError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return False
         self._d_marks_changed()
         return True

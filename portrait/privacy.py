@@ -20,6 +20,7 @@ import portrait.delivery as DV
 import portrait.model as RM
 import portrait.profiles as RP
 from workspaces import photo_sessions as PS
+from textos import claro
 
 COPY_EXT = (".jpg", ".jpeg", ".png", ".webp", ".avif", ".tif", ".tiff", ".pdf")
 GROUPS = {"delivery": "Entrega de retrato", "comp": "Comp card", "views": "Vistas con marca de las galerías",
@@ -88,9 +89,9 @@ def revoke(cfg: str, doc: dict, recs: list[dict], drive, why: str) -> tuple[int,
             try:
                 ln.take_down(rec, drive, why)
             except Exception as e:  # noqa: BLE001 - se dice; los demás siguen
-                bad.append(f"{rec['title']}: {e}")
+                bad.append(f"{rec['title']}: {claro(e)}")
                 if rec["kind"] not in LD.PER_PERSON:            # los de por persona ya lo apuntan ellos
-                    ln.mark_pending(rec["id"], f"{why}: {e}")
+                    ln.mark_pending(rec["id"], f"{why}: {claro(e)}")
                 RM.log(doc, "unshare_pending", f"No se ha podido quitar el acceso a «{rec['title']}»")
                 continue
             RM.log(doc, "unshare", f"Se quita el acceso a «{rec['title']}» ({why})")

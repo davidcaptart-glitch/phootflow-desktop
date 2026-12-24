@@ -23,6 +23,7 @@ import os
 import numpy as np
 
 import ratings as RT
+from textos import claro
 
 SKIN_HUE = (38.0, 64.0)   # tono (h_ab en Lab, grados) en el que cae la piel de cualquier persona bien equilibrada
 MARGIN = 2.0              # se corrige hasta este margen dentro de la franja
@@ -234,7 +235,7 @@ def correct_many(paths: list[str], progress=None, cancel=lambda: False) -> tuple
             else:
                 same += 1
         except Exception as e:
-            errors.append((p, f"{type(e).__name__}: {e}"))
+            errors.append((p, claro(e)))
         if progress:
             progress(i + 1, len(paths))
     return entries, errors, same
@@ -258,7 +259,7 @@ def match_many(ref_path: str, paths: list[str], light: bool = True, progress=Non
             else:
                 entries.append(apply(p, match(ref, info, light)))
         except Exception as e:
-            errors.append((p, f"{type(e).__name__}: {e}"))
+            errors.append((p, claro(e)))
         if progress:
             progress(i + 1, len(todo))
     return entries, errors, skipped

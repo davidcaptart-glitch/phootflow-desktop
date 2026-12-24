@@ -54,6 +54,7 @@ import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from workspaces.strip_icons import FitLabel, LazyIcons, blank, fit_to_current, frame_pixmap
 from workspaces import photo_sessions as PS
+from textos import claro, coma
 
 APP = "PhootFlow"
 TITLE = "Portrait Studio"
@@ -156,12 +157,12 @@ class _ExprThread(QThread):
             if not E.EYES["ready"]:
                 E.setup_eyes(os.path.join(self.cfg, "modelos"))
             if not E.EYES["ready"]:
-                self.error = E.EYES.get("error", "MediaPipe no está disponible")
+                self.error = E.EYES.get("error", "El modelo que mira los ojos y la sonrisa no está disponible")
                 return
             self.report = SEL.analyze_expressions(self.folder, self.rows, progress=lambda a, b: self.progress.emit(a, b),
                                                   cancel=lambda: self._cancel)
         except Exception as e:  # el análisis es una ayuda: un fallo no tumba la vista
-            self.error = f"{type(e).__name__}: {e}"
+            self.error = claro(e)
 
 
 def _pixmap(row: dict, size: int) -> QPixmap:
@@ -237,7 +238,7 @@ class _PreviewThread(QThread):
         try:
             self.result = RTC.preview(self.path, self.level, 900, self.blemishes)
         except Exception as e:
-            self.error = f"{type(e).__name__}: {e}"
+            self.error = claro(e)
 
 
 class _Job(QThread):
@@ -258,7 +259,7 @@ class _Job(QThread):
         try:
             self.result = self.fn(lambda a, b: self.progress.emit(a, b), lambda: self._cancel)
         except Exception as e:  # se enseña en la vista; nada queda a medias en disco
-            self.error = f"{type(e).__name__}: {e}"
+            self.error = claro(e)
 
 
 class SchemeDiagram(QWidget):
@@ -746,7 +747,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 8, 0, 0)
-        v.addWidget(_label("Moodboard: fotos, imágenes o diseños de referencia. No se copian: se enlazan "
+        v.addWidget(_label("Moodboard (tablero de ideas): fotos, imágenes o diseños de referencia. No se copian: se enlazan "
                            "(si el archivo cambia o se mueve, aquí se avisa).", "muted"))
         self.r_table = _table(["Referencia", "Estado", "Nota"])
         self.r_table.setMinimumHeight(LIST_MIN - 80)
@@ -921,7 +922,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self.create_project(dlg.name.text().strip(), dlg.kind.currentData(), dlg.date.text().strip(),
                                 dlg.client.text())
         except OSError as e:
-            self._warn(f"No se pudo crear la sesión:\n{e}")
+            self._warn(f"No se pudo crear la sesión:\n{claro(e)}")
             return
         self.show_section("plan")
 
@@ -932,7 +933,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         try:
             doc = RS.STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo abrir la sesión:\n{e}")
+            self._warn(f"No se pudo abrir la sesión:\n{claro(e)}")
             return
         doc = RS.STORE.recover(self.cfg, pid, doc, lambda: self._confirm(
             "Esta sesión tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
@@ -944,7 +945,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         try:
             doc = RS.STORE.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
-            self._warn(f"No se pudo abrir el archivo:\n{e}")
+            self._warn(f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_project(doc["id"])
         return True
@@ -997,7 +998,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         try:
             RS.STORE.restore_deleted(self.cfg, r["folder"])
         except (OSError, ValueError) as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return
         self.open_project(r["id"])
 
@@ -1007,8 +1008,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
         if ok:
             self.save_now()
-            RS.STORE.snapshot(self.cfg, self.doc, label.strip())
-            self.saved_lbl.setText("Versión guardada")
+            try:
+                RS.STORE.snapshot(self.cfg, self.doc, label.strip())
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
+                return
+            if not self.hist.dirty():             # si guardar ha fallado, ya lo dice y no se tapa
+                self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
         if not self.doc:
@@ -1088,7 +1094,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
             RS.STORE.autosave(self.cfg, self.doc)
-            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+            self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
         self.save_now()
@@ -1411,7 +1417,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         try:
             s = RM.link_session(self.doc, folder)
         except ValueError as e:
-            self._warn(str(e))
+            self._warn(claro(e))
             return None
         self.qs.setValue("portrait/dir", os.path.dirname(folder))
         self._changed("Enlazar fotos")
@@ -1533,7 +1539,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         top.addWidget(self.s_filter)
         for text, icon, fn, tip in (
                 ("Leer expresiones", "eye", self.read_expressions,
-                 "Sonrisa, boca a medias, mirada fuera y ojos, con IA local (MediaPipe)"),
+                 "Sonrisa, boca a medias, mirada fuera y ojos, con IA en tu equipo"),
                 ("Aceptar sugerencias…", "check", self.accept_suggestions,
                  "Marca como elegidas las sugeridas que aún no has valorado"),
                 ("Comparar", "layers", self.compare, "Elige de 2 a 4 fotos"),
@@ -2768,8 +2774,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             lights = d["lighting"]["lights"] if d else []
             self.l_table.setRowCount(len(lights))
             for r, x in enumerate(lights):
-                for c, txt in enumerate((RM.LIGHT_ROLES[x["role"]], RM.MODIFIERS[x["modifier"]], f"{x['angle']:g}°",
-                                         f"{x['height']:g}°", f"{x['power']:g}", x["notes"])):
+                for c, txt in enumerate((RM.LIGHT_ROLES[x["role"]], RM.MODIFIERS[x["modifier"]], f"{coma(x['angle']):g}°",
+                                         f"{coma(x['height']):g}°", f"{coma(x['power']):g}", x["notes"])):
                     self.l_table.setItem(r, c, _cell(txt, x["id"] if c == 0 else None))
             self.l_scheme.setCurrentIndex(max(0, self.l_scheme.findData(d["lighting"]["scheme"] if d else "")))
             if not self.l_notes.hasFocus():

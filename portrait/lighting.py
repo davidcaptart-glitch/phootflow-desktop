@@ -27,6 +27,7 @@ import math
 import numpy as np
 
 import portrait.retouch as RTC
+from textos import claro, coma
 
 MARK = RTC.MARK
 LIGHT_MARKS = {"fill": "Rellenar sombras", "rim": "Luz de recorte", "backdrop": "Fondo de estudio"}
@@ -232,7 +233,7 @@ def analyze_face(img: np.ndarray, pts: np.ndarray) -> dict:
     side_txt = {"left": "la izquierda de la foto", "right": "la derecha de la foto", "center": "delante"}[side]
     ex = [f"Luz principal desde {side_txt}, "
           f"{ {'high': 'por encima de los ojos', 'eye': 'a la altura de los ojos', 'low': 'desde abajo'}[height]}.",
-          f"Relación luz/sombra 1:{ratio:.1f} ({stops:.1f} pasos)."]
+          f"Relación luz/sombra 1:{coma(ratio):.1f} ({coma(stops):.1f} pasos)."]
     why = {"rembrandt": "Hay un triángulo de luz bajo el ojo en la mejilla en sombra.",
            "loop": "La sombra de la nariz cae hacia un lado sin cerrarse con la de la mejilla.",
            "butterfly": "Sombra centrada bajo la nariz y luz alta y de frente.",
@@ -393,7 +394,7 @@ def apply_many(paths: list[str], mark: str, amount: float = 50, backdrop: dict |
         try:
             entries.append(apply_photo(p, mark, amount, backdrop, deliver))
         except Exception as e:  # una foto sin cara o rota no para el lote
-            errors.append((p, f"{type(e).__name__}: {e}"))
+            errors.append((p, claro(e)))
         if progress:
             progress(i + 1, len(paths))
     return entries, errors

@@ -14,10 +14,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHB
 import portrait.model as RM
 import portrait.privacy as PV
 import workspaces.view_kit as VK
+from textos import claro, coma
 
 
 def size_text(n: int) -> str:
-    return f"{n / 2 ** 30:.1f} GB" if n >= 2 ** 30 else f"{n / 2 ** 20:.1f} MB" if n >= 2 ** 20 else \
+    return f"{coma(n / 2 ** 30):.1f} GB" if n >= 2 ** 30 else f"{coma(n / 2 ** 20):.1f} MB" if n >= 2 ** 20 else \
         f"{max(1, round(n / 1024))} KB"
 
 
@@ -281,7 +282,7 @@ class PrivacyMixin:
         try:
             n = PV.forget_faces(self.doc, self.faces_path)
         except OSError as e:
-            self._warn(f"No se ha podido: {e}")
+            self._warn(f"No se ha podido: {claro(e)}")
             return 0
         self._changed("Olvidar caras")
         self.save_now()

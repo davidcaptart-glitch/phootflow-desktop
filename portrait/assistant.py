@@ -16,6 +16,7 @@ import portrait.retouch as RTC
 import portrait.selection as SEL
 import portrait.skin_color as SC
 import ratings as RT
+from textos import claro, coma
 
 FILE = "asistente.json"
 KINDS = {"pick": "Elegir", "reject": "Marcar como descartada", "retouch": "Retocar", "fill": "Rellenar sombras",
@@ -134,7 +135,7 @@ def advise(row: dict, rec: dict | None, m: dict | None, scheme: str = "", level:
         stops = float(light.get("stops") or 0)
         if limit is not None and stops > limit:
             plan = f" para el esquema planificado ({LT.PATTERNS.get(scheme, scheme)})" if scheme else ""
-            out.append(_sug(row, "fill", f"La sombra está {stops:.1f} pasos por debajo de la luz; es mucho{plan}. "
+            out.append(_sug(row, "fill", f"La sombra está {coma(stops):.1f} pasos por debajo de la luz; es mucho{plan}. "
                                          "Ajuste fotográfico: solo levanta la sombra.",
                             amount=50 if stops - limit < 1 else 75))
     skin = m.get("skin")
@@ -204,7 +205,7 @@ def apply_many(sugs: list[dict], progress=None, cancel=lambda: False) -> tuple[l
         try:
             done.append(apply(s))
         except Exception as e:
-            errors.append((s["path"], f"{type(e).__name__}: {e}"))
+            errors.append((s["path"], claro(e)))
     if progress:
         progress(len(sugs), len(sugs))
     return done, errors

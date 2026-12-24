@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import os
+from textos import claro
 
 MARK = "portrait_studio"
 TEXTURE_MIN = 40          # % de textura fina devuelta a la piel, en cualquier nivel
@@ -182,7 +183,7 @@ def apply_many(paths: list[str], level: str, blemishes: bool | None = None, deli
         try:
             entries.append(apply_photo(p, level, blemishes, deliver))
         except Exception as e:  # una foto rota no tumba el lote
-            errors.append((p, f"{type(e).__name__}: {e}"))
+            errors.append((p, claro(e)))
         if progress:
             progress(i + 1, len(paths))
     return entries, errors
