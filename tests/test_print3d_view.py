@@ -539,6 +539,31 @@ class Assist(Case):
         self.assertEqual(self.v.printer()["id"], was)
         self.ai("printer.use", ok=False, card="noexiste")
 
+    def test_a_material_is_proposed_and_used(self):
+        self.machine()
+        had = len(self.v.materials.all())
+        got = self.ai("material.propose", name="Resina nueva", kind="resin", price=32, per="l", who="me")
+        self.assertIn("la densidad", got["missing"])
+        self.assertIn("los segundos de luz por capa", got["missing"])
+        self.assertEqual(len(self.v.materials.all()), had)
+        self.assertEqual((self.v.cards.what, self.v.cards.edits["price"].text(), self.v.cards.edits["density"].text()), ("material", "32", ""))
+        self.assertTrue(self.v.cards.save())
+        new = next(m for m in self.v.materials.all() if m["name"] == "Resina nueva")
+        self.assertEqual((new["per"], new["said"]), ("l", {"price": "me"}))
+        self.ai("material.use", card=new["id"])
+        self.assertEqual(self.v.material()["id"], new["id"])
+        self.assertIn("this_tray", self.ai("material.read", card=new["id"]))
+        pla = self.v.materials.save({"name": "PLA", "kind": "filament"})
+        self.assertIn("otro tipo", self.ai("material.use", ok=False, card=pla["id"]))
+
+    def test_starters_say_where_they_come_from(self):
+        rows = self.ai("material.starters")["materials"]
+        self.assertTrue(rows and all(m["density"] and m["source"] for m in rows))
+        self.assertFalse(any("price" in m for m in rows))
+        self.assertIn("de dónde", self.ai("material.propose", ok=False, kind="filament", density=1.24, who="table"))
+        self.ai("material.propose", name=rows[0]["name"], kind="filament", density=rows[0]["density"], who="table", source=rows[0]["source"])
+        self.assertEqual(self.v.cards.values()["said"], {"density": "table"})
+
     def test_nothing_that_prints_or_writes_is_open(self):
         from actions import registry as R
         for a in R.actions("ws:print3d"):

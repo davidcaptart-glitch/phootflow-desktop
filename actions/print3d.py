@@ -54,6 +54,21 @@ PRINTERS = [
     _ai("printer.use", "Usar una impresora en el trabajo", "Pone esa ficha de impresora en el trabajo abierto. Se deshace.", {"card": _ID}, "document"),
 ]
 
-ACTIONS = PRINTERS
+MATERIAL = _card(K.MATERIAL, ("bottom_layers",), {
+    "density": "densidad, en g/cm³", "price": "lo que le costó a la persona, en euros", "min_wall_mm": "pared mínima, en mm", "exposure_s": "segundos de luz por capa (resina); dependen de la impresora",
+    "bottom_exposure_s": "segundos de luz de las primeras capas (resina)", "bottom_layers": "cuántas primeras capas (resina)", "shrink_pct": "lo que encoge, en %"}, (*_WHO, "table"))
+MATERIAL["per"] = {"type": "choice", "choices": ("kg", "l"), "help": "si el precio es por kilo o por litro"}
+
+MATERIALS = [
+    _a("material.open", "Mis materiales", kind="navigate", keywords="ficha resina filamento precio densidad"),
+    _ai("material.list", "Ver mis materiales", "Las fichas de material: id, nombre, tipo, si es el del trabajo y qué datos faltan.", result={"materials": "las fichas"}),
+    _ai("material.read", "Leer un material", "Los datos de una ficha de material, quién dio cada uno, lo que falta y lo que gasta la bandeja abierta.", {"card": _ID},
+        result={"values": "los datos", "missing": "lo que falta", "this_tray": "gasto y coste calculados"}),
+    _ai("material.starters", "Plásticos con su densidad", "Plásticos con la densidad de una tabla publicada, con su fuente. No traen precio ni límites.", result={"materials": "nombre, densidad y fuente"}),
+    _ai("material.propose", "Proponer datos de un material", "Escribe datos en la ficha sin guardarla: la persona los revisa y pulsa Guardar." + _BLANK, MATERIAL, "view", result={"proposed": "lo escrito", "missing": "lo que falta"}),
+    _ai("material.use", "Usar un material en el trabajo", "Pone ese material en el trabajo abierto; tiene que ser del tipo de la impresora. Se deshace.", {"card": _ID}, "document"),
+]
+
+ACTIONS = PRINTERS + MATERIALS
 AI_ACTIONS = [a for a in ACTIONS if a.ai]
 register_all(ACTIONS)

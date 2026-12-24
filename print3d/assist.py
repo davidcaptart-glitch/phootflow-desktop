@@ -40,14 +40,15 @@ def read(v, what: str, card: str) -> dict:
     ranges = K.PRINTER if what == "printer" else K.MATERIAL
     more = ("mirror",) if what == "printer" else ("per",)
     return {"id": m["id"], "name": m["name"], "kind": m["kind"], "values": {k: m[k] for k in (*ranges, *more) if m.get(k) is not None},
+            **({"this_tray": dict(v.this_tray(m))} if what == "material" else {}),
             "said_by": {n: K.WHO[m["said"][g]] for g, n, _k in K.GROUPS[what] if g in m["said"]}, "source": m["source"], "missing": K.missing(m)}
 
 
 def propose(v, what: str, card: str = "", name: str = "", kind: str = "", who: str = "", source: str = "", **values) -> dict:
     """Escribe en la ficha, sin guardar. No pisa lo que la persona tenga a medias."""
     source, pg, lib = source.strip(), v.cards, _lib(v, what)
-    if who in ("maker", "table") and not source.startswith("https://"):
-        raise ValueError("di de qué página https:// salen esos datos, o déjalos en blanco")
+    if who == "maker" and not source.startswith("https://") or who == "table" and not source:
+        raise ValueError("di de dónde salen esos datos, con su página https://, o déjalos en blanco")
     base = _card(v, what, card) if card else {"id": "new:" + what, "name": ""}
     pg.keep()
     old = pg.drafts.get(base["id"])
@@ -76,6 +77,8 @@ def use(v, what: str, card: str) -> None:
     m = _card(v, what, card)
     if v.doc is None:
         raise ValueError("no hay ningún trabajo abierto")
+    if what == "material" and v.printer() and m["kind"] != v.printer().get("kind"):
+        raise ValueError("ese material es para otro tipo de impresora")
     v.use_card(what, m)
 
 
@@ -105,7 +108,11 @@ class RecipeHistory:
 def handlers(v) -> dict:
     return {"print3d.printer.open": lambda: v.edit_card("printer", v.printer() or None), "print3d.printer.list": lambda: rows(v, "printer"),
             "print3d.printer.read": lambda card: read(v, "printer", card), "print3d.printer.known": lambda: {"printers": [dict(m) for m in K.KNOWN]},
-            "print3d.printer.propose": lambda **kw: propose(v, "printer", **kw), "print3d.printer.use": lambda card: use(v, "printer", card)}
+            "print3d.printer.propose": lambda **kw: propose(v, "printer", **kw), "print3d.printer.use": lambda card: use(v, "printer", card),
+            "print3d.material.open": lambda: v.edit_card("material", v.material() or None), "print3d.material.list": lambda: rows(v, "material"),
+            "print3d.material.read": lambda card: read(v, "material", card),
+            "print3d.material.starters": lambda: {"materials": [{k: m[k] for k in ("name", "kind", "density", "source")} for m in K.starters()]},
+            "print3d.material.propose": lambda **kw: propose(v, "material", **kw), "print3d.material.use": lambda card: use(v, "material", card)}
 
 
 def attach(v) -> None:
