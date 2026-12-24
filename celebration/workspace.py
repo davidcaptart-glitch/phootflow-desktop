@@ -16,7 +16,7 @@ CELEBRATION = register(Workspace(
              "familia novios fotos de grupo consentimiento",
     file_ext=EXT,
     description="Producción fotográfica de celebraciones: el evento como proyecto (ficha, cronología, personas, "
-                "grupos y consentimientos) sobre las sesiones de Events y, más adelante, álbumes y galerías de Flow.",
+                "grupos y consentimientos) sobre las sesiones de Events, con su selección, su galería, su álbum y su entrega.",
     category="photography",
     status=DEVELOPMENT,
     optional_envs=("studio", "edits", "flow"),
@@ -29,5 +29,5 @@ CELEBRATION = register(Workspace(
                ("photos", "Fuentes de fotos (cámaras y fotógrafos)", "development"),
                ("curation", "Selección asistida e historia", "development"),
                ("album", "Álbum", "development"), ("gallery", "Galería para elegir", "development"),
-               ("delivery", "Entrega", "planned")),
+               ("delivery", "Entrega", "development")),
 ))

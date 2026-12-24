@@ -78,7 +78,10 @@ INVENTORY = {
     "celebration/album.py::export_pdf": SPACE + "; además, la página no lo ofrece si `pdf_blocked` (FE.blocked de imprenta)",
     "celebration/album_view.py::_ask_path": SPACE + " (dónde guardar el PDF)",
     "celebration/album_view.py::save_pdf": SPACE + "; no sigue si `pdf_blocked`",
-    "celebration/final.py::prepare": SPACE + " (entrega final, aún sin pantalla); el PDF del álbum, con `pdf_blocked`",
+    "celebration/final_view.py::choose": SPACE + " (dónde guardar la entrega)",
+    "celebration/final_view.py::share": SPACE + ": llama a final.publish",
+    "celebration/final_view.py::up": SPACE + ": llama a final.publish",
+    "celebration/final.py::prepare": SPACE + " (entrega final); el PDF del álbum, con `pdf_blocked`",
     "celebration/final.py::publish": SPACE + "; además module_share.publish aplica FE.finish",
     "collab/transport/person_share.py::publish": ENGINE + ": galería por correo; hoy solo la llaman espacios",
     "collab_portal_ui.py::publish": "portal de ENTITY HUB: archivos de LIBRARY, no de un módulo; sube con su perfil "

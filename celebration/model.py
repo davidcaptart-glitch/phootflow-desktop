@@ -682,12 +682,13 @@ def days_left(doc: dict, today: dt.date | None = None) -> int | None:
 
 
 # ------------------------------------------------------------------ estado del flujo
+HAPPENED = ("galleries", "deliverables")                # lo que ya se ha hecho fuera: deshacer no lo cambia
 # Pasos de la producción de una celebración. AVAILABLE = los que existen en esta versión (fases 1 a 3); el resto se ve,
 # pero no se pulsa (docs/celebration_studio_arquitectura.md §4).
 STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas"), ("consent", "Consentimientos"),
          ("photos", "Fotos"), ("selection", "Selección"), ("gallery", "Galería"), ("album", "Álbum"),
          ("delivery", "Entrega"))
-AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection", "gallery", "album"}
+AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection", "gallery", "album", "delivery"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -708,7 +709,8 @@ def pipeline(doc: dict) -> list[dict]:
               "photos": f"{len(doc['sources'])} fuente(s)" if doc["sources"] else "Enlaza las sesiones de Events",
               "selection": (f"{sum(v == 'in' for v in doc['selection'].values())} elegida(s)"
                             if done["selection"] else "Elige las fotos de cada momento"), "gallery": "Envía lo elegido" if done["selection"] and not doc["galleries"] else "", 
-              "album": "Hazlo con lo elegido" if done["selection"] and not doc["albums"] else "", "delivery": ""}
+              "album": "Hazlo con lo elegido" if done["selection"] and not doc["albums"] else "",
+              "delivery": "Prepara la carpeta para el cliente" if doc["sources"] and not doc["deliverables"] else ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

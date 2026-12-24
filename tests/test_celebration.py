@@ -401,6 +401,7 @@ class TestVista(Tmp):
         self.assertIsNone(self.v.doc)
         self.assertTrue(self.v.p_empty.isVisibleTo(self.v))
         self.assertFalse(self.v.nav.item(2).flags() & self.V.Qt.ItemIsEnabled)
+        self.assertFalse(self.v.nav.item(self.v.frame.keys().index("delivery")).flags() & self.V.Qt.ItemIsEnabled)
 
     def test_hecha_con_el_kit_comun(self):
         """Kit de los workspaces (docs/estilo_comun.md §2): Panel primero, lo planificado con candado."""
@@ -409,11 +410,9 @@ class TestVista(Tmp):
         self.assertIsInstance(v.frame, VK.WorkspaceFrame)
         self.assertEqual(v.frame.keys()[:6], ["panel", "event", "timeline", "people", "groups", "privacy"])
         planned = [w for w, _, s in R.get("celebration").workflows if s == "planned"]
-        self.assertTrue(planned and all(v.frame.is_locked(k) for k in planned))
+        self.assertEqual(planned, [])                   # ya no queda ninguna «Próximamente»
         self.assertEqual(v.frame.current(), "panel")
         self.assertEqual(v.name.objectName(), "wsTitle")
-        v.show_section("delivery")                      # bloqueada: se queda donde está
-        self.assertEqual(v.frame.current(), "panel")
         v._set_doc(boda(self.cfg))
         v.show_section("timeline")
         self.assertEqual(v.frame.current(), "timeline")
@@ -421,7 +420,7 @@ class TestVista(Tmp):
         steps = {v.steps_row.itemAt(i).widget().text(): v.steps_row.itemAt(i).widget()
                  for i in range(v.steps_row.count())}
         self.assertTrue(all(w.objectName() in ("step", "stepDone", "stepNext") for w in steps.values()))
-        self.assertFalse(steps["Entrega"].isEnabled())
+        self.assertTrue(steps["Entrega"].isEnabled())
         steps["Consentimientos"].click()
         self.assertEqual(v.frame.current(), "privacy")
 
@@ -840,7 +839,7 @@ class TestSeleccion(Curaduria):
     def test_activa_en_el_catalogo(self):
         self.assertIn("selection", self.v.frame.keys())
         self.assertNotIn("curation", self.v.frame.keys())                       # ya no es «Próximamente»
-        self.assertTrue(self.v.frame.is_locked("delivery") and not self.v.frame.is_locked("album"))
+        self.assertFalse(self.v.frame.is_locked("delivery") or self.v.frame.is_locked("album"))
 
     def test_por_momentos(self):
         s, d, k = self.s, self.doc, self.k

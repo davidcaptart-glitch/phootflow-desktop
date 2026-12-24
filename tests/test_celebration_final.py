@@ -204,6 +204,39 @@ class TestEntrega(Base):
         self.assertFalse(any("baile0" in n for n in up))
         self.assertTrue(e["url"])
 
+    def test_el_no_vale_tambien_dentro_del_album(self):
+        """El PDF del álbum lleva las fotos dentro: con un «no» en una de ellas, no sube al enlace."""
+        p = CM.add(self.doc, "participants", name="Carmen Ruiz")
+        p["consent"]["image"] = "no"
+        self.m["baile"]["people"].append(p["id"])
+        a = self.make(size="20x20")
+        CM.set_pick(self.doc, [self.k[f"baile{i}"] for i in range(4)], None)       # solo van en el álbum
+        _res, e = self.go("picked", album=a)
+        every = self.all()
+        up = lambda dr: {f["name"] for f in dr.files.values() if "." in f["name"]}       # noqa: E731
+        dr, rows = Drive2(), self.rs("picked")
+        self.assertFalse(any("baile" in r["key"] for r in rows))
+        self.assertEqual(len(CF.link_state(self.cfg, self.doc, rows, e, every)["doubt"][0][1]), 4)
+        with self.assertRaises(PD.NotAllowed):                                     # sin decir si sale, nada
+            CF.publish(dr, self.cfg, self.doc, e, rows, every=every)
+        ks = [self.k[f"baile{i}"] for i in range(4)]
+        CD.answer(self.doc, ks, p["id"], False)
+        CF.publish(dr, self.cfg, self.doc, e, rows, every=every)
+        self.assertIn("Álbum.pdf", up(dr))
+        CD.answer(self.doc, ks[:1], p["id"], True)                                 # se ve después: se saca del enlace
+        st = CF.link_state(self.cfg, self.doc, rows, e, every)
+        self.assertEqual((st["out"], len(st["ok"])), ([], len(rows)))
+        self.assertIn("Sale Carmen Ruiz", st["album"])
+        out = CF.publish(dr, self.cfg, self.doc, e, rows, every=every)
+        self.assertEqual(out["removed"], 1)
+        self.assertNotIn("album", e["sent"])
+        folder = {f["name"] for f in dr.children(out["folder_id"])}
+        self.assertNotIn("Álbum.pdf", folder)
+        self.assertEqual(len(folder), len(rows))
+        self.assertTrue(CF.album_block(self.cfg, self.doc, e, rows))               # sin saber qué fotos son, tampoco
+        CF.album_file(e).pop("photos")
+        self.assertIn("no se sabe", CF.album_block(self.cfg, self.doc, e, rows, every))
+
 
 if __name__ == "__main__":
     unittest.main()

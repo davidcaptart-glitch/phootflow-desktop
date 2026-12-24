@@ -166,15 +166,22 @@ documento normal de Flow (`flow\documentos`), hecho con `flow_story.build(given=
 - Con 10 000 fotos en la sesión: abrir una página 22 ms, rehacerla 32 ms, entrar en la sección menos de 1 s.
 - Pruebas en `tests/test_celebration_album.py`. **Sin probar en una imprenta de verdad.**
 
-## 3f. Entrega final (motor hecho, sin pantalla)
+## 3f. Entrega final (hecha, D-338)
 
 `celebration/final.py`: qué fotos (conservadas, elegidas o pedidas por el cliente), una carpeta por momento, copia para el
 móvil, PDF del álbum, ZIP y subida a Drive como entrega. Ponerla al día solo rehace lo cambiado, nunca pisa lo que no hizo
-o alguien tocó, y lo que sobra va a la Papelera. La página espera la lámina `CelebrationEntrega.png`.
+o alguien tocó, y lo que sobra va a la Papelera.
 Antes de preparar, `preview` dice las carpetas, lo que ocupa, lo editado después, lo que sobra y lo que alguien ha tocado.
 Se prepara en una carpeta al lado y pasa de una vez: si se para, no cabe o hay algo abierto, todo queda como estaba. La
 subida se para y se retoma (`collab/transport/resume.py`, cuaderno en disco) y al ponerla al día solo sube lo cambiado.
 Pruebas en `tests/test_celebration_final.py`, con Drive simulado.
+
+La página es `celebration/final_view.py` (`DeliverySection`, lámina aprobada `CelebrationEntrega`): preparar, «¿Sale…?», ver
+unas fotos y preparada. Mirar los archivos, preparar y subir van en un hilo y se puede seguir trabajando; una tira dice por
+dónde va y deja parar. Lo hecho se apunta en su celebración aunque se haya abierto otra, y deshacer no lo cambia
+(`CM.HAPPENED`). El enlace es el común (`module_share`, ventana `share_ui.ShareDialog`). Un «no» vale también **dentro del
+PDF del álbum**: si lleva una foto que no puede salir, el álbum no sube y se dice (`final.album_block`).
+Pruebas en `tests/test_celebration_final_view.py`.
 
 ## 4. Fases
 
@@ -184,7 +191,7 @@ Pruebas en `tests/test_celebration_final.py`, con Drive simulado.
 | 2 ✓ | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`, enlazar con `workspaces/photo_sessions.py`); vista unificada por momento, cámara o persona; asignar fotos a momentos por la hora | 5–6 |
 | 3 ✓ | Selección: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
 | 4 ✓ | Galería (§3d), álbum (§3e) y favoritas → álbum | — |
-| 5 | Entrega: motor hecho (§3f); falta aprobar la pantalla | 2–3 |
+| 5 ✓ | Entrega (§3f): carpeta por momentos, ponerla al día y mandarla por Drive | 2–3 |
 | 6 | Presentación y vídeo cronológico con lo que hay | — |
 | 7 | Productos impresos y gráficos (invitaciones, recordatorios) | — |
 | 8+ | Portal web, pedidos y pagos, automatización por recetas | decisión de David |

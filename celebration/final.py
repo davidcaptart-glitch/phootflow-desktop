@@ -9,7 +9,9 @@
 - **Quién sale**: en la carpeta de este equipo solo se avisa; por Drive vale lo mismo que en la galería
   (`celebration.delivery.plan`): un «no» bloquea y con fotos por revisar no se sube nada.
 
-Los originales no se tocan. Aún no tiene pantalla: la decide David con la lámina `CelebrationEntrega.png`."""
+  El PDF del álbum solo sube si todas sus fotos pueden salir (`album_block`): lleva dentro las de quien dijo que no.
+
+Los originales no se tocan. La pantalla es `celebration.final_view`."""
 from __future__ import annotations
 
 import errno
@@ -64,21 +66,37 @@ def base_dir(doc: dict) -> str:
     return os.path.join(root, "Entrega final", clean_name(doc["name"]))
 
 
-def warnings(doc: dict, rows: list[dict]) -> list[str]:
-    """Lo que conviene saber antes de entregar. No bloquea nada."""
-    out, how = [], [CD.finished(r)[0] for r in rows]
-    if how.count("base"):
-        out.append(f"{how.count('base')} sin editar todavía: salen con el revelado de partida.")
-    if how.count("missing"):
-        out.append(f"{how.count('missing')} no se encuentran: ni el original ni su foto editada.")
-    here, who = {r["moment"] for r in rows}, doc.get("who") or {}
+def look(doc: dict, rows: list[dict]) -> dict:
+    """Lo que conviene mirar antes de entregar: {base: [filas sin editar], missing: [filas], people: [(persona, filas donde
+    puede salir)]}. No bloquea nada."""
+    how = [(CD.finished(r)[0], r) for r in rows]
+    people = [(p, [r for r in rs if (doc.get("who") or {}).get(r["key"], {}).get(p["id"], True)])
+              for p, rs in who_rows(doc, rows, "mail")]
+    return {"base": [r for h, r in how if h == "base"], "missing": [r for h, r in how if h == "missing"],
+            "people": [(p, rs) for p, rs in people if rs]}
+
+
+def who_rows(doc: dict, rows: list[dict], way: str = "link") -> list[tuple[dict, list[dict]]]:
+    """De cada persona que no deja salir su imagen por este camino, las fotos por las que se pregunta: las de sus momentos y
+    las ya contestadas."""
     import celebration.photos as CPH
-    for p in CD.refuses(doc, "mail"):
+    who, out = doc.get("who") or {}, []
+    for p in CD.refuses(doc, way):
         ms = CPH.person_moments(doc, p["id"])
-        n = sum(who.get(r["key"], {}).get(p["id"], r["moment"] in ms) is True for r in rows) if ms & here or who else 0
-        if n:
-            out.append(f"{p['name']} no tiene permiso de imagen y puede salir en {n}.")
+        rs = [r for r in rows if r["moment"] in ms or p["id"] in who.get(r["key"], {})]
+        if rs:
+            out.append((p, rs))
     return out
+
+
+def warnings(doc: dict, rows: list[dict]) -> list[str]:
+    """Lo mismo que `look`, en frases."""
+    k, out = look(doc, rows), []
+    if k["base"]:
+        out.append(f"{len(k['base'])} sin editar todavía: salen con el revelado de partida.")
+    if k["missing"]:
+        out.append(f"{len(k['missing'])} no se encuentran: ni el original ni su foto editada.")
+    return out + [f"{p['name']} no tiene permiso de imagen y puede salir en {len(rs)}." for p, rs in k["people"]]
 
 
 # ------------------------------------------------------------------ la carpeta
@@ -232,7 +250,8 @@ def prepare(cfg: str, doc: dict, rows: list[dict], dest: str = "", web: bool = F
             if album.export_pdf(part, profile, lambda _i, _n: not cancel()) is None:
                 return drop()
             taken.add(os.path.normcase(path))
-            res["files"].append(dict(_stamp(part, source="album", sig="", kind="album"), path=path))
+            res["files"].append(dict(_stamp(part, source="album", sig=str(album.stamp), kind="album"), path=path,
+                                     **album_photos(album)))
             tick()
         if pack:
             path = PD._free(os.path.join(dest, clean_name(doc["name"]) + ".zip"), known, "zip", taken)
@@ -376,6 +395,7 @@ def record(doc: dict, res: dict, scope: str = "all") -> dict | None:
     e = {"id": last.get("id") or CM.new_id("e"), "at": time.time(), "scope": scope, "dest": res["dest"], "zip": res["zip"],
          "photos": len({f["source"] for f in res["files"] if f["kind"] == "full"}), "files": list(res["files"]) + keep,
          "ref": last.get("ref", ""), "url": last.get("url", "")}
+    e.update({k: last[k] for k in ("sent", "share", "cut") if k in last})      # lo de su enlace (lo apunta la pantalla)
     doc["deliverables"].append(e)
     return e
 
@@ -403,25 +423,82 @@ def journal(cfg: str, doc: dict) -> str:
     return os.path.join(cfg, "celebration", "subidas", doc["id"] + ".json")
 
 
-def link_state(cfg: str, doc: dict, rows: list[dict]) -> dict:
-    """Quién falta por contestar y qué no irá en el enlace: {doubt: [(persona, filas)], out: [(fila, motivo)], up}."""
+def album_photos(album) -> dict:
+    """Qué fotos lleva el álbum: {photos: [claves], others: [archivos puestos a mano en FLOW]}."""
+    import flow_model as FM
+    keys, others = {}, {}
+    for i in range(len(album.d["pages"])):
+        for e in FM.flat_elements(album.d, i):
+            if e.get("type") == "image" and not e.get("hidden"):
+                k = album.key(e)
+                if k:
+                    keys[k] = 1
+                elif e.get("path"):
+                    others[e["path"]] = 1
+    return {"photos": list(keys), "others": list(others)}
+
+
+def album_file(entry: dict) -> dict | None:
+    return next((f for f in entry.get("files") or [] if f["kind"] == "album"), None)
+
+
+def link_rows(entry: dict | None, rows: list[dict], every: dict | None = None) -> list[dict]:
+    """Las fotos por las que hay que preguntar al mandar un enlace: las de la entrega y las que solo van en el álbum.
+    `every` = {clave: fila} de todas las de la celebración."""
+    f, have = album_file(entry or {}), {r["key"] for r in rows}
+    return rows + [every[k] for k in (f or {}).get("photos") or [] if k not in have and k in (every or {})]
+
+
+def album_block(cfg: str, doc: dict, entry: dict, rows: list[dict], every: dict | None = None, plan: dict | None = None) -> str:
+    """Por qué el PDF del álbum no puede ir en el enlace; "" = puede (o no hay). El «no» de una foto vale también dentro del
+    álbum."""
+    f = album_file(entry)
+    if f is None:
+        return ""
+    if "photos" not in f:
+        return "no se sabe qué fotos lleva; vuelve a preparar la entrega"
+    p = plan or CD.plan(cfg, doc, link_rows(entry, rows, every), "link")
+    why = {r["key"]: w for r, w in p["out"]}
+    ok = {r["key"] for r in p["ok"]}
+    for k in f["photos"]:
+        if k in why:
+            return "lleva una foto que no puede salir. " + why[k]
+    if any(k not in ok for k in f["photos"]):
+        return "lleva fotos que ya no están en la celebración o que faltan por contestar"
+    if f.get("others"):
+        from collab.transport import module_share as MS
+        bad = MS.plan(cfg, [MS.Item(x, os.path.basename(x), source=x) for x in f["others"]], own=CD.MODULE)["out"]
+        if bad:
+            return f"lleva «{bad[0][0]}». {bad[0][1]}"
+    return ""
+
+
+def link_state(cfg: str, doc: dict, rows: list[dict], entry: dict | None = None, every: dict | None = None) -> dict:
+    """Quién falta por contestar y qué no irá en el enlace: {doubt: [(persona, filas)], out: [(fila, motivo)], ok: [claves],
+    album (por qué no va el PDF, "" = va), notes, up}."""
     from collab.transport import resume as RS
-    p = CD.plan(cfg, doc, rows, "link")
-    return {"doubt": p["doubt"], "out": p["out"], "up": RS.state(journal(cfg, doc))["done"]}
+    p = CD.plan(cfg, doc, link_rows(entry, rows, every), "link")
+    mine = {r["key"] for r in rows}
+    return {"doubt": p["doubt"], "out": [x for x in p["out"] if x[0]["key"] in mine], "notes": p["notes"],
+            "ok": [r["key"] for r in p["ok"] if r["key"] in mine],
+            "album": album_block(cfg, doc, entry, rows, every, p) if entry else "",
+            "up": RS.state(journal(cfg, doc))["done"]}
 
 
 def publish(drive, cfg: str, doc: dict, entry: dict, rows: list[dict], title: str = "", days="default",
-            progress=None, cancel=None) -> dict:
+            progress=None, cancel=None, every: dict | None = None, comments: bool = True) -> dict:
     """Sube la entrega ya preparada: las fotos a su tamaño, sin marca, y el PDF del álbum. Vuelve a mirar quién sale. Lo que
     ya no va se quita del enlace antes de subir. `cancel` la para entre dos archivos (`collab.transport.resume.Stopped`);
     parada o cortada, volver a llamar sigue por donde iba, y al ponerla al día solo sube lo que cambia. El enlace de la
-    primera vez se crea al final: hasta entonces el cliente no ve nada."""
+    primera vez se crea al final: hasta entonces el cliente no ve nada. Deja en `entry` lo que ha subido (`sent`)."""
     from collab.transport import module_share as MS
-    p = CD.plan(cfg, doc, rows, "link")
+    p = CD.plan(cfg, doc, link_rows(entry, rows, every), "link")
     if p["doubt"]:
         raise PD.NotAllowed([f"Falta decir si {who['name']} sale en {len(x)} foto(s)." for who, x in p["doubt"]])
-    ok = {r["key"]: r for r in p["ok"]}
-    files = [f for f in entry["files"] if f["kind"] == "album" or f["kind"] == "full" and f["source"] in ok]
+    mine = {r["key"] for r in rows}
+    ok = {r["key"]: r for r in p["ok"] if r["key"] in mine}
+    no_album = album_block(cfg, doc, entry, rows, every, p)
+    files = [f for f in entry["files"] if f["kind"] == "album" and not no_album or f["kind"] == "full" and f["source"] in ok]
     if not any(f["kind"] == "full" for f in files):
         raise PD.NotAllowed("No queda ninguna foto que entregar.")
     bad = [os.path.basename(f["path"]) for f in files if not PD.same_file(f)]
@@ -431,6 +508,8 @@ def publish(drive, cfg: str, doc: dict, entry: dict, rows: list[dict], title: st
     items = [MS.Item(f["path"], ok[f["source"]]["label"] + ".jpg" if f["kind"] == "full" else ALBUM, key=f["source"],
                      source=ok[f["source"]]["path"] if f["kind"] == "full" else "", final=True) for f in files]
     out = MS.publish(drive, cfg, CD.MODULE, ref_of(doc), title or doc["name"], items, kind="delivery", profile="delivery",
-                     days=days, progress=progress, prune=True, journal=journal(cfg, doc), cancel=cancel)
+                     days=days, progress=progress, prune=True, journal=journal(cfg, doc), cancel=cancel,
+                     comments=comments)
     entry["ref"], entry["url"] = ref_of(doc), out["url"]
-    return dict(out, left=p["out"])
+    entry["sent"] = [f["source"] for f in files]
+    return dict(out, left=[x for x in p["out"] if x[0]["key"] in mine], album=no_album)
