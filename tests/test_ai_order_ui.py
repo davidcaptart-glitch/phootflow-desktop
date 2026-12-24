@@ -265,6 +265,42 @@ class InShell(unittest.TestCase):
             SWH.show(self.sh)
             self.assertNotIsInstance(self.sh.welcome.search, OU.OrderBox)
 
+    def test_what_it_warns_shows_in_grey_under_the_egress(self):
+        """Lámina IAChat8 (D-354): `Draft.what` en gris con el icono de información, bajo «Aún no ha salido nada».
+        Cambia mientras se escribe, no mueve «Encargar», no frena y, sin nada que avisar, no deja hueco."""
+        from dataclasses import replace
+        said = {"correo": "Hago el diseño. PhootFlow no envía correos: eso lo haces tú.",
+                "vídeo": "Hago el diseño. El vídeo, aún no."}
+        real = self.sv.draft
+
+        def draft(text, files=(), tier=""):
+            d = real(text, files, tier)
+            what = next((v for k, v in said.items() if k in text), "")
+            return replace(d, what=what) if d.can else d
+        self.sv.draft = draft
+        SWH.show(self.sh)
+        scr = self.sh.welcome
+        scr.search.setText("Hazme el cartel de Nochevieja")
+        APP.processEvents()
+        self.assertTrue(scr.ai_what.isHidden())
+        h0 = scr.ai_note.sizeHint().height()
+        go0 = scr.search.go.mapTo(self.sh, scr.search.go.rect().topLeft())
+        scr.search.setText("Hazme el cartel de Nochevieja y mándalo por correo a los socios")
+        APP.processEvents()
+        self.assertFalse(scr.ai_what.isHidden())
+        self.assertEqual(scr.ai_what_text.text(), said["correo"])
+        self.assertTrue(scr.search.go.isEnabled())                      # informa, no frena
+        self.assertEqual(scr.search.go.mapTo(self.sh, scr.search.go.rect().topLeft()), go0)   # «Encargar» no se mueve
+        self.assertGreater(scr.ai_note.sizeHint().height(), h0)
+        scr.search.setText("Hazme el cartel de Nochevieja y un vídeo para las historias")
+        APP.processEvents()
+        self.assertEqual(scr.ai_what_text.text(), said["vídeo"])        # cambia mientras se escribe
+        scr.search.setText("Hazme el cartel de Nochevieja")
+        APP.processEvents()
+        self.assertTrue(scr.ai_what.isHidden())
+        self.assertEqual(scr.ai_note.sizeHint().height(), h0)           # sin aviso, sin hueco
+        self.assertIn("Aún no ha salido nada", texts(scr.ai_note))
+
     def test_order_from_the_welcome(self):
         SWH.show(self.sh)
         scr = self.sh.welcome

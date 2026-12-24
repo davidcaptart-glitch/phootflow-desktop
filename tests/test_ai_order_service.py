@@ -108,6 +108,24 @@ class OrderServiceTests(unittest.TestCase):
         d = self.svc.draft("Edita el vídeo de la boda")
         self.assertFalse(d.can)
 
+    def test_what_it_says_before_ordering_is_short(self):
+        """Lámina IAChat8 (D-354): lo que avisa antes de encargar, corto y sin repetirse; si no hay nada, nada."""
+        cases = {
+            "Hazme el cartel de Nochevieja y mándalo por correo a los socios":
+                "Hago el diseño. PhootFlow no envía correos: eso lo haces tú.",
+            "Hazme el cartel de Nochevieja y un vídeo para las historias": "Hago el diseño. El vídeo, aún no.",
+            "Hazme el cartel de Nochevieja": "",
+            "Un post para Instagram y publícalo en instagram":
+                "Hago el diseño. PhootFlow no publica en tus redes: eso lo haces tú.",
+        }
+        for text, what in cases.items():
+            d = self.svc.draft(text)
+            self.assertTrue(d.can, text)                         # informa, no frena
+            self.assertEqual(d.what, what, text)
+        d = self.svc.draft("Un rótulo para la furgoneta")
+        self.assertTrue(d.what.startswith("Hago el diseño. Ponerlo sobre la plantilla del vehículo"), d.what)
+        self.assertEqual(d.what.count("tú"), 0)
+
     def test_poster_end_to_end(self):
         o = self.svc.start("Un cartel para la fiesta de Nochevieja de la sala")
         self.assertTrue(wait(o, AO.ASKING))

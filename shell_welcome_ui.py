@@ -682,11 +682,16 @@ class WelcomeScreen(QWidget):
 
     # -------------------------------------------------------- encargar a la IA (ai_order, D-253)
     def _order_notes(self, mid) -> None:
-        """Bajo el campo, antes de encargar: qué saldría y a quién, «Sin fotos» y lo gastado este mes."""
+        """Bajo el campo, antes de encargar: qué saldría y a quién, «Sin fotos» y lo gastado este mes; debajo, en gris,
+        lo que el motor avisa de este encargo (`Draft.what`, lámina IAChat8: informa, no frena)."""
         self.ai_note = QWidget()
-        h = QHBoxLayout(self.ai_note)
-        h.setContentsMargins(4, 0, 4, 0)
+        col = QVBoxLayout(self.ai_note)
+        col.setContentsMargins(4, 0, 4, 0)
+        col.setSpacing(6)
+        h = QHBoxLayout()
+        h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(14)
+        col.addLayout(h)
         self.ai_out = QVBoxLayout()
         h.addLayout(self.ai_out, 1)
         import ai_order_ui as OU
@@ -699,6 +704,17 @@ class WelcomeScreen(QWidget):
         h.addWidget(self.ai_nophoto, 0, Qt.AlignTop)
         self.ai_month = _label("", "wcMuted")
         h.addWidget(self.ai_month, 0, Qt.AlignTop)
+        self.ai_what = QWidget()                        # sin nada que avisar, oculta: no deja hueco
+        wh = QHBoxLayout(self.ai_what)
+        wh.setContentsMargins(0, 0, 0, 0)
+        wh.setSpacing(9)
+        wh.addWidget(OU.pic("info", 14, T.MUTED), 0, Qt.AlignTop)
+        self.ai_what_text = OU.lbl("", "aoSoft")
+        self.ai_what_text.setWordWrap(True)
+        self.ai_what_text.setTextFormat(Qt.PlainText)  # lo escribe el motor: texto llano
+        wh.addWidget(self.ai_what_text, 1)
+        self.ai_what.hide()
+        col.addWidget(self.ai_what)
         self.ai_note.setStyleSheet(OU.QSS)
         mid.addWidget(self.ai_note)
         self.search.order.connect(self.order)
@@ -766,6 +782,9 @@ class WelcomeScreen(QWidget):
         OU.clear(self.ai_out)
         if d is not None and (d.egress.head or d.egress.text):
             self.ai_out.addWidget(OU.egress_row(d.egress))
+        what = (d.what or "").strip() if d is not None and d.can and text.strip() else ""
+        self.ai_what_text.setText(what)
+        self.ai_what.setVisible(bool(what))
         self.ai_nophoto.setVisible(bool(self.ai_files) and ((d is not None and d.photos) or not self.ai_photos))
         self.ai_month.setText("" if d is None or not d.month else
                               f"{SL.tr('Este mes')} {d.month}" + (f" {SL.tr('de')} {d.cap}" if d.cap else ""))

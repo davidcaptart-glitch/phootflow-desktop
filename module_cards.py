@@ -379,11 +379,21 @@ def workspace_entry(target: str) -> dict:
     return {}
 
 
-def out_of_scope(text: str) -> str:
+def out_of_scope(text: str, short: bool = False) -> str:
     """Lo que PhootFlow no hace y se pide junto a otra cosa («un flyer y mándalo por correo»): su frase, o "".
-    `route` solo lo dice si es lo único que se pide; quien hace la otra parte (el encargo a la IA) lo avisa con esto."""
-    o, sc = _out(fold(text or "").split())
-    return o["message"] if o is not None and sc >= 2 else ""
+    `route` solo lo dice si es lo único que se pide; quien hace la otra parte (el encargo a la IA) lo avisa con esto.
+    `short` = la frase corta del aviso antes de encargar («PhootFlow no envía correos: eso lo haces tú.»; `short_if`
+    elige otra por una palabra del texto)."""
+    toks = fold(text or "").split()
+    o, sc = _out(toks)
+    if o is None or sc < 2:
+        return ""
+    if not short:
+        return o["message"]
+    for word, msg in o.get("short_if") or []:
+        if _find(fold(word).split(), toks) >= 0:
+            return msg
+    return o.get("short") or o["message"]
 
 
 def _ws(toks: list[str]) -> tuple[dict | None, float]:

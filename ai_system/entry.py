@@ -79,6 +79,8 @@ def scope(route, text: str) -> tuple[str, str]:
     kind = getattr(route, "kind", "")
     mod = getattr(route, "module", "") or ""
     steps = [getattr(x, "module", x) for x in (getattr(route, "steps", None) or [])]
+    if kind == "out" and wants_piece(text):       # «el cartel y un vídeo»: el cartel sí; lo otro se avisa aparte
+        return "graphics", ""
     if kind in ("out", "soon", "locked"):
         return "", ""
     if kind == "workspace":                    # la IA aún no trabaja en los espacios: el módulo de al lado, si vale
@@ -263,9 +265,9 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
     e.photos = bool(photos)
     if rest:
         e.limits = f"De este encargo aún no sé {rest}: hago el diseño y te digo hasta dónde llego."
-    out = MC.out_of_scope(text or "")
+    out = MC.out_of_scope(text or "", short=True)
     if out:                                    # «…y mándalo por correo»: lo hace la persona, y se le dice
-        e.limits = (e.limits + " " if e.limits else "") + out + " Hago el diseño; eso lo haces tú."
+        e.limits = (e.limits + " " if e.limits else "") + "Hago el diseño. " + out
     e.save(cfg_dir)
     return Start(True, "", module, r, e, notice(prov.destination(), e, b.limits()))
 
