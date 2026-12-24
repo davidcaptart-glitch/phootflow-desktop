@@ -83,6 +83,51 @@ RESULTS = [
     _a("result.save_layers", "Guardar las capas como imágenes…", effect="disk", keywords="zip png resina exportar"),
 ]
 
-ACTIONS = PRINTERS + MATERIALS + RESULTS
+# Las de los encargos (D-381): `print3d/ai_core.py` + `ai_system/print3d_host.py`, sobre un trabajo nuevo que la persona se queda o no.
+_PIECE = {"type": "str", "required": True, "max_len": 40, "help": "id de la pieza (print3d.doc.read)"}
+_COPIES = {"type": "int", "min": 1, "max": 500, "help": "cuántas copias"}
+_HOLLOW = {"piece": _PIECE, "wall_mm": {"type": "number", "min": 0, "max": 50, "default": 0, "help": "pared que se deja, en mm; 0 = la mínima de su ficha, y 2 o más"},
+           "hole_mm": {"type": "number", "min": 0, "max": 50, "default": 0, "help": "ancho de los agujeros de salida, en mm; 0 = 3"},
+           "brace": {"type": "choice", "choices": ("none", "diagonal", "columns"), "default": "none", "help": "refuerzo por dentro"}}
+_DONE = {"piece": "cómo queda"}
+
+
+def _do(name: str, label: str, doc: str, params: dict | None = None, result: dict | None = None) -> Action:
+    return _ai(name, label, doc, params, "document", result=result or _DONE)
+
+
+ERRANDS = [
+    _ai("doc.new", "Trabajo de impresión nuevo (IA)", "Crea el trabajo del encargo. Con printer y material pones sus fichas (print3d.printer.list, print3d.material.list); si la persona solo tiene una "
+        "impresora, se pone sola.", {"name": {"type": "str", "default": "", "max_len": 80}, "printer": {"type": "str", "default": "", "max_len": 40, "help": "id de la ficha"},
+                                     "material": {"type": "str", "default": "", "max_len": 40, "help": "id de la ficha"}}, "view", kind="navigate", result={"document": "como print3d.doc.read"}),
+    _ai("doc.read", "Leer el trabajo", "Impresora, material, cada pieza (medidas, copias, postura, si va vaciada) y las bandejas.", result={"document": "el trabajo"}),
+    _ai("doc.check", "Comprobar el trabajo", "Mira cada pieza y cada bandeja: malla abierta, paredes finas, zonas que empiezan en el aire, resina atrapada, si cabe, si se tocan y qué queda sin sitio. "
+        "Los error hay que arreglarlos; los warn, arréglalos o cuéntaselos a la persona.", result={"issues": "los avisos, con la herramienta que los arregla", "not_checked": "lo que no se ha podido mirar y por qué"}),
+    _ai("piece.sources", "Piezas que hay", "Las piezas de la persona que se pueden usar: de FORMS, de SCULPT y de otros trabajos de impresión. No se puede diseñar una pieza aquí.", result={"pieces": "id, nombre y de dónde"}),
+    _do("piece.add", "Añadir una pieza", "Trae una copia de esa pieza al trabajo; la original no cambia.", {"source": {"type": "str", "required": True, "max_len": 40, "help": "id de print3d.piece.sources"},
+                                                                                                     "copies": dict(_COPIES, default=1)}, {"ids": "las nuevas", "pieces": "cómo son"}),
+    _do("piece.copies", "Cuántas copias", "Cambia cuántas copias se imprimen de esa pieza. Luego colócalas.", {"piece": _PIECE, "copies": dict(_COPIES, required=True)}),
+    _do("piece.take_out", "Sacar una pieza del trabajo", "La quita de este trabajo; la original sigue donde estaba.", {"piece": _PIECE}, {"left": "las que quedan"}),
+    _do("piece.repair", "Arreglar la malla", "Cierra la malla y pone las caras hacia fuera. one_skin = además, una sola piel de lo que se mete uno en otro: cambia algo la superficie. Quita el vaciado.",
+        {"piece": _PIECE, "one_skin": {"type": "bool", "default": False}}, {"piece": "cómo queda", "notes": "lo que ha cambiado"}),
+    _ai("piece.postures", "Posturas propuestas", "Prueba muchas posturas y propone la que pide menos soportes y la más rápida, con sus datos calculados.", {"piece": _PIECE}, result={"postures": "las propuestas"}),
+    _do("piece.posture", "Ponerla en una postura", "Usa una de las propuestas de print3d.piece.postures. Si estaba vaciada, se quita el vaciado: la postura va antes que vaciar.",
+        {"piece": _PIECE, "option": {"type": "int", "min": 1, "max": 3, "required": True, "help": "número de la propuesta"}}),
+    _do("piece.spin", "Girarla sobre la cama", "La gira de pie sobre la cama, sin cambiar en qué cara se apoya.", {"piece": _PIECE, "degrees": {"type": "number", "min": -360, "max": 360, "required": True}}),
+    _ai("piece.try_hollow", "Probar a vaciarla", "Con resina: cuánto se ahorra vaciándola y si toda la resina puede salir. No cambia nada.", _HOLLOW, result={"saved_cm3": "resina que se ahorra", "usable": "si se puede usar"}),
+    _do("piece.hollow", "Vaciar la pieza", "Con resina: la deja hueca, con agujeros de salida. Si queda resina atrapada, no la usa.", _HOLLOW),
+    _do("piece.solid", "Dejarla maciza", "Quita el vaciado.", {"piece": _PIECE}),
+    _ai("piece.fills", "Paredes y rellenos", "Con filamento: cuánto plástico lleva con cada número de paredes y cada relleno.", {"piece": _PIECE}, result={"fills": "las combinaciones"}),
+    _do("piece.fill", "Elegir paredes y relleno", "Con filamento: con qué paredes y relleno se calcula. La persona lo pone igual en su programa.",
+        {"piece": _PIECE, "walls": {"type": "int", "min": 1, "max": 50, "required": True}, "infill_pct": {"type": "number", "min": 0, "max": 100, "required": True}}),
+    _ai("tray.ways", "Formas de colocarlas", "Compara poner todas en la cama con aprovechar la altura: cuántas caben, bandejas y tiempo. No cambia nada.",
+        {"tilt": {"type": "bool", "default": False, "help": "dejar que las gire para encajarlas"}}, result={"flat": "todas en la cama", "high": "aprovechando la altura"}),
+    _do("tray.place", "Colocar las piezas", "Reparte todas las copias en una o más bandejas sin que se toquen. high = aprovechando la altura: pide soportes.",
+        {"way": {"type": "choice", "choices": ("flat", "high"), "default": "flat"}, "gap_mm": {"type": "number", "min": -1, "max": 200, "default": -1, "help": "separación entre piezas; -1 = la que ya tiene"},
+         "tilt": {"type": "bool", "default": False, "help": "dejar que las gire para encajarlas"}}, {"placed": "cómo queda"}),
+    _do("tray.separate", "Apartar las que se tocan", "Mueve lo justo las piezas de esa bandeja que se tocan o van demasiado juntas.", {"tray": dict(_TRAY, required=False, default=1)}, {"without_room": "las que no caben ahí"}),
+]
+
+ACTIONS = PRINTERS + MATERIALS + RESULTS + ERRANDS
 AI_ACTIONS = [a for a in ACTIONS if a.ai]
 register_all(ACTIONS)

@@ -25,8 +25,12 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(HERE, "assets", "ai", "baterias")
 
 
+def _file(module: str) -> str:
+    return os.path.join(DIR, module.split(":")[-1] + ".json")          # «ws:print3d» → print3d.json
+
+
 def load(module: str) -> dict:
-    with open(os.path.join(DIR, f"{module}.json"), encoding="utf-8") as f:
+    with open(_file(module), encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -39,7 +43,7 @@ def signature(module: str) -> str:
         if a.ai and GT.allowed(a):
             rows.append([a.id, a.ai_doc, P.json_schema(a.params or {}), a.effect])
     raw = json.dumps(sorted(rows, key=lambda r: r[0]), sort_keys=True, ensure_ascii=False)
-    with open(os.path.join(DIR, f"{module}.json"), "rb") as f:
+    with open(_file(module), "rb") as f:
         raw += hashlib.sha256(f.read()).hexdigest()
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
@@ -190,6 +194,9 @@ def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
         used |= {str(pg.get("bg", "")).upper()[:7] for pg in doc.get("pages", [])}
         if not (used & cols):
             bad.append("no usa los colores de la marca")
+    if ex.get("job"):                                  # IMPRESIÓN 3D: copias, postura, vaciado, bandejas
+        from print3d import ai_core as PC
+        bad += PC.judge(ex["job"], doc["job"])
     if ex.get("product"):
         import production as PR
         got = PR.spec(doc).get("product", "") if doc.get("production") is not None else ""
@@ -225,6 +232,8 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
     from ai_system import tiers as TI
     e.tier = TI.tier_of(provider.id, e.model)          # lo medido cuenta para «lo normal» de ese nivel
     runner = EN.make_runner(cfg_dir, e, provider)
+    if hasattr(runner.host, "prepare"):
+        runner.host.prepare(case)
     if case.get("brand") and not getattr(provider, "restricted", False):
         runner.host.brand = dict(case["brand"], palettes=[{"name": "Marca", "colors": case["brand"]["colors"]}])
     used, unknown, said = [], [], []
@@ -265,7 +274,7 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
             break
     check_errors = check_warnings = 0
     if runner.host.d is not None:
-        res = runner.host.call(f"{module}.doc.check", {})
+        res = runner.host.call(f"{ER.prefix(module)}.doc.check", {})
         if res.ok and isinstance(res.value, dict):
             check_errors = sum(1 for i in res.value.get("issues", []) if i.get("severity") == "error")
             check_warnings = sum(1 for i in res.value.get("issues", []) if i.get("severity") != "error")

@@ -100,6 +100,7 @@ class Host:
     fotos en gris)."""
     module = "graphics"
     core = C
+    deliver, deliver_name, place_name = ".pdf", "PDF", ""        # lo que se prepara al quedárselo, y dónde se guarda
 
     def __init__(self, cfg_dir: str, d: dict | None = None, brand: dict | None = None, uploads: str = "",
                  real_cache=None, photo=None, fonts=None, journal: str = ""):
@@ -172,6 +173,11 @@ class Host:
         d = self.snapshot()
         mm = d.get("unit") == "mm"
         G.export_pdf(d, path, self.real_cache, bleed_mm=3.0 if mm else 0.0, marks=mm)
+
+    def why_no_file(self) -> str:
+        """Por qué no se prepara el archivo de entrega (versión gratuita); '' si se puede. Se le dice a la persona."""
+        import free_export as FE
+        return FE.blocked_path(self.module, "diseño" + self.deliver)
 
     def extra_outputs(self) -> list:
         """Documentos nuevos que ha dado una herramienta además del del encargo (Flow: combinar, campaña)."""

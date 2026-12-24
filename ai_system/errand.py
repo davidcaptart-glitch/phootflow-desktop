@@ -96,6 +96,11 @@ META = {
 }
 
 
+def prefix(module: str) -> str:
+    """Con qué empiezan las herramientas de un módulo: «vector», y «print3d» en el espacio «ws:print3d»."""
+    return module.split(":")[-1]
+
+
 def tool_name(action_id: str) -> str:
     return action_id.replace(".", "__")
 
@@ -377,6 +382,10 @@ class Runner:
                 if name == "graphics_formats":
                     continue
                 desc = desc.replace("graphics.doc.", "vector.doc.").replace("el diseño", "el dibujo")
+            elif self.e.module.startswith("ws:"):
+                if name == "graphics_formats":
+                    continue
+                desc = desc.replace("graphics.doc.", prefix(self.e.module) + ".doc.").replace("el diseño", "el trabajo")
             specs.append(PV.ToolSpec(name, desc, schema))
         return specs
 
@@ -489,7 +498,7 @@ class Runner:
             return PV.Result(call.id, json.dumps({"ok": False, "text": "Aún no hay diseño: créalo primero."},
                                                  ensure_ascii=False), True)
         if not getattr(self.p, "vision", True):
-            m = "vector" if self.e.module == "vector" else "graphics"
+            m = prefix(self.e.module) if self.e.module == "vector" or self.e.module.startswith("ws:") else "graphics"
             return PV.Result(call.id, json.dumps({"ok": False, "text": f"Este modelo no ve imágenes: usa {m}.doc.read "
                                                   f"y {m}.doc.check para revisar."}, ensure_ascii=False), True)
         page = call.args.get("page", -1) if isinstance(call.args, dict) else -1
@@ -834,7 +843,7 @@ class Runner:
         if not aid or aid in C.READ or self.host.d is None:
             return r
         try:
-            chk = self.engine.call(self.task, f"{self.e.module}.doc.check", {})
+            chk = self.engine.call(self.task, f"{prefix(self.e.module)}.doc.check", {})
             issues = (chk.value or {}).get("issues", []) if chk.ok else []
         except Exception:  # noqa: BLE001
             return r
@@ -875,7 +884,7 @@ class Runner:
         e = self.e
         check = None
         if self.host.d is not None:
-            r = self.engine.call(self.task, f"{e.module}.doc.check", {})
+            r = self.engine.call(self.task, f"{prefix(e.module)}.doc.check", {})
             check = r.value if r.ok else None
         errors = [i for i in (check or {}).get("issues", []) if i.get("severity") == "error"]
         if self.host.d is None or errors:
@@ -943,7 +952,7 @@ class Runner:
             changed = True
             if self.e.messages:
                 note = PV.Text("La persona ha retocado el diseño a mano; parte de como está ahora "
-                               f"({self.e.module}.doc.read) y no deshagas lo suyo.")
+                               f"({prefix(self.e.module)}.doc.read) y no deshagas lo suyo.")
                 last = self.e.messages[-1]
                 if last.role == PV.USER:
                     last.parts.append(note)
@@ -976,27 +985,28 @@ class Runner:
         self._to_history(path)
         self.e.state = KEPT
         self._save()
-        where = {"flow": "Flow", "vector": "Vector"}.get(self.host.module, "Graphics")
+        where = self.host.place_name or {"flow": "Flow", "vector": "Vector"}.get(self.host.module, "Graphics")
+        word = self.host.deliver_name
         self._emit("status", f"Guardado en {where}" + (f" con {len(more)} documento{'s' * (len(more) > 1)} más"
-                                                       if more else "") + (" y con su PDF." if pdf else ".")
-                   + (f" Sin PDF: {self._no_pdf}" if not pdf and getattr(self, "_no_pdf", "") else ""),
+                                                       if more else "") + (f" y con su {word}." if pdf else ".")
+                   + (f" Sin {word}: {self._no_pdf}" if not pdf and getattr(self, "_no_pdf", "") else ""),
                    state=KEPT, path=path, pdf=pdf)
         return path
 
     def _pdf(self, out_dir: str) -> str:
         """El PDF del diseño en un archivo nuevo (de imprenta si va en mm). '' si no se pudo: no impide guardarlo."""
-        import free_export as FE
-        self._no_pdf = FE.blocked_path(self.host.module, "diseño.pdf")   # versión gratuita: sin PDF, y se dice
+        self._no_pdf = self.host.why_no_file()       # versión gratuita: sin PDF, y se dice
         if self._no_pdf:
             return ""
         try:
             d = self.host.snapshot()
             os.makedirs(out_dir, exist_ok=True)
             base = "".join(c for c in (d.get("name") or "diseño") if c not in '<>:"/\\|?*').strip() or "diseño"
-            path = os.path.join(out_dir, base + ".pdf")
+            ext = self.host.deliver
+            path = os.path.join(out_dir, base + ext)
             n = 2
             while os.path.exists(path):
-                path = os.path.join(out_dir, f"{base}-{n}.pdf")
+                path = os.path.join(out_dir, f"{base}-{n}{ext}")
                 n += 1
             self.host.export_pdf(path)
             try:

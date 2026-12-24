@@ -86,6 +86,8 @@ def scope(route, text: str) -> tuple[str, str]:
         return "graphics", ""
     if kind in ("out", "soon", "locked"):
         return "", ""
+    if kind == "workspace" and mod in TRIAL_MODULES:                # el espacio que ya sabe hacerlo
+        return mod, ""
     if kind == "workspace":                    # la IA aún no trabaja en los espacios: el módulo de al lado, si vale
         import module_cards as MC
         w = MC.workspace_entry(mod)
@@ -292,6 +294,9 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     elif errand.module == "vector":
         from ai_system import vector_host as VXH
         cls = VXH.Host
+    elif errand.module == "ws:print3d":
+        from ai_system import print3d_host as P3H
+        cls = P3H.Host
     else:
         cls = GH.Host
     host = cls(cfg_dir, design, brand={} if restricted else None,              # sin marca ni logotipos (D-258)
