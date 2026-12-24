@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhootFlow · Enviar fotos al PC</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#07090F;color:#D9DCE6;font:17px/1.45 system-ui,sans-serif;padding:24px 20px 40px;max-width:560px;margin:auto}
+h1{font-size:24px;color:#F5F6FA;margin:8px 0}p{margin:8px 0}.m{color:#8A90A2;font-size:15px}
+.card{background:#121622;border:1px solid #1F2534;border-radius:14px;padding:16px;margin:14px 0}
+.b{display:block;width:100%;border:0;border-radius:12px;padding:16px;font:600 17px system-ui;color:#fff;background:linear-gradient(90deg,#F50D8A,#7B2FF7);text-align:center;cursor:pointer}
+.b.g{background:#1A1F2D}.b[aria-disabled=true]{opacity:.45;pointer-events:none}
+progress{width:100%;height:10px;accent-color:#F50D8A}input[type=file]{position:absolute;opacity:0;width:1px;height:1px}input[type=file]:focus-visible+label{outline:3px solid #F50D8A}
+#code{width:100%;background:#0C0C0E;color:#D9DCE6;border:1px solid #1F2534;border-radius:8px;padding:12px;font:14px monospace}.bad{color:#E8B04A}.ok{color:#4CC38A}ul{padding-left:20px}
+</style></head><body>
+<h1>Enviar fotos al PC</h1>
+<div class="card"><p><b>¿Tienes la app PhootFlow Cámara?</b></p><a class="b" id="app" href="#" style="text-decoration:none">Conectar la app con este PC</a>
+<p class="m">Recibe las fotos de la cámara, las manda sola y van cifradas.</p></div>
+<div class="card" id="pick"><p><b>Desde aquí, sin app.</b> Pon la tarjeta en un lector por cable y elige las fotos (RAW y JPG).</p>
+<input type="file" id="f" accept="image/*,.arw,.nef,.nrw,.cr2,.cr3,.raf,.rw2,.orf,.dng,.pef,.srw,.heic,.hif" multiple><label class="b g" for="f">Elegir las fotos</label>
+<p class="m">Van directas al PC por esta Wi-Fi, sin pasar por internet, pero sin cifrar: hazlo con tu Wi-Fi, no con la del local. En la tarjeta no se toca nada.</p></div>
+<div class="card" id="go" hidden aria-live="polite"><p id="say"></p><progress id="bar" max="1" value="0"></progress><ul id="bad" class="bad"></ul>
+<button class="b g" id="again" hidden>Reintentar</button><button class="b g" id="more" hidden>Elegir más fotos</button></div>
+<script>
+"use strict";
+const $=i=>document.getElementById(i),base=location.pathname.replace(/\/+$/,"");$("app").href="phootflow-camara://conectar?"+encodeURIComponent(location.href);
+/* SHA-256 a mano y a trozos: sin HTTPS el navegador no da crypto.subtle */
+const K=new Uint32Array(64);(()=>{let n=0;for(let p=2;n<64;p++){let q=true;for(let i=2;i*i<=p;i++)if(p%i===0){q=false;break}if(q){const c=Math.cbrt(p);K[n++]=((c-Math.floor(c))*4294967296)>>>0}}})();
+
+class Sha{constructor(){this.H=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);this.W=new Uint32Array(64);this.r=new Uint8Array(0);this.n=0}
+ run(a,o){const H=this.H,W=this.W;for(let i=0;i<16;i++,o+=4)W[i]=a[o]<<24|a[o+1]<<16|a[o+2]<<8|a[o+3];
+  for(let i=16;i<64;i++){const x=W[i-15],y=W[i-2];W[i]=W[i-16]+((x>>>7|x<<25)^(x>>>18|x<<14)^x>>>3)+W[i-7]+((y>>>17|y<<15)^(y>>>19|y<<13)^y>>>10)}
+  let[a0,b,c,d,e,f,g,h]=H;for(let i=0;i<64;i++){const t=h+((e>>>6|e<<26)^(e>>>11|e<<21)^(e>>>25|e<<7))+(e&f^~e&g)+K[i]+W[i]|0,s=((a0>>>2|a0<<30)^(a0>>>13|a0<<19)^(a0>>>22|a0<<10))+(a0&b^a0&c^b&c)|0;h=g;g=f;f=e;e=d+t|0;d=c;c=b;b=a0;a0=t+s|0}
+  H[0]+=a0;H[1]+=b;H[2]+=c;H[3]+=d;H[4]+=e;H[5]+=f;H[6]+=g;H[7]+=h}
+ add(u){this.n+=u.length;if(this.r.length){const j=new Uint8Array(this.r.length+u.length);j.set(this.r);j.set(u,this.r.length);u=j}let o=0;for(;o+64<=u.length;o+=64)this.run(u,o);this.r=u.slice(o)}
+ hex(){const r=this.r,t=new Uint8Array(r.length+9>64?128:64);t.set(r);t[r.length]=128;const v=new DataView(t.buffer);v.setUint32(t.length-8,Math.floor(this.n/536870912));v.setUint32(t.length-4,(this.n<<3)>>>0);for(let o=0;o<t.length;o+=64)this.run(t,o);return[...this.H].map(x=>x.toString(16).padStart(8,"0")).join("")}}
+const shaText=s=>{const h=new Sha;h.add(new TextEncoder().encode(s));return h.hex()};
+const bytes=f=>new Promise((y,n)=>{const r=new FileReader();r.onload=()=>y(new Uint8Array(r.result));r.onerror=()=>n(Object.assign(new Error("no se puede leer"),{local:1}));r.readAsArrayBuffer(f)});
+let me="";try{me=localStorage.getItem("movil")||""}catch{}if(!/^[\w-]{16,64}$/.test(me)){me=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");try{localStorage.setItem("movil",me)}catch{}}
+async function post(p,b){const r=await fetch(base+"/"+p,{method:"POST",body:b,headers:{"X-Movil":me}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(d.error||"fallo"),{status:r.status,next:d.next});return d}
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),STEP=1<<20,WHY={full:"no queda sitio en el PC",disk:"el PC no puede guardarla",changed:"ha llegado cambiada",too_big:"es demasiado grande"};
+async function one(f,id,at,tick){const h=new Sha;for(let o=0;o<at;o+=STEP)h.add(await bytes(f.slice(o,Math.min(at,o+STEP))));
+ while(at<f.size){const b=await bytes(f.slice(at,at+STEP)),n=(await post(`foto/${id}/${at}`,b)).next;if(n===-1)return;if(n!==at+b.length)throw new Error("otra vez");h.add(b);at=n;tick(at)}
+ await post("fin/"+id,JSON.stringify({name:f.name,size:f.size,mtime:f.lastModified,sha256:h.hex()}))}
+let files=[],busy=false;
+async function send(){if(busy)return;busy=true;$("again").hidden=$("more").hidden=true;$("bad").textContent="";$("go").hidden=false;$("say").className="";let lock=null;const errs=[];
+ try{lock=await navigator.wakeLock?.request("screen")}catch{}
+ try{const ids=files.map(f=>shaText(`${f.name}|${f.size}|${f.lastModified}`).slice(0,40));await post("hola",JSON.stringify({device:navigator.userAgent.match(/\(([^)]*)\)/)?.[1]||""}));
+  const L=await post("lista",JSON.stringify({files:files.map((f,i)=>({id:ids[i],name:f.name,size:f.size}))}));
+  const todo=files.map((f,i)=>i).filter(i=>L.have[ids[i]]>=0),before=files.length-todo.length-L.refused.length;let n=0;
+  for(const i of todo){const f=files[i];let ok=false;
+   for(let t=0;t<6&&!ok;t++){try{const at=t?(await post("lista",JSON.stringify({files:[{id:ids[i],name:f.name}]}))).have[ids[i]]:L.have[ids[i]];
+     if(at>=0)await one(f,ids[i],at,b=>{$("say").textContent=`Enviando ${n+1} de ${todo.length}: ${f.name}`;$("bar").value=(n+b/f.size)/todo.length});ok=true}
+    catch(e){if(e.local||e.status===404||e.status===507)  {errs.push(`${f.name}: ${WHY[e.message]||(e.status===404?"este código ya no vale; pide otro en el PC":e.message)}`);if(e.status)throw e;break}
+     if(t===5)errs.push(`${f.name}: ${WHY[e.message]||"se ha cortado la conexión"}`);else{$("say").textContent="Se ha cortado. Reintentando…";await wait(1000*2**t)}}}
+   n++;$("bar").value=n/todo.length}
+  $("say").textContent=(errs.length?`Han llegado ${todo.length-errs.length} de ${todo.length}.`:todo.length?`Han llegado las ${todo.length}. Ya están en el PC.`:"No hay ninguna nueva.")+(before?` ${before} ya estaban.`:"")+(L.refused.length?` ${L.refused.length} no son fotos y no se envían.`:"");$("say").className=errs.length?"bad":"ok";$("bar").value=1;$("again").hidden=!errs.length}
+ catch(e){$("say").textContent=e.status===404?"Este código ya no vale. Pide otro en el PC.":e.status===507?"No queda sitio en el PC.":"Se ha cortado la conexión con el PC. Lo que ya ha llegado no se repite.";$("say").className="bad";$("again").hidden=false}
+ for(const t of errs.slice(0,8)){const li=document.createElement("li");li.textContent=t;$("bad").append(li)}
+ lock?.release?.();busy=false;$("more").hidden=false}
+$("f").onchange=e=>{files=[...e.target.files];if(files.length){$("pick").hidden=true;send()}};$("again").onclick=send;$("more").onclick=()=>{$("f").value="";$("f").click()};
+</script></body></html>
