@@ -116,12 +116,12 @@ def _trips(shell) -> list:
 
 
 def trip(shell) -> dict | None:
-    """El viaje pendiente (el último): {desde, destino, ref, label}; None si no hay vuelta."""
+    """El viaje pendiente (el último): {desde, destino, ref, label, band}; None si no hay vuelta. `band` = lo que enseña `trip_band`."""
     t = _trips(shell)
     if not t:
         return None
     x = t[-1]
-    return {"desde": x["desde"], "destino": x["destino"], "ref": x["ref"], "label": x["label"]}
+    return {"desde": x["desde"], "destino": x["destino"], "ref": x["ref"], "label": x["label"], "band": getattr(x["cb"], "band", None)}
 
 
 def go_back(shell, use: bool = True) -> bool:

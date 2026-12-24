@@ -16,7 +16,6 @@ from render3d import lights as LT
 from render3d import materials as MT
 from render3d import scene as SC
 
-from . import gems as G
 from . import metals as ME
 from . import rings as R
 from . import stones as ST
@@ -58,8 +57,7 @@ def stone_meshes(ring: dict) -> list[tuple]:
     out = []
     for p in R.stones_at(ring):
         pos, tri, nrm = _cut(json.dumps(p["stone"], sort_keys=True))
-        m = G.turn(p["angle"])
-        out.append((p, (pos + [0, 0, p["z"]]) @ m, tri, nrm @ m))
+        out.append((p, pos @ p["m"] + p["at"], tri, nrm @ p["m"]))
     return out
 
 

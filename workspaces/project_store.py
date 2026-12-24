@@ -207,6 +207,12 @@ class ProjectStore:
         FS._write_json(path, dict(doc, version_label=label))
         for old in names[: max(0, len(names) + 1 - self.keep_versions)]:
             try:
+                with open(os.path.join(d, old), encoding="utf-8") as f:
+                    if json.load(f).get("version_label"):      # las que tienen nombre no se tiran nunca
+                        continue
+            except (OSError, ValueError):
+                pass
+            try:
                 os.remove(os.path.join(d, old))
             except OSError:
                 pass

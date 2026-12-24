@@ -52,6 +52,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 
 - `skim`: refrentar, dejar lisa toda la cara de ese lado quitando `distance` (`face` = una de fuera).
 
+- `gems`: engasta gemas en una cara, con su asiento y sus granos, chatón o garras (`forms.gems`). La gema se ve, pero no es metal. `part["gems"]` = las que ya traía la pieza.
+
 - `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
   entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
 
@@ -87,7 +89,7 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim")
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -95,7 +97,7 @@ COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
-         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar"}
+         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas"}
 MAX_COPIES = 500
 
 
@@ -535,6 +537,9 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["steps"] = f.get("steps") or []
         if not s["steps"]:
             raise ValueError("El arreglo no dice qué cambia")
+    elif t == "gems":
+        from . import gems
+        s.update(gems.resolve(f, vals))
     elif t == "shell":
         s["thickness"], s["open"] = _positive(f["thickness"], vals, "El grosor de la pared"), f.get("open") or []
     else:
@@ -653,6 +658,9 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
                     raise ValueError(f"No conozco «{s['op']}»")
             elif s["type"] in TYPES:
                 _more(s, f, vals, solved, kinds, failed)
+                if s["type"] == "gems" and part.get("gems"):
+                    from . import gems
+                    s["others"] = gems.standing(part, vals)
             else:
                 raise ValueError(f"Esta versión no conoce la operación «{s['type']}»")
         except (ValueError, KeyError, TypeError) as e:

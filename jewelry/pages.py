@@ -22,6 +22,8 @@ from . import checks as C
 from . import fixes as F
 from . import gems as G
 from . import gems_side as GS
+from . import hand as HD
+from . import hand_page as HP
 from . import rings as R
 from . import shop as SH
 from . import sizes as SZ
@@ -265,7 +267,7 @@ class DesignPage(StagePage):
         self.bar.addStretch(1)
         self.b_spin = U.act("Girar", self._spin, tip="Da vueltas sola. También puedes girarla arrastrando")
         self.b_fit = U.act("Encuadrar", view.stage.home, tip="Vuelve a ver el anillo entero")
-        self.b_forms = U.act("Abrir en FORMS", view.to_forms, tip="Una copia para retocarla a mano, con sus medidas con nombre")
+        self.b_forms = U.act("Abrir en FORMS", view.to_forms, tip="Con sus medidas y sus gemas, y vuelta a esta misma joya")
         for b in (self.b_spin, self.b_fit, self.b_forms):
             self.bar.addWidget(b)
         self.facts = U.Facts([("size", "Talla"), ("weight", "Peso"), ("stone", "Piedra"), ("issues", "Avisos")])
@@ -277,11 +279,13 @@ class DesignPage(StagePage):
     def _make_side(self) -> None:
         v, c = self.v, self.v.color
         self.side, s = column(spacing=4)
-        self.tab = U.Segments(c, [("band", "Aro y metal"), ("gems", "Gemas")])
+        self.tab = U.Segments(c, [("hand", "A mano"), ("band", "Aro y metal"), ("gems", "Gemas")])
         self.tab.picked.connect(self.show_tab)
         s.addWidget(self.tab)
         self.band_box, s = column(spacing=4)
         self.gems_box = GS.GemsSide(v)
+        self.hand_box = HP.HandSide(v)
+        self.side.layout().addWidget(self.hand_box)
         self.side.layout().addWidget(self.band_box)
         self.side.layout().addWidget(self.gems_box)
         self.show_tab("band")
@@ -311,6 +315,9 @@ class DesignPage(StagePage):
         self.tab.set(k)
         self.band_box.setVisible(k == "band")
         self.gems_box.setVisible(k == "gems")
+        self.hand_box.setVisible(k == "hand")
+        if k == "hand" and self.v.doc:
+            self.hand_box.refresh()
 
     def _spin(self) -> None:
         st = self.v.stage
@@ -409,6 +416,13 @@ class DesignPage(StagePage):
         self.bands.set(r["band"]["type"])
         self.wide.set(r["band"]["width"])
         self.thick.set(r["band"]["thick"])
+        made = HD.made(r) or v.trips.waiting("forms")
+        self.tab.by["hand"].setVisible(made)
+        if not made and not self.hand_box.isHidden():
+            self.show_tab("band")
+        elif not self.hand_box.isHidden():
+            self.hand_box.refresh()
+        self.b_forms.setText("Abrir en FORMS" if made else "Seguir a mano en FORMS ›")
         self.gems_box.refresh()
         m = r["metal"]
         gold = m.startswith("gold")
@@ -697,7 +711,9 @@ class CheckPage(StagePage):
         spare, s = column()
         spare.setMinimumHeight(4)
         out.append(spare)
-        if v.solid_ok():
+        if HD.made(v.ring):
+            out += self._hand()
+        elif v.solid_ok():
             out.append(U.Notice("ok", "Lo demás, bien", "Es una sola pieza" + (
                 "" if not (n := G.total(v.ring)) or any(C.base(i.code)[0] == "culet" for i in self.found) else " y la piedra no toca el dedo" if n == 1 else " y ninguna piedra toca el dedo") + "."))
         elif v.busy():
@@ -707,6 +723,29 @@ class CheckPage(StagePage):
         todo = [i for i in live if i.level == C.ASK]
         if todo:
             out.append(U.act("Seguir y anotarlo en la ficha", lambda: v.accept_all(todo), tip="El taller lo verá en su ficha y decidirá"))
+        return out
+
+    def _hand(self) -> list[QWidget]:
+        """Con algo hecho a mano: qué se ha mirado sobre la forma final y qué no se puede saber desde aquí (D-370)."""
+        v, r, out = self.v, self.v.ring, [U.title("Comprobado")]
+        n, bad = G.total(r), {C.base(i.code)[0] for i in self.found if i.level == C.STOP}
+        if v.solid_ok():
+            out.append(U.line("✓ Es una sola pieza y está cerrada", "FORMS", T.OK))
+            real = v.inside()
+            if abs(real - r["size"]) <= 0.05:
+                out.append(U.line(f"✓ Por dentro sigue siendo la talla {SZ.label(r['size'], v.system)}", f"{coma(real):.1f} mm", T.OK))
+            else:
+                out.append(U.Notice("bad", "Por dentro ya no es esa talla", f"Mide {coma(real):.1f} mm de perímetro y tenía que medir {coma(r['size']):.1f}. Algo hecho en FORMS toca el hueco del dedo."))
+        else:
+            out.append(VK.note("Comprobando que la pieza sale entera…" if v.busy() else v.trouble or "La pieza no sale entera."))
+        if n > 1 and "touch" not in bad:
+            out.append(U.line(f"✓ Las {n} gemas no se tocan", "", T.OK))
+        out.append(U.title("No se puede comprobar"))
+        out.append(VK.note("· Si se llenará bien al fundir."))
+        if r.get("extra"):
+            out.append(VK.note("· Si lo que sujeta las gemas aguantará: lo dice quien engasta."))
+        if HD.bent(r) or HD.form(r).get("params") or any(x["type"] not in ("gems", "sketch") for x in HD.form(r).get("extras", ())):
+            out.append(VK.note("· Si lo que has cambiado a mano en FORMS cumple los mínimos de tu taller: aquí solo se miran las medidas del diseño."))
         return out
 
     def next(self) -> tuple:

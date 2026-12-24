@@ -23,7 +23,7 @@ from textos import coma
 
 from . import checks as C
 from . import cost as CO
-from . import gems as G
+from . import hand as HD
 from . import rings as R
 from . import shop as SH
 from . import stones as ST
@@ -60,14 +60,14 @@ def inner_size(pos: np.ndarray) -> float:
 
 
 class Job:
-    def __init__(self, engine, doc: dict, shop: dict, progress=None, cancel=None, soft=None, got=None):
+    def __init__(self, engine, doc: dict, shop: dict, progress=None, cancel=None, soft=None, got=None, cfg: str = ""):
         """`soft` = otro `Event`: lo deja sin parar el motor. `got(versión, sólido)` avisa en cuanto sale cada una; si no unen bien, vuelve a avisar."""
-        self.soft, self.got = soft, got
+        self.soft, self.got, self.cfg = soft, got, cfg         # `cfg` = dónde están los relieves de SCULPT
         self.engine, self.doc, self.shop, self.ring = engine, doc, shop, R.clean(doc["ring"])
         self.progress, self.cancel, self._made, self._error, self.why, self.sink = progress, cancel, {}, "", "", 0.0
 
-    def _solid(self, cast: dict | None, sink: float) -> Solid:
-        r = self.engine.call("rebuild", {**D.plan(R.build(self.ring, cast=cast, sink=sink)), "topology": False, "mesh": FINE}, None, self.progress, self.cancel, self.soft)
+    def _solid(self, cast: dict | None, sink: float, mesh: dict = FINE) -> Solid:
+        r = self.engine.call("rebuild", {**D.plan(R.build(self.ring, cast=cast, sink=sink)), "topology": False, "mesh": mesh}, None, self.progress, self.cancel, self.soft)
         bad = C.solid(r)
         if bad:
             raise MakeError("El motor no ha podido hacer la pieza: " + "; ".join(i.text for i in bad))
@@ -75,6 +75,16 @@ class Job:
         if not X.check(pos, tri)["closed"]:
             raise MakeError("La malla no queda cerrada")
         return Solid(r["body"]["volume"], pos, tri)
+
+    def _carved(self, s: Solid, r, cast: dict | None) -> Solid:
+        """La pieza con el relieve de SCULPT encima; su volumen, el exacto más lo que añade o quita la malla."""
+        from . import relief as RL
+        from .rings import values
+        pos, tri = r.refine(*RL._whole(s.pos, s.tri), values(self.ring, cast)["aro_fuera"])
+        out = r.on(self.ring, pos, tri, cast)
+        if not X.check(out, tri)["closed"]:
+            raise MakeError("Con el relieve de SCULPT la malla no queda cerrada")
+        return Solid(s.volume + _volume(out, tri) - _volume(pos, tri), out, tri)
 
     def _make(self) -> None:
         """La terminada y, si el taller ha dado sus datos, la fundida: las dos con el engaste igual de hundido. A veces el motor no sabe unir dos
@@ -85,12 +95,24 @@ class Job:
             cast, self.why = V.cast(self.ring, self.shop), ""
         except ValueError as e:
             cast, self.why = None, str(e)
-        for sink in R.SINKS if self.ring["stone"] or self.ring["groups"] else (0.0,):
+        sinks = R.SINKS if self.ring["stone"] or self.ring["groups"] else (0.0,)
+        if HD.made(self.ring):                                 # con lo de FORMS encima cada intento es lento: el que valió antes, y uno más
+            first = HD.form(self.ring).get("sink", sinks[0])
+            sinks = (first, *(s for s in sinks if s != first))[:2]
+        for sink in sinks:
             try:
-                got = {}
+                got, r = {}, None
+                if HD.relief(self.ring):
+                    from . import relief as RL
+                    try:
+                        r = RL.load(self.cfg, HD.relief(self.ring))
+                    except ValueError as e:
+                        raise MakeError(str(e)) from None
                 for k, c in (("finished", None), ("cast", cast)):
                     if k == "finished" or c:
                         got[k] = self._solid(c, sink)
+                        if r is not None:                      # la exacta se guarda: sobre ella se vuelve a esculpir
+                            got[k + "_bare"], got[k] = got[k], self._carved(got[k], r, c)
                         if self.got:
                             self.got(k, got[k])
             except MakeError as e:
@@ -118,6 +140,12 @@ class Job:
 
     def finished(self) -> Solid:
         return self._get("finished")
+
+    def rough(self) -> Solid:
+        """La terminada, sin el relieve y con triángulos más grandes: de ahí sale la figura de SCULPT."""
+        from .relief import ROUGH
+        self._get("finished")
+        return self._solid(None, self.sink, ROUGH)
 
     def cast(self) -> Solid:
         """La pieza fundida. `MakeError` si falta algún dato del taller."""
@@ -198,7 +226,7 @@ def stone_meshes(ring: dict) -> list[tuple]:
             pos, tri, _n = ST.mesh(p["stone"], girdle=True)
             cut[k] = X.weld(pos, tri)
         pos, tri = cut[k]
-        out.append((p, (pos + [0, 0, p["z"]]) @ G.turn(p["angle"]), tri))
+        out.append((p, pos @ p["m"] + p["at"], tri))
     return out
 
 

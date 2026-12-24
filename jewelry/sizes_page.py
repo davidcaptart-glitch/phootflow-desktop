@@ -14,9 +14,12 @@ import theme as T
 import workspaces.view_kit as VK
 from textos import coma
 
+from . import hand as HD
+from . import hand_page as HP
 from . import make as MK
 from . import several as SV
 from . import shop as SH
+from . import rings as R
 from . import sizes as SZ
 from . import ui_kit as U
 from . import versions as V
@@ -29,7 +32,7 @@ SHOWN = 4                                                      # fotos a la vez;
 class SizesPage(QWidget):
     def __init__(self, view):
         super().__init__()
-        self.v, self.target, self.off, self.back = view, 0.0, set(), "design"      # `off` = las que no se preparan
+        self.v, self.target, self.off, self.back, self.how = view, 0.0, set(), "design", "adapt"      # `off` = las que no se preparan
         self.pics: dict = {}
         lay, v = QVBoxLayout(self), None
         lay.setContentsMargins(0, 0, 0, 0)
@@ -70,7 +73,6 @@ class SizesPage(QWidget):
         return SV.row(v.ring, mm, v.shop, v.result().get("vol", {}), v.solved(self._ring(mm)).get("vol"))
 
     def _ring(self, mm: float) -> dict:
-        from . import rings as R
         return self.v.ring if mm == self.v.ring["size"] else R.resized(self.v.ring, mm)
 
     def label(self, mm: float) -> str:
@@ -108,7 +110,15 @@ class SizesPage(QWidget):
         was, mm = self.v.ring["size"], self.target
         self.v.doc["sizes"] = SV.clean([*self.sizes(), was], mm)
         self.target = 0.0
-        self.v.set_size(mm)
+        v = self.v
+        if HD.made(v.ring):
+            if self.how == "new":                              # esta se queda en su talla: la nueva es otra joya
+                self.v.doc["sizes"] = SV.clean([*self.sizes()], was)
+                ring = R.resized(v.ring, mm)
+                v.trips.copy(ring, f"{v.doc['name']} · talla {self.label(mm)}")
+                return
+            v.trips.keep()
+        v.set_size(mm, sure=True)
         self.v.toast(f"Ahora estás en la talla {self.label(mm)}. La {self.label(was)} sigue en la lista.")
 
     def next(self) -> tuple:
@@ -300,5 +310,13 @@ class SizesPage(QWidget):
             out.append(f)
         for i in to["stop"]:
             out.append(U.Notice("bad", i.text, f"En la talla {self.label(to['mm'])}. Se arregla en Diseño › Gemas al pasar a ella."))
-        out += [U.Notice("ok", "No se pierde nada", f"La {self.label(now['mm'])} se queda en la lista, y Ctrl+Z la devuelve."), done]
+        kept = f"La {self.label(now['mm'])} se queda en la lista, y Ctrl+Z la devuelve."
+        if HD.made(self.v.ring):
+            a, b = self.label(now["mm"]), self.label(to["mm"])
+            pick = HP.Choice(self.v.color, [("adapt", "Adaptar solo el aro", "Las gemas y las garras quedan igual, también lo de FORMS."),
+                                            ("new", "Hacer una versión nueva", f"Esta se queda en la {a} y la nueva, otra joya, sale en la {b}.")], lambda k: setattr(self, "how", k))
+            pick.set(self.how, False)
+            out += [U.title("Está cambiada a mano"), pick]
+            kept = f"La de la {a} se guarda antes de cambiar, y se revisa otra vez al terminar."
+        out += [U.Notice("ok", "No se pierde nada", kept), done]
         self.side.fill(*out)

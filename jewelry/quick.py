@@ -10,6 +10,7 @@ import math
 import numpy as np
 
 from . import gems as G
+from . import hand as HD
 from . import heads as H
 from . import rings as R
 
@@ -327,6 +328,18 @@ def spots(ring: dict) -> dict[str, tuple[float, float, float]]:
         put = lambda deg, z, y=0.0: tuple(np.array([0.0, y, z]) @ G.turn(deg))  # noqa: E731
         for x in G.gaps(r, v):
             out[pair("touch", x)] = put(x["angle"], v["aro_fuera"] + (0.1 if x["a"] == x["b"] else 1.2), -side)
+    rows, mine = HD.lines(r), HD.ours(r) if r.get("extra") else []
+    for k, items in rows.items():
+        g = min(items, key=lambda g: g["under"] if g["under"] is not None else math.inf)
+        for code in ("culet", "under", "between"):
+            out[f"{code}@{k}"] = tuple(g["o"])
+        for j, other in [*rows.items(), *((m["id"], [x for x in mine if x["id"] == m["id"]]) for m in mine)]:
+            near = [(HD.apart(a, b), a["o"], b["o"]) for a in items for b in other if a is not b]
+            if near:
+                _d, a, b = min(near)
+                out[f"touch@{j}+{k}"] = tuple((x + y) / 2 for x, y in zip(a, b))
+                if j == k:
+                    out[f"between@{k}"] = out[f"touch@{k}+{k}"]
     done = set()
     for p in reversed(G.placed(r, v)):                                    # de un grupo, la primera del lado derecho
         if p["id"] in done and p["angle"] <= 0:

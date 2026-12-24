@@ -133,12 +133,15 @@ def join(ring: dict, gid: str) -> dict:
 
 
 def total(ring: dict) -> int:
-    return bool(ring["stone"]) + sum(many(ring, g) for g in ring["groups"])
+    return bool(ring["stone"]) + sum(many(ring, g) for g in ring["groups"]) + len(ring.get("extra") or ())
 
 
 def stones(ring: dict) -> list[tuple[dict, int]]:
     """[(piedra, cuántas)], la central primero."""
-    return ([(ring["stone"], 1)] if ring["stone"] else []) + [(g["stone"], many(ring, g)) for g in ring["groups"]]
+    more: dict[str, list] = {}
+    for g in ring.get("extra") or ():                          # las engastadas en FORMS, por tamaños
+        more.setdefault(json.dumps(g["stone"], sort_keys=True), []).append(g["stone"])
+    return ([(ring["stone"], 1)] if ring["stone"] else []) + [(g["stone"], many(ring, g)) for g in ring["groups"]] + [(x[0], len(x)) for x in more.values()]
 
 
 def prefixes(ring: dict) -> dict[str, str]:

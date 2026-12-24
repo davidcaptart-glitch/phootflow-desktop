@@ -14,6 +14,7 @@ import math
 from textos import coma
 
 from . import gems as G
+from . import hand as HD
 from . import rings as R
 from . import shop as SH
 
@@ -28,6 +29,8 @@ def missing(ring: dict, shop: dict, shape: bool = False) -> list[str]:
         out.append("Si el asiento de la piedra va hecho o lo corta quien engasta")
     if not shape and SH.get(shop, "shrink", r["metal"]) is None:
         out.append(SH.METAL["shrink"][0])
+    if [x for x in HD.form(r).get("extras", ()) if x["type"] not in ("gems", "sketch")]:
+        out.append("Lo añadido en FORMS que no son gemas (cortes, agujeros, volúmenes) va con sus medidas tal cual, sin metal de más para pulir")
     return out
 
 
@@ -70,8 +73,11 @@ def applied(ring: dict, shop: dict) -> list[str]:
            f"Perímetro interior: {mm(z['print'])} impreso → {mm(z['cast'])} fundido → {mm(z['finished'])} terminado",
            "El encogimiento de la resina no está aplicado: es de la impresora"]
     r = R.clean(ring)
-    kinds = {r["setting"]["type"], *(g.get("setting", {"type": "beads"})["type"] for g in r["groups"])}
+    kinds = {r["setting"]["type"], *(g.get("setting", {"type": "beads"})["type"] for g in r["groups"]), *(g["hold"] for g in r.get("extra") or ())}
     what = [t for k, t in (("prongs", "garras"), ("bezel", "chatón"), ("beads", "granos")) if k in kinds]
+    if HD.bent(r):
+        what = []
+        out.insert(1, "Su engaste está cambiado a mano en FORMS: lleva el metal de más por todas partes, y las garras no van rectas ni con largo de más")
     if what:
         text = " y ".join([", ".join(what[:-1]), what[-1]] if len(what) > 1 else what)
         out.insert(1, f"{SH.SEATS[c['seat']]}. {text[0].upper() + text[1:]} sin doblar, con {mm(c['extra'])} de más")

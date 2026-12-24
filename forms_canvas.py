@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
 import brand_icons as BI
+import forms_gem_card as GC
 import forms_weld_canvas as WD
 import theme as T
 from forms_move_card import TOOLS as PLACE
@@ -102,6 +103,7 @@ class FormsViewer(SceneViewer):
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
         self.promise_say = ("", None)
+        self.gems: list[dict] = []            # las gemas que se ven (`forms_gem_card.shown`)
         self.typed_lines: list = []           # el contorno de la herramienta mientras se escribe su medida: va dentro de la pieza y no se vería
         self.marked: set[str] = set()         # croquis elegidos en el árbol
         self.where_bad: list = []             # puntos de los fallos
@@ -137,6 +139,10 @@ class FormsViewer(SceneViewer):
         for k, (pos, nrm, tri) in (G.refs(r, "ghosts") if r else {}).items():
             mat = SC.add_material(sc, SC.material(color=T.WARN, opacity=0.28, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Herramienta", G.ZUP, oid=f"ghost-{k}")
+        for i, g in enumerate(self.gems if self.shown else ()):
+            pos, nrm, tri = GC.mesh(g)
+            mat = SC.add_material(sc, SC.material(color=GC.color(g["gem"]), roughness=0.08, metallic=0.25), "gem/" + g["gem"])
+            SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Gema", G.ZUP, oid=f"gem-{i}")
         self._put_around(sc)
         self.nodes, self.faces = [], []
         self.held_body, self.carry = "", np.eye(4)
@@ -386,9 +392,14 @@ class FormsViewer(SceneViewer):
     def face_at(self, x, y) -> tuple[int, np.ndarray] | None:
         """(nº de cara, punto en la pieza)"""
         hit = self.pick(x, y) if self.shown else None
-        if not hit or str(hit["node"]).startswith(("ref-", "ghost-")) or hit["node"] == "previa":
+        if not hit or str(hit["node"]).startswith(("ref-", "ghost-", "gem-")) or hit["node"] == "previa":
             return None
         return hit["face"], TO @ hit["point"]
+
+    def gem_at(self, x, y) -> dict | None:
+        """La gema que se toca (`forms_gem_card.shown`)."""
+        hit = self.pick(x, y) if self.shown else None
+        return self.gems[int(hit["node"][4:])] if hit and str(hit["node"]).startswith("gem-") else None
 
     def body_at(self, x, y) -> str:
         """El cuerpo que se toca, también una herramienta de la prueba, o «»."""
@@ -810,6 +821,17 @@ class FormsViewer(SceneViewer):
             k = self.body_at(x, y)
             if k:
                 self.did.emit("body", {"body": k})
+            return
+        if w in GC.PUT:
+            got = self.face_at(x, y)
+            if got:
+                self.select([], [(self.shown.oid, 0, got[0])])
+                self.did.emit("gem", {"face": self.shown.faces[got[0]], "p": got[1]})
+            return
+        if w in GC.TOOLS:
+            g = self.gem_at(x, y)
+            if g:
+                self.did.emit(w, g["of"])
             return
         if w == "revolve":
             reg = self.region_at(x, y)

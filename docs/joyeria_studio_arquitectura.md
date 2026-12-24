@@ -429,3 +429,30 @@ De JY-2 a JY-8, aprobadas por David como se recomendaban (D-355, 24/12). JY-1, s
 - El encogimiento sale de blogs y foros, que se contradicen: por eso no va de fábrica.
 - El arcoíris propio de cada piedra solo está confirmado en el diamante. Para las demás hay que buscar una fuente que se pueda abrir.
 - Los límites de plomo y cadmio, y lo que debe decir una factura o etiqueta de joyería en España: a la lista del abogado.
+
+---
+
+## 11. Ida y vuelta con FORMS y SCULPT (D-370, D-373)
+
+Escrito antes de programarlo: qué se conserva en cada viaje y qué no. La regla: **lo hecho a mano no se pierde nunca y, desde que lo hay, manda**.
+
+| Viaje | Qué va | Qué se conserva | Qué se pierde, y se dice |
+|---|---|---|---|
+| **Joyería → FORMS** | La joya terminada como receta: cada medida con su nombre, y las gemas a la vista (no son metal ni pesan) | Todo. Es una pieza normal de FORMS, enlazada a esta joya | Nada. Antes se guarda la versión «Antes de FORMS» |
+| **FORMS → Joyería** | La receta con lo añadido | Las medidas con nombre vuelven a los mandos de Joyería. Lo demás («encima») se guarda tal cual: gemas engastadas, agujeros, volúmenes | Nada. Si allí se cambió por dentro una operación nuestra, las garras ya no se pueden dejar rectas solas para fundir: se avisa |
+| **→ SCULPT** | La joya hecha malla fina, con las gemas, sus engastes y el hueco del dedo bloqueados | La receta de FORMS no se toca | Al esculpir se trabaja con triángulos, no con medidas |
+| **SCULPT → Joyería** | Solo **el relieve**: cuánto se ha movido cada punto respecto a la joya | Se guarda aparte y se pone encima de la receta cada vez. Lo movido en una zona bloqueada no vuelve, y se dice | El relieve no se puede cambiar con medidas |
+| **SCULPT → FORMS** | **No existe como sólido exacto.** Una malla esculpida no vuelve a ser una pieza con caras y cotas | En FORMS se sigue con la receta de debajo; el relieve se vuelve a poner encima al regresar | Si el aro cambia debajo, el relieve puede dejar de encajar: se mide y se avisa |
+
+**Cómo se guarda.** `ring["hand"]["form"]` = solo la diferencia con nuestra receta (operaciones añadidas, medidas y pasos cambiados), dentro del propio anillo. `ring["hand"]["relief"]` = la
+huella del relieve, que va aparte en `joyeria\manos\<huella>.npz`: nunca se pisa ni se borra, y por eso vale a la vez para la joya de ahora, sus versiones y sus copias.
+Una joya llevada a otro PC no lleva ese archivo: allí lo dice. `doc["away"]` = la pieza de FORMS y la figura de SCULPT de esta joya; si se cierra a medias, se ofrece traer lo hecho. `ring["extra"]` son las gemas engastadas en FORMS, en su sitio.
+
+**Cambiar algo después.** Lo de encima se separa de la receta nuestra (las operaciones que no son del anillo generado) y se pone sobre otra base: otra talla, otro ancho, o la versión fundida.
+Las referencias a caras se pasan de una a otra por el nombre de cada operación. Metal y color de las gemas no cambian la forma. La talla adapta solo el aro; las gemas y sus
+engastes no se escalan y el relieve se estira con el aro. Ancho, grosor y engastes preguntan antes y hacen una versión nueva, sin el relieve.
+
+**Las tres versiones con algo hecho a mano.** Lo que se añadió en FORMS se pone también sobre la fundida, y las gemas engastadas allí llevan su metal de más. El relieve va encima de las dos.
+Peso, avisos y archivos salen de esa forma final. Lo que no se puede saber (si se llenará bien al fundir, si los granos aguantarán) se dice como «no se puede comprobar».
+
+**Engastar en FORMS** es una operación más de su receta (`forms.gems`): una cara, un punto, cuántas, de qué tamaño a cuál, el hueco y cómo se sujetan. Se cambia y se deshace como las demás.

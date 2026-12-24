@@ -27,7 +27,7 @@ def _gone(ring: dict, code: str, limits: dict) -> bool:
 def field(ring: dict, code: str) -> tuple[dict, str] | None:
     """(dónde está dentro de ese anillo, qué medida) de lo que habla el aviso; None si no es una sola medida."""
     k, gid = C.base(code)
-    if k not in FIELD or (k == "culet" and gid and G.group(ring, gid)["kind"] == "row"):
+    if k not in FIELD or gid.startswith("x") or (k == "culet" and gid and G.group(ring, gid)["kind"] == "row"):
         return None
     part, key = FIELD[k]
     box = G.group(ring, gid) if gid else ring
@@ -47,7 +47,7 @@ def put(ring: dict, code: str, value: float) -> dict:
 def options(ring: dict, issue: C.Issue, limits: dict) -> list[tuple[str, dict]]:
     """Dos grupos que se tocan, o gemas que no caben en el aro: [(lo que se hace, el anillo)]. Vacío si ninguna salida vale."""
     k, who = C.base(issue.code)
-    if k not in ("touch", "rim", "culet") or not who:
+    if k not in ("touch", "rim", "culet") or not who or "x" in who:                              # lo de FORMS se arregla en FORMS
         return []
     r, out = R.clean(ring), []
     gid = who.split("+")[-1]

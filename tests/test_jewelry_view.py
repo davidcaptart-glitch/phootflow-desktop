@@ -24,6 +24,7 @@ from jewelry import checks as C  # noqa: E402
 from jewelry import cost_page as CP  # noqa: E402
 from jewelry import fixes as F  # noqa: E402
 from jewelry import gems as G  # noqa: E402
+from jewelry import hand as HD  # noqa: E402
 from jewelry import make as MK  # noqa: E402
 from jewelry import pages as PG  # noqa: E402
 from jewelry import photos as P  # noqa: E402
@@ -149,7 +150,7 @@ class FakeEngine:
         self.closed = True
 
 
-class Window(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.cfg = tempfile.mkdtemp()
         self.qs = QSettings(os.path.join(self.cfg, "q.ini"), QSettings.IniFormat)
@@ -166,7 +167,7 @@ class Window(unittest.TestCase):
             except ValueError:
                 pass
             return made, "", "", 0.1
-        for p in (mock.patch.object(MK.Job, "state", state), mock.patch.object(Q, "shade", lambda *_a: {}), mock.patch.object(Q, "kinds", lambda *_a: None)):
+        for p in (mock.patch.object(MK.Job, "state", state), mock.patch.object(Q, "shade", lambda *_a: {}), mock.patch.object(Q, "kinds", lambda *_a: None), mock.patch.object(HD, "kinds", lambda *_a: None)):
             p.start()
             self.addCleanup(p.stop)
         self.v = JewelryView(self.cfg, ask=False, settings=self.qs, engine=FakeEngine())
@@ -198,6 +199,8 @@ class Window(unittest.TestCase):
     def texts(self, w) -> str:
         return "\n".join(x.text() for x in w.findChildren(QLabel))
 
+
+class Window(Base):
     def test_starts_from_a_card(self):
         v = self.v
         self.assertEqual(v.page(), "panel")
@@ -431,7 +434,8 @@ class Window(unittest.TestCase):
     def test_a_copy_goes_to_forms(self):
         v = self.start()
         v.host = mock.Mock()
-        v.to_forms()
+        with mock.patch.object(v, "run_dialog", side_effect=lambda d: d._copy() or True):
+            v.to_forms()
         dest, path, back, trip = v.host.open_in.call_args[0]
         self.assertEqual((dest, back, trip), ("forms", "ws:jewelry", True))
         self.assertTrue(os.path.isfile(path))
@@ -576,6 +580,146 @@ class Space(unittest.TestCase):
         self.assertEqual((w.name, w.status, w.file_ext), ("JOYERÍA", RG.DEVELOPMENT, ".pfjewel"))
         self.assertEqual(BI.SPACE_BASE["jewelry"], "forms")
         self.assertEqual(RG.load_errors(), {})
+
+
+class Trips(Base):
+    """Ida y vuelta con FORMS (láminas 16, 19, 20 y 21): el módulo de allí es de mentira, sus documentos no."""
+
+    def go(self):
+        v = self.start()
+        v.host = mock.Mock()
+        with mock.patch.object(v, "run_dialog", return_value=True) as d:
+            v.to_forms()
+        self.assertIn("«Antes de FORMS»", self.texts(d.call_args[0][0]))
+        dest, path, _back, trip = v.host.open_in.call_args[0]
+        self.assertEqual((dest, trip.band["space"], trip.band["title"]), ("forms", "jewelry", v.doc["name"]))
+        return v, path, trip
+
+    def work(self, path, fn):
+        from forms import store as FST
+        d = FST.STORE.load(self.cfg, os.path.basename(os.path.dirname(path)))
+        fn(D.first(d))
+        FST.STORE.save(self.cfg, d)
+
+    def three(self, v):
+        """Lo que diría el motor de tres zafiros."""
+        ro = R.values(v.ring)["aro_fuera"]
+        at = []
+        for deg in (40, 49, 58):
+            a = np.radians(deg)
+            at.append({"o": [ro * np.sin(a), 0.0, ro * np.cos(a)], "n": [np.sin(a), 0.0, np.cos(a)], "x": [np.cos(a), 0.0, -np.sin(a)], "w": 1.3, "under": 0.6, "reach": 1.0})
+        return {"gem": "sapphire", "stone": {"table": 0.55, "crown": 0.15, "pavilion": 0.43, "girdle": 0.03}, "hold": "beads", "gap": 0.2, "at": at}
+
+    def back(self, v, path, trip, name="x"):
+        """Engasta tres zafiros en FORMS y vuelve."""
+        got = {}
+
+        def put(p):
+            got["id"] = D.add(p, "gems", face={"names": ["f2/side/e1"]}, start=[7.0, 0, 7.0], d=[1.0, 0, 0], count=3, w=1.3, hold="beads", gem="sapphire")
+        self.work(path, put)
+        with mock.patch.object(v.engine, "call", create=True, return_value={"gems": {got["id"]: self.three(v)}, "failed": []}), mock.patch.object(v, "need_engine", return_value=True):
+            trip(True)
+            self.wait(lambda: HD.made(v.ring))
+        self.wait(v.solid_ok)
+
+    def test_there_and_back(self):
+        v, path, trip = self.go()
+        self.back(v, path, trip)
+        self.assertEqual((G.total(v.ring), len(v.ring["extra"])), (4, 3))
+        self.assertFalse(v.design.hand_box.isHidden())
+        t = self.texts(v.design.hand_box)
+        for x in ("3 zafiros", "FORMS", "Adapta el aro", "Antes de FORMS", "la de ahora"):
+            self.assertIn(x, t)
+        self.assertFalse(v.trips.waiting("forms"))
+        v.undo()                                               # se puede deshacer, y sigue sabiendo cuál es su pieza
+        self.assertFalse(HD.made(v.ring))
+        self.assertTrue(v.doc["away"]["forms"]["id"])
+        v.redo()
+        row = next(x for x in v.trips.versions() if x["label"] == "Antes de FORMS")
+        v.trips.restore(row)
+        self.assertFalse(HD.made(v.ring))
+        self.assertTrue(any("con 3 zafiros" in x["label"] for x in v.trips.versions()))
+
+    def test_without_changes(self):
+        v, path, trip = self.go()
+        was = json.dumps(v.ring)
+        trip(True)
+        self.assertEqual(json.dumps(v.ring), was)
+        self.work(path, lambda p: p["params"].update(ancho={"value": 3.0}))
+        trip(False)
+        self.assertEqual(json.dumps(v.ring), was)
+        self.assertFalse(v.trips.waiting("forms"))
+
+    def test_coming_back_by_another_way_is_offered(self):
+        v, path, _trip = self.go()
+        self.work(path, lambda p: p["params"].update(ancho={"value": 3.0}))
+        v.design.refresh()
+        self.assertFalse(v.design.tab.by["hand"].isHidden())
+        v.design.show_tab("hand")
+        self.assertIn("En FORMS hay cambios sin traer", self.texts(v.design.hand_box))
+        pid = v.doc["id"]
+        v.save_now()
+        self.assertTrue(v.open_project(pid))                    # aunque se haya cerrado entre medias
+        self.assertTrue(v.trips.waiting("forms"))
+        v.trips.take("forms")
+        self.assertEqual(v.ring["band"]["width"], 3.0)
+
+    def test_a_change_that_redoes_it_asks_first(self):
+        v, path, trip = self.go()
+        self.back(v, path, trip)
+        was = json.dumps(v.ring)
+        wide = v.ring["band"]["width"]
+        with mock.patch.object(v, "run_dialog", return_value=False) as d:
+            v.edit(lambda r: r["band"].update(width=wide + 0.6), "Ancho del aro")
+        self.assertIn("¿Cambiar el ancho del aro", self.texts(d.call_args[0][0]))
+        self.assertEqual(json.dumps(v.ring), was)
+        with mock.patch.object(v, "run_dialog", return_value=True):
+            v.edit(lambda r: r["band"].update(width=wide + 0.6), "Ancho del aro")
+        self.assertEqual((v.ring["band"]["width"], len(v.ring["extra"])), (wide + 0.6, 3))
+        self.assertTrue(any("con 3 zafiros" in x["label"] for x in v.trips.versions()))
+        pid = v.doc["id"]
+        with mock.patch.object(v, "run_dialog", side_effect=lambda d: d.pick.set("apart") or True):
+            v.edit(lambda r: r["band"].update(width=wide), "Ancho del aro")
+        self.assertNotEqual(v.doc["id"], pid)
+        self.assertFalse(HD.made(v.ring) or v.ring.get("extra"))
+        self.assertEqual(len(PJ.STORE.load(self.cfg, pid)["ring"]["extra"]), 3)
+        with mock.patch.object(v, "run_dialog") as d:           # el metal y el color de las gemas, sin preguntar
+            v.set_metal("silver925")
+        d.assert_not_called()
+
+    def test_another_size_keeps_it_or_makes_another(self):
+        v, path, trip = self.go()
+        self.back(v, path, trip)
+        v.set_size(58.0)
+        self.assertEqual((v.page(), v.ring["size"]), ("sizes", 54.0))
+        t = self.texts(v.sizes.side).upper()
+        self.assertIn("ESTÁ CAMBIADA A MANO", t)
+        v.sizes.go()
+        self.assertEqual((v.ring["size"], len(v.ring["extra"])), (58.0, 3))
+        self.assertTrue(any(x["label"].startswith("Talla 14") for x in v.trips.versions()))
+        pid = v.doc["id"]
+        v.show_sizes(60.0)
+        v.sizes.how = "new"
+        v.sizes.go()
+        self.assertNotEqual(v.doc["id"], pid)
+        self.assertEqual((v.ring["size"], PJ.STORE.load(self.cfg, pid)["ring"]["size"], len(v.ring["extra"])), (60.0, 58.0, 3))
+
+    def test_check_counts_them_and_says_what_it_cannot_know(self):
+        v, path, trip = self.go()
+        self.back(v, path, trip)
+        with mock.patch.object(MK, "inner_size", return_value=54.0):
+            v.frame.go("check")
+            t = self.texts(v.check.side)
+        for x in ("Las 4 gemas no se tocan", "Si se llenará bien al fundir", "Por dentro sigue siendo la talla 14"):
+            self.assertIn(x, t)
+        r = R.clean(v.ring)
+        r["extra"][1]["o"] = list(r["extra"][0]["o"])
+        bad = [i for i in C.ring(r) if i.level == C.STOP]
+        self.assertEqual([i.code for i in bad], ["touch@x0+x0"])
+        self.assertIn(bad[0].code, Q.spots(r))
+        self.assertIsNone(F.fix(r, bad[0], {}))
+        SH.put(v.shop, "between", 0.9)
+        self.assertIn("between@x0", [i.code for i in C.ring(v.ring, v.limits())])
 
 
 if __name__ == "__main__":

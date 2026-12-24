@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from textos import coma
 
 from . import gems as G
+from . import hand as HD
 from . import heads as H
 from . import quick as Q
 from . import rings as R
@@ -132,7 +133,31 @@ def ring(ring: dict, limits: dict | None = None) -> list[Issue]:
             one, two = (G.label(r, k) for k in (x["b"], x["a"]))
             text = f"{one}: se tocan entre sí" if x["a"] == x["b"] else f"{one} y {two[0].lower() + two[1:]} se tocan"
             out.append(Issue(Q.pair("touch", x), STOP, one, text, "Dos gemas que se tocan se rompen, y sus garras no se pueden cerrar", x["gap"]))
+    _by_hand(r, look, out)
     return sorted(out, key=lambda i: (STOP, ASK, MISSING).index(i.level))
+
+
+def _by_hand(r: dict, look, out: list) -> None:
+    """Las gemas engastadas en FORMS: se miran como las de una hilera."""
+    mine, rows = HD.ours(r) if r.get("extra") else [], list(HD.lines(r).items())
+    for i, (k, items) in enumerate(rows):
+        t = HD.called(items)
+        name = t[0].upper() + t[1:]
+        if items[0]["under"] is not None:
+            under = min(g["under"] for g in items if g["under"] is not None)
+            if under <= 0:
+                out.append(Issue(f"culet@{k}", STOP, name, f"{name}: la punta atraviesa el metal", "Pincha el dedo y se rompe", under))
+            else:
+                look("under", under, name, "Debajo de cada gema quedan", "Con poco metal debajo, el aro se dobla y la gema salta", gid=k)
+        gap = min((HD.apart(a, b) for j, a in enumerate(items) for b in items[:j]), default=None)
+        if gap is not None and gap < 0:
+            out.append(Issue(f"touch@{k}+{k}", STOP, name, f"{name}: se tocan entre sí", "Dos gemas que se tocan se rompen, y sus garras no se pueden cerrar", gap))
+        elif gap is not None:
+            look("between", gap, name, "Entre una gema y la siguiente quedan", "Sin metal entre ellas, los granos no agarran y una gema puede saltar a la otra", gid=k)
+        for j, other, label in [(j, g, HD.called(g)) for j, g in rows[:i]] + [(gid, [g for g in mine if g["id"] == gid], G.label(r, gid).lower()) for gid in dict.fromkeys(g["id"] for g in mine)]:
+            near = min(HD.apart(a, b) for a in items for b in other)
+            if near < 0:
+                out.append(Issue(f"touch@{j}+{k}", STOP, name, f"{name} y {label}: se tocan", "Dos gemas que se tocan se rompen, y sus garras no se pueden cerrar", near))
 
 
 def solid(result: dict) -> list[Issue]:

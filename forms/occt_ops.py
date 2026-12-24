@@ -636,6 +636,7 @@ class State:
         self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
         self.seams: dict[str, list] = {}                        # {cordón: sus líneas}
         self.loose: dict | None = None                          # un corte sobre todo el conjunto (`_everywhere`)
+        self.gems: dict[str, dict] = {}                         # {engaste: sus gemas en su sitio} (`occt_gems`)
         self.dry: list | None = None                            # con una lista, las herramientas se apuntan aquí y el cuerpo no se toca (`_peek`)
 
     @property
@@ -681,7 +682,7 @@ class State:
         s.home, s.into, s.used = dict(self.home), dict(self.into), dict(self.used)
         s.sketches, s.tools = dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
-        s.refs, s.seams = self.refs, dict(self.seams)
+        s.refs, s.seams, s.gems = self.refs, dict(self.seams), dict(self.gems)
         return s
 
 
@@ -696,8 +697,8 @@ def _target(st: State, s: dict) -> str:
     if t in ("hole", "slot", "extrude", "revolve") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
-    elif t in ("push", "skim", "fillet", "chamfer", "shell", "flange"):
-        ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim") else s["edges"] if t != "shell" else s["open"])] or ids
+    elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange"):
+        ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim", "gems") else s["edges"] if t != "shell" else s["open"])] or ids
     elif t in ("linear", "circular", "mirror") and s["of"] != "body":
         ids = [st.home[k] for k in s["of"] if k in st.home]
         ids = [next((x for x in _chain(st.into, i) if x in st.bodies), i) for i in ids]
@@ -1396,8 +1397,8 @@ def _moved(st: State, b: Body, tr: gp_Trsf, prefix: str) -> Body:
     return n
 
 
-def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]]) -> None:
-    """Suma o corta todas las copias a la vez: con muchas, mucho más rápido que de una en una."""
+def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]], must: bool = True) -> None:
+    """Suma o corta todas las copias a la vez: con muchas, mucho más rápido que de una en una. `must` = cada una tiene que cortar algo."""
     if st.loose is not None:
         for _, t in tools:
             st.body = _join(st, t, op, fid)
@@ -1415,7 +1416,7 @@ def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]]) -> None:
     new = Body(mk.Shape())
     if not new.names:
         raise ValueError("No queda nada de la pieza")
-    if op == "cut":
+    if op == "cut" and must:
         for name, t in tools:                                  # una copia que corta deja alguna cara suya en la pieza
             if not any(new.map.FindIndex(g) for f, _ in t.faces() for g in (items(mk.Modified(f)) or [f])):
                 raise ValueError(f"La copia {name} no toca la pieza")
@@ -1517,6 +1518,10 @@ def op_place(st: State, s: dict) -> None:
     for k, b in st.home.items():
         if st.focus in _chain(st.into, b) and k in st.tools:
             st.tools[k] = [(op, _moved(st, t, tr, "")) for op, t in st.tools[k]]
+    for k, g in st.gems.items():
+        if st.focus in _chain(st.into, g["body"]):
+            to = lambda v, kind: _xyz(kind(*v).Transformed(tr))  # noqa: E731
+            st.gems[k] = {**g, "at": [{**x, "o": to(x["o"], gp_Pnt), "n": to(x["n"], gp_Vec), "x": to(x["x"], gp_Vec)} for x in g["at"]]}
     for k, (fr, sk) in list(st.sketches.items()):
         pl = sk["plane"]
         if isinstance(pl, dict) and st.focus in _chain(st.into, pl["face"].get("body") or st.first):
@@ -1579,7 +1584,12 @@ def op_combine(st: State, s: dict) -> None:
         st.into[k] = s["target"]
 
 
-APPLY = {"sketch": op_sketch, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def op_gems(st: State, s: dict) -> None:
+    from .occt_gems import op_gems as go
+    go(st, s)
+
+
+APPLY = {"sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -1680,6 +1690,9 @@ def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
         elif d["kind"] == "cylinder":
             d["radius"], d["axis"] = s.Cylinder().Radius(), _xyz(s.Cylinder().Axis().Direction())
             d["at"] = _xyz(s.Cylinder().Axis().Location())
+        elif d["kind"] in ("torus", "cone"):
+            ax = (s.Torus() if d["kind"] == "torus" else s.Cone()).Axis()
+            d["round"] = [_xyz(ax.Location()), _xyz(ax.Direction())]
         try:
             d["ref"] = face_ref(b, st.kin, i) if refs else None
         except Lost:
@@ -1883,6 +1896,8 @@ def _rebuild(data, d, progress) -> dict:
     out["frames"] = {k: fr.as_list() for k, (fr, _) in st.sketches.items()}
     if st.seams:
         out["seams"] = st.seams
+    if st.gems:
+        out["gems"] = st.gems
     if data.get("touch") is not None:
         from .occt_weld import touching
         out["touch"] = touching(st, data["touch"])

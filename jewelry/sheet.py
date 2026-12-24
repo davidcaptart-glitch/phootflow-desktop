@@ -18,6 +18,7 @@ from textos import coma
 
 from . import checks as C
 from . import gems as G
+from . import hand as HD
 from . import make as MK
 from . import metals as ME
 from . import rings as R
@@ -205,6 +206,12 @@ def _stones(r: dict) -> list:
         how = _held(g["setting"]) if g["kind"] == "sides" else (f"{'En el centro' if G.middle(r, g) else str(g['count']) + (' por lado' if g['side'] == 'both' else ' a un lado')}, con granos compartidos"
                                                                   + (f", a {coma(near[g['id']]):.2f} mm una de otra" if g["id"] in near else ""))
         rows += [(f"{G.label(r, g['id'])} · {n}", f"{MK.stone_text(g['stone'])}" + (" cada una" if n > 1 and ST.carats(g["stone"]) else "")), ("Cómo van", how + " · " + deep(g["stone"]))]
+    for items in HD.lines(r).values():                         # las engastadas a mano en FORMS
+        s, gap = items[0]["stone"], min((HD.apart(a, b) for j, a in enumerate(items) for b in items[:j]), default=None)
+        wide = sorted({round(g["stone"]["w"], 2) for g in items})
+        size = f", de {coma(wide[0]):g} a {coma(wide[-1]):g} mm" if len(wide) > 1 else ""
+        rows += [(f"A mano · {len(items)}", MK.stone_text(s) + size), ("Cómo van", {"beads": "Con granos", "bezel": "Con chatón", "prongs": "Con garras"}[items[0]["hold"]]
+                                                                                 + (f", a {coma(gap):.2f} mm una de otra" if gap is not None else ""))]
     return rows
 
 

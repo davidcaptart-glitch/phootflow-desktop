@@ -28,6 +28,8 @@ from textos import claro
 
 from . import checks as C
 from . import gems as G
+from . import hand as HD
+from . import hand_page as HP
 from . import look as L
 from . import make as MK
 from . import metals as ME
@@ -38,6 +40,7 @@ from . import rings as R
 from . import shop as SH
 from . import sizes as SZ
 from . import stage as S
+from . import trips as TR
 from . import versions as V
 from .cost_page import CostPage
 from .deliver_page import DeliverPage
@@ -67,6 +70,7 @@ class JewelryView(QWidget):
         self.done: OrderedDict[str, dict] = OrderedDict()      # {clave: {"state", "vol", "cast"}}
         self._part: dict = {}                                  # lo que ya se sabe del que se está calculando
         self._found: tuple = ("", [])
+        self.trips = TR.Trips(self)
         self.work, self.photo = Worker(self), Worker(self, self._release)     # lo de la pieza, y las fotos aparte: tardan más
         self._surface = self._off = None
         self._pictured = ""
@@ -303,7 +307,7 @@ class JewelryView(QWidget):
         if look == self._pictured:                             # escribir el precio no cambia la foto del proyecto
             return
         self._pictured = look
-        im = self.stage.picture(L.scene(Q.mesh(self.ring), self.ring), 400, 420)
+        im = TR.picture(self, self.ring, 400, 420)
         if not im.isNull():
             try:
                 im.save(os.path.join(PJ.STORE.project_dir(self.cfg, self.doc["id"]), "vista.png"))
@@ -394,7 +398,7 @@ class JewelryView(QWidget):
         if doc is None:
             return
         other = doc["shop"] != self.doc["shop"]
-        doc["log"] = self.doc["log"]                           # lo que se entregó, se entregó
+        doc["log"], doc["away"] = self.doc["log"], self.doc["away"]      # lo que se entregó, se entregó; y lo de FORMS sigue siendo suyo
         self.doc = doc
         if other:
             self.shop = PJ.shop_of(self.cfg, doc)
@@ -432,6 +436,11 @@ class JewelryView(QWidget):
         self.replace(r, label, key)
 
     def replace(self, ring: dict, label: str, key: str | None = None) -> None:
+        """Otro anillo. Si encima hay trabajo a mano y el cambio lo reharía, se pregunta antes."""
+        if not self.trips.ask_before(R.clean(ring), label):
+            self.put_ring(ring, label, key)
+
+    def put_ring(self, ring: dict, label: str, key: str | None = None) -> None:
         auto = self.doc["name"] == R.title(self.ring)
         self.doc["ring"] = R.clean(ring)
         if auto:                                               # el nombre que puso PhootFlow sigue diciendo la verdad
@@ -495,12 +504,15 @@ class JewelryView(QWidget):
         if mm:
             self.set_size(mm)
 
-    def set_size(self, mm: float, key: str | None = None) -> None:
-        """Otra talla: solo cambia el aro, y cada gema guarda su distancia a la de al lado."""
+    def set_size(self, mm: float, key: str | None = None, sure: bool = False) -> None:
+        """Otra talla: solo cambia el aro, y cada gema guarda su distancia a la de al lado. Con algo hecho a mano, antes se enseña qué cambia."""
         try:
             r = R.resized(self.ring, mm)
         except ValueError as e:
             self.toast(str(e))
+            return
+        if HD.made(self.ring) and not sure and r["size"] != self.ring["size"]:
+            self.show_sizes(mm)
             return
         was = {i.code for i in C.ring(self.ring) if i.level == C.STOP}
         self.replace(r, "Cambiar la talla", key)
@@ -635,7 +647,7 @@ class JewelryView(QWidget):
             cast = V.cast(r, self.shop)
         except ValueError:
             cast = None
-        return json.dumps([r["size"], r["band"], r["setting"], bare(r["stone"]), [{**g, "stone": bare(g["stone"])} for g in r["groups"]], cast], sort_keys=True)
+        return json.dumps([r["size"], r["band"], r["setting"], bare(r["stone"]), [{**g, "stone": bare(g["stone"])} for g in r["groups"]], HD.shape(r), cast], sort_keys=True)
 
     def solved(self, ring: dict) -> dict:
         """Lo que ya ha hecho el motor de ese anillo; vacío si nada."""
@@ -659,6 +671,10 @@ class JewelryView(QWidget):
         st = self.result().get("state")
         return bool(st and st[0] and not st[1])
 
+    def inside(self) -> float:
+        """El perímetro por dentro, medido en la pieza ya hecha."""
+        return MK.inner_size(self.result()["state"][0]["finished"].pos)
+
     def weight(self, which: str):
         """`metals.Weight` de esa versión, o None si aún no se sabe."""
         vol = self.result().get("vol", {}).get(which)
@@ -679,6 +695,10 @@ class JewelryView(QWidget):
         job = MK.Job(self.engine, doc, shop, soft=stop, got=got)
         made, error, why, _sink = state = job.state()
         out = {"state": state, "vol": {k: s.volume for k, s in made.items()}, "cast": None}
+        if HD.made(job.ring):                                  # el dibujo rápido no sabe de lo hecho a mano: se enseña lo que ha salido
+            c = {"finished": None, "cast": V.cast(job.ring, shop) if "cast" in made else None}
+            out.update({k: Q.shade(s.pos, s.tri, HD.kinds(job.ring, c[k], s.pos, s.tri), Q.names(job.ring)) for k, s in made.items()})
+            return out
         if "cast" in made:
             c, s = V.cast(job.ring, shop), made["cast"]
             head = Q.shade(s.pos, s.tri, Q.kinds(job.ring, c, s.pos, s.tri), Q.names(job.ring))
@@ -703,7 +723,7 @@ class JewelryView(QWidget):
                 self.done.popitem(last=False)
             self.trouble = got["state"][1]
             if key == self._key():
-                if self.version != "finished":
+                if self.version != "finished" or HD.made(self.ring):
                     self.draw()
                 self.refresh()
 
@@ -803,9 +823,9 @@ class JewelryView(QWidget):
         """(trozos, lo que se suma al fundir) de esa versión: del motor si ya está; si no, el dibujo rápido."""
         r = ring or self.ring
         if which == "finished":
-            return Q.mesh(r), None
+            return (HD.made(r) and self.solved(r).get("finished")) or Q.mesh(r), None
         cast = V.cast(r, self.shop)
-        ready = self.result().get("cast") if ring is None else None
+        ready = self.solved(r).get("cast")
         return ready or Q.mesh(r, cast), cast
 
     def scene(self, which: str, ring: dict | None = None) -> dict:
@@ -827,7 +847,7 @@ class JewelryView(QWidget):
     def ring_picture(self, ring: dict, w: int, h: int) -> QPixmap | None:
         """Una foto rápida de ese anillo, terminado."""
         k = self.devicePixelRatioF()
-        im = self.stage.picture(L.scene(Q.mesh(ring), ring), round(w * k), round(h * k))
+        im = TR.picture(self, ring, round(w * k), round(h * k))
         if im.isNull():
             return None
         pm = QPixmap.fromImage(im)
@@ -841,7 +861,7 @@ class JewelryView(QWidget):
             return
         try:
             if self.page() == "check":
-                sc = L.scene(Q.mesh(r), r, tint={**{k: T.TEXT_SOFT for k in Q.PARTS}, **self._tones(C.ring(r, self.limits()) if ring else self.issues())})
+                sc = L.scene(self.parts("finished", r)[0], r, tint={**{k: T.TEXT_SOFT for k in Q.PARTS}, **self._tones(C.ring(r, self.limits()) if ring else self.issues())})
                 self.stage.set_option("exposure", S.EXPOSURE - 0.75)
             else:
                 sc = self.scene(self.version, ring)
@@ -853,7 +873,7 @@ class JewelryView(QWidget):
             self.toast(str(e))
             self.version = "finished"
             sc = self.scene("finished", ring)
-        self.stage.caption = PG.CAPTION[self.version] if self.page() != "check" else ""
+        self.stage.caption = "" if self.page() == "check" else "Cambiada a mano" if HD.made(r) and self.version == "finished" else PG.CAPTION[self.version]
         self.stage.show_ring(sc, refit)
 
     @staticmethod
@@ -940,20 +960,13 @@ class JewelryView(QWidget):
 
     # ------------------------------------------------------------------ a otros módulos
     def to_forms(self) -> None:
-        """Una copia de la joya terminada como pieza de FORMS, con sus medidas con nombre."""
-        from forms import store as FST
-        st = self.result().get("state")
-        if not st or not st[0]:
-            self.toast("Espera un momento: aún se está calculando la pieza." if self.busy() else self.trouble or "La pieza no sale entera: mira los avisos.")
-            return
-        d = R.document(self.ring, self.doc["name"], st[3])
-        try:
-            FST.STORE.save(self.cfg, d)
-        except OSError as e:
-            self._warn("No se ha podido crear la copia: " + claro(e))
-            return
-        path = FST.STORE.path_of(self.cfg, d["id"])
-        if self.host is None or not hasattr(self.host, "open_in"):
-            self.toast("Copia guardada para FORMS.")
-            return
-        self.host.open_in("forms", path, "ws:jewelry", True)
+        """Seguir en FORMS con vuelta a esta joya, o llevarse una copia suelta."""
+        if self.trips.ready():
+            d = HP.LeaveDialog(self)
+            if self.run_dialog(d):
+                self.trips.copy_to_forms() if d.loose else self.trips.to_forms()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self.doc is not None and self.page() == "design":   # se puede haber vuelto sin pasar por la banda
+            self.design.refresh()

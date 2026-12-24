@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 import theme as T
 import ui as UI
@@ -16,6 +16,7 @@ from textos import coma
 
 from . import checks as C
 from . import gems as G
+from . import hand as HD
 from . import stones as ST
 from . import ui_kit as U
 from .gems_side import about
@@ -194,6 +195,14 @@ class StonesPage(QWidget):
             b = UI.chip(about(r, gid)[0])
             b.setChecked(gid == self.v.gid)
             b.clicked.connect(lambda _=False, k=gid: self.v.pick_group(k))
+            self.which.addWidget(b)
+        for items in HD.lines(r).values():                     # las de FORMS: aquí solo se les cambia la piedra
+            b = VK.button(HD.called(items) + " ▾", "ghost")
+            b.setToolTip("Puestas en FORMS. Aquí puedes elegir otra piedra; su tamaño y su sitio se cambian allí")
+            m = QMenu(b)
+            for g in ST.gems():
+                m.addAction(g["name"], lambda of=items[0]["of"], k=g["id"]: self.v.edit(lambda r: HD.paint_gems(r, of, k), "Otra piedra"))
+            b.setMenu(m)
             self.which.addWidget(b)
         self.which.addStretch(1)
 

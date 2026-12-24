@@ -6,7 +6,7 @@
     {"format": "phootflow-jewel", "version": 1, "kind": "ring", "id", "name", "client", "notes", "ring": {…}, "shop": id del taller, "stones_price": n | null,
      "plating": "", "mark": false, "accepted": {código de aviso: valor}, "log": [{"date", "kind", "file", "sha256", "text"}]}
 
-`sizes` = las otras tallas del mismo diseño (`several`). `accepted` = los avisos que se han dejado a sabiendas, con lo que medía entonces: si cambia, el aviso vuelve. `log` = lo que se ha entregado, con su huella: qué archivo exacto se mandó a fundir. Las claves que no conoce se conservan.
+`away` = la pieza de FORMS y la figura de SCULPT de esta joya (`trips`). `sizes` = las otras tallas del mismo diseño (`several`). `accepted` = los avisos que se han dejado a sabiendas, con lo que medía entonces: si cambia, el aviso vuelve. `log` = lo que se ha entregado, con su huella: qué archivo exacto se mandó a fundir. Las claves que no conoce se conservan.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def new(name: str = "", ring: dict | None = None) -> dict:
     now, r = time.time(), R.clean(START if ring is None else ring)
     return {"format": FORMAT, "version": VERSION, "kind": "ring", "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
             "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "accepted": {}, "log": [],
-            "compare": [], "photo": "", "price": "", "stone_own": False, "sizes": []}
+            "compare": [], "photo": "", "price": "", "stone_own": False, "sizes": [], "away": {}}
 
 
 def normalize(d) -> dict:
@@ -66,6 +66,8 @@ def normalize(d) -> dict:
     out["compare"] = [m for m in dict.fromkeys(out["compare"]) if m in seen] if isinstance(out["compare"], list) and all(isinstance(m, str) for m in out["compare"]) else []
     from . import several as SV
     out["sizes"] = SV.clean(out["sizes"], out["ring"]["size"])
+    from . import trips as TR
+    out["away"] = TR.clean(out["away"])
     out["mark"], out["log"] = out["mark"] is True, [x for x in out["log"] if isinstance(x, dict)] if isinstance(out["log"], list) else []
     return out
 

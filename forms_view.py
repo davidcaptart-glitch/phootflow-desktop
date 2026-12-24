@@ -24,6 +24,7 @@ import forms_send as SEND
 import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
+import forms_gem_card as GC
 import forms_move_card as MC
 import forms_pictures as FP3
 import forms_prefs as FPR
@@ -156,6 +157,7 @@ class FormsView(FF.Files, Desk):
         self.opts = {**START, "circle.by": "r" if FPR.by_radius() else "d"}
         self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
         self.mix = CC.fresh()                                # lo que se va a combinar
+        self.gem = GC.fresh()                                # lo que se va a engastar, y dónde
         self.trial: dict | None = None                       # lo que saldría, sin haber cambiado nada
         self.mv = MC.fresh()                                 # el cuerpo que se mueve o se gira, y cuánto
         self._mv_was = self.mv                               # antes del último arrastre: escribir su medida lo corrige
@@ -252,6 +254,7 @@ class FormsView(FF.Files, Desk):
         self.look_engine()
         self.look_threads()
         self.ui.empty_show(True)
+        QTimer.singleShot(0, self, self.ui.trip.look)          # el viaje se apunta justo después de abrir
 
     # ------------------------------------------------------------------ ensamblajes (`forms_assembly_view`)
     @property
@@ -517,6 +520,7 @@ class FormsView(FF.Files, Desk):
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
         self.v.apart = self.tool in MC.TOOLS
         self.v.skins, self.v.part = self._skins(), self.part
+        self.v.gems = GC.shown(self.part, self.s.doc["params"], now)
         self.v.show_result(now, self._sketches(), refit or first)
         if self.v.apart:
             if self.mv["body"] not in D.alive(self.part):
@@ -656,6 +660,11 @@ class FormsView(FF.Files, Desk):
             self.sel, self.group, self.picked, self.mass["write"] = "", "", [], False
             self.v.mark("")
         self.v.set_work("select" if tool in ("mass", "bucket", "laser") else tool)
+        if tool in GC.PUT:
+            self.sel, self.gem, self.trial = "", GC.fresh(tool == "gem_one"), None
+        elif was in GC.PUT:
+            self.trial = None
+            self._show()
         if tool in CC.TOOLS:
             self.v.apart = False
             self.preview()
@@ -732,6 +741,8 @@ class FormsView(FF.Files, Desk):
 
     def preview(self) -> None:
         """Prueba la combinación elegida y la enseña; la receta no cambia hasta «Aplicar»."""
+        if self.tool in GC.PUT:
+            return self._try_gems()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -755,6 +766,37 @@ class FormsView(FF.Files, Desk):
             if err:
                 self.ui.say(str(err))
         self.work(lambda: self.s.trial(lambda p: D.add(p, "combine", op=op, **m)), end)
+
+    # --- engastar gemas
+    def _other_gems(self) -> list[dict]:
+        return GC.shown(self.part, self.s.doc["params"], self.s.shown)
+
+    def use_gems(self, m: dict) -> None:
+        """Lo elegido en la tarjeta de engastar, o la cara tocada: se prueba, sin cambiar la receta."""
+        self.gem, self.trial = m, None
+        self.preview()
+
+    def _try_gems(self) -> None:
+        if self.busy:
+            QTimer.singleShot(100, self, self.preview)
+            return
+        m = self.gem
+        if self.trial and self.trial["asked"] == m or not m["spot"]:
+            return self.changed.emit()
+        ask = GC.op(m, self._other_gems())
+
+        def end(r, err):
+            if self.tool not in GC.PUT:
+                return
+            if self.gem != m:                                  # ha cambiado mientras tanto
+                return self.preview()
+            if r:
+                self.trial = {**r, "asked": m, "doc": self.s.doc}
+            self._show()
+            if err:
+                self.ui.say(str(err))
+        self.work(lambda: self.s.trial(lambda p: D.add(p, "gems", **ask)), end)
+        self.changed.emit()
 
     def trial_bad(self) -> str:
         """Por qué no sale lo que se está probando, o «»."""
@@ -835,6 +877,17 @@ class FormsView(FF.Files, Desk):
         elif kind == "slot":
             w, depth = self.value("slot.w"), self.value("slot.depth") if self.opts["slot.depth"] else None
             self.change("Ranura", lambda p: G.groove(p, at, d["a"], d["b"], w, depth))
+        elif kind == "gem":
+            self.use_gems({**self.gem, "spot": GC.spot(d["face"], d["p"])})
+        elif kind in GC.TOOLS:
+            if not d:
+                raise ValueError(GC.OURS)
+            if kind == "gem_off":
+                self.delete(d)
+            else:
+                self.set_tool("select")
+                self.select(d)
+                self.ui.focus_value()
         elif kind == "revolve":
             ax, ang, op = self.opts["revolve.axis"], self.value("revolve.angle"), self.opts["revolve.op"]
             if ax == "line":
@@ -899,7 +952,14 @@ class FormsView(FF.Files, Desk):
 
     def _apply(self, t: str) -> None:
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
-        if t in CC.TOOLS:
+        if t in GC.PUT:
+            if not self.gem["spot"]:
+                raise ValueError(GC.HINT[t])
+            if self.trial is None or self.trial_bad():
+                raise ValueError(self.trial_bad() or "Espera un momento: aún está calculando")
+            m = GC.op(self.gem, self._other_gems())
+            self.change("Engastar gemas", lambda p: D.add(p, "gems", **m), then=lambda: self.set_tool("select"))
+        elif t in CC.TOOLS:
             self._combine(t)
         elif t in MC.TOOLS:
             self._move(t)
@@ -1281,6 +1341,17 @@ class FormsView(FF.Files, Desk):
             self.ui.say(tr(why))
             return False
         return SEND.to_sculpt(self)
+
+    def ready_to_leave(self) -> bool:
+        """Antes de volver de un viaje: lo que se está calculando acaba y todo queda guardado."""
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return False
+        if self.inside is not None or self.asm is not None:
+            self.ui.say("Cierra antes el ensamblaje: lo que vuelve es la pieza")
+            return False
+        self.save_now()
+        return True
 
     def path(self) -> str:
         return ST.STORE.path_of(self.cfg, self.s.doc["id"])

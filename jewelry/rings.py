@@ -4,7 +4,8 @@
      "band": {"type": "half_round" | "flat" | "comfort", "width": 2.2, "thick": 1.7},
      "setting": {"type": "none" | "prongs" | "bezel", …},
      "stone": {"cut": "brilliant", "gem": "diamond", "w": 6.5} | None,
-     "groups": [las demás gemas (`gems`)]}
+     "groups": [las demás gemas (`gems`)],
+     "hand": lo hecho a mano, "extra": las gemas engastadas en FORMS}      # `hand`, solo si los hay
 
 Es la **joya terminada**: la garra ya está doblada sobre la piedra y el asiento, cortado. Ejes: el dedo va a lo largo de Y, la piedra mira hacia +Z y el
 centro del aro es el origen. Lo que se da de partida (`START`) es un dibujo nuestro para empezar, **no un mínimo de taller**.
@@ -19,11 +20,14 @@ import functools
 import json
 import math
 
+import numpy as np
+
 from forms import doc as D
 from forms import params as PA
 from sketch2d import model as SK
 
 from . import gems as G
+from . import hand as HD
 from . import heads as H
 from . import metals as ME
 from . import sizes as SZ
@@ -61,6 +65,10 @@ def clean(r: dict) -> dict:
         if H.reach(s, out["setting"]) > 0.8 * (SZ.diameter(out["size"]) / 2 + out["band"]["thick"]):
             raise ValueError("La piedra es demasiado grande para este aro")
     out["groups"] = G.clean(r.get("groups"), out)
+    if r.get("hand") and (hand := HD.clean(r["hand"])):
+        out["hand"] = hand
+    if r.get("extra") and (extra := HD.clean_extra(r["extra"])):
+        out["extra"] = extra
     return out
 
 
@@ -118,6 +126,16 @@ def _band(part: dict, kind: str, vals: dict) -> str:
 
 
 def build(ring: dict, name: str = "", cast: dict | None = None, sink: float = SINKS[0]) -> dict:
+    """La receta de la joya, con lo que se le haya añadido en FORMS (`hand`). El relieve de SCULPT no es receta: se pone sobre la malla (`make`)."""
+    r = clean(ring)
+    if cast and HD.bent(r):                                    # nuestras operaciones ya no son las nuestras: la fundida es la terminada, engordada
+        part = base(r, name, None, sink)
+        part["params"].update(pulido={"value": cast["out"]}, pulido_dentro={"value": cast["in"]})
+        return HD.apply(part, r, cast)
+    return HD.apply(base(r, name, cast, sink), r, cast)
+
+
+def base(ring: dict, name: str = "", cast: dict | None = None, sink: float = SINKS[0]) -> dict:
     """La pieza de FORMS (`forms.doc.new_part`). Su material lleva solo el nombre: la densidad la pone quien la sepa (`metals.weight`).
 
     Sin `cast`, la joya terminada. Con él, la **pieza fundida** (`jewelry.versions`): {"out", "in"} = mm que se irán por fuera y por dentro, "extra" = mm de
@@ -166,7 +184,7 @@ def resized(ring: dict, size: float | None = None, thick: float | None = None) -
     if thick is not None:
         out["band"]["thick"] = thick
         out = {**clean({**out, "groups": []}), "groups": out["groups"]}
-    return clean(G.tidy(out, keep=G.rooms(r)) if r["groups"] else out)
+    return HD.moved(r, clean(G.tidy(out, keep=G.rooms(r)) if r["groups"] else out))
 
 
 def title(ring: dict) -> str:
@@ -181,6 +199,7 @@ def title(ring: dict) -> str:
 def document(ring: dict, name: str = "", sink: float = SINKS[0]) -> dict:
     """Un documento de FORMS con el anillo dentro."""
     p = build(ring, name, sink=sink)
+    p["gems"] = HD.marks(clean(ring))
     return D.new_form(p["name"], p)
 
 
@@ -191,6 +210,11 @@ def stone_at(ring: dict) -> dict | None:
 
 
 def stones_at(ring: dict) -> list[dict]:
-    """Todas las gemas en su sitio (`gems.placed`)."""
+    """Todas las gemas en su sitio, también las engastadas en FORMS: lo de `gems.placed` y "m", "at" (`puntos @ m + at` las pone)."""
     r = clean(ring)
-    return G.placed(r, values(r))
+    out = [{**p, "m": (m := G.turn(p["angle"])), "at": np.array([0, 0, p["z"]]) @ m} for p in G.placed(r, values(r))]
+    for g in r.get("extra") or ():
+        n, x = np.array(g["n"]), np.array(g["x"])
+        out.append({"id": g["id"], "stone": g["stone"], "setting": {"type": g["hold"]}, "angle": math.degrees(math.atan2(g["o"][0], g["o"][2])), "z": math.hypot(g["o"][0], g["o"][2]),
+                    "m": np.stack([x, np.cross(n, x), n]), "at": np.array(g["o"])})
+    return out
