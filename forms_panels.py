@@ -1188,7 +1188,8 @@ class Ui(QObject):
         if f["type"] == "sketch":
             kinds = {e["type"] for e in f["sketch"]["entities"] if not e.get("construction")} - {"point"}
             return "circle" if kinds == {"circle"} else "vector" if f.get("source") else "rect"
-        return {"extrude": "push", "import": "cube", "gems": "gem_many", "relief": "text3d", "combine": f.get("op")}.get(f["type"], f["type"])
+        k = {"extrude": "push", "import": "cube", "gems": "gem_many", "relief": "text3d", "combine": f.get("op")}.get(f["type"], f["type"])
+        return k if k in RI.P else "cube"                      # las que aún no tienen pantalla
 
     def worth(self, v) -> str:
         """Lo que vale ahora una medida, aunque sea una cuenta."""

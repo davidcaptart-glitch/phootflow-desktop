@@ -2,7 +2,7 @@
 
 Operación `gear`: `gear` = spur (recto) o rack (cremallera), `module`, `teeth`, `angle` = ángulo de presión (20), `width`, `bore` = agujero del eje, `gap` = holgura
 entre dientes de la pareja, en mm sobre el círculo primitivo (cada uno se adelgaza la mitad), `shift` = corrección del perfil (sin ella, la que haga falta para
-que el pie no se socave), en `plane`/`offset`, con el centro en `at` y girado `turn` grados. Con `mate` = otro engranaje, el módulo, el ángulo y la holgura son
+que el pie no se socave), en `plane`/`offset`, con el centro en `center` y girado `turn` grados. Con `mate` = otro engranaje, el módulo, el ángulo y la holgura son
 los suyos y se coloca solo: en la dirección `dir`, a su distancia y con los dientes enfrentados a sus huecos.
 
 Además: `worm` = un sinfín (`starts` = entradas, `size` = su diámetro primitivo, `hand` right/left, `width` = lo que mide de largo), con su corona `wheel`; y `bevel` =
@@ -469,7 +469,7 @@ def _conical(t: dict, z: int, co: float, up) -> list[dict]:
 
 
 def _at(f: dict, vals: dict) -> tuple[list, float]:
-    return [PA.number(c, vals) for c in f.get("at") or (0, 0)], math.radians(PA.number(f.get("turn") or 0, vals))
+    return [PA.number(c, vals) for c in f.get("center") or (0, 0)], math.radians(PA.number(f.get("turn") or 0, vals))
 
 
 def _phase(w: float, z: float) -> float:

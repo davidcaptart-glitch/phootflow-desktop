@@ -58,7 +58,7 @@ def area(s):
 
 
 def one(z, **k):
-    return G.resolve({"module": 2, "teeth": z, "width": 5, "at": [3, 4], "turn": 13, **k}, {})
+    return G.resolve({"module": 2, "teeth": z, "width": 5, "center": [3, 4], "turn": 13, **k}, {})
 
 
 class Cuentas(unittest.TestCase):
@@ -193,7 +193,7 @@ class Motor(Base):
         """Tres piezas a la vez; al cambiar los dientes de la primera, las otras se recolocan solas."""
         d = D.new_part("Tren")
         D.set_param(d, "z", 20)
-        a = D.add(d, "gear", op="new", gear="spur", module=2, teeth="z", width=8, bore=6, gap=0.1)
+        a = D.add(d, "gear", op="new", gear="spur", module=2, teeth="z", width=8, bore=6, gap=0.1, center=[3, "z/2"])
         D.add(d, "gear", op="new", gear="spur", mate=a, teeth=30, width=6, dir=25)
         D.add(d, "gear", op="new", gear="rack", mate=a, teeth=6, width=8, dir=-90)
         for z in (20, 24):

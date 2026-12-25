@@ -131,6 +131,22 @@ class Ventana(unittest.TestCase):
             w._show()
         shown.assert_not_called()
 
+    def test_a_document_with_operations_without_a_screen(self):
+        """Tubo, partir, engranaje…: aún no tienen botón, pero un documento que los traiga se ve, se eligen y dicen su nombre."""
+        w, ids = self.w, []
+
+        def go(p):
+            ids[:] = [D.add(p, "tube", op="new", diameter=10, bend=12, points=[[0, 0, 0], [40, 0, 0], [40, 40, 0]])]
+            ids.append(D.add(p, "split", plane="YZ", offset=10, keep="both"))
+            ids.append(D.add(p, "gear", op="new", gear="spur", module=1, teeth=20, width=5, center=[0, 80]))
+        self.assertTrue(w.change("Nuevas", go, True))
+        self.idle()
+        self.assertEqual((w.s.failed, [w.op_name(i) for i in ids]), ([], ["Tubo 1", "Partir 1", "Engranaje 1"]))
+        for i in ids:
+            w.select(i)
+            self.idle()
+            self.assertEqual(w.sel, i)
+
     def test_union_on_an_empty_part_does_not_fail(self):
         w = self.w
         w.set_tool("union")
