@@ -893,6 +893,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Crear un diseño…", "graphics.file.new"),
             ("Diseñar con las fotos de la sesión…", "graphics.file.from_session"),
             ("Plantillas y tamaños", "graphics.file.templates"),
+            ("Packs de diseños…", "graphics.file.packs"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
             ("Añadir imagen o logo…", "graphics.file.add_image"),
@@ -1135,6 +1136,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         return {
             "graphics.file.save": self.save_now, "graphics.file.export": self.export,
             "graphics.file.to_garment": self.to_garment,
+            "graphics.file.packs": self.open_packs,
             "graphics.file.place_vector": self.place_vector_dialog,
             "graphics.object.update_vector": self.update_linked_vectors,
             "graphics.object.edit_in_vector": self.edit_in_vector,
@@ -1205,6 +1207,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.commit()
             self.build_props()
         return len(els)
+
+    def open_packs(self):
+        """Archivo › «Packs de diseños…» (D-406): eliges estilo y de dónde salen los datos; las piezas se abren aquí
+        con doble clic."""
+        from packs import view as PV
+        host = getattr(self, "open_in", None) and self or self.window()
+        self.packs_dlg = PV.from_graphics(self.cfg_dir, self, host if hasattr(host, "open_in") else None)
+        return self.packs_dlg
 
     def to_garment(self):
         """Archivo › «Llevar a una prenda…»: guarda el diseño y lo lleva a Fashion como arte enlazado (la página a

@@ -37,6 +37,7 @@ import sports.catalog as SC
 import sports.classify as SCL
 import sports.faces as SF
 import sports.model as SM
+import sports.match as SMT
 import sports.roster as RO
 import ui as UI
 import workspaces.space_help as SHELP
@@ -503,7 +504,29 @@ class SportsView(QWidget):
         card.add(row)
         VK.needs(self.t_sess, *self.sess_btns[2:], when=lambda: self._cur_session() is not None,
                  tip="Elige antes un evento y una de sus sesiones")
+        pk = page.card("Jornada de partido")
+        pk.add(VK.note("Previa, alineación, resultado, mejor jugador y resumen, en post, historia y cartel, con los "
+                       "datos del partido ya puestos. Quien no puede publicarse sale solo con su dorsal.", "muted"))
+        self.b_packs = VK.button("  Preparar las piezas", "primary", "grid",
+                                 "Abre los packs de diseños con este partido (fútbol y baloncesto)")
+        self.b_packs.clicked.connect(self.open_packs)
+        pk.add(self.b_packs)
+        VK.needs(self.tables["events"].t, self.b_packs, when=lambda: self._cur_event() is not None,
+                 tip="Elige antes un partido")
         return page
+
+    def open_packs(self):
+        """«Preparar las piezas» (D-406): la ventana de packs con los datos de este partido."""
+        e = self._cur_event()
+        if e is None:
+            return None
+        if SMT.rules(e.get("sport", "")) is None:
+            self._info("Los packs de partido llevan fútbol, fútbol sala y baloncesto. Elige el deporte del evento.")
+            return None
+        from packs import view as PV
+        self.packs_win = PV.open_window(self.cfg, self, doc=self.doc, event_id=e["id"], host=self.host,
+                                        on_club_changed=lambda _d: self._changed("Datos del partido"))
+        return self.packs_win
 
     def _classify_page(self) -> QWidget:
         page = VK.Page("Clasificar", "Sugiere de qué equipo y de qué deportista es cada foto de un evento, a partir "

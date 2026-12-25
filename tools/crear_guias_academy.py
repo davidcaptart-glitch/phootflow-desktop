@@ -1528,6 +1528,45 @@ de la cámara ni del sitio. **Abrir en GRAPHICS** crea la página de la carta y 
 precio y los alérgenos los escribes tú. Con **Hacer lo mismo en las otras** las demás fotos toman los mismos ajustes
 y quedan «por revisar»: mira cada una antes de guardarla.
 """),
+    dict(id="packs-jornada-de-partido", title="Jornada de partido: cinco piezas en tres medidas con los datos de SPORTS",
+         envs=["graphics"], workspaces=["sports"], categories=["fotografia.deporte"], level="inicial", minutes=7,
+         techniques=["packs", "redes", "cartel", "estilos"], programs=["Canva", "Photoshop"],
+         actions=["graphics.file.packs"],
+         summary="Previa, alineación, resultado, mejor jugador y resumen del partido, en post, historia y cartel, sin "
+                 "escribir dos veces lo mismo.",
+         result="Quince archivos listos (post 4:5, historia 9:16 y cartel A3 para imprenta) y un pack para la próxima "
+                "jornada.",
+         body_md="""## 1. Entrar
+Desde SPORTS: en **Eventos**, elige el partido y pulsa **Preparar las piezas**. Los equipos, la fecha, el campo, la
+competición, la alineación, los goleadores (o los puntos, en baloncesto) y el resultado ya vienen puestos. Desde
+GRAPHICS: Archivo › **Packs de diseños…**, eliges un estilo (**Grada** o **Crónica**) y de dónde salen los datos: de
+un partido de SPORTS o **Los escribo yo**, que también funciona sin SPORTS.
+
+## 2. Los datos
+En **Datos** se comprueban las sumas: si los goles no dan el resultado, o los puntos y el banquillo no suman lo que
+dice el marcador, se avisa con la cuenta. El escudo se pone una vez (**Cambiar**); sin escudo salen sus iniciales.
+Quien no puede publicarse sale solo con su dorsal: así consta en SPORTS. **Los colores cambian con el club** pone en
+el estilo los colores de tu club.
+
+## 3. Las fotos
+En **Fotos** cada pieza trae una foto propuesta de la sesión de EVENTS; toca otra para cambiarla, o elige
+**Otra foto del disco…**. No se proponen las fotos en las que sale alguien que no puede publicarse, ni las que aún no tienen
+confirmado quién sale en SPORTS. **Recortar la figura** quita el fondo en tu equipo, sin tocar la foto.
+
+## 4. Las piezas
+En **Piezas** ves las cinco en las tres medidas. Cambia el estilo arriba cuando quieras: los datos no se tocan. Si
+falta un dato (la hora, por ejemplo), lo pones o eliges **Dejarla así**: sale el hueco limpio. Si un nombre no cabe,
+se encoge y, si aun así no se lee, te pide un nombre corto que solo se usa en las piezas. Escribe en una pieza para
+cambiar un texto a mano: ese texto ya no lo cambia SPORTS, y **Volver a enlazar** lo devuelve. Si después cambia el
+resultado en SPORTS, se dice qué cambia y en qué piezas: **Cambiar en estas**, **Una por una** o **Ahora no**. Doble
+clic en una pieza la abre en GRAPHICS para retocarla.
+
+## 5. Exportar
+En **Exportar** eliges las medidas, PNG o JPG para redes y el sangrado del cartel. Los archivos se llaman solos
+(01_previa_post.png…) y nunca se pisa uno que ya exista. Nada se publica en redes por ti. **Guardar como pack…** lo
+deja en «Mis packs» para la próxima jornada, con el estilo, los colores y tus retoques; no se guardan resultados,
+nombres, dorsales ni fotos de nadie.
+"""),
     dict(id="studio-exportar-fotos", title="Studio: exportar fotos y elegir tamaño y formato",
          envs=["studio"], categories=["fotografia"], level="inicial", minutes=4,
          actions=["studio.file.export"], techniques=["exportación"], programs=["Lightroom"],

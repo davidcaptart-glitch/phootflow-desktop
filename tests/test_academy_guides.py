@@ -191,6 +191,15 @@ class Guides(unittest.TestCase):
         self._check_guide("papelera-recuperar", ("app.py", os.path.join("celebration", "view.py"),
                                                  os.path.join("sports", "view.py")))
 
+    def test_packs_guide(self):
+        """Jornada de partido (D-406): cada negrita existe y dice lo del dorsal y que nada se publica solo."""
+        self._check_guide("packs-jornada-de-partido", [os.path.join("packs", "view.py"),
+                                                        os.path.join("sports", "view.py"), "graphics.py"],
+                          skip=("Grada", "Crónica"))
+        body = next(g for g in self.guides if g["id"] == "packs-jornada-de-partido")["body_md"]
+        for x in ("solo con su dorsal", "Nada se publica en redes por ti", "nunca se pisa"):
+            self.assertIn(x, body)
+
     def test_studio_export_guide(self):
         from actions import registry as R
         self._check_guide("studio-exportar-fotos", ("studio.py",))
