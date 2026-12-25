@@ -753,14 +753,19 @@ class EditsView(QWidget):
                 and os.path.isfile(u.toLocalFile())]
 
     def dragEnterEvent(self, e):
-        if self._dropped_images(e):
+        if self._dropped_images(e) or __import__("edits_psd_ui").dropped(e):
             e.acceptProposedAction()
 
     def dragMoveEvent(self, e):
-        if self._dropped_images(e):
+        if self._dropped_images(e) or __import__("edits_psd_ui").dropped(e):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
+        psds = __import__("edits_psd_ui").dropped(e)
+        if psds:                                                 # un PSD es un documento nuevo, no una capa
+            e.acceptProposedAction()
+            QTimer.singleShot(0, lambda: __import__("edits_psd_ui").open_psd(self, psds[0]))
+            return
         files = self._dropped_images(e)
         if not files:
             return
@@ -974,7 +979,9 @@ class EditsView(QWidget):
                          f"QMenuBar::item:selected {{ background: {T.SURFACE_3}; border-radius: 3px; }}")
         f = mb.addMenu("Archivo")
         self._act(f, "Nuevo lienzo en blanco…", self.new_canvas, "Ctrl+N")
+        self._act(f, "Abrir un PSD de Photoshop…", lambda: __import__("edits_psd_ui").open_psd(self))
         self._act(f, "Colocar imagen…", self._pick_image)
+        self._act(f, "Guardar como PSD con capas…", lambda: __import__("edits_psd_ui").save_psd(self))
         self._act(f, "Exportar esta foto", self.export_current, "Ctrl+E")
         self._act(f, "Exportar las seleccionadas", self.export_selected)
         f.addSeparator()
@@ -1409,6 +1416,7 @@ class EditsView(QWidget):
         mnew.addAction("Grupo (con las capas elegidas)", self.group_layers)
         mnew.addSeparator()
         mnew.addAction("Nuevo lienzo en blanco…", self.new_canvas)
+        mnew.addAction("Abrir un PSD de Photoshop…", lambda: __import__("edits_psd_ui").open_psd(self))
         mnew.addAction("Quitar fondo (recortar a PNG)", self.remove_background)
         b_new.setMenu(mnew)
         b_new.setPopupMode(QToolButton.InstantPopup)

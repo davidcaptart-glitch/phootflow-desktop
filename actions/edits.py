@@ -59,6 +59,8 @@ NEW_LAYERS = (
 ACTIONS = [
     # Archivo
     _a("file.new_canvas", "Nuevo lienzo en blanco…", ("Ctrl+N",), effect="none", keywords="crear documento"),
+    _a("file.open_psd", "Abrir un PSD de Photoshop…", effect="none", keywords="psb photoshop importar capas"),
+    _a("file.save_psd", "Guardar como PSD con capas…", effect="disk", keywords="psb photoshop exportar capas"),
     _a("file.export", "Exportar esta foto", ("Ctrl+E",), effect="disk", keywords="guardar jpg png"),
     _a("file.export_selected", "Exportar las seleccionadas", effect="disk"),
     _doc("file.place_image", "Colocar imagen…", keywords="fotomontaje importar capa imagen"),

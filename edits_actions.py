@@ -63,6 +63,8 @@ def handlers(view) -> dict:
         "edits.file.new_canvas": v.new_canvas, "edits.file.export": v.export_current,
         "edits.file.export_selected": v.export_selected, "edits.file.place_image": v._pick_image,
         "edits.file.reset_photo": v.reset_photo,
+        "edits.file.open_psd": lambda: __import__("edits_psd_ui").open_psd(v),
+        "edits.file.save_psd": lambda: __import__("edits_psd_ui").save_psd(v),
         "edits.edit.undo": v.undo, "edits.edit.redo": v.redo,
         "edits.edit.transform": v.free_transform, "edits.edit.reset_transform": v.reset_transform,
         "edits.edit.fill": v.fill_selection, "edits.edit.delete": v._delete_key,

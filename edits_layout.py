@@ -1212,9 +1212,11 @@ def _on_hints(v, path, h) -> None:
 def fill_photo_menu(v, menu, shell=None) -> list:
     """Menú Foto del Shell en Edits: lo de la foto y los menús de Edits (Imagen, Capa, Texto, Selección, Filtro)."""
     out = [menu.addAction("Nuevo lienzo en blanco…  (Ctrl+N)", v.new_canvas),
+           menu.addAction("Abrir un PSD de Photoshop…", lambda: _run(v, "edits.file.open_psd")),
            menu.addAction("Colocar imagen…", v._pick_image),
            menu.addAction("Exportar esta foto  (Ctrl+E)", v.export_current),
            menu.addAction("Exportar las seleccionadas", v.export_selected),
+           menu.addAction("Guardar como PSD con capas…", lambda: _run(v, "edits.file.save_psd")),
            menu.addAction("Vectorizar para imprenta…", v.export_vectorized),
            menu.addAction("Descartar el retoque de esta foto…", v.reset_photo),
            menu.addSeparator()]
