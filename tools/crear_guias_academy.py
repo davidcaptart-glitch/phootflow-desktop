@@ -49,6 +49,43 @@ portátil. Pulsa una para cambiar el logotipo, el color o el tamaño; si el logo
 Las maquetas llevan el rótulo «Simulación, no válida para producción»: enseñan la idea, no sustituyen a una
 prueba de imprenta. Al guardar una imagen con **Guardar imagen…** puedes quitar el rótulo.
 """),
+    dict(id="brand-marca-completa", title="Brand Studio: la marca de un cliente, de los colores al enlace",
+         envs=["graphics", "flow"], workspaces=["brand"], categories=["branding"], level="intermedio", minutes=12,
+         techniques=["identidad de marca", "manual de marca", "papelería"], programs=["Illustrator", "Canva"], actions=[],
+         summary="Crear la marca, hacer su manual y sus piezas, compartirla y ponerlo todo al día cuando cambia.",
+         result="La marca con su manual, sus piezas y un enlace para que otros la usen sin PhootFlow.",
+         body_md="""## 1. Crea la marca
+Pulsa **Nueva marca** y ponle nombre. En **Logotipos**, **Añadir archivo…** trae los que ya tienes; se quedan donde están. En
+**Color** y **Tipografía** eliges los colores y las letras. El Panel te dice qué falta.
+
+Si mueves un logotipo de carpeta, sale **Decir dónde está…**. Encuentra también los demás que estén en esa carpeta.
+
+## 2. Una marca que depende de otra
+Para una línea o un evento del mismo cliente, usa **Nueva submarca o línea de producto…**, en el menú de arriba. Toma los
+colores, las letras y los logotipos de la principal, y cambia con ella. Lo que cambies en la submarca pasa a ser suyo.
+
+## 3. El manual y las piezas
+**Crear manual** hace un documento de Flow con todo. En **Aplicaciones** haces la tarjeta, la carta, el cartel o las
+publicaciones: son diseños de Graphics y los terminas allí.
+
+En **Coherencia**, **Comprobar documentos** mira si los que usan la marca la respetan. Avisa; no corrige nada solo.
+
+## 4. Compártela
+En **Portal**, **Preparar paquete** junta logotipos, colores, manual y lo que tengas aprobado. **Compartir el paquete…** lo sube
+a tu Google Drive y te da un enlace para ver y descargar. Mientras sube puedes seguir trabajando.
+
+La fecha de **Caduca el** es un recordatorio: el enlace solo se cierra con **Dejar de compartir…**.
+
+## 5. Cuando la marca cambia
+Nada cambia solo. El Panel dice qué se ha quedado atrás. En **Aplicaciones**, **Actualizar todas…** pone al día las piezas de una
+vez; en **Manual de marca**, **Actualizar…** hace lo mismo con el manual. Lo que cambiaste a mano se conserva.
+
+Una pieza aprobada no se toca: se hace una copia nueva en borrador.
+
+Después prepara otro paquete, elige el enlace y pulsa **Poner al día**. Quien ya tiene el enlace verá lo nuevo.
+
+Ctrl+Z deshace los cambios de la marca, pero no los manuales, las piezas ni los enlaces que ya has hecho.
+"""),
     dict(id="events-sesion-completa", title="Editar una sesión de eventos de principio a fin",
          envs=["events"], categories=["fotografia.eventos"], level="inicial", minutes=10,
          techniques=["edición por lotes", "selección", "exportación"], programs=["Lightroom"],

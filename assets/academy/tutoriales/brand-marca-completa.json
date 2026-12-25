@@ -1,0 +1,39 @@
+{
+ "id": "brand-marca-completa",
+ "schema": 1,
+ "title": "Brand Studio: la marca de un cliente, de los colores al enlace",
+ "summary": "Crear la marca, hacer su manual y sus piezas, compartirla y ponerlo todo al día cuando cambia.",
+ "body_md": "## 1. Crea la marca\nPulsa **Nueva marca** y ponle nombre. En **Logotipos**, **Añadir archivo…** trae los que ya tienes; se quedan donde están. En\n**Color** y **Tipografía** eliges los colores y las letras. El Panel te dice qué falta.\n\nSi mueves un logotipo de carpeta, sale **Decir dónde está…**. Encuentra también los demás que estén en esa carpeta.\n\n## 2. Una marca que depende de otra\nPara una línea o un evento del mismo cliente, usa **Nueva submarca o línea de producto…**, en el menú de arriba. Toma los\ncolores, las letras y los logotipos de la principal, y cambia con ella. Lo que cambies en la submarca pasa a ser suyo.\n\n## 3. El manual y las piezas\n**Crear manual** hace un documento de Flow con todo. En **Aplicaciones** haces la tarjeta, la carta, el cartel o las\npublicaciones: son diseños de Graphics y los terminas allí.\n\nEn **Coherencia**, **Comprobar documentos** mira si los que usan la marca la respetan. Avisa; no corrige nada solo.\n\n## 4. Compártela\nEn **Portal**, **Preparar paquete** junta logotipos, colores, manual y lo que tengas aprobado. **Compartir el paquete…** lo sube\na tu Google Drive y te da un enlace para ver y descargar. Mientras sube puedes seguir trabajando.\n\nLa fecha de **Caduca el** es un recordatorio: el enlace solo se cierra con **Dejar de compartir…**.\n\n## 5. Cuando la marca cambia\nNada cambia solo. El Panel dice qué se ha quedado atrás. En **Aplicaciones**, **Actualizar todas…** pone al día las piezas de una\nvez; en **Manual de marca**, **Actualizar…** hace lo mismo con el manual. Lo que cambiaste a mano se conserva.\n\nUna pieza aprobada no se toca: se hace una copia nueva en borrador.\n\nDespués prepara otro paquete, elige el enlace y pulsa **Poner al día**. Quien ya tiene el enlace verá lo nuevo.\n\nCtrl+Z deshace los cambios de la marca, pero no los manuales, las piezas ni los enlaces que ya has hecho.",
+ "level": "intermedio",
+ "minutes": 12,
+ "result": "La marca con su manual, sus piezas y un enlace para que otros la usen sin PhootFlow.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "branding"
+ ],
+ "envs": [
+  "graphics",
+  "flow"
+ ],
+ "workspaces": [
+  "brand"
+ ],
+ "actions": [],
+ "techniques": [
+  "identidad de marca",
+  "manual de marca",
+  "papelería"
+ ],
+ "programs": [
+  "Illustrator",
+  "Canva"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

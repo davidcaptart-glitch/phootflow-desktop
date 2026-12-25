@@ -390,6 +390,20 @@ marca (el tejido de ese color y el arte en el color que mejor se lee encima), si
 abre la marca del documento y avisa si cambia. Mockups (D-326) en `brand_core/mockups.py` + `brand_studio/mockups_ui.py`.
 Pruebas en `tests/test_brand_ecosystem.py` y `tests/test_brand_mockups.py`. Lo de IA de la fase 7 sigue pendiente.
 
+### Cierre (26/12/2026, `docs/brand_cierre.md`)
+
+- Lo hecho con la marca (`KEEP` = manuales, aplicaciones, portal) no pasa por Ctrl+Z ni por las versiones: `_made` lo apunta y
+  guarda; `_keep_made` lo conserva al deshacer. Quitar de la lista y cambiar el estado sí se deshacen (`LIST_STEPS`).
+- Huella de la marca (`GL.brand_hash`): sin el portal ni la herencia; el paquete la guarda (`brand_hash`) y `PK.outdated` compara
+  con ella, no con la revisión.
+- Drive (`_run_drive`): el trabajo va sobre una copia de la marca y al acabar se apunta el enlace en la suya (`PK.put_share`), aunque
+  se haya guardado, cambiado de marca o cerrado entretanto. Una carpeta de Drive por enlace; si la subida se corta, a la papelera.
+- `brand_studio/open_docs.OpenDocs`: antes de escribir un diseño o un manual abierto en GRAPHICS o FLOW, se guarda lo de allí, y después
+  se vuelve a leer.
+- `BA.superseded` = aprobadas con copia más nueva: no cuentan como atrasadas. `update_all_apps` = «Actualizar todas…».
+- `find_file` = «Decir dónde está…» (conserva el id del archivo: la huella no cambia). `showEvent` relee la marca si cambió fuera.
+- `BS.for_others` = la copia .pfbrand sin enlaces, paquetes ni rutas.
+
 ---
 
 ## 12. Decisiones para David [D]
