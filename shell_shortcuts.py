@@ -4,8 +4,10 @@ No es otro sistema de vistas ni otra puerta. Un atajo es una ficha pequeña que 
 - a dónde: un módulo («vector») o un espacio («ws:tattoo»), por `Shell.switch`, que pregunta a `workspaces.gate`;
 - su sección (`WorkspaceFrame.go`) y cómo está por dentro (`inner`: en Tattoo «2D + 3D», en Vector el modo);
 - el reparto: `shell_views` (Dividida, Cuatro) y ventanas sueltas de `shell_detach`. Un espacio no cabe en un panel: ocupa la ventana;
-- con qué se empieza (`start`): «stay» lo que haya, «last» lo último, «new» algo nuevo de un tipo (`choices`) o «file» un archivo, por
-  `shell_open.open_in`.
+- con qué se empieza (`start`): «stay» lo que haya, «last» lo último, «new» algo nuevo de un tipo (`choices`), «file» un archivo, por
+  `shell_open.open_in`, o «copy» una copia nueva de ese archivo (`work_copy`, el original no se toca).
+
+Antes de saltar, `leave` guarda lo abierto y dice qué no se ha podido guardar; `jump` = eso + `run` + el viaje de vuelta de `shell_open`.
 
 Lleva y prepara: nunca cambia un trabajo hecho. «new» crea siempre un documento aparte. Si falta el módulo, la licencia, el tipo o el
 archivo, `plan` lo dice y deja en lo más cercano; `run` hace lo que el plan dice y devuelve los avisos. Los fijados de espacios (`ws_pins`) y
@@ -31,7 +33,7 @@ from textos import claro
 
 tr = SL.tr
 FILE = "atajos_inicio.json"
-STARTS = ("stay", "last", "new", "file")
+STARTS = ("stay", "last", "new", "file", "copy")
 MAX_ITEMS, MAX_NAME = 60, 60
 UI_MODE = {"split": "split", "quad": "four"}
 TATTOO_MM = (80.0, 120.0)
@@ -66,7 +68,7 @@ def clean(d) -> dict | None:
     s = out.get("start") if isinstance(out.get("start"), dict) else {}
     kind = s.get("kind") if s.get("kind") in STARTS else "stay"
     val = s.get("value") if isinstance(s.get("value"), str) else ""
-    out["start"] = {**s, "kind": "stay" if kind in ("new", "file") and not val else kind, "value": val}
+    out["start"] = {**s, "kind": "stay" if kind in ("new", "file", "copy") and not val else kind, "value": val}
     v = out.get("views")
     out["views"] = SV.from_dict(v) if not t.startswith("ws:") and isinstance(v, dict) and v.get("mode") in UI_MODE else None
     if out["views"]:
@@ -300,6 +302,9 @@ def _inner(target: str, view, section: str) -> str:
 
 def open_file(shell, target: str) -> str:
     """El archivo que hay abierto en ese sitio, para ofrecer «Este archivo». "" si no hay o aún no está guardado."""
+    if target == "events":                          # el trabajo es la sesión, no la foto que se mira
+        d = shell.events.src.text().strip()
+        return d if d and os.path.isdir(d) else ""
     if not target.startswith("ws:"):
         import shell_open as SO
         ref = SO.current_ref(shell) if SO.current(shell) == target else None
@@ -389,7 +394,7 @@ def plan(sc: dict, ent=None, cfg: str = "", screens=None) -> Plan:
         tail = tr("Te llevo a {m}, que es con lo que trabaja.").format(m=target_name(near)) if near else tr("Te quedas en la pantalla de inicio.")
         return Plan(False, near, notes=[f"{why} {tail}".strip()])
     p = Plan(True, t, dict(sc["start"]), sc["section"], sc["inner"])
-    if p.start["kind"] == "file" and not os.path.exists(p.start["value"]):
+    if p.start["kind"] in ("file", "copy") and not os.path.exists(p.start["value"]):
         p.notes.append(tr("No encuentro «{f}»: se ha movido o borrado. Te dejo en {m}.").format(
             f=os.path.basename(p.start["value"]), m=target_name(t)))
         p.start = {"kind": "last", "value": ""}
@@ -416,6 +421,21 @@ def plan(sc: dict, ent=None, cfg: str = "", screens=None) -> Plan:
     return p
 
 
+def work_name(path: str) -> str:
+    """Cómo se llama un trabajo para la persona: el nombre de dentro, que en los proyectos el archivo siempre se llama igual."""
+    if os.path.isdir(path):
+        return os.path.basename(os.path.normpath(path))
+    try:
+        if os.path.getsize(path) < 40_000_000 and os.path.splitext(path)[1].lower().startswith((".pf", ".json")):
+            with open(path, encoding="utf-8") as f:
+                n = json.load(f).get("name")
+            if isinstance(n, str) and n.strip():
+                return n.strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return os.path.splitext(os.path.basename(path))[0]
+
+
 def describe(sc: dict) -> str:
     """«Una ventana · algo nuevo», para la línea pequeña del botón."""
     v, w = sc.get("views"), len(sc.get("windows") or [])
@@ -425,13 +445,73 @@ def describe(sc: dict) -> str:
     if w:
         bits.append("1 ventana suelta" if w == 1 else f"{w} ventanas sueltas")
     s = sc["start"]
-    bits.append({"last": "lo último", "file": os.path.basename(s["value"])}.get(s["kind"], ""))
+    bits.append({"last": "lo último", "file": work_name(s["value"]), "copy": "copia de " + work_name(s["value"])}.get(s["kind"], ""))
     if s["kind"] == "new":
         try:
             bits.append("nuevo: " + next(n for i, n, _g in choices(sc["target"]) if i == s["value"]))
         except (StopIteration, ImportError, OSError, ValueError):
             bits.append("algo nuevo")
     return " · ".join(b for b in bits if b)
+
+
+def say(sc: dict) -> str:
+    """La línea pequeña del botón, con el sitio delante. Mira catálogos y archivos: se calcula al guardar (`sub`)."""
+    d = describe(sc)
+    return d if sc.get("views") or sc.get("inner") and sc["target"] == "ws:tattoo" else f"{target_name(sc['target'])} · {d}".rstrip(" ·")
+
+
+def line(sc: dict) -> str:
+    return sc["sub"] if isinstance(sc.get("sub"), str) and sc["sub"] else say(sc)
+
+
+def look(sc: dict, ent) -> tuple[bool, str]:
+    """(candado, qué pasa si se pulsa hoy); ("" si va bien). No abre catálogos: vale para pintar muchos."""
+    ok, why = _access(sc["target"], ent)
+    if not ok:
+        return True, plan(sc, ent).notes[0]
+    s = sc["start"]
+    if s["kind"] in ("file", "copy") and not os.path.exists(s["value"]):
+        return False, tr("No encuentro «{f}»: se ha movido o borrado").format(f=os.path.basename(s["value"]))
+    return False, ""
+
+
+def section_name(shell, sc: dict) -> str:
+    """«Sección «Probar en 3D»», para la ventanita."""
+    if not sc["section"]:
+        return tr("Un espacio de trabajo") if sc["target"].startswith("ws:") else tr("Un módulo de PhootFlow")
+    fr = _frame(_view(shell, sc["target"])) if not sc["target"].startswith("ws:") or sc["target"] in shell._ws_views() else None
+    t = ""
+    if fr is not None and sc["section"] in fr.keys():
+        it = fr.nav.item(fr.keys().index(sc["section"]))
+        t = (it.data(0x0100) if isinstance(it.data(0x0100), str) else "") or it.text().strip() or it.toolTip().split("\n")[0].strip()
+    return tr("Sección «{s}»").format(s=t) if t else tr("Un espacio de trabajo")
+
+
+def file_filter(target: str) -> str:
+    import shell_open as SO
+    if target.startswith("ws:"):
+        from workspaces import registry as R
+        ws = R.get(target)
+        ext = [ws.file_ext] if ws is not None and ws.file_ext else []
+    else:
+        ext = [".json"] if target == "graphics" else [e for e, t in SO.DOC_EXT.items() if t == target]
+    return f"{target_name(target)} ({' '.join('*' + e for e in ext)})" if ext else tr("Todos los archivos (*.*)")
+
+
+SCREENS = ("welcome", "first_run", "settings_screen", "links_screen", "modules_screen", "collab_screen", "spaces")
+
+
+def current(shell) -> str:
+    import shell_open as SO
+    return SO.current(shell)
+
+
+def at_work(shell) -> bool:
+    """¿Se ve un sitio de trabajo que se pueda guardar, o el inicio y otras pantallas del programa?"""
+    w = getattr(getattr(shell, "stack", None), "currentWidget", lambda: None)()
+    orders = getattr(shell, "ai_orders", None)
+    return bool(current(shell)) and not any(w is not None and w is getattr(shell, k, None) for k in SCREENS) \
+        and not (orders is not None and orders.shown())
 
 
 # ------------------------------------------------------------------ ir
@@ -516,7 +596,14 @@ def _begin(shell, p: Plan) -> None:
         return
     if kind == "last":
         val = _last(shell, p.target)
-    if kind in ("last", "file") and val:
+    if kind == "copy":
+        import work_copy as WC
+        try:
+            val = WC.copy_work(getattr(shell, "cfg_dir", "") or _cfg(shell), val)
+        except WC.CopyError as e:
+            p.notes.append(tr("No se ha podido hacer la copia: {e}. El original no se ha tocado.").format(e=e))
+            return
+    if kind in ("last", "file", "copy") and val:
         import shell_open as SO
         if not SO.open_in(shell, p.target, val):
             p.notes.append(tr("No se ha podido abrir «{f}».").format(f=os.path.basename(val)))
@@ -554,3 +641,105 @@ def _place(shell, p: Plan) -> None:
             view.try3d.set_mode(p.inner)
     elif p.target == "vector":
         view.set_persona(p.inner)
+
+
+# ------------------------------------------------------------------ salir de donde se está y volver
+def leave(shell) -> str:
+    """Guarda lo abierto a la vista, como al cambiar de módulo. "" si está a salvo; si no, qué no se ha podido guardar."""
+    import shell_open as SO
+    here = [SO.current(shell)]
+    panes = getattr(shell, "panes", None)
+    if panes is not None and panes.active():
+        here += [p["env"] for p in panes.host.state["panes"] if p.get("env")]
+    det = getattr(shell, "detach", None)
+    here += list(getattr(det, "wins", None) or ())
+    if here[0].startswith("ws:"):
+        here.append("vector")                        # la prestada: el dibujo que hay bajo la banda del espacio
+    for env in dict.fromkeys(here):
+        if env == LIBRARY or (not env.startswith("ws:") and hasattr(shell, "made") and shell.made(env) is None):
+            continue
+        why = _save(_view(shell, env), env)
+        if why:
+            return f"{target_name(env)}: {why}"
+    return ""
+
+
+def _save(view, env: str) -> str:
+    try:
+        if env == "studio":
+            view._save_cur()
+        elif env == "sculpt":
+            view.save_now(wait=True)
+            return tr("no se ha podido guardar la figura") if view._unsaved else ""
+        elif env == "events":
+            view.save()
+        elif hasattr(view, "save_now"):
+            if view.save_now() is False and getattr(view, "doc", None):
+                return _said(view) or tr("no se ha podido guardar")
+        elif hasattr(view, "_save_doc"):
+            view._save_doc()
+    except OSError as e:
+        return claro(e)
+    if env == "forms":
+        doc = getattr(getattr(view, "s", None), "doc", None)
+        bad = view.inside is None and not view.fresh and doc is not None and doc is not view._last
+        return tr("no se ha podido guardar la pieza") if bad else ""
+    h = getattr(view, "history", None) if env == "vector" else getattr(view, "hist", None)
+    if h is not None and getattr(view, "doc", None) and not getattr(view, "fresh", False):
+        d = h.dirty if hasattr(type(h), "dirty") or hasattr(h, "dirty") else False
+        d = d() if callable(d) else d
+        if d and (env != "vector" or view.path):
+            return _said(view) or tr("no se ha podido guardar")
+    return _said(view) if env in ("graphics", "edits") else ""
+
+
+def _said(view) -> str:
+    """Lo que el propio módulo ha dicho al no poder guardar."""
+    for k in ("saved_lbl", "st_msg", "state_lbl", "status"):
+        t = getattr(view, k, None)
+        t = t.text() if t is not None and hasattr(t, "text") else ""
+        if t.startswith(("No se pudo", "No se ha podido", "Sin guardar:")):
+            return t
+    return ""
+
+
+def jump(shell, sc: dict) -> Result:
+    """`run` con vuelta: `shell_open.go_back` deja lo de antes como estaba. Quien llama ya ha pasado por `leave`."""
+    import shell_open as SO
+    home = not at_work(shell)
+    was = None if home else capture(shell, "")
+    ref = open_file(shell, was["target"]) if was and was["target"] != LIBRARY else ""
+    if was:
+        was["windows"] = []
+        was["start"] = {"kind": "file" if ref else "stay", "value": ref}
+    r = run(shell, sc)
+    if r.target:
+        where = was["target"] if was else "home"
+        label = tr("Volver al inicio") if home else tr("Volver a {m}").format(m=target_name(where)) + (f" · {work_name(ref)}" if ref else "")
+
+        def back(_use=True):
+            if home:
+                import shell_welcome_host as WH
+                WH.show(shell)
+                return
+            if ref and _same(open_file(shell, where), ref):
+                was["start"] = {"kind": "stay", "value": ""}       # sigue abierto: ni se vuelve a leer
+            leave(shell)
+            run(shell, was)
+        back.shortcut = True
+        t = SO._trips(shell)
+        t.append({"desde": where, "destino": r.target, "ref": ref or None, "label": label, "cb": back})
+        del t[:-SO.TRIPS_MAX]
+    return r
+
+
+def _same(a: str, b: str) -> bool:
+    return bool(a and b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def way_back(shell) -> str:
+    """«Volver a VECTOR · Logo» si el último viaje fue con un atajo y se sigue en ese sitio; "" si no."""
+    import shell_open as SO
+    t = SO._trips(shell)
+    ok = t and getattr(t[-1]["cb"], "shortcut", False) and SO.current(shell) == t[-1]["destino"]
+    return t[-1]["label"] if ok and at_work(shell) else ""
