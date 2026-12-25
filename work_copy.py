@@ -18,7 +18,6 @@ import json
 import os
 import re
 import shutil
-import uuid
 
 from textos import claro
 
@@ -123,22 +122,10 @@ class _Job:
         return self.of(path) if isinstance(path, str) and os.path.isabs(path) and can_copy(path) else ""
 
     # ------------------------------------------------------------------ módulos
-    def _pixels(self, doc: dict) -> bool:
-        ids: dict[tuple, tuple] = {}
-        for n in _dicts(doc):
-            if n.get("type") != "raster" or not n.get("id"):
-                continue
-            k = (n["id"], n.get("src") or "")
-            if k not in ids:
-                nid, src = "r" + uuid.uuid4().hex[:10], ""
-                if k[1]:
-                    src = os.path.join(os.path.dirname(os.path.normpath(k[1])), nid)
-                    if os.path.isdir(k[1]):
-                        self.made.append(src)
-                        shutil.copytree(k[1], src)
-                ids[k] = (nid, src)
-            n["id"], n["src"] = ids[k]
-        return bool(ids)
+    def _pixels(self, doc: dict, path: str) -> bool:
+        """La misma función que «Duplicar el documento» de VECTOR."""
+        import vector_raster as VRA
+        return bool(VRA.separate(doc, path, made=self.made))
 
     def vector(self, path: str) -> None:
         import vector_model as VM
@@ -147,7 +134,7 @@ class _Job:
         name = next_name(doc.get("name") or os.path.splitext(os.path.basename(path))[0], stems)
         new = self._new(path, os.path.join(folder, (re.sub(r'[<>:"/\\|?*]', "", name).strip() or "Dibujo (copia)") + VM.EXT))
         doc["name"] = name
-        self._pixels(doc)
+        self._pixels(doc, new)
         VM.save(doc, new)
 
     def graphics(self, path: str) -> None:
@@ -285,7 +272,7 @@ class _Job:
             if _key(p).startswith(_key(root) + os.sep):          # el dibujo ya es de la copia; faltan sus capas de pintura
                 import vector_model as VM
                 doc = VM.load(p)
-                if not self._pixels(doc):
+                if not self._pixels(doc, p):
                     continue
                 VM.save(doc, p)
             else:

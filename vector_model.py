@@ -274,6 +274,8 @@ def clone(node: dict) -> dict:
     c = copy.deepcopy(node)
     for n, _, _ in walk(c):
         n["id"] = new_id()
+        if isinstance(n.get("mask"), dict):          # con el mismo id, pintar en la máscara de la copia pintaría en la del original
+            n["mask"]["id"] = new_id()
     return c
 
 

@@ -15,7 +15,10 @@ además cambia `bounds` y `rev` del nodo con `tx.set`, así el lienzo sabe que h
 """
 from __future__ import annotations
 
+import hashlib
 import os
+import shutil
+import uuid
 
 import cv2
 import numpy as np
@@ -57,6 +60,7 @@ class Pixels:
     def __init__(self, src: str = ""):
         self.surface = DR.TileSurface()
         self.dirty: set = set()        # teselas cambiadas desde el último guardado (también las quitadas)
+        self.home = src                # la carpeta que tiene estos mismos píxeles
         self.version: dict = {}        # tesela -> contador (caché de imágenes del pintor)
         if src and os.path.isdir(src):
             for f in os.listdir(src):
@@ -247,42 +251,114 @@ def _write_tile(path: str, t: np.ndarray) -> None:
         os.replace(tmp, path)
 
 
-def assign_src(n: dict, resources_dir: str) -> str:
-    """Carpeta de las teselas del nodo (dentro de `vectores\\recursos`) si aún no tiene."""
-    if not n.get("src"):
-        n["src"] = os.path.join(resources_dir, "raster", n["id"])
-    return n["src"]
+# De quién es la carpeta de teselas: `n["own"]` = «id del nodo|ruta del dibujo». Solo se escribe en una carpeta propia. Un dibujo copiado
+# (duplicado antes de este arreglo, «Guardar como», una copia hecha en el Explorador) lleva la carpeta del otro: lee de ella y, para guardar,
+# estrena la suya. Sin `own` (dibujos de antes) no se sabe si la comparte: esa carpeta no se vuelve a tocar y lo primero que se pinta va a otra.
+def _same(a: str, b: str) -> bool:
+    (i, p), (j, q) = str(a).partition("|")[::2], str(b).partition("|")[::2]
+    return i == j and _norm(p) == _norm(q)
 
 
-def save(n: dict, resources_dir: str | None = None) -> int:
-    """Escribe las teselas cambiadas (y borra las que ya no hay). Devuelve cuántas tocó."""
-    if n.get("src") and os.path.basename(os.path.normpath(n["src"])) != n["id"]:
-        # copia de otro nodo (duplicar, pegar): sus teselas van a su propia carpeta, nunca a la del original
-        p = pixels(n)
-        n["src"] = os.path.join(os.path.dirname(os.path.normpath(n["src"])), n["id"])
-        p.touch(list(p.surface.tiles))
-    p = _PIXELS.get(n["id"])
-    if p is None or not p.dirty:
+def _norm(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path)) if path else ""
+
+
+def _owner(n: dict, path: str | None) -> str:
+    return f"{n['id']}|{os.path.abspath(path) if path else ''}"
+
+
+def _new_folder(parent: str, nid: str) -> str:
+    d = os.path.join(parent, nid)
+    while os.path.exists(d):
+        d = os.path.join(parent, f"{nid}-{uuid.uuid4().hex[:6]}")
+    return d
+
+
+def save(n: dict, resources_dir: str | None = None, path: str | None = None) -> int:
+    """Escribe las teselas cambiadas (y borra las que ya no hay). Devuelve cuántas tocó. `path` = el dibujo que se guarda."""
+    p, src, own = _PIXELS.get(n["id"]), n.get("src") or "", _owner(n, path)
+    copied = n.get("pix_of") not in (None, n["id"])             # recién duplicado o pegado: aún con los píxeles del otro
+    mine = bool(src) and _same(n.get("own") or "", own)
+    if src and not copied and (mine or not n.get("own")) and (p is None or (p.home == src and not p.dirty)):
         return 0
-    if not n.get("src"):
-        if not resources_dir:
+    if not (mine and p is not None and p.home == src):          # la carpeta no es suya: todo a una nueva
+        p = pixels(n)
+        if not p.surface.tiles and not p.dirty:
+            return 0                                             # nada que guardar (o su carpeta no está ahora): no se pierde el enlace
+        if not src and not resources_dir:
             raise ValueError("el nodo raster no tiene carpeta de teselas")
-        assign_src(n, resources_dir)
-    os.makedirs(n["src"], exist_ok=True)
+        src = _new_folder(os.path.dirname(os.path.normpath(src)) if src else os.path.join(resources_dir, "raster"), n["id"])
+        p.touch(list(p.surface.tiles))
+    os.makedirs(src, exist_ok=True)
     done = 0
     for k in list(p.dirty):
-        path = os.path.join(n["src"], f"{k[0]}_{k[1]}.png")
+        f = os.path.join(src, f"{k[0]}_{k[1]}.png")
         t = p.surface.tiles.get(k)
         if t is None:
             try:
-                os.remove(path)
+                os.remove(f)
             except OSError:
                 pass
         else:
-            _write_tile(path, t)
+            _write_tile(f, t)
         done += 1
     p.dirty.clear()
+    p.home = n["src"] = src
+    n["own"] = own
     return done
+
+
+_LEAF_KEYS = ("subs", "style", "pts", "runs", "transform", "bounds", "px")
+
+
+def everywhere(x) -> list[dict]:
+    """Todos los nodos raster, también en máscaras, símbolos, patrones y dibujos deformados."""
+    out, todo = [], [x]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            if x.get("type") == "raster" and x.get("id"):
+                out.append(x)
+            todo += [v for k, v in x.items() if k not in _LEAF_KEYS and isinstance(v, (dict, list))]
+        else:
+            todo += [v for v in x if isinstance(v, (dict, list))]
+    return out[::-1]
+
+
+def separate(doc: dict, path: str, folder: str | None = None, made: list | None = None) -> dict:
+    """`doc` es la copia de un dibujo ya guardado y va a guardarse en `path`: sus pinturas pasan a tener id y carpeta propios (en `folder`
+    o junto a la del original, que solo se lee). → {id de antes: id nuevo}. `made` recibe las carpetas creadas, para quitarlas si algo falla."""
+    ids: dict[tuple, tuple] = {}
+    for n in everywhere(doc):
+        k = (n["id"], n.get("src") or "")
+        if k not in ids:
+            nid, src = "r" + uuid.uuid4().hex[:10], k[1]
+            if src and os.path.isdir(src):
+                src = os.path.join(folder or os.path.dirname(os.path.normpath(src)), nid)
+                if made is not None:
+                    made.append(src)
+                shutil.copytree(k[1], src)
+            ids[k] = (nid, src, f"{nid}|{os.path.abspath(path)}" if src != k[1] else "?|")
+        n["id"], n["src"], n["own"] = ids[k]
+        n.pop("pix_of", None)
+    return {k[0]: v[0] for k, v in ids.items()}
+
+
+def claim(doc: dict, path: str) -> dict:
+    """Al abrir `path`: las pinturas que no son suyas estrenan id, para que en memoria no se mezclen con las del otro dibujo que las usa.
+    No escribe nada, y el id es siempre el mismo al volver a abrir. También separa dos máscaras del mismo dibujo que compartían los píxeles
+    (al duplicar un objeto con máscara de pintura, antes de este arreglo)."""
+    times: dict[str, int] = {}
+    shown = raster_nodes(doc)
+    here = {id(n) for n in shown}
+    for n in shown + [x for x in everywhere(doc) if id(x) not in here]:
+        old, src = n["id"], n.get("src") or ""
+        k = times.get(old, 0) if id(n) in here else 0
+        times[old] = k + 1
+        if src and (k or not _same(n.get("own") or "", _owner(n, path))):
+            n["id"] = "r" + hashlib.sha1(f"{src}|{_norm(path)}|{k}".encode("utf-8")).hexdigest()[:10]
+            n.pop("pix_of", None)
+    return doc
 
 
 def raster_nodes(doc: dict):
@@ -301,8 +377,16 @@ def raster_nodes(doc: dict):
     return out
 
 
-def save_all(doc: dict, resources_dir: str) -> int:
-    return sum(save(n, resources_dir) for n in raster_nodes(doc))
+def save_all(doc: dict, resources_dir: str, path: str | None = None) -> int:
+    """Las pinturas del dibujo que se va a guardar en `path`."""
+    done, seen = 0, {}
+    for n in raster_nodes(doc) + everywhere(doc):
+        first = seen.setdefault(n["id"], n)
+        if first is n:
+            done += save(n, resources_dir, path)
+        elif first.get("src"):                                   # el original de un símbolo: la misma pintura que su copia
+            n["src"], n["own"] = first["src"], first.get("own", "")
+    return done
 
 
 def flatten(n: dict) -> tuple[np.ndarray, tuple] | None:

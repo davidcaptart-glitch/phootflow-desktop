@@ -1573,7 +1573,8 @@ class VectorView(QWidget):
                 self.save_now()
                 self.st_msg.setText(f"SVG abierto: {rep.summary()}")
             else:
-                self.set_document(VM.load(p), p)
+                import vector_raster as VRA
+                self.set_document(VRA.claim(VM.load(p), p), p)
             return True
         except (OSError, ValueError, SyntaxError) as e:
             if not quiet:
@@ -1586,7 +1587,7 @@ class VectorView(QWidget):
             return
         try:
             import vector_raster as VRA
-            VRA.save_all(self.doc, os.path.join(self.dir, "recursos"))  # teselas cambiadas de la pintura
+            VRA.save_all(self.doc, os.path.join(self.dir, "recursos"), self.path)  # teselas cambiadas de la pintura
             VM.save(self.doc, self.path)
             self.history.mark_saved()
             self.st_msg.setText("Guardado")
@@ -1614,10 +1615,21 @@ class VectorView(QWidget):
         self.save_now()
 
     def duplicate_document(self) -> None:
+        import vector_raster as VRA
         self.save_now()
-        doc = copy.deepcopy(self.doc)
+        if self.path and self.history.dirty:          # no se pudo guardar (ya lo dice abajo): la copia saldría sin lo último
+            return
+        doc, made = copy.deepcopy(self.doc), []
         doc["name"] = self.doc.get("name", "") + " (copia)"
-        self.set_document(doc, self._unique_path(doc["name"]))
+        path = self._unique_path(doc["name"])
+        try:
+            VRA.separate(doc, path, made=made)
+        except OSError as e:
+            for d in made:
+                shutil.rmtree(d, True)
+            self.st_msg.setText(f"No se pudo duplicar: {claro(e)}")
+            return
+        self.set_document(doc, path)
         self.history.dirty = True
         self.save_now()
 
