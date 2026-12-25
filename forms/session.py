@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 
 from . import doc as D
+from . import helpers as HE
 
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
@@ -95,6 +96,7 @@ class Session:
         fn(D.first(new))
         if new == self.doc:
             return self.result
+        HE.remember(D.first(new), (self.result or {}).get("helpers"))
         redo = self._redo[:]
         self._undo.append((name, self.doc))
         self._redo.clear()

@@ -638,6 +638,7 @@ class State:
         self.loose: dict | None = None                          # un corte sobre todo el conjunto (`_everywhere`)
         self.gems: dict[str, dict] = {}                         # {engaste: sus gemas en su sitio} (`occt_gems`)
         self.reliefs: dict[str, dict] = {}                      # {grabado o relieve: lo que ocupa y lo que queda debajo} (`occt_relief`)
+        self.helpers: dict[str, dict] = {}                      # {auxiliar: dónde está, su cuerpo y si ha perdido el apoyo} (`occt_helpers`)
         self.dry: list | None = None                            # con una lista, las herramientas se apuntan aquí y el cuerpo no se toca (`_peek`)
 
     @property
@@ -684,7 +685,7 @@ class State:
         s.sketches, s.tools = dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
         s.refs, s.seams, s.gems = self.refs, dict(self.seams), dict(self.gems)
-        s.reliefs = dict(self.reliefs)
+        s.reliefs, s.helpers = dict(self.reliefs), dict(self.helpers)
         return s
 
 
@@ -700,7 +701,7 @@ def _target(st: State, s: dict) -> str:
         ids = [s["face"].get("body") or st.first]
     if t in ("hole", "slot", "extrude", "revolve") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
-        ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
+        ids = [k] if (k := _plane_home(st, pl)) else []
     elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange") and "loop" not in s:
         ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim", "gems") else s["edges"] if t != "shell" else s["open"])] or ids
     elif t in ("linear", "circular", "mirror") and s["of"] != "body":
@@ -787,16 +788,31 @@ def _reach(shape) -> float:
     return math.sqrt(box.SquareExtent()) + 1.0
 
 
+def _helper_plane(st: "State", pl: dict) -> Frame:
+    from .occt_helpers import plane
+    return plane(st, pl)[0]
+
+
+def _plane_home(st: "State", pl) -> str:
+    """El cuerpo del que cuelga un plano: el de su cara o el de su auxiliar. «» = de ninguno."""
+    if not isinstance(pl, dict):
+        return ""
+    return st.helpers.get(pl["helper"], {}).get("body", "") if "helper" in pl else pl["face"].get("body") or st.first
+
+
 def op_sketch(st: State, s: dict) -> None:
     pl = s["plane"]
     if isinstance(pl, dict):
-        if not st.bodies:
-            raise Lost("El croquis se apoya en una cara y aún no hay pieza")
-        b = st.at(pl["face"])
-        frs = [face_frame(b.map.FindKey(i + 1)) for i in find_faces(b, st.kin, pl["face"])]
-        fr = frs[0]
-        if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
-            raise Doubt("La cara del croquis ahora podría ser más de una")
+        if "helper" in pl:
+            fr = _helper_plane(st, pl)
+        else:
+            if not st.bodies:
+                raise Lost("El croquis se apoya en una cara y aún no hay pieza")
+            b = st.at(pl["face"])
+            frs = [face_frame(b.map.FindKey(i + 1)) for i in find_faces(b, st.kin, pl["face"])]
+            fr = frs[0]
+            if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
+                raise Doubt("La cara del croquis ahora podría ser más de una")
         if s["offset"]:
             fr = Frame(tuple(o + n * s["offset"] for o, n in zip(fr.o, fr.n)), fr.x, fr.n)
     else:
@@ -862,10 +878,20 @@ def op_extrude(st: State, s: dict) -> None:
                         s["op"] if r is regs[0] or s["op"] == "cut" else "add", s["id"])
 
 
+def _in_plane(st: State, fr: Frame, d: dict) -> list:
+    """Un eje de la pieza, en las medidas del croquis que gira."""
+    p, u = _direction(st, d)
+    w = [a - b for a, b in zip(p, fr.o)]
+    if abs(sum(a * b for a, b in zip(u, fr.n))) > 1e-7 or abs(sum(a * b for a, b in zip(w, fr.n))) > 1e-5:
+        raise ValueError("El eje tiene que estar en el plano del croquis")
+    a = [sum(x * y for x, y in zip(w, e)) for e in (fr.x, fr.y)]
+    return [tuple(a), tuple(c + sum(x * y for x, y in zip(u, e)) for c, e in zip(a, (fr.x, fr.y)))]
+
+
 def op_revolve(st: State, s: dict) -> None:
     fr, sk = st.sketches[s["sketch"]]
     regs = _regions(sk, fr, s.get("pick"))
-    p, q = s["axis"]
+    p, q = _in_plane(st, fr, s["axis"]) if isinstance(s["axis"], dict) else s["axis"]
     u = [b - a for a, b in zip(p, q)]
     m = math.hypot(*u)
     o, d = fr.pt(p), [fr.x[k] * u[0] / m + fr.y[k] * u[1] / m for k in range(3)]
@@ -1361,6 +1387,14 @@ def _hollow(st: State, s: dict, gone: list[int], t: float, every: bool) -> Body 
 def _direction(st: State, d) -> tuple[tuple, tuple]:
     """(punto, dirección) de un eje: «X», «Y», «Z» por el origen, una arista recta o redonda, o una cara plana, cilíndrica o
     cónica. `d["d"]` = hacia dónde miraba al elegirlo: el sentido no se da la vuelta solo."""
+    if isinstance(d, dict) and "helper" in d:
+        h = st.helpers.get(d["helper"])
+        if h is None:
+            raise Lost("El auxiliar elegido ya no está")
+        if h["kind"] == "point":
+            raise ValueError("Un punto no marca una dirección")
+        k = sum(a * b for a, b in zip(h["n"], d.get("d") or h["n"]))
+        return tuple(h["c"] if h["kind"] == "plane" else h["o"]), tuple(h["n"]) if k > 0 else tuple(-x for x in h["n"])
     if isinstance(d, str):
         return (0.0, 0.0, 0.0), {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}[d]
     got = []
@@ -1505,7 +1539,10 @@ def op_mirror(st: State, s: dict) -> None:
     if st.body is None:
         raise ValueError("No hay pieza que reflejar")
     pl = s["plane"]
-    if isinstance(pl, dict):
+    if isinstance(pl, dict) and "helper" in pl:
+        fr = _helper_plane(st, pl)
+        o = tuple(a + n * s["offset"] for a, n in zip(fr.o, fr.n))
+    elif isinstance(pl, dict):
         b = st.at(pl["face"])
         frs = [face_frame(b.map.FindKey(i + 1)) for i in find_faces(b, st.kin, pl["face"])]
         fr = frs[0]
@@ -1539,9 +1576,17 @@ def op_place(st: State, s: dict) -> None:
         if st.focus in _chain(st.into, g["body"]):
             to = lambda v, kind: _xyz(kind(*v).Transformed(tr))  # noqa: E731
             st.gems[k] = {**g, "at": [{**x, "o": to(x["o"], gp_Pnt), "n": to(x["n"], gp_Vec), "x": to(x["x"], gp_Vec)} for x in g["at"]]}
+    for k, h in list(st.helpers.items()):
+        if h["body"] and st.focus in _chain(st.into, h["body"]):
+            from .occt_helpers import moved
+            st.helpers[k] = moved(h, tr)
+    for k, r in list(st.reliefs.items()):
+        if st.focus in _chain(st.into, r["body"]):
+            pt, vec = (lambda v: _xyz(gp_Pnt(*v).Transformed(tr))), (lambda v: _xyz(gp_Vec(*v).Transformed(tr)))
+            st.reliefs[k] = {**r, "frame": {a: (pt if a == "o" else vec)(v) for a, v in r["frame"].items()}, "box": r["box"] and [[pt(p) for p in side] for side in r["box"]]}
     for k, (fr, sk) in list(st.sketches.items()):
         pl = sk["plane"]
-        if isinstance(pl, dict) and st.focus in _chain(st.into, pl["face"].get("body") or st.first):
+        if (h := _plane_home(st, pl)) and st.focus in _chain(st.into, h):
             o, x, n = gp_Pnt(*fr.o).Transformed(tr), gp_Vec(*fr.x).Transformed(tr), gp_Vec(*fr.n).Transformed(tr)
             st.sketches[k] = (Frame(_xyz(o), _xyz(x), _xyz(n)), sk)
 
@@ -1611,10 +1656,16 @@ def op_relief(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def op_helper(st: State, s: dict) -> None:
+    from .occt_helpers import op_helper as go
+    go(st, s)
+
+
+APPLY = {"helper": op_helper, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
+_LOST: set[str] = set()                                       # los pasos de un auxiliar que ha perdido su apoyo
 _CACHE: collections.OrderedDict[str, tuple] = collections.OrderedDict()
 
 
@@ -1643,7 +1694,10 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
     st, failed, key = State(), [], ""
     rounds: dict[str, list] = {}
     for n, s in enumerate(steps):
-        key = hashlib.sha1((key + json.dumps(s, sort_keys=True)).encode()).hexdigest()
+        last = s.get("last") if s["type"] == "helper" else None
+        key = hashlib.sha1((key + json.dumps({k: v for k, v in s.items() if last is None or k != "last" or s["how"] == "fixed"}, sort_keys=True)).encode()).hexdigest()
+        if last is not None and key in _LOST:                  # el último sitio de un auxiliar solo cuenta cuando ha perdido su apoyo
+            key = hashlib.sha1((key + json.dumps(last)).encode()).hexdigest()
         hit = _CACHE.get(key)
         RU.tick()
         if hit:
@@ -1659,7 +1713,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                 else:
                     if s.get("sketch") and s["sketch"] not in new.sketches:
                         raise ValueError("Su croquis tiene un fallo")
-                    if s["type"] != "sketch" and not s.get("ref"):
+                    if s["type"] not in ("sketch", "helper") and not s.get("ref"):
                         new.focus = _target(new, s)
                     (_everywhere if s.get("all") else APPLY[s["type"]])(new, s)
                     RU.tick()
@@ -1674,6 +1728,9 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                 rd = [_edge_info(e) for e in s["_edges"]]
             s.pop("_edges", None)
             st = new
+            if last is not None and st.helpers.get(s["id"], {}).get("lost") and key not in _LOST:
+                _LOST.add(key)
+                key = hashlib.sha1((key + json.dumps(last)).encode()).hexdigest()
             _CACHE[key] = (st, bad, rd)
             while len(_CACHE) > max(KEEP, 2 * len(steps)):
                 _CACHE.popitem(last=False)
@@ -1922,6 +1979,8 @@ def _rebuild(data, d, progress) -> dict:
         out["gems"] = st.gems
     if st.reliefs:
         out["reliefs"] = st.reliefs
+    if st.helpers:
+        out["helpers"] = st.helpers
     if data.get("touch") is not None:
         from .occt_weld import touching
         out["touch"] = touching(st, data["touch"])
@@ -1991,7 +2050,7 @@ def _peek(data, d, progress) -> dict:
     try:
         if s.get("error"):
             raise ValueError(s["error"])
-        if s["type"] != "sketch" and not s.get("ref"):
+        if s["type"] not in ("sketch", "helper") and not s.get("ref"):
             st.focus = _target(st, s)
         APPLY[s["type"]](st, s)
     except Exception as e:                                     # noqa: BLE001 - se sabrá al terminar de escribir
