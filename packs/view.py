@@ -120,6 +120,7 @@ class PackWindow(QWidget):
             self.rows = PP.rows(self.doc, self.ev)
             for pid, paths in PP.propose(self.doc, self.ev, self.rows).items():
                 PE.set_photos(pack, pid, paths)
+            PP.keep_frames(pack, self.rows)
         return pack
 
     def save(self) -> None:
@@ -391,6 +392,7 @@ class PackWindow(QWidget):
         else:
             cur = [path]
         PE.set_photos(self.pack, pid, cur)
+        PP.keep_frames(self.pack, getattr(self, "rows", []) or [])
         self.save()
         self.refresh()
 

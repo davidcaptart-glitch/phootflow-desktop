@@ -19,6 +19,7 @@ import os
 import graphics_engine as G
 from packs import engine as PE
 from packs import kinds as K
+from packs import photos as PP
 from packs import shapes as SH
 from packs import styles as ST
 
@@ -108,6 +109,18 @@ def _items(L: dict, value) -> str:
     return t.upper() if L.get("upper") else t
 
 
+# Reglas del pintor para cualquier estilo:
+# - lo más pequeño que se lee en cada medida (fracción del ancho): en el móvil, ≈ 9 pt en un post o una historia;
+#   en el cartel A3, 9 pt a 300 ppp;
+# - en la historia, lo que tapa Instagram arriba (nombre y barra) y abajo (responder): sin capas propias, el diseño
+#   va en la franja que se ve; solo lo que va de arriba abajo (fondo, foto a sangre) ocupa la pieza entera;
+# - una capa puede tener otra caja en una medida (`"at": {"story": [x, y, w, h]}`) o ir solo en algunas
+#   (`"only": ["story"]`).
+MIN_READ = {"post": 0.032, "story": 0.032, "poster": 0.013}
+SAFE = {"story": (0.13, 0.82)}
+HEADS = 0.12         # sin datos de la foto: el encuadre mira a la parte de arriba
+
+
 def _alpha(hexc: str, a) -> str:
     return hexc[:7] + f"{int(max(0.0, min(1.0, float(a))) * 255):02X}"
 
@@ -116,6 +129,7 @@ LINE_NAMES = {"porteria": "Portería", "defensa": "Defensa", "medio": "Medio", "
 
 
 def _text(d, x, y, w, h, text, st, pal, L, size):
+    size = max(size, float(L.get("_min", 0)))          # nunca por debajo de lo que se lee en esa medida
     f = _font(st, L.get("font", "text"))
     el = G.base_el("text", x, y, w, h, text=text, font=f["family"], size=round(size, 1), bold=bool(f.get("bold")),
                    italic=bool(f.get("italic")), color=ST.color(pal, L.get("color"), pal["ink"]),
@@ -125,10 +139,19 @@ def _text(d, x, y, w, h, text, st, pal, L, size):
     return el
 
 
+def _band(box, top: float, bottom: float) -> list[float]:
+    """Una caja del post en la franja que se ve de la historia; lo que va de arriba abajo, entero."""
+    x, y, w, h = box
+    if y <= 0.001 and y + h >= 0.999:
+        return list(box)
+    return [x, top + y * (bottom - top), w, h * (bottom - top)]
+
+
 def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None = None) -> tuple[dict, dict]:
     """La pieza en esa medida como diseño de GRAPHICS."""
     pal = ST.palette(st, pack.get("data", {}).get("colors") or [], pack.get("club_colors", True))
     own_layers, own = ST.layers(st, piece, size_id)
+    safe = SAFE.get(size_id) if not own else None
     own = True                       # las capas van en 0..1: valen tal cual en cualquier medida
     W, H, unit = page_size(size_id)
     if unit == "mm":
@@ -148,7 +171,13 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
         st_slot = slots.get(sid) if sid else None
         if st_slot and st_slot.get("left"):
             continue                                  # «Dejarla así»: hueco limpio
-        box = st_slot["box"] if st_slot and st_slot.get("box") and own else L["box"]
+        if L.get("only") and size_id not in L["only"]:
+            continue
+        at = (L.get("at") or {}).get(size_id)
+        box = st_slot["box"] if st_slot and st_slot.get("box") and own else (at or L["box"])
+        if safe and not at:
+            box = _band(box, *safe)
+        L = dict(L, _min=MIN_READ.get(size_id, 0) * W)
         x, y, w, h = box[0] * W, box[1] * H, box[2] * W, box[3] * H
         size = float(L.get("size", 0.05)) * W
         tag = {"pack": {"piece": piece, "slot": sid, "layer": i}} if sid else {"pack": {"piece": piece, "layer": i}}
@@ -194,7 +223,13 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
                 r = PE.fit(text, w, size, measure=_measure(f))
                 info["fits"][(piece, sid, size_id)] = (w, size)
                 size = r["size"]
-            new.append(_text(d, x, y, w, h, text, st, pal, L, size))
+            el = _text(d, x, y, w, h, text, st, pal, L, size)
+            if L.get("line_colors") and "\n" in text:   # un color por línea («DÍA DE» blanco, «PARTIDO» amarillo)
+                lines = text.split("\n")
+                cols = [ST.color(pal, c, el["color"]) for c in L["line_colors"]]
+                G.set_runs(el, [{"t": ln + ("\n" if k < len(lines) - 1 else ""), "color": cols[min(k, len(cols) - 1)],
+                                 "b": el["bold"]} for k, ln in enumerate(lines)])
+            new.append(el)
         elif t == "score":
             parts = (val or "").split("-") if isinstance(val, str) and "-" in (val or "") else []
             part = L.get("part", "all")
@@ -207,7 +242,20 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
             text = _items(L, val)
             if not text:
                 continue
-            new.append(_text(d, x, y, w, h, text, st, pal, dict(L, grow=False), size))
+            el = _text(d, x, y, w, h, text, st, pal, dict(L, grow=False), size)
+            if L.get("us_color") and isinstance(val, list):       # la fila del club propio, destacada
+                start = int(L.get("start", 0))
+                rows = val[start: start + int(L.get("max", 30))]
+                lines = text.split("\n")
+                if len(lines) == len(rows) and any(isinstance(r, dict) and r.get("us") for r in rows):
+                    us = ST.color(pal, L["us_color"], el["color"])
+                    runs = []
+                    for k, (ln, r) in enumerate(zip(lines, rows)):
+                        tx = ln + ("\n" if k < len(lines) - 1 else "")
+                        mine = isinstance(r, dict) and r.get("us")
+                        runs.append({"t": tx, "color": us if mine else el["color"], "b": bool(mine) or el["bold"]})
+                    G.set_runs(el, runs)
+            new.append(el)
         elif t == "pitch":
             new += _pitch(d, x, y, w, h, val or [], st, pal, L, size)
         elif t == "crest":
@@ -220,8 +268,11 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
                 cx, cy, cw, ch, cut = _contain(cutouts[path], x, y, w, h, L.get("anchor", "bottom"))
                 new.append(G.image_el(d, cut, x=cx, y=cy, w=cw, h=ch))
             else:
-                new.append(G.image_el(d, path, x=x, y=y, w=w, h=h, fx=float(L.get("fx", 0.5)),
-                                      fy=float(L.get("fy", 0.5))))
+                # el encuadre: el recorte inteligente de EVENTS (no parte a nadie); sin datos, la parte de arriba,
+                # donde suelen estar las cabezas
+                f = PP.focus(pack.get("frames", {}).get(path), w / max(h, 1e-6)) if path else None
+                fx, fy = f if f else (float(L.get("fx", 0.5)), float(L.get("fy", HEADS)))
+                new.append(G.image_el(d, path, x=x, y=y, w=w, h=h, fx=fx, fy=fy))
             if isinstance(L.get("adj"), dict):           # retoque de la foto del estilo (sepia, contraste…)
                 new[-1]["adj"] = {k: float(v) for k, v in L["adj"].items()}
         for el in new:

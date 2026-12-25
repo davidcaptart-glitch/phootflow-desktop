@@ -23,13 +23,55 @@ import sports.match as SM
 ROLES = {"previa": 1, "resultado": 1, "mvp": 1, "resumen": 4}
 
 
-def _faces(wd: str) -> dict[str, int]:
+def _analysis(wd: str) -> dict[str, dict]:
     try:
         with open(os.path.join(wd, "analisis.json"), encoding="utf-8") as f:
             rows = json.load(f)
     except (OSError, ValueError):
         return {}
-    return {n: int(((r or {}).get("data") or {}).get("faces") or 0) for n, r in rows.items()}
+    return {n: (r or {}).get("data") or {} for n, r in rows.items() if isinstance(r, dict)}
+
+
+def _frame(data: dict) -> dict | None:
+    """Lo que el recorte inteligente necesita de una foto (lo guarda el análisis de EVENTS): proporción, caras,
+    personas y pelota, y el mapa de lo que destaca. Sin proporción, nada."""
+    if not data.get("aspect"):
+        return None
+    return {"aspect": float(data["aspect"]), "faces": data.get("face_boxes") or [],
+            "objects": data.get("objects") or [], "sal": data.get("sal") or ""}
+
+
+def keep_frames(pack: dict, all_rows: list[dict]) -> None:
+    """Guarda en el pack el encuadre de las fotos que usa (solo de esas: el pintor no vuelve a leer EVENTS)."""
+    used = {p for v in pack.get("photos", {}).values() for p in v}
+    old = pack.get("frames", {})
+    pack["frames"] = {p: f for p, f in old.items() if p in used}
+    pack["frames"].update({r["path"]: r["frame"] for r in all_rows if r["path"] in used and r.get("frame")})
+
+
+def focus(frame: dict | None, hole_aspect: float, scene: str = "Deporte") -> tuple[float, float] | None:
+    """Dónde mirar al llenar un hueco de esa proporción con la foto (fx, fy de GRAPHICS, 0..1): el recorte
+    inteligente de EVENTS (`smartcrop.plan`), que no parte a nadie y deja aire a la cara. None = sin datos."""
+    if not frame or not frame.get("aspect"):
+        return None
+    try:
+        import smartcrop as SC
+        crops, _s, _b, _w = SC.plan(frame["aspect"], frame["faces"], frame["objects"],
+                                    SC.decode_map(frame["sal"]) if frame.get("sal") else None, scene,
+                                    {"hueco": (hole_aspect, 1.0)})
+        c = crops.get("hueco")
+    except Exception:  # noqa: BLE001 - sin el recorte inteligente, el encuadre de siempre
+        return None
+    if not c:
+        return None
+    A = frame["aspect"]
+    if hole_aspect >= A:              # el hueco es más ancho: se ve todo el ancho, se elige la altura
+        vh = A / hole_aspect
+        cy = (c[1] + c[3]) / 2
+        return 0.5, min(1.0, max(0.0, (cy - vh / 2) / max(1e-6, 1 - vh)))
+    vw = hole_aspect / A
+    cx = (c[0] + c[2]) / 2
+    return min(1.0, max(0.0, (cx - vw / 2) / max(1e-6, 1 - vw))), 0.5
 
 
 def rows(doc: dict, event: dict) -> list[dict]:
@@ -41,7 +83,8 @@ def rows(doc: dict, event: dict) -> list[dict]:
         wds = GM.work_dirs(folder) if os.path.isdir(folder) else []
         out_dir = os.path.dirname(wds[0]) if wds else (s.get("out") or folder)
         assign = SA.load(out_dir, doc.get("id", ""), event.get("id", ""))
-        faces = _faces(wds[0]) if wds else {}
+        an = _analysis(wds[0]) if wds else {}
+        faces = {n: int(v.get("faces") or 0) for n, v in an.items()}
         for ph in GM.session_photos(folder):
             name = ph["name"]
             conf = [a["ref"] for a in SA.for_photo(assign, name, ("confirmed",)) if a["kind"] == "athlete"]
@@ -55,7 +98,8 @@ def rows(doc: dict, event: dict) -> list[dict]:
                 why, who = "blocked", (a or {}).get("name", "")
             elif sugg or (faces.get(name, 0) and not conf):
                 why = "unconfirmed"
-            out.append(dict(ph, people=conf, ok=not why, why=why, who=who))
+            fr = None if ph.get("edited") else _frame(an.get(name, {}))
+            out.append(dict(ph, people=conf, ok=not why, why=why, who=who, frame=fr))
     return out
 
 

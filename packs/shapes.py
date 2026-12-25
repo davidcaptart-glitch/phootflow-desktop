@@ -152,7 +152,8 @@ def _shirt(ox, oy, w, h):
             p(.22, 1), p(.22, .36), p(.12, .42), p(0, .18)]
 
 
-def _text_el(x, y, w, h, text, st, pal, font, color, size, align="center"):
+def _text_el(x, y, w, h, text, st, pal, font, color, size, align="center", minpx=0.0):
+    size = max(size, minpx)
     from packs import render as PR
     f = PR._font(st, font)
     return G.base_el("text", x, y, w, h, text=str(text), font=f["family"], size=round(size, 1),
@@ -201,7 +202,7 @@ def grid(x, y, w, h, rows, L, pal, st, crest_el=None) -> list[dict]:
             out.append(_text_el(sx, sy + sh * .3, sw, sh * .6, num, st, pal, L.get("number_font", "display"),
                                 L.get("number_color", "ink"), sw * float(L.get("number_size", 0.36))))
             out.append(_text_el(cx, cy + ch * .8, cw, ch * .2, lab, st, pal, L.get("font", "text"),
-                                L.get("color", "ink"), cw * float(L.get("label_size", 0.13))))
+                                L.get("color", "ink"), cw * float(L.get("label_size", 0.13)), minpx=float(L.get("_min", 0))))
         else:
             out.append(G.base_el("shape", cx, cy, cw, ch, shape="rect",
                                  fill=ST.color(pal, fills[k % len(fills)], "#000000"),
@@ -215,7 +216,7 @@ def grid(x, y, w, h, rows, L, pal, st, crest_el=None) -> list[dict]:
             out.append(_text_el(cx, cy + ch * .02, cw, ch * (1 - band), num, st, pal, L.get("number_font", "display"),
                                 L.get("number_color", "ink"), cw * float(L.get("number_size", 0.42))))
             out.append(_text_el(cx, cy + ch * (1 - band) + ch * .02, cw, ch * band, lab, st, pal, L.get("font", "text"),
-                                L.get("color", "ink"), cw * float(L.get("label_size", 0.13))))
+                                L.get("color", "ink"), cw * float(L.get("label_size", 0.13)), minpx=float(L.get("_min", 0))))
     return out
 
 
