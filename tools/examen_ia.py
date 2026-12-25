@@ -19,7 +19,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import temporales  # noqa: E402
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# En Windows, la plataforma de la aplicación (sin abrir ninguna ventana): offscreen ve «Arial Black» o «Bahnschrift
+# Light» como estilos de otra fuente y medía esos textos hasta un 27 % distintos (13 de 181 en las plantillas, 25-12-2026).
+os.environ.setdefault("QT_QPA_PLATFORM", "windows" if sys.platform == "win32" else "offscreen")
 _FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")      # medir los textos como PhootFlow
 if os.path.isdir(_FONTS):
     os.environ.setdefault("QT_QPA_FONTDIR", _FONTS)
