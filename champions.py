@@ -357,6 +357,56 @@ def edge_from_inside(rgba: np.ndarray) -> np.ndarray:
     return out
 
 
+def tilt(alpha: np.ndarray, max_deg: float = 5.0) -> float:
+    """Cuánto está torcido el grupo (grados, + = baja a la derecha), por la línea donde apoya: el punto más bajo de
+    cada tramo del ancho (zapatos de la fila de delante, patas del banco). 0 si no está claro."""
+    a = alpha.astype(np.float32) / 255 if alpha.dtype == np.uint8 else alpha
+    low = _lowest(a, 0.5)
+    th, tw = a.shape
+    bins = 24
+    xs, ys = [], []
+    for b in range(bins):
+        c0, c1 = b * tw // bins, (b + 1) * tw // bins
+        seg = low[c0:c1]
+        ok = seg >= 0
+        if ok.sum() >= max(2, (c1 - c0) // 6):
+            k = int(np.argmax(np.where(ok, seg, -1)))
+            xs.append(c0 + k)
+            ys.append(float(seg[k]))
+    if len(xs) < 6:
+        return 0.0
+    xs, ys = np.array(xs, np.float64), np.array(ys, np.float64)
+    keep = np.ones(len(xs), bool)
+    for _ in range(3):                                       # sin los que no apoyan (una rodilla, un balón)
+        m, c = np.polyfit(xs[keep], ys[keep], 1)
+        res = ys - (m * xs + c)
+        keep = res > -th * 0.02
+        if keep.sum() < 6:
+            return 0.0
+    m, c = np.polyfit(xs[keep], ys[keep], 1)
+    if np.abs(ys[keep] - (m * xs[keep] + c)).mean() > th * 0.012:   # no es una línea: mejor no tocar
+        return 0.0
+    deg = float(np.degrees(np.arctan(m)))
+    return deg if 0.3 <= abs(deg) <= max_deg else 0.0
+
+
+def level(rgba: np.ndarray) -> np.ndarray:
+    """El grupo nivelado (girado lo que dice `tilt`), con margen para no cortar nada."""
+    deg = tilt(rgba[..., 3])
+    if not deg:
+        return rgba
+    h, w = rgba.shape[:2]
+    pad = int(np.ceil(abs(np.sin(np.radians(deg))) * max(h, w))) + 2
+    M = cv2.getRotationMatrix2D((w / 2, h / 2), deg, 1.0)
+    M[:, 2] += pad
+    f = rgba.astype(np.float32)
+    f[..., :3] *= f[..., 3:] / 255
+    out = cv2.warpAffine(f, M, (w + 2 * pad, h + 2 * pad), flags=cv2.INTER_CUBIC)
+    a = np.clip(out[..., 3:], 0, 255)
+    rgb = np.clip(out[..., :3] / np.maximum(a / 255, 1e-3), 0, 255)
+    return np.dstack([rgb, a]).astype(np.uint8)
+
+
 def _lowest(a: np.ndarray, frm: float = 0.66) -> np.ndarray:
     """Por columna, la fila más baja con grupo (zapatos y también quien está sentado); -1 si no apoya."""
     th = a.shape[0]

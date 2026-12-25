@@ -407,7 +407,7 @@ def _campeones_wide(d, kind, word, season, sub):
     word_el = T(d, word, "title", W * 0.035, H * 0.13, W * 0.93, H * 0.4, color="#FFFFFF", font="Impact",
                 bold=False, align="center", size=round(H * 0.3, 1), spacing=0.0)
     word_el.update(name="Palabra", champ={"role": "word"},
-                   tfx={"type": "glow", "blur": 40, "alpha": 45, "color": cols[0]})
+                   tfx={"type": "glow", "blur": 85, "alpha": 60, "color": cols[0]})   # letra limpia, neblina ancha
     sub_el = T(d, sub, "title", W * 0.2, H * 0.026, W * 0.6, H * 0.05, color=cols[0], font="Bahnschrift",
                bold=True, align="center", size=round(H * 0.043, 1), spacing=0.35)
     sub_el.update(name="Línea aparte (femenino, masculino…)", champ={"role": "sub"})

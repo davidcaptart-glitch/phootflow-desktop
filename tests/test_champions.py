@@ -77,5 +77,24 @@ class TestChampions(unittest.TestCase):
         self.assertLess(col[0], col.max() * 0.5)                 # y se difumina en los extremos
 
 
+
+class TestWideGround(unittest.TestCase):
+    def test_seated_and_standing_get_contact_shadow_and_edge_from_inside(self):
+        import champions as CH
+        a = np.zeros((1000, 900, 4), np.uint8)
+        a[100:980, 100:250] = (40, 60, 160, 255)                 # de pie: pies abajo del todo
+        a[400:800, 500:700] = (40, 60, 160, 255)                 # sentado: apoya más arriba (en el banco)
+        a[975:980, 100:250, :3] = (220, 170, 60)                  # filo del parqué en el borde de los pies
+        a[975:980, 100:250, 3] = 140
+        sh, kh = CH.ground_shadow(a[..., 3])
+        self.assertGreater(kh, 1.0)
+        self.assertGreater(sh[985, 175, 3], 120)                  # bajo los zapatos
+        self.assertGreater(sh[805, 600, 3], 120)                  # bajo quien se sienta: no flota
+        self.assertLess(sh[300, 400, 3], 30)                       # lejos de todo, nada
+        rf, kr = CH.column_reflection(a)
+        self.assertGreater(rf[990, 175, 3], 0)
+        e = CH.edge_from_inside(a)
+        self.assertLess(int(e[977, 175, 0]), 150)                  # el filo ya no es amarillo: es el de dentro
+
 if __name__ == "__main__":
     unittest.main()

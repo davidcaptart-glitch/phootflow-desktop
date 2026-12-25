@@ -29,9 +29,12 @@ SIZES = {"wide": "Cartel 40 × 30 cm", "screen": "Pantalla 4:3", "square": "Inst
          "portrait": "Instagram vertical 4:5", "story": "Story / Reel", "poster": "Póster A3"}
 WIDE_TEAM_H = 0.75                             # apaisado: el equipo, hasta este alto del cartel…
 WIDE_TEAM_W = 0.90                             # …y este ancho
-WIDE_FEET = 0.98                               # los pies, aquí (la pista de abajo se recorta)
-WIDE_WORD_TOP = 0.128                          # arriba de las letras de la palabra
-WIDE_WORD_H = 0.27                             # su alto como mucho: las cabezas, en su tercio de abajo
+WIDE_FEET = 0.982                              # los pies, aquí (la pista de abajo se recorta)
+WIDE_WORD_TOP = 0.195                          # arriba del cuerpo de las letras (la H), con o sin línea aparte
+WIDE_CAP = (0.265, 0.325)                      # alto de la H: entre estos, según lo larga que sea la palabra
+WIDE_WORD_W = 0.905                            # ancho de la palabra…
+WIDE_WORD_W_ACCENT = 0.85                      # …algo menos si acaba en acento (no choca con la etiqueta)
+WIDE_TRACK = 0.16                              # separación entre letras de más, como mucho (en em)
 
 
 def new(name: str = "Equipos de la temporada", season: str = "26/27", kind: str = "basket") -> dict:
@@ -253,31 +256,38 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
                          x=(sx0 - gap - r["w"]) if q < 0 else (sx1 + gap))
         for r in rules if not has_sub else ():
             r["hidden"] = True
-    # la palabra, entre escudo y etiqueta (o debajo de ellos, a todo el ancho, si así sale más grande); el tope de
-    # las cabezas es el mismo en toda la serie: las letras más altas quedan tapadas en su tercio de abajo
+    # la palabra: el cuerpo de las letras (la altura de una H) siempre igual y a la misma altura, por debajo del
+    # escudo y la etiqueta (un acento sobresale por arriba); en palabras cortas, más separación entre letras
     word["line"] = 0.9
-    top = H * WIDE_WORD_TOP
-    head_y = top + WIDE_WORD_H * H * 2 / 3
-    side_l = (crest["x"] + crest["w"]) if crest else 0.0
-    side_r = tag["x"] if tag else W
-    margin = W * 0.012
-    blocked = max(side_l, W - side_r) + margin
-    under_side = max((crest["y"] + crest["h"]) if crest else 0, (tag["y"] + tag["h"] * 1.15) if tag else 0) + H * 0.01
-    best = None
-    for y_top, width in ((top, W - 2 * blocked), (max(top, under_side), W * 0.93)):
-        box_h = max(H * 0.08, min(H * WIDE_WORD_H, 1.5 * (head_y - y_top)))
-        width = min(width, W * 0.93)
-        fit_word(word, width, box_h)
-        gx0, gy0, gx1, gy1 = _glyphs(word)
-        area = (gx1 - gx0) * (gy1 - gy0)
-        if best is None or area > best[0] * 1.05:
-            best = (area, y_top, width, box_h)
-    _, y_top, width, box_h = best
-    fit_word(word, width, box_h)
-    word["x"], word["y"] = (W - word["w"]) / 2, 0.0
+    word["spacing"] = 0.0
+    probe = dict(word, text="H")
+    fit_word(probe, W, H)                                      # solo para medir la H a ese tamaño
+    px0, py0, px1, py1 = _glyphs(probe)
+    cap_k = (py1 - py0) / probe["size"]                        # alto de la H por punto de letra
+    fit_word(word, W * 10, H)
     gx0, gy0, gx1, gy1 = _glyphs(word)
-    word["x"] += W / 2 - (gx0 + gx1) / 2
-    word["y"] = y_top - gy0
+    w_k = (gx1 - gx0) / word["size"]                            # ancho de la palabra por punto de letra
+    lines = max(1, word["text"].count("\n") + 1)
+    last = word["text"].strip()[-1:] if word["text"].strip() else ""
+    bw = W * (WIDE_WORD_W_ACCENT if last in "ÍÉÀÓÚ" else WIDE_WORD_W)
+    hb = min(max(bw / w_k * cap_k, H * WIDE_CAP[0]), H * WIDE_CAP[1]) / lines
+    size = hb / cap_k
+    if size * w_k > bw:                                         # muy larga: cabe a lo ancho (la H, algo más baja)
+        size = bw / w_k
+    word.update(size=round(size, 1), size_max=round(size, 1), w=bw * 1.3, x=0.0, y=0.0)
+    n = len(max(word["text"].split("\n"), key=len))
+    if size * w_k < bw * 0.97 and n > 1:
+        extra = (bw - size * w_k) / (n - 1) / size              # en em
+        word["spacing"] = round(min(extra, WIDE_TRACK) * 20, 2)
+    word["h"] = G.text_height(word)
+    word["fit_h"] = word["h"] + 0.5
+    probe.update(size=word["size"], size_max=word["size"], x=0.0, y=0.0, spacing=word["spacing"])
+    probe["h"] = G.text_height(probe)
+    cap_top = _glyphs(probe)[1]                                  # dónde empieza la H dentro de la caja
+    gx0, gy0, gx1, gy1 = _glyphs(word)
+    word["x"] = W / 2 - (gx0 + gx1) / 2
+    word["y"] = H * WIDE_WORD_TOP - cap_top
+    gx0, gy0, gx1, gy1 = _glyphs(word)
     gh = gy1 - gy0
     h0, w0, cx = word["h"], word["w"], word["x"] + word["w"] / 2     # caja ceñida a las letras: no pisa la etiqueta
     for k in (1.03, 1.06, 1.12):
@@ -292,19 +302,17 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
         sub["fit_h"] = sub["h"]
     elif sub is not None and sub["y"] + sub["h"] > word["y"]:
         sub["h"] = sub["fit_h"] = max(1.0, word["y"] - sub["y"] - 1)
-    # el equipo: cabezas en `head_y`, pies en el suelo; si es muy ancho, más pequeño (y la palabra se tapa menos)
+    # el equipo: lo más grande que quepa, centrado, con los pies en el suelo; nivelado si está algo torcido
     if rgba is not None:
-        rgba = CH.trim(rgba)
+        rgba = CH.trim(CH.level(rgba))
         feet = CH.feet_line(rgba[..., 3])
         rh, rw = rgba.shape[:2]
-        scale = min((floor_y - head_y) / max(1.0, rh * feet), H * WIDE_TEAM_H / max(1.0, rh * feet),
-                    W * WIDE_TEAM_W / rw)
+        scale = min(H * WIDE_TEAM_H / max(1.0, rh * feet), W * WIDE_TEAM_W / rw)
     else:
-        team.update(x=W * (1 - WIDE_TEAM_W) / 2, w=W * WIDE_TEAM_W, y=head_y, h=floor_y - head_y)
+        top_y = floor_y - H * WIDE_TEAM_H
+        team.update(x=W * (1 - WIDE_TEAM_W) / 2, w=W * WIDE_TEAM_W, y=top_y, h=floor_y - top_y)
         return []
     want_w, want_h = rw * scale, rh * scale
-    head = floor_y - want_h * feet                             # si la palabra queda por encima de las cabezas,
-    word["y"] += max(0.0, head + gh / 3 - (y_top + gh))        # baja: tapada en su tercio de abajo
     team.update(x=(W - want_w) / 2, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
     under = CH.place_team(d, team, rgba, folder)
     team.update(x=(W - want_w) / 2, w=want_w, h=want_h, y=floor_y - want_h * feet)

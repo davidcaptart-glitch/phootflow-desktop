@@ -94,21 +94,40 @@ class TestTeamSeries(unittest.TestCase):
             by = {(e.get("champ") or {}).get("role"): e for e in d["elements"]}
             gx0, gy0, gx1, gy1 = TS._glyphs(by["word"])
             cr, tg, tm = by["crest"], by["tag"], by["team"]
-            self.assertFalse(gy0 < cr["y"] + cr["h"] and gx0 < cr["x"] + cr["w"])        # sin tocar el escudo
-            self.assertFalse(gy0 < tg["y"] + tg["h"] and gx1 > tg["x"])                   # ni la etiqueta
-            cover = (gy1 - tm["y"]) / (gy1 - gy0)
-            self.assertGreater(cover, 0.2)                                                # la tapan las cabezas…
-            self.assertLess(cover, 0.45)                                                  # …solo por abajo
+            from PySide6.QtCore import QRectF
+            path = G.text_outline(by["word"])
+            for e in (cr, tg):                                                             # las letras (y acentos)
+                self.assertFalse(path.intersects(QRectF(e["x"] - by["word"]["x"], e["y"] - by["word"]["y"],
+                                                        e["w"], e["h"])), e["name"])   # no tocan escudo ni etiqueta
+            probe = dict(by["word"], text="H")
+            probe["h"] = G.text_height(probe)
+            heads.append(round(TS._glyphs(probe)[1] / H, 3))                              # la H, a la misma altura
+            self.assertAlmostEqual(tm["x"] + tm["w"] / 2, W / 2, 0)                       # centrado
+            self.assertTrue(abs(tm["h"] / H - TS.WIDE_TEAM_H) < 0.01 or abs(tm["w"] / W - TS.WIDE_TEAM_W) < 0.01)
+            self.assertFalse(by["word"].get("stroke_w") or by["word"].get("outline_w"))  # sin borde: neblina
+            self.assertEqual(by["word"]["tfx"]["type"], "glow")
             self.assertAlmostEqual((tm["y"] + tm["h"]) / H, TS.WIDE_FEET, 2)               # pies en el suelo
-            heads.append(tm["y"] / H)
             self.assertFalse(by["bg"]["champ"]["painted"])
             roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
             self.assertLess(roles.index("shadow"), roles.index("team"))
             rules = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == "rule"]
             self.assertEqual([r["hidden"] for r in rules], [not it["sub"]] * 2)
-        self.assertAlmostEqual(heads[0], heads[1], 2)                                     # mismo tope de cabezas
+        self.assertEqual(heads[0], heads[1])
+        self.assertAlmostEqual(heads[0], TS.WIDE_WORD_TOP, 2)
         self.assertIn("se amplía", TS.bg_warning(bgp, "wide"))
         self.assertEqual(TS.bg_warning(bgp, "nada") != "", True)
+
+    def test_level_tilted_group(self):
+        import champions as CH
+        import cv2
+        a = np.zeros((600, 1200, 4), np.uint8)
+        for k in range(8):                                                # ocho «personas» de pie
+            a[100:520, 60 + k * 140:60 + k * 140 + 90] = (90, 90, 200, 255)
+        M = cv2.getRotationMatrix2D((600, 300), -3.0, 1.0)              # torcido 3° (baja a la derecha)
+        t = cv2.warpAffine(a, M, (1200, 600), flags=cv2.INTER_NEAREST)
+        self.assertAlmostEqual(CH.tilt(t[..., 3]), 3.0, delta=0.5)
+        self.assertAlmostEqual(CH.tilt(CH.level(t)[..., 3]), 0.0, delta=0.4)
+        self.assertEqual(CH.tilt(a[..., 3]), 0.0)                         # recto: no se toca
 
     def test_dialog(self):
         from team_series_ui import SeriesDialog
