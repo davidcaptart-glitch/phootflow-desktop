@@ -83,6 +83,11 @@ def save(cfg_dir: str, doc: dict, version: bool = True) -> str:
         pass
     if version:
         snapshot(cfg_dir, doc, min_gap=VERSION_EVERY)
+    try:                                        # la copia de seguridad, si el usuario la eligió (nunca falla)
+        import storage.hooks as SH
+        SH.after_save([path], "tattoo", cfg_dir=cfg_dir, base=os.path.dirname(os.path.dirname(path)))
+    except Exception:  # noqa: BLE001
+        pass
     return path
 
 

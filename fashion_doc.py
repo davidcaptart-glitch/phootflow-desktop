@@ -490,6 +490,11 @@ def save(cfg_dir: str, doc: dict, version: bool = True) -> str:
     _write_json(p, doc)
     if version:
         snapshot(cfg_dir, doc, min_gap=VERSION_EVERY)
+    try:                                        # la copia de seguridad, si el usuario la eligió (nunca falla)
+        import storage.hooks as SH
+        SH.after_save([p], "fashion", cfg_dir=cfg_dir)
+    except Exception:  # noqa: BLE001
+        pass
     return p
 
 

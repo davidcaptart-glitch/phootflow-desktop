@@ -44,6 +44,9 @@ def _wanted(cfg_dir: str) -> bool:
 # ------------------------------------------------------------------ copia de proyectos y documentos (D-428/D-429)
 PROJECT_CATEGORIES = ("projects", "designs", "vectors", "documents", "presets", "resources")
 NEVER = ("photos.raw", "photos.original", "backups")       # nunca por aquí: los originales tienen su pieza
+# espacios cuyo proyecto guarda datos de otras personas (participantes, menores, consentimientos): su archivo no sale
+# a la nube hasta que David lo decida. Lo que tienen en `privado/` nunca: solo sube el archivo del proyecto.
+PERSONAL = ("celebration", "sports", "portrait")
 SAVE_GAP = 600.0                                           # como mucho una copia de cada archivo cada 10 min
 _last: dict[str, float] = {}                               # ruta → última vez que se puso en la cola
 _later: dict[str, tuple[str, str, str]] = {}               # ruta → (cfg, módulo, proyecto): frenadas, para flush
@@ -78,21 +81,24 @@ def _category(st, path: str) -> str:
     except Exception:
         pass
     c = SY.guess_category(path)
-    if not c and os.path.splitext(path)[1].lower() == ".json":
+    ext = os.path.splitext(path)[1].lower()
+    if not c and ext == ".json":
         c = "designs"                                      # los diseños de Graphics son .json
+    elif not c and ext.startswith(".pf"):
+        c = "projects"                                     # el proyecto de cualquier espacio
     return c
 
 
-def _save_now(cfg: str, items: list[tuple[str, str, str]]) -> str | None:
-    """Pone en la cola lo que toca de `items` = [(ruta, módulo, proyecto)]. Devuelve el trabajo o None."""
+def _save_now(cfg: str, items: list[tuple]) -> str | None:
+    """Pone en la cola lo que toca de `items` = [(ruta, módulo, proyecto, base)]. Devuelve el trabajo o None."""
     from storage import config as SC
     from storage import status as ST
     st = ST.Storage.for_cfg(cfg)
     conf = st.config()
     jid = None
     groups: dict[tuple[str, str], list] = {}
-    for path, module, project in items:
-        if not os.path.isfile(path):
+    for path, module, project, base in items:
+        if not os.path.isfile(path) or module in PERSONAL:
             continue
         cat = _category(st, path)
         if project_reason(path, cat):
@@ -105,7 +111,7 @@ def _save_now(cfg: str, items: list[tuple[str, str, str]]) -> str | None:
             continue                                       # ya en camino, o no se puede (en conflicto…)
         if fs.category != cat:
             fs.category = cat
-        groups.setdefault((os.path.dirname(path), proj), []).append((path, fs))
+        groups.setdefault((base or os.path.dirname(path), proj), []).append((path, fs))
     for (base, proj), want in groups.items():
         j = st._enqueue("upload", want, None, base, proj, False)
         jid = jid or j
@@ -115,11 +121,13 @@ def _save_now(cfg: str, items: list[tuple[str, str, str]]) -> str | None:
 
 
 def after_save(files, module: str, cfg_dir: str | None = None, final: bool = False, project: str = "",
-               clock=time.monotonic) -> threading.Thread | None:
+               base: str = "", clock=time.monotonic) -> threading.Thread | None:
     """Al guardar (o al cerrar, `final=True`) un proyecto o documento de un módulo: lo copia a la nube en segundo
     plano si su regla lo pide (`backs_up`). Va a `PhootFlow/<estructura con {project} = módulo>/<nombre>` por la cola
     de siempre: nunca pisa (lo anterior, a «Versiones anteriores»). Freno: cada archivo como mucho cada `SAVE_GAP`
-    s; lo frenado sube al cerrar o con `flush()`. Nunca un original ni lo que vive en carpetas ocultas."""
+    s; lo frenado sube al cerrar o con `flush()`. Nunca un original ni lo que vive en carpetas ocultas. `base` =
+    la carpeta desde la que se cuenta la ruta en la nube (los espacios: `proyectos/`, para que cada proyecto lleve
+    su carpeta)."""
     files = [f for f in files or () if isinstance(f, str) and f]
     try:
         cfg = _cfg(cfg_dir)
@@ -135,9 +143,9 @@ def after_save(files, module: str, cfg_dir: str | None = None, final: bool = Fal
             if final or now - _last.get(k, -SAVE_GAP) >= SAVE_GAP:
                 _last[k] = now
                 _later.pop(k, None)
-                go.append((f, module, project))
+                go.append((f, module, project, base))
             else:
-                _later[k] = (cfg, module, project)
+                _later[k] = (cfg, module, project, base)
     if not go:
         return None
     return _run(cfg, go, "phootflow-after-save")
@@ -167,8 +175,8 @@ def flush(clock=time.monotonic) -> list[threading.Thread]:
         for k in later:
             _last[k] = now
     by_cfg: dict[str, list] = {}
-    for k, (cfg, module, project) in later.items():
-        by_cfg.setdefault(cfg, []).append((k, module, project))
+    for k, (cfg, module, project, base) in later.items():
+        by_cfg.setdefault(cfg, []).append((k, module, project, base))
     return [_run(cfg, items, "phootflow-save-flush") for cfg, items in by_cfg.items()]
 
 

@@ -2,6 +2,7 @@
 documentos al guardar, sobre la cola de siempre. Sin red: el Drive falso de S3."""
 import os
 import sys
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -10,6 +11,13 @@ import storage.hooks as SH  # noqa: E402
 from storage import config as SC  # noqa: E402
 from storage import status as ST  # noqa: E402
 from tests.test_storage_status import Base, read, write  # noqa: E402
+
+
+def join_saves():
+    """Espera a los hilos de `after_save` que lanzó un guardado de un módulo (no devuelve el hilo)."""
+    for t in threading.enumerate():
+        if t.name.startswith("phootflow-after-save"):
+            t.join(10)
 
 
 class Clock:
@@ -44,8 +52,8 @@ class SaveTest(Base):
         SH._later.clear()
         super().tearDown()
 
-    def save(self, paths, module="graphics", final=False):
-        t = SH.after_save(paths, module, cfg_dir=self.cfg_dir, final=final, clock=self.clock)
+    def save(self, paths, module="graphics", final=False, base=""):
+        t = SH.after_save(paths, module, cfg_dir=self.cfg_dir, final=final, clock=self.clock, base=base)
         if t is not None:
             t.join(10)
         self.q.stop()
@@ -121,6 +129,33 @@ class BackupOnTest(SaveTest):
     def test_missing_file_and_bad_input_never_fail(self):
         self.assertIsNone(SH.after_save([], "graphics", cfg_dir=self.cfg_dir))
         self.save([os.path.join(self.docs, "no-existe.json"), None], final=True)
+
+
+class SpacesTest(SaveTest):
+    def test_each_space_project_keeps_its_folder(self):
+        from workspaces.project_store import ProjectStore
+        store = ProjectStore("dtf", ".pfdtf", lambda d: d, lambda: "x")
+        a = store.save(self.cfg_dir, {"id": "j1", "name": "A"}, version=False)   # el cfg del almacén = el de PhootFlow
+        b = store.save(self.cfg_dir, {"id": "j2", "name": "B"}, version=False)
+        join_saves()
+        self.q.stop()
+        self.q.run_all()
+        self.assertEqual(self.cloud("dtf", "j1", "proyecto.pfdtf"), read(a))
+        self.assertEqual(self.cloud("dtf", "j2", "proyecto.pfdtf"), read(b))
+
+    def test_spaces_with_other_peoples_data_stay_here(self):
+        for mod in SH.PERSONAL:
+            p = write(os.path.join(self.tmp, mod, "proyectos", "p1", "proyecto.pf" + mod), b"{}")
+            self.save([p], module=mod, final=True, base=os.path.dirname(os.path.dirname(p)))
+        self.assertEqual(self.files(), [])
+
+    def test_fashion_project(self):
+        import fashion_doc as FD
+        p = FD.save(self.cfg_dir, FD.new_project("Camisetas"), version=False)
+        join_saves()
+        self.q.stop()
+        self.q.run_all()
+        self.assertEqual(self.cloud("fashion", os.path.basename(p)), read(p))
 
 
 class HybridTest(SaveTest):

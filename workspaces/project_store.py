@@ -92,6 +92,11 @@ class ProjectStore:
             pass
         if version:
             self.snapshot(cfg, doc, min_gap=self.version_every)
+        try:                                    # la copia de seguridad, si el usuario la eligió (nunca falla)
+            import storage.hooks as SH
+            SH.after_save([path], self.root_name, cfg_dir=cfg, base=self.projects_dir(cfg))
+        except Exception:  # noqa: BLE001
+            pass
         return path
 
     def autosave(self, cfg: str, doc: dict) -> str:
