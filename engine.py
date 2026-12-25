@@ -1429,6 +1429,17 @@ def equalize_exposure(photos: list[Photo]) -> None:
                 p.ev = float(np.clip(p.ev_auto + np.clip(gain * (t - o), -lim, lim), -2.5, EV_MAX + 0.5))
 
 
+def hand_light(photos: list[Photo]) -> dict[str, float]:
+    """{nombre: exposición} de las fotos con la luz cambiada a mano. `equalize_exposure` la recalcula: quien vuelva a calibrar una sesión
+    ya abierta la guarda antes y la repone después."""
+    import copy
+    auto = [copy.copy(p) for p in photos]
+    for p in auto:
+        p.ev = p.ev_auto
+    equalize_exposure(auto)
+    return {p.name: p.ev for p, a in zip(photos, auto) if p.thumb and abs(p.ev - a.ev) > 0.011 and abs(p.ev - p.ev_auto) > 0.011}
+
+
 def calibrate_session(photos: list[Photo], st: Settings) -> dict:
     """Ajustes ÚNICOS para toda la sesión (mismo revelado para todas las fotos).
 

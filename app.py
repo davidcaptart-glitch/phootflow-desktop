@@ -228,7 +228,10 @@ class Worker(QThread):
         import camera_look
         if camera_look.wanted(self.st):
             self.progress.emit(0, 0, "Aprendiendo el color de tu cámara…")
+        by_hand = E.hand_light(self.photos) if self.mode == "look" else {}
         session = E.calibrate_session(self.photos, self.st)
+        for p in self.photos:           # el botón cambia el color, no lo decidido
+            p.ev = by_hand.get(p.name, p.ev)
         self.st.style = dict(self.st.style, **session)
         camera_look.previews(self.photos, self.st, self.st.workers, lambda k, n: self.progress.emit(
             k, n, f"Poniendo las fotos como en la cámara ({k}/{n})…"), lambda: self.cancel)
@@ -2024,7 +2027,10 @@ class Main(QMainWindow):
         self.status.setText("Recalculando la sesión con el nuevo ajuste…")
 
         def job():
+            by_hand = E.hand_light(self.photos)
             extra = E.calibrate_session(self.photos, st)
+            for p in self.photos:
+                p.ev = by_hand.get(p.name, p.ev)
             if extra.get("cam"):
                 import camera_look
                 camera_look.previews(self.photos, E.replace_style(st, extra), st.workers)
