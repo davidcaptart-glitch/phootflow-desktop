@@ -132,7 +132,7 @@ class Guides(unittest.TestCase):
 
     def test_dtf_guide(self):
         self._check_guide("dtf-primera-plancha", [os.path.join("dtf", f) for f in (
-            "view.py", "prep_ui.py", "white_ui.py", "sheet_ui.py", "cut_ui.py", "preflight_ui.py", "export_ui.py")])
+            "view.py", "prep_ui.py", "white_ui.py", "sheet_ui.py", "cut_ui.py", "preflight_ui.py", "export_ui.py")] + ["fashion.py"])
 
     def test_engraving_guide(self):
         self._check_guide("engraving-archivo-laser", [os.path.join("engraving", f) for f in ("view.py", "laser_page.py")])
