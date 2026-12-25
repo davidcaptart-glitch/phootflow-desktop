@@ -145,6 +145,7 @@ class Recorrido(unittest.TestCase):
     def test_recorrido(self):
         self.full()
         was = self.files()
+        self.assertEqual(len({r["title"] for r in self.s.rows}), len(self.s.rows))     # se sabe de qué cámara es cada DSC0001
         self.s.make()
         self.assertEqual((self.files(), self.bin), (was, []))   # repetirla no duplica ni quita
 

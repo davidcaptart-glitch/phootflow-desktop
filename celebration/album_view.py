@@ -992,7 +992,7 @@ class AlbumSection(QObject):
     def _tiles(self, rows: list[dict], cur: str) -> list[CT.Tile]:
         place = self.a.places()
         return [CT.Tile(r["key"], r["thumb"], "proposed" if r["key"] == cur else "plain",
-                        f"pág. {place[r['key']] + 1}" if r["key"] in place else "no está", tip=r["name"], actions=False)
+                        f"pág. {place[r['key']] + 1}" if r["key"] in place else "no está", tip=r["title"], actions=False)
                 for r in rows]
 
     def _chapter_rows(self, i: int) -> list[dict]:

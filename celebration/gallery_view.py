@@ -170,7 +170,7 @@ class GallerySection(QObject):
 
     @staticmethod
     def _cap(r: dict) -> str:
-        return f"{r['stem']} · {r['label'][3:-len(r['stem']) - 4]}"
+        return f"{r['title'].replace(r['name'], r['stem'], 1)} · {r['label'][3:-len(r['stem']) - 4]}"
 
     def refresh(self) -> None:
         d = self.doc
@@ -195,7 +195,7 @@ class GallerySection(QObject):
         self._fill_doubts()
         by: dict = {}
         for r, why in p["out"]:
-            by.setdefault(why, []).append(r["name"])
+            by.setdefault(why, []).append(r["title"])
         self.out.setText("\n".join(f"{why} ({_n(len(x))}: {', '.join(x[:6])}{'…' if len(x) > 6 else ''})"
                                    for why, x in by.items()))
         said = any(r["key"] in d["who"] for r in self.rows)
@@ -434,7 +434,7 @@ class GallerySection(QObject):
         past = not self.c_link.isHidden()
         self.c_ans.setVisible(past)
         self.ans.clear()
-        names = {os.path.normcase(r["path"]): r["name"] for r in self.rows}
+        names = {os.path.normcase(r["path"]): r["title"] for r in self.rows}
         for it in self.found:
             seems = {IB.SELECT: "parece que la eligen", IB.RETOUCH: "parece que piden un cambio"}.get(
                 it["suggestion"], "sin decidir")

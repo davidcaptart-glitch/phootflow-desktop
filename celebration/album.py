@@ -506,7 +506,8 @@ class Album:
                         "moved": want != have_order})
         who = doc.get("who") or {}
         for p in CD.refuses(doc, "mail"):
-            if p["id"] in seen["people"]:
+            turn = p["consent"]["turn"]                      # los avisos vistos de antes llevan solo el id
+            if f"{p['id']}@{turn}" in seen["people"] or (not turn and p["id"] in seen["people"]):
                 continue
             ms = CPH.person_moments(doc, p["id"])
             ks = [k for k in have if who.get(k, {}).get(p["id"]) is not False and
@@ -537,7 +538,8 @@ class Album:
             o = seen_order(doc, rows)
             s["order"], s["names"] = [list(m) for m in o if m[0] in {c["chapter"] for c in self.index()}], dict(o)
         elif k == "person":
-            s["people"].append(note["id"])
+            p = next(x for x in doc["participants"] if x["id"] == note["id"])
+            s["people"].append(f"{p['id']}@{p['consent']['turn']}")     # si lo devuelve y lo retira otra vez, se avisa
         self._end()
 
     def add(self, keys: list[str], doc: dict, rows: list[dict], files: dict, scores: dict) -> list[int]:

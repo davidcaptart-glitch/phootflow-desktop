@@ -94,6 +94,19 @@ def read_source(src: dict) -> list[dict]:
     return out
 
 
+def tell_apart(photos: list[dict], group, labels, name="name") -> None:
+    """`title` = cómo se lee cada foto. Con el mismo nombre en dos carpetas (dos cámaras, dos fotógrafos) se añade de cuál es:
+    la cámara si es distinta; si no, la sesión. `group(p)` = su sesión; `labels` = {sesión: nombre}."""
+    by: dict = {}
+    for p in photos:
+        by.setdefault(p[name].lower(), []).append(p)
+    for ps in by.values():
+        cams = {p["camera"] for p in ps}
+        own = len(cams) == len(ps) and "" not in cams
+        for p in ps:
+            p["title"] = p[name] if len(ps) == 1 else f"{p[name]} · {p['camera'] if own else labels.get(group(p), '') or p['camera']}"
+
+
 def collect(doc: dict) -> list[dict]:
     """Todas las fotos analizadas de todas las fuentes, con `time` = hora corregida, ordenadas por ella (las que no
     tienen hora, al final)."""
@@ -104,6 +117,7 @@ def collect(doc: dict) -> list[dict]:
             p["time"] = p["when"] + dt.timedelta(seconds=off) if p["when"] else None
             out.append(p)
     out.sort(key=lambda p: (p["time"] is None, p["time"] or dt.datetime.min, p["key"]))
+    tell_apart(out, lambda p: p["source"], {s["id"]: s["label"] for s in doc["sources"]})
     return out
 
 

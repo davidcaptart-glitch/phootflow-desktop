@@ -221,8 +221,8 @@ class PrivacySection(QObject):
     def _tiles(self, ps: list) -> None:
         signed = self.doc["minor_photos"] if self.mode == "minors" else {}
         self.grid.set_tiles([CT.Tile(p["key"], p["thumb"], "proposed" if p["key"] in self.marks else "plain",
-                                     (f"✓ firma {signed[p['key']]}" if signed.get(p["key"]) else "✓ " + p["stem"])
-                                     if p["key"] in self.marks else p["stem"], f"{p['time']:%H:%M}" if p["time"] else "",
+                                     (f"✓ firma {signed[p['key']]}" if signed.get(p["key"]) else "✓ " + p["title"])
+                                     if p["key"] in self.marks else p["title"], f"{p['time']:%H:%M}" if p["time"] else "",
                                      actions=False) for p in ps])
 
     def set_when(self, k) -> None:

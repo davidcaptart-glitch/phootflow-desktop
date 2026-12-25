@@ -750,7 +750,7 @@ class SelectionSection(QObject):
             state, cap = "other", "No propuesta"
         s = self.scores.get(k, {"why": [], "issues": []})
         return CT.Tile(k, p["thumb"], state, cap, _hm(p), self.sizes.get(self.seqs.get(k), 0), p["fav"],
-                       "\n".join([p["name"]] + s["why"] + s["issues"]))
+                       "\n".join([p.get("title") or p["name"]] + s["why"] + s["issues"]))
 
     def _shown(self) -> list:
         """Lo que se ve arriba: elegidas y propuestas de este momento, por la hora."""
@@ -784,7 +784,7 @@ class SelectionSection(QObject):
                 if p["key"] in self.marked:
                     t.state, t.caption = "proposed", "Marcada"
                 elif t.state == "other" and p["keep"]:
-                    t.caption = p["name"]
+                    t.caption = p.get("title") or p["name"]
                 tiles.append(t)
             self.g_rest.set_tiles(tiles)
             self._show(self.p_moment)

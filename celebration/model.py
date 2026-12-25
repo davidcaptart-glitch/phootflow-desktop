@@ -152,6 +152,7 @@ def _consent(c) -> dict:
             "ai": bool(c.get("ai", False)),                              # usar sus fotos para entrenar IA: nunca por defecto
             "by": _s(c.get("by"), 120),                                  # quién firma (la persona o su tutor)
             "date": _date(c.get("date")),
+            "turn": c["turn"] if type(c.get("turn")) is int else 0,      # veces que se ha devuelto: retirarlo de nuevo vuelve a avisar
             "notes": _s(c.get("notes"), MAX_TEXT)}
 
 
@@ -420,6 +421,8 @@ def update(doc: dict, coll: str, iid: str, **fields) -> dict:
         fields["consent"] = dict(x["consent"], **fields["consent"])
     new = COLLECTIONS[coll](dict(x, **fields))
     new["id"] = x["id"]
+    if coll == "participants" and consent_state(new) not in (consent_state(x), "no"):
+        new["consent"]["turn"] = x["consent"]["turn"] + 1
     x.clear()
     x.update(new)
     _clean_refs(doc)

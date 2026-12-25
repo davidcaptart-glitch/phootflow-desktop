@@ -12,7 +12,7 @@ from collections import Counter
 
 import nightlife.model as NM
 import ratings as RT
-from celebration.photos import _load, _when, camera_name
+from celebration.photos import _load, _when, camera_name, tell_apart
 from workspaces import photo_sessions as PS
 
 NOON = 12 * 60
@@ -86,6 +86,7 @@ def _exposure(v) -> float:
 def collect(doc: dict) -> list[dict]:
     out = [p for s in doc["sessions"] for p in read_session(s)]
     out.sort(key=lambda p: (p["time"] is None, p["time"] or dt.datetime.min, p["key"]))
+    tell_apart(out, lambda p: p["session"]["id"], {s["id"]: s["label"] for s in doc["sessions"]}, "stem")
     return out
 
 

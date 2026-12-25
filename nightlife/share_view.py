@@ -365,8 +365,8 @@ class ShareSection(QObject):
         self.c_doubt.setVisible(k > 0)
         self.d_text.setText(f"<b style='color:{theme.WARN}'>{NH.n_photos(k)} por revisar.</b> Sale gente de cerca y no se sabe "
                             f"si es público. ¿{'La' if k == 1 else 'Las'} envías? Pulsa una para dejar fuera solo esa.")
-        self.d_grid.set_tiles([CT.Tile(x["key"], x["thumb"], "plain", x["stem"], actions=False) for x in p["doubt"]])
-        self.grid.set_tiles([CT.Tile(x["key"], x["thumb"], "chosen", x["stem"], actions=False) for x in p["ok"]])
+        self.d_grid.set_tiles([CT.Tile(x["key"], x["thumb"], "plain", x["title"], actions=False) for x in p["doubt"]])
+        self.grid.set_tiles([CT.Tile(x["key"], x["thumb"], "chosen", x["title"], actions=False) for x in p["ok"]])
         self.c_ok.setVisible(n > 0)
         by: dict = {}
         for x, why in p["out"]:
@@ -612,7 +612,7 @@ class ShareSection(QObject):
         self.d_plan = ND.plan(self.h.cfg, d, r, self.d_rows)
         love = ND.chosen_by(self.h.cfg, d, r["id"])
         self.sc_grid.set_tiles([CT.Tile(x["key"], x["thumb"], "plain", ("♥ " if os.path.normcase(x["path"]) in love else "") +
-                                        x["stem"], actions=False) for x in self.d_plan["ok"][:SHOWN]])
+                                        x["title"], actions=False) for x in self.d_plan["ok"][:SHOWN]])
         more = len(self.d_plan["ok"]) - SHOWN
         t = [f"Aquí, las {SHOWN} primeras; salen {more} más."] if more > 0 else []
         if self.sent and not love:

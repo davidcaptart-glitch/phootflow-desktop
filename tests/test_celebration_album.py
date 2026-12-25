@@ -251,6 +251,10 @@ class TestCambios(Base):
         CD.answer(self.doc, [self.k["baile0"]], p["id"], False)
         self.assertEqual(len(self.note(a, "person")["keys"]), 3)
         self.leave(a, "person")
+        CM.update(self.doc, "participants", p["id"], consent={"image": "si"})          # lo devuelve y lo vuelve a retirar:
+        CM.update(self.doc, "participants", p["id"], consent={"image": "no"})
+        self.assertEqual(self.note(a, "person")["name"], "Carmen Ruiz")                # se avisa otra vez
+        self.leave(a, "person")
 
 
 class TestImprenta(Base):

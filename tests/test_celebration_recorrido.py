@@ -253,6 +253,9 @@ class Recorrido(unittest.TestCase):
         v = self.full()
         f = v.final
         dest = f.entry()["dest"]
+        caps = {self.go("gallery")._cap(r) for r in self.go("gallery").plan["ok"]}       # dos cámaras, los mismos nombres
+        self.assertTrue(any("DSC0001 · " in x for x in caps), caps)
+        self.assertEqual(len(caps), len(v.gallery.plan["ok"]))
 
         # repetir la entrega sin cambios no toca nada
         was = {x: os.stat(os.path.join(dest, x)).st_mtime_ns for x in self.tree(dest) if x.endswith(".jpg")}

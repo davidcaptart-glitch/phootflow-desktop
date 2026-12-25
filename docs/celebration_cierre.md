@@ -14,6 +14,8 @@ Drive, siempre simulado.
 | **Permiso retirado después de compartir**: Entrega no decía que esas fotos ya estaban en el enlace, y el Panel tampoco | Enviar galería y entrega; luego poner «no» a alguien en «Privacidad» | Se dice al momento, y queda en Panel, Galería y Entrega con lo que hay que hacer |
 | **Poner al día la entrega quitaba la copia para el móvil y el ZIP** | Preparar con las dos, editar una foto y pulsar «Ponerla al día» | Se conservan; solo se rehace la foto cambiada |
 | **Volver a una versión anterior olvidaba lo ya enviado y entregado** | Enviar, y abrir una versión de antes | Se conserva: ya ha pasado |
+| **Dos «DSC0000» iguales en pantalla**, uno de cada cámara, sin decir de cuál era cada uno | Enlazar dos cámaras que numeran igual | Debajo de la foto se lee la cámara; si son iguales, el fotógrafo o la carpeta |
+| **Permiso retirado por segunda vez**: el álbum no avisaba si ya habías visto el primer aviso | «No» a alguien, dar el aviso por visto, «Sí» y otra vez «No» | Vuelve a avisar |
 | **Foto editada después de enviarla**: la galería no decía nada, aunque el cliente ya la hubiera elegido | Confirmar un corazón y cambiar esa foto en Studio | La galería avisa y dice si tenía corazón |
 | **Tras mover una carpeta, las respuestas del cliente seguían apuntando a la de antes** | Enviar la galería, mover la carpeta, decir dónde está y confirmar un corazón | Lo compartido y las respuestas también cambian de carpeta |
 | **Una estrella o un corazón quitaban el revelado a una foto retocada en EDITS** | Retocar en EDITS una foto sin pasar por STUDIO y ponerle una estrella | La valoración ya no cuenta como revelado |
@@ -30,11 +32,7 @@ Pequeñas y sin RAW: con fotos de verdad tardará más. Abrir cualquier sección
 
 ## Lo que falta
 
-- **Dos cámaras con los mismos nombres**: en las rejillas se ven dos «DSC0000» sin decir de qué cámara es cada una. No se
-  confunden por dentro; es solo lo que se lee.
 - **Deshacer «Crear el álbum»** quita el álbum de la celebración, pero su documento sigue guardado en FLOW.
-- **Permiso retirado, devuelto y retirado otra vez**: si marcaste el aviso del álbum como visto, la segunda vez no vuelve a
-  salir ahí. El álbum en PDF sigue sin subirse.
 - **Álbum abierto en FLOW con cambios sin guardar** al decir dónde está la carpeta: no se toca y se avisa.
 - Fases 6 a 8 de `celebration_studio_arquitectura.md` (vídeo, impresos, portal): sin empezar, no son parte de este cierre.
 

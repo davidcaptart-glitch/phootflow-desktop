@@ -180,7 +180,7 @@ class Big(QDialog):
         self.large.ready.connect(self._got)
 
     def ask(self, row: dict) -> None:
-        self.cap.setText(row["name"])
+        self.cap.setText(row.get("title") or row["name"])
         self.large.ask(row["key"], row["path"], CD._delivered(row))
 
     def _got(self, _key: str, img: QImage) -> None:
@@ -752,7 +752,7 @@ class DeliverySection(QObject):
         self.back = "prepare"
         self.l_t.setText(title)
         self.l_sub.setText(sub)
-        self.l_grid.set_tiles([CT.Tile(r["key"], r["thumb"], "plain", r["name"], actions=False) for r in rows])
+        self.l_grid.set_tiles([CT.Tile(r["key"], r["thumb"], "plain", r["title"], actions=False) for r in rows])
         self.show("list")
 
     def open_photo(self, key: str) -> None:

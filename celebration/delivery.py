@@ -46,7 +46,7 @@ def row_of(doc: dict, p: dict, moment: str, label: str) -> dict | None:
     if os.path.isfile(os.path.join(PS.out_dir(s), "Entrega", "Color", both + ".jpg")):
         stem = both
     return {"key": p["key"], "path": os.path.join(s["folder"], p["name"]), "name": p["name"], "stem": stem, "session": s,
-            "thumb": p["thumb"], "time": p["time"], "moment": moment, "label": f"{label} {stem}"}
+            "thumb": p["thumb"], "title": p.get("title") or p["name"], "time": p["time"], "moment": moment, "label": f"{label} {stem}"}
 
 
 def rows(doc: dict, photos: list[dict], assigned: dict, kinds=()) -> list[dict]:

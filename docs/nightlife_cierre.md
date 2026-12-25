@@ -15,6 +15,7 @@ simulado.
 | **Tras mover una carpeta, los enlaces y las respuestas seguían con la de antes**: al retirar una foto no se encontraba en Drive | Enviar, mover la carpeta y retirar una foto | Lo compartido y las respuestas también cambian de carpeta. A CELEBRATION le pasaba igual |
 | **Una estrella o un corazón quitaban el revelado a una foto retocada en EDITS** | Retocar en EDITS una foto sin pasar por STUDIO y ponerle una estrella | La valoración ya no cuenta como revelado. Pasaba en todo PhootFlow |
 | **Foto editada después de enviarla**: la galería no decía nada | Enviar y cambiar esa foto en Studio | La galería avisa |
+| **Dos «DSC0000» iguales en pantalla**, uno de cada fotógrafo | Enlazar dos carpetas que numeran igual | Se lee la cámara; si son iguales, la carpeta |
 | Textos con «(s)» y «sin ficha en LIBRARY» | Mirar Panel, Fotos y Entrega | Corregidos |
 
 También se comprobó, y ya iba bien: cerrar y abrir a mitad, repetir la entrega sin cambios y que las fotos originales no cambian
@@ -34,9 +35,6 @@ pero ninguna pantalla lo usa.
 ## Lo que falta
 
 - La biblioteca va por sesión: con dos fotógrafos, el preset se pone una vez en cada una.
-- El botón está probado por partes (la biblioteca y el espacio), no el salto completo con la ventana principal.
-- **Dos fotógrafos con los mismos nombres**: en las rejillas se ven dos «DSC0006» sin decir de quién es cada una. No se confunden
-  por dentro.
 - Que proponga looks según la foto (resto de la fase 6) y los flyers y vídeos (fase 9): sin empezar, no son parte de este cierre.
 
 ## Lo que solo se sabrá con una noche real
