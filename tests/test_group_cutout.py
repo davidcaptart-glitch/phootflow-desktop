@@ -82,6 +82,7 @@ class TestGroupCutoutDialog(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])  # noqa: F841
         import group_cutout_ui as GU
+        from PySide6.QtCore import Qt
         rgb = np.full((200, 300, 3), 120, np.uint8)
         a0 = np.zeros((200, 300), np.float32)
         a0[50:150, 100:200] = 1
@@ -92,14 +93,74 @@ class TestGroupCutoutDialog(unittest.TestCase):
             dlg = GU.GroupCutoutDialog(None, rgb, sync=True)
             QApplication.processEvents()
             self.assertIn("1 de 1 personas", dlg.info.text())
-            dlg._stroke({"op": "add", "r": 0.05, "pts": [[0.1, 0.1]]})
+            import cutout_edit as CE
+            dlg._paint_test(30, 20, 12, CE.ADD)
             self.assertGreater(dlg.alpha()[20, 30], 0.5)
             dlg._undo()
             self.assertEqual(dlg.alpha()[20, 30], 0)
+            dlg._kind("touch")
+            from PySide6.QtCore import QPoint
+            from PySide6.QtTest import QTest
+            dlg.resize(1000, 700)
+            dlg.show()
+            QApplication.processEvents()
+            dlg.canvas.fit()
+            c = dlg.canvas
+            QTest.mouseClick(c, Qt.LeftButton, pos=QPoint(int(c.off.x() + 150 * c.scale), int(c.off.y() + 100 * c.scale)))
+            self.assertLess(dlg.alpha()[100, 150], 0.05)                 # tocar a la persona la saca entera
+            self.assertGreaterEqual(dlg.minimumSizeHint().width(), 0)
+            self.assertLessEqual(dlg.sizeHint().width(), 1280)          # cabe en una pantalla de 11"
             dlg._accept()
             self.assertEqual(dlg.result.shape, (200, 300, 4))
         finally:
             GC.detect, GC.alpha = old
+
+
+class TestBrushPen(unittest.TestCase):
+    """El pincel con un lápiz inventado (la tableta de David llega por Windows Ink): falta probarlo con la suya."""
+
+    def setUp(self):
+        from tests.test_pen_touch import APP  # noqa: F401
+        import cutout_edit as CE
+        from cutout_brush_ui import BrushCanvas
+        rgb = np.full((300, 400, 3), 60, np.uint8)
+        self.ed = CE.MaskEditor(rgb, np.zeros((300, 400), np.float32))
+        self.c = BrushCanvas()
+        self.c.resize(800, 600)
+        self.c.set_back("black")
+        self.c.set_editor(self.ed)
+        self.c.show()
+        self.c.fit()
+        self.addCleanup(self.c.close)
+
+    def scr(self, x, y):
+        return self.c.off.x() + x * self.c.scale, self.c.off.y() + y * self.c.scale
+
+    def test_pen_adds_rubber_removes(self):
+        from tests.test_pen_touch import RUBBER, line
+        line(self.c, self.scr(50, 150), self.scr(350, 150))
+        a = self.ed.alpha()
+        self.assertGreater(a[150, 300], 0.9)
+        self.assertLess(a[150, 20], 0.05)
+        self.assertGreater((a[:, 300] > 0.5).sum(), (a[:, 60] > 0.5).sum())   # más presión al final = más ancho
+        line(self.c, self.scr(200, 100), self.scr(200, 200), dev=RUBBER)
+        self.assertLess(self.ed.alpha()[150, 200], 0.05)
+        self.assertEqual(len(self.ed._undo), 2)
+
+    def test_fingers_move_and_zoom_never_paint(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtTest import QTest
+        from tests.test_pen_touch import SCREEN
+        s0 = self.c.scale
+        QTest.touchEvent(self.c, SCREEN).press(0, QPoint(300, 300)).commit()
+        QTest.touchEvent(self.c, SCREEN).move(0, QPoint(340, 300)).commit()
+        QTest.touchEvent(self.c, SCREEN).release(0, QPoint(340, 300)).commit()
+        self.assertFalse(self.ed.edited())                              # la mano apoyada no pinta
+        QTest.touchEvent(self.c, SCREEN).press(0, QPoint(300, 300)).press(1, QPoint(400, 300)).commit()
+        QTest.touchEvent(self.c, SCREEN).move(0, QPoint(250, 300)).move(1, QPoint(450, 300)).commit()
+        QTest.touchEvent(self.c, SCREEN).release(0, QPoint(250, 300)).release(1, QPoint(450, 300)).commit()
+        self.assertGreater(self.c.scale, s0 * 1.5)
+        self.assertFalse(self.ed.edited())
 
 
 if __name__ == "__main__":

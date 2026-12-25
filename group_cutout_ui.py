@@ -1,6 +1,6 @@
-"""Ventana «Recortar el equipo»: quita el fondo a un grupo entero (`group_cutout`) y deja retocarlo a mano con el
-pincel de añadir y quitar de PRODUCT (`product.cutout_ui.CutoutCanvas`). El cálculo, en un hilo; los trazos se
-aplican al momento sobre la máscara ya hecha. «Retocar en EDITS…» guarda el recorte como PNG y lo abre allí con
+"""Ventana «Recortar el equipo»: quita el fondo a un grupo entero (`group_cutout`) y deja retocarlo a mano, también
+con el lápiz de una tableta (`cutout_brush_ui.BrushCanvas` sobre `cutout_edit.MaskEditor`). El cálculo, en un hilo;
+lo pintado manda sobre lo de la IA. «Retocar en EDITS…» guarda el recorte como PNG y lo abre allí con
 vuelta al módulo de partida."""
 from __future__ import annotations
 
@@ -26,53 +26,100 @@ def _qimage(rgba: np.ndarray) -> QImage:
 
 
 class GroupCutoutDialog(QDialog):
-    """`rgb` uint8. Al aceptar, `result` = RGBA uint8 del tamaño de `rgb` (o None)."""
-
-    PREVIEW = 1400
+    """`rgb` uint8. Al aceptar, `result` = RGBA uint8 del tamaño de `rgb` (o None). La IA propone y tú mandas: lo que
+    pintes no se recalcula encima (`cutout_edit`). Cabe en una pantalla de 11"; los botones son grandes para el dedo."""
 
     def __init__(self, parent, rgb: np.ndarray, sync: bool = False):
         super().__init__(parent)
-        from product.cutout_ui import CutoutCanvas
+        from cutout_brush_ui import BACK_NAMES, BRUSH, LASSO, TOUCH, BrushCanvas
+        import cutout_edit as CE
         self.setWindowTitle("Recortar el equipo")
-        self.resize(1000, 720)
+        self.resize(1180, 700)
         self.rgb = np.ascontiguousarray(rgb[..., :3]).astype(np.uint8)
-        self.base = None                     # alfa sin trazos, al tamaño de la foto
+        self.base = None                     # alfa de la IA, al tamaño de la foto
         self.objs = []
-        self.strokes: list[dict] = []
+        self.ed = None
         self.result = None
         self.sync = sync
+        self._zones, self._zi = [], -1
         v = QVBoxLayout(self)
-        self.canvas = CutoutCanvas()
-        self.canvas.stroked.connect(self._stroke)
-        v.addWidget(self.canvas, 1)
-        row = QHBoxLayout()
-        self.b_add = QPushButton("Añadir")
-        self.b_sub = QPushButton("Quitar")
-        for b, m in ((self.b_add, "add"), (self.b_sub, "remove")):
-            b.setCheckable(True)
-            b.toggled.connect(lambda on, m=m: self._mode(m if on else ""))
-            row.addWidget(b)
-        row.addWidget(QLabel("Pincel"))
+        tools = QHBoxLayout()
+
+        def big(text, tip="", check=False):
+            b = QPushButton(text)
+            b.setMinimumSize(78, 44)                # para el dedo y el lápiz
+            b.setToolTip(tip)
+            b.setCheckable(check)
+            return b
+
+        self.b_add = big("＋ Añadir", "Pinta lo que falta (Alt cambia a quitar)", True)
+        self.b_sub = big("－ Quitar", "Pinta lo que sobra (la goma del lápiz también quita)", True)
+        self.b_add.setChecked(True)
+        self.b_add.clicked.connect(lambda: self._mode(CE.ADD))
+        self.b_sub.clicked.connect(lambda: self._mode(CE.REMOVE))
+        self.kinds = {}
+        for k, t, tip in ((CE.PLAIN, "Pincel", "Pincel normal"),
+                          (CE.SNAP, "Al borde", "Pegado al borde: pinta por encima y se ajusta al contorno"),
+                          (CE.HAIR, "Pelo", "Repasa el contorno del pelo: saca los mechones"),
+                          ("hard", "Duro", "Duro, para ir píxel a píxel"),
+                          (LASSO, "Lazo", "Bordes rectos: clic en cada esquina, doble clic o Intro cierra"),
+                          (TOUCH, "Tocar", "Toca a una persona, balón u objeto para que entre o salga entero")):
+            b = big(t, tip, True)
+            b.clicked.connect(lambda _=False, k=k: self._kind(k))
+            self.kinds[k] = b
+        self.kinds[CE.PLAIN].setChecked(True)
+        self.b_undo = big("↶", "Deshacer (Ctrl+Z)")
+        self.b_undo.clicked.connect(lambda: self.canvas.undo())
+        self.b_redo = big("↷", "Rehacer (Ctrl+Y)")
+        self.b_redo.clicked.connect(lambda: self.canvas.redo())
+        self.b_orig = big("Original", "Mantén pulsado (o la tecla O) para ver la foto")
+        self.b_orig.pressed.connect(lambda: self._orig(True))
+        self.b_orig.released.connect(lambda: self._orig(False))
+        for b in (self.b_add, self.b_sub, *self.kinds.values(), self.b_undo, self.b_redo, self.b_orig):
+            tools.addWidget(b)
+        tools.addStretch(1)
+        v.addLayout(tools)
+        opts = QHBoxLayout()
+        opts.addWidget(QLabel("Tamaño"))
         self.size = QSlider(Qt.Horizontal)
-        self.size.setRange(4, 120)
+        self.size.setRange(1, 200)
         self.size.setValue(30)
-        self.size.setFixedWidth(140)
-        self.size.valueChanged.connect(lambda n: setattr(self.canvas, "size_px", n))
-        row.addWidget(self.size)
-        self.b_undo = QPushButton("Deshacer trazo")
-        self.b_undo.clicked.connect(self._undo)
-        row.addWidget(self.b_undo)
-        self.b_before = QPushButton("Ver la foto")
-        self.b_before.setCheckable(True)
-        self.b_before.toggled.connect(self._before)
-        row.addWidget(self.b_before)
-        self.b_white = QPushButton("Sobre blanco")
-        self.b_white.setCheckable(True)
-        self.b_white.toggled.connect(lambda on: (setattr(self.canvas, "bg", "white" if on else "checker"),
-                                                 self.canvas.update()))
-        row.addWidget(self.b_white)
-        row.addStretch(1)
-        v.addLayout(row)
+        self.size.setFixedWidth(150)
+        self.size.valueChanged.connect(lambda n: setattr(self.canvas, "size_px", float(n)))
+        opts.addWidget(self.size)
+        opts.addWidget(QLabel("Dureza"))
+        self.hard = QSlider(Qt.Horizontal)
+        self.hard.setRange(0, 100)
+        self.hard.setValue(75)
+        self.hard.setFixedWidth(110)
+        self.hard.valueChanged.connect(lambda n: setattr(self.canvas, "hardness", n / 100))
+        opts.addWidget(self.hard)
+        self.b_press = QPushButton("Presión del lápiz")
+        self.b_press.setCheckable(True)
+        self.b_press.setChecked(True)
+        self.b_press.toggled.connect(lambda on: setattr(self.canvas, "use_pressure", on))
+        opts.addWidget(self.b_press)
+        from PySide6.QtWidgets import QComboBox
+        self.back = QComboBox()
+        for k, n in BACK_NAMES.items():
+            self.back.addItem(n, k)
+        self.back.currentIndexChanged.connect(lambda _: self.canvas.set_back(self.back.currentData()))
+        opts.addWidget(QLabel("Fondo"))
+        opts.addWidget(self.back)
+        self.b_prev = big("‹ Dudosa", "Zona dudosa anterior")
+        self.b_next = big("Dudosa ›", "Siguiente zona donde el borde no está claro")
+        self.b_prev.clicked.connect(lambda: self._zone(-1))
+        self.b_next.clicked.connect(lambda: self._zone(1))
+        opts.addWidget(self.b_prev)
+        opts.addWidget(self.b_next)
+        self.b_fit = big("Encajar", "Ver la foto entera")
+        self.b_fit.clicked.connect(lambda: self.canvas.fit())
+        opts.addWidget(self.b_fit)
+        opts.addStretch(1)
+        v.addLayout(opts)
+        self.canvas = BrushCanvas()
+        self.canvas.changed.connect(self._changed)
+        v.addWidget(self.canvas, 1)
         self.info = QLabel("Buscando a todos y quitando el fondo…")
         self.info.setObjectName("meta")
         self.info.setWordWrap(True)
@@ -87,21 +134,25 @@ class GroupCutoutDialog(QDialog):
         bb.addWidget(cancel)
         self.ok = QPushButton("Aplicar")
         self.ok.setObjectName("primary")
+        self.ok.setMinimumHeight(44)
         self.ok.clicked.connect(self._accept)
         bb.addWidget(self.ok)
         v.addLayout(bb)
-        for b in (self.ok, self.b_edits, self.b_add, self.b_sub, self.b_undo):
-            b.setEnabled(False)
+        from PySide6.QtGui import QKeySequence, QShortcut
+        QShortcut(QKeySequence.Undo, self, activated=lambda: self.canvas.undo())
+        QShortcut(QKeySequence.Redo, self, activated=lambda: self.canvas.redo())
+        self._busy(True)
         self._bridge = _Bridge()
         self._bridge.done.connect(self._done)
-        s = min(1.0, self.PREVIEW / max(self.rgb.shape[:2]))
-        import cv2
-        self.small = cv2.resize(self.rgb, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else self.rgb
-        self.canvas.set_images(_qimage(self.small), None)
         if sync:
             self._work()
         else:
             threading.Thread(target=self._work, daemon=True).start()
+
+    def _busy(self, on: bool) -> None:
+        for b in (self.ok, self.b_edits, self.b_add, self.b_sub, self.b_undo, self.b_redo, self.b_prev,
+                  self.b_next, *self.kinds.values()):
+            b.setEnabled(not on)
 
     # ---------------------------------------------------------------- cálculo
     def _work(self) -> None:
@@ -112,64 +163,92 @@ class GroupCutoutDialog(QDialog):
         except Exception as e:  # noqa: BLE001
             self._bridge.done.emit(None, e)
 
+    def _candidate(self, box):
+        """El alfa de una caja sola (para meter a alguien entero tocándolo): IS-Net en ese trozo."""
+        import cv2
+        import product.cutout as PC
+        x0, y0, x1, y1 = box
+        try:
+            a = PC.predict(self.rgb[y0:y1, x0:x1])
+        except Exception:  # noqa: BLE001 - sin modelo, la caja entera
+            return None
+        return cv2.resize(a, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+
     def _done(self, res, err) -> None:
+        import cutout_edit as CE
         if res is None:
             self.info.setText(f"No se ha podido recortar: {err}")
             return
         self.base, self.objs = res
-        m = GC.measure(self.base, self.objs)
+        self.ed = CE.MaskEditor(self.rgb, self.base, self.objs, self._candidate)
+        self.canvas.set_editor(self.ed)
+        self._busy(False)
+        self._zones = self.ed.doubtful()
+        self._report()
+
+    def _report(self) -> None:
+        m = GC.measure(self.alpha(), self.objs)
         txt = f"{m['people_in']} de {m['people']} personas dentro del recorte"
         if m["balls"]:
             txt += f" · {m['balls_in']} de {m['balls']} balones"
-        txt += (". Pinta con «Añadir» lo que falte (una bandera, un trofeo) y con «Quitar» lo que sobre. "
-                "El original no cambia.")
+        txt += f" · {len(self._zones)} zonas dudosas" if self._zones else ""
+        txt += (". «＋ Añadir» lo que falte (una pancarta, un trofeo), «－ Quitar» lo que sobre; «Tocar» mete o saca a "
+                "alguien entero. Rueda o dos dedos = acercar; espacio = mover. El original no cambia.")
         self.info.setText(txt)
-        for b in (self.ok, self.b_edits, self.b_add, self.b_sub, self.b_undo):
-            b.setEnabled(True)
-        self._show()
 
     def alpha(self) -> np.ndarray | None:
-        if self.base is None:
-            return None
-        import product.cutout as PC
-        return PC.apply_strokes(self.base.copy(), self.strokes) if self.strokes else self.base
+        return None if self.ed is None else self.ed.alpha()
 
-    def _rgba(self, full: bool) -> np.ndarray:
-        import cv2
+    def _rgba(self, full: bool = True) -> np.ndarray:
         a = self.alpha()
-        img = self.rgb if full else self.small
-        if not full:
-            a = cv2.resize(a, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
-        return np.dstack([GC.decontaminate(img, a), np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)])
-
-    def _show(self) -> None:
-        self.canvas.set_images(_qimage(self.small), _qimage(self._rgba(False)))
+        return np.dstack([GC.decontaminate(self.rgb, a), np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)])
 
     # ---------------------------------------------------------------- pincel
     def _mode(self, m: str) -> None:
-        for b, k in ((self.b_add, "add"), (self.b_sub, "remove")):
-            b.blockSignals(True)
-            b.setChecked(k == m)
-            b.blockSignals(False)
+        import cutout_edit as CE
+        self.b_add.setChecked(m == CE.ADD)
+        self.b_sub.setChecked(m == CE.REMOVE)
         self.canvas.mode = m
 
-    def _stroke(self, st: dict) -> None:
-        if st["op"] in ("add", "remove") and self.base is not None:
-            self.strokes.append(st)
-            self._show()
+    def _kind(self, k: str) -> None:
+        from cutout_brush_ui import BRUSH, LASSO, TOUCH
+        for kk, b in self.kinds.items():
+            b.setChecked(kk == k)
+        if k in (LASSO, TOUCH):
+            self.canvas.tool = k
+        else:
+            self.canvas.tool, self.canvas.kind = BRUSH, k
+            if k == "hard":
+                self.size.setValue(min(self.size.value(), 4))
+        self.canvas.setFocus()
+
+    def _orig(self, on: bool) -> None:
+        self.canvas.show_original = on
+        self.canvas.update()
+
+    def _zone(self, step: int) -> None:
+        if not self._zones:
+            return
+        self._zi = (self._zi + step) % len(self._zones)
+        x, y, _ = self._zones[self._zi]
+        self.canvas.center_on(x, y, max(self.canvas.scale, 1.5))
+
+    def _changed(self) -> None:
+        self._report()
 
     def _undo(self) -> None:
-        if self.strokes:
-            self.strokes.pop()
-            self._show()
+        self.canvas.undo()
 
-    def _before(self, on: bool) -> None:
-        self.canvas.before = on
-        self.canvas.update()
+    def _paint_test(self, x, y, r, mode):
+        """Para las pruebas: un toque del pincel en (x, y) de la imagen."""
+        self.ed.begin(mode)
+        self.ed.dab(x, y, r, 1.0)
+        self.ed.end()
+        self.canvas.refresh()
 
     # ---------------------------------------------------------------- salida
     def _accept(self) -> None:
-        if self.base is not None:
+        if self.ed is not None:
             self.result = self._rgba(True)
         self.accept()
 
