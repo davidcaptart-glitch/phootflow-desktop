@@ -30,9 +30,12 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(HERE, "assets", "ai", "examen")
 LOCK = os.path.join(DIR, "examen.lock")
 MAX_WARNINGS = 2
-MODULES = ("graphics", "flow", "vector", "ws:print3d")
+MODULES = ("graphics", "flow", "vector", "ws:print3d", "retoque")
 FIRST = ("graphics", "flow")         # la huella de siempre (D-362): sin cambiar, para comparar con lo ya pasado
-EXTRA = ("vector", "ws:print3d")     # cada módulo nuevo, con su huella aparte en el mismo examen.lock (D-381)
+EXTRA = ("vector", "ws:print3d", "retoque")   # cada módulo nuevo, con su huella aparte en el mismo examen.lock (D-381)
+# tandas que no son un módulo: con qué módulo se pasan. «retoque» (D-426) = retoques en GRAPHICS sobre un diseño hecho,
+# aparte de los 46 para no perder la comparación (assets/ai/examen/retoques.json)
+RUN_AS = {"retoque": "graphics"}
 
 
 def _load(path: str) -> dict:
@@ -47,6 +50,8 @@ def cases(module: str) -> list[dict]:
         base = _load(os.path.join(BT.DIR, "banco_graphics.json"))["cases"]
     elif module == "flow":
         base = _load(os.path.join(BT.DIR, "flow.json"))["cases"]
+    elif module == "retoque":
+        return [dict(c) for c in _load(os.path.join(DIR, "retoques.json"))["cases"]]
     elif module in EXTRA:
         base = BT.load(module)["cases"]
     else:
@@ -188,7 +193,7 @@ def run(cfg_dir: str, provider, module: str = "graphics", only=None, on_case=Non
             continue
         t0 = time.time()
         try:
-            r = BT.run_case(cfg_dir, c, provider, module)
+            r = BT.run_case(cfg_dir, c, provider, RUN_AS.get(module, module))
         except Exception as e:  # noqa: BLE001
             r = {"id": c["id"], "ok": False, "why": [f"se cayó: {type(e).__name__}: {e}"[:200]], "state": "crashed"}
         r["level"] = c.get("level", 0)

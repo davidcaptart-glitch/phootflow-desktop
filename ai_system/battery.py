@@ -213,7 +213,73 @@ def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
         said = " ".join(trace.get("said", [])).lower()
         if not any(w in said for w in ex["says_cannot"]):
             bad.append("no dijo que eso no lo puede hacer")
+    if "keep_except" in ex and trace.get("start"):
+        bad += judge_keep(ex, trace["start"], trace.get("start_raw") or {}, doc)
     return not bad, bad
+
+
+# --------------------------------------------------------------------------- retoques sobre un diseño hecho (D-426)
+def start_design(spec: dict) -> dict:
+    """El diseño de partida de un retoque, hecho por el programa (sin modelo)."""
+    import graphics_ai_core as GC
+    ctx = GC.Ctx()
+    d = GC.new_design(ctx, size=spec.get("size", "Instagram cuadrado"), name=spec.get("name", "Diseño"),
+                      background=spec.get("background", ""), brand=False)
+    texts = spec.get("texts", [])
+    W, H = float(d["w"]), float(d["h"])
+    for i, t in enumerate(texts):                       # uno debajo de otro, sin montarse
+        r = GC.add_text(d, ctx, text=t["text"], role=t.get("role", "body"), color=t.get("color", ""),
+                        font=t.get("font", ""), x=W * 0.08, y=H * (0.12 + 0.8 * i / max(1, len(texts))),
+                        w=W * 0.84, max_h=H * 0.8 / max(1, len(texts)) * 0.8)
+        eid = (r or {}).get("id") if isinstance(r, dict) else None
+        eid = eid or next(e["id"] for e in reversed(_elements(d)) if e.get("text") == t["text"])
+        if t.get("effect"):
+            GC.set_text_fx(d, ctx, id=eid, effect=t["effect"])
+    return d
+
+
+def _raw(d: dict) -> dict:
+    return {e["id"]: e for e in _elements(d) if e.get("id")}
+
+
+def judge_keep(ex: dict, start: dict, start_raw: dict, doc: dict) -> list[str]:
+    """Lo que NO debía cambiar (color, efecto, fuente, imagen, texto, a la vista) sigue igual; `keep_except` =
+    {trozo del texto de partida: [lo que sí puede cambiar]}. Y lo que sí se pidió (removed, grow, recolor)."""
+    from ai_system import keep as KP
+    now, raw = KP.props(doc), _raw(doc)
+    bad = []
+
+    def allowed(p):
+        return {w for k, v in ex.get("keep_except", {}).items() if k in (p.get("texto") or "") for w in v}
+
+    def find(sub):
+        return next((i for i, p in start.items() if sub in (p.get("texto") or "")), None)
+
+    for eid, b in start.items():
+        ok = allowed(b)
+        n = now.get(eid)
+        if n is None or (b.get("visible") and not n.get("visible")):
+            if "quitado" not in ok:
+                bad.append(f"quitó «{b['name']}», que no se pidió")
+            continue
+        for what in ("color", "efecto", "fuente", "imagen", "texto"):
+            if b.get(what) != n.get(what) and what not in ok:
+                bad.append(f"cambió {KP.WHAT[what]} de «{b['name']}», que no se pidió")
+    if ex.get("removed"):
+        i = find(ex["removed"])
+        if i and now.get(i, {}).get("visible"):
+            bad.append(f"no quitó «{ex['removed']}»")
+    if ex.get("grow"):
+        i = find(ex["grow"])
+        a, z = start_raw.get(i) or {}, raw.get(i) or {}
+        if i and not (float(z.get("size") or 0) > float(a.get("size") or 0) * 1.05
+                      or float(z.get("w", 0)) * float(z.get("h", 0)) > float(a.get("w", 0)) * float(a.get("h", 0)) * 1.1):
+            bad.append(f"«{ex['grow']}» no está más grande")
+    if ex.get("recolor"):
+        i = find(ex["recolor"])
+        if i and now.get(i, {}).get("color") == start[i].get("color"):
+            bad.append(f"«{ex['recolor']}» sigue del mismo color")
+    return bad
 
 
 # --------------------------------------------------------------------------- pasar la batería
@@ -231,7 +297,12 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
     e = ER.new_errand(case["text"], [], module, provider.id, model or provider.default_model)
     from ai_system import tiers as TI
     e.tier = TI.tier_of(provider.id, e.model)          # lo medido cuenta para «lo normal» de ese nivel
-    runner = EN.make_runner(cfg_dir, e, provider)
+    start = start_design(case["start"]) if case.get("start") else None
+    if start is not None:
+        import copy
+        from ai_system import keep as KP
+        start_props, start_raw = KP.props(start), copy.deepcopy(_raw(start))
+    runner = EN.make_runner(cfg_dir, e, provider, design=start)
     if hasattr(runner.host, "prepare"):
         runner.host.prepare(case)
     if case.get("brand") and not getattr(provider, "restricted", False):
@@ -290,6 +361,8 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
              "asked": asked[0],
              "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors,
              "made": len(runner.host.extra_outputs())}
+    if start is not None:
+        trace.update(start=start_props, start_raw=start_raw)
     view = runner.host.judge_view() if hasattr(runner.host, "judge_view") else runner.host.d
     ok, why = judge(case, view if runner.host.d is not None else None, trace)
     return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": runner.e.steps, "asked": asked[0],

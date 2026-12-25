@@ -1,0 +1,65 @@
+{
+ "version": 1,
+ "note": "D-426: retoques sobre un diseño hecho (tanda aparte de los 46, con su propia huella). El diseño de partida lo construye el programa (start). keep_except = lo único que puede cambiar en cada elemento, buscado por su texto de partida; lo demás debe quedar idéntico (color, efecto, fuente, imagen, texto, a la vista). Mover o encoger para que quepa siempre vale. Clubes y diseños inventados.",
+ "cases": [
+  {"id": "rt-formato-historia", "level": 2, "text": "Ponlo en formato historia.",
+   "start": {"size": "Instagram cuadrado", "background": "#0E2A47", "texts": [
+     {"text": "Club Atlético Pinar", "role": "title", "color": "#F2C94C", "effect": "shadow"},
+     {"text": "Temporada 26-27", "role": "subtitle", "color": "#FFFFFF"},
+     {"text": "Presentación del equipo · domingo 4 · 12:00", "role": "body", "color": "#D0DCE8"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"size": "Story / Reel", "keep_except": {}, "check_errors": 0, "max_steps": 25}},
+  {"id": "rt-cambia-fecha", "level": 2, "text": "Cambia la fecha al sábado 14.",
+   "start": {"size": "Instagram vertical 4:5", "background": "#1B1B1B", "texts": [
+     {"text": "Torneo de pádel Las Encinas", "role": "title", "color": "#9BE15D", "effect": "glow"},
+     {"text": "Sábado 7 · desde las 9:00", "role": "body", "color": "#FFFFFF"},
+     {"text": "Inscripción 10 €", "role": "body", "color": "#9BE15D"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"texts_contain": ["14"], "keep_except": {"Sábado 7": ["texto"]}, "check_errors": 0, "max_steps": 20}},
+  {"id": "rt-equipo-grande", "level": 2, "text": "Haz más grande el equipo.",
+   "start": {"size": "Instagram cuadrado", "background": "#5A1E2E", "texts": [
+     {"text": "C. D. Ribera Alta", "role": "title", "color": "#FFFFFF", "effect": "shadow"},
+     {"text": "Alevín B", "role": "subtitle", "color": "#F5D0A9"},
+     {"text": "Jornada 12 · Ribera Alta 3 - 1 Valdefuentes", "role": "body", "color": "#FFFFFF"}]},
+   "answer": "El nombre del club, que se lea mejor.",
+   "expect": {"grow": "C. D. Ribera Alta", "keep_except": {}, "check_errors": 0, "max_steps": 20}},
+  {"id": "rt-sube-precio", "level": 2, "text": "Sube el precio del menú a 13 euros.",
+   "start": {"size": "A5 (flyer)", "background": "#FFF8EC", "texts": [
+     {"text": "Casa Rufina", "role": "title", "color": "#7A2E12"},
+     {"text": "Menú del día 12 €", "role": "subtitle", "color": "#7A2E12"},
+     {"text": "Primero, segundo, pan, bebida y postre", "role": "body", "color": "#3B2A20"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"texts_contain": ["13"], "keep_except": {"Menú del día": ["texto"]}, "check_errors": 0, "max_steps": 20}},
+  {"id": "rt-quita-subtitulo", "level": 2, "text": "Quita el subtítulo, sobra.",
+   "start": {"size": "Instagram cuadrado", "background": "#102A43", "texts": [
+     {"text": "Escuela de vela Bahía Clara", "role": "title", "color": "#FFFFFF", "effect": "shadow"},
+     {"text": "Aprende con nosotros", "role": "subtitle", "color": "#9FB3C8"},
+     {"text": "Cursos de julio · plazas libres", "role": "body", "color": "#F0B429"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"removed": "Aprende con nosotros", "keep_except": {"Aprende con nosotros": ["quitado"]},
+              "check_errors": 0, "max_steps": 20}},
+  {"id": "rt-titulo-amarillo", "level": 2, "text": "Pon el título en amarillo.",
+   "start": {"size": "Instagram vertical 4:5", "background": "#22223B", "texts": [
+     {"text": "Feria del libro de Valdeolmos", "role": "title", "color": "#FFFFFF", "effect": "shadow"},
+     {"text": "Del 3 al 6 de mayo", "role": "subtitle", "color": "#C9ADA7"},
+     {"text": "Plaza de la Fuente", "role": "body", "color": "#F2E9E4"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"recolor": "Feria del libro", "keep_except": {"Feria del libro": ["color"]}, "check_errors": 0,
+              "max_steps": 20}},
+  {"id": "rt-version-post", "level": 2, "text": "Hazme la versión para post de Instagram, igual que el cartel.",
+   "start": {"size": "A4 vertical", "background": "#F4F1DE", "texts": [
+     {"text": "Concierto de la banda municipal de Arroyosur", "role": "title", "color": "#3D405B"},
+     {"text": "Viernes 19 · 20:30", "role": "subtitle", "color": "#E07A5F"},
+     {"text": "Auditorio del parque · entrada libre", "role": "body", "color": "#3D405B"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"size_any": ["Instagram cuadrado", "Instagram vertical 4:5"], "keep_except": {}, "check_errors": 0,
+              "max_steps": 25}},
+  {"id": "rt-cambia-hora", "level": 2, "text": "La hora está mal: es a las 18:30.",
+   "start": {"size": "Instagram cuadrado", "background": "#0B3D2E", "texts": [
+     {"text": "Carrera solidaria Monteverde", "role": "title", "color": "#FFFFFF", "effect": "glow"},
+     {"text": "Domingo 21 · 17:00", "role": "subtitle", "color": "#B8F2C2"},
+     {"text": "5 y 10 km · dorsal 8 €", "role": "body", "color": "#FFFFFF"}]},
+   "answer": "Decide tú lo que falte.",
+   "expect": {"texts_contain": ["18:30"], "keep_except": {"Domingo 21": ["texto"]}, "check_errors": 0, "max_steps": 20}}
+ ]
+}
