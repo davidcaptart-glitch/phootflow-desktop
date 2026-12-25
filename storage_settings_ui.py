@@ -71,11 +71,15 @@ class Card(QPushButton):
 
 
 class Storage(QObject):
-    """La sección; `screen` = la pantalla de Ajustes (da `cfg`, `_ask`, `_info`)."""
+    """La sección; `screen` = la pantalla de Ajustes o la entrada (da `cfg`, `_ask`, `_info`). `entry` = el paso 1 de
+    la entrada: sin el estado de las copias ni recuperar. `changed()` tras cada cambio."""
 
-    def __init__(self, screen, page):
+    changed = Signal()
+
+    def __init__(self, screen, page, entry: bool = False):
         super().__init__(screen)
         self.s = screen
+        self.entry = entry
         self.cfg_dir = screen.cfg
         self.bridge = _Bridge()
         self.bridge.done.connect(self._done)
@@ -106,6 +110,15 @@ class Storage(QObject):
     def _build(self, p) -> None:
         import app_settings_ui as U
         g = p.group("Dónde trabajas")
+        if not self.entry:
+            top = QWidget()
+            th = QHBoxLayout(top)
+            th.setContentsMargins(0, 0, 0, 0)
+            th.addStretch(1)
+            self.b_entry = U.button("Repasar la entrada…")
+            self.b_entry.clicked.connect(self.review_entry)
+            th.addWidget(self.b_entry)
+            g.add_widget(top)
         box = QWidget()
         h = QHBoxLayout(box)
         h.setContentsMargins(0, 6, 0, 6)
@@ -132,7 +145,7 @@ class Storage(QObject):
         self.b_drive.clicked.connect(self.drive_button)
         self.r_drive = g.add("Google Drive", "", self.b_drive, key="drive")
         b = U.button("Añadir…")
-        b.clicked.connect(self.s._add_synced)
+        b.clicked.connect(self.add_synced)
         self.r_synced = g.add("OneDrive, Dropbox u otra carpeta", "Si ya la tienes instalada, elige su carpeta", b,
                               key="synced")
 
@@ -141,7 +154,7 @@ class Storage(QObject):
         rows = (("finished", "Fotos terminadas y lo que exportas", "Se copian solas al terminar"),
                 ("projects", "Proyectos y diseños", "Al cerrar cada uno"),
                 ("originals", "Originales de la cámara", "Ocupan mucho: te digo antes cuántos GB"))
-        self.rows = {}
+        self.rows, self.base_desc = {}, {k: d for k, _t, d in rows}
         for key, title, desc in rows:
             t = U.Toggle(False)
             t.clicked.connect(lambda on, k=key: self.set_backup(k, on))
@@ -152,6 +165,8 @@ class Storage(QObject):
         self.rows["disk"] = g.add("También en un disco externo", "Se copia cuando lo enchufas", self.b_disk,
                                   key="backup_disk")
 
+        if self.entry:
+            return
         g = p.group("Estado de las copias")
         self.b_restore = U.button("Recuperar una copia…")
         self.b_restore.clicked.connect(self.restore_dialog)
@@ -179,10 +194,15 @@ class Storage(QObject):
             t.setChecked(bool(b[k]))
             t.setEnabled(why is None or b[k])
             t.setToolTip(why or "")
+            if k in self.base_desc and not (k == "originals" and why is None):
+                extra = "" if why is None else (" · solo aquí" if m == "local" else
+                                                 " · se enciende al conectar tu nube")
+                self.rows[k].desc.setText(self.base_desc[k] + extra)
         self._drive_text(cfg)
         self.rows["disk"].desc.setText(self._disk_text(cfg))
         self.rows["disk"].desc.show()
-        self.run("state", lambda: self._state_now())
+        if not self.entry:
+            self.run("state", lambda: self._state_now())
         if not b["originals"]:
             self.run("originals", self._originals_size)
 
@@ -261,6 +281,7 @@ class Storage(QObject):
         SU.set_mode(cfg, m, acc)
         self.save(cfg)
         self.refresh()
+        self.changed.emit()
 
     def set_backup(self, key: str, on: bool) -> None:
         cfg = self.conf()
@@ -274,6 +295,7 @@ class Storage(QObject):
         SU.set_backup(cfg, key, on)
         self.save(cfg)
         self.refresh()
+        self.changed.emit()
 
     def pick_folder(self) -> None:
         cfg = self.conf()
@@ -292,12 +314,35 @@ class Storage(QObject):
 
     def drive_button(self) -> None:
         if getattr(self, "_drive_on", False):
-            self.s._drive_disconnect()
-            self.refresh()
+            self.drive_disconnect()
             return
         self.b_drive.setEnabled(False)
         self.b_drive.setText("Esperando al navegador…")
         self.run("drive", self._connect_drive)
+
+    def drive_disconnect(self) -> None:
+        if not self.s._ask("Desconectar Google Drive", "PhootFlow olvidará el permiso para subir a tu Drive. Lo que ya "
+                           "subiste y sus enlaces siguen igual.\n\n¿Desconectar?"):
+            return
+        try:
+            import drive as D
+            D.Drive(self.cfg_dir).disconnect()
+        except Exception as e:  # noqa: BLE001
+            from textos import claro
+            self.s._info("Google Drive", f"No se pudo desconectar: {claro(e)}")
+        self.refresh()
+
+    def add_synced(self) -> None:
+        import app_settings as AS
+        d = QFileDialog.getExistingDirectory(self.s, "Carpeta sincronizada (Drive para escritorio, OneDrive, Dropbox…)")
+        if not d:
+            return
+        cfg = self.conf()
+        AS.add_synced(cfg, d)
+        self.save(cfg)
+        self.refresh()
+        if hasattr(self.s, "_refresh_storage"):
+            self.s._refresh_storage()
 
     def _connect_drive(self):
         """Conectar y crear la carpeta «PhootFlow», sin subir nada (D-428)."""
@@ -352,6 +397,14 @@ class Storage(QObject):
             from storage import config as SC
             return BS.restore(SC.provider_for(SC.load(self.cfg_dir), acc), prefix, dest)
         self.run("restore", go)
+
+    def review_entry(self) -> None:
+        """Los siete pasos de la entrada otra vez, con lo que ya está puesto."""
+        sh = getattr(self.s, "shell", None)
+        if sh is None:
+            return
+        import shell_welcome_host as SWH
+        SWH.show_first_run(sh, force=True)
 
     def open_conflicts(self) -> None:
         sh = getattr(self.s, "shell", None)
@@ -457,6 +510,6 @@ class RestoreDialog(QDialog):
         self.accept()
 
 
-def build(screen, page) -> Storage:
-    return Storage(screen, page)
+def build(screen, page, entry: bool = False) -> Storage:
+    return Storage(screen, page, entry)
 

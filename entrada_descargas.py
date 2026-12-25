@@ -19,12 +19,13 @@ PACKS = (("basic", "Lo básico para fotos", "Encuadra a la gente, reconoce caras
          ("remove", "Borrar cosas de una foto", "Quita cables, manchas o personas", ("lama",)),
          ("cutout", "Recortar productos", "Separa un objeto de su fondo", ("isnet",)),
          ("faces", "Restaurar caras", "Arregla caras borrosas o pequeñas", ("gfpgan",)))
+HIDDEN = (("sface", "Reconocer caras", "Agrupa las fotos por persona", ("sface",)),)   # «Falta descargar 39 MB»
 FILE = "entrada_descargas.json"
 MB = 1 << 20
 
 
 def pack(pid: str):
-    return next(p for p in PACKS if p[0] == pid)
+    return next(p for p in PACKS + HIDDEN if p[0] == pid)
 
 
 def _model(mid: str):
@@ -89,7 +90,7 @@ class Downloads:
     def pending_saved(self) -> list[str]:
         try:
             with open(self._path(), encoding="utf-8") as f:
-                ids = {p[0] for p in PACKS}
+                ids = {p[0] for p in PACKS + HIDDEN}
                 return [p for p in json.load(f).get("pending", []) if p in ids]
         except (OSError, ValueError, AttributeError):
             return []

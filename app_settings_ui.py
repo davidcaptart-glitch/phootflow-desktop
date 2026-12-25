@@ -14,7 +14,7 @@ import threading
 
 from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSlider, QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
@@ -1012,10 +1012,7 @@ class SettingsScreen(QWidget):
         D-429); debajo, lo de siempre que sí hace algo."""
         import storage_settings_ui as SSU
         self.storage_ui = SSU.build(self, p)
-        cfg = self._storage_cfg()
         g = p.group("Más opciones")
-        self.w_proj = select(AS.account_choices(cfg), AS.projects_account(cfg), 240)   # lo usa _add_synced
-        self.w_proj.hide()
         ev = self._events()
         import app_settings_events as ASE
         self.w_cloud = select(list(enumerate(ASE.clouds(ev))), ASE.cloud_index(ev), 240)
@@ -1091,36 +1088,6 @@ class SettingsScreen(QWidget):
             self.w_cloud.blockSignals(True)
             self.w_cloud.setCurrentIndex(i)
             self.w_cloud.blockSignals(False)
-
-    def _add_synced(self) -> None:
-        import storage.config as SC
-        d = QFileDialog.getExistingDirectory(self, "Carpeta sincronizada (Drive para escritorio, OneDrive, Dropbox…)")
-        if not d:
-            return
-        cfg = self._storage_cfg()
-        AS.add_synced(cfg, d)
-        SC.save(self.cfg, cfg)
-        cur = self.w_proj.currentData()
-        self.w_proj.blockSignals(True)
-        self.w_proj.clear()
-        for data, text in AS.account_choices(cfg):
-            self.w_proj.addItem(text, data)
-        i = self.w_proj.findData(cur)
-        self.w_proj.setCurrentIndex(max(0, i))
-        self.w_proj.blockSignals(False)
-        self._refresh_storage()
-
-    def _drive_disconnect(self) -> None:
-        if not self._ask("Desconectar Google Drive", "PhootFlow olvidará el permiso para subir a tu Drive. Lo que ya "
-                         "subiste y sus enlaces siguen igual. La próxima subida volverá a pedir permiso.\n\n"
-                         "¿Desconectar?"):
-            return
-        try:
-            import drive as D
-            D.Drive(self.cfg).disconnect()
-        except Exception as e:
-            self._info("Google Drive", f"No se pudo desconectar: {claro(e)}")
-        self._refresh_storage()
 
     def _pexels_store(self):
         import graphics_online as GO

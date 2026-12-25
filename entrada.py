@@ -150,12 +150,12 @@ def summary(settings, cfg_dir: str) -> list[tuple[str, str, str]]:
     faces_on = str(faces).lower() in ("true", "1")
     import insights_consent as IC
     perms = IC.perms(cfg_dir) if not IC.needs_asking(cfg_dir) else {}
-    shares = "compartes " + ("algo" if any(perms.values()) else "nada") + " con nosotros"
+    shares = "compartes algo con nosotros" if any(perms.values()) else "no compartes nada con nosotros"
     return [("where", "Dónde trabajas", _mode_text(cfg)),
             ("where", "Copias de seguridad", _copies_text(cfg)),
             ("look", "Cómo se ve", style),
             ("work", "Cómo trabajas", f"{inp} · {prof}"),
-            ("deliver", "Lo que entregas", (f"{name} · " if name else "") + f"marca de agua {mark.lower()}"),
+            ("deliver", "Lo que entregas", (f"{name} · marca de agua " if name else "Marca de agua ") + mark.lower()),
             ("ai", "Asistente e IA", f"{mode}" + (f", con {masc}" if AM.get(settings) == "hybrid" else "")),
             ("privacy", "Privacidad", ("Caras encendidas, solo en este equipo" if faces_on else "Caras apagadas")
              + " · " + shares)]

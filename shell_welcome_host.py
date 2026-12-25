@@ -47,6 +47,11 @@ def install(shell) -> None:
         rail.mark.installEventFilter(shell._welcome_mark)
         rail.mark.setCursor(Qt.PointingHandCursor)
         rail.mark.setToolTip("Bienvenida: ¿qué quieres hacer?")
+    if getattr(shell, "remember_start", True):
+        if isinstance(shell, QObject):
+            shell._entry_close = _CloseWatch(shell)
+            shell.installEventFilter(shell._entry_close)
+        _resume_downloads(shell)
     if getattr(shell, "remember_start", True) and show_first_run(shell):
         return
     if getattr(shell, "remember_start", True) and W.wants_welcome(_start_setting(shell)):
@@ -54,18 +59,18 @@ def install(shell) -> None:
 
 
 def show_first_run(shell, force: bool = False) -> bool:
-    """La bienvenida de la primera vez (tres pasos, `first_run_ui`) si toca; al acabar, la de siempre."""
+    """La entrada de siete pasos (`entrada_ui`) si toca, o con `force` (Ajustes › «Repasar la entrada…»). Si no,
+    lo que quede de la de tres pasos (solo el permiso de INSIGHTS, cuando cambia su texto). Al acabar, la bienvenida."""
+    import entrada as EN
+    kind = "review" if force else EN.at_open(shell.s, _cfg(shell))
+    if kind:
+        return show_entry(shell, kind)
     import first_run as FR
     steps = FR.steps(shell.s, _cfg(shell))
-    if force and not steps:
-        steps = [k for k, _t in FR.STEPS]
     if not steps:
         return False
     import first_run_ui as FU
-    old = getattr(shell, "first_run", None)
-    if old is not None:
-        shell.stack.removeWidget(old)
-        old.deleteLater()
+    _drop_first_run(shell)
     scr = FU.FirstRunScreen(shell.s, _cfg(shell), steps)
     shell.first_run = scr
     shell.stack.addWidget(scr)
@@ -76,8 +81,31 @@ def show_first_run(shell, force: bool = False) -> bool:
     return True
 
 
+def show_entry(shell, kind: str = "new", step: str = "") -> bool:
+    import entrada_ui as EU
+    _drop_first_run(shell)
+    scr = EU.EntryScreen(shell.s, _cfg(shell), shell, kind, lambda style: _preview(shell, style))
+    shell.first_run = scr
+    shell.stack.addWidget(scr)
+    scr.finished.connect(lambda: _first_run_done(shell))
+    scr.later.connect(lambda: _first_run_done(shell))
+    if step:
+        scr.go(step)
+    shell.stack.setCurrentWidget(scr)
+    if hasattr(shell, "tabs"):
+        shell.tabs.show_screen("welcome", "Bienvenida", _mark(18))
+    return True
+
+
+def _drop_first_run(shell) -> None:
+    old = getattr(shell, "first_run", None)
+    if old is not None:
+        shell.stack.removeWidget(old)
+        old.deleteLater()
+        shell.first_run = None
+
+
 def _first_run_done(shell) -> None:
-    scr = getattr(shell, "first_run", None)
     try:
         import ai_mode as AM
         import ai_mode_ui as AMU
@@ -85,10 +113,74 @@ def _first_run_done(shell) -> None:
     except Exception:
         pass
     show(shell)
-    if scr is not None:
-        shell.stack.removeWidget(scr)
-        scr.deleteLater()
-        shell.first_run = None
+    _drop_first_run(shell)
+
+
+def _preview(shell, style: str):
+    """La bienvenida de verdad con ese estilo, pintada fuera de la pantalla (paso 2 de la entrada)."""
+    import shell_welcome_ui as SWU
+    from PySide6.QtWidgets import QApplication
+    w = SWU.WelcomeScreen()
+    try:
+        w.setAttribute(Qt.WA_DontShowOnScreen, True)
+        w.set_data(shell._entitlements(), _name(shell), _recents(shell), _profiles(shell), _tutorials(shell),
+                   _spaces(), style, False, None)
+        w.resize(1280, 800)
+        w.show()
+        QApplication.processEvents()
+        return w.grab()
+    finally:
+        w.hide()
+        w.deleteLater()
+
+
+class _CloseWatch(QObject):
+    """Al cerrar con el paso 1 sin decidir: «Falta decir dónde trabajas». Cerrar siempre cierra; si se apaga Windows
+    o hay algo exportándose (ese aviso va antes), no sale."""
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        self.shell = shell
+
+    def eventFilter(self, obj, e):
+        if obj is not self.shell or e.type() != QEvent.Close:
+            return False
+        try:
+            from PySide6.QtGui import QGuiApplication
+            import entrada as EN
+            if QGuiApplication.isSavingSession() or getattr(getattr(self.shell, "events", None), "worker", None):
+                return False
+            if not EN.warn_at_close(_cfg(self.shell)):
+                return False
+        except Exception:
+            return False
+        if ask_at_close(self.shell) == "ready":
+            e.ignore()
+            show_entry(self.shell, "new", "where")
+            return True
+        return False
+
+
+def ask_at_close(shell) -> str:
+    """«close» o «ready» (la pregunta, aparte para poder probarla)."""
+    box = QMessageBox(shell)
+    box.setWindowTitle("Falta decir dónde trabajas")
+    box.setText("Falta decir dónde trabajas")
+    box.setInformativeText("Hasta entonces, todo se queda solo en este equipo. Es un minuto.")
+    box.addButton("Cerrar igualmente", QMessageBox.RejectRole)
+    ready = box.addButton("Dejarlo listo", QMessageBox.AcceptRole)
+    box.setDefaultButton(ready)
+    box.exec()
+    return "ready" if box.clickedButton() is ready else "close"
+
+
+def _resume_downloads(shell) -> None:
+    """Lo que la entrada dejó bajando sigue al volver a abrir."""
+    try:
+        import entrada_descargas as ED
+        ED.shared(_cfg(shell)).resume()
+    except Exception:
+        traceback.print_exc()
 
 
 def _start_setting(shell):

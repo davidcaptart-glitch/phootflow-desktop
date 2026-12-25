@@ -152,16 +152,26 @@ class Host(unittest.TestCase):
         import insights_consent as IC
         import shell_welcome_host as H
         IC.save(H._cfg(self.sh), IC.none())
+        from storage import config as SC
+        from storage import setup as SU
+        c = SC.load(H._cfg(self.sh))
+        SU.set_mode(c, "local")                                # dónde trabaja: elegido (la entrada, en test_entrada)
+        SC.save(H._cfg(self.sh), c)
 
     def test_first_run_before_welcome(self):
+        """Quien llega nuevo ve la entrada de siete pasos (sustituye a la de tres); al acabar, la bienvenida."""
+        import entrada_ui as EU
         import shell_welcome_host as H
         self.sh.s.remove("first_run/done")
         H.install(self.sh)
+        self.assertIsInstance(self.sh.first_run, EU.EntryScreen)
         self.assertIs(self.sh.stack.currentWidget(), self.sh.first_run)
-        self.assertEqual(self.sh.first_run.steps, ["style", "assistant"])   # el permiso ya estaba contestado
         self.sh.first_run.finish()
         self.assertTrue(H.is_shown(self.sh))
         self.assertIsNone(self.sh.first_run)
+        sh2 = FakeShell(os.path.join(self.tmp, "s.ini"))
+        H.install(sh2)
+        self.assertIsNone(getattr(sh2, "first_run", None))      # terminada: no vuelve
 
     def test_shown_at_start_and_never(self):
         import shell_welcome_host as H
