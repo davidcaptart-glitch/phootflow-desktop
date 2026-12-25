@@ -244,10 +244,20 @@ def has_edits(doc: dict | None) -> bool:
     return bool(doc and any(_layer_active(l) for l in doc.get("layers", [])))
 
 
+def _only_marks(folder: str, photo_path: str) -> bool:
+    import ratings as RT
+    try:
+        with open(SE.settings_file(folder, photo_path), encoding="utf-8") as f:
+            return set(json.load(f)) <= set(RT.MARK_KEYS)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def base_settings(folder: str, photo_path: str, doc: dict | None) -> dict:
-    """Ajustes de revelado de partida: los de Studio (en vivo) si existen; si no, los guardados en el documento."""
+    """Ajustes de revelado de partida: los de Studio (en vivo) si existen; si no, los guardados en el documento.
+    Un archivo de Studio que solo lleva la valoración (una estrella, el ♥ del cliente) no es un revelado."""
     s = SE.load(folder, photo_path)
-    if s is not None:
+    if s is not None and not (doc and doc.get("base") and _only_marks(folder, photo_path)):
         return s
     if doc and doc.get("base"):
         return dict(ORIGINAL) if doc["base"].get("_original") else dict(SE.DEFAULTS, **doc["base"])

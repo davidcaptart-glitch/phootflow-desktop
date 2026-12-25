@@ -61,7 +61,8 @@ def finished(row: dict) -> tuple[str, str]:
     t = _mtime(ent)
     doc = EE.load(folder, path)
     if EE.has_edits(doc):
-        if t and doc.get("_events_override") and t >= _mtime(EE.doc_path(folder, path)):
+        if t and doc.get("_events_override") and t >= max(_mtime(EE.doc_path(folder, path)),
+                                                          _mtime(SE.settings_file(folder, path))):
             return "events", ent
         return "edits", path
     st = SE.load(folder, path)
