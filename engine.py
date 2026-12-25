@@ -2179,6 +2179,14 @@ class FolderGone(OSError):
         self.path = path
 
 
+def need_session(work_dir: str) -> None:
+    """La sesión se ha movido o su disco ya no está: guardar crearía su carpeta otra vez, vacía, y lo guardado se perdería ahí.
+    `work_dir` = `<salida>/.phootflow`; la salida puede estar por crear, la carpeta que la contiene no."""
+    out = os.path.dirname(os.path.abspath(work_dir))
+    if not os.path.isdir(out) and not os.path.isdir(os.path.dirname(out)):
+        raise FolderGone(os.path.dirname(out))
+
+
 _GUARDS: list = []     # carpetas que tienen que seguir ahí mientras dura `export_many`
 
 
@@ -2512,6 +2520,7 @@ def save_session(photos: list[Photo], st: Settings, work_dir: str, partial: bool
     `partial=True` (durante el análisis): solo añade al diario `analisis.parcial.jsonl` las fotos nuevas, sin
     reescribir analisis.json (con 10 000 fotos, reescribirlo cada 50 eran ~200 escrituras de ~45 MB). Sin
     `partial`, analisis.json completo y fuera el diario: es lo que leen los demás módulos."""
+    need_session(work_dir)
     os.makedirs(work_dir, exist_ok=True)
     key = _wd_key(work_dir)
     jpath = os.path.join(work_dir, _JOURNAL)
@@ -2666,6 +2675,7 @@ def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None, ro
     `meta`: dónde se quedó (etapa y última foto vista), para volver ahí al abrir la carpeta.
     `rows_of`: filas ya hechas {archivo: fila} que se guardan tal cual y mandan sobre `photos` (la carpeta en directo:
     solo lo decidido a mano, también de fotos que aún no se han analizado)."""
+    need_session(work_dir)
     if rows_of is None:                 # lo de las fotos que hoy no están, no se leen o no se han llegado a analizar se queda
         rest, old = _review_on_disk(work_dir)
         meta = {**old, **(meta or {})}
@@ -2974,18 +2984,40 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
     return files
 
 
+def unread(ph: Photo) -> bool:
+    """No se ha podido leer (dañada, de una cámara nueva, copia a medias): no es una descartada. Ni se aparta ni se borra, salvo que la
+    descarte una persona."""
+    return bool(ph.error) and not ph.reviewed
+
+
 def move_discards(photos: list[Photo], src_dir: str) -> int:
     """Mueve los originales descartados a <carpeta>/Descartadas. Nunca borra."""
     dest = os.path.join(src_dir, "Descartadas")
     n = 0
     for ph in photos:
-        if ph.keep or ph.live.get("out"):
+        if ph.keep or ph.live.get("out") or unread(ph):
             continue
         os.makedirs(dest, exist_ok=True)
         for p in [ph.path] + ph.extras:
             target = os.path.join(dest, os.path.basename(p))
             if os.path.exists(p) and not os.path.exists(target):
                 shutil.move(p, target)
+                n += 1
+    return n
+
+
+def bring_back(photos: list[Photo], src_dir: str) -> int:
+    """Una descartada que ya se apartó y ahora se conserva: su original vuelve de «Descartadas» a la carpeta. Nunca pisa."""
+    gone, n = os.path.join(src_dir, "Descartadas"), 0
+    if not os.path.isdir(gone):
+        return 0
+    for ph in photos:
+        if not ph.keep or os.path.exists(ph.path):
+            continue
+        for p in [ph.path] + ph.extras:
+            kept = os.path.join(gone, os.path.basename(p))
+            if os.path.exists(kept) and not os.path.exists(p):
+                shutil.move(kept, p)
                 n += 1
     return n
 
@@ -3181,7 +3213,7 @@ def discard_files(photos: list[Photo], src_dir: str) -> list[str]:
             seen.add(k)
             out.append(p)
     keep = {os.path.normcase(os.path.abspath(p)) for ph in photos
-            if ph.keep or ph.live.get("out") for p in original_files(ph)}
+            if ph.keep or ph.live.get("out") or unread(ph) for p in original_files(ph)}
     for ph in photos:
         if not ph.keep:
             for p in [ph.path] + ph.extras + xmp_files(ph):

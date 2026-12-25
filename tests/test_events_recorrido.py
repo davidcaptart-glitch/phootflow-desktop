@@ -187,7 +187,33 @@ class Walk(unittest.TestCase):
         # personas: una carpeta por persona, y lo cambiado después también llega
         self.people(keep, c)
 
-        # la carpeta se muda: ni se analiza ni se exporta de nuevo
+        # la descartada se recupera: su original vuelve de «Descartadas» y entra en la entrega
+        self.assertFalse(os.path.exists(c.path))
+        c.keep = True
+        self.m.save_review(force=True)
+        self.answer = None
+        self.assertIn(os.path.join("Entrega", "Color", c.name + ".jpg"), self.export())
+        self.assertTrue(os.path.exists(c.path))
+        self.assertNotIn("fallaron", self.m.status.text())
+
+        # la carpeta se muda con la sesión abierta: no se crea otra vacía y lo decidido viaja al abrirla en su sitio nuevo
+        here, there = self.src, os.path.join(self.root, "Mudada", "Torneo de prueba")
+        os.makedirs(os.path.dirname(there))
+        shutil.move(here, there)
+        b.fav = b.reviewed = True
+        self.m.save_review(force=True)
+        self.assertIn("Sin guardar", self.m.status.text())
+        self.said.clear()
+        self.m.start_export()
+        self.assertIn("Ya no está la carpeta", self.said[0])
+        self.assertFalse(os.path.exists(here))
+        self.sh.open_folder(there)
+        self.ready()
+        self.assertTrue(next(p.fav for p in self.m.photos if p.name == b.name))
+        self.assertFalse(os.path.exists(here))
+        self.src, self.out = there, os.path.join(there, "Editadas")
+
+        # cerrar, mover la carpeta y abrirla: ni se analiza ni se exporta de nuevo
         was = self.mine()
         self.stop()
         new = os.path.join(self.root, "Otro disco", "Torneo movido")

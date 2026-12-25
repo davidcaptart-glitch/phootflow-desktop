@@ -223,10 +223,13 @@ class Worker(QThread):
         warn = sum(1 for p in self.photos if p.warn)
         saved = f" Revisión guardada: {rev} ya revisadas; pulsa «Revisar» para seguir." if rev else ""
         saved += f" {n_enh} marcadas para «Mejorar con IA»." if n_enh else ""
+        bad = sum(E.unread(p) for p in self.photos)
+        saved += (f" {bad} no se {'han' if bad > 1 else 'ha'} podido leer: se {'quedan' if bad > 1 else 'queda'} en su sitio, sin tocar."
+                  if bad else "")
         fix = sum(1 for p in self.photos if p.keep and p.fix)
         fix_t = (f" {fix} se podrían mejorar con IA (filtro «Para reparar con IA» en la revisión)."
                  if fix else "")
-        return detected + f"Análisis: {keep} para editar, {n - keep} descartadas" + \
+        return detected + f"Análisis: {keep} para editar, {n - keep - bad} descartadas" + \
             (f", {warn} con avisos." if warn else ".") + E.same_name_text(self.photos) + fix_t + saved
 
     def calibrate(self):
@@ -255,6 +258,7 @@ class Worker(QThread):
         revelan otra vez; con `people_folders` (nombre → fotos) se copian a «Personas/<nombre>/»."""
         import dataclasses
         import people as PE
+        E.bring_back(self.photos, self.src)
         folders = getattr(self, "people_folders", {}) or {}
         sizes = self.st.sizes
         dsize = E.delivery_size(sizes)
@@ -347,6 +351,7 @@ class Worker(QThread):
         return plan
 
     def export(self, prefix: str = ""):
+        E.bring_back(self.photos, self.src)
         studio_keep = [p for p in self.photos if p.keep and os.path.normcase(p.path) in self.overrides]
         keep = [p for p in self.photos if p.keep and os.path.normcase(p.path) not in self.overrides]
         import edits_engine as EE
@@ -2678,7 +2683,7 @@ class Main(QMainWindow):
             return None
         src = self.src.text().strip()
         if not os.path.isdir(src):
-            return QMessageBox.warning(self, APP, "Elige primero la carpeta de la sesión.")
+            return QMessageBox.warning(self, APP, self.no_folder(src))
         missing = E.archived_missing(src, self.out_dir())
         if missing and QMessageBox.question(
                 self, APP, f"{len(missing)} originales de esta sesión están guardados en «Originales.zip» "
@@ -2780,9 +2785,16 @@ class Main(QMainWindow):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return r == QMessageBox.Yes
 
+    @staticmethod
+    def no_folder(src: str) -> str:
+        return (f"Ya no está la carpeta\n{src}\n\nSi la has movido, ábrela en su sitio nuevo: sigue donde la dejaste. Si está en un disco "
+                "externo, vuelve a conectarlo.") if src else "Elige primero la carpeta de la sesión."
+
     def start_export(self, reviewed: bool = False):
         if self._working():
             return None
+        if not os.path.isdir(self.src.text().strip()):
+            return QMessageBox.warning(self, APP, self.no_folder(self.src.text().strip()))
         if self.c_review.isChecked() and not reviewed:
             return self.open_review()
         st = self.settings()
@@ -2902,7 +2914,12 @@ class Main(QMainWindow):
             stage = "revisando" if any(p.reviewed for p in self.photos) else "analizada"
             E.save_review(self.photos, work_dir(self.out_dir()), {"stage": stage, "last": self._review_pos})
             self.dirty = False
+        except E.FolderGone as e:
+            self.dirty = True
+            self.status.setText(f"Sin guardar: ya no está la carpeta {e.path}. Si la has movido, ábrela en su sitio nuevo y lo que "
+                                "acabas de decidir irá con ella.")
         except OSError as e:
+            self.dirty = True
             self.status.setText(f"No se pudo guardar el trabajo: {claro(e)}")
         self._save_hint()
 
@@ -2931,6 +2948,8 @@ class Main(QMainWindow):
         aprobadas y rechazadas, recortes y looks; y si estabas revisando, vuelve a esa foto.
         `preset`: ajustes guardados que aplicar; None o `SP.OWN` = los de esta sesión si los tiene;
         `SP.KEEP` = no tocar los que hay."""
+        self.flush_review()
+        self.follow_moved(folder, out)
         if not self.ask_save():
             return
         self.src.setText(folder)
@@ -2963,6 +2982,21 @@ class Main(QMainWindow):
             self.status.setText("Sesión nueva: pulsa «1 Analizar» para empezar.")
         self._save_hint()
 
+    def follow_moved(self, folder: str, out: str = "") -> bool:
+        """La sesión abierta se ha movido a `folder`: lo decidido desde entonces se guarda allí antes de abrirla."""
+        old = self.src.text().strip()
+        if not self.dirty or not old or os.path.isdir(old) or not os.path.isdir(folder):
+            return False
+        mine = {os.path.basename(p.path) for p in self.photos if p.keep and not p.error}
+        if not mine or len(mine & set(os.listdir(folder))) < 0.8 * len(mine):
+            return False
+        try:
+            E.save_review(self.photos, work_dir(out or os.path.join(folder, "Editadas")), {"last": self._review_pos})
+            self.dirty = False
+        except OSError:
+            return False
+        return True
+
     def ask_save(self) -> bool:
         """Antes de cambiar de sesión o cerrar con el autoguardado apagado. False = cancelar."""
         self.flush_review()
@@ -2974,6 +3008,9 @@ class Main(QMainWindow):
             return False
         if r == QMessageBox.Save:
             self.save_review(force=True)
+            if self.dirty:                   # no se ha podido guardar: se dice y se sigue aquí
+                QMessageBox.warning(self, APP, self.status.text())
+                return False
         self.dirty = False
         return True
 

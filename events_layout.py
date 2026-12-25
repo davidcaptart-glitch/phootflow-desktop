@@ -1116,6 +1116,7 @@ def save_adj(m) -> None:
     if not p:
         return
     try:
+        _app_module(m).E.need_session(os.path.dirname(p))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(m.session_adj, fh)

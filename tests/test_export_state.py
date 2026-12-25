@@ -106,6 +106,35 @@ class Changes(Base):
         self.assertTrue(os.path.exists(self.jpg(0)))
         self.assertEqual(ES.gone_from_delivery(self.out), [])
 
+    def test_rescued_original_comes_back_from_discarded(self):
+        self.ph[0].keep = False
+        self.assertEqual(E.move_discards(self.ph, self.d), 1)
+        self.assertFalse(os.path.exists(self.ph[0].path))
+        self.assertEqual(E.bring_back(self.ph, self.d), 0)   # sigue descartada
+        self.ph[0].keep = True
+        self.assertEqual(E.bring_back(self.ph, self.d), 1)
+        self.assertGreater(self.export()[0], 0)
+        self.assertTrue(os.path.exists(self.jpg(0)))
+        self.assertEqual(E.bring_back(self.ph, self.d), 0)
+
+    def test_unreadable_is_not_a_discard(self):
+        bad = self.ph[1]
+        bad.error, bad.keep = "no se puede leer", False
+        self.assertEqual((E.move_discards(self.ph, self.d), E.discard_files(self.ph, self.d)), (0, []))
+        bad.reviewed = True                                  # la descarta una persona
+        self.assertEqual(E.move_discards(self.ph, self.d), 1)
+
+    def test_saving_never_recreates_a_moved_session(self):
+        import session_presets as SP
+        wd = os.path.join(self.d, "Editadas", ".phootflow")
+        E.save_review(self.ph, wd, {})
+        new = self.d + "-otra"
+        shutil.move(self.d, new)
+        self.addCleanup(shutil.rmtree, new, True)
+        for save in (lambda: E.save_review(self.ph, wd, {}), lambda: E.save_session(self.ph, self.st, wd), lambda: SP.save_for_session(wd, {})):
+            self.assertRaises(E.FolderGone, save)
+        self.assertFalse(os.path.exists(self.d))
+
     def test_a_format_no_longer_made_is_retired(self):
         self.export()
         st = E.replace_style(self.st, {})

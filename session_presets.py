@@ -168,6 +168,8 @@ def delete_preset(cfg_dir: str, name: str) -> bool:
 
 def save_for_session(work_dir: str, values: dict, preset: str = "") -> None:
     """Guarda en la sesión los ajustes con los que se trabaja (y el nombre del perfil, si vino de uno)."""
+    import engine
+    engine.need_session(work_dir)
     os.makedirs(work_dir, exist_ok=True)
     data = dict(clean(values), _preset=preset)
     path = os.path.join(work_dir, SESSION_FILE)
