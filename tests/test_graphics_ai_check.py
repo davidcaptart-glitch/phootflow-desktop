@@ -110,5 +110,25 @@ class TemplateTexts(unittest.TestCase):
         self.assertIn("cd local categoria infantil", texts)
 
 
+class Fonts(unittest.TestCase):
+    def test_a_template_never_leaves_a_font_that_is_not_installed(self):
+        import graphics_engine as G
+        ctx = C.Ctx()
+        ctx.fonts = {"segoe ui", "georgia", "arial"}
+        for tid in G.TEMPLATES:
+            d = C.new_design(ctx, template=tid, brand=False)
+            for pg in d["pages"]:
+                for e in pg["elements"]:
+                    if e.get("type") == "text":
+                        self.assertIn(e["font"].lower(), ctx.fonts, f"{tid}: {e['font']}")
+            self.assertNotIn("font_missing", [i["rule"] for i in C.check(d, ctx)["issues"]], tid)
+
+    def test_family_and_style_count_as_installed(self):
+        """Sin ventana Qt da «Arial Black» como un estilo de Arial; para el programa es una fuente que está."""
+        fams = C.fonts_available()
+        if "arial" in fams:
+            self.assertTrue(any(f.startswith("arial ") for f in fams))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -131,11 +131,38 @@ def _need(d) -> dict:
 
 
 def fonts_available() -> set:
+    """Las fuentes del equipo en minúsculas: cada familia y también «familia estilo». Windows da «Arial Black» o
+    «Bahnschrift Light» como familias; Qt sin ventana (offscreen, el examen) los da como estilos de Arial o
+    Bahnschrift, y la comprobación decía que faltaban fuentes que están (examen de GRAPHICS del 25-12-2026)."""
     try:
         from PySide6.QtGui import QFontDatabase
-        return {f.lower() for f in QFontDatabase.families()}
+        out = set()
+        for f in QFontDatabase.families():
+            out.add(f.lower())
+            for s in QFontDatabase.styles(f):
+                if s.lower() not in ("regular", "normal", "roman", "book"):
+                    out.add(f"{f} {s}".lower())
+        return out
     except Exception:  # noqa: BLE001 — sin Qt no se comprueba la fuente
         return set()
+
+
+FALLBACK_FONT = "Segoe UI"
+
+
+def installed_font(ctx: Ctx, font: str) -> str:
+    """La misma fuente si está; si no, la instalada que más se le parece (por el nombre), o Segoe UI."""
+    fams = ctx.font_set()
+    if not font or not fams or font.lower() in fams:
+        return font
+    base = font.split()[0].lower()
+    same = sorted(f for f in fams if f.split()[0] == base and " " not in f)          # la familia de la que viene
+    close = same or difflib.get_close_matches(font.lower(), sorted(fams), n=1, cutoff=0.7)
+    if close:
+        from PySide6.QtGui import QFontDatabase
+        names = {f.lower(): f for f in QFontDatabase.families()}
+        return names.get(close[0], close[0].title())
+    return FALLBACK_FONT
 
 
 def check_font(ctx: Ctx, font: str) -> str:
@@ -1058,6 +1085,10 @@ def new_design(ctx: Ctx, size: str = "", width: float = 0, height: float = 0, un
     d = G.new_design(w, h, u, name=name or template or pname or "Diseño sin título", bg=bg)
     if template:
         G.apply_template(d, template)
+        for els in [d.get("elements", [])] + [pg.get("elements", []) for pg in d.get("pages", [])]:
+            for e in els:                           # una plantilla nunca deja una fuente que no está en el equipo
+                if e.get("type") == "text" and e.get("font"):
+                    e["font"] = installed_font(ctx, e["font"])
         b = ctx.full_brand() if brand else None
         if b:
             for i in range(len(d["pages"])):
