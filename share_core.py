@@ -26,7 +26,7 @@ FILTERS = (("all", "Todos"), ("active", "Activos"), ("expiring", "Caducan pronto
 ORIGIN_NAMES = {"events": "Events", "flow": "Flow", "history": "Propuestas", "studio": "Studio", "edits": "Edits",
                 "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion", "render": "Render",
                 "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio",
-                "celebration": "Celebration Studio"}
+                "celebration": "Celebration Studio", "live": "En directo"}
 
 
 def _has_db(cfg: str | None) -> bool:

@@ -164,6 +164,19 @@ def moment_at(moments: list[dict], when: dt.datetime | None, first: dt.datetime 
     return got
 
 
+def allowed(cfg: str, want: dict) -> tuple[dict, dict, list[str]]:
+    """(lo que puede salir, {foto: motivo}, espacios que no se han podido leer). `want` = {foto: {sources: [original, gemelo]}}. La regla es la
+    común de compartir; aquí solo se le pregunta. Vale para el servidor, la nube y la wifi."""
+    from collab.transport import module_share as MS
+    items = [MS.Item(p, os.path.basename(p), key=k, source=p) for k, w in want.items() for p in w["sources"] if os.path.isfile(p)]
+    lost = {k for k, w in want.items() if not any(os.path.isfile(p) for p in w["sources"])}
+    plan = MS.plan(cfg, items) if items else {"blocked": [], "blocked_why": [], "errors": []}
+    no = {}
+    for it, why in zip(plan["blocked"], plan["blocked_why"]):
+        no.setdefault(it.key, why)
+    return {k: w for k, w in want.items() if k not in no and k not in lost}, no, list(plan["errors"])
+
+
 class Guests:
     def __init__(self, cfg: str, session, account=None, on_change=None, opener=None):
         """`account()` = cabeceras con que el servidor sabe que este fotógrafo puede abrir galerías (la cuenta PhootFlow, cuando se
@@ -362,16 +375,8 @@ class Guests:
         return str(developed) if mark == CLEAN else f"{developed}|{mark}|{self._get('event', {}).get('studio', '')}"
 
     def _allowed(self, want: dict) -> tuple[dict, dict]:
-        """(lo que puede salir, {foto: motivo}). La regla es la de siempre; aquí solo se le pregunta."""
-        from collab.transport import module_share as MS
-        items = [MS.Item(p, os.path.basename(p), key=k, source=p) for k, w in want.items() for p in w["sources"] if os.path.isfile(p)]
-        lost = {k for k, w in want.items() if not any(os.path.isfile(p) for p in w["sources"])}
-        plan = MS.plan(self.cfg, items) if items else {"blocked": [], "blocked_why": [], "errors": []}
-        self.unread = list(plan["errors"])
-        no = {}
-        for it, why in zip(plan["blocked"], plan["blocked_why"]):
-            no.setdefault(it.key, why)
-        return {k: w for k, w in want.items() if k not in no and k not in lost}, no
+        ok, no, self.unread = allowed(self.cfg, want)
+        return ok, no
 
     # -------------------------------------------------------------- red
     def _call(self, method: str, path: str, body=None, headers=None, raw: bool = False):
