@@ -194,11 +194,12 @@ def move_to_layer(tx, doc: dict, ids, layer_id: str) -> None:
 
 
 def leaves(doc: dict, ids) -> list[dict]:
-    out = []
+    out, seen = [], set()
     for nid in top_level(doc, ids):
         n, _, _ = VM.find(doc, nid)
         for x, _, _ in VM.walk(n) if n and n.get("weave_patch") else own(n):
-            if x.get("type") not in ("group", "image", "raster") and x not in out:
+            if x.get("type") not in ("group", "image", "raster") and id(x) not in seen:
+                seen.add(id(x))
                 out.append(x)
     return out
 

@@ -20,7 +20,7 @@ import json
 import os
 import shutil
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QItemSelectionRange, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout,
@@ -2351,13 +2351,15 @@ class VectorView(QWidget):
     def _sync_tree_selection(self) -> None:
         sel = set(self.canvas.sel)
         self.tree.blockSignals(True)
+        pick, last = QItemSelection(), self.tree.columnCount() - 1       # de una vez: uno a uno, con miles tardaba segundos
         for it in self._tree_items():
             nid = it.data(0, Qt.UserRole)
-            it.setSelected(nid in sel)
-            if nid == self.canvas.active_layer:
-                it.setForeground(0, QColor(VC.ACTIVE))
-            else:
-                it.setForeground(0, QColor(T.TEXT))
+            if nid in sel:
+                pick.append(QItemSelectionRange(self.tree.indexFromItem(it, 0), self.tree.indexFromItem(it, last)))
+            col = QColor(VC.ACTIVE if nid == self.canvas.active_layer else T.TEXT)
+            if it.foreground(0).color() != col or it.foreground(0).style() == Qt.NoBrush:
+                it.setForeground(0, col)
+        self.tree.selectionModel().select(pick, QItemSelectionModel.ClearAndSelect)
         self.tree.blockSignals(False)
         import vector_technical_ui as VTEU       # grupo «Técnico» solo con una capa técnica activa
         VTEU.sync(self)

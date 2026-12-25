@@ -66,7 +66,7 @@ def text_font(n: dict) -> QFont:
     return f
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=4096)         # un cartel con miles de textos los pide todos en cada repintado
 def _text_path(txt, family, size, weight, italic, align, lh, tracking, x, y, words=0.0) -> QPainterPath:
     n = {"family": family, "weight": weight, "italic": italic, "tracking": tracking, "word_spacing": words}
     f = text_font(n)
@@ -148,7 +148,7 @@ def text_subs(n: dict) -> list[dict]:
         subs = qpath_to_subs(text_qpath(n))
         for s in subs:
             s["closed"] = True
-        if len(_SUBS_CACHE) > 256:
+        if len(_SUBS_CACHE) > 4096:
             _SUBS_CACHE.clear()
         _SUBS_CACHE[key] = subs
     return subs

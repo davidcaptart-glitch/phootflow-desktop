@@ -263,6 +263,13 @@ def union(a, b):
 def subs_bbox(subs: list[dict]):
     box = None
     for s in subs:
+        ps = [n["p"] for n in s["nodes"]]
+        if len(ps) > 1:                    # si ningún tirador sale de la caja de los nodos, la curva tampoco: es esa
+            xs, ys = [p[0] for p in ps], [p[1] for p in ps]
+            b = (min(xs), min(ys), max(xs), max(ys))
+            if all(b[0] <= q[0] <= b[2] and b[1] <= q[1] <= b[3] for n in s["nodes"] for q in (n["i"], n["o"])):
+                box = union(box, b)
+                continue
         ns = s["nodes"]
         if len(ns) == 1:
             p = ns[0]["p"]

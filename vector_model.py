@@ -180,23 +180,61 @@ def find(doc: dict, nid: str):
     """→ (nodo, padre, índice) o (None, None, -1)."""
     if nid == "root":
         return doc["root"], None, -1
-    for n, par, _ in walk(doc["root"]):
-        if par is not None and n["id"] == nid:
-            return n, par, par["children"].index(n)
-    return None, None, -1
+    chain = _where(doc["root"], nid)
+    return (chain[0][0], chain[0][1], chain[0][2]) if chain else (None, None, -1)
+
+
+_INDEX: tuple = (None, {})         # (raíz, {id: [nodo, padre, sitio]}) del último dibujo consultado
+
+
+def _hook_up(e: list) -> bool:
+    """¿Sigue el nodo en su padre? Pone al día su sitio, que cambia al ordenar, añadir o quitar hermanos."""
+    n, par, i = e
+    kids = par.get("children") or ()
+    if i < len(kids) and kids[i] is n:
+        return True
+    for k, c in enumerate(kids):
+        if c is n:
+            e[2] = k
+            return True
+    return False
+
+
+def _where(root: dict, nid: str) -> list | None:
+    """[(nodo, padre, sitio), (padre, abuelo, sitio), …] hasta la raíz. Se mira en un índice que se comprueba cada vez (el dibujo
+    cambia sin avisar); si no cuadra, se rehace: con miles de objetos, buscar cada uno recorriéndolo todo tardaba minutos."""
+    global _INDEX
+    for fresh in (False, True):
+        r, idx = _INDEX
+        if fresh or r is not root:
+            idx = {}
+            for n, par, _ in walk(root):
+                if par is not None and "id" in n:
+                    idx.setdefault(n["id"], [n, par, 0])
+            for p in {id(e[1]): e[1] for e in idx.values()}.values():
+                for k, c in enumerate(p["children"]):
+                    e = idx.get(c.get("id"))
+                    if e is not None and e[0] is c:
+                        e[2] = k
+            _INDEX = (root, idx)
+        out, want, node = [], nid, None
+        while True:
+            e = idx.get(want)
+            if e is None or (node is not None and e[0] is not node) or e[0].get("id") != want or not _hook_up(e):
+                break
+            out.append(tuple(e))
+            node = e[1]
+            if node is root:
+                return out
+            want = node.get("id")
+        if r is not root:                      # el índice ya era de ahora mismo: no está
+            return None
+    return None
 
 
 def parent_chain(doc: dict, nid: str) -> list[dict]:
     """Antepasados del nodo, de la raíz hacia abajo (sin incluirlo)."""
-    def rec(node, chain):
-        for c in node.get("children", ()):
-            if c["id"] == nid:
-                return chain + [node]
-            r = rec(c, chain + [node])
-            if r is not None:
-                return r
-        return None
-    return rec(doc["root"], []) or []
+    return [par for _n, par, _i in reversed(_where(doc["root"], nid) or ())]
 
 
 def layers(doc: dict) -> list[dict]:

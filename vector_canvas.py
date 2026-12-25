@@ -191,6 +191,30 @@ def dropped_paths(md) -> list[str]:
     return res
 
 
+LIVE_FROM = 400                    # objetos a partir de los que se arrastra con lo quieto en imágenes
+LIVE_DRAGS = ("move", "scale", "rotate", "nodes", "handle", "warp")
+
+
+def _can_split(root: dict, before: set, after: set) -> bool:
+    """¿Se puede pintar por separado lo de debajo y lo de encima? No si un grupo que quedaría partido se compone entero (opacidad,
+    fusión, máscara, efectos, simetría, recortes) ni si algo de encima se funde con lo que tiene debajo."""
+    def rec(n):                                                  # → qué partes hay dentro: 1 debajo, 2 en medio, 4 encima; None = no
+        if n.get("type") != "group":
+            part = 1 if n["id"] in before else 4 if n["id"] in after else 2
+        else:
+            part = 0
+            for c in n.get("children", ()):
+                k = rec(c)
+                if k is None:
+                    return None
+                part |= k
+            if part not in (0, 1, 2, 4) and (float(n.get("opacity", 1.0)) < 0.999 or n.get("mask") or n.get("symmetry") or n.get("fx")
+                                             or any(c.get("clip") for c in n.get("children", ()))):
+                return None
+        return None if (n.get("blend") or "normal") != "normal" and part != 1 else part
+    return rec(root) is not None
+
+
 class VectorCanvas(QWidget):
     selectionChanged = Signal()
     docChanged = Signal()  # cambió el documento (después de una transacción o en vivo)
@@ -213,6 +237,7 @@ class VectorCanvas(QWidget):
         self.doc: dict | None = None
         self.history = None
         self.sel: list[str] = []
+        self._live = None                                # arrastrando: (clave, imágenes de debajo y de encima)
         self.warp_sel: set[int] = set()                  # puntos elegidos de la malla de deformar (vector_warp_ui)
         self.nodesel: set[tuple[str, int, int]] = set()  # (id, subtrazado, nodo) en la selección directa
         self.ab_sel = -1  # mesa elegida con la herramienta de mesas
@@ -902,8 +927,12 @@ class VectorCanvas(QWidget):
         stale = VWVU.stale(self)
         key = (self._doc_rev, self.zoom, tuple(self.pan), self.rotation, self.width(), self.height(), bool(self.view_opt("grid")),
                grid["size"], grid["every"], grid.get("kind"), grid.get("angle"), RCA.key(calco), self.tech_origin(), str(stale))
+        live = False
         if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
             pass
+        elif self.drag and stale is None and self._paint_dragging(p, key[1:]):   # arrastrando en un dibujo grande: solo se rehace lo que se mueve
+            self._cache = None
+            live = True
         elif self._cache is None or self._cache_key != key:
             dpr = self.devicePixelRatioF()
             pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
@@ -919,7 +948,7 @@ class VectorCanvas(QWidget):
             VR.paint_document(q, self.doc, stale, screen=True)   # tinta azul de la capa técnica: solo aquí
             q.end()
             self._cache, self._cache_key = pm, key
-        if not self.raster.active:
+        if not self.raster.active and not live:
             p.drawPixmap(0, 0, self._cache)
         p.setRenderHint(QPainter.Antialiasing)
         self._paint_artboard_labels(p)
@@ -937,6 +966,57 @@ class VectorCanvas(QWidget):
             self._paint_rulers(p)
         self._paint_tech_badge(p)
         p.end()
+
+    def _paint_dragging(self, p: QPainter, view_key: tuple) -> bool:
+        """Con muchos objetos: lo de debajo y lo de encima de lo que se arrastra, en dos imágenes; en cada paso solo se pinta lo de
+        en medio. False = pintar todo como siempre (dibujo pequeño, o algo que no se puede partir en dos sin que cambie)."""
+        if self.drag.get("mode") not in LIVE_DRAGS or not self.sel:
+            return False
+        import vector_paint_tool as VPAT
+        order = VPAT.leaf_order(self.doc)
+        if len(order) < LIVE_FROM:
+            return False
+        mine = {x["id"] for i in self.sel for x, _, _ in VM.walk(VM.find(self.doc, i)[0] or {"id": i})}
+        idx = [k for k, i in enumerate(order) if i in mine]
+        if not idx:
+            return False
+        before, after = set(order[:idx[0]]), set(order[idx[-1] + 1:])
+        key = (view_key, id(self.drag), len(order), idx[0], idx[-1])
+        if self._live is None or self._live[0] != key:
+            parts = None
+            if (len(before) + len(after)) * 2 > len(order) and _can_split(self.doc["root"], before, after):
+                rest = set(order[idx[0]:idx[-1] + 1])
+                parts = (self._layer_pixmap(after | rest, True), self._layer_pixmap(before | rest, False))
+            self._live = (key, parts)
+        if self._live[1] is None:
+            return False
+        p.drawPixmap(0, 0, self._live[1][0])
+        p.save()
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.setTransform(VR.qtransform(self.view()))
+        VR.paint_document(p, self.doc, before | after, screen=True)
+        p.restore()
+        p.drawPixmap(0, 0, self._live[1][1])
+        return True
+
+    def _layer_pixmap(self, skip: set, base: bool) -> QPixmap:
+        import references_calco as RCA
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(QColor(CANVAS_BG) if base else Qt.transparent)
+        q = QPainter(pm)
+        q.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        if base:
+            self._paint_artboards(q)
+            if self.view_opt("grid"):
+                self._paint_grid(q)
+        q.setTransform(VR.qtransform(self.view()))
+        if base:
+            RCA.paint(q, (self.doc.get("view") or {}).get("calco"))
+        VR.paint_document(q, self.doc, skip, screen=True)
+        q.end()
+        return pm
 
     def _paint_grid(self, p: QPainter) -> None:
         """Cuadrícula sobre las mesas: celdas finas y una línea marcada cada «every» celdas. Si las celdas se ven
