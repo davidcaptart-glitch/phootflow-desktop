@@ -43,6 +43,53 @@ def add_team(s: dict, cutout: str, category: str = "", source: str = "", sub: st
     return it
 
 
+def group_photos(folder: str, min_people: int = 5) -> list[str]:
+    """Las fotos de grupo de una carpeta según el análisis de EVENTS (caras y personas de cuerpo entero), por hora;
+    sin análisis, todas las fotos. Solo lee."""
+    import engine as E
+    for cand in (os.path.join(folder, "Editadas", ".phootflow", "analisis.json"),
+                 os.path.join(folder, ".phootflow", "analisis.json")):
+        try:
+            with open(cand, encoding="utf-8") as f:
+                rows = json.load(f)
+            break
+        except (OSError, ValueError):
+            rows = None
+    if not rows:
+        exts = tuple(E.RAW_EXT) + tuple(E.IMG_EXT)
+        return sorted(os.path.join(folder, n) for n in os.listdir(folder) if n.lower().endswith(exts))
+    out = []
+    for name, r in rows.items():
+        d = (r or {}).get("data") or {}
+        per = [o for o in d.get("objects") or [] if o[0] == "persona" and (o[4] - o[2]) * (o[5] - o[3]) > 0.004]
+        p = os.path.join(folder, name)
+        if (int(d.get("faces") or 0) >= min_people or len(per) >= min_people) and os.path.exists(p):
+            out.append((d.get("when") or "", p))
+    return [p for _, p in sorted(out)]
+
+
+def cut_photo(path: str, folder: str, side: int = 3000) -> tuple[str, str, dict] | None:
+    """Recorta una foto de grupo sin ventana (para hacer varias seguidas y revisarlas luego): (PNG, máscara,
+    cifras) en `folder`, o None si no se abre."""
+    import numpy as np
+    import group_cutout as GC
+    import team_light as TL
+    rgb = GC.load(path, side)
+    if rgb is None:
+        return None
+    objs = GC.detect(rgb)
+    a = GC.alpha(rgb, objs)
+    rgba = np.dstack([GC.decontaminate(rgb, a), np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)])
+    base = os.path.join(folder, os.path.splitext(os.path.basename(path))[0] + "_equipo")
+    png, k = base + ".png", 2
+    while os.path.exists(png):
+        png, k = f"{base}-{k}.png", k + 1
+    TL._save(png, np.ascontiguousarray(rgba), "RGBA")
+    mp = os.path.splitext(png)[0] + "_mascara.png"
+    TL._save(mp, rgba[..., 3].copy(), "L")
+    return png, mp, GC.measure(a, objs)
+
+
 def label(s: dict, it: dict) -> str:
     """La categoría o, sin ella, «EQUIPO n»."""
     return it.get("category") or f"EQUIPO {s['items'].index(it) + 1}"

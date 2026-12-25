@@ -88,6 +88,35 @@ class TestTeamSeries(unittest.TestCase):
         dlg.retouch(s["items"][0])
         self.assertEqual(opened, [s["items"][0]["design"]])
 
+    def test_many_and_group_photos(self):
+        import json
+        import product.cutout as PC
+        from team_series_ui import SeriesDialog
+        cfg = tempfile.mkdtemp()
+        ses = os.path.join(cfg, "sesion")
+        os.makedirs(os.path.join(ses, "Editadas", ".phootflow"))
+        rows = {}
+        for k, (faces, when) in enumerate([(12, "18:00"), (1, "18:01"), (9, "17:00")]):
+            n = f"F{k}.png"
+            _cut(os.path.join(ses, n))
+            rows[n] = {"data": {"faces": faces, "objects": [], "when": f"2026-01-01T{when}:00"}}
+        with open(os.path.join(ses, "Editadas", ".phootflow", "analisis.json"), "w") as f:
+            json.dump(rows, f)
+        got = TS.group_photos(ses)
+        self.assertEqual([os.path.basename(p) for p in got], ["F2.png", "F0.png"])     # las de grupo, por hora
+        old = TS.cut_photo, PC.model_ready
+        TS.cut_photo = lambda p, out: (_cut(os.path.join(out, os.path.basename(p) + ".png")),
+                                       _cut(os.path.join(out, os.path.basename(p) + "_m.png")),
+                                       {"people_in": 6, "people": 6})
+        PC.model_ready = lambda: True
+        try:
+            dlg = SeriesDialog(None, cfg, TS.new())
+            dlg.cut_many(got, sync=True)
+        finally:
+            TS.cut_photo, PC.model_ready = old
+        self.assertEqual(len(dlg.s["items"]), 2)
+        self.assertTrue(all(it["review"] and it["src"] for it in dlg.s["items"]))
+
 
 if __name__ == "__main__":
     unittest.main()

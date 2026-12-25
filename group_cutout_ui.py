@@ -29,7 +29,7 @@ class GroupCutoutDialog(QDialog):
     """`rgb` uint8. Al aceptar, `result` = RGBA uint8 del tamaño de `rgb` (o None). La IA propone y tú mandas: lo que
     pintes no se recalcula encima (`cutout_edit`). Cabe en una pantalla de 11"; los botones son grandes para el dedo."""
 
-    def __init__(self, parent, rgb: np.ndarray, sync: bool = False):
+    def __init__(self, parent, rgb: np.ndarray, sync: bool = False, base: np.ndarray | None = None):
         super().__init__(parent)
         from cutout_brush_ui import BACK_NAMES, BRUSH, LASSO, TOUCH, BrushCanvas
         import cutout_edit as CE
@@ -144,7 +144,11 @@ class GroupCutoutDialog(QDialog):
         self._busy(True)
         self._bridge = _Bridge()
         self._bridge.done.connect(self._done)
-        if sync:
+        if base is not None:                 # revisar uno ya recortado: sin recalcular
+            self._bridge.done.emit((base.astype(np.float32), GC.detect(self.rgb)), None) if sync else \
+                threading.Thread(target=lambda: self._bridge.done.emit((base.astype(np.float32), GC.detect(self.rgb)),
+                                                                       None), daemon=True).start()
+        elif sync:
             self._work()
         else:
             threading.Thread(target=self._work, daemon=True).start()

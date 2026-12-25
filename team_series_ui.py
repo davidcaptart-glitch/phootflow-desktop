@@ -69,6 +69,10 @@ class SeriesDialog(QDialog):
         bot.addWidget(other)
         add = QPushButton("Añadir equipo…")
         add.clicked.connect(self.add_team)
+        self.many_btn = QPushButton("Recortar varias…")
+        self.many_btn.setToolTip("Elige varias fotos de grupo (o las de grupo de una carpeta de EVENTS) y se recortan "
+                                 "seguidas; luego revisas cada una con «Revisar».")
+        self.many_btn.clicked.connect(self.add_many)
         self.apply_btn = QPushButton("Poner al día los carteles")
         self.apply_btn.clicked.connect(self.update_all)
         exp = QPushButton("Exportar todos…")
@@ -76,7 +80,7 @@ class SeriesDialog(QDialog):
         exp.clicked.connect(self.export_all)
         close = QPushButton("Cerrar")
         close.clicked.connect(self.accept)
-        for b in (add, self.apply_btn):
+        for b in (add, self.many_btn, self.apply_btn):
             bot.addWidget(b)
         bot.addStretch(1)
         bot.addWidget(exp)
@@ -107,6 +111,11 @@ class SeriesDialog(QDialog):
             box = QWidget()
             h = QHBoxLayout(box)
             h.setContentsMargins(0, 0, 0, 0)
+            rev = QPushButton("Revisar" + (" •" if it.get("review") else ""))
+            rev.setToolTip("Abre el recorte con el pincel" + (": aún sin revisar" if it.get("review") else ""))
+            rev.setEnabled(bool(it.get("src") and it.get("mask")))
+            rev.clicked.connect(lambda _=False, it=it: self.review(it))
+            h.addWidget(rev)
             ret = QPushButton("Retocar")
             ret.setEnabled(bool(self.open_design))
             ret.clicked.connect(lambda _=False, it=it: self.retouch(it))
@@ -180,6 +189,98 @@ class SeriesDialog(QDialog):
         for combo, key in ((self.kind, "kind"), (self.word, "word"), (self.size, "size")):
             combo.setCurrentIndex(max(0, combo.findData(self.s.get(key))))
         self.season.setText(self.s.get("season", "26/27"))
+        self.fill()
+
+    # ------------------------------------------------------------------ varias seguidas
+    def add_many(self):
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        a1 = m.addAction("Elegir las fotos…")
+        a2 = m.addAction("Las de grupo de una carpeta de EVENTS…")
+        act = m.exec(self.many_btn.mapToGlobal(self.many_btn.rect().bottomLeft()))
+        if act is a1:
+            files, _ = QFileDialog.getOpenFileNames(self, "Fotos de grupo", "", "Fotos (*.arw *.nef *.dng *.cr3 *.jpg "
+                                                    "*.jpeg *.png *.tif *.tiff *.heic)")
+        elif act is a2:
+            folder = QFileDialog.getExistingDirectory(self, "Carpeta de la sesión")
+            files = TS.group_photos(folder) if folder else []
+            if folder and not files:
+                QMessageBox.information(self, "Recortar varias", "No hay fotos de grupo en esa carpeta.")
+        else:
+            return
+        if files:
+            self.cut_many(files)
+
+    def cut_many(self, files: list[str], sync: bool = False):
+        """Recorta `files` una tras otra en un hilo; cada una entra como fila «por revisar»."""
+        import threading
+        import graphics_engine as G
+        import masks as M
+        import product.cutout as PC
+        from PySide6.QtCore import QObject, Signal
+        M.configure(os.path.join(self.cfg_dir, "modelos"))
+        PC.configure(os.path.join(self.cfg_dir, "modelos"))
+        if not PC.model_ready():
+            QMessageBox.information(self, "Recortar varias", "Falta el modelo de recorte (IS-Net): se descarga desde "
+                                    "PRODUCT › Recorte.")
+            return
+        out = os.path.join(G.designs_dir(self.cfg_dir), "recortes")
+        os.makedirs(out, exist_ok=True)
+
+        class _B(QObject):
+            one = Signal(str, object)
+            end = Signal()
+
+        self._many_bridge = b = _B()
+        b.one.connect(self._cut_one)
+        b.end.connect(lambda: (self.many_btn.setEnabled(True), self.many_btn.setText("Recortar varias…")))
+        self.many_btn.setEnabled(False)
+        self._many_total, self._many_done = len(files), 0
+
+        def run():
+            for p in files:
+                try:
+                    res = TS.cut_photo(p, out)
+                except Exception as e:  # noqa: BLE001 - una foto que falla no para las demás
+                    res = e
+                b.one.emit(p, res)
+            b.end.emit()
+
+        if sync:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True).start()
+
+    def _cut_one(self, path, res):
+        self._many_done += 1
+        self.many_btn.setText(f"Recortando {self._many_done} de {self._many_total}…")
+        if not res or isinstance(res, Exception):
+            return
+        png, mask, m = res
+        it = TS.add_team(self.s, png, "", path, src=path, mask=mask)
+        it["review"] = True
+        it["people"] = [m.get("people_in"), m.get("people")]
+        self.fill()
+
+    def review(self, it):
+        """El recorte de esa fila con el pincel, partiendo de lo que ya tiene (no se recalcula)."""
+        import graphics_engine as G
+        import team_light as TL
+        from group_cutout_ui import GroupCutoutDialog
+        rgb = G.load_rgb(it["src"], 3000)
+        if rgb is None:
+            QMessageBox.warning(self, "Revisar", "No se encuentra la foto de partida.")
+            return
+        import cv2
+        a = TL._read_l(it["mask"]).astype(np.float32) / 255
+        if a.shape != rgb.shape[:2]:
+            a = cv2.resize(a, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_LINEAR)
+        dlg = GroupCutoutDialog(self, rgb, base=a)
+        if dlg.exec() != QDialog.Accepted or dlg.result is None:
+            return
+        TL._save(it["cutout"], dlg.result, "RGBA")
+        TL._save(it["mask"], dlg.result[..., 3].copy(), "L")
+        it.update(review=False, trim=None, light=None)
         self.fill()
 
     def remove(self, it):
