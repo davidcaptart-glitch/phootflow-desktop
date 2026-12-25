@@ -172,6 +172,8 @@ INVENTORY = {
     "print3d/view.py::_save_path": SPACE,
     "print3d/view.py::open_in_program": SPACE + " (guarda en la carpeta del trabajo y lo abre)",
     "print3d/view.py::save_as": SPACE,
+    "packs/render.py::export_all": SPACE + " (packs de SPORTS: «Jornada de partido»)",
+    "packs/view.py::_pick_folder": SPACE + " (la carpeta de salida de los packs de SPORTS)",
     "product/shop_ui.py::__init__": SPACE + " (la lista en CSV de la página «Tienda»)",
     "product/view.py::_change_folder": SPACE,
     "scan/build.py::glb": ENGINE + ": el modelo del escaneo; la ventana exporta por scan_ui.export, que pregunta a la gratuita",
