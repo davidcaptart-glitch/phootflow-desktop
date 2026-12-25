@@ -86,13 +86,17 @@ class TestWideGround(unittest.TestCase):
         a[400:800, 500:700] = (40, 60, 160, 255)                 # sentado: apoya más arriba (en el banco)
         a[975:980, 100:250, :3] = (220, 170, 60)                  # filo del parqué en el borde de los pies
         a[975:980, 100:250, 3] = 140
-        sh, kh = CH.ground_shadow(a[..., 3])
+        sh, kh, p = CH.ground_shadow(a[..., 3])
         self.assertGreater(kh, 1.0)
-        self.assertGreater(sh[985, 175, 3], 120)                  # bajo los zapatos
-        self.assertGreater(sh[805, 600, 3], 120)                  # bajo quien se sienta: no flota
-        self.assertLess(sh[300, 400, 3], 30)                       # lejos de todo, nada
-        rf, kr = CH.column_reflection(a)
-        self.assertGreater(rf[990, 175, 3], 0)
+        self.assertGreater(sh[985, 175 + p, 3], 120)              # bajo los zapatos
+        self.assertGreater(sh[805, 600 + p, 3], 120)              # bajo quien se sienta: no flota
+        self.assertLess(sh[300, 400 + p, 3], 30)                   # lejos de todo, nada
+        rf, kr, q = CH.column_reflection(a)
+        self.assertGreater(rf[990, 175 + q, 3], 0)
+        a[100:980, 0:250] = (40, 60, 160, 255)                     # alguien pegado al lado de la caja
+        for img in (CH.ground_shadow(a[..., 3])[0], CH.column_reflection(a)[0]):
+            b = img[..., 3]
+            self.assertEqual(int(max(b[0].max(), b[-1].max(), b[:, 0].max(), b[:, -1].max())), 0)   # sin corte
         e = CH.edge_from_inside(a)
         self.assertLess(int(e[977, 175, 0]), 150)                  # el filo ya no es amarillo: es el de dentro
 

@@ -415,13 +415,29 @@ def _lowest(a: np.ndarray, frm: float = 0.66) -> np.ndarray:
     return np.where(low > th * frm, low, -1)
 
 
-def ground_shadow(alpha: np.ndarray) -> tuple[np.ndarray, float]:
+def _fade_border(img: np.ndarray, n: int) -> np.ndarray:
+    """El alfa baja a 0 en los `n` píxeles del borde (sin corte recto en ningún lado)."""
+    h, w = img.shape[:2]
+    n = max(1, min(n, h // 2, w // 2))
+    ry = np.minimum(np.arange(h), np.arange(h)[::-1]).astype(np.float32)
+    rx = np.minimum(np.arange(w), np.arange(w)[::-1]).astype(np.float32)
+    f = np.clip(np.minimum(ry[:, None], rx[None, :]) / n, 0, 1)
+    f = f * f * (3 - 2 * f)
+    out = img.copy()
+    out[..., 3] = (out[..., 3].astype(np.float32) * f).astype(np.uint8)
+    return out
+
+
+def ground_shadow(alpha: np.ndarray) -> tuple[np.ndarray, float, int]:
     """Sombra en el suelo (RGBA negro) alineada con el recorte arriba a la izquierda y más alta que él: contacto
     bajo cada columna que apoya (zapatos y quien se sienta: no flota), sombra hacia la cámara que se apaga y
-    oscuridad suave entre las piernas. Devuelve (imagen, alto / alto del recorte)."""
-    a = alpha.astype(np.float32) / 255
+    oscuridad suave entre las piernas. Con margen a los lados para que se apague fuera de la caja del equipo.
+    Devuelve (imagen, alto / alto del recorte, margen en px a cada lado)."""
+    a0 = alpha.astype(np.float32) / 255
+    k = max(0.5, a0.shape[0] / 1150)
+    pad = int(round(70 * k))
+    a = np.pad(a0, ((0, 0), (pad, pad)))
     th, tw = a.shape
-    k = max(0.5, th / 1150)
     low = _lowest(a)
     D = int(95 * k)
     H = th + D + int(10 * k)
@@ -445,15 +461,17 @@ def ground_shadow(alpha: np.ndarray) -> tuple[np.ndarray, float]:
     sh = 1 - (1 - np.clip(amb, 0, 1)) * (1 - c1) * (1 - c2)
     out = np.zeros((H, tw, 4), np.uint8)
     out[..., 3] = np.clip(sh * .94 * 255, 0, 255).astype(np.uint8)
-    return out, H / th
+    return _fade_border(out, pad // 2), H / th, pad
 
 
-def column_reflection(rgba: np.ndarray, strength: float = 0.20) -> tuple[np.ndarray, float]:
+def column_reflection(rgba: np.ndarray, strength: float = 0.20) -> tuple[np.ndarray, float, int]:
     """Reflejo en el parqué columna a columna, desde donde apoya cada una (también quien se sienta), alineado
-    con el recorte arriba a la izquierda. Devuelve (imagen, alto / alto del recorte)."""
+    con el recorte arriba a la izquierda, con margen a los lados. Devuelve (imagen, alto / alto, margen en px)."""
+    k = max(0.5, rgba.shape[0] / 1150)
+    pad = int(round(30 * k))
+    rgba = np.pad(rgba, ((0, 0), (pad, pad), (0, 0)))
     a = rgba[..., 3].astype(np.float32) / 255
     th, tw = a.shape
-    k = max(0.5, th / 1150)
     low = _lowest(a)
     N = int(120 * k)
     H = th + N
@@ -470,7 +488,7 @@ def column_reflection(rgba: np.ndarray, strength: float = 0.20) -> tuple[np.ndar
     out = np.zeros((H, tw, 4), np.uint8)
     out[..., :3] = np.clip(R[..., :3] / np.maximum(R[..., 3:], 1e-3) * 255, 0, 255).astype(np.uint8)
     out[..., 3] = np.clip(R[..., 3] * strength * 255, 0, 255).astype(np.uint8)
-    return out, H / th
+    return _fade_border(out, pad // 2), H / th, pad
 
 
 # ------------------------------------------------------------------ el equipo en su sitio
@@ -578,15 +596,18 @@ def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -
             el["adj"] = match_light(rgba[..., :3], rgba[..., 3], reg)
     new = []
     if flat:                                               # apaisado: sombra y reflejo de cada columna que apoya
-        sh, kh = ground_shadow(rgba[..., 3])
+        sh, kh, pad = ground_shadow(rgba[..., 3])
         sp = os.path.join(folder, f"sombra_{key}.png")
         _save(sp, sh)
-        new.append(G.image_el(d, sp, x=x, y=y, w=w, h=h * kh, name="Sombra del equipo", champ={"role": "shadow"}))
+        px = w / tw * pad
+        new.append(G.image_el(d, sp, x=x - px, y=y, w=w + 2 * px, h=h * kh, name="Sombra del equipo",
+                              champ={"role": "shadow"}))
         if (bg or {}).get("champ", {}).get("kind", "basket") == "basket":
-            rf, kr = column_reflection(rgba)
+            rf, kr, pad = column_reflection(rgba)
             rp = os.path.join(folder, f"reflejo_{key}.png")
             _save(rp, rf)
-            new.append(G.image_el(d, rp, x=x, y=y, w=w, h=h * kr, name="Reflejo del equipo",
+            px = w / tw * pad
+            new.append(G.image_el(d, rp, x=x - px, y=y, w=w + 2 * px, h=h * kr, name="Reflejo del equipo",
                                   champ={"role": "reflection"}))
         champ["placed"] = True
         return new[::-1]                                   # reflejo debajo de la sombra
