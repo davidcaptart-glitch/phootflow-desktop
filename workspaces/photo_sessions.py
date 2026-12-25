@@ -75,6 +75,13 @@ def relink(sessions: list, s: dict, folder: str) -> dict:
     return s
 
 
+def rebase(path: str, old: str, new: str) -> str:
+    """`path` en la carpeta nueva, si estaba dentro de la de antes y allí ya no está."""
+    if not path or not os.path.normcase(path).startswith(os.path.normcase(old) + os.sep) or os.path.exists(path):
+        return path
+    return os.path.join(new, os.path.relpath(path, old))
+
+
 def default_out(folder: str) -> str:
     """Carpeta de salida de una sesión: la de su archivo «.phootflow» si lo tiene; si no, «Editadas»."""
     import session_file as SF

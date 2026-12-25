@@ -144,6 +144,30 @@ def create(cfg: str, doc: dict, rows: list[dict], progress=None, cancel=lambda: 
     return e
 
 
+def moved(doc: dict, old: str, new: str) -> int:
+    """Las fotos del diseño iban en la carpeta que se ha movido: se apuntan en su sitio. Cuántos diseños."""
+    import json
+    n = 0
+    for e in doc["deliveries"]:
+        p = e.get("design") or ""
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        els = [el for pg in [d, *(d.get("pages") or [])] for el in pg.get("elements") or [] if isinstance(el.get("path"), str)]
+        gone = [(el, q) for el in els if (q := PS.rebase(el["path"], old, new)) != el["path"]]
+        if (d.get("portrait") or {}).get("project") != doc["id"] or not gone:
+            continue
+        for el, q in gone:
+            el["path"] = q
+        with open(p + ".part", "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(p + ".part", p)
+        n += 1
+    return n
+
+
 def _file(path: str, source: str, how: str) -> dict:
     st = os.stat(path)
     return {"path": path, "source": source, "profile": PROFILE, "size": st.st_size, "mtime": st.st_mtime, "how": how}

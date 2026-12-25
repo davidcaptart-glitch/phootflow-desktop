@@ -38,6 +38,7 @@ import theme
 import icons as I
 import backdrops as BD
 import portrait.assistant as AS
+import portrait.delivery as DV
 import portrait.delivery_view as DVW
 import portrait.lighting as LT
 import portrait.model as RM
@@ -378,7 +379,7 @@ class NewProjectDialog(QDialog):
         self.client = QLineEdit()
         self.client.setPlaceholderText("Nombre del cliente o de la persona retratada")
         f.addRow("Cliente", self.client)
-        f.addRow(_label("El tipo propone shot list, fondos y esquema de luz; todo se puede cambiar después.", "muted"))
+        f.addRow(_label("El tipo propone una lista de tomas, fondos y esquema de luz; todo se puede cambiar después.", "muted"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
@@ -510,7 +511,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
     def _sides(self) -> None:
         """La shot list en la tira y las propiedades con el siguiente paso (distribución aprobada, estilo_comun §6)."""
         fr = self.frame
-        self.strip = fr.strip("Shot list", add=lambda: self._add_item("shots"), add_tip="Añadir una toma",
+        self.strip = fr.strip("Lista de tomas", add=lambda: self._add_item("shots"), add_tip="Añadir una toma",
                               empty="Aún no hay tomas. Añade con ＋ lo que hay que conseguir.")
         self.strip_icons = LazyIcons(self.strip, frame_pixmap, blank("studio_photo"))
         self.strip.picked.connect(self.pick_shot)
@@ -520,7 +521,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.props = fr.props()
         for key, title in (("shot", "Toma"), ("light", "Luz"), ("background", "Fondo"), ("retouch", "Retoque")):
             self.props.fact(key, title)
-        self.props.table("Sesión", [("client", "Cliente"), ("shots", "Shot list"), ("photos", "Fotos"),
+        self.props.table("Sesión", [("client", "Cliente"), ("shots", "Lista de tomas"), ("photos", "Fotos"),
                                     ("picked", "Selección"), ("done", "Retocadas")])
         for key in ("selection", "retouch", "light", "assistant", "privacy", "profiles"):  # traen su lista de fotos
             fr.sides_for(key, strip=False)
@@ -604,6 +605,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         left, right = page.row("Sesión", "Sesiones", stretches=(3, 2))
         self.steps_row = UI.FlowLayout()        # si no caben en una línea, siguen debajo
         left.add(self.steps_row)
+        self.p_next = left.add(VK.note("", "muted"))
+        self.p_warn = left.add(VK.note("", "warn"))
         self.p_summary = left.add(VK.note("", "muted"))
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
@@ -647,7 +650,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         f.addRow("Notas", self.p_notes)
         left.add(self.p_form)
         self.p_empty = left.add(VK.note("No hay ninguna sesión abierta. Una sesión de retrato reúne al cliente, la "
-                                        "planificación (shot list, vestuario, fondos, luz y referencias) y las "
+                                        "planificación (tomas, vestuario, fondos, luz y referencias) y las "
                                         "fotos, que siguen en su carpeta.", "empty"))
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
@@ -693,7 +696,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         tabs = self.plan_tabs = QTabWidget()
         tabs.addTab(self._list_tab("shots", ["Toma", "Formato", "Estado", "Notas"],
                                    "Las tomas que hay que conseguir. El formato es la proporción del recorte."),
-                    "Shot list")
+                    "Lista de tomas")
         tabs.addTab(self._list_tab("wardrobe", ["Prenda o look", "Listo", "Notas"],
                                    "Vestuario y complementos que trae el cliente o el estudio."), "Vestuario")
         tabs.addTab(self._list_tab("backgrounds", ["Fondo", "Listo", "Notas"],
@@ -775,6 +778,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.ph_total = card.add(VK.note("", "muted"))
         self.t_sess = _table(["Sesión", "Fotos", "Analizadas", "Revisadas", "Conservadas", "Exportadas",
                               "Carpeta"])
+        self.t_sess.setTextElideMode(Qt.ElideLeft)            # de la carpeta importa el final
         self.t_sess.setMinimumHeight(LIST_MIN - 80)
         self.t_sess.itemDoubleClicked.connect(lambda *_: self.open_in_events())
         card.add(self.t_sess, 1)
@@ -784,8 +788,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             ("Revelar en STUDIO", "ghost", "studio", lambda: self.open_photo("studio"), ""),
             ("Retocar en EDITS", "ghost", "edits", lambda: self.open_photo("edits"), ""),
             ("Ver carpeta", "ghost", "open", self.reveal_session, ""),
+            ("Decir dónde está…", "ghost", "search", lambda: self.find_session(),
+             "La carpeta se ha movido o ha cambiado de nombre: elige dónde está y sigue todo como estaba"),
             ("Quitar de la sesión", "ghost", "trash", self.unlink_session, "Las fotos no se tocan")))
-        VK.needs(self.t_sess, *[row.itemAt(i).widget() for i in range(1, 6)],
+        self.b_find = row.itemAt(5).widget()
+        self.ph_lost = card.add(VK.note("", "warn"))
+        self.t_sess.itemSelectionChanged.connect(self._find_button)
+        VK.needs(self.t_sess, *[row.itemAt(i).widget() for i in range(1, 7)],
                  when=lambda: self._cur_session() is not None, tip="Elige antes una sesión de la tabla")
         return page
 
@@ -829,7 +838,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         return page
 
     def _profiles_page(self) -> QWidget:
-        page = VK.Page("Tipos de retrato", "Cada tipo propone shot list, fondos, esquema de luz, retoque y revelado "
+        page = VK.Page("Tipos de retrato", "Cada tipo propone una lista de tomas, fondos, esquema de luz, retoque y revelado "
                                            "de partida. Los tuyos están en la carpeta de perfiles y mandan.")
         b_use = page.primary("Usar en esta sesión", "check", "Cambia el tipo de la sesión abierta")
         b_use.clicked.connect(lambda: self.pf_list.currentItem() and
@@ -857,6 +866,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
     def _go(self, key: str) -> None:
         self._refresh_actions()            # Ctrl+Z deshace lo de la página en la que estás
         if key == "panel":
+            self._refresh_stats()          # lo hecho en las demás secciones, y si falta una carpeta
             self._fill_projects()
         elif key == "photos":
             self._refresh_stats()
@@ -1032,6 +1042,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         RS.STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = RS.STORE.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
+        # lo que el cliente permite hoy, manda: volver atrás no devuelve un permiso retirado
+        doc = RM.keep_happened(dict(RM.normalize(doc), privacy=self.doc["privacy"]), self.doc)
         self.doc.clear()
         self.doc.update(doc)
         self._changed("Volver a una versión")
@@ -1068,13 +1080,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if doc is None:
             return
         # deshacer cambia el proyecto, no lo que ya pasó: lo compartido, lo entregado y el registro se quedan
-        kept = {k: self.doc[k] for k in ("galleries", "deliveries")}
-        log = self.doc["privacy"]["log"]
         uses = dict(self.doc["privacy"]["consent"]["uses"])
+        new = RM.keep_happened(RM.normalize(doc), self.doc)
         self.doc.clear()
-        self.doc.update(RM.normalize(doc))
-        self.doc.update(kept)
-        self.doc["privacy"]["log"] = log
+        self.doc.update(new)
         back = self.doc["privacy"]["consent"]["uses"]
         if back != uses:                          # un permiso que vuelve o se va al deshacer también queda dicho
             RM.log(self.doc, "consent", "Al deshacer, autorizado: " +
@@ -1406,6 +1415,36 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             return self.doc["sessions"][0]
         return next((s for s in self.doc["sessions"] if s["id"] == sid), None) if (self.doc and sid) else None
 
+    def _find_button(self) -> None:
+        s = self._cur_session()
+        self.b_find.setVisible(s is not None and not os.path.isdir(s["folder"]))
+
+    def find_session(self, folder: str | None = None, s: dict | None = None) -> bool:
+        """La carpeta de unas fotos está en otro sitio: se cambia el enlace y nada más. Lo elegido y retocado va con ellas."""
+        s = s or self._cur_session()
+        if s is None:
+            return False
+        folder = folder or QFileDialog.getExistingDirectory(self, f"¿Dónde está ahora «{s['label']}»?",
+                                                            os.path.dirname(os.path.dirname(s["folder"])))
+        if not folder:
+            return False
+        import portrait.compcard as CC
+        try:
+            old = RM.moved_session(self.doc, s["id"], folder)
+        except (OSError, ValueError) as e:
+            self._warn(claro(e))
+            return False
+        self._changed("Carpeta en otro sitio")
+        self.save_now()
+        try:
+            DV.moved(self.cfg, old, s["folder"])
+            CC.moved(self.doc, old, s["folder"])
+        except (OSError, ValueError) as e:
+            self._warn("La carpeta ya está en su sitio, pero no se ha podido poner al día todo lo enviado:\n" + claro(e))
+        self._refresh_stats()
+        self.saved_lbl.setText("Carpeta encontrada: todo sigue como estaba")
+        return True
+
     def link_folder(self, folder: str | None = None) -> dict | None:
         if not self.doc:
             return None
@@ -1414,6 +1453,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                                                       self.qs.value("portrait/dir", ""))
             if not folder:
                 return None
+        for old in RM.lost(self.doc):
+            names = RM._worked(self.doc, old)
+            same = any(os.path.isfile(os.path.join(folder, n)) for n in names) if names else \
+                os.path.basename(old["folder"]).lower() == os.path.basename(folder).lower()
+            if same and self._confirm(f"«{old['label']}» no se encontraba y esta carpeta parece la misma, en otro sitio. ¿Lo es? "
+                                      "Así no se pierde lo que ya has enviado o entregado."):
+                return old if self.find_session(folder, old) else None
         try:
             s = RM.link_session(self.doc, folder)
         except ValueError as e:
@@ -1443,7 +1489,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self._warn("La carpeta de destino no puede estar dentro de la de origen.")
             return
         self.qs.setValue("portrait/dir", base)
-        dlg = QProgressDialog(f"Copiando {n} archivo(s) a\n{dest}", "Cancelar", 0, n, self)
+        dlg = QProgressDialog(f"Copiando {RM.count(n, 'archivo')} a\n{dest}", "Cancelar", 0, n, self)
         dlg.setWindowTitle("Importar fotos")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(300)
@@ -1515,7 +1561,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if s is None:
             return
         if self._confirm(f"¿Quitar «{s['label']}» de la sesión? Las fotos y lo editado siguen en su carpeta:\n"
-                         f"{s['folder']}") and RM.unlink_session(self.doc, s["id"]):
+                         f"{s['folder']}" + ("" if os.path.isdir(s["folder"]) else "\n\nSi solo la has movido de sitio, di que no "
+                                             "y usa «Decir dónde está…».")) and RM.unlink_session(self.doc, s["id"]):
             self._changed("Quitar fotos")
             self._refresh_stats()
 
@@ -1575,7 +1622,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         rv.addWidget(self.s_name)
         stars = UI.FlowLayout()
         for n in range(6):
-            b = _btn("☆" if n == 0 else "★" * n, "ghost", tip="Sin estrellas" if n == 0 else f"{n} estrella(s)")
+            b = _btn("☆" if n == 0 else "★" * n, "ghost", tip="Sin estrellas" if n == 0 else RM.count(n, "estrella"))
             b.clicked.connect(lambda _=False, n=n: self.apply_marks(None, rating=n))
             stars.addWidget(b)
         rv.addLayout(stars)
@@ -1668,7 +1715,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if not self.doc or not self.doc["sessions"]:
             self.s_count.setText("Enlaza o importa las fotos en «Fotos» para elegir aquí.")
         elif s is not None and not os.path.isdir(s["folder"]):
-            self.s_count.setText(f"No se encuentra la carpeta: {s['folder']}")
+            self.s_count.setText(RM.lost_text(self.doc))
         else:
             unk = sum(1 for r in self._rows if not r["analyzed"])
             self.s_count.setText(
@@ -1813,13 +1860,14 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             return
         rep = th.report or {}
         if self.doc is not None and rep.get("done"):
-            RM.log(self.doc, "ai", f"Expresión leída con IA local en {rep['done']} foto(s)")
+            RM.log(self.doc, "ai", f"Expresión leída con IA local en {RM.count(rep['done'], 'foto')}")
             self._changed("Leer expresiones")
             self._refresh_privacy()
         self._recs = SEL.recommend(self._rows)
         self._sel_fill()
         if rep.get("skipped"):
-            self._info(f"{rep['skipped']} foto(s) RAW sin vista previa: analiza la sesión en EVENTS para leerlas.")
+            self._info(f"{RM.count(rep['skipped'], 'foto')} RAW sin vista previa: analiza la sesión en EVENTS para poder leer la "
+                       "expresión.")
 
     # ------------------------------------------------------------------ retoque
     def _retouch_page(self) -> QWidget:
@@ -1941,7 +1989,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._ret_rows = SEL.photo_rows(s) if s is not None and os.path.isdir(s["folder"]) else []
         for r in self._ret_rows:
             r["level"] = RTC.photo_level(r["path"])
-        self._retouched = sum(1 for r in self._ret_rows if r["level"])
+        self._count_edits()
         self._ret_fill()
 
     def _ret_fill(self) -> None:
@@ -1957,16 +2005,24 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self.r_list.addItem(it)
         self.r_list.needs_sync()
         if shown:
-            self.r_list.setCurrentRow(0)
+            self.r_list.setCurrentRow(0, QItemSelectionModel.NoUpdate)     # la que se ve, sin elegirla
         done = sum(1 for r in shown if r["level"])
-        self.r_count.setText(f"{len(shown)} foto(s) · {done} con retoque de Portrait" if shown else
-                             "No hay fotos aquí: elígelas en «Selección» o cambia el filtro.")
+        self.r_count.setText(f"{RM.count(len(shown), 'foto')} · {done} con retoque de Portrait" if shown else
+                             self._no_photos())
+
+    def _no_photos(self) -> str:
+        return (RM.lost_text(self.doc) if self.doc else "") or "No hay fotos aquí: elígelas en «Selección» o cambia el filtro."
 
     def _ret_targets(self) -> list[dict]:
         names = {it.data(Qt.UserRole) for it in self.r_list.selectedItems()}
-        if len(names) <= 1:   # una sola (la actual) o ninguna: todas las de la lista
+        if not names:         # ninguna elegida: todas las de la lista
             names = {self.r_list.item(i).data(Qt.UserRole) for i in range(self.r_list.count())}
         return [r for r in self._ret_rows if r["name"] in names]
+
+    @staticmethod
+    def _scope_text(rows: list[dict]) -> str:
+        """A cuántas va, dicho para que no haya sorpresas: con una elegida, solo a esa."""
+        return f"la foto {rows[0]['name']} (si no eliges ninguna, a todas)" if len(rows) == 1 else f"{len(rows)} fotos"
 
     def _ret_current(self) -> dict | None:
         it = self.r_list.currentItem()
@@ -1987,14 +2043,14 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if not rows or self._ret_thread is not None or not self._ai_ok():
             return 0
         level = self._level()
-        if not self._confirm(f"¿Aplicar el retoque {RTC.LEVELS[level]['name']} a {len(rows)} foto(s)? Va en capas de "
+        if not self._confirm(f"¿Aplicar el retoque {RTC.LEVELS[level]['name']} a {self._scope_text(rows)}? Va en capas de "
                              "EDITS (el original no se toca) y se deshace con Ctrl+Z."):
             return 0
         th = _RetouchThread([r["path"] for r in rows], level, self.r_blem.isChecked(), self.r_deliver.isChecked())
         self._ret_thread = th
         dlg = None
         if not wait:
-            dlg = QProgressDialog(f"Retocando {len(rows)} foto(s)…", "Cancelar", 0, len(rows), self)
+            dlg = QProgressDialog(f"Retocando {RM.count(len(rows), 'foto')}…", "Cancelar", 0, len(rows), self)
             dlg.setWindowTitle(TITLE)
             dlg.setWindowModality(Qt.WindowModal)
             dlg.setMinimumDuration(300)
@@ -2013,13 +2069,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             dlg.close()
         if th.entries:
             self._ret_undo.append(th.entries)
-            RM.log(self.doc, "retouch", f"Retoque {RTC.LEVELS[th.level]['name']} en {len(th.entries)} foto(s)")
+            RM.log(self.doc, "retouch", f"Retoque {RTC.LEVELS[th.level]['name']} en {RM.count(len(th.entries), 'foto')}")
             self._changed("Retoque")
             self._refresh_privacy()
         self._ret_reload()
         self._refresh_actions()
         if th.errors:
-            self._warn(f"{len(th.errors)} foto(s) no se pudieron retocar:\n" +
+            self._warn(f"Sin retocar por un error: {RM.count(len(th.errors), 'foto')}:\n" +
                        "\n".join(f"{os.path.basename(p)}: {e}" for p, e in th.errors[:6]))
 
     def remove_retouch(self) -> int:
@@ -2027,7 +2083,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if not rows:
             self._info("Ninguna de estas fotos tiene retoque de Portrait.")
             return 0
-        if not self._confirm(f"¿Quitar el retoque de Portrait de {len(rows)} foto(s)? Lo hecho a mano en EDITS se "
+        if not self._confirm(f"¿Quitar el retoque de Portrait de {self._scope_text(rows)}? Lo hecho a mano en EDITS se "
                              "queda; Ctrl+Z lo vuelve a poner."):
             return 0
         entries = [e for e in (RTC.remove_photo(r["path"]) for r in rows) if e]
@@ -2198,7 +2254,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._l_rows = SEL.photo_rows(s) if s is not None and os.path.isdir(s["folder"]) else []
         for r in self._l_rows:
             r["light"] = LT.photo_marks(r["path"])
-        self._lit = sum(1 for r in self._l_rows if r["light"])
+        self._count_edits()
         self._light_fill()
 
     def _light_fill(self) -> None:
@@ -2213,14 +2269,14 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             it.setData(Qt.UserRole, r["name"])
             self.l_list.addItem(it)
         if shown:
-            self.l_list.setCurrentRow(0)
+            self.l_list.setCurrentRow(0, QItemSelectionModel.NoUpdate)
         self.l_list.needs_sync()
-        self.l_count.setText(f"{len(shown)} foto(s) · {sum(1 for r in shown if r['light'])} con luz o fondo de "
-                             "Portrait" if shown else "No hay fotos aquí: elígelas en «Selección» o cambia el filtro.")
+        self.l_count.setText(f"{RM.count(len(shown), 'foto')} · {sum(1 for r in shown if r['light'])} con luz o fondo de "
+                             "Portrait" if shown else self._no_photos())
 
     def _light_targets(self) -> list[dict]:
         names = {it.data(Qt.UserRole) for it in self.l_list.selectedItems()}
-        if len(names) <= 1:
+        if not names:
             names = {self.l_list.item(i).data(Qt.UserRole) for i in range(self.l_list.count())}
         return [r for r in self._l_rows if r["name"] in names]
 
@@ -2322,7 +2378,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if not rows or not self._ai_ok():
             return 0
         label = f"{LT.LIGHT_MARKS[mark]} ({LT.KIND_LABEL[mark].lower()})"
-        if not self._confirm(f"¿{label} en {len(rows)} foto(s)? Va en una capa de EDITS (el original no se toca) "
+        if not self._confirm(f"¿{label} en {self._scope_text(rows)}? Va en una capa de EDITS (el original no se toca) "
                              "y se deshace con Ctrl+Z."):
             return 0
         amount, bd = self._amount(), self._backdrop()
@@ -2339,7 +2395,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         entries, errors = th.result[0], th.result[1]
         if entries:
             self._light_undo.append((store, entries))
-            RM.log(self.doc, "light", f"{label} en {len(entries)} foto(s)")
+            RM.log(self.doc, "light", f"{label} en {RM.count(len(entries), 'foto')}")
             self._changed(label)
             self._refresh_privacy()
         self._light_reload()
@@ -2347,9 +2403,9 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._refresh_dashboard()
         extra = th.result[2] if len(th.result) > 2 else 0
         if extra and store == "studio":
-            self.l_note.setText(f"{extra} foto(s) sin cambio (piel ya correcta o sin cara).")
+            self.l_note.setText(f"{RM.count(extra, 'foto')} sin cambio (piel ya correcta o sin cara).")
         if errors:
-            self._warn(f"{len(errors)} foto(s) no se pudieron cambiar:\n" +
+            self._warn(f"Sin cambiar por un error: {RM.count(len(errors), 'foto')}:\n" +
                        "\n".join(f"{os.path.basename(p)}: {e}" for p, e in errors[:6]))
 
     def remove_light(self) -> int:
@@ -2357,7 +2413,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if not rows:
             self._info("Ninguna de estas fotos tiene luz o fondo de Portrait.")
             return 0
-        if not self._confirm(f"¿Quitar la luz y el fondo de Portrait de {len(rows)} foto(s)? Lo demás de EDITS se "
+        if not self._confirm(f"¿Quitar la luz y el fondo de Portrait de {self._scope_text(rows)}? Lo demás de EDITS se "
                              "queda; Ctrl+Z lo vuelve a poner."):
             return 0
         entries = [e for e in (LT.remove_photo(r["path"]) for r in rows) if e]
@@ -2393,7 +2449,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         rows = self._light_targets()
         if not rows or not self._ai_ok():
             return 0
-        if not self._confirm(f"¿Corregir la dominante de la piel en {len(rows)} foto(s)? Cambia temperatura y matiz "
+        if not self._confirm(f"¿Corregir la dominante de la piel en {self._scope_text(rows)}? Cambia temperatura y matiz "
                              "de STUDIO solo donde la piel se sale del tono habitual; Ctrl+Z lo deshace."):
             return 0
         paths = [r["path"] for r in rows]
@@ -2410,7 +2466,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if ref is None or not rows or not self._ai_ok():
             return 0
         light = self.c_light.isChecked()
-        if not self._confirm(f"¿Igualar la piel de {len(rows)} foto(s) a la de {ref['name']}? Cambia temperatura, "
+        if not self._confirm(f"¿Igualar la piel de {RM.count(len(rows), 'foto')} a la de {ref['name']}? Cambia temperatura, "
                              f"matiz{' y exposición' if light else ''} de STUDIO; Ctrl+Z lo deshace."):
             return 0
         paths = [r["path"] for r in rows]
@@ -2525,9 +2581,9 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self.a_list.addItem(it)
         self.a_list.needs_sync()
         if not self._a_rows:
-            self.a_count.setText("Elige una sesión con fotos.")
+            self.a_count.setText((RM.lost_text(self.doc) if self.doc else "") or "Elige una sesión con fotos.")
         else:
-            self.a_count.setText(f"{len(shown)} sugerencia(s) · {self._a_measured}/{len(self._a_rows)} fotos medidas"
+            self.a_count.setText(f"{RM.count(len(shown), 'sugerencia')} · {self._a_measured} de {RM.count(len(self._a_rows), 'foto medida', 'fotos medidas')}"
                                  + ("" if self._a_measured == len(self._a_rows) else
                                     " — «Revisar las fotos» mide las que faltan"))
 
@@ -2553,7 +2609,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if th.error:
             self._warn(f"No se pudo terminar la revisión: {th.error}")
             return
-        RM.log(self.doc, "ai", f"Asistente: {len(self._a_rows)} foto(s) revisadas con IA local")
+        RM.log(self.doc, "ai", f"Asistente: {RM.count(len(self._a_rows), 'foto revisada', 'fotos revisadas')} con IA local")
         self._changed("Revisar con el asistente")
         self._a_reload()
 
@@ -2561,7 +2617,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         sugs = self._a_chosen()
         if not sugs or not self._ai_ok():
             return 0
-        if not self._confirm(f"¿Aceptar {len(sugs)} sugerencia(s)? Se guardan como valoración, capas de EDITS o "
+        if not self._confirm(f"¿Aceptar {RM.count(len(sugs), 'sugerencia')}? Se guardan como valoración, capas de EDITS o "
                              "ajustes de STUDIO; el original no se toca y Ctrl+Z lo deshace."):
             return 0
         self._run(lambda pr, ca: AS.apply_many(sugs, pr, ca), "assistant_apply", len(sugs),
@@ -2576,7 +2632,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         entries, errors = th.result
         if entries:
             self._a_undo.append(("apply", entries))
-            RM.log(self.doc, "assistant", f"Asistente: {len(entries)} sugerencia(s) aceptadas")
+            RM.log(self.doc, "assistant", f"Asistente: {RM.count(len(entries), 'sugerencia aceptada', 'sugerencias aceptadas')}")
             self._changed("Aceptar sugerencias")
             self._refresh_privacy()
         self._a_reload()
@@ -2584,7 +2640,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._refresh_dashboard()
         self.a_note.setText(f"{len(entries)} de {n} aceptadas." if entries else "")
         if errors:
-            self._warn(f"{len(errors)} sugerencia(s) no se pudieron aplicar:\n" +
+            self._warn(f"Sin aplicar por un error: {RM.count(len(errors), 'sugerencia')}:\n" +
                        "\n".join(f"{os.path.basename(p)}: {e}" for p, e in errors[:6]))
 
     def dismiss_assistant(self) -> int:
@@ -2653,7 +2709,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._refresh_privacy()
 
     # ------------------------------------------------------------------ pintar
+    def _count_edits(self) -> None:
+        """Fotos con el retoque o la luz de Portrait, de todas las carpetas (no solo de la que se mira)."""
+        got = [LT.counts(s["folder"]) for s in self.doc["sessions"]] if self.doc else []
+        self._retouched, self._lit = sum(a for a, _ in got), sum(b for _, b in got)
+
     def _refresh_stats(self, redraw: bool = True) -> None:
+        self._count_edits()
         self._stats = [PS.stats(s) for s in self.doc["sessions"]] if self.doc else []
         self._picked = sum(SEL.picked_count(s["folder"]) for s in self.doc["sessions"]) if self.doc else 0
         if redraw:
@@ -2709,11 +2771,21 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             if not has:
                 self.p_title.setText(TITLE)
                 self.p_summary.setText("")
+                self.p_next.hide()
+                self.p_warn.hide()
                 return
             d = self.doc
             prof = self.profiles.get(d["type"])
             self.p_title.setText(d["name"])
-            for i, st in enumerate(RM.pipeline(d, self._stats, self._picked, self._retouched, self._lit)):
+            steps = RM.pipeline(d, self._stats, self._picked, self._retouched, self._lit)
+            do = next((x for x in steps if x["state"] == "next"), None)
+            self.p_next.setText(f"<b>Lo siguiente</b>: {do['label']} · {do['detail']}" if do else
+                                "<b>Todo hecho</b>.")
+            self.p_next.show()
+            warns = [t for t in (RM.lost_text(d), *DV.exposed(self.cfg, d)) if t]
+            self.p_warn.setText("\n".join(warns))
+            self.p_warn.setVisible(bool(warns))
+            for i, st in enumerate(steps):
                 if i:
                     self.steps_row.addWidget(_label("›", "stepLine"))
                 b = QPushButton(("✓ " if st["state"] == "done" else "") + st["label"])
@@ -2726,10 +2798,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             s = RM.summary(d)
             tot = PS.totals(self._stats)
             bits = [prof["name"] if prof else d["type"], d["date"] or "sin fecha",
-                    f"{s['shots_done']}/{s['shots']} tomas", f"{tot['photos']} fotos",
+                    f"{s['shots_done']}/{s['shots']} tomas", RM.count(tot["photos"], "foto"),
                     f"{s['references']} referencias"]
-            if tot["missing"]:
-                bits.append(f"{tot['missing']} carpeta(s) que no se encuentran")
             self.p_summary.setText("  ·  ".join(bits))
             self.p_type.clear()
             for p in self.profiles.values():
@@ -2801,8 +2871,12 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                     s["folder"] if st["exists"] else f"No se encuentra: {s['folder']}")
             for c, txt in enumerate(cols):
                 self.t_sess.setItem(r, c, _cell(txt, s["id"] if c == 0 else None))
+        lost = RM.lost_text(self.doc) if self.doc else ""
+        self.ph_lost.setText(lost and lost + " Para eso, elígela en la tabla y pulsa «Decir dónde está…».")
+        self.ph_lost.setVisible(bool(lost))
+        self._find_button()
         tot = PS.totals(stats)
-        self.ph_total.setText(f"{tot['photos']} fotos en {tot['sessions']} sesión(es) · {tot['analyzed']} "
+        self.ph_total.setText(f"{RM.count(tot['photos'], 'foto')} en {RM.count(tot['sessions'], 'carpeta')} · {tot['analyzed']} "
                               f"analizadas · {tot['reviewed']} revisadas · {tot['exported']} exportadas"
                               if sess else "Todavía no hay fotos: impórtalas desde la tarjeta o enlaza su carpeta.")
 
@@ -2860,4 +2934,4 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             f"<br><b>Fondos:</b> {esc(', '.join(p['backgrounds'])) or '—'}<br><b>Salidas:</b> {exports}"
             f"<br><b>Tipo de sesión en Events:</b> {p['events_type']}"
             f"{'<br><b>Sesión sensible</b> (la IA pide consentimiento)' if p['sensitive'] else ''}</p>"
-            f"<p><b>Shot list de partida</b></p><ul>{shots}</ul>")
+            f"<p><b>Tomas de partida</b></p><ul>{shots}</ul>")

@@ -377,6 +377,72 @@ def link_session(doc: dict, folder: str, label: str = "", photographer: str = ""
                    origin=origin)
 
 
+def _worked(doc: dict, s: dict) -> set:
+    """Nombres de las fotos de esa carpeta que ya se han enviado o entregado."""
+    pre = os.path.normcase(s["folder"]) + os.sep
+    ps = [p for g in doc["galleries"] for p in g.get("photos") or []]
+    ps += [f.get("source") or "" for e in doc["deliveries"] for f in e.get("files") or []]
+    return {os.path.relpath(p, s["folder"]) for p in ps if isinstance(p, str) and os.path.normcase(p).startswith(pre)}
+
+
+def moved_session(doc: dict, sid: str, folder: str) -> str:
+    """La carpeta de unas fotos está ahora en `folder`: cambia el enlace y lo apuntado de lo ya enviado y entregado. Lo
+    valorado y retocado va dentro de la carpeta, así que sigue como estaba. Devuelve la carpeta de antes."""
+    s = next((x for x in doc["sessions"] if x["id"] == sid), None)
+    if s is None:
+        raise KeyError(sid)
+    if os.path.isdir(s["folder"]):
+        raise ValueError(f"«{s['label']}» sigue en su sitio: no hace falta cambiarla.")
+    names = _worked(doc, s)
+    here = sum(os.path.isfile(os.path.join(folder, n)) for n in names)
+    if names and here * 2 < len(names):
+        raise ValueError(f"En esa carpeta solo están {here} de las {len(names)} fotos que ya habías enviado o entregado. "
+                         f"Elige la que tenías enlazada como «{s['label']}».")
+    old = s["folder"]
+    PS.relink(doc["sessions"], s, folder)
+    new = s["folder"]
+    for g in doc["galleries"]:
+        g["photos"] = [PS.rebase(p, old, new) for p in g.get("photos") or []]
+        g["sigs"] = {PS.rebase(p, old, new): v for p, v in (g.get("sigs") or {}).items()}
+    for e in doc["deliveries"]:
+        e["sigs"] = {PS.rebase(p, old, new): v for p, v in (e.get("sigs") or {}).items()}
+        for f in e.get("files") or []:
+            f["path"] = PS.rebase(f["path"], old, new)
+            f["source"] = PS.rebase(f.get("source") or "", old, new)
+    return old
+
+
+def lost(doc: dict) -> list[dict]:
+    """Carpetas enlazadas que hoy no se encuentran (movidas o en un disco sin conectar)."""
+    return [s for s in doc["sessions"] if not os.path.isdir(s["folder"])]
+
+
+def lost_text(doc: dict) -> str:
+    ls = lost(doc)
+    if not ls:
+        return ""
+    return ("No encuentro las fotos de " + " ni de ".join(f"«{s['label']}»" for s in ls) + ". Conecta su disco o, en «Fotos», "
+            "di dónde está ahora su carpeta. Hasta entonces no se envía ni se entrega nada: se quitarían del enlace.")
+
+
+def count(n: int, one: str, many: str = "") -> str:
+    """«1 foto», «3 fotos»."""
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def keep_happened(doc: dict, now: dict) -> dict:
+    """Al deshacer o volver a una versión, lo que ya ha pasado no cambia: lo enviado, lo entregado, el registro y dónde están
+    hoy las carpetas."""
+    for k in ("galleries", "deliveries"):
+        doc[k] = now[k]
+    doc["privacy"]["log"] = now["privacy"]["log"]
+    here = {s["id"]: s for s in now["sessions"]}
+    for s in doc["sessions"]:
+        if s["id"] in here:
+            s["folder"], s["out"] = here[s["id"]]["folder"], here[s["id"]]["out"]
+    return doc
+
+
 def unlink_session(doc: dict, sid: str) -> bool:
     s = next((x for x in doc["sessions"] if x["id"] == sid), None)
     if s is None:
@@ -475,17 +541,17 @@ def pipeline(doc: dict, stats: list[dict] | None = None, picked: int = 0, retouc
             "retouch": retouched > 0,
             "light": lit > 0,
             "delivery": bool(doc["deliveries"]) or doc["status"] == "delivered"}
-    detail = {"plan": f"{shots_done}/{len(shots)} tomas" if shots else "Shot list, luz y referencias",
-              "photos": f"{tot['photos']} fotos en {tot['sessions']} sesión(es)" if tot["sessions"]
+    detail = {"plan": f"{shots_done}/{len(shots)} tomas" if shots else "Lista de tomas, luz y referencias",
+              "photos": f"{count(tot['photos'], 'foto')} en {count(tot['sessions'], 'carpeta')}" if tot["sessions"]
               else "Enlaza o importa las fotos",
-              "selection": (f"{picked} elegidas" if picked else f"{tot['reviewed']} revisadas en Events")
+              "selection": (count(picked, "elegida") if picked else f"{count(tot['reviewed'], 'revisada')} en Events")
               if picked or tot["reviewed"] else "Elige las mejores",
-              "retouch": f"{retouched} retocadas" if retouched else "Natural, Editorial o Beauty",
+              "retouch": count(retouched, "retocada") if retouched else "Natural, Editorial o Beauty",
               "light": f"{lit} con luz o fondo" if lit else "Leer la luz, piel y fondo",
-              "delivery": f"{sum(len(x.get('files') or []) for x in doc['deliveries'])} archivos entregados"
+              "delivery": count(sum(len(x.get("files") or []) for x in doc["deliveries"]), "archivo listo", "archivos listos")
               if doc["deliveries"] else "En galería, a la espera del cliente" if doc["galleries"]
               else "Galería para elegir y entrega final"}
-    out, nxt = [], False
+    out, nxt = [], done["delivery"]          # entregada: el retoque o la luz que no lleve ya no son lo que toca
     for key, label in STEPS:
         if done[key]:
             state = "done"

@@ -20,18 +20,18 @@ import portrait.delivery as DV
 import portrait.model as RM
 import portrait.thumbs as TH
 import portrait.selection as SEL
+import ui as UI
 import workspaces.view_kit as VK
 from textos import claro
 
 NO_DRIVE = "Conecta Google Drive en Ajustes › Almacenamiento y nube para compartir."
 
 
-def _row(*widgets) -> QHBoxLayout:
-    h = QHBoxLayout()
-    h.setSpacing(6)
+def _row(*widgets) -> UI.FlowLayout:
+    """Botones que saltan de línea si no caben: en una pantalla de portátil la página no se sale por la derecha."""
+    h = UI.FlowLayout()
     for w in widgets:
         h.addWidget(w)
-    h.addStretch(1)
     return h
 
 
@@ -71,6 +71,7 @@ class DeliveryMixin:
         gal, fin = page.row("Galería para elegir", "Entrega final")
         self.d_gal = gal.add(VK.note("", "muted"))
         self.d_sens = gal.add(VK.note("", "warn"))
+        self.d_old = gal.add(VK.note("", "warn"))
         self.d_people = QLineEdit()
         self.d_people.setPlaceholderText("Correos, separados por comas")
         gal.add(self.d_people)
@@ -91,6 +92,7 @@ class DeliveryMixin:
         self.d_profiles.setColumnStretch(1, 1)
         fin.add(self.d_profiles)
         self.d_fin = fin.add(VK.note("", "muted"))
+        self.d_fold = fin.add(VK.note("", "warn"))
         self.d_make = VK.button("Preparar en una carpeta", "ghost", "folder")
         self.d_make.clicked.connect(lambda: self.make_delivery())
         self.d_up = VK.button("Compartir la entrega…", "ghost", "cloud")
@@ -155,7 +157,10 @@ class DeliveryMixin:
                                             [p["email"] for p in DV.gallery_people(self.doc)]))
             VK.clear_layout(self.d_profiles)
             self.d_checks = {}
-            if any(r["marks"]["client"] for rows in self._d_rows.values() for r in rows):
+            before = (self._d_last() or {}).get("scope")              # la de la última entrega: repetirla da lo mismo
+            if self.d_scope.findData(before) >= 0:
+                self.d_scope.setCurrentIndex(self.d_scope.findData(before))
+            elif any(r["marks"]["client"] for rows in self._d_rows.values() for r in rows):
                 self.d_scope.setCurrentIndex(self.d_scope.findData("client"))
             else:
                 self.d_scope.setCurrentIndex(0)
@@ -180,7 +185,8 @@ class DeliveryMixin:
         self.d_grid.setVisible(n > 0)
         self.d_grid.setFixedHeight(196 if n < 8 else 364)              # una fila o dos; el resto, con la rueda
         self.d_count.setText((f"{n} foto{'s' if n != 1 else ''}" + (" · " + DV.BASE_NOTE.format(n=base) if base else ""))
-                             if n else "No hay fotos aquí: elígelas en «Selección» (⚑) o cambia el filtro.")
+                             if n else (RM.lost_text(d) if d else "") or
+                             "No hay fotos aquí: elígelas en «Selección» (⚑) o cambia el filtro.")
         self._d_state()
 
     def _d_state(self) -> None:
@@ -201,9 +207,13 @@ class DeliveryMixin:
         else:
             who = "por correo a " + ", ".join((rec or {}).get("people") or []) if g["kind"] == "private" else \
                 "con enlace"
-            self.d_gal.setText(f"«{g['title']}» · {len((rec or {}).get('photos') or [])} fotos · {who}\n" + _until(g))
+            self.d_gal.setText(f"«{g['title']}» · {RM.count(len((rec or {}).get('photos') or []), 'foto')} · {who}\n" + _until(g))
         self.d_send.setText("  Poner al día la galería…" if g else "  Enviar para elegir…")
-        self.d_send.setEnabled(n > 0)
+        lost = RM.lost_text(d) if d else ""
+        self.d_send.setEnabled(n > 0 and not lost)
+        old = [] if g is None or lost else self._d_changed(rec, "enviarla", "enviarlas")
+        self.d_old.setText("\n".join(old + ["Ponla al día para que el cliente vea lo de ahora."] * bool(old)))
+        self.d_old.setVisible(bool(old))
         self.d_copy.setVisible(bool(g and g["url"]) and not sens)
         self.d_close.setVisible(g is not None)
         if sens:
@@ -217,7 +227,7 @@ class DeliveryMixin:
         if d and not self.d_checks:
             for i, p in enumerate(DV.profiles_for(d, self.profiles.get(d["type"]))):
                 cb = QCheckBox(p["name"])
-                cb.setChecked(p["ok"] and p["id"] == "full")
+                cb.setChecked(p["ok"] and p["id"] in ((self._d_last() or {}).get("profiles") or ["full"]))
                 cb.toggled.connect(lambda _on: self._d_buttons())
                 why = QLabel()
                 why.setObjectName("muted")
@@ -233,13 +243,18 @@ class DeliveryMixin:
             why.setText(p["size"] if p["ok"] else p["why"])
         e = self._d_last()
         up = live.get("delivery")
-        txt = [f"Última entrega: {len(e['files'])} archivos en «{DV.OUT_DIR}»."] if e else []
+        txt = [f"Última entrega: {RM.count(len(e['files']), 'archivo')} en «{DV.OUT_DIR}»."] if e else []
         if up:
             txt.append("Compartida por Drive. " + _until(up))
         if sens:
             txt.append(DV.SENSITIVE_DRIVE)
         self.d_fin.setText("\n".join(txt))
         self.d_fin.setVisible(bool(txt))
+        old = [lost] if lost else self._d_changed(e, "prepararla", "prepararlas")
+        if old and not lost:
+            old.append("Prepárala otra vez" + (" y actualiza la compartida." if up else "."))
+        self.d_fold.setText("\n".join(old + (DV.exposed(self.cfg, d) if up else [])))
+        self.d_fold.setVisible(bool(self.d_fold.text()))
         self.d_open.setVisible(e is not None)
         self.d_up.setVisible(not sens)
         self.d_up.setText("Actualizar la entrega compartida…" if up else "Compartir la entrega…")
@@ -280,12 +295,26 @@ class DeliveryMixin:
         self.d_look.setEnabled(bool(live))
         self._d_answer_buttons()
 
+    @staticmethod
+    def _names(ns: list[str]) -> str:
+        return ", ".join(ns[:3]) + (f" y {len(ns) - 3} más" if len(ns) > 3 else "")
+
+    def _d_changed(self, entry: dict | None, one: str, many: str) -> list[str]:
+        """Lo que ha cambiado en fotos ya enviadas o preparadas, en frases."""
+        out, ed, no = [], DV.edited(entry, self.doc), DV.rejected(entry)
+        if ed:
+            out.append(f"Has editado {RM.count(len(ed), 'foto')} después de {one if len(ed) == 1 else many}: {self._names(ed)}.")
+        if no:
+            out.append(f"{RM.count(len(no), 'foto que has', 'fotos que has')} rechazado todavía {'está' if len(no) == 1 else 'están'} "
+                       f"ahí: {self._names(no)}.")
+        return out
+
     def _d_last(self) -> dict | None:
         return next((e for e in reversed(self.doc["deliveries"]) if e["files"] and not e.get("design")), None) \
             if self.doc else None
 
     def _d_buttons(self) -> None:
-        on = bool(self._d_shown) and any(cb.isChecked() for cb, _ in self.d_checks.values())
+        on = bool(self._d_shown) and not RM.lost(self.doc) and any(cb.isChecked() for cb, _ in self.d_checks.values())
         self.d_make.setEnabled(on)
         self.d_up.setEnabled(on)
 
@@ -512,6 +541,7 @@ class DeliveryMixin:
             if out.get("stop"):
                 self._warn("No se ha podido preparar:\n" + out["stop"])
                 return
+            over = DV.leftovers(doc, out)
             e = DV.record(doc, out)
             self._changed("Preparar la entrega")
             self.save_now()
@@ -519,15 +549,25 @@ class DeliveryMixin:
             self._d_state()
             self._refresh_dashboard()
             self._refresh_privacy()
-            msg = [f"{len(out['files'])} archivos preparados."] if not out["cancelled"] else \
-                [f"Parado: {len(out['files'])} archivos preparados."]
+            k = RM.count(len(out["files"]), "archivo preparado", "archivos preparados")
+            msg = [f"{k}."] if not out["cancelled"] else [f"Parado: {k}."]
+            if over and self.ask is not False and self._confirm(
+                    f"En la carpeta {'queda' if len(over) == 1 else 'quedan'} {RM.count(len(over), 'archivo')} de una entrega "
+                    f"anterior que ya no {'va' if len(over) == 1 else 'van'}: {self._names([os.path.basename(p) for p in over])}. "
+                    "¿Mandarlos a la Papelera? Las fotos originales no se tocan."):
+                import portrait.privacy as PV
+                PV.trash(self.cfg, doc, over, self.trash_fn)
+                self._changed("Quitar lo que ya no va")
+                self.save_now()
+                self._d_state()
             msg += [f"No sale {n}: {w}" for n, w in out["out"]] + out["notes"][:8]
             msg += [f"Con error {n}: {w}" for n, w in out["errors"][:8]]
             if then is not None and e is not None and not out["cancelled"] and not out["errors"]:
                 then(e, msg)
             else:
                 (self._warn if out["errors"] else self._info)("\n".join(msg))
-        return self._d_job(lambda pr, ca: DV.export(doc, rows, profs, pr, ca), "export", len(rows) * len(profs), done,
+        scope = self.d_scope.currentData()
+        return self._d_job(lambda pr, ca: dict(DV.export(doc, rows, profs, pr, ca), scope=scope), "export", len(rows) * len(profs), done,
                            wait, "Preparando la entrega…")
 
     # ------------------------------------------------------------------ comp card

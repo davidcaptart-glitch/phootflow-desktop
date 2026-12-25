@@ -83,6 +83,83 @@ def profiles_for(doc: dict, profile: dict | None = None) -> list[dict]:
     return out
 
 
+def _names(doc: dict, rows: list[dict], profiles: list[str]) -> dict:
+    """{(foto, perfil): nombre}. Al repetir la entrega cada foto conserva su número, aunque ahora haya más o menos; las
+    nuevas toman los que siguen."""
+    import re
+    old: dict = {}
+    for f in _known(doc).values():
+        spec = RP.EXPORTS.get(f.get("profile")) or {}
+        if f.get("profile") in profiles and spec.get("file"):
+            m = re.fullmatch(re.escape(file_name(doc, f["profile"], 0)[:-6]) + r"(\d+)",     # acaba en «00.jpg»
+                             os.path.splitext(os.path.basename(f["path"]))[0])
+            if m:
+                old[f.get("source"), f["profile"], os.path.normcase(os.path.dirname(f["path"]))] = int(m[1])
+    out = {}
+    for pid in profiles:
+        dirs = {r["path"]: os.path.normcase(os.path.join(PS.out_dir(r["session"]), OUT_DIR,
+                                                         _clean_name(RP.EXPORTS[pid]["name"]))) for r in rows}
+        used = {n for (_s, p, _d), n in old.items() if p == pid}
+        n = 0
+        for r in rows:
+            k = old.get((r["path"], pid, dirs[r["path"]]))
+            if k is None:
+                n += 1
+                while n in used:
+                    n += 1
+                k = n
+            out[r["path"], pid] = file_name(doc, pid, k)
+    return out
+
+
+def leftovers(doc: dict, res: dict) -> list[str]:
+    """Archivos de entregas anteriores, en las mismas medidas, que en esta ya no van y siguen tal cual en la carpeta."""
+    if res["cancelled"] or res["errors"] or not res["files"]:
+        return []
+    now = {os.path.normcase(f["path"]) for f in res["files"]}
+    return [f["path"] for k, f in _known(doc).items() if k not in now and f.get("profile") in res["profiles"] and same_file(f)]
+
+
+def edited(entry: dict | None, doc: dict) -> list[str]:
+    """Nombres de las fotos que se han editado después de enviarlas o entregarlas."""
+    sigs = (entry or {}).get("sigs") or {}
+    full = [dict(s, out=PS.out_dir(s)) for s in doc["sessions"] if os.path.isdir(s["folder"])]
+    out = []
+    for p, sig in sigs.items():
+        s = next((s for s in full if os.path.normcase(os.path.dirname(p)) == os.path.normcase(s["folder"])), None)
+        if s is None or not os.path.isfile(p):
+            continue
+        r = {"path": p, "name": os.path.basename(p), "stem": _stem(s, p), "session": s}
+        if FD.signature(r) != sig:
+            out.append(r["name"])
+    return out
+
+
+def _stem(s: dict, path: str) -> str:
+    import engine as E
+    if "stems" not in s:
+        s["stems"] = {os.path.normcase(ph.path): ph.name for ph in E.list_photos(s["folder"])}
+    return s["stems"].get(os.path.normcase(path)) or os.path.splitext(os.path.basename(path))[0]
+
+
+def rejected(entry: dict | None) -> list[str]:
+    """Nombres de las fotos enviadas o entregadas que después has rechazado (✕)."""
+    import ratings as RT
+    ps = (entry or {}).get("photos") or list(dict.fromkeys(f.get("source") or "" for f in (entry or {}).get("files") or []))
+    return [os.path.basename(p) for p in ps if p and os.path.isfile(p) and RT.read(p)["flag"] == -1]
+
+
+def exposed(cfg: str, doc: dict) -> list[str]:
+    """Lo que sigue abierto y hoy no podría salir (permiso retirado o caducado), en frases. Solo mira."""
+    from portrait import privacy as PV
+    out = []
+    for r in PV.shared(cfg, doc):
+        bad = [w for ok, w in (RM.consent_ok(doc, u) for u in r["uses"]) if not ok]
+        if bad:
+            out.append(f"«{r['title']}» sigue abierto en Drive. " + " ".join(bad))
+    return out
+
+
 def file_name(doc: dict, pid: str, n: int) -> str:
     who = _clean_name(doc["client"]["name"] or doc["name"]) or "Retrato"
     return _clean_name(RP.EXPORTS[pid]["file"].replace("{cliente}", who).replace("{n}", f"{n:02d}")) + ".jpg"
@@ -105,15 +182,20 @@ def export(doc: dict, rows: list[dict], profiles: list[str], progress=None, canc
             good, why = False, "La comp card se hace en su apartado."
         (ok.append(pid) if good else out.append((RP.EXPORTS.get(pid, {}).get("name", pid), why)))
     res = {"files": [], "out": out, "notes": [], "errors": [], "cancelled": False, "profiles": ok}
+    if RM.lost(doc):
+        raise NotAllowed(RM.lost_text(doc))
     if not ok or not rows:
         return res
+    names = _names(doc, rows, ok)
+    sigs = {r["path"]: FD.signature(r) for r in rows}             # la de antes de revelar: si cambia mientras, se dirá
     done = FD.write_files(
         rows, {pid: RP.EXPORTS[pid] for pid in ok},
         lambda r, i, pid: os.path.join(PS.out_dir(r["session"]), OUT_DIR, _clean_name(RP.EXPORTS[pid]["name"]),
-                                       file_name(doc, pid, i + 1)),
+                                       names[r["path"], pid]),
         _known(doc), faces if RM.ai_allowed(doc) else None,     # localizar la cara es IA local: en lo sensible, con permiso
         progress, cancel)
-    return dict(res, **done)
+    here = {f["source"] for f in done["files"]}
+    return dict(res, sigs={p: v for p, v in sigs.items() if p in here}, **done)
 
 
 def record(doc: dict, res: dict, ref: str = "", url: str = "") -> dict | None:
@@ -126,9 +208,10 @@ def record(doc: dict, res: dict, ref: str = "", url: str = "") -> dict | None:
         d["files"] = [f for f in d.get("files") or [] if os.path.normcase(f["path"]) not in new]
     doc["deliveries"] = [d for d in doc["deliveries"] if d["files"] or d.get("ref")]
     e = {"id": RM.new_id("e"), "at": time.time(), "profiles": list(res["profiles"]), "files": list(res["files"]),
+         "sigs": dict(res.get("sigs") or {}), "scope": res.get("scope") or "",
          "uses": sorted({RP.EXPORTS[p]["use"] for p in res["profiles"] if RP.EXPORTS[p]["use"]}), "ref": ref, "url": url}
     doc["deliveries"].append(e)
-    RM.log(doc, "delivery", f"{len(res['files'])} archivos: " +
+    RM.log(doc, "delivery", RM.count(len(res["files"]), "archivo") + ": " +
            ", ".join(RP.EXPORTS[p]["name"] for p in res["profiles"]) + (" · compartida por Drive" if ref else
                                                                         " · en una carpeta"))
     return e
@@ -190,7 +273,9 @@ def plan_gallery(cfg: str, doc: dict, rows: list[dict]) -> dict:
     plan = MS.plan(cfg, [MS.Item(r["path"], r["name"], source=r["path"]) for r in rows], own="portrait")
     ok = {i.path for i in plan["ok"]}
     keep = [r for r in rows if r["path"] in ok]
-    notes = list(plan["notes"])
+    notes = [t.replace("sin ficha en LIBRARY: no se sabe quién sale. Revísalo antes de enviar el enlace.",
+                       "todavía no están en LIBRARY: míralas antes por si sale alguien más que tu cliente.")
+             for t in plan["notes"]]
     base = sum(1 for r in keep if finished(r)[0] == "base")
     if base:
         notes.append(BASE_NOTE.format(n=base))
@@ -204,6 +289,8 @@ def publish_gallery(drive, cfg: str, doc: dict, rows: list[dict], title: str = "
     se quita de lo compartido antes de subir nada."""
     from collab.transport import module_share as MS
     from collab.transport import person_share as PSH
+    if RM.lost(doc):                                              # sin esas fotos se quitarían del enlace
+        raise NotAllowed(RM.lost_text(doc))
     plan = plan_gallery(cfg, doc, rows)
     if not plan["rows"]:
         raise NotAllowed([f"{n}: {w}" for n, w in plan["out"]] or "No hay fotos elegidas que enviar.")
@@ -217,11 +304,12 @@ def publish_gallery(drive, cfg: str, doc: dict, rows: list[dict], title: str = "
         _close_open_links(cfg, doc, drive)                       # si antes se compartió con enlace, se cierra
     tmp = temporales.carpeta("pf_retrato_")
     try:
-        imgs = []
+        imgs, sigs = [], {}
         for i, r in enumerate(plan["rows"]):
             if cancel():
                 raise NotAllowed("Cancelado: no se ha enviado nada.")
             p = os.path.join(tmp, f"{i:04d}.jpg")
+            sigs[r["path"]] = FD.signature(r)
             render(r, p, GALLERY_PX, 92)
             imgs.append((r, p))
             if progress:
@@ -242,12 +330,12 @@ def publish_gallery(drive, cfg: str, doc: dict, rows: list[dict], title: str = "
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     e = {"id": RM.new_id("g"), "at": time.time(), "ref": ref, "kind": kind, "link": out["link"],
-         "url": out.get("url", ""), "title": title, "photos": [r["path"] for r, _ in imgs],
+         "url": out.get("url", ""), "title": title, "photos": [r["path"] for r, _ in imgs], "sigs": sigs,
          "people": out.get("people", []), "views": out.get("views", [])}
     doc["galleries"] = [g for g in doc["galleries"] if g.get("ref") != ref] + [e]
     if doc["status"] in ("planned", "shot"):
         doc["status"] = "selection"
-    RM.log(doc, "share", f"Galería de {len(imgs)} fotos para {who}")
+    RM.log(doc, "share", f"Galería de {RM.count(len(imgs), 'foto')} para {who}")
     out["out"] = plan["out"]
     out["notes"] = plan["notes"]
     return out
@@ -266,6 +354,11 @@ def _close_open_links(cfg: str, doc: dict, drive) -> int:
             RM.log(doc, "unshare", f"Se cierra el enlace abierto «{rec['title']}»: la sesión es sensible")
             n += 1
     return n
+
+
+def moved(cfg: str, old: str, new: str) -> int:
+    """Lo ya enviado y lo que contestó el cliente siguen siendo de las mismas fotos, ahora en `new`."""
+    return FD.moved(cfg, old, new)
 
 
 # ------------------------------------------------------------------ lo compartido y lo que contesta el cliente

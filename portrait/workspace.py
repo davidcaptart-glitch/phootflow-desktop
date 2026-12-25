@@ -11,7 +11,7 @@ PORTRAIT = register(Workspace(
     id="portrait",
     name="PORTRAIT STUDIO",
     icon="studio_photo",
-    tip="Fotografía de retrato: sesiones con su cliente, shot list, luz, referencias y fotos; selección, retoque, "
+    tip="Fotografía de retrato: sesiones con su cliente, lista de tomas, luz, referencias y fotos; selección, retoque, "
         "galería para el cliente y entrega",
     grant=D.WS_PORTRAIT_ACCESS,
     product="WS-PORTRAIT",
@@ -20,7 +20,7 @@ PORTRAIT = register(Workspace(
     keywords="retrato estudio corporativo headshot linkedin belleza beauty book modelo actor familia embarazo "
              "boudoir moda fine art exterior iluminacion rembrandt",
     file_ext=EXT,
-    description="Sesiones de retrato completas sobre Studio y Edits: cliente, tipo de retrato, shot list, "
+    description="Sesiones de retrato completas sobre Studio y Edits: cliente, tipo de retrato, lista de tomas, "
                 "vestuario, fondos, esquema de luz y referencias; las fotos son sesiones de Events enlazadas. "
                 "Selección, retoque, luz, color y fondos, galería para que el cliente elija y entrega final.",
     category="photography",
@@ -40,7 +40,7 @@ PORTRAIT = register(Workspace(
                         "default": "retrato"},
     },
     default_profile={"tipo_retrato": "studio", "retoque": "natural", "tipo_sesion": "retrato"},
-    workflows=(("sessions", "Sesiones y clientes", DEVELOPMENT), ("plan", "Shot list, luz y referencias", DEVELOPMENT),
+    workflows=(("sessions", "Sesiones y clientes", DEVELOPMENT), ("plan", "Lista de tomas, luz y referencias", DEVELOPMENT),
                ("photos", "Fotos (sesiones de Events)", DEVELOPMENT), ("selection", "Selección", DEVELOPMENT),
                ("retouch", "Retoque de retrato", DEVELOPMENT), ("light", "Luz, color y fondos", DEVELOPMENT),
                ("assistant", "Asistente", DEVELOPMENT), ("delivery", "Galerías y entrega", DEVELOPMENT)),

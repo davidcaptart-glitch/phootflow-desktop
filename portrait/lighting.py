@@ -331,6 +331,27 @@ def photo_marks(path: str) -> set:
     return marks_of(RTC._EE().load(RTC._folder(path), path))
 
 
+def counts(folder: str) -> tuple[int, int]:
+    """(fotos con el retoque de Portrait, fotos con su luz o su fondo) en esa carpeta, sin abrir las fotos."""
+    import json
+    import os
+    d = RTC._EE().edits_dir(folder)
+    try:
+        names = [e.path for e in os.scandir(d) if e.name.endswith(".json") and e.is_file()]
+    except OSError:
+        return 0, 0
+    a = b = 0
+    for p in names:
+        try:
+            with open(p, encoding="utf-8") as f:
+                doc = json.load(f)
+            a += bool(RTC.level_of(doc))
+            b += bool(marks_of(doc))
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return a, b
+
+
 def remove_from_doc(doc: dict, marks=None) -> int:
     marks = set(marks or LIGHT_MARKS)
     n = len(doc["layers"])

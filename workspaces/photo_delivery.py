@@ -73,6 +73,32 @@ def finished(row: dict) -> tuple[str, str]:
     return ("events", ent) if t else ("base", path)
 
 
+def signature(row: dict) -> str:
+    """Huella del acabado de una foto: cambia si se edita o si cambia el archivo. Las estrellas y el ♥ no son una edición."""
+    import edits_engine as EE
+    how, src = finished(row)
+    try:
+        st = os.stat(src)
+        out = f"{how}:{st.st_size}-{st.st_mtime_ns}"
+    except OSError:
+        return f"{how}:falta"
+    if how in ("edits", "studio"):
+        out += _hash(RT.settings_path(row["path"]), RT.MARK_KEYS)
+        out += _hash(EE.doc_path(os.path.dirname(row["path"]), row["path"]))
+    return out
+
+
+def _hash(path: str, drop=()) -> str:
+    import hashlib
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = {k: v for k, v in json.load(f).items() if k not in drop}
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return "-" + hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def render(row: dict, dest: str, long_side: int | None = None, quality: int = 95) -> str:
     """La foto acabada en `dest` (JPG). Devuelve cómo (`HOW`)."""
     import cv2
