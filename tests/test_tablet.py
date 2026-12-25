@@ -267,6 +267,27 @@ class Pairing(Base):
             a.close()
             self.assertNotIn(["kill-server"], f.calls)      # adb ya estaba en marcha: no se para
 
+    def test_first_time_steps_and_goes_on_alone(self):
+        self.f.devices = ""
+        p = TU.Panel(self.t, self.w)
+        p.show()
+        with mock.patch.object(TU, "LOOK_AGAIN", 30):
+            self.t.cable()
+            self.assertTrue(until(lambda: self.t.why == "none"))
+            self.assertIn("Número de compilación", p.info.text())
+            self.assertFalse(p.qr.isVisible())
+            self.f.devices = "ABC\tunauthorized"
+            self.assertTrue(until(lambda: self.t.why == "allow"))
+            self.f.devices = "ABC\tdevice"
+            self.assertTrue(until(lambda: self.t.state == "wait" and not self.t.why))
+            self.assertTrue(p.qr.isVisible())
+            self.assertTrue(any("android.intent.action.VIEW" in c for c in self.f.calls))
+            n = len(self.f.calls)
+            self.idle(.3)
+            self.assertEqual(len(self.f.calls), n)          # ya no sigue buscando
+            self.t.close()
+            self.assertEqual(self.t.state, "off")
+
     def test_garbage(self):
         c = self.join()
         for m in ({"t": "pen"}, {"t": "pen", "k": "down", "a": [["x", None]]}, {"t": "two", "k": "move", "a": [1e999, 0]}, {"t": "one", "a": 3}, {"t": "tap", "a": [{}]}):

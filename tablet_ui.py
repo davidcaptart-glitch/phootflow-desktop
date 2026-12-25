@@ -30,6 +30,7 @@ from settings_link import tr
 
 FLOATS = (Qt.Popup, Qt.ToolTip, Qt.Tool, Qt.SplashScreen)
 PACE = .009                              # s entre imágenes, como mínimo
+RETRY, LOOK_AGAIN = ("none", "allow"), 2000         # lo que se arregla en la tablet: se vuelve a mirar cada tanto (ms)
 FIT = 1500                               # ancho de la ventana con la forma de la tablet
 DOUBLE_S, DOUBLE_PX = .4, 12
 ZOOM_STEP, ZOOM_STEP_CTRL = 1.3, 1.17
@@ -436,7 +437,7 @@ class Tablet(QObject):
         self.wall = ""
         self._home = None                                   # cómo estaba la ventana antes de `fit`
         self.dirty, self.echo, self.min = False, 0, False
-        self._soon, self._shot = False, 0.0
+        self._soon, self._shot, self._looking = False, 0.0, False
         self._said.connect(self._on)
         self._net.connect(self._ready)
         self.beat = QTimer(self, interval=250, timeout=self._beat)
@@ -453,14 +454,19 @@ class Tablet(QObject):
         if self.link:
             self.plug()
 
-    def plug(self) -> None:
-        """Busca la tablet en el cable y le abre la página. Se puede repetir."""
+    def plug(self, quiet: bool = False) -> None:
+        """Busca la tablet en el cable y le abre la página. Se repite sola (`quiet`) mientras falte conectarla o permitirlo."""
         ln, adb = self.link, self._adb
         if ln is None:
             return
         if not ln.fresh() and self.state != self.ON:
             ln.again()
-        self._put(self.BUSY)
+        if quiet:
+            if self.state != self.WAIT or self.why not in RETRY:
+                return
+            self._looking = True
+        else:
+            self._put(self.BUSY)
         url = ln.url()
         threading.Thread(target=lambda: self._tell(self._net, ln, adb.connect(ln.port, url), None), daemon=True).start()
 
@@ -484,10 +490,16 @@ class Tablet(QObject):
             pass
 
     def _ready(self, ln, what: str, net) -> None:
-        if self.state != self.BUSY or ln is not self.link:
+        looking, self._looking = self._looking, False
+        if ln is not self.link or self.state != self.BUSY and not (looking and self.state == self.WAIT):
             return
         if ln is not None:                                  # el cable
-            return self._put(self.WAIT, "" if what == "ok" else what)
+            why = "" if what == "ok" else what
+            if not looking or why != self.why:
+                self._put(self.WAIT, why)
+            if why in RETRY:
+                QTimer.singleShot(LOOK_AGAIN, self, lambda: self.plug(True) if ln is self.link else None)
+            return
         if what in ("", "127.0.0.1"):
             return self._put(self.OFF, "nonet")
         if net.get("public"):
@@ -668,8 +680,12 @@ def _quiet(s, on: bool) -> None:
 # ---------------------------------------------------------------------- botón y panel
 WHY = {
     "noadb": "Para el cable hace falta «adb», de Google, y no está en este PC. Prueba por la wifi de casa.",
-    "none": "No veo la tablet. Conéctala con el cable y activa en ella «Depuración por USB».",
-    "allow": "En la tablet, toca «Permitir» donde pregunta por la depuración USB.",
+    "none": "Conecta la tablet con el cable. Solo la primera vez, prepárala así:\n\n"
+            "1. En la tablet, abre Ajustes › Acerca de la tablet y toca 7 veces «Número de compilación».\n"
+            "2. Vuelve a Ajustes y busca «Depuración por USB». Actívala.\n"
+            "3. Cuando la tablet pregunte, marca «Permitir siempre» y toca «Permitir».\n\n"
+            "Sigo buscándola: al encontrarla, PhootFlow se abre solo en ella. Si la acabas de activar y no sale, quita y pon el cable.",
+    "allow": "Ya veo la tablet. En ella, marca «Permitir siempre desde este ordenador» y toca «Permitir». Después sigue sola.",
     "many": "Hay varios aparatos conectados. Deja solo la tablet.",
     "error": "El cable no responde. Desconéctalo, vuelve a conectarlo y busca otra vez.",
     "nonet": "Este PC no está en ninguna red.",
@@ -726,6 +742,7 @@ class Panel(QDialog):
         for w, t in ((self.info, info), (self.num, num), (self.pen, pen)):
             w.setText(t)
             w.setVisible(bool(t))
+            w.setMinimumHeight(w.heightForWidth(self.width() - 36) if t else 0)      # si no, un texto largo sale cortado
         self.qr.set(qr)
         self.qr.setVisible(bool(qr))
         for i, b in enumerate((self.b1, self.b2, self.b3)):
@@ -739,14 +756,14 @@ class Panel(QDialog):
         why = tr(WHY.get(t.why, ""))
         if t.state == t.OFF:
             self._set("Usa tu tablet como pantalla y lápiz", why or tr("Verás en ella la ventana de PhootFlow y podrás pintar con su lápiz. No se instala nada."),
-                      ("Por cable (más rápido)", t.cable), ("Por la wifi de casa", t.wifi))
+                      ("Por la wifi de casa", t.wifi), ("Por cable", t.cable))
         elif t.state == t.BUSY:
             self._set("Un momento…", tr("Buscando la tablet…") if t.way == "cable" else tr("Mirando la red…"), ("", None), ("Cancelar", t.close))
         elif t.state == t.WAIT and t.way == "cable":
             self._set("Por cable", why or tr("Se ha abierto Chrome en la tablet. Si no lo ves, enfoca este código con ella."), *([("Buscar otra vez", t.plug)] if why else [("", None)]),
                       ("Cancelar", t.close), qr="" if why and t.why != "refused" else t.link.url())
         elif t.state == t.WAIT:
-            wall = {"ask": tr("Si Windows pregunta, pulsa «Permitir»."), "no": tr("Windows no deja entrar a PhootFlow en esta red. Usa el cable.")}.get(t.wall, "")
+            wall = {"ask": tr("Si Windows pregunta si dejas pasar a PhootFlow (o Python), pulsa «Permitir»: es para que la tablet pueda entrar."), "no": tr("Windows no deja entrar a PhootFlow en esta red. Usa el cable.")}.get(t.wall, "")
             self._set("Por la wifi de casa", "\n".join(x for x in (why, tr("Enfoca el código con la cámara de la tablet, en la misma wifi."), wall,
                       tr("Va sin cifrar: solo en una red de confianza.")) if x), ("", None), ("Cancelar", t.close), qr=t.link.url())
         elif t.state == t.ASK:
