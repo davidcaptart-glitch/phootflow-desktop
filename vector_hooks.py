@@ -33,6 +33,8 @@ def install(view) -> None:
     import vector_actions as VA
     import vector_symbols as VSYM
     VSYM.install(view.history, lambda: view.doc)
+    import vector_pattern_ui as VPTU
+    VPTU.install(view)
     VA.attach(view)
     import vector_technical_ui as VTEU        # capa técnica (D-216): Capas, grupo «Técnico»
     VTEU.install(view)
@@ -103,6 +105,8 @@ def fill_object_menu(view, m) -> None:
     sm = m.addMenu("Símbolos")
     entry(sm, "vector.object.symbol_create", sel)
     entry(sm, "vector.object.symbol_detach", VSU.selected_instance(c) is not None)
+    import vector_pattern_ui as VPTU
+    VPTU.fill_menu(view, m.addMenu("Patrón"), entry)
     # efectos
     fm = m.addMenu("Efectos")
     for k in VFX.TYPES:

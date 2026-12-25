@@ -10,8 +10,9 @@ Una pintura es:
   objectBoundingBox de SVG): el degradado sigue al objeto al moverlo, escalarlo o cambiar su geometría.
   «spread»: pad (por defecto), reflect o repeat. Un radial es una elipse que llena la caja como ella (r en ancho
   y en alto); con «ry» el radio vertical es otro (un círculo de verdad en un objeto que no es cuadrado).
+- un patrón (solo relleno), dict con `"type": "pattern"`: su baldosa y cómo se reparte (`vector_pattern`).
 
-Los degradados nunca se modifican en su sitio (el historial guarda referencias): cada cambio crea otro dict.
+Los degradados y patrones nunca se modifican en su sitio (el historial guarda referencias): cada cambio crea otro dict.
 """
 from __future__ import annotations
 
@@ -24,6 +25,36 @@ SPREADS = ("pad", "reflect", "repeat")
 
 def is_grad(v) -> bool:
     return isinstance(v, dict) and v.get("type") in GRADIENTS
+
+
+def is_pattern(v) -> bool:
+    return isinstance(v, dict) and v.get("type") == "pattern"
+
+
+def _pattern(v: dict) -> dict | None:
+    """Relleno de patrón con sus claves completas y dentro de margen; None si la baldosa no vale."""
+    t = v.get("tile")
+    if not isinstance(t, dict) or not isinstance(t.get("children"), list):
+        return None
+
+    def num(d, k, base, lo, hi):
+        try:
+            f = float(d.get(k, base))
+        except (TypeError, ValueError):
+            return base
+        return min(hi, max(lo, f)) if math.isfinite(f) else base
+    x, y = num(t, "x", 0.0, -1e7, 1e7), num(t, "y", 0.0, -1e7, 1e7)
+    w, h = num(t, "w", 10.0, 0.01, 1e6), num(t, "h", 10.0, 0.01, 1e6)
+    if (t.get("x"), t.get("y"), t.get("w"), t.get("h")) != (x, y, w, h) or not t.get("sig"):
+        import vector_pattern as VPT
+        t = VPT.make_tile(x, y, w, h, t["children"], bool(t.get("clip")))
+    out = {"type": "pattern", "id": str(v.get("id") or "patron"), "name": str(v.get("name") or "Patrón"), "tile": t,
+           "arr": v.get("arr") if v.get("arr") in ("grid", "brick", "drop") else "grid",
+           "scale": num(v, "scale", 1.0, 0.01, 100.0), "angle": num(v, "angle", 0.0, -360.0, 360.0),
+           "dx": num(v, "dx", 0.0, -1e6, 1e6), "dy": num(v, "dy", 0.0, -1e6, 1e6)}
+    if num(v, "opacity", 1.0, 0.0, 1.0) < 0.999:
+        out["opacity"] = num(v, "opacity", 1.0, 0.0, 1.0)
+    return out
 
 
 def _stops(stops) -> list[dict]:
@@ -68,9 +99,21 @@ def normalize(v):
                           v.get("spread", "pad"))
         return radial(v.get("stops"), v.get("cx", 0.5), v.get("cy", 0.5), v.get("r", 0.5), v.get("fx"),
                       v.get("fy"), v.get("spread", "pad"), v.get("ry"))
+    if is_pattern(v):
+        return _pattern(v)
     if isinstance(v, dict):
         return None
     return v
+
+
+def _tile_color(nodes) -> str | None:
+    """El color del primer objeto pintado de una baldosa."""
+    for n in nodes:
+        st = n.get("style") or {}
+        c = _tile_color(n["children"]) if n.get("children") else main_color(st.get("fill")) or main_color(st.get("stroke"))
+        if c:
+            return c
+    return None
 
 
 # ------------------------------------------------------------------ colores
@@ -105,12 +148,16 @@ def main_color(v) -> str | None:
     """Un color que representa la pintura (muestras, cuentagotas de color plano, paleta del documento)."""
     if is_grad(v):
         return v["stops"][0]["c"]
+    if is_pattern(v):
+        return _tile_color(v["tile"]["children"]) or "#808080"
     return v or None
 
 
 def colors_of(v) -> list[str]:
     if is_grad(v):
         return [s["c"] for s in v["stops"]]
+    if is_pattern(v):
+        return [main_color(v)]
     return [v] if v else []
 
 

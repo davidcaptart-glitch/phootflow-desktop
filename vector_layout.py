@@ -704,9 +704,9 @@ def refresh(v) -> None:
         import vector_paint as VP
         for sw, key in ((v.vx_fill, "fill"), (v.vx_stroke, "stroke")):
             val = st.get(key)
-            sw.set(VP.main_color(val) if VP.is_grad(val) else VEC._to_btn(val))
+            sw.set(VP.main_color(val) if isinstance(val, dict) else VEC._to_btn(val))
         cur = st.get(v.vx_target)
-        kind = cur.get("type") if VP.is_grad(cur) else "flat"
+        kind = cur.get("type") if isinstance(cur, dict) else "flat"
         if kind in v.vx_kind:
             v.vx_kind[kind].setChecked(True)
         v.vx_width.set_value(v.f_sw.value())

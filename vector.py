@@ -841,6 +841,7 @@ class VectorView(QWidget):
         self.swatch_panel = VST.SwatchPanel()
         self.swatch_panel.picked.connect(lambda c: self._color_from_panel(self.color_panel.target, c, ""))
         self.swatch_panel.addRequested.connect(self._add_swatch)
+        self.swatch_panel.patternPicked.connect(self._fill_pattern)
         self.swatch_panel.removeRequested.connect(self._remove_swatch)
         host.add_panel("swatches", "Muestras", self.swatch_panel)
         # Trazo
@@ -1210,6 +1211,10 @@ class VectorView(QWidget):
             self._style("fill", value, merge=("fill-" + merge) if merge else "")
         if not merge:
             self._refresh_panels()
+
+    def _fill_pattern(self, pid: str) -> None:
+        import vector_pattern_ui as VPTU
+        VPTU.fill(self, pid)
 
     def _add_swatch(self) -> None:
         c = self.color_panel.current_hex()
@@ -2106,15 +2111,22 @@ class VectorView(QWidget):
     def _show_paint(btn, v) -> None:
         if VP.is_grad(v):
             btn.set(VP.main_color(v))
-            btn.setText(" Lineal" if v["type"] == "linear" else " Radial")
+            btn.setText({"linear": " Lineal", "radial": " Radial"}[v["type"]])
             btn.setToolTip("Degradado: edítalo debajo, o elige un color para volver a color plano")
+        elif VP.is_pattern(v):
+            btn.set(VP.main_color(v))
+            btn.setText(" Patrón")
+            btn.setToolTip(f"{v['name']}: se cambia en Objeto › Patrón. Elige un color para volver a color plano")
         else:
             btn.set(_to_btn(v))
             btn.setToolTip("")
 
     def _refresh_gradient(self, st: dict, leaf) -> None:
         v = st.get(self.paint_target)
-        kind = v["type"] if VP.is_grad(v) else "flat"
+        kind = v["type"] if isinstance(v, dict) else "flat"
+        grp = next(iter(self.pk_btns.values())).group()
+        if grp is not None:
+            grp.setExclusive(kind in self.pk_btns)              # con un patrón, ninguno de los tres
         for k, b in self.pk_btns.items():
             b.blockSignals(True)
             b.setChecked(k == kind)
@@ -2159,7 +2171,7 @@ class VectorView(QWidget):
         self._refresh_panels()
 
     def _stroke_color(self, c, merge: str = "") -> None:
-        col = c if VP.is_grad(c) else _from_btn(c)
+        col = c if VP.is_grad(c) else _from_btn(VP.main_color(c))
         sel_has_width = any((n.get("style") or {}).get("stroke_w", 0) > 0 for n in VO.leaves(self.doc, self.canvas.sel))
         if col and (self.canvas.current_style.get("stroke_w", 0) <= 0 and not sel_has_width):
             self.f_sw.setValue(2.0)  # un trazo de grosor 0 no se vería

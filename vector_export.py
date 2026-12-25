@@ -207,12 +207,20 @@ class _Walker:
                     self.rep.note("degradado reflejado o repetido (se exporta extendido)")
                 if any(_alpha_of(s["c"]) < 0.999 for s in paint["stops"]):
                     self.rep.note("transparencia en un degradado (no se aplica)")
+            elif VP.is_pattern(paint):
+                if paint.get("opacity", 1.0) < 0.999:
+                    self.rep.note("transparencia de un patrón (se pinta opaco)")
             elif paint and _alpha_of(paint) < 0.999:
                 self.rep.note("color con transparencia (se pinta opaco)")
         import vector_effects as VFX
         if VFX.active(n):
             self.rep.note("efectos de apariencia (sombra, resplandor, desenfoque: no se exportan)")
         box = VR.geometry_box(n) if (VP.is_grad(fill) or (stroke and VP.is_grad(stroke.get("stroke")))) else None
+        if VP.is_pattern(fill):
+            self.pattern(n, m, fill)
+            fill = None
+            if not stroke:
+                return
         import vector_width as VW
         if stroke and t != "text" and VW.has_profile(stroke):   # ancho variable: el contorno, relleno (como el pintor)
             if fill:
@@ -220,6 +228,30 @@ class _Walker:
             self.ops.append(_Draw(VW.outline(n), m, stroke["stroke"], None, box))
             return
         self.ops.append(_Draw(VR.node_qpath(n), m, fill, stroke, box))
+
+    def pattern(self, n, m, pat) -> None:
+        """El patrón como lo pinta `vector_pattern`: el objeto recorta y dentro va el dibujo repetido."""
+        import vector_pattern as VPT
+        path = VR.node_qpath(n)
+        pm = VPT.matrix(pat, VR.geometry_box(n))
+        reg = VPT._region(pm, path.boundingRect())
+        offs = VPT.offsets(pat, reg)
+        if len(offs) > VPT.MAX_CELLS // 10:
+            self.rep.note("patrón muy menudo (va como imagen)")
+            solo = dict(n, opacity=1.0, transform=list(VM.IDENTITY), style=dict(n["style"], stroke=None))
+            self.raster([solo], m, lambda q: VR.paint_node(q, solo, 1.0))
+            return
+        self.ops.append(_Clip(_mapped(m, path)))
+        for run, (dx, dy) in ((r, o) for r in VPT.runs(pat["tile"]) for o in offs):
+            mm, t = VG.mul(VG.mul(m, pm), VG.translate(dx, dy)), pat["tile"]
+            if t.get("clip"):
+                cell = QPainterPath()
+                cell.addRect(t["x"], t["y"], t["w"], t["h"])
+                self.ops.append(_Clip(_mapped(mm, cell)))
+            self.children(run, mm, 1.0)
+            if t.get("clip"):
+                self.ops.append(_Clip(None))
+        self.ops.append(_Clip(None))
 
     def raster(self, nodes, m, paint) -> None:
         """Lo que el pintor compone en píxeles, como una imagen a `res` ppp sobre su caja (dentro de la página)."""

@@ -184,8 +184,8 @@ _SPREAD = {"pad": QGradient.PadSpread, "reflect": QGradient.ReflectSpread, "repe
 
 def paint_brush(v, box=None) -> QBrush:
     """Pintura del modelo → QBrush. box = caja local de la geometría del objeto (para los degradados)."""
-    if not VP.is_grad(v):
-        return QBrush(qcolor(v))
+    if not VP.is_grad(v):                          # un patrón (`fill_path` lo pinta) queda en su color principal
+        return QBrush(qcolor(VP.main_color(v)))
     if v["type"] == "linear":
         g = QLinearGradient(v["x1"], v["y1"], v["x2"], v["y2"])
     else:
@@ -199,6 +199,15 @@ def paint_brush(v, box=None) -> QBrush:
         m = VG.mul(m, VP.radial_matrix(v))
     br.setTransform(qtransform(m))
     return br
+
+
+def fill_path(p: QPainter, path, v, box=None) -> None:
+    """Rellena con cualquier pintura del modelo: color, degradado o patrón."""
+    if VP.is_pattern(v):
+        import vector_pattern as VPT
+        VPT.paint(p, path, v, box or (0, 0, 1, 1))
+    else:
+        p.fillPath(path, paint_brush(v, box))
 
 
 def geometry_box(n: dict):
@@ -325,9 +334,9 @@ def _paint_content(p: QPainter, n: dict, op: float, skip: set | None) -> None:
         if _tech_ink(p, n, path, op):
             return
         p.setOpacity(op)
-        box = geometry_box(n) if (VP.is_grad(st.get("fill")) or VP.is_grad(st.get("stroke"))) else None
+        box = geometry_box(n) if isinstance(st.get("fill"), dict) or isinstance(st.get("stroke"), dict) else None
         if st.get("fill") and t != "line":
-            p.fillPath(path, paint_brush(st["fill"], box))
+            fill_path(p, path, st["fill"], box)
         if st.get("stroke") and st.get("stroke_w", 1.0) > 0:
             if st.get("width") and t != "text":   # ancho variable: el contorno, relleno (vector_width)
                 import vector_width as VW

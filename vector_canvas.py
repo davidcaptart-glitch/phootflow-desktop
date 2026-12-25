@@ -1220,6 +1220,9 @@ class VectorCanvas(QWidget):
 
     def _paint_overlays(self, p: QPainter) -> None:
         acc = QColor(ACTIVE)
+        if self.sel:
+            import vector_pattern_ui as VPTU
+            VPTU.paint_source(self, p)
         self._paint_builder(p)
         self._paint_brush_preview(p)
         # objeto bajo el ratón
@@ -2900,7 +2903,7 @@ class VectorCanvas(QWidget):
                 path.lineTo(x, y)
             path.closeSubpath()
         c = self.brush_color()
-        col = QColor(*VP.rgba(VP.main_color(c) if VP.is_grad(c) else c))
+        col = QColor(*VP.rgba(VP.main_color(c)))
         col.setAlphaF(col.alphaF() * float(b.get("opacity", 1.0)))
         p.setPen(Qt.NoPen)
         p.setBrush(col)

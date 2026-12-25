@@ -226,7 +226,7 @@ class DockHost(QMainWindow):
 def _qc(v) -> QColor | None:
     if v is None:
         return None
-    if VP.is_grad(v):
+    if isinstance(v, dict):
         v = VP.main_color(v)
     r, g, b, a = VP.rgba(v)
     return QColor(r, g, b, a)
@@ -504,7 +504,8 @@ class ColorPanel(QWidget):
         self.alpha.set_value(self.a, QColor.fromHsvF(self.h % 1.0, self.s, self.vv))
         grad = VP.is_grad(cur)
         self.plane.setEnabled(not grad)
-        self.hex.setToolTip("Es un degradado: edítalo en el panel Degradado" if grad else
+        self.hex.setToolTip("Es un patrón: cámbialo en Objeto › Patrón" if VP.is_pattern(cur) else
+                            "Es un degradado: edítalo en el panel Degradado" if grad else
                             "Color en hexadecimal (#RRGGBB o #RRGGBBAA)")
 
     def _target(self, t):
@@ -640,6 +641,7 @@ class SwatchGrid(QWidget):
 
 class SwatchPanel(QWidget):
     picked = Signal(str)
+    patternPicked = Signal(str)
     addRequested = Signal()
     removeRequested = Signal(str)
 
@@ -670,6 +672,13 @@ class SwatchPanel(QWidget):
         self.used = SwatchGrid()
         self.used.picked.connect(self.picked)
         v.addWidget(self.used)
+        self.lab_pat = QLabel("Patrones")
+        self.lab_pat.setObjectName("vecField")
+        v.addWidget(self.lab_pat)
+        import vector_pattern_ui as VPTU
+        self.pats = VPTU.PatternGrid()
+        self.pats.picked.connect(self.patternPicked)
+        v.addWidget(self.pats)
         lab = QLabel("Paleta")
         lab.setObjectName("vecField")
         v.addWidget(lab)
@@ -685,6 +694,9 @@ class SwatchPanel(QWidget):
         self.used.set_colors(used)
         self.lab_doc.setVisible(bool(used))
         self.used.setVisible(bool(used))
+        has = self.pats.set_doc(doc)
+        self.pats.setVisible(has)
+        self.lab_pat.setVisible(has)
 
 
 class HistoryPanel(QListWidget):

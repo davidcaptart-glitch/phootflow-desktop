@@ -294,6 +294,13 @@ def normalize(doc: dict) -> dict:
         n.setdefault("opacity", 1.0)
         n.setdefault("transform", list(IDENTITY))
         n.setdefault("name", TYPE_NAMES.get(n.get("type"), ""))
+        if n.get("pattern_src") is not None:  # el motivo de un patrón (vector_pattern): medidas válidas o un grupo normal
+            s = n["pattern_src"]
+            try:
+                n["pattern_src"] = dict(s, id=str(s["id"]), x=float(s["x"]), y=float(s["y"]), w=max(0.01, float(s["w"])),
+                                        h=max(0.01, float(s["h"])))
+            except (TypeError, ValueError, KeyError):
+                n.pop("pattern_src")
         if n.get("type") == "raster":  # píxeles en teselas aparte (vector_raster)
             import vector_raster as VRA
             VRA.normalize(n)

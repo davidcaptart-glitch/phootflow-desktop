@@ -93,6 +93,8 @@ def parse_color(s: str | None, current: str | None = "#000000", grads: dict | No
 
 
 def _with_alpha(c, a: float):
+    if VP.is_pattern(c):
+        return dict(c, opacity=c.get("opacity", 1.0) * a) if a < 0.999 else c
     if isinstance(c, dict):  # degradado: la opacidad pasa a cada parada (es otro dict: los usa más de uno)
         g = copy.deepcopy(c)
         if a < 0.999:
@@ -153,7 +155,25 @@ def _paint_attr(v, n: dict, key: str, defs: list | None) -> tuple[str, float]:
         gid = f'{n["id"]}-{key}'
         defs.append(_grad_svg(v, gid))
         return f"url(#{gid})", 1.0
-    return _svg_color(v)
+    if VP.is_pattern(v) and defs is not None:
+        import vector_pattern as VPT
+
+        def node(c, suffix):
+            buf: list[str] = []
+            _node_svg(_suffixed(c, suffix), buf, "", True, "", True, defs)
+            return "".join(buf)
+        gid = f'{n["id"]}-{key}'
+        defs.append(VPT.to_svg(v, gid, VG.subs_bbox(VG.shape_subs(n)) or (0, 0, 1, 1), node))
+        return f"url(#{gid})", 1.0
+    return _svg_color(VP.main_color(v))
+
+
+def _suffixed(n: dict, suffix: str) -> dict:
+    """El nodo con otros ids (la misma pieza sale varias veces en el SVG)."""
+    out = dict(n, id=n["id"] + suffix)
+    if n.get("children"):
+        out["children"] = [_suffixed(c, suffix) for c in n["children"]]
+    return out
 
 
 def _style_attrs(n: dict, defs: list | None = None) -> str:
@@ -309,6 +329,8 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             extra += f" {VSY.ATTR}={quoteattr(sym)}"
         if n.get("symbol"):  # copia de un símbolo: al reabrirlo vuelve a estar enlazada
             extra += f' data-pf-symbol={quoteattr(n["symbol"])}'
+        if n.get("pattern_src"):
+            extra += f' data-pf-pattern-src={quoteattr(json.dumps(n["pattern_src"], separators=(",", ":")))}'
         out.append(f"{ind}<g{c}{extra}>")
         for ch in n.get("children", ()):
             _node_svg(ch, out, ind + "  ", embed, base_dir, outline, defs)
@@ -789,6 +811,7 @@ class _Importer:
         self.rules: list[tuple[str, dict]] = []
         self.ids: dict[str, ET.Element] = {}
         self.grads: dict[str, str] = {}
+        self.pat_depth = 0
         for el in root.iter():
             if el.get("id"):
                 self.ids[el.get("id")] = el
@@ -798,7 +821,58 @@ class _Importer:
             if _local(el.tag) in ("linearGradient", "radialGradient"):
                 self.grads[gid] = self._gradient(el) or self._grad_color(el, 0)
             elif _local(el.tag) == "pattern":
-                self.grads[gid] = self._grad_color(el, 0)
+                self.grads[gid] = {"type": "pattern", "_el": gid}         # se lee al usarlo (`_pattern`)
+
+    def _pattern(self, ref: dict, box):
+        """<pattern> → relleno de patrón: lo exacto si lo escribió PhootFlow (y el archivo es de confianza); si no, su
+        contenido convertido como cualquier otro grupo."""
+        import vector_pattern as VPT
+        el = self.ids[ref["_el"]]
+        op = ref.get("opacity", 1.0)
+        raw = el.get(VPT.ATTR)
+        if raw and not self.untrusted:
+            try:
+                got = VP.normalize(dict(json.loads(raw)))
+                if got:
+                    return _with_alpha(got, op)
+            except (ValueError, TypeError, KeyError):
+                pass
+        chain, seen = [el], {id(el)}
+        while len(chain) < 8:
+            nxt = self.ids.get((chain[-1].get(f"{{{XLINK}}}href") or chain[-1].get("href") or "").lstrip("#"))
+            if nxt is None or id(nxt) in seen or _local(nxt.tag) != "pattern":
+                break
+            chain.append(nxt)
+            seen.add(id(nxt))
+        attr = lambda k, d=None: next((e.get(k) for e in chain if e.get(k) is not None), d)  # noqa: E731
+        body = next((e for e in chain if len(e)), None)
+        if body is None or self.pat_depth >= 3:
+            return "#808080"
+        self.pat_depth += 1
+        try:
+            kids = [k for k in (self.convert(ch, self.props(body, {}), 1) for ch in body) if k is not None]
+        finally:
+            self.pat_depth -= 1
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        user = attr("patternUnits") == "userSpaceOnUse"
+
+        def coord(k, side, start):
+            v = attr(k, "0").strip()
+            if user:
+                return length(v)
+            return (_float(v[:-1], 0) / 100 if v.endswith("%") else _float(v, 0)) * side + start
+        x, y, w, h = coord("x", bw, box[0]), coord("y", bh, box[1]), coord("width", bw, 0), coord("height", bh, 0)
+        vb = [float(v) for v in re.findall(_NUM, attr("viewBox") or "")]
+        inner = VM.group(kids)
+        if len(vb) == 4 and vb[2] > 0 and vb[3] > 0:
+            s = min(w / vb[2], h / vb[3])
+            inner["transform"] = [s, 0, 0, s, x + (w - vb[2] * s) / 2 - vb[0] * s, y + (h - vb[3] * s) / 2 - vb[1] * s]
+        elif attr("patternContentUnits") == "objectBoundingBox":
+            inner["transform"] = [bw, 0, 0, bh, box[0], box[1]]
+        elif not user:
+            inner["transform"] = VG.translate(x, y)
+        got = VPT.from_svg([inner], x, y, w, h, parse_transform(attr("patternTransform")), box, ref["_el"], op)
+        return got or "#808080"
 
     def _chain(self, el):
         """El degradado y los que enlaza con href (heredan atributos y paradas), del propio al último."""
@@ -850,14 +924,20 @@ class _Importer:
         g["_svg"] = {"user": user, "m": parse_transform(attr("gradientTransform"))}
         return g
 
-    @staticmethod
-    def _resolve(node: dict) -> None:
+    def _resolve(self, node: dict) -> None:
         st = node.get("style")
         if not st:
             return
         box = None
         for k in ("fill", "stroke"):
             g = st.get(k)
+            if isinstance(g, dict) and "_el" in g:
+                if k == "fill":
+                    st[k] = self._pattern(g, VG.subs_bbox(VG.shape_subs(node)) or (0.0, 0.0, 1.0, 1.0))
+                else:
+                    st[k] = "#808080"
+                    self.report.skip("patrón en un trazo (queda gris)")
+                continue
             if not (isinstance(g, dict) and "_svg" in g):
                 continue
             info = g.pop("_svg")
@@ -950,6 +1030,13 @@ class _Importer:
             sym = VSY.from_attr(el.get(VSY.ATTR))
             if sym:
                 node["symmetry"] = sym
+            if el.get("data-pf-pattern-src"):  # el motivo de un patrón (vector_pattern)
+                try:
+                    s = json.loads(el.get("data-pf-pattern-src"))
+                    node["pattern_src"] = {"id": str(s["id"]), "arr": str(s.get("arr", "grid")),
+                                           **{k: float(s[k]) for k in ("x", "y", "w", "h")}}
+                except (ValueError, TypeError, KeyError):
+                    pass
             if el.get("data-pf-symbol"):  # el documento lo enlaza al guardar el paso (vector_symbols.adopt)
                 node["symbol"] = el.get("data-pf-symbol")
         elif tag == "svg":  # <svg> anidado: su x/y como traslación
