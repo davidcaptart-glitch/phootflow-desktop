@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import math
 
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeVertex, BRepBuilderAPI_MakeWire
 from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.TopoDS import TopoDS
 
 from . import occt_ops as O
@@ -54,23 +58,135 @@ def _in_order(secs: list[dict]) -> None:
             raise ValueError(f"Los perfiles {i} y {i + 1} están en el mismo sitio: sepáralos")
 
 
+class Rim:
+    """Un contorno recorrido por su largo (0..1), siempre en el mismo sentido que los demás."""
+
+    def __init__(self, s: dict, k: int, back: bool):
+        made: list = []
+        O.make_wire(s["fr"], s["loops"][k][0], False, [], made)
+        self.back, self.parts, at = back, [], 0.0
+        for _, e in reversed(made) if back else made:
+            c = BRepAdaptor_Curve(e)
+            t0, t1 = c.FirstParameter(), c.LastParameter()
+            flip = (e.Orientation() == O.TopAbs_Orientation.TopAbs_REVERSED) != back
+            size = GCPnts_AbscissaPoint.Length_s(c, t0, t1)
+            self.parts.append((e, c, t0, t1, flip, at, size))
+            at += size
+        self.whole = at
+        self.corners = [p[5] / at for p in self.parts]
+        self.mid = s["at"]
+        self.round = len(self.parts) == 1 and self.parts[0][1].IsPeriodic()      # no tiene costura: se puede partir por donde sea
+
+    def _spot(self, w: float):
+        """(tramo, parámetro) a esa parte del contorno."""
+        x = (w % 1.0) * self.whole
+        e, c, t0, t1, flip, at, size = next((p for p in reversed(self.parts) if p[5] <= x + 1e-9))
+        x = min(max(x - at, 0.0), size)
+        return c, GCPnts_AbscissaPoint(c, -x if flip else x, t1 if flip else t0).Parameter()
+
+    def point(self, w: float):
+        c, t = self._spot(w)
+        return O._xyz(c.Value(t))
+
+    def aim(self, w: float):
+        v = [a - b for a, b in zip(self.point(w), self.mid)]
+        m = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / m for x in v]
+
+    def facing(self, way) -> float:
+        """Dónde mira igual que `way`; una esquina, si la hay cerca."""
+        like = lambda w: sum(a * b for a, b in zip(self.aim(w), way))  # noqa: E731
+        near = max(self.corners, key=lambda w: (round(like(w), 9), -w))
+        if len(self.corners) > 1 and like(near) > math.cos(math.radians(30)):
+            return near
+        w, step = max((i / 180 for i in range(180)), key=like), 1 / 360
+        while step > 1e-9:
+            w = max((w - step, w, w + step), key=like)
+            step /= 2
+        return w % 1.0
+
+    def wire(self, start: float, cuts: list):
+        """El contorno desde `start`, partido en `cuts` (lo recorrido desde ahí)."""
+        w = BRepBuilderAPI_MakeWire()
+        for a, b in zip(cuts, [*cuts[1:], 1.0]):
+            m = (start + (a + b) / 2) % 1.0 * self.whole       # el tramo del que sale, por su mitad: en las puntas hay dos
+            e, c, t0, t1, flip, at, size = next(p for p in reversed(self.parts) if p[5] <= m)
+            half = (b - a) / 2 * self.whole
+            ts = [GCPnts_AbscissaPoint(c, -x if flip else x, t1 if flip else t0).Parameter() for x in ((m - half, m + half) if self.round else (max(0.0, m - half - at), min(size, m + half - at)))]
+            g = BRep_Tool.Curve_s(e, 0.0, 1.0)
+            ed = BRepBuilderAPI_MakeEdge(g, min(ts), max(ts)).Edge()
+            w.Add(TopoDS.Edge(ed.Reversed()) if flip else ed)
+        if not w.IsDone():
+            raise ValueError("OCCT no ha podido repartir los puntos de un perfil")
+        return w.Wire()
+
+
+def _starts(secs: list[dict]) -> tuple[list, list]:
+    """De cada perfil, su contorno y por dónde empieza para que la pieza salga recta: cada uno mira hacia donde el anterior."""
+    rims, at, way = [], [], None
+    for i, s in enumerate(secs):
+        if s["point"] is not None:
+            rims.append(None)
+            at.append(None)
+            continue
+        a, b = (secs[i], secs[i + 1]) if i + 1 < len(secs) else (secs[i - 1], secs[i])
+        go = sum(n * (q - p) for n, p, q in zip(s["fr"].n, a["at"], b["at"]))
+        r = Rim(s, 0, go < 0)
+        w = 0.0 if way is None else r.facing(way)
+        way = r.aim(w)
+        rims.append(r)
+        at.append(w)
+    return rims, at
+
+
+def _turned_skin(secs: list[dict], k: int, mk) -> list:
+    """Las secciones puestas en `mk` con los puntos de salida que se han pedido. Todas se parten en los mismos sitios."""
+    rims, at = _starts(secs)
+    if k:
+        way = next(r.aim(w) for r, w in zip(rims, at) if r)
+        new = [r and Rim(s, k, r.back) for s, r in zip(secs, rims)]
+        rims, at = new, []
+        for r in rims:
+            at.append(None if r is None else r.facing(way))
+            way = way if r is None else r.aim(at[-1])
+    at = [None if r is None else (w + s.get("turn", 0.0) / 360) % 1.0 for s, r, w in zip(secs, rims, at)]
+    cuts = [0.0]
+    for r, w in zip(rims, at):
+        for c in r.corners if r and not r.round else ():
+            x = (c - w) % 1.0
+            if min(abs(x - y) for y in (*cuts, 1.0)) > 1e-6:
+                cuts.append(x)
+    if len(cuts) == 1:
+        cuts.append(0.5)
+    cuts.sort()
+    for s, r, w in zip(secs, rims, at):
+        if r is None:
+            mk.AddVertex(BRepBuilderAPI_MakeVertex(s["point"]).Vertex())
+        else:
+            mk.AddWire(r.wire(w, cuts))
+    return [r and list(r.point(w)) for r, w in zip(rims, at)]
+
+
 def _skin(fid: str, secs: list[dict], k: int, ruled: bool, kin: O.Kin) -> O.Body:
     """El cuerpo entre los contornos `k` de cada perfil (0 = el de fuera, 1 = el hueco)."""
     mk = BRepOffsetAPI_ThruSections(True, ruled, 1e-6)
-    mk.CheckCompatibility(True)
+    own = any(s.get("turn") for s in secs)
+    mk.CheckCompatibility(not own)
+    if own:
+        _turned_skin(secs, k, mk)
     if not ruled:
         mk.SetMaxDegree(8)
-    named, wires = [], []
+    named = []
     for s in secs:
         if s["point"] is not None:
-            from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-            mk.AddVertex(BRepBuilderAPI_MakeVertex(s["point"]).Vertex())
+            if not own:
+                mk.AddVertex(BRepBuilderAPI_MakeVertex(s["point"]).Vertex())
             continue
         loop, up = s["loops"][k]
         made: list = []
         w = O.make_wire(s["fr"], loop, False, [], made)
-        mk.AddWire(w)
-        wires.append(w)
+        if not own:
+            mk.AddWire(w)
         named = named or [(eid, e, up) for eid, e in made]
     mk.Build()
     if not mk.IsDone():
@@ -110,7 +226,6 @@ def _along(s: dict, k: int) -> list:
 
 
 def _far(face, p) -> float:
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     return round(O.BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(p).Vertex(), face).Value(), 6)
 
 
@@ -125,6 +240,13 @@ def op_loft(st: O.State, s: dict) -> None:
     if all(x["point"] is not None for x in secs):
         raise ValueError("Hace falta al menos un perfil cerrado")
     _in_order(secs)
+    for x, y in zip(secs, s["sections"]):
+        x["turn"] = y.get("turn", 0.0)
+    rims, at = _starts(secs)
+    st.starts[s["id"]] = [r and list(r.point(w + x["turn"] / 360)) for r, w, x in zip(rims, at, secs)]
+    turns = [x["turn"] for x, r in zip(secs, rims) if r]
+    if any(abs(math.remainder(b - a, 360)) > 10 for a, b in zip(turns, turns[1:])):
+        st.notes.append("Los puntos de salida de los perfiles no se miran: la transición se retuerce")
     holes = {len(x["loops"]) for x in secs if x["point"] is None}
     if len(holes) > 1:
         raise ValueError("Unos perfiles tienen hueco y otros no: para que el hueco pase entero, ponlo en todos")

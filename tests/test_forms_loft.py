@@ -197,5 +197,42 @@ class NoSePuede(Base):
         self.bad(d, "El perfil 2")
 
 
+class Puntos(Base):
+    """El punto de salida de cada perfil: si no se miran, la pieza se retuerce."""
+
+    def test_straight_by_itself(self):
+        d = D.new_part("Jarrón")
+        a, b = rect(d, 20, 20, 0), circle(d, 6, 30)
+        s = D.add(d, "loft", op="new", sections=[{"sketch": a}, {"sketch": b}])
+        r = P.call(self.e, d)
+        p, q = r["starts"][s]
+        self.assertAlmostEqual(math.atan2(p[1], p[0]), math.atan2(q[1], q[0]), places=5)
+        self.assertEqual(r["notes"], [])
+
+    def test_turned_on_purpose(self):
+        d = D.new_part("Retorcida")
+        a, b = rect(d, 20, 20, 0), rect(d, 20, 20, 30)
+        s = D.add(d, "loft", op="new", ruled=True, sections=[{"sketch": a}, {"sketch": b, "turn": 90}])
+        r = P.call(self.e, d)
+        self.assertEqual((r["failed"], r["bodies"][0]["valid"]), ([], True))
+        self.assertIn("se retuerce", " ".join(r["notes"]))
+        # un cuadrado que gira un cuarto de vuelta con caras regladas: a la altura t, un cuadrado de lado² = 400 (t² + (1−t)²)
+        self.assertAlmostEqual(r["bodies"][0]["volume"], 400 * 30 * 2 / 3, delta=0.5)
+        self.assertTrue(all(f["names"] and f["ref"] for f in r["topology"]["faces"]))
+        D.get(d, s)["sections"][1]["turn"] = 0
+        self.assertAlmostEqual(P.call(self.e, d)["bodies"][0]["volume"], 12000, places=3)
+
+    def test_different_shapes_and_a_hole(self):
+        d = D.new_part("Tolva")
+        a, b = rect(d, 30, 30, 0, hole=8), circle(d, 10, 25, hole=6)
+        s = D.add(d, "loft", op="new", sections=[{"sketch": a}, {"sketch": b, "turn": 20}])
+        r = P.call(self.e, d)
+        self.assertEqual(r["failed"], [])
+        self.assertEqual((r["failed"], r["bodies"][0]["valid"]), ([], True))
+        self.assertTrue(all(f["names"] and f["ref"] for f in r["topology"]["faces"]))
+        D.get(d, s)["sections"][1]["turn"] = 400
+        self.bad(d, "una vuelta")
+
+
 if __name__ == "__main__":
     unittest.main()

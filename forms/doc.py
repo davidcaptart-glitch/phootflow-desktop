@@ -61,7 +61,7 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 
 - `sweep`: una forma por un recorrido (`forms.sweep`): `profile` = {"sketch", "pick"}, el recorrido (`points`, `sketch` o `edges`), `corner`, `end` y `twist`.
 - `loft`: de un perfil a otro: `sections` = [{"sketch", "pick"}…] en el orden en que se recorren, cada uno un contorno (con un hueco, si lo llevan todos) o, el
-  primero y el último, un punto suelto. `ruled` = con caras rectas de uno a otro; si no, una sola curva suave que pasa por todos.
+  primero y el último, un punto suelto. `turn` en uno = los grados que se corre su punto de salida: retuerce la pieza (0 = recta). `ruled` = con caras rectas de uno a otro; si no, una sola curva suave que pasa por todos.
 
 - `split`: parte un cuerpo por un plano (`plane` y `offset`, como los de un croquis). El lado hacia el que mira es un cuerpo nuevo, que se llama como la operación;
   `keep` = both (los dos), front o back (solo uno). `pieces` = se acepta que de un lado salgan trozos sueltos. `pegs` = clavijas para volver a unirlos (`forms.pegs`).
@@ -598,7 +598,9 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["op"], s["ruled"] = f.get("op", "new"), bool(f.get("ruled"))
         if s["op"] not in OPS:
             raise ValueError(f"No conozco «{s['op']}»")
-        s["sections"] = [{"sketch": x.get("sketch"), "pick": x.get("pick")} for x in f.get("sections") or []]
+        s["sections"] = [{"sketch": x.get("sketch"), "pick": x.get("pick"), **({"turn": PA.number(x["turn"], vals)} if x.get("turn") else {})} for x in f.get("sections") or []]
+        if any(not abs(x.get("turn", 0)) <= 360 for x in s["sections"]):
+            raise ValueError("Un perfil se corre, como mucho, una vuelta")
         if len(s["sections"]) < 2:
             raise ValueError("Hacen falta al menos dos perfiles")
         for n, x in enumerate(s["sections"], 1):
@@ -606,7 +608,7 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
                 raise ValueError(f"No encuentro el perfil {n}")
             if x["sketch"] in failed:
                 raise ValueError(f"El perfil {n} tiene un fallo")
-        if len({json.dumps(x, sort_keys=True) for x in s["sections"]}) < len(s["sections"]):
+        if len({json.dumps({**x, "turn": 0}, sort_keys=True) for x in s["sections"]}) < len(s["sections"]):
             raise ValueError("Un perfil está puesto dos veces")
     elif t == "split":
         s["plane"], s["offset"], s["keep"], s["pieces"] = f.get("plane", "XY"), PA.number(f.get("offset") or 0, vals), f.get("keep", "both"), bool(f.get("pieces"))
