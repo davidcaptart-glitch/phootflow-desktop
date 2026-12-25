@@ -1057,6 +1057,43 @@ actualiza.
 ## Consejo
 Ctrl+Z deshace también los cambios que se propagaron a las demás copias, en un solo paso.
 """),
+    dict(id="vector-deformar-patron-entrelazar", title="Letras curvadas, anillos entrelazados y patrones",
+         envs=["vector"], categories=["diseno_vectorial", "branding"], level="intermedio", minutes=10,
+         techniques=["deformar", "patrón", "entrelazar", "isométrico"], programs=["Illustrator", "Affinity Designer"],
+         actions=["vector.warp.arch", "vector.warp.mesh", "vector.warp.edit", "vector.weave.create", "vector.pattern.create",
+                  "vector.pattern.edit", "vector.view.grid_iso"],
+         summary="Dobla un texto sin perderlo, cruza trazos por encima y por debajo, repite un motivo como relleno y dibuja "
+                 "sobre una cuadrícula isométrica.",
+         result="Un logo con letras curvadas y anillos entrelazados, y un estampado que se cambia desde su motivo.",
+         body_md="""## 1. Curvar unas letras
+Escribe un texto, elígelo y abre **Objeto** › **Deformar** › **Deformar: puente**. Hay doce formas. En
+**Opciones de deformar…** eliges cuánto se curva y le das perspectiva.
+
+## 2. Cambiar el texto después
+Doble clic en las letras: vuelve el texto original. Escríbelo de nuevo y pulsa **Objeto** › **Deformar** ›
+**Terminar de editar**. La curva se conserva.
+
+## 3. A tu gusto, con la malla
+**Deformar con una malla** pone puntos sobre el dibujo. Arrástralos; con Mayús eliges varios. Si dibujas una forma encima
+y eliges las dos cosas, **Deformar con la forma de encima** la usa de molde.
+
+## 4. Entrelazar anillos
+Dibuja dos círculos con trazo grueso y sin relleno que se crucen. Elígelos y pulsa **Objeto** › **Entrelazar** ›
+**Entrelazar**. Pincha un punto para cambiar quién pasa por encima. Puedes seguir moviendo los círculos: los cruces se
+rehacen al soltar. En **Opciones de entrelazar…** está la separación; ponle el color del fondo.
+
+## 5. Un patrón
+Dibuja un motivo pequeño, elígelo y pulsa **Objeto** › **Patrón** › **Crear patrón con lo elegido**. Elige después otra forma y
+pulsa **Rellenar con el patrón**. Si cambias el motivo, cambian todos sus rellenos. **Opciones del patrón…** lo coloca
+como ladrillos, lo gira o lo agranda.
+
+## 6. Dibujo isométrico
+En el menú Ver, **Cuadrícula isométrica** pone las líneas a 30 grados y el imán se pega a sus cruces. El tamaño y el ángulo
+están en **Opciones de la cuadrícula…**.
+
+## Consejo
+Todo se deshace con Ctrl+Z. Las fotos y la pintura no se deforman aquí: para eso está EDITS.
+"""),
     dict(id="historial-ramas", title="El historial: volver atrás, probar otra versión y comparar",
          envs=["shell", "graphics", "flow", "fashion"], categories=["diseno_grafico", "moda"], level="inicial",
          minutes=6, techniques=["historial", "versiones", "ramas"], programs=["Photoshop", "Figma"],
@@ -1750,7 +1787,20 @@ se puede imprimir la carta.
 Pulsa **Entrega ›** y **Guardar todo**: los cuatro archivos van a la carpeta «Comida» junto a la foto, sin los datos
 de la cámara ni del sitio. **Abrir en GRAPHICS** crea la página de la carta y la historia con la foto; el nombre, el
 precio y los alérgenos los escribes tú. Con **Hacer lo mismo en las otras** las demás fotos toman los mismos ajustes
-y quedan «por revisar»: mira cada una antes de guardarla.
+y quedan «por revisar»: mira cada una antes de guardarla. **Guardar todas las fotos** guarda de una vez las que faltan, y
+**Parar** lo corta sin perder lo guardado. Si cambias una foto ya guardada, te dice que la guardes otra vez.
+
+## 8. La carta completa
+En el **Panel**, en «La carta», apunta los platos con **Añadir plato**. Si son muchos, en «Traer los platos» elige
+**Guardar una lista para rellenar en Excel…**, rellénala y tráela. Los alérgenos los pones tú: PhootFlow avisa de los platos
+que no los tienen, pero nunca los adivina.
+
+**Montar la carta** la crea en FLOW, en A4 o A5, con sus secciones, precios y fotos. Allí cambias la letra y los colores. Si
+luego cambia un precio, cámbialo en el Panel y pulsa **Ponerla al día**: lo que tocaste a mano en FLOW se queda.
+**PDF para la imprenta…** la revisa antes y te dice qué mirar.
+
+## 9. Si mueves la carpeta de las fotos
+En **Fotos** pulsa **Decir dónde están…** y elige la carpeta nueva. Sigue todo: lo mejorado, lo guardado y la carta.
 """),
     dict(id="packs-jornada-de-partido", title="Jornada de partido: cinco piezas en tres medidas con los datos de SPORTS",
          envs=["graphics"], workspaces=["sports"], categories=["fotografia.deporte"], level="inicial", minutes=7,

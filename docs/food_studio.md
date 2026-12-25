@@ -26,6 +26,8 @@ Sin motores nuevos: se juntan los que ya hay.
 | `food/enhance.py` | Medir (luz, dominante, giro, nitidez, tamaño), separar plato y comida, encontrar migas y manchas, proponer y hacer | `product.cutout` (el plato), `bokeh` (oscuro y borroso), `backdrops` (fondos y sombra), `engine.rotate`/`detect_tilt`/`sharpness`, `cv2.inpaint` (como el corrector de Edits) |
 | `food/crops.py` | Un recorte para cada sitio: carta 1:1 (300 ppp), redes 4:5, historia 9:16, web 16:9; si el plato no cabe, lo dice; cm de impresión | — |
 | `food/deliver.py` | Los cuatro archivos y las plantillas de GRAPHICS | `workspaces.photo_delivery._write` (JPG sin datos), `realestate.handover.put_notice` (aviso del montaje), `graphics_engine` |
+| `food/menu.py` | La carta completa: platos, lista de Excel o CSV, documento de FLOW (A4 o A5), ponerla al día sin pisar lo hecho a mano y PDF | `flow_model`, `flow_text`, `flow_store`, `flow_merge.read_table`, `production` |
+| `food/menu_view.py` | «La carta» en el Panel | tabla y ficha de `celebration.view` |
 | `food/view.py` | La ventana | `workspaces.view_kit`, `flow_history` |
 | `food/workspace.py` | Registro en desarrollo | `workspaces.registry` |
 
@@ -46,7 +48,17 @@ Sin motores nuevos: se juntan los que ya hay.
    nunca pisa lo que no es suyo, nunca amplía), **Abrir en GRAPHICS** (página de carta A5 e historia con la foto y
    huecos: nombre, precio y alérgenos los escribes tú) y **Hacer lo mismo en las otras N** (quedan «por revisar»).
 
-«La carta entera» se ve en «Próximamente».
+## La carta completa
+
+`doc["dishes"]` = los platos (sección, nombre, lo que lleva, precio, alérgenos, foto, si sale); `doc["menu"]` = el documento de
+FLOW y la huella de los datos con los que se montó (`M.state`: none, current, outdated, missing). `M.update` rehace la carta
+entera si nadie la tocó en FLOW (huella de sus páginas); si la tocaste, solo cambia los textos y fotos que siguen como salieron
+(`el["food"]["was"]`) y dice lo que queda por mirar; antes guarda una versión. Los alérgenos salen como los escribes: nunca se
+rellenan. Al ponerla al día se abre siempre en FLOW, para que la vista no pise lo nuevo con lo que tenía abierto.
+
+Medir y guardar van en segundo plano (`_bg`) y acaban aunque cambies de foto. `FM.saved_state` = none, current, changed o
+gone; deshacer o volver a una versión nunca olvida lo guardado ni la carta montada (`_replace`). `FM.relink` = «Decir dónde
+están…».
 
 ## Pendiente
 
@@ -55,4 +67,5 @@ Sin motores nuevos: se juntan los que ya hay.
 - «Añadir tamaño» se ve, pero aún no se pulsa.
 - El recorte del plato usa IS-Net si está descargado; sin él, el quitar fondo clásico de Graphics.
 
-Pruebas: `tests/test_food.py` (motor) y `tests/test_food_view.py` (ventana y registro).
+Pruebas: `tests/test_food.py` (motor), `tests/test_food_menu.py` (la carta), `tests/test_food_view.py` (ventana y registro) y
+`tests/test_food_recorrido.py` (el recorrido entero). Repaso de cierre: `docs/food_cierre.md`.
