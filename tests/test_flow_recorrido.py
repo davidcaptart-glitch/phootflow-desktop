@@ -81,6 +81,19 @@ class RecorridoTest(unittest.TestCase):
         v.open_path(p)
         return v.doc
 
+    def test_0_save_asks_for_the_backup(self):
+        """Guardar un documento pide la copia de seguridad (storage.hooks.after_save) con su cfg_dir; el
+        autoguardado no; y si la copia falla, el guardado sigue."""
+        import storage.hooks as SHK
+        doc = FM.new_document("Copia", FM.MULTIPAGE, "Álbum 30×30 cm", pages=1)
+        with mock.patch.object(SHK, "after_save") as hook:
+            p = FS.save(self.cfg, doc)
+            FS.autosave(self.cfg, doc)
+        hook.assert_called_once_with([p], "flow", cfg_dir=self.cfg)
+        with mock.patch.object(SHK, "after_save", side_effect=RuntimeError("sin red")):
+            self.assertEqual(FS.save(self.cfg, doc), p)
+        self.assertTrue(os.path.exists(p))
+
     def test_1_album(self):
         v = self.v
 

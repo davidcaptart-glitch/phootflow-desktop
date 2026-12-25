@@ -106,9 +106,10 @@ class FakeDrive:
 class VerdictTest(unittest.TestCase):
     def test_classify(self):
         for t in ("¡Perfecta!", "Sí", "me encanta ❤", "Aprobada", "sin cambios, gracias", "👍", "Me la quedo",
-                  "me gusta más esta"):
+                  "me gusta más esta", "Esta la elijo", "También la elijo", "La escojo", "Elegida",
+                  "Esta la quiero"):
             self.assertEqual(SH.verdict(t), SH.APPROVE, t)
-        for t in ("Cambia el texto de arriba", "no me gusta", "quita esta foto", "más luz por favor",
+        for t in ("Cambia el texto de arriba", "no me gusta", "No la elijo", "no la quiero", "quita esta foto", "más luz por favor",
                   "Mejor sin el logo", "👎"):
             self.assertEqual(SH.verdict(t), SH.CHANGE, t)
         for t in ("¿Qué papel es?", ""):

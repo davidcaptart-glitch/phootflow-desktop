@@ -40,7 +40,8 @@ _CHANGE = re.compile(r"(\bno me gusta|\bno\b(?! problem)|\bcambi|\bquit|\bmuev|\
                      r"\bmas\b|\bpon(er|ed|la|lo)?\b|\bsustitu|\breemplaz|\bmejor sin\b|\bfalta|\bdescart|"
                      r"[✗✘❌👎])", re.I)
 _APPROVE = re.compile(r"(\bs[ií]\b|\bvale\b|\bperfect|\bgenial|\bme gusta|\bme encanta|\bfavorit|\bpreciosa|"
-                      r"\bbonita|\bquedan?\b|\bme la quedo|\bestá bien|\besta bien|[✓✔♥❤💖😍👍⭐★])", re.I)
+                      r"\bbonita|\bquedan?\b|\bme la quedo|\bestá bien|\besta bien|\belij|\belegid|\bescoj|\bescogid|"
+                      r"\bla quiero\b|[✓✔♥❤💖😍👍⭐★])", re.I)
 
 
 def verdict(text: str) -> str:

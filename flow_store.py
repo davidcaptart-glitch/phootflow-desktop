@@ -75,6 +75,11 @@ def save(cfg_dir: str, doc: dict, path: str | None = None, version: bool = True)
         pass
     if version:
         snapshot(cfg_dir, doc, min_gap=VERSION_EVERY)
+    try:                                   # copia de seguridad (D-428/D-429): solo si la regla lo pide; nunca falla
+        import storage.hooks as SHK
+        SHK.after_save([path], "flow", cfg_dir=cfg_dir)
+    except Exception:
+        pass
     return path
 
 
