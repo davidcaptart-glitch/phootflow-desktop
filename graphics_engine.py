@@ -1733,7 +1733,8 @@ def _align_flag(el):
 # el["runs"] = [{"t": texto, "b"/"i"/"u"/"s": negrita/cursiva/subrayado/tachado, "color": "#RRGGBB",
 #               "k": tamaño relativo}, …] con "".join(t) == el["text"] (si no coincide, se ignoran: el resto del
 # código puede cambiar «text» sin saber nada de los tramos). el["list"] = "" | "bullet" | "number".
-RUN_KEYS = ("b", "i", "u", "s", "color", "k", "sup", "fn")   # sup = volado; fn = llamada de nota al pie (Flow)
+RUN_KEYS = ("b", "i", "u", "s", "color", "k", "sup", "fn", "ls")   # sup = volado; fn = nota al pie (Flow);
+# ls = separación entre letras de ese tramo, en las unidades de `spacing` del texto (sustituye a la del texto)
 LIST_KINDS = {"": "Sin lista", "bullet": "Viñetas", "number": "Numerada"}
 
 
@@ -1792,6 +1793,9 @@ def _run_format(r: dict, el: dict, scale: float):
         fmt.setVerticalAlignment(QTextCharFormat.AlignSuperScript)
     if r.get("color"):
         fmt.setForeground(qcolor(r["color"]))
+    if r.get("ls") is not None:
+        fmt.setFontLetterSpacingType(QFont.AbsoluteSpacing)
+        fmt.setFontLetterSpacing(float(r["ls"]) * el.get("size", 24) * float(r.get("k") or 1.0) * scale / 20)
     return fmt
 
 

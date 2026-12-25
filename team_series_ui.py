@@ -13,7 +13,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout,
-                               QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget,
+                               QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 import champions as CH
@@ -135,6 +135,39 @@ class SeriesDialog(QDialog):
             dx.setValue(float(it.get("team_dx") or 0.0) * 100)
             dx.valueChanged.connect(lambda v, it=it: it.update(team_dx=round(v / 100, 4)))
             ch.addWidget(dx)
+            cap = QDoubleSpinBox()
+            cap.setRange(0, 60)
+            cap.setSingleStep(0.5)
+            cap.setDecimals(1)
+            cap.setPrefix("Alto ")
+            cap.setSuffix(" %")
+            cap.setSpecialValueText("Alto auto")
+            cap.setToolTip("Alto de las mayúsculas de la palabra, en % del alto del cartel (sin contar acentos). "
+                           "Auto = el de la serie. Con él puesto, la palabra se estrecha para caber y no baja")
+            cap.setValue(float(it.get("cap") or 0) * 100)
+            cap.valueChanged.connect(lambda v, it=it: it.update(cap=round(v / 100, 4) if v else None))
+            ch.addWidget(cap)
+            gp = it.get("gap") or {}
+            ga = QSpinBox()
+            ga.setRange(0, 20)
+            ga.setPrefix("Hueco tras ")
+            ga.setSpecialValueText("Sin hueco")
+            ga.setToolTip("Un hueco mayor detrás de esta letra de la palabra (para que quepa algo entre dos letras)")
+            ga.setValue(int(gp.get("after") or 0))
+            ge = QDoubleSpinBox()
+            ge.setRange(0, 2)
+            ge.setSingleStep(0.02)
+            ge.setDecimals(2)
+            ge.setSuffix(" em")
+            ge.setToolTip("Cuánto hueco de más, en em (el ancho de una M)")
+            ge.setValue(float(gp.get("em") or 0.10))
+
+            def set_gap(_=None, it=it, ga=ga, ge=ge):
+                it.update(gap={"after": ga.value(), "em": round(ge.value(), 3)} if ga.value() else None)
+            ga.valueChanged.connect(set_gap)
+            ge.valueChanged.connect(set_gap)
+            ch.addWidget(ga)
+            ch.addWidget(ge)
             self.table.setCellWidget(r, 3, cbox)
             box = QWidget()
             h = QHBoxLayout(box)

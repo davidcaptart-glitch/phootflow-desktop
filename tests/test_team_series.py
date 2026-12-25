@@ -339,6 +339,49 @@ class TestTeamSeries(unittest.TestCase):
             self.assertAlmostEqual(els(it)["tag"]["y"] / d["h"], 0.05, 4)
             self.assertAlmostEqual(TS._cap_of(els(it)["word"], d["w"], d["h"]), 0.27, delta=0.01)
 
+    def test_row_cap_and_gap(self):
+        """Alto de las mayúsculas y hueco tras una letra, por fila: palabra inventada de cinco letras con acento al
+        final. Las filas sin ellos quedan como antes."""
+        import graphics_engine as G
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "wide"
+        a = TS.add_team(s, _cut(os.path.join(cfg, "a.png")), "Tervé")
+        b = TS.add_team(s, _cut(os.path.join(cfg, "b.png")), "Tervé")
+        TS.update_all(s, cfg)
+
+        def word(it):
+            d = G.load(it["design"])
+            return d, next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "word")
+        _d, plain0 = word(b)
+        a.update(cap=0.27, gap={"after": 3, "em": 0.10})
+        TS.update_all(s, cfg)
+        d, w = word(a)
+        _d, plain = word(b)
+        self.assertEqual({k: plain[k] for k in ("size", "x", "y", "spacing")},
+                         {k: plain0[k] for k in ("size", "x", "y", "spacing")})        # la otra fila, igual
+        self.assertNotIn("runs", plain)
+        self.assertAlmostEqual(TS._cap_of(w, d["w"], d["h"]), 0.27, delta=0.01)
+        gx0, _gy0, gx1, _gy1 = TS._glyphs(w)
+        self.assertAlmostEqual((gx1 - gx0) / d["w"], 0.905, delta=0.02)
+        self.assertEqual("".join(r["t"] for r in w["runs"]), w["text"])               # sigue siendo texto
+        # letras por columnas del contorno (el acento cae encima de su letra)
+        spans = []
+        for poly in G.text_outline(w).toSubpathPolygons():
+            r = poly.boundingRect()
+            spans.append([r.left(), r.right()])
+        spans.sort()
+        cols = []
+        for l0, r0 in spans:
+            if cols and l0 <= cols[-1][1]:
+                cols[-1][1] = max(cols[-1][1], r0)
+            else:
+                cols.append([l0, r0])
+        self.assertEqual(len(cols), 5)
+        gaps = [cols[i + 1][0] - cols[i][1] for i in range(4)]
+        self.assertGreater(gaps[2], max(gaps[0], gaps[1], gaps[3]))
+        self.assertIsNone(w["champ"].get("too_wide"))
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",

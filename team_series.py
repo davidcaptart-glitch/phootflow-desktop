@@ -238,6 +238,23 @@ def arrange(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
     return under
 
 
+def _gap_runs(word: dict, spacing: float) -> None:
+    """Un hueco mayor tras una letra (`champ["gap"]` = {after: n.º de letra, em}), para que quepa algo entre dos
+    letras (el entrenador). Sigue siendo texto: la letra n lleva su propia separación (`ls`) en un tramo."""
+    gap = (word.get("champ") or {}).get("gap") or {}
+    n, em = int(gap.get("after") or 0), float(gap.get("em") or 0)
+    word.pop("runs", None)
+    t = word.get("text", "")
+    if n <= 0 or em <= 0:
+        return
+    idx = [i for i, c in enumerate(t) if c != "\n"]
+    if n >= len(idx):
+        return
+    i = idx[n - 1]
+    word["runs"] = [r for r in ({"t": t[:i]}, {"t": t[i], "ls": round(spacing + em * 20, 3)}, {"t": t[i + 1:]})
+                    if r["t"]]
+
+
 def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
     """Apaisado. El equipo, lo más grande que quepa (`WIDE_TEAM_H` del alto, `WIDE_TEAM_W` del ancho) con los pies
     en `WIDE_FEET`; la palabra, de lado a lado sin tocar escudo ni etiqueta y con las cabezas tapando solo su tercio
@@ -285,7 +302,9 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     w_k = (gx1 - gx0) / word["size"]                            # ancho de la palabra por punto de letra
     lines = max(1, word["text"].count("\n") + 1)
     last = word["text"].strip()[-1:] if word["text"].strip() else ""
-    bw = W * (WIDE_WORD_W_ACCENT if last in "ÍÉÀÓÚ" else WIDE_WORD_W)
+    bw = W * (WIDE_WORD_W_ACCENT if last in "ÍÉÀÓÚ" and not wch.get("cap") else WIDE_WORD_W)   # con el alto fijado,
+    # el acento sobresale por encima y la palabra llena el ancho de siempre
+    _gap_runs(word, spacing0)
     wch.pop("too_wide", None)
     if wch.get("cap"):                                          # alto de la H fijado (estilo o fila): el alto manda
         size = float(wch["cap"]) * H / cap_k
@@ -306,7 +325,17 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     n = len(max(word["text"].split("\n"), key=len))
     if size * w_k < bw * 0.97 and n > 1:
         extra = (bw - size * w_k) / (n - 1) / size              # en em
-        word["spacing"] = round(spacing0 + min(extra, WIDE_TRACK) * 20, 2)
+        word["spacing"] = round(spacing0 + (extra if wch.get("cap") else min(extra, WIDE_TRACK)) * 20, 2)
+    _gap_runs(word, word["spacing"])
+    if wch.get("cap") and n > 1:                                # con el alto fijado, al ancho justo: se mide y corrige
+        for _ in range(2):
+            word["h"] = G.text_height(word)
+            gx0, _gy0, gx1, _gy1 = _glyphs(word)
+            err = (bw - (gx1 - gx0)) / (n - 1) / size
+            if abs(err) * size * (n - 1) < bw * 0.003:
+                break
+            word["spacing"] = round(word["spacing"] + err * 20, 3)
+            _gap_runs(word, word["spacing"])
     word["h"] = G.text_height(word)
     word["fit_h"] = word["h"] + 0.5
     probe.update(size=word["size"], size_max=word["size"], x=0.0, y=0.0, spacing=word["spacing"])
@@ -745,6 +774,11 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     team["champ"]["dx"] = float(it.get("team_dx") or 0.0)
     style = s.get("style") or {}
     _style_pre(by, style, W, H)
+    wch = by["word"]["champ"]
+    if it.get("cap"):                                         # excepciones de la fila sobre el estilo
+        wch["cap"] = float(it["cap"])
+    if it.get("gap"):
+        wch["gap"] = dict(it["gap"])
     rgba = None
     import numpy as np
     if it.get("cutout") and os.path.exists(it["cutout"]):
