@@ -954,6 +954,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Texto detrás de la persona", "graphics.object.text_behind"),
             ("La foto dentro del texto", "graphics.text.photo_fill"),
             ("Sacar la foto del texto", "graphics.text.photo_out"),
+            ("Texto en onda", "graphics.text.wave"), ("Quitar la onda", "graphics.text.wave_off"),
             ("La persona sale del marco", "graphics.object.pop_out"),
             ("Quitar la persona delante", "graphics.object.front_remove"),
             ("Colores del club (Campeones)…", "graphics.object.champions_colors"),
@@ -1201,6 +1202,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.object.front_remove": self.person_front_remove,
             "graphics.text.photo_fill": self.text_photo_fill,
             "graphics.text.photo_out": self.text_photo_out,
+            "graphics.text.wave": lambda: self.text_wave(True),
+            "graphics.text.wave_off": lambda: self.text_wave(False),
             "graphics.edit.paste_style": self.paste_style,
             "graphics.edit.select_all": self.select_all, "graphics.edit.escape": self.escape,
             "graphics.object.group": self.group, "graphics.object.ungroup": self.ungroup,
@@ -1843,6 +1846,27 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
                                    "la foto del texto»")
             return True
         return False
+
+    def text_wave(self, on: bool, amount: float = 35.0, waves: float = 1.5) -> int:
+        """«Texto en onda»: las letras suben y bajan con una onda (el texto sigue siendo texto; la curva se quita, no
+        van juntas). «Quitar la onda» lo deja recto. Un paso de Ctrl+Z."""
+        els = [e for e in self.selected() if e.get("type") == "text" and not e.get("locked")]
+        for el in els:
+            if on:
+                old = el.get("wave") if isinstance(el.get("wave"), dict) else {}
+                el["wave"] = {"amount": old.get("amount", amount), "waves": old.get("waves", waves),
+                              "phase": old.get("phase", 0.0)}
+                el["curve"] = 0.0
+            else:
+                el.pop("wave", None)
+            it = self.items.get(el["id"])
+            if it:
+                it.sync()
+        if els:
+            self.canvas.viewport().update()
+            self.commit()
+            self.build_props()
+        return len(els)
 
     def text_photo_out(self) -> bool:
         import graphics_wordphoto as GW

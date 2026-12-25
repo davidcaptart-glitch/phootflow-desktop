@@ -30,6 +30,9 @@ FX = OrderedDict([
     ("glow", ("Resplandor", {"blur": 50, "alpha": 80, "color": "#FFE066"})),
     ("mist", ("Neblina", {"blur": 30, "alpha": 70, "color": "#2B7533"})),
     ("extrude", ("3D", {"depth": 50, "dir": 45, "color": "#05070F"})),
+    ("long", ("Sombra larga", {"length": 60, "dir": 45, "alpha": 55, "fade": 100, "color": "#05070F"})),
+    ("ink", ("Tinta", {"amount": 50, "bleed": 40})),
+    ("dots", ("Trama de puntos", {"size": 40, "thick": 30})),
 ])
 
 # parámetro: (etiqueta, mínimo, máximo)
@@ -37,6 +40,8 @@ PARAMS = {
     "offset": ("Distancia", 0, 100), "dir": ("Dirección", -180, 180), "blur": ("Desenfoque", 0, 100),
     "alpha": ("Opacidad", 0, 100), "thick": ("Grosor", 1, 100), "amount": ("Intensidad", 0, 100),
     "round": ("Redondez", 0, 100), "spread": ("Margen", 0, 100), "depth": ("Profundidad", 1, 100),
+    "length": ("Largo", 1, 100), "fade": ("Desvanecer", 0, 100), "bleed": ("Corrido", 0, 100),
+    "size": ("Tamaño del punto", 1, 100),
 }
 PAIRS = OrderedDict([
     ("cian-magenta", ("#00E5FF", "#FF2BD6")), ("azul-rojo", ("#2F6BFF", "#FF3B3B")),
@@ -81,7 +86,7 @@ STYLES = [
 ]
 
 _KEYS = ("text", "font", "size", "bold", "italic", "spacing", "line", "w", "upper", "align", "curve", "color",
-         "grad", "tfx", "shadow", "outline", "outline_w", "runs", "list")
+         "grad", "tfx", "shadow", "outline", "outline_w", "runs", "list", "wave")
 _layers_cache: OrderedDict = OrderedDict()
 _blur_cache: OrderedDict = OrderedDict()
 
@@ -96,8 +101,9 @@ def params(el: dict) -> dict:
 
 def active(el: dict) -> bool:
     """¿Hace falta el pintor de efectos? (si no, el texto se dibuja con el maquetado normal, más rápido)."""
+    import graphics_engine as G
     return (params(el)["type"] != "none" or bool(el.get("grad")) or bool(el.get("shadow"))
-            or float(el.get("outline_w", 0.0)) > 0 or abs(float(el.get("curve", 0.0))) >= 1)
+            or float(el.get("outline_w", 0.0)) > 0 or abs(float(el.get("curve", 0.0))) >= 1 or G.wave_on(el))
 
 
 def has_blur(el: dict) -> bool:
@@ -135,6 +141,70 @@ def _vec(p, scale):
     a = math.radians(float(p.get("dir", 45)))
     d = float(p.get("offset", 50)) * scale
     return math.cos(a) * d, math.sin(a) * d
+
+
+def _long_shadow(path, dx: float, dy: float):
+    """La silueta arrastrada de 0 a (dx, dy): uniones por mitades (64 copias con 6 uniones)."""
+    acc = path.simplified()
+    n = 8
+    while n < 1024 and math.hypot(dx, dy) / n > 1.0:   # copias a menos de una unidad: sin escalones
+        n *= 2
+    step = 1
+    while step < n:
+        acc = acc.united(_moved(acc, dx * step / n, dy * step / n)).simplified()
+        step *= 2
+    return acc
+
+
+def _rough(path, amp: float, step: float, seed: float = 1.7):
+    """Bordes de tinta: el contorno remuestreado y movido hacia fuera o dentro con un ruido fijo (siempre igual)."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPainterPath, QPolygonF
+    out = QPainterPath()
+    out.setFillRule(Qt.OddEvenFill)
+    for poly in path.toSubpathPolygons():
+        pts = [(poly[i].x(), poly[i].y()) for i in range(poly.count())]
+        if len(pts) < 3:
+            continue
+        dense = []
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+            seg = math.hypot(x1 - x0, y1 - y0)
+            m = max(1, int(seg / max(step, 1e-3)))
+            dense += [(x0 + (x1 - x0) * j / m, y0 + (y1 - y0) * j / m) for j in range(m)]
+        q = QPolygonF()
+        n = len(dense)
+        run = 0.0
+        for i, (x, y) in enumerate(dense):
+            ax, ay = dense[i - 1]
+            bx, by = dense[(i + 1) % n]
+            tx, ty = bx - ax, by - ay
+            ln = math.hypot(tx, ty) or 1.0
+            run += ln / 2
+            u = run / max(step, 1e-3)                      # por la distancia recorrida: igual a cualquier escala
+            nz = math.sin(u * 0.5 + seed) * 0.6 + math.sin(u * 0.19 + seed * 2.3) * 0.3 + math.sin(u * 1.3) * 0.1
+            q.append(QPointF(x - ty / ln * amp * nz, y + tx / ln * amp * nz))
+        out.addPolygon(q)
+        out.closeSubpath()
+    return out
+
+
+def _dots(path, gap: float):
+    """Trama de puntos dentro de las letras (en fila de tresbolillo)."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPainterPath
+    r = path.boundingRect()
+    dots = QPainterPath()
+    dots.setFillRule(Qt.WindingFill)
+    rad = gap * 0.42
+    y, row = r.top(), 0
+    while y <= r.bottom() + gap:
+        x = r.left() + (gap / 2 if row % 2 else 0)
+        while x <= r.right() + gap:
+            dots.addEllipse(QPointF(x, y), rad, rad)
+            x += gap
+        y += gap * 0.866
+        row += 1
+    return dots.intersected(path)
 
 
 def _line_boxes(el, path, pad_x, pad_y, rr):
@@ -227,6 +297,33 @@ def layers(el: dict) -> list[dict]:
         a = float(p["alpha"]) / 100
         out.append({"k": "blur", "path": path, "color": _hex(_col(p["color"], a * 0.514)), "r": r * 2.5, "dx": 0, "dy": 0})
         out.append({"k": "blur", "path": path, "color": _hex(_col(p["color"], a * 0.486)), "r": r, "dx": 0, "dy": 0})
+    elif t == "long":                        # sombra larga: la silueta arrastrada, desvaneciéndose
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QLinearGradient
+        a = math.radians(float(p.get("dir", 45)))
+        ln = float(p["length"]) * s * 0.015
+        dx, dy = math.cos(a) * ln, math.sin(a) * ln
+        shp = _long_shadow(path, dx, dy)
+        c = _col(p["color"], float(p["alpha"]) / 100)
+        b = path.boundingRect().center()
+        g = QLinearGradient(QPointF(b.x(), b.y()), QPointF(b.x() + dx, b.y() + dy))
+        g.setColorAt(0, c)
+        end = _col(p["color"], float(p["alpha"]) / 100 * (1 - float(p["fade"]) / 100))
+        g.setColorAt(1, end)
+        from PySide6.QtGui import QBrush
+        out.append({"k": "fill", "path": shp, "brush": QBrush(g), "color": _hex(c)})
+    elif t == "ink":                         # tinta: bordes que se corren y un poco de tinta alrededor
+        amp = float(p["amount"]) * s * 0.00018
+        rough = _rough(path, amp, max(0.6, s * 0.012))
+        if float(p["bleed"]) > 0:
+            out.append({"k": "blur", "path": rough, "color": _hex(_col(col, 0.35)),
+                        "r": max(0.4, float(p["bleed"]) * s * 0.0006), "dx": 0, "dy": 0})
+        main = {"k": "fill", "path": rough, "brush": main_brush, "color": col}
+    elif t == "dots":                        # trama de puntos: las letras hechas de puntos, con su borde fino
+        gap = s * (0.03 + float(p["size"]) * 0.0012)
+        main = {"k": "fill", "path": _dots(path, gap), "brush": main_brush, "color": col}
+        if float(p["thick"]) > 0:
+            out.append({"k": "stroke", "path": path, "color": col, "w": float(p["thick"]) * s * 0.0006})
     elif t == "extrude":
         depth = float(p["depth"]) * s * 0.003
         step = max(0.6, s * 0.006)

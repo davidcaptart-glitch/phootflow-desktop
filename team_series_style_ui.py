@@ -28,14 +28,14 @@ GROUPS = (("font", "Letra", ("font", "bold", "italic", "upper"), True),
           ("size", "Alto, ancho y separación", ("cap", "letter_w", "spacing", "line", "size", "stretch"), True),
           ("color", "Color", ("color", "grad", "fill", "stroke", "stroke_w"), True),
           ("fx", "Efecto", ("tfx", "shadow", "outline", "outline_w", "opacity", "blend"), True),
-          ("shape", "Forma", ("curve", "align", "radius", "rot"), True),
+          ("shape", "Forma", ("curve", "wave", "align", "radius", "rot"), True),
           ("place", "Sitio de la palabra", ("cx", "y", "x", "w", "h", "hidden"), False))
 WORDS = {"font": "la letra", "bold": "la letra", "italic": "la letra", "upper": "la letra",
          "size": "el tamaño", "size_max": "el tamaño", "cap": "el tamaño", "stretch": "el ancho",
          "letter_w": "el ancho", "spacing": "la separación", "line": "la separación",
          "color": "el color", "grad": "el color", "fill": "el color", "stroke": "el color", "stroke_w": "el color",
          "tfx": "el efecto", "shadow": "el efecto", "outline": "el efecto", "outline_w": "el efecto",
-         "opacity": "la opacidad", "blend": "la opacidad", "curve": "la forma", "align": "la forma",
+         "opacity": "la opacidad", "blend": "la opacidad", "curve": "la forma", "wave": "la forma", "align": "la forma",
          "radius": "la forma", "rot": "el giro", "x": "el sitio", "y": "el sitio", "w": "el tamaño",
          "h": "el tamaño", "cx": "el sitio", "hidden": "lo que se ve"}
 ONLY_HERE = ("text", "runs", "path", "fit_h", "zoom", "fx", "fy", "adj", "locked")   # de cada cartel, no estilo
@@ -885,8 +885,6 @@ class StylePage(QWidget):
             self.shape_btns[k] = b
             shapes.addWidget(b)
             b.clicked.connect(lambda _=False, k=k: self.set_shape(k))
-        self.shape_btns["wave"].setEnabled(False)
-        self.shape_btns["wave"].setToolTip("Próximamente: GRAPHICS aún no escribe un texto en onda")
         lv.addLayout(shapes)
         self.curve = _Slider("Curva", 0, 100)
         self.curve.moved.connect(lambda _x: self.set_shape(None))
@@ -1001,8 +999,13 @@ class StylePage(QWidget):
             if t["type"] == cur.get("type") and t.get("color", "") == cur.get("color", ""):
                 self.fx.setCurrentIndex(self.fx.count() - 1)
         curve = float(self.value("curve") or 0)
-        self.curve.set(abs(curve) / CURVE_DEG)
-        self.shape_btns["flat" if abs(curve) < 1 else ("arc" if curve > 0 else "valley")].setChecked(True)
+        wave = self.value("wave")
+        if isinstance(wave, dict) and float(wave.get("amount") or 0) > 0:
+            self.curve.set(float(wave["amount"]))
+            self.shape_btns["wave"].setChecked(True)
+        else:
+            self.curve.set(abs(curve) / CURVE_DEG)
+            self.shape_btns["flat" if abs(curve) < 1 else ("arc" if curve > 0 else "valley")].setChecked(True)
         y, y0 = self.touched.get("y"), self.base.get("y")
         self.place_btns["same" if y is None or y0 is None or abs(y - y0) < 1e-4
                         else ("up" if y < y0 else "down")].setChecked(True)
@@ -1025,6 +1028,12 @@ class StylePage(QWidget):
         if k != "flat" and deg < 1:                 # Arco sin curva: una curva de partida
             deg = 17 * CURVE_DEG
             self.curve.set(17)
+        if k == "wave":                             # Onda: la barra de la curva da lo alta que es
+            self.set_key("curve", 0.0)
+            self.set_key("wave", {"amount": float(min(100, max(5, self.curve.bar.value()))), "waves": 1.5,
+                                  "phase": 0.0})
+            return
+        self.set_key("wave", False)
         self.set_key("curve", 0.0 if k == "flat" else (deg if k == "arc" else -deg))
 
     def set_place(self, k: str) -> None:

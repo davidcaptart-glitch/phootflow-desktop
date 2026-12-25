@@ -151,3 +151,52 @@ class TestWordPhoto(unittest.TestCase):
         self.assertTrue(v.action_handlers()["graphics.text.photo_out"]())
         self.assertEqual([e.get("name") for e in v.d["elements"]], ["la foto", "el título"])
         self.assertNotIn("photo_fill", _el(v.d, "el título"))
+
+
+class TestTextEffectsAndWave(unittest.TestCase):
+    """Más efectos de texto (sombra larga, tinta, trama de puntos) y el texto en onda (D-432, pieza 5)."""
+
+    def setUp(self):
+        self.cfg = tempfile.mkdtemp()
+        self.v = graphics.GraphicsView(self.cfg)
+        self.addCleanup(self.v.shutdown)
+        d = G.ensure_pages(G.new_design(1000, 600, name="Efectos"))
+        t = G.text_el(d, "ONDA", "title", x=100.0, y=150.0, w=800.0, color="#F50D8A", name="el título")
+        t.update(size=200.0, size_max=200.0, bold=True, h=260.0)
+        d["elements"].append(t)
+        G.sync_page(d)
+        self.v.load_design(d)
+        for it in self.v.canvas.sc.items():
+            if hasattr(it, "el"):
+                it.setSelected(True)
+        self.h = self.v.action_handlers()
+
+    def test_effects_wave_save_export_undo(self):
+        v = self.v
+        plain = _png(v.d, os.path.join(self.cfg, "0.png"))
+        seen = []
+        for k in ("long", "ink", "dots"):
+            self.assertIn("graphics.textfx." + k, self.h)
+            self.h["graphics.textfx." + k]()
+            self.assertEqual(_el(v.d, "el título")["tfx"]["type"], k)
+            img = _png(v.d, os.path.join(self.cfg, k + ".png"))
+            self.assertGreater(np.abs(img - plain).sum(), 0)                     # se ve distinto
+            seen.append(img)
+        self.assertGreater(np.abs(seen[0] - seen[1]).sum(), 0)
+        n = len(v.undo_st)
+        self.assertEqual(self.h["graphics.text.wave"](), 1)
+        self.assertEqual(len(v.undo_st), n + 1)
+        t = _el(v.d, "el título")
+        self.assertEqual(t["wave"]["waves"], 1.5)
+        self.assertEqual(t["text"], "ONDA")                                     # sigue siendo texto
+        waved = _png(v.d, os.path.join(self.cfg, "w.png"))
+        self.assertGreater(np.abs(waved - seen[-1]).sum(), 0)
+        v.save_now()
+        back = _el(G.load(v.doc_path()), "el título")
+        self.assertEqual((back["tfx"]["type"], back["wave"]["amount"]), ("dots", 35.0))
+        G.export_image_pdf(v.d, os.path.join(self.cfg, "w.pdf"), G.ImageCache(), 0.25, cmyk=True)
+        self.assertGreater(os.path.getsize(os.path.join(self.cfg, "w.pdf")), 0)
+        self.h["graphics.text.wave_off"]()
+        self.assertNotIn("wave", _el(v.d, "el título"))
+        v.undo()
+        self.assertIn("wave", _el(v.d, "el título"))

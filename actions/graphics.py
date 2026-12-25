@@ -131,6 +131,8 @@ ACTIONS = [
     _doc("text.photo_fill", "La foto dentro del texto", via="menu",
          keywords="palabra silueta foto dentro letras rellenar texto imagen marco"),
     _doc("text.photo_out", "Sacar la foto del texto", via="menu", keywords="palabra foto quitar sacar letras"),
+    _doc("text.wave", "Texto en onda", via="menu", keywords="onda ondulado ola texto letras suben bajan"),
+    _doc("text.wave_off", "Quitar la onda", via="menu", keywords="onda quitar recto texto"),
     _doc("object.remove_bg_group", "Recortar el equipo…", via="menu",
          keywords="quitar fondo grupo equipo plantilla personas"),
     _doc("object.team_retouch", "Repasar el recorte del equipo…", via="menu",

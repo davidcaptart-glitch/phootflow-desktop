@@ -1337,20 +1337,61 @@ def text_outline(el: dict):
     p = QPainterPath()
     p.setFillRule(Qt.WindingFill)
     lays, _ = _text_layout(el)
+    glyphs = []
     for lay in lays:
         for run in lay.glyphRuns():
             raw = run.rawFont()
             for gi, pos in zip(run.glyphIndexes(), run.positions()):
-                p.addPath(QTransform.fromTranslate(pos.x(), pos.y()).map(raw.pathForGlyph(gi)))
-    for _, r in _decorations(el):
-        p.addRect(r)
+                glyphs.append(QTransform.fromTranslate(pos.x(), pos.y()).map(raw.pathForGlyph(gi)))
+    for g in _wave_glyphs(glyphs, el):
+        p.addPath(g)
+    if not wave_on(el):
+        for _, r in _decorations(el):
+            p.addRect(r)
     return p
 
 
+def wave_on(el: dict) -> bool:
+    w = el.get("wave")
+    return isinstance(w, dict) and float(w.get("amount") or 0) > 0
+
+
+def _wave_glyphs(glyphs: list, el: dict) -> list:
+    """Texto en onda (D-432): cada letra sube o baja con un seno a lo ancho y se inclina con la onda, sin deformarse
+    (`el["wave"]` = {amount 0..100 = alto de la onda respecto a la letra, waves = cuántas ondas a lo ancho, phase en
+    grados}). El subrayado y el tachado no siguen la onda: no se pintan."""
+    if not wave_on(el) or not glyphs:
+        return glyphs
+    from PySide6.QtGui import QTransform
+    w = el["wave"]
+    boxes = [g.boundingRect() for g in glyphs]
+    real = [b for b in boxes if b.width() > 0]
+    if not real:
+        return glyphs
+    left = min(b.left() for b in real)
+    width = max(b.right() for b in real) - left
+    if width <= 0:
+        return glyphs
+    amp = float(w["amount"]) / 100 * float(el.get("size", 24)) * 0.45
+    k = 2 * math.pi * max(0.25, float(w.get("waves") or 1.5)) / width
+    ph = math.radians(float(w.get("phase") or 0))
+    out = []
+    for g, b in zip(glyphs, boxes):
+        if b.width() <= 0:
+            out.append(g)
+            continue
+        cx, cy = b.center().x(), b.center().y()
+        u = (cx - left) * k + ph
+        ang = math.degrees(math.atan(amp * k * math.cos(u))) * 0.4
+        t = QTransform().translate(cx, cy + amp * math.sin(u)).rotate(ang).translate(-cx, -cy)
+        out.append(t.map(g))
+    return out
+
+
 def _textfx_active(el: dict) -> bool:
-    """Efecto de texto o degradado: lo pinta graphics_textfx (el texto liso sigue por el camino rápido)."""
+    """Efecto de texto, degradado u onda: lo pinta graphics_textfx (el texto liso sigue por el camino rápido)."""
     t = (el.get("tfx") or {}).get("type", "none")
-    return (t not in ("", "none")) or bool(el.get("grad"))
+    return (t not in ("", "none")) or bool(el.get("grad")) or wave_on(el)
 
 
 def outline_text_el(el: dict) -> dict:

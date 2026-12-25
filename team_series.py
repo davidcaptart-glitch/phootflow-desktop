@@ -724,7 +724,7 @@ def manual(e: dict) -> dict:
 # cartel (fracción del ancho o del alto), para que valga en otra medida. Nunca el texto de cada equipo ni lo de su
 # foto. Sin `style`, todo como siempre.
 STYLE_TEXT = ("font", "bold", "italic", "upper", "color", "grad", "outline", "outline_w", "shadow", "tfx", "curve",
-              "align", "line", "spacing", "stretch", "size")
+              "align", "line", "spacing", "stretch", "size", "wave")
 STYLE_SHAPE = ("fill", "stroke", "stroke_w", "radius")
 STYLE_COMMON = ("opacity", "blend", "hidden", "rot", "x", "y", "w", "h")
 REL_W = ("x", "w")                            # se guardan como fracción del ancho…
@@ -742,7 +742,7 @@ STYLE_NAMES = {"word": "la palabra", "sub": "la línea aparte", "rule": "las ray
                "year": "el año", "crest": "el escudo", "team": "el equipo", "shade": "el degradado",
                "bg": "el fondo", "shadow": "la sombra", "reflection": "el reflejo"}
 PRE_WORD = ("font", "bold", "italic", "upper", "color", "grad", "outline", "outline_w", "shadow", "tfx", "curve",
-            "align", "opacity", "blend", "hidden", "rot")
+            "align", "opacity", "blend", "hidden", "rot", "wave")
 
 
 def _rel(k: str, v, W: float, H: float, to_rel: bool):

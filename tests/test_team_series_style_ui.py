@@ -183,7 +183,11 @@ class StyleTabTest(unittest.TestCase):
         self.assertEqual(part["tfx"], {"type": "outline", "thick": 50, "color": "#1F4FD1"})
         self.assertGreater(part["curve"], 0)
         self.assertLess(part["y"], page.base["y"])
-        self.assertFalse(page.shape_btns["wave"].isEnabled())           # Onda: aún no
+        self.assertTrue(page.shape_btns["wave"].isEnabled())            # Onda (D-432)
+        page.shape_btns["wave"].click()
+        self.assertEqual((page.part()["word"]["curve"], page.part()["word"]["wave"]["waves"]), (0.0, 1.5))
+        page.shape_btns["arc"].click()
+        self.assertIs(page.part()["word"]["wave"], False)
         self.assertEqual({it["id"]: text(it["design"]) for it in self.its}, before)   # nada cambió aún
         dlg = page.apply_all()
         self.addCleanup(dlg.deleteLater)
