@@ -9,11 +9,16 @@ medidas **sin tocar código**: basta un JSON.
      "palette": {"bg", "ink", "accent", ...: "#RRGGBB"},
      "club_colors": {"bg": 0, "accent": 1},     # qué color de la paleta toma cada color del club (si el club los tiene)
      "fonts": {"display": {"family", "bold", "italic", "fallback": [...]}, "text": {...}},
+     "optional": {hueco u opción: encendido de fábrica},  # se enciende o apaga con un clic en cada pack
      "pieces": {pieza: {"post": [capas], "story": [capas], "poster": [capas]}}}
 
 Cada medida es opcional salvo «post»: la que falta usa las capas de «post» a su tamaño (van en 0..1). Una capa:
 
-    {"type": "rect" | "ellipse" | "triangle" | "line" | "text" | "photo" | "crest" | "score" | "list" | "pitch",
+    {"type": "rect" | "ellipse" | "triangle" | "line" | "text" | "photo" | "crest" | "score" | "list" | "pitch"
+             | "rays" | "dots" | "confetti" | "grid" | "figure" (dibujos de `packs.shapes`),
+     "when" / "unless": la capa va solo si ese hueco u opción («sepia») está encendido / apagado (`optional`),
+     "grad": degradado en un rectángulo {"c1", "a1", "c2", "a2", "angle"}, "adj": retoque de la foto,
+     "start": en una lista, desde qué fila (dos columnas),
      "slot": hueco que pinta (None = adorno), "box": [x, y, w, h] en 0..1 de la pieza, "rot": grados,
      "color" / "fill": clave de la paleta o «#RRGGBB», "opacity",
      # texto
@@ -43,7 +48,8 @@ FORMAT = "phootflow-pack-style"
 VERSION = 1
 EXT = ".pfestilo"
 ASSET_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "packs", "estilos")
-TYPES = ("rect", "ellipse", "triangle", "line", "text", "photo", "crest", "score", "list", "pitch")
+TYPES = ("rect", "ellipse", "triangle", "line", "text", "photo", "crest", "score", "list", "pitch",
+         "rays", "dots", "confetti", "grid", "figure")             # las cinco últimas: packs.shapes
 SIZES = ("post", "story", "poster")
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -118,8 +124,10 @@ def problems(st: dict) -> list[dict]:
     except KeyError:
         return [{"level": "error", "piece": "", "text": f"No hay packs de tipo «{st.get('kind')}»."}]
     names = K.slot_names(kind["id"])
+    groups = {L.get(k) for sz in (st.get("pieces") or {}).values() for v in sz.values() for L in v
+              for k in ("when", "unless") if isinstance(L, dict)}
     for sid in st.get("optional") or {}:
-        if sid not in names:
+        if sid not in names and sid not in groups:
             out.append({"level": "warn", "piece": "", "text": f"«{sid}» no es un hueco: no se puede encender ni apagar."})
     pal, fonts = st.get("palette", {}), st.get("fonts", {})
     for pc in kind["pieces"]:
@@ -129,6 +137,7 @@ def problems(st: dict) -> list[dict]:
             continue
         for sz, layers in sizes.items():
             placed = {L["slot"] for L in layers if L.get("slot")}
+            fields = {f for L in layers for f in re.findall(r"{(\w+)}", str(L.get("format", "")) + str(L.get("text", "")))}
             for L in layers:
                 if L.get("slot") and L["slot"] not in names:
                     out.append({"level": "error", "piece": pc["id"],
@@ -142,7 +151,7 @@ def problems(st: dict) -> list[dict]:
                     out.append({"level": "error", "piece": pc["id"],
                                 "text": f"«{pc['name']}» usa la letra «{L.get('font')}», que no está en el estilo."})
             for s in pc["slots"]:
-                if s["required"] and s["id"] not in placed and sz == "post":
+                if s["required"] and s["id"] not in placed and s["bind"] not in fields and sz == "post":
                     out.append({"level": "warn", "piece": pc["id"],
                                 "text": f"«{pc['name']}» no enseña «{s['id']}», que es obligatorio."})
     return out

@@ -195,7 +195,7 @@ class Guides(unittest.TestCase):
         """Jornada de partido (D-406): cada negrita existe y dice lo del dorsal y que nada se publica solo."""
         self._check_guide("packs-jornada-de-partido", [os.path.join("packs", "view.py"),
                                                         os.path.join("sports", "view.py"), "graphics.py"],
-                          skip=("Grada", "Crónica"))
+                          skip=("Grada", "Crónica", "Retro", "Minimalista", "Cantera"))
         body = next(g for g in self.guides if g["id"] == "packs-jornada-de-partido")["body_md"]
         for x in ("solo con su dorsal", "Nada se publica en redes por ti", "nunca se pisa"):
             self.assertIn(x, body)

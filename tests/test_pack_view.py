@@ -118,7 +118,7 @@ class TestPackView(unittest.TestCase):
         """Desde GRAPHICS: estilo y origen de los datos; sin clubes, «Los escribo yo»."""
         cfg = os.path.join(self.root, "cfg")
         dlg = PV.from_graphics(cfg)
-        self.assertEqual(dlg.styles.count(), 2)
+        self.assertEqual(dlg.styles.count(), 5)
         self.assertTrue(dlg.r_manual.isChecked() and not dlg.r_sports.isEnabled())
         self.assertFalse(dlg.r_table.isEnabled())
         dlg.styles.setCurrentRow(1)

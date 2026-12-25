@@ -56,11 +56,11 @@ class TestStyles(unittest.TestCase):
         self.assertIn("3-1", texts)
 
     def test_builtin_styles(self):
-        """Grada y Crónica, de fábrica: sin problemas y con las cinco piezas en las tres medidas."""
+        """Los cinco de fábrica: sin problemas y con las cinco piezas en las tres medidas."""
         ids = [s["id"] for s in ST.all_styles()]
-        self.assertEqual(ids[:2], ["grada", "cronica"])
+        self.assertEqual(ids[:5], ["grada", "cronica", "retro", "minimalista", "cantera"])
         pack = PE.new_pack("match", "grada", data())
-        for sid in ("grada", "cronica"):
+        for sid in ids[:5]:
             st = ST.get(sid)
             self.assertEqual(ST.problems(st), [], sid)
             for pc in K.kind("match")["pieces"]:
@@ -71,6 +71,40 @@ class TestStyles(unittest.TestCase):
         d, _ = PR.design(pack, "alineacion", "post", ST.get("grada"))
         self.assertIn("N.º 11", [e.get("text") for e in d["elements"]])      # sin permiso, solo el dorsal
         self.assertNotIn("NIETO", " ".join(str(e.get("text", "")) for e in d["elements"]).upper())
+        for sid in ("retro", "cantera", "minimalista"):                     # en rejilla o en lista, igual
+            d, _ = PR.design(pack, "alineacion", "post", ST.get(sid))
+            texts = " ".join(str(e.get("text", "")) for e in d["elements"]).upper()
+            self.assertIn("N.º 11", texts.replace("N.º", "N.º"))
+            self.assertNotIn("NIETO", texts)
+
+    def test_new_styles(self):
+        """Retro, Cantera y Minimalista (D-409): Cantera trae marcador, goleadores y clasificación apagados; las
+        figuras de Cantera son dibujos (vectores) y no se deforman en la historia; Retro vira las fotos a sepia
+        y se puede apagar; los títulos de cada estilo con los datos."""
+        p = PE.new_pack("match", "cantera", data())
+        ca = ST.get("cantera")
+        self.assertEqual({k: PE.shown(p, ca, k) for k in ("score", "scorers", "table")},
+                         {"score": False, "scorers": False, "table": False})
+        d, _ = PR.design(p, "resultado", "post", ca)
+        self.assertNotIn("score", {e["pack"].get("slot") for e in d["elements"]})
+        PE.set_shown(p, "score", True)
+        d, _ = PR.design(p, "resultado", "post", ca)
+        self.assertIn("score", {e["pack"].get("slot") for e in d["elements"]})
+        for sz in ("post", "story"):
+            d, _ = PR.design(p, "mvp", sz, ca)
+            fig = [e for e in d["elements"] if e["type"] == "vector" and e.get("pack", {}).get("slot") == "number"]
+            self.assertTrue(fig)
+            self.assertAlmostEqual(fig[0]["w"] / fig[0]["h"], 100 / 160, places=2)
+        re_ = ST.get("retro")
+        p = PE.new_pack("match", "retro", data())
+        PE.set_photos(p, "previa", [os.path.join(os.path.dirname(__file__), "x.jpg")])
+        d, _ = PR.design(p, "previa", "post", re_)
+        self.assertTrue([e for e in d["elements"] if e["type"] == "image" and e.get("adj")])
+        PE.set_shown(p, "sepia", False)
+        d, _ = PR.design(p, "previa", "post", re_)
+        self.assertFalse([e for e in d["elements"] if e["type"] == "image" and e.get("adj")])
+        d, _ = PR.design(p, "resumen", "post", re_)
+        self.assertIn("ÁLBUM · 3-1", [e.get("text") for e in d["elements"]])
 
     def test_problems(self):
         bad = tiny_style()

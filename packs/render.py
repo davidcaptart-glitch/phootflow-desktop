@@ -19,6 +19,7 @@ import os
 import graphics_engine as G
 from packs import engine as PE
 from packs import kinds as K
+from packs import shapes as SH
 from packs import styles as ST
 
 SIZE_WORD = {"post": "post", "story": "historia", "poster": "cartel"}
@@ -87,7 +88,8 @@ def _items(L: dict, value) -> str:
     """Una lista (alineación, goleadores, puntos, clasificación) como texto de varias líneas."""
     rows = value or []
     out = []
-    for i, r in enumerate(rows[: int(L.get("max", 30))]):
+    start = int(L.get("start", 0))                    # una lista en dos columnas: la segunda empieza aquí
+    for i, r in enumerate(rows[start: start + int(L.get("max", 30))], start):
         fields = _Blank(r if isinstance(r, dict) else {"value": r})
         if isinstance(r, str):                      # «Vega 12' 58'» → {name} Vega, {minutes} 12' 58'
             m = re.match(r"(.*?)\s+(\d[\d+' ]*'.*)$", r)
@@ -104,6 +106,10 @@ def _items(L: dict, value) -> str:
             out.append(str(fields.get("label") or fields.get("value") or ""))
     t = "\n".join(out)
     return t.upper() if L.get("upper") else t
+
+
+def _alpha(hexc: str, a) -> str:
+    return hexc[:7] + f"{int(max(0.0, min(1.0, float(a))) * 255):02X}"
 
 
 LINE_NAMES = {"porteria": "Portería", "defensa": "Defensa", "medio": "Medio", "ataque": "Ataque", "": ""}
@@ -136,6 +142,8 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
         sid = L.get("slot")
         if sid and (sid not in slots or not PE.shown(pack, st, sid)):
             continue
+        if L.get("when") and not PE.shown(pack, st, L["when"]) or L.get("unless") and PE.shown(pack, st, L["unless"]):
+            continue                                  # capas que van con un hueco o una opción del estilo
         val = PE.value(pack, piece, sid) if sid else None
         st_slot = slots.get(sid) if sid else None
         if st_slot and st_slot.get("left"):
@@ -151,10 +159,32 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
                                                                              pal["ink"]),
                                  stroke=ST.color(pal, L.get("stroke"), "#00000000"),
                                  stroke_w=float(L.get("stroke_w", 0)) * W, radius=float(L.get("radius", 0)) * W))
+            if isinstance(L.get("grad"), dict):         # degradado: {"c1", "a1", "c2", "a2", "angle"}
+                g = L["grad"]
+                new[-1]["grad"] = {"c1": _alpha(ST.color(pal, g.get("c1"), "#000000"), g.get("a1", 1)),
+                                   "c2": _alpha(ST.color(pal, g.get("c2"), "#000000"), g.get("a2", 1)),
+                                   "angle": float(g.get("angle", 90))}
+        elif t == "rays":
+            new += SH.rays(x, y, w, h, L, pal)
+        elif t == "dots":
+            new += SH.dots(x, y, w, h, L, pal)
+        elif t == "confetti":
+            new += SH.confetti(x, y, w, h, L, pal)
+        elif t == "grid":
+            crest = None
+            if L.get("crest_cell") and "crest_club" in slots:
+                cv = PE.value(pack, piece, "crest_club")
+
+                def crest(cx, cy, cw, ch, out, cv=cv, L=L):
+                    out += _crest(cx, cy, cw, ch, cv if isinstance(cv, dict) else {}, st, pal,
+                                  dict(L, fill=L.get("crest_fill", "accent"), color=L.get("crest_color", "ink")))
+            new += SH.grid(x, y, w, h, val or [], L, pal, st, crest)
+        elif t == "figure":
+            num = val if sid else L.get("number", "")
+            new += SH.figure(x, y, w, h, "" if num is None else num, L, pal, st)
         elif t == "text":
-            if sid and L.get("text") and K.slots(pack["kind"], piece).get(sid, {}).get("bind") is None \
-                    and not PE.is_hand(pack, piece, sid):
-                L = dict(L, format=L["text"])         # un texto fijo que el estilo dice a su manera («el {weekday}»)
+            if sid and L.get("text") and not PE.is_hand(pack, piece, sid):
+                L = dict(L, format=L.get("format", "{value}").replace("{value}", L["text"]))         # un texto fijo que el estilo dice a su manera («el {weekday}»)
                 val = L["text"]
             text = _fmt(L, val if sid else L.get("text", ""), pack.get("data"))
             if not text:
@@ -192,6 +222,8 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
             else:
                 new.append(G.image_el(d, path, x=x, y=y, w=w, h=h, fx=float(L.get("fx", 0.5)),
                                       fy=float(L.get("fy", 0.5))))
+            if isinstance(L.get("adj"), dict):           # retoque de la foto del estilo (sepia, contraste…)
+                new[-1]["adj"] = {k: float(v) for k, v in L["adj"].items()}
         for el in new:
             el["rot"] = float(L.get("rot", 0))
             el["opacity"] = float(L.get("opacity", 1.0))

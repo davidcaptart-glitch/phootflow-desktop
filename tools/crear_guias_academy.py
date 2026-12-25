@@ -1541,7 +1541,8 @@ y quedan «por revisar»: mira cada una antes de guardarla.
          body_md="""## 1. Entrar
 Desde SPORTS: en **Eventos**, elige el partido y pulsa **Preparar las piezas**. Los equipos, la fecha, el campo, la
 competición, la alineación, los goleadores (o los puntos, en baloncesto) y el resultado ya vienen puestos. Desde
-GRAPHICS: Archivo › **Packs de diseños…**, eliges un estilo (**Grada** o **Crónica**) y de dónde salen los datos: de
+GRAPHICS: Archivo › **Packs de diseños…**, eliges un estilo (**Grada**, **Crónica**, **Retro**, **Minimalista** o
+**Cantera**) y de dónde salen los datos: de
 un partido de SPORTS o **Los escribo yo**, que también funciona sin SPORTS.
 
 ## 2. Los datos
@@ -1557,7 +1558,9 @@ confirmado quién sale en SPORTS. **Recortar la figura** quita el fondo en tu eq
 
 ## 4. Las piezas
 En **Piezas** ves las cinco en las tres medidas. Cambia el estilo arriba cuando quieras: los datos no se tocan. Si
-falta un dato (la hora, por ejemplo), lo pones o eliges **Dejarla así**: sale el hueco limpio. Si un nombre no cabe,
+falta un dato (la hora, por ejemplo), lo pones o eliges **Dejarla así**: sale el hueco limpio. Algunos estilos dejan
+encender o apagar cosas con un clic: Cantera, pensado para los pequeños, trae apagados el marcador, los goleadores y
+la clasificación, y Retro vira las fotos a sepia. Si un nombre no cabe,
 se encoge y, si aun así no se lee, te pide un nombre corto que solo se usa en las piezas. Escribe en una pieza para
 cambiar un texto a mano: ese texto ya no lo cambia SPORTS, y **Volver a enlazar** lo devuelve. Si después cambia el
 resultado en SPORTS, se dice qué cambia y en qué piezas: **Cambiar en estas**, **Una por una** o **Ahora no**. Doble

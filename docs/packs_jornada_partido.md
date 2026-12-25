@@ -13,7 +13,9 @@ Cinco piezas (previa, alineación, resultado, mejor jugador y resumen) en tres m
 | `packs/match_data.py` | Los datos de un partido de SPORTS, planos (`from_sports`) o vacíos para escribirlos a mano (`empty`). |
 | `packs/engine.py` (sin Qt) | El pack `.pfpack`: lo que enseña cada hueco (`seen`), lo puesto o movido a mano (`hand`, `box`) que un dato nuevo nunca pisa (`pending` → `apply` → `relink`), lo que falta (`missing`, «Dejarla así» = `leave`), nombres que no caben (`fit`, `long_names`, nombre corto solo para las piezas) y «Guardar como pack» (`as_template`/`save_template`: sin resultados, nombres, dorsales ni fotos). |
 | `packs/styles.py` (sin Qt) | El **estilo como datos**, separado de los huecos: paleta, colores del club, letras con alternativas y capas por pieza y medida en 0..1. `problems` con frase; biblioteca con guardar, duplicar, borrar, exportar e importar `.pfestilo` (los tuyos mandan por id). Un estilo nuevo vale para las cinco piezas y las tres medidas sin código. |
-| `assets/packs/estilos/` | Grada y Crónica, JSON. Letras que ya trae Windows (Impact, Georgia, Arial Black, Segoe UI): no se incluye ningún archivo de letra. |
+| `packs/shapes.py` | Dibujos que cualquier estilo usa con datos: rayos, trama, confeti, la alineación en rejilla (cromos o camisetas) y los personajes de Cantera (dibujos propios del pack, con la camiseta del club y el dorsal; no se deforman en ninguna medida). |
+| `packs/roundtrip.py` | Lo retocado en GRAPHICS vuelve al pack: un texto queda «a mano»; otro cambio deja esa pieza en esa medida retocada, con los datos al día en lo que no se tocó. |
+| `assets/packs/estilos/` | Grada, Crónica, Retro, Minimalista y Cantera (D-409), JSON. Un estilo puede traer cosas que se encienden con un clic (`optional`): Cantera, marcador, goleadores y clasificación apagados; Retro, fotos en sepia. Letras que ya trae Windows (Impact, Georgia, Arial Black, Segoe UI): no se incluye ningún archivo de letra. |
 | `packs/render.py` | Cada pieza en cada medida = un diseño de GRAPHICS con `el["pack"]` (pieza y hueco). Exporta PNG/JPG y el cartel en PDF de imprenta (sangrado y marcas de GRAPHICS), con nombres que no pisan. |
 | `packs/photos.py` (sin Qt) | Fotos de las sesiones del evento en el orden de `graphics_magic.session_photos`; no se proponen las de alguien sin permiso (`blocked`), las que tienen caras sin nadie confirmado o sugerencias sin confirmar (`unconfirmed`) ni las descartadas. |
 | `packs/view.py` | Ventana: Datos, Fotos, Piezas (retocar, avisos, datos nuevos de SPORTS), Exportar y Guardar como pack; `SourceDialog` = la entrada desde GRAPHICS (estilo y de dónde salen los datos). |
@@ -30,5 +32,5 @@ Decisión tomada al programar: las medidas que un estilo no dibuja usan las capa
 - Probar el recorte de la figura con una foto de juego de verdad (lo hará David).
 - Ventana para crear estilos (lleva su lámina); el motor ya guarda, duplica, importa y exporta.
 - «Desde una tabla» (próximamente) y los otros packs (boda, noche, mini sesión).
-- Lo retocado dentro de GRAPHICS (doble clic en una pieza) no vuelve al pack: se guarda como diseño suyo.
-- Los estilos Retro, Minimalista y Cantera (D-407), cada uno dibujado antes.
+- Minimalista avisará de las fotos flojas (la lámina lo pide; hoy no hay medida para eso en el pack).
+- Cantera: con permiso, poner la foto en lugar del personaje.

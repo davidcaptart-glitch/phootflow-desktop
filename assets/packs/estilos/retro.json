@@ -1,0 +1,1170 @@
+{
+ "id": "retro",
+ "name": "Retro",
+ "kind": "match",
+ "origin": "builtin",
+ "order": 3,
+ "description": "Un cromo antiguo: papel crema, rayos, tramado y la placa con el nombre.",
+ "palette": {
+  "bg": "#EFE2C2",
+  "paper": "#F6ECD3",
+  "ink": "#2B2118",
+  "blue": "#2747A8",
+  "blue2": "#3A5CC4",
+  "red": "#C8452C",
+  "red2": "#D9603F",
+  "yellow": "#E3A52F",
+  "yellow2": "#F0C257",
+  "green": "#2F7A5B",
+  "accent": "#E3A52F"
+ },
+ "club_colors": {
+  "blue": 0,
+  "yellow": 1
+ },
+ "optional": {
+  "sepia": true
+ },
+ "fonts": {
+  "display": {
+   "family": "Impact",
+   "fallback": [
+    "Arial Black",
+    "Arial"
+   ]
+  },
+  "text": {
+   "family": "Georgia",
+   "bold": true,
+   "fallback": [
+    "Times New Roman"
+   ]
+  }
+ },
+ "pieces": {
+  "previa": {
+   "post": [
+    {
+     "type": "rect",
+     "box": [
+      0.025,
+      0.02,
+      0.95,
+      0.96
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.007,
+     "radius": 0.035
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.045,
+      0.036,
+      0.91,
+      0.928
+     ],
+     "fill": "#00000000",
+     "stroke": "blue",
+     "stroke_w": 0.0025,
+     "radius": 0.022
+    },
+    {
+     "type": "rays",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.56
+     ],
+     "fill": "blue",
+     "color": "blue2",
+     "count": 24,
+     "center": [
+      0.5,
+      0.62
+     ],
+     "turn": 0
+    },
+    {
+     "type": "dots",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.56
+     ],
+     "color": "ink",
+     "opacity": 0.13,
+     "step": 0.018,
+     "toward": "bottom"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.56
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.004
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.12,
+      0.08,
+      0.76,
+      0.535
+     ],
+     "when": "sepia",
+     "adj": {
+      "sat": -55,
+      "warm": 45,
+      "contrast": 8
+     },
+     "cutout": true
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.12,
+      0.08,
+      0.76,
+      0.535
+     ],
+     "unless": "sepia",
+     "cutout": true
+    },
+    {
+     "type": "crest",
+     "slot": "crest_club",
+     "box": [
+      0.1,
+      0.085,
+      0.12,
+      0.1
+     ],
+     "fill": "yellow",
+     "color": "ink",
+     "font": "display"
+    },
+    {
+     "type": "crest",
+     "slot": "crest_rival",
+     "box": [
+      0.78,
+      0.5,
+      0.12,
+      0.1
+     ],
+     "fill": "red",
+     "color": "paper",
+     "font": "display"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.1,
+      0.64,
+      0.8,
+      0.075
+     ],
+     "fill": "red",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.008
+    },
+    {
+     "type": "text",
+     "slot": "club",
+     "box": [
+      0.12000000000000001,
+      0.6505,
+      0.76,
+      0.06
+     ],
+     "size": 0.052,
+     "font": "display",
+     "color": "paper",
+     "align": "center",
+     "upper": true,
+     "fit": true,
+     "format": "{value} – {rival}"
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.08,
+      0.745,
+      0.42,
+      0.14
+     ],
+     "size": 0.058,
+     "font": "display",
+     "color": "ink",
+     "text": "Hoy,\npartido",
+     "upper": true,
+     "line": 0.92
+    },
+    {
+     "type": "text",
+     "slot": "time",
+     "box": [
+      0.44,
+      0.735,
+      0.48,
+      0.15
+     ],
+     "size": 0.135,
+     "font": "display",
+     "color": "red",
+     "align": "right"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.905,
+      0.84,
+      0.0022
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.08,
+      0.915,
+      0.84,
+      0.034
+     ],
+     "size": 0.022,
+     "font": "text",
+     "color": "ink",
+     "align": "center",
+     "fit": true,
+     "format": "{date}   ★   {round}   ★   {place}"
+    }
+   ]
+  },
+  "alineacion": {
+   "post": [
+    {
+     "type": "rect",
+     "box": [
+      0.025,
+      0.02,
+      0.95,
+      0.96
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.007,
+     "radius": 0.035
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.045,
+      0.036,
+      0.91,
+      0.928
+     ],
+     "fill": "#00000000",
+     "stroke": "blue",
+     "stroke_w": 0.0025,
+     "radius": 0.022
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.055,
+      0.84,
+      0.085
+     ],
+     "fill": "blue",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.008
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.1,
+      0.0669,
+      0.7999999999999999,
+      0.068
+     ],
+     "size": 0.065,
+     "font": "display",
+     "color": "paper",
+     "align": "center",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "grid",
+     "slot": "lineup",
+     "box": [
+      0.08,
+      0.165,
+      0.84,
+      0.72
+     ],
+     "cols": 3,
+     "gap": 0.018,
+     "fills": [
+      "blue",
+      "red",
+      "green"
+     ],
+     "number_color": "paper",
+     "color": "ink",
+     "band_fill": "paper",
+     "band": 0.24,
+     "number_size": 0.5,
+     "label_size": 0.11,
+     "stroke": "ink",
+     "stroke_w": 0.003,
+     "radius": 0.004,
+     "crest_cell": true,
+     "crest_fill": "yellow",
+     "crest_color": "ink"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.905,
+      0.84,
+      0.0022
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.08,
+      0.915,
+      0.84,
+      0.034
+     ],
+     "size": 0.022,
+     "font": "text",
+     "color": "ink",
+     "align": "center",
+     "fit": true,
+     "format": "{competition}   ★   {round}   ★   {place}"
+    }
+   ]
+  },
+  "resultado": {
+   "post": [
+    {
+     "type": "rect",
+     "box": [
+      0.025,
+      0.02,
+      0.95,
+      0.96
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.007,
+     "radius": 0.035
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.045,
+      0.036,
+      0.91,
+      0.928
+     ],
+     "fill": "#00000000",
+     "stroke": "blue",
+     "stroke_w": 0.0025,
+     "radius": 0.022
+    },
+    {
+     "type": "rays",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.56
+     ],
+     "fill": "red",
+     "color": "red2",
+     "count": 24,
+     "center": [
+      0.5,
+      0.62
+     ],
+     "turn": 7
+    },
+    {
+     "type": "dots",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.56
+     ],
+     "color": "ink",
+     "opacity": 0.13,
+     "step": 0.018,
+     "toward": "bottom"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.56
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.004
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.1,
+      0.075,
+      0.8,
+      0.05
+     ],
+     "size": 0.04,
+     "font": "display",
+     "color": "paper",
+     "text": "★  Resultado final  ★",
+     "align": "center",
+     "upper": true
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.15,
+      0.15,
+      0.32,
+      0.33
+     ],
+     "fill": "ink",
+     "radius": 0.02
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.53,
+      0.15,
+      0.32,
+      0.33
+     ],
+     "fill": "ink",
+     "radius": 0.02
+    },
+    {
+     "type": "score",
+     "slot": "score",
+     "part": "us",
+     "box": [
+      0.15,
+      0.15,
+      0.32,
+      0.33
+     ],
+     "size": 0.3,
+     "font": "display",
+     "color": "paper",
+     "align": "center"
+    },
+    {
+     "type": "score",
+     "slot": "score",
+     "part": "them",
+     "box": [
+      0.53,
+      0.15,
+      0.32,
+      0.33
+     ],
+     "size": 0.3,
+     "font": "display",
+     "color": "paper",
+     "align": "center"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.15,
+      0.313,
+      0.7,
+      0.004
+     ],
+     "fill": "red"
+    },
+    {
+     "type": "crest",
+     "slot": "crest_club",
+     "box": [
+      0.26,
+      0.505,
+      0.1,
+      0.08
+     ],
+     "fill": "yellow",
+     "color": "ink",
+     "font": "display"
+    },
+    {
+     "type": "crest",
+     "slot": "crest_rival",
+     "box": [
+      0.64,
+      0.505,
+      0.1,
+      0.08
+     ],
+     "fill": "blue",
+     "color": "paper",
+     "font": "display"
+    },
+    {
+     "type": "text",
+     "slot": "club",
+     "box": [
+      0.08,
+      0.64,
+      0.4,
+      0.05
+     ],
+     "size": 0.042,
+     "font": "display",
+     "color": "red",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.692,
+      0.4,
+      0.003
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "list",
+     "slot": "scorers",
+     "box": [
+      0.08,
+      0.705,
+      0.4,
+      0.18
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "rival",
+     "box": [
+      0.52,
+      0.64,
+      0.4,
+      0.05
+     ],
+     "size": 0.042,
+     "font": "display",
+     "color": "red",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.52,
+      0.692,
+      0.4,
+      0.003
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "list",
+     "slot": "rival_scorers",
+     "box": [
+      0.52,
+      0.705,
+      0.4,
+      0.18
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "ink"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.905,
+      0.84,
+      0.0022
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.08,
+      0.915,
+      0.84,
+      0.034
+     ],
+     "size": 0.022,
+     "font": "text",
+     "color": "ink",
+     "align": "center",
+     "fit": true,
+     "format": "{competition}   ★   {round}   ★   {place}"
+    }
+   ]
+  },
+  "mvp": {
+   "post": [
+    {
+     "type": "rect",
+     "box": [
+      0.025,
+      0.02,
+      0.95,
+      0.96
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.007,
+     "radius": 0.035
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.045,
+      0.036,
+      0.91,
+      0.928
+     ],
+     "fill": "#00000000",
+     "stroke": "blue",
+     "stroke_w": 0.0025,
+     "radius": 0.022
+    },
+    {
+     "type": "rays",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.62
+     ],
+     "fill": "yellow",
+     "color": "yellow2",
+     "count": 24,
+     "center": [
+      0.5,
+      0.62
+     ],
+     "turn": 3
+    },
+    {
+     "type": "dots",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.62
+     ],
+     "color": "ink",
+     "opacity": 0.13,
+     "step": 0.018,
+     "toward": "bottom"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.07,
+      0.06,
+      0.86,
+      0.62
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.004
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.14,
+      0.08,
+      0.72,
+      0.6
+     ],
+     "when": "sepia",
+     "adj": {
+      "sat": -55,
+      "warm": 45,
+      "contrast": 8
+     },
+     "cutout": true
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.14,
+      0.08,
+      0.72,
+      0.6
+     ],
+     "unless": "sepia",
+     "cutout": true
+    },
+    {
+     "type": "ellipse",
+     "box": [
+      0.1,
+      0.085,
+      0.13,
+      0.104
+     ],
+     "fill": "red",
+     "stroke": "ink",
+     "stroke_w": 0.004
+    },
+    {
+     "type": "text",
+     "slot": "number",
+     "box": [
+      0.1,
+      0.095,
+      0.13,
+      0.09
+     ],
+     "size": 0.075,
+     "font": "display",
+     "color": "paper",
+     "align": "center"
+    },
+    {
+     "type": "crest",
+     "slot": "crest_club",
+     "box": [
+      0.78,
+      0.085,
+      0.12,
+      0.1
+     ],
+     "fill": "blue",
+     "color": "paper",
+     "font": "display"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.12,
+      0.63,
+      0.76,
+      0.1
+     ],
+     "fill": "blue",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.008
+    },
+    {
+     "type": "text",
+     "slot": "name",
+     "box": [
+      0.13999999999999999,
+      0.644,
+      0.72,
+      0.08000000000000002
+     ],
+     "size": 0.085,
+     "font": "display",
+     "color": "paper",
+     "align": "center",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.08,
+      0.75,
+      0.46,
+      0.05
+     ],
+     "size": 0.032,
+     "font": "text",
+     "color": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "note",
+     "box": [
+      0.5,
+      0.75,
+      0.42,
+      0.05
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "red",
+     "align": "right"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.905,
+      0.84,
+      0.0022
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.08,
+      0.915,
+      0.84,
+      0.034
+     ],
+     "size": 0.022,
+     "font": "text",
+     "color": "ink",
+     "align": "center",
+     "fit": true,
+     "format": "{competition}   ★   {round}   ★   {place}"
+    }
+   ]
+  },
+  "resumen": {
+   "post": [
+    {
+     "type": "rect",
+     "box": [
+      0.025,
+      0.02,
+      0.95,
+      0.96
+     ],
+     "fill": "#00000000",
+     "stroke": "ink",
+     "stroke_w": 0.007,
+     "radius": 0.035
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.045,
+      0.036,
+      0.91,
+      0.928
+     ],
+     "fill": "#00000000",
+     "stroke": "blue",
+     "stroke_w": 0.0025,
+     "radius": 0.022
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.055,
+      0.84,
+      0.085
+     ],
+     "fill": "red",
+     "stroke": "ink",
+     "stroke_w": 0.004,
+     "radius": 0.008
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.1,
+      0.0669,
+      0.7999999999999999,
+      0.068
+     ],
+     "size": 0.06,
+     "font": "display",
+     "color": "paper",
+     "align": "center",
+     "upper": true,
+     "fit": true,
+     "format": "{value} · {score}",
+     "text": "Álbum"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.165,
+      0.405,
+      0.255
+     ],
+     "fill": "paper",
+     "stroke": "ink",
+     "stroke_w": 0.003,
+     "rot": -1.5
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.515,
+      0.165,
+      0.405,
+      0.255
+     ],
+     "fill": "paper",
+     "stroke": "ink",
+     "stroke_w": 0.003,
+     "rot": 1.2
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.44,
+      0.405,
+      0.255
+     ],
+     "fill": "paper",
+     "stroke": "ink",
+     "stroke_w": 0.003,
+     "rot": 1.0
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.515,
+      0.44,
+      0.405,
+      0.255
+     ],
+     "fill": "paper",
+     "stroke": "ink",
+     "stroke_w": 0.003,
+     "rot": -1.2
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.095,
+      0.177,
+      0.375,
+      0.231
+     ],
+     "when": "sepia",
+     "adj": {
+      "sat": -55,
+      "warm": 45,
+      "contrast": 8
+     },
+     "index": 0,
+     "rot": -1.5
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.095,
+      0.177,
+      0.375,
+      0.231
+     ],
+     "unless": "sepia",
+     "index": 0,
+     "rot": -1.5
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.53,
+      0.177,
+      0.375,
+      0.231
+     ],
+     "when": "sepia",
+     "adj": {
+      "sat": -55,
+      "warm": 45,
+      "contrast": 8
+     },
+     "index": 1,
+     "rot": 1.2
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.53,
+      0.177,
+      0.375,
+      0.231
+     ],
+     "unless": "sepia",
+     "index": 1,
+     "rot": 1.2
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.095,
+      0.452,
+      0.375,
+      0.231
+     ],
+     "when": "sepia",
+     "adj": {
+      "sat": -55,
+      "warm": 45,
+      "contrast": 8
+     },
+     "index": 2,
+     "rot": 1.0
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.095,
+      0.452,
+      0.375,
+      0.231
+     ],
+     "unless": "sepia",
+     "index": 2,
+     "rot": 1.0
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.53,
+      0.452,
+      0.375,
+      0.231
+     ],
+     "when": "sepia",
+     "adj": {
+      "sat": -55,
+      "warm": 45,
+      "contrast": 8
+     },
+     "index": 3,
+     "rot": -1.2
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "box": [
+      0.53,
+      0.452,
+      0.375,
+      0.231
+     ],
+     "unless": "sepia",
+     "index": 3,
+     "rot": -1.2
+    },
+    {
+     "type": "list",
+     "slot": "table",
+     "box": [
+      0.08,
+      0.73,
+      0.7,
+      0.16
+     ],
+     "size": 0.032,
+     "font": "text",
+     "color": "ink",
+     "item": "{rank}.º  {team}",
+     "max": 3
+    },
+    {
+     "type": "list",
+     "slot": "table",
+     "box": [
+      0.7,
+      0.73,
+      0.22,
+      0.16
+     ],
+     "size": 0.032,
+     "font": "text",
+     "color": "red",
+     "item": "{points}",
+     "max": 3,
+     "align": "right"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0.08,
+      0.905,
+      0.84,
+      0.0022
+     ],
+     "fill": "ink"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.08,
+      0.915,
+      0.84,
+      0.034
+     ],
+     "size": 0.022,
+     "font": "text",
+     "color": "ink",
+     "align": "center",
+     "fit": true,
+     "format": "{competition}   ★   {round}   ★   {place}"
+    }
+   ]
+  }
+ }
+}
