@@ -223,7 +223,7 @@ def look(p: np.ndarray, t: np.ndarray, printer: dict | None = None, material: di
     elif not least:
         skip.append("Paredes finas: falta la pared mínima en la ficha")
     tick(0.6)
-    base = base_area(p, t)
+    base = max(0.0, base_area(p, t))
     if closed:
         v = L.pitch(p, detail or max(float(size.max()) / 250, 0.05))
         g = L.look(L.grid(p, t, v))
@@ -260,8 +260,81 @@ def look(p: np.ndarray, t: np.ndarray, printer: dict | None = None, material: di
     return {"issues": out, "skipped": skip, "facts": {"size": size.tolist(), "volume": vol, "closed": closed, "base": base, "tris": len(t), **facts}}
 
 
+def _loops(t: np.ndarray, n: int) -> list[np.ndarray] | None:
+    """Los bordes de los agujeros, en el sentido en que los recorre la cara que falta. None si no son vueltas sueltas y limpias."""
+    a, b = t.reshape(-1).astype(np.int64), np.roll(t, -1, axis=1).reshape(-1).astype(np.int64)
+    k = a * n + b
+    if len(np.unique(k)) != len(k):
+        return None                                                 # un lado usado dos veces igual: no es solo un agujero
+    lone = ~np.isin(b * n + a, k)
+    go = dict(zip(b[lone].tolist(), a[lone].tolist()))
+    if len(go) != int(lone.sum()) or len(set(go.values())) != len(go):
+        return None
+    out = []
+    while go:
+        first, at = go.popitem()
+        ring = [first]
+        while at != first:
+            ring.append(at)
+            at = go.pop(at, None)
+            if at is None:
+                return None
+        out.append(np.array(ring))
+    return out
+
+
+def _one_in_another(p: np.ndarray, rings: list[np.ndarray]) -> bool:
+    """¿Hay dos bordes en el mismo plano y con las cajas metidas una en otra?"""
+    box = [(p[r].min(axis=0), p[r].max(axis=0)) for r in rings]
+    tol = 1e-4 * float(np.ptp(p, axis=0).max())
+    for i, (lo, hi) in enumerate(box):
+        for j, (a, b) in enumerate(box):
+            if i != j and (a >= lo - tol).all() and (b <= hi + tol).all():
+                return True
+    return False
+
+
+def _lids(p: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """Tapa cada agujero plano con una cara plana, sin mover ningún punto. None si alguno no lo es o si así no queda bien cerrada."""
+    from signage.mesh3d import triangulate
+    rings = _loops(t, len(p))
+    if not rings or len(rings) > 200:
+        return None
+    size, pos, tri = float(np.ptp(p, axis=0).max()), [p], [t]
+    n = len(p)
+    for ring in rings:
+        q = p[ring]
+        c = q.mean(axis=0)
+        up = np.cross(q - c, np.roll(q, -1, axis=0) - c).sum(axis=0)
+        if len(ring) < 3 or np.linalg.norm(up) < 1e-9 * size * size:
+            return None
+        up /= np.linalg.norm(up)
+        if np.abs((q - c) @ up).max() > 1e-4 * size:
+            return None                                             # no es plano: la tapa se la inventaría
+        x = np.cross(up, np.eye(3)[np.argmin(np.abs(up))])
+        x /= np.linalg.norm(x)
+        flat = np.stack([(q - c) @ x, (q - c) @ np.cross(up, x)], 1)
+        nxt = np.roll(flat, -1, axis=0)
+        if (flat[:, 0] * nxt[:, 1] - flat[:, 1] * nxt[:, 0] > 0).all():        # desde el centro se ve todo el borde
+            tri.append(np.stack([np.full(len(ring), n), ring, np.roll(ring, -1)], 1))
+            pos.append(c[None])
+            n += 1
+        else:
+            ears = triangulate(flat) if len(ring) <= 400 else []
+            if len(ears) != len(ring) - 2:
+                return None
+            tri.append(ring[np.array(ears)])
+    q, s = np.vstack(pos), np.vstack(tri)
+    if not M.closed(s) or abs(M.volume(q, s)) < 1e-4 * size * float(np.linalg.norm(M.face_normals(q, s), axis=1).sum()) or len(cuts(q, s)):
+        return None
+    if len(rings) > 1 and _one_in_another(p, rings):
+        return None                                                 # la boca de un tubo: dos tapas, una encima de otra
+    return q, s
+
+
 def repair(p: np.ndarray, t: np.ndarray, one_skin: bool = False, detail: int = B.SHUT) -> tuple[np.ndarray, np.ndarray, list[str]]:
-    """La malla cerrada y con las caras hacia fuera. Lo que ya estaba bien no se mueve; lo abierto se rehace, y se dice.
+    """La malla cerrada y con las caras hacia fuera. Lo que ya estaba bien no se mueve; un agujero plano se
+    tapa con su cara; lo demás abierto se rehace, y se dice.
 
     `one_skin`: además, una sola piel de todo lo que se mete uno en otro. Cambia todos los triángulos: `notes` dice cuánto se ha
     separado de la de antes. `ValueError` si no tiene grosor.
@@ -277,7 +350,12 @@ def repair(p: np.ndarray, t: np.ndarray, one_skin: bool = False, detail: int = B
         if m["tri"] is not was:
             notes.append("Había caras del revés: ya miran hacia fuera")
     else:
-        m = B._shut(m, "La pieza", notes, detail)
+        lids = _lids(p, t)
+        if lids is not None:
+            notes.append("Le faltaban caras planas: se han puesto, y lo demás no se ha movido")
+            m = B._outwards({"pos": lids[0], "rest": lids[0], "tri": lids[1], "side": np.zeros(len(lids[1]), np.uint8), "mask": np.zeros(len(lids[0]))})
+        else:
+            m = B._shut(m, "La pieza", notes, detail)
         if m is None:
             raise ValueError("Es una lámina abierta, sin grosor: no se puede imprimir")
     if one_skin and (M.components(m["tri"], len(m["pos"]))[0] > 1 or len(cuts(m["pos"], m["tri"]))):

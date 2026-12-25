@@ -220,6 +220,28 @@ class TestArreglar(unittest.TestCase):
         with self.assertRaises(ValueError):
             C.repair(p, t[:2], detail=20_000)
 
+    def test_un_agujero_plano_se_tapa_sin_mover_nada(self):
+        """Sin la cara de abajo: vuelve la misma caja, con su base plana, y no una rehecha a ojo."""
+        p, t = box((0, 0, 0), (40, 30, 20))
+        n = M.face_normals(p, t)
+        open_ = t[n[:, 2] > -1e-6 * np.abs(n).max()]
+        self.assertEqual(len(open_), 10)
+        q, s, notes = C.repair(p, open_)
+        self.assertTrue(M.closed(s))
+        self.assertAlmostEqual(M.volume(q, s), 24000)
+        self.assertAlmostEqual(C.base_area(q, s), 1200)
+        self.assertEqual(len(notes), 1)
+
+    def test_la_boca_de_un_tubo_no_se_tapa_dos_veces(self):
+        a = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+        ring = lambda r, z: np.stack([r * np.cos(a), r * np.sin(a), np.full(24, z)], 1)  # noqa: E731
+        p = np.vstack([ring(20, 0), ring(20, 30), ring(15, 0), ring(15, 30)])
+        i = np.arange(24)
+        j = (i + 1) % 24
+        out = [np.stack([i, j, j + 24], 1), np.stack([i, j + 24, i + 24], 1)]
+        inn = [np.stack([i + 48, j + 72, j + 48], 1), np.stack([i + 48, i + 72, j + 72], 1)]
+        self.assertIsNone(C._lids(p, np.vstack(out + inn)))
+
     def test_una_sola_piel(self):
         m = together(box((0, 0, 0), (10, 10, 20)), box((-5, -5, 15), (15, 15, 25)))
         q, s, _n = C.repair(*m)
