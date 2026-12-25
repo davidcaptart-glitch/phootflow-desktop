@@ -176,6 +176,124 @@ def _keep_group(a: np.ndarray, objs) -> np.ndarray:
     return np.where(near, a, 0).astype(np.float32)
 
 
+def inner_semi(a: np.ndarray, px: int = 12) -> float:
+    """Fracción del recorte con alfa a medias (0,05–0,95) a más de `px` píxeles de su borde: debería ser ≈ 0
+    (dentro del cuerpo, opaco; fuera, nada)."""
+    m = (a > 0.5).astype(np.uint8)
+    inside = cv2.distanceTransform(m, cv2.DIST_L2, 5)
+    outside = cv2.distanceTransform(1 - m, cv2.DIST_L2, 5)
+    far = (inside > px) | (outside > px)
+    semi = (a > 0.05) & (a < 0.95)
+    return float((semi & far).sum()) / max(1, int(m.sum()))
+
+
+def _bg_model(lab: np.ndarray, sel: np.ndarray, k: int = 6):
+    pts = lab[sel]
+    if len(pts) < 50:
+        return None
+    if len(pts) > 6000:
+        pts = pts[np.random.default_rng(0).choice(len(pts), 6000, replace=False)]
+    _, _, c = cv2.kmeans(pts.astype(np.float32), min(k, len(pts)), None,
+                         (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 10, 1.0), 1, cv2.KMEANS_PP_CENTERS)
+    return c
+
+
+def _near(lab, mask, centers, de):
+    out = np.zeros(mask.shape, bool)
+    if centers is None or not mask.any():
+        return out
+    px = lab[mask]
+    d = np.sqrt(((px[:, None, :] - centers[None]) ** 2).sum(-1)).min(1)
+    out[mask] = d < de
+    return out
+
+
+def clean(rgb: np.ndarray, a: np.ndarray, objs=None, edge_px: int | None = None) -> np.ndarray:
+    """Repaso del recorte de un grupo: (1) dentro del cuerpo, alfa 1 —las zonas a medias y los agujeros pequeños o
+    a medias que rodea la persona se rellenan; los huecos de verdad (transparentes, grandes) siguen vacíos—;
+    (2) fuera de lo que toca a las personas, nada; (3) los trozos del color del fondo que se colaron en los huecos
+    (el suelo entre los pies, una sábana entre dos) se quitan si tocan el borde del recorte y no tienen cara;
+    (4) lejos del borde ya no queda nada a medias (`inner_semi` ≈ 0). El pelo, a menos de `edge_px` del borde,
+    queda como estaba."""
+    h, w = a.shape
+    a = np.clip(a.astype(np.float32), 0, 1)
+    px = edge_px or max(6, int(round(max(h, w) / 500)))
+    lab = cv2.cvtColor(np.ascontiguousarray(rgb[..., :3]).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
+    m = a > 0.5
+    # (3) el color del fondo: el anillo justo fuera del recorte, arriba (pared, sábana…) y abajo (suelo)
+    solid = m.copy()                                     # el recorte sin agujeros: el anillo es lo de fuera de verdad
+    inv0 = (~m).astype(np.uint8)
+    n0, lb0 = cv2.connectedComponents(inv0, connectivity=4)
+    outer = set(np.unique(np.concatenate([lb0[0], lb0[-1], lb0[:, 0], lb0[:, -1]])).tolist())
+    solid |= ~np.isin(lb0, list(outer)) & (lb0 > 0)
+    ring = cv2.dilate(m.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(8, px * 3)).astype(bool) & \
+        (a < 0.05) & ~solid
+    ys = np.nonzero(m.any(1))[0]
+    floor_c = wall_c = None
+    cut = h
+    if len(ys):
+        y0, y1 = int(ys.min()), int(ys.max())
+        cut = y0 + int((y1 - y0) * 0.78)
+        rows = np.arange(h)[:, None]
+        floor_c = _bg_model(lab, ring & (rows >= cut))
+        wall_c = _bg_model(lab, ring & (rows < cut))
+        faces = np.zeros((h, w), bool)
+        for _, bx0, by0, bx1, by1 in _boxes_px(objs or [], w, h, -0.35, (PERSON,)):
+            faces[by0:by0 + max(1, (by1 - by0) // 5), bx0:bx1] = True     # la cabeza: arriba de cada persona
+        cand = (_near(lab, m & (rows >= cut), floor_c, 9.0) | _near(lab, m & (rows < cut), wall_c, 7.0))
+        n, lb, st, _ = cv2.connectedComponentsWithStats(cand.astype(np.uint8), connectivity=8)
+        if n > 1:
+            edge = m & ~cv2.erode(m.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+            touch = np.unique(lb[edge & cand])
+            hasface = np.unique(lb[faces & cand])
+            minarea = max(30, int(h * w * 2e-5))
+            drop = [i for i in touch if i > 0 and i not in set(hasface) and st[i, cv2.CC_STAT_AREA] >= minarea]
+            if drop:
+                kill = np.isin(lb, drop)
+                kill = cv2.morphologyEx(kill.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)) > 0
+                a = np.where(kill, 0.0, a)
+    m = a > 0.5
+    # (1) agujeros que rodea la persona: pequeños, o a medias (rodilla, brazo semitransparente)
+    inv = (~m).astype(np.uint8)
+    n, lb, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    border = set(np.unique(np.concatenate([lb[0], lb[-1], lb[:, 0], lb[:, -1]])).tolist())
+    small = h * w * 4e-5
+    fill = np.zeros((h, w), bool)
+    for i in range(1, n):
+        area = st[i, cv2.CC_STAT_AREA]
+        if i in border or area >= h * w * 0.01:
+            continue
+        x, y, bw, bh = st[i, 0], st[i, 1], st[i, 2], st[i, 3]
+        reg = lb[y:y + bh, x:x + bw] == i
+        sub = a[y:y + bh, x:x + bw]
+        if area < small or float(sub[reg].mean()) > 0.15:
+            fill[y:y + bh, x:x + bw] |= reg
+            continue
+        # transparente y algo grande: un hueco de verdad (entre brazos y piernas) se queda; solo se rellena uno
+        # pequeño que no deja ver el fondo (pared o suelo)
+        if area >= h * w * 2e-4:
+            continue
+        cols = wall_c if y + bh / 2 < cut else floor_c
+        bgish = _near(lab[y:y + bh, x:x + bw], reg, cols, 16.0)
+        if float(bgish.sum()) < 0.4 * float(reg.sum()):
+            fill[y:y + bh, x:x + bw] |= reg
+    m = m | fill
+    # (2) solo lo que toca a las personas
+    if objs:
+        m = _keep_group(m.astype(np.float32), objs) > 0.5
+    # (4) lejos del borde: dentro, 1; fuera, 0; cerca del borde, lo de antes (pelo, dedos)
+    inside = cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5)
+    outside = cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 5)
+    out = a.copy()
+    out[fill] = 1.0
+    out[inside > px] = 1.0
+    out[outside > px] = 0.0
+    # junto al borde por dentro, nada por debajo de lo que pide la forma (evita velos en brazos)
+    near_in = (inside > 0) & (inside <= px)
+    out[near_in] = np.maximum(out[near_in], np.clip(inside[near_in] / px, 0, 1) ** 2)
+    return np.clip(out, 0, 1).astype(np.float32)
+
+
 def decontaminate(rgb: np.ndarray, a: np.ndarray, sig: float | None = None) -> np.ndarray:
     """El color del borde sin el del fondo: F = (I − (1 − α)·B) / α, con B = el fondo de alrededor. `sig`: el radio
     del fondo de alrededor (por defecto, según el tamaño; un trozo pasa el de la foto entera)."""
@@ -227,6 +345,7 @@ def alpha(rgb: np.ndarray, objs=None, strokes=None, method: str = "group", detai
         a = np.clip(BK.subject_alpha(rgb.astype(np.float32) / 255.0, a.astype(np.float32)), 0, 1)
         if objs:
             a = _keep_group(a, objs)
+        a = clean(rgb, a, objs)
     if strokes:
         import product.cutout as PC
         a = PC.apply_strokes(a, strokes)

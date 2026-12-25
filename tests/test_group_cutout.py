@@ -76,6 +76,38 @@ class TestGroupCutout(unittest.TestCase):
         self.assertEqual(float(a.max()), 0.0)
 
 
+class TestClean(unittest.TestCase):
+    def test_body_solid_gaps_kept_floor_removed(self):
+        h, w = 600, 800
+        rgb = np.zeros((h, w, 3), np.uint8)
+        rgb[:] = (60, 60, 70)                                   # pared
+        rgb[450:] = (200, 150, 70)                              # parqué
+        a = np.zeros((h, w), np.float32)
+        a[100:560, 200:330] = 1                                 # dos «personas» con un hueco de verdad entre ellas
+        a[100:560, 430:560] = 1
+        rgb[100:560, 200:330] = (30, 90, 200)
+        rgb[100:560, 430:560] = (30, 90, 200)
+        a[300:340, 240:290] = 0.45                              # brazo a medias
+        a[210:218, 480:488] = 0.0                               # agujero pequeño (rodilla)
+        a[520:560, 330:430] = 1.0                               # el suelo entre los pies, colado
+        rgb[520:560, 330:430] = (200, 150, 70)
+        objs = [(GC.PERSON, 0.9, 200 / w, 100 / h, 330 / w, 560 / h), (GC.PERSON, 0.9, 430 / w, 100 / h, 560 / w, 560 / h)]
+        self.assertGreater(GC.inner_semi(a), 0.001)
+        out = GC.clean(rgb, a, objs)
+        self.assertLess(GC.inner_semi(out), 0.0005)
+        self.assertEqual(out[320, 265], 1.0)                    # el brazo, opaco
+        self.assertEqual(out[214, 484], 1.0)                    # la rodilla, sin agujero
+        self.assertLess(out[540, 380], 0.05)                    # el suelo entre los pies, fuera
+        self.assertLess(out[300, 380], 0.05)                    # el hueco entre las dos, vacío
+        b = np.zeros((h, w), np.float32)
+        b[100:560, 200:560] = 1
+        b[250:330, 320:440] = 0                                 # hueco grande rodeado (brazos en jarras): se queda
+        rgb2 = rgb.copy()
+        rgb2[100:560, 200:560] = (30, 90, 200)
+        rgb2[250:330, 320:440] = (60, 60, 70)
+        self.assertLess(GC.clean(rgb2, b, objs[:1])[290, 380], 0.05)
+
+
 class TestGroupCutoutDialog(unittest.TestCase):
     def test_dialog_strokes(self):
         import tests._qt_env  # noqa: F401
