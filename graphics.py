@@ -917,6 +917,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Exportar todas las versiones…", "graphics.file.versions_export"),
             ("Guardar como plantilla…", "graphics.file.save_template"),
             ("Mis plantillas…", "graphics.file.my_templates"),
+            ("Quitar la marca de entregado", "graphics.file.template_undeliver"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Abrir un PSD de Photoshop…", "graphics.file.open_psd"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
@@ -1177,6 +1178,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.my_templates": lambda: __import__("graphics_mytemplates_ui").open_library(self),
             "graphics.file.template_undo": lambda: __import__("graphics_mytemplates_ui").undo_update(self),
             "graphics.file.template_unlock": self._template_unlock,
+            "graphics.file.template_undeliver": self._template_undeliver,
             "graphics.file.place_vector": self.place_vector_dialog, "graphics.file.place_pdf": self.place_pdf,
             "graphics.object.update_vector": self.update_linked_vectors,
             "graphics.object.edit_in_vector": self.edit_in_vector,
@@ -1429,6 +1431,12 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         d = G.design_from_preset("Instagram vertical 4:5")
         G.apply_template(d, "Post de evento")
         return d
+
+    def _template_undeliver(self):
+        """«Quitar la marca de entregado»: lo exportado era una prueba; la plantilla lo vuelve a poner al día."""
+        import graphics_mytemplates as GT
+        if GT.undeliver(self.d):
+            self.commit()
 
     def _template_unlock(self):
         """«Quitar bloqueos en este diseño»: va por su cuenta (la plantilla ya no lo pone al día)."""

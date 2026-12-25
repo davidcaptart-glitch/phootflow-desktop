@@ -79,6 +79,8 @@ ACTIONS = [
        keywords="plantillas mias propias carpetas usar importar exportar"),
     _a("file.template_undo", "Deshacer la puesta al día de la plantilla", kind="navigate", via="menu",
        keywords="plantilla deshacer poner al dia diseños hechos"),
+    _doc("file.template_undeliver", "Quitar la marca de entregado", via="menu",
+         keywords="plantilla entregado exportado prueba marca quitar poner al dia"),
     _doc("file.template_unlock", "Quitar bloqueos de la plantilla en este diseño", via="menu",
          keywords="plantilla bloqueos quitar desbloquear suelto"),
     _a("file.packs", "Packs de diseños (Jornada de partido)…", kind="navigate", via="menu",

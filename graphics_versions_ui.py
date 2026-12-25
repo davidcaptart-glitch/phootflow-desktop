@@ -37,9 +37,59 @@ GOOD_PPI, MIN_PPI = 300, 150
 THUMB = 150
 
 
+def slot_label(e: dict) -> str:
+    """Cómo se llama un hueco vacío en las miniaturas: «Logo» para logos y patrocinadores, si no su nombre o «Foto»."""
+    n = (e.get("name") or "").lower()
+    if e.get("slot") == "logo" or e.get("role") in ("logo", "sponsor") or \
+            any(w in n for w in ("logo", "patrocin", "escudo", "sponsor")):
+        return "Logo"
+    return (e.get("name") or "Foto")[:1].upper() + (e.get("name") or "Foto")[1:]
+
+
+def empty_slots(d: dict) -> list[dict]:
+    """Los huecos de imagen sin foto ni logo que se ven (en lo exportado no salen)."""
+    return [e for e in GV._elements(d) if e.get("type") == "image" and not e.get("hidden") and not e.get("guide")
+            and not (e.get("path") and os.path.exists(e["path"]))]
+
+
+def empty_notes(d: dict) -> list[str]:
+    """El aviso al exportar: cada hueco vacío, una vez."""
+    names = []
+    for e in empty_slots(d):
+        n = GV.label(e)
+        if n not in names:
+            names.append(n)
+    return [f"Hueco vacío ({n}): no sale en lo exportado." for n in names]
+
+
 def thumb(d: dict, side: int = THUMB) -> QPixmap:
-    img = G.thumbnail(G.page_views(copy.deepcopy(d))[0], G.ImageCache(), side)
-    return QPixmap.fromImage(img) if img is not None else QPixmap()
+    """Miniatura; los huecos vacíos se ven con su nombre («Logo», «La persona»…) para que se entienda qué hay."""
+    page = G.page_views(copy.deepcopy(d))[0]
+    img = G.thumbnail(page, G.ImageCache(), side)
+    if img is None:
+        return QPixmap()
+    holes = empty_slots(page)
+    if holes:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QPainter, QPen
+        import theme as T
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        k = img.width() / page["w"]
+        for e in holes:
+            r = QRectF(e["x"] * k, e["y"] * k, e["w"] * k, e["h"] * k)
+            c = QColor(T.MUTED)
+            p.fillRect(r, QColor(c.red(), c.green(), c.blue(), 70))
+            pen = QPen(c, 1, Qt.DashLine)
+            p.setPen(pen)
+            p.drawRect(r)
+            f = QFont("Segoe UI")
+            f.setPixelSize(max(7, int(min(r.width(), r.height()) * 0.22)))
+            p.setFont(f)
+            p.setPen(QColor(T.TEXT_STRONG))
+            p.drawText(r, Qt.AlignCenter | Qt.TextWordWrap, slot_label(e))
+        p.end()
+    return QPixmap.fromImage(img)
 
 
 def preview(d: dict, w: float, h: float, layout: str = "auto") -> dict:
@@ -756,5 +806,8 @@ def export_all(view, folder: str | None = None, kind: str | None = None, ask: bo
         GT.mark_delivered(view.d)                        # entregado: la plantilla ya no lo pone al día
         view.commit()
     if ask:
-        QMessageBox.information(view, "Exportar todas", f"{len(out)} archivos en {folder}")
+        msg = f"{len(out)} archivos en {folder}"
+        for n in empty_notes(view.d) if out else []:
+            msg += "\n\n⚠ " + n
+        QMessageBox.information(view, "Exportar todas", msg)
     return out

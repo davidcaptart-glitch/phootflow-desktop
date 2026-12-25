@@ -731,6 +731,8 @@ class ToolsMixin:
             import graphics_mytemplates as GT
             GT.mark_delivered(self.d)                    # entregado: la plantilla ya no lo pone al día
             self.commit()
+        import graphics_versions_ui as GVU
+        notes = list(notes) + GVU.empty_notes(self.d)    # un hueco vacío no sale: se dice
         msg = "Exportado:\n" + "\n".join(files)
         for n in notes:
             msg += "\n\n⚠ " + n

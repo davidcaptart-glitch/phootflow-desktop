@@ -329,7 +329,14 @@ def unlock(d: dict) -> None:
 
 
 def mark_delivered(d: dict) -> None:
+    """Al exportar: puede ser la entrega o una prueba para mirarla; por eso al cambiar la plantilla sale sin marcar
+    pero se puede elegir (`update_made(…, chosen=True)`), y la marca se quita con `undeliver`."""
     d["delivered"] = _now()
+
+
+def undeliver(d: dict) -> bool:
+    """«Quitar la marca de entregado»."""
+    return d.pop("delivered", None) is not None
 
 
 # ------------------------------------------------------------------ cambiarla (hoja 9)
@@ -390,7 +397,7 @@ def made_states(cfg_dir: str, t: dict, pending: bool = False) -> list[dict]:
             continue
         ft = d.get("from_template") or {}
         if d.get("delivered"):
-            st, txt = "delivered", "Entregado: se queda"
+            st, txt = "delivered", "Exportado: no lo marco por si ya lo entregaste"
         elif ft.get("free"):
             st, txt = "free", "Va por su cuenta"
         elif int(ft.get("rev") or 0) >= int(t.get("rev", 1)) + (1 if pending else 0):
@@ -399,13 +406,15 @@ def made_states(cfg_dir: str, t: dict, pending: bool = False) -> list[dict]:
             st, txt = "update", "Se pondrá al día"
         when = time.strftime("%d/%m", time.localtime(d["delivered"])) if d.get("delivered") else ""
         out.append(dict(m, name=d.get("name", ""), state=st,
-                        text=(f"Entregado el {when}: se queda" if when else txt), delivered=bool(d.get("delivered"))))
+                        text=(f"Exportado el {when}: no lo marco por si ya lo entregaste" if when else txt),
+                        delivered=bool(d.get("delivered"))))
     return out
 
 
-def update_made(cfg_dir: str, t: dict, paths: list[str]) -> list[tuple[str, dict]]:
-    """Pone al día solo los diseños elegidos (nunca uno entregado ni uno suelto): la plantilla nueva con lo que
-    cada uno tenía rellenado. Devuelve [(ruta, diseño de antes)] para `undo_made`."""
+def update_made(cfg_dir: str, t: dict, paths: list[str], chosen: bool = False) -> list[tuple[str, dict]]:
+    """Pone al día solo los diseños elegidos (nunca uno suelto; uno exportado, solo si la persona lo eligió:
+    `chosen`): la plantilla nueva con lo que cada uno tenía rellenado. Devuelve [(ruta, diseño de antes)] para
+    `undo_made`."""
     import graphics_engine as G
     undo = []
     for p in paths:
@@ -414,10 +423,12 @@ def update_made(cfg_dir: str, t: dict, paths: list[str]) -> list[tuple[str, dict
         except (OSError, ValueError):
             continue
         ft = d.get("from_template") or {}
-        if d.get("delivered") or ft.get("free") or ft.get("id") != t["id"]:
+        if (d.get("delivered") and not chosen) or ft.get("free") or ft.get("id") != t["id"]:
             continue
         new = fill(t, ft.get("values") or {})
         new.update(id=d["id"], name=d.get("name", new["name"]))
+        if d.get("delivered"):
+            new["delivered"] = d["delivered"]          # ya exportado: lo sigue diciendo
         undo.append((p, d))
         _write(p, new)
         for m in t.get("made") or []:

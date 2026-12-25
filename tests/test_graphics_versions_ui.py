@@ -179,8 +179,27 @@ class TemplatesViewTest(unittest.TestCase):
         GTU.start_revision(v, t)
         rev = GTU.ReviseDialog(v, GT.get(self.cfg, t["id"]))
         c, m = rev.checks[0]
-        self.assertFalse(c.isEnabled())
-        self.assertIn("Entregado", m["text"])
+        self.assertTrue(c.isEnabled())                                            # se puede elegir…
+        self.assertFalse(c.isChecked())                                           # …pero sale sin marcar
+        self.assertIn("por si ya lo entregaste", m["text"])
+        self.assertEqual(rev.b_all.text(), "Guardar y poner al día 0")
+        c.setChecked(True)
+        rev.save(True)
+        self.assertIn("COPA", [e.get("text") for e in G.load(p)["elements"]])
+        self.assertIsNotNone(G.load(p).get("delivered"))                          # lo sigue diciendo
+
+    def test_undeliver_and_empty_slot(self):
+        GT, v = self.GT, self.v
+        t = GT.make(v.d, "Torneo del club")
+        d = GT.fill(t, {"title": "COPA"})
+        v.load_design(d)
+        self.assertEqual(GVU.empty_notes(v.d), ["Hueco vacío (la persona): no sale en lo exportado."])
+        sp = G.base_el("image", 820, 1270, 140, 90, name="el patrocinador")
+        self.assertEqual(GVU.slot_label(sp), "Logo")
+        self.assertFalse(GVU.thumb(v.d, 120).isNull())
+        GT.mark_delivered(v.d)
+        v.action_handlers()["graphics.file.template_undeliver"]()
+        self.assertNotIn("delivered", v.d)
 
 
 class DoubtsViewTest(unittest.TestCase):

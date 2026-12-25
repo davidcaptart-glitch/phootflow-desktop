@@ -598,11 +598,11 @@ class ReviseDialog(QDialog):
             c = QCheckBox(m.get("name") or os.path.basename(m["path"]))
             can = m["state"] == "update"
             c.setChecked(can)
-            c.setEnabled(can)
+            c.setEnabled(can or m["state"] == "delivered")    # exportado: sin marcar, pero se puede elegir
             c.toggled.connect(self._count)
             self.checks.append((c, m))
             r.addWidget(c, 1)
-            r.addWidget(VK.note(m["text"], "muted" if can else "faint"))
+            r.addWidget(VK.note(m["text"], "muted" if can else "warn" if m["state"] == "delivered" else "faint"))
             right.addLayout(r)
         right.addStretch(1)
         body.addLayout(right, 1)
@@ -629,7 +629,7 @@ class ReviseDialog(QDialog):
         GT.revise(t, self.new)
         GT.save(self.cfg, t)
         if update:
-            self.undo = GT.update_made(self.cfg, t, [m["path"] for c, m in self.checks if c.isChecked()])
+            self.undo = GT.update_made(self.cfg, t, [m["path"] for c, m in self.checks if c.isChecked()], chosen=True)
             GT.save(self.cfg, t)
             self.view._template_undo = self.undo
         self.view.d.pop("editing_template", None)

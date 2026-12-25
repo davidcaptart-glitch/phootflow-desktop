@@ -112,6 +112,9 @@ class TestMyTemplates(unittest.TestCase):
         self.assertEqual(_read(made[1]), before[1])       # el entregado, igual
         self.assertEqual(_read(made[2]), before[2])       # el suelto, igual
         GT.undo_made(undo)
+        undo2 = GT.update_made(self.cfg, t, made[:2], chosen=True)                # el exportado, si se elige
+        self.assertEqual(len(undo2), 2)
+        GT.undo_made(undo2)
         self.assertEqual(json.loads(_read(made[0])), json.loads(before[0]))
 
     def test_export_import(self):
