@@ -15,6 +15,8 @@ un montaje y queda apuntado en el archivo."""
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import os
 import time
 import uuid
@@ -104,6 +106,12 @@ def _photo(p: dict) -> dict:
             **{k: v for k, v in p.items() if k not in ("id", "path", "name", "state", "plan", "analysis", "delivered")}}
 
 
+def dish(d: dict) -> dict:
+    """Un plato de la carta completa (`food.menu`): lo que escribes tú y, si tiene, su foto."""
+    return {**{k: str(d.get(k) or "").strip() for k in ("section", "name", "desc", "price", "allergens", "photo")},
+            "id": str(d.get("id") or new_id("di")), "show": d.get("show") is not False}
+
+
 def normalize(d: dict) -> dict:
     """Completa y limpia un proyecto (conserva las claves que no conoce)."""
     d = dict(d or {})
@@ -114,6 +122,12 @@ def normalize(d: dict) -> dict:
     d["photos"] = [_photo(p) for p in d.get("photos") or [] if isinstance(p, dict)]
     d["log"] = [x for x in d.get("log") or [] if isinstance(x, dict)]
     d.setdefault("dest", "")
+    d["dishes"] = [dish(x) for x in d.get("dishes") or [] if isinstance(x, dict)]
+    ids = {p["id"] for p in d["photos"]}
+    for x in d["dishes"]:
+        if x["photo"] not in ids:
+            x["photo"] = ""
+    d["menu"] = d.get("menu") if isinstance(d.get("menu"), dict) else {}
     return d
 
 
@@ -139,13 +153,72 @@ def add_photos(doc: dict, paths) -> list[dict]:
         doc["photos"].append(p)
         out.append(p)
     if out:
-        log(doc, f"{len(out)} foto(s) añadida(s)")
+        log(doc, "Una foto añadida" if len(out) == 1 else f"{len(out)} fotos añadidas")
     return out
+
+
+def missing(doc: dict) -> list[dict]:
+    """Las fotos que ya no están donde estaban (carpeta movida, disco sin conectar)."""
+    return [p for p in doc["photos"] if not os.path.isfile(p["path"])]
+
+
+def relink(doc: dict, folder: str) -> int:
+    """Has movido las fotos: se buscan por su nombre en `folder` y dentro de ella. Sigue todo lo hecho con cada una (y lo
+    guardado, si se ha movido con ellas). Si hay dos con el mismo nombre, no se elige por ti. Devuelve cuántas."""
+    lost = missing(doc)
+    want = {os.path.basename(p["path"]).lower() for p in lost}
+    found: dict = {}
+    for base, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for f in files:
+            if f.lower() in want:
+                found.setdefault(f.lower(), []).append(os.path.join(base, f))
+    n = 0
+    for p in lost:
+        at = found.get(os.path.basename(p["path"]).lower()) or []
+        if len(at) != 1:
+            continue
+        old, new = os.path.dirname(p["path"]), os.path.dirname(os.path.abspath(at[0]))
+        for f in (p.get("delivered") or {}).get("files", []):
+            if os.path.normcase(f["path"]).startswith(os.path.normcase(old) + os.sep) and not os.path.exists(f["path"]):
+                f["path"] = new + f["path"][len(old):]
+        p["path"] = os.path.abspath(at[0])
+        n += 1
+    if n:
+        log(doc, "Una foto encontrada en su carpeta nueva" if n == 1 else f"{n} fotos encontradas en su carpeta nueva")
+    return n
+
+
+def made_of(ph: dict) -> list:
+    """Con qué se hace el resultado: lo elegido y el archivo de la foto (tamaño y fecha)."""
+    try:
+        st = os.stat(ph["path"])
+        f = [st.st_size, int(st.st_mtime)]
+    except OSError:
+        f = None
+    plan = json.dumps([ph["plan"], ph["name"]], sort_keys=True, ensure_ascii=False)
+    return [hashlib.sha256(plan.encode()).hexdigest()[:16], f]
+
+
+def saved_state(ph: dict) -> str:
+    """none (nunca guardada), current, changed (has cambiado algo o la foto es otra) o gone (faltan los archivos)."""
+    d = ph.get("delivered") or {}
+    if not d.get("files"):
+        return "none"
+    if not all(os.path.isfile(f["path"]) for f in d["files"]):
+        return "gone"
+    was, now = d.get("of"), made_of(ph)
+    if not was:
+        return "current"                        # guardada con una versión anterior: no se sabe
+    return "changed" if was[0] != now[0] or (now[1] and was[1] != now[1]) else "current"
 
 
 def remove_photo(doc: dict, pid: str) -> None:
     """Quita la foto del proyecto (el archivo no se toca)."""
     doc["photos"] = [p for p in doc["photos"] if p["id"] != pid]
+    for x in doc["dishes"]:
+        if x["photo"] == pid:
+            x["photo"] = ""
 
 
 def is_montage(plan: dict) -> bool:
@@ -197,5 +270,5 @@ def copy_plan_to(doc: dict, src_id: str, ids) -> int:
         p["state"] = "review"
         n += 1
     if n:
-        log(doc, f"Lo mismo que en «{src['name']}» en {n} foto(s)")
+        log(doc, f"Lo mismo que en «{src['name']}» en " + ("otra foto" if n == 1 else f"otras {n} fotos"))
     return n

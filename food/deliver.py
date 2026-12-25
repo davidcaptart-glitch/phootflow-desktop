@@ -86,6 +86,7 @@ def write(doc: dict, ph: dict, progress=None, cancel=lambda: False) -> dict:
     from realestate.handover import put_notice
     from workspaces.photo_delivery import _write
     plan = ph["plan"]
+    of = FM.made_of(ph)
     rgb = FE.render(ph["path"], plan, 0)
     h, w = rgb.shape[:2]
     rgb8 = FE.to8(rgb)
@@ -113,7 +114,7 @@ def write(doc: dict, ph: dict, progress=None, cancel=lambda: False) -> dict:
         files.append({"dest": d, "path": path, "px": [int(img.shape[1]), int(img.shape[0])], "montage": montage})
         if progress:
             progress(i + 1, len(FC.DESTS))
-    ph["delivered"] = {"t": time.time(), "files": files, "done": FM.done_text(plan)}
+    ph["delivered"] = {"t": time.time(), "files": files, "of": of, "done": FM.done_text(plan)}
     ph["state"] = "ready"
     FM.log(doc, f"Entregada «{ph['name']}» ({len(files)} archivos)")
     return {"files": files, "notes": notes}
