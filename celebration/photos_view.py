@@ -288,6 +288,8 @@ class PhotosSection:
         except (OSError, ValueError) as e:
             self.v._info(claro(e))
             return False
+        from workspaces import photo_delivery as FD
+        FD.moved(self.v.cfg, old, s["folder"])               # lo compartido y las respuestas, también
         self.v._changed("Carpeta en otro sitio")
         self.v.save_now()
         e = CA.entry_of(self.doc)

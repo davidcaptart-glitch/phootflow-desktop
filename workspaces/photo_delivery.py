@@ -356,6 +356,32 @@ def hearts(rows: list[dict]) -> set:
     return {r["key"] for r in rows if RT.read(r["path"])["client"]}
 
 
+def moved(cfg: str, old: str, new: str) -> int:
+    """Una carpeta de fotos está ahora en `new`: lo apuntado de lo compartido y de las respuestas (por ruta) la sigue. Si no,
+    una foto que hay que quitar no se encontraría en los enlaces y una elección se escribiría en la carpeta de antes."""
+    if not _db(cfg):
+        return 0
+    from collab.transport import drive as LD
+    pre, n = os.path.normcase(os.path.abspath(old)) + os.sep, 0
+    ln = LD.Links.for_cfg(cfg)
+    try:
+        have = {r["name"] for r in ln.st.q("select name from sqlite_master where type = 'table'")}
+        with ln.st.tx() as db:
+            for table, col in (("drive_file", "path"), ("inbox_item", "path"), ("inbox_item", "shown"),
+                               ("selection_item", "path"), ("task", "path"), ("task", "shown")):
+                if table not in have:
+                    continue
+                for (rid, p) in [tuple(r) for r in db.execute(f"select rowid, {col} from {table} where {col} <> ''")]:
+                    low = os.path.normcase(p)
+                    if low.startswith(pre):
+                        to = os.path.join(os.path.abspath(new), p[len(pre):])
+                        n += db.execute(f"update or ignore {table} set {col} = ? where rowid = ?",
+                                        (os.path.normcase(to) if p == low else to, rid)).rowcount
+    finally:
+        ln.close()
+    return n
+
+
 def close(cfg: str, drive, rec: dict, why: str) -> None:
     """Quita el acceso (enlace o cada persona). Aquí no se borra nada."""
     from collab.transport import drive as LD
