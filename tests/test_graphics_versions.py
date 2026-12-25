@@ -1,0 +1,163 @@
+"""Versiones dentro del mismo diseño (D-433, pieza 1: motor sin Qt). Diseños inventados."""
+import copy
+import json
+import os
+import tempfile
+import unittest
+
+import tests._qt_env  # noqa: F401
+from PySide6.QtWidgets import QApplication
+
+import graphics_engine as G
+import graphics_versions as GV
+
+APP = QApplication.instance() or QApplication([])
+
+
+def _poster():
+    d = G.new_design(1000, 1400, "px", name="Torneo de invierno")
+    title = G.text_el(d, "TORNEO DE INVIERNO", "title", name="el título")
+    date = G.text_el(d, "SÁBADO 16 · 10:00", "body", name="la fecha")
+    date["y"] = 1200
+    bg = G.base_el("shape", 0, 0, 1000, 1400, name="el fondo", fill="#5B2A86")
+    person = G.base_el("shape", 300, 500, 400, 850, name="la persona", fill="#FF7A1A")
+    d["elements"] = [bg, title, person, date]
+    G.sync_page(d)
+    return d
+
+
+def _el(d, name):
+    return next(e for e in GV._elements(d) if e.get("name") == name)
+
+
+class TestVersions(unittest.TestCase):
+    def test_add_and_view(self):
+        d = _poster()
+        v = GV.add(d, "Historia", 1080, 1920)
+        self.assertEqual(GV.status(d, v["id"])["state"], "ok")
+        vw = GV.view(d, v["id"])
+        self.assertEqual((vw["w"], vw["h"]), (1080, 1920))
+        self.assertEqual(len(vw["elements"]), 4)
+        self.assertNotIn("versions", vw)
+        self.assertEqual(_el(vw, "el título")["text"], "TORNEO DE INVIERNO")     # el contenido, común
+        self.assertEqual((d["w"], d["h"]), (1000, 1400))                         # la principal no cambia
+        self.assertEqual(GV.only_geometry(GV.view(d, GV.MAIN), vw), [])          # D-426: solo sitio y tamaño
+
+    def test_capture_content_is_common_place_is_own(self):
+        d = _poster()
+        v = GV.add(d, "Cuadrado", 1080, 1080)
+        w = GV.add(d, "A3", 2970, 4200)
+        vw = GV.view(d, v["id"])
+        _el(vw, "la persona")["x"] += 200                                         # sitio: solo aquí
+        _el(vw, "el título")["text"] = "TORNEO DE PRIMAVERA"                     # texto: en todas
+        _el(vw, "el fondo")["fill"] = "#1F7A4C"                                   # color: en todas
+        ch = GV.capture(d, v["id"], vw)
+        self.assertIn(_el(d, "la persona")["id"], ch["place"])
+        self.assertEqual(_el(d, "el título")["text"], "TORNEO DE PRIMAVERA")
+        self.assertEqual(_el(d, "el fondo")["fill"], "#1F7A4C")
+        self.assertEqual(_el(d, "la persona")["x"], 300)                          # la principal, en su sitio
+        a3 = GV.view(d, w["id"])
+        self.assertEqual(_el(a3, "el título")["text"], "TORNEO DE PRIMAVERA")
+        self.assertEqual(_el(GV.view(d, v["id"]), "la persona")["x"], _el(vw, "la persona")["x"])
+
+    def test_own_text(self):
+        d = _poster()
+        v = GV.add(d, "Historia", 1080, 1920)
+        tid = _el(d, "el título")["id"]
+        GV.set_own_text(d, v["id"], tid, True)
+        vw = GV.view(d, v["id"])
+        _el(vw, "el título")["text"] = "TORNEO"
+        GV.capture(d, v["id"], vw)
+        self.assertEqual(_el(d, "el título")["text"], "TORNEO DE INVIERNO")      # las demás, igual
+        self.assertEqual(_el(GV.view(d, v["id"]), "el título")["text"], "TORNEO")
+        self.assertEqual(GV.own_texts(d, v["id"]), [tid])                         # marcado
+        _el(d, "el título")["text"] = "COPA"                                      # cambiar en la principal
+        self.assertEqual(_el(GV.view(d, v["id"]), "el título")["text"], "TORNEO")
+        GV.set_own_text(d, v["id"], tid, False)                                   # vuelve a ser el de todas
+        self.assertEqual(_el(GV.view(d, v["id"]), "el título")["text"], "COPA")
+
+    def test_behind_and_update(self):
+        d = _poster()
+        v = GV.add(d, "Historia", 1080, 1920)
+        vw = GV.view(d, v["id"])
+        _el(vw, "la persona")["x"] = 40                                           # movida a mano
+        GV.capture(d, v["id"], vw)
+        sponsor = G.base_el("image", 800, 1250, 150, 100, name="el patrocinador")
+        d["elements"].append(sponsor)
+        G.sync_page(d)
+        GV.note_added(d, [sponsor["id"]], when=1766661000.0)
+        st = GV.status(d, v["id"])
+        self.assertEqual(st["state"], "behind")
+        self.assertEqual([m["label"] for m in st["missing"]], ["el patrocinador"])
+        self.assertIn("Falta el patrocinador: lo añadiste al cartel a las", GV.reason(st["missing"][0]))
+        self.assertNotIn(sponsor["id"], [e["id"] for e in GV.view(d, v["id"])["elements"]])
+        self.assertEqual(GV.behind(d), [v])
+        before = GV.view(d, v["id"])
+        self.assertEqual(GV.update(d, v["id"]), [sponsor["id"]])
+        after = GV.view(d, v["id"])
+        self.assertEqual(_el(after, "la persona")["x"], 40)                       # lo tuyo, donde lo pusiste
+        self.assertIn(sponsor["id"], [e["id"] for e in after["elements"]])
+        self.assertEqual(GV.status(d, v["id"])["state"], "ok")
+        self.assertEqual([x for x in GV.only_geometry(before, after) if not x.get("keys") == ["añadido"]], [])
+
+    def test_added_in_a_version_and_removed_here(self):
+        d = _poster()
+        v = GV.add(d, "Historia", 1080, 1920)
+        w = GV.add(d, "Cuadrado", 1080, 1080)
+        vw = GV.view(d, v["id"])
+        extra = G.text_el(vw, "¡Te esperamos!", "body", name="el lema")
+        vw["elements"].append(extra)
+        vw["elements"] = [e for e in vw["elements"] if e.get("name") != "la fecha"]
+        G.sync_page(vw)
+        ch = GV.capture(d, v["id"], vw)
+        self.assertEqual(ch["added"], [extra["id"]])
+        self.assertIn(extra["id"], [e["id"] for e in GV._elements(d)])            # entra en el diseño común
+        self.assertEqual(GV.status(d, w["id"])["state"], "behind")                # y las demás lo notan
+        self.assertEqual(GV.status(d, v["id"])["state"], "ok")
+        self.assertNotIn("la fecha", [e.get("name") for e in GV.view(d, v["id"])["elements"]
+                                      if not e.get("hidden")])
+        self.assertIn("la fecha", [e.get("name") for e in GV._elements(d)])       # solo deja de verse aquí
+
+    def test_deleted_and_old_designs(self):
+        d = _poster()
+        old = copy.deepcopy(d)
+        self.assertEqual(GV.view(old, GV.MAIN)["w"], 1000)                        # sin versiones, igual
+        v = GV.add(d, "Historia", 1080, 1920)
+        folder = tempfile.mkdtemp()
+        path = G.save(d, folder)
+        # una versión antigua de PhootFlow: no conoce la clave, la guarda tal cual y borra la fecha
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        raw["pages"][0]["elements"] = [e for e in raw["pages"][0]["elements"] if e.get("name") != "la fecha"]
+        raw["elements"] = raw["pages"][0]["elements"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(raw, f)
+        d2 = G.load(path)
+        self.assertEqual(len(d2["versions"]), 1)
+        gone = GV.clean(d2)
+        self.assertEqual(len(gone), 1)
+        self.assertEqual(GV.status(d2, v["id"])["state"], "ok")
+        self.assertEqual(len(GV.view(d2, v["id"])["elements"]), 3)
+        GV.remove(d2, v["id"])
+        self.assertNotIn("versions", d2)                                          # vuelve a ser como antes
+
+    def test_only_geometry_flags_content(self):
+        d = _poster()
+        a = GV.view(d, GV.MAIN)
+        b = copy.deepcopy(a)
+        _el(b, "el título")["color"] = "#FF0000"
+        _el(b, "la persona")["x"] = 0
+        bad = GV.only_geometry(a, b)
+        self.assertEqual([(x["label"], x["keys"]) for x in bad], [("el título", ["color"])])
+
+    def test_multipage(self):
+        d = _poster()
+        G.add_page(d, duplicate_current=True)
+        v = GV.add(d, "Historia", 1080, 1920)
+        vw = GV.view(d, v["id"])
+        self.assertEqual([len(p["elements"]) for p in vw["pages"]], [4, 4])
+        self.assertEqual(GV.status(d, v["id"])["state"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()
