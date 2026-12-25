@@ -1676,9 +1676,15 @@ El producto que eliges en la tira de la izquierda es el mismo en todos los pasos
 En **Recorte** ves el producto sobre cuadros: es la parte transparente. Si falta o sobra un trozo, píntalo con el pincel.
 **Fondo blanco** te enseña cómo queda. Pulsa **Guardar recorte**.
 
+**Recortar las que faltan** hace las demás fotos del proyecto con los mismos ajustes. Luego míralas una a una.
+
+Si después cambias la foto en Studio o Edits, Recorte te avisa: guárdalo otra vez y saldrá con el cambio.
+
 ## 3. Ponlo en una escena, si quieres
 En **Escena** eliges fondo, luz y sombra. **Usar en todos** pone la misma en los demás productos, para que la tienda se vea
-igual. Pulsa **Guardar escena**.
+igual; si alguno ya tiene la suya, te pregunta antes. Pulsa **Guardar escena**.
+
+**Abrir en Edits** es para el último retoque: la tienda usa la escena como la dejes allí.
 
 ## 4. Sácalas para la tienda
 En **Tienda** marca dónde las vas a poner y qué fotos quieres. Cada tarjeta dice qué medida pide esa tienda y si está
@@ -1689,11 +1695,17 @@ fondo alrededor. Las que tienen un fallo no se guardan.
 
 ## 5. Muchos productos
 **Todos los productos** enseña lo que le falta a cada uno. **Hacer todas** las prepara de una vez; se puede parar y seguir
-luego.
+luego, también si cierras el programa. Si cambias una foto, un recorte o una escena, **Rehacer** pone al día lo guardado.
+
+**Catálogo en FLOW** hace un documento con todos los productos, para terminarlo allí.
 
 ## Los nombres
 Con **Cambiar los nombres…** decides cómo se llaman los archivos: con la referencia, el producto o la tienda. Ves un ejemplo
 antes de aceptar.
+
+## Si mueves la carpeta
+En **Panel**, pulsa **Decir dónde está…** y elige la carpeta nueva. Los recortes, las escenas y las fotos de la tienda siguen
+donde estaban dentro de ella, y no se repiten.
 """),
     dict(id="inmobiliaria-fotos-hdr-luz", title="Real Estate: de las fotos de la visita al HDR, las verticales y la luz",
          envs=["studio"], workspaces=["real-estate"], categories=["fotografia.inmobiliaria"],

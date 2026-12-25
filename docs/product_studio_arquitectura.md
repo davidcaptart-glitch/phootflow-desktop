@@ -197,3 +197,14 @@ Riesgos: calidad del recorte en cristal y joyería; rendimiento del relight a re
 - **Pendiente (lámina o decisión)**: comparativas de variantes (imagen lado a lado: composición y textos), galerías
   (¿por `flow_share` como PORTRAIT, sin exigir FLOW?), fichas de producto con más campos, las secciones «Variantes» y
   «Mockups y catálogos» de la ventana, y el relight (fase 4) para que la luz de la escena ilumine el producto.
+
+## 11. Cierre (26-12-2026)
+
+Repaso entero en `docs/product_cierre.md`; prueba en `tests/test_product_recorrido.py`.
+
+- `cutout.load` = la foto con lo hecho en Studio y Edits (también para COMIDA); `cutout.look` = su huella; `im["made_from"]` =
+  la huella con la que se hizo un recorte o una escena; `cutout.stale`, `cutout.pending`.
+- Tienda: `shop._here` busca lo apuntado en la carpeta de ahora si el proyecto se movió; `shop.keep` guarda y apunta en el acto;
+  `_change` = todo cambio del apunte, con candado (la ventana y el lote a la vez). Una escena retocada en Edits es
+  `kind="retouched"`: sin comparar con el recorte.
+- `product/work.py` (`WorkMixin`): `work(texto, trabajos, fn)` en otro hilo con progreso y «Parar»; `folder_ok` antes de escribir.
