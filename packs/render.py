@@ -134,7 +134,7 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
     slots = pack["pieces"][piece]["slots"]
     for i, L in enumerate(own_layers):
         sid = L.get("slot")
-        if sid and sid not in slots:
+        if sid and (sid not in slots or not PE.shown(pack, st, sid)):
             continue
         val = PE.value(pack, piece, sid) if sid else None
         st_slot = slots.get(sid) if sid else None

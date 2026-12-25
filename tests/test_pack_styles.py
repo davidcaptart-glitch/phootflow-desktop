@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 import tests._qt_env  # noqa: F401
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication as QGuiApplication
 
 from packs import engine as PE
 from packs import kinds as K
@@ -125,3 +125,28 @@ class TestStyles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOptional(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+
+    def test_optional_slots(self):
+        """Un estilo puede traer huecos apagados de fábrica; se encienden con un clic en el pack y, apagados, no
+        avisan de que faltan."""
+        from packs import render as PR
+        from tests.test_packs import data
+        st = ST.normalize(dict(ST.get("grada"), id="prueba", optional={"score": False, "scorers": True}))
+        p = PE.new_pack("match", "prueba", data(score=""))
+        self.assertFalse(PE.shown(p, st, "score"))
+        self.assertTrue(PE.shown(p, st, "scorers") and PE.shown(p, st, "title"))
+        self.assertNotIn("score", [m["slot"] for m in PE.missing(p, st)])
+        self.assertIn("score", [m["slot"] for m in PE.missing(p)])
+        p2 = PE.new_pack("match", "prueba", data())
+        d, _ = PR.design(p2, "resultado", "post", st)
+        self.assertNotIn("score", {x["pack"].get("slot") for x in d["elements"]})
+        PE.set_shown(p2, "score", True)
+        d, _ = PR.design(p2, "resultado", "post", st)
+        self.assertIn("score", {x["pack"].get("slot") for x in d["elements"]})
+        self.assertTrue(any("no es un hueco" in x["text"] for x in ST.problems(dict(st, optional={"nada": True}))))

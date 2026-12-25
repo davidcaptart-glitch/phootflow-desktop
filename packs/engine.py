@@ -233,16 +233,42 @@ def _empty(v) -> bool:
     return v in (None, "", [], {})
 
 
-def missing(pack: dict) -> list[dict]:
+OPTIONAL_NAMES = {"score": "Marcador", "scorers": "Goleadores", "rival_scorers": "Goles del rival",
+                  "table": "Clasificación", "note": "Lo que hizo el mejor jugador", "crest_rival": "Escudo del rival"}
+
+
+def optional(st: dict) -> dict:
+    """Huecos que el estilo deja encender y apagar con un clic, con cómo vienen de fábrica ({hueco: True|False}).
+    Vale para cualquier estilo: Cantera trae marcador, goleadores y clasificación apagados."""
+    return dict((st or {}).get("optional") or {})
+
+
+def shown(pack: dict, st: dict, sid: str) -> bool:
+    """Si un hueco se ve en las piezas: lo elegido en este pack o, si no, lo del estilo. Lo que no es opcional, sí."""
+    opt = optional(st)
+    if sid not in opt:
+        return True
+    return bool(pack.get("shown", {}).get(sid, opt[sid]))
+
+
+def set_shown(pack: dict, sid: str, on: bool) -> None:
+    pack.setdefault("shown", {})[sid] = bool(on)
+    _touch(pack)
+
+
+def missing(pack: dict, st: dict | None = None) -> list[dict]:
     """Datos obligatorios que faltan en las piezas encendidas: {"piece", "slot", "key", "text", "action"}.
-    Lo que se dejó así a propósito (`leave`) no se vuelve a decir."""
+    Lo que se dejó así a propósito (`leave`) o se apagó en el estilo (`shown`) no se vuelve a decir."""
     out = []
+    style = st
     for pc in K.kind(pack["kind"])["pieces"]:
         if not pack["pieces"][pc["id"]]["on"]:
             continue
         for s in pc["slots"]:
             st = pack["pieces"][pc["id"]]["slots"][s["id"]]
             if not s["required"] or st["left"] or not _empty(value(pack, pc["id"], s["id"])):
+                continue
+            if style is not None and not shown(pack, style, s["id"]):
                 continue
             key = s["bind"] or s["id"]
             out.append({"piece": pc["id"], "slot": s["id"], "key": key,

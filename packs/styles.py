@@ -87,6 +87,8 @@ def normalize(st: dict) -> dict:
         s["id"] = "estilo-" + uuid.uuid4().hex[:8]
     s["name"] = str(s.get("name") or "Estilo sin nombre")[:80]
     s["description"] = str(s.get("description") or "")[:300]
+    op = s.get("optional") if isinstance(s.get("optional"), dict) else {}
+    s["optional"] = {str(k): bool(v) for k, v in op.items()}       # huecos que se encienden con un clic
     s["kind"] = str(s.get("kind") or "match")
     s["origin"] = s.get("origin") if s.get("origin") in ("builtin", "user", "imported") else "user"
     s["palette"] = {str(k): str(v) for k, v in (s.get("palette") or {}).items() if isinstance(v, str) and _HEX.match(v)}
@@ -116,6 +118,9 @@ def problems(st: dict) -> list[dict]:
     except KeyError:
         return [{"level": "error", "piece": "", "text": f"No hay packs de tipo «{st.get('kind')}»."}]
     names = K.slot_names(kind["id"])
+    for sid in st.get("optional") or {}:
+        if sid not in names:
+            out.append({"level": "warn", "piece": "", "text": f"«{sid}» no es un hueco: no se puede encender ni apagar."})
     pal, fonts = st.get("palette", {}), st.get("fonts", {})
     for pc in kind["pieces"]:
         sizes = st.get("pieces", {}).get(pc["id"])

@@ -499,7 +499,7 @@ class PackWindow(QWidget):
                 b.clicked.connect(fn)
                 h.addWidget(b)
             side.add(h)
-        miss = PE.missing(self.pack)
+        miss = PE.missing(self.pack, self.style_doc)
         for m in miss:
             side.add(VK.note(m["text"], "warn"))
             h = QHBoxLayout()
@@ -525,6 +525,14 @@ class PackWindow(QWidget):
         # retocar la pieza elegida sin perder el enlace
         pc = K.piece("match", self.sel_piece)
         side.add(QLabel(f"EN ESTA PIEZA · {pc['name'].upper()}", objectName="faint"))
+        opt = PE.optional(self.style_doc)
+        if opt:
+            side.add(QLabel("EN ESTE ESTILO, CON UN CLIC", objectName="faint"))
+            for sid in opt:
+                cb = QCheckBox(PE.OPTIONAL_NAMES.get(sid, sid))
+                cb.setChecked(PE.shown(self.pack, self.style_doc, sid))
+                cb.toggled.connect(lambda v, sid=sid: (PE.set_shown(self.pack, sid, v), self.save(), self.refresh()))
+                side.add(cb)
         on = QCheckBox("Exportar esta pieza")
         on.setChecked(self.pack["pieces"][pc["id"]]["on"])
         on.toggled.connect(lambda v: (PE.set_on(self.pack, pc["id"], v), self.save(), self.refresh()))
@@ -679,8 +687,8 @@ class PackWindow(QWidget):
         c1.add(VK.note("Se llaman solas: 01_previa_post.png, 01_previa_historia.png… Nunca se pisa un archivo.",
                        "faint"))
         blocked = [p for p in self.pack["data"].get("lineup", []) if not p.get("public", True)]
-        c2.add(VK.note("Todos los datos puestos." if not PE.missing(self.pack) else
-                       "Falta algún dato: mira «Piezas».", "muted" if not PE.missing(self.pack) else "warn"))
+        c2.add(VK.note("Todos los datos puestos." if not PE.missing(self.pack, self.style_doc) else
+                       "Falta algún dato: mira «Piezas».", "muted" if not PE.missing(self.pack, self.style_doc) else "warn"))
         c2.add(VK.note(("Quien no puede publicarse sale solo con el dorsal." if blocked else
                         "Nadie sin permiso en las fotos."), "muted"))
         c2.add(VK.note("No publica nada en redes por ti.", "faint"))
