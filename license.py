@@ -680,9 +680,16 @@ def _dialog_classes():
                 cuenta.setWordWrap(True)
                 v.addWidget(self.b_account)
                 v.addWidget(cuenta)
+                self.l_account = cuenta
                 self._hilo = _Hilo(self)
                 self._hilo.done.connect(self._account_done)
             self.show_state(st)
+
+        def hide_account(self):
+            """Desde la pantalla de entrar (`usuario_cuenta_ui.EntryDialog`), que ya ofrece la cuenta: solo la clave."""
+            if self.b_account is not None:
+                self.b_account.hide()
+                self.l_account.hide()
 
         def show_state(self, st: Estado, error: bool | None = None):
             bad = (not st.ok and st.codigo != "sin_licencia") if error is None else error
@@ -826,8 +833,21 @@ def ensure(parent=None) -> bool:
     if st.ok:
         return True
     from PySide6.QtWidgets import QDialog
+    return _first_dialog(st, parent).exec() == QDialog.Accepted and evaluate().ok
+
+
+def _first_dialog(st: Estado, parent=None):
+    """Lo que se ve al abrir sin licencia: con servidor de cuentas, «Entra en PhootFlow» (D-448; la clave sigue ahí);
+    sin él, o con un problema de una clave ya puesta, la ventana de la clave de siempre."""
+    if account_available() and (st.codigo == "sin_licencia" or st.via == "cuenta"):
+        try:
+            from PySide6.QtCore import QSettings
+            from usuario_cuenta_ui import EntryDialog
+            return EntryDialog(st, parent, settings=QSettings("PhootFlow", "PhootFlow"))
+        except Exception:                          # nunca dejar a nadie fuera por esta pantalla
+            pass
     ActivateDialog, _ = _dialog_classes()
-    return ActivateDialog(st, parent).exec() == QDialog.Accepted and evaluate().ok
+    return ActivateDialog(st, parent)
 
 
 def show_status(parent=None) -> None:

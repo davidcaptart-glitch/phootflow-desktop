@@ -110,7 +110,7 @@ class Window(unittest.TestCase):
                                U.Row("copies", U.WARN, "Faltan 3 archivos", "Se copian solos, sin parar tu trabajo",
                                      "Ver ›")])
 
-        def read(cfg, name="", offline=False):
+        def read(cfg, name="", offline=False, account=None):
             cls.threads.append(threading.current_thread())
             return cls.next
         cls.ps = [mock.patch.object(A, "CFG_DIR", cls.cfg), mock.patch.object(A.Main, "load_models", lambda s: None),

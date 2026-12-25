@@ -10,6 +10,7 @@ Cada `CHECK_MS` (y al mostrarse) se pregunta al servidor quién eres: si la sesi
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 import webbrowser
@@ -46,7 +47,7 @@ QPushButton#cuBtn:hover, QPushButton#cuBtn:focus {{ border-color: {T.EDGE_HOVER}
 QPushButton#cuMain {{ min-height: 34px; border: 0; border-radius: 8px; color: {T.WHITE}; font-size: 13px;
     font-weight: 600; padding: 0 18px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
-QPushButton#cuMain:focus {{ border: 2px solid {T.WHITE}; }}
+QPushButton#cuMain:focus {{ border: 2px solid {T.WHITE}; padding: 0 16px; }}
 QPushButton#cuMain:disabled {{ background: {T.EDGE}; color: {T.MUTED}; }}
 QPushButton#cuLink {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 12.5px;
     text-decoration: underline; padding: 0 2px; }}
@@ -92,7 +93,10 @@ class _Worker(QObject):
                 r, e = fn(), None
             except Exception as ex:            # se enseña el texto, nunca la traza
                 r, e = None, ex
-            self.done.emit(task, r, e)
+            try:
+                self.done.emit(task, r, e)
+            except RuntimeError:               # la ventana ya se ha cerrado
+                pass
         threading.Thread(target=go, daemon=True, name="cuenta-" + task).start()
 
 
@@ -151,6 +155,19 @@ class WaitDialog(QDialog):
         super().reject()
 
 
+_SHARED: dict[str, CP.Account] = {}
+
+
+def shared(cfg_dir: str) -> CP.Account:
+    """La misma cuenta para toda la ventana (Ajustes, la entrada y el usuario de arriba): entrar, salir o caducar en
+    un sitio se ve en los demás. Se rehace si cambia el servidor de `cuenta.json`."""
+    k = os.path.normcase(os.path.abspath(cfg_dir))
+    fresh = CP.Account(cfg_dir)
+    if k not in _SHARED or _SHARED[k].server != fresh.server:
+        _SHARED[k] = fresh
+    return _SHARED[k]
+
+
 class AccountBox(QWidget):
     """El bloque de la cuenta. `refresh()` lo vuelve a pintar; `check()` pregunta al servidor en un hilo."""
     changed = Signal(str)            # estado nuevo (para pruebas y para quien escuche)
@@ -159,7 +176,8 @@ class AccountBox(QWidget):
         super().__init__(parent)
         self.cfg = cfg_dir
         self.worker = _Worker()
-        self.acc = account or CP.Account(cfg_dir, browser=self._open_browser)
+        self.own_browser = account is None
+        self.acc = account or shared(cfg_dir)
         if account is not None and account.browser is not None:
             inner = account.browser
             account.browser = lambda url: (self.worker.done.emit("url", url, None), inner(url))
@@ -304,6 +322,8 @@ class AccountBox(QWidget):
         self.message = ""
         self.dialog = WaitDialog(self, CP.SIGN_IN_TIMEOUT)
         cancel = self.dialog.cancel
+        if self.own_browser:                       # la cuenta es de toda la ventana: el enlace, a quien lo ha pedido
+            self.acc.browser = self._open_browser
         self.worker.run("sign_in", lambda: self.acc.sign_in(cancel=cancel))
         self.refresh()
         self.dialog.open()

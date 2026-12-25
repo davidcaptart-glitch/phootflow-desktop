@@ -112,6 +112,7 @@ class Watch(QObject):
         super().__init__()
         self.cfg, self.read = cfg_dir, read or U.snapshot
         self.name, self.offline = "", False
+        self.account = None                # la cuenta viva de la ventana: solo ella sabe si la sesión caducó
         self._wake, self._stop = threading.Event(), threading.Event()
         self.thread = threading.Thread(target=self._run, name="phootflow-usuario", daemon=True)
 
@@ -139,7 +140,7 @@ class Watch(QObject):
                 sig = U.signature(self.cfg)
                 if forced or sig != seen or time.monotonic() - at > READ_EVERY:
                     seen, at = sig, time.monotonic()
-                    snap = self.read(self.cfg, self.name, self.offline)
+                    snap = self.read(self.cfg, self.name, self.offline, account=self.account)
                     if not self._stop.is_set():
                         self.ready.emit(snap)
             except RuntimeError:                       # la ventana ya se ha ido
@@ -368,6 +369,8 @@ class Ctl(QObject):
 
     # ---- pintar
     def show_snapshot(self, s: U.Snapshot) -> None:
+        if s.account == U.REVOKED and not s.name:
+            s.name = self.snap.name                 # la sesión caducó, pero sigue siendo la misma persona
         self.snap = s
         self.button.set_snapshot(s)
         if self.menu.isVisible():
@@ -463,6 +466,12 @@ class Ctl(QObject):
 
 def install(shell, cfg_dir: str, read=None) -> Ctl:
     shell.user = ctl = Ctl(shell, cfg_dir, read)
+    try:
+        import usuario_cuenta_ui
+        usuario_cuenta_ui.install(ctl)         # con servidor de cuentas: entrar, salir, sesión caducada
+    except Exception:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
     QTimer.singleShot(0, ctl.start)
     from PySide6.QtWidgets import QApplication
     if QApplication.instance() is not None:

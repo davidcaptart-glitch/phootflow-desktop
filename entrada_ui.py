@@ -431,15 +431,95 @@ class EntryScreen(QWidget):
     def _page_account(self) -> QWidget:
         """D-440: con servidor de cuentas, lo primero es entrar o crear la cuenta. Sin red se sigue igual."""
         import cuenta_ui as CU
-        w, v = self._page("Tu cuenta de PhootFlow", "Entra con tu cuenta, o créala, para tener tu licencia y tu "
-                          "trabajo contigo en cualquier equipo. Se abre tu navegador: aquí nunca se escribe la "
-                          "contraseña.")
+        w, v = self._page("Tu cuenta de PhootFlow", "")
+        self.acc_title, self.acc_lead = v.itemAt(0).widget(), v.itemAt(1).widget()
         self.account_box = CU.AccountBox(self.cfg)
         v.addWidget(self.account_box)
-        v.addWidget(_label("Sin conexión puedes seguir: entra después en Ajustes › Cuenta y licencia. Tu licencia de "
-                           "este equipo sigue valiendo.", "enLead", True))
+        self.acc_later = _label("Sin conexión puedes seguir: entra después en Ajustes › Cuenta y licencia. Tu licencia "
+                                "de este equipo sigue valiendo.", "enLead", True)
+        v.addWidget(self.acc_later)
+        # ya dentro (D-448): «Hola, …», con lo que falta para tener aquí el trabajo
+        self.hello = QWidget()
+        hv = QVBoxLayout(self.hello)
+        hv.setContentsMargins(0, 10, 0, 0)
+        hv.setSpacing(14)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.hello_tiles = {}
+        for k in ("account", "cloud", "work"):
+            f = QFrame()
+            f.setObjectName("enNotice")
+            fv = QVBoxLayout(f)
+            fv.setContentsMargins(18, 14, 18, 14)
+            fv.addWidget(_label("", "enSection"))
+            fv.addWidget(_label("", "enLead", True))
+            row.addWidget(f, 1)
+            self.hello_tiles[k] = f
+        hv.addLayout(row)
+        h = QHBoxLayout()
+        self.hello_drive = QPushButton("Conectar mi Google Drive")
+        self.hello_drive.setObjectName("primary")
+        self.hello_drive.clicked.connect(self._hello_connect)
+        self.hello_skip = QPushButton("Ahora no")
+        self.hello_skip.setObjectName("ghost")
+        self.hello_skip.clicked.connect(self.next)
+        h.addWidget(self.hello_drive)
+        h.addWidget(self.hello_skip)
+        h.addStretch(1)
+        hv.addLayout(h)
+        hv.addWidget(_label("La nube te la pide tu navegador, una vez en cada equipo. Si aquí ya había trabajo se "
+                            "pregunta antes, y no se pisa nada.", "enLead", True))
+        v.addWidget(self.hello)
         v.addStretch(1)
+        self.account_box.changed.connect(lambda _s: self._hello())
+        self._hello()
         return w
+
+    def _hello(self) -> None:
+        """La misma página antes y después de entrar: una sola pantalla de entrar."""
+        import cuenta_phootflow as CP
+        from storage import other_pc as OP
+        inside = self.account_box.state() == CP.SIGNED_IN
+        for wd in (self.account_box, self.acc_later):
+            wd.setVisible(not inside)
+        self.hello.setVisible(inside)
+        if not inside:
+            self.acc_title.setText("Tu cuenta de PhootFlow")
+            self.acc_lead.setText("Entra con tu cuenta, o créala, para tener tu licencia y tu trabajo contigo en "
+                                  "cualquier equipo. Se abre tu navegador: aquí nunca se escribe la contraseña.")
+            return
+        p = self.account_box.acc.person()
+        who = (p.name or p.email.split("@")[0]).split() if p else []
+        self.acc_title.setText(f"Hola, {who[0]}" if who else "Hola")
+        cfg = EN._storage(self.cfg)
+        try:
+            import drive as D
+            cloud = D.Drive(self.cfg).connected()
+        except Exception:  # noqa: BLE001
+            cloud = False
+        joined = bool((cfg.get("cloud_mode") or {}).get("joined"))
+        self.acc_lead.setText("Ya está: tu cuenta y tu nube están en este equipo." if cloud else
+                              "Falta un permiso para traer aquí tu trabajo." if _truthy(self.s.value(
+                                  "entrada/other_pc", False)) else "Conecta tu nube para tener tu trabajo a salvo y en "
+                              "todos tus equipos. También puedes hacerlo después.")
+        hint = OP.hint_from_account(self.account_box.acc) or {}
+        said = {"account": (True, "Tu cuenta", p.email if p else ""),
+                "cloud": (cloud, "Tu nube", "Google Drive conectado" if cloud else
+                          "Google Drive" + (f" de {hint['hint']}" if hint.get("hint") else "")),
+                "work": (joined, "Tu trabajo", "Es el mismo que en tu otro equipo" if joined else
+                         "Library y proyectos, si ya usas PhootFlow en otro equipo")}
+        for i, (k, (ok, title, sub)) in enumerate(said.items()):
+            ly = self.hello_tiles[k].layout()
+            ly.itemAt(0).widget().setText(("✓  " if ok else f"{i + 1} · ") + title)
+            ly.itemAt(1).widget().setText(sub)
+        self.hello_drive.setVisible(not cloud)
+        self.hello_skip.setText("Seguir ›" if cloud else "Ahora no")
+
+    def _hello_connect(self) -> None:
+        """Conectar la nube y mirar si ya hay trabajo de otro equipo: lo mismo que hace «Dónde trabajas»."""
+        self.hello_drive.setEnabled(False)
+        self.hello_drive.setText("Esperando al navegador…")
+        self.storage.other_pc()
 
     def _page_where(self) -> QWidget:
         import storage_settings_ui as SSU
@@ -448,12 +528,19 @@ class EntryScreen(QWidget):
         self.cols = _Cols()
         self.storage = SSU.build(self, self.cols, entry=True)
         self.storage.changed.connect(self._where_changed)
+        if "account" in self.pages:
+            self.storage.bridge.done.connect(lambda tag, _r: tag == "drive" and self._hello_back())
         v.addWidget(self.cols)
         v.addWidget(_label("✓  Ninguna de las tres borra tus originales. La nube es la tuya: nosotros no guardamos "
                            "nada.", "enOk", True))
         v.addStretch(1)
         self.cols.below.setVisible(EN.decided(self.cfg))
         return w
+
+    def _hello_back(self) -> None:
+        self.hello_drive.setEnabled(True)
+        self.hello_drive.setText("Conectar mi Google Drive")
+        self._hello()
 
     def _where_changed(self) -> None:
         self.cols.below.setVisible(EN.decided(self.cfg))

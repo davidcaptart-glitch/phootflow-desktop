@@ -144,6 +144,18 @@ def missing(cfg_dir: str, limit: int = 500) -> list[tuple[str, str]]:
     return (bad + [(r["local_path"], "En espera") for r in rows if r["state"] in SY.OPEN])[:limit]
 
 
+def pending_uploads(cfg_dir: str) -> tuple[int, int]:
+    """(cuántos archivos faltan por subir a la nube, cuánto ocupan); los discos externos no cuentan."""
+    from storage import backup_state as BS
+    from storage import config as SC
+    from storage import external as EX
+    from storage import sync as SY
+    disks = {a["id"] for a in SC.load(cfg_dir).get("accounts", []) if a.get("provider") == EX.KIND}
+    rows = [r for r in BS._queue_rows(cfg_dir) if r["kind"] == "upload" and r["state"] in SY.OPEN
+            and r["account"] not in disks]
+    return len(rows), sum(max(0, r["size"] or 0) for r in rows)
+
+
 # ------------------------------------------------------------------ la persona
 def people(cfg_dir: str):
     """El motor de usuarios de `storage` si ya existe y está disponible; si no, None y cambiar de usuario no sale."""
@@ -194,7 +206,8 @@ def snapshot(cfg_dir: str, name: str = "", offline: bool = False, *, licence=Non
         dot = copies.dot if copies else OFF
     sub = {NO_SERVER: "Usuario de este equipo", SIGNED_OUT: "Sin entrar con tu cuenta",
            REVOKED: "Tu sesión ha caducado"}.get(acc, mail)
-    return Snapshot(who or name.strip(), sub, dot, rows, acc, int(state.get("pending", 0) or 0))
+    pend = sum(a.get("pending", 0) for a in state.get("accounts", []) if a.get("kind") == "cloud")
+    return Snapshot(who or name.strip(), sub, dot, rows, acc, pend)
 
 
 def signature(cfg_dir: str, session_file: str = "cuenta_sesion.bin") -> tuple:
