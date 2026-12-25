@@ -1055,11 +1055,31 @@ class FlowView(QWidget):
 
     def open_file_dialog(self):
         p, _ = QFileDialog.getOpenFileName(self, "Abrir documento de Flow", FS.docs_dir(self.cfg_dir),
-                                           f"Flow (*{FM.EXT})")
+                                           f"Flow (*{FM.EXT});;InDesign o Affinity (IDML) (*.idml)")
         if p:
             self.open_path(p)
 
+    def import_idml(self, path: str, show=None):
+        """Un IDML de InDesign o Affinity → documento nuevo de FLOW con el informe de lo que cambia (D-431). El IDML
+        no se toca. `show(informe)` sustituye la ventana del informe (pruebas)."""
+        from interchange import idml_read as IR
+        from interchange import safe as SAFE
+        try:
+            doc, rep = IR.read(path, fonts=FX.fonts_available({}))
+        except (SAFE.UnsafeFile, OSError) as e:
+            return QMessageBox.warning(self, "Flow", f"«{os.path.basename(path)}» no se ha abierto: {e}")
+        self.load_doc(doc, FS.doc_path(self.cfg_dir, doc["id"]))
+        self.save_now()
+        if show:
+            show(rep)
+        else:
+            import interchange_ui as IU
+            IU.show_report(rep, self)
+        return doc
+
     def open_path(self, path: str):
+        if path.lower().endswith(".idml"):
+            return self.import_idml(path)
         rec = FS.recovery(path)
         name = os.path.basename(path)
         try:
