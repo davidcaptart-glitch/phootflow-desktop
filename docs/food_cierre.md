@@ -27,7 +27,8 @@ revisión previa. Dice qué platos no tienen precio o alérgenos y nunca los rel
 
 ## Lo que falta
 
-- «Añadir tamaño» en los recortes: se ve y no se pulsa.
+- Más tamaños en los recortes: otra tarjeta no cabe sin rehacer la pantalla, así que se ha quitado el botón «Añadir tamaño», que
+  no hacía nada.
 - La carta tiene un diseño sobrio, sin estilos para elegir. Letra y colores se cambian en FLOW. Elegir entre varios diseños pide
   lámina.
 - La tarjeta «La carta» usa las piezas comunes; Diseño puede darle su lámina.

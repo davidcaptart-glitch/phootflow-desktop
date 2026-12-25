@@ -19,7 +19,7 @@ import time
 from PySide6.QtCore import QCoreApplication, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QSlider,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import flow_history as FH
@@ -640,12 +640,8 @@ class FoodView(QWidget, FMV.MenuMixin):
         w = QWidget()
         v = QVBoxLayout(w)
         h, _ = self._head("Un recorte para cada sitio", "Buscando que el plato salga entero")
-        more = VK.button("Añadir tamaño ▾", "ghost")
-        more.setEnabled(False)
-        more.setToolTip("Próximamente")
         nxt = VK.button("Entrega ›", "primary")
         nxt.clicked.connect(lambda: self.show_step("deliver"))
-        h.addWidget(more)
         h.addWidget(nxt)
         v.addLayout(h)
         cards = QHBoxLayout()
