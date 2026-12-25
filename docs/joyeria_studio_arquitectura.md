@@ -456,3 +456,26 @@ engastes no se escalan y el relieve se estira con el aro. Ancho, grosor y engast
 Peso, avisos y archivos salen de esa forma final. Lo que no se puede saber (si se llenará bien al fundir, si los granos aguantarán) se dice como «no se puede comprobar».
 
 **Engastar en FORMS** es una operación más de su receta (`forms.gems`): una cara, un punto, cuántas, de qué tamaño a cuál, el hueco y cómo se sujetan. Se cambia y se deshace como las demás.
+
+---
+
+## 12. Colgantes, pendientes y pulseras (lámina Joyeria5, D-383)
+
+**Una pieza principal y sus piezas sueltas.** `jewelry/pieces.py` describe 16 bases: seis de colgante, cinco de pendiente y cinco de pulsera. La principal lleva la piedra, se
+sigue en FORMS y en SCULPT y se graba. Las sueltas (asa, gancho, eslabones) se funden aparte y las une el taller. Los cierres se compran: no se funden ni entran en los archivos para
+imprimir; lo que pesan y cuestan lo escribe el usuario. Un proyecto sin `kind` sigue siendo un anillo y no cambia.
+
+**Los mismos seis pasos.** Las recetas, la versión fundida, el peso, los avisos y la ficha son los del anillo. `quick_pieces` da el dibujo rápido y `checks_pieces` lo que solo pasa en
+estas piezas: si el colgante cuelga recto, si la cadena pasa por el asa, si el gancho o el aro cabe en la oreja, si la mano entra en la pulsera.
+
+**Base lisa.** Cada tipo tiene una («Lisa») para diseñar desde cero entre FORMS y SCULPT. Va y vuelve como el anillo (§11), también cambiando después la medida.
+
+**Grabar.** Es el relieve común de FORMS (`forms/relief.py`), una operación más de la receta: «Seguir a mano › Grabar un nombre o un dibujo…». En la versión fundida se hunde de más lo
+que se llevará el pulido. Se avisa si deja menos metal del mínimo del taller (o, sin ese dato, se dice «sin comprobar») y si se sale de la pieza.
+
+**Verla puesta** (`jewelry/worn.py`, dentro de Fotos). El cuerpo común de PhootFlow (`body3d`, MakeHuman, CC0) en gris y con camiseta; si no está en el equipo se ofrece bajarlo, 45 MB,
+y nunca se baja solo. La joya va a su tamaño, con lo hecho en FORMS y SCULPT. La cadena cae por su peso con el largo elegido (error por debajo del 3 %) y el colgante se apoya en el
+pecho. El brazo se ajusta a la muñeca de la joya; en eslabones y placa sale hasta un 8 % más fino, porque la cadena dibujada no se amolda, y la pantalla lo dice. Se ve una joya cada
+vez, no un conjunto, y los anillos aún no se ponen.
+
+**Sin comprobar:** no se ha fundido, impreso ni llevado puesta ninguna, y nadie del oficio ha revisado las medidas de partida.

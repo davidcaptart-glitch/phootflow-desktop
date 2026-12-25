@@ -1703,7 +1703,8 @@ sabes, sigue: se cambia cuando quieras.
 A la derecha tienes la talla, el aro, el engaste, la piedra y el metal, todo con su dibujo. El anillo cambia mientras
 mueves cada mando. El peso tarda unos segundos más: lo calcula el motor de FORMS con la pieza de verdad.
 
-Ctrl+Z deshace. **Abrir en FORMS** hace una copia para retocarla a mano.
+Ctrl+Z deshace. **Abrir en FORMS** la lleva allí para seguirla a mano y
+te la devuelve aquí con lo que añadas. Los colgantes, pendientes y pulseras se hacen con estos mismos pasos.
 
 ## 3. Por qué hay tres medidas
 Pulsa **¿Por qué tres?**. La **Terminada** es la que lleva el cliente, y es la única que cambias. La **Fundida** lleva
