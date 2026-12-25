@@ -881,6 +881,7 @@ class ReviewDialog(QDialog):
             ph.enhance = o
         else:
             ph.enhance = {}
+        ph.hand["enhance"] = True
         self.on_change()
         self.strip.viewport().update()
         self.show_photo()
@@ -1055,6 +1056,7 @@ class ReviewDialog(QDialog):
                 self._set_studio_crop(ph, ss, ph.crops[name], name)
             else:
                 ph.best = name
+                ph.hand["best"] = True
             self._crop_for = None
             self.on_change()
             self.show_photo()
@@ -1157,7 +1159,7 @@ class ReviewDialog(QDialog):
             except OSError:
                 pass
         else:
-            ph.angle = a
+            ph.angle = ph.hand["angle"] = a
         self.big.crop.target = a
         self._show_angle(a)
         self.on_change()

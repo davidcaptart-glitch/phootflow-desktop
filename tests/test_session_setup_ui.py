@@ -128,7 +128,7 @@ class CameraLook(unittest.TestCase):
         ps[1].fav = ps[1].reviewed = True
         ps[2].crops[E.CUSTOM_CROP] = (0.2, 0.2, 0.7, 0.8)
         ps[2].best = E.CUSTOM_CROP
-        ps[3].ev = round(ps[3].ev + 0.6, 2)
+        ps[3].ev = ps[3].hand["ev"] = round(ps[3].ev + 0.6, 2)
         ps[3].angle = 2.5
         ps[4].best, ps[4].look, ps[4].bw_style = "4:5", "Cálido", "Clásico"
         ps[5].enhance, ps[5].bokeh, ps[5].retouch = {"on": True}, "Medio", "no"

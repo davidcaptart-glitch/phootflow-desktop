@@ -141,11 +141,13 @@ def apply_rules(photos, smart_crop: bool = True, auto_enhance: bool = False) -> 
         if p.error or p.reviewed:
             continue
         if (not smart_crop and p.best not in (SC.ORIGINAL, E.CUSTOM_CROP) and SC.ORIGINAL in p.crops
+                and not getattr(p, "hand", {}).get("best")
                 and not getattr(p, "live_style", None)):        # como se vio en directo: con su recorte
             p.best = SC.ORIGINAL
             n_crop += 1
         # «Mejorar con IA» (fx_engine.enhance): ph.fix lo deja E.suggest_fixes al final de cull
         if (auto_enhance and p.keep and getattr(p, "fix", None) and not getattr(p, "enhance", None)
+                and not getattr(p, "hand", {}).get("enhance")
                 and hasattr(E, "suggested_enhance")):
             p.enhance = E.suggested_enhance(p)
             n_enh += 1

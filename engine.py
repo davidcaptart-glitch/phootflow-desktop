@@ -246,6 +246,8 @@ class Photo:
     enhance: dict = field(default_factory=dict)  # «Mejorar con IA» elegido en la revisión ({} = no)
     bokeh: str = ""             # desenfocar fondo: "" = la regla de la sesión, BOKEH_NONE = no, o un nivel
     speed: dict = field(default_factory=dict)    # efecto velocidad (revisión): {amount, angle (None = auto), trail}
+    hand: dict = field(default_factory=dict)     # lo que manda sobre lo automático al reabrir: {ev, angle: valor; best, enhance: True}
+    kept: dict = field(default_factory=dict)     # claves de su fila de revision.json que esta versión no conoce: se conservan
     retouch: str = ""           # retoque de retrato: "" = la regla de la sesión, RETOUCH_NONE = no, RETOUCH_ON = sí
     meta: dict = field(default_factory=dict)  # EXIF útil para copiar a los JPG
     people: dict = field(default_factory=dict)  # caras para reconocer personas (people.describe; {} = sin mirar)
@@ -1226,7 +1228,7 @@ def replan_crop(ph: Photo, scene: str) -> bool:
     if not ph.aspect or ph.error:
         return False
     custom = ph.crops.get(CUSTOM_CROP)
-    keep_best = ph.best if (ph.reviewed or ph.best == CUSTOM_CROP) else None
+    keep_best = ph.best if (ph.reviewed or ph.hand.get("best") or ph.best == CUSTOM_CROP) else None
     _plan_photo(ph, SC.decode_map(ph.sal), scene)
     if custom:
         ph.crops[CUSTOM_CROP] = custom
@@ -1429,18 +1431,19 @@ def equalize_exposure(photos: list[Photo]) -> None:
                 p.ev = float(np.clip(p.ev_auto + np.clip(gain * (t - o), -lim, lim), -2.5, EV_MAX + 0.5))
 
 
-def hand_light(photos: list[Photo]) -> dict[str, float]:
-    """{nombre: exposición} de las fotos con la luz cambiada a mano. `equalize_exposure` la recalcula: quien vuelva a calibrar una sesión
-    ya abierta la guarda antes y la repone después."""
-    import copy
-    auto = [copy.copy(p) for p in photos]
-    for p in auto:
-        p.ev = p.ev_auto
-    equalize_exposure(auto)
-    return {p.name: p.ev for p, a in zip(photos, auto) if p.thumb and abs(p.ev - a.ev) > 0.011 and abs(p.ev - p.ev_auto) > 0.011}
-
-
 def calibrate_session(photos: list[Photo], st: Settings) -> dict:
+    """`_calibrate` sin tocar la luz puesta a mano en cada foto (`Photo.hand`): se calcula con la automática y luego se repone."""
+    hand = [p for p in photos if "ev" in p.hand]
+    for p in hand:
+        p.ev = p.ev_auto
+    try:
+        return _calibrate(photos, st)
+    finally:
+        for p in hand:
+            p.ev = float(p.hand["ev"])
+
+
+def _calibrate(photos: list[Photo], st: Settings) -> dict:
     """Ajustes ÚNICOS para toda la sesión (mismo revelado para todas las fotos).
 
     - Estilo aprendido de fotos acabadas: una sola curva y un solo color que llevan la sesión entera a tu
@@ -2445,7 +2448,7 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
 
 # ------------------------------------------------------------- sesiones grandes: caché y reanudación
 
-_CACHE_SKIP = {"thumb", "preview", "keep", "reason", "reviewed", "same_name", "live", "live_style"}
+_CACHE_SKIP = {"thumb", "preview", "keep", "reason", "reviewed", "same_name", "live", "live_style", "hand", "kept"}
 _CACHE_FROM_FOLDER = {"path", "name", "extras"}  # lo dice la carpeta, no la caché
 
 
@@ -2480,6 +2483,10 @@ def _cache_row(ph: Photo, st: Settings) -> dict | None:
     if not sig:
         return None
     d = {k: v for k, v in ph.__dict__.items() if k not in _CACHE_SKIP}
+    if "ev" in ph.hand:                 # aquí, lo que dio el análisis; lo puesto a mano va en revision.json
+        d["ev"] = ph.ev_auto
+    if "angle" in ph.hand:
+        d["angle"] = ph.preview_angle
     if ph.people:
         import people
         d["people"] = people.seal(ph.people)      # los vectores de las caras, nunca en claro en el disco
@@ -2610,7 +2617,13 @@ def on_review_saved(fn, add: bool = True) -> None:
 
 def review_row(ph: Photo) -> dict:
     """Lo decidido de una foto, como va en revision.json."""
-    r = {k: getattr(ph, k) for k in _REVIEW_FIELDS}
+    r = dict(ph.kept, **{k: getattr(ph, k) for k in _REVIEW_FIELDS})
+    for k in ("ev", "angle"):           # solo si se han puesto a mano: lo automático se vuelve a calcular
+        if k in ph.hand:
+            r[k] = ph.hand[k]
+    over = [k for k in ("best", "enhance") if ph.hand.get(k)]
+    if over:
+        r["hand"] = over
     if CUSTOM_CROP in ph.crops:
         r["crop"] = list(ph.crops[CUSTOM_CROP])
     live = {k: v for k, v in ph.live.items() if k != "out" or not (ph.reviewed and ph.keep)}
@@ -2619,12 +2632,45 @@ def review_row(ph: Photo) -> dict:
     return r
 
 
+_REVIEW_KEYS = {*_REVIEW_FIELDS, "crop", "live", "ev", "angle", "hand"}
+_REST: dict = {}        # {carpeta: (tamaño y fecha de revision.json, filas, _meta)}: lo último leído o escrito, para no releerlo
+
+
+def _review_on_disk(work_dir: str) -> tuple[dict, dict]:
+    """(filas, `_meta`) de la revisión guardada. Si está dañada se aparta: guardar encima borraría lo que se pueda rescatar."""
+    path, key = os.path.join(work_dir, "revision.json"), _wd_key(work_dir)
+    try:
+        s = os.stat(path)
+    except OSError:
+        return {}, {}
+    got = _REST.get(key)
+    if got and got[0] == (s.st_size, s.st_mtime_ns):
+        return got[1], got[2]
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            raise ValueError
+    except ValueError:
+        try:
+            os.replace(path, os.path.join(work_dir, f"revision.dañado-{int(s.st_mtime)}.json"))
+        except OSError:
+            pass
+        return {}, {}
+    return {k: v for k, v in d.items() if k != "_meta"}, dict(d.get("_meta") or {})
+
+
 def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None, rows_of: dict | None = None) -> None:
     """Guarda lo decidido en la revisión (aprobar/rechazar, recorte, look, B/N) para seguir otro día.
     `meta`: dónde se quedó (etapa y última foto vista), para volver ahí al abrir la carpeta.
     `rows_of`: filas ya hechas {archivo: fila} que se guardan tal cual y mandan sobre `photos` (la carpeta en directo:
     solo lo decidido a mano, también de fotos que aún no se han analizado)."""
-    rows = {"_meta": dict(meta or {}, saved_at=dt.datetime.now().isoformat(timespec="seconds"),
+    if rows_of is None:                 # lo de las fotos que hoy no están, no se leen o no se han llegado a analizar se queda
+        rest, old = _review_on_disk(work_dir)
+        meta = {**old, **(meta or {})}
+    else:
+        rest = {}
+    rows = {**rest, "_meta": dict(meta or {}, saved_at=dt.datetime.now().isoformat(timespec="seconds"),
                           reviewed=sum(1 for p in photos if p.reviewed))}
     for ph in photos:
         if not ph.thumb or ph.error:
@@ -2642,7 +2688,11 @@ def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None, ro
         f.write(json.dumps(rows, ensure_ascii=False))   # de una vez (con 10.000 fotos, 0,6 s → 0,05 s por guardado)
         f.flush()
         os.fsync(f.fileno())  # lo decidido a mano no se puede rehacer: al disco antes de sustituir lo anterior
-    os.replace(tmp, os.path.join(work_dir, "revision.json"))
+    path = os.path.join(work_dir, "revision.json")
+    os.replace(tmp, path)
+    s = os.stat(path)
+    _REST.clear()
+    _REST[_wd_key(work_dir)] = ((s.st_size, s.st_mtime_ns), {k: v for k, v in rows.items() if k != "_meta"}, rows["_meta"])
     _tell_review(photos, work_dir, "after")
 
 
@@ -2685,6 +2735,11 @@ def live_looks(work_dir: str) -> dict:
 
 def apply_review_row(ph: Photo, r: dict, looks: dict | None = None) -> bool:
     """Pone en la foto lo decidido (una fila de revision.json). True si estaba revisada a mano."""
+    ph.kept = {k: v for k, v in r.items() if k not in _REVIEW_KEYS}
+    if "angle" in ph.hand and "angle" not in r:
+        ph.angle = ph.preview_angle
+    ph.hand = {k: float(r[k]) for k in ("ev", "angle") if isinstance(r.get(k), (int, float))}
+    ph.hand.update({k: True for k in ("best", "enhance") if k in (r.get("hand") or ())})
     ph.live = dict(r.get("live") or {})
     ph.live_style = dict((looks or {}).get(ph.live.get("look")) or {})
     if ph.live.get("out") and not (r.get("reviewed") and r.get("keep")):
@@ -2702,6 +2757,7 @@ def apply_review_row(ph: Photo, r: dict, looks: dict | None = None) -> bool:
         ph.ev = float(ph.live["ev"])
         if r.get("best") in (None, ph.live["crop"][0]):     # si no, se eligió otro recorte después
             _live_crop(ph)
+    ph.ev, ph.angle = ph.hand.get("ev", ph.ev), ph.hand.get("angle", ph.angle)
     ph.look, ph.bw_style = r.get("look") or "", r.get("bw_style") or ""
     ph.lut_strength = r.get("lut_strength")
     ph.enhance = dict(r.get("enhance") or {})

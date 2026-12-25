@@ -197,6 +197,7 @@ class Worker(QThread):
         E.save_session(self.photos, self.st, wd)
         self._write_session_file()
         if self.cancel:
+            E.load_review(self.photos, wd)      # lo decidido otro día, también aquí: si no, el siguiente guardado lo borraría
             return "Análisis cancelado (lo analizado se guarda para la próxima vez)."
         detected = ""
         if self.st.style_name == S.AUTO:
@@ -228,10 +229,7 @@ class Worker(QThread):
         import camera_look
         if camera_look.wanted(self.st):
             self.progress.emit(0, 0, "Aprendiendo el color de tu cámara…")
-        by_hand = E.hand_light(self.photos) if self.mode == "look" else {}
         session = E.calibrate_session(self.photos, self.st)
-        for p in self.photos:           # el botón cambia el color, no lo decidido
-            p.ev = by_hand.get(p.name, p.ev)
         self.st.style = dict(self.st.style, **session)
         camera_look.previews(self.photos, self.st, self.st.workers, lambda k, n: self.progress.emit(
             k, n, f"Poniendo las fotos como en la cámara ({k}/{n})…"), lambda: self.cancel)
@@ -2027,10 +2025,7 @@ class Main(QMainWindow):
         self.status.setText("Recalculando la sesión con el nuevo ajuste…")
 
         def job():
-            by_hand = E.hand_light(self.photos)
             extra = E.calibrate_session(self.photos, st)
-            for p in self.photos:
-                p.ev = by_hand.get(p.name, p.ev)
             if extra.get("cam"):
                 import camera_look
                 camera_look.previews(self.photos, E.replace_style(st, extra), st.workers)
@@ -2399,6 +2394,7 @@ class Main(QMainWindow):
         self._keep_buttons(ph.keep)
         self.p_ev.setValue(ph.ev)
         self.p_ang.setValue(ph.angle)
+        self._p_shown = (self.p_ev.value(), self.p_ang.value())     # con un decimal y dentro de su margen
         self.p_fmt.clear()
         self.p_fmt.addItems(list(ph.crops) or ["Original"])
         self.p_fmt.setCurrentText(ph.best)
@@ -2519,6 +2515,7 @@ class Main(QMainWindow):
             ph.enhance = o
         else:
             ph.enhance = {}
+        ph.hand["enhance"] = True
         self.save_review()
         self.show_preview()
         self.grid.viewport().update()
@@ -2585,10 +2582,15 @@ class Main(QMainWindow):
         ph = self.cur
         if not ph or not ph.thumb:
             return
-        ph.ev = round(self.p_ev.value(), 2)
-        ph.angle = round(self.p_ang.value(), 2)
-        if self.p_fmt.currentText():
+        ev, ang = round(self.p_ev.value(), 2), round(self.p_ang.value(), 2)
+        was, self._p_shown = self._p_shown, (self.p_ev.value(), self.p_ang.value())
+        if self._p_shown[0] != was[0]:          # solo lo que se ha movido: lo demás sigue siendo automático
+            ph.ev = ph.hand["ev"] = ev
+        if self._p_shown[1] != was[1]:
+            ph.angle = ph.hand["angle"] = ang
+        if self.p_fmt.currentText() and self.p_fmt.currentText() != ph.best:
             ph.best = self.p_fmt.currentText()
+            ph.hand["best"] = True
         self.save_review_soon()
         self.show_preview()
         self.grid.viewport().update()
