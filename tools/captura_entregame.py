@@ -83,6 +83,10 @@ def main(dest: str) -> None:
         v.c_export.setChecked(False)
         v.accept()
         shot("10_hecho")
+        v.done_item["path"] = P.delivery_folder(v.out, v.done_item)     # como queda después de exportar, sin revelar aquí las 80
+        os.makedirs(v.done_item["path"], exist_ok=True)
+        v._note(f"80 fotos en «{P.DELIVERIES_DIR}\\{v.done_item['folder']}».")
+        shot("11_exportado")
     m.dirty = False
     sh.close()
     pump()

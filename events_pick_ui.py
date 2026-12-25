@@ -290,6 +290,25 @@ class GridDelegate(QStyledItemDelegate):
 
 
 # ------------------------------------------------------------------ la vista (las demás páginas, en events_pick_pages)
+class MiniDelegate(QStyledItemDelegate):
+    """Solo la foto, en pequeño (las de una entrega ya hecha)."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.v = view
+
+    def sizeHint(self, option, index):
+        return QSize(132, 92)
+
+    def paint(self, p, option, index):
+        r = option.rect.adjusted(3, 3, -3, -3)
+        pm = self.v.thumb(index.data(Qt.UserRole))
+        if pm is None:
+            p.fillRect(r, QColor(T.SURFACE_2))
+        else:
+            draw_cover(p, r, pm)
+
+
 class PickBase(QWidget):
     def __init__(self, main):
         super().__init__()
@@ -300,6 +319,7 @@ class PickBase(QWidget):
         self.filter = ("moment", "")
         self._pm: dict = {}
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setProperty("assistantCanvas", True)      # todo son fotos y botones: la mascota se encoge y baja a la barra
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 14, 20, 14)
         v.setSpacing(12)

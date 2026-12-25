@@ -12,13 +12,13 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QSize, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QMenu, QProgressBar, QRadioButton, QVBoxLayout, QWidget)
 
 import engine as E
 import events_pick as P
 import theme as T
-from events_pick_ui import (PickBase, Pic, Segments, button, card, clear, fmt, label, notice, scroll, title)
+from events_pick_ui import (MiniDelegate, PickBase, Pic, Segments, button, card, clear, fmt, label, notice, scroll, title)
 from textos import claro
 
 MIN_FACE = 0.02          # más pequeñas (fracción del ancho de la foto) no se enseñan: son del público
@@ -117,6 +117,7 @@ class PickView(PickBase):
         self.done_item: dict | None = None
         self._copy: CopyThread | None = None
         self.export_note = ""
+        self._exporting = False
 
     def start(self) -> bool:
         self._faces.clear()
@@ -870,6 +871,7 @@ class PickView(PickBase):
         w = A.Worker("people", photos, st, self.folder, self.out, None)
         w.overrides = review.pending_studio_paths(self.folder)
         w.people_folders = {}
+        self._exporting = True
         self.export_note = f"Exportando las {fmt(len(photos))}…"
         w.finished.connect(lambda w=w: self._exported(w, it, photos))
         m.run(w)
@@ -879,7 +881,13 @@ class PickView(PickBase):
             pp.head.setText(f"Exportando «{it['name']}»")
         return True
 
+    def export_now(self) -> None:
+        """«Exportar ahora», desde la página final."""
+        self.export(self.done_item)
+        self._note(self.export_note)
+
     def _exported(self, w, it: dict, photos: list) -> None:
+        self._exporting = False
         if w.cancel:
             return self._note("Exportación cancelada. La entrega está guardada: puedes exportarla más tarde.")
         size, files, miss = E.delivery_size(w.st.sizes), [], 0
@@ -904,6 +912,7 @@ class PickView(PickBase):
                 P.set_folder(os.path.join(w.out, ".phootflow"), it["id"], it["folder"])
         except OSError:
             pass
+        self._exporting = True                       # aún falta copiarlas a su carpeta
         th = self._copy = CopyThread(files)
         self.m._threads.add(th)
         th.finished.connect(lambda: self.m._threads.discard(th))
@@ -912,7 +921,7 @@ class PickView(PickBase):
         th.start()
 
     def _copied(self, it: dict, base: str, n: int, miss: int, bad: list) -> None:
-        it["path"] = base
+        it["path"], self._exporting = base, False
         t = f"{fmt(n)} fotos en «{P.DELIVERIES_DIR}\\{it['folder']}»."
         if miss:
             t += f" {miss} no se han podido revelar."
@@ -929,7 +938,12 @@ class PickView(PickBase):
         self.done_note.setStyleSheet(f"color: {T.WARN if warn else T.TEXT};")
         self.done_bar.setVisible(f is not None and f < 1)
         self.done_bar.setValue(int(100 * (f or 0)))
-        self.b_folder.setVisible(bool(self.done_item and self.done_item.get("path")))
+        self._done_buttons()
+
+    def _done_buttons(self) -> None:
+        there = bool(self.done_item and os.path.isdir(self.done_item.get("path") or ""))
+        self.b_folder.setVisible(there)
+        self.b_export.setVisible(not there and not self._exporting)
 
     def _page_done(self) -> QWidget:
         it = self.done_item
@@ -938,24 +952,40 @@ class PickView(PickBase):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        f, fv = card(20, 12)
-        f.setMaximumWidth(640)
+        v.setSpacing(12)
+        f, fv = card(14, 8)
         self.done_note = label(self.export_note or "No has pedido exportarlas ahora: las tienes en «Entregas guardadas».")
-        fv.addWidget(self.done_note)
+        r = QHBoxLayout()
+        r.setSpacing(8)
+        r.addWidget(self.done_note, 1)
+        self.b_export = button("Exportar ahora", self.export_now, tip="Revela las que falten y las deja en su carpeta")
+        self.b_folder = button("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(it["path"])))
+        for b in (self.b_export, self.b_folder, button("Otra selección aparte", self.another)):
+            r.addWidget(b)
+        self._done_buttons()
+        fv.addLayout(r)
         self.done_bar = QProgressBar()
         self.done_bar.setTextVisible(False)
         self.done_bar.setFixedHeight(6)
         self.done_bar.hide()
         fv.addWidget(self.done_bar)
-        r = QHBoxLayout()
-        self.b_folder = button("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(it["path"])))
-        self.b_folder.setVisible(bool(it.get("path")))
-        r.addWidget(self.b_folder)
-        r.addWidget(button("Otra selección aparte", self.another))
-        r.addStretch(1)
-        fv.addLayout(r)
         v.addWidget(f)
-        v.addStretch(1)
+        self.done_list = lw = QListWidget()
+        lw.setViewMode(QListView.IconMode)
+        lw.setResizeMode(QListView.Adjust)
+        lw.setMovement(QListView.Static)
+        lw.setUniformItemSizes(True)
+        lw.setSelectionMode(QListView.NoSelection)
+        lw.setFocusPolicy(Qt.NoFocus)
+        lw.setFrameShape(QFrame.NoFrame)
+        lw.setVerticalScrollMode(QListView.ScrollPerPixel)
+        lw.setItemDelegate(MiniDelegate(self))
+        for k in it["keys"]:
+            x = QListWidgetItem()
+            x.setData(Qt.UserRole, k)
+            x.setToolTip(self.name(k))
+            lw.addItem(x)
+        v.addWidget(lw, 1)
         self.footer("Ctrl+Z quita la entrega de la lista y vuelve a la selección. Lo exportado se queda en su carpeta.",
                     button("Deshacer", self.undo), button("Volver a EVENTS", self.close_view, "primary"))
         return w

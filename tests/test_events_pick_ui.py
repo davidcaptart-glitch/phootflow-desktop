@@ -196,7 +196,8 @@ class PickWindow(unittest.TestCase):
         v.e_name.setText("Club")
         v.accept()
         self.assertEqual([x["name"] for x in P.load(v.wd)["deliveries"]], ["Club"])
-        self.assertEqual(v.page, "done")
+        self.assertEqual((v.page, v.done_list.count()), ("done", 40))
+        self.assertEqual((v.b_export.isVisibleTo(v), v.b_folder.isVisibleTo(v)), (True, False))
         QTest.keyClick(v, Qt.Key_Z, Qt.ControlModifier)
         self.assertEqual((P.load(v.wd)["deliveries"], v.page, len(p.sel)), ([], "accept", 40))
         v.c_export.setChecked(False)
@@ -209,20 +210,36 @@ class PickWindow(unittest.TestCase):
         v, p = self.v, self.ask(5, person=0, team=0)
         n = len(p.sel)
         v.go("accept")
-        v.c_folders.setChecked(True)
+        v.c_export.setChecked(False)
+        v.accept()                                               # se guarda, y se exporta después desde la página final
+        v.done_item["by_person"] = {n: [k for k in v.done_item["keys"] if q in p.people.get(k, ())] for q, n in v.named.items()}
         got = []
         real = v._exported
         with mock.patch.object(v, "_exported", lambda *a: (got.append(threading.current_thread()), real(*a))):
-            v.accept()
+            v.b_export.click()
+            self.assertFalse(v.b_export.isVisibleTo(v))
             self.assertTrue(wait(lambda: bool(v.done_item.get("path")), 240), v.export_note)
         self.assertIs(got[0], threading.main_thread())
         base = os.path.join(self.m.out_dir(), "Entregas", "Entrega de " + str(n))
         self.assertEqual(v.done_item["path"], base)
+        self.assertEqual((v.b_export.isVisibleTo(v), v.b_folder.isVisibleTo(v)), (False, True))
         names = sorted(f for f in os.listdir(base) if f.endswith(".jpg"))
         self.assertEqual(names, sorted(self_k[:-4] + ".jpg" for self_k in v.done_item["keys"]))
         self.assertTrue(os.listdir(os.path.join(base, "Por persona")))
         self.assertEqual(len(os.listdir(self.folder)), 161)      # las 160 originales y Editadas
         self.assertIsNone(self.m.worker)
+
+    def test_the_mascot_never_covers_photos_or_buttons(self):
+        import assistant_ui as AU
+        a = self.sh.assistant
+        a.setVisible(True)
+        self.ask()
+        pump(0.1)
+        a._place()
+        self.assertTrue(a.small)
+        r = a.geometry()
+        v = self.v
+        self.assertFalse(r.intersects(v.rect().translated(v.mapTo(self.sh, v.rect().topLeft()))), (r, AU.DOCK))
 
     def test_without_faces(self):
         import engine as E
