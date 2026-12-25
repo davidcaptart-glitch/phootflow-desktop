@@ -327,7 +327,24 @@ def _write_photos(doc, entry, xs, index, progress, cancel, known):
                       "n": index[x["id"]],
                       "notice": RM.disclosure(x), "size": st.st_size, "mtime": st.st_mtime})
     entry["cancelled"] = entry.get("cancelled") or res["cancelled"]
-    return files, list(res["notes"]) + [f"{n}: {e}" for n, e in res["errors"]]
+    return files, _base_note(doc, xs, res["notes"]) + [f"{n}: {e}" for n, e in res["errors"]]
+
+
+def _base_note(doc, xs, notes) -> list[str]:
+    """Las notas de la entrega con «N sin editar» contando solo las originales sin acabado: un HDR, una perspectiva o
+    una luz ya es el acabado (la nota común los contaba como «con el revelado de partida»)."""
+    import workspaces.photo_delivery as FD
+    head = FD.BASE_NOTE.split("{n}")[1][:20]
+    out = [n for n in notes if head not in n]
+    base = 0
+    for x in xs:
+        if x["derived_from"]:
+            continue
+        try:
+            base += FD.finished(DL.row_of(doc, x))[0] == "base"
+        except Exception:  # noqa: BLE001 - sin acabado legible: cuenta como sin editar
+            base += 1
+    return ([FD.BASE_NOTE.format(n=base)] if base else []) + out
 
 
 def _plan_files(doc, root) -> list[dict]:
