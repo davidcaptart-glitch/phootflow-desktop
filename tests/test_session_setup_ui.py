@@ -74,6 +74,7 @@ class CameraLook(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(self.m, "start_analyze"):
             self.m.open_session(d, preset=preset)
+        self.m._resume = False      # sin análisis de verdad nadie lo recoge, y abriría la revisión (una ventana modal) a mitad de la prueba
         return self.m.settings()
 
     def test_new_and_old_sessions(self):
