@@ -2130,6 +2130,42 @@ def set_path_fill(sp: dict, color: str) -> None:
     sp.pop("grad", None)
 
 
+def _paint_photo_text(p, el: dict, cache, img_px: float, max_img: int, wait: bool) -> None:
+    """Un texto relleno con una foto: las letras de siempre (se escribe, se cambia la letra…) con la foto encajada en
+    lo que ocupan, sin deformar (`photo_fill` = {path, zoom, fx, fy}); contorno y sombra como en un texto normal."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QPen
+    pf = el["photo_fill"]
+    path = text_outline(el)
+    ow = float(el.get("outline_w", 0.0))
+    sh = el.get("shadow")
+    if sh:
+        p.save()
+        p.translate(sh.get("dx", 0.0), sh.get("dy", 0.0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(qcolor(sh.get("color", "#00000080")))
+        p.drawPath(path)
+        p.restore()
+    r = path.boundingRect()
+    img = None
+    if os.path.exists(pf["path"]) and r.width() > 0 and r.height() > 0:
+        want = int(min(max_img, max(64, max(r.width(), r.height()) * img_px * 1.15)))
+        step = 1 << max(6, int(math.ceil(math.log2(want))))
+        img = cache.get(pf["path"], min(step, max_img), False, "", None, wait=wait, adj=None)
+    p.save()
+    p.setClipPath(path, Qt.IntersectClip)
+    if img is not None and not img.isNull():
+        x, y, cw, ch = cover_box(img.width(), img.height(), r.width(), r.height(), pf.get("zoom", 1.0),
+                                 pf.get("fx", 0.5), pf.get("fy", 0.5))
+        p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
+        p.drawImage(r, img, QRectF(x, y, cw, ch))
+    else:
+        p.fillPath(path, qcolor(el.get("color")))
+    p.restore()
+    if ow > 0:
+        p.strokePath(path, QPen(qcolor(el.get("outline", "#000000")), ow, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+
+
 def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px: float = 1.0,
                   max_img: int = 1600, wait: bool = True) -> None:
     """Dibuja un elemento en sus coordenadas locales (0, 0, w, h); quien llama pone la posición y el giro.
@@ -2157,6 +2193,8 @@ def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px:
                      else Qt.NoPen)
             p.setBrush(make_brush(el.get("fill"), el.get("grad"), QRectF(0, 0, w, h)))
         p.drawPath(path)
+    elif t == "text" and isinstance(el.get("photo_fill"), dict) and el["photo_fill"].get("path"):
+        _paint_photo_text(p, el, cache, img_px, max_img, wait)    # la palabra con la foto dentro (D-432)
     elif t == "text" and _textfx_active(el):
         import graphics_textfx as TFX
         TFX.paint(p, el)

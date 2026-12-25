@@ -952,6 +952,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             None,
             ("Quitar fondo…", "graphics.object.remove_bg"), ("Recortar el equipo…", "graphics.object.remove_bg_group"),
             ("Texto detrás de la persona", "graphics.object.text_behind"),
+            ("La foto dentro del texto", "graphics.text.photo_fill"),
+            ("Sacar la foto del texto", "graphics.text.photo_out"),
             ("La persona sale del marco", "graphics.object.pop_out"),
             ("Quitar la persona delante", "graphics.object.front_remove"),
             ("Colores del club (Campeones)…", "graphics.object.champions_colors"),
@@ -1197,6 +1199,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.object.text_behind": lambda: self.person_front(0.0),
             "graphics.object.pop_out": lambda: self.person_front(None),
             "graphics.object.front_remove": self.person_front_remove,
+            "graphics.text.photo_fill": self.text_photo_fill,
+            "graphics.text.photo_out": self.text_photo_out,
             "graphics.edit.paste_style": self.paste_style,
             "graphics.edit.select_all": self.select_all, "graphics.edit.escape": self.escape,
             "graphics.object.group": self.group, "graphics.object.ungroup": self.ungroup,
@@ -1822,6 +1826,31 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.saved_lbl.setText("La persona queda delante · se mueve con su foto · Objeto › «Quitar la persona "
                                "delante» lo deshace")
         return el
+
+    def text_photo_fill(self) -> bool:
+        """«Rellenar el texto con la foto»: elige un texto y una foto; el texto sigue siendo texto."""
+        import graphics_wordphoto as GW
+        sel = self.selected()
+        texts = [e for e in sel if e.get("type") == "text"]
+        photos = [e for e in sel if e.get("type") == "image" and e.get("path") and not e.get("front_of")]
+        if not texts or not photos:
+            self.saved_lbl.setText("Elige un texto y la foto que va dentro de sus letras")
+            return False
+        if GW.fill_with_photo(self.d, texts[-1]["id"], photos[-1]["id"]):
+            self.commit()
+            self.rebuild(select=[texts[-1]["id"]])
+            self.saved_lbl.setText("La foto va dentro de las letras · el texto se sigue escribiendo · Texto › «Sacar "
+                                   "la foto del texto»")
+            return True
+        return False
+
+    def text_photo_out(self) -> bool:
+        import graphics_wordphoto as GW
+        n = sum(GW.take_out(self.d, e["id"]) for e in self.selected() if e.get("type") == "text")
+        if n:
+            self.commit()
+            self.rebuild()
+        return bool(n)
 
     def person_front_remove(self) -> bool:
         import graphics_subject as GSB

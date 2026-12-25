@@ -115,3 +115,39 @@ class TestSubjectFront(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWordPhoto(unittest.TestCase):
+    """La palabra con la foto dentro (D-432, pieza 4)."""
+
+    def test_fill_edit_export_out(self):
+        cfg = tempfile.mkdtemp()
+        v = graphics.GraphicsView(cfg)
+        self.addCleanup(v.shutdown)
+        d = _design(cfg)
+        t = _el(d, "el título")
+        t.update(y=100.0, size=300.0, size_max=300.0, bold=True, h=360.0)
+        v.load_design(d)
+        for it in v.canvas.sc.items():
+            if hasattr(it, "el"):
+                it.setSelected(it.el.get("name") in ("la foto", "el título"))
+        n = len(v.undo_st)
+        self.assertTrue(v.action_handlers()["graphics.text.photo_fill"]())
+        self.assertEqual(len(v.undo_st), n + 1)
+        self.assertEqual([e.get("name") for e in v.d["elements"]], ["el título"])   # la foto, dentro
+        img = _png(v.d, os.path.join(cfg, "w.png"))
+        inside = img[int(150 * 0.5):int(450 * 0.5), :]
+        blue = (np.abs(inside - np.array(PERSON)).max(axis=2) < 40).sum()
+        self.assertGreater(blue, 50)                                         # las letras llevan la foto
+        self.assertEqual((np.abs(inside - np.array((245, 13, 138))).max(axis=2) < 30).sum(), 0)   # no el magenta
+        _el(v.d, "el título")["text"] = "ADIÓS"                              # sigue siendo texto
+        v.commit()
+        v.save_now()
+        self.assertIn("photo_fill", _el(G.load(v.doc_path()), "el título"))
+        G.export_image_pdf(v.d, os.path.join(cfg, "w.pdf"), G.ImageCache(), 0.25, cmyk=True)
+        for it in v.canvas.sc.items():
+            if hasattr(it, "el"):
+                it.setSelected(True)
+        self.assertTrue(v.action_handlers()["graphics.text.photo_out"]())
+        self.assertEqual([e.get("name") for e in v.d["elements"]], ["la foto", "el título"])
+        self.assertNotIn("photo_fill", _el(v.d, "el título"))
