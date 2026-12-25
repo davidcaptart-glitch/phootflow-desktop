@@ -67,8 +67,9 @@ def watch_disks(cfg_dir: str):
 # ------------------------------------------------------------------ copia de proyectos y documentos (D-428/D-429)
 PROJECT_CATEGORIES = ("projects", "designs", "vectors", "documents", "presets", "resources")
 NEVER = ("photos.raw", "photos.original", "backups")       # nunca por aquí: los originales tienen su pieza
-# espacios cuyo proyecto guarda datos de otras personas (participantes, menores, consentimientos): su archivo no sale
-# a la nube hasta que David lo decida. Lo que tienen en `privado/` nunca: solo sube el archivo del proyecto.
+# espacios cuyo proyecto guarda datos de otras personas (participantes, menores, consentimientos): suben con su
+# `privado/` a «PhootFlow/Privado/<espacio>», que nunca se comparte (D-436, `storage.private`), salvo que el interruptor
+# los deje solo en el equipo (`storage.setup.personal_cloud`). Los datos de caras, nunca.
 PERSONAL = ("celebration", "sports", "portrait")
 SAVE_GAP = 600.0                                           # como mucho una copia de cada archivo cada 10 min
 _last: dict[str, float] = {}                               # ruta → última vez que se puso en la cola
@@ -122,10 +123,21 @@ def _save_now(cfg: str, items: list[tuple]) -> str | None:
     from storage import status as ST
     st = ST.Storage.for_cfg(cfg)
     conf = st.config()
+    from storage import private as PV
+    from storage import setup as SU
     jid = None
     groups: dict[tuple[str, str], list] = {}
+    todo = []
     for path, module, project, base in items:
-        if not os.path.isfile(path) or module in PERSONAL:
+        if module in PERSONAL:
+            if not SU.personal_cloud(conf):
+                continue                                   # el interruptor: solo en este equipo
+            project = PV.project_for(module)
+            todo += [(x, module, project, base) for x in [path] + PV.extra_files(path)]
+        else:
+            todo.append((path, module, project, base))
+    for path, module, project, base in todo:
+        if not os.path.isfile(path) or PV.is_face_data(path):
             continue
         cat = _category(st, path)
         if project_reason(path, cat):

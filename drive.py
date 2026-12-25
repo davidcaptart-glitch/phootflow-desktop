@@ -253,7 +253,9 @@ class Drive:
 
     def share_link(self, file_id: str, role: str = "reader") -> str:
         """Enlace «cualquiera con el enlace»: `reader` puede ver; `commenter` además comentar (con su cuenta de
-        Google). Es lo que usan las galerías y revisiones de Flow."""
+        Google). Es lo que usan las galerías y revisiones de Flow. Nunca la carpeta privada (D-436)."""
+        from storage import private as PV
+        PV.guard(self, file_id)
         self._call("POST", f"{API}/files/{file_id}/permissions?supportsAllDrives=true",
                    {"role": role, "type": "anyone"})
         d, _ = self._call("GET", f"{API}/files/{file_id}?fields=webViewLink&supportsAllDrives=true")
@@ -273,7 +275,10 @@ class Drive:
     def share_with(self, file_id: str, email: str, role: str = "reader", notify: bool = True,
                    message: str = "") -> str:
         """Comparte con una persona por su correo (permiso type=user). Google le envía un correo de aviso salvo
-        `notify=False`. Devuelve el id del permiso, para quitarlo después solo a ella (`unshare_user`)."""
+        `notify=False`. Devuelve el id del permiso, para quitarlo después solo a ella (`unshare_user`). Nunca la
+        carpeta privada (D-436)."""
+        from storage import private as PV
+        PV.guard(self, file_id)
         args = {"supportsAllDrives": "true", "fields": "id", "sendNotificationEmail": "true" if notify else "false"}
         if notify and message:
             args["emailMessage"] = message

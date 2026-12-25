@@ -359,8 +359,9 @@ class Storage:
                 acc = account or r["account"]
                 given = fs.file_ref != k                   # nos han dado la ruta: trae sus mayúsculas
                 rel = _rel_true_case(os.path.abspath(k) if given else fs.local_path, folder, resolve=not given)
-                remote = PB.join(r["root"] or "PhootFlow", SC.expand(r["structure"] or "{project}",
-                                                                     {"project": proj, "category": cat}), rel)
+                head, _s, last = proj.rpartition("/")         # «Privado/sports» (D-436): la carpeta privada delante
+                where = SC.expand(r["structure"] or "{project}", {"project": last, "category": cat})
+                remote = PB.join(r["root"] or "PhootFlow", *([head] if head else []), where, rel)
                 by_account.setdefault((acc, "upload"), []).append(
                     {"file_id": f["id"] if f else None, "version_id": f["current_version"] if f else None,
                      "local_path": fs.local_path, "size": fs.size,

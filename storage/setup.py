@@ -130,6 +130,16 @@ def _free(cfg: dict) -> bool:
     return mode(cfg) in NEEDS_ACCOUNT
 
 
+# ------------------------------------------------------------------ CELEBRATION, SPORTS y PORTRAIT (D-436)
+def personal_cloud(cfg: dict) -> bool:
+    """¿Suben sus proyectos (y su `privado/`) a la carpeta privada de la nube? De fábrica, sí, como los demás."""
+    return bool((cfg.get("personal") or {}).get("cloud", True))
+
+
+def set_personal_cloud(cfg: dict, on: bool) -> None:
+    cfg.setdefault("personal", {})["cloud"] = bool(on)
+
+
 # ------------------------------------------------------------------ carpeta de trabajo
 def default_work_folder() -> str:
     home = os.path.expanduser("~")

@@ -164,7 +164,7 @@ class SpacesTest(DiskTest):
         st = BS.state(self.cfg_dir, roots=self.roots)
         self.assertEqual([(x["what"], x["where"], x["disk"]) for x in st["local_only"]],
                          [("PORTRAIT", "Solo en este equipo", True)])
-        self.assertIn("otras personas", st["local_only"][0]["why"])
+        self.assertIn("nube", st["local_only"][0]["why"])
 
 
 class WatchTest(DiskTest):

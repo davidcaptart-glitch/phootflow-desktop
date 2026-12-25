@@ -64,13 +64,25 @@ def state(cfg_dir: str, roots=None) -> dict:
     failed = [{"file": r["local_path"], "error": r["error"], "account": r["account"]}
               for r in rows if r["state"] == "failed"]
     projects_on = any(SH.backs_up(SC.resolve(cfg, c)) for c in SH.PROJECT_CATEGORIES)
+    from storage import private as PV
+    from storage import setup as SU
     to_disk = any(d.get("spaces", True) for d in EX.disks(cfg))
-    local_only = [{"what": NAMES.get(r, r.upper()), "space": r, "where": "Solo en este equipo",
-                   "why": "Guarda datos de otras personas (participantes, menores, consentimientos): no sale a la nube",
-                   "disk": to_disk}
-                  for r in SH.PERSONAL if os.path.isdir(os.path.join(cfg_dir, r, "proyectos"))]
+    cloud = SU.personal_cloud(cfg) and projects_on
+    personal, faces = [], 0
+    for r in SH.PERSONAL:
+        d = os.path.join(cfg_dir, r, "proyectos")
+        if not os.path.isdir(d):
+            continue
+        faces += sum(1 for root, _ds, fs in os.walk(d) for f in fs if PV.is_face_data(os.path.join(root, f)))
+        personal.append({"what": NAMES.get(r, r.upper()), "space": r, "disk": to_disk, "cloud": cloud,
+                         "where": "En tu nube, en la carpeta privada (nunca se comparte)" if cloud else
+                         "Solo en este equipo",
+                         "why": "Con sus consentimientos firmados; los datos de caras se quedan aquí" if cloud else
+                         ("Lo has dejado así en Ajustes: guarda datos de otras personas" if not SU.personal_cloud(cfg)
+                          else "Aún no hay copia en la nube elegida")})
     return {"accounts": accounts, "pending": sum(a["pending"] for a in accounts), "failed": failed,
-            "local_only": local_only,
+            "local_only": [p for p in personal if not p["cloud"]], "personal": personal,
+            "faces_kept": faces,
             "originals": {"cloud": ORIG.enabled(cfg), "account": ORIG.account(cfg) if ORIG.enabled(cfg) else None},
             "projects": projects_on, "checked": time.time()}
 
@@ -169,7 +181,8 @@ def restore_report(r: Restored) -> str:
         return f"Parado: {len(r.copied)} archivos traídos y comprobados"
     if r.failed:
         return f"{len(r.copied)} archivos traídos y comprobados; {len(r.failed)} no se han podido traer bien"
-    return f"{len(r.copied)} archivos traídos y comprobados: todos iguales que la copia"
+    return (f"{len(r.copied)} archivos traídos y comprobados: todos iguales que la copia. Los datos de caras no "
+            "viajan: se vuelven a calcular al encender «Reconocer caras»")
 
 
 def dumps(st: dict) -> str:

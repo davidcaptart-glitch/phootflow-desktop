@@ -144,10 +144,25 @@ class SpacesTest(SaveTest):
         self.assertEqual(self.cloud("dtf", "j1", "proyecto.pfdtf"), read(a))
         self.assertEqual(self.cloud("dtf", "j2", "proyecto.pfdtf"), read(b))
 
-    def test_spaces_with_other_peoples_data_stay_here(self):
+    def test_personal_spaces_go_to_the_private_folder_without_faces(self):
+        """D-436: CELEBRATION, SPORTS y PORTRAIT suben con su `privado/` a «PhootFlow/Privado»; caras, nunca."""
         for mod in SH.PERSONAL:
             p = write(os.path.join(self.tmp, mod, "proyectos", "p1", "proyecto.pf" + mod), b"{}")
+            write(os.path.join(self.tmp, mod, "proyectos", "p1", "privado", "firma.pdf"), b"%PDF")
+            write(os.path.join(self.tmp, mod, "proyectos", "p1", "privado", "caras", "v.bin"), b"vec")
+            write(os.path.join(self.tmp, mod, "proyectos", "p1", "privado", "personas.json"), b"{}")
             self.save([p], module=mod, final=True, base=os.path.dirname(os.path.dirname(p)))
+            self.assertEqual(self.cloud("Privado", mod, "p1", "proyecto.pf" + mod), b"{}")
+            self.assertEqual(self.cloud("Privado", mod, "p1", "privado", "firma.pdf"), b"%PDF")
+        self.assertFalse([f for f in self.files() if f in ("v.bin", "personas.json")], self.files())
+
+    def test_switch_keeps_personal_spaces_here(self):
+        from storage import setup as SU
+        SU.set_personal_cloud(self.cfg, False)
+        SC.save(self.cfg_dir, self.cfg)
+        self.st._config = None
+        p = write(os.path.join(self.tmp, "sports", "proyectos", "p1", "proyecto.pfsports"), b"{}")
+        self.save([p], module="sports", final=True, base=os.path.dirname(os.path.dirname(p)))
         self.assertEqual(self.files(), [])
 
     def test_fashion_project(self):
