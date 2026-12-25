@@ -84,7 +84,7 @@ class AttachTests(unittest.TestCase):
         self.assertTrue(ph.can_send and ph.sig)
         c = TE.call
         script = [PV.Turn(stop=PV.TOOLS, calls=[
-                      c("graphics__doc__new", size="Instagram cuadrado", name="Fiesta"),
+                      c("graphics__doc__new", size="A4 vertical", name="Fiesta"),     # es un cartel (D-424)
                       c("graphics__el__add_photo", source="adj1"),
                       c("graphics__el__add_photo", source="adj2"),
                       c("graphics__el__add_text", text="DJ Luna · 23:00", role="title")]),

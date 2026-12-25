@@ -47,6 +47,7 @@ FINISH_TRIES = 4               # «termina» rechazado por errores: después, se
 DATA_TRIES = 2                 # «termina» rechazado porque falta un dato que dijo la persona: luego se acepta (D-424;
                                # si la lectura de datos se equivoca, no puede impedir terminar)
 DATA_MODULES = ("graphics", "flow", "vector")        # los que llevan textos de la persona
+SIZE_TOOLS = ("graphics.doc.new",)          # la medida pedida la pone el programa (ai_system/sizes)
 SAFE_FIXES = ("graphics.el.hide", "flow.el.hide", "vector.el.hide")   # se deshacen y siguen en Capas: el programa
                                # los aplica él antes de rendirse (D-424, salir del bucle de «sin errores»)
 SET_TEXT = {"graphics": "graphics.el.set_text", "flow": "flow.el.set_text", "vector": "vector.add.text"}
@@ -100,6 +101,13 @@ META = {
                "frases qué has hecho y qué conviene que mire la persona.",
                {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}),
 }
+
+
+def _num(x) -> str:
+    try:
+        return f"{float(x):g}"
+    except (TypeError, ValueError):
+        return str(x)
 
 
 def design_texts(d) -> list[str]:
@@ -459,6 +467,7 @@ class Runner:
                                                   "termina con lo que hay (finish)."}, ensure_ascii=False), True)
         self.e.steps += 1
         args = call.args if isinstance(call.args, dict) else {}
+        args, size_note = self._wanted_size(aid, args)
         try:
             import graphics_ai_core as GC
             with GC.naming(getattr(self.host, "names", None)):          # fotos y logos con nombre neutro
@@ -479,6 +488,8 @@ class Runner:
         body = {"ok": r.ok, "code": r.code}
         if r.message:
             body["text"] = self.scrub(r.message)
+        if size_note and r.ok:
+            body["size_note"] = size_note
         if clean is not None:
             body["data"] = clean
             body["note"] = DATA_NOTE
@@ -493,6 +504,30 @@ class Runner:
             self._save()
         return PV.Result(call.id, self._hide_names(json.dumps(body, ensure_ascii=False, default=str))[:20000],
                          not r.ok, image)
+
+    def _wanted_size(self, aid: str, args: dict):
+        """Cualquier modelo: si la persona nombró una medida del catálogo (o dijo papel o pantalla) y el modelo abre el
+        diseño con otra que no vale, el programa pone la pedida y se lo dice. Lo que la persona escribió con números
+        (ancho y alto) se respeta."""
+        if aid not in SIZE_TOOLS or not isinstance(args, dict):
+            return args, ""
+        try:
+            import graphics_engine as G
+            from ai_system import sizes as SZ
+            want = SZ.wanted(self._person_texts(), G.PRESETS)
+            if want is None or SZ.fits(want, G.PRESETS, str(args.get("size") or ""), args.get("width") or 0,
+                                       args.get("height") or 0, str(args.get("unit") or "")):
+                return args, ""
+            said = " ".join(self._person_texts())
+            if args.get("width") and _num(args["width"]) in said and _num(args.get("height") or 0) in said:
+                return args, ""
+            new = {k: v for k, v in args.items() if k not in ("size", "width", "height", "unit")}
+            new["size"] = want.default
+            before = args.get("size") or f"{args.get('width')} × {args.get('height')} {args.get('unit') or 'px'}"
+            return new, (f"Medida: «{want.default}», porque la persona pidió «{want.why}» (no «{before}»). "
+                         "La ha puesto el programa; sigue con este diseño.")
+        except Exception:  # noqa: BLE001 — una ayuda: si falla, no estorba
+            return args, ""
 
     def _hide_names(self, text: str) -> str:
         """Los nombres de archivo de los adjuntos (pueden llevar el de una persona) nunca salen: van por su id. Ni los
