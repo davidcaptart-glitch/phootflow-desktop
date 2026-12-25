@@ -187,7 +187,7 @@ class EnElExe(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             for n in ("forms", "sketch2d"):
                 shutil.copytree(os.path.join(ROOT, n), os.path.join(d, "motor_forms", n), ignore=shutil.ignore_patterns("__pycache__"))
-            py = sys.executable
+            py = E.python_of(real)                              # el suyo si lo trae, como en el .exe; el de PhootFlow no carga un motor hecho para otra versión
             with contextlib.ExitStack() as st:
                 st.enter_context(mock.patch.object(sys, "frozen", True, create=True))
                 st.enter_context(mock.patch.object(sys, "_MEIPASS", d, create=True))

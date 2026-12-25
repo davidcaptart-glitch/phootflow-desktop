@@ -55,6 +55,8 @@ class Materiales(TW.Ventana):
         own.density.setText("520")
         own.accept()
         self.assertEqual(MT.Library(self.cfg).get(own.made)["density"]["value"], 520)
+        d.show()                                                          # cerrada, la flecha se la queda un atajo de la ventana de detrás
+        QTest.qWait(50)
         d.find.setFocus()
         d.show_group("Madera")
         first = d.m["id"]
