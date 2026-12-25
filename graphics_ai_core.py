@@ -783,6 +783,21 @@ def _placeholder(n: str) -> bool:
     return len(n.split()) == 1 and n.startswith("tu") and len(n) >= 6
 
 
+TEXTS_SIDE = 48     # lado largo con que se monta cada plantilla solo para leer sus textos
+
+
+def _small_template(tid: str) -> dict:
+    """La plantilla montada en pequeño (misma proporción, TEXTS_SIDE de lado largo): los textos son los mismos y lo que
+    pinta (el fondo de «Equipo de la temporada», 2 000 px) sale de unos píxeles. A tamaño real, la primera
+    comprobación de un encargo de GRAPHICS tardaba 23 s pintando fondos que nadie ve (25-12-2026)."""
+    w, h, u, _n = _size(G.TEMPLATE_SIZE[tid], 0, 0, "px")
+    full = G.new_design(w, h, u)
+    k = min(1.0, TEXTS_SIDE / max(full["w"], full["h"]))
+    d = G.new_design(w * k, h * k, u, name=tid)
+    G.apply_template(d, tid)
+    return G.ensure_pages(d)
+
+
 def template_texts() -> set:
     """Los textos de ejemplo de todas las plantillas (normalizados; de dos palabras o más)."""
     global _TPL_TEXTS
@@ -790,7 +805,7 @@ def template_texts() -> set:
         out = set()
         for tid in G.TEMPLATES:
             try:
-                t = new_design(Ctx(), template=tid, brand=False)
+                t = _small_template(tid)
             except Exception:  # noqa: BLE001
                 continue
             for pg in t["pages"]:

@@ -91,5 +91,24 @@ class Check(unittest.TestCase):
         self.assertIn("empty_frame", rules(d, "info"))       # al exportar no sale: no es un problema del diseño
 
 
+class TemplateTexts(unittest.TestCase):
+    def test_reading_template_texts_paints_no_background(self):
+        """Para saber los textos de ejemplo no se pinta ningún fondo a tamaño real (el de «Equipo de la temporada»
+        costaba 23 s la primera vez y hacía fallar los encargos de GRAPHICS en una máquina lenta)."""
+        import champions as CH
+        sizes = []
+        real = CH.paint
+        C._TPL_TEXTS = None
+        try:
+            CH.paint = lambda pw, ph, *a, **k: sizes.append(max(pw, ph)) or real(pw, ph, *a, **k)
+            texts = C.template_texts()
+        finally:
+            CH.paint = real
+            C._TPL_TEXTS = None
+        self.assertLessEqual(max(sizes, default=0), C.TEXTS_SIDE)
+        self.assertIn("equipo 1", texts)                       # lo de la plantilla del equipo sigue contando
+        self.assertIn("cd local categoria infantil", texts)
+
+
 if __name__ == "__main__":
     unittest.main()
