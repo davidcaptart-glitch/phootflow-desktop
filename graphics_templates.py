@@ -344,7 +344,7 @@ def deporte_equipo(d):
               align="right", bold=True)]
 
 
-def campeones(d, kind="basket", word="CAMPEONES", season="26/27"):
+def campeones(d, kind="basket", word="CAMPEONES", season="26/27", sub=""):
     """«Equipo de la temporada» (o de campeones): fondo pintado (pabellón o estadio, `champions`), escudo arriba, la palabra enorme
     detrás del equipo, la etiqueta del año y el hueco del equipo: al soltar la foto del grupo se recorta sola, apoya
     los pies en el suelo con su sombra y acerca su luz a la del fondo (`GraphicsView.place_team`)."""
@@ -367,15 +367,22 @@ def campeones(d, kind="basket", word="CAMPEONES", season="26/27"):
     word.update(name="Palabra", champ={"role": "word"},
                 tfx={"type": "glow", "blur": 45, "alpha": 55, "color": cols[1]})
     tw, th = W * 0.22, W * 0.09
-    tag = R(d, W * 0.73, top + cs * 0.12, tw, th, cols[0], radius=th * 0.18, rot=-8.0, name="Etiqueta de la temporada",
+    tag = R(d, W * 0.73, top + cs * 0.3, tw, th, cols[0], radius=th * 0.18, rot=-8.0, name="Etiqueta de la temporada",
             champ={"role": "tag"})
-    year = T(d, season, "title", W * 0.73, top + cs * 0.12, tw, th, color="#05070F", font="Impact", bold=False,
+    year = T(d, season, "title", W * 0.73, top + cs * 0.3, tw, th, color="#05070F", font="Impact", bold=False,
              align="center", size=fs(d, 0.07), rot=-8.0)
     year.update(name="Temporada", champ={"role": "year"})
     ty = H * (hz - 0.07)
     team = P(d, W * 0.03, ty, W * 0.94, H * fl - ty, name="Equipo (suelta aquí la foto del grupo)",
              champ={"role": "team"})
-    return [bg, word, team, crest, tag, year]
+    # línea aparte (femenino, masculino…), más pequeña y encima de la palabra: vacía no se pinta
+    sub_el = T(d, sub, "title", W * 0.1, wy, W * 0.8, H * 0.06, color="#FFFFFF", font="Impact", bold=False,
+               align="center", size=round(W * 0.055, 1), spacing=0.12)
+    sub_el.update(name="Línea aparte (femenino, masculino…)", champ={"role": "sub"})
+    import team_series as TS
+    els = [bg, word, sub_el, team, crest, tag, year]
+    TS.arrange(d, els)
+    return els
 
 
 def campeones_futbol(d):

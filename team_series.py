@@ -5,8 +5,9 @@ fila por equipo: foto recortada, categoría (la escribe quien la conoce; hasta e
 y colores propios si los tiene. Cada fila tiene su diseño de GRAPHICS, plantilla «Equipo de la temporada»
 (`champions` + `graphics_templates.campeones`): se puede retocar suelto, porque al cambiar algo común solo se rehacen
 las capas de la plantilla (`champ.role`: fondo, palabra, escudo, etiqueta y año, equipo con su sombra y reflejo),
-nunca lo añadido a mano. Todos con la misma línea de suelo y el equipo con la misma altura (`TEAM_H`), para que se
-vean como serie. `export_all` = un archivo por cartel con el nombre de la categoría (sin nombres de personas: puede
+nunca lo añadido a mano. Todos con la misma línea de suelo; las cabezas de la fila de atrás tapan la palabra hasta
+media altura (`arrange`). La línea aparte (`sub`: femenino, masculino…) va más pequeña encima de la palabra; vacía
+no se pinta ni deja hueco. `export_all` = un archivo por cartel con el nombre de la categoría (sin nombres de personas: puede
 haber menores)."""
 from __future__ import annotations
 
@@ -21,7 +22,6 @@ import champions as CH
 
 TEMPLATE = "Equipo de la temporada"
 WORDS = ("{category}", "CAMPEONES")            # lo grande: la categoría, o «Campeones»
-TEAM_H = 0.47                                  # alto del equipo (de las cabezas a los pies) en fracción del alto
 WORD_W = 0.94                                  # la palabra llena este ancho
 SIZES = {"square": "Instagram cuadrado", "portrait": "Instagram vertical 4:5", "story": "Story / Reel",
          "poster": "Póster A3"}
@@ -33,10 +33,10 @@ def new(name: str = "Equipos de la temporada", season: str = "26/27", kind: str 
             "modified": time.time()}
 
 
-def add_team(s: dict, cutout: str, category: str = "", source: str = "") -> dict:
+def add_team(s: dict, cutout: str, category: str = "", source: str = "", sub: str = "") -> dict:
     """Una fila nueva. `cutout` = PNG con transparencia del equipo; `source` = la foto de la que sale (solo el nombre
     del archivo de la cámara: nada de nombres de personas)."""
-    it = {"id": uuid.uuid4().hex[:10], "cutout": cutout, "category": category.strip(), "colors": None,
+    it = {"id": uuid.uuid4().hex[:10], "cutout": cutout, "category": category.strip(), "sub": sub.strip(), "colors": None,
           "source": os.path.basename(source), "design": ""}
     s["items"].append(it)
     return it
@@ -66,31 +66,93 @@ def split_word(text: str, max_one: int = 11) -> str:
     return "\n".join(cut)
 
 
-def fit_word(el: dict, width: float, box_h: float) -> dict:
-    """La letra que hace que la línea más ancha llene `width` sin pasar de `box_h` de alto."""
+def _glyphs(el: dict):
+    """(izquierda, arriba, derecha, abajo) de las letras de un texto, en coordenadas del diseño."""
     import graphics_engine as G
-    from PySide6.QtGui import QFont, QFontMetricsF
-    lines = el["text"].split("\n")
-    f = QFont(el.get("font", "Impact"))
-    f.setPixelSize(100)
-    fm = QFontMetricsF(f)
-    wmax = max(fm.horizontalAdvance(ln) for ln in lines) or 1.0
-    size = 100.0 * width / wmax
-    el.update(size=round(size, 1), size_max=round(size, 1), w=width)
+    r = G.text_outline(el).boundingRect()
+    return el["x"] + r.left(), el["y"] + r.top(), el["x"] + r.right(), el["y"] + r.bottom()
+
+
+def fit_word(el: dict, width: float, box_h: float) -> dict:
+    """La letra con la que las letras (no la caja) llenan `width` sin pasar de `box_h` de alto. Los acentos de las
+    mayúsculas (Í, Ú, È) cuentan en el alto: no se cortan."""
+    import graphics_engine as G
     el.pop("fit_h", None)
+    el.update(size=100.0, size_max=100.0, w=width * 3, x=0.0, y=0.0)
     el["h"] = G.text_height(el)
-    while el["h"] > box_h and el["size"] > 8:
-        el["size"] = round(el["size"] * 0.95, 1)
-        el["size_max"] = el["size"]
-        el["h"] = G.text_height(el)
+    x0, y0, x1, y1 = _glyphs(el)
+    k = min(width / max(1.0, x1 - x0), box_h / max(1.0, y1 - y0))
+    size = round(100.0 * k, 1)
+    el.update(size=size, size_max=size, w=width * 1.08)
+    el["h"] = G.text_height(el)
+    el["fit_h"] = el["h"] + 0.5                     # autoajuste de GRAPHICS: si se escribe más, la letra baja
     return el
+
+
+def arrange(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
+    """Coloca escudo, línea aparte, palabra y equipo: las letras llenan el ancho y las cabezas de la fila de atrás
+    tapan la palabra más o menos hasta media altura de su última línea. Con `rgba` (el recorte) coloca también al
+    equipo con los pies en el suelo y devuelve su sombra y reflejo (van debajo); si el equipo es muy ancho y queda
+    más bajo, la palabra baja con él."""
+    W, H = d["w"], d["h"]
+    by = {(e.get("champ") or {}).get("role"): e for e in els}
+    hz, fl = CH.layout(W, H)
+    crest, word, sub, team = by.get("crest"), by["word"], by.get("sub"), by["team"]
+    nxt = (crest["y"] + crest["h"] * 1.04) if crest else H * 0.05
+    sub_h = 0.0
+    if sub is not None and sub.get("text", "").strip():
+        import graphics_engine as G
+        sub.update(x=W * 0.1, w=W * 0.8, y=nxt)
+        sub["h"] = G.text_height(sub)
+        sx0, sy0, sx1, sy1 = _glyphs(sub)
+        sub["y"] += nxt - sy0                                  # las letras justo debajo del escudo
+        sub["fit_h"] = sub["h"] + 0.5
+        sub_h = (sy1 - sy0) + H * 0.014
+    word["line"] = 0.9                                        # mayúsculas: las dos líneas, juntas
+    room = H * (hz + 0.12) - nxt - sub_h                       # el equipo tapa la parte de abajo: puede bajar
+    fit_word(word, W * WORD_W, max(H * 0.1, room))
+    word["x"], word["y"] = (W - word["w"]) / 2, 0.0
+    gx0, gy0, gx1, gy1 = _glyphs(word)
+    word["x"] += W / 2 - (gx0 + gx1) / 2                       # las letras centradas, no la caja
+    word["y"] = nxt + sub_h - gy0
+    if sub is not None:
+        if sub_h:                                              # cajas sin pisarse: las letras, algo más separadas
+            word["y"] = max(word["y"], sub["y"] + sub["h"])
+        else:
+            import graphics_engine as G
+            sub["h"] = G.text_height(sub)
+            sub.update(fit_h=sub["h"] + 0.5, y=word["y"] - sub["h"] - 1, x=W * 0.4, w=W * 0.2)
+    gx0, gy0, gx1, gy1 = _glyphs(word)
+    lines = max(1, word["text"].count("\n") + 1)
+    line_h = (gy1 - gy0) / lines
+    target = gy1 - line_h * (0.5 if lines == 1 else 0.75)      # media palabra (en dos líneas, algo más arriba)
+    floor_y = H * fl
+    team.update(x=W * 0.01, w=W * 0.98, y=target, h=floor_y - target)
+    if rgba is None:
+        return []
+    rgba = CH.trim(rgba)
+    feet = CH.feet_line(rgba[..., 3])
+    th, tw = rgba.shape[:2]
+    want_h = (floor_y - target) / max(feet, 1e-3)
+    want_w = want_h * tw / th
+    if want_w > W * 0.98:                                      # muy ancho: cabe a lo ancho y baja la palabra
+        want_w = W * 0.98
+        want_h = want_w * th / tw
+        drop = (floor_y - want_h * feet) - target
+        for e in (word, sub):
+            if e is not None:
+                e["y"] += drop
+    team.update(x=(W - want_w) / 2, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
+    under = CH.place_team(d, team, rgba, folder)
+    team.update(x=(W - want_w) / 2, w=want_w, h=want_h, y=floor_y - want_h * feet)
+    return under
 
 
 def _colors(s, it):
     return list(it.get("colors") or s.get("colors") or CH.DEFAULT_COLORS)
 
 
-ROLES = ("bg", "word", "crest", "tag", "year", "team", "shadow", "reflection")
+ROLES = ("bg", "word", "sub", "crest", "tag", "year", "team", "shadow", "reflection")
 
 
 def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -> dict:
@@ -104,38 +166,20 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     cols = _colors(s, it)
     by = {(e.get("champ") or {}).get("role"): e for e in fresh["elements"]}
     CH.recolor(fresh, cols, s.get("kind", "basket"))
-    # palabra: la categoría llenando el ancho, en una o dos líneas; se lee aunque el equipo tape la parte de abajo
-    w = by["word"]
-    w["text"] = split_word(word_of(s, it))
-    top = by["crest"]["y"] + by["crest"]["h"] * 1.02
-    hz, fl = CH.layout(W, H)
-    room = H * (hz + 0.02) - top
-    fit_word(w, W * WORD_W, room)
-    w["x"] = (W - w["w"]) / 2
-    w["y"] = top + max(0.0, (room - w["h"]) * 0.2)
+    by["word"]["text"] = split_word(word_of(s, it))
+    by["sub"]["text"] = (it.get("sub") or "").strip().upper()
     by["year"]["text"] = s.get("season") or "26/27"
     if s.get("crest") and os.path.exists(s["crest"]):
         by["crest"]["path"] = s["crest"]
-    # el equipo: mismo suelo y misma altura en toda la serie
     team = by["team"]
-    under = []
+    rgba = None
     if it.get("cutout") and os.path.exists(it["cutout"]):
         import numpy as np
         from PIL import Image
         with Image.open(it["cutout"]) as im:
             rgba = np.asarray(im.convert("RGBA"))
-        rgba = CH.trim(rgba)
-        feet = CH.feet_line(rgba[..., 3])
-        th, tw = rgba.shape[:2]
-        want_h = TEAM_H * H / max(feet, 1e-3)              # alto del recorte para que el equipo mida TEAM_H
-        want_w = want_h * tw / th
-        if want_w > W * 0.98:                              # muy ancho: cabe a lo ancho (personas algo menores)
-            want_w = W * 0.98
-            want_h = want_w * th / tw
-        floor_y = H * fl
-        team.update(x=(W - want_w) / 2, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
-        under = CH.place_team(fresh, team, rgba, folder)
-        team.update(x=(W - want_w) / 2, w=want_w, h=want_h, y=floor_y - want_h * feet)
+    under = arrange(fresh, fresh["elements"], rgba, folder)
+    if under:
         i = fresh["elements"].index(team)
         fresh["elements"][i:i] = under
     fresh["name"] = f"{TEMPLATE} · {label(s, it)}"

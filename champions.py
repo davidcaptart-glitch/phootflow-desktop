@@ -117,7 +117,7 @@ def _paint_basket(w, h, colors, rnd):
     crowd = cv2.GaussianBlur(crowd, (0, 0), h / 90) * 0.8
     img = img * (1 - band[..., None] * 0.5) + crowd * band[..., None]
     # focos arriba con bruma
-    lights = [(0.12, 0.07), (0.32, 0.045), (0.5, 0.04), (0.68, 0.045), (0.88, 0.07)]
+    lights = [(0.1, 0.07), (0.3, 0.045), (0.7, 0.045), (0.9, 0.07)]   # ninguno en el centro: ahí va el escudo
     for lx, ly in lights:
         _glow(img, lx * w, ly * h, h * 0.06, 0.65 + 0.35 * light, 0.9)
         _glow(img, lx * w, ly * h, h * 0.012, np.ones(3, np.float32), 2.0)
@@ -280,7 +280,7 @@ def background_png(w: int, h: int, kind: str = "basket", colors=None, folder: st
     colors = list(colors or DEFAULT_COLORS)
     s = min(1.0, SIDE / max(w, h))
     pw, ph = int(round(w * s)), int(round(h * s))
-    key = hashlib.sha1(f"{pw}x{ph}|{kind}|{','.join(colors)}|1".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{pw}x{ph}|{kind}|{','.join(colors)}|2".encode()).hexdigest()[:16]
     path = os.path.join(folder or _dir(), f"campeones_{kind}_{key}.png")
     if not os.path.exists(path):
         img = paint(pw, ph, kind, colors)
@@ -305,17 +305,30 @@ def feet_line(alpha: np.ndarray) -> float:
     return float(idx.max() + 1) / alpha.shape[0] if len(idx) else 1.0
 
 
-def contact_shadow(alpha: np.ndarray, strength: float = 0.55) -> np.ndarray:
-    """Sombra de contacto: bajo los pies, suave y más oscura donde hay pies (RGBA negro)."""
+def contact_shadow(alpha: np.ndarray, strength: float = 0.6) -> np.ndarray:
+    """Sombra de contacto (RGBA negro): nace de cada par de pies que toca el suelo y se difumina hacia los lados;
+    debajo, una sombra muy suave de todo el grupo. Sin raya recta ni extremos marcados. Alto = 7 % del recorte,
+    centrada en la línea de los pies."""
     h, w = alpha.shape
-    band = alpha[int(h * 0.9):].astype(np.float32) / 255
-    col = band.max(0)
-    col = cv2.GaussianBlur(col[None, :], (0, 0), max(2, w / 70))[0]
-    col = np.clip(col / max(col.max(), 1e-6), 0, 1) ** 0.8
-    sh_h = max(8, int(h * 0.08))
-    prof = np.exp(-((np.linspace(-1, 1, sh_h)) ** 2) / 0.18).astype(np.float32)
-    a = np.clip(prof[:, None] * col[None, :] * strength * 255, 0, 255).astype(np.uint8)
-    return np.dstack([np.zeros((sh_h, w, 3), np.uint8), a])
+    a = alpha.astype(np.float32) / 255
+    fl = int(round(feet_line(alpha) * h))
+    reach = max(3, int(h * 0.05))
+    band = a[max(0, fl - reach):fl] > 0.5                  # lo que hay justo encima del suelo: pies y tobillos
+    low = np.full(w, -1, np.int32)
+    any_ = band.any(0)
+    low[any_] = band.shape[0] - 1 - np.argmax(band[::-1, :][:, any_], axis=0)
+    touch = np.where(any_, np.clip((low + 1) / band.shape[0], 0, 1) ** 3, 0).astype(np.float32)  # pies que apoyan
+    sh_h = max(10, int(h * 0.07))
+    yy = np.linspace(-1, 1, sh_h, dtype=np.float32)[:, None]
+    feet = cv2.GaussianBlur(np.tile(touch[None, :], (sh_h, 1)), (0, 0), sigmaX=max(1.5, w / 260), sigmaY=0.1)
+    feet = feet * np.exp(-(yy ** 2) / 0.08)                 # bajo cada pie, más oscuro y estrecho
+    wide = cv2.GaussianBlur(touch[None, :], (0, 0), sigmaX=max(3.0, w / 45))[0][None, :]
+    wide = wide / max(float(wide.max()), 1e-6) * np.exp(-(yy ** 2) / 0.3) * 0.45
+    s = np.clip(feet / max(float(feet.max()), 1e-6) * 0.75 + wide, 0, 1)
+    s = cv2.GaussianBlur(s, (0, 0), max(1.0, sh_h / 10))
+    out = np.zeros((sh_h, w, 4), np.uint8)
+    out[..., 3] = np.clip(s * strength * 255, 0, 255).astype(np.uint8)
+    return out
 
 
 def reflection(rgba: np.ndarray, strength: float = 0.2) -> np.ndarray:
@@ -379,8 +392,8 @@ def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -
     sh = contact_shadow(rgba[..., 3])
     sp = os.path.join(folder, f"sombra_{key}.png")
     _save(sp, sh)
-    shh = h * 0.08
-    new.append(G.image_el(d, sp, x=x - w * 0.02, y=floor_y - shh * 0.5, w=w * 1.04, h=shh, name="Sombra del equipo",
+    shh = h * sh.shape[0] / th
+    new.append(G.image_el(d, sp, x=x, y=floor_y - shh * 0.5, w=w, h=shh, name="Sombra del equipo",
                           champ={"role": "shadow"}))
     if (bg or {}).get("champ", {}).get("kind", "basket") == "basket":
         rf = reflection(rgba)

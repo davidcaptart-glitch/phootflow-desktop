@@ -49,11 +49,11 @@ class TestChampions(unittest.TestCase):
         d = G.design_from_preset(G.TEMPLATE_SIZE["Equipo de la temporada · historia"])
         G.apply_template(d, "Equipo de la temporada · historia")
         roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
-        self.assertEqual(roles[:3], ["bg", "word", "team"])                       # la palabra, detrás del equipo
+        self.assertEqual(roles[:4], ["bg", "word", "sub", "team"])                # la palabra, detrás del equipo
         for e in d["elements"]:
             if (e.get("champ") or {}).get("role") in ("crest", "word", "tag"):
                 self.assertGreaterEqual(e["y"], 0.13 * d["h"] - 1)                # franja que se ve en historia
-        el = d["elements"][2]
+        el = d["elements"][3]
         floor = el["y"] + el["h"]
         under = CH.place_team(d, el, _team(), tmp)
         self.assertAlmostEqual(el["y"] + el["h"] * CH.feet_line(CH.trim(_team())[..., 3]), floor, delta=1.0)
@@ -70,8 +70,11 @@ class TestChampions(unittest.TestCase):
     def test_shadow_under_feet(self):
         sh = CH.contact_shadow(_team()[..., 3])
         self.assertEqual(sh.shape[2], 4)
-        col = sh[..., 3].max(0)
+        col = sh[..., 3].max(0).astype(float)
         self.assertGreater(col[200], col[10])                    # bajo los pies, no en el aire de los lados
+        mid = col[80:820]
+        self.assertGreater(mid.max() - mid.min(), 20)            # nace de cada par de pies: no es una raya recta
+        self.assertLess(col[0], col.max() * 0.5)                 # y se difumina en los extremos
 
 
 if __name__ == "__main__":

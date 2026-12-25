@@ -41,11 +41,23 @@ class TestTeamSeries(unittest.TestCase):
         da, db = G.load(a["design"]), G.load(b["design"])
         role = lambda d, r: next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == r)
         self.assertEqual(role(da, "year")["text"], "26/27")
-        for d in (da, db):                                            # la palabra llena el ancho sin salirse
-            w = role(d, "word")
-            self.assertGreater(w["w"], d["w"] * 0.9)
-            self.assertLessEqual(w["x"] + w["w"], d["w"] + 1)
+        for d in (da, db):                                            # las letras llenan el ancho sin salirse
+            x0, y0, x1, y1 = TS._glyphs(role(d, "word"))
+            self.assertGreater(x1 - x0, d["w"] * 0.88)
+            self.assertGreaterEqual(x0, 0)
+            self.assertLessEqual(x1, d["w"] + 1)
+            top = role(d, "team")["y"]                                # las cabezas tapan la palabra hasta media altura
+            self.assertTrue(y0 < top < y1, (y0, top, y1))
         self.assertEqual(role(db, "word")["text"], "INFANTIL\nFEMENINO")
+        self.assertEqual(role(da, "sub")["text"], "")
+        c = TS.add_team(s, _cut(os.path.join(cfg, "c.png"), 8), "Júnior", sub="femení")
+        TS.update_all(s, cfg)
+        dc = G.load(c["design"])
+        sx0, sy0, sx1, sy1 = TS._glyphs(role(dc, "sub"))
+        wx0, wy0, wx1, wy1 = TS._glyphs(role(dc, "word"))
+        self.assertLess(sy1, wy0)                                     # la línea aparte, encima y sin tocarla
+        self.assertLess(sy1 - sy0, (wy1 - wy0) * 0.5)                 # y más pequeña
+        self.assertGreaterEqual(wy0, 0)                               # los acentos no se cortan
         fa, fb = (role(d, "team")["y"] + role(d, "team")["h"] for d in (da, db))
         self.assertAlmostEqual(fa, fb, delta=2)                       # el mismo suelo en toda la serie
         # retocar uno suelto: lo añadido a mano se queda al cambiar lo común
@@ -59,7 +71,7 @@ class TestTeamSeries(unittest.TestCase):
         self.assertEqual(role(da, "year")["text"], "27/28")
         self.assertTrue(any(e.get("text") == "Gracias" for e in da["elements"]))
         out = TS.export_all(s, cfg, os.path.join(cfg, "salida"))
-        self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg"])
+        self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg", "Júnior.jpg"])
 
     def test_dialog(self):
         from team_series_ui import SeriesDialog
