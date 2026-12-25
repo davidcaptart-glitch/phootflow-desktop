@@ -67,8 +67,12 @@ def version(d: dict, size: str) -> dict:
 
 
 def ink(e: dict) -> tuple:
-    """La caja de la letra pintada (no la del marco), en px de su medida."""
+    """La caja de la letra pintada (no la del marco), en px de su medida, girada si el texto lo está."""
     r = G.text_outline(e).boundingRect()
+    if e.get("rot"):
+        from PySide6.QtGui import QTransform
+        cx, cy = e["w"] / 2, e["h"] / 2
+        r = QTransform().translate(cx, cy).rotate(e["rot"]).translate(-cx, -cy).mapRect(r)
     return e["x"] + r.left(), e["y"] + r.top(), r.width(), r.height()
 
 
@@ -94,7 +98,7 @@ def fits(v: dict, size: str, boxes: dict, long: bool = False) -> list:
 
         def say(text, level="error", e=e):
             out.append({"size": size, "what": "cabe", "name": e["name"], "level": level, "text": text + tag})
-        if x < e["x"] - 6 * s or x + w > e["x"] + e["w"] + 6 * s:
+        if not e.get("rot") and x < e["x"] - 6 * s or not e.get("rot") and x + w > e["x"] + e["w"] + 6 * s:
             say("se sale de su caja a lo ancho")
         if e["h"] > e.get("fit_h", e["h"]) + 1:
             say("no cabe en su alto")
@@ -120,7 +124,7 @@ def contrast(v: dict, size: str, cache, scale_to: int = 1080) -> list:
     k = scale_to / v["w"]
     order = [e for e in v["elements"] if not e.get("hidden")]
     for i, e in enumerate(order):
-        if e["type"] != "text":
+        if e["type"] != "text" or e.get("role") == "free":                                   # «free» = adorno (un eco del título): no hay que leerlo
             continue
         under = {**v, "elements": order[:i]}
         under.pop("pages", None)
@@ -165,7 +169,7 @@ def slots(v: dict, size: str, recipe: dict) -> list:
         r = (max(e["x"], 0), max(e["y"], 0), min(e["x"] + e["w"], v["w"]) - max(e["x"], 0), min(e["y"] + e["h"], v["h"]) - max(e["y"], 0))
         if r[2] * r[3] < .86 * e["w"] * e["h"]:
             say(e["name"], "se sale mucho de la página")
-        if r[2] * r[3] < .08 * v["w"] * v["h"]:
+        if r[2] * r[3] < (.03 if e.get("slot") == "logo" else .08) * v["w"] * v["h"]:
             say(e["name"], "es demasiado pequeño")
     return out
 

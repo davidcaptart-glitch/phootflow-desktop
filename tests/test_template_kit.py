@@ -139,7 +139,7 @@ class TestSample(unittest.TestCase):
             raw = json.load(f)["templates"]
         self.assertEqual([t["id"] for t in raw], list(K.load("recetas")))
         got = GT._read_catalog_file(SAMPLE)
-        self.assertEqual(len(got), 6)
+        self.assertEqual(len(got), len(raw))
         for t in got:
             self.assertFalse([f["key"] for f in t["fields"] if f.get("locked")], t["name"])
             self.assertTrue(os.path.isfile(t["thumb"]), t["thumb"])

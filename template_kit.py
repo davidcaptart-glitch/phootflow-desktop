@@ -47,9 +47,16 @@ def register_fonts() -> tuple:
 
 
 def load(name: str) -> dict:
-    """{id: ficha} de un archivo de la biblioteca."""
-    with open(os.path.join(KIT, name + ".json"), encoding="utf-8") as f:
-        return {x["id"]: x for x in json.load(f)["items"]}
+    """{id: ficha} de la biblioteca: `<nombre>.json` y los lotes, `<nombre>_*.json`."""
+    out = {}
+    for file in sorted(os.listdir(KIT)):
+        if file == name + ".json" or file.startswith(name + "_") and file.endswith(".json"):
+            with open(os.path.join(KIT, file), encoding="utf-8") as f:
+                for x in json.load(f)["items"]:
+                    if x["id"] in out:
+                        raise ValueError(f"«{x['id']}» está dos veces en la biblioteca ({file}).")
+                    out[x["id"]] = {**x, "file": file[:-5]}
+    return out
 
 
 # ------------------------------------------------------------------ piezas
@@ -141,12 +148,19 @@ def _element(d: dict, p: dict, style: dict, texts: dict, rid: str) -> dict:
         el = G.text_el(d, str(texts[p["id"]]), h=10.0, font=f["family"], bold=bool(f.get("bold")), italic=bool(f.get("italic")), align=p.get("align", "left"),
                        line=p.get("line", f.get("line", 1.15)), spacing=p.get("spacing", f.get("spacing", 0.0)), upper=bool(p.get("upper", f.get("upper"))),
                        color=_color(style, p["color"]))
+        for k in ("curve", "outline_w", "stretch"):
+            if k in p:
+                el[k] = p[k]
+        if p.get("outline"):
+            el["outline"] = _color(style, p["outline"])
         if p.get("shadow"):
             el["shadow"] = {**p["shadow"], "color": _color(style, p["shadow"]["color"])}
     elif kind == "art":
         el = G.vector_el(TA.ART[p["art"]](**{k: _color(style, v) for k, v in p.get("args", {}).items()}), 0, 0, 10, 10)
+    elif kind == "qr":
+        el = G.qr_el(d, str(texts[p["id"]]), _color(style, p["color"]), _color(style, p.get("back", "#FFFFFF")))
     elif kind == "photo":
-        el = G.image_el(d, "", **{k: p[k] for k in ("zoom", "fx", "fy", "bw") if k in p})
+        el = G.image_el(d, "", **{k: p[k] for k in ("zoom", "fx", "fy", "bw", "clip", "radius") if k in p})
         el["slot"] = p.get("slot", "photo")
     else:
         el = G.shape_el(d, p.get("shape", "rect"), fill=_color(style, p.get("fill", "#00000000")), stroke=_color(style, p.get("stroke", "#00000000")),
@@ -195,7 +209,7 @@ def fields(recipe: dict, comp: dict) -> list:
     for p in comp["parts"]:
         if p.get("field"):
             ids.setdefault(p["field"], []).append(f"{recipe['id']}-{p['id']}")
-    label = {"title": "Título", "info": "Datos", "photo": "Foto", "colors": "Colores", "sponsor": "Patrocinador"}
+    label = {"title": "Título", "info": "Datos", "photo": "Foto", "colors": "Colores", "sponsor": "Patrocinador", "crest": "Escudo", "photo2": "Segunda foto", "photo3": "Tercera foto"}
     out = [{"key": k, "label": label.get(k, k), "ids": v, "locked": False} for k, v in ids.items()]
     if "colors" not in ids:
         out.append({"key": "colors", "label": label["colors"], "ids": [], "locked": False})
@@ -210,6 +224,8 @@ def entry(recipe: dict, comps=None, styles=None) -> dict:
          "use": recipe["use"], "space": recipe["space"], "composition": recipe["composition"], "style": recipe["style"]}
     if recipe.get("photo"):
         e["examples"] = {"photo": recipe["photo"]}
+    if recipe.get("logos"):
+        e["examples"] = {**e.get("examples", {}), **recipe["logos"]}
     e["thumb"] = f"miniaturas/{recipe['id']}.jpg"
     return e
 
@@ -218,8 +234,12 @@ def with_examples(d: dict, recipe: dict) -> dict:
     """El diseño con su foto de ejemplo puesta (para la vista y la hoja)."""
     d = copy.deepcopy(d)
     G.ensure_pages(d)
+    logo = {f["key"]: f["ids"] for f in fields(recipe, load("composiciones")[recipe["composition"]])} if recipe.get("logos") else {}
     for e in d["elements"]:
         if e["type"] == "image" and e.get("slot") == "photo" and recipe.get("photo"):
             e["path"] = os.path.join(OUT, recipe["photo"])
+        for field, file in (recipe.get("logos") or {}).items():                              # los logos, por su campo
+            if e["id"] in logo.get(field, []):
+                e["path"] = os.path.join(OUT, file)
     G.sync_page(d)
     return d

@@ -1,6 +1,8 @@
 """Plantillas de GRAPHICS desde la biblioteca de datos (template_kit).
 
-    python tools/plantillas.py revisar            # las recetas, medida por medida
+    python tools/plantillas.py revisar [lote]     # las recetas, medida por medida («deporte1»: solo las de ese lote)
+    python tools/plantillas.py hoja <lote> <png>  # las del lote en sus cuatro medidas, con el pintor de GRAPHICS
+    python tools/plantillas.py cuenta             # cuántas plantillas y cuántos usos distintos
     python tools/plantillas.py crear              # escribe assets/graphics/plantillas_muestra/muestra.json
 """
 import json
@@ -17,10 +19,12 @@ import template_kit as K  # noqa: E402
 OUT = os.path.join(K.OUT, "muestra.json")
 
 
-def review() -> int:
+def review(lot: str = "") -> int:
     recipes, comps, styles = K.load("recetas"), K.load("composiciones"), K.load("estilos")
     bad = 0
     for r in recipes.values():
+        if not r["file"].endswith(lot):
+            continue
         found = TC.review(r, comps, styles)
         bad += sum(f["level"] == "error" for f in found)
         print(f"{r['name']}: " + ("bien" if not found else f"{len(found)} avisos"))
@@ -50,11 +54,52 @@ def create() -> None:
     print(OUT, f"{os.path.getsize(OUT) // 1024} KB")
 
 
+def sheet(lot: str, path: str) -> None:
+    """La hoja de capturas de un lote: una fila por plantilla, con su foto de ejemplo."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+    import graphics_engine as G
+    K.register_fonts()
+    rs, cache = [r for r in K.load("recetas").values() if r["file"].endswith(lot)], G.ImageCache()
+    H, top, gap, W = 860, 96, 28, 2620
+    im = QImage(W, len(rs) * (H + top + gap) + gap, QImage.Format_RGB32)
+    im.fill(QColor("#14161F"))
+    p = QPainter(im)
+    p.setRenderHint(QPainter.Antialiasing)
+    for i, r in enumerate(rs):
+        y, x = gap + i * (H + top + gap), 40
+        f = QFont("Work Sans")
+        f.setPixelSize(40)
+        p.setFont(f)
+        p.setPen(QColor("#F2F3F7"))
+        p.drawText(QRectF(x, y, W - 80, top), Qt.AlignVCenter | Qt.AlignLeft, f"{r['name']}   ·   {r['use']}   ·   {r['style']}")
+        d = K.with_examples(K.build(r), r)
+        for z in K.SIZES:
+            v = TC.version(d, z)
+            q = (H if z != "square" else 688) / v["h"]
+            m = G.render_image(v, cache, q, True)
+            p.drawImage(x, y + top, m)
+            x += m.width() + gap
+    p.end()
+    im.save(path)
+    print(path, im.width(), im.height())
+
+
+def count() -> None:
+    rs = list(K.load("recetas").values())
+    print(f"{len(rs)} plantillas · {len({r['use'] for r in rs})} usos distintos · {len({(r['space'], r['use']) for r in rs})} parejas espacio y uso · "
+          f"{len({r['composition'] for r in rs})} composiciones · {len({r['style'] for r in rs})} estilos")
+
+
 if __name__ == "__main__":
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     what = sys.argv[1] if len(sys.argv) > 1 else "revisar"
     if what == "crear":
         create()
+    elif what == "hoja":
+        sheet(*sys.argv[2:4])
+    elif what == "cuenta":
+        count()
     else:
-        sys.exit(1 if review() else 0)
+        sys.exit(1 if review(*sys.argv[2:3]) else 0)

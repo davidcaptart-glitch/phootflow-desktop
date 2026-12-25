@@ -21,6 +21,16 @@ THROW = {"arm_out.R": 118, "arm_forward.R": -8, "arm_turn.R": -40, "elbow.R": 72
          "bend": -6, "turn": -26, "side": 12, "leg_forward.R": 48, "knee.R": 92, "leg_out.R": 10, "ankle.R": -30, "leg_forward.L": -16,
          "knee.L": 34, "ankle.L": -38, "nod": 6, "look": 22, "fingers.L": 30, "fingers.R": 22}
 
+CUT = {"celebra.png": .53, "jugadora.png": .57}
+RUN = {"leg_forward.R": 82, "knee.R": 96, "ankle.R": -6, "leg_forward.L": -24, "knee.L": 12, "ankle.L": -32, "bend": 12, "turn": 12,
+       "arm_out.L": 14, "arm_forward.L": 58, "elbow.L": 88, "arm_out.R": 16, "arm_forward.R": -44, "elbow.R": 84, "nod": -6, "fingers.": 52}
+CHEER = {"arm_out.L": 146, "elbow.L": 16, "arm_out.R": 140, "elbow.R": 28, "bend": -12, "nod": -18, "leg_out.L": 14, "leg_out.R": 14,
+         "knee.L": 10, "knee.R": 6, "fingers.": 88}
+SHOT = {"arm_out.R": 20, "arm_forward.R": 148, "elbow.R": 34, "arm_out.L": 26, "arm_forward.L": 118, "elbow.L": 62, "bend": -5, "nod": -20,
+        "leg_forward.R": 10, "knee.R": 24, "ankle.R": -40, "leg_forward.L": -4, "knee.L": 34, "ankle.L": -40, "fingers.": 14}
+PROUD = {"arm_out.L": 46, "arm_forward.L": -14, "arm_turn.L": 42, "elbow.L": 92, "arm_out.R": 12, "elbow.R": 10, "leg_out.L": 9, "leg_out.R": 7,
+         "turn": 8, "look": -10, "fingers.": 40}
+
 
 def _noise(p, f, seed):
     r = np.random.default_rng(seed)
@@ -102,8 +112,8 @@ def figure(sex: str, preset: str, pose: dict, yaw: float, pitch: float, side: in
     hand = v[f.base.bones["finger3-1.R"]["head"]].mean(axis=0)
     foot = v[f.base.bones["foot.R"]["tail"]].mean(axis=0)
     if ball:
-        c = hand + np.array([0, 70, 20]) if ball == "hand" else foot + np.array([-40, 150, 250])
-        bp, bq, bc = _ball(c, 92 if ball == "hand" else 112, ball == "foot")
+        c = hand + np.array([0, 70, 20]) if ball in ("hand", "basket") else foot + np.array([-40, 150, 250])
+        bp, bq, bc = _ball(c, {"hand": 92, "basket": 124}.get(ball, 112), ball == "foot")
         meshes.append((bp, (bp - c) / np.linalg.norm(bp - c, axis=1, keepdims=True), bq, bc, .08))
     s, n = np.concatenate([m[0] for m in meshes]), np.concatenate([m[1] for m in meshes])
     base = np.concatenate([m[3] for m in meshes])
@@ -118,7 +128,9 @@ def figure(sex: str, preset: str, pose: dict, yaw: float, pitch: float, side: in
     p, nn = (s - c0) @ m.T, n @ m.T
     z = cam - p[:, 2]
     uv = np.stack([p[:, 0], -p[:, 1]], 1) / z[:, None]
-    lo, hi = uv.min(0), uv.max(0)
+    shoe = np.concatenate([(g - c0) @ m.T for g in feet])
+    uv0 = np.concatenate([uv, np.stack([shoe[:, 0], -shoe[:, 1]], 1) / (cam - shoe[:, 2])[:, None]])
+    lo, hi = uv0.min(0), uv0.max(0)
     ss = 2
     k = side * ss / (hi - lo).max()
     uv = (uv - lo) * k + 8
@@ -147,7 +159,7 @@ def figure(sex: str, preset: str, pose: dict, yaw: float, pitch: float, side: in
     img = np.zeros((h, w, 4), np.float32)
     pts = np.round(uv * 16).astype(np.int32)
     fc = np.concatenate([np.clip(col, 0, 4), np.ones((len(col), 1))], 1)
-    soles = [((cam - ((g - c0) @ m.T)[:, 2]).mean(), (g - c0) @ m.T) for g in feet]
+    soles = [((cam - ((g - c0) @ m.T)[:, 2]).mean() - 70, (g - c0) @ m.T) for g in feet]
     soles = sorted(((zz, (np.stack([g[:, 0], -g[:, 1]], 1) / (cam - g[:, 2])[:, None] - lo) * k + 8) for zz, g in soles), key=lambda c: -c[0])
     for i in order:
         while soles and ctr[i] < soles[0][0]:                                                # la bota: el contorno del pie, sin dedos
@@ -220,11 +232,91 @@ def print_two(rgba, ink, paper, tint, pitch=11.0):
     return np.dstack([(out * 255 + .5).astype(np.uint8), rgba[..., 3]])
 
 
+def _shirt(c):
+    """Lo de color vivo (la ropa verde de partida), como máscara blanda."""
+    return cv2.GaussianBlur(((c.max(-1) - c.min(-1) > .30) & (c[..., 1] >= c[..., 0] * .96)).astype(np.float32), (0, 0), 1.2)[..., None]
+
+
+def poster(rgba, tones, cloth, blur=5):
+    """Cartel de tintas planas: la luz en escalones. `tones` = de oscuro a claro; `cloth` = [sombra, medio, luz] de la camiseta."""
+    c = rgba[..., :3].astype(np.float32) / 255
+    lum = cv2.GaussianBlur(cv2.bilateralFilter(c @ np.array([.3, .59, .11], np.float32), 9, .12, blur * 2), (0, 0), blur * .6)
+    v = _shirt(c)
+
+    def steps(x, cols, lo, hi):
+        q = np.clip((x - lo) / (hi - lo), 0, .9999) * len(cols)
+        out = np.repeat(_hex(cols[0])[None, None], x.shape[0], 0).repeat(x.shape[1], 1)
+        for i, k in enumerate(cols[1:], 1):
+            a = np.clip((q - i) * 26 + .5, 0, 1)[..., None]
+            out = out * (1 - a) + _hex(k) * a
+        return out
+    out = steps(lum, tones, .12, .74) * (1 - v) + steps(lum, cloth, .42, .86) * v
+    return np.dstack([(np.clip(out, 0, 1) * 255 + .5).astype(np.uint8), rgba[..., 3]])
+
+
+def engrave(rgba, ink, paper, tint, pitch=9.0):
+    """Grabado: líneas que engordan con la sombra."""
+    c = rgba[..., :3].astype(np.float32) / 255
+    lum, v = c @ np.array([.3, .59, .11], np.float32), _shirt(c)
+    lum = np.where(v[..., 0] > .5, np.clip((lum - .30) / .50, 0, 1), np.clip((lum - .08) / .72, 0, 1))
+    yy, xx = np.mgrid[0:lum.shape[0], 0:lum.shape[1]].astype(np.float32)
+    wave = np.abs(((yy + 5 * np.sin(xx / 60) + xx * .22) / pitch) % 1 - .5) * 2
+    a = np.clip((1 - cv2.GaussianBlur(lum, (0, 0), 1.5) ** .8 * 1.02 - wave) * pitch / 2 + .5, 0, 1)[..., None]
+    out = (v * _hex(tint) + (1 - v) * _hex(paper)) * (1 - a) + _hex(ink) * a
+    return np.dstack([(out * 255 + .5).astype(np.uint8), rgba[..., 3]])
+
+
+def crest():
+    """Escudo inventado: banda de río y las iniciales."""
+    from PIL import Image, ImageDraw, ImageFont
+    k, im = 4, Image.new("RGBA", (2400, 2400))
+    d, t = ImageDraw.Draw(im), np.linspace(0, np.pi / 2, 40)
+
+    def shield(q, color):
+        a, h = 900 * q, 1050 * q
+        side = [(1200 + a * np.cos(x), 1200 + h * np.sin(x)) for x in t]
+        d.polygon([(1200 - a, 1200 - h * .92), (1200 + a, 1200 - h * .92)] + side + [(2400 - x, y) for x, y in side[::-1]], fill=color)
+    shield(1, "#1B1033")
+    shield(.92, "#FF5C35")
+    shield(.85, "#1B1033")
+    x = np.arange(500, 1901, 20)
+    for y0, c in ((1500, "#FF5C35"), (1660, "#FFFFFF"), (1820, "#FF5C35")):
+        lim = 765 * np.sqrt(np.clip(1 - ((y0 - 1200) / 892) ** 2, 0, 1)) - 70
+        q = x[np.abs(x - 1200) < lim]
+        w = 34 * np.sin(q / 95)
+        d.polygon([(a, y0 + b) for a, b in zip(q, w)] + [(a, y0 + 70 + b) for a, b in zip(q[::-1], w[::-1])], fill=c)
+    f = ImageFont.truetype(_font("archivo-black"), 620)
+    d.text((1200, 890), "RA", font=f, fill="#FFFFFF", anchor="mm")
+    return im.resize((2400 // k,) * 2, Image.LANCZOS)
+
+
+def bakery():
+    """Logo inventado de una panadería: una hogaza y el nombre."""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGBA", (2400, 2400))
+    d, c = ImageDraw.Draw(im), "#DCCBFF"
+    d.pieslice((420, 330, 1980, 1730), 180, 360, fill=c)
+    d.rounded_rectangle((420, 1000, 1980, 1190), 95, fill=c)
+    for x in (800, 1130, 1460):
+        d.line([(x, 880), (x + 200, 560)], fill="#1B1033", width=70)
+        for q in ((x, 880), (x + 200, 560)):
+            d.ellipse((q[0] - 35, q[1] - 35, q[0] + 35, q[1] + 35), fill="#1B1033")
+    d.text((1200, 1660), "Olmo", font=ImageFont.truetype(_font("pacifico"), 780), fill="#FFFFFF", anchor="mm")
+    return im.resize((600, 600), Image.LANCZOS)
+
+
+def _font(name):
+    folder = os.path.join(os.path.dirname(os.path.dirname(OUT)), "fuentes")
+    return next(os.path.join(folder, f) for f in os.listdir(folder) if f.lower().replace("_", "-").startswith(name))
+
+
 def _hex(h):
     return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
 
 
 def save(rgb, path, quality=88):
+    if os.path.basename(path) in CUT:                                                        # de medio cuerpo
+        rgb = rgb[:int(len(rgb) * CUT[os.path.basename(path)])]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     from PIL import Image
     im = Image.fromarray(rgb)
@@ -316,6 +408,22 @@ def main(only="", out=OUT):
         photo = court(grey(figure("male", "medium", throw, 14, -10, 1500, white, "hand"), 1.45, .02))
         photo = np.dstack([photo, np.full(photo.shape[:2], 255, np.uint8)])
         save(print_two(photo, "#111111", "#F2F0EA", "#F2F0EA", 12.5)[..., :3], os.path.join(out, "balonmano.jpg"), 84)
+    kit = dict(skin="#A8734F", shirt="#D9F24B", shorts="#F4F1E6", socks="#D9F24B", boots="#15171A", hair="#1A1310")
+    if only in ("", "logos"):
+        crest().save(os.path.join(out, "escudo.png"), optimize=True)
+        bakery().save(os.path.join(out, "panaderia.png"), optimize=True)
+    if only in ("", "corredora"):
+        fig = figure("female", "slim", RUN, -58, -4, 1500, kit)
+        save(poster(fig, ["#1D1B3A", "#5B3A7A", "#F08A6B", "#FFD9B0"], ["#E0A800", "#FFD000", "#FFE45C"]), os.path.join(out, "corredora.png"))
+    if only in ("", "celebra"):
+        fig = figure("male", "medium", CHEER, 16, -10, 1500, kit)
+        save(poster(fig, ["#14070A", "#7A1022", "#E8604A", "#FFD8B8"], ["#C9BFAE", "#F2E8D5", "#FFFFFF"], 9), os.path.join(out, "celebra.png"))
+    if only in ("", "canasta"):
+        fig = figure("male", "medium", SHOT, -34, -8, 1500, kit, "basket")
+        save(engrave(fig, "#131313", "#FFF3DF", "#FF7A1F"), os.path.join(out, "canasta.png"))
+    if only in ("", "jugadora"):
+        fig = figure("female", "medium", PROUD, -14, -2, 1700, kit)
+        save(print_two(fig, "#101B4D", "#FDF7EC", "#7DE0C6", 10), os.path.join(out, "jugadora.png"))
     if only in ("", "atardecer"):
         save(sunset(), os.path.join(out, "atardecer.jpg"))
 

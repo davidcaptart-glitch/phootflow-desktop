@@ -249,4 +249,149 @@ def pitch(color, w=1080, h=1350, sw=5) -> dict:
     return _vec(w, h, p)
 
 
-ART = {f.__name__: f for f in (lanes_one, lanes_zero, fan, deco_frame, scales, divider, wave, whale, fish, confetti, bubbles, pitch)}
+# ------------------------------------------------------------------ deporte
+def rows(color, w=968, h=600, n=8, sw=3) -> dict:
+    """Filetes de una tabla: uno por fila y el de cierre."""
+    return _vec(w, h, [line(poly([(0, h * i / n), (w, h * i / n)], False), color, sw) for i in range(n + 1)])
+
+
+def rays(color, w=1080, h=1350, n=16, cx=.5, cy=.5, turn=0.0) -> dict:
+    """Rayos que salen de un punto y llegan a los bordes."""
+    r = 1.1 * math.hypot(max(cx, 1 - cx) * w, max(cy, 1 - cy) * h)
+    x, y = cx * w, cy * h
+    p = []
+    for i in range(n):
+        a0, a1 = (2 * math.pi * (i + q) / n + turn for q in (-.25, .25))
+        p.append(_clip([(x, y), (x + r * math.cos(a0), y + r * math.sin(a0)), (x + r * math.cos(a1), y + r * math.sin(a1))], w, h))
+    return _vec(w, h, [fill(poly(q), color) for q in p if len(q) > 2])
+
+
+def _clip(pts, w, h):
+    """El polígono, recortado a la página (Sutherland-Hodgman)."""
+    for ax, lim, sign in ((0, 0, 1), (0, w, -1), (1, 0, 1), (1, h, -1)):
+        out = []
+        for i, b in enumerate(pts):
+            a = pts[i - 1]
+            ia, ib = sign * (a[ax] - lim) >= 0, sign * (b[ax] - lim) >= 0
+            if ia != ib:
+                t = (lim - a[ax]) / (b[ax] - a[ax])
+                out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+            if ib:
+                out.append(b)
+        pts = out
+        if not pts:
+            break
+    return pts
+
+
+def stripes(color, w=1080, h=1350, n=9, slant=.45, part=.5) -> dict:
+    """Franjas inclinadas, recortadas a la página."""
+    s, d = (w + h * slant) / n, h * slant
+    p = [_clip([(i * s, 0), ((i + part) * s, 0), ((i + part) * s - d, h), (i * s - d, h)], w, h) for i in range(n + 1)]
+    return _vec(w, h, [fill(poly(q), color) for q in p if len(q) > 2])
+
+
+def basketball(color, seam, w=900, sw=14) -> dict:
+    r = w / 2
+    a = [(r + r * .985 * math.cos(t), r + r * .985 * math.sin(t)) for t in (-2.25, -.89, 2.25, .89)]
+    left = [(a[0][0], a[0][1]), (r * .62, r * .62), (r * .74, r), (r * .62, r * 1.38), (a[2][0], a[2][1])]
+    p = [fill(circle(r, r, r), color), line(poly([(r, 4), (r, w - 4)], False), seam, sw), line(poly([(4, r), (w - 4, r)], False), seam, sw)]
+    p += [line(smooth(left, False), seam, sw), line(smooth([(w - x, y) for x, y in left], False), seam, sw)]
+    return _vec(w, w, p)
+
+
+def court3(color, w=1080, h=900, sw=8) -> dict:
+    """Media cancha de baloncesto desde arriba, con el aro abajo."""
+    c, r = w / 2, w * .43
+    arc = [(c + r * math.cos(t), h - 60 + r * math.sin(t)) for t in np.linspace(math.pi, 2 * math.pi, 50)]
+    key = w * .16
+    p = [line(poly([(c - r, h)] + arc + [(c + r, h)], False), color, sw), line(poly([(c - key, h), (c - key, h * .56), (c + key, h * .56), (c + key, h)], False), color, sw)]
+    p += [line(circle(c, h * .56, key), color, sw), line(circle(c, h - 80, 30), color, sw)]
+    return _vec(w, h, p)
+
+
+def stub(color, w=968, h=132, cut=250, r=16) -> dict:
+    """Talón de entrada con las muescas donde se corta."""
+    top = [(0, 0)] + [(cut - r * math.cos(t), r * math.sin(t)) for t in np.linspace(0, math.pi, 18)] + [(w, 0)]
+    low = [(w, h)] + [(cut + r * math.cos(t), h - r * math.sin(t)) for t in np.linspace(0, math.pi, 18)] + [(0, h)]
+    return _vec(w, h, [fill(poly(top + low), color)])
+
+
+def dashes(color, w=4, h=100, n=9) -> dict:
+    s = h / n
+    return _vec(w, h, [fill(poly([(0, i * s + s * .2), (w, i * s + s * .2), (w, i * s + s * .75), (0, i * s + s * .75)]), color) for i in range(n)])
+
+
+def flaps(color, seam, w=968, h=76, n=14, gap=6) -> dict:
+    """Paletas de panel de estación: casillas con su bisagra."""
+    s, p = (w + gap) / n, []
+    for i in range(n):
+        x = i * s
+        p.append(fill(poly([(x, 0), (x + s - gap, 0), (x + s - gap, h), (x, h)]), color))
+    p.append(fill(poly([(0, h / 2 - 1.5), (w, h / 2 - 1.5), (w, h / 2 + 1.5), (0, h / 2 + 1.5)]), seam))
+    return _vec(w, h, p)
+
+
+def camp(sky, sun, far, near, tent, tent2, light, ink, w=900) -> dict:
+    """Escena redonda: sol, montes, pinos, una tienda y un balón."""
+    r = w / 2
+    disc = [(r + r * math.cos(t), r + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 120, endpoint=False)]
+
+    def inside(pts):
+        out = []                                                                             # lo que sale del círculo se lleva a su borde
+        for x, y in pts:
+            d = math.hypot(x - r, y - r)
+            k = r / d if d > r else 1
+            out.append((r + (x - r) * k, r + (y - r) * k))
+        return out
+
+    def land(top):
+        b = [q for q in disc if q[1] > min(y for _, y in top) - 1]
+        a = sorted(b, key=lambda q: math.atan2(q[1] - r, q[0] - r))
+        lo = [q for q in a if q[1] > r * 1.02]
+        return poly(inside(top) + lo)
+    xs = np.linspace(0, w, 60)
+    p = [fill(poly(disc), sky)]
+    for i in range(12):
+        t0, t1 = (2 * math.pi * (i + q) / 12 for q in (-.2, .2))
+        p.append(fill(poly(inside([(r, r * .86), (r + 2 * r * math.cos(t0), r * .86 + 2 * r * math.sin(t0)), (r + 2 * r * math.cos(t1), r * .86 + 2 * r * math.sin(t1))])), sun + "55"))
+    p.append(fill(circle(r, r * .86, r * .34), sun))
+    p.append(fill(land([(x, r * (1.02 - .16 * math.sin(x / w * 7 + .6) - .07 * math.sin(x / w * 15))) for x in xs]), far))
+    p.append(fill(land([(x, r * (1.28 - .05 * math.sin(x / w * 9))) for x in xs]), near))
+    for x, y, q in ((.30, 1.34, 1.0), (.44, 1.27, .72), (1.62, 1.30, .85), (1.76, 1.36, 1.1)):
+        X, Y, H = x * r, y * r, q * r * .46
+        for k in range(3):
+            hh, ww = H * (.42 + .02 * k), H * (.30 + .09 * k)
+            top = Y - H + k * H * .22
+            p.append(fill(poly([(X, top), (X + ww, top + hh), (X - ww, top + hh)]), ink))
+        p.append(fill(poly([(X - 6, Y - H * .2), (X + 6, Y - H * .2), (X + 6, Y), (X - 6, Y)]), ink))
+    X, Y = r * .98, r * 1.62
+    p.append(fill(poly([(X - r * .46, Y), (X - r * .02, Y - r * .52), (X + r * .20, Y - r * .52), (X + r * .56, Y)]), tent2))
+    p.append(fill(poly([(X - r * .46, Y), (X - r * .02, Y - r * .52), (X + r * .22, Y)]), tent))
+    p.append(fill(poly([(X - r * .14, Y), (X - r * .03, Y - r * .34), (X + r * .05, Y)]), ink))
+    p.append(fill(circle(r * 1.62, r * 1.56, r * .10), light))
+    p.append(fill(poly([(r * 1.62 + r * .042 * math.sin(t), r * 1.56 - r * .042 * math.cos(t)) for t in np.arange(5) * 1.2566]), ink))
+    return _vec(w, w, p)
+
+
+def ring(color, w=900, sw=10) -> dict:
+    return _vec(w, w, [line(circle(w / 2, w / 2, w / 2 - sw / 2), color, sw)])
+
+
+def star(color, w=100, points=5, inner=.42) -> dict:
+    r = w / 2
+    return _vec(w, w, [fill(poly([(r + r * (1 if i % 2 == 0 else inner) * math.sin(math.pi * i / points), r - r * (1 if i % 2 == 0 else inner) * math.cos(math.pi * i / points))
+                                  for i in range(points * 2)]), color)])
+
+
+def jersey(color, trim, w=200) -> dict:
+    """Camiseta de frente, para el dorsal."""
+    q = [(62, 10), (22, 28), (2, 78), (38, 92), (46, 76), (46, 190), (154, 190), (154, 76), (162, 92), (198, 78), (178, 28), (138, 10), (124, 24), (100, 30), (76, 24)]
+    k = w / 200
+    p = [fill(poly([(x * k, y * k) for x, y in q]), color), line(smooth([(62 * k, 10 * k), (76 * k, 24 * k), (100 * k, 30 * k), (124 * k, 24 * k), (138 * k, 10 * k)], False), trim, 7 * k)]
+    p += [line(poly([(5 * k, 72 * k), (40 * k, 86 * k)], False), trim, 7 * k), line(poly([(195 * k, 72 * k), (160 * k, 86 * k)], False), trim, 7 * k)]
+    return _vec(w, w, p)
+
+
+ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
+       and n not in ("poly", "smooth", "circle", "fill", "line")}
