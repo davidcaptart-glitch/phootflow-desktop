@@ -3,6 +3,7 @@
     python tools/ciclo_ia.py preparar                         # ejemplos nuevos de hoy en ...\\ia\\kaggle\\subir\\
     python tools/ciclo_ia.py preparar --desde informe.json    # reforzando lo que falló (informe del cuaderno o
                                                               # del examen de tools/examen_ia.py)
+    python tools/ciclo_ia.py preparar --flow 0.3 --vector 0.2 # parte de FLOW y de VECTOR (por defecto 0,3 y 0,2)
     python tools/ciclo_ia.py apuntar informe.json [--examen examen.json]   # el día en el registro
     python tools/ciclo_ia.py estado                           # la tabla de días y si conviene cambiar algo
 
@@ -27,7 +28,7 @@ def _load(path):
 
 # Lo que admite cada orden: nombre → cuántos valores lleva detrás. Lo demás se rechaza antes de tocar nada (un
 # «--help» que no se conocía regeneró una vez los ejemplos del día con el tamaño por defecto).
-OPTIONS = {"preparar": {"--desde": 1, "--n": 1, "--dia": 1}, "apuntar": {"--examen": 1}, "estado": {}}
+OPTIONS = {"preparar": {"--desde": 1, "--n": 1, "--dia": 1, "--flow": 1, "--vector": 1}, "apuntar": {"--examen": 1}, "estado": {}}
 POSITIONAL = {"preparar": 0, "apuntar": 1, "estado": 0}
 
 
@@ -53,6 +54,18 @@ def check_args(argv) -> str:
         return f"«{cmd}» lleva {POSITIONAL[cmd]} nombre(s) de archivo y le has dado {pos}."
     if cmd == "preparar" and "--n" in rest and not rest[rest.index("--n") + 1].isdigit():
         return "«--n» tiene que ser un número."
+    shares = 0.0
+    for opt in ("--flow", "--vector"):
+        if cmd == "preparar" and opt in rest:
+            try:
+                v = float(rest[rest.index(opt) + 1])
+                if not 0 <= v <= 1:
+                    raise ValueError
+                shares += v
+            except ValueError:
+                return f"«{opt}» es la parte de encargos de ese módulo, de 0 a 1 (p. ej. 0.3)."
+    if shares > 1:
+        return "«--flow» y «--vector» juntos no pueden pasar de 1."
     return ""
 
 
@@ -74,7 +87,9 @@ def main(argv) -> int:
             print("Refuerzo:", focus or "nada que reforzar")
         n = int(argv[argv.index("--n") + 1]) if "--n" in argv else D.PER_DAY
         day = argv[argv.index("--dia") + 1] if "--dia" in argv else ""
-        info = D.prepare(cfg, day, n=n, focus=focus)
+        flow = float(argv[argv.index("--flow") + 1]) if "--flow" in argv else D.FLOW_SHARE
+        vector = float(argv[argv.index("--vector") + 1]) if "--vector" in argv else D.VECTOR_SHARE
+        info = D.prepare(cfg, day, n=n, focus=focus, flow=flow, vector=vector)
         print(f"Hoy ({info['day']}): {info['new']} encargos nuevos, {info['turns']} turnos.")
         print(f"Sube a Kaggle (versión nueva del dataset privado phootflow-ejemplos) {info['zip']} "
               f"({info['zip_mb']} MB; Kaggle lo descomprime: {', '.join(info['files'])}, {info['mb']} MB).")

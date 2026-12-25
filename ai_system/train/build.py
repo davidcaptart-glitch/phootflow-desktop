@@ -28,7 +28,9 @@ import time
 import temporales as T
 from ai_system import exam as X
 from ai_system.train import requests as RQ
+from ai_system.train import flow_teacher as FT
 from ai_system.train import teacher as TC
+from ai_system.train import vector_teacher as VT
 
 
 class _Format:
@@ -61,8 +63,14 @@ AVOID_MAX = 0.7      # parecido de trigramas con una petición del juego apartad
 
 
 def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict | None = None,
-             avoid=()) -> dict:
+             avoid=(), flow: float = 0.0, flow_focus: dict | None = None, vector: float = 0.0,
+             vector_focus: dict | None = None) -> dict:
     """Hasta `n` encargos válidos. Devuelve {"examples": [registros], "report": {...}}.
+
+    `flow` = parte de los encargos que son de FLOW (`flow_teacher`, con sus pasos y sus equivocaciones a propósito;
+    `flow_focus` refuerza doc, merge, sign o slip); `vector` = parte de VECTOR (`vector_teacher`: logo, sello,
+    icono, tatuaje de línea y dibujo para estampar). Las llamadas equivocadas a propósito van con `pf_quiet` en su
+    mensaje: el cuaderno no las enseña, solo cómo se sale de ellas.
 
     `focus` refuerza tipos de petición (`requests.make`). `avoid` = peticiones que no pueden salir ni parecidas (las
     del juego apartado, para que lo que se aprende no se mida con lo mismo)."""
@@ -85,7 +93,11 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
     try:
         while len({r["errand"] for r in out}) < n and tries < n * 4:
             tries += 1
-            spec = RQ.make(rng, focus)
+            pick = rng.random()
+            module = "flow" if pick < flow else ("vector" if pick < flow + vector else "graphics")
+            maker = {"flow": lambda: FT.make(rng, flow_focus), "vector": lambda: VT.make(rng, vector_focus),
+                     "graphics": lambda: RQ.make(rng, focus)}[module]
+            spec = maker()
             k = _key(spec.text)
             if k in avoid_keys or any(X._jac(X.trigrams(spec.text), a) > AVOID_MAX for a in avoid_tri):
                 rejected["como una apartada"] += 1
@@ -97,7 +109,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
             if X.too_close(spec.text):
                 close += 1
                 continue
-            teacher = TC.Teacher(spec, random.Random(rng.random()))
+            teacher = {"flow": FT, "vector": VT, "graphics": TC}[module].Teacher(spec, random.Random(rng.random()))
             pairs = []
 
             def fn(req, teacher=teacher, pairs=pairs):
@@ -110,14 +122,21 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
             prov.models = {"maestro": PV.Price(0.0, 0.0, 0.0, 0.0, "en tu equipo")}
             case = spec.case(tries)
             try:
-                r = BT.run_case(work, case, prov)
+                r = BT.run_case(work, case, prov, module=module)
             except Exception as e:  # noqa: BLE001
                 rejected[f"se cayó: {type(e).__name__}"] += 1
                 continue
-            if not X.usable(r) or r.get("bad_calls") or r.get("unknown"):
+            good = ({"flow": FT, "vector": VT}[module].usable(r, spec) if module != "graphics" else
+                    (X.usable(r) and not r.get("bad_calls") and not r.get("unknown")))
+            if not good:
                 rejected["; ".join(r.get("why") or ["no utilizable"])[:160]] += 1
                 continue
             recs = [fmt.record(q, t) for q, t in pairs]
+            quiet = getattr(teacher, "quiet", set())
+            for rec in recs:
+                for m in rec["messages"]:
+                    if m.get("role") == "assistant" and any(c.get("id") in quiet for c in m.get("tool_calls") or ()):
+                        m["pf_quiet"] = True
             raw = json.dumps(recs, ensure_ascii=False)
             if work in raw or re.search(r"[A-Za-z]:\\\\|/Users/|AppData", raw):
                 rejected["lleva una ruta"] += 1
@@ -127,6 +146,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
                 rec.update(errand=eid, step=i, of=len(recs), tags=spec.tags)
                 out.append(rec)
             turns_per.append(len(recs))
+            stats["módulo " + module] += 1
             for tg in spec.tags:
                 stats[tg] += 1
             if on_item:
@@ -166,7 +186,7 @@ def _report(out, stats, rejected, close, tries, turns_per, secs) -> dict:
 
 
 def report_md(rep: dict) -> str:
-    L = [f"# Ejemplos de Graphics · {rep['errands']} encargos, {rep['examples']} turnos", "",
+    L = [f"# Ejemplos de Graphics, Flow y Vector · {rep['errands']} encargos, {rep['examples']} turnos", "",
          f"- Probadas {rep['tried']}; descartadas por parecerse al examen: {rep['too_close_to_exam']}.",
          f"- Turnos por encargo: {rep['turns_mean']} de media. Tokens por turno (aprox.): "
          f"{rep['approx_tokens_mean']} de media, {rep['approx_tokens_max']} como mucho.",

@@ -29,6 +29,10 @@ from ai_system import exam as X
 APARTADO = "apartado.jsonl"        # juego apartado: fijo, se hace una vez y nunca se entrena con él
 APARTADO_N = 40
 APARTADO_SEED = 90_001
+FLOW_SHARE = 0.3                   # parte de los encargos de cada día que son de FLOW (examen del PC del 24-12-2026:
+                                   # con solo Graphics aprendido, Flow se quedaba en bucles)
+VECTOR_SHARE = 0.2                 # y de VECTOR (D-381). Graphics sigue siendo la mitad: la nota del apartado, con la
+                                   # que se decide si lo aprendido se queda, es solo de Graphics
 PER_DAY = 40                       # encargos nuevos por día (≈ 450 turnos: lo que se aprende en ≈ 3,5 h en la T4)
 STALL_DAYS = 2
 
@@ -93,7 +97,8 @@ def focus_from_kaggle(rep: dict, cap: float = 4.0) -> dict:
 
 
 # ------------------------------------------------------------------ preparar el día
-def prepare(cfg_dir: str, day: str = "", n: int = PER_DAY, focus: dict | None = None, on_item=None) -> dict:
+def prepare(cfg_dir: str, day: str = "", n: int = PER_DAY, focus: dict | None = None, on_item=None,
+            flow: float = FLOW_SHARE, flow_focus: dict | None = None, vector: float = VECTOR_SHARE) -> dict:
     """Escribe el juego apartado (si no está), los ejemplos de `day` y la carpeta `subir/`. Devuelve qué hay."""
     from ai_system.train import build as B
     day = day or time.strftime("%Y-%m-%d")
@@ -108,7 +113,8 @@ def prepare(cfg_dir: str, day: str = "", n: int = PER_DAY, focus: dict | None = 
     old = [os.path.join(up, f) for f in sorted(os.listdir(up)) if f.startswith("entrenar-")]
     old_asks = [a for p in old for a in asks(_read_jsonl(p))]
     seed = int(day.replace("-", "")) % 1_000_003
-    res = B.generate(n, seed=seed, focus=focus, avoid=held_asks + old_asks, on_item=on_item)
+    res = B.generate(n, seed=seed, focus=focus, avoid=held_asks + old_asks, on_item=on_item, flow=flow,
+                     flow_focus=flow_focus, vector=vector)
     path = os.path.join(up, f"entrenar-{day}.jsonl")
     _write_jsonl(path, res["examples"])
     with open(os.path.join(base, f"informe-ejemplos-{day}.md"), "w", encoding="utf-8") as f:
