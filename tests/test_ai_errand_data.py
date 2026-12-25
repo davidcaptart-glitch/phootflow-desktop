@@ -56,6 +56,22 @@ class Data(Base):
         self.assertEqual(r.e.state, ER.AWAITING, r.e.reason)
         self.assertFalse([x for x in results(r) if str(x.get("text", "")).startswith("Aún no")])
 
+    def test_example_text_loop_ends_with_a_concrete_repair(self):
+        """El modelo no quita el texto de ejemplo y repite «termina»: cada rechazo trae el arreglo concreto y, antes
+        de rendirse, el programa oculta lo que sobra (se deshace, sigue en Capas) y lo dice en el resumen."""
+        tpl = PV.Turn(stop=PV.TOOLS, calls=[call("graphics__doc__new", size="Tarjeta de visita", template="Tarjeta de visita",
+                                                 name="Tarjeta")])
+        r, _p, _ev = self.runner([ideas(), tpl] + [finish()] * (ER.FINISH_TRIES + ER.DATA_TRIES + 2),
+                                 text="Una tarjeta de visita sencilla, decide tú los textos")
+        r.run_here()
+        r.run_here("La 1")
+        self.assertEqual(r.e.state, ER.AWAITING, r.e.reason)
+        self.assertIn("siguen en Capas", r.e.summary)
+        refused = [x for x in results(r) if str(x.get("text", "")).startswith("La comprobación tiene errores")]
+        self.assertTrue(refused and "Arreglo concreto: graphics.el.hide" in refused[0]["text"])
+        hidden = [e for pg in r.host.d["pages"] for e in pg["elements"] if e.get("hidden")]
+        self.assertTrue(hidden)                                             # ocultos, no borrados
+
     def test_hidden_text_does_not_count(self):
         d = {"pages": [{"elements": [{"type": "text", "text": "2 €", "hidden": True}, {"type": "text", "text": "Hola"}]}]}
         self.assertEqual(ER.design_texts(d), ["Hola"])

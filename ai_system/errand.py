@@ -47,6 +47,8 @@ FINISH_TRIES = 4               # «termina» rechazado por errores: después, se
 DATA_TRIES = 2                 # «termina» rechazado porque falta un dato que dijo la persona: luego se acepta (D-424;
                                # si la lectura de datos se equivoca, no puede impedir terminar)
 DATA_MODULES = ("graphics", "flow", "vector")        # los que llevan textos de la persona
+SAFE_FIXES = ("graphics.el.hide", "flow.el.hide", "vector.el.hide")   # se deshacen y siguen en Capas: el programa
+                               # los aplica él antes de rendirse (D-424, salir del bucle de «sin errores»)
 SET_TEXT = {"graphics": "graphics.el.set_text", "flow": "flow.el.set_text", "vector": "vector.add.text"}
 MAX_TURNS = 40                 # peticiones al proveedor por tanda
 MAX_OUTPUT = 8000
@@ -902,6 +904,33 @@ class Runner:
             body["check"]["next"] = SM.DONE_HINT
         return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
 
+    def _fix_text(self, errors: list) -> str:
+        """El arreglo concreto de cada error que lo trae (herramienta y parámetros), para copiarlo tal cual."""
+        fixes = [i["fix"] for i in errors if isinstance(i.get("fix"), dict) and i["fix"].get("tool")]
+        if not fixes:
+            return ""
+        calls = [f"{f['tool']} {json.dumps(f.get('params') or {}, ensure_ascii=False)}" for f in fixes[:4]]
+        more = ""
+        if len(fixes) > 1 and all(f["tool"] == "graphics.el.hide" for f in fixes):
+            more = " (o todos a la vez: graphics.page.hide_examples {})"
+        return " Arreglo concreto: " + "; ".join(calls) + more + "."
+
+    def _safe_repair(self, errors: list) -> int:
+        """Aplica los arreglos que se deshacen (ocultar, SAFE_FIXES). Devuelve cuántos ha hecho."""
+        n = 0
+        for i in errors:
+            f = i.get("fix") if isinstance(i.get("fix"), dict) else None
+            if not f or f.get("tool") not in SAFE_FIXES:
+                continue
+            try:
+                r = self.engine.call(self.task, f["tool"], dict(f.get("params") or {}))
+            except Exception:  # noqa: BLE001
+                continue
+            if r.ok:
+                n += 1
+                self._emit("step", "Oculto un texto de ejemplo que sobraba (sigue en Capas).")
+        return n
+
     # ------------------------------------------------------------------ datos literales de la persona (D-424)
     def _person_texts(self) -> list[str]:
         """El encargo y lo que ha contestado la persona (no lo que dice el programa)."""
@@ -994,9 +1023,16 @@ class Runner:
             r = self.engine.call(self.task, f"{prefix(e.module)}.doc.check", {})
             check = r.value if r.ok else None
         errors = [i for i in (check or {}).get("issues", []) if i.get("severity") == "error"]
+        if errors and self.host.d is not None and getattr(self, "_refused", 0) >= FINISH_TRIES:
+            fixed = self._safe_repair(errors)            # último intento: lo que se arregla solo y se deshace
+            if fixed:
+                r = self.engine.call(self.task, f"{prefix(e.module)}.doc.check", {})
+                check = r.value if r.ok else check
+                errors = [i for i in (check or {}).get("issues", []) if i.get("severity") == "error"]
+                self._repaired = fixed
         if self.host.d is None or errors:
             why = words(e.module)["none"] + "." if self.host.d is None else "La comprobación tiene errores: " + "; ".join(
-                str(i.get("text", ""))[:120] for i in errors[:5])
+                str(i.get("text", ""))[:120] for i in errors[:5]) + self._fix_text(errors)
             e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": False, "text": why,
                                                                            "data": check, "note": DATA_NOTE},
                                                                           ensure_ascii=False), True)]))
@@ -1014,6 +1050,10 @@ class Runner:
             return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
         e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": True}))]))
         e.summary = str(args.get("summary", ""))[:1200]
+        if getattr(self, "_repaired", 0):
+            e.summary = (e.summary + f" Para terminar he ocultado {self._repaired} "
+                         + ("elemento que sobraba" if self._repaired == 1 else "elementos que sobraban")
+                         + " (siguen en Capas, por si los quieres).").strip()[:1400]
         e.state = AWAITING
         e.plan[0]["state"] = "done"
         doc = self.host.d
