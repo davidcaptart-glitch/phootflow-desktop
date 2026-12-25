@@ -189,7 +189,7 @@ class TestDibujo(unittest.TestCase):
     def test_comic_todos_en_todas_las_posturas(self):
         self.assertEqual(list(G.STYLES), ["plano", "comic"])                        # el realista es el modelo 3D (D-365)
         cs = A.characters("comic")
-        self.assertEqual(len(cs), 12)
+        self.assertEqual(len(cs), 20)
         self.assertEqual({c["style"] for c in cs}, {"comic"})
         self.assertNotIn("fotografa", [c["id"] for c in A.characters()])
         for c in cs:
@@ -204,6 +204,18 @@ class TestDibujo(unittest.TestCase):
                         self.assertTrue(all(math.isfinite(v) for q in s["nodes"] for v in (*q["p"], *q["i"], *q["o"])))
         a = IM.cropped(self.img(G.draw(cs[1], 400)))
         self.assertTrue(385 <= a.height() <= 425, a.height())
+
+    def test_piezas_nuevas_en_los_dos_estilos(self):
+        want = {"casco": "Casco", "antifaz": "Antifaz", "bigote": "Bigote", "pajarita": "Pajarita", "fonendo": "Campana"}
+        for st in G.STYLES:
+            c = A.character("guitarrista", "comic")
+            c["style"] = st
+            for k, name in want.items():
+                c["look"] = dict(c["look"], **{"with": [k]})
+                self.assertIn(name, {n["name"] for n, _p, _d in VM.walk(G.draw(c, 400))}, f"{st} {k}")
+            for h in ("melena", "coleta"):
+                c["look"] = dict(c["look"], hair=h, **{"with": []})
+                self.assertIn("Coleta" if (st, h) == ("comic", "coleta") else "Pelo de detrás", {n["name"] for n, _p, _d in VM.walk(G.draw(c, 400))})
 
     def test_comic_color_con_su_sombra(self):
         def fills(c):
@@ -500,7 +512,7 @@ class TestVentana(Tmp):
     def test_comic(self):
         v = self.v
         v.style_chips["comic"].click()
-        self.assertEqual(len(v.tiles), 13)                                          # la hoja en blanco y los doce
+        self.assertEqual(len(v.tiles), 21)                                          # la hoja en blanco y los veinte
         v.choose("corredora")
         self.assertFalse(v.d_back.isHidden())
         v.back_chips["liso"].click()

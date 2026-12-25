@@ -26,10 +26,14 @@ HAIR = {   # (detrás, delante), en cabezas
              "M-.41 .04C-.47 -.34 -.28 -.58 0 -.58C.28 -.58 .47 -.34 .41 .04C.37 -.12 .28 -.24 .17 -.3C.03 -.24 -.17 -.24 -.29 -.21C-.35 -.14 -.39 -.06 -.41 .04Z"),
     "rizos": ("Rizos", "M-.42 .2C-.66 .16 -.66 -.14 -.52 -.2C-.62 -.44 -.4 -.6 -.27 -.55C-.2 -.76 .1 -.76 .15 -.62C.34 -.72 .54 -.5 .47 -.33C.66 -.2 .62 .12 .42 .2Z",
               "M-.4 -.02C-.44 -.2 -.36 -.36 -.24 -.36C-.2 -.5 0 -.52 .06 -.4C.18 -.5 .34 -.4 .32 -.26C.42 -.22 .44 -.1 .4 0C.3 -.14 .2 -.2 .1 -.2C-.06 -.14 -.2 -.18 -.26 -.18C-.34 -.14 -.38 -.08 -.4 -.02Z"),
+    "melena": ("Melena", "M-.44 -.1C-.52 -.72 .52 -.72 .44 -.1C.5 .1 .52 .28 .46 .44C.2 .5 -.2 .5 -.46 .44C-.52 .28 -.5 .1 -.44 -.1Z",
+               "M-.42 .1C-.48 -.34 -.3 -.6 0 -.6C.3 -.6 .48 -.34 .42 .1C.38 -.06 .34 -.14 .3 -.2C.1 -.14 -.1 -.14 -.3 -.2C-.34 -.14 -.38 -.06 -.42 .1Z"),
+    "coleta": ("Coleta", "M.2 -.5C.5 -.76 .84 -.5 .76 -.1C.74 .16 .66 .3 .56 .42C.6 .1 .52 -.2 .2 -.3Z",
+               "M-.41 .04C-.47 -.34 -.28 -.58 0 -.58C.28 -.58 .47 -.34 .41 .04C.37 -.12 .28 -.24 .17 -.3C.03 -.24 -.17 -.24 -.29 -.21C-.35 -.14 -.39 -.06 -.41 .04Z"),
 }
 WEAR = {"pantalon": "Pantalón", "corto": "Pantalón corto", "falda": "Falda"}
-EXTRAS = {"sombrero": "Sombrero", "gorra": "Gorra", "gorro": "Gorro de cocina", "bruja": "Sombrero de pico", "gafas": "Gafas",
-          "barba": "Barba", "bufanda": "Bufanda", "mochila": "Mochila", "tirantes": "Tirantes", "delantal": "Delantal",
+EXTRAS = {"sombrero": "Sombrero", "gorra": "Gorra", "gorro": "Gorro de cocina", "bruja": "Sombrero de pico", "casco": "Casco", "gafas": "Gafas",
+          "antifaz": "Antifaz", "barba": "Barba", "bigote": "Bigote", "pajarita": "Pajarita", "fonendo": "Fonendoscopio", "bufanda": "Bufanda", "mochila": "Mochila", "tirantes": "Tirantes", "delantal": "Delantal",
           "puños": "Puños", "dorsal": "Dorsal", "capa": "Capa", "cola": "Cola", "guitarra": "Guitarra", "camara": "Cámara de fotos", "pecas": "Pecas"}
 SHIRTS = {"camisa": "Camisa", "camiseta": "Camiseta", "deporte": "De deporte, sin mangas"}        # solo cambia en el cómic
 KINDS = {"persona": "Persona", "robot": "Robot", "zorro": "Zorro"}
@@ -102,6 +106,12 @@ def head(char: dict, o: float) -> dict:
                                        ("C", (.36, .42), (.2, .6), (0, .6)), ("C", (-.2, .6), (-.36, .42), (-.37, .1))]) + "Z" +
                            F._path(P, [("M", (-.1, .31)), ("Q", (0, .42), (.1, .31)), ("Q", (0, .29), (-.1, .31))]) + "Z",
                            hair, lw, "Barba", rule="evenodd"))
+    if "bigote" in X:
+        front.append(shape(F._path(P, [("M", (0, .2)), ("C", (.1, .14), (.2, .18), (.27, .29)), ("C", (.18, .31), (.08, .3), (0, .26)),
+                                       ("C", (-.08, .3), (-.18, .31), (-.27, .29)), ("C", (-.2, .18), (-.1, .14), (0, .2))]) + "Z", hair, lw * .7, "Bigote"))
+    if "antifaz" in X:                                             # debajo del gesto: los ojos quedan a la vista
+        face.insert(-1, shape(F._path(P, [("M", (-.38, -.12)), ("C", (-.2, -.16), (-.1, -.1), (0, -.06)), ("C", (.1, -.1), (.2, -.16), (.38, -.12)),
+                                          ("C", (.38, .14), (.2, .26), (0, .1)), ("C", (-.2, .26), (-.38, .14), (-.38, -.12))]) + "Z", "#D8304A", lw * .7, "Antifaz"))
     if "gafas" in X:
         g = []
         for k in (-1, 1):
@@ -114,7 +124,9 @@ def head(char: dict, o: float) -> dict:
            "gorro": [("M-.36 -.26L-.38 -.5C-.66 -.56 -.56 -.96 -.28 -.88C-.18 -1.08 .18 -1.08 .28 -.88C.56 -.96 .66 -.56 .38 -.5L.36 -.26Q0 -.18 -.36 -.26Z", "#FBFAF5")],
            "bruja": [("M-.74 -.24Q0 -.44 .74 -.24Q0 -.06 -.74 -.24Z", mix(w["top"], "#201040", .35)),
                      ("M-.36 -.3Q-.2 -.8 .22 -1.2Q.2 -.8 .36 -.3Q0 -.2 -.36 -.3Z", mix(w["top"], "#201040", .35))],
-           "gorra": [("M-.4 -.18C-.44 -.66 .44 -.66 .4 -.18Q.62 -.16 .7 -.06Q.2 -.16 -.4 -.18Z", "#2F7BE0")]}
+           "gorra": [("M-.4 -.18C-.44 -.66 .44 -.66 .4 -.18Q.62 -.16 .7 -.06Q.2 -.16 -.4 -.18Z", "#2F7BE0")],
+           "casco": [("M-.44 -.18C-.48 -.74 .48 -.74 .44 -.18Q0 -.28 -.44 -.18Z", "#FFC42E"), ("M-.52 -.2Q0 -.34 .52 -.2Q.5 -.1 .44 -.12Q0 -.22 -.44 -.12Q-.5 -.1 -.52 -.2Z", "#FFC42E"),
+                     ("M-.08 -.63H.08V-.28H-.08Z", "#F2A81C")]}
     for k, parts in hat.items():
         if k in X:
             front.append(group([shape(d, c, lw, EXTRAS[k]) for d, c in parts], EXTRAS[k]))
@@ -267,6 +279,11 @@ def _over(char: dict, J: dict, w: dict, o: float) -> list[dict]:
         s.append(group([line([(z * .42 * u, .06 * u), (z * .4 * u, T)], .11 * u, "#7B3B2A", "Tirante") for z in (-1, 1)], "Tirantes", m))
     if "mochila" in X:
         s.append(group([line([(z * .55 * u, .06 * u), (z * .5 * u, min(1.2 * u, T))], .15 * u, "#7A4A20", "Correa") for z in (-1, 1)], "Correas", m))
+    if "pajarita" in X:
+        s.append(shape(f"M0 {.12 * u}L{-.24 * u} {0 * u}V{.26 * u}ZM0 {.12 * u}L{.24 * u} {0 * u}V{.26 * u}Z", "#C62E4B", lw * .8, "Pajarita", m=m))
+    if "fonendo" in X:
+        s.append(group([shape(f"M{-.2 * u} {0 * u}Q{-.32 * u} {.6 * u} 0 {.7 * u}Q{.32 * u} {.6 * u} {.2 * u} {0 * u}M0 {.7 * u}V{.95 * u}", None, .07 * u, "Tubo"),
+                        oval(0, 1.0 * u, .1 * u, .1 * u, "#C9D2DE", lw * .7, "Campana")], "Fonendoscopio", m))
     if "dorsal" in X:
         n = VM.text("7", 0, T * .5 + .28 * u, VM.style(fill="#FFFFFF"), "Dorsal", size=.8 * u, weight=800, align="center")
         n["transform"] = m
