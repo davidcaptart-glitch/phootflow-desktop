@@ -1,0 +1,110 @@
+"""Estilos de pack como datos (D-406): un estilo nuevo vale para las cinco piezas y las tres medidas sin código."""
+import copy
+import os
+import shutil
+import tempfile
+import unittest
+
+import tests._qt_env  # noqa: F401
+from PySide6.QtGui import QGuiApplication
+
+from packs import engine as PE
+from packs import kinds as K
+from packs import render as PR
+from packs import styles as ST
+from tests.test_packs import data
+
+
+def tiny_style(sid="prueba"):
+    """Un estilo mínimo escrito a mano: solo «post», una capa por hueco obligatorio."""
+    pieces = {}
+    for pc in K.kind("match")["pieces"]:
+        layers = [{"type": "rect", "box": [0, 0.8, 1, 0.2], "fill": "accent"}]
+        for i, s in enumerate(pc["slots"]):
+            kind = {"text": "text", "list": "list", "photo": "photo", "crest": "crest", "score": "score",
+                    "colors": None}[s["kind"]]
+            if kind:
+                layers.append({"type": kind, "slot": s["id"], "box": [0.05, 0.05 * i, 0.9, 0.05], "size": 0.04,
+                               "font": "text", "fit": kind == "text"})
+        pieces[pc["id"]] = {"post": layers}
+    return {"id": sid, "name": "Prueba", "kind": "match", "palette": {"bg": "#101010", "ink": "#FFFFFF",
+                                                                      "accent": "#FFCC00"},
+            "club_colors": {"accent": 0}, "fonts": {"text": {"family": "Segoe UI"}}, "pieces": pieces}
+
+
+class TestStyles(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+
+    def setUp(self):
+        self.cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.cfg, True)
+
+    def test_new_style_without_code(self):
+        st = ST.normalize(tiny_style())
+        self.assertTrue(ST.valid(st), ST.problems(st))
+        pack = PE.new_pack("match", st["id"], data())
+        for pc in K.kind("match")["pieces"]:
+            for sz in PE.SIZE_ORDER:
+                d, info = PR.design(pack, pc["id"], sz, st)
+                W, H, unit = PR.page_size(sz)
+                self.assertAlmostEqual(d["w"] / d["h"], W / H, 2)
+                self.assertTrue(any(e.get("pack", {}).get("slot") for e in d["elements"]), (pc["id"], sz))
+        d, _ = PR.design(pack, "resultado", "post", st)
+        texts = [e["text"] for e in d["elements"] if e["type"] == "text"]
+        self.assertIn("3-1", texts)
+
+    def test_problems(self):
+        bad = tiny_style()
+        bad["pieces"]["previa"]["post"].append({"type": "text", "slot": "no_existe", "box": [0, 0, 1, 1]})
+        bad["pieces"]["mvp"]["post"][0]["fill"] = "violeta"
+        del bad["pieces"]["resumen"]
+        texts = [p["text"] for p in ST.problems(ST.normalize(bad))]
+        self.assertTrue(any("no_existe" in t for t in texts))
+        self.assertTrue(any("violeta" in t for t in texts))
+        self.assertTrue(any("Resumen" in t for t in texts))
+        with self.assertRaises(ValueError):
+            ST.save(self.cfg, bad)
+
+    def test_library(self):
+        path = ST.save(self.cfg, tiny_style("mio"))
+        self.assertTrue(os.path.exists(path))
+        self.assertIn("mio", [s["id"] for s in ST.all_styles(self.cfg)])
+        dup = ST.duplicate(self.cfg, "mio", "Mío bis")
+        self.assertEqual((dup["based_on"], dup["origin"]), ("mio", "user"))
+        out = ST.export(self.cfg, dup["id"], os.path.join(self.cfg, "fuera"))
+        self.assertTrue(out.endswith(ST.EXT))
+        imp = ST.import_file(self.cfg, out)
+        self.assertNotEqual(imp["id"], dup["id"])               # nunca pisa
+        self.assertEqual(imp["origin"], "imported")
+        self.assertTrue(ST.delete(self.cfg, imp["id"]))
+        self.assertNotIn(imp["id"], [s["id"] for s in ST.all_styles(self.cfg)])
+
+    def test_club_colors_and_hand(self):
+        st = ST.normalize(tiny_style())
+        pal = ST.palette(st, ["#1E3FA8"])
+        self.assertEqual(pal["accent"], "#1E3FA8")
+        self.assertEqual(ST.palette(st, ["#1E3FA8"], use_club=False)["accent"], "#FFCC00")
+        pack = PE.new_pack("match", st["id"], data(time=""))
+        PE.leave(pack, "previa", "time")
+        PE.move(pack, "previa", "rival", [0.5, 0.5, 0.4, 0.1])
+        d, _ = PR.design(pack, "previa", "post", st)
+        rival = next(e for e in d["elements"] if e.get("pack", {}).get("slot") == "rival")
+        self.assertAlmostEqual(rival["x"], 0.5 * d["w"])
+        self.assertFalse([e for e in d["elements"] if e.get("pack", {}).get("slot") == "time"])
+
+    def test_export(self):
+        st = ST.normalize(tiny_style())
+        pack = PE.new_pack("match", st["id"], data())
+        for p in ("alineacion", "mvp", "resumen", "previa"):
+            PE.set_on(pack, p, False)
+        out = PR.export_all(pack, st, os.path.join(self.cfg, "jornada"))
+        names = sorted(os.path.basename(f) for f in out["files"])
+        self.assertEqual(names, ["01_resultado_cartel.pdf", "01_resultado_historia.png", "01_resultado_post.png"])
+        again = PR.export_all(pack, st, os.path.join(self.cfg, "jornada"), sizes=["post"])
+        self.assertTrue(again["files"][0].endswith("01_resultado_post-2.png"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,292 @@
+"""Pintar un pack: cada pieza en cada medida pasa a ser un **diseño de GRAPHICS** (QtGui, sin ventanas).
+
+`design(pack, pieza, medida, estilo)` → (diseño, info). El diseño es el de siempre de GRAPHICS (se abre, retoca,
+exporta y guarda allí); cada elemento que sale de un hueco lleva `el["pack"] = {"piece", "slot"}` para volver a
+enlazarlo. La medida que el estilo no dibuja sale de «post» recolocada con `G.reflow`. `info` = {"fits": {(pieza,
+hueco, medida): (ancho, tamaño)} para `engine.long_names`, "notes": avisos de la pieza (foto justa para el cartel)}.
+
+Exportar (`export_all`): PNG o JPG para redes y PDF de imprenta para el cartel (sangrado y marcas de GRAPHICS), con
+nombres que dicen qué es cada uno («01_previa_post.png») y nunca pisan nada.
+"""
+from __future__ import annotations
+
+import copy
+import os
+
+import graphics_engine as G
+from packs import engine as PE
+from packs import kinds as K
+from packs import styles as ST
+
+SIZE_WORD = {"post": "post", "story": "historia", "poster": "cartel"}
+POSTER_PPI_OK = 150            # por debajo, la foto del cartel se avisa (a un metro, 150 ppp se ve bien)
+
+
+def page_size(size_id: str) -> tuple[float, float, str]:
+    s = PE.SIZES[size_id]
+    return s["w"], s["h"], s["unit"]
+
+
+def _font(st: dict, key: str) -> dict:
+    f = st["fonts"].get(key) or st["fonts"]["text"]
+    fam = f["family"]
+    try:
+        from PySide6.QtGui import QFontDatabase
+        have = set(QFontDatabase.families())
+        if fam not in have:
+            fam = next((x for x in f.get("fallback", []) if x in have), fam)
+    except Exception:
+        pass
+    return dict(f, family=fam)
+
+
+def _measure(font: dict):
+    """El ancho real de una línea con esa letra (Qt); sin Qt, la cuenta aproximada del motor."""
+    try:
+        from PySide6.QtGui import QFont, QFontMetricsF
+    except ImportError:
+        return PE.text_width
+
+    def m(text: str, size: float) -> float:
+        q = QFont(font["family"])
+        q.setPixelSize(max(1, int(round(size))))
+        q.setBold(bool(font.get("bold")))
+        q.setItalic(bool(font.get("italic")))
+        return QFontMetricsF(q).horizontalAdvance(text)
+    return m
+
+
+def _fmt(L: dict, value) -> str:
+    v = "" if value is None else value
+    if isinstance(v, list):
+        v = "\n".join(str(x) for x in v)
+    t = L.get("format", "{value}").replace("{value}", str(v)) if v != "" else ""
+    return t.upper() if L.get("upper") else t
+
+
+class _Blank(dict):
+    """Un campo que la fila no tiene sale vacío (un estilo puede pedir «{minute}» a una lista sin minutos)."""
+    def __missing__(self, key):
+        return ""
+
+
+def _items(L: dict, value) -> str:
+    """Una lista (alineación, goleadores, puntos, clasificación) como texto de varias líneas."""
+    rows = value or []
+    out = []
+    for i, r in enumerate(rows[: int(L.get("max", 30))]):
+        fields = _Blank(r if isinstance(r, dict) else {"value": r})
+        fields["rank"] = i + 1
+        item = L.get("item") or ("{label}" if isinstance(r, dict) and "label" in r else
+                                 "{team}  {points}" if isinstance(r, dict) else "{value}")
+        try:
+            out.append(item.format_map(fields).strip())
+        except (ValueError, IndexError):
+            out.append(str(fields.get("label") or fields.get("value") or ""))
+    t = "\n".join(out)
+    return t.upper() if L.get("upper") else t
+
+
+def _text(d, x, y, w, h, text, st, pal, L, size):
+    f = _font(st, L.get("font", "text"))
+    el = G.base_el("text", x, y, w, h, text=text, font=f["family"], size=round(size, 1), bold=bool(f.get("bold")),
+                   italic=bool(f.get("italic")), color=ST.color(pal, L.get("color"), pal["ink"]),
+                   align=L.get("align", "left"), line=float(L.get("line", 1.0)), spacing=float(L.get("spacing", 0)),
+                   upper=False)
+    el["h"] = max(h, G.text_height(el)) if L.get("grow") else h
+    return el
+
+
+def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None = None) -> tuple[dict, dict]:
+    """La pieza en esa medida como diseño de GRAPHICS."""
+    pal = ST.palette(st, pack.get("data", {}).get("colors") or [], pack.get("club_colors", True))
+    own_layers, own = ST.layers(st, piece, size_id)
+    base = size_id if own else "post"
+    W, H, unit = page_size(base)
+    if unit == "mm":
+        W, H = G.mm_to_px(W), G.mm_to_px(H)
+    d = G.new_design(W, H, "px", name=f"{K.piece(pack['kind'], piece)['name']} · {PE.SIZES[size_id]['name']}",
+                     bg=pal.get("bg", "#FFFFFF"))
+    info = {"fits": {}, "notes": []}
+    els = d["elements"]
+    slots = pack["pieces"][piece]["slots"]
+    for i, L in enumerate(own_layers):
+        sid = L.get("slot")
+        if sid and sid not in slots:
+            continue
+        val = PE.value(pack, piece, sid) if sid else None
+        st_slot = slots.get(sid) if sid else None
+        if st_slot and st_slot.get("left"):
+            continue                                  # «Dejarla así»: hueco limpio
+        box = st_slot["box"] if st_slot and st_slot.get("box") and own else L["box"]
+        x, y, w, h = box[0] * W, box[1] * H, box[2] * W, box[3] * H
+        size = float(L.get("size", 0.05)) * W
+        tag = {"pack": {"piece": piece, "slot": sid, "layer": i}} if sid else {"pack": {"piece": piece, "layer": i}}
+        t = L["type"]
+        new = []
+        if t in ("rect", "ellipse", "triangle", "line"):
+            new.append(G.base_el("shape", x, y, w, h, shape=t, fill=ST.color(pal, L.get("fill") or L.get("color"),
+                                                                             pal["ink"]),
+                                 stroke=ST.color(pal, L.get("stroke"), "#00000000"),
+                                 stroke_w=float(L.get("stroke_w", 0)) * W, radius=float(L.get("radius", 0)) * W))
+        elif t == "text":
+            text = _fmt(L, val if sid else L.get("text", ""))
+            if not text:
+                continue
+            if L.get("fit") and "\n" not in text:
+                f = _font(st, L.get("font", "text"))
+                r = PE.fit(text, w, size, measure=_measure(f))
+                info["fits"][(piece, sid, size_id)] = (w, size)
+                size = r["size"]
+            new.append(_text(d, x, y, w, h, text, st, pal, L, size))
+        elif t == "score":
+            parts = (val or "").split("-") if isinstance(val, str) and "-" in (val or "") else []
+            part = L.get("part", "all")
+            text = {"us": parts[0] if parts else "", "them": parts[1] if len(parts) > 1 else "",
+                    "sep": "-" if parts else ""}.get(part, val or "")
+            if not text:
+                continue
+            new.append(_text(d, x, y, w, h, text, st, pal, L, size))
+        elif t == "list":
+            text = _items(L, val)
+            if not text:
+                continue
+            new.append(_text(d, x, y, w, h, text, st, pal, dict(L, grow=False), size))
+        elif t == "pitch":
+            new += _pitch(d, x, y, w, h, val or [], st, pal, L, size)
+        elif t == "crest":
+            new += _crest(x, y, w, h, val if isinstance(val, dict) else {}, st, pal, L)
+        elif t == "photo":
+            paths = val if isinstance(val, list) else []
+            idx = int(L.get("index", 0))
+            path = paths[idx] if idx < len(paths) else ""
+            if L.get("cutout") and path and cutouts and cutouts.get(path):
+                path = cutouts[path]
+            el = G.image_el(d, path, x=x, y=y, w=w, h=h, fx=float(L.get("fx", 0.5)), fy=float(L.get("fy", 0.5)))
+            new.append(el)
+        for el in new:
+            el["rot"] = float(L.get("rot", 0))
+            el["opacity"] = float(L.get("opacity", 1.0))
+            el.update(copy.deepcopy(tag))
+            els.append(el)
+    G.sync_page(d)
+    if base != size_id:
+        W2, H2, unit2 = page_size(size_id)
+        if unit2 == "mm":
+            W2, H2 = G.mm_to_px(W2), G.mm_to_px(H2)
+        G.reflow(d, W2, H2)
+    if size_id == "poster":
+        d["unit"], d["dpi"] = "mm", G.PRINT_DPI
+        info["notes"] += _poster_photos(d)
+    d["pack"] = {"id": pack["id"], "piece": piece, "size": size_id, "style": st["id"]}
+    return d, info
+
+
+def _pitch(d, x, y, w, h, rows, st, pal, L, size) -> list[dict]:
+    """El campo con los jugadores: un círculo con el dorsal y el nombre debajo, en su sitio de `formation`."""
+    out = []
+    if L.get("lines", True):
+        lc = ST.color(pal, L.get("line_color"), pal["ink"])
+        lw = max(1.0, w * 0.004)
+        out.append(G.base_el("shape", x, y, w, h, shape="rect", fill="#00000000", stroke=lc, stroke_w=lw, radius=0))
+        out.append(G.base_el("shape", x, y + h / 2 - lw / 2, w, lw, shape="rect", fill=lc, stroke="#00000000",
+                             stroke_w=0, radius=0))
+        r = w * 0.14
+        out.append(G.base_el("shape", x + w / 2 - r, y + h / 2 - r, 2 * r, 2 * r, shape="ellipse", fill="#00000000",
+                             stroke=lc, stroke_w=lw, radius=0))
+    dot = w * float(L.get("dot", 0.11))
+    for p in rows:
+        cx, cy = x + p.get("x", 0.5) * w, y + p.get("y", 0.5) * h
+        out.append(G.base_el("shape", cx - dot / 2, cy - dot / 2, dot, dot, shape="ellipse",
+                             fill=ST.color(pal, L.get("fill"), pal.get("accent", "#F5C518")), stroke="#00000000",
+                             stroke_w=0, radius=0))
+        num = _text(d, cx - dot / 2, cy - dot * 0.42, dot, dot * 0.84, str(p.get("number", "")), st, pal,
+                    dict(L, align="center", color=L.get("number_color", "bg")), dot * 0.55)
+        out.append(num)
+        lab = str(p.get("label", ""))
+        out.append(_text(d, cx - dot * 1.4, cy + dot * 0.55, dot * 2.8, size * 1.3, lab.upper() if L.get("upper")
+                         else lab, st, pal, dict(L, align="center"), size))
+    return out
+
+
+def _crest(x, y, w, h, val, st, pal, L) -> list[dict]:
+    """El escudo; sin escudo, un círculo con las iniciales («Si no tienes un escudo, salen sus iniciales»)."""
+    if val.get("path"):
+        return [G.image_el({"w": w, "h": h}, val["path"], x=x, y=y, w=w, h=h)]
+    s = min(w, h)
+    out = [G.base_el("shape", x + (w - s) / 2, y + (h - s) / 2, s, s, shape="ellipse",
+                     fill=ST.color(pal, L.get("fill"), pal.get("accent", "#F5C518")), stroke="#00000000", stroke_w=0,
+                     radius=0)]
+    if val.get("initials"):
+        f = _font(st, L.get("font", "display"))
+        el = G.base_el("text", x, y + (h - s * 0.5) / 2, w, s * 0.5, text=val["initials"], font=f["family"],
+                       size=round(s * 0.36, 1), bold=True, italic=False,
+                       color=ST.color(pal, L.get("color"), pal["ink"]), align="center", line=1.0, spacing=0.0,
+                       upper=False)
+        out.append(el)
+    return out
+
+
+def _poster_photos(d: dict) -> list[str]:
+    """Fotos del cartel con menos de `POSTER_PPI_OK` puntos por pulgada a su tamaño (A3)."""
+    notes = []
+    try:
+        from PIL import Image
+    except ImportError:
+        return notes
+    for el in d["elements"]:
+        if el["type"] != "image" or not el.get("path") or not os.path.exists(el["path"]):
+            continue
+        try:
+            with Image.open(el["path"]) as im:
+                iw, ih = im.size
+        except OSError:
+            continue
+        inches = max(el["w"], el["h"]) / d.get("dpi", G.PRINT_DPI)
+        ppi = max(iw, ih) / inches if inches else 999
+        if ppi < POSTER_PPI_OK:
+            notes.append(f"Una foto justa para A3: llega a {ppi:.0f} puntos por pulgada. A un metro se ve bien; "
+                         "de cerca se verá blanda.")
+    return notes
+
+
+# ------------------------------------------------------------------ exportar
+def file_name(n: int, piece: str, size_id: str, ext: str) -> str:
+    return f"{n:02d}_{piece}_{SIZE_WORD[size_id]}.{ext}"
+
+
+def _free(path: str) -> str:
+    base, ext = os.path.splitext(path)
+    i = 2
+    while os.path.exists(path):
+        path, i = f"{base}-{i}{ext}", i + 1
+    return path
+
+
+def export_all(pack: dict, st: dict, folder: str, sizes: list[str] | None = None, fmt: str = "png",
+               bleed_mm: float = 3.0, marks: bool = True, cutouts: dict | None = None, progress=None,
+               cancelled=None) -> dict:
+    """Todas las piezas encendidas en las medidas pedidas: {"files": [...], "notes": [...]}. Redes en `fmt` (png o
+    jpg) a su tamaño; el cartel, PDF de imprenta. Nunca pisa un archivo."""
+    os.makedirs(folder, exist_ok=True)
+    cache = G.ImageCache()
+    sizes = [s for s in (sizes or pack["sizes"]) if s in PE.SIZES]
+    pieces = [p["id"] for p in K.kind(pack["kind"])["pieces"] if pack["pieces"][p["id"]]["on"]]
+    total, done, out = len(pieces) * len(sizes), 0, {"files": [], "notes": []}
+    for n, pid in enumerate(pieces, 1):
+        for sz in sizes:
+            if cancelled and cancelled():
+                return out
+            d, info = design(pack, pid, sz, st, cutouts)
+            out["notes"] += info["notes"]
+            if sz == "poster":
+                path = _free(os.path.join(folder, file_name(n, pid, sz, "pdf")))
+                G.export_pdf(d, path, cache, bleed_mm=bleed_mm if marks else 0.0, marks=marks)
+            else:
+                path = _free(os.path.join(folder, file_name(n, pid, sz, "jpg" if fmt == "jpg" else "png")))
+                G.export_raster(d, path, cache)
+            out["files"].append(path)
+            done += 1
+            if progress:
+                progress(done, total)
+    return out
