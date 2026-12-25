@@ -13,7 +13,7 @@ from . import helpers as HE
 
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
-TOOLED = ("extrude", "revolve", "hole", "slot", "tube", "loft")              # lo que hace su herramienta aparte y luego la suma o la resta
+TOOLED = ("extrude", "revolve", "hole", "slot", "tube", "loft", "gear")              # lo que hace su herramienta aparte y luego la suma o la resta
 
 
 def hard(part: dict, failed: list[dict]) -> list[dict]:

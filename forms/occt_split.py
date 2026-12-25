@@ -4,34 +4,18 @@ El lado hacia el que mira el plano es un cuerpo nuevo, que se llama como la oper
 """
 from __future__ import annotations
 
-import math
-
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Splitter
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 
 from . import occt_ops as O
-
-
-def _plane(st: O.State, s: dict) -> O.Frame:
-    pl = s["plane"]
-    if not isinstance(pl, dict):
-        return O.world_frame(pl, s["offset"])
-    if "helper" in pl:
-        fr = O._helper_plane(st, pl)
-    else:
-        b = st.at(pl["face"])
-        frs = [O.face_frame(b.map.FindKey(i + 1)) for i in O.find_faces(b, st.kin, pl["face"])]
-        fr = frs[0]
-        if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
-            raise O.Doubt("La cara por la que se parte ahora podría ser más de una")
-    return O.Frame(tuple(a + n * s["offset"] for a, n in zip(fr.o, fr.n)), fr.x, fr.n)
+from .occt_gear import plane_frame
 
 
 def op_split(st: O.State, s: dict) -> None:
     old, fid = st.body, s["id"]
     if old is None:
         raise ValueError("No hay nada que partir")
-    fr = _plane(st, s)
+    fr = plane_frame(st, s["plane"], s["offset"])
     side = lambda p: sum((a - o) * n for a, o, n in zip(p, fr.o, fr.n))  # noqa: E731
     c = O.center(old.shape, old.volume())
     mid = [sum((a - o) * u for a, o, u in zip(c, fr.o, v)) for v in (fr.x, fr.y)]
