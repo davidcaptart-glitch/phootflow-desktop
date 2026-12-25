@@ -197,10 +197,20 @@ def leaves(doc: dict, ids) -> list[dict]:
     out = []
     for nid in top_level(doc, ids):
         n, _, _ = VM.find(doc, nid)
-        for x, _, _ in VM.walk(n):
+        for x, _, _ in VM.walk(n) if n and n.get("weave_patch") else own(n):
             if x.get("type") not in ("group", "image", "raster") and x not in out:
                 out.append(x)
     return out
+
+
+def own(n: dict | None):
+    """Como `VM.walk` sin los cruces que rehace solo un entrelazado (`vector_weave`)."""
+    if n is None:
+        return
+    yield n, None, 0
+    for c in n.get("children", ()):
+        if not c.get("weave_patch"):
+            yield from own(c)
 
 
 def set_style(tx, doc: dict, ids, key: str, value) -> None:

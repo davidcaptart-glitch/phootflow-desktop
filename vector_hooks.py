@@ -37,6 +37,8 @@ def install(view) -> None:
     import vector_warp as VWP
     VWP.install(view.history, lambda: view.doc)       # después de los patrones se pone delante: van con el color ya al día
     VPTU.install(view)
+    import vector_weave as VWV
+    VWV.install(view.history, lambda: view.doc)       # el primero de todos: patrones y símbolos van con los cruces al día
     VA.attach(view)
     import vector_technical_ui as VTEU        # capa técnica (D-216): Capas, grupo «Técnico»
     VTEU.install(view)
@@ -110,6 +112,8 @@ def fill_object_menu(view, m) -> None:
     import vector_pattern_ui as VPTU
     import vector_warp_ui as VWPU
     VWPU.fill_menu(view, m.addMenu("Deformar"), entry)
+    import vector_weave_ui as VWVU
+    VWVU.fill_menu(view, m.addMenu("Entrelazar"), entry)
     VPTU.fill_menu(view, m.addMenu("Patrón"), entry)
     # efectos
     fm = m.addMenu("Efectos")

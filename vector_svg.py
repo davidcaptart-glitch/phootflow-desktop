@@ -332,6 +332,11 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         if n.get("warp"):
             import vector_warp as VWP
             extra += f" {VWP.ATTR}={quoteattr(VWP.to_attr(n))}"
+        if n.get("weave"):
+            import vector_weave as VWV
+            extra += f" {VWV.ATTR}={quoteattr(VWV.to_attr(n))}"
+        if n.get("weave_patch"):
+            extra += ' data-pf-weave-patch="1"'
         if n.get("pattern_src"):
             extra += f' data-pf-pattern-src={quoteattr(json.dumps(n["pattern_src"], separators=(",", ":")))}'
         out.append(f"{ind}<g{c}{extra}>")
@@ -1039,6 +1044,13 @@ class _Importer:
                 if w:
                     node["warp"] = w
                     node["children"] = copy.deepcopy(w["src"]) if w.get("editing") else VWP.result(w)
+            if not self.untrusted and el.get("data-pf-weave-patch"):
+                node["weave_patch"] = node["locked"] = True
+            if not self.untrusted and el.get("data-pf-weave"):  # trazos entrelazados (vector_weave)
+                import vector_weave as VWV
+                w = VWV.from_attr(el.get("data-pf-weave"), kids)
+                if w:
+                    node["weave"] = w
             if el.get("data-pf-pattern-src"):  # el motivo de un patrón (vector_pattern)
                 try:
                     s = json.loads(el.get("data-pf-pattern-src"))

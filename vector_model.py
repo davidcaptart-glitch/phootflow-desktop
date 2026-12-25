@@ -299,6 +299,11 @@ def normalize(doc: dict) -> dict:
             n["warp"] = VWP.clean(n["warp"])
             if n["warp"] is None:
                 n.pop("warp")
+        if n.get("weave") is not None:  # trazos entrelazados (vector_weave)
+            import vector_weave as VWV
+            n["weave"] = VWV.clean(n["weave"])
+            if n["weave"] is None:
+                n.pop("weave")
         if n.get("pattern_src") is not None:  # el motivo de un patrón (vector_pattern): medidas válidas o un grupo normal
             s = n["pattern_src"]
             try:

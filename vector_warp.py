@@ -305,7 +305,7 @@ def create(tx, doc: dict, ids, kind: str = "arc", bend: float = 0.5, cols: int =
         return None
     n = VM.find(doc, ids[0])[0]
     plain = len(ids) == 1 and n.get("type") == "group" and not (n.get("layer") or n.get("symbol") or n.get("symmetry")
-                                                                or n.get("pattern_src"))
+                                                                or n.get("pattern_src") or n.get("weave"))
     gid = ids[0] if plain else VO.group(tx, doc, ids)
     if gid is None:
         return None

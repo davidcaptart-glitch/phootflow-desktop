@@ -898,8 +898,10 @@ class VectorCanvas(QWidget):
         grid = self.doc.get("grid") or VM.GRID_DEFAULT
         import references_calco as RCA        # el calco: debajo del dibujo, fuera del documento (no se exporta)
         calco = (self.doc.get("view") or {}).get("calco")
+        import vector_weave_ui as VWVU
+        stale = VWVU.stale(self)
         key = (self._doc_rev, self.zoom, tuple(self.pan), self.rotation, self.width(), self.height(), bool(self.view_opt("grid")),
-               grid["size"], grid["every"], grid.get("kind"), grid.get("angle"), RCA.key(calco), self.tech_origin())
+               grid["size"], grid["every"], grid.get("kind"), grid.get("angle"), RCA.key(calco), self.tech_origin(), str(stale))
         if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
             pass
         elif self._cache is None or self._cache_key != key:
@@ -914,7 +916,7 @@ class VectorCanvas(QWidget):
                 self._paint_grid(q)
             q.setTransform(VR.qtransform(self.view()))
             RCA.paint(q, calco)
-            VR.paint_document(q, self.doc, screen=True)   # tinta azul de la capa técnica: solo aquí
+            VR.paint_document(q, self.doc, stale, screen=True)   # tinta azul de la capa técnica: solo aquí
             q.end()
             self._cache, self._cache_key = pm, key
         if not self.raster.active:
@@ -1192,7 +1194,7 @@ class VectorCanvas(QWidget):
         if n.get("type") == "group":
             out = QPainterPath()
             for c in n.get("children", ()):
-                if c.get("visible", True):
+                if c.get("visible", True) and not c.get("weave_patch"):
                     out.addPath(self._node_outline(c, m))
             return out
         return VR.qtransform(m).map(VR.node_qpath(n))
@@ -1250,7 +1252,10 @@ class VectorCanvas(QWidget):
             if self.tool == "direct":
                 self._paint_nodes(p)
                 import vector_warp_ui as VWPU
+                import vector_weave_ui as VWVU
                 VWPU.paint(self, p)
+                if not self.drag:
+                    VWVU.paint(self, p)
             if self.tool == "gradient":
                 self._paint_gradient_handles(p)
         # guías de imán
@@ -1835,7 +1840,10 @@ class VectorCanvas(QWidget):
 
     def _press_direct(self, sx, sy, wx, wy, mods, e) -> None:
         import vector_warp_ui as VWPU
+        import vector_weave_ui as VWVU
         if VWPU.press(self, sx, sy, wx, wy, mods):              # un punto de la malla de deformar
+            return
+        if VWVU.press(self, sx, sy):                            # un cruce de trazos entrelazados
             return
         hp = self._handle_pt_at(sx, sy)
         if hp:
@@ -2447,7 +2455,7 @@ class VectorCanvas(QWidget):
         for lay in VM.layers(self.doc):
             if not lay.get("visible", True) or lay.get("locked"):
                 continue
-            items = [c for c, _, _ in VM.walk(lay) if c is not lay and c.get("type") != "group"] if deep \
+            items = [c for c, _, _ in VO.own(lay) if c is not lay and c.get("type") != "group"] if deep \
                 else lay["children"]
             for c in items:
                 if not c.get("visible", True) or c.get("locked"):
