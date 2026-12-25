@@ -50,7 +50,7 @@ class TestTeamSeries(unittest.TestCase):
             self.assertTrue(y0 < top < y1, (y0, top, y1))
         self.assertEqual(role(db, "word")["text"], "INFANTIL\nFEMENINO")
         self.assertEqual(role(da, "sub")["text"], "")
-        c = TS.add_team(s, _cut(os.path.join(cfg, "c.png"), 8), "Júnior", sub="femení")
+        c = TS.add_team(s, _cut(os.path.join(cfg, "c.png"), 8), "Benjamín", sub="mixto")
         TS.update_all(s, cfg)
         dc = G.load(c["design"])
         sx0, sy0, sx1, sy1 = TS._glyphs(role(dc, "sub"))
@@ -71,7 +71,7 @@ class TestTeamSeries(unittest.TestCase):
         self.assertEqual(role(da, "year")["text"], "27/28")
         self.assertTrue(any(e.get("text") == "Gracias" for e in da["elements"]))
         out = TS.export_all(s, cfg, os.path.join(cfg, "salida"))
-        self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg", "Júnior femení.jpg"])
+        self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg", "Benjamín mixto.jpg"])
 
     def test_dialog(self):
         from team_series_ui import SeriesDialog
