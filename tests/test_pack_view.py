@@ -71,6 +71,67 @@ class TestPackView(unittest.TestCase):
         self.assertEqual(len(used), len(set(used)))                       # nunca la misma foto dos veces
         self.assertEqual([os.path.basename(p) for p in prop["mvp"]], ["DSC0.jpg"])
 
+    def test_permiso_retirado(self):
+        """Un pack ya guardado: quien retira su permiso deja de salir, en foto y por su nombre, sin tener que aceptarlo."""
+        cfg = os.path.join(self.root, "cfg")
+        w = PV.PackWindow(cfg, self.doc, self.e["id"])
+        w.set_text("resultado", "title", "¡Vega, enorme!")
+        w.save()
+        self.assertIn("DSC0.jpg", str(w.pack["photos"]))
+        vega = next(a for a in self.doc["athletes"] if a["name"] == "Álex Vega")
+        vega["consent"]["publish"] = "no"
+        said = []
+        w._info = said.append
+        w.export()                                       # con la ventana abierta: no sale nada hasta verlo
+        self.assertTrue(said and "Álex Vega" in said[0])
+        w2 = PV.PackWindow(cfg, self.doc, self.e["id"])
+        self.assertNotRegex(str(w2.pack["photos"]), r"DSC[012]\.jpg")
+        self.assertEqual(PE.value(w2.pack, "mvp", "name") if "name" in w2.pack["pieces"]["mvp"]["slots"] else "", "N.º 8")
+        self.assertNotIn("Vega 12", str(w2.pack["pieces"]))
+        self.assertTrue(any("escribiste tú" in x for x in w2.privacy))
+        for x in (w, w2):
+            x.close()
+            x.deleteLater()
+
+    def test_permiso_retirado_en_pieza_retocada(self):
+        """Lo retocado en GRAPHICS tampoco conserva la foto de quien ya no puede publicarse."""
+        import time
+        import graphics_engine as G
+        w = PV.PackWindow(os.path.join(self.root, "cfg"), self.doc, self.e["id"])
+        w._ask = lambda t: True
+        w._info = lambda t: None
+        photo = w.pack["photos"]["previa"][0]
+        path = w.open_in_graphics("previa", "post")
+        d = G.load(path)
+        self.assertIn(photo, [x.get("path") for x in d["elements"]])
+        next(x for x in d["elements"] if x["type"] == "shape" and "slot" not in x.get("pack", {}))["fill"] = "#FF00FF"
+        G.save(d, os.path.dirname(path))
+        os.utime(path, (time.time() + 2, time.time() + 2))
+        w.pull_graphics()
+        self.assertTrue(PR_design(w, "previa", "post")[1].get("retouched"))
+        for a in self.doc["athletes"]:
+            a["consent"]["publish"] = "no"
+        w.export()
+        dz, info = PR_design(w, "previa", "post")
+        self.assertTrue(info.get("retouched"))
+        self.assertNotIn(photo, [x.get("path") for x in dz["elements"]])
+        w.close()
+        w.deleteLater()
+
+    def test_carpeta_movida(self):
+        cfg = os.path.join(self.root, "cfg")
+        w = PV.PackWindow(cfg, self.doc, self.e["id"])
+        w.save()
+        s = self.e["sessions"][0]
+        new = s["folder"] + " movida"
+        os.rename(s["folder"], new)
+        s["folder"] = new
+        w2 = PV.PackWindow(cfg, self.doc, self.e["id"])
+        self.assertTrue(all(os.path.exists(p) for v in w2.pack["photos"].values() for p in v))
+        for x in (w, w2):
+            x.close()
+            x.deleteLater()
+
     def test_window_flow(self):
         cfg = os.path.join(self.root, "cfg")
         changed = []

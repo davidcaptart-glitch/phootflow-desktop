@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import graphics_magic as GM
 import sports.assign as SA
@@ -158,6 +159,56 @@ def propose(doc: dict, event: dict, all_rows: list[dict] | None = None) -> dict[
     out["resumen"] = take(4)
     if not out["mvp"] and not mvp:
         out["mvp"] = []
+    return out
+
+
+def recheck(pack: dict, doc: dict, event: dict, all_rows: list[dict], new_data: dict) -> list[str]:
+    """Un pack guardado, con los permisos de hoy: quita las fotos donde sale alguien que ya no puede publicarse y su
+    nombre de las piezas (queda el dorsal, sin esperar a «Cambiar en estas»). Si la carpeta se ha movido, busca allí las
+    suyas. Devuelve lo que ha hecho, en frases; [] = nada."""
+    from packs import engine as PE
+    by_path = {r["path"]: r for r in all_rows}
+    by_name: dict = {}
+    for r in all_rows:
+        by_name.setdefault(os.path.basename(r["path"]).casefold(), []).append(r)
+    gone, who = set(), set()
+    for pid, paths in list(pack.get("photos", {}).items()):
+        now = []
+        for p in paths:
+            same = by_name.get(os.path.basename(p).casefold(), [])
+            if p not in by_path and not os.path.exists(p) and len(same) == 1:
+                p = same[0]["path"]
+            r = by_path.get(p)
+            if r and r["why"] == "blocked":
+                gone.add(p)
+                who.add(r["who"])
+            else:
+                now.append(p)
+        if now != paths:
+            PE.set_photos(pack, pid, now)
+    cuts = pack.get("cutouts") or {}
+    # las que hoy no pueden salir, con su recorte: tampoco en una pieza retocada en GRAPHICS (`roundtrip.apply`)
+    pack["blocked"] = dict({p: c for p, c in (pack.get("blocked") or {}).items() if p not in by_path},
+                           **{r["path"]: cuts.get(r["path"]) or (pack.get("blocked") or {}).get(r["path"], "")
+                              for r in all_rows if r["why"] == "blocked"})
+    for p in gone:
+        cuts.pop(p, None)
+    out = []
+    if gone:
+        out.append(("Se ha quitado 1 foto" if len(gone) == 1 else f"Se han quitado {len(gone)} fotos")
+                   + f": sale {', '.join(sorted(x for x in who if x)) or 'alguien'} y ya no se puede publicar su imagen.")
+    hidden = {SM.short(a["name"]): a["name"] for a in doc.get("athletes", []) if not SM.photo_ok(doc, a["id"])}
+    said = lambda v, x: re.search(rf"\b{re.escape(x)}\b", json.dumps(v, ensure_ascii=False), re.I)      # noqa: E731
+    rows_ = PE.pending(pack, new_data)
+    keys = [r["key"] for r in rows_ if any(said(r["old"], x) and not said(r["new"], x) for x in hidden if x)]
+    if keys:
+        names = sorted({n for x, n in hidden.items() if x and any(said(r["old"], x) and not said(r["new"], x) for r in rows_)})
+        PE.apply(pack, dict(pack["data"], **{k: new_data[k] for k in keys if k in new_data}), keys=keys)
+        out.append(f"En las piezas ya no sale el nombre de {', '.join(names)}: queda su dorsal.")
+    hand = sorted({n for x, n in hidden.items() if x for pc in pack["pieces"].values() for s in pc["slots"].values()
+                   if s.get("hand") is not None and said(s["hand"], x)})
+    if hand:
+        out.append(f"En un texto que escribiste tú sale {', '.join(hand)}, sin permiso para publicarse: cámbialo en «Piezas».")
     return out
 
 

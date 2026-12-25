@@ -67,6 +67,7 @@ class PackWindow(QWidget):
         self.sync = False                # pruebas: el trabajo largo, en el momento
         self._threads: list = []
         self.rows: list[dict] = []
+        self.privacy: list[str] = []     # lo que un permiso retirado ha cambiado en el pack guardado
         self.setWindowTitle("Jornada de partido")
         self.resize(1280, 820)
         self.pack = self._open_pack(style, template)
@@ -105,6 +106,10 @@ class PackWindow(QWidget):
             if os.path.exists(path):
                 try:
                     pack = PE.load(path)
+                    self.rows = PP.rows(self.doc, self.ev)
+                    self.privacy = PP.recheck(pack, self.doc, self.ev, self.rows, MD.from_sports(self.doc, self.ev))
+                    if self.privacy:
+                        PE.save(pack, path)
                     self.pending_rows = PE.pending(pack, MD.from_sports(self.doc, self.ev))
                     if style:
                         pack["style"] = style
@@ -158,7 +163,7 @@ class PackWindow(QWidget):
                       "export": self._export_page()}
         for p in self.pages.values():
             self.stack.addWidget(p)
-        self.go("pieces" if self.pending_rows else "data")
+        self.go("pieces" if self.pending_rows or self.privacy else "data")
 
     def go(self, key: str) -> None:
         self.current = key
@@ -485,6 +490,10 @@ class PackWindow(QWidget):
         return QPixmap.fromImage(img)
 
     def _fill_side(self, side) -> None:
+        if self.privacy:
+            side.add(VK.note("Un permiso ha cambiado", "warn"))
+            for text in self.privacy + ["Lo que ya habías exportado sigue en su carpeta: bórralo y, si lo publicaste, retíralo."]:
+                side.add(VK.note(text, "muted"))
         if self.pending_rows:
             side.add(VK.note("Hay un dato nuevo en SPORTS", "warn"))
             for row in self.pending_rows:
@@ -714,6 +723,15 @@ class PackWindow(QWidget):
 
     def export(self) -> None:
         self.pull_graphics()
+        if self.ev:                                 # el permiso puede haber cambiado con la ventana abierta
+            self.rows = PP.rows(self.doc, self.ev)
+            changed = PP.recheck(self.pack, self.doc, self.ev, self.rows, self._data())
+            if changed and changed != self.privacy:
+                self.privacy = changed
+                self.save()
+                self.refresh()
+                self._info("\n".join(changed) + "\n\nMira las piezas y vuelve a exportar.")
+                return
         sizes = [s for s, cb in self.size_checks.items() if cb.isChecked()]
         if not sizes:
             self._info("Elige al menos una medida.")

@@ -352,6 +352,8 @@ def as_template(pack: dict) -> dict:
     t = normalize(pack)
     t.update(id=new_id(), data={}, photos={}, names={"rival_short": ""}, source={"kind": "manual"})
     t["template"] = True
+    for k in ("blocked", "cutouts"):                       # rutas de fotos de este partido
+        t.pop(k, None)
     for pc in K.kind(t["kind"])["pieces"]:
         for s in pc["slots"]:
             st = t["pieces"][pc["id"]]["slots"][s["id"]]

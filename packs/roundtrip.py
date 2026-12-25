@@ -25,7 +25,7 @@ BEFORE_OPEN = ("Lo que cambies en esta pieza vuelve al pack. Los textos que camb
                "foto), esta medida se queda con tu diseño y los datos le siguen llegando; con otro estilo no se ve, y vuelve "
                "si eliges otra vez este. "
                "Una página nueva que añadas en GRAPHICS no vuelve.")
-_KEEP = ("text", "src")                       # lo que se pone al día con los datos si el usuario no lo tocó
+_KEEP = ("text", "path", "fx", "fy")               # lo que se pone al día con los datos si el usuario no lo tocó
 _SKIP = {"id", "pack", "modified"}
 
 
@@ -171,16 +171,22 @@ def apply(pack: dict, pid: str, size: str, fresh: dict) -> dict | None:
     bpos = by_layer(e["base"])
     fpos = by_layer(fresh["elements"])
     fmap = {fpos[x["id"]]: x for x in fresh["elements"] if x["id"] in fpos}
+    gone: set[str] = set()
     for x in d2["elements"]:
         b = base.get(x["id"])
         if not b or x["id"] not in bpos:
             continue
         f = fmap.get(bpos[x["id"]])
         if f is None:
+            if x.get("path") and x["path"] == b.get("path"):
+                gone.add(x["id"])                              # la pieza ya no lleva esa foto
             continue
         for k in _KEEP:
             if k in x and x.get(k) == b.get(k) and k in f:
                 x[k] = f[k]
+    no = {os.path.normcase(x) for kv in (pack.get("blocked") or {}).items() for x in kv if x}     # sin permiso, hoy
+    d2["elements"] = [x for x in d2["elements"] if x["id"] not in gone
+                      and not (x.get("path") and os.path.normcase(str(x["path"])) in no)]
     d2["pack"] = fresh.get("pack")
     G.sync_page(d2)
     return d2
