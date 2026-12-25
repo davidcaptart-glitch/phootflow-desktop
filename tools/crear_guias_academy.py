@@ -1337,18 +1337,21 @@ Portrait junta en un sitio lo que ya haces en Events, Studio y Edits. Tus fotos 
 
 ## 1. Crea la sesión
 En el **Panel**, pulsa **Nueva sesión de retrato** y di de qué tipo es: corporativo, moda, familia… Según el tipo, ya vienen
-puestas una lista de tomas, unas luces de partida y los formatos de salida. Cámbialo todo en **Planificación**.
+puestas una lista de tomas, unas luces de partida y los formatos de salida. Cámbialo todo en **Planificación**. En el Panel,
+**Lo siguiente** dice qué toca ahora y si hay algo que revisar.
 
 ## 2. Trae las fotos y elige
 En **Fotos**, **Importar fotos…** las copia desde la tarjeta. Si ya las tienes en una carpeta, enlázala. Analízalas en Events para
 que Portrait sepa cuáles son nítidas y tienen los ojos abiertos.
 
 En **Selección** decides tú: de 0 a 5 estrellas, P para las elegidas y X para las que no. Las sugerencias solo proponen. Con **Comparar**
-ves de dos a cuatro a la vez.
+ves de dos a cuatro a la vez. En **Asistente**, **Revisar las fotos** propone qué hacer en cada una; nada cambia hasta que aceptas.
 
 ## 3. Retoca con medida
 En **Retoque** eliges la intensidad y pulsas **Aplicar el retoque**. Son capas de Edits: las puedes ajustar o quitar después. La
-piel conserva su textura y la cara no cambia de forma.
+piel conserva su textura y la cara no cambia de forma. Si eliges fotos en la lista, va solo a esas; si no eliges ninguna, a todas.
+
+En **Luz, color y fondo** puedes leer la luz de una foto, igualar el tono de la piel en toda la sesión o poner un fondo de estudio.
 
 ## 4. Anota los permisos
 En **Privacidad** marcas para qué ha dado permiso el cliente: tu portfolio, redes, su empresa… Portrait no saca las copias
@@ -1362,6 +1365,11 @@ cliente comente, pulsa **Buscar respuestas**: tú confirmas cuáles son las eleg
 **Preparar en una carpeta** saca las fotos acabadas en los formatos que marques. **Compartir la entrega…** las sube sin marca, con
 fecha de caducidad. **Quitar el acceso** cierra el enlace cuando quieras.
 
+Si después editas o rechazas una foto que ya habías enviado, Entrega te lo dice. Al prepararla otra vez, cada foto conserva su
+número y te ofrece quitar de la carpeta las que ya no van.
+
+En un book de actor o modelo tienes también **Crear la comp card**: una tarjeta de dos caras que terminas en Graphics.
+
 ## 7. Si es una sesión íntima
 Marca **Sesión sensible** en **Privacidad** (en boudoir ya viene marcada). Desde ahí, las fotos no salen en Library ni en
 «Recientes», y la galería se envía solo al correo de quien tú digas, siempre con marca.
@@ -1369,6 +1377,10 @@ Marca **Sesión sensible** en **Privacidad** (en boudoir ya viene marcada). Desd
 ## Si el cliente cambia de idea
 Desmarca el permiso: Portrait te enseña lo que ya habías compartido y te ofrece cerrarlo. Con **Ver y borrar las copias…** eliges qué
 copias van a la Papelera, con la lista delante. Quien ya descargó una foto la conserva.
+
+## Si mueves la carpeta de las fotos
+Portrait dice que no la encuentra y, mientras tanto, no envía ni entrega nada. En **Fotos**, elígela en la tabla y pulsa
+**Decir dónde está…**. Sigue todo igual: lo elegido, el retoque, lo enviado y lo que contestó el cliente.
 """),
     dict(id="celebration-boda-completa", title="Celebration: una boda, de las fotos al álbum y la entrega",
          envs=["events", "flow"], workspaces=["celebration"], categories=["fotografia.eventos"], level="inicial",
