@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QLabel, QMenu
 
 import shell_bars as SB
@@ -63,6 +63,13 @@ def show_spaces(shell) -> None:
 def fill_space_menu(shell, menu) -> None:
     SS.fill_menu(menu, shell._entitlements(), _pins(shell), current_space(shell),
                  lambda wid: choose_space(shell, wid), lambda: leave_space(shell), lambda: show_spaces(shell))
+    if getattr(shell, "shortcuts", None) is not None and menu.actions():
+        import icons as I
+        first = menu.actions()[0]
+        a = QAction(I.icon("star", 16), "Guardar esta pantalla como atajo…", menu)
+        a.triggered.connect(lambda: shell.shortcuts.new())
+        menu.insertAction(first, a)
+        menu.insertSeparator(first)
 
 
 def set_input_mode(shell, mode: str) -> None:

@@ -247,6 +247,8 @@ class NoticeBar(QFrame):
         self.text.setText(self.cur.text)
         self.go.setText(tr("Ver los enlaces ›") if self.cur.section == LINKS else tr("Verla ›") if self.cur.section.startswith("ws:")
                         else tr("Ir a Ajustes ›"))
+        for b in (self.go, self.never):            # un aviso de una sola vez no tiene a dónde ir ni qué callar
+            b.setVisible(bool(self.cur.section))
         self.show()
         self.changed.emit()
 

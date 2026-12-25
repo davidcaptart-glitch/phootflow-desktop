@@ -272,8 +272,18 @@ def screen(shell):
     return scr
 
 
+def manual(shell) -> bool:
+    """La fila «Tus atajos» solo sale en modo Manual (D-442); en los demás, con «Atajos ▴» o Ctrl+K."""
+    try:
+        import ai_mode as AM
+        return AM.get(shell.s) == "manual"
+    except Exception:
+        return True
+
+
 def refresh(shell) -> None:
     scr = screen(shell)
+    scr.shortcuts = getattr(shell, "shortcuts", None) if manual(shell) else None
     scr.set_data(shell._entitlements(), _name(shell), _recents(shell), _profiles(shell), _tutorials(shell),
                  _spaces(), shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)),
                  _ai(shell))

@@ -204,11 +204,19 @@ def help_rows(envs) -> list[tuple[str, str]]:
     return [(name, display_keys(keys)) for name, keys in rows if keys]     # los gestos, con su texto
 
 
+_SOURCES: dict[str, object] = {}       # lo que la persona ha creado y cambia (sus atajos): se lee cada vez que se abre Ctrl+K
+
+
+def set_palette_source(name: str, fn) -> None:
+    """`fn()` → entradas de `palette_entries`, las primeras de su lista."""
+    _SOURCES[name] = fn
+
+
 def palette_entries(go=None, envs=None, pending=()) -> list[tuple]:
     """Entradas para `ui.CommandPalette`: (icono, «Graphics › Agrupar   Ctrl+G», palabras clave, función).
     `go(env)` cambia de entorno antes de ejecutar. `pending` = entornos cuya vista aún no existe (se crea al entrar,
     y entonces se enlazan sus acciones): salen igual, y `go` los crea antes de ejecutar."""
-    out = []
+    out = [e for fn in _SOURCES.values() for e in fn()] if envs is None else []
     for a in R.actions():
         bound = a.id in _HANDLERS or (go is not None and a.env in pending)
         if not a.palette or a.kind == "gesture" or not bound or (envs and a.env not in envs):

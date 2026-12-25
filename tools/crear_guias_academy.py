@@ -1091,6 +1091,35 @@ aprobado, lo compartido y los hitos se quedan siempre).
 El espacio que ocupa cada archivo y el total están en Ajustes: lo antiguo se va resumiendo solo, pero nunca los
 hitos ni lo aprobado.
 """),
+    dict(id="atajos-pantalla-preparada", title="Tus atajos: vuelve a tu pantalla preparada con un clic",
+         envs=["shell", "vector", "flow"], workspaces=["tattoo", "jewelry"], categories=["diseno_grafico"], level="inicial", minutes=3,
+         techniques=["atajos", "organización"], actions=["shell.shortcuts.save", "shell.shortcuts.show", "shell.back"],
+         summary="Guarda una pantalla tal como te gusta tenerla (un tatuaje en 2D y 3D a la vez, un anillo solitario nuevo) y vuelve a ella "
+                 "desde el inicio o desde cualquier módulo.",
+         result="Un botón propio que te lleva al sitio, con la pantalla repartida como quieres y lo que quieres empezar.",
+         body_md="""## 1. Prepara la pantalla
+Ve al sitio y ponlo como te gusta: el dibujo y la piel a la vez en Tattoo, o Vector y Flow en vista **Dividida**.
+
+## 2. Guárdala
+Menú **Espacios** › **Guardar esta pantalla como atajo…**. Pon un nombre, elige un icono y di con qué empieza:
+- **Algo nuevo**: un documento nuevo cada vez. Los que ya tenías no cambian.
+- **Lo último que tuviera abierto**.
+- **Siempre este trabajo**: abre ese mismo.
+- **Una copia de este trabajo**: parte del tuyo, con tus medidas, sin tocar el original.
+
+## 3. Úsalo
+En modo **Manual**, tus atajos son lo primero de la pantalla de inicio, con un **＋** al final. En cualquier modo y desde cualquier sitio, el
+botón **Atajos ▴** de abajo a la derecha saca la lista. Con Ctrl+K, escribe su nombre.
+
+Antes de llevarte, PhootFlow guarda lo que tengas abierto. Para regresar, abre otra vez **Atajos ▴**: la primera línea es **Volver a…**.
+
+## 4. Ordénalos
+En la lista, arrastra del asa de la izquierda. En **⋯** puedes cambiarlo o quitarlo; quitar un atajo no borra ningún trabajo.
+
+## Consejo
+Si el archivo de un atajo se ha movido o borrado, PhootFlow lo dice y te deja en el sitio. En **⋯** › **Cambiar nombre, icono o cómo empieza…**
+puedes elegirlo de nuevo.
+"""),
     dict(id="render-primera-imagen", title="Render: de un modelo 3D a una foto de producto",
          envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
          techniques=["render", "iluminación", "materiales"], programs=["KeyShot", "Blender"],

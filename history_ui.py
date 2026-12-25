@@ -714,12 +714,16 @@ class HistoryBar(QFrame):
         h.addWidget(self.sum, 1)
         h.addStretch(0)                               # sin historial (Library…), Colaboración sigue a la derecha
         import collab_ui as CU
+        import shell_shortcuts_ui as SSU
+        self.shortcuts = SSU.BarButton()              # «Atajos ▴» (D-443): siempre, junto a Colaboración
+        h.addWidget(self.shortcuts)
         self.collab = CU.CollabButton()
         h.addWidget(self.collab)
 
     def set_narrow(self, on: bool) -> None:
         """Ventana estrecha: los botones se quedan en icono."""
         self.btn.setText("" if on else (tr("Historial ▾") if self.btn.isChecked() else tr("Historial ▴")))
+        self.shortcuts.set_narrow(on)
         self.collab.set_narrow(on)
 
 
@@ -1101,6 +1105,8 @@ def install(shell, column, cfg_dir: str) -> Host:
     from PySide6.QtGui import QKeySequence, QShortcut
     host = Host(shell, cfg_dir, column)
     shell.history_host = host
+    import shell_shortcuts_ui as SSU
+    SSU.install(shell, cfg_dir)
     sc = QShortcut(QKeySequence(SHORTCUT), shell)
     sc.setContext(Qt.WindowShortcut)
     sc.activated.connect(host.toggle)

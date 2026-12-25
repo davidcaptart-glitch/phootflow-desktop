@@ -270,6 +270,10 @@ class Guides(unittest.TestCase):
         self.assertIn("Ctrl+Alt+Z", R.get("shell.history.toggle").keys)
         self._check_guide("historial-ramas", ("history_ui.py",))
 
+    def test_shortcuts_guide(self):
+        self._check_guide("atajos-pantalla-preparada", ("shell_shortcuts_ui.py", "shell_shortcuts.py", "shell_wiring.py", "shell_bars.py", "app.py",
+                                                       "ai_mode.py", "shell_panes.py"), skip=("Volver a…",))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -180,6 +180,7 @@ class WelcomeScreen(QWidget):
         self.spaces: list = []
         self.style = W.DEFAULT_STYLE
         self.never = False
+        self.shortcuts = None            # `shell_shortcuts_ui.Ctl`: la fila «Tus atajos»; None = sin ella
         self.ai = None                   # (servicio, mascota, carpeta de datos): se puede encargar a la IA (ai_order)
         self._order_after = False
         self.ai_text, self.ai_files, self.ai_photos = "", [], True   # lo escrito no se pierde al rehacerla
@@ -287,6 +288,14 @@ class WelcomeScreen(QWidget):
         g.addWidget(self._style_bar(), 0, 1, Qt.AlignRight | Qt.AlignTop)
         g.setColumnStretch(0, 1)
         return w
+
+    def _shortcuts(self, lay, style: str) -> None:
+        """«Tus atajos», lo primero en los tres estilos."""
+        self.my_row = None
+        if self.shortcuts is not None:
+            import shell_shortcuts_ui as SSU
+            self.my_row = SSU.home_row(self, self.shortcuts, style)
+            lay.addWidget(self.my_row)
 
     def _greeting(self, q: str) -> str:
         return f"Hola, {self.name}. {q}" if self.name else q
@@ -433,6 +442,7 @@ class WelcomeScreen(QWidget):
         v.addWidget(self._head(self._greeting("¿Qué quieres hacer hoy?"),
                                "Elige y PhootFlow abre el módulo o el espacio preparado para ello. "
                                "Siempre puedes cambiar desde el carril."))
+        self._shortcuts(v, "cards")
         grid = QGridLayout()
         grid.setSpacing(14)
         self.cards = {}
@@ -518,6 +528,9 @@ class WelcomeScreen(QWidget):
         cols.setSpacing(40)
         left = QVBoxLayout()
         left.setSpacing(2)
+        self._shortcuts(left, "list")
+        if self.my_row is not None:
+            left.addSpacing(12)
         left.addWidget(self._section("Empezar"))
         self.lines = {}
         for it in W.INTENTS:
@@ -608,6 +621,7 @@ class WelcomeScreen(QWidget):
         self.hits_box = QVBoxLayout()
         self.hits_box.setSpacing(2)
         mid.addLayout(self.hits_box)
+        self._shortcuts(mid, "search")
         self.chips = {}
         for it in W.INTENTS:
             st, why = self._state(it)
