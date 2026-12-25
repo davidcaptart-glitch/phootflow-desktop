@@ -18,40 +18,26 @@
 """
 from __future__ import annotations
 
-import copy
-import dataclasses
 import http.client
 import os
 import re
 import shutil
-import threading
 import time
 
 import drive as gdrive
 
 from . import guests as G
+from .copies import CLEAN, CORNER, FAV, KEPT, PX, SMALL, Copies, Trouble
 
-KEPT, FAV = G.KEPT, G.FAV
-CLEAN, CORNER = G.CLEAN, G.CORNER
 ORIGIN, KIND = "live", "gallery"
 S, P = "cloud", "cloud_photos"                              # secciones de directo.json
 FOLDERS = ("PhootFlow", "Invitados")
 TAG = "pfLive"
-PX, SMALL = 2048, 1600
 EACH = {PX: 900_000, SMALL: 560_000}                        # lo que suele ocupar una copia, hasta saberlo por las subidas
 EXPECT = 1000                                               # fotos con las que se calcula si caben
 RESERVE = 50_000_000                                        # con el Drive lleno del todo deja de entrar el correo de Gmail
 DAYS, DAY = 30, 86400
 BATCH, CHECK_EVERY, QUOTA_EVERY = 8, 60.0, 60.0
-
-
-class Trouble(RuntimeError):
-    """auth = hay que volver a conectar; folder = la carpeta ya no está; preset = ya no se encuentra; shared = se quitó el acceso y sigue
-    abierto; drive = otra cosa de Drive."""
-
-    def __init__(self, code: str, text: str = ""):
-        super().__init__(text or code)
-        self.code = code
 
 
 class Offline(Trouble):
@@ -95,48 +81,28 @@ def room(quota: dict, need: float) -> dict:
     return {"limit": limit, "used": used, "free": free, "need": int(need), "missing": missing, "fits": not missing}
 
 
-class Cloud:
+class Cloud(Copies):
+    sec, name = S, "nube"
+
     def __init__(self, cfg: str, session, drive=None, on_change=None):
         """`drive` = lo que hace de `drive.Drive` (las pruebas dan uno simulado)."""
-        self.cfg, self.s, self.on_change = cfg, session, on_change
+        self._begin(cfg, session, on_change)
         self._given, self._made = drive, None
         self.tmp = os.path.join(session.wd, "nube")         # copias mientras suben; no queda ninguna
         self.offline, self.error, self.detail = False, "", ""
         self.full = False
-        self.unread: list[str] = []
-        self.blocked: dict[str, str] = {}
         self.stuck: dict[str, str] = {}                     # foto -> por qué no se ha podido quitar aún
-        self.failed: dict[str, tuple] = {}                  # foto -> (versión, motivo): no se puede preparar
         self.uploading = ""
         self._quota: dict | None = None
         self._asked = self._checked = -1e9
-        self._lk = threading.RLock()
-        self._go = threading.Lock()
-        self._stop, self._poke = threading.Event(), threading.Event()
-        self._thread: threading.Thread | None = None
         if self.is_open():
             self._presets()
 
     # -------------------------------------------------------------- lo guardado
-    def _get(self, k, default=None):
-        return self.s.store.get(S, k, default) if self.s.store else default
-
-    def _put(self, **kw) -> None:
-        with self._lk:
-            for k, v in kw.items():
-                self.s.store.put(S, k, v)
-            self._flush()
-
     def _row(self, k: str, row: dict | None) -> None:
         with self._lk:
             self.s.store.put(P, k, row)
             self._flush()
-
-    def _flush(self) -> None:
-        try:
-            self.s.store.flush()
-        except OSError:
-            pass
 
     def is_open(self) -> bool:
         return bool(self._get("opened")) and not self._get("closed")
@@ -156,10 +122,6 @@ class Cloud:
     def _links(self):
         from collab.transport import drive as LD
         return LD.Links.for_cfg(self.cfg)
-
-    def _presets(self) -> None:
-        import event_presets as EP
-        EP.attach(self.s.wd)
 
     # -------------------------------------------------------------- lo que decide el fotógrafo
     def open(self, title: str, studio: str = "", until: float = 0, days: int = DAYS, which: str = KEPT, look: str = "",
@@ -184,15 +146,6 @@ class Cloud:
     def _limit(until: float) -> float:
         now = time.time()
         return min(max(float(until), now + 60), now + 366 * DAY)
-
-    def _keep(self, look: str) -> str:
-        """El preset elegido, con su copia en la sesión: sale igual aunque luego se cambie o se borre."""
-        import event_presets as EP
-        if EP.is_preset(look):
-            if EP.spec_of(look) is None:
-                raise Trouble("preset")
-            EP.remember(self.s.wd, [look])
-        return look or ""
 
     def configure(self, **kw) -> None:
         """which, look, mark, studio, px. Cambiar el preset o la marca vuelve a subir las copias; `px`, solo vale para las nuevas."""
@@ -232,14 +185,6 @@ class Cloud:
 
     def extend(self, days: int = DAYS) -> None:
         self.set_until(max(self._get("until") or 0, time.time()) + days * DAY)
-
-    def hide(self, keys, on: bool = True) -> None:
-        """Que no salga para los invitados, aunque la conserves (vale también para la wifi y la galería con servidor)."""
-        with self._lk:
-            for k in keys:
-                self.s.store.put("guest_off", k, True if on else None)
-            self._flush()
-        self.poke()
 
     def close(self) -> None:
         """«Quitar el acceso»: sin red queda pendiente y se reintenta, también al abrir PhootFlow otro día."""
@@ -283,33 +228,6 @@ class Cloud:
     def _rows(self) -> dict:
         with self._lk:
             return dict(self.s.store.section(P)) if self.s.store else {}
-
-    def wanted(self) -> dict[str, dict]:
-        """{foto: {path, name, version, sources, again}}, sin mirar aún quién sale. `again` = hay que revelarla con el preset."""
-        st, which = self.s.store, self._get("which", KEPT)
-        off, gone = st.section("guest_off"), set(st.get(G.S, "gone", []) or [])
-        out = {}
-        for r in self.s.wall("fav" if which == FAV else "kept"):
-            k = r["key"]
-            ph = self.s.photos.get(k)
-            if ph is None or k in off or k in gone:
-                continue
-            again = self._again(ph)
-            v = f"{r['version']}|{self._get('look') if again else ''}|{self._get('mark')}|{self._get('studio')}"
-            out[k] = {"path": r["path"], "name": r["name"], "version": v, "again": again, "sources": [ph.path, *ph.extras]}
-        return out
-
-    def _again(self, ph) -> bool:
-        from . import develop as D
-        look = self._get("look", "")
-        return bool(look) and not ph.look and look != (self.s.st.look or "Natural") and not D.retouched(self.s.folder, ph.path)
-
-    def _allowed(self, want: dict) -> dict:
-        ok, no, self.unread = G.allowed(self.cfg, want)
-        for k in want:
-            self.blocked.pop(k, None)
-        self.blocked.update(no)
-        return ok
 
     # -------------------------------------------------------------- una pasada
     def sync(self) -> bool:
@@ -548,40 +466,6 @@ class Cloud:
             raise Full("full")
         self.full = False
 
-    def _copy(self, k: str, w: dict) -> str:
-        from protection import profiles as PP
-        from protection import renditions as R
-        src = w["path"]
-        if w["again"]:
-            src = self._redevelop(k)
-        px = self._get("px", PX)
-        base = PP.get(self._get("mark", CLEAN), self.cfg)
-        prof = dict(base, max_px=min(px, base.get("max_px") or px))
-        try:
-            return R.render(src, prof, self.tmp, f"{k}|{w['version']}", {"studio": self._get("studio", "")})["path"]
-        except R.RenditionError:
-            if not os.path.isfile(src):
-                raise FileNotFoundError(src) from None
-            raise
-
-    def _redevelop(self, k: str) -> str:
-        """La foto otra vez desde el original, con el preset de los invitados en lugar del de la sesión: nunca los dos."""
-        import event_presets as EP
-        from PIL import Image
-
-        from . import develop as D
-        look = self._get("look")
-        if EP.is_preset(look) and EP.spec_of(look) is None:
-            raise Trouble("preset", "El preset elegido ya no se encuentra.")
-        with self.s._lk:
-            ph, st = copy.copy(self.s.photos[k]), dataclasses.replace(self.s.st)
-        ph.look = look
-        img = D.develop(ph, st, self.s.folder, self._get("px", PX), f"{ph.path}#nube")
-        os.makedirs(self.tmp, exist_ok=True)
-        path = os.path.join(self.tmp, "revelada.png")
-        Image.fromarray((img * 255 + .5).astype("uint8")).save(path, compress_level=1)
-        return path
-
     # -------------------------------------------------------------- lo que se enseña
     def state(self) -> dict:
         """Sin red."""
@@ -614,34 +498,7 @@ class Cloud:
                         "why": self.stuck.get(k) or self.blocked.get(k) or (self.failed.get(k, ("", ""))[1] if state == "failed" else "")})
         return out
 
-    def _tell(self) -> None:
-        if self.on_change:
-            try:
-                self.on_change()
-            except Exception:  # noqa: BLE001 - la ventana no puede parar la subida
-                pass
-
     # -------------------------------------------------------------- hilo
-    def poke(self) -> None:
-        self._poke.set()
-
-    def start(self) -> None:
-        """En el hilo principal: los detectores de caras no se pueden crear en otro."""
-        if self._thread:
-            return
-        import engine as E
-        E.prepare_detectors(1)
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="directo-nube", daemon=True)
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-        self._poke.set()
-        if self._thread:
-            self._thread.join()
-            self._thread = None
-
     def _loop(self) -> None:
         fails = 0
         while not self._stop.is_set():

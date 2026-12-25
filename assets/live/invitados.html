@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="format-detection" content="telephone=no"><title>Las fotos</title>
+<style>
+:root{color-scheme:light;--p:#FBF7F0;--i:#1C1A17;--s:#6B645A;--k:#F0E8DB;--o:#8A6420;--g:#2E7D5B}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}body{background:var(--p);color:var(--i);font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;line-height:1.15;margin:0;text-wrap:balance;overflow-wrap:anywhere}
+h1{font-size:32px}h2{font-size:25px}p{margin:8px 0}.s{color:var(--s)}.sm{font-size:15px}
+button{font:600 17px/1.2 inherit;font-family:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.b{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border-radius:28px;padding:12px 20px;background:var(--i);color:#fff;font-size:17px;font-weight:600}
+.b:disabled{opacity:.4}.b.w{background:#fff;color:var(--i)}.l{display:block;margin:6px auto 0;min-height:44px;padding:8px 14px;font-size:16px;font-weight:400;text-decoration:underline;text-underline-offset:3px}
+button:focus-visible,img:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+.box{background:var(--k);border-radius:14px;padding:14px 16px;margin:16px 0}.box p{margin:2px 0}
+.scr{min-height:100dvh;max-width:620px;margin:auto;display:flex;flex-direction:column;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))}
+.push{flex:1}.cover{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:18px;background:var(--k);margin-bottom:22px}
+.ic{width:64px;height:64px;border-radius:50%;background:var(--k);color:var(--o);display:grid;place-items:center;margin:0 0 18px}
+header{display:flex;gap:12px;align-items:center;margin-bottom:28px}header b{display:block;line-height:1.2;overflow-wrap:anywhere}
+.in{flex:none;width:42px;height:42px;border-radius:50%;background:var(--i);color:#fff;display:grid;place-items:center;font:600 15px Georgia,serif}
+#gal{max-width:900px;margin:auto;padding-bottom:110px}#gal header{margin:0;padding:calc(14px + env(safe-area-inset-top)) 16px 8px}
+nav{display:flex;gap:8px;padding:6px 16px 12px;position:sticky;top:0;background:var(--p);z-index:2;overflow-x:auto}
+nav button{flex:none;min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid #D9CFBF;font-size:16px;font-weight:500}nav button[aria-pressed=true]{background:var(--i);border-color:var(--i);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:3px}@media(min-width:600px){.grid{grid-template-columns:repeat(4,1fr)}}
+.grid h2{grid-column:1/-1;padding:18px 16px 8px;font-size:21px}.t{position:relative;aspect-ratio:1;background:var(--k);display:block;overflow:hidden}
+.t img{width:100%;height:100%;object-fit:cover;display:block}.t i{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:50%;display:none;place-items:center;color:#fff}
+.t.have i{display:grid;background:var(--g)}.pick .t i{display:grid;background:#0006;border:2px solid #fff}.pick .t i svg{opacity:0}.pick .t[aria-pressed=true] i{background:var(--g)}.pick .t[aria-pressed=true] i svg{opacity:1}.pick .t[aria-pressed=true] img{opacity:.7}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(#FBF7F000,var(--p) 30%);z-index:3}.bar>div{max-width:560px;margin:auto}
+.dark{position:fixed;inset:0;background:#0B0B0C;color:#fff;z-index:5;display:flex;flex-direction:column}
+.dark .pic{flex:1;min-height:0;display:grid;place-items:center;touch-action:pan-y pinch-zoom;position:relative}.dark img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-touch-callout:default}
+.dark .low{padding:14px 20px calc(18px + env(safe-area-inset-bottom));max-width:600px;width:100%;margin:auto;text-align:center}
+.go{z-index:1;position:absolute;top:50%;width:48px;height:64px;margin-top:-32px;display:grid;place-items:center;color:#fff;background:#0005;border-radius:12px}.go.p{left:6px}.go.n{right:6px}
+.sheet{background:var(--p);color:var(--i);border-radius:22px 22px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));max-width:620px;width:100%;margin:0 auto}
+.step{display:flex;gap:12px;align-items:center;margin:12px 0}.step span{flex:none;width:30px;height:30px;border-radius:50%;background:var(--i);color:#fff;display:grid;place-items:center;font-weight:600;font-size:15px}
+progress{width:100%;height:10px;accent-color:var(--i)}.none{padding:40px 24px;text-align:center}
+</style></head><body>
+<main id="app"></main><noscript><p style="padding:24px">Activa JavaScript en el navegador para ver las fotos.</p></noscript>
+<script>
+"use strict";
+const base=location.pathname.replace(/\/+$/,""),app=document.getElementById("app"),root=document.createElement("div");app.append(root);
+let IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const SVG={save:"M12 3v12m0 0 5-5m-5 5-5-5M4 20h16",ok:"m5 12 5 5 9-10",wifi:"M2 9a15 15 0 0 1 20 0M5.5 12.8a10 10 0 0 1 13 0M9 16.4a5 5 0 0 1 6 0M12 20h.01",end:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",prev:"m15 5-7 7 7 7",next:"m9 5 7 7-7 7"};
+const mem=k=>{try{return localStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+let me=mem("pf-movil")||"";if(!/^[a-f0-9]{32}$/.test(me)){me=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");put("pf-movil",me)}
+const KEY="pf-guardadas"+base;let have=new Set;try{have=new Set(JSON.parse(mem(KEY)||"[]"))}catch{}
+let d=null,tag="",fails=0,view="load",tab="all",at="",picking=false,picked=new Set,top_=0,asked=0,run=0;
+/* todo lo que viene del PC se pone como texto, nunca como HTML */
+function el(t,p,...kids){const e=document.createElement(t);for(const[k,v]of Object.entries(p||{}))if(k==="on")e.addEventListener("click",v);else if(k in e&&k!=="hidden"||k==="hidden")e[k]=v;else e.setAttribute(k,v);e.append(...kids.filter(x=>x!=null&&x!==""));return e}
+function ico(n,s=24){const g=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");for(const[k,v]of[["width",s],["height",s],["viewBox","0 0 24 24"],["fill","none"],["stroke","currentColor"],["stroke-width",2],["stroke-linecap","round"],["stroke-linejoin","round"],["aria-hidden","true"]])g.setAttribute(k,v);p.setAttribute("d",SVG[n]);g.append(p);return g}
+const url=(p,k)=>`${base}/${k}/${p.id}/${p.v}`,list=()=>d&&d.photos||[],who=()=>d&&d.studio||"",sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function img(p,k,alt){const i=el("img",{alt:alt||"Foto de las "+(p.t||"—"),decoding:"async"});if(k==="m")i.loading="lazy";i.width=p.w;i.height=p.h;let n=0;i.onerror=()=>{if(n++<6)setTimeout(()=>{if(i.isConnected)i.src=url(p,k)+"?"+n},600*2**Math.min(n,4))};i.src=url(p,k);return i}
+const initials=()=>(who()||d&&d.title||"PF").split(/\s+/).filter(w=>/^[\p{L}\d]/u.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join("")||"·";
+const head=()=>el("header",{},el("span",{className:"in","aria-hidden":"true"},initials()),el("div",{},el("b",{},d&&d.title||"Las fotos"),who()?el("span",{className:"s sm"},"Fotos de "+who()):""));
+const keep=()=>put(KEY,JSON.stringify([...have]));
+function show(...k){root.replaceChildren(...k)}
+function go(v){view=v;draw()}
+
+/* ---------------------------------------------------------------- pantallas */
+function draw(){document.title=d&&d.title||"Las fotos";({load,hello,gal,one,iph,done,where,lost,end,many})[view]()}
+function load(){show(el("div",{className:"scr"},el("div",{className:"push"}),el("p",{className:"s",style:"text-align:center",role:"status"},"Abriendo las fotos…"),el("div",{className:"push"})))}
+function hello(){const c=list()[0];show(el("div",{className:"scr"},c?img(c,"f","Una de las fotos"):"",el("h1",{},d.title),el("p",{className:"s"},"Mira las fotos y guárdate las que quieras."),
+ el("div",{className:"box"},el("p",{},el("b",{},"¿Tu móvil dice «sin internet»?")),el("p",{},"Es normal. Elige seguir conectado: las fotos vienen del ordenador del fotógrafo.")),
+ el("div",{className:"push"}),el("button",{className:"b",on:()=>{put("pf-visto"+base,"1");go("gal")}},"Ver las fotos"),el("p",{className:"s sm",style:"text-align:center"},"Solo se ven aquí, en la fiesta.")));
+ const i=root.querySelector("img");if(i)i.className="cover"}
+function shown(){return tab==="have"?list().filter(p=>have.has(p.id)):list()}
+function gal(){const ps=shown(),g=el("div",{className:"grid"+(picking?" pick":"")});let h="";
+ for(const p of ps){if(tab==="hour"){const x=p.t?p.t.slice(0,2)+":00":"Sin hora",y=p.d+x;if(y!==h){h=y;g.append(el("h2",{},p.t?"Desde las "+x:x))}}
+  const b=el("button",{className:"t"+(have.has(p.id)?" have":""),on:()=>{if(picking){picked.has(p.id)?picked.delete(p.id):picked.add(p.id);b.setAttribute("aria-pressed",picked.has(p.id));foot()}else{at=p.id;top_=scrollY;go("one")}}},img(p,"m"),el("i",{},ico("ok",18)));if(picking)b.setAttribute("aria-pressed",picked.has(p.id));g.append(b)}
+ const tabs=el("nav",{"aria-label":"Qué fotos"},...[["all","Todas"],["hour","Por hora"],["have","Guardadas"]].map(([k,t])=>el("button",{"aria-pressed":String(tab===k),on:()=>{tab=k;gal();scrollTo(0,0)}},t)));
+ const bar=el("div",{className:"bar"}),foot=()=>bar.replaceChildren(el("div",{},...(picking?[el("button",{className:"b",disabled:!picked.size,on:several},ico("save"),picked.size?picked.size===1?"Guardar 1 foto":`Guardar ${picked.size} fotos`:"Toca las que quieras"),el("button",{className:"l",on:()=>{picking=false;picked.clear();gal()}},"Cancelar")]:[el("button",{className:"b",on:()=>{picking=true;gal()}},ico("save"),"Elegir varias y guardarlas")])));foot();
+ const y=scrollY;show(el("div",{id:"gal"},head(),tabs,ps.length?g:el("p",{className:"none s"},tab==="have"?"Aquí salen las que vayas guardando.":"Aún no hay fotos. Van saliendo solas: deja esta página abierta."),ps.length?bar:""));scrollTo(0,y)}
+function idx(){const i=list().findIndex(p=>p.id===at);return i}
+function dark(p,low){const s=el("div",{className:"dark",role:"dialog","aria-modal":"true"},el("div",{className:"pic"},img(p,"f")),low);show(s);return s}
+function one(){const l=shown().length&&shown().some(p=>p.id===at)?shown():list(),i=l.findIndex(p=>p.id===at),p=l[i];if(!p)return back();
+ const s=dark(p,el("div",{className:"low"},el("p",{className:"sm",style:"opacity:.8"},(p.t?p.t+" · ":"")+`${i+1} de ${l.length}`+(have.has(p.id)?" · guardada":"")),el("button",{className:"b w",on:()=>save(p)},ico("save"),"Guardar en mi móvil"),el("button",{className:"l",on:back},"Volver a las fotos")));
+ const pic=s.querySelector(".pic"),mv=n=>{if(l[i+n]){at=l[i+n].id;one()}};if(i)pic.append(el("button",{className:"go p","aria-label":"La anterior",on:()=>mv(-1)},ico("prev",30)));if(i<l.length-1)pic.append(el("button",{className:"go n","aria-label":"La siguiente",on:()=>mv(1)},ico("next",30)));
+ let x=null;pic.addEventListener("touchstart",e=>{x=e.touches.length===1?[e.touches[0].clientX,e.touches[0].clientY]:null},{passive:true});pic.addEventListener("touchend",e=>{if(!x||(window.visualViewport&&visualViewport.scale>1.05))return;const a=e.changedTouches[0].clientX-x[0],b=e.changedTouches[0].clientY-x[1];if(Math.abs(a)>50&&Math.abs(a)>2*Math.abs(b))mv(a<0?1:-1)},{passive:true})}
+function back(){view="gal";gal();scrollTo(0,top_)}
+function mark(p){have.add(p.id);keep()}
+function pull(p){const a=el("a",{href:url(p,"g"),download:""});document.body.append(a);a.click();a.remove();mark(p)}
+const told=()=>fetch(base+"/guardada",{method:"POST"}).catch(()=>{});
+function save(p){at=p.id;if(IOS)go("iph");else{pull(p);go("done")}}
+const steps=()=>[el("div",{className:"step"},el("span",{},"1"),el("div",{},"Deja el dedo sobre la foto.")),el("div",{className:"step"},el("span",{},"2"),el("div",{},"Toca ",el("b",{},"«Guardar en Fotos»"),"."))];
+function cur(){return list().find(p=>p.id===at)}
+function iph(){const p=cur();if(!p)return back();dark(p,el("div",{className:"sheet"},el("h2",{},"Guárdala en Fotos"),...steps(),el("button",{className:"b",on:()=>{mark(p);told();go("one")}},"Entendido")))}
+function done(){const p=cur();if(!p)return back();dark(p,el("div",{className:"sheet"},el("h2",{},"Guardada"),el("p",{className:"s"},"Está en tu galería, en el álbum Descargas."),el("button",{className:"b",on:back},"Seguir viendo fotos"),el("button",{className:"l",on:()=>go("where")},"No la encuentro")))}
+function where(){const p=cur();if(!p)return back();dark(p,el("div",{className:"sheet"},el("h2",{},"Dónde está"),el("p",{},"Abre la app de fotos de tu móvil y busca el álbum «Descargas» o «Download». También está en la app «Archivos» o «Mis archivos», en Descargas."),el("p",{className:"s"},"¿No está? Deja el dedo sobre la foto y toca «Descargar imagen»."),el("button",{className:"b",on:()=>save(p)},"Guardarla otra vez"),el("button",{className:"l",on:back},"Volver a las fotos")))}
+/* varias: en iPhone, de una en una; en los demás, seguidas */
+let q=[],qi=0;
+function several(){q=list().filter(p=>picked.has(p.id));qi=0;picking=false;picked.clear();if(q.length)go("many")}
+function many(){const n=++run;
+ if(IOS){const p=q[qi];if(!p)return back();return void dark(p,el("div",{className:"sheet"},el("p",{className:"s sm"},`${qi+1} de ${q.length}`),...steps(),el("button",{className:"b",on:()=>{mark(p);told();qi++;many()}},qi<q.length-1?"Hecho, la siguiente":"Hecho"),el("button",{className:"l",on:back},"Dejarlo aquí")))}
+ const t=el("p",{role:"status"}),b=el("progress",{max:q.length,value:qi}),w=el("button",{className:"b",on:()=>{run++;back()}},"Parar");
+ show(el("div",{className:"scr"},head(),el("h2",{},"Guardando tus fotos"),t,b,el("div",{className:"box"},el("p",{},el("b",{},"¿Te pregunta si puede descargar varias?")),el("p",{},"Toca «Permitir».")),el("div",{className:"push"}),el("p",{className:"s sm",style:"text-align:center"},"No salgas de esta página."),w));
+ const step=async()=>{for(;qi<q.length&&run===n;qi++){t.textContent=`${qi+1} de ${q.length}`;pull(q[qi]);b.value=qi+1;await sleep(1200)}if(run===n){t.textContent=q.length===1?"Lista. Está en Descargas.":`Listas las ${q.length}. Están en Descargas.`;w.textContent="Seguir viendo fotos"}};step()}
+function lost(){show(el("div",{className:"scr"},head(),el("div",{className:"ic"},ico("wifi",30)),el("h1",{},"Has perdido la wifi de la fiesta"),el("p",{className:"s"},"Acércate o vuelve a conectarte. Lo que ya guardaste está en tu móvil."),
+ d&&d.ssid?el("div",{className:"box"},el("p",{},"Red: ",el("b",{},d.ssid)),d.password?el("p",{},"Contraseña: ",el("b",{},d.password)):""):"",el("div",{className:"push"}),el("button",{className:"b",on:async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="Probando…";await ask();if(view==="lost")lost()}},"Probar otra vez")))}
+function end(){const c=d.contact,s=who();show(el("div",{className:"scr"},head(),el("div",{className:"ic"},ico("end",30)),el("h1",{},"La fiesta ha terminado"),el("p",{className:"s"},"Las fotos solo se podían ver aquí, durante la fiesta. Las que guardaste siguen en tu móvil."),
+ el("div",{className:"box"},el("p",{},"¿Quieres alguna más?"),el("p",{},"Pídesela a quien te invitó"+(s?" o a ":"."),s?el("b",{},s):"",s?".":""),c?el("p",{},c):"")))}
+
+/* ---------------------------------------------------------------- hablar con el PC */
+let before="gal";
+async function ask(){const n=++asked;let r;
+ try{const c=new AbortController,t=setTimeout(()=>c.abort(),8000);const x=await fetch(base+"/lista",{headers:{"X-Movil":me,"X-Tengo":tag},signal:c.signal,cache:"no-store"});if(!x.ok)throw 0;r=await x.json();clearTimeout(t);if(!r.same)tag=x.headers.get("X-Marca")||""}
+ catch{if(n===asked&&++fails>=2&&view!=="end"&&view!=="lost"){before=view;run++;go("lost")}return}
+ if(n!==asked)return;fails=0;
+ if(!r.same){const old=JSON.stringify(list().map(p=>p.id+p.v));d=r;
+  if(d.state==="ended"){run++;return go("end")}
+  if(view==="load"||view==="end")return go(mem("pf-visto"+base)?"gal":"hello");
+  if(view==="lost")return go(before==="load"?"hello":before==="many"?"gal":before);
+  if(JSON.stringify(list().map(p=>p.id+p.v))!==old){for(const i of[...picked])if(!list().some(p=>p.id===i))picked.delete(i);if(view==="gal"||view==="hello")draw();else if(at&&!cur()&&view!=="many")back()}}
+ else if(view==="lost")go(before==="load"?"hello":before==="many"?"gal":before)}
+async function loop(){for(;;){if(!document.hidden)await ask();await sleep(view==="lost"||fails?3000:view==="load"?1500:10000)}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)ask()});draw();loop();
+</script></body></html>
