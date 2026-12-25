@@ -382,8 +382,10 @@ def _colors(s, it):
 
 ROLES = ("bg", "shade", "word", "sub", "rule", "crest", "tag", "year", "team", "shadow", "reflection")
 # lo que se toca a mano en GRAPHICS y la serie no vuelve a pisar
-MANUAL = ("x", "y", "w", "h", "rot", "text", "size", "size_max", "color", "font", "stretch", "spacing", "opacity",
-          "hidden", "flip_x", "flip_y", "path")
+MANUAL = ("x", "y", "w", "h", "rot", "text", "runs", "size", "size_max", "fit_h", "color", "grad", "font", "bold",
+          "italic", "upper", "align", "line", "list", "stretch", "spacing", "tfx", "outline", "outline_w", "shadow",
+          "curve", "stroke", "stroke_w", "fill", "radius", "opacity", "blend", "hidden", "locked", "flip_x", "flip_y",
+          "adj", "path", "zoom", "fx", "fy")
 
 
 def manual(e: dict) -> dict:

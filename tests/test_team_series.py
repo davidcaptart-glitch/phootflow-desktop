@@ -241,6 +241,32 @@ class TestTeamSeries(unittest.TestCase):
         TS.update_all(dlg.s, cfg)
         self.assertEqual(team_of(it["design"])["champ"]["trim"], [50, 100, 350, 280])
 
+    def test_update_keeps_hand_effects(self):
+        """Efecto, degradado, negrita, contorno, curva y tramos cambiados a mano en la palabra (y el color de la
+        etiqueta) se conservan al poner al día, dos veces."""
+        import json
+        import graphics_engine as G
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "screen"
+        it = TS.add_team(s, _cut(os.path.join(cfg, "a.png")), "Alevín")
+        TS.update_all(s, cfg)
+        d = G.load(it["design"])
+        by = {(e.get("champ") or {}).get("role"): e for e in d["elements"]}
+        hand = {"tfx": {"type": "shadow", "offset": 30, "dir": 45, "blur": 10, "alpha": 50, "color": "#000000"},
+                "grad": {"c1": "#FF0000", "c2": "#0000FF", "angle": 0.0}, "bold": True, "outline": "#112233",
+                "outline_w": 4.0, "curve": 20.0, "runs": [{"t": "ALE", "b": True}, {"t": "VÍN"}]}
+        by["word"].update(hand)
+        by["tag"]["fill"] = "#123456"
+        with open(it["design"], "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        for _ in range(2):
+            TS.update_all(s, cfg)
+            by = {(e.get("champ") or {}).get("role"): e for e in G.load(it["design"])["elements"]}
+            for k, v in hand.items():
+                self.assertEqual(by["word"].get(k), v, k)
+            self.assertEqual(by["tag"]["fill"], "#123456")
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",
