@@ -18,13 +18,20 @@ import re
 import time
 import uuid
 
+import numpy as np
+
 import champions as CH
 
 TEMPLATE = "Equipo de la temporada"
 WORDS = ("{category}", "CAMPEONES")            # lo grande: la categoría, o «Campeones»
 WORD_W = 0.94                                  # la palabra llena este ancho
-SIZES = {"square": "Instagram cuadrado", "portrait": "Instagram vertical 4:5", "story": "Story / Reel",
-         "poster": "Póster A3"}
+SIZES = {"wide": "Cartel 40 × 30 cm", "screen": "Pantalla 4:3", "square": "Instagram cuadrado",
+         "portrait": "Instagram vertical 4:5", "story": "Story / Reel", "poster": "Póster A3"}
+WIDE_TEAM_H = 0.75                             # apaisado: el equipo, hasta este alto del cartel…
+WIDE_TEAM_W = 0.90                             # …y este ancho
+WIDE_FEET = 0.98                               # los pies, aquí (la pista de abajo se recorta)
+WIDE_WORD_TOP = 0.128                          # arriba de las letras de la palabra
+WIDE_WORD_H = 0.27                             # su alto como mucho: las cabezas, en su tercio de abajo
 
 
 def new(name: str = "Equipos de la temporada", season: str = "26/27", kind: str = "basket") -> dict:
@@ -90,6 +97,27 @@ def cut_photo(path: str, folder: str, side: int = 3000) -> tuple[str, str, dict]
     return png, mp, GC.measure(a, objs)
 
 
+def bg_warning(path: str, size: str) -> str:
+    """Aviso si una imagen de fondo es pequeña para la medida del cartel ("" si vale)."""
+    import graphics_engine as G
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            iw, ih = im.size
+    except OSError:
+        return "No se puede abrir esa imagen."
+    d = G.design_from_preset(SIZES.get(size, SIZES["wide"]))
+    need = max(d["w"] / iw, d["h"] / ih) * 1.10
+    if need <= 1.25:
+        return ""
+    mm = ""
+    if d.get("unit") == "mm":
+        ppi = 300 / need
+        mm = f" A esa medida saldría a unos {ppi:.0f} ppp."
+    return (f"La imagen mide {iw} × {ih} px y el cartel {d['w']:.0f} × {d['h']:.0f} px: se amplía ×{need:.1f}.{mm} "
+            "En pantalla se verá bien; para imprimir, mejor una más grande.")
+
+
 def label(s: dict, it: dict) -> str:
     """La categoría o, sin ella, «EQUIPO n»."""
     return it.get("category") or f"EQUIPO {s['items'].index(it) + 1}"
@@ -143,6 +171,8 @@ def arrange(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
     equipo con los pies en el suelo y devuelve su sombra y reflejo (van debajo); si el equipo es muy ancho y queda
     más bajo, la palabra baja con él."""
     W, H = d["w"], d["h"]
+    if CH.wide(W, H):
+        return _arrange_wide(d, els, rgba, folder)
     by = {(e.get("champ") or {}).get("role"): e for e in els}
     hz, fl = CH.layout(W, H)
     crest, word, sub, team = by.get("crest"), by["word"], by.get("sub"), by["team"]
@@ -196,11 +226,96 @@ def arrange(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
     return under
 
 
+def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
+    """Apaisado. El equipo, lo más grande que quepa (`WIDE_TEAM_H` del alto, `WIDE_TEAM_W` del ancho) con los pies
+    en `WIDE_FEET`; la palabra, de lado a lado sin tocar escudo ni etiqueta y con las cabezas tapando solo su tercio
+    de abajo: si no cabe así, el equipo baja un poco. La línea aparte, arriba del todo, con su raya a cada lado."""
+    import graphics_engine as G
+    W, H = d["w"], d["h"]
+    by = {(e.get("champ") or {}).get("role"): e for e in els}
+    rules = [e for e in els if (e.get("champ") or {}).get("role") == "rule"]
+    crest, word, sub, team, tag = by.get("crest"), by["word"], by.get("sub"), by["team"], by.get("tag")
+    floor_y = H * WIDE_FEET
+    has_sub = bool(sub is not None and sub.get("text", "").strip())
+    # línea aparte
+    if sub is not None:
+        sub.update(x=W * 0.2, w=W * 0.6, y=H * 0.026)
+        sub["h"] = G.text_height(sub)
+        sub["fit_h"] = sub["h"] + 0.5
+        if has_sub:
+            sx0, sy0, sx1, sy1 = _glyphs(sub)
+            sub["x"] += W / 2 - (sx0 + sx1) / 2
+            sx0, sy0, sx1, sy1 = _glyphs(sub)
+            mid = (sy0 + sy1) / 2
+            for q, r in zip((-1, 1), rules):
+                gap = W * 0.0195
+                r.update(y=mid - r["h"] / 2, hidden=False,
+                         x=(sx0 - gap - r["w"]) if q < 0 else (sx1 + gap))
+        for r in rules if not has_sub else ():
+            r["hidden"] = True
+    # la palabra, entre escudo y etiqueta (o debajo de ellos, a todo el ancho, si así sale más grande); el tope de
+    # las cabezas es el mismo en toda la serie: las letras más altas quedan tapadas en su tercio de abajo
+    word["line"] = 0.9
+    top = H * WIDE_WORD_TOP
+    head_y = top + WIDE_WORD_H * H * 2 / 3
+    side_l = (crest["x"] + crest["w"]) if crest else 0.0
+    side_r = tag["x"] if tag else W
+    margin = W * 0.012
+    blocked = max(side_l, W - side_r) + margin
+    under_side = max((crest["y"] + crest["h"]) if crest else 0, (tag["y"] + tag["h"] * 1.15) if tag else 0) + H * 0.01
+    best = None
+    for y_top, width in ((top, W - 2 * blocked), (max(top, under_side), W * 0.93)):
+        box_h = max(H * 0.08, min(H * WIDE_WORD_H, 1.5 * (head_y - y_top)))
+        width = min(width, W * 0.93)
+        fit_word(word, width, box_h)
+        gx0, gy0, gx1, gy1 = _glyphs(word)
+        area = (gx1 - gx0) * (gy1 - gy0)
+        if best is None or area > best[0] * 1.05:
+            best = (area, y_top, width, box_h)
+    _, y_top, width, box_h = best
+    fit_word(word, width, box_h)
+    word["x"], word["y"] = (W - word["w"]) / 2, 0.0
+    gx0, gy0, gx1, gy1 = _glyphs(word)
+    word["x"] += W / 2 - (gx0 + gx1) / 2
+    word["y"] = y_top - gy0
+    gh = gy1 - gy0
+    h0, w0, cx = word["h"], word["w"], word["x"] + word["w"] / 2     # caja ceñida a las letras: no pisa la etiqueta
+    for k in (1.03, 1.06, 1.12):
+        nw = (gx1 - gx0) * k
+        word.update(w=nw, x=cx - nw / 2)
+        if G.text_height(word) <= h0 + 0.5:
+            break
+    else:
+        word.update(w=w0, x=cx - w0 / 2)
+    if sub is not None and not has_sub:                        # vacía: una caja estrecha que no pisa nada
+        sub.update(x=W * 0.4, w=W * 0.2, h=min(sub["h"], max(1.0, word["y"] - sub["y"] - 1)))
+        sub["fit_h"] = sub["h"]
+    elif sub is not None and sub["y"] + sub["h"] > word["y"]:
+        sub["h"] = sub["fit_h"] = max(1.0, word["y"] - sub["y"] - 1)
+    # el equipo: cabezas en `head_y`, pies en el suelo; si es muy ancho, más pequeño (y la palabra se tapa menos)
+    if rgba is not None:
+        rgba = CH.trim(rgba)
+        feet = CH.feet_line(rgba[..., 3])
+        rh, rw = rgba.shape[:2]
+        scale = min((floor_y - head_y) / max(1.0, rh * feet), H * WIDE_TEAM_H / max(1.0, rh * feet),
+                    W * WIDE_TEAM_W / rw)
+    else:
+        team.update(x=W * (1 - WIDE_TEAM_W) / 2, w=W * WIDE_TEAM_W, y=head_y, h=floor_y - head_y)
+        return []
+    want_w, want_h = rw * scale, rh * scale
+    head = floor_y - want_h * feet                             # si la palabra queda por encima de las cabezas,
+    word["y"] += max(0.0, head + gh / 3 - (y_top + gh))        # baja: tapada en su tercio de abajo
+    team.update(x=(W - want_w) / 2, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
+    under = CH.place_team(d, team, rgba, folder)
+    team.update(x=(W - want_w) / 2, w=want_w, h=want_h, y=floor_y - want_h * feet)
+    return under
+
+
 def _colors(s, it):
     return list(it.get("colors") or s.get("colors") or CH.DEFAULT_COLORS)
 
 
-ROLES = ("bg", "word", "sub", "crest", "tag", "year", "team", "shadow", "reflection")
+ROLES = ("bg", "shade", "word", "sub", "rule", "crest", "tag", "year", "team", "shadow", "reflection")
 
 
 def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -> dict:
@@ -214,6 +329,16 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     cols = _colors(s, it)
     by = {(e.get("champ") or {}).get("role"): e for e in fresh["elements"]}
     CH.recolor(fresh, cols, s.get("kind", "basket"))
+    bgi = it.get("bg_image") or s.get("bg_image")             # una imagen propia de fondo (común o de esa fila)
+    if bgi and os.path.exists(bgi):
+        by["bg"]["path"] = CH.image_background(bgi, int(W), int(H), float(s.get("bg_zoom", 1.10)))
+        by["bg"]["champ"].update(painted=False, image=bgi)
+    if CH.wide(W, H):                                         # apaisado: línea aparte y rayas del color del club
+        for e in fresh["elements"]:
+            if (e.get("champ") or {}).get("role") in ("sub", "rule"):
+                e["fill" if e.get("type") == "shape" else "color"] = cols[0]
+            elif (e.get("champ") or {}).get("role") == "word" and isinstance(e.get("tfx"), dict):
+                e["tfx"]["color"] = cols[0]
     by["word"]["text"] = split_word(word_of(s, it))
     by["sub"]["text"] = (it.get("sub") or "").strip().upper()
     by["year"]["text"] = s.get("season") or "26/27"

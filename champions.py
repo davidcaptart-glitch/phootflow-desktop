@@ -34,7 +34,13 @@ def _rgb(hexc: str) -> np.ndarray:
 def layout(w: float, h: float) -> tuple[float, float]:
     """(horizonte, suelo de los pies) en fracción del alto. En historia, más arriba: abajo va la caja de responder
     de Instagram."""
+    if w / max(h, 1) >= 1.2:                               # cartel apaisado (4:3): el equipo grande y cerca
+        return (0.573, 0.98)
     return (0.53, 0.80) if h / max(w, 1) > 1.6 else (HORIZON, FLOOR)
+
+
+def wide(w: float, h: float) -> bool:
+    return w / max(h, 1) >= 1.2
 
 
 _L = {"hz": HORIZON, "fl": FLOOR}
@@ -288,6 +294,135 @@ def background_png(w: int, h: int, kind: str = "basket", colors=None, folder: st
     return path
 
 
+def image_background(src: str, w: int, h: int, zoom: float = 1.10, folder: str | None = None) -> str:
+    """Una imagen propia como fondo: llena el cartel sin estirarse (recorte centrado), ampliada `zoom` y anclada
+    abajo (la pista se recorta abajo y la canasta sube). PNG en caché por la imagen, la medida y el zoom."""
+    st = os.stat(src)
+    s = min(1.0, 6000 / max(w, h))
+    pw, ph = int(round(w * s)), int(round(h * s))
+    key = hashlib.sha1(f"{os.path.abspath(src)}|{st.st_size}|{st.st_mtime_ns}|{pw}x{ph}|{zoom}|1".encode()).hexdigest()[:16]
+    path = os.path.join(folder or _dir(), f"fondo_propio_{key}.png")
+    if os.path.exists(path):
+        return path
+    img = _read(src)
+    if img is None:
+        raise OSError(src)
+    img = img[..., :3]
+    ih, iw = img.shape[:2]
+    k = max(pw / iw, ph / ih) * zoom                      # cubre, y algo más
+    cw, ch = pw / k, ph / k
+    x0 = (iw - cw) / 2
+    y0 = ih - ch                                          # anclado abajo
+    M = np.float32([[k, 0, -x0 * k], [0, k, -y0 * k]])
+    interp = cv2.INTER_LANCZOS4 if k > 1 else cv2.INTER_AREA
+    out = cv2.warpAffine(img, M, (pw, ph), flags=interp, borderMode=cv2.BORDER_REPLICATE)
+    _save(path, out)
+    return path
+
+
+def shade_png(w: int, h: int, box, strength: float = 0.8, folder: str | None = None) -> str:
+    """Oscurecido suave (RGBA negro) de la zona `box` (x0, y0, x1, y1 en px del cartel), para que el escudo se
+    lea sin ponerle fondo ni círculo."""
+    s = min(1.0, 1024 / max(w, h))
+    pw, ph = max(8, int(w * s)), max(8, int(h * s))
+    key = hashlib.sha1(f"{pw}x{ph}|{[round(v * s) for v in box]}|{strength}".encode()).hexdigest()[:16]
+    path = os.path.join(folder or _dir(), f"sombra_escudo_{key}.png")
+    if not os.path.exists(path):
+        m = np.zeros((ph, pw), np.float32)
+        x0, y0, x1, y1 = [int(round(v * s)) for v in box]
+        m[max(0, y0):y1, max(0, x0):x1] = 1
+        m = cv2.GaussianBlur(m, (0, 0), max(2.0, (x1 - x0) * 0.18))
+        out = np.zeros((ph, pw, 4), np.uint8)
+        out[..., 3] = np.clip(m * strength * 255, 0, 255).astype(np.uint8)
+        _save(path, out)
+    return path
+
+
+def edge_from_inside(rgba: np.ndarray) -> np.ndarray:
+    """El color del filo del recorte tomado de un poco más dentro: quita el filo del suelo o de la sábana que queda
+    en el borde. En la parte de abajo (piernas, pies), del todo; arriba (pelo, dedos), apenas."""
+    a = rgba[..., 3].astype(np.float32) / 255
+    rgb = rgba[..., :3].astype(np.float32) / 255
+    th = a.shape[0]
+    k = max(1.0, th / 1150)
+    q = max(3, int(2.6 * k)) | 1
+    core = cv2.erode((a > .97).astype(np.float32), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (q, q)))
+    cb = cv2.GaussianBlur(core, (0, 0), 2.2 * k)
+    ins = cv2.GaussianBlur(rgb * core[..., None], (0, 0), 2.2 * k) / np.maximum(cb, 1e-3)[..., None]
+    e = np.clip(1 - cv2.GaussianBlur(core, (0, 0), .6 * k), 0, 1) * np.clip(cb / .04, 0, 1)
+    low = (np.arange(th) >= th * .30)[:, None]
+    e = (e * np.where(low, 1.0, .35))[..., None]
+    out = rgba.copy()
+    out[..., :3] = np.clip((rgb * (1 - e) + np.minimum(ins, 1) * e) * 255 + .5, 0, 255).astype(np.uint8)
+    return out
+
+
+def _lowest(a: np.ndarray, frm: float = 0.66) -> np.ndarray:
+    """Por columna, la fila más baja con grupo (zapatos y también quien está sentado); -1 si no apoya."""
+    th = a.shape[0]
+    has = a.max(0) > .5
+    low = np.where(has, th - 1 - np.argmax(a[::-1] > .5, 0), -1)
+    return np.where(low > th * frm, low, -1)
+
+
+def ground_shadow(alpha: np.ndarray) -> tuple[np.ndarray, float]:
+    """Sombra en el suelo (RGBA negro) alineada con el recorte arriba a la izquierda y más alta que él: contacto
+    bajo cada columna que apoya (zapatos y quien se sienta: no flota), sombra hacia la cámara que se apaga y
+    oscuridad suave entre las piernas. Devuelve (imagen, alto / alto del recorte)."""
+    a = alpha.astype(np.float32) / 255
+    th, tw = a.shape
+    k = max(0.5, th / 1150)
+    low = _lowest(a)
+    D = int(95 * k)
+    H = th + D + int(10 * k)
+    con = np.zeros((H, tw), np.float32)
+    cast = np.zeros((H, tw), np.float32)
+    dec = np.exp(-np.arange(D) / (42 * k)).astype(np.float32)
+    for c in np.nonzero(low >= 0)[0]:
+        y = int(low[c])
+        con[max(0, y - int(4 * k)):y + int(7 * k), c] = 1
+        cast[y:y + D, c] = dec[:min(D, H - y)]
+    hull = np.zeros((H, tw), np.float32)
+    y70 = int(th * .70)
+    pts = np.argwhere(a[y70:] > .5)
+    if len(pts) > 3:
+        pts = pts[::max(1, len(pts) // 4000)][:, ::-1] + [0, y70]
+        cv2.fillConvexPoly(hull, cv2.convexHull(pts.astype(np.int32)), 1.0)
+        hull[:y70] = 0
+    amb = cv2.GaussianBlur(hull, (0, 0), 26 * k) * .66
+    c1 = np.clip(cv2.GaussianBlur(con, (0, 0), sigmaX=8 * k, sigmaY=5 * k) * 1.25, 0, .9)
+    c2 = np.clip(cv2.GaussianBlur(cast, (0, 0), sigmaX=15 * k, sigmaY=8 * k) * 1.05, 0, .86)
+    sh = 1 - (1 - np.clip(amb, 0, 1)) * (1 - c1) * (1 - c2)
+    out = np.zeros((H, tw, 4), np.uint8)
+    out[..., 3] = np.clip(sh * .94 * 255, 0, 255).astype(np.uint8)
+    return out, H / th
+
+
+def column_reflection(rgba: np.ndarray, strength: float = 0.20) -> tuple[np.ndarray, float]:
+    """Reflejo en el parqué columna a columna, desde donde apoya cada una (también quien se sienta), alineado
+    con el recorte arriba a la izquierda. Devuelve (imagen, alto / alto del recorte)."""
+    a = rgba[..., 3].astype(np.float32) / 255
+    th, tw = a.shape
+    k = max(0.5, th / 1150)
+    low = _lowest(a)
+    N = int(120 * k)
+    H = th + N
+    R = np.zeros((H, tw, 4), np.float32)
+    fd = np.linspace(1, 0, N, dtype=np.float32)
+    rgb = rgba[..., :3].astype(np.float32) / 255
+    for c in np.nonzero(low >= 0)[0]:
+        y = int(low[c])
+        n = min(N, y)
+        q = a[y - n + 1:y + 1, c][::-1] * fd[:n]
+        R[y + 1:y + 1 + n, c, 3] = q
+        R[y + 1:y + 1 + n, c, :3] = rgb[y - n + 1:y + 1, c][::-1]
+    R = cv2.GaussianBlur(R, (0, 0), sigmaX=5 * k, sigmaY=9 * k)
+    out = np.zeros((H, tw, 4), np.uint8)
+    out[..., :3] = np.clip(R[..., :3] / np.maximum(R[..., 3:], 1e-3) * 255, 0, 255).astype(np.uint8)
+    out[..., 3] = np.clip(R[..., 3] * strength * 255, 0, 255).astype(np.uint8)
+    return out, H / th
+
+
 # ------------------------------------------------------------------ el equipo en su sitio
 def trim(rgba: np.ndarray) -> np.ndarray:
     """Sin el transparente de alrededor."""
@@ -375,6 +510,9 @@ def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -
         w = h * tw / th
     x = slot_x + (slot_w - w) / 2
     y = floor_y - h * feet
+    flat = wide(d["w"], d["h"])
+    if flat:
+        rgba = edge_from_inside(rgba)
     key = hashlib.sha1(rgba[::7, ::7].tobytes()).hexdigest()[:12]
     team_path = os.path.join(folder, f"equipo_{key}.png")
     _save(team_path, rgba)
@@ -389,6 +527,19 @@ def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -
         if reg.size:
             el["adj"] = match_light(rgba[..., :3], rgba[..., 3], reg)
     new = []
+    if flat:                                               # apaisado: sombra y reflejo de cada columna que apoya
+        sh, kh = ground_shadow(rgba[..., 3])
+        sp = os.path.join(folder, f"sombra_{key}.png")
+        _save(sp, sh)
+        new.append(G.image_el(d, sp, x=x, y=y, w=w, h=h * kh, name="Sombra del equipo", champ={"role": "shadow"}))
+        if (bg or {}).get("champ", {}).get("kind", "basket") == "basket":
+            rf, kr = column_reflection(rgba)
+            rp = os.path.join(folder, f"reflejo_{key}.png")
+            _save(rp, rf)
+            new.append(G.image_el(d, rp, x=x, y=y, w=w, h=h * kr, name="Reflejo del equipo",
+                                  champ={"role": "reflection"}))
+        champ["placed"] = True
+        return new[::-1]                                   # reflejo debajo de la sombra
     sh = contact_shadow(rgba[..., 3])
     sp = os.path.join(folder, f"sombra_{key}.png")
     _save(sp, sh)

@@ -351,6 +351,8 @@ def campeones(d, kind="basket", word="CAMPEONES", season="26/27", sub=""):
     import champions as CH
     W, H = d["w"], d["h"]
     hz, fl = CH.layout(W, H)
+    if CH.wide(W, H):
+        return _campeones_wide(d, kind, word, season, sub)
     story = H / W > 1.6
     d["bg"] = "#05070F"
     cols = list(CH.DEFAULT_COLORS)
@@ -381,6 +383,45 @@ def campeones(d, kind="basket", word="CAMPEONES", season="26/27", sub=""):
     sub_el.update(name="Línea aparte (femenino, masculino…)", champ={"role": "sub"})
     import team_series as TS
     els = [bg, word, sub_el, team, crest, tag, year]
+    TS.arrange(d, els)
+    return els
+
+
+def _campeones_wide(d, kind, word, season, sub):
+    """Apaisado (4:3, 40 × 30 cm): el equipo grande y cerca, la palabra detrás de lado a lado, la línea aparte
+    arriba con una raya a cada lado, el escudo arriba a la izquierda y la temporada girada arriba a la derecha.
+    Lo coloca `team_series.arrange`."""
+    import champions as CH
+    import team_series as TS
+    W, H = d["w"], d["h"]
+    d["bg"] = "#05070F"
+    cols = list(CH.DEFAULT_COLORS)
+    bg = G.image_el(d, CH.background_png(int(W), int(H), kind, cols), x=0, y=0, w=W, h=H,
+                    name=f"Fondo: {CH.KINDS[kind].lower()} (cámbialo por una foto si quieres)",
+                    champ={"role": "bg", "kind": kind, "colors": cols, "painted": True})
+    ch = H * 0.155
+    crest = P(d, W * 0.027, H * 0.017, ch * 1.05, ch, name="Escudo (suelta aquí el escudo del club)",
+              champ={"role": "crest"})
+    shade = G.image_el(d, CH.shade_png(int(W), int(H), (0, 0, W * 0.215, H * 0.21)), x=0, y=0, w=W, h=H,
+                       name="Oscurecido del escudo", locked=True, champ={"role": "shade"})
+    word_el = T(d, word, "title", W * 0.035, H * 0.13, W * 0.93, H * 0.4, color="#FFFFFF", font="Impact",
+                bold=False, align="center", size=round(H * 0.3, 1), spacing=0.0)
+    word_el.update(name="Palabra", champ={"role": "word"},
+                   tfx={"type": "glow", "blur": 40, "alpha": 45, "color": cols[0]})
+    sub_el = T(d, sub, "title", W * 0.2, H * 0.026, W * 0.6, H * 0.05, color=cols[0], font="Bahnschrift",
+               bold=True, align="center", size=round(H * 0.043, 1), spacing=0.35)
+    sub_el.update(name="Línea aparte (femenino, masculino…)", champ={"role": "sub"})
+    rules = [R(d, 0, 0, W * 0.073, max(2.0, H * 0.0033), cols[0], name="Raya de la línea aparte",
+               champ={"role": "rule"}) for _ in range(2)]
+    tw, th = W * 0.176, H * 0.106
+    tag = R(d, W - tw - W * 0.024, H * 0.03, tw, th, cols[0], radius=th * 0.08, rot=-8.0,
+            name="Etiqueta de la temporada", champ={"role": "tag"})
+    year = T(d, season, "title", tag["x"], tag["y"], tw, th, color="#0A100C", font="Impact", bold=False,
+             align="center", size=round(th * 0.62, 1), rot=-8.0)
+    year.update(name="Temporada", champ={"role": "year"})
+    team = P(d, W * 0.05, H * 0.23, W * 0.9, H * 0.75, name="Equipo (suelta aquí la foto del grupo)",
+             champ={"role": "team"})
+    els = [bg, shade, word_el, sub_el, *rules, team, crest, tag, year]
     TS.arrange(d, els)
     return els
 
@@ -755,6 +796,8 @@ NEW = {
     "Equipo de la temporada 4:5": (equipo_temporada, "Instagram vertical 4:5", "Deporte"),
     "Equipo de la temporada · historia": (equipo_temporada, "Story / Reel", "Deporte"),
     "Equipo de la temporada · cartel A3": (equipo_temporada, "Póster A3", "Deporte"),
+    "Equipo de la temporada · cartel 40 × 30": (equipo_temporada, "Cartel 40 × 30 cm", "Deporte"),
+    "Equipo de la temporada · pantalla 4:3": (equipo_temporada, "Pantalla 4:3", "Deporte"),
     "Equipo de la temporada (fútbol)": (equipo_temporada_futbol, "Instagram cuadrado", "Deporte"),
     "Campeones": (campeones, "Instagram cuadrado", "Deporte"),
     "Galería entregada": (galeria_lista, "Instagram cuadrado", "Para tu negocio"),

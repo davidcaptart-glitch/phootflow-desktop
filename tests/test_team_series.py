@@ -73,6 +73,43 @@ class TestTeamSeries(unittest.TestCase):
         out = TS.export_all(s, cfg, os.path.join(cfg, "salida"))
         self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg", "Benjamín mixto.jpg"])
 
+    def test_wide_4_3(self):
+        """Apaisado: la palabra entre escudo y etiqueta, las cabezas en su tercio de abajo, el mismo tope de cabezas
+        para equipos distintos, fondo propio y aviso si es pequeño."""
+        from PIL import Image
+        cfg = tempfile.mkdtemp()
+        bgp = os.path.join(cfg, "fondo.png")
+        Image.fromarray(np.full((300, 400, 3), 40, np.uint8)).save(bgp)
+        s = TS.new()
+        s.update(size="screen", bg_image=bgp)
+        TS.add_team(s, _cut(os.path.join(cfg, "a.png")), "Benjamín", sub="mixto")
+        TS.add_team(s, _cut(os.path.join(cfg, "b.png"), n=3, w=500, h=520), "Alevín")
+        TS.update_all(s, cfg)
+        heads = []
+        for it in s["items"]:
+            import graphics_engine as G
+            d = G.load(it["design"])
+            W, H = d["w"], d["h"]
+            self.assertAlmostEqual(W / H, 4 / 3, 2)
+            by = {(e.get("champ") or {}).get("role"): e for e in d["elements"]}
+            gx0, gy0, gx1, gy1 = TS._glyphs(by["word"])
+            cr, tg, tm = by["crest"], by["tag"], by["team"]
+            self.assertFalse(gy0 < cr["y"] + cr["h"] and gx0 < cr["x"] + cr["w"])        # sin tocar el escudo
+            self.assertFalse(gy0 < tg["y"] + tg["h"] and gx1 > tg["x"])                   # ni la etiqueta
+            cover = (gy1 - tm["y"]) / (gy1 - gy0)
+            self.assertGreater(cover, 0.2)                                                # la tapan las cabezas…
+            self.assertLess(cover, 0.45)                                                  # …solo por abajo
+            self.assertAlmostEqual((tm["y"] + tm["h"]) / H, TS.WIDE_FEET, 2)               # pies en el suelo
+            heads.append(tm["y"] / H)
+            self.assertFalse(by["bg"]["champ"]["painted"])
+            roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
+            self.assertLess(roles.index("shadow"), roles.index("team"))
+            rules = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == "rule"]
+            self.assertEqual([r["hidden"] for r in rules], [not it["sub"]] * 2)
+        self.assertAlmostEqual(heads[0], heads[1], 2)                                     # mismo tope de cabezas
+        self.assertIn("se amplía", TS.bg_warning(bgp, "wide"))
+        self.assertEqual(TS.bg_warning(bgp, "nada") != "", True)
+
     def test_dialog(self):
         from team_series_ui import SeriesDialog
         cfg = tempfile.mkdtemp()

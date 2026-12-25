@@ -61,6 +61,8 @@ PRESETS = [
     ("Marketing", "Banner web", 1920, 600, "px"),
     ("Impresión", "Roll up 85 × 200", 850, 2000, "mm"),
     ("Impresión", "Póster A2", 420, 594, "mm"),
+    ("Impresión", "Cartel 40 × 30 cm", 400, 300, "mm"),
+    ("Presentaciones", "Pantalla 4:3", 2048, 1536, "px"),
 ]
 # categorías del diálogo «Crear un diseño» (las de PRESETS, en este orden)
 PRESET_GROUPS = ["Redes sociales", "Impresión", "Copias de foto", "Presentaciones", "Documentos", "Marketing"]

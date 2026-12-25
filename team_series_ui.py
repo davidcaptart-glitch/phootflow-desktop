@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDial
 import champions as CH
 import team_series as TS
 
-SIZE_NAMES = {"square": "Cuadrado", "portrait": "4:5", "story": "Historia", "poster": "Cartel A3"}
+SIZE_NAMES = {"wide": "Cartel 40 × 30 (4:3)", "screen": "Pantalla 4:3", "square": "Cuadrado", "portrait": "4:5",
+              "story": "Historia", "poster": "Cartel A3"}
 
 
 class SeriesDialog(QDialog):
@@ -53,6 +54,10 @@ class SeriesDialog(QDialog):
             top.addWidget(QLabel(lab))
             top.addWidget(w)
         top.addWidget(self.crest_btn)
+        self.bg_btn = QPushButton("Fondo ✓" if self.s.get("bg_image") else "Fondo…")
+        self.bg_btn.setToolTip("El fondo de todos los carteles: el pintado o una imagen tuya")
+        self.bg_btn.clicked.connect(lambda: self.pick_bg(None))
+        top.addWidget(self.bg_btn)
         top.addStretch(1)
         lay.addLayout(top)
         self.table = QTableWidget(0, 5)
@@ -135,6 +140,31 @@ class SeriesDialog(QDialog):
         if p:
             self.s["crest"] = p
             self.crest_btn.setText("Escudo ✓")
+
+    def pick_bg(self, it=None):
+        """Fondo común (o de una fila, `it`): el pintado o una imagen propia; avisa si es pequeña para la medida."""
+        from PySide6.QtWidgets import QMenu
+        target = it if it is not None else self.s
+        m = QMenu(self)
+        own = m.addAction("Usar una imagen mía…")
+        painted = m.addAction("El pintado de PhootFlow" if it is None else "El común de la serie")
+        btn = self.bg_btn if it is None else None
+        act = m.exec(btn.mapToGlobal(btn.rect().bottomLeft()) if btn else self.cursor().pos())
+        if act is painted:
+            target.pop("bg_image", None)
+        elif act is own:
+            p, _ = QFileDialog.getOpenFileName(self, "Imagen de fondo", "", "Imágenes (*.png *.jpg *.jpeg *.webp *.tif *.tiff)")
+            if not p:
+                return
+            target["bg_image"] = p
+            self.common()
+            note = TS.bg_warning(p, self.s.get("size", "wide"))
+            if note:
+                QMessageBox.information(self, "Fondo", note)
+        else:
+            return
+        if it is None:
+            self.bg_btn.setText("Fondo ✓" if self.s.get("bg_image") else "Fondo…")
 
     def pick_colors(self, it, btn):
         cols = list(it.get("colors") or self.s.get("colors") or CH.DEFAULT_COLORS)
