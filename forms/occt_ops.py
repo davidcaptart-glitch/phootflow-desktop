@@ -699,6 +699,8 @@ def _target(st: State, s: dict) -> str:
     ids = [s["body"]] if s.get("body") else []
     if t == "loft" and not ids:
         ids = [k for x in s["sections"] if x["sketch"] in st.sketches and (k := _plane_home(st, st.sketches[x["sketch"]][1]["plane"]))]
+    if t == "split" and not ids:
+        ids = [k] if (k := _plane_home(st, s["plane"])) else []
     if t == "relief":
         ids = [s["face"].get("body") or st.first]
     if t in ("hole", "slot", "extrude", "revolve", "tube") and s.get("sketch") and not ids:
@@ -1658,6 +1660,11 @@ def op_relief(st: State, s: dict) -> None:
     go(st, s)
 
 
+def op_split(st: State, s: dict) -> None:
+    from .occt_split import op_split as go
+    go(st, s)
+
+
 def op_tube(st: State, s: dict) -> None:
     from .occt_tube import op_tube as go
     go(st, s)
@@ -1673,7 +1680,7 @@ def op_helper(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"helper": op_helper, "tube": op_tube, "loft": op_loft, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+APPLY = {"helper": op_helper, "tube": op_tube, "loft": op_loft, "split": op_split, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
