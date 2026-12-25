@@ -74,6 +74,41 @@ def roles(d: dict) -> dict:
     return out
 
 
+ROLE_WORDS = {"bg": "el fondo", "person": "la persona", "title": "el título", "info": "un texto de abajo",
+              "logo": "un logo", "badge": "una etiqueta", "sponsor": "un patrocinador", "free": "algo suelto"}
+
+
+def doubts(d: dict) -> list[dict]:
+    """Los papeles que solo se adivinan (D-433: aceptar la vista previa es confirmarlos; de los dudosos se avisa y se
+    pueden cambiar): la persona elegida solo por su tamaño y lo que se queda «suelto». [{id, label, role, why}]."""
+    import graphics_versions as GV
+    rl = roles(d)
+    out = []
+    for e in d.get("elements") or []:
+        i = e.get("id")
+        if not i or i not in rl or e.get("role") or (e.get("champ") or {}).get("role"):
+            continue
+        r = rl[i]
+        if r == "person" and "persona" not in (e.get("name") or "").lower():
+            why = "Lo trato como la persona porque es lo más grande."
+        elif r == "free":
+            why = "No sé qué es: lo dejo donde está, a la misma escala."
+        else:
+            continue
+        out.append({"id": i, "label": GV.label(e), "role": r, "why": why})
+    return out
+
+
+def set_role(d: dict, eid: str, role: str) -> None:
+    """El papel elegido por la persona se guarda en el elemento (`role`) y manda sobre lo adivinado."""
+    import graphics_versions as GV
+    if role not in ROLES:
+        raise ValueError(role)
+    for e in GV._elements(d):
+        if e.get("id") == eid:
+            e["role"] = role
+
+
 # ------------------------------------------------------------------ medir y encajar
 
 def _ink(e):

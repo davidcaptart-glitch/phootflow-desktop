@@ -315,7 +315,9 @@ class CreateDialog(QDialog):
         self.view = view
         self.setWindowTitle("Otra versión de este diseño")
         self.resize(1240, 660)
-        self.d = GV.stored(view.d)
+        self.d = copy.deepcopy(GV.stored(view.d))
+        G.ensure_pages(self.d)
+        self.roles: dict = {}                        # papeles que la persona ha cambiado en «en grande»
         self.chosen: dict = {}                       # nombre → {"w", "h", "layout", "on"}
         have = {(v["w"], v["h"]) for v in self.d.get("versions") or []} | {(self.d["w"], self.d["h"])}
         for name, w, h, on in FORMATS:
@@ -437,6 +439,8 @@ class CreateDialog(QDialog):
         self.same = VK.note("", "muted")
         self.same.setWordWrap(True)
         left.addWidget(self.same)
+        self.doubt_box = QVBoxLayout()
+        left.addLayout(self.doubt_box)
         left.addWidget(self._section("PROBAR OTRA COLOCACIÓN"))
         seg = QHBoxLayout()
         self.lay_group = QButtonGroup(self)
@@ -521,10 +525,36 @@ class CreateDialog(QDialog):
             self.same.setText("Nada más ha cambiado: lo he comparado con tu diseño.")
         self.same.style().unpolish(self.same)
         self.same.style().polish(self.same)
+        while self.doubt_box.count():
+            w = self.doubt_box.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+        for x in GR.doubts(self.d):
+            card = QFrame()
+            card.setObjectName("wsCard")
+            cv = QVBoxLayout(card)
+            cv.setContentsMargins(8, 6, 8, 6)
+            t = QLabel(f"¿{x['label'][:1].upper() + x['label'][1:]}?")
+            t.setObjectName("cardTitle")
+            cv.addWidget(t)
+            cv.addWidget(VK.note(x["why"], "warn"))
+            box = QComboBox()
+            for r in GR.ROLES:
+                box.addItem(GR.ROLE_WORDS[r], r)
+            box.setCurrentIndex(GR.ROLES.index(x["role"]))
+            box.currentIndexChanged.connect(lambda _i, eid=x["id"], b=box: self.set_role(eid, b.currentData()))
+            cv.addWidget(box)
+            self.doubt_box.addWidget(card)
         side = 380
         self.orig.setPixmap(thumb(GV.view(self.d, GV.MAIN), side))
         self.new.setPixmap(thumb(preview(self.d, s["w"], s["h"], s["layout"]), side))
         self.new_cap.setText(self._cur)
+
+    def set_role(self, eid: str, role: str):
+        """Cambiar un papel dudoso: se ve al momento; se guarda al crear las versiones (en el mismo paso)."""
+        self.roles[eid] = role
+        GR.set_role(self.d, eid, role)
+        self._paint_big()
 
     def _layout(self, b):
         self.chosen[self._cur]["layout"] = b.property("layout")
@@ -539,18 +569,20 @@ class CreateDialog(QDialog):
 
     def create(self):
         made = create_versions(self.view, [(n, s["w"], s["h"], s["layout"]) for n, s in self.chosen.items()
-                                           if s["on"]])
+                                           if s["on"]], self.roles)
         if made:
             self.accept()
 
 
-def create_versions(view, formats) -> list:
+def create_versions(view, formats, roles: dict | None = None) -> list:
     """Las versiones en el diseño abierto, en un solo paso del historial. Las que cambiarían algo más que el sitio y
-    el tamaño (D-426) no se crean."""
+    el tamaño (D-426) no se crean. `roles` = los papeles que la persona cambió (van en el mismo paso)."""
     d = view.d
     was = GV.active(d)
     G.sync_page(d)
     GV.deactivate(d)
+    for eid, r in (roles or {}).items():
+        GR.set_role(d, eid, r)
     made = []
     for name, w, h, layout in formats:
         if GR.check(d, w, h, layout):

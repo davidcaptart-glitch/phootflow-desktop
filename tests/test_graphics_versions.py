@@ -299,3 +299,37 @@ class TestActiveVersion(unittest.TestCase):
         self.assertAlmostEqual(e["w"], 100, delta=0.5)                            # a la escala de la principal
         self.assertEqual(GV.status(d, v["id"])["state"], "ok")
         self.assertEqual(GV.status(d, w["id"])["state"], "behind")
+
+
+class TestDoubtsAndOldApp(unittest.TestCase):
+    """D-433: los papeles dudosos se dicen y se cambian; un PhootFlow anterior abre y guarda sin perder versiones."""
+
+    def test_doubts(self):
+        import graphics_relayout as GR
+        d = _poster()
+        self.assertEqual(GR.doubts(d), [])                     # «la persona» por su nombre: no hay duda
+        _el(d, "la persona")["name"] = ""
+        star = G.base_el("shape", 500, 700, 60, 60, name="la estrella")
+        d["elements"].append(star)
+        G.sync_page(d)
+        got = {x["label"]: x["role"] for x in GR.doubts(d)}
+        self.assertEqual(got.get("la estrella"), "free")
+        self.assertIn("person", got.values())                  # por tamaño: se avisa
+        GR.set_role(d, star["id"], "badge")
+        self.assertEqual(GR.roles(d)[star["id"]], "badge")     # lo elegido manda
+        self.assertNotIn("la estrella", {x["label"] for x in GR.doubts(d)})
+
+    def test_old_app_keeps_versions(self):
+        import json
+        import tempfile
+        d = _poster()
+        GV.add(d, "Historia", 1080, 1920)
+        folder = tempfile.mkdtemp()
+        p = G.save(GV.stored(d), folder)
+        old = G.load(p)                                         # lo que hace una versión anterior: cargar,
+        old["elements"][0]["fill"] = "#112233"                  # cambiar algo y guardar el diseño entero
+        G.save(old, folder)
+        with open(p, encoding="utf-8") as f:
+            back = json.load(f)
+        self.assertEqual(len(back["versions"]), 1)              # las versiones siguen ahí
+        self.assertNotIn("version_active", back)               # la abierta nunca va al disco

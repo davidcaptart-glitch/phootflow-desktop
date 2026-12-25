@@ -33,6 +33,7 @@ class VersionsViewTest(unittest.TestCase):
         self.assertEqual(dlg.b_create.text(), "Crear 4 versiones")
         dlg.big("Cuadrado")
         self.assertEqual(dlg.same.text(), "Nada más ha cambiado: lo he comparado con tu diseño.")
+        self.assertEqual(dlg.doubt_box.count(), 0)                                # nada dudoso en este cartel
         dlg.stack.setCurrentIndex(0)
         n_undo = len(v.undo_st)
         dlg.create()
@@ -180,3 +181,30 @@ class TemplatesViewTest(unittest.TestCase):
         c, m = rev.checks[0]
         self.assertFalse(c.isEnabled())
         self.assertIn("Entregado", m["text"])
+
+
+class DoubtsViewTest(unittest.TestCase):
+    """Un papel dudoso se dice en «en grande», se cambia y se guarda en el mismo paso que las versiones."""
+
+    def test_change_role(self):
+        import graphics_relayout as GR
+        v = graphics.GraphicsView(tempfile.mkdtemp())
+        self.addCleanup(v.shutdown)
+        d = _poster()
+        star = G.base_el("shape", 500, 700, 60, 60, name="la estrella")
+        d["elements"].append(star)
+        G.sync_page(d)
+        v.load_design(d)
+        dlg = GVU.CreateDialog(v)
+        dlg.big("Cuadrado")
+        self.assertEqual(dlg.doubt_box.count(), 1)
+        dlg.set_role(star["id"], "badge")
+        self.assertNotIn("role", _el(v.d, "la estrella"))                          # aún no se ha creado nada
+        n_undo = len(v.undo_st)
+        dlg.create()
+        self.assertEqual(_el(v.d, "la estrella")["role"], "badge")
+        self.assertEqual(len(v.undo_st), n_undo + 1)                              # todo en un paso
+        v.undo()
+        self.assertNotIn("role", _el(v.d, "la estrella"))
+        self.assertFalse(v.d.get("versions"))
+        self.assertEqual(GR.roles(v.d)[star["id"]], "free")
