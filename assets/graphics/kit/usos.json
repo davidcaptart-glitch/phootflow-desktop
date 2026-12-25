@@ -1,0 +1,1046 @@
+{
+ "version": 1,
+ "uses": [
+  {
+   "id": "mockup",
+   "name": "Maqueta de una prenda u objeto",
+   "family": "fuera",
+   "fields": [],
+   "formats": [],
+   "seen": 21
+  },
+  {
+   "id": "video",
+   "name": "Pieza de vídeo o su portada animada",
+   "family": "fuera",
+   "fields": [],
+   "formats": [],
+   "seen": 15
+  },
+  {
+   "id": "funcion",
+   "name": "Función del programa, no plantilla",
+   "family": "fuera",
+   "fields": [],
+   "formats": [],
+   "seen": 25
+  },
+  {
+   "id": "partido",
+   "name": "Partido: previa o cartel",
+   "family": "deporte",
+   "fields": ["Equipo local", "Equipo visitante", "Competición", "Fecha", "Hora", "Campo", "Foto", "Escudos", "Patrocinador"],
+   "formats": ["4:5", "1:1", "9:16", "A3"],
+   "seen": 4
+  },
+  {
+   "id": "alineacion",
+   "name": "Alineación",
+   "family": "deporte",
+   "fields": ["Once con dorsales", "Suplentes", "Entrenador", "Rival", "Foto"],
+   "formats": ["4:5", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "resultado",
+   "name": "Resultado final",
+   "family": "deporte",
+   "fields": ["Equipos", "Marcador", "Goleadores", "Competición", "Foto"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "estadisticas",
+   "name": "Estadísticas",
+   "family": "deporte",
+   "fields": ["Equipos o jugador", "5-6 datos", "Foto"],
+   "formats": ["4:5", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "clasificacion",
+   "name": "Clasificación",
+   "family": "deporte",
+   "fields": ["Equipos", "Puntos", "Jornada"],
+   "formats": ["4:5", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "calendario_liga",
+   "name": "Calendario de partidos o torneos",
+   "family": "deporte",
+   "fields": ["Lista de fechas y rivales", "Temporada"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 2
+  },
+  {
+   "id": "fichaje",
+   "name": "Fichaje o presentación",
+   "family": "deporte",
+   "fields": ["Nombre", "Dorsal", "Puesto", "Foto"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "mvp",
+   "name": "Mejor jugador",
+   "family": "deporte",
+   "fields": ["Nombre", "Dorsal", "Dato", "Foto", "Patrocinador"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "equipacion",
+   "name": "Presentación de equipación",
+   "family": "deporte",
+   "fields": ["Nombre", "Temporada", "Foto", "Dónde comprarla"],
+   "formats": ["4:5", "9:16"],
+   "seen": 3
+  },
+  {
+   "id": "patrocinador",
+   "name": "Nuevo patrocinador",
+   "family": "deporte",
+   "fields": ["Marca", "Logo", "Frase", "Escudo"],
+   "formats": ["4:5", "1:1"],
+   "seen": 1
+  },
+  {
+   "id": "ganadores",
+   "name": "Ganadores y podio",
+   "family": "deporte",
+   "fields": ["Nombres", "Puesto", "Prueba", "Foto"],
+   "formats": ["4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "torneo",
+   "name": "Torneo o competición",
+   "family": "deporte",
+   "fields": ["Nombre", "Fecha", "Lugar", "Categorías", "Inscripción", "Premios", "Patrocinadores"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 11
+  },
+  {
+   "id": "carrera",
+   "name": "Carrera o travesía popular",
+   "family": "deporte",
+   "fields": ["Nombre", "Distancias", "Fecha", "Salida", "Inscripción"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 6
+  },
+  {
+   "id": "dorsal",
+   "name": "Dorsal de carrera",
+   "family": "deporte",
+   "fields": ["Número", "Nombre", "Prueba", "Patrocinadores"],
+   "formats": ["A5"],
+   "seen": 1
+  },
+  {
+   "id": "hoja_rodaje",
+   "name": "Hoja de rodaje",
+   "family": "documento",
+   "fields": ["Horario", "Equipo", "Direcciones"],
+   "formats": ["A4"],
+   "seen": 1
+  },
+  {
+   "id": "pruebas",
+   "name": "Pruebas de selección o captación",
+   "family": "deporte",
+   "fields": ["Equipo", "Categoría", "Fechas", "Contacto"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 5
+  },
+  {
+   "id": "campus",
+   "name": "Campus o campamento",
+   "family": "deporte",
+   "fields": ["Nombre", "Fechas", "Edades", "Precio", "Inscripción", "Foto"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 3
+  },
+  {
+   "id": "reto",
+   "name": "Reto de varios días",
+   "family": "deporte",
+   "fields": ["Nombre", "Días", "Tareas"],
+   "formats": ["4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "plan_semana",
+   "name": "Plan o planificador semanal",
+   "family": "común",
+   "fields": ["Días", "Tareas", "Notas"],
+   "formats": ["A4", "4:5"],
+   "seen": 3
+  },
+  {
+   "id": "horario_clases",
+   "name": "Horario de clases",
+   "family": "común",
+   "fields": ["Días", "Horas", "Clases"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 1
+  },
+  {
+   "id": "savethedate",
+   "name": "Reserva la fecha",
+   "family": "celebración",
+   "fields": ["Nombres", "Fecha", "Lugar", "Foto"],
+   "formats": ["4:5", "1:1", "9:16", "A3"],
+   "seen": 1
+  },
+  {
+   "id": "inv_boda",
+   "name": "Invitación de boda o aniversario de boda",
+   "family": "celebración",
+   "fields": ["Nombres", "Fecha", "Hora", "Lugar", "Confirmación"],
+   "formats": ["13×18", "4:5", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "inv_cumple",
+   "name": "Invitación de cumpleaños",
+   "family": "celebración",
+   "fields": ["Nombre", "Edad", "Fecha", "Hora", "Lugar", "Confirmación"],
+   "formats": ["4:5", "1:1", "9:16", "A3"],
+   "seen": 6
+  },
+  {
+   "id": "inv_religiosa",
+   "name": "Bautizo o comunión",
+   "family": "celebración",
+   "fields": ["Nombre", "Fecha", "Iglesia", "Celebración", "Foto"],
+   "formats": ["13×18", "4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "inv_bebe",
+   "name": "Fiesta del bebé",
+   "family": "celebración",
+   "fields": ["Nombre", "Fecha", "Lugar", "Confirmación"],
+   "formats": ["4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "inv_despedida",
+   "name": "Despedida, jubilación o graduación",
+   "family": "celebración",
+   "fields": ["Nombre", "Motivo", "Fecha", "Lugar"],
+   "formats": ["4:5", "9:16"],
+   "seen": 4
+  },
+  {
+   "id": "juegos_fiesta",
+   "name": "Juegos para imprimir",
+   "family": "celebración",
+   "fields": ["Título", "Casillas"],
+   "formats": ["A4", "A5"],
+   "seen": 4
+  },
+  {
+   "id": "programa_boda",
+   "name": "Programa, horario o menú del día",
+   "family": "celebración",
+   "fields": ["Nombres", "Momentos con hora", "Menú"],
+   "formats": ["13×18", "A3"],
+   "seen": 2
+  },
+  {
+   "id": "mesas",
+   "name": "Plano de mesas",
+   "family": "celebración",
+   "fields": ["Nombres", "Mesas", "Invitados"],
+   "formats": ["A2", "A3"],
+   "seen": 2
+  },
+  {
+   "id": "tarjeta_mesa",
+   "name": "Tarjeta de sitio o de mesa",
+   "family": "celebración",
+   "fields": ["Nombre", "Mesa"],
+   "formats": ["9×5 cm"],
+   "seen": 1
+  },
+  {
+   "id": "bienvenida",
+   "name": "Cartel de bienvenida",
+   "family": "celebración",
+   "fields": ["Nombres", "Fecha", "Frase"],
+   "formats": ["A2", "A3"],
+   "seen": 1
+  },
+  {
+   "id": "cuenta_atras",
+   "name": "Cuenta atrás",
+   "family": "común",
+   "fields": ["Qué", "Días que faltan", "Fecha"],
+   "formats": ["1:1", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "gracias",
+   "name": "Tarjeta de agradecimiento",
+   "family": "común",
+   "fields": ["Frase", "Nombre", "Foto o logo"],
+   "formats": ["10×15", "1:1"],
+   "seen": 4
+  },
+  {
+   "id": "fotomaton",
+   "name": "Tira de fotomatón",
+   "family": "celebración",
+   "fields": ["3-4 fotos", "Nombre", "Fecha"],
+   "formats": ["5×15 cm"],
+   "seen": 1
+  },
+  {
+   "id": "vestimenta",
+   "name": "Cómo ir vestido",
+   "family": "celebración",
+   "fields": ["Colores", "Texto", "Fotos"],
+   "formats": ["1:1", "9:16"],
+   "seen": 1
+  },
+  {
+   "id": "confirmacion",
+   "name": "Confirmar asistencia y control",
+   "family": "celebración",
+   "fields": ["Nombres", "Fecha límite", "Contacto o QR"],
+   "formats": ["13×18", "9:16"],
+   "seen": 3
+  },
+  {
+   "id": "qr_fotos",
+   "name": "QR para subir o ver fotos",
+   "family": "celebración",
+   "fields": ["Frase", "QR", "Nombre del evento"],
+   "formats": ["A5", "A4"],
+   "seen": 3
+  },
+  {
+   "id": "pulsera",
+   "name": "Pulsera o acreditación",
+   "family": "noche",
+   "fields": ["Evento", "Tipo de pase", "Fecha", "Código"],
+   "formats": ["pulsera", "9×13 cm"],
+   "seen": 2
+  },
+  {
+   "id": "mapa_evento",
+   "name": "Mapa ilustrado",
+   "family": "celebración",
+   "fields": ["Zonas", "Leyenda", "Título"],
+   "formats": ["A3"],
+   "seen": 1
+  },
+  {
+   "id": "feria",
+   "name": "Mercadillo o feria",
+   "family": "celebración",
+   "fields": ["Nombre", "Fechas", "Lugar", "Horario"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 2
+  },
+  {
+   "id": "photocall",
+   "name": "Fondo de fiesta",
+   "family": "celebración",
+   "fields": ["Nombre", "Fecha", "Motivo que se repite"],
+   "formats": ["gran formato"],
+   "seen": 1
+  },
+  {
+   "id": "gala",
+   "name": "Gala o aniversario de empresa",
+   "family": "común",
+   "fields": ["Motivo", "Fecha", "Lugar", "Hora", "Vestimenta"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 3
+  },
+  {
+   "id": "flyer_noche",
+   "name": "Fiesta o noche temática",
+   "family": "noche",
+   "fields": ["Nombre", "Artistas", "Fecha", "Hora", "Sala", "Entradas"],
+   "formats": ["4:5", "1:1", "9:16", "A3"],
+   "seen": 31
+  },
+  {
+   "id": "lineup",
+   "name": "Cartel de artistas",
+   "family": "noche",
+   "fields": ["Festival", "Artistas por orden", "Fechas", "Lugar"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 3
+  },
+  {
+   "id": "horarios_artistas",
+   "name": "Horarios de artistas",
+   "family": "noche",
+   "fields": ["Artistas con hora", "Sala", "Fecha"],
+   "formats": ["9:16", "4:5"],
+   "seen": 1
+  },
+  {
+   "id": "entrada",
+   "name": "Entrada o ticket",
+   "family": "noche",
+   "fields": ["Evento", "Fecha", "Sitio", "Código o QR"],
+   "formats": ["ticket"],
+   "seen": 5
+  },
+  {
+   "id": "lista_invitados",
+   "name": "Lista de invitados y mesas VIP",
+   "family": "noche",
+   "fields": ["Sala", "Fecha", "Condiciones", "Contacto"],
+   "formats": ["9:16", "1:1"],
+   "seen": 2
+  },
+  {
+   "id": "espectaculo",
+   "name": "Espectáculo, concierto o estreno",
+   "family": "noche",
+   "fields": ["Título", "Fecha", "Sala", "Reparto", "Entradas"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 3
+  },
+  {
+   "id": "dossier_artista",
+   "name": "Dossier de artista",
+   "family": "noche",
+   "fields": ["Nombre", "Biografía", "Fotos", "Contacto"],
+   "formats": ["A4"],
+   "seen": 1
+  },
+  {
+   "id": "carta",
+   "name": "Carta o menú",
+   "family": "comida",
+   "fields": ["Secciones", "Platos", "Precios", "Alérgenos"],
+   "formats": ["A4", "A3", "9:16"],
+   "seen": 12
+  },
+  {
+   "id": "menu_dia",
+   "name": "Menú o plato del día",
+   "family": "comida",
+   "fields": ["Platos", "Precio", "Horario"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 5
+  },
+  {
+   "id": "qr_mesa",
+   "name": "QR de mesa",
+   "family": "comida",
+   "fields": ["Frase", "QR", "Nombre"],
+   "formats": ["A6", "tarjeta plegada"],
+   "seen": 3
+  },
+  {
+   "id": "plato_nuevo",
+   "name": "Plato, cóctel o sabor nuevo",
+   "family": "comida",
+   "fields": ["Nombre", "Foto", "Descripción", "Precio"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "receta",
+   "name": "Receta por pasos",
+   "family": "comida",
+   "fields": ["Título", "Ingredientes", "Pasos", "Fotos"],
+   "formats": ["carrusel 4:5"],
+   "seen": 3
+  },
+  {
+   "id": "reparto",
+   "name": "Zona de reparto o ruta",
+   "family": "comida",
+   "fields": ["Zonas", "Horario", "Pedidos"],
+   "formats": ["4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "tarjeta_visita",
+   "name": "Tarjeta de visita o digital",
+   "family": "común",
+   "fields": ["Nombre", "Cargo", "Contacto", "QR", "Logo"],
+   "formats": ["8,5×5,5 cm", "9:16"],
+   "seen": 4
+  },
+  {
+   "id": "cata",
+   "name": "Cata o visita",
+   "family": "comida",
+   "fields": ["Tema", "Fecha", "Lugar", "Precio", "Plazas"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 8
+  },
+  {
+   "id": "reserva_mesa",
+   "name": "Reserva de mesa",
+   "family": "comida",
+   "fields": ["Local", "Horario", "Contacto", "Foto"],
+   "formats": ["4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "encargo_comida",
+   "name": "Encargos y preventa de comida",
+   "family": "comida",
+   "fields": ["Producto", "Fecha de recogida", "Pedido"],
+   "formats": ["4:5", "9:16"],
+   "seen": 3
+  },
+  {
+   "id": "formulario",
+   "name": "Hoja de pedido o formulario",
+   "family": "documento",
+   "fields": ["Datos del cliente", "Tabla", "Firma"],
+   "formats": ["A4"],
+   "seen": 5
+  },
+  {
+   "id": "curso",
+   "name": "Curso, taller o clases",
+   "family": "común",
+   "fields": ["Nombre", "Fechas", "Horario", "Precio", "Plazas", "Inscripción", "Foto"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 50
+  },
+  {
+   "id": "ponencia",
+   "name": "Agenda o conferencia",
+   "family": "común",
+   "fields": ["Título", "Ponentes", "Horario", "Lugar"],
+   "formats": ["4:5", "A3", "16:9"],
+   "seen": 4
+  },
+  {
+   "id": "antes_despues",
+   "name": "Antes y después",
+   "family": "común",
+   "fields": ["Dos fotos", "Título", "Frase"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 27
+  },
+  {
+   "id": "testimonio",
+   "name": "Testimonio o reseña",
+   "family": "común",
+   "fields": ["Frase", "Nombre", "Estrellas", "Foto"],
+   "formats": ["1:1", "4:5", "9:16"],
+   "seen": 5
+  },
+  {
+   "id": "sorteo",
+   "name": "Sorteo",
+   "family": "común",
+   "fields": ["Premio", "Pasos", "Fecha límite", "Foto"],
+   "formats": ["1:1", "4:5", "9:16"],
+   "seen": 4
+  },
+  {
+   "id": "votacion",
+   "name": "Votación o comparación A/B",
+   "family": "común",
+   "fields": ["Pregunta", "Opción A", "Opción B"],
+   "formats": ["9:16", "1:1"],
+   "seen": 3
+  },
+  {
+   "id": "vale",
+   "name": "Vale regalo",
+   "family": "común",
+   "fields": ["Importe o servicio", "Para", "De", "Código", "Caducidad"],
+   "formats": ["21×10 cm", "1:1"],
+   "seen": 3
+  },
+  {
+   "id": "fidelidad",
+   "name": "Tarjeta de sellos",
+   "family": "común",
+   "fields": ["Casillas", "Premio", "Logo"],
+   "formats": ["8,5×5,5 cm"],
+   "seen": 3
+  },
+  {
+   "id": "grabado",
+   "name": "Placa o pieza grabada",
+   "family": "grabado",
+   "fields": ["Nombre", "Fecha", "Frase", "Logo"],
+   "formats": ["medida de la pieza"],
+   "seen": 51
+  },
+  {
+   "id": "cupon",
+   "name": "Cupón o descuento",
+   "family": "común",
+   "fields": ["Descuento", "Código", "Condiciones", "Fecha"],
+   "formats": ["1:1", "4:5", "9:16"],
+   "seen": 7
+  },
+  {
+   "id": "rebajas",
+   "name": "Rebajas o liquidación",
+   "family": "común",
+   "fields": ["Descuento", "Fechas", "Condiciones", "Foto"],
+   "formats": ["1:1", "4:5", "9:16", "A3"],
+   "seen": 13
+  },
+  {
+   "id": "tarifas",
+   "name": "Tarifas y paquetes",
+   "family": "común",
+   "fields": ["Servicios", "Precios", "Contacto"],
+   "formats": ["4:5", "9:16", "A4"],
+   "seen": 17
+  },
+  {
+   "id": "faq",
+   "name": "Preguntas frecuentes",
+   "family": "común",
+   "fields": ["Preguntas", "Respuestas"],
+   "formats": ["carrusel 4:5"],
+   "seen": 3
+  },
+  {
+   "id": "guia_medidas",
+   "name": "Guía de tallas o medidas",
+   "family": "común",
+   "fields": ["Tabla", "Dibujo", "Cómo medir"],
+   "formats": ["4:5", "9:16", "A4"],
+   "seen": 10
+  },
+  {
+   "id": "guia_tipos",
+   "name": "Guía visual de tipos",
+   "family": "común",
+   "fields": ["5-8 variantes con dibujo y nombre"],
+   "formats": ["4:5", "carrusel"],
+   "seen": 7
+  },
+  {
+   "id": "cuidados",
+   "name": "Tarjeta de cuidados",
+   "family": "común",
+   "fields": ["Pasos o símbolos", "Contacto"],
+   "formats": ["10×15", "4:5"],
+   "seen": 14
+  },
+  {
+   "id": "pasos",
+   "name": "Paso a paso o consejos",
+   "family": "común",
+   "fields": ["Título", "3-6 pasos", "Dibujos o fotos"],
+   "formats": ["carrusel 4:5", "A4"],
+   "seen": 23
+  },
+  {
+   "id": "infografia",
+   "name": "Infografía o informe con datos",
+   "family": "común",
+   "fields": ["Título", "Cifras", "Gráfico", "Fuente"],
+   "formats": ["4:5", "A4"],
+   "seen": 10
+  },
+  {
+   "id": "certificado",
+   "name": "Certificado o garantía",
+   "family": "documento",
+   "fields": ["Titular", "Texto", "Fecha", "Firma", "Número"],
+   "formats": ["A5", "A4"],
+   "seen": 4
+  },
+  {
+   "id": "propuesta",
+   "name": "Propuesta, dossier o presentación",
+   "family": "documento",
+   "fields": ["Portada", "Secciones", "Fotos", "Contacto"],
+   "formats": ["A4", "16:9"],
+   "seen": 17
+  },
+  {
+   "id": "cv",
+   "name": "Currículum",
+   "family": "documento",
+   "fields": ["Nombre", "Experiencia", "Formación", "Contacto"],
+   "formats": ["A4"],
+   "seen": 1
+  },
+  {
+   "id": "moodboard",
+   "name": "Tablero de ideas, materiales o colores",
+   "family": "común",
+   "fields": ["5-9 fotos", "Colores", "Título"],
+   "formats": ["4:5", "16:9", "A3"],
+   "seen": 11
+  },
+  {
+   "id": "carrusel_marca",
+   "name": "Identidad o marca nueva",
+   "family": "marca",
+   "fields": ["Logo", "Colores", "Letras", "Frase"],
+   "formats": ["carrusel 4:5"],
+   "seen": 4
+  },
+  {
+   "id": "logo",
+   "name": "Logotipo o mascota",
+   "family": "marca",
+   "fields": ["Nombre", "Símbolo"],
+   "formats": ["1:1"],
+   "seen": 2
+  },
+  {
+   "id": "gran_formato",
+   "name": "Lona, rótulo o soporte grande",
+   "family": "rótulo",
+   "fields": ["Nombre", "Frase corta", "Contacto", "Logo"],
+   "formats": ["a medida"],
+   "seen": 22
+  },
+  {
+   "id": "portada_audio",
+   "name": "Portada de pódcast, disco o canal",
+   "family": "común",
+   "fields": ["Título", "Autor", "Foto o dibujo"],
+   "formats": ["1:1", "16:9"],
+   "seen": 13
+  },
+  {
+   "id": "calendario_mes",
+   "name": "Calendario de mes o de pared",
+   "family": "común",
+   "fields": ["Mes", "Días", "Fotos o dibujos"],
+   "formats": ["A3", "A4", "4:5"],
+   "seen": 4
+  },
+  {
+   "id": "apertura",
+   "name": "Apertura o inauguración",
+   "family": "común",
+   "fields": ["Local", "Fecha", "Lugar", "Oferta"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 4
+  },
+  {
+   "id": "hueco_agenda",
+   "name": "Agenda abierta o último hueco",
+   "family": "común",
+   "fields": ["Fechas libres", "Contacto"],
+   "formats": ["9:16", "4:5"],
+   "seen": 13
+  },
+  {
+   "id": "franquicia",
+   "name": "Se busca socio, franquicia o embajador",
+   "family": "común",
+   "fields": ["Oportunidad", "Condiciones", "Contacto"],
+   "formats": ["4:5", "A4"],
+   "seen": 3
+  },
+  {
+   "id": "sesion_fotos",
+   "name": "Sesión de fotos",
+   "family": "retrato",
+   "fields": ["Tipo", "Fecha", "Precio", "Reserva", "1-3 fotos"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 19
+  },
+  {
+   "id": "galeria",
+   "name": "Entrega o selección de la galería",
+   "family": "retrato",
+   "fields": ["Nombre", "Enlace o QR", "Pasos", "Fecha límite"],
+   "formats": ["4:5", "9:16", "A5"],
+   "seen": 3
+  },
+  {
+   "id": "equipo",
+   "name": "Conoce al equipo o a la persona",
+   "family": "común",
+   "fields": ["Nombre", "Cargo", "Foto", "Frase"],
+   "formats": ["4:5", "1:1"],
+   "seen": 3
+  },
+  {
+   "id": "producto_foto",
+   "name": "Producto impreso con foto",
+   "family": "objeto",
+   "fields": ["1-12 fotos", "Texto"],
+   "formats": ["según el objeto"],
+   "seen": 10
+  },
+  {
+   "id": "lanzamiento",
+   "name": "Lanzamiento o producto nuevo",
+   "family": "producto",
+   "fields": ["Nombre", "Foto", "Frase", "Precio", "Fecha"],
+   "formats": ["1:1", "4:5", "9:16"],
+   "seen": 21
+  },
+  {
+   "id": "coleccion",
+   "name": "Colección o gama",
+   "family": "producto",
+   "fields": ["Nombre", "2-4 fotos", "Precio desde"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 57
+  },
+  {
+   "id": "ficha_producto",
+   "name": "Ficha de producto",
+   "family": "producto",
+   "fields": ["Nombre", "Foto", "3-5 datos", "Precio"],
+   "formats": ["1:1", "4:5"],
+   "seen": 2
+  },
+  {
+   "id": "alquiler",
+   "name": "Alquiler",
+   "family": "común",
+   "fields": ["Qué", "Condiciones", "Precio por día", "Contacto", "Foto"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 20
+  },
+  {
+   "id": "venta_coche",
+   "name": "Coche en venta o vendido",
+   "family": "coche",
+   "fields": ["Modelo", "Año", "Kilómetros", "Precio", "Foto"],
+   "formats": ["4:5", "1:1", "9:16"],
+   "seen": 5
+  },
+  {
+   "id": "en_venta",
+   "name": "Vivienda en venta o alquiler",
+   "family": "casa",
+   "fields": ["Tipo", "Zona", "Precio", "Metros", "Habitaciones", "Fotos", "Contacto"],
+   "formats": ["4:5", "1:1", "9:16", "A3"],
+   "seen": 17
+  },
+  {
+   "id": "vendido",
+   "name": "Vendida, alquilada o reservada",
+   "family": "casa",
+   "fields": ["Zona", "Foto", "Agente"],
+   "formats": ["1:1", "4:5", "9:16"],
+   "seen": 4
+  },
+  {
+   "id": "puertas",
+   "name": "Puertas abiertas",
+   "family": "casa",
+   "fields": ["Dirección", "Fecha", "Hora", "Contacto", "Foto"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 3
+  },
+  {
+   "id": "barrio",
+   "name": "Guía de barrio",
+   "family": "casa",
+   "fields": ["Zona", "Sitios", "Fotos", "Mapa"],
+   "formats": ["carrusel 4:5"],
+   "seen": 2
+  },
+  {
+   "id": "plano",
+   "name": "Plano",
+   "family": "casa",
+   "fields": ["Plano", "Metros", "Estancias"],
+   "formats": ["A4", "4:5"],
+   "seen": 2
+  },
+  {
+   "id": "proyecto",
+   "name": "Proyecto terminado",
+   "family": "común",
+   "fields": ["Nombre", "1-4 fotos", "Datos"],
+   "formats": ["4:5", "carrusel"],
+   "seen": 11
+  },
+  {
+   "id": "etiqueta",
+   "name": "Etiqueta de producto",
+   "family": "impreso",
+   "fields": ["Nombre", "Logo", "Contenido", "Código"],
+   "formats": ["etiqueta"],
+   "seen": 15
+  },
+  {
+   "id": "pegatinas",
+   "name": "Pegatinas o parches",
+   "family": "impreso",
+   "fields": ["Dibujos", "Nombre"],
+   "formats": ["hoja A5"],
+   "seen": 5
+  },
+  {
+   "id": "senal",
+   "name": "Señal o directorio",
+   "family": "rótulo",
+   "fields": ["Palabra o símbolo", "Flecha", "Idioma"],
+   "formats": ["A4", "A3", "a medida"],
+   "seen": 15
+  },
+  {
+   "id": "abierto",
+   "name": "Abierto, cerrado y horarios",
+   "family": "rótulo",
+   "fields": ["Palabra", "Horario por días"],
+   "formats": ["A4", "A3"],
+   "seen": 4
+  },
+  {
+   "id": "frase",
+   "name": "Cita o frase",
+   "family": "común",
+   "fields": ["Frase", "Autor"],
+   "formats": ["1:1", "4:5", "9:16"],
+   "seen": 2
+  },
+  {
+   "id": "ilustracion",
+   "name": "Lámina, cartel o portada ilustrada",
+   "family": "ilustración",
+   "fields": ["Título", "Autor", "Ilustración"],
+   "formats": ["A3", "A4", "1:1"],
+   "seen": 23
+  },
+  {
+   "id": "exposicion",
+   "name": "Exposición, convención o presentación de libro",
+   "family": "común",
+   "fields": ["Título", "Fechas", "Lugar", "Obra"],
+   "formats": ["4:5", "9:16", "A3"],
+   "seen": 11
+  },
+  {
+   "id": "disenos_disponibles",
+   "name": "Diseños disponibles",
+   "family": "tatuaje",
+   "fields": ["4-9 dibujos", "Precio", "Contacto"],
+   "formats": ["4:5", "9:16"],
+   "seen": 9
+  },
+  {
+   "id": "compramos",
+   "name": "Compramos o tasamos",
+   "family": "común",
+   "fields": ["Qué", "Cómo funciona", "Contacto"],
+   "formats": ["4:5", "9:16"],
+   "seen": 11
+  },
+  {
+   "id": "servicio",
+   "name": "Servicio con contacto",
+   "family": "común",
+   "fields": ["Servicio", "3-5 ventajas", "Precio", "Contacto", "Foto"],
+   "formats": ["4:5", "1:1", "9:16", "A3"],
+   "seen": 217
+  }
+ ],
+ "spaces": [
+  {
+   "id": "sports",
+   "name": "Deporte",
+   "uses": {"curso": 17, "torneo": 8, "carrera": 5, "partido": 3, "campus": 3, "servicio": 3, "resultado": 2, "calendario_liga": 2, "pruebas": 2, "plan_semana": 2, "portada_audio": 1, "alineacion": 1, "fichaje": 1, "estadisticas": 1, "mvp": 1, "equipacion": 1, "patrocinador": 1, "horario_clases": 1, "clasificacion": 1, "reto": 1, "ganadores": 1, "tarifas": 1, "video": 1, "gala": 1, "dorsal": 1}
+  },
+  {
+   "id": "nightlife",
+   "name": "Noche",
+   "uses": {"flyer_noche": 27, "entrada": 4, "curso": 3, "funcion": 2, "lista_invitados": 2, "torneo": 2, "servicio": 2, "espectaculo": 2, "portada_audio": 1, "lineup": 1, "carta": 1, "horarios_artistas": 1, "video": 1, "cupon": 1, "pulsera": 1, "plato_nuevo": 1, "partido": 1, "ponencia": 1, "alquiler": 1, "dossier_artista": 1, "juegos_fiesta": 1}
+  },
+  {
+   "id": "celebration",
+   "name": "Celebraciones",
+   "uses": {"servicio": 10, "inv_cumple": 6, "inv_despedida": 4, "confirmacion": 3, "qr_fotos": 3, "juegos_fiesta": 3, "programa_boda": 2, "mesas": 2, "inv_religiosa": 2, "inv_bebe": 2, "feria": 2, "en_venta": 2, "alquiler": 2, "savethedate": 1, "cuenta_atras": 1, "gracias": 1, "fotomaton": 1, "vestimenta": 1, "galeria": 1, "propuesta": 1, "inv_boda": 1, "video": 1, "pulsera": 1, "tarjeta_mesa": 1, "mapa_evento": 1, "curso": 1, "espectaculo": 1, "gala": 1, "flyer_noche": 1, "bienvenida": 1, "photocall": 1, "rebajas": 1, "producto_foto": 1}
+  },
+  {
+   "id": "portrait",
+   "name": "Retrato",
+   "uses": {"sesion_fotos": 19, "antes_despues": 5, "funcion": 5, "pasos": 4, "producto_foto": 4, "hueco_agenda": 3, "propuesta": 2, "tarifas": 2, "galeria": 2, "servicio": 2, "equipo": 1, "vale": 1, "guia_medidas": 1, "formulario": 1, "video": 1, "hoja_rodaje": 1, "pruebas": 1, "calendario_mes": 1}
+  },
+  {
+   "id": "food",
+   "name": "Comida",
+   "uses": {"servicio": 16, "carta": 10, "curso": 7, "cata": 7, "menu_dia": 3, "qr_mesa": 3, "encargo_comida": 3, "etiqueta": 3, "reserva_mesa": 2, "fidelidad": 2, "reparto": 2, "receta": 2, "tarifas": 2, "lineup": 2, "cupon": 1, "plato_nuevo": 1, "plan_semana": 1, "apertura": 1}
+  },
+  {
+   "id": "brand",
+   "name": "Marca y negocio local",
+   "uses": {"servicio": 15, "propuesta": 7, "curso": 6, "video": 4, "portada_audio": 4, "tarjeta_visita": 3, "tarifas": 3, "carrusel_marca": 3, "pasos": 2, "moodboard": 2, "funcion": 2, "franquicia": 2, "cv": 1, "ponencia": 1, "cupon": 1, "apertura": 1, "calendario_mes": 1, "fidelidad": 1, "logo": 1, "hueco_agenda": 1, "antes_despues": 1}
+  },
+  {
+   "id": "real-estate",
+   "name": "Casas",
+   "uses": {"en_venta": 14, "infografia": 7, "servicio": 7, "vendido": 4, "puertas": 3, "propuesta": 3, "rebajas": 2, "barrio": 2, "compramos": 2, "pasos": 2, "formulario": 2, "alquiler": 2, "video": 1, "testimonio": 1, "funcion": 1, "antes_despues": 1, "plano": 1}
+  },
+  {
+   "id": "interior-design",
+   "name": "Interiorismo",
+   "uses": {"servicio": 24, "proyecto": 11, "antes_despues": 7, "moodboard": 6, "pasos": 4, "propuesta": 2, "plano": 1, "guia_tipos": 1, "coleccion": 1, "funcion": 1, "curso": 1, "producto_foto": 1}
+  },
+  {
+   "id": "automotive",
+   "name": "Coches",
+   "uses": {"servicio": 26, "alquiler": 8, "venta_coche": 5, "antes_despues": 4, "gran_formato": 3, "cupon": 2, "curso": 2, "portada_audio": 1, "funcion": 1, "tarifas": 1, "infografia": 1, "entrada": 1}
+  },
+  {
+   "id": "accessory",
+   "name": "Accesorios",
+   "uses": {"coleccion": 20, "servicio": 15, "lanzamiento": 3, "rebajas": 2, "funcion": 2, "guia_medidas": 2, "sorteo": 1, "video": 1, "certificado": 1, "cuidados": 1, "pasos": 1, "ficha_producto": 1, "tarifas": 1, "guia_tipos": 1, "grabado": 1, "etiqueta": 1, "compramos": 1, "alquiler": 1}
+  },
+  {
+   "id": "footwear",
+   "name": "Calzado",
+   "uses": {"servicio": 20, "coleccion": 13, "sorteo": 3, "alquiler": 3, "lanzamiento": 2, "votacion": 2, "guia_medidas": 2, "compramos": 2, "cuenta_atras": 1, "pasos": 1, "cupon": 1, "cuidados": 1, "carrera": 1, "antes_despues": 1, "calendario_mes": 1, "curso": 1}
+  },
+  {
+   "id": "fashion",
+   "name": "Moda",
+   "uses": {"coleccion": 13, "servicio": 12, "rebajas": 3, "exposicion": 3, "flyer_noche": 3, "guia_medidas": 2, "funcion": 2, "ponencia": 2, "lanzamiento": 1, "pruebas": 1, "apertura": 1, "guia_tipos": 1, "franquicia": 1, "gala": 1, "etiqueta": 1, "mockup": 1, "video": 1, "tarifas": 1, "alquiler": 1, "cuidados": 1, "curso": 1, "ilustracion": 1}
+  },
+  {
+   "id": "jewelry-studio",
+   "name": "Joyería",
+   "uses": {"servicio": 18, "coleccion": 9, "compramos": 6, "cuidados": 4, "funcion": 3, "guia_tipos": 3, "guia_medidas": 2, "testimonio": 1, "certificado": 1, "lanzamiento": 1, "gracias": 1, "video": 1, "antes_despues": 1, "curso": 1, "infografia": 1, "pasos": 1, "grabado": 1, "etiqueta": 1}
+  },
+  {
+   "id": "tattoo",
+   "name": "Tatuaje",
+   "uses": {"servicio": 12, "disenos_disponibles": 9, "hueco_agenda": 6, "antes_despues": 5, "exposicion": 4, "cuidados": 3, "faq": 2, "equipo": 2, "portada_audio": 1, "formulario": 1, "testimonio": 1, "vale": 1, "tarifas": 1, "rebajas": 1, "votacion": 1, "abierto": 1, "pruebas": 1, "apertura": 1, "video": 1, "tarjeta_visita": 1}
+  },
+  {
+   "id": "illustration",
+   "name": "Ilustración",
+   "uses": {"ilustracion": 22, "curso": 9, "funcion": 3, "pegatinas": 3, "hueco_agenda": 3, "portada_audio": 3, "exposicion": 3, "pasos": 2, "lanzamiento": 2, "servicio": 2, "reto": 1, "calendario_mes": 1, "logo": 1, "moodboard": 1, "etiqueta": 1, "propuesta": 1, "producto_foto": 1}
+  },
+  {
+   "id": "product",
+   "name": "Producto",
+   "uses": {"servicio": 13, "lanzamiento": 11, "pasos": 5, "tarifas": 3, "etiqueta": 3, "certificado": 2, "gracias": 2, "portada_audio": 2, "alquiler": 2, "producto_foto": 2, "ficha_producto": 1, "infografia": 1, "testimonio": 1, "faq": 1, "vale": 1, "moodboard": 1, "coleccion": 1, "cuidados": 1, "cupon": 1, "propuesta": 1, "antes_despues": 1, "curso": 1, "rebajas": 1, "exposicion": 1, "cata": 1}
+  },
+  {
+   "id": "dtf-production",
+   "name": "Estampado DTF",
+   "uses": {"mockup": 18, "servicio": 15, "funcion": 3, "cuidados": 3, "tarifas": 2, "etiqueta": 2, "equipacion": 2, "pegatinas": 2, "formulario": 1, "pasos": 1, "lanzamiento": 1, "guia_tipos": 1, "frase": 1, "guia_medidas": 1, "moodboard": 1, "grabado": 1, "producto_foto": 1}
+  },
+  {
+   "id": "engraving",
+   "name": "Grabado",
+   "uses": {"grabado": 46, "etiqueta": 2, "ganadores": 1, "video": 1, "testimonio": 1, "torneo": 1, "receta": 1, "servicio": 1}
+  },
+  {
+   "id": "signage",
+   "name": "Rótulos",
+   "uses": {"gran_formato": 19, "senal": 15, "servicio": 4, "abierto": 3, "rebajas": 3, "menu_dia": 2, "mockup": 2, "grabado": 2, "frase": 1, "antes_despues": 1, "carta": 1, "etiqueta": 1, "video": 1, "en_venta": 1, "carrusel_marca": 1}
+  }
+ ]
+}
