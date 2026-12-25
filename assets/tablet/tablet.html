@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>PhootFlow</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#05070F;color:#d9dce6;font:16px/1.45 system-ui,sans-serif;overscroll-behavior:none}
+#stage{position:fixed;inset:0;touch-action:none}
+#pic,#ink{position:absolute;transform-origin:0 0}
+#ink{pointer-events:none}
+#card{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,7,15,.86);padding:24px}
+#card[hidden],#pen[hidden],#dot[hidden]{display:none}
+#card>div{max-width:440px;text-align:center}
+h1{font-size:22px;margin:0 0 8px;color:#f5f6fa}p{margin:0 0 14px;color:#aeb3c2}
+#num{font-size:64px;font-weight:700;letter-spacing:.12em;color:#fff;margin:6px 0 10px}
+button{font:600 15px system-ui,sans-serif;color:#fff;background:#1f2534;border:1px solid #3a4258;border-radius:10px;min-height:48px;padding:0 20px;touch-action:manipulation}
+button.main{border:0;background:linear-gradient(90deg,#F50D8A,#7B2FF7)}
+#bar{position:fixed;right:8px;bottom:8px;display:flex;gap:6px;align-items:center;opacity:.72}
+#bar button{min-height:40px;padding:0 12px;font-size:13px;background:#0d1018}
+#ms{font-size:12px;color:#aeb3c2;background:#0d1018;border-radius:8px;padding:6px 8px;font-variant-numeric:tabular-nums}
+#pen{position:fixed;inset:0;background:#0c0c0e;display:flex;flex-direction:column}
+#pen header{display:flex;align-items:center;gap:20px;padding:12px 16px;background:#0d1018;flex-wrap:wrap}
+#pen header b{font-size:26px;color:#fff;font-variant-numeric:tabular-nums;display:block;min-width:72px}
+#pen header span{font-size:12px;color:#8a90a2}
+#pad{flex:1;touch-action:none;width:100%;min-height:0}
+#say{flex:1;min-width:200px;font-size:14px;color:#d9dce6}
+#dot{position:fixed;width:10px;height:10px;margin:-5px;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000;pointer-events:none;left:0;top:0}
+</style></head><body>
+<div id="stage"><canvas id="pic" width="1" height="1"></canvas><canvas id="ink"></canvas></div><div id="dot" hidden></div>
+<div id="bar"><span id="ms">–</span><button id="fit">Ajustar</button><button id="full">Pantalla completa</button><button id="try">Probar el lápiz</button></div>
+<div id="pen" hidden><header>
+<div><b id="p1">–</b><span>presión</span></div><div><b id="p2">–</b><span>inclinación</span></div><div><b id="p3">–</b><span>puntos/s</span></div><div><b id="p4">–</b><span>qué toca</span></div>
+<div id="say">Pinta en el cuadro, flojo y fuerte. La línea tiene que engordar al apretar.</div><button id="clr">Borrar</button><button id="ret" class="main">Volver</button></header><canvas id="pad"></canvas></div>
+<div id="card"><div><h1 id="h">Conectando…</h1><div id="num"></div><p id="p"></p><button id="go" class="main" hidden>Reintentar</button></div></div>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),pic=$('pic'),g=pic.getContext('2d',{alpha:false}),ink=$('ink'),k=ink.getContext('2d'),stage=$('stage');
+let ws=null,key='',token=location.pathname.slice(3),done=false,tries=0,live=false,view={x:0,y:0,s:1},sent=new Map(),id=0,lats=[],pend=[];
+try{key=sessionStorage.getItem('pf')||''}catch(e){}
+function card(h,p,n,go){$('h').textContent=h;$('p').textContent=p||'';$('num').textContent=n||'';$('go').hidden=!go;$('card').hidden=false}
+function px(){const r=devicePixelRatio||1;return{w:Math.round(Math.max(innerWidth,1)*r),h:Math.round(Math.max(innerHeight,1)*r)}}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function model(){const m=/Android[^;)]*;\s*([^;)]+?)(?: Build|\)|;)/.exec(navigator.userAgent);return m&&m[1]!=='K'?m[1]:'Tablet'}
+function open_(){
+  ws=new WebSocket('ws://'+location.host+'/ws');ws.binaryType='arraybuffer';const me=ws;
+  ws.onopen=()=>send({k:key||token,n:model(),...px()});
+  ws.onmessage=e=>{if(me!==ws)return;if(typeof e.data!=='string'){pend.push(e.data);pump();return}
+    const m=JSON.parse(e.data);
+    if(m.t==='wait')card('Acepta la tablet en el PC','Comprueba que allí sale este mismo número.',m.n);
+    else if(m.t==='ok'){key=m.k;try{sessionStorage.setItem('pf',key)}catch(e){}start()}
+    else if(m.t==='no'){if(key){key='';try{sessionStorage.removeItem('pf')}catch(e){}ws=null;setTimeout(open_,50);return}done=true;card(m.why==='said'?'No se ha aceptado':'Este código ya no vale','Abre «Tablet» en PhootFlow y usa el código nuevo.')}
+    else if(m.t==='bye'){done=true;live=false;try{sessionStorage.removeItem('pf')}catch(e){}card('Desconectada','Para volver, abre «Tablet» en PhootFlow.')}
+    else if(m.t==='pong'){if(!lats.length)$('ms').textContent=Math.round(performance.now()-m.c)+' ms de red'}
+    else if(m.t==='min'){if(m.on)card('PhootFlow está minimizado','Ábrelo en el PC para verlo aquí.');else $('card').hidden=true}};
+  ws.onclose=()=>{if(me!==ws||done)return;live=false;up();if(tries++>40){card('Sin conexión con el PC','Mira el cable o la wifi.','',true);return}
+    card('Sin conexión con el PC','Reintentando…');setTimeout(open_,Math.min(3000,300*tries))}}
+function start(){live=true;tries=0;pend=[];busy=false;$('card').hidden=true}
+$('go').onclick=()=>{tries=0;open_()};
+// ---- imagen
+let busy=false;
+async function pump(){if(busy)return;busy=true;try{while(pend.length){if(!live)start();await draw(pend.shift())}}catch(e){if(ws)ws.close()}finally{busy=false}}
+async function draw(b){
+  const d=new DataView(b),f=d.getUint32(0,true),echo=d.getUint32(4,true),W=d.getUint16(8,true),H=d.getUint16(10,true),n=d.getUint16(12,true);
+  let o=16,at=16+n*12,r=[];
+  for(let i=0;i<n;i++,o+=12){const l=d.getUint32(o+8,true);r.push([d.getUint16(o,true),d.getUint16(o+2,true),d.getUint16(o+4,true),d.getUint16(o+6,true),new Blob([new Uint8Array(b,at,l)],{type:'image/jpeg'})]);at+=l}
+  const im=await Promise.all(r.map(x=>createImageBitmap(x[4])));
+  if(pic.width!==W||pic.height!==H){pic.width=W;pic.height=H;fit()}
+  im.forEach((m,i)=>{g.drawImage(m,r[i][0],r[i][1],r[i][2],r[i][3]);m.close()});
+  let lat=null;if(echo){const t=sent.get(echo);if(t!==undefined&&n)lat=performance.now()-t;for(const q of sent.keys())if(q<=echo)sent.delete(q);seg=seg.filter(s=>s[0]>echo);inkDraw()}
+  if(lat!==null){lats.push(lat);if(lats.length>30)lats.shift();$('ms').textContent=Math.round([...lats].sort((a,b)=>a-b)[lats.length>>1])+' ms'}
+  send({t:'ack',f,lat:lat===null?null:Math.round(lat*10)/10})}
+function fit(){const s=Math.min(innerWidth/pic.width,innerHeight/pic.height);view={s,x:(innerWidth-pic.width*s)/2,y:(innerHeight-pic.height*s)/2};
+  pic.style.transform=`translate(${view.x}px,${view.y}px) scale(${s})`;const r=devicePixelRatio||1;ink.width=innerWidth*r;ink.height=innerHeight*r;ink.style.transform=`scale(${1/r})`;k.setTransform(r,0,0,r,0,0);inkDraw()}
+addEventListener('resize',()=>{fit();if(live)send({t:'size',...px()})});
+// ---- trazo provisional: se ve al momento y se quita cuando llega la imagen que ya lo trae
+let seg=[],lastP=null;
+function inkDraw(){k.clearRect(0,0,innerWidth,innerHeight);k.lineCap='round';k.strokeStyle='rgba(255,61,163,.7)';for(const s of seg){k.lineWidth=1.5+s[5]*3;k.beginPath();k.moveTo(s[1],s[2]);k.lineTo(s[3],s[4]);k.stroke()}}
+// ---- lápiz
+let penDown=null,penSeen=-1e9,hov=0;const nx=e=>+((e.clientX-view.x)/(pic.width*view.s)).toFixed(5),ny=e=>+((e.clientY-view.y)/(pic.height*view.s)).toFixed(5);
+function pts(e){const c=e.getCoalescedEvents?e.getCoalescedEvents():[];return(c.length?c:[e]).slice(-32)}
+function pt(e){return[nx(e),ny(e),+(e.pressure||0).toFixed(4),Math.round(e.tiltX||0),Math.round(e.tiltY||0)]}
+function out(kind,e,list){id=(id+1)>>>0;sent.set(id,performance.now());if(sent.size>400)sent.delete(sent.keys().next().value);send({t:'pen',i:id,k:kind,a:list,b:e.buttons,e:(e.buttons&32)?1:0})}
+function dot(e){const s=$('dot').style;s.transform=`translate(${e.clientX}px,${e.clientY}px)`;$('dot').hidden=e.pointerType!=='pen'||!!e.buttons}
+const raw='onpointerrawupdate'in window;
+stage.addEventListener('pointerdown',e=>{e.preventDefault();if(!live)return;if(e.pointerType==='touch')return tdown(e);
+  if(penDown!==null)return;penDown=e.pointerId;penSeen=performance.now();try{stage.setPointerCapture(e.pointerId)}catch(_){}tcancel();lastP=[e.clientX,e.clientY];dot(e);out('down',e,[pt(e)])});
+function pmove(e){if(!live)return;penSeen=performance.now();dot(e);
+  if(penDown===e.pointerId){const a=pts(e);out('move',e,a.map(pt));for(const c of a){seg.push([id,lastP[0],lastP[1],c.clientX,c.clientY,c.pressure||0]);lastP=[c.clientX,c.clientY]}if(seg.length>600)seg=seg.slice(-600);inkDraw()}
+  else if(penDown===null&&performance.now()-hov>15){hov=performance.now();out('hover',e,[pt(e)])}}
+stage.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return tmove(e);if(!raw)pmove(e)});
+if(raw)stage.addEventListener('pointerrawupdate',e=>{if(e.pointerType!=='touch')pmove(e)});
+function pup(e){if(e.pointerType==='touch')return tup(e);if(penDown!==e.pointerId)return;penDown=null;penSeen=performance.now();out('up',e,[pt(e)]);setTimeout(()=>{if(penDown===null){seg=[];inkDraw()}},400)}
+stage.addEventListener('pointerup',pup);stage.addEventListener('pointercancel',pup);
+stage.addEventListener('pointerleave',e=>{if(e.pointerType==='pen'&&penDown===null){$('dot').hidden=true;if(live)out('out',e,[pt(e)])}});
+function up(){penDown=null;seg=[];sent.clear();inkDraw();tcancel()}
+// ---- dedos: uno toca o desplaza, dos mueven y amplían; con el lápiz cerca, la palma no cuenta
+const T=new Map();let ges=null,tap=null;
+function mid(){const v=[...T.values()];return{x:(v[0].x+v[1].x)/2,y:(v[0].y+v[1].y)/2,d:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1}}
+const nn=(x,y)=>[+((x-view.x)/(pic.width*view.s)).toFixed(5),+((y-view.y)/(pic.height*view.s)).toFixed(5)];
+function tcancel(){if(ges)send({t:'two',k:'end'});if(tap){clearTimeout(tap.h);if(tap.mv)send({t:'one',k:'end'})}ges=null;tap=null;T.clear()}
+function palm(e){return penDown!==null||performance.now()-penSeen<500||Math.max(e.width||0,e.height||0)>90}
+function tdown(e){if(palm(e))return;T.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(T.size===1){tap={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,mv:false,h:setTimeout(()=>{if(tap&&!tap.mv&&T.size===1){send({t:'tap',a:nn(tap.x,tap.y),b:2});tap=null}},600)}}
+  else if(T.size===2){if(tap){clearTimeout(tap.h);if(tap.mv)send({t:'one',k:'end'});tap=null}ges=mid();send({t:'two',k:'start',a:nn(ges.x,ges.y)})}
+  else tcancel()}
+function tmove(e){const q=T.get(e.pointerId);if(!q)return;q.x=e.clientX;q.y=e.clientY;
+  if(ges&&T.size===2){const m=mid();send({t:'two',k:'move',a:nn(m.x,m.y),z:+(m.d/ges.d).toFixed(4)});ges=m}
+  else if(tap){if(!tap.mv&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>12){tap.mv=true;clearTimeout(tap.h);tap.lx=e.clientX;tap.ly=e.clientY}
+    if(tap.mv){send({t:'one',k:'move',a:nn(tap.x,tap.y),d:[+((e.clientX-tap.lx)/(pic.width*view.s)).toFixed(5),+((e.clientY-tap.ly)/(pic.height*view.s)).toFixed(5)]});tap.lx=e.clientX;tap.ly=e.clientY}}}
+function tup(e){if(!T.delete(e.pointerId))return;if(ges){send({t:'two',k:'end'});ges=null;T.clear()}
+  else if(tap){clearTimeout(tap.h);if(tap.mv)send({t:'one',k:'end'});else if(e.type==='pointerup')send({t:'tap',a:nn(tap.x,tap.y),b:1});tap=null}}
+for(const n of['contextmenu','selectstart','dragstart','gesturestart'])addEventListener(n,e=>e.preventDefault());
+$('fit').onclick=()=>send({t:'fit'});
+$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen({navigationUI:'hide'}).then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{})).catch(()=>{})};
+document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'Salir':'Pantalla completa'});
+setInterval(()=>send({t:'ping',c:performance.now()}),1000);
+if(navigator.wakeLock)document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.wakeLock.request('screen').catch(()=>{})}),navigator.wakeLock.request('screen').catch(()=>{});
+// ---- cuadro de prueba: todo se queda en la tablet; al PC solo le llega el resumen
+const pad=$('pad'),c2=pad.getContext('2d');let L=null,seenP=new Set(),tilt=false,times=[],eras=false,btn=false,kind='';
+function psize(){const r=devicePixelRatio||1;pad.width=pad.clientWidth*r;pad.height=pad.clientHeight*r;c2.setTransform(r,0,0,r,0,0)}
+$('try').onclick=()=>{$('pen').hidden=false;psize()};$('clr').onclick=()=>{psize();seenP.clear()};
+$('ret').onclick=()=>{$('pen').hidden=true;send({t:'test',kind,p:seenP.size>3,tilt,erase:eras,button:btn,hz:rate()})};
+function rate(){const n=performance.now();times=times.filter(t=>n-t<1000);return times.length}
+function show(e){kind=e.pointerType;const p=e.pressure||0;if(kind==='pen'&&p>0&&p<1)seenP.add(Math.round(p*50));if(e.tiltX||e.tiltY)tilt=true;if(e.buttons&32)eras=true;if(e.buttons&2)btn=true;
+  $('p1').textContent=Math.round(p*100)+' %';$('p2').textContent=(e.tiltX||0)+'° '+(e.tiltY||0)+'°';$('p3').textContent=rate();$('p4').textContent=kind==='touch'?'dedo':(e.buttons&32)?'goma':(e.buttons&2)?'botón':'lápiz';
+  $('say').textContent=kind==='touch'?'Eso es un dedo. Pinta con el lápiz.':seenP.size>3?'La presión funciona.':'Aprieta más y menos: la presión todavía no cambia.'}
+pad.addEventListener('pointerdown',e=>{e.preventDefault();try{pad.setPointerCapture(e.pointerId)}catch(_){}if(e.pointerType!=='touch')L=[e.offsetX,e.offsetY];show(e)});
+pad.addEventListener('pointermove',e=>{for(const c of pts(e)){times.push(performance.now());if(L&&e.pointerType!=='touch'){const r=pad.getBoundingClientRect(),x=c.clientX-r.left,y=c.clientY-r.top;c2.lineCap='round';c2.lineWidth=1+(c.pressure||0)*26;c2.strokeStyle=(e.buttons&32)?'#0c0c0e':'#FF3DA3';c2.beginPath();c2.moveTo(L[0],L[1]);c2.lineTo(x,y);c2.stroke();L=[x,y]}}show(e)});
+for(const n of['pointerup','pointercancel'])pad.addEventListener(n,()=>{L=null});
+open_();
+</script></body></html>

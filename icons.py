@@ -159,6 +159,7 @@ _P = {
     "qr": '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2M20 14v6h-6"/>',
     "wifi": '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.8a10 10 0 0 1 13 0M9 16.4a5 5 0 0 1 6 0M12 20h.01"/>',
     "camera": '<path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/>',
+    "tablet": '<rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M8.5 15.5l1-3 5-5 2 2-5 5z"/>',
     "phone": '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
     "pause": '<path d="M9 5v14"/><path d="M15 5v14"/>',
     "play": '<path d="M8 5.2v13.6L18.5 12z"/>',

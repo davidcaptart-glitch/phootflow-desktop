@@ -17,6 +17,8 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QInputDevice, QPointingDevice
 
 MOUSE_PX = 12          # recorrido real del ratón (px de pantalla) para volver a «mouse» desde lápiz o táctil
+REMOTE = "PhootFlow Tablet"   # el lápiz que llega de la tablet (`tablet_ui`): no cambia el modo, porque rehacer el estilo de toda
+#                               la ventana la para varios segundos en mitad del primer trazo; «Lápiz» sigue a mano
 
 _TABLET = {QEvent.TabletPress, QEvent.TabletMove, QEvent.TabletRelease, QEvent.TabletEnterProximity}
 _TOUCH = {QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd, QEvent.TouchCancel}
@@ -98,6 +100,8 @@ class AutoInput(QObject):
             return False
         t = e.type()
         if t not in _TABLET and t not in _TOUCH and t not in _MOUSE:
+            return False
+        if e.device() is not None and e.device().name() == REMOTE:
             return False
         try:
             p = e.globalPosition() if t not in _TOUCH else None

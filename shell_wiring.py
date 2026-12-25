@@ -816,6 +816,12 @@ def place_header(shell, head, b_cmd, b_menu) -> None:
     except Exception:
         import traceback
         traceback.print_exc()
+    try:   # la tablet como pantalla y lápiz (D-416): apagada hasta elegir cable o wifi
+        import tablet_ui
+        tablet_ui.install(shell)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     lbl = QLabel("Espacio")
     lbl.setStyleSheet("color: #8A90A2; font-size: 11.5px;")
     shell.menus.add_right(lbl)

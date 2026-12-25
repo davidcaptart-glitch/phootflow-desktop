@@ -26,3 +26,6 @@ register_all([Action("shell.modules.open", SHELL, "¿Qué hace cada módulo?", k
 
 register_all([Action("shell.links.open", SHELL, "Enlaces compartidos", kind="navigate", effect="view", via="menu",
                      icon="cloud", keywords="compartir enlaces drive galeria revision entrega caducidad marca")])
+
+register_all([Action("shell.tablet.open", SHELL, "Tablet: pantalla y lápiz", kind="navigate", effect="view", via="menu",
+                     icon="tablet", keywords="tablet tableta android lapiz pantalla clonar duplicar cable wifi codigo qr")])
