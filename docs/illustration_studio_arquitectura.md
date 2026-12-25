@@ -581,7 +581,7 @@ Lámina aprobada `Ilustracion`. Paquete `illustration/`, espacio en desarrollo (
   y su paleta (botón «Herramientas» para verlas) y queda abierto Capas. Al salir se deja como estaba.
 - **Usarlo en otro módulo**: el `.pfvector` del personaje, enlazado, por `shell_open.place_in` (ahora también Fashion).
 - **Cómic** (D-374). `comic` pinta el personaje por piezas con línea de grosor desigual, sombra de borde duro y fondo
-  de puntos; `char["style"]`, `ink`, `shade`, `back`. Doce personajes. Página «Colores» para la ropa, los colores con su
+  de puntos; `char["style"]`, `ink`, `shade`, `back`. Veinte personajes. Página «Colores» para la ropa, los colores con su
   sombra, la línea y la sombra. El fondo es una capa aparte (`ilu_back`) que solo sale si se marca «Con su fondo».
 - **Modelo 3D para calcar** (D-365, D-374). `tracing` = estado (`doc["model"]`), puntos que se arrastran, luz y
   `Painter`, sobre el cuerpo común `body3d` y el pintor de `render3d`: **siempre vestido y solo adulto**. Va en la capa
@@ -591,5 +591,10 @@ Lámina aprobada `Ilustracion`. Paquete `illustration/`, espacio en desarrollo (
   postura 3D que, vista desde el lado del dibujo, pone cada miembro en el mismo ángulo; `match` dice qué casa. Las ocho
   posturas y sus espejos van calculadas en `assets/illustration/posturas_3d.json`
   (`python tools/crear_posturas_ilustracion.py` si cambian).
+- **Proporciones de cómic en el cuerpo común** (D-387). `body3d.toon`: `spec["toon"]` = cuántas veces lo de una persona
+  mide cada parte (cabeza, cuello, hombros, caderas, tronco, brazos, manos, piernas, pies). Cada hueso estira lo suyo sobre
+  la malla de siempre: mismos puntos, esqueleto, pesos y prenda base; la altura pedida no cambia. No admite medidas de
+  muñeco (`HEADS`, `LEGS`) y `wear.model(bare=True)` lo rechaza: siempre vestido. `illustration.body.like` saca esas veces
+  del dibujo y `tracing.follow` las pone al día (`doc["model"]["like"]`; en la ventana, «De mi personaje» o «De persona»).
 - **Por hacer**: estilo Realista, viñetas y páginas de cómic (necesitan lámina), personaje en 3D con su ropa y animación.
 - Pruebas: `tests/test_illustration.py` (con la VectorView de verdad) y `tests/test_illustration_body.py`.

@@ -810,7 +810,8 @@ puedes cambiarla. **Grosor de la línea** y **Cuánta sombra** cambian el dibujo
 
 ## 6. Un modelo 3D para calcar, si quieres
 En **Modelo 3D** eliges un cuerpo adulto y su postura: la de tu personaje, una de la lista o la que hagas tirando de
-los puntos. Arrastra el papel para verlo desde otro lado. En **Luz** ves la misma postura con cuatro luces. En
+los puntos. En **Proporciones**, el modelo mide lo que tu dibujo (**De mi personaje**) o lo que una persona
+(**De persona**). Arrastra el papel para verlo desde otro lado. En **Luz** ves la misma postura con cuatro luces. En
 **Calco** decides si se ve suave, entero o en **Solo líneas**. Queda debajo de tu dibujo y nunca sale en la imagen.
 
 ## 7. Pintar
