@@ -255,7 +255,8 @@ class TestExportView(T.ViewCase):
         steps = len(v.hist.undo_stack)
         e.start()
         self.assertFalse(e.busy)
-        self.assertIn("copias en su sitio", e.state.text())
+        self.assertEqual(len(v.doc["sheets"][0]["items"]), 1)
+        self.assertIn(" y 1 copia en su sitio.", e.state.text())                  # las contadas al leer el archivo escrito
         self.assertIn("ningún diseño lleva corte", e.state.text())
         self.assertEqual(len(v.hist.undo_stack), steps)                          # exportar no es un paso
         rec = v.doc["exports"][0]

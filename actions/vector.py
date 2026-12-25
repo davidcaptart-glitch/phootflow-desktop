@@ -201,8 +201,8 @@ ACTIONS = [
     _a("view.rotate_left", "Girar la vista a la izquierda", ("Ctrl+Alt+Left",), keywords="rotar lienzo"),
     _a("view.rotate_right", "Girar la vista a la derecha", ("Ctrl+Alt+Right",), keywords="rotar lienzo"),
     _a("view.rotate_reset", "Vista sin girar", ("Ctrl+Alt+0",), keywords="rotar lienzo"),
-    _a("view.grid_iso", "Cuadrícula isométrica", via="menu", keywords="rejilla isometrica perspectiva cubo pixel"),
-    _a("view.grid_options", "Opciones de la cuadrícula…", via="menu", keywords="rejilla celda tamaño isometrica"),
+    _doc("view.grid_iso", "Cuadrícula isométrica", via="menu", keywords="rejilla isometrica perspectiva cubo pixel"),
+    _doc("view.grid_options", "Opciones de la cuadrícula…", via="menu", keywords="rejilla celda tamaño isometrica"),
 ] + [_a("view." + k, n, keys, kind="toggle", keywords="ver") for k, n, keys in VIEW] \
   + [_a("persona." + k, n, keys, kind="navigate", keywords="modo") for k, n, keys in PERSONAS] \
   + [_tool(k, n, keys, kw) for k, n, keys, kw in TOOLS] + [
