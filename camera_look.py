@@ -157,8 +157,9 @@ def measure(y: np.ndarray, ev: float) -> list:
 
 # ------------------------------------------------------------------ aprender
 
-def pair(path: str, seed: int = 0, n: int = 1500):
-    """(píxeles de la escena, los mismos en el JPG de la cámara) en zonas lisas, o None."""
+def pair(path: str, seed: int = 0, n: int = 1500, ph=None):
+    """(píxeles de la escena, los mismos en el JPG de la cámara) en zonas lisas, o None. Con `ph`, además los mismos con el revelado
+    de siempre: para comprobar lo aprendido."""
     import engine as E
     import rawpy
     pr = profile_of(path)
@@ -191,7 +192,11 @@ def pair(path: str, seed: int = 0, n: int = 1500):
     if len(ok) < 200:
         return None
     ok = ok[np.random.default_rng(seed).permutation(len(ok))[:n]]
-    return p[ok[:, 0], ok[:, 1]][None], _enc(j[ok[:, 0], ok[:, 1]])[None]
+    got = p[ok[:, 0], ok[:, 1]][None], _enc(j[ok[:, 0], ok[:, 1]])[None]
+    if ph is None:
+        return got
+    lin = small(E.load_linear(path, half=True)[oy:oy + ch, ox:ox + cw])
+    return *got, E.develop_lin(lin, ph, E.Settings())[ok[:, 0], ok[:, 1]][None].astype(np.float32)
 
 
 def _lab(y):
@@ -246,8 +251,20 @@ def fit(pairs: list, pr) -> dict:
             "pairs": len(pairs)}
 
 
+BETTER = 0.7        # cuánto más cerca tiene que quedar: el revelado de siempre se mide sin los ajustes de la sesión, que lo acercan algo
+
+
+def check(model: dict, held: list, pr) -> tuple[float, float]:
+    """Lo que separa del JPG (diferencia de color, menos es mejor) a unas fotos que no se usaron para aprender: (con lo aprendido, con el
+    revelado de siempre)."""
+    far = lambda a, b: float(np.median(np.linalg.norm(_lab(a) - _lab(b), axis=1)))  # noqa: E731
+    return (float(np.median([far(render(p, pr, model, model["e0"]), j) for p, j, _ in held])),
+            float(np.median([far(old, j) for _, j, old in held])))
+
+
 def learn(photos: list, known: dict | None = None, cancel=None) -> dict:
-    """{cámara|estilo: modelo}. `known`: los que ya se sabían (no se rehacen)."""
+    """{cámara|estilo: modelo}. `known`: los que ya se sabían (no se rehacen). Una de cada tres fotos se aparta para comprobar: si con lo
+    aprendido no se acercan al JPG más que con el revelado de siempre, no se usa y queda anotado por qué (`rejected`)."""
     import engine as E
     models, groups = dict(known or {}), {}
     for ph in photos:
@@ -256,18 +273,27 @@ def learn(photos: list, known: dict | None = None, cancel=None) -> dict:
     for k, group in groups.items():
         if k in models or len(group) < MIN_PAIRS:
             continue
-        got = []
+        if rejected().get(k, {}).get("fotos", 0) >= min(MAX_PAIRS, len(group)):
+            continue                    # ya se probó con tantas fotos y no servía
+        got, held = [], []
         for i in np.unique(np.linspace(0, len(group) - 1, min(MAX_PAIRS, len(group))).astype(int)):
             if cancel and cancel():
                 return models
             try:
-                x = pair(group[i].path, int(i))
+                hold = (len(got) + len(held)) % 3 == 1
+                x = pair(group[i].path, int(i), ph=group[i]) if hold else pair(group[i].path, int(i))
             except Exception:  # noqa: BLE001 — una foto dañada no quita el modelo a las demás
                 x = None
             if x:
-                got.append(x)
-        if len(got) >= MIN_PAIRS:
-            models[k] = fit(got, profile_of(group[0].path))
+                (held if hold else got).append(x)
+        if len(got) + len(held) >= MIN_PAIRS:
+            pr = profile_of(group[0].path)
+            m = fit(got, pr)
+            new, old = check(m, held, pr)
+            if new < BETTER * old:
+                models[k] = dict(m, check=[round(new, 2), round(old, 2)])
+            else:
+                _reject(k, new, old, len(got) + len(held))
     return models
 
 
@@ -411,6 +437,30 @@ _STORE: dict = {"sig": None, "models": {}}
 _TRIED: set = set()
 
 
+def rejected() -> dict:
+    """{cámara|estilo: {motivo, aprendido, siempre, fotos}} de lo que se aprendió y no servía."""
+    d = _read(_store_file())
+    return d.get("rejected") or {} if d.get("v") == VERSION else {}
+
+
+def _reject(key: str, new: float, old: float, n: int) -> None:
+    c = lambda v: f"{v:.1f}".replace(".", ",")  # noqa: E731
+    _save_store(known_models(), {**rejected(), key: {
+        "motivo": f"Lo aprendido se aleja del JPG de la cámara ({c(new)}) casi tanto o más que el revelado de siempre ({c(old)}): no se usa.",
+        "aprendido": round(new, 2) if np.isfinite(new) else None, "siempre": round(old, 2) if np.isfinite(old) else None, "fotos": n}})
+
+
+def _save_store(models: dict, bad: dict) -> None:
+    p = _store_file()
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".part", "w", encoding="utf-8") as f:
+            json.dump({"v": VERSION, "models": models, "rejected": bad}, f, ensure_ascii=False)
+        os.replace(p + ".part", p)
+    except OSError:
+        pass
+
+
 def _store_file() -> str:
     return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", STORE)
 
@@ -435,14 +485,7 @@ def keep_models(models: dict) -> None:
     old = known_models()
     if all(k in old for k in models):
         return
-    p = _store_file()
-    try:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p + ".part", "w", encoding="utf-8") as f:
-            json.dump({"v": VERSION, "models": {**models, **old}}, f, ensure_ascii=False)
-        os.replace(p + ".part", p)
-    except OSError:
-        pass
+    _save_store({**models, **old}, {k: v for k, v in rejected().items() if k not in models})
 
 
 def _read(path: str) -> dict:

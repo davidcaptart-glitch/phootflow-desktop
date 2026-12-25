@@ -105,6 +105,48 @@ class Learn(Base):
             self.assertEqual(CL.learn([photo(i) for i in range(9)]), {})
         self.assertEqual(CL.learn([photo(i) for i in range(3)]), {})
 
+    def learned(self, truth, today):
+        """Aprende de 9 fotos cuyo JPG da `truth(píxeles)`; `today` = las mismas con el revelado de siempre."""
+        asked = []
+
+        def pair(path, seed=0, n=1500, ph=None):
+            p = np.random.default_rng(seed).uniform(0.01, 0.35, (1, 1500, 3)).astype(np.float32)
+            j = truth(p, seed)
+            asked.append(ph is not None)
+            return (p, j) if ph is None else (p, j, today(j))
+        with mock.patch.object(CL, "pair", pair):
+            return CL.learn([photo(i) for i in range(9)]), asked, pair
+
+    def test_only_used_if_closer_on_photos_kept_apart(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(CL, "_store_file", lambda: os.path.join(d, "c.json")):
+            good, asked, _ = self.learned(lambda p, s: CL.render(p, self.pr, TRUE, 1.2), lambda j: j * 0.7)
+            self.assertEqual(sum(asked), 3)
+            self.assertLess(good[KEY]["check"][0], good[KEY]["check"][1])
+            self.assertEqual(good[KEY]["pairs"], 6)
+            self.assertEqual(CL.rejected(), {})
+            # aprendizaje malo a propósito: cada JPG con otra luz y otro color, sin relación con la escena
+            rnd = lambda p, s: np.random.default_rng(1000 + s).uniform(0, 1, p.shape).astype(np.float32)  # noqa: E731
+            bad, _, pair = self.learned(rnd, lambda j: j * 0.97)
+            self.assertEqual(bad, {})
+            why = CL.rejected()[KEY]
+            self.assertIn("no se usa", why["motivo"])
+            self.assertGreater(why["aprendido"], why["siempre"])
+            with mock.patch.object(CL, "pair", side_effect=AssertionError("no se vuelve a probar")):
+                self.assertEqual(CL.learn([photo(i) for i in range(9)]), {})
+            CL.keep_models({"B|x": TRUE})
+            self.assertIn(KEY, CL.rejected())
+
+    def test_bad_model_leaves_the_session_as_today(self):
+        ps = [photo(i, tone_q=list(np.linspace(5, 95, 64)), chroma=10.0) for i in range(9)]
+        st = E.Settings(style=dict(E.styles.PRESETS["Boda"]))
+        plain = E.calibrate_session(copy.deepcopy(ps), st)
+        st.camera_match = True
+        rnd = lambda path, seed=0, n=1500, ph=None: tuple(np.random.default_rng(seed + k).uniform(0, 1, (1, 900, 3)).astype(np.float32)  # noqa: E731
+                                                          for k in ((0, 500) if ph is None else (0, 500, 500)))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(CL, "_store_file", lambda: os.path.join(d, "c.json")), \
+                mock.patch.object(CL, "pair", rnd):
+            self.assertEqual(E.calibrate_session(ps, st), plain)
+
     def test_session_keeps_its_model(self):
         with tempfile.TemporaryDirectory() as d:
             st = self.st(cache_dir=os.path.join(d, "previas"))
