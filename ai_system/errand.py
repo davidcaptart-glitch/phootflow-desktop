@@ -47,6 +47,8 @@ FINISH_TRIES = 4               # «termina» rechazado por errores: después, se
 DATA_TRIES = 2                 # «termina» rechazado porque falta un dato que dijo la persona: luego se acepta (D-424;
                                # si la lectura de datos se equivoca, no puede impedir terminar)
 DATA_MODULES = ("graphics", "flow", "vector")        # los que llevan textos de la persona
+KEEP_MODULES = ("graphics", "flow")          # D-426: al retocar uno que ya existe, lo no pedido se queda
+KEEP_TRIES = 1                              # «termina» con cambios no pedidos: se rechaza una vez, luego se dice
 SIZE_TOOLS = ("graphics.doc.new",)          # la medida pedida la pone el programa (ai_system/sizes)
 SAFE_FIXES = ("graphics.el.hide", "flow.el.hide", "vector.el.hide")   # se deshacen y siguen en Capas: el programa
                                # los aplica él antes de rendirse (D-424, salir del bucle de «sin errores»)
@@ -101,6 +103,13 @@ META = {
                "frases qué has hecho y qué conviene que mire la persona.",
                {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}),
 }
+
+
+def _human(ch) -> str:
+    from ai_system import keep as KP
+    if ch.what == "quitado":
+        return f"he quitado «{ch.name}»"
+    return f"{KP.WHAT[ch.what]} de «{ch.name}»"
 
 
 def _num(x) -> str:
@@ -211,6 +220,7 @@ class Errand:
     problem: str = ""                           # de qué tipo: cap / key / offline / refused / steps / other
     messages: list = field(default_factory=list)  # la conversación con el proveedor (para seguir tras reabrir)
     handed: dict = field(default_factory=dict)  # la persona lo está retocando: {"path", "sig"} (un solo dueño)
+    baseline: dict = field(default_factory=dict)  # D-426: cómo estaba el diseño de partida (keep.props), si lo había
 
     # ------------------------------------------------------------------ disco
     @staticmethod
@@ -353,6 +363,9 @@ class Runner:
         self.thread: threading.Thread | None = None
         self.inbox: list = []           # lo que dice o añade la persona mientras trabaja: entra en la siguiente vuelta
         self.latest: dict | None = host.snapshot() if host.d is not None else None   # la vista previa pinta esta
+        if host.d is not None and not errand.baseline and not errand.steps and prefix(errand.module) in KEEP_MODULES:
+            from ai_system import keep as KP
+            errand.baseline = KP.props(host.d)       # retocar uno que ya existe: lo no pedido se queda (D-426)
         from ai_system import attach as AX
         self.atts = {}
         for d in errand.attachments:
@@ -931,6 +944,11 @@ class Runner:
         warns = [i for i in issues if i.get("severity") == "warn"]     # lo «info» no se le enseña: no obliga
         body["check"] = {"errors": len(errs), "warnings": len(warns),
                          "first": [str(i.get("text", ""))[:120] for i in (errs + warns)[:3]]}
+        unasked = self._unasked()
+        if unasked:
+            body["unasked_changes"] = [x.text() for x in unasked[:6]]
+            body["check"]["next"] = self._unasked_text(unasked)
+            return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
         miss = self._missing_data()
         if miss:
             body["check"]["missing_data"] = [x.text for x in miss[:8]]
@@ -1002,6 +1020,21 @@ class Runner:
         except Exception:  # noqa: BLE001 — una ayuda: si falla, no estorba
             return []
 
+    def _unasked(self) -> list:
+        """D-426: lo cambiado en el diseño de partida que la petición no nombra."""
+        if not self.e.baseline or self.host.d is None:
+            return []
+        from ai_system import keep as KP
+        try:
+            return KP.drift(self.e.baseline, KP.props(self.host.d), self._person_texts())
+        except Exception:  # noqa: BLE001 — una ayuda: si falla, no estorba
+            return []
+
+    def _unasked_text(self, unasked: list) -> str:
+        return ("Has cambiado algo que la persona no ha pedido: " + "; ".join(x.text() for x in unasked[:4])
+                + ". Devuélvelo como estaba o, si hacía falta, di por qué en una frase del resumen. Mover o encoger"
+                  " para que quepa sí vale.")
+
     def _missing_text(self, miss: list, issues: list | None = None) -> str:
         names = ", ".join(f"«{x.text}»" for x in miss[:6])
         tool = SET_TEXT.get(prefix(self.e.module), "")
@@ -1019,7 +1052,8 @@ class Runner:
         if not aid or aid.endswith((".read", ".check", ".list", ".slots")):
             return r
         miss = self._missing_data()
-        if not miss:
+        unasked = self._unasked()
+        if not miss and not unasked:
             return r
         try:
             body = json.loads(r.text)
@@ -1027,7 +1061,11 @@ class Runner:
             return r
         if not isinstance(body, dict):
             return r
-        body["missing_data"] = [x.text for x in miss[:8]]
+        if miss:
+            body["missing_data"] = [x.text for x in miss[:8]]
+        if unasked:
+            body["unasked_changes"] = [x.text() for x in unasked[:6]]
+            body["unasked_next"] = self._unasked_text(unasked)
         return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
 
     def _brief(self, args: dict) -> list[dict]:
@@ -1083,8 +1121,18 @@ class Runner:
                 {"ok": False, "text": "Aún no: " + self._missing_text(miss, issues),
                  "missing_data": [x.text for x in miss[:8]]}, ensure_ascii=False), True)]))
             return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
+        unasked = self._unasked()
+        if unasked and getattr(self, "_keep_refused", 0) < KEEP_TRIES:
+            self._keep_refused = getattr(self, "_keep_refused", 0) + 1
+            e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps(
+                {"ok": False, "text": "Aún no: " + self._unasked_text(unasked),
+                 "unasked_changes": [x.text() for x in unasked[:6]]}, ensure_ascii=False), True)]))
+            return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
         e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": True}))]))
         e.summary = str(args.get("summary", ""))[:1200]
+        if unasked:                                  # la persona lo ve siempre, lo explique o no el modelo
+            e.summary = (e.summary + " Cambié también, sin que lo pidieras: "
+                         + "; ".join(_human(x) for x in unasked[:5]) + ".").strip()[:1500]
         if getattr(self, "_repaired", 0):
             e.summary = (e.summary + f" Para terminar he ocultado {self._repaired} "
                          + ("elemento que sobraba" if self._repaired == 1 else "elementos que sobraban")
@@ -1139,6 +1187,9 @@ class Runner:
         if os.path.isfile(h["path"]) and GH.file_sig(h["path"]) != h["sig"]:
             with open(h["path"], encoding="utf-8") as f:
                 self.host.load_design(json.load(f), "Lo que retocaste tú")
+                if self.e.baseline:                     # lo que dejó la persona es el nuevo punto de partida
+                    from ai_system import keep as KP
+                    self.e.baseline = KP.props(self.host.d)
             changed = True
             if self.e.messages:
                 note = PV.Text("La persona ha retocado el diseño a mano; parte de como está ahora "
