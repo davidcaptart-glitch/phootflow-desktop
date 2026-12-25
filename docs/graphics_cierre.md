@@ -30,6 +30,7 @@ exportado (PNG, PDF, PDF CMYK) sale como en el lienzo. Todo sigue editable despu
 | Qué pasaba | Cómo repetirlo | Ahora |
 |---|---|---|
 | **En las versiones, la persona delante no caía sobre su foto** | Texto detrás de la persona y crear «Historia» | Va siempre con su foto en cada versión, al verla, al editarla y al volver a la principal |
+| **En las versiones, el título que iba detrás de la persona quedaba suelto fuera de la foto** | Texto detrás de la persona y crear «Historia» | Foto, título y persona van como un conjunto: el título sigue a la foto a su escala, dentro de la página |
 | Una plantilla leída del disco rellenaba una copia de la página que no se veía | Usar una plantilla guardada | Se rellena la página que se ve |
 | «Cambiar la plantilla» contaba 0 diseños por poner al día | Cambiar una plantilla con diseños hechos | Cuenta los pendientes |
 | La etiqueta del año perdía su texto en las versiones | Crear versiones de un cartel con etiqueta | El texto va con su forma |
@@ -37,8 +38,6 @@ exportado (PNG, PDF, PDF CMYK) sale como en el lienzo. Todo sigue editable despu
 
 ## Lo que falta
 
-- En una versión el título se puede recolocar fuera de la foto (es lo que decide la recolocación): entonces ya no queda
-  detrás de la persona. Se ve en la miniatura y se arregla moviéndolo en esa versión.
 - La onda y la curva no van juntas: poner una quita la otra. El subrayado y el tachado no siguen la onda.
 - La onda no tiene aún barras propias en las propiedades del texto: sale con su alto y sus ondas de partida (en el
   estilo de la serie, la barra de la curva da lo alta que es). Los tres efectos nuevos sí tienen las suyas en el panel

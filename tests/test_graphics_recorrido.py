@@ -50,6 +50,10 @@ class TestGraphicsWalkthrough(unittest.TestCase):
             self.assertAlmostEqual(fr["x"], ph["x"], places=3)
             self.assertAlmostEqual(fr["w"], ph["w"], places=3)
             self.assertAlmostEqual(fr["y"] + fr["h"], ph["y"] + ph["h"], places=3)
+            ti = _el(dv, "el título")                                     # y el título sigue cruzando la foto
+            self.assertTrue(ti["x"] < ph["x"] + ph["w"] and ph["x"] < ti["x"] + ti["w"]
+                            and ti["y"] < ph["y"] + ph["h"] and ph["y"] < ti["y"] + ti["h"], vv["name"])
+            self.assertTrue(0 <= ti["x"] and ti["x"] + ti["w"] <= dv["w"] + 0.5, vv["name"])
         GVU.switch(v, GV.versions(v.d)[0]["id"])                        # editar una versión y volver
         ph, fr = _el(v.d, "la foto"), _el(v.d, "la persona, delante")
         self.assertAlmostEqual(fr["w"], ph["w"], places=3)

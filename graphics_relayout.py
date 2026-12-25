@@ -201,6 +201,18 @@ def _riders(d: dict) -> dict:
                  and e["w"] * e["h"] <= t["w"] * t["h"] * 4 and e["w"] * e["h"] < d["w"] * d["h"] * 0.25]
         if under:
             out[t["id"]] = min(under, key=lambda e: e["w"] * e["h"])["id"]
+    # el texto detrás de la persona (graphics_subject): foto, texto y persona son un conjunto; el texto sigue a la
+    # foto, a su escala, para que en cada versión siga cruzando por detrás de la persona y no quede suelto
+    by = {e["id"]: e for e in els}
+    for f in els:
+        ph = by.get(f.get("front_of") or "")
+        if not ph:
+            continue
+        lo, hi = els.index(ph), els.index(f)
+        for t in els[lo + 1:hi]:
+            if t.get("type") == "text" and t["x"] < ph["x"] + ph["w"] and ph["x"] < t["x"] + t["w"] \
+                    and t["y"] < ph["y"] + ph["h"] and ph["y"] < t["y"] + t["h"]:
+                out[t["id"]] = ph["id"]
     return out
 
 
@@ -212,10 +224,13 @@ def _ride(d: dict, pairs: dict, before: dict) -> None:
             continue
         k = sh["w"] / s0["w"]
         t.update(x=sh["x"] + (t0["x"] - s0["x"]) * k, y=sh["y"] + (t0["y"] - s0["y"]) * k,
-                 w=t0["w"] * k, h=t0["h"] * k, rot=sh.get("rot", 0.0))
+                 w=t0["w"] * k, h=t0["h"] * k, rot=sh.get("rot", 0.0) if sh.get("type") != "image" else t0.get("rot", 0.0))
         for key in ("size", "size_max", "fit_h", "stroke_w", "outline_w"):
             if isinstance(t0.get(key), (int, float)):
                 t[key] = t0[key] * k
+        if sh.get("type") == "image":           # el de detrás de la persona: dentro de la página
+            t["x"] = min(max(t["x"], 0.0), max(0.0, d["w"] - t["w"]))
+            t["y"] = min(max(t["y"], 0.0), max(0.0, d["h"] - t["h"]))
 
 
 def placer(layout: str = "auto"):
