@@ -137,7 +137,9 @@ ACTIONS = [
 # acciones no cargue OpenCV: el puente de agentes la pide nada más conectar.
 CUTS = ("none", "color", "object", "person")
 BLENDS = ("normal", "multiply", "screen", "overlay", "soft_light", "hard_light", "darken", "lighten",
-          "color_dodge", "color_burn", "difference", "hue", "saturation", "color", "luminosity")
+          "color_dodge", "color_burn", "difference", "hue", "saturation", "color", "luminosity",
+          "linear_dodge", "linear_burn", "vivid_light", "linear_light", "pin_light", "hard_mix", "exclusion", "subtract",
+          "divide", "darker_color", "lighter_color")
 ANCHORS = ("lt", "mt", "rt", "lm", "mm", "rm", "lb", "mb", "rb")
 ZONES = ("all", "subject", "background", "face", "skin", "hair", "clothes", "beard", "lips", "teeth", "eyes",
          "iris", "brows", "rect", "ellipse")

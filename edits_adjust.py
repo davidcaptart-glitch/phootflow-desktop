@@ -52,7 +52,11 @@ ORDER = list(ADJUSTMENTS)
 BLEND_MODES = {"normal": "Normal", "multiply": "Multiplicar", "screen": "Trama", "overlay": "Superponer",
                "soft_light": "Luz suave", "hard_light": "Luz fuerte", "darken": "Oscurecer", "lighten": "Aclarar",
                "color_dodge": "Sobreexponer color", "color_burn": "Subexponer color", "difference": "Diferencia",
-               "hue": "Tono", "saturation": "Saturación", "color": "Color", "luminosity": "Luminosidad"}
+               "hue": "Tono", "saturation": "Saturación", "color": "Color", "luminosity": "Luminosidad",
+               "linear_dodge": "Sobreexposición lineal (Añadir)", "linear_burn": "Subexposición lineal",
+               "vivid_light": "Luz intensa", "linear_light": "Luz lineal", "pin_light": "Luz focal",
+               "hard_mix": "Mezcla definida", "exclusion": "Exclusión", "subtract": "Restar", "divide": "Dividir",
+               "darker_color": "Color más oscuro", "lighter_color": "Color más claro"}
 
 
 def defaults(kind: str) -> dict:
@@ -741,4 +745,26 @@ def blend(base: np.ndarray, top: np.ndarray, mode: str) -> np.ndarray:
         return set_lum(s, lum(b))
     if mode == "luminosity":
         return set_lum(b, lum(s))
+    if mode == "linear_dodge":
+        return np.minimum(1, b + s)
+    if mode == "linear_burn":
+        return np.maximum(0, b + s - 1)
+    if mode == "vivid_light":
+        return np.where(s <= 0.5, blend(b, 2 * s, "color_burn"), blend(b, 2 * s - 1, "color_dodge"))
+    if mode == "linear_light":
+        return np.clip(b + 2 * s - 1, 0, 1)
+    if mode == "pin_light":
+        return np.where(s <= 0.5, np.minimum(b, 2 * s), np.maximum(b, 2 * s - 1))
+    if mode == "hard_mix":
+        return (b + s >= 1).astype(np.float32)
+    if mode == "exclusion":
+        return b + s - 2 * b * s
+    if mode == "subtract":
+        return np.maximum(0, b - s)
+    if mode == "divide":
+        return np.where(s <= 0, np.where(b <= 0, 0, 1), np.minimum(1, b / np.maximum(s, 1e-6)))
+    if mode == "darker_color":
+        return np.where((lum(b) <= lum(s))[..., None], b, s)
+    if mode == "lighter_color":
+        return np.where((lum(b) >= lum(s))[..., None], b, s)
     return s
