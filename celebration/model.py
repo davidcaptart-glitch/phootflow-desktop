@@ -722,6 +722,10 @@ STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas")
 AVAILABLE = {"event", "timeline", "people", "consent", "photos", "selection", "gallery", "album", "delivery"}
 
 
+def count(n: int, one: str, many: str = "") -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
 def pipeline(doc: dict) -> list[dict]:
     """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
     people = doc["participants"]
@@ -734,11 +738,11 @@ def pipeline(doc: dict) -> list[dict]:
             "gallery": bool(doc["galleries"]),
             "album": bool(doc["albums"]), "delivery": bool(doc["deliverables"])}
     detail = {"event": "" if done["event"] else ("Falta la fecha" if not doc["date"] else "Falta un lugar"),
-              "timeline": f"{len(doc['moments'])} momento(s)" if doc["moments"] else "Añade los momentos",
-              "people": f"{len(people)} persona(s)" if people else "Añade a los protagonistas",
-              "consent": f"{len(pend)} pendiente(s)" if pend else ("" if people else "Sin personas"),
-              "photos": f"{len(doc['sources'])} fuente(s)" if doc["sources"] else "Enlaza las sesiones de Events",
-              "selection": (f"{sum(v == 'in' for v in doc['selection'].values())} elegida(s)"
+              "timeline": count(len(doc["moments"]), "momento") if doc["moments"] else "Añade los momentos",
+              "people": count(len(people), "persona") if people else "Añade a los protagonistas",
+              "consent": count(len(pend), "permiso pendiente", "permisos pendientes") if pend else ("" if people else "Sin personas"),
+              "photos": count(len(doc["sources"]), "carpeta") if doc["sources"] else "Enlaza las sesiones de Events",
+              "selection": (count(sum(v == "in" for v in doc["selection"].values()), "elegida")
                             if done["selection"] else "Elige las fotos de cada momento"), "gallery": "Envía lo elegido" if done["selection"] and not doc["galleries"] else "", 
               "album": "Hazlo con lo elegido" if done["selection"] and not doc["albums"] else "",
               "delivery": "Prepara la carpeta para el cliente" if doc["sources"] and not doc["deliverables"] else ""}

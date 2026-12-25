@@ -1373,7 +1373,7 @@ class CelebrationView(QWidget):
             warns.append(f"{self._ref_name('team', a['assignee'])} tiene a la vez «{a['name']}» y «{b['name']}».")
         pend = s["consent"]["pending"] + s["consent"]["tutor"]
         if pend:
-            warns.append(f"{pend} persona(s) con el consentimiento pendiente.")
+            warns.append(CM.count(pend, "persona") + " con el consentimiento pendiente.")
         self.p_warn.setText("\n".join(warns[:6]))
         self.t_warn.setText("\n".join(w for w in warns if "a la vez" in w))
         self._fill_projects()

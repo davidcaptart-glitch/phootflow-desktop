@@ -501,7 +501,7 @@ def publish(drive, cfg: str, doc: dict, entry: dict, rows: list[dict], title: st
         raise PD.NotAllowed(CPH.lost_text(doc))
     p = CD.plan(cfg, doc, link_rows(entry, rows, every), "link")
     if p["doubt"]:
-        raise PD.NotAllowed([f"Falta decir si {who['name']} sale en {len(x)} foto(s)." for who, x in p["doubt"]])
+        raise PD.NotAllowed([f"Falta decir si {who['name']} sale en {CM.count(len(x), 'foto')}." for who, x in p["doubt"]])
     mine = {r["key"] for r in rows}
     ok = {r["key"]: r for r in p["ok"] if r["key"] in mine}
     no_album = album_block(cfg, doc, entry, rows, every, p)

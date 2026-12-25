@@ -138,7 +138,9 @@ def plan(cfg: str, doc: dict, rs: list[dict], way: str = "link") -> dict:
             doubt.setdefault(p["id"], []).append(r)
         if not ask:
             ok.append(r)
-    notes = list(lib["notes"])
+    # lo de LIBRARY, dicho para quien ya ha contestado aquí quién sale
+    notes = [t.replace("sin ficha en LIBRARY: no se sabe quién sale. Revísalo antes de enviar el enlace.",
+                       "todavía no están en LIBRARY: míralas por si sale alguien que no has apuntado aquí.") for t in lib["notes"]]
     here = {r["moment"] for r in ok}
     pend = [p["name"] for p in doc["participants"] if CM.consent_state(p) in ("pending", "tutor")
             and p not in no and where[p["id"]] & here]
@@ -189,7 +191,7 @@ def publish(drive, cfg: str, doc: dict, rs: list[dict], way: str = "link", peopl
         raise NotAllowed(CPH.lost_text(doc))
     p = plan(cfg, doc, rs, way)
     if p["doubt"]:
-        raise NotAllowed([f"Falta decir si {who['name']} sale en {len(x)} foto(s)." for who, x in p["doubt"]])
+        raise NotAllowed([f"Falta decir si {who['name']} sale en {CM.count(len(x), 'foto')}." for who, x in p["doubt"]])
     if not p["ok"]:
         raise NotAllowed("No queda ninguna foto que enviar.")
     if way == "mail" and not people:

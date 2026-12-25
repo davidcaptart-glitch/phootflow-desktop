@@ -371,7 +371,7 @@ class PhotosSection:
                           (" (a mano)" if p["key"] in manual else "") + ("" if p["keep"] else "\nDescartada"))
             self.grid.addItem(it)
         extra = f" · se muestran las {MAX_SHOWN} primeras: filtra para ver el resto" if len(ps) > MAX_SHOWN else ""
-        self.count.setText(f"{len(ps)} foto(s){extra}" if self.photos else "")
+        self.count.setText(CM.count(len(ps), "foto") + extra if self.photos else "")
         self.b_assign.setEnabled(bool(ps))
 
     # ------------------------------------------------------------------ fuentes
@@ -442,7 +442,7 @@ class PhotosSection:
             self.v._info("La carpeta de destino no puede estar dentro de la de origen.")
             return
         self.v.qs.setValue("celebration/photos_dir", base)
-        dlg = QProgressDialog(f"Copiando {n} archivo(s) a\n{dest}", "Cancelar", 0, n, self.v)
+        dlg = QProgressDialog(f"Copiando {CM.count(n, 'archivo')} a\n{dest}", "Cancelar", 0, n, self.v)
         dlg.setWindowTitle("Importar fotos")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(300)
