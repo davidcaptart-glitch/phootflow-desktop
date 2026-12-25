@@ -1,0 +1,46 @@
+{
+ "id": "vector-deformar-patron-entrelazar",
+ "schema": 1,
+ "title": "Letras curvadas, anillos entrelazados y patrones",
+ "summary": "Dobla un texto sin perderlo, cruza trazos por encima y por debajo, repite un motivo como relleno y dibuja sobre una cuadrícula isométrica.",
+ "body_md": "## 1. Curvar unas letras\nEscribe un texto, elígelo y abre **Objeto** › **Deformar** › **Deformar: puente**. Hay doce formas. En\n**Opciones de deformar…** eliges cuánto se curva y le das perspectiva.\n\n## 2. Cambiar el texto después\nDoble clic en las letras: vuelve el texto original. Escríbelo de nuevo y pulsa **Objeto** › **Deformar** ›\n**Terminar de editar**. La curva se conserva.\n\n## 3. A tu gusto, con la malla\n**Deformar con una malla** pone puntos sobre el dibujo. Arrástralos; con Mayús eliges varios. Si dibujas una forma encima\ny eliges las dos cosas, **Deformar con la forma de encima** la usa de molde.\n\n## 4. Entrelazar anillos\nDibuja dos círculos con trazo grueso y sin relleno que se crucen. Elígelos y pulsa **Objeto** › **Entrelazar** ›\n**Entrelazar**. Pincha un punto para cambiar quién pasa por encima. Puedes seguir moviendo los círculos: los cruces se\nrehacen al soltar. En **Opciones de entrelazar…** está la separación; ponle el color del fondo.\n\n## 5. Un patrón\nDibuja un motivo pequeño, elígelo y pulsa **Objeto** › **Patrón** › **Crear patrón con lo elegido**. Elige después otra forma y\npulsa **Rellenar con el patrón**. Si cambias el motivo, cambian todos sus rellenos. **Opciones del patrón…** lo coloca\ncomo ladrillos, lo gira o lo agranda.\n\n## 6. Dibujo isométrico\nEn el menú Ver, **Cuadrícula isométrica** pone las líneas a 30 grados y el imán se pega a sus cruces. El tamaño y el ángulo\nestán en **Opciones de la cuadrícula…**.\n\n## Consejo\nTodo se deshace con Ctrl+Z. Las fotos y la pintura no se deforman aquí: para eso está EDITS.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Un logo con letras curvadas y anillos entrelazados, y un estampado que se cambia desde su motivo.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_vectorial",
+  "branding"
+ ],
+ "envs": [
+  "vector"
+ ],
+ "workspaces": [],
+ "actions": [
+  "vector.warp.arch",
+  "vector.warp.mesh",
+  "vector.warp.edit",
+  "vector.weave.create",
+  "vector.pattern.create",
+  "vector.pattern.edit",
+  "vector.view.grid_iso"
+ ],
+ "techniques": [
+  "deformar",
+  "patrón",
+  "entrelazar",
+  "isométrico"
+ ],
+ "programs": [
+  "Illustrator",
+  "Affinity Designer"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

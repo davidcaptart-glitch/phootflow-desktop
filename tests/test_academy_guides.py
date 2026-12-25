@@ -264,6 +264,10 @@ class Guides(unittest.TestCase):
                           ("vector.py", "vector_hooks.py", "vector_symbols_ui.py", os.path.join("actions", "vector.py")),
                           skip=("L", "V", "todas"))
 
+    def test_vector_warp_weave_pattern_guide(self):
+        self._check_guide("vector-deformar-patron-entrelazar",
+                          ("vector.py", "vector_hooks.py", "vector_warp_ui.py", os.path.join("actions", "vector.py")))
+
     def test_history_guide(self):
         from actions import registry as R
         R.load_builtin()
