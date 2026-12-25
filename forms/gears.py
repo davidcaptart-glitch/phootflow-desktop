@@ -8,8 +8,8 @@ los suyos y se coloca solo: en la dirección `dir`, a su distancia y con los die
 Además: `worm` = un sinfín (`starts` = entradas, `size` = su diámetro primitivo, `hand` right/left, `width` = lo que mide de largo), con su corona `wheel`; y `bevel` =
 un cónico a 90° (`other` = los dientes del que hace pareja; `width` = lo ancho del diente, por el cono; `hub` = lo que sobra por detrás), que se empareja con otro.
 
-El diente es el de la cremallera de ISO 53, perfil A: cabeza 1 m, pie 1,25 m y redondeo del pie 0,38 m. El flanco es la evolvente; el pie, la curva que deja al rodar la
-esquina redonda de esa cremallera (así nunca muerde la punta del otro). Todo en 2D, con el diente 0 centrado en el eje x.
+El diente lleva las proporciones habituales (módulo, 20°; cabeza 1 m, pie 1,25 m y redondeo del pie 0,38 m); no se afirma que cumpla una norma. El flanco es la evolvente;
+el pie, la curva que deja al rodar la esquina redonda de la cremallera de esas medidas (así nunca muerde la punta del otro). Todo en 2D, con el diente 0 centrado en el eje x.
 """
 from __future__ import annotations
 
@@ -52,8 +52,8 @@ def _corner(a: float, thin: float, most: float) -> float:
 
 
 def no_undercut(z: float, a: float, thin: float = 0.0) -> tuple[float, float]:
-    """(corrección, redondeo) que hacen falta para que el pie no se socave: si basta con redondear un poco más, dentro de lo que
-    admite la norma, eso (17 dientes); si no, se corrige."""
+    """(corrección, redondeo) que hacen falta para que el pie no se socave: si basta con redondear un poco más, hasta
+    0,45 módulos, eso (17 dientes); si no, se corrige."""
     need = lambda c: FOOT - c * (1 - math.sin(a)) - z * math.sin(a) ** 2 / 2  # noqa: E731
     lo, hi = _corner(a, thin, ROUND), _corner(a, thin, ROUND_MAX)
     if lo <= 0:

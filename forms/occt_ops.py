@@ -639,6 +639,7 @@ class State:
         self.gems: dict[str, dict] = {}                         # {engaste: sus gemas en su sitio} (`occt_gems`)
         self.reliefs: dict[str, dict] = {}                      # {grabado o relieve: lo que ocupa y lo que queda debajo} (`occt_relief`)
         self.helpers: dict[str, dict] = {}                      # {auxiliar: dónde está, su cuerpo y si ha perdido el apoyo} (`occt_helpers`)
+        self.pegs: dict[str, dict] = {}                         # {partir: los encajes que ha puesto} (`occt_split`)
         self.dry: list | None = None                            # con una lista, las herramientas se apuntan aquí y el cuerpo no se toca (`_peek`)
 
     @property
@@ -685,7 +686,7 @@ class State:
         s.sketches, s.tools = dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
         s.refs, s.seams, s.gems = self.refs, dict(self.seams), dict(self.gems)
-        s.reliefs, s.helpers = dict(self.reliefs), dict(self.helpers)
+        s.reliefs, s.helpers, s.pegs = dict(self.reliefs), dict(self.helpers), dict(self.pegs)
         return s
 
 
@@ -2013,6 +2014,8 @@ def _rebuild(data, d, progress) -> dict:
         out["reliefs"] = st.reliefs
     if st.helpers:
         out["helpers"] = st.helpers
+    if st.pegs:
+        out["pegs"] = st.pegs
     if data.get("touch") is not None:
         from .occt_weld import touching
         out["touch"] = touching(st, data["touch"])

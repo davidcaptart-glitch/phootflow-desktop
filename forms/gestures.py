@@ -473,8 +473,8 @@ def skim(doc: dict, face: dict, d) -> str:
     return D.add(doc, "skim", face=copy.deepcopy(face["ref"]), distance=d)
 
 
-def split(doc: dict, plane, offset=0, body: str = "", keep: str = "both", pieces: bool = False) -> str:
-    """Partir un cuerpo por un plano: «XY», una cara plana o un auxiliar. El trozo nuevo lleva el material y el color del cuerpo del que sale."""
+def split(doc: dict, plane, offset=0, body: str = "", keep: str = "both", pieces: bool = False, pegs: dict | None = None) -> str:
+    """Partir un cuerpo por un plano: «XY», una cara plana o un auxiliar. `pegs` = con encajes para volver a unirlo (`{"count": None}` = los propuestos). El trozo nuevo lleva el material y el color del cuerpo del que sale."""
     if isinstance(plane, dict) and "kind" in plane:            # una cara de `topology`
         if plane["kind"] != "plane":
             raise GestureError("Se parte por un plano: esa cara es curva")
@@ -485,7 +485,7 @@ def split(doc: dict, plane, offset=0, body: str = "", keep: str = "both", pieces
     if not have:
         raise GestureError("No hay nada que partir")
     home = body or have[0]
-    fid = D.add(doc, "split", plane=plane, offset=offset, keep=keep, **({"body": body} if body else {}), **({"pieces": True} if pieces else {}))
+    fid = D.add(doc, "split", plane=plane, offset=offset, keep=keep, **({"body": body} if body else {}), **({"pieces": True} if pieces else {}), **({"pegs": pegs} if pegs else {}))
     if keep == "both":
         for box in (doc.get("materials"), (doc.get("paint") or {}).get("bodies")):
             if box and home in box:
