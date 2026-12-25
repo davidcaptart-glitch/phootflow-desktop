@@ -370,7 +370,7 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
               "analysis": count(t["analyzed"], "analizada") + (", " + count(t["kept"], "conservada") if t["kept"] else "")
               if t["analyzed"]
               else "Abre la sesión en EVENTS",
-              "look": "Llegará aquí; hoy, los presets «Noche» de STUDIO", "export": count(t["exported"], "exportada") if t["exported"]
+              "look": "Hoy, con los presets «Noche» de STUDIO; aquí, próximamente", "export": count(t["exported"], "exportada") if t["exported"]
               else "Exporta desde EVENTS",
               "delivery": f"{count(len(doc['galleries']), 'galería')}, {count(len(doc['deliveries']), 'entrega')}"
               if doc["galleries"] or doc["deliveries"] else "Envía una galería o prepara una entrega"}
