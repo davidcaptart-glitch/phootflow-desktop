@@ -66,6 +66,16 @@ class Log(unittest.TestCase):
         self.assertEqual(len(D.log(self.cfg)), 1)
         self.assertEqual(D.log(self.cfg)[0]["after"], 0.7)
 
+    def test_paired_comparison_is_kept(self):
+        """Desde el 25-12-2026 el cuaderno mide las dos versiones el mismo día: la comparación caso a caso se apunta."""
+        r = self.rep("2026-12-26", False, 0.74)
+        r["apartado"]["score_40"] = 0.73
+        r["comparacion"] = {"diferencia": -0.02, "error": 0.03, "margen_95": 0.06, "clara": False}
+        D.record(self.cfg, r)
+        row = D.log(self.cfg)[0]
+        self.assertEqual(row["comparison"]["margen_95"], 0.06)
+        self.assertEqual(row["after_40"], 0.73)
+
 
 class Prepare(unittest.TestCase):
     @classmethod

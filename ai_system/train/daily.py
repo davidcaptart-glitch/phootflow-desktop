@@ -153,6 +153,10 @@ def record(cfg_dir: str, kaggle_report: dict, exam_report: dict | None = None) -
            "examples_new": k.get("train_new_turns"), "examples_total": k.get("train_turns"),
            "hours": k.get("hours"), "before": k.get("best_before"), "after": ap.get("score"),
            "kept": bool(k.get("kept")), "lora_mb": k.get("lora_mb")}
+    if k.get("comparacion"):                      # desde el 25-12-2026: las dos versiones medidas el mismo día, caso a caso
+        row["comparison"] = k["comparacion"]
+    if ap.get("score_40") is not None:            # la nota en los 40 casos de antes, para seguir la serie
+        row["after_40"] = ap["score_40"]
     if exam_report:
         row["exam"] = f"{exam_report.get('usable')}/{exam_report.get('total')}"
     rows = [r for r in rows if r.get("day") != row["day"]] + [row]
