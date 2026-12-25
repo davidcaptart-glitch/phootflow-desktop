@@ -393,5 +393,86 @@ def jersey(color, trim, w=200) -> dict:
     return _vec(w, w, p)
 
 
+def lanes(rope, buoy, w=1080, h=1350, n=4, step=54) -> dict:
+    """Calles de una piscina vistas desde arriba: corcheras de boyas alternas."""
+    p, r = [], 13
+    for i in range(1, n):
+        x, y, k = w * i / n, step * .5, 0
+        while y < h - r:
+            p.append(fill(poly([(x - r, y - step * .40), (x + r, y - step * .40), (x + r, y + step * .40), (x - r, y + step * .40)]) if k % 4 else circle(x, y, r * 1.5),
+                          rope if k % 4 else buoy))
+            y, k = y + step, k + 1
+    return _vec(w, h, p)
+
+
+def ripples(color, w=1080, h=1350, n=9, sw=8, amp=9, seed=3) -> dict:
+    """Reflejos cortos del agua."""
+    g, p = np.random.default_rng(seed), []
+    for i in range(n * 4):
+        y, x, d = (i // 4 + g.uniform(.15, .85)) * h / n, g.uniform(.02, .80) * w, g.uniform(.09, .17) * w
+        xs = np.linspace(x, x + d, 22)
+        p.append(line(smooth([(q, min(max(y + amp * math.sin((q - x) / d * 6.3), sw), h - sw)) for q in xs], False), color, sw))
+    return _vec(w, h, p)
+
+
+def podium(front, side, top, w=300, h=500, d=.16) -> dict:
+    """Un bloque de podio con su cara de arriba y su costado."""
+    e = w * d
+    p = [fill(poly([(0, e), (w - e, e), (w - e, h), (0, h)]), front), fill(poly([(w - e, e), (w, 0), (w, h - e), (w - e, h)]), side)]
+    return _vec(w, h, p + [fill(poly([(0, e), (e, 0), (w, 0), (w - e, e)]), top)])
+
+
+def shirt(body, sleeve, stripe, collar, w=900) -> dict:
+    """Camiseta grande con banda en diagonal, cuello, puños y escudo."""
+    k = w / 200
+    s = lambda pts: [(x * k, y * k) for x, y in pts]
+    mir = lambda pts: [(200 - x, y) for x, y in pts]
+    side = np.linspace(0, 1, 16)
+    left = [(48 + 5 * math.sin(q * math.pi) * (1 - q * .4), 74 + 122 * q) for q in side]
+    hem = [(48 + 104 * q, 196 + 3.5 * math.sin(q * math.pi)) for q in side]
+    neck = [(77 + 46 * q, 11 + 15 * math.sin(q * math.pi)) for q in side]
+    trunk = [(50, 20)] + left + hem + mir(left)[::-1] + [(150, 20)] + neck[::-1]
+    arm = [(77, 11), (50, 20)] + [(50 - 20 * q, 20 + 10 * q ** 1.6) for q in side] + [(4, 70), (33, 88), (48, 70)]
+    p = [fill(poly(s(arm)), sleeve), fill(poly(s(mir(arm))), sleeve), fill(poly(s(trunk)), body)]
+    p.append(fill(poly(s([(50.5, 118), (149.5, 56), (149.5, 88), (52, 150)])), stripe))
+    cuff = [(4, 70), (33, 88), (36.5, 82), (7.5, 64)]
+    p += [fill(poly(s(cuff)), collar), fill(poly(s(mir(cuff))), collar)]
+    p.append(line(smooth(s(neck), False), collar, 6 * k))
+    p += [line(poly(s([(77, 13), (50, 20), (48, 74)]), False), collar, .9 * k), line(poly(s([(123, 13), (150, 20), (152, 74)]), False), collar, .9 * k)]
+    p.append(fill(poly(s([(118, 44), (134, 44), (134, 54), (126, 62), (118, 54)])), collar))
+    p.append(fill(poly(s([(121, 47), (131, 47), (131, 53), (126, 58), (121, 53)])), body))
+    return _vec(w, 200 * k, p)
+
+
+def dial(face, rim, tick, hand, w=900) -> dict:
+    """Cronómetro: corona, botones, esfera y aguja."""
+    c, R = w / 2, w * .42
+    y = w * .56
+    rot = lambda pts, a: [(c + x * math.cos(a) - q * math.sin(a), y + x * math.sin(a) + q * math.cos(a)) for x, q in pts]
+    b = lambda ww, r0, r1: [(-ww, -r0), (ww, -r0), (ww, -r1), (-ww, -r1)]
+    p = [fill(poly(rot(b(w * .035, R * .95, R * 1.16), 0)), rim), fill(poly(rot(b(w * .085, R * 1.13, R * 1.30), 0)), rim)]
+    p += [fill(poly(rot(b(w * .03, R * .95, R * 1.12), a)), rim) for a in (-.72, .72)]
+    p += [fill(circle(c, y, R), rim), fill(circle(c, y, R * .90), face)]
+    for i in range(60):
+        big = i % 5 == 0
+        p.append(fill(poly(rot(b(5 if big else 2, R * .85, R * (.75 if big else .80)), i * math.pi / 30)), tick))
+    p.append(fill(poly(rot([(0, -R * .84), (13, -R * .70), (-13, -R * .70)], .95)), hand))
+    return _vec(w, w, p)
+
+
+def pins(color, w=968, h=600, r=11, m=26) -> dict:
+    """Los cuatro agujeros de un dorsal."""
+    return _vec(w, h, [fill(circle(x, y, r), color) for x in (m, w - m) for y in (m, h - m)])
+
+
+def crumple(color, w=1080, h=1350, n=26, seed=5) -> dict:
+    """Confeti de papel: trocitos girados."""
+    g, p = np.random.default_rng(seed), []
+    for _ in range(n):
+        x, y, a, u, v = g.uniform(.03, .97) * w, g.uniform(.03, .97) * h, g.uniform(0, 3.14), g.uniform(9, 20), g.uniform(5, 9)
+        p.append(fill(poly(_clip([(x + q * math.cos(a) - e * math.sin(a), y + q * math.sin(a) + e * math.cos(a)) for q, e in ((-u, -v), (u, -v), (u, v), (-u, v))], w, h)), color))
+    return _vec(w, h, p)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
