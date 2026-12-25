@@ -35,6 +35,7 @@ WIDE_CAP = (0.265, 0.325)                      # alto de la H: entre estos, seg�
 WIDE_WORD_W = 0.905                            # ancho de la palabra…
 WIDE_WORD_W_ACCENT = 0.85                      # …algo menos si acaba en acento (no choca con la etiqueta)
 WIDE_TRACK = 0.16                              # separación entre letras de más, como mucho (en em)
+MIN_STRETCH = 0.6                              # con el alto fijado, la palabra se estrecha hasta aquí para caber
 
 
 def new(name: str = "Equipos de la temporada", season: str = "26/27", kind: str = "basket") -> dict:
@@ -266,9 +267,11 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
             r["hidden"] = True
     # la palabra: el cuerpo de las letras (la altura de una H) siempre igual y a la misma altura, por debajo del
     # escudo y la etiqueta (un acento sobresale por arriba); en palabras cortas, más separación entre letras
-    word["line"] = 0.9
-    word["spacing"] = 0.0
-    stretch = float((word.get("champ") or {}).get("letter_w") or 1.0)    # «anchura de letra» de la fila
+    wch = word.setdefault("champ", {})
+    word["line"] = float(wch.get("line0") or 0.9)               # interlineado y separación de partida: los del estilo
+    spacing0 = float(wch.get("spacing0") or 0.0)
+    word["spacing"] = spacing0
+    stretch = float(wch.get("letter_w") or 1.0)                 # «anchura de letra» de la fila (o del estilo)
     if abs(stretch - 1.0) > 0.005:
         word["stretch"] = round(stretch * 100, 1)
     else:
@@ -283,15 +286,27 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     lines = max(1, word["text"].count("\n") + 1)
     last = word["text"].strip()[-1:] if word["text"].strip() else ""
     bw = W * (WIDE_WORD_W_ACCENT if last in "ÍÉÀÓÚ" else WIDE_WORD_W)
-    hb = min(max(bw / w_k * cap_k, H * WIDE_CAP[0]), H * WIDE_CAP[1]) / lines
-    size = hb / cap_k
-    if size * w_k > bw:                                         # muy larga: cabe a lo ancho (la H, algo más baja)
-        size = bw / w_k
-    word.update(size=round(size, 1), size_max=round(size, 1), w=bw * 1.3, x=0.0, y=0.0)
+    wch.pop("too_wide", None)
+    if wch.get("cap"):                                          # alto de la H fijado (estilo o fila): el alto manda
+        size = float(wch["cap"]) * H / cap_k
+        if size * w_k > bw:                                     # no cabe: más estrecha, nunca más baja ni cortada
+            st = max(MIN_STRETCH, stretch * bw / (size * w_k))
+            word["stretch"] = round(st * 100, 1)
+            fit_word(word, W * 10, H)
+            gx0, gy0, gx1, gy1 = _glyphs(word)
+            w_k = (gx1 - gx0) / word["size"]
+            if size * w_k > bw * 1.01:
+                wch["too_wide"] = True                          # se avisa; la palabra sale entera
+    else:
+        hb = min(max(bw / w_k * cap_k, H * WIDE_CAP[0]), H * WIDE_CAP[1]) / lines
+        size = hb / cap_k
+        if size * w_k > bw:                                     # muy larga: cabe a lo ancho (la H, algo más baja)
+            size = bw / w_k
+    word.update(size=round(size, 1), size_max=round(size, 1), w=max(bw * 1.3, size * w_k * 1.1), x=0.0, y=0.0)
     n = len(max(word["text"].split("\n"), key=len))
     if size * w_k < bw * 0.97 and n > 1:
         extra = (bw - size * w_k) / (n - 1) / size              # en em
-        word["spacing"] = round(min(extra, WIDE_TRACK) * 20, 2)
+        word["spacing"] = round(spacing0 + min(extra, WIDE_TRACK) * 20, 2)
     word["h"] = G.text_height(word)
     word["fit_h"] = word["h"] + 0.5
     probe.update(size=word["size"], size_max=word["size"], x=0.0, y=0.0, spacing=word["spacing"])
@@ -396,6 +411,308 @@ def manual(e: dict) -> dict:
     return {k: copy.deepcopy(e.get(k)) for k in MANUAL if k in made and e.get(k) != made[k]}
 
 
+# ---------------------------------------------------------------------------------------------------------- estilo
+# `s["style"]` = {papel: {clave: valor}}: lo que vale para todos los carteles de la serie. Orden de mando: plantilla →
+# estilo → excepción de la fila (`letter_w`, `team_dx`…) → lo hecho a mano en ese cartel. Medidas relativas al
+# cartel (fracción del ancho o del alto), para que valga en otra medida. Nunca el texto de cada equipo ni lo de su
+# foto. Sin `style`, todo como siempre.
+STYLE_TEXT = ("font", "bold", "italic", "upper", "color", "grad", "outline", "outline_w", "shadow", "tfx", "curve",
+              "align", "line", "spacing", "stretch", "size")
+STYLE_SHAPE = ("fill", "stroke", "stroke_w", "radius")
+STYLE_COMMON = ("opacity", "blend", "hidden", "rot", "x", "y", "w", "h")
+REL_W = ("x", "w")                            # se guardan como fracción del ancho…
+REL_H = ("y", "h", "size", "outline_w", "stroke_w", "radius")   # …o del alto
+STYLE_ROLES = {
+    # la palabra: alto de la H (`cap`, fracción del alto), centro (`cx`) y arriba (`y`); el ancho se ajusta a cada una
+    "word": tuple(k for k in STYLE_TEXT if k not in ("size", "line", "spacing", "stretch"))
+    + ("cap", "line", "spacing", "letter_w", "cx", "y", "opacity", "blend", "hidden", "rot"),
+    "sub": STYLE_TEXT + STYLE_COMMON, "year": STYLE_TEXT + STYLE_COMMON,
+    "tag": STYLE_SHAPE + STYLE_COMMON, "rule": STYLE_SHAPE + ("opacity", "blend", "hidden", "h"),
+    "crest": STYLE_COMMON, "shade": ("opacity", "blend", "hidden"), "bg": ("opacity", "blend"),
+    "team": ("opacity", "blend", "hidden"), "shadow": ("opacity", "hidden"), "reflection": ("opacity", "hidden"),
+}
+STYLE_NAMES = {"word": "la palabra", "sub": "la línea aparte", "rule": "las rayas", "tag": "la etiqueta",
+               "year": "el año", "crest": "el escudo", "team": "el equipo", "shade": "el degradado",
+               "bg": "el fondo", "shadow": "la sombra", "reflection": "el reflejo"}
+PRE_WORD = ("font", "bold", "italic", "upper", "color", "grad", "outline", "outline_w", "shadow", "tfx", "curve",
+            "align", "opacity", "blend", "hidden", "rot")
+
+
+def _rel(k: str, v, W: float, H: float, to_rel: bool):
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return v
+    f = W if k in REL_W else H if k in REL_H else None
+    if f is None:
+        return v
+    return round(v / f, 6) if to_rel else v * f
+
+
+def _style_pre(by: dict, st: dict, W: float, H: float) -> None:
+    """Lo del estilo que cambia cómo se mide la palabra va antes de colocarla."""
+    w = by.get("word")
+    ws = st.get("word") or {}
+    if w is None or not ws:
+        return
+    for k in PRE_WORD:
+        if k in ws:
+            w[k] = copy.deepcopy(ws[k])
+    ch = w.setdefault("champ", {})
+    for k, ck in (("cap", "cap"), ("line", "line0"), ("spacing", "spacing0")):
+        if k in ws:
+            ch[ck] = ws[k]
+    if "letter_w" in ws and abs(float(ch.get("letter_w") or 1.0) - 1.0) < 0.005:   # la fila manda
+        ch["letter_w"] = float(ws["letter_w"])
+
+
+def _style_post(els: list, st: dict, W: float, H: float) -> None:
+    """Lo demás del estilo, después de colocar: sitio, tamaño, color… de cada capa de la plantilla."""
+    import graphics_engine as G
+    for e in els:
+        r = (e.get("champ") or {}).get("role")
+        es = st.get(r) or {}
+        if not es:
+            continue
+        if r == "word":
+            if "cx" in es or "y" in es:
+                gx0, gy0, gx1, gy1 = _glyphs(e)
+                if "cx" in es:
+                    e["x"] += es["cx"] * W - (gx0 + gx1) / 2
+                if "y" in es:
+                    e["y"] = es["y"] * H
+            continue
+        for k in STYLE_ROLES.get(r, ()):
+            if k in es:
+                e[k] = copy.deepcopy(_rel(k, es[k], W, H, False))
+        if e.get("type") == "text" and any(k in es for k in ("size", "font", "bold", "italic", "line", "spacing")):
+            if "size" in es:
+                e["size_max"] = e["size"]
+            e["h"] = G.text_height(e)
+            e["fit_h"] = e["h"] + 0.5
+
+
+def _cap_of(e: dict, W: float, H: float) -> float:
+    """Alto de la H de esta palabra, en fracción del alto del cartel."""
+    probe = dict(e, text="H", x=0.0, y=0.0, w=W * 3)
+    import graphics_engine as G
+    probe["h"] = G.text_height(probe)
+    _x0, y0, _x1, y1 = _glyphs(probe)
+    return round((y1 - y0) / H, 6)
+
+
+def style_from(d: dict, role: str) -> dict:
+    """Del cartel retocado `d`, lo que cambió a mano en la capa `role` respecto a como la dejó la serie, como estilo
+    (relativo al cartel). Nunca el texto ni lo propio de la foto. {} si no cambió nada que valga para todos."""
+    W, H = d["w"], d["h"]
+    els = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == role]
+    if not els:
+        return {}
+    e = els[0]
+    hand = manual(e)
+    allowed = STYLE_ROLES.get(role, ())
+    out = {}
+    if role == "word":
+        made = e["champ"]["made"]
+        for k in PRE_WORD:
+            if k in hand and k in allowed:
+                out[k] = copy.deepcopy(hand[k])
+        if "size" in hand:
+            out["cap"] = _cap_of(e, W, H)
+        if "stretch" in hand:
+            out["letter_w"] = round(float(hand["stretch"] or 100) / 100, 3)
+        if "line" in hand:
+            out["line"] = hand["line"]
+        if "spacing" in hand:
+            out["spacing"] = hand["spacing"]
+        if "x" in hand or "w" in hand or "size" in hand or "spacing" in hand or "stretch" in hand:
+            gx0, _gy0, gx1, _gy1 = _glyphs(e)
+            m = dict(e, **{k: made[k] for k in ("x", "w", "size", "spacing", "stretch") if k in made})
+            mx0, _my0, mx1, _my1 = _glyphs(m)
+            if abs((gx0 + gx1) / 2 - (mx0 + mx1) / 2) > W * 0.002:
+                out["cx"] = round((gx0 + gx1) / 2 / W, 6)
+        if "y" in hand:
+            out["y"] = round(e["y"] / H, 6)
+        return out
+    for k, v in hand.items():
+        if k in allowed:
+            out[k] = copy.deepcopy(_rel(k, v, W, H, True))
+    return out
+
+
+def merge_style(base: dict | None, part: dict) -> dict:
+    """`part` = {papel: {clave: valor}} sobre el estilo `base` (sin tocarlo). None en un valor = quitarlo del estilo."""
+    st = copy.deepcopy(base or {})
+    for r, kv in (part or {}).items():
+        cur = st.setdefault(r, {})
+        for k, v in kv.items():
+            if v is None:
+                cur.pop(k, None)
+            elif k in STYLE_ROLES.get(r, ()):
+                cur[k] = copy.deepcopy(v)
+        if not cur:
+            st.pop(r)
+    return st
+
+
+def _role_els(d: dict) -> dict:
+    out: dict = {}
+    for e in d.get("elements") or []:
+        r = (e.get("champ") or {}).get("role")
+        if r in ROLES:
+            out.setdefault(r, []).append(e)
+    return out
+
+
+def _design_of(it: dict):
+    import graphics_engine as G
+    if it.get("design") and os.path.exists(it["design"]):
+        try:
+            return G.load(it["design"])
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def _hand_keys(e: dict, role: str, part_keys) -> list[str]:
+    """De las claves del estilo que cambian, cuáles tiene este cartel cambiadas a mano."""
+    hand = manual(e)
+    m = set()
+    for k in part_keys:
+        src = {"cap": ("size",), "cx": ("x", "w"), "letter_w": ("stretch",)}.get(k, (k,)) if role == "word" else (k,)
+        if any(x in hand for x in src):
+            m.add(k)
+    return sorted(m)
+
+
+def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None) -> list[dict]:
+    """Qué cambiaría en cada cartel al llevar `part` al estilo de la serie, sin tocar nada: por cartel
+    {item, label, changes: [{role, key, before, after}], hand: [{role, keys}], warn: [...]}. `hand` = lo que ese
+    cartel tiene cambiado a mano en esas claves (con `keep_hand` se queda como está). `source` = la fila del cartel
+    del que sale el estilo: lo suyo pasa a ser el estilo y no cuenta como hecho a mano."""
+    import graphics_engine as G
+    s2 = dict(s, style=merge_style(s.get("style"), part))
+    rec = os.path.join(G.designs_dir(cfg_dir), "recortes")
+    out = []
+    for it in s["items"]:
+        d = _design_of(it)
+        it2 = copy.deepcopy(it)
+        old = copy.deepcopy(d) if d else None
+        cur = copy.deepcopy(d) if d else None
+        hand = []
+        if cur is not None:
+            for r, kv in part.items():
+                for e in _role_els(cur).get(r, [])[:1]:
+                    ks = _hand_keys(e, r, kv.keys())
+                    if ks and it["id"] == source:
+                        _drop_hand(cur, r, ks)
+                    elif ks:
+                        hand.append({"role": r, "keys": ks})
+                        if not keep_hand:
+                            _drop_hand(cur, r, ks)
+        new = build(s2, it2, cur, rec)
+        changes = []
+        before = _role_els(old) if old else {}
+        for r, els in _role_els(new).items():
+            for i, e in enumerate(els):
+                o = (before.get(r) or [None] * (i + 1))[i] if len(before.get(r) or []) > i else None
+                for k in MANUAL:
+                    if k in ("path", "fit_h", "size_max", "h") or o is None:
+                        continue
+                    if o.get(k) != e.get(k):
+                        changes.append({"role": r, "key": k, "before": o.get(k), "after": e.get(k)})
+        warn = []
+        w = _role_els(new).get("word", [{}])[0]
+        if (w.get("champ") or {}).get("too_wide"):
+            warn.append(f"«{w.get('text', '').replace(chr(10), ' ')}» no cabe a ese alto: sale entera, más ancha")
+        out.append({"item": it["id"], "label": label(s, it), "changes": changes, "hand": hand, "warn": warn})
+    return out
+
+
+def preview_text(rows: list[dict]) -> str:
+    """La lista de `style_preview` en palabras."""
+    lines = []
+    n_hand: dict = {}
+    for row in rows:
+        roles = sorted({STYLE_NAMES.get(c["role"], c["role"]) for c in row["changes"]})
+        lines.append(f"{row['label']}: " + (", ".join(roles) if roles else "nada cambia"))
+        for h in row["hand"]:
+            n_hand[h["role"]] = n_hand.get(h["role"], 0) + 1
+        lines += ["  " + w for w in row["warn"]]
+    for r, n in n_hand.items():
+        lines.append(f"{n} cartel{'es tienen' if n > 1 else ' tiene'} cambiado a mano {STYLE_NAMES.get(r, r)}")
+    return "\n".join(lines)
+
+
+def _drop_hand(d: dict, role: str, keys) -> None:
+    """Iguala: las claves `keys` de esa capa vuelven a lo que dejó la serie (lo hecho a mano en ellas se olvida)."""
+    src = {"cap": ("size", "size_max", "h", "fit_h"), "cx": ("x", "w"), "letter_w": ("stretch",)}
+    for e in _role_els(d).get(role, []):
+        made = (e.get("champ") or {}).get("made") or {}
+        for k in keys:
+            for x in (src.get(k, (k,)) if role == "word" else (k,)):
+                if x in made:
+                    e[x] = copy.deepcopy(made[x])
+
+
+def _undo_dir(cfg_dir: str, sid: str) -> str:
+    return os.path.join(folder_of(cfg_dir), ".deshacer", sid)
+
+
+UNDO_KEEP = 10                                 # pasos de «aplicar a todos» que se pueden deshacer
+
+
+def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None) -> str:
+    """Lleva `part` al estilo de la serie y pone al día los carteles, en UN paso: antes guarda la serie y todos sus
+    carteles tal cual, y `undo_style` los devuelve. Con `keep_hand` lo retocado a mano en un cartel se queda; sin él
+    se iguala (en `source`, el cartel del que sale, siempre: lo suyo ya es el estilo). Devuelve el paso."""
+    import shutil
+    import uuid
+    step = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    bdir = os.path.join(_undo_dir(cfg_dir, s["id"]), step)
+    os.makedirs(bdir)
+    files = {}
+    for i, it in enumerate(s["items"]):
+        if it.get("design") and os.path.exists(it["design"]):
+            dst = os.path.join(bdir, f"{i}.json")
+            shutil.copy2(it["design"], dst)
+            files[it["design"]] = dst
+    with open(os.path.join(bdir, "paso.json"), "w", encoding="utf-8") as f:
+        json.dump({"series": s, "files": files}, f, ensure_ascii=False)
+    s["style"] = merge_style(s.get("style"), part)
+    import graphics_engine as G
+    for it in s["items"]:
+        if keep_hand and it["id"] != source:
+            continue
+        if True:
+            d = _design_of(it)
+            if d is None:
+                continue
+            for r, kv in part.items():
+                for e in _role_els(d).get(r, [])[:1]:
+                    ks = _hand_keys(e, r, kv.keys())
+                    if ks:
+                        _drop_hand(d, r, ks)
+            G.save(d, os.path.dirname(it["design"]))
+    update_all(s, cfg_dir)
+    steps = sorted(os.listdir(_undo_dir(cfg_dir, s["id"])))
+    for old in steps[:-UNDO_KEEP]:
+        shutil.rmtree(os.path.join(_undo_dir(cfg_dir, s["id"]), old), ignore_errors=True)
+    return step
+
+
+def undo_style(s: dict, cfg_dir: str, step: str) -> dict:
+    """Deshace un «aplicar a todos»: la serie y sus carteles vuelven a como estaban. Devuelve la serie de antes."""
+    import shutil
+    bdir = os.path.join(_undo_dir(cfg_dir, s["id"]), step)
+    with open(os.path.join(bdir, "paso.json"), encoding="utf-8") as f:
+        rec = json.load(f)
+    for dst, src in rec["files"].items():
+        shutil.copy2(src, dst)
+    old = rec["series"]
+    save(old, cfg_dir)
+    shutil.rmtree(bdir, ignore_errors=True)
+    return old
+
+
 def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -> dict:
     """El diseño de la fila: nuevo, o `d` (ya retocado) con las capas de la plantilla al día y lo demás intacto."""
     import graphics_engine as G
@@ -426,6 +743,8 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     mirror_from_design(it, d)                                 # el recorte vigente es el del cartel (repasos, deshacer)
     by["word"]["champ"]["letter_w"] = float(it.get("letter_w") or 1.0)   # lo de cada fila, siempre desde la fila
     team["champ"]["dx"] = float(it.get("team_dx") or 0.0)
+    style = s.get("style") or {}
+    _style_pre(by, style, W, H)
     rgba = None
     import numpy as np
     if it.get("cutout") and os.path.exists(it["cutout"]):
@@ -453,6 +772,7 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     if under:
         i = fresh["elements"].index(team)
         fresh["elements"][i:i] = under
+    _style_post(fresh["elements"], style, W, H)
     for e in fresh["elements"]:
         if (e.get("champ") or {}).get("role") in ROLES:
             e["champ"]["made"] = {k: copy.deepcopy(e.get(k)) for k in MANUAL}

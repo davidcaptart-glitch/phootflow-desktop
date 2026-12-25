@@ -267,6 +267,78 @@ class TestTeamSeries(unittest.TestCase):
                 self.assertEqual(by["word"].get(k), v, k)
             self.assertEqual(by["tag"]["fill"], "#123456")
 
+    def test_series_style_to_all(self):
+        """Cambiar letra y efecto de la palabra en un cartel pasa a los demás con su texto; una excepción de fila y
+        un retoque a mano sobreviven; deshacer devuelve todos; otra medida conserva el estilo."""
+        import json
+        import graphics_engine as G
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "wide"
+        its = [TS.add_team(s, _cut(os.path.join(cfg, f"{i}.png")), w) for i, w in
+               enumerate(("Alevín", "Cadete", "Mini"))]
+        its[1]["letter_w"] = 1.3                                         # excepción de la fila
+        TS.update_all(s, cfg)
+
+        def els(it):
+            return {(e.get("champ") or {}).get("role"): e for e in G.load(it["design"])["elements"]}
+
+        def put(it, fn):
+            d = G.load(it["design"])
+            fn({(e.get("champ") or {}).get("role"): e for e in d["elements"]})
+            with open(it["design"], "w", encoding="utf-8") as f:
+                json.dump(d, f)
+        self.assertEqual(TS.style_from(G.load(its[0]["design"]), "word"), {})
+        shadow = {"type": "shadow", "offset": 30, "dir": 45, "blur": 10, "alpha": 50, "color": "#000000"}
+        put(its[0], lambda by: by["word"].update(font="Arial", tfx=dict(shadow)))
+        put(its[2], lambda by: by["word"].update(color="#00FF00"))        # retoque a mano en otro cartel
+        part = {"word": TS.style_from(G.load(its[0]["design"]), "word")}
+        part["word"]["color"] = "#FF0000"
+        self.assertEqual(part["word"]["font"], "Arial")
+        self.assertEqual(part["word"]["tfx"]["type"], "shadow")
+        before = {it["id"]: open(it["design"], encoding="utf-8").read() for it in its}
+        rows = TS.style_preview(s, part, cfg, source=its[0]["id"])
+        self.assertEqual({it["id"]: open(it["design"], encoding="utf-8").read() for it in its}, before)  # nada tocado
+        self.assertTrue(any(c["key"] == "font" for c in rows[1]["changes"]))
+        self.assertEqual([h["role"] for h in rows[2]["hand"]], ["word"])
+        self.assertEqual(rows[0]["hand"], [])
+        self.assertIn("1 cartel tiene cambiado a mano la palabra", TS.preview_text(rows))
+        step = TS.apply_style(s, part, cfg, source=its[0]["id"])
+        for it, word in zip(its, ("ALEVÍN", "CADETE", "MINI")):
+            w = els(it)["word"]
+            self.assertEqual(w["text"], word)
+            self.assertEqual(w["font"], "Arial")
+            self.assertEqual(w["tfx"]["type"], "shadow")
+        self.assertEqual(els(its[1])["word"]["stretch"], 130.0)          # la excepción de la fila se queda
+        self.assertEqual(els(its[0])["word"]["color"], "#FF0000")
+        self.assertEqual(els(its[1])["word"]["color"], "#FF0000")
+        self.assertEqual(els(its[2])["word"]["color"], "#00FF00")        # lo hecho a mano, también
+        TS.update_all(s, cfg)                                             # y sigue tras poner al día
+        self.assertEqual(els(its[2])["word"]["color"], "#00FF00")
+        s_old = TS.undo_style(s, cfg, step)                               # un paso: todos como antes
+        self.assertEqual({it["id"]: open(it["design"], encoding="utf-8").read() for it in its}, before)
+        self.assertNotIn("style", s_old)
+        # igualar: el retoque a mano se olvida
+        TS.apply_style(s_old, part, cfg, keep_hand=False, source=its[0]["id"])
+        self.assertEqual(els(s_old["items"][2])["word"]["color"], "#FF0000")
+        # el alto de la H, común; el ancho, de cada palabra; la etiqueta, en su sitio relativo en otra medida
+        TS.apply_style(s_old, {"word": {"cap": 0.27}, "tag": {"y": 0.05}}, cfg)
+        caps = []
+        for it in s_old["items"]:
+            d = G.load(it["design"])
+            w = els(it)["word"]
+            caps.append(TS._cap_of(w, d["w"], d["h"]))
+            self.assertAlmostEqual(els(it)["tag"]["y"] / d["h"], 0.05, 4)
+        for c in caps:
+            self.assertAlmostEqual(c, 0.27, delta=0.01)
+        s_old["size"] = "screen"
+        TS.update_all(s_old, cfg)
+        for it in s_old["items"]:
+            d = G.load(it["design"])
+            self.assertEqual(d["w"], 2048)
+            self.assertAlmostEqual(els(it)["tag"]["y"] / d["h"], 0.05, 4)
+            self.assertAlmostEqual(TS._cap_of(els(it)["word"], d["w"], d["h"]), 0.27, delta=0.01)
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",
