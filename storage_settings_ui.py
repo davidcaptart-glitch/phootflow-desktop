@@ -18,7 +18,8 @@ from storage import setup as SU
 MODE_CARDS = (("local", "Solo en este equipo", "Nada sale de aquí. Si el disco se rompe, no hay otra copia.", ""),
               ("hybrid", "Híbrido", "Todo se queda en este equipo, y lo que terminas se copia a tu nube.",
                "Recomendado"),
-              ("cloud", "En la nube", "Como Híbrido, y además quitas de aquí lo ya subido para tener sitio.", ""))
+              ("cloud", "En la nube", "Todo sube a tu nube y tus otros equipos ven el mismo trabajo. Liberas sitio "
+               "aquí solo cuando aceptas la lista.", ""))
 
 QSS = f"""
 QPushButton#stCard {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 8px; text-align: left;
@@ -270,6 +271,8 @@ class Storage(QObject):
                                                 "Ocupan mucho: te digo antes cuántos GB. Ahora no hay originales en "
                                                 "tus sesiones")
             self.rows["originals"].desc.show()
+        elif tag == "cloud_est":
+            self._cloud_answer(res)
         elif tag == "drive":
             self.b_drive.setEnabled(True)
             if isinstance(res, Exception):
@@ -290,10 +293,50 @@ class Storage(QObject):
     def set_mode(self, m: str) -> None:
         cfg = self.conf()
         acc = SU.account(cfg) or self._drive_account(cfg, create=False)
+        if m == "cloud" and SU.mode(cfg) != "cloud" and acc and not getattr(self, "_cloud_ok", False):
+            self.refresh()                               # D-437: antes, lo que subiría, el sitio y el tiempo
+            self.run("cloud_est", lambda: self._cloud_estimate(acc))
+            return
+        self._cloud_ok = False
+        if m == "cloud" and acc:
+            from storage import cloud_mode as CM
+            CM.enable(self.cfg_dir, acc, originals=getattr(self, "_cloud_orig", False), cfg=cfg)
         SU.set_mode(cfg, m, acc)
         self.save(cfg)
         self.refresh()
         self.changed.emit()
+
+    def _cloud_estimate(self, acc: str):
+        from storage import cloud_mode as CM
+        prov = None
+        try:
+            from storage import providers as PR
+            a = next(x for x in self.conf().get("accounts", []) if x["id"] == acc)
+            prov = PR.make(dict(a, extra=dict(a.get("extra") or {}, cfg_dir=self.cfg_dir)))
+        except Exception:  # noqa: BLE001 - sin poder mirar la cuenta, se estima sin su sitio libre
+            prov = None
+        return CM.estimate(self.cfg_dir, prov, originals=False), CM.estimate(self.cfg_dir, None, originals=True)
+
+    def _cloud_answer(self, res) -> None:
+        from storage import cloud_mode as CM
+        if isinstance(res, Exception):
+            from textos import claro
+            self.s._info("En la nube", claro(res))
+            return
+        base, with_orig = res
+        if base.fits is False:
+            self.s._info("En la nube", "No cabe en tu nube: " + base.text())
+            return
+        if not self.s._ask("En la nube", "Subirá tus proyectos, sesiones y entregas: " + base.text() + ".\n\n"
+                           "Sigues trabajando con la copia de este equipo; sube sola en segundo plano y tus otros "
+                           "equipos con la misma cuenta ven el mismo trabajo.\n\n¿Pasar a «En la nube»?"):
+            return
+        extra = with_orig.bytes - base.bytes
+        self._cloud_orig = bool(extra) and self.s._ask(
+            "Originales a la nube", CM.ORIGINALS_TEXT + f"\n\nSon {extra / 1e9:.1f} GB más.\n\n¿Subirlos también?")
+        self._cloud_ok = True
+        self.set_mode("cloud")
+        self._cloud_orig = False
 
     def set_backup(self, key: str, on: bool) -> None:
         cfg = self.conf()

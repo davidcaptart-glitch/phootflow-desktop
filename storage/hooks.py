@@ -313,6 +313,8 @@ def start_in_background(cfg_dir: str | None = None) -> threading.Thread | None:
     cola); si la hay, mira la cola en un hilo y la pone en marcha si quedó algo. Nunca lanza."""
     try:
         cfg = _cfg(cfg_dir)
+        from storage import cloud_mode as CM
+        CM.start(cfg)                                     # modo Nube (D-437): el espejo, si está encendido
         if not _wanted(cfg):
             return None
     except Exception:
@@ -325,6 +327,11 @@ def start_in_background(cfg_dir: str | None = None) -> threading.Thread | None:
 def stop(timeout: float = 5.0) -> None:
     """Al cerrar la ventana: deja en la cola lo que el freno de `after_save` tenía para luego y para las colas en
     marcha (lo que se estaba subiendo se retoma la próxima vez)."""
+    try:
+        from storage import cloud_mode as CM
+        CM.stop()
+    except Exception:
+        pass
     try:
         for t in flush():
             t.join(timeout)

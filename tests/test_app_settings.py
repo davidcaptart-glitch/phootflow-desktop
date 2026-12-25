@@ -306,6 +306,19 @@ class Pantalla(unittest.TestCase):
         ui.t_personal.click()
         self.assertFalse(SU.personal_cloud(SC.load(self.cfg)))
         self.assertIn("Solo en este equipo", ui.rows["personal"].desc.text())
+        # D-437: «En la nube» enseña antes lo que subiría y pregunta por los originales con su texto
+        cfg = SC.load(self.cfg)
+        cfg["accounts"].append({"id": "gdrive", "provider": "gdrive", "label": "Google Drive", "root": "root"})
+        SU.set_mode(cfg, "hybrid", "gdrive")
+        SC.save(self.cfg, cfg)
+        asked = []
+        ui.s._ask = lambda title, text: asked.append(text) or True
+        ui.run = lambda tag, fn: ui._done(tag, fn())
+        ui.cards["cloud"].click()
+        self.assertIn("GB por subir", asked[0])
+        self.assertEqual(SU.mode(SC.load(self.cfg)), "cloud")
+        from storage import cloud_mode as CM
+        self.assertTrue(CM.is_on(SC.load(self.cfg)))
 
     def test_modelos_en_la_tabla(self):
         self.scr.show_section("ai")

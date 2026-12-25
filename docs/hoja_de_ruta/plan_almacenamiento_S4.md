@@ -267,3 +267,84 @@ Indicaciones de la coordinadora para (c), del 25/12/2026. Se empieza cuando ella
   `%APPDATA%`, así que no hay nada a medias.
 - Sin ventana todavía. No se ha ejecutado sobre los datos de David: las pruebas usan carpetas falsas
   (`tests/test_storage_home.py`).
+
+## D-437: modo Nube de verdad (motor hecho, 26/12/2026)
+
+- **Elegirlo** (Ajustes › Almacenamiento › «En la nube»): antes de cambiar nada, `cloud_mode.estimate` dice qué
+  subiría (proyectos, sesiones, entregas), cuántos GB, el sitio libre de la cuenta y el tiempo aproximado. Si no cabe,
+  no se enciende.
+- **Originales:** aparte, con su propio texto (`ORIGINALS_TEXT`) y los GB que añaden. Solo en este modo y solo si se
+  acepta.
+- **El espejo** (`storage/mirror.py`): se trabaja con la copia de este equipo y sube en segundo plano
+  (`cloud_mode.Loop` cada 10 min, cediendo el paso a Events; arranca con `hooks.start_in_background`). Otro equipo
+  con la misma cuenta ve el mismo trabajo y apunta solo las sesiones nuevas en su carpeta de trabajo.
+  - Compara lo de aquí, lo de la nube y lo último en que coincidieron (`almacenamiento/espejo.db`).
+  - Solo cambió un lado: se copia al otro. Lo de antes se guarda en «Versiones anteriores» en la nube o en
+    `almacenamiento/anteriores` aquí.
+  - Cambió en los dos: conflicto, se quedan los dos y no se toca hasta elegir.
+  - Lo quitado en un lado se aparta en el otro (en la nube, a «Papelera de PhootFlow»). Nunca se borra.
+- **Mismo sitio que la copia de seguridad:** los proyectos van donde ya los pone `hooks.after_save`
+  (`PhootFlow/<módulo>`, `PhootFlow/Privado/<espacio>`), así que no se suben dos veces. Lo demás va a
+  `PhootFlow/Trabajo/<carpeta>`.
+- **Qué viaja:** proyectos de todos los módulos y espacios con sus versiones y papelera, recursos colocados, marcas,
+  estilos, presets, LUT, pinceles, Academy, perfiles de trabajo, capas guardadas de Edits, `ajustes.json`, el
+  historial, el catálogo de LIBRARY, y las sesiones con su `.phootflow`: análisis, revisión, Studio, Edits con capas.
+- **Qué no viaja nunca:** caras (el análisis sube sin los vectores, `export_bytes`, y se vuelven a calcular),
+  `personas.json`, licencia, cuenta, permisos de la nube, colas, cachés, modelos y «Descartadas».
+- **Bases de datos:** nunca se copian abiertas. Sube una copia coherente (copia de seguridad de SQLite, comparada
+  por su contenido). La que baja espera al lado como `.desde-la-nube` y sustituye a la de aquí al abrir PhootFlow
+  (`mirror.apply_pending` en `app.main`, antes de abrir ninguna).
+- **Liberar sitio:** `free_plan` da la lista; solo entra lo que coincide con la nube en ese momento. `free` lo vuelve
+  a comprobar, deja una vista si se sabe hacer y lo manda a la Papelera. Un original solo con `allow_originals`
+  (modo Nube y su texto aceptado). `bring` lo baja al abrirlo.
+- **Lo que falla:** cuenta llena, sin red o permiso retirado → para, lo dice con palabras claras
+  (`mirror.MESSAGES`) y no pierde nada; lo hecho vale y lo demás sigue la próxima vez.
+- **En el otro equipo:** `cloud_mode.publish_machine` deja en `PhootFlow/Equipos/<equipo>.json` solo nombres de
+  fuentes, perfiles de cámara, modelos y las carpetas. `missing` y `missing_text` dicen lo que falta aquí.
+- **Rutas absolutas:** `cloud_mode.localize` traduce una ruta escrita en otro equipo (sesión, carpeta de trabajo o
+  de datos) a la de este. Dónde se guardan hoy rutas absolutas (lo que tendrá que pasar por `localize` al leer):
+  - `flow/biblioteca.json` (`flow_assets`: ruta de cada recurso)
+  - el catálogo de LIBRARY y `storage/registry` (rutas de los archivos)
+  - `biblioteca/sesiones_events.json`
+  - las sesiones enlazadas de los espacios (`workspaces.photo_sessions`: NIGHTLIFE, CELEBRATION, SPORTS, PORTRAIT)
+  - la carpeta de fotos de PRODUCT (`folder`)
+  - el original de los objetos inteligentes de Edits (`lay["link"]["orig"]`)
+  - las capas de Fashion (`orig`)
+  - los dibujos de VECTOR enlazados en Graphics (`el["link"]["orig"]`)
+  - los diseños de DTF y Tattoo (por `flow_assets`)
+  - el `.phootflow` de cada sesión (salida relativa: ya viaja bien)
+
+  Que cada módulo llame a `localize` al leer es el paso siguiente; hoy el espejo lleva los archivos tal cual.
+
+### Resultado de la prueba de cierre (`tests/test_storage_mirror.py`, dos equipos y una nube simulada)
+
+| Caso | Resultado |
+|---|---|
+| A → B → A en cada área (Graphics, Vector, Flow, Fashion, Tattoo, los 15 almacenes de espacios con versiones, marcas, recetas de DTF, estilos, presets, LUT, pinceles, Academy, perfiles, capas de Edits, ajustes) | ✓ lo creado en A llega igual a B; lo cambiado en B vuelve a A; después, nada que hacer |
+| La copia de seguridad al guardar y el espejo usan el mismo sitio | ✓ |
+| Interruptor de los espacios con datos de personas apagado | ✓ no viajan |
+| Sesión con caras, `personas.json`, «Descartadas» y RAW | ✓ viajan la entrega, la revisión, Studio y el análisis sin caras; lo demás no; el RAW solo si se aceptaron los originales |
+| Conflicto (cambiado en los dos) | ✓ se quedan los dos, aquí y en la nube; al elegir «el mío», llega al otro |
+| Quitado en un equipo | ✓ en la nube va a «Papelera de PhootFlow» y en el otro equipo a `anteriores`; nada borrado |
+| Red cortada a mitad, subiendo y bajando | ✓ para con «Sin conexión», sin `.part` sueltos; al seguir, todo queda igual |
+| Cuenta llena / permiso retirado | ✓ para y lo dice; el archivo sigue aquí |
+| Base de datos abierta (WAL) | ✓ sube coherente; baja al lado y se cambia al abrir; sin cambios no vuelve a subir |
+| Liberar sitio y volver a abrir | ✓ |
+| Estimación antes de encender / originales con su texto | ✓ |
+| Lo que falta en el otro equipo y traducir rutas | ✓ |
+
+### Lo que David tiene que probar con su cuenta real
+
+1. Elegir «En la nube» en un PC con Drive conectado. Mirar si los GB y el tiempo que dice se parecen a la realidad.
+2. En un segundo PC con la misma cuenta, abrir PhootFlow y esperar unos 10 minutos. Comprobar que aparecen los
+   diseños, dibujos, documentos de Flow, proyectos de los espacios y las sesiones, y que se abren.
+3. Cambiar algo en cada PC por turnos, y luego lo mismo a la vez en los dos (debe salir un conflicto con las dos
+   versiones).
+4. Cortar el wifi a mitad de una subida y volver a conectarlo.
+5. Con una cuenta casi llena: que lo diga y no pierda nada.
+6. Quitar el permiso de PhootFlow en la cuenta de Google: que lo diga.
+7. Mirar en Drive que en «PhootFlow/Privado» no hay nada que se pueda compartir, y que en la nube no aparece
+   `personas.json` ni ninguna carpeta `caras`.
+
+Sin pantalla todavía: la lista de conflictos del espejo y «Liberar sitio» de este modo (Library ya tiene las de la
+cola).

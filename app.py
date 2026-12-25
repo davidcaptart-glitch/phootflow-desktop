@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 from storage import home as _home
 import shutil
@@ -128,6 +129,7 @@ class Worker(QThread):
         self.mode, self.photos, self.st, self.src, self.out, self.cloud = mode, photos, st, src, out, cloud or {}
         self.cancel = False
         self.held_note = ""        # lo apartado de la entrega, para el resumen
+        self.retired: list = []    # JPG que ya no van en la entrega (export_state)
         self.answer = None         # «remove» / «anyway», de la ventana
         self.answered = threading.Event()
         self.overrides: dict = {}  # ruta (normcase) -> ajustes de Studio para exportar esa foto con ellos
@@ -215,6 +217,8 @@ class Worker(QThread):
         E.cull(self.photos, self.st)
         rev = E.load_review(self.photos, wd)  # lo ya revisado otro día manda sobre la propuesta automática
         _, n_enh = SSU.apply_rules(self.photos, self.st.smart_crop, self.st.auto_enhance)
+        import export_state
+        export_state.adopt(self.photos, self.st, self.out)      # lo exportado con otra versión, con su ficha antes de cambiar nada
         keep = sum(p.keep for p in self.photos)
         warn = sum(1 for p in self.photos if p.warn)
         saved = f" Revisión guardada: {rev} ya revisadas; pulsa «Revisar» para seguir." if rev else ""
@@ -255,8 +259,13 @@ class Worker(QThread):
         sizes = self.st.sizes
         dsize = E.delivery_size(sizes)
 
+        import export_state as ES
+        stale = ES.plan(self.photos, self.st, self.out).all     # exportadas, pero cambiadas después
+        ES.redo(self.out, stale)
+        stale = {id(p) for p in stale}
+
         def have(p):
-            return os.path.exists(E.delivery_path(self.out, p.name, dsize, False, sizes))
+            return id(p) not in stale and os.path.exists(E.delivery_path(self.out, p.name, dsize, False, sizes))
 
         todo = [p for p in self.photos if not have(p)]
         studio = [p for p in todo if os.path.normcase(p.path) in self.overrides]
@@ -345,6 +354,11 @@ class Worker(QThread):
             n_edits = len(EE.events_todo(self.photos, self.src))
         except Exception:
             n_edits = 0
+        import export_state as ES
+        edited = {os.path.basename(p.path) for p in EE.events_todo(self.photos, self.src)} if n_edits else set()
+        over = edited | {os.path.basename(p.path) for p in studio_keep}
+        ES.redo(self.out, ES.undone(self.out, keep, over) + (ES.plan(keep, self.st, self.out).all if self.mode == "auto" else []))
+        self.retired = ES.retire(self.out, self.photos)          # lo descartado después de exportar no se queda en la entrega
         self.plan.emit(self._export_plan({"edit": len(keep), "studio": len(studio_keep), "edits": n_edits}))
         before = E.exported_names(self.out) if self.st.resume else set()
         resumed = sum(1 for p in keep if os.path.basename(p.path) in before)
@@ -385,6 +399,8 @@ class Worker(QThread):
                     p.error = claro(e)
                 self.item.emit("studio", "error" if p.error else "done", p.path)
             self.step.emit("studio", "done", "")
+            ES.others(self.out, [p for p in studio_keep if not p.error], "studio")
+            ES.redo(self.out, studio_keep)
             keep = keep + studio_keep
         if not self.cancel:
             if n_edits:
@@ -403,6 +419,7 @@ class Worker(QThread):
                 files += EE.export_for_events(self.photos, self.src, self.out, self.st.sizes, self.st.quality, eprog)
                 if last:
                     self.item.emit("edits", "done", last[-1])
+                ES.others(self.out, EE.events_todo(self.photos, self.src), "edits")
                 self.step.emit("edits", "done", "")
             else:
                 self.step.emit("edits", "skip", "")
@@ -458,8 +475,8 @@ class Worker(QThread):
             self.step.emit("delete", "done", f"{deleted} archivos · {coma(freed / 1e9):.1f} GB")
         self._write_session_file()
         errs = sum(1 for p in keep if p.error)
-        msg = prefix + f"Listo: {len(keep) - errs} fotos editadas ({files} archivos JPG nuevos) en " \
-                       f"{_fmt_time(time.time() - t0)}."
+        msg = prefix + (f"Listo: {len(keep) - errs} fotos editadas ({files} archivos JPG nuevos) en {_fmt_time(time.time() - t0)}."
+                        if files or errs or not keep else f"La entrega ya estaba al día: {len(keep)} fotos, nada que rehacer.")
         if moved:
             msg += f" {moved} originales descartados movidos a «Descartadas»."
         if deleted:
@@ -473,7 +490,7 @@ class Worker(QThread):
         if errs:
             msg += f" {errs} fotos fallaron (ver informe.csv)."
         msg += E.same_name_text(self.photos, self.st, self.out)
-        msg += self.held_note
+        msg += ES.text(self.retired) + self.held_note
         self.done.emit(msg, link)
 
     def delivery_privacy(self, tree):
@@ -511,6 +528,7 @@ class Worker(QThread):
         return self.answer or "remove"
 
     def upload(self, zip_path) -> str:
+        import export_state
         kind = self.cloud.get("kind", 0)
         session = os.path.basename(os.path.normpath(self.src))
         tree = [(r, f) for sub in E.OUTPUT_DIRS for r, _, fs in os.walk(os.path.join(self.out, sub))
@@ -536,13 +554,23 @@ class Worker(QThread):
                 self.progress.emit(j + 1, len(tree), "Copiando a la carpeta sincronizada…")
             if zip_path and self.cloud.get("originals"):
                 put(zip_path, SPR.join(session, "Originales", os.path.basename(zip_path)))
+            for rel in export_state.gone_from_delivery(self.out):       # lo descartado después de subirlo, a la Papelera
+                try:
+                    prov.trash(SPR.join(session, "Editadas", *rel.split(os.sep)))
+                except SPR.NotFound:
+                    pass
             return ""
         if kind != 1:
             return ""
         from collab.transport import events as CTE   # entrega final sin marca; enlace anotado en COLLABORATION
-        return CTE.publish_session(gdrive.Drive(CFG_DIR), session, self.out, tree, zip_path,
-                                   bool(self.cloud.get("originals")), self.progress.emit,
+        drv = gdrive.Drive(CFG_DIR)
+        link = CTE.publish_session(drv, session, self.out, tree, zip_path, bool(self.cloud.get("originals")), self.progress.emit,
                                    self.cloud["folder"], CFG_DIR)
+        try:
+            self.held_note += CTE.withdraw_retired(drv, CFG_DIR, self.out, export_state.gone_from_delivery(self.out))
+        except Exception as e:  # noqa: BLE001 - la entrega ya está subida: se dice y se sigue
+            self.held_note += f" No se ha podido quitar de Drive lo descartado: {claro(e)}."
+        return link
 
 
 class LearnWorker(QThread):
@@ -1777,9 +1805,12 @@ class Main(QMainWindow):
         cube = self.lut_cb.currentData() if hasattr(self, "lut_cb") else None
         if cube:
             style = dict(style, cube=cube, cube_strength=self.lut_k.value() / 100)
+        auto = self.style_cb.currentText() == S.AUTO          # lo detectado puede cambiar solo: cuenta que es automático
+        adj = {k: v for k, v in (getattr(self, "session_adj", None) or {}).items() if v}
+        sig = json.dumps([S.AUTO if auto else [style_name, style], cube, cube and self.lut_k.value(), adj], sort_keys=True, default=str)
         if self.session_extra and bool(self.session_extra.get("_cube")) == bool(cube):
             style = dict(style, **{k: v for k, v in self.session_extra.items() if k != "_cube"})
-        return E.Settings(style=style, style_name=style_name,
+        return E.Settings(style=style, style_name=style_name, style_sig=sig,
             uniform=self.c_uniform.isChecked(), camera_look=self.c_cam.isChecked(),
             camera_profile=self.camera_profile(), cull_eyes=self.c_eyes.isChecked(),
             nr=self.nr.currentText(), straighten=self.straight.isChecked(), ev_comp=self.evc.value(),
@@ -2764,9 +2795,32 @@ class Main(QMainWindow):
         import review
         w = Worker("export", self.photos, st, self.src.text().strip(), self.out_dir(), cloud)
         w.overrides = review.pending_studio_paths(self.src.text().strip())
+        if not self.redo_changed(w):
+            return
         if not self.enough_disk(w):
             return
         self.run(w)
+
+    def redo_changed(self, w) -> bool:
+        """Las ya exportadas que hoy saldrían de otra manera se vuelven a hacer. Si son muchas, se pregunta. False = cancelar."""
+        import export_state as ES
+        mine = [p for p in w.photos if p.keep and os.path.normcase(p.path) not in w.overrides]
+        pl = ES.plan(mine, w.st, w.out)
+        ask, todo = ES.question(pl, len(mine)), pl.all
+        if ask:
+            box = QMessageBox(QMessageBox.Question, APP, ask, QMessageBox.NoButton, self)
+            again = box.addButton("Volver a hacerlas", QMessageBox.AcceptRole)
+            new = box.addButton("Solo lo nuevo", QMessageBox.NoRole)
+            stop = box.addButton("Cancelar", QMessageBox.RejectRole)
+            box.setDefaultButton(again)
+            box.setEscapeButton(stop)
+            box.exec()
+            if box.clickedButton() is new:
+                todo = pl.missing
+            elif box.clickedButton() is not again:
+                return False
+        ES.redo(w.out, todo)
+        return True
 
     def enough_disk(self, w) -> bool:
         """Si lo que va a escribir ese trabajo no cabe, se dice cuánto falta y se pregunta. Es a ojo: puede seguir igualmente."""
@@ -4773,6 +4827,11 @@ def main():
         updater.run_setup_and_restart(sys.argv[sys.argv.index("--actualizar-con") + 1], "--selftest")
         sys.exit(0)
     migrate_old_config()
+    try:                                    # modo Nube (D-437): las bases que bajaron, antes de abrirlas
+        from storage import mirror as _MR
+        _MR.apply_pending(CFG_DIR)
+    except Exception:  # noqa: BLE001
+        pass
     import errores
     errores.install()                       # informes de errores: solo en este equipo, nada se envía
     app = make_app()
