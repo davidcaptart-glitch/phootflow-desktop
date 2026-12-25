@@ -1,11 +1,14 @@
 """PhootFlow en directo: la ventana «Invitados» con tu nube (`live/sharing_view.py`), con el motor de verdad y un Drive de mentira.
 Fotos sintéticas; nada sale a internet."""
 import tests._qt_env  # noqa: F401
+import http.client
+import json
+import os
 import time
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QItemSelectionModel
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtWidgets import QApplication, QDialog
 
 import event_presets as EP
@@ -19,11 +22,21 @@ from tests.test_live_guests_view import read_qr, texts
 app = TV.app
 
 
+def reads(im, text):
+    """El lector de OpenCV falla con uno de cada diez códigos buenos según el tamaño: se mira a varios, como al acercar el móvil."""
+    return any(read_qr(im.scaled(round(im.width() * k), round(im.height() * k), Qt.KeepAspectRatio, Qt.SmoothTransformation)) == text
+               for k in (1, .5, .75, .6, 1.4))
+
+
 class Base(TV.Base):
     def setUp(self):
         super().setUp()
         self.d = FakeDrive()
         self.v.cloud_drive = self.d
+        self.v.wifi_kw = {"address": lambda: self.where, "port": 0}
+        self.where = "127.0.0.1"
+        self.net = {"name": "Finca", "wifi": True, "public": False, "wall": "ok"}
+        self.v.share.look_net = lambda: dict(self.net)
         self.p = self.v.share
         self.on = True
         self.p.is_connected = lambda: self.on
@@ -83,8 +96,7 @@ class Setup(Base):
         for x in ("Hasta el ", "en cuanto abras PhootFlow", "También si se lo pasan", "unas 1.000 fotos", "0,9 GB", "Te quedan 7,0 GB de 15,0 GB",
                   "Cabe de sobra", "Nada sale a internet hasta que pulses aquí", "OneDrive y Dropbox vendrán después"):
             self.assertIn(x, t)
-        self.assertFalse(self.p.o_wifi.isEnabled())
-        self.assertIn("Próximamente", t)
+        self.assertNotIn("Próximamente", t)
         self.assertEqual(self.p.status.text(), "●  Cerrada")
         self.assertFalse(self.d.calls and any(c[0] == "upload" for c in self.d.calls))
 
@@ -297,6 +309,177 @@ class Wrong(Base):
         self.wait(uploaded=1)
         self.p.b_pause.click()
         self.assertEqual((self.p.status.text(), self.p.b_pause.text()), ("●  En pausa", "Seguir subiendo"))
+
+
+class Wifi(Base):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch("live.wifi.secrets.token_urlsafe", side_effect=(f"clave-de-prueba-{i:08}" for i in range(10 ** 6)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def prepare(self):
+        self.v.frame.go("guests")
+        self.p.o_wifi.click()
+        self.until(lambda: self.p.net)
+        self.p.studio.setText("Estudio Luz")
+        app.processEvents()
+
+    def open_wifi(self):
+        self.prepare()
+        self.p.password.setText("olivar;26")
+        self.assertTrue(self.p.b_open.isEnabled(), self.p.missing.text())
+        self.p.b_open.click()
+        self.assertEqual((self.p.view, self.p.way), ("open", SV.WIFI), self.p._warn.call_args)
+        return self.v.wifi
+
+    def lista(self, path="/lista"):
+        w = self.v.wifi
+        c = http.client.HTTPConnection("127.0.0.1", w.srv.server_address[1], timeout=5)
+        try:
+            c.request("GET", f"/{w._keys['token']}{path}", headers={"Host": w.host, "X-Movil": "ab" * 16})
+            r = c.getresponse()
+            return r.status, r.read()
+        finally:
+            c.close()
+
+    def published(self, n):
+        self.until(lambda: self.v.wifi.state()["published"] == n)
+        self.p.refresh()
+        app.processEvents()
+
+    def test_prepare(self):
+        self.keep()
+        self.prepare()
+        t = texts(self.p)
+        self.assertEqual(self.p.ssid.text(), "Finca")            # la que dice Windows
+        for x in ("Nada sale de este PC a internet", "Cuando lo pares o apagues el PC", "sin cifrar", "Guardarlas en su móvil", "vendrá al final"):
+            self.assertIn(x, t)
+        for x in ("Google Drive", "Hasta cuándo", "Cuánto va a ocupar"):
+            self.assertNotIn(x.lower(), t.lower())
+        self.until(lambda: self.p.shot.pm is not None)
+        self.p.ssid.setText("")
+        self.assertFalse(self.p.b_open.isEnabled())
+        self.assertIn("nombre de la wifi", self.p.missing.text())
+        self.p.o_cloud.click()
+        self.assertIn("Google Drive", texts(self.p))
+        self.assertFalse(self.v.wifi.is_open())
+
+    def test_two_codes_that_read(self):
+        self.keep(2)
+        w = self.open_wifi()
+        self.published(2)
+        self.assertTrue(reads(self.p.qr1.grab().toImage(), "WIFI:T:WPA;S:Finca;P:olivar\\;26;;"))
+        self.assertTrue(reads(self.p.qr2.grab().toImage(), w.link()))
+        self.assertEqual(self.p.status.text(), "●  Abierta por wifi")
+        self.assertIn("Pruébalo ahora con tu móvil", texts(self.p))
+        self.assertEqual(len(json.loads(self.lista()[1])["photos"]), 2)
+        self.p.refresh()
+        self.assertEqual([f.value.text() for f in (self.p.n_out, self.p.n_wait, self.p.n_size)], ["1", "2", "0"])
+        self.assertNotIn("Pruébalo ahora", texts(self.p))
+        self.assertTrue(self.p.good.isVisible())
+        st = self.v.wall.stage
+        self.assertEqual((st.link, st.net), (w.link(), w.wifi()))
+        self.assertFalse(self.p.b_copy.isVisible())
+        self.assertNotIn("olivar;26", json.dumps(self.v.s.store.data))
+        self.v.frame.go("event")
+        self.assertIn("por la wifi del local", self.v.published.text())
+
+    def test_poster(self):
+        from PySide6.QtGui import QImage
+        self.keep()
+        w = self.open_wifi()
+        self.published(1)
+        im = QImage(1240, 1754, QImage.Format_RGB32)
+        im.fill(0xffffffff)
+        SV.print_poster(im, w.wifi(), w.link(), w.state())
+        self.assertTrue(reads(im.copy(0, 600, 620, 480), w.wifi()))
+        self.assertTrue(reads(im.copy(620, 600, 620, 480), w.link()))
+
+
+    def test_take_out_change_preset_and_close(self):
+        a, b = self.keep(2)
+        w = self.open_wifi()
+        self.published(2)
+        self.pick(a)
+        self.p.b_off.click()
+        self.assertIn("Desaparece de todos los móviles", self.p._ask.call_args[0][1])
+        self.assertEqual(len(json.loads(self.lista()[1])["photos"]), 1)      # en el acto
+        self.p.b_look.click()
+        self.assertEqual((self.p.b_open.text(), self.p.password.text()), ("Guardar los cambios", "olivar;26"))
+        link = w.link()
+        self.p.choose_look("look:Dorado")
+        self.p.b_open.click()
+        self.until(lambda: "Dorado" in str(w._rows().get(b)))
+        self.assertEqual(w.link(), link)
+        self.p.b_close.click()
+        self.assertIn("ahora mismo", self.p._ask.call_args[0][1])
+        self.assertEqual((w.is_open(), self.v.wall.stage.link), (False, ""))
+        self.assertEqual(json.loads(self.lista()[1])["state"], "ended")
+        self.until(lambda: self.p.view == "setup")
+        self.assertIn("saldrán otros códigos", texts(self.p))
+        self.until(lambda: not os.path.isdir(w.dir))
+
+    def test_same_codes_after_closing_phootflow(self):
+        self.keep()
+        w = self.open_wifi()
+        self.published(1)
+        link = w.link()
+        self.v.stop_event()
+        self.v.resume_event({"folder": self.folder})
+        self.v.frame.go("guests")
+        app.processEvents()
+        self.assertEqual((self.p.way, self.p.view, self.v.wall.stage.link), (SV.WIFI, "open", ""))
+        self.assertIn("Se quedó abierta", texts(self.p))
+        self.press("Seguir con los mismos códigos")
+        self.assertEqual(self.v.wifi.link(), link)
+        self.until(lambda: self.v.wall.stage.link == link)
+
+    def test_when_something_fails(self):
+        self.keep()
+        w = self.open_wifi()
+        self.published(1)
+        self.press("No me abre")
+        self.until(lambda: "La wifi del local no deja llegar" in texts(self.p))
+        self.p._info = mock.Mock()
+        self.press("Cómo se hace")
+        self.assertIn("propio router", self.p._info.call_args[0][1])
+        self.net["wall"], self.net["public"] = "no", True
+        self.press("Probar otra vez")
+        self.until(lambda: "Windows lo está bloqueando" in texts(self.p))
+        self.assertIn("públicas", texts(self.p))
+        self.where = "127.0.0.2"
+        w.tick(force=True)
+        self.p.refresh()
+        self.assertIn("El PC ha cambiado de wifi", texts(self.p))
+        self.assertEqual((self.p.status.text(), self.p.qr2.text), ("●  No les llega", ""))
+        self.press("Volver a la de antes")
+        self.p._open_url.assert_called_with("ms-settings:network-wifi")
+        self.press("Imprimir otros…")
+        self.assertIn("127.0.0.2", w.link())
+        self.assertEqual(self.p.view, "setup")                  # para poner el nombre de la nueva
+
+    def test_no_network(self):
+        self.where = "8.8.8.8"
+        self.prepare()
+        self.p.b_open.click()
+        self.assertIn("directamente en internet", self.p._warn.call_args[0][0])
+        self.assertFalse(self.v.wifi.is_open())
+
+    def test_both_at_once(self):
+        self.keep()
+        c = self.open()
+        self.wait(uploaded=1)
+        self.press("También por la wifi…")
+        self.until(lambda: self.p.net)
+        self.p.b_open.click()
+        self.published(1)
+        self.assertEqual(self.v.wall.stage.link, c.link())      # en la sala, el que vale en cualquier sitio
+        self.v.wall.set("qr", False)
+        self.p.b_wall.click()
+        self.assertEqual(self.v.wall.stage.link, self.v.wifi.link())
+        self.press("Ver la de tu nube ›")
+        self.assertEqual((self.p.way, self.p.view), (SV.CLOUD, "open"))
 
 
 class Sizes(unittest.TestCase):

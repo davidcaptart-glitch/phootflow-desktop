@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, QSizeF, Qt, Q
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+import icons as I
 import theme as T
 from assistant_ui import AVOID
 from settings_link import tr
@@ -87,6 +88,7 @@ class Stage(QObject):
         self.since = self.due = self.title_until = 0.0
         self.name = ""
         self.logo, self.logo_light = QPixmap(), False
+        self.net, self.net_qr = "", None                        # el de la wifi, si hace falta entrar en ella antes
         self.link, self.qr = "", None                           # el código de la galería de invitados
         self._want: tuple | None = None
         self._cut = False
@@ -221,9 +223,10 @@ class Stage(QObject):
         self.logo, self.logo_light = QPixmap(path) if path else QPixmap(), light
         self.repaint.emit()
 
-    def set_link(self, link: str) -> None:
-        if link != self.link:
+    def set_link(self, link: str, net: str = "") -> None:
+        if (link, net) != (self.link, self.net):
             self.link, self.qr = link, qr_image(link) if link else None
+            self.net, self.net_qr = net, qr_image(net) if link and net else None
             self.repaint.emit()
 
     def _busy(self) -> bool:
@@ -297,14 +300,27 @@ class Stage(QObject):
         p.drawText(r, Qt.AlignCenter, self.name)
 
     def _code(self, p, r) -> None:
-        """Abajo a la derecha, a un quinto del alto: se lee desde unos metros. Sin texto, como todo en la sala."""
-        n = self.qr.width()
-        side = r.height() * .22
-        side = max(1, int(side / n)) * n if side >= n else side     # módulos enteros: bordes limpios
-        pad = r.height() * .037
+        """Abajo a la derecha, a un quinto del alto: se lee desde unos metros. Sin texto, como todo en la sala. Por la wifi son dos: primero
+        el de la red, a la izquierda, con su dibujo encima."""
+        pad, x = r.height() * .037, r.right()
         p.save()
-        p.setRenderHint(QPainter.SmoothPixmapTransform, side < n)
-        p.drawImage(QRectF(QRectF(r.right() - pad - side, r.bottom() - pad - side, side, side).toRect()), self.qr)
+        for im, icon in ((self.qr, "image"), (self.net_qr, "wifi")):
+            if im is None:
+                continue
+            n = im.width()
+            side = r.height() * .22
+            side = max(1, int(side / n)) * n if side >= n else side     # módulos enteros: bordes limpios
+            p.setRenderHint(QPainter.SmoothPixmapTransform, side < n)
+            x -= pad + side
+            p.drawImage(QRectF(QRectF(x, r.bottom() - pad - side, side, side).toRect()), im)
+            if self.net_qr is not None:
+                k = r.height() * .06
+                b = QRectF(x + (side - k) / 2, r.bottom() - pad - side - k * 1.25, k, k)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(0, 0, 0, 150))
+                p.drawEllipse(b.adjusted(-k * .1, -k * .1, k * .1, k * .1))
+                p.setRenderHint(QPainter.SmoothPixmapTransform)
+                p.drawPixmap(b.adjusted(k * .15, k * .15, -k * .15, -k * .15).toRect(), I.pixmap(icon, 64, T.WHITE))
         p.restore()
 
     def _logo(self, p, r) -> None:
@@ -535,10 +551,10 @@ class WallPage(VK.Page):
         self._read_logo()
         self._fill()
 
-    def set_link(self, link: str) -> None:
-        """El enlace de la galería de invitados; «» = no hay o ya no vale, y el código sale de la sala en el acto."""
-        if link != self.stage.link:
-            self.stage.set_link(link)
+    def set_link(self, link: str, net: str = "") -> None:
+        """El enlace para los invitados y, si es por la wifi, su código; «» = no hay o ya no vale, y el código sale de la sala en el acto."""
+        if (link, net) != (self.stage.link, self.stage.net):
+            self.stage.set_link(link, net)
             self._fill()
 
     def set_name(self, name: str) -> None:

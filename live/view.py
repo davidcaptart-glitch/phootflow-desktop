@@ -37,6 +37,7 @@ from . import guests as GU
 from . import receive as RC
 from . import session as L
 from . import store as ST
+from . import wifi as WF
 from .close_view import ClosePage, PlanThread
 from .guests_view import GuestsPage
 from .sharing_view import SharePage
@@ -142,6 +143,8 @@ class LiveView(QWidget):
         self.s: L.LiveSession | None = None
         self.guests: GU.Guests | None = None                    # la galería de invitados del evento abierto
         self.cloud: CL.Cloud | None = None                      # las fotos para los invitados en el Drive del fotógrafo
+        self.wifi: WF.Wifi | None = None                        # las mismas, por la wifi del local
+        self.wifi_kw: dict = {}
         self.cloud_drive = None                                 # las pruebas ponen aquí un Drive simulado
         self.desk: RC.Desk | None = None                        # lo que llega de la cámara y del móvil
         self.desk_kw: dict = {}
@@ -510,7 +513,8 @@ class LiveView(QWidget):
         self.b_guests.setEnabled(on)
         self.b_receive.setVisible(on)
         self.published.setText(tr("La galería está abierta: sale lo que has elegido en «Invitados», en copias reducidas.") if on and
-                               (self.guests and self.guests.is_open() or self.cloud and self.cloud.is_open()) else tr("Ahora mismo no se publica nada: todo se queda en este equipo."))
+                               (self.guests and self.guests.is_open() or self.cloud and self.cloud.is_open()) else tr(
+                                   "Los invitados las ven por la wifi del local, en copias reducidas. Nada sale a internet.") if on and self.wifi and self.wifi.link() else tr("Ahora mismo no se publica nada: todo se queda en este equipo."))
         self.path.setText(self.folder)
         self.path.setToolTip(self.folder)
         self.path.setCursorPosition(len(self.folder))              # lo que distingue una carpeta es el final
@@ -670,8 +674,9 @@ class LiveView(QWidget):
         self.receive.bind(s, self.desk)
         self.gpage.bind(s, self.guests, self.info["name"])
         self.cloud = CL.Cloud(self.cfg, s, self.cloud_drive, self.bridge.poke)
-        self.share.bind(s, self.cloud, self.info["name"])
-        self.ways.choose(GU.enabled(self.cfg) and not self.cloud.is_open() or self.guests.is_open())
+        self.wifi = WF.Wifi(self.cfg, s, self.bridge.poke, **self.wifi_kw)
+        self.share.bind(s, self.cloud, self.info["name"], self.wifi)
+        self.ways.choose(GU.enabled(self.cfg) and not self.cloud.is_open() and not self.wifi.is_open() or self.guests.is_open())
         if self.cloud.is_open():
             self.cloud.start()
         if self.guests.is_open():
@@ -711,7 +716,8 @@ class LiveView(QWidget):
             self.preparing = self.delivery = None
             for page in (self.receive, self.wall, self.now, self.review, self.close_page):
                 page.bind(None)
-            g, d, c, self.guests, self.desk, self.cloud = self.guests, self.desk, self.cloud, None, None, None
+            g, d, c, w = self.guests, self.desk, self.cloud, self.wifi
+            self.guests = self.desk = self.cloud = self.wifi = None
             self.gpage.bind(None)
             self.share.bind(None)
             self._guests_changed()
@@ -720,6 +726,7 @@ class LiveView(QWidget):
                 d.stop()
                 g.stop()
                 c.stop()
+                w.stop()
             halt = threading.Thread(target=off, daemon=True)
             halt.start()
             self._wait(lambda ms: (halt.join(ms / 1000), not halt.is_alive() and not self.gpage.waiting())[1])
@@ -794,7 +801,8 @@ class LiveView(QWidget):
     # ------------------------------------------------------------------ invitados y recibir
     def _guests_changed(self) -> None:
         n, g = self.gpage.badge(), self.guests
-        self.wall.set_link(self.share.link() or (g.link() if g is not None and not g.state().get("closing") else ""))
+        link, net = self.share.codes()
+        self.wall.set_link(link or (g.link() if g is not None and not g.state().get("closing") else ""), net)
         self.badge.setText(str(n) if n < 100 else "99+")
         self.badge.adjustSize()
         r = self.frame.nav.visualItemRect(self.frame.nav.item(self.frame.keys().index("guests")))
