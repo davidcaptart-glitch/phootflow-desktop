@@ -50,6 +50,9 @@ class Usable(unittest.TestCase):
         self.assertFalse(X.usable(self.r(check_errors=1)))
         self.assertFalse(X.usable(self.r(ok=False)))
         self.assertFalse(X.usable(self.r(state="running")))
+        many = self.r(check_warnings=X.MAX_WARNINGS + 2)             # la segunda cifra: cumple, con más avisos
+        self.assertTrue(X.meets(many) and not X.usable(many))
+        self.assertFalse(X.meets(self.r(check_errors=1)))
 
     def test_route_cases(self):
         self.assertTrue(X.usable({"id": "no-revela", "ok": True, "route": "events"}))

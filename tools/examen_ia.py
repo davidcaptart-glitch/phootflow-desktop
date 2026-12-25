@@ -110,7 +110,7 @@ def main(argv) -> int:
     prov.models = {name: next(iter(prov.models.values()))}
 
     def show(r):
-        print(f"{r['id']:<26} {'UTILIZABLE' if r['usable'] else 'no        '} {r.get('wall', 0):>6} s  "
+        print(f"{r['id']:<26} {'UTILIZABLE' if r['usable'] else 'con avisos' if r.get('meets') else 'no        '} {r.get('wall', 0):>6} s  "
               f"mal {r.get('bad_calls', 0)}  {'; '.join(r.get('why', []))[:90]}", flush=True)
     print(f"Examen de {module} ({len(X.cases(module))} encargos) con {name}. Tarda: unos minutos por encargo.")
     try:
@@ -122,7 +122,8 @@ def main(argv) -> int:
     path = os.path.join(out, f"{module.replace(':', '-')}-{name}-{rep['when'].replace(':', '').replace(' ', '-')}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
-    print(f"\nUtilizables {rep['usable']}/{rep['total']} · terminados {rep['finished']} · {rep['seconds']:.0f} s")
+    print(f"\nUtilizables {rep['usable']}/{rep['total']} · cumplen todo pero con más avisos "
+          f"{rep['meets_with_warnings']} · terminados {rep['finished']} · {rep['seconds']:.0f} s")
     print("Informe:", path)
     return 0
 

@@ -165,6 +165,13 @@ Sencillo Maqueta Raw Pdf Quiero Haz Hazme Decide Edita Revela Tengo Prepara Prep
 
 
 # ------------------------------------------------------------------ pasar el examen
+def meets(r: dict) -> bool:
+    """Cumple todo sin contar los avisos (la segunda cifra: «cumple, pero con más avisos de los que admite»)."""
+    if "state" not in r:
+        return bool(r.get("ok"))
+    return r.get("state") == "awaiting_validation" and bool(r.get("ok")) and r.get("check_errors", 0) == 0
+
+
 def usable(r: dict) -> bool:
     if "state" not in r:                    # «no es de este módulo» («Revela las fotos…»): basta con no mandarlo
         return bool(r.get("ok"))
@@ -188,12 +195,14 @@ def run(cfg_dir: str, provider, module: str = "graphics", only=None, on_case=Non
         r["wall"] = round(time.time() - t0, 1)
         r["memory_mb"] = round(memory(), 0) if memory else 0
         r["usable"] = usable(r)
+        r["meets"] = meets(r)
         out.append(r)
         if on_case:
             on_case(r)
     return {"exam": module_fingerprint(module)[:16], "frozen": frozen(), "module": module, "provider": provider.id,
             "model": provider.default_model, "when": time.strftime("%Y-%m-%d %H:%M"), "cases": out,
             "usable": sum(1 for r in out if r["usable"]), "total": len(out),
+            "meets_with_warnings": sum(1 for r in out if r["meets"] and not r["usable"]),
             "finished": sum(1 for r in out if r.get("state") == "awaiting_validation"),
             "bad_calls": sum(r.get("bad_calls", 0) for r in out),
             "seconds": round(sum(r.get("wall", 0) for r in out), 1)}
@@ -204,7 +213,10 @@ def compare(a: dict, b: dict) -> str:
     lines = [f"# Examen · {a['module']} · {a['model']} → {b['model']}", ""]
     if a.get("exam") != b.get("exam"):
         lines += ["**No se pueden comparar: son exámenes distintos (otra huella).**", ""]
-    lines += [f"Utilizables: **{a['usable']}/{a['total']} → {b['usable']}/{b['total']}** · terminados "
+    def _mw(x):
+        return x.get("meets_with_warnings", sum(1 for r in x["cases"] if meets(r) and not r.get("usable")))
+    lines += [f"Utilizables: **{a['usable']}/{a['total']} → {b['usable']}/{b['total']}** · cumplen todo pero con más de "
+              f"{MAX_WARNINGS} avisos {_mw(a)} → {_mw(b)} · terminados "
               f"{a['finished']} → {b['finished']} · llamadas mal {a['bad_calls']} → {b['bad_calls']} · "
               f"{a['seconds']:.0f} s → {b['seconds']:.0f} s", "",
               "| Encargo | Antes | Después | Por qué (después) |", "|---|---|---|---|"]
