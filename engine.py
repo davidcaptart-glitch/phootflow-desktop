@@ -1747,23 +1747,24 @@ def _gf(p: np.ndarray, guide: np.ndarray, r: float, eps: float) -> np.ndarray:
     return G(a) * guide + G(b)
 
 
-def denoise_ycc(ycc: np.ndarray, hl: float, hc: float) -> np.ndarray:
+def denoise_ycc(ycc: np.ndarray, hl: float, hc: float, keep_color: bool = False) -> np.ndarray:
     """Reducción de ruido en dos escalas (modifica el croma de `ycc` y devuelve la luminancia limpia).
 
     - Color: NLM a media resolución y, encima, un filtro guiado por la luminancia de radio grande: quita
       las manchas de color (moradas/verdes) de baja frecuencia sin desteñir los bordes.
     - Luminancia: NLM a resolución completa (grano fino) y otra pasada a media resolución que limpia el
       grano grueso, que es el que da aspecto «sucio» aunque el ruido fino sea bajo.
+    `keep_color` («Como la cámara»): el filtro del color, corto; el largo apaga los colores de lo pequeño.
     """
     y0 = ycc[..., 0]
     h, w = y0.shape
     hw = (w // 2, h // 2)
     y_half = cv2.resize(y0, hw, interpolation=cv2.INTER_AREA)
-    r_c = max(3.0, 0.0035 * max(hw))
+    r_c, eps = (3.0, 1e-3) if keep_color else (max(3.0, 0.0035 * max(hw)), 4e-3)
     for i in (1, 2):
         c = cv2.resize(ycc[..., i], hw, interpolation=cv2.INTER_AREA)
         c = _nlm(c, hc, 15)
-        c = _gf(c, y_half, r_c, 4e-3)
+        c = _gf(c, y_half, r_c, eps)
         ycc[..., i] = cv2.resize(c, (w, h), interpolation=cv2.INTER_CUBIC)
     if hl < 1.2:
         return y0.copy()
@@ -1861,7 +1862,6 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     if cam:  # «Como la cámara»: su luz y su curva; del tipo de sesión queda solo lo que cambia sobre el neutro
         e = camera_look.exposure(ph, st, cam)
         g = camera_look.render(lin, camera_look.profile_of(ph.path), cam, e)
-        ev = e + math.log2(camera_look.CONTRAST)
         c = st.style["cam"]
         extra = float(sty["contrast"]) - float(c["cal"]) if "cal" in c else 0.0
         sty.update(contrast=float(c.get("contrast", styles.BASE["contrast"])) - styles.BASE["contrast"] + extra, black=max(0.0, float(sty["black"]) - styles.BASE["black"]),
@@ -1874,7 +1874,11 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     # y corregido por la diferencia de exposición). Si no hay medida, por ISO y exposición.
     # (half_size de LibRaw toma un píxel por celda, no promedia: el ruido medido ya es el de resolución completa)
     scale = 2 ** (ev - ph.ev_auto) * 255
-    if ph.noise_y > 0:
+    if cam and ph.noise_y > 0:
+        ny, nc = camera_look.noise(ph, st, e)
+        hl = float(np.clip(1.3 * ny * 255, 0.6, 12.0)) * mult
+        hc = float(np.clip(max(2.4 * hl, 1.8 * nc * 255 * mult), 1.0, 16.0))
+    elif ph.noise_y > 0:
         hl = float(np.clip(0.8 * ph.noise_y * scale, 0.6, 12.0)) * mult
         hc = float(np.clip(max(2.4 * hl, 1.8 * ph.noise_c * scale * mult), 1.0, 16.0))
     else:
@@ -1883,7 +1887,7 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     ycc = cv2.cvtColor(g, cv2.COLOR_RGB2YCrCb)
     del g
     y0 = ycc[..., 0].copy()
-    y = denoise_ycc(ycc, hl, hc)
+    y = denoise_ycc(ycc, hl, hc, bool(cam))
     # textura fina devuelta solo en zonas claras, y menos cuanto más ruido (si no, vuelve el grano)
     m = np.clip((y - 0.25) / 0.35, 0, 1) * 0.22 * (1 - np.clip((hl - 2.5) / 5.0, 0, 1))
     y = y * (1 - m) + y0 * m

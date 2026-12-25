@@ -190,6 +190,20 @@ class Engine(Base):
         more.style["contrast"] += 0.3
         self.assertGreater(np.abs(E.develop_lin(x, photo(1), more) - E.develop_lin(x, photo(1), st)).max(), 0.01)
 
+    def test_grain_is_cleaned_and_color_kept(self):
+        rng = np.random.default_rng(0)
+        x = np.full((300, 300, 3), 0.03, np.float32)
+        x[:, 150:] *= (1.6, 0.8, 0.5)
+        dirty = np.clip(x + rng.normal(0, 0.004, x.shape), 0, 1).astype(np.float32)
+        y = CL.render(dirty, self.pr, TRUE, 1.2)
+        n = E.noise_sigma(cv2.cvtColor(y, cv2.COLOR_RGB2YCrCb)[..., 0])
+        st = self.st()
+        st.style["cam"]["noise"] = {"F001": [n, n, 1.2]}
+        out = E.develop_lin(dirty, photo(1, noise_y=n / 3, noise_c=n / 3), st)
+        a, b = (cv2.cvtColor(np.ascontiguousarray(v[50:250, 180:280], np.float32), cv2.COLOR_RGB2Lab) for v in (y, out))
+        self.assertLess(b[..., 0].std(), a[..., 0].std() * 0.65)
+        self.assertGreater(np.hypot(*b[..., 1:].mean((0, 1))), np.hypot(*a[..., 1:].mean((0, 1))) * 0.93)
+
     def test_light_by_hand_counts(self):
         st = self.st()
         st.style["cam"]["base"] = {"F001": 2.0}

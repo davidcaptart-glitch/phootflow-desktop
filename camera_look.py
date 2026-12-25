@@ -29,7 +29,6 @@ LUM = np.array([15.0, 40.0, 65.0, 90.0])    # luces en que se mide el color
 KNOTS = np.array([0, 8, 18, 30, 45, 60, 75, 88, 100.0])
 KNEE = 0.72                                 # desde aquí las luces se recogen en vez de cortarse
 FACE_LOW, FACE_HIGH = math.log2(0.05), math.log2(0.30)      # cara ya expuesta (lineal): más oscura se aclara, más clara se baja
-CONTRAST = 1.35                             # cuánto marca más el ruido esta curva que la de siempre
 
 
 # ------------------------------------------------------------------ cuándo
@@ -125,6 +124,16 @@ def exposure(ph, st, model: dict) -> float:
     """Los pasos de luz de la foto: los de la cámara, los de igualar, los de la sesión y los puestos a mano."""
     return float(model["e0"]) + float(st.style["cam"].get("ev", {}).get(ph.name, 0.0)) + float(st.style.get("ev_bias", 0.0)) \
         + float(st.ev_comp) + by_hand(ph, st.style["cam"])
+
+
+def noise(ph, st, ev: float) -> tuple[float, float]:
+    """Ruido de luz y de color de la foto ya revelada así: el medido al hacer su vista previa o, si no la hay, a partir del análisis
+    (esta curva abre las sombras, así que no vale la cuenta del revelado de siempre)."""
+    got = (st.style["cam"].get("noise") or {}).get(ph.name)
+    if not got:
+        return ph.noise_y * 1.15, ph.noise_c * 1.15
+    k = 2 ** (0.72 * (ev - got[2]))
+    return got[0] * k, got[1] * k
 
 
 # ------------------------------------------------------------------ aprender
@@ -316,7 +325,7 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
             have = json.load(f)
     except (OSError, ValueError):
         have = {}
-    cam.update(dir=folder, shown=[])
+    cam.update(dir=folder, shown=[], noise={})
     todo = []
     for ph in photos:
         if ph.error or not ph.thumb:
@@ -328,8 +337,10 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
         ev = exposure(ph, st, m) - by_hand(ph, cam) - float((st.style.get("_adj") or {}).get("ev") or 0.0)
         sig = [round(ev, 2), round(ph.preview_angle, 2), round(sum(m["color"]) + sum(m["light"]) + m["e0"], 3)]
         base = os.path.join(folder, os.path.basename(ph.path))
-        if have.get(ph.name) == sig and os.path.exists(base + SUFFIX) and os.path.exists(base + MINI):
+        old = have.get(ph.name) or {}
+        if isinstance(old, dict) and old.get("sig") == sig and os.path.exists(base + SUFFIX) and os.path.exists(base + MINI):
             cam["shown"].append(ph.name)
+            cam["noise"][ph.name] = old["noise"]
         else:
             todo.append((ph, m, sig, base))
 
@@ -339,6 +350,9 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
             return None
         try:
             a = E.load_linear(ph.path, half=True, scene=True)
+            h, w = a.shape[:2]                                  # el ruido, en el centro y sin reducir
+            c = cv2.cvtColor(render(a[h // 6:h - h // 6, w // 6:w - w // 6], profile_of(ph.path), m, sig[0]), cv2.COLOR_RGB2YCrCb)
+            grain = [round(E.noise_sigma(c[..., 0]), 5), round(max(E.noise_sigma(c[..., 1]), E.noise_sigma(c[..., 2])), 5), sig[0]]
             k = 1600 / max(a.shape[:2])
             if k < 1:
                 a = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
@@ -348,7 +362,7 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
             for img, end, q in ((y, SUFFIX, 88), (cv2.resize(y, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), MINI, 85)):
                 with open(base + end, "wb") as f:
                     f.write(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes())
-            return ph.name, sig
+            return ph.name, {"sig": sig, "noise": grain}
         except Exception:  # noqa: BLE001 — esa foto se ve como antes; al exportar se vuelve a intentar
             return None
 
@@ -358,6 +372,7 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
             if r:
                 have[r[0]] = r[1]
                 cam["shown"].append(r[0])
+                cam["noise"][r[0]] = r[1]["noise"]
                 n += 1
             if progress:
                 progress(i, len(todo))
