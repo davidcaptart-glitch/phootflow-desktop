@@ -43,11 +43,11 @@ class TestChampions(unittest.TestCase):
         import tempfile
         import graphics_engine as G
         tmp = tempfile.mkdtemp()
-        for name in ("Campeones", "Campeones 4:5", "Campeones · historia", "Campeones · cartel A3",
-                     "Campeones (fútbol)"):
+        for name in ("Equipo de la temporada", "Equipo de la temporada 4:5", "Equipo de la temporada · historia",
+                     "Equipo de la temporada · cartel A3", "Equipo de la temporada (fútbol)", "Campeones"):
             self.assertIn(name, G.TEMPLATES)
-        d = G.design_from_preset(G.TEMPLATE_SIZE["Campeones · historia"])
-        G.apply_template(d, "Campeones · historia")
+        d = G.design_from_preset(G.TEMPLATE_SIZE["Equipo de la temporada · historia"])
+        G.apply_template(d, "Equipo de la temporada · historia")
         roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
         self.assertEqual(roles[:3], ["bg", "word", "team"])                       # la palabra, detrás del equipo
         for e in d["elements"]:

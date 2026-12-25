@@ -58,6 +58,8 @@ ACTIONS = [
        keywords="exportar png jpg pdf svg imprenta video gif"),
     _a("file.to_garment", "Llevar a una prenda (Fashion)…", kind="navigate", via="menu", effect="disk",
        keywords="fashion camiseta prenda estampar arte enlazado"),
+    _a("file.team_series", "Un cartel por equipo (Equipo de la temporada)…", kind="navigate", via="menu",
+       keywords="equipos categoría temporada serie carteles campeones club"),
     _a("file.packs", "Packs de diseños (Jornada de partido)…", kind="navigate", via="menu",
        keywords="pack plantillas partido jornada resultado alineacion sports redes historia cartel"),
     _doc("file.place_vector", "Colocar un dibujo de VECTOR…", via="menu",

@@ -174,7 +174,7 @@ class ToolsMixin:
             return
 
         def load():
-            a = G.load_rgb(src)
+            a = G.load_rgb(src, 0, bool(el.get("as_camera")))
             return None if a is None else a.astype(np.float32) / 255
 
         dlg = FXU.UpscaleDialog(self, load, (w0, h0))
@@ -301,7 +301,7 @@ class ToolsMixin:
         import masks as M
         M.configure(os.path.join(self.cfg_dir, "modelos"))
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        rgb = G.load_rgb(el["path"], 2400)
+        rgb = G.load_rgb(el["path"], 2400, bool(el.get("as_camera")))
         QApplication.restoreOverrideCursor()
         if rgb is None:
             QMessageBox.warning(self, "Quitar fondo", "No se pudo abrir la foto.")
@@ -338,7 +338,7 @@ class ToolsMixin:
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         src = el.get("orig") or el["path"]
-        rgb = G.load_rgb(src, 3000)
+        rgb = G.load_rgb(src, 3000, bool(el.get("as_camera")))
         QApplication.restoreOverrideCursor()
         if rgb is None:
             QMessageBox.warning(self, "Recortar el equipo", "No se pudo abrir la foto.")
@@ -366,7 +366,7 @@ class ToolsMixin:
         from group_cutout_ui import GroupCutoutDialog
         M.configure(os.path.join(self.cfg_dir, "modelos"))
         PC.configure(os.path.join(self.cfg_dir, "modelos"))
-        rgb = G.load_rgb(path, 3000)
+        rgb = G.load_rgb(path, 3000, bool(el.get("as_camera")))
         if rgb is None:
             QMessageBox.warning(self, "Campeones", "No se pudo abrir la foto.")
             return None
@@ -389,6 +389,17 @@ class ToolsMixin:
         self.rebuild()
         self.commit()
         return el
+
+    def open_team_series(self):
+        """«Un cartel por equipo»: la última serie (o una nueva) con sus carteles."""
+        import glob
+        import team_series as TS
+        from team_series_ui import SeriesDialog
+        files = sorted(glob.glob(os.path.join(TS.folder_of(self.cfg_dir), "*.json")), key=os.path.getmtime)
+        s = TS.load(files[-1]) if files else None
+        dlg = SeriesDialog(self, self.cfg_dir, s, open_design=self.open_path_editor)
+        dlg.exec()
+        TS.save(dlg.s, self.cfg_dir)
 
     def champions_colors(self):
         """«Campeones»: los colores del club en el fondo pintado, la etiqueta y el resplandor."""
@@ -425,7 +436,7 @@ class ToolsMixin:
         if el is None:
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        rgb = G.load_rgb(el["path"], 2000)
+        rgb = G.load_rgb(el["path"], 2000, bool(el.get("as_camera")))
         QApplication.restoreOverrideCursor()
         if rgb is None:
             QMessageBox.warning(self, "Vectorizar", "No se pudo abrir la foto.")

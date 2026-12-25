@@ -344,8 +344,8 @@ def deporte_equipo(d):
               align="right", bold=True)]
 
 
-def campeones(d, kind="basket"):
-    """Cartel de campeones: fondo pintado (pabellón o estadio, `champions`), escudo arriba, la palabra enorme
+def campeones(d, kind="basket", word="CAMPEONES", season="26/27"):
+    """«Equipo de la temporada» (o de campeones): fondo pintado (pabellón o estadio, `champions`), escudo arriba, la palabra enorme
     detrás del equipo, la etiqueta del año y el hueco del equipo: al soltar la foto del grupo se recorta sola, apoya
     los pies en el suelo con su sombra y acerca su luz a la del fondo (`GraphicsView.place_team`)."""
     import champions as CH
@@ -362,16 +362,16 @@ def campeones(d, kind="basket"):
     crest = P(d, (W - cs) / 2, top, cs, cs, name="Escudo (suelta aquí el escudo del club)", champ={"role": "crest"})
     wy = top + cs * 1.02
     wh = H * hz - wy + H * 0.06
-    word = T(d, "CAMPEONES", "title", W * 0.02, wy, W * 0.96, wh, color="#FFFFFF", font="Impact", bold=False,
+    word = T(d, word, "title", W * 0.02, wy, W * 0.96, wh, color="#FFFFFF", font="Impact", bold=False,
              align="center", size=round(W * 0.2, 1), spacing=0.0)     # de lado a lado (Impact: ≈ 0,48 em por letra)
     word.update(name="Palabra", champ={"role": "word"},
                 tfx={"type": "glow", "blur": 45, "alpha": 55, "color": cols[1]})
     tw, th = W * 0.22, W * 0.09
-    tag = R(d, W * 0.73, top + cs * 0.12, tw, th, cols[0], radius=th * 0.18, rot=-8.0, name="Etiqueta del año",
+    tag = R(d, W * 0.73, top + cs * 0.12, tw, th, cols[0], radius=th * 0.18, rot=-8.0, name="Etiqueta de la temporada",
             champ={"role": "tag"})
-    year = T(d, "2025", "title", W * 0.73, top + cs * 0.12, tw, th, color="#05070F", font="Impact", bold=False,
+    year = T(d, season, "title", W * 0.73, top + cs * 0.12, tw, th, color="#05070F", font="Impact", bold=False,
              align="center", size=fs(d, 0.07), rot=-8.0)
-    year.update(name="Año", champ={"role": "year"})
+    year.update(name="Temporada", champ={"role": "year"})
     ty = H * (hz - 0.07)
     team = P(d, W * 0.03, ty, W * 0.94, H * fl - ty, name="Equipo (suelta aquí la foto del grupo)",
              champ={"role": "team"})
@@ -380,6 +380,15 @@ def campeones(d, kind="basket"):
 
 def campeones_futbol(d):
     return campeones(d, "football")
+
+
+def equipo_temporada(d, kind="basket"):
+    """Lo grande es la categoría del equipo (la escribe quien la sabe; «EQUIPO 1» hasta entonces) y la temporada."""
+    return campeones(d, kind, "EQUIPO 1")
+
+
+def equipo_temporada_futbol(d):
+    return equipo_temporada(d, "football")
 
 
 # ================================================================== PARA TU NEGOCIO
@@ -735,11 +744,12 @@ NEW = {
     "Tarifas": (precios, "Instagram vertical 4:5", "Para tu negocio"),
     "Antes y después": (antes_despues, "Instagram cuadrado", "Para tu negocio"),
     "Reserva tu fecha": (reserva, "Story / Reel", "Para tu negocio"),
+    "Equipo de la temporada": (equipo_temporada, "Instagram cuadrado", "Deporte"),
+    "Equipo de la temporada 4:5": (equipo_temporada, "Instagram vertical 4:5", "Deporte"),
+    "Equipo de la temporada · historia": (equipo_temporada, "Story / Reel", "Deporte"),
+    "Equipo de la temporada · cartel A3": (equipo_temporada, "Póster A3", "Deporte"),
+    "Equipo de la temporada (fútbol)": (equipo_temporada_futbol, "Instagram cuadrado", "Deporte"),
     "Campeones": (campeones, "Instagram cuadrado", "Deporte"),
-    "Campeones 4:5": (campeones, "Instagram vertical 4:5", "Deporte"),
-    "Campeones · historia": (campeones, "Story / Reel", "Deporte"),
-    "Campeones · cartel A3": (campeones, "Póster A3", "Deporte"),
-    "Campeones (fútbol)": (campeones_futbol, "Instagram cuadrado", "Deporte"),
     "Galería entregada": (galeria_lista, "Instagram cuadrado", "Para tu negocio"),
     "Opinión de cliente": (testimonio, "Instagram cuadrado", "Para tu negocio"),
     "Portada de Facebook": (portada_fb, "Portada de Facebook", "Para tu negocio"),
