@@ -1,6 +1,7 @@
 """Piel protegida y nitidez por zonas de los presets con personas (people_look, D-402). Imágenes sintéticas."""
 import math
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -120,6 +121,26 @@ class Sharp(unittest.TestCase):
         z = dict(z, found=False, faces=[])
         out = PL.apply(y, y * 0.9, z, dict(keep=1, feat=1, hair=1, face=5, smooth=1))
         self.assertTrue(np.array_equal(out, y * 0.9))
+
+    def test_finish_in_strips_is_seamless(self):
+        y, z = scene()
+        y = cv2.resize(cv2.GaussianBlur(y, (0, 0), 0.7), (1800, 2250), interpolation=cv2.INTER_CUBIC).clip(0, 1)
+        y[:, np.arange(1800) % 6 < 3] *= 0.7                    # detalle fino, del tamaño que se enfoca
+        with mock.patch.object(PL, "zones", lambda img, key="": z):
+            out = PL.finish(y, y, False)
+        zone = {k: (PL._to(v, y.shape[:2]) if k in ("skin", "feat", "hair") else v) for k, v in z.items()}
+        whole = PL.apply(y, y, zone, dict(PL.RASGOS, keep=0, smooth=0), 0.95)
+        self.assertLess(np.abs(out - whole).max(), 0.01)
+        self.assertGreater(np.abs(out - y).max(), 0.02)
+
+    def test_finish_protects_only_with_a_style(self):
+        y, z = scene()
+        red = np.clip(y * (1.25, 0.9, 0.9), 0, 1).astype(np.float32)
+        skin = masks(z)[0]
+        with mock.patch.object(PL, "zones", lambda img, key="": z):
+            kept, free = PL.finish(y, red, True), PL.finish(y, red, False)
+        self.assertLess(abs(color(kept, skin)[0] - color(y, skin)[0]), 5)
+        self.assertGreater(abs(color(free, skin)[0] - color(y, skin)[0]), 8)
 
     def test_cut(self):
         _, z = scene()

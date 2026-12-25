@@ -185,6 +185,8 @@ class Settings:
     portrait: bool = False  # «Retocar retratos»: piel, volumen, ojeras, dientes y ojos en las de caras grandes
     undereye: str = "Normal"  # ojeras de ese retoque (UNDEREYE_LEVELS)
     smart_crop: bool = True     # la entrega con el recorte inteligente (False: con la proporción de la cámara)
+    camera_match: bool = False   # «Como la cámara» (camera_look): luz, contraste y color del JPG de la cámara. Apagado hasta que David lo vea
+    feature_sharp: bool = False  # nitidez de ojos, cejas, labios y pelo, con la piel protegida (people_look). Igual
     auto_enhance: bool = False  # «Mejorar con IA» en las que lo sugieren, sin esperar a la revisión
 
 
@@ -474,14 +476,17 @@ def is_raw(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in RAW_EXT
 
 
-def load_linear(path: str, half: bool, rebuild_highlights: bool = False, clip: bool = True) -> np.ndarray:
+def load_linear(path: str, half: bool, rebuild_highlights: bool = False, clip: bool = True, scene: bool = False) -> np.ndarray:
     """Imagen en sRGB lineal float32, ya orientada.
 
     `rebuild_highlights`: reconstruye los canales quemados (frentes y caras con flash directo) en vez de
     mezclarlos; es más lento, así que solo se usa en las fotos que tienen zonas quemadas.
     `clip=False` (solo Studio con espacio de trabajo amplio): un RAW con perfil DCP conserva lo que se sale de sRGB
     (`dcp.apply`); lo demás llega igual.
+    `scene=True` (solo `camera_look`): la escena en ProPhoto, sin la tabla de color del perfil; quien llama sabe que lo hay.
     """
+    if scene:
+        return _develop_raw(path, half, rebuild_highlights, scene=True)
     if is_raw(path):
         if rawpy is None:
             raise RuntimeError("Falta la librería rawpy para leer RAW")
@@ -611,7 +616,8 @@ def camera_profile_for(path: str, name: str | None = None) -> "dcp.Profile | Non
     return dcp.find(mk, mo, name)
 
 
-def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "", clip: bool = True) -> np.ndarray:
+def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "", clip: bool = True,
+                 scene: bool = False) -> np.ndarray:
     pr = None
     try:
         pr = camera_profile_for(src or path)  # del NEF original: el DNG no lleva sus MakerNotes
@@ -645,6 +651,8 @@ def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "",
             rgb = r.postprocess(**extra, **kw)
     x = rgb.astype(np.float32) / 65535.0
     if neutral is not None:  # RGB de la cámara ya equilibrado -> perfil DCP -> sRGB lineal
+        if scene:
+            return dcp.scene(x, pr, neutral)
         x = dcp.apply(x, pr, neutral) if clip else dcp.apply(x, pr, neutral, clip=False)
     return x
 
@@ -1472,6 +1480,11 @@ def calibrate_session(photos: list[Photo], st: Settings) -> dict:
             out.update(lut=[round(float(x), 3) for x in np.maximum.accumulate(lut)],
                        chroma=round(float(np.clip(1 + 0.5 * (ratio - 1), 0.85, 1.25)), 3),
                        contrast=round(float(sty["contrast"]) * 0.5, 3))
+    if st.camera_match and sty.get("target_q") is None:  # las fotos sin modelo (otra cámara, sin perfil) siguen con lo de arriba
+        import camera_look
+        match = camera_look.session(ok, st)
+        if match:
+            out["cam"] = dict(match, contrast=float(sty["contrast"]))
     return out
 
 
@@ -1819,28 +1832,45 @@ def load_full(ph: Photo) -> np.ndarray:
     return load_linear(ph.path, half=False, rebuild_highlights=ph.clipped > 0.002)
 
 
+def load_dev(ph: Photo, st: Settings, half: bool = False) -> np.ndarray:
+    """Lo que hay que dar a `develop_lin`: con «Como la cámara» la escena sin la tabla del perfil; si no, lo de siempre."""
+    import camera_look
+    return load_linear(ph.path, half=half, rebuild_highlights=ph.clipped > 0.002, scene=camera_look.model_for(ph, st) is not None)
+
+
 def develop(ph: Photo, st: Settings) -> np.ndarray:
     """Revelado a resolución completa: exposición, grano, contraste, nitidez, estilo y giro. RGB 0..1."""
-    return np.clip(rotate(develop_lin(load_full(ph), ph, st), ph.angle), 0, 1)
+    return np.clip(rotate(develop_lin(load_dev(ph, st), ph, st, whole=True), ph.angle), 0, 1)
 
 
-def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | None = None, zone=None) -> np.ndarray:
+def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | None = None, zone=None,
+                whole: bool = False) -> np.ndarray:
     """El revelado de Events sobre una imagen lineal (entera o una zona), SIN girar. Todo es local salvo los
     ajustes de sesión, que llegan en `st`: por eso sirve también para el detalle al 100 % de una zona (`zone`, dónde cae:
-    `event_presets.zone_of`)."""
+    `event_presets.zone_of`). `whole`: es la foto entera (la nitidez de los rasgos necesita ver a la gente)."""
     sty = dict(styles.BASE, **(ph.live_style or st.style or {}))
-    g = tone(lin, ph.ev + float(sty["ev_bias"]))
+    import camera_look
+    cam = camera_look.model_for(ph, st)
+    ev = ph.ev
+    if cam:  # «Como la cámara»: su luz y su curva; del tipo de sesión queda solo lo que cambia sobre el neutro
+        e = camera_look.exposure(ph, st, cam)
+        g = camera_look.render(lin, camera_look.profile_of(ph.path), cam, e)
+        ev = e + math.log2(camera_look.CONTRAST)
+        sty.update(contrast=float(st.style["cam"].get("contrast", styles.BASE["contrast"])) - styles.BASE["contrast"], black=max(0.0, float(sty["black"]) - styles.BASE["black"]),
+                   saturation=float(sty["saturation"]) / styles.BASE["saturation"], lut=None, chroma=1.0)
+    else:
+        g = tone(lin, ph.ev + float(sty["ev_bias"]))
     del lin
     mult = NR_LEVELS[st.nr] * float(sty["nr"])
     # grano: según el ruido MEDIDO en la foto (a resolución completa ≈ el doble que en la de análisis,
     # y corregido por la diferencia de exposición). Si no hay medida, por ISO y exposición.
     # (half_size de LibRaw toma un píxel por celda, no promedia: el ruido medido ya es el de resolución completa)
-    scale = 2 ** (ph.ev - ph.ev_auto) * 255
+    scale = 2 ** (ev - ph.ev_auto) * 255
     if ph.noise_y > 0:
         hl = float(np.clip(0.8 * ph.noise_y * scale, 0.6, 12.0)) * mult
         hc = float(np.clip(max(2.4 * hl, 1.8 * ph.noise_c * scale * mult), 1.0, 16.0))
     else:
-        hl = (0.8 + 0.35 * (math.log2(max(ph.iso, 100) / 100) + max(ph.ev, 0))) * mult
+        hl = (0.8 + 0.35 * (math.log2(max(ph.iso, 100) / 100) + max(ev, 0))) * mult
         hc = min(2.8 * hl, 14.0)
     ycc = cv2.cvtColor(g, cv2.COLOR_RGB2YCrCb)
     del g
@@ -1864,15 +1894,22 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
         k_sat = sat - (sat - 1.0) * 0.7 * skin if sat > 1 else sat
         ycc[..., i] = 0.5 + (ycc[..., i] - 0.5) * k_sat
     # tonos de piel limpios: lo que se sale del tono natural hacia magenta/morado se acerca a él
-    ycc[..., 1] += (SKIN_CR - ycc[..., 1]) * 0.25 * skin * (ycc[..., 1] > SKIN_CR)
-    ycc[..., 2] += (SKIN_CB - ycc[..., 2]) * 0.30 * skin * (ycc[..., 2] > SKIN_CB)
+    if not cam:  # el color de la cámara ya trae la piel en su sitio
+        ycc[..., 1] += (SKIN_CR - ycc[..., 1]) * 0.25 * skin * (ycc[..., 1] > SKIN_CR)
+        ycc[..., 2] += (SKIN_CB - ycc[..., 2]) * 0.30 * skin * (ycc[..., 2] > SKIN_CB)
     out = np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0, 1)
     del ycc
     out = styles.apply_color(out, sty, color_stats)
     if sty.get("cube"):
         k = float(sty.get("cube_strength", 1.0)) if ph.lut_strength is None else float(ph.lut_strength)
         out = luts.apply(out, sty["cube"], k)
-    out = apply_look(out, photo_look(ph, st), zone, ph.dhash & 0xFFFFFFFF)
+    look = photo_look(ph, st)
+    before = out
+    out = apply_look(out, look, zone, ph.dhash & 0xFFFFFFFF)
+    if whole and st.feature_sharp:
+        import people_look
+        out = people_look.finish(before, out, look not in ("", "Natural"), ph.path + "#rasgos")
+    del before
     if sty.get("grain_s"):  # «Grano» de los ajustes de la sesión (barra derecha de Events): el grano común
         import night_fx as NF
         out = NF.studio_classic(out, float(sty["grain_s"]), seed=ph.dhash & 0xFFFFFFFF)

@@ -1,0 +1,279 @@
+"""«Como la cámara» (D-413; sin Qt): los RAW salen con la luz, el contraste y el color del JPG de la propia cámara.
+
+Apagado de fábrica (`Settings.camera_match`). Con él, `engine.load_dev` entrega la escena sin la tabla del perfil y `render` hace lo que
+pide el formato DNG: exposición → tabla del perfil → su curva (conservando el tono) → el resto, aprendido de las parejas RAW + JPG que
+lleva cada archivo. La tabla depende de la luz: por eso va DESPUÉS de exponer (el revelado de siempre la pone antes, y la piel sale rosada).
+
+- `learn(photos)`: un modelo por cámara y estilo de la cámara («Sony ILCE-6700|Standard»), nunca por foto: la exposición base de la
+  cámara (`e0`), un resto de luz por tramos y un giro y una fuerza de color por tono y luz, muy suaves. Con menos de `MIN_PAIRS`
+  parejas no hay modelo y esas fotos salen como siempre.
+- `offsets(photos, modelo)`: cuánto se aparta cada foto de la cámara: iguala a medias con sus vecinas, baja las caras quemadas y
+  aclara las muy oscuras. Las luces que la cámara corta se recogen (`shoulder`).
+Todo va en `Settings.style["cam"]`, que `engine.calibrate_session` rellena y guarda con la sesión (`FILE`)."""
+from __future__ import annotations
+
+import json
+import math
+import os
+
+import cv2
+import numpy as np
+
+import dcp
+
+FILE = "como_la_camara.json"
+VERSION = 1
+MIN_PAIRS, MAX_PAIRS = 5, 24
+NH = 12                                     # tonos
+LUM = np.array([15.0, 40.0, 65.0, 90.0])    # luces en que se mide el color
+KNOTS = np.array([0, 8, 18, 30, 45, 60, 75, 88, 100.0])
+KNEE = 0.72                                 # desde aquí las luces se recogen en vez de cortarse
+FACE_LOW, FACE_HIGH = math.log2(0.05), math.log2(0.30)      # cara ya expuesta (lineal): más oscura se aclara, más clara se baja
+CONTRAST = 1.35                             # cuánto marca más el ruido esta curva que la de siempre
+
+
+# ------------------------------------------------------------------ cuándo
+
+def wanted(st) -> bool:
+    """¿La sesión pide el aspecto de la cámara? Con un LUT de sesión o un estilo aprendido mandan ellos."""
+    s = st.style or {}
+    return bool(getattr(st, "camera_match", False)) and not s.get("cube") and s.get("target_q") is None
+
+
+def key_of(path: str) -> str:
+    import engine as E
+    mk, mo = E.camera_of(path)
+    return f"{mk} {mo}|{E.camera_style(path) or 'Standard'}"
+
+
+def model_for(ph, st) -> dict | None:
+    """El modelo de esta foto, o None si sale como siempre (apagado, no es un RAW, otra cámara, sin perfil…)."""
+    import engine as E
+    cam = (st.style or {}).get("cam")
+    if not cam or not wanted(st) or ph.live_style or not E.is_raw(ph.path) or ph.path in E.PREVIEW_ONLY or ph.path in E._DNG_OF:
+        return None
+    m = cam["models"].get(key_of(ph.path))
+    return m if m and profile_of(ph.path) is not None else None
+
+
+def profile_of(path: str):
+    """El perfil de la foto, solo si trae la curva: sin ella no se puede imitar a la cámara."""
+    import engine as E
+    try:
+        pr = E.camera_profile_for(path)
+    except Exception:  # noqa: BLE001
+        return None
+    return pr if pr is not None and pr.curve is not None else None
+
+
+# ------------------------------------------------------------------ revelar
+
+def _enc(y):
+    return np.where(y <= 0.0031308, 12.92 * y, 1.055 * np.power(np.maximum(y, 1e-9), 1 / 2.4) - 0.055).astype(np.float32)
+
+
+def shoulder(x: np.ndarray) -> np.ndarray:
+    """Lo que pasa de `KNEE` se acerca a 1 sin llegar: el RAW guarda luces que el JPG corta."""
+    return np.where(x <= KNEE, x, 1 - (1 - KNEE) * np.exp(-(x - KNEE) / (1 - KNEE))).astype(np.float32)
+
+
+def render(scene: np.ndarray, pr, model: dict | None, ev: float) -> np.ndarray:
+    """Escena (ProPhoto lineal, `dcp.scene`) → sRGB codificado 0..1, por franjas."""
+    out = np.empty_like(scene, dtype=np.float32)
+    grid = np.linspace(0, 1, 4096)
+    curve = np.interp(shoulder(np.minimum(grid * 8, 8)), pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)   # entrada 0..8
+    fine = np.interp(grid / 8, pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)                           # 0..1/8, para las sombras
+    m = dcp.PROPHOTO_TO_SRGB.astype(np.float32)
+
+    def tone(v):
+        return np.where(v < 0.125, np.interp(v, grid / 8, fine), np.interp(v, grid * 8, curve)).astype(np.float32)
+
+    for y0 in range(0, scene.shape[0], 512):
+        pp = np.ascontiguousarray(scene[y0:y0 + 512], np.float32) * np.float32(2.0 ** ev)
+        if pr.look is not None:
+            pp = dcp._apply_table(pp, pr.look, pr.look_srgb)
+        hi, lo = pp.max(-1), pp.min(-1)
+        a, b = tone(hi), tone(lo)                        # como Adobe: los extremos por la curva, y el tono se conserva
+        pp = b[..., None] + (pp - lo[..., None]) * ((a - b) / np.maximum(hi - lo, 1e-9))[..., None]
+        out[y0:y0 + 512] = finish(_enc(np.clip(cv2.transform(pp, m), 0, 1)), model)
+    return out
+
+
+def finish(y: np.ndarray, model: dict | None) -> np.ndarray:
+    """El resto aprendido sobre la imagen codificada."""
+    if not model or not model.get("color"):
+        return y
+    lab = cv2.cvtColor(np.ascontiguousarray(y, np.float32), cv2.COLOR_RGB2Lab)
+    L, a, b = cv2.split(lab)
+    g = np.array(model["color"], np.float32).reshape(NH, len(LUM), 2)
+    g = np.concatenate([g, g[:1]])                       # el tono da la vuelta
+    my = cv2.phase(a, b, angleInDegrees=True) * np.float32(NH / 360.0)
+    mx = np.interp(L, LUM, np.arange(len(LUM))).astype(np.float32)
+    d = cv2.remap(g, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    re, im = 1 + d[..., 0], d[..., 1]
+    L2 = L + np.interp(L, KNOTS, np.array(model["light"])).astype(np.float32)
+    return np.clip(cv2.cvtColor(cv2.merge([np.clip(L2, 0, 100), a * re - b * im, a * im + b * re]), cv2.COLOR_Lab2RGB), 0, 1)
+
+
+def exposure(ph, st, model: dict) -> float:
+    return float(model["e0"]) + float(st.style["cam"].get("ev", {}).get(ph.name, 0.0)) + float(st.style.get("ev_bias", 0.0))
+
+
+# ------------------------------------------------------------------ aprender
+
+def pair(path: str, seed: int = 0, n: int = 1500):
+    """(píxeles de la escena, los mismos en el JPG de la cámara) en zonas lisas, o None."""
+    import engine as E
+    import rawpy
+    pr = profile_of(path)
+    if pr is None:
+        return None
+    with rawpy.imread(path) as r:
+        t = r.extract_thumb()
+    if t.format != rawpy.ThumbFormat.JPEG:
+        return None
+    jpg = cv2.imdecode(np.frombuffer(t.data, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)      # ya viene orientado
+    scene = E.load_linear(path, half=True, scene=True)
+    if jpg is None or min(jpg.shape[:2]) < 700:
+        return None
+    (h, w), (ch, cw) = scene.shape[:2], jpg.shape[:2]
+    if (h > w) != (ch > cw) or abs(w / h - cw / ch) > 0.02:
+        return None
+    if cw > w or ch > h or cw < 0.97 * w:                # JPG de otro tamaño: a la misma escala
+        jpg = cv2.resize(jpg, (w, h), interpolation=cv2.INTER_AREA)
+        ch, cw = h, w
+    oy, ox = (h - ch) // 2, (w - cw) // 2
+    size = (cw // 8, ch // 8)
+    small = lambda v: cv2.resize(v, size, interpolation=cv2.INTER_AREA)  # noqa: E731
+    p = small(scene[oy:oy + ch, ox:ox + cw])
+    burnt = small((scene[oy:oy + ch, ox:ox + cw].max(-1) > 0.95).astype(np.float32))
+    j = jpg[..., ::-1].astype(np.float32) / 255
+    j = small(np.where(j <= 0.04045, j / 12.92, ((j + 0.055) / 1.055) ** 2.4).astype(np.float32))
+    lum = np.log2(cv2.cvtColor(np.ascontiguousarray(j), cv2.COLOR_RGB2GRAY) + 0.01)
+    flat = np.hypot(cv2.Sobel(lum, cv2.CV_32F, 1, 0), cv2.Sobel(lum, cv2.CV_32F, 0, 1)) / 8 < 0.35
+    ok = np.argwhere(flat & (burnt < 0.02))
+    if len(ok) < 200:
+        return None
+    ok = ok[np.random.default_rng(seed).permutation(len(ok))[:n]]
+    return p[ok[:, 0], ok[:, 1]][None], _enc(j[ok[:, 0], ok[:, 1]])[None]
+
+
+def _lab(y):
+    return cv2.cvtColor(np.ascontiguousarray(y, np.float32), cv2.COLOR_RGB2Lab)[0]
+
+
+def weights(L, h) -> np.ndarray:
+    u = np.mod(h, 360) / 360 * NH
+    i = np.floor(u).astype(int) % NH
+    f = u - np.floor(u)
+    n = len(LUM)
+    j = np.clip(np.searchsorted(LUM, L) - 1, 0, n - 2)
+    t = np.clip((L - LUM[j]) / (LUM[j + 1] - LUM[j]), 0, 1)
+    W, r = np.zeros((len(L), NH * n), np.float32), np.arange(len(L))
+    for hi, wh in ((i, 1 - f), ((i + 1) % NH, f)):
+        W[r, hi * n + j] += wh * (1 - t)
+        W[r, hi * n + j + 1] += wh * t
+    return W
+
+
+def fit(pairs: list, pr) -> dict:
+    """El modelo de una cámara y un estilo a partir de sus parejas."""
+    evs = np.arange(0.0, 3.01, 0.05)
+    best = []
+    for p, j in pairs:
+        want = _lab(j)[:, 0]
+        best.append(evs[int(np.argmin([np.median(np.abs(_lab(render(p[:, ::3], pr, None, e))[:, 0] - want[::3])) for e in evs]))])
+    e0 = float(np.median(best))
+    B = np.concatenate([_lab(render(p, pr, None, e0)) for p, _ in pairs])
+    A = np.concatenate([_lab(j) for _, j in pairs])
+    ok = (np.abs(A - B) < [8, 22, 22]).all(1) & (A[:, 0] < 97)
+    A, B = A[ok], B[ok]
+    light = [float(np.median((A - B)[m, 0])) if (m := np.abs(B[:, 0] - k) < 6).sum() > 200 else 0.0 for k in KNOTS]
+    light[0] = light[-1] = 0.0
+    C, h = np.hypot(B[:, 1], B[:, 2]), np.degrees(np.arctan2(B[:, 2], B[:, 1]))
+    q = C > 4
+    z = (A[q, 1] + 1j * A[q, 2]) / (B[q, 1] + 1j * B[q, 2])
+    W, T = weights(B[q, 0], h[q]), np.stack([z.real - 1, z.imag], 1)
+    w = np.minimum(C[q], 40) / 40 * (np.abs(z - 1) < 0.8)
+    n, k = len(LUM), NH * len(LUM)
+    K = np.zeros((k, k))
+    for a in range(k):                                   # los vecinos se parecen; donde no hay datos, sin cambio
+        for b in (((a // n + 1) % NH) * n + a % n, a + 1 if a % n < n - 1 else a):
+            if a != b:
+                K[a, a] += 1
+                K[b, b] += 1
+                K[a, b] -= 1
+                K[b, a] -= 1
+    reg = 0.05 * len(W) * (K * 0.02 + np.eye(k) * 0.004)
+    G = np.linalg.solve((W * w[:, None]).T @ W + reg, (W * w[:, None]).T @ T)
+    return {"e0": round(e0, 2), "light": [round(v, 2) for v in light], "color": [round(float(v), 4) for v in np.clip(G, -0.4, 0.4).ravel()],
+            "pairs": len(pairs)}
+
+
+def learn(photos: list, known: dict | None = None, cancel=None) -> dict:
+    """{cámara|estilo: modelo}. `known`: los que ya se sabían (no se rehacen)."""
+    import engine as E
+    models, groups = dict(known or {}), {}
+    for ph in photos:
+        if not ph.error and E.is_raw(ph.path) and ph.path not in E.PREVIEW_ONLY:
+            groups.setdefault(key_of(ph.path), []).append(ph)
+    for k, group in groups.items():
+        if k in models or len(group) < MIN_PAIRS:
+            continue
+        got = []
+        for i in np.unique(np.linspace(0, len(group) - 1, min(MAX_PAIRS, len(group))).astype(int)):
+            if cancel and cancel():
+                return models
+            try:
+                x = pair(group[i].path, int(i))
+            except Exception:  # noqa: BLE001 — una foto dañada no quita el modelo a las demás
+                x = None
+            if x:
+                got.append(x)
+        if len(got) >= MIN_PAIRS:
+            models[k] = fit(got, profile_of(group[0].path))
+    return models
+
+
+def offsets(photos: list, models: dict) -> dict:
+    """{nombre: pasos de luz sobre la cámara}. Las que ya están bien, 0."""
+    import engine as E
+    out = {}
+    ok = sorted([p for p in photos if not p.error and not p.live.get("out") and E.is_raw(p.path) and key_of(p.path) in models],
+                key=lambda p: (str(p.when or ""), p.name))
+    for key, gain, free, lim in (("face_lin", 0.5, 0.25, 0.7), ("lum_med", 0.3, 0.5, 0.4)):
+        group = [p for p in ok if (p.face_lin > 0) == (key == "face_lin") and getattr(p, key) > 0]
+        val = [math.log2(getattr(p, key)) + models[key_of(p.path)]["e0"] for p in group]
+        mid = E._rolling_median(val, 31) if len(group) >= 3 else val
+        for p, v, m in zip(group, val, mid):
+            d = m - v
+            d = max(-lim, min(lim, gain * math.copysign(max(abs(d) - free, 0), d)))
+            if key == "face_lin":
+                over, under = v + d - FACE_HIGH, FACE_LOW - (v + d)
+                d += -min(0.8 * over, 1.5) if over > 0 else min(0.6 * under, 1.0) if under > 0 else 0.0
+            if abs(d) >= 0.03:
+                out[p.name] = round(d, 2)
+    return out
+
+
+def session(photos: list, st) -> dict | None:
+    """Lo que `calibrate_session` guarda en el estilo; los modelos de una sesión no cambian una vez aprendidos."""
+    path = os.path.join(os.path.dirname(st.cache_dir), FILE) if st.cache_dir else ""
+    known = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        known = d["models"] if d.get("v") == VERSION else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    models = learn(photos, known)
+    if not models:
+        return None
+    if path and models != known:
+        try:
+            with open(path + ".part", "w", encoding="utf-8") as f:
+                json.dump({"v": VERSION, "models": models}, f, ensure_ascii=False)
+            os.replace(path + ".part", path)
+        except OSError:
+            pass
+    return {"v": VERSION, "models": models, "ev": offsets(photos, models)}

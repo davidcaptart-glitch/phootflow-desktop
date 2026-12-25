@@ -84,8 +84,8 @@ def develop(ph, st, folder: str, long_side: int = LONG_SIDE, key: str = "") -> n
             h, w = img.shape[:2]
             own = s.get("crop_ratio") or "Original"
             return np.clip(_fit(SE._cut(img, SE.fit_ratio(s["crop"], own, w, h)), long_side), 0, 1)
-    lin = E.load_linear(ph.path, half=half, rebuild_highlights=burnt)
-    img = np.clip(E.rotate(E.develop_lin(lin, ph, st), ph.angle), 0, 1)
+    lin = E.load_dev(ph, st, half)
+    img = np.clip(E.rotate(E.develop_lin(lin, ph, st, whole=True), ph.angle), 0, 1)
     del lin
     img = E.blur_fx(E.portrait_fx(img, ph, st, key), ph, st, key)
     h, w = img.shape[:2]

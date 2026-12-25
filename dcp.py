@@ -60,6 +60,8 @@ class Profile:
         self.hsm_srgb = int((g(51107) or [0])[0]) == 1
         self.look_srgb = int((g(51108) or [0])[0]) == 1
         self.exposure = float((g(51109) or [0.0])[0])
+        c = g(50940)                       # ProfileToneCurve: solo la usa camera_look (como la cámara)
+        self.curve = np.array(c, float).reshape(-1, 2) if c is not None and len(c) >= 4 and len(c) % 2 == 0 else None
 
     @property
     def usable(self) -> bool:
@@ -370,6 +372,18 @@ def _apply_table(pp: np.ndarray, tab: np.ndarray, srgb_val: bool) -> np.ndarray:
     s2 = np.clip(s * d[..., 1], 0, 1)
     v2 = v * d[..., 2]
     return cv2.cvtColor(np.dstack([h2, s2, v2]).astype(np.float32), cv2.COLOR_HSV2RGB)
+
+
+def scene(cam: np.ndarray, pr: Profile, neutral: np.ndarray) -> np.ndarray:
+    """RGB de cámara equilibrado -> ProPhoto lineal con el HueSatMap y la exposición base, SIN la LookTable: depende de la luz y va
+    después de exponer (`camera_look.render`)."""
+    m, g = camera_to_prophoto(pr, neutral)
+    a, b = pr.hsm
+    hsm = _mix(a, b, g) if a is not None and b is not None and a.shape == b.shape else (a if a is not None else b)
+    out = np.maximum(cv2.transform(np.ascontiguousarray(cam, np.float32), m.astype(np.float32)), 0)
+    if hsm is not None:
+        out = _apply_table(out, hsm.astype(np.float32), pr.hsm_srgb)
+    return out * np.float32(2.0 ** pr.exposure)
 
 
 def apply(cam: np.ndarray, pr: Profile, neutral: np.ndarray, strip: int = 768, clip: bool = True) -> np.ndarray:

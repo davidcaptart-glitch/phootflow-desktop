@@ -92,6 +92,7 @@ def settings_from(values: dict, cfg_dir: str = ""):
                       ("xmp", "write_xmp"), ("zip", "archive_originals"), ("orig", "export_original_ratio")):
         if key in v:
             setattr(st, attr, bool(v[key]))
+    st.camera_match = st.feature_sharp = bool(v.get("cam_match"))
     if "evc" in v:
         st.ev_comp = float(v["evc"])
     if "quality" in v:

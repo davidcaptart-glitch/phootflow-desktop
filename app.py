@@ -1180,6 +1180,7 @@ class Main(QMainWindow):
                                      "y ojos, en todos los formatos y en B/N. En la revisión se quita o se pone\n"
                                      "foto a foto.")
         self.c_portrait.setChecked(True)
+        self.cam_match = False  # «Como la cámara» (camera_look): de cada sesión, sin control en la ventana hasta que David lo apruebe
         self.undereye = E.UNDEREYE_DEFAULT  # ojeras de ese retoque (lo elige «¿Cómo editar esta sesión?»)
         self.c_faces = UI.as_chip(QCheckBox("Reconocer caras (Personas)"), "eyes",
                                   "Agrupa las caras de la sesión por persona y recuerda a las que nombras en\n"
@@ -1767,6 +1768,7 @@ class Main(QMainWindow):
             bw_style=self.bw_style_cb.currentText(), look=EPU.look_of(self.look_cb),
             bokeh=self.bokeh_cb.currentData() or "", portrait=self.c_portrait.isChecked(),
             undereye=self.undereye, smart_crop=self.c_crop.isChecked(), auto_enhance=self.c_enh.isChecked(),
+            camera_match=self.cam_match, feature_sharp=self.cam_match,
             cache_dir=os.path.join(work_dir(self.out_dir()), "previas"), resume=True)
 
     # ---------------------------------------------------- ajustes guardados
@@ -1786,7 +1788,7 @@ class Main(QMainWindow):
             "trash_orig": self.c_trash.isChecked(), "del_disc": self.c_del_disc.isChecked(),
             "cloud": self.cloud.currentIndex(), "cloud_folder": self.cloud_folder.text(),
             "up_orig": self.c_up_orig.isChecked(), "portrait": self.c_portrait.isChecked(),
-            "undereye": self.undereye,
+            "undereye": self.undereye, "cam_match": self.cam_match,
             "lut": self.lut_cb.currentData() or "", "lutk": self.lut_k.value(),
             "cam_prof": self.camera_profile(), "bokeh": self.bokeh_cb.currentData() or "",
             "crop": self.c_crop.isChecked(), "enhance": self.c_enh.isChecked()}
@@ -1810,6 +1812,8 @@ class Main(QMainWindow):
         for k, w_ in checks.items():
             if k in d:
                 w_.setChecked(bool(d[k]))
+        if "cam_match" in d:
+            self.cam_match = bool(d["cam_match"])
         if d.get("undereye") in E.UNDEREYE_LEVELS:
             self.undereye = d["undereye"]
         if "ratios" in d:
@@ -2471,9 +2475,10 @@ class Main(QMainWindow):
 
     def zone_tile(self, ph, box_rot, bw_view: bool):
         """Zona visible a resolución completa con el revelado real de Events (para el zoom > vista previa)."""
-        if getattr(self, "_full", None) is None or self._full[0] != ph.path:
-            self._full = (ph.path, E.load_full(ph))
         st = self.settings()
+        kind = (ph.path, bool((st.style or {}).get("cam")))  # «Como la cámara» parte de otra imagen
+        if getattr(self, "_full", None) is None or self._full[0] != kind:
+            self._full = (kind, E.load_dev(ph, st))
         stats = None
         if (st.style or {}).get("target_q") is not None:  # estilo aprendido: medidas de la foto entera
             stats = {}
@@ -2825,6 +2830,7 @@ class Main(QMainWindow):
         default = os.path.normcase(os.path.normpath(os.path.join(folder, "Editadas")))
         self.out.setText("" if not out or os.path.normcase(os.path.normpath(out)) == default else out)
         self.preset_name = ""
+        self.cam_match = False  # lo ya editado conserva su color: solo la lleva la sesión que lo diga
         own = SP.load_for_session(work_dir(self.out_dir()))
         if preset and preset not in (SP.KEEP, SP.OWN):
             self.apply_preset(preset)

@@ -211,3 +211,39 @@ def apply(before: np.ndarray, after: np.ndarray, z: dict, opts: dict, radius: fl
     y = protect(before, y, z, opts.get("keep", 0), opts.get("chroma", 1.0), shift)
     y = lift(y, z, opts.get("face", 0))
     return crisp(y, z, opts.get("feat", 0), opts.get("hair", 0), opts.get("skin", 0), radius, noise)
+
+
+RASGOS = dict(keep=0.85, smooth=0.75, feat=0.85, hair=0.65, skin=0.06)
+
+
+def finish(before: np.ndarray, after: np.ndarray, styled: bool, key: str = "", opts: dict | None = None) -> np.ndarray:
+    """Lo que EVENTS hace al final de una foto entera (`Settings.feature_sharp`): con un look o un preset puesto, la piel conserva
+    su color y su textura; y siempre, ojos, cejas, labios y pelo nítidos. Por franjas, para no llenar la memoria."""
+    o = dict(RASGOS, **(opts or {}))
+    z = zones(before, key)
+    if not z["found"]:
+        return after
+    h = after.shape[0]
+    if styled:
+        s = after[::16, ::16]
+        styled = float(np.abs(s.max(-1) - s.min(-1)).mean()) > 0.02            # en blanco y negro no hay color que guardar
+    if not styled:
+        o.update(keep=0, smooth=0)
+    out = np.empty_like(after)
+    long = max(after.shape[:2])
+    radius = 1.1 if long > 4000 else 0.8 if long < 2000 else 0.95
+    pad = 32
+    for y0 in range(0, h, 1024):
+        a, b = max(0, y0 - pad), min(h, y0 + 1024 + pad)
+        zc = {k: (_rows(v, a / h, b / h, (b - a, after.shape[1])) if k in ("skin", "feat", "hair") else v) for k, v in z.items()}
+        part = apply(before[a:b], after[a:b], zc, o, radius)
+        out[y0:min(h, y0 + 1024)] = part[y0 - a:y0 - a + min(1024, h - y0)]
+    return out
+
+
+def _rows(m: np.ndarray, t0: float, t1: float, shape) -> np.ndarray:
+    """Las filas t0..t1 (fracciones) de un mapa, a `shape`, sin saltos entre franjas."""
+    h, w = m.shape
+    y = np.linspace(t0 * h, t1 * h, shape[0], endpoint=False, dtype=np.float32) + (t1 - t0) * h / shape[0] / 2 - 0.5
+    x = (np.arange(shape[1], dtype=np.float32) + 0.5) * w / shape[1] - 0.5
+    return cv2.remap(m, *np.meshgrid(x, y.astype(np.float32)), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)

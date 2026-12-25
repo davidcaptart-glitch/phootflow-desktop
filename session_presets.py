@@ -63,7 +63,7 @@ BUILTIN: dict[str, dict] = {
 }
 
 # del panel «¿Cómo quieres editar esta sesión?» (session_setup): recorte inteligente y «Mejorar con IA»
-KEYS = KEYS + ("crop", "enhance")
+KEYS = KEYS + ("crop", "enhance", "cam_match")
 
 
 def folder(cfg_dir: str) -> str:
