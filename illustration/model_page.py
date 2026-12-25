@@ -35,7 +35,7 @@ FINE, ROUGH = 24, 2                                                # muestras de
 
 class _Work(QObject):
     """Lo lento, fuera de la ventana."""
-    warmed = Signal(str)                                           # "" o por qué no
+    warmed = Signal(str, object)                                   # "" o por qué no, y la ficha del cuerpo
     fitted = Signal(str, object)                                   # clave, {"pose", "yaw", "from"}
     step = Signal(int, int)
     installed = Signal(str)
@@ -250,6 +250,7 @@ class ModelPage(QWidget):
         self._queue: list[tuple] = []
         self._want = ""                                            # la postura del dibujo que se está calculando para ponerla
         self._label = "Cambiar el modelo"
+        self._why = ""
         self.work = _Work()
         self.work.warmed.connect(self._warmed)
         self.work.fitted.connect(self._fitted)
@@ -336,7 +337,10 @@ class ModelPage(QWidget):
         doc = self.owner.doc
         self.m = copy.deepcopy(doc["model"]) if doc and doc["model"] else self._first()
         self.go(self.step)
+        char = copy.deepcopy(doc["character"]) if doc else None
+        self._why = BO.can_be_3d(char) if char else ""
         if self.ready:
+            self.m["spec"] = TR.follow(self.m, char)
             self._after()
         else:
             m = copy.deepcopy(self.m)
@@ -344,10 +348,11 @@ class ModelPage(QWidget):
             def run():
                 try:
                     from body3d import wear as W
+                    m["spec"] = TR.follow(m, char)
                     W.model(TR.figure(m), m["pose"])
-                    self._say(self.work.warmed, "")
+                    self._say(self.work.warmed, "", m["spec"])
                 except Exception as e:  # noqa: BLE001 — archivos dañados…: se dice
-                    self._say(self.work.warmed, claro(e))
+                    self._say(self.work.warmed, claro(e), None)
             threading.Thread(target=run, daemon=True).start()
 
     def _first(self) -> dict:
@@ -355,13 +360,17 @@ class ModelPage(QWidget):
         man = bool(c) and any(x in c["look"]["with"] for x in ("barba", "bigote"))
         return TR.clean({"spec": BB.start("male" if man else "female"), "pose": TR.BB_STAND, "yaw": -20})
 
-    def _warmed(self, error: str) -> None:
+    def _warmed(self, error: str, spec) -> None:
         if error:
             return self._miss("No se puede abrir el cuerpo", error, True)
         self.ready = True
+        self.m["spec"] = spec
         self._after()
 
     def _after(self) -> None:
+        doc = self.owner.doc
+        if doc and doc["model"]:                                   # las medidas del personaje pueden haber cambiado
+            self._write()
         self._refresh()
         for p in AN.poses():
             self._ask(p)
@@ -477,10 +486,23 @@ class ModelPage(QWidget):
         self.b_muscle = Bar("Músculo", 0, 1, about("poco", "mucho"), .02)
         for b, k, n, f in ((self.b_tall, "height_mm", "Altura", 10), (self.b_fat, "weight", "Peso", 1), (self.b_muscle, "muscle", "Músculo", 1)):
             b.changed.connect(lambda v, k=k, n=n, f=f, b=b: self._body(dict(self.m["spec"], **{k: v * f}), n, not b.s.isSliderDown()))
-            b.s.sliderReleased.connect(self._commit)
+            b.s.sliderReleased.connect(lambda n=n: self._body(self.m["spec"], n))
             w.left.addWidget(b)
+        self.like_head = V._head("Proporciones")
+        w.left.addWidget(self.like_head)
+        r, g = QHBoxLayout(), QButtonGroup(w)
+        r.setSpacing(6)
+        self.likes = {}
+        for k, n, tip in ((True, "De mi personaje", "La cabeza, los hombros, los brazos y las piernas miden lo que en tu dibujo"),
+                          (False, "De persona", "Las de una persona de verdad")):
+            c = self.likes[k] = V._chip(n, tip, False, lambda k=k: self._like(k))
+            g.addButton(c)
+            r.addWidget(c)
+        r.addStretch(1)
+        w.left.addLayout(r)
         w.left.addStretch(1)
-        w.left.addWidget(V._lab("Solo personas adultas.", "faint"))
+        self.l_adult = V._lab("Solo personas adultas.", "faint")
+        w.left.addWidget(self.l_adult)
         self.stage = ModelStage(self)
         self.stage.changed.connect(self._set)
         self.stage.dropped.connect(self._commit)
@@ -524,9 +546,14 @@ class ModelPage(QWidget):
         self.stage.update()
 
     def _body(self, spec: dict, label: str, commit: bool = True) -> None:
-        self._set({"spec": BF.clean(spec)}, label)
+        m = dict(self.m, spec=BF.clean(spec))
+        self._set({"spec": TR.follow(m, self.owner.doc and self.owner.doc["character"]) if commit else m["spec"]}, label)
         if commit:
             self._commit()
+
+    def _like(self, on: bool) -> None:
+        self.m["like"] = on
+        self._body(self.m["spec"], "Proporciones del modelo")
 
     def _joint(self) -> None:
         """Los reguladores del punto elegido."""
@@ -706,7 +733,14 @@ class ModelPage(QWidget):
         self.b_tall.set(spec["height_mm"] / 10)
         self.b_fat.set(spec["weight"])
         self.b_muscle.set(spec["muscle"])
-        self.b_mine.setVisible(bool(self.owner.doc and self.owner.doc["character"]))
+        char = bool(self.owner.doc and self.owner.doc["character"])
+        self.b_mine.setVisible(char)
+        self.like_head.setVisible(char)
+        for k, c in self.likes.items():
+            c.setVisible(char)
+            c.setEnabled(not (k and self._why))
+            c.setChecked(k == (m["like"] and not self._why))
+        self.l_adult.setText(self._why or "Solo personas adultas.")
         self._joint()
         li = TR.light_of(m)
         for k, c in self.lights.items():

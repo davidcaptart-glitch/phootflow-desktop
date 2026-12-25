@@ -150,12 +150,42 @@ class TestCuerpo(unittest.TestCase):
         self.assertEqual(m["why"], "")
         for k in ("thigh", "calf", "trunk"):
             self.assertAlmostEqual(m["same"][k], 1, delta=.2)
-        self.assertLess(m["same"]["upper_arm"], .75)                                # los brazos dibujados son más largos que los de nadie
+        for k, v in m["same"].items():                                              # D-387: el cuerpo toma las del personaje
+            self.assertAlmostEqual(v, 1, delta=.06, msg=k)
         long = B.match(dict(c, body=dict(c["body"], legs=1.2)))
         self.assertGreater(B.lengths_3d(long["spec"])["thigh"], B.lengths_3d(m["spec"])["thigh"])
         jump = B.match(dict(c, pose=A.pose_by("saltar")))
         self.assertTrue(any("salto" in n for n in jump["notes"]))
         self.assertTrue(any("Pierna" in n for n in jump["notes"]))
+
+    def test_proporciones_de_todos(self):
+        """Cada personaje que puede ser 3D: sus medidas, su altura exacta, y sigue siendo una persona adulta."""
+        from body3d import toon
+        import numpy as np
+        for c in A.characters("comic"):
+            if B.can_be_3d(c):
+                continue
+            for sex in BF.SEX:
+                s = B.spec_of(c, sex)
+                f = BF.figure(s)
+                self.assertAlmostEqual(float(np.ptp(f.body[:, 1])), BF.HEIGHT[sex], 3)
+                self.assertAlmostEqual(toon.heads(f), c["body"]["heads"], delta=.15)
+                self.assertGreater(toon.legs(f), .4)
+                for k, v in B.match(c, sex)["same"].items():
+                    self.assertAlmostEqual(v, 1, delta=.09, msg=f"{c['id']} {sex} {k}")
+
+    def test_seguir_al_personaje(self):
+        c = A.character("exploradora", "comic")
+        m = T.clean({"spec": {"sex": "female"}})
+        s = T.follow(m, c)
+        self.assertGreater(s["toon"]["head"], 1.2)
+        self.assertEqual(T.follow(dict(m, spec=s), c), s)                           # repetirlo no lo cambia
+        self.assertNotIn("toon", T.follow(dict(m, spec=s, like=False), c))
+        self.assertNotIn("toon", T.follow(dict(m, spec=s), A.character("nina", "comic")))
+        self.assertNotIn("toon", T.follow(dict(m, spec=s), None))
+        # unas medidas de muñeco escritas en el archivo: sale el cuerpo de una persona
+        bad = dict(m, spec=dict(s, toon={"head": 1.9, "thigh": .7, "calf": .7}))
+        self.assertEqual(T.figure(bad).spec.get("toon"), None)
 
     def test_pies_en_el_suelo_y_altura(self):
         v = T.View(T.clean({"spec": {"sex": "male"}, "pose": T.BB_STAND, "pitch": 0}))
@@ -180,7 +210,9 @@ class TestCuerpo(unittest.TestCase):
             p = T.Painter.__new__(T.Painter)                                        # sin OpenGL: solo la escena
             p.folder, p._model = None, ("", None)
             for lines in (False, True):
-                sc = p.scene(T.start(None, sex), lines)
+                m = T.start(None, sex)
+                m["spec"] = B.spec_of(A.character("maga", "comic"), sex)            # también con las proporciones de cómic
+                sc = p.scene(m, lines)
                 names = {n["name"] for n in sc["nodes"]}
                 self.assertEqual(names, {W.SKIN, W.WEAR, W.EYES})
                 mat = next(m for m in sc["materials"].values() if m["name"] == W.WEAR)
@@ -313,6 +345,11 @@ class TestVentana(unittest.TestCase):
         self.assertEqual((self.v.doc["model"]["spec"]["sex"], self.p.kinds["heavy"].title), ("male", "Grueso"))
         self.p.b_tall.s.setValue(190)
         self.assertEqual(self.v.doc["model"]["spec"]["height_mm"], 1900)
+        toon = self.v.doc["model"]["spec"]["toon"]
+        self.p.likes[False].click()
+        self.assertNotIn("toon", self.v.doc["model"]["spec"])
+        self.p.likes[True].click()
+        self.assertEqual(self.v.doc["model"]["spec"]["toon"], toon)
         self.p.pose_cards["senalar"].click()
         self.assertEqual(self.v.doc["model"]["from"], "senalar")
         st, was = self.p.stage, copy.deepcopy(self.v.doc["model"])
@@ -350,6 +387,19 @@ class TestVentana(unittest.TestCase):
             got = self.v.doc["model"]["light"]
             self.assertAlmostEqual(got[0], yaw, delta=1.5)
             self.assertAlmostEqual(got[1], pitch, delta=1.5)
+
+    @unittest.skipUnless(source.ready(), "sin los archivos del cuerpo")
+    def test_cambiar_las_medidas_cambia_el_modelo(self):
+        self.begin("exploradora")
+        was = self.v.doc["model"]["spec"]["toon"]
+        self.v.doc["character"]["body"]["arms"] = .8
+        self.v.frame.go("paint")
+        self.assertLess(self.v.doc["model"]["spec"]["toon"]["upper_arm"], was["upper_arm"])
+        self.v.doc["character"]["age"] = "nino"
+        self.v.frame.go("model")
+        self.assertNotIn("toon", self.v.doc["model"]["spec"])                       # un niño no pasa a 3D: el modelo es una persona adulta
+        self.assertFalse(self.p.likes[True].isEnabled())
+        self.assertIn("niño", self.p.l_adult.text())
 
     def test_la_edad(self):
         self.v.choose("exploradora")

@@ -27,6 +27,7 @@ _LIMB = {"arm": (ARM, ("S", "E", "W"), ("ua", "fa")), "leg": (LEG, ("H", "K", "A
 _STARTS = {"arm": ((12, 0, 0, 12), (60, 10, 0, 40), (12, 60, 0, 60), (12, -30, 0, 60), (80, 10, 60, 70), (80, 10, -60, 70), (140, 10, 0, 20)),
            "leg": ((4, 0, 4), (4, 60, 60), (4, -15, 60), (30, 40, 60))}
 NAMES = {"arm": "Brazo", "leg": "Pierna"}
+DOLL_LEGS = .4                                                    # ni con las piernas más cortas que esto, en partes de su altura
 DOLL_HEADS = 4.4                                                  # con menos es un muñeco, no una persona dibujada con la cabeza grande
 OFF = 12.0                                                        # grados que se separan sin que se note al calcar
 
@@ -184,35 +185,63 @@ def can_be_3d(char: dict) -> str:
         return "El cuerpo común es el de una persona: un robot o un animal necesita su propia figura."
     if c["age"] != "adulto":
         return "El cuerpo común es solo de personas adultas: este personaje es un niño."
-    if c["body"]["heads"] < DOLL_HEADS:
+    m = AN.measures(c["body"], 1.0)
+    if c["body"]["heads"] < DOLL_HEADS or m["leg"] + m["foot"] < DOLL_LEGS:
         return "El cuerpo común es el de una persona adulta: este personaje tiene medidas de muñeco."
     return ""
 
 
-def spec_of(char: dict, sex: str = "female") -> dict:
-    """La ficha del cuerpo común con las medidas del personaje: hombros, cadera, anchura y largo de brazos y piernas."""
+def spec_of(char: dict, sex: str = "female", folder: str | None = None) -> dict:
+    """La ficha del cuerpo común con las proporciones del personaje (D-387)."""
     from body3d import figure as F
     b = AN.clean_character(char)["body"]
+    return like(F.clean({"sex": sex, "weight": round(max(0.0, min(1.0, .5 + (b["wide"] - 1) * 1.2)), 3)}), char, folder)
 
-    def k(v, full):
-        return round(max(-1.0, min(1.0, (v - 1) / full)), 3)
-    arm, leg = k(b["arms"], .2), k(b["legs"], .2)
-    return F.clean({"sex": sex, "weight": round(max(0.0, min(1.0, .5 + (b["wide"] - 1) * 1.2)), 3),
-                    "shape": {"shoulders": k(b["shoulders"], .3), "hips": k(b["hips"], .3), "arm_length": arm, "forearm_length": arm,
-                              "thigh_length": leg, "calf_length": leg}})
+
+@functools.lru_cache(maxsize=32)
+def _person(key: str, folder: str | None) -> dict:
+    """Las medidas de ese cuerpo con proporciones de persona, en partes de su altura."""
+    from body3d import figure as F
+    f = F.figure(json.loads(key), folder)
+    m, h = _measure(f), f.spec["height_mm"]
+    m["neck"] = float(np.linalg.norm(f.joint("head") - f.joint("neck01"))) / h
+    m["skull"] = (float(f.body[:, 1].max()) - f.joint("head")[1]) / h           # de la articulación a la coronilla
+    m["ankle"] = f.joint("foot.L")[1] / h
+    return m
+
+
+def like(spec: dict, char: dict, folder: str | None = None) -> dict:
+    """Ese cuerpo con las proporciones del dibujo: cabeza, cuello, hombros, caderas, tronco, brazos y piernas miden lo que en él."""
+    from body3d import figure as F
+    spec = {k: v for k, v in F.clean(spec).items() if k != "toon"}
+    a, b = lengths(char), _person(json.dumps(spec, sort_keys=True), folder)
+    t = {k: a[k] / b[k] for k in ("shoulders", "hips", "trunk", "upper_arm", "forearm", "thigh", "calf")}
+    t["head"] = a["head"] / b["head"]
+    t["neck"] = (a["ysh"] - b["skull"] * t["head"]) / b["neck"]
+    t["hand"] = 1 + .55 * (t["head"] - 1)
+    t["foot"] = 1 + .35 * (t["head"] - 1)
+    legs = b["thigh"] + b["calf"]
+    t["leg_thick"] = 1 - .45 * max(0.0, 1 - (a["thigh"] + a["calf"]) / legs) - .08 * max(0.0, t["head"] - 1) / .4
+    # el tobillo del dibujo va más bajo que el de un pie de verdad: lo que falta se reparte por las piernas, que quedan un poco más cortas
+    k = max(.8, 1 - (b["ankle"] * t["foot"] - a["ankle"]) / (a["thigh"] + a["calf"]))
+    t["thigh"], t["calf"] = t["thigh"] * k, t["calf"] * k
+    return F.clean({**spec, "toon": t})
 
 
 def lengths(char: dict) -> dict:
     """Las medidas del dibujo en partes de su altura."""
     m = AN.measures(AN.clean_character(char)["body"], 1.0)
     return {"head": m["u"], "upper_arm": m["ua"], "forearm": m["fa"], "thigh": m["th"], "calf": m["sh"], "trunk": m["T"],
-            "shoulders": 2 * m["sw"], "hips": 2 * m["hw"]}
+            "shoulders": 2 * m["sw"], "hips": 2 * m["hw"], "ysh": m["ysh"], "ankle": m["foot"]}
 
 
 def lengths_3d(spec: dict, folder: str | None = None) -> dict:
     """Las mismas, medidas en el cuerpo común."""
     from body3d import figure as F
-    f = F.figure(spec, folder)
+    return _measure(F.figure(spec, folder))
+
+
+def _measure(f) -> dict:
     h = f.spec["height_mm"]
 
     def d(a, b):
@@ -231,9 +260,9 @@ def match(char: dict, sex: str = "female", folder: str | None = None) -> dict:
     f = fit(c["pose"], c["face"], folder)
     out = {"why": why, "spec": None, **f, "same": {}, "notes": [why] if why else []}
     if not why:
-        out["spec"] = spec_of(c, sex)
+        out["spec"] = spec_of(c, sex, folder)
         a, b = lengths(c), lengths_3d(out["spec"], folder)
-        out["same"] = {k: round(b[k] / a[k], 3) for k in a}
+        out["same"] = {k: round(b[k] / a[k], 3) for k in b}
     for k, v in f["off"].items():
         if v > OFF:
             out["notes"].append(f"{NAMES[k[:3]]} {'izquierd' if k[3] == '0' else 'derech'}{'a' if k[:3] == 'leg' else 'o'}: una persona no llega; "

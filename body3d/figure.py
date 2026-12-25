@@ -7,7 +7,7 @@ La malla es siempre la misma: solo se mueven sus puntos. Por eso un tatuaje o un
 la complexión o la postura.
 
 `weight`, `muscle` y `proportions` van de 0 a 1, con el cuerpo medio en 0.5. `shape` afina una parte, de −1 a 1 (`SLIDERS`). La
-izquierda y la derecha son las de la persona: su izquierda es +X.
+izquierda y la derecha son las de la persona: su izquierda es +X. `toon`: las proporciones de un personaje de cómic (`body3d.toon`).
 
 **Solo personas adultas.** Las formas de niño no están entre los archivos y las alturas que no son de adulto no se aceptan.
 """
@@ -77,6 +77,11 @@ def clean(spec: dict | None = None) -> dict:
     f = [_num(v, 0.0, 0.0, 1.0) for v in f]
     s["features"] = [v / sum(f) for v in f] if sum(f) > 0 else list(SPEC["features"])
     s["shape"] = {k: _num(v, 0.0, -1.0, 1.0) for k, v in (s["shape"] if isinstance(s["shape"], dict) else {}).items() if k in SLIDERS}
+    if "toon" in s:
+        from body3d import toon
+        s["toon"] = toon.clean(s["toon"])
+        if not s["toon"]:
+            del s["toon"]
     return s
 
 
@@ -266,7 +271,16 @@ def figure(spec: dict | None = None, folder: str | None = None) -> Figure:
         _add(tall, f, f"macrodetails/height/{sex}-young-{n}-maxheight", k)
     v = _to_height(v, low, tall, s["height_mm"], b.nb)
     v[:, 1] -= v[:b.nb, 1].min()
-    return Figure(b, s, v)
+    out = Figure(b, s, v)
+    if s.get("toon"):
+        from body3d import toon
+        v = toon.apply(out, s["toon"])
+        v *= s["height_mm"] / float(np.ptp(v[:b.nb, 1]))
+        v[:, 1] -= v[:b.nb, 1].min()
+        out = Figure(b, s, v)
+        if toon.heads(out) < toon.HEADS - .01 or toon.legs(out) < toon.LEGS:
+            raise BodyError("El cuerpo común es el de una persona adulta: estas medidas son de muñeco.")
+    return out
 
 
 def _to_height(v, low, tall, want: float, nb: int) -> np.ndarray:

@@ -105,6 +105,34 @@ class Cuerpo(unittest.TestCase):
         self.assertGreater(np.abs(u[np.nonzero(f.body[:, 0] > 400)[0]]).max(), 100)
         self.assertLess(np.abs(u[np.nonzero(f.body[:, 0] < 0)[0]]).max(), 1e-6)
 
+    def test_cartoon_proportions(self):
+        """D-387: la misma malla con otras medidas; las posturas valen igual, la prenda sigue puesta y no hay muñecos."""
+        from body3d import toon
+        a = F.figure({"sex": "male"})
+        t = {"head": 1.35, "upper_arm": 1.5, "forearm": 1.4, "shoulders": 1.2, "calf": .9}
+        b = F.figure({"sex": "male", "toon": t})
+        self.assertEqual(b.spec["toon"], t)
+        self.assertAlmostEqual(float(np.ptp(b.body[:, 1])), 1770.0, 3)
+        k = np.linalg.norm(b.joint("spine01") - b.joint("spine05")) / np.linalg.norm(a.joint("spine01") - a.joint("spine05"))
+        for part, one, two in (("upper_arm", "upperarm01.L", "lowerarm01.L"), ("forearm", "lowerarm01.R", "wrist.R"), ("calf", "lowerleg01.L", "foot.L"),
+                               ("shoulders", "upperarm01.L", "upperarm01.R")):
+            got = np.linalg.norm(b.joint(one) - b.joint(two)) / np.linalg.norm(a.joint(one) - a.joint(two)) / k
+            self.assertAlmostEqual(got, t[part], 2, part)
+        self.assertLess(toon.heads(b), toon.heads(a) - 1)
+        m = b.joint("upperarm01.L") + b.joint("upperarm01.R")
+        self.assertLess(abs(m[0]), 1)                                                        # igual por los dos lados
+        v = P.move(b, {"elbow.": 100, "knee.": 80})
+        self.assertAlmostEqual(P.flexion(b, v)["elbow"], 100, delta=1.5)
+        self.assertAlmostEqual(P.flexion(b, v)["knee"], 80, delta=1.5)
+        self.assertEqual({k: len(d["tri"]) for k, d in W.model(b).items() if k in ("skin", "wear")},
+                         {k: len(d["tri"]) for k, d in W.model(a).items() if k in ("skin", "wear")})
+        with self.assertRaises(F.BodyError):
+            W.model(b, bare=True)                                                            # siempre con su ropa
+        with self.assertRaises(F.BodyError):
+            F.figure({"toon": {"head": 1.9, "neck": .5, "thigh": .8, "calf": .8}})
+        self.assertNotIn("toon", F.clean({"toon": {"head": 1, "cola": 4, "calf": "x"}}))
+        np.testing.assert_array_equal(F.figure({"sex": "male", "toon": {}}).v, a.v)
+
     def test_same_triangles_always(self):
         for sex in F.SEX:
             a = W.model(self.f[sex])

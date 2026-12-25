@@ -17,6 +17,7 @@ import flow_history as FH
 import icons as I
 import ui as UI
 import workspaces.view_kit as VK
+from body3d import source
 from illustration import anatomy as AN
 from illustration import face as F
 from illustration import figure as FG
@@ -25,6 +26,7 @@ from illustration import hands as M
 from illustration import model as IM
 from illustration import scene as SC
 from illustration import store as ST
+from illustration import tracing as TR
 from illustration.ink import at, group
 from illustration.paint_page import PaintPage
 from illustration.parts import WS, Bar, FacePanel, Option, PicCard, Pieces, Stage, Swatch, backdrop, figure_picture, guide_picture, picture
@@ -1164,6 +1166,8 @@ class IllustrationView(QWidget):
         out = IM.sync(self.doc, self._pdir())
         if out["kept"]:
             self.kept = f"Lo que retocaste a mano está en la capa «{out['kept']}», oculta"
+        if self.doc["model"] and self.doc["character"] and source.ready():
+            self.doc["model"]["spec"] = TR.follow(self.doc["model"], self.doc["character"])      # si han cambiado las medidas del personaje
         img = self.p_model.image(self.doc["model"]) if IM.model_stale(self.doc, self._pdir()) else None
         if img is not None or not IM.model_stale(self.doc, self._pdir()):
             IM.sync_model(self.doc, self._pdir(), img)

@@ -273,6 +273,8 @@ def model(f: F.Figure, pose: dict | None = None, bare: bool = False) -> dict:
     "covered": qué triángulos de la piel quedan bajo la prenda}. Con `bare` (solo TATTOO), la piel entera y lisa, y "wear" es None."""
     if bare:
         F.adult(f.spec)
+        if f.spec.get("toon"):                                                               # un personaje de cómic, siempre vestido
+            raise F.BodyError("Un personaje de cómic va siempre con su ropa base.")
     k, v = _kit(f.base, BARE if bare else f.spec["sex"]), P.move(f, pose)
     body = v
     if k.calm:

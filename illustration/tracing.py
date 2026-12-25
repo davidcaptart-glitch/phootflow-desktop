@@ -27,7 +27,7 @@ LIGHTS = {"arriba": ("Desde arriba", "Como el sol: se entiende bien el cuerpo", 
 LOOKS = {"calcar": "Calcar", "entero": "Modelo entero", "lineas": "Solo líneas"}
 BODIES = {"slim": ("Fino", "Fina"), "muscular": ("Atlético", "Atlética"), "heavy": ("Grueso", "Gruesa")}
 PITCH = (-35.0, 60.0)
-STATE = {"on": True, "spec": {}, "pose": {}, "from": "", "yaw": 0.0, "pitch": 4.0, "light": [32.0, 52.0], "power": .6, "hard": .75, "rest": .35,
+STATE = {"on": True, "spec": {}, "like": True, "pose": {}, "from": "", "yaw": 0.0, "pitch": 4.0, "light": [32.0, 52.0], "power": .6, "hard": .75, "rest": .35,
          "look": "calcar", "opacity": .4}
 
 
@@ -48,7 +48,7 @@ def clean(m: dict | None) -> dict:
     except F.BodyError:
         s["spec"] = F.clean({"sex": s["spec"].get("sex")})
     s["pose"] = {k: round(v, 1) for k, v in BP.clean(s["pose"] if isinstance(s["pose"], dict) else {}).items()}
-    s["on"], s["from"] = bool(s["on"]), str(s["from"] or "")[:48]
+    s["on"], s["like"], s["from"] = bool(s["on"]), bool(s["like"]), str(s["from"] or "")[:48]
     s["yaw"], s["pitch"] = (_num(s["yaw"], -1e6, 1e6, 0.0) + 180) % 360 - 180, _num(s["pitch"], *PITCH, 4.0)
     li = s["light"] if isinstance(s["light"], (list, tuple)) and len(s["light"]) == 2 else STATE["light"]
     s["light"] = [round((_num(li[0], -1e6, 1e6, 32.0) + 180) % 360 - 180, 1), round(_num(li[1], -89, 89, 52.0), 1)]
@@ -90,7 +90,22 @@ def light_of(m: dict) -> str:
 def _figure(key: str, folder: str | None):
     import json
     from body3d import figure as F
-    return F.figure(json.loads(key), folder)
+    spec = json.loads(key)
+    try:
+        return F.figure(spec, folder)
+    except F.BodyError:                                            # unas proporciones que no son de adulto: el cuerpo de una persona
+        if not spec.pop("toon", None):
+            raise
+        return F.figure(spec, folder)
+
+
+def follow(m: dict, char: dict | None, folder: str | None = None) -> dict:
+    """La ficha del cuerpo de ese modelo, con las proporciones del personaje si las sigue (`like`) y puede; si no, las de una persona."""
+    from body3d import figure as F
+    from illustration import body as BO
+    if m["like"] and char and not BO.can_be_3d(char):
+        return BO.like(m["spec"], char, folder)
+    return F.clean({k: v for k, v in m["spec"].items() if k != "toon"})
 
 
 def figure(m: dict, folder: str | None = None):
@@ -290,7 +305,8 @@ class Painter:
     def crop(self, m: dict, w: int, h: int, samples: int = 12):
         """El modelo encuadrado para una miniatura."""
         v = self.view(m)
-        q = np.array([v.at(p) for p in self.body(m)["v"][::211] + [0, v.floor, 0]])
+        q = self.body(m)["v"][:v.f.base.nb] + [0, v.floor, 0]
+        q = np.array([v.at(q[i]) for i in {int(g(q @ e)) for e in np.vstack([np.eye(3), v.see[0, :3], v.see[1, :3]]) for g in (np.argmin, np.argmax)}])
         (x0, y0), (x1, y1) = q.min(axis=0) - 70, q.max(axis=0) + 70
         k = min(w / (x1 - x0), h / max(1500.0, y1 - y0))           # quien se agacha no sale más grande que quien está de pie
         img = self._still(m, max(8, round(SC.SIDE * k)), samples, False)
