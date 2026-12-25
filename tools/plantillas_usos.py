@@ -23,7 +23,7 @@ def text(d):
     uses, pairs = counts(d)
     out = [u for u in d["uses"] if u["family"] == "fuera"]
     seen = sum(u["seen"] for u in d["uses"])
-    n = [f"# Plantillas de GRAPHICS: para qué se usan (D-434, D-435)", "",
+    n = ["# Plantillas de GRAPHICS: para qué se usan (D-434, D-435)", "",
          "Lo genera `python tools/plantillas_usos.py` desde `assets/graphics/kit/usos.json`: se edita allí.", "",
          f"Sale de ordenar {seen} fichas de trabajos vistos, que solo han servido para saber **qué se hace**: ni diseño, ni texto, ni imagen",
          "de ninguna está aquí ni en el programa.", "", "## Los números, sin adornos", "",

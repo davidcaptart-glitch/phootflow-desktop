@@ -1,0 +1,23 @@
+{"version": 1, "items": [
+ {"id": "deporte-partido-derbi", "name": "Partido: el derbi", "trade": "Deporte", "space": "sports", "use": "partido", "composition": "palabra-detras", "style": "bloque",
+  "tags": ["partido", "previa", "fútbol", "derbi", "jornada", "club"], "photo": "ejemplos/futbol.png",
+  "texts": {"competicion": "Liga comarcal", "jornada": "Jornada 14", "palabra": "Derbi", "local": "C.D. Ribera Alta", "visitante": "Atlético Peñón", "hora": "18:30",
+            "lugar": "Domingo 18 enero · Campo La Dehesa · Entrada 5 €"}},
+ {"id": "deporte-resultado-final", "name": "Resultado final", "trade": "Deporte", "space": "sports", "use": "resultado", "composition": "marcador-reticula", "style": "suizo",
+  "tags": ["resultado", "marcador", "balonmano", "final", "goleadores", "club"], "photo": "ejemplos/balonmano.jpg",
+  "texts": {"competicion": "Balonmano · Sénior masculino", "fecha": "Jornada 9 · 24 enero", "tantos_local": "31", "tantos_visita": "28", "local": "B.M. Costa Nerea", "visitante": "Unión Valdeñíguez",
+            "estado": "Final", "goles_t": "Goles", "goles": "Iker Muñoz 9 · Adrián Saura 7 · Hugo Belmonte 5\nNico Peña 4 · Samuel Ortuño 3 · Dani Lizán 3",
+            "proximo": "Próximo partido: sábado 31 enero, 19:00, en casa"}},
+ {"id": "deporte-carrera-10k", "name": "Carrera popular 10K", "trade": "Deporte", "space": "sports", "use": "carrera", "composition": "numero-pista", "style": "pista",
+  "tags": ["carrera", "10k", "running", "popular", "atletismo", "inscripción"],
+  "texts": {"km": "Km", "titulo": "Carrera popular de Valdeolmos", "fecha": "Dom 12 abril · 10:00", "salida": "Salida: plaza de la Constitución", "inscripcion_t": "Inscríbete · 12 €", "web": "corrovaldeolmos.example"}},
+ {"id": "celebracion-reserva-fecha", "name": "Reserva la fecha", "trade": "Celebraciones", "space": "celebration", "use": "savethedate", "composition": "foto-entera-nombres", "style": "editorial",
+  "tags": ["boda", "reserva la fecha", "save the date", "invitación", "pareja"], "photo": "ejemplos/atardecer.jpg",
+  "texts": {"aviso": "Reserva la fecha", "nombre1": "Lucía", "nombre2": "Mateo", "y": "&", "dia": "12 septiembre 2026", "lugar": "Finca Los Almendros"}},
+ {"id": "celebracion-cumple-ballena", "name": "Cumpleaños en el mar", "trade": "Celebraciones", "space": "celebration", "use": "inv_cumple", "composition": "escena-papel", "style": "papel",
+  "tags": ["cumpleaños", "infantil", "invitación", "mar", "ballena", "niños"],
+  "texts": {"titulo": "¡Leo cumple\ncinco!", "dia": "Sábado 9 mayo · 17:30", "lugar": "Casa de los abuelos · Calle Añil, 14", "confirma": "Dinos si vienes: 600 000 000"}},
+ {"id": "celebracion-bodas-oro", "name": "Bodas de oro", "trade": "Celebraciones", "space": "celebration", "use": "inv_boda", "composition": "medallon-simetrico", "style": "deco",
+  "tags": ["bodas de oro", "aniversario", "50 años", "invitación", "cena"],
+  "texts": {"numero": "50", "motivo": "Bodas de oro", "nombres": "Carmen y Joaquín", "dia": "Sábado 6 junio · 14:00", "lugar": "Salón Peñíscola", "confirma": "Confirma antes del 15 de mayo"}}
+]}
