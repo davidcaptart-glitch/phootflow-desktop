@@ -800,6 +800,8 @@ def load(path: str) -> dict:
         d = json.load(f)
     if not isinstance(d, dict) or "elements" not in d or "w" not in d:
         raise ValueError("No es un diseño de PhootFlow")
+    from storage import paths as SP
+    SP.fix_doc(d)                       # rutas de otro equipo, solo en memoria (D-437)
     return ensure_pages(d)
 
 

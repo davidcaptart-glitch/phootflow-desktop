@@ -333,6 +333,32 @@ Indicaciones de la coordinadora para (c), del 25/12/2026. Se empieza cuando ella
 | Estimación antes de encender / originales con su texto | ✓ |
 | Lo que falta en el otro equipo y traducir rutas | ✓ |
 
+### Llega igual ≠ se abre y funciona (`tests/test_storage_paths.py`)
+
+Que el archivo llegue igual no basta: los documentos guardan rutas absolutas del equipo donde se hicieron. Cada
+cargador las traduce **al leer y solo en memoria** (`storage/paths.py`: `find`, `inside`, `fix_doc`; el archivo no
+se reescribe). Usa los inventarios de los otros equipos, que el modo Nube guarda en `almacenamiento/equipos.json`
+(`cloud_mode.learn`): sus sesiones, sus carpetas de fotos enlazadas, su carpeta de trabajo y la de datos. Si no hay
+inventario, traduce la carpeta de otro usuario («C:\Users\<otro>\…» → la tuya). Las carpetas de fotos que enlazan
+los proyectos (PRODUCT, sesiones de los espacios, biblioteca de Flow) viajan solas a `PhootFlow/Carpetas/<nombre>`
+(`mirror.linked`, `folders`); sus fotos, como las de una sesión, solo si se aceptaron los originales.
+
+Prueba: en el equipo B, con las fotos de A en `E:\…` y en la carpeta de otro usuario, se abre con el cargador real:
+
+| Módulo / espacio | Cargador | Llega igual | Se abre y encuentra las fotos |
+|---|---|---|---|
+| Events (sesión enlazada) | `photo_sessions.clean` | ✓ | ✓ |
+| Edits (capas y objetos inteligentes) | `edits_engine.load`, `edits_smart.state` | ✓ | ✓ |
+| Flow (biblioteca y documento) | `flow_assets.Library`, `flow_store.read` | ✓ | ✓ |
+| Graphics | `graphics_engine.load` | ✓ | ✓ |
+| Vector | `vector_model.load` | ✓ | ✓ |
+| Fashion | `fashion_doc.read` | ✓ | ✓ |
+| Tattoo (carpeta de otro usuario) | `tattoo.store.read` | ✓ | ✓ |
+| PRODUCT (carpeta de fotos) | `product.store.STORE.load` | ✓ | ✓ también de punta a punta: A sincroniza, B baja, aprende las rutas y abre |
+| NIGHTLIFE y los demás espacios (`ProjectStore.read`) | `ProjectStore.read` | ✓ | ✓ también de punta a punta |
+| Studio y Events (LUT propio, ruta absoluta) | `studio_engine.load` + `luts.load` | ✓ | ✓ (el resto de los ajustes va con la sesión y solo guarda nombres) |
+| champions, flow_media, flow_moments, flow_share | (de otras sesiones) | ✓ | sin comprobar: no pasan por estos cargadores |
+
 ### Lo que David tiene que probar con su cuenta real
 
 1. Elegir «En la nube» en un PC con Drive conectado. Mirar si los GB y el tiempo que dice se parecen a la realidad.

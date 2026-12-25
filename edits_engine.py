@@ -211,6 +211,8 @@ def load(folder: str, photo_path: str) -> dict | None:
         return None
     d.setdefault("layers", [])
     d.setdefault("base", None)
+    from storage import paths as SP
+    SP.fix_doc(d, base=folder)          # capas y originales de otro equipo, solo en memoria (D-437)
     return normalize(d)
 
 

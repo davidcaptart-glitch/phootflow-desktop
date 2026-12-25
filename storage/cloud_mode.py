@@ -142,6 +142,7 @@ class Loop:
                         top = MR.root_of(m.cfg if m.cfg is not None else _load(self.cfg_dir))
                         publish_machine(self.cfg_dir, self.provider)
                         OP.publish(self.provider, top)
+                        learn(self.cfg_dir, self.provider)
                 except Exception:  # noqa: BLE001 - nunca tumba la ventana
                     pass
                 finally:
@@ -181,7 +182,7 @@ def stop() -> None:
 
 
 # ------------------------------------------------------------------ cada equipo: qué tiene (sin nada privado)
-def inventory(cfg_dir: str) -> dict:
+def inventory(cfg_dir: str, machine: str | None = None) -> dict:
     """Lo que este equipo tiene que otro podría no tener: nombres de fuentes, perfiles DCP y de lente, modelos de IA,
     y sus carpetas (relativas al usuario) para traducir rutas. Nunca caras, claves, permisos ni nombres de archivo de
     fotos."""
@@ -206,11 +207,12 @@ def inventory(cfg_dir: str) -> dict:
             profiles += [n for _r, _ds, fs in os.walk(d) for n in fs if n.lower().endswith(".dcp")]
     except Exception:  # noqa: BLE001
         pass
-    return {"machine": platform.node() or "este equipo", "updated": time.time(),
+    return {"machine": machine or platform.node() or "este equipo", "updated": time.time(),
             "fonts": sorted(set(fonts)), "camera_profiles": sorted(set(profiles)),
             "models": names(H.models(), (".onnx", ".npz", ".bin", ".pth")),
             "work_folder": os.path.abspath(SU.work_folder(cfg)), "cfg_dir": os.path.abspath(cfg_dir),
-            "sessions": {k: os.path.abspath(v) for k, v in MR.sessions(cfg).items()}}
+            "sessions": {k: os.path.abspath(v) for k, v in MR.sessions(cfg).items()},
+            "folders": {k: os.path.abspath(v) for k, v in MR.folders(cfg).items()}}
 
 
 def _load(cfg_dir: str) -> dict:
@@ -218,8 +220,22 @@ def _load(cfg_dir: str) -> dict:
     return SC.load(cfg_dir)
 
 
-def publish_machine(cfg_dir: str, provider) -> None:
-    inv = inventory(cfg_dir)
+def learn(cfg_dir: str, provider, machine: str | None = None) -> int:
+    """Guarda aquí los inventarios de los otros equipos (para encontrar sus rutas al abrir, `storage.paths`)."""
+    from storage import paths as SP
+    me = machine or platform_name()
+    others = [x for x in machines(provider, root=MR.root_of(_load(cfg_dir))) if x.get("machine") != me]
+    SP.remember(cfg_dir, others)
+    return len(others)
+
+
+def platform_name() -> str:
+    import platform
+    return platform.node() or "este equipo"
+
+
+def publish_machine(cfg_dir: str, provider, machine: str | None = None) -> None:
+    inv = inventory(cfg_dir, machine)
     top = MR.root_of(_load(cfg_dir))
     fd, tmp = tempfile.mkstemp(suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -275,12 +291,15 @@ def localize(path: str, cfg: dict, others: list[dict], cfg_dir: str | None = Non
     if not path:
         return path
     norm = os.path.normcase(os.path.normpath(path))
-    here_s = MR.sessions(cfg)
+    here_s, here_f = MR.sessions(cfg), MR.folders(cfg)
     pairs = []
     for o in others:
         for name, theirs in (o.get("sessions") or {}).items():
             if name in here_s:
                 pairs.append((theirs, here_s[name]))
+        for name, theirs in (o.get("folders") or {}).items():
+            if name in here_f:
+                pairs.append((theirs, here_f[name]))
         if o.get("work_folder"):
             pairs.append((o["work_folder"], SU.work_folder(cfg)))
         if o.get("cfg_dir") and cfg_dir:
@@ -289,5 +308,6 @@ def localize(path: str, cfg: dict, others: list[dict], cfg_dir: str | None = Non
     for theirs, mine in pairs:
         t = os.path.normcase(os.path.normpath(theirs))
         if norm == t or norm.startswith(t + os.sep):
-            return os.path.join(mine, os.path.normpath(path)[len(t):].lstrip("\\/"))
+            rest = os.path.normpath(path)[len(t):].lstrip("\\/")
+            return os.path.join(mine, rest) if rest else os.path.normpath(mine)
     return path

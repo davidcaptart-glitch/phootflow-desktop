@@ -60,7 +60,10 @@ def _write_json(path: str, data, compact: bool = True) -> None:
 
 def read(path: str) -> dict:
     with open(path, encoding="utf-8") as f:
-        return FM.normalize(json.load(f))
+        d = json.load(f)
+    from storage import paths as SP
+    SP.fix_doc(d)                       # rutas de otro equipo, solo en memoria (D-437)
+    return FM.normalize(d)
 
 
 def save(cfg_dir: str, doc: dict, path: str | None = None, version: bool = True) -> str:

@@ -33,7 +33,8 @@ def clean(s) -> dict | None:
     """Sanea la ficha de una sesión leída de disco; None si no vale (sin carpeta)."""
     if not isinstance(s, dict) or not isinstance(s.get("folder"), str) or not s["folder"].strip():
         return None
-    folder = os.path.normpath(s["folder"])
+    from storage import paths as SP
+    folder = os.path.normpath(SP.find(s["folder"]))     # la sesión en este equipo (D-437)
     out = s.get("out") if isinstance(s.get("out"), str) and s["out"].strip() else ""
     try:
         added = float(s.get("added"))

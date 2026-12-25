@@ -112,6 +112,8 @@ class Library:
                 with open(self.path, encoding="utf-8") as f:
                     d = json.load(f)
                 if isinstance(d, dict):
+                    from storage import paths as SP
+                    SP.fix_doc(d, cfg_dir)      # rutas de otro equipo, solo en memoria (D-437)
                     for k in self.data:
                         if isinstance(d.get(k), type(self.data[k])):
                             self.data[k] = d[k]

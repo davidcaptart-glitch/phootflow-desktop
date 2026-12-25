@@ -123,7 +123,8 @@ def load(path: str) -> dict:
             _CACHE[path] = lut
         return lut
     size, is3d, dmin, dmax, rows = 0, True, np.zeros(3, np.float32), np.ones(3, np.float32), []
-    with open(path, encoding="utf-8", errors="replace") as f:
+    from storage import paths as SP
+    with open(SP.find(path), encoding="utf-8", errors="replace") as f:     # LUT guardado en otro equipo (D-437)
         for line in f:
             t = line.strip()
             if not t or t.startswith("#"):

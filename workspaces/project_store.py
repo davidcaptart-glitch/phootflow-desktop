@@ -86,7 +86,10 @@ class ProjectStore:
     # ------------------------------------------------------------------ leer y guardar
     def read(self, path: str) -> dict:
         with open(path, encoding="utf-8") as f:
-            return self.normalize(json.load(f))
+            d = json.load(f)
+        from storage import paths as SP
+        SP.fix_doc(d)                   # rutas de otro equipo, solo en memoria: no se reescribe al leer (D-437)
+        return self.normalize(d)
 
     def save(self, cfg: str, doc: dict, version: bool = True) -> str:
         doc["modified"] = time.time()

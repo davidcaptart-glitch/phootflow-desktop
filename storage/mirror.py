@@ -75,6 +75,9 @@ class Area:
             return False
         if "(de la nube, " in low[-1] or "(conflicto, " in low[-1]:   # las dos de un conflicto: hasta elegir, aparte
             return False
+        if self.kind == "folder":                       # una carpeta de fotos enlazada (PRODUCT…)
+            if any(x.startswith(".") for x in low[:-1]) or (SY.is_original(rel) and not self.originals):
+                return False
         if self.kind == "session":
             if any(x.startswith(".") and x != ".phootflow" for x in low[:-1]):
                 return False
@@ -140,7 +143,63 @@ def areas(cfg_dir: str, cfg: dict | None = None) -> list[Area]:
     orig = ORIG.enabled(cfg)
     for name, path in sessions(cfg).items():
         out.append(Area(f"session:{name}", path, PB.join(top, name), "session", originals=orig))
+    for name, path in folders(cfg).items():
+        out.append(Area(f"folder:{name}", path, PB.join(top, FOLDERS, name), "folder", originals=orig))
     return out
+
+
+FOLDERS = "Carpetas"                  # carpetas de fotos enlazadas desde un proyecto: PhootFlow/Carpetas/<nombre>
+
+
+def folders(cfg: dict) -> dict:
+    return {k: H.resolve(v) for k, v in ((cfg.get("mirror") or {}).get("folders") or {}).items()}
+
+
+def add_folder(cfg: dict, folder: str, name: str = "") -> str:
+    have = folders(cfg)
+    for k, v in have.items():
+        if os.path.normcase(v) == os.path.normcase(os.path.abspath(folder)):
+            return k
+    base = name or os.path.basename(os.path.normpath(folder)) or "Carpeta"
+    name, n = base, 2
+    while name in have:
+        name, n = f"{base} ({n})", n + 1
+    cfg.setdefault("mirror", {}).setdefault("folders", {})[name] = H.rel(folder)
+    return name
+
+
+def linked(cfg_dir: str) -> list[str]:
+    """Las carpetas de fotos que enlazan los proyectos (solo leyendo): `folder` y `session` de los proyectos de los
+    espacios y de PRODUCT, y las sesiones de la biblioteca de Flow. Las que existen aquí."""
+    found = set()
+
+    def walk(o, depth=0):
+        if depth > 12:
+            return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in ("folder", "session") and isinstance(v, str) and os.path.isabs(v) and os.path.isdir(v):
+                    found.add(os.path.normpath(v))
+                else:
+                    walk(v, depth + 1)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, depth + 1)
+    files = []
+    for root in H.SPACES + OTHER_STORES + ("tattoo",):
+        d = H.work_dir(cfg_dir, f"{root}/proyectos")
+        if os.path.isdir(d):
+            files += [os.path.join(d, x, n) for x in os.listdir(d) if os.path.isdir(os.path.join(d, x))
+                      for n in os.listdir(os.path.join(d, x)) if n.startswith("proyecto.")]
+    files.append(os.path.join(cfg_dir, "flow", "biblioteca.json"))
+    for f in files:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                walk(json.load(fh))
+        except (OSError, ValueError):
+            continue
+    work = os.path.normcase(os.path.abspath(cfg_dir))
+    return sorted(x for x in found if not os.path.normcase(x).startswith(work + os.sep))
 
 
 def sessions(cfg: dict) -> dict:
@@ -149,7 +208,14 @@ def sessions(cfg: dict) -> dict:
 
 
 def add_session(cfg: dict, folder: str, name: str = "") -> str:
-    name = name or os.path.basename(os.path.normpath(folder))
+    have = sessions(cfg)
+    for k, v in have.items():
+        if os.path.normcase(v) == os.path.normcase(os.path.abspath(folder)):
+            return k
+    base = name or os.path.basename(os.path.normpath(folder))
+    name, n = base, 2
+    while name in have:                                   # dos sesiones con el mismo nombre de carpeta
+        name, n = f"{base} ({n})", n + 1
     cfg.setdefault("mirror", {}).setdefault("sessions", {})[name] = H.rel(folder)
     return name
 
@@ -313,7 +379,8 @@ class Mirror:
         res = Result()
         try:
             self._top = root_of(cfg)
-            if self._discover(cfg) and self.cfg is None:
+            changed = self._collect(cfg)
+            if (self._discover(cfg) or changed) and self.cfg is None:
                 SC.save(self.cfg_dir, cfg)
             for a in areas(self.cfg_dir, cfg):
                 if only and a.key not in only:
@@ -329,7 +396,7 @@ class Mirror:
         from storage import setup as SU
         known = set(sessions(cfg))
         taken = {a.remote.split("/")[1] for a in areas(self.cfg_dir, cfg) if a.remote.count("/") >= 1}
-        taken |= {WORK, PV.PRIVATE, TRASH, "Entregas"}
+        taken |= {WORK, PV.PRIVATE, TRASH, "Entregas", FOLDERS, "Equipos"}
         new = []
         top = root_of(cfg)
         if not self._call(self.prov.stat, top):
@@ -340,7 +407,28 @@ class Mirror:
             if self._call(self.prov.stat, PB.join(top, e.name, ".phootflow")):
                 add_session(cfg, os.path.join(SU.work_folder(cfg), e.name), e.name)
                 new.append(e.name)
+        have = folders(cfg)
+        if self._call(self.prov.stat, PB.join(top, FOLDERS)):
+            for e in self._call(self.prov.list, PB.join(top, FOLDERS)):
+                if e.is_dir and e.name not in have:
+                    cfg.setdefault("mirror", {}).setdefault("folders", {})[e.name] = H.rel(
+                        os.path.join(SU.work_folder(cfg), e.name))
+                    new.append(e.name)
         return new
+
+    def _collect(self, cfg: dict) -> bool:
+        """Las carpetas que enlazan los proyectos de aquí, apuntadas para que viajen (sesión o carpeta de fotos)."""
+        changed = False
+        known = {os.path.normcase(v) for v in list(sessions(cfg).values()) + list(folders(cfg).values())}
+        for d in linked(self.cfg_dir):
+            if os.path.normcase(d) in known:
+                continue
+            if os.path.isdir(os.path.join(d, ".phootflow")):
+                add_session(cfg, d)
+            else:
+                add_folder(cfg, d)
+            changed = True
+        return changed
 
     def _free_name(self, rp: str) -> str:
         """`rp`, o «… (2)», «… (3)»… si ya hay algo con ese nombre en la nube (nunca se pisa)."""

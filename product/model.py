@@ -193,12 +193,19 @@ def normalize(doc: dict) -> dict:
     d["modified"] = _num(d.get("modified"), d["created"])
     for k in ("brand", "client", "collection"):
         d[k] = _txt(d.get(k), 120)
-    d["folder"] = os.path.abspath(d["folder"]) if isinstance(d.get("folder"), str) and d["folder"].strip() else ""
+    from storage import paths as SP
+    d["folder"] = (os.path.abspath(SP.find(d["folder"])) if isinstance(d.get("folder"), str) and d["folder"].strip()
+                   else "")                                  # la carpeta en este equipo (D-437)
     d["category"] = _txt(d.get("category"), 60) or "otros"
     d["notes"] = _txt(d.get("notes"), MAX_TEXT)
     d["assets"] = {k: v for k, v in (d.get("assets") or {}).items()
                    if isinstance(k, str) and isinstance(v, dict) and v.get("path")} \
         if isinstance(d.get("assets"), dict) else {}
+    for rec in d["assets"].values():                          # foto que no está donde decía: dentro de la carpeta
+        if d["folder"] and rec.get("rel") and not os.path.exists(rec["path"]):
+            q = os.path.normpath(os.path.join(d["folder"], rec["rel"]))
+            if os.path.isfile(q):
+                rec["path"] = q                               # solo en memoria (D-437)
     products, seen = [], set()
     for p in d.get("products") or []:
         p = _product(p, d["assets"])
