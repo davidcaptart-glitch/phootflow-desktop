@@ -333,3 +333,21 @@ notas debajo (doble clic = editar, «Quitar nota» = nota y llamada; los número
 `flow_extras.store_notes`. Sección «Notas al pie» de Elementos (grupo Texto: abrir el editor del artículo elegido o
 «Notas del artículo…» para editar y quitar sin abrirlo) y los avisos de `preflight` en el de la ventana
 (`extra_issues`). Pruebas en `tests/test_flow_notes.py` y, de la ventana, `tests/test_flow_engines_ui.py`.
+
+## 16. Álbumes de laboratorio y presupuesto (FLW-13)
+
+`flow_albums.py` (sin Qt) + `flow_albums_ui.py`. Cada perfil de fabricante puede llevar los álbumes de ese
+laboratorio **tal como los escribe el usuario**: PhootFlow no trae medidas ni precios de nadie y lo vacío no se
+supone. `profile["albums"]` = nombre, página cerrada en mm, páginas mínimo/máximo/de cuántas en cuántas, cubierta,
+papel y grosor de hoja (para el lomo, `album_profile` → `production.spine_mm`), precio base con las páginas que
+incluye, precio de cada tramo de páginas más y cubierta aparte; `album_extras` (caja, estuche… por álbum, página o
+pedido) y `quote` (moneda, impuesto, envío por pedido, descuentos por cantidad `[[desde, %]]`).
+`quote(perfil, álbum, páginas, tirada, extras)` sube las páginas al mínimo y al múltiplo (y lo dice), suma, aplica
+el descuento, el envío y el impuesto, y sin un precio necesario no da total (dice cuál falta). `new_album_document`
+crea el documento con la medida, páginas enfrentadas y el sangrado y zona segura del perfil (`production.album`);
+`doc_issues` compara medida y páginas.
+En la ventana: filas «Álbumes y presupuesto» en Fabricantes… (`AlbumDialog` para cada álbum, tabla de extras),
+«Álbum de laboratorio» en el inicio, «Presupuesto…» en el bloque Imprenta y acciones `flow.file.new_album` y
+`flow.file.quote` (Ctrl+K). Los precios no salen del equipo. Pruebas en `tests/test_flow_albums.py`.
+Pendiente: el presupuesto en PDF para enviar al cliente (hoy, texto para copiar) y precios por papel o acabado
+dentro de un mismo álbum.

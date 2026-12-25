@@ -11,7 +11,7 @@ from actions import bind as AB
 from actions import registry as R
 
 # las que funcionan sin documento abierto
-_NO_DOC = {"flow.file.new_print", "flow.file.template", "flow.file.open", "flow.file.home"}
+_NO_DOC = {"flow.file.new_print", "flow.file.new_album", "flow.file.quote", "flow.file.template", "flow.file.open", "flow.file.home"}
 
 
 def _delete(v) -> None:
@@ -38,6 +38,8 @@ def handlers(view) -> dict:
     v = view
     h = {
         "flow.file.new_print": v.new_print_document,
+        "flow.file.new_album": lambda: __import__("flow_albums_ui").new_album(v),
+        "flow.file.quote": lambda: __import__("flow_albums_ui").quote_dialog(v),
         "flow.file.template": lambda: __import__("flow_story_ui").new_from_template(v),
         "flow.file.open": v.open_file_dialog, "flow.file.home": v.go_home,
         "flow.file.save": v.save_now, "flow.file.versions": v.versions_menu,

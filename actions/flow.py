@@ -34,6 +34,10 @@ ALIGN = (("left", "Alinear a la izquierda"), ("hcenter", "Alinear al centro"), (
 ACTIONS = [
     # Documento
     _a("file.new_print", "Documento de imprenta nuevo…", effect="disk", keywords="album revista libro crear"),
+    _a("file.new_album", "Álbum de laboratorio nuevo…", effect="disk",
+       keywords="album fotolibro laboratorio medida crear"),
+    _a("file.quote", "Presupuesto del álbum…", kind="panel",
+       keywords="precio coste tirada paginas laboratorio presupuestar"),
     _a("file.template", "Documento desde plantilla…", effect="disk", keywords="plantilla crear combinar"),
     _a("file.open", "Abrir un documento de Flow…", kind="panel", keywords="pfflow abrir"),
     _a("file.home", "Volver al inicio de Flow", kind="navigate", effect="view", keywords="documentos inicio"),

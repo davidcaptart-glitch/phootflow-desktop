@@ -487,7 +487,9 @@ def _production_box(v) -> QWidget:
     g.addWidget(_label("IMPRENTA"), 0, 0, 1, 2)
     items = (("Revisar (preflight)", lambda: v.preflight_dialog("pdf", ask=False),
               "Revisar para imprenta con el perfil del fabricante"),
-             ("Fabricantes…", v.profiles_dialog, "Perfiles de fabricante: medidas, sangrado, papel y lomo"),
+             ("Fabricantes…", v.profiles_dialog, "Perfiles de fabricante: medidas, sangrado, papel, lomo, álbumes y precios"),
+             ("Presupuesto…", lambda: __import__("flow_albums_ui").quote_dialog(v),
+              "Presupuesto por páginas y tirada con los precios de tu laboratorio"),
              ("Exportar…", v.export_dialog, "Exportar o preparar la entrega (Ctrl+E)"))
     for n, (t, fn, tip) in enumerate(items):
         g.addWidget(_chip(t, fn, tip), 1 + n // 2, n % 2)

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 import flow_assets as FA
 import flow_extras as FX
+import flow_albums_ui as FAU
 import flow_panels_ui as FPU
 import flow_history as FH
 import flow_merge as MG
@@ -861,6 +862,14 @@ class FlowView(QWidget):
             b.setStyleSheet("text-align: left;")
             b.clicked.connect(lambda _, g=grp: self.new_print_document(g))
             grid.addWidget(b, 2, n)
+        b = QPushButton("  Álbum de laboratorio\n  Con la medida, las páginas y los precios de tu laboratorio")
+        b.setObjectName("step")
+        b.setIcon(I.icon("wedding", 22))
+        b.setIconSize(QSize(22, 22))
+        b.setMinimumHeight(64)
+        b.setStyleSheet("text-align: left;")
+        b.clicked.connect(lambda: FAU.new_album(self))
+        grid.addWidget(b, 2, 2)
         outer.addLayout(grid)
         row = QHBoxLayout()
         row.addWidget(_label("RECIENTES", "blockTitle"))
@@ -3992,6 +4001,7 @@ class ProfilesDialog(QDialog):
                 e.setDecimals(2)
             self.bind[k] = e
             self.form.addRow(lab, e)
+        FAU.add_profile_rows(self)
         self.finishing = QLineEdit()
         self.finishing.setPlaceholderText("laminado mate, barniz UVI, ojales cada 50 cm…")
         self.form.addRow("Acabados", self.finishing)
@@ -4053,6 +4063,7 @@ class ProfilesDialog(QDialog):
         for k, e in self.bind.items():
             (e.setText if k == "type" else e.setValue)(p["binding"].get(k, "") if k == "type"
                                                        else float(p["binding"].get(k) or 0))
+        FAU.load_profile(self, p)
         self.finishing.setText(", ".join(p.get("finishing", [])))
         self.res.setValue(int(p["export"].get("pdf_res", 300)))
         self.marks.setChecked(bool(p["export"].get("marks", True)))
@@ -4090,6 +4101,7 @@ class ProfilesDialog(QDialog):
         FPU.store_profile(self, p)
         for k, e in self.bind.items():
             p["binding"][k] = e.text().strip() if k == "type" else e.value()
+        FAU.store_profile(self, p)
         p["finishing"] = [x.strip() for x in self.finishing.text().split(",") if x.strip()]
         p["export"].update(pdf_res=self.res.value(), marks=self.marks.isChecked(),
                            outline_text=self.outline.isChecked())
