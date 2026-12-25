@@ -834,6 +834,14 @@ def place_header(shell, head, b_cmd, b_menu) -> None:
     lbl.setStyleSheet("color: #8A90A2; font-size: 11.5px;")
     shell.menus.add_right(lbl)
     shell.menus.add_right(shell.ws_btn)
+    shell.ws_label = lbl
+    try:   # el usuario a la vista (D-448): el último de la fila, con su licencia, su nube y sus copias
+        import library_ui as LU
+        import usuario_ui
+        usuario_ui.install(shell, LU._cfg_dir(shell))
+    except Exception:
+        import traceback
+        traceback.print_exc()
     help_words = ("Licencia", "Buscar actualizaciones", "PhootFlow ")
     for act in b_menu.menu().actions():
         if act.isSeparator():

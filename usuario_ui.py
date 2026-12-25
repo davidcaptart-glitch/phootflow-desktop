@@ -1,0 +1,475 @@
+"""El botón del usuario arriba a la derecha y su menú (D-447/D-448, lámina Usuario). `install(shell, cfg_dir)` desde
+`shell_wiring.place_header`. El botón mide 26 px y es el último de la fila de menús; en ventana estrecha se quita la
+palabra «Espacio» para que el ancho mínimo no crezca. Todo lo que se lee del disco va en el hilo de `Watch`."""
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton,
+                               QToolButton, QVBoxLayout, QWidget)
+
+import icons as I
+import theme as T
+import usuario as U
+
+LOOK_EVERY = 5.0          # s: mirar solo las fechas de los archivos
+READ_EVERY = 60.0         # s: volver a leerlo todo aunque nada haya cambiado
+DOTS = {U.OK: T.OK, U.WARN: T.WARN, U.OFF: T.MUTED}
+QSS = f"""
+QLabel#usName {{ color: {T.TEXT_STRONG}; font-size: 14px; font-weight: 600; background: transparent; }}
+QLabel#usTitle {{ color: {T.TEXT_STRONG}; font-size: 12.5px; font-weight: 600; background: transparent; }}
+QLabel#usSub {{ color: {T.MUTED}; font-size: 11.5px; background: transparent; }}
+QPushButton#usRow, QPushButton#usItem {{ border: 0; border-radius: 6px; background: transparent; text-align: left; }}
+QPushButton#usItem {{ padding: 6px 10px; color: {T.TEXT}; font-size: 12.5px; }}
+QPushButton#usRow:hover, QPushButton#usItem:hover, QPushButton#usRow:focus, QPushButton#usItem:focus
+    {{ background: {T.SURFACE_3}; outline: 0; }}
+QLabel#usLink {{ color: {T.ACCENT_HOVER}; font-size: 11.5px; background: transparent; }}
+QFrame#usLine {{ background: {T.LINE}; border: 0; max-height: 1px; min-height: 1px; }}
+"""
+
+
+def paint_avatar(p: QPainter, r: QRectF, initial: str) -> None:
+    """Círculo con el degradado de la casa y la inicial; sin nombre, una silueta."""
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    if initial:
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        g.setColorAt(0, QColor(T.ACCENT))
+        g.setColorAt(1, QColor(T.VIOLET))
+        p.setBrush(g)
+        p.drawEllipse(r)
+        f = QFont(p.font())
+        f.setPixelSize(round(r.height() * .48))
+        f.setWeight(QFont.Bold)
+        p.setFont(f)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(r, Qt.AlignCenter, initial)
+        return
+    p.setBrush(QColor(T.SURFACE_4))
+    p.drawEllipse(r)
+    s = round(r.height() * .58)
+    I.icon("person", s, T.TEXT_SOFT).paint(p, r.adjusted(*(2 * [(r.width() - s) / 2] + 2 * [-(r.width() - s) / 2]))
+                                           .toRect())
+
+
+class Avatar(QWidget):
+    def __init__(self, initial: str, size: int = 38):
+        super().__init__()
+        self.initial = initial
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        paint_avatar(p, QRectF(self.rect()), self.initial)
+        p.end()
+
+
+class UserButton(QToolButton):
+    """La inicial, con un punto que dice cómo van las copias."""
+    SIDE = 26
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("userButton")
+        self.setFixedSize(self.SIDE, self.SIDE)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.snap = U.Snapshot()
+        self.set_snapshot(self.snap)
+
+    def set_snapshot(self, s: U.Snapshot) -> None:
+        self.snap = s
+        state = next((r.title for r in s.rows if r.kind == "copies"), "") or next(
+            (r.title for r in s.rows if r.kind == "cloud"), "")
+        warn = next((r.title for r in s.rows if r.dot == U.WARN), "")
+        text = " · ".join(x for x in (s.name or "Tu usuario", warn or state) if x)
+        self.setToolTip(text)
+        self.setAccessibleName("Tu usuario: " + text)
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        paint_avatar(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.snap.initial)
+        if self.underMouse() or self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(T.TEXT_STRONG), 1.4))
+            p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+        p.setPen(QPen(QColor(T.CHROME), 2))
+        p.setBrush(QColor(DOTS[self.snap.dot]))
+        p.drawEllipse(QRectF(self.width() - 10, self.height() - 10, 9, 9))
+        p.end()
+
+
+class Watch(QObject):
+    """Un hilo que mira las fechas cada pocos segundos y vuelve a leer cuando algo cambia. La ventana solo recibe."""
+    ready = Signal(object)
+
+    def __init__(self, cfg_dir: str, read=None):
+        super().__init__()
+        self.cfg, self.read = cfg_dir, read or U.snapshot
+        self.name, self.offline = "", False
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self.thread = threading.Thread(target=self._run, name="phootflow-usuario", daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def ask(self, name: str | None = None, offline: bool | None = None) -> None:
+        """Leer ya (al abrir el menú, al cambiar el nombre o la conexión)."""
+        if name is not None:
+            self.name = name
+        if offline is not None:
+            self.offline = offline
+        self._wake.set()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def _run(self) -> None:
+        seen, at = None, 0.0
+        while not self._stop.is_set():
+            forced = self._wake.is_set()
+            self._wake.clear()
+            try:
+                sig = U.signature(self.cfg)
+                if forced or sig != seen or time.monotonic() - at > READ_EVERY:
+                    seen, at = sig, time.monotonic()
+                    snap = self.read(self.cfg, self.name, self.offline)
+                    if not self._stop.is_set():
+                        self.ready.emit(snap)
+            except RuntimeError:                       # la ventana ya se ha ido
+                return
+            except Exception:  # noqa: BLE001
+                pass
+            self._wake.wait(LOOK_EVERY)
+
+
+def _label(text: str, name: str, wrap: bool = False) -> QLabel:
+    lb = QLabel(text)
+    lb.setObjectName(name)
+    lb.setWordWrap(wrap)
+    lb.setTextFormat(Qt.PlainText)
+    lb.setAttribute(Qt.WA_TransparentForMouseEvents)
+    return lb
+
+
+class _Dot(QWidget):
+    def __init__(self, kind: str):
+        super().__init__()
+        self.c = QColor(DOTS[kind])
+        self.setFixedSize(9, 18)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.c)
+        p.drawEllipse(QRectF(0.5, 5, 8, 8))
+        p.end()
+
+
+class RowButton(QPushButton):
+    """Una fila del menú: punto, título y frase; toda la fila se pulsa."""
+
+    def __init__(self, r: U.Row):
+        super().__init__()
+        self.row = r
+        self.setObjectName("usRow")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName(f"{r.title}. {r.sub}")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(10, 6, 10, 6)
+        h.setSpacing(9)
+        h.addWidget(_Dot(r.dot), 0, Qt.AlignTop)
+        v = QVBoxLayout()
+        v.setSpacing(1)
+        self.title = _label(r.title, "usTitle", True)
+        self.sub = _label(r.sub, "usSub", True)
+        v.addWidget(self.title)
+        v.addWidget(self.sub)
+        h.addLayout(v, 1)
+        if r.link:
+            h.addWidget(_label(r.link, "usLink"), 0, Qt.AlignTop)
+
+    def sizeHint(self) -> QSize:
+        w = Menu.WIDTH - 14
+        return QSize(w, self.layout().totalHeightForWidth(w) if self.layout().hasHeightForWidth()
+                     else self.layout().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+
+class Menu(QFrame):
+    WIDTH = 316
+
+    def __init__(self, ctl: "Ctl"):
+        super().__init__(ctl.shell, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.ctl = ctl
+        self.setObjectName("usMenu")
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setStyleSheet(QSS)
+        self.setFixedWidth(self.WIDTH)
+        self.v = QVBoxLayout(self)
+        self.v.setContentsMargins(7, 12, 7, 7)
+        self.v.setSpacing(1)
+        self.items: dict[str, QAbstractButton] = {}
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(T.EDGE), 1))
+        p.setBrush(QColor(T.SURFACE))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        p.end()
+
+    def fill(self) -> None:
+        s = self.ctl.snap
+        keep = next((k for k, b in self.items.items() if b.hasFocus()), "")
+        while self.v.count():
+            it = self.v.takeAt(0)
+            if it.widget() is not None:
+                it.widget().hide()
+                it.widget().deleteLater()
+        self.items = {}
+        head = QWidget()
+        h = QHBoxLayout(head)
+        h.setContentsMargins(10, 0, 10, 8)
+        h.setSpacing(11)
+        h.addWidget(Avatar(s.initial))
+        c = QVBoxLayout()
+        c.setSpacing(0)
+        c.addWidget(_label(s.name or "Tu usuario", "usName", True))
+        c.addWidget(_label(s.sub, "usSub", True))
+        h.addLayout(c, 1)
+        self.v.addWidget(head)
+        for r in s.rows:
+            b = RowButton(r)
+            b.clicked.connect(lambda _=False, k=r.kind: self.do(k))
+            self.v.addWidget(b)
+            self.items[r.kind] = b
+        line = QFrame()
+        line.setObjectName("usLine")
+        self.v.addWidget(line)
+        for key, text in self.ctl.entries():
+            b = QPushButton(text)
+            b.setObjectName("usItem")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self.do(k))
+            self.v.addWidget(b)
+            self.items[key] = b
+        self.adjustSize()
+        if keep in self.items:
+            self.items[keep].setFocus()
+
+    def do(self, key: str) -> None:
+        self.close()
+        self.ctl.do(key)
+
+    def keyPressEvent(self, e):
+        step = {Qt.Key_Down: 1, Qt.Key_Up: -1}.get(e.key())
+        if step and self.items:
+            bs = list(self.items.values())
+            i = next((i for i, b in enumerate(bs) if b.hasFocus()), -1 if step > 0 else 0)
+            bs[(i + step) % len(bs)].setFocus(Qt.TabFocusReason)
+            return
+        super().keyPressEvent(e)
+
+    def hideEvent(self, e):
+        self.ctl.closed_at = time.monotonic()
+        super().hideEvent(e)
+
+
+class MissingDialog(QDialog):
+    """«Ver ›»: qué archivos faltan por copiar y por qué."""
+
+    def __init__(self, items, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Lo que falta por copiar")
+        self.resize(560, 380)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(10)
+        t = QLabel("Ya no falta nada por copiar." if not items else "Estos archivos están en este equipo y todavía no "
+                   "en tu copia. No se ha perdido nada.")
+        t.setWordWrap(True)
+        v.addWidget(t)
+        self.list = QListWidget()
+        self.list.setTextElideMode(Qt.ElideMiddle)
+        for path, why in items:
+            self.list.addItem(f"{os.path.basename(path)}  ·  {why}")
+            self.list.item(self.list.count() - 1).setToolTip(path)
+        self.list.setVisible(bool(items))
+        v.addWidget(self.list, 1)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        ok = QPushButton("Cerrar")
+        ok.setObjectName("primary")
+        ok.clicked.connect(self.accept)
+        h.addWidget(ok)
+        v.addLayout(h)
+
+
+class Ctl(QObject):
+    """Lo que une el botón, el menú y el hilo. `do(clave)` = lo que hace cada entrada."""
+    listed = Signal(object)
+
+    def __init__(self, shell, cfg_dir: str, read=None):
+        super().__init__(shell)
+        self.shell, self.cfg = shell, cfg_dir
+        self.snap = U.Snapshot()
+        self.closed_at = 0.0
+        self.offline = False
+        self.account = None            # las pantallas de la cuenta (usuario_cuenta_ui), solo con servidor
+        self.button = UserButton()
+        self.menu = Menu(self)
+        self.button.clicked.connect(self.toggle)
+        shell.menus.layout().addWidget(self.button)
+        shell.menus.installEventFilter(self)
+        self.watch = Watch(cfg_dir, read)
+        self.watch.name = self.name()
+        self.watch.ready.connect(self.show_snapshot)
+        self.listed.connect(self._show_missing)
+        self.dialog = None
+        self._net()
+
+    def start(self) -> None:
+        self.watch.start()
+
+    def stop(self) -> None:
+        self.watch.stop()
+
+    def name(self) -> str:
+        return str(self.shell.s.value("user_name", "") or "").strip()
+
+    # ---- conexión: lo dice Windows, sin llamar a ningún sitio
+    def _net(self) -> None:
+        self.net = None
+        try:
+            from PySide6.QtNetwork import QNetworkInformation as N
+            if N.loadBackendByFeatures(N.Feature.Reachability):
+                self.net = N.instance()
+                self.net.reachabilityChanged.connect(lambda r: self.set_offline(r == N.Reachability.Disconnected))
+                self.offline = self.net.reachability() == N.Reachability.Disconnected
+                self.watch.offline = self.offline
+        except Exception:  # noqa: BLE001 - sin ese dato no se dice nada de la conexión
+            pass
+
+    def set_offline(self, off: bool) -> None:
+        if off != self.offline:
+            self.offline = off
+            self.watch.ask(offline=off)
+
+    # ---- pintar
+    def show_snapshot(self, s: U.Snapshot) -> None:
+        self.snap = s
+        self.button.set_snapshot(s)
+        if self.menu.isVisible():
+            self.menu.fill()
+            self._place()
+
+    def entries(self) -> list[tuple[str, str]]:
+        out = [] if self.snap.name else [("name", "Pon tu nombre…")]
+        if self.snap.account != U.NO_SERVER and self.account is not None:
+            return out + self.account.entries(self.snap)
+        return out + [("licence_open", "Licencia…"), ("storage", "Almacenamiento y nube…"),
+                      ("other_pc", "Ya uso PhootFlow en otro equipo…")]
+
+    def toggle(self) -> None:
+        if self.menu.isVisible() or time.monotonic() - self.closed_at < .25:   # el mismo clic que lo ha cerrado
+            self.menu.close()
+            return
+        self.open_menu()
+
+    def open_menu(self) -> None:
+        self.watch.ask(name=self.name())
+        self.menu.fill()
+        self._place()
+        self.menu.show()
+        self.menu.setFocus()
+
+    def _place(self) -> None:
+        b = self.button
+        p = b.mapToGlobal(QPoint(b.width() - self.menu.width(), b.height() + 5))
+        scr = b.screen().availableGeometry()
+        self.menu.move(max(scr.left() + 4, min(p.x(), scr.right() - self.menu.width() - 4)),
+                       max(scr.top(), min(p.y(), scr.bottom() - self.menu.height())))
+
+    def eventFilter(self, o, e):
+        if o is getattr(self.shell, "menus", None) and e.type() in (QEvent.Resize, QEvent.LayoutRequest):
+            self.fit()
+        return False
+
+    def fit(self) -> None:
+        """En ventana estrecha se quita la palabra «Espacio» (su botón se queda): el ancho mínimo no crece."""
+        lb, strip = getattr(self.shell, "ws_label", None), self.shell.menus
+        if lb is None:
+            return
+        need = strip.layout().minimumSize().width()
+        if lb.isHidden():
+            need += lb.sizeHint().width() + strip.extra.spacing()
+        show = strip.width() >= need + 24
+        if show == lb.isHidden():
+            lb.setVisible(show)
+
+    # ---- hacer
+    def do(self, key: str) -> None:
+        import settings_link as SL
+        if self.account is not None and self.account.do(key):
+            return
+        if key == "copies":
+            if next((r.link for r in self.snap.rows if r.kind == "copies"), ""):
+                self.see_missing()
+            else:
+                SL.open_settings("storage")
+        elif key in ("licence", "licence_open"):
+            if self.snap.account == U.NO_SERVER:
+                import license as LIC
+                LIC.show_status(self.shell)
+                self.watch.ask()
+            else:
+                SL.open_settings("account")
+        elif key in ("cloud", "storage"):
+            SL.open_settings("storage")
+        elif key == "other_pc":
+            SL.open_settings("storage", "other_pc")
+        elif key == "settings":
+            SL.open_settings()
+        elif key == "name":
+            SL.open_settings("general", "user_name")
+
+    def see_missing(self) -> None:
+        def go():
+            try:
+                items = U.missing(self.cfg)
+            except Exception:  # noqa: BLE001
+                items = []
+            try:
+                self.listed.emit(items)
+            except RuntimeError:
+                pass
+        threading.Thread(target=go, daemon=True, name="phootflow-faltan").start()
+
+    def _show_missing(self, items) -> None:
+        self.dialog = MissingDialog(items, self.shell)
+        self.dialog.open()
+
+
+def install(shell, cfg_dir: str, read=None) -> Ctl:
+    shell.user = ctl = Ctl(shell, cfg_dir, read)
+    QTimer.singleShot(0, ctl.start)
+    from PySide6.QtWidgets import QApplication
+    if QApplication.instance() is not None:
+        QApplication.instance().aboutToQuit.connect(ctl.stop)
+    try:
+        from actions import bind as AB, registry as R
+        AB.bind(R.SHELL, {"shell.user.menu": ctl.open_menu})
+    except Exception:  # noqa: BLE001
+        pass
+    return ctl

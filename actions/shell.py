@@ -14,4 +14,7 @@ register_all([
            keywords="historial deshacer volver acciones ramas alternativa hitos pasos"),
     Action("shell.history.milestone", SHELL, "Historial: marcar hito…", kind="navigate", effect="view", via="menu",
            icon="star", keywords="historial hito marcar version punto"),
+    # El usuario arriba a la derecha (usuario_ui, D-448)
+    Action("shell.user.menu", SHELL, "Tu usuario: licencia, nube y copias", kind="navigate", effect="view", via="menu",
+           icon="person", keywords="usuario cuenta perfil licencia nube copias entrar salir sesion"),
 ])
