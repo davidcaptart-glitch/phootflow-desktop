@@ -158,6 +158,63 @@ class SpacesTest(SaveTest):
         self.assertEqual(self.cloud("fashion", os.path.basename(p)), read(p))
 
 
+class PhotoEditsTest(SaveTest):
+    """Los ajustes por foto de Studio y Edits: lo único de `.phootflow` que puede salir, con lista explícita."""
+
+    def setUp(self):
+        super().setUp()
+        import edits_engine as EE
+        import studio_engine as SE
+        self.SE, self.EE = SE, EE
+        self._cfgs = (SE.BACKUP_CFG, EE.BACKUP_CFG)
+        SE.BACKUP_CFG = EE.BACKUP_CFG = self.cfg_dir
+        self.photo = write(os.path.join(self.sess, "DSC0001.jpg"), b"foto")
+
+    def tearDown(self):
+        self.SE.BACKUP_CFG, self.EE.BACKUP_CFG = self._cfgs
+        super().tearDown()
+
+    def run_saves(self):
+        join_saves()
+        self.q.stop()
+        self.q.run_all()
+
+    def test_only_the_listed_sidecars(self):
+        from storage import sync as SY
+        hid = os.path.join(self.sess, ".phootflow")
+        yes = [os.path.join(hid, "studio", "a.jpg.json"), os.path.join(hid, "studio", "copias", "a.jpg.1.json"),
+               os.path.join(hid, "studio", "instantaneas", "a.json"), os.path.join(hid, "edits", "a.jpg.json"),
+               os.path.join(hid, "edits", "capas", "logo.png")]
+        no = [os.path.join(hid, "analisis.json"), os.path.join(hid, "personas.json"), os.path.join(hid, "caras",
+              "x.json"), os.path.join(hid, "revision.json"), os.path.join(hid, "studio", "a.jpg.json.tmp"),
+              os.path.join(hid, "studio", "caras", "x.json"), os.path.join(hid, "edits", "capas", "x.npz"),
+              os.path.join(self.tmp, ".oculta", ".phootflow", "studio", "a.json")]
+        for p in yes:
+            self.assertIsNone(SY.blocked_reason(p), p)
+        for p in no:
+            self.assertIsNotNone(SY.blocked_reason(p), p)
+
+    def test_studio_settings_go_next_to_their_session(self):
+        self.SE.save(self.sess, self.photo, {"exposure": 0.5})
+        self.run_saves()
+        p = self.SE.settings_file(self.sess, self.photo)
+        self.assertEqual(self.cloud("Boda", ".phootflow", "studio", "DSC0001.jpg.json"), read(p))
+        self.assertIsNone(self.cloud("Boda", "DSC0001.jpg"))                 # la foto, no
+
+    def test_edits_document_and_its_layer_images(self):
+        layer = write(os.path.join(self.EE.edits_dir(self.sess), "capas", "logo.png"), b"png")
+        self.EE.save(self.sess, self.photo, {"layers": [{"kind": "image", "path": layer}], "base": None})
+        self.run_saves()
+        self.assertIsNotNone(self.cloud("Boda", ".phootflow", "edits", "DSC0001.jpg.json"))
+        self.assertEqual(self.cloud("Boda", ".phootflow", "edits", "capas", "logo.png"), b"png")
+
+    def test_without_the_window_folder_nothing_is_copied(self):
+        self.SE.BACKUP_CFG = None
+        self.SE.save(self.sess, self.photo, {"exposure": 0.5})
+        self.run_saves()
+        self.assertEqual(self.files(), [])
+
+
 class HybridTest(SaveTest):
     rules = ({"category": "*", "account": "drive", "mode": "hybrid"},)
 

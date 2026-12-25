@@ -161,12 +161,34 @@ def priority_for(category: str) -> int:
     return PRIORITY.get(category or "", DEFAULT_PRIORITY)
 
 
+# Lo único de las carpetas ocultas que puede salir: la edición de cada foto en Studio y Edits (copia de seguridad,
+# D-428/D-429). Todo lo demás de `.phootflow` (análisis, caras, personas.json, revisión, directo…) no sale nunca.
+SIDECARS = {("studio",): (".json",), ("studio", "copias"): (".json",), ("studio", "instantaneas"): (".json",),
+            ("edits",): (".json",), ("edits", "capas"): (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"),
+            ("edits", "lienzos"): (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".json")}
+
+
+def is_sidecar(path: str) -> bool:
+    """¿Es la edición de una foto de Studio o de Edits (`<carpeta>/.phootflow/studio|edits/…`)?"""
+    parts = [x.lower() for x in path.replace("\\", "/").split("/")]
+    for i, x in enumerate(parts[:-1]):
+        if x == ".phootflow":
+            sub = tuple(parts[i + 1:-1])
+            ok = SIDECARS.get(sub)
+            return bool(ok) and parts[-1].endswith(ok) and not any(y.startswith(".") for y in parts[:i])
+    return False
+
+
 def blocked_reason(path: str) -> str | None:
     """Por qué no se sube nunca este archivo (o None)."""
     parts = [x.lower() for x in path.replace("\\", "/").split("/")]
     if any(x in SKIP_DIRS for x in parts[:-1]):
         return "Está en «Descartadas»: los descartes no se suben"
-    if any(x.startswith(".") for x in parts[:-1]) or parts[-1].endswith((".part", ".tmp")):
+    if parts[-1].endswith((".part", ".tmp")):
+        return "Es un archivo interno o a medias"
+    if is_sidecar(path):
+        return None
+    if any(x.startswith(".") for x in parts[:-1]):
         return "Es un archivo interno o a medias"
     return None
 

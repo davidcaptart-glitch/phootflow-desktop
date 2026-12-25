@@ -194,7 +194,11 @@ Estado: (a) hecho · (b) hecho (`hooks.after_save`, `flush` en `hooks.stop`; `te
 Graphics, Vector, Fashion y todos los espacios hechos (`ProjectStore.save` y `tattoo/store.save`, cada proyecto con su
 carpeta: `base` = `proyectos/`; siempre con el `cfg_dir` del módulo, nunca el de por defecto). Flow no: su sesión está
 en IDML. CELEBRATION, SPORTS y PORTRAIT (`hooks.PERSONAL`) no suben: su proyecto guarda datos de otras personas, lo
-decide David. Siguen los ajustes por foto de Studio y Edits.
+decide David. Ajustes por foto de Studio y Edits hechos: `sync.SIDECARS` es la lista explícita de lo único de
+`.phootflow` que puede salir (`studio/*.json`, `studio/copias`, `studio/instantaneas`, `edits/*.json`, `edits/capas`,
+`edits/lienzos`); análisis, caras, `personas.json` y la revisión, nunca. La copia va junto a su sesión, en
+`PhootFlow/<sesión>/.phootflow/…`. Sin la carpeta de datos de la ventana (`SE.BACKUP_CFG`/`EE.BACKUP_CFG`, que
+pone la vista), no hay copia. Siguen (d) disco externo, originales y (e) estado y recuperación.
 
 Indicaciones de la coordinadora para (c), del 25/12/2026. Se empieza cuando ella avise, después de las 23:30.
 - **Orden:** primero Graphics y Vector. Después Flow, Fashion y los espacios. Al final, los ajustes por foto de Studio y

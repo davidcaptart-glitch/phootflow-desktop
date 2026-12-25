@@ -66,6 +66,8 @@ def backs_up(rule: dict) -> bool:
 
 def project_reason(path: str, category: str) -> str | None:
     """Por qué este archivo no entra en la copia de proyectos (o None)."""
+    if SY.is_sidecar(path):
+        return SY.blocked_reason(path)                     # la edición de una foto (Studio, Edits)
     if category in NEVER or category not in PROJECT_CATEGORIES:
         return "No es un proyecto ni un documento"
     if os.path.splitext(path)[1].lower() == ".zip" and "originales" in os.path.basename(path).lower():
@@ -74,6 +76,8 @@ def project_reason(path: str, category: str) -> str | None:
 
 
 def _category(st, path: str) -> str:
+    if SY.is_sidecar(path):
+        return "projects"                                  # la edición de una foto, también sus capas en PNG
     try:
         f = st.reg.by_path(path)
         if f and f.get("category"):

@@ -16,10 +16,11 @@ resolución (vista de 2048 px o exportación a tamaño completo):
   "light"      strokes: [{"mode": dodge|burn|whiten, "r", "s", "pts"}] (ojeras, ojos, dientes)
   "portrait"   retoque de retrato automático en todas las caras (ver PORTRAIT_DEFAULTS): dientes, ojos, color
                del iris, labios, colorete, igualar el tono de la piel y volumen (dodge and burn guiado)
-  "background" mode: blur|bw|color|transparent, blur, color
+  "background" mode: blur|bw|color|transparent|empty, blur, color. "empty" = lienzo transparente (los PSD sin fondo):
+               solo se ve lo que ponen las capas de encima, mezclado como en Photoshop.
   "image"      path, width (% del ancho del encuadre), x, y, anchor, angle, flip, cut (quitar fondo) y, con la
                transformación libre, quad: 4 esquinas [[x, y], ...] (sup-izq, sup-der, inf-der, inf-izq) que
-               mandan sobre posición, tamaño y giro. Va en su sitio de la pila: los ajustes de encima la afectan.
+               mandan sobre posición, tamaño y giro. "full": True = sin el tope de SRC_MAX (capas de un PSD). Va en su sitio de la pila: los ajustes de encima la afectan.
   "paint"      strokes: [{"c": "#rrggbb", "r", "h" (dureza 0..1), "o" (opacidad 0..1), "erase": bool,
                "pts": [[x, y, presión], ...]}]: pincel y borrador (la presión de la tableta cambia el grosor).
                Con "draw" (el pincel de `draw/` entero) se pinta con el motor común (`edits_draw`); sin él, con
@@ -219,6 +220,24 @@ def save(folder: str, photo_path: str, doc: dict) -> None:
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False)
     os.replace(p + ".tmp", p)
+    SE.backup(folder, [p] + _layer_files(folder, doc), "edits", BACKUP_CFG)
+
+
+BACKUP_CFG: str | None = None   # la carpeta de datos de la vista (EditsView la pone): sin ella, no hay copia
+
+
+def _layer_files(folder: str, doc: dict) -> list[str]:
+    """Las imágenes de las capas que viven junto a la foto (`edits/capas`, `edits/lienzos`)."""
+    out = []
+    root = os.path.normcase(os.path.abspath(edits_dir(folder)))
+    for lay in doc.get("layers", []) if isinstance(doc, dict) else ():
+        for k in ("path", "src", "file"):
+            v = lay.get(k) if isinstance(lay, dict) else None
+            if isinstance(v, str) and v:
+                a = v if os.path.isabs(v) else os.path.join(edits_dir(folder), v)
+                if os.path.normcase(os.path.abspath(a)).startswith(root + os.sep) and os.path.isfile(a):
+                    out.append(a)
+    return out
 
 
 def has_edits(doc: dict | None) -> bool:
@@ -327,8 +346,9 @@ def stroke_mask(shape, pts, r_px: float) -> np.ndarray:
 def selection_mask(shape, spec: dict | None, img: np.ndarray | None = None, key: str = "") -> np.ndarray:
     """Alfa 0..1 de una selección (o de la máscara de una capa), en coordenadas 0..1 de la foto sin recortar.
 
-    spec = {"shapes": [{"op": add|sub|inter, "type": rect|ellipse|lasso|subject|wand|part|all, "box": [x0, y0, x1, y1],
-            "pts": [[x, y], ...], (varita) "pt": [x, y], "tol", "contiguous"}],"feather": radio del calado (fracción del lado largo), "invert": bool,
+    spec = {"shapes": [{"op": add|sub|inter, "type": rect|ellipse|lasso|subject|wand|part|all|bitmap, "box": [x0, y0, x1, y1],
+            "pts": [[x, y], ...], (varita) "pt": [x, y], "tol", "contiguous",
+            (bitmap) "path": PNG en grises que ocupa "box", "out": lo que vale fuera, 0..1}],"feather": radio del calado (fracción del lado largo), "invert": bool,
             "strokes": [[x, y, r, ±1], ...] (pincel de máscara)}
     """
     h, w = shape[:2]
@@ -352,6 +372,9 @@ def selection_mask(shape, spec: dict | None, img: np.ndarray | None = None, key:
                             cv2.LINE_AA)
         elif t == "lasso" and len(sh.get("pts", [])) >= 3:
             cv2.fillPoly(m, [np.round(_px(sh["pts"], w, h)).astype(np.int32)], 1, cv2.LINE_AA)
+        elif t == "bitmap":
+            m = None
+            sa = _bitmap_mask((h, w), sh)
         elif t == "wand" and img is not None:
             m = None
             sa = wand_mask(img, sh)
@@ -377,6 +400,33 @@ def selection_mask(shape, spec: dict | None, img: np.ndarray | None = None, key:
 
 
 # partes que se seleccionan solas (IA): "part" de una forma de selección o de una máscara de capa
+def _bitmap_mask(shape, sh: dict) -> np.ndarray:
+    """Máscara de píxeles (la de una capa de un PSD): el PNG `path` en su caja y `out` fuera. Si falta el archivo, todo."""
+    h, w = shape
+    p = sh.get("path") or ""
+    try:
+        ck = (p, os.stat(p).st_mtime, "mask")
+    except OSError:
+        return np.ones((h, w), np.float32)
+    src = _cache_get(_CUT_CACHE, ck)
+    if src is None:
+        src = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if src is None:
+            return np.ones((h, w), np.float32)
+        _cache_put(_CUT_CACHE, ck, src, CUT_CACHE_MB)
+    out = np.full((h, w), float(sh.get("out", 0)), np.float32)
+    bx = sh.get("box") or [0, 0, 1, 1]
+    x0, y0, x1, y1 = (int(round(v * s)) for v, s in zip(bx, (w, h, w, h)))
+    x1, y1 = max(x1, x0 + 1), max(y1, y0 + 1)
+    ax0, ay0, ax1, ay1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
+    if ax1 > ax0 and ay1 > ay0:
+        if (y1 - y0, x1 - x0) != src.shape:
+            src = cv2.resize(src, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA if x1 - x0 < src.shape[1] else
+                             cv2.INTER_LINEAR)
+        out[ay0:ay1, ax0:ax1] = src[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] / 255.0
+    return out
+
+
 PARTS = {"lips": "Labios", "teeth": "Dientes", "eyes": "Ojos", "iris": "Iris", "brows": "Cejas",
          "beard": "Barba y bigote", "hair": "Pelo", "face": "Piel de la cara", "skin": "Piel (cara y cuerpo)",
          "clothes": "Ropa", "person": "Persona", "background": "Fondo"}
@@ -990,6 +1040,8 @@ def subject_alpha(img: np.ndarray, lay: dict, key: str = ""):
 
 def apply_background(img: np.ndarray, lay: dict, key: str = ""):
     """Fondo: desenfocado (sin halo del sujeto), en B/N, de un color o transparente. Devuelve (img, alfa|None)."""
+    if lay.get("mode") == "empty":
+        return img, np.zeros(img.shape[:2], np.float32)
     a, keyed = subject_alpha(img, lay, key)
     if a is None:
         return img, None
@@ -1600,7 +1652,7 @@ def _resize_rgba(arr: np.ndarray, size: tuple) -> np.ndarray:
     return np.clip(out, 0, 1).astype(np.float32)
 
 
-def _cutout_arr(path: str, cut: str, tol: float) -> np.ndarray | None:
+def _cutout_arr(path: str, cut: str, tol: float, full: bool = False) -> np.ndarray | None:
     """Imagen RGBA uint8 del archivo (lado mayor ≤ SRC_MAX), con el fondo quitado según `cut`. Con caché por
     memoria (`CUT_CACHE_MB`): ni el archivo ni GrabCut o la IA se repiten en cada repintado."""
     from PIL import Image
@@ -1608,19 +1660,20 @@ def _cutout_arr(path: str, cut: str, tol: float) -> np.ndarray | None:
         st = os.stat(path)
     except OSError:
         return None
-    ck = (path, st.st_mtime, cut, round(float(tol), 1))
+    ck = (path, st.st_mtime, cut, round(float(tol), 1)) + ((True,) if full else ())
     hit = _cache_get(_CUT_CACHE, ck)
     if hit is not None:
         return hit
-    arr = _read_jpeg(path)
+    arr = None if full else _read_jpeg(path)
     if arr is None:
         try:
             im = Image.open(path)
-            im.draft("RGB", (SRC_MAX, SRC_MAX))     # JPEG: se decodifica ya reducido (1/2, 1/4…)
+            if not full:
+                im.draft("RGB", (SRC_MAX, SRC_MAX))     # JPEG: se decodifica ya reducido (1/2, 1/4…)
             arr = np.asarray(im.convert("RGBA"))
         except Exception:
             return None
-    if max(arr.shape[:2]) > SRC_MAX:            # con OpenCV: igual de fino que Lanczos y ~20× más rápido
+    if max(arr.shape[:2]) > SRC_MAX and not full:            # con OpenCV: igual de fino que Lanczos y ~20× más rápido
         f = SRC_MAX / max(arr.shape[:2])
         size = (max(1, round(arr.shape[1] * f)), max(1, round(arr.shape[0] * f)))
         arr = cv2.resize(arr, size, interpolation=cv2.INTER_AREA) if arr[..., 3].min() == 255 else \
@@ -1678,9 +1731,9 @@ def prefetch(layers: list, workers: int = 4) -> None:
             continue
         p = lay.get("path") or ""
         cut = lay.get("cut") or ("color" if lay.get("knockout") else "none")
-        k = (p, cut, round(float(lay.get("tol", 12)), 1))
+        k = (p, cut, round(float(lay.get("tol", 12)), 1), bool(lay.get("full")))
         try:
-            ck = (p, os.stat(p).st_mtime, k[1], k[2])
+            ck = (p, os.stat(p).st_mtime, k[1], k[2]) + ((True,) if k[3] else ())
         except OSError:
             continue
         if k[1] == "none" and ck not in _CUT_CACHE and k not in seen:   # quitar fondo (IA, GrabCut): de uno en uno
@@ -1711,7 +1764,7 @@ def image_patch(shape, lay: dict, frame=None):
     if not os.path.isfile(p):
         return None
     cut = lay.get("cut") or ("color" if lay.get("knockout") else "none")
-    src = _cutout_arr(p, cut, lay.get("tol", 12))
+    src = _cutout_arr(p, cut, lay.get("tol", 12), bool(lay.get("full")))
     if src is None:
         return None
     H, W = shape[:2]
@@ -2357,6 +2410,7 @@ class Compositor:
         self.stack: list = []  # [(firma acumulada, imagen, alfa)], de la menos a la más usada
         self.focus = None      # id de la capa que se está editando: se guarda siempre lo que entra en ella
         self._pin = None
+        self._over = False     # lienzo transparente: los colores se mezclan contando el alfa de debajo
 
     def pixel_stage(self, base: np.ndarray, layers: list, key: str = "", upto: int | None = None, box=None):
         """Imagen sin recortar tras las capas de imagen visibles (hasta `upto`, excluida). (img, alfa).
@@ -2371,6 +2425,7 @@ class Compositor:
         if upto is not None:
             pix = pix[:upto]
         prefetch(pix)
+        self._over = is_empty(pix)
         img, alpha, _ = self._run(_nodes(pix), img, alpha, sig, frame, key)
         return img, alpha
 
@@ -2443,7 +2498,7 @@ class Compositor:
                 gsig = _sig(sig, grp, _active_tree(kids))
                 below, below_a = img, alpha
                 res, res_a, _ = self._run(kids, img, alpha, sig, frame, key)
-                img, alpha = _mix_group(below, below_a, res, res_a, grp, key)
+                img, alpha = _mix_group(below, below_a, res, res_a, grp, key, self._over)
                 sig = gsig
                 self._push(sig, img, alpha)
                 continue
@@ -2458,9 +2513,12 @@ class Compositor:
                 continue  # una base oculta oculta también lo recortado a ella
             sig = _sig(sig, [g for g in group if _layer_active(g)])
             if lay["kind"] in CLIP_BASES:
+                was = img
                 img, pa = apply_image_group(img, lay, group[1:], frame, key)
                 if pa is not None and alpha is not None:  # la capa tapa lo transparente
                     a, sl = pa
+                    if self._over:
+                        img[sl] = _over(was[sl], alpha[sl], img[sl], a)
                     alpha = alpha.copy()
                     alpha[sl] = alpha[sl] + a * (1 - alpha[sl])
             else:
@@ -2473,6 +2531,19 @@ class Compositor:
     def render(self, base: np.ndarray, doc: dict, box, key: str = ""):
         img, alpha = self.pixel_stage(base, doc.get("layers", []), key, box=box)
         return finish(img, alpha, doc, box)
+
+
+def is_empty(layers: list) -> bool:
+    """¿Lienzo transparente? (capa de fondo `empty` a la vista)."""
+    return any(l.get("kind") == "background" and l.get("mode") == "empty" and _layer_active(l) for l in layers)
+
+
+def _over(below, below_a, out, a):
+    """Color de «encima de algo transparente»: `out` se mezcló como si lo de debajo fuera opaco; aquí lo de debajo pesa
+    según su alfa (así el blanco del lienzo no asoma por lo semitransparente)."""
+    k, b = a[..., None], below_a[..., None]
+    lit = out - below * (1 - k)
+    return (np.clip(below * b * (1 - k) + lit, 0, None) / np.maximum(b + k * (1 - b), 1e-4)).clip(0, 1).astype(np.float32)
 
 
 def _nodes(pix: list) -> list:
@@ -2497,7 +2568,7 @@ def _active_tree(nodes):
             for n in nodes if isinstance(n, tuple) or _layer_active(n)]
 
 
-def _mix_group(below, below_a, res, res_a, grp, key):
+def _mix_group(below, below_a, res, res_a, grp, key, over=False):
     """El grupo sobre lo de debajo: modo de fusión, opacidad y máscara del grupo."""
     import edits_adjust as A
     if grp.get("blend", "normal") != "normal":
@@ -2513,7 +2584,10 @@ def _mix_group(below, below_a, res, res_a, grp, key):
         return img, None
     ba = np.ones(below.shape[:2], np.float32) if below_a is None else below_a
     ra = np.ones(below.shape[:2], np.float32) if res_a is None else res_a
-    return img, (ba * (1 - m) + ra * m).astype(np.float32)
+    a = (ba * (1 - m) + ra * m).astype(np.float32)
+    if over:
+        img = ((below * ba[..., None] * (1 - m3) + res * ra[..., None] * m3) / np.maximum(a[..., None], 1e-4)).astype(np.float32)
+    return img, a
 
 
 def finish(img, alpha, doc: dict, box):
@@ -2533,7 +2607,12 @@ def finish(img, alpha, doc: dict, box):
         if lay.get("blend", "normal") != "normal":
             import edits_adjust as A
             top = np.clip(A.blend(img, top, lay["blend"]), 0, 1)
-        img = img * (1 - a) + top * a
+        out = img * (1 - a) + top * a
+        if alpha is not None and is_empty(doc["layers"]):
+            img = _over(img, alpha, out, a[..., 0])
+            alpha = alpha + a[..., 0] * (1 - alpha)
+            continue
+        img = out
         if alpha is not None:
             alpha = np.maximum(alpha, a[..., 0])
     return np.clip(img, 0, 1).astype(np.float32), alpha

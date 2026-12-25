@@ -99,7 +99,8 @@ HAIR_PRESETS = {"hair": ("Pelo sedoso", dict(smooth=45, shine=30, define=20, den
                 "beard": ("Barba", dict(smooth=15, shine=10, define=40, density=35))}
 LIQ_MODES = [("push", "Empujar"), ("bloat", "Inflar"), ("pucker", "Encoger")]
 BG_MODES = [("blur", "Desenfocar"), ("bw", "Blanco y negro"), ("color", "Color liso"),
-            ("transparent", "Transparente (PNG)"), ("replace", "Fondo de estudio (backdrops)")]
+            ("transparent", "Transparente (PNG)"),
+            ("empty", "Lienzo transparente (sin la foto)"), ("replace", "Fondo de estudio (backdrops)")]
 POSITIONS = [("rb", "Abajo derecha", 0.97, 0.965), ("mb", "Abajo centro", 0.5, 0.965),
              ("lb", "Abajo izquierda", 0.03, 0.965), ("rt", "Arriba derecha", 0.97, 0.035),
              ("lt", "Arriba izquierda", 0.03, 0.035), ("mm", "Centro", 0.5, 0.5)]
@@ -642,6 +643,7 @@ class EditsView(QWidget):
     def __init__(self, cfg_dir: str, events_lookup=None):
         super().__init__()
         self.cfg_dir = cfg_dir
+        EE.BACKUP_CFG = cfg_dir                     # la copia de seguridad de lo editado, con esta carpeta de datos
         self.events_lookup = events_lookup or (lambda path: None)
         self.folder = ""
         self.items: list[Item] = []

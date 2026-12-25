@@ -1296,8 +1296,26 @@ def _write_json(p: str, data) -> None:
     os.replace(p + ".tmp", p)
 
 
+BACKUP_CFG: str | None = None   # la carpeta de datos de la vista (StudioView la pone): sin ella, no hay copia
+
+
 def save(folder: str, photo_path: str, s: dict, copy: int = 0) -> None:
-    _write_json(settings_file(folder, photo_path, copy), s)
+    p = settings_file(folder, photo_path, copy)
+    _write_json(p, s)
+    backup(folder, [p], "studio", BACKUP_CFG)
+
+
+def backup(folder: str, paths, module: str, cfg_dir: str | None) -> None:
+    """La copia de seguridad de la edición de una foto (`storage.hooks.after_save`), en la nube junto a su sesión:
+    solo con la carpeta de datos de la ventana y si el usuario la eligió. Nunca falla."""
+    if not cfg_dir:
+        return
+    try:
+        import storage.hooks as SH
+        SH.after_save(list(paths), module, cfg_dir=cfg_dir, base=folder,
+                      project=os.path.basename(os.path.normpath(folder)))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # --- copias virtuales (S6): otra edición de la misma foto, sin duplicar el archivo

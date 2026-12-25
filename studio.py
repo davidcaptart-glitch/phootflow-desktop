@@ -640,6 +640,7 @@ class StudioView(QWidget):
     def __init__(self, cfg_dir: str, events_lookup=None):
         super().__init__()
         self.cfg_dir = cfg_dir
+        SE.BACKUP_CFG = cfg_dir                     # la copia de seguridad de lo editado, con esta carpeta de datos
         self.events_lookup = events_lookup or (lambda path: None)  # devuelve el Photo de Events si existe
         self.folder = ""
         self.items: list[Item] = []
