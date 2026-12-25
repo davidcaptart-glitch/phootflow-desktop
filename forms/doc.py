@@ -57,6 +57,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `helper`: un plano, un eje o un punto para apoyarse (`forms.helpers`). No es pieza. Vale de plano para un croquis o una simetría y de eje para una revolución o
   un patrón: {"helper": id}.
 
+- `tube`: un tubo o una varilla por un recorrido (`forms.tube`): `diameter`, `wall` (sin él, macizo), `bend` = radio de los codos y `points` o `sketch`.
+
 - `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
   entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
 
@@ -92,8 +94,9 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper")
-REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube")
+MAKERS = ("extrude", "revolve", "import", "tube")             # lo que hace material y puede empezar un cuerpo
+REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
 COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
@@ -101,7 +104,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo"}
 MAX_COPIES = 500
 
 
@@ -160,13 +163,13 @@ def get(part: dict, fid: str) -> dict:
 
 def has_body(part: dict) -> bool:
     """¿Hay ya algo hecho, o lo siguiente empieza la pieza?"""
-    return bool((part.get("weld") or {}).get("members")) or any(f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")
+    return bool((part.get("weld") or {}).get("members")) or any(f["type"] in MAKERS and not f.get("ref") and not f.get("off")
                for f in part["features"])
 
 
 def bodies(part: dict) -> list[str]:
     """Los cuerpos que empieza la receta, por la operación que los empieza (los haya gastado o no una combinación)."""
-    fs = [f for f in part["features"] if f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")]
+    fs = [f for f in part["features"] if f["type"] in MAKERS and not f.get("ref") and not f.get("off")]
     mine = welded(part)
     return mine + [f["id"] for i, f in enumerate(fs) if (not i and not mine) or f.get("op", "new") == "new"]
 
@@ -553,6 +556,19 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
     elif t == "relief":
         from . import relief
         s.update(relief.resolve(f, vals))
+    elif t == "tube":
+        from . import tube
+        src = f.get("sketch")
+        s["op"] = f.get("op", "new")
+        if s["op"] not in OPS:
+            raise ValueError(f"No conozco «{s['op']}»")
+        if src:
+            if kinds.get(src) != "sketch":
+                raise ValueError("No encuentro su croquis")
+            if src in failed:
+                raise ValueError("Su croquis tiene un fallo")
+            s["sketch"] = src
+        s.update(tube.resolve(f, vals, solved[src]["solved"] if src else None))
     elif t == "helper":
         from . import helpers
         s.update(helpers.resolve(f, vals))
@@ -683,6 +699,8 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
             s["error"] = str(e) if not isinstance(e, KeyError) else f"Falta «{e.args[0]}»"
             if getattr(e, "code", ""):
                 s["code"] = e.code
+            if getattr(e, "where", None):              # en un croquis, en su plano: el motor lo lleva a su sitio
+                s["where"] = e.where
             failed.add(f["id"])
         if part.get("weld") and not s.get("body") and (s["type"] in ("hole", "slot") or s.get("op") == "cut" or (
                 s["type"] in ("linear", "circular", "mirror") and s.get("of") not in (None, "body") and set(s["of"]) <= cuts)):

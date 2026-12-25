@@ -692,14 +692,14 @@ class State:
 def _target(st: State, s: dict) -> str:
     """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
     t = s["type"]
-    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import") and s.get("op") == "new"):
+    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube") and s.get("op") == "new"):
         return s["id"]
     if t == "combine":
         return s["target"]
     ids = [s["body"]] if s.get("body") else []
     if t == "relief":
         ids = [s["face"].get("body") or st.first]
-    if t in ("hole", "slot", "extrude", "revolve") and not ids:
+    if t in ("hole", "slot", "extrude", "revolve", "tube") and s.get("sketch") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [k] if (k := _plane_home(st, pl)) else []
     elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange") and "loop" not in s:
@@ -1656,12 +1656,17 @@ def op_relief(st: State, s: dict) -> None:
     go(st, s)
 
 
+def op_tube(st: State, s: dict) -> None:
+    from .occt_tube import op_tube as go
+    go(st, s)
+
+
 def op_helper(st: State, s: dict) -> None:
     from .occt_helpers import op_helper as go
     go(st, s)
 
 
-APPLY = {"helper": op_helper, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+APPLY = {"helper": op_helper, "tube": op_tube, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -1709,7 +1714,10 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                 if s.get("off"):
                     pass
                 elif s.get("error"):
-                    raise (Lost if s.get("code") == "lost" else ValueError)(s["error"])
+                    bad = (Lost if s.get("code") == "lost" else ValueError)(s["error"])
+                    at, home = s.get("where"), st.sketches.get(s.get("sketch") or "")
+                    bad.where = _xyz(home[0].pt(at[:2], at[2])) if at and home and len(at) == 3 else at
+                    raise bad
                 else:
                     if s.get("sketch") and s["sketch"] not in new.sketches:
                         raise ValueError("Su croquis tiene un fallo")
