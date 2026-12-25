@@ -19,6 +19,7 @@ from sketch2d import model as M
 
 from . import colors as CO
 from . import doc as D
+from . import holes as HO
 from . import params as PA
 
 ZUP = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], float)      # la pieza (z arriba) en el visor (y arriba)
@@ -490,6 +491,14 @@ def split(doc: dict, plane, offset=0, body: str = "", keep: str = "both", pieces
             if box and home in box:
                 box[fid] = box[home]
     return fid
+
+
+def fit(doc: dict, body: str, to: str, gap=HO.GAP, lead=0, way: dict | str | None = None) -> str:
+    """El ajuste de `body` en `to`: holgura por cada lado y, si se pide, entrada en la boca. La holgura de partida es la de las roscas impresas."""
+    have = D.alive(doc)
+    if body == to or body not in have or to not in have:
+        raise GestureError("Elige las dos piezas que encajan")
+    return D.add(doc, "fit", body=body, to=to, gap=gap, lead=lead, **({"dir": way} if way else {}))
 
 
 def along(edge: dict) -> dict:

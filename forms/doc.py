@@ -67,6 +67,9 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 
 - `gear`: un engranaje recto o una cremallera (`forms.gears`), suelto o emparejado (`mate`) con otro de antes: entonces se coloca solo, a su distancia.
 
+- `fit`: la holgura entre dos piezas que encajan y se imprimen: a las paredes de `body` que tocan `to` les quita `gap` mm; `lead` = lo que mide la entrada de la boca
+  y `angle` su inclinación (2°). `dir` = hacia dónde entra `body`, si no se ve solo. La holgura la pone quien imprime: cada impresora pide la suya.
+
 - `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
   entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
 
@@ -102,7 +105,7 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "loft", "split", "gear")
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "loft", "split", "gear", "fit")
 MAKERS = ("extrude", "revolve", "import", "tube", "loft", "gear")             # lo que hace material y puede empezar un cuerpo
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "loft", "gear")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
@@ -112,7 +115,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "loft": "Transición", "split": "Partir", "gear": "Engranaje"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste"}
 MAX_COPIES = 500
 
 
@@ -612,6 +615,17 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
                 raise ValueError("No encuentro el engranaje con el que hace pareja, o tiene un fallo")
         s.update(gears.resolve(f, vals, mate))
         solved[f["id"]] = s
+    elif t == "fit":
+        s["body"], s["to"], s["dir"] = f["body"], f["to"], f.get("dir")
+        if s["body"] == s["to"]:
+            raise ValueError("Un ajuste es entre dos piezas distintas")
+        s["gap"], s["lead"], s["angle"] = (PA.number(f.get(k) or v, vals) for k, v in (("gap", 0), ("lead", 0), ("angle", 2)))
+        if s["gap"] < 0 or s["lead"] < 0:
+            raise ValueError("La holgura y la entrada no pueden ser negativas")
+        if not s["gap"] and not s["lead"]:
+            raise ValueError("Pon una holgura, una entrada o las dos")
+        if not 0 < s["angle"] < 60:
+            raise ValueError("La entrada va de 0 a 60 grados")
     elif t == "helper":
         from . import helpers
         s.update(helpers.resolve(f, vals))
