@@ -327,8 +327,23 @@ class SeriesDialog(QDialog):
         import team_light as TL
         mp = os.path.splitext(path)[0] + "_mascara.png"
         TL._save(mp, np.clip(dlg.alpha() * 255 + 0.5, 0, 255).astype(np.uint8), "L")
-        TS.add_team(self.s, path, "", p, src=p, mask=mp)
+        it = TS.add_team(self.s, path, "", p, src=p, mask=mp)
         self.fill()
+        self.new_team_notice(it)
+
+    def new_team_notice(self, it: dict, ask: bool = True) -> bool:
+        """«Un equipo nuevo»: si la serie ya tiene su estilo, el equipo entra con él; no hay que volver a aplicarlo."""
+        if not self.s.get("style"):
+            return False
+        if ask:
+            box = QMessageBox(QMessageBox.Information, "Un equipo nuevo",
+                              "Entra ya con el estilo de todos.\n\nNo hay que volver a aplicarlo.", parent=self)
+            ret = box.addButton("Retocar", QMessageBox.ActionRole)
+            box.addButton("Vale", QMessageBox.AcceptRole)
+            box.exec()
+            if box.clickedButton() is ret:
+                self.retouch(it)
+        return True
 
     def open_other(self):
         p, _ = QFileDialog.getOpenFileName(self, "Abrir una serie de carteles", TS.folder_of(self.cfg_dir),

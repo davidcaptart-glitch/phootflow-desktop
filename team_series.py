@@ -628,22 +628,35 @@ def _drops(it: dict, keep_hand, equalize, source) -> bool:
     return it["id"] == source or not keep_hand or it["id"] in (equalize or ())
 
 
-def poster_warnings(d: dict) -> list[str]:
-    """Lo que no queda bien en un cartel montado: la palabra no cabe a su alto, o pisa el escudo."""
+def poster_issues(d: dict) -> list[dict]:
+    """Lo que no queda bien en un cartel montado, para la pantalla: [{kind narrow|crest, title, text, old}]
+    (`old` = la frase de `poster_warnings`)."""
     out = []
     by = _role_els(d)
     w = (by.get("word") or [None])[0]
     if w is None:
         return out
     name = w.get("text", "").replace("\n", " ")
+    letters = sum(1 for ch in name if ch.isalnum())
     if (w.get("champ") or {}).get("too_wide"):
-        out.append(f"«{name}» no cabe a ese alto: sale entera, más estrecha de lo pedido")
+        out.append({"kind": "narrow", "title": "La letra queda muy estrecha",
+                    "text": f"Son {letters} letras y no caben a su ancho normal.",
+                    "old": f"«{name}» no cabe a ese alto: sale entera, más estrecha de lo pedido"})
     c = (by.get("crest") or [None])[0]
     if c is not None and not c.get("hidden") and c.get("path") and not w.get("hidden"):
         gx0, gy0, gx1, gy1 = _glyphs(w)
         if gx0 < c["x"] + c["w"] and c["x"] < gx1 and gy0 < c["y"] + c["h"] and c["y"] < gy1:
-            out.append(f"«{name}» pisa el escudo")
+            chars = [ch for ch in name if ch.isalnum()] or ["?"]
+            ch = chars[0] if c["x"] + c["w"] / 2 < (gx0 + gx1) / 2 else chars[-1]
+            how = "Con ese alto y esa curva" if abs(float(w.get("curve") or 0)) >= 1 else "Con ese alto"
+            out.append({"kind": "crest", "title": "Pisa el escudo", "text": f"{how}, la {ch} tapa el escudo.",
+                        "old": f"«{name}» pisa el escudo"})
     return out
+
+
+def poster_warnings(d: dict) -> list[str]:
+    """Lo que no queda bien en un cartel montado: la palabra no cabe a su alto, o pisa el escudo."""
+    return [x["old"] for x in poster_issues(d)]
 
 
 def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None,

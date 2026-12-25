@@ -218,6 +218,31 @@ class StyleTabTest(unittest.TestCase):
         self.assertEqual(TSU.row_state(self.s, self.its[0]), ("all", "El de todos"))
         self.assertEqual(TSU.row_state(self.s, self.its[1]), ("all", "El de todos"))
 
+    def test_new_team_gets_the_style(self):
+        self.assertFalse(self.dlg.new_team_notice(self.its[0], ask=False))
+        self.s["style"] = {"word": {"font": "Arial"}}
+        it = TS.add_team(self.s, _cut(os.path.join(self.cfg, "n.png")), "Nuevo")
+        self.assertTrue(self.dlg.new_team_notice(it, ask=False))
+        TS.update_all(self.s, self.cfg)
+        self.assertEqual(word(G.load(it["design"]))["font"], "Arial")
+
+    def test_after_apply_warning_cards(self):
+        """Avisos con su salida: «Palabra larga» con «Bajar el alto» (solo ese equipo) o «Dejarla»."""
+        self.its[1]["category"] = "Prebenjamín"
+        dlg = TSU.ApplyDialog(None, self.cfg, self.s, self.its[0]["id"], {"word": {"cap": 0.55}}, sync=True)
+        self.addCleanup(dlg.deleteLater)
+        dlg.apply()
+        kinds = [x["kind"] for r in dlg.result_rows for x in r["warn"]]
+        self.assertIn("narrow", kinds)
+        r = next(r for r in dlg.result_rows if any(x["kind"] == "narrow" for x in r["warn"]))
+        issue = next(x for x in r["warn"] if x["kind"] == "narrow")
+        self.assertRegex(issue["text"], r"^Son \d+ letras y no caben a su ancho normal\.$")
+        self.assertEqual(issue["title"], "La letra queda muy estrecha")
+        dlg.fix(r["item"], "narrow")
+        it = next(i for i in self.s["items"] if i["id"] == r["item"])
+        self.assertLess(it["style"]["word"]["cap"], 0.55)
+        self.assertEqual(self.s["style"]["word"]["cap"], 0.55)              # el de todos no cambia
+
     def test_update_in_background(self):
         self.its[0]["team_dx"] = 0.05
         old = text(self.its[0]["design"])

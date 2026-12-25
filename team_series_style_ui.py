@@ -568,8 +568,8 @@ class ApplyDialog(QDialog):
             rows = []
             for it in s["items"]:
                 d = TS._design_of(it)
-                rows.append({"item": it["id"], "label": TS.label(s, it), "img": render_thumb(d, 200),
-                             "warn": TS.poster_warnings(d) if d else []})
+                rows.append({"item": it["id"], "label": TS.label(s, it), "img": render_thumb(d, 260),
+                             "warn": TS.poster_issues(d) if d else []})
             return step, rows
 
         def done(res):
@@ -636,7 +636,7 @@ class ApplyDialog(QDialog):
             box.setLayout(col)
             pic = QLabel()
             if r["img"] is not None:
-                pic.setPixmap(pixmap(r["img"]).scaledToWidth(118, Qt.SmoothTransformation))
+                pic.setPixmap(pixmap(r["img"]).scaledToWidth(124, Qt.SmoothTransformation))
             col.addWidget(pic)
             col.addWidget(VK.note(r["label"], "muted"))
             self.strip.addWidget(box)
@@ -646,30 +646,46 @@ class ApplyDialog(QDialog):
             for w in r["warn"]:
                 self.warn_box.addWidget(self._warn_card(r, w))
                 n += 1
+        self.warn_box.addStretch(1)
         self.warn_head.setVisible(bool(n))
         self.pages.setCurrentIndex(1)
 
-    def _warn_card(self, r: dict, text: str) -> QFrame:
+    def _warn_card(self, r: dict, issue: dict) -> QFrame:
+        """«Palabra larga» / «Choca con otra cosa»: el cartel, qué pasa y su salida (solo en ese equipo) o dejarla."""
         c = QFrame()
-        c.setObjectName("wsNotice")
-        c.setProperty("kind", "warn")
+        c.setObjectName("wsCard")
         v = QVBoxLayout(c)
-        crest = "pisa el escudo" in text
-        t = QLabel(f"{r['label']} · {'Pisa el escudo' if crest else 'La letra queda muy estrecha'}")
+        crest = issue["kind"] == "crest"
+        t = QLabel(f"{'Choca con otra cosa' if crest else 'Palabra larga'} · {r['label']}")
         t.setObjectName("noticeTitle")
         v.addWidget(t)
-        body = VK.note(text, "muted")
+        pic = QLabel()
+        if r.get("img") is not None:
+            pic.setPixmap(pixmap(r["img"]).scaledToWidth(240, Qt.SmoothTransformation))
+        pic.setAlignment(Qt.AlignCenter)
+        v.addWidget(pic)
+        box = QFrame()
+        box.setObjectName("wsNotice")
+        box.setProperty("kind", "warn")
+        bv = QVBoxLayout(box)
+        bt = QLabel("⚠  " + issue["title"])
+        bt.setObjectName("noticeTitle")
+        bv.addWidget(bt)
+        body = VK.note(issue["text"], "muted")
         body.setWordWrap(True)
-        v.addWidget(body)
+        bv.addWidget(body)
+        v.addWidget(box)
         h = QHBoxLayout()
-        fix = VK.button("Bajarla un poco" if crest else "Bajar el alto", "primary")
-        fix.clicked.connect(lambda: self.fix(r["item"], "crest" if crest else "narrow"))
+        fix = VK.button("Bajarla un poco" if crest else "Bajar el alto", "primary",
+                        tip="Solo en este equipo: el estilo de todos no cambia")
+        fix.clicked.connect(lambda: self.fix(r["item"], issue["kind"]))
         leave = VK.button("Dejarla", "ghost")
         leave.clicked.connect(c.hide)
         h.addWidget(fix)
         h.addWidget(leave)
         h.addStretch(1)
         v.addLayout(h)
+        c.setMaximumWidth(380)
         return c
 
     def fix(self, item: str, kind: str) -> None:
@@ -695,8 +711,8 @@ class ApplyDialog(QDialog):
             ctx.__exit__(None, None, None)
         for r in self.result_rows:
             if r["item"] == item:
-                r["warn"] = TS.poster_warnings(d)
-                r["img"] = render_thumb(d, 200)
+                r["warn"] = TS.poster_issues(d)
+                r["img"] = render_thumb(d, 260)
         self._show_after()
 
     def undo_all(self) -> None:
