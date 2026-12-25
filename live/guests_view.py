@@ -34,7 +34,8 @@ from .ui_kit import CHIP, LIVE, Dot, Figure, Note, Option, Plain, QrView, Switch
 
 MONTHS = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 WHY = {"yo": "Salgo yo", "menor": "Es un menor", "otro": "Otro motivo"}
-STATES = {"queue": "en cola", "pick": "sin elegir", "off": "quitada", "wall": "quitada", "gone": "la pidieron quitar", "blocked": "no sale"}
+STATES = {"queue": "en cola", "pick": "sin elegir", "off": "quitada", "wall": "quitada", "gone": "la pidieron quitar", "blocked": "no sale",
+          "up": "subiendo", "stuck": "quitándose", "failed": "no se puede"}
 ERRORS = {"keys": "Falta la clave de esta galería en el equipo. Se guardó con otro usuario de Windows o en otro PC.",
           "clave": "El servidor no reconoce la clave de esta galería.", "off": "La galería de invitados está sin encender en este equipo.",
           "photo": "Lo que ha llegado no es una foto que se pueda abrir.", "not_found": "Ya no está: se ha resuelto en otro sitio."}
@@ -73,6 +74,14 @@ def about(cfg: str) -> dict:
         return {k: str(d.get(k) or "") for k in ("studio", "contact")}
     except (OSError, ValueError, AttributeError):
         return {"studio": "", "contact": ""}
+
+
+def save_about(cfg: str, **kw) -> None:
+    try:
+        os.makedirs(os.path.dirname(_about_path(cfg)), exist_ok=True)
+        ST.write_atomic(_about_path(cfg), json.dumps(dict(about(cfg), **kw), ensure_ascii=False).encode("utf-8"))
+    except OSError:
+        pass
 
 
 def print_cards(printer, link: str, title: str, studio: str) -> None:
@@ -275,49 +284,9 @@ class NamesDialog(QDialog):
         return sorted_moments(out) if self.timed else out
 
 
-class GuestsPage(VK.Page):
-    show_photo = Signal(str)                                # «Ver»: abrirla en Revisar
-    changed = Signal()                                      # el enlace o lo que espera: la sala y la navegación lo enseñan
-    wall_qr = Signal(bool)
+class Bits:
+    """Piezas y diálogos de las páginas de invitados (servidor, nube y wifi)."""
 
-    def __init__(self, cfg: str):
-        super().__init__(tr("Galería para los invitados"), "")
-        self.cfg, self.s, self.g, self.name = cfg, None, None, ""
-        self.view, self.filter, self.at = "", "", 0         # setup | open | inbox
-        self.days: int | None = G.DAYS                      # None = la fecha no se toca
-        self.marks_pm: dict = {}
-        self.cell = QSize(170, 118)
-        self._thumbs: dict[tuple, QPixmap | None] = {}
-        self._looks: dict[str, QPixmap | None] = {}
-        self._busy: set[str] = set()
-        self._filling = self._was_open = False
-        self._sig: dict[str, object] = {}
-        self._was = (-1, None)
-        self.on_wall = lambda: False
-        self.loaded = _Loaded()
-        self.loaded.done.connect(self._thumb_ready)
-        self.pool = QThreadPool(self)
-        self.pool.setMaxThreadCount(2)
-        self.said_ = _Said()
-        self.said_.done.connect(self._net_done)
-        self.net = QThreadPool(self)
-        self.net.setMaxThreadCount(1)
-        self.status = Dot("")
-        self.head_row.addWidget(self.status, 0, Qt.AlignVCenter)
-        self.b_side = self.ghost("")
-        self.b_side.setMinimumHeight(40)
-        self.b_side.clicked.connect(self._side)
-        self.alerts = QVBoxLayout()
-        self.alerts.setSpacing(8)
-        self.add(self.alerts)
-        self.w = {"setup": self._setup(), "open": self._open(), "inbox": self._inbox()}
-        for w in self.w.values():
-            self.add(w, 1)
-        self.fill()
-        self.timer = QTimer(self, interval=5000, timeout=self.refresh)
-        self._go("setup")
-
-    # ------------------------------------------------------------------ construcción
     @staticmethod
     def _columns(*cards) -> QWidget:
         w = QWidget()
@@ -382,6 +351,88 @@ class GuestsPage(VK.Page):
         card.add(h)
         return sw
 
+    # ------------------------------------------------------------------ diálogos (sustituibles en pruebas)
+    def _ask(self, title: str, text: str, yes: str, no: str = "") -> bool:
+        b = QMessageBox(QMessageBox.Question, title, text, parent=self)
+        ok = b.addButton(yes, QMessageBox.AcceptRole)
+        b.setDefaultButton(b.addButton(no or tr("Cancelar"), QMessageBox.RejectRole))
+        b.exec()
+        return b.clickedButton() is ok
+
+    def _ask_text(self, title: str, label: str) -> str:
+        text, ok = QInputDialog.getText(self, title, label)
+        return text if ok else ""
+
+    def _ask_date(self, at: float) -> float | None:
+        d = QDialog(self)
+        d.setWindowTitle(tr("¿Hasta qué día?"))
+        v = QVBoxLayout(d)
+        cal = QCalendarWidget()
+        cal.setMinimumDate(QDate.currentDate().addDays(1))
+        cal.setMaximumDate(QDate.currentDate().addDays(365))
+        cal.setSelectedDate(dt.date.fromtimestamp(at))
+        v.addWidget(cal)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText(tr("Elegir"))
+        bb.button(QDialogButtonBox.Cancel).setText(tr("Cancelar"))
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        v.addWidget(bb)
+        got = self._exec(d) == QDialog.Accepted
+        q = cal.selectedDate()
+        d.deleteLater()
+        return dt.datetime(q.year(), q.month(), q.day(), 23, 59).timestamp() if got else None
+
+    def _warn(self, text: str) -> None:
+        QMessageBox.warning(self, "PhootFlow", text)
+
+    def _exec(self, dlg) -> int:
+        return dlg.exec()
+
+
+class GuestsPage(Bits, VK.Page):
+    show_photo = Signal(str)                                # «Ver»: abrirla en Revisar
+    changed = Signal()                                      # el enlace o lo que espera: la sala y la navegación lo enseñan
+    wall_qr = Signal(bool)
+
+    def __init__(self, cfg: str):
+        super().__init__(tr("Galería para los invitados"), "")
+        self.cfg, self.s, self.g, self.name = cfg, None, None, ""
+        self.view, self.filter, self.at = "", "", 0         # setup | open | inbox
+        self.days: int | None = G.DAYS                      # None = la fecha no se toca
+        self.marks_pm: dict = {}
+        self.cell = QSize(170, 118)
+        self._thumbs: dict[tuple, QPixmap | None] = {}
+        self._looks: dict[str, QPixmap | None] = {}
+        self._busy: set[str] = set()
+        self._filling = self._was_open = False
+        self._sig: dict[str, object] = {}
+        self._was = (-1, None)
+        self.on_wall = lambda: False
+        self.loaded = _Loaded()
+        self.loaded.done.connect(self._thumb_ready)
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(2)
+        self.said_ = _Said()
+        self.said_.done.connect(self._net_done)
+        self.net = QThreadPool(self)
+        self.net.setMaxThreadCount(1)
+        self.status = Dot("")
+        self.head_row.addWidget(self.status, 0, Qt.AlignVCenter)
+        self.b_side = self.ghost("")
+        self.b_side.setMinimumHeight(40)
+        self.b_side.clicked.connect(self._side)
+        self.alerts = QVBoxLayout()
+        self.alerts.setSpacing(8)
+        self.add(self.alerts)
+        self.w = {"setup": self._setup(), "open": self._open(), "inbox": self._inbox()}
+        for w in self.w.values():
+            self.add(w, 1)
+        self.fill()
+        self.timer = QTimer(self, interval=5000, timeout=self.refresh)
+        self._go("setup")
+
+    # ------------------------------------------------------------------ construcción
     def _setup(self) -> QWidget:
         a, b, c = VK.Card(tr("El evento")), VK.Card(tr("Qué fotos ven")), VK.Card(tr("Marca de agua"))
         self.f: dict[str, QLineEdit] = {}
@@ -824,11 +875,7 @@ class GuestsPage(VK.Page):
         except (G.GuestError, OSError, RuntimeError) as e:
             return self._warn(error_text(getattr(e, "code", type(e).__name__)))
         ev = self.g.state()["event"]
-        try:
-            os.makedirs(os.path.dirname(_about_path(self.cfg)), exist_ok=True)
-            ST.write_atomic(_about_path(self.cfg), json.dumps({k: ev[k] for k in ("studio", "contact")}, ensure_ascii=False).encode("utf-8"))
-        except OSError:
-            pass
+        save_about(self.cfg, studio=ev["studio"], contact=ev["contact"])
         self._go("open")
 
     # ------------------------------------------------------------------ abierta
@@ -1206,41 +1253,3 @@ class GuestsPage(VK.Page):
         elif what == "answer":
             self.ask_said.hide()
         self.refresh()
-
-    # ------------------------------------------------------------------ diálogos (sustituibles en pruebas)
-    def _ask(self, title: str, text: str, yes: str, no: str = "") -> bool:
-        b = QMessageBox(QMessageBox.Question, title, text, parent=self)
-        ok = b.addButton(yes, QMessageBox.AcceptRole)
-        b.setDefaultButton(b.addButton(no or tr("Cancelar"), QMessageBox.RejectRole))
-        b.exec()
-        return b.clickedButton() is ok
-
-    def _ask_text(self, title: str, label: str) -> str:
-        text, ok = QInputDialog.getText(self, title, label)
-        return text if ok else ""
-
-    def _ask_date(self, at: float) -> float | None:
-        d = QDialog(self)
-        d.setWindowTitle(tr("¿Hasta qué día?"))
-        v = QVBoxLayout(d)
-        cal = QCalendarWidget()
-        cal.setMinimumDate(QDate.currentDate().addDays(1))
-        cal.setMaximumDate(QDate.currentDate().addDays(365))
-        cal.setSelectedDate(dt.date.fromtimestamp(at))
-        v.addWidget(cal)
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText(tr("Elegir"))
-        bb.button(QDialogButtonBox.Cancel).setText(tr("Cancelar"))
-        bb.accepted.connect(d.accept)
-        bb.rejected.connect(d.reject)
-        v.addWidget(bb)
-        got = self._exec(d) == QDialog.Accepted
-        q = cal.selectedDate()
-        d.deleteLater()
-        return dt.datetime(q.year(), q.month(), q.day(), 23, 59).timestamp() if got else None
-
-    def _warn(self, text: str) -> None:
-        QMessageBox.warning(self, "PhootFlow", text)
-
-    def _exec(self, dlg) -> int:
-        return dlg.exec()

@@ -21,7 +21,8 @@ import time
 from PySide6.QtCore import QEventLoop, QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QProgressBar, QProgressDialog, QPushButton, QVBoxLayout, QWidget)
+                               QMessageBox, QProgressBar, QProgressDialog, QPushButton, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 import icons as I
 import session_presets as SP
@@ -31,12 +32,14 @@ from workspaces import view_kit as VK
 
 from . import deliver as DL
 from . import events as EV
+from . import cloud as CL
 from . import guests as GU
 from . import receive as RC
 from . import session as L
 from . import store as ST
 from .close_view import ClosePage, PlanThread
 from .guests_view import GuestsPage
+from .sharing_view import SharePage
 from .now_view import NowPage
 from .receive_view import PHONE, ReceivePage
 from .review_view import ALL, ReviewPage
@@ -116,12 +119,30 @@ def _left(seconds: float) -> str:
     return tr("menos de 1 min") if m < 1 else tr("{n} min").format(n=m) if m < 60 else tr("{h} h {m} min").format(h=m // 60, m=m % 60)
 
 
+class GuestWays(QStackedWidget):
+    """La página «Invitados»: con tu nube o, si está encendido, el servidor propio (D-395: para cuando PhootFlow esté a la venta)."""
+
+    def __init__(self, share: SharePage, server: GuestsPage):
+        super().__init__()
+        self.addWidget(share)
+        self.addWidget(server)
+
+    def choose(self, server: bool) -> None:
+        self.setCurrentIndex(int(bool(server)))
+
+    def refresh(self) -> None:
+        for i in range(self.count()):                           # también sin mirarla: el código de la sala
+            self.widget(i).refresh()
+
+
 class LiveView(QWidget):
     def __init__(self, cfg_dir: str, host=None, session_kw: dict | None = None):
         super().__init__()
         self.cfg, self.host, self._kw = cfg_dir, host, dict(session_kw or {})
         self.s: L.LiveSession | None = None
         self.guests: GU.Guests | None = None                    # la galería de invitados del evento abierto
+        self.cloud: CL.Cloud | None = None                      # las fotos para los invitados en el Drive del fotógrafo
+        self.cloud_drive = None                                 # las pruebas ponen aquí un Drive simulado
         self.desk: RC.Desk | None = None                        # lo que llega de la cámara y del móvil
         self.desk_kw: dict = {}
         self.info: dict = {}                                    # {name, preset, values, propose} del evento abierto
@@ -170,7 +191,12 @@ class LiveView(QWidget):
         self.gpage.changed.connect(self._guests_changed)
         self.gpage.wall_qr.connect(lambda on: self.wall.set("qr", on))
         self.gpage.on_wall = lambda: bool(self.wall.opts["qr"])
-        self.frame.add_page("guests", tr("Invitados"), "qr", self.gpage)
+        self.share = SharePage(self.cfg)
+        self.share.changed.connect(self._guests_changed)
+        self.share.wall_qr.connect(lambda on: self.wall.set("qr", on))
+        self.share.on_wall = self.gpage.on_wall
+        self.ways = GuestWays(self.share, self.gpage)           # con tu nube; o la del servidor propio, si algún día se enciende
+        self.frame.add_page("guests", tr("Invitados"), "qr", self.ways)
         self.badge = QLabel("", self.frame.nav.viewport())      # cuántas cosas hay en la bandeja
         self.badge.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.badge.setAlignment(Qt.AlignCenter)
@@ -483,8 +509,8 @@ class LiveView(QWidget):
         self.b_wall.setEnabled(on)
         self.b_guests.setEnabled(on)
         self.b_receive.setVisible(on)
-        self.published.setText(tr("La galería está abierta: sale lo que has elegido en «Invitados», en copias reducidas.") if on and self.guests and
-                               self.guests.is_open() else tr("Ahora mismo no se publica nada: todo se queda en este equipo."))
+        self.published.setText(tr("La galería está abierta: sale lo que has elegido en «Invitados», en copias reducidas.") if on and
+                               (self.guests and self.guests.is_open() or self.cloud and self.cloud.is_open()) else tr("Ahora mismo no se publica nada: todo se queda en este equipo."))
         self.path.setText(self.folder)
         self.path.setToolTip(self.folder)
         self.path.setCursorPosition(len(self.folder))              # lo que distingue una carpeta es el final
@@ -643,6 +669,11 @@ class LiveView(QWidget):
         self.desk = RC.Desk(self.cfg, s, self.info["name"], self.bridge.poke, **self.desk_kw)
         self.receive.bind(s, self.desk)
         self.gpage.bind(s, self.guests, self.info["name"])
+        self.cloud = CL.Cloud(self.cfg, s, self.cloud_drive, self.bridge.poke)
+        self.share.bind(s, self.cloud, self.info["name"])
+        self.ways.choose(GU.enabled(self.cfg) and not self.cloud.is_open() or self.guests.is_open())
+        if self.cloud.is_open():
+            self.cloud.start()
         if self.guests.is_open():
             self.guests.start()
         for k in ("now", "review", "wall", "guests"):
@@ -680,13 +711,15 @@ class LiveView(QWidget):
             self.preparing = self.delivery = None
             for page in (self.receive, self.wall, self.now, self.review, self.close_page):
                 page.bind(None)
-            g, d, self.guests, self.desk = self.guests, self.desk, None, None
+            g, d, c, self.guests, self.desk, self.cloud = self.guests, self.desk, self.cloud, None, None, None
             self.gpage.bind(None)
+            self.share.bind(None)
             self._guests_changed()
 
             def off():                                          # lo que esté subiendo o llegando acaba su trozo
                 d.stop()
                 g.stop()
+                c.stop()
             halt = threading.Thread(target=off, daemon=True)
             halt.start()
             self._wait(lambda ms: (halt.join(ms / 1000), not halt.is_alive() and not self.gpage.waiting())[1])
@@ -743,7 +776,7 @@ class LiveView(QWidget):
             self.frame.page(page).refresh()
         if page == "receive":
             self.receive.refresh()
-        self.gpage.refresh()                                    # también sin mirarla: el código de la sala y lo que espera
+        self.ways.refresh()                                     # también sin mirarla: el código de la sala y lo que espera
 
     def _page(self, key: str) -> None:
         if key == "receive":                                    # sigue marcado «En directo»: es parte de él
@@ -761,7 +794,7 @@ class LiveView(QWidget):
     # ------------------------------------------------------------------ invitados y recibir
     def _guests_changed(self) -> None:
         n, g = self.gpage.badge(), self.guests
-        self.wall.set_link(g.link() if g is not None and not g.state().get("closing") else "")
+        self.wall.set_link(self.share.link() or (g.link() if g is not None and not g.state().get("closing") else ""))
         self.badge.setText(str(n) if n < 100 else "99+")
         self.badge.adjustSize()
         r = self.frame.nav.visualItemRect(self.frame.nav.item(self.frame.keys().index("guests")))
@@ -939,6 +972,7 @@ class LiveView(QWidget):
         """Al salir del espacio: el directo sigue recibiendo; lo decidido ya está guardado."""
 
     def shutdown(self) -> None:
+        self.share.stop()
         self.stop_event(quiet=True)                             # nada impide cerrar el programa
 
     # ------------------------------------------------------------------ diálogos (sustituibles en pruebas)

@@ -53,6 +53,7 @@ class Base(TV.Base):
         self.v.desk_kw = dict(address=lambda: "127.0.0.1", ports=(0, 0), min_free=0)
         self.begin()
         self.p = self.v.gpage
+        self.v.ways.choose(True)                                # la galería con servidor, aunque esté apagado
         self.p._ask = mock.Mock(return_value=True)
         self.p._warn = mock.Mock()
 
@@ -105,6 +106,7 @@ class Off(Base):
         self.assertFalse(self.v.guests.is_open())
         self.v.stop_event()                                     # lo preparado sigue ahí
         self.v.resume_event({"folder": self.folder})
+        self.v.ways.choose(True)
         self.v.frame.go("guests")
         app.processEvents()
         self.assertEqual(self.p.f["studio"].text(), "Estudio Luz")
