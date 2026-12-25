@@ -14,10 +14,12 @@ Reglas (D-360): nunca se añade comida; lo que parece de la comida se deja y lo 
 un montaje y queda apuntado en el archivo."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
 import os
+import threading
 import time
 import uuid
 
@@ -189,13 +191,42 @@ def relink(doc: dict, folder: str) -> int:
     return n
 
 
-def made_of(ph: dict) -> list:
-    """Con qué se hace el resultado: lo elegido y el archivo de la foto (tamaño y fecha)."""
+_SEEN = threading.local()
+
+
+@contextlib.contextmanager
+def seen(memo: dict):
+    """Mientras dura, lo que ya se miró en el disco no se vuelve a mirar (`memo` lo guarda y lo vacía quien llama). Con 300
+    platos, cada cambio miraba miles de archivos."""
+    _SEEN.memo = memo
     try:
-        st = os.stat(ph["path"])
-        f = [st.st_size, int(st.st_mtime)]
-    except OSError:
-        f = None
+        yield
+    finally:
+        _SEEN.memo = None
+
+
+def _once(what: str, path: str, fn):
+    memo = getattr(_SEEN, "memo", None)
+    if memo is None:
+        return fn(path)
+    k = (what, path)
+    if k not in memo:
+        memo[k] = fn(path)
+    return memo[k]
+
+
+def is_file(path: str) -> bool:
+    return _once("file", path, os.path.isfile)
+
+
+def _look(path: str) -> str | None:
+    import product.cutout as CO
+    return CO.look(path) or None                    # el archivo y lo repasado en Studio o Edits
+
+
+def made_of(ph: dict) -> list:
+    """Con qué se hace el resultado: lo elegido y cómo está la foto (el archivo y lo hecho en Studio o Edits)."""
+    f = _once("look", ph["path"], _look)
     plan = json.dumps([ph["plan"], ph["name"]], sort_keys=True, ensure_ascii=False)
     return [hashlib.sha256(plan.encode()).hexdigest()[:16], f]
 
@@ -205,7 +236,7 @@ def saved_state(ph: dict) -> str:
     d = ph.get("delivered") or {}
     if not d.get("files"):
         return "none"
-    if not all(os.path.isfile(f["path"]) for f in d["files"]):
+    if not all(is_file(f["path"]) for f in d["files"]):
         return "gone"
     was, now = d.get("of"), made_of(ph)
     if not was:

@@ -157,7 +157,7 @@ def issues(doc: dict) -> list[str]:
         "{n} fotos no se encuentran y sus platos salen sin ellas")
     say([d["name"] for d, p in withp if photo_file(p) and FM.saved_state(p) != "current"],
         "Una foto no está guardada con lo último que has hecho («Guardar todo» en Entrega)",
-        "{n} fotos no están guardadas con lo último que has hecho («Guardar todas» en Entrega)")
+        "{n} fotos no están guardadas con lo último que has hecho («Guardar todas las fotos», en Entrega)")
     return out
 
 
@@ -166,7 +166,7 @@ def photo_file(ph: dict | None) -> str:
     if ph is None:
         return ""
     f = next((f["path"] for f in (ph.get("delivered") or {}).get("files", []) if f["dest"] == "menu"), "")
-    return next((p for p in (f, ph["path"]) if p and os.path.isfile(p)), "")
+    return next((p for p in (f, ph["path"]) if p and FM.is_file(p)), "")
 
 
 def _texts(d: dict) -> dict:
@@ -419,7 +419,12 @@ def check_pdf(doc: dict) -> list[dict]:
     fl = load(doc)
     if fl is None:
         raise ValueError("No se encuentra la carta en FLOW: vuelve a montarla.")
-    return [i for i in PR.preflight(fl, PR.generic_profile(), G.ImageCache(), "pdf") if i["level"] != "info"]
+    out = [i for i in PR.preflight(fl, PR.generic_profile(), G.ImageCache(), "pdf") if i["level"] != "info"]
+    for i in out:
+        if "ICC" in i["message"]:                       # el de FLOW es para quien conoce los perfiles
+            i["message"] = ("Los colores pueden salir algo distintos en papel. Si tu imprenta te da su perfil de color, "
+                            "ponlo en FLOW antes de sacar el PDF.")
+    return out
 
 
 def write_pdf(doc: dict, path: str) -> str:

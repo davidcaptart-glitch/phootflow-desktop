@@ -1,12 +1,11 @@
 """FOOD STUDIO (Comida): la ventana del espacio (Qt), lámina aprobada D-360 «Comida», seis pantallas.
 
-- Panel: las cartas guardadas y cómo va cada una.
+- Panel: las cartas guardadas, cómo va cada una y «La carta» (los platos y la carta completa en FLOW, `food.menu_view`).
 - Fotos: las fotos de los platos (por referencia: el original nunca cambia).
 - Mejorar: 1 «De una foto normal…» (seis propuestas con antes y después), 2 «¿Cuánto?» (suave, recomendado o fuerte, y
   lo que no tiene arreglo), 3 «Limpiar el plato» (tú decides qué se quita) y 4 «Fondo» (el tuyo u otro).
 - Entrega: 5 «Un recorte para cada sitio» (carta, redes, historia y web) y 6 «Entrega» (guardar todo y las plantillas
   de GRAPHICS).
-- Próximamente: «La carta entera».
 
 La lógica está en food/model, enhance, crops y deliver (sin Qt). Nunca se añade comida.
 """
@@ -17,7 +16,7 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider,
@@ -28,6 +27,7 @@ import food.crops as FC
 import food.deliver as FD
 import food.enhance as FE
 import food.model as FM
+import food.menu_view as FMV
 import food.store as FS
 import icons as I
 import theme as T
@@ -40,6 +40,7 @@ TITLE = "FOOD STUDIO"
 IMG_EXT = "Fotos (*.jpg *.jpeg *.png *.tif *.tiff *.webp *.heic *.arw *.nef *.cr2 *.cr3 *.dng *.raf *.orf *.rw2)"
 STEP_ICON = {"clean": "wand", "light": "sun", "color": "palette", "texture": "detail", "background": "image",
              "straighten": "refresh"}
+SAVED = {"changed": "cambiada: guárdala otra vez", "gone": "faltan sus archivos: guárdala otra vez"}
 VIEW_PX = 1000            # vista grande
 CARD_PX = 420             # tarjetas (niveles, fondos, recortes)
 
@@ -53,6 +54,10 @@ def note(text: str, kind: str = "muted") -> QLabel:
     return lab
 
 
+def _n(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
 def _qimage(rgb8) -> QImage:
     h, w = rgb8.shape[:2]
     return QImage(rgb8.data, w, h, 3 * w, QImage.Format_RGB888).copy()
@@ -62,6 +67,7 @@ class _Job(QThread):
     """Una cuenta en un hilo; `done(gen, resultado)` o `failed(gen, texto)`."""
     done = Signal(int, object)
     failed = Signal(int, str)
+    step = Signal(object)
 
     def __init__(self, gen, fn, parent=None):
         super().__init__(parent)
@@ -312,7 +318,7 @@ class Row(QFrame):
 
 
 # ------------------------------------------------------------------ la ventana
-class FoodView(QWidget):
+class FoodView(QWidget, FMV.MenuMixin):
     def __init__(self, cfg_dir: str, host=None):
         super().__init__()
         self.cfg = cfg_dir
@@ -330,6 +336,10 @@ class FoodView(QWidget):
         self._spots_before: list | None = None
         self._thumbs: dict = {}
         self._thumbs_busy = False
+        self._measuring: set = set()        # fotos que se están mirando por primera vez
+        self._unreadable: set = set()
+        self._saving = False                # guardando en Entrega
+        self._stop = False
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.render_timer = QTimer(self, singleShot=True, interval=180, timeout=self._render_current)
 
@@ -382,6 +392,7 @@ class FoodView(QWidget):
         m.addAction("Duplicar esta carta", self.duplicate_project)
         m.addSeparator()
         m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        m.addAction("Volver a una versión…", lambda: self.restore_version())
         m.addSeparator()
         m.addAction(I.icon("trash", 16), "Eliminar esta carta (a la papelera)", self.delete_project)
         b.setMenu(m)
@@ -400,7 +411,8 @@ class FoodView(QWidget):
         pg = VK.Page("Comida", "Fotos de platos para la carta, las redes y la web. Nunca se añade comida.")
         self.p_list = QListWidget()
         self.p_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        c = pg.card("Tus cartas")
+        c, c2 = pg.row("Tus cartas", "Esta carta")
+        self.p_list.setMaximumHeight(110)
         c.add(self.p_list, 1)
         row = QHBoxLayout()
         row.addWidget(pg.primary("Nueva carta", "plus"))
@@ -412,7 +424,9 @@ class FoodView(QWidget):
         row.addStretch(1)
         c.layout().addLayout(row)
         self.p_summary = note("", "muted")
-        pg.card("Esta carta").add(self.p_summary)
+        c2.add(self.p_summary)
+        c2.layout().addStretch(1)
+        self._menu_card(pg)
         pg.fill()
         self.panel_pg = pg
         return pg
@@ -425,6 +439,9 @@ class FoodView(QWidget):
         self.ph_list.setResizeMode(QListWidget.Adjust)
         self.ph_list.setSpacing(8)
         self.ph_list.itemDoubleClicked.connect(lambda it: (self.pick(it.data(Qt.UserRole)), self.frame.go("improve")))
+        self.ph_lost = VK.Notice("warn", "Decir dónde están…", lambda: self.find_photos())
+        self.ph_lost.say("")
+        pg.add(self.ph_lost)
         c = pg.card("", 1)
         c.add(self.ph_list, 1)
         row = QHBoxLayout()
@@ -685,6 +702,14 @@ class FoodView(QWidget):
         save.clicked.connect(self.save_all)
         back = VK.button("‹ Recortes", "ghost")
         back.clicked.connect(lambda: self.show_step("crops"))
+        self.b_all = VK.button("Guardar todas las fotos", "ghost")
+        self.b_all.setToolTip("Guarda las que has mejorado y aún no están guardadas con lo último")
+        self.b_all.clicked.connect(lambda: self.save_every())
+        self.b_stop = VK.button("Parar", "ghost")
+        self.b_stop.setToolTip("Acaba la que está guardando y para. Lo guardado se queda")
+        self.b_stop.clicked.connect(self.stop_saving)
+        self.b_stop.hide()
+        self.b_save = save
         for b in (back, gr, save):
             h.addWidget(b)
         left.addLayout(h)
@@ -729,6 +754,8 @@ class FoodView(QWidget):
         self.b_same.clicked.connect(self.same_on_others)
         right.addWidget(self.b_same)
         right.addWidget(note("Cada una se revisa antes de guardar.", "faint"))
+        right.addWidget(self.b_all)
+        right.addWidget(self.b_stop)
         side = QWidget()
         side.setFixedWidth(260)
         side.setLayout(right)
@@ -748,6 +775,7 @@ class FoodView(QWidget):
             self._refresh_all()
 
     def _set_doc(self, doc: dict | None) -> None:
+        self._forget_disk()
         self.doc = doc
         self.hist = FH.History(doc) if doc is not None else None
         self._imgs.clear()
@@ -758,6 +786,8 @@ class FoodView(QWidget):
         self._refresh_all()
 
     def new_project(self, name: str | None = None) -> None:
+        if self._busy():
+            return
         self.save_now()
         if name is None:
             name, ok = QInputDialog.getText(self, "Nueva carta", "Nombre de la carta o de la sesión:", text="Carta nueva")
@@ -769,6 +799,8 @@ class FoodView(QWidget):
         self.frame.go("photos")
 
     def open_project(self, pid: str) -> None:
+        if self._busy():
+            return
         self.save_now()
         try:
             doc = FS.STORE.recover(self.cfg, pid, FS.STORE.load(self.cfg, pid),
@@ -792,13 +824,18 @@ class FoodView(QWidget):
         self.open_project(doc["id"])        # pasa por recuperar, como abrirla de la lista
 
     def duplicate_project(self) -> None:
-        if self.doc is None:
+        if self.doc is None or self._busy():
             return
         self.save_now()
-        self._set_doc(FS.STORE.duplicate(self.cfg, self.doc, f"{self.doc['name']} (copia)"))
+        d = FS.STORE.duplicate(self.cfg, self.doc, f"{self.doc['name']} (copia)")
+        for p in d["photos"]:                   # lo guardado y la carta montada son de la otra: aquí se hacen nuevos
+            p["delivered"] = {}
+        d["menu"] = {}
+        FS.STORE.save(self.cfg, d)
+        self._set_doc(d)
 
     def delete_project(self) -> None:
-        if self.doc is None or not self._ask(f"¿Eliminar «{self.doc['name']}»? Va a la papelera; las fotos no se tocan."):
+        if self.doc is None or self._busy() or not self._ask(f"¿Eliminar «{self.doc['name']}»? Va a la papelera; las fotos no se tocan."):
             return
         FS.STORE.delete(self.cfg, self.doc["id"])
         self._set_doc(None)
@@ -834,12 +871,41 @@ class FoodView(QWidget):
         self._swap(self.hist.redo() if self.hist else None)
 
     def _swap(self, doc: dict | None) -> None:
-        if doc is None:
+        if doc is not None:
+            self._replace(doc)
+            self.save_timer.start()
+            self._refresh_all()
+
+    def restore_version(self, path: str | None = None) -> None:
+        if self.doc is None or self._busy():
             return
+        if path is None:
+            vs = FS.STORE.versions(self.cfg, self.doc["id"])
+            if not vs:
+                self._info("Esta carta todavía no tiene versiones guardadas.")
+                return
+            names = [time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(x["when"]))
+                     + (f"  ·  {x['label']}" if x["label"] else "") for x in vs]
+            choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
+            if not ok:
+                return
+            path = vs[names.index(choice)]["path"]
+        self.save_now()
+        FS.STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+        self._replace(dict(FS.STORE.restore_version(path), id=self.doc["id"]))
+        self._changed("Volver a una versión")
+
+    def _replace(self, doc: dict) -> None:
+        # lo que ya ha pasado no se deshace: los archivos guardados y la carta montada en FLOW siguen ahí
+        done = {p["id"]: p["delivered"] for p in self.doc["photos"] if p["delivered"]}
+        menu = self.doc["menu"]
         self.doc.clear()
         self.doc.update(FM.normalize(doc))
-        self.save_timer.start()
-        self._refresh_all()
+        for p in self.doc["photos"]:
+            p["delivered"] = done.get(p["id"], p["delivered"])
+        self.doc["menu"] = menu or self.doc["menu"]
+        if FM.photo(self.doc, self.cur) is None:
+            self.cur = self.doc["photos"][0]["id"] if self.doc["photos"] else ""
 
     def save_now(self) -> None:
         self.save_timer.stop()
@@ -854,15 +920,19 @@ class FoodView(QWidget):
             self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
-        self.save_now()
+        self._stop = True                       # acaba la foto que está guardando y para
         for j in list(self.jobs):
-            j.wait(3000)
+            j.wait(60000 if self._saving else 3000)
+        QCoreApplication.sendPostedEvents()     # lo último que han contado los trabajos (qué se ha guardado)
+        self.save_now()
 
     # ------------------------------------------------------------------ fotos
     def photo(self) -> dict | None:
         return FM.photo(self.doc, self.cur) if self.doc and self.cur else None
 
     def add_photos(self, paths=None) -> None:
+        if self._busy():
+            return
         if self.doc is None:
             self.new_project("Carta nueva")
         paths = paths if paths else self._pick_files("Añadir fotos de platos")
@@ -920,12 +990,33 @@ class FoodView(QWidget):
         self.jobs.append(j)
         j.start()
 
+    def _bg(self, fn, done, failed, step=None) -> None:
+        """Un trabajo que tiene que acabar aunque cambies de foto (medir, guardar, el PDF). Con `step`, a `fn` se le da una
+        función para contar cómo va: lo que cuente llega a `step(dato)` en la ventana."""
+        if self.sync:
+            try:
+                res = fn(step) if step else fn()
+            except Exception as e:  # noqa: BLE001
+                failed(claro(e))
+                return
+            done(res)
+            return
+        j = _Job(0, fn, self)
+        if step:
+            j.fn = lambda: fn(j.step.emit)
+            j.step.connect(step)
+        j.done.connect(lambda _g, r: done(r))
+        j.failed.connect(lambda _g, t: failed(t))
+        j.finished.connect(lambda: self.jobs.remove(j) if j in self.jobs else None)
+        self.jobs.append(j)
+        j.start()
+
     def _key(self, ph: dict, side: int, level=None, plan=None) -> str:
-        return json.dumps([ph["path"], side, level, plan if plan is not None else ph["plan"]], sort_keys=True)
+        return json.dumps([FE._key(ph["path"], side), level, plan if plan is not None else ph["plan"]], sort_keys=True)
 
     def image(self, ph: dict, side: int, level=None, plan=None, original=False) -> QImage:
         """La foto (o el original) a `side`, con caché. En el hilo que la pida."""
-        k = "orig" + ph["path"] + str(side) if original else self._key(ph, side, level, plan)
+        k = "orig" + str(FE._key(ph["path"], side)) if original else self._key(ph, side, level, plan)
         if k not in self._imgs:
             if original:
                 rgb = FE.load(ph["path"], side)
@@ -941,7 +1032,13 @@ class FoodView(QWidget):
         self._thumbs_busy = True
 
         def work():
-            return {p: _qimage(FE.to8(FE.load(p, 240))) for p in paths}
+            out = {}
+            for p in paths[:12]:                    # de doce en doce: se van viendo
+                try:
+                    out[p] = _qimage(FE.to8(FE.load(p, 240)))
+                except Exception:  # noqa: BLE001 - una foto dañada no deja a las demás sin miniatura
+                    out[p] = QImage()
+            return out
 
         def done(res):
             self._thumbs_busy = False
@@ -951,22 +1048,54 @@ class FoodView(QWidget):
                 self._refresh_photos()
             finally:
                 self._loading = False
+        self._bg(work, done, lambda _t: setattr(self, "_thumbs_busy", False))
 
-        if self.sync:
-            done(work())
-            return
-        j = _Job(0, work, self)
-        j.done.connect(lambda _g, r: done(r))
-        j.failed.connect(lambda _g, _t: setattr(self, "_thumbs_busy", False))
-        j.finished.connect(lambda: self.jobs.remove(j) if j in self.jobs else None)
-        self.jobs.append(j)
-        j.start()
+    def _measure(self, photos: list[dict], then=None) -> None:
+        """Medir y proponer la primera vez que se mira una foto, sin parar la ventana (lo que tú cambias después manda)."""
+        todo = [(p["id"], p["path"]) for p in photos if not p["plan"]["proposed"] and p["id"] not in self._measuring
+                and p["path"] not in self._unreadable]
+        doc = self.doc
+        self._measuring |= {i for i, _p in todo}
 
-    def _analyze(self, ph: dict) -> None:
-        """La primera vez que se mira una foto: medir y proponer (lo que tú cambias después manda)."""
+        def work(tell):
+            out = {}
+            for k, (pid, path) in enumerate(todo):
+                if self._stop:
+                    break
+                try:
+                    out[pid] = FE.analyze(path)
+                except Exception as e:  # noqa: BLE001 - se dice en la ventana
+                    out[pid] = claro(e)
+                tell((k + 1, len(todo)))
+            return out
+
+        def step(x):
+            if x[1] > 1:
+                self.saved_lbl.setText(f"Mirando las fotos: {x[0]} de {x[1]}")
+
+        def done(res):
+            self._measuring -= {i for i, _p in todo}
+            if self.doc is not doc:
+                return
+            for pid, path in todo:
+                ph, an = FM.photo(self.doc, pid), res.get(pid)
+                if isinstance(an, str):
+                    self._unreadable.add(path)
+                    self.saved_lbl.setText(f"No se pudo leer «{os.path.basename(path)}»: {an}")
+                elif ph is not None and an is not None:
+                    self._propose(ph, an)
+            if then:
+                then()
+            else:
+                self.hist.cur = FH._dump(self.doc)      # medir no es un paso: Ctrl+Z no lo quita
+                self.save_timer.start()
+                self._refresh_all()
+        if todo or then:
+            self._bg(work, done, lambda t: self.saved_lbl.setText(t), step)
+
+    def _propose(self, ph: dict, an: dict) -> None:
         if ph["plan"]["proposed"]:
             return
-        an = FE.analyze(ph["path"])
         ph["analysis"] = {k: v for k, v in an.items() if k != "spots"}
         ph["plan"] = FE.propose(ph["plan"], an)
         if ph["state"] == "untouched":
@@ -1078,27 +1207,119 @@ class FoodView(QWidget):
         self._changed("Recortes")
 
     def save_all(self) -> None:
+        """Los cuatro tamaños de la foto que se ve."""
         ph = self.photo()
-        if ph is None:
+        if ph is not None:
+            self._save_photos([ph])
+
+    def save_every(self) -> None:
+        """«Guardar todas»: las mejoradas que no están guardadas con lo último. Las «por revisar», solo si lo dices."""
+        if self.doc is None:
             return
-        self.saved_lbl.setText("Guardando…")
-        doc, snap = self.doc, copy.deepcopy(ph)
+        todo = [p for p in self.doc["photos"] if p["plan"]["proposed"] and p["state"] != "untouched"
+                and os.path.isfile(p["path"]) and FM.saved_state(p) != "current"]
+        wait = [p for p in todo if p["state"] == "review"]
+        if wait and not self._ask((f"«{wait[0]['name']}» está" if len(wait) == 1 else f"Hay {len(wait)} fotos")
+                                  + " por revisar. ¿Guardarlas también sin mirarlas? Si dices que no, se guardan las demás."
+                                  .replace("Guardarlas", "Guardarla" if len(wait) == 1 else "Guardarlas")
+                                  .replace("mirarlas", "mirarla" if len(wait) == 1 else "mirarlas")):
+            todo = [p for p in todo if p["state"] != "review"]
+        if todo:
+            self._save_photos(todo)
+        elif not wait:
+            self._info("Las fotos que has mejorado ya están guardadas con lo último.")
 
-        def work():
-            return FD.write(doc, snap)
+    def stop_saving(self) -> None:
+        self._stop = True
+        self.saved_lbl.setText("Parando cuando acabe esta foto…")
 
-        def done(res):
-            p = FM.photo(self.doc, snap["id"])
-            if p is not None:
-                p.update(delivered=snap["delivered"], state=snap["state"])
-            self.doc["log"] = doc["log"]
-            msg = f"{len(res['files'])} archivos en {FD.dest_root(self.doc, snap)}"
-            if res["notes"]:
-                msg += "\n" + "\n".join(res["notes"])
-            self.d_saved.setText(msg)
+    def _busy(self) -> bool:
+        """Guardando fotos: ni abrir otra carta ni quitar esta hasta que acabe (se perdería qué se ha guardado)."""
+        if self._saving:
+            self._info("Estoy guardando fotos. Espera a que acabe o pulsa «Parar» en Entrega.")
+        return self._saving
+
+    def _save_photos(self, photos: list[dict]) -> None:
+        if self._saving:
+            return
+        doc, n = self.doc, len(photos)
+        head = {"name": doc["name"], "dest": doc["dest"], "log": []}
+        snaps = [copy.deepcopy(p) for p in photos]
+        self._saving, self._stop = True, False
+        bad, notes = [], []
+        self.saved_lbl.setText("Guardando…" if n == 1 else f"Guardando 1 de {n}…")
+        self._sync_saving()
+
+        def work(tell):
+            for k, snap in enumerate(snaps):
+                if self._stop:
+                    break
+                try:
+                    res = FD.write(head, snap)
+                    tell((k, snap, res, ""))
+                except Exception as e:  # noqa: BLE001 - una que falla no deja a las demás sin guardar
+                    tell((k, snap, None, claro(e)))
+            return None
+
+        def step(x):
+            k, snap, res, err = x
+            p = FM.photo(doc, snap["id"])
+            if err:
+                bad.append(f"«{snap['name']}»: {err}")
+            elif p is not None:
+                p["delivered"] = snap["delivered"]
+                if FM.made_of(p)[0] == snap["delivered"]["of"][0]:
+                    p["state"] = "ready"        # si la has cambiado mientras se guardaba, no está lista
+                FM.log(doc, f"Guardada «{snap['name']}»")
+                notes.extend(f"{snap['name']} · {t}" for t in res["notes"])
+            if n > 1 and k + 1 < n and not self._stop:
+                self.saved_lbl.setText(f"Guardando {k + 2} de {n}…")
+            FS.STORE.autosave(self.cfg, doc)    # si el programa se corta, se sabe qué está guardado
+            step.done += not err
+
+        def done(_res):
+            self._saving = False
+            self._forget_disk()
+            self._sync_saving()
             self._changed("Entrega", render=False)
-            self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
-        self._run(work, done, lambda t: self._info(f"No se pudo guardar: {t}"))
+            self.save_now()
+            self.last_notes = notes
+            if n == 1 and step.done:
+                self.d_saved.setText(f"{len(FC.DESTS)} archivos en {FD.dest_root(head, snaps[0])}"
+                                     + "".join("\n" + t for t in notes))
+            if bad:
+                self._info("No se han podido guardar:\n\n" + "\n".join(bad[:8])
+                           + (f"\nY {len(bad) - 8} más." if len(bad) > 8 else ""))
+            elif n > 1:
+                t = f"{step.done} de {n} fotos guardadas." if self._stop else f"{step.done} fotos guardadas."
+                if notes:
+                    t += f"\n\n{len(notes)} archivos salen más pequeños: la foto no da para la medida entera."
+                self._info(t)
+        step.done = 0
+        self._bg(work, done, lambda t: (done(None), self._info(t)), step)
+
+    def _sync_saving(self) -> None:
+        self.b_stop.setVisible(self._saving)
+        for b in (self.b_all, self.b_save):
+            b.setEnabled(not self._saving and self.photo() is not None)
+
+    def find_photos(self, folder: str | None = None) -> bool:
+        """«Decir dónde están…»: la carpeta nueva de las fotos que no se encuentran."""
+        if self.doc is None or self._busy():
+            return False
+        lost = FM.missing(self.doc)
+        folder = folder or QFileDialog.getExistingDirectory(self, "¿Dónde están ahora las fotos?")
+        if not folder:
+            return False
+        n = FM.relink(self.doc, folder)
+        left = len(lost) - n
+        self._forget_disk()
+        self._changed("Decir dónde están las fotos")
+        if left:
+            names = ", ".join(os.path.basename(p["path"]) for p in FM.missing(self.doc)[:5])
+            self._info((f"He encontrado {n}. " if n else "") + f"Ahí no están (o hay dos con el mismo nombre): {names}"
+                       + (f" y {left - 5} más." if left > 5 else "."))
+        return n > 0
 
     def open_graphics(self) -> None:
         ph = self.photo()
@@ -1120,15 +1341,18 @@ class FoodView(QWidget):
         others = [p["id"] for p in self.doc["photos"] if p is not ph] if ph else []
         if not others:
             return
-        for pid in others:                  # las manchas y el giro son de cada foto: se buscan antes
-            p = FM.photo(self.doc, pid)
-            try:
-                self._analyze(p)
-            except (OSError, ValueError):
-                pass
-        n = FM.copy_plan_to(self.doc, ph["id"], others)
-        self._changed("Lo mismo en las otras")
-        self._info(f"Hecho en {n} foto(s). Cada una queda «por revisar»: mírala antes de guardar.")
+        src = ph["id"]
+        self.b_same.setEnabled(False)
+
+        def then():                             # las manchas y el giro son de cada foto: se han buscado antes
+            good = [i for i in others if (p := FM.photo(self.doc, i)) and p["plan"]["proposed"]]
+            n = FM.copy_plan_to(self.doc, src, good) if FM.photo(self.doc, src) else 0
+            self._changed("Lo mismo en las otras")
+            bad = len(others) - n
+            self._info(("Hecho en otra foto. Queda" if n == 1 else f"Hecho en otras {n} fotos. Quedan")
+                       + " «por revisar»: míralas antes de guardar."
+                       + (f"\n\nNo se han podido leer: {bad}." if bad else ""))
+        self._measure([FM.photo(self.doc, i) for i in others], then)
 
     # ------------------------------------------------------------------ navegación
     def show_step(self, key: str) -> None:
@@ -1146,20 +1370,30 @@ class FoodView(QWidget):
         self._refresh_all()
 
     def _page_changed(self, key: str) -> None:
+        self._forget_disk()
         self._refresh_all()
 
     # ------------------------------------------------------------------ pintar
+    def _disk(self) -> dict:
+        """Lo que ya se ha mirado en el disco (FM.seen). Se vuelve a mirar al cambiar de página, al volver a la ventana, al
+        guardar y, como mucho, a los dos minutos."""
+        if time.monotonic() - getattr(self, "_disk_t", -1e9) > 120:
+            self._disk_memo, self._disk_t = {}, time.monotonic()
+        return self._disk_memo
+
+    def _forget_disk(self) -> None:
+        self._disk_t = -1e9
+
     def _refresh_all(self, render: bool = True) -> None:
         self._loading = True
         try:
             self._refresh_panel()
-            self._refresh_photos()
+            with FM.seen(self._disk()):
+                self._refresh_menu()
+                self._refresh_photos()
             ph = self.photo()
             if ph is not None and render:
-                try:
-                    self._analyze(ph)
-                except (OSError, ValueError) as e:
-                    self.saved_lbl.setText(f"No se pudo leer la foto: {claro(e)}")
+                self._measure([ph])
             self._refresh_controls()
         finally:
             self._loading = False
@@ -1173,7 +1407,9 @@ class FoodView(QWidget):
         self.p_list.clear()
         for p in FS.STORE.list_projects(self.cfg):
             s = p.get("summary") or {}
-            it = QListWidgetItem(f"{p.get('name', '')}  ·  {s.get('photos', 0)} fotos, {s.get('ready', 0)} listas")
+            if self.doc and p["id"] == self.doc["id"]:      # la abierta, como está ahora: puede tener cambios sin guardar
+                s = {"photos": len(self.doc["photos"]), "ready": sum(x["state"] == "ready" for x in self.doc["photos"])}
+            it = QListWidgetItem(f"{p.get('name', '')}  ·  {_n(s.get('photos', 0), 'foto')}, {_n(s.get('ready', 0), 'lista')}")
             it.setData(Qt.UserRole, p["id"])
             self.p_list.addItem(it)
         d = self.doc
@@ -1184,16 +1420,17 @@ class FoodView(QWidget):
         else:
             n = len(d["photos"])
             st = {k: sum(1 for p in d["photos"] if p["state"] == k) for k in FM.STATES}
-            self.p_summary.setText(f"{n} fotos · " + ", ".join(f"{v} {FM.STATES[k]}" for k, v in st.items() if v)
+            self.p_summary.setText(f"{_n(n, 'foto')} · " + ", ".join(_n(v, "lista") if k == "ready" else f"{v} {FM.STATES[k]}" for k, v in st.items() if v)
                                    if n else "Sin fotos todavía.")
 
     def _refresh_photos(self) -> None:
         d = self.doc
-        items, self.ph_list_ids = [], []
+        items, lost = [], 0
         self.ph_list.clear()
         for p in (d["photos"] if d else []):
-            sub = FM.STATES[p["state"]]
-            ok = os.path.isfile(p["path"])
+            sub = SAVED.get(FM.saved_state(p)) or FM.STATES[p["state"]]
+            ok = FM.is_file(p["path"])
+            lost += not ok
             pm = self._thumbs.get(p["path"])
             items.append((p["id"], p["name"], sub if ok else "no se encuentra", pm, not ok))
             it = QListWidgetItem(p["name"] + "\n" + (sub if ok else "no se encuentra"))
@@ -1203,10 +1440,13 @@ class FoodView(QWidget):
             self.ph_list.addItem(it)
         self.strip.set_items(items, self.cur)
         missing = [p["path"] for p in (d["photos"] if d else []) if p["path"] not in self._thumbs
-                   and os.path.isfile(p["path"])]
+                   and FM.is_file(p["path"])]
         if missing and not self._thumbs_busy:
             self._make_thumbs(missing)
         self.strip.title.setText(f"Fotos · {len(items)}")
+        self.ph_lost.say("" if not lost else "Una foto no está donde estaba" if lost == 1 else
+                         f"{lost} fotos no están donde estaban",
+                         "¿Has movido la carpeta? Di dónde está y sigue todo igual: lo mejorado, lo guardado y la carta.")
 
     def _refresh_controls(self) -> None:
         ph = self.photo()
@@ -1267,7 +1507,8 @@ class FoodView(QWidget):
             c.set_on(k == self.crop_sel)
         n = len(self.doc["photos"]) - 1
         self.b_same.setText(f"Hacer lo mismo en las otras {n}" if n > 0 else "Hacer lo mismo en las otras")
-        self.b_same.setEnabled(n > 0)
+        self.b_same.setEnabled(n > 0 and not self._measuring)
+        self._sync_saving()
         self.d_sub.setText(f"{ph['name']} · {len(FC.DESTS)} tamaños")
         self.d_done.setText(FM.done_text(plan))
         self.d_montage.setVisible(FM.is_montage(plan))
@@ -1326,6 +1567,13 @@ class FoodView(QWidget):
                 out["story"] = _mock_story(out["crops"]["story"][0])
             return out
         self._run(work, self._show_render)
+
+    def showEvent(self, e) -> None:
+        """Al volver (de repasar la foto en EDITS, por ejemplo), lo que se ve se pone al día."""
+        super().showEvent(e)
+        self._forget_disk()
+        if self.doc is not None and self.photo() is not None:
+            self.render_timer.start()
 
     def _show_render(self, out: dict) -> None:
         if "after" in out and "before" in out:
