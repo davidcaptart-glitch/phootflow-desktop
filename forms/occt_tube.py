@@ -17,6 +17,9 @@ def op_tube(st: O.State, s: dict) -> None:
     pt = lambda p: fr.pt(p[:2], p[2])  # noqa: E731
     to = lambda v: gp_Dir(*(fr.x[k] * v[0] + fr.y[k] * v[1] + fr.n[k] * v[2] for k in range(3)))  # noqa: E731
     path, closed = s["path"], s["closed"]
+    if any(x["kind"] == "curve" for x in path):
+        _free(st, s, fr)
+        return
     ring = closed and len(path) == 1
     verts = []
     for p in [x["a"] for x in path] + ([] if closed else [path[-1]["b"]]):
@@ -67,6 +70,23 @@ def op_tube(st: O.State, s: dict) -> None:
             b = O._turned(b)
         whole = b if whole is None else _bored(whole, b)
     st.body = O._join(st, whole, s["op"], s["id"])
+
+
+def _free(st: O.State, s: dict, fr: O.Frame) -> None:
+    """Con alguna curva libre, el tubo es un barrido de su círculo."""
+    from . import occt_sweep as SW
+    legs = SW.halved(SW.placed(s["path"], fr), s["closed"])
+    o, t = legs[0]["a"], legs[0]["ta"]
+    x = SW.unit(SW.cross(t, (0.0, 0.0, 1.0) if abs(t[2]) < 0.9 else (1.0, 0.0, 0.0)))
+    base, fid, whole = O.Frame(o, x, t), s["id"], None
+    al = SW.Along(legs, s["closed"], base, 1.0, 0.0)
+    for role, r in [("side", s["diameter"] / 2)] + ([] if s["wall"] is None else [("inner", s["diameter"] / 2 - s["wall"])]):
+        edge = BRepBuilderAPI_MakeEdge(gp_Circ(base.axis((0, 0)), r)).Edge()
+        w = BRepBuilderAPI_MakeWire(edge)
+        b = SW.swept(st, al, w.Wire(), [("c", w.Edge())], lambda e, leg, role=role: f"{fid}/{e}" if e in ("start", "end") and not leg else f"{fid}/{role}/{leg}",
+                     r, math.pi * r * r, (0.0, 0.0))
+        whole = b if whole is None else _bored(whole, b)
+    st.body = O._join(st, whole, s["op"], fid)
 
 
 def _bored(a: O.Body, b: O.Body) -> O.Body:

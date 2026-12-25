@@ -59,6 +59,7 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 
 - `tube`: un tubo o una varilla por un recorrido (`forms.tube`): `diameter`, `wall` (sin él, macizo), `bend` = radio de los codos y `points` o `sketch`.
 
+- `sweep`: una forma por un recorrido (`forms.sweep`): `profile` = {"sketch", "pick"}, el recorrido (`points`, `sketch` o `edges`), `corner`, `end` y `twist`.
 - `loft`: de un perfil a otro: `sections` = [{"sketch", "pick"}…] en el orden en que se recorren, cada uno un contorno (con un hueco, si lo llevan todos) o, el
   primero y el último, un punto suelto. `ruled` = con caras rectas de uno a otro; si no, una sola curva suave que pasa por todos.
 
@@ -105,9 +106,9 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "loft", "split", "gear", "fit")
-MAKERS = ("extrude", "revolve", "import", "tube", "loft", "gear")             # lo que hace material y puede empezar un cuerpo
-REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "loft", "gear")      # lo que se puede repetir
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit")
+MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear")             # lo que hace material y puede empezar un cuerpo
+REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
 COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
@@ -115,7 +116,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste"}
 MAX_COPIES = 500
 
 
@@ -571,8 +572,8 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
     elif t == "relief":
         from . import relief
         s.update(relief.resolve(f, vals))
-    elif t == "tube":
-        from . import tube
+    elif t in ("tube", "sweep"):
+        from . import sweep, tube
         src = f.get("sketch")
         s["op"] = f.get("op", "new")
         if s["op"] not in OPS:
@@ -583,7 +584,16 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
             if src in failed:
                 raise ValueError("Su croquis tiene un fallo")
             s["sketch"] = src
-        s.update(tube.resolve(f, vals, solved[src]["solved"] if src else None))
+        if t == "sweep":
+            pf = f.get("profile") or {}
+            if kinds.get(pf.get("sketch")) != "sketch":
+                raise ValueError("No encuentro la forma del barrido")
+            if pf["sketch"] in failed:
+                raise ValueError("La forma del barrido tiene un fallo")
+            if pf["sketch"] == src:
+                raise ValueError("La forma y el recorrido van en croquis distintos")
+            s["profile"] = {"sketch": pf["sketch"], "pick": pf.get("pick")}
+        s.update((tube if t == "tube" else sweep).resolve(f, vals, solved[src]["solved"] if src else None))
     elif t == "loft":
         s["op"], s["ruled"] = f.get("op", "new"), bool(f.get("ruled"))
         if s["op"] not in OPS:

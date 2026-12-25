@@ -693,13 +693,18 @@ class State:
 def _target(st: State, s: dict) -> str:
     """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
     t = s["type"]
-    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "loft", "gear") and s.get("op") == "new"):
+    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear") and s.get("op") == "new"):
         return s["id"]
     if t == "combine":
         return s["target"]
     ids = [s["body"]] if s.get("body") else []
     if t == "loft" and not ids:
         ids = [k for x in s["sections"] if x["sketch"] in st.sketches and (k := _plane_home(st, st.sketches[x["sketch"]][1]["plane"]))]
+    if t == "sweep" and not ids:
+        if s.get("edges"):
+            ids = [r.get("body") or st.first for r in s["edges"]]
+        else:                                                  # donde se apoya el recorrido o, si no, la forma
+            ids = next(([k] for x in (s.get("sketch"), s["profile"]["sketch"]) if x and (k := _plane_home(st, st.sketches[x][1]["plane"]))), [])
     if t in ("split", "gear") and not ids:
         ids = [k] if (k := _plane_home(st, s["plane"])) else []
     if t == "relief":
@@ -1681,6 +1686,11 @@ def op_tube(st: State, s: dict) -> None:
     go(st, s)
 
 
+def op_sweep(st: State, s: dict) -> None:
+    from .occt_sweep import op_sweep as go
+    go(st, s)
+
+
 def op_loft(st: State, s: dict) -> None:
     from .occt_loft import op_loft as go
     go(st, s)
@@ -1691,7 +1701,7 @@ def op_helper(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"helper": op_helper, "tube": op_tube, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+APPLY = {"helper": op_helper, "tube": op_tube, "sweep": op_sweep, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -1744,7 +1754,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                     bad.where = _xyz(home[0].pt(at[:2], at[2])) if at and home and len(at) == 3 else at
                     raise bad
                 else:
-                    if any(x["sketch"] not in new.sketches for x in ([s] if s.get("sketch") else s.get("sections") or ())):
+                    if any(x["sketch"] not in new.sketches for x in ([s] if s.get("sketch") else []) + (s.get("sections") or []) + ([s["profile"]] if s["type"] == "sweep" else [])):
                         raise ValueError("Su croquis tiene un fallo")
                     if s["type"] not in ("sketch", "helper") and not s.get("ref"):
                         new.focus = _target(new, s)
