@@ -119,6 +119,26 @@ class TestTeamSeries(unittest.TestCase):
         self.assertIn("se amplía", TS.bg_warning(bgp, "wide"))
         self.assertEqual(TS.bg_warning(bgp, "nada") != "", True)
 
+    def test_row_letter_width_and_team_shift_survive_update(self):
+        import graphics_engine as G
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "screen"
+        a = TS.add_team(s, _cut(os.path.join(cfg, "a.png")), "Alevín")
+        b = TS.add_team(s, _cut(os.path.join(cfg, "b.png")), "Alevín")
+        b.update(letter_w=1.78, team_dx=-0.037)
+        for _ in range(2):                                           # «Poner al día» dos veces: se conserva
+            TS.update_all(s, cfg)
+            da, db = G.load(a["design"]), G.load(b["design"])
+            ra = {(e.get("champ") or {}).get("role"): e for e in da["elements"]}
+            rb = {(e.get("champ") or {}).get("role"): e for e in db["elements"]}
+            self.assertNotIn("stretch", ra["word"])
+            self.assertEqual(rb["word"]["stretch"], 178.0)
+            self.assertAlmostEqual(rb["team"]["x"] - ra["team"]["x"], -0.037 * db["w"], 1)
+            sa = next(e for e in da["elements"] if (e.get("champ") or {}).get("role") == "shadow")
+            sb = next(e for e in db["elements"] if (e.get("champ") or {}).get("role") == "shadow")
+            self.assertAlmostEqual(sb["x"] - sa["x"], -0.037 * db["w"], 1)    # la sombra va con él
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",

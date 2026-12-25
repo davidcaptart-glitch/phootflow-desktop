@@ -1712,6 +1712,8 @@ def text_font(el: dict, scale: float = 1.0):
     f.setItalic(bool(el.get("italic")))
     if el.get("spacing"):
         f.setLetterSpacing(QFont.AbsoluteSpacing, el["spacing"] * el.get("size", 24) * scale / 20)
+    if el.get("stretch") and abs(float(el["stretch"]) - 100) > 0.5:     # letras más anchas o estrechas (%)
+        f.setStretch(max(1, min(4000, int(round(float(el["stretch"]))))))
     f.setHintingPreference(QFont.PreferNoHinting)
     return f
 

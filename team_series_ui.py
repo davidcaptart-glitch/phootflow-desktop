@@ -13,7 +13,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget,
+                               QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 import champions as CH
@@ -61,7 +61,7 @@ class SeriesDialog(QDialog):
         top.addStretch(1)
         lay.addLayout(top)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Equipo", "Categoría (la escribes tú)", "Línea aparte", "Colores", ""])
+        self.table.setHorizontalHeaderLabels(["Equipo", "Categoría (la escribes tú)", "Línea aparte", "Colores · letra · mover", ""])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -110,9 +110,32 @@ class SeriesDialog(QDialog):
             sub.setPlaceholderText("femenino, masculino… (opcional)")
             sub.editingFinished.connect(lambda it=it, sub=sub: it.update(sub=sub.text().strip()))
             self.table.setCellWidget(r, 2, sub)
+            cbox = QWidget()
+            ch = QHBoxLayout(cbox)
+            ch.setContentsMargins(0, 0, 0, 0)
             cb = QPushButton("De la serie" if not it.get("colors") else "Propios")
             cb.clicked.connect(lambda _=False, it=it, cb=cb: self.pick_colors(it, cb))
-            self.table.setCellWidget(r, 3, cb)
+            ch.addWidget(cb)
+            lw = QDoubleSpinBox()
+            lw.setRange(0.5, 2.5)
+            lw.setSingleStep(0.05)
+            lw.setDecimals(2)
+            lw.setPrefix("Letra ×")
+            lw.setToolTip("Anchura de letra de la palabra (1 = la normal)")
+            lw.setValue(float(it.get("letter_w") or 1.0))
+            lw.valueChanged.connect(lambda v, it=it: it.update(letter_w=round(v, 2)))
+            ch.addWidget(lw)
+            dx = QDoubleSpinBox()
+            dx.setRange(-30, 30)
+            dx.setSingleStep(0.5)
+            dx.setDecimals(1)
+            dx.setPrefix("Mover ")
+            dx.setSuffix(" %")
+            dx.setToolTip("Desplazar el equipo a la izquierda (−) o a la derecha (+), en % del ancho")
+            dx.setValue(float(it.get("team_dx") or 0.0) * 100)
+            dx.valueChanged.connect(lambda v, it=it: it.update(team_dx=round(v / 100, 4)))
+            ch.addWidget(dx)
+            self.table.setCellWidget(r, 3, cbox)
             box = QWidget()
             h = QHBoxLayout(box)
             h.setContentsMargins(0, 0, 0, 0)

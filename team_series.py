@@ -268,6 +268,11 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     # escudo y la etiqueta (un acento sobresale por arriba); en palabras cortas, más separación entre letras
     word["line"] = 0.9
     word["spacing"] = 0.0
+    stretch = float((word.get("champ") or {}).get("letter_w") or 1.0)    # «anchura de letra» de la fila
+    if abs(stretch - 1.0) > 0.005:
+        word["stretch"] = round(stretch * 100, 1)
+    else:
+        word.pop("stretch", None)
     probe = dict(word, text="H")
     fit_word(probe, W, H)                                      # solo para medir la H a ese tamaño
     px0, py0, px1, py1 = _glyphs(probe)
@@ -323,9 +328,10 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
         team.update(x=W * (1 - WIDE_TEAM_W) / 2, w=W * WIDE_TEAM_W, y=top_y, h=floor_y - top_y)
         return []
     want_w, want_h = rw * scale, rh * scale
-    team.update(x=(W - want_w) / 2, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
+    tx = (W - want_w) / 2 + float((team.get("champ") or {}).get("dx") or 0.0) * W     # «desplazar el equipo»
+    team.update(x=tx, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
     under = CH.place_team(d, team, rgba, folder)
-    team.update(x=(W - want_w) / 2, w=want_w, h=want_h, y=floor_y - want_h * feet)
+    team.update(x=tx, w=want_w, h=want_h, y=floor_y - want_h * feet)
     return under
 
 
@@ -363,6 +369,8 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     if s.get("crest") and os.path.exists(s["crest"]):
         by["crest"]["path"] = s["crest"]
     team = by["team"]
+    by["word"]["champ"]["letter_w"] = float(it.get("letter_w") or 1.0)   # lo de cada fila, siempre desde la fila
+    team["champ"]["dx"] = float(it.get("team_dx") or 0.0)
     rgba = None
     import numpy as np
     if it.get("cutout") and os.path.exists(it["cutout"]):
