@@ -192,12 +192,31 @@ class CatalogTest(Base):
 
 
 class PageTest(Base):
+    def test_scene_retouched_in_edits(self):
+        """Lo que retocas en Edits sobre la escena llega a la tienda, y lo guardado antes se avisa."""
+        job = next(j for j in SH.plan(self.doc, ["instagram"]) if j["role"] == "secundaria")
+        before = SH.make(self.doc, job)
+        SH.keep(self.doc, job, before)
+        self.assertEqual(SH.outdated(self.doc), [])
+        path = PM.image_path(self.doc, PM.derived(self.doc, self.p["id"], self.cut["id"], "scene")[0])
+        import studio_engine as SE
+        SE.save(os.path.dirname(path), path, dict(SE.DEFAULTS, exposure=-1.5))
+        after = SH.make(self.doc, job)
+        self.assertEqual(after["img"].shape[0] * 4, after["img"].shape[1] * 5)
+        self.assertLess(after["img"].mean(), before["img"].mean() - 10)
+        checks = SH.review(after)
+        self.assertIn("retouched", [c["key"] for c in checks])
+        self.assertTrue(SH.can_save(checks))
+        self.assertEqual(len(SH.outdated(self.doc)), 1)
+
     def test_page_review_and_batch(self):
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
         from product import shop_ui as SHU
 
-        class View:
+        from product.work import WorkMixin
+
+        class View(WorkMixin):
             doc, cfg = self.doc, self.cfg
         pg = SHU.ShopPage(View())
         pg.refresh()
@@ -224,7 +243,9 @@ class PageTest(Base):
         bare = PM.add_product(self.doc, "Sin recorte")
         went = []
 
-        class View:
+        from product.work import WorkMixin
+
+        class View(WorkMixin):
             doc, cfg = self.doc, self.cfg
             cutout_for = staticmethod(went.append)
         pg = SHU.ShopPage(View())

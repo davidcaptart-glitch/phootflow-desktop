@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QApplication, QComboBox, QFormLayout, QHBoxLayout, QMessageBox, QSlider, QWidget
+from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QMessageBox, QSlider, QWidget
 
 import product.model as PM
 import product.scene as SC
@@ -62,8 +62,8 @@ class _Preview(QWidget):
 class ScenePage(VK.Page):
     def __init__(self, view):
         super().__init__("Escena", "Pon el producto recortado sobre un fondo de estudio, con suelo, sombras y una "
-                                   "sola luz que siguen fondo y sombra. El producto sale tal cual: no se "
-                                   "remuestrea ni se retoca; la escena se guarda aparte, en «Escenas».")
+                                   "sola luz que siguen fondo y sombra. El producto sale tal cual: ni se "
+                                   "agranda, ni se encoge, ni se retoca; la escena se guarda aparte, en «Escenas».")
         self.view = view
         self.s = dict(SC.DEFAULTS)
         self.small = None          # recorte reducido para la vista previa
@@ -211,7 +211,29 @@ class ScenePage(VK.Page):
 
     def use_on_all(self) -> int:
         import product.catalog as CT
-        done, skipped = CT.apply_scene(self.view.doc, self.s)
+        doc = self.view.doc
+        if doc is None or not self.view.folder_ok():
+            return 0
+        new, have = CT.scene_plan(doc)
+        cur = self.c_prod.currentData()
+        others = [p for p in have if p != cur]
+        if others:
+            t = ("Otro producto ya tiene su escena. ¿Se la cambio" if len(others) == 1 else
+                 f"Otros {len(others)} productos ya tienen su escena. ¿Se la cambio")
+            r = QMessageBox.question(self, "Escena", t + " también?\n\nCon «No», solo se pone en los que no tienen.",
+                                     QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+            if r == QMessageBox.Cancel:
+                return 0
+            others = others if r == QMessageBox.Yes else []
+        todo = set(new) | set(others) | {p for p in have if p == cur}
+        s = dict(self.s)
+        res = self.view.work("Poniendo la escena…", [p["id"] for p in doc["products"] if p["id"] in todo],
+                             lambda pid: CT.apply_scene(doc, s, {pid}))
+        done = [x for _j, r, _e in res if r for x in r[0]]
+        skipped = [x for _j, r, _e in res if r for x in r[1]] + [e for _j, _r, e in res if e]
+        no_cut = len(doc["products"]) - len(new) - len(have)
+        if no_cut:
+            skipped.append("un producto no tiene recorte" if no_cut == 1 else f"{no_cut} productos no tienen recorte")
         self.view._changed("Escena en todos")
         self.view._refresh_images()
         self.view._refresh_dashboard()
@@ -250,23 +272,24 @@ class ScenePage(VK.Page):
         self.preview.update()
         try:
             full = SC.layout(*self.full, self.s)
-            self.status.setText(f"Vista previa · la escena guardada medirá {full['w']} × {full['h']} px")
+            import product.cutout as C
+            im = self._image()
+            self.status.setText("Este recorte es de antes de tu último cambio en la foto: rehazlo en «Recorte»." if im and
+                                C.stale(self.view.doc, self.c_prod.currentData(), im) else f"Vista previa · la escena guardada medirá {full['w']} × {full['h']} px")
         except ValueError as e:
             self.status.setText(claro(e))
 
     # ------------------------------------------------------------------ guardar y abrir
     def save(self) -> None:
         im = self._image()
-        if im is None:
+        if im is None or not self.view.folder_ok():
             return
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            new = SC.save(self.view.doc, self.c_prod.currentData(), im["id"], self.s)
-        except Exception as e:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Escena", f"No se pudo guardar la escena:\n{claro(e)}")
+        pid, s = self.c_prod.currentData(), dict(self.s)
+        res = self.view.work("Guardando la escena…", [im["id"]], lambda i: SC.save(self.view.doc, pid, i, s))
+        if not res or res[0][2]:
+            self.view.say_errors("No se pudo guardar la escena:", [r[2] for r in res])
             return
-        QApplication.restoreOverrideCursor()
+        new = res[0][1]
         self.view._changed("Guardar escena")
         self.view._refresh_images()
         self.view._refresh_dashboard()

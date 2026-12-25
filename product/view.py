@@ -17,10 +17,10 @@ import time
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
-                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+                               QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton,
+                               QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import flow_assets as FA
 import flow_history as FH
@@ -36,11 +36,11 @@ import theme
 import ui as UI
 import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
+from product.work import TITLE, WorkMixin
 from workspaces.strip_icons import LazyIcons, blank
 from textos import claro, coma
 
 APP = "PhootFlow"
-TITLE = "PRODUCT STUDIO"
 LINK_TEXT = {"ok": "", "modified": "La foto ha cambiado desde que se importó.",
              "missing": "No se encuentra la foto (se movió o se borró)."}
 PHOTO_FILTER = "Fotos (" + " ".join("*" + e for e in sorted(FA.PHOTO_EXT | FA.IMAGE_EXT)) + ");;Todos los archivos (*)"
@@ -106,7 +106,7 @@ class NewProjectDialog(QDialog):
         self.accept()
 
 
-class ProductView(QWidget):
+class ProductView(QWidget, WorkMixin):
     def __init__(self, cfg_dir: str, host=None):
         super().__init__()
         self.cfg = cfg_dir
@@ -118,7 +118,7 @@ class ProductView(QWidget):
         self._loading = False
         self._steps: list[dict] = []
         self._wf_undo: dict = {}        # imagen → ajustes de Studio de antes del flujo (esta sesión)
-        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self._save)
         self.profiles = PP.all_profiles(cfg_dir)
 
         v = QVBoxLayout(self)
@@ -226,16 +226,24 @@ class ProductView(QWidget):
         row = next((i for i in range(self.pr_list.count()) if self.pr_list.item(i).data(Qt.UserRole) == pid), -1)
         if row < 0 or row == self.pr_list.currentRow():
             return
+        self._commit_field()
         self.pr_list.setCurrentRow(row)                 # rellena la ficha
         page = {"cutout": self.cutout, "scene": self.scene, "shop": self.shop}.get(self.frame.current())
         if page is not None:
             page.refresh()
 
+    def _commit_field(self) -> None:
+        """Lo que se está escribiendo se apunta donde toca antes de pasar a otro producto, foto o proyecto: si no, la
+        referencia de uno acababa en el siguiente."""
+        w = QApplication.focusWidget()
+        if isinstance(w, QLineEdit) and self.isAncestorOf(w):
+            w.clearFocus()
+
     def _refresh_strip(self) -> None:
         items = []
         for p in (self.doc["products"] if self.doc else []):
             im = next((x for x in p["images"] if x["role"] == "principal"), p["images"][0] if p["images"] else None)
-            n = len(p["images"])
+            n = sum(not x["process"] for x in p["images"])
             items.append((p["id"], p["name"], "Sin fotos" if not n else "1 foto" if n == 1 else f"{n} fotos",
                           im["asset"] if im else "", not n))
         self.strip_icons.fill(items, self.current_pid())
@@ -265,6 +273,11 @@ class ProductView(QWidget):
             if p:
                 self.pick_product(p["id"])
         self.show_section("products")
+        im = self._cur_image()
+        if im is not None and im["process"]:            # estaba elegido un recorte: se revela su foto
+            im = next((x for x in self._cur_product()["images"] if not x["process"]), None)
+            if im:
+                self._refresh_images(select=im["id"])
         self.open_image("studio")
 
     def _refresh_props(self) -> None:
@@ -283,7 +296,7 @@ class ProductView(QWidget):
         pr.set_row("brand", d["brand"] if d else "")
         pr.set_row("products", "" if not d else f"{len(d['products'])}" + (f" · {nv} variantes" if nv > 1 else
                                                                             " · 1 variante" if nv else ""))
-        pr.set_row("photos", "" if not d else f"{len(ims)}" + (("" if not nc else " · 1 recorte" if nc == 1 else f" · {nc} recortes")))
+        pr.set_row("photos", "" if not d else f"{sum(not i['process'] for i in ims)}" + (("" if not nc else " · 1 recorte" if nc == 1 else f" · {nc} recortes")))
         pr.set_row("category", prof["name"] if prof else "")
         steps = {x["key"]: x["state"] for x in self._steps}
         for page, keys in (("products", ("products", "photos")), ("cutout", ("cutout",)), ("scene", ("scene",)),
@@ -304,6 +317,8 @@ class ProductView(QWidget):
         b_new = page.primary("  Nuevo proyecto", "plus")
         b_new.clicked.connect(self.new_project)
         main, side = page.row("Estado", "Proyectos", stretches=(3, 2))
+        self.p_lost = VK.Notice("warn", "Decir dónde está…", self._change_folder)
+        main.add(self.p_lost)
         self.steps_row = UI.FlowLayout()        # a 1366 px los pasos siguen en otra línea
         main.add(self.steps_row)
         self.p_summary = _label("", "muted")
@@ -713,9 +728,16 @@ class ProductView(QWidget):
         if not ok:
             return
         self.save_now()
-        PS.STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
-        doc = PS.STORE.restore_version(vs[names.index(choice)]["path"])
+        folder = self.doc["folder"]
+        try:
+            PS.STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+            doc = PS.STORE.restore_version(vs[names.index(choice)]["path"])
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo volver a esa versión:\n{claro(e)}")
+            return
         doc["id"] = self.doc["id"]
+        if folder:
+            PM.rebase(doc, folder)              # si la carpeta se movió después de guardar la versión
         self.doc.clear()
         self.doc.update(doc)
         self._changed("Volver a una versión")
@@ -731,6 +753,7 @@ class ProductView(QWidget):
         self._refresh_actions()
 
     def undo(self) -> None:
+        self._commit_field()
         self._swap(self.hist.undo() if self.hist else None)
 
     def redo(self) -> None:
@@ -745,6 +768,11 @@ class ProductView(QWidget):
         self._refresh_all()
 
     def save_now(self) -> None:
+        self._commit_field()
+        self._save()
+
+    def _save(self) -> None:
+        """El guardado solo: no toca lo que se está escribiendo."""
         self.save_timer.stop()
         if self.doc is None or self.hist is None or not self.hist.dirty():
             if self.saved_lbl.text().startswith("Cambios"):     # deshecho hasta lo guardado: ya no falta nada
@@ -758,7 +786,25 @@ class ProductView(QWidget):
             PS.STORE.autosave(self.cfg, self.doc)
             self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
+    def showEvent(self, e) -> None:
+        """Al volver de Studio o Edits, Recorte, Escena y Tienda enseñan la foto como la has dejado."""
+        super().showEvent(e)
+        if self.doc is not None and self.frame.current() not in ("panel", "categories", ""):
+            QTimer.singleShot(0, self._came_back)
+
+    def _came_back(self) -> None:
+        if self.doc is None or self._busy:
+            return
+        cur = self.frame.current()
+        if cur in ("cutout", "scene"):
+            getattr(self, cur).refresh()
+        elif cur == "shop" and self.shop.currentIndex() == 0:
+            self.shop.refresh()
+        elif cur == "products":
+            self._load_image()
+
     def shutdown(self) -> None:
+        self.shop.shutdown()
         self.save_now()
 
     # ------------------------------------------------------------------ proyecto
@@ -784,11 +830,18 @@ class ProductView(QWidget):
         d = QFileDialog.getExistingDirectory(self, "Carpeta de fotos del proyecto", self.doc["folder"])
         if not d:
             return
+        lost, was = PM.lost_folder(self.doc), self.doc["folder"]
         n = PM.rebase(self.doc, os.path.normpath(d))
         self._changed("Cambiar la carpeta de fotos")
         self._refresh_all()
         if n:
-            self.saved_lbl.setText(f"{n} foto(s) encontradas en la carpeta nueva")
+            self.saved_lbl.setText(PM.n_of(n, "foto encontrada", "fotos encontradas") + " en la carpeta nueva")
+        elif lost:
+            QMessageBox.information(self, TITLE, "En esa carpeta no están las fotos de este proyecto. Elige la que tiene "
+                                    "dentro «Originales», «Recortes» o «Tienda».")
+            PM.rebase(self.doc, was)
+            self._changed("Cambiar la carpeta de fotos")
+            self._refresh_all()
 
     # ------------------------------------------------------------------ productos
     def _cur_product(self) -> dict | None:
@@ -801,6 +854,7 @@ class ProductView(QWidget):
         name, ok = QInputDialog.getText(self, "Nuevo producto", "Nombre del producto:")
         if not ok or not name.strip():
             return
+        self._commit_field()
         p = PM.add_product(self.doc, name.strip())
         self._changed("Nuevo producto")
         self._refresh_products(select=p["id"])
@@ -888,6 +942,8 @@ class ProductView(QWidget):
         p = self._cur_product()
         if not p:
             return
+        if not self.folder_ok():
+            return
         start = self.qs.value("product/import_dir", "") or self.doc["folder"]
         paths, _ = QFileDialog.getOpenFileNames(self, f"Importar fotos de «{p['name']}»", start, PHOTO_FILTER)
         if not paths:
@@ -919,7 +975,7 @@ class ProductView(QWidget):
             self._refresh_dashboard()
         skipped = tried - len(new)
         if skipped:
-            self.saved_lbl.setText(f"{skipped} foto(s) no añadidas: ya estaban o no son fotos")
+            self.saved_lbl.setText(PM.n_of(skipped, "foto no añadida: ya estaba o no es una foto", "fotos no añadidas: ya estaban o no son fotos"))
 
     def open_image(self, env: str) -> None:
         im = self._cur_image()
@@ -1009,7 +1065,7 @@ class ProductView(QWidget):
         if PM.edit_state(path)["studio"] and ch:
             ask = QMessageBox.question(
                 self, TITLE, f"La foto ya tiene revelado en Studio. El flujo «{W.get(wid)['name']}» cambia "
-                             f"{len(ch)} ajuste(s) ({', '.join(sorted(ch))}); el resto se conserva.\n\n¿Aplicarlo?")
+                             f"{PM.n_of(len(ch), 'ajuste')} de luz y color; el resto se conserva.\n\n¿Aplicarlo?")
             if ask != QMessageBox.Yes:
                 return
         try:
@@ -1106,6 +1162,7 @@ class ProductView(QWidget):
         self._refresh_strip()
         self._refresh_props()
         self.p_form.setVisible(has)
+        self.p_lost.setVisible(False)
         self.p_empty.setVisible(not has)
         VK.clear_layout(self.steps_row)
         if not has:
@@ -1126,18 +1183,20 @@ class ProductView(QWidget):
             b.clicked.connect(lambda _=False, t=target: self.show_section(t))
             self.steps_row.addWidget(b)
         s = PM.summary(self.doc)
-        parts = [f"{s['products']} producto(s)", f"{s['images']} foto(s)"]
+        parts = [PM.n_of(s["products"], "producto"), PM.n_of(s["images"], "imagen", "imágenes")]
         if s["variants"]:
-            parts.append(f"{s['variants']} variante(s)")
+            parts.append(PM.n_of(s["variants"], "variante"))
         if s["generated"]:
-            parts.append(f"{s['generated']} imagen(es) no documental(es)")
+            parts.append(f"{s['generated']} hechas con IA o 3D" if s["generated"] > 1 else "1 hecha con IA o 3D")
         if s["broken_links"]:
-            parts.append(f"⚠ {s['broken_links']} foto(s) cambiadas o perdidas")
+            parts.append("⚠ " + PM.n_of(s["broken_links"], "ha cambiado o no se encuentra", "han cambiado o no se encuentran"))
         self.p_summary.setText("  ·  ".join(parts))
         for k, e in self.p_fields.items():
             if not e.hasFocus():
                 e.setText(self.doc[k])
         self.p_category.setCurrentIndex(max(0, self.p_category.findData(self.doc["category"])))
+        self.p_lost.say("No encuentro la carpeta de las fotos" if PM.lost_folder(self.doc) else "",
+                        "Si la has movido, dime dónde está: los recortes, las escenas y la tienda siguen igual.")
         folder = self.doc["folder"]
         self.p_folder.setText(folder + ("" if not folder or os.path.isdir(folder) else "  (no se encuentra)")
                               if folder else "Sin carpeta: las fotos se enlazan donde están")
@@ -1151,7 +1210,7 @@ class ProductView(QWidget):
             when = time.strftime("%d/%m/%Y", time.localtime(p["modified"]))
             extra = " · ".join(x for x in (p.get("brand"), p.get("client")) if x)
             it = QListWidgetItem(f"{p['name']}" + (f" · {extra}" if extra else "") +
-                                 f"\n{p['products']} producto(s) · {p['images']} foto(s) · {when}")
+                                 f"\n{PM.n_of(p['products'], 'producto')} · {PM.n_of(p['images'], 'imagen', 'imágenes')} · {when}")
             it.setData(Qt.UserRole, p["id"])
             if self.doc and p["id"] == self.doc["id"]:
                 f = it.font()
@@ -1160,7 +1219,7 @@ class ProductView(QWidget):
             self.proj_list.addItem(it)
 
     def _product_text(self, p: dict) -> str:
-        return p["name"] + (f"  ·  {p['sku']}" if p["sku"] else "") + f"\n{len(p['images'])} foto(s)"
+        return p["name"] + (f"  ·  {p['sku']}" if p["sku"] else "") + "\n" + PM.n_of(sum(not x["process"] for x in p["images"]), "foto")
 
     def _refresh_products(self, select: str | None = None) -> None:
         cur = select or (self.pr_list.currentItem().data(Qt.UserRole) if self.pr_list.currentItem() else None)
@@ -1276,6 +1335,8 @@ class ProductView(QWidget):
             w.setEnabled(not im["process"])
         self.b_cut.setVisible(not im["process"])
         self.b_scene.setVisible(im["process"] == "cutout")
+        for b in (self.b_studio, self.b_edits):
+            b.setVisible(im["process"] != "cutout")     # un recorte se rehace desde su foto: retocarlo no valdría
         link = PM.links(self.doc, [im])[im["id"]]
         self.im_link.setText(LINK_TEXT[link])
         self.b_accept.setVisible(link == "modified")

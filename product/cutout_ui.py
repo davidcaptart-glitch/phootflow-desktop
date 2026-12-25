@@ -14,7 +14,7 @@ import threading
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QMessageBox, QProgressDialog,
+from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QMessageBox, QProgressDialog,
                                QSlider, QWidget)
 
 import product.cutout as C
@@ -305,6 +305,9 @@ class CutoutPage(VK.Page):
         self.b_save = self.primary("  Guardar recorte", "save", "Recorta a resolución completa y lo guarda en "
                                                                  "«Recortes» como imagen nueva")
         self.b_save.clicked.connect(self.save)
+        self.b_rest = self.ghost("Recortar las que faltan")
+        self.b_rest.setToolTip("Con estos ajustes, sin tus trazos de pincel. Luego las miras una a una")
+        self.b_rest.clicked.connect(lambda: self.cut_rest())
         self.bridge = _Bridge()
         self.bridge.done.connect(self._done)
         self.timer = QTimer(self, singleShot=True, interval=150, timeout=self.render)
@@ -435,6 +438,7 @@ class CutoutPage(VK.Page):
         self.result = None
         self._sync_controls()
         self.b_save.setEnabled(im is not None)
+        self.b_rest.setVisible(bool(self.view.doc and any(self._rest())))
         if im is None:
             self.canvas.set_images(None, None)
             self.status.setText("Este producto no tiene fotos: impórtalas en «Productos»." if self.c_prod.count()
@@ -550,10 +554,11 @@ class CutoutPage(VK.Page):
         threading.Thread(target=run, daemon=True).start()
 
     def _compute(self, photo: str, s: dict):
-        rgb, bases = self.cache.get(photo, (None, {}))
+        k = photo, C.look(photo)                    # si la retocas en Studio o Edits, es otra
+        rgb, bases = self.cache.get(k, (None, {}))
         if rgb is None:
-            rgb = C.load(photo, C.WORK_PX)
-            self.cache = {photo: (rgb, bases)}      # una foto en memoria
+            rgb, bases = C.load(photo, C.WORK_PX), {}
+            self.cache = {k: (rgb, bases)}          # una foto en memoria
         if s["method"] not in bases:
             bases[s["method"]] = C.base_alpha(photo, s["method"], rgb)
         return rgb, C.refine(rgb, bases[s["method"]], s)
@@ -605,11 +610,15 @@ class CutoutPage(VK.Page):
             return
         if err:
             self.result = None
-            self.status.setText(f"No se pudo recortar: {err}")
+            self.status.setText(f"No se pudo recortar: {claro(err)}")
             self.canvas.set_images(None, None)
             return
         self.result = res
-        self.status.setText(f"El producto ocupa el {C.coverage(res[1]) * 100:.0f} % de la foto")
+        im = self._image()
+        old = im and any(C.stale(self.view.doc, self.c_prod.currentData(), d)
+                         for d in PM.derived(self.view.doc, self.c_prod.currentData(), im["id"], "cutout"))
+        self.status.setText("El recorte guardado es de antes de tu último cambio en la foto: guárdalo otra vez." if old else
+                            f"El producto ocupa el {C.coverage(res[1]) * 100:.0f} % de la foto")
         self._show()
 
     def _show(self) -> None:
@@ -624,21 +633,49 @@ class CutoutPage(VK.Page):
     def save(self) -> None:
         im = self._image()
         outs = tuple(k for k, ch in (("transparent", self.ch_png), ("white", self.ch_jpg)) if ch.isChecked())
-        if im is None or not outs or self._need_model():
+        if im is None or not outs or not self.view.folder_ok() or self._need_model():
             if not outs:
                 self.status.setText("Elige al menos un formato para guardar.")
             return
         pid = self.c_prod.currentData()
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            new = C.save(self.view.doc, pid, im["id"], self.s, outs)
-        except Exception as e:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Recorte", f"No se pudo guardar el recorte:\n{claro(e)}")
+        s = dict(self.s)
+        res = self.view.work("Guardando el recorte…", [im["id"]], lambda i: C.save(self.view.doc, pid, i, s, outs))
+        if not res or res[0][2]:
+            self.view.say_errors("No se pudo guardar el recorte:", [r[2] for r in res])
             return
-        QApplication.restoreOverrideCursor()
+        new = res[0][1]
         self.view._changed("Guardar recorte")
         self.view._refresh_images()
         self.view._refresh_dashboard()
+        self.b_rest.setVisible(any(self._rest()))
         self.status.setText("Guardado en «Recortes»: " + ", ".join(
             os.path.basename(PM.image_path(self.view.doc, n)) for n in new))
+
+    def _rest(self) -> list[tuple[str, str]]:
+        """Las que faltan, sin contar la que se está viendo."""
+        cur = self.c_photo.currentData()
+        return [x for x in C.pending(self.view.doc) if x[1] != cur] if self.view.doc else []
+
+    def cut_rest(self) -> int:
+        """«Recortar las que faltan»: todas las fotos del proyecto sin recorte (o con uno viejo, con sus ajustes)."""
+        jobs = self._rest()
+        if not jobs or not self.view.folder_ok() or self._need_model():
+            return 0
+        base = dict(self.s, strokes=[])
+        doc = self.view.doc
+
+        def one(job):
+            im = PM.image(doc, *job)
+            return C.save(doc, *job, im.get("cutout") or base, ("transparent",))
+        res = self.view.work("Recortando…", jobs, one)
+        n = sum(not r[2] for r in res)
+        if n:
+            self.view._changed("Recortar las que faltan")
+            self.view._refresh_images()
+            self.view._refresh_dashboard()
+        self.b_rest.setVisible(any(self._rest()))
+        self.status.setText((PM.n_of(n, "foto recortada", "fotos recortadas") + ". Míralas una a una: el fondo parecido al "
+                             "producto confunde.") if n else "No se ha recortado ninguna.")
+        self.view.say_errors("Estas no se han podido recortar:",
+                             [f"{os.path.basename(PM.image_path(doc, PM.image(doc, *j)))}: {e}" for j, _r, e in res if e])
+        return n

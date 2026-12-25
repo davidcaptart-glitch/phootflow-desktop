@@ -404,6 +404,8 @@ class ShopPage(QStackedWidget):
 
     def has_folder(self) -> bool:
         """Sin carpeta del proyecto no hay dónde guardar (irían a parar a la del programa): se pide antes."""
+        if not self.view.folder_ok():
+            return False
         if not self.doc["folder"]:
             QMessageBox.information(self, "PRODUCT STUDIO", "Este proyecto no tiene carpeta de fotos y las de tienda se "
                                     f"guardan dentro de ella, en «{SH.TIENDA}». Elige ahora qué carpeta es.")
@@ -420,8 +422,10 @@ class ShopPage(QStackedWidget):
 
     def _result(self, i: int) -> dict:
         if i not in self.res:
-            self.res[i] = SH.make(self.doc, self.jobs[i], self.cfg)
-            self.res[i]["checks"] = SH.review(self.res[i])
+            r = SH.make(self.doc, self.jobs[i], self.cfg)
+            r["checks"] = SH.review(r)
+            r["cutout"] = None                      # entero pesa mucho y ya se ha comparado
+            self.res[i] = r
         return self.res[i]
 
     def show_job(self, i: int) -> None:
@@ -431,12 +435,16 @@ class ShopPage(QStackedWidget):
         j = self.jobs[self.i]
         s = SH.stores(self.cfg)[j["store"]]
         self.r_title.setText(f"Revisión · {s['name']} · {SH.ROLES[j['role']][0]}   {self.i + 1} de {len(self.jobs)}")
-        try:
-            r = self._result(self.i)
-        except Exception as e:  # noqa: BLE001
-            self.r_img.clear()
-            self.r_status.setText(f"No se ha podido hacer: {claro(e)}")
-            return
+        if self.i not in self.res:
+            got = self.view.work("Preparando la foto…", [self.i], self._result)
+            if not got:
+                return
+            if got[0][2]:
+                self.r_img.clear()
+                VK.clear_layout(self.r_checks)
+                self.r_status.setText(f"No se ha podido hacer: {got[0][2]}")
+                return
+        r = self._result(self.i)
         self.r_img.setPixmap(_pix(r["img"], 520, 520))
         VK.clear_layout(self.r_checks)
         for c in r["checks"]:
@@ -460,25 +468,30 @@ class ShopPage(QStackedWidget):
             self.r_checks.addWidget(VK.note(SH.checked_text(s), "faint"))
         self.r_checks.addStretch(1)
         ok = sum(1 for k in range(len(self.jobs)) if k in self.res and SH.can_save(self.res[k]["checks"]))
-        self.b_save_all.setText(f"Guardar las {len(self.jobs)}")
+        self.b_save_all.setText(f"Guardar las {len(self.jobs)}" if len(self.jobs) > 1 else "Guardarla")
         self.r_status.setText(f"Revisadas {len(self.res)} de {len(self.jobs)} · {ok} se pueden guardar. "
                               "Las que tienen algo que impide guardar se quedan fuera.")
 
     def save_all(self) -> int:
         """Guarda las que se pueden (las no revisadas se revisan igual al guardar)."""
-        st = SH.load_state(self.doc)
-        n, blocked = 0, 0
-        for k, j in enumerate(self.jobs):
+        def one(k):
             r = self._result(k)
-            if SH.can_save(r["checks"]):
-                SH.write(self.doc, j, r, st)
-                n += 1
-            else:
-                blocked += 1
-        SH.save_state(self.doc, st)
-        self.r_status.setText(f"Guardadas {n} en «{SH.TIENDA}»" + (f" · {blocked} sin guardar por un aviso que lo "
-                                                                  "impide." if blocked else "."))
+            if not SH.can_save(r["checks"]):
+                return ""
+            return SH.keep(self.doc, self.jobs[k], r)
+        res = self.view.work("Guardando las fotos de la tienda…", range(len(self.jobs)), one)
+        n = sum(bool(r[1]) for r in res)
+        blocked = sum(1 for r in res if not r[1] and not r[2])
+        self.r_status.setText(PM.n_of(n, "guardada", "guardadas").capitalize() + f" en «{SH.TIENDA}»"
+                              + (f" · {blocked} sin guardar por un aviso que lo impide" if blocked else "")
+                              + (f" · {len(self.jobs) - len(res)} sin hacer" if len(res) < len(self.jobs) else "") + ".")
+        self.view.say_errors("Estas no se han podido guardar:", [self._job_name(self.jobs[k]) + f": {e}"
+                                                                 for k, _r, e in res if e])
         return n
+
+    def _job_name(self, j: dict) -> str:
+        p, s = PM.product(self.doc, j["pid"]) if self.doc else None, SH.stores(self.cfg).get(j["store"])
+        return f"{p['name'] if p else 'Producto quitado'} · {s['name'] if s else j['store']} · {SH.ROLES[j['role']][0]}"
 
     # ---------------------------------------------------------------- 6 · todos los productos
     def _all_page(self) -> None:
@@ -540,6 +553,21 @@ class ShopPage(QStackedWidget):
         self.all_page = pg
         self.addWidget(pg)
         self._poll = QTimer(self, interval=200, timeout=self._tick)
+        self._pics: list[tuple] = []
+        self._pic_timer = QTimer(self, interval=0, timeout=self._next_pic)
+
+    def _next_pic(self) -> None:
+        """Las miniaturas, después y de una en una: con cien productos la página tardaba diez segundos en salir."""
+        if not self._pics or self.doc is None:
+            self._pic_timer.stop()
+            return
+        pic, im = self._pics.pop(0)
+        pm = self._thumb(im)
+        if pm:
+            try:
+                pic.setPixmap(_fit(pm, *ROW_PIC))
+            except RuntimeError:                # esa fila ya no está
+                pass
 
     def open_folder(self) -> None:
         d = SH.folder(self.doc)
@@ -558,8 +586,9 @@ class ShopPage(QStackedWidget):
         doc = self.doc
         if doc is None:
             return
-        roles = self.selected_roles()
-        self.row_of = {}
+        import product.cutout as CO
+        roles, st = self.selected_roles(), SH.load_state(doc)
+        self.row_of, self._pics = {}, []
         names = " · ".join(s["name"] for k, s in SH.stores(self.cfg).items() if k in self.selected_stores())
         for p in doc["products"]:
             row = QFrame()
@@ -569,16 +598,17 @@ class ShopPage(QStackedWidget):
             pic = QLabel()
             pic.setFixedSize(*ROW_PIC)
             src = have.get("principal") or have.get("detalle")
-            pm = self._thumb(src["image"]) if src else None
-            if pm:
-                pic.setPixmap(_fit(pm, *ROW_PIC))
+            if src:
+                self._pics.append((pic, src["image"]))
             h.addWidget(pic)
             h.addWidget(QLabel(f"<b>{p['name']}</b><br><span style='color:{T.MUTED}'>{p.get('sku') or ''}</span>"), 2)
-            n = len(SH.plan(doc, self.selected_stores(), roles, self.cfg, pids={p["id"]}))
+            n = len(SH.plan(doc, self.selected_stores(), roles, self.cfg, pids={p["id"]}, state=st))
             h.addWidget(VK.note("1 foto" if n == 1 else f"{n} fotos", "muted"), 1)
             h.addWidget(VK.note(names, "muted"), 2)
-            saved = SH.saved_for(doc, p["id"])
+            saved = SH.saved_for(doc, p["id"], st)
             miss = SH.missing(doc, p["id"], ["principal"])
+            if not miss and any(CO.stale(doc, p["id"], im) for im in p["images"] if im["process"] == "cutout"):
+                miss = ["El recorte es de antes de tu último cambio en la foto"]
             if miss:
                 h.addWidget(VK.note("⚠ " + miss[0], "warn"), 2)
             else:
@@ -593,9 +623,11 @@ class ShopPage(QStackedWidget):
             self.rows.addWidget(row)
             self.row_of[p["id"]] = (row, bool(miss), not saved)
         self._show_rows()
+        self._pic_timer.start()
         pend = SH.Batch.pending(doc)
-        self.b_run.setText(f"Seguir ({pend} pendientes)" if pend else "Hacer todas")
-        self.b_stop.setEnabled(self._thread is not None and self._thread.is_alive())
+        self.b_run.setText(f"Seguir ({pend})" if pend else "Hacer todas")
+        self.b_run.setEnabled(not self._running())
+        self.b_stop.setEnabled(self._running())
         old = SH.outdated(doc)
         self.old_text.setText(f"<b style='color:{T.WARN}'>Has cambiado fotos, recortes o escenas</b><br>"
                               f"{len(old)} archivo{'s' if len(old) != 1 else ''} de la tienda son de antes. Se avisa y "
@@ -620,9 +652,7 @@ class ShopPage(QStackedWidget):
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(saved[0])))
 
     def run_all(self, wait: bool = False) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        if not self.has_folder():
+        if self._running() or not self.has_folder():
             return
         doc = self.doc
         if SH.Batch.pending(doc):
@@ -630,48 +660,75 @@ class ShopPage(QStackedWidget):
         else:
             self.batch = SH.Batch(doc, SH.plan(doc, self.selected_stores(), self.selected_roles(), self.cfg),
                                   self.cfg)
-        self._prog = (0, len(self.batch.jobs))
-        self._thread = threading.Thread(target=lambda: self.batch.run(
-            lambda d, t, j: setattr(self, "_prog", (d, t))), daemon=True)
-        self._thread.start()
-        self.b_stop.setEnabled(True)
+        self._start_batch()
         if wait:
             self._thread.join()
             self._tick()
-        else:
-            self._poll.start()
+
+    def _running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def _start_batch(self) -> None:
+        self._prog, self._made = (len(self.batch.done), len(self.batch.jobs)), 0
+        self.b_run.setEnabled(False)
+        self.b_stop.setEnabled(True)
+        self._told = False
+
+        def go():
+            self._made = self.batch.run(lambda d, t, j: setattr(self, "_prog", (d, t)))
+        self._thread = threading.Thread(target=go, daemon=True)
+        self._thread.start()
+        self._poll.start()
+
+    def _tell(self) -> None:
+        """Al acabar: cuántas se han guardado y cuáles no, con su motivo."""
+        b, self._told = self.batch, True
+        t = PM.n_of(self._made, "foto guardada", "fotos guardadas") + "."
+        if b.cancelled:
+            t += " Parado: con «Seguir» se hacen las demás."
+        self.bar.setFormat(t)
+        self.view.say_errors(t + " Estas no:", [f"{self._job_name(j)}: {why}" for j, why in b.blocked + b.errors])
+
+    def shutdown(self) -> None:
+        """Al cerrar, acaba la que está y las demás quedan para «Seguir»."""
+        self.stop()
+        if self._running():
+            self._thread.join(60)
 
     def _tick(self) -> None:
         d, t = getattr(self, "_prog", (0, 0))
         self.bar.setMaximum(max(1, t))
         self.bar.setValue(d)
         self.bar.setFormat(f"{d} de {t}")
-        if self._thread is None or not self._thread.is_alive():
+        if not self._running():
             self._poll.stop()
             self.fill_all()
+            if not self._told:
+                self._tell()
 
     def stop(self) -> None:
         if self.batch is not None:
             self.batch.cancel()
 
     def redo_outdated(self) -> None:
+        if self._running() or not self.has_folder():
+            return
         jobs = SH.outdated(self.doc)
         if jobs:
             self.batch = SH.Batch(self.doc, jobs, self.cfg)
-            self._prog = (0, len(jobs))
-            self._thread = threading.Thread(target=lambda: self.batch.run(
-                lambda d, t, j: setattr(self, "_prog", (d, t))), daemon=True)
-            self._thread.start()
-            self._poll.start()
+            self._start_batch()
 
     def catalog(self) -> str | None:
         import product.catalog as CT
         try:
             path, warns = CT.build(self.cfg, self.doc)
-        except ValueError as e:
-            self.old_text.setText(claro(e))
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "PRODUCT STUDIO", f"No se ha podido hacer el catálogo: {claro(e)}")
             return None
         self.last_catalog = (path, warns)
+        if warns:
+            QMessageBox.information(self, "PRODUCT STUDIO", "El catálogo está hecho. Mira esto:\n\n"
+                                    + "\n".join(f"· {w}" for w in warns[:8]))
         if getattr(self.view, "open_in", None) is not None:
             self.view.save_now()
             self.view.open_in("flow", path)
@@ -679,4 +736,11 @@ class ShopPage(QStackedWidget):
 
     def export_csv(self) -> str | None:
         path = self.ask_csv()
-        return SH.write_csv(self.doc, path) if path else None
+        if not path:
+            return None
+        try:
+            return SH.write_csv(self.doc, path, self.cfg)
+        except OSError as e:
+            QMessageBox.warning(self, "PRODUCT STUDIO", f"No se ha podido guardar la lista (¿la tienes abierta en Excel?):\n"
+                                                        f"{claro(e)}")
+            return None
