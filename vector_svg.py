@@ -290,10 +290,95 @@ def _textpath_svg(n: dict, c: str, st: str, ind: str, defs: list | None) -> str:
             f'startOffset="{_num(start * 100)}%"{dy}>{txt}</textPath></text>')
 
 
+def _white(n: dict) -> dict:
+    """Copia toda en blanco (mismas transparencias): dentro de un <mask>, lo que cubre es lo que se ve."""
+    n = copy.deepcopy(n)
+    for x, _, _ in VM.walk(n):
+        x["id"] += "-m"
+        for k in ("fx", "blend", "lock_alpha"):
+            x.pop(k, None)
+        st = x.get("style")
+        for k in ("fill", "stroke") if st else ():
+            v = st.get(k)
+            if VP.is_grad(v):
+                st[k] = dict(v, stops=[dict(s, c="#FFFFFF" + (s["c"][7:9] if len(s["c"]) == 9 else "")) for s in v["stops"]])
+            elif v:
+                st[k] = "#FFFFFF" + (v[7:9] if isinstance(v, str) and len(v) == 9 else "")
+        if x.get("type") in ("raster", "image"):
+            x["_white"] = True
+    return n
+
+
+def _mask_def(mid: str, inside: list[dict], invert: bool, box, defs: list, embed: bool, base_dir: str) -> None:
+    x0, y0, x1, y1 = box
+    area = f'x="{_num(x0)}" y="{_num(y0)}" width="{_num(x1 - x0)}" height="{_num(y1 - y0)}"'
+    out: list[str] = []
+    for k in inside:
+        _node_svg(_white(k), out, "  ", embed, base_dir, True, defs)
+    body = "\n".join(out)
+    if invert:                                              # se ve lo que la máscara no cubre: blanco menos lo pintado
+        defs.append(f'<filter id="{mid}-n" filterUnits="userSpaceOnUse" {area} color-interpolation-filters="sRGB">'
+                    '<feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>')
+        body = f'<rect data-pf-skip="1" {area} fill="#FFFFFF"/>\n<g data-pf-in="1" filter="url(#{mid}-n)">\n{body}\n</g>'
+    defs.append(f'<mask id="{mid}" maskUnits="userSpaceOnUse" {area} style="mask-type:luminance" '
+                f'color-interpolation="sRGB">\n{body}\n</mask>')
+
+
+def _room(n: dict, own: bool) -> tuple:
+    """Caja con aire del nodo, en sus coordenadas (own) o en las de su padre."""
+    b = VG.node_bbox(dict(n, transform=list(VM.IDENTITY)) if own else n) or (0, 0, 1, 1)
+    sw = max([float((x.get("style") or {}).get("stroke_w", 0) or 0) for x, _, _ in VM.walk(n)] + [0])
+    many = any(x.get("symmetry") for x, _, _ in VM.walk(n))
+    m = max(b[2] - b[0], b[3] - b[1]) * (20 if many else 0.5) + 4 * sw + 10
+    return b[0] - m, b[1] - m, b[2] + m, b[3] + m
+
+
+def _compose_attrs(n: dict, defs: list | None, embed: bool, base_dir: str) -> str:
+    """Fusión y máscara del nodo: como las entiende cualquier programa, y con lo nuestro para reabrirlo igual."""
+    out = ""
+    blend = n.get("blend") or "normal"
+    if blend != "normal":
+        out += f' data-pf-blend={quoteattr(blend)} style="mix-blend-mode:{BLEND_CSS.get(blend, "normal")}"'
+    mk = n.get("mask")
+    if mk and defs is not None:
+        mid, on = n["id"] + "-mask", mk.get("visible", True)
+        inside = dict(mk, visible=True, invert=False)
+        _mask_def(mid, [inside], bool(mk.get("invert")), _room(n, True), defs, embed, base_dir)
+        meta = {"id": mid, "invert": bool(mk.get("invert")), "visible": bool(on)}
+        if mk.get("type") == "raster":
+            meta["box"] = [mk["x"], mk["y"], *mk["px"], float(mk.get("scale", 1.0))]
+        out += f" data-pf-mask={quoteattr(json.dumps(meta))}" + (f' mask="url(#{mid})"' if on else "")
+    return out
+
+
+def _children_svg(kids, out: list[str], ind: str, embed: bool, base_dir: str, outline: bool, defs: list | None) -> None:
+    """Los hijos en orden; los «recortados a la de abajo» van en un <g> con la forma de su base como máscara."""
+    base = None
+    for ch in kids:
+        if not ch.get("clip"):
+            base = ch
+            _node_svg(ch, out, ind, embed, base_dir, outline, defs)
+            continue
+        attrs = ' display="none"'                           # sin nada debajo que lo recorte, no se ve
+        if base is not None and base.get("visible", True) and defs is not None:
+            mid = base["id"] + "-clip"
+            if not any(d.startswith(f'<mask id="{mid}"') for d in defs):
+                _mask_def(mid, [dict(base, opacity=1.0)], False, _room(base, False), defs, embed, base_dir)
+            attrs = f' mask="url(#{mid})"' + (f' opacity="{_num(base["opacity"])}"' if base.get("opacity", 1.0) < 0.999 else "")
+        out.append(f'{ind}<g data-pf-clip="1"{attrs}>')
+        _node_svg(ch, out, ind + "  ", embed, base_dir, outline, defs)
+        out.append(f"{ind}</g>")
+
+
+BLEND_CSS = {k: k.replace("_", "-") for k in ("multiply", "screen", "overlay", "darken", "lighten", "color_dodge", "color_burn",
+                                              "hard_light", "soft_light", "difference", "exclusion", "hue", "saturation", "color",
+                                              "luminosity")}
+
+
 def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, outline: bool = False,
               defs: list | None = None) -> None:
     t = n["type"]
-    c = _common(n)
+    c = _common(n) + _compose_attrs(n, defs, embed, base_dir)
     if n.get("fx"):  # efectos: exactos en data-pf-fx; sombra, resplandor y desenfoque también como <filter>
         import vector_effects as VFX
         fxa = VFX.to_attr(n)
@@ -311,7 +396,7 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             out.append(f'{ind}<g{c} data-pf-type="vwidth" {VW.ATTR}={quoteattr(VW.to_attr(st0))} '
                        f'data-pf-stroke={quoteattr(json.dumps(keep, separators=(",", ":")))}>')
             body = dict(n, id=n["id"] + "-body", name=VM.TYPE_NAMES.get(t, t), opacity=1.0, visible=True,
-                        locked=False, transform=list(VM.IDENTITY), fx=None,
+                        locked=False, transform=list(VM.IDENTITY), fx=None, mask=None, blend=None,
                         style={k: v for k, v in st0.items() if k not in ("width",)} | {"stroke": None})
             _node_svg(body, out, ind + "  ", embed, base_dir, outline, defs)   # siempre: guarda la forma
             paint, alpha = _paint_attr(st0["stroke"], n, "stroke", defs)
@@ -340,12 +425,11 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         if n.get("pattern_src"):
             extra += f' data-pf-pattern-src={quoteattr(json.dumps(n["pattern_src"], separators=(",", ":")))}'
         out.append(f"{ind}<g{c}{extra}>")
-        for ch in n.get("children", ()):
-            _node_svg(ch, out, ind + "  ", embed, base_dir, outline, defs)
+        _children_svg(n.get("children", ()), out, ind + "  ", embed, base_dir, outline, defs)
         for m in (VSY.transforms(n["symmetry"]) if sym else ()):  # copias visibles en cualquier programa
             out.append(f'{ind}  <g data-pf-symcopy="1"{_matrix(m)}>')
-            for ch in n.get("children", ()):
-                _node_svg(dict(ch, id=ch["id"] + "-sym"), out, ind + "    ", embed, base_dir, outline, defs)
+            _children_svg([dict(ch, id=ch["id"] + "-sym") for ch in n.get("children", ())], out, ind + "    ", embed, base_dir,
+                          outline, defs)
             out.append(f"{ind}  </g>")
         out.append(f"{ind}</g>")
         return
@@ -357,6 +441,9 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         img, (x0, y0, x1, y1) = got
         import base64
         import cv2
+        if n.get("_white"):
+            import numpy as np
+            img = np.dstack([np.full(img.shape[:2] + (3,), 255, np.uint8), img[..., 3]])
         ok, buf = cv2.imencode(".png", img[..., [2, 1, 0, 3]])
         if not ok:
             return
@@ -476,8 +563,7 @@ def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_
                        f'fill="{col}"{op} data-pf-type="artboard-bg"/>')
     defs: list[str] = []
     body: list[str] = []
-    for lay in VM.out_layers(doc):
-        _node_svg(lay, body, "  ", embed_images, base_dir, outline_text, defs)
+    _children_svg(VM.out_layers(doc), body, "  ", embed_images, base_dir, outline_text, defs)
     if defs:
         out.append("  <defs>")
         out += ["    " + d for d in defs]
@@ -1002,6 +1088,11 @@ class _Importer:
         tag = _local(el.tag)
         if tag in self.SKIP or depth > 64:
             return None
+        if tag == "g" and el.get("data-pf-clip"):           # recortado a la de abajo (PhootFlow): el <g> solo lleva la máscara
+            kid = next((k for k in (self.convert(ch, inherited, depth + 1) for ch in el) if k is not None), None)
+            if kid is not None:
+                kid["clip"] = True
+            return kid
         p = self.props(el, inherited)
         if p.get("display") == "none" and tag != "g":
             return None
@@ -1103,7 +1194,37 @@ class _Importer:
             fx = VFX.from_attr(el.get("data-pf-fx"))
             if fx:
                 node["fx"] = fx
+        if el.get("data-pf-blend") in BLEND_CSS:
+            node["blend"] = el.get("data-pf-blend")
+        if el.get("data-pf-mask"):
+            mk = self._own_mask(el.get("data-pf-mask"), depth)
+            if mk:
+                node["mask"] = mk
         return node
+
+    def _own_mask(self, raw: str, depth: int) -> dict | None:
+        """La máscara de un nodo nuestro, otra vez editable."""
+        try:
+            meta = json.loads(raw)
+            src = self.ids.get(str(meta["id"]))
+            box = [float(v) for v in meta.get("box") or ()]
+        except (ValueError, TypeError, KeyError):
+            return None
+        if src is None or _local(src.tag) != "mask":
+            return None
+        src = next((ch for ch in src if ch.get("data-pf-in")), src)
+        mk = next((k for k in (self.convert(ch, {}, depth + 1) for ch in src if not ch.get("data-pf-skip")) if k is not None), None)
+        if len(box) == 5 and box[4] > 0 and (mk is None or mk.get("type") == "raster"):
+            import vector_raster as VRA                      # la de pintura vuelve a su tamaño entero (el PNG trae solo lo pintado)
+            full = VRA.make(*box[:2], max(1, min(20000, round(box[2]))), max(1, min(20000, round(box[3]))), scale=box[4])
+            got = VRA.flatten(mk) if mk else None
+            if got:
+                VRA.from_rgba(full, got[0], got[1][0] + round((mk["x"] - box[0]) / box[4]), got[1][1] + round((mk["y"] - box[1]) / box[4]))
+            mk = full
+        if mk is None or mk.get("type") == "group":
+            return None
+        mk["invert"], mk["visible"] = bool(meta.get("invert")), bool(meta.get("visible", True))
+        return mk
 
     def convert_any(self, el, p, depth):
         """Para <use>: los <symbol> y lo que haya en <defs> también se dibujan al usarlos."""
