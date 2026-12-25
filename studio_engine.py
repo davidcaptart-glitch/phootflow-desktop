@@ -15,6 +15,8 @@ import math
 import os
 import trash
 import re
+import threading
+import zlib
 
 import cv2
 import numpy as np
@@ -118,6 +120,12 @@ DEFAULTS.update(WB.DEFAULTS)
 DEFAULTS["ws"] = CS.DEFAULT
 # Punto de partida «como la cámara» (camera_look.look_for): None = el revelado de siempre. De cada foto, fuera de los presets
 DEFAULTS["cam_look"] = None
+
+
+def seed_of(path: str) -> int:
+    """La semilla del grano, el polvo y los velos de una foto: siempre la misma, en la vista, al ampliar y al exportar, hoy
+    y otro día (`hash` de Python cambia en cada arranque)."""
+    return zlib.crc32(os.path.basename(path).lower().encode("utf-8", "replace")) & 0xFFFF
 
 
 def is_wide(s: dict | None) -> bool:
@@ -786,10 +794,11 @@ def detail_stage(y: np.ndarray, s: dict, scale: float = 1.0, native: float = 204
     return y
 
 
-def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "", zone=None) -> np.ndarray:
+def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "", zone=None, mask_zone=None) -> np.ndarray:
     """Viñeta, grano y texturas. `zone` = (x, y, ancho, alto de la foto entera) si `y` es solo un trozo: la viñeta es
     la de la foto."""
     h, w = y.shape[:2]
+    whole = None if zone is None else tuple(zone)
     zx, zy, zw, zh = zone or (0, 0, w, h)
     if s["vignette"]:  # en lineal de pantalla: oscurecer multiplica, aclarar va hacia blanco sin quemar (finish.rs)
         yy, xx = np.mgrid[zy:zy + h, zx:zx + w].astype(np.float32)
@@ -803,8 +812,8 @@ def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "", zone=Non
         mi = int(s.get("grain_mask", -1) if s.get("grain_mask") is not None else -1)
         if 0 <= mi < len(s.get("masks") or []):     # grano solo donde marca una máscara de Studio
             import masks as M
-            mask = M.build(s["masks"][mi], y, key)
-        y = NF.grain_stage(y, s, seed, mask)
+            mask = M.build(s["masks"][mi], y, key, mask_zone)
+        y = NF.grain_stage(y, s, seed, mask, whole)
     if (s.get("film_texture") or "none") != "none":  # polvo, arañazos, fugas de luz… (night_fx), encima de todo
         y = NF.texture_stage(y, s, seed)
     return y
@@ -893,6 +902,7 @@ def blur_stage(y: np.ndarray, s: dict, key: str = "") -> np.ndarray:
     """Desenfocar fondo y/o Velocidad con el sujeto elegido (automático, persona, objeto o una máscara)."""
     import bokeh as BK
     subject, alpha = s.get("blur_subject") or "auto", None
+    key = key.split("#")[0]           # el mismo sujeto en la vista y al exportar
     if subject == "mask":
         import masks as M
         ms = s.get("masks") or []
@@ -924,7 +934,7 @@ def mono_settings(s: dict) -> dict:
 
 def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str = "",
            show_mask: int | None = None, ai: bool = False, ppl: float | None = None, native: float | None = None,
-           display: bool = False, out_space: str = CS.DEFAULT) -> np.ndarray:
+           display: bool = False, out_space: str = CS.DEFAULT, box: tuple | None = None, small=None) -> np.ndarray:
     """Revelado completo. `lin`: sRGB lineal float32 (de engine.load_linear; sin recortar con `clip=False` si
     `s["ws"]` es un espacio amplio). Devuelve sRGB 0..1, o codificado en `out_space` (exportar, S7).
     `key` identifica la foto (caché de las máscaras de IA); `show_mask`: índice de máscara a superponer;
@@ -932,8 +942,10 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     `ppl`: lado largo de la foto entera a esta escala (por defecto, el de `lin`; una zona ampliada pasa el de la
     foto); `native`: lado largo del original (por defecto `ppl`): nitidez y ruido se calculan en sus píxeles, así
     la vista reducida se parece a la exportación. `display`: la foto ya viene revelada (JPEG, PNG, TIFF):
-    `is_display(ruta)`."""
+    `is_display(ruta)`. `box` = (x, y, ancho, alto de la foto): `lin` es solo ese trozo (`zone`), sin nada de
+    `needs_whole`; `small()` = la foto entera reducida, revelada hasta las máscaras."""
     import masks as M
+    mz = M.Zone(*box, small, key.split("#")[0]) if box else None
     s = mono_settings(dict(DEFAULTS, **s))
     if LN.active(s):  # corrección de lente (S4): viñeteo y aberración cromática, sobre el lineal de la foto entera
         lin = LN.lens_stage(lin, s)
@@ -943,7 +955,7 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
         lin = camera_look.base(lin, s["cam_look"], float(s["exposure"]), low)
         s, display = dict(s, exposure=0.0, cam_look=None, highlights=s["highlights"] * (0.5 if low else 1.0)), True
     if NF.flash_active(s):  # flash simulado y recuperación de luces del sujeto (night_fx), sobre el lineal
-        lin = NF.flash_stage(lin, s, key)
+        lin = NF.flash_stage(lin, s, key.split("#")[0])
     ppl = float(ppl or max(lin.shape[:2]))
     scale = min(1.0, ppl / float(native or ppl))
     y = tone_stage(lin, s, ppl, scale, display)
@@ -951,7 +963,7 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     y = color_stage(y, s, out_space)
     y = detail_stage(y, s, scale, float(native or ppl))
     if s.get("masks"):
-        y = M.apply_all(y, s["masks"], key)
+        y = M.apply_all(y, s["masks"], key, mz)
     if ai and s.get("ai"):
         y = ai_stage(y, s, key)
     if s.get("bokeh") or s.get("speed"):
@@ -967,7 +979,7 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
         y = splash_stage(y, s, seed, key, view=bool(s.get("_splash_view")))
     elif s["bw"]:
         y = E.bw_editorial(y, seed=seed, style=s.get("bw_style") or "Editorial")
-    y = effects_stage(y, s, seed, key)
+    y = effects_stage(y, s, seed, key, box, mz)
     if show_mask is not None and 0 <= show_mask < len(s.get("masks") or []):
         y = M.overlay(M.build(s["masks"][show_mask], y, key), y)
     if geo_active(s):  # perspectiva, distorsión, aspecto, escala, desplazamiento (y el giro con ellos)
@@ -1080,16 +1092,77 @@ def zone(lin_full: np.ndarray, s: dict, box_rot: tuple, path: str = "", seed: in
     if not lens_done and LN.active(s):
         lin_full = LN.lens_stage(lin_full, s)
     flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0], **{k: DEFAULTS[k] for k in (*GEO_KEYS, *LN.KEYS)})
-    seed = (hash(os.path.basename(path)) & 0xFFFF) if seed is None else seed
-    ppl = max(lin_full.shape[:2])
+    seed = seed_of(path) if seed is None else seed
+    H, W = lin_full.shape[:2]
+    ppl = max(H, W)
     disp = is_display(path) if display is None and path else bool(display)
+    kw = dict(seed=seed, native=ppl, display=disp)
 
-    def dev(part):
-        return render(part, flat, seed=seed, key=(path or "zona") + "#zona", ai=True, ppl=ppl, native=ppl,
-                      display=disp)
+    def small():
+        """La foto entera a 2048 px, revelada hasta justo antes de las máscaras."""
+        f = min(1.0, 2048 / ppl)
+        lin = cv2.resize(lin_full, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin_full
+        plain = {k: v for k, v in flat.items() if not k.startswith(_AI_AFTER)}
+        return _kept("small", (path, id(lin_full), _sig(plain)), lambda: render(lin, dict(plain, masks=[], ai=False),
+                                                                             key=path + "#base", **kw))
+
+    def dev(b):
+        x0, y0, x1, y1 = b.box
+        if needs_whole(s):
+            full = _kept("whole", (path, id(lin_full), _sig(flat)), lambda: render(
+                lin_full, flat, key=path + "#full", ai=True, **kw).astype(np.float16))
+            return full[y0:y1, x0:x1].astype(np.float32)
+        p = int(ZONE_PAD * ppl)       # con lo de alrededor, para que la claridad y la nitidez no cambien en el borde
+        a, c, e, g = max(0, x0 - p), max(0, y0 - p), min(W, x1 + p), min(H, y1 + p)
+        y = render(lin_full[c:g, a:e], flat, key=path + "#zona", ai=True, ppl=ppl, box=(a, c, W, H), small=small, **kw)
+        return y[y0 - c:y1 - c, x0 - a:x1 - a]
+    at = _Box((H, W, 3))
     if geo_active(s):
-        return geo_region(lin_full, s, box_rot, dev)
-    return Z.region(lin_full, float(s.get("angle", 0)), box_rot, dev, E._safe_rect)
+        return geo_region(at, s, box_rot, dev)
+    return Z.region(at, float(s.get("angle", 0)), box_rot, dev, E._safe_rect)
+
+
+ZONE_PAD = 0.02          # margen que se revela alrededor de la zona ampliada (fracción del lado largo)
+_KEPT: dict = {}
+_KEPT_LOCK = threading.Lock()
+
+
+class _Box:
+    """En lugar de la foto, para `zoomview.region` y `geo_region`: al pedirle un trozo dice cuál es (`box`)."""
+
+    def __init__(self, shape, box=None):
+        self.shape, self.box = shape, box
+
+    def __getitem__(self, k):
+        (y0, y1, _), (x0, x1, _) = (q.indices(n) for q, n in zip(k, self.shape))
+        return _Box((y1 - y0, x1 - x0, 3), (x0, y0, x1, y1))
+
+
+def _sig(s: dict) -> str:
+    marks = ("rating", "flag", "label", "client", "_")
+    return json.dumps({k: v for k, v in s.items() if not k.startswith(marks)}, sort_keys=True, default=str)
+
+
+def _kept(what: str, sig: tuple, make):
+    """Lo último de cada clase: al moverse por la foto ampliada no se revela otra vez."""
+    with _KEPT_LOCK:
+        if _KEPT.get(what, (None,))[0] != sig:
+            _KEPT.pop(what, None)         # antes de hacer la nueva: con 61 MP no caben las dos
+            _KEPT[what] = (sig, make())
+        return _KEPT[what][1]
+
+
+def drop_kept() -> None:
+    """Suelta la foto entera guardada para ampliar (al cerrar Studio o cambiar de foto)."""
+    with _KEPT_LOCK:
+        _KEPT.clear()
+
+
+def needs_whole(s: dict) -> bool:
+    """¿Lleva algo que mira la foto entera (B/N, desenfoque de fondo, flash, película, textura)? Al ampliar se revela
+    entera una vez y se recorta de ella, como al exportar."""
+    return bool(s.get("bw") or s.get("splash") or s.get("bokeh") or s.get("speed") or NF.flash_active(s)
+                or NF.is_active(s) or (s.get("film_texture") or "none") != "none")
 
 
 def geo_region(lin_full: np.ndarray, s: dict, box: tuple, develop_fn, margin: int = 24) -> np.ndarray:
@@ -1204,7 +1277,7 @@ def export_events(ph: E.Photo, s: dict, st: E.Settings, out_dir: str, version: s
     «Blanco y negro» si en Studio es B/N), los demás formatos en «Formatos» y la versión B/N en «Entrega»."""
     s = WB.ensure(LN.ensure(dict(s), ph.path), ph.path)  # perfil de lente y luz de la toma de esta foto (S4, S9)
     lin = load_for(ph.path, s, half=False, rebuild_highlights=True)
-    full = render(lin, s, seed=hash(os.path.basename(ph.path)) & 0xFFFF, crop=False, key=ph.path + "#full", ai=True,
+    full = render(lin, s, seed=seed_of(ph.path), crop=False, key=ph.path + "#full", ai=True,
                   display=is_display(ph.path))
     del lin
     H, W = full.shape[:2]
@@ -1677,7 +1750,7 @@ def export(photo_path: str, s: dict, out_path: str, quality: int = 95, long_side
     s = WB.ensure(LN.ensure(dict(s), photo_path), photo_path)  # perfil de lente y luz de la toma (S4, S9)
     out_space = CS.valid(out_space, output=True)
     lin = load_for(photo_path, s, half=False, rebuild_highlights=True)
-    img = render(lin, s, seed=hash(os.path.basename(photo_path)) & 0xFFFF, key=photo_path + "#full", ai=True,
+    img = render(lin, s, seed=seed_of(photo_path), key=photo_path + "#full", ai=True,
                  display=is_display(photo_path), out_space=out_space)
     if upscale and upscale > 1:
         import fx_engine as FX

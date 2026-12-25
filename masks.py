@@ -450,15 +450,40 @@ def new_part(kind: str, mode: str = "add") -> dict:
     return {"name": m["name"], "type": kind, "params": m["params"], "invert": False, "mode": mode, "enabled": True}
 
 
-def build(m: dict, base: np.ndarray, key: str = "") -> np.ndarray:
+BY_TONE = ("luma", "color")     # solo miran el tono de cada píxel; las demás, el sitio o la foto entera
+
+
+class Zone:
+    """`base` es solo un trozo de la foto (el zoom): empieza en `x`, `y` de una foto de `w` × `h`. `small()` = la foto
+    entera reducida, en ese mismo punto del revelado; solo se pide para las máscaras que la necesitan."""
+
+    def __init__(self, x: int, y: int, w: int, h: int, small, key: str = ""):
+        self.x, self.y, self.w, self.h, self.small, self.key = x, y, w, h, small, key
+
+    def alpha(self, m: dict, shape) -> np.ndarray:
+        """La máscara de la foto entera, en este trozo."""
+        if m.get("type") in ("radial", "linear", "brush"):
+            f = min(1.0, 2048 / max(self.w, self.h))
+            whole = np.zeros((max(2, round(self.h * f)), max(2, round(self.w * f)), 1), np.float32)
+        else:
+            whole = self.small()
+        a = build_one(m, whole, self.key)
+        fx, fy = a.shape[1] / self.w, a.shape[0] / self.h
+        M_ = np.float32([[fx, 0, (self.x + 0.5) * fx - 0.5], [0, fy, (self.y + 0.5) * fy - 0.5]])
+        return cv2.warpAffine(a, M_, (shape[1], shape[0]), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                              borderMode=cv2.BORDER_REPLICATE)
+
+
+def build(m: dict, base: np.ndarray, key: str = "", zone: Zone | None = None) -> np.ndarray:
     """Alfa 0..1 (H, W) de la máscara `m` sobre la imagen `base` (sRGB 0..1, sin girar ni recortar): la zona
-    principal combinada con sus componentes (`parts`), invertida si `invert_all`, por la cantidad."""
-    a = build_one(m, base, key)
+    principal combinada con sus componentes (`parts`), invertida si `invert_all`, por la cantidad. `zone`: `base` es
+    solo un trozo de la foto."""
+    a = build_one(m, base, key, zone)
     for c in m.get("parts") or []:
         if not c.get("enabled", True):
             continue
         try:
-            pa = build_one(c, base, key)
+            pa = build_one(c, base, key, zone)
         except Exception:
             continue
         mode = c.get("mode", "add")
@@ -473,9 +498,12 @@ def build(m: dict, base: np.ndarray, key: str = "") -> np.ndarray:
     return np.clip(a * (m.get("amount", 100) / 100), 0, 1).astype(np.float32)
 
 
-def build_one(m: dict, base: np.ndarray, key: str = "") -> np.ndarray:
+def build_one(m: dict, base: np.ndarray, key: str = "", zone: Zone | None = None) -> np.ndarray:
     """Alfa 0..1 de una sola zona (la principal de una máscara o un componente), con su `invert`."""
+    if zone is not None and m.get("type") not in BY_TONE:
+        return zone.alpha(m, base.shape)
     h, w = base.shape[:2]
+    side = max(h, w) if zone is None else max(zone.h, zone.w)
     t, p = m.get("type"), m.get("params", {})
     yy, xx = None, None
 
@@ -526,13 +554,13 @@ def build_one(m: dict, base: np.ndarray, key: str = "") -> np.ndarray:
         L = cv2.cvtColor(np.ascontiguousarray(base, dtype=np.float32), cv2.COLOR_RGB2Lab)[..., 0]
         lo, hi, f = p["lo"], p["hi"], max(1.0, p.get("feather", 15))
         a = np.clip((L - (lo - f)) / f, 0, 1) * np.clip(((hi + f) - L) / f, 0, 1)
-        a = cv2.GaussianBlur(a.astype(np.float32), (0, 0), max(1.0, 0.002 * max(h, w)))
+        a = cv2.GaussianBlur(a.astype(np.float32), (0, 0), max(1.0, 0.002 * side))
     elif t == "color":
         hsv = cv2.cvtColor(np.ascontiguousarray(base, dtype=np.float32), cv2.COLOR_RGB2HSV)
         dh = np.abs(((hsv[..., 0] - p["hue"]) + 180) % 360 - 180)
         rng = max(5.0, p.get("range", 30))
         a = np.clip(1 - (dh - rng * 0.6) / (rng * 0.4), 0, 1) * np.clip((hsv[..., 1] * 100 - p.get("sat_min", 15)) / 15, 0, 1)
-        a = cv2.GaussianBlur(a.astype(np.float32), (0, 0), max(1.0, 0.002 * max(h, w)))
+        a = cv2.GaussianBlur(a.astype(np.float32), (0, 0), max(1.0, 0.002 * side))
     elif t == "point":
         a = point_alpha(base, p)
     elif t in AI_TYPES:
@@ -591,8 +619,9 @@ def _srgb(x):
     return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
 
 
-def adjust(y: np.ndarray, adj: dict) -> np.ndarray:
-    """La imagen entera con los ajustes de la máscara (luego se funde con su alfa)."""
+def adjust(y: np.ndarray, adj: dict, side: int = 0) -> np.ndarray:
+    """La imagen entera con los ajustes de la máscara (luego se funde con su alfa). `side`: lado largo de la foto si
+    `y` es solo un trozo."""
     out = y
     if adj.get("exposure") or adj.get("temp") or adj.get("tint"):
         lin = _lin(out)
@@ -615,7 +644,7 @@ def adjust(y: np.ndarray, adj: dict) -> np.ndarray:
     if adj.get("shadows"):
         w = np.clip(1 - lum / 0.55, 0, 1) ** 1.5
         d += w * 0.35 * adj["shadows"] / 100
-    side = max(out.shape[:2])
+    side = side or max(out.shape[:2])
     if adj.get("clarity"):
         base = cv2.GaussianBlur(lum, (0, 0), max(2.0, 0.012 * side))
         d += (lum - base) * 0.9 * adj["clarity"] / 100
@@ -652,19 +681,19 @@ def adjust(y: np.ndarray, adj: dict) -> np.ndarray:
     return np.clip(out, 0, 1).astype(np.float32)
 
 
-def apply_all(y: np.ndarray, masks: list, key: str = "") -> np.ndarray:
-    """Aplica todas las máscaras activas, en orden, sobre `y` (sRGB 0..1)."""
+def apply_all(y: np.ndarray, masks: list, key: str = "", zone: Zone | None = None) -> np.ndarray:
+    """Aplica todas las máscaras activas, en orden, sobre `y` (sRGB 0..1), la foto entera o un trozo (`zone`)."""
     for m in masks or []:
         adj = m.get("adj", {})
         if not adj_active(adj) or not m.get("enabled", True):
             continue
         try:
-            a = build(m, y, key)
+            a = build(m, y, key, zone)
         except Exception:
             continue
         if not a.any():
             continue
-        y = y + (adjust(y, adj) - y) * a[..., None]
+        y = y + (adjust(y, adj, max(zone.w, zone.h) if zone else 0) - y) * a[..., None]
     return np.clip(y, 0, 1).astype(np.float32)
 
 

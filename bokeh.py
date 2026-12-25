@@ -131,11 +131,12 @@ def subject_lowres(img: np.ndarray, subject: str = "auto", key: str = "", alpha:
     h, w = small.shape[:2]
     if subject == "mask" and alpha is not None:
         return cv2.resize(np.asarray(alpha, np.float32), (w, h), interpolation=cv2.INTER_AREA)
-    ck = (key, subject, (h, w))
+    ck = (key, subject)          # sin el tamaño: la vista y la exportación de una foto tienen el mismo sujeto
     if key:
         with _LOCK:
-            if ck in _CACHE:
-                return _CACHE[ck]
+            got = _CACHE.get(ck)
+        if got is not None and abs(got.shape[1] / got.shape[0] - w / h) < 0.02 * w / h:
+            return got if got.shape == (h, w) else cv2.resize(got, (w, h), interpolation=cv2.INTER_LINEAR)
     a = None
     if subject in ("auto", "person"):
         a = _person(small, key)

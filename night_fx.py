@@ -120,10 +120,19 @@ def add(img: np.ndarray, g: np.ndarray, weight, k: float, clip: bool = True) -> 
     return np.clip(out, 0, 1) if clip else out
 
 
-def studio_classic(y: np.ndarray, amount: float, seed: int = 0) -> np.ndarray:
+def _zoned(fn, shape, zone):
+    """El ruido `fn(alto, ancho)` de la foto entera o, si `shape` es solo un trozo (`zone` = x, y, ancho y alto de la
+    foto), ese trozo del mismo ruido: al ampliar se ve el grano que saldrá al exportar."""
+    h, w = shape[:2]
+    if zone is None:
+        return fn(h, w)
+    x, y, fw, fh = zone
+    return fn(fh, fw)[y:y + h, x:x + w]
+
+
+def studio_classic(y: np.ndarray, amount: float, seed: int = 0, zone=None) -> np.ndarray:
     """El grano de siempre de Studio (ajuste `grain` 0..100 con `grain_model` «classic»)."""
-    h, w = y.shape[:2]
-    g = pixel_noise(h, w, seed, 0.7 * max(h, w) / 2048 + 0.3)
+    g = _zoned(lambda h, w: pixel_noise(h, w, seed, 0.7 * max(h, w) / 2048 + 0.3), y.shape, zone)
     lum = luma(y)
     # mismas operaciones y en el mismo orden que antes: el resultado es idéntico bit a bit
     return np.clip(y + (g * 0.04 * amount / 100.0 * (1 - np.abs(lum - 0.5) * 1.2))[..., None], 0, 1)
@@ -153,17 +162,16 @@ def cell_grain(img: np.ndarray, amount: float, size: float, rough: float, color:
 
 def organic(img: np.ndarray, amount: float, size: float = 1.0, rough: float = 50.0, clump: float = 30.0,
             color: float = 0.0, shadows: float = 70.0, mids: float = 100.0, highlights: float = 35.0,
-            seed: int = 0, mask: np.ndarray | None = None) -> np.ndarray:
+            seed: int = 0, mask: np.ndarray | None = None, zone=None) -> np.ndarray:
     """Grano de película: grano fino + racimos (granos de plata que se agrupan, `clump`), de luminancia y, aparte,
     de color (`color`: las tres capas de la película no coinciden), con su respuesta en sombras/medios/luces
     (0..150, 100 = como en los medios) y limitado a una máscara 0..1 si se da. `amount` 0..100. RGB 0..1."""
     if amount <= 0:
         return img
-    h, w = img.shape[:2]
-    fine = cell_noise(h, w, seed, size, rough, 1)[..., 0]
+    fine = _zoned(lambda h, w: cell_noise(h, w, seed, size, rough, 1), img.shape, zone)[..., 0]
     g = fine
     if clump > 0:
-        big = cell_noise(h, w, seed + 1, size * 2.6, max(0.0, rough - 30), 1)[..., 0]
+        big = _zoned(lambda h, w: cell_noise(h, w, seed + 1, size * 2.6, max(0.0, rough - 30), 1), img.shape, zone)[..., 0]
         t = float(clump) / 100.0
         g = (fine * (1 - 0.5 * t) + big * t) / math.sqrt((1 - 0.5 * t) ** 2 + t * t)   # sigue con desviación 1
     weight = response(luma(img), shadows / 100.0, mids / 100.0, highlights / 100.0)
@@ -172,7 +180,7 @@ def organic(img: np.ndarray, amount: float, size: float = 1.0, rough: float = 50
     k = float(amount) / 100.0 * 0.09
     out = add(img, g, weight, k, clip=False)
     if color > 0 and img.ndim == 3:
-        c = cell_noise(h, w, seed + 2, size * 1.6, rough, 3)
+        c = _zoned(lambda h, w: cell_noise(h, w, seed + 2, size * 1.6, rough, 3), img.shape, zone)
         c = c - c.mean(-1, keepdims=True)                   # solo color: la luminancia ya la da `g`
         out = out + c * (weight * k * float(color) / 100.0 * 0.8)[..., None]
     return np.clip(out, 0, 1).astype(np.float32)
@@ -273,17 +281,17 @@ def film_stage(y: np.ndarray, s: dict, seed: int = 0) -> np.ndarray:
     return np.clip(y, 0, 1).astype(np.float32)
 
 
-def grain_stage(y: np.ndarray, s: dict, seed: int = 0, mask: np.ndarray | None = None) -> np.ndarray:
+def grain_stage(y: np.ndarray, s: dict, seed: int = 0, mask: np.ndarray | None = None, zone=None) -> np.ndarray:
     """El grano del revelado de Studio: «clásico» (el de siempre, idéntico) u «orgánico» con sus ajustes."""
     amt = float(s.get("grain") or 0)
     if amt <= 0:
         return y
     if (s.get("grain_model") or "classic") != "organic":
-        out = studio_classic(y, amt, seed)
+        out = studio_classic(y, amt, seed, zone)
         return out if mask is None else y + (out - y) * mask[..., None]
     g = {k: float(s.get(k, DEFAULTS[k])) for k, *_ in GRAIN_CTRLS}
     return organic(y, amt, g["grain_size"], g["grain_rough"], g["grain_clump"], g["grain_color"],
-                   g["grain_shadows"], g["grain_mids"], g["grain_highlights"], seed, mask)
+                   g["grain_shadows"], g["grain_mids"], g["grain_highlights"], seed, mask, zone)
 
 
 # ---------------------------------------------------------------------------------------------------- flash (N3)

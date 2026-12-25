@@ -110,7 +110,7 @@ class Ctx:
             s.update(angle=0, crop=list(FULL), **{k: SE.DEFAULTS[k] for k in SE.GEO_KEYS})
         key = (flat, json.dumps(s, sort_keys=True, default=str))
         if key not in self._seen:
-            img = SE.render(self.lin(s), s, seed=hash(self.path) & 0xFFFF, key=self.path, native=self.native,
+            img = SE.render(self.lin(s), s, seed=SE.seed_of(self.path), key=self.path, native=self.native,
                             display=SE.is_display(self.path))
             f = MEASURE_PX / max(img.shape[:2])
             small = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else img

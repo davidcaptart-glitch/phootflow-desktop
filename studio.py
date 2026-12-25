@@ -2453,7 +2453,7 @@ class StudioView(QWidget):
                 s = dict(s, nr_luma=0)  # la limpieza de grano solo en la vista definitiva
             t = time.time()
             try:
-                img = SE.render(lin, s, seed=hash(path) & 0xFFFF, key=path, show_mask=show,
+                img = SE.render(lin, s, seed=SE.seed_of(path), key=path, show_mask=show,
                                 crop=cropped, ai=not draft and show is None, **self._dev(path))
             except Exception as e:
                 self.rendered.emit(n, None, f"{type(e).__name__}: {e}", draft)
@@ -2491,7 +2491,7 @@ class StudioView(QWidget):
         c = (self._view_crop or [0.0, 0.0, 1.0, 1.0])
         box_rot = (c[0] + box[0] * (c[2] - c[0]), c[1] + box[1] * (c[3] - c[1]),
                    c[0] + box[2] * (c[2] - c[0]), c[1] + box[3] * (c[3] - c[1]))
-        out = SE.zone(lin, s, box_rot, it.path, seed=hash(it.path) & 0xFFFF, lens_done=True)
+        out = SE.zone(lin, s, box_rot, it.path, seed=SE.seed_of(it.path), lens_done=True)
         return self._proofed(out, self._proof) if out is not None and self._proof else out
 
     # ---------------------------------------------------------- prueba de color (S7)
@@ -3616,7 +3616,7 @@ class StudioView(QWidget):
                 dev = self._dev(path)
                 if not dev.get("native"):
                     dev["native"] = SE.native_long(path, max(lin.shape[:2]))
-                img = SE.render(lin, s, seed=hash(path) & 0xFFFF, key=path + "#encuesta", **dev)
+                img = SE.render(lin, s, seed=SE.seed_of(path), key=path + "#encuesta", **dev)
                 if self._proof:
                     img = self._proofed(img, self._proof)
             except Exception:
@@ -3916,7 +3916,7 @@ class StudioView(QWidget):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             lin = SE.load_for(it.path, it.settings, half=True)
-            img = SE.render(lin, it.settings or SE.new_settings(), seed=hash(os.path.basename(it.path)) & 0xFFFF,
+            img = SE.render(lin, it.settings or SE.new_settings(), seed=SE.seed_of(it.path),
                             key=it.path + "#vector", **self._dev(it.path))
             return np.ascontiguousarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
         except Exception as e:
