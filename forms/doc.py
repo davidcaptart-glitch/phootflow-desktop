@@ -72,6 +72,11 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `fit`: la holgura entre dos piezas que encajan y se imprimen: a las paredes de `body` que tocan `to` les quita `gap` mm; `lead` = lo que mide la entrada de la boca
   y `angle` su inclinación (2°). `dir` = hacia dónde entra `body`, si no se ve solo. La holgura la pone quien imprime: cada impresora pide la suya.
 
+- `draft`: inclina caras (`faces`, o "sides" = todas las paredes) `angle` grados, para que se afinen al alejarse de `plane` (y `offset`), que se queda como está.
+  Negativo o `flip` = al revés.
+- `scale`: cambia de tamaño un cuerpo entero: `factor` = veces, igual o [x, y, z]; o `size` = lo que tiene que medir en [x, y, z] (vacío = como está; `even` = lo demás,
+  en proporción). Alrededor de `about`: center, base o [x, y, z].
+
 - `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
   entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
 
@@ -107,7 +112,7 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit")
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale")
 MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear")             # lo que hace material y puede empezar un cuerpo
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
@@ -117,7 +122,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar"}
 MAX_COPIES = 500
 
 
@@ -649,6 +654,30 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
     elif t == "helper":
         from . import helpers
         s.update(helpers.resolve(f, vals))
+    elif t == "draft":
+        s["plane"], s["offset"], s["flip"] = f.get("plane", "XY"), PA.number(f.get("offset") or 0, vals), bool(f.get("flip"))
+        s["angle"], s["faces"] = PA.number(f["angle"], vals), f.get("faces") or []
+        if not isinstance(s["plane"], dict) and s["plane"] not in PLANES:
+            raise ValueError(f"No conozco el plano «{s['plane']}»")
+        if not 1e-3 <= abs(s["angle"]) <= 60:
+            raise ValueError("Una cara se inclina más de 0° y hasta 60°")
+        if not s["faces"]:
+            raise ValueError("Falta elegir qué caras se inclinan")
+    elif t == "scale":
+        k, z = f.get("factor"), f.get("size")
+        if (k in (None, "")) == (not z):
+            raise ValueError("Di cuántas veces más grande o cuánto tiene que medir")
+        s["factor"] = None if z else [PA.number(x, vals) for x in (k if isinstance(k, (list, tuple)) else [k] * 3)]
+        s["size"] = [None if x in (None, "") else _positive(x, vals, "Lo que tiene que medir") for x in z] if z else None
+        s["even"], s["about"] = bool(f.get("even")), f.get("about") or "center"
+        if len(s["factor"] or s["size"]) != 3 or s["size"] and all(x is None for x in s["size"]):
+            raise ValueError("Faltan las medidas en X, Y y Z")
+        if s["even"] and s["size"] and sum(x is not None for x in s["size"]) > 1:
+            raise ValueError("En proporción, basta con una medida")
+        if any(not x > 0 for x in s["factor"] or ()):
+            raise ValueError("La escala tiene que ser mayor que cero")
+        if s["about"] not in ("center", "base"):
+            s["about"] = [PA.number(x, vals) for x in s["about"]]
     elif t == "shell":
         s["thickness"], s["open"] = _positive(f["thickness"], vals, "El grosor de la pared"), f.get("open") or []
     else:
