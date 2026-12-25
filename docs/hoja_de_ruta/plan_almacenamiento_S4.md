@@ -144,3 +144,50 @@ Cómo funciona el 2 (casi todo existe: flow_share, la subida de Events y mi C1/C
 | 4 | Modo 4 nube con caché: workset, CacheManager, `ensure_local` en `shell_open`, sin conexión, conflictos, previas al subir, «Traer/Liberar/Mantener» | L | trabajar sin ocupar disco | el más alto (la copia buena sale del equipo) |
 | 5 | Archivo de originales y descartes en el registro (con la sesión de Events) y prueba sintética de 10.000 | M | flujo nuevo de David | bajo |
 Confirmo tu orden: el modo 2 primero. Las decisiones de David que bloquean: D-05 drive.file (recomiendo pasar en el paso 1, porque todo lo compartido lo crea la app y deja de hacer falta ver todo el Drive; rompe «subir a una carpeta pegada» de Events, que pasa a crearse desde la app), D-03 PhootFlow Cloud (solo para una galería con botón de elegir y para cuotas) y cuotas. Lo visual de cada paso, con la sesión de diseño; lo de Library, con la sesión de Library sobre el contrato §10.
+
+## Copias de seguridad de verdad (D-428, D-429) — plan y estado
+
+Este apartado sirve de memoria de la sesión de almacenamiento: si su contexto se resume, sigue desde aquí. Solo motor,
+sin ventana, sobre `storage/` (sin motor paralelo). Un commit por trozo, sin push.
+
+### (a) Lo que hoy se aplica y lo que no (comprobado en el código el 25/12/2026)
+
+- **Híbrido** sube solo dos cosas. Una es la salida de Events al acabar de exportar: `app.py` llama a
+  `hooks.after_stage(out)`, que recorre `<sesión>/Editadas` sin las carpetas ocultas ni `Descartadas`. La otra es lo
+  exportado con `export_visible.note_exports` → `hooks.after_files`. Nada más llama a la cola.
+- **`cloud_cache` hace lo mismo que `hybrid`.** Los dos están en `status.FREE_MODES`. «Liberar espacio» solo se hace
+  a mano y ningún código trata los dos modos de forma distinta.
+- **`keep_local` se guarda sin que nada lo aplique.** Lo escribe Ajustes (`app_settings.keep_local` /
+  `app_settings_ui` «Todo · Lo que uso · Nada») y nada lo lee para decidir.
+- **`versions` y `backup` se guardan en `config.FIELDS`/`DEFAULTS` y nadie los lee.** La cola guarda todas las copias
+  anteriores en «Versiones anteriores/» sin tope.
+- **La cuenta de «Proyectos y documentos» no sube ningún proyecto.** `app_settings.projects_account` pone solo la
+  cuenta de la regla global, sin modo. Conectar una cuenta no sube nada, a propósito (`HooksTest.
+  test_nothing_without_a_chosen_mode`), y ningún módulo avisa al guardar un proyecto.
+- **`Originales.zip` se queda fuera.** Está junto a «Editadas», no dentro, y `after_stage` solo recorre `Editadas`.
+  `guess_category` le da la categoría `backups`.
+- **Los ajustes por foto de Studio y Edits no salen nunca.** Viven en `<carpeta>/.phootflow/…` y `blocked_reason`
+  aparta toda carpeta que empieza por punto (eso protege lo privado: análisis, caras, revisión).
+
+### Diseño, en media página
+
+1. **Proyectos y documentos (trozos b y c).** `hooks.after_save(rutas, módulo, final=False)`, para cuando un módulo
+   guarda o cierra un documento suyo. En segundo plano, y nunca falla ni frena:
+   - Solo valen las categorías `PROJECT_CATEGORIES`: projects, designs, vectors, documents, presets, resources.
+     Nunca un original ni un ZIP de originales: aunque la categoría lo deje pasar, se comprueba aparte.
+   - Sube a la cuenta de su regla solo si el usuario la eligió y además eligió un modo híbrido o de caché, o encendió
+     `backup` para esa categoría. Con esto, `backup` pasa a hacer algo. Conectar una cuenta sigue sin subir nada.
+   - En la nube va a `PhootFlow/<estructura con {project} = el módulo>/<nombre>`, por la misma `_enqueue` y la misma
+     cola: nunca pisa, y lo anterior pasa a «Versiones anteriores».
+   - Freno: con el archivo ya en cola no se añade, y desde una misma ruta como mucho una subida cada `SAVE_GAP` s
+     (600). Lo de en medio se queda como pendiente. Al cerrar (`final=True`) se sube lo último, sin freno; `flush()`
+     sube los pendientes antes de salir.
+   - Lo que vive en carpetas ocultas (los ajustes por foto de Studio y Edits) va en el trozo c, con una lista
+     explícita de qué subcarpeta sale. Nunca caras, análisis ni revisión.
+   - Pendiente: el tope `versions` para «Versiones anteriores».
+2. **Disco externo.** Pieza 2, pendiente.
+3. **Originales** a la nube apagados, con cálculo previo, y a disco. Pieza 3, pendiente.
+4. **Estado y recuperar.** Pieza 4, pendiente.
+5. **Conectar Drive** sin subir nada. Pieza 5, pendiente.
+
+Estado: (a) hecho · (b) hecho (`hooks.after_save`, `flush` en `hooks.stop`; `tests/test_storage_backup.py`) · (c) pendiente: Graphics y Vector primero.

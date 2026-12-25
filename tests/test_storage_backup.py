@@ -1,0 +1,157 @@
+"""Copias de seguridad de verdad (D-428/D-429), trozo b: `storage.hooks.after_save` = la copia de proyectos y
+documentos al guardar, sobre la cola de siempre. Sin red: el Drive falso de S3."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import storage.hooks as SH  # noqa: E402
+from storage import config as SC  # noqa: E402
+from storage import status as ST  # noqa: E402
+from tests.test_storage_status import Base, read, write  # noqa: E402
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+class SaveTest(Base):
+    rules = ({"category": "*", "account": "drive", "backup": True},)
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["rules"] = []
+        for r in self.rules:
+            SC.add_rule(self.cfg, "global", **dict(r))
+        SC.save(self.cfg_dir, self.cfg)
+        self.st._config = None
+        self.key = os.path.normcase(os.path.abspath(self.cfg_dir))
+        ST.Storage._shared[self.key] = self.st
+        self.clock = Clock()
+        SH._last.clear()
+        SH._later.clear()
+        self.docs = os.path.join(self.tmp, "PhootFlow", "diseños")
+
+    def tearDown(self):
+        self.q.stop()
+        ST.Storage._shared.pop(self.key, None)
+        SH._last.clear()
+        SH._later.clear()
+        super().tearDown()
+
+    def save(self, paths, module="graphics", final=False):
+        t = SH.after_save(paths, module, cfg_dir=self.cfg_dir, final=final, clock=self.clock)
+        if t is not None:
+            t.join(10)
+        self.q.stop()
+        self.q.run_all()
+        return t
+
+    def cloud(self, *parts):
+        try:
+            return self.drive_file("/".join(("PhootFlow",) + parts))[1]
+        except StopIteration:
+            return None
+
+    def files(self):
+        return [f["name"] for f in self.fake.files.values() if f["id"] != "root" and not f.get("trashed")
+                and f.get("mimeType") != "application/vnd.google-apps.folder"]
+
+    def design(self, name="cartel.json", data=b'{"pages": []}'):
+        return write(os.path.join(self.docs, name), data)
+
+
+class BackupOnTest(SaveTest):
+    def test_project_goes_to_the_cloud_under_its_module(self):
+        p = self.design()
+        v = write(os.path.join(self.tmp, "PhootFlow", "vectores", "logo.pfvector"), b"<vector/>")
+        self.save([p])
+        self.save([v], module="vector")
+        self.assertEqual(self.cloud("graphics", "cartel.json"), read(p))
+        self.assertEqual(self.cloud("vector", "logo.pfvector"), b"<vector/>")
+        self.assertEqual(self.st.status(path=p).state, "both")
+
+    def test_changed_project_keeps_the_previous_copy(self):
+        p = self.design()
+        self.save([p])
+        write(p, b'{"pages": [1]}')
+        self.clock.t += SH.SAVE_GAP
+        self.save([p])
+        self.assertEqual(self.cloud("graphics", "cartel.json"), b'{"pages": [1]}')
+        names = [f["name"] for f in self.fake.files.values() if not f.get("trashed")]
+        self.assertIn("Versiones anteriores", names)
+        self.assertEqual(len(self.files()), 2, self.files())
+
+    def test_gap_holds_back_and_close_sends_the_last(self):
+        p = self.design()
+        self.save([p])
+        write(p, b'{"pages": [2]}')
+        self.assertIsNone(self.save([p]))                           # dentro de los 10 min: se queda para luego
+        self.assertNotEqual(self.cloud("graphics", "cartel.json"), b'{"pages": [2]}')
+        self.save([p], final=True)                                  # al cerrar, sin freno
+        self.assertEqual(self.cloud("graphics", "cartel.json"), b'{"pages": [2]}')
+
+    def test_flush_sends_what_was_held(self):
+        p = self.design()
+        self.save([p])
+        write(p, b'{"pages": [3]}')
+        self.save([p])
+        for t in SH.flush(clock=self.clock):
+            t.join(10)
+        self.q.stop()
+        self.q.run_all()
+        self.assertEqual(self.cloud("graphics", "cartel.json"), b'{"pages": [3]}')
+        self.assertEqual(SH.flush(clock=self.clock), [])
+
+    def test_never_originals_zips_or_hidden_folders(self):
+        raw = write(os.path.join(self.tmp, "Boda", "DSC0001.ARW"), b"raw")
+        jpg = write(os.path.join(self.tmp, "Boda", "DSC0002.jpg"), b"jpg")
+        zp = write(os.path.join(self.tmp, "Boda", "Originales.zip"), b"zip")
+        hid = write(os.path.join(self.tmp, "Boda", ".phootflow", "caras.json"), b"{}")
+        self.save([raw, jpg, zp, hid], module="events", final=True)
+        self.assertEqual(self.files(), [])
+        self.assertTrue(os.path.exists(raw))                        # nada se toca aquí
+        self.assertIsNotNone(SH.project_reason(zp, "documents"))
+
+    def test_missing_file_and_bad_input_never_fail(self):
+        self.assertIsNone(SH.after_save([], "graphics", cfg_dir=self.cfg_dir))
+        self.save([os.path.join(self.docs, "no-existe.json"), None], final=True)
+
+
+class HybridTest(SaveTest):
+    rules = ({"category": "*", "account": "drive", "mode": "hybrid"},)
+
+    def test_hybrid_also_backs_up_projects(self):
+        p = self.design()
+        self.save([p])
+        self.assertEqual(self.cloud("graphics", "cartel.json"), read(p))
+
+
+class AccountOnlyTest(SaveTest):
+    rules = ({"category": "*", "account": "drive"},)                 # «Proyectos y documentos» de hoy: sin modo
+
+    def test_account_alone_uploads_nothing(self):
+        p = self.design()
+        self.assertIsNone(SH.after_save([p], "graphics", cfg_dir=self.cfg_dir, final=True))
+        self.assertFalse(SH.backs_up(SC.resolve(self.cfg, "designs")))
+
+
+class OnlyProjectsTest(SaveTest):
+    rules = ({"category": "*", "account": "drive"}, {"category": "projects", "backup": True})
+
+    def test_backup_by_category(self):
+        flow = write(os.path.join(self.tmp, "PhootFlow", "flow", "album.pfflow"), b"{}")
+        p = self.design()
+        self.save([flow], module="flow", final=True)
+        self.save([p], final=True)
+        self.assertEqual(self.cloud("flow", "album.pfflow"), b"{}")
+        self.assertIsNone(self.cloud("graphics", "cartel.json"))
+
+
+if __name__ == "__main__":
+    unittest.main()

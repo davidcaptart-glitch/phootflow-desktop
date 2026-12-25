@@ -4,6 +4,8 @@
     SH.hold("events.export")   …   SH.release("events.export")    # la cola cede el paso mientras dura
     SH.after_stage(carpeta)                                        # al acabar una etapa: sube lo nuevo, si toca
     SH.after_files([rutas])                                        # solo esos archivos (lo exportado)
+    SH.after_save([rutas], "graphics")                             # al guardar un proyecto (final=True al cerrar)
+    SH.flush()                                                     # al salir: lo que quedó frenado
 
 `after_stage` mira la configuración y, solo si alguna regla eligió el modo híbrido o el de caché, recorre la
 carpeta en un hilo y lo pone en la cola (`storage.status.Storage.sync_folder`). Sin eso no hace nada: conectar
@@ -11,7 +13,9 @@ Drive no sube nada por sí solo. `start` retoma al arrancar lo que quedó en la 
 """
 from __future__ import annotations
 
+import os
 import threading
+import time
 
 from storage import sync as SY
 
@@ -33,7 +37,139 @@ def _wanted(cfg_dir: str) -> bool:
         cfg = SC.load(cfg_dir)
     except Exception:
         return False
-    return any(SC.MODE_ALIASES.get(r.get("mode"), r.get("mode")) in ST.FREE_MODES for r in cfg.get("rules", []))
+    return any(SC.MODE_ALIASES.get(r.get("mode"), r.get("mode")) in ST.FREE_MODES or r.get("backup") is True
+               for r in cfg.get("rules", []))
+
+
+# ------------------------------------------------------------------ copia de proyectos y documentos (D-428/D-429)
+PROJECT_CATEGORIES = ("projects", "designs", "vectors", "documents", "presets", "resources")
+NEVER = ("photos.raw", "photos.original", "backups")       # nunca por aquí: los originales tienen su pieza
+SAVE_GAP = 600.0                                           # como mucho una copia de cada archivo cada 10 min
+_last: dict[str, float] = {}                               # ruta → última vez que se puso en la cola
+_later: dict[str, tuple[str, str, str]] = {}               # ruta → (cfg, módulo, proyecto): frenadas, para flush
+_save_lock = threading.Lock()
+
+
+def backs_up(rule: dict) -> bool:
+    """¿Esta regla resuelta (`config.resolve`) pide copia? Solo con una cuenta elegida por el usuario y, además, un
+    modo híbrido o de caché elegido, o `backup` encendido. Conectar una cuenta sola no sube nada."""
+    from storage import status as ST
+    why = rule.get("why") or {}
+    if not (rule.get("account") and why.get("account")):
+        return False
+    return bool((rule.get("mode") in ST.FREE_MODES and why.get("mode")) or
+                (rule.get("backup") is True and why.get("backup")))
+
+
+def project_reason(path: str, category: str) -> str | None:
+    """Por qué este archivo no entra en la copia de proyectos (o None)."""
+    if category in NEVER or category not in PROJECT_CATEGORIES:
+        return "No es un proyecto ni un documento"
+    if os.path.splitext(path)[1].lower() == ".zip" and "originales" in os.path.basename(path).lower():
+        return "Es un ZIP de originales"
+    return SY.blocked_reason(path)
+
+
+def _category(st, path: str) -> str:
+    try:
+        f = st.reg.by_path(path)
+        if f and f.get("category"):
+            return f["category"]
+    except Exception:
+        pass
+    c = SY.guess_category(path)
+    if not c and os.path.splitext(path)[1].lower() == ".json":
+        c = "designs"                                      # los diseños de Graphics son .json
+    return c
+
+
+def _save_now(cfg: str, items: list[tuple[str, str, str]]) -> str | None:
+    """Pone en la cola lo que toca de `items` = [(ruta, módulo, proyecto)]. Devuelve el trabajo o None."""
+    from storage import config as SC
+    from storage import status as ST
+    st = ST.Storage.for_cfg(cfg)
+    conf = st.config()
+    jid = None
+    groups: dict[tuple[str, str], list] = {}
+    for path, module, project in items:
+        if not os.path.isfile(path):
+            continue
+        cat = _category(st, path)
+        if project_reason(path, cat):
+            continue
+        proj = project or module or "Documentos"
+        if not backs_up(SC.resolve(conf, cat, project=proj)):
+            continue
+        fs = st.status_many(paths=[path], project=proj).get(path)
+        if fs is None or fs.state == "upload" or not fs.can("upload"):
+            continue                                       # ya en camino, o no se puede (en conflicto…)
+        if fs.category != cat:
+            fs.category = cat
+        groups.setdefault((os.path.dirname(path), proj), []).append((path, fs))
+    for (base, proj), want in groups.items():
+        j = st._enqueue("upload", want, None, base, proj, False)
+        jid = jid or j
+    if jid:
+        st.queue.start()
+    return jid
+
+
+def after_save(files, module: str, cfg_dir: str | None = None, final: bool = False, project: str = "",
+               clock=time.monotonic) -> threading.Thread | None:
+    """Al guardar (o al cerrar, `final=True`) un proyecto o documento de un módulo: lo copia a la nube en segundo
+    plano si su regla lo pide (`backs_up`). Va a `PhootFlow/<estructura con {project} = módulo>/<nombre>` por la cola
+    de siempre: nunca pisa (lo anterior, a «Versiones anteriores»). Freno: cada archivo como mucho cada `SAVE_GAP`
+    s; lo frenado sube al cerrar o con `flush()`. Nunca un original ni lo que vive en carpetas ocultas."""
+    files = [f for f in files or () if isinstance(f, str) and f]
+    try:
+        cfg = _cfg(cfg_dir)
+        if not files or not _wanted(cfg):
+            return None
+    except Exception:
+        return None
+    now = clock()
+    go = []
+    with _save_lock:
+        for f in files:
+            k = os.path.normcase(os.path.abspath(f))
+            if final or now - _last.get(k, -SAVE_GAP) >= SAVE_GAP:
+                _last[k] = now
+                _later.pop(k, None)
+                go.append((f, module, project))
+            else:
+                _later[k] = (cfg, module, project)
+    if not go:
+        return None
+    return _run(cfg, go, "phootflow-after-save")
+
+
+def _run(cfg: str, items, name: str) -> threading.Thread:
+    def run():
+        try:
+            _save_now(cfg, items)
+        except Exception as e:                       # noqa: BLE001 - nunca rompe el guardado del módulo
+            try:
+                import errores
+                errores.report(e, nivel="aviso", accion="storage.after_save")
+            except Exception:
+                pass
+    t = threading.Thread(target=run, name=name, daemon=True)
+    t.start()
+    return t
+
+
+def flush(clock=time.monotonic) -> list[threading.Thread]:
+    """Sube ya lo que el freno dejó para luego (al salir de PhootFlow). Devuelve los hilos."""
+    with _save_lock:
+        later = dict(_later)
+        _later.clear()
+        now = clock()
+        for k in later:
+            _last[k] = now
+    by_cfg: dict[str, list] = {}
+    for k, (cfg, module, project) in later.items():
+        by_cfg.setdefault(cfg, []).append((k, module, project))
+    return [_run(cfg, items, "phootflow-save-flush") for cfg, items in by_cfg.items()]
 
 
 def after_stage(folder: str, cfg_dir: str | None = None, project: str = "") -> threading.Thread | None:
@@ -134,7 +270,13 @@ def start_in_background(cfg_dir: str | None = None) -> threading.Thread | None:
 
 
 def stop(timeout: float = 5.0) -> None:
-    """Al cerrar la ventana: para las colas en marcha (lo que se estaba subiendo se retoma la próxima vez)."""
+    """Al cerrar la ventana: deja en la cola lo que el freno de `after_save` tenía para luego y para las colas en
+    marcha (lo que se estaba subiendo se retoma la próxima vez)."""
+    try:
+        for t in flush():
+            t.join(timeout)
+    except Exception:
+        pass
     try:
         from storage import status as ST
         for st in list(ST.Storage._shared.values()):
