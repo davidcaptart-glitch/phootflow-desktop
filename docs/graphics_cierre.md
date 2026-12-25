@@ -1,0 +1,51 @@
+# GRAPHICS: repaso de cierre
+
+Recorrido de punta a punta con la ventana real (`tests/test_graphics_recorrido.py`), todo inventado: un diseño con
+una foto sintética y un título. La persona delante del título, un efecto y la onda en el texto, versiones en historia
+y cuadrado, guardarlo como plantilla propia y hacer otro desde ella, cerrar y abrir, y exportar todas las versiones en
+PNG y en PDF CMYK. Los carteles del club ya entregados no se han tocado ni usado de prueba.
+
+## Lo hecho en estas piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Versiones en la ventana | `graphics_versions_ui`, tira de versiones | Otros tamaños del mismo diseño con un solo deshacer; dudas de papel (foto, título…) se preguntan |
+| Huecos vacíos | Miniaturas y al exportar | Se ven discontinuos con su nombre; «Hueco vacío (X): no sale en lo exportado» |
+| Plantillas propias | Archivo › «Guardar como plantilla…», «Mis plantillas…» | Campos, bloqueos, cambiar la plantilla y elegir qué diseños se ponen al día; «entregado» como elección |
+| Catálogo | «Mis plantillas…» › Catálogo | Plantillas por oficio, de solo lectura; «Copiar a mis plantillas» |
+| La serie entera | «Para toda la serie…» | Las versiones de todos los equipos en un paso, con copia para deshacer y aviso si un equipo sale más pequeño |
+| Lista con 1.100 plantillas | «Mis plantillas…» | Abrir 0,43 s, buscar 0,02 s, cambiar de oficio 0,3 s, desplazar 0,24 s lo peor |
+| Copiar y pegar estilo | Edición, Ctrl+Alt+C / Ctrl+Alt+V | Color, letra, efecto, sombra y opacidad de uno a otros; salta lo bloqueado |
+| Texto detrás de la persona | Objeto › «Texto detrás de la persona» | Una capa con la persona recortada encima del título, agrupada con su foto |
+| La persona sale del marco | Objeto › «La persona sale del marco» | La misma capa, subida hasta un tercio por encima del marco; si la foto no tiene nada encima, dice cómo conseguirlo |
+| Palabra con la foto dentro | Objeto › «La foto dentro del texto» | La foto rellena las letras y el texto se sigue escribiendo; «Sacar la foto del texto» la devuelve |
+| Más efectos de texto | Panel de efectos y Ctrl+K | Sombra larga, Tinta y Trama de puntos |
+| Texto en onda | Objeto › «Texto en onda» | Cada letra sube, baja y se inclina con la onda sin deformarse; «Onda» ya se puede pulsar en el estilo de la serie |
+
+Cada una tiene su acción en el registro (Ctrl+K y recetas), un paso de Ctrl+Z, guarda y vuelve a abrir igual, y lo
+exportado (PNG, PDF, PDF CMYK) sale como en el lienzo. Todo sigue editable después.
+
+## Lo que fallaba y ya está arreglado
+
+| Qué pasaba | Cómo repetirlo | Ahora |
+|---|---|---|
+| **En las versiones, la persona delante no caía sobre su foto** | Texto detrás de la persona y crear «Historia» | Va siempre con su foto en cada versión, al verla, al editarla y al volver a la principal |
+| Una plantilla leída del disco rellenaba una copia de la página que no se veía | Usar una plantilla guardada | Se rellena la página que se ve |
+| «Cambiar la plantilla» contaba 0 diseños por poner al día | Cambiar una plantilla con diseños hechos | Cuenta los pendientes |
+| La etiqueta del año perdía su texto en las versiones | Crear versiones de un cartel con etiqueta | El texto va con su forma |
+| La serie contaba el tamaño del propio cartel como versión nueva | «Para toda la serie…» con el cuadrado | Ese tamaño sale desactivado («la del cartel») |
+
+## Lo que falta
+
+- En una versión el título se puede recolocar fuera de la foto (es lo que decide la recolocación): entonces ya no queda
+  detrás de la persona. Se ve en la miniatura y se arregla moviéndolo en esa versión.
+- La onda y la curva no van juntas: poner una quita la otra. El subrayado y el tachado no siguen la onda.
+- La sombra larga, la tinta y la trama no tienen aún sus mandos en las propiedades del texto (se usan con sus valores
+  de partida y se cambian en el panel de efectos con los mandos comunes).
+- Una versión de PhootFlow anterior conserva las versiones al guardar, pero lo que añada ahí no tiene fecha: sale
+  «Se ha quedado atrás» sin decir cuándo.
+
+## Lo que solo se sabrá con fotos reales
+
+- Cómo recorta la IA a una persona con pelo suelto o con otra detrás: la prueba usa una silueta lisa.
+- Si «La persona sale del marco» deja ver lo bastante de la cabeza con los encuadres de David.

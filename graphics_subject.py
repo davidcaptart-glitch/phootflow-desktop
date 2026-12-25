@@ -138,6 +138,44 @@ def refresh(d: dict, out_dir: str) -> int:
     return n
 
 
+def follow(d: dict) -> int:
+    """La persona delante va siempre con su foto, también en las versiones (cada una coloca la foto a su manera): se
+    rehace con la foto tal como está ahí y, si la foto no sale, tampoco sale ella. No toca nada más."""
+    by = {}
+    for pg in d.get("pages") or [d]:
+        for e in pg.get("elements") or []:
+            if e.get("id"):
+                by[e["id"]] = e
+    n = 0
+    for e in by.values():
+        f = e.get("front")
+        if not e.get("front_of") or not isinstance(f, dict):
+            continue
+        photo = by.get(e["front_of"])
+        if photo is None or photo.get("hidden"):
+            if not e.get("hidden"):
+                e["hidden"] = True
+                f["auto_hidden"] = True                # la ocultó la foto, no tú
+                n += 1
+            continue
+        if f.pop("auto_hidden", False):
+            e.pop("hidden", None)
+        if f.get("sig") == sig(photo, f) or not os.path.exists(f.get("cut") or ""):
+            continue
+        path, box = build(photo, f["cut"], f.get("top", 0.0), os.path.dirname(e.get("path") or f["cut"]))
+        e.update(box, path=path)
+        f["sig"] = sig(photo, f)
+        n += 1
+    return n
+
+
+def _follow_if_any(d: dict) -> None:
+    for pg in d.get("pages") or [d]:
+        if any(e.get("front_of") for e in pg.get("elements") or []):
+            follow(d)
+            return
+
+
 def can_pop(photo: dict, iw: int, ih: int) -> float:
     """Cuánto puede subir (fracción del alto del marco): lo que hay de foto por encima de lo que enseña."""
     import graphics_engine as G

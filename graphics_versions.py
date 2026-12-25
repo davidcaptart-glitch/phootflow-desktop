@@ -180,7 +180,14 @@ def view(d: dict, vid) -> dict:
             kept.append(e)
         pg["elements"] = kept
     out["elements"] = out["pages"][out.get("page", 0)]["elements"]
+    _front_follows(out)
     return out
+
+
+def _front_follows(d: dict) -> None:
+    """La persona delante (graphics_subject) va con su foto en cada versión."""
+    import graphics_subject as GSB
+    GSB._follow_if_any(d)
 
 
 def capture(d: dict, vid, edited: dict) -> dict:
@@ -305,6 +312,7 @@ def activate(d: dict, vid) -> None:
             e["hidden"] = True
     d["w"], d["h"] = v["w"], v["h"]
     d["version_active"] = hold
+    _front_follows(d)
 
 
 def deactivate(d: dict) -> None:
@@ -353,6 +361,7 @@ def deactivate(d: dict) -> None:
     if added:
         note_added(d, added)
     _resync(d)
+    _front_follows(d)
 
 
 def set_own_text_active(d: dict, el_id: str, on: bool) -> None:
