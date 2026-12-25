@@ -828,10 +828,11 @@ class Try3DPage(QStackedWidget):
         if rep:
             bad = next((n for n in rep["notes"] if n["level"] == "error"), None)
             first = bad or next(iter(rep["notes"]), None)
-            self._fits = ("✕ Aquí no se puede" if bad else "✓ Se adapta bien" if rep["worst"] < PL.NOTICE else
+            blank = rep["ink_mm2"] <= 0                                                      # recién empezado: no es un mal sitio
+            self._fits = ("Aún sin dibujar" if blank else "✕ Aquí no se puede" if bad else "✓ Se adapta bien" if rep["worst"] < PL.NOTICE else
                           f"Se deforma {'mucho' if rep['worst'] >= PL.STRONG else 'un poco'}")
             self._fit_text()
-            self.one_fit.setText("✓ Se adapta bien." if first is None else first["text"] + (" Mientras esté en rojo no se queda colocado." if bad else
+            self.one_fit.setText("Aún sin dibujar: lo que dibujes aparece aquí." if blank else "✓ Se adapta bien." if first is None else first["text"] + (" Mientras esté en rojo no se queda colocado." if bad else
                                                                                               " Puedes dejarlo así: solo es un aviso."))
             a, b = rep["real_mm"]
             self.one_real.setText("" if a is None or b is None else f"Medida real sobre la piel: {a:.0f} × {b:.0f} mm")
@@ -847,7 +848,7 @@ class Try3DPage(QStackedWidget):
         elif self.canvas.carry:
             c.say = "Lleva el dibujo a su sitio y haz clic para dejarlo"
         elif c.red and first:
-            c.say = first["text"]
+            c.say = "Aún sin dibujar: lo que dibujes aparece aquí" if blank else first["text"]
         elif c.joints:
             c.say = f"Los puntos doblan {J.WHO[self.part]}; las asas cambian el tatuaje" if p else "Agarra un punto y arrastra: el cuerpo se dobla"
         elif self.draft is not None or r["quick"]:
@@ -875,7 +876,7 @@ class Try3DPage(QStackedWidget):
 
     def _fit_text(self) -> None:
         """La frase entera si cabe; en un lado estrecho, solo su señal."""
-        short = {"✓": "✓", "✕": "✕"}.get(self._fits[:1], "!") if self._fits else ""
+        short = {"✓": "✓", "✕": "✕", "A": "…"}.get(self._fits[:1], "!") if self._fits else ""
         self.b_fit.setText(short if self.mode == "both" and self.right.width() < ROOMY else self._fits)
         self.b_fit.setToolTip(f"{self._fits}. Ver la deformación en colores" if self._fits else "Ver la deformación en colores")
         self.b_fit.setAccessibleName(self._fits)
