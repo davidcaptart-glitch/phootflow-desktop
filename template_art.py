@@ -661,5 +661,184 @@ def instant(body, band, lens, glass, dark, colors, paper, w=900, h=1100) -> dict
     return _vec(w, h, p)
 
 
+def vinyl(disc, groove, shine, label, w=1000) -> dict:
+    """Disco de vinilo con sus surcos y la galleta en color, libre para el texto."""
+    c = w / 2
+    p = [fill(circle(c, c, c), disc)]
+    p += [line(circle(c, c, c * r), groove, 3) for r in (.95, .90, .85, .80, .75, .70, .65, .60, .55)]
+    for a in (-.80, 2.34):
+        t = np.linspace(a - .17, a + .17, 10)
+        p.append(fill(poly([(c + c * .97 * math.cos(x), c + c * .97 * math.sin(x)) for x in t] + [(c + c * .48 * math.cos(x), c + c * .48 * math.sin(x)) for x in t[::-1]]), shine))
+    return _vec(w, w, p + [fill(circle(c, c, c * .46), label)])
+
+
+def tonearm(metal, dark, w=300, h=820) -> dict:
+    """Brazo del tocadiscos."""
+    p = [fill(circle(w * .72, h * .13, w * .24), dark), fill(circle(w * .72, h * .13, w * .14), metal)]
+    p.append(line(smooth([(w * .72, h * .02), (w * .72, h * .55), (w * .55, h * .74), (w * .26, h * .90)], False), metal, 20))
+    p.append(fill(poly([(w * .33, h * .82), (w * .45, h * .87), (w * .22, h * .99), (w * .08, h * .93)]), dark))
+    return _vec(w, h, p)
+
+
+def _rr(x, y, u, v, q):
+    return poly([(x + (q if s in (0, 3) else u - q) + q * math.cos(t), y + (q if s in (0, 1) else v - q) + q * math.sin(t))
+                 for s, a in ((0, math.pi), (1, 1.5 * math.pi), (2, 0), (3, .5 * math.pi)) for t in np.linspace(a, a + math.pi / 2, 7)])
+
+
+def suitcase(body, edge, strap, metal, c1, c2, c3, light, w=1000, h=860) -> dict:
+    """Maleta con pegatinas de viaje; el centro queda libre."""
+    y = h * .16
+    p = [line(_rr(w * .36, h * .03, w * .28, h * .22, 40), strap, 30), fill(_rr(0, y, w, h - y - 24, 70), edge), fill(_rr(16, y + 16, w - 32, h - y - 56, 58), body)]
+    for x in (.10, .84):
+        p.append(fill(poly([(w * x, y + 16), (w * x + w * .06, y + 16), (w * x + w * .06, h - 40), (w * x, h - 40)]), strap))
+        p.append(fill(_rr(w * x - 9, y + h * .10, w * .06 + 18, 50, 8), metal))
+    p += [fill(_rr(w * x, h - 34, w * .08, 34, 12), edge) for x in (.12, .80)]
+    a, b = w * .285, y + h * .14
+    p += [fill(circle(a, b, w * .072), c1), line(circle(a, b, w * .058), light, 4)]
+    p.append(fill(poly([(a - 34, b + 10), (a + 38, b - 18), (a + 42, b - 8), (a + 8, b + 16), (a - 4, b + 40), (a - 14, b + 40), (a - 10, b + 18), (a - 30, b + 22)]), light))
+    a, b = w * .70, y + h * .125
+    p += [fill(poly([(a - 92, b - 52), (a + 88, b - 66), (a + 96, b + 44), (a - 84, b + 58)]), c2), fill(circle(a + 40, b - 16, 20), light)]
+    p.append(fill(poly([(a - 78, b + 44), (a - 30, b - 22), (a + 4, b + 16), (a + 26, b - 4), (a + 82, b + 34)]), c3))
+    return _vec(w, h, p)
+
+
+def balloon(colors, basket, rope, w=700, h=1000) -> dict:
+    """Globo aerostático de gajos."""
+    c, r, y = w / 2, w * .49, w * .50
+    f = lambda k: [(c + k * r * math.sin(t) * (1 if t < 1.9 else 1 - .62 * ((t - 1.9) / 1.0) ** 1.5), y - r * math.cos(t) * (1 if t < 1.6 else 1.32)) for t in np.linspace(0, 2.9, 40)]
+    p, n = [], len(colors)
+    ks = [math.sin(q) for q in np.linspace(-math.pi / 2, math.pi / 2, n + 1)]
+    for i, col in enumerate(colors):
+        p.append(fill(poly(f(ks[i]) + f(ks[i + 1])[::-1]), col))
+    b = f(1)[-1][1]
+    p += [line(poly([(c + k * w * .075, b - 6), (c + k * w * .085, h * .86)], False), rope, 5) for k in (-1, -.35, .35, 1)]
+    p += [fill(_rr(c - w * .11, h * .86, w * .22, h * .13, 24), basket), fill(_rr(c - w * .125, h * .85, w * .25, h * .032, 14), rope)]
+    return _vec(w, h, p)
+
+
+def clouds(color, w=1080, h=1350, seed=4, n=6) -> dict:
+    """Nubes de borde redondo repartidas a los lados."""
+    g, p = np.random.default_rng(seed), []
+    for i in range(n):
+        r = g.uniform(60, 100)
+        x, y = (g.uniform(r * 1.3, w * .24) if i % 2 else g.uniform(w * .76, w - r * 1.3)), h * (i + .5) / n
+        d = [(-.75, .16, .42), (-.2, -.16, .58), (.42, -.04, .50), (.86, .20, .36)]
+        p += [fill(circle(x + a * r, y + b * r, q * r), color) for a, b, q in d]
+        p.append(fill(poly([(x - .80 * r, y + .16 * r), (x + .88 * r, y + .16 * r), (x + .88 * r, y + .565 * r), (x - .78 * r, y + .575 * r)]), color))
+    return _vec(w, h, p)
+
+
+def postcard(paper, rule, red, blue, stamp, sun, hill, sea, w=1000, h=1240) -> dict:
+    """Postal por detrás: borde de correo aéreo, sello, matasellos y renglones."""
+    p, s, n = [fill(poly([(0, 0), (w, 0), (w, h), (0, h)]), paper)], 40, 0
+    for a, b, vert in ((0, w, 0), (h - 22, w, 0), (0, h, 1), (w - 22, h, 1)):
+        k = int(b // s)
+        for i in range(k):
+            u0, u1 = b * i / k + 4, b * (i + .62) / k + 4
+            q = [(u0 + 10, a), (u1 + 10, a), (u1 - 10, a + 22), (u0 - 10, a + 22)]
+            q = [(min(max(u, 0), b), v) for u, v in q]
+            p.append(fill(poly([(v, u) for u, v in q] if vert else q), (red, blue)[n % 2]))
+            n += 1
+    x, y, u, v, r = w * .70, h * .055, w * .235, h * .215, 9
+    edge = []
+    for (x0, y0), (x1, y1) in zip(((x, y), (x + u, y), (x + u, y + v), (x, y + v)), ((x + u, y), (x + u, y + v), (x, y + v), (x, y))):
+        L = math.hypot(x1 - x0, y1 - y0)
+        dx, dy, m = (x1 - x0) / L, (y1 - y0) / L, int(L // (r * 3))
+        for i in range(m):
+            q = L * (i + .5) / m
+            edge.append((x0 + dx * (q - L / m / 2), y0 + dy * (q - L / m / 2)))
+            edge += [(x0 + dx * (q - r * math.cos(t)) - dy * r * math.sin(t), y0 + dy * (q - r * math.cos(t)) + dx * r * math.sin(t)) for t in np.linspace(0, math.pi, 7)]
+    p.append(fill(poly(edge), stamp))
+    x, y, u, v = x + 22, y + 22, u - 44, v - 44
+    p += [fill(poly([(x, y), (x + u, y), (x + u, y + v), (x, y + v)]), sea), fill(circle(x + u * .62, y + v * .36, u * .17), sun)]
+    p.append(fill(smooth([(x, y + v * .80), (x + u * .28, y + v * .52), (x + u * .55, y + v * .70), (x + u * .8, y + v * .58), (x + u, y + v * .66), (x + u, y + v), (x, y + v)], k=9), hill))
+    cx, cy = w * .655, h * .165
+    p += [line(circle(cx, cy, q), rule, 4) for q in (84, 62)]
+    for i in range(4):
+        yy = cy - 42 + i * 28
+        p.append(line(smooth([(cx + 84 + q * 24, yy + 8 * math.sin(q * 1.5)) for q in range(9)], False), rule, 4))
+    return _vec(w, h, p)
+
+
+def lines(color, w=800, h=300, n=4, sw=3) -> dict:
+    """Renglones."""
+    return _vec(w, h, [line(poly([(0, h * (i + 1) / n - sw), (w, h * (i + 1) / n - sw)], False), color, sw) for i in range(n)])
+
+
+def tear_pad(back, page, page2, curl, ring, w=800, h=880) -> dict:
+    """Taco de calendario con hojas debajo y una esquina que se levanta."""
+    p = [fill(_rr(30, 40, w - 30, h - 44, 18), page2), fill(_rr(16, 40, w - 34, h - 58, 18), curl)]
+    q = w * .17
+    p.append(fill(poly([(0, 60), (w - 40, 60), (w - 40, h - 90 - q), (w - 40 - q, h - 90), (0, h - 90)]), page))
+    p.append(fill(smooth([(w - 40, h - 90 - q), (w - 40 - q * .80, h - 90 - q * .92), (w - 40 - q, h - 90)], k=9), curl))
+    p.append(fill(_rr(0, 30, w - 40, h * .17, 16), back))
+    for x in np.linspace(w * .10, w * .85, 7):
+        p += [fill(circle(x, 62, 15), page2), line(poly([(x, 4), (x, 60)], False), ring, 14)]
+    return _vec(w, h, p)
+
+
+def awning(c1, c2, shade, w=1080, h=330, n=10) -> dict:
+    """Toldo de mercado con faldón de ondas."""
+    s, y = w / n, h * .62
+    p = []
+    for i in range(n):
+        c = (c1, c2)[i % 2]
+        x0, x1 = i * s, (i + 1) * s
+        t = np.linspace(0, math.pi, 14)
+        p.append(fill(poly([(x0, 0), (x1, 0), (x1, y)] + [((x0 + x1) / 2 + s / 2 * math.cos(a), y + (h - y) * math.sin(a)) for a in t] + [(x0, y)]), c))
+    p.append(fill(poly([(0, y - 14), (w, y - 14), (w, y), (0, y)]), shade))
+    return _vec(w, h, p)
+
+
+def crate(wood, dark, fruit, fruit2, leaf, w=360, h=300) -> dict:
+    """Caja de fruta."""
+    p = []
+    for i, (x, y) in enumerate(((.16, .34), (.38, .26), (.62, .27), (.84, .34), (.27, .46), (.50, .42), (.73, .46))):
+        p += [fill(circle(w * x, h * y, w * .125), (fruit, fruit2)[i % 2]), fill(_leaf(w * x, h * y - w * .115, -.7, w * .11, w * .03), leaf)]
+    p.append(fill(poly([(0, h * .48), (w, h * .48), (w, h), (0, h)]), dark))
+    p += [fill(poly([(0, h * a), (w, h * a), (w, h * a + h * .14), (0, h * a + h * .14)]), wood) for a in (.48, .66, .84)]
+    p += [fill(poly([(x, h * .48), (x + w * .07, h * .48), (x + w * .07, h), (x, h)]), wood) for x in (0, w * .93)]
+    return _vec(w, h, p)
+
+
+def ripples_warp(colors, w=1080, h=1350, n=11, cx=.5, cy=.42, lobes=5, amp=.16, core=.29) -> dict:
+    """Ondas psicodélicas: anillos que se retuercen, en colores que se repiten; llegan al borde."""
+    R, p = 1.25 * math.hypot(w, h) * .62, []
+    x, y = cx * w, cy * h
+    for i in range(n):
+        q = 1 - (1 - core) * i / (n - 1)
+        t = np.linspace(0, 2 * math.pi, 120, endpoint=False)
+        r = R * q * (1 + amp * np.sin(lobes * t + i * .42) * (1.15 - q * .5))
+        pts = _clip([(x + a * math.cos(b), y + a * math.sin(b)) for a, b in zip(r, t)], w, h)
+        if len(pts) > 2:
+            p.append(fill(poly(pts), colors[(i - n) % len(colors)]))
+    return _vec(w, h, p)
+
+
+def curtain(red, dark, light, gold, w=1080, h=1350) -> dict:
+    """Telón que se abre: dos cortinas recogidas y la bambalina arriba."""
+    p = []
+    n = 6
+    for side in (0, 1):
+        f = (lambda x: x) if side == 0 else (lambda x: w - x)
+        for i in range(n):
+            a, b = i / n, (i + 1) / n
+            def edge(q):
+                t = np.linspace(0, 1, 26)
+                # ancho del telón: abierto arriba, recogido a media altura, suelto abajo
+                k = .46 - .30 * np.exp(-((t - .62) / .16) ** 2) - .10 * t
+                return [(f(q * v * w), u * h) for v, u in zip(k, t)]
+            p.append(fill(poly(edge(a) + edge(b)[::-1]), (red, dark, red, light, red, dark)[i]))
+        p.append(fill(_rr(f(0) if side == 0 else w - w * .125, h * .605, w * .125, h * .026, 10), gold))
+    m = 6
+    s = w / m
+    for i in range(m):
+        x = i * s
+        t = np.linspace(0, math.pi, 16)
+        p.append(fill(poly([(x, 0), (x + s, 0), (x + s, h * .05)] + [(x + s / 2 + s / 2 * math.cos(a), h * .05 + h * .07 * math.sin(a)) for a in t] + [(x, h * .05)]), (dark, light)[i % 2]))
+        p.append(line(poly([(x + s / 2 + s / 2 * math.cos(a), h * .05 + h * .07 * math.sin(a)) for a in t], False), gold, 9))
+    return _vec(w, h, p)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
