@@ -1463,6 +1463,9 @@ Nightlife sabe qué fotos son de cada actuación, también pasada la medianoche.
 En **Fotos**, **Importar fotos…** las copia desde la tarjeta, sin borrar nada de ella. Si ya están en el disco, usa
 **Enlazar una carpeta…**. Después, analízalas en Events.
 
+¿Has movido la carpeta de sitio? Elígela en la tabla y pulsa **Decir dónde está…**. No la quites: así sigue todo lo que ya
+habías decidido.
+
 ## 3. Revisa el descarte
 En **Descarte** ves lo que se propone quitar y lo que se queda porque es de noche. Con **Ver las dudosas** decides tú, una a
 una: **Se queda** o **Descartar**.
@@ -1478,9 +1481,15 @@ pequeñas a tu Google Drive y te da el enlace. Luego, **Buscar respuestas** trae
 En **Entrega** dices cuáles y para qué son: redes, prensa… **Preparar en una carpeta** las saca a esa medida.
 **Compartir la entrega…** las sube, si quieres mandar un enlace.
 
+Si luego quitas una foto o cambias su edición, prepárala otra vez en la misma carpeta: se rehace lo que ha cambiado y las
+copias que ya no van acaban en la Papelera.
+
 ## Si alguien pide que quites sus fotos
 En **Privacidad**, **Marcar en qué fotos salen…** te deja señalarlas a mano. **Quitarlas de todo…** las saca de las galerías y
 las entregas, y queda apuntado qué se hizo. Tus originales siguen en su sitio.
+
+## El look de la noche
+Neón, flash directo, B/N… están en los presets **Noche** de Studio. En Nightlife tendrán su página más adelante.
 """),
     dict(id="sports-club-y-partidos", title="Sports: un club, sus partidos y las fotos de cada jugador",
          envs=["events"], workspaces=["sports"], categories=["fotografia.deporte"], level="inicial", minutes=10,

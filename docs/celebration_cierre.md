@@ -15,6 +15,8 @@ Drive, siempre simulado.
 | **Poner al día la entrega quitaba la copia para el móvil y el ZIP** | Preparar con las dos, editar una foto y pulsar «Ponerla al día» | Se conservan; solo se rehace la foto cambiada |
 | **Volver a una versión anterior olvidaba lo ya enviado y entregado** | Enviar, y abrir una versión de antes | Se conserva: ya ha pasado |
 | **Foto editada después de enviarla**: la galería no decía nada, aunque el cliente ya la hubiera elegido | Confirmar un corazón y cambiar esa foto en Studio | La galería avisa y dice si tenía corazón |
+| **Tras mover una carpeta, las respuestas del cliente seguían apuntando a la de antes** | Enviar la galería, mover la carpeta, decir dónde está y confirmar un corazón | Lo compartido y las respuestas también cambian de carpeta |
+| **Una estrella o un corazón quitaban el revelado a una foto retocada en EDITS** | Retocar en EDITS una foto sin pasar por STUDIO y ponerle una estrella | La valoración ya no cuenta como revelado |
 | El Panel no decía cuál es el paso siguiente, solo el próximo momento del día | Abrir el Panel | «Lo siguiente» es el paso; el horario va aparte |
 | Textos con «(s)», «sin ficha en LIBRARY» y un filtro cortado | Mirar Panel, Fotos y Galería | Corregidos |
 

@@ -205,6 +205,10 @@ Las páginas comparten las fotos (`nightlife/hub.py`): `nightlife/photos.py` lee
   (`remove_sources`), manda a la Papelera solo copias propias sin cambiar y deja en `pending` lo que Drive no permitió (se
   reintenta al entrar). Lo compartido desde otro sitio se dice, no se toca. Ctrl+Z y volver a una versión no cambian lo ya
   ocurrido (`NM.HAPPENED`). Registro solo de añadir en `registro.jsonl`, con PDF.
+- **Repaso de cierre** (`docs/nightlife_cierre.md`, `tests/test_nightlife_recorrido.py`). Carpeta movida: `NM.moved_session` +
+  `photo_delivery.moved`; quitar y volver a enlazar recupera el id (`doc["unlinked"]`), así que lo retirado no vuelve. `NP.lost` =
+  falta una carpeta: no se envía, prepara ni quita nada. `ND.exposed` = compartido que ya no debería estar; `ND.edited` = editadas
+  tras enviarlas; repetir una entrega conserva los números y lleva a la Papelera las copias propias que ya no van.
 - **2.000 fotos** (`python tools/medir_noche.py 2000`): descarte 2,3 s la primera vez y 1 s después; el resto, menos de 0,5 s.
 
 ## 6. Roadmap
@@ -216,7 +220,7 @@ Las páginas comparten las fotos (`nightlife/hub.py`): `nightlife/photos.py` lee
 | N3 | Flash simulado (directo, frontal, lateral, rebotado, sobreflash, compacta, snapshot; caída con la máscara de persona y `depth_map`), recuperación selectiva de luces; 8 texturas, 12 colores, 15 presets (`night_looks`); en Studio; 33 pruebas en `tests/test_night_fx.py` | **Hecha** |
 | N4 | Atmósfera (capas de Edits: láser, neón, niebla/humo, focos; 8 looks) y movimiento (zoom, arrastre, estelas, fantasmas, ráfaga alineada) protegiendo sujeto y caras (`night_atmos`, `night_atmos_ui`); 21 pruebas en `tests/test_night_atmos.py` | **Hecha** |
 | N5 | Descarte nocturno técnico/creativo, control de calidad, presets de concierto por género | **Hecha** (§5 bis) salvo los presets por género |
-| N6 | Asistente: CLIP (escenario, DJ, público, club), similares, propuestas de look con intensidad, variantes. Nada generativo | — |
+| N6 | Asistente: CLIP (escenario, DJ, público, club), similares, propuestas de look con intensidad, variantes. Nada generativo | Motor de looks e intensidad **hecho** (`nightlife/looks.py`, `tests/test_nightlife_looks.py`); falta la pantalla (espera lámina) y proponer |
 | N7 | Galerías y entrega: marcas de agua, perfiles de entrega (promotor, sala, artista), por artista con Personas, Drive directo con PF-PHO y Flow si está | **Hecha** (§5 bis); el artista, por su hora y no con Personas |
 | N8 | Privacidad: galería privada/pública, retiradas (excluye a una persona en todas las entregas), menores, consentimientos, registro local | **Hecha** (§5 bis) |
 | N9 | Flyers, recaps y reels con plantillas de Graphics y su vídeo; recetas de automatización | — |

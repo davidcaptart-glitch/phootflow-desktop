@@ -105,7 +105,8 @@ def plan(cfg: str, doc: dict, r: dict, rows: list[dict]) -> dict:
             doubt.append(p)
         else:
             ok.append(p)
-    notes = list(lib["notes"])
+    notes = [t.replace("sin ficha en LIBRARY: no se sabe quién sale. Revísalo antes de enviar el enlace.",
+                       "todavía no están en LIBRARY: míralas por si sale alguien que no quiera.") for t in lib["notes"]]
     if doc["privacy"]["minors"] and not doc["minor_photos"]:
         notes.append("Hay menores en el evento y no has marcado en qué fotos salen: hazlo en «Privacidad».")
     n = sum(1 for p in ok if finished(p)[0] == "base")
