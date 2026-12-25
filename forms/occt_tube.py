@@ -12,8 +12,18 @@ from OCP.BRep import BRep_Builder
 from . import occt_ops as O
 
 
+def way_frame(st: O.State, s: dict) -> O.Frame:
+    """Dónde van las medidas del recorrido: el croquis, el plano de la hélice o el mundo."""
+    if s.get("sketch"):
+        return st.sketches[s["sketch"]][0]
+    if "plane" in s:
+        from .occt_gear import plane_frame
+        return plane_frame(st, s["plane"], s["offset"])
+    return O.Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+
+
 def op_tube(st: O.State, s: dict) -> None:
-    fr = st.sketches[s["sketch"]][0] if s.get("sketch") else O.Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    fr = way_frame(st, s)
     pt = lambda p: fr.pt(p[:2], p[2])  # noqa: E731
     to = lambda v: gp_Dir(*(fr.x[k] * v[0] + fr.y[k] * v[1] + fr.n[k] * v[2] for k in range(3)))  # noqa: E731
     path, closed = s["path"], s["closed"]
@@ -75,7 +85,7 @@ def op_tube(st: O.State, s: dict) -> None:
 def _free(st: O.State, s: dict, fr: O.Frame) -> None:
     """Con alguna curva libre, el tubo es un barrido de su círculo."""
     from . import occt_sweep as SW
-    legs = SW.halved(SW.placed(s["path"], fr), s["closed"])
+    legs = SW.pieces(SW.halved(SW.placed(s["path"], fr), s["closed"]))
     o, t = legs[0]["a"], legs[0]["ta"]
     x = SW.unit(SW.cross(t, (0.0, 0.0, 1.0) if abs(t[2]) < 0.9 else (1.0, 0.0, 0.0)))
     base, fid, whole = O.Frame(o, x, t), s["id"], None

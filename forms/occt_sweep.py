@@ -16,6 +16,7 @@ from . import occt_ops as O
 from . import sweep as SW
 from .pegs import mm
 
+LONG, EVEN = 60, 220                                           # secciones seguidas en una sola superficie; en una hélice, que no cambia, más
 STEP = math.radians(8)                                         # lo que gira la forma, como mucho, entre dos secciones
 
 
@@ -62,6 +63,8 @@ def placed(path: list, fr: O.Frame) -> list:
             s["c"], s["n"] = pt(s["c"]), to(s["n"])
         elif s["kind"] == "curve":
             s["at"] = [(pt(p), unit(to(t)), to(k)) for p, t, k in s["at"]]
+            if s.get("sides"):
+                s["sides"] = [unit(add(v, t, -dot(v, t))) for v, (_, t, _) in zip(map(to, s["sides"]), s["at"])]
         out.append(ways(s))
     return out
 
@@ -142,6 +145,24 @@ def from_edges(st: O.State, refs: list) -> tuple[list, bool]:
     return out, not loose
 
 
+def pieces(legs: list) -> list:
+    """Las curvas largas, en trozos: una sola superficie de cientos de secciones tarda mucho más y acaba haciendo ondas."""
+    out = []
+    for s in legs:
+        n = len(s["at"]) - 1 if s["kind"] == "curve" else 0
+        k = math.ceil(n / (EVEN if s.get("sides") else LONG))
+        if k < 2:
+            out.append(s)
+            continue
+        cuts = [2 * round(n * i / k / 2) for i in range(k)] + [n]
+        for i, (a, b) in enumerate(zip(cuts, cuts[1:]), 1):
+            x = {**s, "at": s["at"][a:b + 1], "a": s["at"][a][0], "b": s["at"][b][0], "long": s["long"] * (b - a) / n, "name": s["name"] + (f"~{i}" if i > 1 else "")}
+            if s.get("sides"):
+                x["sides"] = s["sides"][a:b + 1]
+            out.append(ways(x))
+    return out
+
+
 def halved(legs: list, closed: bool) -> list:
     """Una sola curva que vuelve al principio, en dos mitades: un cuerpo no puede taparse a sí mismo."""
     s = legs[0]
@@ -178,6 +199,13 @@ class Along:
                 x = spin(x, s["n"], s["angle"])
             elif s["kind"] == "curve":
                 s["xs"] = [x]
+                if s.get("sides"):                             # siempre igual respecto del eje, como el alambre de un muelle
+                    v, t = s["sides"][0], s["at"][0][1]
+                    w = math.atan2(dot(cross(v, x), t), dot(v, x))
+                    s["xs"] = [spin(v, t, w) for v, (_, t, _) in zip(s["sides"], s["at"])]
+                    x = s["xs"][-1]
+                    at += s["size"]
+                    continue
                 for (_, t0, _), (_, t1, _) in zip(s["at"], s["at"][1:]):
                     x = carried(x, t0, t1)
                     x = unit(add(x, t1, -dot(x, t1)))
@@ -421,8 +449,8 @@ def op_sweep(st: O.State, s: dict) -> None:
         if any(dot(a["tb"], b["ta"]) < 1 - 1e-9 and {a["kind"], b["kind"]} != {"line"} for a, b in zip(legs, legs[1:] + legs[:1] * closed)):
             raise ValueError("Hay un pico donde empieza o acaba una curva: elige otras aristas")
     else:
-        fr = st.sketches[s["sketch"]][0] if s.get("sketch") else O.Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
-        legs, closed = placed(s["path"], fr), s["closed"]
+        from .occt_tube import way_frame
+        legs, closed = placed(s["path"], way_frame(st, s)), s["closed"]
     pf, sk = st.sketches[s["profile"]["sketch"]]
     regs = O._regions(sk, pf, s["profile"].get("pick"))
     if len(regs) > 1:
@@ -443,7 +471,7 @@ def op_sweep(st: O.State, s: dict) -> None:
         up = (0.0, 0.0, 1.0) if abs(t[2]) < 0.99 else (0.0, 1.0, 0.0)
         y = unit(add(up, t, -dot(up, t)))
         start = cross(y, t)
-    legs = halved(legs, closed)
+    legs = pieces(halved(legs, closed))
     al = Along(legs, closed, O.Frame(base.o, start, t), s["end"], s["twist"])
     al.base = base                                             # el recorrido manda de qué lado sale la forma; `base`, de dónde viene
     flat = lambda q: (dot(add(q, base.o, -1), base.x), dot(add(q, base.o, -1), base.y))  # noqa: E731

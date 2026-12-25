@@ -701,12 +701,12 @@ def _target(st: State, s: dict) -> str:
     ids = [s["body"]] if s.get("body") else []
     if t == "loft" and not ids:
         ids = [k for x in s["sections"] if x["sketch"] in st.sketches and (k := _plane_home(st, st.sketches[x["sketch"]][1]["plane"]))]
-    if t == "sweep" and not ids:
+    if t == "sweep" and not ids and "plane" not in s:
         if s.get("edges"):
             ids = [r.get("body") or st.first for r in s["edges"]]
         else:                                                  # donde se apoya el recorrido o, si no, la forma
             ids = next(([k] for x in (s.get("sketch"), s["profile"]["sketch"]) if x and (k := _plane_home(st, st.sketches[x][1]["plane"]))), [])
-    if t in ("split", "gear") and not ids:
+    if (t in ("split", "gear") or t in ("tube", "sweep") and "plane" in s) and not ids:
         ids = [k] if (k := _plane_home(st, s["plane"])) else []
     if t == "relief":
         ids = [s["face"].get("body") or st.first]

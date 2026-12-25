@@ -57,7 +57,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `helper`: un plano, un eje o un punto para apoyarse (`forms.helpers`). No es pieza. Vale de plano para un croquis o una simetría y de eje para una revolución o
   un patrón: {"helper": id}.
 
-- `tube`: un tubo o una varilla por un recorrido (`forms.tube`): `diameter`, `wall` (sin él, macizo), `bend` = radio de los codos y `points` o `sketch`.
+- `tube`: un tubo o una varilla por un recorrido (`forms.tube`): `diameter`, `wall` (sin él, macizo), `bend` = radio de los codos y `points`, `sketch` o `helix`
+  (muelles, espirales y trenzas, `forms.helix`, sobre `plane` y `offset`).
 
 - `sweep`: una forma por un recorrido (`forms.sweep`): `profile` = {"sketch", "pick"}, el recorrido (`points`, `sketch` o `edges`), `corner`, `end` y `twist`.
 - `loft`: de un perfil a otro: `sections` = [{"sketch", "pick"}…] en el orden en que se recorren, cada uno un contorno (con un hueco, si lo llevan todos) o, el
@@ -584,6 +585,11 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
             if src in failed:
                 raise ValueError("Su croquis tiene un fallo")
             s["sketch"] = src
+        if f.get("helix"):
+            s["plane"], s["offset"], src = f.get("plane", "XY"), PA.number(f.get("offset") or 0, vals), None
+            s.pop("sketch", None)
+            if not isinstance(s["plane"], dict) and s["plane"] not in PLANES:
+                raise ValueError(f"No conozco el plano «{s['plane']}»")
         if t == "sweep":
             pf = f.get("profile") or {}
             if kinds.get(pf.get("sketch")) != "sketch":

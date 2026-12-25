@@ -3,6 +3,7 @@
 Operación `tube`: {"op": new/add/cut, "diameter", "wall": grosor (None = macizo), "bend": radio de los codos, medido en el centro del tubo, "bends": {esquina: otro
 radio}} y el recorrido, uno de los dos:
 - "points": [[x, y, z]…] en el espacio (cada número, también una cuenta); la esquina n es el punto n, contando desde 1. "closed" = vuelve al primero.
+- "helix": una hélice, una espiral o una trenza (`forms.helix`).
 - "sketch": un croquis de rectas, arcos y curvas libres seguidos (`lines` = los elegidos; sin él, todos); la esquina es «e1~e2». Un círculo o un contorno cerrado da un aro.
 
 Cada esquina entre dos rectas se redondea. Un tramo es {"name", "kind": line/arc/curve, "a", "b"} y, si es arco, "c", "n" (eje) y "angle" (> 0); una curva libre lleva
@@ -60,6 +61,9 @@ def resolve(f: dict, vals: dict, solved: dict | None = None) -> dict:
 
 def way_of(f: dict, vals: dict, solved: dict | None) -> tuple[list, bool]:
     """Los tramos del recorrido de una operación, aún con sus esquinas, y si vuelve al principio."""
+    if f.get("helix"):
+        from . import helix
+        return [helix.leg(f["helix"], vals)], False
     if solved is not None:
         return _sketched(solved, f.get("lines"))
     return _spatial(f.get("points") or [], vals, bool(f.get("closed")), bool(f.get("smooth")))
@@ -75,10 +79,10 @@ def _bent(segs: list, d: float) -> None:
                 _fail(f"La curva tiene {mm(1 / k[i])} mm de radio y un tubo de {mm(d)} mm necesita más de {mm(d / 2)}: ábrela o usa un tubo más fino", s["_d"][1][i])
 
 
-def free_leg(name: str, point, tangent, t0: float, t1: float, breaks=()) -> dict:
-    """Un tramo de curva libre a partir de su punto y su derivada (en 3D) en función de `t`."""
+def free_leg(name: str, point, tangent, t0: float, t1: float, breaks=(), most: int = 400, side=None) -> dict:
+    """Un tramo de curva libre a partir de su punto y su derivada (en 3D) en función de `t`. `side` = hacia dónde mira un lado de la forma; sin él, la forma no gira sola."""
     cuts = sorted({t0, t1, *breaks})
-    ts = np.concatenate([np.linspace(a, b, max(24, 1200 // (len(cuts) - 1)))[: None if b == cuts[-1] else -1] for a, b in zip(cuts, cuts[1:])])
+    ts = np.concatenate([np.linspace(a, b, max(60, 1200 // (len(cuts) - 1)))[: None if b == cuts[-1] else -1] for a, b in zip(cuts, cuts[1:])])
     P, D = np.array([point(t) for t in ts], float), np.array([tangent(t) for t in ts], float)
     M = np.array([np.linalg.norm(tangent(t)) for t in (ts[1:] + ts[:-1]) / 2])
     v = np.linalg.norm(D, axis=1)
@@ -94,14 +98,15 @@ def free_leg(name: str, point, tangent, t0: float, t1: float, breaks=()) -> dict
     if turn.max() > 0.2:
         _fail("La curva del recorrido tiene un pico: suavízala", P[int(np.argmax(turn))])
     K = np.gradient(T, L, axis=0)
-    n = int(min(120, max(8, math.ceil(turn.sum() / math.radians(7)), math.ceil(np.linalg.norm(K, axis=1).max() * whole / 12))))
+    n = int(min(most, max(8, math.ceil(turn.sum() / math.radians(7)), math.ceil(np.linalg.norm(K, axis=1).max() * whole / 0.16))))
     n += n % 2
     at = np.linspace(0, whole, n + 1)
     pick = lambda A: np.stack([np.interp(at, L, A[:, i]) for i in range(3)], 1)  # noqa: E731
     tt = np.interp(at, L, ts)
     p, t, k = np.array([point(x) for x in tt], float), np.array([tangent(x) for x in tt], float), pick(K)
     t /= np.linalg.norm(t, axis=1)[:, None]
-    return {"name": name, "kind": "curve", "a": P[0], "b": P[-1], "long": whole, "at": [[list(map(float, q)) for q in x] for x in zip(p, t, k)], "_d": (L, P, T, K)}
+    at = [[list(map(float, q)) for q in x] for x in zip(p, t, k)]
+    return {"name": name, "kind": "curve", "a": P[0], "b": P[-1], "long": whole, "at": at, "_d": (L, P, T, K), **({"sides": [list(map(float, side(x))) for x in tt]} if side else {})}
 
 
 def through(points: list, closed: bool, name: str = "t1") -> dict:

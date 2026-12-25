@@ -473,6 +473,14 @@ def skim(doc: dict, face: dict, d) -> str:
     return D.add(doc, "skim", face=copy.deepcopy(face["ref"]), distance=d)
 
 
+def braid(doc: dict, strands: int, diameter: float, turns: float, plane="XY", offset=0) -> list[str]:
+    """Una trenza plana: un cabo (`tube`) por cuerpo, colocados para pasar unos por encima de otros sin pisarse."""
+    from . import helix
+    b = helix.braid(strands, diameter)
+    return [D.add(doc, "tube", op="new", diameter=diameter, plane=copy.deepcopy(plane), offset=offset,
+                  helix={"braid": {"wide": b["wide"], "deep": b["deep"]}, "pitch": b["pitch"], "turns": turns, "phase": round(360 * i / strands, 6)}) for i in range(strands)]
+
+
 def split(doc: dict, plane, offset=0, body: str = "", keep: str = "both", pieces: bool = False, pegs: dict | None = None) -> str:
     """Partir un cuerpo por un plano: «XY», una cara plana o un auxiliar. `pegs` = con encajes para volver a unirlo (`{"count": None}` = los propuestos). El trozo nuevo lleva el material y el color del cuerpo del que sale."""
     if isinstance(plane, dict) and "kind" in plane:            # una cara de `topology`
