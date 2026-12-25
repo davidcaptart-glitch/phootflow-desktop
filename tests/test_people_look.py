@@ -32,7 +32,7 @@ def color(y, m):
 
 def masks(z):
     f = z["faces"][0] > 0.5
-    return f & (z["feat"] < 0.1), ~f
+    return f & (z["feat"] < 0.1), z["skin"] < 0.01             # sin el borde difuminado de la cara
 
 
 class Skin(unittest.TestCase):
