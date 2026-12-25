@@ -240,15 +240,24 @@ def pack(pieces: list[tuple], width: float, length: float, gap: float, rotate: b
     return best[1], best[2], best[3]
 
 
-def auto_layout(doc: dict, sheet: dict, only_missing: bool = False) -> dict:
+def fits(sheet: dict, d: dict) -> bool:
+    """¿Cabe una copia de `d` en la plancha vacía?"""
+    w, h = design_box(d)
+    W, L = sheet["width_mm"] - 2 * sheet["margin_mm"], (sheet["length_mm"] or sheet["max_length_mm"]) - 2 * sheet["margin_mm"]
+    return (w <= W + 1e-6 and h <= L + 1e-6) or (sheet["rotate"] and h <= W + 1e-6 and w <= L + 1e-6)
+
+
+def auto_layout(doc: dict, sheet: dict, only_missing: bool = False, cut_mm: float = 0.0) -> dict:
     """Propuesta automática de la plancha. Quita los elementos sin candado (o, con `only_missing`, los deja donde
     están) y coloca las copias que hagan falta de cada diseño con tamaño. Devuelve {"placed", "left", "length_mm",
-    "kept"}; lo que no cabe en una plancha de largo fijo queda en "left" ({diseño: copias})."""
+    "kept"}; lo que no cabe en una plancha de largo fijo queda en "left" ({diseño: copias}). `cut_mm` = distancia del
+    corte: las copias se separan lo bastante para que dos cortes no se pisen."""
     designs = {d["id"]: d for d in doc["designs"]}
     if not only_missing:
         sheet["items"] = [it for it in sheet["items"] if it["locked"]]
     fixed = rects(sheet, designs)
-    m = sheet["margin_mm"]
+    m = max(sheet["margin_mm"], cut_mm)
+    gap = max(sheet["gap_mm"], 2 * cut_mm + 0.5) if cut_mm else sheet["gap_mm"]
     length = sheet["length_mm"] or sheet["max_length_mm"]
     obstacles = [(x - m, y - m, w, h) for x, y, w, h in fixed.values()]
     pieces = []
@@ -257,7 +266,7 @@ def auto_layout(doc: dict, sheet: dict, only_missing: bool = False) -> dict:
         box = design_box(d)
         for k in range(n):
             pieces.append(((did, k), box[0], box[1], sheet["rotate"]))
-    done, left, _ = pack(pieces, sheet["width_mm"] - 2 * m, length - 2 * m, sheet["gap_mm"], sheet["rotate"],
+    done, left, _ = pack(pieces, sheet["width_mm"] - 2 * m, length - 2 * m, gap, sheet["rotate"],
                          obstacles)
     for (did, _k), x, y, r in done:
         sheet["items"].append({"id": new_id("i"), "design": did, "x": round(x + m, 3), "y": round(y + m, 3),

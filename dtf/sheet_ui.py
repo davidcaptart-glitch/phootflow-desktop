@@ -25,6 +25,7 @@ import dtf.model as DM
 import dtf.prep as DP
 import dtf.profile as DPF
 import dtf.sheet as DSH
+import production_core as PC
 import theme
 import ui as UI
 import workspaces.view_kit as VK
@@ -381,22 +382,35 @@ class SheetPage(VK.Page):
         if doc is None:
             return None
         s = self.sheet() or self.new_sheet()
-        res = DSH.auto_layout(doc, s, only_missing=only_missing)
+        cuts = [DM.cut_settings(doc, d, self.view.prep.profile()) for d in doc["designs"]]
+        cut = max([c["offset_mm"] for c in cuts if c["on"]], default=0.0)
+        res = DSH.auto_layout(doc, s, only_missing=only_missing, cut_mm=cut)
         self._fit_next = True
         self.view._changed("Colocar automáticamente" if not only_missing else "Añadir los que faltan")
         self.refresh()
-        left = sum(res["left"].values())
+        never = [k for k in res["left"] if not DSH.fits(s, self.designs()[k])]
+        left = sum(n for k, n in res["left"].items() if k not in never)
         if left:
-            if s["length_mm"] and self.view._ask(f"No caben {left} copia(s) en esta plancha de largo fijo. ¿Crear otra "
-                                                 "plancha igual y colocarlas allí?"):
-                n = DM.add_sheet(doc, like=s)
-                DSH.auto_layout(doc, n, only_missing=True)
-                self.sid = n["id"]
-                self.view._changed("Plancha para lo que no cabía")
+            what = PC.n_of(left, "copia", "copias")
+            if s["length_mm"] and self.view._ask(f"No caben {what} en esta plancha de largo fijo. ¿Crear las planchas iguales "
+                                                 "que hagan falta y colocarlas allí?"):
+                while True:
+                    n = DM.add_sheet(doc, like=s)
+                    r = DSH.auto_layout(doc, n, only_missing=True, cut_mm=cut)
+                    if not r["placed"]:
+                        DM.remove_sheet(doc, n["id"])
+                        break
+                    self.sid = n["id"]
+                    if not any(k not in never for k in r["left"]):
+                        break
+                self.view._changed("Planchas para lo que no cabía")
                 self.refresh()
             elif not s["length_mm"]:
-                self.view._info(f"No caben {left} copia(s) en el largo máximo ({coma(s['max_length_mm']):g} mm). Súbelo o "
-                                "crea otra plancha.")
+                self.view._info(f"No caben {what} en el largo máximo ({coma(s['max_length_mm']):g} mm). Súbelo o crea otra "
+                                "plancha.")
+        if never:
+            self.view._info("Más grandes que la plancha, no se han colocado: " + ", ".join(
+                f"«{self.designs()[k]['name']}»" for k in never) + ". Hazlos más pequeños en Diseños o usa un film mayor.")
         return res
 
     # ------------------------------------------------------------------ elementos
@@ -587,10 +601,10 @@ class SheetPage(VK.Page):
             self.fit()
         m = DSH.metrics(s, designs, {k: v for k, v in self.opaque.items()} if self.opaque else None,
                         price_per_m=self._price())
-        txt = (f"{coma(m['width_mm']):g} × {m['length_mm']:.0f} mm · {coma(m['film_m']):.2f} m de film · {m['items']} copias\n"
+        txt = (f"{coma(m['width_mm']):g} × {m['length_mm']:.0f} mm · {coma(m['film_m']):.2f} m de film · {PC.n_of(m['items'], 'copia', 'copias')}\n"
                f"Aprovechamiento: {m['efficiency'] * 100:.0f} % con tinta"
                f" ({m['box_efficiency'] * 100:.0f} % por cajas)" if m["opaque_known"] else
-               f"{coma(m['width_mm']):g} × {m['length_mm']:.0f} mm · {coma(m['film_m']):.2f} m de film · {m['items']} copias\n"
+               f"{coma(m['width_mm']):g} × {m['length_mm']:.0f} mm · {coma(m['film_m']):.2f} m de film · {PC.n_of(m['items'], 'copia', 'copias')}\n"
                f"Aprovechamiento por cajas: {m['box_efficiency'] * 100:.0f} %")
         txt += f"\nSin tinta: {coma(m['waste_mm2'] / 1e4):.2f} dm²"
         if m["cost"] is not None:
@@ -598,11 +612,11 @@ class SheetPage(VK.Page):
         self.info.setText(txt)
         probs = []
         if bad["overlap"]:
-            probs.append(f"{len(bad['overlap'])} par(es) se solapan o están a menos de {coma(s['gap_mm']):g} mm.")
+            probs.append(f"{PC.n_of(len(bad['overlap']), 'pareja se solapa o está', 'parejas se solapan o están')} a menos de {coma(s['gap_mm']):g} mm.")
         if bad["outside"]:
-            probs.append(f"{len(bad['outside'])} copia(s) se salen de la zona imprimible.")
+            probs.append(f"{PC.n_of(len(bad['outside']), 'copia se sale', 'copias se salen')} de la zona imprimible.")
         if bad["no_size"]:
-            probs.append(f"{len(bad['no_size'])} copia(s) de diseños sin tamaño no se ven.")
+            probs.append(f"{PC.n_of(len(bad['no_size']), 'copia es de un diseño sin tamaño y no se ve', 'copias son de diseños sin tamaño y no se ven')}.")
         self.problems.setText("\n".join(probs))
         self.last_metrics = m
 

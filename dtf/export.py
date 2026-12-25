@@ -351,6 +351,8 @@ def _tiles(doc, sheet, profile, p, tmp, tiles, cancel, say, check) -> None:
         d = D[did]
         check()
         say(n / len(turns), f"Preparando «{d['name']}» a su tamaño real…")
+        if not os.path.isfile(DM.design_asset(doc, d)["path"]):
+            raise ExportError(f"No se encuentra el archivo de «{d['name']}». Búscalo en Diseños con «Buscar el archivo…».")
         try:
             res = DP.prepare(DM.design_asset(doc, d), d, p["dpi"], full=True, cancel=cancel)
         except (Cancelled, InterruptedError, MemoryError):

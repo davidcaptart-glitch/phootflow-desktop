@@ -357,7 +357,7 @@ class CutPage(VK.Page):
         self._add_lines(c.paths, cut_color())
         self.scene.setSceneRect(QRectF(-o - 10, -o - 10, w + 2 * o + 20, h + 2 * o + 20))
         on = DM.cut_settings(self.view.doc, d, self.view.prep.profile())["on"]
-        self.info.setText(f"{c.pieces} pieza(s) · {coma(c.length_mm / 1000):.2f} m de corte por copia · {c.points} puntos" +
+        self.info.setText(f"{PC.n_of(c.pieces, 'pieza', 'piezas')} · {coma(c.length_mm / 1000):.2f} m de corte por copia · {c.points} puntos" +
                           ("" if on else "\nEste diseño no lleva corte: la línea es solo de muestra."))
         self._fill(DC.issues(d, c, self.view.prep.profile()))
 

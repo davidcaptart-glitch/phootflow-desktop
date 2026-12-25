@@ -189,7 +189,7 @@ class TestCutView(T.ViewCase):
         d["steps"] = [T.DP.new_step("remove_bg", method="color")]
         v.show_section("cut")
         cp = v.cut
-        self.assertIn("1 pieza(s)", cp.info.text())
+        self.assertIn("1 pieza", cp.info.text())
         self.assertIn("no lleva corte", cp.info.text())
         self.assertIn("punto de partida", cp.source.text())
         cp.offset.setValue(4)

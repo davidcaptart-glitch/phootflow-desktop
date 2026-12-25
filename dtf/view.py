@@ -40,6 +40,7 @@ import dtf.sheet_ui as DSU
 import dtf.white_ui as DWU
 import dtf.store as DS
 from save_timer import SaveTimer
+import production_core as PC
 import flow_history as FH
 import icons as I
 import ui as UI
@@ -96,6 +97,7 @@ class DtfView(QWidget):
         self.qs = qs if qs is not None else QSettings(APP, APP)   # las pruebas pasan uno propio
         self.doc: dict | None = None
         self.hist: FH.History | None = None
+        self._disk = None                    # fecha del archivo al leerlo o guardarlo
         self._loading = False
         self.save_timer = SaveTimer(self, 1200, self.save_now)
 
@@ -521,11 +523,42 @@ class DtfView(QWidget):
             self.open_job(last, go=False)
 
     # ------------------------------------------------------------------ trabajos
+    def _stamp(self):
+        """Qué archivo hay ahora en el disco (para saber si alguien más —FASHION— ha escrito en él)."""
+        try:
+            return os.stat(DS.STORE.path_of(self.cfg, self.doc["id"])).st_mtime_ns if self.doc else None
+        except OSError:
+            return None
+
+    def sync_disk(self) -> bool:
+        """FASHION ha enviado algo a este mismo trabajo: entra como un paso que se puede deshacer."""
+        if self.doc is None or self.hist is None or self._stamp() in (None, self._disk):
+            return False
+        self.save_now()                                          # lo que tuviera sin guardar, junto con lo recibido
+        if self._stamp() == self._disk:
+            return True
+        try:
+            new = DS.STORE.load(self.cfg, self.doc["id"])
+        except (OSError, ValueError):
+            return False
+        self._disk = self._stamp()
+        self.doc.clear()
+        self.doc.update(new)
+        self.hist.commit(self.doc, "Recibido de FASHION")
+        self.hist.mark_saved()
+        self._refresh_all()
+        return True
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.sync_disk()
+
     def _set_doc(self, doc: dict | None) -> None:
         self.preflight.job_changed()
         self.export.job_changed()
         self.doc = doc
         self.hist = FH.History(doc) if doc is not None else None
+        self._disk = self._stamp()
         if doc is not None:
             self.qs.setValue("dtf/last", doc["id"])
         self._refresh_all()
@@ -542,6 +575,10 @@ class DtfView(QWidget):
 
     def open_job(self, pid: str, go: bool = True) -> None:
         if not pid:
+            return
+        if self.doc is not None and self.doc["id"] == pid and self.sync_disk():
+            if go:
+                self.show_section("job")
             return
         self.save_now()
         try:
@@ -732,8 +769,13 @@ class DtfView(QWidget):
         self.save_timer.stop()
         if self.doc is None or self.hist is None or not self.hist.dirty():
             return
+        if self._stamp() not in (None, self._disk):              # FASHION ha escrito en él mientras tanto: se juntan
+            DM.take_sent(self.doc, DS.STORE.load(self.cfg, self.doc["id"]))
+            self.hist.commit(self.doc, "Recibido de FASHION")
+            self._refresh_all()
         try:
             DS.STORE.save(self.cfg, self.doc)
+            self._disk = self._stamp()
             self.hist.mark_saved()
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
         except OSError as e:
@@ -1028,13 +1070,14 @@ class DtfView(QWidget):
         for j in rows:
             extra = f" · {j['client']}" if j.get("client") else ""
             it = QListWidgetItem(f"{j['name']}{extra}\n{DM.STATUSES.get(j.get('status'), '')} · "
-                                 f"{j.get('designs', 0)} diseño(s), {j.get('units', 0)} unidad(es) · "
+                                 f"{PC.n_of(j.get('designs', 0), 'diseño', 'diseños')}, "
+                                 f"{PC.n_of(j.get('units', 0), 'unidad', 'unidades')} · "
                                  f"{_when(j['modified'])}" + ("  · ⚠ recuperable" if j.get("recovery") else ""))
             it.setData(Qt.UserRole, j["id"])
             self.recent.addItem(it)
         if not rows:
             self.recent.addItem(QListWidgetItem("No hay trabajos con este filtro."))
-        self.dash_warn.setText(f"{len(dash['broken'])} trabajo(s) con archivos cambiados o que no se encuentran."
+        self.dash_warn.setText(PC.n_of(len(dash["broken"]), "trabajo", "trabajos") + " con archivos cambiados o que no se encuentran."
                                if dash["broken"] else "")
 
     def _refresh_job(self, form: bool = True) -> None:
@@ -1049,7 +1092,7 @@ class DtfView(QWidget):
             return
         s = DM.summary(self.doc)
         self.j_page.set_title(self.doc["name"],
-                              f"{s['designs']} diseño(s), {s['units']} unidad(es), {coma(s['area_cm2']):g} cm² de cajas "
+                              f"{PC.n_of(s['designs'], 'diseño', 'diseños')}, {PC.n_of(s['units'], 'unidad', 'unidades')}, {coma(s['area_cm2']):g} cm² de cajas "
                               "impresas" + (f" · {s['no_size']} sin tamaño" if s["no_size"] else "") +
                               f" · creado el {_when(self.doc['created'])}")
         if form:

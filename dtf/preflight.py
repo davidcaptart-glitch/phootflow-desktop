@@ -79,19 +79,19 @@ def job_issues(doc: dict, profile: dict | None) -> list[dict]:
         names = {d["id"]: d["name"] for d in doc["designs"]}
         miss = DSH.missing(doc)
         if miss:
-            add(PC.WARNING, "missing_copies", f"Faltan {sum(miss.values())} copia(s) por colocar: " +
+            add(PC.WARNING, "missing_copies", ("Falta " if sum(miss.values()) == 1 else "Faltan ") + PC.n_of(sum(miss.values()), "copia", "copias") + " por colocar: " +
                 ", ".join(f"{names[k]} ×{n}" for k, n in list(miss.items())[:6]) + ("…" if len(miss) > 6 else "."),
                 "El pedido saldría incompleto.", "Pulsa «Añadir los que faltan» en Planchas.", "gang_sheet")
         placed = DSH.placed_counts(doc)
         extra = {d["id"]: placed.get(d["id"], 0) - d["qty"] for d in doc["designs"] if placed.get(d["id"], 0) > d["qty"]}
         if extra:
-            add(PC.INFO, "extra_copies", f"Hay {sum(extra.values())} copia(s) de más: " +
+            add(PC.INFO, "extra_copies", f"Hay {PC.n_of(sum(extra.values()), 'copia', 'copias')} de más: " +
                 ", ".join(f"{names[k]} +{n}" for k, n in list(extra.items())[:6]) + ".", "Gastan film.",
                 "Quítalas de la plancha o sube las copias en Diseños.", "gang_sheet")
     mir = [d for d in doc["designs"] if d["mirror"]]
     if mir:
         file_mirror = DPF.get(profile, "mirror") == "file"
-        add(PC.WARNING, "design_mirror", f"{len(mir)} diseño(s) van en espejo por su cuenta" +
+        add(PC.WARNING, "design_mirror", PC.n_of(len(mir), "diseño va en espejo por su cuenta", "diseños van en espejo por su cuenta") +
             (" y el taller pide además toda la plancha en espejo: se anulan." if file_mirror else "."),
             "En la prenda saldrán al revés que los demás.", "Quita «Imprimir en espejo» en Diseños si no es a propósito.",
             "designs", design=mir[0]["id"])
@@ -159,18 +159,18 @@ def sheet_issues(doc: dict, s: dict, profile: dict | None, cuts: dict | None = N
         r = DSH.rects(s, D)
         touch = [p for p in c["overlap"] if DSH._overlap(r[p[0]], r[p[1]], 0.0)]
         if touch:
-            add(PC.ERROR, "overlap", f"{len(touch)} pareja(s) de copias se solapan.", "Una se imprimiría encima de la "
+            add(PC.ERROR, "overlap", PC.n_of(len(touch), "pareja de copias se solapa.", "parejas de copias se solapan."), "Una se imprimiría encima de la "
                 "otra.", "Sepáralas o pulsa «Colocar automáticamente».", items=sorted({i for p in touch for i in p}))
         near = [p for p in c["overlap"] if p not in touch]
         if near:
-            add(PC.WARNING, "near", f"{len(near)} pareja(s) de copias están a menos de {coma(s['gap_mm']):g} mm.",
+            add(PC.WARNING, "near", f"{PC.n_of(len(near), 'pareja de copias está', 'parejas de copias están')} a menos de {coma(s['gap_mm']):g} mm.",
                 "Cuesta cortarlas o pelarlas sin dañar la de al lado.", "Sepáralas o baja la separación de la plancha.",
                 items=sorted({i for p in near for i in p}))
     if c["outside"]:
-        add(PC.ERROR, "outside", f"{len(c['outside'])} copia(s) se salen de la zona imprimible.", "Saldrían cortadas.",
+        add(PC.ERROR, "outside", PC.n_of(len(c["outside"]), "copia se sale", "copias se salen") + " de la zona imprimible.", "Saldrían cortadas.",
             "Mételas dentro, baja el margen o sube el largo.", items=c["outside"])
     if c["no_size"]:
-        add(PC.ERROR, "items_no_size", f"{len(c['no_size'])} copia(s) son de diseños sin tamaño.", "No se pueden imprimir.",
+        add(PC.ERROR, "items_no_size", PC.n_of(len(c["no_size"]), "copia es de un diseño", "copias son de diseños") + " sin tamaño.", "No se pueden imprimir.",
             "Dales ancho y alto en Diseños.", items=c["no_size"])
     L = DSH.used_length(s, D)
     p = DPF.section(profile)

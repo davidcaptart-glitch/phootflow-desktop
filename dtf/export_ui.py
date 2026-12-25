@@ -22,6 +22,7 @@ import workspaces.view_kit as VK
 from textos import coma
 
 ALL = "*"
+FATAL = {"missing", "unreadable", "no_size", "items_no_size"}        # con esto no hay archivo posible
 CHECKS = (("mask", "Máscara de tinta blanca (PNG aparte)", "En grises, a la misma medida que el color"),
           ("svg", "Corte en SVG", "Solo si algún diseño lleva corte"), ("dxf", "Corte en DXF", "En milímetros"),
           ("pdf", "Corte en PDF", "Con el corte en su tinta plana; hasta 5 m de largo"),
@@ -156,7 +157,7 @@ class ExportPage(VK.Page):
         for s in some:
             p = DE.plan(doc, s, prof)
             lines.append((f"{s['name']}: " if len(some) > 1 else "") + f"{coma(p['width_mm'] / 10):g} × {coma(p['length_mm'] / 10):.1f} cm"
-                         f" · {p['w']} × {p['h']} px a {coma(p['dpi']):g} ppp · {p['copies']} copias")
+                         f" · {p['w']} × {p['h']} px a {coma(p['dpi']):g} ppp · {PC.n_of(p['copies'], 'copia', 'copias')}")
         self.size.setText("\n".join(lines) if some else "Abre un trabajo y coloca sus diseños en una plancha." if
                           doc is None or not doc["sheets"] else "Las planchas están vacías.")
         if some:
@@ -240,7 +241,16 @@ class ExportPage(VK.Page):
             doc["preflight"] = [rep]
             self.view.note_record()
         others = {s["id"] for s in self.job["doc"]["sheets"]} - set(self.job["ids"])
-        errs = [i for i in rep["issues"] if i["level"] == PC.ERROR and i.get("sheet") not in others]
+        used = {it["design"] for s in self.job["doc"]["sheets"] if s["id"] in self.job["ids"] for it in s["items"]}
+        errs = [i for i in rep["issues"] if i["level"] == PC.ERROR and i.get("sheet") not in others
+                and (not i.get("design") or i["design"] in used)]
+        fatal = [i for i in errs if i["code"] in FATAL]
+        if fatal:                                                # no hay «igualmente» que valga: faltaría un diseño
+            self.view._warn("Así no se puede exportar:\n" + "\n".join(f"• {i['where']}: {i['message']} {i['fix']}"
+                                                                       for i in fatal[:6]))
+            self._done(gen, [], "")
+            self.view.show_section("preflight")
+            return
         if errs and not self.view._ask("La revisión (preflight) ha encontrado errores:\n" + "\n".join(
                 f"• {i['where']}: {i['message']}" for i in errs[:6]) + ("\n…" if len(errs) > 6 else "") +
                 "\n\n¿Exportar igualmente?"):
@@ -284,7 +294,7 @@ class ExportPage(VK.Page):
         if recs:
             c = recs[-1]["checked"]
             text = (f"Exportado en {self.job['folder']}. Comprobado al leer el archivo: {coma(c['width_mm'] / 10):.1f} × "
-                    f"{coma(c['length_mm'] / 10):.1f} cm a {coma(c['dpi']):g} ppp y {c['copies']} copias en su sitio.")
+                    f"{coma(c['length_mm'] / 10):.1f} cm a {coma(c['dpi']):g} ppp y {PC.n_of(c['copies'], 'copia', 'copias')} en su sitio.")
             if self.job["opt"]["svg"] or self.job["opt"]["dxf"] or self.job["opt"]["pdf"]:
                 if not any(r["cut"] for r in recs):
                     text += " Sin archivo de corte: ningún diseño lleva corte."

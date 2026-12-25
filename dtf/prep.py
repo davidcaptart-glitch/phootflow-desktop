@@ -160,14 +160,37 @@ def _svg_size_mm(path: str) -> list | None:
     return None
 
 
+MAX_PX = 400_000_000        # un film de 58 × 150 cm a 500 ppp; más no cabe con holgura en la memoria de un equipo normal
+_open_lock = threading.Lock()
+
+
+def open_image(path: str):
+    """`Image.open` con el tope de DTF (el de Pillow, 179 millones de píxeles, se queda corto para un film) y el motivo en
+    español si no se puede."""
+    from PIL import Image, UnidentifiedImageError
+    with _open_lock:                                            # el tope de Pillow es de todo el programa: se repone
+        old, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None
+        try:
+            im = Image.open(path)
+        except (UnidentifiedImageError, SyntaxError):
+            raise ValueError("el archivo está dañado o no es una imagen") from None
+        finally:
+            Image.MAX_IMAGE_PIXELS = old
+    if im.size[0] * im.size[1] > MAX_PX:
+        size = im.size
+        im.close()
+        raise ValueError(f"es demasiado grande ({size[0]} × {size[1]} px; el tope son {MAX_PX // 1_000_000} millones de "
+                         "píxeles). Redúcelo o repártelo en dos")
+    return im
+
+
 def natural_size_mm(path: str, kind: str) -> tuple[list | None, float | None]:
     """Tamaño de impresión con el que entra un archivo y los ppp usados (None en vectores).
     Imagen: sus ppp (300 si no trae). Vector de PhootFlow: su primera mesa. SVG: width/height (o viewBox a 96 ppp).
     Diseño de Graphics: su tamaño y sus ppp."""
     if kind in RASTER_KINDS:
         try:
-            from PIL import Image
-            with Image.open(path) as im:
+            with open_image(path) as im:
                 w, h = im.size
                 dpi = im.info.get("dpi") or (0, 0)
         except Exception:  # noqa: BLE001
@@ -221,7 +244,7 @@ def load_source(path: str, kind: str, size_mm=None, dpi: float = 300.0, max_side
         raise FileNotFoundError(path)
     if kind in RASTER_KINDS:
         from PIL import Image, ImageOps
-        with Image.open(path) as im:
+        with open_image(path) as im:
             im = ImageOps.exif_transpose(im)
             full = im.size
             if max_side and max(full) > max_side:

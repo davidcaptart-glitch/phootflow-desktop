@@ -49,6 +49,11 @@ def effective_dpi(px_w: float, px_h: float, w_mm: float, h_mm: float) -> float |
 
 
 # ------------------------------------------------------------------ incidencias
+def n_of(n: int, one: str, many: str) -> str:
+    """«1 copia», «3 copias»."""
+    return f"{n} {one if n == 1 else many}"
+
+
 def issue(level: str, code: str, message: str, where: str = "", why: str = "", fix: str = "", **ctx) -> dict:
     """Incidencia del preflight. `ctx` lleva datos para la interfaz (id del diseño, página, valor medido…)."""
     if level not in LEVELS:

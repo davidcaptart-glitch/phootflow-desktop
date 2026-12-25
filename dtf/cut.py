@@ -280,16 +280,16 @@ def sheet_issues(doc: dict, sheet: dict, placed: list) -> list[dict]:
     cr = crossings(placed)
     if cr:
         a, b = cr[0]
-        out.append(PC.issue(PC.ERROR, "cut_cross", f"El corte de {len(cr)} pareja(s) de copias se pisa: por ejemplo "
+        out.append(PC.issue(PC.ERROR, "cut_cross", f"El corte de {PC.n_of(len(cr), 'pareja', 'parejas')} de copias se pisa: por ejemplo "
                             f"{names[a]} y {names[b]}.", where=sheet["name"],
                             why="La cuchilla cortaría dentro de la copia de al lado.",
-                            fix="Separa las copias al menos el doble de la distancia del corte o baja esa distancia.",
+                            fix="Pulsa «Colocar automáticamente» en Planchas (cuenta con el corte), sepáralas a mano o baja la distancia del corte.",
                             sheet=sheet["id"], items=sorted({x for p in cr for x in p})))
     L = DSH.used_length(sheet, {d["id"]: d for d in doc["designs"]})
     bad = [i for i, lines in placed if any(x < -0.01 or y < -0.01 or x > sheet["width_mm"] + 0.01 or y > L + 0.01
                                            for p in lines for x, y in p)]
     if bad:
-        out.append(PC.issue(PC.ERROR, "cut_outside", f"El corte de {len(bad)} copia(s) se sale del film.",
+        out.append(PC.issue(PC.ERROR, "cut_outside", f"El corte de {PC.n_of(len(bad), 'copia', 'copias')} se sale del film.",
                             where=sheet["name"], why="La máquina no puede cortar fuera del material.",
                             fix="Sube el margen de la plancha o baja la distancia del corte.", sheet=sheet["id"],
                             items=bad))

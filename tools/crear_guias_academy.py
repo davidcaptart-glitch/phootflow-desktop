@@ -798,6 +798,9 @@ resolución, separación, quién hace el espejo y cómo quiere el blanco. Lo que
 partida y PhootFlow te lo recuerda: pregúntalo.
 
 ## 2. Los diseños
+Si vienes de FASHION, **Enviar a DTF…** trae cada zona de la prenda a su tamaño. Si luego cambias la prenda y la
+vuelves a enviar al mismo trabajo, se pone al día sin duplicarse.
+
 En **Diseños** añade los archivos, escribe el ancho en milímetros y cuántas copias quieres. En **Preparar** quita el
 fondo, recorta lo transparente y limpia los bordes. Tu archivo original no se toca.
 
@@ -807,10 +810,12 @@ sólido o a puntos: con blanco a medias saldría un halo.
 
 ## 4. La plancha
 En **Planchas** pulsa **Colocar automáticamente**. Puedes mover, girar (R), duplicar (Ctrl+D), y copiar y pegar de una
-plancha a otra (Ctrl+C y Ctrl+V). Lo rojo se pisa o se sale.
+plancha a otra (Ctrl+C y Ctrl+V). Lo rojo se pisa o se sale. Si el film tiene largo fijo y no caben todas, te ofrece
+crear las planchas que hagan falta.
 
 ## 5. El corte, si lo lleva
 En **Corte** marca **Lleva corte** y elige la distancia al dibujo. Los avisos señalan los trozos demasiado finos.
+Después vuelve a pulsar **Colocar automáticamente**: deja sitio para que dos cortes no se pisen.
 
 ## 6. Revisar y exportar
 En **Preflight** pulsa **Revisar el trabajo**: cada aviso dice qué pasa y dónde se arregla. Después, en **Exportar**,

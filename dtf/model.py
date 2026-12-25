@@ -172,8 +172,7 @@ def natural_size_mm(path: str) -> tuple[list | None, float | None]:
     """Tamaño de impresión de una imagen según sus ppp (o 300 si no los trae) y los ppp usados.
     (None, None) si no es una imagen legible: un vector no tiene tamaño hasta que se le da."""
     try:
-        from PIL import Image
-        with Image.open(path) as im:
+        with DP.open_image(path) as im:
             w, h = im.size
             dpi = im.info.get("dpi") or (0, 0)
     except Exception:  # noqa: BLE001 — cualquier formato que Pillow no abra
@@ -213,6 +212,27 @@ def add_design(doc: dict, path: str, module: str = "file", size_mm=None, qty: in
                  "qty": qty, "origin": origin or {"kind": "import"}})
     doc["designs"].append(d)
     return d
+
+
+def take_sent(doc: dict, disk: dict) -> int:
+    """Trae a `doc` lo que FASHION ha enviado al archivo del mismo trabajo (`disk`) mientras `doc` tenía cambios sin
+    guardar: los diseños nuevos y el tamaño, las copias y la ficha de los reenviados. Lo demás de `doc` manda."""
+    n = 0
+    for s in disk["designs"]:
+        if (s.get("origin") or {}).get("kind") != "fashion":
+            continue
+        mine, rec = design(doc, s["id"]), disk["assets"][s["asset"]]
+        old = doc["assets"].get(s["asset"])
+        if mine is not None and old == rec and all(mine[k] == s[k] for k in ("size_mm", "qty", "notes")):
+            continue
+        doc["assets"][s["asset"]] = copy.deepcopy(rec)
+        if mine is None:
+            doc["designs"].append(copy.deepcopy(s))
+        elif old != rec:                                         # reenviado: el archivo se ha rehecho
+            for k in ("size_mm", "qty", "notes", "origin"):
+                mine[k] = copy.deepcopy(s[k])
+        n += 1
+    return n
 
 
 def duplicate_design(doc: dict, did: str) -> dict:
@@ -369,8 +389,7 @@ def relink(doc: dict, did: str, new_path: str) -> None:
 
 def pixel_size(path: str) -> tuple[int, int] | None:
     try:
-        from PIL import Image
-        with Image.open(path) as im:
+        with DP.open_image(path) as im:
             return im.size
     except Exception:  # noqa: BLE001
         return None
