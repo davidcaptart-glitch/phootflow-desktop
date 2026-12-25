@@ -1123,6 +1123,7 @@ class FlowView(QWidget):
         self.show_spreads = bool(doc["layout"].get("spreads"))
         self.c_spreads.setChecked(self.show_spreads)
         self._thumbs.clear()
+        self.__dict__.pop("_page_icons", None)
         self.name_edit.setText(doc.get("name", ""))
         self._tab_title()
         self.kind_lbl.setText(FM.KINDS.get(doc["kind"], ""))
@@ -1579,7 +1580,7 @@ class FlowView(QWidget):
             label = pg.get("name") or str(FM.page_number(self.doc, i))
             it = QListWidgetItem(f"{label}" + (f" · {m['name'][:1]}" if m else ""))
             try:
-                it.setIcon(QIcon(QPixmap.fromImage(FR.thumbnail(self.doc, i, self.cache, 110))))
+                it.setIcon(self._page_thumb(i, pg, m))
             except Exception:
                 pass
             self.pages_list.addItem(it)
@@ -1588,6 +1589,25 @@ class FlowView(QWidget):
         m = FM.master(self.doc, self.doc["pages"][self.page].get("master"))
         self.master_lbl.setText(f"Página {self.page + 1} de {len(self.doc['pages'])} · maestra: "
                                 f"{m['name'] if m else 'ninguna'}")
+
+    def _page_thumb(self, i: int, pg: dict, m: dict | None) -> QIcon:
+        """Miniatura de la página i; solo se vuelve a pintar si cambió lo que se ve en ella (la página, su
+        maestra, su número, las medidas o los archivos que usa). Deshacer en un álbum de 40 páginas pintaba las 40."""
+        import hashlib
+        import json
+        aids = {e.get("asset") for e in pg.get("elements", []) + ((m or {}).get("elements") or []) if e.get("asset")}
+        sig = json.dumps([pg, m, FM.page_number(self.doc, i), len(self.doc["pages"]), self.doc["w"], self.doc["h"],
+                          self.doc["layout"], self.doc.get("name", ""),
+                          {a: self.doc["assets"].get(a) for a in sorted(aids)}], sort_keys=True, default=str)
+        key = hashlib.sha1(sig.encode("utf-8")).hexdigest()
+        cache = self.__dict__.setdefault("_page_icons", {})
+        ic = cache.get(key)
+        if ic is None:
+            ic = QIcon(QPixmap.fromImage(FR.thumbnail(self.doc, i, self.cache, 110)))
+            if len(cache) > max(200, 4 * len(self.doc["pages"])):
+                cache.pop(next(iter(cache)))
+            cache[key] = ic
+        return ic
 
     def set_page(self, i: int):
         if not self.doc:
