@@ -132,6 +132,17 @@ class TestTeamLight(unittest.TestCase):
         self.assertEqual((team["champ"]["mask"], team["path"]), (mask0, path0))
         self.assertAlmostEqual(team["w"], box0["w"], 3)
 
+    def test_double_click_team_opens_brush_other_photos_crop(self):
+        cfg = tempfile.mkdtemp()
+        v, team = self._poster(cfg)
+        calls = []
+        v.retouch_team = lambda el=None, **k: calls.append(("pincel", el["id"]))
+        v.start_crop = lambda el: calls.append(("recortar", el["id"]))
+        v.items[team["id"]].mouseDoubleClickEvent(None)
+        bg = next(e for e in v.d["elements"] if (e.get("champ") or {}).get("role") == "bg")
+        v.items[bg["id"]].mouseDoubleClickEvent(None)
+        self.assertEqual(calls, [("pincel", team["id"]), ("recortar", bg["id"])])
+
     def test_retouch_cancel_and_missing(self):
         import team_light as TL
         cfg = tempfile.mkdtemp()

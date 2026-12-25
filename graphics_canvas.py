@@ -381,6 +381,11 @@ class ElementItem(QGraphicsItem):
         if self.el["type"] == "vector" and self.cv.tool == "select":
             self.cv.owner.set_tool("direct")
             return
+        ch = self.el.get("champ") or {}
+        if self.el["type"] == "image" and ch.get("role") == "team" and ch.get("src") and ch.get("mask") and \
+                not self.el.get("locked") and hasattr(self.cv.owner, "retouch_team"):
+            self.cv.owner.retouch_team(self.el)    # el equipo del cartel: el pincel («Recortar» sigue en la barra)
+            return
         if self.el["type"] == "image" and self.el.get("path") and not self.el.get("locked"):
             self.cv.owner.start_crop(self.el)
             return
