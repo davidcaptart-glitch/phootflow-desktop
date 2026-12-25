@@ -54,7 +54,7 @@ GROUPS = (
                  ("helper", "Plano, eje o punto auxiliar", "Para apoyarte al diseñar. No es parte de la pieza: ni se fabrica ni pesa", "", 1),
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
-                 ("offset", "Equidistancia", "", "F", 0), ("sweep", "Sígueme", "", "Shift+P", 0),
+                 ("offset", "Equidistancia", "", "", 0), ("sweep", "Sígueme", "", "Shift+P", 0),
                  ("revolve", "Revolución", "Gira un croquis alrededor de un eje", "Shift+R", 1), ("loft", "Solevar", "", "", 0))),
     ("Colocar", (("move", "Mover", "Lleva un cuerpo a otro sitio, con el ratón o con la medida", "M", 1),
                  ("rotate", "Girar", "Gira un cuerpo alrededor de X, Y o Z", "Q", 1))),
@@ -76,7 +76,7 @@ GROUPS = (
     ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
                 ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
-INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
+INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige. El botón central o el derecho giran la vista", "V", 1)}
 TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
         ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)), ("sheet", "Chapa", "unfold", ("unfold", "flange")),
         ("shop", "Taller", "laser", ("laser", "mass")))
@@ -827,7 +827,7 @@ class Ui(QObject):
         i = lay.active
         cam, r = lay.cams[i], self.viewer._rect(i)
         whole = type(cam)(getattr(cam, "view", "persp"))
-        whole.yaw, whole.pitch, whole.ortho, whole.fov = cam.yaw, cam.pitch, cam.ortho, cam.fov
+        whole.yaw, whole.pitch, whole.roll, whole.ortho, whole.fov = cam.yaw, cam.pitch, cam.roll, cam.ortho, cam.fov
         whole.fit(self.viewer.bbox(), r[2] / max(r[3], 1))
         self.zoom_lbl.setText(f"{round(100 * whole.dist / max(cam.dist, 1e-9))} %")
         step = grid_step(cam.half * 2 / max(r[3], 1))

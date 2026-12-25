@@ -41,6 +41,7 @@ def light_corners(li: dict, at) -> np.ndarray:
 
 
 class StudioViewer(SceneViewer):
+    cad = True
     hitWith = Signal(str, object)            # (modo, lo tocado)
     lightPicked = Signal(str)
     lightMoved = Signal(str, bool)           # (luz, ¿ya se ha soltado?)

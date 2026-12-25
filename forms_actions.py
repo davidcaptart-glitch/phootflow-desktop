@@ -10,6 +10,7 @@ import forms_colors_ui as CUI
 import forms_prefs as FPR
 from actions import bind as AB
 from actions import registry as R
+from render3d import nav as NV
 
 
 def handlers(v) -> dict:
@@ -32,7 +33,7 @@ def handlers(v) -> dict:
     h["edit.rotate"] = lambda: v.flip_lines() or spin()          # Q al dibujar o con un croquis elegido: de la pieza o auxiliar
     h["view.helpers"] = lambda: v.see_helpers(not FPR.helpers())
     h = {"forms." + k: f for k, f in h.items()}
-    nav = nav_handlers("forms", v.v, v.set_tool, ui._views, ui.fit)
+    nav = nav_handlers("forms", v.v, v.set_tool, ui._views, ui.fit, ui.say)
     h.update({k: f for k, f in nav.items() if k.removeprefix("forms.") in AF.COMMON})
     h["forms.view.magnet"] = ui.flip_magnet
 
@@ -70,7 +71,7 @@ def assembly_handlers(a) -> dict:
     from actions import forms as AF
     from render_actions import nav_handlers
     ui = a.ui
-    h = {k: f for k, f in nav_handlers("forms", a.v, a.set_tool, ui._views, ui.fit).items() if k.removeprefix("forms.") in AF.COMMON}
+    h = {k: f for k, f in nav_handlers("forms", a.v, a.set_tool, ui._views, ui.fit, ui.say).items() if k.removeprefix("forms.") in AF.COMMON}
     h.update({"forms." + k: f for k, f in {
         "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.save_as": a.save_as, "file.export": a.export_dialog, "file.to_render": a.to_render, "file.to_sculpt": a.to_sculpt, "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
         "edit.delete": a.remove, "edit.move": lambda: ui._press("move"), "edit.rotate": lambda: ui._press("rotate"), "view.magnet": ui.flip_magnet}.items()})
@@ -84,8 +85,8 @@ def assembly_handlers(a) -> dict:
 
 def show_help(v) -> None:
     rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{n}</td></tr>" for n, k in AB.help_rows(["forms"]))
-    b = QMessageBox(QMessageBox.NoIcon, "Atajos de FORMS", "<p>Mientras dibujas o empujas, escribe la medida y pulsa Intro. Arrastrar con el "
-                    f"botón derecho gira la vista y la rueda acerca.</p><table>{rows}</table>", QMessageBox.Ok, v)
+    b = QMessageBox(QMessageBox.NoIcon, "Atajos de FORMS", "<p>Mientras dibujas o empujas, escribe la medida y pulsa Intro. " + NV.HELP + "</p><p>El "
+                    f"botón izquierdo elige y dibuja.</p><table>{rows}</table>", QMessageBox.Ok, v)
     b.open()
 
 
@@ -161,4 +162,4 @@ class RecipeHistory:
 def attach(view) -> None:
     R.load_builtin()
     AB.bind("forms", handlers(view), history=RecipeHistory(view))
-    view.shortcuts = AB.install_shortcuts(view, "forms")
+    view.shortcuts = AB.install_shortcuts(view, "forms") + NV.install(view.v, "forms")

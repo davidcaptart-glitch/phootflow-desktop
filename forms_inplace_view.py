@@ -122,7 +122,7 @@ class Inside:
         self.name = draft["doc"]["name"]
         v = host.v
         self.was = {k: getattr(host, k) for k in ("s", "fresh", "_last", "sel", "started", "group", "picked", "tool")}
-        self.cams = [(c.view, c.ortho, c.yaw, c.pitch, c.dist, c.radius, c.target.copy()) for c in v.layout3d.cams]
+        self.cams = [(c.view, c.ortho, c.yaw, c.pitch, c.dist, c.radius, c.roll, c.target.copy()) for c in v.layout3d.cams]
         self.again = IP.changed(draft)                       # se sigue uno que se quedó a medias
         self.m = full(A.item(asm.doc, "copies", draft["copy"])["m"])
 
@@ -164,7 +164,7 @@ class Inside:
         h.v.shown = None
         h._show()
         for c, (view, ortho, *rest, target) in zip(h.v.layout3d.cams, self.cams):
-            c.view, c.ortho, (c.yaw, c.pitch, c.dist, c.radius), c.target = view, ortho, rest, target
+            c.view, c.ortho, (c.yaw, c.pitch, c.dist, c.radius, c.roll), c.target = view, ortho, rest, target
         h.asm = self.asm
         h.fold_tab.setEnabled(False)
         h.ui.cover_show()
@@ -180,7 +180,7 @@ class Inside:
         turn = math.degrees(math.atan2(r[1, 0], r[0, 0]))
         c, src = v.layout3d.cams[v.layout3d.active], a.layout3d.cams[a.layout3d.active]
         c.view, c.ortho = "persp", src.ortho
-        c.yaw, c.pitch, c.dist, c.radius, c.fov = src.yaw - turn, src.pitch, src.dist, src.radius, src.fov
+        c.yaw, c.pitch, c.dist, c.radius, c.fov, c.roll = src.yaw - turn, src.pitch, src.dist, src.radius, src.fov, src.roll
         c.target = UP @ (r.T @ (UP.T @ src.target - t))
         v._fit = False
         v.cameraChanged.emit(v.layout3d.active)

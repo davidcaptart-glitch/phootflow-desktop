@@ -24,6 +24,7 @@ import re
 import time
 
 from actions import keymap as KM
+from actions import nav3d
 from actions import registry as R
 
 SCHEMA = 1
@@ -63,7 +64,7 @@ def editable(a: R.Action) -> bool:
     """Un perfil cambia de verdad su tecla (la instala `actions.bind` o una ventana que la lee de ahí)."""
     if a.kind == "gesture" or a.env == R.SHELL and a.via == "host":
         return False
-    return (a.via in ("shortcut", "menu") or a.id in HOST_READS
+    return (a.via in ("shortcut", "menu") or a.id in HOST_READS or a.id.split(".", 1)[1] in nav3d.CANVAS
             or a.id.startswith(HOST_PREFIXES) and a.id not in HOST_FIXED)
 
 

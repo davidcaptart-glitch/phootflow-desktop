@@ -872,6 +872,12 @@ class SettingsScreen(QWidget):
         self.w_input.changed.connect(self._set_input)
         g.add("Modo de entrada", "Automático cambia solo al tocar con el lápiz o el dedo; los fijos agrandan lo que "
               "se pulsa", self.w_input, key="input_mode")
+        from render3d import nav as NV
+        g = p.group("Moverse en 3D (FORMS, SCULPT y RENDER)")
+        self.w_wheel = Seg([("", "Hacia ti"), ("1", "Hacia delante")], "1" if NV.reversed_wheel() else "")
+        self.w_wheel.changed.connect(lambda k: NV.set_reversed_wheel(bool(k)))
+        g.add("La rueda acerca", "Hacia ti, como en SolidWorks. Botón central: girar; con Ctrl, mover; con Mayús, acercar; con Alt, ladear. "
+              "Sin botón central, el derecho hace lo mismo", self.w_wheel, key="wheel3d")
         self.g_tablet = p.group("Tableta detectada (Windows Ink)")
         self.w_curve = Slider(0, 100, 50, lambda v: AS.curve_label(v / 100))
         self.w_curve.s.sliderReleased.connect(lambda: AS.apply_tablet(self.cfg, amount=self.w_curve.s.value() / 100))
@@ -888,6 +894,8 @@ class SettingsScreen(QWidget):
     def _refresh_input(self) -> None:
         import shell_bars as SB
         self.w_input.set_current(self._s().value("input_mode", SB.AUTO) or SB.AUTO)
+        from render3d import nav as NV
+        self.w_wheel.set_current("1" if NV.reversed_wheel() else "")
         try:
             _st, ps = AS.pens(self.cfg)
         except Exception:

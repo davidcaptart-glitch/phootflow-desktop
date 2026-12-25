@@ -189,6 +189,7 @@ class Shade(_Cover):
 
 class Turn(SculptViewer):
     """Una figura para mirarla: se gira y se acerca, y no se elige nada."""
+    cad = False
 
     def __init__(self):
         super().__init__()

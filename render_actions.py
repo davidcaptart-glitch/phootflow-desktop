@@ -10,10 +10,12 @@ from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMessag
 
 import settings_link as SL
 from actions import bind as AB
+from actions import nav3d
 from actions import registry as R
+from render3d import nav as NV
 
 
-def nav_handlers(env: str, viewer, tool, changed, fit) -> dict:
+def nav_handlers(env: str, viewer, tool, changed, fit, say=lambda _t: None) -> dict:
     """Las comunes de los módulos 3D sobre el visor común. `tool(nombre)` elige herramienta; `changed()` pone al día lo de
     alrededor; `fit()` encaja."""
     v = viewer
@@ -26,7 +28,10 @@ def nav_handlers(env: str, viewer, tool, changed, fit) -> dict:
 
     def look(name):
         def go():
-            v.set_view(name)
+            if name != "normal":
+                v.set_view(name)
+            elif not NV.look_straight(v):
+                return say(SL.tr("Toca antes una cara, o pon el cursor encima de ella"))
             changed()
         return go
 
@@ -36,8 +41,9 @@ def nav_handlers(env: str, viewer, tool, changed, fit) -> dict:
             changed()
         return go
     return {f"{env}.{k}": f for k, f in {
+        **{k: flip(lambda f=f: f(v)) for k, f in NV.MOVES.items()}, **{k: look(name) for k, name in nav3d.VIEW_OF.items()},
+        "views.menu": lambda: NV.views_menu(v, lambda name: look(name)()),
         "nav.orbit": nav("orbit"), "nav.pan": nav("pan"), "nav.zoom": nav("zoom"), "nav.fit": fit,
-        "views.persp": look("persp"), "views.top": look("top"), "views.front": look("front"), "views.side": look("right"),
         "views.grid4": flip(lambda: v.set_mode("single" if v.layout3d.mode == "quad" else "quad")),
         "edit.select": lambda: tool("select"), "edit.move": lambda: tool("move"), "edit.rotate": lambda: tool("rotate"),
         "edit.scale": lambda: tool("scale"), "measure.tape": lambda: tool("measure"),
@@ -98,7 +104,7 @@ def handlers(v) -> dict:
     for k in ("scene", "light", "materials", "camera", "result"):
         h["window." + k] = lambda k=k: ui.show_tab(k)
     h = {"render." + k: f for k, f in h.items()}
-    h.update(nav_handlers("render", v.viewer, v.set_tool, look, v.fit_camera))
+    h.update(nav_handlers("render", v.viewer, v.set_tool, look, v.fit_camera, ui.say))
     mag = h["render.view.magnet"]
     h["render.view.magnet"] = lambda: (mag(), magnet_say())
     return h
@@ -106,7 +112,7 @@ def handlers(v) -> dict:
 
 def help_text() -> str:
     rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{n}</td></tr>" for n, k in AB.help_rows(["render"]))
-    return ("<p>Arrastrar gira la vista, con Mayús la desplaza y la rueda acerca. Con una flecha o un aro en la mano, escribe la medida y pulsa "
+    return ("<p>" + NV.HELP + "</p><p>Con una flecha o un aro en la mano, escribe la medida y pulsa "
             f"Intro.</p><table>{rows}</table>")
 
 
@@ -190,7 +196,7 @@ class Typing(QObject):
 def attach(view) -> None:
     R.load_builtin()
     AB.bind("render", handlers(view), history=RecipeHistory(view))
-    view.shortcuts = AB.install_shortcuts(view, "render")
+    view.shortcuts = AB.install_shortcuts(view, "render") + NV.install(view.viewer, "render")
     view.typing = Typing(view)
     for w in view.findChildren(QAbstractSpinBox):
         w.installEventFilter(view.typing)

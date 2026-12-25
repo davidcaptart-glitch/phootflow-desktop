@@ -36,15 +36,26 @@ GRAB = 5                                              # px a cada lado que lo ag
 MIN_RATIO = 0.12
 
 
+def _turn(axis: int, deg: float) -> np.ndarray:
+    """Giro de `deg` grados alrededor de un eje de la vista (0 derecha, 1 arriba, 2 hacia quien mira)."""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    m, i, j = np.eye(4), (axis + 1) % 3, (axis + 2) % 3
+    m[i, i] = m[j, j] = c
+    m[i, j], m[j, i] = -s, s
+    return m
+
+
 class ViewCamera(Camera):
     def __init__(self, view: str = "persp"):
         super().__init__()
         self.ortho = False
+        self.roll = 0.0                               # ladeo de la vista, en grados (+ = lo que se ve gira a la izquierda)
         self.set_view(view)
 
     def set_view(self, name: str) -> None:
         self.view = name if isinstance(name, str) and name in VIEWS else "persp"
         _label, self.yaw, self.pitch, self.ortho = VIEWS[self.view]
+        self.roll = 0.0
 
     @property
     def half(self) -> float:
@@ -53,7 +64,11 @@ class ViewCamera(Camera):
 
     def axes(self) -> np.ndarray:
         """Filas: derecha, arriba y hacia atrás de la vista."""
-        return look_at(self.eye(), self.target)[:3, :3]
+        return self._view()[:3, :3]
+
+    def _view(self) -> np.ndarray:
+        m = look_at(self.eye(), self.target)
+        return _turn(2, self.roll) @ m if self.roll else m
 
     def eye(self) -> np.ndarray:
         if abs(self.pitch) >= 89.999:                 # justo en la vertical, sin restos del coseno
@@ -74,7 +89,7 @@ class ViewCamera(Camera):
         self.dist = max(float(np.max(need)), self.radius * 0.05, 1e-3)
 
     def matrices(self, aspect: float):
-        view = look_at(self.eye(), self.target)
+        view = self._view()
         far = self.dist + self.radius * 6
         if self.ortho:
             h = self.half
@@ -88,6 +103,42 @@ class ViewCamera(Camera):
         self.pitch = max(-89.9, min(89.9, self.pitch + dy * 0.3))
         if self.view != "persp":
             self.view, self.ortho = "persp", False
+
+    def spin(self, down: float, right: float, roll: float = 0.0, about=None) -> None:
+        """Gira lo que se ve sobre los ejes de la pantalla (grados), sin topes: hacia abajo, hacia la derecha y en su plano. `about` = el punto que no se mueve
+        (None = el centro de la vista)."""
+        a = self.axes()
+        b = _turn(2, roll)[:3, :3] @ _turn(0, down)[:3, :3] @ _turn(1, right)[:3, :3] @ a
+        if about is not None:
+            about = np.asarray(about, float)
+            self.target = about - b.T @ (a @ (about - self.target))
+        self._aim(b)
+
+    def level_spin(self, right: float, down: float, about=None) -> None:
+        """Como `spin`, pero la vertical de la escena no se inclina sola."""
+        a = self.axes()
+        self.yaw, self.pitch = self.yaw - right, max(-89.9, min(89.9, self.pitch + down))
+        if about is not None:
+            about = np.asarray(about, float)
+            self.target = about - self.axes().T @ (a @ (about - self.target))
+
+    def look_from(self, n) -> None:
+        """De frente a un plano: se mira desde donde apunta `n`, con lo de arriba arriba."""
+        n = np.asarray(n, float) / np.linalg.norm(n)
+        self.view, self.ortho, self.roll = "persp", False, 0.0
+        self.pitch = math.degrees(math.asin(max(-1.0, min(1.0, n[1]))))
+        self.yaw = math.degrees(math.atan2(n[0], n[2])) if math.hypot(n[0], n[2]) > 1e-6 else 0.0
+
+    def _aim(self, a: np.ndarray) -> None:
+        """Pone los ejes de la vista: de ahí salen el giro, la inclinación y el ladeo."""
+        n = a[2] / np.linalg.norm(a[2])
+        self.pitch = math.degrees(math.asin(max(-1.0, min(1.0, n[1]))))
+        if math.hypot(n[0], n[2]) > 1e-6:
+            self.yaw = math.degrees(math.atan2(n[0], n[2]))
+        self.roll = 0.0
+        q = self.axes()
+        r = math.degrees(math.atan2(-a[0] @ q[1], a[0] @ q[0]))
+        self.roll = r if abs(r) > 1e-7 else 0.0
 
     def pan(self, dx: float, dy: float, height: int) -> None:
         k = 2 * self.half / max(height, 1)
@@ -109,7 +160,7 @@ class ViewCamera(Camera):
 
     def state(self) -> dict:
         return {"view": self.view, "target": [float(v) for v in self.target], "yaw": self.yaw, "pitch": self.pitch,
-                "dist": self.dist, "fov": self.fov, "radius": self.radius, "ortho": self.ortho}
+                "dist": self.dist, "fov": self.fov, "radius": self.radius, "ortho": self.ortho, **({"roll": self.roll} if self.roll else {})}
 
     def restore(self, d) -> None:
         if not isinstance(d, dict):
@@ -122,6 +173,7 @@ class ViewCamera(Camera):
         self.yaw, self.pitch = num("yaw", -1e6, 1e6, self.yaw), num("pitch", -90, 90, self.pitch)
         self.radius, self.dist = num("radius", 1e-3, 1e9, self.radius), num("dist", 1e-6, 1e10, self.dist)
         self.fov = num("fov", 1, 150, self.fov)
+        self.roll = num("roll", -360, 360, 0.0)
         self.ortho = bool(d.get("ortho", self.ortho))
         t = d.get("target")
         if isinstance(t, (list, tuple)) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t):

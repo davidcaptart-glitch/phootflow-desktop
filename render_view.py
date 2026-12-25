@@ -611,7 +611,7 @@ class RenderView(QWidget):
             self.viewer.set_mode_click(tool)
         else:
             self.viewer.set_mode_click("")
-            self.viewer.set_nav("orbit")
+            self.viewer.set_nav("")
             self.viewer.set_tool(tool)
         self.changed.emit()
 

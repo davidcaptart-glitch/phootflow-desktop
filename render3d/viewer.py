@@ -8,6 +8,8 @@ Ratón: izquierdo = elegir (Ctrl o Mayús añade o quita) y, arrastrando en la v
 desplazar. Central o derecho = girar (en una vista plana, el central desplaza); con Mayús, siempre desplazar. Rueda = acercar hacia el cursor. El divisor se
 arrastra; doble clic en una vista la amplía y otro la devuelve a las cuatro.
 
+Con `cad` (FORMS, SCULPT y RENDER) se mueve como SolidWorks: `render3d.nav`, el único sitio donde se decide.
+
 Herramientas (`set_tool`): `select`; `move`, `rotate` y `scale`, con el asa de `render3d.gizmo` (Ctrl suspende el imán; las
 cifras escritas durante el arrastre o justo después, con Intro, ponen la medida exacta; Esc lo deja como estaba) y
 `measure`, dos clics. Mover cambia la `matrix` en la propia escena y avisa con `transformed`: el módulo lo apunta en su
@@ -20,12 +22,13 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, Signal
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QCursor, QImage, QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from render3d import edges as ED
 from render3d import gizmo as GZ
 from render3d import gl as RG
+from render3d import nav as NV
 from render3d import overlay as OV
 from render3d import scene as SC
 from render3d import shots as SH
@@ -60,6 +63,8 @@ class SceneViewer(QOpenGLWidget):
     measured = Signal(object)                         # {"a", "b", "d" (vector), "mm"} o None
     typing = Signal(str)                              # la medida que se está escribiendo
     toolChanged = Signal(str)
+    cad = False                                       # se mueve como SolidWorks (`render3d.nav`)
+    left_turns = False                                # con `cad`, el izquierdo también gira donde no hace otra cosa
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -75,7 +80,9 @@ class SceneViewer(QOpenGLWidget):
         self._dirty = self._sel_dirty = self._fit = False
         self._press = None
         self.tool = "select"                          # select | move | rotate | scale | measure
-        self.nav = "orbit"
+        self.nav = "" if self.cad else "orbit"
+        self.env = ""                                 # el módulo, para leer sus atajos (`nav.install`)
+        self.around_point: np.ndarray | None = None   # alrededor de qué se gira; None = el centro de la vista
         self.magnet, self.step, self.local = True, 0.0, False      # step 0 = el de la cuadrícula
         self.cube = True
         self.shot: dict | None = None                 # la toma que se encuadra (`render3d.shots`), en la vista 3D
@@ -139,14 +146,34 @@ class SceneViewer(QOpenGLWidget):
     def set_tool(self, tool: str) -> None:
         if tool != self.tool and (tool in GZ.TOOLS or tool in ("select", "measure")):
             self._end_drag()
-            self.tool, self.points, self.nav = tool, [], "orbit"
+            self.tool, self.points, self.nav = tool, [], "" if self.cad else "orbit"
             self.toolChanged.emit(tool)
             self.update()
 
     def set_nav(self, nav: str) -> None:
-        """Qué hace arrastrar con el botón izquierdo: «orbit» (siempre), «pan» o «zoom». La rueda y los otros botones, igual."""
+        """Qué hace arrastrar con el botón izquierdo: «orbit», «pan», «zoom» o «» (con `cad`, nada: queda para elegir). La rueda y los otros botones, igual."""
         self.set_tool("select")
-        self.nav = nav if nav in ("pan", "zoom") else "orbit"
+        self.nav = nav if nav in ("pan", "zoom") else "" if self.cad and not nav else "orbit"
+
+    def upright(self) -> bool:
+        """¿La vertical no se inclina al girar? Con la cámara de una foto delante, sí."""
+        return self.shot is not None
+
+    def straight(self):
+        """Hacia dónde mira la cara elegida o, si no hay, la que está bajo el cursor (mundo); None si no hay ninguna."""
+        if self.faces:
+            nid, prim, k = self.faces[0]
+            tri = np.nonzero(self._group(nid, prim) == k)[0]
+        else:
+            q = self.mapFromGlobal(QCursor.pos())
+            hit = self.pick(q.x(), q.y()) if self.rect().contains(q) else None
+            if hit is None:
+                return None
+            nid, prim, tri = hit["node"], hit["prim"], [hit["tri"]]
+        pr, m = self.sc["meshes"][SC.node(self.sc, nid)["mesh"]]["prims"][prim], SC.world_matrices(self.sc)[nid]
+        q = np.asarray(pr["pos"], float)[np.asarray(pr["tri"])[tri]] @ m[:3, :3].T
+        n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]).sum(axis=0)
+        return n / np.linalg.norm(n) if np.linalg.norm(n) > 1e-12 else None
 
     def _end_drag(self) -> None:
         if self._live:
@@ -244,6 +271,7 @@ class SceneViewer(QOpenGLWidget):
     def fit(self, only: int | None = None) -> None:
         """Encuadra todas las vistas o una. Antes de enseñarse no hay tamaño: se hace al primer dibujo."""
         self._fit = not self.isVisible()
+        self.around_point = None
         self._fit_views(only)
         self.update()
 
@@ -443,7 +471,7 @@ class SceneViewer(QOpenGLWidget):
                                "moved": True, "gizmo": True}
                 return
         if split or i is not None:
-            self._press = {"split": split, "pane": i, "x": x, "y": y, "at": (x, y), "button": e.button(),
+            self._press = {"split": split, "pane": i, "x": x, "y": y, "at": (x, y), "button": e.button(), "hand": self.cad and NV.by_hand(e),
                            "mods": e.modifiers(), "moved": bool(split)}
 
     def _cube_click(self, i: int, x: float, y: float) -> bool:
@@ -452,6 +480,7 @@ class SceneViewer(QOpenGLWidget):
         got = OV.cube_hit(cam, w, h, x - a, y - b) if self.cube and not cam.ortho else None
         if got:                                       # se mira desde ese lado, sin salir del 3D
             _t, cam.yaw, cam.pitch, _o = VIEWS[got]
+            cam.roll = 0.0
             self.cameraChanged.emit(i)
             self.update()
         return bool(got)
@@ -476,6 +505,12 @@ class SceneViewer(QOpenGLWidget):
             if abs(x - p["at"][0]) + abs(y - p["at"][1]) < DRAG:
                 return
             p["moved"] = True
+        if self.cad:
+            if NV.drag(self, p, x, y, e.modifiers()):
+                self.cameraChanged.emit(p["pane"])
+                self.update()
+            p["x"], p["y"] = x, y
+            return
         cam = lay.cams[p["pane"]]
         nav = self.nav if p["button"] == Qt.LeftButton else ""
         pan = nav == "pan" or p["mods"] & Qt.ShiftModifier or (cam.ortho and p["button"] != Qt.RightButton)
@@ -504,9 +539,18 @@ class SceneViewer(QOpenGLWidget):
             self._measure(*p["at"])
         elif not p["moved"] and p["button"] == Qt.LeftButton:
             self._click(*p["at"], bool(p["mods"] & (Qt.ControlModifier | Qt.ShiftModifier)))
+        elif self.cad and not p["moved"] and p["button"] == Qt.MiddleButton:
+            NV.touch_point(self, *p["at"])
 
     def mouseDoubleClickEvent(self, e) -> None:
         lay, x, y = self.layout3d, e.position().x(), e.position().y()
+        if self.cad and e.button() == Qt.MiddleButton:                 # encajar
+            i = lay.at(x, y, self.width(), self.height())
+            if i is not None:
+                self.set_active(i)
+                self.fit(i)
+                self.cameraChanged.emit(i)
+            return
         if e.button() != Qt.LeftButton or lay.mode != "quad" or lay.splitter(x, y, self.width(), self.height()):
             return
         i = lay.at(x, y, self.width(), self.height())
@@ -521,7 +565,7 @@ class SceneViewer(QOpenGLWidget):
         if i is None or not e.angleDelta().y():
             return
         a, b, w, h = lay.rects(self.width(), self.height())[i]
-        lay.cams[i].zoom(0.88 ** (e.angleDelta().y() / 120), x - a, y - b, w, h)
+        lay.cams[i].zoom(NV.wheel(self, e), x - a, y - b, w, h)
         self.cameraChanged.emit(i)
         self.update()
 

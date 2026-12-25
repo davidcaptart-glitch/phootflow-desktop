@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from actions import bind as AB
 from actions import registry as R
+from render3d import nav as NV
 
 
 def handlers(v) -> dict:
@@ -46,7 +47,7 @@ def handlers(v) -> dict:
     for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "view.isolate"):
         h[k] = need(h[k], True)
     h = {"sculpt." + k: f for k, f in h.items()}
-    nav = nav_handlers("sculpt", vw, lambda _t: v.set_brush(""), ui._views, ui.fit)
+    nav = nav_handlers("sculpt", vw, lambda _t: v.set_brush(""), ui._views, ui.fit, ui.say)
     h.update({k: f for k, f in nav.items() if k.removeprefix("sculpt.") in AS.COMMON})
     return h
 
@@ -54,8 +55,8 @@ def handlers(v) -> dict:
 def show_help(v) -> None:
     rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{n}</td></tr>" for n, k in AB.help_rows(["sculpt"]))
     b = QMessageBox(QMessageBox.NoIcon, "Atajos de SCULPT", "<p>Con un pincel, arrastra sobre la figura. Mayús suaviza y Ctrl hace lo contrario "
-                    "(hundir, abrir). Fuera de la figura, o con el botón derecho, giras la vista; la rueda acerca y Alt + rueda cambia el "
-                    f"tamaño del pincel. Con un lápiz, la presión es la fuerza.</p><table>{rows}</table>", QMessageBox.Ok, v)
+                    "(hundir, abrir). Fuera de la figura, el izquierdo y el lápiz giran la vista. Alt + rueda cambia el "
+                    "tamaño del pincel. Con un lápiz, la presión es la fuerza.</p><p>" + NV.HELP + f"</p><table>{rows}</table>", QMessageBox.Ok, v)
     b.open()
 
 
@@ -120,7 +121,7 @@ class RecipeHistory:
 def attach(view) -> None:
     R.load_builtin()
     AB.bind("sculpt", handlers(view), history=RecipeHistory(view))
-    view.shortcuts = AB.install_shortcuts(view, "sculpt")
+    view.shortcuts = AB.install_shortcuts(view, "sculpt") + NV.install(view.viewer, "sculpt")
     from actions import sculpt as AS
     of = {k: aid for k, (aid, *_r) in {**AS.BRUSHES, **AS.COLOURS}.items()} | {"symmetry": "brush.symmetry", "puff": "file.vector", "remesh": "mesh.remesh",
                                                                "subdivide": "mesh.subdivide"}

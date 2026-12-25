@@ -1,8 +1,8 @@
 """El lienzo de FORMS: el visor común de 3D más sus gestos (dibujar en una cara, empujar, elegir aristas y caras).
 
 Aquí se mira qué hay bajo el cursor y se enseña lo que se está haciendo, con el pintor de Qt; el motor solo trabaja al
-soltar. Lo que hay que hacer sale por `did(gesto, datos)` y la ventana lo lleva a la receta. Arrastrar con el botón
-derecho o el central gira o desplaza siempre, con cualquier herramienta; el izquierdo, solo con «Elegir».
+soltar. Lo que hay que hacer sale por `did(gesto, datos)` y la ventana lo lleva a la receta. La vista se mueve con el
+botón central o el derecho, como en SolidWorks (`render3d.nav`), con cualquier herramienta; el izquierdo elige y dibuja.
 """
 from __future__ import annotations
 
@@ -68,6 +68,7 @@ def wear(sc: dict, skins: dict) -> None:
 
 
 class FormsViewer(SceneViewer):
+    cad = True
     did = Signal(str, object)                 # gesto y datos
     said = Signal(str)                        # por qué algo no se puede
     chosen = Signal()                         # caras o aristas elegidas
@@ -354,7 +355,7 @@ class FormsViewer(SceneViewer):
             self.skel.stop()
             self.skel.hov = self.skel.now = None
         self.set_tool("measure" if tool == "dim" else tool if tool in PLACE else "select")
-        self.nav = "orbit"
+        self.nav = ""
         self._hover = {}
         if tool not in EDGE + ("linear", "circular", "select"):
             self.edges = []
@@ -799,7 +800,7 @@ class FormsViewer(SceneViewer):
                 self._out(self.draft.click(s.p))
 
     def mouseDoubleClickEvent(self, e) -> None:
-        if self.work in LOOK:
+        if self.work in LOOK or e.button() == Qt.MiddleButton:
             return super().mouseDoubleClickEvent(e)
         if self.draft and self.draft.bends and e.button() == Qt.LeftButton:
             self._out(self.draft.finish())

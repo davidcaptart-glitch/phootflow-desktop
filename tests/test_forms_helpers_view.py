@@ -27,6 +27,9 @@ class Piezas(unittest.TestCase):
 
 @unittest.skipUnless(P.HAS, P.WHY)
 class Auxiliares(V.Ventana):
+    for _n in [k for k in dir(V.Ventana) if k.startswith("test_")]:       # solo la ventana: sus pruebas ya corren en su archivo
+        locals()[_n] = None
+
     def setUp(self):
         super().setUp()
         self.see = True

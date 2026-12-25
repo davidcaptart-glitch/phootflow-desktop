@@ -18,6 +18,7 @@ import forms_mass_ui as MSU
 import forms_pictures as FP3
 import forms_send as SEND
 import history.live as HL
+from render3d import nav as NV
 from forms import assembly as A
 from forms import draft as DR
 from forms import gestures as G
@@ -66,6 +67,7 @@ class AssemblyView(FF.Files, Desk):
         self.v.said.connect(self.ui.say)
         self.v.toolWanted.connect(self.set_tool)
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar las piezas en 3D: ") + e))
+        NV.install(self.v, "forms")
         self.mass = MSU.fresh()
         self.set_tool("select")
 

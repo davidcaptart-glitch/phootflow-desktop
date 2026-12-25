@@ -178,6 +178,15 @@ def paint(p: QPainter, v) -> None:
                     p.drawEllipse(k, 3.5, 3.5)
                 if len(pts) == 2:
                     _label(p, (pts[0] + pts[1]) / 2, GZ.show(float(np.linalg.norm(v.points[1] - v.points[0]))), w, h)
+        if v.around_point is not None:                 # alrededor de qué se gira
+            q, ok = GZ.project(cam, w, h, [v.around_point])
+            if ok[0]:
+                c = QPointF(*map(float, q[0]))
+                p.setBrush(Qt.NoBrush)
+                for color, wide in ((T.BG, 4.0), (T.ACCENT, 1.8)):
+                    p.setPen(QPen(QColor(color), wide))
+                    p.drawEllipse(c, 6, 6)
+                    p.drawPoint(c)
         if v.cube and not cam.ortho:
             _cube(p, cam, w, h)
         p.restore()

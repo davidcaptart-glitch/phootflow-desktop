@@ -1534,7 +1534,7 @@ class WeldDesk(QObject):
 
     def _how(self) -> None:
         self.say("Clic pone un punto; el siguiente va por un eje, a otro punto, a un medio o a una línea. Escribe la medida y pulsa Intro. Esc acaba.")
-        self.say("Tab cambia el plano en el que dibujas, sin parar. Arrastrar gira la vista.")
+        self.say("Tab cambia el plano en el que dibujas, sin parar. El botón central gira la vista.")
 
     def _p_state(self) -> None:
         """Sin nada elegido: qué falta por fijar y qué hay puesto."""

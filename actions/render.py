@@ -48,7 +48,7 @@ ACTIONS = [
     _a("material.apply", "Pintar material con un clic", ("B",), kind="tool", keywords="aplicar pieza"),
     _a("material.dropper", "Copiar el material de otra pieza", ("I",), kind="tool", keywords="cuentagotas"),
     # Vista
-    _a("view.live", "Vista en vivo", ("Shift+Z",), kind="toggle", keywords="previsualizar resultado"),
+    _a("view.live", "Vista en vivo", ("Shift+V",), kind="toggle", keywords="previsualizar resultado"),
     _a("view.camera", "Ver por la cámara", ("Shift+0",), kind="toggle", keywords="encuadre"),
     _a("view.focus", "Tocar dónde enfocar", kind="tool", keywords="diafragma profundidad campo nitido"),
     _a("view.compare", "Antes / después del render", ("\\",), kind="toggle", keywords="comparar anterior"),

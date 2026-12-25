@@ -71,7 +71,7 @@ MESHES = {"reduce": (("Tres cuartas partes", 0.75), ("La mitad", 0.5), ("Una cua
           "remesh": (("Los mismos", 1.0), ("El doble", 2.0), ("La mitad", 0.5))}
 OWN = "Tiene su propia malla: ya no cambia con el grosor ni el relieve. «Quitar lo esculpido» la devuelve a su dibujo."
 SEATS = (("plane", "En su plano, sin apoyarse"), ("wrap", "Sobre otra, siguiendo su curva"), ("surface", "Sobre otra, sin doblarse"))
-HINT = {"": "Clic elige una parte; arrastrar gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
+HINT = {"": "Clic elige una parte; arrastrar por fuera gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
         "inflate": "Arrastra sobre la figura · Ctrl hunde · Mayús suaviza", "pinch": "Arrastra por la arista · Ctrl abre",
         "clay": "Arrastra para poner una capa · Ctrl quita · Mayús suaviza", "draw": "Arrastra y dibuja un cordón · Ctrl, un surco",
         "flatten": "Arrastra para dejarlo plano · Ctrl marca el relieve",
@@ -818,7 +818,7 @@ class Ui(QObject):
         i = lay.active
         cam, r = lay.cams[i], self.viewer._rect(i)
         whole = type(cam)(getattr(cam, "view", "persp"))
-        whole.yaw, whole.pitch, whole.ortho, whole.fov = cam.yaw, cam.pitch, cam.ortho, cam.fov
+        whole.yaw, whole.pitch, whole.roll, whole.ortho, whole.fov = cam.yaw, cam.pitch, cam.roll, cam.ortho, cam.fov
         whole.fit(self.viewer.bbox(), r[2] / max(r[3], 1))
         self.zoom_lbl.setText(f"{round(100 * whole.dist / max(cam.dist, 1e-9))} %")
         self.grid_lbl.setText(tr("Rejilla") + f" {show(grid_step(cam.half * 2 / max(r[3], 1)))}")

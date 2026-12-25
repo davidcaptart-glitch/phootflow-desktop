@@ -1,6 +1,6 @@
 """El lienzo de SCULPT: el visor común de 3D más los pinceles.
 
-El botón izquierdo esculpe sobre la figura y, fuera de ella, gira la vista; el derecho y el central, siempre la mueven.
+El botón izquierdo esculpe sobre la figura y, fuera de ella, gira la vista; el central y el derecho la mueven siempre, como en SolidWorks (`render3d.nav`).
 Mayús = suavizar con cualquier pincel; Ctrl = al revés (hundir, abrir, quitar máscara). A la tarjeta solo van los triángulos
 que cambian: se escriben encima de los suyos, sin tocar `render3d`.
 """
@@ -42,6 +42,7 @@ atexit.register(_tidy_exit)              # va al revés: antes que la salida de 
 
 
 class SculptViewer(SceneViewer):
+    cad = left_turns = True                  # como SolidWorks; fuera de la figura, el izquierdo y el lápiz siguen girando
     strokeDone = Signal(object)               # el paso del historial
     said = Signal(str)
     touchedPart = Signal(str)                 # la parte sobre la que se empieza a pintar

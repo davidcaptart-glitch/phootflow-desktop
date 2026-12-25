@@ -4,7 +4,7 @@ from actions import nav3d
 from actions.registry import Action, register_all
 
 E = "forms"
-COMMON = ("nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
+COMMON = (*nav3d.SOLID_IDS, "nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
           "edit.select", "view.grid", "view.magnet")
 
 

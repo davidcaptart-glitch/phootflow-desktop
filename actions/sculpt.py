@@ -4,7 +4,7 @@ from actions import nav3d
 from actions.registry import Action, register_all
 
 E = "sculpt"
-COMMON = ("nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
+COMMON = (*nav3d.SOLID_IDS, "nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
           "edit.select", "view.grid", "view.isolate")
 
 
@@ -21,7 +21,7 @@ def _doc(aid, name, keys=(), **kw):
 BRUSHES = {
     "clay": ("brush.clay", "Pincel: arcilla", ("C",), "capa añadir material barro"),
     "draw": ("brush.draw", "Pincel: dibujar", ("D",), "cordon surco linea relieve"),
-    "flatten": ("brush.flatten", "Pincel: aplanar", ("F",), "llano liso cara"),
+    "flatten": ("brush.flatten", "Pincel: aplanar", ("Shift+F",), "llano liso cara"),
     "plane_cut": ("brush.plane_cut", "Pincel: recortar plano", ("Shift+X",), "cortar cara plana faceta rebajar"),
     "smooth": ("brush.smooth", "Pincel: suavizar", (), "alisar quitar bultos"),
     "grab": ("brush.grab", "Pincel: estirar", ("G",), "arrastrar mover coger tirar"),

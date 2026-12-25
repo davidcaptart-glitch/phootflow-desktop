@@ -57,14 +57,15 @@ def between(shots: list[dict], t: float) -> dict:
     cams = [SH.camera(s) for s in shots]
     lens = [SH.lens(s) for s in shots]
     yaw = np.degrees(np.unwrap(np.radians([c.yaw for c in cams])))             # por el lado corto
-    rows = np.array([[*c.target, y, c.pitch, math.log(c.dist), math.log(c.radius), math.log(s["focal"]), r, math.log(d)]
-                     for c, s, y, (r, d) in zip(cams, shots, yaw, lens)])
+    rows = np.array([[*c.target, y, c.pitch, math.log(c.dist), math.log(c.radius), math.log(s["focal"]), r, math.log(d), roll]
+                     for c, s, y, (r, d), roll in zip(cams, shots, yaw, lens, np.degrees(np.unwrap(np.radians([c.roll for c in cams]))))])
     v = _hermite(rows, t)
     out = copy.deepcopy(shots[0])
     out["focal"] = math.exp(v[7])
     out["fstop"] = out["focal"] / (2 * v[8]) if v[8] > 1e-3 else 0.0
     c = SH.camera(out)
     c.target, c.yaw, c.pitch, c.dist, c.radius = v[:3].copy(), float(v[3]), float(np.clip(v[4], -89.9, 89.9)), math.exp(v[5]), math.exp(v[6])
+    c.roll = (float(v[10]) + 180) % 360 - 180 if any(k.roll for k in cams) else 0.0
     out["view"] = c.state()
     out["focus"] = [float(x) for x in c.eye() - c.axes()[2] * math.exp(v[9])]
     return out

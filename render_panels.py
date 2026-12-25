@@ -665,7 +665,7 @@ class Ui(QObject):
         p = QHBoxLayout(self.pills)
         p.setContentsMargins(0, 0, 0, 0)
         p.setSpacing(8)
-        self.live_btn = self._pill("Vista en vivo", "Al parar, la imagen se ve como saldrá (Mayús+Z)", self.set_live)
+        self.live_btn = self._pill("Vista en vivo", "Al parar, la imagen se ve como saldrá (Mayús+V)", self.set_live)
         self.cam_btn = self._pill("Por la cámara", "Ver y mover por la cámara elegida, con su encuadre", v.look_through)
         p.addWidget(self.live_btn)
         p.addWidget(self.cam_btn)
