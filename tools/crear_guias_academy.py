@@ -918,6 +918,36 @@ elige, no se exporta y no sale en el PDF.
 ## Consejo
 «Es mía» quita la marca «Solo referencia» y queda anotado: úsalo solo con imágenes tuyas o con permiso.
 """),
+    dict(id="vector-abrir-pdf-ai", title="Abrir un PDF o un archivo de Illustrator y seguir con él",
+         envs=["vector", "graphics", "flow"], categories=["diseno_vectorial"], level="basico", minutes=5,
+         techniques=["abrir PDF", "abrir AI", "textos a contornos"], programs=["Illustrator", "InDesign", "Affinity Designer"],
+         actions=["vector.file.open_pdf", "graphics.file.place_pdf"],
+         summary="El logo o el cartel que te mandan en PDF o en AI, como dibujo de VECTOR que se puede cambiar.",
+         result="Un dibujo nuevo con una mesa por página, y el archivo que te mandaron tal como estaba.",
+         body_md="""## 1. Abrirlo
+En VECTOR, menú de archivo › **Abrir PDF o Illustrator (AI)…**, o suelta el archivo en un dibujo vacío. Se abre como
+dibujo nuevo: el archivo que te mandaron no se toca.
+
+## 2. Elegir las páginas
+Si tiene varias, marca las que quieras o escríbelas (por ejemplo, 1-3, 5). Cada una será una mesa. Si tiene
+contraseña, te la pide.
+
+## 3. Los textos
+Si tienes la fuente, los textos entran editables. Si no la tienes, puedes traerlos **como contornos** (se ven igual,
+pero no se pueden escribir) o editables con otra fuente parecida.
+
+## 4. Lee el informe
+Al acabar, una ventana dice qué se ha conservado, qué ha cambiado, qué no se ha podido traer y cuánto se parece a la
+página del PDF. Repásalo antes de mandar nada a la imprenta.
+
+## 5. Ponerlo en un diseño
+Suelta el PDF en GRAPHICS o en FLOW, o usa en GRAPHICS **Colocar una página de PDF o Illustrator…**. Eliges la página
+y se coloca como dibujo de VECTOR.
+
+## Si no se abre
+Un AI guardado sin PDF dentro no se puede leer. En Illustrator, al guardar, marca «Crear archivo compatible con PDF».
+Un EPS, ábrelo en su programa y guárdalo como PDF.
+"""),
     dict(id="vector-texto-trazado-simbolos", title="Texto que sigue una curva y símbolos que se repiten",
          envs=["vector"], categories=["diseno_vectorial", "branding"], level="intermedio", minutes=7,
          techniques=["texto en trazado", "símbolos", "logotipo"], programs=["Illustrator", "Affinity Designer"],

@@ -93,6 +93,20 @@ funciones, rellenar un `report.Report` y devolver `(documento, Report)`; la vent
 - **No se ha probado con archivos exportados por InDesign ni Affinity**: las pruebas
   (`tests/test_interchange_idml.py`) escriben el IDML a mano según la especificación de Adobe.
 
+## 4 bis. PDF y AI → VECTOR (hecha, 25/12/2026)
+
+- Motor `interchange/pdf.py` (PDFium), textos y medida en `vector_pdf_open.py`, ventana en `vector_pdf_open_ui.py`.
+- Cada página, una mesa a su tamaño ya cortado. Exacto: trazados, trazos, opacidad, recortes, grupos, capas con nombre,
+  imágenes. Los degradados y las fusiones se reconocen por lo que PDFium pinta y se comprueban; lo que no se reconoce
+  (tramas, máscaras suaves complejas) entra como imagen de esa zona.
+- Textos: editables si la fuente está instalada; si no, contornos o editables con otra parecida.
+- Al abrir se pintan las primeras 6 páginas y se comparan con PDFium; el informe dice el parecido.
+- GRAPHICS y FLOW: la página elegida se guarda como dibujo de VECTOR nuevo y se coloca.
+- No se puede: AI sin PDF dentro, EPS, lo propio de Illustrator (efectos «en vivo», mallas), tintas planas y CMYK (entran
+  en RGB), miter de los trazos y regla de relleno de los recortes (PDFium no los da).
+- **No se ha probado con archivos de Illustrator, InDesign, Affinity ni Corel**: solo con PDF escritos a mano y los que
+  exporta PhootFlow (`tests/pdf_samples.py`).
+
 ## 5. Siguiente
 
 1. Guardar IDML desde FLOW (`idml_write.py`): páginas, maestras, historias enlazadas, estilos, colores y fotos
