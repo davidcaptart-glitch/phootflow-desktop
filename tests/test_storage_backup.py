@@ -41,6 +41,7 @@ class SaveTest(Base):
         self.key = os.path.normcase(os.path.abspath(self.cfg_dir))
         ST.Storage._shared[self.key] = self.st
         self.clock = Clock()
+        self.q.start = lambda: None                    # la cola se pasa a mano (run_all): sin carreras con su hilo
         SH._last.clear()
         SH._later.clear()
         self.docs = os.path.join(self.tmp, "PhootFlow", "diseños")

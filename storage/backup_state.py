@@ -1,0 +1,167 @@
+"""Estado de las copias de seguridad y recuperar desde ellas (D-428/D-429, pieza 4; sin Qt). Para la ventana: qué
+está copiado, dónde, cuándo y qué falta; y traer una copia a una carpeta limpia comprobando cada archivo, que es lo
+que hace que una copia valga.
+
+    BS.state(cfg_dir)                                  # {"accounts": [...], "pending": n, "failed": [...], …}
+    BS.versions_size(provider, "Boda")                 # lo que ocupa «Versiones anteriores» (solo medir, nunca borrar)
+    BS.restore(provider, "graphics", "D:/Recuperado")  # → Restored(copied, same, failed, …)
+
+Nada de aquí borra ni pisa: `restore` solo escribe en una carpeta nueva o vacía, y lo que ya hay al lado se queda.
+Lo que quedó sin subir al cerrar sigue en la cola (`cola.db`) y `hooks.start` lo retoma al abrir; aquí se cuenta.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import time
+from dataclasses import dataclass, field
+
+from storage import sync as SY
+
+
+def _queue_rows(cfg_dir: str) -> list[sqlite3.Row]:
+    path = os.path.join(cfg_dir, SY.FILE)
+    if not os.path.exists(path):
+        return []                                         # sin cola no se crea nada
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    try:
+        return db.execute("select account, kind, state, local_path, remote_path, size, error, updated from task "
+                          "order by updated").fetchall()
+    finally:
+        db.close()
+
+
+def state(cfg_dir: str, roots=None) -> dict:
+    """Lo que la ventana enseña de las copias. Solo lee (la configuración, la cola y si hay disco enchufado).
+
+    accounts: [{id, label, provider, kind cloud|disk, present (los discos), done, pending, failed, bytes_done,
+                last (fecha de la última copia hecha o None)}]
+    pending: lo que falta por copiar (también lo que quedó al cerrar), failed: [{file, error, account}],
+    originals: {cloud: encendidos o no, account}, projects: ¿la copia de proyectos está encendida?"""
+    from storage import config as SC
+    from storage import external as EX
+    from storage import originals as ORIG
+    import storage.hooks as SH
+    cfg = SC.load(cfg_dir)
+    rows = _queue_rows(cfg_dir)
+    plugged = EX.present(cfg, roots) if EX.disks(cfg) else {}
+    accounts = []
+    for a in cfg.get("accounts", []):
+        mine = [r for r in rows if r["account"] == a["id"] and r["kind"] == "upload"]
+        done = [r for r in mine if r["state"] == "done"]
+        accounts.append({
+            "id": a["id"], "label": a.get("label") or a["id"], "provider": a.get("provider"),
+            "kind": "disk" if a.get("provider") == EX.KIND else "cloud",
+            "present": (a["id"] in plugged) if a.get("provider") == EX.KIND else None,
+            "folders": list(a.get("folders") or []),
+            "done": len(done), "bytes_done": sum(max(0, r["size"]) for r in done),
+            "pending": sum(1 for r in mine if r["state"] in SY.OPEN),
+            "failed": sum(1 for r in mine if r["state"] == "failed"),
+            "conflicts": sum(1 for r in mine if r["state"] == "conflict"),
+            "last": max((r["updated"] for r in done), default=None)})
+    failed = [{"file": r["local_path"], "error": r["error"], "account": r["account"]}
+              for r in rows if r["state"] == "failed"]
+    projects_on = any(SH.backs_up(SC.resolve(cfg, c)) for c in SH.PROJECT_CATEGORIES)
+    return {"accounts": accounts, "pending": sum(a["pending"] for a in accounts), "failed": failed,
+            "originals": {"cloud": ORIG.enabled(cfg), "account": ORIG.account(cfg) if ORIG.enabled(cfg) else None},
+            "projects": projects_on, "checked": time.time()}
+
+
+def _walk_remote(provider, prefix: str):
+    """Los archivos de la copia bajo `prefix` (rutas de la copia), de arriba abajo."""
+    stack = [prefix]
+    while stack:
+        p = stack.pop()
+        try:
+            entries = provider.list(p)
+        except Exception:  # noqa: BLE001 - una carpeta que ya no está
+            continue
+        for e in entries:
+            if e.is_dir:
+                stack.append(e.path)
+            else:
+                yield e
+
+
+def versions_size(provider, prefix: str = "") -> dict:
+    """Lo que ocupan las «Versiones anteriores» de la copia (archivos y bytes). Solo mide: limpiar será con una lista
+    que la persona acepta (D-429), nunca solo."""
+    n = b = 0
+    for e in _walk_remote(provider, prefix):
+        if f"/{SY.VERSIONS_DIR}/" in f"/{e.path}" or e.path.startswith(SY.VERSIONS_DIR + "/"):
+            n += 1
+            b += max(0, e.size)
+    return {"files": n, "bytes": b}
+
+
+@dataclass
+class Restored:
+    copied: list = field(default_factory=list)          # archivos traídos y comprobados
+    failed: list = field(default_factory=list)          # (ruta de la copia, motivo)
+    skipped_versions: int = 0
+    cancelled: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed and not self.cancelled
+
+
+class NotClean(OSError):
+    """La carpeta de destino no está vacía: recuperar nunca escribe encima de nada."""
+
+
+def restore(provider, prefix: str, dest: str, include_versions: bool = False, cancel=lambda: False,
+            progress=None) -> Restored:
+    """Trae la copia `prefix` a `dest`, que tiene que ser nueva o estar vacía (`NotClean` si no). Cada archivo se
+    compara con la copia por su huella (MD5 del proveedor) y se aparta si no coincide. Las «Versiones anteriores» no
+    se traen salvo que se pida. Nunca toca el original ni la copia."""
+    if os.path.isdir(dest) and os.listdir(dest):
+        raise NotClean(f"«{dest}» no está vacía: elige una carpeta nueva para recuperar")
+    os.makedirs(dest, exist_ok=True)
+    out = Restored()
+    files = list(_walk_remote(provider, prefix))
+    base = prefix.strip("/")
+    for i, e in enumerate(files):
+        if cancel():
+            out.cancelled = True
+            break
+        rel = e.path[len(base):].lstrip("/") if base and e.path.startswith(base) else e.path
+        if not include_versions and (rel.startswith(SY.VERSIONS_DIR + "/") or f"/{SY.VERSIONS_DIR}/" in f"/{rel}"):
+            out.skipped_versions += 1
+            continue
+        local = os.path.join(dest, *rel.split("/"))
+        try:
+            os.makedirs(os.path.dirname(local), exist_ok=True)
+            provider.read_to(e.path, local)
+            want = provider.md5(e.path)
+            if want and SY.md5_of(local) != want:
+                os.remove(local)                              # lo recién traído y roto, nunca otra cosa
+                raise OSError("no coincide con la copia")
+            out.copied.append(local)
+        except Exception as ex:  # noqa: BLE001
+            out.failed.append((e.path, str(ex)))
+        if progress:
+            progress(i + 1, len(files))
+    try:
+        with open(os.path.join(dest, "LEEME-recuperado.txt"), "w", encoding="utf-8") as f:
+            f.write(f"Recuperado por PhootFlow el {time.strftime('%d/%m/%Y %H:%M')} desde «{prefix or '/'}».\n"
+                    f"{len(out.copied)} archivos comprobados; {len(out.failed)} con problemas.\n")
+            for p, why in out.failed:
+                f.write(f"  {p}: {why}\n")
+    except OSError:
+        pass
+    return out
+
+
+def restore_report(r: Restored) -> str:
+    if r.cancelled:
+        return f"Parado: {len(r.copied)} archivos traídos y comprobados"
+    if r.failed:
+        return f"{len(r.copied)} archivos traídos y comprobados; {len(r.failed)} no se han podido traer bien"
+    return f"{len(r.copied)} archivos traídos y comprobados: todos iguales que la copia"
+
+
+def dumps(st: dict) -> str:
+    return json.dumps(st, ensure_ascii=False)

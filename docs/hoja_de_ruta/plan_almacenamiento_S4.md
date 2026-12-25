@@ -200,7 +200,13 @@ sin ventana, sobre `storage/` (sin motor paralelo). Un commit por trozo, sin pus
    - Encendidos, `upload` los lleva a `PhootFlow/Originales/<sesión>/` por la cola.
    - Al disco externo van con sus carpetas (pieza 2).
    - Nunca se mueven ni se tocan.
-4. **Estado y recuperar.** Pieza 4, pendiente.
+4. **Estado y recuperar.** Hecho en `storage/backup_state.py`.
+   - `state` dice, por cuenta (nube o disco, y si el disco está enchufado), qué está copiado, cuándo, qué falta y qué
+     falló. También cuenta lo que quedó en la cola al cerrar: sigue en `cola.db` y `hooks.start` lo retoma.
+   - `versions_size` mide «Versiones anteriores»; no borra nada.
+   - `restore` trae la copia solo a una carpeta nueva o vacía y compara cada archivo con su huella. Lo que no
+     coincide no se queda, y las versiones anteriores solo vienen si se piden.
+   - Probado que un diseño de Graphics y un dibujo de Vector recuperados se abren igual.
 5. **Conectar Drive** sin subir nada. Pieza 5, pendiente.
 
 Estado: (a) hecho · (b) hecho (`hooks.after_save`, `flush` en `hooks.stop`; `tests/test_storage_backup.py`) · (c)
