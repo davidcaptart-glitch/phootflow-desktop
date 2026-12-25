@@ -372,8 +372,21 @@ Prueba: en el equipo B, con las fotos de A en `E:\…` y en la carpeta de otro u
 7. Mirar en Drive que en «PhootFlow/Privado» no hay nada que se pueda compartir, y que en la nube no aparece
    `personas.json` ni ninguna carpeta `caras`.
 
-Sin pantalla todavía: la lista de conflictos del espejo y «Liberar sitio» de este modo (Library ya tiene las de la
-cola).
+Conflictos y «Liberar sitio» del modo Nube: las pantallas de siempre de LIBRARY (lámina LibraryNube, D-342), sin
+pantallas nuevas. `storage/mirror_status.py` hace que el espejo conteste por el mismo contrato que la cola:
+- `storage.status`: en modo Nube, lo de las carpetas del espejo tiene su estado (igual que en la nube, sube en la
+  próxima vuelta, liberado, conflicto) con id `mirror:<ruta>`. «Liberar espacio» y «Traer» van al espejo:
+  comprueba otra vez que la nube tiene lo mismo, a la Papelera, y nunca un original sin su texto aceptado ni una
+  base de datos.
+- `storage.conflicts`: `info`, `cloud_copy` (la que bajó al lado) y `resolve`:
+  - las dos = sube la de aquí y la de la nube se queda al lado;
+  - la de aquí = sube, la de la nube a «Versiones anteriores»;
+  - la de la nube = la de aquí a `anteriores`.
+  La copia de al lado que ya no hace falta, a la Papelera.
+- `library.cloud.active` también cuenta el modo Nube.
+
+Pruebas: `FromLibrary` en `tests/test_storage_mirror.py` y `tests/test_library_cloud_mode.py`, que abre la ventana
+real de LIBRARY en los dos equipos.
 
 ## D-438 / D-440: otro equipo y la cuenta (hecho, 26/12/2026)
 

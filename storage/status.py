@@ -173,6 +173,20 @@ class Storage:
         for r, fid in resolved.items():
             out[r] = self._one(cfg, data.get(fid), pend.get(fid), fid in conf, project) if fid \
                 else self._missing(None, r)
+        return self._mirror(cfg, paths, out)
+
+    def _mirror(self, cfg: dict, paths: list, out: dict) -> dict:
+        """En modo Nube lo de las carpetas del espejo lo cuenta el espejo (D-437), no la cola."""
+        try:
+            from storage import mirror_status as MS
+            if paths and MS.on(cfg):
+                ids = {p: MS.path_of(self.cfg_dir, cfg, p) for p in paths if MS.is_mirror_id(p)}
+                got = MS.states(self.cfg_dir, cfg, [ids.get(p) or p for p in paths])
+                for p in paths:
+                    if (ids.get(p) or p) in got:
+                        out[p] = got[ids.get(p) or p]
+        except Exception:  # noqa: BLE001 - nunca impide ver el estado de siempre
+            pass
         return out
 
     def _mode(self, cfg: dict, category: str, project: str) -> tuple[str, dict]:
@@ -339,6 +353,16 @@ class Storage:
         if action not in ACTIONS:
             raise ValueError(f"Acción desconocida: {action}")
         ok, _blocked = self._targets(action, items)
+        mine = [(k, fs) for k, fs in ok if fs.file_ref and fs.file_ref.startswith("mirror:")]
+        if mine:                                        # modo Nube: lo hace el espejo, no la cola
+            from storage import mirror_status as MS
+            cfg = self.config()
+            paths = [fs.local_path for _k, fs in mine]
+            jid = (MS.free(self.cfg_dir, cfg, paths) if action == "free_local"
+                   else MS.bring(self.cfg_dir, cfg, paths) if action == "bring_local" else None)
+            rest = [x for x in ok if x not in mine]
+            other = self._enqueue(action, rest, account, base, project, screen)
+            return jid or other
         return self._enqueue(action, ok, account, base, project, screen)
 
     def _enqueue(self, action, ok, account, base, project, screen) -> str | None:
@@ -427,6 +451,10 @@ class Storage:
         return os.path.join(base, *p.remote_path.split("/"))
 
     def job(self, job_id: str) -> dict:
+        if isinstance(job_id, str) and job_id.startswith("mirror:"):
+            from storage import mirror_status as MS
+            return MS.job(job_id) or {"id": job_id, "state": "missing", "counts": {}, "files": 0, "bytes": 0,
+                                      "bytes_done": 0, "errors": []}
         return self.queue.job(job_id)
 
     def cancel(self, job_id: str) -> int:

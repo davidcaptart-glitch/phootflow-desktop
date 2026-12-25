@@ -78,6 +78,9 @@ def _result(t) -> dict:
 
 def info(q: SY.SyncQueue, file_id: str) -> Conflict | None:
     """Las dos versiones de un conflicto. Hace red (pregunta a la nube el tamaño y la fecha)."""
+    if str(file_id).startswith("mirror:"):              # modo Nube: el conflicto es del espejo
+        from storage import mirror_status as MS
+        return MS.info(q.cfg_dir, file_id)
     t = _task(q, file_id)
     if t is None:
         return None
@@ -188,6 +191,9 @@ def resolve(q: SY.SyncQueue, file_id: str, choice: str) -> dict:
     """Decide un conflicto. Devuelve qué quedó dónde: {"kept", "previous" [rutas], "both" [rutas]}."""
     if choice not in CHOICES:
         raise ValueError(f"Opción desconocida: {choice}")
+    if str(file_id).startswith("mirror:"):
+        from storage import mirror_status as MS
+        return MS.resolve(q.cfg_dir, file_id, choice)
     c = info(q, file_id)
     if c is None:
         raise PB.NotFound("Ese archivo ya no tiene ningún conflicto")
@@ -247,6 +253,9 @@ def cloud_copy(q: SY.SyncQueue, file_id: str, cfg_dir: str | None = None) -> str
     """La versión de la nube en este equipo, para verla junto a la otra. Si ya se bajó al lado (conflicto al
     bajar), esa; si no, una copia para mirar en `almacenamiento/conflictos/<archivo>/` (no cuenta como del
     archivo y se borra al decidir). Hace red."""
+    if str(file_id).startswith("mirror:"):
+        from storage import mirror_status as MS
+        return MS.cloud_copy(q.cfg_dir, file_id)
     c = info(q, file_id)
     if c is None:
         return None

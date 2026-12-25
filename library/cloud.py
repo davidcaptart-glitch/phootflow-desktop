@@ -51,7 +51,11 @@ def active(cfg_dir: str) -> bool:
     """¿Hay almacenamiento en la nube en uso? (lo barato: solo lee almacenamiento.json)."""
     try:
         import storage.hooks as SH
-        return SH._wanted(cfg_dir)
+        if SH._wanted(cfg_dir):
+            return True
+        from storage import config as SC
+        from storage import mirror_status as MS
+        return MS.on(SC.load(cfg_dir))              # modo Nube (D-437): lo cuenta el espejo
     except Exception:                                # noqa: BLE001
         return False
 

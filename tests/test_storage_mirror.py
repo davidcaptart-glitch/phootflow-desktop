@@ -309,6 +309,110 @@ class Mirror(Base):
             m.close()
 
 
+class FromLibrary(Base):
+    """D-437: las pantallas de la nube de LIBRARY (estado, Conflicto, Liberar espacio) con el modo Nube, por el mismo
+    contrato que la cola (`storage.status`, `storage.conflicts`)."""
+
+    def setUp(self):
+        super().setUp()
+        from storage import cloud_mode as CM
+        from storage import mirror_status as MS
+        for k in ("A", "B"):
+            CM.enable(self.pc[k], "drive")
+        MS.make_provider = lambda acc: self.prov()
+        self.addCleanup(setattr, MS, "make_provider", None)
+        self.bin = os.path.join(self.tmp, "Papelera")
+        os.makedirs(self.bin)
+        import storage.providers.local as LP
+        old = LP._default_trash
+        LP._default_trash = lambda ps: [shutil.move(x, os.path.join(self.bin, os.path.basename(x))) for x in ps]
+        self.addCleanup(setattr, LP, "_default_trash", old)
+
+    def sync(self, k, prov=None, **kw):
+        return super().sync(k, prov, account="drive", **kw)        # la cuenta del modo Nube, como `cloud_mode.Loop`
+
+    def storage(self, k):
+        from storage import status as ST
+        return ST.Storage.for_cfg(self.pc[k])
+
+    def test_states_and_free_then_bring(self):
+        from library import cloud as LC
+        p = self.p("A", "vectores/recursos/foto.jpg")
+        write(p, b"JPG")
+        self.assertTrue(LC.active(self.pc["A"]))                   # LIBRARY enseña la nube en modo Nube
+        st = self.storage("A")
+        self.assertEqual(st.status(p).state, "upload")              # aún no ha subido
+        self.sync("A")
+        fs = st.status(p)
+        self.assertEqual(fs.state, "both")
+        self.assertTrue(fs.can("free_local"))
+        est = st.estimate("free_local", [p])
+        self.assertEqual((est.n, est.bytes), (1, 3))
+        jid = st.request("free_local", [p], screen=True)
+        self.assertEqual(st.job(jid)["state"], "done")
+        self.assertFalse(os.path.exists(p))
+        self.assertTrue(os.path.isfile(os.path.join(self.bin, "foto.jpg")))   # a la Papelera, no borrado
+        self.assertEqual(st.status(p).state, "cloud")
+        self.assertFalse(self.sync("A").down)                       # no vuelve solo
+        jid = st.request("bring_local", [p], screen=True)
+        self.assertEqual(st.job(jid)["state"], "done")
+        self.assertEqual(read(p), b"JPG")
+
+    def test_originals_and_databases_stay(self):
+        st = self.storage("A")
+        db = self.p("A", "dtf/proyectos/j1/datos.db")
+        import sqlite3
+        c = sqlite3.connect(db) if os.makedirs(os.path.dirname(db), exist_ok=True) is None else None
+        c.execute("create table t (x)")
+        c.commit()
+        c.close()
+        self.sync("A")
+        self.assertIsNotNone(st.status(db).actions["free_local"])
+
+    def test_conflict_page(self):
+        from storage import conflicts as CF
+        p = "diseños/cartel.json"
+        write(self.p("A", p), "1")
+        self.sync("A")
+        self.sync("B")
+        write(self.p("A", p), "de A")
+        write(self.p("B", p), "de B")
+        self.sync("A")
+        self.sync("B")
+        st = self.storage("B")
+        fs = st.status(self.p("B", p))
+        self.assertEqual(fs.state, "conflict")
+        self.assertIsNotNone(fs.actions["free_local"])
+        c = CF.info(st.queue, fs.file_ref)
+        self.assertEqual(read(c.local.path), b"de B")
+        self.assertEqual(read(CF.cloud_copy(st.queue, fs.file_ref)), b"de A")
+        CF.resolve(st.queue, fs.file_ref, CF.CLOUD)                 # me quedo con la de la nube
+        self.assertEqual(read(self.p("B", p)), b"de A")
+        self.assertIsNone(CF.info(st.queue, fs.file_ref))
+        prev = os.path.join(self.pc["B"], "almacenamiento", "anteriores")
+        self.assertTrue(any(b"de B" == read(os.path.join(d, f)) for d, _s, fs_ in os.walk(prev) for f in fs_))
+        self.assertEqual(st.status(self.p("B", p)).state, "both")
+
+    def test_conflict_keep_both(self):
+        from storage import conflicts as CF
+        p = "diseños/cartel.json"
+        write(self.p("A", p), "1")
+        self.sync("A")
+        self.sync("B")
+        write(self.p("A", p), "de A")
+        write(self.p("B", p), "de B")
+        self.sync("A")
+        r = self.sync("B")
+        side = r.conflicts[0][2]
+        st = self.storage("B")
+        out = CF.resolve(st.queue, st.status(self.p("B", p)).file_ref, CF.BOTH)
+        self.assertIn(side, out["both"])
+        self.assertEqual(read(side), b"de A")                       # las dos se quedan
+        self.assertEqual(read(self.p("B", p)), b"de B")
+        self.sync("A")
+        self.assertEqual(read(self.p("A", p)), b"de B")             # lo de aquí vale en los dos
+
+
 class CloudMode(Base):
     def test_estimate_before_switching_on(self):
         from storage import cloud_mode as CM
