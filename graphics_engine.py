@@ -1745,9 +1745,34 @@ def text_font(el: dict, scale: float = 1.0):
     if el.get("spacing"):
         f.setLetterSpacing(QFont.AbsoluteSpacing, el["spacing"] * el.get("size", 24) * scale / 20)
     if el.get("stretch") and abs(float(el["stretch"]) - 100) > 0.5:     # letras más anchas o estrechas (%)
-        f.setStretch(max(1, min(4000, int(round(float(el["stretch"]))))))
+        base = _stretch_base(f.family(), f.bold(), f.italic())
+        f.setStretch(max(1, min(4000, int(round(float(el["stretch"]) * base)))))
     f.setHintingPreference(QFont.PreferNoHinting)
     return f
+
+
+_STRETCH_BASE: dict = {}
+
+
+def _stretch_base(family: str, bold: bool, italic: bool) -> float:
+    """Con qué `QFont.setStretch` sale la letra tal cual: Qt cuenta la anchura desde la «normal» de la familia, y
+    una fuente que Windows tiene por condensada (Impact) a 100 sale un 33 % más ancha. Se mide con la fuente real
+    (una vez por fuente): `stretch` del texto = veces la letra sin estirar, con cualquier fuente."""
+    key = (family, bold, italic)
+    if key not in _STRETCH_BASE:
+        from PySide6.QtGui import QFont, QFontMetricsF
+        sample = "HEMOAXWN"
+        f = QFont(family)
+        f.setPixelSize(200)
+        f.setBold(bold)
+        f.setItalic(italic)
+        f.setHintingPreference(QFont.PreferNoHinting)
+        w0 = QFontMetricsF(f).horizontalAdvance(sample)
+        f.setStretch(100)
+        w100 = QFontMetricsF(f).horizontalAdvance(sample)
+        k = w0 / w100 if w0 > 0 and w100 > 0 else 1.0
+        _STRETCH_BASE[key] = 1.0 if abs(k - 1.0) < 0.003 else k
+    return _STRETCH_BASE[key]
 
 
 def _text_value(el):
