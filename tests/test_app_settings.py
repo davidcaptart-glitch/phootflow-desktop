@@ -300,6 +300,12 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(SU.mode(SC.load(self.cfg)), "local")
         self.assertTrue(self.scr.storage_ui.warn.isVisibleTo(self.scr.storage_ui.warn.parentWidget()))
         self.assertFalse(self.scr.storage_ui.toggles["projects"].isEnabled())   # sin nube, no se puede
+        ui = self.scr.storage_ui                                     # D-436: el interruptor de los espacios personales
+        self.assertTrue(ui.t_personal.isChecked())
+        ui.t_personal.setEnabled(True)
+        ui.t_personal.click()
+        self.assertFalse(SU.personal_cloud(SC.load(self.cfg)))
+        self.assertIn("Solo en este equipo", ui.rows["personal"].desc.text())
 
     def test_modelos_en_la_tabla(self):
         self.scr.show_section("ai")

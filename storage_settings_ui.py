@@ -70,6 +70,10 @@ class Card(QPushButton):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
 
 
+PERSONAL_DESC = ("CELEBRATION, SPORTS y PORTRAIT, con sus consentimientos firmados, en una carpeta privada de tu "
+                 "nube que nunca se comparte. Lo que sirve para reconocer a cada persona se queda siempre aquí.")
+PERSONAL_OFF = "Solo en este equipo (y en tu disco externo, si eliges uno). Lo que reconoce a cada persona, siempre aquí."
+
 class Storage(QObject):
     """La sección; `screen` = la pantalla de Ajustes o la entrada (da `cfg`, `_ask`, `_info`). `entry` = el paso 1 de
     la entrada: sin el estado de las copias ni recuperar. `changed()` tras cada cambio."""
@@ -160,6 +164,10 @@ class Storage(QObject):
             t.clicked.connect(lambda on, k=key: self.set_backup(k, on))
             self.toggles[key] = t
             self.rows[key] = g.add(title, desc, t, key=f"backup_{key}")
+        self.t_personal = U.Toggle(True)
+        self.t_personal.clicked.connect(self.set_personal)
+        self.rows["personal"] = g.add(
+            "Proyectos con datos de personas", PERSONAL_DESC, self.t_personal, key="backup_personal")
         self.b_disk = U.button("Elegir disco…")
         self.b_disk.clicked.connect(self.pick_disk)
         self.rows["disk"] = g.add("También en un disco externo", "Se copia cuando lo enchufas", self.b_disk,
@@ -198,6 +206,10 @@ class Storage(QObject):
                 extra = "" if why is None else (" · solo aquí" if m == "local" else
                                                  " · se enciende al conectar tu nube")
                 self.rows[k].desc.setText(self.base_desc[k] + extra)
+        on = SU.personal_cloud(cfg)
+        self.t_personal.setChecked(on)
+        self.t_personal.setEnabled(bool(b["projects"]))
+        self.rows["personal"].desc.setText(PERSONAL_DESC if on else PERSONAL_OFF)
         self._drive_text(cfg)
         self.rows["disk"].desc.setText(self._disk_text(cfg))
         self.rows["disk"].desc.show()
@@ -293,6 +305,13 @@ class Storage(QObject):
                 self.refresh()
                 return
         SU.set_backup(cfg, key, on)
+        self.save(cfg)
+        self.refresh()
+        self.changed.emit()
+
+    def set_personal(self, on: bool) -> None:
+        cfg = self.conf()
+        SU.set_personal_cloud(cfg, on)
         self.save(cfg)
         self.refresh()
         self.changed.emit()
