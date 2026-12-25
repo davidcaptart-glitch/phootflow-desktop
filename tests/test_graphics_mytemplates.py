@@ -1,0 +1,135 @@
+"""Plantillas propias de GRAPHICS (D-433, pieza 4: el motor). Diseños inventados."""
+import os
+import tempfile
+import unittest
+
+import tests._qt_env  # noqa: F401
+from PySide6.QtWidgets import QApplication
+
+import graphics_engine as G
+import graphics_mytemplates as GT
+import graphics_versions as GV
+from tests.test_graphics_versions import _el, _poster
+
+APP = QApplication.instance() or QApplication([])
+
+
+def _read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def poster():
+    d = _poster()
+    crest = G.base_el("image", 40, 40, 120, 133, name="el escudo", path="escudo.png", src="escudo.png")
+    person = _el(d, "la persona")
+    person.update(type="image", path="alero_07.png", src="alero_07.png")
+    d["elements"].append(crest)
+    G.sync_page(d)
+    return d
+
+
+class TestMyTemplates(unittest.TestCase):
+    def setUp(self):
+        self.cfg = tempfile.mkdtemp()
+
+    def test_make_without_photos(self):
+        d = poster()
+        GV.add(d, "Historia", 1080, 1920)
+        t = GT.make(d, "Torneo del club", "Club Ribera")
+        keys = [f["key"] for f in t["fields"]]
+        self.assertEqual(keys, ["title", "info", "photo", "colors", "crest", "style"])
+        self.assertEqual([f["key"] for f in t["fields"] if f["locked"]], ["crest", "style"])   # de partida
+        p = _el(t["design"], "la persona")
+        self.assertNotIn("path", p)                                               # la foto no se guarda dentro
+        self.assertEqual(p["slot"], "photo")
+        self.assertEqual(_el(t["design"], "el título")["text"], "TORNEO DE INVIERNO")   # el texto, de ejemplo
+        self.assertEqual(len(t["design"]["versions"]), 1)                          # con sus versiones
+        self.assertEqual(len(GT.make(d, "x", with_versions=False)["design"].get("versions") or []), 0)
+        self.assertEqual(t["palette"][0], "#5B2A86")
+        self.assertEqual(_el(d, "la persona")["path"], "alero_07.png")             # el diseño no cambia
+
+    def test_folders_and_library(self):
+        d = poster()
+        a = GT.make(d, "Torneo del club", "Club Ribera")
+        b = GT.make(d, "Gracias por venir", "")
+        GT.save(self.cfg, a)
+        GT.save(self.cfg, b)
+        GT.new_folder(self.cfg, "Bodas")
+        self.assertEqual(GT.folders(self.cfg), [("Bodas", 0), ("Club Ribera", 1), ("", 1)])
+        self.assertEqual([t["name"] for t in GT.all_templates(self.cfg, "Club Ribera")], ["Torneo del club"])
+        c = GT.duplicate(self.cfg, a["id"])
+        GT.move(self.cfg, c["id"], "Bodas")
+        GT.rename(self.cfg, c["id"], "Boda")
+        self.assertEqual([t["name"] for t in GT.all_templates(self.cfg, "Bodas")], ["Boda"])
+        GT.remove(self.cfg, c["id"])
+        self.assertEqual(len(GT.all_templates(self.cfg)), 2)
+
+    def test_use(self):
+        t = GT.make(poster(), "Torneo del club", "Club Ribera")
+        d = GT.fill(t, {"title": "TORNEO DE PRIMAVERA", "info": ["SÁBADO 20 · 17:00"], "photo": "alero_19.png",
+                        "colors": ["#1F7A4C", "#F4C430"], "sponsor": ""})
+        self.assertNotEqual(d["id"], t["design"]["id"])
+        self.assertEqual(_el(d, "el título")["text"], "TORNEO DE PRIMAVERA")
+        self.assertEqual(_el(d, "la fecha")["text"], "SÁBADO 20 · 17:00")
+        self.assertEqual(_el(d, "la persona")["path"], "alero_19.png")
+        self.assertEqual(_el(d, "el fondo")["fill"], "#1F7A4C")                  # los colores del club
+        self.assertTrue(_el(d, "el escudo")["locked"])                            # el escudo, bloqueado
+        self.assertEqual(_el(t["design"], "el título")["text"], "TORNEO DE INVIERNO")   # la plantilla no cambia
+        self.assertTrue(GT.fits(t, "title", "TORNEO DE PRIMAVERA"))
+        self.assertFalse(GT.fits(t, "title", "UN TÍTULO MUCHÍSIMO MÁS LARGO " * 6))
+
+    def test_change_without_touching_what_is_made(self):
+        import json
+        t = GT.make(poster(), "Torneo del club", "Club Ribera")
+        G_dir = G.designs_dir(self.cfg)
+        made = []
+        for n, title in enumerate(("TORNEO DE PRIMAVERA", "TORNEO DE INVIERNO", "TORNEO DE VETERANOS")):
+            d = GT.fill(t, {"title": title})
+            if n == 1:
+                GT.mark_delivered(d)
+            if n == 2:
+                GT.unlock(d)
+            p = G.save(d, G_dir)
+            GT.note_made(t, d, p)
+            made.append(p)
+        GT.save(self.cfg, t)
+        new = GV.stored(t["design"])
+        sponsor = G.base_el("image", 820, 1270, 140, 90, name="el patrocinador")
+        new["elements"].append(sponsor)
+        G.sync_page(new)
+        old = GT.revise(t, new)
+        self.assertEqual(GT.changes(old["design"], t["design"]), ["Entra el patrocinador, abajo a la derecha."])
+        st = {os.path.basename(m["path"]): m["state"] for m in GT.made_states(self.cfg, t)}
+        self.assertEqual(sorted(st.values()), ["delivered", "free", "update"])
+        before = [_read(p) for p in made]
+        self.assertEqual([_read(p) for p in made], before)   # cambiar no toca nada
+        undo = GT.update_made(self.cfg, t, made)                                  # solo el que se puede
+        self.assertEqual(len(undo), 1)
+        up = G.load(made[0])
+        self.assertEqual(_el(up, "el título")["text"], "TORNEO DE PRIMAVERA")    # lo rellenado se queda
+        self.assertIn("el patrocinador", [e.get("name") for e in up["elements"]])
+        self.assertEqual(_read(made[1]), before[1])       # el entregado, igual
+        self.assertEqual(_read(made[2]), before[2])       # el suelto, igual
+        GT.undo_made(undo)
+        self.assertEqual(json.loads(_read(made[0])), json.loads(before[0]))
+
+    def test_export_import(self):
+        t = GT.make(poster(), "Torneo del club", "Club Ribera")
+        d = GT.fill(t, {"title": "X"})
+        GT.note_made(t, d, "algo.json")
+        GT.save(self.cfg, t)
+        out = GT.export(t, os.path.join(self.cfg, "llevar"))
+        self.assertTrue(out.endswith(GT.EXT))
+        raw = _read(out)
+        for word in ("alero_07", "escudo.png", "TORNEO DE INVIERNO", "algo.json"):
+            self.assertNotIn(word, raw)                                           # ni fotos ni datos dentro
+        a = GT.import_file(self.cfg, out)
+        b = GT.import_file(self.cfg, out)
+        self.assertNotEqual(a["id"], b["id"])                                     # nunca pisa
+        self.assertEqual(a["folder"], "Importadas")
+        self.assertEqual(_el(a["design"], "el título")["text"], "Título")
+
+
+if __name__ == "__main__":
+    unittest.main()
