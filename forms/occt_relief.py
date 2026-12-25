@@ -17,7 +17,7 @@ from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeVertex,
-                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing)
+                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing, BRepBuilderAPI_Transform)
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFill import BRepFill
 from OCP.BRepLib import BRepLib
@@ -27,9 +27,12 @@ from OCP.Geom import (Geom_ConicalSurface, Geom_CylindricalSurface, Geom_OffsetS
                       Geom_ToroidalSurface)
 from OCP.Geom2d import Geom2d_BezierCurve
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+from OCP.GeomAbs import GeomAbs_JoinType
 from OCP.GeomAbs import GeomAbs_SurfaceType as ST
-from OCP.gp import gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.gp import gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.BRepTools import BRepTools
 from OCP.TopAbs import TopAbs_ShapeEnum, TopAbs_State
 from OCP.TopoDS import TopoDS
@@ -401,6 +404,12 @@ def _inside(p, loop) -> bool:
     return on
 
 
+def _turned(regs: list[dict], deg: float) -> list[tuple]:
+    """Los puntos de los contornos con el dibujo ya girado, en los ejes de la cara."""
+    c, n = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [(p[0] * c - p[1] * n, p[0] * n + p[1] * c) for r in regs for p in _flat(r["outer"])]
+
+
 def seat(st, s: dict):
     """(apoyo ya en su sitio, la cara): la cara tocada o, si ahora está en trozos, el que queda más cerca."""
     b = st.body
@@ -416,8 +425,15 @@ def seat(st, s: dict):
         if g.type in FLAT or g.type == ST.GeomAbs_Plane:
             w = Ground(face, s["at"], None, 0.0, "wrap")
             g = Ground(face, O._xyz(w.surf.Value(*w.uv(mid, 0.0, w.surf))), None, 0.0, s["way"])
-    if s["angle"] or any(s["move"]):
-        g = Ground(face, O._xyz(g.surf.Value(*g.uv(s["move"], 0.0, g.surf))), None, s["angle"], s["way"])
+    move = list(s["move"])
+    if s["center"] and any(s["to"]):                           # pegado a un borde: lo sigue aunque la cara crezca
+        lo, hi = _span(g, _rounds(face)[0])
+        pts = _turned(s["shapes"], s["angle"])
+        for k, way in enumerate(s["to"]):
+            if way:
+                move[k] += lo[k] + s["gap"] - min(p[k] for p in pts) if way < 0 else hi[k] - s["gap"] - max(p[k] for p in pts)
+    if s["angle"] or any(move):
+        g = Ground(face, O._xyz(g.surf.Value(*g.uv(move, 0.0, g.surf))), None, s["angle"], s["way"])
     return g, face
 
 
@@ -429,7 +445,7 @@ def review(g: Ground, face, st, s: dict, regs: list[dict], low: float) -> dict:
     a, b = [min(p[k] for p in pts) for k in (0, 1)], [max(p[k] for p in pts) for k in (0, 1)]
     out = {"kind": g.kind, "way": g.way, "deep": s["deep"], "depth": s["depth"], "size": [b[k] - a[k] for k in (0, 1)], "face": [hi[k] - lo[k] for k in (0, 1)],
            "frame": {"o": list(g.o), "x": list(g.x), "y": list(g.y), "n": list(g.n)}, "holes": 0, "past": False, "left": None,
-           "span": [lo, hi], "near": []}
+           "span": [lo, hi], "near": [], "around": 0}
     out["past"] = any(a[k] < lo[k] - 1e-6 or b[k] > hi[k] + 1e-6 for k in (0, 1))
     flat = g.type == ST.GeomAbs_Plane
     loops = [[_flat(lp) for lp in (r["outer"], *r["holes"])] for r in regs]
@@ -444,16 +460,18 @@ def review(g: Ground, face, st, s: dict, regs: list[dict], low: float) -> dict:
         m = (sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q))
         q.sort(key=lambda p: math.atan2(p[1] - m[1], p[0] - m[0]))
         if any(sum(_inside(p, lp) for lp in r) % 2 for p in q for r in loops) or any(_inside(p, q) for r in loops for p in r[0]):
-            out["holes"] += 1
+            out["around" if s["around"] else "holes"] += 1
     step = max(1, len(pts) // 160)
     if not out["past"]:
         off = [p for p in pts[::step] if not g.covers(g.uv(p, 0.0, g.surf))]
-        out["past"] = bool(off) and not out["holes"]
+        out["past"] = bool(off) and not out["holes"] and not out["around"]
     if s["deep"]:
         ray, left = IntCurvesFace_ShapeIntersector(), []
         ray.Load(st.body.shape, 1e-6)
         for p in pts[::max(1, len(pts) // 40)]:
             surf = g.sheet(low)
+            if (out["around"] or out["holes"]) and not g.covers(g.uv(p, 0.0, g.surf)):
+                continue                                       # cae en un agujero: ahí no se graba
             u, v = g.uv(p, low, surf)
             q, du, dv = g.d1(surf, u, v)
             n = _unit(_cross(du, dv))
@@ -489,14 +507,47 @@ def op_relief(st, s: dict) -> None:
     info = review(g, face, st, s, regs, low)
     st.reliefs = {**st.reliefs, s["id"]: {**info, "body": st.focus}}
     try:
-        _apply(st, s, g, regs, low, high, info)
+        _apply(st, s, g, regs, low, high, info, face)
     except ValueError as e:
         e.info = info                                          # aunque no salga, la tarjeta puede decir por qué y ofrecer el arreglo
         raise
 
 
-def _apply(st, s: dict, g: Ground, regs, low: float, high: float, info: dict) -> None:
+def _columns(g: Ground, face, air: float, low: float, high: float, fid: str) -> list:
+    """Una columna por agujero de una cara plana, `air` mm más ancha: lo que hay dentro no se toca."""
+    out, outer = [], BRepTools.OuterWire_s(TopoDS.Face(face))
+    for w in O.subshapes(face, TopAbs_ShapeEnum.TopAbs_WIRE):
+        if w.IsSame(outer):
+            continue
+        disc = BRepBuilderAPI_MakeFace(TopoDS.Wire(w), True)
+        best, big = None, abs(O.area(disc.Face())[0]) if disc.IsDone() else 0.0
+        for d in (air, -air) if disc.IsDone() else ():         # crece hacia fuera sea cual sea el sentido del borde
+            mk = BRepOffsetAPI_MakeOffset(disc.Face(), GeomAbs_JoinType.GeomAbs_Arc)
+            mk.Perform(d)
+            for x in O.subshapes(mk.Shape(), TopAbs_ShapeEnum.TopAbs_WIRE) if mk.IsDone() and not mk.Shape().IsNull() else ():
+                f = BRepBuilderAPI_MakeFace(TopoDS.Wire(x), True)
+                if f.IsDone() and abs(O.area(f.Face())[0]) > big:
+                    best, big = f.Face(), abs(O.area(f.Face())[0])
+        if best is None:
+            raise ValueError("No se puede rodear ese agujero. Mueve el dibujo")
+        t = gp_Trsf()
+        t.SetTranslation(gp_Vec(*(c * (low - 1) for c in g.n)))
+        solid = TopoDS.Solid(BRepPrimAPI_MakePrism(BRepBuilderAPI_Transform(best, t, True).Shape(), gp_Vec(*(c * (high - low + 2) for c in g.n))).Shape())
+        BRepLib.OrientClosedSolid_s(solid)                     # el borde de un agujero va al revés: sin esto, la columna puede salir del revés
+        b = O.Body(solid)
+        for i in range(b.map.Extent()):
+            b.tag(b.map.FindKey(i + 1), [f"{fid}/around/{len(out)}"])
+        out.append(b)
+    return out
+
+
+def _apply(st, s: dict, g: Ground, regs, low: float, high: float, info: dict, face) -> None:
     tools = [tool(g, r, low, high, s["id"], i) for i, r in enumerate(regs)]
+    if info["around"]:
+        cols = _columns(g, face, s["around"], low, high, s["id"])
+        tools = [b for b in (O._boolean(BRepAlgoAPI_Cut, b, cols) for b in tools) if O.subshapes(b.shape, O.SOLID)]
+        if not tools:
+            raise ValueError("Todo el dibujo cae en los agujeros: muévelo")
     if st.dry is not None:
         st.dry += tools
         return

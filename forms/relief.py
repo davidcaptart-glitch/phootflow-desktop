@@ -1,6 +1,7 @@
 """«Grabar y relieve» en FORMS, en datos (sin Qt ni OCCT; D-386, D-392).
 
 Operación `relief`: {"face": la cara, "p": dónde se tocó, "center": centrado en la cara, "move": [x, y] en mm del dibujo desde ahí, "angle",
+"to": [-1|0|1, -1|0|1] = pegado a un borde de la cara (y no al centro) a "gap" mm, "around": mm que se dejan sin tocar alrededor de cada agujero (0 = no los rodea),
 "deep": hundido, "depth": mm de hondo o de alto, "way": wrap/straight, "art": el texto o el dibujo (`relief_art`), "shapes": sus manchas}.
 
 `shapes` se guarda ya hecho: en otro ordenador, sin esa letra instalada, la pieza sale igual. Se rehace al cambiar `art` (`relief_art.regions`).
@@ -11,7 +12,7 @@ import math
 
 from . import params as PA
 
-START = {"deep": True, "depth": 1.0, "angle": 0.0, "way": "wrap", "center": True, "move": [0.0, 0.0]}
+START = {"deep": True, "depth": 1.0, "angle": 0.0, "way": "wrap", "center": True, "move": [0.0, 0.0], "to": [0, 0], "gap": 5.0, "around": 0.0}
 WAYS = {"wrap": "Envolver", "straight": "Recto, como un sello"}
 CURVED = {"cylinder": "un cilindro", "cone": "un cono", "sphere": "una esfera", "torus": "un rosco", "free": "una curva libre"}
 MOST = 6000
@@ -29,9 +30,16 @@ def resolve(f: dict, vals: dict) -> dict:
     at, mv = [float(x) for x in f["p"]], [PA.number(x, vals) for x in f.get("move") or (0, 0)]
     if len(at) != 3 or len(mv) != 2 or not all(math.isfinite(x) and abs(x) < 1e5 for x in (*at, *mv)):
         raise ValueError("El sitio del dibujo no es válido")
+    to, gap, air = list(f.get("to") or (0, 0)), PA.number(f.get("gap", START["gap"]), vals), PA.number(f.get("around") or 0, vals)
+    if len(to) != 2 or any(x not in (-1, 0, 1) for x in to):
+        raise ValueError("No se entiende a qué borde va")
+    if not 0 <= gap <= 1e4:
+        raise ValueError("Lo que se deja hasta el borde no puede ser negativo")
+    if not 0 <= air <= 100:
+        raise ValueError("Lo que se deja alrededor de un agujero va de 0 a 100 mm")
     if f.get("way", "wrap") not in WAYS:
         raise ValueError("No se entiende cómo sigue la cara")
-    return {"face": f["face"], "at": at, "center": bool(f.get("center")), "move": mv, "angle": a, "deep": bool(f.get("deep", True)), "depth": d,
+    return {"face": f["face"], "at": at, "center": bool(f.get("center")), "move": mv, "to": to, "gap": gap, "around": air, "angle": a, "deep": bool(f.get("deep", True)), "depth": d,
             "way": f.get("way", "wrap"), "shapes": shapes(f.get("shapes"))}
 
 

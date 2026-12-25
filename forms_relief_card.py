@@ -11,7 +11,7 @@ import math
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QButtonGroup, QFontComboBox, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFontComboBox, QHBoxLayout, QLineEdit, QMenu, QToolButton, QVBoxLayout, QWidget
 
 import relief_art as RA
 import settings_link as SL
@@ -20,7 +20,9 @@ from forms import relief as RL
 
 tr = SL.tr
 TOOL = "text3d"
-KEYS = ("deep", "depth", "angle", "way", "center", "move")
+KEYS = ("deep", "depth", "angle", "way", "center", "move", "to", "gap", "around")
+EDGES = (((-1, 0), "Al borde izquierdo"), ((1, 0), "Al borde derecho"), ((0, 1), "Al borde de arriba"), ((0, -1), "Al borde de abajo"))
+AIR = 1.0                                                      # mm alrededor de un agujero al rodearlo; se cambia en la tarjeta
 WEIGHTS = ((400, "Normal"), (700, "Negrita"), (900, "Muy gruesa"))
 GRIP = 9                                                       # px
 
@@ -63,6 +65,16 @@ def scaled(m: dict, k: float) -> dict:
     return {**m, "art": a}
 
 
+def middle(m: dict) -> dict:
+    return {**m, "center": True, "move": [0.0, 0.0], "to": [0, 0]}
+
+
+def beside(m: dict, to) -> dict:
+    """Pegado a ese borde; si ya lo estaba a uno de los otros dos, a la esquina."""
+    new = [a or b for a, b in zip(to, m["to"])]
+    return {**m, "center": True, "to": new, "move": [0.0 if a else b for a, b in zip(new, m["move"])]}
+
+
 def two_lines(words: str) -> str | None:
     """El texto partido por el espacio que deja las dos líneas más parecidas."""
     if "\n" in words or " " not in words.strip():
@@ -82,8 +94,8 @@ def fixes(m: dict, info: dict, w: dict, least: float | None) -> list[tuple[str, 
             t = two_lines(m["art"]["text"]) if m["art"]["kind"] == "text" and w["lines"] else None
             if t:
                 out.append((tr("En dos líneas"), {**m, "art": {**m["art"], "text": t}}))
-        elif any(m["move"]) or not m["center"]:
-            out.append((tr("Centrarlo en la cara"), {**m, "center": True, "move": [0.0, 0.0]}))
+        elif any(m["move"]) or any(m["to"]) or not m["center"]:
+            out.append((tr("Centrarlo en la cara"), middle(m)))
     elif w["key"] == "holes":
         d = RL.dodge(info)
         if d:
@@ -91,6 +103,7 @@ def fixes(m: dict, info: dict, w: dict, least: float | None) -> list[tuple[str, 
             mv = [round(m["move"][0] + d[0] * math.cos(a) - d[1] * math.sin(a), 2), round(m["move"][1] + d[0] * math.sin(a) + d[1] * math.cos(a), 2)]
             way = tr("Subirlo") if d[1] > 0 else tr("Bajarlo") if d[1] < 0 else tr("Moverlo")
             out.append((f"{way} {RL.mm(max(map(abs, d)))} mm", {**m, "move": mv}))
+        out.append((tr("Rodear el agujero") if info["holes"] == 1 else tr("Rodear los agujeros"), {**m, "around": AIR}))
     elif w["key"] == "thin":
         art = RA.widen(m["art"], w["least"])
         if art:
@@ -185,6 +198,31 @@ def _cards(ui, name: str, items, now, done) -> None:
     ui.p_lay.addWidget(box)
 
 
+def _slide(ui, name: str, value, lo: float, hi: float, done) -> None:
+    """El deslizador de debajo de una medida. Mientras se tira solo cambia el número; al soltar se prueba."""
+    if not isinstance(value, (int, float)):
+        return                                                 # es una cuenta con parámetros: la mandan ellos
+    from PySide6.QtWidgets import QSlider
+
+    from forms_canvas import ACCENT
+    from forms_panels import written
+    s = QSlider(Qt.Horizontal)
+    s.setRange(round(lo * 10), max(round(hi * 10), round(value * 10), round(lo * 10) + 1))
+    s.setValue(round(value * 10))
+    s.setAccessibleName(tr(name))
+    s.setStyleSheet(f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.SURFACE_4}; }} QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }} "
+                    f"QSlider::handle:horizontal {{ background: {T.WHITE}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}")
+    e = ui.card[name]
+
+    def end():
+        if s.value() != round(value * 10):
+            done(s.value() / 10)
+    s.valueChanged.connect(lambda x: (e.setText(written(x / 10)), None if s.isSliderDown() else end()))
+    s.sliderReleased.connect(end)
+    ui.card[name + ":deslizador"] = s
+    ui.p_lay.addWidget(s)
+
+
 # ------------------------------------------------------------------ la tarjeta
 def fill(ui, m: dict, use, info: dict | None, bad: str = "", fid: str = "") -> None:
     """`use(m)` pone lo cambiado. `fid`: la operación, si ya está puesta."""
@@ -244,6 +282,8 @@ def fill(ui, m: dict, use, info: dict | None, bad: str = "", fid: str = "") -> N
     lay.addWidget(label("CÓMO", "fmLbl"))
     _cards(ui, "Cómo", ((True, "deep", "Hundido"), (False, "raised", "Relieve")), m["deep"], lambda k: put(deep=k))
     _field(ui, "Profundidad" if m["deep"] else "Altura", m["depth"], lambda x: put(depth=x))
+    room = info["depth"] + info["left"] if m["deep"] and info and info.get("left") else 10.0
+    _slide(ui, "Profundidad" if m["deep"] else "Altura", m["depth"], 0.1, min(room, 20.0), lambda x: put(depth=x))
     if info and info["kind"] in ("cylinder", "cone"):
         lay.addWidget(label("EN UNA CARA CURVA", "fmLbl"))
         _cards(ui, "En una cara curva", (("wrap", "wrap", "Envolver"), ("straight", "straight", "Recto")), m["way"], lambda k: put(way=k))
@@ -253,8 +293,25 @@ def fill(ui, m: dict, use, info: dict | None, bad: str = "", fid: str = "") -> N
     lay.addWidget(label("DÓNDE", "fmLbl"))
     _field(ui, "Alto de la letra" if words else "Ancho", art["size"], lambda x: draw(size=x))
     _field(ui, "Giro", m["angle"], lambda x: put(angle=x), tip="Grados")
-    if not m["center"] or any(m["move"]):
-        lay.addWidget(button("Centrar en la cara", lambda: put(center=True, move=[0.0, 0.0])))
+    row = QWidget()
+    h = QHBoxLayout(row)
+    h.setContentsMargins(0, 0, 0, 0)
+    mid = ui.rel_mid = button("Centrar en la cara", lambda: put(**{k: middle(m)[k] for k in ("center", "move", "to")}))
+    mid.setEnabled(not m["center"] or any(m["move"]) or any(m["to"]))
+    side = ui.rel_side = button("Alinear a un borde", lambda: None, "Se queda pegado aunque la pieza cambie de tamaño")
+    menu = QMenu(side)
+    for to, t in EDGES:
+        a = menu.addAction(tr(t), lambda to=to: use(beside(m, to)))
+        a.setCheckable(True)
+        a.setChecked(any(x and x == y for x, y in zip(to, m["to"])))
+    side.setMenu(menu)
+    h.addWidget(mid, 1)
+    h.addWidget(side, 1)
+    lay.addWidget(row)
+    if any(m["to"]):
+        _field(ui, "Hasta el borde", m["gap"], lambda x: put(gap=x))
+    if m["around"]:
+        _field(ui, "Libre al rodear", m["around"], lambda x: put(around=x), tip="Lo que se deja sin tocar alrededor de cada agujero, en mm. Con 0 no se rodea")
     if info:
         _notes(ui, m, info, bad, use, FPR)
     elif bad:
@@ -268,7 +325,19 @@ def fill(ui, m: dict, use, info: dict | None, bad: str = "", fid: str = "") -> N
     many = ui.rel_warns
     ui.rel_go = button(("Grabar" if m["deep"] else "Poner el relieve") if not many else ("Grabar igual" if m["deep"] else "Ponerlo igual"), v.apply, "Intro", True)
     ui.rel_go.setEnabled(bool(info and not bad))
-    lay.addWidget(ui.rel_go)
+    row = QWidget()
+    h = QHBoxLayout(row)
+    h.setContentsMargins(0, 0, 0, 0)
+    ui.rel_all = None
+    if len([w for w in many if fixes(m, info, w, FPR.least("line"))]) > 1:
+        ui.rel_all = button(tr("Probar los {} arreglos").format(len(many)), v.fix_relief, "El primero de cada aviso, uno detrás de otro. Se ve en la pieza y no graba nada", True)
+        ui.rel_go.setObjectName("")
+        h.addWidget(ui.rel_go, 1)
+        h.addWidget(ui.rel_all, 2)
+    else:
+        h.addWidget(button("Cancelar", lambda: v.set_tool("select"), "Esc"), 1)
+        h.addWidget(ui.rel_go, 2)
+    lay.addWidget(row)
 
 
 def _said(e) -> str:
@@ -304,6 +373,7 @@ def _lines(ui, art: dict, draw) -> None:
     ln, lay = art["line"], ui.p_lay
     how = lambda **k: draw(line={**ln, **k})  # noqa: E731
     _field(ui, "Grosor de la línea", ln["width"], lambda x: how(width=x))
+    _slide(ui, "Grosor de la línea", ln["width"], 0.1, 5.0, lambda x: how(width=x))
     if any(not x["closed"] for x in art["lines"]):
         lay.addWidget(label("HACIA DÓNDE · LÍNEAS ABIERTAS", "fmLbl"))
         _cards(ui, "Líneas abiertas", [(k, f"open:{k}", t) for k, t in RA.OPEN.items()], ln["open"], lambda k: how(open=k))
@@ -341,17 +411,24 @@ def _box(ui, title: str, text: str, bad: bool = False):
     return lay
 
 
-def _notes(ui, m: dict, info: dict, bad: str, use, FPR) -> None:
-    from forms_panels import button
+def warns(m: dict, info: dict) -> list[dict]:
+    """Los avisos de `relief.warn` con los mínimos del usuario."""
+    import forms_prefs as FPR
     try:
         thin = RA.stroke(RA.regions(m["art"])) if FPR.least("line") else None
     except ValueError:
         thin = None
-    ws = RL.warn(info, thin, FPR.least("line"), FPR.least("wall"), "El texto" if m["art"]["kind"] == "text" else "El dibujo")
-    ui.rel_warns = ws
+    return RL.warn(info, thin, FPR.least("line"), FPR.least("wall"), "El texto" if m["art"]["kind"] == "text" else "El dibujo")
+
+
+def _notes(ui, m: dict, info: dict, bad: str, use, FPR) -> None:
+    from forms_panels import button
+    ws = ui.rel_warns = warns(m, info)
     for w in ws:
         lay = _box(ui, w["title"], w["text"], w["bad"])
         row = QHBoxLayout()
+        if w["key"] == "thin" and m["art"]["kind"] == "text":
+            row.addWidget(button("Otra letra", lambda: ui.rel_font.showPopup()))
         for words, new in fixes(m, info, w, FPR.least("line")):
             b = button(words, lambda new=new: use(new))
             row.addWidget(b)
@@ -541,14 +618,34 @@ class Grip:
 # ------------------------------------------------------------------ lo de la ventana (`forms_view.FormsView` hereda de aquí)
 class ReliefMixin:
     rel_at: int | None = None                                    # dónde estaba el cursor del texto, mientras se escribe
+    rel_fixed: list | None = None                                # los avisos ya arreglados con «Probar los arreglos»
 
     def ask_drawing(self) -> str:
         return self._open_path(tr("Un dibujo de VECTOR o un SVG"), "Dibujos (*.pfvector *.svg)")
 
     def use_relief(self, m: dict) -> None:
         """Lo elegido en la tarjeta, o la cara tocada: se prueba, sin cambiar la receta."""
-        self.rel, self.trial, self.rel_at = m, None, None
+        self.rel, self.trial, self.rel_at, self.rel_fixed = m, None, None, None
         self.preview()
+
+    def fix_relief(self) -> None:
+        """«Probar los arreglos»: el primero de cada aviso, volviendo a medir después de cada uno."""
+        self.rel_fixed = []
+        self._next_fix()
+
+    def _next_fix(self) -> None:
+        import forms_prefs as FPR
+        t, done = self.trial, self.rel_fixed
+        info = seen(t, t["trial"]) if t and t["asked"] == self.rel else None
+        for w in warns(self.rel, info) if info else ():
+            got = fixes(self.rel, info, w, FPR.least("line")) if w["key"] not in done and w.get("depth", 1) else ()      # sin fondo bastante, pasarlo a relieve lo decide quien graba
+            if got:
+                self.rel, self.trial, self.rel_at = got[0][1], None, None
+                done.append(w["key"])
+                return self.preview()
+        self.rel_fixed = None
+        if info and warns(self.rel, info):
+            self.ui.say("Arreglado lo que se podía. Queda algún aviso: míralo en la tarjeta")
 
     def type_relief(self, words: str, at: int) -> None:
         """Mientras se escribe: se prueba al parar un momento."""
@@ -586,6 +683,8 @@ class ReliefMixin:
             self._show()
             if err:
                 self.ui.say(str(err))
+            elif self.rel_fixed is not None:
+                self._next_fix()
         self.work(lambda: self.s.trial(lambda p: D.add(p, "relief", **ask)), end)
 
     def change_relief(self, fid: str, m: dict) -> None:

@@ -107,6 +107,39 @@ class Grabar(V.Ventana):
         self.shut()
         self.assertEqual((w.rel["depth"], w.ui.rel_warns), (0.5, []))
 
+    def test_probar_los_arreglos_rodear_y_alinear(self):
+        w = self.w
+        w.change("Placa", lambda p: (box(p, 0, 0, 80, 40, 2), rod(p, "XY", 3, 10, at=(52, 20), op="cut")), True)
+        self.idle()
+        self.least.update(wall=1.5, line=0.4)
+        w.set_tool("text3d")
+        w._did("relief", {"face": next(f for f in w.v.shown.faces if f["frame"]["n"][2] > 0.9), "p": [20, 20, 2]})
+        self.text("TALLER", size=8)
+        self.assertEqual({x["key"] for x in w.ui.rel_warns} >= {"holes", "wall"}, True, w.ui.rel_warns)
+        w.ui.rel_all.click()
+        for _k in range(6):
+            self.shut()
+        self.assertEqual((w.ui.rel_warns, w.trial_bad(), w.rel["depth"], w.rel_fixed), ([], "", 0.5, None))
+        self.text("TALLER", size=8)
+        w.use_relief({**RC.middle(w.rel), "around": 0.0})
+        self.shut()
+        b = next(b for b in w.ui.rel_fix if "Rodear" in b.text())
+        b.click()
+        self.shut()
+        self.assertEqual((w.rel["around"], w.ui.rel_warns, w.trial_bad()), (1.0, [], ""))
+        self.assertIn("Libre al rodear", w.ui.card)
+        w.ui.rel_side.menu().actions()[3].trigger()                                    # abajo
+        self.shut()
+        self.assertEqual((w.rel["to"], w.trial_bad()), ([0, -1], ""))
+        self.assertAlmostEqual(min(p[1] for s in w.v.stamp.info["box"] for p in s), 5, places=3)
+        w.ui.rel_mid.click()
+        self.shut()
+        self.assertEqual(w.rel["to"], [0, 0])
+        s = w.ui.card["Profundidad:deslizador"]
+        s.setValue(12)
+        self.shut()
+        self.assertEqual((w.rel["depth"], w.trial_bad()), (1.2, ""))
+
     def test_el_marco_se_arrastra(self):
         w = self.w
         self.block(120, 60, 8)

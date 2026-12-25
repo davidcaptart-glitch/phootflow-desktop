@@ -107,6 +107,25 @@ class Solido(unittest.TestCase):
         rod(d, "XY", 1, 20, at=(40, 20), op="cut")                                     # entero dentro del dibujo
         self.assertEqual(self.put(d, (30, 20, 8), square(30, 10))[2]["holes"], 1)
 
+    def test_rodear_los_agujeros(self):
+        for deep, k in ((True, -1), (False, 1)):
+            d = self.plate()
+            rod(d, "XY", 3, 20, at=(40, 20), op="cut")
+            a, b, i, fid = self.put(d, (30, 20, 8), square(30, 20), deep=deep, depth=1.2, around=1.0)
+            self.assertEqual((b["failed"], i["holes"], i["around"], i["past"]), ([], 0, 1, False))
+            self.assertAlmostEqual(b["body"]["volume"] - a["body"]["volume"], k * 1.2 * (600 - math.pi * 16), 4)
+            if deep:
+                self.assertAlmostEqual(i["left"], 6.8, 4)
+        d = self.plate()
+        rod(d, "XY", 6, 20, at=(40, 20), op="cut")
+        self.assertIn("cae en los agujeros", self.put(d, (30, 20, 8), square(4), around=1.0)[1]["failed"][0]["message"])
+
+    def test_pegado_a_un_borde(self):
+        *_, i, _ = self.put(self.plate(), (10, 5, 8), square(10, 4), to=[-1, 1], gap=3)
+        self.assertLess(math.dist(i["frame"]["o"], (8, 35, 8)), 1e-6)
+        *_, i, _ = self.put(self.plate(), (10, 5, 8), square(10, 4), to=[1, 0], gap=3, angle=90)     # girado cuenta lo que ocupa
+        self.assertLess(math.dist(i["frame"]["o"], (75, 20, 8)), 1e-6)
+
     def test_en_un_cilindro_por_fuera_y_por_dentro(self):
         d = D.new_part()
         rod(d, "XY", 40, 60)
