@@ -15,6 +15,7 @@ Longitudes en la unidad del documento (mm en imprenta, px en pantalla), como en 
 from __future__ import annotations
 
 import copy
+import re
 import inspect
 from dataclasses import dataclass
 
@@ -360,8 +361,28 @@ def issues(doc: dict, ctx: Ctx, page: int = -1) -> list[dict]:
         except Exception as ex:  # noqa: BLE001
             out.append(GC._issue("brand", "info", f"No se pudo comprobar la marca: {type(ex).__name__}"))
     out = [x for x in out if page < 0 or x["page"] in (None, -1, page)]
+    for x in out:
+        x["text"] = flow_words(x.get("text", ""))
     order = {"error": 0, "warn": 1, "info": 2}
     return sorted(out, key=lambda x: (order[x["severity"]], x["page"] if isinstance(x["page"], int) else -1))
+
+
+_TOOL_IN_TEXT = re.compile(r"\s*\((graphics(\.[a-z_]+){2,})\)")
+
+
+def flow_words(text: str) -> str:
+    """Los avisos medidos por Graphics nombran sus herramientas («(graphics.el.set_box)»): en Flow, la de Flow que hace
+    lo mismo, o nada si Flow no la tiene. Con el nombre de Graphics, un modelo pequeño la pedía una y otra vez y se
+    quedaba en bucle (el álbum de boda del examen del PC, 39 llamadas rechazadas)."""
+    def swap(m):
+        aid = "flow." + m.group(1).split(".", 1)[1]
+        try:
+            from actions import registry as R
+            ok = R.get(aid) is not None
+        except Exception:  # noqa: BLE001
+            ok = False
+        return f" ({aid})" if ok else ""
+    return _TOOL_IN_TEXT.sub(swap, text or "")
 
 
 def check(doc, ctx: Ctx, page: int = -1) -> dict:
@@ -420,6 +441,9 @@ def continue_story(doc, ctx: Ctx, story: str) -> dict:
 
 
 # ------------------------------------------------------------------ crear: documento y páginas
+PRINT_BLEED_MM = 3          # el sangrado de un documento para imprimir que nace sin él
+
+
 def new_document(ctx: Ctx, template: str = "", preset: str = "", kind: str = "", product: str = "",
                  width=None, height=None, pages: int = 1, name: str = "", view_m=None, brand: bool = True) -> dict:
     """Documento nuevo: desde una plantilla (flow.templates.list), un tamaño predefinido, un tipo o un producto de
@@ -461,6 +485,10 @@ def new_document(ctx: Ctx, template: str = "", preset: str = "", kind: str = "",
                               unit="mm" if width else "px", pages=pages)
     if view_m is not None:
         PR.spec(doc)["view_m"] = float(view_m)
+    if doc.get("unit") == "mm" and not (doc.get("layout") or {}).get("bleed") and not product:
+        # Dossier, Manual, Portfolio y Esquema A3 nacen sin sangrado y su propia comprobación lo da por error, sin
+        # herramienta para arreglarlo: la IA se quedaba atascada. Lo que se imprime lleva los 3 mm de siempre.
+        doc.setdefault("layout", {})["bleed"] = round(G.mm_to_px(PRINT_BLEED_MM), 2)
     FT.ensure_styles(doc)
     FM.normalize(doc)
     if brand:
@@ -778,6 +806,8 @@ def _rows(data: str) -> list[list[str]]:
         raise ToolError("Sin datos: una fila por línea y las celdas separadas por «;» (o tabulador o coma).")
     if len(text) > 200_000:
         raise ToolError("Demasiados datos de una vez (200 000 caracteres como mucho).")
+    if "\n" not in text and ";" in text and " / " in text:
+        text = "\n".join(p.strip() for p in text.split(" / "))     # «A;B / x;y»: como se escribe en una frase
     first = text.splitlines()[0]
     delim = ";" if ";" in first else ("	" if "	" in first else ",")
     rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=delim)]

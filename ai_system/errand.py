@@ -283,7 +283,7 @@ def words(module: str) -> dict:
 
 
 def small_mode(provider, errand) -> bool:
-    """Paso a paso para un modelo pequeño (small.py): en los módulos que tienen sus pasos (Graphics y Vector)."""
+    """Paso a paso para un modelo pequeño (small.py): en los módulos que tienen sus pasos (Graphics, Vector y Flow)."""
     return bool(getattr(provider, "small", False)) and errand.module in SM.MODULES
 
 
