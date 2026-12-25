@@ -12,6 +12,7 @@ Los colores salen en sRGB de 8 bits: el perfil del archivo (Adobe RGB, CMYK…) 
 from __future__ import annotations
 
 import io
+import importlib
 import logging
 import os
 import warnings
@@ -45,6 +46,7 @@ FX_NAMES = {"DropShadow": "Sombra paralela", "InnerShadow": "Sombra interior", "
             "InnerGlow": "Resplandor interior", "ColorOverlay": "Superposición de color",
             "GradientOverlay": "Superposición de degradado", "PatternOverlay": "Superposición de motivo",
             "Stroke": "Trazo", "BevelEmboss": "Bisel y relieve", "Satin": "Satinado"}
+DRAWN = ("DropShadow", "OuterGlow", "Stroke", "ColorOverlay", "GradientOverlay", "PatternOverlay")     # los que se pueden pintar
 BLUR = 0.45                       # sigma del desenfoque por píxel de «tamaño» en Photoshop
 
 for _n in ("psd_tools",):         # sus avisos van al informe, no a la consola
@@ -79,6 +81,7 @@ class Node:
     mask_off: bool = False        # tenía una máscara desactivada
     vector_mask: bool = False
     fill_split: bool = False      # con efectos y relleno < 100 %: solo se ve bien aplanada
+    lost: list = field(default_factory=list)    # tras `flat`: [(qué, capa)] de dentro que no se ha podido pintar
     raw: object = None
     doc: object = None
 
@@ -143,9 +146,13 @@ class Psd:
         return _to_rgba(im, alpha, self.icc), layer.left, layer.top
 
     def _flat(self, node: Node):
+        got = _bake(node)
+        if got is not None:
+            return got
+        node.lost, skip = _unpaintable(node)
         layer = node.raw
         inside = {id(n.raw) for n in node.walk()}
-        off = {id(n.raw) for n in node.walk() if not n.visible and n is not node}
+        off = {id(n.raw) for n in node.walk() if not n.visible and n is not node} | (skip - {id(layer)})
 
         def keep(x):
             y = x
@@ -205,6 +212,124 @@ class Psd:
                 a = (255 - (255 - a.astype(np.float32)) * d / 255 + 0.5).astype(np.uint8)
                 out = int(round(255 - (255 - out) * d / 255))
         return Mask(x, y, a, out)
+
+
+def _has(module: str) -> bool:
+    try:
+        importlib.import_module(module)
+        return True
+    except ImportError:
+        return False
+
+
+def _unpaintable(node: Node) -> tuple[list, set]:
+    """([(qué, capa)], capas que hay que saltarse): lo que hay a la vista en `node` y psd-tools no pinta (o no sin scipy o aggdraw, que PhootFlow no lleva)."""
+    from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
+    sci, pen = _has("scipy"), _has("aggdraw")
+    out, skip = [], set()
+
+    def look(n):
+        if not n.visible and n is not node:
+            return
+        for name, _ in n.fx:
+            if name not in DRAWN or not sci and name in ("Stroke", "DropShadow", "OuterGlow", "GradientOverlay"):
+                out.append((FX_NAMES.get(name, name), n.name))
+        k = getattr(n.raw, "kind", "")
+        if n.kind == "adjust" and (k not in ADJUSTMENT_FUNC or not sci and k in ("curves", "brightnesscontrast", "huesaturation")):
+            out.append((n.adj_name, n.name))
+            skip.add(id(n.raw))
+        if k == "gradientfill" and not sci:
+            out.append(("Relleno de degradado", n.name))
+            skip.add(id(n.raw))
+        if n.kind == "shape" and not pen:
+            try:
+                if n.raw.has_stroke() and n.raw.stroke.enabled:
+                    out.append(("Trazo de una forma", n.name))
+            except Exception:
+                pass
+        for c in n.children:
+            look(c)
+    look(node)
+    return out, skip
+
+
+def _bake(node: Node):
+    """La capa con su sombra, resplandor, trazo y color encima ya pintados (sin psd-tools: así sale igual en todos los
+    equipos). None si lleva otra cosa."""
+    import cv2
+    fx = dict(node.fx)
+    if node.kind not in ("image", "smart", "text") or not fx or len(fx) != len(node.fx) or node.vector_mask \
+            or not set(fx) <= {"DropShadow", "OuterGlow", "Stroke", "ColorOverlay"} or any(d.get("bad") for d in fx.values()):
+        return None
+    st, ov = fx.get("Stroke"), fx.get("ColorOverlay")
+    if (st and (not st["solid"] or st["blend"] != "normal")) or (ov and ov["blend"] != "normal"):
+        return None
+    got = node.pixels()
+    if got is None:
+        return None
+    px, x, y = got
+    m = node.mask()
+    under = [fx[k] for k in ("OuterGlow", "DropShadow") if k in fx]
+    pad = int(np.ceil(max([st["size"] + 2 if st else 0] + [1.5 * d["size"] + d.get("distance", 0) + 2 for d in under])))
+    W, H = node.doc.w, node.doc.h
+    pad = min(pad, 2 * max(W, H))
+    x0, y0 = max(x - pad, -W), max(y - pad, -H)
+    x1, y1 = min(x + px.shape[1] + pad, 2 * W), min(y + px.shape[0] + pad, 2 * H)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    full = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
+    sx, sy = max(x, x0), max(y, y0)
+    part = px[sy - y:y1 - y, sx - x:x1 - x]
+    full[sy - y0:sy - y0 + part.shape[0], sx - x0:sx - x0 + part.shape[1]] = part
+    rgb, a = full[..., :3].astype(np.float32) / 255, full[..., 3].astype(np.float32) / 255
+    if m is not None:
+        mm = np.full(a.shape, m.outside, np.float32)
+        cx0, cy0 = max(m.x, x0), max(m.y, y0)
+        cx1, cy1 = min(m.x + m.a.shape[1], x1), min(m.y + m.a.shape[0], y1)
+        if cx1 > cx0 and cy1 > cy0:
+            mm[cy0 - y0:cy1 - y0, cx0 - x0:cx1 - x0] = m.a[cy0 - m.y:cy1 - m.y, cx0 - m.x:cx1 - m.x]
+        a = a * mm / 255
+
+    def color(d):
+        return np.array([int(d["color"][i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
+    layer = node.raw
+    k = a * (int(getattr(layer, "fill_opacity", 255) or 0) / 255)
+    if ov:                                                   # el relleno no afecta al color de encima
+        o = ov["opacity"] / 100
+        ka = k + a * o * (1 - k)
+        rgb = (rgb * (k * (1 - o))[..., None] + color(ov) * (a * o)[..., None]) / np.maximum(k * (1 - o) + a * o, 1e-6)[..., None]
+        k = ka
+    out, oa = rgb * k[..., None], k                          # premultiplicado
+    if st:
+        inn, ext = {"INSIDE": (st["size"], 0.0), "CENTER": (st["size"] / 2,) * 2}.get(
+            str(st["where"]).upper().replace("CENTRE", "CENTER"), (0.0, st["size"]))
+        on = (a > 0.5).astype(np.uint8)
+        o, c = st["opacity"] / 100, color(st)
+        if inn:
+            s = np.clip(inn + 1 - cv2.distanceTransform(on, cv2.DIST_L2, cv2.DIST_MASK_PRECISE), 0, 1) * a * o
+            out, oa = out * (1 - s)[..., None] + c * s[..., None], oa * (1 - s) + s
+        if ext:
+            s = np.clip(ext + 1 - cv2.distanceTransform(1 - on, cv2.DIST_L2, cv2.DIST_MASK_PRECISE), 0, 1) * (1 - a) * o
+            out, oa = out + c * s[..., None], oa + s
+    solid = k.max(initial=0) >= 0.999
+    for d in under[::-1]:                                    # la sombra, encima del resplandor
+        s = a
+        choke = d["size"] * d["choke"] / 100
+        if choke >= 1:
+            s = cv2.dilate(s, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(choke) + 1,) * 2))
+        sig = (d["size"] - choke) * BLUR
+        if sig > 0.2:
+            s = cv2.GaussianBlur(s, (0, 0), sig)
+        if d.get("distance"):
+            t = np.deg2rad(d["angle"])
+            s = cv2.warpAffine(s, np.float32([[1, 0, -np.cos(t) * d["distance"]], [0, 1, np.sin(t) * d["distance"]]]), a.shape[::-1])
+        s = s * (d["opacity"] / 100)
+        if not solid:                                        # con relleno bajo, la sombra no asoma por dentro
+            s = s * (1 - a)
+        out, oa = out + color(d) * (s * (1 - oa))[..., None], oa + s * (1 - oa)
+    node.opacity = round(layer.opacity / 2.55, 2)
+    rgb = out / np.maximum(oa, 1e-6)[..., None]
+    return (np.clip(np.dstack([rgb, oa]), 0, 1) * 255 + 0.5).astype(np.uint8), x0, y0
 
 
 def _dpi(psd) -> float:

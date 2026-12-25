@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 import edits_engine as EE
-from interchange.psd_read import BLUR, FX_NAMES, Node, Psd, match_font, open_psd, read_text
+from interchange.psd_read import BLUR, DRAWN, FX_NAMES, Node, Psd, match_font, open_psd, read_text
 from interchange.report import Report
 
 UNTESTED = ("Probado solo con archivos creados por PhootFlow: falta comprobarlo con archivos hechos en Photoshop. "
@@ -148,7 +148,7 @@ class _Builder:
         fx, bake, lost = self.effects(n)
         got = None
         if n.kind in ("shape", "fill") or n.vector_mask or bake or n.fill_split:
-            got = n.flat()
+            got = self.flat(n)
             if got is not None:
                 if n.kind in ("shape", "fill"):
                     self.rep.changed(what, "como imagen", where=n.name)
@@ -157,6 +157,8 @@ class _Builder:
                 if n.vector_mask:
                     self.rep.changed("Máscaras de trazado", "aplicadas a la imagen de la capa", where=n.name)
                 for f in bake:
+                    if (f, n.name) in n.lost:
+                        continue                                 # ya dicho
                     self.rep.changed(f, "integrado en la imagen de la capa", where=n.name)
                 lay = self.image(n, got, parent, mask=False)
             else:
@@ -182,17 +184,26 @@ class _Builder:
             lay["fx"] = fx
         return lay
 
+    def flat(self, n: Node):
+        """`n.flat()`, y al informe lo que no se haya podido pintar dentro."""
+        got = n.flat()
+        own = {FX_NAMES.get(f[0], f[0]) for f in n.fx if f[0] not in DRAWN}
+        for what, name in n.lost if got is not None else []:
+            if name == n.name and what in own and n.kind != "group":
+                continue                                         # lo suyo lo cuenta quien llama
+            self.rep.failed(what, "no se ha podido pintar en la imagen", where=name)
+        return got
+
     def effects(self, n: Node):
         """({efectos editables de EDITS}, [los que hay que integrar en la imagen], [los que no se pueden])."""
         side = max(self.psd.w, self.psd.h)
         fx, bake, lost = {}, [], []
-        drawn = {"DropShadow", "OuterGlow", "Stroke", "ColorOverlay", "GradientOverlay", "PatternOverlay"}
         names = [f[0] for f in n.fx]
         editable = set(names) <= {"DropShadow", "OuterGlow"} and len(set(names)) == len(names) and not n.fill_split \
             and not n.vector_mask and n.kind != "shape"
         for name, d in n.fx:
             nice = FX_NAMES.get(name, name)
-            if name not in drawn:
+            if name not in DRAWN:
                 lost.append(nice)
             elif editable and not d.get("bad") and d["choke"] < 1 and (
                     (name == "DropShadow" and (d["blend"] in ("normal", "linear_burn", "multiply")))
@@ -251,7 +262,7 @@ class _Builder:
         if why or got is None:
             if got is not None:
                 fx, bake, lost = self.effects(n)
-                flat = n.flat() if bake or n.vector_mask or n.fill_split else None
+                flat = self.flat(n) if bake or n.vector_mask or n.fill_split else None
                 img = self.image(n, flat or got, parent, mask=flat is None)
                 if fx:
                     img["fx"] = fx
@@ -341,7 +352,7 @@ class _Builder:
                 self.add(n.children, parent)
                 return
         if why:
-            got = n.flat()
+            got = self.flat(n)
             if got is not None:
                 self.image(n, got, parent, mask=False)
                 self.rep.changed("Grupos", f"como imagen: {why}. Sus capas van también, en un grupo oculto", where=n.name)

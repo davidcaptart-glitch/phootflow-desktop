@@ -13,6 +13,11 @@ from psd_tools.psd.engine_data import EngineData
 from psd_tools.psd.tagged_blocks import TypeToolObjectSetting
 
 W, H = 480, 320
+try:
+    import scipy  # noqa: F401 - psd-tools la usa para curvas, tono y efectos; PhootFlow no la lleva
+    SCIPY = True
+except ImportError:
+    SCIPY = False
 
 
 def scene(w=W, h=H, seed=1):
@@ -110,7 +115,7 @@ def effects(l, shadow=None, stroke=None, overlay=None, bevel=False):
         it[b"DrSh"] = D.Descriptor(classID=b"DrSh", items=d.items())
     if stroke:
         d = base(b"Nrml")
-        d.update({b"Styl": D.Enumerated(b"FStl", b"OutF"), b"PntT": D.Enumerated(b"FrFl", b"SClr"), b"Opct": _pc(100),
+        d.update({b"Styl": D.Enumerated(b"FStl", stroke.get("where", b"OutF")), b"PntT": D.Enumerated(b"FrFl", b"SClr"), b"Opct": _pc(100),
                   b"Sz  ": _px(stroke["size"]), b"Clr ": _color(stroke["color"])})
         it[b"FrFX"] = D.Descriptor(classID=b"FrFX", items=d.items())
     if overlay:
