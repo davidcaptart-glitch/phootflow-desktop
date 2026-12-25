@@ -10,7 +10,7 @@ import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
-from PySide6.QtCore import QPointF  # noqa: E402
+from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -152,6 +152,19 @@ class TestEngine(Tmp):
         self.assertLess(out[h // 2, w // 2], 0.1)
         self.assertGreater(out[int(0.9 * h), int(0.15 * w)], 0.9)
 
+    def test_pressure_strokes(self):
+        """Con la presión del lápiz el trazo es más fino donde se apretó menos; sin ella, igual que siempre."""
+        old = {"op": "add", "r": 0.03, "pts": [[0.2, 0.5], [0.8, 0.5]]}
+        self.assertEqual(PM.clean_cutout({"strokes": [old]})["strokes"][0]["pts"], old["pts"])
+        m0 = C.stroke_mask((300, 400), old)
+        full = C.stroke_mask((300, 400), {**old, "pts": [[0.2, 0.5, 1.0], [0.8, 0.5, 1.0]]})
+        self.assertLess(np.abs(m0 - full).mean(), 0.01)
+        st = PM.clean_cutout({"strokes": [{"op": "add", "r": 0.03, "pts": [[0.2, 0.5, 0.25], [0.8, 0.5, 1.0]]}]})
+        self.assertEqual(st["strokes"][0]["pts"][0], [0.2, 0.5, 0.25])
+        m = C.stroke_mask((300, 400), st["strokes"][0])
+        thin, thick = (m[:, 90] > .5).sum(), (m[:, 310] > .5).sum()
+        self.assertLess(thin, thick * 0.6)
+
     def test_save_derived_never_touches_original(self):
         doc, p, im = self.project()
         photo = PM.image_path(doc, im)
@@ -236,6 +249,48 @@ class TestPage(Tmp):
         self.assertEqual(cv.zoom, cv.MAX_ZOOM)
         cv.fit()
         self.assertEqual(cv.zoom, 1.0)
+        # el lápiz: la presión va en el trazo y la goma quita aunque el pincel sea «Añadir»
+        from PySide6.QtCore import QEvent
+
+        class Pen:
+            def __init__(self, t, x, y, p, eraser=False):
+                self.t, self.q, self.p, self.er = t, QPointF(x, y), p, eraser
+
+            def type(self):
+                return self.t
+
+            def position(self):
+                return self.q
+
+            def pressure(self):
+                return self.p
+
+            def pointerType(self):
+                from PySide6.QtGui import QPointingDevice
+                return QPointingDevice.PointerType.Eraser if self.er else QPointingDevice.PointerType.Pen
+
+            def pointingDevice(self):
+                return None
+
+            def buttons(self):
+                return Qt.LeftButton
+
+            def accept(self):
+                pass
+        cv._input = None
+        got = []
+        cv.stroked.disconnect()
+        cv.stroked.connect(got.append)
+        cv.mode = "add"
+        for ev in (Pen(QEvent.TabletPress, 280, 250, 0.2), Pen(QEvent.TabletMove, 300, 250, 0.6),
+                   Pen(QEvent.TabletMove, 320, 250, 1.0), Pen(QEvent.TabletRelease, 320, 250, 0.0)):
+            cv.tabletEvent(ev)
+        self.assertEqual(got[0]["op"], "add")
+        self.assertEqual([len(q) for q in got[0]["pts"]], [3] * len(got[0]["pts"]))
+        self.assertLess(got[0]["pts"][0][2], got[0]["pts"][-1][2])
+        for ev in (Pen(QEvent.TabletPress, 300, 250, 1.0, True), Pen(QEvent.TabletRelease, 300, 250, 0.0, True)):
+            cv.tabletEvent(ev)
+        self.assertEqual(got[1]["op"], "remove")
         pg.ch_jpg.setChecked(True)
         pg.save()
         self.assertEqual(len(PM.derived(self.v.doc, p["id"], im["id"], "cutout")), 2)

@@ -110,10 +110,14 @@ def _stroke(st) -> dict | None:
         return None
     pts = []
     for q in st.get("pts") or []:
-        if isinstance(q, (list, tuple)) and len(q) == 2:
+        if isinstance(q, (list, tuple)) and len(q) in (2, 3):     # 3.º = parte del radio con la presión del lápiz
             u, v = _num(q[0]), _num(q[1])
             if u is not None and v is not None:
-                pts.append([round(min(1.5, max(-0.5, u)), 5), round(min(1.5, max(-0.5, v)), 5)])
+                p = [round(min(1.5, max(-0.5, u)), 5), round(min(1.5, max(-0.5, v)), 5)]
+                k = _num(q[2]) if len(q) == 3 else None
+                if k is not None:
+                    p.append(round(min(1.0, max(0.05, k)), 3))
+                pts.append(p)
     if not pts:
         return None
     r = _num(st.get("r"), 0.02)

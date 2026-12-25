@@ -24,6 +24,11 @@ BACK_NAMES = {"court": "Cancha", "white": "Blanco", "black": "Negro", "vivid": "
 BRUSH, LASSO, TOUCH = "brush", "lasso", "touch"
 
 
+def pressure_factor(pressure: float) -> float:
+    """Cuánto del radio pinta el lápiz con esa presión (0..1): común a los pinceles de recorte."""
+    return 0.25 + 0.75 * max(0.0, min(1.0, float(pressure)))
+
+
 class BrushCanvas(QWidget):
     changed = Signal()                     # algo del recorte cambió (para habilitar deshacer, contar…)
     view_changed = Signal()
@@ -192,7 +197,7 @@ class BrushCanvas(QWidget):
     def _radius_img(self, pressure: float) -> float:
         r = self.size_px / self.scale
         if self.use_pressure:
-            r *= 0.25 + 0.75 * pressure
+            r *= pressure_factor(pressure)
         return max(0.5, r)
 
     def _press(self, pos, pressure=1.0, eraser=False):

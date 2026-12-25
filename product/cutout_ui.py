@@ -68,7 +68,15 @@ class CutoutCanvas(QWidget):
         self.zoom = 1.0                       # sobre el encaje
         self.center: QPointF | None = None    # punto de la foto (px) en el centro; None = encajada
         self._pts: list[QPointF] = []
+        self._prs: list[float] = []           # parte del radio de cada punto (lápiz); vacío con el ratón
+        self._op = ""                          # lo que hace el trazo en curso (la goma quita)
         self._hover: QPointF | None = None
+        self.setAttribute(Qt.WA_TabletTracking, True)
+        try:                                   # la presión con la curva de cada lápiz, como el pincel del equipo
+            from draw.qt_input import TabletInput
+            self._input = TabletInput()
+        except Exception:                      # noqa: BLE001 - sin el motor de dibujo, la presión tal cual
+            self._input = None
         self._pan: QPointF | None = None
         self._space = False
 
@@ -150,15 +158,18 @@ class CutoutCanvas(QWidget):
             else:
                 self._checker(p, r)
             p.drawImage(r, self.img)
-        if self.mode and len(self._pts) > 0:
-            col = QColor(theme.OK if self.mode == "add" else theme.DANGER)
+        if self._op and len(self._pts) > 0:
+            col = QColor(theme.OK if self._op == "add" else theme.DANGER)
             col.setAlpha(140)
-            pen = QPen(col, self.size_px * 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            ks = self._prs or [1.0] * len(self._pts)
+            pen = QPen(col, self.size_px * 2 * ks[0], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             p.setPen(pen)
             if len(self._pts) == 1:
                 p.drawPoint(self._pts[0])
             else:
-                for a, b in zip(self._pts, self._pts[1:]):
+                for a, b, ka, kb in zip(self._pts, self._pts[1:], ks, ks[1:]):
+                    pen.setWidthF(self.size_px * (ka + kb))
+                    p.setPen(pen)
                     p.drawLine(a, b)
         if self.mode and self._hover is not None and self._pan is None:
             p.setPen(QPen(QColor(theme.TEXT), 1))
@@ -206,7 +217,7 @@ class CutoutCanvas(QWidget):
             self.setCursor(Qt.ClosedHandCursor)
             return
         if self.mode and e.button() == Qt.LeftButton and self._rect().contains(e.position()):
-            self._pts = [e.position()]
+            self._pts, self._prs, self._op = [e.position()], [], self.mode
             self.update()
 
     def mouseMoveEvent(self, e) -> None:
@@ -231,13 +242,53 @@ class CutoutCanvas(QWidget):
             self._pan = None
             self.setCursor(Qt.OpenHandCursor) if self._space else self.unsetCursor()
             return
+        self._finish()
+
+    def _finish(self) -> None:
         if not self._pts:
             return
         r = self._rect()
-        pts = [[(q.x() - r.left()) / r.width(), (q.y() - r.top()) / r.height()] for q in self._pts[::2] + self._pts[-1:]]
-        self._pts = []
+        idx = list(range(0, len(self._pts), 2)) + [len(self._pts) - 1]
+        pts = [[(self._pts[i].x() - r.left()) / r.width(), (self._pts[i].y() - r.top()) / r.height()]
+               + ([round(self._prs[i], 3)] if self._prs else []) for i in idx]
+        op = self._op
+        self._pts, self._prs, self._op = [], [], ""
         self.update()
-        self.stroked.emit({"op": self.mode, "r": self.size_px / max(r.width(), r.height()), "pts": pts})
+        self.stroked.emit({"op": op, "r": self.size_px / max(r.width(), r.height()), "pts": pts})
+
+    # ------------------------------------------------------------------ lápiz
+    def tabletEvent(self, e) -> None:
+        """Lápiz: la presión hace el trazo más fino o más grueso y la goma (o un botón del lápiz) quita, aunque el
+        pincel esté en «Añadir» o en «Sin pincel». Lo mismo que el pincel del equipo (`cutout_brush_ui`)."""
+        from cutout_brush_ui import pressure_factor
+        from draw.qt_input import buttons_mask, is_eraser
+        from PySide6.QtCore import QEvent
+        t, pos = e.type(), e.position()
+        pr = float(e.pressure())
+        if self._input is not None:
+            try:
+                pr = self._input.pressure(e)
+            except Exception:                  # noqa: BLE001
+                pass
+        eraser = is_eraser(e) or bool(buttons_mask(e))
+        self._hover = pos
+        if t == QEvent.TabletPress:
+            op = "remove" if eraser else self.mode
+            if self._space and self.zoom > 1.0001:
+                self._pan = pos
+            elif op and self._rect().contains(pos):
+                self._pts, self._prs, self._op = [pos], [pressure_factor(pr)], op
+        elif t == QEvent.TabletMove:
+            if self._pan is not None:
+                self.mouseMoveEvent(e)
+            elif self._pts:
+                self._pts.append(pos)
+                self._prs.append(pressure_factor(pr))
+        elif t == QEvent.TabletRelease:
+            self._pan = None
+            self._finish()
+        self.update()
+        e.accept()
 
 
 class CutoutPage(VK.Page):
@@ -540,9 +591,13 @@ class CutoutPage(VK.Page):
 
         def run():
             try:
-                self.bridge.done.emit(gen, self._compute(photo, s), None)
+                res, err = self._compute(photo, s), None
             except Exception as e:
-                self.bridge.done.emit(gen, None, str(e))
+                res, err = None, str(e)
+            try:
+                self.bridge.done.emit(gen, res, err)
+            except RuntimeError:                      # la página ya se cerró
+                pass
         threading.Thread(target=run, daemon=True).start()
 
     def _done(self, gen: int, res, err) -> None:

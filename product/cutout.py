@@ -245,6 +245,19 @@ def stroke_mask(shape, st: dict) -> np.ndarray:
     long_side = max(h, w)
     r = max(1, int(round(st["r"] * long_side)))
     m = np.zeros((h, w), np.uint8)
+    if any(len(q) > 2 for q in st["pts"]):                  # con la presión del lápiz: el radio cambia por punto
+        pts = [(int(round(q[0] * w)), int(round(q[1] * h)), max(1, int(round(r * (q[2] if len(q) > 2 else 1.0)))))
+               for q in st["pts"]]
+        for (x0, y0, r0), (x1, y1, r1) in zip(pts, pts[1:]):   # el radio cambia poco a poco a lo largo del tramo
+            n = max(1, int(np.hypot(x1 - x0, y1 - y0) / max(1.0, 0.4 * min(r0, r1))))
+            for t in np.linspace(0.0, 1.0, n + 1):
+                cv2.circle(m, (int(round(x0 + (x1 - x0) * t)), int(round(y0 + (y1 - y0) * t))),
+                           max(1, int(round(r0 + (r1 - r0) * t))), 255, -1, cv2.LINE_AA)
+        for x, y, rr in pts:
+            cv2.circle(m, (x, y), rr, 255, -1, cv2.LINE_AA)
+        f = m.astype(np.float32) / 255.0
+        soft = max(0.0, 0.12 * r)
+        return cv2.GaussianBlur(f, (0, 0), soft) if soft > 0.5 else f
     pts = [(int(round(u * w)), int(round(v * h))) for u, v in st["pts"]]
     if len(pts) == 1:
         cv2.circle(m, pts[0], r, 255, -1, cv2.LINE_AA)
