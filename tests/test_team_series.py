@@ -105,7 +105,9 @@ class TestTeamSeries(unittest.TestCase):
             self.assertAlmostEqual(tm["x"] + tm["w"] / 2, W / 2, 0)                       # centrado
             self.assertTrue(abs(tm["h"] / H - TS.WIDE_TEAM_H) < 0.01 or abs(tm["w"] / W - TS.WIDE_TEAM_W) < 0.01)
             self.assertFalse(by["word"].get("stroke_w") or by["word"].get("outline_w"))  # sin borde: neblina
-            self.assertEqual(by["word"]["tfx"]["type"], "glow")
+            self.assertEqual(by["word"]["tfx"]["type"], "mist")
+            self.assertGreater(by["word"]["tfx"]["blur"], 5)
+            self.assertEqual((by["word"]["grad"]["c1"], by["word"]["grad"]["c2"]), ("#F7F7F7", "#B3B3B3"))
             self.assertAlmostEqual((tm["y"] + tm["h"]) / H, TS.WIDE_FEET, 2)               # pies en el suelo
             self.assertFalse(by["bg"]["champ"]["painted"])
             roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
@@ -116,6 +118,14 @@ class TestTeamSeries(unittest.TestCase):
         self.assertAlmostEqual(heads[0], TS.WIDE_WORD_TOP, 2)
         self.assertIn("se amplía", TS.bg_warning(bgp, "wide"))
         self.assertEqual(TS.bg_warning(bgp, "nada") != "", True)
+
+    def test_mist_paints_two_soft_layers(self):
+        import graphics_textfx as FXT
+        el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",
+              "color": "#FFFFFF", "tfx": {"type": "mist", "blur": 30, "alpha": 70, "color": "#2B7533"}}
+        blurs = [L for L in FXT.layers(el) if L["k"] == "blur"]
+        self.assertEqual(len(blurs), 2)
+        self.assertAlmostEqual(blurs[0]["r"], blurs[1]["r"] * 2.5, 3)
 
     def test_level_tilted_group(self):
         import champions as CH

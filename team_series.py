@@ -100,6 +100,14 @@ def cut_photo(path: str, folder: str, side: int = 3000) -> tuple[str, str, dict]
     return png, mp, GC.measure(a, objs)
 
 
+def mist_color(c: str) -> str:
+    """El color de la neblina: el del club, más oscuro (sobre el fondo suma luz sin quemar)."""
+    c = c.lstrip("#")
+    r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+    m = 0.46 * 255 / max(1, r, g, b)
+    return "#%02X%02X%02X" % tuple(int(round(v * m)) for v in (r, g, b))
+
+
 def bg_warning(path: str, size: str) -> str:
     """Aviso si una imagen de fondo es pequeña para la medida del cartel ("" si vale)."""
     import graphics_engine as G
@@ -289,6 +297,8 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     word["y"] = H * WIDE_WORD_TOP - cap_top
     gx0, gy0, gx1, gy1 = _glyphs(word)
     gh = gy1 - gy0
+    if isinstance(word.get("tfx"), dict) and word["tfx"].get("type") == "mist":   # neblina: σ 30 y 75 px a 2048
+        word["tfx"]["blur"] = round(min(100.0, 2 * 30 * W / 2048 / (word["size"] * 0.003)), 1)
     h0, w0, cx = word["h"], word["w"], word["x"] + word["w"] / 2     # caja ceñida a las letras: no pisa la etiqueta
     for k in (1.03, 1.06, 1.12):
         nw = (gx1 - gx0) * k
@@ -346,7 +356,7 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
             if (e.get("champ") or {}).get("role") in ("sub", "rule"):
                 e["fill" if e.get("type") == "shape" else "color"] = cols[0]
             elif (e.get("champ") or {}).get("role") == "word" and isinstance(e.get("tfx"), dict):
-                e["tfx"]["color"] = cols[0]
+                e["tfx"]["color"] = mist_color(cols[0])
     by["word"]["text"] = split_word(word_of(s, it))
     by["sub"]["text"] = (it.get("sub") or "").strip().upper()
     by["year"]["text"] = s.get("season") or "26/27"

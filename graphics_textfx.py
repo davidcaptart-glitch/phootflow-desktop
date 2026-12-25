@@ -28,6 +28,7 @@ FX = OrderedDict([
     ("neon", ("Neón", {"amount": 50})),
     ("glitch", ("Distorsión", {"offset": 30, "dir": 0, "pair": "cian-magenta"})),
     ("glow", ("Resplandor", {"blur": 50, "alpha": 80, "color": "#FFE066"})),
+    ("mist", ("Neblina", {"blur": 30, "alpha": 70, "color": "#2B7533"})),
     ("extrude", ("3D", {"depth": 50, "dir": 45, "color": "#05070F"})),
 ])
 
@@ -221,6 +222,11 @@ def layers(el: dict) -> list[dict]:
         r = max(0.5, float(p["blur"]) * s * 0.003)
         out.append({"k": "blur", "path": path, "color": c, "r": r, "dx": 0, "dy": 0})
         out.append({"k": "blur", "path": path, "color": c, "r": r * 0.35, "dx": 0, "dy": 0})
+    elif t == "mist":                     # neblina ancha y suave detrás (dos desenfoques: cerca y lejos)
+        r = max(0.5, float(p["blur"]) * s * 0.003)
+        a = float(p["alpha"]) / 100
+        out.append({"k": "blur", "path": path, "color": _hex(_col(p["color"], a * 0.514)), "r": r * 2.5, "dx": 0, "dy": 0})
+        out.append({"k": "blur", "path": path, "color": _hex(_col(p["color"], a * 0.486)), "r": r, "dx": 0, "dy": 0})
     elif t == "extrude":
         depth = float(p["depth"]) * s * 0.003
         step = max(0.6, s * 0.006)
