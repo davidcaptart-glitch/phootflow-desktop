@@ -81,7 +81,7 @@ class Recorrido(unittest.TestCase):
         while calm < 5:
             self.assertLess(time.time(), end, "no acaba")
             QApplication.processEvents()
-            busy = self.v._busy or self.v.cutout.timer.isActive() or self.v.shop._running() or self.v.shop._poll.isActive() \
+            busy = self.v._busy or self.v.running() or self.v.cutout.timer.isActive() or self.v.shop._running() or self.v.shop._poll.isActive() \
                 or self.v.cutout.status.text() == "Calculando…"
             calm = 0 if busy else calm + 1
             time.sleep(0.01)
@@ -126,6 +126,25 @@ class Recorrido(unittest.TestCase):
         self.wait()
         v.cutout.save()
         self.assertEqual(v.cutout.cut_rest(), len(orig) - 1)
+        self.assertFalse(v.cutout.work_bar.isHidden())
+        v.new_project()                                 # mientras trabaja no se cambia de proyecto
+        self.assertIn("Espera a que acabe", self.said[-1])
+        while v._bg["jobs"] < 1:
+            QApplication.processEvents()
+        v.pick_product(v.doc["products"][2]["id"])      # pero sí se sigue trabajando
+        v._set_product(tags=["nuevo"])
+        self.close()                                    # y cerrar a mitad deja apuntado lo hecho
+        v = self.open()
+        self.assertEqual(v.doc["products"][2]["tags"], ["nuevo"])
+        left = len(C.pending(v.doc))
+        self.assertTrue(0 < left < len(orig) - 1, left)
+        v.frame.go("cutout")
+        v.cutout._set(method="classic")
+        self.wait()
+        v.cutout.cut_rest()
+        self.wait()
+        if C.pending(v.doc):                            # la que se estaba viendo se guarda a mano
+            v.cutout.save()
         self.assertEqual(C.pending(v.doc), [])
         cut = next(x for x in v.doc["products"][0]["images"] if x["process"] == "cutout")
         t = cv2.imread(PT.thumbnail(self.cfg, v.doc["assets"][cut["asset"]]))
@@ -135,8 +154,11 @@ class Recorrido(unittest.TestCase):
         v.scene._set(background="gris_estudio")
         v.scene.save()
         self.assertEqual(v.scene.use_on_all(), self.PRODUCTS)
+        self.wait()
+        self.assertTrue(all(any(x["process"] == "scene" for x in p["images"]) for p in v.doc["products"]))
         self.answer = QMessageBox.No                    # la suya no se cambia sin permiso
         self.assertEqual(v.scene.use_on_all(), 1)
+        self.wait()
         self.assertIn("ya tienen su escena", self.asked[-1])
         self.answer = QMessageBox.Yes
         # la tienda: revisar y guardar un producto; después todos, y cerrar a mitad

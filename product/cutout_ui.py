@@ -8,6 +8,7 @@ contador de generación: lo que llega tarde de una petición anterior se tira. `
 """
 from __future__ import annotations
 
+import copy
 import os
 import threading
 
@@ -22,6 +23,7 @@ import product.model as PM
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+from product.work import WorkBar
 from textos import claro
 
 SLIDERS = (("shift", "Crecer / encoger", -20, 20, "Mueve el borde hacia fuera (+) o hacia dentro (−)"),
@@ -308,6 +310,8 @@ class CutoutPage(VK.Page):
         self.b_rest = self.ghost("Recortar las que faltan")
         self.b_rest.setToolTip("Con estos ajustes, sin tus trazos de pincel. Luego las miras una a una")
         self.b_rest.clicked.connect(lambda: self.cut_rest())
+        self.work_bar = WorkBar()
+        self.add(self.work_bar)
         self.bridge = _Bridge()
         self.bridge.done.connect(self._done)
         self.timer = QTimer(self, singleShot=True, interval=150, timeout=self.render)
@@ -437,7 +441,7 @@ class CutoutPage(VK.Page):
         self.s = dict(im["cutout"]) if im and im.get("cutout") else dict(PM.CUTOUT_DEFAULTS)
         self.result = None
         self._sync_controls()
-        self.b_save.setEnabled(im is not None)
+        self.b_save.setEnabled(im is not None and not self.work_bar.isVisibleTo(self))
         self.b_rest.setVisible(bool(self.view.doc and any(self._rest())))
         if im is None:
             self.canvas.set_images(None, None)
@@ -657,25 +661,40 @@ class CutoutPage(VK.Page):
         return [x for x in C.pending(self.view.doc) if x[1] != cur] if self.view.doc else []
 
     def cut_rest(self) -> int:
-        """«Recortar las que faltan»: todas las fotos del proyecto sin recorte (o con uno viejo, con sus ajustes)."""
+        """«Recortar las que faltan»: todas las fotos del proyecto sin recorte (o con uno viejo, con sus ajustes), en segundo
+        plano. Devuelve cuántas se van a hacer."""
         jobs = self._rest()
-        if not jobs or not self.view.folder_ok() or self._need_model():
+        if not jobs or not self.view.free() or not self.view.folder_ok() or self._need_model():
             return 0
         base = dict(self.s, strokes=[])
-        doc = self.view.doc
+        doc = copy.deepcopy(self.view.doc)              # tú puedes seguir cambiando cosas mientras
+        names = {j: os.path.basename(PM.image_path(doc, PM.image(doc, *j))) for j in jobs}
 
         def one(job):
             im = PM.image(doc, *job)
-            return C.save(doc, *job, im.get("cutout") or base, ("transparent",))
-        res = self.view.work("Recortando…", jobs, one)
-        n = sum(not r[2] for r in res)
-        if n:
-            self.view._changed("Recortar las que faltan")
-            self.view._refresh_images()
-            self.view._refresh_dashboard()
-        self.b_rest.setVisible(any(self._rest()))
-        self.status.setText((PM.n_of(n, "foto recortada", "fotos recortadas") + ". Míralas una a una: el fondo parecido al "
-                             "producto confunde.") if n else "No se ha recortado ninguna.")
-        self.view.say_errors("Estas no se han podido recortar:",
-                             [f"{os.path.basename(PM.image_path(doc, PM.image(doc, *j)))}: {e}" for j, _r, e in res if e])
-        return n
+            return [(PM.image_path(doc, d), d["made_from"], im["cutout"])
+                    for d in C.save(doc, *job, im.get("cutout") or base, ("transparent",))]
+
+        def step(job, made):
+            for path, look, s in made:
+                PM.put_derived(self.view.doc, *job, path, "cutout", look, s)
+            self.view._changed("Recortar las que faltan", key="cut-rest")      # si se corta, se sabe qué está hecho
+
+        def done(n, errors, stopped):
+            self._saving(False)
+            if n:
+                self.view._refresh_images()
+                self.view._refresh_dashboard()
+            self.b_rest.setVisible(any(self._rest()))
+            t = PM.n_of(n, "foto recortada", "fotos recortadas") if n else "No se ha recortado ninguna"
+            self.view.saved_lbl.setText(t)
+            self.status.setText(t + (". Parado: puedes seguir luego." if stopped else ".") + (" Míralas una a una: el fondo "
+                                "parecido al producto confunde." if n else ""))
+            self.view.say_errors("Estas no se han podido recortar:", [f"{names[j]}: {e}" for j, e in errors])
+        self._saving(True)
+        self.view.background(self.work_bar, "Recortando…", jobs, one, step, done)
+        return len(jobs)
+
+    def _saving(self, on: bool) -> None:
+        self.b_save.setEnabled(not on and self._image() is not None)
+        self.b_rest.setEnabled(not on)

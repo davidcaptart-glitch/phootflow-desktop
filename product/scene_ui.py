@@ -7,6 +7,7 @@ escena guardada a Edits para retocarla. Sin estilos propios: kit de los workspac
 """
 from __future__ import annotations
 
+import copy
 import os
 
 import cv2
@@ -19,6 +20,7 @@ import product.model as PM
 import product.scene as SC
 import theme
 import workspaces.view_kit as VK
+from product.work import WorkBar
 from textos import claro
 
 PREVIEW = 720
@@ -70,6 +72,8 @@ class ScenePage(VK.Page):
         self.full = (1, 1)
         self.b_save = self.primary("  Guardar escena", "save", "Hace la escena a su tamaño y la guarda en «Escenas»")
         self.b_save.clicked.connect(self.save)
+        self.work_bar = WorkBar()
+        self.add(self.work_bar)
         self.timer = QTimer(self, singleShot=True, interval=80, timeout=self.render)
         self.sync = False
 
@@ -174,7 +178,7 @@ class ScenePage(VK.Page):
         self.s = dict(im["scene"]) if im and im.get("scene") else dict(SC.DEFAULTS)
         self.small = None
         self._sync_controls()
-        self.b_save.setEnabled(im is not None)
+        self.b_save.setEnabled(im is not None and not self.work_bar.isVisibleTo(self))
         self._refresh_edits()
         if im is None:
             self.preview.img = None
@@ -212,7 +216,7 @@ class ScenePage(VK.Page):
     def use_on_all(self) -> int:
         import product.catalog as CT
         doc = self.view.doc
-        if doc is None or not self.view.folder_ok():
+        if doc is None or not self.view.free() or not self.view.folder_ok():
             return 0
         new, have = CT.scene_plan(doc)
         cur = self.c_prod.currentData()
@@ -227,19 +231,41 @@ class ScenePage(VK.Page):
             others = others if r == QMessageBox.Yes else []
         todo = set(new) | set(others) | {p for p in have if p == cur}
         s = dict(self.s)
-        res = self.view.work("Poniendo la escena…", [p["id"] for p in doc["products"] if p["id"] in todo],
-                             lambda pid: CT.apply_scene(doc, s, {pid}))
-        done = [x for _j, r, _e in res if r for x in r[0]]
-        skipped = [x for _j, r, _e in res if r for x in r[1]] + [e for _j, _r, e in res if e]
+        snap = copy.deepcopy(doc)                       # tú puedes seguir cambiando cosas mientras
+        names = {p["id"]: p["name"] for p in doc["products"]}
+        skipped, made = [], [0]
+
+        def one(pid):
+            made, bad = CT.apply_scene(snap, s, {pid})
+            return [(im["derived_from"], PM.image_path(snap, im), im["made_from"]) for im in made], bad
+
+        def step(pid, res):
+            for iid, path, look in res[0]:
+                PM.put_derived(self.view.doc, pid, iid, path, "scene", look, s)
+            skipped.extend(res[1])
+            made[0] += len(res[0])
+            self.view._changed("Escena en todos", key="scene-all")     # si el programa se corta, se sabe qué está hecho
         no_cut = len(doc["products"]) - len(new) - len(have)
         if no_cut:
             skipped.append("un producto no tiene recorte" if no_cut == 1 else f"{no_cut} productos no tienen recorte")
-        self.view._changed("Escena en todos")
-        self.view._refresh_images()
-        self.view._refresh_dashboard()
-        self.status.setText(f"Escena puesta en {len(done)} producto{'s' if len(done) != 1 else ''}"
-                            + (" · " + "; ".join(skipped) if skipped else "."))
-        return len(done)
+        jobs = [p["id"] for p in doc["products"] if p["id"] in todo]
+
+        def done(n, errors, stopped):
+            n = made[0]
+            bad = skipped + [f"{names[j]}: {e}" for j, e in errors]
+            self.b_save.setEnabled(self._image() is not None)
+            self.view._refresh_images()
+            self.view._refresh_dashboard()
+            self._refresh_edits()
+            t = f"Escena puesta en {PM.n_of(n, 'producto')}"
+            self.view.saved_lbl.setText(t)
+            self.status.setText(t + (" · parado: puedes seguir luego" if stopped else "")
+                                + (" · " + "; ".join(bad[:4]) + (f" y {len(bad) - 4} más" if len(bad) > 4 else "") if bad else ".")
+                                )
+        self.b_save.setEnabled(False)
+        if not self.view.background(self.work_bar, "Poniendo la escena…", jobs, one, step, done):
+            self.b_save.setEnabled(self._image() is not None)
+        return len(jobs)
 
     def use_prepared(self, key: str) -> None:
         if not key:

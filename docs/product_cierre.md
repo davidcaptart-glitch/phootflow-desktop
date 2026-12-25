@@ -13,7 +13,7 @@ foto cambiada, carpeta movida, versión anterior, lista y catálogo. Medido con 
 | **Al mover la carpeta**, la tienda se guardaba otra vez con «-2» y el trabajo a medias iba a la carpeta de antes | Mover la carpeta y «Hacer todas» | Se da cuenta, pregunta dónde está y sigue con los mismos archivos |
 | Con la carpeta movida, guardar **creaba otra en el sitio de antes** | Mover la carpeta y guardar un recorte | No guarda hasta saber dónde está |
 | Volver a una versión de antes de mover la carpeta perdía las fotos | Versión, mover, volver | Usa la carpeta de ahora |
-| Había que **recortar las fotos una a una** | Un catálogo de 300 | «Recortar las que faltan», con «Parar» |
+| Había que **recortar las fotos una a una** | Un catálogo de 300 | «Recortar las que faltan», en segundo plano y con «Parar». «Usar en todos», igual |
 | «Usar en todos» **cambiaba sin preguntar** las escenas que ya tenían los demás | Dos productos con escena propia | Pregunta; con «No», solo la pone en los que no tienen |
 | Al guardar el recorte, la escena o la tienda, **la ventana se paraba** | Fotos grandes | Sigue viva y dice por cuál va |
 | **«Todos los productos» tardaba 10 s** en salir | 100 productos | Alrededor de 1 s; las miniaturas llegan después |
@@ -45,8 +45,6 @@ Pide lámina o decisión:
 
 - Comparar variantes lado a lado, galerías y más datos por producto (precio, textos).
 - Las secciones «Iluminación virtual», «Variantes», «Visualización 3D» y «Mockups y catálogos», que se ven con candado.
-- «Recortar las que faltan» y «Usar en todos» ocupan la ventana mientras trabajan. Se pueden parar y seguir luego. Hacerlo en
-  segundo plano, como «Hacer todas», pide decidir cómo se enseña.
 
 ## Lo que solo se sabrá con un trabajo real
 

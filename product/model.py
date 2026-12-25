@@ -459,6 +459,17 @@ def add_derived(doc: dict, pid: str, src_iid: str, path: str, process: str) -> d
     return im
 
 
+def put_derived(doc: dict, pid: str, src_iid: str, path: str, process: str, made_from: str, settings: dict) -> bool:
+    """Apunta en el proyecto un recorte o una escena hechos aparte. Si entretanto quitaste la foto o el producto, no hace nada
+    (el archivo se queda en su carpeta)."""
+    src = image(doc, pid, src_iid)
+    if src is None:
+        return False
+    add_derived(doc, pid, src_iid, path, process)["made_from"] = made_from
+    src[process] = settings
+    return True
+
+
 def links(doc: dict, images: list[dict] | None = None) -> dict:
     """{id de imagen: «ok» | «modified» | «missing»}; de todo el proyecto o solo de `images`."""
     if images is None:

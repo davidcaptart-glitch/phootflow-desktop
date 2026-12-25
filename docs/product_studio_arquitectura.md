@@ -207,4 +207,4 @@ Repaso entero en `docs/product_cierre.md`; prueba en `tests/test_product_recorri
 - Tienda: `shop._here` busca lo apuntado en la carpeta de ahora si el proyecto se movió; `shop.keep` guarda y apunta en el acto;
   `_change` = todo cambio del apunte, con candado (la ventana y el lote a la vez). Una escena retocada en Edits es
   `kind="retouched"`: sin comparar con el recorte.
-- `product/work.py` (`WorkMixin`): `work(texto, trabajos, fn)` en otro hilo con progreso y «Parar»; `folder_ok` antes de escribir.
+- `product/work.py` (`WorkMixin`): `work(texto, trabajos, fn)` en otro hilo con progreso y «Parar»; `background` = lo mismo sin ocupar la ventana (`WorkBar`; `PM.put_derived` lo apunta); `folder_ok` antes de escribir.

@@ -621,6 +621,8 @@ class ProductView(QWidget, WorkMixin):
         self._refresh_all()
 
     def new_project(self) -> None:
+        if not self.free():
+            return
         self.save_now()
         dlg = NewProjectDialog(self, self.profiles)
         if dlg.exec() != QDialog.Accepted:
@@ -636,7 +638,7 @@ class ProductView(QWidget, WorkMixin):
         self.show_section("products")
 
     def open_project(self, pid: str) -> None:
-        if not pid:
+        if not pid or not self.free():
             return
         self.save_now()
         try:
@@ -665,13 +667,13 @@ class ProductView(QWidget, WorkMixin):
             self.open_path(p)
 
     def duplicate_project(self) -> None:
-        if not self.doc:
+        if not self.doc or not self.free():
             return
         self.save_now()
         self._set_doc(PS.duplicate(self.cfg, self.doc))
 
     def delete_project(self) -> None:
-        if not self.doc:
+        if not self.doc or not self.free():
             return
         r = QMessageBox.question(self, TITLE, f"¿Mover «{self.doc['name']}» a la papelera de PRODUCT STUDIO? Se "
                                  "puede recuperar desde el menú de proyectos. La carpeta de fotos no se toca.")
@@ -716,7 +718,7 @@ class ProductView(QWidget, WorkMixin):
                 self.saved_lbl.setText("Versión guardada")
 
     def open_versions(self) -> None:
-        if not self.doc:
+        if not self.doc or not self.free():
             return
         vs = PS.STORE.versions(self.cfg, self.doc["id"])
         if not vs:
@@ -805,6 +807,9 @@ class ProductView(QWidget, WorkMixin):
 
     def shutdown(self) -> None:
         self.shop.shutdown()
+        if self.running():
+            self.stop_background()
+            self._changed("Trabajo en marcha")
         self.save_now()
 
     # ------------------------------------------------------------------ proyecto
@@ -825,7 +830,7 @@ class ProductView(QWidget, WorkMixin):
             self._load_product()
 
     def _change_folder(self) -> None:
-        if not self.doc:
+        if not self.doc or not self.free():
             return
         d = QFileDialog.getExistingDirectory(self, "Carpeta de fotos del proyecto", self.doc["folder"])
         if not d:

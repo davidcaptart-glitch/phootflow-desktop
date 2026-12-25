@@ -1,21 +1,60 @@
 """Trabajos largos de la ventana de PRODUCT STUDIO (Qt): en otro hilo, con progreso y «Parar», y la carpeta movida."""
 from __future__ import annotations
 
+import collections
 import threading
 import time
 
-from PySide6.QtCore import QEventLoop, Qt
-from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
+from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMessageBox, QProgressBar, QProgressDialog, QWidget
 
 import product.model as PM
+import workspaces.view_kit as VK
 from textos import claro
 
 TITLE = "PRODUCT STUDIO"
 
 
+class WorkBar(QWidget):
+    """La barra de lo que va en segundo plano, con «Parar» (la misma de «Hacer todas»). Solo se ve mientras trabaja."""
+
+    def __init__(self):
+        super().__init__()
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        self.bar = QProgressBar()
+        self.b_stop = VK.button("Parar", "ghost")
+        self.b_stop.clicked.connect(self._stop)
+        h.addWidget(self.bar, 1)
+        h.addWidget(self.b_stop)
+        self._fn = None
+        self.hide()
+
+    def start(self, text: str, total: int, stop) -> None:
+        self._fn = stop
+        self.b_stop.setEnabled(True)
+        self.say(text, 0, total)
+        self.show()
+
+    def say(self, text: str, n: int, total: int) -> None:
+        self.bar.setMaximum(total)
+        self.bar.setValue(n)
+        self.bar.setFormat(f"{text} {n} de {total}")
+
+    def _stop(self) -> None:
+        self.b_stop.setEnabled(False)
+        self.bar.setFormat("Parando: acaba la que está…")
+        if self._fn:
+            self._fn()
+
+    def finish(self) -> None:
+        self.hide()
+
+
 class WorkMixin:
     """Necesita `doc` y `_change_folder`."""
     _busy = False
+    _bg = None
 
     def work(self, text: str, jobs, fn) -> list[tuple]:
         """Hace `fn(trabajo)` con cada uno en otro hilo: la ventana sigue viva y, si tarda, dice por cuál va y se puede
@@ -63,6 +102,71 @@ class WorkMixin:
             dlg.close()
             dlg.deleteLater()
         return out
+
+    # ------------------------------------------------------------------ en segundo plano
+    def background(self, page, text: str, jobs, fn, step, done) -> bool:
+        """`fn(trabajo)` con cada uno mientras sigues trabajando; `step(trabajo, resultado)` y `done(hechos, errores, parado)`
+        en el hilo de la ventana. `page` = quien enseña la barra y «Parar» (`WorkBar`). Uno a la vez."""
+        jobs = list(jobs)
+        if not jobs or self.running():
+            return False
+        self._bg = {"q": collections.deque(), "stop": threading.Event(), "n": 0, "errors": [], "total": len(jobs),
+                    "bar": page, "text": text, "step": step, "done": done, "jobs": 0}
+        bg = self._bg
+
+        def run():
+            for job in jobs:
+                if bg["stop"].is_set():
+                    break
+                try:
+                    bg["q"].append((job, fn(job), ""))
+                except Exception as e:  # noqa: BLE001 - se dice al acabar
+                    bg["q"].append((job, None, claro(e)))
+        bg["thread"] = threading.Thread(target=run, daemon=True)
+        page.start(text, len(jobs), bg["stop"].set)
+        self._bg_timer = QTimer(interval=100, timeout=self._drain)
+        bg["thread"].start()
+        self._bg_timer.start()
+        return True
+
+    def running(self) -> bool:
+        return self._bg is not None
+
+    def _drain(self) -> None:
+        bg = self._bg
+        if bg is None:
+            return
+        over = not bg["thread"].is_alive()          # antes de vaciar: así no se queda ninguno
+        while bg["q"]:
+            job, res, err = bg["q"].popleft()
+            bg["jobs"] += 1
+            if err:
+                bg["errors"].append((job, err))
+            else:
+                bg["step"](job, res)
+                bg["n"] += 1
+            bg["bar"].say(bg["text"], bg["jobs"], bg["total"])
+        if over:
+            self._bg = None
+            self._bg_timer.stop()
+            bg["bar"].finish()
+            bg["done"](bg["n"], bg["errors"], bg["jobs"] < bg["total"])
+
+    def stop_background(self) -> None:
+        """Al cerrar: acaba el que está, se apunta, y los demás quedan para otro día."""
+        if self._bg is not None:
+            self._bg["stop"].set()
+            self._bg["thread"].join(60)
+            self._bg["done"] = lambda *_a: None
+            self._drain()
+
+    def free(self) -> bool:
+        """Mientras trabaja no se cambia de proyecto: lo que falta iría a parar al otro."""
+        if self.running():
+            QMessageBox.information(self if isinstance(self, QWidget) else None, TITLE, f"{self._bg['text']} Espera a que "
+                                    "acabe, o pulsa «Parar».")
+            return False
+        return True
 
     def say_errors(self, title: str, errors: list[str]) -> None:
         if errors:
