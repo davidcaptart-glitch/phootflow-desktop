@@ -68,6 +68,13 @@ Un `*.json` en `assets/graphics/plantillas/`:
 - Una entrada mal escrita se salta; las demás se cargan. Se leen una vez por fecha del archivo.
 - Comprobar: `python -c "import graphics_mytemplates as GT; print(len(GT.catalog()), GT.trades())"`.
 
+## Con muchas (medido con 1.100 inventadas, 8 oficios)
+
+Primera lectura del catálogo 1,4 s (una vez por fecha del archivo; después 0,001 s) · abrir «Mis plantillas» 0,4 s ·
+buscar 0,02 s · cambiar de oficio 0,3 s · desplazarse pintando las miniaturas que aparecen: mediana 0,14 s, peor
+0,24 s (solo se pintan las que se ven, de seis en seis, y se guardan en `.miniaturas`). Al teclear en el buscador
+se espera a que pares (150 ms). Con miniaturas hechas antes (`thumb` en la entrada) no se pinta nada.
+
 ## Lo que pasa al usarla y al cambiarla
 
 - «Nuevo desde…» (`GT.fill`) crea un diseño aparte con `d["from_template"] = {id, rev, free, values}`; la plantilla

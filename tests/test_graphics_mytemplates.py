@@ -197,5 +197,43 @@ class TestCatalog(unittest.TestCase):
         cached = os.listdir(os.path.join(GT.folder_of(self.cfg), ".miniaturas"))
         self.assertTrue(cached)
         lib.search.setText("zzz")
+        self.assertTrue(lib._typing.isActive())                                    # espera a que pares
+        lib.fill()
         self.assertEqual(lib.grid.count(), 0)
+        lib.hide()
+
+
+class TestManyTemplates(unittest.TestCase):
+    """La meta de David, 1.100: se leen una vez y la lista solo pinta lo que se ve."""
+
+    def test_1100(self):
+        import json
+        import time
+        import graphics
+        import graphics_mytemplates_ui as GTU
+        cfg, cat = tempfile.mkdtemp(), tempfile.mkdtemp()
+        old = list(GT.CATALOG_DIRS)
+        GT.CATALOG_DIRS[:] = [cat]
+        self.addCleanup(lambda: GT.CATALOG_DIRS.__setitem__(slice(None), old))
+        with open(os.path.join(cat, "cartel.json"), "w", encoding="utf-8") as f:
+            json.dump(poster(), f)
+        ents = [{"id": f"t-{n:04d}", "name": f"Plantilla {n}", "design_file": "cartel.json",
+                 "trade": f"Oficio {n % 8}"} for n in range(1100)]
+        with open(os.path.join(cat, "catalogo.json"), "w", encoding="utf-8") as f:
+            json.dump({"format": GT.CATALOG_FORMAT, "version": 1, "templates": ents}, f)
+        t = time.perf_counter()
+        self.assertEqual(len(GT.catalog()), 1100)
+        self.assertLess(time.perf_counter() - t, 10)
+        t = time.perf_counter()
+        GT.catalog()
+        self.assertLess(time.perf_counter() - t, 0.05)                              # la segunda, de la caché
+        v = graphics.GraphicsView(cfg)
+        self.addCleanup(v.shutdown)
+        lib = GTU.LibraryDialog(v)
+        self.assertEqual(lib.grid.count(), 1100)
+        lib.resize(1060, 640)
+        lib.show()
+        APP.processEvents()
+        lib.thumbs_now()
+        self.assertLess(1100 - len(lib._todo), 60)                                  # solo las que se ven
         lib.hide()

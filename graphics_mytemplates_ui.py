@@ -187,7 +187,12 @@ class LibraryDialog(QDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar…")
         self.search.setMaximumWidth(220)
-        self.search.textChanged.connect(self.fill)
+        from PySide6.QtCore import QTimer
+        self._typing = QTimer(self)
+        self._typing.setSingleShot(True)
+        self._typing.setInterval(150)                  # al teclear, una búsqueda cuando se para
+        self._typing.timeout.connect(self.fill)
+        self.search.textChanged.connect(lambda _t: self._typing.start())
         top.addWidget(self.search)
         lay.addLayout(top)
         self.sub = VK.note("Doble clic para usar una.", "muted")
@@ -235,7 +240,12 @@ class LibraryDialog(QDialog):
         foot.addWidget(self.b_change)
         foot.addWidget(self.b_use)
         lay.addLayout(foot)
-        self.fill_folders()
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)   # la primera vez lee el catálogo (1.100: ≈1,4 s)
+        try:
+            self.fill_folders()
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def fill_folders(self):
         cur = self.current_folder()
@@ -313,8 +323,8 @@ class LibraryDialog(QDialog):
         if isinstance(f, tuple):                       # un oficio del catálogo
             ts = GT.search(self.cfg, q, trade=f[1], mine=False)
             title = f[1]
-        elif f is None:                                # todas: las tuyas y, al buscar, también el catálogo
-            ts = GT.search(self.cfg, q, cat=bool(q))
+        elif f is None:                                # todas: las tuyas primero y luego el catálogo
+            ts = GT.search(self.cfg, q)
             title = "Mis plantillas"
         else:
             ts = GT.search(self.cfg, q, folder=f, cat=False)
@@ -323,16 +333,19 @@ class LibraryDialog(QDialog):
         n_t = len(ts)
         self.sub.setText(f"{n_t} plantilla{'s' if n_t != 1 else ''}. Doble clic para usar una.")
         self._todo = []
+        blank = QIcon(self._blank())                   # una para todas: con 1.100 abrir no espera
+        self.grid.setUpdatesEnabled(False)
         for t in ts:
             n = 1 + len(t["design"].get("versions") or [])
             tag = " · del catálogo" if GT.is_catalog(t) else ""
-            it = QListWidgetItem(QIcon(self._blank()),
+            it = QListWidgetItem(blank,
                                  f"{t['name']}\n{n} formato{'s' if n != 1 else ''} · usada {t.get('uses', 0)} "
                                  f"{'vez' if t.get('uses', 0) == 1 else 'veces'}{tag}")
             it.setData(Qt.UserRole, t["id"])
             it.setData(Qt.UserRole + 1, t)
             self.grid.addItem(it)
             self._todo.append(it)
+        self.grid.setUpdatesEnabled(True)
         self._thumb_timer.start(0)
         if self.grid.count():
             self.grid.setCurrentRow(0)
