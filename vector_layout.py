@@ -17,7 +17,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
-                               QInputDialog, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout,
+                               QInputDialog, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
                                QWidget)
 
 import edits_layout as EDL
@@ -209,6 +209,45 @@ def install(view, shell=None) -> None:
     refresh(v)
 
 
+class _Strip(QScrollArea):
+    """Las opciones de la herramienta: si no caben, conservan su ancho y se recorren con «›» o la rueda (antes se montaban)."""
+
+    def __init__(self, inner: QWidget):
+        super().__init__()
+        self.setFrameShape(QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)     # no ensancha la ventana
+        self.setFixedHeight(40)
+        self.setStyleSheet("QScrollArea{background:transparent;}")
+        self.setWidget(inner)
+        self.viewport().setAutoFillBackground(False)
+        inner.setAutoFillBackground(False)
+        self.more = QToolButton(self)
+        self.more.setText("›")
+        self.more.setToolTip("Más opciones (también con la rueda del ratón)")
+        self.more.setStyleSheet(f"background:{T.CHROME};color:{T.TEXT};border-radius:4px;")
+        self.more.clicked.connect(lambda: self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + self.width() - 60))
+        self.horizontalScrollBar().rangeChanged.connect(self._mark)
+        self.horizontalScrollBar().valueChanged.connect(self._mark)
+
+    def _mark(self, *_a) -> None:
+        sb = self.horizontalScrollBar()
+        self.more.setVisible(sb.value() < sb.maximum())
+        self.more.setGeometry(self.width() - 18, 5, 18, 30)
+        self.more.raise_()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._mark()
+
+    def wheelEvent(self, e) -> None:
+        sb = self.horizontalScrollBar()
+        sb.setValue(sb.value() - (e.angleDelta().y() or e.angleDelta().x()) // 2)
+        e.accept()
+
+
 def _build_ctx(v) -> QFrame:
     bar = QFrame()
     bar.setObjectName("vxCtx")
@@ -241,10 +280,10 @@ def _build_ctx(v) -> QFrame:
     v.ctx.title.hide()
     v.ctx.hint.hide()
     v.ctx.setFixedHeight(40)
-    v.ctx.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # no ensancha la ventana: lo que no cabe se corta
     v.ctx.lay.addStretch(1)
     v.b_topath.setText("A trazado")   # cabe con las demás opciones (la ayuda lo dice entero)
-    h.addWidget(v.ctx, 1)
+    v.vx_ctx_strip = _Strip(v.ctx)
+    h.addWidget(v.vx_ctx_strip, 1)
     v.vx_prec = _menu_chip("Precisión: reglas y cuadrícula", v.view_menu, "Reglas, guías, cuadrícula e imán")
     v.vx_sym = _menu_chip("Simetría: no", v.sym_menu, "Simetría en vivo (en el grupo elegido o en la capa)")
     v.vx_snap = _chip("Imán ✓", lambda: v.toggle_view("snap"), "Imán (Ctrl+U)")
