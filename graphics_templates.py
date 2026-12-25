@@ -344,6 +344,9 @@ def deporte_equipo(d):
               align="right", bold=True)]
 
 
+TALL_LIKE_WIDE = True          # vertical con las capas del apaisado (neblina, degradado, línea aparte con rayas)
+
+
 def campeones(d, kind="basket", word="CAMPEONES", season="26/27", sub=""):
     """«Equipo de la temporada» (o de campeones): fondo pintado (pabellón o estadio, `champions`), escudo arriba, la palabra enorme
     detrás del equipo, la etiqueta del año y el hueco del equipo: al soltar la foto del grupo se recorta sola, apoya
@@ -351,8 +354,8 @@ def campeones(d, kind="basket", word="CAMPEONES", season="26/27", sub=""):
     import champions as CH
     W, H = d["w"], d["h"]
     hz, fl = CH.layout(W, H)
-    if CH.wide(W, H):
-        return _campeones_wide(d, kind, word, season, sub)
+    if CH.wide(W, H) or TALL_LIKE_WIDE:
+        return _campeones_wide(d, kind, word, season, sub)     # en vertical, con el estilo del apaisado (D-425)
     story = H / W > 1.6
     d["bg"] = "#05070F"
     cols = list(CH.DEFAULT_COLORS)

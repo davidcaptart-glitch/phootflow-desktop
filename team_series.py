@@ -36,6 +36,21 @@ WIDE_WORD_W = 0.905                            # ancho de la palabra…
 WIDE_WORD_W_ACCENT = 0.85                      # …algo menos si acaba en acento (no choca con la etiqueta)
 WIDE_TRACK = 0.16                              # separación entre letras de más, como mucho (en em)
 MIN_STRETCH = 0.6                              # con el alto fijado, la palabra se estrecha hasta aquí para caber
+# vertical (historia, 4:5, cuadrado, A3): las medidas aprobadas por David en 1080 × 1920 px (D-425/D-426). En otra medida
+# lo de arriba (escudo, etiqueta, palabra) escala con √(alto/1920) para que el equipo no quede pequeño.
+TALL = {"crest": (55, 95, 245),                  # x, y, ancho del escudo
+        "tag": (300, 40, 150),                   # ancho de la etiqueta, margen derecho, arriba
+        "first": 415,                            # arriba de la palabra (el cuerpo de las letras), siempre
+        "team_w": 988, "team_h": (1050, 945),    # el equipo casi de lado a lado; alto máximo sin / con línea aparte
+        "feet": ((860, 205), (720, 270), (0, 410)),   # (si el equipo pasa de este alto, los pies a esto del borde)
+        "word_w": 1005, "cap": (500, 430),       # ancho de la palabra; alto máximo de la H sin / con línea aparte
+        "over": 0.5,                             # sin línea aparte, el equipo tapa la mitad de la palabra
+        "line_h": 112, "gap": 34,                # hueco de la línea aparte; entre dos filas de la palabra
+        "stretch": (0.41, 0.92), "stretch_line": 0.44,   # anchura de letra, mínima y máxima
+        "rule": (150, 6, 34),                    # rayas de la línea aparte: ancho, grueso, separación
+        "accent_gap": 10,                        # un acento nunca toca el escudo
+        "feet_top": 768}                         # un equipo bajo sube, pero los pies nunca más arriba (del borde):
+#                                                  algo por debajo del horizonte, sobre la pista
 
 
 def new(name: str = "Equipos de la temporada", season: str = "26/27", kind: str = "basket") -> dict:
@@ -185,6 +200,8 @@ def arrange(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
     W, H = d["w"], d["h"]
     if CH.wide(W, H):
         return _arrange_wide(d, els, rgba, folder)
+    if any((e.get("champ") or {}).get("role") == "rule" for e in els):   # la plantilla de siempre en vertical
+        return _arrange_tall(d, els, rgba, folder)
     by = {(e.get("champ") or {}).get("role"): e for e in els}
     hz, fl = CH.layout(W, H)
     crest, word, sub, team = by.get("crest"), by["word"], by.get("sub"), by["team"]
@@ -376,6 +393,267 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     team.update(x=tx, w=want_w, y=floor_y - want_h * feet, h=want_h * feet)
     under = CH.place_team(d, team, rgba, folder)
     team.update(x=tx, w=want_w, h=want_h, y=floor_y - want_h * feet)
+    return under
+
+
+def plain(text: str) -> str:
+    """Sin acentos (para medir el cuerpo de las letras: un acento sobresale por arriba)."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+TALL_LONG = 9                                   # vertical: hasta estas letras, la palabra va en una fila
+
+
+def word_rows(text: str, cut=None, has_sub: bool = False) -> list[str]:
+    """La palabra en una o dos filas. `cut`: None = como venga mejor (larga, de más de `TALL_LONG` letras: por un
+    espacio o un prefijo como PRE, nunca a mitad de palabra; con línea aparte, en una), 0 = en una, n = cortar tras
+    la letra n (a mano)."""
+    t = " ".join(text.upper().split())
+    letters = [i for i, c in enumerate(t) if c != " "]
+    if cut == 0 or not t:
+        return [t]
+    if isinstance(cut, int) and cut > 0:
+        if cut >= len(letters):
+            return [t]
+        i = letters[cut - 1] + 1
+        return [r for r in (t[:i].strip(), t[i:].strip()) if r]
+    if has_sub or len(t.replace(" ", "")) <= TALL_LONG:
+        return [t]
+    if " " in t:
+        a, b = t.split(" ", 1)
+        return [a, b]
+    if t.startswith("PRE") and len(t) > 8:
+        return ["PRE", t[3:]]
+    return [t]
+
+
+def _ink(el: dict, text: str):
+    """(ancho, alto, arriba, izquierda) del cuerpo de `text` con la letra de `el` (sin acentos ni varias líneas)."""
+    import graphics_engine as G
+    p = dict(el, text=plain(text), x=0.0, y=0.0, w=el["size"] * max(4, len(text)) * 2)
+    p.pop("runs", None)
+    p.pop("fit_h", None)
+    p["h"] = G.text_height(p)
+    x0, y0, x1, y1 = _glyphs(p)
+    return x1 - x0, y1 - y0, y0, x0
+
+
+def _fit_cap(el: dict, text: str, cap: float, width: float, lo: float, hi: float) -> float:
+    """Letra y anchura para que el cuerpo de `text` mida `cap` de alto y llene `width` (anchura entre `lo` y `hi`;
+    si ni con la mínima cabe, la H baja). Devuelve el alto conseguido."""
+    el["size"] = el["size_max"] = 100.0
+    el["stretch"] = 75.0
+    for _ in range(4):
+        w, h, _t, _l = _ink(el, text)
+        kc = cap / max(1.0, h)
+        st = el["stretch"] * width / max(1.0, w) / kc
+        if st < lo * 100:
+            kc *= st / (lo * 100)
+            st = lo * 100
+        el["size"] = el["size_max"] = round(el["size"] * kc, 2)
+        el["stretch"] = round(min(st, hi * 100), 1)
+    return _ink(el, text)[1]
+
+
+def _arrange_tall(d: dict, els: list, rgba=None, folder: str | None = None) -> list:
+    """Vertical con el estilo del apaisado: escudo arriba a la izquierda, la temporada a la derecha y la palabra justo
+    debajo (siempre a la misma altura); el equipo casi de lado a lado con los pies en el suelo (los equipos bajos,
+    más arriba) y su sombra más fuerte cuanto más grande. Sin línea aparte la palabra va detrás del equipo, que tapa
+    la mitad; con ella, la línea va justo debajo de la palabra con sus rayas y el equipo es algo más pequeño. Una
+    palabra larga, en dos filas solo por un corte natural (o donde se diga, `champ["cut"]`). `d["series_safe"]` =
+    zona segura (fracción de arriba y de abajo que no se usa)."""
+    import graphics_engine as G
+    W, H = d["w"], d["h"]
+    u = W / 1080.0
+    f = min(1.0, (H / u / 1920.0) ** 0.5)
+    v = u * f                                         # unidad de lo de arriba
+    by = {(e.get("champ") or {}).get("role"): e for e in els}
+    rules = [e for e in els if (e.get("champ") or {}).get("role") == "rule"]
+    crest, word, sub, team = by.get("crest"), by["word"], by.get("sub"), by["team"]
+    tag, year, shade = by.get("tag"), by.get("year"), by.get("shade")
+    safe = d.get("series_safe") or {}
+    top_k = max(0.0, float(safe.get("top") or 0) * H - TALL["crest"][1] * v)    # todo lo de arriba, más abajo
+    bottom_lim = H * (1 - float(safe.get("bottom") or 0))
+    # escudo, su oscurecido y la etiqueta
+    cx, cy, cw = TALL["crest"]
+    crest_box = (cx * u, cy * v + top_k, cw * v, cw * v)
+    if crest is not None:
+        ratio = (crest["h"] / crest["w"]) if crest.get("w") else 1.0
+        crest.update(x=crest_box[0], y=crest_box[1], w=cw * v, h=cw * v * ratio)
+        crest_box = (crest["x"], crest["y"], crest["w"], crest["h"])
+    if shade is not None:
+        shade["path"] = CH.shade_png(int(W), int(H), (0, 0, crest_box[0] + crest_box[2] * 1.35,
+                                                       crest_box[1] + crest_box[3] * 1.3))
+        shade.update(x=0, y=0, w=W, h=H)
+    if tag is not None:
+        tw, mr, ty = TALL["tag"]
+        th = tw * v * 0.45
+        tag.update(x=W - mr * u - tw * v, y=ty * v + top_k, w=tw * v, h=th, radius=th * 0.08)
+        if year is not None:
+            year.update(x=tag["x"], y=tag["y"], w=tag["w"], h=th, size=round(th * 0.62, 1),
+                        size_max=round(th * 0.62, 1))
+            year.pop("fit_h", None)
+    first = TALL["first"] * v + top_k
+    has_sub = bool(sub is not None and sub.get("text", "").strip())
+    # el equipo
+    tw_max = TALL["team_w"] * u
+    wch0 = word.get("champ") or {}
+    two = len(word_rows(" ".join(word.get("text", "").split()), wch0.get("cut"), has_sub)) > 1
+    th_max = TALL["team_h"][1 if (has_sub or two) else 0] * v
+    feet_rule = TALL["feet"]
+    dx = float((team.get("champ") or {}).get("dx") or 0.0) * W
+    if rgba is not None:
+        rgba = CH.trim(CH.level(rgba))
+        feet = CH.feet_line(rgba[..., 3])
+        rh, rw = rgba.shape[:2]
+    else:
+        feet, rh, rw = 1.0, 0.55, 1.0
+    want_w = tw_max
+    want_h = want_w * rh / rw
+    if want_h > th_max:
+        want_h = th_max
+        want_w = want_h * rw / rh
+    # sitio para la palabra antes que para el equipo: sin línea aparte, la mitad de la H que se ve; con ella, la H y
+    # la línea (en historia sale justo lo aprobado; en 4:5, cuadrado o A3 el equipo es algo más pequeño)
+    story_room = 1920 - TALL["feet"][0][1] - TALL["first"]          # 1300: de la palabra a los pies, en historia
+    share = (story_room - TALL["team_h"][1 if (has_sub or two) else 0]) / story_room   # lo que deja el equipo
+    #                                                                  aprobado (dos filas: lo mismo que con línea)
+    hv = H / u / 1920.0 * u                             # los pies, a su distancia del borde según el alto
+
+    def tier_of(h):
+        return min(H - next(m for lim, m in feet_rule if h > lim * v) * hv, bottom_lim)
+    for _ in range(3):                                  # el suelo depende del alto del equipo (los bajos, arriba)
+        room_feet = (tier_of(want_h) - first) * (1 - share)
+        if want_h * feet <= room_feet or room_feet <= 0:
+            break
+        k = room_feet / (want_h * feet)
+        want_w, want_h = want_w * k, want_h * k
+    tx = (W - want_w) / 2 + dx
+    tier_floor = tier_of(want_h)
+    team_top = tier_floor - want_h * feet               # lo más abajo que puede ir: la palabra se mide con esto
+    # la palabra
+    wch = word.setdefault("champ", {})
+    text = " ".join(word.get("text", "").split())
+    rows = word_rows(text, wch.get("cut"), has_sub)
+    word.pop("runs", None)
+    word.update(align="center", spacing=float(wch.get("spacing0") or 0.0), x=0.0, y=0.0, w=W * 3,
+                line=float(wch.get("line0") or 0.9))
+    lo, hi = (TALL["stretch_line"] if has_sub else TALL["stretch"][0]), TALL["stretch"][1]
+    lw = float(wch.get("letter_w") or 1.0)
+    width = TALL["word_w"] * u
+    ov = TALL["over"]
+    lh = TALL["line_h"] * v
+    fixed = float(wch["cap"]) * H if wch.get("cap") else None
+    wch.pop("too_wide", None)
+    if len(rows) == 1:
+        if has_sub:
+            cap = min(TALL["cap"][1] * v, team_top - first - lh)
+        else:
+            cap = min(TALL["cap"][0] * v, 2 * (team_top - first))
+        cap = fixed or max(cap, 80 * v)                 # nunca negativa (medidas muy bajas)
+        got = _fit_cap(word, rows[0], cap, width, lo, hi)
+        if got < cap * 0.98:
+            wch["too_wide"] = True
+        if abs(lw - 1) > 0.005:
+            word["stretch"] = round(max(lo * 100, min(hi * 100 * 1.5, word["stretch"] * lw)), 1)
+        cap = got
+        want_top = first + cap + lh if has_sub else first + (1 - ov) * cap   # donde el equipo deja la palabra
+        word["text"] = rows[0]
+        c1, c2 = cap, None
+    else:
+        room = team_top - first
+        gap = TALL["gap"] * v
+        c2 = fixed or min(TALL["cap"][1] * v, room * 0.62)
+        got2 = _fit_cap(word, rows[1], c2, width, TALL["stretch"][0], hi)
+        if got2 < c2 * 0.98:
+            wch["too_wide"] = True
+        c2 = got2
+        size2 = word["size"]
+        c1 = min(TALL["cap"][1] * v, room + ov * c2 - gap - c2)
+        w1, h1, _t, _l = _ink(word, rows[0])
+        k1 = min(c1 / max(1.0, h1), width / max(1.0, w1))
+        c1 = h1 * k1
+        word["text"] = rows[0] + "\n" + rows[1]
+        word["runs"] = [{"t": rows[0] + "\n", "k": round(k1, 4)}, {"t": rows[1]}]
+        want_top = first + c1 + gap + (1 - ov) * c2
+        target = c1 + gap + c2                     # del cuerpo de la 1.ª fila al pie de la 2.ª
+        pl = dict(word, text=plain(word["text"]),
+                  runs=[{"t": plain(rows[0]) + "\n", "k": round(k1, 4)}, {"t": plain(rows[1])}])
+
+        def total(line):
+            pl["line"] = line
+            pl["h"] = G.text_height(pl)
+            return _glyphs(pl)[3] - _glyphs(pl)[1]
+        a, b = 0.7, 1.1
+        ta, tb = total(a), total(b)
+        for _ in range(3):
+            if abs(tb - ta) < 1e-6:
+                break
+            c = b + (target - tb) * (b - a) / (tb - ta)
+            a, ta, b, tb = b, tb, c, total(c)
+        word["line"] = round(b, 4)
+        word["size"] = word["size_max"] = size2
+    # la palabra empieza siempre arriba; el equipo, donde la tapa como toca, sin pasar de su altura de pies (los
+    # bajos suben, D-426) ni despegarse del suelo (`feet_top`)
+    top = first
+    feet_h = want_h * feet
+    floor_y = max(H - TALL["feet_top"] * hv, min(want_top + feet_h, tier_floor))
+    team_top = floor_y - feet_h
+    # en su sitio: el cuerpo de la primera fila en `top`, centrado; un acento no toca el escudo
+    word["h"] = G.text_height(word)
+    probe = dict(word, text=plain(word["text"]))
+    if word.get("runs"):
+        probe["runs"] = [dict(r, t=plain(r["t"])) for r in word["runs"]]
+    probe["h"] = G.text_height(probe)
+    px0, py0, px1, py1 = _glyphs(probe)
+    word["y"] = top - py0
+    word["x"] = W / 2 - (px0 + px1) / 2
+    probe.update(x=word["x"], y=word["y"])
+    for e in (crest, tag):                           # un acento nunca toca el escudo ni la etiqueta
+        if e is None:
+            continue
+        gx0, gy0, gx1, gy1 = _glyphs(word)
+        if gx0 < e["x"] + e["w"] and e["x"] < gx1:
+            clear = e["y"] + e["h"] + TALL["accent_gap"] * v
+            if gy0 < clear:
+                word["y"] += clear - gy0
+                top += clear - gy0
+    word["fit_h"] = word["h"] + 0.5
+    if isinstance(word.get("tfx"), dict) and word["tfx"].get("type") == "mist":
+        word["tfx"]["blur"] = round(min(100.0, 2 * 30 * W / 2048 / (word["size"] * 0.003)), 1)
+    # la línea aparte, justo debajo de la palabra, con sus rayas
+    if sub is not None:
+        if has_sub:
+            sub.update(x=0.0, w=W * 3, align="center")
+            sub.pop("fit_h", None)
+            stext = sub["text"].strip()
+            sub["size"] = sub["size_max"] = 100.0
+            _w, sh0, _t, _l = _ink(sub, stext)
+            sub["size"] = sub["size_max"] = round(100.0 * lh * 0.42 / max(1.0, sh0), 2)
+            sub["h"] = G.text_height(sub)
+            sx0, sy0, sx1, sy1 = _glyphs(dict(sub, text=plain(stext)))
+            y0 = top + c1 + (lh - (sy1 - sy0)) / 2
+            sub["y"] += y0 - sy0
+            sub["x"] += W / 2 - (sx0 + sx1) / 2
+            sub["fit_h"] = sub["h"] + 0.5
+            rw_, rh_, rg = TALL["rule"]
+            half = (sx1 - sx0) / 2
+            for q, r in zip((-1, 1), rules):
+                r.update(hidden=False, w=rw_ * u, h=max(2.0, rh_ * u), y=y0 + (sy1 - sy0) / 2 - rh_ * u / 2,
+                         x=W / 2 + q * (half + rg * u) - (rw_ * u if q < 0 else 0))
+        else:
+            sub.update(x=W * 0.4, w=W * 0.2, y=first - 2, h=1.0, fit_h=1.0)
+            for r in rules:
+                r["hidden"] = True
+    # el equipo en su sitio, con la sombra del apaisado más fuerte cuanto más grande
+    if rgba is None:
+        team.update(x=tx, w=want_w, y=team_top, h=want_h * feet)
+        return []
+    team.update(x=tx, w=want_w, y=team_top, h=want_h * feet)
+    boost = 0.6 * max(0.4, min(1.0, want_h / (TALL["team_h"][0] * v)))
+    under = CH.place_team(d, team, rgba, folder, landscape=True, shadow_boost=boost)
+    team.update(x=tx, w=want_w, h=want_h, y=team_top)
     return under
 
 
@@ -763,7 +1041,8 @@ def own_keys(it: dict) -> dict:
     return {r: sorted(kv) for r, kv in (it.get("style") or {}).items() if kv}
 
 
-ROW_OWN = (("team_dx", "mover"), ("letter_w", "letra"), ("cap", "alto"), ("gap", "hueco"), ("colors", "colores"))
+ROW_OWN = (("team_dx", "mover"), ("letter_w", "letra"), ("cap", "alto"), ("gap", "hueco"), ("cut", "filas"),
+           ("colors", "colores"))
 
 
 def row_own(it: dict) -> list[str]:
@@ -1123,8 +1402,8 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     if bgi and os.path.exists(bgi):
         by["bg"]["path"] = CH.image_background(bgi, int(W), int(H), float(s.get("bg_zoom", 1.10)))
         by["bg"]["champ"].update(painted=False, image=bgi)
-    if CH.wide(W, H):                                         # apaisado: línea aparte y rayas del color del club
-        for e in fresh["elements"]:
+    if any((e.get("champ") or {}).get("role") == "rule" for e in fresh["elements"]):   # línea aparte y rayas del
+        for e in fresh["elements"]:                                                       # color del club
             if (e.get("champ") or {}).get("role") in ("sub", "rule"):
                 e["fill" if e.get("type") == "shape" else "color"] = cols[0]
             elif (e.get("champ") or {}).get("role") == "word" and isinstance(e.get("tfx"), dict):
@@ -1145,6 +1424,10 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
         wch["cap"] = float(it["cap"])
     if it.get("gap"):
         wch["gap"] = dict(it["gap"])
+    if it.get("cut") is not None:                             # vertical: una fila, dos, o dónde cortar
+        wch["cut"] = int(it["cut"])
+    if s.get("safe"):
+        fresh["series_safe"] = dict(s["safe"])
     rgba = None
     import numpy as np
     if it.get("cutout") and os.path.exists(it["cutout"]):
@@ -1169,6 +1452,7 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
                 rgba = np.asarray(im.convert("RGBA"))
             under = arrange(fresh, fresh["elements"], rgba, folder)
             team.pop("adj", None)                                # la luz es la de STUDIO, sin acercarla al fondo
+    fresh.pop("series_safe", None)
     if under:
         i = fresh["elements"].index(team)
         fresh["elements"][i:i] = under

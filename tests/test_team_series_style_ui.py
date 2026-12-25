@@ -199,9 +199,9 @@ class StyleTabTest(unittest.TestCase):
         """La columna «Estilo»: lo propio (violeta), lo retocado a mano (ámbar) o «El de todos», y volver."""
         import team_series_style_ui as TSU
         tab = self.dlg
-        self.assertEqual(tab.table.columnCount(), 9)
+        self.assertEqual(tab.table.columnCount(), 10)
         self.assertEqual(TSU.row_state(self.s, self.its[0]), ("all", "El de todos"))
-        tab.table.cellWidget(0, 6).setValue(6.5)                        # Mover %
+        tab.table.cellWidget(0, 7).setValue(6.5)                        # Mover %
         self.assertEqual(self.its[0]["team_dx"], 0.065)
         self.assertEqual(TSU.row_state(self.s, self.its[0]), ("own", "Propio · mover"))
         tab.table.cellWidget(0, 3).setValue(0.9)                        # Letra ×

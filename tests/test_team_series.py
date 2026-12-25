@@ -41,9 +41,9 @@ class TestTeamSeries(unittest.TestCase):
         da, db = G.load(a["design"]), G.load(b["design"])
         role = lambda d, r: next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == r)
         self.assertEqual(role(da, "year")["text"], "26/27")
-        for d in (da, db):                                            # las letras llenan el ancho sin salirse
-            x0, y0, x1, y1 = TS._glyphs(role(d, "word"))
-            self.assertGreater(x1 - x0, d["w"] * 0.88)
+        for d in (da, db):                                            # las letras, a lo ancho sin salirse (con
+            x0, y0, x1, y1 = TS._glyphs(role(d, "word"))              # su anchura máxima, D-426)
+            self.assertGreater(x1 - x0, d["w"] * 0.4)
             self.assertGreaterEqual(x0, 0)
             self.assertLessEqual(x1, d["w"] + 1)
             top = role(d, "team")["y"]                                # las cabezas tapan la palabra hasta media altura
@@ -55,11 +55,13 @@ class TestTeamSeries(unittest.TestCase):
         dc = G.load(c["design"])
         sx0, sy0, sx1, sy1 = TS._glyphs(role(dc, "sub"))
         wx0, wy0, wx1, wy1 = TS._glyphs(role(dc, "word"))
-        self.assertLess(sy1, wy0)                                     # la línea aparte, encima y sin tocarla
+        self.assertGreater(sy0, wy1)                                  # vertical (D-426): la línea aparte, justo
+        #                                                               debajo de la palabra y sin tocarla
         self.assertLess(sy1 - sy0, (wy1 - wy0) * 0.5)                 # y más pequeña
         self.assertGreaterEqual(wy0, 0)                               # los acentos no se cortan
         fa, fb = (role(d, "team")["y"] + role(d, "team")["h"] for d in (da, db))
-        self.assertAlmostEqual(fa, fb, delta=2)                       # el mismo suelo en toda la serie
+        self.assertLessEqual(fb, fa + 1)                              # vertical (D-426): el equipo más bajo, más
+        self.assertLess(fa, da["h"])                                  # arriba, sin salirse
         # retocar uno suelto: lo añadido a mano se queda al cambiar lo común
         extra = G.text_el(da, "Gracias", "body")
         extra["champ"] = None
@@ -605,3 +607,128 @@ class TestTeamSeries(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _people(path, n, w, h):
+    """Equipo inventado: n siluetas (cabeza + cuerpo) en un recorte de w × h."""
+    from PIL import Image
+    a = np.zeros((h, w, 4), np.uint8)
+    step = (w - 40) // n
+    for k in range(n):
+        x = 20 + k * step
+        a[int(h * 0.18):h - 4, x + 6:x + step - 6] = (60, 70, 190, 255)
+        a[int(h * 0.04):int(h * 0.18), x + step // 2 - 20:x + step // 2 + 20] = (200, 150, 110, 255)
+    Image.fromarray(a, "RGBA").save(path)
+    return path
+
+
+def gx0_hits(tc, d):
+    """¿La palabra (con acentos) queda encima del escudo en horizontal?"""
+    gx0, _y0, gx1, _y1 = TS._glyphs(tc.role(d, "word"))
+    c = tc.role(d, "crest")
+    return gx0 < c["x"] + c["w"] and c["x"] < gx1
+
+
+class TestTallFormats(unittest.TestCase):
+    """D-425/D-426: historia, 4:5, cuadrado y A3 con el estilo del apaisado y las medidas aprobadas en 1080 × 1920."""
+
+    @classmethod
+    def setUpClass(cls):
+        import graphics_engine as G
+        cls.app = QApplication.instance() or QApplication([])
+        cls.cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s.update(size="story", colors=["#1F4FD1", "#F2C230"])
+        cases = (("Escuela", "", 10, 1500, 520), ("Prebenjamín", "", 8, 900, 700), ("Élite", "", 3, 600, 700),
+                 ("Alevín", "femenino", 9, 1200, 800), ("Junior B", "", 7, 1000, 760), ("Cadete", "", 12, 1600, 600))
+        cls.items = [TS.add_team(s, _people(os.path.join(cls.cfg, f"{i}.png"), n, w, h), c, sub=sub)
+                     for i, (c, sub, n, w, h) in enumerate(cases)]
+        TS.update_all(s, cls.cfg)
+        cls.s = s
+        cls.d = {it["category"]: G.load(it["design"]) for it in cls.items}
+
+    def role(self, d, r):
+        return next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == r)
+
+    def body(self, d):
+        """Caja del cuerpo de la palabra (sin acentos)."""
+        w = self.role(d, "word")
+        p = dict(w, text=TS.plain(w["text"]))
+        if w.get("runs"):
+            p["runs"] = [dict(r, t=TS.plain(r["t"])) for r in w["runs"]]
+        return TS._glyphs(p)
+
+    def test_word_rows(self):
+        self.assertEqual(TS.word_rows("Escuela"), ["ESCUELA"])
+        self.assertEqual(TS.word_rows("Prebenjamín"), ["PRE", "BENJAMÍN"])
+        self.assertEqual(TS.word_rows("Infantil mixto"), ["INFANTIL", "MIXTO"])
+        self.assertEqual(TS.word_rows("Infantil mixto", has_sub=True), ["INFANTIL MIXTO"])   # con línea, en una
+        self.assertEqual(TS.word_rows("Prebenjamín", 0), ["PREBENJAMÍN"])                   # a mano: en una
+        self.assertEqual(TS.word_rows("Prebenjamín", 6), ["PREBEN", "JAMÍN"])              # a mano: dónde
+
+    def test_layout(self):
+        for cat, d in self.d.items():
+            W, H = d["w"], d["h"]
+            crest, team, tag = self.role(d, "crest"), self.role(d, "team"), self.role(d, "tag")
+            self.assertAlmostEqual(crest["x"], 55, delta=1)                           # escudo a la izquierda
+            self.assertGreater(tag["x"], W / 2)                                       # temporada a la derecha
+            x0, y0, x1, y1 = self.body(d)
+            accent = any(c in self.role(d, "word")["text"] for c in "ÁÉÍÓÚÜÑ")
+            if accent and gx0_hits(self, d):                                          # un acento sobre el escudo
+                self.assertGreaterEqual(y0, 413)                                      # la baja si hace falta
+            else:
+                self.assertAlmostEqual(y0, 415, delta=2, msg=cat)                     # la palabra, siempre ahí
+            self.assertGreaterEqual(x0, -1)
+            self.assertLessEqual(x1, W + 1)
+            gx0, gy0, gx1, gy1 = TS._glyphs(self.role(d, "word"))                     # un acento no toca el escudo
+            self.assertGreater(gy0, crest["y"] + crest["h"], cat)
+            self.assertGreaterEqual(team["w"], 900 if cat != "Élite" else 0)
+            self.assertLessEqual(team["w"], 988 + 1)                                  # casi de lado a lado
+            self.assertLess(team["y"] + team["h"], H)                                 # en el suelo, dentro
+            self.assertLess(self.role(d, "word")["stretch"], 92.1)                    # anchura máxima de letra
+        # sin línea aparte: el equipo tapa la palabra; con ella, la línea va debajo de la palabra
+        d = self.d["Escuela"]
+        y0, y1 = self.body(d)[1], self.body(d)[3]
+        self.assertTrue(y0 < self.role(d, "team")["y"] < y1)
+        d = self.d["Alevín"]
+        wy1 = self.body(d)[3]
+        sx0, sy0, sx1, sy1 = TS._glyphs(self.role(d, "sub"))
+        self.assertGreater(sy0, wy1)
+        self.assertLessEqual(sy1, self.role(d, "team")["y"] + 1)                      # sin taparla
+        rules = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == "rule"]
+        self.assertTrue(all(not r.get("hidden") for r in rules))
+        self.assertTrue(all(r.get("hidden") for r in self.d["Escuela"]["elements"]
+                            if (r.get("champ") or {}).get("role") == "rule"))
+
+    def test_low_team_rises_and_two_rows(self):
+        feet = {c: self.role(d, "team")["y"] + self.role(d, "team")["h"] for c, d in self.d.items()}
+        self.assertLess(feet["Escuela"], feet["Élite"])                               # el bajo y ancho, más arriba
+        w = self.role(self.d["Prebenjamín"], "word")
+        self.assertEqual(w["text"], "PRE\nBENJAMÍN")                                  # una sola capa, dos filas
+        self.assertEqual(len([e for e in self.d["Prebenjamín"]["elements"]
+                              if (e.get("champ") or {}).get("role") == "word"]), 1)
+
+    def test_club_colors_and_one_shadow(self):
+        d = self.d["Élite"]
+        self.assertEqual(self.role(d, "rule")["fill"].upper(), "#1F4FD1")             # del club, no la de fábrica
+        self.assertEqual(self.role(d, "word")["tfx"]["color"].upper(), TS.mist_color("#1F4FD1").upper())
+        shadows = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == "shadow"]
+        self.assertEqual(len(shadows), 1)                                             # una sola capa de sombra,
+        self.assertIn("_", os.path.basename(shadows[0]["path"]).replace("sombra_", ""))   # más fuerte
+
+    def test_cut_by_hand_and_safe_zone(self):
+        import graphics_engine as G
+        it = self.items[1]
+        it["cut"] = 0
+        TS.reset_poster(self.s, it, self.cfg)
+        self.assertEqual(self.role(G.load(it["design"]), "word")["text"], "PREBENJAMÍN")
+        self.assertIn("filas", TS.row_own(it))
+        it.pop("cut")
+        self.s["safe"] = {"top": 0.14, "bottom": 0.20}
+        TS.reset_poster(self.s, it, self.cfg)
+        d = G.load(it["design"])
+        team = self.role(d, "team")
+        self.assertLessEqual(team["y"] + team["h"] * 0.97, d["h"] * 0.80 + 1)         # abajo, libre
+        self.assertGreater(self.role(d, "crest")["y"], d["h"] * 0.14 - 1)             # arriba, libre
+        self.s.pop("safe")
+        TS.reset_poster(self.s, it, self.cfg)

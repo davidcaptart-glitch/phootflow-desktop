@@ -21,6 +21,12 @@ import team_series as TS
 
 SIZE_NAMES = {"wide": "Cartel 40 × 30 (4:3)", "screen": "Pantalla 4:3", "square": "Cuadrado", "portrait": "4:5",
               "story": "Historia", "poster": "Cartel A3"}
+# zona libre de las historias: Meta no publica una cifra oficial; las guías de anuncios dicen ≈ 14 % arriba y 20 %
+# abajo (D-426). Es un ajuste de la serie, apagado por defecto: con él, todo baja y el equipo se queda por encima.
+SAFE_DEFAULT = {"top": 0.14, "bottom": 0.20}
+SAFE_TIP = ("Deja libre arriba y abajo lo que tapan el nombre, la barra y la respuesta en una historia de Instagram "
+            "(solo en historia, 4:5, cuadrado y A3). Meta no da una medida oficial: se usa la de las guías de "
+            "anuncios, 14 % arriba y 20 % abajo")
 
 
 class SeriesDialog(QDialog):
@@ -49,28 +55,34 @@ class SeriesDialog(QDialog):
         self.size.setCurrentIndex(max(0, self.size.findData(self.s.get("size", "square"))))
         self.crest_btn = QPushButton("Escudo…")
         self.crest_btn.clicked.connect(self.pick_crest)
+        self.safe_btn = QPushButton()
+        self.safe_btn.setCheckable(True)
+        self.safe_btn.setToolTip(SAFE_TIP)
+        self.safe_btn.toggled.connect(self._safe_toggled)
+        self._sync_safe()
         for lab, w in (("Cancha", self.kind), ("Temporada", self.season), ("Texto grande", self.word),
                        ("Medida", self.size)):
             top.addWidget(QLabel(lab))
             top.addWidget(w)
         top.addWidget(self.crest_btn)
+        top.addWidget(self.safe_btn)
         self.bg_btn = QPushButton("Fondo ✓" if self.s.get("bg_image") else "Fondo…")
         self.bg_btn.setToolTip("El fondo de todos los carteles: el pintado o una imagen tuya")
         self.bg_btn.clicked.connect(lambda: self.pick_bg(None))
         top.addWidget(self.bg_btn)
         top.addStretch(1)
         lay.addLayout(top)
-        self.table = QTableWidget(0, 9)
+        self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels(["Equipo", "Categoría", "Línea aparte", "Letra ×", "Alto %", "Hueco",
-                                              "Mover %", "Estilo", ""])
+                                              "Filas", "Mover %", "Estilo", ""])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
-        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(9, QHeaderView.Stretch)
         self.table.verticalHeader().setDefaultSectionSize(64)
         self.table.setColumnWidth(0, 110)
         self.table.setIconSize(QSize(100, 75))
         self._thumbs: dict = {}
-        for c, w in ((1, 160), (2, 130), (3, 70), (4, 84), (5, 60), (6, 70), (7, 170)):
+        for c, w in ((1, 160), (2, 130), (3, 70), (4, 84), (5, 60), (6, 130), (7, 70), (8, 170)):
             self.table.setColumnWidth(c, w)
         import team_series_style_ui as TSU
         self.tabs = QTabWidget()
@@ -179,8 +191,10 @@ class SeriesDialog(QDialog):
             dx.setToolTip("Desplazar el equipo a la izquierda (−) o a la derecha (+), en % del ancho")
             dx.setValue(float(it.get("team_dx") or 0.0) * 100)
             dx.valueChanged.connect(lambda v, it=it, r=r: self._own(r, it, "team_dx", round(v / 100, 4) if v else None))
-            self.table.setCellWidget(r, 6, dx)
-            for w, k in ((lw, "letter_w"), (cap, "cap"), (ga, "gap"), (dx, "team_dx")):
+            self.table.setCellWidget(r, 7, dx)
+            rows = self._rows_combo(r, it)
+            self.table.setCellWidget(r, 6, rows)
+            for w, k in ((lw, "letter_w"), (cap, "cap"), (ga, "gap"), (rows, "cut"), (dx, "team_dx")):
                 f = w.font()
                 f.setBold(k in self._own_keys(it))
                 w.setFont(f)
@@ -204,7 +218,25 @@ class SeriesDialog(QDialog):
             rm.clicked.connect(lambda _=False, it=it: self.remove(it))
             h.addWidget(ret)
             h.addWidget(rm)
-            self.table.setCellWidget(r, 8, box)
+            self.table.setCellWidget(r, 9, box)
+
+    def _rows_combo(self, r: int, it: dict) -> QComboBox:
+        """Filas de la palabra en vertical: como venga mejor, en una, o cortada tras una letra (D-426)."""
+        word = TS.label(self.s, it).upper()
+        letters = [c for c in word if c != " "]
+        cb = QComboBox()
+        cb.setToolTip("En historia, 4:5, cuadrado y A3: la palabra en una fila o en dos, y dónde se corta. «Como "
+                      "venga mejor» = una larga se corta por un espacio o un prefijo (PRE…), nunca a mitad de palabra")
+        cb.addItem("Como venga mejor", None)
+        cb.addItem("En una fila", 0)
+        for n in range(1, len(letters)):
+            a, b = TS.word_rows(word, n)[0], TS.word_rows(word, n)[-1]
+            cb.addItem(f"{a} | {b}", n)
+        cur = it.get("cut")
+        i = cb.findData(cur) if cur is not None else 0
+        cb.setCurrentIndex(max(0, i))
+        cb.currentIndexChanged.connect(lambda _i, it=it, r=r, cb=cb: self._own(r, it, "cut", cb.currentData()))
+        return cb
 
     def _thumb(self, it: dict):
         """La miniatura del cartel (o el recorte, si aún no está montado), guardada por la fecha del archivo."""
@@ -229,7 +261,7 @@ class SeriesDialog(QDialog):
             it.pop(key, None)
         else:
             it[key] = value
-        w = self.table.cellWidget(r, {"letter_w": 3, "cap": 4, "gap": 5, "team_dx": 6}[key])
+        w = self.table.cellWidget(r, {"letter_w": 3, "cap": 4, "gap": 5, "cut": 6, "team_dx": 7}[key])
         if w is not None:
             f = w.font()
             f.setBold(value is not None)
@@ -239,7 +271,7 @@ class SeriesDialog(QDialog):
     def _state(self, r: int, it: dict) -> None:
         import team_series_style_ui as TSU
         kind, text = TSU.row_state(self.s, it)
-        self.table.setCellWidget(r, 7, TSU.state_label(kind, text, lambda it=it: self.back_to_all(it)))
+        self.table.setCellWidget(r, 8, TSU.state_label(kind, text, lambda it=it: self.back_to_all(it)))
 
     def back_to_all(self, it: dict, ask: bool = True) -> None:
         """«Volver al de todos»: la fila deja lo suyo y su cartel olvida lo hecho a mano en la plantilla."""
@@ -253,6 +285,25 @@ class SeriesDialog(QDialog):
         TS.clear_own(it)
         TS.reset_poster(self.s, it, self.cfg_dir)
         self.fill()
+
+    def _sync_safe(self):
+        on = bool(self.s.get("safe"))
+        self.safe_btn.blockSignals(True)
+        self.safe_btn.setChecked(on)
+        self.safe_btn.blockSignals(False)
+        sf = self.s.get("safe") or SAFE_DEFAULT
+        self.safe_btn.setText(f"Zona libre {round(sf['top'] * 100)} % · {round(sf['bottom'] * 100)} %" if on
+                              else "Zona libre de historias")
+
+    def _safe_toggled(self, on: bool):
+        """Dejar libre arriba y abajo lo que tapa Instagram en una historia (solo en las medidas verticales)."""
+        if on:
+            self.s["safe"] = dict(self.s.get("safe_last") or SAFE_DEFAULT)
+        else:
+            if self.s.get("safe"):
+                self.s["safe_last"] = dict(self.s["safe"])
+            self.s.pop("safe", None)
+        self._sync_safe()
 
     def common(self):
         self.s.update(kind=self.kind.currentData(), season=self.season.text().strip() or "26/27",
@@ -358,6 +409,7 @@ class SeriesDialog(QDialog):
         for combo, key in ((self.kind, "kind"), (self.word, "word"), (self.size, "size")):
             combo.setCurrentIndex(max(0, combo.findData(self.s.get(key))))
         self.season.setText(self.s.get("season", "26/27"))
+        self._sync_safe()
         self.fill()
 
     # ------------------------------------------------------------------ varias seguidas

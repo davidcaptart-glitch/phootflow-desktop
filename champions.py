@@ -560,9 +560,12 @@ def match_light(team_rgb: np.ndarray, team_a: np.ndarray, bg_rgb: np.ndarray) ->
     return {"bright": bright, "warm": warm, "contrast": 6, "sat": 0}
 
 
-def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -> list[dict]:
+def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None, landscape: bool | None = None,
+               shadow_boost: float = 0.0) -> list[dict]:
     """El equipo recortado en el hueco `el` (lo cambia en su sitio): ancho del hueco, pies en la línea de abajo del
-    hueco. Devuelve los elementos nuevos que van DEBAJO del equipo (sombra y, en el parqué, reflejo)."""
+    hueco. Devuelve los elementos nuevos que van DEBAJO del equipo (sombra y, en el parqué, reflejo). `landscape` =
+    la sombra y el reflejo del apaisado también en vertical; `shadow_boost` = la sombra más fuerte en su misma capa
+    (como si hubiera otra encima con esa opacidad)."""
     import graphics_engine as G
     folder = folder or _dir()
     rgba = trim(rgba)
@@ -578,7 +581,7 @@ def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -
         w = h * tw / th
     x = slot_x + (slot_w - w) / 2
     y = floor_y - h * feet
-    flat = wide(d["w"], d["h"])
+    flat = wide(d["w"], d["h"]) if landscape is None else landscape
     if flat:
         rgba = edge_from_inside(rgba)
     key = hashlib.sha1(rgba[::7, ::7].tobytes()).hexdigest()[:12]
@@ -597,7 +600,11 @@ def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -
     new = []
     if flat:                                               # apaisado: sombra y reflejo de cada columna que apoya
         sh, kh, pad = ground_shadow(rgba[..., 3])
-        sp = os.path.join(folder, f"sombra_{key}.png")
+        if shadow_boost > 0:
+            a = sh[..., 3].astype(np.float32) / 255
+            sh = sh.copy()
+            sh[..., 3] = np.clip((1 - (1 - a) * (1 - shadow_boost * a)) * 255 + 0.5, 0, 255).astype(np.uint8)
+        sp = os.path.join(folder, f"sombra_{key}{'_%02d' % int(shadow_boost * 100) if shadow_boost > 0 else ''}.png")
         _save(sp, sh)
         px = w / tw * pad
         new.append(G.image_el(d, sp, x=x - px, y=y, w=w + 2 * px, h=h * kh, name="Sombra del equipo",

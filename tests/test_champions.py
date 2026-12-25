@@ -49,11 +49,12 @@ class TestChampions(unittest.TestCase):
         d = G.design_from_preset(G.TEMPLATE_SIZE["Equipo de la temporada · historia"])
         G.apply_template(d, "Equipo de la temporada · historia")
         roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
-        self.assertEqual(roles[:4], ["bg", "word", "sub", "team"])                # la palabra, detrás del equipo
-        for e in d["elements"]:
-            if (e.get("champ") or {}).get("role") in ("crest", "word", "tag"):
-                self.assertGreaterEqual(e["y"], 0.13 * d["h"] - 1)                # franja que se ve en historia
-        el = d["elements"][3]
+        self.assertEqual(roles, ["bg", "shade", "word", "sub", "rule", "rule", "team", "crest", "tag", "year"])
+        self.assertLess(roles.index("word"), roles.index("team"))                 # la palabra, detrás del equipo
+        by = {r: e for r, e in zip(roles, d["elements"])}
+        self.assertAlmostEqual(by["crest"]["x"], 55, delta=1)                     # lo aprobado en 1080 × 1920
+        self.assertAlmostEqual(by["crest"]["y"], 95, delta=1)
+        el = by["team"]
         floor = el["y"] + el["h"]
         under = CH.place_team(d, el, _team(), tmp)
         self.assertAlmostEqual(el["y"] + el["h"] * CH.feet_line(CH.trim(_team())[..., 3]), floor, delta=1.0)
