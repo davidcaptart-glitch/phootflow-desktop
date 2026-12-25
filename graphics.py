@@ -951,6 +951,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
                 ("Repartir en vertical", "graphics.object.distribute.v")]),
             None,
             ("Quitar fondo…", "graphics.object.remove_bg"), ("Recortar el equipo…", "graphics.object.remove_bg_group"),
+            ("Texto detrás de la persona", "graphics.object.text_behind"),
+            ("La persona sale del marco", "graphics.object.pop_out"),
+            ("Quitar la persona delante", "graphics.object.front_remove"),
             ("Colores del club (Campeones)…", "graphics.object.champions_colors"),
             ("Repasar el recorte del equipo…", "graphics.object.team_retouch"),
             ("Editar la luz en STUDIO…", "graphics.object.team_light"),
@@ -1191,6 +1194,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.edit.copy": self.copy, "graphics.edit.cut": self.cut, "graphics.edit.paste": self.paste,
             "graphics.edit.duplicate": self.duplicate, "graphics.edit.delete": self.delete,
             "graphics.edit.copy_style": self.copy_style,
+            "graphics.object.text_behind": lambda: self.person_front(0.0),
+            "graphics.object.pop_out": lambda: self.person_front(None),
+            "graphics.object.front_remove": self.person_front_remove,
             "graphics.edit.paste_style": self.paste_style,
             "graphics.edit.select_all": self.select_all, "graphics.edit.escape": self.escape,
             "graphics.object.group": self.group, "graphics.object.ungroup": self.ungroup,
@@ -1752,6 +1758,82 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.refresh_layers()
         self.on_selection()
 
+    def _front_dir(self) -> str:
+        return os.path.join(G.designs_dir(self.cfg_dir), "recortes")
+
+    def _person_cut(self, photo: dict) -> str | None:
+        """El recorte entero de la foto (persona sin fondo), hecho una vez por foto."""
+        import graphics_subject as GSB
+        for f in GSB.fronts_of(self.d, photo["id"]):
+            cut = (f.get("front") or {}).get("cut")
+            if cut and os.path.exists(cut):
+                return cut
+        src = photo.get("orig") or photo.get("path")
+        if not src or not os.path.exists(src):
+            return None
+        import masks as M
+        M.configure(os.path.join(self.cfg_dir, "modelos"))
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            rgb = G.load_rgb(src, 2400, bool(photo.get("as_camera")))
+            if rgb is None:
+                return None
+            if photo.get("path") != src and os.path.splitext(photo["path"])[1].lower() == ".png":
+                return photo["path"]                         # la foto ya es un recorte
+            out, used = G.remove_background(rgb, "auto")
+            return G.save_cutout(out, G.cutout_path(self.cfg_dir, src, used))
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def person_front(self, top: float | None):
+        """«Texto detrás de la persona» (top = 0) o «La persona sale del marco» (top None = lo que dé la foto, hasta
+        un tercio): una capa con la persona encima, agrupada con la foto; todo sigue editable."""
+        import graphics_subject as GSB
+        sel = self.selected()
+        photos = [e for e in sel if e.get("type") == "image" and not e.get("front_of")]
+        if not photos:
+            self.saved_lbl.setText("Elige una foto con una persona (y el texto que ha de quedar detrás)")
+            return None
+        photo = photos[-1]
+        texts = [e["id"] for e in sel if e.get("type") == "text"]
+        els = self.d["elements"]
+        for tid in texts:                                    # el texto, por encima de la foto
+            t = next(e for e in els if e["id"] == tid)
+            if els.index(t) < els.index(photo):
+                els.remove(t)
+                els.insert(els.index(photo) + 1, t)
+        cut = self._person_cut(photo)
+        if cut is None:
+            QMessageBox.information(self, "La persona delante", "No se pudo abrir la foto.")
+            return None
+        if top is None:
+            from PIL import Image
+            with Image.open(cut) as im:
+                room = GSB.can_pop(photo, im.width, im.height)
+            if room < 0.04:
+                QMessageBox.information(self, "La persona sale del marco",
+                                        "La foto no tiene nada por encima de lo que enseña el marco: aléjala un poco "
+                                        "(doble clic en la foto y rueda) o baja su encuadre para que la persona asome.")
+                return None
+            top = min(0.33, room)
+        el = GSB.add_front(self.d, photo["id"], cut, self._front_dir(), top, texts)
+        self.commit()
+        self.rebuild(select=[photo["id"], el["id"]])
+        self.saved_lbl.setText("La persona queda delante · se mueve con su foto · Objeto › «Quitar la persona "
+                               "delante» lo deshace")
+        return el
+
+    def person_front_remove(self) -> bool:
+        import graphics_subject as GSB
+        sel = self.selected()
+        ids = {e["id"] for e in sel if e.get("front_of")} | \
+            {f["id"] for e in sel for f in GSB.fronts_of(self.d, e.get("id"))}
+        n = sum(GSB.remove_front(self.d, i) for i in ids)
+        if n:
+            self.commit()
+            self.rebuild()
+        return bool(n)
+
     def copy_style(self) -> bool:
         """Copiar el estilo del elegido (Ctrl+Alt+C): letra, color, efectos… sin lo que dice ni dónde está."""
         import graphics_style_clip as GSC
@@ -1859,6 +1941,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         return GH.snap(self.d, self._last)
 
     def commit(self, coalesce: str | None = None):
+        if any(e.get("front_of") for e in self.d.get("elements") or []):
+            import graphics_subject as GSB               # la persona delante sigue a su foto
+            if GSB.refresh(self.d, self._front_dir()) and not getattr(self, "_building", False):
+                QTimer.singleShot(0, self.rebuild)
         js = self._snap()
         if js == self._last:
             return
