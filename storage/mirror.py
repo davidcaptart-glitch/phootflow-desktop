@@ -90,6 +90,12 @@ class Area:
         return True
 
 
+def root_of(cfg: dict) -> str:
+    """La carpeta de PhootFlow en la nube: «PhootFlow», u otra si se empezó aparte en este equipo (D-438)."""
+    from storage import config as SC
+    return SC.resolve(cfg, "project").get("root") or ROOT
+
+
 def _proj_prefix(cfg: dict, module: str, personal: bool = False) -> str:
     """El sitio en la nube que `storage.hooks` da a un módulo («PhootFlow/<módulo>», o en «Privado»)."""
     from storage import config as SC
@@ -104,6 +110,7 @@ def areas(cfg_dir: str, cfg: dict | None = None) -> list[Area]:
     from storage import originals as ORIG
     from storage import setup as SU
     cfg = cfg if cfg is not None else SC.load(cfg_dir)
+    top = root_of(cfg)
     out = [Area("graphics", os.path.join(cfg_dir, "diseños"), _proj_prefix(cfg, "graphics"), "files"),
            Area("vector", os.path.join(cfg_dir, "vectores"), _proj_prefix(cfg, "vector"), "files"),
            Area("flow", os.path.join(cfg_dir, "flow", "documentos"), _proj_prefix(cfg, "flow"), "files"),
@@ -114,7 +121,7 @@ def areas(cfg_dir: str, cfg: dict | None = None) -> list[Area]:
         kind = "tree"
         if k in ("diseños", "vectores"):
             kind = "subdirs"
-        out.append(Area(f"work:{k}", os.path.join(cfg_dir, k), PB.join(ROOT, WORK, k), kind, ex))
+        out.append(Area(f"work:{k}", os.path.join(cfg_dir, k), PB.join(top, WORK, k), kind, ex))
     personal_ok = SU.personal_cloud(cfg)
     for root in H.SPACES + OTHER_STORES:
         personal = root in SHK.PERSONAL
@@ -123,16 +130,16 @@ def areas(cfg_dir: str, cfg: dict | None = None) -> list[Area]:
         out.append(Area(root, H.work_dir(cfg_dir, f"{root}/proyectos"), _proj_prefix(cfg, root, personal)))
         priv = [PV.PRIVATE] if personal else []
         for sub in ("versiones", "papelera"):
-            out.append(Area(f"{root}:{sub}", H.work_dir(cfg_dir, f"{root}/{sub}"), PB.join(ROOT, *priv, WORK, root, sub)))
-        out.append(Area(f"work:{root}", os.path.join(cfg_dir, root), PB.join(ROOT, *priv, WORK, root, "otros"), "tree",
+            out.append(Area(f"{root}:{sub}", H.work_dir(cfg_dir, f"{root}/{sub}"), PB.join(top, *priv, WORK, root, sub)))
+        out.append(Area(f"work:{root}", os.path.join(cfg_dir, root), PB.join(top, *priv, WORK, root, "otros"), "tree",
                         ("proyectos", "versiones", "papelera", "caras")))
     for d, n in DBS:
-        out.append(Area(f"db:{d}", os.path.join(cfg_dir, d, n), PB.join(ROOT, WORK, d, n), "file"))
-    out.append(Area("historial:obj", os.path.join(cfg_dir, "historial", "obj"), PB.join(ROOT, WORK, "historial", "obj")))
-    out.append(Area("ajustes", os.path.join(cfg_dir, "ajustes.json"), PB.join(ROOT, WORK, "ajustes.json"), "file"))
+        out.append(Area(f"db:{d}", os.path.join(cfg_dir, d, n), PB.join(top, WORK, d, n), "file"))
+    out.append(Area("historial:obj", os.path.join(cfg_dir, "historial", "obj"), PB.join(top, WORK, "historial", "obj")))
+    out.append(Area("ajustes", os.path.join(cfg_dir, "ajustes.json"), PB.join(top, WORK, "ajustes.json"), "file"))
     orig = ORIG.enabled(cfg)
     for name, path in sessions(cfg).items():
-        out.append(Area(f"session:{name}", path, PB.join(ROOT, name), "session", originals=orig))
+        out.append(Area(f"session:{name}", path, PB.join(top, name), "session", originals=orig))
     return out
 
 
@@ -305,6 +312,7 @@ class Mirror:
         cfg = self.cfg if self.cfg is not None else SC.load(self.cfg_dir)
         res = Result()
         try:
+            self._top = root_of(cfg)
             if self._discover(cfg) and self.cfg is None:
                 SC.save(self.cfg_dir, cfg)
             for a in areas(self.cfg_dir, cfg):
@@ -323,12 +331,13 @@ class Mirror:
         taken = {a.remote.split("/")[1] for a in areas(self.cfg_dir, cfg) if a.remote.count("/") >= 1}
         taken |= {WORK, PV.PRIVATE, TRASH, "Entregas"}
         new = []
-        if not self._call(self.prov.stat, ROOT):
+        top = root_of(cfg)
+        if not self._call(self.prov.stat, top):
             return new
-        for e in self._call(self.prov.list, ROOT):
+        for e in self._call(self.prov.list, top):
             if not e.is_dir or e.name in known or e.name in taken:
                 continue
-            if self._call(self.prov.stat, PB.join(ROOT, e.name, ".phootflow")):
+            if self._call(self.prov.stat, PB.join(top, e.name, ".phootflow")):
                 add_session(cfg, os.path.join(SU.work_folder(cfg), e.name), e.name)
                 new.append(e.name)
         return new
@@ -399,7 +408,7 @@ class Mirror:
                     self._up(lp, rp, a, res, rel, replace=False)
             elif R is not None:
                 if b is not None and not rc:            # se quitó aquí: en la nube se aparta, no se borra
-                    self._call(self.prov.move, rp, self._free_name(PB.join(ROOT, TRASH,
+                    self._call(self.prov.move, rp, self._free_name(PB.join(self._top, TRASH,
                                                                            f"{_stamp(self.clock())} {self.machine}", rp)))
                     self._drop_base(rp)
                     res.aside.append((a.key, rel))

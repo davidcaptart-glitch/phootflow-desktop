@@ -71,6 +71,9 @@ def set_mode(cfg: dict, m: str, account_id: str | None = None) -> None:
     fields = {"mode": TO_RULE[m]}
     if acc:
         fields["account"] = acc
+    old_root = ((_rule(cfg, GLOBAL_ID) or {}).get("target") or {}).get("root")
+    if old_root and m in NEEDS_ACCOUNT:                    # la carpeta elegida al empezar aparte (D-438) se queda
+        fields["root"] = old_root
     _put(cfg, GLOBAL_ID, **fields)
     s = _setup(cfg)
     s.update({"mode": m, "decided": time.time()})

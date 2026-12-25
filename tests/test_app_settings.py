@@ -319,6 +319,15 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(SU.mode(SC.load(self.cfg)), "cloud")
         from storage import cloud_mode as CM
         self.assertTrue(CM.is_on(SC.load(self.cfg)))
+        # D-438: «Ya uso PhootFlow en otro equipo» con trabajo en la nube: pregunta y sigue con él
+        from storage import other_pc as OP
+        found = OP.Found("PhootFlow", ["PC-A"], {"graphics": 1})
+        ui._connect_drive = lambda connect=True: ("found", found, "gdrive")
+        ui._drive_on = True
+        asked.clear()
+        ui.other_pc()
+        self.assertIn("PC-A", asked[0])
+        self.assertTrue(OP.asked(SC.load(self.cfg)))
 
     def test_modelos_en_la_tabla(self):
         self.scr.show_section("ai")

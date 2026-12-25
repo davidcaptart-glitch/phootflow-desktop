@@ -358,5 +358,71 @@ class CloudMode(Base):
         self.assertEqual(CM.localize(r"E:\otra\cosa.jpg", cfg, [other]), r"E:\otra\cosa.jpg")
 
 
+class OtherPC(Base):
+    """D-438: un equipo nuevo con la misma nube reconoce el trabajo y pregunta; nunca mezcla sin preguntar."""
+
+    def test_nothing_there(self):
+        from storage import other_pc as OP
+        self.assertIsNone(OP.detect(self.prov()))
+
+    def test_continue_with_this_work(self):
+        from storage import other_pc as OP
+        write(self.p("A", "diseños/cartel.json"), "de A")
+        self.sync("A")
+        OP.publish(self.prov(), machine="PC-A")
+        f = OP.detect(self.prov())
+        self.assertEqual(f.machines, ["PC-A"])
+        self.assertIn("graphics", f.content)
+        self.assertIn("PC-A", f.text())
+        self.assertNotIn("cartel", json.dumps(OP.read(self.prov())))     # el cartel no lleva nombres de archivo
+        write(self.p("B", "diseños/cartel.json"), "de B")                 # B ya tenía uno distinto
+        OP.join(self.pc["B"], "drive", f)
+        self.assertTrue(OP.asked(SC.load(self.pc["B"])))
+        r = self.sync("B")
+        self.assertEqual(len(r.conflicts), 1)                            # se quedan los dos
+        self.assertEqual(read(self.p("B", "diseños/cartel.json")), b"de B")
+        self.assertEqual(read(r.conflicts[0][2]), b"de A")
+
+    def test_start_apart(self):
+        from storage import other_pc as OP
+        write(self.p("A", "diseños/cartel.json"), "de A")
+        self.sync("A")
+        write(self.p("B", "diseños/otro.json"), "de B")
+        name = OP.apart(self.pc["B"], "drive", self.prov(), machine="PC-B")
+        self.assertEqual(name, "PhootFlow · PC-B")
+        cfg = SC.load(self.pc["B"])
+        SU.set_mode(cfg, "cloud", "drive")                               # cambiar luego el modo no lo pierde
+        SC.save(self.pc["B"], cfg)
+        self.assertEqual(MR.root_of(SC.load(self.pc["B"])), "PhootFlow · PC-B")
+        self.sync("B")
+        self.assertFalse(os.path.exists(self.p("B", "diseños/cartel.json")))   # lo de A no se ha mezclado
+        self.assertEqual(self.drive_names("PhootFlow", "graphics"), ["cartel.json"])
+        self.assertEqual(self.drive_names("PhootFlow · PC-B", "graphics"), ["otro.json"])
+
+    def test_legacy_folder_without_manifest(self):
+        from storage import other_pc as OP
+        write(self.p("A", "diseños/cartel.json"), "de A")
+        self.sync("A")
+        f = OP.detect(self.prov())
+        self.assertTrue(f.legacy)
+        self.assertIn("graphics", f.content)
+
+    def test_account_hint_never_carries_secrets(self):
+        from storage import other_pc as OP
+
+        class Acc:
+            profile = {"cloud": {"provider": "gdrive", "hint": OP.mask_email("david@gmail.com"), "token": "X"}}
+        h = OP.hint_from_account(Acc())
+        self.assertEqual(h, {"provider": "gdrive", "hint": "d•••@gmail.com", "folder": "PhootFlow"})
+        self.assertIsNone(OP.hint_from_account(object()))
+
+    def drive_names(self, *path):
+        parent = "root"
+        for n in path:
+            parent = next(f["id"] for f in self.drive.files.values() if f["name"] == n and parent in f["parents"])
+        return sorted(f["name"] for f in self.drive.files.values() if parent in f["parents"] and not f.get("trashed")
+                      and f["id"] in self.drive.data)
+
+
 if __name__ == "__main__":
     unittest.main()

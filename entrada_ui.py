@@ -221,6 +221,8 @@ class EntryScreen(QWidget):
         super().__init__(parent)
         self.s, self.cfg, self.shell, self.kind = settings, cfg_dir, shell, kind
         self.preview = preview
+        self.steps = EN.steps(cfg_dir)
+        self.keys = tuple(k for k, _t in self.steps)
         self.touched: set[str] = set()
         self.dl = ED.shared(cfg_dir)
         self.bridge = _Bridge()
@@ -237,7 +239,7 @@ class EntryScreen(QWidget):
         self.stack = QStackedWidget()
         root.addWidget(self.stack, 1)
         self.pages = {}
-        for k in EN.KEYS:
+        for k in self.keys:
             w = getattr(self, "_page_" + k)()
             sc = QScrollArea()
             sc.setWidgetResizable(True)
@@ -252,7 +254,7 @@ class EntryScreen(QWidget):
             self.stack.setCurrentWidget(self.notice)
             self._sync()
         else:
-            self.go("where")
+            self.go(self.keys[0])
 
     # ================================================================ armazón
     def _steps_bar(self) -> QHBoxLayout:
@@ -260,7 +262,7 @@ class EntryScreen(QWidget):
         h.setSpacing(4)
         h.addStretch(1)
         self.step_lbl = {}
-        for i, (k, name) in enumerate(EN.STEPS):
+        for i, (k, name) in enumerate(self.steps):
             lb = _label(f"{i + 1}  {name}", "enStep")
             h.addWidget(lb)
             self.step_lbl[k] = lb
@@ -314,7 +316,7 @@ class EntryScreen(QWidget):
 
     def _sync(self) -> None:
         cur = self.current()
-        idx = EN.KEYS.index(cur) if cur in EN.KEYS else -1
+        idx = self.keys.index(cur) if cur in self.keys else -1
         for i, (k, lb) in enumerate(self.step_lbl.items()):
             _repolish(lb, on=k == cur, done=0 <= i < idx or (k == "where" and EN.decided(self.cfg) and k != cur))
         notice = cur == "notice"
@@ -348,7 +350,7 @@ class EntryScreen(QWidget):
 
     def next(self) -> None:
         cur = self.current()
-        if cur in EN.KEYS and cur not in ("where", "done"):
+        if cur in self.keys and cur not in ("where", "done", "account"):
             getattr(self, "_apply_" + cur)()
         if cur == "done":
             self.finish()
@@ -356,17 +358,17 @@ class EntryScreen(QWidget):
         if cur == "where" and self.kind == "returning":
             self.go("done")                      # quien ya usaba PhootFlow: el resto, como lo tenía
             return
-        i = EN.KEYS.index(cur)
-        self.go(EN.KEYS[min(i + 1, len(EN.KEYS) - 1)])
+        i = self.keys.index(cur)
+        self.go(self.keys[min(i + 1, len(self.keys) - 1)])
 
     def prev(self) -> None:
         cur = self.current()
         if cur == "done" and self.kind == "returning":
             self.go("where")
             return
-        i = EN.KEYS.index(cur)
+        i = self.keys.index(cur)
         if i > 0:
-            self.go(EN.KEYS[i - 1])
+            self.go(self.keys[i - 1])
 
     def rest_recommended(self) -> None:
         """«Lo demás, como recomiendas»: lo recomendado donde no hay nada, y al resumen."""
@@ -426,6 +428,19 @@ class EntryScreen(QWidget):
         return outer
 
     # ================================================================ 1 · Dónde trabajas
+    def _page_account(self) -> QWidget:
+        """D-440: con servidor de cuentas, lo primero es entrar o crear la cuenta. Sin red se sigue igual."""
+        import cuenta_ui as CU
+        w, v = self._page("Tu cuenta de PhootFlow", "Entra con tu cuenta, o créala, para tener tu licencia y tu "
+                          "trabajo contigo en cualquier equipo. Se abre tu navegador: aquí nunca se escribe la "
+                          "contraseña.")
+        self.account_box = CU.AccountBox(self.cfg)
+        v.addWidget(self.account_box)
+        v.addWidget(_label("Sin conexión puedes seguir: entra después en Ajustes › Cuenta y licencia. Tu licencia de "
+                           "este equipo sigue valiendo.", "enLead", True))
+        v.addStretch(1)
+        return w
+
     def _page_where(self) -> QWidget:
         import storage_settings_ui as SSU
         w, v = self._page("¿Dónde quieres trabajar?", "Es lo único que hay que decidir antes de empezar. Lo cambias "

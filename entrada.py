@@ -12,6 +12,20 @@ from __future__ import annotations
 STEPS = (("where", "Dónde trabajas"), ("look", "Cómo se ve"), ("work", "Cómo trabajas"),
          ("deliver", "Lo que entregas"), ("ai", "Asistente e IA"), ("privacy", "Privacidad"), ("done", "Todo listo"))
 KEYS = tuple(k for k, _t in STEPS)
+ACCOUNT_STEP = ("account", "Tu cuenta")         # D-440: primero, solo si hay servidor de cuentas configurado
+
+
+def account_on(cfg_dir: str) -> bool:
+    """¿Hay servidor de la cuenta PhootFlow? (Sin él, la licencia se pide como siempre y este paso no sale.)"""
+    try:
+        import cuenta_phootflow as CP
+        return CP.Account(cfg_dir).enabled()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def steps(cfg_dir: str) -> tuple:
+    return ((ACCOUNT_STEP,) if account_on(cfg_dir) else ()) + STEPS
 DONE_KEY = "entrada/done"
 VERSION = "1"
 OLD_KEY = "first_run/done"                      # la bienvenida de tres pasos

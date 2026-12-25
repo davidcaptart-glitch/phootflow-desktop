@@ -53,6 +53,19 @@ class EntryTest(unittest.TestCase):
         scr.next()
         self.assertEqual(self.s.value("welcome_style"), "list")
 
+    def test_account_first_only_with_a_server(self):
+        """D-440: con servidor de cuentas, lo primero es entrar o crearla; sin red se sigue; sin servidor, no sale."""
+        self.assertNotIn("account", self.make().keys)
+        import cuenta_phootflow as CP
+        CP.write_config(self.cfg, "https://cuentas.example.test")
+        scr = self.make()
+        self.assertEqual(scr.current(), "account")
+        self.assertTrue(scr.go_btn.isEnabled())                     # sin entrar también se sigue
+        scr.next()
+        self.assertEqual(scr.current(), "where")
+        scr.prev()
+        self.assertEqual(scr.current(), "account")
+
     def test_rest_as_recommended_then_start(self):
         scr = self.make()
         scr.storage.cards["hybrid"].click()

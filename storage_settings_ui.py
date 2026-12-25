@@ -153,6 +153,10 @@ class Storage(QObject):
         b.clicked.connect(self.add_synced)
         self.r_synced = g.add("OneDrive, Dropbox u otra carpeta", "Si ya la tienes instalada, elige su carpeta", b,
                               key="synced")
+        self.b_other = U.button("Buscar mi trabajo…")
+        self.b_other.clicked.connect(self.other_pc)
+        self.r_other = g.add("Ya uso PhootFlow en otro equipo", "Conecta la misma nube y sigue con ese trabajo aquí",
+                             self.b_other, key="other_pc")
 
         g = p.group("Copias de seguridad")
         self.toggles = {}
@@ -275,6 +279,12 @@ class Storage(QObject):
             self._cloud_answer(res)
         elif tag == "drive":
             self.b_drive.setEnabled(True)
+            looking, self._looking = getattr(self, "_looking", False), False
+            if isinstance(res, tuple) and res[0] == "found":
+                self._other_pc_answer(res[1], res[2])
+            elif looking and not isinstance(res, Exception):
+                self.s._info("Ya uso PhootFlow en otro equipo", "En esa nube no hay trabajo de PhootFlow todavía: "
+                             "empiezas aquí. Cuando el otro equipo use la misma nube en modo «En la nube», lo verás.")
             if isinstance(res, Exception):
                 from textos import claro
                 self.s._info("Google Drive", f"No se ha conectado: {claro(res)}\n\nPuedes probar otra vez cuando "
@@ -406,18 +416,45 @@ class Storage(QObject):
         if hasattr(self.s, "_refresh_storage"):
             self.s._refresh_storage()
 
-    def _connect_drive(self):
+    def _connect_drive(self, connect: bool = True):
         """Conectar y crear la carpeta «PhootFlow», sin subir nada (D-428)."""
         import drive as D
-        D.Drive(self.cfg_dir).connect()
+        if connect:
+            D.Drive(self.cfg_dir).connect()
         cfg = self.conf()
         aid = self._drive_account(cfg)
         from storage import config as SC
-        SC.provider_for(cfg, aid).mkdir("PhootFlow")
-        if SU.mode(cfg) in SU.NEEDS_ACCOUNT:
+        from storage import other_pc as OP
+        prov = SC.provider_for(cfg, aid)
+        found = None if OP.asked(cfg) else OP.detect(prov)   # D-438: ¿ya hay trabajo de otro equipo?
+        if found is None:
+            prov.mkdir("PhootFlow")
+        if SU.mode(cfg) in SU.NEEDS_ACCOUNT and found is None:
             SU.set_mode(cfg, SU.mode(cfg), aid)
         self.save(cfg)
-        return True
+        return ("found", found, aid) if found else True
+
+    def _other_pc_answer(self, found, aid: str) -> None:
+        """Seguir con el trabajo que ya hay en la nube o empezar aparte. Sin respuesta, nada se enciende."""
+        from storage import other_pc as OP
+        if self.s._ask("Ya hay trabajo en tu nube", found.text() + "\n\n«Sí» = seguir con este trabajo: este "
+                       "equipo verá lo mismo. Si aquí tienes algo distinto con el mismo nombre, se quedan los dos; "
+                       "no se pisa nada.\n«No» = elegir otra cosa."):
+            OP.join(self.cfg_dir, aid, found)
+        elif self.s._ask("Empezar aparte", "¿Usar en este equipo una carpeta propia en la misma nube? Lo que ya "
+                         "hay no se toca.\n\n«No» = no hacer nada por ahora."):
+            from storage import config as SC
+            OP.apart(self.cfg_dir, aid, SC.provider_for(self.conf(), aid))
+        self.refresh()
+        self.changed.emit()
+
+    def other_pc(self) -> None:
+        """«Ya uso PhootFlow en otro equipo»: conectar la nube y buscar ese trabajo."""
+        self._looking = True
+        if getattr(self, "_drive_on", False):            # ya conectada: solo mirar
+            self.run("drive", lambda: self._connect_drive(connect=False))
+        else:
+            self.drive_button()
 
     def pick_disk(self) -> None:
         from storage import external as EX

@@ -348,3 +348,34 @@ Indicaciones de la coordinadora para (c), del 25/12/2026. Se empieza cuando ella
 
 Sin pantalla todavía: la lista de conflictos del espejo y «Liberar sitio» de este modo (Library ya tiene las de la
 cola).
+
+## D-438 / D-440: otro equipo y la cuenta (hecho, 26/12/2026)
+
+- **El cartel** (`storage/other_pc.py`): `PhootFlow/phootflow.json` en la nube lleva la versión, los equipos que la
+  usan (nombre y última vez) y cuántas cosas hay en cada carpeta de arriba. No lleva nombres de archivo. Lo pone al
+  día el espejo al acabar bien (`cloud_mode.Loop`).
+- **Al conectar una nube** (Ajustes o la entrada, `storage_settings_ui._connect_drive`), `detect` lo busca. Si no
+  hay cartel pero «PhootFlow» tiene algo (versiones anteriores, copias de seguridad), también lo reconoce. Si hay
+  trabajo, se pregunta:
+  - «Seguir con este trabajo» (`join`): modo Nube con esa carpeta. Lo distinto con el mismo nombre se queda dos
+    veces, como conflicto.
+  - «Empezar aparte» (`apart`): una carpeta propia, «PhootFlow · <equipo>». La carpeta elegida se conserva aunque
+    luego se cambie el modo.
+  - Sin respuesta no se enciende nada; nunca se mezcla ni se pisa sin preguntar.
+- **«Ya uso PhootFlow en otro equipo»** («Buscar mi trabajo…» en «Tus nubes», también en el paso 1 de la entrada):
+  conecta la nube, o solo mira si ya estaba conectada, y busca ese trabajo.
+- **Cuenta PhootFlow** (apagada sin servidor): `other_pc.hint_from_account` lee de la cuenta qué nube usa la persona
+  (proveedor, pista del correo tapada con `mask_email`, carpeta). Nunca tokens ni nombres de archivo.
+  - En el servidor haría falta el campo descrito en `other_pc.SERVER_FIELD`: `cloud` en el perfil de /me. No se ha
+    tocado el servidor, ni las migraciones, ni Supabase.
+- **D-440:** con servidor de cuentas configurado (`entrada.account_on`), la entrada empieza por «Tu cuenta»
+  (`cuenta_ui.AccountBox`: entrar o crearla en el navegador, nunca la contraseña aquí). Se puede seguir sin entrar
+  y sin red. Sin servidor, el paso no sale y la licencia se pide como hoy.
+
+### La entrada, retocada
+
+- Una sola carpeta de fábrica: `C:\Users\<usuario>\PhootFlow` (D-439).
+- «Ya uso PhootFlow en otro equipo» en el paso 1.
+- El paso «Tu cuenta» cuando hay servidor.
+- Pendiente, si hay sitio (no hecho): logo y nombre del negocio en la entrada, formato de exportación, «¿Qué
+  haces?» (oficio) y monitores.

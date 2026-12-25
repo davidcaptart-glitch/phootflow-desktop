@@ -137,7 +137,11 @@ class Loop:
                 m = MR.Mirror(self.cfg_dir, self.provider, account=self.account)
                 try:
                     self.last = m.sync()
-                    publish_machine(self.cfg_dir, self.provider)
+                    if self.last.ok:
+                        from storage import other_pc as OP
+                        top = MR.root_of(m.cfg if m.cfg is not None else _load(self.cfg_dir))
+                        publish_machine(self.cfg_dir, self.provider)
+                        OP.publish(self.provider, top)
                 except Exception:  # noqa: BLE001 - nunca tumba la ventana
                     pass
                 finally:
@@ -209,27 +213,33 @@ def inventory(cfg_dir: str) -> dict:
             "sessions": {k: os.path.abspath(v) for k, v in MR.sessions(cfg).items()}}
 
 
+def _load(cfg_dir: str) -> dict:
+    from storage import config as SC
+    return SC.load(cfg_dir)
+
+
 def publish_machine(cfg_dir: str, provider) -> None:
     inv = inventory(cfg_dir)
+    top = MR.root_of(_load(cfg_dir))
     fd, tmp = tempfile.mkstemp(suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(inv, f, ensure_ascii=False)
     try:
-        rp = f"{MR.ROOT}/{MACHINES}/{inv['machine']}.json"
+        rp = f"{top}/{MACHINES}/{inv['machine']}.json"
         provider.write_from(tmp, rp, overwrite=True)
     finally:
         os.remove(tmp)
 
 
-def machines(provider, tmp_dir: str | None = None) -> list[dict]:
+def machines(provider, tmp_dir: str | None = None, root: str = MR.ROOT) -> list[dict]:
     out = []
     d = tmp_dir or tempfile.mkdtemp()
     try:
-        for e in provider.list(f"{MR.ROOT}/{MACHINES}") if provider.stat(f"{MR.ROOT}/{MACHINES}") else []:
+        for e in provider.list(f"{root}/{MACHINES}") if provider.stat(f"{root}/{MACHINES}") else []:
             if e.is_dir or not e.name.endswith(".json"):
                 continue
             p = os.path.join(d, e.name)
-            provider.read_to(f"{MR.ROOT}/{MACHINES}/{e.name}", p)
+            provider.read_to(f"{root}/{MACHINES}/{e.name}", p)
             with open(p, encoding="utf-8") as f:
                 out.append(json.load(f))
     except Exception:  # noqa: BLE001
