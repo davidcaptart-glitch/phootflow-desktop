@@ -143,8 +143,9 @@ def find_spots(rgb: np.ndarray, alpha: np.ndarray, food: np.ndarray, plate_lab) 
 
 # ------------------------------------------------------------------ medir
 def _key(path: str, side: int):
-    st = os.stat(path)
-    return os.path.normcase(os.path.abspath(path)), side, st.st_size, int(st.st_mtime)
+    import product.cutout as CO
+    os.stat(path)                                   # si no está, que lo diga aquí
+    return os.path.normcase(os.path.abspath(path)), side, CO.look(path)     # también lo repasado en Edits
 
 
 def masks(path: str, side: int = WORK_SIDE) -> dict:
@@ -308,10 +309,27 @@ def clean(rgb: np.ndarray, spots: list, food: np.ndarray | None = None) -> np.nd
     if not m.any():
         return rgb
     r = max(3, int(0.004 * max(rgb.shape[:2])))
-    u8 = np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8)
-    out = cv2.inpaint(u8, m, r, cv2.INPAINT_TELEA).astype(np.float32) / 255.0
-    soft = cv2.GaussianBlur(m.astype(np.float32) / 255.0, (0, 0), 1.0)[..., None]
-    return (rgb * (1 - soft) + out * soft).astype(np.float32)
+    out = rgb.copy()
+    pad = 3 * r + 8                             # solo alrededor de cada mancha: el resto de la foto ni se toca
+    near = cv2.dilate(m, np.ones((2 * r + 1, 2 * r + 1), np.uint8))
+    for x, y, w, h, _a in cv2.connectedComponentsWithStats((near > 0).astype(np.uint8))[2][1:]:
+        s = np.s_[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
+        u8 = np.clip(rgb[s] * 255 + 0.5, 0, 255).astype(np.uint8)
+        f = min(1.0, 8 / r)                     # una mancha grande se rellena en pequeño: el relleno es liso
+        if f < 1:
+            sz = (max(8, round(u8.shape[1] * f)), max(8, round(u8.shape[0] * f)))
+            sm = (cv2.resize(cv2.dilate(m[s], np.ones((3, 3), np.uint8)), sz, interpolation=cv2.INTER_AREA) > 0)
+            fill = cv2.inpaint(cv2.resize(u8, sz, interpolation=cv2.INTER_AREA), sm.astype(np.uint8), 8, cv2.INPAINT_TELEA)
+            fill = cv2.resize(fill, u8.shape[1::-1], interpolation=cv2.INTER_CUBIC)
+        else:
+            fill = cv2.inpaint(u8, m[s], r, cv2.INPAINT_TELEA)
+        fill = fill.astype(np.float32) / 255.0
+        one = np.zeros_like(m[s])               # la mancha de al lado la rellena su propia vuelta
+        yy, xx = y - max(0, y - pad), x - max(0, x - pad)
+        one[yy:yy + h, xx:xx + w] = m[s][yy:yy + h, xx:xx + w]
+        soft = cv2.GaussianBlur(one.astype(np.float32) / 255.0, (0, 0), 1.0)[..., None]
+        out[s] = out[s] * (1 - soft) + fill * soft
+    return out
 
 
 def _level(rgb: np.ndarray, alpha: np.ndarray) -> float:
@@ -344,6 +362,20 @@ def color(rgb: np.ndarray, cast, t: float, strong: bool = False, food: np.ndarra
 def texture(rgb: np.ndarray, food: np.ndarray, t: float) -> np.ndarray:
     """Realza el detalle que ya hay (miga, costra, brillo) solo en la comida."""
     side = max(rgb.shape[:2])
+    ys, xs = np.nonzero(cv2.resize(food, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA) > 0) \
+        if side > 1600 else np.nonzero(food > 0)
+    if not len(ys):
+        return rgb
+    if side > 1600:                             # a tamaño completo, solo la zona de la comida (con su margen)
+        pad = int(side * 0.05)
+        s = np.s_[max(0, ys.min() * 8 - pad):ys.max() * 8 + 8 + pad, max(0, xs.min() * 8 - pad):xs.max() * 8 + 8 + pad]
+        out = rgb.copy()
+        out[s] = _texture(rgb[s], food[s], t, side)
+        return out
+    return _texture(rgb, food, t, side)
+
+
+def _texture(rgb: np.ndarray, food: np.ndarray, t: float, side: int) -> np.ndarray:
     fine = rgb - cv2.GaussianBlur(rgb, (0, 0), max(0.8, side * 0.0015))
     mid = rgb - cv2.GaussianBlur(rgb, (0, 0), max(2.0, side * 0.012))
     f = cv2.GaussianBlur(food.astype(np.float32), (0, 0), max(1.0, side * 0.003))[..., None]
@@ -360,7 +392,7 @@ def background(rgb: np.ndarray, alpha: np.ndarray, bg: dict, t: float) -> np.nda
         return rgb
     lum = 0.55 + 0.9 * bg["light"] / 100.0           # «normal» = 50 → ×1
     if kind == "dark":
-        blurred = BK.bokeh(rgb, 8 + 60 * t * bg["blur"] / 100.0 * 2, alpha=alpha, highlights=20)
+        blurred = BK.bokeh(rgb, 8 + 60 * t * bg["blur"] / 100.0 * 2, subject="mask", alpha=alpha, highlights=20)
         dark = 1 - 0.45 * t
         a = alpha[..., None]
         return np.clip(rgb * a + blurred * (1 - a) * dark * lum, 0, 1).astype(np.float32)
