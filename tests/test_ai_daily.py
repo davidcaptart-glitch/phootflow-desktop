@@ -105,5 +105,24 @@ class Prepare(unittest.TestCase):
                 self.assertIn("messages", json.loads(line))
 
 
+class Options(unittest.TestCase):
+    """`tools/ciclo_ia.py` no hace nada con una opción que no conoce (un «--help» regeneró una vez el día con 40)."""
+
+    def test_unknown_or_incomplete_is_refused_before_anything(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import ciclo_ia as C
+        for bad in (["preparar", "--help"], ["preparar", "--n"], ["preparar", "--n", "x"], ["apuntar"],
+                    ["borrar"], ["preparar", "suelto"], ["apuntar", "i.json", "--examen"]):
+            with self.subTest(bad=bad):
+                self.assertTrue(C.check_args(["ciclo_ia.py", *bad]))
+                with mock.patch.object(D, "prepare") as prep, mock.patch("builtins.print"):
+                    self.assertEqual(C.main(["ciclo_ia.py", *bad]), 2)
+                prep.assert_not_called()
+        for good in (["preparar", "--desde", "i.json", "--dia", "2026-12-26", "--n", "150"], ["estado"], [],
+                     ["apuntar", "i.json", "--examen", "e.json"]):
+            self.assertEqual(C.check_args(["ciclo_ia.py", *good]), "", good)
+
+
 if __name__ == "__main__":
     unittest.main()

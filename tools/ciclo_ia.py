@@ -25,7 +25,42 @@ def _load(path):
         return json.load(f)
 
 
+# Lo que admite cada orden: nombre → cuántos valores lleva detrás. Lo demás se rechaza antes de tocar nada (un
+# «--help» que no se conocía regeneró una vez los ejemplos del día con el tamaño por defecto).
+OPTIONS = {"preparar": {"--desde": 1, "--n": 1, "--dia": 1}, "apuntar": {"--examen": 1}, "estado": {}}
+POSITIONAL = {"preparar": 0, "apuntar": 1, "estado": 0}
+
+
+def check_args(argv) -> str:
+    """'' si la orden y sus opciones se entienden; si no, qué falla (y no se hace nada)."""
+    cmd = argv[1] if len(argv) > 1 else "estado"
+    if cmd not in OPTIONS:
+        return f"No conozco la orden «{cmd}»."
+    rest, pos = argv[2:], 0
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a.startswith("-"):
+            if a not in OPTIONS[cmd]:
+                return f"«{cmd}» no admite «{a}»."
+            if i + OPTIONS[cmd][a] >= len(rest) or rest[i + 1].startswith("--"):
+                return f"Falta el valor de «{a}»."
+            i += 1 + OPTIONS[cmd][a]
+            continue
+        pos += 1
+        i += 1
+    if pos != POSITIONAL[cmd]:
+        return f"«{cmd}» lleva {POSITIONAL[cmd]} nombre(s) de archivo y le has dado {pos}."
+    if cmd == "preparar" and "--n" in rest and not rest[rest.index("--n") + 1].isdigit():
+        return "«--n» tiene que ser un número."
+    return ""
+
+
 def main(argv) -> int:
+    wrong = check_args(argv)
+    if wrong:
+        print(wrong + "\n" + (__doc__ or ""))
+        return 2
     from ai_system.train import daily as D
     cfg = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow")
     cmd = argv[1] if len(argv) > 1 else "estado"
