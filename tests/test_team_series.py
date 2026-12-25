@@ -71,7 +71,7 @@ class TestTeamSeries(unittest.TestCase):
         self.assertEqual(role(da, "year")["text"], "27/28")
         self.assertTrue(any(e.get("text") == "Gracias" for e in da["elements"]))
         out = TS.export_all(s, cfg, os.path.join(cfg, "salida"))
-        self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg", "Júnior.jpg"])
+        self.assertEqual([os.path.basename(p) for p in out], ["EQUIPO 1.jpg", "Infantil femenino.jpg", "Júnior femení.jpg"])
 
     def test_dialog(self):
         from team_series_ui import SeriesDialog

@@ -265,7 +265,7 @@ def export_all(s: dict, cfg_dir: str, folder: str, ext: str = ".jpg", scale: flo
         if not it.get("design") or not os.path.exists(it["design"]):
             update_all(s, cfg_dir)
         d = G.load(it["design"])
-        base = os.path.join(folder, safe_name(label(s, it)))
+        base = os.path.join(folder, safe_name(" ".join(x for x in (label(s, it), it.get("sub") or "") if x)))
         p, k = base + ext, 2
         while os.path.exists(p):
             p, k = f"{base} ({k}){ext}", k + 1
