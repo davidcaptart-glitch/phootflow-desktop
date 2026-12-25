@@ -171,3 +171,73 @@ class TestSportsEntry(unittest.TestCase):
         w.close()
         w.deleteLater()
         v.deleteLater()
+
+
+class TestRoundTrip(unittest.TestCase):
+    """Lo retocado en GRAPHICS vuelve al pack: un texto = «a mano»; otro cambio = la medida retocada, con los datos
+    al día en lo que no se tocó; con otro estilo no se ve y vuelve con el suyo; «Volver a como era»."""
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_round_trip(self):
+        import time
+        import graphics_engine as G
+        from packs import roundtrip as RT
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        cfg = os.path.join(root, "cfg")
+        doc, e = club()
+        a = ids(doc)
+        e["match"] = {"lineup": [{"athlete": i} for i in a[:11]], "mvp": a[7],
+                      "scorers": [{"athlete": a[7], "minute": 12}, {"athlete": a[7], "minute": 58},
+                                  {"athlete": a[5], "minute": 77}]}
+        w = PV.PackWindow(cfg, doc, e["id"])
+        w.sync = True
+        asked = []
+        w._ask = lambda t: asked.append(t) or True
+        path = w.open_in_graphics("resultado", "post")
+        self.assertIn("Una página nueva", asked[0])
+        # en GRAPHICS: cambia el título y el color de la banda
+        d = G.load(path)
+        title = next(x for x in d["elements"] if x.get("pack", {}).get("slot") == "title")
+        title["text"] = "¡REMONTADA!"
+        G.save(d, os.path.dirname(path))
+        time.sleep(0.05)
+        os.utime(path)
+        w.pull_graphics()
+        self.assertEqual(PE.value(w.pack, "resultado", "title"), "¡REMONTADA!")
+        self.assertFalse(RT.retouched(w.pack, "resultado", "post"))        # solo un texto: no hace falta más
+        d = G.load(path)
+        band = next(x for x in d["elements"] if x["type"] == "shape" and "slot" not in x.get("pack", {}))
+        band["fill"] = "#FF00FF"
+        G.save(d, os.path.dirname(path))
+        os.utime(path, (time.time() + 2, time.time() + 2))
+        w.pull_graphics()
+        self.assertTrue(RT.retouched(w.pack, "resultado", "post"))
+        # un dato nuevo llega a lo que no se tocó, y el retoque se queda (en el pack y al exportar)
+        w.pack["data"]["score"] = "4-1"
+        PE.apply(w.pack, dict(w.pack["data"], score="4-1"))
+        dz, info = PR_design(w, "resultado", "post")
+        self.assertTrue(info.get("retouched"))
+        self.assertIn("#FF00FF", [x.get("fill") for x in dz["elements"]])
+        texts = [x.get("text") for x in dz["elements"]]
+        self.assertIn("4", texts)
+        self.assertIn("¡REMONTADA!", texts)
+        dz2, info2 = PR_design(w, "resultado", "story")                     # las otras medidas, con el estilo
+        self.assertFalse(info2.get("retouched"))
+        # otro estilo: no se ve; vuelve con el suyo
+        w.set_style("cronica")
+        self.assertFalse(PR_design(w, "resultado", "post")[1].get("retouched"))
+        w.set_style("grada")
+        self.assertTrue(PR_design(w, "resultado", "post")[1].get("retouched"))
+        self.assertEqual(w.open_in_graphics("resultado", "post"), path)     # se sigue donde se dejó
+        RT.drop(w.pack, "resultado", "post")
+        self.assertFalse(PR_design(w, "resultado", "post")[1].get("retouched"))
+        w.close()
+        w.deleteLater()
+
+
+def PR_design(w, pid, size):
+    from packs import render as PR
+    return PR.design(w.pack, pid, size, w.style_doc, None)

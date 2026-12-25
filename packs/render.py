@@ -202,6 +202,11 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
         d["unit"], d["dpi"] = "mm", G.PRINT_DPI
         info["notes"] += _poster_photos(d)
     d["pack"] = {"id": pack["id"], "piece": piece, "size": size_id, "style": st["id"]}
+    from packs import roundtrip as RT
+    r = RT.apply(pack, piece, size_id, d)       # retocada en GRAPHICS: manda lo retocado, con los datos de ahora
+    if r is not None:
+        info["retouched"] = True
+        return r, info
     return d, info
 
 

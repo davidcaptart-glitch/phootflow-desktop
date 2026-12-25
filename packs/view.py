@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
@@ -24,6 +24,7 @@ from packs import kinds as K
 from packs import match_data as MD
 from packs import photos as PP
 from packs import render as PR
+from packs import roundtrip as RT
 from packs import styles as ST
 from workspaces import view_kit as VK
 
@@ -446,6 +447,7 @@ class PackWindow(QWidget):
         return page
 
     def _fill_pieces(self) -> None:
+        self.pull_graphics()
         grid_card, side = self.piece_cards
         for c in self.piece_cards:
             _clear(c)
@@ -544,6 +546,14 @@ class PackWindow(QWidget):
                                                                 self.refresh()))
                 row.addWidget(b)
             side.add(row)
+        for sz in PE.SIZE_ORDER:
+            if RT.retouched(self.pack, pc["id"], sz) and RT.entry(self.pack, pc["id"], sz)["style"] == self.pack["style"]:
+                side.add(VK.note(f"{PE.SIZES[sz]['name']}: retocada en GRAPHICS. Los datos le siguen llegando.",
+                                 "muted"))
+                b = VK.button("Volver a como era", "ghost")
+                b.clicked.connect(lambda _=False, sz=sz: (RT.drop(self.pack, pc["id"], sz), self.save(),
+                                                          self.refresh()))
+                side.add(b)
         side.add(VK.note("Si algo lo cambiaste tú y también en SPORTS, te enseño los dos y eliges.", "faint"))
 
     def select_piece(self, pid: str, _size: str = "") -> None:
@@ -557,8 +567,27 @@ class PackWindow(QWidget):
         self.save()
         self.refresh()
 
+    def pull_graphics(self) -> list:
+        """Trae lo retocado en GRAPHICS desde la última vez (al volver a la ventana, antes de pintar y de exportar)."""
+        got = RT.pull_all(self.pack, self._style)
+        if got:
+            self.save()
+        return got
+
+    def changeEvent(self, ev) -> None:
+        super().changeEvent(ev)
+        if ev.type() == QEvent.ActivationChange and self.isActiveWindow() and hasattr(self, "pages"):
+            if self.pull_graphics():
+                self.refresh()
+
     def set_style(self, sid: str) -> None:
         if not sid or sid == self.pack["style"]:
+            return
+        mine = [k for k, e in RT.entries(self.pack).items() if e.get("free") and e.get("style") == self.pack["style"]]
+        if mine and not self._ask(f"{_n(len(mine), 'pieza retocada', 'piezas retocadas')} en GRAPHICS no se "
+                                  "verán con otro estilo (los textos sí). Vuelven si eliges otra vez este. "
+                                  "¿Cambiar el estilo?"):
+            self.style_box.setCurrentIndex(max(0, self.style_box.findData(self.pack["style"])))
             return
         self.pack["style"] = sid
         self.style_doc = self._style(sid)
@@ -588,10 +617,20 @@ class PackWindow(QWidget):
         self.refresh()
 
     def open_in_graphics(self, pid: str, size: str) -> str:
-        """Guarda la pieza como diseño de GRAPHICS (enlazado al pack) y la abre allí; devuelve la ruta."""
-        d, _ = PR.design(self.pack, pid, size, self.style_doc, self.cutouts())
-        d["name"] = f"{self.pack['name']} · {d['name']}"
-        path = G.save(d, G.designs_dir(self.cfg))
+        """Guarda la pieza como diseño de GRAPHICS (enlazado al pack) y la abre allí; devuelve la ruta. Lo que se
+        cambie allí vuelve al pack (`packs.roundtrip`); antes de la primera vez se dice qué vuelve y qué no."""
+        self.pull_graphics()
+        e = RT.entry(self.pack, pid, size)
+        if e and os.path.exists(e["path"]) and e.get("style") == self.pack["style"]:
+            path = e["path"]                          # la misma pieza retocada: se sigue donde se dejó
+        else:
+            if not self._ask(RT.BEFORE_OPEN):
+                return ""
+            d, _ = PR.design(self.pack, pid, size, self.style_doc, self.cutouts())
+            d["name"] = f"{self.pack['name']} · {d['name']}"
+            path = G.save(d, G.designs_dir(self.cfg))
+            RT.link(self.pack, pid, size, path)
+            self.save()
         if self.host is not None and hasattr(self.host, "open_in"):
             self.host.open_in("graphics", path, "sports" if self.ev else "graphics", True)
         return path
@@ -664,6 +703,7 @@ class PackWindow(QWidget):
             self.folder.setText(p)
 
     def export(self) -> None:
+        self.pull_graphics()
         sizes = [s for s, cb in self.size_checks.items() if cb.isChecked()]
         if not sizes:
             self._info("Elige al menos una medida.")
