@@ -141,6 +141,11 @@ class Worker(QThread):
                 self.export_people()
             elif self.mode == "faces":
                 self.done.emit(self.find_faces(), "")
+            elif self.mode == "look":
+                self.calibrate()
+                self.done.emit("Las fotos se ven como en la cámara." if self.st.style.get("cam") else
+                               "Las fotos se ven con el revelado de antes." if not self.st.camera_match else
+                               "Estas fotos no se pueden ver como en la cámara: siguen con el revelado de antes.", "")
             else:  # automático: analizar, seleccionar y exportar sin parar
                 self.plan.emit([("analyze", "Analizar y seleccionar", None)] + self._export_plan(None))
                 self.step.emit("analyze", "active", "")
@@ -201,12 +206,7 @@ class Worker(QThread):
         scene = self.st.style_name if self.st.style_name in S.PRESETS else S.detect_scene(self.photos)[0]
         E.smart_crops(self.photos, scene)
         # una sola curva y un solo color para toda la sesión, y exposición igualada entre fotos
-        session = E.calibrate_session(self.photos, self.st)
-        self.st.style = dict(self.st.style, **session)
-        self.calibrated.emit(session)
-        for i, p in enumerate(self.photos):
-            if p.thumb:
-                self.photo.emit(i)
+        self.calibrate()
         E.cull(self.photos, self.st)
         rev = E.load_review(self.photos, wd)  # lo ya revisado otro día manda sobre la propuesta automática
         _, n_enh = SSU.apply_rules(self.photos, self.st.smart_crop, self.st.auto_enhance)
@@ -219,6 +219,20 @@ class Worker(QThread):
                  if fix else "")
         return detected + f"Análisis: {keep} para editar, {n - keep} descartadas" + \
             (f", {warn} con avisos." if warn else ".") + E.same_name_text(self.photos) + fix_t + saved
+
+    def calibrate(self):
+        """Los ajustes únicos de la sesión y, con «Como la cámara», las vistas previas con ese aspecto."""
+        import camera_look
+        if camera_look.wanted(self.st):
+            self.progress.emit(0, 0, "Aprendiendo el color de tu cámara…")
+        session = E.calibrate_session(self.photos, self.st)
+        self.st.style = dict(self.st.style, **session)
+        camera_look.previews(self.photos, self.st, self.st.workers, lambda k, n: self.progress.emit(
+            k, n, f"Poniendo las fotos como en la cámara ({k}/{n})…"), lambda: self.cancel)
+        self.calibrated.emit(session)
+        for i, p in enumerate(self.photos):
+            if p.thumb:
+                self.photo.emit(i)
 
     def find_faces(self) -> str:
         """Caras para reconocer personas de las fotos analizadas que aún no las tienen."""
@@ -825,12 +839,16 @@ def render_preview(ph: E.Photo, style: dict | None = None) -> np.ndarray:
     """Vista previa con la exposición y el giro actuales, el color de la sesión y el LUT (si hay)."""
     from PIL import Image
     import io
-    src = ph.preview_path if ph.preview_path else io.BytesIO(ph.preview)
+    import camera_look
+    cam = camera_look.shown(ph, style)
+    src = cam or ph.preview_path or io.BytesIO(ph.preview)
     try:
         a = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32) / 255.0
     except OSError as e:               # la carpeta de la sesión ya no está (disco desconectado, carpeta movida)
         raise PreviewMissing(ph.name) from e
     d_ev, d_ang = ph.ev - ph.preview_ev, ph.angle - ph.preview_angle
+    if cam:                             # ya trae su luz, su curva y su color
+        d_ev, style = camera_look.by_hand(ph, style["cam"]), dict(style, lut=None, chroma=1.0)
     if abs(d_ev) > 0.01:  # aproximación: deshace la curva sRGB, cambia la exposición y la vuelve a aplicar
         lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
         a = E.tone(lin, d_ev)
@@ -1180,7 +1198,12 @@ class Main(QMainWindow):
                                      "y ojos, en todos los formatos y en B/N. En la revisión se quita o se pone\n"
                                      "foto a foto.")
         self.c_portrait.setChecked(True)
-        self.cam_match = False  # «Como la cámara» (camera_look): de cada sesión, sin control en la ventana hasta que David lo apruebe
+        self.c_match = UI.as_chip(QCheckBox("Como la cámara"), "camera",
+                                  "Las fotos RAW salen con la luz, el contraste y el color que les dio la cámara,\n"
+                                  "y los ojos y el pelo más nítidos. Debajo sigue el RAW entero.\n"
+                                  "Apagado: el revelado de antes. Cada sesión recuerda el suyo.")
+        self.c_match.setChecked(True)
+        self.c_match.toggled.connect(self.on_match)
         self.undereye = E.UNDEREYE_DEFAULT  # ojeras de ese retoque (lo elige «¿Cómo editar esta sesión?»)
         self.c_faces = UI.as_chip(QCheckBox("Reconocer caras (Personas)"), "eyes",
                                   "Agrupa las caras de la sesión por persona y recuerda a las que nombras en\n"
@@ -1388,7 +1411,7 @@ class Main(QMainWindow):
         c, cv = card("Revelado")
         cv.addWidget(labeled("Reducción de grano", self.nr))
         cv.addWidget(labeled("Compensar exposición", self.evc))
-        cv.addWidget(UI.flow([self.straight, self.c_uniform, self.c_cam, self.c_prof]))
+        cv.addWidget(UI.flow([self.c_match, self.straight, self.c_uniform, self.c_cam, self.c_prof]))
         self.sheet.add(c)
         c, cv = card("Blanco y negro y calidad")
         cv.addWidget(labeled("Estilo B/N", self.bw_style_cb))
@@ -1768,7 +1791,7 @@ class Main(QMainWindow):
             bw_style=self.bw_style_cb.currentText(), look=EPU.look_of(self.look_cb),
             bokeh=self.bokeh_cb.currentData() or "", portrait=self.c_portrait.isChecked(),
             undereye=self.undereye, smart_crop=self.c_crop.isChecked(), auto_enhance=self.c_enh.isChecked(),
-            camera_match=self.cam_match, feature_sharp=self.cam_match,
+            camera_match=self.c_match.isChecked(), feature_sharp=self.c_match.isChecked(),
             cache_dir=os.path.join(work_dir(self.out_dir()), "previas"), resume=True)
 
     # ---------------------------------------------------- ajustes guardados
@@ -1788,7 +1811,7 @@ class Main(QMainWindow):
             "trash_orig": self.c_trash.isChecked(), "del_disc": self.c_del_disc.isChecked(),
             "cloud": self.cloud.currentIndex(), "cloud_folder": self.cloud_folder.text(),
             "up_orig": self.c_up_orig.isChecked(), "portrait": self.c_portrait.isChecked(),
-            "undereye": self.undereye, "cam_match": self.cam_match,
+            "undereye": self.undereye, "cam_match": self.c_match.isChecked(),
             "lut": self.lut_cb.currentData() or "", "lutk": self.lut_k.value(),
             "cam_prof": self.camera_profile(), "bokeh": self.bokeh_cb.currentData() or "",
             "crop": self.c_crop.isChecked(), "enhance": self.c_enh.isChecked()}
@@ -1812,8 +1835,6 @@ class Main(QMainWindow):
         for k, w_ in checks.items():
             if k in d:
                 w_.setChecked(bool(d[k]))
-        if "cam_match" in d:
-            self.cam_match = bool(d["cam_match"])
         if d.get("undereye") in E.UNDEREYE_LEVELS:
             self.undereye = d["undereye"]
         if "ratios" in d:
@@ -1976,6 +1997,20 @@ class Main(QMainWindow):
         self.lut_k.setEnabled(self.lut_cb.currentData() is not None)
         self.recalibrate()
 
+    def on_match(self, on: bool):
+        """«Como la cámara» encendido o apagado con la sesión abierta: cambia el revelado de todas."""
+        if not any(p.thumb for p in self.photos):
+            return
+        if self.worker:                 # trabajando: se queda como estaba
+            self.c_match.blockSignals(True)
+            self.c_match.setChecked(not on)
+            self.c_match.blockSignals(False)
+            self.status.setText("Espera a que acabe para cambiar «Como la cámara».")
+            return
+        E.redo_exports(self.out_dir())  # lo exportado llevaba el otro color: se vuelve a exportar
+        self.session_extra = {}
+        self.run(Worker("look", self.photos, self.settings(), self.src.text().strip(), self.out_dir()))
+
     def recalibrate(self):
         """Recalcula los ajustes únicos de la sesión (y el aviso «Revisar LUT») sin bloquear la ventana."""
         if not any(p.thumb for p in self.photos) or self.worker:
@@ -1987,6 +2022,9 @@ class Main(QMainWindow):
 
         def job():
             extra = E.calibrate_session(self.photos, st)
+            if extra.get("cam"):
+                import camera_look
+                camera_look.previews(self.photos, E.replace_style(st, extra), st.workers)
             extra["_cube"] = st.style.get("cube") or ""
             self.recalibrated.emit(extra)
 
@@ -2187,7 +2225,10 @@ class Main(QMainWindow):
         pm = self._thumbs.get(key)
         if pm is None:
             pm = QPixmap()
-            pm.loadFromData(QByteArray(ph.thumb))
+            import camera_look
+            cam = camera_look.shown(ph, self.session_extra, mini=True)
+            if not cam or not pm.load(cam):
+                pm.loadFromData(QByteArray(ph.thumb))
             pm = pm.scaled(196, 140, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             self._thumbs[key] = pm
             if len(self._thumbs) > THUMB_CACHE:
@@ -2830,8 +2871,12 @@ class Main(QMainWindow):
         default = os.path.normcase(os.path.normpath(os.path.join(folder, "Editadas")))
         self.out.setText("" if not out or os.path.normcase(os.path.normpath(out)) == default else out)
         self.preset_name = ""
-        self.cam_match = False  # lo ya editado conserva su color: solo la lleva la sesión que lo diga
         own = SP.load_for_session(work_dir(self.out_dir()))
+        # «Como la cámara»: lo que diga la sesión; si no dice nada, solo las nuevas (lo ya editado conserva su color)
+        self.c_match.blockSignals(True)
+        self.c_match.setChecked(bool(own["cam_match"]) if own and "cam_match" in own
+                                else not E.has_saved_work(work_dir(self.out_dir())))
+        self.c_match.blockSignals(False)
         if preset and preset not in (SP.KEEP, SP.OWN):
             self.apply_preset(preset)
         elif own and preset != SP.KEEP:

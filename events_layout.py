@@ -1070,7 +1070,7 @@ def preview_adj(A, arr, adj, ph):
     (la temperatura ya la aplica `apply_color`)."""
     if not adj or arr is None:
         return arr
-    a = np.clip(arr.astype(np.float32), 0, 1)
+    a = arr.astype(np.float32) / 255 if arr.dtype == np.uint8 else np.clip(arr.astype(np.float32), 0, 1)
     if adj.get("ev"):
         lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
         a = A.E.tone(lin, float(adj["ev"]))
@@ -1080,6 +1080,8 @@ def preview_adj(A, arr, adj, ph):
     if adj.get("grain"):
         import night_fx as NF
         a = NF.studio_classic(a, float(adj["grain"]), seed=int(ph.dhash) & 0xFFFFFFFF)
+    if arr.dtype == np.uint8:           # como llegó: la ventana pinta bytes
+        return np.ascontiguousarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
     return np.ascontiguousarray(a, dtype=np.float32)
 
 

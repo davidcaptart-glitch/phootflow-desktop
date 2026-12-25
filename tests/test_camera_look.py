@@ -148,7 +148,7 @@ class Engine(Base):
         self.assertIsNone(CL.model_for(jpg, self.st()))
         self.assertIsNone(CL.model_for(photo(1, live_style={"contrast": 0.1}), self.st()))
         st = self.st()
-        st.style["cube"] = "@phootflow/x"
+        st.style["target_q"] = [0.0, 50.0]              # un estilo aprendido manda
         self.assertIsNone(CL.model_for(photo(1), st))
         with mock.patch.object(E, "camera_of", lambda p: ("OTRA", "Z9")):
             self.assertIsNone(CL.model_for(photo(1), self.st()))
@@ -180,6 +180,48 @@ class Engine(Base):
             got = E.calibrate_session(copy.deepcopy(ps), st)
         self.assertEqual(got["cam"]["contrast"], E.styles.PRESETS["Boda"]["contrast"])
         self.assertEqual({k: v for k, v in got.items() if k != "cam"}, plain)
+
+    def test_session_contrast_slider_counts(self):
+        x = cv2.resize(scene(3), (160, 120), interpolation=cv2.INTER_NEAREST)
+        st = self.st()
+        st.style["cam"]["cal"] = st.style["contrast"]
+        more = self.st()
+        more.style["cam"]["cal"] = more.style["contrast"]
+        more.style["contrast"] += 0.3
+        self.assertGreater(np.abs(E.develop_lin(x, photo(1), more) - E.develop_lin(x, photo(1), st)).max(), 0.01)
+
+    def test_light_by_hand_counts(self):
+        st = self.st()
+        st.style["cam"]["base"] = {"F001": 2.0}
+        self.assertAlmostEqual(CL.exposure(photo(1), st, TRUE), 1.2)
+        self.assertAlmostEqual(CL.exposure(photo(1, ev=2.5), st, TRUE), 1.7)
+
+
+class Window(Base):
+    def test_previews_are_made_once_and_shown(self):
+        import app
+        with tempfile.TemporaryDirectory() as d:
+            st = self.st(cache_dir=d)
+            ph = photo(1, thumb=b"x", preview_ev=2.0)
+            old = np.full((60, 80, 3), 40, np.uint8)
+            ph.preview = cv2.imencode(".jpg", old)[1].tobytes()
+            with mock.patch.object(E, "load_linear", lambda path, half, rebuild_highlights=False, clip=True, scene=False: globals()["scene"](3)):
+                self.assertEqual(CL.previews([ph], st), 1)
+                self.assertEqual(CL.previews([ph], st), 0)
+            got = app.render_preview(ph, st.style).astype(np.float32) / 255
+            want = CL.render(scene(3), self.pr, TRUE, 1.2)
+            self.assertLess(abs(float(got.mean() - want.mean())), 0.02)
+            self.assertTrue(CL.shown(ph, st.style, mini=True))
+            self.assertLess(app.render_preview(ph, dict(E.styles.BASE)).mean(), 60)       # apagado: la de siempre
+
+    def test_changing_the_look_exports_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".phootflow"))
+            with open(E._done_file(d), "w", encoding="utf-8") as f:
+                f.write("F001.ARW\n")
+            E.redo_exports(d)
+            self.assertEqual(E.exported_names(d), set())
+            E.redo_exports(d)
 
 
 if __name__ == "__main__":

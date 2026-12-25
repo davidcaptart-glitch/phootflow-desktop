@@ -22,6 +22,15 @@ class TestAdjustments(unittest.TestCase):
         self.assertAlmostEqual(s["grain_s"], 20)
         self.assertIn("ev_bias", s)
 
+    def test_preview_stays_a_picture(self):
+        import types
+        import numpy as np
+        import engine as E
+        a = np.full((8, 8, 3), 100, np.uint8)
+        out = EVL.preview_adj(types.SimpleNamespace(E=E), a, {"ev": 0.35}, E.Photo("x"))
+        self.assertEqual(out.dtype, np.uint8)
+        self.assertTrue(100 < out.mean() < 150, out.mean())
+
     def test_labels_like_the_mockup(self):
         self.assertEqual(EVL.fmt_adj("ev", 0.35), "+0,35 EV")
         self.assertEqual(EVL.fmt_adj("contrast", 12), "+12")

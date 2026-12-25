@@ -185,7 +185,7 @@ class Settings:
     portrait: bool = False  # «Retocar retratos»: piel, volumen, ojeras, dientes y ojos en las de caras grandes
     undereye: str = "Normal"  # ojeras de ese retoque (UNDEREYE_LEVELS)
     smart_crop: bool = True     # la entrega con el recorte inteligente (False: con la proporción de la cámara)
-    camera_match: bool = False   # «Como la cámara» (camera_look): luz, contraste y color del JPG de la cámara. Apagado hasta que David lo vea
+    camera_match: bool = False   # «Como la cámara» (camera_look): luz, contraste y color del JPG de la cámara. Las sesiones nuevas de EVENTS lo llevan
     feature_sharp: bool = False  # nitidez de ojos, cejas, labios y pelo, con la piel protegida (people_look). Igual
     auto_enhance: bool = False  # «Mejorar con IA» en las que lo sugieren, sin esperar a la revisión
 
@@ -1449,7 +1449,7 @@ def calibrate_session(photos: list[Photo], st: Settings) -> dict:
         out = {"session": True, "target_q": None, "lut": None, "chroma": 1.0, "tint": 0.0, "warmth": 0.0,
                "contrast": round(float(sty["contrast"]) * 0.5, 3), "saturation": 1.0, "black": 0.02}
         lut_review(photos, sty["cube"], float(sty.get("cube_strength", 1.0)))
-        return out
+        return _with_camera(out, ok, st, sty)
     ours = np.median(np.array([p.tone_q for p in ok]), axis=0)
     ours = np.maximum.accumulate(ours + np.arange(64) * 1e-4)
     grid = np.linspace(0, 100, 256)
@@ -1480,11 +1480,17 @@ def calibrate_session(photos: list[Photo], st: Settings) -> dict:
             out.update(lut=[round(float(x), 3) for x in np.maximum.accumulate(lut)],
                        chroma=round(float(np.clip(1 + 0.5 * (ratio - 1), 0.85, 1.25)), 3),
                        contrast=round(float(sty["contrast"]) * 0.5, 3))
-    if st.camera_match and sty.get("target_q") is None:  # las fotos sin modelo (otra cámara, sin perfil) siguen con lo de arriba
+    return _with_camera(out, ok, st, sty)
+
+
+def _with_camera(out: dict, ok: list[Photo], st: Settings, sty: dict) -> dict:
+    """Añade «Como la cámara». Las fotos sin modelo (otra cámara, sin perfil) siguen con lo demás de `out`."""
+    if st.camera_match and sty.get("target_q") is None:
         import camera_look
         match = camera_look.session(ok, st)
         if match:
-            out["cam"] = dict(match, contrast=float(sty["contrast"]))
+            # `cal`: el contraste que lleva el estilo ya calibrado; lo que se le sume luego (ajuste de la sesión) cuenta igual
+            out["cam"] = dict(match, contrast=float(sty["contrast"]), cal=float(out.get("contrast", sty["contrast"])))
     return out
 
 
@@ -1856,7 +1862,9 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
         e = camera_look.exposure(ph, st, cam)
         g = camera_look.render(lin, camera_look.profile_of(ph.path), cam, e)
         ev = e + math.log2(camera_look.CONTRAST)
-        sty.update(contrast=float(st.style["cam"].get("contrast", styles.BASE["contrast"])) - styles.BASE["contrast"], black=max(0.0, float(sty["black"]) - styles.BASE["black"]),
+        c = st.style["cam"]
+        extra = float(sty["contrast"]) - float(c["cal"]) if "cal" in c else 0.0
+        sty.update(contrast=float(c.get("contrast", styles.BASE["contrast"])) - styles.BASE["contrast"] + extra, black=max(0.0, float(sty["black"]) - styles.BASE["black"]),
                    saturation=float(sty["saturation"]) / styles.BASE["saturation"], lut=None, chroma=1.0)
     else:
         g = tone(lin, ph.ev + float(sty["ev_bias"]))
@@ -2763,6 +2771,20 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
 
 def _done_file(out_dir: str) -> str:
     return os.path.join(out_dir, ".phootflow", "exportadas.txt")
+
+
+def redo_exports(out_dir: str) -> None:
+    """Olvida lo ya exportado para que se vuelva a hacer (ha cambiado el revelado). Los JPG no se tocan."""
+    try:
+        os.replace(_done_file(out_dir), os.path.join(out_dir, ".phootflow", "exportadas.antes.txt"))
+    except OSError:
+        pass
+
+
+def replace_style(st: Settings, extra: dict) -> Settings:
+    """Los mismos ajustes con otros valores de sesión (los diccionarios de `extra` se comparten)."""
+    import dataclasses
+    return dataclasses.replace(st, style=dict(st.style, **extra))
 
 
 def exported_names(out_dir: str) -> set[str]:

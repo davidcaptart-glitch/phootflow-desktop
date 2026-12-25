@@ -1,6 +1,6 @@
 """«Como la cámara» (D-413; sin Qt): los RAW salen con la luz, el contraste y el color del JPG de la propia cámara.
 
-Apagado de fábrica (`Settings.camera_match`). Con él, `engine.load_dev` entrega la escena sin la tabla del perfil y `render` hace lo que
+Encendido en las sesiones nuevas de EVENTS (`Settings.camera_match`, chip «Como la cámara»); lo ya editado conserva el suyo. Con él, `engine.load_dev` entrega la escena sin la tabla del perfil y `render` hace lo que
 pide el formato DNG: exposición → tabla del perfil → su curva (conservando el tono) → el resto, aprendido de las parejas RAW + JPG que
 lleva cada archivo. La tabla depende de la luz: por eso va DESPUÉS de exponer (el revelado de siempre la pone antes, y la piel sale rosada).
 
@@ -23,7 +23,7 @@ import dcp
 
 FILE = "como_la_camara.json"
 VERSION = 1
-MIN_PAIRS, MAX_PAIRS = 5, 24
+MIN_PAIRS, MAX_PAIRS = 5, 16
 NH = 12                                     # tonos
 LUM = np.array([15.0, 40.0, 65.0, 90.0])    # luces en que se mide el color
 KNOTS = np.array([0, 8, 18, 30, 45, 60, 75, 88, 100.0])
@@ -35,9 +35,8 @@ CONTRAST = 1.35                             # cuánto marca más el ruido esta c
 # ------------------------------------------------------------------ cuándo
 
 def wanted(st) -> bool:
-    """¿La sesión pide el aspecto de la cámara? Con un LUT de sesión o un estilo aprendido mandan ellos."""
-    s = st.style or {}
-    return bool(getattr(st, "camera_match", False)) and not s.get("cube") and s.get("target_q") is None
+    """¿La sesión pide el aspecto de la cámara? Con un estilo aprendido manda él; un LUT de sesión va encima."""
+    return bool(getattr(st, "camera_match", False)) and (st.style or {}).get("target_q") is None
 
 
 def key_of(path: str) -> str:
@@ -115,8 +114,17 @@ def finish(y: np.ndarray, model: dict | None) -> np.ndarray:
     return np.clip(cv2.cvtColor(cv2.merge([np.clip(L2, 0, 100), a * re - b * im, a * im + b * re]), cv2.COLOR_Lab2RGB), 0, 1)
 
 
+def by_hand(ph, cam: dict | None) -> float:
+    """Los pasos de luz que se le han puesto a mano a esta foto (sobre los que calculó EVENTS)."""
+    base = ((cam or {}).get("base") or {}).get(ph.name)
+    d = ph.ev - base if base is not None else 0.0
+    return d if abs(d) > 0.011 else 0.0
+
+
 def exposure(ph, st, model: dict) -> float:
-    return float(model["e0"]) + float(st.style["cam"].get("ev", {}).get(ph.name, 0.0)) + float(st.style.get("ev_bias", 0.0))
+    """Los pasos de luz de la foto: los de la cámara, los de igualar, los de la sesión y los puestos a mano."""
+    return float(model["e0"]) + float(st.style["cam"].get("ev", {}).get(ph.name, 0.0)) + float(st.style.get("ev_bias", 0.0)) \
+        + float(st.ev_comp) + by_hand(ph, st.style["cam"])
 
 
 # ------------------------------------------------------------------ aprender
@@ -235,8 +243,8 @@ def learn(photos: list, known: dict | None = None, cancel=None) -> dict:
     return models
 
 
-def offsets(photos: list, models: dict) -> dict:
-    """{nombre: pasos de luz sobre la cámara}. Las que ya están bien, 0."""
+def offsets(photos: list, models: dict, even: bool = True) -> dict:
+    """{nombre: pasos de luz sobre la cámara}. Las que ya están bien, 0. `even`: igualar con las vecinas."""
     import engine as E
     out = {}
     ok = sorted([p for p in photos if not p.error and not p.live.get("out") and E.is_raw(p.path) and key_of(p.path) in models],
@@ -244,7 +252,7 @@ def offsets(photos: list, models: dict) -> dict:
     for key, gain, free, lim in (("face_lin", 0.5, 0.25, 0.7), ("lum_med", 0.3, 0.5, 0.4)):
         group = [p for p in ok if (p.face_lin > 0) == (key == "face_lin") and getattr(p, key) > 0]
         val = [math.log2(getattr(p, key)) + models[key_of(p.path)]["e0"] for p in group]
-        mid = E._rolling_median(val, 31) if len(group) >= 3 else val
+        mid = E._rolling_median(val, 31) if even and len(group) >= 3 else val
         for p, v, m in zip(group, val, mid):
             d = m - v
             d = max(-lim, min(lim, gain * math.copysign(max(abs(d) - free, 0), d)))
@@ -276,4 +284,85 @@ def session(photos: list, st) -> dict | None:
             os.replace(path + ".part", path)
         except OSError:
             pass
-    return {"v": VERSION, "models": models, "ev": offsets(photos, models)}
+    return {"v": VERSION, "models": models, "ev": offsets(photos, models, st.uniform),
+            "base": {p.name: round(p.ev if st.uniform else p.ev_auto, 4) for p in photos}}
+
+
+# ------------------------------------------------------------------ lo que se ve en la ventana
+
+SUFFIX, MINI, SHOWN = ".camara.jpg", ".camara.mini.jpg", "camara.json"
+
+
+def shown(ph, style: dict | None, mini: bool = False) -> str:
+    """La vista previa de la foto con el aspecto de la cámara, o "" si esa foto se ve como siempre."""
+    cam = (style or {}).get("cam")
+    if not cam or not cam.get("dir") or ph.live_style or ph.name not in cam.get("shown", ()):
+        return ""
+    p = os.path.join(cam["dir"], os.path.basename(ph.path) + (MINI if mini else SUFFIX))
+    return p if os.path.exists(p) else ""
+
+
+def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: False) -> int:
+    """Hace las vistas previas que falten o hayan cambiado y apunta en `st.style["cam"]` las que hay. Cuántas se han hecho."""
+    from concurrent.futures import ThreadPoolExecutor
+    import engine as E
+    cam, folder = (st.style or {}).get("cam"), st.cache_dir
+    if not cam or not folder:
+        return 0
+    os.makedirs(folder, exist_ok=True)
+    index = os.path.join(folder, SHOWN)
+    try:
+        with open(index, encoding="utf-8") as f:
+            have = json.load(f)
+    except (OSError, ValueError):
+        have = {}
+    cam.update(dir=folder, shown=[])
+    todo = []
+    for ph in photos:
+        if ph.error or not ph.thumb:
+            continue
+        m = model_for(ph, st)
+        if not m:
+            continue
+        # sin la luz puesta a mano ni la del ajuste de la sesión: esas las suma la ventana al enseñarla
+        ev = exposure(ph, st, m) - by_hand(ph, cam) - float((st.style.get("_adj") or {}).get("ev") or 0.0)
+        sig = [round(ev, 2), round(ph.preview_angle, 2), round(sum(m["color"]) + sum(m["light"]) + m["e0"], 3)]
+        base = os.path.join(folder, os.path.basename(ph.path))
+        if have.get(ph.name) == sig and os.path.exists(base + SUFFIX) and os.path.exists(base + MINI):
+            cam["shown"].append(ph.name)
+        else:
+            todo.append((ph, m, sig, base))
+
+    def one(x):
+        ph, m, sig, base = x
+        if cancel():
+            return None
+        try:
+            a = E.load_linear(ph.path, half=True, scene=True)
+            k = 1600 / max(a.shape[:2])
+            if k < 1:
+                a = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+            y = E.rotate(render(a, profile_of(ph.path), m, sig[0]), ph.preview_angle)
+            y = cv2.cvtColor((np.clip(y, 0, 1) * 255 + 0.5).astype(np.uint8), cv2.COLOR_RGB2BGR)
+            k = 360 / max(y.shape[:2])
+            for img, end, q in ((y, SUFFIX, 88), (cv2.resize(y, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), MINI, 85)):
+                with open(base + end, "wb") as f:
+                    f.write(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes())
+            return ph.name, sig
+        except Exception:  # noqa: BLE001 — esa foto se ve como antes; al exportar se vuelve a intentar
+            return None
+
+    n = 0
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        for i, r in enumerate(ex.map(one, todo), 1):
+            if r:
+                have[r[0]] = r[1]
+                cam["shown"].append(r[0])
+                n += 1
+            if progress:
+                progress(i, len(todo))
+    if n:
+        with open(index + ".part", "w", encoding="utf-8") as f:
+            json.dump(have, f, ensure_ascii=False)
+        os.replace(index + ".part", index)
+    return n
