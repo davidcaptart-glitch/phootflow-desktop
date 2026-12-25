@@ -711,6 +711,47 @@ class ApplyDialog(QDialog):
         self.accept()
 
 
+# ---------------------------------------------------------------------------------------------- excepciones por equipo
+HAND_NAMES = {"x": "movido", "y": "movido", "w": "tamaño", "h": "tamaño", "rot": "giro", "size": "tamaño"}
+
+
+def row_state(s: dict, it: dict) -> tuple[str, str]:
+    """La columna «Estilo» de una fila: ("own", «Propio · mover» / «Propio · 2 cosas»), ("hand", «Color, a mano») o
+    ("all", «El de todos»)."""
+    own = TS.row_own(it)
+    if own:
+        return "own", f"Propio · {own[0]}" if len(own) == 1 else f"Propio · {len(own)} cosas"
+    d = TS._design_of(it)
+    hand = TS.hand_roles(d) if d else {}
+    if hand:
+        keys = [k for ks in hand.values() for k in ks]
+        if set(hand) == {"team"} and set(keys) <= {"x", "y"}:
+            return "hand", "El equipo, movido a mano"
+        w = words(keys) or "Retocado"
+        return "hand", f"{w[0].upper() + w[1:]}, a mano" if words(keys) else "Retocado a mano"
+    return "all", "El de todos"
+
+
+def state_label(kind: str, text: str, back) -> QWidget:
+    """«Propio · mover» en violeta / «Color, a mano» en ámbar, con «Volver al de todos» debajo; o «El de todos»."""
+    import theme as T
+    box = QWidget()
+    v = QVBoxLayout(box)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(0)
+    if kind == "all":
+        v.addWidget(VK.note(text, "muted"))
+        return box
+    color = T.VIOLET_LIGHT if kind == "own" else T.WARN
+    lab = QLabel(f"<b><span style='color:{color}'>{text}</span></b>")
+    v.addWidget(lab)
+    link = QLabel(f"<a href='back' style='color:{T.TEXT}'>Volver al de todos</a>")
+    link.setToolTip("Este equipo deja lo suyo y vuelve al estilo de todos")
+    link.linkActivated.connect(lambda _h: back())
+    v.addWidget(link)
+    return box
+
+
 # ---------------------------------------------------------------------------------------------- estilo de todos
 SWATCH = 26
 CURVE_DEG = 1.8                                  # «Curva» en %: 100 % = medio círculo (180°)

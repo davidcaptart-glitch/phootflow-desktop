@@ -750,6 +750,31 @@ def own_keys(it: dict) -> dict:
     return {r: sorted(kv) for r, kv in (it.get("style") or {}).items() if kv}
 
 
+ROW_OWN = (("team_dx", "mover"), ("letter_w", "letra"), ("cap", "alto"), ("gap", "hueco"), ("colors", "colores"))
+
+
+def row_own(it: dict) -> list[str]:
+    """Lo propio de una fila, en palabras («mover», «letra», «alto», «hueco», «colores» y lo de su estilo)."""
+    neutral = {"letter_w": 1.0, "team_dx": 0.0, "cap": 0.0}
+    out = []
+    for k, w in ROW_OWN:
+        v = it.get(k)
+        if v in (None, "", [], {}) or (k in neutral and float(v or 0) == neutral[k]):
+            continue
+        out.append(w)
+    for r, ks in own_keys(it).items():
+        for k in ks:
+            out.append(f"{k} de {STYLE_NAMES.get(r, r)}")
+    return out
+
+
+def clear_own(it: dict) -> None:
+    """«Volver al de todos»: la fila deja lo propio (mover, letra, alto, hueco, colores y su estilo)."""
+    for k, _w in ROW_OWN:
+        it.pop(k, None)
+    it.pop("style", None)
+
+
 def series_of(d: dict, cfg_dir: str):
     """(serie, fila) del cartel `d`, o None si no es de una serie (o ya no está en ella)."""
     ref = d.get("series") if isinstance(d, dict) else None

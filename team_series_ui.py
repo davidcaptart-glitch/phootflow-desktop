@@ -10,7 +10,7 @@ import os
 
 import numpy as np
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout,
                                QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTabWidget, QTableWidget,
@@ -60,13 +60,18 @@ class SeriesDialog(QDialog):
         top.addWidget(self.bg_btn)
         top.addStretch(1)
         lay.addLayout(top)
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Equipo", "Categoría (la escribes tú)", "Línea aparte", "Colores · letra · mover", ""])
+        self.table = QTableWidget(0, 9)
+        self.table.setHorizontalHeaderLabels(["Equipo", "Categoría", "Línea aparte", "Letra ×", "Alto %", "Hueco",
+                                              "Mover %", "Estilo", ""])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.table.verticalHeader().setDefaultSectionSize(92)
-        self.table.setColumnWidth(0, 150)
+        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(64)
+        self.table.setColumnWidth(0, 110)
+        self.table.setIconSize(QSize(100, 75))
+        self._thumbs: dict = {}
+        for c, w in ((1, 160), (2, 130), (3, 70), (4, 84), (5, 60), (6, 70), (7, 170)):
+            self.table.setColumnWidth(c, w)
         import team_series_style_ui as TSU
         self.tabs = QTabWidget()
         teams = QWidget()
@@ -89,15 +94,20 @@ class SeriesDialog(QDialog):
                                  "seguidas; luego revisas cada una con «Revisar».")
         self.many_btn.clicked.connect(self.add_many)
         self.apply_btn = QPushButton("Poner al día los carteles")
-        self.apply_btn.clicked.connect(self.update_all)
+        self.apply_btn.clicked.connect(self.update_all_bg)
+        self._update_job = None
         exp = QPushButton("Exportar todos…")
         exp.setObjectName("primary")
         exp.clicked.connect(self.export_all)
         close = QPushButton("Cerrar")
         close.clicked.connect(self.accept)
-        for b in (add, self.many_btn, self.apply_btn):
+        for b in (add, self.many_btn):
             bot.addWidget(b)
-        bot.addStretch(1)
+        note = QLabel("En negrita y en violeta, lo propio de ese equipo. Si cambias el estilo de todos, eso se respeta.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        bot.addWidget(note, 1)
+        bot.addWidget(self.apply_btn)
         bot.addWidget(exp)
         bot.addWidget(close)
         tv.addLayout(bot)
@@ -114,11 +124,13 @@ class SeriesDialog(QDialog):
 
     # ------------------------------------------------------------------ tabla
     def fill(self):
+        import team_series_style_ui as TSU
         self.table.setRowCount(len(self.s["items"]))
         for r, it in enumerate(self.s["items"]):
             th = QTableWidgetItem()
-            if it.get("cutout") and os.path.exists(it["cutout"]):
-                th.setIcon(QIcon(QPixmap(it["cutout"]).scaled(140, 84, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+            icon = self._thumb(it)
+            if icon is not None:
+                th.setIcon(icon)
             th.setFlags(Qt.ItemIsEnabled)
             self.table.setItem(r, 0, th)
             ed = QLineEdit(it.get("category", ""))
@@ -129,68 +141,57 @@ class SeriesDialog(QDialog):
             sub.setPlaceholderText("femenino, masculino… (opcional)")
             sub.editingFinished.connect(lambda it=it, sub=sub: it.update(sub=sub.text().strip()))
             self.table.setCellWidget(r, 2, sub)
-            cbox = QWidget()
-            ch = QHBoxLayout(cbox)
-            ch.setContentsMargins(0, 0, 0, 0)
-            cb = QPushButton("De la serie" if not it.get("colors") else "Propios")
-            cb.clicked.connect(lambda _=False, it=it, cb=cb: self.pick_colors(it, cb))
-            ch.addWidget(cb)
             lw = QDoubleSpinBox()
             lw.setRange(0.5, 2.5)
             lw.setSingleStep(0.05)
             lw.setDecimals(2)
-            lw.setPrefix("Letra ×")
-            lw.setToolTip("Anchura de letra de la palabra (1 = la normal)")
+            lw.setToolTip("Anchura de letra de la palabra en este equipo (1,00 = la de todos)")
             lw.setValue(float(it.get("letter_w") or 1.0))
-            lw.valueChanged.connect(lambda v, it=it: it.update(letter_w=round(v, 2)))
-            ch.addWidget(lw)
-            dx = QDoubleSpinBox()
-            dx.setRange(-30, 30)
-            dx.setSingleStep(0.5)
-            dx.setDecimals(1)
-            dx.setPrefix("Mover ")
-            dx.setSuffix(" %")
-            dx.setToolTip("Desplazar el equipo a la izquierda (−) o a la derecha (+), en % del ancho")
-            dx.setValue(float(it.get("team_dx") or 0.0) * 100)
-            dx.valueChanged.connect(lambda v, it=it: it.update(team_dx=round(v / 100, 4)))
-            ch.addWidget(dx)
+            lw.valueChanged.connect(lambda v, it=it, r=r: self._own(r, it, "letter_w",
+                                                                    None if abs(v - 1) < 1e-6 else round(v, 2)))
+            self.table.setCellWidget(r, 3, lw)
             cap = QDoubleSpinBox()
             cap.setRange(0, 60)
             cap.setSingleStep(0.5)
             cap.setDecimals(1)
-            cap.setPrefix("Alto ")
-            cap.setSuffix(" %")
-            cap.setSpecialValueText("Alto auto")
-            cap.setToolTip("Alto de las mayúsculas de la palabra, en % del alto del cartel (sin contar acentos). "
-                           "Auto = el de la serie. Con él puesto, la palabra se estrecha para caber y no baja")
+            cap.setSpecialValueText("De todos")
+            cap.setToolTip("Alto de las mayúsculas de la palabra en este equipo, en % del alto del cartel (sin contar "
+                           "acentos). «De todos» = el del estilo de todos. Con él puesto, la palabra se estrecha para "
+                           "caber y no baja")
             cap.setValue(float(it.get("cap") or 0) * 100)
-            cap.valueChanged.connect(lambda v, it=it: it.update(cap=round(v / 100, 4) if v else None))
-            ch.addWidget(cap)
+            cap.valueChanged.connect(lambda v, it=it, r=r: self._own(r, it, "cap", round(v / 100, 4) if v else None))
+            self.table.setCellWidget(r, 4, cap)
             gp = it.get("gap") or {}
             ga = QSpinBox()
             ga.setRange(0, 20)
-            ga.setPrefix("Hueco tras ")
-            ga.setSpecialValueText("Sin hueco")
-            ga.setToolTip("Un hueco mayor detrás de esta letra de la palabra (para que quepa algo entre dos letras)")
+            ga.setSpecialValueText("—")
+            ga.setToolTip("Un hueco mayor detrás de esa letra de la palabra (para que quepa algo entre dos letras); "
+                          "— = sin hueco")
             ga.setValue(int(gp.get("after") or 0))
-            ge = QDoubleSpinBox()
-            ge.setRange(0, 2)
-            ge.setSingleStep(0.02)
-            ge.setDecimals(2)
-            ge.setSuffix(" em")
-            ge.setToolTip("Cuánto hueco de más, en em (el ancho de una M)")
-            ge.setValue(float(gp.get("em") or 0.10))
-
-            def set_gap(_=None, it=it, ga=ga, ge=ge):
-                it.update(gap={"after": ga.value(), "em": round(ge.value(), 3)} if ga.value() else None)
-            ga.valueChanged.connect(set_gap)
-            ge.valueChanged.connect(set_gap)
-            ch.addWidget(ga)
-            ch.addWidget(ge)
-            self.table.setCellWidget(r, 3, cbox)
+            ga.valueChanged.connect(lambda v, it=it, r=r: self._own(
+                r, it, "gap", {"after": v, "em": round(float((it.get("gap") or {}).get("em") or 0.10), 3)}
+                if v else None))
+            self.table.setCellWidget(r, 5, ga)
+            dx = QDoubleSpinBox()
+            dx.setRange(-30, 30)
+            dx.setSingleStep(0.5)
+            dx.setDecimals(1)
+            dx.setToolTip("Desplazar el equipo a la izquierda (−) o a la derecha (+), en % del ancho")
+            dx.setValue(float(it.get("team_dx") or 0.0) * 100)
+            dx.valueChanged.connect(lambda v, it=it, r=r: self._own(r, it, "team_dx", round(v / 100, 4) if v else None))
+            self.table.setCellWidget(r, 6, dx)
+            for w, k in ((lw, "letter_w"), (cap, "cap"), (ga, "gap"), (dx, "team_dx")):
+                f = w.font()
+                f.setBold(k in self._own_keys(it))
+                w.setFont(f)
+            self._state(r, it)
             box = QWidget()
             h = QHBoxLayout(box)
             h.setContentsMargins(0, 0, 0, 0)
+            cb = QPushButton("Colores")
+            cb.setToolTip("Los colores de este equipo: los de la serie o propios")
+            cb.clicked.connect(lambda _=False, it=it, cb=cb, r=r: (self.pick_colors(it, cb), self._state(r, it)))
+            h.addWidget(cb)
             rev = QPushButton("Revisar" + (" •" if it.get("review") else ""))
             rev.setToolTip("Abre el recorte con el pincel" + (": aún sin revisar" if it.get("review") else ""))
             rev.setEnabled(bool(it.get("src") and it.get("mask")))
@@ -203,7 +204,55 @@ class SeriesDialog(QDialog):
             rm.clicked.connect(lambda _=False, it=it: self.remove(it))
             h.addWidget(ret)
             h.addWidget(rm)
-            self.table.setCellWidget(r, 4, box)
+            self.table.setCellWidget(r, 8, box)
+
+    def _thumb(self, it: dict):
+        """La miniatura del cartel (o el recorte, si aún no está montado), guardada por la fecha del archivo."""
+        import team_series_style_ui as TSU
+        p = it.get("design")
+        if p and os.path.exists(p):
+            key = (p, os.path.getmtime(p))
+            if key not in self._thumbs:
+                img = TSU.render_thumb(TS._design_of(it), 100)
+                self._thumbs[key] = QIcon(QPixmap.fromImage(img)) if img is not None else None
+            return self._thumbs[key]
+        if it.get("cutout") and os.path.exists(it["cutout"]):
+            return QIcon(QPixmap(it["cutout"]).scaled(100, 75, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        return None
+
+    @staticmethod
+    def _own_keys(it) -> set:
+        return {k for k, _w in TS.ROW_OWN if TS.row_own({k: it.get(k)})}
+
+    def _own(self, r: int, it: dict, key: str, value) -> None:
+        if value is None:
+            it.pop(key, None)
+        else:
+            it[key] = value
+        w = self.table.cellWidget(r, {"letter_w": 3, "cap": 4, "gap": 5, "team_dx": 6}[key])
+        if w is not None:
+            f = w.font()
+            f.setBold(value is not None)
+            w.setFont(f)
+        self._state(r, it)
+
+    def _state(self, r: int, it: dict) -> None:
+        import team_series_style_ui as TSU
+        kind, text = TSU.row_state(self.s, it)
+        self.table.setCellWidget(r, 7, TSU.state_label(kind, text, lambda it=it: self.back_to_all(it)))
+
+    def back_to_all(self, it: dict, ask: bool = True) -> None:
+        """«Volver al de todos»: la fila deja lo suyo y su cartel olvida lo hecho a mano en la plantilla."""
+        if ask and QMessageBox.question(
+                self, "Volver al de todos",
+                f"{TS.label(self.s, it)} deja lo suyo (lo movido, su letra, su alto, sus colores y lo retocado a mano "
+                "en el cartel) y vuelve al estilo de todos.\n\nLo que añadiste al cartel (capas nuevas) se queda."
+                ) != QMessageBox.Yes:
+            return
+        self.common()
+        TS.clear_own(it)
+        TS.reset_poster(self.s, it, self.cfg_dir)
+        self.fill()
 
     def common(self):
         self.s.update(kind=self.kind.currentData(), season=self.season.text().strip() or "26/27",
@@ -408,6 +457,38 @@ class SeriesDialog(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
         self.apply_btn.setText("Poner al día los carteles ✓")
+        self.fill()
+
+    def update_all_bg(self, sync: bool = False):
+        """«Poner al día los carteles» en un hilo: el botón dice por cuál va y, pulsado otra vez, cancela (los ya
+        hechos quedan al día; los demás, como estaban)."""
+        import team_series_style_ui as TSU
+        if self._update_job is not None:
+            self._update_job.cancel()
+            return
+        self.common()
+        ctx = TS.open_posters(self.s, "Puesto al día con la serie")
+        ctx.__enter__()
+        s, cfg = self.s, self.cfg_dir
+
+        def progress(i, n, text):
+            self.apply_btn.setText(f"Cancelar · {i} de {n}")
+
+        def end(ok: bool):
+            ctx.__exit__(None, None, None)
+            self._update_job = None
+            self.apply_btn.setText("Poner al día los carteles ✓" if ok else "Poner al día los carteles")
+            self.fill()
+
+        def fail(e):
+            end(False)
+            if not isinstance(e, TS.Cancelled):
+                QMessageBox.warning(self, "Poner al día", f"No se pudieron poner al día: {e}")
+        self.apply_btn.setText("Cancelar")
+        self._update_job = TSU.run_job(self, lambda p, c: TS._update_all(s, cfg, p, c), lambda _r: end(True), fail,
+                                       progress, sync)
+        if sync:
+            self._update_job = None
 
     def export_all(self):
         import free_export_ui as FEU
