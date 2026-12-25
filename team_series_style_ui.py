@@ -1100,12 +1100,9 @@ class StylePage(QWidget):
     # ---------------------------------------------------------------- guardar y aplicar
     def _fill_saved(self) -> None:
         self.saved_menu.clear()
-        names = TS.named_styles(self.owner.cfg_dir)
-        if not names:
-            a = self.saved_menu.addAction("Aún no has guardado ninguno")
-            a.setEnabled(False)
-        for n in names:
-            self.saved_menu.addAction(n, lambda n=n: self.use_named(n))
+        for n, kind in TS.style_list(self.owner.cfg_dir):
+            self.saved_menu.addAction(n + ("  · de fábrica" if kind == "factory" else ""),
+                                      lambda n=n: self.use_named(n))
 
     def use_named(self, name: str) -> None:
         part = TS.named_part(self.owner.cfg_dir, name, self.s)
@@ -1114,14 +1111,13 @@ class StylePage(QWidget):
         self._sync_controls()
         self.schedule()
 
-    def save_style(self, name: str | None = None) -> str | None:
-        from PySide6.QtWidgets import QInputDialog
-        if name is None:
-            name, ok = QInputDialog.getText(self, "Guardar este estilo", "Nombre del estilo:")
-            if not ok or not name.strip():
-                return None
-        tmp = dict(self.s, style=TS.merge_style(self.s.get("style"), self.part()))
-        return TS.save_named(self.owner.cfg_dir, name.strip(), tmp)
+    def save_style(self) -> "SaveStyleDialog":
+        """«Guardar este estilo…»: la ventana de guardar con nombre; «Usar este» lo trae aquí."""
+        dlg = SaveStyleDialog(self, self.owner.cfg_dir, self.s, self.part(), self.selected, sync=self.sync)
+        dlg.finished.connect(lambda _r: dlg.chosen and self.use_named(dlg.chosen))
+        if not self.sync:
+            dlg.open()
+        return dlg
 
     def apply_all(self) -> "ApplyDialog | None":
         part = self.part()
@@ -1138,3 +1134,237 @@ class StylePage(QWidget):
 
     def _applied(self) -> None:
         self.touched, self.extra = {}, {}
+
+
+# ---------------------------------------------------------------------------------------------- guardar con nombre
+OTHER_CLUB = ["#1E7A4C", "#F4F1E8"]             # colores de un club cualquiera, para ver cómo quedaría
+
+
+def font_licence(cfg_dir: str, family: str) -> tuple[str, str, str]:
+    """(kind ok|warn, título, frase) sobre la letra: viene con Windows, es tuya y libre, solo de uso personal…"""
+    try:
+        import graphics_online as O
+        from graphics_elements import register_fonts
+        store = O.Store(cfg_dir)
+        meta = O.font_meta(store)
+        for p in O.user_font_files(store):
+            if family in register_fonts(store, [p]):
+                lic = meta.get(os.path.basename(p), {}).get("lic", "?")
+                if lic == "personal":
+                    return ("warn", "La letra es solo de uso personal",
+                            "Según su léeme. Para un cliente o para publicarlo, compra la licencia o cambia la letra.")
+                if lic == "libre":
+                    return "ok", "La letra es tuya y libre", "Su léeme dice que vale para clientes."
+                return ("warn", "No se sabe la licencia de la letra",
+                        "Es una fuente tuya sin léeme claro: compruébalo antes de usarla para un cliente.")
+    except Exception:                               # noqa: BLE001 - sin fuentes propias: la de siempre
+        pass
+    return "ok", "La letra viene con Windows", "Si fuera solo de uso personal, lo diría aquí."
+
+
+def other_part(s: dict, part: dict, club_colors: bool) -> tuple[dict, dict]:
+    """(serie de otro club, `part` para ella): el estilo de `s` llevado a un club con otros colores."""
+    st = TS.merge_style(s.get("style"), part)
+    other = copy.deepcopy(s)
+    other["colors"] = list(OTHER_CLUB)
+    other.pop("style", None)
+    if club_colors:
+        st = TS._tokens(TS._tokens(st, TS._colors(s, {}), True), TS._colors(other, {}), False)
+    return other, st
+
+
+class SaveStyleDialog(QDialog):
+    """«Guardar el estilo con nombre» (hoja 5): nombre, si los colores siguen al club que lo use, qué guarda, la
+    licencia de la letra, cómo quedaría en otro club y tus estilos. `chosen` = el estilo elegido de la lista."""
+
+    def __init__(self, parent, cfg_dir: str, s: dict, part: dict, item: str | None = None, sync: bool = False):
+        from PySide6.QtWidgets import QLineEdit, QRadioButton
+        super().__init__(parent)
+        self.setWindowTitle("Guardar el estilo con nombre")
+        self.cfg_dir, self.s, self.part, self.sync = cfg_dir, s, part, sync
+        self.item = item or (s["items"][0]["id"] if s["items"] else None)
+        self.saved = None
+        self.chosen = None
+        self.job = None
+        self.resize(1180, 700)
+        root = QVBoxLayout(self)
+        title = QLabel("Guardar el estilo con nombre")
+        title.setObjectName("h1")
+        root.addWidget(title)
+        body = QHBoxLayout()
+        left = QFrame()
+        left.setObjectName("wsCard")
+        left.setFixedWidth(340)
+        lv = QVBoxLayout(left)
+        lv.addWidget(_block("GUARDAR ESTE ESTILO"))
+        lv.addWidget(VK.note("Nombre", "muted"))
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Arco dorado, Temporada 26/27…")
+        self.name.textChanged.connect(self._name_changed)
+        lv.addWidget(self.name)
+        lv.addWidget(_block("LOS COLORES"))
+        self.club = QRadioButton("Los del club que lo use")
+        self.fixed = QRadioButton("Siempre estos")
+        self.colors_group = QButtonGroup(self)          # cada uno en su tarjeta: el grupo los hace excluyentes
+        self.colors_group.addButton(self.club)
+        self.colors_group.addButton(self.fixed)
+        self.club.setChecked(True)
+        for rb, why in ((self.club, "La letra, el contorno y la raya cambian con cada club."),
+                        (self.fixed, "Estos colores, sea el club que sea.")):
+            card = QFrame()
+            card.setObjectName("wsNotice")
+            cv = QVBoxLayout(card)
+            cv.addWidget(rb)
+            n = VK.note(why, "muted")
+            n.setWordWrap(True)
+            cv.addWidget(n)
+            lv.addWidget(card)
+            rb.toggled.connect(lambda on: on and self.preview())
+        lv.addWidget(_block("QUÉ GUARDA"))
+        what = VK.note("Letra, medidas, color, efecto, forma y sitio. Ni nombres, ni fotos, ni escudo.", "muted")
+        what.setWordWrap(True)
+        lv.addWidget(what)
+        st = TS.merge_style(s.get("style"), part).get("word", {})
+        family = st.get("font") or self._now_font()
+        kind, head, line = font_licence(cfg_dir, family)
+        self.licence = QFrame()
+        self.licence.setObjectName("wsNotice")
+        self.licence.setProperty("kind", kind)
+        nv = QVBoxLayout(self.licence)
+        self.licence_title = QLabel(("✓  " if kind == "ok" else "⚠  ") + head)
+        self.licence_title.setObjectName("noticeTitle")
+        nv.addWidget(self.licence_title)
+        ln = VK.note(line, "muted")
+        ln.setWordWrap(True)
+        nv.addWidget(ln)
+        lv.addWidget(self.licence)
+        lv.addStretch(1)
+        self.save_btn = VK.button("Guardar el estilo", "primary")
+        self.save_btn.setEnabled(False)
+        self.save_btn.clicked.connect(self.save)
+        lv.addWidget(self.save_btn)
+        body.addWidget(left)
+        right = QFrame()
+        right.setObjectName("wsCard")
+        rv = QVBoxLayout(right)
+        rv.addWidget(_block("ASÍ QUEDARÍA EN OTRO CLUB"))
+        pics = QHBoxLayout()
+        self.here, self.there = QLabel(), QLabel()
+        self.here_cap = VK.note("Este club", "muted")
+        self.there_cap = VK.note("Otro club, con sus colores", "muted")
+        for pic, cap in ((self.here, self.here_cap), (self.there, self.there_cap)):
+            col = QVBoxLayout()
+            col.addWidget(pic)
+            col.addWidget(cap)
+            pics.addLayout(col)
+        pics.addStretch(1)
+        rv.addLayout(pics)
+        rv.addWidget(_block("TUS ESTILOS"))
+        self.cards = QHBoxLayout()
+        rv.addLayout(self.cards)
+        rv.addStretch(1)
+        body.addWidget(right, 1)
+        root.addLayout(body, 1)
+        self.preview()
+
+    def _now_font(self) -> str:
+        for it in self.s["items"]:
+            d = TS._design_of(it)
+            if d:
+                return TS.style_now(d, "word").get("font", "")
+        return ""
+
+    def _name_changed(self, t: str) -> None:
+        self.save_btn.setEnabled(bool(t.strip()))
+        if self.cards.count():
+            first = self.cards.itemAt(0).widget()
+            if first is not None and hasattr(first, "cap"):
+                first.title.setText(t.strip() or "Este estilo")
+
+    def club_colors(self) -> bool:
+        return self.club.isChecked()
+
+    def preview(self) -> None:
+        if self.job is not None:
+            self.job.cancel()
+        if not self.item:
+            return
+        s, cfg, part, item, club = copy.deepcopy(self.s), self.cfg_dir, copy.deepcopy(self.part), self.item, \
+            self.club_colors()
+
+        def work(progress, cancel):
+            def one(ser, prt, side):
+                rows = TS.style_preview(ser, prt, cfg, items={item}, cancel=cancel)
+                return render_thumb(rows[0]["after"], side) if rows else None
+            here = one(s, part, 420)
+            other, st = other_part(s, part, club)
+            there = one(other, {r: kv for r, kv in st.items()}, 420)
+            cards = [("now", "", one(s, part, 200))]
+            for name, kind in TS.style_list(cfg)[:5]:
+                cards.append((name, kind, one(s, TS.named_part(cfg, name, s), 200)))
+            return here, there, cards
+        self.job = run_job(self, work, self._shown, lambda e: None, sync=self.sync)
+
+    def _shown(self, res) -> None:
+        self.job = None
+        here, there, cards = res
+        for lab, img in ((self.here, here), (self.there, there)):
+            if img is not None:
+                lab.setPixmap(pixmap(img).scaledToWidth(380, Qt.SmoothTransformation))
+        self.there_cap.setText("Otro club, con sus colores" if self.club_colors() else "Otro club, con estos colores")
+        while self.cards.count():
+            w = self.cards.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        for name, kind, img in cards:
+            self.cards.addWidget(self._card(name, kind, img))
+        self.cards.addStretch(1)
+
+    def _card(self, name: str, kind: str, img) -> QFrame:
+        c = QFrame()
+        c.setObjectName("wsNotice" if kind == "" else "wsCard")
+        if kind == "":
+            c.setProperty("kind", "ok")
+        v = QVBoxLayout(c)
+        pic = QLabel()
+        if img is not None:
+            pic.setPixmap(pixmap(img).scaledToWidth(170, Qt.SmoothTransformation))
+        v.addWidget(pic)
+        c.title = QLabel(self.name.text().strip() or "Este estilo" if kind == "" else name)
+        c.title.setObjectName("noticeTitle")
+        v.addWidget(c.title)
+        c.cap = VK.note({"": "Sin guardar", "factory": "De fábrica", "mine": "Tuyo"}[kind], "muted")
+        v.addWidget(c.cap)
+        if kind:
+            use = VK.button("Usar este", "ghost", tip="Llevarlo a «Estilo de todos» para verlo y aplicarlo")
+            use.clicked.connect(lambda _=False, n=name: self.choose(n))
+            v.addWidget(use)
+        if kind == "mine":
+            rm = VK.button("Borrar", "flat")
+            rm.clicked.connect(lambda _=False, n=name: self.delete(n))
+            v.addWidget(rm)
+        return c
+
+    def choose(self, name: str) -> None:
+        self.chosen = name
+        self.accept()
+
+    def delete(self, name: str, ask: bool = True) -> None:
+        if ask and QMessageBox.question(self, "Borrar el estilo", f"¿Borrar el estilo «{name}»? Los carteles que ya "
+                                        "lo tienen no cambian.") != QMessageBox.Yes:
+            return
+        TS.delete_named(self.cfg_dir, name)
+        self.preview()
+
+    def save(self, ask: bool = True) -> str | None:
+        name = TS.safe_name(self.name.text())
+        if not self.name.text().strip():
+            return None
+        if ask and name in TS.named_styles(self.cfg_dir) and QMessageBox.question(
+                self, "Guardar el estilo", f"Ya tienes un estilo «{name}». ¿Sustituirlo?") != QMessageBox.Yes:
+            return None
+        tmp = dict(self.s, style=TS.merge_style(self.s.get("style"), self.part))
+        self.saved = TS.save_named(self.cfg_dir, name, tmp, club_colors=self.club_colors())
+        self.preview()
+        self.save_btn.setText("Guardado ✓")
+        return self.saved

@@ -857,11 +857,19 @@ def _styles_dir(cfg_dir: str) -> str:
     return p
 
 
-def save_named(cfg_dir: str, name: str, s: dict) -> str:
-    """Guarda el estilo de la serie con nombre, para otra temporada u otro club: los colores que son los del club
-    se guardan como «el color n.º i del club» y en otra serie toman los suyos."""
+# estilos «de fábrica»: la plantilla tal cual (neblina) y uno clásico, en blanco y con serifa
+BUILTIN = {"Neblina": {},
+           "Clásico": {"word": {"font": "Georgia", "bold": True, "color": "#FFFFFF", "grad": False,
+                                "tfx": {"type": "none"}, "curve": 0.0}}}
+
+
+def save_named(cfg_dir: str, name: str, s: dict, club_colors: bool = True) -> str:
+    """Guarda el estilo de la serie con nombre, para otra temporada u otro club. Con `club_colors` los colores que son
+    los del club se guardan como «el color n.º i del club» y en otra serie toman los suyos; sin él, siempre estos."""
     name = safe_name(name)
-    rec = {"name": name, "style": _tokens(s.get("style") or {}, _colors(s, {}), True), "saved": time.time()}
+    st = s.get("style") or {}
+    rec = {"name": name, "style": _tokens(st, _colors(s, {}), True) if club_colors else copy.deepcopy(st),
+           "club_colors": club_colors, "saved": time.time()}
     p = os.path.join(_styles_dir(cfg_dir), f"{name}.json")
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         json.dump(rec, f, ensure_ascii=False, indent=1)
@@ -870,7 +878,14 @@ def save_named(cfg_dir: str, name: str, s: dict) -> str:
 
 
 def named_styles(cfg_dir: str) -> list[str]:
+    """Los estilos guardados por ti (sin los de fábrica)."""
     return sorted(os.path.splitext(n)[0] for n in os.listdir(_styles_dir(cfg_dir)) if n.endswith(".json"))
+
+
+def style_list(cfg_dir: str) -> list[tuple[str, str]]:
+    """Los de fábrica y los tuyos: [(nombre, "factory" | "mine")]; uno tuyo con el nombre de uno de fábrica manda."""
+    mine = named_styles(cfg_dir)
+    return [(n, "factory") for n in BUILTIN if safe_name(n) not in mine] + [(n, "mine") for n in mine]
 
 
 def delete_named(cfg_dir: str, name: str) -> None:
@@ -882,8 +897,12 @@ def delete_named(cfg_dir: str, name: str) -> None:
 def named_part(cfg_dir: str, name: str, s: dict) -> dict:
     """El estilo guardado `name` como `part` para `apply_style` sobre la serie `s`: sustituye al que tenga (lo que no
     trae se quita) y con los colores de su club."""
-    with open(os.path.join(_styles_dir(cfg_dir), f"{safe_name(name)}.json"), encoding="utf-8") as f:
-        st = _tokens(json.load(f).get("style") or {}, _colors(s, {}), False)
+    p = os.path.join(_styles_dir(cfg_dir), f"{safe_name(name)}.json")
+    if not os.path.exists(p) and name in BUILTIN:
+        st = copy.deepcopy(BUILTIN[name])
+    else:
+        with open(p, encoding="utf-8") as f:
+            st = _tokens(json.load(f).get("style") or {}, _colors(s, {}), False)
     part = {r: {k: None for k in kv} for r, kv in (s.get("style") or {}).items()}
     for r, kv in st.items():
         part.setdefault(r, {}).update(kv)

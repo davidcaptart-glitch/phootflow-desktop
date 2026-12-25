@@ -227,13 +227,35 @@ class StyleTabTest(unittest.TestCase):
         self.assertIsNotNone(self.dlg.table.item(0, 0).icon())
 
     def test_saved_styles(self):
+        """«Guardar el estilo con nombre»: los colores siguen al club (o no), otro club, tus estilos y «Usar este»."""
+        import team_series_style_ui as TSU
         self.dlg.tabs.setCurrentWidget(self.page)
-        self.page.set_color("#F2C230")
-        self.page.save_style("Oro")
+        self.page.set_color("#F2C230")                                   # el 2.º color del club
+        sv = self.page.save_style()
+        self.addCleanup(sv.deleteLater)
+        self.assertFalse(sv.save_btn.isEnabled())
+        self.assertIsNotNone(sv.here.pixmap())
+        self.assertIsNotNone(sv.there.pixmap())
+        self.assertIn("Windows", sv.licence_title.text())
+        caps = [sv.cards.itemAt(i).widget().cap.text() for i in range(sv.cards.count() - 1)]
+        self.assertEqual(caps, ["Sin guardar", "De fábrica", "De fábrica"])
+        sv.name.setText("Oro")
+        sv.save(ask=False)
+        with open(os.path.join(TS._styles_dir(self.cfg), "Oro.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["style"]["word"]["color"], "@club1")      # en otro club, el suyo
+        other, st = TSU.other_part(self.s, {}, True)
+        sv.fixed.setChecked(True)
+        sv.name.setText("Oro fijo")
+        sv.save(ask=False)
+        with open(os.path.join(TS._styles_dir(self.cfg), "Oro fijo.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["style"]["word"]["color"], "#F2C230")    # siempre este
+        caps = [sv.cards.itemAt(i).widget().cap.text() for i in range(sv.cards.count() - 1)]
+        self.assertIn("Tuyo", caps)
         self.page.back()
-        self.assertEqual(TS.named_styles(self.cfg), ["Oro"])
-        self.page.use_named("Oro")
+        sv.choose("Oro")                                                 # «Usar este»
         self.assertEqual(self.page.part()["word"]["color"], "#F2C230")
+        self.page.use_named("Clásico")
+        self.assertEqual(self.page.part()["word"]["font"], "Georgia")
 
 
 if __name__ == "__main__":
