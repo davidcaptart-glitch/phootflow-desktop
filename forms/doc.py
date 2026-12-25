@@ -213,6 +213,11 @@ def alive(part: dict, before: str = "") -> list[str]:
     return [k for k in out if (k not in ids or ids.index(k) < upto) and k not in gone]
 
 
+def sketches_of(f: dict) -> list[str]:
+    """Los croquis de los que sale una operación."""
+    return [k for k in (f.get("sketch"), (f.get("profile") or {}).get("sketch"), *((x.get("sketch") for x in f.get("sections") or []))) if isinstance(k, str)]
+
+
 def uses(part: dict, fid: str) -> list[str]:
     """Las operaciones que se apoyan directamente en `fid`: su croquis, sus caras o lo que repiten. Lo que solo rodeaba a una cara que era única
     (`around`, `ends`) o ya existía (`had`) no cuenta: sin ello se la encuentra igual."""
@@ -807,6 +812,8 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
                 s["code"] = e.code
             if getattr(e, "where", None):              # en un croquis, en su plano: el motor lo lleva a su sitio
                 s["where"] = e.where
+            if getattr(e, "info", None):
+                s["info"] = e.info
             failed.add(f["id"])
         if part.get("weld") and not s.get("body") and (s["type"] in ("hole", "slot") or s.get("op") == "cut" or (
                 s["type"] in ("linear", "circular", "mirror") and s.get("of") not in (None, "body") and set(s["of"]) <= cuts)):

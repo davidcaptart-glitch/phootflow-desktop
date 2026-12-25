@@ -2,7 +2,8 @@
 
 Operación `sweep`: `profile` = {"sketch", "pick"} (una forma cerrada, con huecos si los lleva) y el recorrido como en `forms.tube` (`points`, `sketch`) o por aristas de la
 pieza (`edges`). `corner` = round (con radio `bend`/`bends`) o sharp (en pico, a inglete). `end` = cuánto mide la forma al final respecto del principio (1 = igual) y
-`twist` = los grados que gira por el camino. Si la forma está dibujada en el principio del recorrido y de frente a él, se queda donde está; si no, se lleva hasta allí.
+`twist` = los grados que gira por el camino. Si la forma está dibujada en el principio del recorrido y de frente a él, se queda donde está; si no, se lleva hasta allí. `carry` = se lleva
+siempre, aunque esté en su mismo plano (dibujada aparte).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import math
 def resolve(f: dict, vals: dict, solved: dict | None = None) -> dict:
     from . import params as PA
     from . import tube as TU                                   # lleva numpy, que en el proceso de OCCT no está
-    s = {"corner": f.get("corner", "round")}
+    s = {"corner": f.get("corner", "round"), "carry": bool(f.get("carry"))}
     if s["corner"] not in ("round", "sharp"):
         raise ValueError("Las esquinas son redondas o en pico")
     s["end"], s["twist"] = (PA.number(f[k], vals) if f.get(k) not in (None, "") else v for k, v in (("end", 1.0), ("twist", 0.0)))

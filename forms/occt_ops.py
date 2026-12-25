@@ -1765,6 +1765,8 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                     bad = (Lost if s.get("code") == "lost" else ValueError)(s["error"])
                     at, home = s.get("where"), st.sketches.get(s.get("sketch") or "")
                     bad.where = _xyz(home[0].pt(at[:2], at[2])) if at and home and len(at) == 3 else at
+                    if s.get("info"):
+                        bad.info = s["info"]
                     raise bad
                 else:
                     if any(x["sketch"] not in new.sketches for x in ([s] if s.get("sketch") else []) + (s.get("sections") or []) + ([s["profile"]] if s["type"] == "sweep" else [])):

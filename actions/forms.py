@@ -26,6 +26,7 @@ TOOLS = {
     "polygon": ("draw.polygon", "Dibujar: polígono", ("Y",), "hexagono lados croquis"),
     "helper": ("draw.helper", "Plano, eje o punto auxiliar", (), "apoyo referencia construccion datum plano de trabajo"),
     "push": ("volume.push", "Empujar o tirar", ("P",), "extruir volumen altura sketchup"),
+    "sweep": ("volume.sweep", "Barrido", ("Shift+P",), "sigueme recorrido camino asa gancho moldura tubo barrer"),
     "revolve": ("volume.revolve", "Revolución", ("Shift+R",), "torno girar eje"),
     "move": ("edit.move", "Mover un cuerpo", ("M",), "desplazar flechas distancia sitio colocar"),
     "rotate": ("edit.rotate", "Girar un cuerpo", ("Q",), "rotar grados eje vuelta"),

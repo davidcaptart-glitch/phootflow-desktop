@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import math
 
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import BRepBuilderAPI_GTransform, BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
-from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_GTrsf, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopoDS import TopoDS
 
 from . import occt_ops as O
@@ -265,7 +265,7 @@ class Along:
 
 def fits(al: Along, rim: list) -> None:
     """La forma no puede pasar del centro de ninguna curva."""
-    worst = (0.0, None, 0.0)
+    worst = (0.0, None, 0.0, "")
     for s in al.legs:
         n = al.parts(s) if s["kind"] != "arc" else max(8, al.parts(s))
         for i in range(n + 1) if s["kind"] != "line" else ():
@@ -274,11 +274,22 @@ def fits(al: Along, rim: list) -> None:
             if k > 1e-9:
                 h = max(dot(al.side(c, q), c[3]) / k for q in rim)
                 if h * k > worst[0]:
-                    worst = (h * k, c[0], h)
+                    worst = (h * k, c[0], h, s["name"])
     if worst[0] > 1 - 1e-6:
         e = ValueError(f"Se cruza en una curva: tiene {mm(worst[2] / worst[0])} mm de radio y la forma necesita más de {mm(worst[2])}. Abre la curva o haz la forma más pequeña")
         e.where = list(worst[1])
+        e.info = {"why": "curve", "r": worst[2] / worst[0], "need": worst[2], "leg": worst[3]}
         raise e
+
+
+def close_corners(al: Along, rim: list) -> None:
+    """Dos picos tan seguidos que sus ingletes se pisan."""
+    for i, s in enumerate(al.legs):
+        g = leans(al, i)
+        if g and min(s["size"] + dot(al.side(al.spot(s, j, 1), q), add(g[1], g[0], -1)) for j in (0, 1) for q in rim) <= 1e-6:
+            e = ValueError("Dos esquinas están demasiado juntas para esta forma: sepáralas o hazla más pequeña")
+            e.where, e.info = list(al.spot(s, 1, 2)[0]), {"why": "cross"}
+            raise e
 
 
 def crosses(al: Along, rim: list, reach: float) -> None:
@@ -316,6 +327,7 @@ def crosses(al: Along, rim: list, reach: float) -> None:
                     if 0 <= u <= long and inside(flat, dot(w, x), dot(w, y)):
                         e = ValueError("Se cruza consigo mismo: dos partes del recorrido pasan demasiado cerca para esta forma")
                         e.where = list(add(w, a[0]))
+                        e.info = {"why": "cross"}
                         raise e
 
 
@@ -333,13 +345,14 @@ def volume(al: Along, area: float, mid: tuple) -> float:
     legs = al.legs
     for i, s in enumerate(legs):
         n = al.parts(s) if s["kind"] == "curve" else 64 if not al.plain or s["kind"] == "arc" else 2      # siempre par
-        fs = []
+        fs, g = [], leans(al, i)
+        more = tuple((y - x) / s["size"] for x, y in zip(*g)) if g else (0.0, 0.0, 0.0)
         for j in range(n + 1):
             c = al.spot(s, j, n)
-            fs.append(al.size(c[4]) ** 2 * (1 - dot(al.side(c, mid), c[3])))
+            fs.append(al.size(c[4]) ** 2 * (1 - dot(al.side(c, mid), c[3]) + dot(al.side(c, mid), more)))
         w = [1] + [4 if j % 2 else 2 for j in range(1, n)] + [1]
         out += area * s["size"] / n / 3 * sum(a * b for a, b in zip(w, fs))
-        for j, k in ((i, "b"), (i, "a")):                      # a inglete, cada tramo se alarga o se acorta por donde cae el centro
+        for j, k in ((i, "b"), (i, "a")) if al.plain else ():  # a inglete, cada tramo se alarga o se acorta por donde cae el centro
             m = miter(al, j, k)
             if m:
                 c = al.spot(s, 1 if k == "b" else 0, 1)
@@ -356,6 +369,29 @@ def miter(al: Along, i: int, end: str):
     o = legs[j % len(legs)]
     a, b = (legs[i]["tb"], o["ta"]) if end == "b" else (o["tb"], legs[i]["ta"])
     return None if dot(a, b) > 1 - 5e-13 else unit(add(a, b))
+
+
+def leans(al: Along, i: int) -> tuple | None:
+    """Cuánto se inclina la forma en cada punta de una recta que acaba en pico, si crece o gira por el camino: las dos rectas comparten la sección del inglete."""
+    s = al.legs[i]
+    if al.plain or s["kind"] != "line":
+        return None
+    got = [(0.0, 0.0, 0.0) if m is None else tuple(-(x - t * dot(m, s["ta"])) / dot(m, s["ta"]) for x, t in zip(m, s["ta"])) for m in (miter(al, i, "a"), miter(al, i, "b"))]
+    return got if any(any(g) for g in got) else None
+
+
+def leaned(al: Along, i: int, wire, j: int, n: int):
+    """La sección j/n de esa recta, inclinada poco a poco: (alambre, cómo se ha hecho)."""
+    a, b = leans(al, i)
+    c, k = al.spot(al.legs[i], j, n), j / n
+    g, t, p = tuple(x + (y - x) * k for x, y in zip(a, b)), c[1], c[0]
+    first = BRepBuilderAPI_Transform(wire, al.trsf(c), True)
+    tr = gp_GTrsf()
+    for r in range(3):
+        for q in range(3):
+            tr.SetValue(r + 1, q + 1, (r == q) + t[r] * g[q])
+        tr.SetValue(r + 1, 4, -t[r] * dot(g, p))
+    return first, BRepBuilderAPI_GTransform(first.Shape(), tr, True)
 
 
 # ------------------------------------------------------------------------------------------------ el sólido
@@ -388,8 +424,11 @@ def _leg(st: O.State, al: Along, i: int, wire, made: list, name, reach: float) -
                 b = O.carry(b, cut, cut.Shape())
         return b
     from .occt_gear import _lofted
-    n = al.parts(s)
-    wires = [TopoDS.Wire(first.Shape() if not j else BRepBuilderAPI_Transform(wire, al.trsf(al.spot(s, j, n)), True).Shape()) for j in range(n + 1)]
+    n, tilt = al.parts(s), leans(al, i)
+    if tilt:
+        rows = [leaned(al, i, wire, j, n) for j in range(n + 1)]
+        es = [(k, TopoDS.Edge(rows[0][1].ModifiedShape(rows[0][0].ModifiedShape(e)))) for k, e in made]
+    wires = [TopoDS.Wire(g.Shape()) for _, g in rows] if tilt else [TopoDS.Wire(first.Shape() if not j else BRepBuilderAPI_Transform(wire, al.trsf(al.spot(s, j, n)), True).Shape()) for j in range(n + 1)]
     b = _lofted(st, "~", wires, [(k, e) for k, e in es], n == 1)
     new = O.Body(b.shape)
     for f, ns in b.faces():
@@ -458,7 +497,7 @@ def op_sweep(st: O.State, s: dict) -> None:
     face, _ = O.region_face(pf, sk, regs[0])
     mid = O.area(face)[1]
     o, t = legs[0]["a"], legs[0]["ta"]
-    if abs(dot(add(o, pf.o, -1), pf.n)) < 1e-5 and abs(dot(pf.n, t)) > 1 - 1e-9:
+    if not s["carry"] and abs(dot(add(o, pf.o, -1), pf.n)) < 1e-5 and abs(dot(pf.n, t)) > 1 - 1e-9:
         base = O.Frame(o, pf.x, pf.n)                          # ya está en su sitio
     else:
         base = O.Frame(mid, pf.x, pf.n)
@@ -486,6 +525,7 @@ def op_sweep(st: O.State, s: dict) -> None:
             rim += [flat(O._xyz(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 24))) for i in range(25)]
         if out is None:
             fits(al, rim)
+            close_corners(al, rim)
             crosses(al, rim, max(math.hypot(*q) for q in rim) * max(1.0, s["end"]))
         a, m = O.area(BRepBuilderAPI_MakeFace(w, True).Face())
         role = "side" if out is None else "inner"

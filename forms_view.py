@@ -26,6 +26,7 @@ import forms_files as FF
 import forms_mass_ui as MSU
 import forms_gem_card as GC
 import forms_helper_card as AX
+import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_move_card as MC
 import forms_pictures as FP3
@@ -142,7 +143,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -522,7 +523,7 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
         self.v.apart = self.tool in MC.TOOLS
-        self.v.skins, self.v.part = self._skins(), self.part
+        self.v.skins, self.v.part = self._skins(), self.sweep_part(now)
         self.v.gems = GC.shown(self.part, self.s.doc["params"], now)
         self.v.show_result(now, self._sketches(), refit or first)
         if self.v.apart:
@@ -533,6 +534,7 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
         self.v.mark(self.chosen_ops())
         self.relief_grip()
         self.show_helpers(now)
+        self.show_sweep()
         self.changed.emit()
 
     def _tidy_pick(self) -> None:
@@ -561,7 +563,7 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
         out = {}
         for f in self.part["features"]:
             if f["type"] == "sketch" and f["id"] in frames and not f.get("off"):
-                used = any(g.get("sketch") == f["id"] and not g.get("off") for g in self.part["features"])
+                used = any(f["id"] in D.sketches_of(g) and not g.get("off") for g in self.part["features"])
                 out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used, "taken": f.get("taken", ""), "aux": AX.only_lines(f)}
         return out
 
@@ -680,7 +682,9 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
                 self.aux.update(on=[{"face": on[0]["ref"]}], say=["Cara"])
             self._show()
             self.preview()
-        elif was in (*GC.PUT, RC.TOOL, AX.TOOL):
+        elif tool == SW.TOOL:
+            self.begin_sweep()
+        elif was in (*GC.PUT, RC.TOOL, AX.TOOL, SW.TOOL):
             self.trial = None
             self._show()
         if tool in CC.TOOLS:
@@ -765,6 +769,8 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
             return self._try_relief()
         if self.tool == AX.TOOL:
             return self._try_aux()
+        if self.tool == SW.TOOL:
+            return self._try_sweep()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -882,6 +888,8 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
             self.use_mix(self.tool, CC.pressed(self.mix, d["body"]))
         elif kind == "aux":
             self.tap_aux(d["tap"])
+        elif kind == "way":
+            self.use_sweep(SW.tap(self.swp, d or None))
         elif kind == "aux_pick":
             self.select(d)
         elif kind == "rect":
@@ -1007,6 +1015,8 @@ class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
         if t == AX.TOOL:
             self.make_aux()
+        elif t == SW.TOOL:
+            self.make_sweep()
         elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:

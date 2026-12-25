@@ -66,6 +66,25 @@ class Barrido(Base):
         D.get(d, s)["corner"] = "sharp"
         self.one(d, 24 * 90)
 
+    def test_sharp_corners_growing_and_twisting(self):
+        """En pico y cambiando de tamaño o girando: las dos rectas comparten la sección del inglete, sin escalón."""
+        for end, twist in ((.5, 0), (1, 40), (1.5, 25)):
+            d = D.new_part("Pico")
+            D.add(d, "sweep", op="new", profile={"sketch": rect(d, 6, 4, 0)}, sketch=path(d, (0, 0), (0, 50), (40, 50), (60, 20)), corner="sharp", end=end, twist=twist)
+            whole = 90 + math.hypot(20, 30)
+            r = self.one(d, 24 * whole * (1 + end + end * end) / 3, rel=2e-3)
+            self.assertEqual(r["bodies"][0]["solids"], 1)
+            if not twist:
+                self.assertEqual(len(r["topology"]["faces"]), 2 + 4 * 3)
+
+    def test_a_shape_drawn_apart_is_carried(self):
+        d = D.new_part("Aparte")
+        s = D.add(d, "sweep", op="new", profile={"sketch": circle(d, 3, 0, x=80)}, sketch=path(d, (0, 0), (0, 50)), carry=True)
+        r = self.one(d, 9 * PI * 50)
+        self.assertAlmostEqual(r["bodies"][0]["bbox"][1][0], 3, places=3)
+        del D.get(d, s)["carry"]
+        self.assertAlmostEqual(P.call(self.e, d)["bodies"][0]["bbox"][1][0], 83, places=3)
+
     def test_an_off_center_shape_and_a_hole(self):
         """La forma no está en el recorrido: su centro anda más que él."""
         d = D.new_part("Codo")

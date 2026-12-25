@@ -29,8 +29,10 @@ def mm(v: float) -> str:
     return f"{v:.4g}".replace(".", ",")
 
 
-def _fail(text: str, p=None):
+def _fail(text: str, p=None, **info):
     e = ValueError(text)
+    if info:
+        e.info = info                                  # por qué no sale, para poder ofrecer el arreglo
     e.where = None if p is None else [float(x) for x in p]
     raise e
 
@@ -290,7 +292,7 @@ def _rounded(legs: list, closed: bool, d: float, base, own: dict, sharp: bool = 
             if eaten[m] > room + TOL:
                 most = r * room / eaten[m]                     # si todos los codos de ese tramo se cierran por igual
                 _fail(f"Un codo de {mm(r)} mm no cabe: el tramo mide {mm(room)} mm y los codos ocupan {mm(eaten[m])} mm. "
-                      + (f"Como mucho, {mm(math.floor(most * 100) / 100)} mm" if most > d / 2 else "Alarga el tramo o usa un tubo más fino"), legs[i]["b"])
+                      + (f"Como mucho, {mm(math.floor(most * 100) / 100)} mm" if most > d / 2 else "Alarga el tramo o usa un tubo más fino"), legs[i]["b"], why="bend", most=math.floor(most * 100) / 100)
     for s in out:
         if s["kind"] == "arc" and math.dist(s["a"], s["c"]) <= d / 2 + TOL:
             _fail(f"Un arco de {mm(math.dist(s['a'], s['c']))} mm de radio es demasiado cerrado para un tubo de {mm(d)} mm: tiene que pasar de {mm(d / 2)} mm", s["a"])

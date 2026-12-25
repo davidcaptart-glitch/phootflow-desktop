@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 import brand_icons as BI
 import forms_gem_card as GC
 import forms_helper_card as AX
+import forms_sweep_card as SW
 import forms_weld_canvas as WD
 import theme as T
 from forms_move_card import TOOLS as PLACE
@@ -755,6 +756,9 @@ class FormsViewer(SceneViewer):
         elif self.work == AX.TOOL and self.shown:
             got = AX.touch(self, x, y)
             new = {"aux": got} if got else {}
+        elif self.work == SW.TOOL and self.stamp:
+            got = self.stamp.touch(x, y)
+            new = {"way": got} if got else {}
         elif self.work in ("push", "revolve") and self.ready:
             reg = self.region_at(x, y)
             got = None if reg or self.work == "revolve" else self.face_at(x, y)
@@ -847,6 +851,8 @@ class FormsViewer(SceneViewer):
             return
         if w == AX.TOOL:
             return self.did.emit("aux", {"tap": AX.touch(self, x, y)})
+        if w == SW.TOOL:
+            return self.did.emit("way", self.stamp and self.stamp.touch(x, y))
         if w == "select" and self.aux and self.edge_at(x, y) < 0 and (g := AX.at_helper(self, x, y)):
             return self.did.emit("aux_pick", g["id"])
         if w == "text3d":
