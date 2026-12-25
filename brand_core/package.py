@@ -27,6 +27,7 @@ import uuid
 import zipfile
 
 from brand_core import model as BM
+from brand_core.guidelines import brand_hash
 from textos import claro
 
 CONTENTS = {"logos": "Logotipos", "palette": "Paleta de colores", "fonts": "Tipografía (nombres y licencias)",
@@ -387,7 +388,7 @@ def build(cfg: str, b: dict, contents=tuple(CONTENTS), name: str = "") -> dict:
     entry = {"id": uuid.uuid4().hex[:10], "name": base, "folder": folder, "zip": zpath,
              "files": [os.path.relpath(p, folder).replace(os.sep, "/") for p in files], "contents": contents,
              "revision": b.get("revision", 1), "created": time.time(), "notes": notes,
-             "withheld": withheld}
+             "withheld": withheld, "brand_hash": brand_hash(b)}
     portal(b)["packages"].insert(0, entry)
     return entry
 
@@ -409,6 +410,8 @@ def forget_package(b: dict, pid: str) -> bool:
 
 
 def outdated(b: dict, pkg: dict) -> bool:
+    if pkg.get("brand_hash"):                  # lo que cambió es la marca, no que se haya guardado
+        return pkg["brand_hash"] != brand_hash(b)
     return int(pkg.get("revision", 0)) < int(b.get("revision", 1))
 
 
@@ -419,6 +422,16 @@ def shares(b: dict) -> list[dict]:
 
 def share(b: dict, sid: str) -> dict | None:
     return next((s for s in portal(b)["shares"] if s.get("id") == sid), None)
+
+
+def put_share(b: dict, s: dict) -> None:
+    """Apunta un enlace (nuevo o cambiado) en la marca: lo que se hizo en Drive mientras la marca seguía cambiando."""
+    rows = portal(b)["shares"]
+    for i, x in enumerate(rows):
+        if x.get("id") == s["id"]:
+            rows[i] = s
+            return
+    rows.insert(0, s)
 
 
 def valid_date(text: str) -> str:
@@ -479,9 +492,18 @@ def share_package(drive, b: dict, pkg: dict, expires: str = "", parent: str = "r
     s = {"id": uuid.uuid4().hex[:10], "package": pkg["id"], "revision": pkg.get("revision", 1),
          "name": f"{b['name']} · paquete de marca", "created": time.time(), "updated": time.time(),
          "expires": expires, "status": "active", "files": {}, "folders": {}}
-    s["folder_id"] = drive.ensure_folder(f"{s['name']} ({dt.date.today().isoformat()})", parent)
-    _upload(drive, pkg, s, progress)
-    s["link"] = drive.share_link(s["folder_id"], "reader")
+    # con la hora y un código: Drive daría la carpeta de otro enlace del mismo día, y al cerrar uno se cerrarían los dos
+    s["folder_id"] = drive.ensure_folder(f"{s['name']} ({dt.datetime.now():%Y-%m-%d %H.%M} · {s['id'][:4]})", parent)
+    try:
+        _upload(drive, pkg, s, progress)
+        s["link"] = drive.share_link(s["folder_id"], "reader")
+    except Exception:
+        try:                                   # a medias no sirve y nadie la ve: no se queda suelta en tu Drive
+            drive.unshare(s["folder_id"])
+            drive.trash(s["folder_id"])
+        except Exception:  # noqa: BLE001 - sin red
+            pass
+        raise
     portal(b)["shares"].insert(0, s)
     return s
 

@@ -18,8 +18,10 @@ Secciones de la fase 1 (docs/brand_studio_arquitectura.md §11):
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
+import threading
 import time
 
 from PySide6.QtCore import QRect, QSettings, QSize, Qt, QTimer
@@ -36,6 +38,7 @@ import theme
 import ui as UI
 import workspaces.view_kit as VK
 import workspaces.view_layout as VL
+from academy.ui.bg import Background
 from brand_core import applications as BA
 from brand_core import check as CK
 from brand_core import family as BF
@@ -49,10 +52,12 @@ from brand_core import package as PK
 from brand_core import refs as RF
 from brand_core import store as BS
 from brand_core import suggest as SG
+from brand_studio.open_docs import OpenDocs
 from textos import claro, coma
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
+FIND, FIND_TIP = "Decir dónde está…", "Si lo has movido. Busca también los demás que falten en esa carpeta"
 LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió.",
              "missing": "No se encuentra el archivo (se movió o se borró)."}
 # clave de la página, icono y título; las secciones futuras salen del catálogo (`frame.add_planned`)
@@ -60,6 +65,8 @@ SECTIONS = (("panel", "info", "Panel"), ("identity", "star", "Identidad"), ("log
             ("colors", "palette", "Color"), ("type", "text", "Tipografía"), ("assets", "folder", "Recursos"),
             ("guidelines", "flow", "Manual de marca"), ("applications", "graphics", "Aplicaciones"),
             ("mockups", "image", "Mockups"), ("consistency", "check", "Coherencia"), ("portal", "cloud", "Portal"))
+KEEP = ("guidelines", "applications", "portal")       # lo hecho con la marca: no se deshace con ella
+LIST_STEPS = ("Quitar manual", "Estado del manual", "Quitar aplicación", "Estado de la aplicación")
 SECTION_KEYS = tuple(k for k, _i, _t in SECTIONS)
 MANUAL_STATUS = {"draft": "Borrador", "in_review": "En revisión", "approved": "Aprobado", "published": "Publicado",
                  "archived": "Archivado"}
@@ -208,6 +215,9 @@ class BrandStudioView(QWidget):
         self._dirty = False
         self._loading = False
         self._designing: str | None = None
+        self._drive_job: dict | None = None
+        self._used_bg, self._used_n, self._used_at = Background(self), 0, ""
+        self._used_bg.done.connect(self._used_done)
         try:
             MG.migrate(cfg_dir)
         except (OSError, ValueError):
@@ -381,6 +391,10 @@ class BrandStudioView(QWidget):
             self.close_designer(go=False)
         if key == "panel":
             self._fill_dash()
+        elif key == "guidelines":
+            self._fill_manuals()
+        elif key == "applications":
+            self._fill_apps()
         elif key == "mockups":
             if self._dirty:
                 self.save_now()
@@ -409,7 +423,8 @@ class BrandStudioView(QWidget):
         pr.set_fact("check", "Sin comprobar" if res is None else "Todo en su sitio" if not bad else
                     f"{len(bad)} documento{'s' if len(bad) != 1 else ''} con avisos", bool(bad))
         manuals = [GL.state(g, b) for g in GL.entries(b)]
-        apps = [BA.state(g, b)[0] for g in BA.entries(b)]
+        done = BA.superseded(b)
+        apps = [BA.state(g, b)[0] for g in BA.entries(b) if g["id"] not in done]
         old = sum(s != "current" for s in apps)
         pr.set_row("brand", f"revisión {b['revision']}")
         pr.set_row("colors", str(len(colors)) if colors else "")
@@ -479,21 +494,54 @@ class BrandStudioView(QWidget):
 
     def undo(self) -> None:
         if self.hist is not None and self.frame.current() != "designer":
-            d = self.hist.undo()
-            if d is not None:
-                self.b = d
-                self._dirty = True
-                self.save_timer.start()
-                self._show_all()
+            self._step(self.hist.next_undo(), self.hist.undo())
 
     def redo(self) -> None:
         if self.hist is not None and self.frame.current() != "designer":
-            d = self.hist.redo()
-            if d is not None:
-                self.b = d
-                self._dirty = True
-                self.save_timer.start()
-                self._show_all()
+            self._step(self.hist.next_redo(), self.hist.redo())
+
+    def _step(self, label: str, d: dict | None) -> None:
+        if d is None:
+            return
+        self._keep_made(d, KEEP[2:] if label in LIST_STEPS else KEEP)
+        self.b = d
+        self.hist.cur = FH._dump(d)
+        self._dirty = True
+        self.save_timer.start()
+        self._show_all()
+
+    def _keep_made(self, d: dict, keys=()) -> None:
+        """Deshacer o volver a una versión cambia la marca, no lo hecho con ella: los manuales, las aplicaciones y los enlaces
+        de Drive siguen existiendo, y sin su apunte no se podrían ni cerrar."""
+        for k in keys or KEEP:
+            if k in self.b:
+                d[k] = copy.deepcopy(self.b[k])
+            else:
+                d.pop(k, None)
+
+    def _made(self) -> None:
+        """Se ha hecho algo con la marca (un manual, una aplicación, un paquete, un enlace): se apunta y se guarda, sin
+        paso de Ctrl+Z."""
+        if self.hist is not None:
+            self.hist.cur = FH._dump(self.b)
+        self._dirty = True
+        self.save_now()
+        self.side_timer.start()
+
+    def _docs(self, paths, why: str = "Marca puesta al día") -> OpenDocs:
+        return OpenDocs(self.host, paths, why)
+
+    def showEvent(self, e) -> None:
+        """Al volver: la marca pudo cambiar en «Mi marca» o en su madre, y sus diseños en GRAPHICS o FLOW."""
+        super().showEvent(e)
+        if self.b is None or self._dirty or self.designer.view is not None:
+            return
+        now = BS.load(self.cfg, self.b["id"])
+        if now is not None and (now["revision"] != self._rev or GL.brand_hash(now) != GL.brand_hash(self.b)):
+            self._reload()
+            self._fill_pick(self.b["id"])
+        else:
+            self._go(self.frame.current())
 
     def _set_name(self) -> None:
         n = self.name.text().strip()
@@ -581,10 +629,11 @@ class BrandStudioView(QWidget):
         old = BS.STORE.restore_version(vs[items.index(it)]["path"])
         BS.STORE.snapshot(self.cfg, self.b, label="Antes de volver a una versión")
         old["id"], old["revision"] = self.b["id"], self._rev
+        self._keep_made(old)
         self.b = old
         self._changed("Volver a una versión")
         self.save_now()
-        self._show_all()
+        self._reload()                                  # lo heredado, como está ahora la madre
 
     def import_brand(self) -> None:
         p, _ = QFileDialog.getOpenFileName(self, "Importar marca", "", f"Marca de PhootFlow (*{BM.EXT})")
@@ -606,7 +655,10 @@ class BrandStudioView(QWidget):
                                            f"Marca de PhootFlow (*{BM.EXT})")
         if p:
             from flow_store import _write_json
-            _write_json(p, self.b, compact=False)
+            try:
+                _write_json(p, BS.for_others(self.b), compact=False)
+            except OSError as e:
+                QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo exportar:\n{claro(e)}")
 
     def use_in_graphics(self) -> None:
         if self.b is None:
@@ -675,7 +727,20 @@ class BrandStudioView(QWidget):
             it = QListWidgetItem(self._thumb_icon(lg["asset"]), BM.LOGO_VARIANTS[lg["variant"]])
             self.d_logos.addItem(it)
         self.d_warn.setText("\n".join("• " + w for w in self.warnings()) or "Sin avisos.")
-        self.d_used.setText(RF.summary(self.cfg, b))
+        self._ask_used()
+
+    def _ask_used(self) -> None:
+        """«Dónde se usa», en otro hilo: hay que leer todos los diseños, y con cientos la ventana se paraba al entrar."""
+        if self._used_at != self.b["id"]:
+            self.d_used.setText("Mirando qué diseños la usan…")
+        self._used_n += 1
+        b, cfg = copy.deepcopy(self.b), self.cfg
+        self._used_bg.run((self._used_n, b["id"]), lambda: RF.summary(cfg, b))
+
+    def _used_done(self, tag, text) -> None:
+        if tag[0] == self._used_n and isinstance(text, str):          # solo lo último que se preguntó
+            self._used_at = tag[1]
+            self.d_used.setText(text)
 
     def warnings(self) -> list[str]:
         b = self.b
@@ -697,8 +762,10 @@ class BrandStudioView(QWidget):
                 out.append(f"«{c['name']}» no tiene CMYK para imprenta.")
             elif c["cmyk"].get("source") == "aprox":
                 out.append(f"«{c['name']}»: CMYK aproximado (sin perfil ICC de la imprenta).")
+        seen = set()
         for fam in b["typography"]["families"]:
-            if fam["license"] in ("?", "personal"):
+            if fam["license"] in ("?", "personal") and fam["family"] not in seen:
+                seen.add(fam["family"])
                 out.append(f"Fuente «{fam['family']}»: licencia {BM.FONT_LICENSES[fam['license']].lower()}.")
         for r in b["assets"]:
             if r["asset"].get("path") and FA.link_status(r["asset"]) == "missing":
@@ -915,6 +982,8 @@ class BrandStudioView(QWidget):
         right.addLayout(f)
         self.l_link = _label("", "warn")
         right.addWidget(self.l_link)
+        self.l_find = _btn(FIND, "ghost", "folder", FIND_TIP, lambda: self.find_file(self._cur_logo()))
+        right.addWidget(self.l_find)
         g = UI.FlowLayout()
         need = []
         for i, (t, icon, tip, fn) in enumerate((
@@ -995,6 +1064,7 @@ class BrandStudioView(QWidget):
             self.l_link.setToolTip(lg["asset"].get("path", ""))
         else:
             self.l_link.setText("")
+        self.l_find.setVisible(lg is not None and st == "missing")
         self._loading = False
         self._show_stage()
 
@@ -1100,8 +1170,31 @@ class BrandStudioView(QWidget):
         self.save_now()
         self._fill_logos(new["id"])
         if rep["images"]:
-            QMessageBox.information(self, "BRAND STUDIO", f"Variante creada. {rep['images']} imagen(es) dentro del "
-                                    "logotipo no se pueden recolorear: revísalas en Vector.")
+            QMessageBox.information(self, "BRAND STUDIO", "Variante creada. El logotipo lleva dentro alguna "
+                                    "imagen, y a las imágenes no se les puede cambiar el color: revísalo en Vector.")
+
+    def find_file(self, item: dict | None) -> int:
+        """«Decir dónde está…»: el archivo movido, y con él los demás perdidos que estén en esa misma carpeta."""
+        if not item:
+            return 0
+        old = item["asset"].get("path", "")
+        p, _ = QFileDialog.getOpenFileName(self, f"¿Dónde está «{os.path.basename(old)}»?", "",
+                                           f"Archivos iguales (*{os.path.splitext(old)[1] or '.*'});;Todos los archivos (*)")
+        if not p:
+            return 0
+        found = {item["id"]: p}
+        for x in self.b["logos"] + self.b["assets"]:
+            q = os.path.join(os.path.dirname(p), os.path.basename(x["asset"].get("path", "")))
+            if x["id"] not in found and FA.link_status(x["asset"]) == "missing" and os.path.isfile(q):
+                found[x["id"]] = q
+        for x in self.b["logos"] + self.b["assets"]:
+            if x["id"] in found:                  # con su id de siempre: si es el mismo archivo, nada se queda atrás
+                rec = FA.asset_record(found[x["id"]], x["asset"].get("module", "file"))
+                x["asset"].update({k: rec[k] for k in ("path", "mtime", "size") if k in rec})
+        self._changed("Decir dónde está")
+        self._fill_logos()
+        self._fill_assets()
+        return len(found)
 
     # ---- Designer (la VectorView del Shell)
     def edit_logo(self) -> None:
@@ -1148,6 +1241,8 @@ class BrandStudioView(QWidget):
         """Al cerrar PhootFlow: el logotipo que se estaba dibujando y lo último escrito quedan guardados."""
         if self.designer.view is not None:
             self.close_designer(go=False)
+        if self._drive_job is not None and self._drive_job["over"].wait(20):    # que no quede un enlace abierto sin apuntar
+            self._drive_done("", self._drive_job)
         self.save_now()
 
     def close_designer(self, go: bool = True) -> None:
@@ -1757,6 +1852,8 @@ class BrandStudioView(QWidget):
         f.addRow("Notas", self.a_notes)
         self.a_link = _label("", "warn")
         f.addRow("", self.a_link)
+        self.a_find = _btn(FIND, "ghost", "folder", FIND_TIP, lambda: self.find_file(self._cur_asset()))
+        f.addRow("", self.a_find)
         h.addLayout(f, 1)
         v.addLayout(h, 1)
         return sc
@@ -1804,6 +1901,7 @@ class BrandStudioView(QWidget):
             self.a_link.setToolTip(r["asset"].get("path", ""))
         else:
             self.a_link.setText("")
+        self.a_find.setVisible(r is not None and st == "missing")
         self._loading = False
 
     def _asset_set(self, key: str, value) -> None:
@@ -1999,8 +2097,7 @@ class BrandStudioView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo crear el manual:\n{claro(e)}")
             return
-        self._changed("Crear manual")
-        self.save_now()
+        self._made()
         self._fill_manuals(g["id"])
 
     def manual_changes(self) -> None:
@@ -2027,13 +2124,14 @@ class BrandStudioView(QWidget):
                 != QMessageBox.Yes:
             return
         self.save_now()
+        secs, g = self._sections(), GL.entry(self.b, g["id"])
         try:
-            GL.update_manual(self.cfg, g, self.b, self._sections())
+            with self._docs([g["doc"]]):
+                GL.update_manual(self.cfg, g, self.b, secs)
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo actualizar:\n{claro(e)}")
             return
-        self._changed("Actualizar manual")
-        self.save_now()
+        self._made()
         self._fill_manuals(g["id"])
 
     def open_manual(self) -> None:
@@ -2156,6 +2254,7 @@ class BrandStudioView(QWidget):
                 ("¿Qué cambiaría?", "search", "Qué se cambiaría al actualizarla (no toca nada)", self.app_changes),
                 ("Actualizar…", "refresh", "La pone al día con la marca sin tocar lo cambiado a mano",
                  self.update_app),
+                ("Actualizar todas…", "refresh", "Todas las que se han quedado atrás, de una vez", self.update_all_apps),
                 ("Quitar de la lista", "trash", "El diseño no se borra", self.remove_app))):
             b = _btn(t, "ghost", icon, tip, fn)
             if True:
@@ -2187,12 +2286,15 @@ class BrandStudioView(QWidget):
         cur = select or (self.ap_list.currentItem().data(Qt.UserRole) if self.ap_list.currentItem() else None)
         self.ap_list.blockSignals(True)
         self.ap_list.clear()
+        done = BA.superseded(self.b)
         for g in BA.entries(self.b):
             st, _areas = BA.state(g, self.b)
+            old = g["id"] in done and st != "missing"
             it = QListWidgetItem(I.icon("graphics", 18), f"{g.get('name', 'Aplicación')}\n"
-                                 f"{BA.STATUS.get(g.get('status'), '')} · {BA.STATE[st]}")
+                                 f"{BA.STATUS.get(g.get('status'), '')} · "
+                                 f"{'hay una copia más nueva' if old else BA.STATE[st]}")
             it.setData(Qt.UserRole, g["id"])
-            if st != "current":
+            if st != "current" and not old:
                 it.setForeground(QColor(theme.WARN))
             self.ap_list.addItem(it)
             if g["id"] == cur:
@@ -2232,8 +2334,7 @@ class BrandStudioView(QWidget):
         except (OSError, ValueError, KeyError) as e:
             QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo crear la aplicación:\n{claro(e)}")
             return None
-        self._changed("Crear aplicación")
-        self.save_now()
+        self._made()
         self._fill_apps(g["id"])
         return g
 
@@ -2282,15 +2383,44 @@ class BrandStudioView(QWidget):
         if QMessageBox.question(self, "Actualizar la aplicación", "\n".join(ch) + extra + "\n\n¿Actualizar?") \
                 != QMessageBox.Yes:
             return
+        self._update_apps([g["id"]])
+
+    def _old_apps(self) -> list[dict]:
+        """Las que se han quedado atrás (sin las aprobadas que ya tienen su copia al día)."""
+        done = BA.superseded(self.b)
+        return [g for g in BA.entries(self.b) if g["id"] not in done and BA.state(g, self.b)[0] == "outdated"]
+
+    def update_all_apps(self) -> int:
+        """«Actualizar todas…»: las que se han quedado atrás, de una vez."""
+        old = self._old_apps() if self.b else []
+        if not old:
+            QMessageBox.information(self, "Actualizar", "Todas están al día con la marca.")
+            return 0
+        locked = sum(g.get("status") in BA.LOCKED for g in old)
+        extra = ("\n\nDe las aprobadas se hace una copia nueva en borrador; la aprobada no se toca." if locked else "")
+        if QMessageBox.question(self, "Actualizar las aplicaciones", "Se pondrán al día con la marca:\n"
+                                + "\n".join("• " + g.get("name", "") for g in old[:15])
+                                + (f"\n… y {len(old) - 15} más" if len(old) > 15 else "")
+                                + "\n\nLo cambiado a mano se conserva, y antes se guarda una copia de cada diseño." + extra
+                                + "\n\n¿Actualizar?") != QMessageBox.Yes:
+            return 0
+        return self._update_apps([g["id"] for g in old])
+
+    def _update_apps(self, ids: list[str]) -> int:
         self.save_now()
-        try:
-            ng, _rep = BA.update_application(self.cfg, g, self.b)
-        except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo actualizar:\n{claro(e)}")
-            return
-        self._changed("Actualizar aplicación")
-        self.save_now()
-        self._fill_apps(ng["id"])
+        last, bad = "", []
+        rows = [BA.entry(self.b, i) for i in ids]
+        with self._docs([g["target"]["path"] for g in rows]):
+            for g in rows:
+                try:
+                    last = BA.update_application(self.cfg, g, self.b)[0]["id"]
+                except (OSError, ValueError) as e:
+                    bad.append(f"{g.get('name', '')}: {claro(e)}")
+        self._made()
+        self._fill_apps(last or None)
+        if bad:
+            QMessageBox.warning(self, "BRAND STUDIO", "No se pudo actualizar:\n" + "\n".join(bad[:8]))
+        return len(rows) - len(bad)
 
     def remove_app(self) -> None:
         g = self._cur_app()
@@ -2433,8 +2563,9 @@ class BrandStudioView(QWidget):
                 it.setForeground(QColor(theme.DANGER if i["level"] == "error" else theme.WARN))
             self.ck_list.addItem(it)
         self.ck_info.setText("Sin incidencias." if not self._ck_results else
-                             f"{total['error']} errores, {total['warning']} avisos y {total['info']} notas"
-                             f" en {docs} documento{'s' if docs != 1 else ''}.")
+                             ", ".join(GL.n_of(total[k], one, many) for k, one, many in
+                                       (("error", "error", "errores"), ("warning", "aviso", ""), ("info", "nota", ""))
+                                       if total[k]) + f" en {GL.n_of(docs, 'documento')}.")
 
     def run_check(self, paths: list[str] | None = None) -> list[tuple[str, dict]]:
         if self.b is None:
@@ -2481,11 +2612,12 @@ class BrandStudioView(QWidget):
                                 "¿Corregir?") != QMessageBox.Yes:
             return False
         try:
-            doc = CK.load(path)
-            if not CK.fix(doc, issue, self.b):
-                QMessageBox.information(self, "Corregir", "No había nada que cambiar (¿ya se corrigió?).")
-                return False
-            CK.save(self.cfg, doc, path, self.b)
+            with self._docs([path], "Marca corregida"):
+                doc = CK.load(path)
+                if not CK.fix(doc, issue, self.b):
+                    QMessageBox.information(self, "Corregir", "No había nada que cambiar (¿ya se corrigió?).")
+                    return False
+                CK.save(self.cfg, doc, path, self.b)
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo corregir:\n{claro(e)}")
             return False
@@ -2602,7 +2734,6 @@ class BrandStudioView(QWidget):
         right.addWidget(self.pt_busy)
         h.addLayout(right, 1)
         v.addLayout(h, 1)
-        from academy.ui.bg import Background
         self._bg = Background(self)
         self._bg.done.connect(self._drive_done)
         return sc
@@ -2689,8 +2820,7 @@ class BrandStudioView(QWidget):
             return None
         finally:
             QApplication.restoreOverrideCursor()
-        self._changed("Paquete de marca")
-        self.save_now()
+        self._made()
         self._fill_portal(pkg=pkg["id"])
         return pkg
 
@@ -2704,7 +2834,7 @@ class BrandStudioView(QWidget):
     def forget_package(self) -> None:
         p = self._cur_pkg()
         if p and PK.forget_package(self.b, p["id"]):
-            self._changed("Paquete de marca")
+            self._made()
             self._fill_portal()
 
     def _drive_ready(self) -> bool:
@@ -2713,35 +2843,66 @@ class BrandStudioView(QWidget):
             QMessageBox.information(self, "BRAND STUDIO", "Conecta Google Drive primero: en Events (⚙ › Nube › "
                                     "Conectar Google Drive) o en Flow, pestaña «Compartir».")
             return False
-        if getattr(self, "_drive_running", False):
+        if self._drive_job is not None:
+            QMessageBox.information(self, "BRAND STUDIO", "Todavía está con lo anterior en Google Drive. Espera a que acabe.")
             return False
         return True
 
-    def _run_drive(self, tag: str, fn) -> None:
-        self._drive_running = True
-        self.pt_busy.setText("Hablando con Google Drive…")
-        self._bg.run(tag, fn)
+    def _run_drive(self, tag: str, fn, sid: str = "") -> None:
+        """`fn(marca)` en otro hilo, sobre una copia: mientras sube puedes seguir cambiando la marca, o abrir otra. Al acabar,
+        el enlace se apunta en la suya."""
+        b = copy.deepcopy(self.b)
+        job = {"bid": b["id"], "over": threading.Event(), "share": None, "error": ""}
 
-    def _drive_done(self, tag, res) -> None:
-        self._drive_running = False
+        def run():
+            try:
+                res = fn(b)
+                job["share"] = res if isinstance(res, dict) else PK.share(b, sid)
+            except Exception as e:  # noqa: BLE001 - se dice al acabar
+                job["error"], job["share"] = claro(e), PK.share(b, sid) if sid else None
+            job["over"].set()
+            return job
+        self._drive_job = job
+        self.pt_busy.setText("Subiendo a Google Drive…" if tag != "stop" else "Hablando con Google Drive…")
+        self._bg.run(tag, run)
+
+    def _drive_done(self, _tag, job) -> None:
+        if self._drive_job is not job:
+            return                                       # ya se apuntó al cerrar
+        self._drive_job = None
         self.pt_busy.setText("")
-        if isinstance(res, Exception):
-            QMessageBox.warning(self, "BRAND STUDIO", f"Google Drive: {res}")
-        self._changed("Portal de marca")
-        self.save_now()
-        self._fill_portal()
+        s = job["share"]
+        if s is not None and self.b is not None and self.b["id"] == job["bid"]:
+            PK.put_share(self.b, s)
+            self._made()
+            self._fill_portal(sid=s["id"])
+        elif s is not None:
+            b = BS.load(self.cfg, job["bid"])
+            if b is not None:
+                PK.put_share(b, s)
+                BS.save(self.cfg, b)
+        if job["error"]:
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se ha podido hacer en Google Drive:\n{job['error']}")
+
+    def _expiry(self) -> str | None:
+        """La fecha escrita, o None si no vale (ya se ha dicho)."""
+        try:
+            exp = PK.valid_date(self.pt_expires.text())
+        except ValueError:
+            QMessageBox.warning(self, "BRAND STUDIO", "La fecha va como AAAA-MM-DD (por ejemplo 2027-01-31).")
+            return None
+        if exp and exp < time.strftime("%Y-%m-%d"):
+            QMessageBox.warning(self, "BRAND STUDIO", "Esa fecha ya ha pasado.")
+            return None
+        return exp
 
     def share_pkg(self) -> None:
         p = self._cur_pkg()
         if self.b is None or p is None:
             QMessageBox.information(self, "BRAND STUDIO", "Prepara (o elige) un paquete primero.")
             return
-        try:
-            exp = PK.valid_date(self.pt_expires.text())
-        except ValueError:
-            QMessageBox.warning(self, "BRAND STUDIO", "La fecha va como AAAA-MM-DD (por ejemplo 2027-01-31).")
-            return
-        if not self._drive_ready():
+        exp = self._expiry()
+        if exp is None or not self._drive_ready():
             return
         if PK.outdated(self.b, p) and QMessageBox.question(
                 self, "BRAND STUDIO", "La marca ha cambiado desde que se preparó este paquete. ¿Compartirlo igual?"
@@ -2751,8 +2912,8 @@ class BrandStudioView(QWidget):
                                 "cualquiera con el enlace podrá verla y descargarla (no cambiarla). ¿Compartir?"
                                 ) != QMessageBox.Yes:
             return
-        d, b = self._gdrive(), self.b
-        self._run_drive("share", lambda: PK.share_package(d, b, p, exp))
+        d = self._gdrive()
+        self._run_drive("share", lambda b: PK.share_package(d, b, p, exp))
 
     def update_share(self) -> None:
         s, p = self._cur_share(), self._cur_pkg()
@@ -2762,8 +2923,8 @@ class BrandStudioView(QWidget):
                                 "este enlace? Quien lo tenga verá el paquete nuevo; lo que ya no va pasa a la "
                                 "papelera de Drive.") != QMessageBox.Yes:
             return
-        d, b = self._gdrive(), self.b
-        self._run_drive("update", lambda: PK.update_share(d, b, s["id"], p))
+        d = self._gdrive()
+        self._run_drive("update", lambda b: PK.update_share(d, b, s["id"], p), s["id"])
 
     def stop_share(self) -> None:
         s = self._cur_share()
@@ -2778,8 +2939,8 @@ class BrandStudioView(QWidget):
         box.exec()
         if box.clickedButton() not in (keep, trash):
             return
-        d, b, t = self._gdrive(), self.b, box.clickedButton() is trash
-        self._run_drive("stop", lambda: PK.stop_share(d, b, s["id"], trash=t))
+        d, t = self._gdrive(), box.clickedButton() is trash
+        self._run_drive("stop", lambda b: PK.stop_share(d, b, s["id"], trash=t), s["id"])
 
     def copy_link(self) -> None:
         s = self._cur_share()
@@ -2792,15 +2953,16 @@ class BrandStudioView(QWidget):
         s = self._cur_share()
         if s is None:
             return
-        try:
-            if PK.set_expiry(self.b, s["id"], self.pt_expires.text()):
-                self._changed("Caducidad del enlace")
-                self._fill_portal()
-        except ValueError:
-            QMessageBox.warning(self, "BRAND STUDIO", "La fecha va como AAAA-MM-DD (por ejemplo 2027-01-31).")
+        if self._drive_job is not None:                 # al acabar se apunta el enlace entero, con su fecha de antes
+            self._drive_ready()
+            return
+        exp = self._expiry()
+        if exp is not None and PK.set_expiry(self.b, s["id"], exp):
+            self._made()
+            self._fill_portal()
 
     def forget_share(self) -> None:
         s = self._cur_share()
         if s and PK.forget_share(self.b, s["id"]):
-            self._changed("Portal de marca")
+            self._made()
             self._fill_portal()

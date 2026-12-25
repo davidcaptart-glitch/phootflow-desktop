@@ -36,6 +36,7 @@ def uses(cfg: str, b: dict) -> list[dict]:
     cambiadas)}] de los documentos que usan la marca, los desactualizados primero."""
     apps = {os.path.normcase(os.path.abspath((g.get("target") or {}).get("path", ""))): g["id"]
             for g in BA.entries(b) if (g.get("target") or {}).get("path")}
+    done = BA.superseded(b)
     out = []
     for module, docs in (("graphics", _graphics(cfg)), ("flow", _flow(cfg))):
         for path, d in docs:
@@ -43,7 +44,7 @@ def uses(cfg: str, b: dict) -> list[dict]:
             if not isinstance(r, dict) or r.get("id") != b["id"]:
                 continue
             app = apps.get(os.path.normcase(os.path.abspath(path)), "")
-            stale = BA.outdated(d, b) if module == "graphics" else BM.stale(r, b)
+            stale = [] if app and app in done else BA.outdated(d, b) if module == "graphics" else BM.stale(r, b)
             kind = "application" if app else "manual" if d.get("brand_manual") else "document"
             out.append({"module": module, "path": path, "name": d.get("name") or os.path.basename(path),
                         "kind": kind, "app": app, "stale": stale})

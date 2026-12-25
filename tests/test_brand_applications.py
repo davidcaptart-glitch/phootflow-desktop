@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -248,6 +249,9 @@ class TestView(Tmp):
         v.remove_app()
         self.assertEqual(v.ap_list.count(), 1)
         v._fill_dash()
+        end = time.monotonic() + 20                      # se mira en otro hilo
+        while "Mirando" in v.d_used.text() and time.monotonic() < end:
+            app.processEvents()
         self.assertIn("Graphics", v.d_used.text())
 
     def test_template_from_view(self):

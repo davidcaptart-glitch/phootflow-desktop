@@ -374,6 +374,11 @@ def entries(b: dict) -> list[dict]:
     return [g for g in b.get("applications") or [] if isinstance(g, dict) and g.get("id")]
 
 
+def superseded(b: dict) -> set[str]:
+    """Las aprobadas que ya tienen una copia puesta al día: siguen como se aprobaron y no piden nada."""
+    return {g["replaces"] for g in entries(b) if g.get("replaces")}
+
+
 def entry(b: dict, aid: str) -> dict | None:
     return next((g for g in entries(b) if g["id"] == aid), None)
 
@@ -499,9 +504,10 @@ def changes(cfg: str, g: dict, b: dict) -> list[str]:
     out = [f"Ha cambiado: {', '.join(AREAS[a] for a in areas)}."]
     test = copy.deepcopy(d)
     rep = reapply(cfg, test, b)
-    bits = [f"{rep[k]} {n}" for k, n in (("colors", "colores"), ("fonts", "fuentes"), ("texts", "textos"),
-                                          ("logos", "logotipos")) if rep[k]]
-    out.append("Se cambiarían " + ", ".join(bits) + "." if bits else
+    bits = [f"{rep[k]} {n if rep[k] == 1 else m}" for k, n, m in (
+        ("colors", "color", "colores"), ("fonts", "fuente", "fuentes"), ("texts", "texto", "textos"),
+        ("logos", "logotipo", "logotipos")) if rep[k]]
+    out.append(("Se cambiaría " if sum(rep.values()) == 1 else "Se cambiarían ") + ", ".join(bits) + "." if bits else
                "Nada de lo que hay en el diseño viene ya de esa parte de la marca (se cambió a mano).")
     if g.get("status") in LOCKED:
         out.append("Está aprobada: se creará una copia nueva en borrador y la aprobada no se toca.")

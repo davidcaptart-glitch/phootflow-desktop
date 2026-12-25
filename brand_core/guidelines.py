@@ -618,6 +618,10 @@ def changes(doc: dict, b: dict, sections=None) -> dict:
 STATUS_TEXT = {"new": "se añadiría", "removed": "se quitaría", "changed": "cambiaría", "same": "sin cambios"}
 
 
+def n_of(n: int, one: str, many: str = "") -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
 def changes_text(report: dict) -> str:
     rows = []
     for rep in report.values():
@@ -626,25 +630,28 @@ def changes_text(report: dict) -> str:
         s = f"• {rep['title']}: {STATUS_TEXT[rep['status']]}"
         extra = []
         if rep["changed"] and rep["status"] == "changed":
-            extra.append(f"{rep['changed']} elemento(s)")
+            extra.append(n_of(rep["changed"], "elemento"))
         if rep["added_pages"] and rep["status"] != "new":
-            extra.append(f"+{rep['added_pages']} página(s)")
+            extra.append("+" + n_of(rep["added_pages"], "página"))
         if rep["removed_pages"] and rep["status"] != "removed":
-            extra.append(f"−{rep['removed_pages']} página(s)")
+            extra.append("−" + n_of(rep["removed_pages"], "página"))
         if rep["kept"]:
-            extra.append(f"se conservan {rep['kept']} cambio(s) hechos a mano")
+            extra.append("se conserva 1 cambio hecho a mano" if rep["kept"] == 1 else
+                         f"se conservan {rep['kept']} cambios hechos a mano")
         rows.append(s + (f" ({', '.join(extra)})" if extra else ""))
     return "\n".join(rows) or "El manual ya está al día con la marca."
 
 
 # ------------------------------------------------------------------ manuales de una marca (en disco)
 # lo que no cambia el manual: sus propios datos de gestión
-_NOT_CONTENT = ("guidelines", "applications", "revision", "modified", "created", "status", "rules")
+_OLD_NOT_CONTENT = ("guidelines", "applications", "revision", "modified", "created", "status", "rules")
+_NOT_CONTENT = _OLD_NOT_CONTENT + ("portal", "inherit", "_inherited", "_from", "_sig")
 
 
-def brand_hash(b: dict) -> str:
-    """Huella del contenido de la marca que sale en el manual (guardar la marca sin cambiarlo no la mueve)."""
-    d = {k: v for k, v in b.items() if k not in _NOT_CONTENT}
+def brand_hash(b: dict, skip=_NOT_CONTENT) -> str:
+    """Huella del contenido de la marca que sale en el manual (guardar la marca, preparar un paquete o compartirla sin
+    cambiarlo no la mueve)."""
+    d = {k: v for k, v in b.items() if k not in skip}
     return hashlib.sha1(json.dumps(d, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
 
 
@@ -682,7 +689,7 @@ def state(g: dict, b: dict) -> str:
     if not os.path.isfile(g.get("doc", "")):
         return "missing"
     if g.get("brand_hash"):
-        return "outdated" if g["brand_hash"] != brand_hash(b) else "current"
+        return "current" if g["brand_hash"] in (brand_hash(b), brand_hash(b, _OLD_NOT_CONTENT)) else "outdated"
     return "outdated" if int(g.get("brand_revision", 0)) < int(b.get("revision", 1)) else "current"
 
 

@@ -94,7 +94,7 @@ def create(cfg: str, name: str, **kw) -> dict:
 
 def duplicate(cfg: str, b: dict, name: str | None = None) -> dict:
     def clean(d):
-        d.update(revision=1, status="draft", guidelines=[], applications=[])
+        d.update(revision=1, status="draft", guidelines=[], applications=[], portal={})   # los enlaces son de la otra
     raw = BF.own(b, load_raw(cfg, b.get("id", ""))) if any(k in b for k in BF.PRIVATE) else b
     return effective(cfg, STORE.duplicate(cfg, raw, name, clean=clean))
 
@@ -126,6 +126,12 @@ def versions(cfg: str, bid: str) -> list[dict]:
 
 def import_file(cfg: str, path: str) -> dict:
     return STORE.import_file(cfg, path)
+
+
+def for_others(b: dict) -> dict:
+    """La marca para un archivo que sale del equipo: sin los enlaces de Drive, ni los paquetes (dicen qué no se pudo
+    compartir y por qué), ni las rutas de sus diseños y manuales."""
+    return dict(BF.strip(b), portal={}, guidelines=[], applications=[])
 
 
 def children(cfg: str, bid: str) -> list[dict]:

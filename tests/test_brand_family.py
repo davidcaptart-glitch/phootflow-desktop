@@ -170,7 +170,9 @@ class TestPackage(unittest.TestCase):
         self.assertEqual(PK.packages(self.b)[0]["id"], pkg["id"])
         self.b = BS.save(self.dir, self.b)
         self.assertEqual(PK.packages(BS.load(self.dir, self.b["id"]))[0]["id"], pkg["id"])
-        self.assertTrue(PK.outdated(self.b, pkg))   # guardar sube la revisión
+        self.assertFalse(PK.outdated(self.b, pkg))   # guardar no es cambiar la marca
+        self.b["colors"][0]["hex"] = "#010203"
+        self.assertTrue(PK.outdated(self.b, pkg))
         with self.assertRaises(ValueError):
             PK.build(self.dir, self.b, contents=())
 
@@ -248,10 +250,11 @@ class TestView(unittest.TestCase):
         self.assertTrue(os.path.isfile(pkg["zip"]))
         drive = FakeDrive()
         v._drive_obj = drive
-        v._run_drive = lambda tag, fn: v._drive_done(tag, fn())
-        v.pt_expires.setText("2000-01-01")
+        v._bg.run = lambda tag, fn: v._drive_done(tag, fn())      # sin hilo
+        v.pt_expires.setText("2099-01-01")
         v.share_pkg()
         self.assertEqual(v.pt_shares.count(), 1)
+        PK.shares(v.b)[0]["expires"] = "2000-01-01"
         self.assertTrue(any("caducó" in w for w in v.warnings()))
         v.pt_shares.setCurrentRow(0)
         v.copy_link()
