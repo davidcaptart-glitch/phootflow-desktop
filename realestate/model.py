@@ -330,6 +330,56 @@ def relink(doc: dict, iid: str, new_path: str) -> None:
     FA.update_link(doc, aid)
 
 
+def moved_root(old_path: str, new_path: str) -> tuple[str, str] | None:
+    """(carpeta de antes, carpeta de ahora) de un archivo movido: lo que cambia de su ruta, quitando lo que sigue
+    igual por el final (el nombre y las carpetas de dentro). None si es otro nombre de archivo."""
+    a = os.path.normpath(os.path.abspath(old_path)).split(os.sep)
+    b = os.path.normpath(os.path.abspath(new_path)).split(os.sep)
+    if os.path.normcase(a[-1]) != os.path.normcase(b[-1]):
+        return None
+    n = 0
+    while n < min(len(a), len(b)) - 1 and os.path.normcase(a[-1 - n]) == os.path.normcase(b[-1 - n]):
+        n += 1
+    old, new = os.sep.join(a[:len(a) - n]), os.sep.join(b[:len(b) - n])
+    if not old or not new or os.path.normcase(old) == os.path.normcase(new):
+        return None
+    return old, new
+
+
+def relink_moved(doc: dict, iid: str, new_path: str) -> tuple[int, str, str]:
+    """Volver a enlazar una ficha cuya carpeta se movió: esa y las demás que faltan y están en la carpeta nueva con
+    el mismo nombre, el mismo sitio dentro y el mismo tamaño (nunca otra foto). También las sesiones enlazadas y lo
+    apuntado de las entregas. Devuelve (cuántas más, carpeta de antes, carpeta de ahora); sin carpeta movida, 0."""
+    x = item(doc, iid)
+    before = item_path(doc, x)
+    relink(doc, iid, new_path)
+    roots = moved_root(before, new_path)
+    if roots is None:
+        return 0, "", ""
+    old, new = roots
+    n = 0
+    for y in doc["items"]:
+        rec = doc["assets"].get(y["asset"])
+        if y["id"] == iid or not rec or FA.link_status(rec) != "missing":
+            continue
+        q = PS.rebase(rec["path"], old, new)
+        if q != rec["path"] and os.path.isfile(q) and (not rec.get("size") or os.path.getsize(q) == rec["size"]):
+            rec["path"] = os.path.abspath(q)          # misma foto: se conserva su fecha y su tamaño apuntados
+            n += 1
+    for se in doc["sessions"]:
+        q = PS.rebase(se["folder"], old, new)
+        if q != se["folder"] and os.path.isdir(q):
+            se["folder"] = os.path.normpath(q)
+            if se.get("out"):
+                se["out"] = os.path.normpath(PS.rebase(se["out"], old, new))
+    for e in doc.get("deliveries") or []:
+        for f in e.get("files") or []:
+            if f.get("source"):
+                f["source"] = PS.rebase(f["source"], old, new)
+    log(doc, f"Carpeta movida: {n + 1} archivo(s) enlazados en «{new}»")
+    return n, old, new
+
+
 def accept_change(doc: dict, iid: str) -> None:
     FA.update_link(doc, item(doc, iid)["asset"])
 

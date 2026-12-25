@@ -1177,13 +1177,27 @@ class RealEstateView(QWidget):
             return
         p, _ = QFileDialog.getOpenFileName(self, "¿Dónde está ahora este archivo?")
         if p:
+            self.relink_to(x["id"], p)
+
+    def relink_to(self, iid: str, p: str) -> int:
+        """Enlazar la ficha con `p`; si su carpeta se movió, también las demás que estén allí (y lo compartido)."""
+        try:
+            n, old, new = RM.relink_moved(self.doc, iid, p)
+        except ValueError as e:
+            self._info(claro(e))
+            return 0
+        if old:
             try:
-                RM.relink(self.doc, x["id"], p)
-            except ValueError as e:
-                self._info(claro(e))
-                return
-            self._changed("Volver a enlazar")
-            self._refresh_photos()
+                import workspaces.photo_delivery as FD
+                FD.moved(self.cfg, old, new)            # lo compartido y las respuestas de la agencia la siguen
+            except Exception:
+                pass
+        self._changed("Volver a enlazar")
+        self._refresh_photos()
+        if n:
+            self._info(f"También estaban en «{os.path.basename(new) or new}» otros {n} archivos de esta propiedad: "
+                       f"enlazados.")
+        return n
 
     def remove_items(self) -> None:
         ids = self._selected_ids()
