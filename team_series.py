@@ -21,7 +21,7 @@ import champions as CH
 
 TEMPLATE = "Equipo de la temporada"
 WORDS = ("{category}", "CAMPEONES")            # lo grande: la categoría, o «Campeones»
-TEAM_H = 0.42                                  # alto del equipo (de las cabezas a los pies) en fracción del alto
+TEAM_H = 0.47                                  # alto del equipo (de las cabezas a los pies) en fracción del alto
 WORD_W = 0.94                                  # la palabra llena este ancho
 SIZES = {"square": "Instagram cuadrado", "portrait": "Instagram vertical 4:5", "story": "Story / Reel",
          "poster": "Póster A3"}
@@ -112,7 +112,7 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     room = H * (hz + 0.02) - top
     fit_word(w, W * WORD_W, room)
     w["x"] = (W - w["w"]) / 2
-    w["y"] = top + max(0.0, (room - w["h"]) * 0.35)
+    w["y"] = top + max(0.0, (room - w["h"]) * 0.2)
     by["year"]["text"] = s.get("season") or "26/27"
     if s.get("crest") and os.path.exists(s["crest"]):
         by["crest"]["path"] = s["crest"]
