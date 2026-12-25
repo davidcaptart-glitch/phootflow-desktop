@@ -257,4 +257,7 @@ def save(doc: dict, pid: str, iid: str, settings: dict) -> dict:
         f.write(buf.tobytes())
     os.replace(dest + ".part", dest)
     src["scene"] = s
-    return PM.add_derived(doc, pid, iid, dest, "scene")
+    im = PM.add_derived(doc, pid, iid, dest, "scene")
+    import product.cutout as CO
+    im["made_from"] = CO.look(path)
+    return im

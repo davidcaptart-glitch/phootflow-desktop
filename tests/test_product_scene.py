@@ -128,7 +128,7 @@ class TestProject(unittest.TestCase):
         self.assertEqual(again["id"], out["id"])
         steps = {s["key"]: s for s in PM.pipeline(doc)}
         self.assertEqual(steps["scene"]["state"], "done")
-        self.assertEqual(steps["photos"]["detail"], "1 foto(s)")
+        self.assertEqual(steps["photos"]["detail"], "1 foto")
         saved = PM.normalize(dict(doc)) if hasattr(PM, "normalize") else doc
         self.assertEqual(PM.image(saved, p["id"], cut["id"])["scene"]["background"], "negro")
 

@@ -35,13 +35,10 @@ def photo_for(doc: dict, p: dict) -> str:
 
 
 def rows(doc: dict) -> list[dict]:
-    out = []
-    by_name = {p["name"]: p for p in doc["products"]}
-    for r in PM.products_table(doc):
-        p = by_name.get(r["Producto"])
-        if p is not None and not r["Variante"]:
-            r["Foto"] = photo_for(doc, p) or r["Foto"]
-        out.append(r)
+    out = PM.products_table(doc, lambda p: photo_for(doc, p))
+    for r in out:
+        if r["Foto"] and not os.path.isfile(r["Foto"]):
+            r["Foto"] = ""                      # se dice en los avisos, no sale un hueco roto
     return out
 
 
@@ -77,6 +74,16 @@ def build(cfg: str, doc: dict, name: str = "") -> tuple[str, list[str]]:
     if missing:
         warns.append(f"Sin foto: {', '.join(missing)}.")
     return FS.save(cfg, out, version=False), warns
+
+
+def scene_plan(doc: dict, settings_of: str = "") -> tuple[list[str], list[str]]:
+    """Productos con recorte, menos `settings_of`: (sin escena todavía, con la suya, que cambiaría)."""
+    new, have = [], []
+    for p in doc["products"]:
+        src = SH.sources(doc, p["id"]).get("principal")
+        if src is not None and p["id"] != settings_of:
+            (have if PM.derived(doc, p["id"], src["cutout"]["id"], "scene") else new).append(p["id"])
+    return new, have
 
 
 def apply_scene(doc: dict, settings: dict, pids=None) -> tuple[list[dict], list[str]]:

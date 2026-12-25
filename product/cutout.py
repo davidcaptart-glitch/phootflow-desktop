@@ -375,6 +375,26 @@ def _write(path: str, img: np.ndarray, jpg: bool) -> None:
 OUTPUTS = {"transparent": ("-recorte", ".png"), "white": ("-fondo-blanco", ".jpg")}
 
 
+def stale(doc: dict, pid: str, im: dict) -> bool:
+    """¿El recorte o la escena es de antes del último cambio de la foto (o del recorte) de donde sale?"""
+    src = PM.image(doc, pid, im["derived_from"]) if im["process"] and im["made_from"] else None
+    now = look(PM.image_path(doc, src)) if src else ""
+    return bool(now) and now != im["made_from"]
+
+
+def pending(doc: dict) -> list[tuple[str, str]]:
+    """(producto, foto) de las fotos sin recorte, o con uno de antes de su último cambio."""
+    out = []
+    for p in doc["products"]:
+        for im in p["images"]:
+            if im["process"] or not os.path.isfile(PM.image_path(doc, im)):
+                continue
+            cuts = PM.derived(doc, p["id"], im["id"], "cutout")
+            if not cuts or any(stale(doc, p["id"], c) for c in cuts):
+                out.append((p["id"], im["id"]))
+    return out
+
+
 def save(doc: dict, pid: str, iid: str, settings: dict, outputs=("transparent",)) -> list[dict]:
     """Recorta la foto a resolución completa, escribe los resultados en `Recortes/<producto>/` y los registra como
     imágenes derivadas. Guarda los ajustes en la foto de partida. Devuelve las imágenes (nuevas o actualizadas)."""
@@ -386,12 +406,15 @@ def save(doc: dict, pid: str, iid: str, settings: dict, outputs=("transparent",)
         raise ValueError("Esta imagen ya es un resultado: recorta la foto de la que sale.")
     s = PM.clean_cutout(settings) or dict(PM.CUTOUT_DEFAULTS)
     photo = PM.image_path(doc, src)
+    was = look(photo)
     rgb, alpha = cutout(photo, s)
     out = []
     for kind in outputs:
         suffix, ext = OUTPUTS[kind]
         path = _out_path(doc, prod, src, suffix, ext)
         _write(path, compose(rgb, alpha, kind), ext == ".jpg")
-        out.append(PM.add_derived(doc, pid, iid, path, "cutout"))
+        im = PM.add_derived(doc, pid, iid, path, "cutout")
+        im["made_from"] = was
+        out.append(im)
     src["cutout"] = s
     return out

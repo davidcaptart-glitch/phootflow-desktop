@@ -150,7 +150,7 @@ def _image(x: dict, variants: set) -> dict | None:
             "added": _num(x.get("added"), time.time()),
             "workflow": _txt(x.get("workflow"), 40), "cutout": clean_cutout(x.get("cutout")),
             "scene": _scene(x.get("scene")),
-            "derived_from": _txt(x.get("derived_from"), 40),
+            "derived_from": _txt(x.get("derived_from"), 40), "made_from": _txt(x.get("made_from"), 200),
             "process": x.get("process") if x.get("process") in PROCESSES else ""}
 
 
@@ -221,12 +221,22 @@ def rebase(doc: dict, folder: str) -> int:
     n = 0
     for rec in doc["assets"].values():
         rel = rec.get("rel")
-        if rel and not os.path.exists(rec["path"]):
-            p = os.path.normpath(os.path.join(folder, rel))
-            if os.path.isfile(p):
-                rec["path"] = p
-                n += 1
+        p = os.path.normpath(os.path.join(folder, rel)) if rel else ""
+        if p and os.path.normcase(p) != os.path.normcase(rec["path"]) and os.path.isfile(p):
+            rec["path"] = p         # también si la de antes sigue ahí: se copió la carpeta y se trabaja en la copia
+            n += 1
     return n
+
+
+def lost_folder(doc: dict | None) -> bool:
+    """¿Se ha movido la carpeta de fotos? (no está y dentro había fotos). Trabajar así crearía otra en el sitio de antes."""
+    return bool(doc and doc["folder"] and not os.path.isdir(doc["folder"])
+                and any(r.get("rel") for r in doc["assets"].values()))
+
+
+def n_of(n: int, one: str, many: str = "") -> str:
+    """«1 foto», «3 fotos»."""
+    return f"{n} {one if n == 1 else many or one + 's'}"
 
 
 def _rel(path: str, folder: str) -> str:
@@ -505,11 +515,11 @@ def pipeline(doc: dict) -> list[dict]:
             "scene": any(im["process"] == "scene" for _, im in every), "light": False,
             "shop": shop > 0}
     no_photos = sum(1 for p in prods if not any(not im["process"] for im in p["images"]))
-    detail = {"products": f"{len(prods)} producto(s)" if prods else "Registra el primer producto",
-              "photos": f"{len(imgs)} foto(s)" + (f", {no_photos} producto(s) sin fotos" if no_photos else "")
+    detail = {"products": n_of(len(prods), "producto") if prods else "Registra el primer producto",
+              "photos": n_of(len(imgs), "foto") + (f", {n_of(no_photos, 'producto')} sin fotos" if no_photos else "")
               if prods else "", "edit": f"{edited} de {len(imgs)} con revelado o retoque" if imgs else "",
-              "cutout": f"{cut} recorte(s)" if cut else ("Quita el fondo de las fotos" if imgs else ""),
-              "scene": (f"{sum(1 for _, im in every if im['process'] == 'scene')} escena(s)"
+              "cutout": n_of(cut, "recorte") if cut else ("Quita el fondo de las fotos" if imgs else ""),
+              "scene": (n_of(sum(1 for _, im in every if im["process"] == "scene"), "escena")
                         if any(im["process"] == "scene" for _, im in every)
                         else ("Pon los recortes en un fondo" if cut else "")), "light": "",
               "shop": f"{shop} de {len(prods)} con sus fotos de tienda guardadas" if shop
@@ -536,15 +546,15 @@ def summary(doc: dict) -> dict:
             "broken_links": sum(1 for s in links(doc).values() if s != "ok")}
 
 
-def products_table(doc: dict) -> list[dict]:
+def products_table(doc: dict, photo=None) -> list[dict]:
     """Un registro por producto (y variante) para combinar datos en FLOW (`flow_merge`): columnas fijas + atributos.
-    `Foto` es la imagen principal."""
+    `Foto` es la imagen principal, o la que diga `photo(producto)`."""
     rows = []
     for p in doc["products"]:
         main = next((im for im in p["images"] if im["role"] == "principal"), p["images"][0] if p["images"] else None)
         base = {"Producto": p["name"], "SKU": p["sku"], "Categoría": effective_category(doc, p),
                 "Marca": doc["brand"], "Colección": doc["collection"], "Variante": "",
-                "Foto": image_path(doc, main) if main else ""}
+                "Foto": (photo(p) if photo else "") or (image_path(doc, main) if main else "")}
         base.update({k: v for k, v in p["attributes"]})
         if not p["variants"]:
             rows.append(base)

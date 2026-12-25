@@ -30,6 +30,7 @@ import numpy as np
 
 import product.model as PM
 import product.scene as SC
+from textos import claro
 
 TIENDA = "Tienda"
 STATE = ".phootflow_tienda.json"
@@ -103,7 +104,7 @@ def checked_text(s: dict) -> str:
     if s.get("own") and not s.get("url"):
         return "Medida tuya"
     miss = unverified(s)
-    when = s.get("checked") or "?"
+    when = "/".join(reversed((s.get("checked") or "?").split("-")))
     if not s.get("verified"):
         return f"Sin comprobar (revisado {when})" + (f": {s['why_unverified']}" if s.get("why_unverified") else "")
     return f"Comprobado en su página el {when}" + (f" · sin comprobar: {', '.join(miss)}" if miss else "")
@@ -180,9 +181,7 @@ def set_name_pattern(doc: dict, pattern: str) -> None:
     """Para las que se guarden desde ahora: las ya guardadas conservan su nombre."""
     if name_error(pattern):
         raise ValueError(name_error(pattern))
-    st = load_state(doc)
-    st["names"] = pattern
-    save_state(doc, st)
+    _change(doc, lambda st: st.update(names=pattern))
 
 
 def file_name(p: dict, role: str, pattern: str = NAME, store: str = "") -> str:
@@ -193,10 +192,11 @@ def file_name(p: dict, role: str, pattern: str = NAME, store: str = "") -> str:
     return re.sub(r"\s+", " ", name).strip(" .") + ".jpg"
 
 
-def plan(doc: dict, store_ids, roles=DEFAULT_ROLES, cfg: str | None = None, pids=None) -> list[dict]:
+def plan(doc: dict, store_ids, roles=DEFAULT_ROLES, cfg: str | None = None, pids=None,
+         state: dict | None = None) -> list[dict]:
     """Un trabajo por producto × tienda × papel que tenga fuente. Las tiendas que solo piden la principal
     (`roles` del perfil) solo la llevan."""
-    st, names = stores(cfg), name_pattern(doc)
+    st, names = stores(cfg), name_pattern(doc, state)
     jobs = []
     for p in doc["products"]:
         if pids is not None and p["id"] not in pids:
@@ -244,23 +244,28 @@ def make(doc: dict, job: dict, cfg: str | None = None) -> dict:
     p = PM.product(doc, job["pid"])
     src = sources(doc, job["pid"])[job["role"]]
     cat = PP.get(cfg, PM.effective_category(doc, p))
-    cut = _read_rgba(PM.image_path(doc, src["cutout"])) if src["cutout"] else None
+    import product.cutout as CO
+    kind = src["kind"]
+    if kind == "scene" and CO.edited(PM.image_path(doc, src["image"])):
+        kind = "retouched"                      # la escena, con lo que le hiciste en Edits
+    cut = _read_rgba(PM.image_path(doc, src["cutout"])) if src["cutout"] and kind != "retouched" else None
     if src["kind"] == "cutout":
         fill = _fill(cat, s)
         st = dict(SC.DEFAULTS, background="white" if s["background"] == "white" else "blanco",
                   aspect=s["aspect"], scale=fill, floor=0.5 + fill / 2, x=0.5, contact=0, cast=0, reflect=0)
         img, lay = SC.render(cut, st)
-    elif src["kind"] == "scene":
+    elif kind == "scene":
         st = dict(src["cutout"].get("scene") or SC.DEFAULTS, aspect=s["aspect"])
         if fitted(doc, job):
             st = fit_settings(cut, st)
         img, lay = SC.render(cut, st)
     else:
-        img, lay = _fit_photo(_read_rgba(PM.image_path(doc, src["image"]))[..., :3], s["aspect"]), None
+        # la foto como la dejaste (Studio, Edits), también RAW y de lado
+        img, lay = _fit_photo(CO.load(PM.image_path(doc, src["image"])), s["aspect"]), None
     full = img
     img = _to_size(img, s)
     return {"img": img, "full_shape": full.shape[:2], "lay": lay, "cutout": cut, "store": s, "category": cat,
-            "kind": src["kind"], "src_sig": source_sig(doc, job)}
+            "kind": kind, "src_sig": source_sig(doc, job)}
 
 
 def fit_settings(cut: np.ndarray, settings: dict) -> dict:
@@ -278,17 +283,17 @@ def fit_settings(cut: np.ndarray, settings: dict) -> dict:
     return s
 
 
-def fitted(doc: dict, job: dict) -> bool:
-    return bool(doc.get("folder")) and _key(job) in (load_state(doc).get("fit") or [])
+def fitted(doc: dict, job: dict, st: dict | None = None) -> bool:
+    return bool(doc.get("folder")) and _key(job) in ((st or load_state(doc)).get("fit") or [])
 
 
 def set_fitted(doc: dict, job: dict, on: bool = True) -> None:
     """«Encajarlo»: solo esta foto de esta tienda; la escena de «Escena» y las demás tiendas siguen igual."""
-    st = load_state(doc)
-    keys = set(st.get("fit") or [])
-    (keys.add if on else keys.discard)(_key(job))
-    st["fit"] = sorted(keys)
-    save_state(doc, st)
+    def fn(st):
+        keys = set(st.get("fit") or [])
+        (keys.add if on else keys.discard)(_key(job))
+        st["fit"] = sorted(keys)
+    _change(doc, fn)
 
 
 def _fit_photo(rgb: np.ndarray, aspect: str) -> np.ndarray:
@@ -357,6 +362,10 @@ def review(res: dict) -> list[dict]:
                     "title": "El producto es el de tu foto" if diff <= FIDELITY_TOL else "El producto ha cambiado",
                     "text": "Comparado punto por punto con el recorte: ninguna diferencia." if diff <= FIDELITY_TOL
                     else f"Diferencia de {diff} sobre 255 con el recorte: no se guarda."})
+    if res["kind"] == "retouched":
+        out.append({"key": "retouched", "level": "warn", "title": "Lleva tu retoque de Edits",
+                    "text": "No se compara con el recorte. Mira que el producto salga entero y, si la tienda pide otra forma "
+                            "que la escena, que el margen quede bien."})
     return out
 
 
@@ -391,7 +400,7 @@ def can_save(checks: list[dict]) -> bool:
 
 
 # ------------------------------------------------------------------ guardar y lote
-def source_sig(doc: dict, job: dict) -> str:
+def source_sig(doc: dict, job: dict, st: dict | None = None) -> str:
     """Huella de lo que hace la imagen: archivos de partida (tamaño y fecha) + ajustes de escena + perfil."""
     src = sources(doc, job["pid"]).get(job["role"])
     if src is None:
@@ -400,9 +409,20 @@ def source_sig(doc: dict, job: dict) -> str:
     for im in (src["image"], src["cutout"]):
         if im:
             a = doc["assets"].get(im["asset"], {})
-            parts.append([a.get("size"), a.get("mtime"), im.get("scene")])
+            size, mtime = a.get("size"), a.get("mtime")
+            try:                                # el archivo de ahora, no el de cuando se añadió
+                f = os.stat(a["path"])
+                if f.st_size != size or abs(f.st_mtime - float(mtime or 0)) >= 0.01:
+                    size, mtime = f.st_size, f.st_mtime
+            except (OSError, KeyError):
+                pass
+            parts.append([size, mtime, im.get("scene")])
+            if im["process"] != "cutout":
+                import product.cutout as CO
+                if CO.edited(a.get("path", "")):
+                    parts.append(CO.look(a["path"]))
     parts.append(job["store"])
-    if fitted(doc, job):
+    if fitted(doc, job, st):
         parts.append("fit")
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -413,10 +433,39 @@ def load_state(doc: dict) -> dict:
             st = json.load(f)
         if isinstance(st, dict):
             st.setdefault("made", {})
+            _here(doc, st)
             return st
     except (OSError, ValueError):
         pass
     return {"made": {}, "batch": None}
+
+
+def _here(doc: dict, st: dict) -> None:
+    """Si la carpeta del proyecto se movió, lo apuntado se busca en la de ahora (la ruta desde «Tienda» es la misma). Sin
+    esto se guardaba todo otra vez con «-2», o en la carpeta de antes."""
+    root = folder(doc)
+    base = os.path.normcase(os.path.abspath(root)) + os.sep
+    jobs = [(v, "path") for v in st["made"].values()] + [(j, "dest") for j in (st.get("batch") or {}).get("jobs") or []]
+    for d, k in jobs:
+        p = d.get(k) or ""
+        if os.path.normcase(os.path.abspath(p)).startswith(base):
+            continue
+        parts = p.replace("/", os.sep).split(os.sep)
+        if TIENDA in parts:
+            i = len(parts) - 1 - parts[::-1].index(TIENDA)
+            d[k] = os.path.join(root, *parts[i + 1:])
+
+
+_LOCK = threading.RLock()
+
+
+def _change(doc: dict, fn) -> dict:
+    """Cambia el apunte de la tienda sin pisar lo que otro hilo haya apuntado mientras («Hacer todas» y la ventana)."""
+    with _LOCK:
+        st = load_state(doc)
+        fn(st)
+        save_state(doc, st)
+        return st
 
 
 def save_state(doc: dict, st: dict) -> None:
@@ -443,6 +492,13 @@ def target(doc: dict, job: dict, st: dict) -> str:
     return dest
 
 
+def keep(doc: dict, job: dict, res: dict) -> str:
+    """Guarda la foto y la apunta en el acto: si el programa se corta, se sabe qué está hecho."""
+    out = []
+    _change(doc, lambda st: out.append(write(doc, job, res, st)))
+    return out[0]
+
+
 def write(doc: dict, job: dict, res: dict, st: dict) -> str:
     """Guarda el JPG (sRGB) y lo apunta como hecho por PhootFlow."""
     from PIL import Image
@@ -465,13 +521,13 @@ def outdated(doc: dict) -> list[dict]:
         job = {"pid": v["pid"], "store": v["store"], "role": v["role"], "dest": v["path"]}
         if PM.product(doc, v["pid"]) is None or not os.path.exists(v["path"]):
             continue
-        if source_sig(doc, job) != v["sig"]:
+        if source_sig(doc, job, st) != v["sig"]:
             out.append(job)
     return out
 
 
-def saved_for(doc: dict, pid: str) -> list[str]:
-    return [v["path"] for v in load_state(doc)["made"].values() if v["pid"] == pid and os.path.exists(v["path"])]
+def saved_for(doc: dict, pid: str, st: dict | None = None) -> list[str]:
+    return [v["path"] for v in (st or load_state(doc))["made"].values() if v["pid"] == pid and os.path.exists(v["path"])]
 
 
 class Batch:
@@ -479,7 +535,7 @@ class Batch:
     bloquea no se guardan y quedan en `blocked`. `run` es seguro en un hilo; `cancel` para tras el que está."""
 
     def __init__(self, doc: dict, jobs: list[dict] | None = None, cfg: str | None = None):
-        self.doc, self.cfg = doc, cfg
+        self.doc, self.cfg = copy.deepcopy(doc), cfg        # tú puedes seguir cambiando cosas mientras
         st = load_state(doc)
         if jobs is None:
             b = st.get("batch") or {}
@@ -491,8 +547,10 @@ class Batch:
         self.blocked: list[tuple[dict, str]] = []
         self.errors: list[tuple[dict, str]] = []
         self._cancel = threading.Event()
-        st["batch"] = {"jobs": self.jobs, "done": sorted(self.done)}
-        save_state(doc, st)
+        _change(doc, self._note)
+
+    def _note(self, st: dict) -> None:
+        st["batch"] = None if len(self.done) == len(self.jobs) else {"jobs": self.jobs, "done": sorted(self.done)}
 
     @classmethod
     def pending(cls, doc: dict) -> int:
@@ -509,7 +567,6 @@ class Batch:
     def run(self, progress=None) -> int:
         """Hace lo que falte. `progress(hechos, total, trabajo)`. Devuelve los guardados ahora."""
         n = 0
-        st = load_state(self.doc)
         for i, job in enumerate(self.jobs):
             if self._cancel.is_set():
                 break
@@ -520,27 +577,26 @@ class Batch:
                 res = make(self.doc, job, self.cfg)
                 checks = review(res)
                 if can_save(checks):
-                    write(self.doc, job, res, st)
+                    keep(self.doc, job, res)
                     n += 1
                 else:
                     self.blocked.append((job, next(c["title"] for c in checks if c["level"] == "block")))
             except Exception as e:  # noqa: BLE001 — una foto que falla no para el lote
-                self.errors.append((job, str(e)))
+                self.errors.append((job, claro(e)))
+                if isinstance(e, OSError) and not os.path.isdir(self.doc["folder"]):
+                    self._cancel.set()          # la carpeta ya no está: nada más saldría
+                    break
             self.done.add(k)
-            st["batch"] = {"jobs": self.jobs, "done": sorted(self.done)}
-            save_state(self.doc, st)
+            _change(self.doc, self._note)
             if progress:
                 progress(len(self.done), len(self.jobs), job)
-        if len(self.done) == len(self.jobs):
-            st["batch"] = None
-            save_state(self.doc, st)
         return n
 
 
-def csv_rows(doc: dict) -> list[list[str]]:
+def csv_rows(doc: dict, cfg: str | None = None) -> list[list[str]]:
     st = load_state(doc)
     rows = [["producto", "sku", "tienda", "foto", "archivo"]]
-    names = {sid: s["name"] for sid, s in stores().items()}
+    names = {sid: s["name"] for sid, s in stores(cfg).items()}
     for v in st["made"].values():
         p = PM.product(doc, v["pid"])
         if p and os.path.exists(v["path"]):
@@ -549,7 +605,7 @@ def csv_rows(doc: dict) -> list[list[str]]:
     return rows
 
 
-def write_csv(doc: dict, path: str) -> str:
+def write_csv(doc: dict, path: str, cfg: str | None = None) -> str:
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
-        csv.writer(f, delimiter=";").writerows(csv_rows(doc))
+        csv.writer(f, delimiter=";").writerows(csv_rows(doc, cfg))
     return path

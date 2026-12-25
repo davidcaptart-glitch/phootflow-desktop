@@ -189,7 +189,7 @@ class TestEngine(Tmp):
             C.save(doc, p["id"], out[0]["id"], {})
         steps = {s["key"]: s for s in PM.pipeline(doc)}
         self.assertEqual(steps["cutout"]["state"], "done")
-        self.assertEqual(steps["photos"]["detail"], "1 foto(s)")    # los resultados no cuentan como fotos
+        self.assertEqual(steps["photos"]["detail"], "1 foto")    # los resultados no cuentan como fotos
 
 
 class TestPage(Tmp):
