@@ -23,7 +23,7 @@ SECTIONS = (
     ("general", "General", "Al abrir, bienvenida, autoguardado, actualizaciones"),
     ("input", "Entrada y tableta", "Ratón, lápiz, táctil y presión"),
     ("screens", "Pantallas", "Ventanas sueltas y varios monitores"),
-    ("storage", "Almacenamiento y nube", "Dónde se guarda, Drive, carpetas sincronizadas"),
+    ("storage", "Almacenamiento y nube", "Dónde trabajas, tu nube, copias de seguridad y recuperar"),
     ("share", "Compartir y protección", "Caducidad de enlaces y marca de agua"),
     ("privacy", "Privacidad", "Caras, INSIGHTS y borrar datos"),
     ("ai", "IA y modelos", "Modelos descargados y espacio"),
@@ -42,7 +42,7 @@ SUBTITLES = {
     "general": "Cómo se abre PhootFlow y cómo guarda tu trabajo",
     "input": "Ratón, lápiz o dedo: PhootFlow se adapta a lo que usas",
     "screens": "Cada módulo en su propia ventana, en esta pantalla o en otra",
-    "storage": "Lo que no elijas aquí se guarda como hasta ahora, en este equipo",
+    "storage": "Lo mismo que en la entrada, para cambiarlo cuando quieras",
     "share": "Lo que mandas a clientes y colaboradores",
     "privacy": "Datos de las personas que salen en tus fotos",
     "ai": "Todo se ejecuta en este equipo; los modelos se descargan solo cuando hacen falta",
@@ -65,8 +65,8 @@ HELP = {
     "screens": ("Pantallas", "PhootFlow recuerda dónde estaba cada ventana para cada combinación de monitores. Al "
                 "desconectar uno, nada se cierra: sus ventanas vuelven a esta pantalla y, al conectarlo otra vez, a su "
                 "sitio.", []),
-    "storage": ("Almacenamiento", "Las reglas van de lo general a lo concreto: todo PhootFlow, un producto, un espacio o "
-                "un proyecto. Nunca se pisa un archivo en silencio: si hay otro distinto, se pregunta.",
+    "storage": ("Almacenamiento", "Ninguna de las tres borra tus originales. La nube es la tuya: nosotros no guardamos "
+                "nada. Nunca se pisa un archivo en silencio: si hay otro distinto, se guardan los dos.",
                 [("events", "Carpeta de la sesión y de salida"), ("events", "Qué exportar y el ZIP de originales"),
                  ("flow", "Compartir este documento")]),
     "share": ("Compartir", "Pasada la fecha se quita el enlace de Drive; nada se borra. Lo que se entrega nunca lleva "

@@ -1008,30 +1008,26 @@ class SettingsScreen(QWidget):
         return SC.load(self.cfg)
 
     def _build_storage(self, p: Page) -> None:
+        """Dónde trabajas, tu carpeta, tus nubes, qué se copia, el estado y recuperar (`storage_settings_ui`, D-428/
+        D-429); debajo, lo de siempre que sí hace algo."""
+        import storage_settings_ui as SSU
+        self.storage_ui = SSU.build(self, p)
         cfg = self._storage_cfg()
-        g = p.group("Dónde se guarda")
-        self.w_proj = select(AS.account_choices(cfg), AS.projects_account(cfg), 240)
-        self.w_proj.currentIndexChanged.connect(self._set_projects_account)
-        g.add("Proyectos y documentos", "Graphics, Vector, Flow, Fashion y los espacios", self.w_proj, key="projects")
+        g = p.group("Más opciones")
+        self.w_proj = select(AS.account_choices(cfg), AS.projects_account(cfg), 240)   # lo usa _add_synced
+        self.w_proj.hide()
         ev = self._events()
         import app_settings_events as ASE
         self.w_cloud = select(list(enumerate(ASE.clouds(ev))), ASE.cloud_index(ev), 240)
         self.w_cloud.currentIndexChanged.connect(lambda i: ASE.set_cloud(ev, i))
-        g.add("Copia de lo que se entrega", "Lo que exportas de Events y Flow", self.w_cloud, "moved", key="cloud")
+        g.add("Dónde se comparte la entrega", "La carpeta de tu nube donde Events deja lo que entregas al cliente",
+              self.w_cloud, "moved", key="cloud")
         self.cloud_box = g.add_widget(ASE.cloud_details(ev))
         if ev is not None and hasattr(ev, "cloud"):
             ev.cloud.currentIndexChanged.connect(self._sync_cloud)
-        self.w_keep = Seg([("all", "Todo"), ("working", "Lo que uso"), ("none", "Nada")], AS.keep_local(cfg))
-        self.w_keep.changed.connect(self._set_keep)
-        g.add("Copia de trabajo en el equipo", "Qué se queda en el disco cuando la nube lo tiene", self.w_keep, "new",
-              key="keep_local")
-        g = p.group("Cuentas y carpetas")
-        self.w_drive_btn = button("Desconectar")
-        self.w_drive_btn.clicked.connect(self._drive_disconnect)
-        self.r_drive = g.add("Google Drive", "", self.w_drive_btn, key="drive")
-        b = button("Añadir carpeta…")
-        b.clicked.connect(self._add_synced)
-        self.r_synced = g.add("Carpetas sincronizadas", "", b, "new", key="synced")
+        self.r_drive = self.storage_ui.r_drive
+        self.w_drive_btn = self.storage_ui.b_drive
+        self.r_synced = self.storage_ui.r_synced
         self.w_pexels = button("Cambiar…")
         self.w_pexels.clicked.connect(self._pexels_change)
         self.r_pexels = g.add("Clave de Pexels", "", self.w_pexels, key="pexels")
@@ -1067,15 +1063,8 @@ class SettingsScreen(QWidget):
 
     def _refresh_storage(self) -> None:
         self._refresh_history()
-        try:
-            import drive as D
-            on = D.Drive(self.cfg).connected()
-        except Exception:
-            on = False
-        self.r_drive.desc.setText("Conectada · el permiso va cifrado en este equipo" if on else
-                                  "Sin conectar: se pide permiso la primera vez que subes a Drive")
-        self.r_drive.desc.show()
-        self.w_drive_btn.setVisible(on)
+        if getattr(self, "storage_ui", None) is not None:
+            self.storage_ui.refresh()
         try:
             from storage.providers import synced
             found = synced.detect()
@@ -1083,7 +1072,8 @@ class SettingsScreen(QWidget):
             found = []
         cfg = self._storage_cfg()
         mine = [a.get("label") or a.get("root") for a in cfg.get("accounts", []) if a.get("provider") == "synced"]
-        txt = ("Encontradas: " + ", ".join(f["label"] for f in found)) if found else "No se ha encontrado ninguna"
+        txt = (("Encontradas: " + ", ".join(f["label"] for f in found)) if found else
+               "Si ya la tienes instalada, elige su carpeta")
         if mine:
             txt += " · Añadidas: " + ", ".join(mine)
         self.r_synced.desc.setText(txt)
@@ -1092,8 +1082,6 @@ class SettingsScreen(QWidget):
                                    if self._pexels_store().pexels_key() else
                                    "Sin clave: Graphics la pide al buscar fotos en Pexels (gratis en pexels.com/api)")
         self.r_pexels.desc.show()
-        self.r_htot.desc.setText(AS.human_size(AS.versions_usage(self.cfg)) + " usados de")
-        self.r_htot.desc.show()
         self._sync_cloud()
 
     def _sync_cloud(self, *_a) -> None:
@@ -1103,18 +1091,6 @@ class SettingsScreen(QWidget):
             self.w_cloud.blockSignals(True)
             self.w_cloud.setCurrentIndex(i)
             self.w_cloud.blockSignals(False)
-
-    def _set_projects_account(self, _i: int) -> None:
-        import storage.config as SC
-        cfg = self._storage_cfg()
-        AS.set_global(cfg, account=self.w_proj.currentData())
-        SC.save(self.cfg, cfg)
-
-    def _set_keep(self, key: str) -> None:
-        import storage.config as SC
-        cfg = self._storage_cfg()
-        AS.set_global(cfg, keep_local=key)
-        SC.save(self.cfg, cfg)
 
     def _add_synced(self) -> None:
         import storage.config as SC

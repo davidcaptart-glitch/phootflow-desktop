@@ -1,0 +1,462 @@
+"""Ajustes › Almacenamiento y nube (D-428/D-429, lámina EntradaPhootFlow, panel 15). Lo mismo que el paso 1 de la
+entrada, para cambiarlo cuando quieras: dónde trabajas, tu carpeta, tus nubes, qué se copia, el estado de las copias,
+recuperar una copia y los conflictos. Solo interruptores que funcionan (`storage.setup`); lo que toca el disco o la
+red, en un hilo. La sección la monta `build(screen, page)` desde `app_settings_ui.SettingsScreen._build_storage`.
+"""
+from __future__ import annotations
+
+import os
+import threading
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                               QPushButton, QVBoxLayout, QWidget)
+
+import theme as T
+from storage import setup as SU
+
+MODE_CARDS = (("local", "Solo en este equipo", "Nada sale de aquí. Si el disco se rompe, no hay otra copia.", ""),
+              ("hybrid", "Híbrido", "Todo se queda en este equipo, y lo que terminas se copia a tu nube.",
+               "Recomendado"),
+              ("cloud", "En la nube", "Como Híbrido, y además quitas de aquí lo ya subido para tener sitio.", ""))
+
+QSS = f"""
+QPushButton#stCard {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 8px; text-align: left;
+    padding: 12px; color: {T.TEXT}; }}
+QPushButton#stCard:hover {{ border-color: {T.MUTED}; }}
+QPushButton#stCard:checked {{ border: 2px solid {T.ACCENT}; }}
+QLabel#stWarn {{ background: rgba(255, 184, 0, 0.08); border: 1px solid {T.WARN}; border-radius: 8px;
+    padding: 10px; color: {T.TEXT}; }}
+"""
+
+
+def _gb(n: int | None) -> str:
+    if n is None:
+        return "—"
+    from textos import coma
+    return f"{coma(round(n / (1 << 30), 1))} GB" if n >= (1 << 30) / 10 else f"{max(1, round(n / (1 << 20)))} MB"
+
+
+class _Bridge(QObject):
+    done = Signal(str, object)
+
+
+class Card(QPushButton):
+    def __init__(self, key: str, title: str, desc: str, badge: str):
+        super().__init__()
+        self.key = key
+        self.setObjectName("stCard")
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(86)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(12, 10, 12, 10)
+        top = QHBoxLayout()
+        t = QLabel(title)
+        t.setObjectName("ajTitle")
+        top.addWidget(t)
+        if badge:
+            b = QLabel(badge)
+            b.setStyleSheet(f"color: white; background: {T.ACCENT}; border-radius: 4px; padding: 1px 6px;"
+                            "font-size: 10px;")
+            top.addWidget(b)
+        top.addStretch(1)
+        v.addLayout(top)
+        d = QLabel(desc)
+        d.setObjectName("ajDesc")
+        d.setWordWrap(True)
+        v.addWidget(d)
+        for w in (t, d):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+
+class Storage(QObject):
+    """La sección; `screen` = la pantalla de Ajustes (da `cfg`, `_ask`, `_info`)."""
+
+    def __init__(self, screen, page):
+        super().__init__(screen)
+        self.s = screen
+        self.cfg_dir = screen.cfg
+        self.bridge = _Bridge()
+        self.bridge.done.connect(self._done)
+        page.setStyleSheet(page.styleSheet() + QSS)
+        self._build(page)
+        self.refresh()
+
+    # ---------------------------------------------------------------- datos
+    def conf(self) -> dict:
+        import storage.config as SC
+        return SC.load(self.cfg_dir)
+
+    def save(self, cfg: dict) -> None:
+        import storage.config as SC
+        SC.save(self.cfg_dir, cfg)
+
+    def run(self, tag: str, fn) -> None:
+        """`fn()` en un hilo; su resultado llega a `_done(tag, …)` en la ventana."""
+        def go():
+            try:
+                res = fn()
+            except Exception as e:  # noqa: BLE001
+                res = e
+            self.bridge.done.emit(tag, res)
+        threading.Thread(target=go, name=f"ajustes-almacenamiento-{tag}", daemon=True).start()
+
+    # ---------------------------------------------------------------- montar
+    def _build(self, p) -> None:
+        import app_settings_ui as U
+        g = p.group("Dónde trabajas")
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 6, 0, 6)
+        h.setSpacing(10)
+        self.cards = {}
+        for key, title, desc, badge in MODE_CARDS:
+            c = Card(key, title, desc, badge)
+            c.clicked.connect(lambda _=False, k=key: self.set_mode(k))
+            h.addWidget(c, 1)
+            self.cards[key] = c
+        g.add_widget(box)
+        self.warn = QLabel("")
+        self.warn.setObjectName("stWarn")
+        self.warn.setWordWrap(True)
+        g.add_widget(self.warn)
+
+        g = p.group("Tu carpeta de trabajo")
+        self.b_folder = U.button("Elegir…")
+        self.b_folder.clicked.connect(self.pick_folder)
+        self.r_folder = g.add("", "", self.b_folder, key="work_folder")
+
+        g = p.group("Tus nubes")
+        self.b_drive = U.button("Conectar Google Drive")
+        self.b_drive.clicked.connect(self.drive_button)
+        self.r_drive = g.add("Google Drive", "", self.b_drive, key="drive")
+        b = U.button("Añadir…")
+        b.clicked.connect(self.s._add_synced)
+        self.r_synced = g.add("OneDrive, Dropbox u otra carpeta", "Si ya la tienes instalada, elige su carpeta", b,
+                              key="synced")
+
+        g = p.group("Copias de seguridad")
+        self.toggles = {}
+        rows = (("finished", "Fotos terminadas y lo que exportas", "Se copian solas al terminar"),
+                ("projects", "Proyectos y diseños", "Al cerrar cada uno"),
+                ("originals", "Originales de la cámara", "Ocupan mucho: te digo antes cuántos GB"))
+        self.rows = {}
+        for key, title, desc in rows:
+            t = U.Toggle(False)
+            t.clicked.connect(lambda on, k=key: self.set_backup(k, on))
+            self.toggles[key] = t
+            self.rows[key] = g.add(title, desc, t, key=f"backup_{key}")
+        self.b_disk = U.button("Elegir disco…")
+        self.b_disk.clicked.connect(self.pick_disk)
+        self.rows["disk"] = g.add("También en un disco externo", "Se copia cuando lo enchufas", self.b_disk,
+                                  key="backup_disk")
+
+        g = p.group("Estado de las copias")
+        self.b_restore = U.button("Recuperar una copia…")
+        self.b_restore.clicked.connect(self.restore_dialog)
+        self.r_state = g.add("Copiado", "", self.b_restore, key="backup_state")
+        self.b_conf = U.button("Ver en Library")
+        self.b_conf.clicked.connect(self.open_conflicts)
+        self.r_conf = g.add("Conflictos", "", self.b_conf, key="conflicts")
+
+    # ---------------------------------------------------------------- refrescar
+    def refresh(self) -> None:
+        cfg = self.conf()
+        m = SU.mode(cfg)
+        for k, c in self.cards.items():
+            c.setChecked(k == m)
+        w = SU.warnings(cfg)
+        self.warn.setText(w[0] if w else "")
+        self.warn.setVisible(bool(w))
+        folder = SU.work_folder(cfg)
+        self.r_folder.title.setText(folder)
+        self.r_folder.desc.setText(f"{_gb(SU.free_space(folder))} libres en ese disco. Aquí irán tus trabajos nuevos.")
+        self.r_folder.desc.show()
+        b = SU.backups(cfg)
+        for k, t in self.toggles.items():
+            why = SU.can(cfg, k)
+            t.setChecked(bool(b[k]))
+            t.setEnabled(why is None or b[k])
+            t.setToolTip(why or "")
+        self._drive_text(cfg)
+        self.rows["disk"].desc.setText(self._disk_text(cfg))
+        self.rows["disk"].desc.show()
+        self.run("state", lambda: self._state_now())
+        if not b["originals"]:
+            self.run("originals", self._originals_size)
+
+    def _drive_text(self, cfg) -> None:
+        try:
+            import drive as D
+            on = D.Drive(self.cfg_dir).connected()
+        except Exception:  # noqa: BLE001
+            on = False
+        self.r_drive.desc.setText("Conectado · carpeta «PhootFlow» en tu Drive" if on else
+                                  "Sin conectar. Se abre tu navegador y entras en Google: PhootFlow no ve tu "
+                                  "contraseña, y solo ve la carpeta que crea él")
+        self.r_drive.desc.show()
+        self.b_drive.setText("Desconectar" if on else "Conectar Google Drive")
+        self._drive_on = on
+
+    def _disk_text(self, cfg) -> str:
+        from storage import external as EX
+        ds = [d for d in EX.disks(cfg) if d.get("folders")]
+        if not ds:
+            return "Se copia cuando lo enchufas. Elige el disco y qué carpetas copiar"
+        d = ds[0]
+        n = len(d["folders"])
+        return f"«{d.get('label')}» · {n} carpeta{'s' if n != 1 else ''} · se copia cuando lo enchufas"
+
+    def _state_now(self):
+        from storage import backup_state as BS
+        from storage import status as ST
+        st = BS.state(self.cfg_dir)
+        try:
+            n = len(ST.Storage.for_cfg(self.cfg_dir).queue.conflicts())
+        except Exception:  # noqa: BLE001
+            n = 0
+        return st, n
+
+    def _originals_size(self):
+        from library import modules as M
+        from storage import originals as ORIG
+        return ORIG.estimate(M.known_sessions(self.cfg_dir))
+
+    def _done(self, tag: str, res) -> None:
+        if tag == "state" and not isinstance(res, Exception):
+            st, n = res
+            self.r_state.desc.setText(state_text(st))
+            self.r_state.desc.show()
+            self.r_conf.desc.setText("Ninguno" if not n else f"{n} archivo{'s' if n != 1 else ''} con dos versiones "
+                                     "distintas: tú eliges cuál se queda, en Library")
+            self.r_conf.desc.show()
+            self.b_conf.setEnabled(bool(n))
+        elif tag == "originals" and not isinstance(res, Exception):
+            self._orig = res
+            self.rows["originals"].desc.setText(f"Ocupan mucho: {res.text()} en tus sesiones" if res.count else
+                                                "Ocupan mucho: te digo antes cuántos GB. Ahora no hay originales en "
+                                                "tus sesiones")
+            self.rows["originals"].desc.show()
+        elif tag == "drive":
+            self.b_drive.setEnabled(True)
+            if isinstance(res, Exception):
+                from textos import claro
+                self.s._info("Google Drive", f"No se ha conectado: {claro(res)}\n\nPuedes probar otra vez cuando "
+                                             "quieras; mientras, todo sigue en este equipo.")
+            self.refresh()
+        elif tag == "restore":
+            self.b_restore.setEnabled(True)
+            if isinstance(res, Exception):
+                from textos import claro
+                self.s._info("Recuperar una copia", claro(res))
+            else:
+                from storage import backup_state as BS
+                self.s._info("Recuperar una copia", BS.restore_report(res))
+
+    # ---------------------------------------------------------------- acciones
+    def set_mode(self, m: str) -> None:
+        cfg = self.conf()
+        acc = SU.account(cfg) or self._drive_account(cfg, create=False)
+        SU.set_mode(cfg, m, acc)
+        self.save(cfg)
+        self.refresh()
+
+    def set_backup(self, key: str, on: bool) -> None:
+        cfg = self.conf()
+        if key == "originals" and on:
+            est = getattr(self, "_orig", None)
+            txt = est.text() if est is not None else "muchos GB"
+            if not self.s._ask("Originales a la nube", f"Tus originales son {txt}. Subirlos tarda y ocupa sitio en "
+                               "tu nube. Nunca se mueven ni se tocan aquí.\n\n¿Encenderlos?"):
+                self.refresh()
+                return
+        SU.set_backup(cfg, key, on)
+        self.save(cfg)
+        self.refresh()
+
+    def pick_folder(self) -> None:
+        cfg = self.conf()
+        d = QFileDialog.getExistingDirectory(self.s, "Tu carpeta de trabajo", SU.work_folder(cfg))
+        if d:
+            SU.set_work_folder(cfg, d)
+            self.save(cfg)
+            self.refresh()
+
+    def _drive_account(self, cfg: dict, create: bool = True) -> str | None:
+        a = next((x for x in cfg.get("accounts", []) if x.get("provider") == "gdrive"), None)
+        if a is None and create:
+            a = {"id": "gdrive", "provider": "gdrive", "label": "Google Drive", "root": "root", "extra": {}}
+            cfg.setdefault("accounts", []).append(a)
+        return a["id"] if a else None
+
+    def drive_button(self) -> None:
+        if getattr(self, "_drive_on", False):
+            self.s._drive_disconnect()
+            self.refresh()
+            return
+        self.b_drive.setEnabled(False)
+        self.b_drive.setText("Esperando al navegador…")
+        self.run("drive", self._connect_drive)
+
+    def _connect_drive(self):
+        """Conectar y crear la carpeta «PhootFlow», sin subir nada (D-428)."""
+        import drive as D
+        D.Drive(self.cfg_dir).connect()
+        cfg = self.conf()
+        aid = self._drive_account(cfg)
+        from storage import config as SC
+        SC.provider_for(cfg, aid).mkdir("PhootFlow")
+        if SU.mode(cfg) in SU.NEEDS_ACCOUNT:
+            SU.set_mode(cfg, SU.mode(cfg), aid)
+        self.save(cfg)
+        return True
+
+    def pick_disk(self) -> None:
+        from storage import external as EX
+        root = QFileDialog.getExistingDirectory(self.s, "El disco externo para las copias (su unidad, p. ej. E:\\)")
+        if not root:
+            return
+        root = os.path.splitdrive(os.path.abspath(root))[0] + os.sep if os.name == "nt" else root
+        folder = QFileDialog.getExistingDirectory(self.s, "Qué carpeta copiar a ese disco (tus fotos, por ejemplo)")
+        if not folder:
+            return
+        cfg = self.conf()
+        try:
+            acc = EX.prepare(root, "Disco de copias")
+        except OSError as e:
+            from textos import claro
+            self.s._info("Disco externo", f"No se puede usar ese disco: {claro(e)}")
+            return
+        if not next((a for a in cfg.get("accounts", []) if a.get("id") == acc["id"]), None):
+            cfg.setdefault("accounts", []).append(acc)
+        cur = next(a for a in cfg["accounts"] if a["id"] == acc["id"])
+        EX.set_folders(cfg, acc["id"], list(cur.get("folders") or []) + [folder])
+        self.save(cfg)
+        try:
+            import storage.hooks as SH
+            SH.watch_disks(self.cfg_dir)
+        except Exception:  # noqa: BLE001
+            pass
+        self.refresh()
+
+    def restore_dialog(self) -> None:
+        d = RestoreDialog(self.cfg_dir, self.s)
+        if d.exec() != QDialog.Accepted or not d.choice:
+            return
+        acc, prefix, dest = d.choice
+        self.b_restore.setEnabled(False)
+
+        def go():
+            from storage import backup_state as BS
+            from storage import config as SC
+            return BS.restore(SC.provider_for(SC.load(self.cfg_dir), acc), prefix, dest)
+        self.run("restore", go)
+
+    def open_conflicts(self) -> None:
+        sh = getattr(self.s, "shell", None)
+        try:
+            import shell_wiring as SW
+            if sh is not None and SW.show_library(sh):
+                scr = sh.library_screen
+                scr.go("explore")
+                if getattr(scr, "cloud", None) is not None:
+                    scr.cloud.set_filter("conflict")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def state_text(st: dict) -> str:
+    """Una frase con lo copiado, dónde, cuándo y lo que falta."""
+    import time
+    parts = []
+    for a in st.get("accounts", []):
+        if not (a["done"] or a["pending"] or a["failed"]):
+            continue
+        where = a["label"] + ("" if a["kind"] == "cloud" else (" (enchufado)" if a["present"] else " (sin enchufar)"))
+        when = time.strftime("%d/%m %H:%M", time.localtime(a["last"])) if a["last"] else "nunca"
+        bit = f"{where}: {a['done']} copiados, el último el {when}"
+        if a["pending"]:
+            bit += f"; faltan {a['pending']}"
+        if a["failed"]:
+            bit += f"; {a['failed']} con error"
+        parts.append(bit)
+    for x in st.get("local_only", []):
+        parts.append(f"{x['what']}: {x['where'].lower()}" + (" y en el disco" if x["disk"] else ""))
+    return " · ".join(parts) or "Aún no hay nada copiado"
+
+
+class RestoreDialog(QDialog):
+    """Elegir qué copia traer y a qué carpeta nueva o vacía (nunca encima de nada)."""
+
+    def __init__(self, cfg_dir: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Recuperar una copia")
+        self.cfg_dir = cfg_dir
+        self.choice = None
+        v = QVBoxLayout(self)
+        t = QLabel("Elige qué copia traer. Va a una carpeta nueva o vacía: no se pisa nada, y cada archivo se "
+                   "compara con la copia.")
+        t.setWordWrap(True)
+        v.addWidget(t)
+        self.list = QListWidget()
+        v.addWidget(self.list, 1)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        c = QPushButton("Cancelar")
+        c.clicked.connect(self.reject)
+        self.ok = QPushButton("Elegir carpeta y recuperar…")
+        self.ok.setObjectName("primary")
+        self.ok.clicked.connect(self._go)
+        h.addWidget(c)
+        h.addWidget(self.ok)
+        v.addLayout(h)
+        self.resize(520, 420)
+        self._fill()
+
+    def _fill(self) -> None:
+        from storage import config as SC
+        from storage import external as EX
+        cfg = SC.load(self.cfg_dir)
+        for a in cfg.get("accounts", []):
+            if a.get("provider") not in ("gdrive", "synced", EX.KIND):
+                continue
+            base = "" if a.get("provider") == EX.KIND else "PhootFlow"
+            try:
+                entries = [e for e in SC.provider_for(cfg, a["id"]).list(base) if e.is_dir]
+            except Exception:  # noqa: BLE001 - sin conectar, sin enchufar
+                it = QListWidgetItem(f"{a.get('label')}: no disponible ahora")
+                it.setFlags(Qt.NoItemFlags)
+                self.list.addItem(it)
+                continue
+            for e in entries:
+                if e.name == "Versiones anteriores":
+                    continue
+                it = QListWidgetItem(f"{a.get('label')} › {e.name}")
+                it.setData(Qt.UserRole, (a["id"], e.path))
+                self.list.addItem(it)
+        if not self.list.count():
+            self.list.addItem("Aún no hay copias que recuperar")
+        self.list.setCurrentRow(0)
+
+    def _go(self) -> None:
+        it = self.list.currentItem()
+        data = it.data(Qt.UserRole) if it else None
+        if not data:
+            return
+        dest = QFileDialog.getExistingDirectory(self, "Carpeta nueva o vacía para lo recuperado")
+        if not dest:
+            return
+        if os.listdir(dest):
+            dest = os.path.join(dest, f"Recuperado - {os.path.basename(data[1])}")
+            n = 2
+            base = dest
+            while os.path.exists(dest):
+                dest, n = f"{base} {n}", n + 1
+        self.choice = (data[0], data[1], dest)
+        self.accept()
+
+
+def build(screen, page) -> Storage:
+    return Storage(screen, page)
+

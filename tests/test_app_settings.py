@@ -250,7 +250,7 @@ class Pantalla(unittest.TestCase):
         moved = [lb for lb in self.scr.findChildren(QLabel, "ajMoved")]
         new = [lb for lb in self.scr.findChildren(QLabel, "ajNew")]
         self.assertEqual(len(moved), 5)      # nube, caras ×2, hilos, calidad
-        self.assertEqual(len(new), 34)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×4, compartir ×6, modo IA,
+        self.assertEqual(len(new), 32)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×2, compartir ×6, modo IA,
         #                                   agentes externos,
         #                                   INSIGHTS ×3 + informes de errores (D-148), asistente ×7, color ×4, roscas de Forms
 
@@ -293,9 +293,13 @@ class Pantalla(unittest.TestCase):
             links.close()
         self.scr.w_htot.s.setValue(AS.HISTORY_TOTAL.index(20))
         self.assertEqual(AS.load_prefs(self.cfg)["history"]["total_gb"], 20)
-        self.scr.w_keep.buttons["none"].click()
         import storage.config as SC
-        self.assertEqual(AS.keep_local(SC.load(self.cfg)), "none")
+        from storage import setup as SU
+        self.scr.show_section("storage")
+        self.scr.storage_ui.cards["local"].click()                   # «Solo en este equipo» (D-428)
+        self.assertEqual(SU.mode(SC.load(self.cfg)), "local")
+        self.assertTrue(self.scr.storage_ui.warn.isVisibleTo(self.scr.storage_ui.warn.parentWidget()))
+        self.assertFalse(self.scr.storage_ui.toggles["projects"].isEnabled())   # sin nube, no se puede
 
     def test_modelos_en_la_tabla(self):
         self.scr.show_section("ai")
