@@ -10,7 +10,7 @@ copiar a otro PC (`store.import_file`). Contenido:
   **consentimiento** (el mismo modelo de CELEBRATION: imagen, publicar, caras, IA —nunca por defecto—, quién firma;
   un menor sin quién firma no cuenta). `active` = sigue en el club (una baja no borra la ficha).
 - `events`: partidos, pruebas, carreras o entrenamientos de una temporada, con equipos del club, rival, lugar,
-  competición, jornada, resultado y las **sesiones de Events** enlazadas (`workspaces.photo_sessions`: enlazar no
+  competición, jornada, resultado, `match` (alineación, goles o puntos, parciales: `sports.match`) y las **sesiones de Events** enlazadas (`workspaces.photo_sessions`: enlazar no
   copia ni mueve; importar copia y nunca borra el origen). Las fotos se analizan, revisan y exportan en Events.
 - `privacy.face_recognition`: encendido de fábrica (D-348); un club que se apagó a mano sigue apagado. Además manda el
   interruptor general de PhootFlow (Ajustes › Privacidad). No hace falta el permiso de nadie: tenerlo es cosa de quien
@@ -34,6 +34,7 @@ import uuid
 
 import celebration.model as CM          # consentimiento: el mismo modelo, no un tercero
 import sports.catalog as SC
+import sports.match as SM          # datos del partido para los packs (D-406)
 from workspaces import photo_sessions as PS
 
 FORMAT = "phootflow-sports"
@@ -214,7 +215,7 @@ def _event(d: dict) -> dict:
             "rival_colors": _s(d.get("rival_colors"), 120),
             "home": bool(d.get("home", True)), "score": _s(d.get("score"), 40),
             "status": _choice(d.get("status"), EVENT_STATUS, "previsto"), "sessions": sessions,
-            "notes": _s(d.get("notes"), MAX_TEXT)}
+            "match": SM.clean(d.get("match")), "notes": _s(d.get("notes"), MAX_TEXT)}
 
 
 COLLECTIONS = {"seasons": _season, "teams": _team, "athletes": _athlete, "events": _event}
@@ -253,6 +254,7 @@ def normalize(doc: dict) -> dict:
     d["kind"] = _choice(d.get("kind"), ORG_KINDS, "club")
     d["city"] = _s(d.get("city"), 120)
     d["colors"] = _s(d.get("colors"), 120)
+    d["crest"] = _s(d.get("crest"), 1000)          # escudo del club (ruta); sin él, sus iniciales (sports.match)
     d["sports"] = _list(d.get("sports"))
     c = d.get("contact") if isinstance(d.get("contact"), dict) else {}
     d["contact"] = {"name": _s(c.get("name"), 120), "phone": _s(c.get("phone"), 40), "email": _s(c.get("email"), 120)}
