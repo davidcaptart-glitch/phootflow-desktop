@@ -184,3 +184,44 @@ class TestOptional(unittest.TestCase):
         d, _ = PR.design(p2, "resultado", "post", st)
         self.assertIn("score", {x["pack"].get("slot") for x in d["elements"]})
         self.assertTrue(any("no es un hueco" in x["text"] for x in ST.problems(dict(st, optional={"nada": True}))))
+
+
+class TestPainterRules(unittest.TestCase):
+    """Reglas del pintor para cualquier estilo: mínimo de lectura, franja de la historia y encuadre."""
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+
+    def test_min_read_and_story_band(self):
+        from tests.test_packs import data
+        p = PE.new_pack("match", "cronica", data())
+        st = ST.get("cronica")
+        for sz in ("post", "story"):
+            d, _ = PR.design(p, "previa", sz, st)
+            texts = [e for e in d["elements"] if e["type"] == "text"]
+            self.assertGreaterEqual(min(e["size"] for e in texts), PR.MIN_READ[sz] * d["w"] - 0.1)
+        d, _ = PR.design(p, "previa", "story", st)
+        top, bottom = PR.SAFE["story"]
+        for e in d["elements"]:
+            if e["type"] == "text":                     # nada que leer donde tapa Instagram
+                self.assertGreaterEqual(e["y"], top * d["h"] - 1)
+                self.assertLessEqual(e["y"] + e["h"], bottom * d["h"] + 1)
+
+    def test_focus_keeps_the_person(self):
+        """Con lo que guarda el análisis de EVENTS, el encuadre de un hueco apaisado sube a la cara."""
+        from packs import photos as PP
+        frame = {"aspect": 0.75, "faces": [[0.3, 0.05, 0.45, 0.17]],
+                 "objects": [["person", 0.9, 0.2, 0.03, 0.55, 0.95]], "sal": ""}
+        fx, fy = PP.focus(frame, 2.0)
+        self.assertLess(fy, 0.3)
+        self.assertIsNone(PP.focus(None, 2.0))
+        self.assertEqual(PR.HEADS, 0.12)
+
+    def test_us_row(self):
+        from tests.test_packs import data
+        d0 = data()
+        d0["table"] = [{"team": "Ribera", "points": 52, "us": True}, {"team": "Otro", "points": 50, "us": False}]
+        p = PE.new_pack("match", "cronica", d0)
+        d, _ = PR.design(p, "resumen", "post", ST.get("cronica"))
+        runs = [e.get("runs") for e in d["elements"] if e.get("pack", {}).get("slot") == "table" and e.get("runs")]
+        self.assertTrue(runs and runs[0][0]["b"] and runs[0][0]["color"] == ST.get("cronica")["palette"]["blue"])
