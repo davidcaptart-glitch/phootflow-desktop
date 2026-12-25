@@ -8,6 +8,7 @@ import math
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Splitter
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.TopoDS import TopoDS
 
@@ -58,7 +59,7 @@ def op_split(st: O.State, s: dict) -> None:
         if len(xs) > was and not s["pieces"] and s["keep"] in ("both", "front" if front else "back"):
             raise ValueError(f"De un lado salen {len(xs)} trozos sueltos. Si es lo que quieres, marca «Aceptar trozos sueltos»")
     if s["pegs"]:
-        _joined(st, s, fr, made)
+        (_tailed if s["pegs"]["kind"] == "dovetail" else _joined)(st, s, fr, made)
     k = st.focus
     if s["keep"] != "both":
         st.body = made[s["keep"] == "front"]
@@ -120,6 +121,77 @@ def _peg(st: O.State, name: str, fr: O.Frame, kind: str, r: float, flat: float, 
                 new.tag(g, [f"{name}/tip"])
         b = new
     return b
+
+
+def _tail(st: O.State, name: str, at: O.Frame, half: float, wide: float, h: float, long: float) -> O.Body:
+    """La cola de milano, de largo sobrado: en `at`, x = a lo ancho y n = hacia dentro; desliza por y."""
+    f = O.Frame(tuple(o - c * long for o, c in zip(at.o, at.y)), at.x, at.y)      # se dibuja de canto; aquí la «y» es −n
+    ps = [f.pt((x, y)) for x, y in ((-half, 0), (half, 0), (wide, -h), (-wide, -h))]
+    w, made = BRepBuilderAPI_MakeWire(), []
+    for k, a, b in (("neck", 0, 1), ("right", 1, 2), ("end", 2, 3), ("left", 3, 0)):
+        w.Add(BRepBuilderAPI_MakeEdge(ps[a], ps[b]).Edge())
+        made.append((k, w.Edge()))
+    b = O.prism(name, BRepBuilderAPI_MakeFace(f.plane(), w.Wire(), True).Face(), made, f.vec(2 * long), st.kin, {})
+    return O._turned(b) if b.volume() < 0 else b
+
+
+def _outline(at: O.Frame, half: float, wide: float, h: float) -> list:
+    """El borde de la cola en mitad de la pieza, sin el cuello."""
+    q = [at.pt((x, 0), y) for x, y in ((half, 0), (wide, h), (-wide, h), (-half, 0))]
+    return [BRepBuilderAPI_MakeEdge(a, b).Edge() for a, b in zip(q, q[1:])]
+
+
+def _tailed(st: O.State, s: dict, fr: O.Frame, made: dict) -> None:
+    """Colas de milano: salen del material del otro trozo, así que montadas dejan la pieza como estaba, salvo la holgura."""
+    fid, p, gap = s["id"], s["pegs"], s["pegs"]["gap"]
+    front = p["on"] == "back"
+    host, other = made[front], made[not front]
+    rings = _rings(host, fid, fr)
+    skin = O._compound([f for f, ns in host.faces() if f"{fid}/cut" not in ns])
+    n = fr.n if front else tuple(-c for c in fr.n)
+    long = 2 * O._reach(host.shape) + 1
+    tan, cos = math.tan(math.radians(p["angle"])), math.cos(math.radians(p["angle"]))
+    asked = any(p[k] is not None for k in ("diameter", "depth", "at", "count"))
+    best = None
+    for t in PG.tails(p, rings, PG.field(rings)):
+        w, h, half = math.radians(t["dir"]), t["depth"], t["diameter"] / 2
+        slide = [fr.x[i] * math.cos(w) + fr.y[i] * math.sin(w) for i in range(3)]
+        x = (slide[1] * n[2] - slide[2] * n[1], slide[2] * n[0] - slide[0] * n[2], slide[0] * n[1] - slide[1] * n[0])
+        spots = [O.Frame(O._xyz(fr.pt(q)), x, n) for q in t["at"]]
+        hole = (half + gap / cos, half + gap / cos + (h + gap) * tan, h + gap)
+        wall, look = math.inf, BRepClass3d_SolidClassifier(host.shape)
+        lines = [_outline(a, *hole) for a in spots]
+        for a in spots:
+            for q in ((hole[0], 1e-3), (-hole[0], 1e-3), (hole[1], hole[2]), (-hole[1], hole[2])):
+                look.Perform(a.pt((q[0], 0), q[1]), 1e-7)
+                if look.State() != O.TopAbs_State.TopAbs_IN:
+                    wall = -1.0
+        for i, es in enumerate(lines):
+            for e in es:                                       # de arriba (el corte) no cuenta: solo la piel de la pieza y las otras colas
+                wall = min(wall, O.BRepExtrema_DistShapeShape(e, skin).Value(), *(O.BRepExtrema_DistShapeShape(e, g).Value() for m in lines[:i] for g in m))
+        if wall > 1e-6 and (best is None or wall > best[0] + 1e-9):
+            best = (wall, t, spots, half, h, hole)
+        if wall >= PG.WALL - 1e-6:
+            break
+    if best is None or not asked and best[0] < PG.WALL / 2:
+        raise ValueError("No cabe una cola de milano en esa sección" + (": hazla más pequeña, pon menos o parte por otro sitio" if asked else ": usa clavijas o parte por otro sitio"))
+    wall, t, spots, half, h, hole = best
+    if wall < PG.WALL - 1e-6:
+        st.notes.append(f"Alrededor del encaje quedan {PG.mm(wall)} mm de pared: es poco y se puede romper")
+    v0, v1 = host.volume(), other.volume()
+    holes = [_tail(st, f"{fid}/hole{i}", a, *hole, long) for i, a in enumerate(spots, 1)]
+    keys = [O._boolean(O.BRepAlgoAPI_Common, _tail(st, f"{fid}/peg{i}", a, half, half + h * tan, h, long), [host]) for i, a in enumerate(spots, 1)]
+    if any(len(O.subshapes(b.shape, O.SOLID)) != 1 for b in keys):
+        raise ValueError("Una cola de milano no puede deslizar por ahí: la pieza tiene huecos en su camino. Cambia hacia dónde desliza o usa clavijas")
+    gone = sum(O._common(host, b) for b in holes)
+    made[front] = O._boolean(O.BRepAlgoAPI_Cut, host, holes)
+    made[not front] = O.unify(O._boolean(O.BRepAlgoAPI_Fuse, other, keys))
+    if len(O.subshapes(made[front].shape, O.SOLID)) > len(O.subshapes(host.shape, O.SOLID)):
+        raise ValueError("Esa cola de milano parte la pieza en dos: hazla menos profunda")
+    if abs(v0 - gone - made[front].volume()) > 1e-6 * v0 or abs(v1 + sum(b.volume() for b in keys) - made[not front].volume()) > 1e-6 * v1 \
+            or not all(x.ok() and all(x.names) for x in made.values()):
+        raise ValueError("El motor no sabe hacer el encaje en ese corte")
+    st.pegs[fid] = {**t, "count": len(t["at"]), "gap": gap, "wall": wall, "thin": wall < PG.WALL - 1e-6, "on": p["on"]}
 
 
 def _joined(st: O.State, s: dict, fr: O.Frame, made: dict) -> None:

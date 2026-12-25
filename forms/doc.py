@@ -64,7 +64,7 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
   primero y el último, un punto suelto. `turn` en uno = los grados que se corre su punto de salida: retuerce la pieza (0 = recta). `ruled` = con caras rectas de uno a otro; si no, una sola curva suave que pasa por todos.
 
 - `split`: parte un cuerpo por un plano (`plane` y `offset`, como los de un croquis). El lado hacia el que mira es un cuerpo nuevo, que se llama como la operación;
-  `keep` = both (los dos), front o back (solo uno). `pieces` = se acepta que de un lado salgan trozos sueltos. `pegs` = clavijas para volver a unirlos (`forms.pegs`).
+  `keep` = both (los dos), front o back (solo uno). `pieces` = se acepta que de un lado salgan trozos sueltos. `pegs` = clavijas o cola de milano para volver a unirlos (`forms.pegs`).
 
 - `gear`: un engranaje recto o una cremallera (`forms.gears`), suelto o emparejado (`mate`) con otro de antes: entonces se coloca solo, a su distancia.
 

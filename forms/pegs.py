@@ -1,7 +1,8 @@
 """Las clavijas con que se vuelve a unir una pieza partida (sin Qt ni OCCT): cuántas, de qué tamaño y dónde, según la sección.
 
 En `split`, `pegs` = {"kind": round/flat (con un lado plano, para que no gire), "count", "diameter", "depth" = lo que entra, "gap" = holgura por lado, "on": back/front =
-en qué trozo sobresale, "at": [[x, y]…] en el plano del corte}. Lo que falte se propone. Las medidas de aquí son un punto de partida para imprimir, no una norma.
+en qué trozo sobresale, "at": [[x, y]…] en el plano del corte}. Con "kind" = dovetail es una cola de milano, que cruza la pieza de lado a lado y entra deslizando:
+"diameter" es el ancho de su cuello, "angle" lo que se abre y "dir" hacia dónde desliza (en grados, en el plano del corte). Lo que falte se propone. Las medidas de aquí son un punto de partida para imprimir, no una norma.
 """
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ WALL = 1.2                                                     # la pared que se
 BIG, SMALL = 12.0, 2.0                                         # entre qué diámetros se propone
 MOST = 8
 FLAT = 0.7                                                     # el lado plano, a esta parte del radio
-KINDS = ("round", "flat")
+TAIL = 15.0                                                    # lo que se abre una cola de milano, en grados
+KINDS = ("round", "flat", "dovetail")
 
 
 def mm(v: float) -> str:
@@ -34,6 +36,10 @@ def resolve(p: dict | None, vals: dict) -> dict | None:
         return n
     s = {"kind": p.get("kind") or None, "on": p.get("on") or "back", "diameter": num("diameter", "El diámetro"), "depth": num("depth", "La profundidad"),
          "gap": num("gap", "La holgura"), "count": num("count", "La cantidad")}
+    if s["kind"] == "dovetail":
+        s["angle"], s["dir"] = TAIL if p.get("angle") in (None, "") else PA.number(p["angle"], vals), None if p.get("dir") in (None, "") else PA.number(p["dir"], vals)
+        if not 3 <= s["angle"] <= 45:
+            raise ValueError("Una cola de milano se abre entre 3° y 45°")
     if s["kind"] not in (None, *KINDS) or s["on"] not in ("back", "front"):
         raise ValueError("No se entiende cómo es el encaje")
     s["gap"] = HO.GAP if s["gap"] is None else s["gap"]
@@ -103,6 +109,32 @@ def places(spots: list, n: int, need: float, apart: float) -> list | None:
         if all(math.dist(p, q) >= apart for i, p in enumerate(got) for q in got[:i]):
             return got
     return None
+
+
+def tails(s: dict, rings: list, spots: list) -> list[dict]:
+    """Como `tries`, para colas de milano."""
+    if not spots:
+        return []
+
+    def span(w):                                               # lo que mide la sección a lo ancho si desliza hacia `w`
+        us = [q[0] * -math.sin(w) + q[1] * math.cos(w) for r in rings for q in r]
+        return min(us), max(us)
+    if s["dir"] is None:                                       # por lo más corto
+        w = min((0.0, math.pi / 2), key=lambda a: span(a + math.pi / 2)[1] - span(a + math.pi / 2)[0])
+    else:
+        w = math.radians(s["dir"])
+    lo, hi = span(w)
+    c, out, tan = spots[0][0], [], math.tan(math.radians(s["angle"]))
+    v = c[0] * math.cos(w) + c[1] * math.sin(w)
+    for n in [s["count"] or 1]:
+        room = (hi - lo) / n
+        us = [c[0] * -math.sin(w) + c[1] * math.cos(w)] if n == 1 else [lo + (i + 0.5) * room for i in range(n)]
+        at = s["at"] or [[v * math.cos(w) - u * math.sin(w), v * math.sin(w) + u * math.cos(w)] for u in us]
+        for d in [s["diameter"]] if s["diameter"] else [max(SMALL, math.floor(min(room, 60) * k * 2) / 2) for k in (1 / 3, 1 / 4, 1 / 6)]:
+            for h in [s["depth"]] if s["depth"] else [max(1.0, round(d * k * 2) / 2) for k in (0.6, 0.4, 0.25)]:
+                if d + 2 * (h * tan + s["gap"]) < room:
+                    out.append({"kind": "dovetail", "diameter": d, "depth": h, "at": [list(p) for p in at], "angle": s["angle"], "dir": math.degrees(w)})
+    return out
 
 
 def tries(s: dict, spots: list) -> list[dict]:

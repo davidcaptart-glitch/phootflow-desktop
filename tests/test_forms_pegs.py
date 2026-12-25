@@ -123,6 +123,36 @@ class Encajes(Base):
         self.assertLessEqual(p["depth"], 3)
         self.assertGreaterEqual(p["wall"], 0.6)
 
+    def test_dovetail(self):
+        d = D.new_part("Listón")
+        a = box(d, 0, 0, 80, 40, 20)
+        s, r, p = self.cut(d, offset=40, kind="dovetail")
+        self.assertEqual((p["kind"], p["count"], p["dir"], p["thin"]), ("dovetail", 1, 90, False))      # desliza por lo más corto: de arriba abajo
+        k, h, tan, cos = p["diameter"], p["depth"], math.tan(math.radians(15)), math.cos(math.radians(15))
+        back, front = (b["volume"] for b in r["bodies"])
+        self.assertAlmostEqual(back, 32000 + 20 * h * (k + h * tan), places=3)
+        self.assertAlmostEqual(front, 32000 - 20 * (h + .2) * (k + .4 / cos + (h + .2) * tan), places=3)
+        self.assertTrue(any(f"{s}/peg1/side/left" in f["names"] for f in r["topology"]["faces"]))
+        D.add(d, "combine", op="intersect", target=a, tools=[s])
+        self.bad(d, "solo toca la pieza por fuera")
+
+    def test_dovetails_asked_for(self):
+        d = D.new_part("Tablero")
+        box(d, 0, 0, 100, 60, 12)
+        s, r, p = self.cut(d, offset=50, kind="dovetail", count=3, diameter=8, depth=6, gap=0, on="front")
+        tan = math.tan(math.radians(15))
+        self.assertAlmostEqual(r["bodies"][1]["volume"], 36000 + 3 * 12 * 6 * (8 + 6 * tan), places=3)
+        self.assertAlmostEqual(sum(b["volume"] for b in r["bodies"]), 72000, places=3)                  # sin holgura, la pieza de antes
+        D.get(d, s)["pegs"] = {"kind": "dovetail", "diameter": 19, "count": 3, "depth": 6}
+        self.bad(d, "No cabe una cola de milano")
+        D.get(d, s)["pegs"] = {"kind": "dovetail", "angle": 80}
+        self.bad(d, "entre 3° y 45°")
+        # en una varilla sale por los lados redondos
+        d = D.new_part("Varilla")
+        rod(d, "XY", 15, 60)
+        s, r, p = self.cut(d, "XY", 30, kind="dovetail", gap=0)
+        self.assertAlmostEqual(sum(b["volume"] for b in r["bodies"]), PI * 225 * 60, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()
