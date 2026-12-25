@@ -1,0 +1,41 @@
+{
+ "id": "flow-album-laboratorio",
+ "schema": 1,
+ "title": "Álbum de laboratorio y presupuesto",
+ "summary": "Apunta los álbumes de tu laboratorio con sus medidas y precios, crea el álbum con su medida y saca el presupuesto por páginas y tirada.",
+ "body_md": "## Antes de empezar\nPhootFlow no trae medidas ni precios de ningún laboratorio: los escribes tú con lo que te diga el tuyo. Lo que dejes\nvacío no se supone.\n\n## 1. Tu laboratorio\nEn FLOW, en el bloque Imprenta, pulsa **Fabricantes…** y crea un perfil con **Nuevo perfil** (sangrado, zona segura,\npapel y lomo de tu laboratorio). Baja hasta Álbumes y presupuesto y pulsa **Añadir álbum…**: nombre, medida de la\npágina cerrada, páginas mínimo, máximo y de cuántas en cuántas, grosor de hoja para el lomo y los precios (base con\nlas páginas que incluye y cada tramo de páginas más). Añade los extras que cobre (caja, estuche…), la moneda, el\nimpuesto, el envío y los descuentos por cantidad. **Guardar perfil**.\n\n## 2. El álbum\nEn el inicio de FLOW pulsa **Álbum de laboratorio**, elige el álbum y las páginas. El documento sale con la medida,\nlas páginas enfrentadas y el sangrado del perfil.\n\n## 3. Las fotos\nElige las fotos en la biblioteca y pulsa **Maquetar con fotos…** con **Repartir en las páginas en blanco**: llena las\npáginas del álbum sin añadir otras.\n\n## 4. El presupuesto\n**Presupuesto…** (bloque Imprenta) calcula con tus precios: páginas (sube al mínimo y al múltiplo, y lo dice),\ntirada, extras, descuento, envío e impuesto. Si falta un precio no da total y dice cuál. **Copiar** lo deja listo\npara pegarlo en un correo.\n\n## Consejo\nLos precios no salen de tu equipo. Si el laboratorio cambia una tarifa, cámbiala en su perfil y los presupuestos\nnuevos ya la usan.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Un álbum con la medida exacta de tu laboratorio y un presupuesto para copiar al cliente.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "flow"
+ ],
+ "workspaces": [],
+ "actions": [
+  "flow.file.new_album",
+  "flow.file.quote",
+  "flow.design.auto_layout"
+ ],
+ "techniques": [
+  "álbum",
+  "presupuesto",
+  "imprenta"
+ ],
+ "programs": [
+  "InDesign",
+  "Smart Albums"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

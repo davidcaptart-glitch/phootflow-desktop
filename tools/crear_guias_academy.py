@@ -678,7 +678,9 @@ varias; sin elegir ninguna, valen las que se ven).
 ## 3. Maquetar solo
 En la pestaña **Páginas** pulsa **Maquetar con fotos…**. Decide fotos por página, cuántas van a página completa y
 si quieres **Capítulos por momento (IA)** (ceremonia, banquete, baile…). Pulsa **Maquetar**: rellena antes los
-marcos vacíos y añade las páginas que falten, con la plantilla que menos recorta cada foto.
+marcos vacíos, usa las páginas en blanco que siguen y añade las que falten, con la plantilla que menos recorta cada
+foto. Si el álbum ya tiene sus páginas, **Repartir en las páginas en blanco** elige cuántas fotos van en cada una
+para llenarlas sin añadir más.
 
 ## 4. Retocar a mano
 Elige un marco y haz doble clic en una foto de la biblioteca para ponerla ahí. Ctrl+Z deshace cualquier paso.
@@ -689,6 +691,41 @@ Elige un marco y haz doble clic en una foto de la biblioteca para ponerla ahí. 
 ## Consejo
 Si cambias una foto en Studio, el álbum lo sabe: avisa del vínculo cambiado y **Actualizar el vínculo** la pone
 al día sin volver a maquetar.
+"""),
+    dict(id="flow-album-laboratorio", title="Álbum de laboratorio y presupuesto",
+         envs=["flow"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=8,
+         techniques=["álbum", "presupuesto", "imprenta"], programs=["InDesign", "Smart Albums"],
+         actions=["flow.file.new_album", "flow.file.quote", "flow.design.auto_layout"],
+         summary="Apunta los álbumes de tu laboratorio con sus medidas y precios, crea el álbum con su medida y "
+                 "saca el presupuesto por páginas y tirada.",
+         result="Un álbum con la medida exacta de tu laboratorio y un presupuesto para copiar al cliente.",
+         body_md="""## Antes de empezar
+PhootFlow no trae medidas ni precios de ningún laboratorio: los escribes tú con lo que te diga el tuyo. Lo que dejes
+vacío no se supone.
+
+## 1. Tu laboratorio
+En FLOW, en el bloque Imprenta, pulsa **Fabricantes…** y crea un perfil con **Nuevo perfil** (sangrado, zona segura,
+papel y lomo de tu laboratorio). Baja hasta Álbumes y presupuesto y pulsa **Añadir álbum…**: nombre, medida de la
+página cerrada, páginas mínimo, máximo y de cuántas en cuántas, grosor de hoja para el lomo y los precios (base con
+las páginas que incluye y cada tramo de páginas más). Añade los extras que cobre (caja, estuche…), la moneda, el
+impuesto, el envío y los descuentos por cantidad. **Guardar perfil**.
+
+## 2. El álbum
+En el inicio de FLOW pulsa **Álbum de laboratorio**, elige el álbum y las páginas. El documento sale con la medida,
+las páginas enfrentadas y el sangrado del perfil.
+
+## 3. Las fotos
+Elige las fotos en la biblioteca y pulsa **Maquetar con fotos…** con **Repartir en las páginas en blanco**: llena las
+páginas del álbum sin añadir otras.
+
+## 4. El presupuesto
+**Presupuesto…** (bloque Imprenta) calcula con tus precios: páginas (sube al mínimo y al múltiplo, y lo dice),
+tirada, extras, descuento, envío e impuesto. Si falta un precio no da total y dice cuál. **Copiar** lo deja listo
+para pegarlo en un correo.
+
+## Consejo
+Los precios no salen de tu equipo. Si el laboratorio cambia una tarifa, cámbiala en su perfil y los presupuestos
+nuevos ya la usan.
 """),
     dict(id="flow-catalogo-csv", title="Un catálogo con datos (CSV)",
          envs=["flow"], categories=["diseno_grafico", "fotografia.producto"], level="intermedio", minutes=8,

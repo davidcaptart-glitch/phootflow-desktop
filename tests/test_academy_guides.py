@@ -240,9 +240,10 @@ class Guides(unittest.TestCase):
             self.assertIn(key, R.get("sculpt." + aid).keys, aid)
 
     def test_flow_guides(self):
-        files = ("flow.py", "flow_story_ui.py", "flow_extras.py", "flow_layout.py", "flow_templates.py",
-                 "flow_share.py", os.path.join("actions", "flow.py"))
+        files = ("flow.py", "flow_story_ui.py", "flow_story.py", "flow_extras.py", "flow_layout.py",
+                 "flow_templates.py", "flow_share.py", "flow_albums_ui.py", os.path.join("actions", "flow.py"))
         self._check_guide("flow-primer-album", files)
+        self._check_guide("flow-album-laboratorio", files)
         self._check_guide("flow-catalogo-csv", files, skip=("CSV o Excel", "una"))
         self._check_guide("flow-revision-cliente", files, skip=("tu",))
         self._check_guide("flow-carteleria", files + ("flow_panels_ui.py",))
