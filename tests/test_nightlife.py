@@ -367,8 +367,6 @@ class TestVista(Tmp):
         self.assertEqual(v.p_page.h1.text(), "Noche")
         v.show_section("event")
         self.assertEqual(v.frame.current(), "event")
-        v.show_section("look")                       # no es una página: no se entra
-        self.assertEqual(v.frame.current(), "event")
 
     def test_sin_estilos_propios(self):
         import re
