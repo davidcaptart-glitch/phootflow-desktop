@@ -195,6 +195,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.taskbar = TaskBar(self)
         mid.addWidget(self.taskbar)
         mid.addWidget(self.canvas, 1)
+        import team_series_style_ui as TSU
+        self.series_band = TSU.install(self, mid, 1)    # «Este cartel es de una serie»: aplicar a todos
         mid.addWidget(self._build_pagebar())
         h.addLayout(mid, 1)
         h.addWidget(self._build_right())
@@ -897,6 +899,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Plantillas y tamaños", "graphics.file.templates"),
             ("Packs de diseños…", "graphics.file.packs"),
             ("Un cartel por equipo…", "graphics.file.team_series"),
+            ("Aplicar a todos los de la serie…", "graphics.file.series_apply_all"),
+            ("Volver a la serie (este cartel)", "graphics.file.series_back"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
             ("Añadir imagen o logo…", "graphics.file.add_image"),
@@ -1145,6 +1149,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.to_garment": self.to_garment,
             "graphics.file.packs": self.open_packs,
             "graphics.file.team_series": self.open_team_series,
+            "graphics.file.series_apply_all": lambda: self.series_band.apply_all(),
+            "graphics.file.series_back": lambda: self.series_band.back_to_series(),
             "graphics.file.place_vector": self.place_vector_dialog,
             "graphics.object.update_vector": self.update_linked_vectors,
             "graphics.object.edit_in_vector": self.edit_in_vector,
@@ -1844,6 +1850,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         HL.module_redo("graphics", did)
 
     def _update_undo(self):
+        if getattr(self, "series_band", None) is not None:
+            self.series_band.schedule()
         self.b_undo.setEnabled(bool(self.undo_st))
         self.b_redo.setEnabled(bool(self.redo_st))
         self.top_undo.setEnabled(bool(self.undo_st))

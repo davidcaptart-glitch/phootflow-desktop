@@ -316,6 +316,40 @@ Ctrl+E abre la exportación: imagen, PDF de imprenta con sangrado y marcas, víd
 ## Consejo
 Pulsa **?** para ver todos los atajos. Las herramientas de esta guía se pueden lanzar desde la ficha.
 """),
+    dict(id="graphics-cartel-por-equipo", title="Un cartel por equipo: la serie y su estilo",
+         envs=["graphics"], categories=["diseno_grafico", "fotografia.deporte"], level="inicial", minutes=8,
+         techniques=["carteles en serie", "estilo común"], programs=["Canva"],
+         actions=["graphics.file.team_series", "graphics.file.series_apply_all", "graphics.file.series_back",
+                  "graphics.object.team_retouch"],
+         summary="Un cartel por cada equipo del club con la misma plantilla, y retocar uno para llevar el cambio a "
+                 "todos sin perder lo que tocaste a mano en otros.",
+         result="Todos los carteles de la temporada con el mismo estilo, cada uno con su equipo y su categoría.",
+         body_md="""## 1. Hacer la serie
+En GRAPHICS, Archivo › **Un cartel por equipo…**. Arriba eliges la cancha, la temporada, el texto grande y la
+medida; abajo, una fila por equipo con su foto recortada y su categoría (la escribes tú). **Añadir equipo…** recorta
+una foto de grupo y **Recortar varias…** hace varias seguidas. **Poner al día los carteles** los monta todos.
+
+## 2. Retocar uno
+**Retocar** abre ese cartel en GRAPHICS. Cambia la letra, el color o el efecto de la palabra como en cualquier
+diseño. Encima del lienzo sale una banda: «Este cartel es de una serie» y lo que has cambiado.
+- **Solo en este**: el cambio se queda solo en este cartel.
+- **Volver a la serie**: este cartel vuelve al estilo de todos (Ctrl+Z lo deshace).
+- **Aplicar a todos…**: ver los demás antes y después.
+
+## 3. Aplicar a todos
+Ves cada cartel antes → después. A la izquierda, **QUÉ SE LLEVA**: la letra, el tamaño, el color, el efecto y la
+forma. El sitio de la palabra va sin marcar: cada equipo tapa la palabra de una forma distinta. Lo que dice cada
+cartel, la foto, el escudo y lo que añadiste a mano no se llevan nunca.
+
+Si otro cartel tiene algo retocado a mano, lo verás marcado. Elige **Dejarlo como está** (no cambia nada) o
+**Igualarlo**. Nada cambia hasta que pulsas **Cambiar los carteles**; se hace en segundo plano y puedes cancelar a
+mitad sin que cambie nada.
+
+## 4. Después
+«La serie, igualada» dice cuántos han cambiado. **Deshacer todo** los devuelve todos como estaban. Si en alguno la
+palabra no cabe o pisa el escudo, te lo dice con su salida: **Bajar el alto** o **Bajarla un poco** (solo en ese
+equipo), o **Dejarla**.
+"""),
     dict(id="graphics-fotos-sesion", title="Diseñar con las fotos de una sesión de Events",
          envs=["graphics", "events"], categories=["diseno_grafico", "fotografia.eventos"], level="inicial",
          minutes=5, techniques=["álbum", "carrusel"],

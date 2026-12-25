@@ -647,18 +647,20 @@ def poster_warnings(d: dict) -> list[str]:
 
 
 def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None,
-                  equalize=None, progress=None, cancel=None) -> list[dict]:
+                  equalize=None, progress=None, cancel=None, items=None) -> list[dict]:
     """Qué cambiaría en cada cartel al llevar `part` al estilo de la serie, sin tocar nada: por cartel
     {item, label, changes: [{role, key, before, after}], hand: [{role, keys}], warn: [...]}. `hand` = lo que ese
     cartel tiene cambiado a mano en esas claves (con `keep_hand` se queda como está, salvo las filas de `equalize`).
     `source` = la fila del cartel del que sale el estilo: lo suyo pasa a ser el estilo y no cuenta como hecho a mano.
-    Cada fila trae también `before` y `after` (los diseños, para verlos) y `progress(i, n, texto)`/`cancel()`."""
+    Cada fila trae también `before` y `after` (los diseños, para verlos) y `progress(i, n, texto)`/`cancel()`.
+    `items` = solo esas filas (por id)."""
     import graphics_engine as G
     s2 = dict(s, style=merge_style(s.get("style"), part))
     rec = os.path.join(G.designs_dir(cfg_dir), "recortes")
     out = []
-    n = len(s["items"])
-    for i, it in enumerate(s["items"]):
+    rows = [it for it in s["items"] if items is None or it["id"] in items]
+    n = len(rows)
+    for i, it in enumerate(rows):
         _tick(progress, cancel, i, n, label(s, it))
         d = _design_of(it)
         it2 = copy.deepcopy(it)
@@ -871,14 +873,17 @@ UNDO_KEEP = 10                                 # pasos de «aplicar a todos» qu
 
 
 def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None,
-                equalize=None, progress=None, cancel=None) -> str:
+                equalize=None, progress=None, cancel=None, open_posters: bool = True, hold=None) -> str:
     """Lleva `part` al estilo de la serie y pone al día los carteles, en UN paso: antes guarda la serie y todos sus
     carteles tal cual, y `undo_style` los devuelve. Con `keep_hand` lo retocado a mano en un cartel se queda; sin él
     se iguala; `equalize` = las filas en que se iguala (las demás se quedan). En `source`, el cartel del que sale,
-    siempre: lo suyo ya es el estilo. Cancelar a mitad (`cancel()`) lo deja todo como estaba y lanza `Cancelled`.
-    Devuelve el paso."""
+    siempre: lo suyo ya es el estilo. `hold` = filas que no cambian nada («Dejarlo como está»: guardan como propio lo
+    que tienen; `open_posters=False` = las vistas abiertas las atiende quien llama). Cancelar a mitad (`cancel()`) lo
+    deja todo como estaba y lanza `Cancelled`. Devuelve el paso."""
+    if not open_posters:                                   # quien llama ya se ocupó de las vistas abiertas
+        return _apply_style(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel, hold)
     with _OpenPosters(s, "Estilo de la serie aplicado"):     # lo abierto en GRAPHICS, guardado antes de la copia
-        return _apply_style(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel)
+        return _apply_style(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel, hold)
 
 
 def _sha(path: str) -> str | None:
@@ -895,7 +900,7 @@ def _sha(path: str) -> str | None:
     return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _apply_style(s, part, cfg_dir, keep_hand, source, equalize=None, progress=None, cancel=None) -> str:
+def _apply_style(s, part, cfg_dir, keep_hand, source, equalize=None, progress=None, cancel=None, hold=None) -> str:
     import shutil
     import uuid
     import graphics_engine as G
@@ -910,6 +915,7 @@ def _apply_style(s, part, cfg_dir, keep_hand, source, equalize=None, progress=No
             files[it["design"]] = dst
     rec = {"series": copy.deepcopy(s), "files": files}
     try:
+        _hold(s, part, hold)
         _apply_files(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel, rec, bdir, files)
     except BaseException:
         for dst, src in files.items():                        # a mitad (cancelado o un error): todo como estaba
@@ -938,6 +944,44 @@ def _restore_in_place(s: dict, old: dict) -> None:
     s.clear()
     s.update(copy.deepcopy({k: v for k, v in old.items() if k != "items"}))
     s["items"] = items
+
+
+def _style_now(d: dict, role: str) -> dict:
+    """Todo lo que tiene ahora la capa `role` del cartel, como estilo (no solo lo cambiado a mano)."""
+    W, H = d["w"], d["h"]
+    els = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == role]
+    if not els:
+        return {}
+    e = els[0]
+    allowed = STYLE_ROLES.get(role, ())
+    if role != "word":
+        return {k: copy.deepcopy(_rel(k, e[k], W, H, True)) for k in allowed if e.get(k) is not None}
+    out = {k: copy.deepcopy(e[k]) for k in PRE_WORD if k in allowed and e.get(k) is not None}
+    out["cap"] = _cap_of(e, W, H)
+    out["letter_w"] = round(float(e.get("stretch") or 100) / 100, 3)
+    for k in ("line", "spacing"):
+        if e.get(k) is not None:
+            out[k] = e[k]
+    gx0, _gy0, gx1, _gy1 = _glyphs(e)
+    out["cx"] = round((gx0 + gx1) / 2 / W, 6)
+    out["y"] = round(e["y"] / H, 6)
+    return {k: v for k, v in out.items() if k in allowed}
+
+
+def _hold(s: dict, part: dict, hold) -> None:
+    """«Dejarlo como está»: esas filas guardan como propio lo que tienen ahora en las claves que se llevan, así el
+    cartel no cambia (y «Volver al de todos» lo iguala otro día)."""
+    for it in s["items"]:
+        if it["id"] not in (hold or ()):
+            continue
+        d = _design_of(it)
+        if d is None:
+            continue
+        for r, kv in part.items():
+            now = _style_now(d, r)
+            for k in kv:
+                if now.get(k) is not None:
+                    set_own(it, r, k, now[k])
 
 
 def _apply_files(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel, rec, bdir, files) -> None:
@@ -1165,6 +1209,11 @@ class _OpenPosters:
             except RuntimeError:                   # la vista se cerró entre medias
                 pass
         return False
+
+
+def open_posters(s: dict, why: str) -> _OpenPosters:
+    """Para quien hace lo pesado en un hilo: `__enter__` antes (en el hilo principal) y `__exit__` al acabar."""
+    return _OpenPosters(s, why)
 
 
 def update_all(s: dict, cfg_dir: str, why: str = "Puesto al día con la serie", progress=None) -> list[str]:

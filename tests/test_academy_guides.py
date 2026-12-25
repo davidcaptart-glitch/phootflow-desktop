@@ -191,6 +191,19 @@ class Guides(unittest.TestCase):
         self._check_guide("papelera-recuperar", ("app.py", os.path.join("celebration", "view.py"),
                                                  os.path.join("sports", "view.py")))
 
+    def test_team_series_guide(self):
+        """La guía de la serie cita los botones que existen en la banda y en «Aplicar a todos»."""
+        g = next(t for t in self.guides if t["id"] == "graphics-cartel-por-equipo")
+        with open(os.path.join(ROOT, "team_series_style_ui.py"), encoding="utf-8") as f:
+            src = f.read()
+        with open(os.path.join(ROOT, "team_series_ui.py"), encoding="utf-8") as f:
+            src += f.read()
+        for label in ("Solo en este", "Volver a la serie", "Aplicar a todos…", "Dejarlo como está", "Igualarlo",
+                      "Deshacer todo", "Bajar el alto", "Bajarla un poco", "Dejarla", "QUÉ SE LLEVA",
+                      "Añadir equipo…", "Recortar varias…", "Poner al día los carteles"):
+            self.assertIn(label, src, label)
+            self.assertIn(label, g["body_md"], label)
+
     def test_packs_guide(self):
         """Jornada de partido (D-406): cada negrita existe y dice lo del dorsal y que nada se publica solo."""
         self._check_guide("packs-jornada-de-partido", [os.path.join("packs", "view.py"),

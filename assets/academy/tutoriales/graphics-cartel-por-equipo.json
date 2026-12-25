@@ -1,0 +1,40 @@
+{
+ "id": "graphics-cartel-por-equipo",
+ "schema": 1,
+ "title": "Un cartel por equipo: la serie y su estilo",
+ "summary": "Un cartel por cada equipo del club con la misma plantilla, y retocar uno para llevar el cambio a todos sin perder lo que tocaste a mano en otros.",
+ "body_md": "## 1. Hacer la serie\nEn GRAPHICS, Archivo › **Un cartel por equipo…**. Arriba eliges la cancha, la temporada, el texto grande y la\nmedida; abajo, una fila por equipo con su foto recortada y su categoría (la escribes tú). **Añadir equipo…** recorta\nuna foto de grupo y **Recortar varias…** hace varias seguidas. **Poner al día los carteles** los monta todos.\n\n## 2. Retocar uno\n**Retocar** abre ese cartel en GRAPHICS. Cambia la letra, el color o el efecto de la palabra como en cualquier\ndiseño. Encima del lienzo sale una banda: «Este cartel es de una serie» y lo que has cambiado.\n- **Solo en este**: el cambio se queda solo en este cartel.\n- **Volver a la serie**: este cartel vuelve al estilo de todos (Ctrl+Z lo deshace).\n- **Aplicar a todos…**: ver los demás antes y después.\n\n## 3. Aplicar a todos\nVes cada cartel antes → después. A la izquierda, **QUÉ SE LLEVA**: la letra, el tamaño, el color, el efecto y la\nforma. El sitio de la palabra va sin marcar: cada equipo tapa la palabra de una forma distinta. Lo que dice cada\ncartel, la foto, el escudo y lo que añadiste a mano no se llevan nunca.\n\nSi otro cartel tiene algo retocado a mano, lo verás marcado. Elige **Dejarlo como está** (no cambia nada) o\n**Igualarlo**. Nada cambia hasta que pulsas **Cambiar los carteles**; se hace en segundo plano y puedes cancelar a\nmitad sin que cambie nada.\n\n## 4. Después\n«La serie, igualada» dice cuántos han cambiado. **Deshacer todo** los devuelve todos como estaban. Si en alguno la\npalabra no cabe o pisa el escudo, te lo dice con su salida: **Bajar el alto** o **Bajarla un poco** (solo en ese\nequipo), o **Dejarla**.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Todos los carteles de la temporada con el mismo estilo, cada uno con su equipo y su categoría.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico",
+  "fotografia.deporte"
+ ],
+ "envs": [
+  "graphics"
+ ],
+ "workspaces": [],
+ "actions": [
+  "graphics.file.team_series",
+  "graphics.file.series_apply_all",
+  "graphics.file.series_back",
+  "graphics.object.team_retouch"
+ ],
+ "techniques": [
+  "carteles en serie",
+  "estilo común"
+ ],
+ "programs": [
+  "Canva"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
