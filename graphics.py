@@ -207,6 +207,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         mid.addWidget(self.canvas, 1)
         import team_series_style_ui as TSU
         self.series_band = TSU.install(self, mid, 1)    # «Este cartel es de una serie»: aplicar a todos
+        import graphics_versions_ui as GVU
+        self.version_strip = GVU.install(self, mid, 2)   # versiones del mismo diseño (D-433)
         mid.addWidget(self._build_pagebar())
         h.addLayout(mid, 1)
         h.addWidget(self._build_right())
@@ -911,6 +913,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Un cartel por equipo…", "graphics.file.team_series"),
             ("Aplicar a todos los de la serie…", "graphics.file.series_apply_all"),
             ("Volver a la serie (este cartel)", "graphics.file.series_back"),
+            ("Otra versión de este diseño…", "graphics.file.version_new"),
+            ("Exportar todas las versiones…", "graphics.file.versions_export"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Abrir un PSD de Photoshop…", "graphics.file.open_psd"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
@@ -1163,6 +1167,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.team_series": self.open_team_series,
             "graphics.file.series_apply_all": lambda: self.series_band.apply_all(),
             "graphics.file.series_back": lambda: self.series_band.back_to_series(),
+            "graphics.file.version_new": lambda: __import__("graphics_versions_ui").open_create(self),
+            "graphics.file.versions_export": lambda: __import__("graphics_versions_ui").export_all(self),
+            "graphics.file.version_main": lambda: __import__("graphics_versions_ui").switch(self, None),
+            "graphics.file.version_update": self._version_update,
             "graphics.file.place_vector": self.place_vector_dialog, "graphics.file.place_pdf": self.place_pdf,
             "graphics.object.update_vector": self.update_linked_vectors,
             "graphics.object.edit_in_vector": self.edit_in_vector,
@@ -1416,9 +1424,23 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         G.apply_template(d, "Post de evento")
         return d
 
+    def _version_update(self):
+        """«Ponerla al día» la versión abierta (o la primera que se haya quedado atrás)."""
+        import graphics_versions as GV
+        import graphics_versions_ui as GVU
+        vid = GV.active(self.d)
+        if vid is GV.MAIN:
+            late = GV.behind(self.d)
+            vid = late[0]["id"] if late else None
+        if vid is not None:
+            GVU.update_version(self, vid)
+
     def load_design(self, d: dict):
         if self._last:
             self.save_now()
+        if isinstance(d.get("version_active"), dict):     # se abre siempre en la principal
+            import graphics_versions as GV
+            GV.deactivate(d)
         self.d = G.ensure_pages(d)
         self.undo_st, self.redo_st = [], []
         self._last = self._snap()
@@ -1619,7 +1641,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self._tab_title()
             self.saved_lbl.setText("El archivo cambió fuera de aquí: lo tuyo se guarda como copia aparte")
         try:
-            path = G.save(self.d, self.ddir)
+            import graphics_versions as GV
+            path = G.save(GV.stored(self.d) if self.d.get("version_active") else self.d, self.ddir)
             self._disk = G.disk_stamp(path)
             self._saved_snap = self._snap()
             G.thumbnail(G.page_views(self.d)[0], self.canvas.cache, 220).save(os.path.splitext(path)[0] + ".png")
@@ -1874,6 +1897,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def _update_undo(self):
         if getattr(self, "series_band", None) is not None:
             self.series_band.schedule()
+        if getattr(self, "version_strip", None) is not None:
+            self.version_strip.schedule()
         self.b_undo.setEnabled(bool(self.undo_st))
         self.b_redo.setEnabled(bool(self.redo_st))
         self.top_undo.setEnabled(bool(self.undo_st))

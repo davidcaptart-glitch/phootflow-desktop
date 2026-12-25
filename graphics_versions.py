@@ -156,9 +156,10 @@ def view(d: dict, vid) -> dict:
     diseño de siempre."""
     import graphics_engine as G
     G.sync_page(d)
-    out = copy.deepcopy(d)
+    out = copy.deepcopy(_main(d))
     out.pop("versions", None)
     out.pop("version_added", None)
+    out.pop("version_active", None)
     if vid is MAIN:
         return out
     v = get(d, vid)
@@ -263,11 +264,137 @@ def set_shown(d: dict, vid, el_id: str, shown: bool) -> None:
         v["place"][el_id]["hidden"] = not shown
 
 
+# ------------------------------------------------------------------ editar una versión en el propio diseño
+
+def active(d: dict):
+    """La versión que se está viendo y editando (MAIN = la principal)."""
+    st = d.get("version_active")
+    return st.get("id") if isinstance(st, dict) else MAIN
+
+
+def activate(d: dict, vid) -> None:
+    """La ventana edita una versión en el mismo diseño (un solo historial, un solo deshacer): se ponen en los
+    elementos el sitio, el tamaño y los textos propios de la versión, la medida pasa a la suya y lo que aún no ha
+    colocado se oculta. Lo de la principal queda en `d["version_active"]` hasta `deactivate`."""
+    import graphics_engine as G
+    if active(d) == vid:
+        return
+    deactivate(d)
+    if vid is MAIN:
+        return
+    v = get(d, vid)
+    if v is None:
+        raise KeyError(vid)
+    G.sync_page(d)
+    place, own = v.get("place") or {}, v.get("own") or {}
+    hold = {"id": vid, "w": d["w"], "h": d["h"], "place": {}, "own": {}, "absent": []}
+    for e in _elements(d):
+        i = e.get("id")
+        if not i:
+            continue
+        hold["place"][i] = geometry(e)
+        if i in own:
+            hold["own"][i] = {k: copy.deepcopy(e[k]) for k in OWN_KEYS if k in e}
+            for k in OWN_KEYS:
+                e.pop(k, None)
+            e.update(copy.deepcopy(own[i]))
+        if i in place:
+            e.update(copy.deepcopy(place[i]))
+        else:
+            hold["absent"].append(i)            # se queda atrás: no se ve hasta ponerla al día
+            e["hidden"] = True
+    d["w"], d["h"] = v["w"], v["h"]
+    d["version_active"] = hold
+
+
+def deactivate(d: dict) -> None:
+    """Lo editado en la versión activa vuelve a ella y el diseño vuelve a la principal. Lo añadido mientras tanto
+    entra en la principal a escala (y las demás versiones lo verán pendiente)."""
+    import graphics_engine as G
+    hold = d.get("version_active")
+    if not isinstance(hold, dict):
+        d.pop("version_active", None)
+        return
+    G.sync_page(d)
+    v = get(d, hold.get("id"))
+    k = min(hold["w"] / max(1e-6, d["w"]), hold["h"] / max(1e-6, d["h"]))
+    added = []
+    for e in _elements(d):
+        i = e.get("id")
+        if not i:
+            continue
+        absent = i in hold.get("absent", [])
+        if v is not None and not absent:
+            v.setdefault("place", {})[i] = geometry(e)
+            if i not in v.setdefault("seen", []):
+                v["seen"].append(i)
+            if i in (v.get("own") or {}):
+                v["own"][i] = {kk: copy.deepcopy(e[kk]) for kk in OWN_KEYS if kk in e}
+        if i in hold["place"]:
+            if i in hold.get("own", {}):
+                for kk in OWN_KEYS:
+                    e.pop(kk, None)
+                e.update(copy.deepcopy(hold["own"][i]))
+            elif v is not None and i in (v.get("own") or {}) and i not in hold.get("own", {}):
+                # «Solo en esta» se marcó mientras se editaba: la principal conserva el texto de antes
+                pass
+            e.update(copy.deepcopy(hold["place"][i]))
+        else:                                    # nuevo mientras se editaba la versión
+            for kk in ("x", "y", "w", "h"):
+                e[kk] = e[kk] * k
+            for kk in ("size", "size_max", "fit_h", "stroke_w", "radius", "outline_w"):
+                if isinstance(e.get(kk), (int, float)):
+                    e[kk] *= k
+            added.append(i)
+    d["w"], d["h"] = hold["w"], hold["h"]
+    d.pop("version_active", None)
+    if v is not None:
+        v["updated"] = _now()
+    if added:
+        note_added(d, added)
+    _resync(d)
+
+
+def set_own_text_active(d: dict, el_id: str, on: bool) -> None:
+    """«Solo en esta» con la versión abierta en el diseño: el texto que se ve pasa a ser solo de ella (la principal
+    y las demás conservan el de antes) o vuelve a ser el de todas."""
+    hold = d.get("version_active")
+    if not isinstance(hold, dict):
+        return
+    v = get(d, hold["id"])
+    e = _by_id(d).get(el_id)
+    if v is None or e is None:
+        return
+    if on:
+        v.setdefault("own", {})[el_id] = {k: copy.deepcopy(e[k]) for k in OWN_KEYS if k in e}
+        hold.setdefault("own", {}).setdefault(el_id, {k: copy.deepcopy(e[k]) for k in OWN_KEYS if k in e})
+    else:
+        (v.get("own") or {}).pop(el_id, None)
+        back = hold.get("own", {}).pop(el_id, None)
+        if back is not None:                     # vuelve el texto de todas
+            for k in OWN_KEYS:
+                e.pop(k, None)
+            e.update(back)
+
+
+def stored(d: dict) -> dict:
+    """Lo que se guarda en el disco: siempre con la principal puesta (una versión antigua de PhootFlow abre la
+    principal, no la versión que estuviera abierta)."""
+    out = copy.deepcopy(d)
+    deactivate(out)
+    return out
+
+
+def _main(d: dict) -> dict:
+    return stored(d) if isinstance(d.get("version_active"), dict) else d
+
+
 # ------------------------------------------------------------------ al día o atrás
 
 def status(d: dict, vid) -> dict:
     """{"state": "ok"|"behind", "text", "missing": [{"id", "label", "when"}]}: qué tiene el diseño que esta versión
     aún no ha colocado, y por qué."""
+    d = _main(d)
     v = get(d, vid)
     if v is None:
         raise KeyError(vid)
@@ -282,11 +409,11 @@ def status(d: dict, vid) -> dict:
 
 
 def reason(item: dict) -> str:
-    """«Falta el patrocinador: lo añadiste al cartel a las 12:08.»"""
+    """«Falta el patrocinador: lo añadiste al diseño a las 12:08, después de hacer esta versión…»."""
     when = item.get("when")
     hour = time.strftime(" a las %H:%M", time.localtime(when)) if when else ""
-    return (f"Falta {item['label']}: lo añadiste al cartel{hour}. Aquí no lo he puesto porque moviste esta "
-            "versión a mano.")
+    return (f"Falta {item['label']}: lo añadiste al diseño{hour}, después de hacer esta versión. No lo pongo "
+            "solo, para no mover lo que ya está colocado en ella.")
 
 
 def behind(d: dict) -> list[dict]:
@@ -297,12 +424,16 @@ def behind(d: dict) -> list[dict]:
 def update(d: dict, vid, placer=None) -> list[str]:
     """«Ponerla al día»: coloca solo lo que falta (con `placer`, como al crearla) y no mueve nada más. Devuelve los
     ids colocados."""
+    was = active(d)
+    deactivate(d)
     v = get(d, vid)
     if v is None:
         raise KeyError(vid)
     st = status(d, vid)
     ids = [m["id"] for m in st["missing"]]
     if not ids:
+        if was is not MAIN:
+            activate(d, was)
         return []
     places = (placer or default_placer)(d, v["w"], v["h"])
     done = []
@@ -312,6 +443,8 @@ def update(d: dict, vid, placer=None) -> list[str]:
             v.setdefault("seen", []).append(i)
             done.append(i)
     v["updated"] = _now()
+    if was is not MAIN:
+        activate(d, was)
     return done
 
 

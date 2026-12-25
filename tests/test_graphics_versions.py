@@ -89,7 +89,7 @@ class TestVersions(unittest.TestCase):
         st = GV.status(d, v["id"])
         self.assertEqual(st["state"], "behind")
         self.assertEqual([m["label"] for m in st["missing"]], ["el patrocinador"])
-        self.assertIn("Falta el patrocinador: lo añadiste al cartel a las", GV.reason(st["missing"][0]))
+        self.assertIn("Falta el patrocinador: lo añadiste al diseño a las", GV.reason(st["missing"][0]))
         self.assertNotIn(sponsor["id"], [e["id"] for e in GV.view(d, v["id"])["elements"]])
         self.assertEqual(GV.behind(d), [v])
         before = GV.view(d, v["id"])
@@ -237,3 +237,65 @@ class TestRelayout(unittest.TestCase):
         s = _el(vw, "el patrocinador")
         self.assertGreater(s["x"], 540)                                           # en la esquina de abajo
         self.assertGreater(s["y"], 1500)
+
+
+class TestActiveVersion(unittest.TestCase):
+    """La ventana edita la versión en el mismo diseño: un historial, un deshacer; en el disco, siempre la principal."""
+
+    def test_activate_edit_deactivate(self):
+        d = _poster()
+        v = GV.add(d, "Historia", 1080, 1920)
+        GV.activate(d, v["id"])
+        self.assertEqual(GV.active(d), v["id"])
+        self.assertEqual((d["w"], d["h"]), (1080, 1920))
+        _el(d, "la persona")["x"] = 12                                            # sitio: de esta versión
+        _el(d, "el fondo")["fill"] = "#123456"                                    # color: de todas
+        tid = _el(d, "el título")["id"]
+        GV.set_own_text_active(d, tid, True)
+        _el(d, "el título")["text"] = "TORNEO"                                    # solo en esta
+        disk = GV.stored(d)
+        self.assertEqual((disk["w"], disk["h"]), (1000, 1400))                    # en el disco, la principal
+        self.assertNotIn("version_active", disk)
+        self.assertEqual(_el(disk, "el título")["text"], "TORNEO DE INVIERNO")
+        self.assertEqual(_el(disk, "la persona")["x"], 300)
+        GV.deactivate(d)
+        self.assertEqual((d["w"], d["h"]), (1000, 1400))
+        self.assertEqual(_el(d, "la persona")["x"], 300)
+        self.assertEqual(_el(d, "el fondo")["fill"], "#123456")
+        self.assertEqual(_el(d, "el título")["text"], "TORNEO DE INVIERNO")
+        vw = GV.view(d, v["id"])
+        self.assertEqual(_el(vw, "la persona")["x"], 12)
+        self.assertEqual(_el(vw, "el título")["text"], "TORNEO")
+        GV.activate(d, v["id"])                                                   # y de nuevo, igual
+        self.assertEqual(_el(d, "el título")["text"], "TORNEO")
+        GV.set_own_text_active(d, tid, False)
+        self.assertEqual(_el(d, "el título")["text"], "TORNEO DE INVIERNO")
+
+    def test_behind_is_hidden_while_editing_and_update(self):
+        d = _poster()
+        v = GV.add(d, "Historia", 1080, 1920)
+        s = G.base_el("image", 820, 1270, 140, 90, name="el patrocinador")
+        d["elements"].append(s)
+        G.sync_page(d)
+        GV.activate(d, v["id"])
+        self.assertTrue(_el(d, "el patrocinador")["hidden"])                      # no se inventa dónde va
+        self.assertEqual(GV.status(d, v["id"])["state"], "behind")
+        GV.update(d, v["id"])
+        self.assertEqual(GV.active(d), v["id"])
+        self.assertFalse(_el(d, "el patrocinador")["hidden"])
+        GV.deactivate(d)
+        self.assertFalse(_el(d, "el patrocinador").get("hidden"))                # en la principal se ve
+
+    def test_added_while_editing_goes_to_main_scaled(self):
+        d = _poster()
+        v = GV.add(d, "Cuadrado", 500, 700)
+        w = GV.add(d, "Historia", 1080, 1920)
+        GV.activate(d, v["id"])
+        lema = G.base_el("shape", 100, 100, 50, 50, name="el lema")
+        d["elements"].append(lema)
+        G.sync_page(d)
+        GV.deactivate(d)
+        e = _el(d, "el lema")
+        self.assertAlmostEqual(e["w"], 100, delta=0.5)                            # a la escala de la principal
+        self.assertEqual(GV.status(d, v["id"])["state"], "ok")
+        self.assertEqual(GV.status(d, w["id"])["state"], "behind")
