@@ -1,0 +1,805 @@
+{
+ "id": "grada",
+ "name": "Grada",
+ "kind": "match",
+ "origin": "builtin",
+ "description": "Oscuro, letra enorme, banda en diagonal y figura recortada.",
+ "palette": {
+  "bg": "#0B1E8C",
+  "ink": "#FFFFFF",
+  "accent": "#F5C518",
+  "band": "#2747D6",
+  "band2": "#B3262E",
+  "line": "#5E78F0"
+ },
+ "club_colors": {
+  "bg": 0,
+  "accent": 1
+ },
+ "fonts": {
+  "display": {
+   "family": "Impact",
+   "fallback": [
+    "Arial Black",
+    "Segoe UI Black"
+   ]
+  },
+  "text": {
+   "family": "Segoe UI",
+   "bold": true,
+   "fallback": [
+    "Arial"
+   ]
+  }
+ },
+ "pieces": {
+  "previa": {
+   "post": [
+    {
+     "type": "rect",
+     "box": [
+      -0.1,
+      0.52,
+      1.3,
+      0.07
+     ],
+     "fill": "band",
+     "rot": -12,
+     "opacity": 0.9
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.04,
+      0.025,
+      0.92,
+      0.32
+     ],
+     "size": 0.165,
+     "font": "display",
+     "color": "accent",
+     "upper": true,
+     "line": 0.88
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.34,
+      0.3,
+      0.66,
+      0.63
+     ],
+     "cutout": true,
+     "fx": 0.5,
+     "fy": 0.4
+    },
+    {
+     "type": "crest",
+     "slot": "crest_club",
+     "box": [
+      0.04,
+      0.585,
+      0.1,
+      0.08
+     ],
+     "fill": "accent",
+     "color": "bg",
+     "font": "display"
+    },
+    {
+     "type": "text",
+     "slot": null,
+     "box": [
+      0.15,
+      0.605,
+      0.06,
+      0.04
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "ink",
+     "text": "VS"
+    },
+    {
+     "type": "crest",
+     "slot": "crest_rival",
+     "box": [
+      0.21,
+      0.585,
+      0.1,
+      0.08
+     ],
+     "fill": "band2",
+     "color": "ink",
+     "font": "display"
+    },
+    {
+     "type": "text",
+     "slot": "club",
+     "box": [
+      0.04,
+      0.69,
+      0.6,
+      0.06
+     ],
+     "size": 0.07,
+     "font": "display",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "rival",
+     "box": [
+      0.04,
+      0.75,
+      0.6,
+      0.06
+     ],
+     "size": 0.07,
+     "font": "display",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "date",
+     "box": [
+      0.04,
+      0.835,
+      0.6,
+      0.035
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "time",
+     "box": [
+      0.04,
+      0.873,
+      0.4,
+      0.035
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "ink",
+     "upper": true,
+     "format": "{value} H"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0,
+      0.93,
+      1,
+      0.07
+     ],
+     "fill": "accent"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.04,
+      0.948,
+      0.55,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "place",
+     "box": [
+      0.52,
+      0.948,
+      0.44,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "align": "right",
+     "fit": true
+    }
+   ]
+  },
+  "alineacion": {
+   "post": [
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.04,
+      0.03,
+      0.68,
+      0.09
+     ],
+     "size": 0.09,
+     "font": "display",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "crest",
+     "slot": "crest_club",
+     "box": [
+      0.84,
+      0.03,
+      0.12,
+      0.09
+     ],
+     "fill": "accent",
+     "color": "bg",
+     "font": "display"
+    },
+    {
+     "type": "text",
+     "slot": "club",
+     "box": [
+      0.04,
+      0.125,
+      0.4,
+      0.03
+     ],
+     "size": 0.026,
+     "font": "text",
+     "color": "accent",
+     "upper": true,
+     "format": "{value} –",
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "rival",
+     "box": [
+      0.3,
+      0.125,
+      0.5,
+      0.03
+     ],
+     "size": 0.026,
+     "font": "text",
+     "color": "accent",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "pitch",
+     "slot": "lineup",
+     "box": [
+      0.06,
+      0.18,
+      0.88,
+      0.71
+     ],
+     "font": "text",
+     "size": 0.022,
+     "fill": "accent",
+     "number_color": "bg",
+     "line_color": "line",
+     "color": "ink",
+     "upper": true,
+     "dot": 0.1
+    },
+    {
+     "type": "rect",
+     "box": [
+      0,
+      0.93,
+      1,
+      0.07
+     ],
+     "fill": "accent"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.04,
+      0.948,
+      0.55,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "place",
+     "box": [
+      0.52,
+      0.948,
+      0.44,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "align": "right",
+     "fit": true
+    }
+   ]
+  },
+  "resultado": {
+   "post": [
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.04,
+      0.025,
+      0.6,
+      0.12
+     ],
+     "size": 0.12,
+     "font": "display",
+     "color": "ink",
+     "upper": true
+    },
+    {
+     "type": "crest",
+     "slot": "crest_club",
+     "box": [
+      0.74,
+      0.035,
+      0.1,
+      0.08
+     ],
+     "fill": "accent",
+     "color": "bg",
+     "font": "display"
+    },
+    {
+     "type": "crest",
+     "slot": "crest_rival",
+     "box": [
+      0.86,
+      0.035,
+      0.1,
+      0.08
+     ],
+     "fill": "band2",
+     "color": "ink",
+     "font": "display"
+    },
+    {
+     "type": "score",
+     "slot": "score",
+     "part": "us",
+     "box": [
+      0.04,
+      0.15,
+      0.4,
+      0.38
+     ],
+     "size": 0.4,
+     "font": "display",
+     "color": "ink"
+    },
+    {
+     "type": "score",
+     "slot": "score",
+     "part": "sep",
+     "box": [
+      0.4,
+      0.21,
+      0.16,
+      0.3
+     ],
+     "size": 0.26,
+     "font": "display",
+     "color": "accent"
+    },
+    {
+     "type": "score",
+     "slot": "score",
+     "part": "them",
+     "box": [
+      0.55,
+      0.15,
+      0.4,
+      0.38
+     ],
+     "size": 0.4,
+     "font": "display",
+     "color": "ink"
+    },
+    {
+     "type": "rect",
+     "box": [
+      -0.1,
+      0.5,
+      1.3,
+      0.035
+     ],
+     "fill": "accent",
+     "rot": -8
+    },
+    {
+     "type": "text",
+     "slot": "club",
+     "box": [
+      0.04,
+      0.66,
+      0.44,
+      0.06
+     ],
+     "size": 0.055,
+     "font": "display",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "list",
+     "slot": "scorers",
+     "box": [
+      0.04,
+      0.725,
+      0.44,
+      0.18
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "accent",
+     "upper": true
+    },
+    {
+     "type": "text",
+     "slot": "rival",
+     "box": [
+      0.52,
+      0.66,
+      0.44,
+      0.06
+     ],
+     "size": 0.055,
+     "font": "display",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "list",
+     "slot": "rival_scorers",
+     "box": [
+      0.52,
+      0.725,
+      0.44,
+      0.18
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "accent",
+     "upper": true
+    },
+    {
+     "type": "rect",
+     "box": [
+      0,
+      0.93,
+      1,
+      0.07
+     ],
+     "fill": "accent"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.04,
+      0.948,
+      0.55,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "place",
+     "box": [
+      0.52,
+      0.948,
+      0.44,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "align": "right",
+     "fit": true
+    }
+   ]
+  },
+  "mvp": {
+   "post": [
+    {
+     "type": "text",
+     "slot": "number",
+     "box": [
+      -0.05,
+      -0.02,
+      1.0,
+      0.75
+     ],
+     "size": 0.78,
+     "font": "display",
+     "color": "band",
+     "opacity": 0.85
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.22,
+      0.1,
+      0.78,
+      0.62
+     ],
+     "cutout": true,
+     "fy": 0.3
+    },
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.04,
+      0.715,
+      0.6,
+      0.035
+     ],
+     "size": 0.034,
+     "font": "text",
+     "color": "accent",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "name",
+     "box": [
+      0.04,
+      0.75,
+      0.6,
+      0.13
+     ],
+     "size": 0.13,
+     "font": "display",
+     "color": "ink",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "note",
+     "box": [
+      0.62,
+      0.8,
+      0.34,
+      0.08
+     ],
+     "size": 0.03,
+     "font": "text",
+     "color": "ink",
+     "upper": true,
+     "align": "right"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0,
+      0.93,
+      1,
+      0.07
+     ],
+     "fill": "accent"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.04,
+      0.948,
+      0.55,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "place",
+     "box": [
+      0.52,
+      0.948,
+      0.44,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "align": "right",
+     "fit": true
+    }
+   ]
+  },
+  "resumen": {
+   "post": [
+    {
+     "type": "text",
+     "slot": "title",
+     "box": [
+      0.04,
+      0.025,
+      0.6,
+      0.1
+     ],
+     "size": 0.1,
+     "font": "display",
+     "color": "ink",
+     "upper": true
+    },
+    {
+     "type": "score",
+     "slot": "score",
+     "box": [
+      0.58,
+      0.025,
+      0.38,
+      0.1
+     ],
+     "size": 0.1,
+     "font": "display",
+     "color": "accent",
+     "align": "right"
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "index": 0,
+     "box": [
+      0.04,
+      0.15,
+      0.92,
+      0.4
+     ]
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "index": 1,
+     "box": [
+      0.04,
+      0.565,
+      0.295,
+      0.17
+     ]
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "index": 2,
+     "box": [
+      0.3525,
+      0.565,
+      0.295,
+      0.17
+     ]
+    },
+    {
+     "type": "photo",
+     "slot": "photos",
+     "index": 3,
+     "box": [
+      0.665,
+      0.565,
+      0.295,
+      0.17
+     ]
+    },
+    {
+     "type": "list",
+     "slot": "table",
+     "box": [
+      0.04,
+      0.755,
+      0.7,
+      0.16
+     ],
+     "size": 0.028,
+     "font": "text",
+     "item": "{rank}   {team}",
+     "max": 3,
+     "upper": true
+    },
+    {
+     "type": "list",
+     "slot": "table",
+     "box": [
+      0.74,
+      0.755,
+      0.22,
+      0.16
+     ],
+     "size": 0.028,
+     "font": "text",
+     "color": "accent",
+     "item": "{points}",
+     "max": 3,
+     "align": "right"
+    },
+    {
+     "type": "rect",
+     "box": [
+      0,
+      0.93,
+      1,
+      0.07
+     ],
+     "fill": "accent"
+    },
+    {
+     "type": "text",
+     "slot": "competition",
+     "box": [
+      0.04,
+      0.948,
+      0.55,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "place",
+     "box": [
+      0.52,
+      0.948,
+      0.44,
+      0.04
+     ],
+     "size": 0.024,
+     "font": "text",
+     "color": "bg",
+     "upper": true,
+     "align": "right",
+     "fit": true
+    }
+   ]
+  }
+ },
+ "order": 1
+}
