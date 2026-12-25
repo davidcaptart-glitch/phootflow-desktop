@@ -25,13 +25,46 @@ PREVIEW_PX = 1400
 def load_linear(path: str, max_px: int = 0) -> np.ndarray:
     """La foto en sRGB lineal float32. `max_px` > 0: reducida (vista previa; los RAW se revelan a media)."""
     import engine as E
-    lin = E.load_linear(path, half=bool(max_px and max_px <= 3000))
+    lin = _jpeg_linear(path, max_px)
+    if lin is None:
+        lin = E.load_linear(path, half=bool(max_px and max_px <= 3000))
     if max_px:
         h, w = lin.shape[:2]
         s = max_px / max(h, w)
         if s < 1:
             lin = cv2.resize(lin, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
     return lin.astype(np.float32)
+
+
+_SMALL_EXT = (".jpg", ".jpeg")
+_LIN8 = None
+
+
+def _lin8() -> np.ndarray:
+    """Los 256 valores de 8 bits ya en lineal (la misma fórmula de `engine._to_linear`, en float32)."""
+    global _LIN8
+    if _LIN8 is None:
+        import engine as E
+        _LIN8 = E._to_linear(np.arange(256, dtype=np.float32) / 255.0)
+    return _LIN8
+
+
+def _jpeg_linear(path: str, max_px: int = 0) -> np.ndarray | None:
+    """Un JPEG en lineal con una tabla de 256 valores (el mismo número que `engine.load_linear`, sin la cuenta por
+    píxel). Con `max_px` se decodifica ya a menos tamaño (`draft`, de 1/2 a 1/8, nunca por debajo de `max_px`): antes
+    se pasaba a lineal la foto entera para reducirla luego. None si no es un JPEG o no se puede: entonces, como
+    siempre."""
+    if os.path.splitext(path)[1].lower() not in _SMALL_EXT:
+        return None
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            if max_px:
+                im.draft("RGB", (max_px, max_px))
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            return _lin8()[np.asarray(im, dtype=np.uint8)]
+    except Exception:
+        return None
 
 
 def to_display(lin: np.ndarray) -> np.ndarray:
