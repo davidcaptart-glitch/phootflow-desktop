@@ -205,6 +205,10 @@ def apply(doc: dict, p: dict, deactivate_missing: bool = False, source: str = ""
             if a and a["active"]:
                 a["active"] = False
                 res["inactive"] += 1
-    SM.log(doc, "plantilla", f"Importada {source or 'una hoja'}: {res['new']} nuevo(s), {res['update']} "
-                             f"actualizado(s), {res['inactive']} de baja, {res['teams']} equipo(s) nuevo(s)")
+    SM.log(doc, "plantilla", f"Importada {source or 'una hoja'}: {summary(res)}")
     return res
+
+
+def summary(res: dict) -> str:
+    return (f"{SM.count(res['new'], 'nuevo')}, {SM.count(res['update'], 'actualizado')}, {res['inactive']} de baja, "
+            f"{SM.count(res['teams'], 'equipo nuevo', 'equipos nuevos')}")

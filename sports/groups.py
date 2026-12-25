@@ -291,6 +291,6 @@ def name_group(cfg: str, doc: dict, event: dict, g: Grouping, pid: str, athlete_
         g.people.assign.pop(k, None)
     g.people.rejected.pop(pid, None)
     save(cfg, g)
-    SM.log(doc, "caras", f"Grupo de caras con nombre: {a['name']}, {n} foto(s) confirmada(s)"
-           + (f", {refs} referencia(s) guardada(s)" if refs else ", sin guardar caras"))
+    SM.log(doc, "caras", f"Grupo de caras con nombre: {a['name']}, {SM.count(n, 'foto confirmada', 'fotos confirmadas')}"
+           + (", " + SM.count(refs, "referencia guardada", "referencias guardadas") if refs else ", sin guardar caras"))
     return {"athlete": a, "photos": n, "refs": refs, "why_no_refs": why}

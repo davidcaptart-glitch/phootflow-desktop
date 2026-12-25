@@ -191,7 +191,7 @@ class Recorrido(Agrupar):
         away = self.ses2["folder"] + "-fuera"
         os.rename(self.ses2["folder"], away)                        # el disco externo no está
         self.v.toggle_no_faces(self.ana)
-        self.assertTrue(any("no están conectadas" in m for m in self.msgs))
+        self.assertTrue(any("no está conectada" in m for m in self.msgs))
         os.rename(away, self.ses2["folder"])
         self.v.open_club(self.doc["id"])                            # vuelve: al abrir el club se borra
         self.assertEqual(SF.leftovers(self.cfg, self.v.doc, self.ana["id"]), [])

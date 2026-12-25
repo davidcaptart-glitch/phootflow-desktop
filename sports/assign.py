@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 
@@ -73,23 +74,66 @@ def normalize(d) -> dict:
     return out
 
 
+def _read(path: str) -> dict | None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return normalize(json.load(fh))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _mine(d: dict, club: str, event: str) -> bool:
+    return not (club and d["club"] and d["club"] != club) and not (event and d["event"] and d["event"] != event)
+
+
+def _aside(out_dir: str, club: str, event: str) -> str:
+    """Donde queda lo de otro partido cuando la carpeta se enlaza en uno distinto: si vuelve al suyo, sigue ahí."""
+    return os.path.join(out_dir, ".phootflow", re.sub(r"[^A-Za-z0-9_-]", "", f"sports-{club}-{event}") + ".json")
+
+
+def owner(out_dir: str) -> tuple[str, str]:
+    """(club, evento) del que es lo clasificado en esa carpeta; vacíos si no hay nada."""
+    d = _read(path_of(out_dir))
+    return (d["club"], d["event"]) if d else ("", "")
+
+
 def load(out_dir: str, club: str = "", event: str = "") -> dict:
     """Lo guardado de la sesión. Si es de otro club o de otro evento, se empieza en blanco (no se mezcla); el archivo
     de disco no se toca hasta `save`."""
-    try:
-        with open(path_of(out_dir), encoding="utf-8") as fh:
-            d = normalize(json.load(fh))
-    except (OSError, ValueError):
-        return empty(club, event)
-    if (club and d["club"] and d["club"] != club) or (event and d["event"] and d["event"] != event):
-        return empty(club, event)
+    d = _read(path_of(out_dir))
+    if d is None or not _mine(d, club, event):
+        d = _read(_aside(out_dir, club, event)) if d is not None and club and event else None
+        if d is None or not _mine(d, club, event):
+            return empty(club, event)
     d["club"], d["event"] = d["club"] or club, d["event"] or event
     return d
 
 
+def _keep_other(out_dir: str, d: dict) -> None:
+    """Antes de escribir encima: un archivo dañado o de otro partido se aparta, no se pierde. De lo apartado se quitan las
+    propuestas por la cara (nadie las repasaría al retirar un permiso)."""
+    p = path_of(out_dir)
+    if not os.path.isfile(p):
+        return
+    old = _read(p)
+    if old is None:
+        os.replace(p, os.path.join(out_dir, ".phootflow", f"sports.dañado-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+    elif old["club"] and old["event"] and not _mine(old, d.get("club", ""), d.get("event", "")):
+        old["assign"] = [dict({k: v for k, v in a.items() if k not in ("face", "face_note")},
+                              **({"source": "manual", "note": ""} if a["source"] == "face" else {}))
+                         for a in old["assign"] if not (a["source"] == "face" and a["state"] == "suggested")]
+        aside = _aside(out_dir, old["club"], old["event"])
+        with open(aside + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(old, fh, ensure_ascii=False)
+        os.replace(aside + ".tmp", aside)
+
+
 def save(out_dir: str, d: dict) -> str:
+    if not os.path.isdir(out_dir) and not os.path.isdir(os.path.dirname(out_dir)):
+        raise FileNotFoundError(f"No se encuentra la carpeta de las fotos: {os.path.dirname(out_dir)}")   # movida
     p = path_of(out_dir)
     os.makedirs(os.path.dirname(p), exist_ok=True)
+    _keep_other(out_dir, d)
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(normalize(d), fh, ensure_ascii=False)

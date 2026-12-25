@@ -98,7 +98,7 @@ class ImportDialog(QDialog):
         self.setMinimumWidth(560)
         self.doc, self.rows, self.plan = doc, rows, None
         v = QVBoxLayout(self)
-        v.addWidget(_label(f"{len(rows)} fila(s). Revisa qué columna es cada dato; lo que no esté, «—». Nada cambia "
+        v.addWidget(_label(f"{SM.count(len(rows), 'fila')}. Revisa qué columna es cada dato; lo que no esté, «—». Nada cambia "
                            "hasta pulsar Aceptar. El consentimiento no se importa: se pide a cada familia y se anota "
                            "en la ficha.", "muted"))
         f = QFormLayout()
@@ -144,11 +144,11 @@ class ImportDialog(QDialog):
             self.bb.button(QDialogButtonBox.Ok).setEnabled(False)
             return
         p, c = self.plan, self.plan["counts"]
-        bits = [f"{c['new']} nuevo(s)", f"{c['update']} con cambios", f"{c['same']} igual(es)"]
+        bits = [SM.count(c["new"], "nuevo"), f"{c['update']} con cambios", SM.count(c["same"], "igual", "iguales")]
         if p["new_teams"]:
             bits.append("equipos nuevos: " + ", ".join(p["new_teams"]))
         if p["skipped"]:
-            bits.append(f"{p['skipped']} fila(s) sin nombre (se saltan)")
+            bits.append(SM.count(p["skipped"], "fila") + " sin nombre (se saltan)")
         if p["missing"]:
             bits.append(f"{len(p['missing'])} del equipo no vienen en la hoja" +
                         (" (se marcarán de baja)" if self.deact.isChecked() else ""))
@@ -496,12 +496,16 @@ class SportsView(QWidget):
                  "Añade una carpeta de sesión que ya tienes (no se copia ni se toca)"),
                 ("  Abrir en EVENTS", "open", self.open_in_events, "Analizar, revisar y exportar"),
                 ("  Mostrar la carpeta", "folder", self.reveal_session, ""),
+                ("  Decir dónde está…", "search", self.find_session, "La carpeta está en otro sitio: no se pierde nada de lo "
+                 "hecho"),
                 ("  Quitar del evento", "trash", self.unlink_session, "Las fotos no se tocan")):
             b = VK.button(text, "ghost", icon, tip)
             b.clicked.connect(fn)
             row.addWidget(b)
             self.sess_btns.append(b)
         card.add(row)
+        self.b_find = self.sess_btns[4]
+        self.t_sess.itemSelectionChanged.connect(self._find_button)
         VK.needs(self.t_sess, *self.sess_btns[2:], when=lambda: self._cur_session() is not None,
                  tip="Elige antes un evento y una de sus sesiones")
         pk = page.card("Jornada de partido")
@@ -1039,6 +1043,7 @@ class SportsView(QWidget):
         STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = STORE.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
+        SM.keep_on_restore(doc, self.doc)
         SM.keep_faces_privacy(doc, self.doc)    # ni el registro ni un permiso retirado vuelven atrás
         SM.log(doc, "version", "Vuelta a una versión del " + names[names.index(choice)])
         self.doc.clear()
@@ -1181,6 +1186,8 @@ class SportsView(QWidget):
                  "athletes": " Si solo deja el club, mejor desmarca «Sigue en el club»: se conserva su "
                              "consentimiento."}.get(coll, "")
         name = SM.event_title(self.doc, x) if coll == "events" else x["name"]
+        if coll == "athletes" and SM.consent_state(x) == "no":
+            extra += " Además ha dicho que no a su imagen: sin su ficha, SPORTS ya no podrá apartar las fotos donde sale."
         if not self._ask(f"¿Quitar «{name}»?{extra} Se puede deshacer."):
             return
         SM.remove(self.doc, coll, iid)
@@ -1206,7 +1213,13 @@ class SportsView(QWidget):
             return
         SM.update(self.doc, "athletes", iid, consent=dlg.values()["consent"])
         self._changed("Consentimiento")
+        self.save_now()
         self._refresh_all(select={"athletes": iid, "consent": iid})
+        out = self.copies_text()
+        if out and self._ask(out + ".\n\n¿Quitar ahora esas copias? Van a la Papelera. Si ya se las has dado a alguien, tendrás "
+                             "que pedirle que las borre."):
+            self.drop_copies()
+            self._refresh_panel()
 
     def _faces_toggled(self, on: bool) -> None:
         if self._loading or self.doc is None or on == self.doc["privacy"]["face_recognition"]:
@@ -1243,9 +1256,8 @@ class SportsView(QWidget):
             self._changed("Importar plantilla")
             self._refresh_all()
             self.show_section("athletes")
-            self._info(f"Plantilla importada: {res['new']} nuevo(s), {res['update']} actualizado(s), "
-                       f"{res['inactive']} de baja, {res['teams']} equipo(s) nuevo(s). Falta anotar el "
-                       "consentimiento de los nuevos.")
+            self._info(f"Plantilla importada: {RO.summary(res)}."
+                       + (" Falta anotar el consentimiento de los nuevos." if res["new"] else ""))
 
     def _run_import_dialog(self, dlg: ImportDialog) -> bool:
         return dlg.exec() == QDialog.Accepted
@@ -1276,6 +1288,11 @@ class SportsView(QWidget):
         if not folder:
             folder = QFileDialog.getExistingDirectory(self, "Carpeta de la sesión", self.qs.value("sports/dir", ""))
         if not folder:
+            return
+        gone = SM.missing_like(self.doc, folder)
+        if gone is not None and self._ask(f"En esa carpeta están las fotos de «{SM.event_title(self.doc, gone[0])}» que no se "
+                                          "encontraban. ¿Es la misma, en otro sitio? Así no se pierde lo que ya has hecho."):
+            self.find_session(folder, *gone)
             return
         if who is None:
             who, ok = self._ask_photographer()
@@ -1316,7 +1333,7 @@ class SportsView(QWidget):
             self._info("La carpeta de destino no puede estar dentro de la de origen.")
             return
         self.qs.setValue("sports/dir", base)
-        dlg = QProgressDialog(f"Copiando {n} archivo(s) a\n{dest}", "Cancelar", 0, n, self)
+        dlg = QProgressDialog(f"Copiando {SM.count(n, 'archivo')} a\n{dest}", "Cancelar", 0, n, self)
         dlg.setWindowTitle("Importar fotos")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(300)
@@ -1365,12 +1382,59 @@ class SportsView(QWidget):
         if s is None:
             return
         if not os.path.isdir(s["folder"]):
-            self._info(f"No se encuentra la carpeta:\n{s['folder']}")
+            self._info(f"No se encuentra la carpeta:\n{s['folder']}\n\nSi la has movido, usa «Decir dónde está…» en «Eventos».")
             return
         if self.host is None or not hasattr(self.host, "open_session_file"):
             return
         self.save_now()
         self.host.open_session_file(PS.open_target(s))
+
+    def _find_button(self) -> None:
+        s = self._cur_session()
+        self.b_find.setVisible(s is not None and not os.path.isdir(s["folder"]))
+
+    def find_session(self, folder: str = "", e: dict | None = None, s: dict | None = None) -> bool:
+        """La carpeta de una sesión está en otro sitio: cambia solo dónde está; lo clasificado y lo copiado siguen."""
+        e, s = e or self._cur_event(), s or self._cur_session()
+        if e is None or s is None:
+            return False
+        folder = folder or QFileDialog.getExistingDirectory(self, f"¿Dónde está ahora «{s['label']}»?",
+                                                            os.path.dirname(os.path.dirname(s["folder"])))
+        if not folder:
+            return False
+        if os.path.isdir(folder) and SA.owner(PS.default_out(folder)) == ("", "") and any(
+                x["action"] == "clasificar" and x["detail"].startswith(SM.event_title(self.doc, e)) for x in self.doc["log"]) and \
+                not self._ask(f"En esa carpeta no hay nada clasificado. ¿Seguro que son las fotos de «{s['label']}»?"):
+            return False
+        try:
+            old = SM.moved_session(self.doc, e, s, folder)
+        except (OSError, ValueError) as x:
+            self._info(claro(x))
+            return False
+        from workspaces import photo_delivery as FD
+        FD.moved(self.cfg, old, s["folder"])                 # lo compartido desde EVENTS, también
+        self._changed("Carpeta en otro sitio")
+        self.save_now()
+        self._refresh_stats()
+        return True
+
+    # ------------------------------------------------------------------ copias que hoy no irían
+    def copies_text(self, athlete: str = "") -> str:
+        """Lo copiado para los deportistas que hoy no se copiaría (permiso retirado, foto que ya no es suya…)."""
+        import sports.copies as CP
+        found = [x for x in CP.exposed(self.cfg, self.doc) if not athlete or x[0]["athlete"] == athlete] if self.doc else []
+        return CP.text(self.doc, found)
+
+    def drop_copies(self, athlete: str = "") -> int:
+        """Esas copias, a la Papelera (solo las que nadie ha cambiado)."""
+        import sports.copies as CP
+        rows = [r for r, _w in CP.exposed(self.cfg, self.doc) if not athlete or r["athlete"] == athlete]
+        n, left = CP.drop(self.cfg, self.doc["id"], rows)
+        SM.log(self.doc, "entrega", SM.count(n, "copia quitada", "copias quitadas"))
+        self._changed("Quitar copias")
+        if left:
+            self._info("No se han quitado, porque alguien las ha cambiado o están en uso:\n" + "\n".join(left[:8]))
+        return n
 
     def reveal_session(self) -> None:
         s = self._cur_session()
@@ -1381,7 +1445,8 @@ class SportsView(QWidget):
         e, s = self._cur_event(), self._cur_session()
         if s is None:
             return
-        if self._ask(f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen en su carpeta:\n{s['folder']}") \
+        if self._ask(f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen en su carpeta:\n{s['folder']}" + (
+                "" if os.path.isdir(s["folder"]) else "\n\nSi solo la has movido de sitio, di que no y usa «Decir dónde está…».")) \
                 and SM.unlink_session(self.doc, e["id"], s["id"]):
             self._changed("Quitar una sesión")
             self._refresh_stats()
@@ -1398,7 +1463,7 @@ class SportsView(QWidget):
         for e in (SM.events_in(self.doc) if self.doc else []):
             if e["sessions"]:
                 self.c_event.addItem(f"{SM.event_title(self.doc, e)}  ·  {e['date'] or 'sin fecha'}  ·  "
-                                     f"{len(e['sessions'])} sesión(es)", e["id"])
+                                     + SM.count(len(e["sessions"]), "sesión", "sesiones"), e["id"])
         if not self.c_event.count():
             self.c_event.addItem("Ningún evento con fotos: añade una sesión en Eventos", "")
         self.c_event.setCurrentIndex(max(0, self.c_event.findData(cur)))
@@ -1416,10 +1481,12 @@ class SportsView(QWidget):
                                                    "todavía no hay lector de dorsales instalado") + ".")
         self.b_ocr.setVisible(not has_ocr)
         miss = SCL.missing_colors(self.doc, e) if e else []
-        self.cl_warn.setText("⚠ Sin colores reconocibles: " + ", ".join(miss) +
-                             ". Ponlos en la ficha del equipo o del evento para sugerir por la equipación."
-                             if miss else "")
-        self.cl_warn.setVisible(bool(miss))
+        gone = [s["label"] for s in e["sessions"] if not os.path.isdir(s["folder"])] if e else []
+        self.cl_warn.setText("\n".join(x for x in (
+            "⚠ No encuentro la carpeta de " + ", ".join(f"«{x}»" for x in gone) + ": di dónde está en «Eventos»." if gone else "",
+            "⚠ Sin colores reconocibles: " + ", ".join(miss) + ". Ponlos en la ficha del equipo o del evento para sugerir por "
+            "la equipación." if miss else "") if x))
+        self.cl_warn.setVisible(bool(miss or gone))
         self.b_classify.setEnabled(e is not None and self._cthread is None)
         self._refresh_classes()
 
@@ -1453,7 +1520,7 @@ class SportsView(QWidget):
                 what = "Equipo · " + self._team_label(e, a["ref"])
             else:
                 ath = SM.item(self.doc, "athletes", a["ref"])
-                what = (ath["name"] + (f" ({ath['number']})" if ath["number"] else "")) if ath else "?"
+                what = (ath["name"] + (f" ({ath['number']})" if ath["number"] else "")) if ath else "Alguien que ya no está en el club"
             seq = (d["photos"].get(a["photo"]) or {}).get("seq") or ""
             vals = (a["photo"], what + (f"  ·  {a['note']}" if a["note"] else ""), SA.SOURCES[a["source"]],
                     f"{round(a['score'] * 100)} %", SA.STATES[a["state"]], seq, s["label"])
@@ -1472,9 +1539,9 @@ class SportsView(QWidget):
             for k, v in SA.counts(d).items():
                 tot[k] += v
         done = sum(1 for d in self._cls.values() if d["classified"])
-        self.cl_sum.setText(f"{done} de {len(self._cls)} sesión(es) clasificada(s)  ·  {tot['suggested']} "
-                            f"sugerida(s), {tot['confirmed']} confirmada(s), {tot['rejected']} rechazada(s)."
-                            if self._cls else "")
+        self.cl_sum.setText(f"Clasificadas {done} de {SM.count(len(self._cls), 'sesión', 'sesiones')}  ·  "
+                            f"{SM.count(tot['suggested'], 'sugerida')}, {SM.count(tot['confirmed'], 'confirmada')}, "
+                            f"{SM.count(tot['rejected'], 'rechazada')}." if self._cls else "")
         self._cls_buttons()
         self.side_timer.start()
 
@@ -1494,7 +1561,12 @@ class SportsView(QWidget):
         e = self._cls_event()
         for s in e["sessions"] if e else []:
             if s["id"] in sessions:
-                SA.save(PS.out_dir(s), self._cls[s["id"]])
+                try:
+                    SA.save(PS.out_dir(s), self._cls[s["id"]])
+                except OSError as x:                 # la carpeta se ha movido o el disco no está
+                    self._info(f"No se ha guardado: {claro(x)}")
+                    self._load_classes()
+                    return
         SM.log(self.doc, "clasificar", f"{SM.event_title(self.doc, e)}: {label}")
         self._changed(label)
         self._refresh_classes()
@@ -1513,8 +1585,8 @@ class SportsView(QWidget):
             touched.add(s["id"])
             n += 1
         if n:
-            word = {"confirmed": "confirmada(s)", "rejected": "rechazada(s)", "suggested": "vuelta(s) a sugerir"}
-            self._save_cls(touched, f"{n} asignación(es) {word[state]}")
+            word = {"confirmed": "confirmada", "rejected": "rechazada", "suggested": "vuelta a sugerir"}[state]
+            self._save_cls(touched, SM.count(n, word, "vueltas a sugerir" if state == "suggested" else ""))
         return n
 
     def confirm_high(self) -> int:
@@ -1525,13 +1597,13 @@ class SportsView(QWidget):
                 touched.add(s["id"])
                 n += 1
         if n:
-            self._save_cls(touched, f"{n} asignación(es) confirmada(s) con ≥ {int(CONFIRM_FROM * 100)} %")
+            self._save_cls(touched, f"{SM.count(n, 'confirmada')} con ≥ {int(CONFIRM_FROM * 100)} %")
         return n
 
     def _choose_target(self, e: dict) -> tuple[str, str] | None:
         opts = [(f"Equipo · {self._team_label(e, r)}", "team", r) for r in SCL.palettes(self.doc, e)]
-        opts += [(a["name"] + (f" ({a['number']})" if a["number"] else ""), "athlete", a["id"])
-                 for a in SCL.event_athletes(self.doc, e)]
+        ath = SCL.event_athletes(self.doc, e)
+        opts += [(t, "athlete", a["id"]) for t, a in zip(SM.athlete_labels(self.doc, ath), ath)]
         if not opts:
             self._info("Este evento no tiene equipos ni deportistas.")
             return None
@@ -1602,10 +1674,10 @@ class SportsView(QWidget):
             for r in reps:
                 for k, v in r["teams"].items():
                     teams[k] = teams.get(k, 0) + v
-            bits = [f"{sum(r['photos'] for r in reps)} foto(s)",
+            bits = [SM.count(sum(r["photos"] for r in reps), "foto"),
                     ", ".join(f"{self._team_label(e, k)}: {v}" for k, v in teams.items()) or "sin equipo sugerido",
                     f"{sum(r['athletes'] for r in reps)} con deportista sugerido",
-                    f"{sum(r['sequences'] for r in reps)} secuencia(s)"]
+                    SM.count(sum(r["sequences"] for r in reps), "secuencia")]
             other = sum(len(r["other_sport"]) for r in reps)
             if other:
                 bits.append(f"{other} parecen de otro deporte")
@@ -1733,13 +1805,13 @@ class SportsView(QWidget):
         self.p_next.setText("Próximos: " + "  ·  ".join(
             f"{dt.date.fromisoformat(e['date']).strftime('%d/%m')} {e['time']} {SM.event_title(d, e)}".replace("  ", " ")
             for e in nxt) if nxt else "Sin eventos previstos.")
-        warn = []
+        warn = [x for x in (SM.lost_text(d), self.copies_text()) if x]
         pend = [a for a in d["athletes"] if a["active"] and SM.consent_state(a) == "pending"]
         if pend:
-            warn.append(f"{len(pend)} deportista(s) con el consentimiento pendiente")
+            warn.append(f"{SM.count(len(pend), 'deportista')} con el consentimiento pendiente")
         tutor = [a for a in d["athletes"] if a["active"] and SM.consent_state(a) == "tutor"]
         if tutor:
-            warn.append(f"{len(tutor)} menor(es) con «sí» pero sin quién firma")
+            warn.append(f"{SM.count(len(tutor), 'menor', 'menores')} con «sí» pero sin quién firma")
         for t, n, xs in SM.number_clashes(d)[:3]:
             warn.append(f"dorsal {n} repetido en {t['name']} ({', '.join(a['name'] for a in xs)})")
         self.p_warn.setText("⚠ " + "; ".join(warn) + "." if warn else "")
@@ -1760,6 +1832,7 @@ class SportsView(QWidget):
                 self.t_sess.setItem(r, c, QTableWidgetItem(str(val)))
         for b in self.sess_btns[:2]:
             b.setEnabled(e is not None)
+        self._find_button()
         self.t_sess.needs_sync()
 
     def _fill_clubs(self) -> None:
@@ -1768,8 +1841,8 @@ class SportsView(QWidget):
                 else p for p in STORE.list_projects(self.cfg)]     # el abierto, con lo que aún no se ha guardado
         for p in SM.search(rows, self.search.text()):
             bits = [x for x in (SM.ORG_KINDS.get(p.get("kind"), ""), p.get("city"), p.get("season")) if x]
-            it = QListWidgetItem(f"{p['name']}\n{' · '.join(bits)}  ·  {p.get('teams', 0)} equipo(s), "
-                                 f"{p.get('athletes', 0)} deportista(s)")
+            it = QListWidgetItem(f"{p['name']}\n{' · '.join(bits)}  ·  "
+                                 f"{SM.count(p.get('teams', 0), 'equipo')}, {SM.count(p.get('athletes', 0), 'deportista')}")
             it.setData(Qt.UserRole, p["id"])
             if self.doc and p["id"] == self.doc["id"]:
                 f = it.font()

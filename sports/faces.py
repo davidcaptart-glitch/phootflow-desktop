@@ -321,7 +321,7 @@ def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
         _write(cfg, doc["id"], d)
     n = _purge_suggestions(doc, keep - gone)
     if gone or n:
-        SM.log(doc, "caras", f"Datos de caras borrados: {len(gone)} referencia(s), {n} sugerencia(s) sin confirmar"
+        SM.log(doc, "caras", f"Datos de caras borrados: {SM.count(len(gone), 'referencia')}, {SM.count(n, 'sugerencia')} sin confirmar"
                + (" (reconocimiento apagado)" if club_off else ""))
     return {"refs": len(gone), "suggestions": n}
 
@@ -360,7 +360,7 @@ def leftovers(cfg: str, doc: dict, aid: str) -> list[str]:
                    for x in rows):
                 out.append(f"propuestas por su cara en «{SM.event_title(doc, e)}»")
     if away:
-        out.append(f"lo que haya en {away} carpeta(s) de fotos que ahora no están conectadas")
+        out.append("lo que haya en " + SM.count(away, "carpeta de fotos que ahora no está conectada", "carpetas de fotos que ahora no están conectadas"))
     return out
 
 

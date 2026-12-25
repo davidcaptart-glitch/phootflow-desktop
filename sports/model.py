@@ -55,6 +55,10 @@ MAX_LOG = 2000
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
+def count(n: int, one: str, many: str = "") -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
 def new_id(prefix: str = "s") -> str:
     return prefix + uuid.uuid4().hex[:10]
 
@@ -685,6 +689,78 @@ def unlink_session(doc: dict, eid: str, sid: str) -> bool:
     return True
 
 
+def lost(doc: dict) -> list[tuple[dict, dict]]:
+    """[(evento, sesión)] cuya carpeta no se encuentra."""
+    return [(e, s) for e in doc["events"] for s in e["sessions"] if not os.path.isdir(s["folder"])]
+
+
+def lost_text(doc: dict) -> str:
+    gone = lost(doc)
+    if not gone:
+        return ""
+    names = ", ".join(f"«{s['label']}»" for _e, s in gone[:3]) + ("…" if len(gone) > 3 else "")
+    return (f"No encuentro la carpeta de {names}: lo hecho con sus fotos no se ve hasta que digas dónde está, en «Eventos»")
+
+
+def missing_like(doc: dict, folder: str) -> tuple[dict, dict] | None:
+    """(evento, sesión) que no se encuentra y es la de `folder`: lo clasificado dentro dice de qué partido es."""
+    import sports.assign as SA
+    club, event = SA.owner(PS.default_out(folder))
+    gone = [(e, s) for e, s in lost(doc) if club == doc["id"] and e["id"] == event]
+    same = [x for x in gone if os.path.basename(x[1]["folder"]).casefold() == os.path.basename(folder).casefold()]
+    return (same or gone or [None])[0] if len(gone) == 1 or same else None
+
+
+def moved_session(doc: dict, e: dict, s: dict, folder: str) -> str:
+    """La carpeta de una sesión está ahora en `folder`: cambia solo dónde está. Devuelve la de antes."""
+    import sports.assign as SA
+    if os.path.isdir(s["folder"]):
+        raise ValueError(f"«{s['label']}» sigue en su sitio: no hace falta cambiarla.")
+    if os.path.isdir(folder):
+        other = event_of_folder(doc, folder)
+        if other is not None:
+            raise ValueError(f"Esa carpeta ya está en «{event_title(doc, other)}».")
+        club, event = SA.owner(PS.default_out(folder))
+        if club and (club, event) != (doc["id"], e["id"]):
+            raise ValueError(f"Las fotos de esa carpeta son de otro partido. Elige la que tenías enlazada como «{s['label']}».")
+    old = s["folder"]
+    PS.relink(e["sessions"], s, folder)
+    log(doc, "sesion", f"{event_title(doc, e)}: la carpeta está ahora en {s['folder']}")
+    return old
+
+
+def keep_on_restore(new: dict, current: dict) -> dict:
+    """Volver a una versión nunca devuelve un permiso que hoy es un «no» ni la carpeta de antes de moverla."""
+    for a in current["athletes"]:
+        if consent_state(a) == "no" or "no" in (a["consent"]["image"], a["consent"]["publish"]):
+            x = item(new, "athletes", a["id"])
+            if x is None:                                    # sin su ficha no se sabría que no puede salir
+                new["athletes"].append(copy.deepcopy(a))
+            else:
+                x["consent"] = copy.deepcopy(a["consent"])
+    where = {s["id"]: s for s in all_sessions(current)}
+    for s in all_sessions(new):
+        if s["id"] in where:
+            s["folder"], s["out"] = where[s["id"]]["folder"], where[s["id"]]["out"]
+    _clean_refs(new)
+    return new
+
+
+def athlete_labels(doc: dict, athletes: list[dict]) -> list[str]:
+    """«Lucía García (9)»; si dos se leen igual, con su equipo y, si hace falta, un número."""
+    out = [a["name"] + (f" ({a['number']})" if a["number"] else "") for a in athletes]
+    for i, a in enumerate(athletes):
+        if out.count(out[i]) > 1:
+            t = ", ".join(t["name"] for t in doc["teams"] if t["id"] in a["teams"])
+            out[i] += f" · {t}" if t else ""
+    seen: dict = {}
+    for i, x in enumerate(out):
+        seen[x] = seen.get(x, 0) + 1
+        if seen[x] > 1:
+            out[i] = f"{x} · {seen[x]}"
+    return out
+
+
 def import_folder_name(doc: dict, e: dict) -> str:
     """«2026-12-15 Infantil A – Rival» sin caracteres prohibidos en Windows."""
     name = " ".join(x for x in (e["date"], event_title(doc, e)) if x)
@@ -718,14 +794,14 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
             "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "classify": classified > 0,
             "galleries": bool(doc["galleries"])}
     detail = {"club": doc["city"] or "Pon la ciudad y los deportes",
-              "teams": f"{len(teams_in(doc))} equipo(s)" if teams_in(doc) else "Añade los equipos de la temporada",
-              "athletes": f"{len(active)} deportista(s)" if active else "Añade o importa la plantilla",
-              "consent": f"{len(pending)} pendiente(s)" if pending else "Todos con respuesta",
-              "events": f"{len(events_in(doc))} evento(s)" if events_in(doc) else "Añade los partidos o pruebas",
-              "photos": f"{t['photos']} foto(s) en {t['sessions']} sesión(es)" if t["photos"]
+              "teams": count(len(teams_in(doc)), "equipo") if teams_in(doc) else "Añade los equipos de la temporada",
+              "athletes": count(len(active), "deportista") if active else "Añade o importa la plantilla",
+              "consent": count(len(pending), "pendiente") if pending else "Todos con respuesta",
+              "events": count(len(events_in(doc)), "evento") if events_in(doc) else "Añade los partidos o pruebas",
+              "photos": f"{count(t['photos'], 'foto')} en {count(t['sessions'], 'sesión', 'sesiones')}" if t["photos"]
               else "Importa o enlaza las fotos de un evento",
-              "analysis": f"{t['analyzed']} analizada(s)" if t["analyzed"] else "Abre la sesión en EVENTS",
-              "classify": f"{classified} sesión(es) clasificada(s)" if classified
+              "analysis": count(t["analyzed"], "analizada") if t["analyzed"] else "Abre la sesión en EVENTS",
+              "classify": count(classified, "sesión clasificada", "sesiones clasificadas") if classified
               else "Sugerir equipo y deportista de cada foto", "galleries": "Todavía no están en esta versión"}
     out, nxt = [], False
     for key, label in STEPS:

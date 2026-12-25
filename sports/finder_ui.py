@@ -20,7 +20,7 @@ import os
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QSizePolicy, QStyle, QStyledItemDelegate, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressDialog, QPushButton,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
@@ -29,7 +29,7 @@ import sports.finder as F
 import sports.model as SM
 import theme as T
 from sports.store import STORE
-from workspaces import photo_sessions as PS
+from textos import claro
 from workspaces import view_kit as VK
 
 ALL_CLUBS = "*"
@@ -118,9 +118,11 @@ class Tile(QFrame):
     menu = Signal(object, object)
     opened = Signal(object)
 
-    def __init__(self, hit: F.Hit, read_only: bool):
+    def __init__(self, hit: F.Hit, read_only: bool, title: str = ""):
         super().__init__()
         self.hit = hit
+        self.title = title or os.path.splitext(hit.photo)[0]
+        self.setToolTip(f"{hit.photo} · {hit.session['label']}")
         self.setFixedSize(TILE_W, TILE_H + 22)
         self.setCursor(Qt.PointingHandCursor)
         pm = QPixmap(hit.thumb())
@@ -163,7 +165,7 @@ class Tile(QFrame):
         p.drawText(2, y, txt)
         p.setPen(QColor(T.FAINT))
         p.drawText(QRectF(0, TILE_H + 3, TILE_W - 2, 16), Qt.AlignRight | Qt.AlignVCenter,
-                   os.path.splitext(h.photo)[0])
+                   p.fontMetrics().elidedText(self.title, Qt.ElideRight, TILE_W - 90))
 
     def mouseDoubleClickEvent(self, _e):
         self.opened.emit(self.hit)
@@ -298,7 +300,7 @@ class FinderPage(QWidget):
                     continue
                 c = counts.get(a["id"], {"confirmed": 0, "suggested": 0})
                 teams = ", ".join(t["name"] for t in (SM.item(d, "teams", x) for x in a["teams"]) if t)
-                line2 = f"{teams} · {c['confirmed']} fotos" + (f" +{c['suggested']}" if c["suggested"] else "")
+                line2 = f"{teams} · {SM.count(c['confirmed'], 'foto')}" + (f" +{c['suggested']}" if c["suggested"] else "")
                 if len(self.docs()) > 1:
                     line2 += f" · {d['name']}"
                 it = QListWidgetItem(f"{a['name']}\n{line2}\n● {SM.CONSENT_TEXT[SM.consent_state(a)]}")
@@ -361,6 +363,16 @@ class FinderPage(QWidget):
         bl.addWidget(self.ban_text)
         bl.addLayout(brow)
         pg.add(self.banner)
+        self.out_row = QWidget()                         # copias que hoy no irían
+        orow = QHBoxLayout(self.out_row)
+        orow.setContentsMargins(0, 0, 0, 0)
+        self.out_text = VK.note("", "warn")
+        orow.addWidget(self.out_text, 1)
+        self.b_drop = VK.button("Quitar esas copias", "ghost", "trash", "A la Papelera, y solo las que nadie ha cambiado")
+        self.b_drop.clicked.connect(self.drop_copies)
+        orow.addWidget(self.b_drop)
+        self.out_row.hide()
+        pg.add(self.out_row)
         bar = QHBoxLayout()
         self.chips = {}
         self._fg = QButtonGroup(self)                 # dos grupos de chips en la misma fila: cada uno el suyo
@@ -494,23 +506,19 @@ class FinderPage(QWidget):
         if not gone or self.read_only:
             return False
         k = 0
+        if folder and len(gone) > 1:                         # lo clasificado dentro dice de qué partido es
+            like = SM.missing_like(gone[0][0], folder)
+            k = next((i for i, x in enumerate(gone) if like and x[2] is like[1]), 0)
         if len(gone) > 1 and not folder:
             names = [f"{F.event_label(d, e)} · {s['folder']}" for d, e, s in gone]
             pick, ok = QInputDialog.getItem(self, "Buscar la carpeta", "¿De qué partido?", names, 0, False)
             if not ok:
                 return False
             k = names.index(pick)
-        d, e, s = gone[k]
-        folder = folder or QFileDialog.getExistingDirectory(self, f"¿Dónde está la carpeta de «{F.event_label(d, e)}»?")
-        if not folder:
+        _d, e, s = gone[k]
+        if not self.view.find_session(folder, e, s):
             return False
-        try:
-            PS.relink(e["sessions"], s, folder)
-        except ValueError as x:
-            self.view._info(str(x))
-            return False
-        self.view._changed("Buscar la carpeta de un partido")
-        self.load_hits()
+        self.fill_athletes()
         return True
 
     # ---- datos
@@ -573,6 +581,9 @@ class FinderPage(QWidget):
         self.b_copy.setEnabled(has and not self.read_only and F.can_export(a)[0])
         blocked = has and not F.can_export(a)[0]
         self.banner.setVisible(blocked)
+        out = self.view.copies_text(a["id"]) if has and not self.read_only else ""
+        self.out_text.setText("⚠ " + out + "." if out else "")
+        self.out_row.setVisible(bool(out))
         cur = self.view.doc
         on = bool(cur and cur["privacy"].get("face_recognition"))
         self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Se cambia "
@@ -591,7 +602,7 @@ class FinderPage(QWidget):
         minor = " · MENOR" if a["minor"] else ""
         num = f"{a['number']} · " if a["number"] else ""
         self.page.set_title(f"{num}{a['name']}{minor}",
-                            f"{s['confirmed'] + s['suggested']} fotos en {ev} partido{'s' if ev != 1 else ''} · "
+                            f"{SM.count(s['confirmed'] + s['suggested'], 'foto')} en {SM.count(ev, 'partido')} · "
                             f"{F.consent_phrase(a)}" + (" · solo lectura" if self.read_only else ""))
         self.chips["all"].setText(f"Todas  {s['confirmed'] + s['suggested']}")
         self.chips["confirmed"].setText(f"Confirmadas  {s['confirmed']}")
@@ -604,8 +615,11 @@ class FinderPage(QWidget):
             self.ban_text.setText(why.split(". ", 1)[-1] + " Puedes seguir buscando y confirmando fotos.")
             self.b_sign.setVisible(st == "tutor" and not self.read_only)
         self.team_note.setVisible(self.c_with_team.isChecked() and s["team"] > 0)
-        self.team_note.setText(f"+ {s['team']} fotos de su equipo en esos partidos. Se ve a su equipo, pero nadie "
+        self.team_note.setText(f"+ {SM.count(s['team'], 'foto')} de su equipo en esos partidos. Se ve a su equipo, pero nadie "
                                f"ha dicho que salga {a['name'].split()[0]}. No se copian hasta que las marques.")
+        stems: dict = {}
+        for h in self.hits:                                    # dos cámaras, el mismo DSC0001: se dice de cuál es
+            stems.setdefault((h.event["id"], os.path.splitext(h.photo)[0].casefold()), set()).add(h.session["id"])
         for title, hits in F.group_hits(d, a, self.visible_hits(), self.c_group.currentData() or "event"):
             conf = sum(1 for h in hits if h.state == "confirmed" and not h.via_team)
             sug = sum(1 for h in hits if h.state == "suggested" and not h.via_team)
@@ -614,14 +628,16 @@ class FinderPage(QWidget):
             lab.setObjectName("blockTitle")
             head.addWidget(lab)
             head.addStretch(1)
-            head.addWidget(VK.note(f"{conf} confirmadas" + (f" · {sug} por confirmar" if sug else ""), "faint"))
+            head.addWidget(VK.note(SM.count(conf, "confirmada") + (f" · {sug} por confirmar" if sug else ""), "faint"))
             self.grid.addLayout(head)
             g = QGridLayout()
             g.setSpacing(10)
             width = self.page.viewport().width() if self.page.isVisible() else self.width() - 290
             cols = self._cols = max(1, (width - 60) // (TILE_W + 10))
             for i, h in enumerate(hits):
-                t = Tile(h, self.read_only)
+                stem = os.path.splitext(h.photo)[0]
+                t = Tile(h, self.read_only, f"{stem} · {h.session['label']}"
+                         if len(stems[h.event["id"], stem.casefold()]) > 1 else "")
                 t.decided.connect(self.decide)
                 t.menu.connect(self.photo_menu)
                 g.addWidget(t, i // cols, i % cols)
@@ -642,10 +658,18 @@ class FinderPage(QWidget):
         d, a = self._doc_of(self.athlete)
         if self.read_only or a is None:
             return
-        if F.decide(d, hit, state, athlete=a["id"]):
+        if self._try(lambda: F.decide(d, hit, state, athlete=a["id"])):
             self._last = (hit, a["id"])
             self.view._changed("Decidir una foto")
         self.load_hits()
+
+    def _try(self, fn):
+        """Guardar en la carpeta de la sesión; si se ha movido o el disco no está, se dice y nada cambia."""
+        try:
+            return fn()
+        except OSError as e:
+            self.view._info(f"No se ha guardado: {claro(e)}")
+            return None
 
     def photo_menu(self, hit: F.Hit, pos) -> None:
         d, a = self._doc_of(self.athlete)
@@ -663,17 +687,28 @@ class FinderPage(QWidget):
 
     def assign(self, hit: F.Hit, aid: str) -> None:
         d, _a = self._doc_of(self.athlete)
-        F.assign_photo(d, hit.session["id"], hit.photo, "athlete", aid)
+        self._try(lambda: F.assign_photo(d, hit.session["id"], hit.photo, "athlete", aid))
         self.view._changed("Esta foto es de…")
         self.load_hits()
 
-    def assign_other(self, hit: F.Hit) -> None:
+    def assign_other(self, hit: F.Hit) -> bool:
         d, _a = self._doc_of(self.athlete)
         people = [x for x in d["athletes"] if x["active"]]
-        names = [f"{x['name']} ({x['number']})" if x["number"] else x["name"] for x in people]
+        names = SM.athlete_labels(d, people)
         name, ok = QInputDialog.getItem(self, "Esta foto es de…", "Deportista:", names, 0, False)
-        if ok and name in names:
-            self.assign(hit, people[names.index(name)]["id"])
+        if not ok or name not in names:
+            return False
+        self.assign(hit, people[names.index(name)]["id"])
+        return True
+
+    def _other(self) -> None:
+        """«Es otra persona»: se le pone a quien digas, deja de proponerse para esta y pasa a la siguiente."""
+        d, a = self._doc_of(self.athlete)
+        if not self._queue or a is None or not self.assign_other(self._queue[0]):
+            return
+        hit = self._queue[0]
+        x = SA.find(F._load(d, *F._event_session(d, hit.session["id"])), hit.photo, "athlete", a["id"])
+        self._answer("confirmed" if x and x["state"] == "confirmed" else "rejected")      # ¿ha elegido a la misma?
 
     def set_signer(self) -> None:
         d, a = self._doc_of(self.athlete)
@@ -714,7 +749,7 @@ class FinderPage(QWidget):
         side.addWidget(self.r_no)
         h = QHBoxLayout()
         other = VK.button("Es otra persona ▾", "ghost")
-        other.clicked.connect(lambda: self.assign_other(self._queue[0]) if self._queue else None)
+        other.clicked.connect(self._other)
         skip = VK.button("Saltar", "ghost")
         skip.clicked.connect(self._skip)
         h.addWidget(other)
@@ -733,8 +768,6 @@ class FinderPage(QWidget):
         h.addWidget(self.r_undo)
         self.r_after.add(h)
         pg.add(self.r_after)
-        pg.add(VK.note("PRÓXIMAMENTE · Dónde estaba el dorsal en la foto: el lector de dorsales aún no está en el "
-                       "programa. Hasta entonces, a la persona la marcas tú.", "faint"))
         self.r_page = pg
         return pg
 
@@ -794,7 +827,9 @@ class FinderPage(QWidget):
             return
         h = self._queue.pop(0)
         d, a = self._doc_of(self.athlete)
-        F.decide(d, h, state, athlete=a["id"])
+        if self._try(lambda: F.decide(d, h, state, athlete=a["id"])) is None:
+            self._queue.insert(0, h)
+            return
         self.view._changed("Decidir una foto")
         self._done.append(h)
         self._last = (h, a["id"])
@@ -813,7 +848,7 @@ class FinderPage(QWidget):
             return
         h, aid = self._last
         d, _a = self._doc_of(self.athlete)
-        F.decide(d, h, "suggested", athlete=aid)
+        self._try(lambda: F.decide(d, h, "suggested", athlete=aid))
         self.view._changed("Deshacer")
         self._last = None
         self.r_after.setVisible(False)
@@ -846,14 +881,34 @@ class FinderPage(QWidget):
             return None
         self.view.qs.setValue("sports/copy_dest", dlg.dest)
         self.view.qs.setValue("sports/copy_parts", list(dlg.parts()))
-        rep = F.export_athlete(d, a["id"], self.hits, dlg.dest, parts=dlg.parts())
-        SM.log(d, "copia", f"Fotos de {a['name']}: {rep['copied']} copiada(s)")
+        n = len(dlg.plan["jobs"])
+        wait = QProgressDialog(f"Copiando las fotos de {a['name']}…", "Cancelar", 0, n, self)
+        wait.setWindowModality(Qt.WindowModal)
+        wait.setMinimumDuration(600)
+        try:
+            rep = F.export_athlete(d, a["id"], self.hits, dlg.dest, parts=dlg.parts(), cfg=self.view.cfg,
+                                   progress=lambda i, _n: wait.setValue(i), cancel=wait.wasCanceled)
+        except OSError as e:
+            self.view._info(f"No se ha podido terminar la copia: {claro(e)}\n\nLo ya copiado está bien. Al repetirla, sigue "
+                            "donde se quedó.")
+            return None
+        finally:
+            wait.close()
         self.view._changed("Copiar fotos")
-        self.done_note.setText(f"{rep['copied']} fotos copiadas" + (f", {rep['same']} ya estaban" if rep["same"]
-                                                                   else "")
-                               + (f". Faltan {rep['missing']}: aún no están exportadas en EVENTS"
-                                  if rep["missing"] else "")
-                               + ". Si lo repites, las que ya están no se copian otra vez ni se pisan.")
+        self.draw()
+        bits = [SM.count(rep["copied"], "foto copiada", "fotos copiadas")]
+        if rep["same"]:
+            bits.append("1 ya estaba" if rep["same"] == 1 else f"{rep['same']} ya estaban")
+        if rep["updated"]:
+            bits.append(SM.count(rep["updated"], "cambiada por la que has exportado después",
+                                 "cambiadas por las que has exportado después"))
+        if rep["removed"]:
+            bits.append(SM.count(rep["removed"], "copia que ya no va, a la Papelera", "copias que ya no van, a la Papelera"))
+        if rep["blocked"]:
+            bits.append(f"{len(rep['blocked'])} sin copiar ({_reasons(rep['blocked'])})")
+        self.done_note.setText(", ".join(bits)
+                               + (". Has cancelado: al repetirla, sigue donde se quedó" if rep["cancelled"] else "")
+                               + (f". {_missing(rep['missing'])}" if rep["missing"] else "") + ".")
         self._copied = rep
         n = rep["missing"]
         self.b_see_missing.setText("Ver esa en EVENTS" if n == 1 else f"Ver esas {n} en EVENTS")
@@ -861,6 +916,14 @@ class FinderPage(QWidget):
         self.b_see_missing.setVisible(bool(n))
         self.done_row.show()
         return rep
+
+    def drop_copies(self) -> None:
+        _d, a = self._doc_of(self.athlete)
+        if a is not None and not self.read_only and self.view._ask(
+                self.view.copies_text(a["id"]) + ".\n\n¿Quitar esas copias? Van a la Papelera. Si ya se las has dado a "
+                "alguien, tendrás que pedirle que las borre."):
+            self.view.drop_copies(a["id"])
+            self.draw()
 
     def see_missing(self) -> None:
         """La sesión de EVENTS donde faltan por exportar; si son de varios partidos, pregunta cuál."""
@@ -881,6 +944,18 @@ class FinderPage(QWidget):
         rep = getattr(self, "_copied", None)
         if rep:
             QDesktopServices.openUrl(QUrl.fromLocalFile(rep["folder"]))
+
+
+def _reasons(blocked: list) -> str:
+    """«2 descartadas en EVENTS; 1: también sale Leo, sin permiso»."""
+    by: dict = {}
+    for _h, why in blocked:
+        by[why] = by.get(why, 0) + 1
+    return "; ".join(f"{n}: {w}" for w, n in list(by.items())[:3]) + ("…" if len(by) > 3 else "")
+
+
+def _missing(n: int) -> str:
+    return "Falta 1: aún no está exportada en EVENTS" if n == 1 else f"Faltan {n}: aún no están exportadas en EVENTS"
 
 
 class CopyDialog(QDialog):
@@ -956,9 +1031,9 @@ class CopyDialog(QDialog):
 
     def update_plan(self) -> None:
         self.plan = F.export_plan(self.doc, self.a["id"], self.hits, self.dest or ".", self.parts())
-        photos = {os.path.splitext(os.path.basename(s))[0] for s, _d in self.plan["jobs"]}
+        photos = {h.key for h, _bw in self.plan["of"]}
         n, m, p = len(photos), len(self.plan["missing"]), self.plan["pending"]
-        self.n_copy.setText(f"<b>{n}</b><br>se copian")
+        self.n_copy.setText(f"<b>{n}</b><br>" + ("se copia" if n == 1 else "se copian"))
         self.n_missing.setText(f"<b>{m}</b><br>sin exportar en EVENTS")
         self.n_pending.setText(f"<b>{p}</b><br>por confirmar: no van")
         tops: dict = {}
@@ -967,8 +1042,18 @@ class CopyDialog(QDialog):
             tops[rel] = tops.get(rel, 0) + 1
         self.tree.setText("\n".join(f"📁 {k}   {v}" for k, v in sorted(tops.items())[:12]) or "Nada que copiar.")
         names = ", ".join(os.path.splitext(h.photo)[0] for h in self.plan["missing"][:8])
-        self.missing.setText(f"Faltan {m}: aún no están exportadas en EVENTS ({names}"
-                             f"{'…' if m > 8 else ''}). Expórtalas allí y vuelve a copiar." if m else "")
-        self.missing.setVisible(bool(m))
-        self.go.setText(f"Copiar {n} fotos")
+        k, b = len(self.plan["edited"]), self.plan["blocked"]
+        lines = []
+        if m:
+            lines.append(f"{_missing(m)} ({names}{'…' if m > 8 else ''}). Expórtalas allí y vuelve a copiar.")
+        if b:
+            lines.append(f"No {'va' if len(b) == 1 else 'van'} {len(b)} ({_reasons(b)}).")
+        if k:
+            lines.append(("1 está retocada" if k == 1 else f"{k} están retocadas") + " en STUDIO o EDITS después de exportarla"
+                         + ("" if k == 1 else "s") + ": se copia lo exportado, sin ese retoque.")
+        if SM.lost(self.doc):
+            lines.append(SM.lost_text(self.doc) + ".")
+        self.missing.setText("\n".join(lines))
+        self.missing.setVisible(bool(lines))
+        self.go.setText(f"Copiar {SM.count(n, 'foto')}")
         self.go.setEnabled(bool(n and self.dest))

@@ -121,7 +121,7 @@ class TextDialog(QDialog):
                                f" · {SM.text_mark(cur)}" if same else "")))
         n = sum(1 for a in self.doc["athletes"] if SM.face_auth_ok(self.doc, a)[0])
         self.why.setText("" if same or not n else
-                         f"Hay {n} permiso(s) firmado(s) con el texto de ahora. Al cambiarlo constará que "
+                         f"Hay {SM.count(n, 'permiso firmado', 'permisos firmados')} con el texto de ahora. Al cambiarlo constará que "
                          "firmaron otro texto.")
         self.why.setVisible(bool(self.why.text()))
         self.b_own.setEnabled(own)

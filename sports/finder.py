@@ -7,8 +7,9 @@ encuentra es lo que dejó «Clasificar» más lo decidido a mano. Encima:
 - `assign_photo`: «esta foto es de…» aunque nadie la sugiriera.
 - `export_athlete`: copia los JPG de entrega ya revelados por Events (`Entrega/Color` y `Blanco y negro`) a una
   carpeta del deportista, por evento. **Solo lo confirmado** y solo si su consentimiento de imagen lo permite
-  (`consent_ok(image)`; en un menor, constando quién firma). Copia: nunca mueve ni borra, no pisa una copia igual y
-  no revela nada (lo no exportado en Events se cuenta como «falta»). Compartir y galerías son de la fase 5.
+  (`consent_ok(image)`; en un menor, constando quién firma), y sin las fotos donde también sale alguien que dijo que no
+  (`not_going`). Copia: nunca toca los originales ni la entrega, no pisa y no revela nada (lo no exportado en Events se
+  cuenta como «falta»); lo copiado se apunta en `sports.copies`. Compartir y galerías son de la fase 5.
 """
 from __future__ import annotations
 
@@ -277,29 +278,113 @@ def consent_phrase(a: dict) -> str:
     return txt + (f". Firma: {by}" if by and st != "tutor" else "")
 
 
+def refuses(a: dict) -> bool:
+    """No puede salir en una foto que se entrega a otra persona: dijo que no, o es menor y nadie ha firmado por él (D-343)."""
+    return SM.consent_state(a) == "no" or (a["minor"] and not SM.consent_ok(a, "image"))
+
+
+def session_state(doc: dict, sid: str) -> dict | None:
+    """Lo que hace falta saber de una sesión para copiar: quién sale en cada foto y cuáles se descartaron en EVENTS. None si su
+    carpeta no se encuentra."""
+    import sports.classify as SCL
+    try:
+        e, s = _event_session(doc, sid)
+    except KeyError:
+        return {"who": {}, "off": set(), "gone": True}
+    if not os.path.isdir(s["folder"]):
+        return None
+    who: dict = {}
+    for x in _load(doc, e, s)["assign"]:
+        if x["kind"] == "athlete" and x["state"] != "rejected":
+            who.setdefault(x["photo"], {})[x["ref"]] = x["state"]
+    return {"who": who, "off": SCL.kept_names(s) or set(), "gone": False}
+
+
+def not_going(doc: dict, state: dict | None, aid: str, photo: str) -> str:
+    """Por qué esa foto no se copia hoy para ese deportista ("" = va)."""
+    if state is None:
+        return ""
+    if state["gone"]:
+        return "ese partido ya no está"
+    who = state["who"].get(photo, {})
+    if who.get(aid) != "confirmed":
+        return "ya no está confirmada como suya"
+    if photo in state["off"]:
+        return "descartada en EVENTS"
+    for x in doc["athletes"]:
+        if x["id"] != aid and who.get(x["id"]) == "confirmed" and refuses(x):
+            return f"también sale {x['name']}, sin permiso"
+    return ""
+
+
+def _own_folder(doc: dict, a: dict) -> str:
+    """Su carpeta. Dos personas que se llaman igual no comparten carpeta: se añade el dorsal, el equipo o el año."""
+    name = folder_name(a["name"])
+    same = [x for x in doc["athletes"] if x["id"] != a["id"] and folder_name(x["name"]).casefold() == name.casefold()]
+    if not same:
+        return name
+
+    def teams(x):
+        return ", ".join(t["name"] for t in doc["teams"] if t["id"] in x["teams"])
+    for f in (lambda x: x["number"], teams, lambda x: str(x["birth_year"] or "")):
+        if f(a) and all(f(x) != f(a) for x in same):
+            return folder_name(f"{name} ({f(a)})")
+    return f"{name} ({a['id'][-4:]})"
+
+
+def _edited_after(h: Hit, stem: str, src: str) -> bool:
+    """Retocada en STUDIO o EDITS después de exportarla: lo exportado no lleva ese cambio."""
+    from workspaces import photo_delivery as FD
+    p = os.path.join(h.session["folder"], h.photo)
+    try:
+        return os.path.isfile(p) and FD.finished({"path": p, "name": h.photo, "stem": stem, "session": h.session})[0] in (
+            "studio", "edits")
+    except Exception:  # noqa: BLE001 - unos ajustes ilegibles no paran la copia
+        return False
+
+
 def export_plan(doc: dict, athlete_id: str, hits: list[Hit], dest: str, parts=DEFAULT_PARTS) -> dict:
     """Lo que haría `export_athlete` sin copiar nada: {"jobs": [(origen, destino)], "missing": [Hit sin exportar
-    en Events], "pending": n por confirmar (no van), "folder"}."""
+    en Events], "pending": n por confirmar (no van), "blocked": [(Hit, por qué)] que no van, "edited": [Hit] retocadas después
+    de exportarlas, "folder", "of": [(Hit, es B/N)] de cada trabajo}."""
     a = SM.item(doc, "athletes", athlete_id)
     if a is None:
         raise KeyError(athlete_id)
-    jobs, missing, names = [], [], {}
+    jobs, of, missing, blocked, edited, names, state = [], [], [], [], [], {}, {}
+    order = {s["id"]: i for i, s in enumerate(SM.all_sessions(doc))}
     pending = sum(1 for h in hits if not h.via_team and h.state == "suggested")
-    for h in hits:
+    mine = _own_folder(doc, a)
+    taken: dict = {}
+    for h in sorted(hits, key=lambda h: order.get(h.session["id"], 0)):
         if h.via_team or h.state != "confirmed":
             continue
         sid = h.session["id"]
         if sid not in names:
-            names[sid] = _analysis_names(h.session)
+            names[sid], state[sid] = _analysis_names(h.session), session_state(doc, sid)
+        why = not_going(doc, state[sid], athlete_id, h.photo)
+        if why:
+            blocked.append((h, why))
+            continue
         files = delivery_files(h, names[sid])
         if not files:
             missing.append(h)
             continue
+        if _edited_after(h, names[sid].get(h.photo) or os.path.splitext(h.photo)[0], files[0][0]):
+            edited.append(h)
         bits = {"club": doc["name"], "category": category_of(doc, a, h.event) or "Sin categoría",
-                "athlete": a["name"], "event": event_label(doc, h.event)}
+                "athlete": mine, "event": event_label(doc, h.event)}
         sub = [folder_name(bits[p]) for p in PARTS if p in parts]
         for src, bw in files:
-            jobs.append((src, os.path.join(dest, *sub, *([BW_DIR] if bw else []), os.path.basename(src))))
+            stem, ext = os.path.splitext(os.path.basename(src))
+            base = os.path.join(dest, *sub, *([BW_DIR] if bw else []))
+            # dos cámaras, el mismo DSC0001: la segunda lleva el nombre de su sesión; si aún coincide, un número
+            for name in (stem, f"{stem} ({folder_name(h.session['label'])})",
+                         *(f"{stem} ({folder_name(h.session['label'])} {n})" for n in range(2, 99))):
+                dst = os.path.join(base, name + ext)
+                if taken.setdefault(os.path.normcase(dst), (sid, h.photo)) == (sid, h.photo):
+                    break
+            jobs.append((src, dst))
+            of.append((h, bw))
     prefix = []                     # lo que es igual para todas: la carpeta que se abre al acabar
     for p in PARTS:
         if p not in parts:
@@ -307,18 +392,24 @@ def export_plan(doc: dict, athlete_id: str, hits: list[Hit], dest: str, parts=DE
         if p == "club":
             prefix.append(folder_name(doc["name"]))
         elif p == "athlete" and "category" not in parts:
-            prefix.append(folder_name(a["name"]))
+            prefix.append(mine)
         else:
             break
     folder = os.path.join(dest, *prefix)
-    return {"jobs": jobs, "missing": missing, "pending": pending, "folder": folder}
+    return {"jobs": jobs, "of": of, "missing": missing, "pending": pending, "blocked": blocked, "edited": edited,
+            "folder": folder}
 
 
 def export_athlete(doc: dict, athlete_id: str, hits: list[Hit], dest: str, progress=None,
-                   parts=DEFAULT_PARTS) -> dict:
+                   parts=DEFAULT_PARTS, cfg: str = "", cancel=lambda: False) -> dict:
     """Copia los JPG de entrega de las fotos **confirmadas** a `<dest>/<carpetas de parts>/` (por defecto
-    `<deportista>/<fecha evento>/`). Devuelve {"copied", "same", "missing", "missing_names", "folder"}. Lanza
-    ValueError sin permiso de imagen."""
+    `<deportista>/<fecha evento>/`). Con `cfg` se apunta lo copiado (`sports.copies`): repetir no duplica, la foto exportada
+    otra vez sustituye a la suya y la copia que ya no va se quita (las dos a la Papelera; si alguien la cambió, no se toca).
+    Devuelve {"copied", "same", "updated", "removed", "missing", "missing_names", "blocked", "edited", "cancelled",
+    "folder"}. Lanza ValueError sin permiso de imagen."""
+    import disco
+    import sports.copies as CP
+    from workspaces import photo_delivery as FD
     a = SM.item(doc, "athletes", athlete_id)
     if a is None:
         raise KeyError(athlete_id)
@@ -327,26 +418,60 @@ def export_athlete(doc: dict, athlete_id: str, hits: list[Hit], dest: str, progr
         raise ValueError(why)
     plan = export_plan(doc, athlete_id, hits, dest, parts)
     jobs, base = plan["jobs"], plan["folder"]
-    rep = {"copied": 0, "same": 0, "missing": len(plan["missing"]), "folder": base,
-           "missing_names": [h.photo for h in plan["missing"]], "missing_hits": plan["missing"]}
-    for i, (src, dst) in enumerate(jobs):
-        s = os.stat(src)
-        if os.path.exists(dst) and os.path.getsize(dst) == s.st_size and os.stat(dst).st_mtime_ns >= s.st_mtime_ns:
-            rep["same"] += 1
-        else:
-            if os.path.exists(dst):                     # otra versión: no se pisa, va al lado
-                root, ext = os.path.splitext(dst)
-                k = 2
-                while os.path.exists(f"{root}-{k}{ext}"):
-                    k += 1
-                dst = f"{root}-{k}{ext}"
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            tmp = dst + ".part"
-            shutil.copy2(src, tmp)
-            os.replace(tmp, dst)
-            rep["copied"] += 1
-        if progress:
-            progress(i + 1, len(jobs))
-    if rep["copied"]:
-        SM.log(doc, "entrega", f"{a['name']}: {rep['copied']} foto(s) copiada(s) a {base}")
+    rep = {"copied": 0, "same": 0, "updated": 0, "removed": 0, "missing": len(plan["missing"]), "folder": base,
+           "missing_names": [h.photo for h in plan["missing"]], "missing_hits": plan["missing"],
+           "blocked": plan["blocked"], "edited": plan["edited"], "cancelled": False}
+    root = os.path.normcase(os.path.abspath(dest))
+    rows = CP.load(cfg, doc["id"]) if cfg else []
+    known = {os.path.normcase(r["path"]): r for r in rows}
+    before = {(r["session"], r["photo"], r["bw"], os.path.normcase(os.path.dirname(r["path"]))): r for r in rows
+              if r["athlete"] == athlete_id and r["root"] == root}
+    if jobs:
+        disco.require(dest, sum(disco._size(s) for s, d in jobs if not os.path.exists(d)), "la copia")
+    done: set = set()
+    try:
+        for i, ((src, dst), (h, bw)) in enumerate(zip(jobs, plan["of"])):
+            if cancel():
+                rep["cancelled"] = True
+                break
+            dst = os.path.abspath(dst)
+            key = (h.session["id"], h.photo)
+            old = before.get((*key, bw, os.path.normcase(os.path.dirname(dst))))
+            if old is not None and os.path.normcase(old["path"]) not in done:
+                dst = old["path"]                          # la suya de antes, se llame como se llame
+            st, stem, n = os.stat(src), os.path.splitext(dst), 1
+            how = "copied"
+            while os.path.exists(dst):
+                k = known.get(os.path.normcase(dst))
+                own = k is not None and k["athlete"] == athlete_id and (k["session"], k["photo"]) == key and k["bw"] == bw
+                if os.path.normcase(dst) not in done:
+                    if own and FD.same_file(k):
+                        how = "same" if k["src"] == [st.st_size, st.st_mtime_ns] else "updated"
+                        break
+                    if (k is None or own) and FD._equal(src, dst):   # la de una copia sin apuntar
+                        how = "same"
+                        break
+                n += 1
+                dst = f"{stem[0]}-{n}{stem[1]}"                 # de otra cosa: no se pisa, va al lado
+            if how != "same":
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst + ".part")
+                if how == "updated":
+                    CP.trash([dst])
+                os.replace(dst + ".part", dst)
+            rep[how] += 1
+            done.add(os.path.normcase(dst))
+            known[os.path.normcase(dst)] = CP.entry(dst, root, athlete_id, *key, bw, src)
+            if progress:
+                progress(i + 1, len(jobs))
+    finally:
+        if cfg:
+            CP.save(cfg, doc["id"], list(known.values()))
+    if cfg and not rep["cancelled"]:
+        stale = [r for r, _why in CP.exposed(cfg, doc) if r["athlete"] == athlete_id and r["root"] == root]
+        if stale:
+            rep["removed"], rep["kept"] = CP.drop(cfg, doc["id"], stale)
+    if rep["copied"] or rep["updated"] or rep["removed"]:
+        SM.log(doc, "entrega", f"{a['name']}: {SM.count(rep['copied'] + rep['updated'], 'foto copiada', 'fotos copiadas')} a {base}"
+               + (f", {SM.count(rep['removed'], 'quitada')}" if rep["removed"] else ""))
     return rep
