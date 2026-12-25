@@ -3796,6 +3796,12 @@ class EditsView(QWidget):
             if s is None and not E.is_raw(path):
                 s = dict(EE.ORIGINAL)  # un JPG, PNG o TIFF (también un logo) se retoca tal cual
             if s is None:
+                import camera_look
+                import studio_ai_core as SAC
+                look = camera_look.look_for(path)
+                if look:
+                    s = SE.new_settings(cam_look=look, **SAC.CAM_START)
+            if s is None:
                 lin = E.load_linear(path, half=True)
                 f = PROXY_PX / max(lin.shape[:2])
                 if f < 1:

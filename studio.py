@@ -2042,6 +2042,8 @@ class StudioView(QWidget):
         self.cur = None
         self.canvas.set(msg="Elige una foto")
         self._spawn(self._thumb_loop, list(self.items))
+        import camera_look
+        self._spawn(camera_look.learn_folder, folder)       # una cámara nueva: aprende su aspecto con estas fotos
         if self.items:
             self.film.setCurrentRow(0)
 
@@ -2102,12 +2104,38 @@ class StudioView(QWidget):
         m.addAction("Crear copia virtual\tCtrl+'", self.new_virtual_copy)
         if it.copy:
             m.addAction("Quitar esta copia virtual", lambda: self.delete_virtual_copy(it))
+        if E.is_raw(it.path) and it.settings is not None:
+            a = m.addAction("Como la cámara", self.toggle_camera)
+            a.setCheckable(True)
+            a.setChecked(bool(it.settings.get("cam_look")))
         if len(self.film.selectedItems()) > 1:
             m.addSeparator()
             m.addAction("Combinar en HDR…", lambda: self.merge_photos("hdr"))
             m.addAction("Combinar en panorama…", lambda: self.merge_photos("pano"))
             m.addAction("Encuesta: verlas a la vez\tN", lambda: self.set_survey(True))
         m.exec(self.film.viewport().mapToGlobal(pos))
+
+    def toggle_camera(self):
+        """Pasa la foto del revelado de antes al de la cámara, o al revés; lo demás de la edición se queda."""
+        it = self.cur
+        if not it or not it.settings:
+            return
+        if it.settings.get("cam_look"):
+            look, ev = None, round(float(E.estimate_ev(self._proxy[it.path][0])[0]), 2) if it.path in self._proxy else 0.0
+        else:
+            import camera_look
+            look, ev = camera_look.look_for(it.path, "-"), 0.0
+            if not look:
+                self.status.setText("Aún no se sabe cómo revela esta cámara, o falta su perfil de color.")
+                return
+        self._push_history("Como la cámara")
+        it.settings.update(cam_look=look, exposure=ev)
+        self._load_controls()
+        self._save_cur()
+        if self._has_proxy(it.path, SE.source(it.settings)):
+            self.request(draft=False)
+        else:
+            self._spawn(self._load_proxy, it.path, SE.source(it.settings))
 
     # ---------------------------------------------------------- combinar fotos (S8)
     def merge_photos(self, kind: str, opts: dict | None = None, ask: bool = True):
@@ -2274,8 +2302,8 @@ class StudioView(QWidget):
         self.title.setText(it.name)
         self._load_controls()
         self._show_exif(it)
-        wide = SE.is_wide(it.settings)
-        if it.path in self._proxy and (not wide or self._proxy[it.path][2] is not None):
+        wide = SE.source(it.settings)
+        if self._has_proxy(it.path, wide):
             self.request(draft=False)
         else:
             self.canvas.set(msg="Cargando…")
@@ -2315,7 +2343,13 @@ class StudioView(QWidget):
 
     def _initial_settings(self, it: Item) -> dict:
         ph = self.events_lookup(it.path)
-        s = SE.auto_settings(ph) if ph is not None and ph.thumb else SE.new_settings()
+        known = ph is not None and ph.thumb
+        s = SE.auto_settings(ph) if known else SE.new_settings()
+        if not known:
+            import camera_look
+            s["cam_look"] = camera_look.look_for(it.path)
+            if s["cam_look"]:
+                s.update(SAC.CAM_START)
         s["ws"] = CP.work_space()  # espacio de trabajo de Ajustes › Color (S7); las ya editadas guardan el suyo
         return s
 
@@ -2327,7 +2361,12 @@ class StudioView(QWidget):
             kw["ppl"] = kw["native"] = max(full.shape[:2])
         return kw
 
-    def _load_proxy(self, path, wide: bool = False):
+    def _has_proxy(self, path: str, kind: int) -> bool:
+        """¿Está ya la imagen de la que parte ese revelado (`SE.source`)?"""
+        got = self._proxy.get(path)
+        return got is not None and (not kind or (got[2] or {}).get(kind) is not None)
+
+    def _load_proxy(self, path, wide: int = 0):
         """Proxy de la foto como siempre (sRGB recortado, `E.load_linear`) y, si `wide`, también el que no recorta
         (S7: solo para las fotos con un espacio de trabajo amplio; se carga al elegirlas o al cambiar a uno)."""
         try:
@@ -2342,34 +2381,36 @@ class StudioView(QWidget):
                 while len(self._proxy) > 6:
                     self._proxy.popitem(last=False)
             if wide:
-                self._wide_proxy(path)
+                self._wide_proxy(path, wide)
             self.proxy_ready.emit(path)
         except Exception as e:
             self.proxy_ready.emit("ERROR:" + f"{type(e).__name__}: {e}")
 
-    def _wide_proxy(self, path: str) -> np.ndarray:
-        """El proxy sin recortar (`clip=False`), al tamaño del de siempre; se guarda junto a él."""
-        lin, before, wide = self._proxy[path]
+    def _wide_proxy(self, path: str, kind: int = 1) -> np.ndarray:
+        """El proxy sin recortar (`clip=False`) o, con `kind` 2, la escena de la cámara; al tamaño del de siempre y junto a él."""
+        lin, before, more = self._proxy[path]
+        wide = (more or {}).get(kind)
         if wide is None:
-            wide = E.load_linear(path, half=True, clip=False)
+            wide = E.load_linear(path, half=True, **({"scene": True} if kind == 2 else {"clip": False}))
             f = FULL_PX / max(wide.shape[:2])
             if f < 1:  # igual que el de siempre (y que la exportación reducida)
                 wide = cv2.resize(wide, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
             wide = wide.astype(np.float32)
             if path in self._proxy:
-                self._proxy[path] = (lin, before, wide)
+                self._proxy[path] = (lin, before, {**(self._proxy[path][2] or {}), kind: wide})
         return wide
 
     def _proxy_lin(self, path: str, s: dict | None = None) -> np.ndarray:
         """El proxy para revelar con `s`: sin recortar si su espacio de trabajo es amplio (S7)."""
-        return self._wide_proxy(path) if SE.is_wide(s) else self._proxy[path][0]
+        k = SE.source(s)
+        return self._wide_proxy(path, k) if k else self._proxy[path][0]
 
     def _on_proxy(self, path):
         if path.startswith("ERROR:"):
             return self.canvas.set(msg="No se pudo abrir: " + path[6:])
         if self.cur and self.cur.path == path:
             it = self.cur
-            if getattr(it, "needs_auto_ev", False) and it.settings.get("exposure", 0) == 0:
+            if getattr(it, "needs_auto_ev", False) and not it.settings.get("cam_look") and it.settings.get("exposure", 0) == 0:
                 # primera vez que se abre: exposición automática (un RAW de discoteca sale 3–5 pasos oscuro)
                 ev, _, _ = E.estimate_ev(self._proxy[path][0])
                 it.settings["exposure"] = round(float(ev), 2)
@@ -2422,11 +2463,11 @@ class StudioView(QWidget):
             before = None
             if want_before:
                 geo = {k: s.get(k, SE.DEFAULTS[k]) for k in ("angle", "persp_focal") + SE.GEO_KEYS}
-                key = (path, lin.shape, tuple(s.get("crop", (0, 0, 1, 1))), tuple(geo.values()), cropped)
+                key = (path, lin.shape, SE.source(s), tuple(s.get("crop", (0, 0, 1, 1))), tuple(geo.values()), cropped)
                 before = self._before_cache.get(key)
                 if before is None:
                     try:
-                        neutral = SE.new_settings(crop=s.get("crop", [0.0, 0.0, 1.0, 1.0]), **geo)
+                        neutral = SE.new_settings(crop=s.get("crop", [0.0, 0.0, 1.0, 1.0]), cam_look=s.get("cam_look"), **geo)
                         before = SE.render(lin, neutral, crop=cropped, **self._dev(path))
                         self._before_cache.clear()
                         self._before_cache[key] = before
@@ -2443,8 +2484,8 @@ class StudioView(QWidget):
         if not it:
             return None
         s = copy.deepcopy(it.settings)
-        if self._full is None or self._full[0] != it.path or self._full[2] != SE.is_wide(s):
-            self._full = (it.path, SE.load_for(it.path, s, half=False, rebuild_highlights=True), SE.is_wide(s))
+        if self._full is None or self._full[0] != it.path or self._full[2] != SE.source(s):
+            self._full = (it.path, SE.load_for(it.path, s, half=False, rebuild_highlights=True), SE.source(s))
         lin = self._lens_full(it.path, self._full[1], s)  # la lente se corrige en la foto entera (S4)
         c = (self._view_crop or [0.0, 0.0, 1.0, 1.0])
         box_rot = (c[0] + box[0] * (c[2] - c[0]), c[1] + box[1] * (c[3] - c[1]),
@@ -2540,8 +2581,8 @@ class StudioView(QWidget):
         self._push_history("Espacio de trabajo")
         it.settings["ws"] = e
         self._save_cur()
-        if SE.is_wide(it.settings) and it.path in self._proxy and self._proxy[it.path][2] is None:
-            self._spawn(self._load_proxy, it.path, True)
+        if it.path in self._proxy and not self._has_proxy(it.path, SE.source(it.settings)):
+            self._spawn(self._load_proxy, it.path, SE.source(it.settings))
         else:
             self.request(draft=False)
 
@@ -3426,7 +3467,7 @@ class StudioView(QWidget):
             E.analyze(ph, E.Settings())
         self._push_history()
         keep = {k: self.cur.settings.get(k) for k in (*RT.MARK_KEYS, "lut", "lut_strength", "bw")}
-        self.cur.settings = dict(SE.auto_settings(ph), **keep)
+        self.cur.settings = dict(SE.auto_settings(ph, cam=bool(self.cur.settings.get("cam_look"))), **keep)
         self._load_controls()
         self.request(draft=False)
         self._save_timer.start(300)

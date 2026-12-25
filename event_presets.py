@@ -41,7 +41,7 @@ _PACK_TYPES = {v.lower(): k for k, v in EVENTS.items()}
 
 # lo que ya decide EVENTS en cada foto: nunca viene de un preset
 CORRECTION = {"wb_k", "wb_tint", "wb_asshot", "nr_luma", "nr_color", "sharpen", "sharpen_radius", "sharpen_detail",
-              "sharpen_mask", "angle", "crop", "crop_ratio", "ws", "rating", "flag", "label", "client", "profile"}
+              "sharpen_mask", "angle", "crop", "crop_ratio", "ws", "cam_look", "rating", "flag", "label", "client", "profile"}
 _CORR_PRE = ("persp_", "lens_", "ca_", "ai", "_")
 LOCAL = ("highlights", "shadows", "clarity", "texture", "dehaze")
 # lo que un preset de Studio puede traer y al lote no se le pone: se dice

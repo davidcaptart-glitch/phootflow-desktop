@@ -116,14 +116,29 @@ DEFAULTS.update(WB.DEFAULTS)
 # Espacio de trabajo (S7): primarias en que se hace la escena (balance, tono, color). "srgb" = como siempre; uno
 # amplio conserva lo que se sale de sRGB (con `engine.load_linear(clip=False)`) hasta el espacio de salida.
 DEFAULTS["ws"] = CS.DEFAULT
+# Punto de partida «como la cámara» (camera_look.look_for): None = el revelado de siempre. De cada foto, fuera de los presets
+DEFAULTS["cam_look"] = None
 
 
 def is_wide(s: dict | None) -> bool:
     return CS.valid((s or {}).get("ws")) != CS.DEFAULT
 
 
+def source(s: dict | None) -> int:
+    """De qué imagen parte el revelado `s`: 0 la de siempre, 1 sin recortar (espacio amplio), 2 la escena de la cámara. Las tres
+    son distintas: quien guarde una en caché tiene que distinguirlas."""
+    look = (s or {}).get("cam_look")
+    if look:
+        import camera_look
+        if camera_look.usable(look):
+            return 2
+    return 1 if is_wide(s) else 0
+
+
 def load_for(path: str, s: dict | None, half: bool, rebuild_highlights: bool = False) -> np.ndarray:
-    """`engine.load_linear` para revelar con `s`: sin recortar si su espacio de trabajo es amplio."""
+    """`engine.load_linear` para revelar con `s` (la imagen que dice `source`)."""
+    if source(s) == 2:
+        return E.load_linear(path, half=half, rebuild_highlights=rebuild_highlights, scene=True)
     if is_wide(s):
         return E.load_linear(path, half=half, rebuild_highlights=rebuild_highlights, clip=False)
     return E.load_linear(path, half=half, rebuild_highlights=rebuild_highlights)
@@ -922,6 +937,11 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     s = mono_settings(dict(DEFAULTS, **s))
     if LN.active(s):  # corrección de lente (S4): viñeteo y aberración cromática, sobre el lineal de la foto entera
         lin = LN.lens_stage(lin, s)
+    if source(s) == 2:  # como la cámara: la exposición, antes de su curva; lo demás, sobre la foto ya con su aspecto
+        import camera_look
+        low = max(0.0, -float(s["highlights"]) / 100)        # recuperar luces: parte, en el RAW
+        lin = camera_look.base(lin, s["cam_look"], float(s["exposure"]), low)
+        s, display = dict(s, exposure=0.0, cam_look=None, highlights=s["highlights"] * (0.5 if low else 1.0)), True
     if NF.flash_active(s):  # flash simulado y recuperación de luces del sujeto (night_fx), sobre el lineal
         lin = NF.flash_stage(lin, s, key)
     ppl = float(ppl or max(lin.shape[:2]))
@@ -1209,14 +1229,22 @@ def export_events(ph: E.Photo, s: dict, st: E.Settings, out_dir: str, version: s
 
 # ------------------------------------------------------------------ auto y puentes con Events
 
-def auto_settings(ph: E.Photo) -> dict:
-    """Ajuste automático de partida a partir del análisis de Events (exposición en caras, giro, recorte)."""
-    s = new_settings(exposure=round(float(ph.ev), 2), angle=round(float(ph.angle), 1))
+def auto_settings(ph: E.Photo, cam: bool = True) -> dict:
+    """Ajuste automático de partida a partir del análisis de Events (exposición en caras, giro, recorte). `cam`: como la cámara, si
+    esa foto lo admite (`camera_look.look_for`): su luz ya es la buena y los reguladores quedan a cero."""
+    look = None
+    if cam:
+        import camera_look
+        look = camera_look.look_for(ph.path, os.path.dirname(os.path.dirname(ph.preview_path)) if ph.preview_path else "")
+    s = new_settings(exposure=0.0 if look else round(float(ph.ev), 2), angle=round(float(ph.angle), 1))
+    if look:
+        s["cam_look"] = look
     if ph.crops and ph.best in ph.crops:
         s["crop"] = list(ph.crops[ph.best])
         s["crop_ratio"] = ph.best
-    s["highlights"] = -25 if ph.clipped > 0.01 else -10
-    s["shadows"] = 15
+    if not look:
+        s["highlights"] = -25 if ph.clipped > 0.01 else -10
+        s["shadows"] = 15
     s["nr_luma"] = int(np.clip(ph.noise_y * 255 * 6, 0, 60)) if ph.noise_y else 15
     s["nr_color"] = 35
     return s
@@ -1226,6 +1254,10 @@ def from_style(base: dict, style: dict) -> dict:
     """Convierte un preset/estilo de Events en ajustes de Studio (aproximado)."""
     s = dict(base)
     sty = dict(S.BASE, **style)
+    cam = style.get("cam")
+    if s.get("cam_look") and cam:       # como lo hace EVENTS: del tipo de sesión, solo lo que cambia sobre el neutro
+        sty["contrast"] = float(cam.get("contrast", sty["contrast"])) + float(sty["contrast"]) - float(cam.get("cal", sty["contrast"]))
+        sty["saturation"] = float(sty["saturation"]) / S.BASE["saturation"]
     s["contrast"] = int(np.clip((sty["contrast"] - 0.28) * 250, -100, 100))
     s["saturation"] = int(np.clip((sty["saturation"] - 1.0) * 200, -100, 100))
     s["temp"] = int(np.clip(sty.get("warmth", 0) * 6, -100, 100))
@@ -1372,7 +1404,7 @@ def list_presets(cfg_dir: str) -> dict[str, dict]:
     return out
 
 
-PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "wb_asshot", "ws", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
+PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "wb_asshot", "ws", "cam_look", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:

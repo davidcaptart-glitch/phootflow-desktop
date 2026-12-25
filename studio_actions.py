@@ -52,7 +52,7 @@ class ViewHost:
                 return v._proxy_lin(path, s)
             except KeyError:           # la ventana lo soltó entretanto (guarda pocos)
                 pass
-        k = (path, SE.is_wide(s))
+        k = (path, SE.source(s))
         if k not in self._lins:
             self._lins[k] = SAC.load_proxy(*k)
             while len(self._lins) > 2:
@@ -72,7 +72,7 @@ class ViewHost:
         v = self.v
         if it is v.cur:
             if it.path not in v._proxy:
-                v._load_proxy(it.path, False)      # aún «Cargando…»: con ella llega la exposición automática
+                v._load_proxy(it.path, SE.source(it.settings))      # aún «Cargando…»: con ella llega la exposición automática
             if it.path not in v._proxy:
                 raise SAC.ToolError(f"No se pudo abrir «{SAC.photo_id(it)}».")
             return it.settings

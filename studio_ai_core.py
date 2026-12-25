@@ -55,9 +55,10 @@ def _r(v, n: int = 1) -> float:
 
 
 # ------------------------------------------------------------------ la foto
-def load_proxy(path: str, wide: bool = False) -> np.ndarray:
+def load_proxy(path: str, kind: int = 0) -> np.ndarray:
     """La foto en lineal al tamaño del proxy de la ventana (lo mismo que `StudioView._load_proxy`)."""
-    lin = E.load_linear(path, half=True, clip=False) if wide else E.load_linear(path, half=True)
+    kw = {"scene": True} if kind == 2 else {"clip": False} if kind else {}
+    lin = E.load_linear(path, half=True, **kw)
     f = PROXY_PX / max(lin.shape[:2])
     if f < 1:
         lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
@@ -80,7 +81,7 @@ class Ctx:
         try:
             if self._lin_of is not None:
                 return self._lin_of(s)
-            wide = SE.is_wide(s)
+            wide = SE.source(s)
             if wide not in self._lin:
                 self._lin[wide] = load_proxy(self.path, wide)
             return self._lin[wide]
@@ -138,13 +139,21 @@ def _noise(img: np.ndarray) -> float:
     return E.noise_sigma(E._luma(img)) * 255
 
 
+CAM_START = {"nr_luma": 25, "nr_color": 35}      # como la cámara, que también limpia el ruido
+
+
 def initial(ctx: Ctx, ph=None) -> dict:
     """Los ajustes con los que Studio abre una foto por primera vez: los del análisis de Events si lo hay y, si no,
     los neutros con la exposición automática."""
     import color_prefs as CP
     s = SE.auto_settings(ph) if ph is not None and getattr(ph, "thumb", None) else SE.new_settings()
     s["ws"] = CP.work_space()
-    if ph is None and s["exposure"] == 0:
+    if ph is None or not getattr(ph, "thumb", None):
+        import camera_look
+        s["cam_look"] = camera_look.look_for(ctx.path)
+        if s["cam_look"]:
+            s.update(CAM_START)
+    if ph is None and s["exposure"] == 0 and not s["cam_look"]:
         s["exposure"] = round(float(E.estimate_ev(ctx.lin())[0]), 2)
     return s
 
@@ -322,7 +331,7 @@ def sliders() -> dict:
 
 
 SLIDERS = sliders()
-_READ = ("crop", "crop_ratio", "bw", "bw_style", "lut", "lut_strength", "masks", "ws", "profile", "persp_focal",
+_READ = ("cam_look", "crop", "crop_ratio", "bw", "bw_style", "lut", "lut_strength", "masks", "ws", "profile", "persp_focal",
          "lens_prof_data", "wb_asshot", *SE.CURVE_KEYS, *MARKS)
 
 
@@ -757,7 +766,7 @@ def remove_mask(s: dict, ctx: Ctx, index: int) -> Change:
 
 def reset(s: dict) -> dict:
     """Los ajustes neutros con la valoración de la foto (que no es un ajuste)."""
-    return SE.new_settings(**{k: s.get(k) for k in MARKS})
+    return SE.new_settings(cam_look=s.get("cam_look"), **{k: s.get(k) for k in MARKS})
 
 
 # ------------------------------------------------------------------ comprobar: qué ha empeorado

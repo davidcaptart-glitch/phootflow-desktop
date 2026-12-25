@@ -70,16 +70,18 @@ def _enc(y):
     return np.where(y <= 0.0031308, 12.92 * y, 1.055 * np.power(np.maximum(y, 1e-9), 1 / 2.4) - 0.055).astype(np.float32)
 
 
-def shoulder(x: np.ndarray) -> np.ndarray:
-    """Lo que pasa de `KNEE` se acerca a 1 sin llegar: el RAW guarda luces que el JPG corta."""
-    return np.where(x <= KNEE, x, 1 - (1 - KNEE) * np.exp(-(x - KNEE) / (1 - KNEE))).astype(np.float32)
+def shoulder(x: np.ndarray, recover: float = 0.0) -> np.ndarray:
+    """Lo que pasa de `KNEE` se acerca a 1 sin llegar: el RAW guarda luces que el JPG corta. `recover` (0..1, las altas luces de
+    STUDIO hacia abajo): el codo empieza antes y el techo baja, donde la curva aún separa los tonos."""
+    k, top = KNEE - 0.42 * recover, 1 - 0.35 * recover
+    return np.where(x <= k, x, top - (top - k) * np.exp(-(x - k) / (top - k))).astype(np.float32)
 
 
-def render(scene: np.ndarray, pr, model: dict | None, ev: float) -> np.ndarray:
+def render(scene: np.ndarray, pr, model: dict | None, ev: float, recover: float = 0.0) -> np.ndarray:
     """Escena (ProPhoto lineal, `dcp.scene`) → sRGB codificado 0..1, por franjas."""
     out = np.empty_like(scene, dtype=np.float32)
     grid = np.linspace(0, 1, 4096)
-    curve = np.interp(shoulder(np.minimum(grid * 8, 8)), pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)   # entrada 0..8
+    curve = np.interp(shoulder(np.minimum(grid * 8, 8), recover), pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)   # entrada 0..8
     fine = np.interp(grid / 8, pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)                           # 0..1/8, para las sombras
     m = dcp.PROPHOTO_TO_SRGB.astype(np.float32)
 
@@ -275,6 +277,7 @@ def offsets(photos: list, models: dict, even: bool = True) -> dict:
 
 def session(photos: list, st) -> dict | None:
     """Lo que `calibrate_session` guarda en el estilo; los modelos de una sesión no cambian una vez aprendidos."""
+    import engine as E
     path = os.path.join(os.path.dirname(st.cache_dir), FILE) if st.cache_dir else ""
     known = {}
     try:
@@ -283,9 +286,11 @@ def session(photos: list, st) -> dict | None:
         known = d["models"] if d.get("v") == VERSION else {}
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    models = learn(photos, known)
+    mine = {key_of(p.path) for p in photos if E.is_raw(p.path)}
+    models = learn(photos, {**{k: m for k, m in known_models().items() if k in mine}, **known})
     if not models:
         return None
+    keep_models(models)
     if path and models != known:
         try:
             with open(path + ".part", "w", encoding="utf-8") as f:
@@ -381,3 +386,119 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
             json.dump(have, f, ensure_ascii=False)
         os.replace(index + ".part", index)
     return n
+
+
+# ------------------------------------------------------------------ STUDIO, EDITS y GRAPHICS: el mismo punto de partida
+
+STORE = "camaras.json"
+_STORE: dict = {"sig": None, "models": {}}
+_TRIED: set = set()
+
+
+def _store_file() -> str:
+    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", STORE)
+
+
+def known_models() -> dict:
+    """Los modelos ya aprendidos en este equipo ({cámara|estilo: modelo}): cada cámara se ve siempre igual."""
+    p = _store_file()
+    try:
+        s = os.stat(p)
+        sig = (p, s.st_mtime_ns, s.st_size)
+        if _STORE["sig"] != sig:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+            _STORE.update(sig=sig, models=dict(d["models"]) if d.get("v") == VERSION else {})
+        return _STORE["models"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def keep_models(models: dict) -> None:
+    """Guarda los nuevos; los que ya había no cambian."""
+    old = known_models()
+    if all(k in old for k in models):
+        return
+    p = _store_file()
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".part", "w", encoding="utf-8") as f:
+            json.dump({"v": VERSION, "models": {**models, **old}}, f, ensure_ascii=False)
+        os.replace(p + ".part", p)
+    except OSError:
+        pass
+
+
+def _read(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def look_for(path: str, work: str = "") -> dict | None:
+    """El punto de partida «como la cámara» de un RAW que se abre por primera vez en STUDIO, EDITS o GRAPHICS, o None. Va con los
+    ajustes de la foto (`cam_look`), entero: no cambia aunque luego se aprenda otra cosa. Si la carpeta es una sesión de EVENTS, lo
+    que diga la sesión (la luz igualada también). `work`: la carpeta `.phootflow` de esa sesión."""
+    import engine as E
+    if not E.is_raw(path) or path in E.PREVIEW_ONLY or path in E._DNG_OF:
+        return None
+    work = work or os.path.join(os.path.dirname(path), "Editadas", ".phootflow")
+    row = {}
+    if os.path.exists(os.path.join(work, "analisis.json")):
+        if not _read(os.path.join(work, "ajustes.json")).get("cam_match"):
+            return None                                 # sesión editada con el revelado de antes
+        shown_ = _read(os.path.join(work, "previas", SHOWN))
+        row = shown_.get(os.path.splitext(os.path.basename(path))[0]) or {}
+    if profile_of(path) is None:
+        return None
+    key = key_of(path)
+    d = _read(os.path.join(work, FILE))
+    m = (d.get("models") or {}).get(key) if d.get("v") == VERSION else None
+    m = m or known_models().get(key)
+    if not m:
+        return None
+    ev = float(row["sig"][0]) - float(m["e0"]) if isinstance(row, dict) and row.get("sig") else 0.0
+    mk, mo = E.camera_of(path)
+    return {"v": VERSION, "camera": [mk, mo, E.camera_style(path)], "model": m, "ev": round(ev, 2)}
+
+
+def learn_folder(folder: str) -> bool:
+    """Aprende las cámaras de una carpeta que aún no se conocen (en segundo plano: unos 15 s). True si ha aprendido alguna."""
+    import engine as E
+    old = known_models()
+    try:
+        ps = [E.Photo(os.path.join(folder, n)) for n in sorted(os.listdir(folder)) if E.is_raw(n)]
+    except OSError:
+        return False
+    if len(ps) < MIN_PAIRS or key_of(ps[0].path) in old or folder in _TRIED:
+        return False
+    _TRIED.add(folder)
+    got = learn(ps[::max(1, len(ps) // 60)], old)
+    keep_models(got)
+    return len(got) > len(old)
+
+
+def _look_profile(look: dict | None):
+    if not look or look.get("v") != VERSION:
+        return None
+    try:
+        pr = dcp.style_profile(*look["camera"])
+    except Exception:  # noqa: BLE001
+        return None
+    return pr if pr is not None and pr.curve is not None else None
+
+
+def usable(look: dict | None) -> bool:
+    """¿Se puede revelar así en este equipo? (en otro sin el perfil de la cámara sale como siempre)."""
+    return _look_profile(look) is not None
+
+
+def base(scene: np.ndarray, look: dict, ev: float = 0.0, recover: float = 0.0) -> np.ndarray:
+    """Escena → sRGB lineal como la cámara, con `ev` pasos más o menos dados ANTES de la curva: así bajar la luz recupera del RAW lo
+    que el JPG perdió."""
+    m = look["model"]
+    y = render(scene, _look_profile(look), m, float(m["e0"]) + float(look.get("ev") or 0.0) + float(ev), recover)
+    return np.where(y <= 0.04045, y / 12.92, np.power((y + 0.055) / 1.055, 2.4)).astype(np.float32)

@@ -245,6 +245,8 @@ def size_label(d: dict) -> str:
 def base_el(kind: str, x: float, y: float, w: float, h: float, **kw) -> dict:
     el = {"id": new_id(), "type": kind, "x": float(x), "y": float(y), "w": float(w), "h": float(h), "rot": 0.0,
           "opacity": 1.0, "hidden": False, "locked": False, "name": ""}
+    if kind == "image":
+        el["as_camera"] = True          # un RAW sale como en su cámara; las fotos puestas antes no lo llevan y no cambian
     el.update(kw)
     return el
 
@@ -780,16 +782,27 @@ def list_designs(folder: str) -> list[tuple[str, dict]]:
 
 # ------------------------------------------------------------------ fotos
 
-def load_rgb(path: str, max_side: int = 0) -> np.ndarray | None:
+def load_rgb(path: str, max_side: int = 0, as_camera: bool = False) -> np.ndarray | None:
     """Foto como RGB uint8. Los RAW se revelan como en Events: balance y perfil de la cámara (DCP),
-    exposición automática y curva base filmic. Sin tocar el original."""
+    exposición automática y curva base filmic; con `as_camera`, con la luz y el color que les dio su cámara
+    (`camera_look`). Sin tocar el original."""
     from PIL import Image, ImageOps
     import engine as E
     try:
         if E.is_raw(path) and E.rawpy is not None:
-            lin = E.load_linear(path, half=bool(max_side and max_side <= 3000))
-            ev = E.estimate_ev(lin)[0]
-            im = Image.fromarray((E.tone(lin, ev) * 255 + 0.5).astype(np.uint8))
+            import studio_engine as SE
+            half = bool(max_side and max_side <= 3000)
+            s = None
+            if as_camera:
+                import camera_look
+                look = camera_look.look_for(path)
+                s = SE.new_settings(cam_look=look, nr_luma=25, nr_color=35) if look else None
+            if s and SE.source(s) == 2:
+                y = SE.render(SE.load_for(path, s, half=half), s, crop=False, key=path + "#graphics", native=SE.native_long(path) or None)
+            else:
+                lin = E.load_linear(path, half=half)
+                y = E.tone(lin, E.estimate_ev(lin)[0])
+            im = Image.fromarray((np.clip(y, 0, 1) * 255 + 0.5).astype(np.uint8))
         else:
             im = Image.open(path)
             if max_side:
@@ -1521,11 +1534,12 @@ class ImageCache:
         self.notify = None
 
     # ---------------------------------------------------------- decodificar
-    def _base_rgb(self, path: str, need: int):
+    def _base_rgb(self, path: str, need: int, cam: bool = False):
+        slot = (path, "camera") if cam else path
         with self.lock:
-            hit = self.base.get(path)
+            hit = self.base.get(slot)
             if hit is not None and (hit[1] or max(hit[0].shape[:2]) >= need):
-                self.base.move_to_end(path)
+                self.base.move_to_end(slot)
                 return hit[0]
         if need <= 256 and hit is None:   # miniaturas: directo, sin guardar una base grande
             import engine as E
@@ -1538,13 +1552,13 @@ class ImageCache:
                         return cv2.cvtColor(a, cv2.COLOR_BGR2RGB)
                 except Exception:
                     pass
-            return load_rgb(path, need)
+            return load_rgb(path, need, cam)
         side = max(need, self.BASE_MIN)
-        a = load_rgb(path, side)
+        a = load_rgb(path, side, cam)
         if a is None:
             return None
         with self.lock:
-            self.base[path] = (a, max(a.shape[:2]) < side * 0.98)
+            self.base[slot] = (a, max(a.shape[:2]) < side * 0.98)
             while len(self.base) > self.base_limit:
                 self.base.popitem(last=False)
         return a
@@ -1552,7 +1566,8 @@ class ImageCache:
     def _make(self, key):
         from PySide6.QtGui import QImage
         path, max_side, bw, look, art, adj = key
-        a = self._base_rgb(path, max_side)
+        adj = dict(adj or ())
+        a = self._base_rgb(path, max_side, bool(adj.pop("_camera", 0)))
         if a is None:
             return None
         if max(a.shape[:2]) > max_side * 1.05:
@@ -1569,7 +1584,7 @@ class ImageCache:
             f = FX.artistic(a.astype(np.float32) / 255, art[0], art[1], art[2])
             a = (np.clip(f, 0, 1) * 255 + 0.5).astype(np.uint8)
         if adj:
-            a = adjust_rgb(a, dict(adj))
+            a = adjust_rgb(a, adj)
         if bw:
             g = cv2.cvtColor(np.ascontiguousarray(a[..., :3]), cv2.COLOR_RGB2GRAY)
             g = np.stack([g] * 3, 2)
@@ -1649,6 +1664,7 @@ class ImageCache:
             for k in [k for k in self.d if k[0] == path]:
                 del self.d[k]
             self.base.pop(path, None)
+            self.base.pop((path, "camera"), None)
             self.failed.discard(path)
 
     def full_size(self, path: str) -> tuple[int, int]:
@@ -2125,7 +2141,9 @@ def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px:
             art = el.get("art") or {}
             akey = (art["kind"], float(art.get("amount", 100)), float(art.get("detail", 50))) \
                 if art.get("kind") else None
-            adj = el.get("adj") or {}
+            adj = dict(el.get("adj") or {})
+            if el.get("as_camera") and os.path.splitext(el["path"])[1].lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+                adj["_camera"] = 1
             adjkey = tuple(sorted((k, int(v)) for k, v in adj.items() if v)) or None
             img = cache.get(el["path"], min(step, max_img), bool(el.get("bw")), el.get("look", ""), akey,
                             wait=wait, adj=adjkey)

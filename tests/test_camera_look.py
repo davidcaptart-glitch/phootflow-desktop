@@ -15,6 +15,7 @@ import dcp
 import engine as E
 
 KEY = "ACME X1|Standard"
+KNOWN = CL.known_models
 
 
 def profile(curve=True):
@@ -209,6 +210,87 @@ class Engine(Base):
         st.style["cam"]["base"] = {"F001": 2.0}
         self.assertAlmostEqual(CL.exposure(photo(1), st, TRUE), 1.2)
         self.assertAlmostEqual(CL.exposure(photo(1, ev=2.5), st, TRUE), 1.7)
+
+
+class OtherModules(Base):
+    """STUDIO, EDITS y EVENTS parten de lo mismo; lo ya editado no lo lleva."""
+
+    def setUp(self):
+        super().setUp()
+        for target, value in ((CL, {"known_models": lambda: {KEY: TRUE}}), (dcp, {"style_profile": lambda *a: self.pr})):
+            for k, v in value.items():
+                m = mock.patch.object(target, k, v)
+                m.start()
+                self.addCleanup(m.stop)
+        self.dir = tempfile.mkdtemp()
+        self.raw = os.path.join(self.dir, "F001.ARW")
+
+    def work(self, **values):
+        wd = os.path.join(self.dir, "Editadas", ".phootflow")
+        os.makedirs(os.path.join(wd, "previas"), exist_ok=True)
+        for n, d in (("analisis.json", {}), ("ajustes.json", values), (os.path.join("previas", CL.SHOWN), {"F001": {"sig": [0.9, 0, 0]}})):
+            with open(os.path.join(wd, n), "w", encoding="utf-8") as f:
+                json.dump(d, f)
+
+    def test_who_gets_it(self):
+        self.assertEqual(CL.look_for(self.raw)["ev"], 0.0)                 # carpeta sin sesión
+        self.work(cam_match=True)
+        self.assertAlmostEqual(CL.look_for(self.raw)["ev"], -0.3)          # la luz igualada en EVENTS
+        self.work(quality=90)
+        self.assertIsNone(CL.look_for(self.raw))                           # editada con el revelado de antes
+        self.assertIsNone(CL.look_for(os.path.join(self.dir, "F001.JPG")))
+
+    def test_studio_at_zero_is_the_camera(self):
+        import studio_engine as SE
+        x = cv2.resize(scene(3), (320, 240), interpolation=cv2.INTER_NEAREST)
+        s = SE.new_settings(cam_look=CL.look_for(self.raw), sharpen=0)
+        self.assertEqual(SE.source(s), 2)
+        got = SE.render(x, s, crop=False)
+        self.assertLess(np.abs(got - CL.render(x, self.pr, TRUE, 1.2)).mean(), 0.006)
+        self.assertGreater(SE.render(x, dict(s, exposure=1.0), crop=False).mean(), got.mean() + 0.05)
+        self.assertEqual(SE.source(SE.new_settings()), 0)
+        self.assertNotIn("cam_look", set(SE.DEFAULTS) - SE.PRESET_KEYS_EXCLUDED)
+
+    def test_lowering_recovers_what_the_jpg_burnt(self):
+        import studio_engine as SE
+        x = np.full((120, 160, 3), 0.5, np.float32)
+        x[:, 80:] = 0.7                                                    # dos blancos que el JPG daría iguales
+        s = SE.new_settings(cam_look=CL.look_for(self.raw), sharpen=0)
+        step = lambda **k: float(np.ptp(SE.render(x, dict(s, **k), crop=False)[60, (20, 140), 1]))  # noqa: E731
+        self.assertGreater(step(exposure=-2), step() * 1.5)
+        self.assertGreater(step(highlights=-100), step() * 1.2)
+
+    def test_edits_same_base(self):
+        import edits_engine as EE
+        import studio_engine as SE
+        x = cv2.resize(scene(3), (320, 240), interpolation=cv2.INTER_NEAREST)
+        s = SE.new_settings(cam_look=CL.look_for(self.raw), sharpen=0)
+        asked = []
+        with mock.patch.object(E, "load_linear", lambda path, half, rebuild_highlights=False, clip=True, scene=False: asked.append(scene) or x):
+            got = EE.render_base(self.raw, s, True)
+            EE.render_base(self.raw, SE.new_settings(), True)
+        self.assertEqual(asked, [True, False])
+        self.assertLess(np.abs(got - SE.render(x, s, crop=False)).mean(), 0.004)
+
+    def test_graphics_only_new_photos(self):
+        import graphics_engine as G
+        x = cv2.resize(scene(3), (320, 240), interpolation=cv2.INTER_NEAREST)
+        asked = []
+        el = G.base_el("image", 0, 0, 10, 10, path=self.raw)
+        self.assertTrue(el["as_camera"])
+        with mock.patch.object(E, "load_linear", lambda path, half, rebuild_highlights=False, clip=True, scene=False: asked.append(scene) or x):
+            new, old = G.load_rgb(self.raw, 0, True), G.load_rgb(self.raw)
+        self.assertEqual(asked, [True, False])
+        self.assertLess(abs(new.mean() / 255 - CL.render(x, self.pr, TRUE, 1.2).mean()), 0.01)
+        self.assertGreater(abs(float(new.mean()) - float(old.mean())), 1)
+
+    def test_store_never_changes_a_known_camera(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(CL, "_store_file", lambda: os.path.join(d, "c.json")), \
+                mock.patch.object(CL, "known_models", KNOWN):
+            CL.keep_models({KEY: TRUE})
+            CL.keep_models({KEY: dict(TRUE, e0=9.0), "B|x": TRUE})
+            self.assertEqual(CL.known_models()[KEY]["e0"], 1.2)
+            self.assertIn("B|x", CL.known_models())
 
 
 class Window(Base):

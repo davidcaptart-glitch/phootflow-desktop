@@ -88,7 +88,10 @@ def work_dir(out_dir: str) -> str:
 def studio_start(ph, style: dict) -> dict:
     """Ajustes de Studio equivalentes a la edición de Events de esta foto."""
     import studio_engine as SE
-    init = SE.from_style(SE.auto_settings(ph), style)
+    init = SE.from_style(SE.auto_settings(ph, cam=bool(style.get("cam"))), style)
+    if init.get("cam_look"):            # la luz puesta a mano en EVENTS va en el regulador
+        import camera_look
+        init["exposure"] = round(init["exposure"] + camera_look.by_hand(ph, style["cam"]), 2)
     if style.get("cube"):
         init.update(lut=style["cube"], lut_strength=int(100 * float(style.get("cube_strength", 1.0))))
     return init
@@ -817,7 +820,7 @@ def render_studio_review(path: str, s: dict, bw: bool, long_px: int = 1600) -> n
     largo del original y la curva de las ya reveladas (JPEG…); si no, un JPEG saldría con la curva de un RAW.
     bw=True: tal como se exportará (con su B/N de Studio si lo tiene); el recorte lo aplica la revisión."""
     import studio_engine as SE
-    lin = E.load_linear(path, half=True)
+    lin = SE.load_for(path, s, half=True) if SE.source(s) == 2 else E.load_linear(path, half=True)
     f = long_px / max(lin.shape[:2])
     if f < 1:
         import cv2

@@ -256,7 +256,8 @@ def render_base(path: str, s: dict, full: bool, max_px: int | None = None, key: 
     """Imagen de partida sin recortar: el revelado `s` o, con `_original`, el archivo tal cual."""
     if s.get("_original") and not E.is_raw(path):
         return load_original(path, None if full else max_px)
-    lin = E.load_linear(path, half=not full, rebuild_highlights=full)
+    lin = SE.load_for(path, s, half=not full, rebuild_highlights=full) if SE.source(s) == 2 \
+        else E.load_linear(path, half=not full, rebuild_highlights=full)
     if max_px and not full:
         f = max_px / max(lin.shape[:2])
         if f < 1:

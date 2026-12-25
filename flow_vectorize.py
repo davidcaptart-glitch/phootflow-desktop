@@ -25,7 +25,7 @@ def can_convert(el: dict | None) -> bool:
 
 def source_of(el: dict, max_side: int = 2000):
     """La foto como RGB con el encuadre del marco (None si no se puede abrir)."""
-    rgb = G.load_rgb(el["path"], max_side)
+    rgb = G.load_rgb(el["path"], max_side, bool(el.get("as_camera")))
     return None if rgb is None else G.crop_for(el, rgb)
 
 

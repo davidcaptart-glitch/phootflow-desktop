@@ -259,7 +259,7 @@ class Ventana(unittest.TestCase):
         it = v.cur
         self.assertEqual(it.settings["ws"], "prophoto")            # foto nueva: el de Ajustes
         lin, _before, wide = v._proxy[it.path]
-        self.assertIs(v._proxy_lin(it.path, it.settings), wide)
+        self.assertIs(v._proxy_lin(it.path, it.settings), wide[1])
         self.assertIs(v._proxy_lin(it.path, SE.new_settings()), lin)
         v.set_work_space("srgb")
         self.assertEqual(it.settings["ws"], "srgb")
@@ -322,7 +322,7 @@ class Proxy(unittest.TestCase):
             w = v._proxy_lin(self.path, SE.new_settings(ws="prophoto"))
             self.assertLess(float(w.min()), -0.01)
             self.assertIs(v._proxy[self.path][0], lin)
-            self.assertIs(v._proxy[self.path][2], w)
+            self.assertIs(v._proxy[self.path][2][1], w)
 
     def test_vista_y_exportacion_mismo_lineal(self):
         import cv2

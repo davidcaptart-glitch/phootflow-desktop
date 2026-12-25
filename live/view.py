@@ -970,7 +970,7 @@ class LiveView(QWidget):
         import studio_engine as SE
         ph = self.s.photos[os.path.basename(path)]
         style = ph.live_style or self.s.st.style                # lo mismo que hace la revisión de Events, con el estilo de aquí
-        init = SE.from_style(SE.auto_settings(ph), style)
+        init = SE.from_style(SE.auto_settings(ph, cam=False), style)
         if style.get("cube"):
             init.update(lut=style["cube"], lut_strength=int(100 * float(style.get("cube_strength", 1.0))))
         self.host.open_in("studio", path, SPACE.env, True, init=init)
