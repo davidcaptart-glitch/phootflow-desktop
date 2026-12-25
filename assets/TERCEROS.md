@@ -9,6 +9,8 @@
   [OpenCV Zoo](https://huggingface.co/opencv/face_recognition_sface), Apache-2.0, para reconocer personas en Events.
   Se descarga al usarlo (39 MB) y se comprueba su SHA-256. Las caras conocidas se guardan solo en este equipo.
 - Paquetes: onnxruntime (Microsoft, MIT), mediapipe (Google, Apache-2.0).
+- Archivos de otros programas: psd-tools (Mikhail Korobov y Kota Yamaguchi, MIT) con attrs (Hynek Schlawack, MIT) para PSD; pypdfium2 (BSD-3-Clause / Apache-2.0) con
+  PDFium (Google, BSD-3-Clause / Apache-2.0) para leer PDF y AI. Las licencias de lo que lleva PDFium van dentro del paquete.
 - Fórmulas de revelado de Studio (curva base, tono local, OkLab/OkLCh, mezclador HSL, gradación, curva paramétrica) y los 18 presets originales: portados de [LightCraft](https://github.com/storytold/lightcraft) (MIT o Apache-2.0). Desde S1 (16-12-2026) también neblina, base de altas luces/sombras, claridad, textura, nitidez, ruido de luminancia, curva de fotos ya reveladas, hombro de la exposición y viñeta, de LightCraft y de [craft-libs](https://github.com/storytold/craft-libs) `crates/develop` (© ArtCraft Team y colaboradores, MIT o Apache-2.0).
 - Modelo `selfie_multiclass_256x256.tflite` de MediaPipe (Google, Apache-2.0) para las máscaras de personas: se descarga al usarlo.
 - Modelo de borrado `lama_fp32.onnx` de Edits: [LaMa](https://github.com/advimman/lama) (Samsung AI Center, Apache-2.0), exportado a ONNX por [Carve](https://huggingface.co/Carve/LaMa-ONNX) (Apache-2.0). Se descarga al usarlo (208 MB) y se comprueba su SHA-256.
