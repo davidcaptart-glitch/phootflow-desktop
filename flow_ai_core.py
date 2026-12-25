@@ -196,6 +196,26 @@ def read(doc, ctx: Ctx, page: int = -1) -> dict:
     return {"document": doc_info(doc, page)}
 
 
+def new_info(doc: dict) -> dict:
+    """Lo que vuelve al crear el documento: lo que hace falta para empezar a escribir (medida, unidad, márgenes,
+    sangrado, cuántas páginas, los estilos por nombre y lo que trae la plantilla), sin la ficha de cada página ni cada
+    estilo entero. El documento entero (`doc_info`) ocupaba en un álbum de 24 páginas miles de tokens y dejaba los
+    encargos de Flow sin caber enteros al aprender; el resto se lee con flow.doc.read."""
+    full = doc_info(doc, 0)
+    used = [p for p in full["pages"] if p["count"]]
+    out = {k: full[k] for k in ("id", "name", "kind", "unit", "width", "height", "layout") if k in full}
+    out["pages"] = len(full["pages"])
+    if used:
+        out["with_content"] = used[:3]
+    out["styles"] = {"para": [s["id"] for s in full["styles"]["para"]],
+                     "char": [s["id"] for s in full["styles"]["char"]]}
+    for k in ("production", "brand", "toc"):
+        if full.get(k):
+            out[k] = full[k]
+    out["more"] = "Cada página y cada estilo, con flow.doc.read."
+    return out
+
+
 def templates(doc, ctx: Ctx) -> dict:
     import flow_templates as FTP
     return {"templates": [{"id": t[0], "name": t[1], "group": t[2], "hint": t[3]} for t in FTP.TEMPLATES],

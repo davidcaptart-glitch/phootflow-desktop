@@ -98,7 +98,7 @@ class Host(GH.Host):
         if action_id == "flow.doc.new":
             self.ctx.page = 0
             self.load_design(FC.new_document(self.ctx, **args), name)
-            return AB.Result(True, "done", FC.read(self.d, self.ctx))
+            return AB.Result(True, "done", {"document": FC.new_info(self.d)})
         if self.d is None and action_id not in NO_DOC:
             raise FC.ToolError("Aún no hay documento: créalo con flow.doc.new.")
         if action_id in NEW:                                  # combinar: otro documento, el del encargo no cambia

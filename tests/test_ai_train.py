@@ -224,6 +224,19 @@ class FlowEngineForTheAi(unittest.TestCase):
         self.assertTrue(r.ok, getattr(r, "text", ""))
         self.assertEqual(r.value["records"], 2)
 
+    def test_new_document_answer_is_short(self):
+        """Crear un álbum de 24 páginas devolvía el documento entero (≈ 5 300 caracteres): ahora lo justo para
+        escribir, y lo demás con flow.doc.read."""
+        h = self.host()
+        r = h.call("flow.doc.new", {"preset": "Álbum 30×30 cm", "pages": 24, "name": "x"})
+        doc = r.value["document"]
+        self.assertLess(len(json.dumps(r.value, ensure_ascii=False)), 1000)
+        self.assertEqual((doc["pages"], doc["unit"], doc["width"], doc["height"]), (24, "mm", 300.0, 300.0))
+        self.assertIn("titulo", doc["styles"]["para"])
+        t = self.host()
+        tpl = t.call("flow.doc.new", {"template": "album_boda", "name": "y"}).value["document"]
+        self.assertTrue(tpl.get("with_content"), "lo que trae la plantilla sí se ve")
+
     def test_print_presets_are_born_with_bleed(self):
         import flow_model as FM
         for p in FM.PRESETS:
