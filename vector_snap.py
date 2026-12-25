@@ -3,7 +3,7 @@
 El imán junta en `Targets` todo aquello a lo que se puede pegar un punto:
 - puntos: los nodos de los trazados y las esquinas y centros de cajas de objetos y mesas (con «snap_points»);
 - líneas: las guías (si se ven) y los bordes y centros de las mesas;
-- la cuadrícula (con «snap_grid»): un punto cae siempre en la intersección más cercana si nada más está cerca.
+- la cuadrícula, cuadrada o isométrica (con «snap_grid»): un punto cae siempre en el cruce más cercano si nada más está cerca.
 `snap_point` decide para un punto; `snap_delta` para una caja que se mueve (sus bordes y centro, o el punto que
 se agarró). Todo en coordenadas del mundo; la tolerancia la da el lienzo (unos píxeles de pantalla / zoom).
 """
@@ -16,6 +16,7 @@ import numpy as np
 
 import snap_core as SC
 import vector_geom as VG
+import vector_grid as VGR
 import vector_model as VM
 
 
@@ -26,6 +27,7 @@ class Targets:
     xs: list = field(default_factory=list)    # líneas verticales (x)
     ys: list = field(default_factory=list)    # líneas horizontales (y)
     grid: float = 0.0                         # lado de la celda si el imán va a la cuadrícula
+    iso: tuple | None = None                  # la isométrica, en lugar de `grid` (`vector_grid.iso`)
 
 
 def view_opt(doc: dict, key: str):
@@ -79,7 +81,9 @@ def targets(doc: dict, exclude_ids=(), boxes: bool = True) -> Targets:
         t.pts = np.asarray(pts, float)
     t.keys = keys
     if view_opt(doc, "snap_grid"):
-        t.grid = float((doc.get("grid") or VM.GRID_DEFAULT)["size"])
+        g = doc.get("grid") or VM.GRID_DEFAULT
+        t.iso = VGR.iso(g)
+        t.grid = 0.0 if t.iso else float(g["size"])
     return t
 
 
@@ -100,6 +104,7 @@ def snap_point(t: Targets, x: float, y: float, tol: float, exclude_keys=frozense
             return px, py, [], (px, py)
     lines = []
     out = []
+    cross = VGR.nearest(t.iso, x, y) if t.iso else None
     for axis, v, vals in (("x", x, t.xs), ("y", y, t.ys)):
         c = _nearest(vals, v, tol)
         if c is not None:
@@ -107,6 +112,8 @@ def snap_point(t: Targets, x: float, y: float, tol: float, exclude_keys=frozense
             out.append(c)
         elif t.grid > 0:
             out.append(round(v / t.grid) * t.grid)
+        elif cross is not None:
+            out.append(cross[axis == "y"])
         else:
             out.append(v)
     return out[0], out[1], lines, None
@@ -125,6 +132,10 @@ def snap_delta(t: Targets, box, dx: float, dy: float, tol: float, grab=None):
     if box is None:
         return dx, dy, [], None
     dx, dy, lines = SC.snap_box(box, t.xs + _box_vals(t, 0), t.ys + _box_vals(t, 1), tol, t.grid, dx, dy)
+    if t.iso and not lines:                                      # el punto agarrado (o la esquina), a un cruce
+        px, py = grab if grab is not None else (box[0], box[1])
+        qx, qy = VGR.nearest(t.iso, px + dx, py + dy)
+        dx, dy = qx - px, qy - py
     return dx, dy, lines, None
 
 
@@ -142,6 +153,8 @@ def snap_value(t: Targets, axis: str, v: float, tol: float) -> float:
     c = _nearest(vals, v, tol)
     if c is not None:
         return c
+    if t.iso:
+        return VGR.value(t.iso, axis, v)
     return round(v / t.grid) * t.grid if t.grid > 0 else v
 
 

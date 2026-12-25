@@ -1325,7 +1325,10 @@ class VectorView(QWidget):
         m.addSeparator()
         m.addAction("Guías en lo elegido (o en la mesa)", c.guides_from_selection)
         m.addAction("Borrar todas las guías", c.clear_guides).setEnabled(bool(self.doc.get("guides")))
-        m.addAction("Tamaño de la cuadrícula…", self.grid_dialog)
+        a = m.addAction("Cuadrícula isométrica", self.toggle_iso_grid)
+        a.setCheckable(True)
+        a.setChecked(self.doc["grid"].get("kind") == "iso")
+        m.addAction("Opciones de la cuadrícula…", self.grid_dialog)
         m.addSeparator()
         m.addAction("Girar la vista 15° a la izquierda  (Ctrl+Alt+←)", lambda: c.rotate_view(-15))
         m.addAction("Girar la vista 15° a la derecha  (Ctrl+Alt+→)", lambda: c.rotate_view(15))
@@ -1435,8 +1438,16 @@ class VectorView(QWidget):
         if not self._loading:
             self.save_timer.start()
 
+    def toggle_iso_grid(self) -> None:
+        """De cuadrada a isométrica y al revés; si no se veía, se enseña."""
+        g = self.doc["grid"]
+        on = g.get("kind") != "iso" or not self.canvas.view_opt("grid")
+        self._do("Cuadrícula", lambda tx: tx.set(self.doc, "grid", dict(g, kind="iso" if on else "rect")))
+        self.canvas.set_view_opt("grid", True)
+
     def grid_dialog(self) -> None:
-        g = self.doc.get("grid") or dict(VM.GRID_DEFAULT)
+        import vector_grid as VGR
+        g = VGR.normalize(self.doc.get("grid"))
         dlg = QDialog(self)
         dlg.setWindowTitle("Cuadrícula")
         f = QFormLayout(dlg)
@@ -1448,6 +1459,24 @@ class VectorView(QWidget):
         every = QSpinBox()
         every.setRange(1, 100)
         every.setValue(int(g["every"]))
+        kind = QComboBox()
+        for k, text in VGR.KINDS:
+            kind.addItem(text, k)
+        kind.setCurrentIndex(kind.findData(g["kind"]))
+        angle = QComboBox()
+        for v, text in VGR.ANGLES:
+            angle.addItem(text, v)
+        i = next((i for i, (v, _) in enumerate(VGR.ANGLES) if abs(v - g["angle"]) < 0.01), -1)
+        if i < 0:
+            angle.addItem(f"{coma(g['angle']):g}°", g["angle"])
+            i = angle.count() - 1
+        angle.setCurrentIndex(i)
+        kind.currentIndexChanged.connect(lambda: angle.setEnabled(kind.currentData() == "iso"))
+        angle.setEnabled(g["kind"] == "iso")
+        self._grid_dlg = dlg
+        dlg.kind, dlg.angle, dlg.size_px = kind, angle, size
+        f.addRow("Forma", kind)
+        f.addRow("Inclinación", angle)
         f.addRow("Lado de la celda", size)
         f.addRow("Línea marcada cada", every)
         show = QCheckBox("Ver la cuadrícula")
@@ -1459,8 +1488,8 @@ class VectorView(QWidget):
         f.addRow(bb)
         if dlg.exec() != QDialog.Accepted:
             return
-        new = {"size": float(size.value()), "every": int(every.value())}
-        if new != {"size": g["size"], "every": int(g["every"])}:
+        new = dict(g, size=float(size.value()), every=int(every.value()), kind=kind.currentData(), angle=angle.currentData())
+        if new != g:
             self._do("Cuadrícula", lambda tx: tx.set(self.doc, "grid", new))
         if show.isChecked() != bool(self.canvas.view_opt("grid")):
             self.canvas.set_view_opt("grid", show.isChecked())

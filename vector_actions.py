@@ -79,6 +79,8 @@ def handlers(view) -> dict:
         h["vector.bool." + k] = lambda k=k: c.boolean(k)
     for k, _n, _keys in AV.VIEW:
         h["vector.view." + k] = lambda k=k: view.toggle_view(k)
+    h["vector.view.grid_iso"] = view.toggle_iso_grid
+    h["vector.view.grid_options"] = view.grid_dialog
     for k, _n, _keys in AV.PERSONAS:
         h["vector.persona." + k] = lambda k=k: view.set_persona(k)
     for k, _n, _keys, _kw in AV.TOOLS:

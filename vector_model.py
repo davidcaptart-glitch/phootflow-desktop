@@ -158,7 +158,7 @@ def new_document(w: float = 1080, h: float = 1080, name: str = "Sin título") ->
 # Guías: líneas en coordenadas del mundo; axis "x" = vertical en x = pos, "y" = horizontal en y = pos.
 # Cuadrícula: lado de la celda y cada cuántas celdas va una línea marcada. «view»: lo que se ve y a qué se pega
 # el imán, guardado con el documento (no pasa por el historial).
-GRID_DEFAULT = {"size": 10.0, "every": 10}
+GRID_DEFAULT = {"size": 10.0, "every": 10, "kind": "rect", "angle": 30.0}     # `vector_grid`
 VIEW_DEFAULT = {"rulers": True, "guides": True, "lock_guides": False, "grid": False, "snap": True,
                 "snap_grid": False, "snap_points": True, "persp": True, "persp_snap": True}
 
@@ -273,11 +273,8 @@ def normalize(doc: dict) -> dict:
     doc.setdefault("swatches", [])
     doc["guides"] = [dict(guide(g.get("axis", "x"), g.get("pos", 0.0)), **({"id": g["id"]} if g.get("id") else {}))
                      for g in doc.get("guides", []) if isinstance(g, dict)]
-    grid = doc.setdefault("grid", {})
-    for k, v in GRID_DEFAULT.items():
-        grid.setdefault(k, v)
-    grid["size"] = max(0.01, float(grid["size"]))
-    grid["every"] = max(1, int(grid["every"]))
+    import vector_grid as VGR
+    doc["grid"] = VGR.normalize(doc.get("grid"))
     import vector_perspective as VPE
     doc["perspective"] = VPE.normalize(doc.get("perspective"))
     view = doc.setdefault("view", {})

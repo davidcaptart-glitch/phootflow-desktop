@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QPlainTextEdit, QWidget
 
 import theme as T
 import vector_geom as VG
+import vector_grid as VGR
 import vector_model as VM
 import vector_ops as VO
 import vector_paint as VP
@@ -897,7 +898,7 @@ class VectorCanvas(QWidget):
         import references_calco as RCA        # el calco: debajo del dibujo, fuera del documento (no se exporta)
         calco = (self.doc.get("view") or {}).get("calco")
         key = (self._doc_rev, self.zoom, tuple(self.pan), self.rotation, self.width(), self.height(), bool(self.view_opt("grid")),
-               grid["size"], grid["every"], RCA.key(calco), self.tech_origin())
+               grid["size"], grid["every"], grid.get("kind"), grid.get("angle"), RCA.key(calco), self.tech_origin())
         if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
             pass
         elif self._cache is None or self._cache_key != key:
@@ -945,6 +946,8 @@ class VectorCanvas(QWidget):
             import vector_technical as VTE
             size, every = VTE.PX_PER_MM, 10
             off = {"x": tech[0], "y": tech[1]}
+        elif grid.get("kind") == "iso":
+            return self._paint_iso_grid(p, grid)
         fx0, fy0, fx1, fy1 = self._flat_extent()
         x0, y0 = (fx0 - self.pan[0]) / self.zoom, (fy0 - self.pan[1]) / self.zoom
         x1, y1 = (fx1 - self.pan[0]) / self.zoom, (fy1 - self.pan[1]) / self.zoom
@@ -958,13 +961,7 @@ class VectorCanvas(QWidget):
         p.save()
         p.setRenderHint(QPainter.Antialiasing, False)
         self._flat_painter(p)
-        clip = QPainterPath()  # solo dentro de las mesas (sin mesas, en todo el lienzo)
-        for a in self.doc.get("artboards", []):
-            sx0, sy0 = self.flat_of(a["x"], a["y"])
-            sx1, sy1 = self.flat_of(a["x"] + a["w"], a["y"] + a["h"])
-            clip.addRect(QRectF(QPointF(sx0, sy0), QPointF(sx1, sy1)).normalized())
-        if not clip.isEmpty():
-            p.setClipPath(clip)
+        self._clip_artboards(p)
         for axis, a0, a1 in (("x", x0, x1), ("y", y0, y1)):
             o = off[axis]
             k = math.floor((a0 - o) / step)
@@ -980,6 +977,31 @@ class VectorCanvas(QWidget):
                     sy = round(self.flat_of(0, v)[1]) + 0.5
                     p.drawLine(QPointF(fx0, sy), QPointF(fx1, sy))
                 k += 1
+        p.restore()
+
+    def _clip_artboards(self, p: QPainter) -> None:
+        clip = QPainterPath()  # solo dentro de las mesas (sin mesas, en todo el lienzo)
+        for a in self.doc.get("artboards", []):
+            sx0, sy0 = self.flat_of(a["x"], a["y"])
+            sx1, sy1 = self.flat_of(a["x"] + a["w"], a["y"] + a["h"])
+            clip.addRect(QRectF(QPointF(sx0, sy0), QPointF(sx1, sy1)).normalized())
+        if not clip.isEmpty():
+            p.setClipPath(clip)
+
+    def _paint_iso_grid(self, p: QPainter, grid: dict) -> None:
+        """Verticales y las dos familias inclinadas; si se ven muy juntas, solo las marcadas."""
+        k = 1 if min(VGR.iso(grid)) * self.zoom >= 5 else grid["every"]
+        if min(VGR.iso(grid)) * k * self.zoom < 5:
+            return
+        f = self._flat_extent()
+        box = [(f[i] - self.pan[i % 2]) / self.zoom for i in range(4)]
+        p.save()
+        self._flat_painter(p)
+        self._clip_artboards(p)
+        minor, major = QPen(QColor(120, 140, 170, 60), 1), QPen(QColor(120, 140, 170, 130), 1)
+        for x0, y0, x1, y1, big in VGR.lines(grid, box, k):
+            p.setPen(major if big else minor)
+            p.drawLine(QPointF(*self.flat_of(x0, y0)), QPointF(*self.flat_of(x1, y1)))
         p.restore()
 
     def _paint_guides(self, p: QPainter) -> None:
@@ -2194,7 +2216,10 @@ class VectorCanvas(QWidget):
             if not shift and self.persp_active(mods):
                 ex, ey = VPE.constrain(self.persp(), x0, y0, x0 + dx, y0 + dy)
                 dx, dy = ex - x0, ey - y0
-            if shift:
+            g = self.doc.get("grid") or {}
+            if shift and g.get("kind") == "iso" and self.view_opt("grid"):      # las direcciones de la isométrica
+                dx, dy = VGR.constrain(g, dx, dy)
+            elif shift:
                 ang = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
                 L = math.hypot(dx, dy)
                 dx, dy = L * math.cos(ang), L * math.sin(ang)
