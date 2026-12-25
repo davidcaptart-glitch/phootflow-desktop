@@ -5,6 +5,9 @@ entre dientes de la pareja, en mm sobre el círculo primitivo (cada uno se adelg
 que el pie no se socave), en `plane`/`offset`, con el centro en `at` y girado `turn` grados. Con `mate` = otro engranaje, el módulo, el ángulo y la holgura son
 los suyos y se coloca solo: en la dirección `dir`, a su distancia y con los dientes enfrentados a sus huecos.
 
+Además: `worm` = un sinfín (`starts` = entradas, `size` = su diámetro primitivo, `hand` right/left, `width` = lo que mide de largo), con su corona `wheel`; y `bevel` =
+un cónico a 90° (`other` = los dientes del que hace pareja; `width` = lo ancho del diente, por el cono; `hub` = lo que sobra por detrás), que se empareja con otro.
+
 El diente es el de la cremallera de ISO 53, perfil A: cabeza 1 m, pie 1,25 m y redondeo del pie 0,38 m. El flanco es la evolvente; el pie, la curva que deja al rodar la
 esquina redonda de esa cremallera (así nunca muerde la punta del otro). Todo en 2D, con el diente 0 centrado en el eje x.
 """
@@ -16,8 +19,9 @@ from . import params as PA
 
 HEAD, FOOT, ROUND, ROUND_MAX = 1.0, 1.25, 0.38, 0.45           # en módulos; el redondeo puede crecer hasta 0,45
 TIP = 0.2                                                      # lo que tiene de ancho, como poco, la punta de un diente (en módulos)
-KINDS = ("spur", "rack")
-NAMES = {"spur": "Engranaje recto", "rack": "Cremallera"}
+KINDS = ("spur", "rack", "worm", "wheel", "bevel")
+NAMES = {"spur": "Engranaje recto", "rack": "Cremallera", "worm": "Sinfín", "wheel": "Corona de sinfín", "bevel": "Engranaje cónico"}
+PAIRS = {"spur": ("spur", "rack"), "worm": ("wheel",), "bevel": ("bevel",)}       # con qué se empareja cada uno
 TAU = 2 * math.pi
 
 
@@ -262,6 +266,10 @@ def resolve(f: dict, vals: dict, mate: dict | None = None) -> dict:
     kind = f.get("gear", "spur")
     if kind not in KINDS:
         raise ValueError(f"No conozco el engranaje «{kind}»")
+    if mate and kind not in PAIRS.get(mate["gear"], ()):
+        raise ValueError(f"{NAMES[kind]} no hace pareja con «{NAMES[mate['gear']].lower()}»")
+    if kind == "wheel" and not mate:
+        raise ValueError("Una corona se hace para un sinfín: elige con cuál va")
     s = {"gear": kind, "width": _size(f["width"], vals, "El ancho")}
     if mate is None:
         s["module"] = _size(f["module"], vals, "El módulo")
@@ -273,8 +281,6 @@ def resolve(f: dict, vals: dict, mate: dict | None = None) -> dict:
             raise ValueError("La holgura va de cero a menos de un módulo")
         s["plane"], s["offset"] = f.get("plane", "XY"), PA.number(f.get("offset") or 0, vals)
     else:
-        if mate["gear"] != "spur":
-            raise ValueError("Solo se empareja con un engranaje recto")
         s.update({k: mate[k] for k in ("module", "angle", "gap", "plane", "offset")})
     m, a, gap = s["module"], math.radians(s["angle"]), s["gap"]
     x = None if f.get("shift") in (None, "") else PA.number(f["shift"], vals)
@@ -302,7 +308,13 @@ def resolve(f: dict, vals: dict, mate: dict | None = None) -> dict:
             s["pose"] = [[o[0][0] + u[0] * q + along[0] * slide, o[0][1] + u[1] * q + along[1] * slide, o[0][2]], [*along, 0.0], [0.0, 0.0, 1.0]]
             s["centers"] = q
         return s
-    z = s["teeth"] = _count(f["teeth"], vals, 6)
+    if kind == "worm":
+        return _worm(s, f, vals, m, a, gap)
+    if kind == "bevel":
+        return _bevel(s, f, vals, m, a, gap, mate, way)
+    z = s["teeth"] = _count(f["teeth"], vals, 12 if kind == "wheel" else 6)
+    if kind == "wheel":
+        return _bore(_wheel(s, z, m, a, gap, mate, way, x), f, vals)
     if mate is None:
         need, c = no_undercut(z, a, gap / m)
         t = tooth(m, z, a, need if x is None else x, gap, 0.0, c if x is None else _least(z, a, gap / m, x))
@@ -315,10 +327,145 @@ def resolve(f: dict, vals: dict, mate: dict | None = None) -> dict:
         turn = way + math.pi - (0.5 - _phase(way - _ang(o[1]), mate["teeth"])) * TAU / z
         s["pose"] = [[o[0][0] + d * math.cos(way), o[0][1] + d * math.sin(way), o[0][2]], [math.cos(turn), math.sin(turn), 0.0], [0.0, 0.0, 1.0]]
     s["tooth"], s["outline"] = t, outline(t)
+    return _bore(s, f, vals)
+
+
+def _bore(s: dict, f: dict, vals: dict) -> dict:
+    t = s["tooth"]
     s["bore"] = None if f.get("bore") in (None, "", 0) else _size(f["bore"], vals, "El agujero")
     if s["bore"] and s["bore"] / 2 > t["root"] - 1e-3:
         raise ValueError(f"El agujero de {mm(s['bore'])} mm se come los dientes: el fondo está en {mm(2 * t['root'])} mm")
     return s
+
+
+def _worm(s: dict, f: dict, vals: dict, m: float, a: float, gap: float) -> dict:
+    """El sinfín: visto de lado es una cremallera de módulo `m` que avanza al girar."""
+    n = PA.number(f.get("starts") or 1, vals)
+    if n not in (1, 2, 3, 4):
+        raise ValueError("Un sinfín lleva de 1 a 4 entradas")
+    d = _size(f["size"], vals, "El diámetro del sinfín")
+    if d / 2 - FOOT * m < m:
+        raise ValueError(f"Un sinfín de {mm(d)} mm se queda sin alma con módulo {mm(m)}: tiene que pasar de {mm(2 * (FOOT + 1) * m)} mm")
+    if f.get("hand", "right") not in ("right", "left"):
+        raise ValueError("La mano es derecha o izquierda")
+    half = math.pi / 4 - gap / m / 4 - math.tan(a)
+    if half < TIP / 2:
+        raise ValueError("Con ese ángulo o esa holgura el hilo acaba en punta")
+    at, turn = _at(f, vals)
+    s.update(starts=round(n), size=d, left=f.get("hand") == "left", lead=n * math.pi * m, slope=math.degrees(math.atan(n * m / d)),
+             thread={"root": d / 2 - FOOT * m, "tip": d / 2 + HEAD * m, "wide": math.pi * m / 2 - gap / 2, "tan": math.tan(a)},
+             pose=[[*at, 0.0], [math.cos(turn), math.sin(turn), 0.0], [0.0, 0.0, 1.0]], bore=None)
+    if s["slope"] > 30:
+        raise ValueError(f"El hilo sube {mm(s['slope'])}° y no se puede hacer bien: usa un sinfín más grueso o con menos entradas")
+    if s["width"] < math.pi * m:
+        raise ValueError(f"El sinfín es más corto que un paso ({mm(math.pi * m)} mm)")
+    s["bore"] = None if f.get("bore") in (None, "", 0) else _size(f["bore"], vals, "El agujero")
+    if s["bore"] and s["bore"] / 2 > s["thread"]["root"] - 1e-3:
+        raise ValueError(f"El agujero de {mm(s['bore'])} mm se come el hilo: el fondo está en {mm(2 * s['thread']['root'])} mm")
+    return s
+
+
+def _wheel(s: dict, z: int, m: float, a: float, gap: float, worm: dict, way: float, x) -> dict:
+    """La corona: por su mitad es una rueda que engrana con la cremallera del sinfín; los dientes van inclinados lo que sube el hilo."""
+    need, c = no_undercut(z, a, gap / m)
+    t = tooth(m, z, a, need if x is None else x, gap, 0.0, c if x is None else _least(z, a, gap / m, x))
+    d = s["centers"] = worm["size"] / 2 + t["r"] + t["x"] * m
+    s["ratio"] = z / worm["starts"]
+    o, wx, _n = worm["pose"]
+    u = (math.cos(way), math.sin(way), 0.0)                    # hacia la corona
+    n = (u[1], -u[0], 0.0)                                     # su eje: u × eje del sinfín
+    sg = -1 if worm["left"] else 1
+    p, mid = math.pi * m, worm["width"] / 2
+    k = (way - _ang(wx)) / TAU * worm["lead"] * sg             # a qué altura pasa el hilo por ese lado
+    e = (k - mid) - p * round((k - mid) / p)
+    # la corona ve el sinfín hacia −u; ahí tiene que haber un hueco, `e` mm más arriba
+    w = e / t["r"]
+    look = [-u[0] * math.cos(w), -u[1] * math.cos(w), math.sin(w)]
+    y = [n[1] * look[2] - n[2] * look[1], n[2] * look[0] - n[0] * look[2], n[0] * look[1] - n[1] * look[0]]
+    h = math.pi / z
+    s["pose"] = [[o[0] + u[0] * d - n[0] * s["width"] / 2, o[1] + u[1] * d - n[1] * s["width"] / 2, o[2] + mid],
+                 [math.cos(h) * i + math.sin(h) * j for i, j in zip(look, y)], list(n)]
+    s["twist"] = sg * s["width"] * worm["lead"] / (math.pi * worm["size"]) / t["r"]     # lo que gira la sección de una cara a la otra
+    s["tooth"], s["outline"] = t, outline(t)
+    return s
+
+
+def _bevel(s: dict, f: dict, vals: dict, m: float, a: float, gap: float, mate: dict | None, way: float) -> dict:
+    """Un cónico a 90°. El diente se calcula en el cono de atrás, desarrollado (Tredgold), como el de una rueda de z / cos δ dientes; los dos comparten el vértice."""
+    if mate is None:
+        z, other = _count(f["teeth"], vals, 6), _count(f["other"], vals, 6)
+    else:
+        z, other = mate["other"], mate["teeth"]
+    s.update(teeth=z, other=other)
+    cone = math.atan2(z, other)
+    far = m * math.hypot(z, other) / 2                         # del vértice al primitivo de fuera
+    if s["width"] > far / 2:
+        raise ValueError(f"El diente es demasiado ancho para ese cono: como mucho {mm(far / 2)} mm")
+    zv, zo = z / math.cos(cone), other / math.sin(cone)
+    if mate is None:
+        small, big = min(zv, zo), max(zv, zo)
+        need, c = no_undercut(small, a, gap / m)               # la pequeña se corrige y la grande lo compensa: el ángulo entre ejes no cambia
+        k = _least(big, a, gap / m, -need)
+        if k is None:
+            raise ValueError(f"Con {z} y {other} dientes el pie se queda sin material: pon más dientes")
+        t1 = tooth(m, small, a, need, gap, 0.0, c)
+        t2, _d, n = partner(t1, big, gap, -need)
+        t, s["mated"] = (t1, t2) if zv <= zo else (t2, t1)
+        s["contact"] = n
+    else:
+        t, s["contact"] = mate["mated"], mate["contact"]
+    co, si = math.cos(cone), math.sin(cone)
+    # un punto a `q` del eje del cono de atrás está a q·cos δ del eje y a R/cos δ − q·sin δ del vértice; llevado a la altura 1 desde el vértice:
+    up = lambda q: q * co / (far / co - q * si)  # noqa: E731
+    s["tooth"], s["outline"] = t, _conical(t, z, co, up)
+    hub = PA.number(f.get("hub") or 0, vals)
+    if hub < 0:
+        raise ValueError("Lo que sobra por detrás no puede ser negativo")
+    high = lambda q: far / co - q * si  # noqa: E731
+    k = 1 - s["width"] / far
+    lo, hi = t["root"] - 0.05 * m, t["tip"] + 0.5 * m          # el recorte va un poco por dentro del fondo y por fuera de la punta: nunca por encima de ellos
+    s["blank"] = [[0, high(lo) + hub], [lo * co, high(lo) + hub], [lo * co, high(lo)], [hi * co, high(hi)], [hi * co * k, high(hi) * k],
+                  [lo * co * k, high(lo) * k], [0, high(lo) * k]]           # [al eje, al vértice]
+    if hub == 0:
+        s["blank"].pop(1)
+    A = s["apex"] = high(lo) + hub
+    if mate is None:
+        at, turn = _at(f, vals)
+        s["pose"] = [[*at, 0.0], [math.cos(turn), math.sin(turn), 0.0], [0.0, 0.0, 1.0]]
+    else:
+        o, x1, _n = mate["pose"]
+        u = (math.cos(way), math.sin(way), 0.0)
+        ph = _phase(way - _ang(x1), other)
+        w = -(0.5 - ph) * TAU / z                              # desde donde se tocan (hacia −z) hasta el diente 0; su eje es −u
+        n = (-u[0], -u[1], 0.0)
+        look = (0.0, 0.0, -1.0)
+        y = (n[1] * look[2] - n[2] * look[1], n[2] * look[0] - n[0] * look[2], n[0] * look[1] - n[1] * look[0])
+        s["pose"] = [[o[0] + u[0] * A, o[1] + u[1] * A, o[2] + mate["apex"]], [math.cos(w) * i + math.sin(w) * j for i, j in zip(look, y)], list(n)]
+    s["bore"] = None if f.get("bore") in (None, "", 0) else _size(f["bore"], vals, "El agujero")
+    if s["bore"] and s["bore"] / 2 > lo * co * k - 1e-3:
+        raise ValueError(f"El agujero de {mm(s['bore'])} mm se come los dientes por la punta: como mucho {mm(2 * lo * co * k)} mm")
+    return s
+
+
+def _conical(t: dict, z: int, co: float, up) -> list[dict]:
+    """El contorno del diente del cono de atrás, enrollado y visto desde el vértice, a distancia 1 de él."""
+    h = half_tooth(t, 15)
+    def lay(p):
+        q, w = math.hypot(*p), _ang(p) / co
+        return up(q) * math.cos(w), up(q) * math.sin(w)
+    half = {k: [lay(p) for p in v] for k, v in h.items()}
+    mir = {k: [(x, -y) for x, y in reversed(v)] for k, v in half.items()}
+    out = []
+    for i in range(z):
+        w = TAU * i / z
+        at = lambda ps: [_turned(p, w) for p in ps]  # noqa: E731,B023
+        nxt, last = _turned(half["foot"][0], TAU * ((i + 1) % z) / z), _turned(mir["foot"][-1], w)
+        out += [{"name": f"foot{i + 1}a", "kind": "curve", "p": at(half["foot"])}, {"name": f"flank{i + 1}a", "kind": "curve", "p": at(half["side"])},
+                {"name": f"tip{i + 1}", "kind": "arc", "p": at([half["side"][-1], (up(t["tip"]), 0.0), mir["side"][0]])},
+                {"name": f"flank{i + 1}b", "kind": "curve", "p": at(mir["side"])}, {"name": f"foot{i + 1}b", "kind": "curve", "p": at(mir["foot"])}]
+        if math.dist(last, nxt) > 1e-6 * up(t["root"]):
+            out.append({"name": f"root{i + 1}", "kind": "arc", "p": [last, _turned((up(t["root"]), 0.0), w + math.pi / z), nxt]})
+    return out
 
 
 def _at(f: dict, vals: dict) -> tuple[list, float]:

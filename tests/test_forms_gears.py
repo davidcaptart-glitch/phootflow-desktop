@@ -131,10 +131,64 @@ class Cuentas(unittest.TestCase):
         why("de 10 a 30", angle=45)
         why("menos de un módulo", gap=3)
         why("a ratos no se tocan", teeth=6, mate=one(6))
-        why("engranaje recto", mate=G.resolve({"gear": "rack", "module": 2, "teeth": 5, "width": 5}, {}))
+        why("no hace pareja", mate=G.resolve({"gear": "rack", "module": 2, "teeth": 5, "width": 5}, {}))
+
+
+    def test_worm_and_bevel_numbers(self):
+        w = G.resolve({"gear": "worm", "module": 2, "size": 20, "starts": 2, "width": 40}, {})
+        c = G.resolve({"gear": "wheel", "teeth": 30, "width": 10}, {}, w)
+        self.assertEqual((c["centers"], c["ratio"]), (40, 15))
+        self.assertAlmostEqual(w["slope"], math.degrees(math.atan(0.2)))
+        a = G.resolve({"gear": "bevel", "module": 2, "teeth": 16, "other": 32, "width": 8}, {})
+        b = G.resolve({"gear": "bevel", "width": 8}, {}, a)
+        self.assertEqual((b["teeth"], b["other"]), (32, 16))
+        self.assertAlmostEqual(a["tooth"]["r"] * math.cos(math.atan(0.5)), 16)          # su primitivo, por fuera: m · z / 2
+
+        def why(word, mate=None, **k):
+            with self.assertRaises(ValueError) as e:
+                G.resolve({"module": 2, "width": 8, **k}, {}, mate)
+            self.assertIn(word, str(e.exception))
+        why("elige con cuál", gear="wheel", teeth=30)
+        why("sin alma", gear="worm", size=8, width=40)
+        why("de 1 a 4", gear="worm", size=20, starts=5, width=40)
+        why("más corto que un paso", gear="worm", size=20, width=5)
+        why("demasiado ancho", gear="bevel", teeth=16, other=32, width=20)
+        why("no hace pareja", gear="spur", teeth=20, mate=a)
 
 
 class Motor(Base):
+    def apart(self, d):
+        """Lo que hay entre las dos piezas de un documento; falla si se tocan o se solapan."""
+        r = P.call(self.e, d)
+        self.assertEqual((r["failed"], [b["valid"] for b in r["bodies"]]), ([], [True, True]))
+        self.assertTrue(all(f["names"] and f["ref"] for f in r["topology"]["faces"]))
+        a, b = [x["id"] for x in r["bodies"]]
+        c = D.add(d, "combine", op="intersect", target=a, tools=[b])
+        said = P.call(self.e, d)["failed"][0]["message"]
+        d["features"].remove(D.get(d, c))
+        self.assertIn("No se tocan: hay", said)
+        return float(said.split("hay ")[1].split(" mm")[0].replace(",", ".")), r
+
+    def test_a_worm_and_its_wheel(self):
+        """En cualquier postura del sinfín, la corona se coloca sola sin tocarlo, a lo que da la holgura."""
+        for starts, hand, way, turn in ((1, "right", 0, 0), (2, "left", 70, 130)):
+            d = D.new_part("Sinfín")
+            a = D.add(d, "gear", op="new", gear="worm", module=2, size=20, starts=starts, hand=hand, width=30, bore=6, gap=0.1, turn=turn)
+            D.add(d, "gear", op="new", gear="wheel", mate=a, teeth=24, width=8, dir=way)
+            gap, r = self.apart(d)
+            self.assertTrue(0.02 < gap < 0.05, gap)                             # como mucho, la mitad de 0,1 por el coseno de 20°
+            s = [s for s in D.plan(d)["steps"] if s["type"] == "gear"][1]
+            self.assertLess(abs(r["bodies"][1]["volume"] / (area({**s, "pose": [[0, 0], [1, 0], 0]}) * 8) - 1), 1e-3)
+
+    def test_two_bevels(self):
+        for z, other, turn in ((16, 24, 0), (20, 14, 77)):
+            d = D.new_part("Cónicos")
+            a = D.add(d, "gear", op="new", gear="bevel", module=2, teeth=z, other=other, width=7, hub=4, bore=5, gap=0.1, turn=turn)
+            D.add(d, "gear", op="new", gear="bevel", mate=a, width=7, dir=30)
+            gap, r = self.apart(d)
+            self.assertTrue(0.025 < gap < 0.05, gap)                            # por dentro del cono se estrecha con el diente
+        self.assertEqual(P.face(r, f"{a}/side/hub")["kind"], "cylinder")
+
     def test_a_train(self):
         """Tres piezas a la vez; al cambiar los dientes de la primera, las otras se recolocan solas."""
         d = D.new_part("Tren")
