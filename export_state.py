@@ -244,6 +244,16 @@ def retire(out: str, photos: list) -> list[str]:
     return moved
 
 
+def keep_delivered(photos, out: str) -> int:
+    """Una foto ya entregada no se descarta sola. `E.cull` compara con la media de la sesión: apartadas las malas, la media sube y al
+    volver a abrirla caería alguna que ya se aprobó. Solo la descarta una persona. Devuelve cuántas ha conservado."""
+    done, n = {f.lower() for f in E.exported_names(out)} | {f.lower() for f in load(out)}, 0
+    for ph in photos:
+        if not ph.keep and not ph.reviewed and not ph.error and not ph.live.get("out") and os.path.basename(ph.path).lower() in done:
+            ph.keep, ph.reason, n = True, "", n + 1
+    return n
+
+
 def gone_from_delivery(out: str) -> list[str]:
     """Lo que está en «Retiradas» y ya no en la entrega: tampoco debe seguir en la nube."""
     base, got = os.path.join(out, RETIRED), []

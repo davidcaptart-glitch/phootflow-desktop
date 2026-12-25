@@ -216,8 +216,9 @@ class Worker(QThread):
         self.calibrate()
         E.cull(self.photos, self.st)
         rev = E.load_review(self.photos, wd)  # lo ya revisado otro día manda sobre la propuesta automática
-        _, n_enh = SSU.apply_rules(self.photos, self.st.smart_crop, self.st.auto_enhance)
         import export_state
+        export_state.keep_delivered(self.photos, self.out)
+        _, n_enh = SSU.apply_rules(self.photos, self.st.smart_crop, self.st.auto_enhance)
         export_state.adopt(self.photos, self.st, self.out)      # lo exportado con otra versión, con su ficha antes de cambiar nada
         keep = sum(p.keep for p in self.photos)
         warn = sum(1 for p in self.photos if p.warn)

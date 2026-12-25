@@ -117,6 +117,23 @@ class Changes(Base):
         self.assertTrue(os.path.exists(self.jpg(0)))
         self.assertEqual(E.bring_back(self.ph, self.d), 0)
 
+    def test_a_delivered_photo_is_never_discarded_on_its_own(self):
+        for p, sharp in zip(self.ph, (.010, .012, .030, .031)):
+            p.sharp = sharp
+        rest = [E.Photo(os.path.join(self.d, f"B{i}.jpg"), name=f"B{i}", thumb=b"x", sharp=.031) for i in range(4)]
+        self.export()
+        for p in self.ph + rest:                             # al reabrir solo quedan las buenas: la media sube
+            p.dhash = hash(p.name) & (2 ** 64 - 1)
+        E.cull(self.ph + rest, E.Settings(cull_dupes=False))
+        self.assertFalse(self.ph[0].keep)
+        self.assertEqual(ES.keep_delivered(self.ph + rest, self.out), 2)
+        self.assertTrue(all(p.keep for p in self.ph))
+        self.ph[1].keep, self.ph[1].reviewed = False, True   # la descarta una persona
+        self.assertEqual(ES.keep_delivered(self.ph, self.out), 0)
+        self.export()
+        self.ph[1].reviewed = False                          # ya retirada: no cuenta como entregada
+        self.assertEqual(ES.keep_delivered(self.ph, self.out), 0)
+
     def test_unreadable_is_not_a_discard(self):
         bad = self.ph[1]
         bad.error, bad.keep = "no se puede leer", False
