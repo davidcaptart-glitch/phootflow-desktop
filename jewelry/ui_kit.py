@@ -112,7 +112,7 @@ def line(name: str, value: str = "", color: str = "") -> QWidget:
     b.setStyleSheet(f"color: {color or T.TEXT_STRONG}; font-weight: 600;")
     h.addWidget(a)
     h.addWidget(b, 1)
-    w.value = b
+    w.value, w.name = b, a
     return w
 
 

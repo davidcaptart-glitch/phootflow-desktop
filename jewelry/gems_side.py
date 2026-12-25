@@ -17,6 +17,7 @@ from textos import coma
 from . import checks as C
 from . import fixes as F
 from . import gems as G
+from . import pieces as PC
 from . import rings as R
 from . import stones as ST
 from . import ui_kit as U
@@ -198,6 +199,11 @@ class GemsSide(QWidget):
     def _add_menu(self) -> None:
         self.m_add.clear()
         r = self.v.ring
+        if PC.ours(r):
+            a = self.m_add.addAction("Hilera por delante", lambda: self.add("row"))
+            a.setEnabled(r["base"] in PC.RIGID and not r["groups"])
+            self.m_add.addAction("Donde quieras, en FORMS…", self.v.to_forms)
+            return
         a = self.m_add.addAction("Piedra central", lambda: self.add(""))
         a.setEnabled(not r["stone"])
         a = self.m_add.addAction("Laterales, una a cada lado", lambda: self.add("sides"))
@@ -214,7 +220,7 @@ class GemsSide(QWidget):
             self.v.pick_group("")
             return
         r = copy.deepcopy(self.v.ring)
-        g = G.new(r, kind)
+        g = G.new(r, kind) if not PC.ours(r) else {"id": "g1", "kind": "row"}
         r["groups"].append(g)
         self._put(r, "Añadir gemas", g["id"])
 
@@ -269,15 +275,19 @@ class GemsSide(QWidget):
         bad = {k for i in stop for k in C.base(i.code)[1].split("+")}
         self.head.setText(f"GEMAS · {n}")
         self.cards.fill(r, gid, bad)
-        self.none.setVisible(not n)
-        self.box.setVisible(bool(n))
+        ours = PC.ours(r)
+        mine = bool(r["stone"] or r["groups"])                 # las de FORMS se cambian allí
+        self.none.setText("Este anillo no lleva piedras. Añade una central, o una hilera sola para una media alianza." if not ours else
+                          "Esta base no lleva piedra. " + ("Añade una hilera por delante, o engástalas donde quieras en FORMS." if r["base"] in PC.RIGID else "Engástalas donde quieras en FORMS, o elige una base con piedra."))
+        self.none.setVisible(not mine)
+        self.box.setVisible(mine)
         VK.clear_layout(self.warn)
-        if not n:
+        if not mine:
             return
-        mine = next((i for i in stop if gid in C.base(i.code)[1].split("+")), stop[0] if stop else None)
-        if mine:
-            out = F.options(r, mine, v.limits())
-            self.warn.addWidget(U.Notice("bad", mine.text, "" if out else "Prueba con gemas más pequeñas o con menos.",
+        hit = next((i for i in stop if gid in C.base(i.code)[1].split("+")), stop[0] if stop else None)
+        if hit:
+            out = F.options(r, hit, v.limits())
+            self.warn.addWidget(U.Notice("bad", hit.text, "" if out else "Prueba con gemas más pequeñas o con menos.",
                                          [(t, lambda x=x: v.replace(x, "Que quepan las gemas")) for t, x in out]))
         g = G.group(r, gid) if gid else r
         kind = g["kind"] if gid else ""
@@ -295,7 +305,9 @@ class GemsSide(QWidget):
             self.b_set.setText(f"{g['setting']['count']} garras" if g["setting"]["type"] == "prongs" else "Chatón")
         self._size_dial(kind)
         self.size.set(g["stone"]["w"])
-        w = G.most(r, gid, SIZES[kind][1] + 0.1) if kind != "halo" else None
+        w = G.most(r, gid, SIZES[kind][1] + 0.1) if kind != "halo" and not ours else None
+        self.fits.setVisible(not ours)
+        self.b_off.setVisible(not ours or bool(gid))
         if kind == "halo":
             self.fits.setText("Se reparten solas: tantas como caben alrededor, con ese hueco como poco.")
         else:
@@ -308,12 +320,12 @@ class GemsSide(QWidget):
             self.count.set(g["count"])
             self.gap.set(g["gap"])
             self.count.lab.setText("Cuántas" if G.middle(r, g) or g["side"] != "both" else "Cuántas por lado")
-        free = G.halo_far(r, g) if kind == "halo" else G.rooms(r).get(gid) if gid and not G.middle(r, g) else None
+        free = G.halo_far(r, g) if kind == "halo" else G.rooms(r).get(gid) if gid and not ours and not G.middle(r, g) else None
         self.far.setVisible(free is not None)
         if free is not None:
             self.far.set(max(free, 0.0))
             mates = [] if kind == "halo" else [x for x in r["groups"] if x["id"] != gid and x["at"] < g["at"] and set(G.SIDE[x["side"]]) & set(G.SIDE[g["side"]])]
             self.far.lab.setText("Separación de " + ({"sides": "las laterales", "row": "la otra hilera"}[max(mates, key=lambda x: x["at"])["kind"]] if mates else "la central"))
-        self.same.setVisible(bool(gid) and kind != "halo" and not G.middle(r, g))
+        self.same.setVisible(bool(gid) and not ours and kind != "halo" and not G.middle(r, g))
         self.same.setChecked(g.get("side") == "both")
-        self.b_copy.setVisible(bool(gid) and kind != "halo")
+        self.b_copy.setVisible(bool(gid) and not ours and kind != "halo")

@@ -14,6 +14,8 @@ from forms import gems as GM
 from . import gems as G
 from . import hand as HD
 from . import heads as H
+from . import pieces as PC
+from . import quick_pieces as QP
 from . import rings as R
 
 PARTS = ("band", "prongs", "rails", "bezel", "beads")
@@ -314,6 +316,8 @@ def _rows(r: dict, v: dict) -> list[tuple[dict, list[float], dict]]:
 def mesh(ring: dict, cast: dict | None = None) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """{trozo: (puntos, triángulos, normales)} en mm, en los ejes del anillo."""
     r = R.clean(ring)
+    if PC.ours(r):
+        return QP.mesh(r, cast)
     v = R.values(r, cast)
     rows = _rows(r, v)
     out = {"band": _band(v, r["band"]["type"], [(a, x) for _g, a, x in rows])}
@@ -344,12 +348,16 @@ def mesh(ring: dict, cast: dict | None = None) -> dict[str, tuple[np.ndarray, np
 def names(ring: dict) -> list[str]:
     """Los trozos que puede tener esa joya, en el orden de `kinds`."""
     r = R.clean(ring)
+    if PC.ours(r):
+        return list(QP.NAMES)
     return [*PARTS[:4], *(f"{k}@{g['id']}" for g in r["groups"] for k in {"sides": PARTS[1:4], "row": PARTS[4:], "halo": ("rails", "beads")}[g["kind"]])]
 
 
 def kinds(ring: dict, cast: dict | None, pos: np.ndarray, tri: np.ndarray) -> np.ndarray:
     """Qué es cada triángulo de la malla del motor: índice en `names(ring)`."""
     r = R.clean(ring)
+    if PC.ours(r):                                             # su dueño lo dice al montarla (`make.Solid.kind`)
+        return np.zeros(len(tri), np.int8)
     v, every, n = R.values(r, cast), pos[tri].mean(axis=1), names(r)
     out = np.zeros(len(tri), np.int8)
     head = (np.hypot(every[:, 0], every[:, 2]) > v["aro_fuera"] + 2e-3) | (np.abs(every[:, 1]) > v["aro_ancho"] / 2 + 2e-3)
@@ -427,6 +435,8 @@ def shade(pos: np.ndarray, tri: np.ndarray, kind: np.ndarray, names_: list | tup
 def spots(ring: dict) -> dict[str, tuple[float, float, float]]:
     """Dónde enseñar cada aviso (`checks`), en los ejes del anillo."""
     r = R.clean(ring)
+    if PC.ours(r):
+        return QP.spots(r)
     v = R.values(r)
     a = math.radians(12)
     out = {"band": (v["aro_fuera"] * math.cos(a), 0.0, v["aro_fuera"] * math.sin(a))}

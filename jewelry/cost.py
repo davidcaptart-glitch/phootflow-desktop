@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from . import gems as G
 from . import metals as ME
+from . import pieces as PC
 from . import rings as R
 from . import shop as SH
 
@@ -37,8 +38,8 @@ class Cost:
         return bool(self.missing)
 
 
-def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, stones: float | None = None, plating: bool = False, mark: bool = False) -> Cost:
-    """`stones` = lo que cuestan las piedras en total, escrito por el usuario. `plating` y `mark`: si lleva baño y contraste.
+def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, stones: float | None = None, plating: bool = False, mark: bool = False, bought: float | None = None) -> Cost:
+    """`stones` = lo que cuestan las piedras en total, escrito por el usuario; `bought` = lo que cuesta el cierre u otra cosa comprada hecha. `plating` y `mark`: si lleva baño y contraste.
     Sin `cast_mm3` (el taller no ha dicho cómo funde) sale lo que se sabe y se dice que falta."""
     r = R.clean(ring)
     m, alloy = r["metal"], SH.get(shop, "density", r["metal"])
@@ -66,6 +67,10 @@ def cost(ring: dict, shop: dict, finished_mm3: float, cast_mm3: float | None, st
         c.lines.append(Line("Piedras", stones, stones))
         if stones is None:
             c.missing.append("Precio de las piedras")
+    if PC.ours(r) and (what := PC.bought(r)):
+        c.lines.append(Line(what, bought, bought, "Se compra hecho"))
+        if bought is None:
+            c.missing.append(f"Precio: {what.lower()}")
     for k, t in SH.TARIFFS.items():
         if (k == "set" and not n) or (k == "plating" and not plating) or (k == "mark" and not mark):
             continue
@@ -81,9 +86,9 @@ def share(c: Cost) -> list[tuple[str, float]]:
     """En qué se va el dinero, en partes de 1: [("Piedra", …), ("Metal", …), ("Trabajo", …)]. Vacío si aún no hay nada con precio."""
     mid = lambda x: 0.0 if x.low is None else (x.low + x.high) / 2  # noqa: E731
     stone, metal = (sum(mid(x) for x in c.lines if x.what == k) for k in ("Piedras", "Metal"))
-    work = sum(mid(x) for x in c.lines if x.what not in ("Piedras", "Metal"))
-    whole = stone + metal + work
-    return [(t, v / whole) for t, v in (("Piedra", stone), ("Metal", metal), ("Trabajo", work)) if v] if whole else []
+    work = sum(mid(x) for x in c.lines if x.what in SH.TARIFFS.values())
+    whole = sum(mid(x) for x in c.lines)
+    return [(t, v / whole) for t, v in (("Piedra", stone), ("Metal", metal), ("Trabajo", work), ("Comprado", whole - stone - metal - work)) if v > 1e-9] if whole else []
 
 
 def _date(f: dict) -> str:

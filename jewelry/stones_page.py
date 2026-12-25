@@ -17,6 +17,7 @@ from textos import coma
 from . import checks as C
 from . import gems as G
 from . import hand as HD
+from . import pieces as PC
 from . import stones as ST
 from . import ui_kit as U
 from .gems_side import about
@@ -239,15 +240,15 @@ class StonesPage(QWidget):
         s = g["stone"]
         self._groups()
         self.b_own.setEnabled(s is not None)
-        self.many.setText(f"{n} piedra{'s' if n > 1 else ''}" if s else "Este anillo no lleva piedra")
+        self.many.setText(f"{n} piedra{'s' if n > 1 else ''}" if s else "Esta joya no lleva piedra")
         for w in (self.shapes, self.gems, self.wide, self.pic, self.up, self.down, self.facts):
             w.setVisible(s is not None)
         if s is None:
-            self.say.fill(VK.note("Para ponerle una, elige unas garras o un chatón en Diseño.", "empty"))
+            self.say.fill(VK.note("Para ponerle una, elige una base con piedra en Diseño, o engástalas en FORMS." if PC.ours(self.v.ring) else "Para ponerle una, elige unas garras o un chatón en Diseño.", "empty"))
             return
         self.shapes.set(s["cut"])
         for k, b in self.shapes.by.items():
-            b.setEnabled(k == "brilliant" or k == "oval" and not self.v.gid)
+            b.setEnabled(k == "brilliant" or k == "oval" and not self.v.gid and self.v.ring.get("base") not in ("drop", "long"))
         self.gems.set(s["gem"])
         self.wide.set(s["w"])
         self._heights(s)
@@ -256,11 +257,12 @@ class StonesPage(QWidget):
         self.facts.set("size", ST.size_text(s), "de la tuya" if own else "")
         self.facts.set("ct", U.num(sum(ct) / 2) if ct else "—", "calculados, no certificados" if ct else "no sabemos cuánto pesa esta piedra")
         near = next((i for i in self.v.issues() if i.code in tuple(c + ("@" + self.v.gid if self.v.gid else "") for c in ("culet", "air")) and i.level != C.MISSING), None)
-        out = []
+        out, ours = [], PC.ours(self.v.ring)
+        skin = "a la piel" if ours else "al dedo"
         if near is None:
-            out.append(U.Notice("ok", "Cabe en el anillo", "La punta no llega al dedo."))
+            out.append(U.Notice("ok", "Cabe en su sitio" if ours else "Cabe en el anillo", f"La punta no llega {skin}."))
         else:
-            out.append(U.Notice("bad" if near.level == C.STOP else "warn", "La punta llega al dedo" if near.code.startswith("culet") else "La punta queda cerca del dedo",
+            out.append(U.Notice("bad" if near.level == C.STOP else "warn", f"La punta llega {skin}" if near.code.startswith("culet") else "La punta queda cerca " + ("de la piel" if ours else "del dedo"),
                                 "Pon una piedra más baja o súbela.", [("Ver en Revisar", lambda: self.v.frame.go("check"))]))
         if own:
             out.append(U.Notice("info", "Son las medidas de tu piedra", "Mandan sobre las de tabla.", [("Quitar mis medidas", self.forget)]))

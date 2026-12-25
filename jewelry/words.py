@@ -8,6 +8,7 @@ from textos import coma
 from . import checks as C
 from . import gems as G
 from . import metals as ME
+from . import pieces as PC
 from . import rings as R
 from . import shop as SH
 
@@ -25,6 +26,8 @@ ISSUE = {
     "between": ("Muy poco metal entre las gemas", "Metal entre las gemas", "Quedan", "Los granos no agarran bien y una gema puede saltar a la otra."),
     "rim": ("El borde del aro queda fino", "De las gemas al borde", "Quedan", "Un borde fino se abolla y la gema se suelta."),
     "under": ("Poco metal debajo de las gemas", "Metal debajo de las gemas", "Quedan", "El aro se dobla por ahí y la gema salta."),
+    "thin": ("Hay algo muy fino", "Grosor del hilo o la chapa", "Mide", "Puede no llenarse bien al fundir, y se dobla."),
+    "engrave": ("Poco metal debajo del grabado", "Metal debajo del grabado", "Quedan", "La pieza se dobla o se agujerea por ahí."),
     "touch": ("Se tocan", "", "", "Dos gemas que se tocan se rompen, y sus garras no se pueden cerrar."),
 }
 # aviso: (lo que va mal, por qué, lo que va bien, por qué, para saber más)
@@ -41,12 +44,36 @@ WHY = {
     "rim": ("Fino", "El borde se abolla.", "Con borde", "La gema queda protegida.", "Al pulir se va metal también por los lados."),
     "under": ("Poco", "La punta casi asoma.", "Con metal", "El aro aguanta.", "Cada hueco debilita el aro: con gemas más pequeñas queda más metal."),
     "relief": ("Muy fino", "El pulido se lo come.", "Con relieve", "Se sigue viendo tras pulir.", "Lo que decide es cuánto metal quita tu taller por fuera."),
+    "thin": ("Fino", "El metal se enfría antes de llenarlo.", "Con cuerpo", "Se llena entero y aguanta.", "El pulido todavía le quita metal por los dos lados."),
+    "chain": ("No pasa", "La cadena no entra por el asa.", "Con aire", "La cadena corre libre.", "Si el hueco es muy grande, la joya baila en la cadena."),
+    "end": ("No pasa", "El cierre se queda fuera.", "Pasa entero", "Se puede cambiar de cadena.", "Con el asa sin cerrar, la cadena se pone al montar la pieza."),
+    "lean": ("Inclinado", "El peso queda por delante o por detrás.", "Derecho", "La piedra mira al frente.", "Se arregla moviendo el asa hacia donde está el peso."),
+    "weight": ("Pesado", "Tira del lóbulo.", "Ligero", "Se lleva todo el día.", "Una pieza hueca o más fina pesa menos; el oro pesa más que la plata."),
+    "wrist": ("Justa", "Hay que abrirla cada vez.", "Entra de canto", "Se pone sin doblarla.", "Con la muñeca de lado se entra por su parte más estrecha."),
+    "hand": ("No entra", "La mano es más ancha.", "Entra", "Pasa por los nudillos.", "Se mide con el pulgar pegado a la palma."),
+    "engrave": ("Poco debajo", "El fondo queda como una lámina.", "Con metal", "Se lee bien y aguanta.", "Al pulir se va metal de la cara, no del fondo: en la pieza de cera se graba eso de más."),
+    "engrave_past": ("No cabe", "Se corta en el borde.", "Con aire", "Se lee entero.", "Al cambiar la medida de la joya, lo grabado conserva la suya."),
     "touch": ("Se tocan", "Una rompe a la otra.", "Con aire", "Las garras se pueden cerrar.", "Hace falta sitio para meter la herramienta entre las dos."),
 }
 DIAL = {"band": "Grosor del aro", "prong": "Grosor de la garra", "wall": "Pared del chatón", "seat": "Cuánto se corta la garra", "cover": "Cuánto tapa la garra",
-        "air": "De la piedra al dedo", "culet": "De la piedra al dedo", "between": "Hueco entre gemas"}
+        "air": "De la piedra al dedo", "culet": "De la piedra al dedo", "between": "Hueco entre gemas", "chain": "Alto del asa", "end": "Alto del asa", "lean": "El asa, delante o detrás", "wrist": "Abertura", "hand": "Holgura"}
 METAL = {"gold750y": "oro de 18", "gold750r": "oro rosa de 18", "gold750w": "oro blanco de 18", "gold585y": "oro de 14", "gold585r": "oro rosa de 14",
          "gold585w": "oro blanco de 14", "silver925": "plata", "platinum950": "platino"}
+
+
+#      aviso que compara dos cosas de la joya, no un límite del taller: (cómo se llama lo que hay, con qué se compara)
+OWN = {"chain": ("El hueco del asa", "Tu cadena"), "end": ("El hueco del asa", "Su cierre"), "lean": ("Se inclina", ""), "weight": ("Cada oreja", "Tu tope"),
+       "wrist": ("La abertura", "La muñeca, de canto"), "hand": ("Por dentro", "La mano cerrada")}
+DO = {"chain": "Agrandar el asa", "end": "Agrandar el asa", "lean": "Ponerlo recto", "wrist": "Abrir más", "hand": "Darle holgura"}
+
+
+def skin(ring: dict, text: str) -> str:
+    """Un anillo toca el dedo; lo demás, la piel."""
+    if not PC.ours(ring):
+        return text
+    for a, b in (("al dedo", "a la piel"), ("del dedo", "de la piel"), ("el dedo", "la piel"), ("El dedo", "La piel")):
+        text = text.replace(a, b)
+    return text
 
 
 def metal(mid: str) -> str:
@@ -61,6 +88,8 @@ def dial(code: str) -> str:
 def value(code: str, v: float) -> str:
     if C.base(code)[0] in PCT:
         return f"{100 * v:.0f} %"
+    if code in ("lean", "weight"):
+        return f"{abs(v):.0f}°" if code == "lean" else f"{coma(v):.2f} g"
     return f"{coma(v):.2f} mm"
 
 
@@ -87,7 +116,7 @@ def issue(i: C.Issue) -> tuple[str, str]:
         return f"{name}: sin comprobar", f"Ahora {how[0].lower() + how[1:]} {value(i.code, i.value)}. Falta el límite de tu taller."
     if i.code == "culet":
         return bad, why
-    if i.limit is None:                                        # así no sale con ningún taller
+    if i.limit is None or i.level == C.STOP and i.code == "engrave":                                        # así no sale con ningún taller
         return i.text, i.why + "."
     lim = value(i.code, i.limit)
     ask = who(i.source)
@@ -110,7 +139,7 @@ def rows(ring: dict, shop: dict) -> list[tuple[str, list[dict]]]:
              it("seat_mode", "El asiento de la piedra", "", "El asiento de la piedra, ¿va hecho en el modelo o lo corta quien engasta?"),
              it("sprue", "Canal por donde entra el metal", "%", "¿Cuánto metal más se lleva el canal por donde entra? (en % del peso de la pieza)"),
              it("loss", "Metal que se pierde", "%", "¿Cuánto metal se pierde y no se recupera? (%)")]
-    least = [it("band", "Grosor del aro", "mm", "¿Qué grosor mínimo aceptas en el aro? (mm)"), it("prong", "Garra", "mm", "¿Qué grosor mínimo en una garra? (mm)"),
+    least = [it("band", "Grosor del aro", "mm", "¿Qué grosor mínimo aceptas en el aro? (mm)"), it("thin", "Un hilo o una chapa", "mm", "¿Qué grosor mínimo en un hilo o una chapa? (mm)"), it("prong", "Garra", "mm", "¿Qué grosor mínimo en una garra? (mm)"),
              it("wall", "Pared del chatón", "mm", "¿Qué pared mínima en un chatón? (mm)"), it("gap", "Hueco entre garras", "mm", "¿Qué hueco mínimo entre garras? (mm)"),
              it("air", "De la piedra al dedo", "mm", "¿Qué distancia mínima de la punta de la piedra al dedo? (mm)"),
              it("seat", "Cuánto se corta la garra, como mucho", "%", "¿Cuánto se puede cortar una garra para el asiento, como mucho? (%)", 100.0),
@@ -128,7 +157,7 @@ def needed(ring: dict, shop: dict) -> list[dict]:
     r = R.clean(ring)
     by = {"none": (), "prongs": ("prong", "gap", "seat", "cover", "air"), "bezel": ("wall", "air"), "beads": ("between", "under")}
     codes = {c for t in (r["setting"]["type"], *(g.get("setting", {"type": "beads"})["type"] for g in r["groups"])) for c in by[t]}
-    want = {"shrink", "polish_out", "polish_in", "band", *codes, *(("extra", "seat_mode") if G.total(r) else ())}
+    want = {"shrink", "polish_out", *(("polish_in", "band") if not PC.ours(r) else ("band",) if r["base"] in PC.RIGID and r["kind"] == "bracelet" else ("thin",)), *codes, *(("extra", "seat_mode") if G.total(r) else ())}
     return [x for _g, xs in rows(ring, shop) for x in xs if x["key"] in want and x["metal"] in ("", r["metal"]) and SH.get(shop, x["key"], x["metal"]) is None]
 
 
@@ -141,4 +170,4 @@ def shown(x: dict, v) -> str:
 
 
 def questions(items: list[dict]) -> str:
-    return "Hola. Para preparar un anillo necesito que me digas:\n\n" + "\n".join(f"{n}. {x['ask']}" for n, x in enumerate(items, 1)) + "\n\nGracias."
+    return "Hola. Para preparar una joya necesito que me digas:\n\n" + "\n".join(f"{n}. {x['ask']}" for n, x in enumerate(items, 1)) + "\n\nGracias."

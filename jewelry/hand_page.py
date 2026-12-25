@@ -11,6 +11,7 @@ import workspaces.view_kit as VK
 from textos import coma
 
 from . import hand as HD
+from . import pieces as PC
 from . import trips as TR
 from . import ui_kit as U
 
@@ -82,7 +83,7 @@ class LeaveDialog(Dialog):
             pic.setPixmap(im)
         lines = QVBoxLayout()
         lines.setSpacing(9)
-        for color, head, text in ((T.OK, "Va entera y con sus medidas", "La talla, el ancho y cada gema siguen teniendo nombre: allí también se cambian."),
+        for color, head, text in ((T.OK, "Va entera y con sus medidas", "Sus medidas y cada gema siguen teniendo nombre: allí también se cambian."),
                                   (T.OK, "Vuelve a esta misma joya", "Arriba tendrás siempre «Volver a Joyería»."),
                                   (T.WARN, "A partir de ahí, manda lo hecho a mano", "Los ajustes de aquí que la reharían te avisarán antes.")):
             dot = QLabel("●")
@@ -115,7 +116,7 @@ class LeaveDialog(Dialog):
 
 def _what(was: dict, ring: dict, label: str) -> tuple[str, str]:
     """(la pregunta, el botón de dejarlo como está)."""
-    for k, t in (("width", "ancho"), ("thick", "grosor")):
+    for k, t in (("width", "ancho"), ("thick", "grosor")) if not PC.ours(ring) else ():
         a, b = was["band"][k], ring["band"][k]
         if a != b:
             f = lambda x: f"{coma(x):.1f}"  # noqa: E731
@@ -205,8 +206,8 @@ class HandSide(QWidget):
         add(U.row(self.b_forms, self.b_sculpt))
         add(U.title("Qué puedes cambiar aquí"))
         add(U.line("Metal y color de las gemas", "Sin problema", T.OK))
-        add(U.line("Talla", "Adapta el aro", T.OK))
-        add(U.line("Ancho, grosor y engastes", "Pregunta antes", T.WARN))
+        add(U.line("Talla", "Adapta el aro", T.OK) if not PC.ours(r) else U.line("Tu cadena, tu tope o tu mano", "Sin problema", T.OK))
+        add(U.line("Medidas y engastes" if PC.ours(r) else "Ancho, grosor y engastes", "Pregunta antes", T.WARN))
         add(U.title("Versiones"))
         im = v.ring_picture(r, 60, 63)
         add(VersionRow(v.color, TR.name_of(r, v.system), "la de ahora", im, True))

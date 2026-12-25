@@ -8,7 +8,9 @@ import copy
 import math
 
 from . import checks as C
+from . import checks_pieces as CP
 from . import gems as G
+from . import pieces as PC
 from . import rings as R
 
 #       aviso: (parte, medida)
@@ -24,9 +26,20 @@ def _gone(ring: dict, code: str, limits: dict) -> bool:
     return not any(i.code == code and i.level != C.MISSING for i in C.ring(ring, limits))
 
 
+def home(code: str) -> str:
+    """En qué parte de la joya vive la medida de ese aviso."""
+    k = C.base(code)[0]
+    return CP.SPEC[k][0] if k in CP.SPEC else "body" if k == "band" else FIELD.get(k, ("",))[0]
+
+
 def field(ring: dict, code: str) -> tuple[dict, str] | None:
     """(dónde está dentro de ese anillo, qué medida) de lo que habla el aviso; None si no es una sola medida."""
     k, gid = C.base(code)
+    if PC.ours(ring) and k in CP.SPEC:
+        part, key = CP.SPEC[k]
+        return ring[part], key
+    if PC.ours(ring) and k == "band":
+        return ring["body"], "thick"
     if k not in FIELD or gid.startswith("x") or (k == "culet" and gid and G.group(ring, gid)["kind"] == "row"):
         return None
     part, key = FIELD[k]
@@ -37,6 +50,10 @@ def field(ring: dict, code: str) -> tuple[dict, str] | None:
 def put(ring: dict, code: str, value: float) -> dict:
     """El anillo con esa medida. `ValueError` si no puede ser. Los grupos de alrededor guardan su distancia."""
     r = R.clean(ring)
+    if PC.ours(r):
+        box, key = field(r, code)
+        box[key] = value
+        return R.clean(r)
     keep = G.rooms(r)
     box, key = field(r, code)
     box[key] = value
@@ -47,6 +64,8 @@ def put(ring: dict, code: str, value: float) -> dict:
 def options(ring: dict, issue: C.Issue, limits: dict) -> list[tuple[str, dict]]:
     """Dos grupos que se tocan, o gemas que no caben en el aro: [(lo que se hace, el anillo)]. Vacío si ninguna salida vale."""
     k, who = C.base(issue.code)
+    if PC.ours(ring):
+        return []
     if k not in ("touch", "rim", "culet") or not who or "x" in who:                              # lo de FORMS se arregla en FORMS
         return []
     r, out = R.clean(ring), []
@@ -89,11 +108,14 @@ def fix(ring: dict, issue: C.Issue, limits: dict) -> tuple[dict, float | None] |
     r = R.clean(ring)
     if issue.level == C.MISSING:
         return None
+    if PC.ours(r) and issue.code in CP.SPEC:
+        got = CP.fix(r, issue.code)
+        return got if got and _gone(got[0], issue.code, limits) else None
     at = field(r, issue.code)
     if at is None:
         got = options(r, issue, limits)
         return (got[0][1], None) if got else None
-    code, now, (lo, hi) = C.base(issue.code)[0], at[0][at[1]], R.RANGES[at[1]][:2]
+    code, now, (lo, hi) = C.base(issue.code)[0], at[0][at[1]], (PC.ranges(r)["body", "thick"][1:3] if PC.ours(r) and at[1] == "thick" else R.RANGES[at[1]][:2])
     if code in ("band", "prong", "wall"):
         tries = [_up(issue.limit)]
     elif code == "seat":

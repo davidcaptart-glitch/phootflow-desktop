@@ -3,7 +3,7 @@
     %APPDATA%\\PhootFlow\\joyeria\\proyectos\\<id>\\proyecto.pfjewel     la joya: lo elegido, no el sólido, que se rehace
     %APPDATA%\\PhootFlow\\joyeria\\talleres\\<id>.json                   los perfiles de taller (`shop`)
 
-    {"format": "phootflow-jewel", "version": 1, "kind": "ring", "id", "name", "client", "notes", "ring": {…}, "shop": id del taller, "stones_price": n | null,
+    {"format": "phootflow-jewel", "version": 1, "kind": "ring", "id", "name", "client", "notes", "ring": {…}, "shop": id del taller, "stones_price": n | null, "bought_price": n | null,
      "plating": "", "mark": false, "accepted": {código de aviso: valor}, "log": [{"date", "kind", "file", "sha256", "text"}]}
 
 `away` = la pieza de FORMS y la figura de SCULPT de esta joya (`trips`). `sizes` = las otras tallas del mismo diseño (`several`). `accepted` = los avisos que se han dejado a sabiendas, con lo que medía entonces: si cambia, el aviso vuelve. `log` = lo que se ha entregado, con su huella: qué archivo exacto se mandó a fundir. Las claves que no conoce se conservan.
@@ -22,10 +22,11 @@ import flow_store as FS
 from workspaces.project_store import ProjectStore
 
 from . import metals as ME
+from . import pieces as PC
 from . import rings as R
 from . import shop as SH
 
-KINDS = ("ring",)                                              # colgante, pendientes y pulsera, cuando existan
+KINDS = ("ring", *PC.KINDS)
 FORMAT, VERSION, EXT = "phootflow-jewel", 1, ".pfjewel"
 START = {"size": 54.0, "metal": "silver925", "stone": {"cut": "brilliant", "gem": "diamond", "w": 6.5}, "setting": {"type": "prongs"}}
 
@@ -36,8 +37,8 @@ def new_id() -> str:
 
 def new(name: str = "", ring: dict | None = None) -> dict:
     now, r = time.time(), R.clean(START if ring is None else ring)
-    return {"format": FORMAT, "version": VERSION, "kind": "ring", "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
-            "ring": r, "shop": "", "stones_price": None, "plating": "", "mark": False, "accepted": {}, "log": [],
+    return {"format": FORMAT, "version": VERSION, "kind": r.get("kind", "ring"), "id": new_id(), "name": name or R.title(r), "client": "", "notes": "", "created": now, "modified": now,
+            "ring": r, "shop": "", "stones_price": None, "bought_price": None, "plating": "", "mark": False, "accepted": {}, "log": [],
             "compare": [], "photo": "", "price": "", "stone_own": False, "sizes": [], "away": {}}
 
 
@@ -47,16 +48,18 @@ def normalize(d) -> dict:
     if type(d.get("version")) is not int or d["version"] > VERSION:
         raise ValueError("Este proyecto es de una versión más nueva de PhootFlow")
     if d.get("kind", "ring") not in KINDS:
-        raise ValueError("Esta joya no es un anillo: es de una versión más nueva de PhootFlow")
+        raise ValueError("No conozco este tipo de joya: es de una versión más nueva de PhootFlow")
     if not isinstance(d.get("ring"), dict):
-        raise ValueError("El proyecto está dañado: no tiene el anillo")
+        raise ValueError("El proyecto está dañado: no tiene la joya")
     out = {**new(ring=d["ring"]), **copy.deepcopy(d)}
     out["ring"] = R.clean(d["ring"])
+    out["kind"] = out["ring"].get("kind", "ring")
     for k in ("name", "client", "notes", "shop", "plating"):
         out[k] = str(out[k] or "")
     out["id"] = str(out["id"])
-    p = out["stones_price"]
-    out["stones_price"] = float(p) if type(p) in (int, float) and math.isfinite(p) and p >= 0 else None
+    for k in ("stones_price", "bought_price"):
+        p = out[k]
+        out[k] = float(p) if type(p) in (int, float) and math.isfinite(p) and p >= 0 else None
     ok = out["accepted"]
     out["accepted"] = {str(k): float(v) for k, v in ok.items() if type(v) in (int, float) and math.isfinite(v)} if isinstance(ok, dict) else {}
     for k in ("photo", "price"):
@@ -65,7 +68,7 @@ def normalize(d) -> dict:
     seen = [m["id"] for m in ME.all_metals()]
     out["compare"] = [m for m in dict.fromkeys(out["compare"]) if m in seen] if isinstance(out["compare"], list) and all(isinstance(m, str) for m in out["compare"]) else []
     from . import several as SV
-    out["sizes"] = SV.clean(out["sizes"], out["ring"]["size"])
+    out["sizes"] = [] if PC.ours(out["ring"]) else SV.clean(out["sizes"], out["ring"]["size"])       # «Tallas» es del anillo
     from . import trips as TR
     out["away"] = TR.clean(out["away"])
     out["mark"], out["log"] = out["mark"] is True, [x for x in out["log"] if isinstance(x, dict)] if isinstance(out["log"], list) else []

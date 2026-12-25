@@ -21,15 +21,18 @@ from . import gems as G
 from . import hand as HD
 from . import make as MK
 from . import metals as ME
+from . import pieces as PC
 from . import rings as R
 from . import shop as SH
 from . import sizes as SZ
 from . import stones as ST
 from . import versions as V
+from . import words as WD
 
 PX = 24                                      # píxeles por mm de la pieza en los dibujos
 VIEWS = {"front": ((1, 0, 0), (0, 0, 1)), "side": ((0, 1, 0), (0, 0, 1)), "top": ((1, 0, 0), (0, 1, 0))}       # (hacia la derecha, hacia arriba)
 STONE = (176, 205, 232)
+PAD = 0.3                                    # mm de aire alrededor de la pieza
 
 
 def drawing(meshes: list, view: str, px: float = PX) -> tuple[QImage, QRectF]:
@@ -37,7 +40,7 @@ def drawing(meshes: list, view: str, px: float = PX) -> tuple[QImage, QRectF]:
     u, v = (np.array(a, float) for a in VIEWS[view])
     n = np.cross(u, v)
     every = np.concatenate([p for p, _t, _c in meshes])
-    x, y, pad = every @ u, every @ v, 0.3
+    x, y, pad = every @ u, every @ v, PAD
     box = QRectF(x.min() - pad, y.min() - pad, np.ptp(x) + 2 * pad, np.ptp(y) + 2 * pad)
     im = QImage(math.ceil(box.width() * px), math.ceil(box.height() * px), QImage.Format.Format_ARGB32_Premultiplied)
     im.fill(0)
@@ -65,7 +68,15 @@ def drawing(meshes: list, view: str, px: float = PX) -> tuple[QImage, QRectF]:
 def _meshes(job: MK.Job) -> list:
     s = job.finished()
     out = [(s.pos, s.tri, (205, 208, 214))]
-    return out + [(pos, tri, STONE) for _p, pos, tri in MK.stone_meshes(job.ring)]
+    out += [(pos, tri, STONE) for _p, pos, tri in MK.stone_meshes(job.ring)]
+    if _pair(job.ring):                                        # de un par, uno: lo que los separa en el dibujo no es una medida
+        out = [(pos, t, c) for pos, tri, c in out if len(t := tri[pos[tri][:, :, 0].mean(axis=1) > 0])]
+        out = [(pos[u], i.reshape(-1, 3), c) for pos, t, c in out for u, i in [np.unique(t, return_inverse=True)]]
+    return out
+
+
+def _pair(r: dict) -> bool:
+    return r.get("kind") == "earrings" and r["fit"]["pair"] == "mirror"
 
 
 def _dim(g: _Page, a: tuple, b: tuple, text: str, off: float) -> None:
@@ -93,14 +104,20 @@ def _dim(g: _Page, a: tuple, b: tuple, text: str, off: float) -> None:
 def _drawn(job: MK.Job) -> tuple:
     """Lo lento de `_views`, una vez aunque la ficha se mida varias."""
     ms = _meshes(job)
-    return R.values(job.ring), ms, drawing(ms, "front"), drawing(ms, "side")
+    return R.values(job.ring), ms, drawing(ms, "top" if _flat(job.ring) else "front"), drawing(ms, "side")
+
+
+def _flat(r: dict) -> bool:
+    """Una pulsera se entiende desde arriba, no de frente."""
+    return r.get("kind") == "bracelet"
 
 
 def _views(g: _Page, job: MK.Job, drawn: tuple, tight: float = 1.0, beside: QImage | None = None) -> None:
     """De frente y de lado a la misma escala, con lo que hay que medir. `beside` = la foto, en el hueco de la derecha."""
     r, (v, ms, (fi, fb), (si, sb)) = job.ring, drawn
-    k = min(2.6, 78 / fb.height(), 100 / fb.width()) * tight
-    g.need(fb.height() * k + 24)
+    high = max(fb.height(), sb.height())
+    k = min(2.6, 78 / high, 100 / fb.width(), (W - 2 * M - 76) / (fb.width() + sb.width())) * tight
+    g.need(high * k + 24)
     y0, x1, x2 = g.y + 8, M + 14, M + 14 + fb.width() * k + 38
     mm = lambda n: f"{coma(n):.2f}".removesuffix("0")  # noqa: E731
 
@@ -109,6 +126,15 @@ def _views(g: _Page, job: MK.Job, drawn: tuple, tight: float = 1.0, beside: QIma
     for im, b, x in ((fi, fb, x1), (si, sb, x2)):
         g.p.drawImage(QRectF(x, y0, b.width() * k, b.height() * k), im)
     f, s = at(fb, x1), at(sb, x2)
+    if PC.ours(r):
+        fb, sb = (b.adjusted(PAD, PAD, -PAD, -PAD) for b in (fb, sb))
+        _dim(g, f(fb.x(), fb.y()), f(fb.x() + fb.width(), fb.y()), f"{mm(fb.width())} de ancho", 4)
+        if not _flat(r):
+            _dim(g, s(sb.x(), sb.y()), s(sb.x() + sb.width(), sb.y()), f"{mm(sb.width())} de fondo", 4)
+        _dim(g, f(fb.x() + fb.width(), fb.y()), f(fb.x() + fb.width(), fb.y() + fb.height()), f"{mm(fb.height())} de {'fondo' if _flat(r) else 'alto'}", 4)
+        if _flat(r):
+            _dim(g, s(sb.x() + sb.width(), sb.y()), s(sb.x() + sb.width(), sb.y() + sb.height()), f"{mm(sb.height())} de alto", 4)
+        return _views_end(g, y0, k, tight, x2 + sb.width() * k + 14, high, beside, "Desde arriba" if _flat(r) else "Uno de los dos, de frente" if _pair(r) else "De frente")
     R0, R1, half = v["radio"], v["radio"] + v["grueso"], v["ancho"] / 2
     _dim(g, f(-R0, 0), f(R0, 0), f"Ø {mm(2 * R0)}", 2)
     _dim(g, f(0, -R1), f(0, -R0), f"{mm(v['grueso'])} de grosor", x1 + fb.width() * k - f(0, 0)[0] + 4)
@@ -116,13 +142,16 @@ def _views(g: _Page, job: MK.Job, drawn: tuple, tight: float = 1.0, beside: QIma
     if r["stone"]:
         top = float(ms[0][0][:, 2].max())
         _dim(g, s(half, -R1), s(half, top), mm(top + R1), s(sb.x() + sb.width(), 0)[0] - s(half, 0)[0] + 3)
-    left = x2 + sb.width() * k + 14
+    _views_end(g, y0, k, tight, x2 + sb.width() * k + 14, fb.height(), beside)
+
+
+def _views_end(g: _Page, y0: float, k: float, tight: float, left: float, high: float, beside: QImage | None, how: str = "De frente") -> None:
     if beside is not None and not beside.isNull():
-        a = min((W - M - left) / beside.width(), fb.height() * k / beside.height())
+        a = min((W - M - left) / beside.width(), high * k / beside.height())
         g.p.drawImage(QRectF(W - M - beside.width() * a, y0, beside.width() * a, beside.height() * a), beside)
-    g.y = y0 + fb.height() * k + 12
+    g.y = y0 + high * k + 12
     g.font(2.9)
-    g.text(M, g.y, W - 2 * M, 4, f"De frente y de lado, {coma(k):.1f} veces su tamaño. Medidas de la joya terminada, en mm.", SOFT)
+    g.text(M, g.y, W - 2 * M, 4, f"{how} y de lado, {coma(k):.1f} veces su tamaño. Medidas de la joya terminada, en mm.", SOFT)
     g.y += 6
 
 
@@ -271,10 +300,11 @@ def workshop(path: str | None, job: MK.Job, picture: QImage | None = None) -> st
         _views(g, job, drawn, tight ** 3, picture if tight < 1 else None)
         head(g, "Qué se hace")
         w = ME.weight(job.finished().volume, r["metal"], SH.get(shop, "density", r["metal"]))
-        rows = [("Talla", _sizes(r["size"])), ("Aro", f"{R.BANDS[r['band']['type']]}, {coma(r['band']['width']):g} × {coma(r['band']['thick']):g} mm"),
-                ("Metal", f"{m['name']} · ley {m['fineness']}"), ("Baño", d["plating"] or "Ninguno apuntado"), ("Peso terminada", w.text() + " · calculado")]
+        rows = PC.told(r) if PC.ours(r) else [("Talla", _sizes(r["size"])), ("Aro", f"{R.BANDS[r['band']['type']]}, {coma(r['band']['width']):g} × {coma(r['band']['thick']):g} mm")]
+        pair = " · los dos juntos" if _pair(r) else ""
+        rows += [("Metal", f"{m['name']} · ley {m['fineness']}"), ("Baño", d["plating"] or "Ninguno apuntado"), ("Peso terminada", w.text() + " · calculado" + pair)]
         if cost:
-            rows += [("Peso fundida", cost.cast.text() + ", sin bebedero")]
+            rows += [("Peso fundida", cost.cast.text() + ", sin bebedero" + pair)]
             if cost.melt:
                 rows += [("Metal que hay que fundir", ME.Weight(*cost.melt, "").text() + ", con bebedero")]
         _pairs(g, rows, tight)
@@ -292,7 +322,7 @@ def workshop(path: str | None, job: MK.Job, picture: QImage | None = None) -> st
         head(g, "Avisos")
         for i in told:
             tag = {C.STOP: "ASÍ NO SALE", C.ASK: "PREGUNTAR", C.MISSING: "SIN COMPROBAR"}[i.level]
-            _para(g, f"{tag} · {i.where}: {i.text.removeprefix('Sin comprobar: ')}" + (f" ({i.source})" if i.source else "") + (f". {i.why}." if i.why and i.level != C.MISSING else "."), tight=tight)
+            _para(g, f"{tag} · {i.where}: {WD.skin(r, i.text.removeprefix('Sin comprobar: '))}" + (f" ({i.source})" if i.source else "") + (f". {i.why}." if i.why and i.level != C.MISSING else "."), tight=tight)
         if not issues:
             _para(g, "Ninguno con los límites de este taller.", tight=tight)
         loose = [SH.DATA[k][0].split(" (")[0].lower() for k in SH.unconfirmed(shop) if k in SH.DATA]
@@ -331,7 +361,7 @@ def client(path: str | None, job: MK.Job, picture: QImage | None = None, price: 
     def fill(tmp):
         g = _start(tmp, d["name"], " · ".join(t for t in (d["client"], time.strftime("%d/%m/%Y")) if t))
         if picture is None or picture.isNull():
-            im, _b = drawing(_meshes(job), "front")
+            im, _b = drawing(_meshes(job), "top" if _flat(job.ring) else "front")
             _picture(g, im, 90)
         else:
             _picture(g, picture, 130)
@@ -343,10 +373,10 @@ def client(path: str | None, job: MK.Job, picture: QImage | None = None, price: 
                          + (f", unos {coma(n * sum(ct) / 2):.2f} quilates" + (" en total" if n > 1 else "") if ct else "")))
         if r["stone"]:
             rows.append(("Engaste", R.SETTINGS[r["setting"]["type"]]))
-        t = SZ.table(r["size"])
-        rows += [("Talla", f"{t['es']} española · {t['mm']} mm de perímetro"), ("Aro", f"{coma(r['band']['width']):g} mm de ancho")]
+        t = {} if PC.ours(r) else SZ.table(r["size"])
+        rows += PC.simply(r) if PC.ours(r) else [("Talla", f"{t['es']} española · {t['mm']} mm de perímetro"), ("Aro", f"{coma(r['band']['width']):g} mm de ancho")]
         if w.known:
-            rows.append(("Peso aproximado", w.text()))
+            rows.append(("Peso aproximado", w.text() + (" · el par" if _pair(r) else "")))
         if price:
             rows.append(("Precio", price))
         g.y += 4

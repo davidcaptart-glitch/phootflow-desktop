@@ -23,6 +23,7 @@ from forms import doc as D
 from forms import gems as GM
 
 from . import heads as H
+from . import pieces as PC
 from . import stones as ST
 
 SIDE = {"both": ("", "-"), "right": ("",), "left": ("-",)}      # el signo de su ángulo en cada lado
@@ -157,11 +158,18 @@ def join(ring: dict, gid: str) -> dict:
 
 
 def total(ring: dict) -> int:
+    if PC.ours(ring):
+        return sum(n for _s, n in stones(ring))
     return bool(ring["stone"]) + sum(many(ring, g) for g in ring["groups"]) + len(ring.get("extra") or ())
 
 
 def stones(ring: dict) -> list[tuple[dict, int]]:
     """[(piedra, cuántas)], la central primero."""
+    if PC.ours(ring):                                          # cada una, tantas veces como piezas lleva la joya
+        n, mine = PC.many(ring), {}
+        for p in PC.stones(ring):
+            mine.setdefault(json.dumps(p["stone"], sort_keys=True), [p["stone"], 0])[1] += n
+        return [(s, k) for s, k in mine.values()]
     more: dict[str, list] = {}
     for g in ring.get("extra") or ():                          # las engastadas en FORMS, por tamaños
         more.setdefault(json.dumps(g["stone"], sort_keys=True), []).append(g["stone"])

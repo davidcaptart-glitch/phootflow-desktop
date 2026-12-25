@@ -28,7 +28,7 @@ from render3d import scene as SC  # noqa: E402
 from render3d import shots as SH  # noqa: E402
 from render3d import still  # noqa: E402
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "assets", "jewelry", "fichas")
+OUT = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] != "--bases" else os.path.join(HERE, "assets", "jewelry", "fichas")
 BASE = {"size": 54, "metal": "gold750y", "stone": {"w": 6.5}, "setting": {"type": "prongs", "count": 6}}
 
 
@@ -61,6 +61,16 @@ def main() -> int:
     def ring(name, r, size=(240, 200), **kw):
         r = R.clean(r)
         shoot(off, name, L.scene(Q.mesh(r), r), size, **kw)
+
+    from jewelry import pieces as PC                           # colgantes, pendientes y pulseras
+    for kind, bases in PC.BASES.items():
+        for b in bases:
+            r = {"kind": kind, "base": b, "metal": "gold750y"}
+            yaw, pitch, near = {"pendant": (22.0, 12.0, 1.18), "earrings": (24.0, 14.0, 1.15), "bracelet": (20.0, 32.0, 0.95)}[kind]
+            ring(f"base_{kind}_{b}", r, size=(400, 300), yaw=yaw, pitch=pitch, near=near)
+    if "--bases" in sys.argv:
+        off.close()
+        return 0
 
     def head(r):
         return {"near": 0.56, "at": L.up([0, 0, R.stone_at(R.clean(r))["z"] - 2.4]), "pitch": 14.0}

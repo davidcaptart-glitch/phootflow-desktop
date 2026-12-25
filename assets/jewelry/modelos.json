@@ -1,5 +1,4 @@
 {"format": "phootflow-jewel-models", "version": 1,
- "kinds": [{"id": "ring", "name": "Anillo"}, {"id": "pendant", "name": "Colgante", "soon": true}, {"id": "earrings", "name": "Pendientes", "soon": true}, {"id": "bracelet", "name": "Pulsera", "soon": true}],
  "models": [
   {"id": "sol6", "name": "Solitario, 6 garras", "group": "stone", "text": "Una piedra sola, bien sujeta. Seis garras la agarran más que cuatro y tapan un poco más.", "ring": {"stone": {"w": 6.5}, "setting": {"type": "prongs", "count": 6}}},
   {"id": "sol4", "name": "Solitario, 4 garras", "group": "stone", "text": "La piedra se ve más: solo la tocan cuatro garras.", "ring": {"stone": {"w": 6.5}, "setting": {"type": "prongs", "count": 4}}},

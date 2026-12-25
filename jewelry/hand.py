@@ -22,6 +22,7 @@ from forms import gems as GM
 
 from . import gems as G
 from . import heads as H
+from . import pieces as PC
 from . import stones as ST
 
 _ID = re.compile(r"(?<![\w@+])f(\d+)(?!\w)")
@@ -127,6 +128,8 @@ def marks(ring: dict) -> list[dict]:
     pre, out = G.prefixes(ring), []
     if ring["stone"]:
         out.append(one("", ring["stone"], Names({}), "0"))
+    if PC.ours(ring):                                          # la hilera de una pulsera la pone FORMS
+        return out
     for g in ring["groups"]:
         if g["kind"] == "halo":                                # FORMS las pone él
             continue
@@ -160,9 +163,24 @@ def apply(part: dict, ring: dict, cast: dict | None = None) -> dict:
         y = {k: v for k, v in _unpack(x, ids).items() if k not in ("id", "type")}
         if x["type"] == "gems" and cast:
             y["make"] = {"polish": cast["out"], "extra": cast["extra"], "seat": cast["seat"]}
+        if x["type"] == "relief" and cast and x.get("deep", True):         # al pulir se va la cara y el fondo se queda: se hunde eso de más
+            y["depth"] = _deeper(y["depth"], "pulido_dentro" if not PC.ours(ring) and inside(ring, x["p"]) else "pulido")
         D.add(part, x["type"], **y)
     part.update(_unpack(f["look"], ids))
     return part
+
+
+def _deeper(depth, more: str) -> dict:
+    return {"expr": f"({depth['expr'] if isinstance(depth, dict) else repr(float(depth))})+{more}"}
+
+
+def inside(ring: dict, p: list) -> bool:
+    """¿Ese punto está por dentro del aro, donde toca la piel?"""
+    from . import rings as R
+    v = R.values(ring)
+    if not PC.ours(ring):
+        return math.hypot(p[0], p[2]) < v["radio"] + (0.26 if ring["band"]["type"] == "comfort" else 0.1) * v["grueso"]
+    return ring["kind"] == "bracelet" and ring["base"] in PC.RIGID and PC.within(ring, p)
 
 
 def bent(ring: dict) -> bool:
@@ -180,7 +198,8 @@ def take(ring: dict, part: dict, gems: dict | None, sink: float) -> tuple[dict, 
     sent = D.clean_part(R.base(bare, sink=sink))
     now, named = copy.deepcopy(bare), []
     pre = G.prefixes(ring)
-    spots = [(k, now, p) for k, p in FIELDS.items()] + [(k, now, p) for k, p in HEAD.items() if ring["stone"]]
+    fields = PC.fields(now) if PC.ours(now) else FIELDS
+    spots = [(k, now, p) for k, p in fields.items()] + [(k, now, p) for k, p in HEAD.items() if ring["stone"]]
     spots += [(f"{pre[g['id']]}_{k}", g, p) for g in now["groups"] for k, p in HEAD.items()]
     before = form(ring).get("params") or {}
     for name, box, path in spots:
@@ -241,13 +260,18 @@ def moved(old: dict, new: dict) -> dict:
     if not made(old) and not old.get("extra"):
         return new
     a, b = R.values(old), R.values(new)
-    ra, rb = a["aro_fuera"], b["aro_fuera"]
+    if PC.ours(new):
+        if new["base"] not in PC.RIGID or new["kind"] != "bracelet":
+            return {**copy.deepcopy(new), **{k: copy.deepcopy(old[k]) for k in ("hand", "extra") if k in old}}
+        (ra, ca), (rb, cb) = ((x["radio_frente"] + x["grueso"], -x["centro"]) for x in (a, b))
+    else:
+        ra, rb, ca, cb = a["aro_fuera"], b["aro_fuera"], 0.0, 0.0
 
     def spin(p, v=None):
-        t = math.atan2(p[0], p[2])
-        r, t2 = math.hypot(p[0], p[2]) + rb - ra, t * ra / rb
+        t = math.atan2(p[0], p[2] - ca)
+        r, t2 = math.hypot(p[0], p[2] - ca) + rb - ra, t * ra / rb
         if v is None:
-            return [r * math.sin(t2), p[1], r * math.cos(t2)]
+            return [r * math.sin(t2), p[1], r * math.cos(t2) + cb]
         d = t2 - t
         return [v[0] * math.cos(d) + v[2] * math.sin(d), v[1], v[2] * math.cos(d) - v[0] * math.sin(d)]
     out = copy.deepcopy(new)
@@ -255,11 +279,18 @@ def moved(old: dict, new: dict) -> dict:
     for x in form(out).get("extras", ()):
         if x["type"] == "gems":
             x["start"], x["d"] = spin(x["start"]), spin(x["start"], x["d"])
+        elif x["type"] == "relief":                            # lo grabado, a la misma distancia por fuera, y por dentro si estaba dentro
+            q = spin(x["p"])
+            if inside(old, x["p"]):
+                k = b["grueso"] - a["grueso"]
+                d = math.hypot(q[0], q[2] - cb)
+                q = [q[0] * (d - k) / d, q[1], cb + (q[2] - cb) * (d - k) / d]
+            x["p"] = q
     for g in out["extra"]:
         o = g["o"]
         g["n"], g["x"], g["o"] = spin(o, g["n"]), spin(o, g["x"]), spin(o)
         if g["under"] is not None:
-            g["under"] += new["band"]["thick"] - old["band"]["thick"]
+            g["under"] += b["grueso"] - a["grueso"]
     return out
 
 
@@ -308,7 +339,8 @@ def apart(a: dict, b: dict) -> float:
 def ours(ring: dict) -> list[dict]:
     """Las gemas de Joyería, contadas como las de FORMS: {"id", "o", "stone"}."""
     from . import rings as R
-    return [{"id": p["id"], "stone": p["stone"], "o": p["at"].tolist(), "x": p["m"][0].tolist()} for p in R.stones_at({**ring, "extra": []})]
+    mine = PC.stones({**ring, "extra": []}) if PC.ours(ring) else R.stones_at({**ring, "extra": []})
+    return [{"id": p["id"], "stone": p["stone"], "o": p["at"].tolist(), "x": p["m"][0].tolist()} for p in mine]
 
 
 def shape(ring: dict):
@@ -322,6 +354,8 @@ def kinds(ring: dict, cast: dict | None, pos, tri) -> np.ndarray:
     from . import quick as Q
     from . import rings as R
     out, mid = Q.kinds(ring, cast, pos, tri), pos[tri].mean(axis=1)
+    if PC.ours(ring):
+        return out
     near = np.zeros(len(tri), bool)
     for p in G.placed(ring, R.values(ring, cast)):
         q = mid @ G.turn(p["angle"]).T
@@ -333,8 +367,8 @@ def kinds(ring: dict, cast: dict | None, pos, tri) -> np.ndarray:
 
 def rows(ring: dict) -> list[tuple[str, str, str]]:
     """De qué está hecha: [(qué, módulo, para qué sirve)]."""
-    n, m = G.total(ring) - len(ring.get("extra") or []), {}
-    out = [("Aro" + (f" y {n} gema{'s' * (n != 1)}" if n else ""), "Joyería", "jewelry")]
+    n, m = G.total({**ring, "extra": []}), {}
+    out = [((PC.BASES[ring["kind"]][ring["base"]] if PC.ours(ring) else "Aro") + (f" y {n} gema{'s' * (n != 1)}" if n else ""), "Joyería", "jewelry")]
     for g in ring.get("extra") or ():
         k = ST.gem(g["stone"]["gem"])["name"].lower()
         m[k] = m.get(k, 0) + 1

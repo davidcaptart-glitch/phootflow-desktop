@@ -56,6 +56,14 @@ class Partir(unittest.TestCase):
         self.assertGreater(len(s), len(t))
         self.assertAlmostEqual(SM.volume(p, t), SM.volume(q, s), places=6)
 
+    def test_points_almost_the_same_are_still_two_in_a_stl(self):
+        a = np.array([[12.5, 3.0, 1.0], [12.5 + 1e-9, 3.0, 1.0], [12.5, 3.0 + 1e-9, 1.0], [-7.0, 0.0, 1.0]])
+        p = MK.distinct(a)
+        self.assertEqual(len(np.unique(p, axis=0)), 4)
+        self.assertLess(np.abs(p - a).max(), 5e-6)
+        far = np.random.default_rng(1).random((50, 3)) * 10
+        self.assertTrue((MK.distinct(far) == far.astype(np.float32)).all())
+
     def test_missing_file_is_said(self):
         cfg = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, cfg, True)

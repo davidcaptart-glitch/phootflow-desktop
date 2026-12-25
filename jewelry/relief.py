@@ -20,6 +20,7 @@ from sculpt import mesh as SM
 from sculpt import remesh as RM
 
 from . import heads as H
+from . import pieces as PC
 from . import rings as R
 
 TRIS = 400_000                                                 # la figura que se lleva a SCULPT, como mucho
@@ -31,14 +32,18 @@ FAR = 0.6                                                      # mm: más lejos 
 CELL = 0.4
 
 
-def up(p) -> np.ndarray:
-    """De los ejes de la joya a los de SCULPT (Y arriba)."""
+def up(p, ring: dict | None = None) -> np.ndarray:
+    """De los ejes de la joya a los de SCULPT (Y arriba). Un colgante, unos pendientes o una pulsera ya se modelan de pie."""
     p = np.asarray(p, float)
+    if ring is not None and PC.ours(ring):
+        return p
     return np.stack([p[..., 0], p[..., 2], -p[..., 1]], axis=-1)
 
 
-def down(p) -> np.ndarray:
+def down(p, ring: dict | None = None) -> np.ndarray:
     p = np.asarray(p, float)
+    if ring is not None and PC.ours(ring):
+        return p
     return np.stack([p[..., 0], -p[..., 2], p[..., 1]], axis=-1)
 
 
@@ -46,14 +51,28 @@ def hold(ring: dict, p: np.ndarray, cast: dict | None = None) -> np.ndarray:
     """Cuánto está bloqueado cada punto (1 = no se toca): el hueco del dedo y lo de alrededor de cada gema."""
     r = R.clean(ring)
     v, p = R.values(r, cast), np.asarray(p, float)
-    out = np.clip(1 - (np.hypot(p[:, 0], p[:, 2]) - v["aro_dentro"] - 0.02) / SOFT, 0, 1)
+    if PC.ours(r):
+        out, mine = PC.kept(r, v, p, SOFT), PC.stones(r)
+    else:
+        out, mine = np.clip(1 - (np.hypot(p[:, 0], p[:, 2]) - v["aro_dentro"] - 0.02) / SOFT, 0, 1), R.stones_at(r)
     hand = {g["id"] for g in r.get("extra") or ()}
-    for s in R.stones_at(r):
+    for s in mine:
         q = (p - s["at"]) @ s["m"].T
-        most = s["stone"]["w"] / 2 + 0.35 if s["id"] in hand else H.reach(s["stone"], s["setting"], True) + 0.35
+        most = s["stone"]["w"] / 2 + 0.35 if s["id"] in hand or s["setting"]["type"] == "beads" and PC.ours(r) else H.reach(s["stone"], s["setting"], True) + 0.35
         near = np.clip(1 - (np.hypot(q[:, 0], q[:, 1]) - most) / SOFT, 0, 1)
         out = np.maximum(out, np.where(q[:, 2] > -1.5 * s["stone"]["w"] - 1.0, near, 0))
     return out
+
+
+def outer(ring: dict, cast: dict | None = None) -> float:
+    """El radio del aro por fuera, que es lo que estira o encoge el relieve de una talla a otra. Las demás joyas no lo mueven."""
+    return 10.0 if PC.ours(ring) else R.values(R.clean(ring), cast)["aro_fuera"]
+
+
+def _under(ring: dict) -> str:
+    """Lo que tiene debajo: si cambia, puede no encajar."""
+    r = R.clean(ring)
+    return json.dumps([r["base"], r["size"] if r["kind"] == "bracelet" else 0, r["body"]] if PC.ours(r) else r["band"], sort_keys=True)
 
 
 # ------------------------------------------------------------------ a SCULPT
@@ -72,11 +91,11 @@ def figure(ring: dict, solid, name: str, before: "Relief | None" = None):
             break
         most *= math.sqrt(len(t) / TRIS) * 1.05
     pos, tri = p, t
-    layers = [{"name": "Joya", "color": "#D8A48A", "tex": None, "mesh": _mesh(up(pos), tri, hold(ring, pos))}]
+    layers = [{"name": "Joya", "color": "#D8A48A", "tex": None, "mesh": _mesh(up(pos, ring), tri, hold(ring, pos))}]
     gems, n = [], 0
-    for _p, q, t in MK.stone_meshes(ring):
+    for _p, q, t in MK.stone_meshes(ring, one=True):
         q, t = _whole(q, t)
-        gems.append((up(q), t + n))
+        gems.append((up(q, ring), t + n))
         n += len(q)
     if gems:
         q, t = np.vstack([g[0] for g in gems]), np.vstack([g[1] for g in gems])
@@ -85,7 +104,7 @@ def figure(ring: dict, solid, name: str, before: "Relief | None" = None):
     ids = m.add_models({"layers": layers})
     if before is not None:                                     # se sigue sobre lo ya esculpido
         x = m.mesh(ids[0])
-        x["pos"] = up(before.on(ring, pos, tri))
+        x["pos"] = up(before.on(ring, pos, tri), ring)
         x["shape"] = None
     for i in ids[1:]:
         D.get(m.doc, i)["locked"] = True
@@ -95,6 +114,11 @@ def figure(ring: dict, solid, name: str, before: "Relief | None" = None):
 
 def _mesh(pos, tri, mask) -> dict:
     return {"pos": pos, "tri": tri.astype(np.int64), "side": np.zeros(len(tri), np.uint8), "mask": mask}
+
+
+def _form(ring: dict) -> dict:
+    from . import hand as HD
+    return HD.form(ring)
 
 
 def _whole(pos, tri) -> tuple[np.ndarray, np.ndarray]:
@@ -111,7 +135,7 @@ def floor(doc: dict, pid: str, rest: np.ndarray) -> np.ndarray | None:
     if not isinstance(j, dict) or j.get("part") != pid:
         return None
     try:
-        return hold(j["ring"], down(rest - _ahead(doc, pid)))
+        return hold(j["ring"], down(rest - _ahead(doc, pid), j["ring"]))
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -170,8 +194,7 @@ class Relief:
 
     def on(self, ring: dict, pos: np.ndarray, tri: np.ndarray, cast: dict | None = None) -> np.ndarray:
         """Los puntos de la joya con el relieve puesto; lo bloqueado se queda donde estaba."""
-        outer = R.values(R.clean(ring), cast)["aro_fuera"]
-        q, out = self._there(pos, outer), pos.copy()
+        q, out = self._there(pos, outer(ring, cast)), pos.copy()
         i = np.nonzero(self.near(q))[0]
         if not len(i):
             return out
@@ -209,8 +232,14 @@ def take(model) -> tuple[Relief | None, dict]:
     """Lo esculpido en la figura: (relieve o None si no hay, {"blocked" = mm que se movió lo bloqueado y no vuelve})."""
     j = model.doc["jewel"]
     m = model.mesh(j["part"])
-    rest, move, ring = down(m["rest"] - _ahead(model.doc, j["part"])), down(m["pos"]) - down(m["rest"]), R.clean(j["ring"])
-    if abs(float(np.hypot(rest[:, 0], rest[:, 2]).min()) - R.values(ring)["aro_dentro"]) > 0.05:
+    ring = R.clean(j["ring"])
+    rest, move = down(m["rest"] - _ahead(model.doc, j["part"]), ring), down(m["pos"] - m["rest"], ring)
+    if PC.ours(ring):
+        from .quick_pieces import box
+        other = not _form(ring) and np.abs(np.ptp(rest, axis=0) - np.ptp(box(ring), axis=0)).max() > 0.5
+    else:
+        other = abs(float(np.hypot(rest[:, 0], rest[:, 2]).min()) - R.values(ring)["aro_dentro"]) > 0.05
+    if other:
         raise ValueError("En SCULPT se ha cambiado de tamaño la joya entera. Deshazlo allí: el tamaño se cambia aquí, con la talla")
     lock, size = hold(ring, rest), np.linalg.norm(move, axis=1)
     lost = float((size * (lock > 0.99)).max(initial=0))
@@ -224,7 +253,7 @@ def take(model) -> tuple[Relief | None, dict]:
     tri = m["tri"][ring2[m["tri"]].any(axis=1)]
     ids, t = np.unique(tri, return_inverse=True)
     mv = move[ids]
-    return Relief(rest[ids], mv, t.reshape(-1, 3), R.values(ring)["aro_fuera"], float(np.linalg.norm(mv, axis=1).max()), json.dumps(ring["band"], sort_keys=True)), {"blocked": lost}
+    return Relief(rest[ids], mv, t.reshape(-1, 3), outer(ring), float(np.linalg.norm(mv, axis=1).max()), _under(ring)), {"blocked": lost}
 
 
 # ------------------------------------------------------------------ en disco
@@ -259,14 +288,14 @@ def load(cfg: str, sha: str) -> Relief:
 
 def over(ring: dict, r: Relief) -> list[str]:
     """Las gemas que ahora caen encima del relieve (al cambiar de talla se acercan o se alejan): sus nombres."""
-    outer, out = R.values(R.clean(ring))["aro_fuera"], []
+    big, out = outer(ring), []
     moved = r.rest[np.linalg.norm(r.move, axis=1) > 0.05]
     if not len(moved):
         return out
     rr = np.hypot(moved[:, 0], moved[:, 2])
-    k = (rr - r.outer + outer) / np.maximum(rr, 1e-9)
+    k = (rr - r.outer + big) / np.maximum(rr, 1e-9)
     here = np.stack([moved[:, 0] * k, moved[:, 1], moved[:, 2] * k], axis=1)
-    for s in R.stones_at(ring):
+    for s in PC.stones(ring) if PC.ours(ring) else R.stones_at(ring):
         q = (here - s["at"]) @ s["m"].T
         if ((np.hypot(q[:, 0] / s["stone"]["l"], q[:, 1] / s["stone"]["w"]) < 0.5) & (np.abs(q[:, 2]) < 2.0)).any():
             out.append(s["id"])
@@ -296,8 +325,8 @@ def issues(ring: dict, shop: dict, cfg: str) -> list:
     if hit:
         out.append(C.Issue("relief_over", C.ASK, "Relieve", f"{'Una gema pisa' if len(hit) == 1 else f'{len(hit)} gemas pisan'} el relieve",
                            "Con este tamaño de aro han quedado encima: míralo de cerca o ajústalo en SCULPT", float(len(hit))))
-    if r.band and r.band != json.dumps(R.clean(ring)["band"], sort_keys=True):
-        out.append(C.Issue("relief_fit", C.ASK, "Relieve", "El aro ha cambiado debajo del relieve", "Se esculpió sobre otro ancho, grosor o forma. Puede no encajar en los bordes", 1.0))
+    if r.band and r.band != _under(ring):
+        out.append(C.Issue("relief_fit", C.ASK, "Relieve", ("La pieza" if PC.ours(ring) else "El aro") + " ha cambiado debajo del relieve", "Se esculpió sobre otro ancho, grosor o forma. Puede no encajar en los bordes", 1.0))
     return out
 
 
@@ -309,7 +338,10 @@ def place(cfg: str, ring: dict) -> tuple | None:
     except ValueError:
         return None
     p = r.rest[int(np.linalg.norm(r.move, axis=1).argmax())]
-    k = R.values(R.clean(ring))["aro_fuera"] / r.outer
+    if PC.ours(ring):
+        _k, m, at = PC.layout(ring)[0]
+        return tuple(float(x) for x in p @ m + at)
+    k = outer(ring) / r.outer
     return float(p[0] * k), float(p[1]), float(p[2] * k)
 
 

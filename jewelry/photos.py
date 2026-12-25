@@ -25,6 +25,8 @@ from . import gems as G
 from . import look as L
 from . import project as PJ
 from . import quick as Q
+from . import pieces as PC
+from . import quick_pieces as QP
 from . import rings as R
 from . import stones as ST
 
@@ -52,9 +54,10 @@ def title(ring: dict) -> str:
     return W.metal(r["metal"]).capitalize() + (f" · {ST.gem(every[0][0]['gem'])['name'].lower()}" if (every := G.stones(r)) else "")
 
 
-def scene(ring: dict, back: str = "warm") -> dict:
+def scene(ring: dict, back: str = "warm", parts: dict | None = None) -> dict:
+    """`parts` = la joya ya hecha por el motor; sin ella, el dibujo rápido, que no sabe de lo hecho a mano."""
     r = R.clean(ring)
-    return L.scene(Q.mesh(r), r, bg=BACKS[back][1])
+    return L.scene(parts or Q.mesh(r), r, bg=BACKS[back][1])
 
 
 def shot(sc: dict, ring: dict, kind: str = "whole", zoom: float = 3.0, light: float = 0.0, size=(1600, 1600), clear: bool = False, yaw: float = YAW, pitch: float = PITCH) -> dict:
@@ -73,15 +76,19 @@ def shot(sc: dict, ring: dict, kind: str = "whole", zoom: float = 3.0, light: fl
 
 def target(ring: dict) -> np.ndarray:
     r = R.clean(ring)
+    if PC.ours(r):
+        got = R.stones_at(r)
+        front = max(got, key=lambda p: p["m"][2] @ [0.35, -1.0, 0.2] + (p["at"][0] > 0) * 0.01)["at"] if got else np.array(QP.spots(r)["band"])
+        return L.up(front)
     z = R.stone_at(r)["z"] - 0.12 * r["stone"]["w"] if r["stone"] else r["size"] / (2 * np.pi) + r["band"]["thick"] * bool(r["groups"])
     return L.up([0.0, 0.0, z])
 
 
 def task(ring: dict, kind: str, folder: str, back: str = "warm", size: str = "web", zoom: float = 3.0, light: float = 0.0, seconds: int = 6, turn: str = "tall",
-         name: str = "", quality: str = "normal", side: int = 0) -> dict:
+         name: str = "", quality: str = "normal", side: int = 0, parts: dict | None = None) -> dict:
     """Una foto (o el vídeo) por hacer. `side` = lado en píxeles, si no el de `size`."""
     r = R.clean(ring)
-    sc = scene(r, back)
+    sc = scene(r, back, parts)
     if kind == "turn":
         s = shot(sc, r, "whole", light=light, size=TURNS[turn][1])
         t = MO.turntable_task(s, folder, seconds, quality="draft")
@@ -91,6 +98,22 @@ def task(ring: dict, kind: str, folder: str, back: str = "warm", size: str = "we
         t = RQ.task(s, folder, quality, "png" if size == "clear" else "jpg")
     t["name"] = RQ.task(s, folder, name=(f"{name} - " if name else "") + title(r).replace(" · ", " - ") + {"close": " - de cerca", "turn": " - vuelta"}.get(kind, ""))["name"]
     return {**t, "ring": r, "scene": sc, "what": kind}
+
+
+def worn_task(ring: dict, parts: dict, view: str, folder: str, shirt: str = "navy", back: str = "warm", size: str = "web", name: str = "") -> dict:
+    """La joya puesta en el maniquí (`worn`). El maniquí se prepara al hacerla, en su hilo."""
+    from render3d import scene as SC
+
+    from . import worn as WN
+    r, n = R.clean(ring), SIZES[size][1]
+    s = SH.new(SC.new_scene(), LABEL, (n, n))
+
+    def build() -> tuple[dict, dict]:
+        sc = WN.scene(r, parts, shirt, BACKS[back][1])
+        return sc, {**WN.shot(sc, r, view, (n, n)), "id": s["id"], "name": s["name"]}
+    t = RQ.task(s, folder, "normal", "jpg")
+    t["name"] = RQ.task(s, folder, name=(f"{name} - " if name else "") + title(r).replace(" · ", " - ") + " - " + WN.VIEWS[view].lower())["name"]
+    return {**t, "ring": r, "build": build, "what": "worn-" + view}
 
 
 class _Run(RQ.Run):
@@ -110,6 +133,9 @@ def make(off, t: dict, stop, progress=None, preview=None) -> str:
         if stop.is_set():
             raise Cancelled()
     os.makedirs(t["folder"], exist_ok=True)
+    if "build" in t:
+        sc, s = t["build"]()
+        t = {**t, "scene": sc, "shot": {**t["shot"], **s}}
     off.gl.make_current()
     try:
         return RQ.KINDS[t["kind"]](_Run(off, t["scene"], t, check, progress or (lambda f: None), preview or (lambda im: None)))
@@ -117,7 +143,7 @@ def make(off, t: dict, stop, progress=None, preview=None) -> str:
         off.gl.done()
 
 
-def still(off, sc: dict, s: dict, stop, samples: int = 48) -> QImage | None:
+def still(off, sc: dict, s: dict, stop, samples: int = 48, label: bool = True) -> QImage | None:
     """Una imagen acabada para enseñarla, sin guardarla; None si `stop`. Descansa entre muestras para que el visor siga fluido."""
     from render3d.still import Still
     off.gl.make_current()
@@ -128,7 +154,7 @@ def still(off, sc: dict, s: dict, stop, samples: int = 48) -> QImage | None:
                 if stop.is_set():
                     return None
                 time.sleep(0.003)
-            return stamp(one.image())
+            return stamp(one.image()) if label else one.image()
         finally:
             one.release()
     finally:

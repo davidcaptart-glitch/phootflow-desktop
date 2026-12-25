@@ -29,6 +29,7 @@ class DeliverPage(QWidget):
     def __init__(self, view):
         super().__init__()
         self.v, self.kind, self.seen, self.pages, self.why = view, "shop", "", [], ""
+        self.whose = ()                                        # de qué joya y qué hoja es lo que se ve
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -145,7 +146,9 @@ class DeliverPage(QWidget):
 
         def bad(e):
             self._tell(v.says(e))
-        if not self.sheets.count():
+        now = (v.doc["id"], self.kind)
+        if not self.sheets.count() or self.whose != now:       # nunca la hoja de otra joya mientras sale esta
+            self.whose = now
             self._tell("Preparando la ficha…")
         v.work.go("sheet", run, lambda pages: self._pages(key, pages), "Preparando la ficha", bad)
 

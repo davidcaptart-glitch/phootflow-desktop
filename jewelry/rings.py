@@ -12,6 +12,7 @@ centro del aro es el origen. Lo que se da de partida (`START`) es un dibujo nues
 
 Las medidas que se cambian (talla, ancho, piedra, garra…) son parámetros; las demás son cuentas sobre ellas: al cambiar una en FORMS, el anillo se rehace.
 Aquí está solo lo del aro; los engastes son de `heads` y las demás gemas, de `gems`: valen para cualquier joya.
+Con "kind" (colgante, pendientes, pulsera) la receta es de `pieces`, y se pide por aquí igual que la del anillo.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ from . import gems as G
 from . import hand as HD
 from . import heads as H
 from . import metals as ME
+from . import pieces as PC
 from . import sizes as SZ
 from . import stones as ST
 from .heads import SETTINGS, prong_for  # noqa: F401 — se piden también por aquí
@@ -42,6 +44,8 @@ RANGES = {"width": (1.0, 15.0, "El ancho del aro"), "thick": (0.6, 5.0, "El gros
 
 def clean(r: dict) -> dict:
     """Las elecciones completas. `ValueError` con lo que no vale; no toca lo que recibe."""
+    if PC.ours(r):
+        return PC.clean(r)
     band, setting, stone = r.get("band") or {}, r.get("setting") or {}, r.get("stone")
     metal = r.get("metal", "silver925")
     try:
@@ -100,6 +104,8 @@ def _values(key: str) -> dict:
 
 def values(ring: dict, cast: dict | None = None, sink: float = SINKS[0]) -> dict[str, float]:
     """Todas las medidas de un anillo ya limpio, en números, sin dibujarlo."""
+    if PC.ours(ring):
+        return PC.values(ring, cast)
     r = {**ring, "stone": ring["stone"] and {k: v for k, v in ring["stone"].items() if k != "gem"}}
     return dict(_values(json.dumps([r, cast, sink], sort_keys=True)))
 
@@ -130,7 +136,7 @@ def build(ring: dict, name: str = "", cast: dict | None = None, sink: float = SI
     r = clean(ring)
     if cast and HD.bent(r):                                    # nuestras operaciones ya no son las nuestras: la fundida es la terminada, engordada
         part = base(r, name, None, sink)
-        part["params"].update(pulido={"value": cast["out"]}, pulido_dentro={"value": cast["in"]})
+        part["params"].update(pulido={"value": cast["out"]}, **({} if PC.ours(r) else {"pulido_dentro": {"value": cast["in"]}}))
         return HD.apply(part, r, cast)
     return HD.apply(base(r, name, cast, sink), r, cast)
 
@@ -142,6 +148,8 @@ def base(ring: dict, name: str = "", cast: dict | None = None, sink: float = SIN
     más en la garra o en el borde del chatón, que salen rectos y sin doblar, y "seat" = «cut» (con su asiento) o «leave» (lo corta quien engasta).
     `sink` = cuánto se hunde el pie del engaste en el aro (mm): si el motor no sabe unirlos con uno, `make` prueba el siguiente de `SINKS`."""
     r = clean(ring)
+    if PC.ours(r):
+        return PC.base(r, name, cast)
     part = D.new_part(name or title(r))
     part["material"] = ME.get(r["metal"])["name"]
     _measure(part["params"], r, cast or {"out": 0.0, "in": 0.0}, cast, sink)
@@ -176,13 +184,15 @@ def prong_gap(ring: dict, cast: dict | None = None, gid: str = "") -> float | No
     st = G.group(r, gid).get("setting") if gid else r["setting"]
     if not st or st["type"] != "prongs":
         return None
-    v = H.Names({}, G.prefixes(r)[gid]).local(values(r, cast))
+    v = values(r, cast) if PC.ours(r) else H.Names({}, G.prefixes(r)[gid]).local(values(r, cast))
     return H.foot_gap(v, st) - 2 * v["pulido"]
 
 
 def resized(ring: dict, size: float | None = None, thick: float | None = None) -> dict:
     """El mismo diseño en otra talla (o con otro grosor): solo cambia el aro. Piedras, garras y ancho se quedan, y cada grupo guarda su distancia al de al lado."""
     r = clean(ring)
+    if PC.ours(r):
+        return PC.resized(r, r["size"] if size is None else size)
     out = {**copy.deepcopy(r), "size": r["size"] if size is None else SZ.check(size)}
     if thick is not None:
         out["band"]["thick"] = thick
@@ -192,6 +202,8 @@ def resized(ring: dict, size: float | None = None, thick: float | None = None) -
 
 def title(ring: dict) -> str:
     r = clean(ring)
+    if PC.ours(r):
+        return PC.title(r)
     what = {"none": "Media alianza" if r["groups"] else "Alianza", "prongs": "Solitario", "bezel": "Solitario de chatón"}[r["setting"]["type"]]
     kinds = [g["kind"] for g in r["groups"]]
     if r["stone"] and [k for k in kinds if k != "halo"]:
@@ -219,6 +231,8 @@ def stone_at(ring: dict) -> dict | None:
 def stones_at(ring: dict) -> list[dict]:
     """Todas las gemas en su sitio, también las engastadas en FORMS: lo de `gems.placed` y "m", "at" (`puntos @ m + at` las pone)."""
     r = clean(ring)
+    if PC.ours(r):
+        return PC.stones_at(r)
     v = values(r)
     out = [{**p, "m": G.lay(m := G.turn(p["angle"]), p["setting"]), "at": np.array([0, 0, p["z"]]) @ m} for p in G.placed(r, v)] + G.halo_stones(r, v)
     for g in r.get("extra") or ():

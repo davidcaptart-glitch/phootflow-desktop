@@ -19,6 +19,7 @@ from textos import claro
 
 from . import hand as HD
 from . import look as L
+from . import pieces as PC
 from . import project as PJ
 from . import rings as R
 from . import sizes as SZ
@@ -47,13 +48,18 @@ def signature(part: dict) -> str:
 def shape(ring: dict) -> str:
     """Todo lo que cambia la forma, menos la talla."""
     bare = lambda s: s and {k: v for k, v in s.items() if k != "gem"}  # noqa: E731
-    return json.dumps([ring["band"], ring["setting"], bare(ring["stone"]), [{**g, "stone": bare(g["stone"])} for g in ring["groups"]]], sort_keys=True)
+    return json.dumps([ring["band"] if not PC.ours(ring) else PC.form({**ring, "size": 0}), ring["setting"], bare(ring["stone"]), [{**g, "stone": bare(g["stone"])} for g in ring["groups"]]], sort_keys=True)
+
+
+def _size(ring: dict) -> float:
+    """La talla, si cambia la forma: la cadena de un colgante no la cambia."""
+    return ring["size"] if ring.get("kind", "ring") in ("ring", "bracelet") else 0.0
 
 
 def name_of(ring: dict, system: str = "es") -> str:
     """Cómo se llama una versión: por lo que lleva hecho a mano, o por su talla."""
     more = [t.lower() if t[0].isalpha() else t for t, _m, k in HD.rows(ring) if k != "jewelry"]
-    size = f"Talla {SZ.label(ring['size'], system)}"
+    size = f"Talla {SZ.label(ring['size'], system)}" if not PC.ours(ring) else PC.sized(ring)
     return f"{size}, con {' y '.join([', '.join(more[:-1]), more[-1]] if len(more) > 1 else more)}" if more else size
 
 
@@ -123,14 +129,14 @@ class Trips:
         except (OSError, ValueError):
             return None
 
-    def copy_to_forms(self) -> None:
+    def copy_to_forms(self, tool: str = "") -> None:
         """Una copia suelta: no vuelve."""
         v = self.v
         if not self.ready():
             return
         d = R.document(v.ring, v.doc["name"] + " (copia)", v.result()["state"][3])
-        if self._save(d):
-            self._open("forms", FST.STORE.path_of(v.cfg, d["id"]), True)
+        if self._save(d) and self._open("forms", FST.STORE.path_of(v.cfg, d["id"]), True):
+            self._hold(tool)
 
     def _save(self, d: dict) -> bool:
         try:
@@ -140,8 +146,8 @@ class Trips:
             self.v._warn("No se ha podido guardar la pieza para FORMS: " + claro(e))
             return False
 
-    def to_forms(self) -> None:
-        """La joya entera, a FORMS, con vuelta a esta misma."""
+    def to_forms(self, tool: str = "") -> None:
+        """La joya entera, a FORMS, con vuelta a esta misma. `tool` = la herramienta que se deja en la mano."""
         v = self.v
         if not self.ready():
             return
@@ -157,7 +163,13 @@ class Trips:
         if not self._save(d):
             return
         self._note("forms", id=d["id"], sig=signature(D.first(d)), ring=copy.deepcopy(v.ring), sink=sink)
-        self._open("forms", FST.STORE.path_of(v.cfg, d["id"]), self._back("forms", "manda lo que hagas aquí"))
+        if self._open("forms", FST.STORE.path_of(v.cfg, d["id"]), self._back("forms", "manda lo que hagas aquí")):
+            self._hold(tool)
+
+    def _hold(self, tool: str) -> None:
+        f = getattr(self.v.host, "__dict__", {}).get("_made_views", {}).get("forms")
+        if tool and hasattr(f, "set_tool"):
+            f.set_tool(tool)
 
     def _note(self, module: str, **kw) -> None:
         v = self.v
@@ -188,7 +200,7 @@ class Trips:
         if not self.ready() or not v.need_engine():
             return
         a = v.doc["away"].get("sculpt")
-        same = a and self.figure() and HD.shape(HD.without(a["ring"])) == HD.shape(HD.without(v.ring)) and shape(a["ring"]) == shape(v.ring) and a["ring"]["size"] == v.ring["size"]
+        same = a and self.figure() and HD.shape(HD.without(a["ring"])) == HD.shape(HD.without(v.ring)) and shape(a["ring"]) == shape(v.ring) and _size(a["ring"]) == _size(v.ring)
         self.keep("Antes de SCULPT" if not HD.made(v.ring) else "")
         if same and (self.waiting("sculpt") or HD.relief(a["ring"]) == HD.relief(v.ring)):
             self._go_sculpt()
@@ -216,7 +228,7 @@ class Trips:
         v.work.go("take", make, end, "Preparándola para SCULPT", lambda e: v._warn("No se ha podido preparar para SCULPT. " + v.says(e)))
 
     def _go_sculpt(self) -> None:
-        note = "pasó por FORMS" if HD.form(self.v.ring) else "gemas, garras y talla, bloqueadas"
+        note = "pasó por FORMS" if HD.form(self.v.ring) else "gemas y lo que la sujeta, bloqueado" if PC.ours(self.v.ring) else "gemas, garras y talla, bloqueadas"
         self._open("sculpt", self.figure(), self._back("sculpt", note))
 
     def _take_sculpt(self) -> None:
@@ -243,11 +255,11 @@ class Trips:
             ring = HD.without(v.ring)
             if sha:
                 ring["hand"] = {**(ring.get("hand") or {}), "relief": sha}
-            v.doc["away"] = {**v.doc["away"], "sculpt": {**a, "sig": sig, "ring": copy.deepcopy(ring) if shape(ring) == shape(a["ring"]) and ring["size"] == a["ring"]["size"] else a["ring"]}}
+            v.doc["away"] = {**v.doc["away"], "sculpt": {**a, "sig": sig, "ring": copy.deepcopy(ring) if shape(ring) == shape(a["ring"]) and _size(ring) == _size(a["ring"]) else a["ring"]}}
             v.put_ring(ring, "Traer lo de SCULPT")
             text = f"El relieve ya está en la joya: sobresale {high:.2f} mm como mucho.".replace(".", ",", 1) if sha else "En la figura no queda nada esculpido: la joya va sin relieve."
             if said["blocked"] > 0.02:
-                text += " Lo que se movió en las gemas, las garras o el hueco del dedo no se ha traído."
+                text += " Lo que se movió en las gemas o en lo que sujeta la joya no se ha traído." if PC.ours(ring) else " Lo que se movió en las gemas, las garras o el hueco del dedo no se ha traído."
             v.toast(text)
             v.design.show_tab("hand" if HD.made(ring) else "band")
         v.work.go("take", read, end, "Trayendo el relieve", lambda e: v._warn("No se ha podido traer el relieve. " + v.says(e)))
@@ -363,7 +375,7 @@ class Trips:
     @staticmethod
     def fit(was: dict, ring: dict) -> dict:
         """Lo de FORMS, sobre el aro nuevo; el relieve no le sigue."""
-        if R.values(was)["aro_fuera"] != R.values(ring)["aro_fuera"] and HD.form(ring) == HD.form(was) and ring.get("extra") == was.get("extra"):
+        if (PC.ours(ring) or R.values(was)["aro_fuera"] != R.values(ring)["aro_fuera"]) and HD.form(ring) == HD.form(was) and ring.get("extra") == was.get("extra"):
             ring = HD.moved(was, ring)
         return HD.without(ring)
 

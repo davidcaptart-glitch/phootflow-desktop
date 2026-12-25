@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QGridLayout, QLabel, QMenu, QProgressBar, QScrollArea, QSizePolicy, QStackedWidget, QWidget
 
@@ -16,9 +16,11 @@ import ui as UI
 import workspaces.view_kit as VK
 
 from . import photos as P
+from . import pieces as PC
 from . import rings as R
 from . import stones as ST
 from . import ui_kit as U
+from . import worn as WN
 from .gems_side import GEMS
 from .pages import Side, column
 
@@ -106,6 +108,45 @@ class Big(QLabel):
         p.drawImage(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), self.im)
 
 
+class WornBox(QWidget):
+    """La grande y las otras dos al lado. Tocar una pequeña la pone en grande."""
+    resized = Signal()
+
+    def __init__(self, color: str):
+        super().__init__()
+        self.big, self.of = "main", {}
+        for k, t in WN.VIEWS.items():
+            b = self.of[k] = Shot(color, t, 100)
+            b.setParent(self)
+            b.setMinimumHeight(60)
+            b.setMaximumHeight(16777215)
+            b.clicked.connect(lambda _=False, k=k: self.pick(k))
+        self.of["main"].setChecked(True)
+
+    def pick(self, k: str) -> None:
+        self.big = k
+        for x, b in self.of.items():
+            b.setChecked(x == k)
+        self._lay()
+        self.resized.emit()
+
+    def _lay(self) -> None:
+        w, h, g = self.width() - 32, self.height() - 30, 12
+        a = round((w - g) * 0.66)
+        self.of[self.big].setGeometry(16, 15, a, h)
+        for i, k in enumerate(k for k in self.of if k != self.big):
+            half = (h - g) // 2
+            self.of[k].setGeometry(16 + a + g, 15 + i * (half + g), w - g - a, half)
+
+    def sizes(self) -> dict[str, tuple[int, int]]:
+        k = self.devicePixelRatioF()
+        return {x: (max(64, round(self.of[x].width() * k)), max(64, round(self.of[x].height() * k))) for x in [self.big, *(x for x in self.of if x != self.big)]}
+
+    def resizeEvent(self, _e) -> None:
+        self._lay()
+        self.resized.emit()
+
+
 def chip_row(color: str, items: list, fn, one: bool = True) -> tuple[QWidget, dict]:
     group, by = QButtonGroup(), {}
     group.setExclusive(one)
@@ -164,6 +205,12 @@ class PhotosPage(QStackedWidget):
         s.addWidget(U.row(*self.turns, spacing=6))
         v.addWidget(self.strip)
         self.addWidget(self.one)
+        # --- puesta en el maniquí
+        self.shirt, self.on, self.trouble, self._shown = "navy", False, "", None
+        self.worn = WornBox(c)
+        self.addWidget(self.worn)
+        self.again = QTimer(self, singleShot=True, interval=250, timeout=self._dress)
+        self.worn.resized.connect(self.again.start)
         self.side = Side()
 
     # ------------------------------------------------------------------ qué sale
@@ -204,7 +251,13 @@ class PhotosPage(QStackedWidget):
 
     # ------------------------------------------------------------------ pintar
     def refresh(self) -> None:
-        if self.currentWidget() is self.one:
+        if self.on and self.v.ring is not None and WN.possible(self.v.ring):
+            self.setCurrentWidget(self.worn)
+            self._worn()
+        elif self.currentWidget() is self.worn:
+            self.setCurrentWidget(self.every)
+            self._grid()
+        elif self.currentWidget() is self.one:
             if self._stale():
                 self.cur = R.clean(self.v.ring)
             self._one()
@@ -236,9 +289,9 @@ class PhotosPage(QStackedWidget):
 
     def _quick(self, ring: dict, kind: str, yaw: float, w: int, h: int) -> QPixmap | None:
         """La imagen del visor, guardada para no repetirla."""
-        key = (P.signature(ring), kind, round(yaw), self.back, w, h, round(self.zoom, 2) if kind == "close" else 0, round(self.light, 2))
+        key = (P.signature(ring), bool(self.v.solved(self.v.ring)), kind, round(yaw), self.back, w, h, round(self.zoom, 2) if kind == "close" else 0, round(self.light, 2))
         if key not in self.cache:
-            sc = P.scene(ring, self.back)
+            sc = P.scene(ring, self.back, self.v.parts("finished")[0])
             s = P.shot(sc, ring, "close" if kind == "close" else "whole", self.zoom, size=(w, h), yaw=yaw)
             im = self.v.stage.picture(sc, w, h, cam=P.SH.camera(s), light=self.light)
             if im.isNull():
@@ -250,7 +303,7 @@ class PhotosPage(QStackedWidget):
 
     def _draw_one(self) -> None:
         """Una por vuelta: la ventana sigue respondiendo mientras se llena la rejilla."""
-        if not self.isVisible():
+        if not self.isVisible() or self.currentWidget() is self.worn:
             self.live.stop()
             return
         if self.currentWidget() is self.every:
@@ -290,6 +343,8 @@ class PhotosPage(QStackedWidget):
         """La acción principal, fija abajo a la derecha."""
         if self.busy:
             return "Cancelar", self.cancel
+        if self.on and self.currentWidget() is self.worn:
+            return ("Hacer las 3 fotos", self.make_worn) if WN.ready() and not self.trouble else ("", None)
         film = self.kind == "turn"
         if self.currentWidget() is self.one:
             return ("Guardar el vídeo" if film else "Guardar la foto"), self.save_one
@@ -301,7 +356,7 @@ class PhotosPage(QStackedWidget):
         m, by = chip_row(self.v.color, list(METALS), lambda k: self._flip(self.metals, k), False)
         for k, b in by.items():
             b.setChecked(k in self.metals)
-        out = [U.title("Metales"), m]
+        out = [*self._where(), U.title("Metales"), m]
         if wide:
             keys = [*GEMS, *(g for g in self.gems if g not in GEMS)]
             g, by = chip_row(self.v.color, [(k, ST.gem(k)["name"]) for k in keys], lambda k: self._flip(self.gems, k), False)
@@ -330,6 +385,99 @@ class PhotosPage(QStackedWidget):
             out.append(U.line("Salen", f"{n} {what}" if n > 1 else "1 " + what[:-1]))
         self.side.fill(*out)
 
+    # ------------------------------------------------------------------ puesta en el maniquí
+    def _where(self) -> list[QWidget]:
+        """«Dónde»: en el maniquí o sola. Un anillo, de momento, solo."""
+        if not WN.possible(self.v.ring):
+            return []
+        w, by = chip_row(self.v.color, [("on", WN.WHERE[self.v.ring["kind"]]), ("", "Sin maniquí")], lambda k: self._set("on", bool(k)))
+        by["on" if self.on else ""].setChecked(True)
+        return [U.title("Dónde"), w]
+
+    def _worn(self) -> None:
+        self.again.start()
+        c, r = self.v.color, self.v.ring
+        out = [U.strong("Verla puesta", 17), VK.note("A su tamaño real, sobre un maniquí gris con camiseta. No es una persona."), *self._where()]
+        if not WN.ready():
+            out.append(U.Notice("info", "Falta el maniquí", "Es el cuerpo 3D de MakeHuman, de uso libre (CC0). Se baja una vez, 45 MB, y vale también para TATTOO, FASHION y SCULPT."))
+            if self.busy:
+                out += self._doing()
+            else:
+                out.append(U.row(U.act("Bajarlo", self.fetch, "primary"), None))
+            self.side.fill(*out)
+            return
+        if r["kind"] == "pendant":
+            w, by = chip_row(c, [(n, f"{n // 10} cm") for n in WN.CHAINS], lambda n: self.v.edit(lambda x: x.update(size=float(n)), "La cadena"))
+            if r["size"] in by:
+                by[r["size"]].setChecked(True)
+            out += [U.title("La cadena"), w, VK.note("La cadena de la foto es solo un ejemplo: no va en la joya.")]
+        elif r["kind"] == "bracelet":
+            out += [U.title("La muñeca"), U.line("Contorno", PC.sized(r).split(" de ")[-1]), VK.note("Es la muñeca que has puesto arriba: el brazo del maniquí se ajusta a ella."
+                                                                                                                 if r["base"] not in ("links", "plate") else
+                                                                                                                 "En la foto el brazo sale hasta un 8 % más fino: aquí la cadena no se amolda, y puesta sí.")]
+        b = VK.button(WN.SHIRTS[self.shirt][0])
+        m = QMenu(b)
+        for k, (t, _h) in WN.SHIRTS.items():
+            m.addAction(t, lambda k=k: self._set("shirt", k))
+        b.setMenu(m)
+        if r["kind"] != "bracelet":                             # en la muñeca no se ve
+            out += [U.title("El maniquí"), U.row(U.plain("Camiseta"), None, b)]
+        out += [U.title("Fondo"), self._backs(), U.title("La foto"), U.line("Lleva escrito", P.LABEL)]
+        if self.trouble:
+            out.append(U.Notice("warn", "Así no se puede poner", self.trouble))
+        elif self.busy:
+            out += self._doing()
+        else:
+            out.append(U.Notice("info", "¿Con una persona?", "Haz tú las fotos y retócalas en STUDIO."))
+        self.side.fill(*out)
+
+    def _dress(self) -> None:
+        """Pinta las tres, si han cambiado."""
+        if self.currentWidget() is not self.worn or not self.isVisible() or not WN.ready() or self.busy:
+            return
+        r, sizes = R.clean(self.v.ring), self.worn.sizes()
+        key = (P.signature(r), bool(self.v.solved(r)), self.shirt, self.back, tuple(sizes.items()))
+        if key == self._shown:
+            return
+        self._shown = key
+        for k in WN.VIEWS:
+            self.worn.of[k].setText(WN.said(r, k))
+            self.worn.of[k].setAccessibleName(WN.said(r, k))
+
+        def each(k, im):
+            self.worn.of[k].set_pic(QPixmap.fromImage(im))
+            if self.trouble:
+                self.trouble = ""
+                self.refresh()
+
+        def bad(e):
+            self.trouble = self.v.says(e)
+            for b in self.worn.of.values():
+                b.set_pic(None)
+            self.refresh()
+        self.v.worn(r, self.shirt, P.BACKS[self.back][1], sizes, each, bad)
+
+    def make_worn(self) -> None:
+        d = self.v.ask_folder("¿Dónde guardo las fotos?")
+        if d:
+            parts, size = self.v.parts("finished")[0], self.out if self.out != "clear" else "print"
+            tasks = [P.worn_task(self.v.ring, parts, k, d, self.shirt, self.back, size, self.v.doc["name"]) for k in WN.VIEWS]
+            self.run(tasks, lambda got: self.v.given(got, f"Hecho: {len(got)} en «{os.path.basename(d)}»"))
+
+    def fetch(self) -> None:
+        """Baja el cuerpo común; solo cuando se pide."""
+        from body3d import source as BS
+
+        def run(stop):
+            BS.install(progress=lambda a, b: self.v.photo.tell(stop, self._say, a / max(b, 1)), cancelled=stop.is_set)
+
+        def end(_r):
+            self.busy = ""
+            self.refresh()
+        self.busy = "Bajando el maniquí… Solo esta vez."
+        self.refresh()
+        self.v.photo.go("shoot", run, end, "Bajando el maniquí", self._bad)
+
     # ------------------------------------------------------------------ la grande
     def _one(self) -> None:
         self.seg.set(self.kind)
@@ -351,7 +499,7 @@ class PhotosPage(QStackedWidget):
         self.fine.start()
 
     def _shot(self, side: int) -> tuple[dict, dict]:
-        sc = P.scene(self.cur, self.back)
+        sc = P.scene(self.cur, self.back, self.v.parts("finished")[0])
         return sc, P.shot(sc, self.cur, "close" if self.kind == "close" else "whole", self.zoom, self.light, (side, side), yaw=self.yaw)
 
     def _fine(self) -> None:
@@ -408,7 +556,7 @@ class PhotosPage(QStackedWidget):
 
     # ------------------------------------------------------------------ hacerlas
     def _task(self, ring: dict, folder: str, **kw) -> dict:
-        t = P.task(ring, self.kind, folder, self.back, self.out, self.zoom, self.light, self.seconds, self.turn, self.v.doc["name"], **kw)
+        t = P.task(ring, self.kind, folder, self.back, self.out, self.zoom, self.light, self.seconds, self.turn, self.v.doc["name"], parts=self.v.parts("finished")[0], **kw)
         if self.currentWidget() is self.one:
             n = t["shot"]["size"]
             s = P.shot(t["scene"], ring, self.kind, self.zoom, self.light, n, t["shot"]["transparent"], yaw=self.yaw)
@@ -417,7 +565,7 @@ class PhotosPage(QStackedWidget):
 
     def run(self, tasks: list, done, text: str = "") -> None:
         """Las hace en su hilo; `done(rutas)`. Lo que falla se dice, y lo demás sigue."""
-        what = "vídeo" if self.kind == "turn" else "foto"
+        what = "vídeo" if self.kind == "turn" and not self.on else "foto"
         self.busy = text or f"Haciendo {what} 1 de {len(tasks)}"
         got = []
 
@@ -495,7 +643,7 @@ class PhotosPage(QStackedWidget):
         folder = P.folder(self.v.cfg, self.v.doc["id"])
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "".join(c for c in f"{self.v.doc['name']} - {P.title(self.cur)}" if c not in '<>:"/\\|?*·').replace("  ", " ") + ".glb")
-        scene_glb.export(path, P.scene(self.cur, self.back), self.v.doc["name"])
+        scene_glb.export(path, P.scene(self.cur, self.back, self.v.parts("finished")[0]), self.v.doc["name"])
         if self.v.host is None:
             self.v.toast("Escena guardada para RENDER.")
         else:

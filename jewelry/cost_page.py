@@ -16,6 +16,7 @@ import workspaces.view_kit as VK
 from . import gems as G
 from . import cost as CO
 from . import metals as ME
+from . import pieces as PC
 from . import shop as SH
 from . import stones as ST
 from . import ui_kit as U
@@ -28,7 +29,7 @@ OLD = 7                                          # días a partir de los que el 
 SHORT = {"gold750y": "Oro 18", "gold750r": "Rosa 18", "gold750w": "Blanco 18", "gold585y": "Oro 14", "gold585r": "Rosa 14", "gold585w": "Blanco 14", "silver925": "Plata",
          "platinum950": "Platino"}
 ROWS = (("finished", "Terminada"), ("cast", "Fundida"), ("melt", "Hay que fundir"), ("metal", "Metal"), ("stone", "Piedra"), ("work", "Trabajo"), ("total", "Total"))
-TINTS = {"Metal": T.WARN, "Trabajo": T.VIOLET_LIGHT}
+TINTS = {"Metal": T.WARN, "Trabajo": T.VIOLET_LIGHT, "Comprado": T.OK}
 
 
 def picture(metal: str) -> str:
@@ -118,7 +119,7 @@ class CostPage(QStackedWidget):
         self.v = view
         # --- todos los metales
         self.every, v = column(margins=(18, 14, 18, 12), spacing=10)
-        h = QLabel("El mismo anillo, en cada metal")
+        h = QLabel("La misma joya, en cada metal")
         h.setObjectName("h1")
         self.b_add = VK.button("+ Añadir metal")
         self.m_add = QMenu(self.b_add)
@@ -170,14 +171,16 @@ class CostPage(QStackedWidget):
         v, vol = self.v, self.v.result().get("vol", {})
         if "finished" not in vol:
             return None
-        return CO.cost({**v.ring, "metal": metal}, v.shop, vol["finished"], vol.get("cast"), v.doc["stones_price"], bool(v.doc["plating"]), v.doc["mark"])
+        return CO.cost({**v.ring, "metal": metal}, v.shop, vol["finished"], vol.get("cast"), v.doc["stones_price"], bool(v.doc["plating"]), v.doc["mark"], v.doc["bought_price"])
 
     # ------------------------------------------------------------------ pedir un dato
     def ask(self, key: str, metal: str = "") -> None:
         """Escribe lo que falta sin salir de aquí. `key` de `shop`, o «stones» (lo que cuesta la piedra)."""
         v = self.v
         if key == "stones":
-            now, t = v.doc["stones_price"], "¿Cuánto te cuesta la piedra? (€)"
+            now, t = v.doc["stones_price"], "¿Cuánto te cuesta la piedra? (€)" if G.total(v.ring) == 1 else "¿Cuánto te cuestan todas las piedras? (€)"
+        elif key == "bought":
+            now, t = v.doc["bought_price"], f"{PC.bought(v.ring)}: ¿cuánto te cuesta? (€)"
         else:
             now = SH.get(v.shop, key, metal)
             t = next(x["ask"] for _g, xs in W.rows({**v.ring, "metal": metal or v.ring["metal"]}, v.shop) for x in xs if x["key"] == key and x["metal"] in ("", metal))
@@ -185,16 +188,16 @@ class CostPage(QStackedWidget):
         if not got:
             return
         try:
-            x = U.euros(got) if key == "stones" or key in SH.TARIFFS else U.read(got)
+            x = U.euros(got) if key in ("stones", "bought") or key in SH.TARIFFS else U.read(got)
         except ValueError:
             v._warn("Escribe un número.")
             return
-        if key == "stones":
+        if key in ("stones", "bought"):
             if not 0 <= x < 1e8:
                 v._warn("Ese precio no vale.")
                 return
-            v.doc["stones_price"] = x
-            v.commit("Precio de la piedra")
+            v.doc[key + "_price"] = x
+            v.commit("Precio de la piedra" if key == "stones" else "Precio del cierre")
             return
         self.put(key, x, metal)
 
@@ -226,10 +229,15 @@ class CostPage(QStackedWidget):
         lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         return lab
 
+    def _rows(self) -> list:
+        """Las filas; con algo comprado hecho (un cierre, las mariposas), también esa."""
+        what = PC.bought(self.v.ring) if PC.ours(self.v.ring) else ""
+        return [r for t in ROWS for r in ((t, ("bought", what.split()[0])) if t[0] == "stone" and what else (t,))]
+
     def _cells(self, m: str) -> list:
         c, v, busy = self.cost(m), self.v, "…"
         if c is None:
-            return [(k, self._cell(busy if v.busy() else "—")) for k, _t in ROWS]
+            return [(k, self._cell(busy if v.busy() else "—")) for k, _t in self._rows()]
         out = {}
         out["finished"] = self._cell(U.grams(c.finished, 2)) if c.finished.known else self._need("Falta densidad", lambda: self.ask("density", m))
         out["cast"] = self._cell(U.grams(c.cast, 2)) if c.cast.known else self._cell("—") if c.finished.known is False else self._need("Mi taller ›", v.open_shop)
@@ -249,12 +257,15 @@ class CostPage(QStackedWidget):
             out["metal"] = self._cell("—")
         s = line.get("Piedras")
         out["stone"] = self._cell("Sin piedra") if s is None else self._cell(U.money(s.low)) if s.low is not None else self._need("Falta el precio", lambda: self.ask("stones"))
+        b = next((x for x in c.lines if x.what == PC.bought(v.ring)), None) if PC.ours(v.ring) else None
+        if b:
+            out["bought"] = self._cell(U.money(b.low)) if b.low is not None else self._need("Falta el precio", lambda: self.ask("bought"))
         work = [x for x in c.lines if x.what in SH.TARIFFS.values()]
         lost = [k for k, t in SH.TARIFFS.items() if any(x.what == t and x.low is None for x in work)]
         out["work"] = self._need(f"Falta{'n' if len(lost) > 1 else ''} {len(lost)} tarifa{'s' if len(lost) > 1 else ''}", lambda: self.show_money(True)) if lost else \
             self._cell(U.money(sum(x.low for x in work)))
         out["total"] = self._cell("Incompleto", True, T.WARN) if c.partial else self._cell(U.money(*c.total), True)
-        return [(k, out[k]) for k, _t in ROWS]
+        return [(k, out[k]) for k, _t in self._rows()]
 
     # ------------------------------------------------------------------ pintar
     def _menu(self) -> None:
@@ -289,7 +300,7 @@ class CostPage(QStackedWidget):
         VK.clear_layout(self.cols)
         names, n = column(margins=(0, 7, 0, 7), spacing=0)
         n.addSpacing(110)
-        for k, t in ROWS:
+        for k, t in self._rows():
             lab = U.strong(t) if k == "total" else U.plain(t)
             lab.setFixedHeight(40 if k == "total" else 36)
             n.addWidget(lab)
@@ -349,6 +360,8 @@ class CostPage(QStackedWidget):
                 every = G.stones(v.ring)
                 s, n = every[0]
                 note, fn = f"{n} {ST.gem(s['gem'])['name'].lower()} de {U.short(s['w'])} mm" + (f" y {G.total(v.ring) - n} más" if len(every) > 1 else "") + " · precio tuyo", lambda: self.ask("stones")
+            elif not key:                                      # comprado hecho
+                note, fn = f"{x.note} · precio tuyo", lambda: self.ask("bought")
             else:
                 f = SH.fact(v.shop, key)
                 note, fn = " · ".join(t for t in (x.note, f"Tarifa de {v.shop['name']}" if f else "") if t), lambda k=key: self.ask(k)
