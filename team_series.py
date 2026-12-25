@@ -693,8 +693,28 @@ def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, sourc
     """Lleva `part` al estilo de la serie y pone al día los carteles, en UN paso: antes guarda la serie y todos sus
     carteles tal cual, y `undo_style` los devuelve. Con `keep_hand` lo retocado a mano en un cartel se queda; sin él
     se iguala (en `source`, el cartel del que sale, siempre: lo suyo ya es el estilo). Devuelve el paso."""
+    with _OpenPosters(s, "Estilo de la serie aplicado"):     # lo abierto en GRAPHICS, guardado antes de la copia
+        return _apply_style(s, part, cfg_dir, keep_hand, source)
+
+
+def _sha(path: str) -> str | None:
+    """Huella del contenido de un diseño, sin la fecha de guardado: poner al día sin cambiar nada no cuenta como
+    tocarlo."""
+    import hashlib
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if isinstance(d, dict):
+        d.pop("modified", None)
+    return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _apply_style(s, part, cfg_dir, keep_hand, source) -> str:
     import shutil
     import uuid
+    import graphics_engine as G
     step = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     bdir = os.path.join(_undo_dir(cfg_dir, s["id"]), step)
     os.makedirs(bdir)
@@ -704,24 +724,24 @@ def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, sourc
             dst = os.path.join(bdir, f"{i}.json")
             shutil.copy2(it["design"], dst)
             files[it["design"]] = dst
-    with open(os.path.join(bdir, "paso.json"), "w", encoding="utf-8") as f:
-        json.dump({"series": s, "files": files}, f, ensure_ascii=False)
+    rec = {"series": copy.deepcopy(s), "files": files}
     s["style"] = merge_style(s.get("style"), part)
-    import graphics_engine as G
     for it in s["items"]:
         if keep_hand and it["id"] != source:
             continue
-        if True:
-            d = _design_of(it)
-            if d is None:
-                continue
-            for r, kv in part.items():
-                for e in _role_els(d).get(r, [])[:1]:
-                    ks = _hand_keys(e, r, kv.keys())
-                    if ks:
-                        _drop_hand(d, r, ks)
-            G.save(d, os.path.dirname(it["design"]))
-    update_all(s, cfg_dir)
+        d = _design_of(it)
+        if d is None:
+            continue
+        for r, kv in part.items():
+            for e in _role_els(d).get(r, [])[:1]:
+                ks = _hand_keys(e, r, kv.keys())
+                if ks:
+                    _drop_hand(d, r, ks)
+        G.save(d, os.path.dirname(it["design"]))
+    _update_all(s, cfg_dir)
+    rec["after"] = {p: _sha(p) for p in files}              # cómo quedó cada cartel: deshacer sabe si se tocó luego
+    with open(os.path.join(bdir, "paso.json"), "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False)
     steps = sorted(os.listdir(_undo_dir(cfg_dir, s["id"])))
     for old in steps[:-UNDO_KEEP]:
         shutil.rmtree(os.path.join(_undo_dir(cfg_dir, s["id"]), old), ignore_errors=True)
@@ -729,17 +749,49 @@ def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, sourc
 
 
 def undo_style(s: dict, cfg_dir: str, step: str) -> dict:
-    """Deshace un «aplicar a todos»: la serie y sus carteles vuelven a como estaban. Devuelve la serie de antes."""
+    """Deshace un «aplicar a todos», sin perder lo hecho después. Los carteles que nadie tocó desde entonces vuelven
+    tal cual estaban (byte a byte); los que se tocaron luego (retoque, recorte repasado…) se rehacen con el estilo de
+    antes y conservan lo posterior; un equipo añadido después se queda. Devuelve {series, restored, kept, text}:
+    `kept` = las filas que no volvieron tal cual (para decirlo)."""
     import shutil
     bdir = os.path.join(_undo_dir(cfg_dir, s["id"]), step)
     with open(os.path.join(bdir, "paso.json"), encoding="utf-8") as f:
         rec = json.load(f)
-    for dst, src in rec["files"].items():
-        shutil.copy2(src, dst)
     old = rec["series"]
-    save(old, cfg_dir)
+    old_items = {it["id"]: it for it in old["items"]}
+    out = copy.deepcopy(s)
+    if old.get("style"):
+        out["style"] = old["style"]
+    else:
+        out.pop("style", None)
+    restored, kept = [], []
+    by_design = {it.get("design"): it for it in out["items"]}
+    with _OpenPosters(out, "Estilo de la serie deshecho"):
+        for dst, src in rec["files"].items():
+            it = by_design.get(dst)
+            if _sha(dst) == (rec.get("after") or {}).get(dst):
+                shutil.copy2(src, dst)
+                if it is not None and it["id"] in old_items:
+                    was = copy.deepcopy(old_items[it["id"]])
+                    it.clear()
+                    it.update(was)
+                restored.append(label(out, it) if it else os.path.basename(dst))
+            elif it is not None:
+                kept.append(it["id"])
+        import graphics_engine as G
+        rec_dir = os.path.join(G.designs_dir(cfg_dir), "recortes")
+        for it in out["items"]:
+            if it["id"] in kept or it["id"] not in old_items:   # tocados después o nuevos: estilo de antes, lo demás igual
+                d = _design_of(it)
+                d = build(out, it, d, rec_dir)
+                it["design"] = G.save(d, G.designs_dir(cfg_dir))
+    save(out, cfg_dir)
     shutil.rmtree(bdir, ignore_errors=True)
-    return old
+    names = [label(out, it) for it in out["items"] if it["id"] in kept]
+    text = ("" if not names else
+            f"{len(names)} cartel{'es' if len(names) > 1 else ''} se tocaron después: vuelven al estilo de antes y "
+            f"conservan lo hecho luego ({', '.join(names)})")
+    return {"series": out, "restored": restored, "kept": kept, "text": text}
 
 
 def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -> dict:
@@ -833,6 +885,8 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
         k = seen.get(r, 0)
         seen[r] = k + 1
         o = (prev.get(r) or [None] * (k + 1))[k] if len(prev.get(r) or []) > k else None
+        if o is not None and o.get("id"):
+            e["id"] = o["id"]                            # la misma capa: el mismo id (selección, historial, deshacer)
         if o is not None and r not in ("shadow", "reflection"):
             hand = manual(o)
             if r == "team" and "path" in hand:
@@ -877,8 +931,37 @@ def load(path: str) -> dict:
     return s
 
 
-def update_all(s: dict, cfg_dir: str) -> list[str]:
-    """Rehace las capas de la plantilla de todos los carteles (tras cambiar algo común) y los guarda."""
+class _OpenPosters:
+    """Carteles abiertos en GRAPHICS mientras la serie los reescribe: antes se guarda lo que tengan sin guardar
+    (así lo hecho ahí cuenta como hecho a mano) y después se vuelven a leer como un paso de su historial."""
+
+    def __init__(self, s: dict, why: str):
+        import graphics_engine as G
+        self.views = G.open_views_for([it.get("design") for it in s["items"]])
+        self.why = why
+
+    def __enter__(self):
+        for v in self.views:
+            v.save_now()                           # solo escribe si tiene algo sin guardar
+        return self
+
+    def __exit__(self, *exc):
+        for v in self.views:
+            try:
+                v.reload_from_disk(self.why)
+            except RuntimeError:                   # la vista se cerró entre medias
+                pass
+        return False
+
+
+def update_all(s: dict, cfg_dir: str, why: str = "Puesto al día con la serie") -> list[str]:
+    """Rehace las capas de la plantilla de todos los carteles (tras cambiar algo común) y los guarda. Un cartel
+    abierto en GRAPHICS se guarda antes y se vuelve a leer después (un paso de su Ctrl+Z)."""
+    with _OpenPosters(s, why):
+        return _update_all(s, cfg_dir)
+
+
+def _update_all(s: dict, cfg_dir: str) -> list[str]:
     import graphics_engine as G
     ddir = G.designs_dir(cfg_dir)
     rec = os.path.join(ddir, "recortes")

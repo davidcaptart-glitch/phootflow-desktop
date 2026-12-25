@@ -752,6 +752,35 @@ def designs_dir(cfg_dir: str) -> str:
     return p
 
 
+# Las vistas de GRAPHICS abiertas (las apunta GraphicsView): quien escribe diseños desde fuera (la serie de carteles)
+# las avisa antes y después para no pisar ni ser pisado. Cada una da `doc_path()`, `save_now()` y `reload_from_disk()`.
+import weakref as _weakref
+OPEN_VIEWS: "_weakref.WeakSet" = _weakref.WeakSet()
+
+
+def disk_stamp(path: str):
+    """Huella del archivo en el disco para saber si alguien lo cambió (None si no existe)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def open_views_for(paths) -> list:
+    """Las vistas abiertas que tienen delante uno de estos archivos."""
+    want = {os.path.normcase(os.path.abspath(p)) for p in paths if p}
+    out = []
+    for v in list(OPEN_VIEWS):
+        try:
+            p = v.doc_path()
+        except Exception:      # noqa: BLE001 - una vista a medio cerrar
+            continue
+        if p and os.path.normcase(os.path.abspath(p)) in want:
+            out.append(v)
+    return out
+
+
 def save(d: dict, folder: str) -> str:
     sync_page(d)
     d["modified"] = time.time()
@@ -760,6 +789,9 @@ def save(d: dict, folder: str) -> str:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    for v in list(OPEN_VIEWS):                 # guardar el mismo documento que tiene abierto una vista = como si lo
+        if getattr(v, "d", None) is d:         # guardara ella (no es «cambiado fuera»)
+            v._disk = disk_stamp(path)
     return path
 
 

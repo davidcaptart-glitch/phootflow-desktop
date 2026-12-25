@@ -134,6 +134,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         super().__init__()
         self.cfg_dir = cfg_dir
         self.ddir = G.designs_dir(cfg_dir)
+        self._disk = None                  # huella del archivo tal como lo abrimos o guardamos nosotros
+        G.OPEN_VIEWS.add(self)
         self.folder = ""
         self.items: dict[str, ElementItem] = {}
         self.undo_st: list[str] = []
@@ -1393,6 +1395,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.d = G.ensure_pages(d)
         self.undo_st, self.redo_st = [], []
         self._last = self._snap()
+        self._disk = G.disk_stamp(self.doc_path())
+        self._saved_snap = self._last
         self._load_calco()
         if getattr(self, "brand_panel", None) is not None:
             self.brand_panel.refresh()      # «puesta · al día» o «la marca ha cambiado» de este diseño
@@ -1527,11 +1531,70 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.commit()
             self._tab_title()
 
+    def doc_path(self) -> str:
+        return os.path.join(self.ddir, f"{self.d.get('id', '')}.json") if getattr(self, "d", None) else ""
+
+    def reload_from_disk(self, why: str = "Cambiado fuera") -> bool:
+        """Trae lo que otro escribió en el archivo de este diseño (la serie de carteles) como UN paso del historial:
+        Ctrl+Z lo deshace en este cartel. False si no se pudo leer."""
+        try:
+            new = G.ensure_pages(G.load(self.doc_path()))
+        except (OSError, ValueError):
+            return False
+        G.sync_page(self.d)
+
+        def seen(d):                               # lo que se ve: sin la fecha ni los apuntes de quien lo escribió
+            out = {k: v for k, v in d.items() if k not in ("modified", "pages", "elements")}
+            out["pages"] = [[{k: v for k, v in e.items() if k != "champ"} for e in pg.get("elements") or []]
+                            for pg in d.get("pages") or []]
+            return out
+        if seen(self.d) == seen(new):              # nada que se vea: sin paso de más en el historial
+            page = self.d.get("page", 0)
+            self.d = new
+            self.d["page"] = page if page < len(new.get("pages") or [1]) else 0
+            G.ensure_pages(self.d)
+            self.canvas.set_page()
+            self.rebuild()
+            self._last = self._snap()
+            self._disk = G.disk_stamp(self.doc_path())
+            self._saved_snap = self._last
+            return True
+        self.undo_st.append(self._last)
+        self.redo_st.clear()
+        self.d = new
+        self.canvas.set_page()
+        self.rebuild()
+        self._last = self._snap()
+        self._disk = G.disk_stamp(self.doc_path())
+        self._saved_snap = self._last
+        self._update_undo()
+        self.refresh_pages()
+        self.saved_lbl.setText(why)
+        return True
+
     def save_now(self):
         if not self.d.get("elements") and not self.undo_st:
             return  # no llenar «Mis diseños» de diseños vacíos
+        now = G.disk_stamp(self.doc_path())
+        if now is not None and getattr(self, "_saved_snap", None) is not None and self._snap() == self._saved_snap:
+            return                                 # nada nuevo que guardar (y así no se pisa lo de otro)
+        if now is not None and self._disk is not None and now != self._disk:
+            # alguien cambió el archivo después de abrirlo aquí: no se pisa; lo de aquí, como copia aparte
+            import copy as _copy
+            import uuid as _uuid
+            mine = _copy.deepcopy(self.d)
+            mine["id"] = _uuid.uuid4().hex[:12]
+            mine.pop("series", None)
+            mine["name"] = f"{self.d.get('name', 'Diseño')} (copia: el original cambió fuera)"
+            self.d = mine
+            self._last = self._snap()
+            self.name.setText(mine["name"])
+            self._tab_title()
+            self.saved_lbl.setText("El archivo cambió fuera de aquí: lo tuyo se guarda como copia aparte")
         try:
             path = G.save(self.d, self.ddir)
+            self._disk = G.disk_stamp(path)
+            self._saved_snap = self._snap()
             G.thumbnail(G.page_views(self.d)[0], self.canvas.cache, 220).save(os.path.splitext(path)[0] + ".png")
             self.saved_lbl.setText("Guardado")
         except OSError as ex:

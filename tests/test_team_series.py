@@ -228,7 +228,8 @@ class TestTeamSeries(unittest.TestCase):
         v2.load_design(G.load(it["design"]))
         TS.update_all(TS.load(TS.save(dlg.s, cfg)), cfg)
         self.assertEqual(team_of(it["design"])["champ"]["mask"], new_mask)
-        v.undo()                                                    # deshacer en el cartel
+        v.undo()                                                    # deshacer en el cartel: lo de la serie (el
+        v.undo()                                                    # equipo centrado otra vez) y el repaso
         v.save_now()
         TS.update_all(dlg.s, cfg)
         self.assertEqual(it["mask"], mask)
@@ -315,9 +316,11 @@ class TestTeamSeries(unittest.TestCase):
         self.assertEqual(els(its[2])["word"]["color"], "#00FF00")        # lo hecho a mano, también
         TS.update_all(s, cfg)                                             # y sigue tras poner al día
         self.assertEqual(els(its[2])["word"]["color"], "#00FF00")
-        s_old = TS.undo_style(s, cfg, step)                               # un paso: todos como antes
+        res = TS.undo_style(s, cfg, step)                                 # un paso: todos como antes
+        s_old = res["series"]
         self.assertEqual({it["id"]: open(it["design"], encoding="utf-8").read() for it in its}, before)
         self.assertNotIn("style", s_old)
+        self.assertEqual(res["kept"], [])
         # igualar: el retoque a mano se olvida
         TS.apply_style(s_old, part, cfg, keep_hand=False, source=its[0]["id"])
         self.assertEqual(els(s_old["items"][2])["word"]["color"], "#FF0000")
@@ -381,6 +384,81 @@ class TestTeamSeries(unittest.TestCase):
         gaps = [cols[i + 1][0] - cols[i][1] for i in range(4)]
         self.assertGreater(gaps[2], max(gaps[0], gaps[1], gaps[3]))
         self.assertIsNone(w["champ"].get("too_wide"))
+
+    def test_style_with_poster_open_and_later_work(self):
+        """Con el cartel abierto en GRAPHICS: lo que tenía sin guardar cuenta como hecho a mano, el estilo le llega
+        como UN paso de su Ctrl+Z y guardar no pisa lo de la serie. Deshacer el estilo no pierde lo hecho después
+        (un retoque, un equipo nuevo) y lo dice. Un archivo cambiado fuera no se pisa: lo de la vista va a una copia."""
+        import json
+        import graphics
+        import graphics_engine as G
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "screen"
+        its = [TS.add_team(s, _cut(os.path.join(cfg, f"{i}.png")), w) for i, w in enumerate(("Uno", "Dos", "Tres"))]
+        TS.update_all(s, cfg)
+
+        def word(d):
+            return next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "word")
+
+        def disk(it):
+            return word(G.load(it["design"]))
+        v = graphics.GraphicsView(cfg)
+        self.addCleanup(v.shutdown)
+        v.load_design(G.load(its[0]["design"]))
+        word(v.d)["color"] = "#00FF00"                              # sin guardar todavía
+        v.commit()
+        n_undo = len(v.undo_st)
+        step = TS.apply_style(s, {"word": {"font": "Arial"}}, cfg)
+        self.assertEqual(word(v.d)["font"], "Arial")                  # le llega a la vista abierta…
+        self.assertEqual(word(v.d)["color"], "#00FF00")               # …y lo suyo sin guardar se quedó
+        self.assertEqual(len(v.undo_st), n_undo + 1)                  # un solo paso
+        v.save_now()
+        self.assertEqual(disk(its[0])["font"], "Arial")               # guardar no deshace lo de la serie
+        v.undo()
+        self.assertNotEqual(word(v.d)["font"], "Arial")              # Ctrl+Z en el cartel lo quita ahí
+        v.redo()
+        v.save_now()
+        # «Poner al día» con el cartel abierto: igual
+        word(v.d)["color"] = "#0000FF"
+        v.commit()
+        TS.update_all(s, cfg)
+        self.assertEqual(word(v.d)["color"], "#0000FF")
+        self.assertEqual(disk(its[0])["color"], "#0000FF")
+        # lo hecho después del estilo: un retoque a mano en otro cartel y un equipo nuevo
+        step = TS.apply_style(s, {"word": {"font": "Courier New"}}, cfg)
+        untouched = open(its[2]["design"], encoding="utf-8").read()
+        d1 = G.load(its[1]["design"])
+        word(d1)["opacity"] = 0.5
+        with open(its[1]["design"], "w", encoding="utf-8") as f:
+            json.dump(d1, f)
+        new = TS.add_team(s, _cut(os.path.join(cfg, "n.png")), "Nuevo")
+        TS.update_all(s, cfg)
+        back3 = json.load(open(os.path.join(TS._undo_dir(cfg, s["id"]), step, "paso.json"), encoding="utf-8"))
+        before3 = open(back3["files"][its[2]["design"]], encoding="utf-8").read()
+        res = TS.undo_style(s, cfg, step)
+        self.assertEqual(res["kept"], [its[1]["id"]])
+        self.assertIn("1 cartel se tocaron después", res["text"].replace("1 cartel se", "1 cartel se"))
+        self.assertEqual(open(its[2]["design"], encoding="utf-8").read(), before3)   # tal cual estaba
+        self.assertNotEqual(untouched, open(its[2]["design"], encoding="utf-8").read())
+        self.assertEqual(disk(its[1])["font"], "Arial")              # el estilo de antes…
+        self.assertEqual(disk(its[1])["opacity"], 0.5)               # …con lo hecho después
+        ids = [it["id"] for it in res["series"]["items"]]
+        self.assertIn(new["id"], ids)                                 # el equipo nuevo se queda
+        self.assertEqual(word(v.d)["font"], "Arial")                  # y la vista abierta lo ve
+        # alguien escribe el archivo por fuera con la vista abierta: guardar no lo pisa
+        d0 = G.load(its[0]["design"])
+        word(d0)["text"] = "FUERA"
+        with open(its[0]["design"], "w", encoding="utf-8") as f:
+            json.dump(d0, f)
+        word(v.d)["color"] = "#FF00FF"
+        v.commit()
+        v.save_now()
+        self.assertEqual(disk(its[0])["text"], "FUERA")
+        copies = [n for n in os.listdir(v.ddir) if n.endswith(".json")
+                  and "copia" in (G.load(os.path.join(v.ddir, n)).get("name") or "")]
+        self.assertEqual(len(copies), 1)
+        self.assertNotIn("series", G.load(os.path.join(v.ddir, copies[0])))
 
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
