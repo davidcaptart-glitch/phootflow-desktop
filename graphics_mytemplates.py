@@ -147,17 +147,167 @@ def load(path: str) -> dict:
 
 
 def get(cfg_dir: str, tid: str) -> dict:
-    return load(_path(cfg_dir, tid))
+    """Una plantilla tuya o, si no, del catálogo (una tuya con el mismo id manda)."""
+    p = _path(cfg_dir, tid)
+    if os.path.exists(p):
+        return load(p)
+    for t in catalog():
+        if t["id"] == tid:
+            return copy.deepcopy(t)
+    raise OSError(f"No está la plantilla {tid}")
+
+
+# ------------------------------------------------------------------ el catálogo (D-434/D-435)
+# Plantillas que trae PhootFlow, de solo lectura: `*.pftemplate` sueltas o archivos de datos `*.json` con muchas
+# (`CATALOG_FORMAT`, ver docs/graphics_plantillas_formato.md). Se leen una vez por fecha del archivo.
+CATALOG_FORMAT = "phootflow-graphics-template-catalog"
+CATALOG_DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "graphics", "plantillas")]
+_CACHE: dict = {}                    # ruta → (fecha, [plantillas])
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", (text or "").lower()) if unicodedata.category(c) != "Mn")
+
+
+def from_entry(entry: dict, base: str) -> dict:
+    """Una entrada de un archivo de datos → plantilla. O trae la plantilla entera («design» + «fields»…) o un
+    diseño de Graphics aparte («design_file», relativo al archivo de datos) y lo demás se deduce como al guardar."""
+    import graphics_engine as G
+    if not entry.get("id") or not str(entry["id"]).replace("-", "").replace("_", "").isalnum():
+        raise ValueError("Cada plantilla del catálogo necesita un «id» estable (letras, números, - y _)")
+    if isinstance(entry.get("design"), dict):
+        design = copy.deepcopy(entry["design"])
+    else:
+        with open(os.path.join(base, entry["design_file"]), encoding="utf-8") as f:
+            design = json.load(f)
+    G.ensure_pages(design)
+    t = make(design, entry.get("name") or design.get("name") or "Plantilla", entry.get("folder", ""),
+             entry.get("fields"), with_versions=True, club_colors=entry.get("club_colors", True))
+    locks = entry.get("locked")
+    if isinstance(locks, list):
+        for f in t["fields"]:
+            f["locked"] = f["key"] in locks
+    t.update(id=str(entry["id"]), rev=int(entry.get("rev") or 1), trade=entry.get("trade", ""),
+             tags=list(entry.get("tags") or []), examples=dict(entry.get("examples") or {}),
+             origin="catalog", modified=float(entry.get("modified") or 0))
+    for k in ("photo", "sponsor"):                    # fotos de ejemplo: relativas al archivo de datos
+        v = t["examples"].get(k)
+        if isinstance(v, str) and v and not os.path.isabs(v):
+            t["examples"][k] = os.path.join(base, v)
+    if entry.get("palette"):
+        t["palette"] = [str(c) for c in entry["palette"]]
+    if entry.get("thumb"):
+        t["thumb"] = os.path.join(base, entry["thumb"])
+    return t
+
+
+def _read_catalog_file(path: str) -> list[dict]:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    base = os.path.dirname(path)
+    if isinstance(data, dict) and data.get("format") == FORMAT:
+        t = load(path)
+        t.setdefault("origin", "catalog")
+        return [t]
+    if not isinstance(data, dict) or data.get("format") != CATALOG_FORMAT:
+        return []
+    out = []
+    for entry in data.get("templates") or []:
+        try:
+            t = from_entry(entry, base)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue                                   # una mal escrita no tumba las demás
+        t.setdefault("trade", data.get("trade", ""))
+        out.append(t)
+    return out
+
+
+def catalog(trade: str | None = None) -> list[dict]:
+    """Las plantillas del catálogo (las repetidas por id: la primera)."""
+    out, seen = [], set()
+    for d in CATALOG_DIRS:
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if not (f.endswith(EXT) or f.endswith(".json")):
+                continue
+            p = os.path.join(d, f)
+            try:
+                stamp = os.path.getmtime(p)
+                if _CACHE.get(p, (None,))[0] != stamp:
+                    _CACHE[p] = (stamp, _read_catalog_file(p))
+            except (OSError, ValueError):
+                continue
+            for t in _CACHE[p][1]:
+                if t["id"] not in seen and (trade is None or t.get("trade", "") == trade):
+                    seen.add(t["id"])
+                    out.append(t)
+    return out
+
+
+def trades() -> list[tuple[str, int]]:
+    """Las categorías del catálogo por oficio: [(oficio, cuántas)]."""
+    n: dict = {}
+    for t in catalog():
+        k = t.get("trade") or "Otras"
+        n[k] = n.get(k, 0) + 1
+    return sorted(n.items(), key=lambda kv: kv[0].lower())
+
+
+def matches(t: dict, query: str) -> bool:
+    """Buscar sin tildes ni mayúsculas en el nombre, las etiquetas, el oficio y la carpeta; todas las palabras."""
+    hay = _fold(" ".join([t.get("name", ""), t.get("trade", ""), t.get("folder", "")] + list(t.get("tags") or [])))
+    return all(w in hay for w in _fold(query).split())
+
+
+def search(cfg_dir: str, query: str = "", folder: str | None = None, trade: str | None = None,
+           mine: bool = True, cat: bool = True) -> list[dict]:
+    """Lo que enseña «Mis plantillas»: las tuyas (de una carpeta) y las del catálogo (de un oficio)."""
+    out = []
+    if mine and trade is None:
+        out += all_templates(cfg_dir, folder)
+    if cat and folder is None:
+        have = {t["id"] for t in out} | ({t["id"] for t in all_templates(cfg_dir)} if not mine else set())
+        out += [t for t in catalog(trade) if t["id"] not in have]
+    return [t for t in out if not query or matches(t, query)]
+
+
+def is_catalog(t: dict) -> bool:
+    return t.get("origin") == "catalog"
+
+
+def to_mine(cfg_dir: str, tid: str) -> dict:
+    """Una del catálogo, a tus plantillas (para cambiarla, renombrarla o moverla): una copia con otro id."""
+    import graphics_engine as G
+    t = get(cfg_dir, tid)
+    t.update(id=G.new_id(), origin="", made=[], uses=0, created=_now(), folder=t.get("folder") or t.get("trade", ""))
+    t.pop("thumb", None)
+    save(cfg_dir, t)
+    return t
+
+
+def thumb_file(cfg_dir: str, t: dict) -> str:
+    """La miniatura en caché (`.miniaturas/<id>-<rev>-<fecha>.png`): con cientos, se pinta una vez y solo las que
+    se ven. Una del catálogo puede traer la suya (`thumb`)."""
+    if t.get("thumb") and os.path.exists(t["thumb"]):
+        return t["thumb"]
+    d = os.path.join(folder_of(cfg_dir), ".miniaturas")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f"{t['id']}-{t.get('rev', 1)}-{int(float(t.get('modified') or 0))}.png")
 
 
 def all_templates(cfg_dir: str, folder: str | None = None) -> list[dict]:
-    """Las plantillas (las dañadas se saltan), de la más nueva a la más vieja; `folder` = solo esa carpeta."""
+    """Tus plantillas (las dañadas se saltan), de la más nueva a la más vieja; `folder` = solo esa carpeta. Se leen
+    una vez por fecha del archivo (con cientos, abrir «Mis plantillas» no las vuelve a leer)."""
     out = []
     base = folder_of(cfg_dir)
     for f in sorted(os.listdir(base)):
         if f.endswith(EXT):
+            p = os.path.join(base, f)
             try:
-                t = load(os.path.join(base, f))
+                stamp = os.path.getmtime(p)
+                if _CACHE.get(p, (None,))[0] != stamp:
+                    _CACHE[p] = (stamp, [load(p)])
+                t = copy.deepcopy(_CACHE[p][1][0])
             except (OSError, ValueError):
                 continue
             if folder is None or t.get("folder", "") == folder:
@@ -214,8 +364,11 @@ def duplicate(cfg_dir: str, tid: str) -> dict:
 
 
 def remove(cfg_dir: str, tid: str) -> str:
-    """Borrar = apartarla en `.quitadas` (se puede recuperar a mano); lo hecho con ella no cambia."""
+    """Borrar = apartarla en `.quitadas` (se puede recuperar a mano); lo hecho con ella no cambia. Las del catálogo
+    no se borran."""
     src = _path(cfg_dir, tid)
+    if not os.path.exists(src):
+        raise OSError("Las plantillas del catálogo no se borran")
     dst_dir = os.path.join(folder_of(cfg_dir), ".quitadas")
     os.makedirs(dst_dir, exist_ok=True)
     dst = os.path.join(dst_dir, os.path.basename(src))

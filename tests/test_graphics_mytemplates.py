@@ -136,3 +136,66 @@ class TestMyTemplates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCatalog(unittest.TestCase):
+    """El catálogo (D-434/D-435): un archivo de datos con muchas, por oficio, buscable y de solo lectura."""
+
+    def setUp(self):
+        import json
+        self.cfg = tempfile.mkdtemp()
+        self.cat = tempfile.mkdtemp()
+        self.old = list(GT.CATALOG_DIRS)
+        GT.CATALOG_DIRS[:] = [self.cat]
+        self.addCleanup(lambda: GT.CATALOG_DIRS.__setitem__(slice(None), self.old))
+        with open(os.path.join(self.cat, "cartel.json"), "w", encoding="utf-8") as f:
+            json.dump(poster(), f)
+        entries = [{"id": f"club-{n:03d}", "name": f"Partido {n}", "design_file": "cartel.json",
+                    "trade": "Clubes deportivos" if n % 2 else "Bodas", "tags": ["jornada", "fútbol"] if n % 2 else
+                    ["boda", "invitación"], "locked": ["crest", "style"], "palette": ["#5B2A86", "#FF7A1A"],
+                    "examples": {"photo": "ejemplo.png"}} for n in range(1, 41)]
+        entries.append({"name": "sin id", "design_file": "cartel.json"})           # mal escrita: se salta
+        with open(os.path.join(self.cat, "catalogo.json"), "w", encoding="utf-8") as f:
+            json.dump({"format": GT.CATALOG_FORMAT, "version": 1, "templates": entries}, f)
+
+    def test_load_trades_search(self):
+        cat = GT.catalog()
+        self.assertEqual(len(cat), 40)
+        self.assertEqual(GT.trades(), [("Bodas", 20), ("Clubes deportivos", 20)])
+        self.assertEqual(len(GT.search(self.cfg, "futbol", cat=True)), 20)          # sin tildes
+        self.assertEqual(len(GT.search(self.cfg, "boda invitacion")), 20)
+        self.assertEqual(GT.search(self.cfg, "", trade="Bodas", mine=False)[0]["trade"], "Bodas")
+        t = GT.get(self.cfg, "club-001")
+        self.assertTrue(GT.is_catalog(t))
+        self.assertEqual([f["key"] for f in t["fields"] if f["locked"]], ["crest", "style"])
+        self.assertEqual(t["examples"]["photo"], os.path.join(self.cat, "ejemplo.png"))
+        d = GT.fill(t, {"title": "FINAL"})
+        self.assertEqual(d["from_template"]["id"], "club-001")
+        with self.assertRaises(OSError):
+            GT.remove(self.cfg, "club-001")                                        # no se borran
+        mine = GT.to_mine(self.cfg, "club-001")
+        self.assertFalse(GT.is_catalog(mine))
+        self.assertEqual(mine["folder"], "Clubes deportivos")
+        self.assertTrue(GT.thumb_file(self.cfg, mine).endswith(".png"))
+
+    def test_library_lazy_thumbs(self):
+        import graphics
+        import graphics_mytemplates_ui as GTU
+        v = graphics.GraphicsView(self.cfg)
+        self.addCleanup(v.shutdown)
+        lib = GTU.LibraryDialog(v)
+        rows = [lib.folders.item(i).text() for i in range(lib.folders.count())]
+        self.assertIn("CATÁLOGO", rows)
+        self.assertIn("Bodas  20", rows)
+        lib.folders.setCurrentRow(rows.index("Bodas  20"))
+        self.assertEqual(lib.grid.count(), 20)
+        lib.resize(900, 600)
+        lib.show()
+        APP.processEvents()
+        lib.thumbs_now()
+        self.assertLess(len(lib._todo), 20)                                        # solo las que se ven
+        cached = os.listdir(os.path.join(GT.folder_of(self.cfg), ".miniaturas"))
+        self.assertTrue(cached)
+        lib.search.setText("zzz")
+        self.assertEqual(lib.grid.count(), 0)
+        lib.hide()

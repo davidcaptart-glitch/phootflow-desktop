@@ -219,6 +219,12 @@ class LibraryDialog(QDialog):
         self.grid.customContextMenuRequested.connect(self.menu)
         body.addWidget(self.grid, 1)
         lay.addLayout(body, 1)
+        from PySide6.QtCore import QTimer
+        self._todo: list = []
+        self._thumb_timer = QTimer(self)
+        self._thumb_timer.setSingleShot(True)
+        self._thumb_timer.timeout.connect(self._thumbs_step)
+        self.grid.verticalScrollBar().valueChanged.connect(lambda _v: self._thumb_timer.start(0))
         foot = QHBoxLayout()
         foot.addWidget(VK.note("Clic derecho: renombrar, duplicar, mover de carpeta, exportar o borrar.", "muted"), 1)
         self.b_change = VK.button("Cambiar la plantilla", "ghost", tip="Abrirla en el lienzo para cambiarla; lo "
@@ -243,10 +249,58 @@ class LibraryDialog(QDialog):
             it = QListWidgetItem(f"{f or 'Sin carpeta'}  {n}")
             it.setData(Qt.UserRole, f)
             self.folders.addItem(it)
+        tr = GT.trades()
+        if tr:
+            head = QListWidgetItem("CATÁLOGO")
+            head.setFlags(Qt.NoItemFlags)
+            head.setData(Qt.UserRole, ("head",))
+            self.folders.addItem(head)
+            for k, n in tr:
+                it = QListWidgetItem(f"{k}  {n}")
+                it.setData(Qt.UserRole, ("trade", k))
+                self.folders.addItem(it)
         rows = [i for i in range(self.folders.count()) if self.folders.item(i).data(Qt.UserRole) == cur]
         self.folders.setCurrentRow(rows[0] if rows else 0)
         self.folders.blockSignals(False)
         self.fill()
+
+    @staticmethod
+    def _blank() -> QPixmap:
+        pm = QPixmap(170, 220)
+        pm.fill(QColor(0, 0, 0, 0))
+        return pm
+
+    BATCH = 6
+
+    def _thumbs_step(self):
+        """Miniaturas perezosas: solo las que se ven, unas pocas cada vez y en caché en el disco."""
+        view_r = self.grid.viewport().rect()
+        done = 0
+        for it in list(self._todo):
+            if done >= self.BATCH:
+                break
+            if not self.grid.visualItemRect(it).intersects(view_r):
+                continue
+            self._todo.remove(it)
+            t = it.data(Qt.UserRole + 1)
+            path = GT.thumb_file(self.cfg, t)
+            pm = QPixmap(path) if os.path.exists(path) else QPixmap()
+            if pm.isNull():
+                pm = _thumb(t["design"], 220)
+                if not pm.isNull() and not t.get("thumb"):
+                    pm.save(path, "PNG")
+            it.setIcon(QIcon(pm))
+            done += 1
+        if done:
+            self._thumb_timer.start(0)
+
+    def thumbs_now(self):
+        """Para pruebas: todas las que se ven, de una vez."""
+        while True:
+            n = len(self._todo)
+            self._thumbs_step()
+            if len(self._todo) == n:
+                return
 
     def current_folder(self):
         it = self.folders.currentItem() if hasattr(self, "folders") else None
@@ -254,19 +308,32 @@ class LibraryDialog(QDialog):
 
     def fill(self):
         f = self.current_folder()
-        q = self.search.text().strip().lower()
+        q = self.search.text().strip()
         self.grid.clear()
-        ts = [t for t in GT.all_templates(self.cfg, f) if not q or q in t["name"].lower()]
-        self.title.setText(f or "Mis plantillas")
-        self.sub.setText(f"{len(ts)} plantilla{'s' if len(ts) != 1 else ''} tuya{'s' if len(ts) != 1 else ''}. "
-                         "Doble clic para usar una.")
+        if isinstance(f, tuple):                       # un oficio del catálogo
+            ts = GT.search(self.cfg, q, trade=f[1], mine=False)
+            title = f[1]
+        elif f is None:                                # todas: las tuyas y, al buscar, también el catálogo
+            ts = GT.search(self.cfg, q, cat=bool(q))
+            title = "Mis plantillas"
+        else:
+            ts = GT.search(self.cfg, q, folder=f, cat=False)
+            title = f
+        self.title.setText(title)
+        n_t = len(ts)
+        self.sub.setText(f"{n_t} plantilla{'s' if n_t != 1 else ''}. Doble clic para usar una.")
+        self._todo = []
         for t in ts:
             n = 1 + len(t["design"].get("versions") or [])
-            it = QListWidgetItem(QIcon(_thumb(t["design"], 220)),
+            tag = " · del catálogo" if GT.is_catalog(t) else ""
+            it = QListWidgetItem(QIcon(self._blank()),
                                  f"{t['name']}\n{n} formato{'s' if n != 1 else ''} · usada {t.get('uses', 0)} "
-                                 f"{'vez' if t.get('uses', 0) == 1 else 'veces'}")
+                                 f"{'vez' if t.get('uses', 0) == 1 else 'veces'}{tag}")
             it.setData(Qt.UserRole, t["id"])
+            it.setData(Qt.UserRole + 1, t)
             self.grid.addItem(it)
+            self._todo.append(it)
+        self._thumb_timer.start(0)
         if self.grid.count():
             self.grid.setCurrentRow(0)
         on = bool(self.grid.count())
@@ -300,6 +367,16 @@ class LibraryDialog(QDialog):
         if t is None:
             return
         m = QMenu(self)
+        if GT.is_catalog(t):                           # las del catálogo no se tocan: se copian a las tuyas
+            a1 = m.addAction("Copiar a mis plantillas")
+            a2 = m.addAction("Exportar plantilla…")
+            a = m.exec(self.grid.mapToGlobal(pos))
+            if a is a1:
+                GT.to_mine(self.cfg, t["id"])
+                self.fill_folders()
+            elif a is a2:
+                self.act("export", t)
+            return
         acts = {m.addAction("Renombrar…"): "rename", m.addAction("Duplicar"): "dup",
                 m.addAction("Mover de carpeta…"): "move", m.addAction("Exportar plantilla…"): "export",
                 m.addAction("Borrar"): "del"}
@@ -348,6 +425,8 @@ class LibraryDialog(QDialog):
     def change(self):
         t = self.current()
         if t is not None:
+            if GT.is_catalog(t):                       # cambiar una del catálogo = cambiar tu copia
+                t = GT.to_mine(self.cfg, t["id"])
             self.accept()
             start_revision(self.view, t)
 
@@ -360,7 +439,7 @@ class UseDialog(QDialog):
         super().__init__(view)
         self.view, self.t = view, t
         self.cfg = view.cfg_dir
-        self.values: dict = {}
+        self.values: dict = {k: v for k, v in (t.get("examples") or {}).items() if k in ("photo", "sponsor", "colors")}
         self.unlock = False
         self.setWindowTitle(f"Nuevo desde «{t['name']}»")
         self.resize(1100, 680)
