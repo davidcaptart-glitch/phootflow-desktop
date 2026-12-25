@@ -1032,7 +1032,8 @@ Elige **Rectángulo** (R) y pulsa en el suelo, donde quieras una esquina. Mueve 
 
 ## 2. Dale grueso
 Elige **Empujar / tirar** (P), toca el rectángulo, escribe 12 y pulsa Intro. Ya es un sólido. Para mirarlo por todos los lados,
-arrastra con el botón derecho; con la rueda te acercas.
+arrastra con el botón central (o con el derecho, si tu ratón no tiene). Con Ctrl la mueves y con Mayús te acercas; la rueda acerca
+donde está el cursor. La barra espaciadora abre las vistas y F lo encaja todo. Es el manejo de SolidWorks.
 
 ## 3. Pon el agujero roscado
 Elige **Agujero**. A la derecha sale la tarjeta del próximo agujero:
@@ -1132,7 +1133,8 @@ Un dibujo plano no dice cuánto sobresale cada cosa: eso lo decides tú. Pulsa *
 Con **Siguiente ›** pasas a la otra parte. Al acabar, pulsa **Así está bien: a esculpir**. Puedes volver con **Profundidad**.
 
 ## 3. Esculpe
-Elige un pincel a la izquierda y arrastra sobre la figura. Se trabaja en una parte cada vez:
+Elige un pincel a la izquierda y arrastra sobre la figura. Para girarla, arrastra fuera de ella o con el botón central (o el
+derecho); con Ctrl la mueves y con Mayús te acercas. Se trabaja en una parte cada vez:
 - **Arcilla** añade material y **Dibujar** saca un cordón.
 - **Estirar** lleva una zona con el ratón, e **Inflar** le da volumen.
 - **Suavizar** quita bultos. Con Mayús, cualquier pincel suaviza.

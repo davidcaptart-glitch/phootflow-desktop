@@ -878,6 +878,14 @@ class SettingsScreen(QWidget):
         self.w_wheel.changed.connect(lambda k: NV.set_reversed_wheel(bool(k)))
         g.add("La rueda acerca", "Hacia ti, como en SolidWorks. Botón central: girar; con Ctrl, mover; con Mayús, acercar; con Alt, ladear. "
               "Sin botón central, el derecho hace lo mismo", self.w_wheel, key="wheel3d")
+        from render3d import spacemouse as SM
+        self.w_space = Seg([("slow", "Lento"), ("", "Normal"), ("fast", "Rápido")], SM.speed())
+        self.w_space.changed.connect(SM.set_speed)
+        g.add("Ratón 3D", "SpaceMouse y parecidos, sin instalar nada más: la pieza hace lo que hace la mano. Sus dos botones abren las vistas y encajan",
+              self.w_space, key="space3d")
+        self.w_spaceinv = Toggle(SM.inverted())
+        self.w_spaceinv.toggled.connect(SM.set_inverted)
+        g.add("Ratón 3D, al revés", "Si la pieza va al contrario que tu mano", self.w_spaceinv, key="space3d_inv")
         self.g_tablet = p.group("Tableta detectada (Windows Ink)")
         self.w_curve = Slider(0, 100, 50, lambda v: AS.curve_label(v / 100))
         self.w_curve.s.sliderReleased.connect(lambda: AS.apply_tablet(self.cfg, amount=self.w_curve.s.value() / 100))

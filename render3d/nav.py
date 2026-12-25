@@ -190,7 +190,9 @@ def install(v, env: str) -> list:
     """Las teclas que solo valen con el lienzo delante (flechas y espacio): en el árbol y en las casillas siguen siendo lo suyo. Leen el perfil de atajos."""
     from actions import bind as AB
     from actions import nav3d
+    from render3d import spacemouse as SM
     v.env = env
+    SM.add(v)
     out = []
     for aid in nav3d.CANVAS:
         for k in AB.keys_for(f"{env}.{aid}"):
