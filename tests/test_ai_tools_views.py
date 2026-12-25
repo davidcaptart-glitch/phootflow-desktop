@@ -48,7 +48,7 @@ class Batch(unittest.TestCase):
         marked = {a.id for a in R.actions() if a.ai}
         lists = set(AEV.AI_TOOLS) | set(AST.AI_TOOLS) | set(AGR.AI_TOOLS) | calls()
         self.assertEqual(marked, lists)                       # cada id existe y no hay otros
-        self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 51))
+        self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 51))   # 51: graphics.textfx.mist («Neblina»), como los demás efectos
         self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI and AFL.FLOW_AI and AVE.VECTOR_AI)
         self.assertEqual(len(AVE.AI_ACTIONS), 33)
         self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (50, 28, 24, 47))   # 50: graphics.page.hide_examples
