@@ -59,6 +59,9 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 
 - `tube`: un tubo o una varilla por un recorrido (`forms.tube`): `diameter`, `wall` (sin él, macizo), `bend` = radio de los codos y `points` o `sketch`.
 
+- `loft`: de un perfil a otro: `sections` = [{"sketch", "pick"}…] en el orden en que se recorren, cada uno un contorno (con un hueco, si lo llevan todos) o, el
+  primero y el último, un punto suelto. `ruled` = con caras rectas de uno a otro; si no, una sola curva suave que pasa por todos.
+
 - `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
   entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
 
@@ -94,9 +97,9 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube")
-MAKERS = ("extrude", "revolve", "import", "tube")             # lo que hace material y puede empezar un cuerpo
-REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube")      # lo que se puede repetir
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "loft")
+MAKERS = ("extrude", "revolve", "import", "tube", "loft")             # lo que hace material y puede empezar un cuerpo
+REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "loft")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
 COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
@@ -104,7 +107,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "loft": "Transición"}
 MAX_COPIES = 500
 
 
@@ -569,6 +572,20 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
                 raise ValueError("Su croquis tiene un fallo")
             s["sketch"] = src
         s.update(tube.resolve(f, vals, solved[src]["solved"] if src else None))
+    elif t == "loft":
+        s["op"], s["ruled"] = f.get("op", "new"), bool(f.get("ruled"))
+        if s["op"] not in OPS:
+            raise ValueError(f"No conozco «{s['op']}»")
+        s["sections"] = [{"sketch": x.get("sketch"), "pick": x.get("pick")} for x in f.get("sections") or []]
+        if len(s["sections"]) < 2:
+            raise ValueError("Hacen falta al menos dos perfiles")
+        for n, x in enumerate(s["sections"], 1):
+            if kinds.get(x["sketch"]) != "sketch":
+                raise ValueError(f"No encuentro el perfil {n}")
+            if x["sketch"] in failed:
+                raise ValueError(f"El perfil {n} tiene un fallo")
+        if len({json.dumps(x, sort_keys=True) for x in s["sections"]}) < len(s["sections"]):
+            raise ValueError("Un perfil está puesto dos veces")
     elif t == "helper":
         from . import helpers
         s.update(helpers.resolve(f, vals))
