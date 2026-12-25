@@ -159,6 +159,16 @@ def _from_btn(c):
     return None if (not c or (len(c) == 9 and c.endswith("00"))) else c
 
 
+def _backup(path: str, module: str) -> None:
+    """La copia de seguridad del documento recién guardado (`storage.hooks.after_save`): solo si el usuario la
+    eligió; en segundo plano y nunca falla."""
+    try:
+        import storage.hooks as SH
+        SH.after_save([path], module)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class LayerTree(QTreeWidget):
     """Árbol de capas que se reordena arrastrando: encima o debajo de otro objeto, dentro de un grupo o capa
     (soltando sobre él) y las capas entre sí. Qt no mueve nada: avisa con `on_drop(ids, padre, índice)` y el
@@ -1537,6 +1547,7 @@ class VectorView(QWidget):
             VM.save(self.doc, self.path)
             self.history.mark_saved()
             self.st_msg.setText("Guardado")
+            _backup(self.path, "vector")
         except OSError as e:
             self.st_msg.setText(f"No se pudo guardar: {claro(e)}")
 

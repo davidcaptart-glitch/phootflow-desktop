@@ -93,6 +93,16 @@ from textos import claro, coma
 
 # ------------------------------------------------------------------ entorno
 
+def _backup(path: str, module: str) -> None:
+    """La copia de seguridad del documento recién guardado (`storage.hooks.after_save`): solo si el usuario la
+    eligió; en segundo plano y nunca falla."""
+    try:
+        import storage.hooks as SH
+        SH.after_save([path], module)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class _RecipeHistory:
     """Historial de Graphics para `actions.bind` (recetas de Academy): token, rollback y describe."""
 
@@ -1603,6 +1613,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self._saved_snap = self._snap()
             G.thumbnail(G.page_views(self.d)[0], self.canvas.cache, 220).save(os.path.splitext(path)[0] + ".png")
             self.saved_lbl.setText("Guardado")
+            _backup(path, "graphics")
         except OSError as ex:
             self.saved_lbl.setText(f"No se pudo guardar: {claro(ex)}")
 
