@@ -40,8 +40,9 @@ exportado (PNG, PDF, PDF CMYK) sale como en el lienzo. Todo sigue editable despu
 - En una versión el título se puede recolocar fuera de la foto (es lo que decide la recolocación): entonces ya no queda
   detrás de la persona. Se ve en la miniatura y se arregla moviéndolo en esa versión.
 - La onda y la curva no van juntas: poner una quita la otra. El subrayado y el tachado no siguen la onda.
-- La sombra larga, la tinta y la trama no tienen aún sus mandos en las propiedades del texto (se usan con sus valores
-  de partida y se cambian en el panel de efectos con los mandos comunes).
+- La onda no tiene aún barras propias en las propiedades del texto: sale con su alto y sus ondas de partida (en el
+  estilo de la serie, la barra de la curva da lo alta que es). Los tres efectos nuevos sí tienen las suyas en el panel
+  de efectos (largo, desvanecer, corrido, tamaño del punto).
 - Una versión de PhootFlow anterior conserva las versiones al guardar, pero lo que añada ahí no tiene fecha: sale
   «Se ha quedado atrás» sin decir cuándo.
 
