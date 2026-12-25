@@ -13,6 +13,7 @@ nombres que dicen qué es cada uno («01_previa_post.png») y nunca pisan nada.
 from __future__ import annotations
 
 import copy
+import re
 import os
 
 import graphics_engine as G
@@ -58,11 +59,21 @@ def _measure(font: dict):
     return m
 
 
-def _fmt(L: dict, value) -> str:
+def _fmt(L: dict, value, data: dict | None = None) -> str:
+    """El texto de una capa: `format` con «{value}» = lo del hueco y cualquier otro dato del partido («{value} –
+    {rival}», «Lo que pasó el {weekday}»); un dato que falta sale vacío."""
     v = "" if value is None else value
     if isinstance(v, list):
         v = "\n".join(str(x) for x in v)
-    t = L.get("format", "{value}").replace("{value}", str(v)) if v != "" else ""
+    if v == "":
+        return ""
+    fields = _Blank({k: x for k, x in (data or {}).items() if isinstance(x, (str, int))})
+    fields["value"] = v
+    try:
+        t = L.get("format", "{value}").format_map(fields)
+    except (ValueError, IndexError, KeyError):
+        t = L.get("format", "{value}").replace("{value}", str(v))
+    t = re.sub(r"\s+[–·-]\s*$", "", t.strip()) if L.get("format") else t
     return t.upper() if L.get("upper") else t
 
 
@@ -78,6 +89,12 @@ def _items(L: dict, value) -> str:
     out = []
     for i, r in enumerate(rows[: int(L.get("max", 30))]):
         fields = _Blank(r if isinstance(r, dict) else {"value": r})
+        if isinstance(r, str):                      # «Vega 12' 58'» → {name} Vega, {minutes} 12' 58'
+            m = re.match(r"(.*?)\s+(\d[\d+' ]*'.*)$", r)
+            fields.update(name=m.group(1) if m else r, minutes=m.group(2) if m else "")
+        if isinstance(r, dict) and "line" in r:      # la primera de cada línea lleva su nombre («Defensa»)
+            prev = rows[i - 1].get("line") if i and isinstance(rows[i - 1], dict) else None
+            fields["head"] = LINE_NAMES.get(r["line"], str(r["line"]).title()) if r["line"] != prev else ""
         fields["rank"] = i + 1
         item = L.get("item") or ("{label}" if isinstance(r, dict) and "label" in r else
                                  "{team}  {points}" if isinstance(r, dict) else "{value}")
@@ -87,6 +104,9 @@ def _items(L: dict, value) -> str:
             out.append(str(fields.get("label") or fields.get("value") or ""))
     t = "\n".join(out)
     return t.upper() if L.get("upper") else t
+
+
+LINE_NAMES = {"porteria": "Portería", "defensa": "Defensa", "medio": "Medio", "ataque": "Ataque", "": ""}
 
 
 def _text(d, x, y, w, h, text, st, pal, L, size):
@@ -132,7 +152,11 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
                                  stroke=ST.color(pal, L.get("stroke"), "#00000000"),
                                  stroke_w=float(L.get("stroke_w", 0)) * W, radius=float(L.get("radius", 0)) * W))
         elif t == "text":
-            text = _fmt(L, val if sid else L.get("text", ""))
+            if sid and L.get("text") and K.slots(pack["kind"], piece).get(sid, {}).get("bind") is None \
+                    and not PE.is_hand(pack, piece, sid):
+                L = dict(L, format=L["text"])         # un texto fijo que el estilo dice a su manera («el {weekday}»)
+                val = L["text"]
+            text = _fmt(L, val if sid else L.get("text", ""), pack.get("data"))
             if not text:
                 continue
             if L.get("fit") and "\n" not in text:

@@ -111,3 +111,17 @@ class TestMatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAssists(unittest.TestCase):
+    def test_mvp_line(self):
+        """Asistencias opcionales: sin apuntar no se dice nada; la nota escrita a mano manda."""
+        doc, e = club()
+        a = ids(doc)
+        e["match"] = {"mvp": a[7], "scorers": [{"athlete": a[7], "minute": 12}, {"athlete": a[7], "minute": 58}]}
+        self.assertEqual(SM.mvp_line(doc, e), "2 goles")
+        e["match"]["assists"] = [{"athlete": a[7], "count": 1}, {"athlete": "", "count": 3}]
+        self.assertEqual(SM.mvp_line(doc, e), "2 goles · 1 asistencia")
+        self.assertEqual(len(SM.match_of(e)["assists"]), 1)
+        e["match"]["mvp_note"] = "Un partidazo"
+        self.assertEqual(SM.mvp(doc, e)["note"], "Un partidazo")

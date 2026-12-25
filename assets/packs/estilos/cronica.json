@@ -274,6 +274,21 @@
      "type": "list",
      "slot": "lineup",
      "box": [
+      0.06,
+      0.22,
+      0.22,
+      0.7
+     ],
+     "size": 0.036,
+     "font": "serif",
+     "item": "{head}",
+     "line": 1.3,
+     "color": "blue"
+    },
+    {
+     "type": "list",
+     "slot": "lineup",
+     "box": [
       0.3,
       0.22,
       0.64,
@@ -283,20 +298,6 @@
      "font": "serif",
      "item": "{number}    {label}",
      "line": 1.3
-    },
-    {
-     "type": "text",
-     "slot": null,
-     "box": [
-      0.06,
-      0.225,
-      0.22,
-      0.03
-     ],
-     "size": 0.018,
-     "font": "italic",
-     "color": "blue",
-     "text": "Once inicial"
     },
     {
      "type": "rect",
@@ -321,6 +322,21 @@
      "font": "text",
      "color": "muted",
      "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "date",
+     "box": [
+      0.5,
+      0.945,
+      0.44,
+      0.03
+     ],
+     "size": 0.016,
+     "font": "text",
+     "color": "muted",
+     "fit": true,
+     "align": "right"
     }
    ]
   },
@@ -427,7 +443,22 @@
       0.2
      ],
      "size": 0.022,
-     "font": "text"
+     "font": "text",
+     "item": "{name}"
+    },
+    {
+     "type": "list",
+     "slot": "scorers",
+     "box": [
+      0.06,
+      0.67,
+      0.42,
+      0.2
+     ],
+     "size": 0.022,
+     "font": "text",
+     "item": "{minutes}",
+     "align": "right"
     },
     {
      "type": "text",
@@ -453,7 +484,22 @@
       0.2
      ],
      "size": 0.022,
-     "font": "text"
+     "font": "text",
+     "item": "{name}"
+    },
+    {
+     "type": "list",
+     "slot": "rival_scorers",
+     "box": [
+      0.54,
+      0.67,
+      0.42,
+      0.2
+     ],
+     "size": 0.022,
+     "font": "text",
+     "item": "{minutes}",
+     "align": "right"
     },
     {
      "type": "rect",
@@ -478,6 +524,21 @@
      "font": "text",
      "color": "muted",
      "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "date",
+     "box": [
+      0.5,
+      0.945,
+      0.44,
+      0.03
+     ],
+     "size": 0.016,
+     "font": "text",
+     "color": "muted",
+     "fit": true,
+     "align": "right"
     }
    ]
   },
@@ -623,6 +684,21 @@
      "font": "text",
      "color": "muted",
      "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "date",
+     "box": [
+      0.5,
+      0.945,
+      0.44,
+      0.03
+     ],
+     "size": 0.016,
+     "font": "text",
+     "color": "muted",
+     "fit": true,
+     "align": "right"
     }
    ]
   },
@@ -692,7 +768,8 @@
      "size": 0.034,
      "font": "italic",
      "color": "ink",
-     "align": "right"
+     "align": "right",
+     "text": "Lo que pasó\nel {weekday}"
     },
     {
      "type": "photo",
@@ -790,6 +867,21 @@
      "font": "text",
      "color": "muted",
      "fit": true
+    },
+    {
+     "type": "text",
+     "slot": "date",
+     "box": [
+      0.5,
+      0.945,
+      0.44,
+      0.03
+     ],
+     "size": 0.016,
+     "font": "text",
+     "color": "muted",
+     "fit": true,
+     "align": "right"
     }
    ]
   }

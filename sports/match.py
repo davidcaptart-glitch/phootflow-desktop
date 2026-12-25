@@ -9,10 +9,11 @@ resultado siguen en el evento):
      "bench": [igual],                                         # los que salen desde el banquillo
      "scorers": [{"athlete": id, "minute": 12, "added": 0, "own": False, "penalty": False}],   # fútbol: nuestros goles
      "rival_scorers": [{"name": "Rivas", "minute": 40}],       # opcional
+     "assists": [{"athlete": id, "count": 1}],                 # opcional: sin apuntar, no se dice nada
      "points": [{"athlete": id, "points": 17}],                # baloncesto: puntos de cada uno
      "bench_points": 0,                                        # baloncesto: los que no se apuntan por persona
      "periods": [[1, 0], [2, 1]],                              # parciales, siempre nosotros primero
-     "mvp": id del jugador del partido, "mvp_note": «2 goles · 1 asistencia»,
+     "mvp": id del jugador del partido, "mvp_note": texto escrito a mano (vacío = `mvp_line` lo cuenta),
      "table": {"on": False, "rows": [{"team": "Ribera", "points": 52, "us": True}]}}
 
 El escudo del club va en la ficha del club (`doc["crest"]`). Las sumas se comprueban (`check`): goles = resultado,
@@ -77,6 +78,8 @@ def clean(m) -> dict:
                     for x in m.get("scorers") or [] if isinstance(x, dict)][:60]
     m["rival_scorers"] = [{"name": _s(x.get("name")), "minute": _int(x.get("minute"), 0, 200)}
                           for x in m.get("rival_scorers") or [] if isinstance(x, dict)][:60]
+    m["assists"] = [{"athlete": _s(x.get("athlete"), 40), "count": _int(x.get("count"), 0, 99) or 0}
+                    for x in m.get("assists") or [] if isinstance(x, dict) and _s(x.get("athlete"))][:30]
     m["points"] = [{"athlete": _s(x.get("athlete"), 40), "name": _s(x.get("name")), "number": _s(x.get("number"), 6),
                     "points": _int(x.get("points")) or 0} for x in m.get("points") or [] if isinstance(x, dict)][:30]
     m["bench_points"] = _int(m.get("bench_points")) or 0
@@ -221,7 +224,30 @@ def mvp(doc: dict, event: dict) -> dict | None:
     m = match_of(event)
     if not m["mvp"]:
         return None
-    return dict(person(doc, {"athlete": m["mvp"]}), note=m["mvp_note"])
+    return dict(person(doc, {"athlete": m["mvp"]}), note=mvp_line(doc, event))
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def mvp_line(doc: dict, event: dict) -> str:
+    """Lo que hizo el jugador del partido: la nota escrita a mano o, si no hay, lo apuntado («2 goles · 1 asistencia»,
+    «24 puntos»). Las asistencias son opcionales: si no están apuntadas, no se dice nada de ellas."""
+    m = match_of(event)
+    if m["mvp_note"] or not m["mvp"]:
+        return m["mvp_note"]
+    parts = []
+    goals = sum(1 for x in m["scorers"] if x["athlete"] == m["mvp"] and not x["own"])
+    pts = sum(x["points"] for x in m["points"] if x["athlete"] == m["mvp"])
+    if pts:
+        parts.append(_plural(pts, "punto", "puntos"))
+    elif goals:
+        parts.append(_plural(goals, "gol", "goles"))
+    ast = sum(x["count"] for x in m["assists"] if x["athlete"] == m["mvp"])
+    if ast:
+        parts.append(_plural(ast, "asistencia", "asistencias"))
+    return " · ".join(parts)
 
 
 def table_rows(event: dict) -> list[dict]:

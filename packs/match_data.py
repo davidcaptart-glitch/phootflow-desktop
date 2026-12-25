@@ -13,7 +13,7 @@ import sports.match as SM
 DAYS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
           "noviembre", "diciembre")
-KEYS = ("club", "club_short", "rival", "rival_short", "crest_club", "crest_rival", "colors", "date", "time", "place",
+KEYS = ("club", "club_short", "rival", "rival_short", "crest_club", "crest_rival", "colors", "date", "weekday", "time", "place",
         "competition", "round", "competition_line", "score", "score_us", "score_them", "scorers_us", "scorers_them",
         "lineup", "lineup_title", "formation", "mvp", "mvp_number", "mvp_note", "table", "sport", "scoring", "points")
 
@@ -55,7 +55,7 @@ def from_sports(doc: dict, event: dict) -> dict:
         "rival": event.get("rival", ""), "rival_short": "",
         "crest_club": _crest(c["club"], c["club_initials"]), "crest_rival": _crest(c["rival"], c["rival_initials"]),
         "colors": _colors(doc.get("colors", "")),
-        "date": date_text(event.get("date", "")), "time": event.get("time", ""), "place": event.get("place", ""),
+        "date": date_text(event.get("date", "")), "weekday": date_text(event.get("date", "")).split(" ")[0].lower(), "time": event.get("time", ""), "place": event.get("place", ""),
         "competition": comp, "round": rnd, "competition_line": " · ".join(x for x in (comp, rnd) if x),
         "score": f"{us[0]}-{us[1]}" if us else "", "score_us": str(us[0]) if us else "",
         "score_them": str(us[1]) if us else "",

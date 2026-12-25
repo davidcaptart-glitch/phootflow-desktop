@@ -21,9 +21,10 @@ def _slot(sid: str, kind: str, bind: str | None = None, required: bool = False, 
 
 
 # Huecos comunes a todas las piezas del partido: la cabecera y el pie
-_COMMON = [_slot("club", "text", "club"), _slot("crest_club", "crest", "crest_club"),
+_COMMON = [_slot("club", "text", "club_short"), _slot("crest_club", "crest", "crest_club"),
            _slot("crest_rival", "crest", "crest_rival"), _slot("competition", "text", "competition_line"),
            _slot("place", "text", "place"), _slot("colors", "colors", "colors")]
+_DATE = [_slot("date", "text", "date")]          # la fecha en el pie de las demás piezas (en la previa, obligatoria)
 
 MATCH = {
     "id": "match", "name": "Jornada de partido", "source": "sports",
@@ -34,19 +35,20 @@ MATCH = {
                    _slot("photo", "photo", "photo:previa")] + _COMMON},
         {"id": "alineacion", "name": "Alineación", "photo": "",
          "slots": [_slot("title", "text", "lineup_title"), _slot("rival", "text", "rival"),
-                   _slot("lineup", "list", "lineup", True), _slot("formation", "list", "formation")] + _COMMON},
+                   _slot("lineup", "list", "lineup", True), _slot("formation", "list", "formation")] + _COMMON
+                  + _DATE},
         {"id": "resultado", "name": "Resultado", "photo": "Una celebración",
          "slots": [_slot("title", "text", None, text="Final"), _slot("rival", "text", "rival", True),
                    _slot("score", "score", "score", True), _slot("scorers", "list", "scorers_us"),
                    _slot("rival_scorers", "list", "scorers_them"), _slot("photo", "photo", "photo:resultado")]
-                  + _COMMON},
+                  + _COMMON + _DATE},
         {"id": "mvp", "name": "Mejor jugador", "photo": "El jugador del partido, de frente",
          "slots": [_slot("title", "text", None, text="Jugador del partido"), _slot("name", "text", "mvp", True),
                    _slot("number", "text", "mvp_number"), _slot("note", "text", "mvp_note"),
-                   _slot("photo", "photo", "photo:mvp")] + _COMMON},
+                   _slot("photo", "photo", "photo:mvp")] + _COMMON + _DATE},
         {"id": "resumen", "name": "Resumen", "photo": "Cuatro fotos de momentos distintos",
          "slots": [_slot("title", "text", None, text="Así fue"), _slot("score", "score", "score", True),
-                   _slot("table", "list", "table"), _slot("photos", "photo", "photo:resumen")] + _COMMON},
+                   _slot("table", "list", "table"), _slot("photos", "photo", "photo:resumen")] + _COMMON + _DATE},
     ],
 }
 
