@@ -10,8 +10,10 @@ from .gdrive import GoogleDriveProvider
 from .local import LocalProvider
 from .synced import SyncedFolderProvider, detect
 
-PROVIDERS = {"local": LocalProvider, "synced": SyncedFolderProvider, "gdrive": GoogleDriveProvider}
-LABELS = {"local": "Este equipo", "synced": "Carpeta sincronizada", "gdrive": "Google Drive"}
+# «external» (disco de copias, `storage.external`) se importa al usarlo: depende de la cola
+PROVIDERS = {"local": LocalProvider, "synced": SyncedFolderProvider, "gdrive": GoogleDriveProvider, "external": None}
+LABELS = {"local": "Este equipo", "synced": "Carpeta sincronizada", "gdrive": "Google Drive",
+          "external": "Disco de copias"}
 
 
 def make(account: Account | dict, **kw) -> StorageProvider:
@@ -19,6 +21,8 @@ def make(account: Account | dict, **kw) -> StorageProvider:
         account = Account(id=account["id"], provider=account["provider"], label=account.get("label", ""),
                           root=account.get("root", ""), extra=dict(account.get("extra") or {}))
     cls = PROVIDERS.get(account.provider)
+    if account.provider == "external":
+        from storage.external import ExternalProvider as cls
     if not cls:
         raise Unsupported(f"Proveedor desconocido: {account.provider}")
     return cls(account, **kw)

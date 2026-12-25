@@ -38,7 +38,30 @@ def _wanted(cfg_dir: str) -> bool:
     except Exception:
         return False
     return any(SC.MODE_ALIASES.get(r.get("mode"), r.get("mode")) in ST.FREE_MODES or r.get("backup") is True
-               for r in cfg.get("rules", []))
+               for r in cfg.get("rules", [])) or _disks(cfg)
+
+
+def _disks(cfg: dict) -> bool:
+    """¿Hay algún disco de copias con carpetas elegidas?"""
+    return any(a.get("provider") == "external" and a.get("folders") for a in cfg.get("accounts", []))
+
+
+_watch = None                                              # `storage.external.Watch` en marcha (uno por proceso)
+
+
+def watch_disks(cfg_dir: str):
+    """Pone a mirar los discos de copias (al enchufar uno, copia lo nuevo). Solo si hay alguno con carpetas."""
+    global _watch
+    from storage import config as SC
+    from storage import external as EX
+    if not _disks(SC.load(cfg_dir)):
+        return None
+    if _watch is None or _watch.cfg_dir != cfg_dir:
+        if _watch is not None:
+            _watch.stop()
+        _watch = EX.Watch(cfg_dir)
+    _watch.start()
+    return _watch
 
 
 # ------------------------------------------------------------------ copia de proyectos y documentos (D-428/D-429)
@@ -250,9 +273,13 @@ def after_files(files, cfg_dir: str | None = None, project: str = "") -> threadi
 
 
 def start(cfg_dir: str | None = None) -> bool:
-    """Al arrancar: si quedó algo en la cola, la pone en marcha. True si arrancó."""
+    """Al arrancar: si quedó algo en la cola, la pone en marcha, y mira los discos de copias. True si arrancó."""
     try:
         cfg = _cfg(cfg_dir)
+        try:
+            watch_disks(cfg)
+        except Exception:  # noqa: BLE001
+            pass
         import os
         from storage.sync import FILE
         if not os.path.exists(os.path.join(cfg, FILE)):
@@ -289,6 +316,13 @@ def stop(timeout: float = 5.0) -> None:
             t.join(timeout)
     except Exception:
         pass
+    global _watch
+    if _watch is not None:
+        try:
+            _watch.stop()
+        except Exception:
+            pass
+        _watch = None
     try:
         from storage import status as ST
         for st in list(ST.Storage._shared.values()):

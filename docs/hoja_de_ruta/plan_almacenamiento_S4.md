@@ -185,7 +185,13 @@ sin ventana, sobre `storage/` (sin motor paralelo). Un commit por trozo, sin pus
    - Lo que vive en carpetas ocultas (los ajustes por foto de Studio y Edits) va en el trozo c, con una lista
      explícita de qué subcarpeta sale. Nunca caras, análisis ni revisión.
    - Pendiente: el tope `versions` para «Versiones anteriores».
-2. **Disco externo.** Pieza 2, pendiente.
+2. **Disco externo.** Hecho en `storage/external.py`, cuenta de proveedor «external».
+   - El disco se reconoce por su marca `PhootFlow-copia.json`, aunque cambie de letra.
+   - Se copian las carpetas que elige la persona (`folders` de la cuenta) a `<disco>/PhootFlow/<carpeta>/`, por la
+     cola de siempre.
+   - Cada copia se compara por huella antes de darle su nombre. Nunca se borra ni se pisa nada: lo anterior va a
+     «Versiones anteriores» y lo que cambió otro, a un archivo de conflicto al lado.
+   - `Watch` mira cada 20 s si se ha enchufado un disco, con `hooks.watch_disks` desde `hooks.start`.
 3. **Originales** a la nube apagados, con cálculo previo, y a disco. Pieza 3, pendiente.
 4. **Estado y recuperar.** Pieza 4, pendiente.
 5. **Conectar Drive** sin subir nada. Pieza 5, pendiente.
