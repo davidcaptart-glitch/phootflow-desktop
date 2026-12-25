@@ -91,6 +91,8 @@ ACTIONS = [
     _doc("object.remove_bg", "Quitar fondo…", via="menu", keywords="recortar persona"),
     _doc("object.remove_bg_group", "Recortar el equipo…", via="menu",
          keywords="quitar fondo grupo equipo plantilla personas"),
+    _doc("object.champions_colors", "Colores del club (Campeones)…", via="menu",
+         keywords="campeones pabellón estadio colores club"),
     _doc("object.vectorize", "Vectorizar imagen…", via="menu", grant="ai.vectorization", keywords="svg trazar"),
     _doc("object.upscale", "Ampliar con IA…", via="menu", keywords="resolucion agrandar"),
     _a("object.generator", "Texturas, partículas y efectos…", kind="panel", via="menu",

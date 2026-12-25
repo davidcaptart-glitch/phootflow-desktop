@@ -1,0 +1,78 @@
+"""Plantilla «Campeones»: fondo pintado, el equipo en su sitio y los colores del club. Sin fotos reales."""
+import os
+import unittest
+
+import numpy as np
+
+import tests._qt_env  # noqa: F401
+from PySide6.QtWidgets import QApplication
+
+import champions as CH
+
+
+def _team(w=900, h=500):
+    """Un «equipo» sintético: dos filas de rectángulos con hueco entre ellos y transparente alrededor."""
+    a = np.zeros((h, w, 4), np.uint8)
+    for k in range(5):
+        a[60:420, 80 + k * 160:180 + k * 160] = (230, 190, 30, 255)
+    for k in range(4):
+        a[300:470, 150 + k * 160:250 + k * 160] = (40, 60, 200, 255)
+    return a
+
+
+class TestChampions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_paint(self):
+        for kind in CH.KINDS:
+            img = CH.paint(300, 300, kind)
+            self.assertEqual(img.shape, (300, 300, 3))
+            hz = int(CH.HORIZON * 300)
+            self.assertGreater(img[hz + 40:].mean(), img[hz - 60:hz - 10].mean())   # suelo con luz, grada oscura
+        a = CH.paint(200, 200, "basket", ["#FF0000", "#FFFFFF"])
+        b = CH.paint(200, 200, "basket", ["#00FF00", "#FFFFFF"])
+        self.assertFalse(np.array_equal(a, b))                                     # la zona pintada sigue al club
+
+    def test_story_layout(self):
+        self.assertLess(CH.layout(1080, 1920)[1], 0.82)        # los pies, fuera de la caja de responder
+        self.assertEqual(CH.layout(1080, 1080), (CH.HORIZON, CH.FLOOR))
+
+    def test_template_and_team(self):
+        import tempfile
+        import graphics_engine as G
+        tmp = tempfile.mkdtemp()
+        for name in ("Campeones", "Campeones 4:5", "Campeones · historia", "Campeones · cartel A3",
+                     "Campeones (fútbol)"):
+            self.assertIn(name, G.TEMPLATES)
+        d = G.design_from_preset(G.TEMPLATE_SIZE["Campeones · historia"])
+        G.apply_template(d, "Campeones · historia")
+        roles = [(e.get("champ") or {}).get("role") for e in d["elements"]]
+        self.assertEqual(roles[:3], ["bg", "word", "team"])                       # la palabra, detrás del equipo
+        for e in d["elements"]:
+            if (e.get("champ") or {}).get("role") in ("crest", "word", "tag"):
+                self.assertGreaterEqual(e["y"], 0.13 * d["h"] - 1)                # franja que se ve en historia
+        el = d["elements"][2]
+        floor = el["y"] + el["h"]
+        under = CH.place_team(d, el, _team(), tmp)
+        self.assertAlmostEqual(el["y"] + el["h"] * CH.feet_line(CH.trim(_team())[..., 3]), floor, delta=1.0)
+        self.assertEqual([u["champ"]["role"] for u in under], ["shadow", "reflection"])
+        self.assertTrue(all(os.path.exists(u["path"]) for u in under))
+        self.assertIn("bright", el.get("adj", {}))
+        bg = d["elements"][0]
+        old = bg["path"]
+        self.assertTrue(CH.recolor(d, ["#C8102E", "#FFFFFF"]))
+        self.assertNotEqual(bg["path"], old)
+        tag = next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "tag")
+        self.assertEqual(tag["fill"], "#C8102E")
+
+    def test_shadow_under_feet(self):
+        sh = CH.contact_shadow(_team()[..., 3])
+        self.assertEqual(sh.shape[2], 4)
+        col = sh[..., 3].max(0)
+        self.assertGreater(col[200], col[10])                    # bajo los pies, no en el aire de los lados
+
+
+if __name__ == "__main__":
+    unittest.main()

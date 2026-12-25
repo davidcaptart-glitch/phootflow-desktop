@@ -1,0 +1,413 @@
+"""Plantilla «Campeones» de GRAPHICS (sin Qt): el fondo pintado por nosotros, en capas que se editan.
+
+- `paint(w, h, kind, colors)`: el fondo, dibujado aquí sin fotos ni diseños de nadie. `basket` (primero, el de
+  David): pabellón de noche con parqué brillante en perspectiva y sus líneas, la zona pintada del color del club,
+  grada oscura desenfocada, focos arriba con bruma y una canasta desenfocada a un lado, por debajo de la palabra.
+  `football`: estadio de noche con dos focos fuertes a los lados y césped a franjas. La perspectiva del suelo es la
+  de una cámara a la altura del pecho de un equipo de pie visto de frente (`HORIZON`, `FLOOR`).
+- `background_png`: el fondo guardado (en caché por tamaño, tipo y colores) para la capa de fondo, que se puede
+  cambiar por una foto como cualquier foto de GRAPHICS.
+- `place_team(d, el, rgba)`: el equipo recortado (`group_cutout`) en su hueco: los pies sobre el suelo, sombra de
+  contacto y, en el parqué, un reflejo tenue; la luz del equipo se acerca un poco a la del fondo (`match_light`).
+- `recolor(d, colors)`: los colores del club en el fondo, la etiqueta del año y el resplandor de la palabra.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+
+import cv2
+import numpy as np
+
+HORIZON = 0.585         # el horizonte (altura de los ojos de la cámara), en fracción del alto
+FLOOR = 0.905           # donde apoyan los pies del equipo
+KINDS = {"basket": "Pabellón de baloncesto", "football": "Estadio de fútbol"}
+DEFAULT_COLORS = ["#F2A900", "#1E5BD8"]      # zona pintada / luz, y el segundo color del club
+SIDE = 2000             # lado largo con el que se pinta (es fondo: lo que más se ve va desenfocado)
+
+
+def _rgb(hexc: str) -> np.ndarray:
+    h = hexc.lstrip("#")[:6]
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255.0
+
+
+def layout(w: float, h: float) -> tuple[float, float]:
+    """(horizonte, suelo de los pies) en fracción del alto. En historia, más arriba: abajo va la caja de responder
+    de Instagram."""
+    return (0.53, 0.80) if h / max(w, 1) > 1.6 else (HORIZON, FLOOR)
+
+
+_L = {"hz": HORIZON, "fl": FLOOR}
+
+
+def _cam(w: int, h: int):
+    """Cámara del suelo: horizonte, focal y altura. Los pies del equipo (a 8 m) caen en el suelo de `layout`."""
+    hy = _L["hz"] * h
+    cam_h = 1.5
+    z0 = 8.0
+    f = (_L["fl"] * h - hy) * z0 / cam_h
+    return hy, f, cam_h
+
+
+def _project(X, Z, Y, w, h):
+    hy, f, ch = _cam(w, h)
+    Z = np.maximum(Z, 0.3)
+    return w / 2 + f * X / Z, hy + f * (ch - Y) / Z
+
+
+def _floor_coords(w, h):
+    """(X, Z) del suelo en cada píxel por debajo del horizonte (NaN arriba)."""
+    hy, f, ch = _cam(w, h)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dy = yy - hy
+    with np.errstate(divide="ignore", invalid="ignore"):
+        Z = np.where(dy > 0.5, f * ch / dy, np.nan)
+    X = (xx - w / 2) * Z / f
+    return X, Z
+
+
+def _glow(img, x, y, r, color, amount):
+    h, w = img.shape[:2]
+    yy, xx = np.ogrid[0:h, 0:w]
+    d2 = ((xx - x) ** 2 + (yy - y) ** 2) / max(r * r, 1)
+    img += amount * np.exp(-d2)[..., None] * color
+
+
+def _poly(mask, pts, val=1.0):
+    cv2.fillPoly(mask, [np.round(np.array(pts)).astype(np.int32)], val, cv2.LINE_AA)
+
+
+def _line_floor(img, pts_m, w, h, width_m, color, alpha=0.9):
+    """Una línea pintada en el suelo (lista de (X, Z) en metros), con su grosor en perspectiva."""
+    m = np.zeros(img.shape[:2], np.float32)
+    for (x0, z0), (x1, z1) in zip(pts_m, pts_m[1:]):
+        nx, nz = z1 - z0, -(x1 - x0)
+        n = max(1e-6, (nx * nx + nz * nz) ** 0.5)
+        nx, nz = nx / n * width_m / 2, nz / n * width_m / 2
+        quad = [(x0 + nx, z0 + nz), (x1 + nx, z1 + nz), (x1 - nx, z1 - nz), (x0 - nx, z0 - nz)]
+        px = [_project(a, b, 0.0, w, h) for a, b in quad]
+        _poly(m, px)
+    img[:] = img * (1 - alpha * m[..., None]) + color * alpha * m[..., None]
+
+
+def _arc(cx, cz, r, a0, a1, n=48):
+    t = np.linspace(a0, a1, n)
+    return list(zip(cx + r * np.cos(t), cz + r * np.sin(t)))
+
+
+def _paint_basket(w, h, colors, rnd):
+    paint, light = _rgb(colors[0]), _rgb(colors[1] if len(colors) > 1 else colors[0])
+    hy = _L["hz"] * h
+    img = np.zeros((h, w, 3), np.float32)
+    # techo y grada: muy oscuro, algo del color de la luz
+    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    img += (0.02 + 0.05 * yy) * (0.6 + 0.4 * light)
+    stands_top = 0.22 * h
+    band = np.zeros((h, w), np.float32)
+    band[int(stands_top):int(hy)] = 1
+    crowd = np.zeros((h, w, 3), np.float32)
+    n = int(w * h / 900)
+    for _ in range(n):                                     # gente de la grada: manchas que el desenfoque funde
+        x, y = rnd.uniform(0, w), rnd.uniform(stands_top, hy)
+        c = np.array([rnd.uniform(.1, .5), rnd.uniform(.1, .4), rnd.uniform(.1, .45)], np.float32)
+        cv2.circle(crowd, (int(x), int(y)), max(1, int(h / 260)), c.tolist(), -1)
+    for k in range(9):                                     # gradas escalonadas
+        y = int(stands_top + (hy - stands_top) * k / 9)
+        crowd[y:y + max(1, h // 400)] += 0.04
+    crowd = cv2.GaussianBlur(crowd, (0, 0), h / 90) * 0.8
+    img = img * (1 - band[..., None] * 0.5) + crowd * band[..., None]
+    # focos arriba con bruma
+    lights = [(0.12, 0.07), (0.32, 0.045), (0.5, 0.04), (0.68, 0.045), (0.88, 0.07)]
+    for lx, ly in lights:
+        _glow(img, lx * w, ly * h, h * 0.06, 0.65 + 0.35 * light, 0.9)
+        _glow(img, lx * w, ly * h, h * 0.012, np.ones(3, np.float32), 2.0)
+    haze = np.zeros((h, w, 3), np.float32)
+    for lx, ly in lights:                                   # conos de luz hacia abajo
+        cone = np.zeros((h, w), np.float32)
+        _poly(cone, [(lx * w - w * .01, ly * h), (lx * w + w * .01, ly * h), (lx * w + w * .09, hy),
+                     (lx * w - w * .09, hy)])
+        haze += cone[..., None] * (0.55 + 0.45 * light)
+    img += cv2.GaussianBlur(haze, (0, 0), h / 40) * 0.16
+    # parqué en perspectiva
+    X, Z = _floor_coords(w, h)
+    floor = np.isfinite(Z)
+    Zf = np.nan_to_num(Z, nan=1.0)
+    Xf = np.nan_to_num(X, nan=0.0)
+    plank = np.floor(Xf / 0.09)
+    row = np.floor((Zf + (plank % 7) * 0.37) / 1.3)
+    tone = ((np.sin(plank * 12.9898 + row * 78.233) * 43758.5453) % 1.0).astype(np.float32)
+    wood = np.array([0.64, 0.40, 0.20], np.float32)
+    base = wood * (0.88 + 0.18 * tone[..., None])
+    grain = cv2.GaussianBlur(np.random.default_rng(rnd.randint(0, 9999)).random((h, w)).astype(np.float32),
+                             (0, 0), 1.2)
+    base = base * (0.94 + 0.12 * grain[..., None])
+    seam = (np.abs((Xf / 0.09) - np.round(Xf / 0.09)) < 0.04 * np.clip(Zf / 6, 1, 4)).astype(np.float32)
+    base *= (1 - 0.18 * seam[..., None])
+    depth = np.clip((Zf - 4) / 40, 0, 1)[..., None]
+    base = base * (1 - 0.55 * depth) + 0.05 * depth                     # al fondo, más oscuro
+    # líneas de la cancha y zona pintada (canasta a un lado, por debajo de la palabra)
+    court = base.copy()
+    bz = 42.0                                              # la canasta lejos y a un lado: por debajo de la palabra
+    bx = (0.9 * w - w / 2) * bz / _cam(w, h)[1]
+    key = np.zeros((h, w), np.float32)
+    _poly(key, [_project(bx - 2.45, bz - 5.8, 0, w, h), _project(bx + 2.45, bz - 5.8, 0, w, h),
+                _project(bx + 2.45, bz + 0.5, 0, w, h), _project(bx - 2.45, bz + 0.5, 0, w, h)])
+    court = court * (1 - 0.75 * key[..., None]) + paint * 0.75 * key[..., None] * 0.85
+    white = np.array([0.92, 0.9, 0.86], np.float32)
+    _line_floor(court, [(bx - 2.45, bz - 5.8), (bx + 2.45, bz - 5.8)], w, h, 0.06, white)
+    _line_floor(court, [(bx - 2.45, bz - 5.8), (bx - 2.45, bz + 0.5)], w, h, 0.06, white)
+    _line_floor(court, [(bx + 2.45, bz - 5.8), (bx + 2.45, bz + 0.5)], w, h, 0.06, white)
+    _line_floor(court, _arc(bx, bz - 5.8, 1.8, np.pi, 2 * np.pi), w, h, 0.06, white)
+    _line_floor(court, _arc(bx, bz - 1.2, 6.75, np.pi * 1.06, np.pi * 1.94, 80), w, h, 0.06, white)
+    _line_floor(court, [(-60, bz + 0.5), (60, bz + 0.5)], w, h, 0.06, white)       # línea de fondo
+    _line_floor(court, [(-40, 15.0), (40, 15.0)], w, h, 0.06, white)               # mitad de la cancha
+    _line_floor(court, _arc(0, 15.0, 1.8, 0, 2 * np.pi, 96), w, h, 0.06, paint, 0.95)
+    # brillo: reflejos verticales de los focos en el barniz
+    gloss = np.zeros((h, w), np.float32)
+    for lx, _ in lights:
+        xs = lx * w
+        g = np.exp(-((np.arange(w) - xs) ** 2) / (2 * (w * 0.025) ** 2)).astype(np.float32)[None, :]
+        vfade = np.clip((np.arange(h)[:, None] - hy) / (h * 0.35), 0, 1)
+        gloss += g * np.exp(-vfade * 2.2) * 0.6
+    court += cv2.GaussianBlur(gloss, (0, 0), h / 200)[..., None] * (0.55 + 0.45 * light) * 0.5
+    far = cv2.GaussianBlur(court, (0, 0), h / 500)
+    mix = np.clip((Zf - 10) / 25, 0, 1)[..., None]
+    court = court * (1 - mix) + far * mix
+    img = np.where(floor[..., None], court, img)
+    # canasta: tablero, aro y red, desenfocados
+    bb = np.zeros((h, w, 4), np.float32)
+    p0 = _project(bx - 0.9, bz, 3.95, w, h)
+    p1 = _project(bx + 0.9, bz, 2.9, w, h)
+    cv2.rectangle(bb, (int(p0[0]), int(p0[1])), (int(p1[0]), int(p1[1])), (0.85, 0.88, 0.92, 0.35), -1)
+    cv2.rectangle(bb, (int(p0[0]), int(p0[1])), (int(p1[0]), int(p1[1])), (0.95, 0.95, 0.95, 0.9),
+                  max(1, h // 300))
+    rc = _project(bx, bz - 0.4, 3.05, w, h)
+    rw = (_project(bx + 0.23, bz - 0.4, 3.05, w, h)[0] - rc[0])
+    cv2.ellipse(bb, (int(rc[0]), int(rc[1])), (max(2, int(rw)), max(1, int(rw * 0.3))), 0, 0, 360,
+                (0.95, 0.42, 0.1, 1.0), max(1, h // 350))
+    for k in range(-3, 4):
+        cv2.line(bb, (int(rc[0] + rw * k / 3.2), int(rc[1])), (int(rc[0] + rw * k / 5), int(rc[1] + rw * 1.2)),
+                 (0.9, 0.9, 0.9, 0.5), 1)
+    support = _project(bx, bz + 1.2, 0, w, h)
+    cv2.line(bb, (int(support[0]), int(support[1])), (int(rc[0]), int(p0[1])), (0.15, 0.15, 0.17, 0.9),
+             max(2, h // 200))
+    bb = cv2.GaussianBlur(bb, (0, 0), h / 260)
+    img = img * (1 - bb[..., 3:]) + bb[..., :3] * bb[..., 3:]
+    # bruma general y viñeta
+    img += cv2.GaussianBlur(np.ones((h, w), np.float32) * (np.arange(h)[:, None] < hy), (0, 0), h / 10)[..., None] \
+        * 0.03 * (0.6 + 0.4 * light)
+    yy, xx = np.mgrid[-1:1:complex(0, h), -1:1:complex(0, w)]
+    img *= (1 - 0.45 * np.clip((xx ** 2 + yy ** 2) / 2, 0, 1) ** 1.4)[..., None]
+    return img
+
+
+def _paint_football(w, h, colors, rnd):
+    light = _rgb(colors[1] if len(colors) > 1 else colors[0])
+    hy = _L["hz"] * h
+    img = np.zeros((h, w, 3), np.float32)
+    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    img += np.array([0.02, 0.03, 0.07], np.float32) + 0.08 * yy * np.array([0.3, 0.4, 0.8], np.float32)
+    # grada: silueta oscura con luces
+    st = np.zeros((h, w), np.float32)
+    _poly(st, [(0, hy - 0.2 * h), (w * 0.3, hy - 0.12 * h), (w * 0.7, hy - 0.12 * h), (w, hy - 0.2 * h), (w, hy),
+               (0, hy)])
+    crowd = cv2.GaussianBlur(np.random.default_rng(rnd.randint(0, 9999)).random((h, w)).astype(np.float32),
+                             (0, 0), h / 300)
+    img = img * (1 - st[..., None]) + st[..., None] * (0.04 + 0.08 * crowd[..., None]) * (0.6 + 0.4 * light)
+    # dos focos fuertes a los lados
+    for sx in (0.08, 0.92):
+        _glow(img, sx * w, 0.12 * h, h * 0.22, 0.7 + 0.3 * light, 0.5)
+        _glow(img, sx * w, 0.12 * h, h * 0.05, np.ones(3, np.float32), 1.6)
+        for k in range(6):
+            _glow(img, sx * w + (k - 2.5) * w * 0.012, 0.12 * h, h * 0.008, np.ones(3, np.float32), 2.5)
+    # césped a franjas
+    X, Z = _floor_coords(w, h)
+    floor = np.isfinite(Z)
+    Zf = np.nan_to_num(Z, nan=1.0)
+    ph = (Zf / 5.5) % 2.0                                  # franjas con el borde suave (sin dientes al fondo)
+    soft = np.clip(0.04 * Zf, 0.05, 0.5)
+    stripe = (np.clip((ph - 1 + soft) / (2 * soft), 0, 1) * np.clip((2 - ph + soft) / (2 * soft), 0, 1)).astype(
+        np.float32)
+    grass = np.array([0.10, 0.36, 0.12], np.float32) * (0.85 + 0.2 * stripe[..., None])
+    depth = np.clip((Zf - 4) / 60, 0, 1)[..., None]
+    grass = grass * (1 - 0.6 * depth)
+    noise = cv2.GaussianBlur(np.random.default_rng(1).random((h, w)).astype(np.float32), (0, 0), 0.8)
+    grass *= (0.9 + 0.2 * noise[..., None])
+    for sx in (0.08, 0.92):                                  # la luz de cada foco en el césped
+        g = np.exp(-((np.arange(w) - sx * w) ** 2) / (2 * (w * 0.25) ** 2)).astype(np.float32)[None, :, None]
+        grass += g * 0.12 * (0.7 + 0.3 * light) * (1 - depth)
+    img = np.where(floor[..., None], grass, img)
+    yy, xx = np.mgrid[-1:1:complex(0, h), -1:1:complex(0, w)]
+    img *= (1 - 0.4 * np.clip((xx ** 2 + yy ** 2) / 2, 0, 1) ** 1.4)[..., None]
+    return img
+
+
+def paint(w: int, h: int, kind: str = "basket", colors=None, seed: int = 7) -> np.ndarray:
+    """El fondo en RGB uint8 de w × h."""
+    import random
+    colors = list(colors or DEFAULT_COLORS)
+    s = min(1.0, SIDE / max(w, h))
+    pw, ph = max(16, int(round(w * s))), max(16, int(round(h * s)))
+    _L["hz"], _L["fl"] = layout(w, h)
+    fn = _paint_football if kind == "football" else _paint_basket
+    img = fn(pw, ph, colors, random.Random(seed))
+    out = (np.clip(img, 0, 1) ** (1 / 1.0) * 255 + 0.5).astype(np.uint8)
+    if (pw, ph) != (w, h):
+        out = cv2.resize(out, (w, h), interpolation=cv2.INTER_CUBIC)
+    return out
+
+
+def _save(path: str, img: np.ndarray) -> None:
+    """PNG con PIL (OpenCV no escribe rutas con «ñ», y la carpeta es «diseños»)."""
+    from PIL import Image
+    Image.fromarray(np.ascontiguousarray(img), "RGBA" if img.shape[2] == 4 else "RGB").save(path)
+
+
+def _read(path: str) -> np.ndarray:
+    from PIL import Image
+    with Image.open(path) as im:
+        return np.asarray(im.convert("RGB"))
+
+
+def _dir() -> str:
+    d = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "diseños", "fondos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def background_png(w: int, h: int, kind: str = "basket", colors=None, folder: str | None = None) -> str:
+    """El fondo como PNG (en caché por tamaño, tipo y colores)."""
+    colors = list(colors or DEFAULT_COLORS)
+    s = min(1.0, SIDE / max(w, h))
+    pw, ph = int(round(w * s)), int(round(h * s))
+    key = hashlib.sha1(f"{pw}x{ph}|{kind}|{','.join(colors)}|1".encode()).hexdigest()[:16]
+    path = os.path.join(folder or _dir(), f"campeones_{kind}_{key}.png")
+    if not os.path.exists(path):
+        img = paint(pw, ph, kind, colors)
+        _save(path, img)
+    return path
+
+
+# ------------------------------------------------------------------ el equipo en su sitio
+def trim(rgba: np.ndarray) -> np.ndarray:
+    """Sin el transparente de alrededor."""
+    ys, xs = np.nonzero(rgba[..., 3] > 8)
+    if not len(ys):
+        return rgba
+    return rgba[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+
+def feet_line(alpha: np.ndarray) -> float:
+    """Dónde apoyan los pies (fracción del alto del recorte): la fila más baja con algo de grupo, ignorando un
+    balón o una bota sueltos (la fila en la que el grupo ocupa al menos un 2 % del ancho)."""
+    rows = (alpha > 128).mean(1)
+    idx = np.nonzero(rows >= 0.02)[0]
+    return float(idx.max() + 1) / alpha.shape[0] if len(idx) else 1.0
+
+
+def contact_shadow(alpha: np.ndarray, strength: float = 0.55) -> np.ndarray:
+    """Sombra de contacto: bajo los pies, suave y más oscura donde hay pies (RGBA negro)."""
+    h, w = alpha.shape
+    band = alpha[int(h * 0.9):].astype(np.float32) / 255
+    col = band.max(0)
+    col = cv2.GaussianBlur(col[None, :], (0, 0), max(2, w / 70))[0]
+    col = np.clip(col / max(col.max(), 1e-6), 0, 1) ** 0.8
+    sh_h = max(8, int(h * 0.08))
+    prof = np.exp(-((np.linspace(-1, 1, sh_h)) ** 2) / 0.18).astype(np.float32)
+    a = np.clip(prof[:, None] * col[None, :] * strength * 255, 0, 255).astype(np.uint8)
+    return np.dstack([np.zeros((sh_h, w, 3), np.uint8), a])
+
+
+def reflection(rgba: np.ndarray, strength: float = 0.2) -> np.ndarray:
+    """Reflejo tenue en el parqué: el grupo dado la vuelta, que se apaga hacia abajo."""
+    flip = rgba[::-1].copy()
+    h = flip.shape[0]
+    n = max(4, int(h * 0.3))
+    fade = np.linspace(strength, 0, n, dtype=np.float32)[:, None]
+    out = flip[:n].astype(np.float32)
+    out[..., 3] *= fade
+    out[..., :3] = cv2.GaussianBlur(out[..., :3], (0, 0), 1.5)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def match_light(team_rgb: np.ndarray, team_a: np.ndarray, bg_rgb: np.ndarray) -> dict:
+    """Ajustes rápidos de GRAPHICS (`adj`) que acercan un poco la luz y el tono del equipo a los del fondo."""
+    a = team_a > 128
+    if not a.any():
+        return {}
+    t = team_rgb[a].astype(np.float32) / 255
+    b = bg_rgb.reshape(-1, 3).astype(np.float32) / 255
+    lt, lb = float(t.mean()), float(b.mean())
+    warm_t, warm_b = float((t[:, 0] - t[:, 2]).mean()), float((b[:, 0] - b[:, 2]).mean())
+    bright = int(np.clip((lb - lt) * 60, -18, 6))
+    warm = int(np.clip((warm_b - warm_t) * 120, -15, 15))
+    return {"bright": bright, "warm": warm, "contrast": 6, "sat": 0}
+
+
+def place_team(d: dict, el: dict, rgba: np.ndarray, folder: str | None = None) -> list[dict]:
+    """El equipo recortado en el hueco `el` (lo cambia en su sitio): ancho del hueco, pies en la línea de abajo del
+    hueco. Devuelve los elementos nuevos que van DEBAJO del equipo (sombra y, en el parqué, reflejo)."""
+    import graphics_engine as G
+    folder = folder or _dir()
+    rgba = trim(rgba)
+    th, tw = rgba.shape[:2]
+    feet = feet_line(rgba[..., 3])
+    slot_x, slot_w = el["x"], el["w"]
+    floor_y = el["y"] + el["h"]
+    w = slot_w
+    h = w * th / tw
+    top_room = el["h"] * 1.15                               # cabe a lo alto (los de arriba pueden tapar la palabra)
+    if h * feet > top_room:
+        h = top_room / feet
+        w = h * tw / th
+    x = slot_x + (slot_w - w) / 2
+    y = floor_y - h * feet
+    key = hashlib.sha1(rgba[::7, ::7].tobytes()).hexdigest()[:12]
+    team_path = os.path.join(folder, f"equipo_{key}.png")
+    _save(team_path, rgba)
+    el.update(path=team_path, x=x, y=y, w=w, h=h, zoom=1.0, fx=0.5, fy=0.5)
+    champ = el.setdefault("champ", {"role": "team"})
+    bg = next((e for e in d["elements"] if (e.get("champ") or {}).get("role") == "bg"), None)
+    if bg and bg.get("path") and os.path.exists(bg["path"]):
+        bgi = _read(bg["path"])
+        bh, bw = bgi.shape[:2]
+        sx, sy = bw / d["w"], bh / d["h"]
+        reg = bgi[int(max(0, y * sy)):int(min(bh, floor_y * sy)), int(max(0, x * sx)):int(min(bw, (x + w) * sx))]
+        if reg.size:
+            el["adj"] = match_light(rgba[..., :3], rgba[..., 3], reg)
+    new = []
+    sh = contact_shadow(rgba[..., 3])
+    sp = os.path.join(folder, f"sombra_{key}.png")
+    _save(sp, sh)
+    shh = h * 0.08
+    new.append(G.image_el(d, sp, x=x - w * 0.02, y=floor_y - shh * 0.5, w=w * 1.04, h=shh, name="Sombra del equipo",
+                          champ={"role": "shadow"}))
+    if (bg or {}).get("champ", {}).get("kind", "basket") == "basket":
+        rf = reflection(rgba)
+        rp = os.path.join(folder, f"reflejo_{key}.png")
+        _save(rp, rf)
+        rh = h * rf.shape[0] / th
+        new.append(G.image_el(d, rp, x=x, y=floor_y, w=w, h=rh, name="Reflejo del equipo",
+                              champ={"role": "reflection"}))
+    champ["placed"] = True
+    return new
+
+
+def recolor(d: dict, colors, kind: str | None = None) -> bool:
+    """Los colores del club en el fondo (si es el pintado), la etiqueta del año y el resplandor de la palabra."""
+    colors = list(colors)
+    hit = False
+    for e in d["elements"]:
+        role = (e.get("champ") or {}).get("role")
+        if role == "bg" and e["champ"].get("painted", True):
+            k = kind or e["champ"].get("kind", "basket")
+            e["path"] = background_png(int(d["w"]), int(d["h"]), k, colors)
+            e["champ"].update(kind=k, colors=colors)
+            hit = True
+        elif role == "tag":
+            e["fill"] = colors[0]
+            hit = True
+        elif role == "word" and isinstance(e.get("tfx"), dict):
+            e["tfx"]["color"] = colors[1] if len(colors) > 1 else colors[0]
+            hit = True
+    return hit

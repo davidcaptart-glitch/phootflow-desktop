@@ -357,6 +357,62 @@ class ToolsMixin:
         self.commit()
         self.build_props()
 
+    def place_team(self, el, path):
+        """Plantilla «Campeones»: la foto del grupo en el hueco del equipo, recortada (con el pincel para retocar),
+        con los pies en el suelo, su sombra y, en el parqué, un reflejo; la luz, algo más cerca de la del fondo."""
+        import champions as CH
+        import masks as M
+        import product.cutout as PC
+        from group_cutout_ui import GroupCutoutDialog
+        M.configure(os.path.join(self.cfg_dir, "modelos"))
+        PC.configure(os.path.join(self.cfg_dir, "modelos"))
+        rgb = G.load_rgb(path, 3000)
+        if rgb is None:
+            QMessageBox.warning(self, "Campeones", "No se pudo abrir la foto.")
+            return None
+        if not PC.model_ready():
+            QMessageBox.information(self, "Campeones", "Falta el modelo de recorte (IS-Net). Se descarga desde "
+                                    "PRODUCT › Recorte; mientras, la foto entra sin recortar.")
+            el.update(path=path)
+            self.items[el["id"]].update()
+            self.commit()
+            return el
+        dlg = GroupCutoutDialog(self, rgb)
+        if dlg.exec() != QDialog.Accepted or dlg.result is None:
+            return None
+        for old in [e for e in self.d["elements"] if (e.get("champ") or {}).get("role") in ("shadow", "reflection")]:
+            self.d["elements"].remove(old)              # cambiar el equipo: la sombra de antes fuera
+        el["orig"] = path
+        under = CH.place_team(self.d, el, dlg.result, os.path.join(G.designs_dir(self.cfg_dir), "recortes"))
+        i = self.d["elements"].index(el)
+        self.d["elements"][i:i] = under
+        self.rebuild()
+        self.commit()
+        return el
+
+    def champions_colors(self):
+        """«Campeones»: los colores del club en el fondo pintado, la etiqueta y el resplandor."""
+        import champions as CH
+        from PySide6.QtWidgets import QColorDialog
+        bg = next((e for e in self.d["elements"] if (e.get("champ") or {}).get("role") == "bg"), None)
+        if bg is None:
+            QMessageBox.information(self, "Colores del club", "Esto es para la plantilla «Campeones».")
+            return
+        cols = list(bg["champ"].get("colors") or CH.DEFAULT_COLORS)
+        out = []
+        for k, t in enumerate(("Color de la zona pintada y la etiqueta", "Color de las luces")):
+            c = QColorDialog.getColor(QColor(cols[k]), self, t)
+            if not c.isValid():
+                return
+            out.append(c.name())
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            CH.recolor(self.d, out)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.rebuild()
+        self.commit()
+
     def restore_bg(self, el):
         if el.get("orig"):
             el["path"] = el.pop("orig")

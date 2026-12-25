@@ -175,12 +175,12 @@ class GroupCutoutDialog(QDialog):
 
     def save_png(self, folder: str, name: str = "equipo") -> str:
         """El recorte como PNG nuevo en `folder` (nunca pisa)."""
-        import cv2
         os.makedirs(folder, exist_ok=True)
         path, k = os.path.join(folder, f"{name}.png"), 2
         while os.path.exists(path):
             path, k = os.path.join(folder, f"{name}-{k}.png"), k + 1
-        cv2.imwrite(path, cv2.cvtColor(self._rgba(True), cv2.COLOR_RGBA2BGRA))
+        from PIL import Image                 # OpenCV no escribe rutas con «ñ» («diseños»)
+        Image.fromarray(self._rgba(True), "RGBA").save(path)
         return path
 
     def _to_edits(self) -> None:

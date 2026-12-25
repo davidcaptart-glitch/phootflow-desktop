@@ -922,6 +922,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
                 ("Repartir en vertical", "graphics.object.distribute.v")]),
             None,
             ("Quitar fondo…", "graphics.object.remove_bg"), ("Recortar el equipo…", "graphics.object.remove_bg_group"),
+            ("Colores del club (Campeones)…", "graphics.object.champions_colors"),
             ("Vectorizar imagen…", "graphics.object.vectorize"),
             ("Ampliar con IA…", "graphics.object.upscale"), None,
             ("Texturas, partículas y efectos…", "graphics.object.generator"),
@@ -1168,6 +1169,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.object.distribute.h": lambda: self.distribute("h"),
             "graphics.object.distribute.v": lambda: self.distribute("v"),
             "graphics.object.remove_bg": self.remove_bg, "graphics.object.remove_bg_group": self.remove_bg_group,
+            "graphics.object.champions_colors": self.champions_colors,
             "graphics.object.vectorize": self.vectorize,
             "graphics.object.upscale": self.upscale_image,
             "graphics.object.generator": lambda: self.open_generator("texture"),
@@ -1994,7 +1996,11 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             sel = self.selected()
             if len(sel) == 1 and sel[0]["type"] == "image" and not sel[0].get("path"):
                 target = sel[0]
+        if target is not None and (target.get("champ") or {}).get("role") == "team":
+            return self.place_team(target, path)        # «Campeones»: se recorta sola y apoya en el suelo
         if target is not None:
+            if (target.get("champ") or {}).get("role") == "bg":
+                target["champ"]["painted"] = False      # una foto propia en lugar del fondo pintado
             target.update(path=path, zoom=1.0, fx=0.5, fy=0.5)
             target.pop("orig", None)
             self.items[target["id"]].update()
