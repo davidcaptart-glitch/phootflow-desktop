@@ -313,7 +313,8 @@
      "size": 0.05,
      "font": "serif",
      "item": "{label}",
-     "line": 1.22
+     "line": 1.22,
+     "rules": "muted"
     },
     {
      "type": "rect",

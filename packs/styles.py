@@ -16,7 +16,8 @@ Cada medida es opcional salvo «post»: la que falta usa las capas de «post» a
 
     {"type": "rect" | "ellipse" | "triangle" | "line" | "text" | "photo" | "crest" | "score" | "list" | "pitch"
              | "rays" | "dots" | "confetti" | "grid" | "figure" (dibujos de `packs.shapes`),
-     "when" / "unless": la capa va solo si ese hueco u opción («sepia») está encendido / apagado (`optional`),
+     "when" / "unless": la capa va solo si ese hueco u opción («sepia») está encendido / apagado (`optional`;
+       una lista = todos),
      "grad": degradado en un rectángulo {"c1", "a1", "c2", "a2", "angle"}, "adj": retoque de la foto,
      "start": en una lista, desde qué fila (dos columnas),
      "slot": hueco que pinta (None = adorno), "box": [x, y, w, h] en 0..1 de la pieza, "rot": grados,
@@ -124,8 +125,9 @@ def problems(st: dict) -> list[dict]:
     except KeyError:
         return [{"level": "error", "piece": "", "text": f"No hay packs de tipo «{st.get('kind')}»."}]
     names = K.slot_names(kind["id"])
-    groups = {L.get(k) for sz in (st.get("pieces") or {}).values() for v in sz.values() for L in v
-              for k in ("when", "unless") if isinstance(L, dict)}
+    groups = {g for sz in (st.get("pieces") or {}).values() for v in sz.values() for L in v
+              for k in ("when", "unless") if isinstance(L, dict)
+              for g in (L.get(k) if isinstance(L.get(k), list) else [L.get(k)])}
     for sid in st.get("optional") or {}:
         if sid not in names and sid not in groups:
             out.append({"level": "warn", "piece": "", "text": f"«{sid}» no es un hueco: no se puede encender ni apagar."})

@@ -139,6 +139,16 @@ def _text(d, x, y, w, h, text, st, pal, L, size):
     return el
 
 
+AVOID = ("text", "list", "score", "grid", "figure", "crest", "photo")   # el confeti no los pisa
+
+
+def _on(pack, st, L) -> bool:
+    """La capa va con lo encendido: `when` (todos encendidos) y `unless` (ninguno), nombre o lista."""
+    when, unless = L.get("when") or [], L.get("unless") or []
+    when, unless = [when] if isinstance(when, str) else when, [unless] if isinstance(unless, str) else unless
+    return all(PE.shown(pack, st, g) for g in when) and not any(PE.shown(pack, st, g) for g in unless)
+
+
 def _band(box, top: float, bottom: float) -> list[float]:
     """Una caja del post en la franja que se ve de la historia; lo que va de arriba abajo, entero."""
     x, y, w, h = box
@@ -161,11 +171,22 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
     info = {"fits": {}, "notes": []}
     els = d["elements"]
     slots = pack["pieces"][piece]["slots"]
+    def box_of(L):
+        at = (L.get("at") or {}).get(size_id)
+        b = at or L["box"]
+        return _band(b, *safe) if safe and not at else b
+    avoid = []                                        # lo que el confeti no pisa
+    for L in own_layers:
+        if L["type"] in AVOID and not (L.get("slot") and L["slot"] not in slots) and _on(pack, st, L) and \
+                not (L.get("only") and size_id not in L["only"]):
+            b = box_of(L)
+            avoid.append((b[0] * W, b[1] * H, b[2] * W, b[3] * H))
+    public = [p for p in (pack.get("data", {}).get("lineup") or []) if isinstance(p, dict) and p.get("public")]
     for i, L in enumerate(own_layers):
         sid = L.get("slot")
         if sid and (sid not in slots or not PE.shown(pack, st, sid)):
             continue
-        if L.get("when") and not PE.shown(pack, st, L["when"]) or L.get("unless") and PE.shown(pack, st, L["unless"]):
+        if not _on(pack, st, L):
             continue                                  # capas que van con un hueco o una opción del estilo
         val = PE.value(pack, piece, sid) if sid else None
         st_slot = slots.get(sid) if sid else None
@@ -198,7 +219,7 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
         elif t == "dots":
             new += SH.dots(x, y, w, h, L, pal)
         elif t == "confetti":
-            new += SH.confetti(x, y, w, h, L, pal)
+            new += SH.confetti(x, y, w, h, dict(L, _avoid=avoid), pal)
         elif t == "grid":
             crest = None
             if L.get("crest_cell") and "crest_club" in slots:
@@ -210,6 +231,9 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
             new += SH.grid(x, y, w, h, val or [], L, pal, st, crest)
         elif t == "figure":
             num = val if sid else L.get("number", "")
+            if "pick" in L:              # el dorsal de un jugador del partido que se puede publicar; si no, sin dorsal
+                k = int(L["pick"])
+                num = public[k]["number"] if -len(public) <= k < len(public) else ""
             new += SH.figure(x, y, w, h, "" if num is None else num, L, pal, st)
         elif t == "text":
             if sid and L.get("text") and not PE.is_hand(pack, piece, sid):
@@ -224,6 +248,11 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
                 info["fits"][(piece, sid, size_id)] = (w, size)
                 size = r["size"]
             el = _text(d, x, y, w, h, text, st, pal, L, size)
+            if isinstance(L.get("tfx"), dict):          # efecto de texto de GRAPHICS (contorno, sombra…)
+                fx = dict(L["tfx"])
+                if "color" in fx:
+                    fx["color"] = ST.color(pal, fx["color"], fx["color"])
+                el["tfx"] = fx
             if L.get("line_colors") and "\n" in text:   # un color por línea («DÍA DE» blanco, «PARTIDO» amarillo)
                 lines = text.split("\n")
                 cols = [ST.color(pal, c, el["color"]) for c in L["line_colors"]]
@@ -256,6 +285,20 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
                         runs.append({"t": tx, "color": us if mine else el["color"], "b": bool(mine) or el["bold"]})
                     G.set_runs(el, runs)
             new.append(el)
+            if L.get("rules") and isinstance(val, list):    # raya fina entre una línea del equipo y la siguiente
+                start = int(L.get("start", 0))
+                rows = val[start: start + int(L.get("max", 30))]
+                one = dict(el, text="X")
+                two = dict(el, text="X\nX")
+                h1 = G.text_height(one)
+                step = G.text_height(two) - h1
+                rc = ST.color(pal, L["rules"], pal["ink"])
+                for k in range(len(rows) - 1):
+                    a_, b_ = rows[k], rows[k + 1]
+                    if isinstance(a_, dict) and isinstance(b_, dict) and a_.get("line") != b_.get("line"):
+                        ry = y + h1 + k * step + step * 0.12
+                        new.append(G.base_el("shape", x, ry, w, max(1.0, W * 0.0012), shape="rect", fill=rc,
+                                             stroke="#00000000", stroke_w=0, radius=0))
         elif t == "pitch":
             new += _pitch(d, x, y, w, h, val or [], st, pal, L, size)
         elif t == "crest":
@@ -264,6 +307,9 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
             paths = val if isinstance(val, list) else []
             idx = int(L.get("index", 0))
             path = paths[idx] if idx < len(paths) else ""
+            if path and path in pack.get("soft", []):
+                info["notes"].append(f"«{os.path.basename(path)}» está algo blanda (nitidez de EVENTS): en "
+                                     f"{st.get('name', 'este estilo')} se nota; mejor otra.")
             if L.get("cutout") and path and cutouts and cutouts.get(path):
                 cx, cy, cw, ch, cut = _contain(cutouts[path], x, y, w, h, L.get("anchor", "bottom"))
                 new.append(G.image_el(d, cut, x=cx, y=cy, w=cw, h=ch))
@@ -355,9 +401,17 @@ def _pitch(d, x, y, w, h, rows, st, pal, L, size) -> list[dict]:
 
 
 def _crest(x, y, w, h, val, st, pal, L) -> list[dict]:
-    """El escudo; sin escudo, un círculo con las iniciales («Si no tienes un escudo, salen sus iniciales»)."""
+    """El escudo; sin escudo, un círculo con las iniciales («Si no tienes un escudo, salen sus iniciales»).
+    El escudo entra entero y con su proporción en cualquier caja y medida: nunca se estira ni se recorta."""
     if val.get("path"):
-        return [G.image_el({"w": w, "h": h}, val["path"], x=x, y=y, w=w, h=h)]
+        try:
+            from PIL import Image
+            with Image.open(val["path"]) as im:
+                a = im.width / max(im.height, 1)
+        except Exception:
+            a = 1.0
+        cw, ch = (w, w / a) if w / max(h, 1e-6) < a else (h * a, h)
+        return [G.image_el({"w": w, "h": h}, val["path"], x=x + (w - cw) / 2, y=y + (h - ch) / 2, w=cw, h=ch)]
     s = min(w, h)
     out = [G.base_el("shape", x + (w - s) / 2, y + (h - s) / 2, s, s, shape="ellipse",
                      fill=ST.color(pal, L.get("fill"), pal.get("accent", "#F5C518")), stroke="#00000000", stroke_w=0,

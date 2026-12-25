@@ -20,6 +20,9 @@
   "display": {
    "family": "Segoe UI Light",
    "fallback": [
+    "Segoe UI Semilight",
+    "Calibri Light",
+    "Bahnschrift Light",
     "Segoe UI",
     "Arial"
    ]

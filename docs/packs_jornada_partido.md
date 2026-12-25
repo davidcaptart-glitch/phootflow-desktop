@@ -34,3 +34,19 @@ Decisión tomada al programar: las medidas que un estilo no dibuja usan las capa
 - «Desde una tabla» (próximamente) y los otros packs (boda, noche, mini sesión).
 - Minimalista avisará de las fotos flojas (la lámina lo pide; hoy no hay medida para eso en el pack).
 - Cantera: con permiso, poner la foto en lugar del personaje.
+
+## Reglas del pintor (valen para todos los estilos, también los nuevos)
+
+- Fotos encuadradas con el recorte inteligente de EVENTS (caras y personas del análisis, `packs.photos.focus`); sin
+  análisis, mirando arriba. Un escudo entra siempre entero y con su proporción.
+- Mínimo de lectura por medida (`render.MIN_READ`): 3,2 % del ancho en post e historia, 9 pt a 300 ppp en el cartel.
+- Historia: lo que no va a sangre va en la franja que no tapa Instagram (`render.SAFE`); `at` da otra caja en una
+  medida y `only` deja una capa solo en algunas.
+- El confeti nunca pisa textos, listas, marcadores, alineaciones, figuras, escudos ni fotos.
+- Las figuras con `pick` llevan el dorsal de un jugador del partido que se puede publicar; si no hay, sin dorsal.
+- `when`/`unless` aceptan un nombre o una lista. Cantera: `kid_photos` (apagado) pone las fotos con permiso en
+  lugar de los dibujos; con el marcador apagado, los personajes ocupan el resultado.
+- Listas: `us_color` destaca la fila del club propio y `rules` traza una raya fina entre líneas del equipo; textos:
+  `line_colors` (un color por línea) y `tfx` (efecto de texto de GRAPHICS, p. ej. el contorno de Cantera).
+- Foto blanda (nitidez de EVENTS por debajo del 60 % de la mediana de la sesión, `photos.soft_photos`): aviso al
+  exportar.

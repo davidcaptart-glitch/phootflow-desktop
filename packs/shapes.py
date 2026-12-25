@@ -129,13 +129,18 @@ def dots(x, y, w, h, L, pal) -> list[dict]:
 
 
 def confetti(x, y, w, h, L, pal) -> list[dict]:
+    """Confeti repartido por la caja; nunca encima de lo que hay que leer o ver (`_avoid`: cajas en px de la
+    página, las pone el pintor con los textos, nombres, figuras y escudos de la pieza)."""
     rnd = random.Random(int(L.get("seed", 7)))
+    avoid = L.get("_avoid") or []
     cols = [ST.color(pal, c, "#FFFFFF") for c in (L.get("colors") or ["accent"])]
     s = float(L.get("piece", 0.012)) * max(w, h)
     by = {c: [] for c in cols}
     for i in range(int(L.get("count", 40))):
         cx, cy = rnd.uniform(0, w), rnd.uniform(0, h)
         a = rnd.uniform(0, math.pi)
+        if any(ax - s <= x + cx <= ax + aw + s and ay - s <= y + cy <= ay + ah + s for ax, ay, aw, ah in avoid):
+            continue
         hw, hh = s, s * rnd.uniform(0.35, 0.6)
         pts = [(cx + px * math.cos(a) - py * math.sin(a), cy + px * math.sin(a) + py * math.cos(a))
                for px, py in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]

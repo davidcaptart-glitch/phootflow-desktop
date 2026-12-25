@@ -235,7 +235,8 @@ def _empty(v) -> bool:
 
 OPTIONAL_NAMES = {"score": "Marcador", "scorers": "Goleadores", "rival_scorers": "Goles del rival",
                   "table": "Clasificación", "note": "Lo que hizo el mejor jugador", "crest_rival": "Escudo del rival",
-                  "sepia": "Fotos viradas a sepia"}
+                  "sepia": "Fotos viradas a sepia",
+                  "kid_photos": "Fotos con permiso en lugar de los dibujos"}
 
 
 def optional(st: dict) -> dict:

@@ -41,9 +41,32 @@ def _frame(data: dict) -> dict | None:
             "objects": data.get("objects") or [], "sal": data.get("sal") or ""}
 
 
+SOFT = 0.6          # por debajo de esta parte de la nitidez mediana de la sesión, la foto se ve blanda
+
+
+def soft_photos(an: dict[str, dict]) -> set[str]:
+    """Las fotos blandas de una sesión con la nitidez que mide EVENTS (la de la cara si la hay, comparada con las
+    demás caras; si no, la de la foto). Con menos de 5 fotos medidas, ninguna."""
+    out = set()
+    for key in ("face_sharp", "sharp"):
+        vals = {n: float(v.get(key) or 0) for n, v in an.items() if float(v.get(key) or 0) > 0}
+        if len(vals) < 5:
+            continue
+        med = sorted(vals.values())[len(vals) // 2]
+        for n, v in vals.items():
+            if key == "sharp" and float(an[n].get("face_sharp") or 0) > 0:
+                continue                         # con cara, manda la cara
+            if v < SOFT * med:
+                out.add(n)
+    return out
+
+
 def keep_frames(pack: dict, all_rows: list[dict]) -> None:
-    """Guarda en el pack el encuadre de las fotos que usa (solo de esas: el pintor no vuelve a leer EVENTS)."""
+    """Guarda en el pack el encuadre de las fotos que usa (solo de esas: el pintor no vuelve a leer EVENTS) y cuáles
+    de ellas están blandas (`soft`)."""
     used = {p for v in pack.get("photos", {}).values() for p in v}
+    pack["soft"] = sorted({p for p in pack.get("soft", []) if p in used} |
+                          {r["path"] for r in all_rows if r["path"] in used and r.get("soft")})
     old = pack.get("frames", {})
     pack["frames"] = {p: f for p, f in old.items() if p in used}
     pack["frames"].update({r["path"]: r["frame"] for r in all_rows if r["path"] in used and r.get("frame")})
@@ -85,6 +108,7 @@ def rows(doc: dict, event: dict) -> list[dict]:
         assign = SA.load(out_dir, doc.get("id", ""), event.get("id", ""))
         an = _analysis(wds[0]) if wds else {}
         faces = {n: int(v.get("faces") or 0) for n, v in an.items()}
+        soft = soft_photos(an)
         for ph in GM.session_photos(folder):
             name = ph["name"]
             conf = [a["ref"] for a in SA.for_photo(assign, name, ("confirmed",)) if a["kind"] == "athlete"]
@@ -99,7 +123,7 @@ def rows(doc: dict, event: dict) -> list[dict]:
             elif sugg or (faces.get(name, 0) and not conf):
                 why = "unconfirmed"
             fr = None if ph.get("edited") else _frame(an.get(name, {}))
-            out.append(dict(ph, people=conf, ok=not why, why=why, who=who, frame=fr))
+            out.append(dict(ph, people=conf, ok=not why, why=why, who=who, frame=fr, soft=name in soft))
     return out
 
 

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication as QGuiApplication
 from packs import engine as PE
 from packs import kinds as K
 from packs import render as PR
+from packs import shapes as SH
 from packs import styles as ST
 from tests.test_packs import data
 
@@ -225,3 +226,79 @@ class TestPainterRules(unittest.TestCase):
         d, _ = PR.design(p, "resumen", "post", ST.get("cronica"))
         runs = [e.get("runs") for e in d["elements"] if e.get("pack", {}).get("slot") == "table" and e.get("runs")]
         self.assertTrue(runs and runs[0][0]["b"] and runs[0][0]["color"] == ST.get("cronica")["palette"]["blue"])
+
+
+class TestPainterRules2(unittest.TestCase):
+    """Escudos enteros, confeti que no pisa, dorsales con permiso, fotos en lugar de dibujos, rayas y fotos blandas."""
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+
+    def _pack(self, sid, d0=None):
+        from tests.test_packs import data
+        return PE.new_pack("match", sid, d0 or data())
+
+    def test_crest_keeps_aspect(self):
+        import tempfile, os
+        from PIL import Image
+        tmp = tempfile.mkdtemp()
+        p = os.path.join(tmp, "e.png")
+        Image.new("RGBA", (100, 200), (200, 0, 0, 255)).save(p)
+        els = PR._crest(0, 0, 300, 100, {"path": p}, ST.get("grada"), ST.palette(ST.get("grada"), []), {})
+        self.assertAlmostEqual(els[0]["w"] / els[0]["h"], 0.5, places=3)
+        self.assertLessEqual(els[0]["h"], 100.01)
+
+    def test_confetti_avoids_texts(self):
+        L = {"count": 400, "seed": 1, "_avoid": [(0, 0, 50, 100)], "piece": 0.01}
+        v = SH.confetti(0, 0, 100, 100, L, {"accent": "#FF0000"})[0]
+        import re
+        xs = [float(n) for n in re.findall(r"M\s*(-?[\d.]+)", " ".join(p["d"] for p in v["paths"]))]
+        self.assertTrue(xs and min(xs) > 50)
+
+    def test_numbers_only_with_permission(self):
+        from tests.test_packs import data
+        d0 = data()
+        for p in d0["lineup"]:
+            p["public"] = p["number"] in ("4", "7")
+        pack = self._pack("cantera", d0)
+        d, _ = PR.design(pack, "previa", "post", ST.get("cantera"))
+        nums = {e["text"] for e in d["elements"] if e["type"] == "text" and e["text"].isdigit()}
+        self.assertEqual(nums, {"4", "7"})
+        for p in d0["lineup"]:
+            p["public"] = False
+        d, _ = PR.design(self._pack("cantera", d0), "previa", "post", ST.get("cantera"))
+        self.assertFalse([e for e in d["elements"] if e["type"] == "text" and e["text"].isdigit()])
+
+    def test_kid_photos(self):
+        pack = self._pack("cantera")
+        PE.set_photos(pack, "previa", ["a.jpg"])
+        d, _ = PR.design(pack, "previa", "post", ST.get("cantera"))
+        self.assertFalse([e for e in d["elements"] if e["type"] == "image"])
+        PE.set_shown(pack, "kid_photos", True)
+        d2, _ = PR.design(pack, "previa", "post", ST.get("cantera"))
+        self.assertTrue([e for e in d2["elements"] if e["type"] == "image"])
+        self.assertLess(len(d2["elements"]), len(d["elements"]))          # sin los dibujos
+
+    def test_result_without_score_fills(self):
+        st = ST.get("cantera")
+        d, _ = PR.design(self._pack("cantera"), "resultado", "post", st)
+        figs = [e for e in d["elements"] if e.get("pack", {}).get("layer") is not None and e["type"] == "vector"
+                and st["pieces"]["resultado"]["post"][e["pack"]["layer"]]["type"] == "figure"]
+        self.assertTrue(figs and min(e["y"] for e in figs) < 0.5 * d["h"])
+
+    def test_rules_and_soft(self):
+        d, _ = PR.design(self._pack("cronica"), "alineacion", "post", ST.get("cronica"))
+        thin = [e for e in d["elements"] if e["type"] == "shape" and e["h"] <= d["w"] * 0.002]
+        self.assertGreaterEqual(len(thin), 3)
+        pack = self._pack("minimalista")
+        PE.set_photos(pack, "previa", ["blanda.jpg"])
+        pack["soft"] = ["blanda.jpg"]
+        _, info = PR.design(pack, "previa", "post", ST.get("minimalista"))
+        self.assertTrue(any("blanda" in n for n in info["notes"]))
+
+    def test_soft_photos(self):
+        from packs import photos as PP
+        an = {f"f{i}": {"sharp": 10.0} for i in range(6)}
+        an["f0"]["sharp"] = 3.0
+        an["c"] = {"sharp": 1.0, "face_sharp": 9.0}
+        self.assertEqual(PP.soft_photos(an), {"f0"})

@@ -25,7 +25,8 @@
  "optional": {
   "score": false,
   "scorers": false,
-  "table": false
+  "table": false,
+  "kid_photos": false
  },
  "fonts": {
   "display": {
@@ -95,56 +96,75 @@
       0.05,
       0.03,
       0.9,
-      0.2
+      0.26
      ],
-     "size": 0.135,
+     "size": 0.16,
      "font": "display",
      "color": "orange",
      "text": "¡Hoy\njugamos!",
      "upper": true,
      "rot": -3,
-     "line": 0.9
+     "line": 0.9,
+     "tfx": {
+      "type": "outline",
+      "thick": 75,
+      "color": "paper"
+     }
     },
     {
      "type": "figure",
      "box": [
       0.06,
-      0.48,
-      0.34,
-      0.38
+      0.46,
+      0.32,
+      0.36
      ],
      "pose": "cheer",
      "variant": 1,
      "shirt": "yellow",
      "shorts": "blue",
      "number_color": "blue",
-     "number": "8"
+     "pick": -2,
+     "unless": "kid_photos"
     },
     {
      "type": "figure",
      "box": [
       0.36,
-      0.42,
+      0.4,
       0.5,
-      0.48
+      0.44
      ],
      "pose": "kick",
      "variant": 0,
      "shirt": "yellow",
      "shorts": "blue",
      "number_color": "blue",
-     "number": "10"
+     "pick": -1,
+     "unless": "kid_photos"
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.1,
+      0.34,
+      0.8,
+      0.5
+     ],
+     "cutout": true,
+     "when": "kid_photos"
     },
     {
      "type": "text",
      "slot": "rival",
      "box": [
       0.06,
-      0.85,
+      0.845,
       0.6,
-      0.04
+      0.045
      ],
-     "size": 0.032,
+     "size": 0.036,
      "font": "text",
      "color": "blue",
      "format": "contra {value}",
@@ -266,7 +286,12 @@
      "text": "¡Este es el equipo!",
      "upper": true,
      "rot": -2,
-     "line": 0.9
+     "line": 0.9,
+     "tfx": {
+      "type": "outline",
+      "thick": 75,
+      "color": "blue"
+     }
     },
     {
      "type": "grid",
@@ -358,7 +383,12 @@
      "text": "¡Bien jugado!",
      "upper": true,
      "rot": -2,
-     "line": 0.9
+     "line": 0.9,
+     "tfx": {
+      "type": "outline",
+      "thick": 75,
+      "color": "paper"
+     }
     },
     {
      "type": "text",
@@ -447,7 +477,9 @@
      "shirt": "yellow",
      "shorts": "blue",
      "number_color": "blue",
-     "number": "6"
+     "pick": -3,
+     "when": "score",
+     "unless": "kid_photos"
     },
     {
      "type": "figure",
@@ -462,7 +494,9 @@
      "shirt": "yellow",
      "shorts": "blue",
      "number_color": "blue",
-     "number": "9"
+     "pick": -2,
+     "when": "score",
+     "unless": "kid_photos"
     },
     {
      "type": "figure",
@@ -477,7 +511,78 @@
      "shirt": "yellow",
      "shorts": "blue",
      "number_color": "blue",
-     "number": "10"
+     "pick": -1,
+     "when": "score",
+     "unless": "kid_photos"
+    },
+    {
+     "type": "figure",
+     "box": [
+      -0.04,
+      0.2,
+      0.42,
+      0.68
+     ],
+     "pose": "cheer",
+     "variant": 1,
+     "shirt": "yellow",
+     "shorts": "blue",
+     "number_color": "blue",
+     "pick": -3,
+     "unless": [
+      "score",
+      "kid_photos"
+     ]
+    },
+    {
+     "type": "figure",
+     "box": [
+      0.29,
+      0.15,
+      0.42,
+      0.72
+     ],
+     "pose": "cheer",
+     "variant": 3,
+     "shirt": "yellow",
+     "shorts": "blue",
+     "number_color": "blue",
+     "pick": -2,
+     "unless": [
+      "score",
+      "kid_photos"
+     ]
+    },
+    {
+     "type": "figure",
+     "box": [
+      0.62,
+      0.2,
+      0.42,
+      0.68
+     ],
+     "pose": "cheer",
+     "variant": 2,
+     "shirt": "yellow",
+     "shorts": "blue",
+     "number_color": "blue",
+     "pick": -1,
+     "unless": [
+      "score",
+      "kid_photos"
+     ]
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.08,
+      0.42,
+      0.84,
+      0.48
+     ],
+     "cutout": true,
+     "when": "kid_photos"
     },
     {
      "type": "rect",
@@ -555,7 +660,12 @@
      "text": "¡Partidazo!",
      "upper": true,
      "rot": -2,
-     "line": 0.9
+     "line": 0.9,
+     "tfx": {
+      "type": "outline",
+      "thick": 75,
+      "color": "blue"
+     }
     },
     {
      "type": "ellipse",
@@ -570,17 +680,30 @@
     {
      "type": "figure",
      "box": [
-      0.2,
-      0.2,
-      0.6,
-      0.6
+      0.25,
+      0.17,
+      0.5,
+      0.57
      ],
      "pose": "cheer",
      "variant": 2,
      "shirt": "yellow",
      "shorts": "blue",
      "number_color": "blue",
-     "slot": "number"
+     "slot": "number",
+     "unless": "kid_photos"
+    },
+    {
+     "type": "photo",
+     "slot": "photo",
+     "box": [
+      0.15,
+      0.17,
+      0.7,
+      0.58
+     ],
+     "cutout": true,
+     "when": "kid_photos"
     },
     {
      "type": "rect",
@@ -670,7 +793,12 @@
      "text": "¡Qué tarde!",
      "upper": true,
      "rot": -2,
-     "line": 0.9
+     "line": 0.9,
+     "tfx": {
+      "type": "outline",
+      "thick": 75,
+      "color": "blue"
+     }
     },
     {
      "type": "rect",
