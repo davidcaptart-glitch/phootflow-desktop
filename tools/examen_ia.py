@@ -117,7 +117,7 @@ def main(argv) -> int:
         server.stop()
     out = os.path.join(cfg, "ia", "examenes")
     os.makedirs(out, exist_ok=True)
-    path = os.path.join(out, f"{module}-{name}-{rep['when'].replace(':', '').replace(' ', '-')}.json")
+    path = os.path.join(out, f"{module.replace(':', '-')}-{name}-{rep['when'].replace(':', '').replace(' ', '-')}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     print(f"\nUtilizables {rep['usable']}/{rep['total']} · terminados {rep['finished']} · {rep['seconds']:.0f} s")

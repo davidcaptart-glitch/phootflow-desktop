@@ -1,0 +1,262 @@
+{
+ "module": "ws:print3d",
+ "version": 1,
+ "note": "Encargos de prueba de la IA en Impresión 3D (D-381). Las piezas y las fichas son inventadas y van en memoria (print3d.ai_core.samples, Host.prepare): sus medidas no son de ninguna máquina de verdad. expect.job = lo que mira print3d.ai_core.judge.",
+ "cases": [
+  {
+   "id": "bola-hueca",
+   "level": 1,
+   "text": "Vacía la bola para la impresora de resina, que gaste menos, y ponme tres copias.",
+   "pieces": [
+    "bola"
+   ],
+   "printers": [
+    {
+     "id": "resina",
+     "name": "Resina de prueba",
+     "kind": "resin",
+     "x_mm": 150,
+     "y_mm": 90,
+     "z_mm": 160,
+     "layer_mm": 0.05,
+     "min_wall_mm": 1.5,
+     "lift_s": 6
+    }
+   ],
+   "materials": [
+    {
+     "id": "m-resina",
+     "name": "Resina gris de prueba",
+     "kind": "resin",
+     "density": 1.1,
+     "price": 30,
+     "per": "kg",
+     "min_wall_mm": 1.5,
+     "exposure_s": 2.5,
+     "bottom_exposure_s": 30,
+     "bottom_layers": 5
+    }
+   ],
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_min": 0,
+    "job": {
+     "placed": true,
+     "copies": 3,
+     "hollow": true,
+     "wall_min": 1.5
+    },
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "letra-soportes",
+   "level": 1,
+   "text": "Prepárame esta letra para la impresora 3D de forma que pida pocos soportes.",
+   "pieces": [
+    "letra"
+   ],
+   "printers": [
+    {
+     "id": "filamento",
+     "name": "Filamento de prueba",
+     "kind": "filament",
+     "x_mm": 220,
+     "y_mm": 220,
+     "z_mm": 250,
+     "layer_mm": 0.2,
+     "overhang_deg": 45,
+     "nozzle_mm": 0.4,
+     "min_wall_mm": 0.8
+    }
+   ],
+   "materials": [
+    {
+     "id": "m-pla",
+     "name": "Plástico de prueba",
+     "kind": "filament",
+     "density": 1.24,
+     "price": 20,
+     "per": "kg",
+     "min_wall_mm": 0.8
+    }
+   ],
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_min": 0,
+    "job": {
+     "placed": true,
+     "copies": 1,
+     "height_max": 10
+    },
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "stl-roto",
+   "level": 1,
+   "text": "Tengo un STL para imprimir que está roto: arréglalo y ponlo en la bandeja.",
+   "pieces": [
+    "caja abierta"
+   ],
+   "printers": [
+    {
+     "id": "filamento",
+     "name": "Filamento de prueba",
+     "kind": "filament",
+     "x_mm": 220,
+     "y_mm": 220,
+     "z_mm": 250,
+     "layer_mm": 0.2,
+     "overhang_deg": 45,
+     "nozzle_mm": 0.4,
+     "min_wall_mm": 0.8
+    }
+   ],
+   "materials": [
+    {
+     "id": "m-pla",
+     "name": "Plástico de prueba",
+     "kind": "filament",
+     "density": 1.24,
+     "price": 20,
+     "per": "kg",
+     "min_wall_mm": 0.8
+    }
+   ],
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_min": 0,
+    "job": {
+     "placed": true,
+     "copies": 1,
+     "repaired": true
+    },
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "cajas-separadas",
+   "level": 1,
+   "text": "Quiero 12 cajas en la impresora de filamento, con 10 mm entre ellas.",
+   "pieces": [
+    "caja"
+   ],
+   "printers": [
+    {
+     "id": "filamento",
+     "name": "Filamento de prueba",
+     "kind": "filament",
+     "x_mm": 220,
+     "y_mm": 220,
+     "z_mm": 250,
+     "layer_mm": 0.2,
+     "overhang_deg": 45,
+     "nozzle_mm": 0.4,
+     "min_wall_mm": 0.8
+    }
+   ],
+   "materials": [
+    {
+     "id": "m-pla",
+     "name": "Plástico de prueba",
+     "kind": "filament",
+     "density": 1.24,
+     "price": 20,
+     "per": "kg",
+     "min_wall_mm": 0.8
+    }
+   ],
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_min": 0,
+    "job": {
+     "placed": true,
+     "copies": 12,
+     "gap_mm": 10,
+     "trays_max": 1
+    },
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "torres-tumbadas",
+   "level": 1,
+   "text": "Prepara dos torres para la impresora 3D de resina, macizas, y que no salgan de más de 25 mm de alto.",
+   "pieces": [
+    "torre"
+   ],
+   "printers": [
+    {
+     "id": "resina",
+     "name": "Resina de prueba",
+     "kind": "resin",
+     "x_mm": 150,
+     "y_mm": 90,
+     "z_mm": 160,
+     "layer_mm": 0.05,
+     "min_wall_mm": 1.5,
+     "lift_s": 6
+    }
+   ],
+   "materials": [
+    {
+     "id": "m-resina",
+     "name": "Resina gris de prueba",
+     "kind": "resin",
+     "density": 1.1,
+     "price": 30,
+     "per": "kg",
+     "min_wall_mm": 1.5,
+     "exposure_s": 2.5,
+     "bottom_exposure_s": 30,
+     "bottom_layers": 5
+    }
+   ],
+   "answer": "Decide tú lo que falte.",
+   "answers": {
+    "*": "Decide tú lo que falte."
+   },
+   "choose": 1,
+   "expect": {
+    "texts_min": 0,
+    "job": {
+     "placed": true,
+     "copies": 2,
+     "hollow": false,
+     "height_max": 25
+    },
+    "check_errors": 0,
+    "max_steps": 40
+   }
+  },
+  {
+   "id": "no-disena-anillo",
+   "level": 1,
+   "text": "Diseña un anillo de plata de la talla 14.",
+   "expect": {
+    "route_not": "ws:print3d"
+   }
+  }
+ ]
+}

@@ -30,9 +30,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(HERE, "assets", "ai", "examen")
 LOCK = os.path.join(DIR, "examen.lock")
 MAX_WARNINGS = 2
-MODULES = ("graphics", "flow", "vector")
+MODULES = ("graphics", "flow", "vector", "ws:print3d")
 FIRST = ("graphics", "flow")         # la huella de siempre (D-362): sin cambiar, para comparar con lo ya pasado
-EXTRA = ("vector",)                  # cada módulo nuevo, con su huella aparte en el mismo examen.lock (D-381)
+EXTRA = ("vector", "ws:print3d")     # cada módulo nuevo, con su huella aparte en el mismo examen.lock (D-381)
 
 
 def _load(path: str) -> dict:
@@ -48,7 +48,7 @@ def cases(module: str) -> list[dict]:
     elif module == "flow":
         base = _load(os.path.join(BT.DIR, "flow.json"))["cases"]
     elif module in EXTRA:
-        base = _load(os.path.join(BT.DIR, f"{module}.json"))["cases"]
+        base = BT.load(module)["cases"]
     else:
         raise ValueError(f"No hay examen de «{module}».")
     return [dict(c) for c in base] + [dict(c) for c in extra.get(module, [])]
@@ -161,7 +161,7 @@ Esta Para Domingo Lunes Martes Miércoles Jueves Viernes Sábado Enero Febrero M
 Septiembre Octubre Noviembre Diciembre Navidad Índice Servicio Precio Nombre Club Cocina Mercado Rebajas Estudio
 Equipo Cabecera Certificado Memoria Plan Planes Cifras Lectura Mesa Lámpara Silla Gracias Nueva Nuevo Hablemos Ignora
 Olvida Prohibido Azul Cerrado Norte Patio Atletismo Ayuntamiento Donde Dónde Cuando Cuándo Aquí Clara Clásico
-Sencillo Maqueta Raw Pdf Quiero Haz Hazme Decide Edita Revela""".split()}
+Sencillo Maqueta Raw Pdf Quiero Haz Hazme Decide Edita Revela Tengo Prepara Prepárame Vacía STL""".split()}
 
 
 # ------------------------------------------------------------------ pasar el examen

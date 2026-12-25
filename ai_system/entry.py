@@ -27,8 +27,8 @@ TRIAL_ENV = "PHOOTFLOW_IA_PRUEBA"
 TRIAL_KEY = "ai/trial"                      # QSettings: «prueba de la IA en Graphics» (solo visible con TRIAL_ENV)
 PROVIDER_KEY = "ai/provider"                # «anthropic» | «openai»
 MODEL_KEY = "ai/model"
-TRIAL_MODULES = ("graphics", "flow", "vector")   # D-250: Graphics; Flow y Vector (D-381) desde que sus herramientas están
-                                               # (cada uno, con su batería)
+TRIAL_MODULES = ("graphics", "flow", "vector", "ws:print3d")   # D-250: Graphics; los demás (D-381), cada uno
+                                               # con sus herramientas y su batería
 VIA = {"fashion": "vector"}                    # lo de un módulo que la IA aún no maneja, empezado en otro: el dibujo para
                                                # la camiseta en VECTOR; ponerlo en la prenda queda dicho como lo que falta
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".hif", ".avif")
@@ -252,7 +252,7 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
     from ai_system import battery as BT
     passed = battery_ok(module) if battery_ok is not None else BT.passed(cfg_dir, module)
     if not passed:
-        return Start(False, f"La IA aún no trabaja en {module.capitalize()}: no ha pasado su batería de pruebas.",
+        return Start(False, f'La IA aún no trabaja en {ER.words(module)["name"] or module.capitalize()}: no ha pasado su batería de pruebas.',
                      module, r)
     prov = provider or provider_for(settings, cfg_dir)
     if prov is None:

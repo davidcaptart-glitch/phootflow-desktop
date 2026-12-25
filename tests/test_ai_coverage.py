@@ -49,9 +49,9 @@ PENDING = {
     "ws:nightlife": "E4 → E6 (fotos)", "ws:portrait": "E4 → E6 (fotos; nada con caras a un proveedor)",
     "ws:product": "E4 → E6 (fotos)", "ws:real-estate": "E4 → E6 (fotos; los datos de la vivienda nunca se inventan)",
     "ws:food": "E4 → E6 (fotos; nunca se añade comida)",
-    "ws:jewelry": "E5 → E6 (3D; fabricar, siempre con tu clic)", "ws:print3d": "E5 → E6 (3D; imprimir, con tu clic)",
+    "ws:jewelry": "E5 → E6 (3D; fabricar, siempre con tu clic)",
 }
-MAX_PENDING = 24            # cuántos había el 24-12-2026 al crear la regla: no sube sin decirlo
+MAX_PENDING = 23            # eran 24 el 24-12-2026, al crear la regla; el 25-12 cumplió Impresión 3D: no sube sin decirlo
 
 
 def places() -> list[str]:

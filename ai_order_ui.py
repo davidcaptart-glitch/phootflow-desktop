@@ -195,6 +195,12 @@ def clear(lay) -> None:
             clear(it.layout())
 
 
+def _space_name(env: str) -> str:
+    """«Impresión 3D» de «ws:print3d»: el nombre que ve la persona."""
+    from ai_system import errand as ER
+    return ER.words(env)["name"] or env.split(":")[-1].capitalize()
+
+
 class Press(QFrame):
     """Un marco que se pulsa entero, también con Intro o Espacio."""
     clicked = Signal()
@@ -1339,7 +1345,7 @@ class WorkSide(QFrame):
         self.hand.setVisible(p is not None and not ghost)
         if p is not None and not ghost:
             from shell_welcome import MODULE_NAMES
-            self.hand.setText(tr("Retocar a mano") + "  ·  " + MODULE_NAMES.get(p.env, p.env.capitalize()))
+            self.hand.setText(tr("Retocar a mano") + "  ·  " + (MODULE_NAMES.get(p.env) or _space_name(p.env)))
         self.empty.setVisible(p is None)
         self.view.setVisible(p is not None)
         gone = st.phase == O.UNDONE

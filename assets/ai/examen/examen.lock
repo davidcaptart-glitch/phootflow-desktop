@@ -1,12 +1,14 @@
 {
  "sha256": "931a1d197995ca6c0ef14096fea6665f3bb6dfe384048184d950eb1ce447d045",
  "modules": {
-  "vector": "de1b04d26793438e805581a7b73b96e20d6cc5a36056f715fc1003f0608b1cee"
+  "vector": "de1b04d26793438e805581a7b73b96e20d6cc5a36056f715fc1003f0608b1cee",
+  "ws:print3d": "44bec6a629e91368e2737208187891f563bee24e3f7fdfd4541f573583e97067"
  },
  "counts": {
   "graphics": 46,
   "flow": 8,
-  "vector": 18
+  "vector": 18,
+  "ws:print3d": 10
  },
  "note": "Huella del examen fijo (ai_system/exam.py). No se cambia sin subir la versión de nuevos.json."
 }
