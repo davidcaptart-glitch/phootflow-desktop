@@ -262,10 +262,10 @@ class Canvas(QWidget):
                 k = story["frames"].index(el["id"]) if story else 0
                 linked = bool(story) and (k > 0 if not is_out else k < len(story["frames"]) - 1)
                 red = is_out and over
-                p.setPen(QPen(QColor("#e5484d" if red else "#7B2FF7"), 1.2 * cos))
-                p.setBrush(QColor("#ffffff"))
+                p.setPen(QPen(QColor(T.DANGER if red else T.VIOLET), 1.2 * cos))
+                p.setBrush(QColor(T.WHITE))
                 p.drawRect(rect)
-                p.setPen(QColor("#e5484d" if red else "#7B2FF7"))
+                p.setPen(QColor(T.DANGER if red else T.VIOLET))
                 p.drawText(rect, Qt.AlignCenter, "+" if red else ("▸" if linked else ""))
             if story and selected:
                 fr = story["frames"]
@@ -284,7 +284,7 @@ class Canvas(QWidget):
                         tip = QPointF(anchor.x() + (28 if ea else -28) * cos, anchor.y())
                         p.drawLine(anchor, tip)
                         if n is not None:
-                            p.setPen(QColor("#7B2FF7"))
+                            p.setPen(QColor(T.VIOLET))
                             box = QRectF(tip.x() - (0 if ea else 60 * cos), tip.y() - 8 * cos, 60 * cos, 16 * cos)
                             p.drawText(box, (Qt.AlignLeft if ea else Qt.AlignRight) | Qt.AlignVCenter,
                                        f"{'→' if ea else '←'} p. {n + 1}")
@@ -299,7 +299,7 @@ class Canvas(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(123, 47, 247, 230))
             p.drawRoundedRect(r, 6, 6)
-            p.setPen(QColor("#ffffff"))
+            p.setPen(QColor(T.WHITE))
             p.drawText(r, Qt.AlignCenter, msg)
 
     def _link_click(self, pt: QPointF, j: int):
@@ -329,10 +329,10 @@ class Canvas(QWidget):
     # ---------------------------------------------------------- pintar
     def paintEvent(self, _):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#0c0c0e"))
+        p.fillRect(self.rect(), QColor(T.BG))
         doc = self.doc
         if not doc:
-            p.setPen(QColor("#8a90a2"))
+            p.setPen(QColor(T.MUTED))
             p.drawText(self.rect(), Qt.AlignCenter, "Abre o crea un documento")
             return
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
@@ -417,7 +417,7 @@ class Canvas(QWidget):
         cos = 1.0 / self.scale
         xs, ys = self._snap_lines
         if xs or ys:
-            p.setPen(QPen(QColor("#F50D8A"), cos))
+            p.setPen(QPen(QColor(T.ACCENT), cos))
             w, h = FM.page_size(self.doc, self.doc["pages"][self.view.page])
             for x in xs:
                 p.drawLine(QPointF(x, -1e5), QPointF(x, 1e5))
@@ -426,12 +426,12 @@ class Canvas(QWidget):
         for el in self.selected():
             p.save()
             p.setTransform(G.element_transform(el), True)
-            p.setPen(QPen(QColor("#FF3DA3"), 1.5 * cos))
+            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1.5 * cos))
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(0, 0, el["w"], el["h"]))
             if len(self.sel) == 1 and abs(el.get("rot", 0.0)) <= 0.01:
                 r = self.HANDLE * cos / 1.4
-                p.setBrush(QColor("#f5f6fa"))
+                p.setBrush(QColor(T.TEXT_STRONG))
                 for hx, hy in ((0, 0), (1, 0), (0, 1), (1, 1), (1, .5), (.5, 1), (0, .5), (.5, 0)):
                     p.drawRect(QRectF(hx * el["w"] - r, hy * el["h"] - r, 2 * r, 2 * r))
             p.restore()
@@ -2989,7 +2989,7 @@ class FlowView(QWidget):
                            f"</b><br>Perfil: {self._profile()['name']}. Nada se corrige solo: decide tú cada "
                            "cambio.", ""))
         lst = QListWidget()
-        col = {PR.ERROR: "#e5484d", PR.WARNING: "#e8b04a", PR.INFO: "#8a90a2"}
+        col = {PR.ERROR: T.DANGER, PR.WARNING: T.WARN, PR.INFO: T.MUTED}
         for it in issues:
             li = QListWidgetItem(f"{PR.LEVELS[it['level']]}: {it['message']}")
             li.setForeground(QColor(col[it["level"]]))
@@ -3281,7 +3281,7 @@ class FlowView(QWidget):
         self.sh_info.setText(f"{SH.summary_text(s) if s['items'] else 'Sin archivos todavía'}\n{state} · publicada "
                              f"{when(s.get('published'))} · comentarios leídos {when(s.get('synced'))}"
                              + (f"\n{off}" if off else ""))
-        colors = {"approved": "#4ADE80", "changes": "#F87171", "noted": "#FBBF24", "pending": "#8A93A6"}
+        colors = {"approved": T.OK, "changes": T.DANGER, "noted": T.WARN, "pending": T.MUTED}
         for it in s["items"]:
             st = SH.item_status(s, it)
             cs = SH.item_comments(s, it)
@@ -3313,7 +3313,7 @@ class FlowView(QWidget):
             li = QListWidgetItem("\n".join(lines))
             li.setData(Qt.UserRole, (it["file_id"], c["id"]))
             if c["resolved"]:
-                li.setForeground(QColor("#8A93A6"))
+                li.setForeground(QColor(T.MUTED))
             self.sh_comments.addItem(li)
         if self.sh_comments.count():
             self.sh_comments.setCurrentRow(self.sh_comments.count() - 1)
@@ -3852,7 +3852,7 @@ class Presenter(QWidget):
             need = p.boundingRect(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, txt)
             r = QRectF(40, self.height() - need.height() - 28, self.width() - 80, need.height())
             p.fillRect(r.adjusted(-16, -10, 16, 10), QColor(5, 7, 15, 215))
-            p.setPen(QColor("#f5f6fa"))
+            p.setPen(QColor(T.TEXT_STRONG))
             p.drawText(r, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, txt)
         QTimer.singleShot(0, lambda: self._image(min(self.i + 1, len(self.doc["pages"]) - 1)))  # la siguiente
 
