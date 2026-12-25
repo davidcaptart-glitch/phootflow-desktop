@@ -946,7 +946,7 @@ def _restore_in_place(s: dict, old: dict) -> None:
     s["items"] = items
 
 
-def _style_now(d: dict, role: str) -> dict:
+def style_now(d: dict, role: str) -> dict:
     """Todo lo que tiene ahora la capa `role` del cartel, como estilo (no solo lo cambiado a mano)."""
     W, H = d["w"], d["h"]
     els = [e for e in d["elements"] if (e.get("champ") or {}).get("role") == role]
@@ -978,7 +978,7 @@ def _hold(s: dict, part: dict, hold) -> None:
         if d is None:
             continue
         for r, kv in part.items():
-            now = _style_now(d, r)
+            now = style_now(d, r)
             for k in kv:
                 if now.get(k) is not None:
                     set_own(it, r, k, now[k])

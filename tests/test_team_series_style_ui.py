@@ -140,5 +140,70 @@ class StyleScreenTest(unittest.TestCase):
         self.assertNotIn("style", self.its[0])
 
 
+
+class StyleTabTest(unittest.TestCase):
+    """«Estilo de todos» en la ventana de la serie: los mandos cambian la vista previa, no los carteles."""
+
+    def setUp(self):
+        import team_series_ui as TSUI
+        self.cfg = tempfile.mkdtemp()
+        self.s = TS.new()
+        self.s["size"] = "screen"
+        self.s["colors"] = ["#1F4FD1", "#F2C230"]
+        self.its = [TS.add_team(self.s, _cut(os.path.join(self.cfg, f"{i}.png")), w)
+                    for i, w in enumerate(("Uno", "Dos"))]
+        TS.update_all(self.s, self.cfg)
+        self.dlg = TSUI.SeriesDialog(None, self.cfg, self.s)
+        self.addCleanup(self.dlg.deleteLater)
+        self.page = self.dlg.style_page
+        self.page.sync = True
+
+    def test_controls_preview_and_apply(self):
+        self.dlg.tabs.setCurrentWidget(self.page)
+        page = self.page
+        self.assertEqual(self.dlg.tabs.tabText(1), "Estilo de todos")
+        self.assertIsNotNone(page.big.pixmap())
+        self.assertEqual(len(page.strip_btns), 2)
+        before = {it["id"]: text(it["design"]) for it in self.its}
+        page.cap.bar.setValue(30)
+        page.width.bar.setValue(90)
+        page.space.bar.setValue(10)
+        page.set_color("#1F4FD1")
+        page.grad.setChecked(True)
+        page.fx.setCurrentIndex(1)
+        page.fx.activated.emit(1)
+        page.shape_btns["arc"].click()
+        page.place_btns["up"].click()
+        part = page.part()["word"]
+        self.assertEqual(part["cap"], 0.3)
+        self.assertEqual(part["letter_w"], 0.9)
+        self.assertEqual(part["spacing"], 2.0)
+        self.assertEqual(part["color"], "#1F4FD1")
+        self.assertEqual(part["grad"]["c2"], "#1F4FD1")
+        self.assertEqual(part["tfx"], {"type": "outline", "thick": 50, "color": "#1F4FD1"})
+        self.assertGreater(part["curve"], 0)
+        self.assertLess(part["y"], page.base["y"])
+        self.assertFalse(page.shape_btns["wave"].isEnabled())           # Onda: aún no
+        self.assertEqual({it["id"]: text(it["design"]) for it in self.its}, before)   # nada cambió aún
+        dlg = page.apply_all()
+        self.addCleanup(dlg.deleteLater)
+        dlg.apply()
+        w = word(G.load(self.its[1]["design"]))
+        self.assertEqual((w["color"], w["tfx"]["type"]), ("#1F4FD1", "outline"))
+        self.assertEqual(page.part(), {})
+        page.set_key("font", "Arial")
+        page.back()                                                     # «Volver al de antes»
+        self.assertEqual(page.part(), {})
+
+    def test_saved_styles(self):
+        self.dlg.tabs.setCurrentWidget(self.page)
+        self.page.set_color("#F2C230")
+        self.page.save_style("Oro")
+        self.page.back()
+        self.assertEqual(TS.named_styles(self.cfg), ["Oro"])
+        self.page.use_named("Oro")
+        self.assertEqual(self.page.part()["word"]["color"], "#F2C230")
+
+
 if __name__ == "__main__":
     unittest.main()

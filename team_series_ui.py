@@ -13,7 +13,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout,
-                               QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
+                               QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTabWidget, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 import champions as CH
@@ -30,7 +30,7 @@ class SeriesDialog(QDialog):
         self.cfg_dir = cfg_dir
         self.s = series or TS.new()
         self.open_design = open_design            # función(ruta) para retocar uno en GRAPHICS
-        self.resize(920, 600)                     # cabe en una pantalla de 11"
+        self.resize(1100, 680)                    # cabe en una pantalla de 1366 × 768
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         self.kind = QComboBox()
@@ -67,7 +67,17 @@ class SeriesDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.verticalHeader().setDefaultSectionSize(92)
         self.table.setColumnWidth(0, 150)
-        lay.addWidget(self.table, 1)
+        import team_series_style_ui as TSU
+        self.tabs = QTabWidget()
+        teams = QWidget()
+        tv = QVBoxLayout(teams)
+        tv.setContentsMargins(0, 6, 0, 0)
+        tv.addWidget(self.table, 1)
+        self.tabs.addTab(teams, "Equipos")
+        self.style_page = TSU.StylePage(self)
+        self.tabs.addTab(self.style_page, "Estilo de todos")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        lay.addWidget(self.tabs, 1)
         bot = QHBoxLayout()
         other = QPushButton("Abrir otra serie…")
         other.clicked.connect(self.open_other)
@@ -90,8 +100,17 @@ class SeriesDialog(QDialog):
         bot.addStretch(1)
         bot.addWidget(exp)
         bot.addWidget(close)
-        lay.addLayout(bot)
+        tv.addLayout(bot)
         self.fill()
+
+    def _tab_changed(self, i: int) -> None:
+        if self.tabs.widget(i) is self.style_page:
+            self.common()
+            if any(not it.get("design") or not os.path.exists(it["design"]) for it in self.s["items"]):
+                self.update_all()
+            self.style_page.reload()
+        else:
+            self.fill()
 
     # ------------------------------------------------------------------ tabla
     def fill(self):

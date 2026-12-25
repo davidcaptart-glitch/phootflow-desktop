@@ -709,3 +709,391 @@ class ApplyDialog(QDialog):
             QMessageBox.information(self, "Deshacer todo", res["text"])
         self.undone = res
         self.accept()
+
+
+# ---------------------------------------------------------------------------------------------- estilo de todos
+SWATCH = 26
+CURVE_DEG = 1.8                                  # «Curva» en %: 100 % = medio círculo (180°)
+PLACE_STEP = 0.03                                # «Más arriba / Más abajo»: un 3 % del alto
+
+
+def _swatch(color: str):
+    from PySide6.QtGui import QColor, QIcon
+    pm = QPixmap(SWATCH, SWATCH)
+    pm.fill(QColor(color))
+    return QIcon(pm)
+
+
+def _lighter(color: str) -> str:
+    from PySide6.QtGui import QColor
+    return QColor(color).lighter(150).name().upper()
+
+
+def effects(colors: list) -> list:
+    """Los efectos de la lista, con los colores del club: (nombre, tfx)."""
+    c0 = (colors or ["#000000"])[0]
+    c1 = colors[1] if len(colors or []) > 1 else c0
+    return [("Ninguno", {"type": "none"}),
+            ("Contorno del color del club", {"type": "outline", "thick": 50, "color": c0}),
+            ("Sombra", {"type": "shadow", "offset": 50, "dir": 45, "blur": 0, "alpha": 40, "color": "#000000"}),
+            ("Resplandor del color del club", {"type": "glow", "blur": 50, "alpha": 80, "color": c1}),
+            ("Neblina del color del club", {"type": "mist", "blur": 30, "alpha": 70, "color": c0}),
+            ("3D", {"type": "extrude", "depth": 50, "dir": 45, "color": "#05070F"}),
+            ("Neón", {"type": "neon", "amount": 50})]
+
+
+class _Slider(QWidget):
+    """«Alto  27 %» y su barra."""
+    moved = Signal(int)
+
+    def __init__(self, name: str, lo: int, hi: int):
+        from PySide6.QtWidgets import QSlider
+        super().__init__()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        h = QHBoxLayout()
+        h.addWidget(QLabel(name))
+        h.addStretch(1)
+        self.num = QLabel("")
+        h.addWidget(self.num)
+        v.addLayout(h)
+        self.bar = QSlider(Qt.Horizontal)
+        self.bar.setRange(lo, hi)
+        self.bar.valueChanged.connect(self._changed)
+        v.addWidget(self.bar)
+
+    def _changed(self, x: int) -> None:
+        self.num.setText(f"{x} %")
+        self.moved.emit(x)
+
+    def set(self, x: float) -> None:
+        self.bar.blockSignals(True)
+        self.bar.setValue(int(round(x)))
+        self.bar.blockSignals(False)
+        self.num.setText(f"{self.bar.value()} %")
+
+
+class StylePage(QWidget):
+    """«Estilo de todos» (pestaña de la ventana de la serie): la palabra de todos los carteles, con vista previa al
+    momento. Nada cambia en los carteles hasta «Ver y aplicar a todos…». `owner` = la ventana de la serie (su `s` y
+    `cfg_dir`). `sync` = todo en el acto (pruebas)."""
+
+    def __init__(self, owner, sync: bool = False):
+        from PySide6.QtWidgets import QComboBox, QFontComboBox, QMenu
+        super().__init__()
+        self.owner, self.sync = owner, sync
+        self.touched: dict = {}                    # lo cambiado aquí: clave → valor (de «la palabra»)
+        self.extra: dict = {}                      # otras capas de un estilo guardado
+        self.base: dict = {}                       # cómo está ahora la palabra (para enseñarla)
+        self.selected = None
+        self.job = None
+        self.strip_job = None
+        self.thumbs: dict = {}
+        self._timer = QTimer(self, singleShot=True, interval=250, timeout=self.preview)
+        root = QVBoxLayout(self)
+        body = QHBoxLayout()
+        left = QFrame()
+        left.setObjectName("wsCard")
+        left.setFixedWidth(320)
+        lv = QVBoxLayout(left)
+        lv.addWidget(QLabel("Letra"))
+        self.font = QFontComboBox()
+        self.font.currentFontChanged.connect(lambda f: self.set_key("font", f.family()))
+        lv.addWidget(self.font)
+        self.cap = _Slider("Alto", 10, 60)
+        self.cap.moved.connect(lambda x: self.set_key("cap", round(x / 100, 4)))
+        self.width = _Slider("Ancho", 60, 140)
+        self.width.moved.connect(lambda x: self.set_key("letter_w", round(x / 100, 3)))
+        self.space = _Slider("Separación", -10, 60)
+        self.space.moved.connect(lambda x: self.set_key("spacing", round(x / 5, 2)))
+        for w in (self.cap, self.width, self.space):
+            lv.addWidget(w)
+        lv.addWidget(_block("COLOR"))
+        self.swatches = QHBoxLayout()
+        lv.addLayout(self.swatches)
+        lv.addWidget(QLabel("Efecto"))
+        self.fx = QComboBox()
+        self.fx.activated.connect(lambda i: self.set_key("tfx", copy.deepcopy(self.fx.itemData(i))))
+        lv.addWidget(self.fx)
+        lv.addWidget(_block("FORMA"))
+        shapes = QHBoxLayout()
+        self.shape_group = QButtonGroup(self)
+        self.shape_btns = {}
+        for k, name in (("flat", "Recta"), ("arc", "Arco"), ("valley", "Valle"), ("wave", "Onda")):
+            b = QPushButton(name)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            self.shape_group.addButton(b)
+            self.shape_btns[k] = b
+            shapes.addWidget(b)
+            b.clicked.connect(lambda _=False, k=k: self.set_shape(k))
+        self.shape_btns["wave"].setEnabled(False)
+        self.shape_btns["wave"].setToolTip("Próximamente: GRAPHICS aún no escribe un texto en onda")
+        lv.addLayout(shapes)
+        self.curve = _Slider("Curva", 0, 100)
+        self.curve.moved.connect(lambda _x: self.set_shape(None))
+        lv.addWidget(self.curve)
+        lv.addWidget(_block("SITIO"))
+        place = QFrame()
+        place.setObjectName("segBar")
+        ph = QHBoxLayout(place)
+        ph.setContentsMargins(2, 2, 2, 2)
+        self.place_group = QButtonGroup(self)
+        self.place_btns = {}
+        for k, name in (("up", "Más arriba"), ("same", "Como está"), ("down", "Más abajo")):
+            b = QPushButton(name)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            self.place_group.addButton(b)
+            self.place_btns[k] = b
+            ph.addWidget(b)
+            b.clicked.connect(lambda _=False, k=k: self.set_place(k))
+        lv.addWidget(place)
+        lv.addStretch(1)
+        body.addWidget(left)
+        right = QFrame()
+        right.setObjectName("wsCard")
+        rv = QVBoxLayout(right)
+        self.big = QLabel()
+        self.big.setAlignment(Qt.AlignCenter)
+        self.big.setMinimumHeight(300)
+        rv.addWidget(self.big, 1)
+        self.strip = QHBoxLayout()
+        rv.addLayout(self.strip)
+        self.strip_btns: dict = {}
+        body.addWidget(right, 1)
+        root.addLayout(body, 1)
+        foot = QHBoxLayout()
+        self.saved_btn = VK.button("Estilos guardados ▾", "ghost")
+        self.saved_menu = QMenu(self)
+        self.saved_menu.aboutToShow.connect(self._fill_saved)
+        self.saved_btn.setMenu(self.saved_menu)
+        foot.addWidget(self.saved_btn)
+        self.save_btn = VK.button("Guardar este estilo…", "ghost")
+        self.save_btn.clicked.connect(self.save_style)
+        foot.addWidget(self.save_btn)
+        foot.addWidget(VK.note("Se ve al momento. Tus carteles no cambian hasta aplicarlo.", "muted"), 1)
+        self.back_btn = VK.button("Volver al de antes", "ghost")
+        self.back_btn.clicked.connect(self.back)
+        foot.addWidget(self.back_btn)
+        self.apply_btn = VK.button("Ver y aplicar a todos…", "primary")
+        self.apply_btn.clicked.connect(self.apply_all)
+        foot.addWidget(self.apply_btn)
+        root.addLayout(foot)
+
+    # ---------------------------------------------------------------- estado
+    @property
+    def s(self) -> dict:
+        return self.owner.s
+
+    def part(self) -> dict:
+        out = copy.deepcopy(self.extra)
+        if self.touched:
+            out.setdefault("word", {}).update(copy.deepcopy(self.touched))
+        return out
+
+    def value(self, k: str):
+        return self.touched[k] if k in self.touched else self.base.get(k)
+
+    def reload(self) -> None:
+        """Lee cómo está la palabra (del primer cartel montado) y pone los mandos."""
+        self.base = {}
+        for it in self.s["items"]:
+            d = TS._design_of(it)
+            if d:
+                self.base = TS.style_now(d, "word")
+                break
+        if self.selected not in {it["id"] for it in self.s["items"]}:
+            self.selected = self.s["items"][0]["id"] if self.s["items"] else None
+        self._sync_controls()
+        self._build_strip()
+        self.schedule()
+
+    def _sync_controls(self) -> None:
+        from PySide6.QtGui import QFont
+        cols = list(self.s.get("colors") or [])
+        self.font.blockSignals(True)
+        self.font.setCurrentFont(QFont(self.value("font") or "Impact"))
+        self.font.blockSignals(False)
+        self.cap.set((self.value("cap") or 0.25) * 100)
+        self.width.set((self.value("letter_w") or 1.0) * 100)
+        self.space.set((self.value("spacing") or 0) * 5)
+        while self.swatches.count():
+            w = self.swatches.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        for c in dict.fromkeys(cols + ["#FFFFFF", "#F2C230"]):
+            b = QPushButton()
+            b.setIcon(_swatch(c))
+            b.setObjectName("flat")
+            b.setToolTip(c)
+            b.setCheckable(True)
+            b.setChecked((self.value("color") or "").upper() == c.upper())
+            b.clicked.connect(lambda _=False, c=c: self.set_color(c))
+            self.swatches.addWidget(b)
+        self.grad = QCheckBox("Degradado")
+        self.grad.setChecked(bool(self.value("grad")))
+        self.grad.toggled.connect(lambda _on: self.set_color(self.value("color") or "#FFFFFF"))
+        self.swatches.addWidget(self.grad)
+        self.swatches.addStretch(1)
+        self.fx.clear()
+        cur = self.value("tfx") or {"type": "none"}
+        for name, t in effects(cols):
+            self.fx.addItem(name, t)
+            if t["type"] == cur.get("type") and t.get("color", "") == cur.get("color", ""):
+                self.fx.setCurrentIndex(self.fx.count() - 1)
+        curve = float(self.value("curve") or 0)
+        self.curve.set(abs(curve) / CURVE_DEG)
+        self.shape_btns["flat" if abs(curve) < 1 else ("arc" if curve > 0 else "valley")].setChecked(True)
+        y, y0 = self.touched.get("y"), self.base.get("y")
+        self.place_btns["same" if y is None or y0 is None or abs(y - y0) < 1e-4
+                        else ("up" if y < y0 else "down")].setChecked(True)
+
+    def set_key(self, k: str, v) -> None:
+        if v is None:
+            self.touched.pop(k, None)
+        else:
+            self.touched[k] = v
+        self.schedule()
+
+    def set_color(self, c: str) -> None:
+        self.set_key("color", c)
+        self.set_key("grad", {"c1": _lighter(c), "c2": c, "angle": 90.0} if self.grad.isChecked() else False)
+
+    def set_shape(self, k: str | None) -> None:
+        if k is None:
+            k = next((n for n, b in self.shape_btns.items() if b.isChecked()), "flat")
+        deg = round(self.curve.bar.value() * CURVE_DEG, 1)
+        if k != "flat" and deg < 1:                 # Arco sin curva: una curva de partida
+            deg = 17 * CURVE_DEG
+            self.curve.set(17)
+        self.set_key("curve", 0.0 if k == "flat" else (deg if k == "arc" else -deg))
+
+    def set_place(self, k: str) -> None:
+        y0 = self.base.get("y")
+        if k == "same" or y0 is None:
+            self.set_key("y", None)
+        else:
+            self.set_key("y", round(y0 + (-PLACE_STEP if k == "up" else PLACE_STEP), 6))
+
+    def back(self) -> None:
+        """«Volver al de antes»: lo que no has aplicado se olvida."""
+        self.touched, self.extra = {}, {}
+        self._sync_controls()
+        self.schedule()
+
+    # ---------------------------------------------------------------- vista previa
+    def schedule(self) -> None:
+        if self.sync:
+            self.preview()
+        else:
+            self._timer.start()
+
+    def _build_strip(self) -> None:
+        while self.strip.count():
+            w = self.strip.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        self.strip_btns = {}
+        group = QButtonGroup(self)
+        for it in self.s["items"]:
+            b = QPushButton()
+            b.setObjectName("flat")
+            b.setCheckable(True)
+            b.setToolTip(TS.label(self.s, it))
+            b.setChecked(it["id"] == self.selected)
+            b.clicked.connect(lambda _=False, i=it["id"]: self.pick(i))
+            group.addButton(b)
+            self.strip_btns[it["id"]] = b
+            self.strip.addWidget(b)
+        self.strip.addStretch(1)
+
+    def pick(self, item: str) -> None:
+        self.selected = item
+        if item in self.thumbs:
+            self._show_big(self.thumbs[item][1])
+        self.schedule()
+
+    def _show_big(self, img) -> None:
+        if img is not None:
+            h = max(200, self.big.height() - 10)
+            self.big.setPixmap(pixmap(img).scaledToHeight(h, Qt.SmoothTransformation))
+
+    def preview(self) -> None:
+        """El elegido en grande enseguida; luego todos en la tira."""
+        for j in (self.job, self.strip_job):
+            if j is not None:
+                j.cancel()
+        if not self.selected:
+            return
+        s, cfg, part, sel = copy.deepcopy(self.s), self.owner.cfg_dir, self.part(), self.selected
+
+        def big(progress, cancel):
+            rows = TS.style_preview(s, part, cfg, items={sel}, cancel=cancel)
+            return render_thumb(rows[0]["after"], 900) if rows else None
+
+        def strip(progress, cancel):
+            rows = TS.style_preview(s, part, cfg, cancel=cancel)
+            return {r["item"]: (render_thumb(r["after"], 120), None) for r in rows}
+
+        def big_done(img):
+            self.job = None
+            if img is not None:
+                self.thumbs.setdefault(sel, (None, None))
+                self.thumbs[sel] = (self.thumbs[sel][0], img)
+                self._show_big(img)
+            self.strip_job = run_job(self, strip, strip_done, lambda e: None, sync=self.sync)
+
+        def strip_done(res):
+            self.strip_job = None
+            from PySide6.QtCore import QSize
+            for i, (small, _b) in res.items():
+                self.thumbs[i] = (small, self.thumbs.get(i, (None, None))[1] if i == sel else None)
+                b = self.strip_btns.get(i)
+                if b is not None and small is not None:
+                    b.setIcon(QPixmap.fromImage(small))
+                    b.setIconSize(QSize(small.width(), small.height()))
+        self.job = run_job(self, big, big_done, lambda e: None, sync=self.sync)
+
+    # ---------------------------------------------------------------- guardar y aplicar
+    def _fill_saved(self) -> None:
+        self.saved_menu.clear()
+        names = TS.named_styles(self.owner.cfg_dir)
+        if not names:
+            a = self.saved_menu.addAction("Aún no has guardado ninguno")
+            a.setEnabled(False)
+        for n in names:
+            self.saved_menu.addAction(n, lambda n=n: self.use_named(n))
+
+    def use_named(self, name: str) -> None:
+        part = TS.named_part(self.owner.cfg_dir, name, self.s)
+        self.touched = {k: v for k, v in (part.pop("word", None) or {}).items() if v is not None}
+        self.extra = part
+        self._sync_controls()
+        self.schedule()
+
+    def save_style(self, name: str | None = None) -> str | None:
+        from PySide6.QtWidgets import QInputDialog
+        if name is None:
+            name, ok = QInputDialog.getText(self, "Guardar este estilo", "Nombre del estilo:")
+            if not ok or not name.strip():
+                return None
+        tmp = dict(self.s, style=TS.merge_style(self.s.get("style"), self.part()))
+        return TS.save_named(self.owner.cfg_dir, name.strip(), tmp)
+
+    def apply_all(self) -> "ApplyDialog | None":
+        part = self.part()
+        if not part:
+            QMessageBox.information(self, "Ver y aplicar a todos", "Aún no has cambiado nada del estilo.")
+            return None
+        TS.save(self.s, self.owner.cfg_dir)
+        dlg = ApplyDialog(self, self.owner.cfg_dir, self.s, None, part, sync=self.sync)
+        dlg.applied.connect(lambda _step: self._applied())
+        dlg.finished.connect(lambda _r: self.reload())
+        if not self.sync:
+            dlg.open()
+        return dlg
+
+    def _applied(self) -> None:
+        self.touched, self.extra = {}, {}
