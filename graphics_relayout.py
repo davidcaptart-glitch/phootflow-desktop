@@ -179,9 +179,43 @@ def relayout(d: dict, W: float, H: float, layout: str = "auto") -> dict:
         c = copy.deepcopy(d)
         c.pop("versions", None)
         G.set_page(c, n)
+        pairs = _riders(c)
+        before = {e["id"]: copy.deepcopy(e) for e in c["elements"] if e.get("id")}
         _layout_page(c, float(W), float(H), layout)
+        _ride(c, pairs, before)
         out.update({e["id"]: GV.geometry(e) for e in c["elements"] if e.get("id")})
     return out
+
+
+def _riders(d: dict) -> dict:
+    """Textos encima de una forma (la etiqueta «26/27» = rectángulo + texto, un botón…): {id del texto: id de la
+    forma}. Van juntos: el texto sigue a su forma, a su escala."""
+    els = [e for e in d.get("elements") or [] if e.get("id")]
+    out = {}
+    for t in els:
+        if t.get("type") != "text":
+            continue
+        cx, cy = t["x"] + t["w"] / 2, t["y"] + t["h"] / 2
+        under = [e for e in els[:els.index(t)] if e.get("type") in ("shape", "vector")
+                 and e["x"] <= cx <= e["x"] + e["w"] and e["y"] <= cy <= e["y"] + e["h"]
+                 and e["w"] * e["h"] <= t["w"] * t["h"] * 4 and e["w"] * e["h"] < d["w"] * d["h"] * 0.25]
+        if under:
+            out[t["id"]] = min(under, key=lambda e: e["w"] * e["h"])["id"]
+    return out
+
+
+def _ride(d: dict, pairs: dict, before: dict) -> None:
+    by = {e["id"]: e for e in d["elements"] if e.get("id")}
+    for tid, sid in pairs.items():
+        t, sh, t0, s0 = by.get(tid), by.get(sid), before.get(tid), before.get(sid)
+        if not (t and sh and t0 and s0) or not s0["w"]:
+            continue
+        k = sh["w"] / s0["w"]
+        t.update(x=sh["x"] + (t0["x"] - s0["x"]) * k, y=sh["y"] + (t0["y"] - s0["y"]) * k,
+                 w=t0["w"] * k, h=t0["h"] * k, rot=sh.get("rot", 0.0))
+        for key in ("size", "size_max", "fit_h", "stroke_w", "outline_w"):
+            if isinstance(t0.get(key), (int, float)):
+                t[key] = t0[key] * k
 
 
 def placer(layout: str = "auto"):

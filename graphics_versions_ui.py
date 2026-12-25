@@ -436,6 +436,13 @@ class CreateDialog(QDialog):
         cancel.clicked.connect(self.reject)
         self.b_create = VK.button("Crear", "primary")
         self.b_create.clicked.connect(self.create)
+        import graphics_series_versions_ui as GSVU
+        self.b_series = None
+        if GSVU.series_of(self.view) is not None:        # el cartel es de una serie: también para todos
+            self.b_series = VK.button("Para toda la serie…", "ghost",
+                                      tip="Los mismos formatos en todos los carteles de la serie, cada uno colocado")
+            self.b_series.clicked.connect(lambda: (self.reject(), GSVU.open_series(self.view)))
+            foot.addWidget(self.b_series)
         foot.addWidget(cancel)
         foot.addWidget(self.b_create)
         v.addLayout(foot)
