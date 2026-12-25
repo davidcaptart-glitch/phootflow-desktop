@@ -25,10 +25,9 @@ NIGHTLIFE = register(Workspace(
     # los de la fase N1 existen («development»); el resto, según docs/nightlife_studio_arquitectura.md
     workflows=(("event", "Ficha del evento, artistas y horario", "development"),
                ("sessions", "Sesiones de Events: enlazar e importar por copia", "development"),
-               ("look", "Look nocturno", "planned"),
+               ("look", "Presets de noche: la biblioteca de Events, con las fotos del evento", "development"),
                ("cull", "Descarte nocturno: conserva flash, arrastre y oscuridad", "development"),
                ("gallery", "Galerías para sala, promotor y artistas", "development"),
                ("delivery", "Entregas por destinatario", "development"),
-               ("privacy", "Retirar a una persona y registro", "development"),
-               ("presets", "Presets", "planned")),
+               ("privacy", "Retirar a una persona y registro", "development")),
 ))

@@ -1489,7 +1489,8 @@ En **Privacidad**, **Marcar en qué fotos salen…** te deja señalarlas a mano.
 las entregas, y queda apuntado qué se hizo. Tus originales siguen en su sitio.
 
 ## El look de la noche
-Neón, flash directo, B/N… están en los presets **Noche** de Studio. En Nightlife tendrán su página más adelante.
+En **Fotos**, elige una sesión y pulsa **Presets de noche…**. Se abre la biblioteca de presets de Events con tus fotos: ves el
+antes y el después, eliges la intensidad y lo pones en todas o solo en unas. Después, exporta desde Events.
 """),
     dict(id="sports-club-y-partidos", title="Sports: un club, sus partidos y las fotos de cada jugador",
          envs=["events"], workspaces=["sports"], categories=["fotografia.deporte"], level="inicial", minutes=10,

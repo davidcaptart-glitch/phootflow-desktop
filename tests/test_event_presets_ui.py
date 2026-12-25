@@ -32,6 +32,26 @@ class PresetsPage(unittest.TestCase):
         _pump()
         return m, wd, page
 
+    def test_desde_un_espacio_y_volver_a_exportar(self):
+        import event_presets_ui as EPU
+        m, wd, page = self._open("noche")
+        done = os.path.join(m.out_dir(), ".phootflow", "exportadas.txt")
+        names = [os.path.basename(p.path) for p in m.photos]
+        os.makedirs(os.path.dirname(done), exist_ok=True)
+        with open(done, "w", encoding="utf-8") as f:
+            f.write("\n".join(names) + "\n")
+        page.close_page()
+        EPU.open_for(m, page.folder() + "x", "discoteca")           # ya hay otra carpeta: nada
+        self.assertFalse(EPU.is_open(m))
+        EPU.open_for(m, page.folder(), "discoteca", [m.photos[1].path, m.photos[2].path])
+        self.assertEqual((EPU.is_open(m), page.section), (True, "discoteca"))
+        page.pick("night:Neón magenta")
+        page.open_parts()
+        page.put_some()
+        self.assertEqual([bool(p.look) for p in m.photos], [False, True, True, False])
+        with open(done, encoding="utf-8") as f:                     # con otro preset, se vuelven a exportar; las demás no
+            self.assertEqual(f.read().split(), [names[0], names[3]])
+
     def test_poner_deshacer_y_reabrir(self):
         import engine as E
         m, wd, page = self._open("uno")

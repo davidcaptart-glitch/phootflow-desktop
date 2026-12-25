@@ -353,16 +353,28 @@ def import_folder_name(doc: dict, label: str = "") -> str:
 
 
 # ------------------------------------------------------------------ estado del flujo
-STEPS = (("event", "Evento"), ("photos", "Fotos"), ("analysis", "Análisis"), ("look", "Look nocturno"),
+STEPS = (("event", "Evento"), ("photos", "Fotos"), ("analysis", "Análisis"), ("look", "Look"),
          ("export", "Exportación"), ("delivery", "Galería y entrega"))
-AVAILABLE = {"event", "photos", "analysis", "export", "delivery"}   # el look, en N6
+AVAILABLE = {"event", "photos", "analysis", "look", "export", "delivery"}
+
+
+def with_look(s: dict) -> bool:
+    """¿La sesión lleva ya un preset o un look, entera o en alguna foto? Lo que guardó Events, sin tocarlo."""
+    import nightlife.photos as NP
+    work = os.path.join(PS.out_dir(s), ".phootflow")
+    st, rev = (NP._load(os.path.join(work, f)) for f in ("ajustes.json", "revision.json"))
+    st = st if isinstance(st, dict) else {}
+    st = st.get("values") if isinstance(st.get("values"), dict) else st
+    return st.get("look") not in (None, "", "Natural") or any(
+        isinstance(r, dict) and r.get("look") for r in (rev.values() if isinstance(rev, dict) else ()))
 
 
 def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
     """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
     t = totals(stats if stats is not None else [session_stats(s) for s in doc["sessions"]])
+    looks = sum(with_look(s) for s in doc["sessions"])
     done = {"event": bool(doc["name"] and (doc["date"] or doc["venue"]["name"])),
-            "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "look": False,
+            "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "look": looks > 0 or t["exported"] > 0,
             "export": t["exported"] > 0, "delivery": bool(doc["deliveries"] or doc["galleries"])}
     detail = {"event": " · ".join(x for x in (doc["date"], doc["venue"]["name"]) if x) or "Pon la fecha o el recinto",
               "photos": f"{count(t['photos'], 'foto')} en {count(t['sessions'], 'sesión', 'sesiones')}" if t["photos"]
@@ -370,7 +382,8 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
               "analysis": count(t["analyzed"], "analizada") + (", " + count(t["kept"], "conservada") if t["kept"] else "")
               if t["analyzed"]
               else "Abre la sesión en EVENTS",
-              "look": "Hoy, con los presets «Noche» de STUDIO; aquí, próximamente", "export": count(t["exported"], "exportada") if t["exported"]
+              "look": count(looks, "sesión", "sesiones") + " con preset" if looks else "Elige uno en «Fotos», con «Presets de noche…»",
+              "export": count(t["exported"], "exportada") if t["exported"]
               else "Exporta desde EVENTS",
               "delivery": f"{count(len(doc['galleries']), 'galería')}, {count(len(doc['deliveries']), 'entrega')}"
               if doc["galleries"] or doc["deliveries"] else "Envía una galería o prepara una entrega"}

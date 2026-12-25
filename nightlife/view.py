@@ -10,7 +10,7 @@ candado y «Próximamente»:
 - Fotos: las sesiones de Events del evento. «Importar fotos» copia desde una tarjeta o carpeta (nunca mueve ni
   borra); «Enlazar» añade una carpeta que ya existe; «Abrir en EVENTS» la analiza, revisa y exporta como siempre.
 - Descarte (`cull_view`), Galería y Entrega (`share_view`) y Privacidad (`privacy_view`): sobre las mismas fotos (`hub`).
-- Looks y presets: fases siguientes (los looks ya están en Studio, `night_looks`).
+- Presets: «Presets de noche…» abre la biblioteca de Events (`event_presets_ui.open_for`); aquí no hay otra.
 """
 from __future__ import annotations
 
@@ -445,6 +445,10 @@ class NightlifeView(QWidget):
             ("  Actualizar", "refresh", self._refresh_photos, "Vuelve a contar las fotos analizadas, conservadas y exportadas")))
         VK.needs(self.t_sess, *[row.itemAt(i).widget() for i in (1, 2, 3)],
                  when=lambda: self._cur_session() is not None, tip="Elige antes una sesión de la tabla")
+        self.b_looks = VK.button("Presets de noche…", "ghost", "", "Abre la biblioteca de presets de EVENTS con las fotos de esta "
+                                 "sesión: antes y después, intensidad, y en todas o solo en unas")
+        self.b_looks.clicked.connect(self.open_presets)
+        row.addWidget(self.b_looks)
         self.b_find = VK.button("Decir dónde está…", "ghost", "folder",
                                 "La carpeta se ha movido o ha cambiado de nombre: elige dónde está y sigue todo como estaba")
         self.b_find.clicked.connect(lambda: self.find_session())
@@ -872,6 +876,17 @@ class NightlifeView(QWidget):
         self.save_now()
         self.host.open_session_file(PS.open_target(s))
 
+    def open_presets(self) -> None:
+        """La biblioteca de presets de Events (la única) en su apartado de noche, con las elegidas de la sesión ya marcadas."""
+        s, ev = self._cur_session(), getattr(self.host, "events", None)
+        if s is None or ev is None:
+            return
+        import event_presets_ui as EPU
+        picked = [p["path"] for p in NP.read_session(s) if p["fav"]]
+        self.open_in_events()
+        if getattr(self.host, "env", "events") == "events":            # la licencia o cambios sin guardar pueden impedirlo
+            EPU.open_for(ev, s["folder"], "discoteca", picked)
+
     def reveal_session(self) -> None:
         s = self._cur_session()
         if s and os.path.isdir(s["folder"]):
@@ -880,6 +895,8 @@ class NightlifeView(QWidget):
     def _find_button(self) -> None:
         s = self._cur_session()
         self.b_find.setVisible(s is not None and not os.path.isdir(s["folder"]))
+        self.b_looks.setEnabled(s is not None and any(st["exists"] and st["analyzed"] for x, st in zip(
+            self.doc["sessions"], self._stats) if x["id"] == s["id"]))
 
     def find_session(self, folder: str = "", s: dict | None = None) -> bool:
         """La carpeta de una sesión está en otro sitio: cambia solo dónde está (retiradas, menores y lo enviado siguen)."""
@@ -965,7 +982,7 @@ class NightlifeView(QWidget):
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"])
             target = {"event": "event", "photos": "photos", "analysis": "photos", "export": "photos",
-                      "look": "look", "delivery": "gallery"}.get(step["key"])
+                      "look": "photos", "delivery": "gallery"}.get(step["key"])
             if target:
                 b.clicked.connect(lambda _=False, t=target: self.show_section(t))
             self.steps_row.addWidget(b)

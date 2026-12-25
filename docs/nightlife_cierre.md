@@ -20,20 +20,21 @@ simulado.
 También se comprobó, y ya iba bien: cerrar y abrir a mitad, repetir la entrega sin cambios y que las fotos originales no cambian
 en ningún paso.
 
-## Los looks de la noche
+## Los presets de noche
 
-Hecho el motor, sin pantalla (`nightlife/looks.py`): los 15 presets y 12 colores de `night_looks`, o uno propio, sobre las fotos
-que se le digan; intensidad de 0 a 100 %, mezcla por grupos (flash, color, tono, grano, película, textura), quitar y deshacer. Se
-guarda en el revelado de Studio, así que galería, entrega y Events salen con él. No toca exposición, recorte ni valoración, y lo
-retocado después en Studio se queda.
+No hay página propia ni hace falta lámina: «Fotos» › «Presets de noche…» abre la biblioteca de presets de EVENTS (aprobada, D-398)
+sobre la sesión elegida, en «Discoteca», con las elegidas (★) ya marcadas en «Solo en unas fotos…». Una sola biblioteca. Las dos
+entradas «Próximamente» se han quitado de la ventana.
 
-**Las páginas «Look nocturno» y «Presets» siguen en «Próximamente»: son pantalla nueva y falta la lámina.** Mientras tanto, los
-mismos looks se ponen desde los presets «Noche» de STUDIO.
+De paso, un fallo de EVENTS: **poner otro preset a fotos ya exportadas no las volvía a exportar**. Ahora sí, solo esas.
+
+`nightlife/looks.py` (looks en el revelado de Studio, con flash simulado y halos, que esa biblioteca no pone) queda hecho y probado,
+pero ninguna pantalla lo usa.
 
 ## Lo que falta
 
-- La lámina y la pantalla de «Look nocturno» y «Presets». En la misma lámina cabría la atmósfera (láser, humo, neón), que hoy está
-  solo en EDITS.
+- La biblioteca va por sesión: con dos fotógrafos, el preset se pone una vez en cada una.
+- El botón está probado por partes (la biblioteca y el espacio), no el salto completo con la ventana principal.
 - **Dos fotógrafos con los mismos nombres**: en las rejillas se ven dos «DSC0006» sin decir de quién es cada una. No se confunden
   por dentro.
 - Que proponga looks según la foto (resto de la fase 6) y los flyers y vídeos (fase 9): sin empezar, no son parte de este cierre.

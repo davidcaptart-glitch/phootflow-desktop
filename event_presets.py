@@ -822,6 +822,23 @@ def undo(pl: Put, photos: list) -> str:
     return pl.session_before
 
 
+def forget_exports(out_dir: str, photos: list) -> int:
+    """Las que cambian de preset dejan de contar como exportadas: la próxima exportación las rehace. Los JPG no se tocan."""
+    path = os.path.join(out_dir, ".phootflow", "exportadas.txt")
+    names = {os.path.basename(p.path) for p in photos}
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [x for x in f.read().splitlines() if x.strip()]
+    except OSError:
+        return 0
+    rest = [x for x in lines if x.strip() not in names]
+    if len(rest) != len(lines):
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write("".join(x + "\n" for x in rest))
+        os.replace(path + ".tmp", path)
+    return len(lines) - len(rest)
+
+
 def usage(photos: list, session_look: str = "Natural", retouched=lambda ph: False) -> list[tuple[str, int]]:
     """[(nombre, fotos)] de lo que lleva la sesión, para la línea de abajo; «Studio» al final."""
     import collections

@@ -182,7 +182,7 @@ class TestSesiones(Tmp):
         self.assertEqual(steps["photos"], "done")
         self.assertEqual(steps["analysis"], "done")
         self.assertEqual(steps["export"], "done")
-        self.assertEqual(steps["look"], "unavailable")
+        self.assertEqual(steps["look"], "done")
         self.assertNotEqual(steps["delivery"], "unavailable")
         # desaparece la carpeta: se avisa, no se borra la sesión
         shutil.rmtree(s_dir)
@@ -311,7 +311,7 @@ class TestVista(Tmp):
         doc = NM.new_event("Noche", "club", "2026-12-31")
         STORE.save(self.cfg, doc)
         v._set_doc(doc)
-        self.assertTrue(v.frame.is_locked("look"))                          # del catálogo: «Próximamente»
+        self.assertFalse(v.frame.is_locked("look"))                         # nada «Próximamente»: los presets son los de Events
         v._set_field("venue.name", "Sala Apolo")
         v._set_field("photographers", "Ana, Luis")
         v._set_field("date", "2026-02-30")      # no existe: se queda la que había y se avisa
@@ -357,7 +357,7 @@ class TestVista(Tmp):
         self.assertIsInstance(v.frame, VK.WorkspaceFrame)
         self.assertEqual(v.frame.keys()[:3], ["panel", "event", "photos"])
         planned = [w for w, _, st in R.get("nightlife").workflows if st == "planned"]
-        self.assertTrue(planned)
+        self.assertEqual(list(planned), [])                    # nada que se vea y no funcione
         self.assertTrue(all(v.frame.is_locked(w) for w in planned))
         self.assertEqual(v.frame.current(), "panel")
         self.assertFalse(v.nav.item(1).flags() & self.NV.Qt.ItemIsEnabled)   # sin evento, Evento apagado
@@ -367,7 +367,7 @@ class TestVista(Tmp):
         self.assertEqual(v.p_page.h1.text(), "Noche")
         v.show_section("event")
         self.assertEqual(v.frame.current(), "event")
-        v.show_section("look")                       # bloqueada: no se entra
+        v.show_section("look")                       # no es una página: no se entra
         self.assertEqual(v.frame.current(), "event")
 
     def test_sin_estilos_propios(self):

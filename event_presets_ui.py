@@ -519,6 +519,7 @@ class PresetsPage(QWidget):
         self.by_path, self._studio = {}, set()
         self.last: EP.Put | None = None
         self.incoming: list[EP.Incoming] = []
+        self.pre: set = set()                 # elegidas en otro espacio, para «Solo en unas fotos…»
         self.setObjectName("epPage")
         self.setStyleSheet(QSS)
         self.setAcceptDrops(True)
@@ -565,7 +566,7 @@ class PresetsPage(QWidget):
         sig = (self.folder(), repr(sorted((k, str(v)) for k, v in style.items())),
                tuple((p.path, round(p.ev, 2), round(p.angle, 2)) for p in self.photos3))
         if self._folder is None or sig[0] != self._folder[0] or not all(p.path in self.by_path for p in self.photos3):
-            self._own3, self.last = False, None
+            self._own3, self.last, self.pre = False, None, set()
             if self._folder is None or sig[0] != self._folder[0]:
                 event = EP.event_of_style(self.m.resolved_style()[0])
                 self.section = event or "session"
@@ -1171,6 +1172,9 @@ class PresetsPage(QWidget):
         self.set_part(-1)
         self.go("parts")
         self.set_where("pick")
+        for i in range(self.plist.count()):             # las que ya venían elegidas de un espacio (`open_for`)
+            it = self.plist.item(i)
+            it.setSelected(os.path.normcase(it.data(PATH)) in self.pre)
 
     def set_part(self, i: int) -> None:
         """Enseña un momento de la sesión (−1 = todas)."""
@@ -1254,6 +1258,7 @@ class PresetsPage(QWidget):
 
     def _put(self, pl: EP.Put, p) -> None:
         after = EP.put(pl, self.session_look())
+        EP.forget_exports(self.m.out_dir(), pl.targets)
         self.last = pl
         self.m._ev_undo.append(("preset", pl, None))
         self.lib.note_used(p.id)
@@ -1269,6 +1274,7 @@ class PresetsPage(QWidget):
 
     def undo_put(self, pl: EP.Put) -> None:
         look = EP.undo(pl, self.m.photos)
+        EP.forget_exports(self.m.out_dir(), pl.targets)
         self.m._ev_undo[:] = [u for u in self.m._ev_undo if u[1] is not pl]
         self.last = next((u[1] for u in reversed(self.m._ev_undo) if u[0] == "preset"), None)
         self._changed(look)
@@ -1716,6 +1722,25 @@ def open_page(m) -> PresetsPage:
     page.show()
     page.refresh()
     return page
+
+
+def open_for(m, folder: str, section: str = "", paths=()) -> None:
+    """Desde un espacio (NIGHTLIFE): la biblioteca sobre la sesión que se está abriendo, en cuanto estén sus fotos, en su
+    apartado y con `paths` ya elegidas en «Solo en unas fotos…». Si se cambia de carpeta, no hace nada."""
+    here = lambda p: os.path.normcase(os.path.abspath(p))  # noqa: E731
+    m._resume = False                                       # se viene a los presets: que no se abra sola la revisión
+
+    def go():
+        if not m.src.text().strip() or here(m.src.text().strip()) != here(folder):
+            return
+        if m.worker:
+            QTimer.singleShot(200, go)
+        elif any(p.thumb and not p.error for p in m.photos):
+            page = open_page(m)
+            page.pre = {os.path.normcase(p) for p in paths}
+            if section:
+                page.show_section(section)
+    go()
 
 
 def close_page(m) -> None:
