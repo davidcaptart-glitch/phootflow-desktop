@@ -335,6 +335,47 @@ def _arrange_wide(d: dict, els: list, rgba=None, folder: str | None = None) -> l
     return under
 
 
+def mirror_from_design(it: dict, d: dict | None) -> bool:
+    """La fila sigue al recorte vigente de su cartel: si en el cartel se repasó (o se deshizo un repaso), su máscara
+    y su recorte pasan a la fila. Una sola fuente: lo que diga el cartel guardado. Devuelve si cambió algo."""
+    if not d:
+        return False
+    els = d.get("elements") or [e for pg in d.get("pages", []) for e in pg.get("elements", [])]
+    cur = next((e for e in els if (e.get("champ") or {}).get("role") == "team"), None)
+    ch = (cur or {}).get("champ") or {}
+    if not ch.get("cutout") or not os.path.exists(ch["cutout"]) or not ch.get("mask") or not os.path.exists(ch["mask"]):
+        return False
+    new = {"cutout": ch["cutout"], "mask": ch["mask"], "trim": ch.get("trim"), "light": ch.get("light")}
+    if ch.get("src"):
+        new["src"] = ch["src"]
+    if all(it.get(k) == v for k, v in new.items()):
+        return False
+    it.update(new)
+    return True
+
+
+def set_row_cutout(it: dict, rgba: np.ndarray, folder: str) -> None:
+    """Un repaso hecho en la ventana de la serie: recorte y máscara en archivos NUEVOS (el cartel puede deshacer a
+    los de antes) y el cartel guardado apuntando a ellos, para que siga habiendo una sola fuente."""
+    import hashlib
+    import team_light as TL
+    import graphics_engine as G
+    key = hashlib.sha1(rgba[::5, ::5].tobytes()).hexdigest()[:12]
+    cp = os.path.join(folder, f"recorte_{key}.png")
+    mp = os.path.join(folder, f"mascara_{key}.png")
+    TL._save(cp, np.ascontiguousarray(rgba), "RGBA")
+    TL._save(mp, np.ascontiguousarray(rgba[..., 3]), "L")
+    ys, xs = np.nonzero(rgba[..., 3] > 8)
+    trim = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(ys) else None
+    it.update(cutout=cp, mask=mp, trim=trim, light=TL.signature(it["src"]) if it.get("src") else None, review=False)
+    if it.get("design") and os.path.exists(it["design"]):
+        d = G.load(it["design"])
+        for e in d.get("elements") or [e for pg in d.get("pages", []) for e in pg.get("elements", [])]:
+            if (e.get("champ") or {}).get("role") == "team":
+                e["champ"].update(cutout=cp, mask=mp, trim=trim, light=it["light"])
+        G.save(d, os.path.dirname(it["design"]))
+
+
 def _colors(s, it):
     return list(it.get("colors") or s.get("colors") or CH.DEFAULT_COLORS)
 
@@ -380,6 +421,7 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     if s.get("crest") and os.path.exists(s["crest"]):
         by["crest"]["path"] = s["crest"]
     team = by["team"]
+    mirror_from_design(it, d)                                 # el recorte vigente es el del cartel (repasos, deshacer)
     by["word"]["champ"]["letter_w"] = float(it.get("letter_w") or 1.0)   # lo de cada fila, siempre desde la fila
     team["champ"]["dx"] = float(it.get("team_dx") or 0.0)
     rgba = None
@@ -396,11 +438,11 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
             ys, xs = np.nonzero(a8 > 8)
             it["trim"] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(ys) else None
             it["light"] = TL.signature(it["src"])
-        team["champ"].update(src=it["src"], mask=it["mask"], trim=it["trim"], light=it["light"])
+        team["champ"].update(src=it["src"], mask=it["mask"], trim=it["trim"], light=it["light"], cutout=it["cutout"])
         if TL.stale(team):
             TL.refresh(team, folder)
             it["light"] = team["champ"]["light"]
-            it["cutout"] = team["path"]                          # la próxima vez, ya con la luz nueva
+            it["cutout"] = team["champ"]["cutout"] = team["path"]   # la próxima vez, ya con la luz nueva
             from PIL import Image
             with Image.open(team["path"]) as im:
                 rgba = np.asarray(im.convert("RGBA"))

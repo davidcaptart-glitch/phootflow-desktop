@@ -183,6 +183,64 @@ class TestTeamSeries(unittest.TestCase):
         self.assertEqual((b2["team"]["x"], b2["word"]["text"], b2["crest"]["y"]),
                          (by["team"]["x"], by["word"]["text"], by["crest"]["y"]))
 
+    def test_row_follows_poster_mask(self):
+        """Repasar en el cartel → poner al día lo conserva; deshacer → poner al día vuelve a la de antes; también
+        cerrando y abriendo el cartel entre medias y con la ventana de la serie abierta a la vez."""
+        import graphics
+        import graphics_engine as G
+        import team_light as TL
+        from PIL import Image
+        from team_series_ui import SeriesDialog
+        cfg = tempfile.mkdtemp()
+        src = os.path.join(cfg, "grupo.png")
+        rgb = np.full((300, 400, 3), 70, np.uint8)
+        rgb[40:280, 50:350] = (150, 110, 90)
+        Image.fromarray(rgb).save(src)
+        full = np.zeros((300, 400, 4), np.uint8)
+        full[..., :3] = rgb
+        full[40:280, 50:350, 3] = 255
+        cut = os.path.join(cfg, "recorte.png")
+        Image.fromarray(full, "RGBA").save(cut)
+        mask = os.path.join(cfg, "mascara.png")
+        Image.fromarray(full[..., 3].copy(), "L").save(mask)
+        s = TS.new()
+        s["size"] = "screen"
+        it = TS.add_team(s, cut, "Alevín", src=src, mask=mask)
+        dlg = SeriesDialog(None, cfg, s)                          # la ventana de la serie, abierta a la vez
+        TS.update_all(dlg.s, cfg)
+
+        def team_of(path):
+            d = G.load(path)
+            return next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "team")
+
+        v = graphics.GraphicsView(cfg)
+        self.addCleanup(v.shutdown)
+        v.load_design(G.load(it["design"]))
+        self.assertTrue(v.retouch_team(dialog=lambda rgb, a8, p: np.where(np.arange(400)[None, :] >= 300, 0, a8)
+                                       .astype(np.uint8)))
+        new_mask = team_of(it["design"])["champ"]["mask"]
+        self.assertNotEqual(new_mask, mask)
+        TS.update_all(dlg.s, cfg)                                   # poner al día: sigue el repaso
+        self.assertEqual(it["mask"], new_mask)
+        self.assertEqual(team_of(it["design"])["champ"]["trim"], [50, 40, 300, 280])
+        v2 = graphics.GraphicsView(cfg)                             # cerrar y volver a abrir el cartel
+        self.addCleanup(v2.shutdown)
+        v2.load_design(G.load(it["design"]))
+        TS.update_all(TS.load(TS.save(dlg.s, cfg)), cfg)
+        self.assertEqual(team_of(it["design"])["champ"]["mask"], new_mask)
+        v.undo()                                                    # deshacer en el cartel
+        v.save_now()
+        TS.update_all(dlg.s, cfg)
+        self.assertEqual(it["mask"], mask)
+        self.assertEqual(team_of(it["design"])["champ"]["trim"], [50, 40, 350, 280])
+        self.assertEqual(TL._read_l(new_mask)[:, 300:].max(), 0)      # los dos archivos siguen: nada se pisa
+        self.assertEqual(TL._read_l(mask)[:, 300:].max(), 255)
+        # repasar en la ventana de la serie también lo apunta en el cartel
+        TS.set_row_cutout(it, np.where((np.arange(300) < 100)[:, None, None], 0, full).astype(np.uint8),
+                          os.path.join(G.designs_dir(cfg), "recortes"))
+        TS.update_all(dlg.s, cfg)
+        self.assertEqual(team_of(it["design"])["champ"]["trim"], [50, 100, 350, 280])
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",

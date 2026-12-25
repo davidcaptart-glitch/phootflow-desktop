@@ -486,6 +486,11 @@ class ToolsMixin:
         rec = os.path.join(G.designs_dir(self.cfg_dir), "recortes")
         try:
             rgba, trim = TL.retouched(el, rgb, new_a, rec)
+            import hashlib
+            cp = os.path.join(rec, f"recorte_{hashlib.sha1(rgba[::5, ::5].tobytes()).hexdigest()[:12]}.png")
+            if not os.path.exists(cp):
+                TL._save(cp, rgba, "RGBA")
+            ch["cutout"] = cp                                   # el recorte vigente: la fila de la serie lo sigue
         except ValueError:
             QMessageBox.information(self, "Repasar el recorte", "El recorte ha quedado vacío: no se aplica.")
             return False
@@ -511,6 +516,7 @@ class ToolsMixin:
         self.d["elements"][at:at] = under
         self.rebuild()
         self.commit()
+        self.save_now()                                           # la serie lee el cartel guardado
         return True
 
     def refresh_team_light(self) -> int:

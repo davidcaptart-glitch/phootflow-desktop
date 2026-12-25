@@ -331,9 +331,8 @@ class SeriesDialog(QDialog):
         dlg = GroupCutoutDialog(self, rgb, base=a)
         if dlg.exec() != QDialog.Accepted or dlg.result is None:
             return
-        TL._save(it["cutout"], dlg.result, "RGBA")
-        TL._save(it["mask"], dlg.result[..., 3].copy(), "L")
-        it.update(review=False, trim=None, light=None)
+        import graphics_engine as G
+        TS.set_row_cutout(it, dlg.result, os.path.join(G.designs_dir(self.cfg_dir), "recortes"))
         self.fill()
 
     def remove(self, it):

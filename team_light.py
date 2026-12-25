@@ -174,6 +174,7 @@ def refresh(el: dict, folder: str) -> str | None:
     p = os.path.join(folder, f"equipo_{key}.png")
     _save(p, np.ascontiguousarray(rgba), "RGBA")
     el["path"] = p
+    ch["cutout"] = p                          # el recorte vigente (la serie lo sigue)
     el.pop("adj", None)                       # la luz ya es la de STUDIO: sin el acercamiento automático
     ch["light"] = signature(ch["src"])
     return warning(ch["src"])
