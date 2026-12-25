@@ -1874,8 +1874,10 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     # y corregido por la diferencia de exposición). Si no hay medida, por ISO y exposición.
     # (half_size de LibRaw toma un píxel por celda, no promedia: el ruido medido ya es el de resolución completa)
     scale = 2 ** (ev - ph.ev_auto) * 255
+    hd = 0.0
     if cam and ph.noise_y > 0:
-        ny, nc = camera_look.noise(ph, st, e)
+        ny, nc, nd = camera_look.noise(ph, st, e)
+        hd = float(np.clip(1.15 * nd * 255, 0.6, 12.0)) * mult       # las sombras, que esta curva abre
         hl = float(np.clip(1.3 * ny * 255, 0.6, 12.0)) * mult
         hc = float(np.clip(max(2.4 * hl, 1.8 * nc * 255 * mult), 1.0, 16.0))
     elif ph.noise_y > 0:
@@ -1887,7 +1889,11 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     ycc = cv2.cvtColor(g, cv2.COLOR_RGB2YCrCb)
     del g
     y0 = ycc[..., 0].copy()
-    y = denoise_ycc(ycc, hl, hc, bool(cam))
+    y = denoise_ycc(ycc, max(hl, hd), hc, bool(cam))
+    if hd > hl:                     # se limpia lo que piden las sombras; de los medios a las luces, solo lo que piden ellos
+        keep = np.clip((y - 0.30) / 0.20, 0, 1) * (1 - hl / hd)
+        y = y * (1 - keep) + y0 * keep
+        del keep
     # textura fina devuelta solo en zonas claras, y menos cuanto más ruido (si no, vuelve el grano)
     m = np.clip((y - 0.25) / 0.35, 0, 1) * 0.22 * (1 - np.clip((hl - 2.5) / 5.0, 0, 1))
     y = y * (1 - m) + y0 * m

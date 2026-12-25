@@ -212,6 +212,25 @@ class Engine(Base):
         self.assertAlmostEqual(CL.exposure(photo(1, ev=2.5), st, TRUE), 1.7)
 
 
+class ShadowGrain(unittest.TestCase):
+    def test_bright_centre_does_not_hide_the_grain_of_the_shadows(self):
+        rng = np.random.default_rng(4)
+        y = np.full((900, 1200, 3), 0.7, np.float32)
+        y[:, :420] = 0.16
+        y[:, :420] += rng.normal(0, 0.012, (900, 420, 1)).astype(np.float32)
+        y[:, 420:] += rng.normal(0, 0.002, (900, 780, 1)).astype(np.float32)
+        m = CL.measure(y, 1.0)
+        self.assertEqual(len(m), 4)
+        self.assertGreater(m[3], m[0] * 2)
+        self.assertAlmostEqual(CL.measure(y[:, 420:], 1.0)[3], CL.measure(y[:, 420:], 1.0)[0])      # sin sombras, lo de siempre
+
+    def test_old_measures_still_work(self):
+        st = mock.Mock(style={"cam": {"noise": {"F": [0.01, 0.02, 1.0]}}})
+        ph = mock.Mock()
+        ph.name = "F"
+        self.assertEqual(CL.noise(ph, st, 1.0), (0.01, 0.02, 0.01))
+
+
 class OtherModules(Base):
     """STUDIO, EDITS y EVENTS parten de lo mismo; lo ya editado no lo lleva."""
 

@@ -128,14 +128,31 @@ def exposure(ph, st, model: dict) -> float:
         + float(st.ev_comp) + by_hand(ph, st.style["cam"])
 
 
-def noise(ph, st, ev: float) -> tuple[float, float]:
-    """Ruido de luz y de color de la foto ya revelada así: el medido al hacer su vista previa o, si no la hay, a partir del análisis
+def noise(ph, st, ev: float) -> tuple[float, float, float]:
+    """Ruido de luz, de color y de luz en las sombras de la foto ya revelada así: el medido al hacer su vista previa o, si no la hay, a partir del análisis
     (esta curva abre las sombras, así que no vale la cuenta del revelado de siempre)."""
     got = (st.style["cam"].get("noise") or {}).get(ph.name)
     if not got:
-        return ph.noise_y * 1.15, ph.noise_c * 1.15
+        return ph.noise_y * 1.15, ph.noise_c * 1.15, ph.noise_y * 1.15
     k = 2 ** (0.72 * (ev - got[2]))
-    return got[0] * k, got[1] * k
+    return got[0] * k, got[1] * k, max(got[0], got[-1] if len(got) > 3 else 0.0) * k
+
+
+def measure(y: np.ndarray, ev: float) -> list:
+    """[ruido de luz, de color, `ev`, de luz en las sombras] de una foto revelada sin reducir. En las sombras aparte: esta curva las
+    abre, y un centro claro y liso engaña."""
+    import engine as E
+    h, w = y.shape[:2]
+    c = cv2.cvtColor(y[h // 6:h - h // 6, w // 6:w - w // 6], cv2.COLOR_RGB2YCrCb)
+    n = E.noise_sigma(c[..., 0])
+    g = cv2.blur(c[..., 0], (15, 15))[1:-1, 1:-1]
+    r = np.abs(cv2.filter2D(c[..., 0], -1, np.array([[1, -2, 1], [-2, 4, -2], [1, -2, 1]], np.float32)))[1:-1, 1:-1]
+    r = r[(g > 0.06) & (g < 0.30)]
+    dark = n
+    if r.size > 0.02 * g.size:
+        r = r[r <= np.percentile(r, 50)]                    # sin bordes ni texturas, como `engine.noise_sigma`
+        dark = float(np.sqrt(np.pi / 2) * r.mean() / 6.0 * 1.6)
+    return [round(n, 5), round(max(E.noise_sigma(c[..., 1]), E.noise_sigma(c[..., 2])), 5), ev, round(dark, 5)]
 
 
 # ------------------------------------------------------------------ aprender
@@ -343,7 +360,8 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
         sig = [round(ev, 2), round(ph.preview_angle, 2), round(sum(m["color"]) + sum(m["light"]) + m["e0"], 3)]
         base = os.path.join(folder, os.path.basename(ph.path))
         old = have.get(ph.name) or {}
-        if isinstance(old, dict) and old.get("sig") == sig and os.path.exists(base + SUFFIX) and os.path.exists(base + MINI):
+        if isinstance(old, dict) and old.get("sig") == sig and os.path.exists(base + SUFFIX) and os.path.exists(base + MINI) \
+                and len(old.get("noise") or ()) == 4:
             cam["shown"].append(ph.name)
             cam["noise"][ph.name] = old["noise"]
         else:
@@ -355,9 +373,7 @@ def previews(photos: list, st, workers: int = 2, progress=None, cancel=lambda: F
             return None
         try:
             a = E.load_linear(ph.path, half=True, scene=True)
-            h, w = a.shape[:2]                                  # el ruido, en el centro y sin reducir
-            c = cv2.cvtColor(render(a[h // 6:h - h // 6, w // 6:w - w // 6], profile_of(ph.path), m, sig[0]), cv2.COLOR_RGB2YCrCb)
-            grain = [round(E.noise_sigma(c[..., 0]), 5), round(max(E.noise_sigma(c[..., 1]), E.noise_sigma(c[..., 2])), 5), sig[0]]
+            grain = measure(render(a, profile_of(ph.path), m, sig[0]), sig[0])      # el ruido, sin reducir
             k = 1600 / max(a.shape[:2])
             if k < 1:
                 a = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
