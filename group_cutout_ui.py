@@ -29,7 +29,8 @@ class GroupCutoutDialog(QDialog):
     """`rgb` uint8. Al aceptar, `result` = RGBA uint8 del tamaño de `rgb` (o None). La IA propone y tú mandas: lo que
     pintes no se recalcula encima (`cutout_edit`). Cabe en una pantalla de 11"; los botones son grandes para el dedo."""
 
-    def __init__(self, parent, rgb: np.ndarray, sync: bool = False, base: np.ndarray | None = None):
+    def __init__(self, parent, rgb: np.ndarray, sync: bool = False, base: np.ndarray | None = None,
+                 poster: np.ndarray | None = None):
         super().__init__(parent)
         from cutout_brush_ui import BACK_NAMES, BRUSH, LASSO, TOUCH, BrushCanvas
         import cutout_edit as CE
@@ -103,6 +104,9 @@ class GroupCutoutDialog(QDialog):
         self.back = QComboBox()
         for k, n in BACK_NAMES.items():
             self.back.addItem(n, k)
+        if poster is not None:                       # repasar desde el cartel: verlo sobre el cartel (solo vista)
+            self.back.insertItem(0, "Sobre el cartel", "poster")
+            self.back.setCurrentIndex(0)
         self.back.currentIndexChanged.connect(lambda _: self.canvas.set_back(self.back.currentData()))
         opts.addWidget(QLabel("Fondo"))
         opts.addWidget(self.back)
@@ -118,6 +122,9 @@ class GroupCutoutDialog(QDialog):
         opts.addStretch(1)
         v.addLayout(opts)
         self.canvas = BrushCanvas()
+        if poster is not None:
+            self.canvas.poster_bg = np.ascontiguousarray(poster[..., :3])
+            self.canvas.back = "poster"
         self.canvas.changed.connect(self._changed)
         v.addWidget(self.canvas, 1)
         self.info = QLabel("Buscando a todos y quitando el fondo…")

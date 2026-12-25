@@ -101,8 +101,15 @@ def develop(src: str, size: tuple[int, int]) -> np.ndarray:
         img, _ = EE.compose(base, doc, [0.0, 0.0, 1.0, 1.0], src + "#cartel")
     else:
         s = SE.load(folder, src)
-        if s is None:
-            return None
+        if s is None:                         # sin STUDIO: como se recortó (el revelado de GRAPHICS, como la cámara)
+            import cv2
+            import graphics_engine as G
+            rgb = G.load_rgb(src, max(size), True)
+            if rgb is None:
+                return None
+            if (rgb.shape[1], rgb.shape[0]) != tuple(size):
+                rgb = cv2.resize(rgb, tuple(size), interpolation=cv2.INTER_AREA)
+            return np.ascontiguousarray(rgb[..., :3])
         s = dict(s, crop=[0.0, 0.0, 1.0, 1.0], **_geometry())
         lin = SE.load_for(src, s, half=False, rebuild_highlights=True)
         img = SE.render(lin, s, key=src + "#cartel", display=SE.is_display(src))
@@ -110,6 +117,41 @@ def develop(src: str, size: tuple[int, int]) -> np.ndarray:
     if (img.shape[1], img.shape[0]) != tuple(size):
         img = cv2.resize(img, tuple(size), interpolation=cv2.INTER_AREA)
     return (img * 255 + 0.5).astype(np.uint8)
+
+
+def retouch_problem(el: dict) -> str:
+    """Por qué no se puede repasar el recorte de este equipo ("" si se puede)."""
+    ch = (el or {}).get("champ") or {}
+    if ch.get("role") != "team" or not el.get("path"):
+        return "Elige el equipo de un cartel «Equipo de la temporada»."
+    if not ch.get("src") or not ch.get("mask"):
+        return ("Este equipo no recuerda su foto ni su máscara (se puso antes de que existiera esto). Vuelve a "
+                "soltar la foto del grupo en el hueco del equipo para recortarla con el pincel.")
+    if not os.path.exists(ch["src"]):
+        return f"No se encuentra la foto original del equipo:\n{ch['src']}\n\nSi la has movido, vuelve a ponerla ahí."
+    if not os.path.exists(ch["mask"]):
+        return f"No se encuentra la máscara del recorte:\n{ch['mask']}"
+    return ""
+
+
+def retouched(el: dict, rgb: np.ndarray, alpha8: np.ndarray, folder: str) -> tuple[np.ndarray, list[int]]:
+    """Tras repasar con el pincel: guarda la máscara nueva en un archivo NUEVO (la de antes queda: deshacer en el
+    cartel vuelve a ella) y devuelve el recorte (RGBA, ya recortado al grupo) y su caja en la foto."""
+    import group_cutout as GC
+    ch = el["champ"]
+    a8 = np.ascontiguousarray(alpha8.astype(np.uint8))
+    key = hashlib.sha1(a8[::5, ::5].tobytes()).hexdigest()[:12]
+    mp = os.path.join(folder, f"mascara_{key}.png")
+    if not os.path.exists(mp):
+        _save(mp, a8, "L")
+    ys, xs = np.nonzero(a8 > 8)
+    if not len(ys):
+        raise ValueError("vacío")
+    trim = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+    col = GC.decontaminate(rgb, a8.astype(np.float32) / 255)
+    x0, y0, x1, y1 = trim
+    ch.update(mask=mp, trim=trim, light=signature(ch["src"]))
+    return np.ascontiguousarray(np.dstack([col, a8])[y0:y1, x0:x1]), trim
 
 
 def refresh(el: dict, folder: str) -> str | None:

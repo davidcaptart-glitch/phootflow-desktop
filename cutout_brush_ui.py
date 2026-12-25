@@ -82,10 +82,12 @@ class BrushCanvas(QWidget):
             s = min(1.0, 900 / max(w, h))
             small = CH.paint(max(2, int(w * s)), max(2, int(h * s)), "basket")
             bg = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+        elif self.back == "poster" and getattr(self, "poster_bg", None) is not None:
+            bg = self.poster_bg                      # el cartel detrás, solo para ver: no se guarda en nada
         elif self.back == "red":
             bg = (self._rgb.astype(np.float32) * 0.45 + np.array([235, 20, 30], np.float32) * 0.55).astype(np.uint8)
         else:
-            c = {"white": (255, 255, 255), "black": (0, 0, 0), "vivid": (255, 0, 255)}[self.back]
+            c = {"white": (255, 255, 255), "black": (0, 0, 0), "vivid": (255, 0, 255)}.get(self.back, (0, 0, 0))
             bg = np.empty((h, w, 3), np.uint8)
             bg[:] = c
         self._bg = bg

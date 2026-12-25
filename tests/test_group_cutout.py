@@ -109,6 +109,28 @@ class TestClean(unittest.TestCase):
 
 
 class TestGroupCutoutDialog(unittest.TestCase):
+    def test_on_poster_is_only_a_view(self):
+        import tests._qt_env  # noqa: F401
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])  # noqa: F841
+        import group_cutout_ui as GU
+        rgb = np.full((200, 300, 3), 120, np.uint8)
+        a0 = np.zeros((200, 300), np.float32)
+        a0[50:150, 100:200] = 1
+        poster = np.zeros((200, 300, 3), np.uint8)
+        poster[..., 1] = 200
+        old = GC.detect
+        GC.detect = lambda rgb: [[PERSON, 0.9, 1 / 3, 0.25, 2 / 3, 0.75]]
+        try:
+            dlg = GU.GroupCutoutDialog(None, rgb, sync=True, base=a0, poster=poster)
+        finally:
+            GC.detect = old
+        self.assertEqual(dlg.back.currentData(), "poster")
+        self.assertEqual(int(dlg.canvas._bg[10, 10, 1]), 200)          # se ve el cartel detrás
+        out = dlg._rgba(True)
+        self.assertTrue(np.array_equal(out[..., 3] > 127, a0 > 0.5))   # la máscara, la de siempre
+        self.assertEqual(int(out[10, 10, 1]), int(rgb[10, 10, 1]))      # y el color, el de la foto
+
     def test_dialog_strokes(self):
         import tests._qt_env  # noqa: F401
         from PySide6.QtWidgets import QApplication

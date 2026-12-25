@@ -421,6 +421,98 @@ class ToolsMixin:
             return False
         return host("studio", el["champ"]["src"], "graphics", True)
 
+    def team_for_retouch(self):
+        import team_light as TL
+        el = next((e for e in self.selected() if (e.get("champ") or {}).get("role") == "team"), None) or \
+            next((e for e in self.d["elements"] if (e.get("champ") or {}).get("role") == "team"), None)
+        return el, TL.retouch_problem(el)
+
+    def poster_behind(self, el, size):
+        """El cartel sin el equipo (ni su sombra ni su reflejo) visto desde la foto: para «Sobre el cartel» del
+        pincel. Solo vista: no se guarda en nada."""
+        import copy
+        import cv2
+        from export_formats import qimage_to_array
+        d = copy.deepcopy(self.d)
+        drop = ("team", "shadow", "reflection")
+        for pg in d.get("pages", []):
+            pg["elements"] = [e for e in pg["elements"] if (e.get("champ") or {}).get("role") not in drop]
+        d["elements"] = [e for e in d["elements"] if (e.get("champ") or {}).get("role") not in drop]
+        sc = min(1.0, 1600 / max(d["w"], d["h"]))
+        img = qimage_to_array(G.render_image(d, G.ImageCache(), sc, True))[..., :3]
+        w, h = size
+        x0, y0, x1, y1 = el["champ"].get("trim") or [0, 0, w, h]
+        kx, ky = el["w"] / max(1, x1 - x0) * sc, el["h"] / max(1, y1 - y0) * sc
+        M = np.float32([[kx, 0, el["x"] * sc - x0 * kx], [0, ky, el["y"] * sc - y0 * ky]])
+        return cv2.warpAffine(np.ascontiguousarray(img), M, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                              borderMode=cv2.BORDER_REPLICATE)
+
+    def retouch_team(self, el=None, sync: bool = False, dialog=None) -> bool:
+        """«Repasar el recorte»: el pincel sobre la foto del equipo, partiendo de su máscara (sin recalcular nada).
+        Aplicar = un solo paso de Ctrl+Z (la máscara de antes vuelve con él); el equipo sigue donde estaba, con su
+        tamaño y giro, y su sombra y reflejo al día. Cancelar no cambia nada."""
+        import champions as CH
+        import team_light as TL
+        if el is None:
+            el, why = self.team_for_retouch()
+        else:
+            why = TL.retouch_problem(el)
+        if why:
+            QMessageBox.information(self, "Repasar el recorte", why)
+            return False
+        ch = el["champ"]
+        a8 = TL._read_l(ch["mask"])
+        h, w = a8.shape
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            rgb = TL.develop(ch["src"], (w, h))
+            poster = self.poster_behind(el, (w, h)) if rgb is not None else None
+        finally:
+            QApplication.restoreOverrideCursor()
+        if rgb is None:
+            QMessageBox.information(self, "Repasar el recorte", "No se pudo abrir la foto original del equipo.")
+            return False
+        if dialog is None:
+            from group_cutout_ui import GroupCutoutDialog
+            dlg = GroupCutoutDialog(self, rgb, sync=sync, base=a8.astype(np.float32) / 255, poster=poster)
+            if dlg.exec() != QDialog.Accepted or dlg.result is None:
+                return False
+            new_a = dlg.result[..., 3]
+        else:
+            new_a = dialog(rgb, a8, poster)                      # pruebas: el pincel, sin ventana
+            if new_a is None:
+                return False
+        old_trim = list(ch.get("trim") or [0, 0, w, h])
+        rec = os.path.join(G.designs_dir(self.cfg_dir), "recortes")
+        try:
+            rgba, trim = TL.retouched(el, rgb, new_a, rec)
+        except ValueError:
+            QMessageBox.information(self, "Repasar el recorte", "El recorte ha quedado vacío: no se aplica.")
+            return False
+        # el mismo sitio, tamaño y giro: la escala de antes (px del cartel por px de la foto) y la caja nueva
+        kx = el["w"] / max(1, old_trim[2] - old_trim[0])
+        ky = el["h"] / max(1, old_trim[3] - old_trim[1])
+        dx, dy = (trim[0] - old_trim[0]) * kx, (trim[1] - old_trim[1]) * ky
+        import math
+        r = math.radians(float(el.get("rot") or 0.0))
+        ox, oy = dx * math.cos(r) - dy * math.sin(r), dx * math.sin(r) + dy * math.cos(r)
+        box = dict(x=el["x"] + ox, y=el["y"] + oy, w=(trim[2] - trim[0]) * kx, h=(trim[3] - trim[1]) * ky)
+        feet = CH.feet_line(rgba[..., 3])
+        tmp = dict(el, x=box["x"], w=box["w"], y=box["y"], h=box["h"] * feet)
+        tmp["champ"] = dict(ch)
+        olds = [e for e in self.d["elements"] if (e.get("champ") or {}).get("role") in ("shadow", "reflection")]
+        at = min([self.d["elements"].index(e) for e in olds] or [self.d["elements"].index(el)])
+        under = CH.place_team(self.d, tmp, rgba, rec)
+        for e in olds:
+            self.d["elements"].remove(e)
+        for e in under:
+            e["rot"] = el.get("rot", 0.0)
+        el.update(path=tmp["path"], **box)
+        self.d["elements"][at:at] = under
+        self.rebuild()
+        self.commit()
+        return True
+
     def refresh_team_light(self) -> int:
         """Si la luz del equipo cambió en STUDIO o EDITS, lo revela otra vez con la misma máscara. Devuelve cuántos."""
         import team_light as TL
