@@ -514,7 +514,12 @@ class TattooView(QWidget):
         if not self.doc:
             return
         self.save_now()
-        self._set_doc(TS.duplicate(self.cfg, self.doc))
+        try:
+            new = TS.duplicate(self.cfg, self.doc)
+        except OSError as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", f"No se pudo duplicar el proyecto: {claro(e)}")
+            return
+        self._set_doc(new)
 
     def delete_project(self) -> None:
         if not self.doc:

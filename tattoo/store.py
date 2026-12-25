@@ -154,8 +154,40 @@ def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
     # las fotos corporales no se duplican: su consentimiento es del proyecto original
     new["privacy"] = {"body_photos": [], "consent": None, "ai_allowed": False}
     new["bodymaps"] = [m for m in new["bodymaps"] if not m["private"]]          # ni los escaneos de una persona
-    save(cfg_dir, new)
+    made = [dst]
+    try:
+        _own_paint(new, dst, made)
+        save(cfg_dir, new)
+    except OSError:                                                             # sin sitio o sin permiso: no queda media copia
+        for d in made:
+            shutil.rmtree(d, True)
+        raise
     return new
+
+
+def _own_paint(doc: dict, folder: str, made: list) -> None:
+    """Las capas de pintura de los dibujos están fuera del proyecto, en una carpeta por capa: cada dibujo copiado lleva las suyas (si no,
+    pintar en el original cambiaría la copia)."""
+    import flow_assets as FA
+    import vector_model as VM
+    import vector_raster as VRA
+    done = set()
+    same = {aid for aid, r in doc["assets"].items() if (r.get("mtime"), r.get("size")) == FA._stat(r["path"])}
+    for root, _d, names in os.walk(folder):
+        for n in names:
+            p = os.path.join(root, n)
+            if not n.lower().endswith(VM.EXT):
+                continue
+            try:
+                vd = VM.load(p)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):  # dañado: se copia tal cual
+                continue
+            if VRA.separate(vd, p, made=made):
+                VM.save(vd, p)
+                done.add(os.path.normcase(os.path.abspath(p)))
+    for aid, rec in doc["assets"].items():
+        if aid in same and os.path.normcase(os.path.abspath(rec["path"])) in done:
+            FA.update_link(doc, aid)                                            # el cambio es nuestro: que no avise de «modificado»
 
 
 SEALED, KEYFILE = ".sellado", "clave.bin"

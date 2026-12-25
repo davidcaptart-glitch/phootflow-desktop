@@ -162,6 +162,45 @@ class Copies(unittest.TestCase):
         self.assertEqual(files(a), was)
         self.both_ways(a, b)
 
+    def test_duplicar_un_proyecto_de_tattoo(self):
+        import flow_assets as FA
+        import tattoo.model as TM
+        import tattoo.store as TS
+        import work_copy as WC
+        d = TM.new_project("A")
+        rec = TM.new_vector_design(d, TS.designs_dir(self.tmp, d["id"]), "Rosa", 80, 80)
+        a = TM.design_asset(d, rec)["path"]
+        self.v.open_path(a)
+        self.fill()                                             # pintura, máscara y símbolo
+        FA.update_link(d, rec["asset"])
+        TS.save(self.tmp, d)
+        was = files(a)
+        c = TS.duplicate(self.tmp, d)
+        b = TM.design_asset(c, TM.design(c, rec["id"]))["path"]
+        self.assertEqual(files(a), was)
+        self.assertFalse(set(files(a)) & set(files(b)))
+        self.assertEqual([VRA.flatten(n)[0].tolist() for n in VRA.raster_nodes(VM.load(b))],
+                         [VRA.flatten(n)[0].tolist() for n in VRA.raster_nodes(VM.load(a))])
+        self.assertEqual((c["assets"][rec["asset"]]["mtime"], c["assets"][rec["asset"]]["size"]), FA._stat(b))
+        self.v.open_path(a)                                     # el fallo: pintar en el original antes de tocar la copia
+        copy_ = files(b)
+        self.paint_all()
+        self.assertEqual(files(b), copy_)
+        self.both_ways(a, b)
+        res = os.path.join(self.v.dir, "recursos", "raster")    # la copia de los atajos pasa por aquí: una carpeta por pintura, sin sobras
+        n = len(os.listdir(res))
+        WC.copy_work(self.tmp, TS.path_of(self.tmp, d["id"]))
+        self.assertEqual(len(os.listdir(res)) - n, len({x["src"] for x in VRA.everywhere(VM.load(a))}))
+        # sin sitio en el disco: ni media copia
+        keep, before = VRA.separate, len(TS.list_projects(self.tmp))
+        VRA.separate = lambda *_a, **_k: (_ for _ in ()).throw(OSError("lleno"))
+        try:
+            with self.assertRaises(OSError):
+                TS.duplicate(self.tmp, d)
+        finally:
+            VRA.separate = keep
+        self.assertEqual((len(TS.list_projects(self.tmp)), len(os.listdir(TS.projects_dir(self.tmp)))), (before, before))
+
     def test_duplicar_un_objeto_con_mascara(self):
         self.fill()
         v = self.v

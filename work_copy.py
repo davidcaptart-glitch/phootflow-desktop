@@ -270,6 +270,8 @@ class _Job:
             if not isinstance(p, str) or not p.lower().endswith(".pfvector") or not os.path.isfile(p):
                 continue
             if _key(p).startswith(_key(root) + os.sep):          # el dibujo ya es de la copia; faltan sus capas de pintura
+                if pkg == "tattoo":                              # su `duplicate` ya las separa
+                    continue
                 import vector_model as VM
                 doc = VM.load(p)
                 if not self._pixels(doc, p):
