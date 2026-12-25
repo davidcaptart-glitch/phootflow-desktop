@@ -10,6 +10,7 @@ import datetime as dt
 import os
 from collections import Counter
 
+import nightlife.model as NM
 import ratings as RT
 from celebration.photos import _load, _when, camera_name
 from workspaces import photo_sessions as PS
@@ -86,6 +87,22 @@ def collect(doc: dict) -> list[dict]:
     out = [p for s in doc["sessions"] for p in read_session(s)]
     out.sort(key=lambda p: (p["time"] is None, p["time"] or dt.datetime.min, p["key"]))
     return out
+
+
+def lost(doc: dict) -> list[dict]:
+    """Sesiones con algo ya decidido o enviado que hoy no se pueden leer: carpeta movida, disco sin conectar o el trabajo
+    de Events borrado. Mientras falten, sus fotos parecerían sobrar: no se quita ni se rehace nada."""
+    used = NM.used_sessions(doc)
+    return [s for s in doc["sessions"] if s["id"] in used and (not os.path.isdir(s["folder"]) or not isinstance(
+        _load(os.path.join(PS.out_dir(s), ".phootflow", "analisis.json")), dict))]
+
+
+def lost_text(doc: dict) -> str:
+    ls = lost(doc)
+    if not ls:
+        return ""
+    return ("No encuentro las fotos de " + " ni de ".join(f"«{s['label']}»" for s in ls) + ". Conecta su disco o, en «Fotos», "
+            "di dónde está ahora su carpeta. Hasta entonces no se quita ni se cambia nada.")
 
 
 # ------------------------------------------------------------------ la hora

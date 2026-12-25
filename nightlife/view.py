@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
 import flow_history as FH
 import icons as I
 import nightlife.cull_view as NCV
+import nightlife.delivery as ND
 import nightlife.hub as NH
 import nightlife.model as NM
 import nightlife.photos as NP
@@ -444,10 +445,19 @@ class NightlifeView(QWidget):
             ("  Actualizar", "refresh", self._refresh_photos, "Vuelve a contar las fotos analizadas, conservadas y exportadas")))
         VK.needs(self.t_sess, *[row.itemAt(i).widget() for i in (1, 2, 3)],
                  when=lambda: self._cur_session() is not None, tip="Elige antes una sesión de la tabla")
+        self.b_find = VK.button("Decir dónde está…", "ghost", "folder",
+                                "La carpeta se ha movido o ha cambiado de nombre: elige dónde está y sigue todo como estaba")
+        self.b_find.clicked.connect(lambda: self.find_session())
+        self.b_find.setVisible(False)
+        row.addWidget(self.b_find)
+        self.t_sess.itemSelectionChanged.connect(self._find_button)
+        self.s_lost = card.add(VK.note("", "warn"))
         return page
 
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
+        if key == "panel" and self.doc is not None:
+            self._refresh_panel()
         if key in ("panel", "photos"):
             self._refresh_stats()
         elif key in PHOTO_PAGES and self.doc is not None:
@@ -772,6 +782,11 @@ class NightlifeView(QWidget):
         d = QFileDialog.getExistingDirectory(self, "Carpeta de la sesión", self.qs.value("nightlife/dir", ""))
         if not d:
             return
+        old = NM.missing_like(self.doc, d)
+        if old is not None and self._ask(f"En esa carpeta están las fotos de «{old['label']}», que no se encontraba. ¿Es la "
+                                         "misma, en otro sitio? Así no se pierde lo que ya has decidido."):
+            self.find_session(d, old)
+            return
         who, ok = self._ask_photographer()
         if not ok:
             return
@@ -807,7 +822,7 @@ class NightlifeView(QWidget):
             QMessageBox.warning(self, TITLE, "La carpeta de destino no puede estar dentro de la de origen.")
             return
         self.qs.setValue("nightlife/dir", base)
-        dlg = QProgressDialog(f"Copiando {n} archivo(s) a\n{dest}", "Cancelar", 0, n, self)
+        dlg = QProgressDialog(f"Copiando {NM.count(n, 'archivo')} a\n{dest}", "Cancelar", 0, n, self)
         dlg.setWindowTitle("Importar fotos")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(300)
@@ -862,13 +877,38 @@ class NightlifeView(QWidget):
         if s and os.path.isdir(s["folder"]):
             QDesktopServices.openUrl(QUrl.fromLocalFile(s["folder"]))
 
+    def _find_button(self) -> None:
+        s = self._cur_session()
+        self.b_find.setVisible(s is not None and not os.path.isdir(s["folder"]))
+
+    def find_session(self, folder: str = "", s: dict | None = None) -> bool:
+        """La carpeta de una sesión está en otro sitio: cambia solo dónde está (retiradas, menores y lo enviado siguen)."""
+        s = s or self._cur_session()
+        if s is None:
+            return False
+        folder = folder or QFileDialog.getExistingDirectory(self, f"¿Dónde está ahora «{s['label']}»?",
+                                                            os.path.dirname(os.path.dirname(s["folder"])))
+        if not folder:
+            return False
+        try:
+            old = NM.moved_session(self.doc, s["id"], folder)
+        except (OSError, ValueError) as e:
+            self._info(claro(e))
+            return False
+        from workspaces import photo_delivery as FD
+        FD.moved(self.cfg, old, s["folder"])                 # lo compartido y las respuestas, también
+        self._changed("Carpeta en otro sitio")
+        self.save_now()
+        self._refresh_stats()
+        return True
+
     def unlink_session(self) -> None:
         s = self._cur_session()
         if s is None:
             return
-        r = QMessageBox.question(self, TITLE, f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen "
-                                 f"en su carpeta:\n{s['folder']}")
-        if r == QMessageBox.Yes and NM.unlink_session(self.doc, s["id"]):
+        if self._ask(f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen en su carpeta:\n{s['folder']}" + (
+                "" if os.path.isdir(s["folder"]) else "\n\nSi solo la has movido de sitio, di que no y usa «Decir dónde está…».")) \
+                and NM.unlink_session(self.doc, s["id"]):
             self._changed("Quitar una sesión")
             self._refresh_stats()
 
@@ -925,28 +965,42 @@ class NightlifeView(QWidget):
             b.setEnabled(step["state"] != "unavailable")
             b.setToolTip(step["detail"])
             target = {"event": "event", "photos": "photos", "analysis": "photos", "export": "photos",
-                      "delivery": "gallery"}.get(step["key"])
+                      "look": "look", "delivery": "gallery"}.get(step["key"])
             if target:
                 b.clicked.connect(lambda _=False, t=target: self.show_section(t))
             self.steps_row.addWidget(b)
         t = NM.totals(self._stats)
-        parts = [f"{t['sessions']} sesión(es)", f"{t['photos']} foto(s)"]
+        parts = [NM.count(t["sessions"], "sesión", "sesiones"), NM.count(t["photos"], "foto")]
         if t["analyzed"]:
-            parts.append(f"{t['analyzed']} analizada(s)")
+            parts.append(NM.count(t["analyzed"], "analizada"))
         if t["reviewed"]:
-            parts.append(f"{t['kept']} conservada(s)")
+            parts.append(NM.count(t["kept"], "conservada"))
         if t["exported"]:
-            parts.append(f"{t['exported']} exportada(s)")
+            parts.append(NM.count(t["exported"], "exportada"))
         if d["artists"]:
-            parts.append(f"{len(d['artists'])} artista(s)")
+            parts.append(NM.count(len(d["artists"]), "artista"))
         self.p_summary.setText("  ·  ".join(parts))
         warn = []
         if t["missing"]:
-            warn.append(f"⚠ {t['missing']} sesión(es) con la carpeta movida o desconectada")
-        if d["privacy"]["minors"]:
-            warn.append("Hay menores en el evento: revisa la publicación de cada foto")
+            warn.append(NP.lost_text(d) or "No se encuentra la carpeta de " + NM.count(t["missing"], "sesión", "sesiones") +
+                        ". Míralo en «Fotos».")
+        out = self.exposed()
+        if out:
+            warn.append(ND.exposed_text(out) + " Ponla al día o quita el acceso.")
+        if d["privacy"]["minors"] and not d["minor_photos"]:
+            warn.append("Hay menores en el evento y no has marcado en qué fotos salen: hazlo en «Privacidad».")
         self.p_warn.setText("\n".join(warn))
         self.p_warn.setVisible(bool(warn))
+
+    def exposed(self) -> list[dict]:
+        """Lo ya compartido que hoy no podría salir. Con el panel a la vista y algo enviado; si no, no se lee nada."""
+        d = self.doc
+        if d is None or self.frame.current() != "panel" or not any(x.get("ref") for x in d["galleries"] + d["deliveries"]):
+            return []
+        try:
+            return ND.exposed(self.cfg, d, NP.collect(d))
+        except (OSError, ValueError):
+            return []
 
     def _refresh_event(self) -> None:
         if self.doc is None:
@@ -1017,8 +1071,13 @@ class NightlifeView(QWidget):
                     it.setToolTip(f"Fotos: {s['folder']}\nEditadas: {st['out']}")
                 self.t_sess.setItem(r, c, it)
         t = NM.totals(stats)
-        self.s_total.setText(f"{t['sessions']} sesión(es) · {t['photos']} foto(s) · {t['analyzed']} analizada(s) · "
-                             f"{t['exported']} exportada(s)" if sessions else
+        self._find_button()
+        lost = [s["label"] for s, st in zip(sessions, stats) if not st["exists"]]
+        self.s_lost.setText("No se encuentra " + ", ".join(f"«{x}»" for x in lost) + ". Si se ha movido, elígela en la tabla y pulsa "
+                            "«Decir dónde está…»: no se pierde nada. Si está en otro disco, conéctalo." if lost else "")
+        self.s_lost.setVisible(bool(lost))
+        self.s_total.setText(" · ".join((NM.count(t["sessions"], "sesión", "sesiones"), NM.count(t["photos"], "foto"),
+                                         NM.count(t["analyzed"], "analizada"), NM.count(t["exported"], "exportada"))) if sessions else
                              "Sin sesiones todavía: importa las fotos de la tarjeta o enlaza una carpeta.")
 
     def _fill_events(self) -> None:
@@ -1026,7 +1085,7 @@ class NightlifeView(QWidget):
         rows = NM.search(STORE.list_projects(self.cfg), self.search.text())
         for p in rows:
             bits = [x for x in (p.get("date"), NM.EVENT_TYPES.get(p.get("type"), ""), p.get("venue")) if x]
-            it = QListWidgetItem(f"{p['name']}\n{' · '.join(bits)}  ·  {p.get('sessions', 0)} sesión(es)")
+            it = QListWidgetItem(f"{p['name']}\n{' · '.join(bits)}  ·  " + NM.count(p.get("sessions", 0), "sesión", "sesiones"))
             it.setData(Qt.UserRole, p["id"])
             if self.doc and p["id"] == self.doc["id"]:
                 f = it.font()

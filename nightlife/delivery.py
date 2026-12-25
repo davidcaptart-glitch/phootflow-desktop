@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import shutil
 import time
 
@@ -31,6 +32,7 @@ WAYS = {"link": "Con un enlace", "mail": "Por correo a personas concretas"}
 KINDS = {"promoter": "Promotora", "venue": "Sala", "artist": "Artista", "other": "Otra persona"}
 CLOSE = 0.10                 # ancho de una cara (parte de la foto) a partir del cual es un primer plano
 NotAllowed = FD.NotAllowed
+LEFT_OUT = "La dejaste fuera."
 USES = {
     "full": {"name": "Entrega completa", "size": "A su tamaño, sin marca de agua"},
     "instagram": {"name": "Instagram vertical", "size": "1080 × 1350", "box": [1080, 1350], "ratio": "4:5"},
@@ -98,7 +100,7 @@ def plan(cfg: str, doc: dict, r: dict, rows: list[dict]) -> dict:
         elif doc["privacy"]["minors"] and doc["minor_photos"].get(k) == "":
             out.append((p, "Sale un menor y nadie ha firmado."))
         elif said.get(k) is False:
-            out.append((p, "La dejaste fuera."))
+            out.append((p, LEFT_OUT))
         elif r["kind"] == "artist" and _posing(p) and k not in said:
             doubt.append(p)
         else:
@@ -110,6 +112,11 @@ def plan(cfg: str, doc: dict, r: dict, rows: list[dict]) -> dict:
     if n:
         notes.append(f"{n} sin editar todavía: salen con el revelado de partida.")
     return {"ok": ok, "out": out, "doubt": doubt, "notes": notes}
+
+
+def signature(p: dict) -> str:
+    from celebration.album import signature as sig
+    return sig(p)
 
 
 def _delivered(p: dict) -> str:
@@ -180,6 +187,8 @@ def publish(drive, cfg: str, doc: dict, r: dict, rows: list[dict], way: str = "l
     from collab.transport import person_share as PSH
     if doc["privacy"]["private"] and way != "mail":
         raise NotAllowed(PRIVATE)
+    if NP.lost_text(doc):
+        raise NotAllowed(NP.lost_text(doc))
     p = plan(cfg, doc, r, rows)
     if p["doubt"]:
         raise NotAllowed(f"Faltan {len(p['doubt'])} fotos por revisar.")
@@ -220,8 +229,39 @@ def publish(drive, cfg: str, doc: dict, r: dict, rows: list[dict], way: str = "l
         shutil.rmtree(tmp, ignore_errors=True)
     out["entry"] = {"id": NM.new_id("g"), "at": time.time(), "who": r["id"], "name": r["name"], "ref": ref, "way": way,
                     "title": title, "url": out.get("url", ""), "photos": [x["key"] for x, _f in done],
+                    "sigs": {x["key"]: signature(x) for x, _f in done},
                     "people": [x["email"] for x in people or []] if way == "mail" else []}
     return out
+
+
+def edited(entry: dict, ok: list[dict]) -> list[dict]:
+    """Las que se han editado después de enviarlas: esa persona ha visto (y quizá elegido) la de antes."""
+    sigs = entry.get("sigs") or {}
+    return [x for x in ok if x["key"] in sigs and signature(x) != sigs[x["key"]]]
+
+
+def exposed(cfg: str, doc: dict, photos: list[dict]) -> list[dict]:
+    """De cada enlace abierto, las fotos que hoy no podrían salir (un menor marcado después, un «no» en LIBRARY…):
+    [{what, name, who, rows}]. Solo mira."""
+    by, out = {p["key"]: p for p in photos}, []
+    path = {os.path.normcase(p["path"]): p for p in photos}
+    for e, what in [(g, "galería") for g in doc["galleries"]] + [(e, "entrega") for e in doc["deliveries"]]:
+        if not any(r["revoked_at"] is None for r in FD.links(cfg, MODULE, [e.get("ref")] if e.get("ref") else [])):
+            continue
+        last = set(e.get("sent") or [])
+        rs = [by[k] for k in e.get("photos") or [] if k in by] if what == "galería" else list({
+            p["key"]: p for f in e.get("files") or [] if f["path"] in last and (p := path.get(os.path.normcase(f["source"])))
+        }.values())
+        r = {"id": e["who"], "kind": "other"}
+        bad = [p for p, why in plan(cfg, doc, r, rs)["out"] if why != LEFT_OUT]
+        if bad:
+            out.append({"what": what, "name": e.get("name") or "", "who": e["who"], "rows": bad})
+    return out
+
+
+def exposed_text(out: list[dict]) -> str:
+    return "\n".join(f"La {x['what']} compartida con {x['name']} tiene {NM.count(len(x['rows']), 'foto')} que ya no "
+                     f"{'debería' if len(x['rows']) == 1 else 'deberían'} estar." for x in out)
 
 
 def record_gallery(doc: dict, entry: dict) -> None:
@@ -267,8 +307,11 @@ def _known(doc: dict) -> dict:
 
 
 def export(cfg: str, doc: dict, r: dict, rows: list[dict], uses: list[str], progress=None, cancel=lambda: False,
-           faces=FD.find_face) -> dict:
-    """Escribe la entrega de una persona: una carpeta por medida. No toca el evento: `record_delivery` lo apunta."""
+           faces=FD.find_face, send=None) -> dict:
+    """Escribe la entrega de una persona: una carpeta por medida. Al repetirla, cada foto conserva su número y las copias de
+    las que ya no van (hechas aquí y sin cambiar) se mandan a la Papelera (`send`). No toca el evento: `record_delivery`."""
+    if NP.lost_text(doc):
+        raise NotAllowed(NP.lost_text(doc))
     p = plan(cfg, doc, r, rows)
     if p["doubt"]:
         raise NotAllowed(f"Faltan {len(p['doubt'])} fotos por revisar en «Galería».")
@@ -291,17 +334,63 @@ def export(cfg: str, doc: dict, r: dict, rows: list[dict], uses: list[str], prog
     if "press" in specs:
         specs["press"]["credit"] = lambda x: {"author": author(doc, x), "caption": place}
     base, root = FD._clean_name(doc["name"]) or "Noche", folder_of(doc, r)
-    res = FD.write_files(rows, specs, lambda x, i, u: os.path.join(root, USES[u]["name"], f"{base} - {i + 1:03d}.jpg"),
-                         _known(doc), faces, progress, cancel)
+    mine = [f for f in (delivery_for(doc, r["id"]) or {}).get("files") or [] if f["profile"] in ok and
+            os.path.normcase(f["path"]).startswith(os.path.normcase(root) + os.sep)]
+    had = {(os.path.normcase(f["source"]), f["profile"]): f["path"] for f in mine}
+    top: dict = {}                                      # el último número puesto en cada medida
+    for (_s, u), p2 in had.items():
+        m = re.search(r" - (\d+)(?:-\d+)?\.jpg$", p2, re.I)
+        top[u] = max(top.get(u, 0), int(m.group(1)) if m else 0)
+
+    def dest(x, _i, u):
+        old = had.get((os.path.normcase(x["path"]), u))
+        if old:
+            return old
+        top[u] = top.get(u, 0) + 1
+        return os.path.join(root, USES[u]["name"], f"{base} - {top[u]:03d}.jpg")
+    res = FD.write_files(rows, specs, _once(dest), _known(doc), faces, progress, cancel)
+    res["gone"] = []
+    if not res["cancelled"] and not res["errors"]:
+        now = {os.path.normcase(f["path"]) for f in res["files"]} | {os.path.normcase(x["path"]) for x in lost}
+        rest = [f["path"] for f in mine if FD.same_file(f) and os.path.normcase(f["path"]) not in now and os.path.normcase(f["source"]) not in now]
+        if rest:
+            try:
+                (send or _trash)(rest)
+            except OSError:
+                pass
+            res["gone"] = [x for x in rest if not os.path.exists(x)]
+            if res["gone"]:
+                n = len(res["gone"])
+                res["notes"].append(f"{NM.count(n, 'copia')} de fotos que ya no van, a la Papelera.")
+            if len(res["gone"]) < len(rest):
+                res["notes"].append(f"{NM.count(len(rest) - len(res['gone']), 'copia')} de fotos que ya no van "
+                                    "siguen en la carpeta: no se han podido quitar.")
     if lost:
         res["notes"].append(f"{len(lost)} no salen: su original está en el ZIP. Recupéralo en Events.")
     return dict(res, uses=ok, out=out, folder=root, left=p["out"])
 
 
+def _once(dest):
+    """`write_files` pregunta el destino más de una vez (para el disco): el mismo para la misma foto y medida."""
+    seen: dict = {}
+
+    def ask(x, i, u):
+        k = (x["key"], u)
+        if k not in seen:
+            seen[k] = dest(x, i, u)
+        return seen[k]
+    return ask
+
+
+def _trash(paths: list[str]) -> None:
+    import engine as E
+    E.send_to_trash(paths)
+
+
 def record_delivery(doc: dict, r: dict, res: dict) -> dict | None:
     if not res["files"]:
         return None
-    new = {os.path.normcase(f["path"]) for f in res["files"]}
+    new = {os.path.normcase(f["path"]) for f in res["files"]} | {os.path.normcase(p) for p in res.get("gone") or []}
     for d in doc["deliveries"]:
         d["files"] = [f for f in d.get("files") or [] if os.path.normcase(f["path"]) not in new]
     old = next((d for d in doc["deliveries"] if d.get("who") == r["id"]), None)
@@ -323,6 +412,8 @@ def publish_delivery(drive, cfg: str, doc: dict, r: dict, entry: dict, photos: l
     if doc["privacy"]["private"]:
         raise NotAllowed("Es un evento privado: la entrega final se guarda en una carpeta de este equipo. Por Drive solo "
                          "salen las galerías por correo.")
+    if NP.lost_text(doc):
+        raise NotAllowed(NP.lost_text(doc))
     last = set(entry.get("last") or [])
     files = [f for f in entry["files"] if f["path"] in last]
     by = {os.path.normcase(p["path"]): p for p in photos}
@@ -342,5 +433,5 @@ def publish_delivery(drive, cfg: str, doc: dict, r: dict, entry: dict, photos: l
     ref = ref_of(doc, r["id"], "delivery")
     out = MS.publish(drive, cfg, MODULE, ref, title or f"{doc['name']} · {r['name']}", items, kind="delivery",
                      profile="delivery", days=days, comments=comments, progress=progress, prune=True)
-    entry["ref"], entry["url"] = ref, out["url"]
+    entry["ref"], entry["url"], entry["sent"] = ref, out["url"], [f["path"] for f in files]
     return out

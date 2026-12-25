@@ -349,6 +349,9 @@ class PrivacySection(QObject):
         self.v._changed("Marcar menores")
         self.set_mode("remove")
         self.h.loaded.emit()
+        out = ND.exposed(self.h.cfg, d, self.h.photos)
+        if out:
+            self.v._info(ND.exposed_text(out) + "\n\nEstá en «Galería» y «Entrega»: ponlas al día o quita el acceso.")
 
     def again(self) -> None:
         self.last = None

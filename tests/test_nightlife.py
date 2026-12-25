@@ -343,7 +343,7 @@ class TestVista(Tmp):
         v.show_section("photos")
         self.assertEqual(v.frame.current(), "photos")
         self.assertEqual((v.t_sess.rowCount(), v.t_sess.item(0, 2).text()), (1, "1"))
-        self.assertIn("1 foto(s)", v.p_summary.text())
+        self.assertIn("1 foto ", v.p_summary.text())
         # duplicar para otra noche: ficha y artistas sí, sesiones no
         v.duplicate_event()
         self.assertNotEqual(v.doc["id"], doc["id"])

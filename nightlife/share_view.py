@@ -358,8 +358,10 @@ class ShareSection(QObject):
         self.mails.setVisible(way == "mail")
         self.way_note.setText(ND.PRIVATE if private else "Solo la abren esas personas, con su cuenta. Siempre con marca de agua."
                               if way == "mail" else "La abre cualquiera que tenga el enlace, también si lo reenvían.")
-        self.notes.setText("\n".join("• " + t for t in p["notes"]))
-        self.notes.setVisible(bool(p["notes"]))
+        self.lost = NH.NP.lost_text(d)                    # sin una carpeta no se sabe qué sobra: no se toca lo compartido
+        notes = ([self.lost] if self.lost else []) + p["notes"]
+        self.notes.setText("\n".join("• " + t for t in notes))
+        self.notes.setVisible(bool(notes))
         self.c_doubt.setVisible(k > 0)
         self.d_text.setText(f"<b style='color:{theme.WARN}'>{NH.n_photos(k)} por revisar.</b> Sale gente de cerca y no se sabe "
                             f"si es público. ¿{'La' if k == 1 else 'Las'} envías? Pulsa una para dejar fuera solo esa.")
@@ -379,8 +381,8 @@ class ShareSection(QObject):
         self._fill_link(way)
         self._fill_answers()
         self.b_send.setText("Poner al día la galería…" if self.now else "Enviar la galería…")
-        self.b_send.setEnabled(n > 0 and k == 0)
-        self.b_send.setToolTip("Antes, revisa las fotos dudosas" if k else "")
+        self.b_send.setEnabled(n > 0 and k == 0 and not self.lost)
+        self.b_send.setToolTip(self.lost or ("Antes, revisa las fotos dudosas" if k else ""))
 
     def _fill_mark(self, way: str) -> None:
         import protection.profiles as PF
@@ -409,11 +411,16 @@ class ShareSection(QObject):
                           (" · pendiente de quitar el acceso" if state == "pending" else ""))
         self.b_copy.setVisible(bool(rec.get("url")))
         old, ok = set(g.get("photos") or []), {x["key"] for x in self.plan["ok"]}
-        gone, new = len(old - ok), len(ok - old)
+        gone, new = (0, 0) if self.lost else (len(old - ok), len(ok - old))
         bits = ([f"{gone} de las enviadas ya no {'debería' if gone == 1 else 'deberían'} estar"] if gone else []) + \
             ([f"{new} sin enviar"] if new else [])
-        self.stale.setText(" y ".join(bits) + ". Pon al día la galería.")
-        self.stale.setVisible(bool(bits))
+        text = [" y ".join(bits) + ". Pon al día la galería" + (" o quita el acceso." if gone else ".")] if bits else []
+        ed = ND.edited(g, self.plan["ok"])
+        if ed:
+            text.append(f"Has editado {NH.n_photos(len(ed))} después de {'enviarla' if len(ed) == 1 else 'enviarlas'}: lo que han "
+                        "visto es lo de antes. Pon al día la galería si quieres que lo vean.")
+        self.stale.setText("\n".join(text))
+        self.stale.setVisible(bool(text))
 
     # ------------------------------------------------------------------ revisar y enviar
     def cur_way(self) -> str:
@@ -629,13 +636,17 @@ class ShareSection(QObject):
                             f"{NH.n_photos(m, 'medida', 'medidas')}. Los originales no se tocan.")
         bad = [f"{len(p['doubt'])} por revisar en «Galería»."] if p["doubt"] else []
         bad += [f"{ND.USES[u]['name']}: {why}" for u in us for ok, why in [ND.use_state(self.doc, u, p["ok"])] if not ok]
-        bad += [f"{len(p['out'])} no salen."] if p["out"] else []
+        bad += [f"No {'sale' if len(p['out']) == 1 else 'salen'} {len(p['out'])}."] if p["out"] else []
+        bad = ([self.lost] if self.lost else []) + bad
+        out = [x for x in ND.exposed(self.h.cfg, self.doc, self.h.photos) if x["what"] == "entrega" and x["who"] == r["id"]]
+        if out:
+            bad.insert(0, ND.exposed_text(out) + " Prepárala otra vez y vuelve a compartirla, o quita el acceso.")
         self.f_warn.setText("\n".join(bad + p["notes"]))
         self.f_warn.setVisible(bool(bad or p["notes"]))
-        self.b_make.setEnabled(n > 0 and m > 0 and not p["doubt"])
+        self.b_make.setEnabled(n > 0 and m > 0 and not p["doubt"] and not self.lost)
         e, link = ND.delivery_for(self.doc, r["id"]), self._delivery_link()
         ready, private = bool(e and e["files"]), self.doc["privacy"]["private"]
-        self.b_share.setEnabled(ready and not private)
+        self.b_share.setEnabled(ready and not private and not self.lost)
         self.b_share.setToolTip("Es un evento privado: la entrega se queda en la carpeta" if private else "" if ready else
                                 "Prepárala antes en una carpeta")
         self.b_folder.setVisible(ready)
@@ -659,7 +670,7 @@ class ShareSection(QObject):
             t += f"{NH.n_photos(len(res['files']), 'archivo', 'archivos')} en «{NH.folder_label(res['folder'])}»."
             extra = [f"{a}: {b}" for a, b in res["out"]] + res["notes"] + [str(x) for x in res["errors"]]
             self.v._info("\n".join([t] + extra))
-        self.h.start(lambda pr, ca: ND.export(cfg, snap, r, rows, us, pr, ca), len(rows) * len(us),
+        self.h.start(lambda pr, ca: ND.export(cfg, snap, r, rows, us, pr, ca, send=self.h.trash), len(rows) * len(us),
                      "Preparando la entrega…", done)
 
     def share(self) -> None:
@@ -680,7 +691,7 @@ class ShareSection(QObject):
 
         def done(out, err):
             if out:
-                e["ref"], e["url"] = work["ref"], work["url"]
+                e["ref"], e["url"], e["sent"] = work["ref"], work["url"], work["sent"]
                 NV.log(cfg, d, "delivery", f"{r['name']} · con enlace", NH.n_photos(n, "archivo", "archivos"))
                 self.h.keep(d, "Compartir la entrega")
             self.refresh()

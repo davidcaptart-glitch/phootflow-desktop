@@ -20,6 +20,7 @@ import re
 import time
 import uuid
 
+from celebration.model import count, rebase
 from workspaces import photo_sessions as PS
 
 FORMAT = "phootflow-nightlife"
@@ -35,8 +36,8 @@ EVENT_TYPES = {
 DEFAULT_TYPE = "club"
 CULL_KINDS = ("club", "concert", "festival", "press")      # tipo de noche del descarte (`nightlife.cull`)
 CULL_OF = {"concert": "concert", "live_music": "concert", "show": "concert", "cultural": "concert", "festival": "festival"}
-PER_NIGHT = {"sessions": list, "galleries": list, "deliveries": list, "pending": list, "withdrawn": dict, "minor_photos": dict,
-             "said": dict, "cull": dict}      # lo de esas fotos: otra noche en la misma sala empieza sin ello
+PER_NIGHT = {"sessions": list, "unlinked": list, "galleries": list, "deliveries": list, "pending": list, "withdrawn": dict,
+             "minor_photos": dict, "said": dict, "cull": dict}      # lo de esas fotos: otra noche en la misma sala empieza sin ello
 HAPPENED = ("galleries", "deliveries", "withdrawn", "pending")      # lo que ya pasó: deshacer no lo cambia
 ROLES = {"artist": "Artista", "dj": "DJ", "band": "Grupo", "host": "Presentador", "performer": "Actuación"}
 
@@ -177,6 +178,8 @@ def normalize(doc: dict) -> dict:
     d["withdrawn"] = {str(k): {"at": _num(v.get("at"), now), "who": _text(v.get("who"), 120), "id": _text(v.get("id"), 40)}
                       for k, v in _dict(d.get("withdrawn")).items() if isinstance(v, dict)}
     d["pending"] = [x for x in d.get("pending") or [] if isinstance(x, dict) and x.get("link")]
+    d["unlinked"] = [x for x in d.get("unlinked") or [] if isinstance(x, dict) and isinstance(x.get("folder"), str) and
+                     isinstance(x.get("names"), dict) and isinstance(x.get("id"), str)]
     c = _dict(d.get("cull"))
     d["cull"] = {"kind": c.get("kind") if c.get("kind") in CULL_KINDS else CULL_OF.get(d["type"], "club"),
                  **{k: bool(c.get(k, True)) for k in ("flash", "motion", "dark")},
@@ -246,14 +249,94 @@ def link_session(doc: dict, folder: str, label: str = "", photographer: str = ""
                  origin: str = "link") -> dict:
     """Enlaza una carpeta de sesión (no se copia ni se toca). Si ya estaba enlazada devuelve la que había."""
     s = PS.link(doc["sessions"], folder, label=label, photographer=photographer, out=out, origin=origin)
+    _again(doc, s)
     if photographer and photographer not in doc["photographers"]:
         doc["photographers"].append(photographer)
     return s
 
 
 def unlink_session(doc: dict, sid: str) -> bool:
-    """Quita el enlace. Las fotos y lo editado siguen en su carpeta."""
+    """Quita el enlace. Las fotos y lo editado siguen en su carpeta. Se recuerda qué fotos eran las retiradas y las de menores:
+    si la carpeta se vuelve a enlazar, siguen sin poder salir."""
+    s = session(doc, sid)
+    names = {n: _size(os.path.join(s["folder"], n)) for n in _names_of(doc, sid)} if s else {}
+    if names:
+        doc["unlinked"].append({"id": sid, "folder": s["folder"], "names": names})
     return remove_item(doc, "sessions", sid)
+
+
+def _size(path: str) -> int:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return -1                                             # no se sabe
+
+
+def _keys(doc: dict):
+    """Todas las claves «sesión/foto» de las que se ha decidido algo."""
+    yield from doc["withdrawn"]
+    yield from doc["minor_photos"]
+    yield from doc["cull"]["mine"]
+    for v in doc["said"].values():
+        yield from v
+    for g in doc["galleries"]:
+        yield from g.get("photos") or []
+
+
+def _names_of(doc: dict, sid: str) -> set:
+    return {k.split("/", 1)[1] for k in _keys(doc) if k.startswith(sid + "/")}
+
+
+def used_sessions(doc: dict) -> set:
+    used = {k.split("/", 1)[0] for k in _keys(doc)}
+    src = [os.path.normcase(f.get("source") or "") for e in doc["deliveries"] for f in e.get("files") or []]
+    return used | {s["id"] for s in doc["sessions"] if any(x.startswith(os.path.normcase(s["folder"]) + os.sep) for x in src)}
+
+
+def same_photos(folder: str, names: dict) -> bool:
+    """¿Están en `folder` casi todas esas fotos ({nombre: tamaño, −1 = no se sabe})? Otra tarjeta también tiene un DSC0001."""
+    hit = sum((n := _size(os.path.join(folder, x))) >= 0 and size in (-1, n) for x, size in names.items())
+    return bool(names) and hit * 2 >= len(names)
+
+
+def _again(doc: dict, s: dict) -> None:
+    """La carpeta recién enlazada es una que ya estuvo: recupera su id, del que cuelga lo que se decidió."""
+    for x in doc["unlinked"]:
+        if same_photos(s["folder"], x["names"]) and not any(y["id"] == x["id"] for y in doc["sessions"]):
+            s["id"] = x["id"]
+            doc["unlinked"].remove(x)
+            return
+
+
+def missing_like(doc: dict, folder: str) -> dict | None:
+    """La sesión que no se encuentra y cuyas fotos están en `folder`."""
+    return next((s for s in doc["sessions"] if not os.path.isdir(s["folder"]) and
+                 same_photos(folder, dict.fromkeys(_names_of(doc, s["id"]), -1))), None)
+
+
+def moved_session(doc: dict, sid: str, folder: str) -> str:
+    """La carpeta de una sesión está ahora en `folder`: cambia solo dónde está. Devuelve la de antes."""
+    s = session(doc, sid)
+    if s is None:
+        raise KeyError(sid)
+    if os.path.isdir(s["folder"]):
+        raise ValueError(f"«{s['label']}» sigue en su sitio: no hace falta cambiarla.")
+    names = dict.fromkeys(_names_of(doc, sid), -1)
+    if names and os.path.isdir(folder) and not same_photos(folder, names):
+        raise ValueError("En esa carpeta no están las fotos con las que ya has trabajado. Elige la que tenías enlazada como "
+                         f"«{s['label']}».")
+    old = s["folder"]
+    PS.relink(doc["sessions"], s, folder)
+    new = s["folder"]
+    for e in doc["deliveries"]:
+        e["folder"] = rebase(e.get("folder") or "", old, new)
+        for k in ("last", "sent"):
+            e[k] = [rebase(p, old, new) for p in e.get(k) or []]
+        for f in e.get("files") or []:
+            f["path"], f["source"] = rebase(f["path"], old, new), rebase(f["source"], old, new)
+    for x in doc["pending"]:
+        x["paths"] = sorted(os.path.normcase(rebase(p, old, new)) for p in x.get("paths") or [])
+    return old
 
 
 session_stats = PS.stats
@@ -282,14 +365,14 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
             "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "look": False,
             "export": t["exported"] > 0, "delivery": bool(doc["deliveries"] or doc["galleries"])}
     detail = {"event": " · ".join(x for x in (doc["date"], doc["venue"]["name"]) if x) or "Pon la fecha o el recinto",
-              "photos": f"{t['photos']} foto(s) en {t['sessions']} sesión(es)" if t["photos"]
+              "photos": f"{count(t['photos'], 'foto')} en {count(t['sessions'], 'sesión', 'sesiones')}" if t["photos"]
               else "Importa o enlaza una sesión",
-              "analysis": f"{t['analyzed']} analizada(s)" + (f", {t['kept']} conservada(s)" if t["kept"] else "")
+              "analysis": count(t["analyzed"], "analizada") + (", " + count(t["kept"], "conservada") if t["kept"] else "")
               if t["analyzed"]
               else "Abre la sesión en EVENTS",
-              "look": "Llegará aquí; hoy, los presets «Noche» de STUDIO", "export": f"{t['exported']} exportada(s)" if t["exported"]
+              "look": "Llegará aquí; hoy, los presets «Noche» de STUDIO", "export": count(t["exported"], "exportada") if t["exported"]
               else "Exporta desde EVENTS",
-              "delivery": f"{len(doc['galleries'])} galería(s), {len(doc['deliveries'])} entrega(s)"
+              "delivery": f"{count(len(doc['galleries']), 'galería')}, {count(len(doc['deliveries']), 'entrega')}"
               if doc["galleries"] or doc["deliveries"] else "Envía una galería o prepara una entrega"}
     out, nxt = [], False
     for key, label in STEPS:
