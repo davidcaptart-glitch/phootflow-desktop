@@ -1,0 +1,198 @@
+"""Lo que hay en la entrega sigue a lo decidido: rehacer lo cambiado, apartar lo descartado y no tocar lo demás (`export_state`)."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import engine as E  # noqa: E402
+import export_state as ES  # noqa: E402
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.out = os.path.join(self.d, "Editadas")
+        rng = np.random.default_rng(1)
+        for i in range(4):
+            Image.fromarray(rng.integers(60, 190, (60, 90, 3), np.uint8)).save(os.path.join(self.d, f"A{i}.jpg"))
+        self.ph = E.list_photos(self.d)
+        for p in self.ph:
+            p.thumb = b"x"
+            p.crops = {"Original": (0, 0, 1, 1), "4:5": (.2, 0, .73, 1)}
+        self.st = E.Settings(sizes=["max"], ratios=["4:5"], workers=1, style_sig="deporte")
+
+    def tearDown(self):
+        shutil.rmtree(self.d, True)
+
+    def export(self, st=None):
+        """Como la ventana: lo cambiado se rehace, lo descartado se aparta."""
+        st = st or self.st
+        pl = ES.plan(self.ph, st, self.out)
+        ES.redo(self.out, pl.all)
+        moved = ES.retire(self.out, self.ph)
+        return E.export_many([p for p in self.ph if p.keep], st, self.out), moved
+
+    def jpg(self, i, *sub):
+        return os.path.join(self.out, *(sub or ("Entrega", "Color")), f"A{i}.jpg")
+
+
+class Changes(Base):
+    def test_nothing_changed_nothing_done(self):
+        self.assertEqual(self.export()[0], 8)
+        self.assertEqual(self.export(), (0, []))
+        # lo que se calcula solo (curva, recorte automático, hilos, ZIP) no obliga a rehacer
+        self.ph[0].ev, self.ph[1].best = 0.4, "4:5"
+        self.st.style, self.st.workers, self.st.archive_originals, self.st.write_xmp = {"lut": [1, 2], "contrast": .3}, 2, False, False
+        self.assertEqual(self.export(), (0, []))
+
+    def test_each_decision_redoes_only_its_photo(self):
+        self.export()
+        for change in (lambda p: (setattr(p, "best", "4:5"), p.hand.update(best=True)), lambda p: setattr(p, "look", "Vintage"),
+                       lambda p: (p.crops.update({E.CUSTOM_CROP: (0, 0, .5, .5)}), setattr(p, "best", E.CUSTOM_CROP)),
+                       lambda p: p.crops.update({E.CUSTOM_CROP: (0, 0, .5, .6)}), lambda p: p.hand.update(ev=.5), lambda p: p.hand.update(angle=2.0),
+                       lambda p: setattr(p, "bokeh", E.BOKEH_NONE)):
+            change(self.ph[2])
+            self.assertEqual([p.name for p in ES.plan(self.ph, self.st, self.out).photos], ["A2"])
+            self.assertGreater(self.export()[0], 0)
+            self.assertEqual(self.export()[0], 0)
+
+    def test_favourite_is_not_a_change(self):
+        self.export()
+        self.ph[0].fav = True
+        self.assertEqual(self.export()[0], 0)
+
+    def test_session_setting_asks(self):
+        self.export()
+        st = E.replace_style(self.st, {})
+        st.quality = 70
+        pl = ES.plan(self.ph, st, self.out)
+        self.assertEqual((len(pl.settings), pl.photos), (4, []))
+        self.assertIn("Todas las fotos", ES.question(pl, 4))
+        self.assertEqual(ES.question(ES.plan(self.ph, self.st, self.out), 4), "")
+        st.sizes = ["1080"]                                  # la entrega cambia de tamaño: se pregunta igual
+        self.assertEqual(len(ES.plan(self.ph, st, self.out).settings), 4)
+        st = E.replace_style(self.st, {})
+        st.style_sig = ""                                    # la exporta otro módulo: no se compara
+        st.quality = 70
+        self.assertEqual(ES.plan(self.ph, st, self.out).all, [])
+
+    def test_missing_jpg_comes_back(self):
+        self.export()
+        os.remove(self.jpg(1))
+        self.assertGreater(self.export()[0], 0)
+        self.assertTrue(os.path.exists(self.jpg(1)))
+
+    def test_discarded_leaves_the_delivery_and_comes_back(self):
+        self.export()
+        os.makedirs(os.path.join(self.out, "Personas", "Ana"))
+        shutil.copy2(self.jpg(0), os.path.join(self.out, "Personas", "Ana", "A0.jpg"))
+        self.ph[0].keep = False
+        n, moved = self.export()
+        self.assertEqual((n, len(moved)), (0, 3))
+        self.assertFalse(os.path.exists(self.jpg(0)))
+        self.assertTrue(os.path.exists(self.jpg(0, "Retiradas", "Entrega", "Color")))
+        self.assertEqual(sorted(ES.gone_from_delivery(self.out)),
+                         [os.path.join("Entrega", "Color", "A0.jpg"), os.path.join("Formatos", "4x5", "A0_4x5_max.jpg")])
+        self.assertTrue(os.path.exists(self.ph[0].path))     # el original, en su sitio
+        self.ph[0].keep = True
+        self.assertGreater(self.export()[0], 0)
+        self.assertTrue(os.path.exists(self.jpg(0)))
+        self.assertEqual(ES.gone_from_delivery(self.out), [])
+
+    def test_a_format_no_longer_made_is_retired(self):
+        self.export()
+        st = E.replace_style(self.st, {})
+        st.ratios = []
+        self.export(st)
+        self.assertEqual(os.listdir(os.path.join(self.out, "Formatos", "4x5")), [])
+        self.assertEqual(len(os.listdir(os.path.join(self.out, "Retiradas", "Formatos", "4x5"))), 4)
+
+    def test_what_someone_retouched_outside_is_kept(self):
+        self.export()
+        with open(self.jpg(3), "ab") as f:
+            f.write(b"retocada fuera")
+        with open(self.jpg(3), "rb") as f:
+            mine = f.read()
+        self.assertEqual(self.export()[0], 0)                # sin cambios en PhootFlow no se toca
+        self.ph[3].look = "Vintage"
+        self.export()
+        with open(self.jpg(3, "Retiradas", "Entrega", "Color"), "rb") as f:
+            self.assertEqual(f.read(), mine)
+
+    def test_session_from_an_older_version(self):
+        self.export()
+        os.remove(ES._path(self.out))
+        self.assertEqual(self.export()[0], 0)                # sin ficha no se rehace nada
+        self.assertEqual(ES.adopt(self.ph, self.st, self.out), 4)
+        self.ph[1].look = "Vintage"
+        self.assertEqual([p.name for p in ES.plan(self.ph, self.st, self.out).photos], ["A1"])
+        with open(ES._path(self.out), "w", encoding="utf-8") as f:
+            f.write("{roto")
+        self.assertEqual(ES.adopt(self.ph, self.st, self.out), 4)
+
+    def test_cancelled_redo_goes_on_next_time(self):
+        self.export()
+        for p in self.ph:
+            p.look = "Vintage"
+        ES.redo(self.out, ES.plan(self.ph, self.st, self.out).all)
+        n = [0]
+
+        def stop():
+            n[0] += 1
+            return n[0] > 2
+        E.export_many(self.ph, self.st, self.out, cancelled=stop)
+        left = {p.name for p in self.ph} - {os.path.splitext(x)[0] for x in E.exported_names(self.out)}
+        self.assertTrue(left)
+        self.assertGreater(self.export()[0], 0)
+        self.assertEqual(self.export()[0], 0)
+
+    def test_studio_retouch_removed_later(self):
+        self.export()
+        ES.others(self.out, [self.ph[0]], "studio")
+        self.assertEqual(ES.undone(self.out, self.ph, {"A0.jpg"}), [])
+        self.assertEqual(ES.undone(self.out, self.ph, set()), [self.ph[0]])
+
+    def test_moved_folder_keeps_the_analysis(self):
+        wd = os.path.join(self.out, ".phootflow")
+        os.makedirs(os.path.join(wd, "previas"))
+        for p in self.ph:
+            p.preview_path = os.path.join(wd, "previas", p.name + ".jpg.prev.jpg")
+            shutil.copy2(p.path, p.preview_path)
+        E.save_session(self.ph, self.st, wd)
+        new = self.d + "-movida"
+        shutil.move(self.d, new)
+        self.addCleanup(shutil.rmtree, new, True)
+        ph = E.list_photos(new)
+        self.assertEqual(E.load_session(ph, self.st, os.path.join(new, "Editadas", ".phootflow")), 4)
+        self.assertTrue(all(p.preview_path.startswith(new) for p in ph))
+
+
+class Cloud(Base):
+    def test_discarded_is_taken_out_of_drive_and_of_the_synced_folder(self):
+        from collab.transport import events as CTE
+        from tests.fake_drive import FakeDrive
+        cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg, True)
+        self.export()
+        drv = FakeDrive()
+        tree = [(r, f) for r, _d, fs in os.walk(os.path.join(self.out, "Entrega")) for f in fs]
+        CTE.publish_session(drv, "Sesión", self.out, tree, cfg_dir=cfg)
+        self.assertEqual(CTE.withdraw_retired(drv, cfg, self.out, ES.gone_from_delivery(self.out)), "")
+        self.ph[0].keep = False
+        self.export()
+        with mock.patch.object(drv, "trash", wraps=drv.trash) as t:
+            said = CTE.withdraw_retired(drv, cfg, self.out, ES.gone_from_delivery(self.out))
+        self.assertIn("1 archivo", said)
+        self.assertEqual(t.call_count, 1)
+        self.assertEqual(CTE.withdraw_retired(drv, cfg, self.out, ES.gone_from_delivery(self.out)), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

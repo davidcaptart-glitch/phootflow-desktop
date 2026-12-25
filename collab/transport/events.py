@@ -170,6 +170,32 @@ def publish_session(drive, session: str, out: str, tree, zip_path=None, original
     return link
 
 
+def withdraw_retired(drive, cfg_dir: str, out: str, rels: list[str]) -> str:
+    """Lo descartado después de subirlo sale también de Drive (a su papelera): `rels` = `export_state.gone_from_delivery`.
+    Devuelve lo que hay que decir ("" si no había nada subido)."""
+    from collab import exposure as EX
+    from collab.transport import drive_inbox as DI
+    want = {os.path.normcase(os.path.abspath(os.path.join(out, r))) for r in rels}
+    if not want:
+        return ""
+    links, ref, found = LD.Links.for_cfg(cfg_dir), ref_of(out), []
+    try:
+        for rec in links.all():
+            if rec["origin"] != "events" or rec["origin_ref"] != ref:
+                continue
+            found += [{"link": rec["id"], "title": rec["title"], "kind": rec["kind"], "origin": rec["origin"], "origin_ref": ref,
+                       "file_id": f["file_id"], "path": f["path"], "name": os.path.basename(f["path"]), "why": ""}
+                      for f in DI.files_of(links.st, rec["id"]) if os.path.normcase(f["path"]) in want]
+    finally:
+        links.close()
+    if not found:
+        return ""
+    r = EX.withdraw(drive, cfg_dir, found)
+    n = r["done"]
+    return ((f" {n} archivos descartados se han quitado" if n > 1 else " 1 archivo descartado se ha quitado") + " también de Drive." if n else "") + \
+        (" No se ha podido quitar de Drive: " + "; ".join(r["failed"]) + "." if r["failed"] else "")
+
+
 # ------------------------------------------------------------------ quién sale en la entrega (D-343)
 WARN_TITLE = "Hay fotos que no se pueden publicar"
 ANYWAY = "events.deliver_anyway"     # actividad: «Entregarlas igual», con las originales

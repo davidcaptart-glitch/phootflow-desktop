@@ -172,6 +172,7 @@ class Settings:
     workers: int = 2
     style: dict = field(default_factory=dict)  # parámetros del estilo (styles.PRESETS o aprendido)
     style_name: str = ""
+    style_sig: str = ""     # el estilo elegido, sin lo calculado para la sesión: con él se sabe si lo exportado sigue valiendo (export_state)
     bw: bool = False        # además, versión en blanco y negro (carpeta ByN)
     bw_style: str = "Editorial"  # estilo de B/N de la sesión (BW_STYLES); cada foto puede tener el suyo
     look: str = "Natural"       # look de color de la sesión (COLOR_LOOKS); cada foto puede tener el suyo
@@ -2826,8 +2827,12 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
         if not r or (name + ".thumb.jpg") not in have or r.get("sig") != _sig(ph, st):
             continue
         d = r["data"]
-        if d.get("preview_path") and not exists(d["preview_path"]):
-            continue
+        if d.get("preview_path"):       # la de esta carpeta: si la sesión se ha movido o copiado, su vista previa ha venido con ella
+            here = os.path.join(work_dir, "previas", os.path.basename(d["preview_path"]))
+            if exists(here):
+                d["preview_path"] = here
+            elif not exists(d["preview_path"]):
+                continue
         for k, v in d.items():
             if hasattr(ph, k) and k not in _CACHE_FROM_FOLDER:
                 setattr(ph, k, v)
@@ -2911,6 +2916,7 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
     os.makedirs(os.path.dirname(_done_file(out_dir)), exist_ok=True)
     guards = sorted(src_dirs | {out_abs})
     written = exported_names(out_dir)       # `exportadas.txt` sin repetidos, también sin «Reanudar»
+    made: list = []                         # [(foto, archivos)]: con qué se hizo cada una (export_state)
     gone: list = []
 
     def one(ph):
@@ -2928,10 +2934,12 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
         if on_event:
             on_event("start", ph)
         try:
-            n = len(export(ph, st, out_dir, version))
+            files = export(ph, st, out_dir, version)
+            n = len(files)
             if st.write_xmp:
                 xmp_sidecar(ph, st)
             with lock:
+                made.append((ph, files))
                 if key not in written:
                     written.add(key)
                     with open(_done_file(out_dir), "a", encoding="utf-8") as f:
@@ -2958,6 +2966,9 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
                     on_done(k, len(photos))
     finally:
         _GUARDS.clear()
+        if made and not gone:
+            import export_state
+            export_state.record(out_dir, made, st)
     if gone:
         raise FolderGone(gone[0])
     return files
