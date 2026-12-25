@@ -492,8 +492,8 @@ def _arrange_tall(d: dict, els: list, rgba=None, folder: str | None = None) -> l
         tag.update(x=W - mr * u - tw * v, y=ty * v + top_k, w=tw * v, h=th, radius=th * 0.08)
         if year is not None:
             year.update(x=tag["x"], y=tag["y"], w=tag["w"], h=th, size=round(th * 0.62, 1),
-                        size_max=round(th * 0.62, 1))
-            year.pop("fit_h", None)
+                        size_max=round(th * 0.62, 1), fit_h=th + 0.5)   # cabe en su etiqueta: si es más larga, baja
+            G.fit_text(year)
     first = TALL["first"] * v + top_k
     has_sub = bool(sub is not None and sub.get("text", "").strip())
     # el equipo
@@ -643,7 +643,10 @@ def _arrange_tall(d: dict, els: list, rgba=None, folder: str | None = None) -> l
                 r.update(hidden=False, w=rw_ * u, h=max(2.0, rh_ * u), y=y0 + (sy1 - sy0) / 2 - rh_ * u / 2,
                          x=W / 2 + q * (half + rg * u) - (rw_ * u if q < 0 else 0))
         else:
-            sub.update(x=W * 0.4, w=W * 0.2, y=first - 2, h=1.0, fit_h=1.0)
+            # vacía no se pinta, pero si se escribe en ella en GRAPHICS cabe una línea legible encima de la
+            # palabra (como en el cuadrado), en vez de un hueco de 1 px donde la letra se haría diminuta
+            sub["h"] = G.text_height(sub)
+            sub.update(x=W * 0.4, w=W * 0.2, y=word["y"] - sub["h"] - 1, fit_h=sub["h"] + 0.5)
             for r in rules:
                 r["hidden"] = True
     # el equipo en su sitio, con la sombra del apaisado más fuerte cuanto más grande
