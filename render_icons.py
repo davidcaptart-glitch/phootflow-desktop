@@ -114,6 +114,8 @@ P = {
         '<circle cx="12" cy="12" r="4.2"/>'),
     'slot': ('<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><rect x="6.5" y="9.3" width="11" height="5.4" rx="2.7"/>',
         '<rect x="6.5" y="9.3" width="11" height="5.4" rx="2.7"/>'),
+    'helper': ('<path d="M3 15 9 7h12l-6 8Z" stroke-dasharray="2.4 1.8"/><path d="M12 2v18"/><path d="M10 20h4"/>',
+        '<path d="M3 15 9 7h12l-6 8Z"/>'),
     'linear': ('<rect x="2.5" y="9" width="5" height="6" rx="1"/><rect x="9.5" y="9" width="5" height="6" rx="1"/><rect x="16.5" y="9" width="5" height="6" rx="1"/>',
         '<rect x="2.5" y="9" width="5" height="6" rx="1"/>'),
     'circular': ('<circle cx="12" cy="12" r="7.5" stroke-dasharray="2 2.6"/><circle cx="12" cy="4.5" r="2.3"/><circle cx="5.5" cy="15.8" r="2.3"/><circle cx="18.5" cy="15.8" r="2.3"/>',

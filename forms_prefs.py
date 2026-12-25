@@ -42,6 +42,15 @@ def set_by_radius(on: bool) -> None:
         _q().setValue("forms/circle", "r" if on else "d")
 
 
+def helpers() -> bool:
+    """¿Se ven los planos, ejes y puntos auxiliares? De partida, sí."""
+    return _q().value("forms/helpers", 1, int) == 1
+
+
+def set_helpers(on: bool) -> None:
+    _q().setValue("forms/helpers", int(on))
+
+
 def least(what: str) -> float | None:
     """Los mínimos de «Grabar y relieve» en mm: «line» = el trazo, «wall» = la pared que queda. None hasta que los pone el usuario."""
     v = _q().value(f"forms/least_{what}", 0.0, float)

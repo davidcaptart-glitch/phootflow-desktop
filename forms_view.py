@@ -25,6 +25,7 @@ import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
 import forms_gem_card as GC
+import forms_helper_card as AX
 import forms_relief_card as RC
 import forms_move_card as MC
 import forms_pictures as FP3
@@ -53,7 +54,7 @@ MESH = {"deflection": 0.05, "angle": 10.0}
 CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
-START = {"circle.by": "d", "polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
+START = {"draw.as": "part", "circle.by": "d", "polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
          "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "skim.d": "0,5", "linear.dir": "X",
          "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
          "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
@@ -141,7 +142,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(RC.ReliefMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, RC.ReliefMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -531,6 +532,7 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
         self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
         self.v.mark(self.chosen_ops())
         self.relief_grip()
+        self.show_helpers(now)
         self.changed.emit()
 
     def _tidy_pick(self) -> None:
@@ -560,7 +562,7 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
         for f in self.part["features"]:
             if f["type"] == "sketch" and f["id"] in frames and not f.get("off"):
                 used = any(g.get("sketch") == f["id"] and not g.get("off") for g in self.part["features"])
-                out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used, "taken": f.get("taken", "")}
+                out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used, "taken": f.get("taken", ""), "aux": AX.only_lines(f)}
         return out
 
     def rebuild(self, refit: bool = False) -> None:
@@ -671,7 +673,14 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
         self.v.stamp = None
         if tool in GC.PUT:
             self.sel, self.gem, self.trial = "", GC.fresh(tool == "gem_one"), None
-        elif was in (*GC.PUT, RC.TOOL):
+        elif tool == AX.TOOL:
+            on = [f for f in self.v.chosen_faces() if f["kind"] == "plane" and f.get("ref")]
+            self.sel, self.trial, self.aux = "", None, AX.fresh()
+            if len(on) == 1:
+                self.aux.update(on=[{"face": on[0]["ref"]}], say=["Cara"])
+            self._show()
+            self.preview()
+        elif was in (*GC.PUT, RC.TOOL, AX.TOOL):
             self.trial = None
             self._show()
         if tool in CC.TOOLS:
@@ -754,6 +763,8 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
             return self._try_gems()
         if self.tool == RC.TOOL:
             return self._try_relief()
+        if self.tool == AX.TOOL:
+            return self._try_aux()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -869,15 +880,18 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
                 self.use_move(MC.fresh(self.mv["body"]))
         elif kind == "body":
             self.use_mix(self.tool, CC.pressed(self.mix, d["body"]))
+        elif kind == "aux":
+            self.tap_aux(d["tap"])
+        elif kind == "aux_pick":
+            self.select(d)
         elif kind == "rect":
-            self.change("Rectángulo", lambda p: G.draw_rect(p, at, d["a"], d["b"]), then=self._now_push)
+            self._drawn("Rectángulo", lambda p: G.draw_rect(p, at, d["a"], d["b"]))
         elif kind == "circle":
-            self.change("Círculo", lambda p: G.draw_circle(p, at, d["c"], d["r"]), then=self._now_push)
+            self._drawn("Círculo", lambda p: G.draw_circle(p, at, d["c"], d["r"]))
         elif kind == "polygon":
-            self.change("Polígono", lambda p: G.draw_polygon(p, at, d["c"], d["corner"], d["sides"]), then=self._now_push)
+            self._drawn("Polígono", lambda p: G.draw_polygon(p, at, d["c"], d["corner"], d["sides"]))
         elif kind == "path":
-            self.change("Líneas", lambda p: G.draw_path(p, at, d["points"], d["bends"], d["closed"]),
-                        then=self._now_push if d["closed"] else None)
+            self._drawn("Líneas", lambda p: G.draw_path(p, at, d["points"], d["bends"], d["closed"]), d["closed"])
         elif kind == "project":
             flat = G.flat_edge(at["frame"], d["edge"], d["m"])
             ref = at.get("ref")
@@ -910,6 +924,7 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
                     raise ValueError("El croquis no tiene una línea suelta que haga de eje" if not free
                                      else "El croquis tiene varias líneas sueltas: no se sabe cuál es el eje")
                 ax = free[0]
+            ax = {"helper": ax[4:]} if ax.startswith("aux:") else ax
             self.change("Revolución", lambda p: G.spin(p, d["sketch"], ax, ang, op, d["pick"]))
         elif kind == "enter":
             key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t", "skim": "skim.d"}.get(self.tool)
@@ -919,6 +934,31 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
                 self.ui.flange._type("flange.l", str(d))
                 return
             self.apply()
+
+    def _drawn(self, name: str, fn, closed: bool = True) -> None:
+        """Lo que se acaba de dibujar: de la pieza, o auxiliar (`draw.as`)."""
+        aux = self.opts["draw.as"] == "aux"
+
+        def go(p):
+            fid = fn(p)
+            if aux:
+                AX.flip(D.get(p, fid)["sketch"])
+            return fid
+        self.change(name + (" auxiliar" if aux else ""), go, then=self._now_push if closed and not aux else None)
+
+    def flip_lines(self) -> bool:
+        """Tecla Q: lo que se dibuja, o el croquis elegido, pasa a auxiliar o vuelve. False = no hay nada que cambiar."""
+        f = self.feature()
+        if self.tool in ("line", "rect", "circle", "arc", "polygon"):
+            self.set_opt("draw.as", "part" if self.opts["draw.as"] == "aux" else "aux")
+        elif self.tool == "select" and f and f["type"] == "sketch":
+            if any(g.get("sketch") == f["id"] for g in self.part["features"]) and not AX.only_lines(f):
+                self.ui.say("Ese croquis ya hace volumen: sus líneas no pueden ser auxiliares")
+            else:
+                self.change("De la pieza o auxiliar", lambda p: AX.flip(D.get(p, f["id"])["sketch"]) and None)
+        else:
+            return False
+        return True
 
     def _now_push(self) -> None:
         self.ui.say(tr("Empújalo (P) para darle volumen"))
@@ -965,7 +1005,9 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
 
     def _apply(self, t: str) -> None:
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
-        if t == RC.TOOL:
+        if t == AX.TOOL:
+            self.make_aux()
+        elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:
             if not self.gem["spot"]:
@@ -1015,6 +1057,11 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
             which = {"body": k}
 
         def way(v):
+            if v.startswith("aux:"):
+                h = self.aux_now(v[4:])
+                if h is None:
+                    raise ValueError("Ese auxiliar ya no está")
+                return {"helper": v[4:], "d": list(h["n"])}
             if v != "edge":
                 return v
             if t == "circular" and len(faces) == 1 and faces[0].get("axis"):
@@ -1025,11 +1072,13 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
         if t == "linear":
             d = {"dir": way(self.opts["linear.dir"]), "step": self.value("linear.step"), "count": self.value("linear.count")}
             if self.opts["linear.dir2"]:
-                d.update(dir2=self.opts["linear.dir2"], step2=self.value("linear.step2"), count2=self.value("linear.count2"))
+                d.update(dir2=way(self.opts["linear.dir2"]), step2=self.value("linear.step2"), count2=self.value("linear.count2"))
         elif t == "circular":
             d = {"axis": way(self.opts["circular.axis"]), "count": self.value("circular.count"), "angle": self.value("circular.angle")}
         else:
             pl = self.opts["mirror.plane"]
+            if pl.startswith("aux:"):
+                pl = {"helper": pl[4:]}
             if pl == "face":
                 if len(faces) != 1 or faces[0]["kind"] != "plane" or not faces[0].get("ref"):
                     raise ValueError("Toca antes una cara plana")
@@ -1121,6 +1170,8 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
         out, todo = [], [fid]
         while todo:
             for k in D.uses(self.part, todo.pop()):
+                if D.get(self.part, k)["type"] == "helper" and self.aux_now(k):
+                    continue                                   # un auxiliar se queda donde estaba, con lo que cuelga de él
                 if k not in out and k != fid:
                     out.append(k)
                     todo.append(k)
@@ -1143,13 +1194,21 @@ class FormsView(RC.ReliefMixin, FF.Files, Desk):
 
         def go(p):
             p["features"] = [f for f in p["features"] if f["id"] not in gone]
-        self.change("Borrar", go)
+        had = dict((self.s.result or {}).get("helpers") or {})
+
+        def told():
+            for k in self.newly_lost(had)[:1]:
+                self.select(k)
+                self.ui.say(AX.lost_title(self, D.get(self.part, k)))
+        self.change("Borrar", go, then=told)
 
     def op_name(self, fid: str) -> str:
         if self.ui.weld.on and not any(f["id"] == fid for f in self.part["features"]):
             return self.ui.weld.name_of(fid)
         f = D.get(self.part, fid)
-        same = [g["id"] for g in self.part["features"] if g["type"] == f["type"]]
+        same = [g["id"] for g in self.part["features"] if g["type"] == f["type"] and g.get("what") == f.get("what")]
+        if f["type"] == "helper" and not f.get("name"):
+            return f"{tr(AX.HE.KINDS[f['what']])} {same.index(fid) + 1}"
         if f["type"] == "relief" and not f.get("name"):
             return f"{tr('Grabado' if f.get('deep', True) else 'Relieve')} {same.index(fid) + 1} · {RC.name_of(f)}"
         return f.get("name") or f"{tr(D.COMBINE.get(f.get('op'), '') or D.NAMES[f['type']])} {same.index(fid) + 1}"

@@ -7,6 +7,7 @@ import json
 from PySide6.QtWidgets import QMessageBox
 
 import forms_colors_ui as CUI
+import forms_prefs as FPR
 from actions import bind as AB
 from actions import registry as R
 
@@ -27,6 +28,9 @@ def handlers(v) -> dict:
         h[aid] = lambda t=tool: v.set_tool(t) if ui.weld.on else ui.say("Eso es de una pieza soldada: ábrela, o créala en el menú del nombre")
     for k, _n in AF.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
+    spin = h["edit.rotate"]
+    h["edit.rotate"] = lambda: v.flip_lines() or spin()          # Q al dibujar o con un croquis elegido: de la pieza o auxiliar
+    h["view.helpers"] = lambda: v.see_helpers(not FPR.helpers())
     h = {"forms." + k: f for k, f in h.items()}
     nav = nav_handlers("forms", v.v, v.set_tool, ui._views, ui.fit)
     h.update({k: f for k, f in nav.items() if k.removeprefix("forms.") in AF.COMMON})

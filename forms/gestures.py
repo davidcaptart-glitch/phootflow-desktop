@@ -262,6 +262,8 @@ def frame_of(where) -> dict:
 def _plane(where):
     if isinstance(where, str):
         return where
+    if where.get("helper"):
+        return {"helper": where["helper"]}
     if where["kind"] != "plane" or where.get("ref") is None:
         raise GestureError("Solo se puede dibujar en una cara plana")
     return {"face": copy.deepcopy(where["ref"])}

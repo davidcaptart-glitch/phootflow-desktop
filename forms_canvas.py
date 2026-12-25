@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
 import brand_icons as BI
 import forms_gem_card as GC
+import forms_helper_card as AX
 import forms_weld_canvas as WD
 import theme as T
 from forms_move_card import TOOLS as PLACE
@@ -103,6 +104,8 @@ class FormsViewer(SceneViewer):
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
         self.promise_say = ("", None)
+        self.aux: list[dict] = []            # planos, ejes y puntos auxiliares (`forms_helper_card.seen`)
+        self.aux_on: set[str] = set()        # los elegidos en el árbol
         self.stamp = None                    # el marco de un grabado o relieve (`forms_relief_card.Grip`)
         self.gems: list[dict] = []            # las gemas que se ven (`forms_gem_card.shown`)
         self.typed_lines: list = []           # el contorno de la herramienta mientras se escribe su medida: va dentro de la pieza y no se vería
@@ -459,6 +462,9 @@ class FormsViewer(SceneViewer):
 
     def plane_at(self, x, y):
         """Dónde se dibujaría: la cara plana que se toca, o el plano del suelo (en una vista plana, el suyo)."""
+        on = AX.under(self, x, y) if self.aux and self.work not in ON_FACE else None
+        if on:
+            return on
         around = ((0, 0), (0, 5), (0, -5), (5, 0), (-5, 0))              # justo en el borde de una cara, esa cara
         got = next(filter(None, (self.face_at(x + a, y + b) for a, b in around)), None)
         if got:
@@ -479,12 +485,17 @@ class FormsViewer(SceneViewer):
             return DR.Snap(p)
         px = self._scale(i, self._lift(fr, [p])[0])
         near = [("origin", (0.0, 0.0))] + list(extra) + DR.marks(fr, self.shown.edges if self.shown else [])
+        cross = []
         for s in self.sketches.values():
             if np.allclose(s["frame"]["o"], fr["o"]) and np.allclose(s["frame"]["n"], fr["n"]):
                 near += [("end", ln[0]) for ln, c in s["lines"] if not c] + [("end", q) for q in s["points"]]
+                aux = [ln for ln, c in s["lines"] if c]
+                near += [("end", q) for ln in aux if ln[0] != ln[-1] for q in (ln[0], ln[-1])] + [("center", tuple(np.mean(ln[:-1], axis=0))) for ln in aux if ln[0] == ln[-1]]
+                cross += aux
             if s.get("taken"):                               # lo copiado de otra pieza es para apoyarse
                 near += [("end", q) for ln, _c in s["lines"] if ln[0] != ln[-1] for q in (ln[0], ln[-1])] \
                     + [("center", tuple(np.mean(ln[:-1], axis=0))) for ln, _c in s["lines"] if ln[0] == ln[-1]]
+        near += [("cross", q) for q in AX.crossings(cross)] if len(cross) < 40 else []
         got = DR.snap(p, fr, near, NEAR * px, last, fine_step(px))
         if self.around and self.lean and got.text not in DR.POINTS.values():
             return self._lean(fr, np.array(p, float), NEAR * px) or got
@@ -740,6 +751,9 @@ class FormsViewer(SceneViewer):
             where = self.plane_at(x, y)
             if where is not None and not (self.work in ON_FACE and isinstance(where, str)):
                 new = {"where": where, "snap": self._point(x, y, where, None, not mods & Qt.ControlModifier)}
+        elif self.work == AX.TOOL and self.shown:
+            got = AX.touch(self, x, y)
+            new = {"aux": got} if got else {}
         elif self.work in ("push", "revolve") and self.ready:
             reg = self.region_at(x, y)
             got = None if reg or self.work == "revolve" else self.face_at(x, y)
@@ -830,6 +844,10 @@ class FormsViewer(SceneViewer):
             if k:
                 self.did.emit("body", {"body": k})
             return
+        if w == AX.TOOL:
+            return self.did.emit("aux", {"tap": AX.touch(self, x, y)})
+        if w == "select" and self.aux and self.edge_at(x, y) < 0 and (g := AX.at_helper(self, x, y)):
+            return self.did.emit("aux_pick", g["id"])
         if w == "text3d":
             got = self.face_at(x, y)
             if got:
@@ -1057,7 +1075,7 @@ class FormsViewer(SceneViewer):
             for r in s["regions"] if s["free"] else ():
                 fill(r["rings"], s["frame"], soft)
             for ln, cons in s["lines"]:
-                line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.TECH if s.get("taken") else T.MUTED, 2.4 if mark else 1.6,
+                line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.TECH if s.get("taken") or s.get("aux") else T.MUTED, 2.4 if mark else 1.6,
                      Qt.DashLine if cons else Qt.SolidLine)
             for q in s["points"]:
                 dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
@@ -1095,6 +1113,8 @@ class FormsViewer(SceneViewer):
         self._over_draft(p, cam, w, h, line, dot)
         if self.skel:
             self.skel.over(p, cam, w, h, line, dot)
+        if self.aux or hov.get("aux"):
+            AX.paint(self, p, cam, w, h, line, dot)
         if self.stamp:
             self.stamp.over(p, cam, w, h, line, dot)
         for at in self.where_bad:

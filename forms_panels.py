@@ -18,6 +18,7 @@ from forms import sheet_fix as FX
 import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_gem_card as GC
+import forms_helper_card as AX
 import forms_relief_card as RC
 import forms_hole_card as HC
 import forms_move_card as MC
@@ -50,6 +51,7 @@ GROUPS = (
     ("Dibujar", (("line", "Línea", "Punto a punto; cierra en el primero o pulsa Intro", "L", 1),
                  ("rect", "Rectángulo", "En el suelo o en una cara", "R", 1), ("circle", "Círculo", "Centro y diámetro", "C", 1),
                  ("arc", "Arco", "Inicio, final y por dónde pasa", "A", 1), ("polygon", "Polígono", "Centro y una esquina", "Y", 1),
+                 ("helper", "Plano, eje o punto auxiliar", "Para apoyarte al diseñar. No es parte de la pieza: ni se fabrica ni pesa", "", 1),
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
                  ("offset", "Equidistancia", "", "F", 0), ("sweep", "Sígueme", "", "Shift+P", 0),
@@ -83,11 +85,12 @@ STYLES = (("tech", "Técnico"), ("shaded", "Sombreado"), ("wire", "Alambre"), ("
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 AXES = (("X", "Eje X"), ("Y", "Eje Y"), ("Z", "Eje Z"))
 OPS = (("new", "Cuerpo aparte"), ("add", "Suma"), ("cut", "Corta"))
+AS = ("draw.as", "Lo que dibujas es", (("part", "De la pieza"), ("aux", "Auxiliar")), "")      # auxiliar: a trazos, para apoyarse; no hace volumen (tecla Q)
 # barra de contexto: (clave, rótulo, opciones o None si se escribe, unidad)
 OPTIONS = {
     "push": (("push.op", "Un croquis", (("auto", "Suma o corta"), ("new", "Cuerpo aparte")), ""),),
-    "circle": (("circle.by", "Se mide por", (("d", "Diámetro"), ("r", "Radio")), ""),),
-    "polygon": (("polygon.sides", "Lados", None, ""),),
+    "circle": (AS, ("circle.by", "Se mide por", (("d", "Diámetro"), ("r", "Radio")), "")),
+    "polygon": (AS, ("polygon.sides", "Lados", None, "")), "line": (AS,), "rect": (AS,), "arc": (AS,),
     "hole": (("hole.d", "Diámetro", None, "mm"), ("hole.depth", "Fondo", None, "pasante")),
     "slot": (("slot.w", "Ancho", None, "mm"), ("slot.depth", "Fondo", None, "pasante")),
     "revolve": (("revolve.axis", "Eje", (("Y", "Vertical del croquis"), ("X", "Horizontal del croquis"), ("line", "Su línea suelta")), ""),
@@ -104,8 +107,8 @@ OPTIONS = {
                ("mirror.plane", "Plano", (("YZ", "Izquierda y derecha"), ("XZ", "Delante y detrás"), ("XY", "Arriba y abajo"), ("face", "La cara elegida")), ""),
                ("mirror.offset", "a", None, "mm")),
 }
-APPLY = ("text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+APPLY = ("text3d", "helper", *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
+HINT = {**GC.HINT, "helper": "Toca dónde se apoya", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
@@ -440,6 +443,11 @@ class Ui(QObject):
         old.setEnabled(not old.isEmpty())
 
     # --- opciones de la herramienta
+    def helper_choices(self, key: str) -> list:
+        """Los auxiliares que valen en una casilla: de espejo, de eje o de dirección."""
+        want = {"mirror.plane": ("plane",), "revolve.axis": ("axis",), "circular.axis": ("axis",), "linear.dir": ("axis", "plane"), "linear.dir2": ("axis", "plane")}.get(key, ())
+        return [("aux:" + f["id"], self.v.op_name(f["id"])) for f in self.v.part["features"] if f["type"] == "helper" and f["what"] in want and not f.get("off")] if want else []
+
     def options(self) -> None:
         """Las casillas de la herramienta de ahora, con lo que hay escrito."""
         second = ("linear.count2", "linear.step2") if not self.v.opts["linear.dir2"] else ()        # solo si hay otra dirección
@@ -450,8 +458,9 @@ class Ui(QObject):
         self.apply_btn.setVisible(self.v.tool in APPLY)
         what = HO.label(self.v.hole["thread"]) if self.v.tool == "hole" and self.v.hole["thread"] else ""
         first = not getattr(self, "empty", self.opt_box).isHidden() and hasattr(self, "empty")
-        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != (self.v.tool, what, first, self.weld and self.weld.on and self.weld.tab):
-            self._opt_tool = (self.v.tool, what, first, self.weld and self.weld.on and self.weld.tab)
+        now = (self.v.tool, what, first, self.weld and self.weld.on and self.weld.tab, [self.helper_choices(k) for k in want])
+        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != now:
+            self._opt_tool = now
             while self.opt_lay.count():
                 w = self.opt_lay.takeAt(0).widget()
                 if w:
@@ -468,6 +477,7 @@ class Ui(QObject):
             if what:
                 self.opt_lay.addWidget(label(what, "fmTitle", False))
             for key, text, choices, unit in opts:
+                choices = choices and (*choices, *self.helper_choices(key))
                 if text:
                     self.opt_lay.addWidget(label(text, "fmHint", False))
                 if choices:
@@ -573,7 +583,7 @@ class Ui(QObject):
             self.weld.tool(tool)
         if self.laser:
             self._laser(tool)
-        if {"hole", "flange", "mass", "bucket", RC.TOOL, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "flange", "mass", "bucket", RC.TOOL, AX.TOOL, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -1105,6 +1115,7 @@ class Ui(QObject):
         up = self.weld.tree(t, root) if self.weld and self.weld.on else root       # en una soldada, tres grupos
         bad = {f["feature"]: f["message"] for f in v.s.failed}
         now, many, under = root, [], {}
+        hang = {k: h for h, x in ((v.s.result or {}).get("helpers") or {}).items() if x["lost"] and any(f["id"] == h for f in v.part["features"]) for k in D.uses(v.part, h)}
         gs = CO.groups(v.part)
         for f in v.part["features"]:
             g = next((g for g in gs if f["id"] in g["ops"]), None)
@@ -1135,6 +1146,14 @@ class Ui(QObject):
             it.setForeground(1, QColor(T.MUTED))
             it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             it.setToolTip(0, bad.get(f["id"], v.op_name(f["id"])))
+            aux = (v.aux_now(f["id"]) or {}).get("lost", None) if f["type"] == "helper" else None
+            if aux is not None:
+                it.setForeground(0, QColor(T.DANGER if aux else T.TECH))
+                it.setForeground(1, QColor(T.DANGER if aux else T.MUTED))
+                it.setToolTip(0, aux or v.op_name(f["id"]))
+            elif f["id"] in hang and f["id"] not in bad:
+                it.setForeground(1, QColor(T.DANGER))
+                it.setText(1, tr("usa ") + v.op_name(hang[f["id"]]))
             if f["id"] in bad:
                 it.setForeground(0, QColor(T.DANGER))
                 it.setText(1, tr("falla"))
@@ -1184,9 +1203,15 @@ class Ui(QObject):
         if t == "sketch":
             on = f.get("plane")
             ds = f["sketch"]["dims"]
+            if AX.only_lines(f):
+                return tr("auxiliar")
+            if isinstance(on, dict) and "helper" in on:
+                return tr("en ") + self.v.op_name(on["helper"])
             if len(ds) == 1 and ds[0]["type"] == "diameter":
                 return f"Ø {self.worth(ds[0].get('value'))}"
             return tr("en una cara") if isinstance(on, dict) else tr({"XY": "en el suelo", "XZ": "de frente", "YZ": "de lado"}[on or "XY"])
+        if t == "helper":
+            return AX.note(self.v, f)
         if t == "import":
             return tr("referencia") if f.get("ref") else ""
         if t == "combine":
@@ -1299,7 +1324,7 @@ class Ui(QObject):
         f = self.v.feature()
         on = self.v.tool == "mass"
         for w in (self.ops_lbl, self.tree):
-            w.setVisible(not on and self.v.tool != RC.TOOL)              # al grabar, el panel entero es para la tarjeta
+            w.setVisible(not on and self.v.tool not in (RC.TOOL, AX.TOOL))              # al grabar o apoyar, el panel entero es para la tarjeta
         if not (self.weld and self.weld.on):
             self.r_title.setText(tr("Peso y centro") if on else tr("Piezas para láser") if self.v.tool == "laser" else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
@@ -1324,6 +1349,9 @@ class Ui(QObject):
             self.p_lay.addWidget(label("GRABAR Y RELIEVE", "fmLbl"))
             t = self.v.trial if self.v.trial and self.v.trial["asked"] == self.v.rel else None
             RC.fill(self, self.v.rel, self.v.use_relief, RC.seen(t, t["trial"]) if t else None, self.v.trial_bad() if t else "")
+        elif self.v.tool == AX.TOOL and self.v.has_engine:
+            self.p_lay.addWidget(label("APOYARLO EN OTRO SITIO" if self.v.aux.get("edit") else "AUXILIARES", "fmLbl"))
+            AX.fill(self, self.v.aux)
         elif self.v.tool in GC.PUT and self.v.has_engine and f is None:
             self.p_lay.addWidget(label("ENGASTAR UNA" if self.v.tool == "gem_one" else "ENGASTAR VARIAS", "fmLbl"))
             GC.fill(self, self.v.gem)
@@ -1576,6 +1604,9 @@ class Ui(QObject):
     def _f_skim(self, f: dict) -> None:
         self._field("distance", "Lo que se quita", f["distance"])
         self.p_lay.addWidget(label("Deja lisa toda la pieza por ese lado, ya soldada."))
+
+    def _f_helper(self, f: dict) -> None:
+        AX.props(self, f)
 
     def _f_relief(self, f: dict) -> None:
         bad = next((x["message"] for x in self.v.s.failed if x["feature"] == f["id"]), "")

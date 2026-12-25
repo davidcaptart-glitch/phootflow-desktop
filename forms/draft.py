@@ -17,7 +17,7 @@ from render3d.gizmo import number, show
 from . import gestures as G
 
 AXES = ("rojo", "verde", "azul")             # X, Y y Z de la pieza
-POINTS = {"end": "Extremo", "mid": "Punto medio", "center": "Centro", "origin": "Origen", "start": "Cerrar aquí"}
+POINTS = {"end": "Extremo", "mid": "Punto medio", "center": "Centro", "origin": "Origen", "start": "Cerrar aquí", "cross": "Cruce"}
 CHAIN = ("line", "arc")
 MORE = {"rect": "Ancho y alto", "circle": "Diámetro", "polygon": "Radio", "line": "Largo", "arc": "Largo", "slot": "Largo"}
 
