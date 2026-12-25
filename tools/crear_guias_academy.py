@@ -78,6 +78,10 @@ repetidas y el recorte sugerido. Marca descartes, pero **no mueve ni borra nada*
 **3 Exportar** revela a resolución completa las conservadas. El panel de progreso dice cuánto queda y
 puedes seguir trabajando. Si lo prefieres, el botón del rayo, **Procesar todo**, hace los tres pasos sin parar.
 
+Si después cambias un recorte, un estilo o descartas una foto, vuelve a pulsar **3 Exportar**: rehace solo esas, y las
+descartadas salen de la entrega a la carpeta `Retiradas` (no se borran). Si lo que cambias es un ajuste de toda la sesión,
+antes te pregunta. Puedes mover la carpeta de sitio: al abrirla allí sigue todo hecho.
+
 ## 5. Subir la entrega al cliente
 Si subes la entrega a Google Drive y alguna foto no se puede publicar (alguien sin permiso, por ejemplo), antes de
 subir te dice cuáles y por qué: **Quitarlas** o **Entregarlas igual**, porque es una entrega privada. Lo que eliges

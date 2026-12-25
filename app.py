@@ -559,11 +559,16 @@ class Worker(QThread):
                 self.progress.emit(j + 1, len(tree), "Copiando a la carpeta sincronizada…")
             if zip_path and self.cloud.get("originals"):
                 put(zip_path, SPR.join(session, "Originales", os.path.basename(zip_path)))
+            left = 0
             for rel in export_state.gone_from_delivery(self.out):       # lo descartado después de subirlo, a la Papelera
                 try:
                     prov.trash(SPR.join(session, "Editadas", *rel.split(os.sep)))
                 except SPR.NotFound:
                     pass
+                except (SPR.ProviderError, OSError):
+                    left += 1
+            if left:
+                self.held_note += f" {left} archivos descartados siguen en la carpeta sincronizada: no se han podido quitar."
             return ""
         if kind != 1:
             return ""

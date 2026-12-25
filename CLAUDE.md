@@ -35,6 +35,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   incrustado (`PREVIEW_ONLY`, aviso `PREVIEW_WARN`, y `Main._warn_dng` ofrece descargarlo).
   Salida: `Entrega/Color` y `Entrega/Blanco y negro` (`<foto>.jpg`, tamaño de entrega = max; `delivery_path`,
   `save_delivery`), `Otros tamaños/<n> px/…` y `Formatos/<proporción>/`. Edits sustituye la foto en Entrega/Color.
+- `export_state.py` — **la entrega sigue a lo decidido** (sin Qt; `docs/events_cierre.md`): `<salida>/.phootflow/exportadas.json` guarda con
+  qué se hizo cada foto. `photo_sig`/`session_sig` comparan solo lo **decidido** (`ph.hand`, recorte a mano, estilo, `Settings.style_sig`),
+  nunca lo calculado. `plan` (photos/settings/missing), `redo`, `retire` (JPG de descartadas → `<salida>/Retiradas/`, nunca se borran;
+  `gone_from_delivery` → también fuera de Drive o de la carpeta sincronizada), `adopt` (sesiones de antes), `question` (un ajuste de sesión
+  pregunta: `Main.redo_changed`). Un ajuste nuevo que cambie el JPG va en `session_sig` o en `photo_sig`. `E.need_session` = no volver a crear la carpeta
+  de una sesión movida; `E.unread` = lo que no se lee no es una descartada; `E.bring_back` = la recuperada vuelve de «Descartadas». Pruebas en
+  `tests/test_export_state.py` y `tests/test_events_recorrido.py`.
 - `smartcrop.py` — recorte inteligente de Events (sin Qt): personas y pelota con YOLOX-tiny (Apache-2.0, ONNX de la
   release oficial, 20 MB en `%APPDATA%\PhootFlow\modelos`, SHA-256; `E.setup_detector`/`E.DET`, ≈90 ms por foto en
   un hilo, sin cambio medible a 3 hilos), caras YuNet y saliencia clásica (residuo espectral + enfoque, `saliency`).

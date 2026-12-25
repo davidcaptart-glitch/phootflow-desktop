@@ -222,6 +222,38 @@ class Cloud(Base):
         self.assertEqual(t.call_count, 1)
         self.assertEqual(CTE.withdraw_retired(drv, cfg, self.out, ES.gone_from_delivery(self.out)), "")
 
+    def test_synced_folder_drops_it_too_and_says_when_it_cannot(self):
+        import app as A
+        from storage.providers import local as LO
+        A.make_app()
+        cloud = os.path.join(self.d, "..", os.path.basename(self.d) + "-nube")
+        os.makedirs(cloud)
+        self.addCleanup(shutil.rmtree, cloud, True)
+        there = os.path.join(cloud, os.path.basename(self.d), "Editadas", "Entrega", "Color")
+
+        def upload(trash):
+            w = A.Worker("export", self.ph, self.st, self.d, self.out, {"kind": 2, "folder": cloud})
+            w.held_note = ""
+            with mock.patch.object(w, "delivery_privacy", lambda tree: tree), \
+                    mock.patch.object(LO.LocalProvider, "trash", trash):
+                w.upload(None)
+            return w.held_note
+        real = LO.LocalProvider.trash
+
+        def gone(prov, path):                                # como la Papelera, sin usar la de Windows
+            prov._trash = lambda paths: [os.remove(p) for p in paths]
+            real(prov, path)
+
+        def cannot(prov, path):
+            raise PermissionError("en uso")
+        self.export()
+        self.assertEqual((upload(gone), len(os.listdir(there))), ("", 4))
+        self.ph[0].keep = False
+        self.export()
+        self.assertIn("siguen en la carpeta sincronizada", upload(cannot))
+        self.assertEqual(upload(gone), "")
+        self.assertEqual(sorted(os.listdir(there)), ["A1.jpg", "A2.jpg", "A3.jpg"])
+
 
 if __name__ == "__main__":
     unittest.main()
