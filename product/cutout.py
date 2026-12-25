@@ -134,9 +134,9 @@ def classic(rgb: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------ máscara de partida (con caché)
 def _cache_path(photo: str, method: str) -> str:
-    st = os.stat(photo)
+    os.stat(photo)                                  # si no está, que lo diga aquí
     d = os.path.join(os.path.dirname(os.path.abspath(photo)), CACHE_DIR)
-    return os.path.join(d, f"{os.path.basename(photo)}.{method}.{st.st_size}-{int(st.st_mtime)}.png")
+    return os.path.join(d, f"{os.path.basename(photo)}.{method}.{look(photo)}.png")
 
 
 def base_alpha(photo: str, method: str, rgb: np.ndarray | None = None) -> np.ndarray:
@@ -155,7 +155,8 @@ def base_alpha(photo: str, method: str, rgb: np.ndarray | None = None) -> np.nda
         a = classic(rgb if max(rgb.shape[:2]) <= WORK_PX else _fit(rgb, WORK_PX))
     os.makedirs(os.path.dirname(cp), exist_ok=True)
     for old in os.listdir(os.path.dirname(cp)):     # la de una versión anterior de la foto sobra
-        if old.startswith(f"{os.path.basename(photo)}.{method}.") and old != os.path.basename(cp):
+        if old.startswith(f"{os.path.basename(photo)}.{method}.") and old != os.path.basename(cp) \
+                and not old.endswith(".part"):
             try:
                 os.remove(os.path.join(os.path.dirname(cp), old))
             except OSError:
@@ -176,8 +177,49 @@ def _fit(rgb: np.ndarray, side: int) -> np.ndarray:
         if f < 1 else rgb
 
 
+def edited(photo: str) -> str:
+    """«edits», «studio» o "" si la foto no tiene retoque ni revelado (las estrellas no cuentan). Barato: casi siempre
+    basta con ver que no hay archivo."""
+    import workspaces.photo_delivery as PD
+    st = PM.edit_state(photo)
+    folder = os.path.dirname(photo)
+    if st["edits"]:
+        import edits_engine as EE
+        if EE.has_edits(EE.load(folder, photo)):
+            return "edits"
+    if st["studio"]:
+        import studio_engine as SE
+        if PD._developed(SE.load(folder, photo)):
+            return "studio"
+    return ""
+
+
+def look(photo: str) -> str:
+    """Huella de cómo está la foto ahora: el archivo y lo hecho en Studio y Edits. Cambia si algo de eso cambia."""
+    import workspaces.photo_delivery as PD
+    try:
+        st = os.stat(photo)
+    except OSError:
+        return ""
+    out = f"{st.st_size}-{int(st.st_mtime)}"
+    if edited(photo):
+        import edits_engine as EE
+        import ratings as RT
+        out += PD._hash(RT.settings_path(photo), RT.MARK_KEYS) + PD._hash(EE.doc_path(os.path.dirname(photo), photo))
+    return out
+
+
 def load(photo: str, max_side: int = 0) -> np.ndarray:
-    """La foto como RGB uint8 (los RAW, revelados como en Events)."""
+    """La foto como RGB uint8, con lo que le hiciste en Studio y Edits (los RAW sin tocar, revelados como en Events)."""
+    if edited(photo):
+        import edits_engine as EE
+        folder = os.path.dirname(photo)
+        img, alpha = EE.render_final(folder, photo, EE.load(folder, photo) or EE.new_doc(), max_side or None)
+        img = img[..., :3]
+        if alpha is not None:                       # con el fondo quitado en Edits: sobre blanco
+            a = alpha if alpha.ndim == 3 else alpha[..., None]
+            img = img * a + (1 - a)
+        return np.ascontiguousarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
     import graphics_engine as G
     rgb = G.load_rgb(photo, max_side)
     if rgb is None:

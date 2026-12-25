@@ -312,5 +312,27 @@ class TestPage(Tmp):
         self.assertIsNone(re.search(r"#[0-9A-Fa-f]{6}\b", src))
 
 
+class EditedTest(Tmp):
+    def test_what_you_did_in_studio_and_edits_is_used(self):
+        """El recorte (y con él la escena y la tienda, y COMIDA) sale de la foto como la dejaste, no de la original."""
+        import edits_engine as EE
+        plain, was = C.load(self.src), C.look(self.src)
+        folder = os.path.dirname(self.src)
+        SE.save(folder, self.src, dict(SE.load(folder, self.src) or {}, rating=5))
+        self.assertEqual(C.look(self.src), was, "las estrellas no son una edición")
+        SE.save(folder, self.src, dict(SE.DEFAULTS, exposure=-1.5))
+        dark, studio = C.load(self.src), C.look(self.src)
+        self.assertEqual(dark.shape, plain.shape)
+        self.assertLess(dark.mean(), plain.mean() - 20)
+        self.assertNotEqual(studio, was)
+        C.base_alpha(self.src, "classic")
+        doc = EE.new_doc()
+        doc["layers"].append(EE.new_layer("skin"))
+        EE.save(folder, self.src, doc)
+        self.assertEqual(C.edited(self.src), "edits")
+        self.assertNotEqual(C.look(self.src), studio, "retocarla otra vez hace el recorte de nuevo")
+        self.assertEqual(C.load(self.src, 320).shape, (240, 320, 3))
+
+
 if __name__ == "__main__":
     unittest.main()
