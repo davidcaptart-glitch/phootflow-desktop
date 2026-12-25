@@ -435,6 +435,7 @@ class DeliverySection(QObject):
         self.b_share.clicked.connect(lambda: self.share())
         r.addWidget(self.b_share)
         self.c_drive.add(r)
+        self.d_bad = self.c_drive.add(Notice("warn", "Enlaces compartidos ›", self._open_links))
         self.d_doubt = self.c_drive.add(Notice("warn", "Contestar", lambda: self.ask_who()))
         self.d_out = self.c_drive.add(Notice("plain", "Verlo", lambda: self.ask_who()))
         self.d_album = self.c_drive.add(Notice("warn"))
@@ -472,7 +473,9 @@ class DeliverySection(QObject):
         return next(k for k, b in self.chips.items() if b.isChecked())
 
     def want(self, k: str) -> bool:
-        return self.opts[k].isChecked() and self.opts[k].isEnabled()
+        """Lo que se quiere que lleve. No vale mirar si la casilla está en gris: también lo está mientras se prepara, y al poner
+        al día la entrega se quitaban la copia para el móvil y el ZIP."""
+        return self.opts[k].isChecked() and (k != "album" or bool(CA.entry_of(self.doc)) and not CA.pdf_blocked())
 
     def _look(self) -> None:
         """Vuelve a mirar los archivos con las opciones de ahora, en un hilo. Solo vale lo último pedido."""
@@ -501,7 +504,8 @@ class DeliverySection(QObject):
         for rs in sets.values():
             every.update({r["key"]: r for r in rs})
         e = CF.last_of(doc, dest)
-        out = {"counts": {k: len(v) for k, v in sets.items()}, "rows": rows, "every": every, "look": CF.look(doc, rows),
+        import celebration.photos as CPH
+        out = {"lost": CPH.lost_text(doc), "counts": {k: len(v) for k, v in sets.items()}, "rows": rows, "every": every, "look": CF.look(doc, rows),
                "folders": CF.outline(rows), "pv": None, "error": "", "album": 0, "album_error": "", "album_new": False}
         try:
             out["pv"] = CF.preview(doc, rows, dest, web, pack)
@@ -517,7 +521,12 @@ class DeliverySection(QObject):
             except (CA.AlbumError, OSError, ValueError) as x:
                 out["album_error"] = claro(x)
         if e:
-            out["link"] = CF.link_state(cfg, doc, rows, e, every)
+            st = out["link"] = CF.link_state(cfg, doc, rows, e, every)
+            ask = {r["key"] for _p, rs in st["doubt"] for r in rs}
+            no = {r["key"] for r, _w in st["out"] if CD.finished(r)[0] != "missing"}
+            sent = set(e.get("sent") or [])
+            st["exposed"] = [k for k in sent if k in no or k in ask]
+            st["exposed_album"] = "album" in sent and bool(st["album"])
         return out
 
     def _read_done(self, j: _Job, gen: int, doc_id: str) -> None:
@@ -579,6 +588,8 @@ class DeliverySection(QObject):
                         x["error"] if x and x["error"] else
                         f"Faltan {gb(pv['missing_bytes'])}. Elige otra carpeta: no se deja nada a medias." if pv else "")
         VK.clear_layout(self.before)
+        if x and x["lost"]:
+            self.n_room.say("Faltan fotos", x["lost"])
         rows = self._warnings() if x else []
         if rows:
             self.before.addWidget(self._cap("Antes de prepararla"))
@@ -588,7 +599,7 @@ class DeliverySection(QObject):
         none = bool(x) and not x["rows"]
         self.no_folders.setText("No hay fotos que entregar. Enlaza las sesiones en «Fotos» o elige otras arriba." if none else "")
         self.no_folders.setVisible(none)
-        self.b_make.setEnabled(bool(idle and pv and pv["fits"] and x["rows"]))
+        self.b_make.setEnabled(bool(idle and pv and pv["fits"] and x["rows"] and not x["lost"]))
 
     def _warnings(self) -> list[Notice]:
         x, out = self.info, []
@@ -608,7 +619,8 @@ class DeliverySection(QObject):
             add(t, "No está ni el original ni la foto editada: no irán en la entrega.", "Verla" if len(k["missing"]) == 1 else "Verlas",
                 lambda: self.see(t, "Conecta el disco donde estaban y vuelve a entrar aquí.", k["missing"]))
         for p, rs in k["people"]:
-            add(f"{p['name']} no ha dado permiso de imagen y puede salir en {len(rs)}",
+            add(f"{p['name']} no ha dado permiso de imagen y puede salir en {len(rs)}" if CD.why_not(p, "mail") == "no da permiso"
+                else f"{p['name']} es menor, falta su permiso firmado y puede salir en {len(rs)}",
                 f"Entregarlas {'a la pareja' if self.doc['type'] == 'boda' else 'al cliente'} en mano es privado: es un aviso y "
                 "decides tú.", "Verla" if len(rs) == 1 else "Verlas", lambda i=p["id"]: self.ask_who(i))
         pv = x["pv"]
@@ -652,10 +664,11 @@ class DeliverySection(QObject):
         self.r_ok.setToolTip(e["dest"])
         self.r_gone.say("" if there else "No encuentro la carpeta de la entrega",
                         f"Estaba en {e['dest']}. Conecta ese disco o prepárala otra vez.")
-        ts = self.changes() if there else []
+        lost = x["lost"] if x else ""
+        ts = self.changes() if there and not lost else []
         album = bool(there and x and x["album_new"])
-        news = bool(ts or album)
-        self.r_sub.setText("" if not there else "Leyendo las fotos…" if x is None else
+        news = bool(ts or album) and not lost
+        self.r_sub.setText("Faltan fotos" if lost else "" if not there else "Leyendo las fotos…" if x is None else
                            "Hay cambios desde que la preparaste" if news else "Está al día")
         self.b_edit.setEnabled(idle)
         self.b_edit.setVisible(there)
@@ -672,8 +685,8 @@ class DeliverySection(QObject):
             ([f"{'La que sobra va' if gone == 1 else f'Las {gone} que sobran van'} a la Papelera, si nadie "
               f"{'la' if gone == 1 else 'las'} ha tocado."] if gone else []) + \
             (["El álbum también ha cambiado."] if album else [])
-        self.r_note.setText(" ".join(bits))
-        self.r_note.setVisible(news)
+        self.r_note.setText(lost or " ".join(bits))
+        self.r_note.setVisible(news or bool(lost))
         short = bool(pv and news and not pv["fits"])
         self.r_room.say("No cabe en el disco" if short else "",
                         f"Faltan {gb(pv['missing_bytes'])}. Elige otra carpeta: no se deja nada a medias." if short else "")
@@ -698,9 +711,15 @@ class DeliverySection(QObject):
         self.b_copy.setVisible(bool(rec and rec.get("url")))
         self.b_links.setVisible(rec is not None)
         doubt, out = st.get("doubt") or [], st.get("out") or []
+        bad = (st.get("exposed") or []) if rec else []
+        ab = bool(rec and st.get("exposed_album"))
+        what = " y ".join(([_n(len(bad))] if bad else []) + (["el álbum en PDF"] if ab else []))
+        self.d_bad.say(f"En el enlace ya hay algo que hoy no podría salir: {what}" if what else "",
+                       ("Di quién sale y vuelve a subirla: se quita del enlace. " if doubt else "Vuelve a subirla y se quita del "
+                        "enlace. ") + "Si no puede esperar, quita el acceso en «Enlaces compartidos».")
         self.b_share.setText("Volver a subirla…" if rec else "Subir y copiar el enlace…")
-        self.b_share.setEnabled(bool(idle and st.get("ok") and not doubt))
-        self.b_share.setToolTip("Antes, di quién sale" if doubt else "")
+        self.b_share.setEnabled(bool(idle and st.get("ok") and not doubt and not self.info["lost"]))
+        self.b_share.setToolTip(self.info["lost"] or ("Antes, di quién sale" if doubt else ""))
         if doubt:
             who, rs = doubt[0]
             said = [r for p, a in self.persons() if p["id"] == who["id"] for r in a if self.said(r["key"], p["id"]) is not None]
@@ -722,7 +741,7 @@ class DeliverySection(QObject):
         self.d_cut.say("Subida a medias" + (f" · {e['cut']['done']} de {e['cut']['total']}" if e["cut"].get("total") else "")
                        if cut else "", "Sigue por donde iba: lo que ya está arriba no se repite." +
                        ("" if rec else " Hasta que acabe no hay enlace y nadie la ve."))
-        self.d_cut.b.setEnabled(not doubt)
+        self.d_cut.b.setEnabled(not doubt and not self.info["lost"])
 
     def link(self) -> dict | None:
         import workspaces.photo_delivery as FD
@@ -772,7 +791,8 @@ class DeliverySection(QObject):
         self.w_t.setText(f"¿Sale {p['name']}?")
         self.w_note.setText(f"{'Estaba en este momento' if len({r['moment'] for r in rs}) == 1 else 'Estaba en estos momentos'} y "
                             + ("deja que se entreguen sus fotos, pero no que se publiquen" if CM.consent_state(p) == "private"
-                               else "no ha dado permiso de imagen") +
+                               else "es menor y falta su permiso firmado" if CD.why_not(p) != "no da permiso" else
+                               "no ha dado permiso de imagen") +
                             ". PhootFlow no reconoce caras aquí: míralas y dilo tú. Pulsa una foto para verla en grande.")
         st = {True: "yes", False: "no", None: "ask"}
         self.shows.set_tiles([CT.Tile(r["key"], r["thumb"], st[self.said(r["key"], p["id"])], names.get(r["moment"], CF.LOOSE),
@@ -859,7 +879,7 @@ class DeliverySection(QObject):
 
     def prepare(self, update: bool = False) -> None:
         x = self.info
-        if self.job is not None or not x or not x["rows"] or not x["pv"]:
+        if self.job is not None or not x or not x["rows"] or not x["pv"] or x["lost"]:
             return
         cfg, snap, did = self.v.cfg, copy.deepcopy(self.doc), self.doc["id"]
         rows, scope, dest, web, pack, album = x["rows"], self.scope(), self.dest, self.want("web"), self.want("pack"), None
@@ -939,7 +959,7 @@ class DeliverySection(QObject):
     def share(self, again: bool = False) -> None:
         """Sube y copia el enlace. `again` = seguir una subida parada, con lo que ya se eligió."""
         d, e, x = self.doc, self.entry(), self.info
-        if self.job is not None or not e or not x or not x.get("link"):
+        if self.job is not None or not e or not x or not x.get("link") or x["lost"]:
             return
         st = CF.link_state(self.v.cfg, d, x["rows"], e, x["every"])            # los permisos, como están ahora
         if st["doubt"] or not st["ok"]:

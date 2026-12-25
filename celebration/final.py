@@ -96,7 +96,8 @@ def warnings(doc: dict, rows: list[dict]) -> list[str]:
         out.append(f"{len(k['base'])} sin editar todavía: salen con el revelado de partida.")
     if k["missing"]:
         out.append(f"{len(k['missing'])} no se encuentran: ni el original ni su foto editada.")
-    return out + [f"{p['name']} no tiene permiso de imagen y puede salir en {len(rs)}." for p, rs in k["people"]]
+    return out + [f"{p['name']} {'no tiene permiso de imagen' if CD.why_not(p, 'mail') == 'no da permiso' else CD.why_not(p, 'mail')}"
+                  f" y puede salir en {len(rs)}." for p, rs in k["people"]]
 
 
 # ------------------------------------------------------------------ la carpeta
@@ -182,6 +183,9 @@ def prepare(cfg: str, doc: dict, rows: list[dict], dest: str = "", web: bool = F
     o algo falla, la carpeta del cliente queda como estaba. Una foto que falla no para las demás. `album` = `celebration.album.Album` para poner también su PDF."""
     if not rows:
         raise PD.NotAllowed("No hay fotos que entregar.")
+    import celebration.photos as CPH
+    if CPH.lost_text(doc):                                         # sin una carpeta, sus copias parecerían sobrar
+        raise PD.NotAllowed(CPH.lost_text(doc))
     dest = os.path.normpath(dest or base_dir(doc))
     pv = preview(doc, rows, dest, web, pack)
     if not pv["fits"]:
@@ -491,7 +495,10 @@ def publish(drive, cfg: str, doc: dict, entry: dict, rows: list[dict], title: st
     ya no va se quita del enlace antes de subir. `cancel` la para entre dos archivos (`collab.transport.resume.Stopped`);
     parada o cortada, volver a llamar sigue por donde iba, y al ponerla al día solo sube lo que cambia. El enlace de la
     primera vez se crea al final: hasta entonces el cliente no ve nada. Deja en `entry` lo que ha subido (`sent`)."""
+    import celebration.photos as CPH
     from collab.transport import module_share as MS
+    if CPH.lost_text(doc):                                         # sin una carpeta, sus fotos se quitarían del enlace
+        raise PD.NotAllowed(CPH.lost_text(doc))
     p = CD.plan(cfg, doc, link_rows(entry, rows, every), "link")
     if p["doubt"]:
         raise PD.NotAllowed([f"Falta decir si {who['name']} sale en {len(x)} foto(s)." for who, x in p["doubt"]])

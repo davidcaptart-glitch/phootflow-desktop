@@ -180,6 +180,10 @@ class PhotosSection:
             btn.clicked.connect(lambda _=False, f=fn: f())
             row.addWidget(btn)
         src_row = [row.itemAt(i).widget() for i in range(row.count())]
+        self.b_find = VK.button("Decir dónde está…", "ghost", "folder",
+                                "La carpeta se ha movido o ha cambiado de nombre: elige dónde está y sigue todo como estaba")
+        self.b_find.clicked.connect(lambda: self.find_source())
+        row.addWidget(self.b_find)
         card.add(row)
         self.t = QTableWidget(0, 7)
         self.t.setHorizontalHeaderLabels(["Fuente", "Fotógrafo", "Cámaras", "Fotos", "Analizadas", "Conservadas",
@@ -194,6 +198,7 @@ class PhotosSection:
         self.t.cellDoubleClicked.connect(lambda *_: self.edit_source())
         VK.needs(self.t, src_row[0], src_row[1], src_row[2], src_row[4], when=lambda: self._cur_source() is not None,
                  tip="Elige antes una fuente de la tabla")
+        self.t.itemSelectionChanged.connect(self._find_button)
         card.add(self.t)
 
         grid = page.card("Todas las fotos", 1)
@@ -203,6 +208,7 @@ class PhotosSection:
                         (self.f_person, "Persona: las fotos de los momentos en que sale (sin reconocer caras)")):
             cb.setToolTip(tip)
             cb.setMaximumWidth(230)
+            cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)
             cb.activated.connect(lambda _=0: self.fill_grid())
             f.addWidget(cb)
         self.f_kept, self.f_fav = QCheckBox("Solo conservadas"), QCheckBox("Solo ★")
@@ -242,6 +248,7 @@ class PhotosSection:
         d = self.doc
         self.empty.setVisible(not d or not d["sources"])
         self._fill_sources()
+        self._find_button()
         self._fill_filters()
         self.fill_grid()
         warns = []
@@ -249,7 +256,8 @@ class PhotosSection:
             for s in d["sources"]:
                 st = PS.stats(s)
                 if not st["exists"]:
-                    warns.append(f"No se encuentra la carpeta de «{s['label']}»: {s['folder']}")
+                    warns.append(f"No se encuentra la carpeta de «{s['label']}»: {s['folder']}\nSi se ha movido, elígela en la "
+                                 "tabla y pulsa «Decir dónde está…»: lo que has elegido no se pierde. Si está en otro disco, conéctalo.")
                 elif st["photos"] and not st["analyzed"]:
                     warns.append(f"«{s['label']}» está sin analizar: ábrela en Events para ver sus fotos aquí.")
             warns += CPH.clock_warnings(d, self.photos)
@@ -260,6 +268,40 @@ class PhotosSection:
         r = self.t.currentRow()
         it = self.t.item(r, 0) if r >= 0 else None
         return CM.source(self.doc, it.data(Qt.UserRole)) if it and self.doc else None
+
+    def _find_button(self) -> None:
+        s = self._cur_source()
+        self.b_find.setVisible(s is not None and not os.path.isdir(s["folder"]))
+
+    def find_source(self, folder: str | None = None, s: dict | None = None) -> bool:
+        """La carpeta de una fuente está en otro sitio: se cambia el enlace y nada más (elegidas, momentos, desfase…)."""
+        s = s or self._cur_source()
+        if s is None:
+            return False
+        folder = folder or QFileDialog.getExistingDirectory(self.v, f"¿Dónde está ahora «{s['label']}»?",
+                                                            os.path.dirname(os.path.dirname(s["folder"])))
+        if not folder:
+            return False
+        import celebration.album as CA
+        try:
+            old = CM.moved_source(self.doc, s["id"], folder)
+        except (OSError, ValueError) as e:
+            self.v._info(claro(e))
+            return False
+        self.v._changed("Carpeta en otro sitio")
+        self.v.save_now()
+        e = CA.entry_of(self.doc)
+        try:
+            a = CA.Album.open(self.v.cfg, e) if e else None
+            if a is not None and a.busy():
+                self.v._info("El álbum tiene cambios sin guardar en FLOW. Guárdalos allí y, si alguna foto sale vacía, vuelve a "
+                             "enlazarla en FLOW.")
+            elif a is not None:
+                a.moved(old, s["folder"])
+        except (CA.AlbumError, OSError, ValueError) as x:
+            self.v._info("El álbum no se ha podido poner al día: " + claro(x))
+        self.reload()
+        return True
 
     def _fill_sources(self, select: str | None = None) -> None:
         d = self.doc
@@ -357,6 +399,12 @@ class PhotosSection:
             team, ok = self._pick_team()
             if not ok:
                 return None
+        for old in [x for x in self.doc["sources"] if not os.path.isdir(x["folder"])]:
+            names = [k.split("/", 1)[1] for k in self.doc["selection"] if k.startswith(old["id"] + "/")]
+            if any(os.path.isfile(os.path.join(folder, n)) for n in names[:200]) and self.v._ask(
+                    f"En esa carpeta están las fotos de «{old['label']}», que no se encontraba. ¿Es la misma, en otro sitio? "
+                    "Así no se pierde lo que ya has elegido."):
+                return old if self.find_source(folder, old) else None
         try:
             s = CM.link_source(self.doc, folder, team=team)
         except (OSError, ValueError) as e:
@@ -461,8 +509,11 @@ class PhotosSection:
         s = self._cur_source()
         if s is None:
             return
-        if ask and not self.v._ask(f"¿Dejar de enlazar «{s['label']}»? Las fotos y su trabajo en Events no se tocan; "
-                                   "se olvidan las fotos que hubieras pasado a mano a otro momento."):
+        n = sum(k.startswith(s["id"] + "/") for k, x in self.doc["selection"].items() if x == "in")
+        if ask and not self.v._ask(f"¿Dejar de enlazar «{s['label']}»? Las fotos y su trabajo en Events no se tocan, pero aquí se "
+                                   "olvida lo que has decidido de ellas" + (f", también las {n} elegidas" if n > 1 else "") + "." +
+                                   ("" if os.path.isdir(s["folder"]) else " Si solo la has movido de sitio, di que no y usa «Decir "
+                                    "dónde está…».")):
             return
         CM.remove_source(self.doc, s["id"])
         self.v._changed("Quitar fuente de fotos")

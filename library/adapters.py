@@ -417,7 +417,7 @@ class CelebrationPrivacy(SpacePrivacy):
                                                    hard=_unsigned_minor(p))))
                 elif p["id"] not in said and moment.get(ph["key"]) in where[p["id"]]:
                     out.append((path, self._person(base + "/maybe", f"Puede salir {p['name']}",
-                                                   "no da permiso y no se ha dicho si sale: míralo en CELEBRATION",
+                                                   "no tiene permiso y no se ha dicho si sale: míralo en CELEBRATION",
                                                    hidden=True, maybe=True)))
         return out
 

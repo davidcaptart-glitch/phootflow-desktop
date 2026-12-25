@@ -188,8 +188,10 @@ class GallerySection(QObject):
         self.way_note.setText("Solo la abren esas personas, con su cuenta. Vale como entrega privada para quien no quiere "
                               "que se publique su imagen. Siempre con marca de agua." if way == "mail" else
                               "La abre cualquiera que tenga el enlace, también si lo reenvían.")
-        self.notes.setText("\n".join("• " + t for t in p["notes"]))
-        self.notes.setVisible(bool(p["notes"]) and bool(self.rows))
+        import celebration.photos as CPH
+        self.lost = CPH.lost_text(d)                     # sin una carpeta no se sabe qué sobra: no se toca lo compartido
+        self.notes.setText("\n".join("• " + t for t in ([self.lost] if self.lost else []) + p["notes"]))
+        self.notes.setVisible(bool(self.lost) or bool(p["notes"]) and bool(self.rows))
         self._fill_doubts()
         by: dict = {}
         for r, why in p["out"]:
@@ -209,8 +211,8 @@ class GallerySection(QObject):
         self._fill_answers(len(love))
         self.b_send.setText("Poner al día la galería…" if self.now and self.now[1].get("way", way) == way else
                             "Enviar la galería…")
-        self.b_send.setEnabled(n > 0 and k == 0 and self.job is None)
-        self.b_send.setToolTip("Antes, revisa las fotos dudosas" if k else "")
+        self.b_send.setEnabled(n > 0 and k == 0 and self.job is None and not self.lost)
+        self.b_send.setToolTip(self.lost or ("Antes, revisa las fotos dudosas" if k else ""))
 
     def _fill_doubts(self) -> None:
         VK.clear_layout(self.doubts)
@@ -220,7 +222,11 @@ class GallerySection(QObject):
             marks &= {r["key"] for r in rs}
             c = VK.Card(f"¿Sale {who['name']}?")
             import celebration.model as CM
-            c.add(VK.note(f"{who['name']} · {CM.CONSENT_TEXT[CM.consent_state(who)].lower()}. Está en el momento de "
+            state = CM.CONSENT_TEXT[CM.consent_state(who)]
+            state = state[0].lower() + state[1:]
+            if CD.why_not(who, self.cur_way()) != "no da permiso":
+                state = "es menor y falta su permiso firmado (se apunta en Privacidad)"
+            c.add(VK.note(f"{who['name']} · {state}. Está en el momento de "
                           f"{'esta' if len(rs) == 1 else 'estas'} {_n(len(rs))}. Pulsa aquellas en las que aparece: no "
                           "se enviarán.", "warn"))
             g = CT.PhotoGrid(self.sel.thumbs, theme.DANGER, 150)
@@ -275,12 +281,18 @@ class GallerySection(QObject):
         self.b_copy.setVisible(bool(rec.get("url")))
         way = g.get("way", "mail" if rec["kind"] == "private" else "link")
         ok = self.plan["ok"] if way == self.cur_way() else CD.plan(self.v.cfg, self.doc, self.rows, way)["ok"]
-        new, gone = CD.changes(g, ok)
+        new, gone = (0, 0) if self.lost else CD.changes(g, ok)
         bits = ([f"{_n(gone, 'foto compartida ya no debería', 'fotos compartidas ya no deberían')} estar"] if gone else
                 []) + ([f"{_n(new, 'foto', 'fotos')} sin enviar"] if new else [])
-        self.stale.setText(" y ".join(bits) + ". Pon al día la galería" +
-                           (" o quita el acceso." if gone else "."))
-        self.stale.setVisible(bool(bits))
+        text = [" y ".join(bits) + ". Pon al día la galería" + (" o quita el acceso." if gone else ".")] if bits else []
+        ed = CD.edited(g, ok)
+        if ed:
+            love = len(CD.hearts(ed))
+            text.append(f"Has editado {_n(len(ed))} después de {'enviarla' if len(ed) == 1 else 'enviarlas'}" +
+                        (f", {'una' if love == 1 else love} con ♥" if love else "") + ": lo que han visto es lo de antes. Pon al día "
+                        "la galería si quieres que lo vean.")
+        self.stale.setText("\n".join(text))
+        self.stale.setVisible(bool(text))
 
     # ------------------------------------------------------------------ enviar
     def _drive(self):

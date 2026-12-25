@@ -11,7 +11,8 @@ confirmarla se marca `ratings.client` en la foto original; la Selección no camb
   persona aparece (`answer`, en `doc["who"]` = {foto: {persona: sí/no}}). Si aparece, no sale;
 - «no» quiere decir: sin permiso de imagen, en ningún caso; «fotos sí, publicar no», solo con enlace abierto (por
   correo a personas concretas es una entrega privada);
-- consentimientos pendientes y fotos sin nadie registrado: aviso.
+- un **menor** sin permiso firmado cuenta como un «no» (D-343): no basta con avisar;
+- consentimientos pendientes de adultos y fotos sin nadie registrado: aviso.
 
 Los originales no se tocan: las copias se hacen en una carpeta temporal que se borra."""
 from __future__ import annotations
@@ -83,7 +84,19 @@ def refuses(doc: dict, way: str) -> list[dict]:
     """Personas que no dejan salir su imagen por este camino."""
     bad = ("no",) if way == "mail" else ("no", "private")
     return [p for p in doc["participants"] if CM.consent_state(p) in bad or
-            (way != "mail" and p["consent"].get("publish") == "no")]
+            (way != "mail" and p["consent"].get("publish") == "no") or unsigned(p, way)]
+
+
+def unsigned(p: dict, way: str = "link") -> bool:
+    """Un menor al que le falta la firma de quien responde por él o ella (para publicar, si es con un enlace)."""
+    return p["minor"] and not (CM.consent_ok(p, "image") and (way == "mail" or CM.consent_ok(p, "publish")))
+
+
+def why_not(p: dict, way: str = "link") -> str:
+    """Por qué no puede salir, para decirlo."""
+    if CM.consent_state(p) != "no" and unsigned(p, way) and p["consent"].get("publish") != "no":
+        return "es menor y falta su permiso firmado"
+    return "no da permiso"
 
 
 def answer(doc: dict, keys, person: str, shows: bool | None) -> None:
@@ -118,7 +131,7 @@ def plan(cfg: str, doc: dict, rs: list[dict], way: str = "link") -> dict:
         said = who.get(r["key"], {})
         hit = [p for p in no if said.get(p["id"]) is True]
         if hit:
-            out.append((r, " ".join(f"Sale {p['name']}, que no da permiso." for p in hit)))
+            out.append((r, " ".join(f"Sale {p['name']}, que {why_not(p, way)}." for p in hit)))
             continue
         ask = [p for p in no if p["id"] not in said and r["moment"] in where[p["id"]]]
         for p in ask:
@@ -134,7 +147,7 @@ def plan(cfg: str, doc: dict, rs: list[dict], way: str = "link") -> dict:
                      len(pend) > 6 else "") + ". Pueden salir en estas fotos.")
     lost = [p["name"] for p in no if not where[p["id"]]]
     if lost:
-        notes.append(f"{', '.join(lost)} no {'da' if len(lost) == 1 else 'dan'} permiso y no "
+        notes.append(f"{', '.join(lost)} no {'tiene' if len(lost) == 1 else 'tienen'} permiso y no "
                      f"{'está' if len(lost) == 1 else 'están'} en ningún momento de la cronología: mira tú si "
                      f"{'sale' if len(lost) == 1 else 'salen'}.")
     known = set().union(*where.values()) if where else set()
@@ -172,6 +185,8 @@ def publish(drive, cfg: str, doc: dict, rs: list[dict], way: str = "link", peopl
     camino, ese se cierra antes. Devuelve el apunte (`entry`) para guardarlo con `record`."""
     from collab.transport import module_share as MS
     from collab.transport import person_share as PSH
+    if CPH.lost_text(doc):
+        raise NotAllowed(CPH.lost_text(doc))
     p = plan(cfg, doc, rs, way)
     if p["doubt"]:
         raise NotAllowed([f"Falta decir si {who['name']} sale en {len(x)} foto(s)." for who, x in p["doubt"]])
@@ -209,6 +224,7 @@ def publish(drive, cfg: str, doc: dict, rs: list[dict], way: str = "link", peopl
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     out["entry"] = {"id": CM.new_id("g"), "at": time.time(), "ref": ref, "way": way, "title": title,
+                    "sigs": {r["key"]: _sig(r) for r, _f in done},
                     "url": out.get("url", ""), "photos": [r["key"] for r, _f in done],
                     "people": [x["email"] for x in people or []] if way == "mail" else []}
     return out
@@ -242,6 +258,38 @@ def changes(entry: dict, ok: list[dict]) -> tuple[int, int]:
     """(fotos nuevas que no están en la galería, fotos que están y ya no deberían)."""
     a, b = set(entry.get("photos") or []), {r["key"] for r in ok}
     return len(b - a), len(a - b)
+
+
+def _sig(row: dict) -> str:
+    from celebration.album import signature
+    return signature(row)
+
+
+def edited(entry: dict, ok: list[dict]) -> list[dict]:
+    """Las que se han editado después de enviarlas: el cliente ha visto (y quizá elegido) la de antes."""
+    sigs = entry.get("sigs") or {}
+    return [r for r in ok if r["key"] in sigs and _sig(r) != sigs[r["key"]]]
+
+
+def exposed(cfg: str, doc: dict, photos: list[dict], assigned: dict) -> list[dict]:
+    """De cada enlace abierto (galería o entrega), las fotos que hoy no podrían salir: [{what, rec, rows, doubt}]. Solo mira."""
+    import celebration.final as CF
+    out, by = [], None
+    for rec in FD.links(cfg, MODULE, [ref_of(doc, w) for w in WAYS] + [CF.ref_of(doc)]):
+        if rec["revoked_at"] is not None:
+            continue
+        gal = next((g for g in doc["galleries"] if g.get("ref") == rec["origin_ref"]), None)
+        sent = next((e.get("sent") for e in doc["deliverables"] if e.get("ref") == rec["origin_ref"]), None)
+        by = {p["key"]: p for p in photos} if by is None else by
+        rs = [r for k in (gal or {}).get("photos") or sent or [] if k in by and
+              (r := row_of(doc, by[k], assigned.get(k) or "", ""))]
+        p = plan(cfg, doc, rs, "mail" if (gal or {}).get("way") == "mail" else "link")
+        ask = {r["key"]: r for _w, x in p["doubt"] for r in x}
+        bad = [r for r, _why in p["out"] if os.path.isfile(r["path"]) or os.path.isfile(_delivered(r))]
+        if bad or ask:
+            out.append({"what": "galería" if gal else "entrega", "rec": rec, "rows": bad + list(ask.values()),
+                        "doubt": bool(ask)})
+    return out
 
 
 def answers(cfg: str, doc: dict, states=None) -> list[dict]:

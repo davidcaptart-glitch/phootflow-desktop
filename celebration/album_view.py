@@ -850,6 +850,10 @@ class AlbumSection(QObject):
                                "formas de página que hayas cambiado" + (" y lo retocado en FLOW" if t else "") +
                                ". Antes se guarda una versión. ¿Seguir?"):
                 return
+        if self.a:
+            import celebration.photos as CPH
+            if CPH.lost_text(d):                              # rehacerlo ahora dejaría fuera las que no se encuentran
+                return self._fail(CPH.lost_text(d))
         a, by = self.a, dict(self.by_key)
         need = [by[k] for k in a.used() if k in by] if a else rows
 
@@ -881,7 +885,7 @@ class AlbumSection(QObject):
         self.b_style.setEnabled(not a.busy())
         self.c_warn.setVisible(bool(self.notes) and not a.busy())
         new = [self._note_text(n)[0].lower() for n in self.notes if n["kind"] != "person"]
-        who = [f"{n['name']} no tiene permiso de imagen" for n in self.notes if n["kind"] == "person"]
+        who = [f"{n['name']} " + ("no tiene permiso de imagen" if n["why"] == "no da permiso" else n["why"]) for n in self.notes if n["kind"] == "person"]
         self.warn.setText(" ".join((["Algo ha cambiado desde que hiciste el álbum: " + "; ".join(new) + "."] if new else []) +
                                    (["Para que lo sepas: " + "; ".join(who) + "."] if who else [])))
         self.b_warn.setText("Ver qué ha cambiado" if new else "Ver en qué fotos")

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdi
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import celebration.album_view as CAV
+import celebration.delivery as CD
 import celebration.final_view as CFV
 import celebration.gallery_view as CGV
 import celebration.model as CM
@@ -928,6 +929,7 @@ class CelebrationView(QWidget):
         CS.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = CS.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
+        doc.update({k: self.doc[k] for k in CM.HAPPENED})        # lo enviado y lo entregado ya ha pasado
         self.doc.clear()
         self.doc.update(doc)
         self._changed("Volver a una versión")
@@ -1130,6 +1132,26 @@ class CelebrationView(QWidget):
                                                  "todas las personas registradas.")
         self._changed("Consentimiento")
         self._refresh_all(select={"participants": iid})
+        out = self.exposed()
+        if out:
+            self._info(self._exposed_text(out) + "\n\nEstá en «Galería» y «Entrega»: ponlas al día o quita el acceso.")
+
+    def exposed(self) -> list[dict]:
+        """Fotos que ya se han compartido y hoy no podrían salir (un permiso retirado después)."""
+        d = self.doc
+        if not d or not (d["galleries"] or any(e.get("sent") for e in d["deliverables"])):
+            return []
+        photos = CPH.collect(d)
+        try:
+            return CD.exposed(self.cfg, d, photos, CPH.assign(d, photos))
+        except (OSError, ValueError):
+            return []
+
+    @staticmethod
+    def _exposed_text(out: list[dict]) -> str:
+        return "\n".join(f"La {x['what']} compartida tiene {len(x['rows'])} " + (
+            "foto" if len(x["rows"]) == 1 else "fotos") + (" en las que puede salir" if x["doubt"] else " en las que sale") +
+            " alguien sin permiso." for x in out)
 
     def _toggle_faces(self, on: bool) -> None:
         if not self.doc:
@@ -1313,13 +1335,14 @@ class CelebrationView(QWidget):
             self._fill_projects()
             return
         s = CM.summary(d)
+        steps = CM.pipeline(d)
         left = CM.days_left(d)
         when = _date_text(d["date"]) + ("" if left is None else " · hoy" if left == 0 else
                                         f" · dentro de {left} días" if left > 0 else f" · hace {-left} días")
         place = d["places"][0]["name"] if d["places"] else "sin lugar"
         self.p_page.set_title(d["name"], f"{s['type']} · {when} · {place} · {s['status']}" +
                               (f" · cliente: {d['client']['name']}" if d["client"]["name"] else ""))
-        for st in CM.pipeline(d):
+        for st in steps:
             lab = QPushButton(st["label"])
             lab.setObjectName(STEP_NAME[st["state"]])
             lab.setEnabled(st["state"] != "unavailable")
@@ -1336,9 +1359,16 @@ class CelebrationView(QWidget):
             f"({s['minors']} {'menor' if s['minors'] == 1 else 'menores'}) · {s['groups']} grupos · {s['group_shots']} "
             f"fotos de grupo ({s['group_shots_done']} hechas)")
         nxt = CM.next_moments(d)
-        self.p_next.setText("<b>Lo siguiente</b>: " + ("; ".join(
-            f"{m['start'] or 'sin hora'} {m['name']}" for m in nxt) if nxt else "nada pendiente en la cronología"))
-        warns = []
+        do = next((x for x in steps if x["state"] == "next"), None)
+        text = ("<b>Lo siguiente</b>: " + do["label"] + (f" · {do['detail'][0].lower() + do['detail'][1:]}" if do["detail"] else "")
+                if do else "<b>Todo hecho</b>.")
+        if left is None or left >= 0:                         # pasado el día, la cronología ya no manda
+            text += "<br><b>El día del evento</b>: " + ("; ".join(
+                f"{m['start'] or 'sin hora'} {m['name']}" for m in nxt) if nxt else "nada pendiente en la cronología")
+        self.p_next.setText(text)
+        warns = [CPH.lost_text(d)] if CPH.lost(d) else []
+        if self.frame.current() == "panel":
+            warns += self._exposed_text(self.exposed()).splitlines()
         for a, b in CM.overlaps(d):
             warns.append(f"{self._ref_name('team', a['assignee'])} tiene a la vez «{a['name']}» y «{b['name']}».")
         pend = s["consent"]["pending"] + s["consent"]["tutor"]

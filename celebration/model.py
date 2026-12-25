@@ -485,6 +485,37 @@ def update_source(doc: dict, sid: str, label: str | None = None, team: str | Non
     return s
 
 
+def moved_source(doc: dict, sid: str, folder: str) -> str:
+    """La carpeta de una fuente está ahora en `folder`: se conserva todo (elegidas, momentos a mano, desfase, quién sale) y
+    las entregas que estaban dentro se apuntan en su sitio nuevo. Devuelve la carpeta de antes."""
+    s = source(doc, sid)
+    if s is None:
+        raise KeyError(sid)
+    if os.path.isdir(s["folder"]):
+        raise ValueError(f"«{s['label']}» sigue en su sitio: no hace falta cambiarla.")
+    pre = sid + "/"
+    names = {k[len(pre):] for d in ("selection", "photo_moments", "who") for k in doc[d] if k.startswith(pre)}
+    here = sum(os.path.isfile(os.path.join(folder, n)) for n in names)
+    if names and os.path.isdir(folder) and here * 2 < len(names):       # otra tarjeta también puede tener un DSC0001
+        raise ValueError(f"En esa carpeta solo están {here} de las {len(names)} fotos con las que ya has trabajado. Elige la que tenías "
+                         f"enlazada como «{s['label']}».")
+    old = s["folder"]
+    PS.relink(doc["sources"], s, folder)
+    for e in doc["deliverables"]:
+        for k in ("dest", "zip"):
+            e[k] = rebase(e.get(k) or "", old, s["folder"])
+        for f in e.get("files") or []:
+            f["path"] = rebase(f["path"], old, s["folder"])
+    return old
+
+
+def rebase(path: str, old: str, new: str) -> str:
+    """`path` con la carpeta nueva, si estaba dentro de la de antes y allí ya no está."""
+    if not path or os.path.exists(path) or not os.path.normcase(path).startswith(os.path.normcase(old) + os.sep):
+        return path
+    return os.path.join(new, os.path.relpath(path, old))
+
+
 def remove_source(doc: dict, sid: str) -> bool:
     """Deja de enlazar la carpeta (las fotos y su trabajo en Events no se tocan) y olvida sus fotos movidas a mano."""
     s = source(doc, sid)

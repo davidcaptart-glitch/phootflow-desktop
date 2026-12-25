@@ -107,6 +107,25 @@ def collect(doc: dict) -> list[dict]:
     return out
 
 
+def lost(doc: dict) -> list[dict]:
+    """Fuentes de las que ya hay algo decidido y hoy no se puede leer nada: carpeta movida, disco sin conectar o el trabajo de
+    Events borrado. Mientras falten no se puede saber qué sobra: ni se quitan sus fotos de lo compartido ni de la entrega."""
+    used = {k.split("/", 1)[0] for d in ("selection", "photo_moments", "who") for k in doc.get(d) or {}}
+    used |= {str(k).split("/", 1)[0] for g in doc["galleries"] for k in g.get("photos") or []}
+    used |= {str(f.get("source")).split("/", 1)[0] for e in doc["deliverables"] for f in e.get("files") or []}
+    return [s for s in doc["sources"] if s["id"] in used and (not os.path.isdir(s["folder"]) or not _load(
+        os.path.join(PS.out_dir(s), ".phootflow", "analisis.json")))]
+
+
+def lost_text(doc: dict) -> str:
+    """Lo mismo, en una frase; "" si no falta ninguna."""
+    ls = lost(doc)
+    if not ls:
+        return ""
+    return ("No encuentro las fotos de " + " ni de ".join(f"«{s['label']}»" for s in ls) + ". Conecta su disco o, en «Fotos», "
+            "di dónde está ahora su carpeta. Hasta entonces no se quita ni se cambia nada.")
+
+
 def cameras(photos: list[dict]) -> list[tuple[str, str, int]]:
     """(fuente, cámara, nº de fotos) de lo que hay."""
     c = Counter((p["source"], p["camera"]) for p in photos)

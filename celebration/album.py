@@ -483,7 +483,9 @@ class Album:
         new = [k for k in now if k not in have and k not in seen["selection"]]
         if new:
             out.append({"kind": "new", "keys": new, "chapters": list(dict.fromkeys(by_key[k]["moment"] for k in new))})
-        gone = [k for k in have if k not in still and k not in seen["gone"]]
+        import celebration.photos as CPH
+        away = {s["id"] for s in CPH.lost(doc)}                # sin su carpeta no se sabe: no es que se hayan quitado
+        gone = [k for k in have if k not in still and k not in seen["gone"] and k.split("/", 1)[0] not in away]
         if gone:
             gone.sort(key=lambda k: place.get(k, 0))
             out.append({"kind": "gone", "keys": gone, "chapters": self._chapters_of(gone)})
@@ -502,16 +504,15 @@ class Album:
             moved = [a for a, b in zip(want, have_order) if a != b][:1]
             out.append({"kind": "order", "keys": [], "chapters": moved or [m[0] for m in renamed], "renamed": bool(renamed),
                         "moved": want != have_order})
-        import celebration.photos as CPH
         who = doc.get("who") or {}
-        for p in doc["participants"]:
-            if CM.consent_state(p) != "no" or p["id"] in seen["people"]:
+        for p in CD.refuses(doc, "mail"):
+            if p["id"] in seen["people"]:
                 continue
             ms = CPH.person_moments(doc, p["id"])
             ks = [k for k in have if who.get(k, {}).get(p["id"]) is not False and
                   (who.get(k, {}).get(p["id"]) or (k in by_key and by_key[k]["moment"] in ms))]
             if ks:
-                out.append({"kind": "person", "id": p["id"], "name": p["name"], "chapters": self._chapters_of(ks),
+                out.append({"kind": "person", "id": p["id"], "name": p["name"], "why": CD.why_not(p, "mail"), "chapters": self._chapters_of(ks),
                             "keys": sorted(ks, key=lambda k: place.get(k, 0)),
                             "sure": all(who.get(k, {}).get(p["id"]) for k in ks)})
         return out
@@ -563,6 +564,20 @@ class Album:
             FA.relink(self.d, asset_of(k), path)
             self.info["sigs"][k] = sig
         self._end()
+
+    def moved(self, old: str, new: str) -> int:
+        """Una carpeta de fotos ha cambiado de sitio: el álbum busca las suyas en el nuevo. No es un paso de deshacer."""
+        todo = [(aid, p) for aid, key in self.info["keys"].items() for p in {
+            CM.rebase(e.get("path") or "", old, new) for pg in self.d["pages"] for e in pg["elements"]
+            if e.get("asset") == aid and e.get("path")} if p.startswith(new) and os.path.isfile(p)]
+        if todo and not self.busy():
+            self.reload()
+            for aid, p in todo:
+                FA.relink(self.d, aid, p)
+            self._end()
+            self.back = []                                    # los pasos de antes llevan la carpeta que ya no existe
+            return len(todo)
+        return 0
 
     def follow_story(self, doc: dict, rows: list[dict]) -> None:
         """Pone los capítulos en el orden (y con los nombres) de la historia; las páginas, tal cual."""
