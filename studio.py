@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import math
 import io
+import json
 import os
 import queue
 import threading
@@ -32,6 +33,7 @@ import zoomview as Z
 import cropview as CV
 import icons as I
 import masks as M
+import textos
 import theme as T
 from history import live as HL
 
@@ -89,13 +91,35 @@ def quick_thumb(path: str, size: int = 320) -> bytes:
         return b""
 
 
+# lo que decide «Ajuste automático»
+AUTO_KEYS = ("exposure", "highlights", "shadows", "nr_luma", "nr_color")
+KEPT = (*RT.MARK_KEYS, "_events_override")   # no son ajustes: ni Ctrl+Z ni el historial los cambian
+NOT_COPIED = (*RT.MARK_KEYS, "crop", "crop_ratio", "angle", "cam_look")   # de cada foto: no viajan al copiar ajustes
+
+
+def plain(s: dict) -> dict:
+    """Los ajustes tal como quedan en el archivo, para compararlos."""
+    return dict(SE.DEFAULTS, **json.loads(json.dumps(s)))
+
+
+def keep_marks(new: dict, now: dict) -> dict:
+    """`new` (un paso de antes) con la valoración y el «se usa en Events» de ahora."""
+    out = {k: v for k, v in new.items() if k not in KEPT}
+    out.update({k: now[k] for k in KEPT if k in now})
+    return out
+
+
 class Item:
-    def __init__(self, path, copy: int = 0):
+    def __init__(self, path, copy: int = 0, name: str = ""):
         self.path = path
         self.copy = int(copy)  # 0 = la foto; 1, 2… = copias virtuales (otra edición de la misma foto, S6)
-        self.name = SE.copy_name(os.path.splitext(os.path.basename(path))[0], self.copy)
+        # con DSC1.ARW y DSC1.NEF en la carpeta, el nombre lleva la extensión (`engine.list_photos`): dos archivos al exportar
+        self.name = SE.copy_name(name or os.path.splitext(os.path.basename(path))[0], self.copy)
         self.thumb = b""
         self.settings: dict | None = None
+        self.disk: dict | None = None      # lo último que se sabe que hay en su archivo
+        self.fresh = False                 # solo valorada: aún sin abrir en Studio
+        self.needs_auto_ev = False         # a la espera de la foto para poner su exposición
         self.history: list[dict] = []
         self.redo: list[dict] = []
 
@@ -643,6 +667,7 @@ class StudioView(QWidget):
         SE.BACKUP_CFG = cfg_dir                     # la copia de seguridad de lo editado, con esta carpeta de datos
         self.events_lookup = events_lookup or (lambda path: None)  # devuelve el Photo de Events si existe
         self.folder = ""
+        self._gone = False                          # ya se ha dicho que no se puede guardar
         self.items: list[Item] = []
         self.cur: Item | None = None
         self.clip: dict | None = None
@@ -1125,13 +1150,14 @@ class StudioView(QWidget):
         tl = getattr(it, "timeline", []) if it else []
         row = self.hist_list.row(item)
         idx = len(tl) - 1 - row  # la lista va de lo más reciente a lo más antiguo
-        target = copy.deepcopy(tl[idx][1]) if 0 <= idx < len(tl) else SE.new_settings(
-            **{k: it.settings.get(k) for k in RT.MARK_KEYS})
+        if it is None:
+            return
+        target = copy.deepcopy(tl[idx][1]) if 0 <= idx < len(tl) else SAC.reset(it.settings)
         it.history.append(copy.deepcopy(it.settings))
-        it.settings = target
+        it.settings = keep_marks(target, it.settings)
         self._load_controls(refresh_history=False)
         self.request(draft=False)
-        SE.save(self.folder, it.path, it.settings, it.copy)
+        self._store(it)
         HL.note("studio", f"Volver a «{item.text()}»")
 
     # ---------------------------------------------------------- máscaras
@@ -2027,18 +2053,19 @@ class StudioView(QWidget):
 
     # ---------------------------------------------------------- carpeta y miniaturas
     def open_folder(self, folder: str):
-        if not os.path.isdir(folder) or os.path.normpath(folder) == os.path.normpath(self.folder or "~"):
+        if not os.path.isdir(folder):
             return
+        if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.folder or "~")):
+            return self._rescan()
         self._save_cur()
         self.folder = folder
-        files = [p.path for p in E.list_photos(folder)]
+        self._gone = False
+        files = E.list_photos(folder)
         self.film.clear()  # antes de cambiar la lista: al vaciarse, la tira avisa con filas de la carpeta anterior
-        self.items = [Item(p, n) for p in files for n in [0, *SE.list_copies(folder, p)]]
-        for it in self.items:
-            it.settings = SE.load(folder, it.path, it.copy)
+        self.items = [self._item(p.path, n, p.name) for p in files for n in [0, *SE.list_copies(folder, p.path)]]
         self._pm_cache.clear()
         self._fill_film()
-        self.lib_info.setText(f"{os.path.basename(folder)} · {len(files)} fotos")
+        self._count()
         self.title.setText(os.path.basename(folder))
         self.cur = None
         self.canvas.set(msg="Elige una foto")
@@ -2047,6 +2074,43 @@ class StudioView(QWidget):
         self._spawn(camera_look.learn_folder, folder)       # una cámara nueva: aprende su aspecto con estas fotos
         if self.items:
             self.film.setCurrentRow(0)
+
+    def _item(self, path: str, n: int = 0, name: str = "") -> Item:
+        """Una foto (o copia virtual) de la tira con lo que tiene guardado."""
+        it = Item(path, n, name)
+        it.settings = SE.load(self.folder, path, n)
+        it.disk = copy.deepcopy(it.settings)
+        it.fresh = it.settings is not None and not n and SE.only_marks(self.folder, path)
+        return it
+
+    def _count(self):
+        n = len({it.path for it in self.items})
+        self.lib_info.setText(f"{os.path.basename(self.folder)} · {n} foto" + ("" if n == 1 else "s"))
+
+    def _rescan(self):
+        """La misma carpeta otra vez: entran las fotos nuevas y salen las que ya no están (descartadas en Events)."""
+        now = {os.path.normcase(p.path): p for p in E.list_photos(self.folder)}
+        have = {os.path.normcase(it.path) for it in self.items}
+        gone = [it for it in self.items if os.path.normcase(it.path) not in now and not os.path.isfile(it.path)]
+        new = [p for k, p in now.items() if k not in have]
+        if not gone and not new:
+            return
+        self._save_cur()
+        cur = None if self.cur in gone else self.cur
+        added = [self._item(p.path, n, p.name) for p in new for n in [0, *SE.list_copies(self.folder, p.path)]]
+        self.set_survey(False)
+        self.cur = None
+        self.film.clear()
+        self.items = sorted([it for it in self.items if it not in gone] + added,
+                            key=lambda it: (os.path.basename(it.path), it.copy))
+        self._fill_film()
+        self._count()
+        self.apply_filter()
+        self._spawn(self._thumb_loop, added)
+        if cur is None:
+            self.canvas.set(msg="Elige una foto")
+        if self.items:
+            self.film.setCurrentRow(self.items.index(cur) if cur else 0)
 
     def _fill_film(self):
         self.film.clear()
@@ -2060,14 +2124,14 @@ class StudioView(QWidget):
     def new_virtual_copy(self):
         """Otra edición de la foto actual que empieza con sus ajustes de ahora (Ctrl+'), como en Lightroom."""
         it = self.cur
-        if not it or not self.folder:
+        if not it or not self.folder or not self._save_cur():
             return
-        self._save_cur()
         s = SE.copy_settings(it.settings or SE.new_settings())
         s.pop("_events_override", None)
-        n = SE.new_copy(self.folder, it.path, s)
-        new = Item(it.path, n)
-        new.settings = SE.load(self.folder, it.path, n)
+        if (n := self._try(lambda: SE.new_copy(self.folder, it.path, s))) is None:
+            return
+        base = next((x.name for x in self.items if x.path == it.path and not x.copy), "")
+        new = self._item(it.path, n, base)
         new.thumb = it.thumb
         last = max(i for i, x in enumerate(self.items) if x.path == it.path)
         self.items.insert(last + 1, new)
@@ -2149,8 +2213,7 @@ class StudioView(QWidget):
         primera de las que la forman) o al final, y la elige."""
         if not self.folder or not os.path.isfile(path):
             return
-        it = Item(path)
-        it.settings = SE.load(self.folder, path, 0)
+        it = self._item(path)
         idx = max((i + 1 for i, x in enumerate(self.items) if after and x.path == after), default=len(self.items))
         self.items.insert(idx, it)
         self._fill_film()
@@ -2186,7 +2249,8 @@ class StudioView(QWidget):
         if name in names and QMessageBox.question(
                 self, "Instantánea", f"Ya hay una «{name}». ¿Sustituirla por los ajustes de ahora?") != QMessageBox.Yes:
             return
-        SE.add_snapshot(self.folder, it.path, name, it.settings, it.copy)
+        if self._try(lambda: SE.add_snapshot(self.folder, it.path, name, it.settings, it.copy)) is None:
+            return
         self._refresh_snapshots()
         self._hist_snapshot("mark", name)
         self.status.setText(f"Instantánea «{name}» guardada.")
@@ -2230,7 +2294,7 @@ class StudioView(QWidget):
         snaps = SE.load_snapshots(self.folder, it.path, it.copy)
 
         def store(new):
-            SE.save_snapshots(self.folder, it.path, new, it.copy)
+            self._try(lambda: SE.save_snapshots(self.folder, it.path, new, it.copy))
             self._refresh_snapshots()
 
         def rename():
@@ -2282,7 +2346,7 @@ class StudioView(QWidget):
             it = self.items[self.film.item(row).data(ROLE)]
             s = it.settings or SE.DEFAULTS
             show = [True, s.get("flag") == 1, s.get("flag") != -1, s.get("rating", 0) >= 3,
-                    bool(it.settings) and it.settings != SE.DEFAULTS][f]
+                    bool(it.settings) and not it.fresh and it.settings != SE.DEFAULTS][f]
             self.film.item(row).setHidden(not show)
 
     # ---------------------------------------------------------- selección y proxy
@@ -2297,14 +2361,21 @@ class StudioView(QWidget):
             return
         self.cur = self.items[idx]
         it = self.cur
-        if it.settings is None:
-            it.settings = self._initial_settings(it)
+        if it.settings is not None or os.path.isfile(SE.settings_file(self.folder, it.path, it.copy)):
+            self._sync_disk(it)              # lo que otro módulo haya guardado de esta foto entretanto
+            if it.settings is None:
+                QTimer.singleShot(0, lambda n=it.name: self.status.setText(
+                    f"El archivo con los ajustes de «{n}» está dañado: se aparta sin borrarlo y se empieza de nuevo."))
+        if it.settings is None or it.fresh:
+            it.settings = keep_marks(self._initial_settings(it), it.settings or SE.DEFAULTS)
+            it.fresh = False
             it.needs_auto_ev = self.events_lookup(it.path) is None  # sin análisis de Events: exposición del proxy
         self.title.setText(it.name)
         self._load_controls()
         self._show_exif(it)
         wide = SE.source(it.settings)
         if self._has_proxy(it.path, wide):
+            self._auto_ev(it)
             self.request(draft=False)
         else:
             self.canvas.set(msg="Cargando…")
@@ -2410,15 +2481,17 @@ class StudioView(QWidget):
         if path.startswith("ERROR:"):
             return self.canvas.set(msg="No se pudo abrir: " + path[6:])
         if self.cur and self.cur.path == path:
-            it = self.cur
-            if getattr(it, "needs_auto_ev", False) and not it.settings.get("cam_look") and it.settings.get("exposure", 0) == 0:
-                # primera vez que se abre: exposición automática (un RAW de discoteca sale 3–5 pasos oscuro)
-                ev, _, _ = E.estimate_ev(self._proxy[path][0])
-                it.settings["exposure"] = round(float(ev), 2)
-                self.rows["exposure"].set_value(it.settings["exposure"])
-            it.needs_auto_ev = False
+            self._auto_ev(self.cur)
             self.canvas.before = None
             self.request(draft=False)
+
+    def _auto_ev(self, it: Item):
+        """Primera vez que se abre: exposición automática (un RAW de discoteca sale 3–5 pasos oscuro)."""
+        if it.needs_auto_ev and not it.settings.get("cam_look") and it.settings.get("exposure", 0) == 0:
+            ev, _, _ = E.estimate_ev(self._proxy[it.path][0])
+            it.settings["exposure"] = round(float(ev), 2)
+            self.rows["exposure"].set_value(it.settings["exposure"])
+        it.needs_auto_ev = False
 
     # ---------------------------------------------------------- render en segundo plano
     def request(self, draft: bool):
@@ -3416,21 +3489,90 @@ class StudioView(QWidget):
         self.request(draft=False)
         self._save_timer.start(400)
 
-    def _save_cur(self):
+    def _try(self, fn):
+        """Lo que escribe en la carpeta de la sesión: si no se puede, se dice y devuelve None."""
+        try:
+            return fn() or True
+        except OSError as e:
+            self._not_saved(e)
+            return None
+
+    def _not_saved(self, e: OSError):
+        here = os.path.isdir(self.folder)
+        msg = (f"No se han podido guardar los ajustes: {textos.claro(e)}" if here else
+               "La carpeta de estas fotos ya no está en su sitio: lo que cambies ahora no se guarda. Vuelve a ponerla "
+               "donde estaba, o ábrela en su sitio nuevo.")
+        self.status.setText(msg)
+        if not self._gone and self.isVisible() and not self._halt.is_set():
+            self._gone = True              # una vez; después, solo en la línea de estado
+            QTimer.singleShot(0, lambda: self._warn("Sin guardar", msg))
+
+    def _warn(self, title: str, text: str):
+        if self.isVisible():
+            QMessageBox.warning(self, title, text)
+
+    def _sync_disk(self, it: Item) -> set:
+        """Lo que otro módulo (la revisión de Events, Library, el cliente…) haya cambiado en el archivo de esta foto desde
+        la última vez entra aquí, salvo lo que se haya cambiado también en Studio. Devuelve las claves que cambian."""
+        now = SE.load(self.folder, it.path, it.copy)
+        if now is None:
+            return set()
+        if it.settings is None:
+            it.settings, it.disk = now, copy.deepcopy(now)
+            it.fresh = not it.copy and SE.only_marks(self.folder, it.path)
+            return set(now)
+        base, ours, got = it.disk or dict(SE.DEFAULTS), plain(it.settings), set()
+        for k in {*now, *base}:
+            if now.get(k) != base.get(k) and ours.get(k) == base.get(k):
+                got.add(k)
+                if k in now:
+                    it.settings[k] = copy.deepcopy(now[k])
+                else:
+                    it.settings.pop(k, None)
+        it.disk = now
+        if it.fresh:
+            it.fresh = SE.only_marks(self.folder, it.path)
+        return got
+
+    def _store(self, it: Item) -> bool:
+        """Guarda los ajustes de una foto si han cambiado. False si no se ha podido (ya dicho)."""
+        try:
+            SE.check_folder(self.folder)
+            got = self._sync_disk(it)
+            ours = plain(it.settings)
+            if ours != it.disk:
+                SE.save(self.folder, it.path, it.settings, it.copy)
+                it.disk = ours
+        except OSError as e:
+            self._not_saved(e)
+            return False
+        self._gone = False
+        if got and it is self.cur:
+            self._show_rating()
+            if got - set(RT.MARK_KEYS):
+                self._load_controls(refresh_history=False)
+                self.request(draft=False)
+        return True
+
+    def _save_cur(self) -> bool:
+        ok = True
         if self.cur and self.folder and self.cur.settings is not None:
-            SE.save(self.folder, self.cur.path, self.cur.settings, self.cur.copy)
+            if self.cur.needs_auto_ev and not self.cur.history:
+                return True                # aún «Cargando…» y sin tocar: se guarda cuando tenga su exposición
+            ok = self._store(self.cur)
             tl = self.cur.__dict__.setdefault("timeline", [])
             if not tl or tl[-1][1] != self.cur.settings:
                 tl.append((self._last_label or "Ajuste", copy.deepcopy(self.cur.settings)))
                 del tl[:-60]
                 self._refresh_history()
                 HL.note("studio", self._last_label or "Ajuste")   # el historial por acciones (H2)
+        return ok
 
     def undo(self):
         it = self.cur
         if it and it.history:
             it.redo.append(copy.deepcopy(it.settings))
-            it.settings = it.history.pop()
+            it.settings = keep_marks(it.history.pop(), it.settings)
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)
@@ -3442,7 +3584,7 @@ class StudioView(QWidget):
         it = self.cur
         if it and it.redo:
             it.history.append(copy.deepcopy(it.settings))
-            it.settings = it.redo.pop()
+            it.settings = keep_marks(it.redo.pop(), it.settings)
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)
@@ -3467,8 +3609,11 @@ class StudioView(QWidget):
             ph = E.Photo(path=self.cur.path, name=self.cur.name)
             E.analyze(ph, E.Settings())
         self._push_history()
-        keep = {k: self.cur.settings.get(k) for k in (*RT.MARK_KEYS, "lut", "lut_strength", "bw")}
-        self.cur.settings = dict(SE.auto_settings(ph, cam=bool(self.cur.settings.get("cam_look"))), **keep)
+        auto = SE.auto_settings(ph, cam=bool(self.cur.settings.get("cam_look")))
+        changed = {k: v for k, v in auto.items() if v != SE.DEFAULTS.get(k) or k in AUTO_KEYS}
+        if list(self.cur.settings.get("crop") or []) != list(SE.DEFAULTS["crop"]):
+            changed = {k: v for k, v in changed.items() if k not in ("crop", "crop_ratio", "angle")}   # el tuyo manda
+        self.cur.settings = dict(self.cur.settings, **changed)   # lo demás (máscaras, look, geometría…) se queda
         self._load_controls()
         self.request(draft=False)
         self._save_timer.start(300)
@@ -3476,7 +3621,9 @@ class StudioView(QWidget):
 
     def copy_settings(self):
         if self.cur:
-            self.clip = {k: v for k, v in self.cur.settings.items() if k not in (*RT.MARK_KEYS, "crop", "crop_ratio")}
+            self.clip = {k: copy.deepcopy(v) for k, v in self.cur.settings.items()
+                         if k not in NOT_COPIED and not k.startswith("_")}
+            self.clip["_cam"] = bool(self.cur.settings.get("cam_look"))
             self.status.setText("Ajustes copiados.")
 
     def _targets(self):
@@ -3489,18 +3636,34 @@ class StudioView(QWidget):
         src = src or self.clip
         if not src:
             return
-        n = 0
-        for it in self._targets():
-            base = it.settings or SE.new_settings()
-            it.history.append(copy.deepcopy(base))
-            it.settings = dict(base, **copy.deepcopy(src))
-            SE.save(self.folder, it.path, it.settings, it.copy)
+        src = dict(src)
+        cam = src.pop("_cam", None)
+        n, todo = 0, self._targets()
+        for it in todo:
+            if it.settings is None or it.fresh:        # sin abrir nunca: como la abriría Studio
+                it.settings = keep_marks(self._initial_settings(it), it.settings or SE.DEFAULTS)
+                it.fresh = False
+            base = it.settings
+            new = dict(base, **copy.deepcopy(src))
+            if cam is not None and cam != bool(base.get("cam_look")):
+                new["exposure"] = base["exposure"]     # revelada de otra manera: su luz no vale aquí
+            it.needs_auto_ev = False
+            if plain(new) == plain(base):
+                n += 1
+                continue
+            it.history = (it.history + [copy.deepcopy(base)])[-100:]
+            it.redo.clear()
+            it.settings = new
+            if it is self.cur:
+                self._last_label = "Pegar ajustes"
+            if not (self._save_cur() if it is self.cur else self._store(it)):
+                return
             n += 1
         if self.cur:
             self._load_controls()
             self.request(draft=False)
         self.film.viewport().update()
-        self.status.setText(f"Ajustes aplicados a {n} foto(s).")
+        self.status.setText(f"Ajustes aplicados a {n} foto" + ("." if n == 1 else "s."))
 
     def sync_selected(self):
         if self.cur:
@@ -3532,23 +3695,32 @@ class StudioView(QWidget):
         self.flag_lbl.setToolTip("El cliente la eligió en sus comentarios y tú lo confirmaste en la bandeja. "
                                  "No cambia tus estrellas ni tu marca." if st.get("client") else "")
 
-    def set_rating(self, n):
+    def _mark(self, **marks):
+        """La valoración de las fotos elegidas. En una sin abrir en Studio se guarda solo eso: al abrirla tendrá su
+        exposición automática y el aspecto de su cámara, como cualquier otra."""
         for it in self._targets():
-            it.settings = it.settings or SE.new_settings()
-            it.settings["rating"] = n
-            SE.save(self.folder, it.path, it.settings, it.copy)
+            if it.settings is None or it.fresh or it.needs_auto_ev:
+                if self._try(lambda: RT.write(it.path, **marks)) is None:
+                    return
+                now = SE.load(self.folder, it.path, it.copy)
+                it.disk = now
+                if it.needs_auto_ev:
+                    it.settings.update(marks)
+                else:
+                    it.settings, it.fresh = copy.deepcopy(now), True
+                continue
+            it.settings.update(marks)
+            if not self._store(it):
+                return
         self._show_rating()
         self.film.viewport().update()
         self._survey_meta()
 
+    def set_rating(self, n):
+        self._mark(rating=n)
+
     def set_flag(self, f):
-        for it in self._targets():
-            it.settings = it.settings or SE.new_settings()
-            it.settings["flag"] = f
-            SE.save(self.folder, it.path, it.settings, it.copy)
-        self._show_rating()
-        self.film.viewport().update()
-        self._survey_meta()
+        self._mark(flag=f)
 
     # ---------------------------------------------------------- encuesta (S6)
     def survey_on(self) -> bool:
@@ -3596,7 +3768,7 @@ class StudioView(QWidget):
         jobs = []
         for i in idx:
             it = self.items[i]
-            s = copy.deepcopy(it.settings or self._initial_settings(it))
+            s = copy.deepcopy(it.settings if it.settings and not it.fresh else self._initial_settings(it))
             jobs.append((i, it.path, s))
         self._spawn(self._survey_render, gen, jobs)
         return True
@@ -3816,9 +3988,12 @@ class StudioView(QWidget):
 
     # ---------------------------------------------------------- exportar
     def export_dialog(self):
-        targets = [it for it in self._targets() if it.settings]
+        targets = self._targets()
         if not targets:
             return
+        if not os.path.isdir(self.folder):
+            return self._warn("Exportar", "La carpeta de estas fotos ya no está en su sitio. Vuelve a ponerla donde "
+                                          "estaba, o ábrela en su sitio nuevo.")
         import free_export_ui as FEU
         if not FEU.ask(self, "studio"):    # versión gratuita (D-274): qué sale limitado, una vez
             return
@@ -3836,7 +4011,8 @@ class StudioView(QWidget):
         title = QLabel(f"Exportar {len(targets)} foto" + ("s" if len(targets) != 1 else "") + " de Studio")
         title.setObjectName("h1")
         v.addWidget(title)
-        v.addWidget(VK.note("Con sus ajustes de Studio, en la carpeta «Studio» de la sesión. El original no se toca."))
+        v.addWidget(VK.note("Con sus ajustes de Studio, en la carpeta «Studio» de la sesión. El original no se toca. Si ya "
+                            "habías exportado una foto con el mismo tamaño y formato, se sustituye por la de ahora."))
         size = QComboBox()
         size.addItems(["Original", "2048 px lado largo", "1080 px lado largo",
                        "Ampliada ×2 con IA (copias grandes; unos minutos por foto)"])
@@ -3885,17 +4061,26 @@ class StudioView(QWidget):
         out = os.path.join(self.folder, "Studio")
         quality = q.value()
         ext = ".tif" if fmt.currentIndex() == 1 else ".jpg"
+        size_tag = ".x2" if upscale > 1 else f"-{long_side}" if long_side else ""   # la reducida no pisa la entera
         import export_visible as EXV
+        # los ajustes de ahora: seguir editando mientras exporta no cambia lo que sale
+        todo = [(it, copy.deepcopy(it.settings) if it.settings and not it.fresh and not it.needs_auto_ev else None)
+                for it in targets]
 
         def job():
             fails = []
-            for i, it in enumerate(targets):
+            for i, (it, s) in enumerate(todo):
                 if self._halt.is_set():
                     return
                 self.export_progress.emit(i, len(targets), f"Exportando {it.name}…")
                 try:
-                    dst = os.path.join(out, it.name + (".x2" if upscale > 1 else "") + ext)
-                    SE.export(it.path, it.settings, dst,
+                    SE.check_folder(self.folder)
+                    dst = os.path.join(out, it.name + size_tag + ext)
+                    if s is None:                    # sin abrir nunca: como la abriría Studio
+                        s = self._initial_settings(it)
+                        if self.events_lookup(it.path) is None and not s.get("cam_look"):
+                            s["exposure"] = round(float(E.estimate_ev(E.load_linear(it.path, half=True))[0]), 2)
+                    SE.export(it.path, s, dst,
                               quality, long_side, upscale,
                               (lambda k, n, i=i, it=it: self.export_progress.emit(
                                   i, len(targets), f"Ampliando {it.name}… {k * 100 // max(n, 1)} %")) if upscale > 1
@@ -3903,7 +4088,7 @@ class StudioView(QWidget):
                     EXV.note_exports([dst], it.path, "studio")
                 except Exception as e:
                     fails.append(it.name)
-                    self.export_progress.emit(i, len(targets), f"Error en {it.name}: {e}")
+                    self.export_progress.emit(i, len(targets), f"{it.name}: {textos.claro(e)}")
             self.export_progress.emit(len(targets), len(targets), EXV.export_summary(len(targets), fails, "Studio"))
 
         self.pb.show()
@@ -3920,7 +4105,7 @@ class StudioView(QWidget):
                             key=it.path + "#vector", **self._dev(it.path))
             return np.ascontiguousarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
         except Exception as e:
-            QMessageBox.warning(self, "Versión ilustrada", f"No se pudo revelar la foto: {e}")
+            QMessageBox.warning(self, "Versión ilustrada", f"No se pudo revelar la foto: {textos.claro(e)}")
             return None
         finally:
             QApplication.restoreOverrideCursor()
@@ -3999,11 +4184,17 @@ class StudioView(QWidget):
         """Abre `path` para retocarla y usarla en la exportación de Events."""
         idx = next((i for i, it in enumerate(self.items) if os.path.normcase(it.path) == os.path.normcase(path)), -1)
         if idx < 0:
-            return
+            self.status.setText(f"«{os.path.basename(path)}» no está en la carpeta abierta en Studio.")
+            return False
+        self._save_cur()
         it = self.items[idx]
+        self._sync_disk(it)
+        self._events_item = (it, None if it.fresh else copy.deepcopy(it.settings))     # por si se vuelve sin cambios
         if not it.settings or not it.settings.get("_events_override"):
-            it.settings = dict(initial)
-            it.needs_auto_ev = False
+            if it.settings and not it.fresh:
+                it.history = (it.history + [copy.deepcopy(it.settings)])[-100:]    # su edición de Studio: Ctrl+Z
+            it.settings = keep_marks(dict(SE.DEFAULTS, **initial), it.settings or SE.DEFAULTS)
+            it.fresh = it.needs_auto_ev = False
         self._events_cb = (on_use, on_back)
         self._trip_mode = False
         self.b_use.setText("Aprobar y volver a Events")
@@ -4024,6 +4215,11 @@ class StudioView(QWidget):
 
     def showEvent(self, e):
         super().showEvent(e)
+        if self.cur and self.folder and self.cur.settings is not None and os.path.isdir(self.folder):
+            got = self._sync_disk(self.cur)      # lo guardado en otro módulo mientras Studio no se veía
+            if got:
+                self._load_controls(refresh_history=False)
+                self.request(draft=False)
         QTimer.singleShot(0, self._sync_trip)
 
     def _sync_trip(self):
@@ -4062,9 +4258,18 @@ class StudioView(QWidget):
             return self._finish_trip()
         if not self._events_cb or not self.cur:
             return
-        if use:
-            self.cur.settings["_events_override"] = True
         self._save_cur()
+        it, before = self._events_item            # la que se vino a retocar, aunque ahora se mire otra
+        if use:
+            it.settings["_events_override"] = True
+        elif before is not None:                  # «Volver sin cambios»: como estaba al venir (Ctrl+Z trae lo de ahora)
+            it.history = (it.history + [copy.deepcopy(it.settings)])[-100:]
+            it.settings = keep_marks(before, it.settings)
+        if not self._store(it) and use:
+            return                                # sin guardar, Events exportaría la foto sin esta edición
+        if it is self.cur:
+            self._load_controls()
+            self.request(draft=False)
         self.banner.hide()
         cb, self._events_cb = self._events_cb[0 if use else 1], None
         cb()

@@ -106,7 +106,7 @@ class EditsStudioTest(ShellCase):
         self.sh.events.src.setText(d)
         self.sh.switch("studio", quiet=True)
         s.open_folder(d)
-        self._pump(lambda: s.cur is not None)
+        self._pump(lambda: s.cur is not None and not s.cur.needs_auto_ev)
         seen = {}
         old = QDialog.exec
 

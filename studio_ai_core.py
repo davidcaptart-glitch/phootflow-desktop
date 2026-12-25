@@ -766,7 +766,8 @@ def remove_mask(s: dict, ctx: Ctx, index: int) -> Change:
 
 def reset(s: dict) -> dict:
     """Los ajustes neutros con la valoración de la foto (que no es un ajuste)."""
-    return SE.new_settings(cam_look=s.get("cam_look"), **{k: s.get(k) for k in MARKS})
+    return SE.new_settings(cam_look=s.get("cam_look"), ws=s.get("ws") or SE.CS.DEFAULT,
+                           **{k: s[k] for k in (*MARKS, "_events_override") if k in s})
 
 
 # ------------------------------------------------------------------ comprobar: qué ha empeorado

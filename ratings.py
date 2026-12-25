@@ -95,6 +95,8 @@ def restore(photo_path: str, before: dict) -> None:
 
 def _write(photo_path: str, d: dict) -> None:
     p = settings_path(photo_path)
+    if not os.path.isdir(os.path.dirname(os.path.abspath(photo_path))):   # movida: no se crea otra vez vacía
+        raise FileNotFoundError(2, "La carpeta de las fotos ya no está en su sitio", os.path.dirname(photo_path))
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False)

@@ -1362,6 +1362,21 @@ def load(folder: str, photo_path: str, copy: int = 0) -> dict | None:
         return None
 
 
+def only_marks(folder: str, photo_path: str) -> bool:
+    """¿Solo está valorada (estrellas, marca, color, cliente), sin abrir aún en Studio?"""
+    try:
+        with open(settings_file(folder, photo_path), encoding="utf-8") as f:
+            return set(json.load(f)) <= {"rating", "flag", "label", "client"}
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def check_folder(folder: str) -> None:
+    """La carpeta de la sesión, movida o en un disco desconectado, nunca se crea otra vez vacía."""
+    if not os.path.isdir(folder):
+        raise FileNotFoundError(2, "La carpeta de las fotos ya no está en su sitio", folder)
+
+
 def _write_json(p: str, data) -> None:
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + ".tmp", "w", encoding="utf-8") as f:
@@ -1373,9 +1388,22 @@ BACKUP_CFG: str | None = None   # la carpeta de datos de la vista (StudioView la
 
 
 def save(folder: str, photo_path: str, s: dict, copy: int = 0) -> None:
+    check_folder(folder)
     p = settings_file(folder, photo_path, copy)
+    _set_aside(p)
     _write_json(p, s)
     backup(folder, [p], "studio", BACKUP_CFG)
+
+
+def _set_aside(p: str) -> None:
+    """Un archivo de ajustes que no se lee (cortado o dañado) se aparta con otro nombre: no se escribe encima."""
+    try:
+        with open(p, encoding="utf-8") as f:
+            json.load(f)
+    except OSError:
+        pass
+    except ValueError:
+        os.replace(p, p + ".dañado")
 
 
 def backup(folder: str, paths, module: str, cfg_dir: str | None) -> None:
@@ -1444,8 +1472,10 @@ def load_snapshots(folder: str, photo_path: str, copy: int = 0) -> list[dict]:
 
 
 def save_snapshots(folder: str, photo_path: str, snaps: list[dict], copy: int = 0) -> None:
+    check_folder(folder)
     p = snapshots_file(folder, photo_path, copy)
     if snaps:
+        _set_aside(p)
         _write_json(p, snaps)
     elif os.path.isfile(p):
         os.remove(p)

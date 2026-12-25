@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 import engine as E
 import panorama as PN
 import stack as ST
+import textos
 
 KINDS = {"hdr": ("HDR", "Combinar en HDR"), "pano": ("Pano", "Combinar en panorama")}
 
@@ -66,7 +67,7 @@ class _Worker(QThread):
         try:
             self.done.emit(run(*self.args, progress=lambda i, n: self.step.emit(int(i), int(n))))
         except Exception as e:  # noqa: BLE001 — se le dice al usuario tal cual
-            self.failed.emit(str(e) or e.__class__.__name__)
+            self.failed.emit(textos.claro(e))
 
 
 def ask_options(parent, kind: str, n: int) -> dict | None:
@@ -122,7 +123,8 @@ def merge(view, kind: str, opts: dict | None = None, ask: bool = True):
         opts = ask_options(view, kind, len(paths))
         if opts is None:
             return None
-    view._save_cur()
+    if not view._save_cur():
+        return None
     out = out_path(view.folder, paths[0], kind)
     dlg = QProgressDialog(f"{title}: {len(paths)} fotos…", None, 0, 0, view)
     dlg.setWindowTitle(title)
