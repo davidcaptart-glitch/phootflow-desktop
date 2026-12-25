@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 
 import cv2
 import numpy as np
@@ -255,7 +254,8 @@ def _tree(layers: list) -> list:
 
 def import_psd(path: str, designs: str, progress=None, cancelled=None) -> tuple[dict, Report]:
     """El PSD como diseño nuevo, sin guardar. `UnsafeFile` si no se puede abrir; `Cancelled` si se cancela."""
-    tmp = tempfile.mkdtemp(prefix="phootflow-psd-")
+    import temporales
+    tmp = temporales.carpeta("phootflow-psd")             # se borra al acabar, también si falla o se cae
     out = ""
     try:
         canvas, doc, got = EP.import_psd(path, tmp, progress, cancelled)
@@ -318,4 +318,4 @@ def import_psd(path: str, designs: str, progress=None, cancelled=None) -> tuple[
             shutil.rmtree(out, ignore_errors=True)               # creada aquí, solo con lo nuestro
         raise
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        temporales.quitar(tmp)
