@@ -284,10 +284,14 @@ class SyncFolderTest(Base):
         raw = write(os.path.join(self.sess, "DSC1.ARW"), b"raw")
         write(os.path.join(self.sess, "Descartadas", "DSC2.ARW"), b"descartada")
         write(os.path.join(self.sess, ".phootflow", "analisis.json"), b"{}")
+        self.st.sync_folder(self.sess)                           # originales a la nube: apagados de fábrica (D-429)
+        self.assertEqual(self.st.status(path=raw).state, "local")
+        from storage import originals as ORIG
+        ORIG.set_cloud(self.cfg, True, "drive")                  # la persona los enciende
         jid = self.st.sync_folder(self.sess)
         self.assertEqual(self.reg.count(), 0)                    # pedir no lee los archivos
         self.assertEqual(self.st.status(path=jpg).state, "upload")
-        self.assertEqual(self.q.job(jid)["files"], 2)
+        self.assertEqual(self.q.job(jid)["files"], 1)
         self.q.run_all()
         self.assertEqual({self.st.status(path=x).state for x in (jpg, raw)}, {"both"})
         self.assertEqual(self.reg.get(self.st.ref_for_path(raw))["category"], "photos.raw")

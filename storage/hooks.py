@@ -253,7 +253,9 @@ def after_files(files, cfg_dir: str | None = None, project: str = "") -> threadi
             from storage import status as ST
             st = ST.Storage.for_cfg(cfg)
             conf = st.config()
-            res = st.status_many(paths=[f for f in files if os.path.isfile(f)], project=project)
+            from storage import originals as ORIG
+            res = st.status_many(paths=[f for f in files if os.path.isfile(f)
+                                        and (ORIG.enabled(conf) or not SY.is_original(f))], project=project)
             want = []
             for p, fs in res.items():
                 r = SC.resolve(conf, fs.category or "*", project=project)

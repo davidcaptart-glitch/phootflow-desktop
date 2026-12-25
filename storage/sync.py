@@ -148,6 +148,17 @@ def guess_category(path: str) -> str:
     return ""
 
 
+ORIGINALS = ("photos.raw", "photos.original", "backups")
+
+
+def is_original(path: str) -> bool:
+    """¿Es un original (RAW, foto de partida o ZIP de originales)? Lo de «Editadas» y las entregas, no."""
+    parts = [x.lower() for x in path.replace("\\", "/").split("/")]
+    if "editadas" in parts[:-1]:
+        return False
+    return guess_category(path) in ORIGINALS
+
+
 def role_for(category: str) -> str:
     """Papel con que se da de alta en el registro un archivo que aún no estaba."""
     if category in ("deliveries", "exports", "photos.edited", "production"):

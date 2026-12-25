@@ -192,7 +192,14 @@ sin ventana, sobre `storage/` (sin motor paralelo). Un commit por trozo, sin pus
    - Cada copia se compara por huella antes de darle su nombre. Nunca se borra ni se pisa nada: lo anterior va a
      «Versiones anteriores» y lo que cambió otro, a un archivo de conflicto al lado.
    - `Watch` mira cada 20 s si se ha enchufado un disco, con `hooks.watch_disks` desde `hooks.start`.
-3. **Originales** a la nube apagados, con cálculo previo, y a disco. Pieza 3, pendiente.
+3. **Originales.** Hecho en `storage/originals.py`.
+   - Originales = RAW, fotos de partida y `Originales.zip`; `sync.is_original` deja fuera lo de «Editadas».
+   - A la nube van apagados de fábrica (`cfg["originals"]["cloud"]`). `Storage.sync_folder` y `hooks.after_files`
+     no los suben si no se han encendido. Antes `sync_folder` subía los RAW en modo híbrido; la prueba está cambiada.
+   - `estimate` dice cuántos son y cuántos GB, solo con stat.
+   - Encendidos, `upload` los lleva a `PhootFlow/Originales/<sesión>/` por la cola.
+   - Al disco externo van con sus carpetas (pieza 2).
+   - Nunca se mueven ni se tocan.
 4. **Estado y recuperar.** Pieza 4, pendiente.
 5. **Conectar Drive** sin subir nada. Pieza 5, pendiente.
 

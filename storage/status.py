@@ -392,9 +392,12 @@ class Storage:
         project = project or os.path.basename(os.path.normpath(folder))
         cfg = self.config()
         found = []
+        from storage import originals as ORIG
+        orig_ok = ORIG.enabled(cfg)                       # los originales, solo si la persona los encendió
         for d, dirs, files in os.walk(folder):
             dirs[:] = [x for x in dirs if not x.startswith(".") and x.lower() not in SY.SKIP_DIRS]
-            found += [os.path.join(d, n) for n in files if not SY.blocked_reason(os.path.join(d, n))]
+            found += [os.path.join(d, n) for n in files if not SY.blocked_reason(os.path.join(d, n))
+                      and (orig_ok or not SY.is_original(os.path.join(d, n)))]
         res = self.status_many(paths=found, project=project)
         rules: dict[str, dict] = {}
         want = []
