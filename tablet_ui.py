@@ -689,7 +689,9 @@ WHY = {
     "many": "Hay varios aparatos conectados. Deja solo la tablet.",
     "error": "El cable no responde. Desconéctalo, vuelve a conectarlo y busca otra vez.",
     "nonet": "Este PC no está en ninguna red.",
-    "public": "Windows tiene esta red como pública. La pantalla iría sin cifrar: usa el cable.",
+    "public": "Windows tiene esta red como pública, y ahí no lo abro: la pantalla va sin cifrar.\n\n"
+              "Si es la de tu casa, díselo a Windows: Configuración › Red e Internet › Propiedades de la red › «Red privada». Después, vuelve a intentarlo.\n\n"
+              "Si no es tuya, usa el cable.",
     "port": "No se puede abrir la conexión en este PC.",
     "bad": "Alguien ha probado claves que no valen. Lo he cerrado.",
     "old": "El código ha caducado sin usarse.",
