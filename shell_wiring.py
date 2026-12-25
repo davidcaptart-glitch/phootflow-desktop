@@ -614,6 +614,7 @@ def _menus(shell, mb) -> None:
     se = shell._session_menu
     se.addAction("Analizar la sesión", _events_photo(shell, lambda m: m.b_an.click()))
     se.addAction("Revisar las fotos…", _events_photo(shell, lambda m: m.b_rev.click()))
+    se.addAction("Entrégame 120…", _events_photo(shell, lambda m: __import__("events_pick_ui").open_pick(m)))
     se.addAction("Exportar la sesión  (Ctrl+E)", _events_photo(shell, lambda m: m.b_ex.click()))
     se.addAction("Procesar todo sin parar", _events_photo(shell, lambda m: m.b_auto.click()))
     se.addAction("Ver el progreso", _events_photo(shell, lambda m: m.show_progress()))

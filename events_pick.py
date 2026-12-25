@@ -537,9 +537,18 @@ class Pick:
     def options(self) -> list[dict]:
         """Qué se puede ceder, resuelto de verdad: [{id, title, text, n, request, unmet}], la primera recomendada."""
         r0, res = self.request, self.result
-        if not res.unmet:
-            return []
         out = []
+        if res.over:                                     # más fijas y ★ que fotos pedidas: nunca se quita una sola
+            n = len(res.keys)
+            out.append({"id": "more", "title": f"Entregar {n}", "text": "Entran todas las que has fijado y tus ★.",
+                        "n": n, "unmet": 0, "request": dict(copy.deepcopy(r0), n=n, team_auto=False)})
+            if r0["favs"] and any(self.by_key[k]["fav"] and self.hand.get(k) != "in" for k in res.keys):
+                out.append({"id": "favs", "title": "Que las ★ no sean fijas",
+                            "text": f"Compiten con las demás hasta quedarse en {r0['n']}.", "n": r0["n"], "unmet": 0,
+                            "request": dict(copy.deepcopy(r0), favs=False)})
+            return out
+        if not res.unmet:
+            return out
 
         def attempt(oid, title, text, **ch):
             keep = self.request
@@ -665,6 +674,30 @@ class Pick:
         self.request["n"] = max(1, self.request["n"] - 1)
         self._refresh()
 
+    def complete(self, keys) -> None:
+        """Mete a mano estas (de las dudosas) y deja el número en las que queden: un solo paso."""
+        self._step()
+        for k in keys:
+            if k not in self.sel and k in self.by_key and self.by_key[k]["keep"]:
+                self.sel.append(k)
+                self.hand[k] = "in"
+        self.request["n"] = max(1, len(self.sel))
+        self._refresh()
+
+    def skip_person(self, p: str, on: bool = True) -> None:
+        """No pedir un mínimo para esa persona (público, un familiar…), sin cambiar lo elegido."""
+        self._step()
+        s = [x for x in self.request["skip"] if x != p]
+        self.request["skip"] = s + [p] if on else s
+        self._refresh()
+
+    def leaves_for(self, k: str) -> str | None:
+        """La que saldría si se mete `k` a mano, sin hacerlo."""
+        gone = self.add(k)
+        if k in self.sel:
+            self.undo()
+        return gone
+
     def candidates(self, k: str, top: int = 12) -> list[str]:
         """Las que pueden entrar por `k`, la que toca primero: que nadie se quede por debajo de su mínimo, del mismo
         momento y, luego, la mejor (del mismo equipo a igualdad)."""
@@ -721,7 +754,7 @@ class Pick:
             fixed = set(self._fixed())
 
             def cost(x):
-                hurt = sum(1 for w in self.who(x) if w in need and w not in mine and cnt[w] <= need[w])
+                hurt = sum(1 for w in self.who(x) if w in need and cnt[w] + (w in mine) - 1 < need[w])
                 same = self.seqs.get(x) is not None and self.seqs.get(x) == self.seqs.get(k)
                 return hurt, not same, self.assigned[x] != self.assigned[k], self.scores[x]["score"]
             free = [x for x in self.sel if x not in fixed]
@@ -949,6 +982,56 @@ def accept(work_dir: str, pick: Pick, name: str) -> dict:
     d["draft"] = pick.to_json()
     save(work_dir, d)
     return it
+
+
+DELIVERIES_DIR = "Entregas"
+
+
+def delivery_folder(out_dir: str, it: dict) -> str:
+    """`Entregas/<nombre>`: la suya si ya la tiene; si no, una que no exista (nunca se mezcla con otra)."""
+    from people import folder_name
+    base = os.path.join(out_dir, DELIVERIES_DIR)
+    if it.get("folder"):
+        return os.path.join(base, it["folder"])
+    name = folder_name(it["name"])
+    i, got = 2, name
+    while os.path.exists(os.path.join(base, got)):
+        got = f"{name} ({i})"
+        i += 1
+    it["folder"] = got
+    return os.path.join(base, got)
+
+
+def copy_delivery(files: list[tuple[str, str]], progress=None, cancel=lambda: False) -> tuple[int, list[str]]:
+    """Copia [(origen, destino)] comprobando el tamaño; (copiadas, las que fallaron). Una copia igual no se repite."""
+    import shutil
+    done, bad = 0, []
+    for i, (src, dst) in enumerate(files):
+        if cancel():
+            break
+        try:
+            s = os.stat(src)
+            d = os.stat(dst) if os.path.exists(dst) else None
+            if d is None or d.st_size != s.st_size or d.st_mtime_ns != s.st_mtime_ns:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst + ".part")
+                if os.path.getsize(dst + ".part") != s.st_size:
+                    raise OSError("la copia no tiene el mismo tamaño")
+                os.replace(dst + ".part", dst)
+            done += 1
+        except OSError:
+            bad.append(os.path.basename(src))
+        if progress:
+            progress(i + 1, len(files))
+    return done, bad
+
+
+def set_folder(work_dir: str, did: str, folder: str) -> None:
+    d = load(work_dir)
+    for x in d["deliveries"]:
+        if x["id"] == did:
+            x["folder"] = folder
+    save(work_dir, d)
 
 
 def remove_delivery(work_dir: str, did: str) -> dict | None:

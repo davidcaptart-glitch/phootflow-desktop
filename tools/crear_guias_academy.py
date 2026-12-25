@@ -120,6 +120,38 @@ El trabajo se guarda en `<salida>/.phootflow/`: si cierras a medias, al volver a
 Usa el filtro **Para reparar con IA** para ver solo las fotos en las que la IA sugiere arreglar algo
 (cara blanda, foto blanda o con ruido, oscura).
 """),
+    dict(id="events-entregame-120", title="Entregar un número exacto de fotos: «Entrégame 120»",
+         envs=["events"], categories=["fotografia.eventos", "fotografia.deporte"], level="inicial", minutes=6,
+         techniques=["selección", "entrega"], programs=["Lightroom", "Photo Mechanic"],
+         actions=["events.session.pick_exact", "events.session.review"],
+         summary="Dices cuántas fotos quieres entregar y PhootFlow te propone cuáles, sin que falte nadie. Tú tienes la "
+                 "última palabra.",
+         result="Una entrega con nombre, con el número justo de fotos, y su carpeta aparte.",
+         body_md="""## Antes de empezar
+La sesión tiene que estar **analizada**. Si quieres que cuente las personas, el reconocimiento de caras tiene que estar
+encendido; sin él, reparte por momentos y por equipos.
+
+## 1. Pide el número
+Pulsa **Entrégame…** en la barra de revisión (o Ctrl+K y escribe «entrégame»). Pon el número, cuántas veces tiene que
+salir cada persona y cada equipo, y si quieres **Una sola por ráfaga**. A la derecha ves cómo se reparten entre los
+momentos: **Según lo que hubo**, **Por igual** o **A mano**. Puedes cambiar el nombre de un momento o juntarlo con el
+siguiente. Las descartadas nunca entran: si quieres una, recupérala en la revisión.
+
+## 2. Mira la propuesta
+Debajo de cada foto está el motivo. Con **X** la quitas y entra otra, con **C** eliges tú cuál entra y con **F** la
+fijas para que no salga. El número no cambia. **Ctrl+Z** deshace cada paso.
+
+## 3. Las caras, en grande
+Con Intro o doble clic ves la foto con las caras de su ráfaga ampliadas. En las de grupo salen **Todas las caras**, y
+puedes **Poner esta en su lugar** si la siguiente está mejor. En **Quién sale poco** ves a cada persona, de menos a más.
+
+## 4. Si no cuadra
+Si lo que pides no cabe, te dice por qué y qué puede ceder. Si no hay bastantes fotos buenas, no rellena con dudosas: te
+las enseña de mejor a peor y marcas las que aceptes.
+
+## 5. Aceptar
+**Aceptar** guarda la entrega con su nombre y, si quieres, exporta solo esas a la carpeta **Entregas**, junto a las
+editadas. No se borra ni se marca nada, y puedes hacer **Otra selección aparte**, por ejemplo 20 para el club."""),
     dict(id="events-ajustes-guardados", title="Guardar tus ajustes de sesión como perfil",
          envs=["events"], categories=["fotografia.eventos"], level="inicial", minutes=4,
          techniques=["presets", "flujo de trabajo"],

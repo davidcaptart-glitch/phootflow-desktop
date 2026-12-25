@@ -119,6 +119,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y `auto_enhance`, chips en ⚙ › Al exportar): tras el análisis, `SS.apply_rules` deja la entrega en «Original» si
   no hay recorte automático y marca `ph.enhance` en las conservadas con `ph.fix`. Carpetas, hilos y carpeta de la
   nube siguen en ⚙.
+- `events_pick.py` (sin Qt) + `events_pick_ui.py` + `events_pick_pages.py` — **«Entrégame 120»** de Events (D-433): un
+  número **exacto** de fotos con mínimos por persona y equipo, reparto por momento (`split_moments` por pausas, o los de
+  CELEBRATION si la carpeta está enlazada) y una por ráfaga, sobre `celebration.curation` (importado, sin cambiarlo).
+  Nada se marca, mueve ni borra; lo hecho a mano (`Pick.hand`) manda; una dudosa (`doubts`) nunca entra sola; las
+  descartadas, solo si se recuperan en la revisión. `Pick.options` = qué ceder, resuelto de verdad; `swap`, `add`, `undo`;
+  `why` = solo motivos medidos. `<salida>/.phootflow/entregas.json` = propuesta a medias y entregas con nombre (sin datos
+  de caras). La vista ocupa el sitio de `m._ev_page` (`open_pick`; `events.session.pick_exact`); las caras se leen en
+  `FaceReader` y viven en memoria; exportar = `Worker("people")` y copia a `Entregas/<nombre>/`. Sesión dibujada en
+  `tests/pick_session.py`; capturas: `python tools/captura_entregame.py <carpeta>`. Pruebas en `tests/test_events_pick*.py`.
 - `styles.py` — presets por tipo de evento, `detect_scene()` heurístico, `apply_color()` y aprendizaje:
   `learn_style()` (parejas original↔edición, curva L por CDF + color) y `learn_from_finals()` (solo acabadas:
   distribución objetivo). Estilos en `%APPDATA%\PhootFlow\estilos\*.json`.
