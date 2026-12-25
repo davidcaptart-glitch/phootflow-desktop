@@ -213,6 +213,7 @@ class VectorCanvas(QWidget):
         self.doc: dict | None = None
         self.history = None
         self.sel: list[str] = []
+        self.warp_sel: set[int] = set()                  # puntos elegidos de la malla de deformar (vector_warp_ui)
         self.nodesel: set[tuple[str, int, int]] = set()  # (id, subtrazado, nodo) en la selección directa
         self.ab_sel = -1  # mesa elegida con la herramienta de mesas
         self.active_layer: str | None = None
@@ -1248,6 +1249,8 @@ class VectorCanvas(QWidget):
                         self._paint_handles(p, [pts[h] for h in HANDLES])
             if self.tool == "direct":
                 self._paint_nodes(p)
+                import vector_warp_ui as VWPU
+                VWPU.paint(self, p)
             if self.tool == "gradient":
                 self._paint_gradient_handles(p)
         # guías de imán
@@ -1676,7 +1679,11 @@ class VectorCanvas(QWidget):
         if self.tool == "select":
             hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
             hn = VM.find(self.doc, hit)[0] if hit else None
-            if hn is not None and hn.get("type") == "text":
+            if hn is not None and hn.get("warp"):                # algo deformado: enseñar su original para cambiarlo
+                self.set_selection([hit])
+                import actions.bind as AB
+                AB.run("vector.warp.edit", external=False)
+            elif hn is not None and hn.get("type") == "text":
                 self.start_text_edit(hit)
             elif hit:
                 self.set_tool("direct")
@@ -1827,6 +1834,9 @@ class VectorCanvas(QWidget):
         return None
 
     def _press_direct(self, sx, sy, wx, wy, mods, e) -> None:
+        import vector_warp_ui as VWPU
+        if VWPU.press(self, sx, sy, wx, wy, mods):              # un punto de la malla de deformar
+            return
         hp = self._handle_pt_at(sx, sy)
         if hp:
             nid, si, ni, which = hp
@@ -2136,6 +2146,9 @@ class VectorCanvas(QWidget):
             self._drag_guide(d, wx, wy, sx, sy, mods)
         elif mode == "handle":
             self._drag_handle(d, wx, wy, mods)
+        elif mode == "warp":
+            import vector_warp_ui as VWPU
+            VWPU.drag(self, d, wx, wy, mods)
         elif mode == "shape":
             self._drag_shape(d, wx, wy, sx, sy, mods)
         elif mode == "pencil":
@@ -2375,6 +2388,9 @@ class VectorCanvas(QWidget):
             self.update()
         elif mode in ("nodes", "handle"):
             self.commit(d["tx"])
+        elif mode == "warp":
+            if d["tx"] is not None:
+                self.commit(d["tx"])
         elif mode == "shape":
             if d["id"] is None:  # clic sin arrastrar: tamaño por defecto
                 wx, wy = d["start"]

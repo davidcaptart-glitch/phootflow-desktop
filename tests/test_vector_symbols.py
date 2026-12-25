@@ -57,6 +57,19 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(_g(d, g1)["children"][0]["w"], 40.0)
         self.assertEqual(_g(d, g2)["children"][0]["w"], 40.0)
 
+    def test_deshacer_lo_cambiado_en_dos_copias(self):
+        """Editar una copia y luego otra, y deshacer las dos veces: todas vuelven a como estaban."""
+        d, h, g1 = _setup()
+        with h.begin("p") as tx:
+            g2 = VSYM.place(tx, d, _g(d, g1)["symbol"], None, 500, 400)
+        for g, w in ((g1, 70.0), (g2, 90.0)):
+            with h.begin("e") as tx:
+                tx.set(_g(d, g)["children"][0], "w", w)
+        h.undo(), h.undo()
+        self.assertEqual([_g(d, g)["children"][0]["w"] for g in (g1, g2)], [40.0, 40.0])
+        h.redo(), h.redo()
+        self.assertEqual([_g(d, g)["children"][0]["w"] for g in (g1, g2)], [90.0, 90.0])
+
     def test_own_transform_is_not_shared(self):
         d, h, g1 = _setup()
         sid = _g(d, g1)["symbol"]

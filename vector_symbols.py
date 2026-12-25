@@ -157,7 +157,7 @@ def delete_symbol(tx, doc: dict, sid: str) -> int:
 def _touched_ids(tx) -> set[int]:
     out = set()
     for op in tx.ops:
-        if op[0] in ("set", "ins", "del"):
+        if op[0] in ("set", "ins", "del", "list"):
             out.add(id(op[1]))
     return out
 
@@ -213,7 +213,7 @@ def sync(tx, doc: dict) -> str | None:
     tx.set(s, "children", copy.deepcopy(src["children"]))
     for g in insts:
         if g is not src and g.get("symbol") == sid:
-            tx.set(g, "children", _fresh(src["children"]))
+            tx.assign(g["children"], _fresh(src["children"]))
     return sid
 
 

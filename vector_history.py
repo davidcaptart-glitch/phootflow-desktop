@@ -5,6 +5,7 @@ Todo cambio del documento pasa por una transacción con operaciones que saben de
     ("set", obj, clave, antes, después)     obj es el dict (nodo, mesa, documento) que cambia
     ("ins", lista, índice, elemento)
     ("del", lista, índice, elemento)
+    ("list", lista, antes, después)        todo el contenido de una lista (los hijos de un grupo que se rehace)
     ("fn", deshacer, rehacer)              cambios fuera del documento (píxeles de un nodo raster, vector_raster)
 
 Se guardan referencias a los propios dicts: al deshacer un borrado vuelve a la lista el mismo objeto, así que las
@@ -105,6 +106,18 @@ class Transaction:
         lst.pop(index)
         self.ops.append(("del", lst, index, item))
 
+    def assign(self, lst: list, items: list) -> None:
+        """Cambia todo el contenido de la lista. A diferencia de `set`, al deshacer vuelven los **mismos** elementos, y los
+        pasos anteriores que tocaron uno de ellos se siguen pudiendo deshacer. Repetido en un arrastre, se funde."""
+        k = (id(lst), "[]")
+        i = self._sets.get(k)
+        if i is not None and not any(op[0] in ("ins", "del") and op[1] is lst for op in self.ops[i:]):
+            self.ops[i] = ("list", lst, self.ops[i][2], list(items))
+        else:
+            self._sets[k] = len(self.ops)
+            self.ops.append(("list", lst, list(lst), list(items)))
+        lst[:] = items
+
     def custom(self, undo, redo) -> None:
         """Un cambio que no está en los dicts del documento (las teselas de un raster): ya hecho; deshacer llama
         a `undo()` y rehacer a `redo()`."""
@@ -155,6 +168,8 @@ def _undo_ops(ops):
         elif kind == "del":
             _, lst, i, item = op
             lst.insert(i, item)
+        elif kind == "list":
+            op[1][:] = op[2]
         elif kind == "fn":
             op[1]()
 
@@ -177,6 +192,8 @@ def _redo_ops(ops):
                 if x is item:
                     lst.pop(k)
                     break
+        elif kind == "list":
+            op[1][:] = op[3]
         elif kind == "fn":
             op[2]()
 

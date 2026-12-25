@@ -34,6 +34,8 @@ def install(view) -> None:
     import vector_symbols as VSYM
     VSYM.install(view.history, lambda: view.doc)
     import vector_pattern_ui as VPTU
+    import vector_warp as VWP
+    VWP.install(view.history, lambda: view.doc)       # después de los patrones se pone delante: van con el color ya al día
     VPTU.install(view)
     VA.attach(view)
     import vector_technical_ui as VTEU        # capa técnica (D-216): Capas, grupo «Técnico»
@@ -106,6 +108,8 @@ def fill_object_menu(view, m) -> None:
     entry(sm, "vector.object.symbol_create", sel)
     entry(sm, "vector.object.symbol_detach", VSU.selected_instance(c) is not None)
     import vector_pattern_ui as VPTU
+    import vector_warp_ui as VWPU
+    VWPU.fill_menu(view, m.addMenu("Deformar"), entry)
     VPTU.fill_menu(view, m.addMenu("Patrón"), entry)
     # efectos
     fm = m.addMenu("Efectos")

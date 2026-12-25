@@ -435,8 +435,12 @@ def hit_test(doc: dict, x: float, y: float, tol: float, deep: bool = False, skip
             return
         mm = VG.mul(m, n.get("transform", VM.IDENTITY))
         if n["type"] == "group":
+            solid = deep and n.get("warp") and not n["warp"].get("editing")      # lo deformado se coge entero: se rehace del original
+            before, found = found, None if solid else found
             for c in n.get("children", ()):
                 rec(c, mm, None if deep else (top_id or c["id"]))
+            if solid:
+                found = n["id"] if found else before
             return
         qt = qtransform(mm)
         path = qt.map(node_qpath(n))

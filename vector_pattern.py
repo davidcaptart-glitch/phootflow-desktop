@@ -365,7 +365,8 @@ def sync(tx, doc: dict) -> list[dict]:
     src = sources(doc) if tx.ops else []
     if not src:
         return []
-    new = {id(n) for op in tx.ops if op[0] == "ins" and isinstance(op[3], dict) for n, _, _ in VM.walk(op[3])}
+    put = [op[3] for op in tx.ops if op[0] == "ins"] + [x for op in tx.ops if op[0] == "list" for x in op[3]]
+    new = {id(n) for x in put if isinstance(x, dict) for n, _, _ in VM.walk(x)}
     seen = {}
     for g in sorted(src, key=lambda g: id(g) in new):          # un motivo duplicado es un patrón nuevo, aparte
         s = g["pattern_src"]

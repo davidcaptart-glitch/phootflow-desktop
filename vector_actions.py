@@ -86,7 +86,9 @@ def handlers(view) -> dict:
     for k, _n, _keys, _kw in AV.TOOLS:
         h["vector.tool." + k] = lambda k=k: c.set_tool(k)
     import vector_pattern_ui as VPTU
+    import vector_warp_ui as VWPU
     h.update(VPTU.handlers(view))
+    h.update(VWPU.handlers(view))
     import vector_hooks as VHK
     h.update(VHK.layer_handlers(view))   # capa y máscara, EPS/PS/DXF
     return h

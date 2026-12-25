@@ -329,6 +329,9 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             extra += f" {VSY.ATTR}={quoteattr(sym)}"
         if n.get("symbol"):  # copia de un símbolo: al reabrirlo vuelve a estar enlazada
             extra += f' data-pf-symbol={quoteattr(n["symbol"])}'
+        if n.get("warp"):
+            import vector_warp as VWP
+            extra += f" {VWP.ATTR}={quoteattr(VWP.to_attr(n))}"
         if n.get("pattern_src"):
             extra += f' data-pf-pattern-src={quoteattr(json.dumps(n["pattern_src"], separators=(",", ":")))}'
         out.append(f"{ind}<g{c}{extra}>")
@@ -1030,6 +1033,12 @@ class _Importer:
             sym = VSY.from_attr(el.get(VSY.ATTR))
             if sym:
                 node["symmetry"] = sym
+            if el.get("data-pf-warp") and not self.untrusted:  # deformado: con sus originales (vector_warp)
+                import vector_warp as VWP
+                w = VWP.from_attr(el.get("data-pf-warp"))
+                if w:
+                    node["warp"] = w
+                    node["children"] = copy.deepcopy(w["src"]) if w.get("editing") else VWP.result(w)
             if el.get("data-pf-pattern-src"):  # el motivo de un patrón (vector_pattern)
                 try:
                     s = json.loads(el.get("data-pf-pattern-src"))

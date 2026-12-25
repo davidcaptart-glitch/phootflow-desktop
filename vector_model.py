@@ -294,6 +294,11 @@ def normalize(doc: dict) -> dict:
         n.setdefault("opacity", 1.0)
         n.setdefault("transform", list(IDENTITY))
         n.setdefault("name", TYPE_NAMES.get(n.get("type"), ""))
+        if n.get("warp") is not None:  # letras y dibujos deformados (vector_warp)
+            import vector_warp as VWP
+            n["warp"] = VWP.clean(n["warp"])
+            if n["warp"] is None:
+                n.pop("warp")
         if n.get("pattern_src") is not None:  # el motivo de un patrón (vector_pattern): medidas válidas o un grupo normal
             s = n["pattern_src"]
             try:
