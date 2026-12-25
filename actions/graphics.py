@@ -66,6 +66,8 @@ ACTIONS = [
          keywords="serie estilo de todos deshacer retoque cartel equipos"),
     _a("file.packs", "Packs de diseños (Jornada de partido)…", kind="navigate", via="menu",
        keywords="pack plantillas partido jornada resultado alineacion sports redes historia cartel"),
+    _doc("file.place_pdf", "Colocar una página de PDF o Illustrator…", via="menu",
+         keywords="pdf ai illustrator adobe importar abrir página"),
     _doc("file.place_vector", "Colocar un dibujo de VECTOR…", via="menu",
          keywords="vector pfvector ilustracion logo enlazado colocar insertar"),
     _doc("object.update_vector", "Actualizar desde VECTOR", via="menu",

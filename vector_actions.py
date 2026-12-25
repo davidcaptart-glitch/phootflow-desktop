@@ -51,6 +51,7 @@ def handlers(view) -> dict:
         "vector.tech.make": lambda: VTEU.make_technical(view),
         "vector.tech.make_normal": lambda: VTEU.make_normal(view),
         "vector.tech.contours": lambda: __import__("vector_technical_contours_ui").toggle(view),
+        "vector.file.open_pdf": view.open_pdf_dialog,
         "vector.file.open_dxf": lambda: __import__("vector_technical_dxf_ui").open_dxf(view),
         "vector.file.save_dxf": lambda: __import__("vector_technical_dxf_ui").save_dialog(view),
         "vector.tech.construction": lambda: view.canvas.tech_tools().toggle_construction(),

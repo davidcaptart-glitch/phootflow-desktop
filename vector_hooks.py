@@ -144,6 +144,7 @@ def fill_file_extras(view, m) -> None:
     FEU.tag(entry(m, "vector.file.export_pdf"), "vector", FE.PRINT, "El PDF de imprenta")
     FEU.tag(entry(m, "vector.file.export_eps"), "vector", FE.PRINT, "Exportar en EPS, PostScript o DXF")
     m.addSeparator()
+    entry(m, "vector.file.open_pdf")
     entry(m, "vector.file.open_dxf")
     FEU.tag(entry(m, "vector.file.save_dxf"), "vector", FE.PRINT, "Guardar en DXF")
     m.addSeparator()
@@ -198,14 +199,19 @@ def drawing_group(src: dict, name: str = "") -> dict | None:
 def place_drawing(view, path: str, wx: float | None = None, wy: float | None = None) -> str | None:
     """Soltar un `.pfvector` en el lienzo: su contenido entra como un grupo centrado donde se suelta (en el mismo paso
     de Ctrl+Z). Los símbolos que traiga se crean aquí al registrarse (`vector_symbols.adopt`). Devuelve el id."""
-    import vector_geom as VG
-    import vector_ops as VO
     try:
         src = VM.load(path)
     except (OSError, ValueError) as e:
         view.canvas.message.emit(f"No se pudo leer el dibujo: {claro(e)}")
         return None
-    g = drawing_group(src, os.path.splitext(os.path.basename(path))[0])
+    return place_document(view, src, os.path.splitext(os.path.basename(path))[0], wx, wy)
+
+
+def place_document(view, src: dict, name: str, wx: float | None = None, wy: float | None = None) -> str | None:
+    """El contenido de otro documento como un grupo del que está abierto (lo usan soltar un dibujo y un PDF)."""
+    import vector_geom as VG
+    import vector_ops as VO
+    g = drawing_group(src, name)
     if g is None:
         view.canvas.message.emit("El dibujo está vacío")
         return None

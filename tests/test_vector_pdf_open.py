@@ -226,6 +226,19 @@ class NoSePuede(Base):
         with self.assertRaisesRegex(IP.PdfError, "tope"):
             IP.info(self.path)
 
+    def test_transparencia_que_no_se_lee(self):
+        """Una forma que dice ser negra y opaca pero no pinta nada: oculta y dicho, nunca una mancha negra."""
+        pdf = PS.build([b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</ExtGState<</GS<</SMask"
+                        b"<</S/Luminosity/G 5 0 R>>>>>>>>>>",
+                        PS.stream(b"", b"q /GS gs 0 0 0 rg 20 20 100 100 re f Q 1 0 0 rg 150 20 100 100 re f"),
+                        PS.stream(b"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Group<</S/Transparency/CS/DeviceGray>>",
+                                  b"0 g 0 0 300 200 re f")])
+        doc, rep = self.open(pdf)
+        self.assertEqual([n.get("visible", True) for n in self.nodes(doc, "rect")], [False, True])
+        self.assertTrue(self.whats(rep, "failed"))
+        self.assertGreater(VO.compare(doc, self.path, [0])[0]["same"], .99)
+
     def test_nada_se_ejecuta_ni_se_enlaza(self):
         data = PS.simple(b"0 0 50 50 re f", page=b"/AA<</O<</S/JavaScript/JS(app.alert\\(1\\))>>>>"
                          b"/Annots[<</Type/Annot/Subtype/Link/Rect[0 0 9 9]/A<</S/URI/URI(http://127.0.0.1:9/)>>>>]")

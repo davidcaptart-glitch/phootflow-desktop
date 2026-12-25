@@ -167,6 +167,26 @@ def render(path: str, page: int, scale: float = 1.0, password: str | None = None
             doc.close()
 
 
+def thumbnails(path: str, pages, side: int, password: str | None = None):
+    """(página, RGB) de cada una, con el archivo abierto una sola vez. Suelta `LOCK` entre una y otra."""
+    with LOCK:
+        doc, _, _ = _open(path, password)
+    try:
+        for i in pages:
+            with LOCK:
+                try:
+                    p = doc[i]
+                except Exception:  # noqa: BLE001 - dañada: sin miniatura
+                    continue
+                f = Frame(p)
+                px = _paint(p, (f.tx, f.ty, f.tx + f.w, f.ty + f.h), side / max(f.w, f.h), (255, 255, 255, 255))[:, :, :3].copy()
+                p.close()
+            yield i, px
+    finally:
+        with LOCK:
+            doc.close()
+
+
 # ---------------------------------------------------------------- la página
 class Frame:
     """De puntos de la página (y hacia arriba, sin girar) a px con el origen arriba a la izquierda de lo visible."""
@@ -759,7 +779,7 @@ class Reader:
                     blend = "normal"
                     if tr:
                         blend, err = guess_blend(px[0][c], [q[c] for q in px[1:]])
-                        if err > 6:
+                        if err > 6 or px[0][c][:, :, 3].max() < 3:      # no se ve: `path` la mira sola
                             continue
                     odd = self._odd(px[0][c], fill if fill else stroke, alpha, both=stroke if fill else None)
                     self.seen[_id(o)] = (blend, odd)
@@ -945,7 +965,7 @@ class Reader:
             style["stroke_w"] = round(style["stroke_w"] * k, 4)
             style["dash"] = [round(v * k, 4) for v in style["dash"]]
         blend = "normal"
-        grad = None
+        grad, unseen = None, False
         page_subs = subs if not keep else _round(VG.transform_subs(raw, T))
         box = VG.subs_bbox(page_subs)
         # Un relleno con degradado o trama dice ser de un color cualquiera (blanco, negro, el anterior…): se pinta y se mira.
@@ -970,6 +990,8 @@ class Reader:
                 else:
                     px = self.solo([o], leaf.chain, z, self._k(z, 96))[0]
                 bad = self._odd(px, fill if fill else stroke, leaf.alpha, both=stroke if fill else None)
+                # dice ser opaca y no pinta nada: lleva una transparencia (máscara suave) que aquí no se sabe leer
+                unseen = tr and min(z[2] - z[0], z[3] - z[1]) > 2.5 and px[:, :, 3].max() < 3 and (fill or stroke)[3] * leaf.alpha > 12
                 g = None
                 if bad:
                     big = self.look(leaf, z)
@@ -999,6 +1021,10 @@ class Reader:
             op = 1.0
             self.rep.kept("Degradados", 1, "se reconocen por cómo quedan pintados y se comprueban")
         n["opacity"] = round(op, 4)
+        if unseen:                                             # no se pierde: queda oculta en Capas
+            n["visible"], n["name"] = False, "Forma con transparencia (oculta)"
+            self.rep.failed("Formas con una transparencia que no se ha podido leer", "están en Capas, ocultas", 1, self.where)
+            return [n]
         self.rep.kept("Trazados")
         return self._blended([n], blend)
 

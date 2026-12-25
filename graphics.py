@@ -914,7 +914,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
             ("Añadir imagen o logo…", "graphics.file.add_image"),
-            ("Colocar un dibujo de VECTOR…", "graphics.file.place_vector"), None,
+            ("Colocar un dibujo de VECTOR…", "graphics.file.place_vector"),
+            ("Colocar una página de PDF o Illustrator…", "graphics.file.place_pdf"), None,
             ("Guardar", "graphics.file.save"),
             ("Comprobar marca…", "graphics.brand.check"),
             ("Exportar…", "graphics.file.export"),
@@ -1161,7 +1162,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.team_series": self.open_team_series,
             "graphics.file.series_apply_all": lambda: self.series_band.apply_all(),
             "graphics.file.series_back": lambda: self.series_band.back_to_series(),
-            "graphics.file.place_vector": self.place_vector_dialog,
+            "graphics.file.place_vector": self.place_vector_dialog, "graphics.file.place_pdf": self.place_pdf,
             "graphics.object.update_vector": self.update_linked_vectors,
             "graphics.object.edit_in_vector": self.edit_in_vector,
             "graphics.edit.undo": self.undo, "graphics.edit.redo": self.redo,
@@ -1266,6 +1267,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         path, _ = QFileDialog.getOpenFileName(self, SL.tr("Colocar un dibujo de VECTOR"), VM.docs_dir(self.cfg_dir),
                                               SL.tr("Dibujo de VECTOR (*.pfvector)"))
         return self.place_vector(path) if path else None
+
+    def place_pdf(self, path: str = "", at: QPointF | None = None):
+        """Una página de un PDF o AI → dibujo de VECTOR nuevo, colocado enlazado (D-431). El archivo no se toca."""
+        import settings_link as SL
+        import vector_pdf_open_ui as VPO
+        path = path or QFileDialog.getOpenFileName(self, SL.tr("Colocar una página de PDF o Illustrator"), "", VPO.FILTER)[0]
+        drawing = VPO.as_drawing(self, path, self.cfg_dir) if path else None
+        return self.place_vector(drawing, at) if drawing else None
 
     def place_vector(self, path, at: QPointF | None = None, board: int = 0):
         """Coloca la mesa `board` del .pfvector **enlazada** (avisa si cambia allí; doble clic la edita en VECTOR)."""
@@ -2073,6 +2082,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             return self._place_svg(path, at)
         if path.lower().endswith(".pfvector"):
             return self.place_vector(path, at)
+        if path.lower().endswith((".pdf", ".ai", ".eps")):
+            return self.place_pdf(path, at)
         # soltar encima de un hueco o de otra foto: la sustituye (como Canva)
         target = None
         if at is not None:

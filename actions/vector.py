@@ -91,6 +91,8 @@ ACTIONS = [
     _a("file.export_pdf", "Exportar PDF…", effect="disk", via="menu", keywords="pdf imprenta sangrado marcas corte"),
     _a("file.export_eps", "Exportar EPS / PS / DXF…", effect="disk", via="menu",
        keywords="eps postscript dxf corte cad plotter imprenta"),
+    _a("file.open_pdf", "Abrir PDF o Illustrator (AI)…", effect="disk", via="menu",
+       keywords="pdf ai illustrator adobe abrir importar colocar página indesign affinity corel"),
     _a("file.open_dxf", "Abrir DXF en capas técnicas…", effect="disk", via="menu",
        keywords="dxf cad autocad abrir importar plano taller capa técnica medidas mm dwg"),
     _a("file.save_dxf", "Guardar DXF de las capas técnicas…", effect="disk", via="menu",

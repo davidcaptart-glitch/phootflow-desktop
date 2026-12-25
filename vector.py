@@ -1513,12 +1513,21 @@ class VectorView(QWidget):
 
     def open_dialog(self) -> None:
         p, _ = QFileDialog.getOpenFileName(self, "Abrir", self.dir,
-                                           "Documentos, SVG y DXF (*.pfvector *.svg *.dxf);;"
-                                           "PhootFlow Vector (*.pfvector);;SVG (*.svg);;DXF (*.dxf)")
+                                           "Documentos, PDF, Illustrator, SVG y DXF (*.pfvector *.pdf *.ai *.svg *.dxf);;"
+                                           "PhootFlow Vector (*.pfvector);;PDF e Illustrator (*.pdf *.ai);;SVG (*.svg);;"
+                                           "DXF (*.dxf)")
+        if p:
+            self.open_path(p)
+
+    def open_pdf_dialog(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Abrir PDF o Illustrator", "", "PDF e Illustrator (*.pdf *.ai)")
         if p:
             self.open_path(p)
 
     def open_path(self, p: str, quiet: bool = False) -> bool:
+        if p.lower().endswith((".pdf", ".ai", ".eps")):  # documento nuevo, con su informe (D-431)
+            import vector_pdf_open_ui as VPO
+            return VPO.open_in_vector(self, p)
         if p.lower().endswith((".dxf", ".dwg")):        # en capas técnicas, con su informe (D-216, pieza 6)
             import vector_technical_dxf_ui as VDU
             return VDU.open_dxf(self, p)
@@ -1744,6 +1753,13 @@ class VectorView(QWidget):
                         self.open_path(p)            # documento vacío (o el mismo): se abre
                         return
                     VHK.place_drawing(self, p, wx, wy)   # con dibujo: su contenido se pega donde se suelta
+                    continue
+                elif ext in (".pdf", ".ai", ".eps"):     # como un dibujo: vacío se abre; si no, una página donde se suelta
+                    import vector_pdf_open_ui as VPO
+                    if not any(lay.get("children") for lay in VM.layers(self.doc)):
+                        self.open_path(p)
+                        return
+                    VPO.place_in_vector(self, p, wx, wy)
                     continue
                 elif ext in IMG_EXT:
                     import references_calco as RCA   # una referencia «Solo referencia»: calco, es mía o no

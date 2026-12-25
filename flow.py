@@ -648,7 +648,9 @@ class Canvas(QWidget):
         if md.hasFormat(MIME):
             ids = bytes(md.data(MIME)).decode().split("\n")
         elif md.hasUrls():
-            recs = self.view.lib.import_files([u.toLocalFile() for u in md.urls() if u.isLocalFile()])
+            import vector_pdf_open_ui as VPO          # un PDF o AI: la página elegida, como dibujo de VECTOR (D-431)
+            recs = self.view.lib.import_files(VPO.with_drawings(
+                self.view, [u.toLocalFile() for u in md.urls() if u.isLocalFile()], self.view.cfg_dir))
             ids = [r["id"] for r in recs]
             self.view.refresh_library()
         j = self.page_at(e.position())
@@ -1379,10 +1381,11 @@ class FlowView(QWidget):
 
     def import_files(self):
         ps, _ = QFileDialog.getOpenFileNames(self, "Importar recursos", "",
-                                             "Recursos (*.jpg *.jpeg *.png *.tif *.tiff *.webp *.svg *.pfvector "
+                                             "Recursos (*.jpg *.jpeg *.png *.tif *.tiff *.webp *.svg *.pfvector *.pdf *.ai "
                                              "*.arw *.nef *.cr3 *.dng *.heic *.mp4 *.mov *.ttf *.otf);;Todo (*)")
         if ps:
-            self.lib.import_files(ps)
+            import vector_pdf_open_ui as VPO
+            self.lib.import_files(VPO.with_drawings(self, ps, self.cfg_dir))
             self.refresh_library()
 
     def tag_assets(self, ids):
