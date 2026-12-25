@@ -31,6 +31,8 @@ MARKER = "PhootFlow-copia.json"
 ROOT = "PhootFlow"
 KIND = "external"
 CHECK_EVERY = 20.0                       # segundos entre miradas a los discos (solo mira si existe la marca)
+SPACES = "Espacios"                      # en el disco: los proyectos que no salen a la nube (`hooks.PERSONAL`)
+NO_DISK = ("caras",)                     # carpetas que no se copian nunca, tampoco al disco: datos de caras
 
 
 class DiskMissing(ProviderError):
@@ -69,7 +71,7 @@ def prepare(root: str, label: str = "") -> dict:
             json.dump(m, f, ensure_ascii=False, indent=1)
         os.replace(tmp, os.path.join(root, MARKER))
     return {"id": "disk-" + m["id"], "provider": KIND, "label": label or m.get("label") or "Disco de copias",
-            "root": ROOT, "extra": {"disk": m["id"]}, "folders": []}
+            "root": ROOT, "extra": {"disk": m["id"]}, "folders": [], "spaces": True}
 
 
 def find(disk_id: str, roots=None) -> str | None:
@@ -186,7 +188,7 @@ def walk(folder: str):
     for d, dirs, files in os.walk(folder):
         keep = []
         for x in dirs:
-            if x.lower() in SY.SKIP_DIRS:
+            if x.lower() in SY.SKIP_DIRS or x.lower() in NO_DISK:
                 continue
             if x.startswith(".") and x.lower() != ".phootflow":
                 continue
@@ -198,14 +200,26 @@ def walk(folder: str):
                 yield p
 
 
-def plan(folders, provider: ExternalProvider, cancel=lambda: False) -> list[tuple[str, str, int]]:
-    """[(ruta aquí, ruta en el disco, tamaño)] de lo que falta o ha cambiado en el disco. Solo mira tamaño y fecha
-    (barato); la huella se comprueba al copiar."""
+def space_sources(cfg_dir: str) -> list[tuple[str, str]]:
+    """(carpeta aquí, carpeta en el disco) de los proyectos de los espacios que no salen a la nube (CELEBRATION,
+    SPORTS, PORTRAIT: guardan datos de otras personas). Al disco van sin sus datos de caras."""
+    import storage.hooks as SH
     out = []
-    for folder in folders or ():
+    for root in SH.PERSONAL:
+        d = os.path.join(cfg_dir, root, "proyectos")
+        if os.path.isdir(d):
+            out.append((d, f"{SPACES}/{root}"))
+    return out
+
+
+def plan(folders, provider: ExternalProvider, cancel=lambda: False, extra=()) -> list[tuple[str, str, int]]:
+    """[(ruta aquí, ruta en el disco, tamaño)] de lo que falta o ha cambiado en el disco. Solo mira tamaño y fecha
+    (barato); la huella se comprueba al copiar. `extra` = [(carpeta, dónde va en el disco)]."""
+    out = []
+    sources = [(f, os.path.basename(os.path.normpath(f))) for f in folders or ()] + list(extra)
+    for folder, name in sources:
         if not os.path.isdir(folder):
             continue
-        name = os.path.basename(os.path.normpath(folder))
         for p in walk(folder):
             if cancel():
                 return out
@@ -236,7 +250,8 @@ def copy_new(cfg_dir: str, account_id: str, queue=None, provider: ExternalProvid
         queue = ST.Storage.for_cfg(cfg_dir).queue
     try:
         prov = provider or queue.provider(account_id)
-        todo = plan(acc.get("folders") or [], prov, cancel)
+        extra = space_sources(cfg_dir) if acc.get("spaces", True) else []
+        todo = plan(acc.get("folders") or [], prov, cancel, extra)
     except DiskMissing:
         return None
     if not todo:

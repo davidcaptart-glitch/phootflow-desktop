@@ -64,9 +64,18 @@ def state(cfg_dir: str, roots=None) -> dict:
     failed = [{"file": r["local_path"], "error": r["error"], "account": r["account"]}
               for r in rows if r["state"] == "failed"]
     projects_on = any(SH.backs_up(SC.resolve(cfg, c)) for c in SH.PROJECT_CATEGORIES)
+    to_disk = any(d.get("spaces", True) for d in EX.disks(cfg))
+    local_only = [{"what": NAMES.get(r, r.upper()), "space": r, "where": "Solo en este equipo",
+                   "why": "Guarda datos de otras personas (participantes, menores, consentimientos): no sale a la nube",
+                   "disk": to_disk}
+                  for r in SH.PERSONAL if os.path.isdir(os.path.join(cfg_dir, r, "proyectos"))]
     return {"accounts": accounts, "pending": sum(a["pending"] for a in accounts), "failed": failed,
+            "local_only": local_only,
             "originals": {"cloud": ORIG.enabled(cfg), "account": ORIG.account(cfg) if ORIG.enabled(cfg) else None},
             "projects": projects_on, "checked": time.time()}
+
+
+NAMES = {"celebration": "CELEBRATION", "sports": "SPORTS", "portrait": "PORTRAIT"}
 
 
 def _walk_remote(provider, prefix: str):

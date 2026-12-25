@@ -142,6 +142,31 @@ class CopyTest(DiskTest):
         self.assertIsNone(EX.copy_new(self.cfg_dir, self.acc["id"], queue=self.q))
 
 
+class SpacesTest(DiskTest):
+    """CELEBRATION, SPORTS y PORTRAIT no salen a la nube, pero sí al disco de copias, sin datos de caras."""
+
+    def test_personal_spaces_go_to_the_disk_without_faces(self):
+        club = write(os.path.join(self.cfg_dir, "sports", "proyectos", "sc1", "proyecto.pfsports"), b"{club}")
+        write(os.path.join(self.cfg_dir, "sports", "caras", "sc1.bin"), b"caras")
+        write(os.path.join(self.cfg_dir, "sports", "proyectos", "sc1", "caras", "ref.bin"), b"caras")
+        boda = write(os.path.join(self.cfg_dir, "celebration", "proyectos", "c1", "proyecto.pfcelebration"), b"{b}")
+        self.copy()
+        files = self.disk_files()
+        self.assertEqual(read(os.path.join(self.e, "PhootFlow", "Espacios", "sports", "sc1", "proyecto.pfsports")),
+                         read(club))
+        self.assertIn("PhootFlow/Espacios/celebration/c1/proyecto.pfcelebration", files)
+        self.assertFalse([f for f in files if "caras" in f], files)
+        self.assertEqual(read(boda), b"{b}")
+
+    def test_state_says_only_on_this_computer(self):
+        from storage import backup_state as BS
+        write(os.path.join(self.cfg_dir, "portrait", "proyectos", "r1", "proyecto.pfportrait"), b"{}")
+        st = BS.state(self.cfg_dir, roots=self.roots)
+        self.assertEqual([(x["what"], x["where"], x["disk"]) for x in st["local_only"]],
+                         [("PORTRAIT", "Solo en este equipo", True)])
+        self.assertIn("otras personas", st["local_only"][0]["why"])
+
+
 class WatchTest(DiskTest):
     def test_copies_when_plugged_in_once(self):
         self.roots = []

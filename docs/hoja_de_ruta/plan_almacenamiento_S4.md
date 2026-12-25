@@ -192,6 +192,9 @@ sin ventana, sobre `storage/` (sin motor paralelo). Un commit por trozo, sin pus
    - Cada copia se compara por huella antes de darle su nombre. Nunca se borra ni se pisa nada: lo anterior va a
      «Versiones anteriores» y lo que cambió otro, a un archivo de conflicto al lado.
    - `Watch` mira cada 20 s si se ha enchufado un disco, con `hooks.watch_disks` desde `hooks.start`.
+   - CELEBRATION, SPORTS y PORTRAIT no salen a la nube (D-429). Al disco sí: `external.space_sources` los lleva a
+     `PhootFlow/Espacios/<espacio>/`, sin nada que esté en una carpeta `caras`. `backup_state.state()["local_only"]`
+     dice «Solo en este equipo» y por qué. Lo decide David.
 3. **Originales.** Hecho en `storage/originals.py`.
    - Originales = RAW, fotos de partida y `Originales.zip`; `sync.is_original` deja fuera lo de «Editadas».
    - A la nube van apagados de fábrica (`cfg["originals"]["cloud"]`). `Storage.sync_folder` y `hooks.after_files`
