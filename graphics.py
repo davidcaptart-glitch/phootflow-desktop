@@ -912,6 +912,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Aplicar a todos los de la serie…", "graphics.file.series_apply_all"),
             ("Volver a la serie (este cartel)", "graphics.file.series_back"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
+            ("Abrir un PSD de Photoshop…", "graphics.file.open_psd"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
             ("Añadir imagen o logo…", "graphics.file.add_image"),
             ("Colocar un dibujo de VECTOR…", "graphics.file.place_vector"),
@@ -1186,6 +1187,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.home": self.open_home, "graphics.file.new": lambda: self.open_create_dialog(),
             "graphics.file.from_session": self.open_session_designer,
             "graphics.file.templates": lambda: self.show_library(0), "graphics.file.mine": lambda: self.show_library(4),
+            "graphics.file.open_psd": lambda: __import__("edits_psd_ui").open_in_graphics(self),
             "graphics.file.duplicate": self.duplicate_design, "graphics.file.add_image": self.add_file,
             **{"graphics.object.pathfinder." + k: (lambda k=k: self.pathfinder(k)) for k in G.PATHFINDER},
             **{"graphics.object.align." + k: (lambda k=k: self.align(k)) for k, _n in AG.ALIGN},
@@ -2072,6 +2074,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def place_photo(self, path, at: QPointF | None = None):
         if not path or not os.path.exists(path):
             return
+        if path.lower().endswith((".psd", ".psb")):      # un PSD es un diseño nuevo, no una foto
+            return QTimer.singleShot(0, lambda: __import__("edits_psd_ui").open_in_graphics(self, path))
         import references_calco as RCA     # una referencia «Solo referencia»: calco, es mía o no ponerla
         how = RCA.guard_drop(self, path, self.cfg_dir, self.d.get("name", ""))
         if how is None:
@@ -2521,6 +2525,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def shutdown(self):
         if hasattr(self, "elements"):
             self.elements.shutdown()
+        if getattr(self, "_psd_task", None) is not None:
+            __import__("edits_psd_ui").stop_task(self)
         self._closing = True  # para el hilo de miniaturas antes de que se destruya la vista
         self.save_timer.stop()
         self.save_now()

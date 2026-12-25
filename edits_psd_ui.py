@@ -55,10 +55,16 @@ class Task(QObject):
         self.step.connect(self._step)
         self.end.connect(self._end)
         view._psd_task = self
-        view._spawn(self._run)
+        self.halt = getattr(view, "_halt", None) or threading.Event()       # GRAPHICS no lo tiene: `stop_task` al cerrar
+        self.thread = None
+        if hasattr(view, "_spawn"):
+            view._spawn(self._run)
+        else:
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
 
     def _run(self):
-        halt = self.view._halt
+        halt = self.halt
         try:
             r, e = self.fn(self.step.emit, lambda: self.stop.is_set() or halt.is_set()), None
         except BaseException as ex:  # noqa: BLE001 - llega a la ventana y se dice
@@ -80,10 +86,24 @@ class Task(QObject):
         self.deleteLater()
 
 
+def stop_task(view, limit: float = 10.0) -> None:
+    """Al cerrar una vista que no lleva sus propios hilos."""
+    t = getattr(view, "_psd_task", None)
+    if t is not None and t.thread is not None:
+        t.halt.set()
+        t.thread.join(limit)
+        view._psd_task = None
+
+
+def _say(view, text: str) -> None:
+    if hasattr(view, "status"):
+        view.status.setText(text)
+
+
 def _busy(view) -> bool:
     if getattr(view, "_psd_task", None) is None:
         return False
-    view.status.setText("Espera a que acabe el PSD que está en marcha.")
+    _say(view, "Espera a que acabe el PSD que está en marcha.")
     return True
 
 
@@ -122,6 +142,31 @@ def open_psd(view, path: str = "") -> None:
         _report(view, rep)
 
     Task(view, f"Abriendo {name}…", lambda p, c: EP.import_psd(path, folder, p, c), done)
+
+
+def open_in_graphics(view, path: str = "") -> None:
+    """GRAPHICS, Archivo › Abrir un PSD…: un diseño nuevo en «Míos»."""
+    if _busy(view):
+        return
+    path = path or _ask_open(view, "")
+    if not path:
+        return
+    import graphics_psd as GP
+    name = os.path.basename(path)
+
+    def done(r, e):
+        if isinstance(e, EP.Cancelled):
+            return
+        if e is not None:
+            _warn(view, "Abrir un PSD", f"No se ha podido abrir {name}: {_why(e)}")
+            return
+        d, rep = r
+        view._start(d)
+        view.save_now()
+        view.refresh_mine()
+        _report(view, rep)
+
+    Task(view, f"Abriendo {name}…", lambda p, c: GP.import_psd(path, view.ddir, p, c), done)
 
 
 def save_psd(view) -> None:
