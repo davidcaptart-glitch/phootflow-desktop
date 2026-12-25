@@ -317,12 +317,12 @@ Ctrl+E abre la exportación: imagen, PDF de imprenta con sangrado y marcas, víd
 Pulsa **?** para ver todos los atajos. Las herramientas de esta guía se pueden lanzar desde la ficha.
 """),
     dict(id="graphics-cartel-por-equipo", title="Un cartel por equipo: la serie y su estilo",
-         envs=["graphics"], categories=["diseno_grafico", "fotografia.deporte"], level="inicial", minutes=8,
+         envs=["graphics"], categories=["diseno_grafico", "fotografia.deporte"], level="inicial", minutes=10,
          techniques=["carteles en serie", "estilo común"], programs=["Canva"],
          actions=["graphics.file.team_series", "graphics.file.series_apply_all", "graphics.file.series_back",
                   "graphics.object.team_retouch"],
-         summary="Un cartel por cada equipo del club con la misma plantilla, y retocar uno para llevar el cambio a "
-                 "todos sin perder lo que tocaste a mano en otros.",
+         summary="Un cartel por cada equipo del club con la misma plantilla: el estilo de todos, lo propio de cada "
+                 "equipo, retocar uno y llevarlo a todos sin perder lo tocado a mano, y guardar el estilo.",
          result="Todos los carteles de la temporada con el mismo estilo, cada uno con su equipo y su categoría.",
          body_md="""## 1. Hacer la serie
 En GRAPHICS, Archivo › **Un cartel por equipo…**. Arriba eliges la cancha, la temporada, el texto grande y la
@@ -345,7 +345,23 @@ Si otro cartel tiene algo retocado a mano, lo verás marcado. Elige **Dejarlo co
 **Igualarlo**. Nada cambia hasta que pulsas **Cambiar los carteles**; se hace en segundo plano y puedes cancelar a
 mitad sin que cambie nada.
 
-## 4. Después
+## 4. El estilo de todos, sin abrir ningún cartel
+En la ventana de la serie, pestaña **Estilo de todos**: letra, alto, ancho, separación, color (los del club) y
+**Degradado**, efecto, forma (**Recta**, **Arco**, **Valle** y su curva) y sitio. Se ve al momento en el equipo
+elegido y en la tira de abajo; los carteles no cambian hasta **Ver y aplicar a todos…**. **Volver al de antes** olvida
+lo que no has aplicado.
+
+## 5. Lo propio de cada equipo
+En la pestaña **Equipos**, cada fila tiene su **Letra ×**, **Alto %**, **Hueco** y **Mover %**. Lo que pones ahí es
+de ese equipo y se respeta aunque cambies el estilo de todos. La columna **Estilo** lo dice: «Propio · mover» en
+violeta, «El color, a mano» en ámbar (retocado en el cartel) o «El de todos». **Volver al de todos** se lo quita.
+
+## 6. Guardar el estilo
+**Guardar este estilo…** le pone nombre. Con **Los del club que lo use**, en otro club la letra y el contorno toman
+sus colores; con **Siempre estos**, no. Ves cómo quedaría en otro club y tus estilos guardados y los de fábrica;
+**Usar este** lo trae a la pestaña. **Estilos guardados ▾** los tiene a mano.
+
+## 7. Después
 «La serie, igualada» dice cuántos han cambiado. **Deshacer todo** los devuelve todos como estaban. Si en alguno la
 palabra no cabe o pisa el escudo, te lo dice con su salida: **Bajar el alto** o **Bajarla un poco** (solo en ese
 equipo), o **Dejarla**.

@@ -200,7 +200,10 @@ class Guides(unittest.TestCase):
             src += f.read()
         for label in ("Solo en este", "Volver a la serie", "Aplicar a todos…", "Dejarlo como está", "Igualarlo",
                       "Deshacer todo", "Bajar el alto", "Bajarla un poco", "Dejarla", "QUÉ SE LLEVA",
-                      "Añadir equipo…", "Recortar varias…", "Poner al día los carteles"):
+                      "Añadir equipo…", "Recortar varias…", "Poner al día los carteles", "Estilo de todos",
+                      "Degradado", "Ver y aplicar a todos…", "Volver al de antes", "Volver al de todos",
+                      "Guardar este estilo…", "Los del club que lo use", "Siempre estos", "Usar este",
+                      "Estilos guardados ▾", "Letra ×", "Alto %", "Hueco", "Mover %"):
             self.assertIn(label, src, label)
             self.assertIn(label, g["body_md"], label)
 
