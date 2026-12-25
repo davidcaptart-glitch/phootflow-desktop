@@ -24,8 +24,8 @@ MAX_BYTES = 1024 * 1024 * 1024   # tope de los trabajos temporales (los que no s
 
 
 def default_base() -> str:
-    root = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(root, "PhootFlow", "ia", "vectorizar")
+    from storage import home
+    return home.data("ia", "vectorizar")
 
 
 def library_dir(base: str) -> str:

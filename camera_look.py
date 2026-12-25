@@ -462,7 +462,8 @@ def _save_store(models: dict, bad: dict) -> None:
 
 
 def _store_file() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", STORE)
+    from storage import home
+    return home.data(STORE)
 
 
 def known_models() -> dict:

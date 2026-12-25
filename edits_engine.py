@@ -605,7 +605,8 @@ def lama_path() -> str:
         except Exception:
             d = ""
     if not d:
-        d = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "modelos")
+        from storage import home
+        d = home.models()
     return os.path.join(d, LAMA_FILE)
 
 

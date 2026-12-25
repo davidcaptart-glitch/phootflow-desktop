@@ -6,14 +6,13 @@ Si nadie lo ha puesto, la primera consulta lee el perfil activo de `%APPDATA%\\P
 """
 from __future__ import annotations
 
-import os
-
 _ACTIVE: dict | None = None
 _LOADED = False
 
 
 def default_cfg() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
+    from storage import home
+    return home.data()
 
 
 def set_active(bindings: dict | None) -> None:

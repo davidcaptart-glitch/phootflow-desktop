@@ -45,7 +45,8 @@ def home(cfg_dir: str = "") -> str:
     env = os.environ.get(ENV, "")
     if env:
         return env
-    base = cfg_dir or os.path.join(os.environ.get("APPDATA", ""), "PhootFlow")
+    from storage import home
+    base = cfg_dir or home.data(fallback="")
     return os.path.join(base, "ia", "local")
 
 

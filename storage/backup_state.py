@@ -64,13 +64,14 @@ def state(cfg_dir: str, roots=None) -> dict:
     failed = [{"file": r["local_path"], "error": r["error"], "account": r["account"]}
               for r in rows if r["state"] == "failed"]
     projects_on = any(SH.backs_up(SC.resolve(cfg, c)) for c in SH.PROJECT_CATEGORIES)
+    from storage import home as HM
     from storage import private as PV
     from storage import setup as SU
     to_disk = any(d.get("spaces", True) for d in EX.disks(cfg))
     cloud = SU.personal_cloud(cfg) and projects_on
     personal, faces = [], 0
     for r in SH.PERSONAL:
-        d = os.path.join(cfg_dir, r, "proyectos")
+        d = HM.work_dir(cfg_dir, f"{r}/proyectos")
         if not os.path.isdir(d):
             continue
         faces += sum(1 for root, _ds, fs in os.walk(d) for f in fs if PV.is_face_data(os.path.join(root, f)))

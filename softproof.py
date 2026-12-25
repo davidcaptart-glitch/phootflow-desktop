@@ -33,7 +33,10 @@ def profile_dirs() -> list[str]:
 
 
 def user_dir(appdata: str | None = None) -> str:
-    return os.path.join(appdata or os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "perfiles_icc")
+    if appdata:
+        return os.path.join(appdata, "PhootFlow", "perfiles_icc")
+    from storage import home
+    return home.data("perfiles_icc")
 
 
 def list_profiles(dirs: list[str] | None = None) -> list[dict]:

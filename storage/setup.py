@@ -142,9 +142,9 @@ def set_personal_cloud(cfg: dict, on: bool) -> None:
 
 # ------------------------------------------------------------------ carpeta de trabajo
 def default_work_folder() -> str:
-    home = os.path.expanduser("~")
-    pics = os.path.join(home, "Pictures")
-    return os.path.join(pics if os.path.isdir(pics) else home, "PhootFlow")
+    """La carpeta PhootFlow de fábrica (D-439): `C:\\Users\\<usuario>\\PhootFlow`, la misma que `storage.home`."""
+    from storage import home as HM
+    return HM.default_root()
 
 
 def work_folder(cfg: dict) -> str:

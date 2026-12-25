@@ -66,7 +66,8 @@ def _cfg_dir(shell) -> str:
     for mod in (sys.modules.get("__main__"), sys.modules.get("app")):
         if mod is not None and isinstance(getattr(mod, "CFG_DIR", None), str):
             return mod.CFG_DIR
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
+    from storage import home
+    return home.data()
 
 
 def open_library(shell) -> "LibraryWindow":

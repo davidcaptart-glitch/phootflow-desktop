@@ -58,7 +58,8 @@ def find() -> str | None:
 
 def home() -> str:
     """Donde lo pone `forms.installer`."""
-    return os.path.join(os.environ.get("APPDATA") or "", "PhootFlow", "motores", "occt")
+    from storage import home
+    return home.data("motores", "occt", fallback="")
 
 
 def frozen() -> bool:

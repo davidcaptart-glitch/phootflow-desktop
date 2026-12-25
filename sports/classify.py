@@ -49,7 +49,8 @@ def discipline_ai(cfg_models: str | None = None):
     if not disciplines_available():
         return None
     import scene_ai
-    d = cfg_models or os.path.join(os.environ.get("APPDATA", ""), "PhootFlow", "modelos")
+    from storage import home
+    d = cfg_models or home.data("modelos", fallback="")
     model = os.path.join(d, scene_ai.MODEL_FILE)
     if not os.path.isfile(model):
         return None

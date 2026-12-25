@@ -48,8 +48,8 @@ REC_MAX_W = 640
 
 
 def default_dir() -> str:
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "PhootFlow", "modelos", "ocr", VERSION)
+    from storage import home
+    return home.models("ocr", VERSION)
 
 
 def _sha(path: str) -> str:

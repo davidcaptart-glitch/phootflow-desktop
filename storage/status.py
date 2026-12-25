@@ -438,7 +438,8 @@ class Storage:
 
 # ------------------------------------------------------------------ funciones con la carpeta de datos de siempre
 def default_cfg_dir() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
+    from storage import home
+    return home.data()
 
 
 def _st(cfg_dir: str | None) -> Storage:

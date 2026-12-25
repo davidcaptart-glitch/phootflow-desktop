@@ -232,3 +232,38 @@ Indicaciones de la coordinadora para (c), del 25/12/2026. Se empieza cuando ella
 - **`keep_local`:** no se programa. Se quitará de Ajustes cuando se haga la pantalla.
 - **Pendientes al cerrar:** lo que se quede sin subir tiene que seguir al abrir y verse en el estado. Hay que
   comprobar que `flush` lo deja en `cola.db` y que `hooks.start` lo retoma.
+
+## D-436: CELEBRATION, SPORTS y PORTRAIT, a la nube (hecho, 25/12/2026)
+
+- Suben como los demás proyectos, con su `privado/` (consentimientos firmados), a `PhootFlow/Privado/<espacio>/`.
+- `storage/private.guard` corta `drive.Drive.share_link` y `share_with` antes de llamar a Drive si lo que se comparte
+  es esa carpeta, algo de dentro, la carpeta «PhootFlow» que la contiene o la raíz. Las entregas
+  (`PhootFlow/Entregas`), «PhootFlow · Compartido», Flow y el paquete de marca van en carpetas propias, así que nunca
+  la contienen (`tests/test_storage_private.py`).
+- Los datos de caras (`caras/`, `personas.json`, `conocidas.json`) no salen nunca, ni a la nube ni al disco.
+  `sync.blocked_reason` lo dice y el estado cuenta cuántos se quedan. Al recuperar, se vuelven a calcular.
+- Interruptor en Ajustes › Almacenamiento: «Proyectos con datos de personas», encendido de fábrica
+  (`setup.personal_cloud`). El estado dice «Solo en este equipo» únicamente cuando está apagado.
+
+## D-439: un solo sitio para las rutas y la carpeta PhootFlow (hecho, 26/12/2026)
+
+- `storage/home.py` es el único que calcula `%APPDATA%\PhootFlow`. `data()` = lo protegido (licencia, cuenta y
+  permisos, caras, colas, catálogos, modelos), `local()` = cachés, `work_dir(cfg_dir, nombre)` = el trabajo.
+- Hay 33 archivos que lo calculaban por su cuenta y ahora preguntan a `storage.home`, con el mismo resultado.
+  Faltan `champions.py`, `flow_media.py`, `flow_moments.py` y `flow_share.py`: son de otras sesiones. La prueba
+  `test_nobody_else_computes_appdata_phootflow` los tiene apuntados como pendientes.
+- La carpeta de trabajo de fábrica es `C:\Users\<usuario>\PhootFlow` (`home.default_root`, `setup.default_work_folder`).
+- `carpeta.json` (en `cfg_dir`) guarda la carpeta relativa al usuario («~/PhootFlow») y lo que se llevó (`moved`).
+  Sin ese archivo, todo sigue donde estaba.
+- Llevar el trabajo allí: `storage/home_move.py`.
+  - `plan` dice qué se lleva, cuánto ocupa y si cabe. No toca nada.
+  - `copy` copia con SHA-256 y nunca pisa. Si se corta, se reanuda.
+  - `switch` cambia de carpeta solo si todo llegó igual, y escribe el cartel `.phootflow.json` para D-438.
+  - `back` vuelve: lo cambiado allí se trae; si cambió también aquí, se quedan los dos; lo de antes que se sustituye
+    va a `.antes_de_volver/`.
+  - Nada se borra.
+- Por ahora solo se llevan los proyectos, versiones y papelera de los espacios del almacén común
+  (`home.WORK`). Graphics, Vector, Flow y Fashion entrarán cuando lean `work_dir`; hasta entonces se quedan en
+  `%APPDATA%`, así que no hay nada a medias.
+- Sin ventana todavía. No se ha ejecutado sobre los datos de David: las pruebas usan carpetas falsas
+  (`tests/test_storage_home.py`).

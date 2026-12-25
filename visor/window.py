@@ -68,8 +68,8 @@ def family() -> str:
 
 
 def settings() -> QSettings:
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return QSettings(os.path.join(base, "PhootFlow", "visor.ini"), QSettings.IniFormat)
+    from storage import home
+    return QSettings(home.data("visor.ini"), QSettings.IniFormat)
 
 
 def tint(win) -> None:

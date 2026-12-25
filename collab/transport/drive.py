@@ -62,7 +62,8 @@ create index if not exists drive_link_expires on drive_link (expires);
 
 
 def default_cfg() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
+    from storage import home
+    return home.data()
 
 
 def expiry_for(kind: str, now: float | None = None, days: dict | None = None) -> float | None:

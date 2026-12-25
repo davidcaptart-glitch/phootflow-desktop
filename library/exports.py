@@ -31,7 +31,8 @@ RETRIES = 3
 
 
 def default_cfg_dir() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
+    from storage import home
+    return home.data()
 
 
 def record_export(path: str, derived_from: str | list | None = None, module: str = "", workspace: str = "",

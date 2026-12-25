@@ -559,8 +559,8 @@ def load(work_dir: str) -> dict:
 # ---------------------------------------------------------------- personas conocidas (todas las sesiones)
 
 def library_path() -> str:
-    base = os.environ.get("APPDATA") or os.path.expanduser("~/.config")
-    return os.path.join(base, "PhootFlow", "personas", "conocidas.json")
+    from storage import home
+    return home.data("personas", "conocidas.json", fallback="~/.config")
 
 
 def session_key(out_dir: str) -> str:

@@ -49,7 +49,8 @@ def roots(cfg_dir: str) -> tuple[str, ...]:
     ids = []
     for sub in ("proyectos", "papelera"):          # borrar el proyecto no destapa sus fotos
         try:
-            ids += [e.path for e in os.scandir(os.path.join(cfg_dir or "", "portrait", sub)) if e.is_dir()]
+            from storage import home as H
+            ids += [e.path for e in os.scandir(H.work_dir(cfg_dir or "", f"portrait/{sub}")) if e.is_dir()]
         except OSError:
             pass
     for d in ids:

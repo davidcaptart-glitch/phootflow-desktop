@@ -33,7 +33,8 @@ from smartcrop import PERSON, BALL  # noqa: E402  (los nombres de las clases del
 
 
 def _models_dir() -> str:
-    return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "modelos")
+    from storage import home
+    return home.models()
 
 
 def detector():

@@ -275,7 +275,8 @@ class GroupCutoutDialog(QDialog):
 
     def _to_edits(self) -> None:
         """Guarda el recorte y lo abre en EDITS con vuelta aquí (lo retocado vuelve como capa al volver)."""
-        folder = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "diseños", "recortes")
+        from storage import home
+        folder = home.data("diseños", "recortes")
         path = self.save_png(folder)
         self.edits_path = path
         shell = self.parent()

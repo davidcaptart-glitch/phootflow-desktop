@@ -62,8 +62,8 @@ def server_info() -> dict:
 
 
 def cfg_dir() -> str:
-    return os.environ.get("PHOOTFLOW_CFG") or os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
-                                                           "PhootFlow")
+    from storage import home
+    return os.environ.get("PHOOTFLOW_CFG") or home.data()
 
 
 class Link:

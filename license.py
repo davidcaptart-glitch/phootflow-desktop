@@ -21,6 +21,7 @@ import base64
 import hashlib
 import json
 import os
+from storage import home as _home
 import platform
 import threading
 import time
@@ -34,7 +35,7 @@ import net
 SERVER = "https://exlegzodfrydddgcvbrp.supabase.co/functions/v1/licencias"
 PUBLIC_KEY = "25792572162f00f8dd9586b5e9c6b2cd6f85da82d12c4c04816e2438be65b097"
 CONTACTO = "David"
-STORE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", "licencia.json")
+STORE = _home.data("licencia.json")
 RELOJ_TOLERANCIA = 24 * 3600  # el reloj puede ir un día por detrás sin que se considere manipulado
 TIMEOUT = 8
 

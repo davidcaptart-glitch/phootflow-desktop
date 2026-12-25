@@ -39,7 +39,8 @@ def service_key() -> str:
     k = os.environ.get("PHOOTFLOW_SERVICE_KEY", "").strip()
     if k:
         return k
-    path = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", "admin.env")
+    from storage import home
+    path = home.data("admin.env")
     try:
         with open(path, encoding="utf-8") as f:
             for line in f:

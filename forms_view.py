@@ -1636,7 +1636,8 @@ def main() -> int:
     import theme as T
     app = QApplication(sys.argv)
     app.setStyleSheet(T.QSS)
-    w = FormsView(os.path.join(os.environ["APPDATA"], "PhootFlow"))
+    from storage import home
+    w = FormsView(home.data())
     w.setWindowTitle("FORMS")
     w.resize(1440, 880)
     w.show()

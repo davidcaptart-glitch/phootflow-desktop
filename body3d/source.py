@@ -29,7 +29,8 @@ class SourceError(RuntimeError):
 
 
 def root(cfg_dir: str | None = None) -> str:
-    base = cfg_dir or os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow")
+    from storage import home
+    base = cfg_dir or home.data()
     return os.path.join(base, "modelos", "makehuman", VERSION[:12])
 
 

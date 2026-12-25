@@ -42,7 +42,8 @@ def _slug(s: str) -> str:
 def read_projects(store, cfg_dir: str, label: str) -> tuple[list[dict], list[str]]:
     """(proyectos, errores) de un espacio. Uno que no se puede leer **se dice** (`list_projects` lo salta en silencio):
     para saber quién no quiere salir, no leerlo no es lo mismo que no tener nada. No crea carpetas."""
-    base = os.path.join(store.root(cfg_dir), "proyectos")
+    from storage import home as H
+    base = H.work_dir(cfg_dir, f"{store.root_name}/proyectos")
     try:
         names = sorted(os.listdir(base))
     except FileNotFoundError:

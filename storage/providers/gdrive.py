@@ -44,8 +44,8 @@ class GoogleDriveProvider(StorageProvider):
         super().__init__(account)
         if drive is None:
             import drive as gdrive
-            cfg = account.extra.get("cfg_dir") or os.path.join(os.environ.get("APPDATA") or
-                                                               os.path.expanduser("~"), "PhootFlow")
+            from storage import home
+            cfg = account.extra.get("cfg_dir") or home.data()
             drive = gdrive.Drive(cfg)
         self.drive = drive
         self.root_id = account.root or "root"

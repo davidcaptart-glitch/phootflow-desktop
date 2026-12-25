@@ -68,6 +68,11 @@ class Profile:
         return self.cm[0] is not None or self.fm[0] is not None
 
 
+
+def _home_data(*parts):
+    from storage import home
+    return home.data(*parts)
+
 def _table(data, dims):
     if data is None or not dims or len(dims) < 2:
         return None
@@ -120,7 +125,7 @@ def profile_dirs() -> list[str]:
     ad = os.environ.get("APPDATA", os.path.expanduser("~"))
     for d in (os.path.join(pd, "Adobe", "CameraRaw", "CameraProfiles"),
               os.path.join(ad, "Adobe", "CameraRaw", "CameraProfiles"),
-              os.path.join(ad, "PhootFlow", "perfiles")):
+              _home_data("perfiles")):
         if os.path.isdir(d):
             out.append(d)
     extra = os.environ.get("PHOOTFLOW_DCP_DIR", "")

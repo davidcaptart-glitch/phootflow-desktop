@@ -204,9 +204,10 @@ def space_sources(cfg_dir: str) -> list[tuple[str, str]]:
     """(carpeta aquí, carpeta en el disco) de los proyectos de los espacios que no salen a la nube (CELEBRATION,
     SPORTS, PORTRAIT: guardan datos de otras personas). Al disco van sin sus datos de caras."""
     import storage.hooks as SH
+    from storage import home as HM
     out = []
     for root in SH.PERSONAL:
-        d = os.path.join(cfg_dir, root, "proyectos")
+        d = HM.work_dir(cfg_dir, f"{root}/proyectos")
         if os.path.isdir(d):
             out.append((d, f"{SPACES}/{root}"))
     return out

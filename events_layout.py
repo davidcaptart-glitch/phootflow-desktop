@@ -721,7 +721,8 @@ def install(m) -> None:
     # Referencias, a la derecha de la ficha y plegado; el tablero es el de la carpeta de la sesión
     import references_hook as RH
     if not getattr(m, "cfg_dir", ""):
-        m.cfg_dir = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), "PhootFlow")
+        from storage import home
+        m.cfg_dir = home.data(fallback="~/.config")
     RH.attach(m, body, "events", lambda v: v.src.text().strip() or None, "open_session")
     m.src.textChanged.connect(lambda _t: RH.sync(m, m.refs_folder))
     FP.install_tab(m, [m.ev_fold, m.refs_fold])

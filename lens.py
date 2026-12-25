@@ -25,6 +25,11 @@ CTRLS = [("lens_vig", "Viñeteo de la lente", -100, 100, 1, 0), ("lens_vig_mid",
          ("ca_red", "Rojo / cian", -100, 100, 1, 0), ("ca_blue", "Azul / amarillo", -100, 100, 1, 0)]
 
 
+
+def _home_data(*parts):
+    from storage import home
+    return home.data(*parts)
+
 def _num(s: dict, k: str) -> float:
     try:
         return float(s.get(k, DEFAULTS.get(k, 0)) or 0)
@@ -184,7 +189,7 @@ def lcp_dirs() -> list[str]:
     ad = os.environ.get("APPDATA", os.path.expanduser("~"))
     return [os.path.join(pd, "Adobe", "CameraRaw", "LensProfiles", "1.0"),
             os.path.join(ad, "Adobe", "CameraRaw", "LensProfiles", "1.0"),
-            os.path.join(ad, "PhootFlow", "perfiles_lente")]
+            _home_data("perfiles_lente")]
 
 
 def _norm(t: str) -> str:
@@ -536,7 +541,7 @@ def ensure(s: dict, photo_path: str) -> dict:
 
 
 def default_cache() -> str:
-    return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "lentes_lcp.json")
+    return _home_data("lentes_lcp.json")
 
 
 # ------------------------------------------------------------------ perfiles que trae el propio DNG (opcodes)

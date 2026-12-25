@@ -60,8 +60,14 @@ class ProjectStore:
         os.makedirs(d, exist_ok=True)
         return d
 
+    def _work(self, cfg: str, sub: str) -> str:
+        """`<cfg>/<espacio>/<sub>`, o en la carpeta PhootFlow si se llevó allí (D-439, `storage.home`)."""
+        from storage import home as H
+        return H.work_dir(cfg, f"{self.root_name}/{sub}")
+
     def projects_dir(self, cfg: str) -> str:
-        d = os.path.join(self.root(cfg), "proyectos")
+        self.root(cfg)
+        d = self._work(cfg, "proyectos")
         os.makedirs(d, exist_ok=True)
         return d
 
@@ -72,10 +78,10 @@ class ProjectStore:
         return os.path.join(self.project_dir(cfg, pid), self.project_file)
 
     def versions_dir(self, cfg: str, pid: str) -> str:
-        return os.path.join(self.root(cfg), "versiones", pid)
+        return os.path.join(self._work(cfg, "versiones"), pid)
 
     def trash_dir(self, cfg: str) -> str:
-        return os.path.join(self.root(cfg), "papelera")
+        return self._work(cfg, "papelera")
 
     # ------------------------------------------------------------------ leer y guardar
     def read(self, path: str) -> dict:

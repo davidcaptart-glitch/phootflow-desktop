@@ -25,8 +25,8 @@ def base_dir() -> str:
     d = os.environ.get("PHOOTFLOW_ERRORES_DIR")
     if d:
         return d
-    root = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(root, "PhootFlow", "errores")
+    from storage import home
+    return home.data("errores")
 
 
 def enabled() -> bool:

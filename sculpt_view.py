@@ -1269,7 +1269,8 @@ def main() -> int:
     import theme as T
     app = QApplication(sys.argv)
     app.setStyleSheet(T.QSS)
-    w = SculptView(os.path.join(os.environ["APPDATA"], "PhootFlow"))
+    from storage import home
+    w = SculptView(home.data())
     w.setWindowTitle("SCULPT")
     w.resize(1440, 880)
     w.show()

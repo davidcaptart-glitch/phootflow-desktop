@@ -20,7 +20,8 @@ _lock = threading.Lock()
 
 
 def path() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", "forms", "tiempos.jsonl")
+    from storage import home
+    return home.data("forms", "tiempos.jsonl")
 
 
 def memory() -> dict:

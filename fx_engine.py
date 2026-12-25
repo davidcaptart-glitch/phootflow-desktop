@@ -103,7 +103,8 @@ def models_dir() -> str:
             d = M._CFG.get("model_dir") or ""
         except Exception:
             d = ""
-    return d or os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "modelos")
+    from storage import home
+    return d or home.models()
 
 
 def configure(model_dir: str) -> None:

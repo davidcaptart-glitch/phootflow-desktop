@@ -88,7 +88,7 @@ def measure_image(lin: np.ndarray) -> dict:
 def measure(doc: dict, x: dict, force: bool = False) -> dict:
     """Mide una ficha de foto (caché en `x["qc"]`). Devuelve las medidas; {} si no se puede leer."""
     sig = _sig(doc, x)
-    if not force and x["qc"].get("sig") == sig:
+    if not force and x["qc"].get("sig") == sig and "ev" in x["qc"]:     # sin «ev»: medida de antes, sin los EXIF
         return x["qc"]
     path = RM.item_path(doc, x)
     if not os.path.isfile(path):
@@ -98,6 +98,12 @@ def measure(doc: dict, x: dict, force: bool = False) -> dict:
     q = measure_image(lin)
     size = _full_size(path)
     q["short"] = min(size) if size else None
+    try:
+        import stack as ST
+        sh = ST.shot(path)
+        q["t"], q["ev"] = sh["time"], sh["ev"]
+    except Exception:  # noqa: BLE001 - sin EXIF legible no hay horquillado que juntar
+        q["t"] = q["ev"] = None
     q["sig"] = sig
     x["qc"] = q
     return q
@@ -128,7 +134,8 @@ def _ham(a: str, b: str) -> int:
 
 
 def twins(doc: dict) -> list[list[str]]:
-    """Grupos de fotos originales casi iguales (misma toma repetida). Sin las de un HDR."""
+    """Grupos de fotos originales de la misma toma: casi iguales (dHash) o del mismo horquillado (por los EXIF, aunque
+    con tanta diferencia de luz no se parezcan). Dos estancias distintas nunca. Sin las de un HDR ya hecho."""
     skip = hdr_sources(doc)
     pool = [x for x in RM.items(doc, "photo") if x["edit"] == "original" and x["id"] not in skip
             and x["qc"].get("dhash")]
@@ -139,8 +146,16 @@ def twins(doc: dict) -> list[list[str]]:
             parent[i] = parent[parent[i]]
             i = parent[i]
         return i
+    # un horquillado (seguidas y con distinta exposición, por los EXIF que guardó `measure`) es una sola toma
+    import stack as ST
+    shots = [{"path": x["id"], "time": x["qc"].get("t"), "ev": x["qc"].get("ev")} for x in pool]
+    for g in ST.group_brackets(shots):
+        for s_ in g[1:]:
+            parent[root(s_["path"])] = root(g[0]["path"])
     for i, a in enumerate(pool):
         for b in pool[i + 1:]:
+            if a["room"] and b["room"] and a["room"] != b["room"]:
+                continue                     # dos estancias distintas nunca son la misma toma (aunque se parezcan)
             if _ham(a["qc"]["dhash"], b["qc"]["dhash"]) <= TWIN_BITS:
                 parent[root(a["id"])] = root(b["id"])
     groups: dict[str, list[str]] = {}
@@ -302,7 +317,8 @@ def room_ai(cfg_models: str | None = None):
     if not rooms_available():
         return None
     import scene_ai
-    d = cfg_models or os.path.join(os.environ.get("APPDATA", ""), "PhootFlow", "modelos")
+    from storage import home
+    d = cfg_models or home.data("modelos", fallback="")
     model = os.path.join(d, scene_ai.MODEL_FILE)
     if not os.path.isfile(model):
         return None

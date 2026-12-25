@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+from storage import home as _home
 import shutil
 from collections import OrderedDict
 import sys
@@ -63,8 +64,8 @@ from version import __version__
 
 APP = "PhootFlow"
 OLD_APP = "EventEdits"
-_APPDATA = os.environ.get("APPDATA") or os.path.expanduser("~/.config")
-CFG_DIR = os.path.join(_APPDATA, APP)
+_APPDATA = _home.appdata("~/.config")
+CFG_DIR = _home.data(fallback="~/.config")      # lo protegido: un solo sitio (D-439, `storage.home`)
 CLOUDS = ["No subir", "Google Drive (sube y crea enlace)", "Carpeta sincronizada (Amazon Photos u otra)"]
 UPDATE_EVERY_MS = 4 * 3600 * 1000
 DELIVERY_ASK = None   # pruebas: fn(comprobación) -> «remove» / «anyway» en lugar de la ventana (D-343)

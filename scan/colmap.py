@@ -26,7 +26,8 @@ STAGES = (("feature_extractor", "Buscando detalles en las fotos"), ("exhaustive_
 
 
 def tools_dir() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow", "herramientas", "colmap")
+    from storage import home
+    return home.data("herramientas", "colmap")
 
 
 def find(path: str = "") -> str | None:
