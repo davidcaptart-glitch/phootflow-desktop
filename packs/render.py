@@ -163,9 +163,11 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
             idx = int(L.get("index", 0))
             path = paths[idx] if idx < len(paths) else ""
             if L.get("cutout") and path and cutouts and cutouts.get(path):
-                path = cutouts[path]
-            el = G.image_el(d, path, x=x, y=y, w=w, h=h, fx=float(L.get("fx", 0.5)), fy=float(L.get("fy", 0.5)))
-            new.append(el)
+                cx, cy, cw, ch, cut = _contain(cutouts[path], x, y, w, h, L.get("anchor", "bottom"))
+                new.append(G.image_el(d, cut, x=cx, y=cy, w=cw, h=ch))
+            else:
+                new.append(G.image_el(d, path, x=x, y=y, w=w, h=h, fx=float(L.get("fx", 0.5)),
+                                      fy=float(L.get("fy", 0.5))))
         for el in new:
             el["rot"] = float(L.get("rot", 0))
             el["opacity"] = float(L.get("opacity", 1.0))
@@ -177,6 +179,40 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
         info["notes"] += _poster_photos(d)
     d["pack"] = {"id": pack["id"], "piece": piece, "size": size_id, "style": st["id"]}
     return d, info
+
+
+def trimmed(path: str) -> str:
+    """El recorte sin el transparente de alrededor (al lado del recorte, `<nombre>.ajustado.png`), para que la figura
+    llene su hueco. Si no se puede, el de siempre."""
+    out = os.path.splitext(path)[0] + ".ajustado.png"
+    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(path):
+        return out
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im = im.convert("RGBA")
+            box = im.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+            if not box:
+                return path
+            im.crop(box).save(out)
+        return out
+    except OSError:
+        return path
+
+
+def _contain(path: str, x, y, w, h, anchor: str = "bottom"):
+    """Una figura recortada entera dentro de su hueco (sin cortarle la cabeza), apoyada abajo o centrada."""
+    p = trimmed(path)
+    try:
+        from PIL import Image
+        with Image.open(p) as im:
+            iw, ih = im.size
+    except OSError:
+        return x, y, w, h, path
+    s = min(w / iw, h / ih)
+    cw, ch = iw * s, ih * s
+    cy = y + h - ch if anchor == "bottom" else y + (h - ch) / 2
+    return x + (w - cw) / 2, cy, cw, ch, p
 
 
 def _pitch(d, x, y, w, h, rows, st, pal, L, size) -> list[dict]:
