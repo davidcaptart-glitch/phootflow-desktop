@@ -727,6 +727,10 @@ class ToolsMixin:
         QApplication.restoreOverrideCursor()
         import export_visible as EXV
         EXV.note_exports(files, os.path.join(self.ddir, f"{self.d.get('id', '')}.json"), "graphics")
+        if self.d.get("from_template") and not self.d.get("delivered"):
+            import graphics_mytemplates as GT
+            GT.mark_delivered(self.d)                    # entregado: la plantilla ya no lo pone al día
+            self.commit()
         msg = "Exportado:\n" + "\n".join(files)
         for n in notes:
             msg += "\n\n⚠ " + n

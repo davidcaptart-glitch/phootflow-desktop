@@ -110,3 +110,73 @@ class VersionsViewTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TemplatesViewTest(unittest.TestCase):
+    """D-433, pieza 4 con la vista real: guardar como plantilla, Mis plantillas, usarla y cambiarla."""
+
+    def setUp(self):
+        import graphics_mytemplates as GT
+        self.GT = GT
+        self.cfg = tempfile.mkdtemp()
+        self.v = graphics.GraphicsView(self.cfg)
+        self.addCleanup(self.v.shutdown)
+        d = _poster()
+        person = _el(d, "la persona")
+        person.update(type="image", path="alero_07.png", src="alero_07.png")
+        self.v.load_design(d)
+        GVU.create_versions(self.v, [("Historia", 1080, 1920, "auto")])
+
+    def test_save_use_change(self):
+        import graphics_mytemplates_ui as GTU
+        GT, v = self.GT, self.v
+        dlg = GTU.SaveDialog(v)
+        dlg.name.setText("Torneo del club")
+        dlg.folder.setCurrentText("Club Ribera")
+        self.assertTrue(dlg.c_versions.isChecked())
+        self.assertTrue(dlg.choices["crest"].locked() if "crest" in dlg.choices else True)
+        dlg.choices["title"].lock.setChecked(False)
+        dlg.save()
+        t = dlg.saved
+        self.assertEqual(t["folder"], "Club Ribera")
+        lib = GTU.LibraryDialog(v)
+        self.assertEqual(lib.grid.count(), 1)
+        self.assertIn("2 formatos · usada 0 veces", lib.grid.item(0).text())
+        use = GTU.UseDialog(v, GT.get(self.cfg, t["id"]))
+        use.e_title.setText("TORNEO DE PRIMAVERA")
+        self.assertEqual(use.fits["title"][1].text(), "cabe")
+        use.create()
+        self.assertEqual(_el(v.d, "el título")["text"], "TORNEO DE PRIMAVERA")    # abierto en el lienzo
+        self.assertEqual(len(v.d["versions"]), 1)                                 # con sus versiones
+        self.assertNotIn("path", _el(v.d, "la persona"))                           # sin foto: el hueco
+        made = v.doc_path()
+        self.assertEqual(GT.get(self.cfg, t["id"])["uses"], 1)
+        # cambiar la plantilla: entra el patrocinador
+        GTU.start_revision(v, GT.get(self.cfg, t["id"]))
+        sponsor = G.base_el("image", 820, 1270, 140, 90, name="el patrocinador")
+        v.d["elements"].append(sponsor)
+        v.commit()
+        rev = GTU.ReviseDialog(v, GT.get(self.cfg, t["id"]))
+        self.assertEqual(rev.b_all.text(), "Guardar y poner al día 1")
+        rev.save(True)
+        up = G.load(made)
+        self.assertIn("el patrocinador", [e.get("name") for e in up["elements"]])
+        self.assertEqual(_el(up, "el título")["text"], "TORNEO DE PRIMAVERA")
+        self.assertTrue(GTU.undo_update(v))                                       # se deshace de una vez
+        self.assertNotIn("el patrocinador", [e.get("name") for e in G.load(made)["elements"]])
+
+    def test_delivered_stays(self):
+        import graphics_mytemplates_ui as GTU
+        GT, v = self.GT, self.v
+        t = GT.make(v.d, "Torneo del club")
+        GT.save(self.cfg, t)
+        d = GT.fill(t, {"title": "COPA"})
+        GT.mark_delivered(d)
+        p = G.save(d, v.ddir)
+        GT.note_made(t, d, p)
+        GT.save(self.cfg, t)
+        GTU.start_revision(v, t)
+        rev = GTU.ReviseDialog(v, GT.get(self.cfg, t["id"]))
+        c, m = rev.checks[0]
+        self.assertFalse(c.isEnabled())
+        self.assertIn("Entregado", m["text"])

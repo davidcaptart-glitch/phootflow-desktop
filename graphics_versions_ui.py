@@ -719,6 +719,10 @@ def export_all(view, folder: str | None = None, kind: str | None = None, ask: bo
         export_visible.note_exports(out, None, "graphics")
     except Exception:
         pass
+    if out and view.d.get("from_template") and not view.d.get("delivered"):
+        import graphics_mytemplates as GT
+        GT.mark_delivered(view.d)                        # entregado: la plantilla ya no lo pone al día
+        view.commit()
     if ask:
         QMessageBox.information(view, "Exportar todas", f"{len(out)} archivos en {folder}")
     return out

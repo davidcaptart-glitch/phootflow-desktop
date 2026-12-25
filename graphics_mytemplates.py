@@ -136,6 +136,8 @@ def load(path: str) -> dict:
         t = json.load(f)
     if not isinstance(t, dict) or t.get("format") != FORMAT or not isinstance(t.get("design"), dict):
         raise ValueError("No es una plantilla de PhootFlow")
+    import graphics_engine as G
+    G.ensure_pages(t["design"])         # del disco, la página activa es una copia aparte: que sea la misma
     t.setdefault("fields", [])
     t.setdefault("made", [])
     t.setdefault("revs", {})
@@ -263,7 +265,7 @@ def fill(t: dict, values: dict) -> dict:
     plantilla. Los bloqueados quedan bloqueados en el lienzo. La plantilla no cambia."""
     import graphics_engine as G
     import graphics_versions as GV
-    d = copy.deepcopy(t["design"])
+    d = G.ensure_pages(copy.deepcopy(t["design"]))
     d["id"] = G.new_id()
     by = GV._by_id(d)
     for f in t.get("fields") or []:
@@ -291,7 +293,6 @@ def fill(t: dict, values: dict) -> dict:
     d["from_template"] = {"id": t["id"], "rev": t.get("rev", 1), "free": False, "values": copy.deepcopy(values)}
     d.pop("delivered", None)
     d["name"] = (values.get("title") or t["name"]).replace("\n", " ")[:80]
-    G.ensure_pages(d)
     return d
 
 
@@ -374,9 +375,10 @@ def changes(old_design: dict, new_design: dict) -> list[str]:
     return out
 
 
-def made_states(cfg_dir: str, t: dict) -> list[dict]:
-    """Los diseños que salieron de la plantilla: {"design", "path", "name", "state": update|delivered|free|gone,
-    "text"}. «update» = se puede poner al día (sin entregar y con sus bloqueos)."""
+def made_states(cfg_dir: str, t: dict, pending: bool = False) -> list[dict]:
+    """Los diseños que salieron de la plantilla: {"design", "path", "name", "state": update|current|delivered|free|
+    gone, "text"}. «update» = se puede poner al día (sin entregar y con sus bloqueos). `pending` = la plantilla está
+    a punto de cambiar (hoja 9): lo que está al día con la de ahora también se pondría al día."""
     import graphics_engine as G
     out = []
     for m in t.get("made") or []:
@@ -391,7 +393,7 @@ def made_states(cfg_dir: str, t: dict) -> list[dict]:
             st, txt = "delivered", "Entregado: se queda"
         elif ft.get("free"):
             st, txt = "free", "Va por su cuenta"
-        elif int(ft.get("rev") or 0) >= int(t.get("rev", 1)):
+        elif int(ft.get("rev") or 0) >= int(t.get("rev", 1)) + (1 if pending else 0):
             st, txt = "current", "Al día"
         else:
             st, txt = "update", "Se pondrá al día"

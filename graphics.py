@@ -915,6 +915,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Volver a la serie (este cartel)", "graphics.file.series_back"),
             ("Otra versión de este diseño…", "graphics.file.version_new"),
             ("Exportar todas las versiones…", "graphics.file.versions_export"),
+            ("Guardar como plantilla…", "graphics.file.save_template"),
+            ("Mis plantillas…", "graphics.file.my_templates"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Abrir un PSD de Photoshop…", "graphics.file.open_psd"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
@@ -1171,6 +1173,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.versions_export": lambda: __import__("graphics_versions_ui").export_all(self),
             "graphics.file.version_main": lambda: __import__("graphics_versions_ui").switch(self, None),
             "graphics.file.version_update": self._version_update,
+            "graphics.file.save_template": lambda: __import__("graphics_mytemplates_ui").save_as_template(self),
+            "graphics.file.my_templates": lambda: __import__("graphics_mytemplates_ui").open_library(self),
+            "graphics.file.template_undo": lambda: __import__("graphics_mytemplates_ui").undo_update(self),
+            "graphics.file.template_unlock": self._template_unlock,
             "graphics.file.place_vector": self.place_vector_dialog, "graphics.file.place_pdf": self.place_pdf,
             "graphics.object.update_vector": self.update_linked_vectors,
             "graphics.object.edit_in_vector": self.edit_in_vector,
@@ -1423,6 +1429,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         d = G.design_from_preset("Instagram vertical 4:5")
         G.apply_template(d, "Post de evento")
         return d
+
+    def _template_unlock(self):
+        """«Quitar bloqueos en este diseño»: va por su cuenta (la plantilla ya no lo pone al día)."""
+        import graphics_mytemplates as GT
+        if self.d.get("from_template"):
+            GT.unlock(self.d)
+            self.commit()
+            self.rebuild()
 
     def _version_update(self):
         """«Ponerla al día» la versión abierta (o la primera que se haya quedado atrás)."""
