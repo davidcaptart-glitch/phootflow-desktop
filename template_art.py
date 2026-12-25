@@ -840,5 +840,124 @@ def curtain(red, dark, light, gold, w=1080, h=1350) -> dict:
     return _vec(w, h, p)
 
 
+def notebook(paper, grid, wire, w=1000, h=1240, step=40) -> dict:
+    """Cuaderno de espiral con cuadrícula."""
+    p = [fill(_rr(0, 40, w, h - 40, 26), paper)]
+    p += [line(poly([(x, 110), (x, h - 14)], False), grid, 2) for x in np.arange(step, w, step)]
+    p += [line(poly([(10, y), (w - 10, y)], False), grid, 2) for y in np.arange(120, h - 14, step)]
+    for x in np.linspace(60, w - 60, 17):
+        p += [fill(circle(x, 74, 11), wire), line(smooth([(x, 74), (x - 13, 34), (x, 6), (x + 13, 34), (x + 3, 58)], False), wire, 8)]
+    return _vec(w, h, p)
+
+
+def sound(colors, w=1080, h=600, n=23) -> dict:
+    """Onda de sonido en barras redondas."""
+    p, s = [], w / n
+    for i in range(n):
+        q = .16 + .84 * abs(math.sin(i * .55 + .4) * math.cos(i * .21)) * (1 - abs(i - n / 2) / n * .5)
+        b = h * min(q, 1)
+        p.append(fill(_rr(i * s + s * .16, (h - b) / 2, s * .68, b, min(s * .34, b / 2)), colors[i % len(colors)]))
+    return _vec(w, h, p)
+
+
+def medal(gold, gold2, rim, tape1, tape2, w=700, h=1100) -> dict:
+    """Medalla grande con su cinta; el centro queda libre."""
+    c, r = w / 2, w * .46
+    y = h - r - 6
+    p = [fill(poly([(w * .06, 0), (w * .36, 0), (w * .62, h * .46), (w * .40, h * .52)]), tape2), fill(poly([(w * .94, 0), (w * .64, 0), (w * .38, h * .46), (w * .60, h * .52)]), tape1)]
+    p.append(fill(poly([(w * .15, 0), (w * .27, 0), (w * .54, h * .48), (w * .48, h * .50)]), gold))
+    p.append(fill(poly([(w * .85, 0), (w * .73, 0), (w * .46, h * .48), (w * .52, h * .50)]), gold))
+    t = np.linspace(0, 2 * math.pi, 180, endpoint=False)
+    p += [fill(poly([(c + r * (1 + .025 * math.cos(30 * a)) * math.cos(a), y + r * (1 + .025 * math.cos(30 * a)) * math.sin(a)) for a in t]), gold), fill(circle(c, y, r * .86), gold2),
+          line(circle(c, y, r * .80), rim, 4)]
+    for side in (1, -1):
+        for k in range(9):
+            a = math.pi / 2 - side * (.35 + k * .245)
+            x0, y0 = c + r * .66 * math.cos(a), y + r * .66 * math.sin(a)
+            p.append(fill(_leaf(x0, y0, a - side * 1.05, r * .20, r * .045), rim))
+            p.append(fill(_leaf(x0, y0, a - side * 2.0, r * .17, r * .038), rim))
+    return _vec(w, h, p)
+
+
+def balloon_arch(colors, w=1080, h=1350, seed=6) -> dict:
+    """Arco de globos por la izquierda y por arriba."""
+    g, p, pts = np.random.default_rng(seed), [], []
+    for q in np.linspace(0, 1, 34):
+        a = math.pi * (1.02 + .60 * q)
+        pts.append((w * .92 + w * .84 * math.cos(a), h * .86 + h * .80 * math.sin(a)))
+    k = 0
+    for x, y in pts:
+        for _ in range(3):
+            r = g.choice([26, 38, 54, 68]) * w / 1080
+            u, v = x + g.normal(0, 34), y + g.normal(0, 34)
+            u, v = min(max(u, r + 2), w - r - 2), min(max(v, r * 1.12 + 2), h - r * 1.2)
+            c = colors[k % len(colors)]
+            k += 1
+            p += [fill(circle(u, v, r, r * 1.12), c), fill(poly([(u, v + r * 1.08), (u + r * .14, v + r * 1.24), (u - r * .14, v + r * 1.24)]), c), fill(circle(u - r * .36, v - r * .46, r * .13, r * .21), "#FFFFFF99")]
+    return _vec(w, h, p)
+
+
+def house(wall, roof, door, window, frame, bush, path, w=1000, h=780) -> dict:
+    """Casa de pueblo de frente."""
+    p = [fill(poly([(w * .40, h), (w * .60, h), (w * .56, h * .90), (w * .44, h * .90)]), path), fill(poly([(w * .12, h * .36), (w * .88, h * .36), (w * .88, h * .92), (w * .12, h * .92)]), wall)]
+    p += [fill(poly([(w * .70, h * .04), (w * .78, h * .04), (w * .78, h * .30), (w * .70, h * .30)]), wall), fill(poly([(w * .69, h * .02), (w * .79, h * .02), (w * .79, h * .06), (w * .69, h * .06)]), roof)]
+    p.append(fill(poly([(w * .06, h * .40), (w * .22, h * .10), (w * .78, h * .10), (w * .94, h * .40)]), roof))
+    t = np.linspace(math.pi, 2 * math.pi, 16)
+    p.append(fill(poly([(w * .43, h * .92)] + [(w * .5 + w * .07 * math.cos(a), h * .62 + w * .07 * math.sin(a)) for a in t] + [(w * .57, h * .92)]), door))
+    p.append(fill(circle(w * .552, h * .76, w * .008), frame))
+    for x in (.18, .67):
+        p += [fill(poly([(w * x, h * .50), (w * (x + .15), h * .50), (w * (x + .15), h * .72), (w * x, h * .72)]), frame)]
+        p += [fill(poly([(w * (x + .012 + .066 * i), h * (.515 + .098 * j)), (w * (x + .072 + .066 * i), h * (.515 + .098 * j)), (w * (x + .072 + .066 * i), h * (.603 + .098 * j)), (w * (x + .012 + .066 * i), h * (.603 + .098 * j))]), window)
+              for i in (0, 1) for j in (0, 1)]
+        p.append(fill(_rr(w * (x - .01), h * .72, w * .17, h * .045, 6), door))
+        p += [fill(circle(w * (x + .01 + .032 * i), h * .715, w * .022), bush) for i in range(5)]
+    p += [fill(circle(w * a, h * b, w * r), bush) for a, b, r in ((.07, .88, .07), (.15, .91, .055), (.93, .88, .07), (.85, .91, .055))]
+    return _vec(w, h, p)
+
+
+def bouncy(c1, c2, c3, dark, light, w=1000, h=860) -> dict:
+    """Castillo hinchable."""
+    p = []
+    y = h * .74
+    p.append(fill(_rr(w * .13, h * .34, w * .74, h * .46, 30), c2))
+    for i in range(5):
+        x = w * (.19 + .125 * i)
+        p.append(fill(_rr(x, h * .28, w * .10, h * .16, 22), c1 if i % 2 else c3))
+    t = np.linspace(math.pi, 2 * math.pi, 18)
+    p.append(fill(poly([(w * .33, y)] + [(w * .5 + w * .17 * math.cos(a), h * .58 + w * .13 * math.sin(a)) for a in t] + [(w * .67, y)]), dark))
+    for x in (.02, .80):
+        for k in range(4):
+            p.append(fill(_rr(w * x, h * (.28 + .115 * k), w * .18, h * .135, 34), (c1, c3)[k % 2]))
+        p.append(fill(smooth([(w * x - 4, h * .29), (w * (x + .05), h * .15), (w * (x + .09), h * .03), (w * (x + .13), h * .15), (w * (x + .18) + 4, h * .29)], k=7), c2))
+        m = w * (x + .09)
+        p += [line(poly([(m, h * .05), (m, 4)], False), dark, 5), fill(poly([(m, 4), (m + w * .06, h * .022), (m, h * .042)]), light)]
+    p += [fill(_rr(0, y, w, h * .20, 60), c1), fill(_rr(w * .04, y + h * .05, w * .92, h * .05, 20), c3)]
+    p += [fill(circle(w * x, h * .42, w * .022), light) for x in (.11, .89)]
+    return _vec(w, h, p)
+
+
+def lemons(skin, shade, leaf, leaf2, stem, w=1000, h=520) -> dict:
+    """Ramo de limones tumbado."""
+    p = [line(smooth([(w * .06, h * .36), (w * .3, h * .22), (w * .55, h * .24), (w * .94, h * .42)], False), stem, 11)]
+    for i, (x, y, a) in enumerate(((.12, .33, 2.6), (.20, .27, -1.9), (.30, .22, -.9), (.42, .22, -2.0), (.52, .23, -.8), (.62, .26, -1.7), (.76, .31, -.7), (.88, .38, .4), (.36, .24, 1.9), (.60, .26, 1.0), (.84, .37, 1.6), (.14, .33, 1.5))):
+        p.append(fill(_leaf(w * x, h * y, a, w * .155, w * .034), (leaf, leaf2)[i % 2]))
+    for x, y, r, a in ((.27, .60, .098, .5), (.50, .66, .112, -.35), (.73, .64, .096, .2)):
+        c, q = w * x, h * y
+        p.append(line(poly([(c, q), (c - 10, h * .25)], False), stem, 7))
+        t = np.linspace(0, 2 * math.pi, 40, endpoint=False)
+        f = lambda k, dx=0.0: [(c + dx + k * w * r * ((1.0 + .22 * abs(math.cos(b)) ** 14) * math.cos(b) * math.cos(a) - .78 * math.sin(b) * math.sin(a)),
+                                q + k * w * r * ((1.0 + .22 * abs(math.cos(b)) ** 14) * math.cos(b) * math.sin(a) + .78 * math.sin(b) * math.cos(a))) for b in t]
+        p += [fill(smooth(f(1)), shade), fill(smooth(f(.86, -w * .009)), skin)]
+    return _vec(w, h, p)
+
+
+def lanyard(card, strap, strap2, clip, w=760, h=1240) -> dict:
+    """Pase colgado de una cinta."""
+    c = w / 2
+    p = [fill(poly([(w * .10, 0), (w * .24, 0), (c + 26, h * .19), (c - 26, h * .19)]), strap2), fill(poly([(w * .90, 0), (w * .76, 0), (c - 26, h * .19), (c + 26, h * .19)]), strap)]
+    p += [fill(_rr(c - 34, h * .175, 68, 56, 12), clip), fill(_rr(0, h * .235, w, h * .765, 44), card), fill(_rr(c - 70, h * .255, 140, 26, 13), strap2)]
+    return _vec(w, h, p)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
