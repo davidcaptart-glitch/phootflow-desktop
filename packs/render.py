@@ -2,7 +2,9 @@
 
 `design(pack, pieza, medida, estilo)` → (diseño, info). El diseño es el de siempre de GRAPHICS (se abre, retoca,
 exporta y guarda allí); cada elemento que sale de un hueco lleva `el["pack"] = {"piece", "slot"}` para volver a
-enlazarlo. La medida que el estilo no dibuja sale de «post» recolocada con `G.reflow`. `info` = {"fits": {(pieza,
+enlazarlo. La medida que el estilo no dibuja usa las capas de «post»: van en 0..1 de la pieza, así que se estiran a lo
+alto sin huecos (probado: `G.reflow` dejaba bandas vacías en la historia y descuadraba el campo). El tamaño de letra va
+por el ancho, que es igual en post e historia. `info` = {"fits": {(pieza,
 hueco, medida): (ancho, tamaño)} para `engine.long_names`, "notes": avisos de la pieza (foto justa para el cartel)}.
 
 Exportar (`export_all`): PNG o JPG para redes y PDF de imprenta para el cartel (sangrado y marcas de GRAPHICS), con
@@ -101,8 +103,8 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
     """La pieza en esa medida como diseño de GRAPHICS."""
     pal = ST.palette(st, pack.get("data", {}).get("colors") or [], pack.get("club_colors", True))
     own_layers, own = ST.layers(st, piece, size_id)
-    base = size_id if own else "post"
-    W, H, unit = page_size(base)
+    own = True                       # las capas van en 0..1: valen tal cual en cualquier medida
+    W, H, unit = page_size(size_id)
     if unit == "mm":
         W, H = G.mm_to_px(W), G.mm_to_px(H)
     d = G.new_design(W, H, "px", name=f"{K.piece(pack['kind'], piece)['name']} · {PE.SIZES[size_id]['name']}",
@@ -170,11 +172,6 @@ def design(pack: dict, piece: str, size_id: str, st: dict, cutouts: dict | None 
             el.update(copy.deepcopy(tag))
             els.append(el)
     G.sync_page(d)
-    if base != size_id:
-        W2, H2, unit2 = page_size(size_id)
-        if unit2 == "mm":
-            W2, H2 = G.mm_to_px(W2), G.mm_to_px(H2)
-        G.reflow(d, W2, H2)
     if size_id == "poster":
         d["unit"], d["dpi"] = "mm", G.PRINT_DPI
         info["notes"] += _poster_photos(d)
@@ -219,10 +216,12 @@ def _crest(x, y, w, h, val, st, pal, L) -> list[dict]:
                      radius=0)]
     if val.get("initials"):
         f = _font(st, L.get("font", "display"))
-        el = G.base_el("text", x, y + (h - s * 0.5) / 2, w, s * 0.5, text=val["initials"], font=f["family"],
-                       size=round(s * 0.36, 1), bold=True, italic=False,
-                       color=ST.color(pal, L.get("color"), pal["ink"]), align="center", line=1.0, spacing=0.0,
-                       upper=False)
+        el = G.base_el("text", x, y, w, s, text=val["initials"], font=f["family"],
+                       size=round(s * (0.42 if len(val["initials"]) < 2 else 0.34), 1), bold=bool(f.get("bold")),
+                       italic=False, color=ST.color(pal, L.get("color"), pal["ink"]), align="center", line=1.0,
+                       spacing=0.0, upper=False)
+        el["h"] = G.text_height(el)
+        el["y"] = y + (h - el["h"]) / 2
         out.append(el)
     return out
 

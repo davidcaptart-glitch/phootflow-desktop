@@ -21,7 +21,7 @@ def _slot(sid: str, kind: str, bind: str | None = None, required: bool = False, 
 
 
 # Huecos comunes a todas las piezas del partido: la cabecera y el pie
-_COMMON = [_slot("club", "text", "club", True), _slot("crest_club", "crest", "crest_club"),
+_COMMON = [_slot("club", "text", "club"), _slot("crest_club", "crest", "crest_club"),
            _slot("crest_rival", "crest", "crest_rival"), _slot("competition", "text", "competition_line"),
            _slot("place", "text", "place"), _slot("colors", "colors", "colors")]
 
@@ -33,7 +33,7 @@ MATCH = {
                    _slot("date", "text", "date", True), _slot("time", "text", "time", True),
                    _slot("photo", "photo", "photo:previa")] + _COMMON},
         {"id": "alineacion", "name": "Alineación", "photo": "",
-         "slots": [_slot("title", "text", "lineup_title"), _slot("rival", "text", "rival", True),
+         "slots": [_slot("title", "text", "lineup_title"), _slot("rival", "text", "rival"),
                    _slot("lineup", "list", "lineup", True), _slot("formation", "list", "formation")] + _COMMON},
         {"id": "resultado", "name": "Resultado", "photo": "Una celebración",
          "slots": [_slot("title", "text", None, text="Final"), _slot("rival", "text", "rival", True),

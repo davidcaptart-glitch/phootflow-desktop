@@ -11,7 +11,7 @@ medidas **sin tocar código**: basta un JSON.
      "fonts": {"display": {"family", "bold", "italic", "fallback": [...]}, "text": {...}},
      "pieces": {pieza: {"post": [capas], "story": [capas], "poster": [capas]}}}
 
-Cada medida es opcional salvo «post»: la que falta sale de «post» recolocada por GRAPHICS (`G.reflow`). Una capa:
+Cada medida es opcional salvo «post»: la que falta usa las capas de «post» a su tamaño (van en 0..1). Una capa:
 
     {"type": "rect" | "ellipse" | "triangle" | "line" | "text" | "photo" | "crest" | "score" | "list" | "pitch",
      "slot": hueco que pinta (None = adorno), "box": [x, y, w, h] en 0..1 de la pieza, "rot": grados,
@@ -164,7 +164,7 @@ def builtin() -> dict[str, dict]:
             if s:
                 s["origin"] = "builtin"
                 out[s["id"]] = s
-    return out
+    return dict(sorted(out.items(), key=lambda kv: (kv[1].get("order", 99), kv[1]["name"].lower())))
 
 
 def all_styles(cfg_dir: str | None = None, kind: str = "match") -> list[dict]:

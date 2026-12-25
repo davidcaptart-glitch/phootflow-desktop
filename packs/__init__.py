@@ -6,6 +6,6 @@
   partido».
 - `match_data` — los datos de un partido de SPORTS, planos, para los huecos.
 - `styles`  — el ESTILO como datos, separado de los huecos: biblioteca con guardar, duplicar, importar y exportar.
-- `render`  — cada pieza en cada medida como diseño de GRAPHICS (la medida que el estilo no dibuja, con `G.reflow`) y
-  exportar todo.
+- `render`  — cada pieza en cada medida como diseño de GRAPHICS (las capas van en 0..1: valen en las tres
+  medidas) y exportar todo. Estilos de fábrica: Grada y Crónica (`assets/packs/estilos`).
 """

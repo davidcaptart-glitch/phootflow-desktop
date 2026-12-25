@@ -55,6 +55,23 @@ class TestStyles(unittest.TestCase):
         texts = [e["text"] for e in d["elements"] if e["type"] == "text"]
         self.assertIn("3-1", texts)
 
+    def test_builtin_styles(self):
+        """Grada y Crónica, de fábrica: sin problemas y con las cinco piezas en las tres medidas."""
+        ids = [s["id"] for s in ST.all_styles()]
+        self.assertEqual(ids[:2], ["grada", "cronica"])
+        pack = PE.new_pack("match", "grada", data())
+        for sid in ("grada", "cronica"):
+            st = ST.get(sid)
+            self.assertEqual(ST.problems(st), [], sid)
+            for pc in K.kind("match")["pieces"]:
+                for sz in PE.SIZE_ORDER:
+                    d, _ = PR.design(pack, pc["id"], sz, st)
+                    inside = [e for e in d["elements"] if e.get("pack", {}).get("slot")]
+                    self.assertTrue(inside, (sid, pc["id"], sz))
+        d, _ = PR.design(pack, "alineacion", "post", ST.get("grada"))
+        self.assertIn("N.º 11", [e.get("text") for e in d["elements"]])      # sin permiso, solo el dorsal
+        self.assertNotIn("NIETO", " ".join(str(e.get("text", "")) for e in d["elements"]).upper())
+
     def test_problems(self):
         bad = tiny_style()
         bad["pieces"]["previa"]["post"].append({"type": "text", "slot": "no_existe", "box": [0, 0, 1, 1]})
