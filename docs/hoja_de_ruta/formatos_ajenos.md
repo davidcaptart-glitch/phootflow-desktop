@@ -10,8 +10,9 @@ Reglas de todas las piezas:
 - **El original no se toca.** Abrir crea un documento nuevo de PhootFlow; guardar escribe un archivo nuevo, nunca
   encima de otro sin preguntar.
 - **Nada se pierde en silencio**: cada pieza devuelve un informe «Conservado · Cambiado · No se ha podido».
-- Solo con lo instalado (biblioteca estándar, Qt, OpenCV, Pillow; `psd-tools` y `pypdfium2` con el sí de David,
-  commit de1eff0). Sin ingeniería inversa de formatos cerrados (D-242) ni código GPL.
+- Solo con lo instalado: biblioteca estándar, Qt, OpenCV, Pillow y, con el sí de David, `psd-tools` 1.29.0 (con
+  `attrs`) y `pypdfium2` 5.16.0 (en requirements.txt, tools/compilar.py y assets/TERCEROS.md; cargan con Smart App
+  Control). Nada más. Sin ingeniería inversa de formatos cerrados (D-242) ni código GPL.
 - Las pruebas usan archivos escritos por nosotros; cada informe dice si se ha probado con archivos reales del otro
   programa (`NOT_TESTED`). La carpeta `00 - GESTION/` guarda los de David para probar a mano: nunca van al repositorio.
 
@@ -35,8 +36,8 @@ suelto. **Desde este commit FLOW abre IDML** (ver §4).
 | Formato | Módulo | Queda editable | Se convierte en imagen | Se pierde (va al informe) | Pieza, quién |
 |---|---|---|---|---|---|
 | **IDML** (InDesign; Affinity lo exporta) | FLOW | Páginas y medidas (también de otro tamaño), sangrado, márgenes, columnas, páginas enfrentadas, maestras izq./dcha., marcos de texto enlazados = historias, estilos de párrafo y carácter con herencia, colores con nombre (CMYK y Lab guardados), fotos enlazadas, formas, líneas y curvas, grupos, giro, opacidad, ocultos/bloqueados, número de página | PDF/EPS/página colocados (como imagen de su archivo) | Sombras y efectos, modos de fusión, sesgo y reflejo, sangrías y espacio entre párrafos, tracking, varias columnas en un marco, varias fuentes en un marco, tablas (a texto con tabuladores), notas al pie (entre corchetes), objetos anclados, texto en trazado, capas (al orden de la página), degradados (al primer color), objetos interactivos | `interchange/idml_read.py` (hecho); guardar = `idml_write.py` (segunda pieza) — FLOW |
-| **PSD / PSB** | EDITS | Capas de píxeles con su nombre, orden, visibilidad, opacidad, modo de fusión y máscara; grupos; texto como capa de texto si se puede | Capas de ajuste y objetos inteligentes que EDITS no tenga, estilos de capa sin equivalente | Lo que `psd-tools` no lea, efectos sin equivalente | `interchange/psd_read.py` (+ guardar) — EDITS |
-| **PDF** y **AI** con PDF dentro | VECTOR (una página = una mesa); FLOW para documentos de varias páginas más adelante | Trazados, rellenos y trazos, texto como texto (si la fuente se reconoce) | Imágenes y sombreados complejos | Capas de Illustrator, efectos «en vivo», tintas especiales sin nombre | `interchange/pdf.py` con `pypdfium2` — VECTOR |
+| **PSD / PSB** | EDITS (foto con capas); GRAPHICS (maquetas y diseños) | Capas de píxeles con su nombre, orden, visibilidad, opacidad, modo de fusión y máscara; grupos. Los textos y efectos de capa: `psd-tools` los da como datos, así que al abrir se pueden rehacer como capa de texto o efecto de PhootFlow cuando haya equivalente | Capas de ajuste y objetos inteligentes sin equivalente; textos y efectos sin equivalente (con su imagen ya pintada del PSD) | **Al guardar PSD, `psd-tools` no edita textos ni efectos**: se escriben como capas de píxeles ya pintadas (se dice en el informe); lo que no lea `psd-tools` | `interchange/psd_read.py` (+ guardar) con `psd-tools` 1.29 — lo reparte la coordinadora (EDITS y GRAPHICS) |
+| **PDF** y **AI** con PDF dentro | VECTOR (una página = una mesa); FLOW para documentos de varias páginas más adelante | Trazados, rellenos y trazos, texto como texto (si la fuente se reconoce) | Imágenes y sombreados complejos | Capas de Illustrator, efectos «en vivo», tintas especiales sin nombre | `interchange/pdf.py` con `pypdfium2` 5.16 — lo reparte la coordinadora (VECTOR) |
 | **SVG** | VECTOR, GRAPHICS, EDITS, FASHION | Ya hoy (`vector_svg` untrusted, `svg_to_vector`) | Filtros, máscaras complejas | Ya se cuentan como ignorados: pasar ese recuento al informe común | Repaso — FLOW / VECTOR |
 | **EPS** | VECTOR | Solo lo que escribimos nosotros (sin intérprete PostScript) | — | Se dirá «abre el EPS en su programa y expórtalo a PDF o SVG» | Repaso |
 | **DXF** | VECTOR (capa técnica) | Ya hoy (`sketch2d.dxf`, unidades preguntadas) | — | Ya lleva informe propio: pasarlo al común | Repaso |
@@ -47,6 +48,11 @@ suelto. **Desde este commit FLOW abre IDML** (ver §4).
 | Cerrados: Affinity, CorelDRAW, Figma, Clip Studio | — | Por su exportación: Affinity → IDML/PSD/PDF/SVG; Corel → PDF/SVG/AI; Figma → SVG/PDF; Clip Studio → PSD | — | — | Textos de ayuda «cómo traerlo» |
 
 ## 3. Pieza común (sin Qt): `interchange/`
+
+**Lo que usa cada pieza nueva (PSD, PDF/AI, y las que vengan):** leer el archivo con `safe` (o, si lo abre la
+biblioteca, comprobar antes tamaño y ruta con `safe`), construir el documento del módulo de destino con sus propias
+funciones, rellenar un `report.Report` y devolver `(documento, Report)`; la ventana enseña el informe con
+`interchange_ui.show_report`. Abrir nunca escribe junto al original; guardar escribe un archivo nuevo.
 
 - `interchange/report.py` — `Report(source, fmt, direction="open"|"save")` con `kept(qué, n, how, where)`,
   `changed(qué, cómo, n, where)`, `failed(qué, por qué, n, where)` y `note(texto)`. Agrupa lo igual con su número,
