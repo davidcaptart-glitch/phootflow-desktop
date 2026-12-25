@@ -161,3 +161,79 @@ class TestVersions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRelayout(unittest.TestCase):
+    """D-433, pieza 2: recolocar por formato (persona, título, logo, fondo) y solo sitio y tamaño (D-426)."""
+
+    def poster(self):
+        import graphics_relayout as GR  # noqa: F401
+        d = _poster()
+        crest = G.base_el("image", 40, 40, 120, 133, name="el escudo")
+        place = G.text_el(d, "Pabellón Municipal", "body", name="el lugar")
+        place["y"] = 1300
+        d["elements"] += [crest, place]
+        G.sync_page(d)
+        return d
+
+    def test_roles(self):
+        import graphics_relayout as GR
+        d = self.poster()
+        rl = {_el(d, n)["id"]: r for n, r in (("el fondo", "bg"), ("el título", "title"), ("la persona", "person"),
+                                              ("la fecha", "info"), ("el lugar", "info"), ("el escudo", "logo"))}
+        self.assertEqual(GR.roles(d), rl)
+        _el(d, "el lugar")["role"] = "sponsor"                                    # lo escrito manda
+        self.assertEqual(GR.roles(d)[_el(d, "el lugar")["id"]], "sponsor")
+
+    def test_tall_story_rules(self):
+        import graphics_relayout as GR
+        d = self.poster()
+        v = GV.add(d, "Historia", 1080, 1920, placer=GR.placer())
+        vw = GV.view(d, v["id"])
+        crest, title, person = _el(vw, "el escudo"), _el(vw, "el título"), _el(vw, "la persona")
+        self.assertAlmostEqual(crest["x"], 55, delta=1)
+        self.assertAlmostEqual(GR._ink(title)[1], 415, delta=2)                  # el título, a la altura aprobada
+        self.assertAlmostEqual(person["y"] + person["h"], 1920 - 205, delta=1)   # en el suelo
+        self.assertGreaterEqual(person["y"], GR._ink(title)[3])                  # sin tapar el título
+        bg = _el(vw, "el fondo")
+        self.assertEqual((bg["w"], bg["h"]), (1080, 1920))                        # el fondo llena
+        for e in vw["elements"]:
+            x0, y0, x1, y1 = GR._ink(e)
+            self.assertTrue(-1 <= x0 and x1 <= 1081 and -1 <= y0 and y1 <= 1921, e.get("name"))
+
+    def test_wide_person_right_or_center(self):
+        import graphics_relayout as GR
+        d = self.poster()
+        right = GV.view(d, GV.add(d, "Cartel", 1600, 1200, placer=GR.placer())["id"])
+        p = _el(right, "la persona")
+        self.assertGreater(p["x"], 800)                                           # a la derecha
+        self.assertLess(GR._ink(_el(right, "el título"))[2], p["x"] + 1)
+        mid = GV.view(d, GV.add(d, "Centrada", 1600, 1200, placer=GR.placer("center"))["id"])
+        p = _el(mid, "la persona")
+        self.assertAlmostEqual(p["x"] + p["w"] / 2, 800, delta=2)
+        self.assertEqual(GR.describe(d, 1600, 1200)[0], ("La persona", "a la derecha y más grande"))
+
+    def test_only_position_and_size(self):
+        import graphics_relayout as GR
+        d = self.poster()
+        for w, h, lay in ((1080, 1920, "auto"), (1080, 1080, "auto"), (1080, 1350, "right"), (2970, 4200, "auto"),
+                          (1600, 1200, "auto"), (1920, 1080, "center")):
+            self.assertEqual(GR.check(d, w, h, lay), [], (w, h, lay))
+        self.assertEqual(_el(d, "la persona")["x"], 300)                          # el diseño no cambia
+
+    def test_update_with_placer_keeps_hand_moves(self):
+        import graphics_relayout as GR
+        d = self.poster()
+        v = GV.add(d, "Historia", 1080, 1920, placer=GR.placer())
+        vw = GV.view(d, v["id"])
+        _el(vw, "la persona")["x"] = 33
+        GV.capture(d, v["id"], vw)
+        sponsor = G.base_el("image", 820, 1270, 140, 90, name="el patrocinador")
+        d["elements"].append(sponsor)
+        G.sync_page(d)
+        self.assertEqual(GV.update(d, v["id"], placer=GR.placer()), [sponsor["id"]])
+        vw = GV.view(d, v["id"])
+        self.assertEqual(_el(vw, "la persona")["x"], 33)
+        s = _el(vw, "el patrocinador")
+        self.assertGreater(s["x"], 540)                                           # en la esquina de abajo
+        self.assertGreater(s["y"], 1500)
