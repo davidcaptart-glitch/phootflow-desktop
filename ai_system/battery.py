@@ -273,8 +273,12 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
         else:
             break
     check_errors = check_warnings = check_warn = 0
+    final_issues = []
     if runner.host.d is not None:
         res = runner.host.call(f"{ER.prefix(module)}.doc.check", {})
+        if res.ok and isinstance(res.value, dict):
+            final_issues = [f"{i.get('severity')}: {i.get('rule')}: {str(i.get('text', ''))[:90]}"
+                            for i in res.value.get("issues", [])][:12]
         if res.ok and isinstance(res.value, dict):
             check_errors = sum(1 for i in res.value.get("issues", []) if i.get("severity") == "error")
             check_warnings = sum(1 for i in res.value.get("issues", []) if i.get("severity") != "error")
@@ -293,7 +297,24 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics", model
             "spent": runner.e.spent, "tokens": dict(runner.e.tokens), "state": runner.e.state,
             "check_errors": check_errors, "check_warnings": check_warnings, "check_warn": check_warn,
             "bad_calls": runner.e.bad_calls,
-            "seconds": round(runner.e.seconds, 1)}
+            "seconds": round(runner.e.seconds, 1),
+            "issues": final_issues, "conversation": conversation(runner.e.messages)}
+
+
+def conversation(messages, text: int = 240) -> list[str]:
+    """La conversación de un encargo en líneas cortas, para leer después por qué falló (no cuenta en la nota)."""
+    from ai_system import providers as PV
+    out = []
+    for m in messages[1:]:
+        for p in m.parts:
+            if isinstance(p, PV.Call):
+                args = json.dumps(p.args, ensure_ascii=False) if isinstance(p.args, dict) else str(p.args)
+                out.append(f"→ {p.name} {args[:text]}")
+            elif isinstance(p, PV.Result):
+                out.append(("✗ " if p.is_error else "← ") + str(p.text)[:text])
+            elif isinstance(p, PV.Text) and p.text.strip():
+                out.append(("» " if m.role == PV.USER else "· ") + p.text.strip()[:text])
+    return out[:400]
 
 
 TYPICAL_STEPS = 12          # sin encargos de antes: unos 12 pasos por encargo de la batería (orientativo)
