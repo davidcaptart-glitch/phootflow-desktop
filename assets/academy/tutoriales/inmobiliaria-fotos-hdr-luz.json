@@ -1,0 +1,39 @@
+{
+ "id": "inmobiliaria-fotos-hdr-luz",
+ "schema": 1,
+ "title": "Real Estate: de las fotos de la visita al HDR, las verticales y la luz",
+ "summary": "Crear la propiedad con sus datos comprobados, añadir las fotos, elegir una por estancia y sacar el HDR, las verticales rectas y la luz de las ventanas.",
+ "body_md": "## 1. La propiedad\nPulsa **Nueva propiedad** y, en **Propiedad**, escribe solo lo que te han dado: cada dato con su fuente (nota simple,\ncliente, catastro). Nada se saca de las fotos.\n\n## 2. Las fotos\nEn **Fotografías**, **Añadir archivos…** o **Enlazar sesión de Events…**. Se usan donde están: los originales nunca se\ntocan, y lo que se genera (HDR, perspectiva, luz) se añade aparte como resultado. Pon a cada foto su estancia.\n\n## 3. La selección\nEn **Selección**, pulsa **Analizar fotos** y luego **Aplicar la propuesta**: propone una por toma. Las tres\nexposiciones de un horquillado cuentan como una sola, y dos estancias distintas nunca se toman por la misma foto\naunque se parezcan. Descartar solo la aparta de la entrega: el archivo no se mueve. La decisión es tuya.\n\n## 4. El HDR\nEn **HDR**, **Buscar series** encuentra los horquillados por la hora y la exposición de la cámara. Revisa la vista\nprevia y pulsa **Crear HDR a tamaño completo**: sale un archivo nuevo de 16 bits.\n\n## 5. Las verticales\nEn **Perspectiva**, elige el HDR y ajusta **Verticales** (o usa las guías). Si las proporciones dejan de ser\nfiables, te avisa. **Guardar la corrección** añade otro resultado.\n\n## 6. La luz\nEn **Luz**, **Recuperar las ventanas** trae la vista de la toma más oscura de la serie. Si cambias el **Cielo**, la\nfoto pasa a ser una composición y lleva su aviso en la ficha, el folleto y la entrega. **Guardar el resultado**.\n\n## Si mueves la carpeta de las fotos\nAl abrir la propiedad faltarán. Elige una y pulsa **Volver a enlazar…**: las demás que estén en la carpeta nueva se\nenlazan solas, y lo que habías compartido la sigue.\n\nLo siguiente, el plano, la ficha y la entrega, está en la guía «Real Estate: el plano a escala, la ficha, el folleto\ny la entrega».",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Una foto acabada por estancia, lista para el plano, la ficha y la entrega.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.inmobiliaria"
+ ],
+ "envs": [
+  "studio"
+ ],
+ "workspaces": [
+  "real-estate"
+ ],
+ "actions": [],
+ "techniques": [
+  "horquillado",
+  "HDR",
+  "verticales",
+  "ventanas"
+ ],
+ "programs": [
+  "Lightroom",
+  "Photomatix"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

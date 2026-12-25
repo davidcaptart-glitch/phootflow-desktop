@@ -1695,6 +1695,45 @@ luego.
 Con **Cambiar los nombres…** decides cómo se llaman los archivos: con la referencia, el producto o la tienda. Ves un ejemplo
 antes de aceptar.
 """),
+    dict(id="inmobiliaria-fotos-hdr-luz", title="Real Estate: de las fotos de la visita al HDR, las verticales y la luz",
+         envs=["studio"], workspaces=["real-estate"], categories=["fotografia.inmobiliaria"],
+         level="inicial", minutes=10, techniques=["horquillado", "HDR", "verticales", "ventanas"],
+         programs=["Lightroom", "Photomatix"], actions=[],
+         summary="Crear la propiedad con sus datos comprobados, añadir las fotos, elegir una por estancia y sacar el "
+                 "HDR, las verticales rectas y la luz de las ventanas.",
+         result="Una foto acabada por estancia, lista para el plano, la ficha y la entrega.",
+         body_md="""## 1. La propiedad
+Pulsa **Nueva propiedad** y, en **Propiedad**, escribe solo lo que te han dado: cada dato con su fuente (nota simple,
+cliente, catastro). Nada se saca de las fotos.
+
+## 2. Las fotos
+En **Fotografías**, **Añadir archivos…** o **Enlazar sesión de Events…**. Se usan donde están: los originales nunca se
+tocan, y lo que se genera (HDR, perspectiva, luz) se añade aparte como resultado. Pon a cada foto su estancia.
+
+## 3. La selección
+En **Selección**, pulsa **Analizar fotos** y luego **Aplicar la propuesta**: propone una por toma. Las tres
+exposiciones de un horquillado cuentan como una sola, y dos estancias distintas nunca se toman por la misma foto
+aunque se parezcan. Descartar solo la aparta de la entrega: el archivo no se mueve. La decisión es tuya.
+
+## 4. El HDR
+En **HDR**, **Buscar series** encuentra los horquillados por la hora y la exposición de la cámara. Revisa la vista
+previa y pulsa **Crear HDR a tamaño completo**: sale un archivo nuevo de 16 bits.
+
+## 5. Las verticales
+En **Perspectiva**, elige el HDR y ajusta **Verticales** (o usa las guías). Si las proporciones dejan de ser
+fiables, te avisa. **Guardar la corrección** añade otro resultado.
+
+## 6. La luz
+En **Luz**, **Recuperar las ventanas** trae la vista de la toma más oscura de la serie. Si cambias el **Cielo**, la
+foto pasa a ser una composición y lleva su aviso en la ficha, el folleto y la entrega. **Guardar el resultado**.
+
+## Si mueves la carpeta de las fotos
+Al abrir la propiedad faltarán. Elige una y pulsa **Volver a enlazar…**: las demás que estén en la carpeta nueva se
+enlazan solas, y lo que habías compartido la sigue.
+
+Lo siguiente, el plano, la ficha y la entrega, está en la guía «Real Estate: el plano a escala, la ficha, el folleto
+y la entrega».
+"""),
     dict(id="inmobiliaria-plano-ficha-entrega", title="Real Estate: el plano a escala, la ficha, el folleto y la entrega",
          envs=["studio", "graphics"], workspaces=["real-estate"], categories=["fotografia.inmobiliaria"],
          level="inicial", minutes=10, techniques=["plano", "ficha", "folleto", "entrega"], programs=["CubiCasa"],

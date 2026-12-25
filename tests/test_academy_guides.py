@@ -179,6 +179,7 @@ class Guides(unittest.TestCase):
                                    ("sports-club-y-partidos", "sports", ()),
                                    ("product-fotos-para-la-tienda", "product", ()),
                                    ("inmobiliaria-plano-ficha-entrega", "realestate", ()),
+                                   ("inmobiliaria-fotos-hdr-luz", "realestate", ()),
                                    ("comida-foto-de-carta", "food", ())):
             self._check_guide(gid, [os.path.join(folder, f) for f in os.listdir(os.path.join(ROOT, folder))
                                     if f.endswith(".py")] + list(extra))
