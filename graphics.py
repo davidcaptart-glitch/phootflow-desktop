@@ -934,6 +934,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Deshacer", "graphics.edit.undo"), ("Rehacer", "graphics.edit.redo"), None,
             ("Copiar", "graphics.edit.copy"), ("Cortar", "graphics.edit.cut"), ("Pegar", "graphics.edit.paste"),
             ("Duplicar", "graphics.edit.duplicate"), ("Eliminar", "graphics.edit.delete"), None,
+            ("Copiar estilo", "graphics.edit.copy_style"), ("Pegar estilo", "graphics.edit.paste_style"), None,
             ("Seleccionar todo", "graphics.edit.select_all")])
         self.b_undo, self.b_redo = ed["Deshacer"], ed["Rehacer"]
         ob = menu("Objeto", [
@@ -1189,6 +1190,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.edit.undo": self.undo, "graphics.edit.redo": self.redo,
             "graphics.edit.copy": self.copy, "graphics.edit.cut": self.cut, "graphics.edit.paste": self.paste,
             "graphics.edit.duplicate": self.duplicate, "graphics.edit.delete": self.delete,
+            "graphics.edit.copy_style": self.copy_style,
+            "graphics.edit.paste_style": self.paste_style,
             "graphics.edit.select_all": self.select_all, "graphics.edit.escape": self.escape,
             "graphics.object.group": self.group, "graphics.object.ungroup": self.ungroup,
             "graphics.object.lock": self.toggle_lock,
@@ -1748,6 +1751,32 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.canvas.viewport().update()
         self.refresh_layers()
         self.on_selection()
+
+    def copy_style(self) -> bool:
+        """Copiar el estilo del elegido (Ctrl+Alt+C): letra, color, efectos… sin lo que dice ni dónde está."""
+        import graphics_style_clip as GSC
+        sel = self.selected()
+        if not sel:
+            self.saved_lbl.setText("Elige un elemento para copiar su estilo")
+            return False
+        self._style_clip = GSC.copy_style(sel[-1])
+        self.saved_lbl.setText(GSC.describe(self._style_clip) + " copiado · Ctrl+Alt+V lo pega en los elegidos")
+        return True
+
+    def paste_style(self) -> int:
+        """Pegar el estilo copiado en todos los elegidos (Ctrl+Alt+V), en un paso de Ctrl+Z."""
+        import graphics_style_clip as GSC
+        clip = getattr(self, "_style_clip", None)
+        sel = self.selected()
+        if not clip or not sel:
+            self.saved_lbl.setText("Copia antes un estilo (Ctrl+Alt+C) y elige dónde pegarlo")
+            return 0
+        n = GSC.paste_many(clip, sel)
+        if n:
+            ids = [e["id"] for e in sel]
+            self.commit()
+            self.rebuild(select=ids)
+        return n
 
     def selected(self) -> list[dict]:
         return [i.el for i in sorted(self.canvas.sc.selectedItems(), key=lambda i: i.zValue())]
