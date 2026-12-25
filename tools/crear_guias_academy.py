@@ -1286,6 +1286,11 @@ Celebration lee lo que ya hay. Si erais dos fotógrafos, enlaza las dos carpetas
 
 Cada foto cae sola en su momento, por la hora. Si alguna está mal, márcala y usa **Pasar a un momento…**.
 
+¿Una cámara tenía la hora mal? **Sincronizar dos cámaras…** la corrige con una foto de cada una del mismo instante.
+
+¿Has movido una carpeta o le has cambiado el nombre? No la quites: elígela en la tabla y pulsa **Decir dónde está…**. Así
+sigue todo lo que ya habías elegido.
+
 ## 3. Elige
 En **Selección** ves los momentos a la izquierda y, en cada uno, las fotos que se proponen. **Elegir** la añade y
 **Dejar fuera** la aparta. Nada se elige solo, y Ctrl+Z deshace.
@@ -1315,6 +1320,11 @@ Para mandarla, **Subir y copiar el enlace…** la sube a tu Google Drive a tama�
 ## Si alguien no quiere salir
 Apúntalo en **Privacidad**, con **Editar consentimiento…**. Si puede estar en alguna foto, ni la galería ni el enlace de la
 entrega salen hasta que mires en cuáles aparece. PhootFlow no reconoce a nadie: lo miras tú.
+
+Con un menor hace falta la firma de quien responde por él o ella. Mientras no conste **quién** firma, cuenta como un no.
+
+¿Alguien cambia de idea cuando ya has compartido las fotos? Apúntalo igual. PhootFlow te dice en qué enlaces están; vuelve
+a subirlos y esas fotos se quitan. Si no puede esperar, corta el acceso en **Enlaces compartidos**.
 
 ## Si cierras a mitad
 No pasa nada. Todo se guarda solo y al volver sigues donde estabas.
