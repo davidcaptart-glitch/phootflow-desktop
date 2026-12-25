@@ -383,7 +383,10 @@ class ToolsMixin:
         for old in [e for e in self.d["elements"] if (e.get("champ") or {}).get("role") in ("shadow", "reflection")]:
             self.d["elements"].remove(old)              # cambiar el equipo: la sombra de antes fuera
         el["orig"] = path
-        under = CH.place_team(self.d, el, dlg.result, os.path.join(G.designs_dir(self.cfg_dir), "recortes"))
+        rec = os.path.join(G.designs_dir(self.cfg_dir), "recortes")
+        under = CH.place_team(self.d, el, dlg.result, rec)
+        import team_light as TL
+        TL.remember(el, path, dlg.alpha(), rec)          # para «Editar la luz en STUDIO» sin perder el recorte
         i = self.d["elements"].index(el)
         self.d["elements"][i:i] = under
         self.rebuild()
@@ -400,6 +403,45 @@ class ToolsMixin:
         dlg = SeriesDialog(self, self.cfg_dir, s, open_design=self.open_path_editor)
         dlg.exec()
         TS.save(dlg.s, self.cfg_dir)
+
+    def team_light(self):
+        """«Editar la luz en STUDIO»: abre la foto del equipo elegido en STUDIO, con vuelta aquí; al volver, el cartel
+        se pone al día solo (`refresh_team_light`) con el mismo recorte, retoques y sitio."""
+        import team_light as TL
+        el = next((e for e in self.selected() if TL.can_edit(e)), None) or \
+            next((e for e in self.d["elements"] if TL.can_edit(e)), None)
+        if el is None:
+            QMessageBox.information(self, "Editar la luz en STUDIO", "Elige el equipo de un cartel «Equipo de la "
+                                    "temporada» recortado aquí (la foto de partida tiene que seguir en su carpeta).")
+            return False
+        self.save_now()
+        host = getattr(self, "open_in", None) or getattr(self.window(), "open_in", None)
+        if host is None:
+            QMessageBox.information(self, "Editar la luz en STUDIO", "STUDIO no está disponible aquí.")
+            return False
+        return host("studio", el["champ"]["src"], "graphics", True)
+
+    def refresh_team_light(self) -> int:
+        """Si la luz del equipo cambió en STUDIO o EDITS, lo revela otra vez con la misma máscara. Devuelve cuántos."""
+        import team_light as TL
+        todo = [e for pg in self.d.get("pages", []) for e in pg.get("elements", []) if TL.stale(e)]
+        if not todo:
+            return 0
+        rec = os.path.join(G.designs_dir(self.cfg_dir), "recortes")
+        notes = []
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for e in todo:
+                w = TL.refresh(e, rec)
+                if w:
+                    notes.append(w)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.rebuild()
+        self.commit()
+        if notes:
+            QMessageBox.information(self, "Luz del equipo", notes[0])
+        return len(todo)
 
     def champions_colors(self):
         """«Campeones»: los colores del club en el fondo pintado, la etiqueta y el resplandor."""

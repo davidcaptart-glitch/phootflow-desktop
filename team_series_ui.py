@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout,
@@ -159,7 +161,10 @@ class SeriesDialog(QDialog):
             return
         path = G.cutout_path(self.cfg_dir, p, "group")
         G.save_cutout(dlg.result, path)
-        TS.add_team(self.s, path, "", p)
+        import team_light as TL
+        mp = os.path.splitext(path)[0] + "_mascara.png"
+        TL._save(mp, np.clip(dlg.alpha() * 255 + 0.5, 0, 255).astype(np.uint8), "L")
+        TS.add_team(self.s, path, "", p, src=p, mask=mp)
         self.fill()
 
     def open_other(self):

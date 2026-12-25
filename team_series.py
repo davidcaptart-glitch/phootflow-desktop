@@ -33,11 +33,12 @@ def new(name: str = "Equipos de la temporada", season: str = "26/27", kind: str 
             "modified": time.time()}
 
 
-def add_team(s: dict, cutout: str, category: str = "", source: str = "", sub: str = "") -> dict:
+def add_team(s: dict, cutout: str, category: str = "", source: str = "", sub: str = "", src: str = "",
+             mask: str = "") -> dict:
     """Una fila nueva. `cutout` = PNG con transparencia del equipo; `source` = la foto de la que sale (solo el nombre
     del archivo de la cámara: nada de nombres de personas)."""
     it = {"id": uuid.uuid4().hex[:10], "cutout": cutout, "category": category.strip(), "sub": sub.strip(), "colors": None,
-          "source": os.path.basename(source), "design": ""}
+          "source": os.path.basename(source), "design": "", "src": src, "mask": mask, "trim": None, "light": None}
     s["items"].append(it)
     return it
 
@@ -173,12 +174,29 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
         by["crest"]["path"] = s["crest"]
     team = by["team"]
     rgba = None
+    import numpy as np
     if it.get("cutout") and os.path.exists(it["cutout"]):
-        import numpy as np
         from PIL import Image
         with Image.open(it["cutout"]) as im:
             rgba = np.asarray(im.convert("RGBA"))
     under = arrange(fresh, fresh["elements"], rgba, folder)
+    if rgba is not None and it.get("src") and it.get("mask"):     # «Editar la luz en STUDIO» sin perder el recorte
+        import team_light as TL
+        if it.get("trim") is None:
+            a8 = TL._read_l(it["mask"])
+            ys, xs = np.nonzero(a8 > 8)
+            it["trim"] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(ys) else None
+            it["light"] = TL.signature(it["src"])
+        team["champ"].update(src=it["src"], mask=it["mask"], trim=it["trim"], light=it["light"])
+        if TL.stale(team):
+            TL.refresh(team, folder)
+            it["light"] = team["champ"]["light"]
+            it["cutout"] = team["path"]                          # la próxima vez, ya con la luz nueva
+            from PIL import Image
+            with Image.open(team["path"]) as im:
+                rgba = np.asarray(im.convert("RGBA"))
+            under = arrange(fresh, fresh["elements"], rgba, folder)
+            team.pop("adj", None)                                # la luz es la de STUDIO, sin acercarla al fondo
     if under:
         i = fresh["elements"].index(team)
         fresh["elements"][i:i] = under

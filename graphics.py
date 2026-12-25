@@ -924,6 +924,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             None,
             ("Quitar fondo…", "graphics.object.remove_bg"), ("Recortar el equipo…", "graphics.object.remove_bg_group"),
             ("Colores del club (Campeones)…", "graphics.object.champions_colors"),
+            ("Editar la luz en STUDIO…", "graphics.object.team_light"),
             ("Vectorizar imagen…", "graphics.object.vectorize"),
             ("Ampliar con IA…", "graphics.object.upscale"), None,
             ("Texturas, partículas y efectos…", "graphics.object.generator"),
@@ -1172,6 +1173,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.object.distribute.v": lambda: self.distribute("v"),
             "graphics.object.remove_bg": self.remove_bg, "graphics.object.remove_bg_group": self.remove_bg_group,
             "graphics.object.champions_colors": self.champions_colors,
+            "graphics.object.team_light": self.team_light,
             "graphics.object.vectorize": self.vectorize,
             "graphics.object.upscale": self.upscale_image,
             "graphics.object.generator": lambda: self.open_generator("texture"),
@@ -2414,6 +2416,12 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.status_msg("Fotos intercambiadas" if what == "fotos" else "Elementos intercambiados de sitio")
 
 
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        # al volver de STUDIO o EDITS: la luz del equipo de un cartel «Equipo de la temporada», al día
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: getattr(self, "d", None) and self.refresh_team_light())
 
     def shutdown(self):
         if hasattr(self, "elements"):
