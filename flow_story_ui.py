@@ -31,8 +31,8 @@ class StoryDialog(QDialog):
         empty = len(ST.empty_frames(view.doc, view.page))
         lab = QLabel(f"{len(photos)} foto{'s' if len(photos) != 1 else ''} elegida{'s' if len(photos) != 1 else ''}."
                      + (f" Primero se rellenan los {empty} marcos vacíos desde esta página." if empty else "")
-                     + " Lo demás va en páginas nuevas detrás de la actual, eligiendo para cada página la "
-                       "plantilla que menos recorta.")
+                     + " Lo demás va en las páginas en blanco que siguen a la actual y, si no caben, en páginas "
+                       "nuevas, eligiendo para cada página la plantilla que menos recorta.")
         lab.setWordWrap(True)
         v.addWidget(lab)
         f = QFormLayout()
@@ -42,9 +42,12 @@ class StoryDialog(QDialog):
         self.order.addItem("Como están elegidas", "list")
         f.addRow("Orden", self.order)
         self.density = QComboBox()
+        blank = ST.blank_after(view.doc, view.page)
         for k, (name, _) in ST.DENSITY.items():
-            self.density.addItem(name, k)
-        self.density.setCurrentIndex(1)
+            if k == "fit" and blank < 2:
+                continue
+            self.density.addItem(f"{name} ({blank})" if k == "fit" else name, k)
+        self.density.setCurrentIndex(self.density.findData("fit") if blank >= 2 else 1)
         f.addRow("Fotos por página", self.density)
         self.heroes = QSpinBox()
         self.heroes.setRange(0, 50)
@@ -101,11 +104,17 @@ def story_summary(info: dict) -> str:
     parts = [f"{info['photos']} fotos"]
     if info.get("filled"):
         parts.append(f"{info['filled']} en marcos que ya había")
-    if info["pages"]:
-        parts.append(f"{len(info['pages'])} páginas nuevas")
+    new = len(info["pages"]) - info.get("reused", 0)
+    if info.get("reused"):
+        parts.append(f"{info['reused']} páginas en blanco usadas")
+    if new > 0:
+        parts.append(f"{new} páginas nuevas")
     if info["chapters"] > 1:
         parts.append(f"{info['chapters']} capítulos")
-    return " · ".join(parts) + "."
+    out = " · ".join(parts) + "."
+    if info.get("blank_left"):
+        out += f" Quedan {info['blank_left']} páginas en blanco."
+    return out
 
 
 # ------------------------------------------------------------------ plantillas

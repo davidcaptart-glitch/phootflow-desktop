@@ -84,9 +84,40 @@ class StoryTest(unittest.TestCase):
                 doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=2)
                 FM.add_frame(doc, 1, 100, 100, 500, 400)
                 return build(doc, recs, size_of=_size, **kw), doc
+        def new(**kw):
+            res, doc = run(ST.build, reuse_blank=False, **kw)
+            return {k: v for k, v in res.items() if k not in ("reused", "blank_left")}, doc
         for kw in ({}, {"at": 0}, {"at": 1, "density": "dense", "fill": False}, {"by": "list", "heroes": 0},
                    {"chapter_pages": False, "names": ["Uno"]}, {"gap_min": 1}):
-            self.assertEqual(run(ST.build, **kw), run(OLD.build, **kw), kw)
+            self.assertEqual(new(**kw), run(OLD.build, **kw), kw)
+
+    def test_fit_fills_the_blank_pages(self):
+        recs = _photos(self.dir, 60)
+        doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=40)
+        self.assertEqual(ST.blank_after(doc, 0), 39)
+        r = ST.build(doc, recs, at=0, density="fit", size_of=_size)
+        self.assertEqual(len(doc["pages"]), 40)
+        self.assertLessEqual(r["blank_left"], 6)               # casi todas llenas, ninguna añadida
+        used = sum(1 for pg in doc["pages"] for e in pg["elements"] if e.get("type") == "image")
+        self.assertEqual(used, 60)
+        doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=5)   # no caben: las más llenas
+        r = ST.build(doc, recs, at=0, density="fit", size_of=_size)
+        self.assertEqual(r["blank_left"], 0)
+        self.assertGreater(len(doc["pages"]), 5)
+
+    def test_blank_pages_are_used_first(self):
+        recs = _photos(self.dir, 12)
+        doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=40)
+        r = ST.build(doc, recs, at=0, size_of=_size)
+        self.assertEqual(len(doc["pages"]), 40)                # no añade: usa las que había en blanco
+        self.assertEqual(r["reused"], len(r["pages"]))
+        self.assertEqual(r["blank_left"], 39 - r["reused"])
+        self.assertFalse(doc["pages"][0]["elements"])          # la de `at` no se toca
+        self.assertTrue(all(doc["pages"][i]["elements"] for i in r["pages"]))
+        doc = FM.new_document("Álbum", FM.MULTIPAGE, "Álbum 30×30 cm", pages=3)
+        r = ST.build(doc, recs, at=0, size_of=_size)
+        self.assertEqual(r["reused"], 2)                        # usa las 2 y añade el resto
+        self.assertEqual(len(doc["pages"]), 1 + len(r["pages"]))
 
     def test_given_chapters_keep_their_order_and_names(self):
         recs = _photos(self.dir, 9)

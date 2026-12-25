@@ -32,7 +32,11 @@ LAYOUTS: dict[int, list[tuple[str, list[tuple[float, float, float, float]]]]] = 
         ("Una grande y tres", [(0, 0, 1, .6), (0, .6, 1 / 3, .4), (1 / 3, .6, 1 / 3, .4), (2 / 3, .6, 1 / 3, .4)]),
         ("Cuatro columnas", [(k / 4, 0, .25, 1) for k in range(4)])],
 }
-DENSITY = {"airy": ("Aireado", (1, 2, 2)), "normal": ("Normal", (2, 3, 2, 4)), "dense": ("Muchas fotos", (3, 4, 4))}
+DENSITY = {"airy": ("Aireado", (1, 2, 2)), "normal": ("Normal", (2, 3, 2, 4)), "dense": ("Muchas fotos", (3, 4, 4)),
+           "fit": ("Repartir en las páginas en blanco", None)}
+# «fit»: los grupos se eligen para llenar las páginas en blanco que ya hay (un álbum creado con sus páginas)
+FIT_SIZES = ((1,), (1, 1, 2), (1, 2), (1, 2, 2), (2,), (2, 2, 3), (2, 3), (2, 3, 3), (3,), (3, 3, 4), (3, 4),
+             (3, 4, 4), (4,))
 
 
 # ------------------------------------------------------------------ datos de cada foto
@@ -121,18 +125,31 @@ def best_layout(group: list[dict], area_aspect: float) -> tuple[str, list[tuple]
     return best
 
 
-def plan(photos: list[dict], area_aspect: float, density: str = "normal", heroes: float = 0.1) -> list[dict]:
+FIT_TOL = 0.6          # en «fit», lo que pesa cada foto de más o de menos frente al recorte (normal: 0,08)
+
+
+def plan(photos: list[dict], area_aspect: float, density: str = "normal", heroes: float = 0.1,
+         tol: float = 0.08) -> list[dict]:
     """Páginas para una secuencia: [{layout, cells, photos}]. Las del `heroes` mejor puntuadas (fracción) van solas;
     el resto, en grupos según la densidad, eligiendo para cada grupo el tamaño (±1) que menos recorta."""
     if not photos:
         return []
-    sizes = DENSITY.get(density, DENSITY["normal"])[1]
+    sizes = density if isinstance(density, tuple) else (DENSITY.get(density) or DENSITY["normal"])[1] \
+        or DENSITY["normal"][1]
     ranked = sorted((p["score"] for p in photos), reverse=True)
     cut = ranked[max(0, int(len(photos) * heroes) - 1)] if heroes > 0 and any(ranked) else None
+    # destacadas = las `heroes` mejores; con empates en el corte, solo hasta completar la cuenta (por orden), no
+    # todas las que empatan (si todas valen lo mismo, todas irían solas)
+    hero_ids = set()
+    if cut is not None:
+        k = max(1, int(len(photos) * heroes))
+        above = [p for p in photos if p["score"] > cut]
+        ties = [p for p in photos if p["score"] == cut and p["score"] > 0]
+        hero_ids = {id(p) for p in above + ties[:max(0, k - len(above))]}
     pages, i, k = [], 0, 0
     while i < len(photos):
         p = photos[i]
-        if cut is not None and p["score"] >= cut and p["score"] > 0:
+        if id(p) in hero_ids:
             name, cells, _ = best_layout([p], area_aspect)
             pages.append({"layout": name, "cells": cells, "photos": [p]})
             i += 1
@@ -145,10 +162,10 @@ def plan(photos: list[dict], area_aspect: float, density: str = "normal", heroes
             if not grp:
                 continue
             if cut is not None:      # una destacada no se mete en un grupo: corta antes
-                stop = next((j for j, q in enumerate(grp) if q["score"] >= cut and q["score"] > 0), len(grp))
+                stop = next((j for j, q in enumerate(grp) if id(q) in hero_ids), len(grp))
                 grp = grp[:max(1, stop)]
             name, cells, loss = best_layout(grp, area_aspect)
-            options.append((loss + 0.08 * abs(len(grp) - want), len(grp), name, cells))
+            options.append((loss + tol * abs(len(grp) - want), len(grp), name, cells))
         _, n, name, cells = min(options)
         pages.append({"layout": name, "cells": cells, "photos": photos[i:i + n]})
         i += n
@@ -202,10 +219,42 @@ def fill_frames(doc: dict, photos: list[dict], start: int = 0, window: int = 4) 
     return left
 
 
+def _fit_density(doc: dict, chs: list[dict], pos: int, named: bool, chapter_pages: bool, heroes: float):
+    """Los grupos por página (de `FIT_SIZES`) con los que las fotos ocupan las páginas en blanco desde `pos`
+    sin pasarse; si no caben ni con 4 por página, los más llenos. Sin páginas en blanco, «normal»."""
+    blank = blank_after(doc, pos - 1)
+    if not blank:
+        return "normal"
+    titles = len(chs) if (chapter_pages and named) else 0
+    _, _, aw, ah = area(doc, max(0, pos - 1))
+    best = None
+    for sizes in FIT_SIZES:
+        n = titles + sum(len(plan(ch["photos"], aw / ah, sizes, heroes, FIT_TOL)) for ch in chs)
+        key = (n > blank, abs(blank - n))
+        if best is None or key < best[0]:
+            best = (key, sizes)
+    return best[1]
+
+
+def blank_after(doc: dict, i: int) -> int:
+    """Páginas en blanco seguidas detrás de la página i."""
+    n = 0
+    for pg in doc["pages"][i + 1:]:
+        if not _blank(pg):
+            break
+        n += 1
+    return n
+
+
+def _blank(pg: dict) -> bool:
+    """Página sin nada propio (ni elementos, ni cubierta, ni sección): la de un documento recién creado."""
+    return not pg.get("elements") and not pg.get("cover") and not pg.get("section") and not pg.get("name")
+
+
 def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "normal", heroes: float = 0.1,
           by: str = "time", gap_min: float = 40, chapter_pages: bool = True, names: list[str] | None = None,
           size_of=None, title_role: str = "title", fill: bool = True, info: dict | None = None,
-          given: list[dict] | None = None, chapter_page=None) -> dict:
+          given: list[dict] | None = None, chapter_page=None, reuse_blank: bool = True) -> dict:
     """Añade al documento las páginas del álbum detrás de la página `at` (al final si None). Devuelve
     {pages: [índices nuevos], chapters: n, photos: n, filled: en marcos que ya había, loss: pérdida media}.
     Con `fill`, primero rellena los marcos vacíos desde la página `at` (una plantilla) y maqueta el resto.
@@ -213,7 +262,9 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
     Con `given` = [{name, recs, …}] los capítulos son esos, en ese orden y con las fotos como vienen (`recs`, `by`,
     `gap_min`, `names`, `fill` e `info` no cuentan); cada uno abre con su página aunque sea el único, y el resultado
     lleva además `chapter_of` = {id de página: n.º de capítulo}. `chapter_page(doc, i, capítulo)` pinta esa página en
-    lugar del título de siempre."""
+    lugar del título de siempre.
+    Con `reuse_blank`, las páginas en blanco que ya había detrás de `at` (las de un álbum recién creado con sus
+    páginas) se usan antes de añadir otras; `blank_left` = las que siguen en blanco."""
     if given is not None:
         fill, photos = False, []
     else:
@@ -232,13 +283,24 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
     else:
         chs = chapters(photos, gap_min if by == "time" else 0, names) if photos else []
     pos = len(doc["pages"]) if at is None else at + 1
+    tol = 0.08
+    if density == "fit":
+        density = _fit_density(doc, chs, pos, given is not None or len(chs) > 1, chapter_pages, heroes)
+        tol = FIT_TOL if isinstance(density, tuple) else tol
     master = doc["pages"][min(at if at is not None else len(doc["pages"]) - 1, len(doc["pages"]) - 1)].get("master") \
         if doc["pages"] else None
     new_pages, losses, chapter_of = [], [], {}
     named = len(chs) > 1 or given is not None
+    reused = []
+
+    def take(at_pos: int) -> int:
+        if reuse_blank and at_pos < len(doc["pages"]) and _blank(doc["pages"][at_pos]):
+            reused.append(at_pos)
+            return at_pos
+        return FM.add_page(doc, at_pos, master)
     for n, ch in enumerate(chs):
         if chapter_pages and named:
-            j = FM.add_page(doc, pos, master)
+            j = take(pos)
             pos += 1
             new_pages.append(j)
             doc["pages"][j]["section"] = ch["name"]
@@ -250,8 +312,8 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
                 t = FM.add_text(doc, j, ch["name"], title_role)
                 t.update(x=x, w=w, y=y + h * 0.42, align="center")
         _, _, aw, ah = area(doc, max(0, pos - 1))
-        for pg in plan(ch["photos"], aw / ah, density, heroes):
-            j = FM.add_page(doc, pos, master)
+        for pg in plan(ch["photos"], aw / ah, density, heroes, tol):
+            j = take(pos)
             pos += 1
             new_pages.append(j)
             chapter_of[doc["pages"][j]["id"]] = n
@@ -266,5 +328,6 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
     ids = {doc["pages"][j]["id"] for j in new_pages}
     final = [i for i, pg in enumerate(doc["pages"]) if pg["id"] in ids]
     res = {"pages": final, "chapters": len(chs), "photos": len(photos) + filled, "filled": filled,
-           "loss": sum(losses) / len(losses) if losses else 0.0}
+           "loss": sum(losses) / len(losses) if losses else 0.0, "reused": len(reused),
+           "blank_left": sum(1 for pg in doc["pages"][(0 if at is None else at + 1):] if _blank(pg))}
     return res if given is None else dict(res, chapter_of=chapter_of)

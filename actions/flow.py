@@ -207,7 +207,8 @@ AI_ACTIONS = [
           "resto en páginas nuevas detrás: capítulos por pausas en la hora de la toma (con su página de título, "
           "names = sus nombres separados por «|»), la composición que menos recorta cada foto y algunas solas.",
           {"photos": _PHOTOS, "after": _PAGE,
-           "density": {"type": "choice", "choices": ["airy", "normal", "dense"], "default": "normal"},
+           "density": {"type": "choice", "choices": ["airy", "normal", "dense", "fit"], "default": "normal",
+                       "help": "fit = repartir las fotos en las páginas en blanco que siguen (álbum ya creado)"},
            "heroes": {"type": "number", "min": 0, "max": 1, "default": 0.1, "help": "parte de fotos que van solas"},
            "order": {"type": "choice", "choices": ["time", "name", "score"], "default": "time"},
            "chapters": {"type": "bool", "default": True}, "names": {"type": "str", "max_len": 2000},
