@@ -204,7 +204,11 @@ párrafo dentro de un mismo artículo, cuadrícula base, tablas, notas al pie, �
   (`chapters`, 40 min por defecto) con página de título y `page["section"]`, y se reparten con plantillas de página
   (`LAYOUTS`, 1–4 fotos) eligiendo la que menos recorta (`best_layout`); las mejor puntuadas van solas (`heroes`).
   Antes rellena los marcos vacíos desde la página actual (`fill_frames`, la foto que mejor encaja entre las 4
-  siguientes). No toca los archivos.
+  siguientes). No toca los archivos. Las páginas en blanco que siguen a la actual se usan antes de añadir otras
+  (`reuse_blank`; el resultado dice `reused` y `blank_left`) y la densidad `fit` («Repartir en las páginas en
+  blanco», preseleccionada con dos o más) elige los grupos de `FIT_SIZES` con los que las fotos llenan esas páginas
+  sin pasarse (`blank_after`, `_fit_density`). Las destacadas son las `heroes` mejores: con empates, solo hasta la
+  cuenta (si todas valen igual no van todas solas).
 - **Plantillas** (`flow_templates.py`, «Desde plantilla…» en el inicio, `TemplateDialog` con miniaturas y marcos en
   gris): revista y álbum de boda, menú A5, propuesta 16:9, moodboard, tríptico, credenciales 2×4 y diploma (estas dos
   con `{{Campo}}` para combinar datos). Diseños propios, en fracciones de la página, con los estilos de texto.
