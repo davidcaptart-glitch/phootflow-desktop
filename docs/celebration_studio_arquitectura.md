@@ -62,7 +62,8 @@ colecciones `places`, `contacts`, `team`, `services`, `moments`, `participants`,
 - Fotos de grupo: salen las personas nombradas, las de sus grupos y las de sus **papeles** (`shot_people`), así la
   lista del perfil («Pareja con sus padres») funciona antes de dar nombres.
 - Consentimiento por persona: imagen, publicar, caras, entrenar IA (siempre **no** por defecto), quién firma y
-  fecha. En un menor un «sí» solo cuenta si consta quién firma (`consent_ok`, estado `tutor`).
+  fecha. En un menor un «sí» solo cuenta si consta quién firma (`consent_ok`, estado `tutor`). Sin esa firma, el menor
+  cuenta como un «no» al compartir, entregar y en el álbum (`delivery.refuses`/`unsigned`, D-343).
   `publish_blockers` lo usará la galería; `can_enable_faces`/`set_face_recognition` impiden encender las caras sin
   el sí de todos (y la vista las apaga si después se retira uno). Duplicar un proyecto no copia consentimientos.
 - Perfiles: momentos, servicios, papeles, fotos de grupo, galerías, álbum, orden de la narrativa (`story`) y tipo de
@@ -142,7 +143,7 @@ entrega de Events).
 - **Quién sale** (`plan`): un «no» bloquea. Sin caras no se sabe en qué fotos está esa persona, así que las de sus
   momentos quedan «por revisar» y no se envía **nada** hasta decir en cuáles sale (`doc["who"]`, se guarda y se deshace).
   «Fotos sí, publicar no» bloquea con enlace y no por correo (entrega privada). Lo que LIBRARY no deja compartir,
-  fuera. No saber quién sale (nadie registrado, permisos pendientes, un «no» sin momento) solo avisa.
+  fuera. No saber quién sale (nadie registrado, permisos pendientes de adultos, un «no» sin momento) solo avisa.
 - **Lo que contestan** llega a la bandeja como propuesta (D-20). Al confirmarlo se marca `ratings.client` (♥) en la foto
   original; la Selección no cambia.
 - Si cambia un permiso o la selección después de enviar, la página lo dice; no quita ni sube nada sola.
@@ -182,6 +183,17 @@ dónde va y deja parar. Lo hecho se apunta en su celebración aunque se haya abi
 (`CM.HAPPENED`). El enlace es el común (`module_share`, ventana `share_ui.ShareDialog`). Un «no» vale también **dentro del
 PDF del álbum**: si lleva una foto que no puede salir, el álbum no sube y se dice (`final.album_block`).
 Pruebas en `tests/test_celebration_final_view.py`.
+
+## 3g. Lo que cambia después (repaso de cierre)
+
+- **Carpeta movida o disco sin conectar**: `photos.lost` = fuentes con trabajo hecho que hoy no se leen. Mientras falte una,
+  ni galería, ni entrega, ni «Rehacer» el álbum: sus fotos parecerían sobrar y se quitarían. «Decir dónde está…»
+  (`model.moved_source`) cambia solo la carpeta: la fuente conserva su id, del que cuelga todo.
+- **Permiso retirado con las fotos ya compartidas**: `delivery.exposed` las busca en los enlaces abiertos; se dice en
+  Panel, Galería y Entrega. No se quita nada sin que se pida.
+- **Foto editada después de enviar la galería**: `delivery.edited`, por la huella guardada al enviar (`sigs`).
+
+Pruebas del recorrido entero en `tests/test_celebration_recorrido.py`. Qué falló y qué falta: `docs/celebration_cierre.md`.
 
 ## 4. Fases
 
