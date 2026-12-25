@@ -612,16 +612,54 @@ def _hand_keys(e: dict, role: str, part_keys) -> list[str]:
     return sorted(m)
 
 
-def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None) -> list[dict]:
+class Cancelled(Exception):
+    """Se canceló a mitad: no ha cambiado nada."""
+
+
+def _tick(progress, cancel, i: int, n: int, text: str) -> None:
+    if cancel is not None and cancel():
+        raise Cancelled()
+    if progress is not None:
+        progress(i, n, text)
+
+
+def _drops(it: dict, keep_hand, equalize, source) -> bool:
+    """¿Se iguala lo hecho a mano en este cartel? (`source` siempre: lo suyo ya es el estilo)."""
+    return it["id"] == source or not keep_hand or it["id"] in (equalize or ())
+
+
+def poster_warnings(d: dict) -> list[str]:
+    """Lo que no queda bien en un cartel montado: la palabra no cabe a su alto, o pisa el escudo."""
+    out = []
+    by = _role_els(d)
+    w = (by.get("word") or [None])[0]
+    if w is None:
+        return out
+    name = w.get("text", "").replace("\n", " ")
+    if (w.get("champ") or {}).get("too_wide"):
+        out.append(f"«{name}» no cabe a ese alto: sale entera, más estrecha de lo pedido")
+    c = (by.get("crest") or [None])[0]
+    if c is not None and not c.get("hidden") and c.get("path") and not w.get("hidden"):
+        gx0, gy0, gx1, gy1 = _glyphs(w)
+        if gx0 < c["x"] + c["w"] and c["x"] < gx1 and gy0 < c["y"] + c["h"] and c["y"] < gy1:
+            out.append(f"«{name}» pisa el escudo")
+    return out
+
+
+def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None,
+                  equalize=None, progress=None, cancel=None) -> list[dict]:
     """Qué cambiaría en cada cartel al llevar `part` al estilo de la serie, sin tocar nada: por cartel
     {item, label, changes: [{role, key, before, after}], hand: [{role, keys}], warn: [...]}. `hand` = lo que ese
-    cartel tiene cambiado a mano en esas claves (con `keep_hand` se queda como está). `source` = la fila del cartel
-    del que sale el estilo: lo suyo pasa a ser el estilo y no cuenta como hecho a mano."""
+    cartel tiene cambiado a mano en esas claves (con `keep_hand` se queda como está, salvo las filas de `equalize`).
+    `source` = la fila del cartel del que sale el estilo: lo suyo pasa a ser el estilo y no cuenta como hecho a mano.
+    Cada fila trae también `before` y `after` (los diseños, para verlos) y `progress(i, n, texto)`/`cancel()`."""
     import graphics_engine as G
     s2 = dict(s, style=merge_style(s.get("style"), part))
     rec = os.path.join(G.designs_dir(cfg_dir), "recortes")
     out = []
-    for it in s["items"]:
+    n = len(s["items"])
+    for i, it in enumerate(s["items"]):
+        _tick(progress, cancel, i, n, label(s, it))
         d = _design_of(it)
         it2 = copy.deepcopy(it)
         old = copy.deepcopy(d) if d else None
@@ -635,7 +673,7 @@ def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, sou
                         _drop_hand(cur, r, ks)
                     elif ks:
                         hand.append({"role": r, "keys": ks})
-                        if not keep_hand:
+                        if _drops(it, keep_hand, equalize, source):
                             _drop_hand(cur, r, ks)
         new = build(s2, it2, cur, rec)
         changes = []
@@ -648,11 +686,10 @@ def style_preview(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, sou
                         continue
                     if o.get(k) != e.get(k):
                         changes.append({"role": r, "key": k, "before": o.get(k), "after": e.get(k)})
-        warn = []
-        w = _role_els(new).get("word", [{}])[0]
-        if (w.get("champ") or {}).get("too_wide"):
-            warn.append(f"«{w.get('text', '').replace(chr(10), ' ')}» no cabe a ese alto: sale entera, más ancha")
-        out.append({"item": it["id"], "label": label(s, it), "changes": changes, "hand": hand, "warn": warn})
+        out.append({"item": it["id"], "label": label(s, it), "changes": changes, "hand": hand,
+                    "warn": poster_warnings(new), "before": old, "after": new})
+    if progress is not None:
+        progress(n, n, "")
     return out
 
 
@@ -682,6 +719,150 @@ def _drop_hand(d: dict, role: str, keys) -> None:
                     e[x] = copy.deepcopy(made[x])
 
 
+# ------------------------------------------------------------------ excepciones, un cartel, estilos guardados
+def set_own(it: dict, role: str, key: str, value) -> None:
+    """«Propio»: este equipo tiene su valor para esa clave, sobre el estilo de todos (`it["style"]`)."""
+    if key not in STYLE_ROLES.get(role, ()):
+        raise ValueError(f"«{key}» no es del estilo de {STYLE_NAMES.get(role, role)}")
+    it.setdefault("style", {}).setdefault(role, {})[key] = copy.deepcopy(value)
+
+
+def back_to_all(it: dict, role: str | None = None, key: str | None = None) -> None:
+    """«Volver al de todos»: quita lo propio de este equipo (una clave, una capa o todo)."""
+    st = it.get("style") or {}
+    if role is None:
+        it.pop("style", None)
+        return
+    if key is None:
+        st.pop(role, None)
+    else:
+        (st.get(role) or {}).pop(key, None)
+        if not st.get(role):
+            st.pop(role, None)
+    if not st:
+        it.pop("style", None)
+
+
+def own_keys(it: dict) -> dict:
+    """Lo propio de este equipo: {papel: [claves]}."""
+    return {r: sorted(kv) for r, kv in (it.get("style") or {}).items() if kv}
+
+
+def series_of(d: dict, cfg_dir: str):
+    """(serie, fila) del cartel `d`, o None si no es de una serie (o ya no está en ella)."""
+    ref = d.get("series") if isinstance(d, dict) else None
+    if not isinstance(ref, dict) or not ref.get("id"):
+        return None
+    p = os.path.join(folder_of(cfg_dir), f"{ref['id']}.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        s = load(p)
+    except (OSError, ValueError):
+        return None
+    it = next((x for x in s["items"] if x.get("id") == ref.get("item")), None)
+    return (s, it) if it is not None else None
+
+
+def hand_roles(d: dict) -> dict:
+    """Lo cambiado a mano en cada capa de la plantilla de este cartel: {papel: [claves]}."""
+    out = {}
+    for r, els in _role_els(d).items():
+        ks = sorted({k for e in els for k in manual(e) if not (r == "team" and k == "path")})
+        if ks:
+            out[r] = ks
+    return out
+
+
+def reset_poster(s: dict, it: dict, cfg_dir: str, roles=None) -> str | None:
+    """«Volver a la serie»: este cartel olvida lo hecho a mano en las capas de la plantilla (`roles`, o todas) y
+    queda como el estilo de todos. Lo añadido a mano (capas nuevas) se queda. Si está abierto en GRAPHICS, le llega
+    como un paso de su Ctrl+Z."""
+    import graphics_engine as G
+    d = _design_of(it)
+    if d is None:
+        return None
+    with _OpenPosters({"items": [it]}, "Vuelto a la serie"):
+        for r, ks in hand_roles(d).items():
+            if roles is None or r in roles:
+                for e in _role_els(d).get(r, []):
+                    made = (e.get("champ") or {}).get("made") or {}
+                    for k in ks:
+                        if k in made:
+                            e[k] = copy.deepcopy(made[k])
+        d = build(s, it, d, os.path.join(G.designs_dir(cfg_dir), "recortes"))
+        it["design"] = G.save(d, G.designs_dir(cfg_dir))
+        save(s, cfg_dir)
+    return it["design"]
+
+
+COLOR_KEYS = ("color", "fill", "stroke", "outline", "c1", "c2")
+
+
+def _tokens(v, cols: list, to_token: bool):
+    """Los colores del club en un estilo, como «@club0»… (para guardarlo) o al revés (para usarlo en otro club)."""
+    if isinstance(v, dict):
+        return {k: (_one(x, cols, to_token) if k in COLOR_KEYS else _tokens(x, cols, to_token)) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_tokens(x, cols, to_token) for x in v]
+    return v
+
+
+def _one(c, cols: list, to_token: bool):
+    if not isinstance(c, str):
+        return _tokens(c, cols, to_token)
+    if to_token:
+        for i, x in enumerate(cols):
+            if isinstance(x, str) and x.lower() == c.lower():
+                return f"@club{i}"
+        return c
+    if c.startswith("@club"):
+        try:
+            return cols[int(c[5:])]
+        except (ValueError, IndexError):
+            return cols[0] if cols else "#FFFFFF"
+    return c
+
+
+def _styles_dir(cfg_dir: str) -> str:
+    p = os.path.join(folder_of(cfg_dir), "estilos")
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def save_named(cfg_dir: str, name: str, s: dict) -> str:
+    """Guarda el estilo de la serie con nombre, para otra temporada u otro club: los colores que son los del club
+    se guardan como «el color n.º i del club» y en otra serie toman los suyos."""
+    name = safe_name(name)
+    rec = {"name": name, "style": _tokens(s.get("style") or {}, _colors(s, {}), True), "saved": time.time()}
+    p = os.path.join(_styles_dir(cfg_dir), f"{name}.json")
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False, indent=1)
+    os.replace(p + ".tmp", p)
+    return p
+
+
+def named_styles(cfg_dir: str) -> list[str]:
+    return sorted(os.path.splitext(n)[0] for n in os.listdir(_styles_dir(cfg_dir)) if n.endswith(".json"))
+
+
+def delete_named(cfg_dir: str, name: str) -> None:
+    p = os.path.join(_styles_dir(cfg_dir), f"{safe_name(name)}.json")
+    if os.path.exists(p):
+        os.remove(p)
+
+
+def named_part(cfg_dir: str, name: str, s: dict) -> dict:
+    """El estilo guardado `name` como `part` para `apply_style` sobre la serie `s`: sustituye al que tenga (lo que no
+    trae se quita) y con los colores de su club."""
+    with open(os.path.join(_styles_dir(cfg_dir), f"{safe_name(name)}.json"), encoding="utf-8") as f:
+        st = _tokens(json.load(f).get("style") or {}, _colors(s, {}), False)
+    part = {r: {k: None for k in kv} for r, kv in (s.get("style") or {}).items()}
+    for r, kv in st.items():
+        part.setdefault(r, {}).update(kv)
+    return part
+
+
 def _undo_dir(cfg_dir: str, sid: str) -> str:
     return os.path.join(folder_of(cfg_dir), ".deshacer", sid)
 
@@ -689,12 +870,15 @@ def _undo_dir(cfg_dir: str, sid: str) -> str:
 UNDO_KEEP = 10                                 # pasos de «aplicar a todos» que se pueden deshacer
 
 
-def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None) -> str:
+def apply_style(s: dict, part: dict, cfg_dir: str, keep_hand: bool = True, source: str | None = None,
+                equalize=None, progress=None, cancel=None) -> str:
     """Lleva `part` al estilo de la serie y pone al día los carteles, en UN paso: antes guarda la serie y todos sus
     carteles tal cual, y `undo_style` los devuelve. Con `keep_hand` lo retocado a mano en un cartel se queda; sin él
-    se iguala (en `source`, el cartel del que sale, siempre: lo suyo ya es el estilo). Devuelve el paso."""
+    se iguala; `equalize` = las filas en que se iguala (las demás se quedan). En `source`, el cartel del que sale,
+    siempre: lo suyo ya es el estilo. Cancelar a mitad (`cancel()`) lo deja todo como estaba y lanza `Cancelled`.
+    Devuelve el paso."""
     with _OpenPosters(s, "Estilo de la serie aplicado"):     # lo abierto en GRAPHICS, guardado antes de la copia
-        return _apply_style(s, part, cfg_dir, keep_hand, source)
+        return _apply_style(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel)
 
 
 def _sha(path: str) -> str | None:
@@ -711,7 +895,7 @@ def _sha(path: str) -> str | None:
     return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _apply_style(s, part, cfg_dir, keep_hand, source) -> str:
+def _apply_style(s, part, cfg_dir, keep_hand, source, equalize=None, progress=None, cancel=None) -> str:
     import shutil
     import uuid
     import graphics_engine as G
@@ -725,9 +909,42 @@ def _apply_style(s, part, cfg_dir, keep_hand, source) -> str:
             shutil.copy2(it["design"], dst)
             files[it["design"]] = dst
     rec = {"series": copy.deepcopy(s), "files": files}
+    try:
+        _apply_files(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel, rec, bdir, files)
+    except BaseException:
+        for dst, src in files.items():                        # a mitad (cancelado o un error): todo como estaba
+            shutil.copy2(src, dst)
+        _restore_in_place(s, rec["series"])
+        save(s, cfg_dir)
+        shutil.rmtree(bdir, ignore_errors=True)
+        raise
+    steps = sorted(os.listdir(_undo_dir(cfg_dir, s["id"])))
+    for old in steps[:-UNDO_KEEP]:
+        shutil.rmtree(os.path.join(_undo_dir(cfg_dir, s["id"]), old), ignore_errors=True)
+    return step
+
+
+def _restore_in_place(s: dict, old: dict) -> None:
+    """La serie como `old`, conservando los mismos diccionarios de cada fila (la ventana los tiene en la mano)."""
+    rows = {it.get("id"): it for it in s.get("items", [])}
+    items = []
+    for o in old.get("items", []):
+        it = rows.get(o.get("id"))
+        if it is None:
+            it = {}
+        it.clear()
+        it.update(copy.deepcopy(o))
+        items.append(it)
+    s.clear()
+    s.update(copy.deepcopy({k: v for k, v in old.items() if k != "items"}))
+    s["items"] = items
+
+
+def _apply_files(s, part, cfg_dir, keep_hand, source, equalize, progress, cancel, rec, bdir, files) -> None:
+    import graphics_engine as G
     s["style"] = merge_style(s.get("style"), part)
     for it in s["items"]:
-        if keep_hand and it["id"] != source:
+        if not _drops(it, keep_hand, equalize, source):
             continue
         d = _design_of(it)
         if d is None:
@@ -738,14 +955,10 @@ def _apply_style(s, part, cfg_dir, keep_hand, source) -> str:
                 if ks:
                     _drop_hand(d, r, ks)
         G.save(d, os.path.dirname(it["design"]))
-    _update_all(s, cfg_dir)
+    _update_all(s, cfg_dir, progress, cancel)
     rec["after"] = {p: _sha(p) for p in files}              # cómo quedó cada cartel: deshacer sabe si se tocó luego
     with open(os.path.join(bdir, "paso.json"), "w", encoding="utf-8") as f:
         json.dump(rec, f, ensure_ascii=False)
-    steps = sorted(os.listdir(_undo_dir(cfg_dir, s["id"])))
-    for old in steps[:-UNDO_KEEP]:
-        shutil.rmtree(os.path.join(_undo_dir(cfg_dir, s["id"]), old), ignore_errors=True)
-    return step
 
 
 def undo_style(s: dict, cfg_dir: str, step: str) -> dict:
@@ -824,7 +1037,7 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     mirror_from_design(it, d)                                 # el recorte vigente es el del cartel (repasos, deshacer)
     by["word"]["champ"]["letter_w"] = float(it.get("letter_w") or 1.0)   # lo de cada fila, siempre desde la fila
     team["champ"]["dx"] = float(it.get("team_dx") or 0.0)
-    style = s.get("style") or {}
+    style = merge_style(s.get("style"), it.get("style") or {})   # el de todos y lo propio de este equipo
     _style_pre(by, style, W, H)
     wch = by["word"]["champ"]
     if it.get("cap"):                                         # excepciones de la fila sobre el estilo
@@ -954,20 +1167,22 @@ class _OpenPosters:
         return False
 
 
-def update_all(s: dict, cfg_dir: str, why: str = "Puesto al día con la serie") -> list[str]:
+def update_all(s: dict, cfg_dir: str, why: str = "Puesto al día con la serie", progress=None) -> list[str]:
     """Rehace las capas de la plantilla de todos los carteles (tras cambiar algo común) y los guarda. Un cartel
     abierto en GRAPHICS se guarda antes y se vuelve a leer después (un paso de su Ctrl+Z)."""
     with _OpenPosters(s, why):
-        return _update_all(s, cfg_dir)
+        return _update_all(s, cfg_dir, progress)
 
 
-def _update_all(s: dict, cfg_dir: str) -> list[str]:
+def _update_all(s: dict, cfg_dir: str, progress=None, cancel=None) -> list[str]:
     import graphics_engine as G
     ddir = G.designs_dir(cfg_dir)
     rec = os.path.join(ddir, "recortes")
     os.makedirs(rec, exist_ok=True)
     out = []
-    for it in s["items"]:
+    n = len(s["items"])
+    for i, it in enumerate(s["items"]):
+        _tick(progress, cancel, i, n, label(s, it))
         d = None
         if it.get("design") and os.path.exists(it["design"]):
             try:
@@ -978,6 +1193,8 @@ def _update_all(s: dict, cfg_dir: str) -> list[str]:
         it["design"] = G.save(d, ddir)
         out.append(it["design"])
     save(s, cfg_dir)
+    if progress is not None:
+        progress(n, n, "")
     return out
 
 

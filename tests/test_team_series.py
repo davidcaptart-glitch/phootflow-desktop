@@ -460,6 +460,84 @@ class TestTeamSeries(unittest.TestCase):
         self.assertEqual(len(copies), 1)
         self.assertNotIn("series", G.load(os.path.join(v.ddir, copies[0])))
 
+    def test_style_pieces_for_the_screen(self):
+        """Cancelar a mitad no cambia nada; igualar uno a uno; lo propio de un equipo y volver al de todos; un
+        estilo guardado toma los colores del club donde se usa; volver a la serie; avisos; de qué serie es."""
+        import json
+        import graphics_engine as G
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "screen"
+        s["colors"] = ["#112233", "#445566"]
+        its = [TS.add_team(s, _cut(os.path.join(cfg, f"{i}.png")), w) for i, w in enumerate(("Uno", "Dos", "Tres"))]
+        TS.update_all(s, cfg)
+
+        def word(it):
+            return next(e for e in G.load(it["design"])["elements"] if (e.get("champ") or {}).get("role") == "word")
+
+        def hand(it, **kv):
+            d = G.load(it["design"])
+            next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "word").update(kv)
+            with open(it["design"], "w", encoding="utf-8") as f:
+                json.dump(d, f)
+        self.assertEqual(TS.series_of(G.load(its[1]["design"]), cfg)[1]["id"], its[1]["id"])
+        self.assertIsNone(TS.series_of({"elements": []}, cfg))
+        before = {it["id"]: open(it["design"], encoding="utf-8").read() for it in its}
+        seen = []
+        with self.assertRaises(TS.Cancelled):
+            TS.apply_style(s, {"word": {"font": "Arial"}}, cfg,
+                           progress=lambda i, n, txt: seen.append(i), cancel=lambda: len(seen) >= 2)
+        self.assertEqual({it["id"]: open(it["design"], encoding="utf-8").read() for it in its}, before)
+        self.assertNotIn("style", s)
+        # igualar uno a uno: en «Dos» se iguala, en «Tres» se deja
+        hand(its[1], color="#00FF00")
+        hand(its[2], color="#00FF00")
+        rows = TS.style_preview(s, {"word": {"color": "#FF0000"}}, cfg)
+        self.assertEqual([bool(r["hand"]) for r in rows], [False, True, True])
+        self.assertIsNotNone(rows[0]["after"])
+        TS.apply_style(s, {"word": {"color": "#FF0000"}}, cfg, equalize={its[1]["id"]})
+        self.assertEqual([word(it)["color"] for it in its], ["#FF0000", "#FF0000", "#00FF00"])
+        # lo propio de un equipo, y volver al de todos
+        TS.set_own(its[0], "word", "font", "Courier New")
+        TS.update_all(s, cfg)
+        self.assertEqual(word(its[0])["font"], "Courier New")
+        self.assertNotEqual(word(its[1])["font"], "Courier New")
+        self.assertEqual(TS.own_keys(its[0]), {"word": ["font"]})
+        TS.back_to_all(its[0], "word", "font")
+        TS.update_all(s, cfg)
+        self.assertNotEqual(word(its[0])["font"], "Courier New")
+        self.assertNotIn("style", its[0])
+        with self.assertRaises(ValueError):
+            TS.set_own(its[0], "word", "text", "NO")                    # el texto nunca es del estilo
+        # volver a la serie: «Tres» olvida su color a mano
+        self.assertIn("color", TS.hand_roles(G.load(its[2]["design"]))["word"])
+        TS.reset_poster(s, its[2], cfg)
+        self.assertEqual(word(its[2])["color"], "#FF0000")
+        self.assertNotIn("word", TS.hand_roles(G.load(its[2]["design"])))
+        # estilo guardado: el color del club se guarda como «el del club» y en otro club toma el suyo
+        TS.apply_style(s, {"tag": {"fill": "#445566"}, "word": {"color": "#FF0000"}}, cfg)
+        TS.save_named(cfg, "Mi estilo", s)
+        self.assertIn("Mi estilo", TS.named_styles(cfg))
+        s2 = TS.new()
+        s2["size"] = "screen"
+        s2["colors"] = ["#AA0000", "#00AA00"]
+        it2 = TS.add_team(s2, _cut(os.path.join(cfg, "x.png")), "Otro")
+        TS.update_all(s2, cfg)
+        part = TS.named_part(cfg, "Mi estilo", s2)
+        self.assertEqual(part["tag"]["fill"], "#00AA00")                # el 2.º color de ESTE club
+        self.assertEqual(part["word"]["color"], "#FF0000")              # lo que no era del club, tal cual
+        TS.apply_style(s2, part, cfg)
+        tag = next(e for e in G.load(it2["design"])["elements"] if (e.get("champ") or {}).get("role") == "tag")
+        self.assertEqual(tag["fill"], "#00AA00")
+        # aviso: la palabra pisa el escudo
+        d = G.load(its[0]["design"])
+        by = {(e.get("champ") or {}).get("role"): e for e in d["elements"]}
+        by["crest"]["path"] = by["crest"].get("path") or "x.png"
+        by["crest"].update(hidden=False)
+        gx0, gy0, gx1, gy1 = TS._glyphs(by["word"])
+        by["crest"].update(x=gx0, y=gy0, w=gx1 - gx0, h=gy1 - gy0)
+        self.assertTrue(any("pisa el escudo" in w for w in TS.poster_warnings(d)))
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",
