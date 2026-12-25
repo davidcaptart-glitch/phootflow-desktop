@@ -209,7 +209,7 @@ def fields(recipe: dict, comp: dict) -> list:
     for p in comp["parts"]:
         if p.get("field"):
             ids.setdefault(p["field"], []).append(f"{recipe['id']}-{p['id']}")
-    label = {"title": "Título", "info": "Datos", "photo": "Foto", "colors": "Colores", "sponsor": "Patrocinador", "crest": "Escudo", "photo2": "Segunda foto", "photo3": "Tercera foto"}
+    label = {"title": "Título", "info": "Datos", "photo": "Foto", "colors": "Colores", "sponsor": "Patrocinador", "crest": "Escudo", "qr": "Enlace del QR", "photo2": "Segunda foto", "photo3": "Tercera foto"}
     out = [{"key": k, "label": label.get(k, k), "ids": v, "locked": False} for k, v in ids.items()]
     if "colors" not in ids:
         out.append({"key": "colors", "label": label["colors"], "ids": [], "locked": False})
