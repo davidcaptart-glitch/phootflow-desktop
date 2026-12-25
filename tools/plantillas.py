@@ -38,6 +38,13 @@ def catalog() -> dict:
 
 
 def create() -> None:
+    """El archivo de datos y las miniaturas, estas con la foto de ejemplo puesta."""
+    import graphics_engine as G
+    cache = G.ImageCache()
+    os.makedirs(os.path.join(K.OUT, "miniaturas"), exist_ok=True)
+    for r in K.load("recetas").values():
+        d = K.with_examples(K.build(r), r)
+        G.render_image(d, cache, 540 / d["w"], True).save(os.path.join(K.OUT, "miniaturas", r["id"] + ".jpg"), "JPG", 86)
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(catalog(), f, ensure_ascii=False, separators=(",", ":"))
     print(OUT, f"{os.path.getsize(OUT) // 1024} KB")

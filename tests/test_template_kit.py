@@ -142,6 +142,7 @@ class TestSample(unittest.TestCase):
         self.assertEqual(len(got), 6)
         for t in got:
             self.assertFalse([f["key"] for f in t["fields"] if f.get("locked")], t["name"])
+            self.assertTrue(os.path.isfile(t["thumb"]), t["thumb"])
             keys = {f["key"] for f in t["fields"]}
             self.assertTrue({"title", "info", "colors"} <= keys, keys)
             d = GT.fill(t, {"title": "Ñandú"})

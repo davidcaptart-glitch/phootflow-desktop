@@ -210,6 +210,7 @@ def entry(recipe: dict, comps=None, styles=None) -> dict:
          "use": recipe["use"], "space": recipe["space"], "composition": recipe["composition"], "style": recipe["style"]}
     if recipe.get("photo"):
         e["examples"] = {"photo": recipe["photo"]}
+    e["thumb"] = f"miniaturas/{recipe['id']}.jpg"
     return e
 
 

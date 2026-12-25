@@ -172,7 +172,7 @@ def wave(color, w=1080, h=400, n=5, amp=30, phase=0.0, depth=1.2) -> dict:
             out.append(f"C{_n(x + s * .22 + dx)} {_n(y0 + amp * 1.25)} {_n(x + s * .60 + dx)} {_n(y0 + amp * 1.25)} {_n(x + s * .86 + dx)} {_n(y0 - amp * .55)}"
                        f"C{_n(x + s * .90 + dx)} {_n(y0 - amp * .95)} {_n(x + s * .99 + dx)} {_n(y0 - amp * .75)} {_n(x + s + dx)} {_n(y0)}")
             x += s
-        out.append(f"L{_n(w + 2 * s)} {_n(h)}L{_n(-2 * s)} {_n(h)}Z")
+        out.append(f"L{_n(x + dx)} {_n(h)}L{_n((phase - 1) * s + dx)} {_n(h)}Z")
         return "".join(out)
     return _vec(w, h, _paper(make, color, depth))
 
