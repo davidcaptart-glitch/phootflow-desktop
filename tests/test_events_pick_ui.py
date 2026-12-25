@@ -226,6 +226,18 @@ class PickWindow(unittest.TestCase):
         names = sorted(f for f in os.listdir(base) if f.endswith(".jpg"))
         self.assertEqual(names, sorted(self_k[:-4] + ".jpg" for self_k in v.done_item["keys"]))
         self.assertTrue(os.listdir(os.path.join(base, "Por persona")))
+        # una foto cambiada después: se ofrece poner la carpeta al día, y solo se rehace esa
+        ph = v.photos[v.done_item["keys"][0]]
+        was = {f: os.stat(os.path.join(base, f)).st_mtime_ns for f in names}
+        look, ph.look = ph.look, "Vintage"
+        try:
+            v._done_buttons()
+            self.assertEqual((v.b_export.isVisibleTo(v), v.b_export.text(), v._stale()), (True, "Poner al día", 1))
+            v.b_export.click()
+            self.assertTrue(wait(lambda: not v._exporting and not v.b_export.isVisibleTo(v), 240), v.export_note)
+            self.assertEqual([f for f in names if os.stat(os.path.join(base, f)).st_mtime_ns != was[f]], [ph.name + ".jpg"])
+        finally:
+            ph.look = look
         self.assertEqual(len(os.listdir(self.folder)), 161)      # las 160 originales y Editadas
         self.assertIsNone(self.m.worker)
 

@@ -943,7 +943,25 @@ class PickView(PickBase):
     def _done_buttons(self) -> None:
         there = bool(self.done_item and os.path.isdir(self.done_item.get("path") or ""))
         self.b_folder.setVisible(there)
-        self.b_export.setVisible(not there and not self._exporting)
+        again = there and not self._exporting and self._stale() > 0
+        self.b_export.setText("Poner al día" if again else "Exportar ahora")
+        self.b_export.setToolTip("Has cambiado alguna de estas fotos después de exportarlas: rehace solo esas" if again else
+                                 "Revela las que falten y las deja en su carpeta")
+        self.b_export.setVisible((again or not there) and not self._exporting)
+
+    def _stale(self) -> int:
+        """Cuántas de la entrega han cambiado (o les falta su JPG) desde que se copiaron a su carpeta."""
+        import export_state as ES
+        it, st = self.done_item, self.m.settings()
+        photos = [self.photos[k] for k in it["keys"] if k in self.photos]
+        redo, size, n = {id(p) for p in ES.plan(photos, st, self.out).all}, E.delivery_size(st.sizes), 0
+        for ph in photos:
+            try:
+                n += id(ph) in redo or os.stat(E.delivery_path(self.out, ph.name, size, False, st.sizes)).st_mtime_ns != \
+                    os.stat(os.path.join(it["path"], ph.name + ".jpg")).st_mtime_ns
+            except OSError:
+                n += 1
+        return n
 
     def _page_done(self) -> QWidget:
         it = self.done_item
