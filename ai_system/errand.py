@@ -44,6 +44,10 @@ CONFIRM_SEND, WORKING, ASKING, CHOOSING, AWAITING, PAUSED, KEPT, UNDONE, CANCELL
 OPEN = (CONFIRM_SEND, WORKING, ASKING, CHOOSING, AWAITING, PAUSED, STOPPED)
 MAX_STEPS = 60                 # llamadas a herramientas por encargo
 FINISH_TRIES = 4               # «termina» rechazado por errores: después, se para (antes se repetía sin fin)
+DATA_TRIES = 2                 # «termina» rechazado porque falta un dato que dijo la persona: luego se acepta (D-424;
+                               # si la lectura de datos se equivoca, no puede impedir terminar)
+DATA_MODULES = ("graphics", "flow", "vector")        # los que llevan textos de la persona
+SET_TEXT = {"graphics": "graphics.el.set_text", "flow": "flow.el.set_text", "vector": "vector.add.text"}
 MAX_TURNS = 40                 # peticiones al proveedor por tanda
 MAX_OUTPUT = 8000
 SHRINK_AT = 0.85               # al 85 % del salto de precio se quitan las miniaturas viejas de la conversación
@@ -94,6 +98,26 @@ META = {
                "frases qué has hecho y qué conviene que mire la persona.",
                {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}),
 }
+
+
+def design_texts(d) -> list[str]:
+    """Los textos que se ven en un documento de cualquier módulo: todo «text» (y sus tramos) fuera de lo oculto."""
+    out: list[str] = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("hidden") is True or x.get("visible") is False:
+                return
+            if isinstance(x.get("text"), str):
+                out.append(x["text"])
+            for k, v in x.items():
+                if k != "text":
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(d)
+    return out
 
 
 def prefix(module: str) -> str:
@@ -761,6 +785,8 @@ class Runner:
                         e.bad_calls += 1
                     if small and (not r.is_error or '"no_change"' in r.text):
                         r = self._with_check(c, r)
+                    elif not r.is_error:
+                        r = self._with_data(c, r)
                     results.append(r)
             if small:
                 failed = {r.call_id for r in results if r.is_error}
@@ -868,8 +894,76 @@ class Runner:
         warns = [i for i in issues if i.get("severity") == "warn"]     # lo «info» no se le enseña: no obliga
         body["check"] = {"errors": len(errs), "warnings": len(warns),
                          "first": [str(i.get("text", ""))[:120] for i in (errs + warns)[:3]]}
-        if not errs:
+        miss = self._missing_data()
+        if miss:
+            body["check"]["missing_data"] = [x.text for x in miss[:8]]
+            body["check"]["next"] = self._missing_text(miss, issues)
+        elif not errs:
             body["check"]["next"] = SM.DONE_HINT
+        return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
+
+    # ------------------------------------------------------------------ datos literales de la persona (D-424)
+    def _person_texts(self) -> list[str]:
+        """El encargo y lo que ha contestado la persona (no lo que dice el programa)."""
+        out = [self.e.text]
+        asks = {getattr(p, "id", None) for m in self.e.messages if m.role != PV.USER for p in m.parts
+                if isinstance(p, PV.Call) and p.name == "ask_person"}      # elegir una idea («La 2») no es un dato
+        for m in self.e.messages[1:]:
+            if m.role != PV.USER:
+                continue
+            for p in m.parts:
+                if isinstance(p, PV.Result):
+                    if p.call_id not in asks:
+                        continue
+                    try:
+                        a = json.loads(p.text).get("answer")
+                    except (ValueError, AttributeError):
+                        a = None
+                    if isinstance(a, str):
+                        out.append(a)
+                    elif isinstance(a, dict):
+                        out += [str(v) for v in a.values() if isinstance(v, (str, int, float))]
+                elif isinstance(p, PV.Text) and getattr(p, "text", ""):
+                    out.append(p.text)
+        return out
+
+    def _missing_data(self) -> list:
+        """Los datos que dijo la persona y aún no están en los textos visibles del diseño."""
+        if prefix(self.e.module) not in DATA_MODULES or self.host.d is None:
+            return []
+        from ai_system import literals as LT
+        try:
+            lits = LT.from_person(self._person_texts())
+            return LT.missing(lits, design_texts(self.host.d)) if lits else []
+        except Exception:  # noqa: BLE001 — una ayuda: si falla, no estorba
+            return []
+
+    def _missing_text(self, miss: list, issues: list | None = None) -> str:
+        names = ", ".join(f"«{x.text}»" for x in miss[:6])
+        tool = SET_TEXT.get(prefix(self.e.module), "")
+        slot = next((i for i in (issues or []) if i.get("rule") == "template_text" and i.get("element")), None)
+        if slot and tool:
+            where = (f" Cabe en un texto de ejemplo que aún sobra (id {slot['element']}): cámbialo con {tool}"
+                     " y no hará falta ocultarlo.")
+        else:
+            where = " Ponlo en un texto que ya esté o añade uno."
+        return f"Falta en el diseño lo que dijo la persona: {names}.{where} Luego termina."
+
+    def _with_data(self, c: PV.Call, r: PV.Result) -> PV.Result:
+        """Cualquier modelo: cada cambio vuelve con los datos de la persona que aún faltan (solo si falta alguno)."""
+        aid = action_id(c.name) if "__" in c.name else ""
+        if not aid or aid.endswith((".read", ".check", ".list", ".slots")):
+            return r
+        miss = self._missing_data()
+        if not miss:
+            return r
+        try:
+            body = json.loads(r.text)
+        except ValueError:
+            return r
+        if not isinstance(body, dict):
+            return r
+        body["missing_data"] = [x.text for x in miss[:8]]
         return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
 
     def _brief(self, args: dict) -> list[dict]:
@@ -909,6 +1003,14 @@ class Runner:
             self._refused = getattr(self, "_refused", 0) + 1
             if self._refused > FINISH_TRIES:         # si no, cada «termina» rechazado volvía a empezar sin fin
                 return self._stop(STOPPED, f"No consigo dejar {words(e.module)['thing']} sin errores: " + why[:300], "other")
+            return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
+        miss = self._missing_data()
+        if miss and getattr(self, "_data_refused", 0) < DATA_TRIES:
+            self._data_refused = getattr(self, "_data_refused", 0) + 1
+            issues = (check or {}).get("issues", [])
+            e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps(
+                {"ok": False, "text": "Aún no: " + self._missing_text(miss, issues),
+                 "missing_data": [x.text for x in miss[:8]]}, ensure_ascii=False), True)]))
             return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
         e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": True}))]))
         e.summary = str(args.get("summary", ""))[:1200]
