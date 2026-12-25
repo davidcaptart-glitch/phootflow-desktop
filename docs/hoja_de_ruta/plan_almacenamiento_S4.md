@@ -191,3 +191,14 @@ sin ventana, sobre `storage/` (sin motor paralelo). Un commit por trozo, sin pus
 5. **Conectar Drive** sin subir nada. Pieza 5, pendiente.
 
 Estado: (a) hecho · (b) hecho (`hooks.after_save`, `flush` en `hooks.stop`; `tests/test_storage_backup.py`) · (c) pendiente: Graphics y Vector primero.
+
+Indicaciones de la coordinadora para (c), del 25/12/2026. Se empieza cuando ella avise, después de las 23:30.
+- **Orden:** primero Graphics y Vector. Después Flow, Fashion y los espacios. Al final, los ajustes por foto de Studio y
+  Edits, con una lista explícita de lo que sale. Nunca `personas.json`, caras ni nada marcado como privado.
+- **Interruptor:** al elegir el modo híbrido o el de nube, la copia de proyectos queda encendida, como en la lámina.
+  Con solo una cuenta conectada, sigue sin subir nada.
+- **`versions`:** no se borra nada solo. Hay que medir lo que ocupa «Versiones anteriores» y dejarlo en el estado
+  para la ventana. Limpiar será con una lista que la persona acepta (D-429).
+- **`keep_local`:** no se programa. Se quitará de Ajustes cuando se haga la pantalla.
+- **Pendientes al cerrar:** lo que se quede sin subir tiene que seguir al abrir y verse en el estado. Hay que
+  comprobar que `flush` lo deja en `cola.db` y que `hooks.start` lo retoma.
