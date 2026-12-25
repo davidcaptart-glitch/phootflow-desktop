@@ -322,6 +322,41 @@ class ToolsMixin:
         self.commit()
         self.build_props()
 
+    def remove_bg_group(self):
+        """Quitar el fondo a un equipo o grupo entero (`group_cutout`), con pincel para retocar."""
+        el = self._sel_image()
+        if el is None:
+            return
+        import masks as M
+        import product.cutout as PC
+        from group_cutout_ui import GroupCutoutDialog
+        M.configure(os.path.join(self.cfg_dir, "modelos"))
+        PC.configure(os.path.join(self.cfg_dir, "modelos"))
+        if not PC.model_ready():
+            QMessageBox.information(self, "Recortar el equipo",
+                                    "Falta el modelo de recorte (IS-Net). Se descarga desde PRODUCT › Recorte.")
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        src = el.get("orig") or el["path"]
+        rgb = G.load_rgb(src, 3000)
+        QApplication.restoreOverrideCursor()
+        if rgb is None:
+            QMessageBox.warning(self, "Recortar el equipo", "No se pudo abrir la foto.")
+            return
+        dlg = GroupCutoutDialog(self, rgb)
+        if dlg.exec() != QDialog.Accepted or dlg.result is None:
+            return
+        try:
+            path = G.save_cutout(dlg.result, G.cutout_path(self.cfg_dir, src, "group"))
+        except Exception as ex:
+            QMessageBox.warning(self, "Recortar el equipo", f"No se pudo: {claro(ex)}")
+            return
+        el["orig"] = src
+        el["path"] = path
+        self.items[el["id"]].update()
+        self.commit()
+        self.build_props()
+
     def restore_bg(self, el):
         if el.get("orig"):
             el["path"] = el.pop("orig")

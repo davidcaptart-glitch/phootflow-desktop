@@ -426,7 +426,7 @@ class PropsMixin:
         if t == "text":
             acts += [("Crear contornos", self.outline_text)]
         if t == "image" and el.get("path"):
-            acts += [("Quitar fondo", self.remove_bg), ("Vectorizar", self.vectorize)]
+            acts += [("Quitar fondo", self.remove_bg), ("Recortar el equipo", self.remove_bg_group), ("Vectorizar", self.vectorize)]
             if el.get("orig"):
                 acts += [("Restaurar el fondo", lambda: self.restore_bg(el))]
         if t == "image":
