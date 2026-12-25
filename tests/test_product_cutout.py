@@ -10,6 +10,7 @@ import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
+from PySide6.QtCore import QPointF  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -210,10 +211,31 @@ class TestPage(Tmp):
         pg.sliders["shift"].setValue(8)
         self.assertGreater((pg.result[1] > .5).sum(), n)
         pg.canvas.mode = "remove"
-        pg._stroke({"op": "remove", "r": 0.05, "pts": [[0.5, 0.5]]})
+        before = pg.result[1].copy()
+        st = {"op": "remove", "r": 0.05, "pts": [[0.5, 0.5]]}
+        pg._stroke(st)
         self.assertEqual(len(pg.s["strokes"]), 1)
+        quick = pg.result[1].copy()                                  # al momento, sin recalcular…
+        pg.render()
+        self.assertTrue(np.allclose(quick, pg.result[1], atol=1e-6))   # …lo mismo que recalcularlo todo
         pg._undo_stroke()
         self.assertEqual(pg.s["strokes"], [])
+        pg._stroke(st)
+        pg._undo_stroke()
+        self.assertTrue(np.allclose(pg.result[1], before))           # deshacer trazo, también al momento
+        # acercar hasta ver los píxeles y pintar: el trazo cae en el mismo sitio de la foto
+        cv = pg.canvas
+        cv.resize(600, 500)
+        mid = QPointF(300, 250)
+        at0 = cv.to_image(QPointF(320, 260))
+        cv.zoom_at(QPointF(320, 260), 8.0)
+        at1 = cv.to_image(QPointF(320, 260))
+        self.assertAlmostEqual(at0.x(), at1.x(), 3)
+        self.assertAlmostEqual(at0.y(), at1.y(), 3)
+        cv.zoom_at(mid, 100.0)
+        self.assertEqual(cv.zoom, cv.MAX_ZOOM)
+        cv.fit()
+        self.assertEqual(cv.zoom, 1.0)
         pg.ch_jpg.setChecked(True)
         pg.save()
         self.assertEqual(len(PM.derived(self.v.doc, p["id"], im["id"], "cutout")), 2)

@@ -31,6 +31,7 @@ TOGGLES = (("edge", "Ajustar el borde a la foto", "Afina el borde con la propia 
            ("largest", "Solo el producto principal", "Quita trocitos sueltos que no tocan el producto"),
            ("fill", "Tapar motas", "Rellena agujeros diminutos dentro del producto"))
 BRUSH = {"": "Sin pincel", "add": "Añadir", "remove": "Quitar"}
+UNDO_STEPS = 40                       # trazos que se deshacen al momento (cada uno guarda el alfa de antes)
 
 
 def _qimage(rgb: np.ndarray) -> QImage:
@@ -46,33 +47,91 @@ class _Bridge(QObject):
 
 
 class CutoutCanvas(QWidget):
-    """Vista previa (cuadros o blanco detrás) y pincel. Emite el trazo en coordenadas 0..1 de la foto."""
+    """Vista previa (cuadros o blanco detrás) y pincel. Emite el trazo en coordenadas 0..1 de la foto.
+
+    Rueda = acercar o alejar hacia el puntero, hasta ver los píxeles (`MAX_ZOOM` veces el encaje); arrastrar con
+    el botón del medio o el derecho, con espacio, o sin pincel = mover; doble clic o 0 = encajar."""
     stroked = Signal(dict)
+    MAX_ZOOM = 40.0
 
     def __init__(self):
         super().__init__()
         self.setMinimumSize(300, 320)
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.img: QImage | None = None
         self.orig: QImage | None = None
         self.bg = "checker"
         self.before = False
         self.mode = ""
         self.size_px = 30
+        self.zoom = 1.0                       # sobre el encaje
+        self.center: QPointF | None = None    # punto de la foto (px) en el centro; None = encajada
         self._pts: list[QPointF] = []
         self._hover: QPointF | None = None
+        self._pan: QPointF | None = None
+        self._space = False
 
     def set_images(self, orig: QImage | None, result: QImage | None) -> None:
+        src = result or orig
+        old = self.img or self.orig
+        if src is None or old is None or (src.width(), src.height()) != (old.width(), old.height()):
+            self.zoom, self.center = 1.0, None        # otra foto: encajada
         self.orig, self.img = orig, result
         self.update()
+
+    # ------------------------------------------------------------------ vista
+    def _fit(self) -> float:
+        src = self.img or self.orig
+        return min((self.width() - 16) / src.width(), (self.height() - 16) / src.height())
 
     def _rect(self) -> QRectF:
         src = self.img or self.orig
         if src is None:
             return QRectF()
         w, h = src.width(), src.height()
-        f = min((self.width() - 16) / w, (self.height() - 16) / h)
-        return QRectF((self.width() - w * f) / 2, (self.height() - h * f) / 2, w * f, h * f)
+        f = self._fit() * self.zoom
+        c = self.center or QPointF(w / 2, h / 2)
+        return QRectF(self.width() / 2 - c.x() * f, self.height() / 2 - c.y() * f, w * f, h * f)
+
+    def to_image(self, q: QPointF) -> QPointF:
+        r = self._rect()
+        src = self.img or self.orig
+        return QPointF((q.x() - r.left()) / r.width() * src.width(), (q.y() - r.top()) / r.height() * src.height())
+
+    def zoom_at(self, q: QPointF, factor: float) -> None:
+        """Acerca (factor > 1) o aleja hacia el punto `q` de la pantalla: ese punto de la foto no se mueve."""
+        src = self.img or self.orig
+        if src is None:
+            return
+        at = self.to_image(q)
+        z = min(self.MAX_ZOOM, max(1.0, self.zoom * factor))
+        if z <= 1.0001:
+            self.zoom, self.center = 1.0, None
+        else:
+            f = self._fit() * z
+            self.zoom = z
+            self.center = QPointF(at.x() - (q.x() - self.width() / 2) / f, at.y() - (q.y() - self.height() / 2) / f)
+        self.update()
+
+    def fit(self) -> None:
+        self.zoom, self.center = 1.0, None
+        self.update()
+
+    def _checker(self, p: QPainter, r: QRectF) -> None:
+        vis = r.intersected(QRectF(self.rect()))
+        if vis.isEmpty():
+            return
+        s = 12
+        i0, j0 = int((vis.left() - r.left()) // s), int((vis.top() - r.top()) // s)
+        i1, j1 = int((vis.right() - r.left()) // s) + 1, int((vis.bottom() - r.top()) // s) + 1
+        a, b = QColor(theme.LINE), QColor(theme.SURFACE)
+        p.save()
+        p.setClipRect(vis)
+        for j in range(j0, j1):
+            for i in range(i0, i1):
+                p.fillRect(QRectF(r.left() + i * s, r.top() + j * s, s, s), a if (i + j) % 2 else b)
+        p.restore()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -82,20 +141,14 @@ class CutoutCanvas(QWidget):
             p.setPen(QColor(theme.MUTED))
             p.drawText(self.rect(), Qt.AlignCenter, "Elige una foto")
             return
+        p.setRenderHint(QPainter.SmoothPixmapTransform, self.zoom < 3)   # de cerca, los píxeles tal cual
         if self.before or self.img is None:
             p.drawImage(r, self.orig or self.img)
         else:
             if self.bg == "white":
-                p.fillRect(r, Qt.white)
+                p.fillRect(r.intersected(QRectF(self.rect())), Qt.white)
             else:
-                p.save()
-                p.setClipRect(r)
-                s = 12
-                for j in range(int(r.height() // s) + 1):
-                    for i in range(int(r.width() // s) + 1):
-                        c = theme.LINE if (i + j) % 2 else theme.SURFACE
-                        p.fillRect(QRectF(r.left() + i * s, r.top() + j * s, s, s), QColor(c))
-                p.restore()
+                self._checker(p, r)
             p.drawImage(r, self.img)
         if self.mode and len(self._pts) > 0:
             col = QColor(theme.OK if self.mode == "add" else theme.DANGER)
@@ -107,19 +160,65 @@ class CutoutCanvas(QWidget):
             else:
                 for a, b in zip(self._pts, self._pts[1:]):
                     p.drawLine(a, b)
-        if self.mode and self._hover is not None:
+        if self.mode and self._hover is not None and self._pan is None:
             p.setPen(QPen(QColor(theme.TEXT), 1))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(self._hover, self.size_px, self.size_px)
+        if self.zoom > 1.0001:
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(QRectF(self.rect()).adjusted(8, 6, -8, -6), Qt.AlignRight | Qt.AlignTop,
+                       f"{self._fit() * self.zoom * 100:.0f} %  ·  doble clic: encajar")
+
+    # ------------------------------------------------------------------ ratón y teclas
+    def wheelEvent(self, e) -> None:
+        d = e.angleDelta().y()
+        if d:
+            self.zoom_at(e.position(), 1.25 ** (d / 120))
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        self.fit()
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Space and not e.isAutoRepeat():
+            self._space = True
+            self.setCursor(Qt.OpenHandCursor)
+        elif e.key() == Qt.Key_0:
+            self.fit()
+        elif e.key() in (Qt.Key_Plus, Qt.Key_Equal):
+            self.zoom_at(QPointF(self.width() / 2, self.height() / 2), 1.5)
+        elif e.key() == Qt.Key_Minus:
+            self.zoom_at(QPointF(self.width() / 2, self.height() / 2), 1 / 1.5)
+        else:
+            super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e) -> None:
+        if e.key() == Qt.Key_Space and not e.isAutoRepeat():
+            self._space = False
+            self.unsetCursor()
+        else:
+            super().keyReleaseEvent(e)
 
     def mousePressEvent(self, e) -> None:
+        pan = e.button() in (Qt.MiddleButton, Qt.RightButton) or \
+            (e.button() == Qt.LeftButton and (self._space or not self.mode))
+        if pan and self.zoom > 1.0001:
+            self._pan = e.position()
+            self.setCursor(Qt.ClosedHandCursor)
+            return
         if self.mode and e.button() == Qt.LeftButton and self._rect().contains(e.position()):
             self._pts = [e.position()]
             self.update()
 
     def mouseMoveEvent(self, e) -> None:
         self._hover = e.position()
-        if self._pts:
+        if self._pan is not None:
+            f = self._fit() * self.zoom
+            d = e.position() - self._pan
+            self._pan = e.position()
+            src = self.img or self.orig
+            c = self.center or QPointF(src.width() / 2, src.height() / 2)
+            self.center = QPointF(c.x() - d.x() / f, c.y() - d.y() / f)
+        elif self._pts:
             self._pts.append(e.position())
         self.update()
 
@@ -128,6 +227,10 @@ class CutoutCanvas(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._pan is not None:
+            self._pan = None
+            self.setCursor(Qt.OpenHandCursor) if self._space else self.unsetCursor()
+            return
         if not self._pts:
             return
         r = self._rect()
@@ -304,6 +407,7 @@ class CutoutPage(VK.Page):
 
     # ------------------------------------------------------------------ ajustes
     def _set(self, **kw) -> None:
+        self._alphas = []                                     # otros ajustes: deshacer trazo vuelve a recalcular
         self.s.update(kw)
         self.s = PM.clean_cutout(self.s) or dict(PM.CUTOUT_DEFAULTS)
         self.b_undo_st.setEnabled(bool(self.s["strokes"]))
@@ -314,12 +418,35 @@ class CutoutPage(VK.Page):
             self.timer.start()
 
     def _stroke(self, st: dict) -> None:
-        if st["op"] in ("add", "remove"):
-            self._set(strokes=self.s["strokes"] + [st])
+        """Un trazo se ve al momento: el pincel es lo último de `refine`, así que basta aplicarlo sobre la vista
+        previa que ya hay (da lo mismo que recalcularlo todo). Sin vista previa, se recalcula."""
+        if st["op"] not in ("add", "remove"):
+            return
+        if self.result is not None:
+            rgb, a = self.result
+            self._alphas = (getattr(self, "_alphas", []) + [a])[-UNDO_STEPS:]
+            self.s["strokes"] = self.s["strokes"] + [st]
+            self.s = PM.clean_cutout(self.s) or dict(PM.CUTOUT_DEFAULTS)
+            self.result = (rgb, C.apply_strokes(a.copy(), [self.s["strokes"][-1]]))
+            self.gen += 1                                     # lo que estuviera calculándose ya no vale
+            self.b_undo_st.setEnabled(True)
+            self.b_clear_st.setEnabled(True)
+            self._show()
+            return
+        self._set(strokes=self.s["strokes"] + [st])
 
     def _undo_stroke(self) -> None:
-        if self.s["strokes"]:
-            self._set(strokes=self.s["strokes"][:-1])
+        if not self.s["strokes"]:
+            return
+        if self.result is not None and getattr(self, "_alphas", None):
+            self.s["strokes"] = self.s["strokes"][:-1]
+            self.result = (self.result[0], self._alphas.pop())
+            self.gen += 1
+            self.b_undo_st.setEnabled(bool(self.s["strokes"]))
+            self.b_clear_st.setEnabled(bool(self.s["strokes"]))
+            self._show()
+            return
+        self._set(strokes=self.s["strokes"][:-1])
 
     def _before(self, on: bool) -> None:
         self.canvas.before = on
