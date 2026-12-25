@@ -223,6 +223,8 @@ def _text_svg(n: dict, c: str, st: str, ind: str) -> str:
         attrs += f' text-anchor="{anchor}"'
     if n.get("tracking"):
         attrs += f' letter-spacing="{_num(n["tracking"] / 1000 * n["size"])}"'
+    if n.get("word_spacing"):
+        attrs += f' word-spacing="{_num(n["word_spacing"] / 1000 * n["size"])}"'
     attrs += f' data-pf-lh="{_num(n.get("line_height", 1.2))}" xml:space="preserve"'
     lines = (n.get("text") or "").split("\n")
     body = ""
@@ -257,6 +259,8 @@ def _textpath_svg(n: dict, c: str, st: str, ind: str, defs: list | None) -> str:
         attrs += f' text-anchor="{anchor}"'
     if n.get("tracking"):
         attrs += f' letter-spacing="{_num(n["tracking"] / 1000 * n["size"])}"'
+    if n.get("word_spacing"):
+        attrs += f' word-spacing="{_num(n["word_spacing"] / 1000 * n["size"])}"'
     meta = {k: v for k, v in op.items() if k != "subs"}
     meta["subs"] = op["subs"]
     attrs += f' data-pf-onpath={quoteattr(json.dumps(meta, separators=(",", ":")))} xml:space="preserve"'
@@ -707,7 +711,7 @@ def length(s, ref: float = 100.0, default: float = 0.0) -> float:
 
 INHERITED = ("fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray",
              "fill-rule", "fill-opacity", "stroke-opacity", "color", "visibility", "font-family", "font-size",
-             "font-weight", "font-style", "text-anchor", "letter-spacing")
+             "font-weight", "font-style", "text-anchor", "letter-spacing", "word-spacing")
 OWN = ("opacity", "display")
 
 
@@ -1129,11 +1133,13 @@ class _Importer:
         st = self.style(p)
         ls = p.get("letter-spacing")
         tracking = (length(ls) / size * 1000) if ls not in (None, "normal") and size else 0.0
+        ws = p.get("word-spacing")
+        more = {"word_spacing": length(ws) / size * 1000} if ws not in (None, "normal", "0") and size else {}
         self.report.texts += 1
         return VM.text("\n".join(lines), x0, first_y if first_y is not None and not el.get("y") else y0, st,
                        family=family, size=size, weight=weight, italic=p.get("font-style") in ("italic", "oblique"),
                        align={"middle": "center", "end": "right"}.get(anchor, "left"), line_height=lh,
-                       tracking=tracking)
+                       tracking=tracking, **more)
 
     def shape(self, el, tag, p):
         g = el.get

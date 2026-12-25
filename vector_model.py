@@ -20,7 +20,8 @@ fill_rule). Tipos:
 - image    x, y, w, h, href (ruta de archivo o data: URI)
 - text     text (con saltos de línea), x, y (línea base de la primera línea, en el punto de anclaje), family, size,
            weight (100..900), italic, align (left/center/right), line_height (× el tamaño), tracking (milésimas de
-           em, como en Illustrator)
+           em, como en Illustrator) y, si no es 0, word_spacing (lo que se añade a cada espacio entre palabras, en milésimas
+           de em: líneas justificadas que llegan de un PDF)
 
 La geometría está en coordenadas locales del nodo; la transformación la lleva al sistema del padre.
 """

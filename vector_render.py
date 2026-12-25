@@ -61,12 +61,14 @@ def text_font(n: dict) -> QFont:
     tr = float(n.get("tracking", 0.0))
     if tr:
         f.setLetterSpacing(QFont.AbsoluteSpacing, tr / 1000.0 * _BASE_PX)
+    if n.get("word_spacing"):
+        f.setWordSpacing(float(n["word_spacing"]) / 1000.0 * _BASE_PX)
     return f
 
 
 @lru_cache(maxsize=512)
-def _text_path(txt, family, size, weight, italic, align, lh, tracking, x, y) -> QPainterPath:
-    n = {"family": family, "weight": weight, "italic": italic, "tracking": tracking}
+def _text_path(txt, family, size, weight, italic, align, lh, tracking, x, y, words=0.0) -> QPainterPath:
+    n = {"family": family, "weight": weight, "italic": italic, "tracking": tracking, "word_spacing": words}
     f = text_font(n)
     fm = QFontMetricsF(f)
     out = QPainterPath()
@@ -88,7 +90,7 @@ def _text_path(txt, family, size, weight, italic, align, lh, tracking, x, y) -> 
 def _text_key(n: dict) -> tuple:
     return (n.get("text") or "", n.get("family") or "Segoe UI", float(n.get("size", 48)), int(n.get("weight", 400)),
             bool(n.get("italic")), n.get("align", "left"), float(n.get("line_height", 1.2)),
-            float(n.get("tracking", 0.0)), float(n["x"]), float(n["y"]))
+            float(n.get("tracking", 0.0)), float(n["x"]), float(n["y"]), float(n.get("word_spacing", 0.0)))
 
 
 def text_qpath(n: dict) -> QPainterPath:
