@@ -1547,12 +1547,18 @@ en el dorsal. Son propuestas: tú dices sí o no a cada una.
 En **Buscar fotos** escribe el nombre o el dorsal. Salen sus fotos de todos los partidos del club. Las que están
 **Por confirmar** se miran de una en una.
 
-**Copiar sus fotos…** crea una carpeta con las que ya has exportado en Events. Son copias: no mueve ni borra nada. Si faltan
-algunas por exportar, te lo dice.
+**Copiar sus fotos…** crea una carpeta con las que ya has exportado en Events. Son copias: tus fotos no se tocan. Si faltan
+algunas por exportar, te lo dice. No copia las que has descartado en Events ni aquellas donde también sale alguien que ha dicho
+que no.
+
+Puedes repetirlo cuando quieras: las que ya están no se duplican, y las que has vuelto a exportar se cambian por la nueva.
 
 ## 5. Los permisos
 En **Privacidad** apuntas quién ha dado permiso. Si el jugador es menor, hace falta decir quién firma: su padre, su madre o su
 tutor.
+
+Si alguien lo retira después, Sports te dice qué copias hay hechas y las puede mandar a la Papelera. En **Preparar las piezas**,
+su foto y su nombre dejan de salir. Lo que ya hayas entregado o publicado tienes que retirarlo tú.
 
 ## 6. Reconocer por la cara
 Viene encendido. En **Clasificar**, pulsa **Agrupar por caras…** y luego **Buscar las caras**: junta las fotos de cada persona
@@ -1567,7 +1573,8 @@ Si alguien no quiere, pulsa **No reconocer** en su fila: se borra lo que haya de
 apagarlo del todo, ve a Ajustes › Privacidad.
 
 ## Si una carpeta ha cambiado de sitio
-Aparece un aviso. **Buscar la carpeta…** le dice a Sports dónde está ahora.
+Aparece un aviso. En **Eventos**, elige la sesión y pulsa **Decir dónde está…**. No la quites y la vuelvas a enlazar: así no se
+pierde nada de lo que has hecho.
 """),
     dict(id="signage-rotular-una-furgoneta", title="Signage: rotular una furgoneta, de la propuesta al taller",
          envs=["graphics"], workspaces=["signage"], categories=["rotulacion"], level="inicial", minutes=15,
