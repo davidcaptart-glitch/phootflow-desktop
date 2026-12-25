@@ -340,6 +340,17 @@ def _colors(s, it):
 
 
 ROLES = ("bg", "shade", "word", "sub", "rule", "crest", "tag", "year", "team", "shadow", "reflection")
+# lo que se toca a mano en GRAPHICS y la serie no vuelve a pisar
+MANUAL = ("x", "y", "w", "h", "rot", "text", "size", "size_max", "color", "font", "stretch", "spacing", "opacity",
+          "hidden", "flip_x", "flip_y", "path")
+
+
+def manual(e: dict) -> dict:
+    """Lo cambiado a mano en una capa de la plantilla: lo que ya no es como la dejó la serie."""
+    made = (e.get("champ") or {}).get("made")
+    if not isinstance(made, dict):
+        return {}
+    return {k: copy.deepcopy(e.get(k)) for k in MANUAL if k in made and e.get(k) != made[k]}
 
 
 def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -> dict:
@@ -398,24 +409,47 @@ def build(s: dict, it: dict, d: dict | None = None, folder: str | None = None) -
     if under:
         i = fresh["elements"].index(team)
         fresh["elements"][i:i] = under
+    for e in fresh["elements"]:
+        if (e.get("champ") or {}).get("role") in ROLES:
+            e["champ"]["made"] = {k: copy.deepcopy(e.get(k)) for k in MANUAL}
     fresh["name"] = f"{TEMPLATE} · {label(s, it)}"
     fresh["series"] = {"id": s["id"], "item": it["id"]}
     if d is None:
         G.sync_page(fresh)
         return fresh
-    # ya existía: se cambian solo las capas de la plantilla, en su sitio; lo añadido a mano se queda
+    # ya existía: se cambian solo las capas de la plantilla, en su sitio; lo añadido a mano se queda, y lo cambiado a
+    # mano en una capa de la plantilla (sitio, tamaño, texto, letra, color…) también: cada capa recuerda cómo la dejó
+    # la serie (`made`) y lo que ya no coincide es de quien lo tocó
     old = [e for e in d["elements"] if (e.get("champ") or {}).get("role") not in ROLES]
-    keep_pos = {}
+    prev: dict = {}
     for e in d["elements"]:
         r = (e.get("champ") or {}).get("role")
-        if r in ("crest", "tag", "year") and e.get("moved"):
-            keep_pos[r] = {k: e[k] for k in ("x", "y", "w", "h", "rot") if k in e}
+        if r in ROLES:
+            prev.setdefault(r, []).append(e)
+    seen: dict = {}
     new_els = []
+    team_new = next((e for e in fresh["elements"] if (e.get("champ") or {}).get("role") == "team"), None)
+    team_box = dict(team_new) if team_new else None
     for e in fresh["elements"]:
         r = (e.get("champ") or {}).get("role")
-        if r in keep_pos:
-            e.update(keep_pos[r])
+        k = seen.get(r, 0)
+        seen[r] = k + 1
+        o = (prev.get(r) or [None] * (k + 1))[k] if len(prev.get(r) or []) > k else None
+        if o is not None and r not in ("shadow", "reflection"):
+            hand = manual(o)
+            if r == "team" and "path" in hand:
+                hand.pop("path")                         # la imagen la pone la serie (luz de STUDIO, recorte)
+            e.update(hand)
         new_els.append(e)
+    if team_new and team_box and any(team_new[k] != team_box[k] for k in ("x", "y", "w", "h")):
+        kx = team_new["w"] / max(1e-6, team_box["w"])    # el equipo movido o escalado a mano: su sombra y reflejo, con él
+        ky = team_new["h"] / max(1e-6, team_box["h"])
+        for e in new_els:
+            if (e.get("champ") or {}).get("role") in ("shadow", "reflection"):
+                e["x"] = team_new["x"] + (e["x"] - team_box["x"]) * kx
+                e["y"] = team_new["y"] + (e["y"] - team_box["y"]) * ky
+                e["w"] *= kx
+                e["h"] *= ky
     d["elements"] = new_els + old
     d["w"], d["h"], d["unit"] = fresh["w"], fresh["h"], fresh.get("unit", d.get("unit"))
     d["name"], d["series"] = fresh["name"], fresh["series"]

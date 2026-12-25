@@ -139,6 +139,50 @@ class TestTeamSeries(unittest.TestCase):
             sb = next(e for e in db["elements"] if (e.get("champ") or {}).get("role") == "shadow")
             self.assertAlmostEqual(sb["x"] - sa["x"], -0.037 * db["w"], 1)    # la sombra va con él
 
+    def test_update_never_overwrites_hand_work(self):
+        """Lo hecho a mano —la máscara del pincel, el sitio del equipo, el texto, el escudo movido— no se pisa al
+        poner al día la serie; lo que no se tocó sí se pone al día."""
+        import hashlib
+        import graphics_engine as G
+        from PIL import Image
+        cfg = tempfile.mkdtemp()
+        s = TS.new()
+        s["size"] = "screen"
+        cut = _cut(os.path.join(cfg, "a.png"))
+        mask = os.path.join(cfg, "a_mascara.png")
+        Image.open(cut).getchannel("A").save(mask)
+        it = TS.add_team(s, cut, "Alevín", sub="mixto", mask=mask)
+        TS.update_all(s, cfg)
+        d = G.load(it["design"])
+        by = {(e.get("champ") or {}).get("role"): e for e in d["elements"]}
+        team0 = dict(by["team"])
+        sh0 = dict(next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "shadow"))
+        by["team"]["x"] += 120                                      # a mano en GRAPHICS
+        by["word"]["text"] = "ALEVÍN B"
+        by["crest"]["y"] += 30
+        d["elements"].append(G.shape_el(d, "rect", x=10, y=10, w=50, h=50, name="Mío"))
+        with open(it["design"], "w", encoding="utf-8") as f:
+            __import__("json").dump(d, f)
+        msha = hashlib.sha256(open(mask, "rb").read()).hexdigest()
+        it["sub"] = "femenino"                                      # y cambia algo de la serie
+        s["season"] = "27/28"
+        TS.update_all(s, cfg)
+        d = G.load(it["design"])
+        by = {(e.get("champ") or {}).get("role"): e for e in d["elements"]}
+        self.assertAlmostEqual(by["team"]["x"], team0["x"] + 120, 3)
+        sh = next(e for e in d["elements"] if (e.get("champ") or {}).get("role") == "shadow")
+        self.assertAlmostEqual(sh["x"], sh0["x"] + 120, 1)             # la sombra, con el equipo
+        self.assertEqual(by["word"]["text"], "ALEVÍN B")
+        self.assertEqual(by["sub"]["text"], "FEMENINO")                 # lo no tocado, al día
+        self.assertEqual(by["year"]["text"], "27/28")
+        self.assertTrue(any(e.get("name") == "Mío" for e in d["elements"]))
+        self.assertEqual(hashlib.sha256(open(mask, "rb").read()).hexdigest(), msha)   # la máscara, intacta
+        TS.update_all(s, cfg)                                       # y sigue así la vez siguiente
+        d2 = G.load(it["design"])
+        b2 = {(e.get("champ") or {}).get("role"): e for e in d2["elements"]}
+        self.assertEqual((b2["team"]["x"], b2["word"]["text"], b2["crest"]["y"]),
+                         (by["team"]["x"], by["word"]["text"], by["crest"]["y"]))
+
     def test_mist_paints_two_soft_layers(self):
         import graphics_textfx as FXT
         el = {"type": "text", "text": "AB", "x": 0, "y": 0, "w": 400, "h": 200, "size": 120, "font": "Impact",
