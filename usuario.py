@@ -130,7 +130,7 @@ def copies_row(state: dict, offline: bool = False, mirror=None, now: float | Non
     if last:
         return Row("copies", OK, "Todo copiado", f"Última copia, {ago(last, now)}")
     if mirror is not None:
-        return Row("copies", OK, "Todo copiado", "Tu nube y este equipo están iguales")
+        return Row("copies", OK, "Todo copiado", "Al día en el último repaso de tu nube")
     return Row("copies", OFF, "Aún no hay copias", "Empiezan al terminar un trabajo")
 
 

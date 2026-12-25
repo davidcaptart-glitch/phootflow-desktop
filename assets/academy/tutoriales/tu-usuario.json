@@ -1,0 +1,40 @@
+{
+ "id": "tu-usuario",
+ "schema": 1,
+ "title": "Tu usuario: licencia, nube y copias de un vistazo",
+ "summary": "Arriba a la derecha está tu inicial. Un punto de color dice cómo van tus copias y, al pulsarla, ves tu licencia, tu nube y lo que falta por copiar.",
+ "body_md": "## El punto de color\nTu inicial está siempre arriba a la derecha. El punto es **verde** si todo está copiado, **ámbar** si falta algo o\nhay que mirar tu licencia o tu nube, y **gris** si no hay copias o no hay conexión. Si sale una silueta, pulsa y\nelige **Pon tu nombre…**.\n\n## El menú\n1. Pulsa tu inicial (o busca «Tu usuario» con Ctrl+K).\n2. Mira las líneas de arriba: tu licencia, tu nube y tus copias.\n3. Si falta algo por copiar, **Ver ›** dice qué archivos y por qué. Se copian solos: puedes seguir trabajando.\n4. **Almacenamiento y nube…** cambia dónde trabajas y qué se copia. **Ya uso PhootFlow en otro equipo…** te lleva a\n   conectar la misma nube para seguir aquí con ese trabajo.\n\n## Sin conexión\nPuedes seguir trabajando. Todo se guarda en este equipo y se copia al volver internet.",
+ "level": "inicial",
+ "minutes": 2,
+ "result": "Sabes de un vistazo si tu trabajo está copiado y dónde cambiar tu nube o tu licencia.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "shell"
+ ],
+ "workspaces": [],
+ "actions": [
+  "shell.user.menu",
+  "shell.settings.storage",
+  "shell.settings.account"
+ ],
+ "techniques": [
+  "cuenta",
+  "copias",
+  "nube"
+ ],
+ "programs": [
+  "Google Drive"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

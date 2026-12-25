@@ -664,6 +664,28 @@ Doble clic lo abre donde se edita (una foto en Studio, o en Edits si tiene capas
 botón **▾** junto a **Abrir** da las demás opciones, también «En su sesión de Events». También puedes
 arrastrar las miniaturas a cualquier lienzo.
 """),
+    dict(id="tu-usuario", title="Tu usuario: licencia, nube y copias de un vistazo",
+         envs=["shell"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=2,
+         techniques=["cuenta", "copias", "nube"], programs=["Google Drive"],
+         actions=["shell.user.menu", "shell.settings.storage", "shell.settings.account"],
+         summary="Arriba a la derecha está tu inicial. Un punto de color dice cómo van tus copias y, al pulsarla, ves "
+                 "tu licencia, tu nube y lo que falta por copiar.",
+         result="Sabes de un vistazo si tu trabajo está copiado y dónde cambiar tu nube o tu licencia.",
+         body_md="""## El punto de color
+Tu inicial está siempre arriba a la derecha. El punto es **verde** si todo está copiado, **ámbar** si falta algo o
+hay que mirar tu licencia o tu nube, y **gris** si no hay copias o no hay conexión. Si sale una silueta, pulsa y
+elige **Pon tu nombre…**.
+
+## El menú
+1. Pulsa tu inicial (o busca «Tu usuario» con Ctrl+K).
+2. Mira las líneas de arriba: tu licencia, tu nube y tus copias.
+3. Si falta algo por copiar, **Ver ›** dice qué archivos y por qué. Se copian solos: puedes seguir trabajando.
+4. **Almacenamiento y nube…** cambia dónde trabajas y qué se copia. **Ya uso PhootFlow en otro equipo…** te lleva a
+   conectar la misma nube para seguir aquí con ese trabajo.
+
+## Sin conexión
+Puedes seguir trabajando. Todo se guarda en este equipo y se copia al volver internet.
+"""),
     dict(id="library-nube", title="Library: dónde está cada archivo, liberar espacio y conflictos",
          envs=["shell"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=5,
          techniques=["almacenamiento", "nube", "copias"], programs=["Google Drive", "Lightroom"],
