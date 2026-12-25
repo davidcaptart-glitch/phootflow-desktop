@@ -37,6 +37,7 @@ class Host(GH.Host):
         self._own = None if journal else tempfile.TemporaryDirectory(prefix="pf_print3d_", ignore_cleanup_errors=True)
         self.ctx.work = os.path.join(os.path.dirname(journal), "trabajo") if journal else self._own.name
         self.trays: list[str] = []
+        self._why = (None, "")                                       # lo último que dijo `why_no_file` y de qué trabajo
         if d is not None:
             if self.order and self.snaps.get(self.order[-1][0]) == GH._canon(self._prep(copy.deepcopy(d))):
                 self.d = self._prep(d)
@@ -100,6 +101,8 @@ class Host(GH.Host):
         value = PC.apply(action_id, self.d, self.ctx, **args)
         if action_id not in PC.READ:
             self.commit(name)
+        elif action_id == "print3d.doc.check":
+            self.why_no_file()                                       # se calcula aquí, en el hilo del encargo: la ventana solo lo lee
         return AB.Result(True, "done", value)
 
     # ------------------------------------------------------------------ la batería
@@ -144,13 +147,24 @@ class Host(GH.Host):
     def outgoing(self) -> dict:
         d = self.snapshot()
         for x in d.get("pieces", ()):
+            x["name"] = PC.known_as(self.ctx, x)                     # antes de quitarle de dónde vino: de eso depende
             x.pop("from", None)
-            x["name"] = PC.known_as(self.ctx, x)
         return d
+
+    def uses(self, d: dict) -> list[tuple]:
+        n, why = len(d.get("trays") or ()), self._why[1] if self._why[0] == self.token() else ""
+        file = ("Para tu programa de impresión", "No habrá 3MF: " + why) if why else \
+            ("Para tu programa de impresión", ("Un 3MF en milímetros" if n == 1 else f"{n} archivos 3MF, uno por bandeja") + ". Los soportes y los ajustes los pones allí: PhootFlow no imprime.")
+        return [file, ("Para cambiarlo cuando quieras", "El trabajo, con cada pieza, su postura y su sitio en la bandeja", "layers")]
 
     # ------------------------------------------------------------------ guardar («Me lo quedo»)
     def why_no_file(self) -> str:
-        """Por qué no se prepara el 3MF; '' si se puede."""
+        """Por qué no se prepara el 3MF; '' si se puede. Mira todas las bandejas: puede tardar."""
+        why = self._look()
+        self._why = (self.token(), why)
+        return why
+
+    def _look(self) -> str:
         why = FE.blocked_path(self.module, "bandeja" + self.deliver)
         ent = FE._ent()
         if not why and ent is not None:                              # los espacios no entran en la versión gratuita

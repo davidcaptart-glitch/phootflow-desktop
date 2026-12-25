@@ -10,7 +10,9 @@ import free_export as FE
 from actions import registry as R
 from ai_system import print3d_host as PH
 from print3d import ai_core as PC
+from print3d import cards as K
 from print3d import job as J
+from tests import forms_parts as FP
 
 R.load_builtin()
 RESIN = {"id": "resina1", "name": "Resina (inventada)", "kind": "resin", "x_mm": 150, "y_mm": 90, "z_mm": 160, "layer_mm": 0.05, "lift_s": 6}
@@ -74,6 +76,83 @@ class Host(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.h.export_pdf(os.path.join(self.cfg, "a.3mf"))
         self.assertFalse(os.path.exists(os.path.join(self.cfg, "a.3mf")))
+
+
+class Real(unittest.TestCase):
+    """Piezas de verdad, guardadas en FORMS, en SCULPT y en otro trabajo de impresión."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = os.path.join(self.tmp, "cfg")
+        os.makedirs(self.cfg)
+        self.addCleanup(FE.set_source, None)
+        FE.set_source(lambda: None)
+        self.h = PH.Host(self.cfg, journal=os.path.join(self.tmp, "encargo", "pasos.jsonl"))
+        self.h.ctx.printers = [K.printer(RESIN)]
+
+    ok = Host.ok
+
+    @unittest.skipUnless(FP.HAS, FP.WHY)
+    def test_forms(self):
+        from forms import doc as FO
+        from forms import store as FST
+        form = FO.new_form("Placa", FP.plate()[0])
+        FST.STORE.save(self.cfg, form)
+        with open(FST.STORE.path_of(self.cfg, form["id"]), "rb") as f:
+            before = f.read()
+        row = self.ok("piece.sources")["pieces"]
+        self.assertEqual([(r["name"], r["from"]) for r in row], [("Placa", "FORMS")])
+        self.assertNotIn(self.cfg, str(row))
+        self.ok("doc.new")
+        got = self.ok("piece.add", source=row[0]["id"])["pieces"]
+        self.assertEqual(got[0]["size_mm"], [60.0, 40.0, 8.0])                # en mm y con la z de FORMS hacia arriba
+        self.ok("tray.place")
+        self.assertEqual(self.ok("doc.check")["counts"]["error"], 0)
+        with open(FST.STORE.path_of(self.cfg, form["id"]), "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    @unittest.skipUnless(FP.HAS, FP.WHY)
+    def test_forms_without_its_engine_is_said(self):
+        from unittest import mock
+
+        from forms import doc as FO
+        from forms import engine as EN
+        from forms import store as FST
+        FST.STORE.save(self.cfg, FO.new_form("Placa", FP.plate()[0]))
+        self.ok("doc.new")
+        with mock.patch.object(EN, "find", lambda: None), self.assertRaises(PC.ToolError) as e:
+            self.h.call("print3d.piece.add", {"source": self.ok("piece.sources")["pieces"][0]["id"]})
+        self.assertIn("Placa", str(e.exception))
+        self.assertEqual(self.h.d["pieces"], [])
+
+    def test_sculpt(self):
+        from sculpt import store as SST
+
+        from tests import sculpt_drawing as SD
+        fig, _d = SD.model(self.tmp, 6.0)
+        SST.save(self.cfg, fig)
+        row = self.ok("piece.sources")["pieces"]
+        self.assertEqual([r["from"] for r in row], ["SCULPT"])
+        self.ok("doc.new")
+        got = self.ok("piece.add", source=row[0]["id"])
+        self.assertTrue(got["ids"])
+        self.assertTrue(all(min(p["size_mm"]) > 0 for p in got["pieces"]))
+        self.ok("tray.place")
+        self.assertEqual(self.ok("doc.read")["document"]["without_place"], 0)
+
+    def test_another_job_and_file_names_stay_home(self):
+        ball = PC.samples(["bola"])[0]
+        old = J.new("Lo de ayer")
+        J.add(self.cfg, old, "Busto de Marta Ruiz", ball["pos"], ball["tri"], source={"path": "C:/x/Busto de Marta Ruiz.stl"})
+        J.STORE.save(self.cfg, old)
+        row = self.ok("piece.sources")["pieces"]
+        self.assertNotIn("Marta", str(row))
+        self.ok("doc.new")
+        got = self.ok("piece.add", source=row[0]["id"], copies=2)
+        self.assertNotIn("Marta", str(got) + str(self.ok("doc.check")) + str(self.h.outgoing()))
+        self.assertEqual(self.h.d["pieces"][0]["name"], "Busto de Marta Ruiz")          # en tu equipo, con su nombre
+        self.assertIn(("Busto de Marta Ruiz", row[0]["name"]), self.h.private_names())
 
 
 if __name__ == "__main__":

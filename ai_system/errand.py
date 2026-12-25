@@ -269,6 +269,19 @@ def cannot_do(text: str) -> str:
     return got[0] if len(got) == 1 else ", ".join(got[:-1]) + " y " + got[-1]
 
 
+# Cómo se le dice a la persona lo de un módulo que no hace diseños (lo que falta aquí se dice como siempre).
+WORDS = {"ws:print3d": {
+    "do": "Preparo las piezas", "thing": "las piezas", "none": "Aún no hay piezas preparadas", "stage": "Piezas", "name": "Impresión 3D", "page": "Bandeja",
+    "goes": "lo que escribes, los nombres y las medidas de las piezas, los datos de tus fichas de impresora y material, e imágenes de las piezas en la bandeja",
+    "kept": "El trabajo y su 3MF están guardados."}}
+_WORDS = {"do": "Hago el diseño", "thing": "el diseño", "none": "Aún no hay diseño", "stage": "Diseño", "name": "", "page": "Página", "goes": "",
+          "kept": "El diseño y su PDF están guardados."}
+
+
+def words(module: str) -> dict:
+    return {**_WORDS, **WORDS.get(module, {})}
+
+
 def small_mode(provider, errand) -> bool:
     """Paso a paso para un modelo pequeño (small.py): en los módulos que tienen sus pasos (Graphics y Vector)."""
     return bool(getattr(provider, "small", False)) and errand.module in SM.MODULES
@@ -495,7 +508,7 @@ class Runner:
 
     def _look(self, call: PV.Call) -> PV.Result:
         if self.host.d is None:
-            return PV.Result(call.id, json.dumps({"ok": False, "text": "Aún no hay diseño: créalo primero."},
+            return PV.Result(call.id, json.dumps({"ok": False, "text": words(self.e.module)["none"] + ": créalo primero."},
                                                  ensure_ascii=False), True)
         if not getattr(self.p, "vision", True):
             m = prefix(self.e.module) if self.e.module == "vector" or self.e.module.startswith("ws:") else "graphics"
@@ -533,7 +546,7 @@ class Runner:
         outside = cannot_do(self.e.text)
         if outside:
             txt += (f"\n\nNota de PhootFlow: ya le he dicho a la persona que {outside} no lo haces tú. No preguntes "
-                    "por eso: haz solo el diseño.")
+                    f"por eso: haz solo {words(self.e.module)['thing']}.")
         parts = []
         if self.atts:
             parts = self._attach_parts(list(self.atts.values()))
@@ -605,7 +618,7 @@ class Runner:
             e.messages.append(self._first_message())
             outside = cannot_do(e.text)
             if outside:                             # lo dice PhootFlow, sea cual sea el modelo, y no se pregunta
-                self._emit("say", f"Hago el diseño; {outside} no lo hago yo: eso lo haces tú cuando quieras.")
+                self._emit("say", f"{words(e.module)['do']}; {outside} no lo hago yo: eso lo haces tú cuando quieras.")
         elif user_text is not None:
             last = e.messages[-1]
             if e.question and e.question.get("call_id"):
@@ -888,14 +901,14 @@ class Runner:
             check = r.value if r.ok else None
         errors = [i for i in (check or {}).get("issues", []) if i.get("severity") == "error"]
         if self.host.d is None or errors:
-            why = "Aún no hay diseño." if self.host.d is None else "La comprobación tiene errores: " + "; ".join(
+            why = words(e.module)["none"] + "." if self.host.d is None else "La comprobación tiene errores: " + "; ".join(
                 str(i.get("text", ""))[:120] for i in errors[:5])
             e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": False, "text": why,
                                                                            "data": check, "note": DATA_NOTE},
                                                                           ensure_ascii=False), True)]))
             self._refused = getattr(self, "_refused", 0) + 1
             if self._refused > FINISH_TRIES:         # si no, cada «termina» rechazado volvía a empezar sin fin
-                return self._stop(STOPPED, "No consigo dejar el diseño sin errores: " + why[:300], "other")
+                return self._stop(STOPPED, f"No consigo dejar {words(e.module)['thing']} sin errores: " + why[:300], "other")
             return self._run(None) if not self.cancelled() else self._stop(PAUSED, "En pausa.")
         e.messages.append(PV.Msg(PV.USER, [PV.Result(c.id, json.dumps({"ok": True}))]))
         e.summary = str(args.get("summary", ""))[:1200]
@@ -924,7 +937,7 @@ class Runner:
         """La persona va a retocar el diseño a mano: el encargo se para, lo guarda como un diseño de Graphics y ya no
         lo toca hasta `take_back`. Devuelve la ruta para abrirlo en su módulo."""
         if self.host.d is None:
-            raise ValueError("Aún no hay diseño.")
+            raise ValueError(words(self.e.module)["none"] + ".")
         self._wait_idle()
         from ai_system import graphics_host as GH
         res = self.e.results[0] if self.e.results else {}
@@ -979,6 +992,8 @@ class Runner:
         pdf = self._pdf(pdf_dir or os.path.join(Errand.folder(self.cfg, self.e.id), "entrega"))
         if pdf:
             res["pdf"] = pdf
+        elif self.host.place_name:                   # la ventana dice por qué no hay archivo
+            res["no_file"] = f"Guardado, sin su {self.host.deliver_name}: {self._no_pdf or 'no se ha podido preparar.'}"
         more = self.host.save_outputs()              # combinar datos, campaña: documentos nuevos, nunca encima
         if more:
             res["more"] = more

@@ -192,7 +192,7 @@ class EngineOrder(AO.BaseOrder):
             n, cur = h.pages(), int(getattr(h.ctx, "page", d.get("page", 0)) or 0)
             pieces = (AO.Piece("doc", d.get("name") or "Diseño", e.module, h.size_label(),
                                "ok" if phase in (AO.DONE, AO.KEPT) else "now",
-                               f"Página {cur + 1} de {n}" if n > 1 else "",
+                               f"{ER.words(e.module)['page']} {cur + 1} de {n}" if n > 1 else "",
                                e.steps, self.touched if phase == AO.WORKING else (),
                                e.handed.get("path", "") or (e.results[0].get("path", "") if e.results else ""),
                                bool(e.handed)),)
@@ -201,7 +201,7 @@ class EngineOrder(AO.BaseOrder):
             steps = steps[:-1] + (replace(steps[-1], state="now"),)
         n = {AO.ASKING: 0, AO.CHOOSING: 1, AO.WORKING: 2, AO.STOPPED: 2, AO.PROBLEM: 2, AO.DONE: 3}.get(phase, 4)
         stages = tuple(AO.Step(t, "ok" if i < n else ("wait" if phase in AO.WAITING or phase == AO.DONE else "now")
-                               if i == n else "no") for i, t in enumerate(STAGES))
+                               if i == n else "no") for i, t in enumerate((*STAGES[:2], ER.words(e.module)["stage"], *STAGES[3:])))
         extra = {}
         if "files" in AO.OrderState.__dataclass_fields__ and self.r.atts:
             import ai_order_files as AF
@@ -218,12 +218,13 @@ class EngineOrder(AO.BaseOrder):
                     delivery=self._delivery(phase))
 
     def _egress(self, phase: str) -> AO.Egress:
+        goes = ER.words(self.r.e.module)["goes"] or GOES
         if not self.r.e.messages:
-            return AO.Egress("none", "Aún no ha salido nada.", f"Al empezar irá a {self.dest}: {GOES}.")
+            return AO.Egress("none", "Aún no ha salido nada.", f"Al empezar irá a {self.dest}: {goes}.")
         extra = (". De tus adjuntos: " + "; ".join(self.r.sent_files)) if self.r.sent_files else ""
         if phase == AO.WORKING:
-            return AO.Egress("now", f"Saliendo ahora a {self.dest}:", GOES + extra + ".")
-        return AO.Egress("sent", f"Ha salido a {self.dest}:", GOES + extra + ".")
+            return AO.Egress("now", f"Saliendo ahora a {self.dest}:", goes + extra + ".")
+        return AO.Egress("sent", f"Ha salido a {self.dest}:", goes + extra + ".")
 
     def _spend(self) -> AO.Spend:
         b = self.svc.budget()
@@ -270,10 +271,13 @@ class EngineOrder(AO.BaseOrder):
                  AO.Use("Para compartir", "PDF del diseño, a su tamaño")),
                 AO.Use("Para cambiarlo cuando quieras", "El diseño, con cada texto y cada foto por separado", "layers"))
         res = e.results[0] if e.results else {}
+        uses = tuple(AO.Use(*u) for u in self.r.host.uses(d)) or uses
         title = "Guardado." if phase == AO.KEPT else "Está terminado. Míralo y decide."
         lines = tuple(x for x in (e.summary,) if x)
         if phase == AO.KEPT and res.get("pdf"):
-            lines += ("El diseño y su PDF están guardados.",)
+            lines += (ER.words(e.module)["kept"],)
+        elif phase == AO.KEPT and res.get("no_file"):
+            lines += (res["no_file"],)
         more = self.r.host.extra_outputs()
         if more:
             names = ", ".join(f"«{x.get('name') or 'Sin título'}»" for x in more[:6]) + ("…" if len(more) > 6 else "")
@@ -548,7 +552,7 @@ class Service:
         pid, _t = self._split(tier)
         prov = self._prov(pid) if tier else self.provider_fn(self.settings, self.cfg)
         dest = getattr(prov, "destination", lambda: "el proveedor")()
-        t = f"Al encargar irá a {dest} {GOES}."
+        t = f"Al encargar irá a {dest} {ER.words(mod)['goes'] or GOES}."
         if getattr(prov, "local", False):
             t = "Al encargar no sale nada de tu equipo: lo hace la IA que tienes instalada."
         atts = [f for f in files or () if hasattr(f, "payload")]
@@ -568,7 +572,7 @@ class Service:
         out = MC.out_of_scope(text or "", short=True)
         if out:                                         # «…y mándalo por correo»: antes de encargar, no después
             notes.append(out)
-        what = " ".join(["Hago el diseño."] + notes) if notes else ""   # lámina IAChat8: corto, en gris
+        what = " ".join([ER.words(mod)["do"] + "."] + notes) if notes else ""   # lámina IAChat8: corto, en gris
         return AO.Draft(can=True, what=what, egress=AO.Egress("none", "Aún no ha salido nada.", t), photos=photos,
                         month=month, cap=cap, **kw)
 

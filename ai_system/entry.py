@@ -203,12 +203,20 @@ def describe_files(paths) -> list[dict]:
     return out
 
 
+def _do(module: str) -> str:
+    t = ER.words(module)["do"]
+    return t[:1].lower() + t[1:]
+
+
 def notice(provider_name: str, errand: ER.Errand, limits: dict) -> dict:
     """El aviso de qué sale y a quién, antes de la primera llamada (D-165)."""
     goes = ["Lo que has escrito, tal cual.",
             "La conversación con la IA mientras trabaja.",
             "Los datos del diseño que va haciendo: textos, medidas, colores y fuentes; sin rutas de archivos.",
             "Miniaturas del diseño con las fotos tapadas en gris, para que vea cómo queda."]
+    if ER.words(errand.module)["goes"]:
+        goes = goes[:2] + ["Los nombres y las medidas de las piezas y los datos de tus fichas de impresora y material; sin rutas ni nombres de archivo.",
+                           "Imágenes de las piezas en la bandeja, para que vea cómo queda."]
     never = ["Las fotos, los RAW y los archivos que has soltado (solo se dice «foto 1, horizontal»).",
              "Caras, personas, menores ni lo privado de LIBRARY.",
              "Tu clave, tus carpetas ni nada de otros documentos."]
@@ -271,10 +279,10 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
         e.attachments = [AX.to_store(a) for a in atts]
     e.photos = bool(photos)
     if rest:
-        e.limits = f"De este encargo aún no sé {rest}: hago el diseño y te digo hasta dónde llego."
+        e.limits = f"De este encargo aún no sé {rest}: {_do(module)} y te digo hasta dónde llego."
     out = MC.out_of_scope(text or "", short=True)
     if out:                                    # «…y mándalo por correo»: lo hace la persona, y se le dice
-        e.limits = (e.limits + " " if e.limits else "") + "Hago el diseño. " + out
+        e.limits = (e.limits + " " if e.limits else "") + ER.words(module)["do"] + ". " + out
     e.save(cfg_dir)
     return Start(True, "", module, r, e, notice(prov.destination(), e, b.limits()))
 

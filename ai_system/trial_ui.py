@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QLineEdit,
 from ai_system import battery as BT
 from ai_system import budget as BU
 from ai_system import entry as EN
+from ai_system import errand as ER
 from ai_system import keys as KY
 from ai_system import tiers as TI
 
@@ -174,7 +175,7 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
 
     for mod in EN.TRIAL_MODULES:
         ok = BT.passed(cfg_dir, mod)
-        name = mod.capitalize()
+        name = ER.words(mod)["name"] or mod.capitalize()
         if ok:
             st = BT.last(cfg_dir, mod)
             how = TI.NAMES.get(st.get("tier", ""), "") or st.get("model", "")

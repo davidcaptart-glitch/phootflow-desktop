@@ -179,6 +179,10 @@ class Host:
         import free_export as FE
         return FE.blocked_path(self.module, "diseño" + self.deliver)
 
+    def uses(self, d: dict) -> list[tuple]:
+        """[(para qué, con qué)] de la entrega, si no son las de un diseño."""
+        return []
+
     def extra_outputs(self) -> list:
         """Documentos nuevos que ha dado una herramienta además del del encargo (Flow: combinar, campaña)."""
         return []
