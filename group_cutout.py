@@ -176,11 +176,12 @@ def _keep_group(a: np.ndarray, objs) -> np.ndarray:
     return np.where(near, a, 0).astype(np.float32)
 
 
-def decontaminate(rgb: np.ndarray, a: np.ndarray) -> np.ndarray:
-    """El color del borde sin el del fondo: F = (I − (1 − α)·B) / α, con B = el fondo de alrededor."""
+def decontaminate(rgb: np.ndarray, a: np.ndarray, sig: float | None = None) -> np.ndarray:
+    """El color del borde sin el del fondo: F = (I − (1 − α)·B) / α, con B = el fondo de alrededor. `sig`: el radio
+    del fondo de alrededor (por defecto, según el tamaño; un trozo pasa el de la foto entera)."""
     img = rgb.astype(np.float32)
     bgw = (1.0 - a) ** 2
-    sig = max(2.0, max(a.shape) / 300.0)
+    sig = sig or max(2.0, max(a.shape) / 300.0)
     num = cv2.GaussianBlur(img * bgw[..., None], (0, 0), sig)
     den = cv2.GaussianBlur(bgw, (0, 0), sig)[..., None]
     B = num / np.maximum(den, 1e-4)

@@ -161,6 +161,12 @@ class TestBrushPen(unittest.TestCase):
         QTest.touchEvent(self.c, SCREEN).release(0, QPoint(250, 300)).release(1, QPoint(450, 300)).commit()
         self.assertGreater(self.c.scale, s0 * 1.5)
         self.assertFalse(self.ed.edited())
+        from PySide6.QtCore import QPointF
+        s1, o1 = self.c.scale, self.c.off.x()
+        self.assertTrue(self.c.tablet_gesture(QPointF(400, 300), 30, 0, 1.0))   # el puente de la tableta
+        self.assertAlmostEqual(self.c.off.x(), o1 + 30)
+        self.c.tablet_gesture(QPointF(400, 300), 0, 0, 2.0)
+        self.assertAlmostEqual(self.c.scale, s1 * 2)
 
 
 if __name__ == "__main__":

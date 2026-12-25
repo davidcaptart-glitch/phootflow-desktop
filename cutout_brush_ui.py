@@ -71,7 +71,7 @@ class BrushCanvas(QWidget):
         self._comp_arr = np.zeros((h, w, 4), np.uint8)
         self._comp_arr[..., 3] = 255
         self._make_bg()
-        self.refresh()
+        self.refresh(clean=True)
         self.fit()
 
     def _make_bg(self):
@@ -96,8 +96,9 @@ class BrushCanvas(QWidget):
             self._make_bg()
             self.refresh()
 
-    def refresh(self, box=None):
-        """Recompone (todo o solo `box`) con el fondo elegido."""
+    def refresh(self, box=None, clean: bool = True):
+        """Recompone (todo o solo `box`) con el fondo elegido. `clean`: sin el cerco de color del fondo viejo en el
+        borde (como saldrá al aplicar); mientras se pinta no, para ir rápido: se limpia al soltar."""
         if self.ed is None:
             return
         if box is None:
@@ -105,6 +106,13 @@ class BrushCanvas(QWidget):
         x0, y0, x1, y1 = box
         a = self.ed.alpha(box)[..., None]
         fg = self._rgb[y0:y1, x0:x1].astype(np.float32)
+        if clean:
+            import group_cutout as GC
+            sig = max(2.0, max(self.ed.w, self.ed.h) / 300.0)
+            p = int(sig * 4)
+            X0, Y0, X1, Y1 = max(0, x0 - p), max(0, y0 - p), min(self.ed.w, x1 + p), min(self.ed.h, y1 + p)
+            dc = GC.decontaminate(self._rgb[Y0:Y1, X0:X1], self.ed.alpha((X0, Y0, X1, Y1)), sig)
+            fg = dc[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0].astype(np.float32)
         out = fg * a + self._bg[y0:y1, x0:x1].astype(np.float32) * (1 - a)
         o = np.clip(out + 0.5, 0, 255).astype(np.uint8)
         self._comp_arr[y0:y1, x0:x1, 0] = o[..., 2]       # BGRA para Format_RGB32
@@ -206,7 +214,7 @@ class BrushCanvas(QWidget):
         box = self.ed.dab(x, y, r, hard, 1.0)
         self._last = (x, y, r, hard)
         if box:
-            self.refresh(box)
+            self.refresh(box, clean=False)
 
     def _move(self, pos, pressure=1.0):
         if self._last is None or self.ed is None:
@@ -217,7 +225,7 @@ class BrushCanvas(QWidget):
         box = self.ed.line((x0, y0), (x, y), r0, hard, 1.0, 1.0, r)
         self._last = (x, y, r, hard)
         if box:
-            self.refresh(box)
+            self.refresh(box, clean=False)
 
     def _release(self):
         if self._last is None or self.ed is None:
@@ -225,7 +233,7 @@ class BrushCanvas(QWidget):
         self._last = None
         box = self.ed.end()
         if box:
-            self.refresh(box)
+            self.refresh(box, clean=True)
         self.changed.emit()
 
     def close_lasso(self, mode=None):
@@ -354,6 +362,19 @@ class BrushCanvas(QWidget):
             self.update()
             self.view_changed.emit()
         e.accept()
+
+    def tablet_gesture(self, point: QPointF, dx: float, dy: float, factor: float) -> bool:
+        """Dos dedos desde el puente de la tableta: mover (dx, dy en píxeles de pantalla) y ampliar `factor`
+        alrededor de `point`."""
+        if self.ed is None:
+            return False
+        self.off = QPointF(self.off.x() + dx, self.off.y() + dy)
+        if factor and abs(factor - 1.0) > 1e-4:
+            self.zoom_at(QPointF(point), float(factor))
+        else:
+            self.update()
+            self.view_changed.emit()
+        return True
 
     # ------------------------------------------------------------------ teclado
     def keyPressEvent(self, e):
