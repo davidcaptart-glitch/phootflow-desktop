@@ -172,7 +172,7 @@ def crisp(y: np.ndarray, z: dict, feat: float = 1.0, hair: float = 0.7, skin: fl
     r = 2 * int(math.ceil(radius * 1.5)) + 1
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r))
     lo, hi = cv2.erode(l, ker), cv2.dilate(l, ker)                  # sin halos: nada más claro ni más oscuro que su entorno
-    room = 0.12 * (hi - lo)
+    room = 0.06 * (hi - lo)
     out = np.clip(out, lo - room, hi + room)
     return np.clip(y + (out - l)[..., None], 0, 1).astype(np.float32)
 
