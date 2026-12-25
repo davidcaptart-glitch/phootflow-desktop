@@ -109,6 +109,19 @@ class TemplateTexts(unittest.TestCase):
         self.assertIn("equipo 1", texts)                       # lo de la plantilla del equipo sigue contando
         self.assertIn("cd local categoria infantil", texts)
 
+    def test_hide_examples_in_one_step_keeps_them_in_layers(self):
+        d = C.new_design(C.Ctx(), template="Tarjeta de visita", brand=False)
+        before = sum(len(pg["elements"]) for pg in d["pages"])
+        self.assertIn("template_text", rules(d, "error"))
+        fix = next(i for i in C.check(d, C.Ctx())["issues"] if i["rule"] == "template_text")["fix"]
+        self.assertEqual(fix["tool"], "graphics.el.hide")                    # un arreglo concreto, con su id
+        r = C.hide_examples(d, C.Ctx())
+        self.assertGreater(r["count"], 0)
+        self.assertNotIn("template_text", rules(d))
+        self.assertEqual(sum(len(pg["elements"]) for pg in d["pages"]), before)   # ocultos, no borrados
+        with self.assertRaises(C.ToolError):
+            C.hide_examples(d, C.Ctx())
+
 
 class Fonts(unittest.TestCase):
     def test_a_template_never_leaves_a_font_that_is_not_installed(self):

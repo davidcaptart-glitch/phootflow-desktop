@@ -333,6 +333,10 @@ DESIGN = [
     _edit("el.hide", "Ocultar un elemento", "Lo que sobra (un texto de ejemplo, uno repetido, una forma que tapa) "
           "deja de verse y de exportarse; sigue en Capas. No se borra nada: borrar lo hace la persona.",
           {"id": _ID}),
+    _edit("page.hide_examples", "Ocultar los textos de ejemplo que sobran", "Oculta de una vez, en todas las "
+          "páginas, los textos que siguen con el de ejemplo de la plantilla. Siguen en Capas; no se borra nada. "
+          "Lo que la persona sí quiere, ponlo antes con graphics.el.set_text o graphics.page.fill.",
+          {}, {"hidden": "[{id, text}] lo que se ha ocultado", "count": "cuántos"}),
     _edit("el.style_text", "Dar estilo a un trozo del texto", "Negrita, cursiva, subrayado, color o tamaño "
           "propios para un trozo de un texto, buscado por lo que dice (no por posición); lo demás no cambia. Sin "
           "occurrence, todas las veces que sale.",

@@ -874,7 +874,9 @@ def design_issues(d: dict, page: int, els: list, wanted: str = "") -> list[dict]
             left = [x for x in lines if x in tpl]
             if left and (len(" ".join(left)) >= 0.5 * len(" ".join(lines)) or _norm_text(e.get("text", "")) in tpl):
                 out.append(_issue("template_text", "error", f"«{nm}» sigue con el texto de ejemplo de la plantilla: "
-                                  "cámbialo por el de la persona (graphics.el.set_text) o, si sobra, ocúltalo (graphics.el.hide).", page, e["id"]))
+                                  "cámbialo por el de la persona (graphics.el.set_text) o, si sobra, ocúltalo "
+                                  "(graphics.el.hide; graphics.page.hide_examples oculta de una vez todos los que "
+                                  "sobran).", page, e["id"], fix={"tool": "graphics.el.hide", "params": {"id": e["id"]}}))
             whole = _norm_text(e.get("text", ""))
             if len(whole.split()) >= 2:
                 if whole in seen:
@@ -1419,6 +1421,26 @@ def hide(d, ctx: Ctx, id: str) -> dict:
             raise ToolError(f"«{G.layer_name(el)[:30]}» ya está oculto.")
         el["hidden"] = True
     return _edit(d, ctx, id, fn)
+
+
+def hide_examples(d, ctx: Ctx) -> dict:
+    """Oculta de una vez, en todas las páginas, los textos que siguen con el de ejemplo de la plantilla (los que la
+    comprobación da por template_text). Siguen en Capas; nada se borra. Para lo que la persona sí quiere, antes
+    graphics.el.set_text o graphics.page.fill."""
+    d = _need(d)
+    ids = {i["element"] for i in check(d, ctx)["issues"] if i.get("rule") == "template_text" and i.get("element")}
+    if not ids:
+        raise ToolError("No queda ningún texto de ejemplo sin cambiar.")
+    G.sync_page(d)
+    hidden = []
+    for els in [d.get("elements", [])] + [pg.get("elements", []) for pg in d.get("pages", [])]:
+        for el in els:
+            if el.get("id") in ids and not el.get("hidden"):
+                el["hidden"] = True
+                if el["id"] not in [h["id"] for h in hidden]:
+                    hidden.append({"id": el["id"], "text": str(el.get("text", ""))[:60]})
+    G.sync_page(d)
+    return {"hidden": hidden, "count": len(hidden), "select": [h["id"] for h in hidden]}
 
 
 def _spans(text: str, fragment: str, occurrence: int) -> list[tuple[int, int]]:
@@ -2052,7 +2074,7 @@ CHANGE = {
     "graphics.photo.adjust": photo_adjust, "graphics.photo.shade": shade, "graphics.photo.cut": cut_photo,
     "graphics.photo.uncut": uncut_photo, "graphics.photo.remove_background": remove_background,
     "graphics.photo.restore_background": restore_background,
-    "graphics.el.set_text": set_text, "graphics.el.hide": hide, "graphics.el.style_text": style_text,
+    "graphics.el.set_text": set_text, "graphics.el.hide": hide, "graphics.page.hide_examples": hide_examples, "graphics.el.style_text": style_text,
     "graphics.el.clear_text_styles": clear_text_styles, "graphics.el.set_box": set_box, "graphics.el.set_rotation": set_rotation,
     "graphics.el.set_order": set_order, "graphics.el.set_color": set_color, "graphics.el.set_font": set_font,
     "graphics.el.set_align": set_align, "graphics.el.set_opacity": set_opacity, "graphics.el.set_crop": set_crop,

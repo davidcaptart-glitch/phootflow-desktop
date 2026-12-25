@@ -27,7 +27,7 @@ STAGES = {
     START: ("graphics.templates.list", "graphics.templates.slots", "graphics.doc.new", "graphics_formats",
             "ask_person"),
     FILL: ("graphics.page.fill", "graphics.templates.slots", "graphics.doc.read", "graphics.doc.check",
-           "graphics.el.set_text", "graphics.el.hide", "graphics.el.add_text", "graphics.el.set_box", "graphics.el.set_color",
+           "graphics.el.set_text", "graphics.el.hide", "graphics.page.hide_examples", "graphics.el.add_text", "graphics.el.set_box", "graphics.el.set_color",
            "graphics.el.set_font", "graphics.el.add_shape", "graphics.page.background", "graphics.brand.add_logo",
            "graphics.brand.use_palette", "graphics.brand.use_fonts", "graphics.el.add_photo", "finish",
            "ask_person"),
