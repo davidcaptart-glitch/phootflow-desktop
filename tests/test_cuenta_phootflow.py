@@ -523,6 +523,18 @@ class PublicKey(Base):
         a.sign_out()
         self.assertTrue(any(c[0].endswith("/logout") for c in self.fake.calls))
 
+    def test_the_real_server_does_not_say_who_with_the_token(self):
+        a = self.account()
+        self.assertEqual(a.sign_in(timeout=10).email, self.fake.user["email"])
+        self.assertTrue(any(c[0] == "/auth/v1/user" for c in self.fake.calls))
+
+    def test_the_real_server_names_the_error_error_code(self):
+        a = self.account()
+        a.sign_in(timeout=10)
+        self.fake.force["/auth/v1/oauth/token"] = (400, b'{"code":400,"error_code":"refresh_token_not_found"}')
+        with self.assertRaises(CP.SessionRevoked):
+            a.access_token(force=True)
+
     def test_only_a_public_key_is_accepted(self):
         with open(os.path.join(self.dir, CP.CONFIG), "w", encoding="utf-8") as f:
             json.dump({"server": self.fake.url, "anon": "sb_" + "secret_x"}, f)

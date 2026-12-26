@@ -35,6 +35,7 @@ class FakeAuth:
         self.inactive = False            # la cuenta ya no está ACTIVE (ID-10)
         self.drop: dict = {}             # ruta -> cuántas respuestas perder tras hacerlo
         self.user = dict(USER)
+        self.token_user = False          # Supabase no manda la persona con el token de OAuth: se pide en /user
         self.extra_token: dict = {}      # campos añadidos a la respuesta de token (ataques)
         self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
         self.apikey = None                     # con una, la pide como Supabase
@@ -127,8 +128,9 @@ class FakeAuth:
         a, r = "acc_" + secrets.token_urlsafe(24), "ref_" + secrets.token_urlsafe(24)
         self.access[a] = family
         self.refresh[r] = {"family": family, "used": False}
-        out = {"access_token": a, "refresh_token": r, "token_type": "bearer", "expires_in": self.expires_in,
-               "user": self.user}
+        out = {"access_token": a, "refresh_token": r, "token_type": "bearer", "expires_in": self.expires_in}
+        if self.token_user:
+            out["user"] = self.user
         out.update(self.extra_token)
         return out
 

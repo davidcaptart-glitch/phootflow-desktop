@@ -120,6 +120,11 @@ def _code(v) -> str:
     return v if isinstance(v, str) and _CODE.match(v) else ""
 
 
+def _why(d: dict) -> str:
+    """El código del fallo: Supabase lo manda en `error_code`; OAuth, en `error`."""
+    return _code(d.get("error_code")) or _code(d.get("error"))
+
+
 # ---------------------------------------------------------------- configuración
 @dataclass(frozen=True)
 class Endpoints:
@@ -539,8 +544,12 @@ class Account:
             "client_id": self.client_id, "code_verifier": verifier}, opener=self.opener, apikey=self.anon)
         if status != 200:
             raise AccountError("El servidor no aceptó el inicio de sesión" +
-                               (f" ({c})" if (c := _code(tok.get("error"))) else ""))
-        new_id = Person.from_user(tok.get("user")).id if tok.get("user") else None
+                               (f" ({c})" if (c := _why(tok)) else ""))
+        if not tok.get("user") and isinstance(tok.get("access_token"), str):   # Supabase no dice quién es al dar el token
+            st, u = _request(ep.user, token=tok["access_token"], opener=self.opener, apikey=self.anon)
+            if st == 200:
+                tok["user"] = u
+        new_id = Person.from_user(tok.get("user")).id
         with self._lock:
             before = self._session()
         if before:
@@ -637,7 +646,7 @@ class Account:
             if status == 200:
                 s.pop("inflight", None)
                 self._store(tok, s)
-            elif status == 401 or (status == 400 and _code(tok.get("error")) in DEAD_GRANT):
+            elif status == 401 or (status == 400 and _why(tok) in DEAD_GRANT):
                 raise self._dead("lost" if lost else "ended")
             else:                                  # 403 de un proxy, 429, 4xx raros: no es robo, la sesión sigue
                 s.pop("inflight", None)

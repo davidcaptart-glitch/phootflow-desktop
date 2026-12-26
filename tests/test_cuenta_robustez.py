@@ -343,7 +343,7 @@ class SwitchAccount(Base):
     def test_renovar_con_otra_persona_se_rechaza(self):
         clock = Clock()
         a = self.signed(clock=clock)
-        self.fake.user = dict(USER, id="otra")
+        self.fake.user, self.fake.token_user = dict(USER, id="otra"), True
         clock.t += 3600
         with self.assertRaises(CP.AccountError):
             a.access_token()
