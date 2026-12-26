@@ -468,3 +468,41 @@ cifrado, dos personas, sin conexión, doble clic, licencia por clave, salir de l
 5. «Empezar de nuevo y traer mi nube»: lo que no se abre se aparta.
 6. Quitar `.antes` y `llave.olvidada-*` a la Papelera cuando la persona lo pida.
 7. Al encender: `ENABLED = True`, y revisar las dos pruebas que vigilan que está apagado.
+
+## 14. Hecho (26/12/2026): la clave recordada (D-464)
+
+Sustituye a «pedirla en cada apertura» del §13. Escrita bien una vez, este equipo la recuerda y PhootFlow entra solo,
+con un aviso que no bloquea: «Has entrado como Ana · este equipo recuerda tu clave hasta el 10 de enero», con «Bloquear».
+
+- **Dónde**: `storage/vault.py`, `Vault.remember` / `unlock_remembered` / `forget` / `remembered_until` /
+  `remember_days`. Lo recordado va en `<carpeta de la persona>/llave_recordada.bin`, cifrado con DPAPI del usuario de
+  Windows (`storage.secrets.SecretFile`, entropía propia). Nunca en claro. Si DPAPI falla, no se recuerda: se pide siempre.
+- **Qué se recuerda: la propia clave de datos (DEK)**. Con el cifrado puesto (`ENABLED`), lo recordado abre los datos
+  sin escribir nada. **Consecuencia: quien entre en la misma cuenta de Windows, en esos días, entra en PhootFlow y ve
+  los datos descifrados.** La protección durante esos días es la de la cuenta de Windows (su contraseña o Hello).
+  Fuera de esos días, o copiados los archivos a otro equipo u otro usuario de Windows, no se abre nada: DPAPI no se
+  descifra allí.
+- **Plazo**: Ajustes › Cuenta y licencia › «Pedir la clave»: siempre · cada 7 · **15 (por defecto)** · 30 días. Se cuenta
+  desde la última vez que se escribió la clave; cambiar la opción no alarga el plazo, y «Siempre» olvida ya.
+  El plazo se guarda en `llave.json` (`remember_days`).
+- **Se pide siempre, aunque no toque**:
+  - tras «Bloquear» (y olvida lo recordado);
+  - al salir de la cuenta o si la sesión se cerró desde la web: el estado `SIGNED_OUT` o `REVOKED` olvida (`Lock.gone`,
+    desde `usuario_ui.show_snapshot` y en cada `check`);
+  - al cambiar de persona (la otra persona siempre escribe la suya);
+  - si cambian la llave o la contraseña: la huella es persona + fecha de la llave + sal de la contraseña, y `reset`
+    olvida;
+  - si el reloj del PC vuelve atrás: anterior a la última apertura vista (`seen`) o al momento de recordarla;
+  - si lo recordado no se puede leer.
+- **Más de una persona en el equipo** (`storage.people`): no se recuerda nunca y la clave se pide en cada apertura, porque
+  comparten la sesión de Windows. Ajustes lo dice en una frase y desactiva la opción.
+- **Windows bloqueado (D-450)**: con la clave recordada y en plazo, bloquear Windows ya no la pide al volver. Para
+  desbloquear ya se ha escrito la de Windows, y al abrir PhootFlow entraría solo igual: pedirla sería incoherente.
+  Sin recordar (varias personas, «Siempre», caducada), se pide como antes.
+  El tiempo sin usar el equipo (Ajustes, apagado de fábrica) la sigue pidiendo y no olvida lo recordado. Escrita otra
+  vez, el plazo vuelve a contar.
+- **Pruebas**:
+  - `tests/test_storage_vault.py` `Remembered`, con reloj de mentira y sin esperar: 15 días, opciones, reloj atrás,
+    contraseña, otra persona, reset, ilegible, sin DPAPI, y que la DEK no está en claro en el archivo;
+  - `tests/test_usuario_clave.py` `WithAccount.test_remembered_*`, `test_signed_out_*`, `test_two_people_*`,
+    `test_windows_lock_and_bloquear` y `test_settings_row`.

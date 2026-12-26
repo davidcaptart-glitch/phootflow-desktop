@@ -37,6 +37,9 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 ENABLED = False                     # D-450: apagado hasta que exista la pantalla del desbloqueo
 KEYFILE = "llave.json"
 TRIES = "intentos.json"
+REMEMBERED = "llave_recordada.bin"  # D-464: la clave de datos de los días recordados, con DPAPI (nunca en claro)
+REMEMBER_DAYS = (0, 7, 15, 30)      # «Pedir la clave»: siempre · cada 7 · 15 · 30 días
+REMEMBER_DEFAULT = 15
 VERSION = 1
 MIN_PASSWORD = 6                    # D-450: seis letras o números, o más
 ARGON = {"memory_cost": 256 * 1024, "iterations": 3, "lanes": 4}     # KiB; medido: 0,37 s en el PC de David
@@ -321,6 +324,108 @@ class Vault:
         """Olvida la clave de datos (D-450: con Windows bloqueado o pasado el tiempo sin usarlo)."""
         self._dek = None
 
+    # ---- la clave recordada (D-464)
+    # Escrita bien una vez, se recuerda en este equipo con DPAPI del usuario de Windows: las aperturas siguientes entran
+    # solas hasta `days` días después. Lo recordado es la propia clave de datos: con el cifrado puesto, abre los datos.
+    # Por eso quien use la misma cuenta de Windows entra esos días (cifrado_local.md §14). Se olvida (y se pide la clave)
+    # al bloquear o salir, al cambiar de persona, si cambian la llave o la contraseña, si la sesión se cerró desde la
+    # web, si el reloj fue hacia atrás o si lo recordado no se puede leer; con más de una persona en el equipo, nunca se
+    # recuerda (comparten la sesión de Windows). Quien decide lo de la sesión y las personas es quien llama.
+    @property
+    def remember_days(self) -> int:
+        try:
+            n = int(self._read().get("remember_days", REMEMBER_DEFAULT))
+        except (VaultError, TypeError, ValueError):
+            return REMEMBER_DEFAULT
+        return n if n in REMEMBER_DAYS else REMEMBER_DEFAULT
+
+    def set_remember_days(self, days: int) -> None:
+        """«Pedir la clave». 0 = siempre: se olvida ya lo recordado. Cambiarlo no alarga lo recordado: vale desde la
+        última vez que se escribió la clave."""
+        if days not in REMEMBER_DAYS:
+            raise VaultError("Elige siempre, cada 7, 15 o 30 días")
+        d = self._read()
+        d["remember_days"] = days
+        self._write(d)
+        if days == 0:
+            self.forget()
+
+    def _remembered(self):
+        from storage.secrets import SecretFile
+        return SecretFile(os.path.join(self.folder, REMEMBERED), entropy=b"phootflow-vault remembered")
+
+    def _fingerprint(self, d: dict) -> str:
+        """Lo que, si cambia, obliga a pedir la clave: la llave (su fecha) y la contraseña (su sal)."""
+        p = d.get("password") or {}
+        return f"{d.get('person', '')}|{d.get('created', '')}|{p.get('salt', '')}"
+
+    def remember(self) -> bool:
+        """Con la llave abierta (recién escrita la clave): la recuerda `remember_days` días desde ahora. False si se pide
+        siempre o no se ha podido guardar (sin DPAPI: entonces se pide siempre)."""
+        dek = self._need()
+        try:
+            d = self._read()
+            days = self.remember_days
+            if days == 0:
+                self.forget()
+                return False
+            now = self.clock()
+            self._remembered().write({"v": 1, "dek": _b64(dek), "fp": self._fingerprint(d), "person": self.person,
+                                      "since": now, "seen": now})
+            return True
+        except Exception:  # noqa: BLE001 - recordar es una comodidad: si falla, se pide la clave
+            self.forget()
+            return False
+
+    def remembered_until(self) -> float | None:
+        """Hasta cuándo entra sola (hora del reloj) o None si no hay nada recordado que valga."""
+        r = self._check_remembered()
+        return None if r is None else r["since"] + self.remember_days * 86400
+
+    def _check_remembered(self) -> dict | None:
+        """Lo recordado si todavía vale; si no, lo olvida. Nunca lanza."""
+        f = self._remembered()
+        if not f.exists():
+            return None
+        try:
+            r = f.read() or {}
+            d = self._read()
+            days = self.remember_days
+            now = self.clock()
+            since, seen = float(r["since"]), float(r.get("seen", r["since"]))
+            ok = (days > 0 and r.get("person") == self.person and r.get("fp") == self._fingerprint(d)
+                  and now >= seen and now >= since and now < since + days * 86400 and len(_unb64(r["dek"])) == 32)
+        except Exception:  # noqa: BLE001 - no se puede leer: se pide la clave
+            ok = False
+        if not ok:
+            self.forget()
+            return None
+        return r
+
+    def unlock_remembered(self) -> bool:
+        """Al abrir: entra con lo recordado si todavía vale. True = abierta (y se anota que se ha visto esta hora, para
+        notar un reloj que vuelve atrás); False = hay que pedir la clave."""
+        r = self._check_remembered()
+        if r is None:
+            return False
+        self._dek = _unb64(r["dek"])
+        try:
+            r["seen"] = max(float(r.get("seen", 0)), self.clock())
+            self._remembered().write(r)
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    def forget(self) -> None:
+        """Olvida lo recordado: la próxima vez se pide la clave. Nunca lanza."""
+        try:
+            self._remembered().delete()
+        except Exception:  # noqa: BLE001
+            try:
+                os.replace(os.path.join(self.folder, REMEMBERED), os.path.join(self.folder, REMEMBERED + ".olvidada"))
+            except OSError:
+                pass
+
     def can_reset(self) -> bool:
         """¿Se puede olvidar esta llave y crear otra? Solo si nada de la carpeta está cifrado con ella (no hay
         `cifrado.json`): entonces no se pierde nada. Con datos cifrados, solo el código de recuperación."""
@@ -332,6 +437,7 @@ class Vault:
         if not self.can_reset():
             raise VaultError("Con tu trabajo ya cifrado, la clave olvidada solo se cambia con tu código de recuperación")
         self.lock()
+        self.forget()
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.clock()))
         for name in (KEYFILE, TRIES):
             src = os.path.join(self.folder, name)

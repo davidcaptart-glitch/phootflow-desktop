@@ -47,6 +47,89 @@ class Base(unittest.TestCase):
         return V.Vault(folder or self.dir, person, rnd=rnd, clock=self.clock, argon=FAST)
 
 
+class Remembered(Base):
+    """La clave recordada (D-464), con el reloj de mentira: nunca se espera de verdad."""
+    DAY = 86400
+
+    def opened(self, person="ana"):
+        v = self.vault(person)
+        v.create("luz2026")
+        self.assertTrue(v.remember())
+        v.lock()
+        return v
+
+    def test_fifteen_days_by_default_then_asks(self):
+        v = self.opened()
+        self.assertEqual(v.remember_days, 15)
+        self.clock.t += 14 * self.DAY
+        self.assertTrue(v.unlock_remembered())
+        self.assertTrue(v.unlocked)
+        v.lock()
+        self.clock.t += 1 * self.DAY + 1
+        self.assertFalse(v.unlock_remembered())
+        self.assertFalse(os.path.exists(os.path.join(self.dir, V.REMEMBERED)))   # caducada: olvidada
+
+    def test_it_is_the_data_key_and_never_in_clear(self):
+        v = self.opened()
+        dek = self.vault()
+        dek.unlock("luz2026")
+        with open(os.path.join(self.dir, V.REMEMBERED), "rb") as f:
+            raw = f.read()
+        self.assertNotIn(dek._dek, raw)
+        self.assertNotIn(V._b64(dek._dek).encode(), raw)
+        self.assertTrue(v.unlock_remembered())
+        self.assertEqual(v._dek, dek._dek)                                        # abre lo cifrado (con el cifrado)
+
+    def test_choices(self):
+        v = self.opened()
+        for days in (7, 30):
+            v.set_remember_days(days)
+            self.assertEqual(v.remember_days, days)
+        self.clock.t += 29 * self.DAY
+        self.assertTrue(v.unlock_remembered())
+        v.set_remember_days(7)                                                    # no alarga, cuenta desde entonces
+        self.assertFalse(v.unlock_remembered())
+        self.assertRaises(V.VaultError, v.set_remember_days, 10)
+        v.unlock("luz2026")
+        v.set_remember_days(0)                                                    # siempre
+        self.assertFalse(v.remember())
+        self.assertFalse(v.unlock_remembered())
+
+    def test_clock_back(self):
+        v = self.opened()
+        self.clock.t += self.DAY
+        self.assertTrue(v.unlock_remembered())
+        self.clock.t -= 60
+        self.assertFalse(v.unlock_remembered())
+
+    def test_password_changed_key_reset_or_other_person(self):
+        v = self.opened()
+        v.unlock("luz2026")
+        v.change_password("otra-clave")
+        v.lock()
+        self.assertFalse(v.unlock_remembered())                                   # la contraseña ha cambiado
+        v.unlock("otra-clave")
+        v.remember()
+        v.lock()
+        self.assertFalse(self.vault("leo").unlock_remembered())                   # otra persona
+        self.assertFalse(v.unlock_remembered())                                   # y ya está olvidada
+        v.unlock("otra-clave")
+        v.remember()
+        v.reset()
+        self.assertFalse(os.path.exists(os.path.join(self.dir, V.REMEMBERED)))
+
+    def test_unreadable_asks(self):
+        v = self.opened()
+        with open(os.path.join(self.dir, V.REMEMBERED), "wb") as f:
+            f.write(b"no es nada")
+        self.assertFalse(v.unlock_remembered())
+        self.assertFalse(v.unlocked)
+        v.unlock("luz2026")
+        with mock.patch("storage.secrets.SecretFile.write", side_effect=OSError("sin DPAPI")):
+            self.assertFalse(v.remember())                                        # no se guarda: se pide siempre
+        self.assertFalse(os.path.exists(os.path.join(self.dir, V.REMEMBERED)))
+
+
 class KnownValues(Base):
     def test_argon2id_rfc9106(self):
         from cryptography.hazmat.primitives.kdf.argon2 import Argon2id

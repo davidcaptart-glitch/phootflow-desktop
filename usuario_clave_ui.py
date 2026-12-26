@@ -114,6 +114,36 @@ def due(cfg_dir: str, account=None) -> bool:
         return False
 
 
+def remembered_text(until: float) -> str:
+    import datetime
+    t = datetime.datetime.fromtimestamp(until)
+    months = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+              "noviembre", "diciembre")
+    return f"{t.day} de {months[t.month - 1]}"
+
+
+def people_here(cfg_dir: str) -> int:
+    try:
+        from storage import people as PE
+        return len(PE.people(cfg_dir))
+    except Exception:  # noqa: BLE001
+        return 1
+
+
+def may_remember(cfg_dir: str, account=None) -> bool:
+    """¿Se puede recordar la clave en este equipo (D-464)? No con más de una persona (comparten la sesión de Windows) ni
+    sin sesión de la cuenta (salió, o se cerró desde la web). Si no, lo recordado se olvida ya."""
+    ok = people_here(cfg_dir) <= 1
+    if ok and account is not None:
+        try:
+            ok = not account.enabled() or account.status() == CP.SIGNED_IN
+        except Exception:  # noqa: BLE001
+            ok = False
+    if not ok and ready(cfg_dir):
+        vault_of(cfg_dir).forget()
+    return ok
+
+
 def hello_here() -> bool:
     try:
         from storage import vault as V
@@ -167,11 +197,13 @@ class KeyDialog(QDialog):
     leave = Signal(str)             # sin clave aún: "out" = salir de la cuenta, "license" = la clave de licencia
 
     def __init__(self, vault, name: str = "", *, people=(), locked: bool = False, opening: bool = False,
-                 offline: bool = False, page: str = "unlock", parent=None, account=None, first: bool = False):
+                 offline: bool = False, page: str = "unlock", parent=None, account=None, first: bool = False,
+                 remember: bool = False):
         super().__init__(parent)
         from storage import vault as V
         self.V, self.vault, self.name, self.locked = V, vault, name, locked
         self.offline, self.account, self.first = offline, account, first
+        self.remember = remember                   # escrita bien: se recuerda en este equipo (D-464)
         self.closed = sealed(vault.folder)
         self.web = bool(account is not None and account.enabled())
         self.busy, self.code = False, ""
@@ -599,6 +631,8 @@ class KeyDialog(QDialog):
 
     def _finish(self) -> None:
         self.locked = False
+        if self.remember and self.vault.unlocked:
+            self.vault.remember()
         self.accept()
 
     def reject(self) -> None:
@@ -715,6 +749,9 @@ def _who(cfg_dir: str, acc) -> str:
     return name
 
 
+entered_remembered: str | None = None       # carpeta que se abrió con la clave recordada (para avisar una vez)
+
+
 def at_start(cfg_dir: str, opening: bool = False, relaunch=None, account=None) -> bool:
     """Antes de crear la ventana. True = seguir (sin clave que pedir, o con ella abierta). Al elegir a otra persona se deja
     puesta su carpeta y PhootFlow se abre otra vez, que pedirá la de ella. Sin clave y con sesión de la cuenta: crearla."""
@@ -723,6 +760,10 @@ def at_start(cfg_dir: str, opening: bool = False, relaunch=None, account=None) -
     except Exception:  # noqa: BLE001
         acc = None
     if ready(cfg_dir):
+        if may_remember(cfg_dir, acc) and vault_of(cfg_dir).unlock_remembered():
+            global entered_remembered
+            entered_remembered = cfg_dir           # la ventana dirá quién ha entrado (Lock.welcome)
+            return True
         return _ask_key(cfg_dir, opening, relaunch, acc)
     if acc is not None and due(cfg_dir, acc):
         return _new_key(cfg_dir, opening, relaunch, acc)
@@ -737,7 +778,7 @@ def _ask_key(cfg_dir: str, opening: bool, relaunch, acc) -> bool:
         with_key = [p for p in PE.people(cfg_dir) if p["id"] == cur or ready(H.user_root(uid=p["id"]))]
         with_key.sort(key=lambda p: p["id"] != cur)
         d = KeyDialog(vault_of(cfg_dir), _who(cfg_dir, acc), people=with_key, opening=opening, offline=_offline(),
-                      account=acc)
+                      account=acc, remember=may_remember(cfg_dir, acc))
         chosen = []
         d.other.connect(lambda uid, d=d: (chosen.append(uid), QDialog.reject(d)))
         if d.exec() == QDialog.Accepted:
@@ -745,6 +786,8 @@ def _ask_key(cfg_dir: str, opening: bool, relaunch, acc) -> bool:
         if not chosen:
             return False
         if chosen[0]:
+            if ready(H.user_root(uid=chosen[0])):
+                vault_of(H.user_root(uid=chosen[0])).forget()     # al cambiar de persona, siempre su clave
             PE.switch(cfg_dir, chosen[0])
             (relaunch or UC.relaunch)()
             return False
@@ -758,7 +801,7 @@ def _new_key(cfg_dir: str, opening: bool, relaunch, acc) -> bool:
     clave de licencia» siempre dejan salir de aquí, para que un fallo del servidor no deje a nadie fuera (D-448)."""
     while True:
         d = KeyDialog(vault_of(cfg_dir), _who(cfg_dir, acc), page="create", opening=opening, offline=_offline(),
-                      account=acc, first=True)
+                      account=acc, first=True, remember=may_remember(cfg_dir, acc))
         left = []
         d.leave.connect(left.append)
         if d.exec() == QDialog.Accepted:
@@ -868,31 +911,67 @@ class Lock(QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.check)
         self.timer.start(20_000)
+        self.card = None
         QTimer.singleShot(0, self, self._listen)
+
+    def welcome(self) -> None:
+        """Abierto con la clave recordada: un aviso que no bloquea dice quién ha entrado y hasta cuándo."""
+        global entered_remembered
+        if entered_remembered != self.ctl.cfg:
+            return
+        entered_remembered = None
+        until = vault_of(self.ctl.cfg).remembered_until()
+        if until is None:
+            return
+        who = self.ctl.snap.name or "tú"
+        try:
+            self.card = UC.Card(self.shell, self.ctl.button, f"Has entrado como {who}",
+                                f"Este equipo recuerda tu clave hasta el {remembered_text(until)}. Si no eres {who}, "
+                                "pulsa «Bloquear».", [("Bloquear", self.lock, False), ("Vale", None, True)])
+        except Exception:  # noqa: BLE001 - el aviso no debe impedir trabajar
+            self.card = None
+
+    def gone(self) -> None:
+        """La sesión de la cuenta ya no está (salió, o se cerró desde la web): la clave se pedirá la próxima vez."""
+        if ready(self.ctl.cfg):
+            vault_of(self.ctl.cfg).forget()
 
     def _listen(self) -> None:
         """Solo si hay llave: sin ella no se escucha nada."""
         if self.session is None and sys.platform == "win32" and QGuiApplication.platformName() == "windows" \
                 and ready(self.ctl.cfg):
-            self.session = _Session(int(self.shell.winId()), lambda: QTimer.singleShot(0, self, self.lock))
+            self.session = _Session(int(self.shell.winId()), lambda: QTimer.singleShot(0, self, self.windows_locked))
             QCoreApplication.instance().installNativeEventFilter(self.session)
             QCoreApplication.instance().aboutToQuit.connect(self.session.stop)
 
     def check(self) -> None:
         self._listen()
+        if self.ctl.snap.account in (U.SIGNED_OUT, U.REVOKED):
+            self.gone()
         try:
             after = int(self.shell.s.value(AFTER_KEY, 0) or 0)
         except (TypeError, ValueError):
             after = 0
         if after in AFTER[1:] and self.idle() >= after * 60:
-            self.lock()
+            self.lock(forget=False)
 
     def entries(self) -> list[tuple[str, str]]:
         return [("lock", "Bloquear")] if ready(self.ctl.cfg) else []
 
-    def lock(self) -> None:
+    def windows_locked(self) -> None:
+        """Windows se ha bloqueado (D-450). Con la clave recordada y en plazo no se pide: al volver ya se ha escrito la
+        de Windows, y al abrir PhootFlow entraría solo igual. Sin recordar (o con varias personas), se pide."""
+        if may_remember(self.ctl.cfg, self.ctl.account.acc if self.ctl.account is not None else None) \
+                and vault_of(self.ctl.cfg).remembered_until() is not None:
+            return
+        self.lock(forget=False)
+
+    def lock(self, forget: bool = True) -> None:
+        """«Bloquear» (y el tiempo sin usarlo, con `forget=False`). «Bloquear» olvida además la clave recordada."""
         if self.locked or not ready(self.ctl.cfg):
             return
+        if forget:
+            vault_of(self.ctl.cfg).forget()
         self.locked = True
         for w in QApplication.topLevelWidgets():
             self._cover(w)
@@ -919,8 +998,10 @@ class Lock(QObject):
             old.finished.disconnect()
             old.done(QDialog.Rejected)
             old.deleteLater()
+        acc = self.ctl.account.acc if self.ctl.account is not None else None
         d = self.dialog = KeyDialog(vault_of(self.ctl.cfg), self.ctl.snap.name, locked=True, offline=self.ctl.offline,
-                                    parent=QApplication.activeModalWidget() or self.shell)
+                                    parent=QApplication.activeModalWidget() or self.shell,
+                                    remember=may_remember(self.ctl.cfg, acc))
         d.setWindowModality(Qt.ApplicationModal)
         d.finished.connect(lambda _r: self._opened())
         d.show()
@@ -960,3 +1041,30 @@ class Lock(QObject):
 def install(ctl) -> Lock:
     ctl.lock = Lock(ctl)
     return ctl.lock
+
+
+# ------------------------------------------------------------------ Ajustes › Cuenta y licencia (D-464)
+ASK_CHOICES = ((0, "Siempre"), (7, "Cada 7 días"), (15, "Cada 15 días"), (30, "Cada 30 días"))
+
+
+def settings_rows(page, cfg_dir: str):
+    """Grupo «Clave de este equipo» con «Pedir la clave». Sin llave, nada (None)."""
+    if not ready(cfg_dir):
+        return None
+    import app_settings_ui as ASU
+    v = vault_of(cfg_dir)
+    g = page.group("Clave de este equipo")
+    c = ASU.select(ASK_CHOICES, v.remember_days)
+    several = people_here(cfg_dir) > 1
+    desc = ("En este equipo trabaja más de una persona: la clave se pide cada vez que se abre PhootFlow." if several else
+            "Escrita una vez, este equipo la recuerda y PhootFlow entra solo hasta que toque pedirla. Quien use tu misma "
+            "cuenta de Windows entra esos días. «Bloquear» o salir de tu cuenta la vuelven a pedir.")
+
+    def chosen(_i):
+        try:
+            v.set_remember_days(int(c.currentData()))
+        except Exception:  # noqa: BLE001
+            pass
+    c.currentIndexChanged.connect(chosen)
+    c.setEnabled(not several)
+    return g.add("Pedir la clave", desc, c, key="ask_key")

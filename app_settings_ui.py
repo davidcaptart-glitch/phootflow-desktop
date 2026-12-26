@@ -1548,6 +1548,11 @@ class SettingsScreen(QWidget):
             name = ""
         self.r_pc = g.add(name or "Este equipo", "La licencia queda ligada a este equipo por su huella; cambiarla de "
                           "equipo se hace desde «Ver la licencia…»")
+        try:
+            import usuario_clave_ui as UK          # «Pedir la clave» (D-464); sin llave en este equipo, nada
+            self.r_ask_key = UK.settings_rows(p, self.cfg)
+        except Exception:
+            self.r_ask_key = None
 
     def _refresh_account(self) -> None:
         if getattr(self, "account_box", None) is not None:

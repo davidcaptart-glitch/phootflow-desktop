@@ -281,6 +281,7 @@ class Start(Base):
         self.assertTrue(ok)
         self.assertIn("archivo que has pulsado", " ".join(x.text() for x in d.findChildren(QLabel)))
         UK.vault_of(self.cfg).lock()
+        UK.vault_of(self.cfg).forget()                                            # como tras «Bloquear»
         from PySide6.QtCore import QTimer
         ok, _d = self.run_start(lambda d: QTimer.singleShot(50, d.reject))
         self.assertFalse(ok)
@@ -471,13 +472,18 @@ class WithAccount(Base):
         with mock.patch.object(UK.KeyDialog, "exec", side_effect=AssertionError):
             self.assertTrue(UK.at_start(self.cfg, account=self.account()))
 
-    def test_first_time_creates_it_then_asks_every_time(self):
+    def test_first_time_creates_it_then_asks_after_locking(self):
         self.signed()
         ok, made = self.start(lambda d, n: self.create(d))
         self.assertTrue(ok)
         self.assertEqual(made[0].page, "code")
         self.assertTrue(UK.ready(self.cfg))
         UK.vault_of(self.cfg).lock()
+        with mock.patch.object(UK.KeyDialog, "exec", side_effect=AssertionError):  # recordada (D-464): entra sola
+            self.assertTrue(UK.at_start(self.cfg, account=self.account()))
+        self.assertTrue(UK.vault_of(self.cfg).unlocked)
+        UK.vault_of(self.cfg).lock()
+        UK.vault_of(self.cfg).forget()                                            # «Bloquear»
 
         def wrong_then_right(d, n):                                               # «volver a abrir»: la pide
             self.assertEqual(d.page, "unlock")
@@ -491,6 +497,106 @@ class WithAccount(Base):
         ok, made = self.start(wrong_then_right, opening=True)
         self.assertTrue(ok)
         self.assertIn("archivo que has pulsado", " ".join(x.text() for x in made[0].findChildren(QLabel)))
+
+    # ---- la clave recordada (D-464)
+    def remembered(self):
+        """Ana con sesión, crea su clave (queda recordada) y se cierra PhootFlow."""
+        acc = self.signed()
+        ok, _made = self.start(lambda d, n: self.create(d), account=acc)
+        self.assertTrue(ok)
+        v = UK.vault_of(self.cfg)
+        v.lock()
+        self.assertIsNotNone(v.remembered_until())
+        return acc, v
+
+    def asks(self, acc):
+        """¿Se pide la clave al abrir? (se cierra la ventana sin escribirla)."""
+        UK.entered_remembered = None
+        ok, made = self.start(lambda d, n: QDialog.reject(d), account=acc)
+        return bool(made) and not ok
+
+    def test_remembered_enters_alone_and_says_who(self):
+        acc, v = self.remembered()
+        with mock.patch.object(UK.KeyDialog, "exec", side_effect=AssertionError):
+            self.assertTrue(UK.at_start(self.cfg, account=acc))
+        self.assertTrue(v.unlocked)
+        self.assertEqual(UK.entered_remembered, self.cfg)
+        sh = FakeShell(self.cfg)
+        sh.show()
+        self.addCleanup(sh.close)
+        ctl = UU.Ctl(sh, self.cfg)
+        lk = UK.install(ctl)
+        ctl.snap.name = "Ana Luz"
+        lk.welcome()
+        self.assertIsNotNone(lk.card)
+        self.assertIn("Has entrado como Ana Luz", " ".join(x.text() for x in lk.card.findChildren(QLabel)))
+        self.assertFalse(lk.card.isWindow())                                      # no bloquea
+        self.assertIsNone(UK.entered_remembered)                                  # una vez
+
+    def test_signed_out_or_closed_from_the_web_asks(self):
+        acc, v = self.remembered()
+        acc._dead("ended")                                                        # la sesión se cerró desde la web
+        self.assertTrue(self.asks(acc))
+        self.assertIsNone(v.remembered_until())
+        acc = self.signed()
+        v.unlock(KEY)
+        v.remember()
+        v.lock()
+        acc.sign_out()
+        self.assertTrue(self.asks(acc))
+
+    def test_two_people_always_asked(self):
+        acc, v = self.remembered()
+        PE.adopt(self.cfg, "ana", "Ana Luz", True)
+        PE.switch(self.cfg, "leo", "Leo Mar")
+        PE.switch(self.cfg, "ana")
+        self.assertTrue(self.asks(acc))
+        self.assertIsNone(v.remembered_until())
+        v.unlock(KEY)
+        self.assertFalse(UK.may_remember(self.cfg, acc))
+
+    def test_windows_lock_and_bloquear(self):
+        acc, v = self.remembered()
+        v.unlock(KEY)
+        sh = FakeShell(self.cfg)
+        sh.show()
+        self.addCleanup(sh.close)
+        ctl = UU.Ctl(sh, self.cfg)
+        lk = UK.install(ctl)
+        ctl.account = mock.Mock(acc=acc)
+        lk.windows_locked()                                                       # recordada y en plazo: no se pide
+        self.assertFalse(lk.locked)
+        self.assertTrue(v.unlocked)
+        lk.lock()                                                                 # «Bloquear»: se pide y se olvida
+        self.assertTrue(lk.locked)
+        self.assertIsNone(v.remembered_until())
+        v.unlock(KEY)
+        lk.dialog.locked = False
+        lk.dialog.done(QDialog.Accepted)
+        self.assertTrue(wait(lambda: not lk.locked))
+        lk.windows_locked()                                                       # ya sin recordar: se pide
+        self.assertTrue(lk.locked)
+        v.unlock(KEY)
+        lk.dialog.locked = False
+        lk.dialog.done(QDialog.Accepted)
+
+    def test_settings_row(self):
+        acc, v = self.remembered()
+        from app_settings_ui import Page
+        p = Page("account")
+        r = UK.settings_rows(p, self.cfg)
+        from PySide6.QtWidgets import QComboBox
+        c = r.findChild(QComboBox)
+        c.setCurrentIndex(c.findData(30))
+        self.assertEqual(v.remember_days, 30)
+        c.setCurrentIndex(c.findData(0))
+        self.assertIsNone(v.remembered_until())                                   # «Siempre»: olvidada ya
+        PE.adopt(self.cfg, "ana", "Ana Luz", True)
+        PE.switch(self.cfg, "leo", "Leo Mar")
+        PE.switch(self.cfg, "ana")
+        p2 = Page("account")
+        r = UK.settings_rows(p2, self.cfg)
+        self.assertIn("más de una persona", r.desc.text())
 
     def now_wait(self, d):
         v = d.vault

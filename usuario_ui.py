@@ -391,6 +391,11 @@ class Ctl(QObject):
         self.snap = s
         self.button.set_snapshot(s)
         self.fit()
+        if self.lock is not None:
+            if s.account in (U.SIGNED_OUT, U.REVOKED):
+                self.lock.gone()                    # salió o se cerró desde la web: la clave se pedirá (D-464)
+            elif s.name:
+                self.lock.welcome()
         if self.menu.isVisible():
             self.menu.fill()
             self._place()
