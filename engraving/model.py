@@ -201,6 +201,42 @@ def bring_design(doc: dict, project_dir: str) -> bool:
     return True
 
 
+def readable(doc: dict) -> bool:
+    """El archivo del dibujo se puede leer (uno que no está tampoco se lee)."""
+    try:
+        load_design(doc)
+        return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def rescue(doc: dict, project_dir: str, revs: list, dry: bool = False) -> bool:
+    """El dibujo del trabajo está dañado o se ha perdido: vuelve la primera copia buena de `revs`. El dañado se aparta, no se
+    borra. Con `dry` solo dice si hay alguna. False si el dibujo no es del trabajo o no hay copia."""
+    import vector_model as VM
+    p = design_path(doc)
+    folder = os.path.join(project_dir, DESIGN_DIR)
+    if not p or os.path.normcase(os.path.dirname(os.path.abspath(p))) != os.path.normcase(os.path.abspath(folder)):
+        return False
+    for rev in revs:
+        copy_ = os.path.join(folder, KEPT_DIR, f"{rev}.pfvector")
+        if not re.fullmatch(r"[0-9a-f]{16}", str(rev or "")) or not os.path.isfile(copy_):
+            continue
+        try:
+            VM.load(copy_)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if not dry:
+            if os.path.exists(p):
+                os.replace(p, p + time.strftime(".%Y%m%d-%H%M%S.dañado"))
+            shutil.copyfile(copy_, p + ".part")
+            os.replace(p + ".part", p)
+            doc["design_rev"] = rev
+            FA.update_link(doc, doc["design"])
+        return True
+    return False
+
+
 def prune_kept(project_dir: str, keep: set) -> None:
     """Al abrir el trabajo ya no hay pasos que deshacer: quedan las copias de sus versiones."""
     d = os.path.join(project_dir, DESIGN_DIR, KEPT_DIR)

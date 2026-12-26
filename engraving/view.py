@@ -218,7 +218,8 @@ class EngravingView(QWidget):
         found = EDS.parts(vd)
         self.d_stage.show_design(vd, self.doc["product"] if self.doc else None,
                                  self.strip.current() if len(found) > 1 else "",
-                                 "" if found else "El diseño está vacío" if vd is not None else "Aún sin diseño")
+                                 "" if found else "El diseño está vacío" if vd is not None else
+                                 "Aún sin diseño" if not self.doc or not self.doc.get("design") else "No se puede leer el diseño")
 
     def _refresh_side(self) -> None:
         """Las capas, lo de la derecha y qué toca ahora. No cambia nada."""
@@ -514,18 +515,20 @@ class EngravingView(QWidget):
     def _set_doc(self, doc: dict | None) -> None:
         self.doc = doc
         if doc is not None:
-            keep = set()
+            revs = [doc.get("design_rev")]                         # las copias del dibujo, la de lo guardado y las de sus versiones
             for x in ES.versions(self.cfg, doc["id"]):
                 try:
-                    keep.add(ES.restore_version(x["path"]).get("design_rev"))
+                    revs.append(ES.restore_version(x["path"]).get("design_rev"))
                 except (OSError, ValueError):
                     pass
-            if self._adopt():
+            if self._rehome() | self._adopt():
                 try:
                     ES.save(self.cfg, doc, version=False)
                 except OSError:
                     pass                                           # se intenta otra vez al guardar
-            EM.prune_kept(self._pdir(), keep)
+            if doc.get("design") and not EM.readable(doc):
+                self._rescue(revs)
+            EM.prune_kept(self._pdir(), set(revs))
             self._keep_design()
             m = self.bench.lib.get(doc["machine"].get("id")) if doc["machine"] else None
             if m:
@@ -536,6 +539,13 @@ class EngravingView(QWidget):
             self.qs.setValue("engraving/last", doc["id"])
         self._refresh_all()
 
+    def _rehome(self) -> bool:
+        try:
+            return ES.rehome(self.cfg, self.doc)
+        except (OSError, ValueError) as e:
+            self.saved_lbl.setText(f"No se pudo poner al día la carpeta del trabajo: {claro(e)}")
+            return False
+
     def _adopt(self) -> bool:
         """Un trabajo que apunta al dibujo del usuario pasa a una copia suya."""
         try:
@@ -544,7 +554,41 @@ class EngravingView(QWidget):
             self.saved_lbl.setText(f"No se pudo copiar el dibujo al trabajo: {claro(e)}")
             return False
 
+    def _rescue(self, revs: list) -> None:
+        """El dibujo está dañado o no está: se ofrece la última copia buena que guardó el trabajo."""
+        if not EM.rescue(self.doc, self._pdir(), revs, dry=True):
+            return
+        what = ("no se encuentra" if EM.design_status(self.doc) == "missing" else
+                "está dañado (el archivo dañado se guarda aparte)")
+        if QMessageBox.question(self, TITLE, f"El dibujo de «{self.doc['name']}» {what}. El trabajo guardó una copia. "
+                                "¿Volver a ella?") != QMessageBox.Yes:
+            return
+        try:
+            if EM.rescue(self.doc, self._pdir(), revs):
+                ES.save(self.cfg, self.doc, version=False)
+        except OSError as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo recuperar el dibujo:\n{claro(e)}")
+
+    def _repair(self, bad: dict) -> bool:
+        """El archivo del trabajo no se puede leer: volver a su última versión buena."""
+        if not bad["when"]:
+            QMessageBox.warning(self, TITLE, "El archivo de este trabajo está dañado y no hay ninguna versión guardada. Su dibujo "
+                                "y sus fotos siguen en su carpeta.")
+            return False
+        when = time.strftime("%d/%m/%Y a las %H:%M", time.localtime(bad["when"]))
+        if QMessageBox.question(self, TITLE, f"El archivo de «{bad['name']}» está dañado. ¿Volver a su última versión buena, del "
+                                f"{when}? El dibujo se queda como está y el archivo dañado se guarda aparte.") != QMessageBox.Yes:
+            return False
+        try:
+            ES.repair(self.cfg, bad["id"])
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo recuperar:\n{claro(e)}")
+            return False
+        return True
+
     def _keep_design(self) -> None:
+        if self.doc.get("design") and EM.design_status(self.doc) != "missing" and self._design_doc() is None:
+            return                                                 # dañado: la copia buena no se cambia por él
         try:
             EM.keep_design(self.doc, self._pdir())
         except OSError:                                            # disco lleno o archivo ocupado: sin copia no se deshace el dibujo
@@ -568,6 +612,9 @@ class EngravingView(QWidget):
         if not pid:
             return
         self.save_now()
+        bad = next((x for x in ES.STORE.damaged(self.cfg) if x["id"] == pid), None)
+        if bad is not None and not self._repair(bad):
+            return
         try:
             doc = ES.load(self.cfg, pid)
         except (OSError, ValueError) as e:
@@ -581,7 +628,7 @@ class EngravingView(QWidget):
     def open_path(self, path: str) -> bool:
         """Abrir un .pfengrave de fuera: entra en la biblioteca (con otro id si ya hay uno igual)."""
         try:
-            doc = ES.STORE.import_file(self.cfg, path)
+            doc = ES.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
@@ -673,10 +720,12 @@ class EngravingView(QWidget):
         if src and EM.design_path(self.doc) == src:                # versión de cuando se dibujaba en el original
             self.doc.update(now)
         else:
+            self._rehome()
             self._adopt()
         if self.doc.get("design") and not EM.bring_design(self.doc, self._pdir()):
             QMessageBox.information(self, TITLE, "Han vuelto la pieza y los ajustes de esa versión. El dibujo se queda como está: "
                                     "de esa versión no se guardó copia.")
+        self._rehome()                                             # el dibujo de esa versión, con las fotos de donde está ahora
         self._changed("Volver a una versión")
         self._refresh_all()
 
@@ -1145,6 +1194,11 @@ class EngravingView(QWidget):
                 f.setBold(True)
                 it.setFont(f)
             self.proj_list.addItem(it)
+        for x in ES.STORE.damaged(self.cfg):                       # no desaparece de la lista: se ve y se puede recuperar
+            it = QListWidgetItem(f"⚠ {x['name'] or 'Trabajo sin nombre'}\n" + (
+                "Archivo dañado · ábrelo para recuperarlo" if x["when"] else "Archivo dañado"))
+            it.setData(Qt.UserRole, x["id"])
+            self.proj_list.addItem(it)
 
     def _refresh_design(self) -> None:
         has = self.doc is not None
@@ -1166,13 +1220,17 @@ class EngravingView(QWidget):
         self.b_keep.setVisible(src == "modified")
         self.d_state.setText("" if not has else (f"Pieza: {self.doc['product']['name']} · "
                                                  f"{PR.describe(self.doc['product'])}"))
-        self.d_link.setText(LINK_TEXT[st] if has else "")
+        bad = st in ("ok", "modified") and self._design_doc() is None
+        self.d_link.setText("" if not has else "El archivo del diseño está dañado y no se puede leer." if bad else LINK_TEXT[st])
+        if bad:
+            self.b_accept.setVisible(False)
+            self.b_relink.setVisible(True)
         path = (EM.design_path(self.doc) or "") if has else ""
         self.d_file.setText(os.path.basename(path))
         self.d_file.setToolTip(path)
         for lab in (self.d_link, self.d_source, self.d_file):          # sin aviso, sin hueco
             lab.setVisible(bool(lab.text()))
-        self.b_export.setEnabled(st in ("ok", "modified"))
+        self.b_export.setEnabled(st in ("ok", "modified") and not bad)
         self._refresh_project()
 
     def _refresh_exports(self) -> None:
