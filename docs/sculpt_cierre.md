@@ -1,0 +1,36 @@
+# SCULPT: repaso de cierre
+
+Recorrido con la ventana real y un personaje dibujado de 15 partes: traer el dibujo, profundidad, pinceles, pintar, quitar lo
+esculpido, los cuatro estilos de vista, exportar, llevarlo a RENDER y cerrar. «Crear con IA» no se ha llamado de verdad.
+
+## Lo que fallaba y ya está arreglado
+
+| Qué pasaba | Cómo repetirlo | Ahora |
+|---|---|---|
+| **Con el disco lleno se perdía lo esculpido** al empezar otra figura, abrir otra, traer un dibujo o volver a una versión | Llenar el disco, esculpir y pulsar «Nueva» | Dice que no se ha podido guardar y pregunta antes de seguir |
+| **El STL salía tumbado** en los programas de impresión y al volver a leerlo en PhootFlow | Exportar a STL y traerlo a IMPRESIÓN 3D | Sale de pie, como el 3MF |
+| **Volver por el historial perdía lo último** si aún no se había guardado | Un trazo y, enseguida, volver a un paso anterior | Antes se guarda como versión |
+| **Una figura dañada no se abría desde LIBRARY** | Dañar su archivo y abrirla desde LIBRARY | Se abre con lo último bueno y se dice |
+| **Una figura traída de otro equipo llegaba sin lo esculpido**, sin explicarlo | Copiar la carpeta de una figura y abrirla | Trae lo esculpido y lo pintado. Si solo llega el archivo suelto, dice qué falta |
+| Los avisos al exportar no se veían: partes sueltas, partes que se cortan, STL sin color | Exportar a STL una figura de varias partes | Salen al acabar |
+| Duplicar con el disco lleno daba un error sin explicar, y algunos salían en inglés | Duplicar sin sitio | En palabras |
+
+También se comprobó, y ya iba bien: quitar lo esculpido respeta lo pintado y se deshace; GLB, OBJ, 3MF y STL vuelven con las mismas
+medidas; la figura llega a IMPRESIÓN 3D con su tamaño; la mascota queda en la barra de abajo y no tapa texto.
+
+## Una figura grande
+
+Con 399 000 triángulos en total y el equipo ocupado: subir el detalle, 17 s; un trazo de prueba, 1,6 s; deshacer, 0,1 s; exportar a GLB,
+5,4 s (9 MB). Guardar no para la ventana.
+
+## Lo que falta
+
+- **IMPRESIÓN 3D no se abre desde SCULPT**: hay que ir allí y traer la figura. Un botón, como el de RENDER, necesita lámina.
+- No se ha probado con lápiz, ni cerrar la ventana a mitad de un trazo.
+- «Crear con IA» solo está probado con respuestas simuladas.
+
+## Cómo repetirlo
+
+```
+python -m unittest tests.test_sculpt_recorrido
+```

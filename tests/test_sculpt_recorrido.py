@@ -118,6 +118,27 @@ class NoSePierde(Con):
         self.assertEqual(w.tris(), n)
         self.assertTrue(all(M.closed(m["tri"]) for m in w.model._mesh.values()))
 
+    def test_lo_que_sale_vuelve_con_su_tamano_y_llega_a_impresion_3d(self):
+        from print3d import piece as P
+        from render3d import link as LK
+        w = self.w
+        self.poke()
+        w.save_now(wait=True)
+
+        def size(pieces):
+            a = np.concatenate([x["pos"] for x in pieces])
+            return a.max(axis=0) - a.min(axis=0)
+        row = next(r for r in LK.figures(self.cfg) if r["project"] == w.model.doc["id"])
+        got, _notes = P.from_scene(LK.read(self.cfg, row)["scene"], row["name"])      # lo que hace IMPRESIÓN 3D al traerla
+        want = size(got)
+        self.assertGreater(want.min(), 1)
+        for ext in (".glb", ".obj", ".3mf", ".stl"):
+            out = os.path.join(self.tmp.name, "fuera" + ext)
+            w.export(out)
+            self.wait()
+            back, _n = P.from_file(P.read(out), units="mm")
+            np.testing.assert_allclose(size(back), want, atol=0.05, err_msg=ext)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@ Se escribe en una carpeta aparte, se lee y se compara con la figura: mismas part
 mismas medidas. Solo entonces ocupa su sitio. Si algo no cuadra, `ExportError` y el archivo que hubiera sigue como estaba.
 
 GLB (en metros, como pide el formato) y OBJ (en mm, con su .mtl y sus .png) llevan color y dibujo; lo pintado va en su textura (`skin`). 3MF (en
-mm y de pie sobre Z, para imprimir) lleva la misma textura. STL (en mm) solo forma.
+mm y de pie sobre Z, para imprimir) lleva la misma textura. STL (en mm y también de pie sobre Z), solo forma.
 Las partes salen como cuerpos sueltos que se meten unos en otros. Los programas de impresión 3D suelen juntarlos solos, pero **no**
 es una sola piel: para eso hace falta unirlas (`manifold3d`, por decidir).
 """
@@ -25,6 +25,7 @@ from forms import export as FE
 from render3d import glb as GLB
 from render3d import model_import as MI
 from render3d import scene_glb as SG
+from textos import claro
 
 from . import mesh as M
 from . import skin as SK
@@ -148,7 +149,7 @@ def _colors(sc: dict) -> list[tuple]:
 
 # ------------------------------------------------------------------ 3MF
 def _up(p: np.ndarray) -> np.ndarray:
-    """De pie sobre Z, como pide el 3MF."""
+    """De pie sobre Z, como pide el 3MF y esperan los programas de impresión."""
     return np.column_stack([p[:, 0], -p[:, 2], p[:, 1]])
 
 
@@ -265,6 +266,7 @@ def export(model: Model, path: str, parts=None) -> dict:
                     raise ExportError("Los colores no se leen igual")
                 got, back, skipped = [r[:3] for r in read], None, []
             else:
+                want = [(name, _up(p), t) for name, p, t in want]
                 pos = np.concatenate([p for _n, p, _t in want])
                 at = np.cumsum([0] + [len(p) for _n, p, _t in want])
                 tri = np.concatenate([t + a for (_n, _p, t), a in zip(want, at)])
@@ -292,7 +294,7 @@ def export(model: Model, path: str, parts=None) -> dict:
     except (OSError, struct.error, ValueError, FE.ExportError, MI.ImportError3D, GLB.GlbError) as e:
         if isinstance(e, ExportError):
             raise
-        raise ExportError(f"No se ha podido exportar ({e})") from None
+        raise ExportError(f"No se ha podido exportar ({claro(e)})") from None
     pts = np.concatenate([p for _n, p, _t in want])
     return {"files": [os.path.join(folder, f) for f in files], "parts": len(want), "tris": sum(len(t) for _n, _p, t in want),
             "volume": sum(M.volume(p, t) for _n, p, t in want), "size": np.ptp(pts, axis=0).tolist(), "notes": notes}

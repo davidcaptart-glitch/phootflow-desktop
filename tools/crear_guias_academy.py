@@ -1362,7 +1362,8 @@ Abajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero
 La casilla **Simulación** escribe en la imagen guardada que no vale para producción. Déjala puesta si la vas a enseñar como idea,
 y quítala si quieres la imagen limpia.
 
-Si cierras a mitad de un render largo, al volver lo encuentras pendiente y puedes seguir.
+Si cierras a mitad de un render largo, al volver lo encuentras pendiente y puedes seguir. Las imágenes ya hechas se quedan; un
+vídeo a medias empieza otra vez.
 
 ## Si cambia la marca
 Cuando un objeto lleva tu marca y cambias en Brand su logo o sus colores, Render te lo dice al abrir la escena. Con
@@ -1556,7 +1557,11 @@ esculpido no se toca.
 ## 8. Llévala fuera
 La figura se guarda sola; Ctrl+S guarda además una versión a la que puedes volver.
 - **Enviar a RENDER** la pone en una escena con luz. Si luego la cambias aquí, Render te avisa.
-- **Exportar…** (Ctrl+E) la saca en GLB, OBJ o 3MF, con su color, o en STL, solo la forma.
+- **Exportar…** (Ctrl+E) la saca en GLB, OBJ o 3MF, con su color, o en STL, solo la forma. El 3MF y el STL salen de pie, listos para
+  imprimir. Si hay partes sueltas o que se cortan, te lo dice al acabar.
+- En Impresión 3D, tráela desde allí: aparece en la lista con las piezas de Forms.
+
+Si copias una figura a otro equipo, lleva su carpeta entera: lo esculpido va en archivos aparte, al lado del principal.
 
 ## Consejo
 Para imprimir en 3D a color, usa 3MF; para un solo color, vale STL. Los dos van en milímetros: pon antes en Sculpt la altura que
