@@ -71,32 +71,31 @@ gráfica ni reiniciado el controlador de verdad.
 
 ## 3. Antes y después («Como la cámara», fotos de 26 MP)
 
-Medido a las 4:45–5:13 del 26/12 con el PC casi libre (quedaba alguna prueba pequeña de otras sesiones). 12 fotos por fila con gráfica y 6 sin ella; las de 2
-y 3 a la vez con gráfica, dos rondas. Todo ya sin la limpieza previa. Segundos por foto:
+**Exportar entera** (JPG incluidos), segundos por foto. Medido el 26/12 a las 5:45–6:00 con el PC libre, un archivo por foto. Con gráfica, dos rondas de 9 a
+12 fotos; sin ella, una de 3 a 6. Todo ya sin la limpieza previa.
 
-| Fotos a la vez | Solo revelar, procesador | Solo revelar, gráfica |
+| Fotos a la vez | Procesador | Gráfica | Memoria con gráfica: en uso / reservada |
+|---|---|---|---|
+| 1 | 19,7 | 5,2 | 1,7 / 5,2 GB |
+| 2 | 13,9 | 3,7 | 2,7 / 6,3 GB |
+| **3** | 12,4 | **3,0** | 3,6 / 7,0 GB |
+
+Antes de todo esto, de una en una y con el PC cargado, eran 48,7 (medida del encargo): no es comparable al segundo con esta tabla.
+
+**Solo revelar**, medido antes, hacia las 4:45–5:08, con el PC casi libre:
+
+| Fotos a la vez | Procesador | Gráfica |
 |---|---|---|
 | 1 | 18,7 | 5,2 |
 | 2 | 13,7 | 3,0 |
-| **3** | 12,5 | **2,4–2,5** |
+| 3 | 12,5 | 2,4–2,5 |
 | 4 | — | 2,3 |
 
-| Exportar entera (JPG incluidos) | Segundos por foto |
-|---|---|
-| Antes de todo (medida del encargo, PC cargado, de una en una) | 48,7 |
-| Procesador, 2 a la vez | 14,4 |
-| Gráfica, 1 a la vez | 5,2 |
-| Gráfica, 2 a la vez | 4,8 |
-| **Gráfica, 3 a la vez** | **3,7** |
+**Cuántas fotos a la vez: 3.** PhootFlow nace con una por cada 4 hilos del procesador y 3 como mucho (`app.py`): en este PC, de 12 hilos, 3; en uno de 8, 2. No se
+ha cambiado. Se ajusta en Ajustes › Rendimiento › «Fotos a la vez». Con el PC muy cargado iba mejor 2.
 
-La fila del procesador, y la de la gráfica de una en una, escribían todas las fotos sobre el mismo archivo de prueba (un descuido de la medida); las de
-2 y 3 se repitieron con un archivo por foto. Los tiempos sirven, pero no afinan décimas.
-
-**Pendiente de repetir con el PC libre:** exportar entera con 2 y 3 a la vez. Esas dos filas se midieron hacia las 5:11–5:13, cuando ya había
-empezado una batería completa de pruebas (5 procesos), así que son provisionales. La tabla de «solo revelar» es de antes de las 5:08 y no coincidió con ella.
-
-**Fotos a la vez: 3**, que es lo que ya trae la ventana en un PC como este. Con 4 se gana un 5 % y se gasta más memoria. Con el PC muy cargado salió mejor 2
-(4,6 s por foto, frente a 5,2 con 3 y 5,0 con 4), antes de llevar las mezclas a la gráfica.
+**Memoria:** este PC tiene 32 GB. Con 3 a la vez el proceso llega a 7,0 GB reservados, así que por la cuenta cabe en uno de 16 GB, pero **no se ha probado en
+uno**. La medida es del revelado solo: falta sumar la ventana de PhootFlow, los modelos de IA y los demás programas. Fotos de más megapíxeles gastan más.
 
 ## 4. Qué más podría ir a la gráfica
 
@@ -117,4 +116,4 @@ No se ha instalado nada.
 - Otras marcas (NVIDIA, Intel) y gráficas integradas: el reparto se mide solo, pero no se ha probado en ninguna.
 - Quedarse sin memoria o un reinicio del controlador de verdad: se han probado simulados.
 - Una exportación larga de cientos de fotos.
-- Exportar entera con 1, 2 y 3 fotos a la vez, con el PC libre y un archivo por foto.
+- Un PC de 16 GB con 3 fotos a la vez.
