@@ -17,6 +17,7 @@ class _Main:
 
     def __init__(self, root):
         self.out = os.path.join(root, "Sesion", "Editadas")
+        os.makedirs(os.path.join(root, "Sesion"), exist_ok=True)      # sin carpeta de la sesión no se guarda (E.need_session)
         self.photos = [E.Photo(os.path.join(root, "Sesion", n), thumb=b"x") for n in ("a.jpg", "b.jpg", "c.jpg")]
         self.cur = self.photos[0]
 
