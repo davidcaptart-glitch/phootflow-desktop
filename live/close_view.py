@@ -45,7 +45,7 @@ class PlanThread(QThread):
         try:
             p = K.plan(self.session, progress=lambda a, b: self.step.emit(a, b), cancelled=lambda: self.cancel)
         except Exception as e:
-            return self.failed.emit(getattr(e, "strerror", "") or claro(e))
+            return self.failed.emit(claro(e))
         if p is not None and not self.cancel:
             self.ready.emit(p)
 
@@ -699,7 +699,7 @@ class ClosePage(QWidget):
         try:
             self.s.decide(r["key"], keep=keep)
         except OSError as e:
-            return self.warn.emit(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
+            return self.warn.emit(tr("No se ha podido guardar: {e}").format(e=claro(e)))
         self._recount()
         self._fill()
 
@@ -714,6 +714,6 @@ class ClosePage(QWidget):
             self._recount()
             K.accept(self.plan, per=self.per, late=late)
         except OSError as e:
-            return self.warn.emit(tr("No se ha podido cerrar: {e}. El evento sigue abierto.").format(e=e.strerror or e))
+            return self.warn.emit(tr("No se ha podido cerrar: {e}. El evento sigue abierto.").format(e=claro(e)))
         p, self.plan, self.per = self.plan, None, {}
         self.accepted.emit(p)

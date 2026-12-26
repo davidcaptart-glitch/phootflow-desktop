@@ -339,6 +339,7 @@ class Wifi(Copies):
 
     def _sync(self) -> bool:
         want, have, did = self.wanted(), self._rows(), False
+        self._try_again()
         now = time.monotonic()
         fresh = now - self._checked > CHECK_EVERY
         if fresh:
@@ -408,7 +409,7 @@ class Wifi(Copies):
         except FileNotFoundError:
             return False                                    # la están revelando otra vez: a la próxima
         except Exception as e:  # noqa: BLE001 - esta no se puede; las demás siguen
-            self.failed[k] = (w["version"], str(e))
+            self._cannot(k, w, e)
             return False
         self.failed.pop(k, None)
         with self._lk:                                      # preparar tarda: puede haberse quitado o cerrado mientras
@@ -522,9 +523,12 @@ class Wifi(Copies):
     def _loop(self) -> None:
         while not self._stop.is_set():
             self._poke.clear()
-            self.tick()
-            self.sync()
-            self._clean()
+            try:
+                self.tick()
+                self.sync()
+                self._clean()
+            except Exception as e:  # noqa: BLE001 - si este hilo muere, no se publica ni se quita nada más y nadie lo sabría
+                self._told(e)
             self._poke.wait(1.5)
 
     def stop(self) -> None:

@@ -8,6 +8,7 @@ originales, ni nube, ni apartar o borrar descartadas; eso sigue en Events, donde
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 
@@ -55,8 +56,9 @@ def _overrides(folder: str) -> dict:
 
 def run(session, photos: list, st, on_step=None, cancelled=lambda: False) -> dict:
     """`photos` y `st`: los de `closing.Plan` ya aceptado. `on_step(hechas, total)` desde hilos. Devuelve {done, total,
-    errors: {archivo: motivo}, stopped: "", "user" o "disk"}. Los detectores se preparan antes, en el hilo principal."""
+    errors: {archivo: motivo}, retired: descartadas que han salido de la entrega, stopped: "", "user" o "disk"}. Los detectores se preparan antes, en el hilo principal."""
     import engine as E
+    import export_state as ES
     import session_file as SF
     import studio_engine as SE
     folder, out, version = session.folder, session.out, session.version
@@ -81,12 +83,19 @@ def run(session, photos: list, st, on_step=None, cancelled=lambda: False) -> dic
                     why[0] = "disk"
         return bool(why[0])
 
+    full = claro(OSError(errno.ENOSPC, ""))
+
+    def no_room() -> None:                              # hay sitio según Windows, pero al escribir no lo había
+        if not why[0] and any(p.error.startswith(full) for p in keep):
+            why[0] = "disk"
+
     step = on_step or (lambda k, n: None)
     os.makedirs(out, exist_ok=True)
     L.keep_awake(True)
     try:
         step(0, total)
         E.export_many(plain, st, out, version, lambda k, n: step(k, total) if not why[0] else None, stop)
+        no_room()
         for j, p in enumerate(own):
             key = os.path.basename(p.path)
             if stop():
@@ -96,8 +105,10 @@ def run(session, photos: list, st, on_step=None, cancelled=lambda: False) -> dic
                     s = studio.get(os.path.normcase(p.path))
                     if s:
                         SE.export_events(p, s, st, out, version)
+                        ES.others(out, [p], "studio")
                     if os.path.normcase(p.path) in edits:
                         EE.export_for_events([p], folder, out, st.sizes, st.quality)
+                        ES.others(out, [p], "edits")
                     if st.write_xmp:
                         E.xmp_sidecar(p, st)
                 except Exception as e:
@@ -105,9 +116,13 @@ def run(session, photos: list, st, on_step=None, cancelled=lambda: False) -> dic
                 if not p.error:
                     session.store.put("delivered", key, 1)
                     session.store.flush()
+            no_room()
             step(len(plain) + j + 1, total)
         errors = {os.path.basename(p.path): p.error for p in keep if p.error}
+        retired = []
         if not why[0]:
+            # lo que descartaste después de entregarlo no se queda en la entrega: pasa a «Retiradas», no se borra
+            retired = ES.retire(out, [p for p in photos if p.keep or p.reviewed])
             if st.write_xmp:
                 for p in photos:
                     if not p.keep and not p.error:
@@ -120,7 +135,7 @@ def run(session, photos: list, st, on_step=None, cancelled=lambda: False) -> dic
             if not errors:
                 mark(session, DONE)
         have = E.exported_names(out) | set(session.store.section("delivered"))
-        return {"total": total, "errors": errors, "stopped": why[0],
+        return {"total": total, "errors": errors, "stopped": why[0], "retired": len({os.path.basename(f) for f in retired}),
                 "done": sum(os.path.basename(p.path) in have and not p.error for p in keep)}
     finally:
         L.keep_awake(False)

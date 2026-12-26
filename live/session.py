@@ -527,9 +527,9 @@ class LiveSession:
                     if _full(e):
                         self._no_room()
                     else:
-                        self._notice("copy", f"No se ha podido copiar {os.path.basename(src)}: {e.strerror or e}. "
+                        self._notice("copy", f"No se ha podido copiar {os.path.basename(src)}: {claro(e)}. "
                                              "Se vuelve a intentar", src, file=os.path.basename(src),
-                                     reason=str(e.strerror or e))
+                                     reason=claro(e))
                         s.skip()
                     ok = False
                     break
@@ -773,8 +773,8 @@ class LiveSession:
             if r["tries"] < TRIES:
                 return self._back(key, gen)
             self._queue.pop(key, None)
-            self._put(key, state=FAILED, reason=str(e) or type(e).__name__)
-            self._notice("failed", f"{job.name}: no se ha podido revelar ({e})", key, file=key, reason=str(e))
+            self._put(key, state=FAILED, reason=claro(e))
+            self._notice("failed", f"{job.name}: no se ha podido revelar ({claro(e)})", key, file=key, reason=claro(e))
 
     def _check(self, key, gen) -> None:
         if self._stop.is_set() or self._gen.get(key) != gen or key not in self.photos:

@@ -12,12 +12,16 @@ import copy
 import dataclasses
 import os
 import threading
+import time
+
+from textos import claro
 
 from . import guests as G
 
 KEPT, FAV = G.KEPT, G.FAV
 CLEAN, CORNER = G.CLEAN, G.CORNER
 PX, SMALL = 2048, 1600
+AGAIN = 20.0                                                # s hasta volver a probar lo que no cupo en el disco
 
 
 class Trouble(RuntimeError):
@@ -42,6 +46,23 @@ class Copies:
         self._go = threading.Lock()                         # una pasada cada vez
         self._stop, self._poke = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
+
+    def _cannot(self, k: str, w: dict, e: Exception) -> None:
+        """Esta no se ha podido preparar. Por el disco lleno se vuelve a probar sola; por lo demás, cuando cambie la foto."""
+        from .session import _full
+        full = isinstance(e, OSError) and _full(e)
+        self.failed[k] = (w["version"], claro(e), time.monotonic() if full else None)
+
+    def _try_again(self) -> None:
+        now = time.monotonic()
+        for k in [k for k, v in self.failed.items() if v[2] is not None and now - v[2] > AGAIN]:
+            self.failed.pop(k, None)
+
+    def _told(self, e: Exception) -> None:
+        """Un fallo que nadie esperaba: se dice una vez y el hilo sigue."""
+        text = f"Error al preparar lo de los invitados: {claro(e)}"
+        if not any(n["kind"] == "internal" and n["text"] == text for n in self.s.notices):
+            self.s._notice("internal", text)
 
     # -------------------------------------------------------------- lo guardado
     def _get(self, k, default=None):

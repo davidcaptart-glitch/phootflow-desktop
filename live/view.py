@@ -112,7 +112,7 @@ class DeliverThread(QThread):
         try:
             self.ended.emit(DL.run(*self.a, lambda k, n: self.step.emit(k, n), lambda: self.cancel))
         except Exception as e:
-            self.failed.emit(getattr(e, "strerror", "") or claro(e))
+            self.failed.emit(claro(e))
 
 
 def _left(seconds: float) -> str:
@@ -361,7 +361,8 @@ class LiveView(QWidget):
         here = os.path.isdir(e["folder"])
         name = QLabel(e.get("name") or EV.default_name(e["folder"]))
         where = QLabel((ago(time.time() - e["at"]) if e.get("at") else "") + " · " + e["folder"] +
-                       ("" if here else " · " + tr("la carpeta no está")))
+                       ("" if here else " · " + tr("la carpeta no está. Si la has movido, elígela en «Evento»: sigue donde estaba")))
+        where.setWordWrap(True)
         where.setObjectName("meta")
         where.setTextInteractionFlags(Qt.TextSelectableByMouse)
         col = QVBoxLayout()
@@ -573,7 +574,11 @@ class LiveView(QWidget):
             self.stop_event()
             self.values, self.preset = keep
         self.folder = os.path.normpath(d)
-        self.name.setText(EV.default_name(d))
+        was = EV.saved(self.folder)                             # un evento ya empezado: con su nombre y su estilo, no con otros
+        self.name.setText(was.get("name") or EV.default_name(d))
+        if was.get("values"):
+            self.preset, self.values = was.get("preset", ""), was["values"]
+            self.sw_propose.setChecked(bool(was.get("propose", True)))
         self._fill_event()
 
     def set_style(self, preset: str, values: dict) -> None:
@@ -647,9 +652,7 @@ class LiveView(QWidget):
             s.propose = propose
             s.open()                                            # aquí, no en un hilo: los detectores se crean en el principal
         except (OSError, ST.InUse) as e:
-            why = str(e) if isinstance(e, (ST.InUse, FileNotFoundError)) and not getattr(e, "errno", None) else (
-                getattr(e, "strerror", "") or str(e))
-            self.ev_error.setText(tr("No se ha podido empezar: {e}").format(e=why))
+            self.ev_error.setText(tr("No se ha podido empezar: {e}").format(e=claro(e)))
             self.ev_error.show()
             self.folder, self.values, self.preset = folder, values, preset
             self.name.setText(name or EV.default_name(folder))
@@ -700,7 +703,7 @@ class LiveView(QWidget):
             self.s.store.flush()
             EV.remember(self.cfg, self.folder, self.info)
         except OSError as e:
-            self._warn(tr("No se ha podido guardar el evento: {e}").format(e=e.strerror or e))
+            self._warn(tr("No se ha podido guardar el evento: {e}").format(e=claro(e)))
 
     def stop_event(self, quiet: bool = False) -> None:
         """Deja de recibir y guarda. No entrega nada (eso es cerrar el evento)."""
@@ -738,7 +741,7 @@ class LiveView(QWidget):
             try:
                 s.close()
             except OSError as e:                                # sin la carpeta: lo decidido ya estaba guardado, foto a foto
-                why = e.strerror or str(e)
+                why = claro(e)
         finally:
             QApplication.restoreOverrideCursor()
         self.title.setText("")
@@ -850,7 +853,7 @@ class LiveView(QWidget):
             try:
                 self.s.reopen()
             except OSError as e:
-                return self._warn(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
+                return self._warn(tr("No se ha podido guardar: {e}").format(e=claro(e)))
         self.frame.go("now")
 
     def _closed(self, plan) -> None:
@@ -861,7 +864,7 @@ class LiveView(QWidget):
         try:
             DL.start(self.s)
         except OSError as e:
-            return self._warn(tr("El evento está cerrado, pero la entrega no ha empezado: {e}").format(e=e.strerror or e))
+            return self._warn(tr("El evento está cerrado, pero la entrega no ha empezado: {e}").format(e=claro(e)))
         self._deliver(*self._accepted)
 
     def _delivering(self) -> bool:
@@ -909,6 +912,9 @@ class LiveView(QWidget):
             names = list(r["errors"])
             self._said = tr("No se han podido revelar: {f}. Los originales no se tocan.").format(
                 f=", ".join(names[:4]) + (tr(" y {n} más").format(n=len(names) - 4) if len(names) > 4 else ""))
+        elif r.get("retired"):
+            self._said = tr("1 foto que descartaste ha salido de la entrega: está en «Retiradas».") if r["retired"] == 1 else tr(
+                "{n} fotos que descartaste han salido de la entrega: están en «Retiradas».").format(n=r["retired"])
         self._refresh_panel()
 
     def halt_delivery(self) -> None:
@@ -947,14 +953,14 @@ class LiveView(QWidget):
         try:
             self.s.add_late() if add else self.s.leave_out()
         except OSError as e:
-            self._warn(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
+            self._warn(tr("No se ha podido guardar: {e}").format(e=claro(e)))
         self._refresh_panel()
 
     def _show_folder(self, path: str) -> None:
         try:
             os.startfile(path if os.path.isdir(path) else self.s.folder)
         except OSError as e:
-            self._warn(tr("No se puede abrir la carpeta: {e}").format(e=e.strerror or e))
+            self._warn(tr("No se puede abrir la carpeta: {e}").format(e=claro(e)))
 
     def open_events(self) -> None:
         if self.host is None or not hasattr(self.host, "open_session_file"):

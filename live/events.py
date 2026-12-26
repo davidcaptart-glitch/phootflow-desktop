@@ -12,6 +12,8 @@ import shutil
 import tempfile
 import time
 
+from textos import claro
+
 from . import store as ST
 
 MAX = 30
@@ -45,6 +47,19 @@ def remember(cfg_dir: str, folder: str, info: dict) -> None:
     _write(cfg_dir, ([dict(info, folder=os.path.abspath(folder), at=time.time())] + rows)[:MAX])
 
 
+def saved(folder: str) -> dict:
+    """{name, preset, values, propose} de un evento que ya empezó en esa carpeta (la han movido, o viene de otro PC); {} si no. Solo lee."""
+    s = ST.Store(os.path.join(folder, "Editadas", ".phootflow"))
+    for full, journals in ((".json", (".jsonl",)), (".ant.json", (".ant.jsonl", ".jsonl"))):
+        s.data = s._read_full(s._p(full)) or {}
+        if s.data:
+            for j in journals:
+                s._replay(s._p(j))
+            info = s.get("meta", "event")
+            return info if isinstance(info, dict) and isinstance(info.get("values"), dict) else {}
+    return {}
+
+
 def forget(cfg_dir: str, folder: str) -> None:
     _write(cfg_dir, [e for e in recent(cfg_dir) if not _same(e["folder"], folder)])
 
@@ -68,7 +83,7 @@ def check_folder(folder: str) -> dict:
         os.remove(p)
         return {"ok": True, "why": "", "free": shutil.disk_usage(folder).free}
     except OSError as e:
-        return {"ok": False, "why": f"No se puede escribir ahí: {e.strerror or e}", "free": None}
+        return {"ok": False, "why": f"No se puede escribir ahí: {claro(e)}", "free": None}
 
 
 def settings_from(values: dict, cfg_dir: str = ""):

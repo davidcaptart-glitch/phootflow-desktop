@@ -16,6 +16,8 @@ import json
 import os
 import shutil
 
+from textos import claro
+
 from . import store as ST
 
 DIR, VECTORS, GROUPS = "caras_directo", "caras.jsonl", "grupos.json"
@@ -112,7 +114,7 @@ class Faces:
         except FileNotFoundError:
             pass
         except OSError as e:                                # abierto por otro programa: se termina al volver a abrir
-            self.s._notice("faces", f"No se han podido borrar del todo las caras del evento: {e.strerror or e}")
+            self.s._notice("faces", f"No se han podido borrar del todo las caras del evento: {claro(e)}")
             return
         self.s.store.put("meta", "faces", None)
         self.s.store.flush()

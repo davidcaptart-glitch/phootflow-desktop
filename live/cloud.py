@@ -300,6 +300,7 @@ class Cloud(Copies):
             self._share(d)
             did = True
             self._tell()
+        self._try_again()
         new = [k for k in new if self.failed.get(k, ("",))[0] != want[k]["version"] and (fresh or k not in self.blocked)]
         self.full = self.full and bool(new)
         for i in range(0, len(new), BATCH):
@@ -427,7 +428,7 @@ class Cloud(Copies):
         except FileNotFoundError:
             return False                                    # la están revelando otra vez: a la próxima
         except Exception as e:  # noqa: BLE001 - esta no se puede; las demás siguen
-            self.failed[k] = (w["version"], str(e))
+            self._cannot(k, w, e)
             return False
         self.failed.pop(k, None)
         size = os.path.getsize(path)

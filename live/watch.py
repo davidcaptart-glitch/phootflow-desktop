@@ -15,6 +15,8 @@ import os
 import time
 from dataclasses import dataclass
 
+from textos import claro
+
 from . import integrity as I
 
 WAITING, READY, BROKEN = "waiting", "ready", "broken"
@@ -99,7 +101,7 @@ class FolderWatch:
             self.more = False
             if not self.lost:
                 self.lost = True
-                out.append(Event(FOLDER_LOST, reason=f"No se puede leer la carpeta: {e.strerror or e}"))
+                out.append(Event(FOLDER_LOST, reason=f"No se puede leer la carpeta: {claro(e)}"))
             return out
         if self.lost:
             self.lost = False
@@ -148,7 +150,7 @@ class FolderWatch:
             c = I.check(self.path(f.name))
             st = os.stat(self.path(f.name))
         except OSError as e:
-            c, st = I.Check(I.PARTIAL, f"No se puede leer: {e.strerror or e}"), None
+            c, st = I.Check(I.PARTIAL, f"No se puede leer: {claro(e)}"), None
         if st is not None and (st.st_size, st.st_mtime_ns) != (f.size, f.mtime_ns):
             f.size, f.mtime_ns, f.since, f.next, f.tries = st.st_size, st.st_mtime_ns, now, now + self.settle, 0
             return None                              # cambió mientras se leía

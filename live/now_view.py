@@ -15,6 +15,7 @@ import icons as I
 import theme as T
 from assistant_ui import AVOID
 from settings_link import tr
+from textos import claro
 
 from . import alerts as A
 from . import session as L
@@ -608,7 +609,7 @@ class NowPage(QWidget):
         try:
             self.s.decide(r["key"], **kw)
         except OSError as e:
-            self._tell(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
+            self._tell(tr("No se ha podido guardar: {e}").format(e=claro(e)))
             self.refresh()
             return False
         self.decided.emit()
@@ -629,7 +630,7 @@ class NowPage(QWidget):
         try:
             key = self.s.undo()
         except OSError as e:
-            return self._tell(tr("No se ha podido deshacer: {e}").format(e=e.strerror or e))
+            return self._tell(tr("No se ha podido deshacer: {e}").format(e=claro(e)))
         self.decided.emit()
         self.refresh()
         if key:
