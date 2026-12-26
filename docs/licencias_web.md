@@ -555,6 +555,7 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 | **010_admin** | común (backoffice) | `admin_roles`, `admin_auditoria` (§8). La escribe quien llegue antes (esta sesión o «Registro de errores») |
 | **014_gratuita_cuenta** | LICENSING | la gratuita con la cuenta, sin clave ni sitio de pago; prueba una vez por PC con dos señales; reabrir desde el backoffice (§1.5). Sin aplicar |
 | **015_sin_precios** | LICENSING | encender sin cobrar (26/12/2026, «Sin precios aún»): la tarifa provisional de la 012 deja de estar publicada y toda la oferta pasa a «Próximamente»; la prueba sigue con 30 días y 2 PC. Para vender: tarifa nueva con los precios definitivos y `oferta` a «venta» |
+| **016_publicar_tarifa** | LICENSING | abrir la venta con los precios confirmados (D-465: 12,95 € familia, 4,95 € espacio, 43 € la suite; lo demás de D-273/D-274): vuelve a publicar la tarifa 1 solo si tiene esos importes (si no, `tarifa_distinta` y no publica nada) y pone Photography, Creative y Fashion a «venta». 3D Design, Completo y los espacios siguen «Próximamente». **Preparada, no aplicada**: el día de abrir la venta o para la compra de prueba, con el sí de David, y después «Preparar los precios de la tarifa» |
 
 `008_pagos.sql`:
 

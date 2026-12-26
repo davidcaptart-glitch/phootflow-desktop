@@ -1295,3 +1295,73 @@ class SinPrecios015(unittest.TestCase):
         self.pg.apply("015_sin_precios.sql")                       # idempotente
         self.assertEqual(self.sql("select licencia.tarifa() is null"), "t")
         self.assertEqual(self.sql("select count(*) from public.oferta where estado = 'venta'"), "0")
+
+
+class PublicarTarifa016(unittest.TestCase):
+    """016: abrir la venta con la tarifa de D-465. Preparada, no aplicada en el real."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-016")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="016")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def setUp(self):
+        self.pg.apply("016_publicar_tarifa.sql")                  # cada prueba empieza publicada (idempotente)
+
+    def total(self, familias, periodo):
+        arr = "array[" + ",".join(f"'{f}'" for f in familias) + "]"
+        return int(self.sql(f"select (licencia.presupuesto({arr}, '{{}}', '{periodo}')->>'total_cent')"))
+
+    def test_importes_de_d465(self):
+        t = json.loads(self.sql("select licencia.tarifa()"))
+        self.assertEqual((t["familia_cent"], t["espacio_cent"], t["completo_cent"]), (1295, 495, 4300))
+        self.assertEqual((t["meses_anual"], t["prueba_dias"], t["pcs"]), (10, 30, 2))
+        self.assertEqual(self.sql("select string_agg(producto, ',' order by producto) from public.oferta "
+                                  "where estado = 'venta'"), "PF-CRV,PF-FSH,PF-PHO")
+        self.assertEqual(self.total(["PF-PHO"], "mensual"), 1295)
+        self.assertEqual(self.total(["PF-PHO"], "anual"), 12950)
+        self.assertEqual(self.total(["PF-PHO", "PF-CRV"], "mensual"), 2331)          # −10 %
+        self.assertEqual(self.total(["PF-PHO", "PF-CRV", "PF-FSH"], "mensual"), 2720)  # −30 %, al céntimo
+
+    def test_sin_precios_de_stripe_no_se_compra(self):
+        nec = json.loads(self.sql("select licencia.tarifa_necesarios()"))
+        self.assertEqual(len(nec), 14)                             # 7 cestas × mensual y anual
+        self.assertTrue(all(n["plan"] is None for n in nec))
+        uid = self.pg.user()
+        with self.assertRaises(PgError) as e:
+            self.sql(f"select licencia.cesta_plan('{uid}', array['PF-PHO'], 'mensual')")
+        self.assertIn("precio_no_listo", str(e.exception))
+
+    def test_down_vuelve_a_la_015(self):
+        self.pg.apply("016_publicar_tarifa_down.sql")
+        self.assertEqual(self.sql("select licencia.tarifa() is null"), "t")
+        self.assertEqual(self.sql("select count(*) from public.oferta where estado = 'venta'"), "0")
+        self.assertEqual(self.sql("select nota like '%sin publicar (015)' from public.tarifas where version = 1"), "t")
+        self.pg.apply("016_publicar_tarifa_down.sql")             # idempotente
+        self.pg.apply("016_publicar_tarifa.sql")
+        self.assertEqual(self.sql("select (licencia.tarifa()->>'familia_cent')::int"), "1295")
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+    def test_importe_cambiado_no_publica(self):
+        self.pg.apply("016_publicar_tarifa_down.sql")
+        self.sql("update public.tarifas set familia_cent = 1395 where version = 1")
+        try:
+            with self.assertRaises(PgError) as e:
+                self.pg.apply("016_publicar_tarifa.sql")
+            self.assertIn("tarifa_distinta", str(e.exception))
+            self.assertEqual(self.sql("select licencia.tarifa() is null"), "t")
+            self.assertEqual(self.sql("select count(*) from public.oferta where estado = 'venta'"), "0")
+        finally:
+            self.sql("update public.tarifas set familia_cent = 1295 where version = 1")
