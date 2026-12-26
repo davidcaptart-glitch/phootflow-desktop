@@ -1169,5 +1169,169 @@ def trail(color, flag, dot, w=1080, h=1350) -> dict:
     return _vec(w, h, [q, fill(circle(w * .10, h * .90, 22), dot), line(poly([(x, y), (x, y - 130)], False), color, 11), fill(poly([(x, y - 132), (x + 96, y - 98), (x, y - 62)]), flag), fill(circle(x, y, 18), dot)])
 
 
+def bottle(glass, shine, foil, label, edge, w=620, h=1500) -> dict:
+    """Botella de vino de frente con la etiqueta grande y vacía."""
+    c = w / 2
+    side = [(c - w * .13, h * .015), (c - w * .13, h * .215), (c - w * .20, h * .27), (c - w * .46, h * .335), (c - w * .49, h * .39)]
+    p = [fill(poly(smooth_pts(side) + [(c - w * .49, h * .985), (c + w * .49, h * .985)] + [(2 * c - x, y) for x, y in smooth_pts(side)[::-1]]), glass)]
+    p += [fill(_rr(c - w * .135, 0, w * .27, h * .15, 10), foil), fill(_rr(c - w * .15, h * .022, w * .30, h * .018, 6), edge)]
+    p.append(fill(_rr(c - w * .435, h * .40, w * .035, h * .56, 9), shine))
+    p += [fill(_rr(c - w * .49, h * .43, w * .98, h * .49, 0.1), label), fill(_rr(c - w * .49, h * .438, w * .98, h * .004, 0.1), edge), fill(_rr(c - w * .49, h * .908, w * .98, h * .004, 0.1), edge)]
+    return _vec(w, h, p)
+
+
+def smooth_pts(pts, n=8) -> list:
+    """Puntos intermedios de una curva suave que pasa por `pts` (Catmull-Rom)."""
+    q, out = [pts[0]] + list(pts) + [pts[-1]], []
+    for a, b, c, d in zip(q, q[1:], q[2:], q[3:]):
+        for k in range(n):
+            t = k / n
+            out.append(tuple(.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t * t + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t ** 3) for i in (0, 1)))
+    return out + [pts[-1]]
+
+
+def rose_window(colors, lead, center, w=1000, n=12) -> dict:
+    """Rosetón de vidriera: tres anillos de cristales de color emplomados."""
+    c, p = w / 2, [fill(circle(w / 2, w / 2, w / 2), lead)]
+
+    def sector(a0, a1, r0, r1):
+        t = np.linspace(a0, a1, 9)
+        return poly([(c + r1 * math.cos(a), c + r1 * math.sin(a)) for a in t] + [(c + r0 * math.cos(a), c + r0 * math.sin(a)) for a in t[::-1]])
+    s = 2 * math.pi / n
+    for i in range(n):
+        a = i * s
+        p.append(fill(sector(a + .030, a + s - .030, w * .385, w * .478), colors[i % len(colors)]))
+        x, y, r = c + w * .285 * math.cos(a + s / 2), c + w * .285 * math.sin(a + s / 2), w * .066
+        p.append(fill(circle(x, y, r), colors[(i + 1) % len(colors)]))
+        p.append(fill(circle(x, y, r * .40), center))
+        x, y = c + w * .355 * math.cos(a), c + w * .355 * math.sin(a)
+        p.append(fill(circle(x, y, w * .017), center))
+        p.append(fill(_leaf(c + w * .075 * math.cos(a), c + w * .075 * math.sin(a), a, w * .125, w * .021), colors[(i + 2) % len(colors)]))
+    p.append(fill(circle(c, c, w * .062), center))
+    return _vec(w, w, p)
+
+
+def shell(body, groove, drop, w=900, h=900) -> dict:
+    """Concha con tres gotas."""
+    c, y0 = w / 2, h * .80
+    t = np.linspace(math.pi * 1.07, math.pi * 1.93, 73)
+    pts = [(c + w * .47 * (1 + .035 * abs(math.sin((a - t[0]) / (t[-1] - t[0]) * math.pi * 9)) ** .6) * math.cos(a), y0 - h * .08 + h * .70 * (1 + .035 * abs(math.sin((a - t[0]) / (t[-1] - t[0]) * math.pi * 9)) ** .6) * math.sin(a)) for a in t]
+    p = [fill(poly([(c - w * .20, y0 - h * .02), (c + w * .20, y0 - h * .02), (c + w * .15, y0 + h * .07), (c - w * .15, y0 + h * .07)]), groove),
+         fill(poly([(c - w * .07, y0 + h * .03)] + pts + [(c + w * .07, y0 + h * .03)]), body)]
+    for k in range(1, 9):
+        a = t[0] + (t[-1] - t[0]) * k / 9
+        p.append(line(poly([(c + w * .05 * math.cos(a), y0), (c + w * .455 * math.cos(a), y0 - h * .08 + h * .66 * math.sin(a))], False), groove, 7))
+    for x, y, r in ((.5, .935, .030), (.40, .905, .021), (.60, .905, .021)):
+        X, Y, R = w * x, h * y, w * r
+        p.append(fill(smooth([(X, Y - R * 1.9), (X + R * .85, Y - R * .1), (X + R * .62, Y + R * .85), (X, Y + R * 1.15), (X - R * .62, Y + R * .85), (X - R * .85, Y - R * .1)]), drop))
+    return _vec(w, h, p)
+
+
+def meadow(stem, stem2, c1, c2, c3, core, w=1080, h=700, seed=12) -> dict:
+    """Pradera de flores silvestres, más alta por los lados."""
+    g, p = np.random.default_rng(seed), []
+    for x in np.linspace(-10, w + 10, 80):
+        q = h * (.26 + .28 * abs(x / w - .5) * g.uniform(.7, 1.5))
+        p.append(fill(poly([(x - 9, h), (x + 9, h), (x + g.uniform(-34, 34), h - q)]), (stem, stem2)[int(x) % 2]))
+    for i in range(20):
+        x = w * (i + .5) / 20 + g.uniform(-14, 14)
+        y = h * (.60 - .85 * abs(x / w - .5) * g.uniform(.75, 1.15)) + g.uniform(-20, 40)
+        y = max(y, 70)
+        p.append(line(smooth([(x + g.uniform(-26, 26), h), (x + g.uniform(-14, 14), (h + y) / 2), (x, y)], False), stem, 8))
+        yl = (h + y) / 2
+        p.append(fill(_leaf(x, yl, g.uniform(-1.2, -.4) if i % 2 else g.uniform(-2.7, -1.9), 74, 15), stem2))
+        c, k, r = (c1, c2, c3)[i % 3], i % 4, g.uniform(30, 48)
+        if k in (0, 2):
+            for a in np.linspace(0, 2 * math.pi, 9 if k else 7)[:-1]:
+                p.append(fill(_leaf(x, y, a, r * 1.25, r * (.32 if k else .46)), c))
+            p.append(fill(circle(x, y, r * .36), core))
+        elif k == 1:
+            p.append(fill(poly([(x - r * .8, y - r * .7), (x - r * .4, y - r * .15), (x, y - r * .9), (x + r * .4, y - r * .15), (x + r * .8, y - r * .7), (x + r * .55, y + r * .5), (x, y + r * .8), (x - r * .55, y + r * .5)]), c))
+        else:
+            p += [fill(circle(x + r * .33 * math.cos(b) * (1 + j % 2), y - r + j * 13, 9.5), c) for j, b in enumerate(np.linspace(0, 13, 9))]
+    return _vec(w, h, p)
+
+
+def bricks(joint, w=1080, h=1350, step=74, sw=5) -> dict:
+    """Las juntas de una pared de ladrillo."""
+    p = []
+    for j in range(int(h / step) + 1):
+        y = j * step
+        p.append(line(poly([(0, y), (w, y)], False), joint, sw))
+        for x in np.arange((step * 1.2 if j % 2 else 0), w, step * 2.4):
+            p.append(line(poly([(x, y), (x, min(y + step, h))], False), joint, sw))
+    return _vec(w, h, p)
+
+
+def bracket(color, w=960, h=760, n=8, sw=6) -> dict:
+    """Cuadro de eliminatorias de ocho equipos que acaba en la final."""
+    p, x, k = [], 0, n
+    ys = [h * (i + .5) / n for i in range(n)]
+    s = w / 4
+    while k >= 1:
+        p += [line(poly([(x, y), (x + s, y)], False), color, sw) for y in ys]
+        if k > 1:
+            p += [line(poly([(x + s, ys[i]), (x + s, ys[i + 1])], False), color, sw) for i in range(0, k, 2)]
+        ys = [(ys[i] + ys[i + 1]) / 2 for i in range(0, k - 1, 2)]
+        x, k = x + s, k // 2
+    return _vec(w, h, p)
+
+
+def trophy(gold, light, dark, base, plate, w=800, h=1100) -> dict:
+    """Copa con asas sobre su peana; la placa queda libre para el nombre."""
+    c = w / 2
+    p = [line(smooth([(c + q * w * .30, h * .10), (c + q * w * .47, h * .09), (c + q * w * .46, h * .27), (c + q * w * .20, h * .39)], False), dark, 34) for q in (1, -1)]
+    left = [(c - w * .33, h * .03), (c - w * .315, h * .18), (c - w * .24, h * .34), (c - w * .10, h * .455), (c - w * .045, h * .50)]
+    q = smooth_pts(left)
+    p.append(fill(poly(q + [(2 * c - x, y) for x, y in q[::-1]]), gold))
+    q2 = smooth_pts([(c - w * .25, h * .05), (c - w * .235, h * .18), (c - w * .175, h * .32), (c - w * .10, h * .41)])
+    p.append(fill(poly(q2 + [(x + w * .065, y - 6) for x, y in q2[::-1]]), light))
+    p += [fill(circle(c, h * .03, w * .345, h * .020), dark), fill(circle(c, h * .032, w * .30, h * .012), light)]
+    p += [fill(poly([(c - w * .045, h * .49), (c + w * .045, h * .49), (c + w * .07, h * .56), (c + w * .19, h * .61), (c - w * .19, h * .61), (c - w * .07, h * .56)]), gold), fill(circle(c, h * .515, w * .072, h * .015), dark)]
+    p += [fill(_rr(c - w * .27, h * .605, w * .54, h * .045, 8), dark), fill(poly([(c - w * .34, h * .65), (c + w * .34, h * .65), (c + w * .42, h * .97), (c - w * .42, h * .97)]), base), fill(_rr(c - w * .46, h * .955, w * .92, h * .045, 8), dark)]
+    p.append(fill(_rr(c - w * .325, h * .70, w * .65, h * .21, 12), plate))
+    return _vec(w, h, p)
+
+
+def beach(sand, sea, foam, c1, c2, pole, wood, cloth_, sun, w=1080, h=800) -> dict:
+    """Tumbona y sombrilla en la orilla."""
+    p = [fill(circle(w * .22, h * .20, w * .075), sun), fill(poly([(0, h * .40), (w, h * .40), (w, h * .66), (0, h * .66)]), sea)]
+    p += [line(poly([(w * x, h * y), (w * (x + .12), h * y)], False), foam, 7) for x, y in ((.05, .46), (.26, .50), (.80, .45), (.55, .47))]
+    p.append(fill(smooth([(0, h * .63), (w * .25, h * .60), (w * .5, h * .64), (w * .75, h * .60), (w, h * .63)] + [(w, h), (0, h)], k=9), foam))
+    p.append(fill(poly([(0, h * .655)] + smooth_pts([(0, h * .655), (w * .25, h * .625), (w * .5, h * .665), (w * .75, h * .625), (w, h * .655)]) + [(w, h), (0, h)]), sand))
+    x, y = w * .66, h * .10
+    p.append(line(poly([(x, y), (x + 40, h * .90)], False), pole, 15))
+    t = np.linspace(math.pi, 2 * math.pi, 25)
+    R, H = w * .27, h * .26
+    for k in range(6):
+        a, b = x - R + 2 * R * k / 6, x - R + 2 * R * (k + 1) / 6
+        ta = [q for q in t if a - 1 <= x + R * math.cos(q) <= b + 1]
+        top = [(a, y + H - H * math.sqrt(max(1 - ((a - x) / R) ** 2, 0)))] + [(x + R * math.cos(q), y + H + H * math.sin(q)) for q in ta] + [(b, y + H - H * math.sqrt(max(1 - ((b - x) / R) ** 2, 0)))]
+        p.append(fill(poly(top + [((a + b) / 2 + (b - a) * .35, y + H + 16), ((a + b) / 2 - (b - a) * .35, y + H + 16)]), (c1, c2)[k % 2]))
+    p += [line(poly([(w * .20, h * .60), (w * .30, h * .92)], False), wood, 16), line(poly([(w * .50, h * .92), (w * .26, h * .80)], False), wood, 16), line(poly([(w * .56, h * .78), (w * .44, h * .94)], False), wood, 16)]
+    p.append(fill(smooth([(w * .185, h * .585), (w * .225, h * .565), (w * .32, h * .80), (w * .57, h * .755), (w * .575, h * .79), (w * .32, h * .875)], k=9), cloth_))
+    return _vec(w, h, p)
+
+
+def cocktail(glass, liquid, liquid2, fruit, rind, straw, leaf, w=800, h=1200) -> dict:
+    """Copa ancha con naranja y pajita."""
+    c = w / 2
+    p = [line(poly([(w * .70, h * .01), (w * .50, h * .42)], False), straw, 24)]
+    p += [fill(circle(w * .24, h * .15, w * .19), rind), fill(circle(w * .24, h * .15, w * .165), glass), ]
+    for k in range(8):
+        a = k * math.pi / 4 + .12
+        p.append(fill(poly([(w * .24 + 14 * math.cos(a + .32), h * .15 + 14 * math.sin(a + .32)), (w * .24 + w * .145 * math.cos(a), h * .15 + w * .145 * math.sin(a)), (w * .24 + w * .152 * math.cos(a + .32), h * .15 + w * .152 * math.sin(a + .32)), (w * .24 + w * .145 * math.cos(a + .64), h * .15 + w * .145 * math.sin(a + .64))]), fruit))
+    bowl = smooth_pts([(c - w * .40, h * .13), (c - w * .42, h * .28), (c - w * .33, h * .46), (c - w * .12, h * .565), (c - w * .03, h * .60)])
+    p.append(fill(poly(bowl + [(2 * c - x, y) for x, y in bowl[::-1]]), glass + "88" if len(glass) == 7 else glass))
+    liq = smooth_pts([(c - w * .385, h * .245), (c - w * .36, h * .36), (c - w * .27, h * .47), (c - w * .09, h * .545)])
+    p.append(fill(poly(liq + [(2 * c - x, y) for x, y in liq[::-1]]), liquid))
+    low = [q for q in liq if q[1] > h * .38]
+    p.append(fill(poly(low + [(2 * c - x, y) for x, y in low[::-1]]), liquid2))
+    p += [fill(_rr(c + u * w, h * v, w * .13, w * .13, 16), glass + "66" if len(glass) == 7 else glass) for u, v in ((-.24, .27), (.02, .255), (.13, .34), (-.12, .37))]
+    p += [fill(_leaf(w * .66, h * .17, a, w * .17, w * .045), leaf) for a in (-1.2, -.5, -2.0)]
+    p += [fill(_rr(c - w * .022, h * .59, w * .044, h * .35, 8), glass), fill(circle(c, h * .955, w * .25, h * .024), glass)]
+    return _vec(w, h, p)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
