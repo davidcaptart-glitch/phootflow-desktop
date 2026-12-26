@@ -346,14 +346,15 @@ class Proposals:
     # ------------------------------------------------------------------ elegir
     def _person(self, p: dict, pid: str) -> dict:
         x = next((x for x in p["people"] if x["id"] == pid), None)
-        if x is None and pid != OWNER:
+        if x is None and not self.rv.who.is_owner(pid):      # el fotógrafo (la cuenta ligada, D-447) siempre elige
             raise M.CollabError(f"{pid} no está en esta propuesta.")
-        return x or {"id": OWNER, "name": OWNER, "chooses": True}
+        return x or {"id": pid, "name": OWNER, "chooses": True}
 
     def choose(self, rid: str, pid: str, branch: str, transport: str = "manual", verified: bool | None = None,
                note: str = "", now: float | None = None) -> dict:
         """`pid` elige `branch` (sobre la imagen que se le enseñó). Su elección anterior en esta propuesta deja de
         contar. Quien solo opina no elige (se le apunta como comentario)."""
+        pid = self.rv.who.by(pid)                             # «Tú» = la persona que ha entrado
         p = self.get(rid)
         x = self._person(p, pid)
         it = next((i for i in p["items"] if i["branch"] == branch), None)
@@ -400,9 +401,11 @@ class Proposals:
         picks = {k: v for k, v in allp.items() if v["verified"]}
         unconfirmed = [x["name"] for x in p["people"] if x["id"] in allp and x["id"] not in picks]
         names = {x["id"]: x["name"] for x in p["people"]}
-        if OWNER in picks:
-            pk = picks[OWNER]
-            return {"branch": pk["branch"], "label": pk["label"], "by": [OWNER], "waiting": [], "disagree": "",
+        own = max(((k, v) for k, v in picks.items() if self.rv.who.is_owner(k)), key=lambda kv: kv[1]["at"],
+                  default=None)
+        if own:                                               # lo que eliges tú (el dueño) manda
+            pk = own[1]
+            return {"branch": pk["branch"], "label": pk["label"], "by": [own[0]], "waiting": [], "disagree": "",
                     "unconfirmed": unconfirmed}
         choosers = [x["id"] for x in p["people"] if x["chooses"]]
         got = {pid: picks[pid] for pid in choosers if pid in picks}
@@ -473,6 +476,9 @@ class Proposals:
     def apply_choice(self, rid: str, branch: str | None = None, by: str = OWNER) -> dict:
         """Marca la elegida en el historial: aprobada y con el hito «Elegida por el cliente». Solo si la rama sigue
         en el estado que se propuso; si no, {ok: False, why} y no se toca nada."""
+        by = self.rv.who.by(by)                               # el hito y la aprobación, firmados por quien entró
+        if not self.rv.who.is_owner(by):
+            return {"ok": False, "why": "Solo quien lleva este trabajo marca la elegida."}
         p = self.get(rid)
         ch = self.chosen(rid)
         branch = branch or ch["branch"]

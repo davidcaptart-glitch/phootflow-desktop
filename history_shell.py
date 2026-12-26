@@ -57,6 +57,7 @@ def start(cfg_dir: str, background: bool = True, clean: bool = True):
             import traceback
             traceback.print_exc()
             return None
+        st.signer = lambda: signer(cfg_dir)
         HL.install(st, background=background)
         _STATE.update(store=st, cfg=cfg_dir)
     if clean:
@@ -154,3 +155,10 @@ def budget(cfg_dir: str) -> dict:
     used = usage(cfg_dir)
     share = used / tot if tot else 1.0
     return {"used": used, "limit": tot, "share": share, "warn": share >= 0.9, "full": used >= tot}
+
+
+def signer(cfg_dir: str) -> str:
+    """Quién firma ramas, hitos y aprobaciones: «account:<id>» con la cuenta PhootFlow, nada sin ella (D-447)."""
+    from collab import identity as ID
+    p = ID.person(cfg_dir)
+    return ID.PREFIX + p.account_id if p else ""

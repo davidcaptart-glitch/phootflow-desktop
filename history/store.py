@@ -125,6 +125,7 @@ class HistoryStore:
 
     def __init__(self, root: str, registry=None, clock=time.time):
         self.root = root
+        self.signer = lambda: ""                          # quién firma ramas, hitos y aprobaciones (history_shell)
         self.registry = registry
         self.clock = clock
         os.makedirs(os.path.join(root, "obj"), exist_ok=True)
@@ -325,6 +326,7 @@ class HistoryStore:
     def new_branch(self, fid: str, from_action: int | None = None, name: str = "", by: str = "") -> str:
         """«Recuperar como rama nueva» desde cualquier acción (por defecto, donde estás). La rama nueva pasa a ser la
         activa; la de antes no cambia. Sin nombre se llama «Alternativa n» (y ya tiene nombre: no es automática)."""
+        by = by or self.signer()           # quien ha entrado (D-447)
         src = from_action if from_action is not None else self.active(fid)["cursor"]
         if src is not None:
             self.action(src)
@@ -737,6 +739,7 @@ class HistoryStore:
         """Un hito en `aid` (la acción actual si no). Una acción puede tener varios: los puestos a mano (`origin`
         vacío) y los de cada módulo (`origin` = su etiqueta, p. ej. «studio-snapshot»). El mismo nombre del mismo
         origen en la misma acción no se repite. Devuelve la acción."""
+        by = by or self.signer()           # quien ha entrado (D-447)
         aid = aid if aid is not None else self.active(fid)["cursor"]
         if aid is None:
             raise HistoryError("No hay nada en el historial todavía")
@@ -795,6 +798,7 @@ class HistoryStore:
 
     def approve(self, fid: str, aid: int, by: str = "", version_id: str = "") -> None:
         """Aprobado (C4): la acción queda protegida y su rama, «aprobada»."""
+        by = by or self.signer()           # quien ha entrado (D-447)
         self._mark(fid, aid, "approved", by=by, version_id=version_id)
         with self._tx() as db:
             for r in db.execute("select id, head from branch where file = ?", (fid,)).fetchall():
@@ -830,6 +834,7 @@ class HistoryStore:
         pasa a ver el equipo: esa versión y, **solas**, todas las ramas con nombre que cambiaron desde el anterior
         check-in con sus hitos y lo aprobado. Nunca la lista de acciones, los autoguardados ni las ramas automáticas
         sin nombre. Quien llama sube los bytes al almacenamiento del cliente y los metadatos al servidor."""
+        by = by or self.signer()           # quien ha entrado (D-447)
         b = self.active(fid)
         if b["cursor"] is None:
             raise HistoryError("No hay nada que entregar")

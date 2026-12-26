@@ -27,6 +27,7 @@ import os
 import re
 import time
 
+from collab import identity as ID
 from collab import model as M
 from collab.store import Store
 from textos import claro
@@ -41,7 +42,7 @@ MODES = {"any": "Basta un aprobador", "all": "Todos los aprobadores", "quorum": 
 ROLES = {"reviewer": "Revisa", "approver": "Aprueba"}
 DECISIONS = {"approved": "Aprobado", "changes": "Pide cambios", "rejected": "Rechazado"}
 TRANSPORTS = ("manual", "drive", "local", "cloud")
-OWNER = "Tú"
+OWNER = ID.OWNER                 # «Tú»: quien usa este equipo sin cuenta (con cuenta, firma ella: `collab.identity`)
 
 _DDL = """
 create table if not exists review_request (
@@ -85,7 +86,7 @@ def version_of(path: str) -> str:
 
 
 class Reviews:
-    def __init__(self, store: Store, owns: bool = False):
+    def __init__(self, store: Store, owns: bool = False, person_fn=None):
         self.st = store
         self._owns = owns
         with store._lock:
@@ -96,10 +97,11 @@ class Reviews:
             cols = {r[1] for r in store._db.execute("pragma table_info(review_decision)")}
             if "withdrawn_at" not in cols:
                 store._db.execute("alter table review_decision add column withdrawn_at real")
+        self.who = ID.Who(store, person_fn)             # quién firma (D-447): la persona que ha entrado
 
     @classmethod
-    def for_cfg(cls, cfg_dir: str) -> "Reviews":
-        return cls(Store.for_cfg(cfg_dir), owns=True)
+    def for_cfg(cls, cfg_dir: str, person_fn=None) -> "Reviews":
+        return cls(Store.for_cfg(cfg_dir), owns=True, person_fn=person_fn)
 
     def close(self) -> None:
         if self._owns:
@@ -110,6 +112,7 @@ class Reviews:
                origin: str = "", link_id: str = "", due: float | None = None, by: str = OWNER,
                now: float | None = None) -> dict:
         """Nueva solicitud en borrador. `items` = [{key?, path, title?}]; la versión se fija al pedir la revisión."""
+        by = self.who.by(by)
         if mode not in MODES:
             raise M.CollabError(f"Modo desconocido: {mode}")
         if not (title or "").strip():
@@ -153,6 +156,7 @@ class Reviews:
 
     def set_participant(self, rid: str, principal: str, role: str | None, by: str = OWNER) -> None:
         """Añade, cambia de papel o (role None) quita a alguien. Sus decisiones pasadas se quedan."""
+        by = self.who.by(by)
         self._editable(rid)
         if role is not None and role not in ROLES:
             raise M.CollabError(f"Papel desconocido: {role}")
@@ -164,6 +168,7 @@ class Reviews:
             self.st.log(db, "review.participant", "", by, rid, f"{principal}: {role or 'fuera'}")
 
     def set_mode(self, rid: str, mode: str, quorum: int = 1, by: str = OWNER) -> None:
+        by = self.who.by(by)
         self._editable(rid)
         if mode not in MODES:
             raise M.CollabError(f"Modo desconocido: {mode}")
@@ -185,6 +190,7 @@ class Reviews:
 
     # ------------------------------------------------------------------ elementos
     def add_items(self, rid: str, items, by: str = OWNER) -> int:
+        by = self.who.by(by)
         r = self._editable(rid)
         n = 0
         with self.st.tx() as db:
@@ -208,6 +214,7 @@ class Reviews:
 
     def remove_item(self, rid: str, key: str, by: str = OWNER) -> None:
         """Lo saca de la revisión; sus decisiones y comentarios se conservan."""
+        by = self.who.by(by)
         self._editable(rid)
         with self.st.tx() as db:
             db.execute("update review_item set removed_at = ? where review_id = ? and key = ?", (time.time(), rid, key))
@@ -230,6 +237,7 @@ class Reviews:
     # ------------------------------------------------------------------ ciclo
     def submit(self, rid: str, by: str = OWNER, now: float | None = None) -> dict:
         """Pide la revisión: fija la versión de cada elemento. Sin aprobadores no se puede."""
+        by = self.who.by(by)
         r = self._req(rid)
         if r["state"] != DRAFT:
             raise M.CollabError("Esta revisión ya se pidió")
@@ -279,6 +287,7 @@ class Reviews:
         `versions` = {clave: huella} de lo que no es un archivo de este equipo (una página subida a Drive), y
         `seen_at` cuándo se publicó esa versión (si no, ahora). Devuelve las claves que cambiaron. Una revisión final o
         archivada no cambia."""
+        by = self.who.by(by)
         r = self._req(rid)
         if r["state"] in (DRAFT, FINAL, ARCHIVED):
             return []
@@ -307,6 +316,7 @@ class Reviews:
                now: float | None = None, version: str | None = None) -> dict:
         """Una decisión de `principal` sobre la versión actual del elemento. Quien no participa no decide (salvo
         el dueño, «Tú», que siempre puede). Una decisión que llega de Drive queda sin verificar."""
+        principal = self.who.by(principal)
         r = self._editable(rid)
         if r["state"] == DRAFT:
             raise M.CollabError("Primero hay que pedir la revisión")
@@ -315,9 +325,12 @@ class Reviews:
         if transport not in TRANSPORTS:
             raise M.CollabError(f"Origen desconocido: {transport}")
         roles = {p["principal"]: p["role"] for p in self.participants(rid)}
-        if principal != OWNER and principal not in roles:
+        if (principal != self.who.me and principal.startswith(ID.PREFIX) and transport in ("manual", "local")
+                and self.who.person is not None):
+            raise M.CollabError("Solo puedes decidir tú: no en nombre de otra cuenta")      # D-447
+        if not self.who.is_owner(principal) and principal not in roles:
             raise M.CollabError(f"{principal} no participa en esta revisión")
-        if decision == "approved" and principal != OWNER and roles.get(principal) != "approver":
+        if decision == "approved" and not self.who.is_owner(principal) and roles.get(principal) != "approver":
             raise M.CollabError(f"{principal} revisa pero no aprueba")
         it = self.item(rid, key)
         if external_id and self.st.one("select id from review_decision where review_id = ? and external_id = ?",
@@ -359,6 +372,7 @@ class Reviews:
 
     def reject(self, rid: str, by: str = OWNER, note: str = "") -> None:
         """Rechaza la solicitud entera (la decide el dueño). Una versión nueva la reabre (`refresh`)."""
+        by = self.who.by(by)
         self._editable(rid)
         with self.st.tx() as db:
             db.execute("update review_request set state = ?, note = ? where id = ?", (REJECTED, note, rid))
@@ -368,6 +382,7 @@ class Reviews:
         """Solo una revisión aprobada. Bloquea en el registro la versión aprobada de cada archivo (`final`) y, con
         LIBRARY, lo marca «Aprobado». Si un archivo cambió desde que se aprobó, no se cierra (habría que revisarlo).
         Devuelve {locked, library, problems}."""
+        by = self.who.by(by)
         if self.refresh(rid, by):
             raise M.CollabError("Algún archivo ha cambiado desde que se aprobó: vuelve a revisarlo")
         if self.state(rid) != APPROVED:
@@ -409,6 +424,7 @@ class Reviews:
         return out
 
     def archive(self, rid: str, by: str = OWNER) -> None:
+        by = self.who.by(by)
         st = self.state(rid)
         if st not in (FINAL, REJECTED, APPROVED):
             raise M.CollabError("Solo se archiva una revisión final, aprobada o rechazada")
@@ -428,19 +444,19 @@ class Reviews:
     def _item_status(self, req: dict, it: dict) -> dict:
         latest = self._latest(req["id"], it["key"], it["version"])
         approvers = self.approvers(req["id"])
-        ok = [p for p, d in latest.items() if d["decision"] == "approved" and (p in approvers or p == OWNER)]
+        ok = [p for p, d in latest.items() if d["decision"] == "approved" and (p in approvers or self.who.is_owner(p))]
         need = {"any": 1, "all": max(1, len(approvers)), "quorum": min(max(1, req["quorum"]),
                                                                        max(1, len(approvers)))}[req["mode"]]
         comments = self.st.one("select count(*) n from review_comment where review_id = ? and key = ? and version = ?",
                                (req["id"], it["key"], it["version"]))["n"]
-        own = latest.get(OWNER)
+        own = max((d for p, d in latest.items() if self.who.is_owner(p)), key=lambda d: d["at"], default=None)
         if own:                                   # lo que decides tú a mano manda (el «fijado a mano» de Flow)
             st = {"approved": APPROVED, "changes": CHANGES, "rejected": REJECTED}[own["decision"]]
         elif any(d["decision"] == "changes" for d in latest.values()):
             st = CHANGES
         elif any(d["decision"] == "rejected" for d in latest.values()):
             st = REJECTED
-        elif OWNER in ok or len(ok) >= need:
+        elif any(self.who.is_owner(p) for p in ok) or len(ok) >= need:
             st = APPROVED
         elif latest or comments:
             st = IN_REVIEW
@@ -468,6 +484,7 @@ class Reviews:
     def withdraw(self, decision_id: str, by: str = OWNER, why: str = "") -> bool:
         """Retira una decisión (se deshizo lo que la confirmó, o se quitó lo fijado a mano). Queda en el historial,
         marcada; deja de contar."""
+        by = self.who.by(by)
         d = self.st.one("select * from review_decision where id = ?", (decision_id,))
         if not d or d.get("withdrawn_at"):
             return False
@@ -487,6 +504,7 @@ class Reviews:
                 version: str | None = None) -> dict | None:
         """Un comentario (o respuesta, con `parent`) sobre un elemento en su versión actual, o general (`key` vacío).
         Las menciones son @Nombre de un participante. Uno de Drive ya traído no se repite (`external_id`)."""
+        author = self.who.by(author)
         self._req(rid)
         if not (body or "").strip():
             raise M.CollabError("El comentario está vacío")
@@ -539,6 +557,7 @@ class Reviews:
         return roots
 
     def resolve(self, cid: str, by: str = OWNER, reopen: bool = False) -> None:
+        by = self.who.by(by)
         c = self.st.one("select * from review_comment where id = ?", (cid,))
         if not c:
             raise M.CollabError("Comentario desconocido")

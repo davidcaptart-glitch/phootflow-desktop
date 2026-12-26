@@ -21,7 +21,7 @@ import os
 import threading
 import time
 
-from collab.review import OWNER
+from collab.review import OWNER  # noqa: F401 - se usaba desde aquí
 
 KINDS = ("reply", "comment", "mention", "expiring", "pending")
 NEEDS_DECISION = ("reply", "pending")
@@ -58,14 +58,16 @@ def text_of(parts: dict) -> str:
 
 
 class Seen:
-    def __init__(self, store, me: str = OWNER):
+    def __init__(self, store, me: str | None = None, person_fn=None):
         self.st = store
-        self.me = me
         with self.st._lock:
             self.st._db.executescript(_DDL)
+        from collab import identity as ID
+        self.who = ID.Who(store, person_fn)
+        self.me = me or self.who.me                       # la persona que ha entrado (D-447), o «Tú» sin cuenta
 
     @classmethod
-    def open(cls, cfg_dir: str, me: str = OWNER) -> "Seen | None":
+    def open(cls, cfg_dir: str, me: str | None = None) -> "Seen | None":
         """None si en este equipo no hay nada compartido (no se crea `colab.db`)."""
         if not os.path.isfile(db_path(cfg_dir)):
             return None
@@ -91,7 +93,7 @@ class Seen:
                             "origin": r["origin"], "link_id": r["link_id"]})
         if "review_comment" in t:
             import json
-            mine = {self.me, OWNER}
+            mine = {self.me} | (self.who.mine() if self.me == self.who.me else set())
             for r in self.st.q("select c.*, q.title qtitle, q.origin qorigin, q.link_id qlink, "
                                "coalesce(i.path, '') ipath, coalesce(i.title, '') ititle from review_comment c "
                                "join review_request q on q.id = c.review_id "
@@ -154,7 +156,7 @@ class Seen:
         return self._mark([it for it in self.items() if it["path"] and _norm(it["path"]) == p]) if p else 0
 
 
-def summary(cfg_dir: str, me: str = OWNER, now: float | None = None) -> dict:
+def summary(cfg_dir: str, me: str | None = None, now: float | None = None) -> dict:
     """Para la barra. Nunca lanza; sin `colab.db`, ceros (y no crea nada)."""
     empty = {"count": 0, "dot": False, "decide": 0, "parts": {k: 0 for k in KINDS}, "text": ""}
     try:
@@ -171,14 +173,14 @@ def summary(cfg_dir: str, me: str = OWNER, now: float | None = None) -> dict:
         s.close()
 
 
-def summary_async(cfg_dir: str, done, me: str = OWNER) -> threading.Thread:
+def summary_async(cfg_dir: str, done, me: str | None = None) -> threading.Thread:
     """`summary` en un hilo; `done(resumen)` desde ese hilo (quien pinte, que lo pase al principal)."""
     t = threading.Thread(target=lambda: done(summary(cfg_dir, me)), name="collab-seen", daemon=True)
     t.start()
     return t
 
 
-def mark(cfg_dir: str, path: str | None = None, me: str = OWNER) -> int:
+def mark(cfg_dir: str, path: str | None = None, me: str | None = None) -> int:
     """`mark_seen` (sin ruta) o `mark_file(ruta)`; sin `colab.db` no hace nada."""
     try:
         s = Seen.open(cfg_dir, me)
