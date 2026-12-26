@@ -9,6 +9,7 @@ el formato los lleva, su nombre y su color. Si algo no cuadra, `ExportError` y e
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import tempfile
@@ -257,6 +258,8 @@ def save(engine, t: dict, path: str, deflection: float = 0.02, angle: float = 8.
     kind, n = FORMATS[ext], sum(p["helices"] for p in t["parts"])
     secs = HELIX_SECONDS if n or len(t["parts"]) > 10 else None
     path = os.path.abspath(path)
+    if not os.path.isdir(os.path.dirname(path)):
+        raise FileNotFoundError(errno.ENOENT, "", os.path.dirname(path))
     tmp = tempfile.mkdtemp(prefix=".phootflow-", dir=os.path.dirname(path))      # al lado: el cambio final es de golpe
     try:
         name, files = os.path.basename(path), [os.path.basename(path)]
@@ -273,6 +276,10 @@ def save(engine, t: dict, path: str, deflection: float = 0.02, angle: float = 8.
             got, files = _triangles(engine, t, kind, tmp, name, deflection, angle, secs, progress, cancel)
         for f in reversed(files):                              # el principal, el último
             os.replace(os.path.join(tmp, f), os.path.join(os.path.dirname(path), f))
+    except OSError as e:
+        if e.filename and tmp in str(e.filename):              # se dice el archivo del usuario, no el de paso
+            e.filename = os.path.join(os.path.dirname(path), os.path.basename(str(e.filename)))
+        raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     marks, failed = got.pop("marks"), got.pop("failed")

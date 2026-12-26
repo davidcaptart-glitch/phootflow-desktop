@@ -1789,7 +1789,8 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
             if last is not None and st.helpers.get(s["id"], {}).get("lost") and key not in _LOST:
                 _LOST.add(key)
                 key = hashlib.sha1((key + json.dumps(last)).encode()).hexdigest()
-            _CACHE[key] = (st, bad, rd)
+            if not (bad and s["type"] == "import"):            # su archivo puede volver: se mira cada vez
+                _CACHE[key] = (st, bad, rd)
             while len(_CACHE) > max(KEEP, 2 * len(steps)):
                 _CACHE.popitem(last=False)
         if bad:

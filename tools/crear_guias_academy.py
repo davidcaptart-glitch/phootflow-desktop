@@ -1449,7 +1449,8 @@ La pieza se rehace entera, y Ctrl+Z deshace. Si algo no se puede hacer, dice por
 Elige **Chaflán** (Mayús+C), toca las aristas de arriba, escribe 1 y pulsa Intro.
 
 ## 6. Guárdala
-La pieza se guarda sola en PhootFlow; Ctrl+S guarda además una versión a la que puedes volver. Para tenerla en una carpeta
+La pieza se guarda sola en PhootFlow; Ctrl+S guarda además una versión a la que puedes volver. Si el disco se llena, lo dice, no
+pierde lo que llevas y lo intenta otra vez solo. Para tenerla en una carpeta
 tuya o llevarla a otro ordenador, usa **Guardar en una carpeta…** (Ctrl+Mayús+S). Para otro programa, pulsa **Exportar…** (Ctrl+E) y
 elige el tipo de archivo; allí llega terminada, sin los pasos:
 - **STEP** para el taller o para otro programa de CAD: la geometría exacta.
@@ -1460,6 +1461,36 @@ van dentro.
 
 ## Consejo
 Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al taller qué rosca lleva cada agujero.
+"""),
+    dict(id="forms-barrido", title="Forms: un barrido, de un pasamanos a un asa",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
+         techniques=["modelado 3D", "croquis", "barrido", "CAD"], programs=["SolidWorks", "Fusion 360"],
+         actions=["forms.draw.circle", "forms.draw.line", "forms.volume.sweep", "forms.edit.undo", "forms.file.save_version"],
+         summary="Una forma que viaja por un recorrido: dibuja las dos cosas, tócalas en orden y elige qué pasa en las esquinas y al final.",
+         result="Una pieza que sigue tu recorrido, con las esquinas redondas o en pico, y que se puede cambiar cuando quieras.",
+         body_md="""## 1. Dibuja la forma y el recorrido
+La forma es un contorno cerrado: con **Círculo** (C) tienes un tubo macizo. El recorrido es una línea suelta: con **Línea** (L), en otro
+plano que salga de la forma. También vale una arista de la pieza.
+
+## 2. Tócalas en orden
+Elige **Barrido**. Primero toca la forma y después el recorrido: la tarjeta los numera, **1 · La forma** y **2 · El recorrido**. La pieza
+se ve antes de hacerla. Los puntos blancos del recorrido se arrastran y el barrido cambia con ellos.
+
+## 3. Las esquinas y el final
+- **En las esquinas**: **Redondas**, con su radio, o **En pico**.
+- **Al llegar al final**: la forma puede acabar más grande o más pequeña de como empezó.
+- **Girar por el camino**: los grados que gira de una punta a la otra. Vale más de una vuelta.
+
+## 4. Si no se puede hacer, lo dice
+Cuando la forma no cabe en una curva o se cruza consigo misma, la tarjeta dice dónde y por qué, y no la hace: sería una pieza que no se
+puede fabricar. Haz el radio más grande o la forma más pequeña.
+
+## 5. Cámbialo después
+El barrido queda en el árbol de la derecha. Tócalo y pulsa **Cambiar el barrido** para volver a la tarjeta con lo que tenía. Ctrl+Z
+deshace y Ctrl+S guarda además una versión a la que puedes volver.
+
+## Consejo
+Si una casilla de la herramienta no cabe arriba, baja sola a una segunda fila: con la ventana estrecha no se esconde nada.
 """),
     dict(id="forms-conjunto-peso-render", title="Forms: de un STEP a un conjunto que pesa y se ve en Render",
          envs=["forms", "render"], categories=["produccion", "fotografia.producto"], level="intermedio", minutes=12,

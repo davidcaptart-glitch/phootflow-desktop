@@ -251,7 +251,7 @@ class Files:
         def end(r, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self._warn(tr("No se ha exportado.") + "\n" + claro(err))
+                    self._warn(tr("No se ha exportado: ") + claro(err))
                 return
             from export_visible import note_exports
             note_exports([path], self.path() if not self.fresh else "", "forms")

@@ -1,0 +1,43 @@
+{
+ "id": "forms-barrido",
+ "schema": 1,
+ "title": "Forms: un barrido, de un pasamanos a un asa",
+ "summary": "Una forma que viaja por un recorrido: dibuja las dos cosas, tócalas en orden y elige qué pasa en las esquinas y al final.",
+ "body_md": "## 1. Dibuja la forma y el recorrido\nLa forma es un contorno cerrado: con **Círculo** (C) tienes un tubo macizo. El recorrido es una línea suelta: con **Línea** (L), en otro\nplano que salga de la forma. También vale una arista de la pieza.\n\n## 2. Tócalas en orden\nElige **Barrido**. Primero toca la forma y después el recorrido: la tarjeta los numera, **1 · La forma** y **2 · El recorrido**. La pieza\nse ve antes de hacerla. Los puntos blancos del recorrido se arrastran y el barrido cambia con ellos.\n\n## 3. Las esquinas y el final\n- **En las esquinas**: **Redondas**, con su radio, o **En pico**.\n- **Al llegar al final**: la forma puede acabar más grande o más pequeña de como empezó.\n- **Girar por el camino**: los grados que gira de una punta a la otra. Vale más de una vuelta.\n\n## 4. Si no se puede hacer, lo dice\nCuando la forma no cabe en una curva o se cruza consigo misma, la tarjeta dice dónde y por qué, y no la hace: sería una pieza que no se\npuede fabricar. Haz el radio más grande o la forma más pequeña.\n\n## 5. Cámbialo después\nEl barrido queda en el árbol de la derecha. Tócalo y pulsa **Cambiar el barrido** para volver a la tarjeta con lo que tenía. Ctrl+Z\ndeshace y Ctrl+S guarda además una versión a la que puedes volver.\n\n## Consejo\nSi una casilla de la herramienta no cabe arriba, baja sola a una segunda fila: con la ventana estrecha no se esconde nada.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Una pieza que sigue tu recorrido, con las esquinas redondas o en pico, y que se puede cambiar cuando quieras.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.draw.circle",
+  "forms.draw.line",
+  "forms.volume.sweep",
+  "forms.edit.undo",
+  "forms.file.save_version"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "croquis",
+  "barrido",
+  "CAD"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

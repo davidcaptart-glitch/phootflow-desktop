@@ -76,6 +76,30 @@ class Almacen(unittest.TestCase):
         fix.assert_called_once()
 
 
+class ListaDeCorte(unittest.TestCase):
+    def test_all_or_nothing(self):
+        import tempfile
+
+        import forms_weld_pdf as WD
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "lista.pdf")
+            cut = {"rows": [], "plates": [], "kg": 0}
+            WD.write(path, "Banco", {}, cut, [], None)
+            with open(path, "rb") as f:
+                before = f.read()
+            self.assertTrue(before.startswith(b"%PDF"))
+            with open(path, "rb"), self.assertRaises(OSError):          # abierto en otro programa
+                WD.write(path, "Otro", {}, cut, [], None)
+            def half(p, *_a):
+                with open(p, "wb") as f:
+                    f.write(before[:500])
+            with mock.patch.object(WD, "_write", half), self.assertRaises(OSError):
+                WD.write(path, "Otro", {}, cut, [], None)
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), before)
+            self.assertEqual(os.listdir(d), ["lista.pdf"])
+
+
 @unittest.skipUnless(P.HAS and os.environ.get("QT_QPA_PLATFORM") != "offscreen", P.WHY + " o sin OpenGL")
 class Roturas(unittest.TestCase):
     setUpClass, tearDownClass = TV.Ventana.__dict__["setUpClass"], TV.Ventana.__dict__["tearDownClass"]

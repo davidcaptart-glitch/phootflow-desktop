@@ -1119,7 +1119,7 @@ class WeldDesk(QObject):
                 path += "" if path.lower().endswith(".pdf") else ".pdf"
                 WD.write(path, self.v.s.doc["name"], self.w, self.cut, self.plan, self.color_of, self._picture(), self.beads_say(), self.size_say())
         except OSError as e:
-            self.v._warn(tr("No se ha podido guardar: ") + str(e.strerror or e))
+            self.v._warn(tr("No se ha podido guardar: ") + claro(e))
             return
         self.ui.say(tr("Lista guardada: ") + path.replace("\\", "/").rsplit("/", 1)[-1])
 

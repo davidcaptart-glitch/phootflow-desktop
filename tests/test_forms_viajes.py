@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 
 import shell_open as SO
 from forms import doc as D
+from forms import importer as IM
 from forms import store as ST
 from tests import forms_parts as P
 from tests import test_forms_shell as FS
@@ -106,6 +107,45 @@ class Viajes(unittest.TestCase):
         self.assertTrue(v.leave_assembly())
         got = [r["name"] for r in ST.listing(v.cfg)]
         self.assertTrue(got)
+
+    def test_a_lost_body_comes_back(self):
+        """El cuerpo importado falta o está a ceros: vuelve solo desde el original; sin él, se dice y nada más se pierde."""
+        import shutil
+        v = self.v
+        self.block()
+        out = os.path.join(self.tmp.name, "cuerpo.step")
+        v.export(out)
+        self.idle()
+        v.new_doc()
+        self.idle()
+        v._choose_body = lambda r: (0, "new", False)
+        self.addCleanup(v.__dict__.pop, "_choose_body", None)
+        self.assertTrue(v.open_path(out))
+        self.idle()
+        v.save_now()
+        pid = v.s.doc["id"]
+        folder = os.path.join(ST.STORE.project_dir(v.cfg, pid), "cuerpos")
+
+        def recipe():
+            return [{k: x for k, x in f.items() if k != "file"} for f in v.part["features"]]
+        want = recipe()
+        for how in ("falta", "ceros", "sin original"):
+            v.new_doc()
+            self.idle()
+            v.engine.kill()                                    # que no lo tenga ya en memoria
+            if how == "ceros":
+                with open(os.path.join(folder, os.listdir(folder)[0]), "wb") as f:
+                    f.write(bytes(900))
+            else:
+                shutil.rmtree(folder)
+            if how == "sin original":
+                os.remove(out)
+            self.assertTrue(v.open_id(pid))
+            self.idle()
+            self.assertEqual(recipe(), want)
+            self.assertEqual([f["code"] for f in v.s.failed], ["lost"] if how == "sin original" else [], (how, self.said, v.part["sources"], IM.lost(v.part, v.s.files)))
+            if how != "sin original":
+                self.assertAlmostEqual(v.s.shown["body"]["volume"], 60 * 40 * 20, delta=.01)
 
     def test_moved_original(self):
         """El STEP de partida se mueve: la pieza sigue entera y lo dice."""

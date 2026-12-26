@@ -595,7 +595,28 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             self.s.error, self.s.stale = "", False
             self._show(refit)
             return
-        self.work(self.s.rebuild, lambda _g, err: (self._show(refit), self.ui.say(claro(err)) if err else self._tell_fail()))
+        def go():
+            """Un cuerpo importado que se ha perdido o dañado se vuelve a poner solo, si está en el archivo de fuera o en el original."""
+            self.s.rebuild()
+            if not any(f["code"] == "lost" for f in self.s.failed) or not (self.s.files and IM.lost(self.part, self.s.files)):
+                return 0
+            n = IM.mend(self.engine, self.part, self.s.files, (ST.STORE.outside(self.cfg, self.s.doc["id"]) or {}).get("path", ""), cancel=self.cancel)
+            if n:
+                self._last = None                            # su archivo se llama de otra forma: hay que guardarlo
+                self.s.rebuild()
+            return n
+
+        def end(n, err):
+            self._show(refit)
+            if err:
+                self.ui.say(claro(err))
+            elif n:
+                self._save.start(1500)
+                self.ui.say(tr("Faltaba un cuerpo importado: se ha vuelto a poner desde su original") if n == 1 else
+                            tr("Faltaban {} cuerpos importados: se han vuelto a poner desde su original").format(n))
+            else:
+                self._tell_fail()
+        self.work(go, end)
 
     def look_threads(self) -> None:
         """¿Ha cambiado cómo se ven las roscas (aquí o en Ajustes)? Solo se recalcula si hay alguna modelada."""
@@ -1352,7 +1373,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         def end(r, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self._warn(tr("No se ha podido importar «{}».").format(os.path.basename(path)) + "\n" + claro(err))
+                    self._warn(tr("No se ha podido importar «{}».").format(os.path.basename(path)) + "\n" + cap(claro(err)))
                 return
             if not r["bodies"]:
                 self._warn(tr("El archivo no trae ningún sólido ni ninguna cara."))
@@ -1582,7 +1603,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
                 doc, note = (A.bring if asm else ST.STORE.bring)(self.cfg, path)
                 ok = (self.open_assembly if asm else self.open_id)(doc["id"])
             except (OSError, ValueError) as e:
-                self._warn(tr("No se puede abrir «{}».").format(os.path.basename(path)) + " " + claro(e))
+                self._warn(tr("No se puede abrir «{}».").format(os.path.basename(path)) + " " + cap(claro(e)))
                 return False
             if ok and note:
                 self._info(note)
@@ -1655,6 +1676,10 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
     def closeEvent(self, e) -> None:
         self.shutdown()
         super().closeEvent(e)
+
+
+def cap(t: str) -> str:
+    return t[:1].upper() + t[1:]
 
 
 def num(v: float, dec: int = 2) -> str:

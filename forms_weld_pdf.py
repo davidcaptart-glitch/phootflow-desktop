@@ -2,6 +2,8 @@
 se lee a un metro de la sierra."""
 from __future__ import annotations
 
+import errno
+import os
 import time
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
@@ -116,7 +118,22 @@ class _Page:
             raise OSError("no se ha podido acabar de escribir")
 
 
-def write(path: str, name: str, weld: dict, cut: dict, plan: list[dict], color_of, picture: QImage | None = None, beads: list[str] = (), size: str = "") -> None:
+def write(path: str, name: str, *a, **k) -> None:
+    """Entero o nada: si el disco se llena o el PDF está abierto en otro programa, el de antes sigue como estaba."""
+    part = path + ".part"
+    try:
+        _write(part, name, *a, **k)
+        with open(part, "rb") as f:
+            f.seek(-64, os.SEEK_END)
+            if b"%%EOF" not in f.read():
+                raise OSError(errno.ENOSPC, "")               # Qt no avisa cuando no cabe
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+
+
+def _write(path: str, name: str, weld: dict, cut: dict, plan: list[dict], color_of, picture: QImage | None = None, beads: list[str] = (), size: str = "") -> None:
     n = WP.num
     g = _Page(path, f"{name} · lista de corte")
     try:

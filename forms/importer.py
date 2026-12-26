@@ -131,6 +131,41 @@ def state(src: dict) -> str:
     return "ok" if _sha(src["path"]) == src["sig"] else "modified"
 
 
+def lost(part: dict, folder: str) -> list[dict]:
+    """Las operaciones cuyo cuerpo no está en la carpeta del documento, o está dañado."""
+    out = []
+    for f in part["features"]:
+        if f["type"] == "import" and not f.get("off"):
+            p = os.path.join(folder, *f["file"].split("/"))
+            if not os.path.isfile(p) or _sha(p) != os.path.splitext(os.path.basename(p))[0]:
+                out.append(f)
+    return out
+
+
+def mend(engine, part: dict, folder: str, package: str = "", progress=None, cancel=None) -> int:
+    """Vuelve a poner los cuerpos perdidos, los mismos: del archivo guardado fuera (`package`) o leyendo otra vez el original, si no ha cambiado.
+    De la
+    receta solo cambia el nombre del archivo (el motor no lo escribe dos veces igual). Devuelve cuántos ha recuperado."""
+    from . import package as PK
+    bad = lost(part, folder)
+    if bad and package and os.path.isfile(package):
+        try:
+            got = PK.read(package, ("files",))["files"]
+            PK.put({f["file"]: got[f["file"]] for f in bad if f["file"] in got}, folder)
+        except (OSError, ValueError, KeyError):
+            pass
+    seen = {}
+    for f in lost(part, folder):
+        src = next((s for s in part["sources"] if s["id"] == f.get("source")), None)
+        if src is None or state(src) != "ok":
+            continue
+        r = seen.get(src["path"]) or seen.setdefault(src["path"], look(engine, src["path"], progress, cancel))
+        b = r["bodies"][src["body"]] if src["body"] < len(r["bodies"]) else None
+        if b and len(b["faces"]) == len(f.get("faces") or b["faces"]) and b["name"] == src.get("name"):      # el mismo archivo, leído igual
+            f["file"] = _keep(r, b, folder)
+    return len(bad) - len(lost(part, folder))
+
+
 def _match(old: list[dict], new: list[dict]) -> list[int | None]:
     """Para cada cara nueva, qué cara de antes es: la misma clase, superficie y sitio. Si hay dos iguales, ninguna."""
     def same(a, b):

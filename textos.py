@@ -43,8 +43,9 @@ def claro(e: BaseException) -> str:
     """El motivo de un fallo para enseñarlo a la persona."""
     import json
     import urllib.error
+    import xml.etree.ElementTree as ET
     import zipfile
-    if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError, zipfile.BadZipFile, EOFError)):
+    if isinstance(e, (ET.ParseError, json.JSONDecodeError, UnicodeDecodeError, zipfile.BadZipFile, EOFError)):
         return "el archivo está dañado o no es lo que parece"
     if isinstance(e, MemoryError):
         return "no hay memoria suficiente; cierra otros programas y vuelve a probar"

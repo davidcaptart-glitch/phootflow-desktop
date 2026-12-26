@@ -1714,9 +1714,12 @@ class Ui(QObject):
             box = QFrame()
             box.setObjectName("fmNote")
             b = QVBoxLayout(box)
-            b.addWidget(label("El original ha cambiado. Aquí sigue como estaba hasta que lo actualices." if st == "modified" else
+            gone = any(x["feature"] == f["id"] and x["code"] == "lost" for x in self.v.s.failed) if f["type"] == "import" else False
+            b.addWidget(label("La copia de este cuerpo se ha perdido, y el original ha cambiado: bórralo y vuelve a importarlo." if gone and st == "modified" else
+                              "La copia de este cuerpo se ha perdido y el original no está en su sitio. Vuelve a ponerlo ahí y abre otra vez la pieza." if gone else
+                              "El original ha cambiado. Aquí sigue como estaba hasta que lo actualices." if st == "modified" else
                               "El original ya no está en su sitio. La pieza sigue bien: usa su copia."))
-            if st == "modified":
+            if st == "modified" and not gone:
                 b.addWidget(button("Actualizar desde el original", lambda: self.v.refresh_source(f), "Se puede deshacer"))
             self.p_lay.addWidget(box)
 
