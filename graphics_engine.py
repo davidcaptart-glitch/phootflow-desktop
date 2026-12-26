@@ -537,9 +537,10 @@ def _t(d, text, role, x, y, w, fit=None, **kw):
 
 
 def _too_wide(el: dict) -> bool:
-    """Una palabra sola más ancha que su caja: no se parte, así que hay que bajar la letra (un 2 % de margen)."""
+    """Una palabra sola más ancha que su caja: no se parte, así que hay que bajar la letra (un 2 % de margen). Solo en los textos que lo
+    piden con «fit_w» (las plantillas del catálogo): los demás diseños, también los ya guardados, se ajustan como siempre, por el alto."""
     try:
-        if abs(float(el.get("curve", 0.0))) >= 1:
+        if not el.get("fit_w") or abs(float(el.get("curve", 0.0))) >= 1:
             return False
         lays = _text_layout(el)[0]
         return any(lay.lineAt(i).naturalTextWidth() > el["w"] * 1.02 for lay in lays for i in range(lay.lineCount()))

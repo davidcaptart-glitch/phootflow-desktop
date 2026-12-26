@@ -69,7 +69,8 @@ Canvix es MIT (© 2026 Ashiq Hussain Mir). De 110 plantillas leídas se han eleg
   uso» del panel Plantillas. Van en el paquete (compilar.py copia `assets` entera): 10,2 MB más, 5,9 comprimidos.
 - **Letras** (`graphics_fonts.py`): las 28 se cargan una vez, en 15 ms, 1,5 s después de abrir el programa, al abrir GRAPHICS o
   la primera vez que alguien pinta un texto con una de ellas (FLOW, VECTOR, exportar). Si el equipo ya la tiene, manda la suya.
-- **Ajuste a lo ancho**: `G.fit_text` también baja la letra cuando una palabra sola es más ancha que su caja.
+- **Ajuste a lo ancho**: en estas plantillas (textos con `fit_w`) la letra también baja si una palabra sola es más ancha que su caja. Los demás diseños,
+  también los ya guardados, se ajustan como siempre, solo por el alto.
 - **QR**: al cambiar el enlace en la ficha se vuelve a dibujar. Al escribir dentro del lienzo, no.
 - **Colores**: «Colores» sigue sin cambiar los rellenos de dentro de un dibujo (`GT._recolor`): la pista o la ballena se quedan
   con los suyos; se cambian en el lienzo.

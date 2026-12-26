@@ -81,7 +81,7 @@ def _width(el: dict) -> float:
 
 def _text(el: dict, box: dict, s: float) -> dict:
     """Tamaño, sitio y tope de un texto en una medida."""
-    e = {**el, "w": box["w"] * s, "size": box["size"] * s}
+    e = {**el, "fit_w": True, "w": box["w"] * s, "size": box["size"] * s}
     e.pop("fit_h", None)
     e.pop("size_max", None)
     if box.get("fill"):                                                                      # a todo el ancho, sin pasar de `size`
@@ -180,6 +180,9 @@ def build(recipe: dict, comps=None, styles=None, texts=None) -> dict:
     d["created"] = d["modified"] = 0
     parts = [(p, _element(d, p, style, words, recipe["id"])) for p in comp["parts"]]
     d["elements"] = [e for _, e in parts]
+    for e in d["elements"]:
+        if e["type"] == "text":
+            e["fit_w"] = True
     G.sync_page(d)
     for p, e in parts:
         g = place(p, e, "post")

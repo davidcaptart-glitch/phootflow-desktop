@@ -65,6 +65,7 @@ def build(t: dict) -> dict:
             x, y, w, h = g[:4]
             el.update(id=f"{t['id']}-{key.replace('.', '-')}", name=name, role=role, x=round(x * k, 2), y=round(y * k, 2), w=round(w * k, 2), h=round(h * k, 2))
             if el["type"] == "text":                                                             # si se escribe más, la letra baja para caber en su sitio
+                el["fit_w"] = True                                                              # también a lo ancho, si es una palabra sola
                 el["h"] = round(G.text_height(el), 2)
                 el["fit_h"], el["size_max"] = round(el["h"] * 1.02 + .01, 2), el["size"]
             els.append(el)

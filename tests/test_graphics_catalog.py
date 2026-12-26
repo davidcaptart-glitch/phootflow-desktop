@@ -93,6 +93,14 @@ class TestCatalogInGraphics(unittest.TestCase):
             self.assertLessEqual(e["x"] + r.right(), w["w"])
             self.assertGreaterEqual(e["y"] + r.top(), 0)
 
+    def test_only_the_catalog_fits_to_the_width(self):
+        """Un diseño que ya estaba guardado no cambia de tamaño al tocarlo, aunque una palabra se salga un poco."""
+        for t in self.all.values():
+            self.assertTrue(all(e.get("fit_w") for e in t["design"]["elements"] if e["type"] == "text"), t["id"])
+        e = {"type": "text", "text": "Extraordinariamente", "font": "Arial", "size": 60.0, "size_max": 60.0, "w": 200.0, "fit_h": 400.0, "x": 0, "y": 0}
+        self.assertEqual(G.fit_text(dict(e))["size"], 60.0)
+        self.assertLess(G.fit_text({**e, "fit_w": True})["size"], 60.0)
+
     def test_qr_changes_with_its_link(self):
         t = self.all["celebracion-qr-camara"]
         i = GT.field(t, "qr")["ids"][0]
