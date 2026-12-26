@@ -147,6 +147,20 @@ class Ventana(unittest.TestCase):
             self.idle()
             self.assertEqual(w.sel, i)
 
+    def test_the_options_go_to_their_own_row_when_they_do_not_fit(self):
+        w, ui = self.w, self.w.ui
+        w.change("Bloque", lambda p: box(p, 0, 0, 60, 40, 20), True)
+        for wide, low in ((1340, True), (2200, False), (1340, True)):
+            w.resize(wide, 820)
+            w.set_tool("linear")
+            w.set_opt("linear.dir2", "Y")
+            self.idle()
+            self.assertEqual((ui.ctx2.isVisible(), w.width()), (low, wide))
+            self.assertGreaterEqual(ui.opt_area.viewport().width(), ui.opt_box.minimumSizeHint().width())
+        w.set_tool("select")
+        self.idle()
+        self.assertFalse(ui.ctx2.isVisible())
+
     def test_union_on_an_empty_part_does_not_fail(self):
         w = self.w
         w.set_tool("union")

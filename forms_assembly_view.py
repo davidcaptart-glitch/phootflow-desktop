@@ -270,6 +270,10 @@ class AssemblyView(FF.Files, Desk):
 
     # ------------------------------------------------------------------ herramientas
     def set_tool(self, tool: str) -> None:
+        if not self.doc["copies"] and (tool in (*PLACE, "copy", "clash", "laser") or tool in JOIN):
+            self.ui.say("Todavía no hay piezas: añade antes la primera")
+            self.toolChanged.emit(self.tool)
+            return
         if tool == "copy":
             return self.another()
         was, self.tool = self.tool, tool

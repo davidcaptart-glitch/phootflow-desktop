@@ -175,6 +175,16 @@ class Piezas(Base):
         self.assertIn("Eso es de una pieza", self.a.ui.toast.text())
         self.assertEqual(self.said, [])
 
+    def test_tools_with_nothing_say_what_to_do(self):
+        a, said = self.a, []
+        say = a.ui.say
+        a.ui.say = lambda t, *k: (said.append(t), say(t))
+        for t in ("copy", "move", "rotate", "fixed", "faces", "axes", "angle", "clash", "laser"):
+            said.clear()
+            a.set_tool(t)
+            self.assertEqual((t, a.tool, said), (t, "select", ["Todavía no hay piezas: añade antes la primera"]))
+            self.assertFalse(a.ui.tool_btn[t].isChecked())
+
     def test_warnings(self):
         c1, c2 = self.add(self.box, self.lid)
         self.edit(self.lid, lambda p: p["features"][-1].update(distance=8.0))

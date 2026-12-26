@@ -291,7 +291,9 @@ class Ui(QObject):
         if type(self) is Ui:
             self.trip = TripBand("forms", v.shell, v.ready_to_leave)
             root.addWidget(self.trip)
-        root.addWidget(self._context())
+        self.ctx = self._context()
+        root.addWidget(self.ctx)
+        root.addWidget(self._second_row())
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
@@ -365,6 +367,37 @@ class Ui(QObject):
             w.hide()
 
     # --- arriba
+    def _second_row(self) -> QFrame:
+        """Debajo de la barra: ahí bajan las casillas de una herramienta cuando arriba no caben."""
+        self.ctx2 = f = QFrame()
+        f.setObjectName("fmCtx")
+        f.setFixedHeight(48)
+        h = QHBoxLayout(f)
+        h.setContentsMargins(14, 0, 12, 0)
+        f.hide()
+        self.ctx.installEventFilter(self)
+        return f
+
+    def fit_options(self) -> None:
+        """Las casillas, arriba si caben enteras; si no, en su propia fila."""
+        if not hasattr(self, "opt_area"):
+            return
+        up, down = self.ctx.layout(), self.ctx2.layout()
+        rest = [up.itemAt(i).widget() for i in range(up.count())]
+        rest = [w for w in rest if w is not None and w is not self.opt_area and not w.isHidden()]
+        m = up.contentsMargins()
+        have = self.ctx.width() - m.left() - m.right() - sum(w.sizeHint().width() for w in rest) - up.spacing() * len(rest)
+        low = self.opt_box.minimumSizeHint().width() > have
+        if low != (down.indexOf(self.opt_area) >= 0):
+            if low:
+                down.addWidget(self.opt_area)
+                up.insertStretch(up.indexOf(self.apply_btn), 1)
+            else:
+                i = up.indexOf(self.apply_btn)
+                up.takeAt(i - 1)
+                up.insertWidget(i - 1, self.opt_area, 1)
+            self.ctx2.setVisible(low)
+
     def _context(self) -> QFrame:
         f = QFrame()
         f.setObjectName("fmCtx")
@@ -510,6 +543,8 @@ class Ui(QObject):
                 w.setCurrentIndex(max(0, w.findData(v)))
             elif w.text() != v:
                 w.setText(v)
+        self.fit_options()
+        QTimer.singleShot(0, self.v, self.fit_options)        # con el estilo ya puesto
 
     # --- izquierda
     def _tools(self, groups, info, btns: dict) -> QScrollArea:
@@ -711,6 +746,8 @@ class Ui(QObject):
             self._magnet()
         if o is getattr(self, "bottom_bar", None) and e.type() in (QEvent.Resize, QEvent.Show):
             self.fit_bar()
+        if o is self.ctx and e.type() in (QEvent.Resize, QEvent.Show):
+            self.fit_options()
         return False
 
     def place(self) -> None:
