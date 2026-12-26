@@ -1,0 +1,41 @@
+{
+ "id": "forms-partir",
+ "schema": 1,
+ "title": "Forms: parte en dos lo que no cabe en tu impresora",
+ "summary": "Mueve el corte, elige pasadores o cola de milano y lleva las dos piezas a Impresión 3D.",
+ "body_md": "## 1. Por dónde\nElige **Partir**. El plano sale por la mitad del lado más largo: arrástralo o escribe la medida. También puedes cortar **A lo ancho**,\n**A lo alto** o por un plano auxiliar. Si el corte pasa por un agujero o un saliente, la tarjeta lo dice y **Esquivarlo** lo aparta lo justo.\n\n## 2. Cómo encajan\n- **Pasadores**: unos salientes en una pieza y sus huecos en la otra.\n- **Cola de milano**: entra deslizando y no se suelta al tirar.\n- Pulsa otra vez el elegido para dejar un corte liso, de los que se pegan.\n\nLas casillas vacías usan lo que Forms propone según lo que cabe. La **Holgura** es el hueco por lado, y depende de tu impresora.\n\n## 3. Las dos piezas\nAl pulsar **Partir en dos** se ven una al lado de la otra, con su nombre. Si ya tienes tu impresora en Impresión 3D, también verás si caben.\n\n## 4. Prueba antes la holgura\n**Imprimir un trozo de prueba del encaje** lleva a Impresión 3D solo lo de al lado del corte. Imprímelo, junta las dos partes y, si no\nentran, sube un poco la holgura.\n\n## 5. Llévalas a imprimir\n**Llevar las dos a IMPRESIÓN 3D** abre un trabajo nuevo con ellas. Siguen unidas a la pieza: si la cambias en Forms, allí te avisa. Para mover el\ncorte, haz doble clic en «Partir 1» en el árbol.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Dos piezas que encajan, con su nombre, y un trozo de prueba para acertar con la holgura.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.combine.split",
+  "forms.edit.undo",
+  "forms.file.save_version"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "impresión 3D",
+  "encajes",
+  "CAD"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

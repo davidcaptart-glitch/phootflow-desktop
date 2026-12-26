@@ -1,0 +1,43 @@
+{
+ "id": "forms-transicion",
+ "schema": 1,
+ "title": "Forms: de una forma a otra, un jarrón en tres croquis",
+ "summary": "Una pieza que empieza cuadrada y acaba redonda: pon cada forma a su altura y Forms las une.",
+ "body_md": "## 1. Una forma a cada altura\nDibuja la de abajo en el suelo. Para las demás, pon un **Plano, eje o punto auxiliar** a la altura que quieras y dibuja en él. Cada una es un\ncontorno cerrado; la primera o la última también puede ser un punto suelto, y la pieza acaba en punta.\n\n## 2. Únelas\nElige **Transición**. Si las formas están a distinta altura, ya van puestas y en orden, y la pieza se ve antes de hacerla. En la lista,\narrastra una para cambiar el orden, quítala con la × o pulsa **Añadir otra forma…** y tócala en el lienzo.\n\n## 3. Suave o recta\n- **Suave**: una sola curva que pasa por todas.\n- **Recta**: con caras rectas de una a la siguiente.\n\n## 4. Si se retuerce\nCada forma tiene un punto blanco, y la pieza une unos con otros. Arrástralos por su borde para girarla. Si no se miran, la tarjeta lo dice:\n**Enderezar solo** pone cada uno enfrente del anterior.\n\n## 5. Cámbiala después\nQueda en el árbol de la derecha: tócala y cambia allí las formas o la manera de pasar. Con **Verla con sus puntos…** vuelves a girarlos.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Un jarrón, una tolva o un embudo que se puede cambiar cuando quieras.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.draw.rect",
+  "forms.draw.circle",
+  "forms.draw.helper",
+  "forms.volume.loft",
+  "forms.edit.undo"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "croquis",
+  "transición",
+  "CAD"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

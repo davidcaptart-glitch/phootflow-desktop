@@ -38,13 +38,26 @@ En una pasada de `test_forms_inplace_view`, 52 de las 308 recogidas de basura ib
 ventanas en la basura y otro hilo trabajando, el proceso caía 3 de cada 4 veces sin el arreglo y ninguna con él. Las dos
 pruebas que caían se han repetido 12 veces cada una con otro hilo haciendo basura sin parar: ninguna caída.
 
+## Transición, Partir y Las dos piezas (26 de diciembre)
+
+Pantallas 6, 8 y 9 de Ordenes3D, con botón, acción en Ctrl+K y guía de Academy (`forms-transicion`, `forms-partir`).
+
+- **Transición** (`forms_loft_card.py`): formas en orden, suave o recta, puntos blancos que se giran y «Enderezar solo».
+- **Partir** (`forms_split_card.py`): el plano se arrastra o se escribe; pasadores, cola de milano o corte liso; avisa si
+  pisa un agujero o un saliente y lo esquiva.
+- **Las dos piezas**: con su nombre, si caben en tu impresora, a IMPRESIÓN 3D, y el trozo de prueba (el encaje y 5 mm más).
+
+Lo que no es igual que la lámina: «A lo ancho» y «Sin encaje» se han añadido; los auxiliares van en una lista y no como
+«Plano 1»; las piezas se enseñan de pie, como están dibujadas, y no tumbadas; la holgura de partida es 0,2 mm, la del
+motor, y no 0,15; y las tarjetas llevan dibujos planos.
+
+Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de partida, no una norma.
+
 ## Lo que falta
 
-- **Transición, Partir y Las dos piezas** (pantallas 6, 8 y 9 de Ordenes3D): el motor las hace, salvo «Imprimir un trozo
-  de prueba del encaje»; sin botón todavía.
 - **Necesitan lámina**: engranajes, ajuste entre piezas, hélice, inclinar caras y escalar.
-- **De FORMS a IMPRESIÓN 3D no hay botón**: se trae desde allí («Añadir › De FORMS»). Uno al lado de «Llevar a RENDER» y
-  «Pasar a SCULPT» necesita sitio aprobado.
+- **De FORMS a IMPRESIÓN 3D, una pieza sin partir no tiene botón**: se trae desde allí («Añadir › De FORMS»). Uno al lado
+  de «Llevar a RENDER» y «Pasar a SCULPT» necesita sitio aprobado. Partida en dos, sí lo tiene (abajo).
 - Los módulos que no pasan por `qt_gc` quedan protegidos en cuanto se abre FORMS, RENDER, SCULPT, JOYERÍA o IMPRESIÓN 3D.
   Para que lo estén desde el arranque falta una línea en `shell_wiring.install`: `qt_gc.install()`.
 

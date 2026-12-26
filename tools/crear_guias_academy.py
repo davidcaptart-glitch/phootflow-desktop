@@ -1492,6 +1492,59 @@ deshace y Ctrl+S guarda además una versión a la que puedes volver.
 ## Consejo
 Si una casilla de la herramienta no cabe arriba, baja sola a una segunda fila: con la ventana estrecha no se esconde nada.
 """),
+    dict(id="forms-transicion", title="Forms: de una forma a otra, un jarrón en tres croquis",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
+         techniques=["modelado 3D", "croquis", "transición", "CAD"], programs=["SolidWorks", "Fusion 360"],
+         actions=["forms.draw.rect", "forms.draw.circle", "forms.draw.helper", "forms.volume.loft", "forms.edit.undo"],
+         summary="Una pieza que empieza cuadrada y acaba redonda: pon cada forma a su altura y Forms las une.",
+         result="Un jarrón, una tolva o un embudo que se puede cambiar cuando quieras.",
+         body_md="""## 1. Una forma a cada altura
+Dibuja la de abajo en el suelo. Para las demás, pon un **Plano, eje o punto auxiliar** a la altura que quieras y dibuja en él. Cada una es un
+contorno cerrado; la primera o la última también puede ser un punto suelto, y la pieza acaba en punta.
+
+## 2. Únelas
+Elige **Transición**. Si las formas están a distinta altura, ya van puestas y en orden, y la pieza se ve antes de hacerla. En la lista,
+arrastra una para cambiar el orden, quítala con la × o pulsa **Añadir otra forma…** y tócala en el lienzo.
+
+## 3. Suave o recta
+- **Suave**: una sola curva que pasa por todas.
+- **Recta**: con caras rectas de una a la siguiente.
+
+## 4. Si se retuerce
+Cada forma tiene un punto blanco, y la pieza une unos con otros. Arrástralos por su borde para girarla. Si no se miran, la tarjeta lo dice:
+**Enderezar solo** pone cada uno enfrente del anterior.
+
+## 5. Cámbiala después
+Queda en el árbol de la derecha: tócala y cambia allí las formas o la manera de pasar. Con **Verla con sus puntos…** vuelves a girarlos.
+"""),
+    dict(id="forms-partir", title="Forms: parte en dos lo que no cabe en tu impresora",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
+         techniques=["modelado 3D", "impresión 3D", "encajes", "CAD"], programs=["SolidWorks", "Fusion 360"],
+         actions=["forms.combine.split", "forms.edit.undo", "forms.file.save_version"],
+         summary="Mueve el corte, elige pasadores o cola de milano y lleva las dos piezas a Impresión 3D.",
+         result="Dos piezas que encajan, con su nombre, y un trozo de prueba para acertar con la holgura.",
+         body_md="""## 1. Por dónde
+Elige **Partir**. El plano sale por la mitad del lado más largo: arrástralo o escribe la medida. También puedes cortar **A lo ancho**,
+**A lo alto** o por un plano auxiliar. Si el corte pasa por un agujero o un saliente, la tarjeta lo dice y **Esquivarlo** lo aparta lo justo.
+
+## 2. Cómo encajan
+- **Pasadores**: unos salientes en una pieza y sus huecos en la otra.
+- **Cola de milano**: entra deslizando y no se suelta al tirar.
+- Pulsa otra vez el elegido para dejar un corte liso, de los que se pegan.
+
+Las casillas vacías usan lo que Forms propone según lo que cabe. La **Holgura** es el hueco por lado, y depende de tu impresora.
+
+## 3. Las dos piezas
+Al pulsar **Partir en dos** se ven una al lado de la otra, con su nombre. Si ya tienes tu impresora en Impresión 3D, también verás si caben.
+
+## 4. Prueba antes la holgura
+**Imprimir un trozo de prueba del encaje** lleva a Impresión 3D solo lo de al lado del corte. Imprímelo, junta las dos partes y, si no
+entran, sube un poco la holgura.
+
+## 5. Llévalas a imprimir
+**Llevar las dos a IMPRESIÓN 3D** abre un trabajo nuevo con ellas. Siguen unidas a la pieza: si la cambias en Forms, allí te avisa. Para mover el
+corte, haz doble clic en «Partir 1» en el árbol.
+"""),
     dict(id="forms-conjunto-peso-render", title="Forms: de un STEP a un conjunto que pesa y se ve en Render",
          envs=["forms", "render"], categories=["produccion", "fotografia.producto"], level="intermedio", minutes=12,
          techniques=["ensamblajes", "modelado 3D", "CAD", "render"], programs=["SolidWorks", "Fusion 360", "Inventor"],
