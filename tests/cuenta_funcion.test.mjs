@@ -287,3 +287,79 @@ test("un token con la firma falsa no entra, aunque la plataforma lo haya dejado 
     assert.equal(r.body.error, "sin_sesion");
   }
 });
+
+// ---- «entrar» con correo y contraseña (D-466)
+const CLAVE = "contraseña-de-prueba";
+function conAuth(extra = {}) {
+  const base = fakeDb();
+  const esperas = [];
+  let t = 1_000_000;
+  const vistos = [];
+  base.deps.ahora = () => t;
+  base.deps.esperar = async (ms) => { esperas.push(ms); t += ms; };
+  base.deps.cerrar = async (tok) => { vistos.push("cerrar:" + tok); };
+  base.deps.entrar = async (correo, clave) => {
+    vistos.push(correo);
+    t += 40;                                                   // lo que tarda Auth
+    if (extra.cae) throw new Error("red " + clave);
+    if (correo === "sin@confirmar.test") return { status: 400, body: { error_code: "email_not_confirmed" } };
+    if (correo !== "ana@ejemplo.test" || clave !== CLAVE) return { status: 400, body: { error_code: "invalid_credentials" } };
+    const user = { id: U1, email: correo, email_confirmed_at: "2026-12-01T10:00:00Z", user_metadata: { nombre_publico: "Ana" },
+      app_metadata: { secreto: 1 }, factors: extra.mfa ? [{ status: "verified" }] : [] };
+    return { status: 200, body: { access_token: "acc", refresh_token: "ref", expires_in: 3600, token_type: "bearer", user } };
+  };
+  return { ...base, esperas, vistos };
+}
+const entrarCon = (deps, correo, clave, ip = "1.2.3.4") =>
+  pedir(deps, { accion: "entrar", correo, contrasena: clave }, { auth: null, cabeceras: { "x-forwarded-for": ip } });
+
+test("entrar: correo y contraseña bien da la sesión y nada más", async () => {
+  const { deps } = conAuth();
+  const r = await entrarCon(deps, " Ana@Ejemplo.test ", CLAVE);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.access_token, "acc");
+  assert.equal(r.body.user.id, U1);
+  assert.equal(r.body.user.app_metadata, undefined);
+  assert.ok(!r.txt.includes(CLAVE));
+});
+
+test("entrar: correo que no existe y contraseña mal responden igual y no antes del mínimo", async () => {
+  const a = conAuth(), b = conAuth();
+  const mal = await entrarCon(a.deps, "ana@ejemplo.test", "otra");
+  const nadie = await entrarCon(b.deps, "nadie@ejemplo.test", CLAVE);
+  assert.equal(mal.status, 401);
+  assert.deepEqual(mal.body, { error: "credenciales" });
+  assert.deepEqual(nadie.body, mal.body);
+  for (const x of [a, b]) assert.ok(x.esperas[0] + 40 >= 900, String(x.esperas));
+  assert.ok(!mal.txt.includes("otra") && !nadie.txt.includes(CLAVE));
+});
+
+test("entrar: sin confirmar, segundo factor y Auth caído se dicen aparte, sin la contraseña", async () => {
+  let r = await entrarCon(conAuth().deps, "sin@confirmar.test", CLAVE);
+  assert.deepEqual([r.status, r.body.error], [403, "sin_confirmar"]);
+  const m = conAuth({ mfa: true });
+  r = await entrarCon(m.deps, "ana@ejemplo.test", CLAVE);
+  assert.deepEqual([r.status, r.body.error], [403, "segundo_factor"]);
+  assert.ok(m.vistos.includes("cerrar:acc"));                  // la sesión a medias se cierra
+  r = await entrarCon(conAuth({ cae: true }).deps, "ana@ejemplo.test", CLAVE);
+  assert.deepEqual([r.status, r.body.error], [503, "servidor"]);
+  assert.ok(!r.txt.includes(CLAVE));
+});
+
+test("entrar: límites por correo y por IP, contados con HMAC", async () => {
+  const { deps, st } = conAuth();
+  for (let i = 0; i < 5; i++) assert.equal((await entrarCon(deps, "ana@ejemplo.test", "mal" + i, "9.9.9." + i)).status, 401);
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "9.9.9.200")).status, 429);   // aunque cambie de IP
+  assert.ok(Object.keys(st.limites).every((k) => !k.includes("ana@") && !k.includes("9.9.9")));
+  const o = conAuth();
+  for (let i = 0; i < 20; i++) await entrarCon(o.deps, `p${i}@ejemplo.test`, "x", "5.5.5.5");
+  assert.equal((await entrarCon(o.deps, "ana@ejemplo.test", CLAVE, "5.5.5.5")).status, 429);
+});
+
+test("entrar: petición mal formada", async () => {
+  const { deps, vistos } = conAuth();
+  assert.equal((await entrarCon(deps, "no-es-correo", CLAVE)).status, 400);
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", "")).status, 400);
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", "x".repeat(300))).status, 400);
+  assert.deepEqual(vistos, []);
+});

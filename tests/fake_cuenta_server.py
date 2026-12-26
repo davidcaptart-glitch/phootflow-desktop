@@ -15,6 +15,7 @@ import secrets
 import threading
 import urllib.parse
 
+PASSWORD = "clave-de-mentira-1"      # nunca una de verdad
 USER = {"id": "11111111-2222-3333-4444-555555555555", "email": "ana@ejemplo.test",
         "email_confirmed_at": "2026-12-01T10:00:00Z", "user_metadata": {"nombre_publico": "Ana"}}
 
@@ -40,6 +41,10 @@ class FakeAuth:
         self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
         self.apikey = None                     # con una, la pide como Supabase
         self.cors: tuple = ()            # orígenes a los que se responde con CORS (la web de la cuenta)
+        self.password = PASSWORD          # «entrar» con correo y contraseña (D-466): la de mentira
+        self.unconfirmed = False          # correo sin confirmar
+        self.mfa = False                  # con segundo factor
+        self.tries: dict = {}             # correo -> intentos (como el límite de la función)
         self.lock = threading.Lock()
         fake = self
 
@@ -135,6 +140,36 @@ class FakeAuth:
         return out
 
     def handle(self, method, path, q, form, bearer):
+        if path == "/functions/v1/cuenta" and method == "POST" and form.get("accion") == "entrar":   # sin sesión
+            correo = str(form.get("correo", "")).strip().lower()
+            if "@" not in correo or not form.get("contrasena"):
+                return 400, {"error": "peticion"}
+            n = self.tries[correo] = self.tries.get(correo, 0) + 1
+            if n > 5:
+                return 429, {"error": "demasiadas"}
+            if correo != self.user["email"] or form["contrasena"] != self.password:
+                return 401, {"error": "credenciales"}
+            if self.unconfirmed:
+                return 403, {"error": "sin_confirmar"}
+            if self.mfa:
+                return 403, {"error": "segundo_factor"}
+            self.tries[correo] = 0
+            fam = secrets.token_hex(8)
+            self.families[fam] = True
+            out = self._issue(fam)
+            out["user"] = self.user                      # la función sí dice quién es
+            return 200, out
+        if path == "/auth/v1/token" and method == "POST" and q.get("grant_type") == "refresh_token":
+            r = self.refresh.get(form.get("refresh_token", ""))          # renovar una sesión de contraseña
+            if not r or not self.families.get(r["family"]):
+                return 400, {"error_code": "refresh_token_not_found"}
+            if r["used"]:
+                self.families[r["family"]] = False
+                return 400, {"error_code": "refresh_token_already_used"}
+            r["used"] = True
+            out = self._issue(r["family"])
+            out["user"] = self.user
+            return 200, out
         if path == "/auth/v1/oauth/token" and method == "POST":
             gt = form.get("grant_type")
             if gt == "authorization_code":

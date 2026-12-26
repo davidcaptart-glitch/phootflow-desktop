@@ -29,6 +29,12 @@ async function hmac(texto: string): Promise<string> {
   return Array.from(firma, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// «entrar» (D-466): Auth, con la clave de servicio heredada (un JWT con role service_role). Con ella Auth no pide el
+// CAPTCHA (`verifyCaptcha` lo salta con credenciales de administración en Authorization; las claves nuevas sb_secret_
+// no son JWT y no valdrían). La contraseña va solo en el cuerpo de esta petición; nunca a un registro.
+const AUTH = Deno.env.get("SUPABASE_URL")! + "/auth/v1";
+const SERVICIO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
 const dias = Deno.env.get("CUENTA_BAJA_DIAS");
 const deps: Deps = {
   rpc: async (fn, args) => {
@@ -63,6 +69,20 @@ const deps: Deps = {
     }
     return hechas;
   },
+  entrar: async (correo, contrasena) => {
+    const r = await fetch(AUTH + "/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: SERVICIO, Authorization: "Bearer " + SERVICIO, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: correo, password: contrasena }),
+    });
+    let body: Record<string, unknown> = {};
+    try { body = await r.json(); } catch { /* sin cuerpo */ }
+    return { status: r.status, body };
+  },
+  cerrar: async (token) => {
+    await fetch(AUTH + "/logout?scope=local", { method: "POST", headers: { apikey: SERVICIO, Authorization: "Bearer " + token } });
+  },
+  esperar: (ms) => new Promise((ok) => setTimeout(ok, ms)),
   env: {
     origenes: (Deno.env.get("CUENTA_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     bajaDias: dias && /^\d+$/.test(dias) ? Number(dias) : null,

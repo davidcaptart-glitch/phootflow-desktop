@@ -97,6 +97,22 @@ class SessionRevoked(AccountError):
     """El servidor ya no acepta la sesión (cerrada en otro sitio, caducada o renovación perdida)."""
 
 
+class WrongCredentials(AccountError):
+    """Correo o contraseña mal (no se dice cuál)."""
+
+
+class NotConfirmed(AccountError):
+    """La cuenta existe y la contraseña vale, pero el correo aún no se ha confirmado."""
+
+
+class TooMany(AccountError):
+    """Demasiados intentos: el servidor hace esperar."""
+
+
+class SecondFactor(AccountError):
+    """La cuenta tiene un segundo factor: se entra por el navegador."""
+
+
 class AccountInactive(AccountError):
     """La cuenta no está activa (ID-10). La sesión no se borra: lo decide quien la suspendió."""
 
@@ -133,12 +149,13 @@ class Endpoints:
     logout: str
     user: str
     account: str                      # Edge Function `cuenta` (15_IDENTITY_API_CONTRACTS §3)
+    refresh: str = ""                 # renovar una sesión de correo y contraseña (no es de OAuth, D-466)
 
     @classmethod
     def for_server(cls, base: str) -> "Endpoints":
         b = base.rstrip("/")
         return cls(b + "/auth/v1/oauth/authorize", b + "/auth/v1/oauth/token", b + "/auth/v1/logout",
-                   b + "/auth/v1/user", b + "/functions/v1/cuenta")
+                   b + "/auth/v1/user", b + "/functions/v1/cuenta", b + "/auth/v1/token?grant_type=refresh_token")
 
 
 def check_server(url: str) -> str:
@@ -549,6 +566,33 @@ class Account:
             st, u = _request(ep.user, token=tok["access_token"], opener=self.opener, apikey=self.anon)
             if st == 200:
                 tok["user"] = u
+        return self._signed(tok, "oauth")
+
+    def sign_in_password(self, email: str, password: str) -> Person:
+        """Entrar con correo y contraseña desde el propio programa (D-466), por la acción «entrar» de la función
+        `cuenta`. La contraseña va solo en esta petición, por https: nunca se guarda ni sale en un error o un registro.
+        WrongCredentials (correo o contraseña, sin decir cuál), NotConfirmed, TooMany, SecondFactor u Offline."""
+        ep = self.endpoints
+        self.flush_pending()
+        status, tok = _request(ep.account, json_body={"accion": "entrar", "correo": (email or "").strip(),
+                                                      "contrasena": password or ""},
+                               opener=self.opener, apikey=self.anon)
+        why = _why(tok)
+        if status == 401 or why == "credenciales":
+            raise WrongCredentials("El correo o la contraseña no son correctos")
+        if why == "sin_confirmar":
+            raise NotConfirmed("Confirma tu correo para entrar: te enviamos un enlace al crear la cuenta")
+        if why == "segundo_factor":
+            raise SecondFactor("Tu cuenta tiene un segundo paso de seguridad: entra con el navegador")
+        if status == 429 or why == "demasiadas":
+            raise TooMany("Demasiados intentos. Espera unos minutos y vuelve a probar")
+        if status != 200:
+            raise AccountError("El servidor no aceptó la entrada" + (f" ({why})" if why else ""))
+        return self._signed(tok, "password")
+
+    def _signed(self, tok: dict, via: str) -> Person:
+        """Lo común a entrar por el navegador y con contraseña: guardar, avisar y registrar el dispositivo."""
+        tok = dict(tok, via=via)
         new_id = Person.from_user(tok.get("user")).id
         with self._lock:
             before = self._session()
@@ -584,7 +628,8 @@ class Account:
         if old and old.get("person") and old["person"].get("id") != person.get("id"):
             raise AccountError("El servidor devolvió otra persona al renovar")
         s = {"v": 1, "server": self.server, "access_token": a, "refresh_token": r, "lifetime": exp,
-             "expires_at": self.clock() + exp, "person": person, "since": (old or {}).get("since", self.clock())}
+             "expires_at": self.clock() + exp, "person": person, "since": (old or {}).get("since", self.clock()),
+             "via": tok.get("via") or (old or {}).get("via") or "oauth"}
         for k in ("device", "device_pending"):        # al renovar (misma sesión) se conserva el dispositivo
             if old and k in old:
                 s[k] = old[k]
@@ -640,9 +685,7 @@ class Account:
             s["inflight"] = True
             self.secret.write(s)
             self._last_refresh = self.mono()
-            status, tok = _request(self.endpoints.token, {
-                "grant_type": "refresh_token", "refresh_token": s["refresh_token"], "client_id": self.client_id},
-                opener=self.opener, apikey=self.anon)   # Offline: queda «inflight» y se sabrá en el siguiente intento
+            status, tok = self._renew(s.get("via"), s["refresh_token"])   # Offline: queda «inflight» y se sabrá después
             if status == 200:
                 s.pop("inflight", None)
                 self._store(tok, s)
@@ -654,6 +697,14 @@ class Account:
                 raise AccountError("El servidor de cuentas no renovó la sesión ahora; se intentará más tarde")
         self._emit("refreshed")
         self.flush_pending()
+
+    def _renew(self, via: str | None, refresh_token: str) -> tuple[int, dict]:
+        """Renovar: la sesión de OAuth por su ruta; la de correo y contraseña, por la de Auth de siempre."""
+        if via == "password":
+            return _request(self.endpoints.refresh, json_body={"refresh_token": refresh_token}, opener=self.opener,
+                            apikey=self.anon)
+        return _request(self.endpoints.token, {"grant_type": "refresh_token", "refresh_token": refresh_token,
+                                               "client_id": self.client_id}, opener=self.opener, apikey=self.anon)
 
     def _authed(self, url: str, **kw) -> tuple[int, dict]:
         """Una petición con el token; si el servidor lo rechaza (401), renueva una vez y repite."""
@@ -705,7 +756,8 @@ class Account:
             items = (f.read() or {}).get("items", [])
         except SecretError:
             items = []
-        items.append({"server": s["server"], "refresh_token": s["refresh_token"]})   # lo mínimo para cerrarla
+        items.append({"server": s["server"], "refresh_token": s["refresh_token"],
+                      "via": s.get("via") or "oauth"})   # lo mínimo para cerrarla
         f.write({"items": items[-PENDING_MAX:]})
 
     def flush_pending(self) -> int:
@@ -723,9 +775,7 @@ class Account:
                 left.append(it)
                 continue
             try:
-                st, tok = _request(self.endpoints.token, {"grant_type": "refresh_token",
-                                                          "refresh_token": it["refresh_token"],
-                                                          "client_id": self.client_id}, opener=self.opener, apikey=self.anon)
+                st, tok = self._renew(it.get("via"), it["refresh_token"])
                 if st == 200 and isinstance(tok.get("access_token"), str):
                     st2, _ = _request(self.endpoints.logout + "?scope=local", data={}, token=tok["access_token"],
                                       opener=self.opener, apikey=self.anon)
