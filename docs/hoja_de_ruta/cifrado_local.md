@@ -244,3 +244,42 @@ añadirá cuando lo use la puerta común de las bases**: hoy nadie la importa. S
 - Con `PRAGMA cipher_log_level = NONE` antes de `PRAGMA key` no escribe nada (comprobado aquí con datos inventados).
   Lo pondrá la puerta común en cada conexión.
 - En el disco no queda nada en claro.
+
+## 11. Hecho (26/12/2026): convertir una carpeta de datos y la vuelta atrás
+
+`storage/vault_convert.py` está **apagado**: solo lo usan las pruebas, y nunca sobre los datos reales ni sobre
+%APPDATA%\PhootFlow. Las fotos no se tocan.
+
+`encrypt_folder(carpeta, llave)` y `decrypt_folder(carpeta, llave)` trabajan igual en los dos sentidos:
+- **Primero, copia comprobada.** Todo se escribe convertido en `<carpeta>.cifrando` y se comprueba antes de tocar el
+  original:
+  - Los archivos se descifran otra vez, también lo que quedó en el disco, y se comparan con el original.
+  - Las bases van con SQLCipher (`sqlcipher_export`, una clave por base sacada de la llave, `cipher_log_level = NONE`)
+    y se comprueban con `integrity_check` y la huella de todo su contenido, `user_version` incluido.
+- **Después, el cambio archivo a archivo.** El original pasa a `<carpeta>.antes`, en el mismo disco, y nunca se borra.
+- **Diario con fsync por línea.** Un corte de luz copiando o cambiando se retoma volviendo a llamar: lo comprobado no
+  se repite, y lo que cambió desde el corte se vuelve a copiar.
+- **Disco lleno.** Se mira antes si caben dos veces los datos más un margen. Si aun así se llena a mitad, para con
+  `NoSpace` sin perder nada.
+- **Qué no se cifra.** `llave.json`, `intentos.json` y lo del equipo (`home.MACHINE`) se quedan como están.
+- **Manifiesto.** `cifrado.json` lleva una huella HMAC por archivo (nunca el SHA-256 en claro). `verify()` dice lo que
+  no se abre.
+- **Vuelta atrás.** Un archivo alterado, o la llave de otra persona, la para sin cambiar nada.
+
+Medido aquí con 625 MB inventados (100 × 5 MB, 2000 × 20 KB y una base de 87 MB):
+- Cifrar: 56 s (≈ 91 s/GB). Comprobar: 3,5 s. Descifrar: 42 s (≈ 70 s/GB).
+- Va despacio por el fsync de cada archivo y de cada línea del diario, más la lectura de comprobación: es lo que hace
+  que un corte no pierda nada.
+- Con los ~45 MB de datos que tiene hoy una persona, unos 4 s.
+
+Pruebas en `tests/test_storage_vault_convert.py`: ida y vuelta, el código de recuperación, un corte copiando y otro
+cambiando, un original cambiado tras un corte, disco lleno antes y a mitad, un archivo alterado, la llave de otra
+persona y la llave cerrada.
+
+Falta, sin prisa, antes de encenderlo:
+- la puerta común de lectura y escritura, para que los módulos abran lo cifrado;
+- `storage.vault.of(cfg)`, una sola llave por proceso, que pide la pantalla de dtf;
+- la clave limitada para que lo que se exporta termine al bloquear (D-450);
+- el orden de `app.main`: la llave antes del modo Nube y de los ajustes;
+- «Empezar de nuevo y traer mi nube»;
+- quitar `.antes` a la Papelera cuando la persona lo pida.

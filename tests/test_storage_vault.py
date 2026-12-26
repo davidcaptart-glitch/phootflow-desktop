@@ -377,7 +377,8 @@ class Files(Base):
                 with open(p, encoding="utf-8", errors="replace") as f:
                     if uses.search(f.read()):
                         users.append(os.path.relpath(p, root))
-        self.assertEqual(users, ["usuario_clave_ui.py"])
+        self.assertEqual(sorted(users), sorted(["usuario_clave_ui.py",                 # la pantalla de la clave
+                                                os.path.join("storage", "vault_convert.py")]))   # convertir (apagado)
         from tools import compilar
         self.assertIn("storage.vault", compilar.modules())               # el build lo lleva (y cryptography con él)
 

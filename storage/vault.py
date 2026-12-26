@@ -405,6 +405,11 @@ class Vault:
         os.makedirs(self.folder, exist_ok=True)
         _atomic_json(self.path, d)
 
+    def subkey(self, purpose: str) -> bytes:
+        """Una clave propia para `purpose` (una base de SQLCipher, la huella del manifiesto…), sacada con HKDF de la
+        clave de datos. Con la llave abierta."""
+        return _hkdf(self._need(), b"phootflow-vault subkey", purpose.encode("utf-8"))
+
     # ---- archivos
     def encrypt_bytes(self, data: bytes) -> bytes:
         out = bytearray()
