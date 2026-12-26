@@ -1,9 +1,10 @@
-"""Las dos claves al azar del servidor de cuentas (identity_encender.md, pasos 9 y 10).
+"""Las claves al azar del servidor de cuentas (identity_encender.md, pasos 9 y 10) y de la tienda (licencias).
 
 La ejecuta David en su PC. Las claves se guardan en admin.env (la carpeta de datos de PhootFlow) y van al portapapeles:
 nunca se escriben en la pantalla ni en el repositorio.
 
-    python tools/claves_cuenta.py          copia las dos, para pegarlas en Supabase › Edge Functions › Secrets
+    python tools/claves_cuenta.py          copia las tres, para pegarlas en Supabase › Edge Functions › Secrets
+                                           (CUENTA_SECRETO y CUENTA_CRON de `cuenta`, TIENDA_SECRETO de `tienda`)
     python tools/claves_cuenta.py --cron   copia solo la de la limpieza, para pegarla en Supabase › Vault
 """
 import os
@@ -12,7 +13,7 @@ import secrets
 import subprocess
 import sys
 
-NAMES = ("CUENTA_SECRETO", "CUENTA_CRON")
+NAMES = ("CUENTA_SECRETO", "CUENTA_CRON", "TIENDA_SECRETO")
 
 
 def ensure(path):
@@ -37,7 +38,7 @@ def main(argv):
     cron = "--cron" in argv
     out = keys["CUENTA_CRON"] if cron else "\n".join(f"{n}={keys[n]}" for n in NAMES)
     subprocess.run(["clip"], input=out.encode("ascii"), check=True)
-    print("Copiada la clave de la limpieza." if cron else "Copiadas las dos claves.", "Ya puedes pegar con Ctrl+V.")
+    print("Copiada la clave de la limpieza." if cron else "Copiadas las claves.", "Ya puedes pegar con Ctrl+V.")
 
 
 if __name__ == "__main__":
