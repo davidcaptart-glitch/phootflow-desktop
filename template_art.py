@@ -1066,5 +1066,108 @@ def mug(body, shade, inner, steam, w=900, h=900) -> dict:
     return _vec(w, h, p)
 
 
+def split(c1, c2, seam, w=1080, h=1350, a=.62, b=.38) -> dict:
+    """La página partida en diagonal, con una franja en medio."""
+    return _vec(w, h, [fill(poly([(0, 0), (w, 0), (w, h * b), (0, h * a)]), c1), fill(poly([(0, h * a), (w, h * b), (w, h), (0, h)]), c2),
+                       fill(poly([(0, h * a - 15), (w, h * b - 15), (w, h * b + 15), (0, h * a + 15)]), seam)])
+
+
+def scarf(c1, c2, fringe, w=900, h=1260, n=11) -> dict:
+    """Bufanda extendida: una banda por jugador, con su punto y sus flecos."""
+    p, s = [], h * .92 / n
+    y0 = h * .04
+    for x in np.linspace(12, w - 12, 34):
+        p += [line(poly([(x, y0 + 4), (x + 7 * math.sin(x), 3)], False), fringe, 9), line(poly([(x, h - y0 - 4), (x + 7 * math.cos(x), h - 3)], False), fringe, 9)]
+    for i in range(n):
+        p.append(fill(poly([(0, y0 + i * s), (w, y0 + i * s), (w, y0 + (i + 1) * s), (0, y0 + (i + 1) * s)]), (c1, c2)[i % 2]))
+        z = np.linspace(0, w, 55)
+        p.append(line(poly([(x, y0 + i * s + (3 if k % 2 else -9)) for k, x in enumerate(z)], False), (c2, c1)[i % 2], 7) if i else line(poly([(0, y0), (w, y0)], False), c1, 4))
+    return _vec(w, h, p)
+
+
+def cake(tier1, tier2, tier3, cream, plate, cherry, flame, candle="", w=900, h=1000) -> dict:
+    """Tarta de tres pisos con glaseado que gotea; sin `candle`, el número del diseño hace de vela."""
+    p = [fill(circle(w / 2, h * .935, w * .49, h * .035), plate), fill(_rr(w * .40, h * .945, w * .20, h * .05, 12), plate)]
+    for x, y, v, u, c in ((.07, .66, .27, .86, tier1), (.18, .42, .25, .64, tier2), (.30, .22, .21, .40, tier3)):
+        p.append(fill(_rr(w * x, h * y, w * u, h * v, 26), c))
+        n = int(u * 13)
+        a, b, q = w * x - 8, w * (x + u) + 8, h * y
+        pts, s = [(a, q + 34), (a + 6, q - 8), (b - 6, q - 8), (b, q + 34)], (b - a) / n
+        for k in range(n):
+            r = b - k * s
+            deep = (62, 30, 48, 24, 70)[k % 5]
+            pts += [(r - s * .12, q + deep), (r - s * .5, q + deep + 14), (r - s * .88, q + deep), (r - s, q + 26)]
+        p.append(fill(smooth(pts), cream))
+        p += [fill(circle(w * x + w * u * t, h * (y + v * .72), 13), cream) for t in np.linspace(.08, .92, max(int(u * 11), 3))]
+    p += [fill(circle(w * t, h * .205, 24), cherry) for t in (.36, .64)]
+    p += ([fill(_rr(w * .485, h * .085, w * .03, h * .125, 6), candle)] if candle else []) + [fill(smooth([(w * .5, h * .004), (w * .522, h * .055), (w * .5, h * .08), (w * .478, h * .055)]), flame)]
+    return _vec(w, h, p)
+
+
+def wreath(leaf, leaf2, berry, stem, w=1000, n=44, seed=9) -> dict:
+    """Corona de hojas de eucalipto con bayas; el centro queda libre."""
+    g, c, r, p = np.random.default_rng(seed), w / 2, w * .40, []
+    p.append(line(circle(c, c, r), stem, 6))
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        x, y = c + r * math.cos(a), c + r * math.sin(a)
+        for side in (1, -1):
+            b = a + math.pi / 2 + side * g.uniform(.65, 1.05)
+            q = g.uniform(.066, .095) * w
+            p.append(fill(_leaf(x, y, b, q, q * .30), leaf if (i + (side > 0)) % 3 else leaf2))
+        if i % 4 == 1:
+            for t, d in ((.05, .055), (-.05, .072), (.0, .038)):
+                p.append(fill(circle(c + (r + d * w * (1 if i % 8 == 1 else -1)) * math.cos(a + t), c + (r + d * w * (1 if i % 8 == 1 else -1)) * math.sin(a + t), w * .0105), berry))
+    return _vec(w, w, p)
+
+
+def whistle(body, shade, dark, cord, light, w=1000, h=900) -> dict:
+    """Silbato de árbitro con su cordón y el pitido."""
+    c, y, r = w * .60, h * .62, w * .235
+    p = [line(smooth([(c + r * .75, y - r * .75), (w * .92, h * .22), (w * .70, h * .06), (w * .38, h * .12), (w * .12, h * .04)], False), cord, 22)]
+    p.append(fill(poly([(w * .10, y - r), (c, y - r), (c, y - r * .20), (w * .10, y - r * .20)]), body))
+    p.append(fill(poly([(w * .10, y - r * .34), (c - r * .8, y - r * .34), (c - r * .8, y - r * .20), (w * .10, y - r * .20)]), shade))
+    p += [fill(circle(c, y, r), body), fill(circle(c, y, r * .66), shade), fill(circle(c, y, r * .54), body), fill(circle(c - r * .10, y + r * .10, r * .26), dark)]
+    p += [fill(poly([(w * .30, y - r), (w * .42, y - r), (w * .42, y - r * .56), (w * .34, y - r * .56)]), dark), fill(_rr(w * .10, y - r, w * .045, r * .80, 6), dark)]
+    p += [line(circle(c + r * .80, y - r * .80, 26), dark, 14)]
+    p += [line(poly([(w * .34 + u, y - r - 34), (w * .34 + u * 2.6, y - r - 150)], False), light, 20) for u in (-46, 6, 58)]
+    return _vec(w, h, p)
+
+
+def contours(color, w=1080, h=1350, n=17, seed=2, sw=4) -> dict:
+    """Curvas de nivel de dos montes, como en un mapa de montaña."""
+    g, p = np.random.default_rng(seed), []
+    ph1, ph2 = g.uniform(0, 6.28, 6), g.uniform(0, 6.28, 6)
+    t = np.linspace(0, 2 * math.pi, 80, endpoint=False)
+    for cx, cy, R, q in ((.64, .40, 1.15, ph1), (.02, .72, .20, ph2)):
+        for i in range(1, n if R > .5 else n // 2):
+            k = i / (n if R > .5 else n // 2)
+            pts = []
+            for a in t:
+                s = 1 + (.10 + .16 * k) * math.sin(2 * a + q[0]) + .09 * k * math.sin(3 * a + q[1]) + .05 * k * math.sin(5 * a + q[2])
+                pts.append((w * cx + k * R * w * s * math.cos(a), h * cy + k * R * w * s * math.sin(a) * .92))
+            clear = []
+            for x, y in pts + pts[:1]:                                     # solo lo que cae dentro de la página
+                if 4 < x < w - 4 and 4 < y < h - 4:
+                    clear.append((x, y))
+                elif len(clear) > 3:
+                    p.append(line(smooth(clear, False), color, sw * (2 if i % 4 == 0 else 1)))
+                    clear = []
+                else:
+                    clear = []
+            if len(clear) > 3:
+                p.append(line(smooth(clear, len(clear) == len(pts) + 1), color, sw * (2 if i % 4 == 0 else 1)))
+    return _vec(w, h, p)
+
+
+def trail(color, flag, dot, w=1080, h=1350) -> dict:
+    """Senda a trazos que sube a la cima, con banderín."""
+    s = smooth([(w * .10, h * .90), (w * .34, h * .82), (w * .28, h * .66), (w * .50, h * .60), (w * .46, h * .48), (w * .64, h * .40)], False)
+    x, y = w * .64, h * .40
+    q = line(s, color, 15)
+    q["dash"] = [2.2, 1.6]
+    return _vec(w, h, [q, fill(circle(w * .10, h * .90, 22), dot), line(poly([(x, y), (x, y - 130)], False), color, 11), fill(poly([(x, y - 132), (x + 96, y - 98), (x, y - 62)]), flag), fill(circle(x, y, 18), dot)])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}

@@ -266,6 +266,20 @@ def engrave(rgba, ink, paper, tint, pitch=9.0):
     return np.dstack([(out * 255 + .5).astype(np.uint8), rgba[..., 3]])
 
 
+def round_crest():
+    """Otro escudo inventado: redondo, con un puente de tres ojos y las iniciales."""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGBA", (2400, 2400))
+    d = ImageDraw.Draw(im)
+    for r, c in ((1080, "#FFFFFF"), (1020, "#0B4F8A"), (900, "#FFFFFF"), (850, "#0B4F8A")):
+        d.ellipse((1200 - r, 1200 - r, 1200 + r, 1200 + r), fill=c)
+    d.rectangle((520, 1330, 1880, 1640), fill="#FFD447")
+    for x in (700, 1200, 1700):
+        d.pieslice((x - 170, 1420, x + 170, 1860), 180, 360, fill="#0B4F8A")
+    d.text((1200, 900), "RP", font=ImageFont.truetype(_font("archivo-black"), 620), fill="#FFFFFF", anchor="mm")
+    return im.resize((600, 600), Image.LANCZOS)
+
+
 def crest():
     """Escudo inventado: banda de río y las iniciales."""
     from PIL import Image, ImageDraw, ImageFont
@@ -411,6 +425,7 @@ def main(only="", out=OUT):
     kit = dict(skin="#A8734F", shirt="#D9F24B", shorts="#F4F1E6", socks="#D9F24B", boots="#15171A", hair="#1A1310")
     if only in ("", "logos"):
         crest().save(os.path.join(out, "escudo.png"), optimize=True)
+        round_crest().save(os.path.join(out, "escudo2.png"), optimize=True)
         bakery().save(os.path.join(out, "panaderia.png"), optimize=True)
     if only in ("", "fotomaton"):
         party = (("female", "medium", CHEER, -10, "#F2C14E", ["#2B1A2F", "#7D3B5C", "#E99A7B", "#FFE0C2"], ["#1E6F66", "#2FA396", "#7AD8C8"]),
