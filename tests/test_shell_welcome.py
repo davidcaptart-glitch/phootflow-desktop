@@ -53,25 +53,12 @@ class Engine(unittest.TestCase):
         self.assertTrue({"intent", "profile", "tutorial"} <= kinds)
         self.assertEqual(W.search("tatuaje", NONE)[0].state, "lock")
 
-    def test_recent(self):
-        d = tempfile.mkdtemp()
-        doc = os.path.join(d, "logo.pfvector")
-        with open(doc, "w") as f:
-            f.write("{}")
-
-        class Cat:
-            def find(self, **kw):
-                return [{"id": "a1", "name": "Logo", "module": "vector", "path": doc, "modified": time.time() - 90,
-                         "workspace": ""},
-                        {"id": "a2", "name": "foto.jpg", "module": "file", "path": doc, "modified": 1},
-                        {"id": "a3", "name": "Perdido", "module": "graphics", "path": doc + ".x", "modified": 1}]
-
-        rs = W.recent(Cat(), d)
-        self.assertEqual([r.kind for r in rs], ["session", "doc"])      # los sueltos y los perdidos, fuera
-        self.assertEqual(rs[1].sub, "Vector")
+    def test_when(self):
         self.assertEqual(W.when_text(time.time() - 30, time.time()), "hace un momento")
         self.assertEqual(W.when_text(time.time() - 3 * 3600, time.time()), "hace 3 h")
-        self.assertEqual(W.recent(None, ""), [])
+        at = lambda d, h: time.mktime((2026, 12, d, h, 0, 0, 0, 0, -1))  # noqa: E731
+        self.assertEqual(W.when_text(at(23, 23), at(24, 9)), "ayer")
+        self.assertEqual(W.when_text(at(22, 23), at(24, 9)), "hace 2 días")       # 34 horas, pero no fue ayer
 
 
 class Screen(unittest.TestCase):

@@ -184,8 +184,8 @@ class PrivateTest(Base):
             self.assertIsNone(cat.entity(f"portrait:{self.doc['id']}"))
             self.assertEqual([e for e in cat.entities() if e["type"] == "session"], [])
             self.assertFalse(cat.by_path(self.a)["perms"]["share"])    # lo que impide compartirla sigue mandando
-            import shell_welcome as W
-            self.assertEqual([r for r in W.recent(cat) if r.path.startswith(self.folder)], [])
+            import recent_works as RW
+            self.assertEqual([r.name for r in RW.collect(self.cfg, self.a) if r.kind == "session" or r.target == "ws:portrait"], [])
             self.doc["privacy"]["sensitive"] = False
             RS.STORE.save(self.cfg, self.doc)
             cat.refresh()

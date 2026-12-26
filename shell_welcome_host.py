@@ -13,7 +13,6 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 import shell_welcome as W
 
-LIBRARY_LIMIT = 6
 
 
 def _cfg(shell) -> str:
@@ -189,39 +188,34 @@ def _start_setting(shell):
 
 
 # ------------------------------------------------------------------ datos
+def _orders(shell) -> list:
+    """Encargos a la IA sin cerrar («Por validar»): los primeros."""
+    try:
+        import ai_order_host as AOH
+        return AOH.ctl(shell).recents() if AOH.offered(shell) is not None else []
+    except Exception:
+        return []
+
+
 def _recents(shell) -> list:
-    cat = None
-    try:
-        from library import catalog as C
-        cat = C.Catalog.for_cfg(_cfg(shell), with_adapters=False)
-    except Exception:
-        cat = None
-    orders = []
-    try:
-        import ai_order_host as AOH     # encargos a la IA sin cerrar («Por validar»), los primeros
-        if AOH.offered(shell) is not None:
-            orders = AOH.ctl(shell).recents()
-    except Exception:
-        orders = []
-    folder = ""
+    """Los encargos y «Últimos trabajos», leídos ahora mismo (disco)."""
+    import recent_works as RW
     try:
         folder = shell.events.src.text().strip() or getattr(shell, "folder", "")
     except Exception:
         folder = getattr(shell, "folder", "") or ""
-    try:
-        from library import private as PV
-        if PV.is_private(folder, _cfg(shell)):      # una sesión sensible no sale en «Recientes»
-            folder = ""
-    except Exception:
-        pass
-    try:
-        return (orders + W.recent(cat, folder, LIBRARY_LIMIT))[:max(LIBRARY_LIMIT, len(orders))]
-    finally:
-        if cat is not None:
-            try:
-                cat.close()
-            except Exception:
-                pass
+    return _orders(shell) + RW.collect(_cfg(shell), folder)
+
+
+def feed(shell, read: bool = True) -> None:
+    """Los trabajos del inicio: los que ya se saben, al momento; los de ahora llegan de su hilo (`recent_works_ui`)."""
+    scr, c = getattr(shell, "welcome", None), getattr(shell, "recent_works", None)
+    if scr is None:
+        return
+    scr.works = c
+    scr.set_recents(_orders(shell) + (c.all if c is not None else []), c is not None and not c.read)
+    if c is not None and read:
+        c.refresh()
 
 
 def _profiles(shell) -> list[dict]:
@@ -267,6 +261,10 @@ def screen(shell):
         import shell_welcome_ui as WU
         scr = WU.WelcomeScreen()
         scr.act.connect(lambda k, d: act(shell, k, d))
+        c = getattr(shell, "recent_works", None)
+        if c is not None:
+            c.changed.connect(lambda: feed(shell, False) if shell.stack.currentWidget() is scr else None)
+            c.pictured.connect(scr.pictured)
         shell.welcome = scr
         shell.stack.addWidget(scr)
     return scr
@@ -284,9 +282,13 @@ def manual(shell) -> bool:
 def refresh(shell) -> None:
     scr = screen(shell)
     scr.shortcuts = getattr(shell, "shortcuts", None) if manual(shell) else None
-    scr.set_data(shell._entitlements(), _name(shell), _recents(shell), _profiles(shell), _tutorials(shell),
+    c = scr.works = getattr(shell, "recent_works", None)
+    scr.reading = c is not None and not c.read
+    scr.set_data(shell._entitlements(), _name(shell), _orders(shell) + (c.all if c is not None else []), _profiles(shell), _tutorials(shell),
                  _spaces(), shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)),
                  _ai(shell))
+    if c is not None:
+        c.refresh()
 
 
 def _ai(shell):
@@ -416,6 +418,8 @@ def open_recent(shell, r) -> bool:
     if r.kind == "order":
         import ai_order_host as AOH
         return AOH.ctl(shell).resume(r.ref)
+    if r.target and getattr(shell, "recent_works", None) is not None:
+        return shell.recent_works.open(r)
     if r.path and not os.path.exists(r.path):
         return _missing(shell, r.path)
     if r.kind == "session" or os.path.isdir(r.path):

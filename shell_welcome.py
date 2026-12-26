@@ -7,15 +7,13 @@ aquí solo los datos.
 
 - `INTENTS`: lo que se puede querer hacer y a dónde lleva (`open` = lo que recibe `Shell.switch`, o una acción).
   La licencia lo decide con `workspaces.gate.target_access` (`availability`): lo que no abre sale con candado.
-- `recent(cat, folder)`: lo último de LIBRARY (documentos de los módulos, no los archivos sueltos) y la sesión de
-  Events abierta.
+- `Recent`: un trabajo de «Últimos trabajos»; la lista la saca `recent_works` (la misma que la barra de abajo).
 - `search(texto, …)`: opciones, espacios, perfiles de trabajo y tutoriales de Academy que encajan con lo escrito;
   delante, lo que elige `module_cards.route` con las fichas de módulo (`_routed`).
 - Al abrir: `start_env` = «welcome» (por defecto, también sin nada guardado), «» (la última pantalla) o un entorno;
   «No volver a mostrar» guarda «» (`wants_welcome`)."""
 from __future__ import annotations
 
-import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -129,43 +127,14 @@ class Recent:
     path: str = ""
     ref: str = ""              # id de LIBRARY (lo abre `Shell.open_in(None, ref)`)
     kind: str = "doc"          # doc / session / order (un encargo a la IA: `ref` = su id)
+    target: str = ""           # dónde se abre: módulo o «ws:<id>»
+    missing: bool = False      # ya no está en su sitio
+    doc_id: str = ""
 
 
 MODULE_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
                 "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms",
                 "sculpt": "Sculpt"}
-
-
-def recent(cat=None, folder: str = "", limit: int = 6) -> list[Recent]:
-    """Lo último en que se trabajó: la sesión de Events abierta y los documentos de los módulos según LIBRARY
-    (los archivos sueltos que LIBRARY indexa, no: no son «trabajo»). Nunca lanza."""
-    out: list[Recent] = []
-    if folder and os.path.isdir(folder):
-        try:
-            when = os.path.getmtime(folder)
-        except OSError:
-            when = 0.0
-        out.append(Recent(os.path.basename(folder.rstrip("\\/")) or folder, "Sesión de Events", "events", when,
-                          folder, "", "session"))
-    if cat is not None:
-        try:
-            rows = cat.find(sort="modified", limit=limit * 4)
-        except Exception:
-            rows = []
-        seen = set()
-        for r in rows:
-            mod = r.get("module") or ""
-            path = r.get("path") or ""
-            if mod not in MODULE_NAMES or not path or path in seen or not os.path.exists(path):
-                continue
-            seen.add(path)
-            ws = r.get("workspace") or ""
-            icon = f"ws:{ws}" if ws else mod
-            out.append(Recent(r.get("name") or os.path.basename(path), MODULE_NAMES[mod], icon,
-                              float(r.get("modified") or 0), path, r.get("id") or "", "doc"))
-            if len(out) >= limit:
-                break
-    return out[:limit]
 
 
 def when_text(ts: float, now: float) -> str:
@@ -174,13 +143,15 @@ def when_text(ts: float, now: float) -> str:
     d = max(0.0, now - ts)
     if d < 3600:
         return "hace un momento" if d < 120 else f"hace {int(d // 60)} min"
-    if d < 86400:
-        return f"hace {int(d // 3600)} h"
-    if d < 2 * 86400:
-        return "ayer"
-    if d < 7 * 86400:
-        return f"hace {int(d // 86400)} días"
     import time
+    from datetime import date
+    days = (date.fromtimestamp(now) - date.fromtimestamp(ts)).days       # por el calendario, como los grupos de la lista
+    if days < 1 or d < 6 * 3600:
+        return f"hace {int(d // 3600)} h"
+    if days == 1:
+        return "ayer"
+    if days < 7:
+        return f"hace {days} días"
     return time.strftime("%d/%m/%Y", time.localtime(ts))
 
 

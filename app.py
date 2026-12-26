@@ -330,6 +330,8 @@ class Worker(QThread):
             SF.write(self.src, self.out, __version__)
         except OSError:
             pass
+        import recent_works as RW
+        RW.note_session(CFG_DIR, self.src)
 
     def _export_plan(self, counts) -> list:
         """Pasos de la exportación para el panel de progreso (los que no tocan se marcan «no hace falta»)."""
@@ -3698,6 +3700,8 @@ class Shell(QMainWindow):
         target = (f"events:{session_type}" if choice == ENV_EVENTS and session_type
                   else choice if choice.startswith("ws:") else f"env:{choice}")
         PC.note_use(folder, target, profile=profile)
+        import recent_works as RW
+        RW.note_session(CFG_DIR, folder)     # si tiene trabajo de Events, sale en «Últimos trabajos» y en LIBRARY
 
     def open_folder_in(self, d: str, choice: str, preset: str = SP.KEEP, session_type: str = "",
                        profile: dict | None = None):

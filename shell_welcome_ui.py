@@ -15,8 +15,8 @@ import os
 import time
 from dataclasses import replace
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImageReader, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout,
                                QWidget)
@@ -161,6 +161,52 @@ class _Click(QFrame):
 
 
 # ------------------------------------------------------------------ la pantalla
+class _Whole(QWidget):
+    """Siempre con el alto que pide su contenido a ese ancho: con poco sitio se desplaza, nunca se aprieta."""
+
+    def _tall(self) -> None:
+        h = self.layout().heightForWidth(self.width()) if self.layout() is not None and self.layout().hasHeightForWidth() else 0
+        if h > 0 and h != self.minimumHeight():
+            self.setMinimumHeight(h)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._tall()
+
+    def event(self, e):
+        got = super().event(e)
+        if e.type() == e.Type.LayoutRequest:
+            self._tall()
+        return got
+
+
+class _Steady(QScrollArea):
+    """Guarda el sitio de su barra: al salir o quitarse, lo centrado no se mueve de lado."""
+
+    def __init__(self):
+        super().__init__()
+        bar = self.verticalScrollBar()
+        bar.rangeChanged.connect(lambda _a, b: self.setViewportMargins(0, 0, 0 if b > 0 else bar.sizeHint().width(), 0))
+
+
+class _Fit(QWidget):
+    """Una fila con las tarjetas que quepan enteras: nunca ensancha la ventana."""
+
+    def __init__(self, tiles: list[QFrame], gap: int = 16):
+        super().__init__()
+        self.tiles, self.gap = tiles, gap
+        for t in tiles:
+            t.setParent(self)
+        self.setFixedHeight(max(t.sizeHint().height() for t in tiles))
+
+    def resizeEvent(self, _e):
+        w = self.tiles[0].maximumWidth()
+        n = max(1, (self.width() + self.gap) // (w + self.gap))
+        for i, t in enumerate(self.tiles):
+            t.setGeometry(i * (w + self.gap), 0, w, self.height())
+            t.setVisible(i < n)
+
+
 class WelcomeScreen(QWidget):
     """La bienvenida. `data()` la rellena; `act(tipo, dato)`: intent/recent/profile/tutorial/folder/file/spaces/
     library/drop/style/never."""
@@ -180,6 +226,9 @@ class WelcomeScreen(QWidget):
         self.spaces: list = []
         self.style = W.DEFAULT_STYLE
         self.never = False
+        self.works = None                # `recent_works_ui.Ctl`: miniaturas, candados y «Ver todos»
+        self.reading = False             # la lista de trabajos aún se está leyendo
+        self.works_box = None
         self.shortcuts = None            # `shell_shortcuts_ui.Ctl`: la fila «Tus atajos»; None = sin ella
         self.ai = None                   # (servicio, mascota, carpeta de datos): se puede encargar a la IA (ai_order)
         self._order_after = False
@@ -202,6 +251,13 @@ class WelcomeScreen(QWidget):
         self.ai = ai
         self.style = W.style_of(style)
         self.rebuild()
+
+    def set_recents(self, rows, reading: bool = False) -> None:
+        """Llega la lista: solo se rehace su sitio; lo escrito y lo demás se quedan como están."""
+        same = reading == self.reading and [vars(r) for r in rows] == [vars(r) for r in self.recents]
+        self.recents, self.reading = list(rows), reading
+        if not same:
+            self._fill_works()
 
     def set_style(self, style: str) -> None:
         style = W.style_of(style)
@@ -380,10 +436,8 @@ class WelcomeScreen(QWidget):
         img.setFixedSize(178, 84)
         img.setPixmap(self._thumb(r, 178, 84))
         v.addWidget(img)
-        v.addWidget(_label(r.name, "wcTitle"))
-        sub = r.sub + (" · " + W.when_text(r.when, now) if r.when else "")
-        v.addWidget(_label(sub, "wcSub"))
-        c.setToolTip(r.path)
+        self._work_texts(c, v, r, now)
+        c.redo = lambda: img.setPixmap(self._thumb(r, 178, 84))
         c.clicked.connect(lambda x=r: self.act.emit("recent", x))
         return c
 
@@ -394,21 +448,10 @@ class WelcomeScreen(QWidget):
         pm.setDevicePixelRatio(dpr)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        base = None
-        if r.path and os.path.splitext(r.path)[1].lower() in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif",
-                                                                    ".tiff"):
-            rd = QImageReader(r.path)
-            rd.setAutoTransform(True)
-            sz = rd.size()
-            if sz.isValid() and sz.width() > 0:
-                k = max(w * dpr / sz.width(), h * dpr / sz.height())
-                rd.setScaledSize(QSize(max(1, int(sz.width() * k)), max(1, int(sz.height() * k))))
-                img = rd.read()
-                if not img.isNull():
-                    base = QPixmap.fromImage(img)
+        base = self.works.pic(r) if self.works is not None and r.kind != "order" and not r.missing else None
         if base is not None:
-            p.drawPixmap(int((w - base.width() / dpr) / 2), int((h - base.height() / dpr) / 2),
-                         base.width() / dpr, base.height() / dpr, base)
+            import recent_works_ui as RWU
+            RWU.rounded(p, base, QRect(0, 0, w, h), 0)
         else:
             try:
                 import brand_icons as BI
@@ -420,9 +463,98 @@ class WelcomeScreen(QWidget):
             g.setColorAt(0, QColor(b).darker(160))
             g.setColorAt(1, QColor(a).darker(260))
             p.fillRect(0, 0, w, h, g)
-        p.drawPixmap(8, 8, icon_pixmap(r.icon, 20))
+        p.drawPixmap(*((8, 8, icon_pixmap(r.icon, 20)) if h > 40 else (3, 3, icon_pixmap(r.icon, 14))))
         p.end()
         return _rounded(pm, 6)
+
+    # -------------------------------------------------------- últimos trabajos (D-451)
+    def _look(self, r: W.Recent) -> tuple[bool, str]:
+        return self.works.look(r) if self.works is not None and r.target else (False, "")
+
+    def _work_texts(self, c, v, r: W.Recent, now: float) -> None:
+        """Nombre, dónde y cuándo, en una línea cada uno; lo que falta o no abre la licencia, dicho."""
+        import shell_shortcuts_ui as SSU
+        locked, note = self._look(r)
+        v.addWidget(SSU.Elide(r.name, "wcTitle"))
+        when = W.when_text(r.when, now)
+        sub = SSU.Elide(("🔒  " if locked else "") + ("No se encuentra" if r.missing else r.sub + (f" · {when}" if when else "")), "wcSub")
+        v.addWidget(sub)
+        c.setToolTip("\n".join(x for x in (r.name, note, r.path) if x))
+        c.setAccessibleName(f"{r.name}. {r.sub} {when}. {note}")
+
+    def _work_line(self, r: W.Recent, now: float) -> QFrame:
+        import shell_shortcuts_ui as SSU
+        c = _Click("wcLine", self._look(r)[0])
+        h = QHBoxLayout(c)
+        h.setContentsMargins(8, 4, 8, 4)
+        h.setSpacing(10)
+        img = QLabel()
+        img.setFixedSize(48, 32)
+        img.setPixmap(self._thumb(r, 48, 32))
+        h.addWidget(img)
+        v = QVBoxLayout()
+        v.setSpacing(0)
+        self._work_texts(c, v, r, now)
+        h.addLayout(v, 1)
+        c.setMinimumHeight(SSU.ROW_H - 6)
+        c.redo = lambda: img.setPixmap(self._thumb(r, 48, 32))
+        c.clicked.connect(lambda x=r: self.act.emit("recent", x))
+        return c
+
+    def _work(self, r: W.Recent, now: float) -> QFrame:
+        """Tarjeta con su imagen; en Lista, y en Buscar con el encargo a la IA (hay menos alto), una línea con la miniatura."""
+        if self.style == "cards" or (self.style == "search" and self.ai is None):
+            return self._recent_tile(r, now)
+        c = self._work_line(r, now)
+        if self.style == "search":
+            c.setFixedWidth(228)                     # tres por fila
+        return c
+
+    def _works(self, lay) -> None:
+        """«Últimos trabajos» y «Ver todos ›», en los tres estilos. La lista puede llegar después (`set_recents`)."""
+        head = QHBoxLayout()
+        head.addWidget(self._section("Últimos trabajos"))
+        head.addStretch(1)
+        self.more = QPushButton("Ver todos ›")
+        self.more.setObjectName("wcLink")
+        self.more.setCursor(Qt.PointingHandCursor)
+        self.more.setToolTip("Buscar por nombre y por fecha")
+        self.more.clicked.connect(lambda: self.works is not None and self.works.show_panel(self.more))
+        head.addWidget(self.more)
+        lay.addLayout(head)
+        self.works_box = QWidget()
+        QVBoxLayout(self.works_box).setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.works_box)
+        if self.style != "list":                     # su sitio ya está guardado: al llegar la lista nada se mueve
+            self.works_box.setFixedHeight(self._work(W.Recent("Ág", "Ág", "vector", 1.0), time.time()).sizeHint().height())
+        self._fill_works()
+
+    def _fill_works(self) -> None:
+        if self.works_box is None:
+            return
+        lay = self.works_box.layout()
+        while lay.count():
+            w = lay.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self.work_items: list[tuple[W.Recent, QFrame]] = []
+        self.more.setVisible(self.works is not None and bool(self.recents))
+        if not self.recents:
+            lay.addWidget(_label("Buscando tus trabajos…" if self.reading else "Aún nada: lo que hagas saldrá aquí.", "wcMuted"), 0, Qt.AlignTop)
+            return
+        now = time.time()
+        self.work_items = [(r, self._work(r, now)) for r in self.recents[:8]]
+        if self.style == "list":
+            for _r, c in self.work_items:
+                lay.addWidget(c)
+            return
+        lay.addWidget(_Fit([c for _r, c in self.work_items]))
+
+    def pictured(self, path: str) -> None:
+        for r, c in getattr(self, "work_items", ()):
+            if r.path == path:
+                c.redo()
 
     def _section(self, text: str) -> QLabel:
         return _label(text.upper(), "wcSection")
@@ -451,23 +583,7 @@ class WelcomeScreen(QWidget):
             grid.addWidget(c, n // 3, n % 3)
             self.cards[it.id] = c
         v.addLayout(grid)
-        if self.recents:
-            row = QHBoxLayout()
-            row.addWidget(self._section("Continuar donde lo dejaste"))
-            row.addStretch(1)
-            more = QPushButton("Ver todo en Library ›")
-            more.setObjectName("wcLink")
-            more.setCursor(Qt.PointingHandCursor)
-            more.clicked.connect(lambda: self.act.emit("library", None))
-            row.addWidget(more)
-            v.addLayout(row)
-            tiles = QHBoxLayout()
-            tiles.setSpacing(16)
-            now = time.time()
-            for r in self.recents[:5]:
-                tiles.addWidget(self._recent_tile(r, now))
-            tiles.addStretch(1)
-            v.addLayout(tiles)
+        self._works(v)
         v.addStretch(1)
         v.addWidget(self._footer())
         scroll.setWidget(body)
@@ -554,13 +670,7 @@ class WelcomeScreen(QWidget):
         cols.addLayout(left, 5)
         right = QVBoxLayout()
         right.setSpacing(2)
-        now = time.time()
-        right.addWidget(self._section("Recientes"))
-        if not self.recents:
-            right.addWidget(_label("Aún nada: lo que abras saldrá aquí.", "wcMuted"))
-        for r in self.recents:
-            right.addWidget(self._line(r.icon, r.name, r.sub + (" · " + W.when_text(r.when, now) if r.when else ""),
-                                       "recent", r, tip=r.path))
+        self._works(right)
         if self.profiles:
             right.addSpacing(12)
             right.addWidget(self._section("Perfiles de trabajo"))
@@ -588,7 +698,7 @@ class WelcomeScreen(QWidget):
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
+        scroll = _Steady()
         scroll.setWidgetResizable(True)
         body = QWidget()
         v = QVBoxLayout(body)
@@ -639,7 +749,9 @@ class WelcomeScreen(QWidget):
         mid.addWidget(wrap)
         self.drop = QFrame()
         self.drop.setObjectName("wcDrop")
-        self.drop.setMinimumHeight(120)
+        self.drop.setMinimumHeight(120 if self.ai is None else 92)      # con el encargo hay más debajo del campo
+        if self.ai is not None:
+            self.search.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)     # el campo no se aprieta: «Encargar» no se mueve
         dv = QVBoxLayout(self.drop)
         dv.addStretch(1)
         d1 = _label("Suelta aquí una carpeta de fotos o un archivo" if self.ai is None else "Suelta aquí fotos, documentos o una carpeta",
@@ -660,23 +772,10 @@ class WelcomeScreen(QWidget):
         dv.addLayout(row)
         dv.addStretch(1)
         mid.addWidget(self.drop)
-        if self.recents:
-            mid.addWidget(self._section("O sigue con"))
-            rr = QHBoxLayout()
-            rr.setSpacing(8)
-            now = time.time()
-            for r in self.recents[:4]:
-                b = QPushButton(r.name if r.kind != "order" else f"{r.name} · {r.sub}")
-                b.setObjectName("wcChip")
-                b.setIcon(icon_pixmap(r.icon, 16))
-                b.setToolTip(f"{r.sub} · {W.when_text(r.when, now)}\n{r.path}")
-                b.clicked.connect(lambda _=False, x=r: self.act.emit("recent", x))
-                rr.addWidget(b)
-            rr.addStretch(1)
-            mid.addLayout(rr)
+        self._works(mid)
         center = QHBoxLayout()
         center.addStretch(1)
-        holder = QWidget()
+        holder = _Whole()
         holder.setMaximumWidth(760)
         holder.setMinimumWidth(560)
         holder.setLayout(mid)
