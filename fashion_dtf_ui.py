@@ -6,10 +6,11 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout)
+                               QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QSpinBox, QVBoxLayout)
 
+import fashion_design as DZ
 import fashion_dtf as FX
-import fashion_garments as FG
+import fashion_doc as FD
 import theme as T
 from icons import icon
 from textos import claro, coma
@@ -62,9 +63,9 @@ class SendDialog(QDialog):
         m.setWordWrap(True)
         v.addWidget(m)
 
-        pieces = FG.pieces(defn, g["size"])
+        pieces = FD.garment_pieces(g, defn)
         self.by_id = {p["id"]: p for p in pieces}
-        self.zones = FX.zones(g, pieces)
+        self.zones = FX.inked(g, pieces)
         self.list = QListWidget()
         self.list.setIconSize(QSize(THUMB, THUMB))
         self.list.setSpacing(2)
@@ -74,8 +75,11 @@ class SendDialog(QDialog):
             w, h = z["bbox"][2] - z["bbox"][0], z["bbox"][3] - z["bbox"][1]
             text = f"{z['name']}\n{z['detail']}\n{FX.describe_position(z, piece)}"
             low = FX.zone_min_dpi(g, z)
-            if low and low < 150:
-                text += f"\n⚠ Una imagen queda a {low:.0f} ppp a este tamaño"
+            if low and low < 299.5:                 # el mismo aviso que la ficha técnica
+                text += f"\n{'⚠ ' if low < 150 else ''}Una imagen queda a {low:.0f} ppp a este tamaño (conviene 300)"
+            gone = [L["name"] for L in g.get("layers", []) if L["id"] in z["layers"] and DZ.art_missing(L)]
+            if gone:
+                text += "\n⚠ Falta la imagen de " + ", ".join(f"«{n}»" for n in gone)
             tech = FX.zone_tech(g, z)
             if tech not in (None, "dtf"):     # arte marcado para serigrafía o bordado: se ve, sin marcar
                 text += f"\nTécnica elegida: {TECH_NAMES.get(tech, tech)} (no se envía salvo que la marques)"
@@ -83,7 +87,7 @@ class SendDialog(QDialog):
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if tech in (None, "dtf") else Qt.Unchecked)
             it.setData(Qt.UserRole, z["id"])
-            it.setToolTip(f"{coma(w / 10):.1f} × {coma(h / 10):.1f} cm (antes de recortar al contenido)")
+            it.setToolTip(f"{coma(w / 10):.1f} × {coma(h / 10):.1f} cm")
             self.list.addItem(it)
         if not self.zones:
             e = QLabel("Esta prenda no tiene arte. Añade imágenes, texto, formas o ribetes en la pestaña Arte.")
@@ -145,7 +149,11 @@ class SendDialog(QDialog):
         v.addWidget(bb)
 
     def _job_changed(self) -> None:
-        self.name.setEnabled(self.job.currentData() == self.NEW)
+        new = self.job.currentData() == self.NEW
+        self.name.setEnabled(new)
+        self.qty.setRange(1 if new else 0, 10000)      # 0 = no tocar las copias que ya se pidieron
+        self.qty.setSpecialValueText("" if new else "Las que ya tiene cada zona")
+        self.qty.setValue(1 if new else 0)
 
     def selected(self) -> list[str]:
         return [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
@@ -163,11 +171,18 @@ class SendDialog(QDialog):
             self.result_job, self.result_zones = FX.send(
                 self.cfg_dir, self.doc, self.g, self.defn, selected=sel,
                 job_id=None if job_id == self.NEW else job_id, job_name=self.name.text(),
-                qty=self.qty.value(), dpi=self.dpi.currentData())
+                qty=self.qty.value() or None, dpi=self.dpi.currentData())
         except Exception as e:  # noqa: BLE001 — se enseña aquí mismo y se puede volver a intentar
             self.unsetCursor()
             self.err.setText(f"No se pudo enviar: {claro(e)}")
             self.err.show()
             return
         self.unsetCursor()
+        gone = FX.leftovers(self.result_job, self.doc, self.g)
+        if gone and QMessageBox.question(
+                self, "Enviar a DTF", "En el trabajo queda arte que ya no está en la prenda:\n"
+                + "\n".join(f"• {d['name']} ({d['qty']} {'copia' if d['qty'] == 1 else 'copias'})" for d in gone[:8])
+                + "\n\n¿Quitarlo del trabajo? Si no, se imprimirá.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes:
+            FX.drop_leftovers(self.cfg_dir, self.result_job, self.doc, self.g)
         self.accept()

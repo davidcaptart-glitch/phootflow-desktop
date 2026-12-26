@@ -7,9 +7,14 @@ contenido. No lleva espejo, lavado ni tinta blanca: eso lo decide DTF con el per
 
 zona = {"id": "<pieza>-<n>", "piece", "name", "bbox": [x0, y0, x1, y1] (mm del patrón), "layers": [ids]}
 
-Los PNG van a `%APPDATA%\\PhootFlow\\fashion\\dtf\\<proyecto>\\<prenda>\\<zona>.png` (con sus ppp en el archivo) y el
-trabajo de DTF los enlaza por referencia (`dtf.model.add_design`, origen «fashion»). Volver a enviar rehace el mismo
-archivo y actualiza su ficha en el trabajo (tamaño y vínculo), sin duplicarla. Usa QtGui, ningún widget.
+El número de la zona es solo su orden de arriba abajo: cambia al añadir o quitar arte. Lo que la identifica al volver a
+enviar son sus **capas** (`match_designs`). Medir es de un solo sitio, `inked`: la ficha técnica, la ventana de envío y el
+PNG dicen lo mismo.
+
+Los PNG van a `%APPDATA%\\PhootFlow\\fashion\\dtf\\<proyecto>\\<prenda>\\<trabajo>\\<pieza>-<capa>.png` (con sus ppp en el
+archivo; cada trabajo tiene los suyos, así que enviar a otro no cambia lo ya encargado) y el trabajo de DTF los enlaza por
+referencia (`dtf.model.add_design`, origen «fashion»). Volver a enviar rehace el mismo archivo y actualiza su ficha en el
+trabajo (tamaño y vínculo), sin duplicarla ni tocar sus copias. Usa QtGui, ningún widget.
 """
 from __future__ import annotations
 
@@ -22,12 +27,12 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPolygonF
 
 import fashion_design as DZ
-import fashion_garments as FG
 import fashion_pattern as P
 from textos import coma
 
 DPI = 300.0
 ZONE_GAP = 25.0          # mm: capas más cerca que esto van en la misma zona (un logo con su texto)
+INK_DPI = 150.0          # con que se mide dónde hay tinta (0,17 mm)
 MAX_PX = 12000           # lado máximo de un PNG; una zona mayor baja de ppp (y se avisa)
 
 
@@ -124,6 +129,25 @@ def zones(g: dict, pieces: list) -> list[dict]:
     return out
 
 
+def inked(g: dict, pieces: list) -> list[dict]:
+    """Las zonas con su `bbox` ajustado a lo que de verdad se imprime (sin los bordes vacíos de un PNG ni las esquinas de
+    una elipse). Sin las que no dejan tinta. De aquí salen las medidas de la ficha técnica y de DTF."""
+    by = {p["id"]: p for p in pieces}
+    out = []
+    for z in zones(g, pieces):
+        a = _alpha(_paint_zone(g, by[z["piece"]], z, INK_DPI))
+        ys, xs = np.nonzero(a > 2)
+        if not len(xs):
+            continue
+        k = zone_dpi(z, INK_DPI) / 25.4
+        x0, y0, x1, y1 = z["bbox"]
+        z["bbox"] = [float(x0 + xs.min() / k), float(max(y0, y1 - (ys.max() + 1) / k)),
+                     float(min(x1, x0 + (xs.max() + 1) / k)), float(y1 - ys.min() / k)]
+        z["inked"] = True
+        out.append(z)
+    return out
+
+
 def zone_dpi(z: dict, dpi: float = DPI) -> float:
     """Resolución con que sale la zona: la pedida, salvo que pase de `MAX_PX` px de lado."""
     w, h = z["bbox"][2] - z["bbox"][0], z["bbox"][3] - z["bbox"][1]
@@ -169,9 +193,33 @@ def describe_position(z: dict, piece: dict) -> str:
 
 # ------------------------------------------------------------------ composición a tamaño real
 
+def _alpha(img: QImage) -> np.ndarray:
+    return np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine() // 4, 4)[:, :img.width(), 3].copy()
+
+
 def render_zone(g: dict, piece: dict, z: dict, dpi: float = DPI) -> QImage:
     """Zona compuesta desde sus capas a `dpi`, recortada a la línea de costura de la pieza y al contenido.
-    Actualiza `z["bbox"]` con la caja real del contenido. QImage RGBA (no premultiplicada) con sus ppp."""
+    Una zona de `inked` sale con su medida exacta; con las de `zones`, actualiza `z["bbox"]` con la caja del contenido.
+    QImage RGBA (no premultiplicada) con sus ppp."""
+    img = _paint_zone(g, piece, z, dpi)
+    dpi = zone_dpi(z, dpi)
+    if not z.get("inked"):
+        ppm, W, H = dpi / 25.4, img.width(), img.height()
+        x0, _y0, _x1, y1 = z["bbox"]
+        ys, xs = np.nonzero(_alpha(img) > 2)
+        if len(xs):
+            l, t, r, b = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+            if (l, t, r, b) != (0, 0, W, H):
+                img = img.copy(l, t, r - l, b - t)
+                z["bbox"] = [x0 + l / ppm, y1 - b / ppm, x0 + r / ppm, y1 - t / ppm]
+    dpm = int(round(dpi / 0.0254))
+    img.setDotsPerMeterX(dpm)
+    img.setDotsPerMeterY(dpm)
+    z["dpi"] = dpi
+    return img
+
+
+def _paint_zone(g: dict, piece: dict, z: dict, dpi: float) -> QImage:
     dpi = zone_dpi(z, dpi)
     ppm = dpi / 25.4
     x0, y0, x1, y1 = z["bbox"]
@@ -193,20 +241,7 @@ def render_zone(g: dict, piece: dict, z: dict, dpi: float = DPI) -> QImage:
         M = np.asarray(wrap[L["id"]], float) if L["id"] in wrap else None
         DZ.paint_layers(p, [L], D if M is None else D @ M, ppm, piece=piece)
     p.end()
-    img = img.convertToFormat(QImage.Format_RGBA8888)
-    # recortar al contenido
-    a = np.frombuffer(img.constBits(), np.uint8).reshape(H, img.bytesPerLine() // 4, 4)[:, :W, 3]
-    ys, xs = np.nonzero(a > 2)
-    if len(xs):
-        l, t, r, b = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
-        if (l, t, r, b) != (0, 0, W, H):
-            img = img.copy(l, t, r - l, b - t)
-            z["bbox"] = [x0 + l / ppm, y1 - b / ppm, x0 + r / ppm, y1 - t / ppm]
-    dpm = int(round(dpi / 0.0254))
-    img.setDotsPerMeterX(dpm)
-    img.setDotsPerMeterY(dpm)
-    z["dpi"] = dpi
-    return img
+    return img.convertToFormat(QImage.Format_RGBA8888)
 
 
 def zone_is_vector(g: dict, z: dict) -> bool:
@@ -271,13 +306,11 @@ def write_zone_vector(g: dict, piece: dict, z: dict, svg_path: str, pdf_path: st
     svg = svg[:svg.rindex("</svg>")] + "</g>\n</svg>\n"
     svg = re.sub(r'<svg width="[^"]*" height="[^"]*"', f'<svg width="{wmm:.2f}mm" height="{hmm:.2f}mm"', svg, count=1)
     svg = svg.replace('version="1.2" baseProfile="tiny"', 'version="1.1"')
-    tmp = svg_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(svg)
-    os.replace(tmp, svg_path)
+    write_file(svg_path, svg.encode("utf-8"))
     # PDF: una página del tamaño de la zona, sin márgenes
-    tmp = pdf_path + ".tmp"
-    pw = QPdfWriter(tmp)
+    pdf = QBuffer()
+    pdf.open(QIODevice.WriteOnly)
+    pw = QPdfWriter(pdf)
     pw.setResolution(int(round(VEC_PPM * 25.4)))
     pw.setPageLayout(QPageLayout(QPageSize(QSizeF(wmm, hmm), QPageSize.Millimeter, z.get("name", "Zona")),
                                  QPageLayout.Portrait, QMarginsF(0, 0, 0, 0)))
@@ -285,7 +318,20 @@ def write_zone_vector(g: dict, piece: dict, z: dict, svg_path: str, pdf_path: st
     p = QPainter(pw)
     _paint_zone_vector(p, g, piece, z, clip=True)
     p.end()
-    os.replace(tmp, pdf_path)
+    write_file(pdf_path, bytes(pdf.data()))
+
+
+def write_file(path: str, data: bytes) -> None:
+    """Escribe el archivo entero o deja el que había (disco lleno, abierto en otro programa). Lanza OSError."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def out_dir(cfg_dir: str, doc: dict, g: dict) -> str:
@@ -295,21 +341,24 @@ def out_dir(cfg_dir: str, doc: dict, g: dict) -> str:
 
 
 def export_zones(cfg_dir: str, doc: dict, g: dict, pieces: list, selected: list[str] | None = None,
-                 dpi: float = DPI, folder: str | None = None) -> list[dict]:
-    """Escribe un PNG por zona (las de `selected`, o todas) y devuelve las zonas con `path`, `size_mm` y `dpi`."""
+                 dpi: float = DPI, folder: str | None = None, zs: list | None = None) -> list[dict]:
+    """Escribe un PNG por zona (las de `selected`, o todas) y devuelve las zonas con `path`, `size_mm` y `dpi`.
+    `zs` = las de `inked` si ya se tienen; con `z["file"]`, ese nombre de archivo (sin extensión)."""
     folder = folder or out_dir(cfg_dir, doc, g)
     os.makedirs(folder, exist_ok=True)
     by_id = {p["id"]: p for p in pieces}
     out = []
-    for z in zones(g, pieces):
+    for z in inked(g, pieces) if zs is None else zs:
         if selected is not None and z["id"] not in selected:
             continue
         piece = by_id[z["piece"]]
         img = render_zone(g, piece, z, dpi)
-        path = os.path.join(folder, f"{z['id']}.png")
+        path = os.path.join(folder, f"{z.get('file') or z['id']}.png")
         tmp = path + ".tmp.png"
         if not img.save(tmp, "PNG"):
-            raise OSError(f"No se pudo escribir {path}")
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise OSError("no se pudo escribir la imagen de la zona: puede que el disco esté lleno")
         os.replace(tmp, path)
         z.update(path=path, size_mm=[round(z["bbox"][2] - z["bbox"][0], 1), round(z["bbox"][3] - z["bbox"][1], 1)],
                  position=position(z, piece), where=describe_position(z, piece))
@@ -330,31 +379,107 @@ def open_jobs(cfg_dir: str) -> list[dict]:
     return [j for j in STORE.list_projects(cfg_dir) if j.get("status", "draft") in DM.OPEN_STATUSES]
 
 
+GONE = "Ya no está así en la prenda de FASHION: quítalo del trabajo si no hay que imprimirlo."
+
+
+def match_designs(job: dict, doc: dict, g: dict, zs: list[dict], pieces: list) -> tuple[dict, list[dict]]:
+    """({id de zona: diseño del trabajo}, [diseños que ya no corresponden a ninguna zona]) de esta prenda. Una zona es la
+    misma si comparte capas; en los trabajos de antes, que no las guardaban, la más cercana de su pieza."""
+    mine = [d for d in job["designs"] if (d.get("origin") or {}).get("kind") == "fashion"
+            and d["origin"].get("project") == doc["id"] and d["origin"].get("garment") == g["id"]]
+    by = {p["id"]: p for p in pieces}
+    rows = []
+    for z in zs:
+        pos = position(z, by[z["piece"]])
+        for d in mine:
+            o = d["origin"]
+            if o.get("layers"):
+                n = len(set(o["layers"]) & set(z["layers"]))
+                if n:
+                    rows.append((0, -n, o.get("piece") != z["piece"], z["id"], d["id"]))
+            elif o.get("piece") == z["piece"] and isinstance(o.get("position"), dict):
+                far = sum(abs(float(o["position"].get(k, 0)) - pos[k]) for k in ("below_mm", "center_mm"))
+                if far <= 40.0:
+                    rows.append((1, far, False, z["id"], d["id"]))
+    got, used = {}, set()
+    for *_x, zid, did in sorted(rows):
+        if zid not in got and did not in used:
+            got[zid] = next(d for d in mine if d["id"] == did)
+            used.add(did)
+    return got, [d for d in mine if d["id"] not in used]
+
+
 def send(cfg_dir: str, doc: dict, g: dict, defn: dict, selected: list[str] | None = None, job_id: str | None = None,
-         job_name: str = "", qty: int = 1, dpi: float = DPI) -> tuple[dict, list[dict]]:
+         job_name: str = "", qty: int | None = None, dpi: float = DPI) -> tuple[dict, list[dict]]:
     """Exporta las zonas y las añade a un trabajo de DTF (el de `job_id` o uno nuevo con `job_name`), lo guarda y
-    devuelve (trabajo, zonas). Una zona que ya estaba en el trabajo actualiza su ficha; no se duplica."""
+    devuelve (trabajo, zonas). Una zona que ya estaba en el trabajo actualiza su ficha; no se duplica. Sin `qty`, las
+    nuevas llevan 1 copia y las que ya estaban conservan las suyas. Lo que ya no está en la prenda se queda en el
+    trabajo con su aviso (`GONE`, `leftovers`): quitarlo lo decide quien lo encarga."""
     import dtf.model as DM
     from dtf.store import STORE
     import fashion_doc as FD
     pieces = FD.garment_pieces(g, defn)
-    zs = export_zones(cfg_dir, doc, g, pieces, selected, dpi)
+    every = inked(g, pieces)
+    zs = [z for z in every if selected is None or z["id"] in selected]
     if not zs:
         raise ValueError("Esta prenda no tiene arte que imprimir.")
+    gone = [L["name"] for L in DZ.layers(g) if any(L["id"] in z["layers"] for z in zs) and DZ.art_missing(L)]
+    if gone:
+        raise ValueError("falta la imagen de " + ", ".join(f"«{n}»" for n in gone) + " y saldría sin ella. Vuelve a "
+                         "añadirla u ocúltala")
     if job_id:
         job = STORE.load(cfg_dir, job_id)
     else:
         job = DM.new_job(job_name.strip() or f"{doc.get('name', 'Fashion')} · {g['name']}")
+    old, left = match_designs(job, doc, g, every, pieces)
+    taken = {os.path.basename(d_path(job, d)) for d in job["designs"]}
+    for z in zs:                                     # cada zona, siempre en su mismo archivo dentro de este trabajo
+        have = os.path.splitext(os.path.basename(d_path(job, old[z["id"]])))[0] if z["id"] in old else ""
+        base = name = f"{z['piece']}-{z['layers'][0]}"
+        n = 2
+        while not have and name + ".png" in taken:
+            name, n = f"{base}-{n}", n + 1
+        z["file"] = have or name
+        taken.add(z["file"] + ".png")
+    zs = export_zones(cfg_dir, doc, g, pieces, None, dpi, os.path.join(out_dir(cfg_dir, doc, g), job["id"]), zs)
     for z in zs:
         origin = {"kind": "fashion", "project": doc["id"], "project_name": doc.get("name", ""), "garment": g["id"],
                   "garment_name": g["name"], "model": g["garment"], "size": g["size"], "piece": z["piece"],
-                  "zone": z["id"], "position": z["position"]}
-        d = DM.add_design(job, z["path"], module="fashion", size_mm=z["size_mm"], qty=qty, origin=origin,
-                          name=f"{g['name']} · {z['name']}")
+                  "zone": z["id"], "layers": z["layers"], "position": z["position"]}
+        d = old.get(z["id"])
+        if d is None:
+            d = DM.add_design(job, z["path"], module="fashion", size_mm=z["size_mm"], qty=qty or 1, origin=origin,
+                              name=f"{g['name']} · {z['name']}")
+        elif os.path.normcase(d_path(job, d)) != os.path.normcase(z["path"]):
+            DM.relink(job, d["id"], z["path"])             # de antes: compartía archivo con otros trabajos
         # ya estaba: el archivo se acaba de rehacer, así que su ficha pasa a la versión nueva
-        d = DM.set_design(job, d["id"], size_mm=z["size_mm"], qty=qty, notes=z["where"])
+        d = DM.set_design(job, d["id"], size_mm=z["size_mm"], qty=qty or d["qty"], notes=z["where"])
         d["origin"] = origin                                   # set_design conserva el origen de antes
         DM.accept_change(job, d["id"])
         z["design"] = d["id"]
+    for d in left:
+        DM.set_design(job, d["id"], notes=GONE)
     STORE.save(cfg_dir, job)
     return job, zs
+
+
+def d_path(job: dict, d: dict) -> str:
+    return str((job["assets"].get(d["asset"]) or {}).get("path") or "")
+
+
+def leftovers(job: dict, doc: dict, g: dict) -> list[dict]:
+    """Los diseños del trabajo que venían de esta prenda y ya no están así en ella (después de `send`)."""
+    return [d for d in job["designs"] if d.get("notes") == GONE and (d.get("origin") or {}).get("garment") == g["id"]
+            and d["origin"].get("project") == doc["id"]]
+
+
+def drop_leftovers(cfg_dir: str, job: dict, doc: dict, g: dict) -> int:
+    """Los quita del trabajo (el archivo se queda en su carpeta)."""
+    import dtf.model as DM
+    from dtf.store import STORE
+    gone = leftovers(job, doc, g)
+    for d in gone:
+        DM.remove_design(job, d["id"])
+    if gone:
+        STORE.save(cfg_dir, job)
+    return len(gone)

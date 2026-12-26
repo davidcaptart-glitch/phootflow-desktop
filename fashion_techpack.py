@@ -16,11 +16,10 @@ puntadas del bordado son una estimación por superficie, no un picado.
 from __future__ import annotations
 
 import math
-import os
 import time
 
 import numpy as np
-from PySide6.QtCore import QMarginsF, QPointF, QRectF, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QPen,
                            QPolygonF)
 
@@ -164,7 +163,7 @@ def summary(doc: dict, g: dict, defn: dict, technique: str, pieces: list | None 
     g["_pieces"] = pieces
     try:
         base = MA.resolve(g, defn, "front")
-        zs = FX.zones(g, pieces)
+        zs = FX.inked(g, pieces)                    # las mismas medidas que salen en DTF
         by = {p["id"]: p for p in pieces}
         zinfo = []
         for z in zs:
@@ -183,7 +182,8 @@ def summary(doc: dict, g: dict, defn: dict, technique: str, pieces: list | None 
             "garment": g["name"], "model": defn.get("name", defn["id"]), "size": g["size"],
             "material": base["material"], "color": base["color"], "wash": (g.get("wash") or {}).get("id", "none"),
             "zones": zinfo, "warnings": [w for t in used for w in garment_warnings(g, defn, t)]
-            + [f"{i['zone']['name']}: {w}" for i in zinfo for w in i["warn"]]}
+            + [f"{i['zone']['name']}: {w}" for i in zinfo for w in i["warn"]]
+            + [f"Falta la imagen de «{n}»: no sale en la ficha." for n in DZ.missing_art(g)]}
 
 
 # ------------------------------------------------------------------ PDF
@@ -292,8 +292,9 @@ def export(path: str, doc: dict, g: dict, defn: dict, technique: str, pieces: li
     (frente y espalda) para la portada."""
     pieces = pieces or FD.garment_pieces(g, defn)
     s = summary(doc, g, defn, technique, pieces)
-    tmp = path + ".tmp"
-    pw = QPdfWriter(tmp)
+    buf = QBuffer()                                 # en memoria: un disco lleno no deja un PDF a medias
+    buf.open(QIODevice.WriteOnly)
+    pw = QPdfWriter(buf)
     pw.setResolution(DPI)
     pw.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait, QMarginsF(0, 0, 0, 0)))
     pw.setTitle(f"Ficha técnica · {s['garment']}")
@@ -303,7 +304,7 @@ def export(path: str, doc: dict, g: dict, defn: dict, technique: str, pieces: li
         _paint(p, pw.newPage, s, g, defn, technique, pieces, renders)
     finally:
         p.end()
-    os.replace(tmp, path)
+    FX.write_file(path, bytes(buf.data()))
     return s
 
 
