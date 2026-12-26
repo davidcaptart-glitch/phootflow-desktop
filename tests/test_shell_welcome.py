@@ -7,7 +7,7 @@ import unittest
 
 import tests._qt_env  # noqa: E402,F401
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QStackedWidget
+from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 import entitlements as EN
 import shell_welcome as W
@@ -159,6 +159,34 @@ class Host(unittest.TestCase):
         sh2 = FakeShell(os.path.join(self.tmp, "s.ini"))
         H.install(sh2)
         self.assertIsNone(getattr(sh2, "first_run", None))      # terminada: no vuelve
+
+    def test_ai_mode_goes_to_its_home(self):
+        """Elegir «IA» lleva a la pantalla de pedírselo; el estilo de cada uno vuelve en los otros modos."""
+        import ai_mode_ui as AMU
+        import shell_welcome_host as H
+        self.sh.s.setValue("welcome_style", "cards")
+        AMU.set_mode(self.sh, "hybrid")
+        H.screen(self.sh)
+        other = QWidget()
+        self.sh.stack.addWidget(other)
+        self.sh.stack.setCurrentWidget(other)
+        AMU.choose(self.sh, "manual")
+        self.assertFalse(H.is_shown(self.sh))                    # los demás modos no mueven a nadie
+        for _ in range(2):                                       # también si ya estaba puesto
+            self.sh.stack.setCurrentWidget(other)
+            AMU.choose(self.sh, "autonomous")
+            self.assertTrue(H.is_shown(self.sh))
+            self.assertEqual(self.sh.welcome.style, "search")
+            self.assertTrue(self.sh.welcome.fixed)
+        self.assertEqual(self.sh.s.value("welcome_style"), "cards")
+        AMU.set_mode(self.sh, "hybrid")
+        H.refresh(self.sh)
+        self.assertEqual(self.sh.welcome.style, "cards")
+        self.sh.first_run = other                                # a mitad de la entrada no se salta nada
+        self.sh.stack.setCurrentWidget(other)
+        AMU.choose(self.sh, "autonomous")
+        self.assertIs(self.sh.stack.currentWidget(), other)
+        self.sh.first_run = None
 
     def test_shown_at_start_and_never(self):
         import shell_welcome_host as H

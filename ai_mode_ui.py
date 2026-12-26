@@ -25,9 +25,11 @@ QPushButton#aiModeBtn:checked {{ color: #FFFFFF; font-weight: 600;
 
 
 class ModeSeg(QFrame):
-    """Segmentado con el destello y los tres modos. `changed(modo)` al pulsar; clic derecho = menú explicado."""
+    """Segmentado con el destello y los tres modos. `changed(modo)` al cambiar; `chosen(modo)` cada vez que se elige uno,
+    aunque ya fuera el puesto; clic derecho = menú explicado."""
 
     changed = Signal(str)
+    chosen = Signal(str)
 
     def __init__(self, mode: str = AM.DEFAULT, parent: QWidget | None = None):
         super().__init__(parent)
@@ -66,6 +68,8 @@ class ModeSeg(QFrame):
             self.mode = m
             if emit:
                 self.changed.emit(m)
+        if emit:
+            self.chosen.emit(m)
 
     def menu(self) -> QMenu:
         """Los tres modos con lo que hace cada uno y «Lo que la IA puede hacer sola · Cambiar en Ajustes ›»."""
@@ -108,12 +112,31 @@ def set_mode(shell, mode: str) -> str:
     return m
 
 
+def go_home(shell, mode: str) -> None:
+    """Elegir «IA» lleva a su pantalla de inicio, la de pedírselo todo (con un encargo abierto, a ese encargo)."""
+    if AM.clean(mode) != AM.AUTONOMOUS or not hasattr(shell, "stack") or getattr(shell, "first_run", None) is not None:
+        return
+    try:
+        import shell_welcome_host as SWH
+        SWH.show(shell)
+        SWH.focus_order(shell)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+
+
+def choose(shell, mode: str) -> None:
+    set_mode(shell, mode)
+    go_home(shell, mode)
+
+
 def install(shell) -> ModeSeg:
     """Pone el selector a la derecha de los menús (antes de Espacio), la tecla y las acciones de Ctrl+K."""
     mode = current(shell)
     shell.ai_mode = mode
     seg = ModeSeg(mode)
     seg.changed.connect(lambda m: set_mode(shell, m))
+    seg.chosen.connect(lambda m: go_home(shell, m))
     shell.ai_mode_seg = seg
     if hasattr(shell, "menus"):
         shell.menus.add_right(seg)
@@ -134,7 +157,7 @@ def install(shell) -> ModeSeg:
     try:
         from actions import bind as AB, registry as R
         R.load_builtin()
-        h = {"shell.ai.mode." + k: (lambda k=k: set_mode(shell, k)) for k in AM.KEYS}
+        h = {"shell.ai.mode." + k: (lambda k=k: choose(shell, k)) for k in AM.KEYS}
         h["shell.ai.assistant.demo"] = lambda: __import__("assistant_ui").demo(shell)
         AB.bind(R.SHELL, h)
     except Exception:

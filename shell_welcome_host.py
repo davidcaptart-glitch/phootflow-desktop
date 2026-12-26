@@ -279,13 +279,30 @@ def manual(shell) -> bool:
         return True
 
 
+def ai_home(shell) -> bool:
+    """En el modo IA el inicio es siempre el de pedírselo; el estilo elegido vuelve al salir de ese modo."""
+    try:
+        import ai_mode as AM
+        return AM.get(shell.s) == AM.AUTONOMOUS
+    except Exception:
+        return False
+
+
+def focus_order(shell) -> None:
+    """El cursor, en el campo de pedir (si la bienvenida está a la vista)."""
+    scr = getattr(shell, "welcome", None)
+    if scr is not None and shell.stack.currentWidget() is scr and scr.style == "search":
+        scr.search.setFocus()
+
+
 def refresh(shell) -> None:
     scr = screen(shell)
+    scr.fixed = ai_home(shell)
     scr.shortcuts = getattr(shell, "shortcuts", None) if manual(shell) else None
     c = scr.works = getattr(shell, "recent_works", None)
     scr.reading = c is not None and not c.read
     scr.set_data(shell._entitlements(), _name(shell), _orders(shell) + (c.all if c is not None else []), _profiles(shell), _tutorials(shell),
-                 _spaces(), shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)),
+                 _spaces(), "search" if scr.fixed else shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)),
                  _ai(shell))
     if c is not None:
         c.refresh()

@@ -226,6 +226,7 @@ class WelcomeScreen(QWidget):
         self.spaces: list = []
         self.style = W.DEFAULT_STYLE
         self.never = False
+        self.fixed = False               # modo IA: siempre «search», sin selector de estilo
         self.works = None                # `recent_works_ui.Ctl`: miniaturas, candados y «Ver todos»
         self.reading = False             # la lista de trabajos aún se está leyendo
         self.works_box = None
@@ -706,7 +707,8 @@ class WelcomeScreen(QWidget):
         v.setSpacing(12)
         top = QHBoxLayout()
         top.addStretch(1)
-        top.addWidget(self._style_bar())
+        if not self.fixed:
+            top.addWidget(self._style_bar())
         v.addLayout(top)
         mid = QVBoxLayout()
         mid.setSpacing(12)

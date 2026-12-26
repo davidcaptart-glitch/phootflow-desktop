@@ -266,6 +266,13 @@ class Ctl(QObject):
         host = getattr(self.shell, "history_host", None)
         return getattr(getattr(host, "bar", None), "shortcuts", None)
 
+    def _mode(self) -> None:
+        """Cambia el modo con la bienvenida a la vista: se rehace entera (su estilo, la IA y la fila de atajos)."""
+        import shell_welcome_host as WH
+        scr = getattr(self.shell, "welcome", None)
+        if scr is not None and self.shell.stack.currentWidget() is scr:
+            WH.refresh(self.shell)
+
     def _home(self) -> None:
         import shell_welcome_host as WH
         scr = getattr(self.shell, "welcome", None)
@@ -288,7 +295,7 @@ def install(shell, cfg: str) -> Ctl | None:
             for x in c.store.items])
         try:
             import ai_mode_ui as AMU
-            AMU.on_change(shell, lambda _m: c._home())
+            AMU.on_change(shell, lambda _m: c._mode())
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         return c

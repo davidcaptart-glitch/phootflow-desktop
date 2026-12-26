@@ -101,6 +101,13 @@ class Interfaz(unittest.TestCase):
         self.assertEqual(got, ["autonomous"])
         self.assertEqual(sh.ai_mode, "autonomous")
 
+    def test_elegir_avisa_aunque_ya_este(self):
+        sh = self._install("autonomous")
+        got = []
+        sh.ai_mode_seg.chosen.connect(got.append)
+        sh.ai_mode_seg.buttons["autonomous"].click()
+        self.assertEqual(got, ["autonomous"])
+
     def test_set_mode_mueve_el_selector(self):
         import ai_mode_ui as AMU
         sh = self._install()
