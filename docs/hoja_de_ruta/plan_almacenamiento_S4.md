@@ -454,3 +454,18 @@ Falta, con la lámina (la hace dtf): la pantalla para elegir persona y la pregun
 - Los recientes de la bienvenida, el modo de entrada y otros ajustes viven en QSettings (registro de Windows,
   uno por usuario de Windows): para separarlos por persona hay que darles una clave por persona.
 - Con la cuenta ya no hace falta pedir la licencia por persona.
+
+### D-447: los ajustes de QSettings, de cada persona (26/12/2026)
+
+`user_settings.install()` (en `app.main`, antes de abrir nada) es el único punto. Los módulos siguen escribiendo
+`QSettings("PhootFlow", "PhootFlow")` y esto decide a dónde va cada clave:
+- Con una persona (o la primera), al registro como siempre.
+- Con otra, a su .ini en su carpeta (`usuarios/<id>/ajustes/`): recientes, atajos, bienvenida, modo de la IA,
+  última carpeta y todo lo demás.
+- Lo del equipo (`user_settings.MACHINE`: ventanas sueltas y pantallas, modo de entrada) va al registro para todas.
+- Las tabletas van en `home.machine_dir(cfg)/dibujo`.
+- El idioma lo pone Windows.
+
+Pruebas en `tests/test_user_settings.py`.
+
+Salir de la cuenta para la nube en el acto (`storage.people`, D-448): pruebas en `tests/test_storage_people.py`.

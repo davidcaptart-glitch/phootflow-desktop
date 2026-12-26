@@ -96,6 +96,16 @@ def user_root(b: str | None = None, uid: str | None = None) -> str:
     return os.path.join(b, USERS_DIR, _safe(uid))
 
 
+def machine_dir(cfg_dir: str) -> str:
+    """La carpeta del equipo para unos datos: la de siempre aunque `cfg_dir` sea la de otra persona (usuarios/<id>).
+    Para lo que es del equipo y no de la persona (tabletas, pantallas)."""
+    p = os.path.abspath(cfg_dir)
+    parent = os.path.dirname(p)
+    if os.path.basename(parent).lower() == USERS_DIR and os.path.isfile(os.path.join(os.path.dirname(parent), USERS)):
+        return os.path.dirname(parent)
+    return p
+
+
 def active_user() -> str:
     return users().get("active") or ""
 

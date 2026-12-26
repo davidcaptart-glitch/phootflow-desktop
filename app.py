@@ -1,6 +1,7 @@
 """PhootFlow — edición por lotes de sesiones de fotos (interfaz de escritorio)."""
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import os
@@ -3777,24 +3778,60 @@ class Shell(QMainWindow):
             note.raise_()
             note.repaint()
         try:
-            made[env] = v = self._build_view(env)
+            while env not in made:
+                self._build_step(env)
         finally:
             if note is not None:
                 note.deleteLater()
-        self._view_built(env, v)
-        return v
+        return made[env]
+
+    def _build_step(self, env: str) -> bool:
+        """Un trozo de la construcción de un módulo; True = ya está. STUDIO va en muchos trozos cortos, los demás en uno."""
+        half = self.__dict__.setdefault("_half_views", {})
+        steps = half.get(env)
+        if steps is None:
+            steps = half[env] = self._build_view(env)
+        try:
+            with self._no_filters():
+                next(steps)
+                return False
+        except StopIteration as e:
+            half.pop(env, None)
+            self.__dict__.setdefault("_made_views", {})[env] = e.value
+            self._view_built(env, e.value)
+            return True
+        except BaseException:
+            half.pop(env, None)
+            raise
+
+    @contextlib.contextmanager
+    def _no_filters(self):
+        """Sin los vigilantes de ratón y teclado mientras se crean piezas: Qt les pasa además los avisos internos de cada una (decenas de
+        miles, la mitad del tiempo) y a mitad de un trozo no puede llegar ninguna pulsación."""
+        app = QApplication.instance()
+        fs = [f for f in (getattr(self, "input_auto", None), getattr(getattr(self, "panes", None), "clicks", None),
+                          getattr(self, "_quiet", None) if getattr(self, "_quiet_on", False) else None) if f is not None]
+        for f in fs:
+            app.removeEventFilter(f)
+        try:
+            yield
+        finally:
+            for f in fs:
+                app.installEventFilter(f)
 
     # Preparar de antemano solo el último módulo usado (los demás, al entrar: no se gasta memoria de más), unos
     # segundos después de abrir y solo con la ventana quieta: sin ratón ni teclado en QUIET_MS y sin analizar,
     # exportar ni procesar nada.
     PREWARM_AFTER_MS = 4000
     QUIET_MS = 2000
+    PREWARM_STEP_MS = 15
 
     def _prewarm_start(self) -> None:
         if self.eager_views:
             return
         self._quiet = _QuietWatch(self)
         QApplication.instance().installEventFilter(self._quiet)
+        self._quiet_on = True
         self._prewarm_timer = QTimer(self, singleShot=True, interval=self.PREWARM_AFTER_MS, timeout=self._prewarm_try)
         self._prewarm_timer.start()
 
@@ -3811,6 +3848,7 @@ class Shell(QMainWindow):
     def _prewarm_try(self) -> None:
         if not self.isVisible():
             QApplication.instance().removeEventFilter(self._quiet)
+            self._quiet_on = False
             return
         want = self._prewarm_wanted()
         studio_later = self.made(ENV_STUDIO) is None and WG.env_access(ENV_STUDIO, self._entitlements()).ok
@@ -3818,22 +3856,31 @@ class Shell(QMainWindow):
             import ai_order_host as AOH
             if not (self._quiet.idle_ms() < self.QUIET_MS or AOH._working(self) or QApplication.activePopupWidget()
                     or QApplication.activeModalWidget()):
-                self.view(want[0], quiet=True)      # una por vuelta: la ventana vuelve a responder entre medias
+                if not self._build_step(want[0]):   # un trozo por vuelta: la ventana responde entre medias
+                    self._prewarm_timer.setInterval(self.PREWARM_STEP_MS)
+                    self._prewarm_timer.start()
+                    return
         if self._prewarm_wanted() or studio_later and self.made(ENV_STUDIO) is None:
             self._prewarm_timer.setInterval(1000)  # STUDIO puede hacer falta más tarde (al cargar una sesión)
             self._prewarm_timer.start()
             return
         self._prewarm_timer.stop()
         QApplication.instance().removeEventFilter(self._quiet)
+        self._quiet_on = False
 
     def _build_view(self, env: str):
+        """Generador: devuelve la vista del módulo (cada `yield`, un sitio donde parar; ver `_build_step`)."""
         if env == ENV_STUDIO:
             import edits
+            yield
             import studio_layout as SL  # distribución aprobada: grupos arriba, foto con herramientas flotantes, panel
-            v = SL.make_view(CFG_DIR, self.events_photo)
+            yield
+            v = yield from SL.make_steps(CFG_DIR, self.events_photo)
+            yield
             self.stack.addWidget(v)
             edits.attach_studio_button(v, self.studio_to_edits)
-            SL.install(v, self)
+            yield
+            yield from SL.install_steps(v, self)
             return v
         if env == ENV_EDITS:
             import edits_layout as EDL  # distribución aprobada (EditsMezcla)
@@ -4207,6 +4254,8 @@ class Shell(QMainWindow):
         self.events.closeEvent(e)
         if e.isAccepted():
             self.return_views()
+            for env in list(self.__dict__.get("_half_views", {})):     # a medio preparar: entera, para poder cerrarla
+                self.view(env, quiet=True)
             for env in self.LAZY_VIEWS:
                 if (v := self.made(env)) is not None:      # las que no se crearon no tienen nada que cerrar
                     v.shutdown()
@@ -4869,6 +4918,8 @@ def main():
     if "--actualizar-con" in sys.argv:  # prueba del build: actualizar con este instalador y reabrir en selftest
         updater.run_setup_and_restart(sys.argv[sys.argv.index("--actualizar-con") + 1], "--selftest")
         sys.exit(0)
+    import user_settings
+    user_settings.install()                 # D-447: los ajustes de la persona activa (con una, el registro de siempre)
     migrate_old_config()
     try:                                    # modo Nube (D-437): las bases que bajaron, antes de abrirlas
         from storage import mirror as _MR

@@ -171,7 +171,8 @@ class DeviceStore:
     """Perfiles en `<cfg>/dibujo/dispositivos.json`, por uid."""
 
     def __init__(self, cfg_dir: str):
-        self.path = os.path.join(cfg_dir, "dibujo", "dispositivos.json")
+        from storage import home as H                # las tabletas son del equipo, no de la persona (D-447)
+        self.path = os.path.join(H.machine_dir(cfg_dir), "dibujo", "dispositivos.json")
         self.profiles: dict[str, DeviceProfile] = {}
         self.stamp = self._stamp()
         try:
