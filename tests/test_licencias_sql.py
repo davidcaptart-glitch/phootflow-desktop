@@ -1365,3 +1365,78 @@ class PublicarTarifa016(unittest.TestCase):
             self.assertEqual(self.sql("select count(*) from public.oferta where estado = 'venta'"), "0")
         finally:
             self.sql("update public.tarifas set familia_cent = 1295 where version = 1")
+
+
+CRON_FALSO = """
+create schema if not exists cron;
+create table if not exists cron.job (jobname text primary key, schedule text not null, command text not null);
+create or replace function cron.schedule(n text, s text, c text) returns bigint language sql as $$
+    insert into cron.job values (n, s, c) on conflict (jobname) do update set schedule = excluded.schedule,
+        command = excluded.command returning 1::bigint $$;
+create or replace function cron.unschedule(n text) returns boolean language sql as $$
+    with d as (delete from cron.job where jobname = n returning 1) select exists (select 1 from d) $$;
+"""
+
+
+class PlazosConservacion017(unittest.TestCase):
+    """017: 3 años para las huellas de la prueba, 12 meses para los avisos de seguridad, cada día con pg_cron."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-017")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="016")
+        cls.pg.sql(CRON_FALSO)                                   # pg_cron no está en el Postgres local
+        cls.pg.apply("017_plazos_conservacion.sql")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def setUp(self):
+        self.pg.apply("017_plazos_conservacion.sql")             # idempotente
+        self.sql("delete from public.pruebas; delete from public.eventos_seguridad")
+
+    def test_plazos_y_tarea(self):
+        self.assertEqual(self.sql("select licencia.config_int('huellas_conservar_dias', null)"), "1095")
+        self.assertEqual(self.sql("select licencia.config_int('eventos_conservar_meses', null)"), "12")
+        self.assertEqual(self.sql("select schedule || ' ' || command from cron.job "
+                                  "where jobname = 'phootflow-purgar-plazos'"), "41 3 * * * select licencia.purgar_plazos()")
+        self.assertEqual(self.sql("select count(*) from cron.job"), "1")
+        self.assertEqual(self.sql("select has_function_privilege('anon', 'licencia.purgar_plazos()', 'execute')"), "f")
+
+    def test_purga_lo_que_paso_el_plazo(self):
+        uid = self.pg.user()
+        self.sql(f"""
+            insert into public.pruebas (cuenta_id, huella, hasta) values
+                (null, '{huella()}', now() - interval '1100 days'),
+                (null, '{huella()}', now() - interval '1000 days'),
+                ('{uid}', '{huella()}', now() - interval '1200 days');
+            insert into public.eventos_seguridad (usuario_id, tipo, cuando) values
+                (null, 'entrada', now() - interval '13 months'),
+                ('{uid}', 'entrada', now() - interval '13 months'),
+                ('{uid}', 'entrada', now() - interval '11 months')""")
+        r = json.loads(self.sql("select licencia.purgar_plazos()"))
+        self.assertEqual(r, {"pruebas": 1, "eventos": 2})
+        self.assertEqual(self.sql("select count(*) from public.pruebas"), "2")      # la de la cuenta viva se queda
+        self.assertEqual(self.sql("select count(*) from public.eventos_seguridad "        # crear la cuenta deja uno de hoy
+                                  "where cuando < now() - interval '1 month'"), "1")
+        self.assertEqual(json.loads(self.sql("select licencia.purgar_plazos()")), {"pruebas": 0, "eventos": 0})
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+    def test_down_y_otra_vez(self):
+        self.pg.apply("017_plazos_conservacion_down.sql")
+        self.assertEqual(self.sql("select count(*) from cron.job"), "0")
+        self.assertEqual(self.sql("select to_regprocedure('licencia.purgar_plazos()') is null"), "t")
+        self.assertEqual(self.sql("select licencia.config_int('huellas_conservar_dias', null) is null"), "t")
+        self.assertEqual(self.sql("select licencia.huellas_purgar()"), "0")
+        self.pg.apply("017_plazos_conservacion_down.sql")        # idempotente
+        self.pg.apply("017_plazos_conservacion.sql")
+        self.assertEqual(self.sql("select count(*) from cron.job"), "1")
