@@ -490,13 +490,11 @@ def _account_url(a) -> str:
     return os.environ.get("PHOOTFLOW_LICENCIAS_URL") or a.server.rstrip("/") + "/functions/v1/licencias"
 
 
-def _online_account(timeout: float = TIMEOUT, prueba: bool = False, account=None) -> Estado:
-    """Token con la sesión de la cuenta, sin clave. OSError sin conexión; ErrorLicencia si no se puede."""
+def _account_request(timeout: float, prueba: bool, a) -> tuple[int, dict]:
+    """(código HTTP, JSON) de pedir el token con la sesión de la cuenta. OSError sin conexión; ErrorLicencia si la
+    sesión no vale."""
     import cuenta_phootflow as CP
     from version import __version__
-    a = account or _account()
-    if a is None:
-        raise ErrorLicencia("La cuenta PhootFlow no está configurada en este equipo.")
     pedido = {"accion": "cuenta", "huella": fingerprint(), "nombre": machine_name(), "version": __version__,
               "producto": "escritorio", "prueba": bool(prueba)}
     if fingerprint2():
@@ -512,13 +510,31 @@ def _online_account(timeout: float = TIMEOUT, prueba: bool = False, account=None
         code, body = _post(pedido, timeout, url=_account_url(a), token=tok)
         if code != 401:
             break
-    d = _load()
+    return code, body
+
+
+def _account_data(d: dict, body: dict) -> dict:
+    """Lo guardado con el token de la cuenta, sin clave. La clave de antes no se pierde: va a `anterior`."""
+    n = dict(d)
+    if d.get("clave"):
+        n["anterior"] = {"clave": d["clave"], "token": d.get("token"), "hasta": time.time()}
+    n.update(clave="", token=body["token"], comprobada=time.time(), codigo="", via="cuenta",
+             motivo=body.get("motivo"))
+    n.pop("prueba", None)
+    if body.get("prueba"):
+        n["prueba"] = body["prueba"]
+    n["visto"] = _visto(n)
+    return n
+
+
+def _online_account(timeout: float = TIMEOUT, prueba: bool = False, account=None) -> Estado:
+    """Token con la sesión de la cuenta, sin clave. OSError sin conexión; ErrorLicencia si no se puede."""
+    a = account or _account()
+    if a is None:
+        raise ErrorLicencia("La cuenta PhootFlow no está configurada en este equipo.")
+    code, body = _account_request(timeout, prueba, a)
     if code == 200 and decode_token(body.get("token")):
-        d.update(clave="", token=body["token"], comprobada=time.time(), codigo="", via="cuenta",
-                 motivo=body.get("motivo"))
-        if body.get("prueba"):
-            d["prueba"] = body["prueba"]
-        d["visto"] = _visto(d)
+        d = _account_data(_load(), body)
         _save(d)
         st = evaluate(d)
         st.en_linea, st.prueba = True, body.get("prueba")
@@ -537,6 +553,62 @@ def _online_account(timeout: float = TIMEOUT, prueba: bool = False, account=None
     raise ErrorLicencia(f"El servidor no ha aceptado la petición ({code}).")
 
 
+# ---- pasar de la clave a la licencia de la cuenta (D-463): nadie ve ni pega una clave
+def _vigentes(st: Estado, ahora: float) -> tuple[dict, object]:
+    import entitlements as EN
+    E = EN.Entitlements(st.derechos, st.productos, st.uso)     # derechos None (token v1) = todo
+    return {c: v for c, v in E.grants.items() if E.allowed(c, ahora)}, E
+
+
+def covers(new: Estado, old: Estado, ahora: float | None = None) -> bool:
+    """¿La licencia `new` da todo lo que da `old`? Ningún derecho de menos ni que venza antes, ningún módulo que
+    pase de completo a gratuita y nunca caer en la gratuita. Un token v1 (sin derechos) cuenta como todo."""
+    ahora = time.time() if ahora is None else ahora
+    if not new.ok or (new.gratuita and not old.gratuita) or (new.codigo == "gratuita" and old.codigo != "gratuita"):
+        return False
+    if not old.ok:
+        return True
+    import derechos as D
+    viejos, Eo = _vigentes(old, ahora)
+    nuevos, En = _vigentes(new, ahora)
+    for code, vence in viejos.items():
+        if code not in nuevos:
+            return False
+        nv = nuevos[code]
+        if nv is not None and (vence is None or float(nv) < float(vence)):
+            return False
+    return all(En.mode(e, ahora) == "completo" for e in D.ENVIRONMENTS if Eo.mode(e, ahora) == "completo")
+
+
+def switch_to_account(timeout: float = TIMEOUT, account=None, old: Estado | None = None) -> Estado | None:
+    """Con una clave guardada y sesión de la cuenta: pide la licencia de la cuenta (sin pedir la prueba) y pasa a ella
+    solo si cubre todo lo de ahora (`covers`). La clave va a `anterior` en licencia.json, no se borra. Devuelve el
+    estado nuevo si ha pasado; None si se queda como estaba (sin red, con error o si la cuenta da menos)."""
+    import cuenta_phootflow as CP
+    d = _load()
+    if not d.get("clave"):
+        return None
+    a = account or _account()
+    if a is None or a.status() != CP.SIGNED_IN:
+        return None
+    try:
+        code, body = _account_request(timeout, False, a)
+    except (OSError, ErrorLicencia):
+        return None
+    if code != 200 or not decode_token(body.get("token")):
+        return None
+    d = _load()                                   # lo de ahora, por si otro hilo lo cambió mientras tanto
+    if not d.get("clave"):
+        return None
+    n = _account_data(d, body)
+    new = evaluate(n)
+    if not covers(new, old if old is not None else evaluate(d)):
+        return None
+    _save(n)
+    new.en_linea = True
+    return new
+
+
 def activate_account(timeout: float = TIMEOUT, cancel: threading.Event | None = None, account=None) -> Estado:
     """«Entrar con tu cuenta PhootFlow»: abre el navegador si no hay sesión y pide el token. La primera vez en este PC
     pide también la prueba (el servidor dice si se puede). Bloquea: llamar desde un hilo."""
@@ -551,6 +623,14 @@ def activate_account(timeout: float = TIMEOUT, cancel: threading.Event | None = 
             raise ErrorLicencia("Has cancelado la entrada con la cuenta.") from e
         except CP.AccountError as e:
             raise ErrorLicencia(str(e) or "No se pudo entrar con la cuenta.") from e
+    d = _load()
+    if d.get("clave"):
+        st = switch_to_account(timeout, account=a)        # nunca pide la prueba ni deja una licencia peor
+        if st is not None:
+            return st
+        cur = evaluate(d)
+        if cur.ok:
+            return cur                                     # la clave da más que la cuenta: se sigue con ella
     try:
         st = _online_account(timeout, prueba=not _load().get("prueba_pedida"), account=a)
     except OSError as e:
@@ -572,6 +652,34 @@ def prueba_texto(st: Estado) -> str:
     return t
 
 
+def _session_stamp() -> float:
+    """Cuándo cambió la sesión de la cuenta en este equipo (0 sin sesión). Solo mira la fecha del archivo."""
+    try:
+        import cuenta_phootflow as CP
+        return os.path.getmtime(os.path.join(os.path.dirname(STORE), CP.SECRET))
+    except (OSError, ImportError, AttributeError):
+        return 0.0
+
+
+def after_sign_in(timeout: float = TIMEOUT) -> Estado | None:
+    """Se acaba de entrar con la cuenta (evento «signed_in», desde cualquier ventana): si se trabaja con una clave, pasa
+    a la licencia de la cuenta cuando esta lo cubre todo. Bloquea: llamar desde un hilo. Nunca lanza."""
+    try:
+        return switch_to_account(timeout)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def listen(account) -> None:
+    """Engancha `after_sign_in` (en un hilo) al evento «signed_in» de una cuenta concreta. `watch` ya lo nota en
+    cualquier ventana; esto solo lo adelanta."""
+    def on(ev):
+        if ev == "signed_in" and _load().get("clave"):
+            threading.Thread(target=after_sign_in, daemon=True).start()
+    if on not in getattr(account, "listeners", []):
+        account.listeners.append(on)
+
+
 def refresh(timeout: float = TIMEOUT) -> Estado:
     """Comprueba en línea si se puede; si no hay red, decide con el último token guardado."""
     d = _load()
@@ -588,7 +696,8 @@ def refresh(timeout: float = TIMEOUT) -> Estado:
             pass
     elif clave:
         try:
-            return _online(clave, timeout)
+            st = _online(clave, timeout)
+            return switch_to_account(timeout, old=st) or st
         except ErrorLicencia as e:
             st = evaluate()
             if st.ok:  # el servidor la rechaza (p. ej. equipo liberado y ocupado por otro)
@@ -605,6 +714,58 @@ def refresh(timeout: float = TIMEOUT) -> Estado:
         d["visto"] = _visto(d)
         _save(d)
     return evaluate(d)
+
+
+# ------------------------------------------------------------------ lo contratado, en palabras (nunca la clave)
+PLAN_NAMES = {"PF-ALL": "Todo incluido", "PF-PHO": "Photography", "PF-CRV": "Creative", "PF-FSH": "Fashion",
+              "PF-DES": "Design", "PF-3D": "3D Design"}
+PLAN_ORDER = ("PF-ALL", "PF-PHO", "PF-CRV", "PF-FSH", "PF-DES", "PF-3D")
+
+
+def _plan_name(code: str) -> str:
+    if code in PLAN_NAMES:
+        return PLAN_NAMES[code]
+    if code.startswith("WS-"):
+        return "Espacio " + code[3:].replace("-", " ").title()
+    return code
+
+
+def _until(v) -> str:
+    return " · hasta el " + time.strftime("%d/%m/%Y", time.localtime(float(v))) if v else ""
+
+
+def plan(st: Estado | None = None, ahora: float | None = None) -> list[str]:
+    """Lo contratado, una línea por cosa: «Todo incluido», «Photography · hasta el 12/03/2027», «Gratuita»,
+    «Prueba gratuita · hasta el …». Para el menú del usuario y Ajustes › Cuenta y licencia; nunca lleva la clave."""
+    st = evaluate() if st is None else st
+    ahora = time.time() if ahora is None else ahora
+    if not st.ok:
+        return [st.mensaje]
+    if st.gratuita or st.codigo == "gratuita":
+        return ["Gratuita"]
+    if st.derechos is None:                                   # token v1: todo, como siempre
+        return ["Todo incluido"]
+    vivos = {k: v for k, v in (st.productos or {}).items() if v is None or float(v) >= ahora}
+    if vivos:
+        orden = sorted(vivos, key=lambda k: (PLAN_ORDER.index(k) if k in PLAN_ORDER else len(PLAN_ORDER), k))
+        if "PF-ALL" in vivos:                                  # lo que ya trae el completo no se repite
+            orden = ["PF-ALL"] + [k for k in orden if k.startswith("WS-") and vivos[k] != vivos["PF-ALL"]]
+        return [_plan_name(k) + _until(vivos[k]) for k in orden]
+    import derechos as D
+    vence = [v for v in st.derechos.values() if v is not None and float(v) >= ahora]
+    hasta = _until(min(vence)) if vence else ""
+    if st.via == "cuenta" and _load().get("prueba") == "empezada" and vence:
+        return ["Prueba gratuita" + hasta]
+    if all(c in st.derechos for c, _, _ in D.GRANTS):
+        return ["Todo incluido" + hasta]
+    fam = [f for f in (st.uso or {}).get("familias") or [] if f in PLAN_NAMES]
+    return [PLAN_NAMES[f] + hasta for f in fam] or ["Algunos módulos" + hasta]
+
+
+def shows_key(st: Estado | None = None) -> bool:
+    """¿Se enseña la clave? Solo a quien sigue con una de las de antes (no con la cuenta)."""
+    st = evaluate() if st is None else st
+    return bool(st.clave) and st.via != "cuenta"
 
 
 # ------------------------------------------------------------------ interfaz
@@ -776,7 +937,7 @@ def _dialog_classes():
             self.form = QFormLayout()
             self.form.setHorizontalSpacing(18)
             self.lbl = {}
-            for k, t in (("estado", "Estado"), ("titular", "Titular"), ("clave", "Clave"),
+            for k, t in (("estado", "Estado"), ("plan", "Contratado"), ("titular", "Titular"), ("clave", "Clave"),
                          ("equipo", "Este equipo"), ("hasta", "Sin conexión hasta"),
                          ("comprobada", "Última comprobación")):
                 lab = QLabel()
@@ -786,7 +947,7 @@ def _dialog_classes():
                 self.lbl[k] = lab
             v.addLayout(self.form)
             h = QHBoxLayout()
-            b_change = btn("Cambiar clave…", "ghost")
+            b_change = self.b_change = btn("Cambiar clave…", "ghost")
             b_change.clicked.connect(self.change)
             b_check = btn("Comprobar ahora", "ghost")
             b_check.clicked.connect(self.check)
@@ -803,9 +964,13 @@ def _dialog_classes():
             color = T.OK if st.ok else T.WARN
             self.lbl["estado"].setText(st.mensaje)
             self.lbl["estado"].setStyleSheet(f"color: {color};")
+            self.lbl["plan"].setText("\n".join(plan(st)) if st.ok else "—")
             self.lbl["titular"].setText(st.titular or "—")
-            self.lbl["clave"].setText("Con tu cuenta PhootFlow" if st.via == "cuenta"
-                                      else mask(st.clave) if st.clave else "—")
+            key = shows_key(st)                       # la clave, solo para quien sigue con una de las de antes
+            self.lbl["clave"].setText(mask(st.clave) if key else "—")
+            for w in (self.lbl["clave"], self.form.labelForField(self.lbl["clave"])):
+                w.setVisible(key)
+            self.b_change.setVisible(st.via != "cuenta")
             self.lbl["equipo"].setText(f"{machine_name()} · {fingerprint()[:8]}")
             self.lbl["hasta"].setText(_fmt(st.hasta))
             self.lbl["comprobada"].setText(_fmt(float(_load().get("comprobada", 0))))
@@ -856,6 +1021,7 @@ def show_status(parent=None) -> None:
 
 
 _WATCH = None
+SESSION_POLL_MS = 20_000
 
 
 def watch(window, hours: float = 6.0) -> None:
@@ -876,6 +1042,22 @@ def watch(window, hours: float = 6.0) -> None:
             self.timer.timeout.connect(self.tick)
             self.timer.start(int(hours * 3600 * 1000))
             self.busy = False
+            # Entrar con la cuenta en cualquier ventana cambia el archivo de la sesión: con una clave, se mira si la
+            # licencia de la cuenta lo cubre todo (D-463). Solo la fecha del archivo; la red, solo al cambiar.
+            self.stamp = _session_stamp()
+            self.sessions = QTimer(self)
+            self.sessions.timeout.connect(self.session_tick)
+            self.sessions.start(SESSION_POLL_MS)
+
+        def session_tick(self):
+            stamp = _session_stamp()
+            if stamp == self.stamp:
+                return
+            self.stamp = stamp
+            if stamp and not self.busy and _load().get("clave"):
+                self.busy = True
+                threading.Thread(target=lambda: self.result.emit(after_sign_in() or evaluate()),
+                                 daemon=True).start()
 
         def tick(self):
             if not self.busy:
