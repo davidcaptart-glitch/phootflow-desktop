@@ -32,7 +32,7 @@ class CuentaFuncion(unittest.TestCase):
     def test_logica(self):
         r = run_node()
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 16", r.stdout)
+        self.assertIn("pass 17", r.stdout)
 
 
 if __name__ == "__main__":

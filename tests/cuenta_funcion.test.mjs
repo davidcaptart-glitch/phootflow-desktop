@@ -57,7 +57,7 @@ function fakeDb() {
     }
   };
   const borrados = [];
-  const deps = { rpc, hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 10), env: {
+  const deps = { rpc, verificar: async (t) => t.endsWith(".firma"), hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 10), env: {
     origenes: [ORIGEN], bajaDias: null, cronSecreto: "cron-secreto", sinConfirmarDias: 7 },
   borrarUsuario: async (id) => { if (id === "falla") throw new Error("x"); borrados.push(id); },
   borrarArchivos: async (rutas) => { if (st.storageFalla) throw new Error("x"); return rutas.filter((r) => !r.includes("terca")); } };
@@ -253,7 +253,7 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
   };
   const uid = psql("insert into auth.users (email, email_confirmed_at) values ('fn-' || gen_random_uuid() || '@x.test', now()) returning id");
   const ses = psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
-  const deps = { rpc, hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 40), borrarUsuario: async () => {},
+  const deps = { rpc, verificar: async (t) => t.endsWith(".firma"), hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 40), borrarUsuario: async () => {},
     borrarArchivos: async (r) => r,
     env: { origenes: [ORIGEN], bajaDias: null, cronSecreto: null, sinConfirmarDias: 7 } };
   const auth = jwt(claims({ sub: uid, session_id: ses }));
@@ -276,4 +276,14 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
   assert.equal((await pedir(deps, { accion: "perfil_por_alias", alias: al }, { auth: null })).body.id, uid);
   assert.equal((await pedir(deps, { accion: "dispositivo_revocar", dispositivo_id: d1.body.dispositivo_id }, { auth })).status, 204);
   assert.equal((await pedir(deps, { accion: "perfil" }, { auth })).status, 401);   // su sesión ya no existe
+});
+
+test("un token con la firma falsa no entra, aunque la plataforma lo haya dejado pasar", async () => {
+  const { deps, st } = fakeDb();
+  const falso = jwt(claims()).replace(/\.firma$/, ".otra");
+  for (const accion of ["perfil", "exportar", "baja_pedir", "baja_cancelar"]) {
+    const r = await pedir(deps, { accion }, { auth: falso });
+    assert.equal(r.status, 401);
+    assert.equal(r.body.error, "sin_sesion");
+  }
 });

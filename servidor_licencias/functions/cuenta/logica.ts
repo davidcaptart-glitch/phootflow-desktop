@@ -2,8 +2,9 @@
 // tests/cuenta_funcion.test.mjs). El enganche con Supabase está en index.ts.
 //
 // Contrato: `PhootFlow Capture Live/docs/15_IDENTITY_API_CONTRACTS.md` §3. POST JSON {accion, …} con
-// `Authorization: Bearer <access token>`. Se despliega con verify_jwt = true: la plataforma ya comprobó la firma
-// del JWT; aquí se lee y se comprueba que su sesión siga viva y la cuenta activa (`identidad.sesion_valida`).
+// `Authorization: Bearer <access token>`. Se despliega con verify_jwt = true, pero ese control también deja pasar
+// peticiones con solo la clave pública en `apikey`: la firma del JWT se comprueba aquí (`Deps.verificar`), y después
+// que su sesión siga viva y la cuenta activa (`identidad.sesion_valida`).
 // Errores: {error: "<código>"} con 400 peticion, 401 sin_sesion, 403 cuenta_inactiva, 404 no_existe,
 // 409 alias_ocupado / alias_tope, 429 demasiadas, 500 servidor. Nunca se devuelven ni se registran tokens, correos ni IPs.
 // Sin datos de licencias: eso es de `licencias` y `tienda` (LICENSING).
@@ -22,6 +23,7 @@ export type Claims = {
 export type Deps = {
   rpc: Rpc;                                     // funciones de `identidad` con la clave de servicio
   hmac: (texto: string) => Promise<string>;     // HMAC-SHA256 en hex con el secreto de la función
+  verificar: (token: string) => Promise<boolean>; // firma, emisor y caducidad del token de acceso
   borrarUsuario: (id: string) => Promise<void>; // API de administración de Auth (limpiar sin confirmar y bajas)
   // Storage: quita las rutas «<bucket>/<ruta>» y devuelve las que ya no están (quitadas o que no existían). Lo que
   // no devuelva sigue en la cola (identidad.archivos_por_borrar) y se reintenta en la siguiente limpieza.
@@ -198,6 +200,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     if (!c || c.role !== "authenticated" || !uid || !UUID.test(uid) || !sesion || !UUID.test(sesion)) {
       throw new Fallo(401, "sin_sesion");
     }
+    if (!await deps.verificar(req.headers.get("Authorization")!.slice(7))) throw new Fallo(401, "sin_sesion");
     if (accion === "baja_cancelar") {                // con la cuenta en baja, su sesión aún vale para cancelarla
       if (!await llamar(deps, "sesion_existe", { uid, sesion })) throw new Fallo(401, "sin_sesion");
     } else if (!await llamar(deps, "sesion_valida", { uid, sesion })) {

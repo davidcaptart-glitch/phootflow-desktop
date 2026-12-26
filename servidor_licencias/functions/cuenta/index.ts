@@ -1,5 +1,5 @@
 // Edge Function «cuenta» de IDENTITY: enganche con Supabase. La lógica está en logica.ts.
-// Se despliega con verify_jwt = true. NO DESPLEGADA: la despliega David cuando él lo diga
+// Se despliega con verify_jwt = true; desplegada el 26/12/2026 con el permiso de David
 // (docs/hoja_de_ruta/identity_encender.md).
 //
 // Secretos de la función (los pone David en el panel; nunca en el repositorio):
@@ -36,6 +36,14 @@ const deps: Deps = {
     return { data, error: error ? { code: error.code, message: error.message } : null };
   },
   hmac,
+  verificar: async (token) => {
+    try {
+      const { data, error } = await db.auth.getClaims(token);   // claves públicas del proyecto (ES256), en caché
+      return !error && data?.claims?.iss === Deno.env.get("SUPABASE_URL") + "/auth/v1";
+    } catch {
+      return false;
+    }
+  },
   borrarUsuario: async (id) => {
     const { error } = await db.auth.admin.deleteUser(id);
     if (error) throw new Error("borrar");

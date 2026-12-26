@@ -44,8 +44,20 @@ lo dice.
 - Baja: 30 días (D-457): `BAJA_DIAS` de la web ya está; falta el secreto `CUENTA_BAJA_DIAS=30` al desplegar la función.
 - DNS de phootflow.com (DonDominio): MX, DKIM y verificación de Zoho; SPF `v=spf1 include:zohomail.eu
   include:spf.dondominio.com ~all`. **Al añadir Brevo no se crea otro SPF**: se cambia ese. Remitente: `cuenta@phootflow.com`.
-- Falta: 6 (Brevo y DNS), 7 (Turnstile, con su código), 9 y 10 (función `cuenta`, secretos y limpieza), 11 (la web en
-  `cuenta.phootflow.com` y su botón en phootflow.com), 12 (prueba entera) y 13 (publicar).
+- 6 hecho: Brevo (dominio autenticado, SMTP guardado) y los cuatro correos en español, aprobados por David
+  (`PhootFlow-Mobile/apps/cuenta/correos`). Sin probar todavía un envío real.
+- 7: widget «PhootFlow cuenta» creado en la cuenta de Cloudflare de David (clave pública `0x4AAAAAAHCWuht8aJZmk6Os`) y
+  código de la web hecho: Supabase pide el CAPTCHA también al entrar, recuperar, reenviar y en el enlace mágico.
+  **Falta** que David guarde la clave secreta en Supabase › Authentication › Attack Protection.
+- 9: función `cuenta` desplegada (v1) con `CUENTA_ORIGENES`, `CUENTA_BAJA_DIAS=30` y `CUENTA_SIN_CONFIRMAR_DIAS=7`.
+  **Falta** que David pegue `CUENTA_SECRETO` y `CUENTA_CRON` (`python tools/claves_cuenta.py` las crea y las copia).
+  `verify_jwt` deja pasar peticiones con solo la clave pública, así que la función comprueba ella la firma
+  (`Deps.verificar`). **`tienda` y `admin` leen el token sin comprobarlo: ponerles lo mismo antes de desplegarlas.**
+- 11: web publicada en Cloudflare Pages, proyecto `phootflow-cuenta`, por **subida directa** (ZIP de `dist`; cada cambio
+  hay que volver a subirlo) y CNAME `cuenta` → `phootflow-cuenta.pages.dev` en DonDominio.
+- Falta: 10 (limpieza programada, con `CUENTA_CRON` en Vault: `python tools/claves_cuenta.py --cron`), el botón en
+  phootflow.com, las páginas `phootflow.com/condiciones` y `/privacidad` (el registro las enlaza y hoy dan 404: hacen
+  falta antes de abrir el registro a otros), 12 (prueba entera) y 13 (publicar).
 
 ## Riesgo encontrado al comprobar, antes de encender
 
