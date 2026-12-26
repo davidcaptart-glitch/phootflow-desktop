@@ -60,9 +60,11 @@ lo dice.
 - 12, a medias: primera cuenta real creada y confirmada en la web. El programa se conecta en un PC con
   `python tools/conectar_cuenta.py` (`cuenta.json` lleva `server`, `client_id`, `web` y `anon`, la clave pública que
   Supabase pide en `/user` y `/logout`; el servidor simulado no la pedía).
-- Falta: 10 (limpieza programada, con `CUENTA_CRON` en Vault: `python tools/claves_cuenta.py --cron`), el botón en
-  phootflow.com, las páginas `phootflow.com/condiciones` y `/privacidad` (el registro las enlaza y hoy dan 404: hacen
-  falta antes de abrir el registro a otros), 12 (prueba entera) y 13 (publicar).
+- 10: tarea `phootflow-limpiar-cuentas` creada (pg_cron + pg_net, cada hora al minuto 17). Lee el secreto `cuenta_cron` de
+  Vault; sin él no llama a nada. Lo pega David (`python tools/claves_cuenta.py --cron`). Para quitarla:
+  `select cron.unschedule('phootflow-limpiar-cuentas')`.
+- Falta: el botón en phootflow.com, las páginas `phootflow.com/condiciones` y `/privacidad` (el registro las enlaza y hoy
+  dan 404: hacen falta antes de abrir el registro a otros), 12 (prueba entera) y 13 (publicar).
 
 ## Riesgo encontrado al comprobar, antes de encender
 

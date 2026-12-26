@@ -465,6 +465,8 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-456 | **El Visor abre también** IGES, GLTF, BREP y las figuras de SCULPT. | Aprobada por David (26/12/2026) |
 | D-457 | **Baja de la cuenta:** se borra a los 30 días de pedirla; hasta entonces la persona puede arrepentirse. | Aprobada por David (26/12/2026) |
 | D-458 | **Correo de PhootFlow** en Zoho Mail (plan gratuito, servidor europeo): `hola@phootflow.com` para clientes y `cuenta@phootflow.com`, en el mismo buzón, como remitente de los correos automáticos, que enviará Brevo. | Aprobada por David (26/12/2026) |
+| D-459 | **Las cuentas, encendidas** en el servidor real: web `cuenta.phootflow.com` (Cloudflare Pages, en la cuenta de Cloudflare que David ya tenía), función `cuenta`, Turnstile y los cuatro correos en español por Brevo. | Correos aprobados y encendido pedido por David (26/12/2026) |
+| D-460 | **Encender las licencias que no cobran:** unir claves, versión gratuita, prueba de 30 días y founders. Stripe y los precios, después. **La cuenta de David es founder y completa.** | Pedida por David («enciendelo todo», 26/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
