@@ -489,6 +489,36 @@ class Vault:
             return
 
 
+# ------------------------------------------------------------------ una sola llave por proceso
+_open_vaults: dict[str, Vault] = {}
+_of_lock = threading.Lock()
+
+
+def of(cfg_dir: str) -> Vault:
+    """La llave de la carpeta de datos `cfg_dir`, la misma en todo el programa (abierta o cerrada). La persona es la
+    dueña de esa carpeta (`storage.people.owner_of`) o, si no tiene, la activa."""
+    key = os.path.normcase(os.path.abspath(cfg_dir))
+    with _of_lock:
+        v = _open_vaults.get(key)
+        if v is None:
+            person = ""
+            try:
+                from storage import home as H
+                from storage import people as PE
+                person = PE.owner_of(cfg_dir) or H.active_user() or ""
+            except Exception:  # noqa: BLE001
+                pass
+            v = _open_vaults[key] = Vault(cfg_dir, person)
+        return v
+
+
+def lock_all() -> None:
+    """Cierra todas las llaves de este proceso (bloquear PhootFlow, cambiar de persona)."""
+    with _of_lock:
+        for v in _open_vaults.values():
+            v.lock()
+
+
 # ------------------------------------------------------------------ piezas
 def _check_password(p: str) -> None:
     if not isinstance(p, str) or len(p) < MIN_PASSWORD:

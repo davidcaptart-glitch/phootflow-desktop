@@ -134,8 +134,9 @@ class Registry:
         if db_path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         self._lock = threading.RLock()
-        self._db = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
+        from storage import door                    # la puerta común (D-449): apagada, el sqlite3 de siempre
+        self._db = door.connect(db_path, check_same_thread=False, isolation_level=None)
+        self._db.row_factory = door.Row(self._db)
         self._db.execute("pragma foreign_keys = on")
         if db_path != ":memory:":
             self._db.execute("pragma journal_mode = wal")
