@@ -17,9 +17,10 @@ from tests.test_forms_combine import box, rod
 
 
 def prints(cfg):
-    """La huella de cada archivo de la carpeta de datos."""
+    """La huella de cada archivo de la carpeta de datos (las miniaturas no: son una caché y se hacen solas)."""
     out = {}
-    for d, _s, fs in os.walk(cfg):
+    for d, sub, fs in os.walk(cfg):
+        sub[:] = [s for s in sub if s != "miniaturas"]
         for f in fs:
             p = os.path.join(d, f)
             with open(p, "rb") as h:

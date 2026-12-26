@@ -12,6 +12,8 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
+import qt_gc as GCQ
+
 from sculpt import progress as SP
 
 
@@ -22,6 +24,7 @@ class Runner(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        GCQ.install()                                         # lo de Qt nunca se destruye en este hilo
         self._lock = threading.Condition()
         self._wait: list[dict] = []
         self._now: dict | None = None

@@ -11,7 +11,6 @@ import copy
 import math
 import os
 import shutil
-import threading
 import time
 
 import numpy as np
@@ -19,6 +18,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 import flow_history as FH
+import qt_gc as GCQ
 import settings_link as SL
 from render3d import hdr as HDR
 from render3d import lights as LT
@@ -74,27 +74,21 @@ def with_parts(n: dict, turn, scale: float) -> list:
 
 class _Bg(QObject):
     """Algo lento en un hilo; `done` llega en el principal."""
-    _end = Signal(object, object, object)
+    _end = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._end.connect(lambda fn, got, err: fn(got, err))
+        GCQ.install()
+        self._end.connect(lambda job: job.finish())
         self.sync = False                    # pruebas
 
     def run(self, work, done) -> None:
-        def go():
-            try:
-                got, err = work(), None
-            except Exception as e:  # noqa: BLE001 — se enseña
-                got, err = None, e
-            try:
-                self._end.emit(done, got, err)
-            except RuntimeError:
-                pass                         # la ventana ya no está
+        job = GCQ.Job(work, done)
         if self.sync:
-            go()
+            job.run()
+            job.finish()
         else:
-            threading.Thread(target=go, daemon=True, name="render-bg").start()
+            GCQ.spawn(self, "_end", job, "render-bg")
 
 
 class RenderView(QWidget):

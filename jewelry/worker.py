@@ -11,6 +11,8 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
+import qt_gc as GCQ
+
 
 class Worker(QObject):
     changed = Signal(str)                            # qué se está haciendo; vacío = nada
@@ -20,6 +22,7 @@ class Worker(QObject):
     def __init__(self, parent=None, last=None):
         """`last` = lo que hay que soltar al parar, en el mismo hilo (el pintor de las fotos)."""
         super().__init__(parent)
+        GCQ.install()                                # lo de Qt nunca se destruye en este hilo
         self.last = last
         self._cv = threading.Condition()
         self._wait: list[dict] = []
