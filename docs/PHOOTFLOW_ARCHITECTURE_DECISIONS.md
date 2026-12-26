@@ -469,6 +469,8 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-460 | **Encender las licencias que no cobran:** unir claves, versión gratuita, prueba de 30 días y founders. Stripe y los precios, después. **La cuenta de David es founder y completa.** | Pedida por David («enciendelo todo», 26/12/2026) |
 | D-461 | **Elegir «IA» lleva a su pantalla de inicio** («Buscar», la de pedírselo todo), que en ese modo es la única. En Manual y en Híbrido quedan Tarjetas, Lista y **«Diario»** (variante B de la lámina «Inicio_tercera»), que ocupa el sitio de «Buscar». | Pedido y elegido por David (26/12/2026) |
 | D-462 | **Botón «Inicio»**: abajo a la izquierda, antes de «Historial ▴», en todos los módulos, y fijo el primero en «Atajos ▴» (no cuenta como atajo propio). Lleva a la bienvenida de cada uno y no cierra nada; también en Ctrl+K. | Aprobado por David (26/12/2026) |
+| D-463 | **La licencia sale sola de lo que cada uno pide o paga:** al entrar en PhootFlow con el usuario se comprueba en el servidor y se enseña lo contratado; la clave queda para las licencias de antes. La de David, para 2 PC. | Pedido por David (26/12/2026) |
+| D-464 | **La clave de PhootFlow se recuerda en ese equipo y se vuelve a pedir de vez en cuando** (cambia «en cada apertura» de D-449). Se enciende sin esperar al cifrado, que sigue apagado (D-450). Propuesto: cada 15 días, a elegir en Ajustes, y siempre si en el PC hay más de una persona, al bloquear o al salir. | Pedido por David (26/12/2026); los plazos, propuestos |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
