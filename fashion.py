@@ -949,9 +949,11 @@ class FashionView(QWidget):
     # ------------------------------------------------------------------ mallas (en un hilo)
     def _build_async(self, key, defn, size, spacing=FM.SPACING) -> None:
         self.loading.add(key)
+        self._order = [k for k in getattr(self, "_order", []) if k != key] + [key]
 
         def work():
             try:
+                self._emit_progress(key, 0.0)
                 # la prenda cosida cae sobre el cuerpo (la primera vez unos segundos; luego sale de la caché)
                 kw = {"pose": key[2], "wrinkles_level": key[3]} if len(key) == 4 else {}
                 res = FS.drape(defn, size, spacing, cache_dir=self.drape_dir,
@@ -960,6 +962,8 @@ class FashionView(QWidget):
                 return
             except Exception as e:   # se informa en la interfaz
                 res = e
+            finally:                 # aquí y no en la ventana: si está ocupada, las demás no se quedan esperando
+                self._order = [k for k in self._order if k != key]
             try:
                 self.loader.done.emit(key, res)
             except RuntimeError:     # la ventana se cerró mientras se calculaba
@@ -971,10 +975,20 @@ class FashionView(QWidget):
     def _emit_progress(self, key, f: float) -> None:
         if getattr(self, "_closing", False):  # al cerrar: la caída se para aquí (sin caché a medias)
             raise _Closing()
+        while not self._my_turn(key):         # al pasar por varias prendas, la que se mira no espera a las demás
+            time.sleep(0.03)
+            if getattr(self, "_closing", False):
+                raise _Closing()
         try:
             self.loader.progress.emit(key, f)
         except RuntimeError:
             pass
+
+    def _my_turn(self, key) -> bool:
+        """Las caídas van de una en una: primero la de la prenda que se ve; luego, por orden de llegada."""
+        order, want = self._order, getattr(self, "_wanted", None)
+        first = want if want in order else order[0] if order else key
+        return key[:3] == first[:3]      # con otras arrugas es la misma caída: una espera a la otra (`FS.drape`)
 
     def _mesh_progress(self, key, f: float) -> None:
         g = self.cur()
@@ -1152,6 +1166,21 @@ class FashionView(QWidget):
             if not getattr(self, "_closing", False):
                 self.save_timer.start(15000)      # se vuelve a intentar solo
             return False
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        QTimer.singleShot(0, self._back_here)
+
+    def _back_here(self) -> None:
+        """Al volver (de Graphics, de Vector…): si el arte de la prenda ha cambiado en su origen, se dice."""
+        g = self.cur()
+        if g is None or getattr(self, "_closing", False) or self.canvas._drag:
+            return
+        self._fill_layer_props()
+        names = DZ.changed_art(g)
+        if names:
+            self.saved_lbl.setText("Ha cambiado en su origen: " + ", ".join(f"«{n}»" for n in names[:3])
+                                   + ". Elige la capa y pulsa «Actualizar»")
 
     def shutdown(self) -> None:
         self._closing = True                  # las caídas en marcha se paran en su próximo aviso de progreso
@@ -1366,7 +1395,7 @@ class FashionView(QWidget):
             self.empty.setText(f"El modelo «{g['garment']}» ya no está en el catálogo.")
             self.stack.setCurrentWidget(self.empty)
             return
-        key = self._key(g)
+        key = self._wanted = self._key(g)
         self._update_canvas(refit=refit)
         self._fill_layers()
         self._fill_layer_props()
@@ -2426,7 +2455,9 @@ class FashionView(QWidget):
             return
         QGuiApplication.restoreOverrideCursor()
         self._note_export(fn)
-        self.saved_lbl.setText(f"GLB guardado ({os.path.getsize(fn) // 1024} KB)")
+        wash = (g.get("wash") or {}).get("id", "none") != "none"
+        self.saved_lbl.setText(f"GLB guardado ({os.path.getsize(fn) // 1024} KB)"
+                               + (". El lavado de la tela no va en este formato" if wash else ""))
 
     def export_turntable(self) -> None:
         """Fase 4: vídeo MP4 de la prenda dando una vuelta, con la luz y el fondo del visor (fashion_export3d)."""
