@@ -41,6 +41,14 @@ const deps: Deps = {
   },
   proveedor: sk ? stripe(sk, fetch) : null,
   hmac,
+  verificar: async (token) => {
+    try {
+      const { data, error } = await esquemas.identidad.auth.getClaims(token);   // claves públicas del proyecto, en caché
+      return !error && data?.claims?.iss === url + "/auth/v1";
+    } catch {
+      return false;
+    }
+  },
   env: {
     origenes: (Deno.env.get("TIENDA_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     web: Deno.env.get("TIENDA_WEB") ?? "",

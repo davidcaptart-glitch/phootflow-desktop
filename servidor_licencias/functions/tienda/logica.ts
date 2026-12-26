@@ -21,6 +21,7 @@ export type Deps = {
   rpc: Rpc;
   proveedor: Proveedor | null;     // null = pagos sin encender: comprar y portal responden 503
   hmac: (texto: string) => Promise<string>;
+  verificar: (token: string) => Promise<boolean>;   // firma, emisor y caducidad del token de acceso
   env: {
     origenes: string[];            // CORS; nunca «*»
     web: string;                   // https://cuenta.phootflow.com (vuelta de Checkout y del portal)
@@ -147,6 +148,8 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     if (!c || c.role !== "authenticated" || !uid || !UUID.test(uid) || !sesion || !UUID.test(sesion)) {
       throw new Fallo(401, "sin_sesion");
     }
+    // verify_jwt también deja pasar la clave pública sola en `apikey`: la firma se comprueba aquí
+    if (!await deps.verificar(req.headers.get("Authorization")!.slice(7))) throw new Fallo(401, "sin_sesion");
     if (!await llamar(deps, "identidad.sesion_valida", { uid, sesion })) {
       if (await llamar(deps, "identidad.sesion_existe", { uid, sesion })) throw new Fallo(403, "cuenta_inactiva");
       throw new Fallo(401, "sin_sesion");

@@ -23,6 +23,7 @@ export type Deps = {
   rpc: Rpc;                        // «identidad.<f>» o «licencia.<f>», con la clave de servicio
   proveedor: Proveedor | null;
   hmac: (texto: string) => Promise<string>;
+  verificar: (token: string) => Promise<boolean>;   // firma, emisor y caducidad del token de acceso
   correo?: Correo | null;          // null = sin proveedor de correo: la invitación founder devuelve el enlace
   env: { origenes: string[]; web?: string };   // web = https://cuenta.phootflow.com (enlace de la invitación)
 };
@@ -159,6 +160,8 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     if (!c || c.role !== "authenticated" || !uid || !UUID.test(uid) || !sesion || !UUID.test(sesion)) {
       throw new Fallo(401, "sin_sesion");
     }
+    // verify_jwt también deja pasar la clave pública sola en `apikey`: la firma se comprueba aquí
+    if (!await deps.verificar(req.headers.get("Authorization")!.slice(7))) throw new Fallo(401, "sin_sesion");
     if (c.aal !== "aal2") throw new Fallo(403, "doble_factor");
     if (!await llamar(deps, "identidad.sesion_valida", { uid, sesion })) throw new Fallo(401, "sin_sesion");
     const rol = await llamar(deps, "licencia.admin_rol", { usuario: uid }) as string | null;

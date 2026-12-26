@@ -41,6 +41,14 @@ const deps: Deps = {
   },
   proveedor: sk ? stripe(sk, fetch) : null,
   hmac,
+  verificar: async (token) => {
+    try {
+      const { data, error } = await esquemas.identidad.auth.getClaims(token);   // claves públicas del proyecto, en caché
+      return !error && data?.claims?.iss === url + "/auth/v1";
+    } catch {
+      return false;
+    }
+  },
   correo: null,
   env: { web: Deno.env.get("CUENTA_WEB") ?? "https://cuenta.phootflow.com", origenes: (Deno.env.get("ADMIN_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean) },
 };

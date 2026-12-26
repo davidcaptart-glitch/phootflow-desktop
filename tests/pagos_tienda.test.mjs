@@ -62,7 +62,7 @@ test("normalizar una suscripción de Stripe y codificar formularios", () => {
 
 test("tienda: precios sin sesión; lo demás pide sesión", async () => {
   const deps = { rpc: async (fn) => ({ data: fn === "licencia.precios" ? [{ producto: "PF-DES", planes: [] }] : null,
-    error: null }), proveedor: null, hmac: async (t) => t, env: { origenes: [WEB], web: WEB, aviso: "" } };
+    error: null }), proveedor: null, hmac: async (t) => t, verificar: async (t) => t.endsWith(".firma"), env: { origenes: [WEB], web: WEB, aviso: "" } };
   const r = await tienda(new Request("https://x/tienda", { method: "POST", headers: { Origin: WEB },
     body: JSON.stringify({ accion: "precios" }) }), deps);
   assert.equal(r.status, 200);
@@ -73,6 +73,30 @@ test("tienda: precios sin sesión; lo demás pide sesión", async () => {
   const r3 = await tienda(new Request("https://x/tienda", { method: "POST", headers: { Origin: "https://malo.test" },
     body: JSON.stringify({ accion: "precios" }) }), deps);
   assert.equal(r3.headers.get("Access-Control-Allow-Origin"), null);
+});
+
+test("tienda y admin: un token con la firma falsa no entra, aunque la plataforma lo haya dejado pasar", async () => {
+  const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const cuerpo = (aal) => b({ alg: "ES256" }) + "." + b({ sub: "00000000-0000-4000-8000-000000000000",
+    session_id: "00000000-0000-4000-8000-000000000001", role: "authenticated", aal });
+  const llamadas = [];
+  const rpc = async (fn) => { llamadas.push(fn); return { data: true, error: null }; };
+  const verificar = async (t) => t.endsWith(".firma");
+  const dt = { rpc, proveedor: null, hmac: async (t) => t, verificar, env: { origenes: [WEB], web: WEB, aviso: "" } };
+  const da = { rpc, proveedor: null, hmac: async (t) => t, verificar, env: { origenes: [WEB] } };
+  for (const accion of ["mis_licencias", "mis_equipos", "prueba", "vincular", "founder"]) {
+    const r = await tienda(new Request("https://x/tienda", { method: "POST", headers: { Authorization: "Bearer " +
+      cuerpo("aal1") + ".otra" }, body: JSON.stringify({ accion }) }), dt);
+    assert.equal(r.status, 401, accion);
+    assert.equal((await r.json()).error, "sin_sesion");
+  }
+  for (const accion of ["yo", "buscar", "claves", "conceder", "founder_lista", "founder_invitar"]) {
+    const r = await admin(new Request("https://x/admin", { method: "POST", headers: { Authorization: "Bearer " +
+      cuerpo("aal2") + ".otra" }, body: JSON.stringify({ accion }) }), da);
+    assert.equal(r.status, 401, accion);
+    assert.equal((await r.json()).error, "sin_sesion");
+  }
+  assert.deepEqual(llamadas, []);                       // ni la sesión se consulta
 });
 
 // ------------------------------------------------------------------------------- con la base
@@ -138,6 +162,8 @@ const rpcPg = (esquema) => async (fn, args) => {
 
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const PLANES = {};
+// Auth simulado: la firma de los tokens de las pruebas es «.firma»; cualquier otra no vale.
+const FIRMA = async (t) => t.endsWith(".firma");
 
 async function persona(aal = "aal1") {
   const uid = await psql(`insert into auth.users (email, encrypted_password, email_confirmed_at) values
@@ -158,7 +184,7 @@ function entorno() {
   const sim = new StripeSimulado();
   const prov = stripe(CLAVE, sim.fetch, sim.reloj);
   const dp = { rpc: rpcPg("licencia"), proveedor: prov, secretos: [SECRETO], ahora: () => sim.t * 1000 };
-  const dt = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t,
+  const dt = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t, verificar: FIRMA,
     env: { origenes: [WEB], web: WEB, aviso: "Empiezo ya y pierdo el desistimiento" } };
   const avisar = async (ev, secreto = SECRETO) => {
     const cuerpo = JSON.stringify(ev);
@@ -177,7 +203,7 @@ function entorno() {
     return { status: r.status, body: await r.json() };
   };
   const buzon = [];                                       // correo simulado: lo que se habría mandado
-  const da = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t,
+  const da = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t, verificar: FIRMA,
     correo: { enviar: async (m) => { buzon.push(m); } }, env: { origenes: [WEB], web: WEB } };
   const mandar = async (yo, cuerpo, h = {}) => {
     const r = await admin(new Request("https://x/admin", { method: "POST", headers: { Origin: WEB,

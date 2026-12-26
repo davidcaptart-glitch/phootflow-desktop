@@ -236,13 +236,14 @@ test("backoffice: ver las pruebas de un PC y darle otra (con motivo, auditado)",
   const h1 = hex(), h2 = hex();
   await entrar(yo, h1, h2, true);
   const quien = await persona();
-  // el backoffice pide doble factor: un jwt con aal2 (admin no comprueba la firma; lo hace verify_jwt de Supabase)
+  // el backoffice pide doble factor: un jwt con aal2 (y su firma, que admin comprueba con `verificar`)
   const sesion = await psql(`select id from auth.sessions where user_id = '${quien.uid}'`);
   const jefe = {};
   jefe.auth = "Bearer " + b64u({ alg: "ES256" }) + "." + b64u({ sub: quien.uid, session_id: sesion,
-    role: "authenticated", aal: "aal2" }) + ".x";
+    role: "authenticated", aal: "aal2" }) + ".buena";
   await psql(`insert into public.admin_roles (usuario_id, rol, dado_por) values ('${quien.uid}', 'soporte', 'prueba')`);
-  const da = { rpc: conBase.rpc, proveedor: null, hmac: async (t) => "h" + t, env: { origenes: [] } };
+  const da = { rpc: conBase.rpc, proveedor: null, hmac: async (t) => "h" + t, verificar: async (t) => t.endsWith(".buena"),
+    env: { origenes: [] } };
   const mandar = async (cuerpo) => {
     const r = await admin(new Request("https://x/admin", { method: "POST", headers: { Authorization: jefe.auth },
       body: JSON.stringify(cuerpo) }), da);
