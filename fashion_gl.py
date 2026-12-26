@@ -700,6 +700,7 @@ class GarmentViewer(QOpenGLWidget):
         self._press = None
         self._moved = False
         self._art = None
+        self._art_moved = False
         self.art_hit = None               # función (pieza, punto del patrón) → True si ahí está el diseño elegido
         self.setMinimumSize(320, 240)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -780,6 +781,7 @@ class GarmentViewer(QOpenGLWidget):
             hit = self._pick(e.position())
             if hit and self.art_hit(hit[0], hit[1]):
                 self._art = hit
+                self._art_moved = False
                 self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 0)
                 self.setCursor(Qt.SizeAllCursor)
                 return
@@ -792,6 +794,7 @@ class GarmentViewer(QOpenGLWidget):
             hit = self._pick(e.position())
             if hit:
                 self._art = hit
+                self._art_moved = True
                 self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 1)
             return
         if not self._press:
@@ -814,7 +817,8 @@ class GarmentViewer(QOpenGLWidget):
     def mouseReleaseEvent(self, e) -> None:
         if self._art is not None:
             hit, self._art = self._art, None
-            self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 2)
+            if self._art_moved:                 # un clic no es un cambio
+                self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 2)
             self.setCursor(Qt.OpenHandCursor)
             return
         if self._press and not self._moved and self._press[1] & Qt.LeftButton and self.mesh is not None:
@@ -829,6 +833,12 @@ class GarmentViewer(QOpenGLWidget):
         self.cam.dist = max(self.cam.radius * 0.25, min(self.cam.radius * 12, self.cam.dist * k))
         self.cameraChanged.emit()
         self.update()
+
+    def drop_drag(self) -> bool:
+        """Suelta el diseño que se estaba moviendo sin guardarlo. True si ya se había movido."""
+        moving = self._art is not None and self._art_moved
+        self._art = None
+        return moving
 
     def grab_image(self, scale: float = 2.0) -> QImage:
         """Imagen de la vista actual a `scale` veces el tamaño del visor (render aparte, no una captura)."""

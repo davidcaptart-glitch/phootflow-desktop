@@ -84,8 +84,9 @@ def import_asset(cfg_dir: str, path: str) -> dict:
     if ext not in IMAGE_EXT:
         raise ValueError(f"Formato no admitido: {ext or 'sin extensión'}")
     sha = _sha(path)
-    dst = os.path.join(resources_dir(cfg_dir), sha[:16] + ext)
-    if not os.path.exists(dst):
+    dst = os.path.join(resources_dir(cfg_dir), sha[:16] + (UPRIGHT if _turned(path) else "") + ext)
+    if not readable(dst) or (ext != ".svg" and os.path.getsize(dst) != os.path.getsize(path)):   # no está o se dañó
+        forget_image(dst)
         tmp = dst + ".tmp"
         if ext == ".svg":
             # un SVG de fuera (soltado, «Imagen…», Library) se guarda saneado: sin scripts, entidades, enlaces
@@ -122,6 +123,61 @@ def original_changed(layer: dict) -> bool:
 
 def original_missing(layer: dict) -> bool:
     return layer.get("type") == "image" and bool(layer.get("orig")) and not os.path.exists(layer["orig"])
+
+
+# ------------------------------------------------------------------ recursos que faltan o están dañados
+
+def readable(src: str) -> bool:
+    """El recurso está y se puede abrir (sin leerlo entero)."""
+    if not src or not os.path.isfile(src):
+        return False
+    if src.lower().endswith(".svg"):
+        from PySide6.QtSvg import QSvgRenderer
+        return QSvgRenderer(src).isValid()
+    return _reader(src).size().isValid()
+
+
+def art_missing(layer: dict) -> bool:
+    """La copia que usa el proyecto falta o está dañada: ese arte no se ve ni se imprime."""
+    return layer.get("type") == "image" and not readable(layer.get("src", ""))
+
+
+def missing_art(g: dict) -> list[str]:
+    """Nombres de las capas visibles de la prenda cuya imagen falta."""
+    return [L.get("name", "Imagen") for L in layers(g) if L.get("visible", True) and art_missing(L)]
+
+
+def repair(cfg_dir: str, layer: dict) -> bool:
+    """Vuelve a encontrar la imagen de una capa: en los recursos de este equipo (proyecto traído de otro) o desde su
+    original, solo si no ha cambiado. True si se ha arreglado. Nunca cambia lo que se ve por otra cosa."""
+    if not art_missing(layer):
+        return False
+    here = os.path.join(resources_dir(cfg_dir), re.split(r"[\\/]", layer.get("src", ""))[-1])
+    if readable(here):
+        layer["src"] = here
+        return True
+    if not layer.get("orig") or not os.path.exists(layer["orig"]):
+        return False
+    keep = {k: layer.get(k) for k in ("crop", "sha")}
+    fresh = dict(layer)
+    try:
+        update_from_original(cfg_dir, fresh)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if fresh.get("sha") != keep["sha"]:
+        return False                            # el original ya es otro: lo decide quien diseña («Actualizar»)
+    layer.update(fresh, crop=keep["crop"])
+    return True
+
+
+def repair_project(cfg_dir: str, doc: dict) -> list[str]:
+    """Arregla lo que se pueda de todo el proyecto; devuelve «capa (prenda)» de lo que sigue faltando."""
+    out = []
+    for g in doc.get("garments", []):
+        for L in g.get("layers", []):
+            if art_missing(L) and not repair(cfg_dir, L):
+                out.append(f"«{L.get('name', 'Imagen')}» ({g.get('name', 'prenda')})")
+    return out
 
 
 # ------------------------------------------------------------------ diseños de Graphics como arte enlazado
@@ -217,13 +273,15 @@ def import_design(cfg_dir: str, path: str, page: int | None = None, dpi: int = D
     scale = min(scale, DESIGN_MAX_PX / max(float(v["w"]), float(v["h"]), 1.0))
     if vector and design_is_vector(v):
         dst = os.path.join(resources_dir(cfg_dir), f"design_{sig[:16]}.svg")   # misma página = mismo archivo
-        if not os.path.exists(dst):
+        if not readable(dst):
+            forget_image(dst)
             _write_design_svg(G, v, dst)
         fmt = "svg"
     else:
         dst = os.path.join(resources_dir(cfg_dir), f"design_{sig[:16]}_{int(dpi)}.png")
         fmt = "png"
-    if not os.path.exists(dst):
+    if not readable(dst):
+        forget_image(dst)
         img = G.render_image(v, G.ImageCache(), scale)
         if img.isNull():
             raise ValueError("no se pudo pintar el diseño")
@@ -265,7 +323,8 @@ def import_drawing(cfg_dir: str, path: str, board: int = 0) -> dict:
     base = os.path.join(resources_dir(cfg_dir), f"drawing_{sig[:16]}")
     plain = not VPDF.has_raster(doc) and not any(n.get("clip") for lay in VM.layers(doc) for n, _, _ in VM.walk(lay))
     dst = base + (".svg" if plain else ".png")
-    if not os.path.exists(dst):
+    if not readable(dst):
+        forget_image(dst)
         tmp = base + (".tmp.svg" if plain else ".tmp.png")
         if plain:
             from ai_core.vectorize.sanitize import sanitize
@@ -283,7 +342,44 @@ def import_drawing(cfg_dir: str, path: str, board: int = 0) -> dict:
 
 # ------------------------------------------------------------------ imágenes de las capas
 
-_IMG_CACHE: dict = {}
+_IMG_CACHE: dict = {}                     # clave → QImage o tamaño, de lo menos a lo más usado
+CACHE_BYTES = 500 * 2 ** 20               # lo que ocupan como mucho las imágenes guardadas (y al menos una)
+MAX_IMAGE_MB = 2048                       # una imagen abierta (Qt rechaza por defecto las de más de 64 MP)
+UPRIGHT = "_v"                            # recurso con la foto girada en los EXIF: se lee derecha
+
+
+def _reader(src: str):
+    from PySide6.QtGui import QImageReader
+    if 0 < QImageReader.allocationLimit() < MAX_IMAGE_MB:
+        QImageReader.setAllocationLimit(MAX_IMAGE_MB)
+    r = QImageReader(src)
+    r.setAutoTransform(os.path.splitext(src)[0].endswith(UPRIGHT))
+    return r
+
+
+def _turned(path: str) -> bool:
+    """La foto lleva un giro en los EXIF (móvil en vertical)."""
+    from PySide6.QtGui import QImageIOHandler
+    if path.lower().endswith(".svg"):
+        return False
+    return _reader(path).transformation() != QImageIOHandler.TransformationNone
+
+
+def forget_image(src: str) -> None:
+    for k in [k for k in list(_IMG_CACHE) if len(k) > 1 and k[1] == src]:
+        _IMG_CACHE.pop(k, None)
+
+
+def _remember(key, img: QImage) -> None:
+    if img.isNull():
+        return                                  # si falta ahora, se vuelve a mirar la próxima vez
+    _IMG_CACHE[key] = img
+    total = sum(v.sizeInBytes() for v in _IMG_CACHE.values() if isinstance(v, QImage))
+    for k in list(_IMG_CACHE):
+        if total <= CACHE_BYTES or k == key:
+            break
+        if isinstance(_IMG_CACHE[k], QImage):
+            total -= _IMG_CACHE.pop(k).sizeInBytes()
 
 
 def _load_source(src: str, px_w: int | None = None) -> QImage:
@@ -302,7 +398,19 @@ def _load_source(src: str, px_w: int | None = None) -> QImage:
         r.render(p)
         p.end()
         return img
-    img = QImage(src)
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QImageIOHandler
+    r = _reader(src)
+    size = r.size()
+    if px_w and size.isValid():                 # reducida a la mitad, un cuarto…: ocupa menos y se ve sin dientes
+        turned = r.autoTransform() and bool(r.transformation() & QImageIOHandler.TransformationRotate90)
+        full = size.height() if turned else size.width()
+        n = 1
+        while full / (n * 2) >= px_w:
+            n *= 2
+        if n > 1:
+            r.setScaledSize(QSize(max(1, round(size.width() / n)), max(1, round(size.height() / n))))
+    img = r.read()
     return img.convertToFormat(QImage.Format_ARGB32_Premultiplied) if not img.isNull() else img
 
 
@@ -388,8 +496,18 @@ def source_size(layer: dict) -> tuple[float, float]:
         return float(c[2] - c[0]), float(c[3] - c[1])
     key = ("size", layer["src"])
     if key not in _IMG_CACHE:
-        img = _load_source(layer["src"])
-        _IMG_CACHE[key] = (img.width() or 1, img.height() or 1) if not img.isNull() else (1, 1)
+        if layer["src"].lower().endswith(".svg"):
+            img = _load_source(layer["src"])
+            size = (img.width(), img.height())
+        else:
+            from PySide6.QtGui import QImageIOHandler
+            r = _reader(layer["src"])
+            size = (r.size().width(), r.size().height())
+            if r.autoTransform() and r.transformation() & QImageIOHandler.TransformationRotate90:
+                size = size[::-1]
+        if size[0] <= 0 or size[1] <= 0:
+            return 1.0, 1.0
+        _IMG_CACHE[key] = size
     w, h = _IMG_CACHE[key]
     return float(w), float(h)
 
@@ -454,10 +572,19 @@ def layer_image(layer: dict, px_w: int) -> QImage:
                layer.get("color"), layer.get("arc"), layer.get("outline"), layer.get("outline_w"),
                layer.get("outline2"), layer.get("outline2_w"), px_w)
     else:
-        key = ("img", layer["src"], tuple(layer.get("crop") or ()), px_w if layer["src"].lower().endswith(".svg")
-               else 0)
-    img = _IMG_CACHE.get(key)
+        c = layer.get("crop")
+        full_w = px_w
+        if c:                                      # el ancho de la imagen entera con que el recorte mide px_w
+            full_w = int(math.ceil(px_w * source_size(dict(layer, crop=None))[0] / max(c[2] - c[0], 1e-6)))
+        level = px_w
+        if not layer["src"].lower().endswith(".svg"):
+            level, w = 1, source_size(dict(layer, crop=None))[0]
+            while w / (level * 2) >= full_w:
+                level *= 2
+        key = ("img", layer["src"], tuple(c or ()), level)
+    img = _IMG_CACHE.pop(key, None)
     if img is not None:
+        _IMG_CACHE[key] = img                      # la última usada, la última en irse
         return img
     if layer["type"] == "text":
         path = _text_path(layer)
@@ -478,25 +605,19 @@ def layer_image(layer: dict, px_w: int) -> QImage:
         p.fillPath(path, QColor(layer.get("color") or "#111111"))
         p.end()
     else:
-        full_w = None
-        if layer["src"].lower().endswith(".svg"):
-            c = layer.get("crop")
-            sw = source_size(dict(layer, crop=None))[0]
-            full_w = int(px_w * sw / (c[2] - c[0])) if c else px_w
         img = _load_source(layer["src"], full_w)
-        c = layer.get("crop")
         if c and not img.isNull():
             k = img.width() / source_size(dict(layer, crop=None))[0]
             img = img.copy(int(c[0] * k), int(c[1] * k), max(1, int((c[2] - c[0]) * k)), max(1, int((c[3] - c[1]) * k)))
-    if len(_IMG_CACHE) > 80:
-        _IMG_CACHE.clear()
-    _IMG_CACHE[key] = img
+    _remember(key, img)
     return img
 
 
 def effective_dpi(layer: dict) -> float | None:
     """Resolución con que se imprimiría la capa a su tamaño (un SVG, un texto o una forma no tienen límite: None)."""
     if layer["type"] != "image" or layer["src"].lower().endswith(".svg"):
+        return None
+    if source_size(dict(layer, crop=None)) == (1.0, 1.0):       # falta la imagen: no hay resolución que decir
         return None
     return source_size(layer)[0] / (layer["w"] / 25.4)
 
@@ -577,6 +698,8 @@ def new_layer(kind: str, piece: str, **kw) -> dict:
     elif kind == "trim":
         d.update(edge="hem", offset=4.0, width=12.0, motif="solid", color="#1D3557", color2="#FFFFFF")
     d.update(kw)
+    if "x" not in kw and "y" not in kw:            # nadie ha dicho dónde va: `add_layer` la coloca
+        d["unplaced"] = "size" if "w" in kw or "h" in kw else "all"    # «size» = el tamaño sí se ha dicho
     return d
 
 
@@ -588,9 +711,51 @@ def find(g: dict, lid: str | None) -> dict | None:
     return next((L for L in layers(g) if L["id"] == lid), None)
 
 
-def add_layer(g: dict, layer: dict) -> dict:
+def add_layer(g: dict, layer: dict, pieces: list | None = None) -> dict:
+    """Pone la capa encima. Si se creó sin decir dónde (`new_layer` sin x ni y) y nadie la ha movido, va a su posición
+    de impresión de partida (`auto_place`), no al (0, 0), que es el bajo de la prenda."""
+    how = layer.pop("unplaced", "")
+    if how and layer["type"] != "trim" and not layer.get("x") and not layer.get("y"):
+        auto_place(layer, pieces or _pieces_of(g), keep_size=how == "size")
     layers(g).append(layer)
     return layer
+
+
+def _pieces_of(g: dict) -> list:
+    """Las piezas de la prenda sin tener la ventana delante ([] si su modelo no está)."""
+    import fashion_doc as FD
+    import fashion_garments as FG
+    try:
+        defn = FG.catalog().get(g.get("garment"))
+        if defn is None:                           # un modelo del usuario
+            from storage import home
+            defn = FG.catalog(home.data()).get(g.get("garment"))
+        return FD.garment_pieces(g, defn) if defn else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def auto_place(layer: dict, pieces: list, keep_size: bool = False) -> None:
+    """Posición de partida de una capa nueva: centro del pecho o de la espalda, o el sitio habitual de su pieza; las rayas
+    y las texturas cubren la pieza entera. Con `keep_size`, en ese sitio (el mismo borde de arriba) con su tamaño."""
+    size = {k: layer[k] for k in ("w", "h") if k in layer}
+    p = _piece(pieces, layer["piece"])
+    if p is None:
+        return
+    if layer["type"] in ("stripes", "pattern"):
+        x0, y0, x1, y1 = piece_rect(p, 0.0)
+        layer.update(x=(x0 + x1) / 2, y=(y0 + y1) / 2, w=(x1 - x0) * 1.05, h=(y1 - y0) * 1.05)
+        if keep_size:
+            layer.update(size)
+        return
+    where = {"front": "chest", "back": "back_center"}.get(layer["piece"], layer["piece"])
+    if not place(layer, where, pieces):
+        layer["w"] = 150.0
+    if keep_size:
+        top = layer["y"] + height_mm(layer) / 2
+        layer.update(size)
+        if layer["piece"] in ("front", "back"):
+            layer["y"] = top - height_mm(layer) / 2
 
 
 def remove_layer(g: dict, lid: str) -> None:
@@ -762,6 +927,7 @@ def add_jersey(g: dict, pieces: list, name: str, number: str, font: str = "Arial
     ny = _neck_y(back)
     style = dict(font=font, bold=True, color=color, outline=outline, outline_w=outline_w if outline else 0.0)
     out = []
+    style.update(x=0.0)
     top = ny - 55.0
     if name.strip():
         L = new_layer("text", "back", text=name.strip().upper(), arc=14.0, name="Nombre (dorsal)", **style)
@@ -1040,9 +1206,7 @@ def _camo_image(L: dict, w: float, h: float, ppm: float) -> QImage:
     rgba[lo] = (c1.red(), c1.green(), c1.blue(), 255)
     rgba[hi] = (c2.red(), c2.green(), c2.blue(), 255)
     img = QImage(rgba.data, pw, ph, pw * 4, QImage.Format_RGBA8888).copy()
-    if len(_IMG_CACHE) > 80:
-        _IMG_CACHE.clear()
-    _IMG_CACHE[key] = img
+    _remember(key, img)
     return img
 
 

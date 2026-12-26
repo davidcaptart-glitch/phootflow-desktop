@@ -366,7 +366,7 @@ class ColorwaysBox(QWidget):
         cur = self.list.currentItem().data(Qt.UserRole) if self.list.currentItem() else None
         self.list.clear()
         for cw in g.get("colorways", []):
-            it = QListWidgetItem(swatch_icon(FD.colorway_swatches(cw)), cw["name"])
+            it = QListWidgetItem(swatch_icon(FD.colorway_swatches(cw, g=g)), cw["name"])
             it.setData(Qt.UserRole, cw["id"])
             self.list.addItem(it)
             if cw["id"] == cur:

@@ -72,6 +72,7 @@ def product_shots(off, g: dict, defn: dict, mesh: dict, pieces: list, opts: dict
 def save_all(shots: list, folder: str, base: str) -> list[str]:
     """Guarda cada imagen como «<base> - <nombre>.png» sin pisar lo que ya haya (añade « (2)», « (3)»…)."""
     os.makedirs(folder, exist_ok=True)
+    base = "".join(c if c not in '\\/:*?"<>|' else "_" for c in base).strip(" .") or "prenda"   # «Local / Visitante»
     out = []
     for name, img in shots:
         stem = f"{base} - {name}"

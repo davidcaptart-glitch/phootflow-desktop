@@ -80,8 +80,13 @@ def normalize(doc: dict) -> dict:
     for k in ("assets", "designs"):
         if not isinstance(doc.get(k), dict):
             doc[k] = {}
+    # lo que no es una prenda se descarta: no tumba el proyecto
+    doc["garments"] = [g for g in doc["garments"] if isinstance(g, dict) and isinstance(g.get("garment"), str)]
     for g in doc["garments"]:
         g.setdefault("id", new_id())
+        for k in ("material", "pieces", "view"):
+            if not isinstance(g.get(k, {}), dict):
+                g.pop(k)
         g.setdefault("name", g.get("garment", "Prenda"))
         g.setdefault("size", "M")
         g.setdefault("variant_of", None)
@@ -252,11 +257,15 @@ def rename_colorway(g: dict, cid: str, name: str) -> None:
             c["name"] = name.strip()
 
 
-def colorway_swatches(cw: dict, n: int = 5) -> list[str]:
-    """Los colores principales de una combinación, para su muestra (sin repetir)."""
+def colorway_swatches(cw: dict, n: int = 5, g: dict | None = None) -> list[str]:
+    """Los colores principales de una combinación, para su muestra (sin repetir). Con la prenda `g`, sin los del arte
+    que ya se ha quitado."""
     d = cw["data"]
     out = [d.get("base")] + list(d.get("pieces", {}).values()) + [d.get("lining")]
-    for v in d.get("layers", {}).values():
+    left = {L["id"] for L in g.get("layers", [])} if g is not None else None
+    for lid, v in d.get("layers", {}).items():
+        if left is not None and lid not in left:
+            continue
         out += v.get("colors") or []
         out += [v.get(k) for k in ("color", "color2", "outline")]
     seen = []
@@ -477,11 +486,18 @@ def trash_dir(cfg_dir: str) -> str:
 def _write_json(path: str, data) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:                             # disco lleno, sin permiso…: el de antes sigue entero
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def save(cfg_dir: str, doc: dict, version: bool = True) -> str:
@@ -507,22 +523,32 @@ def read(path: str) -> dict:
 
 
 def load(cfg_dir: str, pid: str) -> tuple[dict, str]:
-    """(proyecto, aviso). Si el archivo está dañado se aparta y se recupera la última versión."""
+    """(proyecto, aviso). Si el archivo está dañado se aparta y se recupera la última versión que se pueda leer. Uno que
+    ahora no se deja leer (lo tiene otro programa, disco desconectado) no está dañado: no se toca y se dice."""
     p = path_of(cfg_dir, pid)
     try:
         return read(p), ""
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        vs = versions(cfg_dir, pid)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        if isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
+            raise ValueError(f"Ahora mismo no se puede leer el proyecto ({claro(e)}). No se ha tocado: prueba otra vez "
+                             "en un momento.") from e
+        doc = when = None
+        for v in versions(cfg_dir, pid):
+            try:
+                doc, when = restore_version(v["path"]), v["time"]
+                break
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue                        # esta copia también está mal: la anterior
         if os.path.exists(p):
             try:
                 os.replace(p, p + f".dañado-{int(time.time())}")
             except OSError:
                 pass
-        if not vs:
-            raise ValueError(f"No se pudo abrir el proyecto ({claro(e)}) y no tiene versiones guardadas.")
-        doc = restore_version(vs[0]["path"])
+        if doc is None:
+            raise ValueError("El proyecto está dañado y no tiene ninguna versión guardada que recuperar.")
+        doc["id"] = pid
         save(cfg_dir, doc, version=False)
-        when = time.strftime("%d/%m %H:%M", time.localtime(vs[0]["time"]))
+        when = time.strftime("%d/%m %H:%M", time.localtime(when))
         return doc, f"El proyecto estaba dañado; se ha recuperado la versión del {when}."
 
 

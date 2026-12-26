@@ -176,8 +176,11 @@ class ProjectsDialog(QDialog):
     def _dup(self):
         pid = self._sel(self.lst)
         if pid:
-            doc, _ = FD.load(self.cfg, pid)
-            FD.duplicate_project(self.cfg, doc)
+            try:
+                doc, _ = FD.load(self.cfg, pid)
+                FD.duplicate_project(self.cfg, doc)
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, "FASHION", claro(e))
             self.fill()
 
     def _del(self):
@@ -241,7 +244,15 @@ class GroupedHistory(History):
         super().__init__(doc, **kw)
         self.hold: str | None = None
 
+    @staticmethod
+    def core(doc: dict) -> dict:
+        """Lo que cuenta como cambio: ni la cámara, ni qué prenda se mira, ni la hora de guardado."""
+        return dict({k: x for k, x in doc.items() if k not in ("active", "modified")},
+                    garments=[{k: x for k, x in g.items() if k != "view"} for g in doc.get("garments", [])])
+
     def commit(self, doc: dict, label: str, key: str | None = None) -> bool:
+        if self.core(doc) == self.core(json.loads(self.cur)):
+            return False                         # nada que deshacer: tampoco se pierde lo que se podía rehacer
         if key and key == self.hold and key == self._last_key and self.undo_stack:
             self._last_t = time.monotonic()      # sigue dentro de la ventana de fundir
         return super().commit(doc, label, key)
@@ -975,7 +986,13 @@ class FashionView(QWidget):
     def _mesh_ready(self, key, mesh) -> None:
         self.loading.discard(key)
         if isinstance(mesh, Exception):
-            self.busy.setText(f"No se pudo generar la prenda: {mesh}")
+            print("FASHION, la prenda no se pudo simular:", repr(mesh))
+            if key[1] == "thumb":                # sin miniatura, pero las demás siguen
+                self._thumb_queue = [x for x in self._thumb_queue if x != key[0]]
+                self._next_thumb()
+            elif self.cur() and key == self._key(self.cur()):
+                self.busy.setText("No se pudo preparar la prenda en 3D con esta talla y postura.\nPrueba con otra. El patrón, el "
+                                  "arte, la ficha técnica y «Enviar a DTF» siguen funcionando.")
             return
         self.meshes[key] = mesh
         if key[1] == "thumb":
@@ -991,6 +1008,8 @@ class FashionView(QWidget):
 
     # ------------------------------------------------------------------ proyecto
     def _open_last(self) -> None:
+        if self.doc is not None or getattr(self, "_closing", False):
+            return                               # ya se ha abierto algo (doble clic, LIBRARY): eso manda
         rows = FD.list_projects(self.cfg)
         if rows:
             self.load_project(rows[0]["id"])
@@ -998,12 +1017,18 @@ class FashionView(QWidget):
             self.set_doc(FD.new_project("Mi primera colección"), new=True)
 
     def set_doc(self, doc: dict, new: bool = False, warn: str = "") -> None:
+        self._drop_drag()
         self.doc = doc
         self.hist = GroupedHistory(doc)
         self.scope = None
         if new:
-            FD.save(self.cfg, doc, version=False)
+            self.save_now(version=False)
         msgs = FD.check_catalog(doc, self.cat)
+        gone = DZ.repair_project(self.cfg, doc)
+        if gone:
+            msgs.append("Falta la imagen de " + ", ".join(gone[:6]) + (f" y {len(gone) - 6} más" if len(gone) > 6 else "")
+                        + ". Su sitio y su tamaño se conservan, pero no sale ni en la prenda ni al exportar. Vuelve a "
+                          "añadir la imagen, o pulsa «Actualizar» si el original sigue en su carpeta.")
         if warn:
             msgs.insert(0, warn)
         if msgs:
@@ -1023,6 +1048,8 @@ class FashionView(QWidget):
         tal cual, uno de fuera traído a tus proyectos sin pisar ninguno (`FD.resolve_path`). Un diseño de Graphics
         (.json, «Llevar a una prenda…») se añade como arte enlazado a la prenda abierta (`add_design`)."""
         if DZ.is_design_file(path):
+            if self.doc is None:
+                self._open_last()                # recién creada la ventana: primero, el proyecto de siempre
             return self.add_design(path, quiet=quiet)
         try:
             pid, note = FD.resolve_path(self.cfg, path)
@@ -1033,7 +1060,8 @@ class FashionView(QWidget):
             return False
         if self.doc is not None and self.doc.get("id") == pid:
             return True
-        self.save_now()
+        if not self._leave(quiet):
+            return False
         self.load_project(pid)
         if note and not quiet:
             QTimer.singleShot(100, lambda: QMessageBox.information(self, "FASHION", note))
@@ -1041,20 +1069,21 @@ class FashionView(QWidget):
 
     def new_project(self) -> None:
         name, ok = QInputDialog.getText(self, "Nuevo proyecto", "Nombre del proyecto:", text="Nueva colección")
-        if ok:
-            self.save_now()
+        if ok and self._leave():
             self.set_doc(FD.new_project(name.strip() or "Nueva colección"), new=True)
 
     def open_projects(self) -> None:
         self.save_now()
         dlg = ProjectsDialog(self, self.cfg, self.doc["id"] if self.doc else None)
-        if dlg.exec() and dlg.choice:
+        if dlg.exec() and dlg.choice and (self.doc is None or dlg.choice != self.doc["id"]) and self._leave():
             self.load_project(dlg.choice)
 
     def duplicate_project(self) -> None:
-        if self.doc:
-            self.save_now()
-            self.set_doc(FD.duplicate_project(self.cfg, self.doc))
+        if self.doc and self._leave():
+            try:
+                self.set_doc(FD.duplicate_project(self.cfg, self.doc))
+            except OSError as e:
+                self.saved_lbl.setText(f"No se pudo duplicar: {claro(e)}")
 
     def save_version(self) -> None:
         """Ctrl+S: guarda ya y ofrece ponerle nombre a esta versión. Si se cancela, queda guardado igual."""
@@ -1081,7 +1110,12 @@ class FashionView(QWidget):
         self.save_now()
         dlg = VersionsDialog(self, self.cfg, self.doc)
         if dlg.exec() and dlg.path:
-            restored = FD.restore_version(dlg.path)
+            try:
+                restored = FD.restore_version(dlg.path)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                QMessageBox.warning(self, "FASHION", "Esa versión está dañada y no se puede abrir. Prueba con otra: el "
+                                                     "proyecto sigue como estaba.")
+                return
             restored["id"] = self.doc["id"]
             self.doc.clear()
             self.doc.update(restored)
@@ -1092,17 +1126,31 @@ class FashionView(QWidget):
             self.doc["name"] = self.name.text().strip()
             self.commit("Renombrar proyecto", what="none")
 
-    def save_now(self) -> bool:
+    def _leave(self, quiet: bool = False) -> bool:
+        """Guarda antes de cambiar de proyecto. Si no se puede (disco lleno…), no se cambia sin preguntar: lo que está sin
+        guardar solo vive aquí."""
+        if self.doc is None or self.save_now():
+            return True
+        if quiet:
+            return False
+        return QMessageBox.question(
+            self, "FASHION", f"No se ha podido guardar «{self.doc['name']}».\n{self.saved_lbl.text()}\n\n"
+            "Si abres otro proyecto, se pierden los últimos cambios. ¿Abrirlo de todas formas?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def save_now(self, version: bool = True) -> bool:
         if self.doc is None:
             return False
         try:
-            FD.save(self.cfg, self.doc)
+            FD.save(self.cfg, self.doc, version=version)
             if self.hist:
                 self.hist.mark_saved()
             self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
             return True
         except OSError as e:
             self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
+            if not getattr(self, "_closing", False):
+                self.save_timer.start(15000)      # se vuelve a intentar solo
             return False
 
     def shutdown(self) -> None:
@@ -1146,7 +1194,22 @@ class FashionView(QWidget):
         if self.hist:
             self.hist.hold = None        # se dejó de escribir en ese campo: el siguiente cambio es otro paso
 
+    def _drop_drag(self) -> bool:
+        a = self.canvas.drop_drag()
+        return self.viewer.drop_drag() or a
+
+    def _cancel_drag(self) -> bool:
+        """Ctrl+Z con el diseño agarrado: vuelve a donde estaba y no se deshace nada más."""
+        if self.doc is None or not self._drop_drag():
+            return False
+        self._live_piece = {}
+        self._restore(json.loads(self.hist.cur))
+        self.saved_lbl.setText("El arte ha vuelto a su sitio")
+        return True
+
     def undo(self) -> None:
+        if self.hist and self._cancel_drag():
+            return
         if self.hist and self.hist.can_undo():
             self._restore(self.hist.undo())
         elif self.hist:
@@ -1156,6 +1219,8 @@ class FashionView(QWidget):
                 self.saved_lbl.setText("No hay nada que deshacer")
 
     def redo(self) -> None:
+        if self.hist and self._cancel_drag():
+            return
         if self.hist and self.hist.can_redo():
             self._restore(self.hist.redo())
         elif self.hist:
@@ -1165,8 +1230,11 @@ class FashionView(QWidget):
                 self.saved_lbl.setText("No hay nada que rehacer")
 
     def _restore(self, d: dict) -> None:
+        views = {g["id"]: g["view"] for g in self.doc["garments"]}    # la cámara, la postura y la luz no se deshacen
         self.doc.clear()
         self.doc.update(FD.normalize(d))
+        for g in self.doc["garments"]:
+            g["view"] = views.get(g["id"], g["view"])
         self.save_timer.start()
         self.refresh_all(refit=False)
 
@@ -1713,9 +1781,13 @@ class FashionView(QWidget):
         self.b_twin.setVisible(L["piece"] in DZ.MIRROR and any(p["id"] == DZ.MIRROR[L["piece"]] for p in pcs))
         self.b_trim.setVisible(L["type"] == "image")
         changed = L["type"] == "image" and DZ.original_changed(L)
-        self.b_update.setVisible(changed)
+        gone = DZ.art_missing(L)
+        self.b_update.setVisible(changed or (gone and not DZ.original_missing(L)))
         note = ""
-        if changed:
+        if gone:
+            note = "Falta la imagen que usaba el proyecto: no sale en la prenda ni al exportar. " + \
+                   ("Vuelve a añadirla." if DZ.original_missing(L) else "Pulsa «Actualizar» para traerla del original.")
+        elif changed:
             note = ("El diseño de Graphics ha cambiado" if L.get("design") else "El dibujo de VECTOR ha cambiado" if L.get("drawing")
                     else "El original ha cambiado") + \
                 " desde que lo añadiste. El proyecto sigue usando su copia."
@@ -1801,15 +1873,11 @@ class FashionView(QWidget):
         L = DZ.new_layer(kind, piece, **kw)
         if kind == "shape":
             L["color"] = ink
-            self._auto_place(L)
-        else:                                    # rayas y texturas: la pieza entera, recortadas a su contorno
-            p = next(p for p in self.pieces_of(g) if p["id"] == piece)
-            x0, y0, x1, y1 = DZ.piece_rect(p, 0.0)
-            L.update(x=(x0 + x1) / 2, y=(y0 + y1) / 2, w=(x1 - x0) * 1.05, h=(y1 - y0) * 1.05)
-            if kind == "stripes":
-                L["colors"] = [ink, accent]
-            else:
-                L["color"] = ink
+        elif kind == "stripes":
+            L["colors"] = [ink, accent]
+        else:
+            L["color"] = ink
+        self._auto_place(L)                      # rayas y texturas: la pieza entera, recortadas a su contorno
         DZ.add_layer(g, L)
         self.sel_layer = L["id"]
         self.sel_multi = []
@@ -2006,9 +2074,7 @@ class FashionView(QWidget):
         return "front" if "front" in ids else (ids[0] if ids else None)
 
     def _auto_place(self, L: dict) -> None:
-        where = {"front": "chest", "back": "back_center"}.get(L["piece"], L["piece"])
-        if not DZ.place(L, where, self.pieces_of()):
-            L["w"] = 150.0
+        DZ.auto_place(L, self.pieces_of())
 
     def add_image(self) -> None:
         g = self._needs_garment()
@@ -2182,6 +2248,9 @@ class FashionView(QWidget):
         if self.doc is None or g is None:
             QMessageBox.information(self, "Enviar a DTF", "Elige primero una prenda.")
             return
+        if self.defn(g) is None:
+            QMessageBox.information(self, "Enviar a DTF", "El modelo de esta prenda ya no está en el catálogo.")
+            return
         import fashion_dtf_ui as XU
         dlg = XU.SendDialog(self.cfg, self.doc, g, self.defn(g), self)
         if dlg.exec() != QDialog.Accepted or not dlg.result_job:
@@ -2192,8 +2261,8 @@ class FashionView(QWidget):
             from dtf.store import STORE
             if shell.open_workspace_file(STORE.path_of(self.cfg, job["id"])):
                 return
-        QMessageBox.information(self, "Enviar a DTF", f"{len(dlg.result_zones)} zonas en el trabajo «{job['name']}» "
-                                "de DTF PRODUCTION.")
+        QMessageBox.information(self, "Enviar a DTF", ("1 zona" if len(dlg.result_zones) == 1 else
+                                f"{len(dlg.result_zones)} zonas") + f" en el trabajo «{job['name']}» de DTF PRODUCTION.")
 
     def _note_export(self, fn: str) -> None:
         """Lo exportado fuera de `fashion/` se cuenta a LIBRARY, derivado del proyecto (P6)."""
@@ -2213,6 +2282,8 @@ class FashionView(QWidget):
         if self.doc is None or g is None or self.defn(g) is None:
             QMessageBox.information(self, "Ficha técnica", "Elige primero una prenda.")
             return
+        if not self._art_ready("Ficha técnica"):
+            return
         ids = list(TP.TECHNIQUES)
         names = [TP.TECHNIQUES[t]["name"] for t in ids]
         name, ok = QInputDialog.getItem(self, "Ficha técnica", "Técnica de estampado:", names, 0, False)
@@ -2221,7 +2292,7 @@ class FashionView(QWidget):
         tech = ids[names.index(name)]
         fn, _ = QFileDialog.getSaveFileName(
             self, "Guardar la ficha técnica",
-            os.path.join(os.path.expanduser("~"), "Documents", f"{g['name']} - ficha {name.split(' ')[0].lower()}.pdf"),
+            self._save_name(g, "Documents", f" - ficha {name.split(' ')[0].lower()}.pdf"),
             "PDF (*.pdf)")
         if not fn:
             return
@@ -2237,7 +2308,7 @@ class FashionView(QWidget):
                                                dict(self.viewer.r.opts), long_side=1400,
                                                views=[("front", "frente"), ("back", "espalda")])
             s = TP.export(fn, self.doc, g, self.defn(g), tech, self.pieces_of(g), renders)
-        except OSError as e:
+        except Exception as e:  # noqa: BLE001 — se informa
             QGuiApplication.restoreOverrideCursor()
             QMessageBox.warning(self, "Ficha técnica", f"No se pudo guardar: {claro(e)}")
             return
@@ -2254,6 +2325,8 @@ class FashionView(QWidget):
         g = self.cur()
         if self.doc is None or g is None or self.defn(g) is None:
             QMessageBox.information(self, "Exportar para el móvil", "Elige primero una prenda.")
+            return
+        if not self._art_ready("Exportar para el móvil"):
             return
         import fashion_mobile as MO
         safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in g["name"]).strip() or "prenda"
@@ -2304,6 +2377,14 @@ class FashionView(QWidget):
         if skipped:
             QMessageBox.information(self, title, "Sin sitio en la otra prenda:\n" + "\n".join(dict.fromkeys(skipped)))
 
+    def _art_ready(self, title: str) -> bool:
+        """Si falta la imagen de alguna capa, se dice antes de exportar: saldría sin ella."""
+        g = self.cur()
+        gone = DZ.missing_art(g) if g else []
+        return not gone or QMessageBox.question(
+            self, title, "Falta la imagen de " + ", ".join(f"«{n}»" for n in gone[:6]) + ": saldrá sin ella.\n¿Seguir?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
     def _ready_mesh(self, title: str):
         """(prenda, malla caída) o None con el aviso."""
         g = self.cur()
@@ -2313,6 +2394,8 @@ class FashionView(QWidget):
         mesh = self.meshes.get(self._key(g))
         if mesh is None:
             QMessageBox.information(self, title, "Espera a que la prenda termine de caer.")
+            return None
+        if not self._art_ready(title):
             return None
         return g, mesh
 
@@ -2369,6 +2452,7 @@ class FashionView(QWidget):
         dlg = QProgressDialog("Pintando la vuelta…", "Cancelar", 0, 100, self)
         dlg.setWindowTitle("Vídeo girando")
         dlg.setMinimumDuration(300)
+        dlg.setWindowModality(Qt.WindowModal)      # mientras se pinta no se cambia la prenda ni se empieza otro
 
         def progress(done, total):
             dlg.setMaximum(total)
@@ -2424,6 +2508,8 @@ class FashionView(QWidget):
             self.saved_lbl.setText("Espera a que la prenda termine de caer" if self.gl_ok
                                    else "Este equipo no puede pintar la prenda en 3D")
             return
+        if not self._art_ready("Guardar imagen"):
+            return
         import fashion_shots as SH
         kinds = ["Como se ve, al doble de tamaño", f"Como se ve, en 4K ({SH.LONG_SIDE} px)",
                  "Fotos de producto en 4K: frente, perfil y espalda sobre blanco"]
@@ -2435,7 +2521,7 @@ class FashionView(QWidget):
         if kind == kinds[2]:
             self._save_product_shots(g, pics)
             return
-        fn, _ = QFileDialog.getSaveFileName(self, "Guardar imagen de la prenda", os.path.join(pics, f"{g['name']}.png"),
+        fn, _ = QFileDialog.getSaveFileName(self, "Guardar imagen de la prenda", self._save_name(g, "Pictures", ".png"),
                                             "PNG (*.png)")
         if not fn:
             return
@@ -2454,10 +2540,19 @@ class FashionView(QWidget):
                 img = self.viewer.grab_image(2.0)
         finally:
             QGuiApplication.restoreOverrideCursor()
-        if img.save(fn):
-            import free_export as FE
-            FE.finish("fashion", [fn])
-            self.saved_lbl.setText(f"Imagen guardada ({img.width()}×{img.height()} px)")
+        tmp = fn + ".tmp.png"                      # si falla, la que hubiera con ese nombre sigue entera
+        try:
+            if not img.save(tmp):
+                raise OSError("no hay sitio en el disco o no se puede escribir en esa carpeta")
+            os.replace(tmp, fn)
+        except OSError as e:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            QMessageBox.warning(self, "Guardar imagen", f"No se pudo guardar: {claro(e)}")
+            return
+        import free_export as FE
+        FE.finish("fashion", [fn])
+        self.saved_lbl.setText(f"Imagen guardada ({img.width()}×{img.height()} px)")
 
     def _save_product_shots(self, g: dict, start: str) -> None:
         import fashion_shots as SH

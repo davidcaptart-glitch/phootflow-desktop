@@ -77,6 +77,7 @@ class PatternCanvas(QWidget):
         self.scope: str | None = None
         self.zoom, self.pan = 0.5, QPointF(40, 40)
         self._drag = None
+        self._moved = False                     # el arrastre en marcha ya ha cambiado algo
         self._snap_x = None
         self._fitted = self._auto = False
 
@@ -370,6 +371,7 @@ class PatternCanvas(QWidget):
     # ------------------------------------------------------------------ ratón y teclado
     def mousePressEvent(self, e) -> None:
         sp = e.position()
+        self._moved = False
         self.setFocus()
         if e.button() in (Qt.RightButton, Qt.MiddleButton):
             self._drag = ("pan", sp, QPointF(self.pan))
@@ -470,6 +472,7 @@ class PatternCanvas(QWidget):
                         r = snap
             L["rot"] = float(r)
             self._carry(L, dang=r - r0)
+        self._moved = True
         self.layerEdited.emit(L["id"], False)
         self.update()
 
@@ -485,9 +488,16 @@ class PatternCanvas(QWidget):
     def mouseReleaseEvent(self, e) -> None:
         d, self._drag = self._drag, None
         self._snap_x = None
-        if d and d[0] in ("move", "scale", "rot") and self.sel:
+        if d and d[0] in ("move", "scale", "rot") and self.sel and self._moved:    # un clic no es un cambio
             self.layerEdited.emit(self.sel, True)
         self.update()
+
+    def drop_drag(self) -> bool:
+        """Suelta el arrastre en marcha sin guardarlo. True si ya había movido algo (hay que devolverlo a su sitio)."""
+        moving = bool(self._drag) and self._drag[0] in ("move", "scale", "rot") and self._moved
+        self._drag = self._snap_x = None
+        self._moved = False
+        return moving
 
     def mouseDoubleClickEvent(self, e) -> None:
         if self.layer_at(e.position()) is None and self.piece_at(e.position()) is None:

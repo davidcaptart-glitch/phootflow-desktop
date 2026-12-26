@@ -223,7 +223,7 @@ def export_garment(doc: dict, g: dict, defn: dict, mesh: dict | None = None, cac
         "bbox": [np.round(lo, 2).tolist(), np.round(hi, 2).tolist()],
         "wrinkle_levels": dict(FS.WRINKLE), "washes": [[w[0], w[1]] for w in FD.WASHES],
         "pieces": pieces, "layers": layers,
-        "colorways": [{"id": c["id"], "name": c["name"], "swatches": FD.colorway_swatches(c),
+        "colorways": [{"id": c["id"], "name": c["name"], "swatches": FD.colorway_swatches(c, g=g),
                        "data": {k: c["data"].get(k) for k in ("base", "pieces", "lining")}}
                       for c in g.get("colorways", [])],
         "state": state_of(g),
