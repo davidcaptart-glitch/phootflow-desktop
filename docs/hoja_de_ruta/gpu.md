@@ -92,6 +92,9 @@ y 3 a la vez con gráfica, dos rondas. Todo ya sin la limpieza previa. Segundos 
 La fila del procesador, y la de la gráfica de una en una, escribían todas las fotos sobre el mismo archivo de prueba (un descuido de la medida); las de
 2 y 3 se repitieron con un archivo por foto. Los tiempos sirven, pero no afinan décimas.
 
+**Pendiente de repetir con el PC libre:** exportar entera con 2 y 3 a la vez. Esas dos filas se midieron hacia las 5:11–5:13, cuando ya había
+empezado una batería completa de pruebas (5 procesos), así que son provisionales. La tabla de «solo revelar» es de antes de las 5:08 y no coincidió con ella.
+
 **Fotos a la vez: 3**, que es lo que ya trae la ventana en un PC como este. Con 4 se gana un 5 % y se gasta más memoria. Con el PC muy cargado salió mejor 2
 (4,6 s por foto, frente a 5,2 con 3 y 5,0 con 4), antes de llevar las mezclas a la gráfica.
 
@@ -114,3 +117,4 @@ No se ha instalado nada.
 - Otras marcas (NVIDIA, Intel) y gráficas integradas: el reparto se mide solo, pero no se ha probado en ninguna.
 - Quedarse sin memoria o un reinicio del controlador de verdad: se han probado simulados.
 - Una exportación larga de cientos de fotos.
+- Exportar entera con 1, 2 y 3 fotos a la vez, con el PC libre y un archivo por foto.
