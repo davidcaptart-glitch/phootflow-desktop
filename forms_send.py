@@ -1,6 +1,7 @@
 """Llevar lo abierto en FORMS (una pieza o un ensamblaje) a RENDER y a SCULPT, con sus materiales puestos (D-293)."""
 from __future__ import annotations
 
+import copy
 import math
 import os
 import shutil
@@ -85,6 +86,60 @@ def to_sculpt(v) -> bool:
         if notes:
             v.ui.say(". ".join(notes[:3]))
     return v.work(make, end, "Preparándola para SCULPT…")
+
+
+def _stub(doc: dict, v, fid: str) -> dict:
+    """La misma pieza, con solo lo de al lado del corte: el encaje entero y 5 mm más."""
+    from forms import doc as D
+    from forms import params as PA
+    d = copy.deepcopy(doc)
+    part = D.first(d)
+    f, home = D.get(part, fid), v.split_home(D.get(part, fid))
+    if isinstance(f["plane"], dict) and "face" in f["plane"]:
+        raise ValueError("Ese corte va por una cara de la pieza: para el trozo de prueba, parte por una medida o por un plano auxiliar")
+    p, vals = ((v.s.result or {}).get("pegs") or {})[fid], D.values(part, d["params"])
+    at, far = PA.number(f.get("offset") or 0, vals), p["depth"] + p["gap"] + 5
+    if isinstance(f["plane"], str):
+        n = np.array({"YZ": (1, 0, 0), "XZ": (0, -1, 0), "XY": (0, 0, 1)}[f["plane"]], float)
+        base = np.zeros(3)
+    else:
+        g = v.s.result["helpers"][f["plane"]["helper"]]
+        n, base = np.array(g["n"], float), np.array(g["c"], float)
+    for body, off, keep, way in ((fid, at + far, "back", 1), (home, at - far, "front", -1)):
+        box = v.body_box(body)
+        t = [way * float((np.array([box[i][0], box[j][1], box[k][2]]) - base) @ n - off) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+        if max(t) > 0.05:                                     # si es más corto, va entero
+            D.add(part, "split", plane=copy.deepcopy(f["plane"]), offset=off, keep=keep, body=body, pieces=True)
+    d["name"] = "Prueba del encaje"
+    return d
+
+
+def to_print(v, path: str, fid: str, test: bool = False) -> bool:
+    """A un trabajo nuevo de IMPRESIÓN 3D, cada cuerpo por su lado. Las piezas van enlazadas; el trozo de prueba es una copia."""
+    if not _there(v, "IMPRESIÓN 3D"):
+        return False
+
+    def go(add, name):
+        if not v.shell.open_in("ws:print3d", None, "forms", True):
+            return False
+        pv = v.shell._ws_views()["ws:print3d"]
+        pv.new_project(name)
+        add(pv)
+        return True
+    if not test:
+        d = _doc(v)
+        return go(lambda pv: pv.add_linked({"kind": "part", "path": path, "project": d["id"], "item": d["id"], "name": d["name"], "project_name": "FORMS"}), d["name"])
+    from render3d.link import FORM_MESH
+    d = _stub(_doc(v), v, fid)
+
+    def end(got, err):
+        if err is not None:
+            if getattr(err, "code", "") != "cancelled":
+                v._warn(tr("No se ha podido preparar el trozo de prueba: ") + claro(err))
+            return
+        from print3d import piece as P
+        go(lambda pv: pv._bring("test:" + path, lambda: P.from_scene(got[0], d["name"]), {"module": "FORMS"}, d["name"], ""), d["name"])
+    return v.work(lambda: LK.scene(v.cfg, d, v.engine, os.path.dirname(path), FORM_MESH), end, "Preparando el trozo de prueba…")
 
 
 def _doc(v) -> dict:

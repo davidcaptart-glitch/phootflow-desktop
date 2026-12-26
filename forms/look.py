@@ -94,7 +94,7 @@ def scene(cfg: str, doc: dict, engine, folder: str, mesh: dict, flat: bool = Fal
                         HELIX_SECONDS if helices(part) else None, progress=lambda f, *_a: progress(f) if progress else None)
         if not r["body"]:
             raise ValueError(f"«{doc['name']}» no tiene volumen: ábrela en FORMS")
-        names = {**(WE.names(part["weld"]) if part.get("weld") else {}), **{f["id"]: f["name"] for f in part["features"] if f.get("name")}}
+        names = {**(WE.names(part["weld"]) if part.get("weld") else {}), **{f["id"]: f["name"] for f in part["features"] if f.get("name")}, **D.half_names(part, doc["name"])}
         got = _prims(G.Shown(r), part, part, part.get("color") or D.COLOR, wear, missing)
         for k, (body, prims) in enumerate(got.items(), 1):
             put(names.get(body) or (f"Cuerpo {k}" if len(got) > 1 else "Pieza"), prims, G.ZUP, f"body-{body}")

@@ -27,7 +27,7 @@ ENDS = (("same", "Igual", "La forma mide lo mismo de principio a fin"), ("thin",
 WITH = (("add", "Se une", "Pasa a ser parte de la pieza"), ("cut", "Corta", "Quita de la pieza lo que ocupa"), ("new", "Aparte", "Queda como otro cuerpo"))
 PLANES = {"XY": "En el suelo", "XZ": "En el plano de frente", "YZ": "En el plano de lado"}
 CROSS = ("curve", "cross")
-WAYS = ("sweep", "loft")                                       # las herramientas que tocan croquis en el lienzo por su capa (`Layer.touch`)
+WAYS = ("sweep", "loft", "split")                              # las herramientas que tocan croquis en el lienzo por su capa (`Layer.touch`)
 
 
 def fresh(op: str = "add") -> dict:

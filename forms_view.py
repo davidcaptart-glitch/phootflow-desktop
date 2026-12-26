@@ -27,6 +27,7 @@ import forms_mass_ui as MSU
 import forms_gem_card as GC
 import forms_helper_card as AX
 import forms_loft_card as LO
+import forms_split_card as PT
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_move_card as MC
@@ -163,7 +164,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.ReliefMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -545,7 +546,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
         if now and now is self.trial and self.tool == "union":       # la herramienta ya se ve: es parte del resultado
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
-        self.v.apart = self.tool in MC.TOOLS
+        self.v.apart = self.tool in MC.TOOLS or self.tool == PT.TOOL and bool(self.spl["done"])
         self.v.skins, self.v.part = self._skins(), self.sweep_part(now)
         self.v.gems = GC.shown(self.part, self.s.doc["params"], now)
         self.v.show_result(now, self._sketches(), refit or first)
@@ -559,6 +560,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
         self.show_helpers(now)
         self.show_sweep()
         self.show_loft()
+        self.show_split()
         self.changed.emit()
 
     def _tidy_pick(self) -> None:
@@ -731,6 +733,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
             self.begin_sweep()
         elif tool == LO.TOOL:
             self.begin_loft()
+        elif tool == PT.TOOL:
+            self.begin_split()
         elif was in (*GC.PUT, RC.TOOL, AX.TOOL, *SW.WAYS):
             self.trial = None
             self._show()
@@ -820,6 +824,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
             return self._try_sweep()
         if self.tool == LO.TOOL:
             return self._try_loft()
+        if self.tool == PT.TOOL:
+            return self._try_split()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -938,7 +944,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
         elif kind == "aux":
             self.tap_aux(d["tap"])
         elif kind == "way":
-            self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
+            self.tap_split(d or None) if self.tool == PT.TOOL else self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
         elif kind == "aux_pick":
             self.select(d)
         elif kind == "rect":
@@ -1068,6 +1074,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
             self.make_sweep()
         elif t == LO.TOOL:
             self.make_loft()
+        elif t == PT.TOOL:
+            self.make_split()
         elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:
@@ -1470,6 +1478,12 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.
             self.ui.say(tr("Dibuja antes algo: la pieza está vacía"))
             return False
         return SEND.to_render(self, self.path())
+
+    def to_print(self, fid: str, test: bool = False) -> bool:
+        """Las dos piezas de un corte a IMPRESIÓN 3D; con `test`, solo lo de al lado del corte."""
+        if not self.save_now():
+            return False
+        return SEND.to_print(self, self.path(), fid, test)
 
     def to_sculpt(self) -> bool:
         """Una copia de la pieza, a una figura nueva de SCULPT."""

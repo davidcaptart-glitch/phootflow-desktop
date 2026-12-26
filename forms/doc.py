@@ -213,6 +213,28 @@ def alive(part: dict, before: str = "") -> list[str]:
     return [k for k in out if (k not in ids or ids.index(k) < upto) and k not in gone]
 
 
+SIDES = {"YZ": ("izquierda", "derecha"), "XZ": ("detrás", "delante"), "XY": ("abajo", "arriba")}
+
+
+def sides(f: dict) -> tuple[str, str]:
+    """Cómo se llama cada lado de un corte: el que sigue siendo el cuerpo de antes y el nuevo. En un plano que no es del mundo lo guarda la operación."""
+    p = f.get("plane", "XY")
+    return SIDES.get(p, SIDES["XY"]) if isinstance(p, str) else tuple(f.get("sides") or ("un lado", "el otro lado"))
+
+
+def half_names(part: dict, piece: str) -> dict[str, str]:
+    """Los trozos de lo que se ha partido, con su nombre: «Perchero · izquierda»."""
+    out, own = {}, {f["id"]: f["name"] for f in part["features"] if f.get("name")}
+    for f in part["features"]:
+        if f["type"] != "split" or f.get("off") or f.get("keep", "both") != "both":
+            continue
+        home = f.get("body") or next(iter(alive(part, f["id"])), "")
+        a, b = sides(f)
+        base = out.get(home) or own.get(home) or piece
+        out[home], out[f["id"]] = f"{base} · {a}", own.get(f["id"]) or f"{base} · {b}"
+    return out
+
+
 def sketches_of(f: dict) -> list[str]:
     """Los croquis de los que sale una operación."""
     return [k for k in (f.get("sketch"), (f.get("profile") or {}).get("sketch"), *((x.get("sketch") for x in f.get("sections") or []))) if isinstance(k, str)]

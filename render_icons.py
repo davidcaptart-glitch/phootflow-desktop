@@ -120,6 +120,8 @@ P = {
         '<rect x="2.5" y="9" width="5" height="6" rx="1"/>'),
     'circular': ('<circle cx="12" cy="12" r="7.5" stroke-dasharray="2 2.6"/><circle cx="12" cy="4.5" r="2.3"/><circle cx="5.5" cy="15.8" r="2.3"/><circle cx="18.5" cy="15.8" r="2.3"/>',
         '<circle cx="12" cy="4.5" r="2.3"/>'),
+    'split': ('<rect x="2.5" y="7" width="6.5" height="10" rx="1"/><rect x="15" y="7" width="6.5" height="10" rx="1"/><path d="M12 3v18" stroke-dasharray="2 2"/>',
+        '<rect x="15" y="7" width="6.5" height="10" rx="1"/>'),
     'mirror': ('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6 3 18h6ZM15 6l6 12h-6Z"/>',
         '<path d="M9 6 3 18h6Z"/>'),
     # --- ensamblajes de FORMS (lámina «FormsEnsamblaje», D-264)

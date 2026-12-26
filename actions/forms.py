@@ -29,6 +29,7 @@ TOOLS = {
     "sweep": ("volume.sweep", "Barrido", ("Shift+P",), "sigueme recorrido camino asa gancho moldura tubo barrer"),
     "loft": ("volume.loft", "Transición entre formas", (), "solevar loft perfil perfiles jarron tolva embudo pasar"),
     "revolve": ("volume.revolve", "Revolución", ("Shift+R",), "torno girar eje"),
+    "split": ("combine.split", "Partir en dos piezas", (), "cortar dividir trocear encaje pasadores clavijas cola de milano imprimir"),
     "move": ("edit.move", "Mover un cuerpo", ("M",), "desplazar flechas distancia sitio colocar"),
     "rotate": ("edit.rotate", "Girar un cuerpo", ("Q",), "rotar grados eje vuelta"),
     "union": ("combine.union", "Unir cuerpos", ("Ctrl+Shift+U",), "sumar fusionar booleana solido"),

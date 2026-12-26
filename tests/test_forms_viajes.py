@@ -88,6 +88,33 @@ class Viajes(unittest.TestCase):
         self.assertEqual(self.said, [])
         self.assertTrue(sh.switch("forms"))
 
+    def test_the_two_halves_to_print3d(self):
+        """Partida en dos: van las dos piezas a un trabajo nuevo, cada una con su nombre; y el trozo de prueba, a otro."""
+        sh, v = self.sh, self.v
+        self.assertTrue(sh.switch("ws:print3d"))
+        p = sh.stack.currentWidget()
+        p.ask = False
+        p._warn = p._info = self.said.append
+        self.block()
+        v.s.doc["name"] = "Bloque"
+        v.set_tool("split")
+        self.pump(v.split_ready)
+        self.idle()
+        v.apply()
+        self.idle()
+        fid = v.spl["done"]
+        self.assertTrue(v.to_print(fid))
+        self.assertEqual(sh.env, "ws:print3d")
+        self.pump(lambda: p.doc and len(p.doc["pieces"]) == 2 and not p.run.busy())
+        self.assertEqual([x["name"] for x in p.doc["pieces"]], ["Bloque · izquierda", "Bloque · derecha"])
+        first = p.doc["id"]
+        SO.go_back(sh, False)
+        self.pump(lambda: sh.env == "forms")
+        self.assertTrue(v.to_print(fid, True))
+        self.pump(lambda: p.doc["id"] != first and len(p.doc["pieces"]) == 2 and not p.run.busy())
+        self.assertEqual(p.doc["name"], "Prueba del encaje")
+        self.assertEqual(self.said, [])
+
     def test_step_out_in_and_joined(self):
         """La pieza sale en STEP, entra en un conjunto con su receta y el conjunto sale en STEP."""
         v = self.v
