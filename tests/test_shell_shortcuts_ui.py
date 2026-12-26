@@ -220,6 +220,38 @@ class Window(unittest.TestCase):
         acts = [a.text() for a in self.c.build_menu(self.c.store.items[0]["id"]).actions() if a.text()]
         self.assertEqual(acts, ["Abrir", "Cambiar nombre, icono o cómo empieza…", "Mover antes", "Mover después", "Quitar el atajo"])
 
+    def test_inicio_fijo_en_la_barra_en_atajos_y_en_ctrl_k(self):
+        import shell_welcome_host as WH
+        from actions import bind as AB
+        b = self.sh.history_host.bar.home
+        for env in ("events", "vector", "ws:engraving"):
+            self.sh.switch(env)
+            QApplication.processEvents()
+            self.assertTrue(b.isVisible() and not b.isChecked(), env)
+        self.assertEqual(self.sh.history_host.bar.layout().itemAt(0).widget(), b)
+        QTest.mouseClick(b, Qt.LeftButton)
+        self.assertTrue(WH.is_shown(self.sh) and b.isChecked())
+        QTest.mouseClick(b, Qt.LeftButton)                          # ya estás: sigue marcado y no pasa nada
+        self.assertTrue(WH.is_shown(self.sh) and b.isChecked())
+        self.sh.switch("vector")
+        self.assertFalse(b.isChecked())
+        self.c.show_panel()                                         # sin atajos también sale, y no cuenta como uno
+        p = self.c.panel
+        self.assertTrue(p.home.isVisible() and not p.rows and not self.c.store.items)
+        QTest.keyClick(p, Qt.Key_Down)
+        self.assertTrue(p.home.hasFocus())
+        QTest.keyClick(p.home, Qt.Key_Return)
+        self.assertTrue(WH.is_shown(self.sh) and not p.isVisible())
+        self.sh.switch("vector")
+        self.c.store.add(POST)
+        self.c.show_panel()
+        self.assertLess(p.home.y(), p.scroll.y())                    # el primero, fuera de lo que se ordena
+        QTest.mouseClick(p.home, Qt.LeftButton)
+        self.assertTrue(WH.is_shown(self.sh))
+        self.sh.switch("vector")
+        next(e for e in AB.palette_entries() if e[1].split(" › ")[-1] == "Inicio")[3]()
+        self.assertTrue(WH.is_shown(self.sh))
+
     def test_ctrl_k_finds_them_in_any_mode(self):
         import ai_mode_ui as AMU
         from actions import bind as AB

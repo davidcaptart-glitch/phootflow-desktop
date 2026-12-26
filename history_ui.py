@@ -702,6 +702,9 @@ class HistoryBar(QFrame):
         h = QHBoxLayout(self)
         h.setContentsMargins(10, 0, 10, 0)
         h.setSpacing(10)
+        import shell_shortcuts_ui as SSU
+        self.home = SSU.HomeButton()                  # «Inicio» (D-462): siempre, lo primero
+        h.addWidget(self.home)
         self.btn = QPushButton(tr("Historial ▴"))
         self.btn.setObjectName("hsBtn")
         self.btn.setCheckable(True)
@@ -714,7 +717,6 @@ class HistoryBar(QFrame):
         h.addWidget(self.sum, 1)
         h.addStretch(0)                               # sin historial (Library…), Colaboración sigue a la derecha
         import collab_ui as CU
-        import shell_shortcuts_ui as SSU
         import recent_works_ui as RWU
         self.works = RWU.BarButton()                  # «Últimos trabajos ▴» (D-451): siempre, junto a Atajos
         h.addWidget(self.works)
@@ -726,6 +728,7 @@ class HistoryBar(QFrame):
     def set_narrow(self, on: bool) -> None:
         """Ventana estrecha: los botones se quedan en icono."""
         self.btn.setText("" if on else (tr("Historial ▾") if self.btn.isChecked() else tr("Historial ▴")))
+        self.home.set_narrow(on)
         self.works.set_narrow(on)
         self.shortcuts.set_narrow(on)
         self.collab.set_narrow(on)
@@ -757,6 +760,7 @@ class Host(QObject):
         self.collab_panel.closed.connect(lambda: self.bar.collab.set_open(False))
         self.collab_panel.propose.connect(lambda: (self.show_collab(False), self.propose()))
         self.collab_panel.see_all.connect(self.see_all)
+        self.bar.home.clicked.connect(self.go_home)
         self.bar.collab.clicked.connect(lambda: self.show_collab(not self.collab_panel.isVisible()))
         self.bar.btn.toggled.connect(lambda _on: self.bar.set_narrow(self.narrow))
         self.narrow = False
@@ -835,6 +839,7 @@ class Host(QObject):
         self._watch_stack()
         self.env = env if env in TRACKED else ""
         self.screen = self._on_screen()
+        self._mark_home()
         if self.propose_sheet is not None:
             self.propose_sheet.hide()
         self.to_bottom()
@@ -846,6 +851,7 @@ class Host(QObject):
     def _screen_changed(self) -> None:
         """Library, Ajustes, Enlaces… ocupan la zona de trabajo: sin «Historial ▴» (Colaboración sigue)."""
         self.screen = self._on_screen()
+        self._mark_home()
         if self.screen and self.propose_sheet is not None:
             self.propose_sheet.hide()
         self._sync_history()
@@ -853,6 +859,19 @@ class Host(QObject):
         self._mascot()                              # Ajustes, Library…: la mascota se aparta de lo que marcan
         if self.collab_panel.isVisible():           # lo del archivo abierto solo donde hay uno
             self.show_collab(True)
+
+    def go_home(self) -> None:
+        import shell_welcome_host as WH
+        WH.home(self.shell)
+        self._mark_home()
+
+    def _mark_home(self) -> None:
+        """«Inicio» marcado mientras se ve la pantalla de inicio."""
+        try:
+            import shell_welcome_host as WH
+            self.bar.home.setChecked(WH.is_shown(self.shell))
+        except Exception:  # noqa: BLE001 — un Shell de pruebas a medias
+            self.bar.home.setChecked(False)
 
     def _on_screen(self) -> bool:
         st = getattr(self.shell, "stack", None)

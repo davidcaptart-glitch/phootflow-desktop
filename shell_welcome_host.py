@@ -332,6 +332,14 @@ def show(shell) -> None:
     mark_active(shell, "Bienvenida")
 
 
+def home(shell) -> None:
+    """«Inicio» (D-462: barra de abajo, «Atajos ▴» y Ctrl+K): la pantalla de inicio de cada uno, sin cerrar nada. En
+    la entrada de la primera vez no hace nada: ya está en el inicio."""
+    first = getattr(shell, "first_run", None)
+    if first is None or shell.stack.currentWidget() is not first:
+        show(shell)
+
+
 def mark_active(shell, title: str) -> None:
     if hasattr(shell, "env_group"):
         shell.env_group.setExclusive(False)

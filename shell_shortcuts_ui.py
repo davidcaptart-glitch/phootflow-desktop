@@ -266,6 +266,11 @@ class Ctl(QObject):
         host = getattr(self.shell, "history_host", None)
         return getattr(getattr(host, "bar", None), "shortcuts", None)
 
+    def home(self) -> None:
+        import shell_welcome_host as WH
+        self.close_panel()
+        WH.home(self.shell)
+
     def _mode(self) -> None:
         """Cambia el modo con la bienvenida a la vista: se rehace entera (su estilo, la IA y la fila de atajos)."""
         import shell_welcome_host as WH
@@ -289,7 +294,7 @@ def install(shell, cfg: str) -> Ctl | None:
         if b is not None:
             b.clicked.connect(c.toggle)
         from actions import bind as AB, registry as R
-        AB.bind(R.SHELL, {"shell.shortcuts.save": c.new, "shell.shortcuts.show": c.show_panel})
+        AB.bind(R.SHELL, {"shell.home": c.home, "shell.shortcuts.save": c.new, "shell.shortcuts.show": c.show_panel})
         AB.set_palette_source("shortcuts", lambda: [
             (x["icon"] if x["icon"] in ICONS else "star", tr("Atajo › {n}").format(n=x["name"]), "atajo mio " + K.line(x), lambda i=x["id"]: c.open(i))
             for x in c.store.items])
@@ -330,6 +335,26 @@ class BarButton(QPushButton):
         self.setCheckable(True)
         self.setChecked(on)
         self.set_narrow(self.narrow)
+
+
+class HomeButton(QPushButton):
+    """«Inicio» en la barra de abajo (D-462): vuelve a la pantalla de inicio sin cerrar nada. Marcado = ya estás en ella."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        import collab_ui as CU
+        self.setObjectName("cbBtn")
+        self.setStyleSheet(CU.QSS)
+        self.setIcon(I.icon("home", 14, T.ACCENT_HOVER))
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(tr("Vuelve a tu pantalla de inicio; lo que tienes abierto sigue en su pestaña"))
+        self.setAccessibleName(tr("Inicio"))
+        self.setFixedHeight(26)
+        self.setCheckable(True)
+        self.set_narrow(False)
+
+    def set_narrow(self, on: bool) -> None:
+        self.setText("" if on else tr("Inicio"))
 
 
 class _Grip(QLabel):
@@ -415,6 +440,42 @@ class Row(QFrame):
             super().keyPressEvent(e)
 
 
+class HomeRow(QFrame):
+    """«Inicio», fijo y el primero (D-462): ni se ordena ni se quita, y no es uno de tus atajos."""
+
+    def __init__(self, panel: "Panel"):
+        super().__init__()
+        self.panel = panel
+        self.setObjectName("scRow")
+        self.setFixedHeight(ROW_H)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName(tr("Inicio. Tu pantalla de inicio"))
+        h = QHBoxLayout(self)
+        h.setContentsMargins(40, 2, 6, 2)                    # su icono, en línea con los de debajo
+        h.setSpacing(8)
+        h.addWidget(_pic("home", 26))
+        c = QVBoxLayout()
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(1)
+        c.addWidget(Elide(tr("Inicio"), "scName"))
+        c.addWidget(Elide(tr("Tu pantalla de inicio"), "scSub"))
+        h.addLayout(c, 1)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.panel.ctl.home()
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        if k in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.panel.ctl.home()
+        elif k == Qt.Key_Down:
+            (self.panel.rows[0] if self.panel.rows else self.panel.b_add).setFocus()
+        else:
+            super().keyPressEvent(e)
+
+
 class Panel(QFrame):
     """La lista que sale hacia arriba. Es una ventana emergente: no ocupa sitio y se cierra al pulsar fuera."""
 
@@ -440,6 +501,8 @@ class Panel(QFrame):
         self.b_back.setObjectName("scBack")
         self.b_back.clicked.connect(ctl.back)
         v.addWidget(self.b_back)
+        self.home = HomeRow(self)
+        v.addWidget(self.home)
         self.empty = QLabel(tr("Guarda una pantalla tal como te gusta tenerla y vuelve a ella con un clic, estés donde estés."))
         self.empty.setObjectName("scSub")
         self.empty.setWordWrap(True)
@@ -545,7 +608,7 @@ class Panel(QFrame):
         if e.key() == Qt.Key_Escape:
             self.hide()
         elif e.key() in (Qt.Key_Down, Qt.Key_Up) and self.hasFocus():
-            (self.rows[0 if e.key() == Qt.Key_Down else -1] if self.rows else self.b_add).setFocus()
+            (self.home if e.key() == Qt.Key_Down else self.rows[-1] if self.rows else self.b_add).setFocus()
         else:
             super().keyPressEvent(e)
 
@@ -556,6 +619,8 @@ class Panel(QFrame):
             self.scroll.ensureWidgetVisible(self.rows[i])
         elif by > 0:
             self.b_add.setFocus()
+        else:
+            self.home.setFocus()
 
     # ---- ordenar arrastrando
     def drag(self, row: Row, at: QPoint) -> None:
