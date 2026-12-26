@@ -83,7 +83,8 @@ mover una capa 0,04 s, guardar 0,05 s, ficha 1,7 s, DTF 4,5 s y GLB 0,8 s. Pico 
 
 - Si al cerrar PhootFlow el disco sigue lleno, los últimos cambios de FASHION se pierden: el cierre lo lleva la ventana principal
   y no pregunta.
-- El visor, las fotos de producto y el vídeo no se han vuelto a probar con la tarjeta gráfica en esta pasada.
+- Con la tarjeta gráfica se han vuelto a sacar las fotos de producto y un vídeo corto, y salen bien. Mover el arte con el ratón
+  sobre la prenda en 3D no se ha podido probar.
 
 ## Lo que solo se sabrá con prendas reales
 
