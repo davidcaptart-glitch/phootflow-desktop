@@ -506,5 +506,27 @@ class Secrets(Base):
         self.assertEqual(a.status(), CP.SIGNED_OUT)
 
 
+class PublicKey(Base):
+    """El Supabase de verdad pide la clave pública (`apikey`) en /user, /logout y las funciones."""
+
+    def test_the_public_key_goes_in_every_call(self):
+        self.fake.apikey = "sb_publishable_prueba"
+        CP.write_config(self.dir, self.fake.url)
+        p = os.path.join(self.dir, CP.CONFIG)
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({**d, "anon": "sb_publishable_prueba"}, f)
+        a = self.account()
+        self.assertTrue(a.sign_in(timeout=10).id)
+        self.assertTrue(a.device() is not None)
+        a.sign_out()
+        self.assertTrue(any(c[0].endswith("/logout") for c in self.fake.calls))
+
+    def test_only_a_public_key_is_accepted(self):
+        with open(os.path.join(self.dir, CP.CONFIG), "w", encoding="utf-8") as f:
+            json.dump({"server": self.fake.url, "anon": "sb_" + "secret_x"}, f)
+        self.assertIsNone(self.account().anon)
+
 if __name__ == "__main__":
     unittest.main()

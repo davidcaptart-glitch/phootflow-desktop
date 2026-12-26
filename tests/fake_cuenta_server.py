@@ -37,6 +37,7 @@ class FakeAuth:
         self.user = dict(USER)
         self.extra_token: dict = {}      # campos añadidos a la respuesta de token (ataques)
         self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
+        self.apikey = None                     # con una, la pide como Supabase
         self.cors: tuple = ()            # orígenes a los que se responde con CORS (la web de la cuenta)
         self.lock = threading.Lock()
         fake = self
@@ -78,6 +79,9 @@ class FakeAuth:
                     return self._send(st, body, headers=hdr)
                 auth = self.headers.get("Authorization", "")
                 bearer = auth[7:] if auth.startswith("Bearer ") else ""
+                if fake.apikey and not u.path.endswith(("/oauth/token", "/oauth/authorize")) \
+                        and self.headers.get("apikey") != fake.apikey:       # como la puerta de Supabase
+                    return self._send(401, {"message": "No API key found in request"})
                 st, body = fake.handle(method, u.path, q, form, bearer)
                 if fake.drop.get(u.path):              # el servidor lo hizo, pero la respuesta se pierde
                     fake.drop[u.path] -= 1

@@ -218,7 +218,7 @@ def _opener():
 
 
 def _request(url: str, data: dict | None = None, token: str | None = None, method: str | None = None,
-             opener=None, json_body: dict | None = None) -> tuple[int, dict]:
+             opener=None, json_body: dict | None = None, apikey: str | None = None) -> tuple[int, dict]:
     """(estado, json) del servidor. Offline si no hay red o el servidor falla; nunca incluye el cuerpo."""
     if json_body is not None:
         body, ctype = json.dumps(json_body).encode(), "application/json"
@@ -231,6 +231,8 @@ def _request(url: str, data: dict | None = None, token: str | None = None, metho
         req.add_header("Content-Type", ctype)
     if token:
         req.add_header("Authorization", "Bearer " + token)
+    if apikey:                                 # Supabase la pide en /user y /logout; es pública, no un secreto
+        req.add_header("apikey", apikey)
     try:
         r = (opener or _opener()).open(req, timeout=HTTP_TIMEOUT)
         status, raw = r.status, r.read(MAX_BODY + 1)
@@ -447,6 +449,8 @@ class Account:
         self.mono = mono or (time.monotonic if clock is time.time else clock)   # plazos dentro del proceso
         given = client_id or read_config(cfg_dir).get("client_id")
         self.client_id = given if isinstance(given, str) and given else CLIENT_ID
+        anon = read_config(cfg_dir).get("anon")
+        self.anon = anon if isinstance(anon, str) and anon.startswith("sb_publishable_") else None   # nunca otra clave
         self.secret = SecretFile(os.path.join(cfg_dir, SECRET))
         self._lock = threading.RLock()
         self._sess: dict | None = None
@@ -532,7 +536,7 @@ class Account:
                                (" (acceso denegado)" if got["error"] == "access_denied" else ""))
         status, tok = _request(ep.token, {
             "grant_type": "authorization_code", "code": got["code"], "redirect_uri": cb.redirect,
-            "client_id": self.client_id, "code_verifier": verifier}, opener=self.opener)
+            "client_id": self.client_id, "code_verifier": verifier}, opener=self.opener, apikey=self.anon)
         if status != 200:
             raise AccountError("El servidor no aceptó el inicio de sesión" +
                                (f" ({c})" if (c := _code(tok.get("error"))) else ""))
@@ -629,7 +633,7 @@ class Account:
             self._last_refresh = self.mono()
             status, tok = _request(self.endpoints.token, {
                 "grant_type": "refresh_token", "refresh_token": s["refresh_token"], "client_id": self.client_id},
-                opener=self.opener)                # Offline: queda «inflight» y se sabrá en el siguiente intento
+                opener=self.opener, apikey=self.anon)   # Offline: queda «inflight» y se sabrá en el siguiente intento
             if status == 200:
                 s.pop("inflight", None)
                 self._store(tok, s)
@@ -644,9 +648,9 @@ class Account:
 
     def _authed(self, url: str, **kw) -> tuple[int, dict]:
         """Una petición con el token; si el servidor lo rechaza (401), renueva una vez y repite."""
-        status, d = _request(url, token=self.access_token(), opener=self.opener, **kw)
+        status, d = _request(url, token=self.access_token(), opener=self.opener, apikey=self.anon, **kw)
         if status == 401:
-            status, d = _request(url, token=self.access_token(force=True), opener=self.opener, **kw)
+            status, d = _request(url, token=self.access_token(force=True), opener=self.opener, apikey=self.anon, **kw)
             if status == 401:
                 with self._lock:
                     raise self._dead("ended")
@@ -712,10 +716,10 @@ class Account:
             try:
                 st, tok = _request(self.endpoints.token, {"grant_type": "refresh_token",
                                                           "refresh_token": it["refresh_token"],
-                                                          "client_id": self.client_id}, opener=self.opener)
+                                                          "client_id": self.client_id}, opener=self.opener, apikey=self.anon)
                 if st == 200 and isinstance(tok.get("access_token"), str):
                     st2, _ = _request(self.endpoints.logout + "?scope=local", data={}, token=tok["access_token"],
-                                      opener=self.opener)
+                                      opener=self.opener, apikey=self.anon)
                     if st2 not in (200, 204, 401):
                         left.append(it)
                 elif st >= 400 and st not in (400, 401):
@@ -743,7 +747,7 @@ class Account:
         if s:
             try:
                 status, _ = _request(self.endpoints.logout + "?scope=local", data={}, token=s["access_token"],
-                                     opener=self.opener)
+                                     opener=self.opener, apikey=self.anon)
                 told = status in (200, 204)
             except AccountError:
                 status = 0
