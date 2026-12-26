@@ -136,8 +136,41 @@ class Recorrido(TI.TestVentana):
         self.v._set_doc(None)
         with open(ST.path_of(self.cfg, pid), "w") as f:
             f.write("{")
-        self.assertTrue(self.v.open_project(pid))
+        self.v._fill_menu()
+        next(a for a in self.v.menu.actions() if a.text().startswith("⚠")).trigger()     # sale en la lista, y al abrirlo vuelve
         self.assertEqual(self.v.doc["name"], name)
+
+    def test_pincel_de_fuera_mascara_simbolo_y_texto_siguen_al_reabrir(self):
+        from tests import test_draw_foreign as TF
+        import vector_layer_ops as LO
+        import vector_ops as VO
+        import vector_symbols as VS
+        self.begin()
+        self.v.frame.go("paint")
+        vv = self.host.vector
+        c = vv.canvas
+        self.v.paint.use("pf.ink")
+        p = os.path.join(self.cfg, "a.gbr")
+        with open(p, "wb") as f:
+            f.write(TF.gbr(TF.disc(24)))
+        c.raster.set_brush(c.raster.library.import_file(p)[0]["id"])
+        self.paint_line()
+        a = self.alpha()
+        self.assertGreater(a, 0)
+        t = VM.text("Hola", 200, 200)
+        tx = vv.history.begin("Prueba")
+        n = VRA.raster_nodes(vv.doc)[0]
+        LO.add_paint_mask(tx, vv.doc, n["id"])
+        LO.set_blend(tx, vv.doc, [n["id"]], "multiply")
+        VO.add_node(tx, vv.doc, t, c.active_layer)
+        g = VS.create(tx, vv.doc, [t["id"]], "Rótulo")
+        VS.place(tx, vv.doc, VM.find(vv.doc, g)[0]["symbol"], c.active_layer, 400, 400)
+        tx.commit()
+        self.v.frame.go("sheet")
+        VRA.forget()
+        self.v.frame.go("paint")
+        n = VRA.raster_nodes(vv.doc)[0]
+        self.assertEqual((self.alpha(), n["blend"], bool(n.get("mask")), len(VS.instances(vv.doc))), (a, "multiply", True, 2))
 
     def test_difuminar_se_queda_en_tu_capa(self):
         self.begin()

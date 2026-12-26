@@ -3787,6 +3787,7 @@ class Shell(QMainWindow):
                 self._build_step(env)
         finally:
             if note is not None:
+                note.hide()                # ya: si justo después sale un diálogo, no se queda encima del módulo
                 note.deleteLater()
         return made[env]
 

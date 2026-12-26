@@ -204,9 +204,11 @@ class IllustrationView(QWidget):
         m.clear()
         m.addAction(I.icon("plus", 16), "Empezar otro", lambda: self.frame.go("panel"))
         m.addAction(I.icon("open", 16), "Abrir un archivo…", self.open_file)
-        rows = ST.list_projects(self.cfg)[:12]
-        if rows:
+        rows, bad = ST.list_projects(self.cfg)[:12], ST.STORE.damaged(self.cfg)
+        if rows or bad:
             m.addSeparator()
+        for x in bad:
+            m.addAction(f"⚠ {x['name'] or 'Personaje sin nombre'}  ·  dañado", lambda pid=x["id"]: self.open_project(pid))
         for r in rows:
             a = m.addAction(r["name"] + (f"  ·  {r['character']}" if r.get("character") not in (None, r["name"]) else ""),
                             lambda pid=r["id"]: self.open_project(pid))

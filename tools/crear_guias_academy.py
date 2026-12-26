@@ -1054,6 +1054,12 @@ En **Pintar** los pinceles van por lo que quieres hacer. Al elegir uno pasas tam
 tinta a Tinta. **Pulso firme** tranquiliza la línea, **Simetría** repite lo que dibujas al otro lado y **Girar hoja**
 la pone cómoda para tu mano. En **Herramientas** está todo lo demás de VECTOR.
 
+**Difuminar** trabaja en la capa donde estás: elígela antes. Con un lápiz de tableta, apretar engorda la línea y la goma
+del otro extremo borra.
+
+Lo pintado va dentro de la carpeta de tu personaje. Para llevártelo a otro ordenador, copia la carpeta entera y usa
+**Abrir un archivo…**. Si algo se daña, te lo dice y te ofrece volver a la última copia buena.
+
 ## 8. La hoja del personaje
 **Hoja del personaje** junta sus posturas, sus caras y sus colores. En **Añadir** pones o quitas. Elige qué guardar,
 **Imagen sin fondo (PNG)**, **Hoja del personaje (PDF)** o **Líneas (SVG)**, y pulsa **Guardar…**.
