@@ -1,6 +1,6 @@
 # Revelado más rápido: la limpieza previa (D-452) y la gráfica (D-453)
 
-Medido el 26/12/2026 en el PC de David (12 hilos, Radeon RX 6800) **con el PC muy cargado**: valen las comparaciones, no los segundos sueltos.
+Medido el 26/12/2026 en el PC de David (12 hilos, Radeon RX 6800) **con el PC muy cargado**, salvo el punto 3: valen las comparaciones, no los segundos sueltos.
 Fotos reales leídas solo para sacar números, y las mismas con ruido añadido en memoria para simular ISO altos.
 
 ## 1. La limpieza previa de LibRaw (FBDD)
@@ -41,7 +41,9 @@ Con lo que ya hay instalado: OpenCL, que trae el controlador de AMD, NVIDIA e In
 - **Mide una vez por equipo** cada cuenta sobre una imagen inventada, con la ida y la vuelta, y lo recuerda en
   `%LOCALAPPDATA%\PhootFlow\grafica.json` (otra gráfica u otro controlador: se vuelve a medir). Solo va a la gráfica si tarda menos del
   80 % y da lo mismo: ≤ 1 nivel de 8 bits, salvo como mucho 1 de cada 10 000 valores, los que caen justo entre dos pasos de una tabla.
-- **Si falla o falta memoria**, esa foto sigue con el procesador; tras 3 fallos seguidos se deja hasta abrir PhootFlow otra vez.
+- **Si falla a mitad de una foto**, esa cuenta la hace el procesador y la siguiente vuelve a intentarlo con la gráfica desde cero. Una cuenta
+  que falla 3 veces seguidas se deja hasta abrir PhootFlow otra vez (o apagar y encender el interruptor); las demás siguen. Si lo que
+  falla es la medida, no se guarda: se repite más adelante.
 - **Una cuenta a la vez**: con varias fotos en marcha, las demás esperan. Las imágenes van por franjas.
 - Interruptor: Ajustes › Rendimiento › «Usar la gráfica para revelar». Sin gráfica, sale apagado y lo dice.
 
@@ -54,33 +56,51 @@ Cada cuenta, en una imagen de 2 megapíxeles (ms, con el PC cargado):
 | Limpieza de ruido (NLM) | 392 | 28 | Sí |
 | Perfil de cámara (DCP) | 930 | 224 | Sí |
 | Nitidez en los bordes | 36 | 16 | Sí |
+| Mezclas finales: negros, contraste, saturación y piel | 119 | 16 | Sí |
+| Color del estilo: calidez, tinte, croma y curva | 74 | 6 | Sí |
 | Filtro guiado | 92 | 113 | No: OpenCV no lo acelera |
 
-En una foto real completa de 26 MP, gráfica y procesador se diferencian en **1 nivel como mucho**, y solo en el 0,6 % de los valores.
+El estilo aprendido solo de fotos acabadas sigue en el procesador, porque necesita medir antes la foto entera.
 
-## 3. Antes y después («Como la cámara», fotos de 26 MP, PC cargado)
+En fotos reales completas de 26 MP (3 con «Como la cámara» y 2 con el revelado de siempre), gráfica y procesador se diferencian en
+**1 nivel como mucho**, y solo en el 0,5–1 % de los valores.
 
-| | Segundos por foto |
+**Fallos probados** (`tests/test_gpu.py`), revelando una foto inventada entera: sin memoria, error de OpenCV, error al reservar, al calcular y al
+leer, y un proceso sin OpenCL. La foto sale igual, sin error y sin nada en la consola. Son fallos **simulados**: no se ha llenado la memoria de la
+gráfica ni reiniciado el controlador de verdad.
+
+## 3. Antes y después («Como la cámara», fotos de 26 MP)
+
+Medido a las 4:45–5:13 del 26/12 con el PC casi libre (quedaba alguna prueba pequeña de otras sesiones). 12 fotos por fila con gráfica y 6 sin ella; las de 2
+y 3 a la vez con gráfica, dos rondas. Todo ya sin la limpieza previa. Segundos por foto:
+
+| Fotos a la vez | Solo revelar, procesador | Solo revelar, gráfica |
+|---|---|---|
+| 1 | 18,7 | 5,2 |
+| 2 | 13,7 | 3,0 |
+| **3** | 12,5 | **2,4–2,5** |
+| 4 | — | 2,3 |
+
+| Exportar entera (JPG incluidos) | Segundos por foto |
 |---|---|
-| Exportar entera, antes (medida del encargo, otro momento) | 48,7 |
-| Exportar entera, sin limpieza previa y sin gráfica, de una en una | 35,59 |
-| Exportar entera, sin limpieza previa y **con gráfica**, de una en una | **9,2** |
-| Solo revelar, sin gráfica, 2 a la vez | 18,7 |
-| Solo revelar, con gráfica, 1 a la vez | 7,5 |
-| Solo revelar, con gráfica, **2 a la vez** | **4,6** |
-| Solo revelar, con gráfica, 3 a la vez | 5,2 |
-| Solo revelar, con gráfica, 4 a la vez | 5,0 |
+| Antes de todo (medida del encargo, PC cargado, de una en una) | 48,7 |
+| Procesador, 2 a la vez | 14,4 |
+| Gráfica, 1 a la vez | 5,2 |
+| Gráfica, 2 a la vez | 4,8 |
+| **Gráfica, 3 a la vez** | **3,7** |
 
-**Fotos a la vez:** 2. Con 3 o 4 no se gana nada y se gasta más memoria. Se midió una vez con 8 fotos y otras tareas en marcha, así que la
-diferencia entre 2, 3 y 4 es pequeña: hay que repetirlo con el PC libre antes de cambiar el valor con que nace la ventana (3).
+La fila del procesador, y la de la gráfica de una en una, escribían todas las fotos sobre el mismo archivo de prueba (un descuido de la medida); las de
+2 y 3 se repitieron con un archivo por foto. Los tiempos sirven, pero no afinan décimas.
+
+**Fotos a la vez: 3**, que es lo que ya trae la ventana en un PC como este. Con 4 se gana un 5 % y se gasta más memoria. Con el PC muy cargado salió mejor 2
+(4,6 s por foto, frente a 5,2 con 3 y 5,0 con 4), antes de llevar las mezclas a la gráfica.
 
 ## 4. Qué más podría ir a la gráfica
 
-Lo que queda en el procesador es sobre todo leer el RAW (LibRaw, ≈ 3 s), las mezclas finales de `develop_lin`, el filtro guiado y guardar el JPG.
+Lo que queda en el procesador es sobre todo leer el RAW (LibRaw, ≈ 2 s), el filtro guiado, volver a mezclar la textura fina y guardar el JPG.
 
 | Qué | Cómo | Qué habría que instalar |
 |---|---|---|
-| Mezclas finales, piel y color del estilo | Otra cuenta en `gpu.Program` | Nada |
 | Filtro guiado y desenfoques grandes | Desenfoque propio en OpenCL | Nada |
 | LUT, grano y efectos de película (`night_fx`), tono de Studio | Cuentas propias | Nada |
 | Giro, lente y perspectiva (`remap`) | OpenCV por OpenCL; sin medir | Nada |
@@ -92,5 +112,5 @@ No se ha instalado nada.
 ## Sin comprobar
 
 - Otras marcas (NVIDIA, Intel) y gráficas integradas: el reparto se mide solo, pero no se ha probado en ninguna.
-- Quedarse sin memoria de verdad: se ha probado con un fallo simulado.
-- Una exportación larga de cientos de fotos, y los tiempos con el PC libre.
+- Quedarse sin memoria o un reinicio del controlador de verdad: se han probado simulados.
+- Una exportación larga de cientos de fotos.
