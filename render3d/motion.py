@@ -149,5 +149,19 @@ def export(run) -> str:
     if not photos and os.path.getsize(tmp) < 1000:
         os.remove(tmp)
         raise OSError("No se ha podido escribir el vídeo: comprueba que queda sitio en el disco")
+    if not photos and _length(tmp) < n:                                        # sin sitio, el vídeo se queda cortado y nadie avisa
+        os.remove(tmp)
+        raise OSError("El vídeo se ha quedado cortado: comprueba que queda sitio en el disco y vuelve a hacerlo")
     os.rename(tmp, path)
     return path
+
+
+def _length(path: str) -> int:
+    """Los fotogramas que se leen de verdad hasta el último; 0 si no se abre."""
+    import cv2
+    v = cv2.VideoCapture(path)
+    try:
+        n = int(v.get(cv2.CAP_PROP_FRAME_COUNT)) if v.isOpened() else 0
+        return n if n > 0 and v.set(cv2.CAP_PROP_POS_FRAMES, n - 1) and v.read()[0] else 0
+    finally:
+        v.release()

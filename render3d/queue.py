@@ -21,6 +21,7 @@ import time
 from ai_core.jobs import CANCELLED, DONE, FAILED, Cancelled, Job, JobQueue
 
 import flow_store as FS
+from textos import claro
 from render3d import scene as SC
 from render3d import scene_doc as SD
 from render3d import still as ST
@@ -257,7 +258,7 @@ class Queue:
                 except Cancelled:
                     raise
                 except Exception as e:                         # una salida que falla no para las demás
-                    t["error"] = str(e) or type(e).__name__
+                    t["error"] = claro(e)
                     job.warn(f"{t['name']}: {t['error']}")
                     continue
                 t.update(done=True, error="", seconds=round(time.time() - t0, 2))

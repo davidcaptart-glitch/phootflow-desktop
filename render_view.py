@@ -117,11 +117,13 @@ class RenderView(QWidget):
         self.mat_id = ""                            # material de la escena que se está viendo
         self.brush = ""                             # material de la biblioteca con el que se pinta
         self.through = False
+        self._unsaved, self._why = False, ""        # el último guardado no se pudo, y por qué
         self.job_id = ""                            # el último render, en curso o acabado
         self.compare_got: dict = {}                 # lo leído de un modelo que cambió: {modelo: read()}
         self.states: dict[str, str] = {}
         self._solo: list | None = None
         self._opened = False
+        self._unsaved, self._why = False, ""        # el último guardado no se pudo, y por qué
         self._resume = False                        # al enseñarse por primera vez, abrir la última escena
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
@@ -229,23 +231,45 @@ class RenderView(QWidget):
         else:
             self.ui.say(tr("No hay nada que rehacer"), 1800)
 
-    def save_now(self, version: bool = False) -> None:
+    def save_now(self, version: bool = False) -> bool:
+        """False si no se ha podido: el aviso grande sale una vez y se sigue intentando."""
         self._save.stop()
         if self.fresh or not (self.hist.dirty() or version):
-            return
+            return True
         try:
             SD.STORE.save(self.cfg, self.doc, version=version)
             self.hist.mark_saved()
-        except OSError as e:
-            self._warn(tr("No se ha podido guardar la escena: ") + claro(e))
+        except (OSError, ValueError) as e:
+            self._why = tr("No se ha podido guardar la escena: ") + claro(e)
+            (self.ui.say if self._unsaved else self._warn)(self._why)
+            self._unsaved = True
+            self._save.start(20_000)
+            return False
+        self._unsaved = False
+        self._save.setInterval(1500)
+        return True
+
+    def _leave(self) -> bool:
+        """Antes de poner otra escena en su lugar: la de ahora, guardada. Si no se puede, se pregunta."""
+        self._unsaved = True                        # el aviso es la pregunta
+        if self.save_now():
+            self._unsaved = False
+            return True
+        ok = self._ask(self._why + "\n\n" + tr("Si sigues, se pierde lo que has hecho desde la última vez que se guardó. ¿Seguir?"))
+        if ok:
+            self._save.stop()
+            self._unsaved = False
+        return ok
 
     def new_scene(self) -> None:
-        self.save_now()
+        if not self._leave():
+            return True
         self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
         self._shown()
 
     def open_id(self, pid: str) -> bool:
-        self.save_now()
+        if not self._leave():
+            return False
         try:
             doc, note = SD.STORE.open(self.cfg, pid)
         except (OSError, ValueError) as e:
@@ -289,17 +313,24 @@ class RenderView(QWidget):
     def duplicate(self) -> None:
         if self.fresh:
             return
-        self.save_now()
-        self.open_id(SD.STORE.duplicate(self.cfg, self.doc)["id"])
+        if not self.save_now():
+            return
+        try:
+            new = SD.STORE.duplicate(self.cfg, self.doc)["id"]
+        except (OSError, ValueError) as e:
+            self._warn(tr("No se ha podido hacer la copia: ") + claro(e))
+            return
+        self.open_id(new)
 
     def open_path(self, path: str) -> bool:
         """Lo que llega de fuera: una escena, un modelo, una foto 360° o un proyecto de FASHION o SIGNAGE."""
         ext = os.path.splitext(path)[1].lower()
         if ext == SD.EXT:
-            mine = os.path.normcase(os.path.abspath(path))
-            row = next((r for r in self.scenes() if os.path.normcase(os.path.abspath(SD.STORE.path_of(self.cfg, r["id"]))) == mine), None)
+            home = os.path.dirname(os.path.abspath(path))
+            if os.path.normcase(os.path.dirname(home)) == os.path.normcase(os.path.abspath(SD.STORE.projects_dir(self.cfg))):
+                return self.open_id(os.path.basename(home))     # una de aquí: aunque esté dañada, se abre su última versión
             try:
-                return self.open_id(row["id"] if row else SD.STORE.import_file(self.cfg, path)["id"])
+                return self.open_id(SD.STORE.import_file(self.cfg, path)["id"])
             except (OSError, ValueError) as e:
                 self._warn(claro(e))
                 return False
@@ -328,13 +359,16 @@ class RenderView(QWidget):
             self._opened = True
             rows = self.scenes() if self.fresh else []
             if rows:                                  # por donde se dejó
+        self._unsaved = False                         # la última ocasión: si no se puede, se dice bien claro
                 self._resume = True
+        self._save.stop()
                 QTimer.singleShot(0, lambda: self._resume and self.fresh and self.open_id(rows[0]["id"]))
         else:
             QTimer.singleShot(0, self.check_links)    # puede haber cambiado en su módulo
 
     def shutdown(self) -> None:
-        self.save_now()
+        if not self._leave():
+            return
         if self._queue is not None:
             self._queue.shutdown()
         self.ui.release()
@@ -391,7 +425,7 @@ class RenderView(QWidget):
             ended.append(1)
             self.busy.emit("")
             if err:
-                self._warn(str(err))
+                self._warn(claro(err))
             elif self.doc["id"] == pid:               # si ya hay otra escena abierta, no se mete en ella
                 mids, notes = [], []
                 for g in got:
@@ -509,7 +543,7 @@ class RenderView(QWidget):
         def done(got, err):
             self.busy.emit("")
             if err:
-                self._warn(str(err))
+                self._warn(claro(err))
             elif self.doc["id"] == pid:
                 self.compare_got[mid] = got
                 then(got)
@@ -1039,8 +1073,13 @@ class RenderView(QWidget):
             many = self.doc["shots"] if all_shots else [s]
             tasks = [Q.task(x, d, o["quality"], o["format"], (f"{name} · {x['name']}" if len(many) > 1 else name)
                             + (tr(" · zona") if x.get("region") else ""), label=kw["label"]) for x in many]
-        self.save_now()
-        self.job_id = self.queue.add(self.doc, tasks).id
+        if not self._leave():
+            return False
+        try:
+            self.job_id = self.queue.add(self.doc, tasks).id
+        except OSError as e:
+            self._warn(tr("No se ha podido empezar: ") + claro(e))
+            return False
         self.ui.show_tab("result")
         self.changed.emit()
         return True
@@ -1069,7 +1108,7 @@ class RenderView(QWidget):
             self.ui.job_values(j)
             if j.is_final:
                 if j.status == "failed":
-                    self._warn(j.message or (j.warnings[-1] if j.warnings else tr("No se ha podido hacer.")))
+                    self._warn((j.warnings[-1] if j.warnings else j.message) or tr("No se ha podido hacer."))
                 self.changed.emit()
 
     def renders(self) -> list[dict]:
@@ -1124,7 +1163,9 @@ class RenderView(QWidget):
         """«Guardar imagen…»: una copia donde se diga, también en otro formato."""
         ext = os.path.splitext(r["path"])[1]
         if os.path.isdir(r["path"]):
+        self._unsaved = False                         # la última ocasión: si no se puede, se dice bien claro
             d = QFileDialog.getExistingDirectory(self, tr("Carpeta donde copiar las fotos"))
+        self._save.stop()
             if not d:
                 return ""
             dst = Q.free_path(d, os.path.basename(r["path"]), "").rstrip(".")

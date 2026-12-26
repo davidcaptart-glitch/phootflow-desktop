@@ -437,8 +437,8 @@ def scene(cfg: str, b: dict, m: dict) -> tuple[dict, tuple]:
             for j in range(6 if k2 == 0 else 1):
                 f, r = _box(85, 55, .5)
                 M = _rot("y", a + j * .7, (x, .5 + j * .55 + (0 if k2 == 0 else 4), zz)) @ _rot("x", -90, (0, 0, 27.5))
-                B.obj(f, B.mat(im=im, roughness=.7), M)
-                B.obj(r, B.mat("#FFFFFF", roughness=.8), M)
+                B.obj(f, B.mat(im=im, roughness=.7), M, "Tarjeta (delante)" if k2 else f"Tarjeta (detrás) {j + 1}")
+                B.obj(r, B.mat("#FFFFFF", roughness=.8), M, "Canto de la tarjeta" if k2 else f"Canto de la tarjeta {j + 1}")
         view = VIEWS["card"]
     elif k == "mug":
         B.floor()
@@ -448,14 +448,14 @@ def scene(cfg: str, b: dict, m: dict) -> tuple[dict, tuple]:
         lw = w * min(m.get("width", 60), MAX_WIDTH["mug"]) / (2 * math.pi * R_)
         cy = {"high": h * .38, "low": h * .62}.get(m.get("place"), h / 2)
         im = _canvas(w, h, color[:7], lambda p: lpath and _place_logo(p, lpath, w / 2, cy, lw))
-        B.obj(_lathe([(R_, 3), (R_, H - 2)], 128, H, math.pi), B.mat(im=im, roughness=.18, clearcoat=.8))
+        B.obj(_lathe([(R_, 3), (R_, H - 2)], 128, H, math.pi), B.mat(im=im, roughness=.18, clearcoat=.8), name="Taza")
         li = B.mat(color[:7], roughness=.18, clearcoat=.8)
-        B.obj((*_lathe([(0, 0), (R_ - 4, 0), (R_ - 1, 1), (R_, 3)], 128)[:2], None), li)
+        B.obj((*_lathe([(0, 0), (R_ - 4, 0), (R_ - 1, 1), (R_, 3)], 128)[:2], None), li, name="Base de la taza")
         B.obj((*_lathe([(R_, H - 2), (R_ - .6, H - .5), (R_ - 1.8, H), (R_ - 3, H - .6), (R_ - 3.6, H - 2),
-                        (R_ - 3.6, 6), (0, 5)], 128)[:2], None), li)
-        B.obj((*_lathe([(R_ - 3.7, H - 14), (0, H - 14)], 128)[:2], None), B.mat("#3A2115", roughness=.08))
+                        (R_ - 3.6, 6), (0, 5)], 128)[:2], None), li, name="Interior de la taza")
+        B.obj((*_lathe([(R_ - 3.7, H - 14), (0, H - 14)], 128)[:2], None), B.mat("#3A2115", roughness=.08), name="Café")
         t = np.linspace(-.5, .5, 40) * math.pi * 1.12
-        B.obj(_tube(np.stack([R_ - 3 + 30 * np.cos(t), H / 2 + 29 * np.sin(t), 0 * t], 1), (4.6, 7.2)), li)
+        B.obj(_tube(np.stack([R_ - 3 + 30 * np.cos(t), H / 2 + 29 * np.sin(t), 0 * t], 1), (4.6, 7.2)), li, name="Asa")
         view = VIEWS["mug"]
     elif k == "bag":
         B.floor(0, -120)
@@ -475,22 +475,22 @@ def scene(cfg: str, b: dict, m: dict) -> tuple[dict, tuple]:
         for s, mm in ((1, mf), (-1, mr)):
             z = s * (32 * bulge + wr * bulge + .5)
             B.obj((np.stack([x, y, z], -1).reshape(-1, 3), T if s > 0 else T[:, ::-1],
-                   np.stack([u, 1 - v], -1).reshape(-1, 2)), mm)
+                   np.stack([u, 1 - v], -1).reshape(-1, 2)), mm, name="Bolsa (delante)" if s > 0 else "Bolsa (detrás)")
         for s in (1, -1):
             t = np.linspace(0, math.pi, 60)
             B.obj(_tube(np.stack([66 * np.cos(t), H - 40 + 40 * np.minimum(1, np.sin(t) * 4) + 150 * np.sin(t) ** .8,
-                                  s * (17 - 12 * np.sin(t))], 1), (13, 1.4)), mr)
+                                  s * (17 - 12 * np.sin(t))], 1), (13, 1.4)), mr, name="Asa delantera" if s > 0 else "Asa trasera")
         view = VIEWS["bag"]
     elif k == "poster":
         FW, FH = 297, 420
         B.floor(-260, -9)
         f, _r = _box(FW, FH, 1)
         page = _page_image(cfg, b, "poster", 0, 1.0)
-        B.obj(f, B.mat(im=page, roughness=.6))
+        B.obj(f, B.mat(im=page, roughness=.6), name="Cartel")
         frame = B.mat("#2A221C", roughness=.5)
-        for w, h, x, y in ((FW + 24, 12, 0, -12), (FW + 24, 12, 0, FH), (12, FH, -FW / 2 - 6, 0), (12, FH, FW / 2 + 6, 0)):
-            for g in _box(w, h, 18):
-                B.obj(g, frame, _rot("x", 0, (x, y, 0)))
+        for side, w, h, x, y in (("abajo", FW + 24, 12, 0, -12), ("arriba", FW + 24, 12, 0, FH), ("izquierda", 12, FH, -FW / 2 - 6, 0), ("derecha", 12, FH, FW / 2 + 6, 0)):
+            for g, what in zip(_box(w, h, 18), ("Marco", "Canto del marco")):
+                B.obj(g, frame, _rot("x", 0, (x, y, 0)), f"{what}, {side}")
         view = VIEWS["poster"]
     elif k == "laptop":
         B.floor()
@@ -498,24 +498,24 @@ def scene(cfg: str, b: dict, m: dict) -> tuple[dict, tuple]:
         im = _web(b)
         al = B.mat("#B9BCC2", roughness=.35, metallic=.9)
         ne = B.mat("#0B0C0F", roughness=.3)
-        for g in _box(316, 7, 218):
-            B.obj(g, al, _rot("x", 0, (0, 2, 0)))
+        for g, what in zip(_box(316, 7, 218), ("Base del portátil", "Canto de la base")):
+            B.obj(g, al, _rot("x", 0, (0, 2, 0)), what)
         for i in range(5):
             for j in range(13):
-                for g in _box(17.5, .8, 15.5):
-                    B.obj(g, ne, _rot("x", 0, (-126 + j * 21, 9, -72 + i * 19)))
-        for g in _box(104, .3, 62):
-            B.obj(g, B.mat("#A6A9B0", roughness=.4, metallic=.8), _rot("x", 0, (0, 9, 66)))
+                for g, what in zip(_box(17.5, .8, 15.5), ("Tecla", "Canto de la tecla")):
+                    B.obj(g, ne, _rot("x", 0, (-126 + j * 21, 9, -72 + i * 19)), f"{what} {i * 13 + j + 1}")
+        for g, what in zip(_box(104, .3, 62), ("Panel táctil", "Canto del panel táctil")):
+            B.obj(g, B.mat("#A6A9B0", roughness=.4, metallic=.8), _rot("x", 0, (0, 9, 66)), what)
         M = _rot("x", -16, (0, 8, -106))
-        for g in _box(316, 206, 4):
-            B.obj(g, al, M)
-        for g in _box(312, 202, .4):
-            B.obj(g, ne, M @ _rot("x", 0, (0, 2, 2.3)))
+        for g, what in zip(_box(316, 206, 4), ("Tapa", "Canto de la tapa")):
+            B.obj(g, al, M, what)
+        for g, what in zip(_box(312, 202, .4), ("Borde de la pantalla", "Canto de la pantalla")):
+            B.obj(g, ne, M @ _rot("x", 0, (0, 2, 2.3)), what)
         f, _r = _box(300, 187.5, .2)
         scr = SC.add_material(B.sc, SC.material(color="#000000", roughness=.35, emissive="#FFFFFF",
                                                 emissive_strength=.92,
                                                 maps={"emissive": SC.add_texture(B.sc, _png(im), wrap="clamp")}))
-        B.obj(f, scr, M @ _rot("x", 0, (0, 9, 2.8)))
+        B.obj(f, scr, M @ _rot("x", 0, (0, 9, 2.8)), "Pantalla")
         view = VIEWS["laptop"]
     elif k == "tshirt":
         import fashion_design as DZ

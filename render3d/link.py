@@ -508,6 +508,12 @@ def update(doc: dict, blobs, mid: str, got: dict | None = None) -> list[str]:
     """Trae lo de ahora. `got` = lo de `read`; en un archivo importado no hace falta."""
     if got is None:
         return MI.update(doc, blobs, mid)
+    if source(doc, mid).get("kind") == "mockup":            # las de antes se llamaban todas «pieza»: lo cambiado en ellas las sigue, por su orden
+        old = [n for n in doc["nodes"] if n.get("model") == mid and n["id"] != doc["models"][mid]["root"]]
+        new = list(MI._paths(got["scene"]["nodes"]).values())
+        if len(old) == len(new) and all(str(n.get("src")).startswith("pieza") for n in old):
+            for n, s in zip(old, new):
+                n["src"] = s
     gone = MI.replace(doc, blobs, mid, got["scene"])
     doc["models"][mid]["source"] = got["source"]
     return got["notes"] + [f"Ya no está «{g}»." for g in gone]

@@ -252,6 +252,30 @@ class Marca(unittest.TestCase):
         SD.STORE.save(self.cfg, doc)
         self.assertTrue(LK.has_mockup(SD.STORE.load(self.cfg, doc["id"])))
 
+    def test_every_piece_has_a_name_anyone_understands(self):
+        for kind in self.MK.KINDS:
+            if kind == "tshirt":                                                  # los nombres de la prenda son de FASHION
+                continue
+            sc, _v = self.MK.scene(self.cfg, self.b, self.MK.new(kind, self.b))
+            names = [n["name"] for n in sc["nodes"]]
+            self.assertEqual(len(set(names)), len(names), kind)
+            self.assertFalse([n for n in names if n.startswith("pieza")], kind)
+
+    def test_a_scene_from_before_the_names_keeps_what_was_changed(self):
+        doc, blobs, mid = self.bring()
+        root = doc["models"][mid]["root"]
+        old = [n for n in doc["nodes"] if n.get("model") == mid and n["id"] != root]
+        for i, n in enumerate(old):                                               # como se guardaba antes
+            n["name"], n["src"] = "pieza", "pieza" + (f"#{i + 1}" if i else "")
+        ids = [n["id"] for n in old]
+        old[0]["visible"] = False
+        notes = LK.update(doc, blobs, mid, LK.read(self.cfg, LK.source(doc, mid)))
+        now = [n for n in doc["nodes"] if n.get("model") == mid and n["id"] != root]
+        self.assertEqual(notes, [])
+        self.assertEqual([n["id"] for n in now], ids)
+        self.assertFalse(now[0]["visible"])
+        self.assertEqual(now[0]["name"], "Bolsa (delante)")
+
     def test_moving_the_logo_in_brand_is_not_a_brand_change(self):
         doc, _blobs, mid = self.bring()
         self.MK.save(self.cfg, self.b["id"], [{**self.m, "width": 200}])
