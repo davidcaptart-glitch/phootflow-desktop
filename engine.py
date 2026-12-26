@@ -643,6 +643,25 @@ def camera_profile_for(path: str, name: str | None = None) -> "dcp.Profile | Non
     return dcp.find(mk, mo, name)
 
 
+RAW_CLEAN_FROM = 4.0    # niveles de 8 bits: por debajo, la limpieza previa de LibRaw no se nota (docs/hoja_de_ruta/gpu.md)
+
+
+def raw_noise(r) -> float:
+    """El ruido que trae el RAW ya abierto, visto con su exposición (niveles de 8 bits). Se mide en el verde del sensor, así que da lo mismo
+    quién lo revele: EVENTS, STUDIO, GRAPHICS o la carpeta en directo. No vale el ISO: una foto oscura a ISO 640 puede traer más
+    ruido que una clara a 3200. Si no se puede medir, infinito (se limpia, como siempre)."""
+    try:
+        ys, xs = np.argwhere(r.raw_colors_visible[:2, :2] == 1)[0]
+        lo = float(np.mean(r.black_level_per_channel))
+        g = r.raw_image_visible[ys::2, xs::2]
+        lin = lambda a: np.repeat((np.maximum(a.astype(np.float32) - lo, 0) / max(float(r.white_level) - lo, 1))[..., None], 3, -1)  # noqa: E731
+        ev = estimate_ev(lin(g[::4, ::4]))[0]
+        h, w = g.shape
+        return noise_sigma(tone(lin(g[max(0, h // 2 - 384):h // 2 + 384, max(0, w // 2 - 384):w // 2 + 384]), ev)[..., 0]) * 255
+    except Exception:  # noqa: BLE001 — un sensor raro
+        return math.inf
+
+
 def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "", clip: bool = True,
                  scene: bool = False) -> np.ndarray:
     pr = None
@@ -673,8 +692,9 @@ def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "",
         else:
             pat = r.raw_pattern
             bayer = pat is not None and pat.shape == (2, 2)  # X-Trans (Fuji), Foveon…: su propio revelado
-            extra = dict(demosaic_algorithm=rawpy.DemosaicAlgorithm.DHT,
-                         fbdd_noise_reduction=rawpy.FBDDNoiseReductionMode.Full) if bayer else {}
+            extra = dict(demosaic_algorithm=rawpy.DemosaicAlgorithm.DHT) if bayer else {}
+            if bayer and raw_noise(r) > RAW_CLEAN_FROM:
+                extra["fbdd_noise_reduction"] = rawpy.FBDDNoiseReductionMode.Full
             rgb = r.postprocess(**extra, **kw)
     x = rgb.astype(np.float32) / 65535.0
     if neutral is not None:  # RGB de la cámara ya equilibrado -> perfil DCP -> sRGB lineal
