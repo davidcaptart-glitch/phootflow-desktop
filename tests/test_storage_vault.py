@@ -365,15 +365,81 @@ class Files(Base):
         self.assertEqual(open(src, "rb").read(), data)                   # el original, intacto
 
     def test_off_and_not_wired(self):
+        """Solo la pantalla de la clave (oculta) lo usa; que apagada no hace nada se comprueba en `OffScreen`."""
         self.assertFalse(V.ENABLED)
         import glob
+        import re
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        users = [p for p in glob.glob(os.path.join(root, "**", "*.py"), recursive=True)
-                 if "tests" not in p.split(os.sep) and not p.endswith(os.path.join("storage", "vault.py"))
-                 and "storage.vault" in open(p, encoding="utf-8", errors="replace").read()]
-        self.assertEqual(users, [])
+        uses = re.compile(r"^\s*(from\s+storage\.vault\s+import|import\s+storage\.vault|from\s+storage\s+import\s+[^#\n]*\bvault\b)", re.M)
+        users = []
+        for p in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
+            if "tests" not in p.split(os.sep) and not p.endswith(os.path.join("storage", "vault.py")):
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    if uses.search(f.read()):
+                        users.append(os.path.relpath(p, root))
+        self.assertEqual(users, ["usuario_clave_ui.py"])
         from tools import compilar
         self.assertIn("storage.vault", compilar.modules())               # el build lo lleva (y cryptography con él)
+
+
+class OffScreen(unittest.TestCase):
+    """Con `ENABLED = False` (el de verdad, sin cambiarlo aquí) la pantalla de la clave no hace nada, ni con una llave ya en la carpeta."""
+
+    def check(self, with_key: bool):
+        import tests._qt_env  # noqa: F401
+        from PySide6.QtWidgets import QApplication
+        import usuario_clave_ui as UK
+        import usuario_ui as UU
+        from tests.test_usuario_cuenta import FakeShell
+        self.assertFalse(V.ENABLED)
+        app = QApplication.instance() or QApplication([])
+        cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg, True)
+        with open(os.path.join(cfg, "trabajo.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        if with_key:
+            V.Vault(cfg, "ana", argon=FAST).create("luz2026")
+        sh = FakeShell(cfg)
+        ctl = UU.Ctl(sh, cfg)
+        sh.s.setValue(UK.AFTER_KEY, 5)                                   # aunque se pidiera bloquear a los 5 minutos
+        sh.s.sync()
+
+        def files():
+            out = {}
+            for d, _s, names in os.walk(cfg):
+                for n in names:
+                    with open(os.path.join(d, n), "rb") as f:
+                        out[os.path.relpath(os.path.join(d, n), cfg)] = f.read()
+            return out
+
+        before, seen = files(), set(app.topLevelWidgets())
+        UK._VAULTS.clear()
+        hello, vault, dialog = mock.MagicMock(), mock.MagicMock(), mock.MagicMock()
+        with mock.patch.object(V, "HELLO", hello), mock.patch.object(V, "Vault", vault), mock.patch.object(UK, "KeyDialog", dialog), \
+                mock.patch.object(UK, "_Session") as session:
+            self.assertFalse(UK.ready(cfg))
+            self.assertTrue(UK.at_start(cfg))                            # sigue sin preguntar
+            lock = UK.install(ctl)
+            lock.idle = lambda: 10 ** 6
+            app.processEvents()
+            lock.check()
+            lock.lock()
+            app.processEvents()
+            entries = [k for k, _t in ctl.entries()]
+            lock.timer.stop()
+        self.assertNotIn("lock", entries)
+        self.assertEqual((lock.locked, lock.covers, lock.dialog), (False, [], None))
+        self.assertEqual([w for w in app.topLevelWidgets() if w not in seen and w.isVisible()], [])
+        self.assertEqual(hello.mock_calls, [])                           # ni una llamada a Windows Hello
+        self.assertEqual(vault.mock_calls, [])                           # ni llave, ni clave, ni cifrar
+        self.assertEqual((dialog.mock_calls, session.mock_calls, UK._VAULTS), ([], [], {}))
+        self.assertEqual(files(), before)                                # ni un archivo nuevo ni cambiado
+
+    def test_without_a_key(self):
+        self.check(False)
+
+    def test_even_with_a_key_already_there(self):
+        self.check(True)
 
 
 if __name__ == "__main__":
