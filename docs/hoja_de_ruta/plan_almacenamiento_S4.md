@@ -418,3 +418,39 @@ real de LIBRARY en los dos equipos.
 - El paso «Tu cuenta» cuando hay servidor.
 - Pendiente, si hay sitio (no hecho): logo y nombre del negocio en la entrada, formato de exportación, «¿Qué
   haces?» (oficio) y monitores.
+
+## D-447: lo de cada persona (motor hecho, 26/12/2026; la pantalla espera a la lámina)
+
+**Datos por persona** (`storage/home.py`):
+- `data()` da la carpeta de la persona activa: `user_root`, con `usuarios.json` en la del equipo.
+  - Con una persona (o ninguna), la de siempre, sin mover nada.
+  - La primera cuenta que entra (`user_for`) se queda con esa carpeta.
+  - Las demás van en `usuarios/<id>/`, y su carpeta de trabajo de fábrica es «PhootFlow - <nombre>».
+- Lo del equipo es de todas (`MACHINE`): modelos, licencia, servidor de la cuenta, perfiles de color y de lente.
+- Cuelga de la persona todo lo demás: catálogo de LIBRARY, recientes, atajos, marcas, plantillas, historial,
+  personas conocidas, colaboración, nubes y cola de subida.
+
+**Cambiar de persona** (`switch_user`):
+- Primero cierra lo abierto (`close`).
+- Luego para el espejo, la cola y el historial de la anterior (`stop_running`) y apunta la nueva.
+- Lo de la anterior no sube nunca mientras otra está activa (`left`: lo comprueban la cola, el espejo y el modo
+  Nube en cada vuelta).
+- Hay que volver a abrir PhootFlow.
+- `usuarios/` está protegido: el espejo de la primera persona no ve lo de las demás aunque viva dentro.
+
+**Firma en COLLABORATION** (`collab/identity.py`):
+- Comentarios, decisiones, aprobaciones, propuestas, hitos y ramas quedan con «account:<id>».
+- La bandeja es la de esa persona.
+- Lo de antes («Tú») se liga a su dueño preguntando (`needs_claim` → `claim`/`decline`), sin reescribir la actividad.
+- Otra persona no decide por otra cuenta ni aprueba en nombre de nadie.
+- Sin cuenta, como hoy.
+
+Pruebas: `tests/test_storage_users.py` (dos personas en el mismo equipo: B no ve ni sube nada de A, y al volver A
+lo tiene todo) y `tests/test_collab_identity.py`.
+
+De paso: una base de datos dañada ya no para el espejo. Se deja como está, sin subirla ni pisarla (`Result.damaged`).
+
+Falta, con la lámina (la hace dtf): la pantalla para elegir persona y la pregunta de «ligar lo de antes». Además:
+- Los recientes de la bienvenida, el modo de entrada y otros ajustes viven en QSettings (registro de Windows,
+  uno por usuario de Windows): para separarlos por persona hay que darles una clave por persona.
+- Con la cuenta ya no hace falta pedir la licencia por persona.

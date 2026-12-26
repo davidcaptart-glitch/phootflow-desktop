@@ -40,6 +40,7 @@ ROOT = "PhootFlow"
 WORK = "Trabajo"                     # lo que no tiene copia de seguridad propia: PhootFlow/Trabajo/<área>
 TRASH = "Papelera de PhootFlow"       # lo quitado en un equipo, apartado en la nube (nunca borrado)
 DB_EXT = (".db", ".sqlite")
+DAMAGED = "damaged"
 SKIP_NAMES = {"thumbs.db", "desktop.ini"}
 SKIP_DIRS = {"cache", "caché", "versiones anteriores", ".antes_de_volver", "__pycache__"} | set(SY.SKIP_DIRS)
 SKIP_SUFFIX = (".part", ".tmp", ".lock", "-wal", "-shm", "-journal", ".desde-la-nube")
@@ -250,6 +251,7 @@ class Result:
     down: list = field(default_factory=list)
     conflicts: list = field(default_factory=list)      # (área, ruta relativa, copia al lado)
     aside: list = field(default_factory=list)          # quitados en un lado y apartados en el otro
+    damaged: list = field(default_factory=list)        # bases de datos que no se pueden leer: se dejan como están
     same: int = 0
     stopped: str = ""                                  # «full» · «offline» · «revoked» · «» (terminó)
     message: str = ""
@@ -330,7 +332,10 @@ class Mirror:
         if b and b[1] == st.st_size and b[2] == round(st.st_mtime, 3) and b[3]:
             return b[3]
         if path.lower().endswith(DB_EXT):
-            return "db:" + _db_signature(path)
+            try:
+                return "db:" + _db_signature(path)
+            except sqlite3.DatabaseError:
+                return DAMAGED                          # dañada: ni sube ni se pisa con la de la nube
         eb = export_bytes(path)
         return _md5_bytes(eb) if eb is not None else SY.md5_of(path)
 
@@ -377,6 +382,9 @@ class Mirror:
         from storage import config as SC
         cfg = self.cfg if self.cfg is not None else SC.load(self.cfg_dir)
         res = Result()
+        if H.left(self.cfg_dir):                            # D-447: es de otra persona, ya no activa
+            res.stopped, res.message = "user", "Ha cambiado la persona: lo de antes no se sube"
+            return res
         try:
             self._top = root_of(cfg)
             changed = self._collect(cfg)
@@ -468,6 +476,9 @@ class Mirror:
             if b and b[3] == "pending":                 # una base de datos bajada que espera a que se abra PhootFlow
                 continue
             L = self._local_md5(lp, rp) if rel in local else None
+            if L == DAMAGED:
+                res.damaged.append((a.key, rel))
+                continue
             R = self._call(self.prov.md5, rp) if rel in remote else None
             if freed and L is None:
                 continue

@@ -133,6 +133,8 @@ class Loop:
 
     def _run(self) -> None:
         while not self.stop_ev.is_set():
+            if H.left(self.cfg_dir):                        # D-447: otra persona: nunca a la nube de otra
+                break
             if not SY.held():                               # Events analiza o exporta: espera
                 m = MR.Mirror(self.cfg_dir, self.provider, account=self.account)
                 try:

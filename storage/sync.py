@@ -487,6 +487,9 @@ class SyncQueue:
         """Hace la siguiente tarea. False si no había ninguna o si hay que ceder el paso (`held`)."""
         if held():
             return False
+        from storage import home as H
+        if H.left(self.cfg_dir):                            # D-447: nunca lo de una persona con otra activa
+            return False
         t = self._next()
         if t is None:
             return False
@@ -534,7 +537,10 @@ class SyncQueue:
             self._thread = None
 
     def _loop(self) -> None:
+        from storage import home as H
         while not self._stop.is_set():
+            if H.left(self.cfg_dir):                        # D-447: cambió la persona: lo suyo no sube más
+                break
             try:
                 busy = self.run_once()
             except Exception:

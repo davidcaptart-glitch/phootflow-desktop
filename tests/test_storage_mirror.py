@@ -290,6 +290,15 @@ class Mirror(Base):
         self.assertFalse(self.sync("B").up)
 
     # ---------------------------------------------------------------- liberar sitio
+    def test_damaged_database_is_left_alone(self):
+        bad = write(self.p("A", "dtf/proyectos/j1/datos.db"), b"esto no es una base de datos")
+        write(self.p("A", "diseños/cartel.json"), "bien")
+        r = self.sync("A")
+        self.assertTrue(r.ok, r.message)                          # lo demás sube
+        self.assertEqual([rel for _k, rel in r.damaged], ["j1/datos.db"])
+        self.assertNotIn("datos.db", {k for k in self.cloud()})
+        self.assertEqual(read(bad), b"esto no es una base de datos")   # ni se toca
+
     def test_free_space_and_bring_back(self):
         p = self.p("A", "vectores/recursos/foto.jpg")
         write(p, b"JPG")
