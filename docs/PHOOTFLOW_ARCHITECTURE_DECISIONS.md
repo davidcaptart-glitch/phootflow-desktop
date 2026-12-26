@@ -472,6 +472,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-463 | **La licencia sale sola de lo que cada uno pide o paga:** al entrar en PhootFlow con el usuario se comprueba en el servidor y se enseña lo contratado; la clave queda para las licencias de antes. La de David, para 2 PC. | Pedido por David (26/12/2026) |
 | D-464 | **La clave de PhootFlow se recuerda en ese equipo y se vuelve a pedir de vez en cuando** (cambia «en cada apertura» de D-449). Se enciende sin esperar al cifrado, que sigue apagado (D-450). Propuesto: cada 15 días, a elegir en Ajustes, y siempre si en el PC hay más de una persona, al bloquear o al salir. | Pedido por David (26/12/2026); los plazos, propuestos |
 | D-465 | **Precios confirmados** (cierra lo pendiente de D-270/D-271): 12,95 € al mes por familia, 4,95 € por espacio y 43 € la suite completa. No se cobra a nadie hasta abrir la venta: faltan Stripe en modo real, las condiciones y la privacidad. | Confirmados por David (26/12/2026) |
+| D-466 | **Entrar con correo y contraseña dentro del propio PhootFlow; el navegador, solo para registrarse** (cambia ID-07 y lo de confirmar en el navegador de D-448 y D-449). La contraseña no se guarda nunca; el límite de intentos lo pone el servidor. Hasta que esté, se entra por el navegador. | Pedido por David (26/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
