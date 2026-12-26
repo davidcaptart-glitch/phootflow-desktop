@@ -145,8 +145,18 @@ def check_server(url: str) -> str:
 
 
 def read_config(cfg_dir: str) -> dict:
+    p = os.path.join(cfg_dir, CONFIG)
+    if not os.path.isfile(p):                  # el servidor es del equipo: la otra persona lo lee de ahí (D-447)
+        try:
+            from storage import home as H
+            q = os.path.join(H.base(), CONFIG)
+            in_base = os.path.normcase(os.path.abspath(cfg_dir)).startswith(
+                os.path.normcase(os.path.join(H.base(), H.USERS_DIR)) + os.sep)
+            p = q if in_base else p
+        except Exception:  # noqa: BLE001
+            pass
     try:
-        with open(os.path.join(cfg_dir, CONFIG), encoding="utf-8") as f:
+        with open(p, encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
@@ -515,6 +525,7 @@ class Account:
             self._store(tok, None)
             self._revoked = False
         self._emit("signed_in")
+        _storage("signed_in", self.cfg_dir)              # la dueña: su nube sigue; otra persona: nada (D-448)
         if before and (before.get("person") or {}).get("id") != new_id:
             self._emit("account_changed")
         try:
@@ -724,6 +735,7 @@ class Account:
                         told = False
         if not _quiet:
             self._emit("signed_out")
+        _storage("signed_out", self.cfg_dir)             # D-448: la nube de estos datos para en el acto
         return told
 
     def sign_out_everywhere(self) -> None:
@@ -735,6 +747,7 @@ class Account:
             self._drop_local()
             self._revoked = False
         self._emit("signed_out")
+        _storage("signed_out", self.cfg_dir)
 
     # ---- dispositivo (ID-08: un dispositivo = una sesión; R-13: registrar es idempotente)
     def device_name(self) -> str:
@@ -830,6 +843,15 @@ class ActivePerson:
         return {"account_id": self.account_id, "display": self.display, "email": self.email,
                 "email_hash": self.email_hash, "email_verified": self.email_verified, "device_id": self.device_id,
                 "represents": list(self.represents)}
+
+
+def _storage(event: str, cfg_dir: str) -> None:
+    """Avisa al almacenamiento de que se entra o se sale (`storage.people`). Nunca lanza."""
+    try:
+        from storage import people as PE
+        getattr(PE, event)(cfg_dir)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def entity_key(account_id: str) -> str:

@@ -385,6 +385,11 @@ class Mirror:
         if H.left(self.cfg_dir):                            # D-447: es de otra persona, ya no activa
             res.stopped, res.message = "user", "Ha cambiado la persona: lo de antes no se sube"
             return res
+        from storage import people as PE
+        why = PE.may_upload(self.cfg_dir)                   # D-448: salir de la cuenta para la nube
+        if why:
+            res.stopped, res.message = "user", why
+            return res
         try:
             self._top = root_of(cfg)
             changed = self._collect(cfg)

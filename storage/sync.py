@@ -490,6 +490,9 @@ class SyncQueue:
         from storage import home as H
         if H.left(self.cfg_dir):                            # D-447: nunca lo de una persona con otra activa
             return False
+        from storage import people as PE
+        if PE.may_upload(self.cfg_dir):                     # D-448: salió de su cuenta u otra persona dentro
+            return False
         t = self._next()
         if t is None:
             return False

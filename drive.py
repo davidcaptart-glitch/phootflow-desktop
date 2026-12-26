@@ -184,6 +184,10 @@ class Drive:
         return tok
 
     def _access(self) -> str:
+        from storage import people as PE
+        why = PE.may_upload(self.cfg)                      # D-448: solo la nube de su dueño, con él dentro
+        if why:
+            raise DriveError(why, 423)
         if self._tok is None:
             self._tok = self._load_token()
         if time.time() >= self._tok.get("expires_at", 0):
