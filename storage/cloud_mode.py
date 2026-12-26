@@ -143,7 +143,7 @@ class Loop:
                         from storage import other_pc as OP
                         top = MR.root_of(m.cfg if m.cfg is not None else _load(self.cfg_dir))
                         publish_machine(self.cfg_dir, self.provider)
-                        OP.publish(self.provider, top)
+                        OP.put_manifest(self.provider, top)   # el cartel: versión, equipos, cuántas cosas
                         learn(self.cfg_dir, self.provider)
                 except Exception:  # noqa: BLE001 - nunca tumba la ventana
                     pass
@@ -250,8 +250,9 @@ def publish_machine(cfg_dir: str, provider, machine: str | None = None) -> None:
 
 
 def machines(provider, tmp_dir: str | None = None, root: str = MR.ROOT) -> list[dict]:
+    import temporales
     out = []
-    d = tmp_dir or tempfile.mkdtemp()
+    d = tmp_dir or temporales.carpeta("phootflow-equipos")
     try:
         for e in provider.list(f"{root}/{MACHINES}") if provider.stat(f"{root}/{MACHINES}") else []:
             if e.is_dir or not e.name.endswith(".json"):
@@ -262,6 +263,9 @@ def machines(provider, tmp_dir: str | None = None, root: str = MR.ROOT) -> list[
                 out.append(json.load(f))
     except Exception:  # noqa: BLE001
         pass
+    finally:
+        if not tmp_dir:
+            temporales.quitar(d)
     return out
 
 

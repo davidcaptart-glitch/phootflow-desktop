@@ -51,7 +51,7 @@ class Found:
         return (f"En tu nube ya hay trabajo de PhootFlow{when}, de {who}" + (f": {what}" if what else "") + ".")
 
 
-def publish(provider, root: str = MR.ROOT, machine: str = "") -> dict:
+def put_manifest(provider, root: str = MR.ROOT, machine: str = "") -> dict:
     """Pone al día el cartel de la carpeta de PhootFlow en la nube (lo llama el espejo al acabar)."""
     m = read(provider, root) or {}
     machines = [x for x in m.get("machines") or [] if isinstance(x, dict)]
@@ -84,11 +84,15 @@ def read(provider, root: str = MR.ROOT) -> dict | None:
     try:
         if provider.stat(f"{root}/{MANIFEST}") is None:
             return None
-        d = tempfile.mkdtemp()
-        p = os.path.join(d, MANIFEST)
-        provider.read_to(f"{root}/{MANIFEST}", p)
-        with open(p, encoding="utf-8") as f:
-            m = json.load(f)
+        import temporales
+        d = temporales.carpeta("phootflow-cartel")
+        try:
+            p = os.path.join(d, MANIFEST)
+            provider.read_to(f"{root}/{MANIFEST}", p)
+            with open(p, encoding="utf-8") as f:
+                m = json.load(f)
+        finally:
+            temporales.quitar(d)
         return m if isinstance(m, dict) and m.get("kind") == "phootflow-cloud" else None
     except Exception:  # noqa: BLE001
         return None

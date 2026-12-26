@@ -237,9 +237,13 @@ class DriveCallsTest(unittest.TestCase):
             return {"id": "f1"}, {}
         self.d._call = fake
 
+    def anyone_requests(self):
+        return [c for c in self.calls if c[0] == "POST" and "/permissions" in c[1]]
+
     def test_requests(self):
         self.assertEqual(self.d.share_link("F", "commenter"), "https://x")
-        self.assertEqual(self.calls[0][2], {"role": "commenter", "type": "anyone"})
+        # antes del permiso se mira que no es la carpeta privada (D-436, storage.private.guard)
+        self.assertEqual([c[2] for c in self.anyone_requests()], [{"role": "commenter", "type": "anyone"}])
         self.calls.clear()
         self.assertEqual(self.d.unshare("F"), 1)
         self.assertEqual([c[0] for c in self.calls], ["GET", "DELETE"])
@@ -302,6 +306,25 @@ class ViewShareTest(unittest.TestCase):
         v.sh_tree.setCurrentItem(v.sh_tree.topLevelItem(0))
         self.assertEqual(v.sh_tree.topLevelItem(0).text(1), "Pide cambios")
         self.assertEqual(v.sh_comments.count(), 1)
+
+
+class PrivateNeverShared(unittest.TestCase):
+    """D-436: una carpeta de «PhootFlow/Privado» (o lo que la contiene) nunca llega a pedir el permiso «anyone»."""
+
+    def test_private_folder_never_asks_for_anyone(self):
+        import drive as D
+        from storage import private as PV
+        d = D.Drive.__new__(D.Drive)
+        calls = []
+        tree = {"P1": {"name": "boda", "parents": ["PV"]}, "PV": {"name": "Privado", "parents": ["PF"]},
+                "PF": {"name": "PhootFlow", "parents": ["root"]}, "root": {"name": "Mi unidad"}}
+        d.metadata = lambda fid: dict(tree[fid], id=fid, mimeType="application/vnd.google-apps.folder")
+        d._call = lambda method, url, body=None, headers=None, raw=False: calls.append((method, url, body)) or ({}, {})
+        d.children = lambda parent, name=None: [{"id": "PV", "name": "Privado"}] if parent == "PF" else []
+        for fid in ("P1", "PV", "PF", "root"):
+            with self.assertRaises(PV.PrivateFolder):
+                d.share_link(fid, "reader")
+        self.assertFalse([c for c in calls if c[0] == "POST" and "/permissions" in c[1]])
 
 
 if __name__ == "__main__":

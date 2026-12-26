@@ -482,7 +482,7 @@ class OtherPC(Base):
         from storage import other_pc as OP
         write(self.p("A", "diseños/cartel.json"), "de A")
         self.sync("A")
-        OP.publish(self.prov(), machine="PC-A")
+        OP.put_manifest(self.prov(), machine="PC-A")
         f = OP.detect(self.prov())
         self.assertEqual(f.machines, ["PC-A"])
         self.assertIn("graphics", f.content)
