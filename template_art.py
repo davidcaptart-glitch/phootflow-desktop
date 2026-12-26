@@ -1297,7 +1297,7 @@ def beach(sand, sea, foam, c1, c2, pole, wood, cloth_, sun, w=1080, h=800) -> di
     """Tumbona y sombrilla en la orilla."""
     p = [fill(circle(w * .22, h * .20, w * .075), sun), fill(poly([(0, h * .40), (w, h * .40), (w, h * .66), (0, h * .66)]), sea)]
     p += [line(poly([(w * x, h * y), (w * (x + .12), h * y)], False), foam, 7) for x, y in ((.05, .46), (.26, .50), (.80, .45), (.55, .47))]
-    p.append(fill(smooth([(0, h * .63), (w * .25, h * .60), (w * .5, h * .64), (w * .75, h * .60), (w, h * .63)] + [(w, h), (0, h)], k=9), foam))
+    p.append(fill(poly(smooth_pts([(0, h * .63), (w * .25, h * .60), (w * .5, h * .64), (w * .75, h * .60), (w, h * .63)]) + [(w, h * .70), (0, h * .70)]), foam))
     p.append(fill(poly([(0, h * .655)] + smooth_pts([(0, h * .655), (w * .25, h * .625), (w * .5, h * .665), (w * .75, h * .625), (w, h * .655)]) + [(w, h), (0, h)]), sand))
     x, y = w * .66, h * .10
     p.append(line(poly([(x, y), (x + 40, h * .90)], False), pole, 15))
