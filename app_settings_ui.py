@@ -1539,7 +1539,7 @@ class SettingsScreen(QWidget):
         b.clicked.connect(self._show_license)
         self.r_lic = g.add("Licencia", "", b, key="license")
         self.r_key = g.add("Clave", "")
-        self.r_until = g.add("Válida hasta", "")
+        self.r_until = g.add("Sin conexión hasta", "")
         g = p.group("Este equipo")
         try:
             import license as LIC
@@ -1559,10 +1559,12 @@ class SettingsScreen(QWidget):
             self.r_lic.desc.setText(f"No se pudo leer: {claro(ex)}")
             self.r_lic.desc.show()
             return
-        state = {"activa": "Activa", "sin_licencia": "Sin licencia", "revocada": "Revocada", "caducada": "Caducada",
-                 "vencida": "Hay que conectarse para renovarla", "otro_equipo": "De otro equipo"}.get(e.codigo, e.codigo)
-        self.r_lic.desc.setText(state + (f" · {e.titular}" if e.titular else ""))
-        self.r_key.desc.setText(LIC.mask(e.clave) if e.clave else "—")
+        # Lo contratado («Todo incluido», «Photography · hasta el …», «Gratuita»…), nunca la clave; la clave, solo para
+        # quien sigue con una de las de antes (D-463).
+        self.r_lic.desc.setText("\n".join(LIC.plan(e)) + (f" · {e.titular}" if e.titular and e.ok else ""))
+        key = LIC.shows_key(e)
+        self.r_key.desc.setText(LIC.mask(e.clave) if key else "—")
+        self.r_key.setVisible(key)
         self.r_until.desc.setText(LIC._fmt(e.hasta) if e.hasta else "—")
         for r in (self.r_lic, self.r_key, self.r_until):
             r.desc.show()
