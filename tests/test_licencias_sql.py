@@ -1453,3 +1453,71 @@ class PlazosConservacion017(unittest.TestCase):
         self.pg.apply("017_plazos_conservacion_down.sql")        # idempotente
         self.pg.apply("017_plazos_conservacion.sql")
         self.assertEqual(self.sql("select count(*) from cron.job"), "1")
+
+
+def _cuerpo(archivo: str, nombre: str) -> str:
+    """md5 del cuerpo de una función tal como la escribe una migración (lo que Postgres guarda en prosrc)."""
+    import hashlib, os, re
+    mig = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "servidor_licencias", "migraciones")
+    with open(os.path.join(mig, archivo), encoding="utf-8") as f:
+        sql = f.read()
+    m = re.search(r"function licencia\." + nombre + r"\(.*?as \$\$(.*?)\$\$;", sql, re.S)
+    return hashlib.md5(m.group(1).encode()).hexdigest()
+
+
+class LicenciaPersonal018(unittest.TestCase):
+    """018: la licencia que crea comprar o aceptar founder nace con 2 PC (D-274), no con 1."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-018")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="015")
+        cls.pg.apply("018_licencia_personal_pcs.sql")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def pcs_de_nueva(self) -> str:
+        uid = self.pg.user()
+        lid = self.sql(f"select licencia.licencia_personal('{uid}')")
+        self.assertEqual(self.sql(f"select licencia.licencia_personal('{uid}')"), lid)   # la misma, no otra
+        return self.sql(f"select max_equipos from public.licencias where id = '{lid}'")
+
+    def test_nueva_con_2_pc_sin_tarifa_publicada(self):
+        self.assertEqual(self.sql("select licencia.tarifa() is null"), "t")             # como hoy, con la 015
+        self.assertEqual(self.pcs_de_nueva(), "2")
+
+    def test_founder_aceptado_con_2_pc(self):
+        uid = self.pg.user()
+        correo = self.sql(f"select email from auth.users where id = '{uid}'")
+        h = "a" * 64
+        self.sql(f"select licencia.founder_invitar('{correo}', array['todo'], null, '', '{h}', "
+                 f"now() + interval '7 days', 'prueba')")
+        r = json.loads(self.sql(f"select licencia.founder_aceptar('{uid}', '{h}')"))
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where id = '{r['licencia']}'"), "2")
+
+    def test_las_de_antes_no_cambian(self):
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where clave = '{LEGADO}'"), "1")
+
+    def test_down_vuelve_a_la_008(self):
+        self.pg.apply("018_licencia_personal_pcs_down.sql")
+        try:
+            self.assertEqual(self.sql("select md5(prosrc) from pg_proc "
+                                      "where oid = 'licencia.licencia_personal(uuid)'::regprocedure"),
+                             _cuerpo("008_pagos.sql", "licencia_personal"))
+            self.assertEqual(self.pcs_de_nueva(), "1")
+        finally:
+            self.pg.apply("018_licencia_personal_pcs.sql")
+            self.pg.apply("018_licencia_personal_pcs.sql")       # idempotente
+        self.assertEqual(self.pcs_de_nueva(), "2")
+        self.assertEqual(self.sql("select has_function_privilege('anon', 'licencia.licencia_personal(uuid)', "
+                                  "'execute')"), "f")
