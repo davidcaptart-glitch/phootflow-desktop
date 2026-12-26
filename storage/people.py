@@ -65,11 +65,25 @@ def owner_of(cfg_dir: str) -> str | None:
     return None
 
 
-def _has_work(b: str) -> bool:
+# Lo que PhootFlow crea solo (no es trabajo de nadie) y las huellas de que alguien ya trabajó aquí. Lo mismo que mira la
+# ventana del usuario (usuario.has_work): un equipo recién estrenado no pregunta «¿es tuyo?» por sus propios archivos.
+AUTO = ("modelos", "errores", "historial", "ia", "online", "insights", "herramientas", "motores", "perfiles",
+        "perfiles_lente", "perfiles_icc", "biblioteca", "usuarios")
+TRACES = ("drive_token.bin", "drive_token.json", "almacenamiento.json", os.path.join("biblioteca", "sesiones_events.json"))
+
+
+def has_work(b: str) -> bool:
+    """¿Alguien ha trabajado ya aquí? Un archivo en las carpetas de trabajo, una nube conectada o sesiones de Events."""
+    if any(os.path.isfile(os.path.join(b, t)) for t in TRACES):
+        return True
     try:
-        return any(n not in H.MACHINE and not n.startswith(".") for n in os.listdir(b))
+        dirs = [e.path for e in os.scandir(b) if e.is_dir() and e.name not in AUTO and not e.name.startswith(".")]
     except OSError:
         return False
+    return any(files for d in dirs for _r, _d, files in os.walk(d))
+
+
+_has_work = has_work
 
 
 def unowned(cfg_dir: str | None = None) -> bool:

@@ -144,6 +144,21 @@ class People(unittest.TestCase):
         self.assertEqual(PE.people()[0]["id"], "ana")             # la última, primero
         self.assertTrue(H.left(root))                             # lo de Luis ya no corre
 
+    def test_new_pc_has_no_unowned_work(self):
+        """Un equipo recién estrenado: los archivos que PhootFlow crea solo (la sesión de la cuenta, modelos, errores)
+        no son trabajo de nadie, así que no se pregunta «¿es tuyo?»; un diseño sí."""
+        b = H.base()
+        os.remove(os.path.join(b, "almacenamiento.json"))                 # el de setUp: una nube conectada
+        for rel in ("cuenta_sesion.bin", "errores/x.log", "modelos/m.onnx", "historial/historial.db"):
+            write(os.path.join(b, *rel.split("/")), "x")
+        self.assertFalse(PE.has_work(b))
+        self.assertTrue(PE.unowned(self.cfg) is False)
+        self.enter("ana")
+        root = PE.switch(self.cfg, "ana", "Ana")                         # la primera, sin nada de antes
+        self.assertEqual(os.path.normcase(root), os.path.normcase(b))    # se queda la carpeta de siempre
+        write(os.path.join(b, "diseños", "cartel.json"), "{}")
+        self.assertTrue(PE.has_work(b))
+
     def test_pending(self):
         from storage import cloud_mode as CM
         CM.enable(self.cfg, "drive")
