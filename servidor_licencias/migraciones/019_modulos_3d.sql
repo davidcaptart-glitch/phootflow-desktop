@@ -1,6 +1,6 @@
 -- 019 · LICENSING: FORMS, SCULPT y RENDER entran en el catálogo (D-281: «completos para David y los founders»).
 -- Necesita la 011. No toca la 003 ni `ajustes`. Idempotente. Reversible con 019_modulos_3d_down.sql.
--- NO APLICADA: la aplica la coordinación con el sí de David.
+-- APLICADA en el real (26/12/2026, con el sí de David).
 --   · Los tres derechos `environment.<forms|sculpt|render>.access` (activos): `founder_derechos('todo')` los da solo,
 --     porque «todo» = todos los derechos activos.
 --   · PF-3D (no se vende) pasa a una versión nueva de su composición con los tres, como promete la casilla «3D Design»

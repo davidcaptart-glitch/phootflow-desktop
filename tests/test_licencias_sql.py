@@ -1589,3 +1589,101 @@ class Modulos3D019(unittest.TestCase):
             self.pg.apply("019_modulos_3d.sql")                  # idempotente
         self.assertTrue(set(self.TRES) <= self.vivos(self.todo))
         self.assertEqual(self.sql("select count(*) from public.composiciones where nota like '019%'"), "1")
+
+
+class FounderModulosPcs021(unittest.TestCase):
+    """021: founders con módulos sueltos (`env:<módulo>`) y con su número de ordenadores."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-021")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="015")
+        for m in ("018_licencia_personal_pcs.sql", "019_modulos_3d.sql", "021_founder_modulos_pcs.sql"):
+            cls.pg.apply(m)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def invitar(self, opciones, equipos=None):
+        uid = self.pg.user()
+        correo = self.sql(f"select email from auth.users where id = '{uid}'")
+        h = uuid.uuid4().hex * 2
+        ops = "array[" + ",".join(f"'{o}'" for o in opciones) + "]"
+        iid = json.loads(self.sql(f"select licencia.founder_invitar('{correo}', {ops}, null, '', '{h}', "
+                                  f"now() + interval '7 days', 't')"))["id"]
+        if equipos is not None:
+            self.sql(f"select licencia.founder_equipos('{iid}', {equipos}, 't')")
+        return iid, uid, h
+
+    def aceptar(self, uid, h):
+        return json.loads(self.sql(f"select licencia.founder_aceptar('{uid}', '{h}')"))["licencia"]
+
+    def vivos(self, lid):
+        return set(filter(None, self.sql(f"select string_agg(derecho, ',') from public.concesiones where licencia_id = "
+                                         f"'{lid}' and (hasta is null or hasta > now())").split(",")))
+
+    def test_modulo_suelto_y_producto(self):
+        iid, uid, h = self.invitar(["env:sculpt", "WS-TATTOO"])
+        lid = self.aceptar(uid, h)
+        v = self.vivos(lid)
+        self.assertIn("environment.sculpt.access", v)
+        self.assertIn("workspace.tattoo.access", v)
+        self.assertNotIn("environment.forms.access", v)
+        nombres = self.sql(f"select licencia._founder_nombres(opciones)::text from public.founder_invitaciones "
+                           f"where id = '{iid}'")
+        self.assertIn("SCULPT", nombres)
+
+    def test_modulo_que_no_existe_no_vale(self):
+        for malo in (["env:nada"], ["env:"], ["todo", "env:forms"], ["env:tattoo"]):
+            with self.assertRaises(RuntimeError, msg=malo):
+                self.invitar(malo)
+
+    def test_ordenadores_al_aceptar_y_al_cambiar(self):
+        iid, uid, h = self.invitar(["todo"], equipos=5)
+        lid = self.aceptar(uid, h)
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where id = '{lid}'"), "5")
+        self.sql(f"select licencia.founder_equipos('{iid}', 3, 't')")
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where id = '{lid}'"), "3")
+        self.assertEqual(self.sql(f"select count(*) from public.historial where accion = 'founder_equipos' and "
+                                  f"licencia_id = '{lid}'"), "1")
+        with self.assertRaises(RuntimeError):
+            self.sql(f"select licencia.founder_equipos('{iid}', 11, 't')")
+
+    def test_sin_numero_queda_el_de_la_tarifa(self):
+        _, uid, h = self.invitar(["PF-PHO"])
+        lid = self.aceptar(uid, h)
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where id = '{lid}'"), "2")
+
+    def test_solo_service_role(self):
+        self.assertEqual(self.sql("select has_function_privilege('authenticated', "
+                                  "'licencia.founder_equipos(uuid, integer, text)', 'execute')"), "f")
+
+    def test_down_para_si_hay_modulos_y_si_no_vuelve(self):
+        pg = Pg("pf-licencias-021b")
+        pg.start()
+        try:
+            pg.base(hasta="015")
+            for m in ("018_licencia_personal_pcs.sql", "019_modulos_3d.sql", "021_founder_modulos_pcs.sql"):
+                pg.apply(m)
+            pg.apply("021_founder_modulos_pcs_down.sql")
+            self.assertEqual(pg.sql("select count(*) from information_schema.columns where table_name = "
+                                    "'founder_invitaciones' and column_name = 'equipos'"), "0")
+            pg.apply("021_founder_modulos_pcs.sql")
+            pg.apply("021_founder_modulos_pcs.sql")
+            uid = pg.user()
+            correo = pg.sql(f"select email from auth.users where id = '{uid}'")
+            pg.sql(f"select licencia.founder_invitar('{correo}', array['env:forms'], null, '', '{'b' * 64}', "
+                   "now() + interval '7 days', 't')")
+            with self.assertRaises(RuntimeError):
+                pg.apply("021_founder_modulos_pcs_down.sql")
+        finally:
+            pg.stop()
