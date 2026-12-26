@@ -79,7 +79,7 @@ def shoulder(x: np.ndarray, recover: float = 0.0) -> np.ndarray:
 
 
 # `_render_cpu` en la gráfica: la tabla, la curva y el resto aprendido de cada píxel.
-_PROGRAM = gpu.Program(dcp.CL_TABLE + """
+_PROGRAM = gpu.Program(dcp.CL_TABLE + gpu.CL_LAB + """
 float line(__global const float *t, float x) {
     float p = clamp(x, 0.0f, 1.0f) * 4095.0f;
     int i = min((int)p, 4094);
@@ -100,21 +100,10 @@ float phase_of(float y, float x) {
     if (x < 0) a = 180 - a;
     return y < 0 ? 360 - a : a;
 }
-// RGB -> Lab con la tabla de 33 x 33 x 33 y los 16 pasos entre puntos que usa OpenCV: exacto daria otro color en las sombras
-float3 lab_of(float3 c, __global const float *t) {
-    int3 v = convert_int3(rint(clamp(c, 0.0f, 1.0f) * 16384.0f)), a = v >> 9, b = min(a + 1, 32);
-    float3 f = convert_float3((v >> 5) & 15) / 16.0f, r = 0;
-    for (int k = 0; k < 8; k++) {
-        int3 p = (int3)(k & 1 ? b.x : a.x, k & 2 ? b.y : a.y, k & 4 ? b.z : a.z);
-        r += (k & 1 ? f.x : 1 - f.x) * (k & 2 ? f.y : 1 - f.y) * (k & 4 ? f.z : 1 - f.z) * vload3((p.x * 33 + p.y) * 33 + p.z, t);
-    }
-    return r;
-}
-float lab_i(float t) { return t > 0.206893f ? t * t * t : (t - 16.0f / 116.0f) / 7.787f; }
 __kernel void f(__global const float *a, __global float *o, __global const float *m, __global const float *fine, __global const float *curve,
                 __global const float *l, int lv, int lh, int ls, int le, float gain,
                 __global const float *col, int nh, int nl, __global const float *lum, __global const float *kx, __global const float *ky, int nk, __global const float *labs) {
-    size_t i = get_global_id(0);
+    size_t i = get_global_id(0) - get_global_offset(0);
     float3 c = vload3(i, a) * gain;
     if (lv) c = table(c, l, lv, lh, ls, le);
     float hi = max(c.x, max(c.y, c.z)), lo = min(c.x, min(c.y, c.z)), tl = curve_of(lo, fine, curve);
@@ -131,25 +120,10 @@ __kernel void f(__global const float *a, __global float *o, __global const float
         float re = 1 + d.x, im = d.y, a2 = A * re - B * im;
         B = A * im + B * re;
         L = clamp(L + knots(kx, ky, nk, L), 0.0f, 100.0f);
-        float fy = (L + 16) / 116;
-        c = (float3)(lab_i(fy + a2 / 500) * 0.950456f, lab_i(fy), lab_i(fy - B / 200) * 1.088754f);
-        c = clamp((float3)(dot(c, (float3)(3.240479f, -1.53715f, -0.498535f)), dot(c, (float3)(-0.969256f, 1.875991f, 0.041556f)),
-                           dot(c, (float3)(0.055648f, -0.204043f, 1.057311f))), 0.0f, 1.0f);
-        c = clamp((float3)(enc(c.x), enc(c.y), enc(c.z)), 0.0f, 1.0f);
+        c = rgb_of_lab((float3)(L, a2, B));
     }
     vstore3(c, i, o);
 }""")
-
-
-def _labs() -> np.ndarray:
-    """La tabla de OpenCV, preguntándosela a él en sus propios puntos."""
-    if "labs" not in _CACHE:
-        n = np.arange(33, dtype=np.float32) / 32
-        _CACHE["labs"] = cv2.cvtColor(np.stack(np.meshgrid(n, n, n, indexing="ij"), -1).reshape(-1, 33, 3), cv2.COLOR_RGB2Lab)
-    return _CACHE["labs"]
-
-
-_CACHE: dict = {}
 
 
 def _color(model: dict | None):
@@ -176,7 +150,7 @@ def _render_gpu(scene, pr, model, ev, recover) -> np.ndarray:
     g = _color(model)
     learned = [np.zeros(3, np.float32), 0, 1, LUM, KNOTS, KNOTS, 1] if g is None else \
         [np.dstack([g, np.zeros(g.shape[:2], np.float32)]), NH, len(LUM), LUM, KNOTS, np.array(model["light"], np.float32), len(KNOTS)]
-    return _PROGRAM.rows(scene, [dcp.PROPHOTO_TO_SRGB, fine, curve, *dcp.cl_table(pr.look, pr.look_srgb), float(2.0 ** ev), *learned, _labs()])
+    return _PROGRAM.rows(scene, [dcp.PROPHOTO_TO_SRGB, fine, curve, *dcp.cl_table(pr.look, pr.look_srgb), float(2.0 ** ev), *learned, gpu.lab_table()])
 
 
 def _render_cpu(scene, pr, model, ev, recover) -> np.ndarray:

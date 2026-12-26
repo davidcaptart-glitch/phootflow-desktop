@@ -23,6 +23,7 @@ import re
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
+import gpu
 from textos import coma
 
 AUTO = "Automático (detectar)"
@@ -155,6 +156,39 @@ def apply_color(rgb: np.ndarray, style: dict, stats: dict | None = None) -> np.n
     warm, tint = float(style.get("warmth", 0.0)), float(style.get("tint", 0.0))
     if lut is None and target is None and abs(warm) < 1e-3 and abs(tint) < 1e-3 and abs(chroma - 1) < 1e-3:
         return rgb
+    if target is None:
+        curve = None if lut is None else np.asarray(lut, np.float32)
+        return gpu.run("estilo", lambda: _color_gpu(rgb, curve, chroma, warm, tint),
+                       lambda: _color_cpu(rgb, curve, target, chroma, warm, tint, style, stats), rgb.size // 3)
+    return _color_cpu(rgb, lut, target, chroma, warm, tint, style, stats)
+
+
+_COLOR = gpu.Program(gpu.CL_LAB + """
+__kernel void f(__global const float *a, __global float *o, __global const float *labs, __global const float *t, int n, float chroma, float tint, float warm) {
+    size_t i = get_global_id(0) - get_global_offset(0);
+    float3 q = lab_of(vload3(i, a), labs);
+    if (n) {
+        float p = clamp(q.x / 100, 0.0f, 1.0f) * (n - 1);
+        int k = min((int)p, max(n - 2, 0));
+        q.x = mix(t[k], t[min(k + 1, n - 1)], p - k);
+    }
+    vstore3(rgb_of_lab((float3)(q.x, q.y * chroma + tint, q.z * chroma + warm)), i, o);
+}""")
+
+
+def _color_gpu(rgb, curve, chroma, warm, tint) -> np.ndarray:
+    return _COLOR.rows(rgb, [gpu.lab_table(), np.zeros(1, np.float32) if curve is None else curve, 0 if curve is None else len(curve), chroma, tint, warm])
+
+
+def _gpu_test():
+    img, curve = gpu.sample(), 100 * np.linspace(0, 1, 256, dtype=np.float32) ** 1.1
+    return lambda: _color_gpu(img, curve, 1.1, 2.0, -1.0), lambda: _color_cpu(img, curve, None, 1.1, 2.0, -1.0, {}, None)
+
+
+gpu.register("estilo", _gpu_test)
+
+
+def _color_cpu(rgb, lut, target, chroma, warm, tint, style, stats) -> np.ndarray:
     lab = cv2.cvtColor(np.ascontiguousarray(rgb, dtype=np.float32), cv2.COLOR_RGB2Lab)
     if lut is not None:
         lut = np.asarray(lut, np.float32)

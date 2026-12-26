@@ -424,7 +424,7 @@ float3 table(float3 c, __global const float *t, int vd, int hd, int sd, int srgb
 _PROGRAM = gpu.Program(CL_TABLE + """
 __kernel void f(__global const float *a, __global float *o, __global const float *m, __global const float *h, int hv, int hh, int hs, int he,
                 __global const float *l, int lv, int lh, int ls, int le, float gain, int mode) {
-    size_t i = get_global_id(0);
+    size_t i = get_global_id(0) - get_global_offset(0);
     float3 c = vload3(i, a);
     c = max((float3)(dot(vload3(0, m), c), dot(vload3(1, m), c), dot(vload3(2, m), c)), 0.0f);
     if (hv) c = table(c, h, hv, hh, hs, he);

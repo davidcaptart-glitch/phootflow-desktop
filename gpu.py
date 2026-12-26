@@ -30,7 +30,7 @@ FAILS = 3                   # fallos seguidos antes de dejarla hasta que se abra
 
 _LOCK = threading.RLock()
 _MEASURING = threading.Lock()
-_STATE: dict = {"cfg": None, "device": None, "looked": False, "fails": 0, "off": False, "why": ""}
+_STATE: dict = {"cfg": None, "device": None, "looked": False, "fails": {}, "why": ""}      # fails: seguidos, por cuenta
 _TESTS: dict = {}
 
 
@@ -96,7 +96,7 @@ def enabled() -> bool:
 
 def set_enabled(on: bool) -> None:
     _cfg()["on"] = bool(on)
-    _STATE.update(fails=0, off=False, why="")
+    _STATE.update(fails={}, why="")
     _save()
 
 
@@ -118,13 +118,13 @@ def register(op: str, test) -> None:
 def forget() -> None:
     """Volver a medir (Ajustes)."""
     _cfg().pop("measured", None)
-    _STATE.update(fails=0, off=False, why="")
+    _STATE.update(fails={}, why="")
     _save()
 
 
 def ready(op: str) -> bool:
     """¿Va esa cuenta a la gráfica en este PC? La primera vez lo mide (unos segundos, una sola vez)."""
-    if not enabled() or _STATE["off"] or device() is None:
+    if not enabled() or _STATE["fails"].get(op, 0) >= FAILS or device() is None:
         return False
     r = measured().get(op)
     if r is None:
@@ -149,7 +149,8 @@ def _measure(op: str) -> dict:
         r = {"gpu": round(tg * 1000, 1), "cpu": round(tc * 1000, 1), "diff": round(float(np.quantile(d, 1 - STRAY)), 6), "stray": stray,
              "use": bool(tg < GAIN * tc and stray <= STRAY)}
     except Exception as e:  # noqa: BLE001 — si no puede ni la prueba, esa cuenta es del procesador
-        r["why"] = f"{type(e).__name__}: {e}"[:200]
+        _failed(op, e)
+        return r                                # puede ser cosa de este momento (sin memoria): no se guarda
     m = _cfg().get("measured")
     if not isinstance(m, dict):
         m = _cfg()["measured"] = {}
@@ -173,19 +174,24 @@ def run(op: str, on_gpu, on_cpu, pixels: int = MIN_PIXELS):
         try:
             with _LOCK:
                 out = on_gpu()
-            _STATE["fails"] = 0
+            _STATE["fails"].pop(op, None)
             return out
         except (cv2.error, Failed, MemoryError, OSError) as e:
-            _STATE["fails"] += 1
-            _STATE["why"] = f"{op}: {e}"[:200]
-            if _STATE["fails"] >= FAILS:
-                _STATE["off"] = True            # se ha quedado sin memoria o el controlador se ha caído
+            _failed(op, e)
     return on_cpu()
 
 
+def _failed(op: str, e: Exception) -> None:
+    """Sin memoria, o el controlador se ha reiniciado: esta vez, el procesador; la próxima se empieza con la gráfica de cero."""
+    with _LOCK:
+        _STATE["fails"][op] = _STATE["fails"].get(op, 0) + 1
+        _STATE["why"] = f"{op}: {type(e).__name__}: {e}"[:200]
+        _ONE.clear()
+
+
 def state() -> dict:
-    """Para Ajustes: {"device", "on", "off" (se ha dejado por fallos), "why"}."""
-    return {"device": device(), "on": enabled(), "off": _STATE["off"], "why": _STATE["why"]}
+    """Para Ajustes: {"device", "on", "off" (cuentas dejadas por fallos hasta volver a abrir), "why"}."""
+    return {"device": device(), "on": enabled(), "off": sorted(k for k, n in _STATE["fails"].items() if n >= FAILS), "why": _STATE["why"]}
 
 
 # ------------------------------------------------------------------ cuentas propias: OpenCL.dll con ctypes
@@ -264,10 +270,10 @@ class Program:
     `rows(imagen, args, strip)`: `args` = arrays float32 (van como `__global const float *`), float o int, en el orden del núcleo."""
 
     def __init__(self, src: str):
-        self.src, self.kernel = src, None
+        self.src, self.kernel, self.cl = src, None, None
 
     def _build(self, cl: _CL):
-        if self.kernel is None:
+        if self.kernel is None or self.cl is not cl:
             err, s = C.c_int(), C.c_char_p(self.src.encode())
             p = C.c_void_p(cl.dll.clCreateProgramWithSource(cl.ctx, 1, C.byref(s), None, C.byref(err)))
             cl.ok(err.value)
@@ -277,10 +283,11 @@ class Program:
                 raise Failed("no compila: " + b.value.decode("utf-8", "replace")[:300])
             k = C.c_void_p(cl.dll.clCreateKernel(p, b"f", C.byref(err)))
             cl.ok(err.value)
-            self.kernel = k
+            self.kernel, self.cl = k, cl
         return self.kernel
 
     def rows(self, img: np.ndarray, args: list, strip: int = 1024) -> np.ndarray:
+        """`get_global_offset(0)` = el primer píxel de la franja, para quien necesite saber en qué fila está."""
         cl = _cl()
         k = self._build(cl)
         h, w = img.shape[:2]
@@ -310,13 +317,51 @@ class Program:
                 s = np.ascontiguousarray(img[y:y + strip], np.float32)
                 n = C.c_size_t(s.shape[0] * w)
                 cl.ok(cl.dll.clEnqueueWriteBuffer(cl.queue, a, 1, C.c_size_t(0), C.c_size_t(s.nbytes), s.ctypes.data_as(C.c_void_p), 0, None, None))
-                cl.ok(cl.dll.clEnqueueNDRangeKernel(cl.queue, k, 1, None, C.byref(n), None, 0, None, None))
+                ev, at = C.c_void_p(), C.c_size_t(y * w)
+                cl.ok(cl.dll.clEnqueueNDRangeKernel(cl.queue, k, 1, C.byref(at), C.byref(n), None, 0, None, C.byref(ev)))
                 d = out[y:y + strip]
                 cl.ok(cl.dll.clEnqueueReadBuffer(cl.queue, o, 1, C.c_size_t(0), C.c_size_t(d.nbytes), d.ctypes.data_as(C.c_void_p), 0, None, None))
+                st = C.c_int(-1)                # leer va bien aunque la cuenta se haya cortado a medias: hay que preguntarlo
+                cl.dll.clGetEventInfo(ev, 0x11D3, C.c_size_t(4), C.byref(st), None)
+                cl.dll.clReleaseEvent(ev)
+                cl.ok(st.value)
         finally:
             for b in bufs:
                 cl.dll.clReleaseMemObject(b)
         return out
+
+
+# Color Lab como lo hace OpenCV, para las cuentas que lo usen (`lab_table()` va entre sus datos)
+CL_LAB = """
+// RGB -> Lab con la tabla de 33 x 33 x 33 y los 16 pasos entre puntos que usa OpenCV: exacto daria otro color en las sombras
+float3 lab_of(float3 c, __global const float *t) {
+    int3 v = convert_int3(rint(clamp(c, 0.0f, 1.0f) * 16384.0f)), a = v >> 9, b = min(a + 1, 32);
+    float3 f = convert_float3((v >> 5) & 15) / 16.0f, r = 0;
+    for (int k = 0; k < 8; k++) {
+        int3 p = (int3)(k & 1 ? b.x : a.x, k & 2 ? b.y : a.y, k & 4 ? b.z : a.z);
+        r += (k & 1 ? f.x : 1 - f.x) * (k & 2 ? f.y : 1 - f.y) * (k & 4 ? f.z : 1 - f.z) * vload3((p.x * 33 + p.y) * 33 + p.z, t);
+    }
+    return r;
+}
+float lab_i(float t) { return t > 0.206893f ? t * t * t : (t - 16.0f / 116.0f) / 7.787f; }
+float lab_enc(float v) { return clamp(v <= 0.0031308f ? 12.92f * v : 1.055f * pow(v, 1 / 2.4f) - 0.055f, 0.0f, 1.0f); }
+float3 rgb_of_lab(float3 q) {
+    float fy = (q.x + 16) / 116;
+    float3 c = (float3)(lab_i(fy + q.y / 500) * 0.950456f, lab_i(fy), lab_i(fy - q.z / 200) * 1.088754f);
+    c = clamp((float3)(dot(c, (float3)(3.240479f, -1.53715f, -0.498535f)), dot(c, (float3)(-0.969256f, 1.875991f, 0.041556f)),
+                       dot(c, (float3)(0.055648f, -0.204043f, 1.057311f))), 0.0f, 1.0f);
+    return (float3)(lab_enc(c.x), lab_enc(c.y), lab_enc(c.z));
+}
+"""
+_CACHE: dict = {}
+
+
+def lab_table() -> np.ndarray:
+    """La tabla de OpenCV, preguntándosela a él en sus propios puntos."""
+    if "labs" not in _CACHE:
+        n = np.arange(33, dtype=np.float32) / 32
+        _CACHE["labs"] = cv2.cvtColor(np.stack(np.meshgrid(n, n, n, indexing="ij"), -1).reshape(-1, 33, 3), cv2.COLOR_RGB2Lab)
+    return _CACHE["labs"]
 
 
 # ------------------------------------------------------------------ piezas con OpenCV

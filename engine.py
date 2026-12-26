@@ -794,7 +794,7 @@ _FILMIC = _filmic_table()
 
 _TONE = gpu.Program("""
 __kernel void f(__global const float *a, __global float *o, __global const float *t, int n, float gain) {
-    size_t i = get_global_id(0);
+    size_t i = get_global_id(0) - get_global_offset(0);
     float3 x = vload3(i, a) * gain;
     float y = max(dot(x, (float3)(0.2126f, 0.7152f, 0.0722f)), 1e-9f);
     int k = (int)(clamp((log2(y / 0.18f) + 14.0f) * ((n - 1) / 24.0f), 0.0f, (float)(n - 1)) + 0.5f);
@@ -1914,9 +1914,74 @@ def skin_mask(ycc: np.ndarray) -> np.ndarray:
     cr, cb = ycc[..., 1] - SKIN_CR, ycc[..., 2] - SKIN_CB
     d = (cr / 0.065) ** 2 + (cb / 0.075) ** 2
     m = np.clip(1.5 - d, 0, 1) * np.clip((ycc[..., 0] - 0.12) / 0.15, 0, 1)
-    small = cv2.resize(m.astype(np.float32), None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA)
-    return cv2.resize(cv2.GaussianBlur(small, (0, 0), 2), (m.shape[1], m.shape[0]),
-                      interpolation=cv2.INTER_LINEAR)
+    return cv2.resize(_skin_small(m.astype(np.float32)), (m.shape[1], m.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+
+def _skin_small(m: np.ndarray) -> np.ndarray:
+    return cv2.GaussianBlur(cv2.resize(m, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA), (0, 0), 2)
+
+
+_LEVELS_CL = """
+float level(float y, float blk, float k) { y = clamp((clamp(y, 0.0f, 1.0f) - blk) / (1 - blk), 0.0f, 1.0f); return y * (1 - k) + (y * y * (3 - 2 * y)) * k; }
+"""
+_SKIN = gpu.Program(_LEVELS_CL + """
+__kernel void f(__global const float *a, __global float *o, float blk, float k) {
+    size_t i = get_global_id(0) - get_global_offset(0);
+    float3 c = vload3(i, a);
+    float r = (c.y - 0.585f) / 0.065f, b = (c.z - 0.435f) / 0.075f;
+    float m = clamp(1.5f - (r * r + b * b), 0.0f, 1.0f) * clamp((level(c.x, blk, k) - 0.12f) / 0.15f, 0.0f, 1.0f);
+    vstore3((float3)(m, 0, 0), i, o);
+}""")
+_MIX = gpu.Program(_LEVELS_CL + """
+__kernel void f(__global const float *a, __global float *o, float blk, float k, float sat, int cam, __global const float *s, int sw, int sh, int w, int h) {
+    size_t g = get_global_id(0), i = g - get_global_offset(0);
+    float3 c = vload3(i, a);
+    float x = ((int)(g % w) + 0.5f) * ((float)sw / w) - 0.5f, y = ((int)(g / w) + 0.5f) * ((float)sh / h) - 0.5f;
+    x = clamp(x, 0.0f, sw - 1.0f); y = clamp(y, 0.0f, sh - 1.0f);
+    int x0 = (int)x, y0 = (int)y, x1 = min(x0 + 1, sw - 1), y1 = min(y0 + 1, sh - 1);
+    float skin = mix(mix(s[y0 * sw + x0], s[y0 * sw + x1], x - x0), mix(s[y1 * sw + x0], s[y1 * sw + x1], x - x0), y - y0);
+    float l = level(c.x, blk, k), q = sat > 1 ? sat - (sat - 1) * 0.7f * skin : sat;
+    float r = 0.5f + (c.y - 0.5f) * q, b = 0.5f + (c.z - 0.5f) * q;
+    if (!cam) {
+        if (r > 0.585f) r += (0.585f - r) * 0.25f * skin;
+        if (b > 0.435f) b += (0.435f - b) * 0.30f * skin;
+    }
+    r -= 0.5f; b -= 0.5f;
+    vstore3(clamp((float3)(l + 1.403f * r, l - 0.714f * r - 0.344f * b, l + 1.773f * b), 0.0f, 1.0f), i, o);
+}""")
+
+
+def _mix_gpu(ycc, blk, k, sat, cam) -> np.ndarray:
+    h, w = ycc.shape[:2]
+    small = _skin_small(cv2.extractChannel(_SKIN.rows(ycc, [float(blk), float(k)]), 0))
+    return _MIX.rows(ycc, [float(blk), float(k), float(sat), int(cam), small, small.shape[1], small.shape[0], w, h])
+
+
+def _mix_cpu(ycc, blk, k, sat, cam) -> np.ndarray:
+    """Negros, contraste, saturación y tonos de piel, y a RGB (modifica `ycc`)."""
+    y = ycc[..., 0]
+    # la curva base filmic ya da contraste: el de los presets (pensado para la curva plana antigua) se modera
+    y = np.clip((np.clip(y, 0, 1) - blk) / (1 - blk), 0, 1)
+    y = y * (1 - k) + (y * y * (3 - 2 * y)) * k
+    ycc[..., 0] = y
+    skin = skin_mask(ycc)
+    for i in (1, 2):
+        # la piel no se satura como el resto (los focos de colores la vuelven magenta o morada)
+        k_sat = sat - (sat - 1.0) * 0.7 * skin if sat > 1 else sat
+        ycc[..., i] = 0.5 + (ycc[..., i] - 0.5) * k_sat
+    # tonos de piel limpios: lo que se sale del tono natural hacia magenta/morado se acerca a él
+    if not cam:  # el color de la cámara ya trae la piel en su sitio
+        ycc[..., 1] += (SKIN_CR - ycc[..., 1]) * 0.25 * skin * (ycc[..., 1] > SKIN_CR)
+        ycc[..., 2] += (SKIN_CB - ycc[..., 2]) * 0.30 * skin * (ycc[..., 2] > SKIN_CB)
+    return np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0, 1)
+
+
+def _mix_test():
+    a = cv2.cvtColor(gpu.sample(), cv2.COLOR_RGB2YCrCb)
+    return lambda: _mix_gpu(a, 0.02, 0.1, 1.1, False), lambda: _mix_cpu(a.copy(), 0.02, 0.1, 1.1, False)
+
+
+gpu.register("mezcla", _mix_test)
 
 
 _SIZES: dict = {}
@@ -2012,23 +2077,10 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     y = y * (1 - m) + y0 * m
     del y0
     y = sharpen_edges(y, float(sty["sharpen"]), hl)
-    # la curva base filmic ya da contraste: el de los presets (pensado para la curva plana antigua) se modera
-    blk = float(sty["black"]) * 0.6
-    y = np.clip((np.clip(y, 0, 1) - blk) / (1 - blk), 0, 1)
-    k = float(sty["contrast"]) * 0.6
-    y = y * (1 - k) + (y * y * (3 - 2 * y)) * k
     ycc[..., 0] = y
-    skin = skin_mask(ycc)
-    sat = float(sty["saturation"])
-    for i in (1, 2):
-        # la piel no se satura como el resto (los focos de colores la vuelven magenta o morada)
-        k_sat = sat - (sat - 1.0) * 0.7 * skin if sat > 1 else sat
-        ycc[..., i] = 0.5 + (ycc[..., i] - 0.5) * k_sat
-    # tonos de piel limpios: lo que se sale del tono natural hacia magenta/morado se acerca a él
-    if not cam:  # el color de la cámara ya trae la piel en su sitio
-        ycc[..., 1] += (SKIN_CR - ycc[..., 1]) * 0.25 * skin * (ycc[..., 1] > SKIN_CR)
-        ycc[..., 2] += (SKIN_CB - ycc[..., 2]) * 0.30 * skin * (ycc[..., 2] > SKIN_CB)
-    out = np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0, 1)
+    del y
+    mix = (float(sty["black"]) * 0.6, float(sty["contrast"]) * 0.6, float(sty["saturation"]), bool(cam))
+    out = gpu.run("mezcla", lambda: _mix_gpu(ycc, *mix), lambda: _mix_cpu(ycc, *mix), ycc.size // 3)
     del ycc
     out = styles.apply_color(out, sty, color_stats)
     if sty.get("cube"):
