@@ -5,6 +5,7 @@ No son la misma: en la del cliente no van costes ni avisos internos. Los dibujos
 """
 from __future__ import annotations
 
+import errno
 import math
 import os
 import time
@@ -272,6 +273,10 @@ def _save(path: str | None, fill):
     try:
         g = fill(tmp)
         g.end()
+        with open(tmp, "rb") as f:                             # con el disco lleno, Qt no avisa: el PDF se queda corto
+            f.seek(max(0, os.path.getsize(tmp) - 64))
+            if b"%%EOF" not in f.read():
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
         os.replace(tmp, path)
     finally:
         if g is not None and g.p.isActive():

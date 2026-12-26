@@ -296,10 +296,18 @@ class DeliverPage(QWidget):
             from . import sheet as SE
             im, out = QImage(ph) if ph else None, []
             for k, path in rows:
-                out.append((k, job.write_print(path)["path"] if k == "print" else SE.workshop(path, job, im) if k == "shop" else SE.client(path, job, im, price)))
-            return out
+                try:
+                    out.append((k, job.write_print(path)["path"] if k == "print" else SE.workshop(path, job, im) if k == "shop" else SE.client(path, job, im, price)))
+                except Exception as e:                         # noqa: BLE001 - los que ya están, están: se apuntan y se dice cuál falta
+                    if not out:
+                        raise
+                    return out, f"Falta «{KINDS[k][0].lower()}». " + v.says(e)
+            return out, ""
 
-        def end(got):
+        def end(made):
+            got, fail = made
+            if fail:
+                v._warn("No se ha guardado todo. " + fail)
             if v.doc is None or v.doc["id"] != pid:
                 return
             from . import project as PJ

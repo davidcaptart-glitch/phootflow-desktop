@@ -168,6 +168,65 @@ class Roturas(unittest.TestCase):
         self.assertEqual(v.doc["log"], [])
         self.assertEqual([n for n in os.listdir(self.cfg) if "ficha" in n], ["ficha.pdf"])
 
+    def test_half_of_them_saved_is_told_apart(self):
+        """Se llena a mitad de los tres: el que ya está se apunta, y se dice cuál falta."""
+        from jewelry import sheet as SE
+        v = self.start()
+        rows = [(k, os.path.join(self.cfg, k + ".pdf")) for k in ("shop", "client")]
+        with mock.patch.object(SE, "client", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            v.deliver._write_files(rows)
+            self.wait(lambda: self.said, 30)
+        self.assertIn("Falta «ficha del cliente»", self.said[-1])
+        self.assertEqual([x["kind"] for x in v.doc["log"]], ["shop"])
+
+    def test_a_short_pdf_or_photo_never_counts(self):
+        from PySide6.QtGui import QImage
+
+        from jewelry import photos as P
+        from jewelry import sheet as SE
+        out = os.path.join(self.cfg, "corta.pdf")
+
+        class G:
+            p = mock.Mock(isActive=lambda: False)
+
+            def end(self):
+                pass
+
+        def fill(tmp):
+            with open(tmp, "wb") as f:
+                f.write(b"%PDF-1.4 a medias")
+            return G()
+        with self.assertRaises(OSError):
+            SE._save(out, fill)
+        self.assertFalse([n for n in os.listdir(self.cfg) if "corta" in n])
+        v = self.start()
+        im = QImage(40, 40, QImage.Format.Format_RGB32)
+        im.fill(0)
+        src = os.path.join(self.cfg, "f.png")
+        im.save(src)
+        self.assertTrue(P.keep(self.cfg, v.doc["id"], v.ring, "whole", src))
+        with mock.patch.object(P.os, "replace", side_effect=OSError(errno.ENOSPC, "")):
+            self.assertEqual(P.keep(self.cfg, v.doc["id"], v.ring, "close", src), "")
+        self.assertEqual(list(P.album(self.cfg, v.doc)), ["whole"])
+
+    def test_a_shop_that_is_gone_is_said(self):
+        v = self.start()
+        v.save_now()
+        pid = v.doc["id"]
+        os.remove(os.path.join(PJ._shops(self.cfg), v.doc["shop"] + ".json"))
+        told = []
+        v.toast = told.append
+        v.open_project(pid)
+        self.assertIn("El taller de esta joya no está", told[-1])
+
+    def test_render_without_room(self):
+        from render3d import scene_glb
+        v = self.start()
+        v.photos.cur = v.ring
+        with mock.patch.object(scene_glb, "export", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            v.photos.to_render()
+        self.assertIn("RENDER", self.said[-1])
+
 
 @unittest.skipUnless(FE.find(), "sin el motor de FORMS")
 class Recorrido(unittest.TestCase):

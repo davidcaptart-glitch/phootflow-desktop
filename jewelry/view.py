@@ -278,6 +278,8 @@ class JewelryView(QWidget):
         self._changed(refit=True)
         if go:
             self.frame.go("design")
+        if doc["shop"] and not self.has_shop():
+            self.toast("El taller de esta joya no está en este equipo o no se puede leer. Sus datos salen como que faltan: elige otro en «Taller».")
 
     def new_project(self, ring: dict | None = None, size: float = 54.0) -> None:
         if not self._let_go():

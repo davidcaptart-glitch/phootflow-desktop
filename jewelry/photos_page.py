@@ -641,9 +641,13 @@ class PhotosPage(QStackedWidget):
     def to_render(self) -> None:
         from render3d import scene_glb
         folder = P.folder(self.v.cfg, self.v.doc["id"])
-        os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "".join(c for c in f"{self.v.doc['name']} - {P.title(self.cur)}" if c not in '<>:"/\\|?*·').replace("  ", " ") + ".glb")
-        scene_glb.export(path, P.scene(self.cur, self.back, self.v.parts("finished")[0]), self.v.doc["name"])
+        try:
+            os.makedirs(folder, exist_ok=True)
+            scene_glb.export(path, P.scene(self.cur, self.back, self.v.parts("finished")[0]), self.v.doc["name"])
+        except (OSError, ValueError) as e:
+            self.v._warn("No se ha podido preparar para RENDER: " + self.v.says(e))
+            return
         if self.v.host is None:
             self.v.toast("Escena guardada para RENDER.")
         else:

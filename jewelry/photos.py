@@ -185,7 +185,15 @@ def keep(cfg: str, pid: str, ring: dict, kind: str, path: str) -> str:
         im = flat
     os.makedirs(folder(cfg, pid), exist_ok=True)
     out = os.path.join(folder(cfg, pid), f"{kind}-{signature(ring)}.jpg")
-    return out if im.save(out, "JPG", 92) else ""
+    ok = im.save(out + ".part", "JPG", 92)                     # a medias no puede acabar en la ficha
+    try:
+        if ok:
+            os.replace(out + ".part", out)
+        else:
+            os.remove(out + ".part")
+    except OSError:
+        ok = False
+    return out if ok else ""
 
 
 def album(cfg: str, doc: dict) -> dict[str, str]:

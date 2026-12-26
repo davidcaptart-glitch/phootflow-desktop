@@ -2330,8 +2330,9 @@ sabes, sigue: se cambia cuando quieras.
 A la derecha tienes la talla, el aro, el engaste, la piedra y el metal, todo con su dibujo. El anillo cambia mientras
 mueves cada mando. El peso tarda unos segundos más: lo calcula el motor de FORMS con la pieza de verdad.
 
-Ctrl+Z deshace. **Abrir en FORMS** la lleva allí para seguirla a mano y
-te la devuelve aquí con lo que añadas. Los colgantes, pendientes y pulseras se hacen con estos mismos pasos.
+Ctrl+Z deshace. En **Seguir a mano**, **En FORMS, con medidas…** la lleva allí y
+te la devuelve aquí con lo que añadas. En ese mismo menú, **Grabar un nombre o un dibujo…** la abre allí con la herramienta de
+grabar en la mano: toca la cara y escribe. Los colgantes, pendientes y pulseras se hacen con estos mismos pasos.
 
 ## 3. Por qué hay tres medidas
 Pulsa **¿Por qué tres?**. La **Terminada** es la que lleva el cliente, y es la única que cambias. La **Fundida** lleva
@@ -2359,11 +2360,16 @@ metal y trabajo. Es lo que te cuesta a ti: el precio de venta lo pones tú.
 ## 7. Las fotos
 En **Fotos** eliges metales y piedras y salen todas a la vez, con la misma luz. Pulsa una para verla en grande, de cerca
 o dando la vuelta en vídeo. Todas llevan el aviso **Imagen de diseño**, porque la joya aún no existe.
+Un colgante, unos pendientes o una pulsera se pueden ver además puestos, a su tamaño real, en **Verla puesta**.
 
 ## 8. Entrega
 **Entregar** prepara tres cosas: el **Archivo para imprimir**, que ya lleva lo que encoge el metal (no lo agrandes otra
 vez), la **Ficha del taller**, con medidas y avisos, y la **Ficha del cliente**, sin costes ni avisos.
 **Guardar los tres juntos** los deja en una carpeta.
+
+## Si algo va mal
+La joya se guarda sola. Si el disco se llena, lo dice y lo intenta otra vez solo. Una joya dañada sigue en **Los míos**: ábrela y te
+ofrece su última versión buena.
 
 ## Lo que falta comprobar
 Todavía no se ha fundido ningún anillo hecho aquí. Empieza con uno de plata, y que lo mire quien lo vaya a fundir.
