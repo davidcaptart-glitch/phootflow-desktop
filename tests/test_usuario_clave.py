@@ -407,6 +407,8 @@ class WithAccount(Base):
         p = mock.patch.object(UK, "_offline", lambda: False)
         p.start()
         self.addCleanup(p.stop)
+        from tests.login_helper import auto_login                               # correo y contraseña (D-466)
+        self.enterContext(auto_login(email=lambda: self.fake.user["email"]))
 
     def browser(self, url):
         self.opened.append(url)
@@ -541,7 +543,7 @@ class WithAccount(Base):
         v.lock()
         return v, code
 
-    def test_forgotten_with_the_account_in_the_browser(self):
+    def test_forgotten_with_the_account(self):
         v, code = self.mine()
 
         def act(d, n):
@@ -552,7 +554,7 @@ class WithAccount(Base):
             self.create(d, "clave-nueva")
         ok, _m = self.start(act)
         self.assertTrue(ok)
-        self.assertTrue(self.opened)                                              # en el navegador, nunca aquí
+        self.assertEqual(self.fake.count("/auth/v1/oauth/authorize"), 0)         # sin navegador (D-466)
         olds = [f for f in os.listdir(self.cfg) if f.startswith("llave.olvidada-")]
         self.assertEqual(len(olds), 1)                                            # la vieja se aparta, no se borra
         v.lock()

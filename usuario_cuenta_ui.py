@@ -123,6 +123,7 @@ class EntryDialog(QDialog):
         root.addWidget(self.stack)
         self.stack.addWidget(self._choices(st))
         self.stack.addWidget(self._waiting())
+        self.stack.addWidget(self._form())
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
 
@@ -152,7 +153,7 @@ class EntryDialog(QDialog):
         for b in (self.b_enter, self.b_new, self.b_other):
             v.addWidget(b)
         self.b_new.setVisible(bool(self.new_url))
-        v.addWidget(_label("Se abre tu navegador. PhootFlow nunca te pide la contraseña.", "usBody"))
+        v.addWidget(_label("Entras aquí mismo con tu correo y tu contraseña.", "usBody"))
         self.b_key = CU._button("Tengo una clave de licencia", "cuLink")
         self.b_key.clicked.connect(self._key)
         v.addWidget(self.b_key, 0, Qt.AlignLeft)
@@ -160,6 +161,29 @@ class EntryDialog(QDialog):
         if st is not None and st.codigo != "sin_licencia" and st.mensaje:
             self.say(st.mensaje)
         return w
+
+    def _form(self) -> QWidget:
+        """Correo y contraseña dentro del programa (D-466); «Volver» a las opciones."""
+        import cuenta_entrar_ui as CE
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(10)
+        self.login = CE.LoginForm(self.acc, open_url=self.open_url)
+        self.login.signed.connect(self._signed)
+        v.addWidget(self.login)
+        back = CU._button("Volver", "cuLink")
+        back.clicked.connect(lambda: not self.login.busy and self.stack.setCurrentIndex(0))
+        v.addWidget(back, 0, Qt.AlignLeft)
+        v.addStretch(1)
+        self.setStyleSheet(QSS + CE.QSS)
+        return w
+
+    def _signed(self, _person) -> None:
+        """Ya hay sesión: la licencia de la cuenta (la prueba, la primera vez), en un hilo."""
+        self.cancel = threading.Event()
+        c = self.cancel
+        self.bridge.run("enter", lambda: self.LIC.activate_account(cancel=c, account=self.acc))
 
     def _waiting(self) -> QWidget:
         w = QWidget()
@@ -205,17 +229,13 @@ class EntryDialog(QDialog):
         self.say("Crea la cuenta en tu navegador. Cuando la tengas, pulsa «Entrar».")
 
     def enter(self, other: bool) -> None:
+        """«Entrar» y «Ya uso PhootFlow en otro equipo»: correo y contraseña aquí mismo."""
         if self.cancel is not None:
             return
         self.other = other
         self.say("")
-        self.cancel = threading.Event()
-        self.deadline = time.monotonic() + CP.SIGN_IN_TIMEOUT
-        self._tick()
-        self.timer.start(1000)
-        self.stack.setCurrentIndex(1)
-        c = self.cancel
-        self.bridge.run("enter", lambda: self.LIC.activate_account(cancel=c, account=self.acc))
+        self.stack.setCurrentIndex(2)
+        self.login.f_email.setFocus()
 
     def stop_waiting(self) -> None:
         if self.cancel is not None:
@@ -252,6 +272,9 @@ class EntryDialog(QDialog):
             self.accept()
 
     def reject(self) -> None:
+        if self.login.busy and self.login.cancel is None:
+            return                                 # comprobando la contraseña
+        self.login.stop()
         self.stop_waiting()
         super().reject()
 
@@ -549,6 +572,7 @@ class Screens(QObject):
         self.busy = False
         self.later = None                          # «Salir» o «Cambiar» pulsado mientras se termina de entrar
         self.wait: CU.WaitDialog | None = None
+        self.login = None                          # la ventana de entrar abierta (cuenta_entrar_ui)
         self.leave: LeaveDialog | None = None
         self.card: Card | None = None
         self.dialog: QDialog | None = None         # «¿Quién va a trabajar?» o «¿es tuyo?»
@@ -590,14 +614,22 @@ class Screens(QObject):
         (self.inner or webbrowser.open)(url)
 
     def enter(self) -> None:
+        """«Entrar» y «Volver a entrar»: correo y contraseña en la ventana común (D-466)."""
         if self.busy:
             return
+        import cuenta_entrar_ui as CE
         self.busy = True
-        self.wait = CU.WaitDialog(self.shell, CP.SIGN_IN_TIMEOUT)
-        c = self.wait.cancel
-        self.acc.browser = self._browser
-        self.bridge.run("enter", lambda: self.acc.sign_in(cancel=c))
-        self.wait.open()
+        p = self.acc.person()
+        again = self.ctl.snap.account == U.REVOKED
+        d = self.login = CE.LoginDialog(self.acc, self.shell, title="Vuelve a entrar" if again else "Entra en PhootFlow",
+                                        email=p.email if (again and p) else "", open_url=self.open_url)
+        d.finished.connect(lambda r, d=d: self._login_done("enter", d))
+        d.open()
+
+    def _login_done(self, task: str, d) -> None:
+        if self.login is d:
+            self.login = None
+        self._done(task, d.person, None if d.person is not None else CP.Cancelled("cancelado"))
 
     # ---- salir
     def ask_leave(self) -> None:
@@ -644,13 +676,13 @@ class Screens(QObject):
         base = os.path.join(H.base(), H.USERS_DIR)
         os.makedirs(base, exist_ok=True)
         stage = tempfile.mkdtemp(prefix=".entrando-", dir=base)
-        acc = CP.Account(stage, self.acc.server, browser=self._browser)
-        acc.tells = False
-        self.wait = CU.WaitDialog(self.shell, CP.SIGN_IN_TIMEOUT)
-        c = self.wait.cancel
+        import cuenta_entrar_ui as CE
+        acc = CE.staged(self.acc, stage, browser=self._browser)       # la misma clave pública e identificador
         self.stage = (acc, who.key, who.name)
-        self.bridge.run("confirm", lambda: acc.sign_in(cancel=c))
-        self.wait.open()
+        title = "Entra con tu cuenta" if who.key == OTHER else f"Entra como {who.name}"
+        d = self.login = CE.LoginDialog(acc, self.shell, title=title, open_url=self.open_url)
+        d.finished.connect(lambda r, d=d: self._login_done("confirm", d))
+        d.open()
 
     def _drop_stage(self, close: bool = True) -> None:
         """Fuera la carpeta de paso; la sesión que no se va a usar se cierra también en el servidor."""
@@ -764,6 +796,8 @@ class Screens(QObject):
     def news(self, s: U.Snapshot) -> None:
         if s.account == U.SIGNED_IN:
             self.settle()
+        elif s.account == U.SIGNED_OUT:
+            self.invite()
         state = "revoked" if s.account == U.REVOKED else "offline" if self.ctl.offline else ""
         if state == self.told:
             return
@@ -782,6 +816,26 @@ class Screens(QObject):
         elif state == "offline":
             self.card = Card(self.shell, b, "Sin conexión", "Sigues con tu última sesión. Lo que hagas se guarda aquí y "
                              "se copia al volver internet.", [("Entendido", None, False)])
+
+    INVITED = "entrada/aviso_cuenta"
+
+    def invite(self) -> None:
+        """Quien trabaja con clave de licencia y sin sesión: una vez, un aviso que no bloquea, «Entra con tu cuenta»."""
+        st = getattr(self.shell, "s", None)
+        if st is None or self.card is not None or st.value(self.INVITED, False) in (True, "true"):
+            return
+        try:
+            import license as LIC
+            d = LIC._load()
+            if not d.get("clave") or d.get("via") == "cuenta":
+                return
+        except Exception:  # noqa: BLE001
+            return
+        st.setValue(self.INVITED, True)
+        b = self.ctl.enter_btn if not self.ctl.enter_btn.isHidden() else self.ctl.button
+        self.card = Card(self.shell, b, "Entra con tu cuenta", "Tu licencia, tu nube y tus copias, contigo en cualquier "
+                         "equipo. Tu clave de licencia sigue valiendo.",
+                         [("Entrar", self.enter, True), ("Ahora no", None, False)])
 
     def _done(self, task: str, r, error) -> None:
         if task == "url":

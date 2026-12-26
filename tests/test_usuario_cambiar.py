@@ -44,6 +44,8 @@ class Switching(unittest.TestCase):
         with open(os.path.join(self.cfg, CP.CONFIG), "w", encoding="utf-8") as f:
             json.dump({"server": self.fake.url, "web": "https://cuenta.phootflow.test"}, f)
         self.approve, self.told, self.again = True, [], []
+        from tests.login_helper import auto_login                               # entrar: correo y contraseña (D-466)
+        self.enterContext(auto_login(email=lambda: self.fake.user["email"], cancel=lambda: not self.approve))
 
     def browser(self, url):
         if self.approve:
@@ -168,18 +170,16 @@ class Switching(unittest.TestCase):
         self.assertEqual(self.again[1], H.base())
         self.assertTrue(os.path.exists(self.file))
 
-    def test_cancel_in_the_browser(self):
+    def test_cancel_the_sign_in(self):
         ctl, scr = self.ana()
         self.approve = False
         self.pick(ctl, scr, UC.OTHER)
-        self.assertTrue(wait(lambda: scr.wait and scr.wait.url))
-        scr.wait.reject()
         self.assertTrue(wait(lambda: not scr.busy and not self.stages()))
         self.assertEqual((H.data(), self.again, self.told), (self.cfg, [], []))
         self.assertEqual(scr.acc.status(), CP.SIGNED_IN)
         self.assertTrue(ctl.shell.isVisible())
 
-    def test_the_browser_was_still_with_the_same_person(self):
+    def test_the_same_person_signs_in_again(self):
         ctl, scr = self.ana()
         self.pick(ctl, scr, UC.OTHER)
         self.assertTrue(wait(lambda: self.told))
@@ -246,3 +246,30 @@ class Words(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Staged(unittest.TestCase):
+    """La cuenta de paso (cambiar de usuario, otra persona, clave olvidada) habla con el servidor igual que la de verdad:
+    con la misma clave pública e identificador (sin ellos, el servidor real responde 401)."""
+
+    def test_staged_account_keeps_anon_and_client_id(self):
+        import cuenta_entrar_ui as CE
+        tmp = tempfile.mkdtemp(prefix="paso_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cfg, stage = os.path.join(tmp, "a"), os.path.join(tmp, "b")
+        os.makedirs(cfg)
+        os.makedirs(stage)
+        fake = FakeAuth()
+        self.addCleanup(fake.close)
+        fake.apikey = "sb_publishable_de_prueba"
+        with open(os.path.join(cfg, CP.CONFIG), "w", encoding="utf-8") as f:
+            json.dump({"server": fake.url, "anon": fake.apikey, "client_id": "id-de-prueba"}, f)
+        real = CP.Account(cfg)
+        a = CE.staged(real, stage)
+        self.assertEqual((a.anon, a.client_id, a.server), (real.anon, "id-de-prueba", real.server))
+        self.assertFalse(os.path.exists(os.path.join(stage, CP.CONFIG)))
+        self.assertFalse(a.tells)
+        from tests.fake_cuenta_server import PASSWORD
+        self.assertEqual(a.sign_in_password(USER["email"], PASSWORD).id, USER["id"])   # sin 401
+        bare = CP.Account(stage, real.server)                                     # como antes: sin la clave pública
+        self.assertRaises(CP.AccountError, bare.sign_in_password, USER["email"], PASSWORD)

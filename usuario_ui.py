@@ -29,6 +29,14 @@ QPushButton#usRow:hover, QPushButton#usItem:hover, QPushButton#usRow:focus, QPus
     {{ background: {T.SURFACE_3}; outline: 0; }}
 QLabel#usLink {{ color: {T.ACCENT_HOVER}; font-size: 11.5px; background: transparent; }}
 QFrame#usLine {{ background: {T.LINE}; border: 0; max-height: 1px; min-height: 1px; }}
+QPushButton#usItemMain {{ border: 0; border-radius: 6px; text-align: left; padding: 6px 10px; font-size: 12.5px;
+    font-weight: 600; color: {T.TEXT_STRONG}; background: {T.SURFACE_2}; }}
+QPushButton#usItemMain:hover, QPushButton#usItemMain:focus {{ background: {T.SURFACE_3}; outline: 0; }}
+"""
+ENTER_QSS = f"""
+QPushButton#userEnter {{ height: 24px; min-height: 24px; padding: 0 12px; border: 1px solid {T.ACCENT};
+    border-radius: 6px; background: transparent; color: {T.TEXT_STRONG}; font-size: 12px; font-weight: 600; }}
+QPushButton#userEnter:hover, QPushButton#userEnter:focus {{ background: {T.SURFACE_3}; outline: 0; }}
 """
 
 
@@ -260,7 +268,7 @@ class Menu(QFrame):
         self.v.addWidget(line)
         for key, text in self.ctl.entries():
             b = QPushButton(text)
-            b.setObjectName("usItem")
+            b.setObjectName("usItemMain" if key == "enter" else "usItem")   # sin sesión, «Entrar» destaca
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key: self.do(k))
             self.v.addWidget(b)
@@ -332,6 +340,14 @@ class Ctl(QObject):
         self.button = UserButton()
         self.menu = Menu(self)
         self.button.clicked.connect(self.toggle)
+        self.enter_btn = QPushButton("Entrar")         # con servidor de cuentas y sin sesión: entrar de un clic
+        self.enter_btn.setObjectName("userEnter")
+        self.enter_btn.setStyleSheet(ENTER_QSS)
+        self.enter_btn.setCursor(Qt.PointingHandCursor)
+        self.enter_btn.setToolTip("Entra con tu cuenta PhootFlow")
+        self.enter_btn.clicked.connect(lambda: self.do("enter"))
+        self.enter_btn.hide()
+        shell.menus.layout().addWidget(self.enter_btn)
         shell.menus.layout().addWidget(self.button)
         shell.menus.installEventFilter(self)
         self.watch = Watch(cfg_dir, read)
@@ -374,6 +390,7 @@ class Ctl(QObject):
             s.name = self.snap.name                 # la sesión caducó, pero sigue siendo la misma persona
         self.snap = s
         self.button.set_snapshot(s)
+        self.fit()
         if self.menu.isVisible():
             self.menu.fill()
             self._place()
@@ -388,7 +405,9 @@ class Ctl(QObject):
     def _entries(self) -> list[tuple[str, str]]:
         out = [] if self.snap.name else [("name", "Pon tu nombre…")]
         if self.snap.account != U.NO_SERVER and self.account is not None:
-            return out + self.account.entries(self.snap)
+            acc = self.account.entries(self.snap)
+            first = [e for e in acc if e[0] == "enter"]          # sin sesión, «Entrar» el primero
+            return first + out + [e for e in acc if e[0] != "enter"]
         return out + [("licence_open", "Licencia…"), ("storage", "Almacenamiento y nube…"),
                       ("other_pc", "Ya uso PhootFlow en otro equipo…")]
 
@@ -417,17 +436,29 @@ class Ctl(QObject):
             self.fit()
         return False
 
+    def wants_enter(self) -> bool:
+        """¿Se enseña «Entrar»? Con servidor de cuentas y sin sesión (o caducada)."""
+        return self.account is not None and self.snap.account in (U.SIGNED_OUT, U.REVOKED)
+
     def fit(self) -> None:
-        """En ventana estrecha se quita la palabra «Espacio» (su botón se queda): el ancho mínimo no crece."""
-        lb, strip = getattr(self.shell, "ws_label", None), self.shell.menus
-        if lb is None:
+        """En ventana estrecha primero se quita la palabra «Espacio» (su botón se queda) y después «Entrar» (sigue el
+        primero en el menú del círculo): el ancho mínimo de la ventana no crece."""
+        strip = getattr(self.shell, "menus", None)
+        if strip is None:
             return
-        need = strip.layout().minimumSize().width()
-        if lb.isHidden():
-            need += lb.sizeHint().width() + strip.extra.spacing()
-        show = strip.width() >= need + 24
-        if show == lb.isHidden():
-            lb.setVisible(show)
+        lb, eb = getattr(self.shell, "ws_label", None), self.enter_btn
+        parts = [(eb, strip.layout().spacing(), self.wants_enter())]
+        if lb is not None and hasattr(strip, "extra"):
+            parts.append((lb, strip.extra.spacing(), True))
+        bare = strip.layout().minimumSize().width() - sum(
+            w.sizeHint().width() + sp for w, sp, _ in parts if not w.isHidden())
+        room = strip.width() - 24 - bare
+        for w, sp, wanted in parts:                          # por orden: «Entrar» antes que «Espacio»
+            show = wanted and room >= w.sizeHint().width() + sp
+            if show:
+                room -= w.sizeHint().width() + sp
+            if show == w.isHidden():
+                w.setVisible(show)
 
     # ---- hacer
     def do(self, key: str) -> None:

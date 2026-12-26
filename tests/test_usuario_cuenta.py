@@ -21,7 +21,8 @@ import license as LIC  # noqa: E402
 import usuario as U  # noqa: E402
 import usuario_cuenta_ui as UC  # noqa: E402
 import usuario_ui as UU  # noqa: E402
-from tests.fake_cuenta_server import FakeAuth  # noqa: E402
+from tests.fake_cuenta_server import PASSWORD, FakeAuth  # noqa: E402
+from tests.login_helper import auto_login  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -106,11 +107,15 @@ class Menu(Base):
 
     def test_sign_in_and_out_from_the_menu(self):
         ctl, scr = self.make(signed=False)
-        self.assertEqual(self.keys(ctl), ["name", "enter", "create", "other_pc", "settings"])
+        self.assertEqual(self.keys(ctl), ["enter", "name", "create", "other_pc", "settings"])   # «Entrar», el primero
+        self.assertFalse(ctl.enter_btn.isHidden())                               # y a la vista en la barra
         ctl.do("create")
         self.assertEqual(self.opened, ["https://cuenta.phootflow.test/registro"])
-        ctl.do("enter")
-        self.assertTrue(wait(lambda: ctl.snap.account == U.SIGNED_IN))
+        with auto_login():
+            ctl.enter_btn.click()                                                # de un clic, sin navegador
+            self.assertTrue(wait(lambda: ctl.snap.account == U.SIGNED_IN))
+        self.assertEqual(self.fake.count("/auth/v1/oauth/authorize"), 0)
+        self.assertTrue(wait(lambda: ctl.enter_btn.isHidden()))
         self.assertTrue(ctl.snap.name)
         self.assertIn("@", ctl.snap.sub)
         self.assertEqual(self.keys(ctl), ["my_account", "settings", "leave"])     # cambiar de usuario: sin motor, no
@@ -118,12 +123,39 @@ class Menu(Base):
         self.assertTrue(wait(lambda: ctl.snap.account == U.SIGNED_OUT))
         self.assertIsNone(scr.leave)                                             # nada pendiente: sin preguntar
 
-    def test_cancel_in_the_browser_leaves_everything(self):
+    def test_enter_button_never_widens_the_window(self):
+        ctl, scr = self.make(signed=False)
+        strip = ctl.shell.menus
+        ctl.shell.resize(1300, 700)
+        self.assertTrue(wait(lambda: not ctl.enter_btn.isHidden()))
+        self.assertEqual(ctl.enter_btn.text(), "Entrar")
+        for w in (1000, 650, 420, 390, 370, 340, 300):
+            ctl.shell.resize(w, 700)
+            wait(lambda: False, .15)
+            self.assertTrue(ctl.enter_btn.isHidden() or strip.width() >= strip.layout().minimumSize().width(), w)
+        self.assertTrue(ctl.enter_btn.isHidden())                                # estrecha: se quita
+        self.assertEqual(self.keys(ctl)[0], "enter")                             # y sigue el primero en el menú
+        ctl.shell.resize(1300, 700)
+        self.assertTrue(wait(lambda: not ctl.enter_btn.isHidden()))
+
+    def test_licence_key_users_are_invited_once(self):
+        with open(LIC.STORE, "w", encoding="utf-8") as f:
+            json.dump({"clave": "PF-PRUEBA-0000"}, f)
+        ctl, scr = self.make(signed=False)
+        self.assertTrue(wait(lambda: scr.card is not None))
+        self.assertIn("Entra con tu cuenta", " ".join(x.text() for x in scr.card.findChildren(QLabel)))
+        self.assertFalse(scr.card.isWindow())                                    # no bloquea
+        scr.card.buttons["Ahora no"].click()
+        ctl.shell.close()
+        ctl, scr = self.make(signed=False)
+        wait(lambda: False, .6)
+        self.assertIsNone(scr.card)                                              # una sola vez
+
+    def test_cancel_leaves_everything(self):
         ctl, scr = self.make(signed=False, approve=False)
-        ctl.do("enter")
-        self.assertTrue(wait(lambda: scr.wait and scr.wait.url))
-        scr.wait.reject()
-        self.assertTrue(wait(lambda: not scr.busy))
+        with auto_login(cancel=True):
+            ctl.do("enter")
+            self.assertTrue(wait(lambda: not scr.busy))
         self.assertEqual(scr.acc.status(), CP.SIGNED_OUT)
         self.assertFalse([x for x in self.opened if isinstance(x, tuple)])       # cancelar no es un error
 
@@ -147,8 +179,11 @@ class Menu(Base):
         ctl.watch.ask()
         wait(lambda: False, .5)
         self.assertIs(scr.card, first)                                           # no insiste
-        ctl.do("enter")
-        self.assertTrue(wait(lambda: ctl.snap.account == U.SIGNED_IN))
+        seen = []
+        with auto_login(seen=seen):
+            ctl.do("enter")
+            self.assertTrue(wait(lambda: ctl.snap.account == U.SIGNED_IN))
+        self.assertEqual(seen[0].form.f_email.text(), self.fake.user["email"])  # «Vuelve a entrar»: el correo, puesto
 
     def test_signing_out_in_settings_is_seen_here(self):
         import cuenta_ui as CU
@@ -244,7 +279,7 @@ class Entry(Base):
         s = QSettings(os.path.join(self.cfg, "e.ini"), QSettings.IniFormat)
 
         def activate(cancel=None, account=None):
-            account.sign_in(cancel=cancel)
+            assert account.status() == CP.SIGNED_IN                             # ya entró con su contraseña
             if isinstance(result, Exception):
                 raise result
             return result or LIC.Estado(True, "activa", "ok")
@@ -257,34 +292,55 @@ class Entry(Base):
         self.addCleanup(d.close)
         return d, s
 
-    def test_never_asks_for_a_password(self):
+    def fill(self, d, password=PASSWORD):
+        d.login.f_email.setText(self.fake.user["email"])
+        d.login.f_pass.setText(password)
+        d.login.b_enter.click()
+
+    def test_password_inside_the_program(self):
         d, _s = self.dialog()
-        self.assertEqual(d.findChildren(QLineEdit), [])
-        self.assertIn("nunca te pide la contraseña", " ".join(x.text() for x in d.findChildren(QLabel)))
-        self.assertFalse(d.msg.isVisible())
+        d.b_enter.click()
+        self.assertEqual(d.stack.currentIndex(), 2)
+        self.assertEqual(d.login.f_pass.echoMode(), QLineEdit.Password)
+        d.login.f_pass.setText("no-es-esa")
+        d.login.f_email.setText(self.fake.user["email"])
+        d.login.b_enter.click()
+        self.assertEqual(d.login.f_pass.text(), "")                              # se borra al enviar
+        self.assertTrue(wait(lambda: not d.login.busy))
+        self.assertIn("correo o la contraseña", d.login.msg.text())
+        self.assertNotIn("no-es-esa", d.login.msg.text())
+        self.assertEqual(self.opened, [])                                        # ni navegador
 
     def test_enter(self):
         for b, other in (("b_enter", False), ("b_other", True)):
             d, s = self.dialog()
             getattr(d, b).click()
-            self.assertEqual(d.stack.currentIndex(), 1)
+            self.fill(d)
             self.assertTrue(wait(lambda: d.result() == QDialog.Accepted))
             self.assertEqual(str(s.value("entrada/other_pc")).lower(), str(other).lower())
             CP.Account(self.cfg).sign_out()
 
-    def test_cancel_error_and_new_account(self):
+    def test_back_error_and_new_account(self):
         d, _s = self.dialog(approve=False)
         d.b_enter.click()
-        self.assertTrue(wait(lambda: d.url))
-        d.b_cancel.click()
-        self.assertTrue(wait(lambda: d.stack.currentIndex() == 0))
-        self.assertFalse(d.msg.isVisible())
-        d.b_new.click()
+        d.login.b_new.click()
         self.assertEqual(self.opened[-1], "https://cuenta.phootflow.test/registro")
-        self.assertIn("pulsa «Entrar»", d.msg.text())
+        d.login.b_forgot.click()
+        self.assertEqual(self.opened[-1], "https://cuenta.phootflow.test/recuperar")
         d, _s = self.dialog(result=LIC.ErrorLicencia("No hay conexión con el servidor de licencias."))
         d.b_enter.click()
+        self.fill(d)
         self.assertTrue(wait(lambda: "No hay conexión" in d.msg.text()))
+        self.assertEqual(d.stack.currentIndex(), 0)
+
+    def test_second_factor_offers_the_browser(self):
+        self.fake.mfa = True
+        d, _s = self.dialog()
+        d.b_enter.click()
+        self.fill(d)
+        self.assertTrue(wait(lambda: not d.login.busy and d.login.msg.text()))
+        self.assertIn("segundo paso", d.login.msg.text())
+        self.assertFalse(d.login.b_web.isHidden())
 
     def test_the_key_still_works(self):
         """Entrar no es obligatorio: con la clave se entra igual, y la ventana de la clave no ofrece otra vez la cuenta."""

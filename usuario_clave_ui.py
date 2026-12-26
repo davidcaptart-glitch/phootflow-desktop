@@ -8,8 +8,8 @@ la clave impide abrir PhootFlow, no que se miren los archivos desde Windows. La 
 cifrará después: no habrá que cambiar la clave. Sin cuenta configurada y sin clave, todo como antes.
 
 - `at_start(cfg, opening)` desde `app.main`, antes del Shell (también al abrir un archivo con doble clic): True = seguir;
-  False = no se ha abierto. Otra persona y la clave olvidada sin código, siempre por el navegador (`browser_sign_in`): el
-  programa nunca ve la contraseña de la cuenta.
+  False = no se ha abierto. Otra persona y la clave olvidada sin código: entrar con la cuenta en la ventana común
+  (`account_sign_in`, `cuenta_entrar_ui`, D-466), en una carpeta de paso; la contraseña no se guarda.
 - `install(ctl)` desde `usuario_ui.install`: `Lock` = «Bloquear» del menú, Windows bloqueado y el tiempo sin usarlo.
 - `KeyDialog.create_for(...)`: crear la clave (lo llamará la activación).
 
@@ -163,7 +163,7 @@ def _field(name: str, hidden: bool = True) -> QLineEdit:
 class KeyDialog(QDialog):
     """Una página cada vez: unlock, create, code, forgot y lost. Se acepta solo con la llave abierta. `locked` = no se puede
     cerrar (bloqueado con PhootFlow abierto)."""
-    other = Signal(str)             # se ha elegido a otra persona (al abrir); "" = otra, por el navegador
+    other = Signal(str)             # se ha elegido a otra persona (al abrir); "" = otra, que entra con su cuenta
     leave = Signal(str)             # sin clave aún: "out" = salir de la cuenta, "license" = la clave de licencia
 
     def __init__(self, vault, name: str = "", *, people=(), locked: bool = False, opening: bool = False,
@@ -270,7 +270,7 @@ class KeyDialog(QDialog):
         self._line(v, self.b_forgot)
         if self.web:
             self.b_someone = CU._button("Otra persona…", "cuLink")
-            self.b_someone.setToolTip("Entra con su cuenta en el navegador")
+            self.b_someone.setToolTip("Entra con su cuenta")
             self.b_someone.clicked.connect(lambda: self.other.emit(""))
             self._line(v, self.b_someone)
         if self.offline:
@@ -493,25 +493,26 @@ class KeyDialog(QDialog):
         self._line(v, self.b_code, back, self.b_lost)
         v.addWidget(UC._label("Después creas otra clave y te damos un código nuevo. El viejo deja de valer. Tu trabajo sigue "
                               "igual.", "usBody"))
-        self.b_web = CU._button("Entrar con mi cuenta en el navegador")
+        self.b_web = CU._button("Entrar con mi cuenta")
         self.b_web.clicked.connect(self.forgot_with_account)
         self.m_web = UC._label("", "ukWarn")
         self.m_web.hide()
         self.can_web = self.web and self.vault.can_reset()
         if self.can_web:
-            v.addWidget(UC._label("¿Sin el código? Entra con tu cuenta: la contraseña se escribe solo en el navegador. "
-                                  "Necesita internet.", "usBody"))
+            v.addWidget(UC._label("¿Sin el código? Entra con el correo y la contraseña de tu cuenta. Necesita internet.",
+                                  "usBody"))
             self._line(v, self.b_web)
             v.addWidget(self.m_web)
         v.addStretch(1)
         return w
 
     def forgot_with_account(self) -> None:
-        """Clave olvidada: la persona entra con su cuenta en el navegador. Si es la dueña de esta clave, se aparta la vieja
-        (nunca se borra) y crea otra. Solo sin nada cifrado: con lo cifrado, el código."""
+        """Clave olvidada: la persona entra con su cuenta. Si es la dueña de esta clave, se aparta la vieja (nunca se
+        borra) y crea otra. Solo sin nada cifrado: con lo cifrado, el código."""
         if self.busy or not self.can_web:
             return
-        got = browser_sign_in(self, self.account)
+        mine = self.account.person() if self.account is not None else None
+        got = account_sign_in(self, self.account, "Entra con tu cuenta", mine.email if mine else "")
         if got is None:
             return
         acc, p = got
@@ -535,7 +536,7 @@ class KeyDialog(QDialog):
         w, v = self._box()
         if not self.closed:
             v.addWidget(UC._label("Puedes crear otra clave", "usBig"))
-            v.addWidget(UC._label("Entra con tu cuenta en el navegador y crea una clave nueva. Tu trabajo sigue como está."
+            v.addWidget(UC._label("Entra con tu cuenta y crea una clave nueva. Tu trabajo sigue como está."
                                   if self.web else "Sin el código y sin cuenta, esta clave no se puede cambiar desde "
                                   "PhootFlow. Tu trabajo sigue como está en su carpeta.", "usBody"))
             back = CU._button("Volver", "cuLink")
@@ -624,37 +625,20 @@ def _offline() -> bool:
         return False
 
 
-def browser_sign_in(parent, account):
-    """Entrar con la cuenta en el navegador en una carpeta de paso (la sesión de ahora no se toca). (cuenta de paso, persona)
-    o None si se cancela o falla. El programa nunca ve la contraseña."""
+def account_sign_in(parent, account, title: str = "Entra con tu cuenta", email: str = ""):
+    """Entrar con la cuenta (correo y contraseña, D-466) en una carpeta de paso: la sesión de ahora no se toca.
+    (cuenta de paso, persona) o None si se cierra."""
+    import cuenta_entrar_ui as CE
     from storage import home as H
     base = os.path.join(H.base(), H.USERS_DIR)
     os.makedirs(base, exist_ok=True)
     stage = tempfile.mkdtemp(prefix=".entrando-", dir=base)
-    w = CU.WaitDialog(parent, CP.SIGN_IN_TIMEOUT)
-    outer = account.browser
-
-    def browser(url):
-        w.url = url
-        outer(url)
-    acc = CP.Account(stage, account.server, browser=browser)
-    acc.tells = False
-    got = {}
-    bridge = UC._Bridge()
-    bridge.done.connect(lambda _t, r, e: (got.update(r=r, e=e), w.isVisible() and w.accept()))
-
-    def go():
-        try:
-            return acc.sign_in(cancel=w.cancel)
-        except BaseException:
-            shutil.rmtree(stage, ignore_errors=True)
-            raise
-    bridge.run("entrar", go)
-    w.exec()
-    if got.get("r") is None:
-        w.cancel.set()
+    acc = CE.staged(account, stage)
+    p = CE.ask(parent, acc, title=title, email=email)
+    if p is None:
+        shutil.rmtree(stage, ignore_errors=True)
         return None
-    return acc, got["r"]
+    return acc, p
 
 
 def drop_stage(acc, close: bool = True) -> None:
@@ -683,11 +667,11 @@ def same_person(vault, p, account) -> bool:
 
 
 def _someone_else(cfg_dir: str, acc, relaunch) -> bool | None:
-    """«Otra persona»: entra en el navegador; su carpeta queda puesta con su sesión y PhootFlow se abre otra vez (le pedirá
+    """«Otra persona»: entra con su cuenta; su carpeta queda puesta con su sesión y PhootFlow se abre otra vez (le pedirá
     su clave, o crearla). None = cancelado o ha entrado quien ya está: se vuelve a la clave."""
     from storage import home as H
     from storage import people as PE
-    got = browser_sign_in(None, acc)
+    got = account_sign_in(None, acc, "¿Quién va a trabajar?", "")
     if got is None:
         return None
     stage, p = got
