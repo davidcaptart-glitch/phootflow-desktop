@@ -1,0 +1,186 @@
+# Cifrado local por persona (D-449, D-450): estudio
+
+Estudio, sin código en el programa. Pedido el 26/12/2026: cada persona solo ve lo suyo en el mismo PC.
+- **Primero los datos, después las fotos, tras medirlo.**
+- Lo que se entrega sale sin cifrar.
+- Nada se cifra sin una copia comprobada antes, y nunca en los datos reales de David sin él delante.
+
+Lámina aprobada: `laminas_noche/Desbloqueo.png` (D-450).
+
+## 1. Qué hay que cifrar y dónde vive hoy
+
+La carpeta de datos de cada persona la da `storage.home.data()` (D-447): la de siempre para la primera, `usuarios/<id>/`
+para las demás. Medido en el PC de David (solo tamaños, sin abrir nada): 6,1 GB, de los que 5,9 GB son modelos, motores
+y herramientas (del equipo, no se cifran) y unos 45 MB son datos de la persona.
+
+| Qué | Dónde | Formato | ¿Cifrar en la fase 1? |
+|---|---|---|---|
+| Proyectos de los módulos y espacios | `diseños`, `vectores`, `flow`, `fashion`, `dtf`, `tattoo`, `signage`, … | JSON, PNG de recursos | Sí |
+| LIBRARY (catálogo, clientes, entidades) | `biblioteca/catalogo.db` | SQLite (WAL) | Sí |
+| Historial por acciones | `historial/historial.db` + `obj/` | SQLite + zlib | Sí |
+| Colaboración (comentarios, aprobaciones, invitaciones) | `colaboracion/colab.db` | SQLite (WAL) | Sí |
+| Cola de subida, espejo, registro de archivos | `almacenamiento/*.db` | SQLite | Sí |
+| **Caras** (personas conocidas) | `personas/conocidas.json` | JSON con vectores | Sí, de lo primero |
+| Vistas protegidas, miniaturas de LIBRARY | `proteccion/vistas`, cachés | JPEG | Sí |
+| Ajustes de la persona | `ajustes/*.ini` (D-447); la primera, en el registro | INI / registro | Sí (la primera pasa a su .ini) |
+| Sesión de la cuenta, permiso de Drive | `cuenta_sesion.bin`, `drive_token.bin` | ya cifrados con DPAPI | Además con la clave de la persona |
+| **Junto a las fotos**: análisis (con vectores de caras), revisión, personas, Studio, Edits | `<sesión>/.phootflow/` | JSON, PNG | Sí, en la fase 1 b (ver §5) |
+| Fotos originales y RAW | carpetas del usuario | ARW, NEF, JPG… | **No** en la fase 1 (§5) |
+| Entregas, ZIP de originales, XMP | `Entrega/`, `Originales.zip`, `*.xmp` | JPG, ZIP, XMP | **Nunca**: son para fuera (Lightroom, clientes) |
+| Temporales | `%TEMP%\phootflow-*` (`temporales`) | de todo | No se escriben en claro: en memoria o cifrados |
+| Miniaturas de Windows | caché del Explorador | — | No está en nuestra mano (§6) |
+| Modelos, motores, licencia, servidor de la cuenta | `modelos`, `motores`, `licencia.json`, `cuenta.json` | — | No: son del equipo (`home.MACHINE`) |
+
+Un solo sitio para leer y escribir lo privado. Hoy casi todo sale ya de `storage.home.data()`, pero cada módulo lo abre
+con `open()`, `json.load` o `sqlite3.connect`. Para cifrar sin tocar cada módulo hace falta una puerta común:
+- `storage.vault.open(ruta, modo)`, `read_bytes`, `write_bytes` y `connect` (SQLite).
+- Dentro de la carpeta de la persona, cifra; fuera, deja pasar tal cual.
+
+Pasar los módulos a esa puerta es el grueso del trabajo: unos 130 archivos sacan su carpeta de `home.data()` o de
+%APPDATA% (276 sitios) y luego la abren cada uno a su manera. Se puede hacer por partes,
+primero LIBRARY, caras, colaboración e historial. Lo que se quede sin pasar seguiría escribiendo en claro: la puerta
+lo detecta y lo avisa.
+
+## 2. La biblioteca: estándar, conocida, ya en el equipo
+
+**`cryptography`** (pyca), Apache-2.0 o BSD-3-Clause.
+- Versión 50.0.2 instalada en el PC de David: la trae `google-auth`; ocupa 10,7 MB instalada, la rueda ~4 MB.
+- **No está en `requirements.txt`**: añadirla (y comprobar que el build la empaqueta) lo decide David.
+- No hay que descargar nada.
+
+Lo que se usaría, todo de esa biblioteca y nada inventado:
+- **AES-256-GCM** (`AESGCM`): cifrado autenticado por trozos de 1 MiB, con un nonce de 96 bits por trozo (número de trozo +
+  número al azar del archivo) y la cabecera como datos asociados. Detecta cualquier cambio o archivo cortado.
+- **Argon2id** (`kdf.argon2.Argon2id`, RFC 9106) para la clave local. Parámetros de partida: 256 MiB, 3 pasadas, 4 hilos
+  (medido abajo). Si en algún equipo no estuviera (OpenSSL < 3.2), **scrypt** de la biblioteca estándar
+  (`hashlib.scrypt`, n = 2^17, r = 8).
+- **HKDF-SHA256** para sacar claves por archivo o por base de datos de la clave de la persona.
+- Envolver la clave: AES-256-GCM con la clave derivada; o AES Key Wrap (RFC 3394, `keywrap`).
+
+SQLite cifrado de verdad (cada página) es **SQLCipher**: paquete `sqlcipher3-wheels`, licencia BSD-3 y la de Zetetic
+(estilo BSD), unos 3–5 MB, **no está instalado: no se descarga hasta que lo decida David**. Sin él hay dos caminos:
+- **(a)** Abrir la base en memoria. `sqlite3.Connection.deserialize` de Python 3.11 descifra al abrir y al guardar
+  escribe cifrada con `serialize`. Vale para bases pequeñas (catálogo, colaboración: pocos MB) y una sola conexión. Pierde
+  el WAL entre hilos y procesos, que hoy usan la cola y LIBRARY.
+- **(b)** SQLCipher: mismo uso que sqlite3, varias conexiones, cifrado por página. **Recomendado** si David lo aprueba.
+
+## 3. Las claves
+
+- **Clave de datos (DEK)**: 256 bits al azar (`os.urandom`) por persona, creada al activar el cifrado. Es la que cifra;
+  nunca se guarda en claro ni sale del equipo en claro.
+- **Envuelta con la clave local** (D-450: seis letras o números, o más): Argon2id(clave, sal al azar de 16 bytes) →
+  clave que envuelve la DEK. En `usuarios/<id>/llave.json`: versión, sal, parámetros, DEK envuelta.
+  Cambiar la clave local solo vuelve a envolver la DEK, sin volver a cifrar nada.
+- **Envuelta con el código de recuperación** (obligatorio): 128 bits al azar, enseñados una vez como 26 letras y
+  números en grupos (base32 sin letras que se confunden). Tiene entropía alta, así que basta un Argon2id ligero.
+  Se pide escribirlo antes de activar y se comprueba pidiendo dos grupos.
+- **Windows Hello** (opcional): Hello solo firma (`KeyCredentialManager`, clave RSA en el TPM); no da una clave para
+  cifrar. La forma conocida (la usa KeePassWinHello) es firmar un reto fijo, pasar la firma por HKDF y con eso envolver
+  la DEK. Necesita el paquete `winrt-Windows.Security.Credentials` (MIT, ~1 MB), **no instalado**: lo decide David.
+  Alternativa sin descargar: DPAPI, que ya usamos. Pero DPAPI abre con la sesión de Windows, no con la persona de
+  PhootFlow: no separa a dos personas que comparten la misma cuenta de Windows, así que solo valdría como
+  «recordar en este equipo».
+- **Espera al fallar**: 1 s, 2 s, 4 s… hasta 5 min, guardada fuera de la carpeta cifrada (`usuarios.json`). Argon2id ya
+  cuesta 0,37 s por intento. Sin borrar nada nunca por fallar: con D-450, el código de recuperación siempre abre.
+- **Bloquear** (cuando se bloquea Windows o pasado el tiempo de Ajustes) = olvidar la DEK de la memoria.
+  Lo que estaba exportando o copiando termina (D-450) con una copia de la clave limitada a ese trabajo.
+
+## 4. Coste medido (este PC, 26/12/2026)
+
+| Medida | Resultado |
+|---|---|
+| Argon2id 256 MiB, 3 pasadas (desbloquear) | 0,37 s |
+| scrypt 2^17 (si no hubiera Argon2id) | 0,67 s |
+| AES-256-GCM, 25 MB en memoria | 18 ms al cifrar (1,4 GB/s), 13 ms al descifrar |
+| ChaCha20-Poly1305, 25 MB | 23 ms (1,1 GB/s) |
+| Copia normal de un RAW de 25 MB al disco (con fsync) | 37–40 ms |
+| Copia cifrada del mismo RAW (trozos de 1 MiB, fsync) | 49–55 ms (+30–35 %) |
+| 2000 miniaturas de 40 KB | 31 ms |
+
+Lo que supone:
+- **Datos (fase 1)**: unos 45 MB por persona hoy. Activar ≈ 1 s de cifrado más la copia comprobada; abrir un proyecto,
+  milisegundos.
+- **Sesión de 2000 fotos**: su `.phootflow` (análisis, revisión, miniaturas) son decenas de MB, menos de 1 s.
+- **Las fotos (fase 2)**: 2000 × 25 MB = 50 GB. Copia normal ≈ 80 s, cifrada ≈ 105–110 s.
+  - Durante la activación hace falta el doble de sitio.
+  - Abrir un RAW para revelarlo cuesta 13 ms más sobre ~1 s de revelado. No se nota.
+  - rawpy y OpenCV pueden leer desde memoria (`open_buffer`, `imdecode`).
+
+## 5. Lo que pasa fuera de PhootFlow
+
+Con **solo los datos cifrados** (fase 1), nada cambia para los otros programas:
+- **Lightroom** sigue viendo los RAW y los XMP, que no se cifran.
+- **Explorador**: las fotos y entregas se ven. El `.phootflow` y la carpeta de datos se ven como archivos que no se
+  pueden abrir.
+- **Soltar archivos** entre PhootFlow y otros programas sigue igual.
+
+Con **las fotos cifradas** (fase 2) se rompe todo eso:
+- Lightroom, el Explorador (y sus miniaturas) y cualquier otro programa dejan de poder abrirlas.
+- Soltar una foto en otro programa daría un archivo ilegible: habría que soltar una copia descifrada temporal, y esa
+  copia queda en claro.
+
+Por eso la fase 2 solo tiene sentido para las fotos que solo pasan por PhootFlow. Habría que decidirlo por carpeta,
+nunca para todas.
+
+**La nube y el otro PC**:
+- El espejo y la cola subirían lo cifrado tal cual, junto con `llave.json` (está envuelta: sin la clave o el código no
+  sirve).
+- En el otro PC se desbloquea con la misma clave local o con el código, y nada viaja en claro.
+- Lo que es para compartir o entregar (galerías, enlaces, Entrega) sale sin cifrar, como dice D-449.
+
+## 6. Fallos
+
+- **Se corta a mitad de activar** (apagón, se cierra):
+  - Se cifra a una carpeta nueva al lado (`<datos>.cifrando`), con un diario de cada archivo, su huella SHA-256 en claro
+    y su estado.
+  - Al volver a abrir sigue donde iba.
+  - Solo cuando todo está, se descifra cada archivo y se compara su huella; entonces se cambia el puntero de forma
+    atómica (`os.replace`).
+  - Hasta ese momento manda lo de siempre, en claro e intacto.
+- **Vuelta atrás completa**: descifrar a una carpeta nueva, comprobar y cambiar el puntero. La copia cifrada queda hasta
+  que la persona la quite.
+- **Lo que queda en claro después de activar**:
+  - Los archivos de antes van a la Papelera, nunca se borran a mano.
+  - En un SSD no se puede garantizar que desaparezcan del disco: TRIM y copias del sistema pueden dejar restos. Hay que
+    decirlo así, sin prometer más.
+  - Lo que protege de verdad un disco robado es el cifrado del equipo (§7).
+- **Archivo dañado**: GCM lo detecta. Ese archivo no se abre y los demás siguen, como hoy con una base dañada (`damaged`
+  del espejo). Si existe, se recupera de la copia de la nube.
+- **Clave local olvidada**: se abre con el código de recuperación y se pone otra.
+- **Clave y código perdidos**: **no se puede abrir, ni nosotros**. Es lo que pide D-449. Solo queda lo que no estaba
+  cifrado: fotos, entregas y lo compartido.
+
+## 7. Comparación con lo que trae Windows (David tiene Windows 11 Home)
+
+| | Lo protege de… | No protege de… | En Home |
+|---|---|---|---|
+| **BitLocker** | robo del disco o del portátil apagado | quien usa el PC con la sesión abierta | **No viene** (es de Pro) |
+| **Cifrado del dispositivo** | robo del disco o del portátil | otras personas con la sesión abierta; otra cuenta de Windows con permisos de administrador | **Sí, si el equipo lo admite** (TPM 2.0 y arranque seguro). Se mira en Configuración › Privacidad y seguridad › Cifrado del dispositivo, y la llave de recuperación queda en la cuenta Microsoft |
+| **EFS** (cifrar una carpeta) | otras cuentas de Windows del mismo PC | quien entra con tu cuenta de Windows | **No viene**: Home puede abrir lo cifrado, no cifrar |
+| **Cuentas de Windows separadas** | que una persona abra la carpeta de otra (permisos NTFS) | un administrador del equipo | Sí |
+| **Cifrado dentro de PhootFlow** | otras personas de PhootFlow **aunque compartan la cuenta de Windows**; copias en la nube y en el otro PC | programas que lean la memoria con PhootFlow desbloqueado | Sí, no depende de la edición |
+
+Conclusión:
+- **Si cada persona tiene su propia cuenta de Windows**, Windows ya las separa, y el cifrado del dispositivo (si el
+  equipo lo admite) cubre el robo. El cifrado de PhootFlow añade sobre todo la nube y el otro PC.
+- **Si varias personas usan la misma cuenta de Windows**, y es el caso de D-449, solo el cifrado dentro de PhootFlow
+  las separa.
+- Recomendación: activar el cifrado del dispositivo de Windows si el equipo lo admite (es gratis y no frena), y además
+  la fase 1 de PhootFlow.
+
+## 8. Lo que falta decidir (David)
+
+1. Añadir `cryptography` a `requirements.txt` y al build. Ya está en el PC; no hay que descargar nada.
+2. SQLCipher (`sqlcipher3-wheels`, BSD, ~3–5 MB, **no instalado**) o bases abiertas en memoria (a).
+3. Windows Hello: `winrt-Windows.Security.Credentials` (MIT, ~1 MB, **no instalado**), o solo clave local + código.
+4. La fase 2 (fotos): por carpeta y elegida a mano, o nunca.
+
+## 9. Motor sin pantalla (siguiente paso, cuando esté decidido)
+
+`storage/vault.py`, sin Qt y apagado hasta que exista la pantalla. Partes:
+- `create` (DEK + envolturas), `unlock` y `lock`, la espera al fallar, y `change_password`.
+- `recover` (con el código).
+- `activate` (copia cifrada comprobada, reanudable, puntero atómico) y `deactivate` (vuelta atrás completa).
+- Lectura y escritura por la puerta común.
+
+Solo con datos inventados en carpetas de prueba.
