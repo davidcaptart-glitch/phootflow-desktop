@@ -66,10 +66,12 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
 
 1. **Crear la cuenta de Stripe** (David). Datos fiscales de David como vendedor (decisión n.º 1). Activar el modo
    de pruebas. Nombre y logo de PhootFlow en Settings › Branding (salen en la página de pago).
-2. **Productos y precios en Stripe** (modo de pruebas): un Product por producto vendible (PF-PHO, PF-DES, PF-CRV,
-   PF-ALL) y un Price mensual y otro anual con IVA incluido. Apuntar cada `prod_…` en `productos.stripe_product` y
-   cada `price_…` en una fila de `planes` (`producto`, `periodo`, `precio_cent`, `stripe_price`). Los planes sin
-   `stripe_price` no se venden. Es un `insert` en `planes`: no toca la 003 ni `ajustes`.
+2. **Productos y precios en Stripe: no se crean a mano** (desde la 013). Con la tarifa definitiva activa, el
+   backoffice «Preparar los precios de la tarifa» (`admin` `tarifa_preparar`) crea en Stripe un Product por cesta
+   (familia sola, combinación «PF-PHO-CRV…» o Completo, `metadata.pf_producto`) y un Price mensual y otro anual con el
+   importe de `presupuesto` (EUR, céntimos, `tax_behavior = inclusive`, `recurring` month/year), con clave de
+   idempotencia: repetir no duplica. Guarda los `prod_…`/`price_…` en `productos.stripe_product` y `planes`. Los
+   descuentos por 2 y 3 familias ya van dentro del importe de cada cesta: en Stripe no hay cupones.
 3. **Stripe Tax**: activarlo y poner la dirección de origen. Registros de IVA, los que diga el asesor.
 4. **Portal del cliente** (Settings › Billing › Customer portal): sí cambiar la tarjeta, las facturas, los datos
    fiscales y **cancelar al final del periodo**; **no** cambiar de plan ni de cantidad (se hace en «Mi cuenta»).
@@ -77,8 +79,8 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
 5. **Reintentos de cobro** (Settings › Billing › Revenue recovery): Smart Retries durante **14 días** y, al acabar sin
    cobrar, **cancelar la suscripción** (decisión n.º 5). Correos de pago fallido y de tarjeta caducada, activados.
 6. **Clave restringida** (Developers › API keys › Create restricted key), con escritura solo en Customers, Checkout
-   Sessions, Subscriptions, Customer portal y **Refunds** (para devolver desde el backoffice), y lectura en Invoices,
-   Charges, Disputes, Events y Prices (para enlazar planes desde el backoffice). Nunca la clave secreta entera.
+   Sessions, Subscriptions, Customer portal, **Products**, **Prices** (los crea `tarifa_preparar`) y **Refunds** (para
+   devolver desde el backoffice), y lectura en Invoices, Charges, Disputes y Events. Nunca la clave secreta entera.
 7. **Aplicar la 005 y la 008**, en ese orden (SQL Editor; cada una es una transacción). Para deshacer: `008_pagos_down`
    y después `005_licencia_cuenta_down`. Exponer el esquema `licencia` a la API (Settings › API › Exposed schemas),
    junto a `identidad`. Solo la clave de servicio puede ejecutar sus funciones: lo fijan los `grant`.
