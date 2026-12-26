@@ -37,6 +37,7 @@ QSS = f"""
 QFrame#dyList {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QLabel#dyName {{ color: {T.TEXT_STRONG}; font-size: 15pt; font-weight: 700; }}
 QLabel#dyMain {{ color: {T.TEXT_STRONG}; font-size: 10pt; }}
+QLabel#dyNew {{ color: {T.ACCENT_HOVER}; font-size: 9.5pt; }}
 QLabel#dyWarn {{ color: {T.WARN}; font-size: 9.5pt; }}
 QFrame#dyFirst {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#dyBtn {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_SOFT}; min-height: 32px; padding: 0 14px; }}
@@ -267,7 +268,8 @@ class DiaryPage(QWidget):
         self.name = SSU.Elide("Ág", "dyName")
         self.main = SSU.Elide("Ág", "dyMain")
         self.extra = SSU.Elide("Ág", "wcMuted")
-        for x in (self.where, self.name, self.main, self.extra):
+        self.notice = SSU.Elide("Ág", "dyNew")
+        for x in (self.where, self.name, self.main, self.extra, self.notice):
             t.addWidget(x)
         t.addStretch(1)
         h.addLayout(t, 1)
@@ -373,7 +375,7 @@ class DiaryPage(QWidget):
         return self.scr.works.pic(r) if self.scr.works is not None and r.kind != "order" else None
 
     def tag(self, r):
-        """(texto, clase de `TAG`) de su aviso, o None."""
+        """(texto, clase de `TAG`, frase) de su aviso, o None."""
         if r.kind == "order":
             return tr("Por validar"), "check"
         return self.scr.works.tags.get(r.path) if self.scr.works is not None else None
@@ -432,6 +434,8 @@ class DiaryPage(QWidget):
         self._say(self.name, r.name)
         self._say(self.main, ("🔒  " if locked else "") + note if note else f.get("main", ""), "dyWarn" if note else "dyMain")
         self._say(self.extra, "" if note else f.get("more", ""))
+        tag = self.tag(r) if r.kind != "order" and not note else None
+        self._say(self.notice, tag[2] if tag else "", "dyWarn" if tag and tag[1] == "warn" else "dyNew")
         self.b_go.setText(tr("Revisar") if r.kind == "order" else tr("Seguir"))
         self.b_go.setEnabled(not r.missing)
         self.b_else.setVisible(r.kind == "session" and not r.missing and not locked)
@@ -453,7 +457,7 @@ class DiaryPage(QWidget):
 
     def pictured(self, path: str) -> None:
         self.list.viewport().update()
-        if self.cur is not None and self.cur.path == path:
+        if self.cur is not None and path in ("", self.cur.path):       # «» = los avisos, que son de todos
             self.refresh()
 
     # ---- qué se hace

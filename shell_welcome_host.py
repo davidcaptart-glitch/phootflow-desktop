@@ -265,6 +265,7 @@ def screen(shell):
         if c is not None:
             c.changed.connect(lambda: feed(shell, False) if shell.stack.currentWidget() is scr else None)
             c.pictured.connect(scr.pictured)
+            c.noted.connect(lambda: scr.pictured(""))
         shell.welcome = scr
         shell.stack.addWidget(scr)
     return scr

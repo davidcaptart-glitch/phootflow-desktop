@@ -53,11 +53,20 @@ def _read(path: str, check=None) -> dict | None:
                 if isinstance(w, (int, float)) and 0 < w <= time.time() + 86400:
                     out["when"] = float(w)
                 out["id"] = str(d.get("id") or "")
+                if path.endswith(".pfflow"):
+                    out["shares"] = [str(s["id"]) for s in d.get("shares") or [] if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError, RecursionError):
             pass                                     # dañado: sale con el nombre del archivo, y al abrirlo su módulo lo dice
     with _lock:
         _seen[path] = (sig, out)
     return out
+
+
+def shares_of(path: str) -> list[str]:
+    """Lo compartido desde un documento de Flow, de la última lectura."""
+    with _lock:
+        hit = _seen.get(path)
+    return list((hit[1] or {}).get("shares") or ()) if hit else []
 
 
 def _docs(cfg: str) -> list[Recent]:

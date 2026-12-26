@@ -44,6 +44,8 @@ class _Reader(QObject):
     """Un hilo para leer la lista y las miniaturas. No crea nada de la ventana."""
     rows = Signal(object)
     thumb = Signal(str, QImage)
+    tags = Signal(object)
+    fact = Signal(str, object)
 
     def __init__(self, cfg: str):
         super().__init__()
@@ -82,6 +84,11 @@ class _Reader(QObject):
                     got = RW.collect(self.cfg, job)
                     if not self.off:
                         self.rows.emit(got)
+                        import diary
+                        self.tags.emit(diary.tags(self.cfg, got))
+                elif isinstance(job, tuple):
+                    import diary
+                    self.fact.emit(job[1].path, diary.facts(self.cfg, job[1]))
                 else:
                     im = self._image(RW.picture(self.cfg, job))
                     if im is not None and not self.off:
@@ -111,7 +118,8 @@ class _Reader(QObject):
 
 class Ctl(QObject):
     changed = Signal()                                    # ha llegado la lista
-    pictured = Signal(str)                                # ha llegado la miniatura de esa ruta
+    pictured = Signal(str)                                # ha llegado algo de esa ruta: su miniatura o lo que se dice de él
+    noted = Signal()                                      # han llegado los avisos
 
     def __init__(self, shell, cfg: str):
         super().__init__(shell)
@@ -119,11 +127,16 @@ class Ctl(QObject):
         self.all: list[W.Recent] = []
         self.read = False                                 # ya se ha leído una vez
         self.pics: dict[str, QPixmap] = {}
-        self.tags: dict[str, tuple[str, str]] = {}        # {ruta: (aviso, clase)}, para «Diario»
+        self.tags: dict[str, tuple] = {}                  # {ruta: (aviso, clase, frase)}, para «Diario» (`diary.tags`)
+        self.facts: dict[str, dict] = {}                  # {ruta: {main, more}} (`diary.facts`)
+        self._told: set[str] = set()                      # los pedidos desde la última lectura
+        self._old: set[str] = set()                       # han cambiado: su miniatura se vuelve a pedir
         self.panel: Panel | None = None
         self.reader = _Reader(cfg)
         self.reader.rows.connect(self._rows, Qt.QueuedConnection)
         self.reader.thumb.connect(self._thumb, Qt.QueuedConnection)
+        self.reader.tags.connect(self._tags, Qt.QueuedConnection)
+        self.reader.fact.connect(self._fact, Qt.QueuedConnection)
         QApplication.instance().aboutToQuit.connect(self.reader.stop)
 
     # ---- la lista
@@ -137,6 +150,9 @@ class Ctl(QObject):
             return getattr(self.shell, "folder", "") or ""
 
     def _rows(self, rows) -> None:
+        was = {r.path: r.when for r in self.all}
+        self._old |= {r.path for r in rows if r.path in was and was[r.path] != r.when}
+        self._told.clear()
         self.all, self.read = rows, True
         self.changed.emit()
 
@@ -147,12 +163,28 @@ class Ctl(QObject):
     def pic(self, r) -> QPixmap | None:
         """Su miniatura si ya está; si no, se pide."""
         pm = self.pics.get(r.path)
+        if r.path in self._old:                           # se ha trabajado en él: la de antes vale hasta que llegue la nueva
+            self._old.discard(r.path)
+            self.reader.asked.discard(r.path)
+            pm = None
         if pm is None:
             self.reader.picture(r)
-        return pm
+        return self.pics.get(r.path)
+
+    def _tags(self, got) -> None:
+        self.tags = got
+        self.noted.emit()
+
+    def _fact(self, path: str, got) -> None:
+        self.facts[path] = got
+        self.pictured.emit(path)
 
     def fact(self, r) -> dict:
-        return {}
+        """Lo que se dice de él, si ya se sabe; se lee otra vez con cada lista nueva."""
+        if r.path not in self._told:
+            self._told.add(r.path)
+            self.reader.want(("fact", r))
+        return self.facts.get(r.path, {})
 
     def large(self, r) -> QPixmap | None:
         return None
@@ -222,6 +254,8 @@ def install(shell, cfg: str) -> Ctl | None:
         if b is not None:
             b.clicked.connect(c.toggle)
         from actions import bind as AB, registry as R
+        import diary
+        c.log = diary.listen(cfg)                         # lo revisado cada día, para «Diario»
         AB.bind(R.SHELL, {"shell.works.show": c.show_panel})
         AB.set_palette_source("works", lambda: [
             ("open", tr("Seguir con › {n}").format(n=r.name), f"ultimos trabajos reciente {r.sub}", lambda r=r: c.open(r)) for r in c.all[:20]])
