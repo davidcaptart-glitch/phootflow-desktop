@@ -11,6 +11,7 @@ import { manejar as pagos } from "../servidor_licencias/functions/pagos/logica.t
 import { manejar as tienda } from "../servidor_licencias/functions/tienda/logica.ts";
 import { manejar as admin, permisosDe } from "../servidor_licencias/functions/admin/logica.ts";
 import { CLAVE, SECRETO, StripeSimulado } from "./stripe_simulado.mjs";
+import { BREVO_URL, brevo, remitente } from "../servidor_licencias/functions/_shared/correo_brevo.ts";
 
 const PG = process.env.PF_PG_CONTENEDOR;
 const WEB = "https://cuenta.phootflow.com";
@@ -866,6 +867,13 @@ test("founder: solo con ese correo; reenviar invalida el enlace anterior; sin co
   assert.match(s.body.enlace, new RegExp(`^${WEB}/founder\\?t=`));
   assert.equal((await E.pedir(otra, { accion: "founder", token: new URL(s.body.enlace).searchParams.get("t") })).status,
     200);
+  // el correo falla: la invitación queda hecha y el enlace va a quien invita
+  E.da.correo = { enviar: async () => { throw new Error("correo_fallo 502"); } };
+  const otra2 = await persona();
+  const f = await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(otra2), opciones: ["PF-PHO"] });
+  assert.equal(f.status, 200, JSON.stringify(f.body));
+  assert.equal(f.body.enviado, false);
+  assert.match(f.body.enlace, new RegExp(`^${WEB}/founder\\?t=`));
 });
 
 test("founder: cambiar, retirar e historial; solo el owner concede", conPg, async () => {
@@ -1019,4 +1027,30 @@ test("founder: módulos sueltos y nº de ordenadores (021)", conPg, async () => 
   const c = await E.mandar(own, { accion: "founder_cambiar", id: r.body.founder.id, equipos: 2 });
   assert.equal(c.status, 200, JSON.stringify(c.body));
   assert.equal(await psql(`select max_equipos from public.licencias where id = '${lid}'`), "2");
+});
+
+
+test("correo por Brevo: cuerpo, remitente, y un fallo no deja ver la clave", async () => {
+  assert.deepEqual(remitente("PhootFlow <hola@phootflow.com>"), { name: "PhootFlow", email: "hola@phootflow.com" });
+  assert.deepEqual(remitente("hola@phootflow.com"), { email: "hola@phootflow.com" });
+  assert.equal(remitente("no es un correo"), null);
+  assert.equal(brevo("", "hola@phootflow.com"), null);
+  assert.equal(brevo("k", ""), null);
+  const vistos = [];
+  const ok = brevo("clave-secreta", "PhootFlow <hola@phootflow.com>", async (url, init) => {
+    vistos.push({ url, init });
+    return new Response('{"messageId":"x"}', { status: 201 });
+  });
+  await ok.enviar({ para: "ana@ejemplo.com", asunto: "Hola", texto: "Texto" });
+  assert.equal(vistos[0].url, BREVO_URL);
+  assert.equal(vistos[0].init.headers["api-key"], "clave-secreta");
+  assert.deepEqual(JSON.parse(vistos[0].init.body), { sender: { name: "PhootFlow", email: "hola@phootflow.com" },
+    to: [{ email: "ana@ejemplo.com" }], subject: "Hola", textContent: "Texto" });
+  const mal = brevo("clave-secreta", "hola@phootflow.com", async () =>
+    new Response('{"message":"Key not found: clave-secreta"}', { status: 401 }));
+  await assert.rejects(mal.enviar({ para: "a@b.co", asunto: "x", texto: "y" }), (e) => {
+    assert.equal(e.message, "correo_fallo 401");
+    assert.ok(!e.message.includes("clave-secreta"));
+    return true;
+  });
 });

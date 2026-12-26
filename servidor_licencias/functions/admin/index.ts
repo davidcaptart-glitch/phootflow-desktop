@@ -7,9 +7,11 @@
 //   ADMIN_SECRETO      HMAC para los límites y la IP de la auditoría (32 bytes al azar, en hex)
 //   ADMIN_ORIGENES     https://cuenta.phootflow.com (la página está en cuenta.phootflow.com/admin/: el mismo origen)
 //   CUENTA_WEB         https://cuenta.phootflow.com (enlace de las invitaciones founder)
-// Correo: aún sin proveedor (Brevo, D-17): `correo` = null y la invitación founder devuelve el enlace.
+// Correo: Brevo con los secretos BREVO_API_KEY y CORREO_REMITENTE; sin ellos, `correo` = null y la invitación founder
+// devuelve el enlace para mandarlo a mano.
 // Los esquemas `identidad` y `licencia` tienen que estar en «Exposed schemas» de la API.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { brevo } from "../_shared/correo_brevo.ts";
 import { stripe } from "../_shared/proveedor_stripe.ts";
 import { type Deps, manejar } from "./logica.ts";
 
@@ -49,7 +51,7 @@ const deps: Deps = {
       return false;
     }
   },
-  correo: null,
+  correo: brevo(Deno.env.get("BREVO_API_KEY") ?? "", Deno.env.get("CORREO_REMITENTE") ?? ""),
   env: { web: Deno.env.get("CUENTA_WEB") ?? "https://cuenta.phootflow.com", origenes: (Deno.env.get("ADMIN_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean) },
 };
 

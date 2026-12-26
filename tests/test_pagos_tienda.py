@@ -24,7 +24,7 @@ class PagosTienda(unittest.TestCase):
     def test_sin_base(self):
         r = run_node()
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 6", r.stdout)
+        self.assertIn("pass 7", r.stdout)
 
     @unittest.skipIf(available(), available())
     def test_con_base(self):
@@ -39,7 +39,7 @@ class PagosTienda(unittest.TestCase):
                 pg.apply(m)
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 42", r.stdout)
+            self.assertIn("pass 43", r.stdout)
             self.assertIn("fail 0", r.stdout)
         finally:
             pg.stop()

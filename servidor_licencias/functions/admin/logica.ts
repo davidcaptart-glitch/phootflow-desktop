@@ -394,9 +394,11 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const enlace = `${deps.env.web ?? ""}/founder?t=${t.token}`;
         let enviado = false;
         if (deps.correo) {
-          await deps.correo.enviar(invitacionFounder({ para: inv.correo, enlace, nombres: inv.nombres,
-            hasta: inv.hasta, caduca }));
-          enviado = true;
+          try {        // si el correo falla, la invitación ya está hecha: el enlace va a quien invita
+            await deps.correo.enviar(invitacionFounder({ para: inv.correo, enlace, nombres: inv.nombres,
+              hasta: inv.hasta, caduca }));
+            enviado = true;
+          } catch { enviado = false; }
         }
         await auditar("founder:" + inv.id, null, { correo: inv.correo, opciones: cuerpo.opciones ?? null,
           hasta: inv.hasta, equipos: cuerpo.equipos ?? null, enviado });
