@@ -935,6 +935,43 @@ elige los archivos y pulsa **Exportar plancha**.
 ## Antes de imprimir el pedido
 PhootFlow no ha comprobado estos archivos con ningún RIP ni impresora. Haz con tu taller una prueba pequeña.
 """),
+    dict(id="engraving-primer-grabado", title="Tu primer grabado: de la pieza al SVG en milímetros",
+         envs=["vector"], workspaces=["engraving"], categories=["produccion.grabado"], level="inicial", minutes=12,
+         techniques=["grabado láser", "tramado de fotos", "prueba de material"], programs=["LightBurn", "Inkscape"],
+         summary="Elige la pieza, dibuja en VECTOR, prepara una foto, busca los valores de tu material y saca el SVG.",
+         result="Un SVG a tamaño real con la foto ya tramada y una tabla con los valores de cada color.",
+         body_md="""## 1. La pieza
+En ENGRAVING STUDIO crea un trabajo y, en **Pieza**, elige una plantilla o escribe tus medidas en milímetros. La guía
+que ves en el dibujo es solo para ti: no se graba ni se exporta.
+
+## 2. El diseño
+En **Diseño** pulsa **Crear el diseño**: se abre VECTOR con la mesa a la medida de la pieza. Al volver, lo dibujado
+está en el trabajo. También puedes importar un SVG o una foto, o usar un dibujo que ya tengas: se hace una copia y el tuyo
+no se cambia.
+
+Cada color será una operación, así que usa un color distinto para lo que quieras grabar de otra forma.
+
+## 3. La foto
+En **Imagen**, la foto se convierte en puntos a su tamaño real. Cambia los ajustes y mira el resultado; la foto original
+no se toca.
+
+## 4. El material y su prueba
+En **Material** crea el tuyo. PhootFlow no trae potencias ni velocidades: rellena la prueba con valores de tu
+láser y crea la rejilla. Es otro trabajo; grábalo en un trozo que te sobre, vuelve a **Material** y pulsa el
+cuadro que mejor quedó. Ese valor se guarda en el material.
+
+## 5. Las operaciones
+Vuelve a tu trabajo, usa el material y abre **Operaciones**. Cada color trae los valores de la prueba, y lo que
+falte sale vacío para que lo pongas tú.
+
+## 6. Exportar
+En **Exportar** pulsa **Exportar SVG a tamaño real…**. Si dejas marcada la tabla, se guarda al lado con la potencia, la velocidad
+y las pasadas de cada color. En tu programa de láser, comprueba el ancho y el alto antes de grabar.
+
+## Si algo se estropea
+El trabajo guarda copias de su dibujo. Si un archivo se daña o se pierde, al abrirlo te ofrece volver a la última copia
+buena, y el archivo dañado se queda aparte.
+"""),
     dict(id="engraving-archivo-laser", title="Grabar con láser: de tu diseño al archivo de la máquina",
          envs=["vector"], workspaces=["engraving"], categories=["produccion.grabado"], level="inicial", minutes=10,
          techniques=["grabado láser", "corte láser", "GRBL"], programs=["LightBurn", "LaserGRBL"],
