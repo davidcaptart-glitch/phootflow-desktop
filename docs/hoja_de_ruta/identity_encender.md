@@ -45,16 +45,21 @@ lo dice.
 - DNS de phootflow.com (DonDominio): MX, DKIM y verificación de Zoho; SPF `v=spf1 include:zohomail.eu
   include:spf.dondominio.com ~all`. **Al añadir Brevo no se crea otro SPF**: se cambia ese. Remitente: `cuenta@phootflow.com`.
 - 6 hecho: Brevo (dominio autenticado, SMTP guardado) y los cuatro correos en español, aprobados por David
-  (`PhootFlow-Mobile/apps/cuenta/correos`). Sin probar todavía un envío real.
+  (`PhootFlow-Mobile/apps/cuenta/correos`). **Envío real probado el 26/12/2026.** Brevo exige verificar un teléfono
+  para crear la clave SMTP y se ha quitado el bloqueo de IP para SMTP (Supabase no tiene IP fija). **La clave SMTP caduca el
+  26/12/2027:** antes hay que crear otra y guardarla en Supabase, o dejan de salir los correos.
 - 7: widget «PhootFlow cuenta» creado en la cuenta de Cloudflare de David (clave pública `0x4AAAAAAHCWuht8aJZmk6Os`) y
   código de la web hecho: Supabase pide el CAPTCHA también al entrar, recuperar, reenviar y en el enlace mágico.
-  **Falta** que David guarde la clave secreta en Supabase › Authentication › Attack Protection.
+  Clave secreta guardada por David; comprobado que el servidor rechaza lo que llega sin CAPTCHA.
 - 9: función `cuenta` desplegada (v1) con `CUENTA_ORIGENES`, `CUENTA_BAJA_DIAS=30` y `CUENTA_SIN_CONFIRMAR_DIAS=7`.
-  **Falta** que David pegue `CUENTA_SECRETO` y `CUENTA_CRON` (`python tools/claves_cuenta.py` las crea y las copia).
+  `CUENTA_SECRETO` y `CUENTA_CRON`, puestos por David (`python tools/claves_cuenta.py` las crea y las copia).
   `verify_jwt` deja pasar peticiones con solo la clave pública, así que la función comprueba ella la firma
   (`Deps.verificar`). **`tienda` y `admin` leen el token sin comprobarlo: ponerles lo mismo antes de desplegarlas.**
 - 11: web publicada en Cloudflare Pages, proyecto `phootflow-cuenta`, por **subida directa** (ZIP de `dist`; cada cambio
   hay que volver a subirlo) y CNAME `cuenta` → `phootflow-cuenta.pages.dev` en DonDominio.
+- 12, a medias: primera cuenta real creada y confirmada en la web. El programa se conecta en un PC con
+  `python tools/conectar_cuenta.py` (`cuenta.json` lleva `server`, `client_id`, `web` y `anon`, la clave pública que
+  Supabase pide en `/user` y `/logout`; el servidor simulado no la pedía).
 - Falta: 10 (limpieza programada, con `CUENTA_CRON` en Vault: `python tools/claves_cuenta.py --cron`), el botón en
   phootflow.com, las páginas `phootflow.com/condiciones` y `/privacidad` (el registro las enlaza y hoy dan 404: hacen
   falta antes de abrir el registro a otros), 12 (prueba entera) y 13 (publicar).
