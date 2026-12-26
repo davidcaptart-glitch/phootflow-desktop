@@ -9,6 +9,7 @@ import theme as T
 from forms import doc as D
 from forms import params as PA
 from forms import place as PL
+from textos import claro
 
 tr = SL.tr
 TOOLS = ("move", "rotate")
@@ -83,7 +84,7 @@ def _entry(ui, value, unit: str, name: str, done) -> QLineEdit:
         try:
             v = ui.v.read(e.text() or "0")
         except ValueError as err:
-            ui.v.ui.say(str(err))
+            ui.v.ui.say(claro(err))
             e.setText(was)
             return
         done(v)

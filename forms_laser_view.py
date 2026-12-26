@@ -464,7 +464,7 @@ class LaserDesk(QObject):
             if isinstance(err, EngineError) and err.code == "cancelled":
                 self.stopped = True
             elif err is not None:
-                self.error, self._got = str(err), want
+                self.error, self._got = claro(err), want
                 self.rows = []
             if self.on:
                 if err is None:

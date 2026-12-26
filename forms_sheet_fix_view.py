@@ -245,7 +245,7 @@ class FixDesk(QObject):
             if isinstance(err, EngineError) and err.code == "cancelled":
                 self.error = tr("Has cancelado la revisión")
             elif err is not None:
-                self.r, self.error = None, str(err)
+                self.r, self.error = None, claro(err)
             else:
                 (self.r, self.orig), self.error = got, ""
                 self._number()
@@ -335,7 +335,7 @@ class FixDesk(QObject):
                 return self._try()
             elif err is not None:
                 self.mode = ""
-                self.d.ui.say(tr("Has cancelado el cálculo") if isinstance(err, EngineError) and err.code == "cancelled" else str(err))
+                self.d.ui.say(tr("Has cancelado el cálculo") if isinstance(err, EngineError) and err.code == "cancelled" else claro(err))
             else:
                 self.after = got
             self.d.fill()

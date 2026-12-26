@@ -15,6 +15,7 @@ from forms import kinds as K
 from forms import out as O
 from forms_canvas import ACCENT
 from settings_link import tr
+from textos import claro
 
 PNG_SIDE = 512
 BAD = '<>:"/\\|?*'
@@ -175,12 +176,12 @@ class Files:
         if self.busy:
             self.ui.say(tr("Espera un momento: aún está calculando"))
             return False
-        self.save_now()                                       # aquí, no en el hilo: el guardado solo va en este
+        self.save_now()                                       # aquí, no en el hilo; si aquí no cabe, el archivo de fuera se guarda igual
         doc, step, png = self.file_doc(), not FE.blocked("forms", FE.PRINT), self._png() or self._last_png(path, self.file_doc()["id"])
 
         def end(r, err):
             if err is not None:
-                self._warn(tr("No se ha guardado el archivo; el que hubiera sigue como estaba.") + "\n" + str(err))
+                self._warn(tr("No se ha guardado el archivo; el que hubiera sigue como estaba.") + "\n" + claro(err))
                 return
             self.docChanged.emit()
             say = tr("Guardado en «{}»").format(os.path.basename(path))
@@ -250,7 +251,7 @@ class Files:
         def end(r, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self._warn(tr("No se ha exportado.") + "\n" + str(err))
+                    self._warn(tr("No se ha exportado.") + "\n" + claro(err))
                 return
             from export_visible import note_exports
             note_exports([path], self.path() if not self.fresh else "", "forms")

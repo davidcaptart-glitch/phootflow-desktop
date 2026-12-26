@@ -14,6 +14,7 @@ import settings_link as SL
 import theme as T
 from forms import doc as D
 from forms import helpers as HE
+from textos import claro
 
 tr = SL.tr
 TOOL = "helper"
@@ -514,7 +515,7 @@ class HelperMixin:
                 self.trial = {**r, "asked": m, "doc": self.s.doc}
             self._show()
             if err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         self.work(lambda: self.s.trial(lambda p: self._put_aux(p, m)), end)
 
     @staticmethod

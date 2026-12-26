@@ -1342,7 +1342,7 @@ def op_shell(st: State, s: dict) -> None:
         raise ValueError("No hay pieza que vaciar")
     b, t = st.body, s["thickness"]
     gone = sorted({i for r in s["open"] for i in find_faces(b, st.kin, r)})
-    no = ValueError(f"No cabe una pared de {t:g} mm en esta pieza")
+    no = ValueError(f"No cabe una pared de {t:.12g} mm en esta pieza")
     if len(subshapes(b.shape, SOLID)) != 1:
         raise ValueError("Para vaciar, la pieza tiene que ser un solo cuerpo")
     # primero la forma rápida; si no sale, cortando todas las paralelas entre sí (segundos, pero así desaparecen por

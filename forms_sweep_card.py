@@ -18,6 +18,7 @@ from forms import params as PA
 from forms import solve as SO
 from forms import sweep as SP
 from forms import way as W
+from textos import claro
 
 tr = SL.tr
 TOOL = "sweep"
@@ -692,7 +693,7 @@ class SweepMixin:
                 self.trial = {**r, "asked": m, "doc": self.s.doc}
             self._show()
             if err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         self.work(lambda: self.s.trial(lambda p: _put(p, m)), end)
 
     def make_sweep(self) -> None:

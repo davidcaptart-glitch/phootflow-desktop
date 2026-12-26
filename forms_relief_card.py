@@ -17,6 +17,7 @@ import relief_art as RA
 import settings_link as SL
 import theme as T
 from forms import relief as RL
+from textos import claro
 
 tr = SL.tr
 TOOL = "text3d"
@@ -671,7 +672,7 @@ class ReliefMixin:
         except ValueError as e:
             self.trial = None
             self._show()
-            return self.ui.say(str(e))
+            return self.ui.say(claro(e))
 
         def end(r, err):
             if self.tool != TOOL:
@@ -682,7 +683,7 @@ class ReliefMixin:
                 self.trial = {**r, "asked": m, "doc": self.s.doc}
             self._show()
             if err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
             elif self.rel_fixed is not None:
                 self._next_fix()
         self.work(lambda: self.s.trial(lambda p: D.add(p, "relief", **ask)), end)
@@ -693,7 +694,7 @@ class ReliefMixin:
         try:
             new = data(m)
         except ValueError as e:
-            return self.ui.say(str(e))
+            return self.ui.say(claro(e))
         self.change("Cambiar el relieve", lambda p: D.get(p, fid).update(new), typed=True)
 
     def put_relief(self) -> None:

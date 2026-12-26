@@ -322,17 +322,20 @@ class Inside:
         self.host.ui.say(tr("Estás editando «{}». Termina antes de pasar a «{}»").format(self.name, self.asm.names[cid]))
 
     # ------------------------------------------------------------------ guardar, cancelar, terminar
-    def save(self) -> None:
+    def save(self) -> bool:
         h = self.host
         h._save.stop()
         if h.s.doc is h._last:
-            return
+            return True
         try:
             self.draft["doc"] = h.s.doc
             IP.keep(h.cfg, self.draft)
             h._last = h.s.doc
         except OSError as e:
-            h._warn(tr("No se ha podido guardar lo que llevas: ") + claro(e))
+            h._not_saved(tr("No se ha podido guardar lo que llevas: ") + claro(e))
+            return False
+        h._unsaved = ""
+        return True
 
     def cancel(self) -> bool:
         h = self.host
@@ -370,14 +373,14 @@ class Inside:
             try:
                 rev = IP.review(a.a, done, old, h.bg.progress, h.cancel)
             except (ValueError, RuntimeError) as e:          # hecho está: lo que falla es revisarlo
-                rev = {"error": str(e), "joints": [], "clashes": [], "failed": [], "good": 0}
+                rev = {"error": claro(e), "joints": [], "clashes": [], "failed": [], "good": 0}
             return done, rev, a._gather()
 
         def end(got, err):
             if isinstance(err, IP.Conflict):
                 return self._conflict(err)
             if err is not None:
-                h.ui.say(str(err))
+                h.ui.say(claro(err))
                 return
             done, rev, seen = got
             self.leave()

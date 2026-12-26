@@ -122,7 +122,7 @@ class AssemblyView(FF.Files, Desk):
         def end(got, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self.ui.say(str(err))
+                    self.ui.say(claro(err))
                 if self.doc is not before:                    # el cambio está hecho; lo que ha fallado es medirlo
                     self._touched(name)
                 self.changed.emit()
@@ -171,7 +171,7 @@ class AssemblyView(FF.Files, Desk):
 
     def _touched(self, name: str, hint: str = "") -> None:
         self.fresh = False
-        self._save.start()
+        self._save.start(1500)
         HL.note("forms", tr(name), hint=hint)
 
     materials_on = False
@@ -459,7 +459,7 @@ class AssemblyView(FF.Files, Desk):
             if self.j is j and not self._again:
                 if err is not None:
                     j["trial"] = None
-                    self.ui.say(str(err))
+                    self.ui.say(claro(err))
                 else:
                     self._tried(*got)
                 self.marks()
@@ -556,7 +556,7 @@ class AssemblyView(FF.Files, Desk):
         def end(r, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self._warn(tr("No se ha podido leer «{}».").format(os.path.basename(path)) + "\n" + str(err))
+                    self._warn(tr("No se ha podido leer «{}».").format(os.path.basename(path)) + "\n" + claro(err))
             elif not r["bodies"]:
                 self._warn(tr("El archivo no trae ningún sólido ni ninguna cara."))
             elif len(r["bodies"]) == 1:
@@ -648,7 +648,7 @@ class AssemblyView(FF.Files, Desk):
         def end(got, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self.ui.say(str(err))
+                    self.ui.say(claro(err))
             else:
                 self.hits, self.stale_hits = got, False
                 self.hit = next((k for k, x in enumerate(got["pairs"]) if not x["accepted"]), -1)
@@ -730,7 +730,8 @@ class AssemblyView(FF.Files, Desk):
         return self._send(SEND.to_sculpt)
 
     def _send(self, how, *a) -> bool:
-        self.save_now()
+        if not self.save_now():                              # se lleva lo guardado: sería lo de antes
+            return False
         if self.why or not self.doc["copies"] or not os.path.isfile(self.path()):
             self.ui.say(tr(self.why or "Añade antes una pieza: el ensamblaje está vacío"))
             return False
@@ -739,17 +740,20 @@ class AssemblyView(FF.Files, Desk):
     def path(self) -> str:
         return A.STORE.path_of(self.cfg, self.doc["id"])
 
-    def save_now(self, version: bool = False) -> None:
+    def save_now(self, version: bool = False) -> bool:
         self._save.stop()
         if self.fresh or self.doc is self._last and not version or self._last is None and not self.doc["copies"]:
-            return                                            # uno que nunca ha tenido piezas no se guarda
+            return True                                       # uno que nunca ha tenido piezas no se guarda
         try:
             self.a.save(tr("Guardada a mano") if version else None)
             self._last = self.doc
             if version:
                 self._after_save()
         except OSError as e:
-            self._warn(tr("No se ha podido guardar el ensamblaje: ") + claro(e))
+            self._not_saved(tr("No se ha podido guardar el ensamblaje: ") + claro(e))
+            return False
+        self._unsaved = ""
+        return True
 
     def rename(self) -> None:
         n = self._name(tr("Nombre del ensamblaje:"), self.doc["name"])
@@ -793,9 +797,12 @@ class AssemblyView(FF.Files, Desk):
             self._warn(claro(e))
         return True
 
-    def shutdown(self) -> None:
+    def shutdown(self, saved: bool = False) -> None:
+        """`saved`: ya se ha guardado, o se ha dicho que se pierda."""
         self.cancel.set()
-        self.save_now()
+        if not saved:
+            self._last_save()
+        self._save.stop()
         self.v.release_gl()
 
 

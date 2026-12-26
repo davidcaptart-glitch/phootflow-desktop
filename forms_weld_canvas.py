@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QCursor, QPen, QPolygonF
 import theme as T
 from forms import draft as DR
 from render3d import gizmo as GZ
+from textos import claro
 
 SEAM = "#F08A3C"                                               # el naranja de las soldaduras en la lámina
 LETTERS = ("#8DBBE8", "#B9A2E8", "#D7DEE9", "#E3BD7E", "#86CDB4", "#E59AB0", "#C9D67A", "#9FB4C9", "#D3A58A", "#A6A9F0")
@@ -357,7 +358,7 @@ class Layer:
             try:
                 self.typed(text) if v.work in DRAW else v.did.emit("enter", text)
             except ValueError as err:
-                v.said.emit(str(err))
+                v.said.emit(claro(err))
         elif v.work in DRAW and k == Qt.Key_Backspace:
             v._typed = v._typed[:-1]
         elif v.work in DRAW and t and (t in "0123456789,." or t in "xX×;*" and v._typed and v.work == "wl_rect"):

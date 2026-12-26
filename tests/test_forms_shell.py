@@ -219,7 +219,7 @@ class EnElShell(unittest.TestCase):
         self.v.set_color("#112233")
         self.idle()
         tr.flush()
-        self.v._set_doc(ST.STORE.load(self.v.cfg, pid) if not self.v.save_now() else None, False)     # como recién abierta
+        self.v._set_doc(ST.STORE.load(self.v.cfg, pid) if self.v.save_now() else None, False)     # como recién abierta
         self.idle()
         self.assertEqual(self.v.part["color"], "#112233")
         self.v.undo()

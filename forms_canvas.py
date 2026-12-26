@@ -28,6 +28,7 @@ from render3d import strokes as RS
 from render3d.viewer import DRAG, SceneViewer
 from render3d.views import ORDERS, VIEWS
 from settings_link import tr
+from textos import claro
 
 ACCENT = BI.ACCENT["forms"]
 AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y Z de la pieza
@@ -994,7 +995,7 @@ class FormsViewer(SceneViewer):
                 else:
                     self.did.emit("enter", text)
             except ValueError as err:
-                self.said.emit(str(err))
+                self.said.emit(claro(err))
         elif k == Qt.Key_Backspace and (self._typed or self.draft):
             if self._typed:
                 self._typed = self._typed[:-1]

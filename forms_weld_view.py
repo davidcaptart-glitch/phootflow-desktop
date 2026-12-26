@@ -971,7 +971,7 @@ class WeldDesk(QObject):
         def end(r, err):
             if err is not None:
                 self._touch = (key, [])
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
             else:
                 self._touch = (key, r["touch"])
             if self.on:
@@ -1376,7 +1376,7 @@ class WeldDesk(QObject):
                 was[0] = t
                 QTimer.singleShot(0, self, self.show)
             except ValueError as err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
                 e.setText(was[0])
         e.editingFinished.connect(done)
         self.fields[key] = e

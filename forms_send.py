@@ -9,6 +9,7 @@ import numpy as np
 
 from forms import look as LK
 from settings_link import tr
+from textos import claro
 
 SCULPT_MESH = {"deflection": 0.05, "angle": 8.0}
 TRIS = 60_000                                   # para toda la figura, más o menos
@@ -77,7 +78,7 @@ def to_sculpt(v) -> bool:
     def end(notes, err):
         if err is not None:
             if getattr(err, "code", "") != "cancelled":
-                v._warn(tr("No se ha podido llevar a SCULPT: ") + str(err))
+                v._warn(tr("No se ha podido llevar a SCULPT: ") + claro(err))
             return
         if v.shell.open_in("sculpt", None, "forms", True):
             v.shell.sculpt.add_model(out + ".glb", fresh=True)

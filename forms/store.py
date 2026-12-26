@@ -23,6 +23,7 @@ import os
 import re
 import time
 
+from textos import claro
 from workspaces import project_store as PS
 
 from . import doc as D
@@ -66,7 +67,10 @@ class FormStore(PS.ProjectStore):
 
     # ------------------------------------------------------------------ guardar
     def read(self, path: str) -> dict:
-        return self.normalize(PK.load_json(path))
+        d = PK.load_json(path)
+        from storage import paths as SP
+        SP.fix_doc(d)                                          # los originales enlazados, en otro equipo u otra carpeta (D-437); solo en memoria
+        return self.normalize(d)
 
     def save(self, cfg: str, doc: dict, version: bool = True) -> str:
         doc["modified"] = time.time()
@@ -82,6 +86,13 @@ class FormStore(PS.ProjectStore):
                 pass
         if version:
             self.snapshot(cfg, doc, min_gap=self.version_every)
+        try:                                                   # la copia de seguridad, si el usuario la eligió: con los cuerpos que usa
+            import storage.hooks as SH
+            folder = os.path.dirname(own)
+            beside = [os.path.join(folder, s, n) for s in ("cuerpos", "piezas") if os.path.isdir(os.path.join(folder, s)) for n in os.listdir(os.path.join(folder, s))]
+            SH.after_save([own, *beside], self.root_name, cfg_dir=cfg, base=self.projects_dir(cfg))
+        except Exception:  # noqa: BLE001 — nunca estorba al guardado
+            pass
         return own
 
     def _leave(self, cfg: str, doc: dict, own: str, old: list[str]) -> None:
@@ -144,11 +155,21 @@ class FormStore(PS.ProjectStore):
         have = self._versions(cfg, doc["id"])
         if min_gap and have and time.time() - os.path.getmtime(have[0]) < min_gap:
             return None
-        now = time.time()
-        path = os.path.join(self.versions_dir(cfg, doc["id"]),
-                            time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}" + os.path.splitext(self._own(cfg, doc))[1])
+        while True:
+            now = time.time()
+            path = os.path.join(self.versions_dir(cfg, doc["id"]),
+                                time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}" + os.path.splitext(self._own(cfg, doc))[1])
+            if not os.path.exists(path):
+                break
+            time.sleep(0.001)                                  # dos en la misma milésima: la segunda no pisa a la primera
         PS.FS._write_json(path, dict(doc, version_label=label))
         for old in have[self.keep_versions - 1:]:
+            try:
+                with io.open(old, encoding="utf-8") as f:
+                    if json.load(f).get("version_label"):      # las que tienen nombre no se tiran nunca
+                        continue
+            except (OSError, ValueError, AttributeError):      # si no se puede leer, no se sabe si tiene nombre
+                continue
             try:
                 os.remove(old)
             except OSError:
@@ -284,24 +305,33 @@ def open(cfg: str, pid: str, store=STORE) -> tuple[dict, str]:  # noqa: A001
         return store.load(cfg, pid), ""
     except D.Newer:
         raise
-    except (OSError, ValueError, TypeError, KeyError) as e:
-        good = last_good(cfg, pid, store)
-        if good is None:
-            raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({e}).") from None
-        d, when, kind = good
-        aside = ""
-        if os.path.exists(path):
-            aside = f"{path}.dañado-{time.strftime('%Y%m%d-%H%M%S')}"
-            try:
-                os.replace(path, aside)
-            except OSError:
-                aside = ""
-        d["id"] = pid
-        store.save(cfg, d, version=False)
-        t = time.strftime("%d/%m a las %H:%M", time.localtime(when))
-        return d, (f"El archivo {'estaba dañado' if aside else 'no estaba'}: se ha abierto "
-                   f"{ {'autoguardado': 'el autoguardado', 'archivo': 'el archivo de antes'}.get(kind, 'la versión')} del {t}."
-                   + (f" El dañado se ha dejado aparte como «{os.path.basename(aside)}»." if aside else ""))
+    except OSError as e:
+        if os.path.exists(path):                               # está, pero otro programa lo tiene cogido: no está dañado
+            raise ValueError(f"Ahora no se puede leer: {claro(e)}. Prueba otra vez en un momento; no se ha tocado nada.") from None
+        return _rescue(cfg, pid, store, path, e)
+    except (ValueError, TypeError, KeyError) as e:
+        return _rescue(cfg, pid, store, path, e)
+
+
+def _rescue(cfg: str, pid: str, store, path: str, e: Exception) -> tuple[dict, str]:
+    """Lo último bueno; el dañado, aparte."""
+    good = last_good(cfg, pid, store)
+    if good is None:
+        raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({claro(e)}).") from None
+    d, when, kind = good
+    aside = ""
+    if os.path.exists(path):
+        aside = f"{path}.dañado-{time.strftime('%Y%m%d-%H%M%S')}"
+        try:
+            os.replace(path, aside)
+        except OSError:
+            aside = ""
+    d["id"] = pid
+    store.save(cfg, d, version=False)
+    t = time.strftime("%d/%m a las %H:%M", time.localtime(when))
+    return d, (f"El archivo {'estaba dañado' if aside else 'no estaba'}: se ha abierto "
+               f"{ {'autoguardado': 'el autoguardado', 'archivo': 'el archivo de antes'}.get(kind, 'la versión')} del {t}."
+               + (f" El dañado se ha dejado aparte como «{os.path.basename(aside)}»." if aside else ""))
 
 
 def listing(cfg: str, store=STORE) -> list[dict]:

@@ -573,7 +573,7 @@ class SheetDesk(QObject):
             else:
                 if self._read != solid:                        # ni siquiera se ha podido leer: lo de antes era de otra pieza
                     self.sheet = None
-                self.u, self.error = None, str(err)
+                self.u, self.error = None, claro(err)
             if now == want and self.on:
                 self.fill()
                 self.look()
@@ -1012,7 +1012,7 @@ class FlangeCard(QObject):
             except ValueError:
                 self._soon.start()
                 return
-            bad = str(err) if err else next((f["message"] for f in r["failed"] if f["feature"] == r["trial"]), "")
+            bad = claro(err) if err else next((f["message"] for f in r["failed"] if f["feature"] == r["trial"]), "")
             self.trial = {"bad": bad}
             self.v.v.promise(None if bad else r, r["trial"] if r else "", f"{num(float(step['length']))} mm" if isinstance(step["length"], (int, float)) else "")
             self.fill()

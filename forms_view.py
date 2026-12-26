@@ -33,6 +33,7 @@ import forms_pictures as FP3
 import forms_prefs as FPR
 import forms_sheet_view as FSV
 import history.live as HL
+import qt_gc as GCQ
 import settings_link as SL
 from forms import assembly as A
 from forms import colors as CO
@@ -64,24 +65,16 @@ START = {"draw.as": "part", "circle.by": "d", "polygon.sides": "6", "hole.d": "6
 
 class _Bg(QObject):
     """Lo lento, en un hilo; `done(resultado, error)` llega en el principal."""
-    _end = Signal(object, object, object)
+    _end = Signal(object)
     step = Signal(float, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._end.connect(lambda fn, got, err: fn(got, err))
+        GCQ.install()
+        self._end.connect(lambda job: job.finish())
 
     def run(self, work, done) -> None:
-        def go():
-            try:
-                got, err = work(), None
-            except Exception as e:  # noqa: BLE001 - se enseña
-                got, err = None, e
-            try:
-                self._end.emit(done, got, err)
-            except RuntimeError:
-                pass                                         # la ventana ya no está
-        threading.Thread(target=go, daemon=True, name="forms-bg").start()
+        GCQ.spawn(self, "_end", GCQ.Job(work, done), "forms-bg")
 
     def progress(self, v: float, text: str) -> None:
         try:
@@ -106,6 +99,32 @@ class Desk(QWidget):
 
     def _ask(self, text: str) -> bool:
         return QMessageBox.question(self, "FORMS", text) == QMessageBox.Yes
+
+    # --- lo que no se ha podido guardar (disco lleno, un archivo abierto en otro programa…)
+    _unsaved, _quiet = "", False                             # por qué no se ha guardado lo último, y si ya se está preguntando
+    AGAIN = 20000                                            # ms hasta volver a intentarlo solo
+
+    def _not_saved(self, text: str) -> None:
+        """Se dice en grande una vez; después se sigue intentando sin molestar."""
+        first, self._unsaved = not self._unsaved, text
+        if first and not self._quiet:
+            self._warn(text + "\n\n" + tr("Lo que has hecho sigue aquí. PhootFlow lo intentará otra vez solo; no cierres hasta que se guarde."))
+        self._save.start(self.AGAIN)
+
+    def _let_go(self) -> bool:
+        """Antes de poner otra cosa en su lugar: lo de ahora, guardado. Si no se puede, se pregunta: seguir perdería lo último."""
+        self._quiet = True                                   # el aviso es la pregunta
+        try:
+            ok = self.save_now()
+        finally:
+            self._quiet = False
+        return ok or self._ask(self._unsaved + "\n\n" + tr("Si sigues, se pierde lo que has hecho desde la última vez que se guardó. ¿Seguir?"))
+
+    def _last_save(self) -> None:
+        """Al cerrar PhootFlow: si no se puede guardar, se puede hacer sitio y volver a intentarlo."""
+        self._quiet = True
+        while not self.save_now() and self._ask(self._unsaved + "\n\n" + tr("Si cierras ahora, se pierde lo último. ¿Lo intento otra vez?")):
+            pass
 
     def _name(self, title: str, text: str) -> str:
         got, ok = QInputDialog.getText(self, "FORMS", title, text=text)
@@ -138,7 +157,7 @@ class Desk(QWidget):
             if done:
                 done(got, err)
             elif err is not None:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         self.bg.run(fn, end)
         return True
 
@@ -280,10 +299,10 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         self.docChanged.emit()
         a.reload(True, then)
 
-    def _drop_assembly(self) -> None:
+    def _drop_assembly(self, saved: bool = False) -> None:
         a, self.asm = self.asm, None
         if a is not None:
-            a.shutdown()
+            a.shutdown(saved)
             self.fold_tab.setEnabled(True)
             self.ui.pages.removeWidget(a)
             a.hide()
@@ -299,7 +318,9 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         if self.asm.busy:
             self.asm.ui.say("Espera un momento: aún está calculando")
             return False
-        self._drop_assembly()
+        if not self.asm._let_go():
+            return False
+        self._drop_assembly(True)
         self.ui.cover_show()
         self.docChanged.emit()
         self.ui.empty_show(True)
@@ -318,7 +339,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             self.ui.say("Esta pieza aún no tiene volumen")
             return
         fid = self.s.doc["id"]
-        self.save_now()
+        if not self.save_now():
+            return
         self.show_assembly(A.new(tr("Ensamblaje sin título")), True, lambda _o: self.asm.add_form(fid))
 
     def open_assembly(self, aid: str) -> bool:
@@ -383,7 +405,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
                 return
             if err is not None:
                 self._show()
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
                 return
             if out and isinstance(out[0], str):
                 self.sel = out[0]
@@ -476,7 +498,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
 
     def _touched(self, name: str = "", hint: str = "") -> None:
         self.fresh = False
-        self._save.start()
+        self._save.start(1500)
         if name and self.inside is None:                     # lo de dentro de un ensamblaje queda en él, al terminar
             HL.note("forms", tr(name), hint=hint)
 
@@ -573,7 +595,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             self.s.error, self.s.stale = "", False
             self._show(refit)
             return
-        self.work(self.s.rebuild, lambda _g, err: (self._show(refit), self.ui.say(str(err)) if err else self._tell_fail()))
+        self.work(self.s.rebuild, lambda _g, err: (self._show(refit), self.ui.say(claro(err)) if err else self._tell_fail()))
 
     def look_threads(self) -> None:
         """¿Ha cambiado cómo se ven las roscas (aquí o en Ajustes)? Solo se recalcula si hay alguna modelada."""
@@ -586,7 +608,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             return
         self.s.simple = simple
         if self.has_engine and X.helices(self.part):
-            self.work(self.s.rebuild, lambda _g, err: (self._show(), self.ui.say(str(err)) if err else self._tell_fail()),
+            self.work(self.s.rebuild, lambda _g, err: (self._show(), self.ui.say(claro(err)) if err else self._tell_fail()),
                       "Calculando…" if simple else "Calculando la hélice de las roscas…")
         else:
             self.changed.emit()
@@ -614,7 +636,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
                 self._touched(name, way)
                 self.ui.say(tr(text) + tr(name))
             elif err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         self.work(fn, end)
 
     # ------------------------------------------------------------------ herramientas
@@ -792,7 +814,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
                 self.trial = {**r, "asked": (op, m), "doc": self.s.doc}
             self._show()
             if err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         self.work(lambda: self.s.trial(lambda p: D.add(p, "combine", op=op, **m)), end)
 
     # --- engastar gemas
@@ -822,7 +844,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
                 self.trial = {**r, "asked": m, "doc": self.s.doc}
             self._show()
             if err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         self.work(lambda: self.s.trial(lambda p: D.add(p, "gems", **ask)), end)
         self.changed.emit()
 
@@ -853,7 +875,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         try:
             PA.number(expr, D.values(self.part, self.s.doc["params"]))
         except PA.ParamError as e:
-            raise ValueError(f"«{text}» no vale: {claro(e)}") from None
+            raise ValueError(f"«{text}» no vale: {claro(e)}" if str(text).strip() else "Falta una medida: escríbela antes") from None
         return expr
 
     def _did(self, kind: str, d) -> None:
@@ -1330,7 +1352,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         def end(r, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self._warn(tr("No se ha podido importar «{}».").format(os.path.basename(path)) + "\n" + str(err))
+                    self._warn(tr("No se ha podido importar «{}».").format(os.path.basename(path)) + "\n" + claro(err))
                 return
             if not r["bodies"]:
                 self._warn(tr("El archivo no trae ningún sólido ni ninguna cara."))
@@ -1360,7 +1382,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         def end(_g, err):
             if err is not None:
                 if getattr(err, "code", "") != "cancelled":
-                    self._warn(str(err))
+                    self._warn(claro(err))
                 return
             self._show()
             self._touched("Actualizar desde el original")
@@ -1413,7 +1435,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
     # ------------------------------------------------------------------ documento
     def to_render(self) -> bool:
         """La pieza abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí."""
-        self.save_now()
+        if not self.save_now():                              # RENDER lee lo guardado: llevaría lo de antes
+            return False
         if self.fresh or not os.path.isfile(self.path()):
             self.ui.say(tr("Dibuja antes algo: la pieza está vacía"))
             return False
@@ -1436,27 +1459,27 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         if self.inside is not None or self.asm is not None:
             self.ui.say("Cierra antes el ensamblaje: lo que vuelve es la pieza")
             return False
-        self.save_now()
-        return True
+        return self._let_go()
 
     def path(self) -> str:
         return ST.STORE.path_of(self.cfg, self.s.doc["id"])
 
-    def save_now(self, version: bool = False) -> None:
+    def save_now(self, version: bool = False) -> bool:
+        """False si algo no se ha podido guardar (`_unsaved` dice por qué)."""
         if self.inside is not None:
-            self.inside.save()
-            if version:
+            ok = self.inside.save()
+            if version and ok:
                 self.ui.say("Lo que llevas ya está guardado. «Terminar» lo pone en el ensamblaje")
-            return
+            return ok
         if self.asm is not None:
             self.asm.save_now(version)
             version = False                                  # la versión es de lo que se ve
         self._save.stop()
         if self.fresh:
-            return
+            return True
         doc = self.s.doc
         if doc is self._last and not version:
-            return
+            return True
         try:
             ST.STORE.save(self.cfg, doc)
             if version:
@@ -1465,7 +1488,10 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
                 self._after_save()
             self._last = doc
         except OSError as e:
-            self._warn(tr("No se ha podido guardar la pieza: ") + claro(e))
+            self._not_saved(tr("No se ha podido guardar la pieza: ") + claro(e))
+            return False
+        self._unsaved = ""
+        return True
 
     def _set_doc(self, doc: dict, fresh: bool) -> None:
         self.v.cancel()
@@ -1481,7 +1507,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
     def new_doc(self) -> None:
         if self.busy or not self.leave_assembly():
             return
-        self.save_now()
+        if not self._let_go():
+            return
         self._set_doc(D.new_form(tr("Pieza sin título")), True)
         self.start_over()
 
@@ -1490,7 +1517,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         if self.busy or not self.has_engine or not self.leave_assembly():
             return
         from forms import weld as W
-        self.save_now()
+        if not self._let_go():
+            return
         doc = W.new_doc(tr("Pieza soldada sin título"))
         D.first(doc)["weld"].update(bar=FPR.bar(), kerf=FPR.kerf())
         self._set_doc(doc, True)
@@ -1501,7 +1529,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
     def open_id(self, pid: str) -> bool:
         if self.busy or not self.leave_assembly():
             return False
-        self.save_now()
+        if not self._let_go():
+            return False
         try:
             doc, note = ST.open(self.cfg, pid)
         except (OSError, ValueError) as e:
@@ -1610,7 +1639,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
 
     def shutdown(self) -> None:
         self.cancel.set()
-        self.save_now()
+        self._last_save()
         self.closed = True
         self.soft.set()
         self._peek_stop.set()
