@@ -14,8 +14,9 @@ import queue
 import threading
 import time
 import traceback
+from collections import OrderedDict
 
-from PySide6.QtCore import (QAbstractListModel, QDate, QModelIndex, QObject, QPoint, QRect, QRectF, QSize, Qt, Signal)
+from PySide6.QtCore import (QAbstractListModel, QDate, QModelIndex, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QImage, QImageReader, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMessageBox, QPushButton,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
@@ -30,6 +31,7 @@ import theme as T
 
 tr = SL.tr
 PANEL_W, ROW_H, HEAD_H, LIST_H = 470, 52, 28, 430
+BIG_WAIT, BIG_KEEP = 200, 12            # ms parado en un trabajo antes de pintarlo en grande, y cuántos se guardan
 TW, TH = 60, 40                        # miniatura
 HOME = 6                               # los que como mucho enseña el inicio
 
@@ -46,12 +48,14 @@ class _Reader(QObject):
     thumb = Signal(str, QImage)
     tags = Signal(object)
     fact = Signal(str, object)
+    big = Signal(str, float, QImage)
 
     def __init__(self, cfg: str):
         super().__init__()
         self.cfg = cfg
         self.q: queue.LifoQueue = queue.LifoQueue()      # lo último pedido (lo que se ve ahora), primero
         self.asked: set[str] = set()
+        self.now: tuple | None = None                    # (ruta, fecha) que se quiere en grande: lo demás ya no hace falta
         self.off = False
         self.t: threading.Thread | None = None
 
@@ -87,8 +91,16 @@ class _Reader(QObject):
                         import diary
                         self.tags.emit(diary.tags(self.cfg, got))
                 elif isinstance(job, tuple):
-                    import diary
-                    self.fact.emit(job[1].path, diary.facts(self.cfg, job[1]))
+                    what, r = job
+                    if what == "fact":
+                        import diary
+                        self.fact.emit(r.path, diary.facts(self.cfg, r))
+                    elif self.now == (r.path, r.when):
+                        import diary_preview as DP
+                        src = DP.render(r)
+                        im = src if isinstance(src, QImage) else self._image(src, DP.SIDE)
+                        if im is not None and not im.isNull() and not self.off:
+                            self.big.emit(r.path, r.when, im)
                 else:
                     im = self._image(RW.picture(self.cfg, job))
                     if im is not None and not self.off:
@@ -99,7 +111,7 @@ class _Reader(QObject):
                 traceback.print_exc()
 
     @staticmethod
-    def _image(src) -> QImage | None:
+    def _image(src, side: int = 400) -> QImage | None:
         if src is None:
             return None
         if isinstance(src, bytes):
@@ -109,7 +121,7 @@ class _Reader(QObject):
             rd.setAutoTransform(True)
             s = rd.size()
             if s.isValid() and s.width() > 0:
-                k = min(1.0, 400 / max(s.width(), s.height()))
+                k = min(1.0, side / max(s.width(), s.height()))
                 rd.setScaledSize(QSize(max(1, int(s.width() * k)), max(1, int(s.height() * k))))
             im = rd.read()
             del rd                                        # suelta el archivo
@@ -131,12 +143,17 @@ class Ctl(QObject):
         self.facts: dict[str, dict] = {}                  # {ruta: {main, more}} (`diary.facts`)
         self._told: set[str] = set()                      # los pedidos desde la última lectura
         self._old: set[str] = set()                       # han cambiado: su miniatura se vuelve a pedir
+        self.bigs: OrderedDict[str, tuple] = OrderedDict()   # {ruta: (fecha, imagen)}: las últimas en grande (`diary_preview`)
+        self._big_of = None
+        self._big_t = QTimer(self, singleShot=True, interval=BIG_WAIT)
+        self._big_t.timeout.connect(lambda: self.reader.want(("big", self._big_of)))
         self.panel: Panel | None = None
         self.reader = _Reader(cfg)
         self.reader.rows.connect(self._rows, Qt.QueuedConnection)
         self.reader.thumb.connect(self._thumb, Qt.QueuedConnection)
         self.reader.tags.connect(self._tags, Qt.QueuedConnection)
         self.reader.fact.connect(self._fact, Qt.QueuedConnection)
+        self.reader.big.connect(self._big, Qt.QueuedConnection)
         QApplication.instance().aboutToQuit.connect(self.reader.stop)
 
     # ---- la lista
@@ -187,7 +204,24 @@ class Ctl(QObject):
         return self.facts.get(r.path, {})
 
     def large(self, r) -> QPixmap | None:
-        return None
+        """Su vista previa grande, si ya está (la de antes vale mientras llega la nueva). Se pide al pararse en él, no al pasar."""
+        got = self.bigs.get(r.path)
+        if got is not None:
+            self.bigs.move_to_end(r.path)
+        if got is None or got[0] != r.when:
+            if self.reader.now != (r.path, r.when):
+                self.reader.now, self._big_of = (r.path, r.when), r
+                self._big_t.start()
+        else:
+            self.reader.now = None
+        return got[1] if got else None
+
+    def _big(self, path: str, when: float, im: QImage) -> None:
+        self.bigs[path] = (when, QPixmap.fromImage(im))
+        self.bigs.move_to_end(path)
+        while len(self.bigs) > BIG_KEEP:
+            self.bigs.popitem(last=False)
+        self.pictured.emit(path)
 
     def look(self, r) -> tuple[bool, str]:
         """(con candado, qué pasa si se pulsa hoy). Barato."""

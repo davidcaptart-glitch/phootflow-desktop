@@ -246,6 +246,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   QSettings, y la cambia después). `shell_welcome` (sin Qt: opciones, recientes, perfiles), `shell_welcome_ui` (las
   tres vistas) y `shell_welcome_host` (enganche); «Bienvenida» en ⚙ › Pantalla al abrir. Pruebas en
   `tests/test_shell_welcome.py`.
+- `diary_ui.py` + `diary.py` (sin Qt) + `diary_preview.py` — **«Diario»**, la tercera pantalla de inicio (D-461): los trabajos de
+  `recent_works` por días y el elegido en grande. `diary.facts` = por dónde ibas («312 de 480 fotos», último cambio del historial);
+  `diary.tags` = un aviso por trabajo (`collab.seen`, enlaces, entrega a medias), que solo mira; resumen del día en `<cfg>/diario.json`
+  (`listen` ← `engine.on_review_saved`), solo en este equipo y sin inventar días anteriores. `diary_preview.render` pinta la página desde el
+  archivo en el hilo de `recent_works_ui`, al pararse en un trabajo, y nunca revela un RAW. «Describe o suelta» (`shell_welcome.ORDER`,
+  «search») ya no se elige: es la del modo IA y la de «Otro encargo» (`show(order=True)`); guardada, se lee «diary». Botón «Inicio» (D-462):
+  `shell_welcome_host.home`, acción `shell.home`, en la barra de abajo y fijo el primero en «Atajos ▴». Pruebas en `tests/test_diary.py`,
+  `tests/test_recent_works.py` y `tests/test_shell_shortcuts_ui.py`.
 - `ai_order.py` (sin Qt) + `ai_order_ui.py` + `ai_order_host.py` — **encargo a la IA** desde la bienvenida C (D-251…D-253,
   láminas IAChat1–5). `ai_order` = el contrato con el motor (`ai_system`): `OrderState` inmutable (fases `PHASES`, preguntas,
   lo entendido, ideas, pasos, piezas, lo que sale, gasto, entrega, problema, sugerencia), órdenes `COMMANDS` y

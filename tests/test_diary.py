@@ -157,5 +157,54 @@ class Avisos(Base):
             self.assertEqual(D.tags(self.cfg, [self.r]), {})
 
 
+class EnGrande(Base):
+    def shot(self, target, path):
+        import diary_preview as DP
+        return DP.render(RW._row("x", target, 1.0, path), 600)
+
+    def test_cada_documento_con_su_pintor_y_sin_revelar(self):
+        import flow_model as FM
+        import flow_render  # noqa: F401
+        import flow_store as FST
+        import graphics_engine as G
+        import vector_model as VM
+        import vector_ops as VO  # noqa: F401
+        import vector_render  # noqa: F401
+        from PIL import Image
+        jpg = os.path.join(self.dir, "a.jpg")
+        Image.new("RGB", (900, 600), (200, 40, 40)).save(jpg)
+        raw = os.path.join(self.dir, "b.arw")
+        shutil.copyfile(jpg, raw)
+        d = {"id": "d", "name": "Cartel", "w": 400, "h": 200, "bg": "#0000FF", "elements": [
+            G.base_el("image", 0, 0, 100, 200, path=jpg), G.base_el("image", 300, 0, 100, 200, path=raw)]}
+        p = os.path.join(self.dir, "d.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        before = open(p, "rb").read()
+        with mock.patch.object(G, "load_rgb", side_effect=lambda path, *a, _f=G.load_rgb: self.fail("revela") if path == raw else _f(path, *a)):
+            im = self.shot("graphics", p)
+        self.assertEqual((im.width(), im.height()), (600, 300))
+        self.assertGreater(im.pixelColor(75, 150).red(), 150)
+        self.assertEqual(open(p, "rb").read(), before)                            # solo mira
+        doc = VM.new_document(300, 150, "Logo")
+        v = os.path.join(self.dir, "l.pfvector")
+        VM.save(doc, v)
+        im = self.shot("vector", v)
+        self.assertEqual((im.width(), im.height(), im.hasAlphaChannel()), (600, 300, False))
+        doc["root"]["children"][0]["children"].append({"id": "r", "type": "raster"})
+        import diary_preview as DP
+        self.assertTrue(DP._painted(doc["root"]))
+        fl = os.path.join(self.dir, "c.pfflow")
+        FST._write_json(fl, FM.new_document())
+        im = self.shot("flow", fl)
+        self.assertEqual(max(im.width(), im.height()), 600)
+
+    def test_lo_que_no_se_puede(self):
+        for t in ("fashion", "ws:engraving"):
+            self.assertIsNone(self.shot(t, self.dir))
+        import diary_preview as DP
+        self.assertIsNone(DP.render(self.r))                                      # una sesión sin ningún JPG
+
+
 if __name__ == "__main__":
     unittest.main()

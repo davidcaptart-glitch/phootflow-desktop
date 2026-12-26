@@ -370,6 +370,8 @@ class Ventana(unittest.TestCase):
         self.assertIs(d.cur, works[-1])
         QTest.keyClicks(d.find, "boda")
         self.assertEqual(d.cur.name, "Boda inventada")
+        self.assertTrue(pump(lambda: self.ses in self.c.bigs))           # en grande, al pararse en él
+        self.assertIs(d.big.pm, self.c.bigs[self.ses][1])
         self.assertTrue(d.b_else.isVisibleTo(d))
         d._elsewhere()
         self.assertEqual([a.text() for a in d.b_else.menu().actions()], ["Studio", "Edits"])
