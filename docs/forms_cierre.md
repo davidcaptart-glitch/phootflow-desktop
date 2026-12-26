@@ -1,0 +1,56 @@
+# FORMS: repaso de cierre
+
+Recorrido con la ventana real y el motor de verdad: pieza, croquis, barrido, conjunto, STEP y DXF, planos y lista de
+corte, y los viajes a RENDER, SCULPT e IMPRESIÓN 3D con vuelta. Después, a romperlo: cada herramienta con valores
+absurdos (vacío, 0, −5, letras, 1/0, 1e9), archivos a ceros, a medias o vacíos, disco lleno, archivo ocupado, carpeta
+que ya no está, motor parado a mitad y cerrar mientras calcula.
+
+## Lo que fallaba y ya está arreglado
+
+| Qué pasaba | Cómo repetirlo | Ahora |
+|---|---|---|
+| **PhootFlow se cerraba de golpe, a veces y sin aviso** (0xC0000005) | Trabajar un rato: Python recogía la basura desde el hilo que estuviera calculando y destruía desde ahí ventanas ya cerradas | La basura se recoge siempre en el hilo principal (`qt_gc.py`), y los trabajos sueltan allí lo que guardan. También en RENDER, SCULPT, JOYERÍA e IMPRESIÓN 3D |
+| **Con el disco lleno, abrir otra pieza o hacer una nueva perdía los cambios** | Disco lleno y Ctrl+N | Pregunta antes, lo sigue intentando solo cada 20 s, y al cerrar deja hacer sitio y probar otra vez |
+| **Una pieza ocupada por otro programa se tomaba por dañada** y se sustituía por una versión antigua | Abrirla mientras otro programa la bloquea | No se toca y se dice |
+| **Un cuerpo importado perdido no se recuperaba** ni con el STEP original delante | Borrar o cortar `cuerpos/` y abrir la pieza | Vuelve solo desde el original o desde el archivo guardado en una carpeta. Si no hay de dónde, se dice qué hacer |
+| Las versiones guardadas a mano se tiraban al llegar a 40 | Guardar con Ctrl+S muchas veces | Las que tienen nombre no se tiran nunca |
+| **La copia de seguridad en la nube no llevaba las piezas de FORMS** | Regla de copia puesta y guardar | Lleva la pieza y los cuerpos que usa |
+| Una pieza traída de otro ordenador no encontraba sus originales | Abrirla en otro equipo | Los busca como los demás módulos |
+| Llevar a RENDER con el disco lleno llevaba lo de antes | Disco lleno y «Llevar a RENDER» | No se lleva, y se dice |
+| La lista de corte en PDF podía quedar a medias encima de la buena | Disco lleno, o el PDF abierto en otro programa | Se escribe entera o no se toca |
+| «Patrón lineal» escondía casillas a 1340 px | Ventana estrecha y patrón en dos direcciones | Las casillas bajan a su propia fila |
+| «Otra copia» y «Mover» no decían nada útil con el ensamblaje vacío | Ensamblaje nuevo y pulsarlas | «Todavía no hay piezas: añade antes la primera» |
+| Avisos en inglés o con carpetas de paso | Un SVG cortado, exportar encima de un archivo abierto | En palabras y con el nombre del archivo del usuario |
+
+## Lo que se ha comprobado y estaba bien
+
+- Parar el motor a mitad: se dice, el documento sigue intacto y el siguiente cambio lo arranca otra vez.
+- STEP e IGES a ceros, vacíos o a medias; piezas y ensamblajes de fuera que no lo son: un aviso y nada cambia.
+- Deshacer todo, rehacer todo, guardar y volver a abrir: el mismo volumen.
+- STEP de salida: se vuelve a leer y el volumen coincide; entra en un conjunto y el conjunto sale en STEP.
+- RENDER: ir otra vez con la pieza cambiada pone al día la misma, no añade otra.
+- 37 de las 43 herramientas de la barra con valores absurdos (las otras 6 abren un diálogo o van a otro módulo): ninguna excepción y ningún mensaje en jerga.
+
+## El cierre inesperado, medido
+
+En una pasada de `test_forms_inplace_view`, 52 de las 308 recogidas de basura iban por un hilo de trabajo. Ahora, 0. Con
+ventanas en la basura y otro hilo trabajando, el proceso caía 3 de cada 4 veces sin el arreglo y ninguna con él. Las dos
+pruebas que caían se han repetido 9 y 8 veces con otro hilo haciendo basura sin parar: ninguna caída.
+
+## Lo que falta
+
+- **Transición, Partir y Las dos piezas** (pantallas 6, 8 y 9 de Ordenes3D): el motor las hace, salvo «Imprimir un trozo
+  de prueba del encaje»; sin botón todavía.
+- **Necesitan lámina**: engranajes, ajuste entre piezas, hélice, inclinar caras y escalar.
+- **De FORMS a IMPRESIÓN 3D no hay botón**: se trae desde allí («Añadir › De FORMS»). Uno al lado de «Llevar a RENDER» y
+  «Pasar a SCULPT» necesita sitio aprobado.
+- Los módulos que no pasan por `qt_gc` quedan protegidos en cuanto se abre FORMS, RENDER, SCULPT, JOYERÍA o IMPRESIÓN 3D.
+  Para que lo estén desde el arranque falta una línea en `shell_wiring.install`: `qt_gc.install()`.
+
+## Cómo repetirlo
+
+```
+python -m unittest tests.test_forms_recorrido    # roturas (con QT_QPA_PLATFORM=windows)
+python -m unittest tests.test_forms_viajes       # dentro del Shell: RENDER, SCULPT, IMPRESIÓN 3D, STEP
+python -m unittest tests.test_qt_gc              # el cierre inesperado
+```
