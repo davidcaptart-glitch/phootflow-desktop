@@ -35,9 +35,11 @@ class PagosTienda(unittest.TestCase):
             self.skipTest(str(e))
         try:
             pg.base(hasta="014")
+            for m in ("018_licencia_personal_pcs.sql", "019_modulos_3d.sql", "021_founder_modulos_pcs.sql"):
+                pg.apply(m)
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 41", r.stdout)
+            self.assertIn("pass 42", r.stdout)
             self.assertIn("fail 0", r.stdout)
         finally:
             pg.stop()

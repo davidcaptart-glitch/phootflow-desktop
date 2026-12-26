@@ -118,12 +118,18 @@ async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Pr
 }
 
 const texto = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : null;
-// Opciones de un founder: ["todo"] o códigos del catálogo (PF-…, WS-…), sin repetir.
+// Opciones de un founder: ["todo"] o códigos del catálogo (PF-…, WS-…) y módulos sueltos (env:<módulo>, 021), sin repetir.
 const opciones = (v: unknown): string[] => {
   if (!Array.isArray(v) || !v.length || v.length > 40) throw new Fallo(400, "peticion");
   const o = [...new Set(v.map((x) => String(x)))];
-  if (!o.every((x) => x === "todo" || /^(PF|WS)-[A-Z0-9]+(-[A-Z0-9]+)*$/.test(x))) throw new Fallo(400, "peticion");
+  if (!o.every((x) => x === "todo" || /^(PF|WS)-[A-Z0-9]+(-[A-Z0-9]+)*$/.test(x) || /^env:[a-z]+$/.test(x))) throw new Fallo(400, "peticion");
   return o;
+};
+// Ordenadores de un founder (021): undefined = no se toca, null = los de siempre, 1..10.
+const equipos = (v: unknown): number | null | undefined => {
+  if (v === undefined || v === null) return v;
+  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 10) throw new Fallo(400, "peticion");
+  return v as number;
 };
 // Fecha ISO o null; cualquier otra cosa es una petición mala.
 const fecha = (v: unknown): string | null => {
@@ -376,9 +382,11 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         if (accion === "founder_invitar") {
           const correo = texto(cuerpo.correo, 254)?.trim().toLowerCase() ?? "";
           if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new Fallo(400, "peticion");
+          const pcs = equipos(cuerpo.equipos);
           inv = await llamar(deps, "licencia.founder_invitar", { correo, opciones: opciones(cuerpo.opciones),
             hasta: fecha(cuerpo.hasta), nota: texto(cuerpo.nota, 500) ?? "", huella: t.huella, caduca, quien }) as
             typeof inv;
+          if (pcs != null) await llamar(deps, "licencia.founder_equipos", { id: inv.id, equipos: pcs, quien });
         } else {
           inv = await llamar(deps, "licencia.founder_reenviar", { id: uuid(cuerpo.id), huella: t.huella, caduca,
             quien }) as typeof inv;
@@ -391,18 +399,20 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
           enviado = true;
         }
         await auditar("founder:" + inv.id, null, { correo: inv.correo, opciones: cuerpo.opciones ?? null,
-          hasta: inv.hasta, enviado });
+          hasta: inv.hasta, equipos: cuerpo.equipos ?? null, enviado });
         // sin correo, el enlace va a quien invita (una vez: en la base solo queda la huella)
         return json(200, { founder: inv, enviado, ...(enviado ? {} : { enlace }) }, h);
       }
       case "founder_cambiar": {
         const id = uuid(cuerpo.id);
+        const pcs = equipos(cuerpo.equipos);
         const sinFin = cuerpo.hasta === null;
         const r = await llamar(deps, "licencia.founder_cambiar", { id,
           opciones: cuerpo.opciones === undefined ? null : opciones(cuerpo.opciones),
           hasta: sinFin ? null : fecha(cuerpo.hasta), nota: cuerpo.nota === undefined ? null : texto(cuerpo.nota, 500),
           sin_fin: sinFin, quien });
-        await auditar("founder:" + id, null, r);
+        if (pcs !== undefined) await llamar(deps, "licencia.founder_equipos", { id, equipos: pcs, quien });
+        await auditar("founder:" + id, null, pcs === undefined ? r : { ...(r as object), equipos: pcs });
         return json(200, r, h);
       }
       case "founder_retirar": {

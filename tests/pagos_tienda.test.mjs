@@ -999,3 +999,24 @@ test("cestas: preparar precios, comprar dos familias, añadir una (se paga ya) y
   assert.equal((await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO"], periodo: "semanal",
     desistimiento: true })).status, 400);
 });
+
+test("founder: módulos sueltos y nº de ordenadores (021)", conPg, async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const yo = await persona();
+  assert.equal((await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["env:sculpt"],
+    equipos: 11 })).body.error, "peticion");
+  assert.equal((await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["env:Nada!"] }))
+    .body.error, "peticion");
+  const r = await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo),
+    opciones: ["env:sculpt", "WS-TATTOO"], equipos: 4 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await E.pedir(yo, { accion: "founder", token: tokenDe(E.buzon[0]) })).status, 200);
+  const lid = await psql(`select licencia_id from public.founder_invitaciones where id = '${r.body.founder.id}'`);
+  assert.equal(await psql(`select max_equipos from public.licencias where id = '${lid}'`), "4");
+  assert.equal(await psql(`select count(*) from public.concesiones where licencia_id = '${lid}'
+    and derecho = 'environment.sculpt.access' and hasta is null`), "1");
+  const c = await E.mandar(own, { accion: "founder_cambiar", id: r.body.founder.id, equipos: 2 });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal(await psql(`select max_equipos from public.licencias where id = '${lid}'`), "2");
+});
