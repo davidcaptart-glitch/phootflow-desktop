@@ -1268,6 +1268,29 @@ En la lista, arrastra del asa de la izquierda. En **⋯** puedes cambiarlo o qui
 Si el archivo de un atajo se ha movido o borrado, PhootFlow lo dice y te deja en el sitio. En **⋯** › **Cambiar nombre, icono o cómo empieza…**
 puedes elegirlo de nuevo.
 """),
+    dict(id="ultimos-trabajos", title="Últimos trabajos: sigue donde lo dejaste",
+         envs=["shell"], categories=["diseno_grafico"], level="inicial", minutes=2,
+         techniques=["organización"], actions=["shell.works.show"],
+         summary="Encuentra lo último que has hecho en cualquier módulo o espacio, por su nombre o por el día, y ábrelo con un clic.",
+         result="Vuelves a cualquier trabajo sin acordarte de dónde lo guardaste.",
+         body_md="""## 1. Abre la lista
+En la barra de abajo pulsa **Últimos trabajos ▴**, al lado de **Atajos ▴**. Salen por días: hoy, ayer, esta semana y antes. Los
+últimos están también en la pantalla de inicio; con **Ver todos ›** se abre la lista entera.
+
+## 2. Busca
+Escribe parte del nombre: da igual con tildes o sin ellas. Debajo puedes dejar solo los de **Hoy**, **Esta semana**, **Este mes** o **Entre
+dos fechas**. El nombre y la fecha se combinan.
+
+## 3. Ábrelo
+Un clic te lleva a su módulo o a su espacio. Antes, PhootFlow guarda lo que tengas abierto. Para regresar, abre otra vez la lista: arriba
+sale **Volver a…**.
+
+## Lo que verás
+- La fecha es la de cuándo trabajaste en ello, no la de copiar el archivo.
+- Si pone **No se encuentra**, se ha movido o borrado, o está en un disco sin conectar. PhootFlow no lo quita de la lista.
+- El candado indica que tu licencia no incluye ese sitio.
+- Las sesiones de fotos salen desde que las abres en Events con esta versión.
+"""),
     dict(id="render-primera-imagen", title="Render: de un modelo 3D a una foto de producto",
          envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
          techniques=["render", "iluminación", "materiales"], programs=["KeyShot", "Blender"],

@@ -1,0 +1,33 @@
+{
+ "id": "ultimos-trabajos",
+ "schema": 1,
+ "title": "Últimos trabajos: sigue donde lo dejaste",
+ "summary": "Encuentra lo último que has hecho en cualquier módulo o espacio, por su nombre o por el día, y ábrelo con un clic.",
+ "body_md": "## 1. Abre la lista\nEn la barra de abajo pulsa **Últimos trabajos ▴**, al lado de **Atajos ▴**. Salen por días: hoy, ayer, esta semana y antes. Los\núltimos están también en la pantalla de inicio; con **Ver todos ›** se abre la lista entera.\n\n## 2. Busca\nEscribe parte del nombre: da igual con tildes o sin ellas. Debajo puedes dejar solo los de **Hoy**, **Esta semana**, **Este mes** o **Entre\ndos fechas**. El nombre y la fecha se combinan.\n\n## 3. Ábrelo\nUn clic te lleva a su módulo o a su espacio. Antes, PhootFlow guarda lo que tengas abierto. Para regresar, abre otra vez la lista: arriba\nsale **Volver a…**.\n\n## Lo que verás\n- La fecha es la de cuándo trabajaste en ello, no la de copiar el archivo.\n- Si pone **No se encuentra**, se ha movido o borrado, o está en un disco sin conectar. PhootFlow no lo quita de la lista.\n- El candado indica que tu licencia no incluye ese sitio.\n- Las sesiones de fotos salen desde que las abres en Events con esta versión.",
+ "level": "inicial",
+ "minutes": 2,
+ "result": "Vuelves a cualquier trabajo sin acordarte de dónde lo guardaste.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico"
+ ],
+ "envs": [
+  "shell"
+ ],
+ "workspaces": [],
+ "actions": [
+  "shell.works.show"
+ ],
+ "techniques": [
+  "organización"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
