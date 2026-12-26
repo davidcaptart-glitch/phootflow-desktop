@@ -699,6 +699,8 @@ def _rail_help(shell) -> None:
 
 def install(shell, v) -> None:
     """Pone la fila de menús y las pestañas encima del contenido (`v` = la columna del Shell)."""
+    import qt_gc                              # la basura de Python, solo en el hilo de la ventana (0xC0000005)
+    qt_gc.install()
     shell._base_qss = QApplication.instance().styleSheet() if QApplication.instance() else ""
     mode = shell.s.value("input_mode", SB.AUTO) or SB.AUTO
     shell.menus = SB.MenuStrip(mode)
