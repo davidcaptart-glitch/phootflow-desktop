@@ -279,13 +279,30 @@ class BarSlider(_BaseRow):
 
 
 def make_view(cfg_dir: str, events_lookup=None):
-    """StudioView con los reguladores de barra (solo mientras se construye: Edits sigue con los suyos)."""
-    old = ST.SliderRow
-    ST.SliderRow = BarSlider
-    try:
-        return ST.StudioView(cfg_dir, events_lookup)
-    finally:
-        ST.SliderRow = old
+    """StudioView con los reguladores de barra."""
+    steps = make_steps(cfg_dir, events_lookup)
+    while True:
+        try:
+            next(steps)
+        except StopIteration as e:
+            return e.value
+
+
+def make_steps(cfg_dir: str, events_lookup=None):
+    """`make_view` paso a paso; devuelve la vista. Los reguladores de barra, solo mientras corre cada paso: Edits sigue con los suyos."""
+    v = ST.StudioView(cfg_dir, events_lookup, staged=True)
+    steps, more = v.build_steps(), True
+    while more:
+        old, ST.SliderRow = ST.SliderRow, BarSlider
+        try:
+            next(steps)
+        except StopIteration:
+            more = False
+        finally:
+            ST.SliderRow = old
+        if more:
+            yield
+    return v
 
 
 # ------------------------------------------------------------------ piezas flotantes sobre la foto
@@ -692,6 +709,12 @@ def propagate(view, shell=None):
 
 def install(view, shell=None) -> None:
     """Coloca Studio como la maqueta. `view` = StudioView (hecho con make_view), `shell` = el Shell."""
+    for _ in install_steps(view, shell):
+        pass
+
+
+def install_steps(view, shell=None):
+    """`install` paso a paso."""
     view.st_shell = shell
     view.st_tool = None
     view.st_mouse = None
@@ -718,12 +741,16 @@ def install(view, shell=None) -> None:
     body.setSpacing(0)
     body.addWidget(left)
     body.addWidget(mid, 1)
-    view.st_panel = _build_panel(view)
+    view.st_panel = yield from _build_panel(view)
     view.st_panel.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
     body.addWidget(view.st_panel)
+    yield
     cv.addLayout(body, 1)
-    for sec in view.findChildren(ST.Section):   # ya todo cuelga de la vista
+    yield
+    for k, sec in enumerate(view.findChildren(ST.Section)):   # ya todo cuelga de la vista
         _section_restyle(sec)
+        if k % 6 == 5:
+            yield
     dev.hide()
     view.st_left = left
     view.st_fold = FP.Fold("studio", "left", left, "Presets e historial", "left", default_open=False,
@@ -738,6 +765,7 @@ def install(view, shell=None) -> None:
     film.setVisible(s.value("studio/strip", "0") == "1")
     toolbar = view.b_export.parentWidget()
     toolbar.hide()
+    yield
 
     # --- lo flotante sobre la foto
     c = view.canvas
@@ -769,6 +797,7 @@ def install(view, shell=None) -> None:
     view.pb.hide()
     view.st_filter = _CanvasFilter(view)
     c.installEventFilter(view.st_filter)
+    yield
     _wire(view)
     place(view)
     select_group(view, s.value("studio/group", "light") or "light")
@@ -833,7 +862,8 @@ def _section_restyle(sec):
     sec._label(sec.head.isChecked())
 
 
-def _build_panel(view) -> QFrame:
+def _build_panel(view):
+    """Paso a paso; devuelve el panel."""
     panel = QFrame()
     panel.setObjectName("stPanel")
     panel.setFixedWidth(340)
@@ -883,6 +913,7 @@ def _build_panel(view) -> QFrame:
             g = SECTION_GROUP.get(title, OLD_PAGE[i] if i < len(OLD_PAGE) else "detail")
             w.setParent(None)
             bodies[g].addWidget(w)
+            yield
     view.st_mask_panel = MaskPanel(view)
     bodies["masks"].addWidget(view.st_mask_panel)
     # IA: la versión ilustrada (antes en la barra de abajo)

@@ -671,7 +671,8 @@ class StudioView(QWidget):
     survey_ready = Signal(int, object, object)  # generación, índice de la foto, imagen (encuesta, S6)
     export_progress = Signal(int, int, str)
 
-    def __init__(self, cfg_dir: str, events_lookup=None):
+    def __init__(self, cfg_dir: str, events_lookup=None, staged: bool = False):
+        """`staged` = sin las piezas: las pone quien la crea, paso a paso, con `build_steps` (el Shell, para no parar la ventana)."""
         super().__init__()
         self.cfg_dir = cfg_dir
         SE.BACKUP_CFG = cfg_dir                     # la copia de seguridad de lo editado, con esta carpeta de datos
@@ -706,17 +707,27 @@ class StudioView(QWidget):
         self._full_timer.timeout.connect(lambda: self.request(draft=False))
 
         self._last_label = ""
+        if not staged:
+            for _ in self.build_steps():
+                pass
+
+    def build_steps(self):
+        """Construye la vista; cada `yield` es un sitio donde se puede dejar respirar a la ventana. Se usa entera o no se usa."""
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
         h.addWidget(self._build_left())
+        yield
         mid = QVBoxLayout()
         mid.setContentsMargins(0, 0, 0, 0)
         mid.setSpacing(0)
         mid.addWidget(self._build_center(), 1)
         mid.addWidget(self._build_filmstrip())
         h.addLayout(mid, 1)
-        h.addWidget(self._build_develop())
+        yield
+        dev = yield from self._build_develop()
+        h.addWidget(dev)
+        yield
 
         self.rendered.connect(self._on_rendered)
         self.survey_ready.connect(self._on_survey_image)
@@ -1042,6 +1053,7 @@ class StudioView(QWidget):
         for i, (icon, name, secs) in enumerate(layout):
             bv = page(name)
             for t in secs:
+                yield
                 if t == "_masks":
                     bv.addWidget(self._build_masks())
                 elif t == "_crop":
