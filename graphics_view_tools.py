@@ -629,6 +629,12 @@ class ToolsMixin:
                 "fuente.\n\n¿Exportar igualmente?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) \
                 != QMessageBox.Yes:
             return
+        if self.d.get("signage") and QMessageBox.question(
+                self, "Es la lámina de un vehículo",
+                "Lo que se exporta desde aquí es solo para enseñar: NO APTO PARA PRODUCCIÓN. No lleva los paños ni comprueba "
+                "las medidas.\n\nLos archivos para el taller salen de SIGNAGE, en Producción.\n\n¿Exportar para enseñar?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         dlg = ExportDialog(self, self.d, self.canvas.cache)
         if dlg.exec() != QDialog.Accepted:
             return
@@ -643,6 +649,8 @@ class ToolsMixin:
         os.makedirs(base, exist_ok=True)
         # «4:5» → «4-5» (quitar el carácter dejaba «45», que no se entiende)
         safe = "".join("-" if c in '\\/:*?"<>|' else c for c in self.d.get("name", "diseño")).strip(" -") or "diseño"
+        if self.d.get("signage"):
+            safe = "PRUEBA " + safe
         import free_export as FE
         import free_export_ui as FEU
         if k in ("vec", "pdf"):           # versión gratuita (D-274): imprenta, no; el resto, a 2048 px

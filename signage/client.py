@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 
 import graphics_engine as G
@@ -46,9 +48,48 @@ def has_design(cfg: str, doc: dict, var: dict) -> bool:
     return any(SH.art_elements(d) for d in sheets(cfg, doc, var).values())
 
 
+def why_lost(cfg: str, doc: dict, vs: list[dict]) -> str:
+    """"" si están todas las fotos y los logos de esas propuestas; si no, cuáles faltan."""
+    names = sorted({os.path.basename(p) for v in vs for d in sheets(cfg, doc, v).values() for p in SH.lost_images(d)})
+    if not names:
+        return ""
+    many = len(names) > 1
+    return (f"No se encuentra{'n' if many else ''} " + ", ".join(f"«{n}»" for n in names[:5]) + (f" y {len(names) - 5} más" if len(names) > 5 else "")
+            + f": el rótulo saldría sin {'ellas' if many else 'ella'}. Di dónde {'están' if many else 'está'} en Diseño.")
+
+
+def art_sig(cfg: str, doc: dict, var: dict) -> str:
+    """Huella de lo que se ve de una propuesta. De una foto cuenta cuál es, no en qué carpeta está."""
+    def slim(x):
+        if isinstance(x, dict):
+            return {k: os.path.basename(y) if k == "path" and isinstance(y, str) else slim(y) for k, y in x.items()}
+        return [slim(y) for y in x] if isinstance(x, list) else x
+    got = {f: [d["w"], d["h"], d.get("bg"), slim(SH.art_elements(d))] for f, d in sheets(cfg, doc, var).items()}
+    return hashlib.sha256(json.dumps([got, var["base_color"], var["finish"]], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def seal(cfg: str, doc: dict, var: dict) -> None:
+    """Apunta qué dibujo es el que se aprobó."""
+    if var.get("approved"):
+        var["approved"]["art"] = art_sig(cfg, doc, var)
+
+
+def unseal_changed(cfg: str, doc: dict) -> list[str]:
+    """Quita la aprobación a las propuestas cuyo dibujo ya no es el que se aprobó. Devuelve sus nombres."""
+    out = []
+    for v in doc["variants"]:
+        ap = v.get("approved")
+        if ap and ap.get("art") and not SH.damaged(cfg, doc, v) and ap["art"] != art_sig(cfg, doc, v):
+            SM.unlock_variant(doc, v["id"])
+            out.append(v["name"])
+    return out
+
+
 def why_not_approve(cfg: str, doc: dict, var: dict) -> str:
     """"" si se puede aprobar; si no, por qué (D-344)."""
-    return "" if has_design(cfg, doc, var) else NO_DESIGN.format(n=var["name"])
+    if bad := SH.damaged(cfg, doc, var):
+        return f"La lámina «{C.FACES[bad[0]]}» está dañada: recupérala en Diseño antes de aprobar."
+    return why_lost(cfg, doc, [var]) if has_design(cfg, doc, var) else NO_DESIGN.format(n=var["name"])
 
 
 def ready(cfg: str, doc: dict) -> list[dict]:

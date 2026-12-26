@@ -71,7 +71,8 @@ def _variant(x: dict) -> dict | None:
             "notes": str(x.get("notes") or ""),
             "finish": x["finish"] if x.get("finish") in FINISHES else "gloss",      # cómo se ve el vinilo en 3D
             "show": bool(x.get("show", True)),                                      # ¿va en lo que se enseña al cliente?
-            "approved": {"when": _num(ap.get("when"), time.time()), "status_log": int(_num(ap.get("status_log"), 0))}
+            "approved": {"when": _num(ap.get("when"), time.time()), "status_log": int(_num(ap.get("status_log"), 0)),
+                         "art": str(ap.get("art") or "")[:64]}                      # huella de lo aprobado (signage.client.art_sig)
             if ap else None,
             "created": _num(x.get("created"), time.time())}
 
@@ -175,6 +176,16 @@ def approve_variant(doc: dict, vid: str, note: str = "") -> None:
     elif not is_locked(v):
         doc["log"].append({"when": time.time(), "from": doc["status"], "to": doc["status"], "note": str(note)[:200], "variant": vid})
         v["approved"] = {"when": time.time(), "status_log": len(doc["log"]) - 1}
+
+
+def clean_copy(doc: dict) -> None:
+    """Un proyecto duplicado nace sin aprobar, sin lo enviado al cliente y sin los archivos de taller del otro."""
+    for v in doc["variants"]:
+        v["approved"] = None
+    if doc["status"] not in ("draft", "design"):
+        doc["status"] = "design"
+    doc["exports"], doc["log"] = [], []
+    doc["proposal"]["fid"] = ""
 
 
 # ------------------------------------------------------------------ vehículo

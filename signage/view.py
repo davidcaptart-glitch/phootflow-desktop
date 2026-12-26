@@ -63,6 +63,14 @@ def _label(text: str, kind: str = "") -> QLabel:
     return lab
 
 
+def _n(k: int, one: str, many: str) -> str:
+    return f"{k} {one if k == 1 else many}"
+
+
+def _things(k: int) -> str:
+    return _n(k, "elemento", "elementos")
+
+
 def _mm(v) -> str:
     return f"{v:,.0f} mm".replace(",", ".") if v else "—"
 
@@ -359,6 +367,9 @@ class SignageView(QWidget):
         face.add(self.d_info)
         self.d_warn = VK.note("", "warn")
         face.add(self.d_warn)
+        self.d_lost = VK.Notice("warn", "Decir dónde están…", lambda: self.find_photos())
+        self.d_lost.say("")
+        face.add(self.d_lost)
         self.d_img = QLabel()
         self.d_img.setMinimumHeight(160)
         self.d_img.setAlignment(Qt.AlignLeft | Qt.AlignTop)
@@ -441,6 +452,9 @@ class SignageView(QWidget):
         if not pid:
             return
         self.save_now()
+        bad = next((x for x in SS.STORE.damaged(self.cfg) if x["id"] == pid), None)
+        if bad is not None and not self._repair(bad):
+            return
         try:
             doc = SS.STORE.load(self.cfg, pid)
         except (OSError, ValueError) as e:
@@ -450,15 +464,47 @@ class SignageView(QWidget):
             "Este proyecto tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). "
             "¿Recuperarlos?"))
         self._set_doc(doc)
+        self._check_approved()
+
+    def _repair(self, bad: dict) -> bool:
+        """El archivo del proyecto no se puede leer: volver a su última versión buena."""
+        if not bad["when"]:
+            self._warn("El archivo de este proyecto está dañado y no hay ninguna versión guardada. Sus láminas siguen en su carpeta.")
+            return False
+        when = time.strftime("%d/%m/%Y a las %H:%M", time.localtime(bad["when"]))
+        if not self._confirm(f"El archivo de «{bad['name']}» está dañado. ¿Volver a su última versión buena, del {when}? Las láminas "
+                             "se quedan como están y el archivo dañado se guarda aparte."):
+            return False
+        try:
+            SS.STORE.repair(self.cfg, bad["id"])
+        except (OSError, ValueError) as e:
+            self._warn(f"No se pudo recuperar: {claro(e)}")
+            return False
+        return True
+
+    def _check_approved(self) -> None:
+        """Una aprobación solo vale para el dibujo que se aprobó."""
+        if not self.doc:
+            return
+        names = CL.unseal_changed(self.cfg, self.doc)
+        if names:
+            self._changed("Quitar la aprobación")
+            self._refresh_all()
+            self._warn(("«" + "», «".join(names) + "» ha" + ("n" if len(names) > 1 else "")) + " cambiado después de aprobarse, así que ya no "
+                       + ("están aprobadas" if len(names) > 1 else "está aprobada") + ". Revísala" + ("s" if len(names) > 1 else "")
+                       + " y vuelve a aprobarla" + ("s." if len(names) > 1 else "."))
 
     def open_path(self, path: str) -> bool:
         """Abrir un .pfsignage (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""
         try:
-            doc = SS.STORE.import_file(self.cfg, path)
+            doc, whole = SS.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
             self._warn(f"No se pudo abrir el archivo:\n{claro(e)}")
             return False
         self.open_project(doc["id"])
+        if not whole:
+            self._warn("Este archivo ha venido sin sus láminas: el dibujo de cada cara va en la carpeta «laminas», a su lado. Cópialo con toda "
+                       "su carpeta y vuelve a abrirlo.")
         return True
 
     def open_file(self) -> None:
@@ -470,7 +516,7 @@ class SignageView(QWidget):
         if not self.doc:
             return
         self.save_now()
-        self._set_doc(SS.STORE.duplicate(self.cfg, self.doc))
+        self._set_doc(SS.STORE.duplicate(self.cfg, self.doc, clean=SM.clean_copy))
 
     def delete_project(self) -> None:
         if not self.doc:
@@ -511,7 +557,7 @@ class SignageView(QWidget):
                 return
         self.save_now()
         try:
-            SS.STORE.snapshot(self.cfg, self.doc, label.strip())
+            SS.snapshot(self.cfg, self.doc, label.strip())
         except OSError as e:
             self.saved_lbl.setText(f"No se pudo guardar la versión: {claro(e)}")
             return
@@ -530,14 +576,26 @@ class SignageView(QWidget):
         choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
         if not ok:
             return
+        self.restore_version(vs[names.index(choice)]["path"])
+
+    def restore_version(self, path: str) -> bool:
+        """El proyecto y, si es una versión con nombre, sus láminas. Lo de ahora queda guardado como otra versión."""
+        if self.gband.view is not None:
+            self.close_face(go=False)
         self.save_now()
-        SS.STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
-        doc = SS.STORE.restore_version(vs[names.index(choice)]["path"])
-        doc["id"] = self.doc["id"]
-        self.doc.clear()
-        self.doc.update(doc)
-        self._changed("Volver a una versión")
-        self._refresh_all()
+        try:
+            SS.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+            doc, art = SS.restore_version(self.cfg, self.doc["id"], path)
+            SS.STORE.save(self.cfg, doc)
+        except (OSError, ValueError) as e:
+            self._warn(f"No se pudo volver a esa versión: {claro(e)}")
+            return False
+        self._icons.clear()
+        self._set_doc(doc)
+        self._check_approved()
+        self.saved_lbl.setText("Has vuelto a esa versión, con sus láminas" if art else
+                               "Has vuelto a esa versión. Las láminas son las de ahora: solo se guardan con las versiones que tienen nombre")
+        return True
 
     # ------------------------------------------------------------------ cambios, deshacer, guardar
     def _changed(self, label: str, key: str | None = None) -> None:
@@ -561,10 +619,13 @@ class SignageView(QWidget):
     def _swap(self, doc: dict | None) -> None:
         if doc is None:
             return
+        keep = {"exports": self.doc["exports"], "renders": self.doc["renders"], "fid": self.doc["proposal"]["fid"]}       # lo que ya se guardó o se envió no se olvida
         self.doc.clear()
         self.doc.update(SM.normalize(doc))
+        self.doc["exports"], self.doc["renders"], self.doc["proposal"]["fid"] = keep["exports"], keep["renders"], keep["fid"]
         self.save_timer.start()
         self._refresh_all()
+        self._check_approved()
 
     def save_now(self) -> None:
         self.save_timer.stop()
@@ -651,19 +712,21 @@ class SignageView(QWidget):
             self._refresh_project()
             return
         SM.set_status(self.doc, status)
+        CL.seal(self.cfg, self.doc, v) if status == "approved" else None
         self._changed("Estado: " + SM.STATUSES[status])
         if status == "approved":
             self.save_now()
-            SS.STORE.snapshot(self.cfg, self.doc, f"Aprobada: {v['name']}")
+            SS.snapshot(self.cfg, self.doc, f"Aprobada: {v['name']}")
         self._refresh_all()
 
     def client_chose(self, vid: str) -> None:
         """El cliente ha elegido y tú lo has confirmado: esa propuesta queda aprobada y bloqueada."""
         name = SM.variant(self.doc, vid)["name"]
         SM.approve_variant(self.doc, vid, "Elegida por el cliente")
+        CL.seal(self.cfg, self.doc, SM.variant(self.doc, vid))
         self._changed("Elegida por el cliente")
         self.save_now()
-        SS.STORE.snapshot(self.cfg, self.doc, f"Aprobada: {name}")
+        SS.snapshot(self.cfg, self.doc, f"Aprobada: {name}")
         self._refresh_all()
 
     # ------------------------------------------------------------------ variantes
@@ -941,6 +1004,9 @@ class SignageView(QWidget):
             self._warn("Elige antes el vehículo del proyecto.")
             return []
         var = SM.active_variant(self.doc)
+        bad = SH.damaged(self.cfg, self.doc, var)
+        if bad:
+            return self._recover(var, v, bad)
         try:
             made = SH.create(self.cfg, self.doc, var, v)
         except (ValueError, OSError) as e:
@@ -951,6 +1017,44 @@ class SignageView(QWidget):
         self._refresh_project()
         self._refresh_design()
         return made
+
+    def _recover(self, var: dict, v: dict, bad: list[str]) -> list[str]:
+        said = []
+        try:
+            for f in bad:
+                when = SH.recover_face(self.cfg, self.doc, var, v, f)
+                said.append(f"«{C.FACES[f]}» vuelve a estar como el " + time.strftime("%d/%m/%Y a las %H:%M", time.localtime(when)) + ": mira si le falta algo."
+                            if when else f"De «{C.FACES[f]}» no había ninguna copia: empieza vacía.")
+        except (ValueError, OSError) as e:
+            self._warn(claro(e))
+        self._refresh_project()
+        self._refresh_design()
+        self._check_approved()
+        if said:
+            self._warn("\n".join(said) + "\nEl archivo dañado se ha guardado aparte.")
+        return bad
+
+    def find_photos(self, folder: str | None = None) -> int:
+        """«Decir dónde están…»: la carpeta nueva de las fotos y los logos que no se encuentran."""
+        if not self.doc:
+            return 0
+        lost = SH.lost(self.cfg, self.doc)
+        folder = folder or QFileDialog.getExistingDirectory(self, "¿Dónde están ahora?")
+        if not folder:
+            return 0
+        try:
+            n = SH.relink(self.cfg, self.doc, folder)
+        except OSError as e:
+            self._warn(claro(e))
+            return 0
+        self._refresh_design()
+        left = SH.lost(self.cfg, self.doc)
+        if left:
+            self._warn((f"He encontrado {n}. " if n else "") + "Ahí no están (o hay dos con el mismo nombre): "
+                       + ", ".join(os.path.basename(p) for p in left[:5]) + (f" y {len(left) - 5} más." if len(left) > 5 else "."))
+        else:
+            self.saved_lbl.setText("Encontrada" if len(lost) == 1 else f"Encontradas las {len(lost)}")
+        return n
 
     def _face_icon(self, face: str, v: dict) -> QIcon:
         path = SH.face_path(self.cfg, self.doc["id"], SM.active_variant(self.doc)["id"], face)
@@ -982,13 +1086,14 @@ class SignageView(QWidget):
             msg = "El vehículo del proyecto ya no está en el catálogo: vuelve a elegirlo."
         self._rows = SH.state(self.cfg, self.doc["id"], var, v) if not msg else []
         for r in self._rows:
-            tag = "" if r["exists"] else "  · sin crear"
+            tag = "  · ⚠ dañada" if r["error"] else "" if r["exists"] else "  · sin crear"
             if r["stale"]:
                 tag += "  · ⚠ plantilla antigua"
+            if r["lost"]:
+                tag += "  · ⚠ faltan fotos"
             if r["hits"]:
                 tag += "  · ⚠ avisos"
-            it = QListWidgetItem(f"{r['name']}{tag}\n{r['size_mm'][0]} × {r['size_mm'][1]} mm · "
-                                 f"{r['art']} elemento(s)")
+            it = QListWidgetItem(f"{r['name']}{tag}\n{r['size_mm'][0]} × {r['size_mm'][1]} mm · {_things(r['art'])}")
             it.setData(Qt.UserRole, r["face"])
             if r["exists"]:
                 it.setIcon(self._face_icon(r["face"], v))
@@ -1002,14 +1107,16 @@ class SignageView(QWidget):
         missing = any(not r["exists"] for r in self._rows)
         locked = bool(var and SM.is_locked(var))
         if not msg and not exists:
-            msg = (f"La variante «{var['name']}» se aprobó sin lámina. Para diseñarla, desbloquéala o duplícala en el "
-                   "Panel.") if locked else (
+            msg = (f"La variante «{var['name']}» se aprobó sin lámina. Para diseñarla, desbloquéala o duplícala en "
+                   "«Proyecto».") if locked else (
                    f"La variante «{var['name']}» aún no tiene lámina. «Crear la lámina» prepara una cara por diseño, "
                    "con la plantilla del vehículo encima.")
         self.d_empty.setText(msg)
         self.d_empty.setVisible(bool(msg))
-        self.b_sheet.setText("  Crear las caras que faltan" if exists else "  Crear la lámina")
-        self.b_sheet.setEnabled(bool(self._rows) and missing and not locked)
+        bad = sum(bool(r["error"]) for r in self._rows)
+        self.b_sheet.setText(("  Recuperar la cara dañada" if bad == 1 else "  Recuperar las caras dañadas") if bad else
+                             "  Crear las caras que faltan" if exists else "  Crear la lámina")
+        self.b_sheet.setEnabled(bool(self._rows) and (bool(bad) or missing and not locked))
         self.b_sheet.setToolTip("La variante está aprobada: duplícala para diseñar otra" if locked else "")
         self.b_proof.setEnabled(exists)
         self._show_face()
@@ -1033,15 +1140,19 @@ class SignageView(QWidget):
             self.d_name.setText("")
             self.d_info.setText("")
             self.d_warn.setText("")
+            self.d_lost.say("")
             self.d_img.clear()
             return
+        n = len(r["lost"])
+        self.d_lost.say("" if not n else f"No se encuentra «{os.path.basename(r['lost'][0])}»" if n == 1 else f"No se encuentran {n} fotos de esta cara",
+                        "Se ha movido o borrado. Mientras falte, esta cara no sale entera.")
         self.d_name.setText(r["name"])
         self.d_info.setText(f"{r['size_mm'][0]} × {r['size_mm'][1]} mm · {C.precision_label(r['precision'])} · "
-                            f"{r['art']} elemento(s) de arte")
+                            f"{_things(r['art'])} de arte")
         warn = []
         if r["error"]:
             warn.append(r["error"])
-        if not r["exists"]:
+        elif not r["exists"]:
             warn.append("Esta cara aún no tiene diseño.")
         if r["stale"]:
             warn.append("La plantilla es de otra versión del vehículo: «Rehacer la plantilla» la pone al día sin mover "
@@ -1067,13 +1178,21 @@ class SignageView(QWidget):
         if SM.is_locked(var):
             self._warn("La variante está aprobada: duplícala para cambiarla.")
             return False
-        d = SH.load_face(self.cfg, self.doc["id"], var["id"], face)
+        d = self._load(var, face)
         if d is None:
             return False
         changed = SH.sync(d, v, face)
         SH.save_face(self.cfg, self.doc["id"], var["id"], d)
         self._refresh_design()
         return changed
+
+    def _load(self, var: dict, face: str) -> dict | None:
+        """La cara, o None (y se dice) si no se puede leer."""
+        try:
+            return SH.load_face(self.cfg, self.doc["id"], var["id"], face)
+        except (OSError, ValueError) as e:
+            self._warn(claro(e))
+            return None
 
     # Graphics prestado: guarda en la carpeta de la lámina mientras dura el préstamo y luego vuelve a lo suyo
     def open_face(self, face: str | None = None) -> bool:
@@ -1085,6 +1204,10 @@ class SignageView(QWidget):
         if SM.is_locked(var):
             self._warn("La variante está aprobada: duplícala para cambiarla.")
             return False
+        if face in SH.damaged(self.cfg, self.doc, var):
+            self._warn(f"La lámina «{C.FACES[face]}» está dañada: recupérala antes en Diseño.")
+            return False
+        SH.keep_copy(self.cfg, self.doc["id"], var["id"], face)
         if self.gband.view is not None:                       # cambiar de cara sin devolver la vista
             view = self.gband.view
             view.save_now()
@@ -1167,12 +1290,19 @@ class SignageView(QWidget):
         return out
 
     def export_proof(self, path: str | None = None, scale: int = 10) -> str | None:
+        if self.gband.view is not None:
+            self.gband.view.save_now()
+        if self.doc and self._project_vehicle() is not None and (bad := SH.damaged(self.cfg, self.doc, SM.active_variant(self.doc))):
+            self._warn(f"La lámina «{C.FACES[bad[0]]}» está dañada: recupérala antes en Diseño.")
+            return None
         if not self.doc or self._project_vehicle() is None or not self._pages():
             self._warn("Todavía no hay nada que exportar: elige el vehículo del proyecto y crea la lámina en Diseño."
                        if self.doc else "Abre o crea antes un proyecto.")
             return None
-        if self.gband.view is not None:
-            self.gband.view.save_now()
+        lost = sorted({os.path.basename(p) for d, _f in self._pages() for p in SH.lost_images(d)})
+        if lost and not self._confirm("No se encuentra" + ("n " if len(lost) > 1 else " ") + ", ".join(f"«{n}»" for n in lost[:5])
+                                      + ": la prueba saldrá sin " + ("ellas" if len(lost) > 1 else "ella") + ". ¿Guardarla igualmente?"):
+            return None
         var = SM.active_variant(self.doc)
         if path is None:
             if not self.ask:
@@ -1187,7 +1317,7 @@ class SignageView(QWidget):
         except (OSError, ValueError) as e:
             self._warn(f"No se pudo exportar: {claro(e)}")
             return None
-        self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}")
+        self.saved_lbl.setText(f"Exportado: {os.path.basename(path)}" + (f" · sin {len(lost)} que no se encuentra" + ("n" if len(lost) > 1 else "") if lost else ""))
         return path
 
     def export_face_png(self, path: str | None = None, face: str | None = None) -> str | None:
@@ -1196,7 +1326,7 @@ class SignageView(QWidget):
         if not self.doc or not face or v is None:
             return None
         var = SM.active_variant(self.doc)
-        d = SH.load_face(self.cfg, self.doc["id"], var["id"], face)
+        d = self._load(var, face)
         if d is None:
             return None
         if path is None:
@@ -1292,10 +1422,10 @@ class SignageView(QWidget):
             self.steps_row.addWidget(b)
         self.steps_row.addStretch(1)
         s = SM.summary(self.doc)
-        parts = [SM.STATUSES[s["status"]], s["vehicle"] or "sin vehículo", f"{s['variants']} variante(s)",
-                 f"{s['references']} foto(s)"]
+        parts = [SM.STATUSES[s["status"]], s["vehicle"] or "sin vehículo", _n(s["variants"], "propuesta", "propuestas"),
+                 _n(s["references"], "foto", "fotos")]
         if s["broken_links"]:
-            parts.append(f"⚠ {s['broken_links']} foto(s) cambiadas o perdidas")
+            parts.append(f"⚠ {_n(s['broken_links'], 'foto cambiada o perdida', 'fotos cambiadas o perdidas')}")
         self.p_summary.setText("  ·  ".join(parts))
         self.p_warn.setText(C.check_ref(self.doc["vehicle"], self.catalog))
         self.status.setCurrentIndex(max(0, self.status.findData(self.doc["status"])))
@@ -1348,6 +1478,11 @@ class SignageView(QWidget):
 
     def _fill_projects(self) -> None:
         self.proj_list.clear()
+        for x in SS.STORE.damaged(self.cfg):
+            it = QListWidgetItem(f"⚠ {x['name'] or 'Proyecto sin nombre'} · dañado\n" + ("Ábrelo para recuperar su última versión" if x["when"] else
+                                                                                       "Sin versiones guardadas"))
+            it.setData(Qt.UserRole, x["id"])
+            self.proj_list.addItem(it)
         for p in SS.STORE.list_projects(self.cfg):
             when = time.strftime("%d/%m/%Y", time.localtime(p["modified"]))
             extra = " · ".join(x for x in (p.get("client"), p.get("vehicle")) if x)

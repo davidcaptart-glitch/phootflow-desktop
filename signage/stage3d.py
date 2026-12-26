@@ -201,11 +201,11 @@ class FaceMap:
         return k @ self.pos[self.tri[i]]
 
 
-def stamp(img, text: str = STAMP):
+def stamp(img, text: str = STAMP, keep_alpha: bool = False):
     """El aviso escrito en la propia imagen, abajo a la izquierda: vaya donde vaya, se lee que no es para fabricar."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
-    img = img.convertToFormat(QImage.Format_RGB32)
+    img = img.convertToFormat(QImage.Format_ARGB32_Premultiplied if keep_alpha else QImage.Format_RGB32)
     u = max(9.0, min(img.width(), img.height() * 1.6) / 70)
     f = QFont("Segoe UI")
     f.setPixelSize(round(u))

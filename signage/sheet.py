@@ -19,9 +19,11 @@ Graphics que presta el Shell: no hay editor propio. Decisiones (docs/signage_stu
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
+import time
 
 import graphics_engine as G
 from signage import catalog as C
@@ -219,11 +221,25 @@ def is_stale(d: dict, v: dict) -> bool:
 
 
 # ------------------------------------------------------------------ disco
+class Damaged(ValueError):
+    """El archivo de una cara está, pero no se puede leer."""
+
+
+def _read(path: str) -> dict:
+    try:
+        return G.load(path)
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise Damaged("la lámina está dañada") from e
+
+
 def load_face(cfg: str, pid: str, vid: str, face: str) -> dict | None:
     path = face_path(cfg, pid, vid, face)
     if not os.path.exists(path):
         return None
-    d = G.load(path)
+    try:
+        d = _read(path)
+    except Damaged as e:
+        raise Damaged(f"La lámina «{C.FACES[face]}» está dañada y no se puede leer. En Diseño se puede recuperar.") from e
     d["id"] = face                 # el nombre del archivo manda: Graphics guarda en <id>.json
     return d
 
@@ -232,6 +248,104 @@ def save_face(cfg: str, pid: str, vid: str, d: dict) -> str:
     folder = sheet_dir(cfg, pid, vid)
     os.makedirs(folder, exist_ok=True)
     return G.save(d, folder)
+
+
+def damaged(cfg: str, doc: dict, variant: dict) -> list[str]:
+    """Las caras de la propuesta cuyo archivo está, pero no se puede leer."""
+    out = []
+    for f in C.FACES:
+        try:
+            load_face(cfg, doc["id"], variant["id"], f)
+        except (OSError, ValueError):
+            out.append(f)
+    return out
+
+
+def keep_copy(cfg: str, pid: str, vid: str, face: str) -> None:
+    """La cara como estaba antes de editarla, por si el archivo se estropea. Solo si se lee."""
+    path = face_path(cfg, pid, vid, face)
+    try:
+        if os.path.exists(path):
+            _read(path)
+            shutil.copy2(path, path[:-5] + ".copia")
+    except (OSError, ValueError):
+        pass
+
+
+def recover_face(cfg: str, doc: dict, variant: dict, v: dict, face: str) -> float | None:
+    """Pone en su sitio la última copia buena de una cara dañada y devuelve de cuándo es; sin copia, la cara vacía y None.
+    El archivo dañado se aparta con otro nombre: no se borra."""
+    path = face_path(cfg, doc["id"], variant["id"], face)
+    tries = [path[:-5] + ".copia"] + [os.path.join(x["path"] + SS.ART, variant["id"], face + ".json") for x in SS.STORE.versions(cfg, doc["id"])]
+    good, when = None, None
+    for p in sorted((p for p in tries if os.path.isfile(p)), key=os.path.getmtime, reverse=True):
+        try:
+            good, when = _read(p), os.path.getmtime(p)
+            break
+        except (OSError, ValueError):
+            continue
+    if os.path.exists(path):
+        aside, k = path[:-5] + time.strftime("-%Y%m%d-%H%M%S"), 1
+        while os.path.exists(f"{aside}-{k}.dañado"):
+            k += 1
+        os.replace(path, f"{aside}-{k}.dañado")
+    if good is None:
+        good = _with_brand(cfg, doc, new_face_design(v, face, variant))
+    good["id"] = face
+    save_face(cfg, doc["id"], variant["id"], good)
+    return when
+
+
+# ------------------------------------------------------------------ fotos que ya no están en su sitio
+def _images(x) -> list[dict]:
+    """Lo que apunta a un archivo, esté donde esté dentro del diseño."""
+    if isinstance(x, dict):
+        return ([x] if isinstance(x.get("path"), str) and x["path"] else []) + [y for k in x.values() for y in _images(k)]
+    return [y for k in x for y in _images(k)] if isinstance(x, list) else []
+
+
+def lost_images(d: dict) -> list[str]:
+    """Rutas de las fotos y los logos del arte que no se encuentran."""
+    return sorted({x["path"] for e in art_elements(d) for x in _images(e) if not os.path.isfile(x["path"])})
+
+
+def lost(cfg: str, doc: dict) -> list[str]:
+    """Lo que falta en todas las láminas del proyecto."""
+    out = set()
+    for var in doc["variants"]:
+        for f in C.FACES:
+            try:
+                out.update(lost_images(load_face(cfg, doc["id"], var["id"], f) or {}))
+            except (OSError, ValueError):
+                continue
+    return sorted(out)
+
+
+def relink(cfg: str, doc: dict, folder: str) -> int:
+    """Busca por su nombre, en `folder` y lo que tenga dentro, las fotos que faltan. Con dos del mismo nombre no elige."""
+    names: dict[str, list[str]] = {}
+    want = {os.path.basename(p).lower() for p in lost(cfg, doc)}
+    for base, dirs, files in os.walk(folder) if want else ():
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for n in files:
+            if n.lower() in want:
+                names.setdefault(n.lower(), []).append(os.path.join(base, n))
+    found = set()
+    for var in doc["variants"] if names else ():
+        for f in C.FACES:
+            try:
+                d = load_face(cfg, doc["id"], var["id"], f)
+            except (OSError, ValueError):
+                continue
+            hit = False
+            for x in _images(art_elements(d or {})):
+                got = names.get(os.path.basename(x["path"]).lower()) or []
+                if len(got) == 1 and not os.path.isfile(x["path"]):
+                    found.add(x["path"])
+                    x["path"], hit = got[0], True
+            if hit:
+                save_face(cfg, doc["id"], var["id"], d)
+    return len(found)
 
 
 def create(cfg: str, doc: dict, variant: dict, v: dict) -> list[str]:
@@ -274,7 +388,11 @@ def duplicate(cfg: str, pid: str, src: dict, dst: dict) -> bool:
         if face not in C.FACES:
             continue
         if name.endswith(".json"):
-            d = G.load(os.path.join(a, name))
+            try:
+                d = _read(os.path.join(a, name))
+            except Damaged:                                   # se copia tal cual: se recupera o se rehace en la copia
+                shutil.copy2(os.path.join(a, name), os.path.join(b, name))
+                continue
             d["id"] = face
             d.setdefault("signage", {})["variant"] = dst["id"]
             if " · " in d.get("name", ""):
@@ -340,13 +458,13 @@ def state(cfg: str, pid: str, variant: dict, v: dict | None) -> list[dict]:
         u0, v0, u1, v1 = _box(v, face)
         row = {"face": face, "name": v["faces"][face].get("name") or C.FACES[face],
                "size_mm": (round(u1 - u0), round(v1 - v0)), "exists": False, "art": 0, "stale": False,
-               "hits": [], "precision": C.face_precision(v, face), "error": ""}
+               "hits": [], "lost": [], "precision": C.face_precision(v, face), "error": ""}
         try:
             d = load_face(cfg, pid, variant["id"], face) if variant.get("sheet") else None
         except (OSError, ValueError) as ex:
-            d, row["error"] = None, f"No se pudo leer: {claro(ex)}"
+            d, row["error"] = None, claro(ex)
         if d is not None:
-            row.update(exists=True, art=len(art_elements(d)), stale=is_stale(d, v), hits=zone_hits(d, v, face))
+            row.update(exists=True, art=len(art_elements(d)), stale=is_stale(d, v), hits=zone_hits(d, v, face), lost=lost_images(d))
         out.append(row)
     return out
 
@@ -394,7 +512,8 @@ def render_face(d: dict, v: dict, face: str, px_per_mm: float = 0.2, guides: boo
 
 
 def export_face_png(d: dict, v: dict, face: str, path: str, px_per_mm: float = 2.0, guides: bool = True) -> str:
-    img = render_face(d, v, face, px_per_mm, guides)
+    from signage.stage3d import stamp
+    img = stamp(render_face(d, v, face, px_per_mm, guides), PROOF_MARK, keep_alpha=True)
     img.setDotsPerMeterX(round(px_per_mm * 1000))
     img.setDotsPerMeterY(round(px_per_mm * 1000))
     if not img.save(path, "PNG"):
@@ -414,7 +533,8 @@ def export_proof_pdf(pages: list[tuple[dict, str]], v: dict, path: str, scale: i
         raise ValueError("Escala no válida.")
     cache = G.ImageCache()
     margin, head = 10.0, 16.0                               # mm de la hoja
-    w = QPdfWriter(path)
+    tmp = path + ".parte"                                     # si no se puede escribir, el que hubiera se queda como estaba
+    w = QPdfWriter(tmp)
     w.setResolution(res)
     w.setCreator("PhootFlow · SIGNAGE STUDIO")
     w.setTitle(title or "Prueba de diseño")
@@ -428,6 +548,8 @@ def export_proof_pdf(pages: list[tuple[dict, str]], v: dict, path: str, scale: i
         if i == 0:
             w.setPageLayout(layout)
             p = QPainter(w)
+            if not p.isActive():
+                raise PermissionError(errno.EACCES, "no se puede escribir", path)
         else:
             w.setPageLayout(layout)
             w.newPage()
@@ -453,6 +575,15 @@ def export_proof_pdf(pages: list[tuple[dict, str]], v: dict, path: str, scale: i
         p.translate(margin * dev, (margin + head) * dev)
         _paint_face(p, d, v, face, cache, dev / scale)
         p.restore()
-    p.end()
+    done = p.end()
+    del p, w
+    try:
+        if not done:
+            raise OSError(f"No se pudo guardar {path}")
+        os.replace(tmp, path)
+    except OSError as e:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise OSError(e.errno, e.strerror or str(e), path) from e        # el nombre que ha elegido la persona, no el de paso
     return path
 

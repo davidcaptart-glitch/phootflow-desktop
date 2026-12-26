@@ -309,6 +309,9 @@ class ClientPage(PK.WorkPage):
     def prepare(self, answers: bool = False) -> bool:
         """El PDF, o la hoja común de proponer (con lo ya enviado, sus respuestas)."""
         doc, vs = self.doc, CL.ready(self.v.cfg, self.doc)
+        if not answers and (why := CL.why_lost(self.v.cfg, doc, vs)):
+            self.v._warn(why)
+            return False
         if not answers and doc["proposal"]["how"] == "pdf":
             return bool(self.save_pdf())
         if not answers and len(vs) < 2 and self.live is None:

@@ -165,6 +165,52 @@ class ProjectStore:
                             recovery=os.path.exists(p + AUTOSAVE)))
         return sorted(out, key=lambda r: -r["modified"])
 
+    def damaged(self, cfg: str) -> list[dict]:
+        """Los proyectos cuyo archivo no se puede leer: {id, name, when} de su última versión buena, o sin ellos si no la hay."""
+        out = []
+        base = self.projects_dir(cfg)
+        for pid in os.listdir(base):
+            p = os.path.join(base, pid, self.project_file)
+            if not os.path.isfile(p):
+                continue
+            try:
+                self.read(p)
+            except json.JSONDecodeError:
+                pass
+            except UnicodeDecodeError:
+                pass
+            except (OSError, ValueError):               # de una versión más nueva o sin permiso: no está dañado
+                continue
+            else:
+                continue
+            doc, when = self._last_good(cfg, pid)
+            out.append({"id": pid, "name": doc["name"] if doc else "", "when": when})
+        return out
+
+    def _last_good(self, cfg: str, pid: str) -> tuple[dict | None, float | None]:
+        a = self.path_of(cfg, pid) + AUTOSAVE
+        for p, when in sorted([(v["path"], v["when"]) for v in self.versions(cfg, pid)] + ([(a, os.path.getmtime(a))] if os.path.exists(a) else []),
+                              key=lambda x: -x[1]):
+            try:
+                doc = self.restore_version(p)
+            except (OSError, ValueError):
+                continue
+            doc.pop("autosaved", None)
+            doc["id"] = pid
+            return doc, when
+        return None, None
+
+    def repair(self, cfg: str, pid: str) -> dict:
+        """Vuelve a la última versión buena de un proyecto dañado. El archivo dañado se aparta, no se borra."""
+        doc, _when = self._last_good(cfg, pid)
+        if doc is None:
+            raise ValueError("No hay ninguna versión guardada de este proyecto.")
+        p = self.path_of(cfg, pid)
+        if os.path.exists(p):
+            os.replace(p, p + time.strftime(".%Y%m%d-%H%M%S.dañado"))
+        self.save(cfg, doc)
+        return doc
+
     def duplicate(self, cfg: str, doc: dict, name: str | None = None, clean: Callable[[dict], None] | None = None
                   ) -> dict:
         """Copia el proyecto y su carpeta (menos las privadas); `clean` quita lo que no debe pasar a la copia."""

@@ -14,7 +14,9 @@ from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QFrame, QH
 import icons as I
 import theme as T
 import workspaces.view_kit as VK
+from signage import catalog as C
 from signage import model as SM
+from signage import sheet as SH
 from textos import claro
 
 SIDE_W = 322
@@ -294,6 +296,8 @@ class WorkPage(VK.Page):
                     "El vehículo del proyecto ya no está en el catálogo: vuelve a elegirlo."), "Elegir el vehículo", "vehicle"
         if self.need == "sheet" and not self.var["sheet"]:
             return f"«{self.var['name']}» todavía no tiene lámina: créala y pon el rótulo.", "Ir a Diseño", "design"
+        if self.var["sheet"] and (bad := SH.damaged(self.v.cfg, self.doc, self.var)):
+            return f"La lámina «{C.FACES[bad[0]]}» de «{self.var['name']}» está dañada y no se puede leer.", "Recuperarla en Diseño", "design"
         return "", "", ""
 
     def refresh(self) -> None:
