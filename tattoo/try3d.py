@@ -1351,7 +1351,7 @@ class Try3DPage(QStackedWidget):
             for b, css, w in self._groups:
                 b.setStyleSheet(css)
                 b.setMinimumWidth(w)
-            if self._style is not None:
+            if self._style is not None and cv is not None:
                 cv.current_style.clear()
                 cv.current_style.update(self._style)
         card = getattr(v, "vx_card", None)
@@ -1442,7 +1442,12 @@ class Try3DPage(QStackedWidget):
         if p is None:
             return
         path = self._design_path()
-        if path.lower().endswith(".pfvector") and hasattr(self.view.host, "borrow_view"):
+        if path.lower().endswith((".pfvector", ".svg")) and hasattr(self.view.host, "borrow_view"):
+            d = TM.design(self.doc, p.get("design", ""))
+            if path.lower().endswith(".svg"):
+                if d is None or not self.view.own_drawing(d):
+                    return
+                self.refresh()
             self.set_mode("both")
             return
         env = {".svg": "vector"}.get(os.path.splitext(path)[1].lower(), "edits")

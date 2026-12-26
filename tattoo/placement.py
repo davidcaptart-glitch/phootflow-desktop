@@ -117,7 +117,7 @@ def place(doc: dict, m: dict, did: str, anchor: dict, w_mm: float | None = None,
         raise KeyError(did)
     path = doc["assets"][d["asset"]]["path"]
     box, nat = drawn_mm(path, board)                   # lo dibujado, no la mesa (D-353)
-    w = float(w_mm) if w_mm else (d["size_mm"] or nat)[0]
+    w = float(w_mm) if w_mm else nat[0] * (d["size_mm"][0] / natural_mm(path, board)[0] if d["size_mm"] else 1)   # el escrito es el de la mesa entera
     size = [w, w * nat[1] / nat[0]]
     if not (0 < min(size) and max(size) <= MAX_SIDE):
         raise SurfaceError("El tamaño del tatuaje tiene que estar entre 0 y 2000 mm.")
@@ -172,6 +172,10 @@ def natural_mm(path: str, board: int = 0, live: dict | None = None) -> tuple[flo
         ab = GL._board(live or GL._load(path), board)
         return ab["w"] / TM.MM_PX, ab["h"] / TM.MM_PX
     if ext == ".svg":
+        from dtf.prep import _svg_size_mm
+        size = _svg_size_mm(path)                          # con su unidad: un SVG de «40mm» mide 40 mm
+        if size and min(size) > 0:
+            return size[0], size[1]
         r = _svg(path)
         return (r.width or 300) / TM.MM_PX, (r.height or 300) / TM.MM_PX
     from PIL import Image

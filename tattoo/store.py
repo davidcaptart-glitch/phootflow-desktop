@@ -142,6 +142,78 @@ def list_projects(cfg_dir: str) -> list[dict]:
     return sorted(out, key=lambda r: -r["modified"])
 
 
+def damaged(cfg_dir: str) -> list[dict]:
+    """Los proyectos que no se pueden leer, con el nombre de su última versión buena: se enseñan, no desaparecen sin decir nada."""
+    out = []
+    base = projects_dir(cfg_dir)
+    for pid in os.listdir(base):
+        p = os.path.join(base, pid, PROJECT_FILE)
+        try:
+            read(p)
+        except ValueError:
+            good = _last_good(cfg_dir, pid)
+            out.append({"id": pid, "path": p, "name": good[1]["name"] if good else pid, "when": good[0]["when"] if good else None})
+        except OSError:
+            continue
+    return out
+
+
+def _last_good(cfg_dir: str, pid: str) -> tuple[dict, dict] | None:
+    for v in versions(cfg_dir, pid):
+        try:
+            return v, restore_version(v["path"])
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def repair(cfg_dir: str, pid: str) -> dict:
+    """El proyecto vuelve de su última versión buena; el archivo dañado se queda al lado, con otro nombre."""
+    good = _last_good(cfg_dir, pid)
+    if good is None:
+        raise ValueError("Este proyecto no tiene ninguna versión guardada.")
+    doc = dict(good[1], id=pid)
+    p = path_of(cfg_dir, pid)
+    if os.path.exists(p):
+        os.replace(p, f"{p}.dañado-{time.strftime('%Y%m%d-%H%M%S')}")
+    save(cfg_dir, doc, version=False)
+    return doc
+
+
+def import_file(cfg_dir: str, path: str) -> dict:
+    """Un .pftattoo de fuera entra en la biblioteca, sin pisar ninguno. Sus dibujos propios (`disenos/`) entran con él como copias: los que
+    hay junto al archivo o, si es otro ejemplar de un proyecto de aquí, los de ese proyecto. Lo enlazado de otras carpetas sigue enlazado."""
+    doc = read(path)
+    if os.path.normcase(os.path.abspath(path)) == os.path.normcase(path_of(cfg_dir, doc["id"])):
+        return doc
+    old = os.path.normcase(os.path.abspath(designs_dir(cfg_dir, doc["id"]))) + os.sep
+    if os.path.exists(path_of(cfg_dir, doc["id"])):
+        doc["id"] = TM.new_id("tp")
+    beside, dst, made = os.path.join(os.path.dirname(os.path.abspath(path)), "disenos"), project_dir(cfg_dir, doc["id"]), []
+    try:
+        for rec in doc["assets"].values():
+            p = rec["path"]
+            name = os.path.basename(p)
+            own = os.path.normcase(os.path.abspath(p)).startswith(old)
+            near = os.path.join(beside, name)
+            src = near if os.path.basename(os.path.dirname(p)).lower() == "disenos" and os.path.isfile(near) else p if own and os.path.isfile(p) else ""
+            if not src:
+                continue
+            if not made:
+                made.append(dst)
+            os.makedirs(designs_dir(cfg_dir, doc["id"]), exist_ok=True)
+            rec["path"] = os.path.join(designs_dir(cfg_dir, doc["id"]), name)
+            shutil.copy2(src, rec["path"])
+        if made:
+            _own_paint(doc, dst, made)
+        save(cfg_dir, doc)
+    except OSError:
+        for d in made:
+            shutil.rmtree(d, True)
+        raise
+    return doc
+
+
 def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
     """Copia el proyecto y su carpeta; los diseños que estaban dentro pasan a apuntar a la copia."""
     new = TM.normalize(dict(json.loads(json.dumps(doc)), id=TM.new_id("tp"), name=name or doc["name"] + " (copia)",
@@ -335,9 +407,20 @@ def snapshot(cfg_dir: str, doc: dict, label: str = "", min_gap: float = 0.0) -> 
     names = sorted(n for n in os.listdir(d) if n.endswith(TM.EXT))
     if min_gap and names and time.time() - os.path.getmtime(os.path.join(d, names[-1])) < min_gap:
         return None
-    path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}" + TM.EXT)
+    while True:
+        now = time.time()
+        path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}" + TM.EXT)
+        if not os.path.exists(path):
+            break
+        time.sleep(0.001)                                  # dos en la misma milésima: la segunda no pisa a la primera
     FS._write_json(path, dict(doc, version_label=label))
     for old in names[: max(0, len(names) + 1 - KEEP_VERSIONS)]:
+        try:
+            with open(os.path.join(d, old), encoding="utf-8") as f:
+                if json.load(f).get("version_label"):      # las que tienen nombre no se tiran nunca
+                    continue
+        except (OSError, ValueError):
+            continue
         try:
             os.remove(os.path.join(d, old))
         except OSError:

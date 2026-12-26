@@ -66,6 +66,19 @@ def icon(pm):
     return ic
 
 
+def _out(cfg_dir: str, rec: dict, sub: str) -> str | None:
+    try:
+        return os.path.join(cache_dir(cfg_dir, sub), f"{rec.get('id') or 'x'}-{int(os.path.getmtime(rec.get('path', '')))}.png")
+    except OSError:
+        return None
+
+
+def ready(cfg_dir: str, rec: dict, sub: str = "tattoo") -> str | None:
+    """La miniatura si ya está hecha, sin hacerla."""
+    out = _out(cfg_dir, rec, sub)
+    return out if out and os.path.exists(out) else None
+
+
 def thumbnail(cfg_dir: str, rec: dict, sub: str = "tattoo") -> str | None:
     """Ruta de la miniatura del recurso `rec` (ficha de flow_assets) o None si no se puede hacer. `sub`: carpeta
     de la caché (cada workspace la suya: BRAND STUDIO usa «marcas»)."""
@@ -78,9 +91,9 @@ def thumbnail(cfg_dir: str, rec: dict, sub: str = "tattoo") -> str | None:
         fn = _image
     if fn is None:
         return None
-    stamp = int(os.path.getmtime(src))
-    key = rec.get("id") or "x"
-    out = os.path.join(cache_dir(cfg_dir, sub), f"{key}-{stamp}.png")
+    key, out = rec.get("id") or "x", _out(cfg_dir, rec, sub)
+    if out is None:
+        return None
     if os.path.exists(out):
         return out
     try:

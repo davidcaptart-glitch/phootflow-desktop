@@ -152,10 +152,13 @@ def add_design(doc: dict, path: str, module: str = "file", style: str = "", zone
     if kind not in DESIGN_KINDS:
         raise ValueError("Solo se pueden añadir vectores (.pfvector, .svg), diseños de Graphics e imágenes.")
     aid = FA.asset_id(path)
-    for x in doc["designs"]:
-        if x["asset"] == aid:
+    for x in doc["designs"]:                                # por la ruta: uno vuelto a enlazar conserva su id de antes
+        if os.path.normcase(doc["assets"][x["asset"]]["path"]) == os.path.normcase(path):
             return x
-    FA.place(doc, FA.asset_record(path, module=module, kind=kind))
+    rec = FA.asset_record(path, module=module, kind=kind)
+    if aid in doc["assets"]:                                # ese id es de un archivo que se movió a otro sitio
+        aid = rec["id"] = new_id("a")
+    FA.place(doc, rec)
     d = _design({"asset": aid, "name": name or os.path.splitext(os.path.basename(path))[0],
                  "style": style or doc.get("style", ""), "zone": zone, "size_mm": size_mm, "status": status,
                  "origin": origin or {"kind": "import"}})
@@ -181,12 +184,29 @@ def remove_design(doc: dict, did: str) -> bool:
     if d is None:
         return False
     doc["designs"].remove(d)
-    used = {x["asset"] for x in doc["designs"]} | {s.get("source") for s in doc["stencils"]} | \
-        {s.get("result") for s in doc["stencils"]} | \
-        {p.get("asset") for m in doc["bodymaps"] for p in m.get("placements", [])}
-    if d["asset"] not in used:
+    if d["asset"] not in _used(doc):
         doc["assets"].pop(d["asset"], None)
     return True
+
+
+def drawing_mm(doc: dict, d: dict) -> list | None:
+    """Lo que mide de verdad el dibujo (la mesa de VECTOR o el SVG); None si es una imagen o no se puede leer."""
+    rec = design_asset(doc, d)
+    if rec["kind"] != "vector":
+        return None
+    from tattoo import placement as PL
+    try:
+        return _size(PL.natural_mm(rec["path"]))
+    except Exception:  # noqa: BLE001 — dañado o perdido: ya lo dice su aviso
+        return None
+
+
+def keep_links(doc: dict, now: dict) -> None:
+    """Al deshacer o volver a una versión, los archivos siguen siendo los de ahora: lo ya visto no vuelve a salir como «ha cambiado»."""
+    for aid, r in doc["assets"].items():
+        o = now.get(aid)
+        if o and o["path"] == r["path"]:
+            r["mtime"], r["size"] = o.get("mtime"), o.get("size")
 
 
 def links(doc: dict) -> dict:
@@ -199,14 +219,72 @@ def accept_change(doc: dict, did: str) -> None:
     FA.update_link(doc, design(doc, did)["asset"])
 
 
-def relink(doc: dict, did: str, new_path: str) -> None:
-    """El archivo se movió: se apunta a su sitio nuevo sin perder el diseño."""
+def relink(doc: dict, did: str, new_path: str) -> int:
+    """El archivo se movió: se apunta a su sitio nuevo sin perder el diseño. Si se movió la carpeta entera, los demás que faltan y están
+    igual de colocados en la nueva van detrás. Cuántos más se han encontrado."""
     # (FA.relink también reescribe las páginas de un documento de Flow; aquí no hay páginas)
     if not os.path.isfile(new_path):
         raise ValueError(f"No existe el archivo: {new_path}")
+    kind = FA.kind_for(new_path)
+    if kind not in DESIGN_KINDS:
+        raise ValueError("Ese archivo no es un diseño: elige un vector (.pfvector, .svg), un diseño de Graphics o una imagen.")
     aid = design(doc, did)["asset"]
-    doc["assets"][aid]["path"] = os.path.abspath(new_path)
+    rec, new_path = doc["assets"][aid], os.path.abspath(new_path)
+    a, b = rec["path"], new_path
+    rec["path"], rec["kind"] = new_path, kind
     FA.update_link(doc, aid)
+    a, b = os.path.dirname(a), os.path.dirname(b)
+    while os.path.basename(a) and os.path.basename(a).lower() == os.path.basename(b).lower():
+        a, b = os.path.dirname(a), os.path.dirname(b)       # lo común del final: queda la carpeta que se movió
+    root, n = os.path.normcase(a).rstrip(os.sep) + os.sep, 0
+    if os.path.normcase(a) == os.path.normcase(b):
+        return 0
+    for x, r in doc["assets"].items():
+        if os.path.normcase(r["path"]).startswith(root) and not os.path.exists(r["path"]):
+            p = os.path.join(b, r["path"][len(root):])
+            if os.path.isfile(p):
+                r["path"] = p
+                FA.update_link(doc, x)
+                n += 1
+    return n
+
+
+def svg_to_vector(doc: dict, did: str, folder: str) -> str:
+    """El SVG de un diseño pasa a ser un dibujo de VECTOR del proyecto, para poder retocarlo: el SVG no se toca y donde ya estaba puesto se
+    sigue viendo, ahora con el dibujo. Devuelve su ruta."""
+    import vector_model as VM
+    import vector_svg as VS
+    d = design(doc, did)
+    old = d["asset"]
+    vd, _rep = VS.open_svg_as_document(doc["assets"][old]["path"])
+    vd.setdefault("view", {})["stroke_unit"] = "mm"
+    os.makedirs(folder, exist_ok=True)
+    path = _free(folder, d["name"], VM.EXT)
+    VM.save(vd, path)
+    rec = FA.asset_record(path, module="vector", kind="vector")
+    FA.place(doc, rec)
+    d["asset"] = rec["id"]
+    for m in doc["bodymaps"]:
+        for p in m.get("placements", []):
+            if p.get("design") == did and p.get("asset") == old:
+                p["asset"] = rec["id"]
+    if old not in _used(doc):
+        doc["assets"].pop(old, None)
+    return path
+
+
+def _free(folder: str, name: str, ext: str) -> str:
+    base = re.sub(r"[^\w\- ]+", "", name, flags=re.UNICODE).strip() or "diseño"
+    path, n = os.path.join(folder, base + ext), 2
+    while os.path.exists(path):
+        path, n = os.path.join(folder, f"{base} {n}{ext}"), n + 1
+    return path
+
+
+def _used(doc: dict) -> set:
+    return {x["asset"] for x in doc["designs"]} | {s.get("source") for s in doc["stencils"]} | \
+        {s.get("result") for s in doc["stencils"]} | \
+        {p.get("asset") for m in doc["bodymaps"] for p in m.get("placements", [])}
 
 
 def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: float, style: str = "",
@@ -224,10 +302,7 @@ def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: floa
     vd["swatches"] = [c for c in (palette or []) if isinstance(c, str)][:32]
     vd.setdefault("view", {})["stroke_unit"] = "mm"   # el tatuador piensa el trazo en mm
     os.makedirs(folder, exist_ok=True)
-    base = re.sub(r"[^\w\- ]+", "", name, flags=re.UNICODE).strip() or "diseño"
-    path, n = os.path.join(folder, base + VM.EXT), 2
-    while os.path.exists(path):
-        path, n = os.path.join(folder, f"{base} {n}{VM.EXT}"), n + 1
+    path = _free(folder, name, VM.EXT)
     VM.save(vd, path)
     return add_design(doc, path, module="vector", style=style, size_mm=[w_mm, h_mm], name=name,
                       origin={"kind": "manual"})

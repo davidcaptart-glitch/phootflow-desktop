@@ -18,7 +18,7 @@ import time
 
 from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QToolButton,
                                QVBoxLayout, QWidget)
@@ -34,7 +34,7 @@ import tattoo.thumbs as TT
 import ui as UI
 import workspaces.project_store as PST
 import workspaces.view_kit as VK
-from textos import claro
+from textos import claro, coma
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
@@ -62,6 +62,17 @@ def _why(e: Exception) -> str:
     if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)):
         return "El archivo está dañado."
     return str(e)
+
+
+def _apart(names: list[str]) -> list[str]:
+    """Dos iguales en una lista no se distinguen y siempre se cogía la primera."""
+    out: list[str] = []
+    for n in names:
+        k, x = 2, n
+        while x in out:
+            x, k = f"{n}  ({k})", k + 1
+        out.append(x)
+    return out
 
 
 def _label(text: str, kind: str = "") -> QLabel:
@@ -104,6 +115,7 @@ class TattooView(QWidget):
         self.doc: dict | None = None
         self.hist: FH.History | None = None
         self._loading = False
+        self._thumbs: list = []
         self.save_timer = SaveTimer(self, 1200, self.save_now)
 
         v = QVBoxLayout(self)
@@ -130,8 +142,7 @@ class TattooView(QWidget):
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             q = QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
-            if fn in (self.undo, self.redo):
-                self._undo_keys.append(q)
+            self._undo_keys.append(q)
         self.frame.go("panel")
         self._fill_styles()
         self._refresh_all()
@@ -280,10 +291,15 @@ class TattooView(QWidget):
         self.d_notes.setMaximumHeight(110)
         self.d_notes.textChanged.connect(self._set_design_notes)
         self.d_file = _label("", "meta")
+        self.d_size = _label("", "muted")
+        self.b_size = _btn("Usar la medida del dibujo", "ghost")
+        self.b_size.clicked.connect(self._drawing_size)
         f.addRow("Nombre", self.d_name)
         f.addRow("Estilo", self.d_style)
         f.addRow("Zona", self.d_zone)
         f.addRow("Tamaño real", size)
+        f.addRow("", self.d_size)
+        f.addRow("", self.b_size)
         f.addRow("Estado", self.d_status)
         f.addRow("Notas", self.d_notes)
         f.addRow("Archivo", self.d_file)
@@ -325,7 +341,7 @@ class TattooView(QWidget):
         self.s_list = QListWidget()
         self.s_list.setObjectName("list")
         self.s_list.setMinimumHeight(420)
-        self.s_list.currentItemChanged.connect(lambda *_: self._load_style())
+        self.s_list.currentItemChanged.connect(self._style_picked)
         c_list.add(self.s_list, 1)
 
         form = QWidget()
@@ -432,6 +448,7 @@ class TattooView(QWidget):
 
     def _go(self, key: str) -> None:
         if key == "designer":
+            self.set_undo_here(False)          # Ctrl+Z y Ctrl+S son del dibujo: con los dos a la vez no iba ninguno
             return
         if self._designing:
             self.close_designer(go=False)
@@ -460,18 +477,35 @@ class TattooView(QWidget):
         else:
             self._fill_projects()
 
+    def _settle(self) -> None:
+        """Antes de cambiar de proyecto o de cerrar: lo que se está escribiendo es del de ahora, y el dibujo abierto se guarda y se suelta."""
+        w = QApplication.focusWidget()
+        if w is not None and self.isAncestorOf(w):
+            w.clearFocus()
+        self._set_client("alias", self.alias.text().strip())
+        self._rename()
+        if self.designer.view is not None:
+            self.close_designer()
+        self.try3d.cancel()
+        self.try3d._detach()
+        self.save_now()
+
     def _set_doc(self, doc: dict | None) -> None:
         self.doc = doc
+        self.alias.setText(doc["client"]["alias"] if doc is not None else "")    # aunque tenga el cursor dentro: lo de antes es de otro cliente
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
             self.qs.setValue("tattoo/last", doc["id"])
         self._refresh_all()
+        if doc is not None and self.frame.current() == "body_mapping":
+            self._go("body_mapping")
 
     def new_project(self) -> None:
         self.save_now()
         name, ok = QInputDialog.getText(self, "Nuevo proyecto", "Nombre del proyecto:", text="Proyecto sin título")
         if not ok:
             return
+        self._settle()
         doc = TM.new_project(name.strip() or "Proyecto sin título", self.p_style.currentData() or ST.DEFAULT)
         TS.save(self.cfg, doc)
         self._set_doc(doc)
@@ -480,10 +514,20 @@ class TattooView(QWidget):
     def open_project(self, pid: str) -> None:
         if not pid:
             return
-        self.save_now()
+        self._settle()
         try:
             doc = TS.load(self.cfg, pid)
         except (OSError, ValueError) as e:
+            bad = next((x for x in TS.damaged(self.cfg) if x["id"] == pid), None)
+            if bad and bad["when"]:
+                when = time.strftime("%d/%m/%Y a las %H:%M", time.localtime(bad["when"]))
+                if QMessageBox.question(self, "TATTOO STUDIO", f"El archivo de «{bad['name']}» está dañado. Hay una versión guardada del "
+                                        f"{when}. ¿Abrirla? El archivo dañado se guarda al lado.") == QMessageBox.Yes:
+                    try:
+                        self._set_doc(TS.repair(self.cfg, pid))
+                    except (OSError, ValueError) as err:
+                        QMessageBox.warning(self, "TATTOO STUDIO", "No se pudo recuperar.\n" + _why(err))
+                return
             QMessageBox.warning(self, "TATTOO STUDIO", "No se pudo abrir el proyecto.\n" + _why(e))
             return
         doc = PST.recover(TS, self.cfg, pid, doc, lambda: QMessageBox.question(
@@ -494,14 +538,10 @@ class TattooView(QWidget):
     def open_path(self, path: str) -> bool:
         """Abrir un .pftattoo (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""
         try:
-            doc = TS.read(path)
+            doc = TS.import_file(self.cfg, path)
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "TATTOO STUDIO", f"No se pudo abrir «{os.path.basename(path)}».\n" + _why(e))
             return False
-        if os.path.normcase(os.path.abspath(path)) != os.path.normcase(TS.path_of(self.cfg, doc["id"])):
-            if os.path.exists(TS.path_of(self.cfg, doc["id"])):
-                doc["id"] = TM.new_id("tp")
-            TS.save(self.cfg, doc)
         self.open_project(doc["id"])
         return True
 
@@ -513,7 +553,7 @@ class TattooView(QWidget):
     def duplicate_project(self) -> None:
         if not self.doc:
             return
-        self.save_now()
+        self._settle()
         try:
             new = TS.duplicate(self.cfg, self.doc)
         except OSError as e:
@@ -529,9 +569,14 @@ class TattooView(QWidget):
                                  "desde fuera del proyecto no se tocan.")
         if r != QMessageBox.Yes:
             return
+        self._settle()
         self.save_timer.stop()
-        TS.save(self.cfg, self.doc, version=False)
-        TS.delete(self.cfg, self.doc["id"])
+        try:
+            TS.save(self.cfg, self.doc, version=False)
+            TS.delete(self.cfg, self.doc["id"])
+        except OSError as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", f"No se pudo mover a la papelera: {claro(e)}")
+            return
         self.qs.remove("tattoo/last")
         self._set_doc(None)
         self.show_section("project")
@@ -541,7 +586,7 @@ class TattooView(QWidget):
         if not items:
             QMessageBox.information(self, "TATTOO STUDIO", "La papelera de TATTOO STUDIO está vacía.")
             return
-        names = [f"{r['name']}  ·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(r['deleted']))}" for r in items]
+        names = _apart([f"{r['name']}  ·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(r['deleted']))}" for r in items])
         choice, ok = QInputDialog.getItem(self, "Recuperar proyecto", "Proyecto eliminado:", names, 0, False)
         if not ok:
             return
@@ -574,15 +619,21 @@ class TattooView(QWidget):
         if not vs:
             QMessageBox.information(self, "TATTOO STUDIO", "Este proyecto todavía no tiene versiones guardadas.")
             return
-        names = [time.strftime("%d/%m/%Y %H:%M", time.localtime(x["when"])) + (f"  ·  {x['label']}" if x["label"]
-                                                                                 else "") for x in vs]
-        choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
+        names = _apart([time.strftime("%d/%m/%Y %H:%M", time.localtime(x["when"])) + (f"  ·  {x['label']}" if x["label"]
+                                                                                        else "") for x in vs])
+        choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Vuelven los diseños que había, sus medidas, estados y notas. "
+                                          "Los dibujos se quedan como están ahora.\n\nVersión:", names, 0, False)
         if not ok:
             return
-        self.save_now()
-        TS.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
-        doc = TS.restore_version(vs[names.index(choice)]["path"])
+        self._settle()
+        try:
+            doc = TS.restore_version(vs[names.index(choice)]["path"])
+            TS.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", "No se pudo volver a esa versión.\n" + _why(e))
+            return
         doc["id"] = self.doc["id"]
+        TM.keep_links(doc, self.doc["assets"])
         self.doc.clear()
         self.doc.update(doc)
         self._changed("Volver a una versión")
@@ -636,8 +687,10 @@ class TattooView(QWidget):
     def _swap(self, doc: dict | None) -> None:
         if doc is None:
             return
+        now = self.doc["assets"]
         self.doc.clear()
         self.doc.update(TM.normalize(doc))
+        TM.keep_links(self.doc, now)
         self.save_timer.start()
         self._refresh_all()
 
@@ -654,8 +707,7 @@ class TattooView(QWidget):
             self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
-        if self.designer.view is not None:
-            self.close_designer(go=False)
+        self._settle()
         self.try3d.shutdown()
         self.save_now()
 
@@ -663,6 +715,8 @@ class TattooView(QWidget):
         super().showEvent(e)
         if self.frame.current() == "body_mapping":                                           # de vuelta de otro módulo: el dibujo puede haber cambiado
             QTimer.singleShot(0, self, lambda: self._go("body_mapping"))
+        elif self.doc is not None and self.frame.current() in ("panel", "designs"):
+            self._refresh_designs()
 
     def try_in_3d(self) -> None:
         """Del diseño elegido al 3D: se lleva con el ratón, o se abre donde ya está puesto."""
@@ -731,6 +785,7 @@ class TattooView(QWidget):
             QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
             return
         self._changed("Nuevo diseño")
+        self.show_section("design")
         self._refresh_designs(select=d["id"])
         self.open_design()
 
@@ -752,6 +807,8 @@ class TattooView(QWidget):
                     except Exception as e:  # noqa: BLE001 — su mensaje habla de la IA, no de un archivo
                         raise ValueError("el SVG está dañado o no tiene ningún dibujo") from e
                 last = TM.add_design(self.doc, p, module="file", style=self.doc["style"])
+                if last["size_mm"] is None:
+                    last["size_mm"] = TM.drawing_mm(self.doc, last)
             except Exception as e:  # noqa: BLE001
                 bad.append(f"{os.path.basename(p)}: {claro(e)}")
         if last is not None:
@@ -769,8 +826,12 @@ class TattooView(QWidget):
             QMessageBox.warning(self, "TATTOO STUDIO", "No se encuentra el archivo. Usa «Buscar el archivo…».")
             return
         env = OPEN_ENV.get(rec["kind"])
-        if env == "vector" and self.open_designer(d, rec["path"]):
-            return
+        if env == "vector" and hasattr(self.host, "borrow_view"):
+            path = self.own_drawing(d)
+            if path and self.open_designer(d, path):
+                return
+            if not path:
+                return
         if env is None or self.open_in is None:
             QMessageBox.information(self, "TATTOO STUDIO", rec["path"])
             return
@@ -778,6 +839,22 @@ class TattooView(QWidget):
         self.open_in(env, rec["path"])
 
     # ------------------------------------------------------------------ Designer (la VectorView del Shell)
+    def own_drawing(self, d: dict) -> str:
+        """El dibujo de VECTOR del diseño. Un SVG pasa antes a dibujo del proyecto: si no, lo retocado se quedaba en otro archivo y el
+        diseño seguía igual. "" si no se puede leer (ya lo ha dicho)."""
+        path = TM.design_asset(self.doc, d)["path"]
+        if not path.lower().endswith(".svg"):
+            return path
+        try:
+            path = TM.svg_to_vector(self.doc, d["id"], TS.designs_dir(self.cfg, self.doc["id"]))
+        except (OSError, ValueError, SyntaxError) as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", "Ese SVG no se puede abrir para retocarlo.\n" +
+                                (claro(e) if isinstance(e, OSError) else "Está dañado o no es un dibujo."))
+            return ""
+        self._changed("Pasar el SVG a dibujo")
+        self.saved_lbl.setText("Se retoca una copia del SVG: el tuyo no cambia")
+        return path
+
     def open_designer(self, d: dict, path: str) -> bool:
         borrow = getattr(self.host, "borrow_view", None)
         view = borrow("vector", self) if borrow else None
@@ -789,6 +866,7 @@ class TattooView(QWidget):
             return False
         self.designer.attach(view, d, ST.get(self.cfg, d["style"]), self.doc["name"])
         self._designing = d["id"]
+        self._board = TM.drawing_mm(self.doc, d)
         self.frame.go("designer")
         return True
 
@@ -815,8 +893,15 @@ class TattooView(QWidget):
     def _after_design(self) -> None:
         did, self._designing = self._designing, None
         if did and self.doc and TM.design(self.doc, did):
-            TM.accept_change(self.doc, did)   # lo cambiado aquí no es un «archivo cambiado fuera»
-            self._changed("Editar diseño", key=f"edit-{did}")
+            d, now = TM.design(self.doc, did), None
+            TM.accept_change(self.doc, did)   # lo cambiado aquí no es un «archivo cambiado fuera» ni un paso de Ctrl+Z: el dibujo tiene los suyos
+            if d["size_mm"] in (None, self._board):
+                now = TM.drawing_mm(self.doc, d)
+            if now and now != d["size_mm"]:
+                TM.set_design(self.doc, did, size_mm=now)
+                self._changed("Cambiar el tamaño del dibujo")
+            else:
+                self.quiet_change()
             self._refresh_designs(select=did)
 
     def remove_design(self) -> None:
@@ -827,6 +912,9 @@ class TattooView(QWidget):
 
     def _set_design(self, **fields) -> None:
         d = self._cur_design()
+        if d is not None and fields.get("name") == "":
+            self.d_name.setText(d["name"])                     # sin nombre no se sabría cuál es
+            return
         if self._loading or d is None or all(d.get(k) == v for k, v in fields.items()):
             return
         TM.set_design(self.doc, d["id"], **fields)
@@ -838,7 +926,30 @@ class TattooView(QWidget):
 
     def _set_size(self) -> None:
         w, h = self.d_w.value(), self.d_h.value()
+        d = self._cur_design()
+        if d is None or (bool(w) != bool(h) and not d["size_mm"]):
+            return                                              # falta el otro lado: se espera a que se escriba
+        if bool(w) != bool(h):
+            self._load_design_props()
+            return
         self._set_design(size_mm=[w, h] if w and h else None)
+        self._size_note(self._cur_design())
+
+    def _size_note(self, d: dict) -> None:
+        """El tamaño escrito y el del dibujo son dos cosas: si no coinciden, se dice y se puede igualar."""
+        r = TM.drawing_mm(self.doc, d)
+        off = bool(r) and (d["size_mm"] is None or max(abs(a - b) for a, b in zip(r, d["size_mm"])) > 0.5)
+        self.d_size.setVisible(off)
+        self.b_size.setVisible(off)
+        if off:
+            self.d_size.setText(f"El dibujo mide {coma(round(r[0], 1)):g} × {coma(round(r[1], 1)):g} mm.")
+
+    def _drawing_size(self) -> None:
+        d = self._cur_design()
+        r = TM.drawing_mm(self.doc, d) if d else None
+        if r:
+            self._set_design(size_mm=r)
+            self._load_design_props()
 
     def _set_design_notes(self) -> None:
         self._set_design(notes=self.d_notes.toPlainText())
@@ -857,12 +968,15 @@ class TattooView(QWidget):
         p, _ = QFileDialog.getOpenFileName(self, "Buscar el archivo", "", "Todos los archivos (*)")
         if p:
             try:
-                TM.relink(self.doc, d["id"], p)
+                n = TM.relink(self.doc, d["id"], p)
             except ValueError as e:
                 QMessageBox.warning(self, "TATTOO STUDIO", claro(e))
                 return
             self._changed("Volver a enlazar")
             self._refresh_designs(select=d["id"])
+            if n:
+                self.saved_lbl.setText("También se ha encontrado otro archivo en la carpeta nueva" if n == 1 else
+                                       f"También se han encontrado otros {n} archivos en la carpeta nueva")
 
     # ------------------------------------------------------------------ estilos
     def _fill_styles(self, select: str | None = None) -> None:
@@ -892,6 +1006,17 @@ class TattooView(QWidget):
             combo.blockSignals(False)
         self._load_style()
 
+    def _style_picked(self, _it, before) -> None:
+        """Al pasar a otro estilo, lo que se había cambiado en el de antes no se pierde sin preguntar."""
+        form = self._style_from_form(before.data(Qt.UserRole)) if before is not None else None
+        if form is not None and form != self._style_was and QMessageBox.question(
+                self, "TATTOO STUDIO", f"Has cambiado «{form['name'] or 'este estilo'}» y no lo has guardado. ¿Guardarlo?") == QMessageBox.Yes:
+            s = ST.save_style(self.cfg, form)
+            self._fill_styles()
+            self.saved_lbl.setText(f"Estilo «{s['name']}» guardado")
+            return
+        self._load_style()
+
     def _load_style(self) -> None:
         it = self.s_list.currentItem()
         if not it:
@@ -915,6 +1040,7 @@ class TattooView(QWidget):
                             else "Estilo propio.")
         self.b_s_del.setEnabled(s["custom"])
         self.b_s_del.setText("Volver al de fábrica" if s["builtin"] else "Eliminar")
+        self._style_was = self._style_from_form(s["id"])
 
     def _style_from_form(self, sid: str) -> dict:
         return {"id": sid, "name": self.s_name.text(),
@@ -931,9 +1057,11 @@ class TattooView(QWidget):
     def _save_style(self) -> None:
         it = self.s_list.currentItem()
         if it:
-            s = ST.save_style(self.cfg, self._style_from_form(it.data(Qt.UserRole)))
+            form = self._style_from_form(it.data(Qt.UserRole))
+            bad = [c for c in form["tools"]["palette"] if not ST._hex(c)]
+            s = ST.save_style(self.cfg, form)
             self._fill_styles(select=s["id"])
-            self.saved_lbl.setText(f"Estilo «{s['name']}» guardado")
+            self.saved_lbl.setText(f"Estilo «{s['name']}» guardado" + (f", sin «{bad[0]}»: no es un color (se escriben así: #C8102E)" if bad else ""))
 
     def _dup_style(self) -> None:
         it = self.s_list.currentItem()
@@ -1030,15 +1158,22 @@ class TattooView(QWidget):
                 f.setBold(True)
                 it.setFont(f)
             self.proj_list.addItem(it)
+        for p in TS.damaged(self.cfg):
+            it = QListWidgetItem(f"⚠ {p['name']}\nEl archivo está dañado" + (" · ábrelo para recuperar su última versión" if p["when"] else ""))
+            it.setData(Qt.UserRole, p["id"])
+            self.proj_list.addItem(it)
 
     def _refresh_designs(self, select: str | None = None) -> None:
         cur = select or (self.d_list.currentItem().data(Qt.UserRole) if self.d_list.currentItem() else None)
         self.d_list.blockSignals(True)
         self.d_list.clear()
         links = TM.links(self.doc) if self.doc else {}
+        todo = self._thumbs = []                               # las que faltan se hacen de una en una, sin parar la ventana
         for d in (self.doc["designs"] if self.doc else []):
             rec = TM.design_asset(self.doc, d)
-            thumb = TT.thumbnail(self.cfg, rec)
+            thumb = TT.ready(self.cfg, rec)
+            if not thumb and links.get(d["id"]) != "missing":
+                todo.append((d["id"], rec))
             icon = TT.icon(QPixmap(thumb)) if thumb else I.icon({"vector": "vector", "design": "graphics"}
                                                                .get(rec["kind"], "image"), 64)
             text = d["name"] + ("  ⚠" if links.get(d["id"]) != "ok" else "")
@@ -1055,6 +1190,19 @@ class TattooView(QWidget):
             b.setEnabled(self.doc is not None)
         self._load_design_props()
         self._refresh_project()
+        if todo:
+            QTimer.singleShot(0, self, self._next_thumb)
+
+    def _next_thumb(self) -> None:
+        if not self._thumbs:
+            return
+        did, rec = self._thumbs.pop(0)
+        path = TT.thumbnail(self.cfg, rec)
+        it = next((self.d_list.item(i) for i in range(self.d_list.count()) if self.d_list.item(i).data(Qt.UserRole) == did), None)
+        if path and it is not None:
+            it.setIcon(TT.icon(QPixmap(path)))
+        if self._thumbs:
+            QTimer.singleShot(5, self, self._next_thumb)
 
     def _load_design_props(self) -> None:
         d = self._cur_design()
@@ -1082,6 +1230,7 @@ class TattooView(QWidget):
         self.b_try.setEnabled(rec["kind"] != "design")                                       # un diseño de Graphics aún no se puede poner en la piel
         self.d_file.setText(rec["path"])
         self.b_open.setText(f"Abrir en {OPEN_NAME.get(env, 'su editor')}")
+        self._size_note(d)
         st = TM.links(self.doc)[d["id"]]
         self.d_link.setText(LINK_TEXT[st])
         self.b_accept.setVisible(st == "modified")
