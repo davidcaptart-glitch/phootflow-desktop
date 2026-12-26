@@ -283,3 +283,141 @@ Falta, sin prisa, antes de encenderlo:
 - el orden de `app.main`: la llave antes del modo Nube y de los ajustes;
 - «Empezar de nuevo y traer mi nube»;
 - quitar `.antes` a la Papelera cuando la persona lo pida.
+
+## 12. Hecho (26/12/2026): una sola llave y la puerta común, apagadas; piloto en el registro
+
+**Una sola llave por proceso.** `storage.vault.of(cfg)` da la misma llave, abierta o cerrada, en todo el programa. La
+persona es la dueña de la carpeta (`people.owner_of`) o, si no tiene, la activa. `lock_all()` las cierra todas.
+La pantalla de dtf (`usuario_clave_ui.vault_of`) puede pasar a llamarla.
+
+**La puerta común**, `storage/door.py`: `open`, `read_bytes`, `write_bytes`, `connect` y `Row(conn)`.
+- **Apagada** (`ENABLED = False`, como hoy) es el `open`/`sqlite3.connect` de siempre: los mismos bytes y el mismo
+  coste, porque solo mira un booleano (comprobado en la prueba).
+- **Encendida y dentro de una carpeta cifrada** (la de `cifrado.json`):
+  - Los archivos se descifran en memoria al leer y se cifran al cerrar, de una vez (temporal + `os.replace`).
+  - Las bases se abren con SQLCipher y su clave.
+  - Fuera de esa carpeta (fotos, entregas), todo como siempre. Con la llave cerrada, `Locked`.
+- **Al pasar un módulo a la puerta**:
+  - con una base, `row_factory = door.Row(conn)`;
+  - los errores de SQLCipher son de `sqlcipher3.dbapi2`, no de `sqlite3`: quien atrape `sqlite3.IntegrityError`
+    tendrá que mirar las dos;
+  - los modos «r+»/«w+» no se admiten.
+
+**Piloto**: `storage/registry.py` abre su base por la puerta. Con la puerta apagada es igual que antes. Encendida en la
+prueba, un registro nuevo dentro de una carpeta cifrada se crea ya cifrado.
+
+### Inventario: quién lee y escribe datos, por módulo (para hacerlo por tandas)
+
+Cuenta, en cada archivo que saca su carpeta de los datos de la persona (`home.data`, %APPDATA%, `cfg_dir`), las
+llamadas que abren algo. Es aproximado (no mira si cada `open` es de datos privados o de una foto), pero da el tamaño
+de cada tanda. Hecho con un guion de búsqueda el 26/12/2026.
+
+| Módulo | Archivos | sqlite3.connect | open( | json.load/dump | imágenes/np |
+|---|---|---|---|---|---|
+| storage | 17 | 8 | 32 | 26 | 13 |
+| ai_system | 15 | 1 | 31 | 24 | 18 |
+| graphics | 9 | 0 | 30 | 20 | 37 |
+| library | 10 | 2 | 22 | 13 | 11 |
+| forms | 12 | 0 | 26 | 18 | 20 |
+| engine | 1 | 0 | 25 | 9 | 13 |
+| collab | 9 | 1 | 15 | 12 | 9 |
+| fashion | 6 | 0 | 16 | 7 | 11 |
+| flow | 7 | 0 | 12 | 10 | 32 |
+| academy | 3 | 0 | 11 | 9 | 2 |
+| engraving | 7 | 0 | 10 | 8 | 18 |
+| edits | 5 | 0 | 10 | 7 | 14 |
+| product | 5 | 0 | 10 | 7 | 4 |
+| tattoo | 4 | 0 | 11 | 6 | 7 |
+| studio | 5 | 0 | 9 | 7 | 13 |
+| team | 3 | 0 | 8 | 8 | 12 |
+| draw | 2 | 0 | 9 | 7 | 5 |
+| workspace_context | 3 | 0 | 8 | 8 | 3 |
+| camera | 1 | 0 | 8 | 7 | 0 |
+| live | 7 | 0 | 9 | 6 | 7 |
+| references | 3 | 0 | 9 | 5 | 6 |
+| scan | 3 | 1 | 9 | 0 | 3 |
+| drive | 1 | 0 | 8 | 5 | 0 |
+| production | 1 | 0 | 10 | 3 | 9 |
+| app | 3 | 0 | 9 | 3 | 26 |
+| vector | 6 | 0 | 7 | 5 | 5 |
+| packs | 3 | 0 | 6 | 6 | 26 |
+| events | 4 | 0 | 6 | 5 | 3 |
+| render3d | 3 | 0 | 7 | 4 | 2 |
+| people | 1 | 0 | 6 | 4 | 1 |
+| history | 1 | 1 | 4 | 1 | 0 |
+| sports | 5 | 0 | 5 | 5 | 9 |
+| body3d | 2 | 0 | 6 | 3 | 0 |
+| dtf | 2 | 0 | 6 | 3 | 6 |
+| work | 1 | 0 | 4 | 4 | 10 |
+| entity_hub | 1 | 0 | 4 | 4 | 12 |
+| event | 2 | 0 | 5 | 2 | 4 |
+| lens | 1 | 0 | 5 | 2 | 0 |
+| license | 1 | 0 | 4 | 3 | 0 |
+| ai | 2 | 0 | 5 | 1 | 4 |
+| insights | 1 | 0 | 4 | 2 | 0 |
+| session | 1 | 0 | 3 | 3 | 0 |
+| errores | 1 | 0 | 5 | 1 | 0 |
+| protection | 2 | 0 | 3 | 3 | 3 |
+| signage | 3 | 0 | 4 | 2 | 6 |
+| workspaces | 1 | 0 | 3 | 3 | 4 |
+| shell | 2 | 0 | 3 | 2 | 5 |
+| ai_core | 2 | 0 | 4 | 1 | 1 |
+| celebration | 3 | 0 | 3 | 2 | 5 |
+| cuenta | 1 | 0 | 2 | 2 | 0 |
+| entrada | 3 | 0 | 2 | 2 | 2 |
+| gpu | 1 | 0 | 2 | 2 | 0 |
+| luts | 1 | 0 | 3 | 1 | 1 |
+| scene | 1 | 0 | 3 | 1 | 1 |
+| styles | 1 | 0 | 2 | 2 | 2 |
+| illustration | 2 | 0 | 2 | 2 | 5 |
+| portrait | 3 | 0 | 2 | 2 | 4 |
+| print3d | 2 | 0 | 2 | 2 | 3 |
+| realestate | 3 | 0 | 2 | 2 | 6 |
+| brand_studio | 2 | 0 | 2 | 1 | 7 |
+| jewelry | 2 | 0 | 2 | 1 | 3 |
+| mascots | 1 | 0 | 1 | 1 | 0 |
+| usuario | 1 | 0 | 2 | 0 | 0 |
+| nightlife | 3 | 0 | 2 | 0 | 4 |
+| aislar | 1 | 0 | 1 | 0 | 0 |
+| dcp | 1 | 0 | 1 | 0 | 0 |
+| proposals | 1 | 0 | 1 | 0 | 0 |
+| recent | 1 | 0 | 1 | 0 | 2 |
+| tablet | 1 | 0 | 1 | 0 | 0 |
+| visor | 1 | 0 | 1 | 0 | 0 |
+| brand | 1 | 0 | 0 | 0 | 7 |
+| champions | 1 | 0 | 0 | 0 | 2 |
+| first | 2 | 0 | 0 | 0 | 2 |
+| group | 1 | 0 | 0 | 0 | 1 |
+| module | 1 | 0 | 0 | 0 | 1 |
+| render | 1 | 0 | 0 | 0 | 2 |
+| sculpt | 1 | 0 | 0 | 0 | 2 |
+| share | 1 | 0 | 0 | 0 | 1 |
+| shortcuts | 1 | 0 | 0 | 0 | 1 |
+| vectorize | 1 | 0 | 0 | 0 | 5 |
+| workspace | 1 | 0 | 0 | 0 | 2 |
+| brand_core | 2 | 0 | 0 | 0 | 8 |
+| food | 1 | 0 | 0 | 0 | 4 |
+| **Total** | 241 | 14 | 506 | 327 | 477 |
+
+Bases (sqlite3.connect) por archivo:
+- `ai_system/store.py` (1)
+- `collab/store.py` (1)
+- `history/store.py` (1)
+- `library/catalog.py` (2)
+- `recent_works.py` (1)
+- `scan/colmap.py` (1)
+- `storage/backup_state.py` (1)
+- `storage/door.py` (1)
+- `storage/mirror.py` (5)
+- `storage/people.py` (1)
+- `storage/sync.py` (1)
+- `storage/vault_convert.py` (4)
+
+Tandas propuestas:
+1. **Las bases y lo más delicado**: colaboración (`collab/store.py`), historial, LIBRARY (`library/catalog.py`), la cola
+   y el espejo (`storage/sync.py`, `storage/mirror.py`), las caras (`people.py`, `personas/conocidas.json`) y
+   `ai_system/store.py`.
+2. **Proyectos** por el cargador común de cada módulo: `workspaces/project_store.py` (todos los espacios a la vez),
+   `flow_store`, `graphics_engine.load`/`save`, `vector_model`, `fashion_doc`, `tattoo/store`.
+3. **El resto** de ajustes y cachés (academy, draw, references, workspace_context, insights, protección).
+4. **Junto a las fotos** (`.phootflow` de las sesiones), ya en la fase de las fotos.
