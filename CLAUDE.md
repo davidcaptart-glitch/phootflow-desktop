@@ -236,6 +236,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   el dispositivo de cada evento (ratón, lápiz, táctil; sin el ratón que Windows sintetiza), cambia el modo al soltar,
   nunca a mitad de un trazo, y necesita movimiento real para volver a Ratón (histéresis). Ratón/Lápiz/Táctil siguen
   como fijos. Pruebas en `tests/test_input_auto.py`.
+- `recent_works.py` (sin Qt) + `recent_works_ui.py` — **«Últimos trabajos ▴»** (D-451): `collect` = una sola lista de documentos de los
+  módulos, proyectos de los espacios y sesiones de Events, con la fecha de haber trabajado (la de dentro del archivo, no la del disco);
+  `find` (nombre), `span` (fechas), `groups`. `note_session` apunta en LIBRARY cada sesión con trabajo. Lo sensible de PORTRAIT no sale.
+  `shell.recent_works` (`Ctl`): lectura y miniaturas en un hilo; la barra de abajo y el inicio (`shell_welcome_host.feed`) enseñan lo
+  mismo; abrir = `shell_shortcuts.jump`. Pruebas en `tests/test_recent_works.py`.
 - `shell_welcome*.py` — bienvenida al abrir PhootFlow (decisión de David: las tres pantallas aprobadas, A «¿Qué quieres
   hacer hoy?», B pestaña compacta y C «Describe o suelta»; cada usuario elige la suya la primera vez, `welcome_style` en
   QSettings, y la cambia después). `shell_welcome` (sin Qt: opciones, recientes, perfiles), `shell_welcome_ui` (las
