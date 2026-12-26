@@ -6,9 +6,11 @@
 --
 -- Qué hace:
 --   · `huellas_conservar_dias` = 1095 y `eventos_conservar_meses` = 12 en `licencias_config` (se cambian sin migración).
---   · `licencia.purgar_plazos()`: llama a `huellas_purgar` (pruebas de cuentas ya borradas, cuyo fin pasó hace más de
---     1095 días; mientras la cuenta exista, su prueba se guarda: es lo que impide repetirla) y borra los eventos de
---     seguridad con más de 12 meses, tengan usuario o estén seudonimizados. Devuelve cuántas filas quitó de cada uno.
+--   · `licencia.huellas_purgar()` (la de la 014) borra ahora toda prueba cuyo fin pasó hace más de 1095 días, tenga o
+--     no la cuenta viva: la política dice «3 años desde el fin de la prueba, separados de tu cuenta», sin excepciones.
+--     El precio, asumido: pasados 3 años alguien podría volver a probar en el mismo PC.
+--   · `licencia.purgar_plazos()`: llama a `huellas_purgar` y borra los eventos de seguridad con más de 12 meses,
+--     tengan usuario o estén seudonimizados. Devuelve cuántas filas quitó de cada uno.
 --     Sin plazo (null) no borra nada de ese lado. Ningún disparador impide borrar en esas tablas (comprobado en el real).
 --   · Tarea pg_cron `phootflow-purgar-plazos`, cada día a las 03:41 UTC, que solo llama a esa función (sin red ni
 --     secretos). Si no hay pg_cron (pruebas locales), se omite. Para quitarla: select cron.unschedule('phootflow-purgar-plazos').
@@ -19,6 +21,18 @@ insert into public.licencias_config (k, v, nota) values
     ('huellas_conservar_dias', '1095', 'Aprobado por David: 3 años desde el fin de la prueba (política de privacidad, 26/12/2026)'),
     ('eventos_conservar_meses', '12', 'Aprobado por David: avisos de seguridad, 12 meses (política de privacidad, 26/12/2026)')
 on conflict (k) do update set v = excluded.v, nota = excluded.nota, cambiada = now();
+
+create or replace function licencia.huellas_purgar() returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+    dias integer := licencia.config_int('huellas_conservar_dias', null);
+    n integer;
+begin
+    if dias is null or dias < 1 then return 0; end if;
+    delete from public.pruebas p where p.hasta < now() - make_interval(days => dias);
+    get diagnostics n = row_count;
+    return n;
+end $$;
 
 create or replace function licencia.purgar_plazos() returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -35,7 +49,9 @@ begin
 end $$;
 
 revoke all on function licencia.purgar_plazos() from public, anon, authenticated;
+revoke all on function licencia.huellas_purgar() from public, anon, authenticated;
 grant execute on function licencia.purgar_plazos() to service_role;
+grant execute on function licencia.huellas_purgar() to service_role;
 
 do $$
 begin

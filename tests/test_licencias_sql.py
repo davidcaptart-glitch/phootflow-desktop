@@ -1378,6 +1378,16 @@ create or replace function cron.unschedule(n text) returns boolean language sql 
 """
 
 
+def _cuerpo_014(nombre: str) -> str:
+    """md5 del cuerpo de una función tal como la escribe la 014 (lo que Postgres guarda en prosrc)."""
+    import hashlib, os, re
+    mig = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "servidor_licencias", "migraciones")
+    with open(os.path.join(mig, "014_gratuita_cuenta.sql"), encoding="utf-8") as f:
+        sql = f.read()
+    m = re.search(r"function licencia\." + nombre + r"\(.*?as \$\$(.*?)\$\$;", sql, re.S)
+    return hashlib.md5(m.group(1).encode()).hexdigest()
+
+
 class PlazosConservacion017(unittest.TestCase):
     """017: 3 años para las huellas de la prueba, 12 meses para los avisos de seguridad, cada día con pg_cron."""
     pg: Pg
@@ -1424,8 +1434,9 @@ class PlazosConservacion017(unittest.TestCase):
                 ('{uid}', 'entrada', now() - interval '13 months'),
                 ('{uid}', 'entrada', now() - interval '11 months')""")
         r = json.loads(self.sql("select licencia.purgar_plazos()"))
-        self.assertEqual(r, {"pruebas": 1, "eventos": 2})
-        self.assertEqual(self.sql("select count(*) from public.pruebas"), "2")      # la de la cuenta viva se queda
+        self.assertEqual(r, {"pruebas": 2, "eventos": 2})                           # también la de la cuenta viva
+        self.assertEqual(self.sql("select count(*) from public.pruebas"), "1")
+        self.assertEqual(self.sql("select hasta > now() - interval '1095 days' from public.pruebas"), "t")
         self.assertEqual(self.sql("select count(*) from public.eventos_seguridad "        # crear la cuenta deja uno de hoy
                                   "where cuando < now() - interval '1 month'"), "1")
         self.assertEqual(json.loads(self.sql("select licencia.purgar_plazos()")), {"pruebas": 0, "eventos": 0})
@@ -1433,6 +1444,8 @@ class PlazosConservacion017(unittest.TestCase):
 
     def test_down_y_otra_vez(self):
         self.pg.apply("017_plazos_conservacion_down.sql")
+        self.assertEqual(self.sql("select md5(prosrc) from pg_proc where oid = 'licencia.huellas_purgar()'::regprocedure"),
+                         _cuerpo_014("huellas_purgar"))                       # la de la 014, letra por letra
         self.assertEqual(self.sql("select count(*) from cron.job"), "0")
         self.assertEqual(self.sql("select to_regprocedure('licencia.purgar_plazos()') is null"), "t")
         self.assertEqual(self.sql("select licencia.config_int('huellas_conservar_dias', null) is null"), "t")
