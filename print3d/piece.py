@@ -21,7 +21,8 @@ def _stand(p: np.ndarray) -> np.ndarray:
 
 
 def from_file(info: dict, units: str | None = None, up: str | None = None) -> tuple[list[dict], list[str]]:
-    got = B.objects(info, units=units, up=up)
+    from .check import _lids
+    got = B.objects(info, units=units, up=up, lid=_lids)      # una cara plana que falta se pone tal cual: rehacer la pieza le cambia las medidas
     return [{"name": L["name"], "pos": _stand(L["mesh"]["pos"]), "tri": L["mesh"]["tri"]} for L in got["layers"]], got["notes"]
 
 

@@ -18,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import zipfile
+import zlib
 import time
 import uuid
 
@@ -133,20 +135,33 @@ def keep(cfg: str, doc: dict, pos, tri) -> str:
     key = hashlib.sha256(pos.tobytes() + tri.tobytes()).hexdigest()[:20]
     d = os.path.join(folder(cfg, doc), "mallas")
     path = os.path.join(d, key + ".npz")
-    if not os.path.isfile(path):
+    try:
+        load(path)                                             # si la que hay está dañada, se vuelve a escribir
+    except FileNotFoundError:
         os.makedirs(d, exist_ok=True)
-        with open(path + ".part", "wb") as f:
-            np.savez(f, p=pos, t=tri)
-        os.replace(path + ".part", path)
+        try:
+            with open(path + ".part", "wb") as f:
+                np.savez(f, p=pos, t=tri)
+            os.replace(path + ".part", path)
+        finally:
+            if os.path.exists(path + ".part"):
+                os.remove(path + ".part")
     return key
 
 
-def stored(cfg: str, doc: dict, key: str) -> tuple[np.ndarray, np.ndarray]:
-    path = os.path.join(folder(cfg, doc), "mallas", key + ".npz")
+def load(path: str) -> tuple[np.ndarray, np.ndarray]:
+    """Una malla guardada. `FileNotFoundError`, también si está dañada: se arregla igual, volviendo a añadir la pieza."""
     if not os.path.isfile(path):
-        raise FileNotFoundError("Falta la malla de esta pieza: vuelve a añadirla")
-    with np.load(path) as z:
-        return z["p"], z["t"].astype(np.int64)
+        raise FileNotFoundError("Falta la malla de esta pieza: quítala y vuelve a añadirla")
+    try:
+        with open(path, "rb") as f, np.load(f) as z:           # abierto aquí: con una dañada, `np.load` lo deja cogido y no se podría sustituir
+            return z["p"], z["t"].astype(np.int64)
+    except (ValueError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as e:
+        raise FileNotFoundError("La malla de esta pieza está dañada: quítala y vuelve a añadirla") from e
+
+
+def stored(cfg: str, doc: dict, key: str) -> tuple[np.ndarray, np.ndarray]:
+    return load(os.path.join(folder(cfg, doc), "mallas", key + ".npz"))
 
 
 def spun(p: np.ndarray, x: dict) -> np.ndarray:

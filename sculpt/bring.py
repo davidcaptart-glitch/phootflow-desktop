@@ -124,8 +124,9 @@ def _listed(sc: dict, base: np.ndarray, title: str, notes: list[str]) -> list[tu
     return got
 
 
-def objects(info: dict, units: str | None = None, up: str | None = None, detail: int = SHUT) -> dict:
-    """Los objetos del archivo, en mm, centrados y cada uno con su malla cerrada. `detail`: lo más que tiene cada trozo que se cierra."""
+def objects(info: dict, units: str | None = None, up: str | None = None, detail: int = SHUT, lid=None) -> dict:
+    """Los objetos del archivo, en mm, centrados y cada uno con su malla cerrada. `detail`: lo más que tiene cada trozo que se cierra.
+    `lid(puntos, triángulos)`: otra manera de cerrar, que se prueba antes; None si con ese trozo no vale."""
     from render3d import model_import as MI
     if info["ask"] and units not in MI.UNITS:
         raise ValueError("Este archivo no dice sus unidades: hay que elegirlas")
@@ -137,7 +138,7 @@ def objects(info: dict, units: str | None = None, up: str | None = None, detail:
     for i, (name, prims) in enumerate(got):
         name = name if len(got) > 1 and name else info["name"]
         tick(i / len(got), name)
-        L = _object(sc, name, prims, notes, detail)
+        L = _object(sc, name, prims, notes, detail, lid)
         if L:
             out.append(L)
     if not out:
@@ -176,7 +177,7 @@ def _sealed(pos, tri) -> tuple:
     return p, t, keep
 
 
-def _object(sc: dict, name: str, prims: list, notes: list[str], detail: int = SHUT) -> dict | None:
+def _object(sc: dict, name: str, prims: list, notes: list[str], detail: int = SHUT, lid=None) -> dict | None:
     pos, tri, uvc, mat = _raw(prims)
     kinds = list(dict.fromkeys(mat))
     of = np.array([kinds.index(m) for m in mat])
@@ -187,7 +188,7 @@ def _object(sc: dict, name: str, prims: list, notes: list[str], detail: int = SH
     if not len(t):
         return None
     m = {"pos": p, "rest": p, "tri": t, "side": np.zeros(len(t), np.uint8), "mask": np.zeros(len(p)), **({} if uvc is None else {"uvc": uvc[keep]})}
-    m = _outwards(m) if M.closed(t) else _shut(m, name, notes, detail)
+    m = _outwards(m) if M.closed(t) else _shut(m, name, notes, detail, lid)
     return m and {"name": name, "mesh": m, "color": color, "tex": tex}
 
 
@@ -253,9 +254,24 @@ def _split(m: dict) -> tuple[list[dict], list[dict]]:
     return good, bad
 
 
-def _shut(m: dict, name: str, notes: list[str], detail: int = SHUT) -> dict | None:
+def _shut(m: dict, name: str, notes: list[str], detail: int = SHUT, lid=None) -> dict | None:
     """Una malla con agujeros, cerrada: lo que ya lo estaba se queda igual y lo abierto se remalla."""
     good, bad = _split(m)
+    if lid is not None:
+        m, left = {k: v for k, v in m.items() if k != "uvc"}, []
+        good = [{k: v for k, v in q.items() if k != "uvc"} for q in good]
+        for q in bad:
+            got = lid(q["pos"], q["tri"])
+            if got is None:
+                left.append(q)
+            else:
+                p, t = got
+                good.append(_outwards({"pos": p, "rest": p, "tri": t, "side": np.zeros(len(t), np.uint8), "mask": np.zeros(len(p))}))
+        if len(left) < len(bad):
+            notes.append(f"A «{name}» le faltaban caras planas: se han puesto, y lo demás no se ha movido")
+        bad = left
+        if not bad:
+            return _join(good)
     size, lost, off, had, has = float(np.ptp(m["pos"], axis=0).max()), 0, 0.0, 0, 0
     for q in bad:
         big = float(np.ptp(q["pos"], axis=0).max())

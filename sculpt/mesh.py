@@ -137,6 +137,14 @@ def near_pairs(lo: np.ndarray, hi: np.ndarray, limit: int = 40_000_000):
             raise ValueError("Demasiados triángulos juntos para comprobar los autocortes")
         i, j = f[same], f[same + step]
         ok = ((lo[i] <= hi[j]) & (lo[j] <= hi[i])).all(axis=1)
+        if ok.any():                                      # dos cajas que comparten varias celdas salen una vez: en la primera que comparten
+            at = np.flatnonzero(ok)
+            c, g, m = key[same[at]], np.maximum(a[i[at]], a[j[at]]), 1
+            first = np.zeros(len(at), np.int64)
+            for d in range(lo.shape[1]):
+                first += g[:, d] * m
+                m *= int(dim[d])
+            ok[at[first != c]] = False
         yield i[ok], j[ok]
         step += 1
 
@@ -144,14 +152,23 @@ def near_pairs(lo: np.ndarray, hi: np.ndarray, limit: int = 40_000_000):
 def self_cuts(p: np.ndarray, t: np.ndarray) -> np.ndarray:
     """Parejas de triángulos que se atraviesan. No mira los que comparten un punto ni los que se tocan de plano. Se puede cancelar."""
     p, out = np.asarray(p, float), [np.zeros((0, 2), np.int64)]
+    nrm = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    room = 1e-9 * np.linalg.norm(nrm, axis=1) * max(float(np.ptp(p, axis=0).max()) if len(p) else 0.0, 1e-30)
+
+    def across(u, v):
+        """¿`u` tiene puntos a los dos lados del plano de `v`? Si no, ninguno de sus lados lo atraviesa: descarta casi todas las parejas."""
+        s = np.einsum("nkd,nd->nk", p[t[u]] - p[t[v, 0]][:, None], nrm[v])
+        return (s.min(axis=1) <= room[v]) & (s.max(axis=1) >= -room[v])
     for i, j in near_pairs(p[t].min(axis=1), p[t].max(axis=1)):
         beat()
         ok = ~(t[i][:, :, None] == t[j][:, None, :]).any(axis=(1, 2))
         i, j = i[ok], j[ok]
         hit = np.zeros(len(i), bool)
         for u, v in ((i, j), (j, i)):
+            at = np.flatnonzero(across(u, v))
+            u, v = u[at], v[at]
             for e in range(3):
-                hit |= _pierces(p[t[u, e]], p[t[u, (e + 1) % 3]], p[t[v]])
+                hit[at] |= _pierces(p[t[u, e]], p[t[u, (e + 1) % 3]], p[t[v]])
         out.append(np.column_stack([np.minimum(i, j), np.maximum(i, j)])[hit])
     return np.unique(np.vstack(out), axis=0)
 

@@ -9,6 +9,7 @@ Recorrido: Piezas › Revisar (avisos, tres posturas, girarla a mano) › Ahorra
 from __future__ import annotations
 
 import copy
+import json
 import os
 import threading
 import time
@@ -26,6 +27,7 @@ import workspaces.view_kit as VK
 from textos import claro
 
 from . import assist as AS
+from . import bring as BR
 from . import cards as K
 from . import cards_ui as CU
 from . import check as C
@@ -66,6 +68,10 @@ class Print3DView(QWidget):
         self._asked: set[str] = set()
         self.printers, self.materials = K.Library(cfg_dir, "printer"), K.Library(cfg_dir, "material")
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.retry = QTimer(self, singleShot=True, interval=20_000, timeout=self.save_now)      # tras un guardado que no se pudo
+        self._unsaved, self._quiet = "", False                 # por qué no se pudo guardar lo último; si ya se está preguntando
+        self.lost: dict[str, str] = {}                         # piezas sin su malla: qué le pasa a cada una
+        self.stale: set[str] = set()                           # piezas cuyo original es otro que cuando se trajo
         self.setAcceptDrops(True)
 
         v = QVBoxLayout(self)
@@ -128,7 +134,7 @@ class Print3DView(QWidget):
     # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
     @staticmethod
     def says(e) -> str:
-        return str(e) if isinstance(e, ValueError) else claro(e).strip("'")
+        return str(e) if isinstance(e, ValueError) and not isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)) else claro(e).strip("'")
 
     def _warn(self, text: str) -> None:
         if self.ask:
@@ -214,17 +220,26 @@ class Print3DView(QWidget):
         return page
 
     def _refresh_panel(self) -> None:
-        rows = J.STORE.list_projects(self.cfg)
+        rows, seen, base = J.STORE.list_projects(self.cfg), 0, J.STORE.projects_dir(self.cfg)
         self.list.clear()
         for r in rows:
             n = r.get("pieces", 0)
             it = QListWidgetItem(f"{r['name']}  ·  {n} pieza{'' if n == 1 else 's'}")
             it.setData(Qt.UserRole, r["id"])
             self.list.addItem(it)
+            seen += 1
             if self.doc and r["id"] == self.doc["id"]:
                 self.list.setCurrentItem(it)
-        self.list.setVisible(bool(rows))
-        self.list_empty.setVisible(not rows)
+        if sum(os.path.isfile(os.path.join(base, n, J.STORE.project_file)) for n in os.listdir(base)) > seen:
+            for r in J.STORE.damaged(self.cfg):
+                it = QListWidgetItem(f"{r['name'] or 'Trabajo'}  ·  dañado" + ("" if r["when"] else ", sin copia"))
+                it.setIcon(I.icon("warn", 16))
+                it.setToolTip("Ábrelo para volver a lo último que se guardó bien." if r["when"] else "No hay ninguna versión guardada de este trabajo.")
+                it.setData(Qt.UserRole, r["id"])
+                self.list.addItem(it)
+                seen += 1
+        self.list.setVisible(seen > 0)
+        self.list_empty.setVisible(not seen)
         VK.clear_layout(self.start_box)
         pr = self.printer()
         steps = [(bool(pr), "Tu impresora", "Sus medidas: así se sabe si las piezas caben.", "Añadir mi impresora…", lambda: self.edit_card("printer")),
@@ -239,8 +254,27 @@ class Print3DView(QWidget):
         if self.doc is None and pid and os.path.isfile(J.STORE.path_of(self.cfg, pid)):
             self.open_project(pid, go=False)
 
+    def _leave(self) -> bool:
+        """Antes de poner otro trabajo en su lugar: el de ahora, guardado. Si no se puede, se pregunta: seguir perdería lo último."""
+        self._quiet = True
+        try:
+            if self.save_now():
+                return True
+        finally:
+            self._quiet = False
+        if not self._yes(f"No se ha podido guardar el trabajo: {self._unsaved}\n\nSi sigues, se pierde lo que has hecho desde la última vez que se guardó. ¿Seguir?"):
+            return False
+        self.retry.stop()
+        self.hist.saved, self._unsaved = self.hist.cur, ""
+        return True
+
     def open_doc(self, doc: dict, go: bool = True) -> None:
-        self.save_now()
+        """Quien llama ya ha guardado el de antes (`_leave`)."""
+        self.save_timer.stop()
+        self.retry.stop()
+        self._unsaved = ""
+        self.lost, self.stale = {}, set()
+        self._meshes.clear()                                   # las del disco: así se sabe si a este le falta alguna
         self.run.cancel()
         self.doc, self.hist, self.facts = doc, FH.History(doc), J.Facts(self.cfg, doc)
         self._asked.clear()
@@ -255,8 +289,27 @@ class Print3DView(QWidget):
         self.refresh()
         if go:
             self.frame.go("pieces")
+        self._look_sources()
+
+    def _look_sources(self) -> None:
+        """¿Ha cambiado el original de alguna pieza? Se mira aparte, sin tocar nada."""
+        if self.doc is None or not self.doc["pieces"]:
+            return
+        rows, pid = [(x["id"], dict(x.get("from") or {})) for x in self.doc["pieces"]], self.doc["id"]
+
+        def end(got):
+            if self.doc and self.doc["id"] == pid and got != self.stale:
+                self.stale = got
+                self._show_page()
+        self.run.go("sources", lambda: {i for i, s in rows if BR.changed(self.cfg, s)}, end, "", lambda e: None)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._look_sources()
 
     def new_project(self, name: str = "", go: bool = True) -> None:
+        if not self._leave():
+            return
         d = J.new(name)
         if self.doc:                                           # con la misma máquina que se estaba usando
             d["printer"], d["material"] = self.doc["printer"], self.doc["material"]
@@ -269,14 +322,22 @@ class Print3DView(QWidget):
             return
         self.open_doc(d, go)
 
-    def open_project(self, pid: str, go: bool = True) -> bool:
+    def open_project(self, pid: str, go: bool = True, note: str = "") -> bool:
+        if not self._leave():                                  # antes de leer: si es el mismo que está abierto, con lo último
+            return False
         try:
-            d = J.STORE.load(self.cfg, pid)
+            try:
+                d = J.STORE.load(self.cfg, pid)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                d = J.STORE.repair(self.cfg, pid)              # el dañado se aparta, no se borra
+                note = "El archivo de este trabajo estaba dañado. Se ha abierto lo último que se guardó bien; el dañado queda en su carpeta."
             d = J.STORE.recover(self.cfg, pid, d, lambda: self._yes("Hay cambios de un cierre inesperado. ¿Los recupero?"))
         except (OSError, ValueError) as e:
             self._warn("No se ha podido abrir: " + self.says(e))
             return False
         self.open_doc(d, go)
+        if note:
+            self._info(note)
         return True
 
     def open_path(self, path: str) -> bool:
@@ -286,29 +347,41 @@ class Print3DView(QWidget):
             if os.path.normcase(os.path.dirname(head)) == os.path.normcase(os.path.abspath(J.STORE.projects_dir(self.cfg))):
                 return self.open_project(os.path.basename(head))
             try:
-                got = J.STORE.import_file(self.cfg, path)
+                got, note = BR.job(self.cfg, path)
             except (OSError, ValueError) as e:
                 self._warn("No se ha podido abrir: " + self.says(e))
                 return False
-            return self.open_project(got["id"])
+            return self.open_project(got, note=note)
         self.add_files([path])
         return True
 
-    def save_now(self) -> None:
+    def save_now(self) -> bool:
+        """False si no se ha podido: se dice una vez, se ve arriba y se sigue intentando."""
         self.save_timer.stop()
         if self.doc is None or self.hist is None or self.hist.saved == self.hist.cur:
-            return
+            return True
         try:
+            if not os.path.isdir(J.folder(self.cfg, self.doc)):      # movida o borrada con el trabajo abierto: no se hace otra vacía, sin las piezas
+                raise OSError("la carpeta de este trabajo ya no está en su sitio; si vuelve, se guarda sola")
             J.STORE.save(self.cfg, self.doc)
-            self.hist.saved = self.hist.cur
-            self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
         except OSError as e:
-            self.saved_lbl.setText("Sin guardar: " + claro(e))
+            was, self._unsaved = self._unsaved, claro(e)
+            self.saved_lbl.setText("Sin guardar: " + self._unsaved)
+            self.retry.start()
+            if not was and not self._quiet:
+                self._warn(f"No se ha podido guardar el trabajo: {self._unsaved}.\n\nPuedes seguir: PhootFlow lo vuelve a intentar.")
+            return False
+        self.retry.stop()
+        self.hist.saved, self._unsaved = self.hist.cur, ""
+        self.saved_lbl.setText("Guardado · " + time.strftime("%H:%M"))
+        return True
 
     def shutdown(self) -> None:
         self.run.stop()
         self.cards.keep()
+        self._unsaved = ""                                     # la última ocasión: si no se puede, se dice bien claro
         self.save_now()
+        self.retry.stop()
         self.stage.release_gl()
 
     def _rename(self) -> None:
@@ -318,19 +391,22 @@ class Print3DView(QWidget):
             self.commit("Cambiar el nombre")
 
     def duplicate(self) -> None:
-        self.save_now()
+        if not self._leave():
+            return
         try:
             self.open_doc(J.STORE.duplicate(self.cfg, self.doc))
         except OSError as e:
             self._warn("No se ha podido duplicar: " + claro(e))
 
     def save_version(self) -> None:
-        if self.doc is None:
+        if self.doc is None or not self._leave():
             return
-        self.save_now()
         name = self._text("Nombre de la versión:", time.strftime("%d-%m-%Y %H:%M")) if self.ask else "Versión"
         if name:
-            J.STORE.snapshot(self.cfg, self.doc, name)
+            try:
+                J.STORE.snapshot(self.cfg, self.doc, name)
+            except OSError as e:
+                self._warn("No se ha podido guardar la versión: " + claro(e))
 
     def versions(self) -> None:
         rows = J.STORE.versions(self.cfg, self.doc["id"])
@@ -339,7 +415,13 @@ class Print3DView(QWidget):
             return
         k = self._pick("Volver a la versión:", [f"{i + 1}. {time.strftime('%d-%m-%Y %H:%M', time.localtime(r['when']))}  {r['label']}" for i, r in enumerate(rows)])
         if k >= 0:
-            self.doc = J.STORE.restore_version(rows[k]["path"])
+            try:
+                got = J.STORE.restore_version(rows[k]["path"])
+            except (OSError, ValueError) as e:
+                self._warn("No se ha podido volver a esa versión: " + self.says(e))
+                return
+            self.doc = got
+            self._asked.clear()
             self.commit("Volver a una versión")
 
     def delete(self) -> None:
@@ -539,8 +621,10 @@ class Print3DView(QWidget):
         name = os.path.basename(path)
 
         def got(info):
-            units = None
-            if info["ask"]:
+            units, why, src = None, no_hollow, BR.stamp(path)
+            if info.pop("wax", False):
+                units, why = "mm", why or BR.WAX               # lo guardó Joyería: en mm y ya agrandada
+            elif info["ask"]:
                 from render3d import model_import as MI
                 keys = list(MI.UNITS)
                 k = self._pick(f"«{name}» no dice en qué unidades está. ¿Cuánto mide de verdad?",
@@ -548,15 +632,21 @@ class Print3DView(QWidget):
                 if k < 0:
                     return
                 units = keys[k]
-            self._bring("file:" + path, lambda: P.from_file(info, units=units), {"path": path}, name, no_hollow)
-        self.run.go("read:" + path, lambda: P.read(path), got, f"Abriendo {name}", lambda e: self._warn(f"No se ha podido abrir «{name}»: {self.says(e)}"))
+            self._bring("file:" + path, lambda: P.from_file(info, units=units), src, name, why)
+        self.run.go("read:" + path, lambda: {**P.read(path), "wax": BR.wax(self.cfg, path)}, got, f"Abriendo {name}", lambda e: self._warn(f"No se ha podido abrir «{name}»: {self.says(e)}"))
 
     def add_linked(self, row: dict) -> None:
         from render3d import link as LK
 
         from . import piece as P
         self._ready()
-        self._bring("link:" + row["path"], lambda: P.from_scene(LK.read(self.cfg, row)["scene"], row["name"]), {"path": row["path"], "module": row["project_name"]}, row["name"], "")
+        src = {"path": row["path"], "module": row["project_name"]}
+
+        def work():
+            got = LK.read(self.cfg, row)
+            src.update({k: got["source"][k] for k in ("kind", "project", "item", "sig") if got["source"].get(k)})
+            return P.from_scene(got["scene"], row["name"])
+        self._bring("link:" + row["path"], work, src, row["name"], "")
 
     def _bring(self, key: str, fn, source: dict, name: str, no_hollow: str) -> None:
         doc = self.doc
@@ -571,6 +661,9 @@ class Print3DView(QWidget):
                 return
             for x in pieces:
                 last = J.put(self.doc, x)
+                sig = J.signature(x)
+                if self.lost.pop(sig, None):                   # volver a añadirla la arregla: se mira otra vez
+                    self._asked.clear()
             self.cur = last["id"]
             self.commit("Añadir " + last["name"])
             if self.frame.current() == "panel":
@@ -706,14 +799,16 @@ class Print3DView(QWidget):
         """Los avisos que piden algo y que no se han dejado pasar."""
         return [i for i in (self.review_of(x) or {}).get("issues", ()) if i["level"] == "stop" or i["level"] == "risk" and i["key"] not in x["fine"]]
 
-    def _ask_for(self, key: str, fn, done, text: str) -> None:
+    def _ask_for(self, key: str, fn, done, text: str, sig: str = "") -> None:
         if key in self._asked:
             return
         self._asked.add(key)
 
         def bad(e):
             if isinstance(e, FileNotFoundError):
-                self.saved_lbl.setText(self.says(e))
+                self.lost[sig] = self.says(e)
+                self._refresh_strip()
+                self._show_page()
             else:
                 self.run.failed.emit(key, e)
         self.run.go(key, fn, done, text, bad)
@@ -727,21 +822,21 @@ class Print3DView(QWidget):
                 def drawn(img, sig=sig):
                     self.thumbs[sig] = U.pixmap(img, 2.0)
                     self._refresh_strip()
-                self._ask_for("draw:" + sig, lambda y=y: PI.draw(*self.mesh_of(y), THUMB[0] * 2, THUMB[1] * 2), drawn, f"Dibujando {name}")
+                self._ask_for("draw:" + sig, lambda y=y: PI.draw(*self.mesh_of(y), THUMB[0] * 2, THUMB[1] * 2), drawn, f"Dibujando {name}", sig)
             key = J.review_key(x, pr, mt)
             if self.facts.get(key) is None:
                 def seen(got, key=key):
                     self.facts.put(key, got)
                     self._refresh_strip()
                     self._show_page()
-                self._ask_for(key, lambda y=y: C.look(*self.mesh_of(y), pr, mt), seen, f"Revisando {name}")
+                self._ask_for(key, lambda y=y: C.look(*self.mesh_of(y), pr, mt), seen, f"Revisando {name}", sig)
             key = J.plastic_key(x, pr)
             if pr.get("kind") == "filament" and pr.get("nozzle_mm") and self.facts.get(key) is None:
                 def weighed(got, key=key):
                     self.facts.put(key, got)
                     self._show_page()
                 f = x["fill"]
-                self._ask_for(key, lambda y=y, f=dict(f): E.plastic(*self.mesh_of(y), f["walls"] * pr["nozzle_mm"], f["infill"]), weighed, f"Calculando el plástico de {name}")
+                self._ask_for(key, lambda y=y, f=dict(f): E.plastic(*self.mesh_of(y), f["walls"] * pr["nozzle_mm"], f["infill"]), weighed, f"Calculando el plástico de {name}", sig)
 
     def prims_for(self, x: dict, colored: bool, done) -> list | None:
         """Lo que se sube a la tarjeta: ya hecho, o None y `done()` cuando esté."""
@@ -808,7 +903,7 @@ class Print3DView(QWidget):
     def _refresh_strip(self) -> None:
         rows = []
         for x in self.doc["pieces"] if self.doc else ():
-            rows.append((x["id"], x["name"], f"×{x['qty']}", self.thumbs.get(J.signature(x)), bool(self.warns(x))))
+            rows.append((x["id"], x["name"], f"×{x['qty']}", self.thumbs.get(J.signature(x)), bool(self.warns(x)) or J.signature(x) in self.lost))
         n = sum(x["qty"] for x in self.doc["pieces"]) if self.doc else 0
         self.strip.title.setText(f"PIEZAS · {n}" if n else "PIEZAS")
         self.strip.set_items(rows, self.cur)
@@ -918,8 +1013,12 @@ class Print3DView(QWidget):
 
     def open_in_program(self) -> None:
         """Guarda el 3MF en la carpeta del trabajo y lo abre con el programa que Windows tenga para esos archivos."""
-        folder = os.path.join(J.folder(self.cfg, self.doc), "salidas")
-        os.makedirs(folder, exist_ok=True)
+        try:
+            folder = os.path.join(J.folder(self.cfg, self.doc), "salidas")
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            self._warn("No se ha preparado para imprimir. " + claro(e))
+            return
         base = ("".join(c for c in self.doc["name"] if c not in '<>:"/\\|?*').strip(" .") or "Bandeja") + (f" - bandeja {self.tray + 1}" if len(self.doc["trays"]) > 1 else "")
         path, n, key = os.path.join(folder, base + ".3mf"), 1, J.tray_key(self.doc, self.tray)
         while os.path.exists(path):

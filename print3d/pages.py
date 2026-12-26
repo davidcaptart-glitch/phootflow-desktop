@@ -147,7 +147,12 @@ class PiecesPage(StagePage):
         qty.set(x["qty"])
         qty.changed.connect(v.set_qty)
         r = v.review_of(x)
-        if r is None:
+        if gone := v.lost.get(J.signature(x)):
+            st.caption = ""
+            tell = U.Notice("bad", "Esta pieza no se puede leer", gone + ".", (("Quitar la pieza", v.remove),))
+        elif x["id"] in v.stale:
+            tell = U.Notice("warn", "El original ha cambiado", "Aquí sigue la que trajiste. Para imprimir la de ahora, quita esta y vuelve a añadirla.")
+        elif r is None:
             tell = U.Notice("info", "Revisando la pieza…", "Puedes seguir trabajando.")
         elif bad := v.warns(x):
             stop = any(i["level"] == "stop" for i in bad)
@@ -317,7 +322,11 @@ class ReviewPage(StagePage):
             v._info("Se abre desde la ventana de PhootFlow.")
             return
         folder = os.path.join(J.folder(v.cfg, v.doc), "salidas")
-        os.makedirs(folder, exist_ok=True)
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            v._warn("No se ha podido llevar a SCULPT: " + v.says(e))
+            return
         path = os.path.join(folder, "".join(c for c in x["name"] if c not in '<>:"/\\|?*').strip(" .") + " " + J.signature(x)[:6] + ".3mf")
         doc = v.doc
 

@@ -295,7 +295,9 @@ class TrayPage(StagePage):
         if lost:
             why = {(o["id"], o["copy"]): o["why"] for o in self.left}
             names = dict.fromkeys(J.piece(d, i)["name"] + (f": {why[(i, c)].lower()}" if (i, c) in why else "") for i, c in lost)
-            out.append(U.Notice("bad", f"{len(lost)} sin sitio", "; ".join(names), (("Colocarlas", lambda: self._try(J.put_new, "Colocar en la bandeja")),)))
+            big = {i for i, _c in lost if any(r["key"] == "fits" for r in (v.review_of(J.piece(d, i)) or {}).get("issues", ()))}
+            tip = ". Prueba otra postura en Revisar. Si no cabe en ninguna, hazla más pequeña o tráela en trozos" if big else ""
+            out.append(U.Notice("bad", f"{len(lost)} sin sitio", "; ".join(names) + tip, (("Colocarlas", lambda: self._try(J.put_new, "Colocar en la bandeja")),)))
         if v.tray < len(d["trays"]) and d["trays"][v.tray]:
             off, got = J.outside(d, v.tray, v.printer()), v.found_of(v.tray)
             if off:
