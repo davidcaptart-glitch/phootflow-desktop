@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import time
 import unittest
+import uuid
 
 from tests.licencias_pg import LEGADO, Pg, PgError, available, huella
 
@@ -1521,3 +1522,70 @@ class LicenciaPersonal018(unittest.TestCase):
         self.assertEqual(self.pcs_de_nueva(), "2")
         self.assertEqual(self.sql("select has_function_privilege('anon', 'licencia.licencia_personal(uuid)', "
                                   "'execute')"), "f")
+
+
+class Modulos3D019(unittest.TestCase):
+    """019: FORMS, SCULPT y RENDER en el catálogo; «todo» y PF-3D los dan; los founders ya aceptados los reciben."""
+    pg: Pg
+    TRES = ("environment.forms.access", "environment.sculpt.access", "environment.render.access")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-019")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="015")
+        cls.pg.apply("018_licencia_personal_pcs.sql")
+        cls.todo = cls.founder(["todo"])
+        cls.tres_d = cls.founder(["PF-3D"])
+        cls.pho = cls.founder(["PF-PHO"])
+        cls.pf_all = cls.pg.sql("select derechos::text from public.composiciones where producto = 'PF-ALL' "
+                                "order by version desc limit 1")
+        cls.pg.apply("019_modulos_3d.sql")
+
+    @classmethod
+    def founder(cls, opciones):
+        uid = cls.pg.user()
+        correo = cls.pg.sql(f"select email from auth.users where id = '{uid}'")
+        h = uuid.uuid4().hex * 2
+        ops = "array[" + ",".join(f"'{o}'" for o in opciones) + "]"
+        cls.pg.sql(f"select licencia.founder_invitar('{correo}', {ops}, null, '', '{h}', now() + interval '7 days', 't')")
+        return json.loads(cls.pg.sql(f"select licencia.founder_aceptar('{uid}', '{h}')"))["licencia"]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def vivos(self, lid):
+        return set(filter(None, self.sql(f"select string_agg(derecho, ',') from public.concesiones where licencia_id = "
+                                         f"'{lid}' and (hasta is null or hasta > now())").split(",")))
+
+    def test_todo_y_3d_los_tienen_photography_no(self):
+        self.assertTrue(set(self.TRES) <= self.vivos(self.todo))
+        self.assertTrue(set(self.TRES) <= self.vivos(self.tres_d))
+        self.assertFalse(set(self.TRES) & self.vivos(self.pho))
+        self.assertEqual(len(self.vivos(self.todo)), int(self.sql("select count(*) from public.derechos where activo")))
+
+    def test_pf_all_y_la_prueba_no_cambian(self):
+        self.assertEqual(self.sql("select derechos::text from public.composiciones where producto = 'PF-ALL' "
+                                  "order by version desc limit 1"), self.pf_all)
+        r = json.loads(self.sql(f"select licencia.prueba_empezar('{self.pg.user()}', '{huella()}', null)"))
+        self.assertEqual(r["dias"], 30)
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+    def test_down_y_otra_vez(self):
+        self.pg.apply("019_modulos_3d_down.sql")
+        try:
+            self.assertFalse(set(self.TRES) & self.vivos(self.todo))
+            self.assertFalse(set(self.TRES) & self.vivos(self.tres_d))
+            self.assertEqual(self.sql("select count(*) from public.composiciones where nota like '019%'"), "0")
+        finally:
+            self.pg.apply("019_modulos_3d.sql")
+            self.pg.apply("019_modulos_3d.sql")                  # idempotente
+        self.assertTrue(set(self.TRES) <= self.vivos(self.todo))
+        self.assertEqual(self.sql("select count(*) from public.composiciones where nota like '019%'"), "1")
