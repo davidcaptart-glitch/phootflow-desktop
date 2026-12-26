@@ -160,10 +160,57 @@ def pending_uploads(cfg_dir: str) -> tuple[int, int]:
 def people(cfg_dir: str):
     """El motor de usuarios de `storage` si ya existe y está disponible; si no, None y cambiar de usuario no sale."""
     try:
+        from storage import home as H
         from storage import people as PE
-        return PE if PE.available(cfg_dir) else None
+        same = os.path.normcase(os.path.abspath(cfg_dir)) == os.path.normcase(os.path.abspath(H.data()))
+        return PE if same and PE.available(cfg_dir) else None        # solo con los datos de la persona activa
     except Exception:  # noqa: BLE001
         return None
+
+
+# lo que PhootFlow crea solo al abrirse: no dice que alguien haya trabajado aquí
+AUTO = ("modelos", "errores", "historial", "ia", "online", "insights", "herramientas", "motores", "perfiles",
+        "perfiles_lente", "perfiles_icc", "biblioteca", "usuarios")
+TRACES = ("drive_token.bin", "drive_token.json", "almacenamiento.json", os.path.join("biblioteca", "sesiones_events.json"))
+
+
+def has_work(base: str) -> bool:
+    """¿Alguien ha trabajado ya aquí? Algún archivo en las carpetas de trabajo, una nube conectada o sesiones de Events. En
+    un equipo recién estrenado, no: así no se pregunta «¿es tuyo?» por los archivos de la propia sesión."""
+    if any(os.path.isfile(os.path.join(base, t)) for t in TRACES):
+        return True
+    try:
+        dirs = [e.path for e in os.scandir(base) if e.is_dir() and e.name not in AUTO and not e.name.startswith(".")]
+    except OSError:
+        return False
+    return any(files for d in dirs for _r, _d, files in os.walk(d))
+
+
+def unclaimed(cfg_dir: str) -> bool:
+    """¿Hay trabajo de antes que nadie ha dicho que sea suyo? También si ya se preguntó a otra persona y dijo que no."""
+    from storage import home as H
+    PE = people(cfg_dir)
+    return bool(PE and not H.users().get("first") and has_work(H.base()))
+
+
+def when(ts: float, now: float | None = None) -> str:
+    """«Entró hoy», «Entró el martes», «Entró el 3 de mayo»."""
+    now = time.time() if now is None else now
+    t, n = time.localtime(ts), time.localtime(now)
+    if t[:3] == n[:3]:
+        return "Entró hoy"
+    if 0 <= now - ts < 6 * 86400:
+        return "Entró el " + ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")[t.tm_wday]
+    return "Entró el " + day(ts, now)
+
+
+def left_to_upload(cfg_dir: str) -> tuple[int, int]:
+    """(archivos, bytes) que faltan por subir, contando los cambios del modo Nube. Mira el disco: siempre en un hilo."""
+    PE = people(cfg_dir)
+    if PE is None:
+        return pending_uploads(cfg_dir)
+    p = PE.pending(cfg_dir)
+    return p["files"], p["bytes"]
 
 
 def account_state(cfg_dir: str, account=None) -> tuple[str, str, str]:
@@ -197,6 +244,9 @@ def snapshot(cfg_dir: str, name: str = "", offline: bool = False, *, licence=Non
     cloud, has = cloud_row(cfg_dir, state)
     copies = copies_row(state, offline, _mirror(), now)
     acc, who, mail = account_state(cfg_dir, account)
+    PE = people(cfg_dir) if acc != NO_SERVER else None
+    if PE and has and (why := PE.may_upload(cfg_dir)):
+        copies = Row("copies", OFF, "Tu nube espera", why)
     rows = [lic, cloud] + ([copies] if copies else [])
     if lic.dot == WARN or cloud.dot == WARN or acc == REVOKED:
         dot = WARN

@@ -1,17 +1,21 @@
 """Las pantallas de la cuenta que salen del usuario de arriba a la derecha (D-448, lámina Usuario), solo con servidor de
 cuentas configurado: la de entrar al abrir (`EntryDialog`, en lugar de pedir la clave a secas), entrar desde el menú,
-sesión caducada, sin conexión y salir con copias pendientes. La contraseña nunca se escribe aquí: siempre el navegador.
+sesión caducada, sin conexión, salir con copias pendientes, «¿Quién va a trabajar?» y «Este trabajo, ¿es tuyo?». La contraseña nunca se escribe aquí: siempre el navegador.
 
 `Screens(ctl)` se engancha a `usuario_ui.Ctl`: `entries(snap)` = lo que añade al menú y `do(clave)` = lo que hace."""
 from __future__ import annotations
 
+import os
+import shutil
+import sys
+import tempfile
 import threading
 import time
 import webbrowser
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QPixmap
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QStackedWidget,
+from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 import cuenta_phootflow as CP
@@ -33,6 +37,9 @@ QPushButton#usChoice:hover, QPushButton#usChoice:focus {{ border: 1px solid {T.A
 QPushButton#usChoiceMain {{ border: 0; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT},
     stop:1 {T.VIOLET}); }}
 QPushButton#usChoiceMain:focus {{ border: 2px solid {T.TEXT_STRONG}; }}
+QPushButton#usPerson {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
+QPushButton#usPerson:hover, QPushButton#usPerson:focus {{ border: 1px solid {T.TEXT_SOFT}; }}
+QPushButton#usPerson:checked {{ border: 2px solid {T.ACCENT}; }}
 QLabel#usChoiceT {{ color: {T.TEXT_STRONG}; font-size: 13.5px; font-weight: 600; background: transparent; }}
 QLabel#usChoiceS {{ color: {T.TEXT_SOFT}; font-size: 12px; background: transparent; }}
 """
@@ -231,6 +238,7 @@ class EntryDialog(QDialog):
             return self.say(r.mensaje)
         if self.settings is not None:
             self.settings.setValue("entrada/other_pc", bool(self.other))
+        first_person(self.acc)
         self.accept()
 
     def _ask_key(self) -> bool:
@@ -312,7 +320,7 @@ class LeaveDialog(QDialog):
         self.head = _label(f"{'Falta' if pending == 1 else 'Faltan'} {U.files(pending)} por subir", "usHead", True)
         v.addWidget(self.head)
         mb = f"Son {max(1, round(size / 1e6))} MB. " if size else ""
-        self.body = _label(mb + "Si sales ahora se quedan en este equipo y se suben más adelante. No se borra nada.",
+        self.body = _label(mb + "Si sales ahora se quedan en este equipo y se suben cuando vuelvas a entrar. No se borra nada.",
                            "usBody")
         v.addWidget(self.body)
         self.bar = QProgressBar()
@@ -336,10 +344,12 @@ class LeaveDialog(QDialog):
         if ctl.offline:
             self.b_up.setEnabled(False)
             self.body.setText("No hay conexión, así que ahora no se pueden subir. Se quedan en este equipo y se suben "
-                              "más adelante. No se borra nada.")
+                              "cuando vuelvas a entrar. No se borra nada.")
         self.timer = QTimer(self)
-        self.timer.timeout.connect(lambda: ctl.watch.ask())
-        ctl.watch.ready.connect(self._news)
+        self.timer.timeout.connect(self._count)
+        self.bridge = _Bridge()
+        self.bridge.done.connect(self._counted)
+        self.counting = False
 
     def upload(self) -> None:
         self.uploading = True
@@ -353,16 +363,23 @@ class LeaveDialog(QDialog):
         threading.Thread(target=go, daemon=True, name="usuario-subir").start()
         self.timer.start(1500)
 
-    def _news(self, s: U.Snapshot) -> None:
-        if not self.uploading:
+    def _count(self) -> None:
+        if not self.counting:                      # contar puede tardar más que el reloj: de uno en uno
+            self.counting = True
+            self.bridge.run("count", lambda c=self.ctl.cfg: (U.left_to_upload(c)[0], sum(
+                why != "En espera" for _p, why in U.missing(c))))
+
+    def _counted(self, _task: str, r, error) -> None:
+        self.counting = False
+        if not self.uploading or error is not None:
             return
-        self.bar.setValue(max(0, self.total - s.pending))
-        bad = next((r for r in s.rows if r.kind == "copies" and r.title.startswith("No se ha")), None)
-        if s.pending:
-            self.head.setText(f"{'Falta' if s.pending == 1 else 'Faltan'} {U.files(s.pending)} por subir")
-        elif bad is not None:
+        n, bad = r
+        self.bar.setValue(max(0, self.total - n))
+        if n:
+            self.head.setText(f"{'Falta' if n == 1 else 'Faltan'} {U.files(n)} por subir")
+        elif bad:
             self._stop()
-            self.head.setText(bad.title)
+            self.head.setText(f"No se {'ha' if bad == 1 else 'han'} podido copiar {U.files(bad)}")
             self.body.setText("Siguen en este equipo. Puedes salir igual o ver cuáles son en tu menú.")
         else:
             self.accept()
@@ -375,11 +392,146 @@ class LeaveDialog(QDialog):
     def done(self, r: int) -> None:
         self.uploading = False
         self.timer.stop()
-        try:
-            self.ctl.watch.ready.disconnect(self._news)
-        except (RuntimeError, TypeError):
-            pass
         super().done(r)
+
+
+# ------------------------------------------------------------------ las personas del equipo (D-447)
+OTHER = "+"                  # «Otra persona»
+
+
+def first_person(acc) -> bool:
+    """La primera persona que entra en un equipo sin trabajo de antes se queda con la carpeta de siempre, sin preguntar."""
+    try:
+        PE = U.people(acc.cfg_dir)
+        p = acc.person()
+        if PE is None or p is None or PE.current(acc.cfg_dir) or U.unclaimed(acc.cfg_dir):
+            return False
+        PE.adopt(acc.cfg_dir, p.id, p.name or p.email.split("@")[0], True)
+        return True
+    except Exception:  # noqa: BLE001 - no deja a nadie sin entrar
+        return False
+
+
+def relaunch() -> None:
+    """Abre PhootFlow otra vez; la ventana de ahora ya se ha cerrado."""
+    if getattr(sys, "frozen", False):
+        import subprocess
+        import updater
+        subprocess.Popen([sys.executable], creationflags=updater._DETACHED, close_fds=True)
+    else:
+        import updater
+        updater.restart_source()
+
+
+class Person(QPushButton):
+    def __init__(self, key: str, name: str, sub: str):
+        super().__init__()
+        import usuario_ui as UU
+        self.key, self.name = key, name
+        self.setObjectName("usPerson")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.setAccessibleName(f"{name}. {sub}")
+        self.setFixedSize(178, 148)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 16, 10, 12)
+        v.setSpacing(3)
+        a = UU.Avatar("+" if key == OTHER else next((c.upper() for c in name if c.isalnum()), ""), 50)
+        a.setAttribute(Qt.WA_TransparentForMouseEvents)
+        v.addWidget(a, 0, Qt.AlignHCenter)
+        v.addSpacing(6)
+        for t, n in ((name, "usChoiceT"), (sub, "usChoiceS")):
+            lb = QLabel(self.fontMetrics().elidedText(t, Qt.ElideRight, 150))
+            lb.setObjectName(n)
+            lb.setTextFormat(Qt.PlainText)
+            lb.setAlignment(Qt.AlignCenter)
+            lb.setAttribute(Qt.WA_TransparentForMouseEvents)
+            v.addWidget(lb)
+
+
+class PeopleDialog(QDialog):
+    """«¿Quién va a trabajar?»: se elige y se confirma en el navegador. Aquí no cambia nada."""
+
+    def __init__(self, people: list, current: str | None, me: str, left: tuple = (0, 0), parent=None):
+        super().__init__(parent)
+        self.me = me
+        self.setWindowTitle("Cambiar de usuario")
+        self.setStyleSheet(QSS)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(26, 22, 26, 20)
+        v.setSpacing(14)
+        v.addWidget(_label("¿Quién va a trabajar?", "usBig"))
+        g = QGridLayout()
+        g.setSpacing(12)
+        self.cards = [Person(p["id"], p["name"], "Trabaja ahora" if p["id"] == current else U.when(p["last"])) for p in people]
+        self.cards.append(Person(OTHER, "Otra persona", "Entrar con su cuenta"))
+        for i, c in enumerate(self.cards):
+            g.addWidget(c, i // 3, i % 3, Qt.AlignLeft)
+            c.setEnabled(c.key != current)
+            c.toggled.connect(lambda _on: self._say())
+        v.addLayout(g)
+        self.text = _label("", "usBody")
+        v.addWidget(self.text)
+        n, _size = left
+        self.left = _label(f"{'Falta' if n == 1 else 'Faltan'} {U.files(n)} por subir a tu nube. "
+                           f"{'Se queda' if n == 1 else 'Se quedan'} en este equipo y se {'sube' if n == 1 else 'suben'} cuando vuelvas a entrar.", "usHead", True)
+        self.left.setVisible(bool(n))
+        v.addWidget(self.left)
+        h = QHBoxLayout()
+        h.setSpacing(10)
+        self.b_go = _primary("Seguir en el navegador")
+        self.b_go.clicked.connect(self.accept)
+        self.b_no = CU._button("Cancelar", "cuLink")
+        self.b_no.clicked.connect(self.reject)
+        h.addWidget(self.b_go)
+        h.addWidget(self.b_no)
+        h.addStretch(1)
+        v.addLayout(h)
+        self.cards[next(i for i, c in enumerate(self.cards) if c.isEnabled())].setChecked(True)
+        self._say()
+
+    def chosen(self) -> Person | None:
+        return next((c for c in self.cards if c.isChecked()), None)
+
+    def _say(self) -> None:
+        c = self.chosen()
+        if c is None:
+            return
+        who = "esa persona" if c.key == OTHER else c.name
+        self.text.setText(f"Se guarda y se cierra lo de {self.me or 'ahora'}, y PhootFlow se abre otra vez con lo de {who}. Antes, "
+                          f"{who} confirma en el navegador que es su cuenta.")
+
+
+class AskDialog(QDialog):
+    """Una pregunta con sus respuestas en botones; `answer` = la clave de la que se pulsa, o "" si se cierra."""
+
+    def __init__(self, title: str, head: str, body: str, answers, parent=None):
+        super().__init__(parent)
+        self.answer = ""
+        self.setWindowTitle(title)
+        self.setStyleSheet(QSS)
+        self.setFixedWidth(480)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(26, 22, 26, 20)
+        v.setSpacing(12)
+        self.head, self.body = _label(head, "usBig"), _label(body, "usBody")
+        v.addWidget(self.head)
+        v.addWidget(self.body)
+        h = QHBoxLayout()
+        h.setSpacing(10)
+        self.buttons = {}
+        for i, (key, text) in enumerate(answers):
+            b = _primary(text) if i == 0 else CU._button(text)
+            b.clicked.connect(lambda _=False, k=key: self._pick(k))
+            h.addWidget(b)
+            self.buttons[key] = b
+        h.addStretch(1)
+        v.addLayout(h)
+
+    def _pick(self, key: str) -> None:
+        self.answer = key
+        self.accept()
 
 
 # ------------------------------------------------------------------ lo que se engancha al menú
@@ -398,6 +550,9 @@ class Screens(QObject):
         self.wait: CU.WaitDialog | None = None
         self.leave: LeaveDialog | None = None
         self.card: Card | None = None
+        self.dialog: QDialog | None = None         # «¿Quién va a trabajar?» o «¿es tuyo?»
+        self.asked = ""                            # a quién se le ha preguntado ya de quién es esto
+        self.relaunch = relaunch
         self.told = ""                             # qué aviso se ha enseñado ya (una vez cada uno)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.check)
@@ -409,14 +564,18 @@ class Screens(QObject):
     def entries(self, s: U.Snapshot) -> list[tuple[str, str]]:
         if s.account == U.SIGNED_IN:
             out = [("my_account", "Mi cuenta ↗")] if CU.web_url(self.ctl.cfg) else []
-            return out + [("settings", "Ajustes…"), ("leave", "Salir")]
+            change = [("change", "Cambiar de usuario…")] if U.people(self.ctl.cfg) else []
+            return out + [("settings", "Ajustes…")] + change + [("leave", "Salir")]
         out = [("enter", "Volver a entrar" if s.account == U.REVOKED else "Entrar")]
         if s.account == U.SIGNED_OUT and CU.web_url(self.ctl.cfg):
             out.append(("create", "Crear cuenta ↗"))
+        PE = U.people(self.ctl.cfg)
+        if PE and len(PE.people(self.ctl.cfg)) > 1:
+            out.append(("change", "Cambiar de usuario…"))
         return out + [("other_pc", "Ya uso PhootFlow en otro equipo…"), ("settings", "Ajustes…")]
 
     def do(self, key: str) -> bool:
-        fn = {"enter": self.enter, "leave": self.ask_leave,
+        fn = {"enter": self.enter, "leave": self.ask_leave, "change": self.ask_change,
               "create": lambda: self.open_url(CU.web_url(self.ctl.cfg, "/registro")),
               "my_account": lambda: self.open_url(CU.web_url(self.ctl.cfg))}.get(key)
         if fn is None:
@@ -444,7 +603,7 @@ class Screens(QObject):
         if self.busy:
             return
         self.busy = True
-        self.bridge.run("pending", lambda: U.pending_uploads(self.ctl.cfg))   # lo de ahora, no lo del último repaso
+        self.bridge.run("pending", lambda: U.left_to_upload(self.ctl.cfg))   # lo de ahora, no lo del último repaso
 
     def _leave(self, n: int, size: int) -> None:
         if n:
@@ -458,6 +617,137 @@ class Screens(QObject):
         self.busy = True
         self.bridge.run("sign_out", self.acc.sign_out)
 
+    # ---- cambiar de usuario
+    def ask_change(self) -> None:
+        if self.busy or U.people(self.ctl.cfg) is None:
+            return
+        self.busy = True
+        self.bridge.run("change", lambda: U.left_to_upload(self.ctl.cfg))
+
+    def _people(self, left: tuple) -> None:
+        PE = U.people(self.ctl.cfg)
+        d = self.dialog = PeopleDialog(PE.people(self.ctl.cfg), PE.current(self.ctl.cfg), self.ctl.snap.name, left, self.shell)
+        d.finished.connect(lambda r, d=d: r == QDialog.Accepted and self.confirm(d.chosen()))
+        d.open()
+
+    def confirm(self, who: Person) -> None:
+        """La persona entra en el navegador en una carpeta aparte: si se cancela, la de ahora sigue como estaba."""
+        from storage import home as H
+        if self.busy:
+            return
+        self.busy = True
+        base = os.path.join(H.base(), H.USERS_DIR)
+        os.makedirs(base, exist_ok=True)
+        stage = tempfile.mkdtemp(prefix=".entrando-", dir=base)
+        acc = CP.Account(stage, self.acc.server, browser=self._browser)
+        acc.tells = False
+        self.wait = CU.WaitDialog(self.shell, CP.SIGN_IN_TIMEOUT)
+        c = self.wait.cancel
+        self.stage = (acc, who.key, who.name)
+        self.bridge.run("confirm", lambda: acc.sign_in(cancel=c))
+        self.wait.open()
+
+    def _drop_stage(self, close: bool = True) -> None:
+        """Fuera la carpeta de paso; la sesión que no se va a usar se cierra también en el servidor."""
+        acc, self.stage = self.stage[0], None
+
+        def go():
+            try:
+                if close:
+                    acc.sign_out(_quiet=True)
+            finally:
+                shutil.rmtree(acc.cfg_dir, ignore_errors=True)
+        threading.Thread(target=go, daemon=True, name="usuario-paso").start()
+
+    def _confirmed(self, p: CP.Person) -> None:
+        from storage import home as H
+        PE = U.people(self.ctl.cfg)
+        _acc, key, name = self.stage
+        uid, mine = H._safe(p.id), p.name or p.email.split("@")[0]
+        if uid == PE.current(self.ctl.cfg):
+            self._drop_stage()
+            return self._info("Cambiar de usuario", f"En el navegador ha entrado {mine}, que ya está trabajando. Para entrar con otra "
+                              "cuenta, cierra antes esa sesión en la web de la cuenta.")
+        if key not in (OTHER, uid):
+            return self._ask("Cambiar de usuario", f"Ha entrado {mine}", f"Habías elegido a {name}. ¿Abrir PhootFlow con lo de {mine}?",
+                             [("go", f"Abrir lo de {mine}"), ("", "Cancelar")],
+                             lambda a: self._own_or_go(uid, mine) if a else self._drop_stage())
+        self._own_or_go(uid, mine)
+
+    def _own_or_go(self, uid: str, name: str) -> None:
+        """Una persona nueva y trabajo de antes sin dueño: puede ser suyo."""
+        PE = U.people(self.ctl.cfg)
+        if U.unclaimed(self.ctl.cfg) and uid not in {x["id"] for x in PE.people(self.ctl.cfg)}:
+            return self._ask_own(name, lambda a: self.move(uid, name, a == "mine") if a else self._drop_stage())
+        self.move(uid, name, None)
+
+    def _ask_own(self, name: str, then) -> None:
+        self._ask("PhootFlow", "Este trabajo, ¿es tuyo?", f"En este equipo ya hay trabajo hecho antes de usar cuentas. Si es tuyo, "
+                  f"{name}, sigues con él. Si no, empiezas con lo tuyo aparte: no se borra ni se cambia nada, y espera a su dueño.",
+                  [("mine", "Es mío"), ("apart", "No es mío")], then)
+
+    def _ask(self, title: str, head: str, body: str, answers, then) -> None:
+        d = self.dialog = AskDialog(title, head, body, answers, self.shell)
+        d.finished.connect(lambda _r, d=d: then(d.answer))
+        d.open()
+
+    def move(self, uid: str, name: str, mine: bool | None) -> bool:
+        """Guarda y cierra, deja puesta a la otra persona con su sesión y abre PhootFlow otra vez. Si la ventana no se cierra
+        (hay algo sin guardar y se cancela), no cambia nada."""
+        from storage import home as H
+        from storage import people as PE
+        cfg, staged = self.ctl.cfg, getattr(self, "stage", None)
+        acc = staged[0] if staged else self.acc
+        if not self.shell.close():
+            if staged:
+                self._drop_stage()
+            return False
+        text = ""
+        try:
+            root = PE.switch(cfg, uid, name) if mine is None else PE.adopt(cfg, uid, name, mine)
+            os.makedirs(root, exist_ok=True)
+            src, dst = os.path.join(acc.cfg_dir, CP.SECRET), os.path.join(root, CP.SECRET)
+            if os.path.exists(src) and os.path.normcase(src) != os.path.normcase(dst):
+                old = CP.Account(root, acc.server)
+                old.tells = False
+                if old.status() == CP.SIGNED_IN:
+                    old.sign_out(_quiet=True)              # un equipo, una sesión por persona
+                os.replace(src, dst)
+        except Exception as e:  # noqa: BLE001 - la ventana ya está cerrada: se abre otra vez pase lo que pase
+            from textos import claro
+            text = claro(e)
+        if staged:
+            self.stage = None
+            shutil.rmtree(acc.cfg_dir, ignore_errors=True)
+        if text:
+            self._info("Cambiar de usuario", f"No se ha podido cambiar: {text}. PhootFlow se abre otra vez.")
+        self.relaunch()
+        return not text
+
+    def settle(self) -> None:
+        """Quien acaba de entrar, ¿de quién es lo que hay abierto? Se pregunta una vez cada vez que se abre PhootFlow."""
+        from storage import home as H
+        PE, p = U.people(self.ctl.cfg), self.acc.person()
+        if PE is None or p is None or self.busy or self.asked == p.id or (self.dialog is not None and self.dialog.isVisible()):
+            return
+        uid, name, cur = H._safe(p.id), p.name or p.email.split("@")[0], PE.current(self.ctl.cfg)
+        if cur == uid:
+            return
+        self.asked = p.id
+        if cur is None:
+            if not U.unclaimed(self.ctl.cfg):
+                first_person(self.acc)
+                return
+            return self._ask_own(name, lambda a: self._mine(uid, name) if a == "mine" else a and self.move(uid, name, False))
+        owner = next((x["name"] for x in PE.people(self.ctl.cfg) if x["id"] == cur), "otra persona")
+        self._ask("PhootFlow", f"Hola, {name}", f"Lo que hay abierto es de {owner}, y no se sube a tu nube. ¿Abrir PhootFlow con lo tuyo? "
+                  f"Lo de {owner} se guarda y se queda como está.", [("go", "Abrir lo mío"), ("leave", "Salir de mi cuenta")],
+                  lambda a: self.move(uid, name, None) if a == "go" else a and self.sign_out())
+
+    def _mine(self, uid: str, name: str) -> None:
+        U.people(self.ctl.cfg).adopt(self.ctl.cfg, uid, name, True)
+        self.ctl.watch.ask()
+
     # ---- la sesión y la conexión
     def check(self) -> None:
         if not self.busy and not self.ctl.offline:
@@ -467,6 +757,8 @@ class Screens(QObject):
             self.bridge.run("check", go)
 
     def news(self, s: U.Snapshot) -> None:
+        if s.account == U.SIGNED_IN:
+            self.settle()
         state = "revoked" if s.account == U.REVOKED else "offline" if self.ctl.offline else ""
         if state == self.told:
             return
@@ -497,13 +789,17 @@ class Screens(QObject):
         self.busy = False
         if task == "pending":
             return self._leave(*(r or (self.ctl.snap.pending, 0)))
-        if task == "enter" and self.wait is not None:
+        if task == "change":
+            return self._people(r or (0, 0))
+        if task in ("enter", "confirm") and self.wait is not None:
             d, self.wait = self.wait, None
             d.timer.stop()
             d.done(QDialog.Accepted if error is None else QDialog.Rejected)
         text = "" if isinstance(error, CP.Cancelled) else CU.AccountBox._text(task, r, error)
         if text:
             self._info("Tu cuenta", text)
+        if task == "confirm":
+            return self._confirmed(r) if error is None else self._drop_stage(False)
         self.ctl.watch.ask()
 
     def _info(self, title: str, text: str) -> None:        # se sustituye en las pruebas

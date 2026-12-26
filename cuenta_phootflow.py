@@ -436,6 +436,7 @@ class Account:
         self.revoked_reason = ""
         self._mono = None                  # (refresh_token, caducidad monótona) de lo renovado en este proceso
         self._last_refresh = -1e9
+        self.tells = True                  # avisa a storage de entrar y salir; no, al confirmar a otra persona (usuario_cuenta_ui)
         self.listeners: list = []          # f(evento): signed_in, signed_out, revoked, refreshed, device,
                                            # account_changed (otra persona: COLLABORATION olvida lo de la anterior)
 
@@ -525,7 +526,8 @@ class Account:
             self._store(tok, None)
             self._revoked = False
         self._emit("signed_in")
-        _storage("signed_in", self.cfg_dir)              # la dueña: su nube sigue; otra persona: nada (D-448)
+        if self.tells:
+            _storage("signed_in", self.cfg_dir)          # la dueña: su nube sigue; otra persona: nada (D-448)
         if before and (before.get("person") or {}).get("id") != new_id:
             self._emit("account_changed")
         try:
@@ -735,7 +737,8 @@ class Account:
                         told = False
         if not _quiet:
             self._emit("signed_out")
-        _storage("signed_out", self.cfg_dir)             # D-448: la nube de estos datos para en el acto
+        if self.tells:
+            _storage("signed_out", self.cfg_dir)             # D-448: la nube de estos datos para en el acto
         return told
 
     def sign_out_everywhere(self) -> None:
