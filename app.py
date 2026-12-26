@@ -4936,6 +4936,9 @@ def main():
     EU.install_qt_handler()
     if not LIC.ensure():
         sys.exit(0)
+    import usuario_clave_ui as UK           # la clave de este equipo (D-449): sin llave, no hace nada
+    if not UK.at_start(CFG_DIR, any(os.path.isfile(a) for a in sys.argv[1:])):
+        sys.exit(0)
     m = Shell()
     m.show()
     m._errores = EU.install(m)              # avisos, y el del cierre en seco de la vez anterior

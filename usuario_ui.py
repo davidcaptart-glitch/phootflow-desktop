@@ -327,6 +327,7 @@ class Ctl(QObject):
         self.snap = U.Snapshot()
         self.closed_at = 0.0
         self.offline = False
+        self.lock = None               # la clave de este equipo (usuario_clave_ui); sin llave no se ve
         self.account = None            # las pantallas de la cuenta (usuario_cuenta_ui), solo con servidor
         self.button = UserButton()
         self.menu = Menu(self)
@@ -378,6 +379,13 @@ class Ctl(QObject):
             self._place()
 
     def entries(self) -> list[tuple[str, str]]:
+        out = self._entries()
+        if self.lock is not None:
+            at = next((i for i, (k, _t) in enumerate(out) if k == "settings"), len(out) - 1) + 1
+            out[at:at] = self.lock.entries()
+        return out
+
+    def _entries(self) -> list[tuple[str, str]]:
         out = [] if self.snap.name else [("name", "Pon tu nombre…")]
         if self.snap.account != U.NO_SERVER and self.account is not None:
             return out + self.account.entries(self.snap)
@@ -424,6 +432,8 @@ class Ctl(QObject):
     # ---- hacer
     def do(self, key: str) -> None:
         import settings_link as SL
+        if key == "lock" and self.lock is not None:
+            return self.lock.lock()
         if self.account is not None and self.account.do(key):
             return
         if key == "copies":
@@ -469,6 +479,8 @@ def install(shell, cfg_dir: str, read=None) -> Ctl:
     try:
         import usuario_cuenta_ui
         usuario_cuenta_ui.install(ctl)         # con servidor de cuentas: entrar, salir, sesión caducada
+        import usuario_clave_ui
+        usuario_clave_ui.install(ctl)          # apagado hasta que cifre (storage.vault.ENABLED)
     except Exception:  # noqa: BLE001
         import traceback
         traceback.print_exc()

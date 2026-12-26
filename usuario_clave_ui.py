@@ -1,0 +1,711 @@
+"""La clave de este equipo (D-449/D-450, lámina Desbloqueo) sobre `storage.vault`: pedirla al abrir, crearla, el código de
+recuperación, la clave olvidada y bloquear a mano o cuando se bloquea Windows.
+
+**No se ve nada mientras `storage.vault.ENABLED` sea False** (`ready`): una clave que no cifra engañaría. Falta, y es de
+storage: cifrar lo que ya hay (de ahí saldrá el botón de activarla) y apartar lo que no se puede abrir.
+
+- `at_start(cfg, opening)` desde `app.main`, antes del Shell: True = seguir; False = no se ha abierto.
+- `install(ctl)` desde `usuario_ui.install`: `Lock` = «Bloquear» del menú, Windows bloqueado y el tiempo sin usarlo.
+- `KeyDialog.create_for(...)`: crear la clave (lo llamará la activación).
+
+Bloqueado: `Cover` tapa cada ventana (también las sueltas y las que salgan después) y el diálogo de la clave no se cierra sin
+ella. Lo que se exporta o se copia sigue."""
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+
+from PySide6.QtCore import (QAbstractNativeEventFilter, QCoreApplication, QEvent, QMimeData, QObject, Qt, QTimer,
+                            Signal)
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+import cuenta_ui as CU
+import theme as T
+import usuario as U
+import usuario_cuenta_ui as UC
+
+CODE_PENDING = "codigo_pendiente"     # se creó un código y no se llegó a confirmar que se guardó: se da otro
+AFTER_KEY = "security/lock_after"     # minutos sin usar el equipo; 0 = no
+AFTER = (0, 5, 15, 30)
+QSS = UC.QSS + f"""
+QLineEdit#ukField {{ background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; border: 1px solid {T.EDGE}; border-radius: 8px;
+    padding: 9px 13px; font-size: 14px; }}
+QLineEdit#ukField:focus {{ border: 1px solid {T.ACCENT}; }}
+QLineEdit#ukField[warn="true"] {{ border: 1px solid {T.WARN}; }}
+QLabel#ukCode {{ color: {T.TEXT_STRONG}; font-family: Consolas; font-size: 20px; font-weight: 600; background: transparent;
+    border: 1px dashed {T.VIOLET}; border-radius: 9px; padding: 14px; }}
+QLabel#ukWarn {{ color: {T.WARN}; font-size: 12.5px; background: transparent; }}
+QLabel#ukOk {{ color: {T.OK}; font-size: 12.5px; background: transparent; }}
+QCheckBox {{ color: {T.TEXT_SOFT}; font-size: 12.5px; background: transparent; }}
+"""
+_VAULTS: dict = {}
+
+
+# ------------------------------------------------------------------ la llave de cada persona
+def vault_of(cfg_dir: str, person: str | None = None):
+    """La misma llave (abierta o cerrada) para todo el programa."""
+    from storage import people as PE
+    from storage import vault as V
+    k = os.path.normcase(os.path.abspath(cfg_dir))
+    if k not in _VAULTS:
+        _VAULTS[k] = V.Vault(cfg_dir, person if person is not None else PE.current(cfg_dir) or "")
+    return _VAULTS[k]
+
+
+def ready(cfg_dir: str) -> bool:
+    """¿Hay que pedir la clave de esta carpeta? Sin archivo de llave no se importa ni `cryptography`."""
+    if not os.path.isfile(os.path.join(cfg_dir, "llave.json")):
+        return False
+    from storage import vault as V
+    return V.ENABLED
+
+
+def hello_here() -> bool:
+    try:
+        from storage import vault as V
+        return V.HELLO.available()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _mark(cfg_dir: str, on: bool) -> None:
+    p = os.path.join(cfg_dir, CODE_PENDING)
+    if on:
+        with open(p, "w", encoding="utf-8"):
+            pass
+    elif os.path.exists(p):
+        os.remove(p)
+
+
+def code_page(code: str, name: str) -> str:
+    """Lo que se imprime o se guarda."""
+    return (f"PhootFlow · código de recuperación{' de ' + name if name else ''}\n\n{code}\n\n"
+            "Sirve para entrar si olvidas tu clave en este equipo. Sin la clave y sin este código nadie puede abrir tu "
+            "trabajo, tampoco nosotros.\nGuárdalo fuera de este PC: en papel o en el móvil. No se lo des a nadie.\n")
+
+
+# ------------------------------------------------------------------ el diálogo
+def _head(name: str, offline: bool) -> QWidget:
+    import usuario_ui as UU
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(12)
+    h.addWidget(UU.Avatar(next((c.upper() for c in name if c.isalnum()), ""), 44))
+    h.addWidget(UC._label(name or "PhootFlow", "usBig"), 1)
+    return w
+
+
+def _field(name: str, hidden: bool = True) -> QLineEdit:
+    e = QLineEdit()
+    e.setObjectName("ukField")
+    e.setAccessibleName(name)
+    if hidden:
+        e.setEchoMode(QLineEdit.Password)
+    return e
+
+
+class KeyDialog(QDialog):
+    """Una página cada vez: unlock, create, code, forgot y lost. Se acepta solo con la llave abierta. `locked` = no se puede
+    cerrar (bloqueado con PhootFlow abierto)."""
+    other = Signal(str)             # se ha elegido a otra persona (al abrir)
+
+    def __init__(self, vault, name: str = "", *, people=(), locked: bool = False, opening: bool = False,
+                 offline: bool = False, page: str = "unlock", parent=None):
+        super().__init__(parent)
+        from storage import vault as V
+        self.V, self.vault, self.name, self.locked = V, vault, name, locked
+        self.offline = offline
+        self.busy, self.code = False, ""
+        self.bridge = UC._Bridge()
+        self.bridge.done.connect(self._done)
+        self.setWindowTitle("PhootFlow")
+        self.setStyleSheet(QSS)
+        self.setFixedWidth(520)
+        if locked:
+            self.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(34, 28, 34, 24)
+        self.stack = QStackedWidget()
+        root.addWidget(self.stack)
+        self.pages = {}
+        for key, w in (("unlock", self._unlock_page(people, opening)), ("create", self._create_page()),
+                       ("code", self._code_page()), ("forgot", self._forgot_page()), ("lost", self._lost_page())):
+            self.pages[key] = w
+            self.stack.addWidget(w)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.show_page(page)
+        self._tick()
+
+    @classmethod
+    def create_for(cls, vault, name: str = "", parent=None) -> "KeyDialog":
+        return cls(vault, name, page="create", parent=parent)
+
+    def show_page(self, key: str) -> None:
+        self.page = key
+        self.stack.setCurrentWidget(self.pages[key])
+        f = {"unlock": self.f_key, "create": self.f_new, "code": self.f_tail, "forgot": self.f_code}.get(key)
+        if f is not None:
+            f.setFocus()
+        for b, k in ((self.b_open, "unlock"), (self.b_next, "create"), (self.b_saved, "code"), (self.b_code, "forgot")):
+            b.setDefault(k == key)
+        self.adjustSize()
+
+    @staticmethod
+    def _box() -> tuple[QWidget, QVBoxLayout]:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(11)
+        return w, v
+
+    @staticmethod
+    def _line(v, *ws) -> None:
+        h = QHBoxLayout()
+        h.setSpacing(10)
+        for w in ws:
+            h.addWidget(w)
+        h.addStretch(1)
+        v.addLayout(h)
+
+    # ---- abrir
+    def _unlock_page(self, people, opening: bool) -> QWidget:
+        w, v = self._box()
+        self.cards = []
+        if len(people) > 1:
+            self.t_unlock = UC._label("¿Quién eres?", "usBig")
+            v.addWidget(self.t_unlock)
+            h = QHBoxLayout()
+            h.setSpacing(12)
+            for i, p in enumerate(people[:3]):
+                c = UC.Person(p["id"], p["name"], "La última vez" if i == 0 else U.when(p["last"]))
+                c.setFixedSize(142, 140)
+                c.setChecked(i == 0)
+                if i:
+                    c.clicked.connect(lambda _=False, k=p["id"]: self.other.emit(k))
+                h.addWidget(c)
+                self.cards.append(c)
+            h.addStretch(1)
+            v.addLayout(h)
+        else:
+            v.addWidget(_head(self.name, self.offline))
+        if opening:
+            v.addWidget(UC._label("Después se abrirá el archivo que has pulsado.", "usBody"))
+        v.addWidget(UC._label("Clave de este equipo", "usBody"))
+        self.f_key = _field("Clave de este equipo")
+        v.addWidget(self.f_key)
+        self.m_key = UC._label("", "ukWarn")
+        self.m_key.hide()
+        v.addWidget(self.m_key)
+        self.m_safe = UC._label("Nunca se borra nada por fallar.", "ukOk")
+        self.m_safe.hide()
+        v.addWidget(self.m_safe)
+        self.b_open = UC._primary("Abrir")
+        self.b_open.clicked.connect(self.open_with_key)
+        self.b_hello = CU._button("Usar Windows Hello")
+        self.b_hello.clicked.connect(self.open_with_hello)
+        self.b_hello.setVisible(self.vault.exists() and self.vault.has_hello())
+        self._line(v, self.b_open, self.b_hello)
+        self.b_forgot = CU._button("He olvidado mi clave", "cuLink")
+        self.b_forgot.clicked.connect(lambda: self.show_page("forgot"))
+        self._line(v, self.b_forgot)
+        if self.offline:
+            v.addWidget(UC._label("Sin internet se abre igual: la clave se comprueba en este equipo.", "usBody"))
+        v.addStretch(1)
+        return w
+
+    def _go(self, task: str, fn) -> None:
+        """En un hilo: comprobar la clave tarda a propósito, y Windows Hello espera a la persona."""
+        if not self.busy:
+            self.busy = True
+            self._tick()
+            self.bridge.run(task, fn)
+
+    def open_with_key(self) -> None:
+        text = self.f_key.text()
+        if text:
+            self._go("key", lambda: self.vault.unlock(text))
+
+    def open_with_hello(self) -> None:
+        self._go("hello", self.vault.unlock_with_hello)
+
+    def _tick(self) -> None:
+        s = self.vault.wait() if self.vault.exists() else 0
+        can = s <= 0 and not self.busy
+        for b in (self.b_open, self.b_code, self.b_hello):
+            b.setEnabled(can)
+        self.b_next.setEnabled(not self.busy)
+        if s > 0:
+            text = f"Espera {int(s + .999)} s antes de volver a probar."
+            self._say(self.m_key, self.f_key, text)
+            self._say(self.m_code, self.f_code, text)
+            self.timer.start(500)
+        elif self.timer.isActive():
+            self.timer.stop()
+            self._say(self.m_key, self.f_key, "Ya puedes probar otra vez.")
+            self._say(self.m_code, self.f_code, "Ya puedes probar otra vez.")
+
+    def _say(self, label: QLabel, field: QLineEdit, text: str) -> None:
+        label.setText(text)
+        label.setVisible(bool(text))
+        if field.property("warn") != bool(text):
+            field.setProperty("warn", bool(text))
+            field.style().polish(field)
+        if label is self.m_key:
+            self.m_safe.setVisible(bool(text))
+        self.adjustSize()
+
+    # ---- crear
+    def _create_page(self) -> QWidget:
+        w, v = self._box()
+        v.addWidget(UC._label("Crea tu clave", "usBig"))
+        v.addWidget(UC._label("Es solo para este equipo. No es la contraseña de tu cuenta.", "usBody"))
+        v.addWidget(UC._label(f"Clave nueva · {self.V.MIN_PASSWORD} letras o números, o más", "usBody"))
+        self.f_new = _field("Clave nueva")
+        v.addWidget(self.f_new)
+        v.addWidget(UC._label("Otra vez", "usBody"))
+        self.f_again = _field("Clave nueva, otra vez")
+        v.addWidget(self.f_again)
+        self.c_hello = QCheckBox("Abrir también con Windows Hello (cara, huella o PIN)")
+        self.c_hello.setVisible(False)
+        v.addWidget(self.c_hello)
+        self.m_new = UC._label("", "ukWarn")
+        self.m_new.hide()
+        v.addWidget(self.m_new)
+        self.b_next = UC._primary("Siguiente")
+        self.b_next.clicked.connect(self.create_key)
+        self._line(v, self.b_next)
+        v.addStretch(1)
+        self.bridge.run("hello?", hello_here)          # preguntar a Windows puede tardar
+        return w
+
+    def create_key(self) -> None:
+        a, b = self.f_new.text(), self.f_again.text()
+        if len(a) < self.V.MIN_PASSWORD:
+            return self._say(self.m_new, self.f_new, f"La clave necesita {self.V.MIN_PASSWORD} letras o números, o más.")
+        if a != b:
+            return self._say(self.m_new, self.f_again, "Las dos claves no son iguales.")
+        self._say(self.m_new, self.f_new, "")
+        hello = self.c_hello.isVisibleTo(self) and self.c_hello.isChecked()
+
+        def go():
+            v = self.vault
+            _mark(v.folder, True)
+            if v.exists():                              # clave olvidada: ya se ha entrado con el código
+                v.change_password(a)
+                code = v.new_recovery_code()
+            else:
+                code = v.create(a)
+            why = ""
+            if hello and not v.has_hello():
+                try:
+                    v.add_hello()
+                except self.V.Cancelled:
+                    why = "Has cerrado Windows Hello: por ahora se abre solo con tu clave."
+                except Exception:  # noqa: BLE001 - la clave ya está puesta: Hello es un extra
+                    why = "Windows Hello no ha respondido: por ahora se abre solo con tu clave."
+            return code, why
+        self._go("create", go)
+
+    # ---- el código
+    def _code_page(self) -> QWidget:
+        w, v = self._box()
+        v.addWidget(UC._label("Guarda este código", "usBig"))
+        v.addWidget(UC._label("Sin tu clave y sin este código, nadie puede abrir tu trabajo. Nosotros tampoco.", "ukWarn"))
+        self.l_code = UC._label("", "ukCode")
+        self.l_code.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.l_code)
+        self.b_print, self.b_file, self.b_copy = (CU._button(t) for t in ("Imprimir", "Guardar…", "Copiar"))
+        self.b_print.clicked.connect(self.print_code)
+        self.b_file.clicked.connect(self.save_code)
+        self.b_copy.clicked.connect(self.copy_code)
+        self._line(v, self.b_print, self.b_file, self.b_copy)
+        self.m_note = UC._label("", "usBody")
+        self.m_note.hide()
+        v.addWidget(self.m_note)
+        v.addWidget(UC._label("Escribe las cuatro últimas letras para seguir", "usBody"))
+        self.f_tail = _field("Las cuatro últimas letras del código", False)
+        self.f_tail.setMaxLength(4)
+        self.f_tail.setFixedWidth(130)
+        self.m_tail = UC._label("", "ukWarn")
+        self.m_tail.hide()
+        v.addWidget(self.f_tail)
+        v.addWidget(self.m_tail)
+        self.b_saved = UC._primary("Ya lo he guardado")
+        self.b_saved.clicked.connect(self.code_saved)
+        self._line(v, self.b_saved)
+        v.addWidget(UC._label("No lo dejes solo en este PC: en papel o en el móvil.", "usBody"))
+        return w
+
+    def show_code(self, code: str, note: str = "") -> None:
+        self.code = code
+        g = code.split("-")
+        self.l_code.setText("-".join(g[:3]) + "\n" + "-".join(g[3:]))
+        self.note(note)
+        self.show_page("code")
+
+    def note(self, text: str) -> None:
+        self.m_note.setText(text)
+        self.m_note.setVisible(bool(text))
+        self.adjustSize()
+
+    def copy_code(self) -> None:
+        """Sin que se quede en el historial del portapapeles de Windows ni se copie a otros equipos."""
+        m = QMimeData()
+        m.setText(self.code)
+        for k in ("ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"):
+            m.setData(f'application/x-qt-windows-mime;value="{k}"', b"\0\0\0\0")
+        QGuiApplication.clipboard().setMimeData(m)
+        self.note("Copiado. Pégalo en un sitio que no sea solo este PC.")
+
+    def _ask_file(self) -> str:
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getSaveFileName(self, "Guardar el código", "Código de PhootFlow.txt", "Texto (*.txt)")[0]
+
+    def save_code(self) -> None:
+        p = self._ask_file()
+        if not p:
+            return
+        try:
+            with open(p, "w", encoding="utf-8-sig") as f:
+                f.write(code_page(self.code, self.name))
+            self.note("Guardado. Si está en este PC, llévalo también a otro sitio.")
+        except OSError:
+            self.note("No se ha podido guardar ahí. Elige otro sitio, imprímelo o apúntalo.")
+
+    def print_code(self) -> None:
+        from PySide6.QtGui import QTextDocument
+        from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+        pr = QPrinter()
+        if QPrintDialog(pr, self).exec() == QDialog.Accepted:
+            d = QTextDocument()
+            d.setPlainText(code_page(self.code, self.name))
+            d.print_(pr)
+            self.note("Enviado a la impresora. Comprueba que ha salido bien antes de seguir.")
+
+    def code_saved(self) -> None:
+        if not self.V.confirm_tail(self.code, self.f_tail.text()):
+            return self._say(self.m_tail, self.f_tail, "No coinciden con las del código. Míralo otra vez.")
+        _mark(self.vault.folder, False)
+        self.code = ""
+        self.l_code.clear()
+        self._finish()
+
+    # ---- olvidada
+    def _forgot_page(self) -> QWidget:
+        w, v = self._box()
+        v.addWidget(UC._label("Entra con tu código", "usBig"))
+        v.addWidget(UC._label("El que guardaste al crear la clave.", "usBody"))
+        self.f_code = _field("Código de recuperación", False)
+        self.f_code.setPlaceholderText("XXXX-XXXX-…")
+        v.addWidget(self.f_code)
+        self.m_code = UC._label("", "ukWarn")
+        self.m_code.hide()
+        v.addWidget(self.m_code)
+        self.b_code = UC._primary("Seguir")
+        self.b_code.clicked.connect(self.open_with_code)
+        back = CU._button("Volver", "cuLink")
+        back.clicked.connect(lambda: self.show_page("unlock"))
+        self.b_lost = CU._button("Tampoco tengo el código", "cuLink")
+        self.b_lost.clicked.connect(lambda: self.show_page("lost"))
+        self._line(v, self.b_code, back, self.b_lost)
+        v.addWidget(UC._label("Después creas otra clave y te damos un código nuevo. El viejo deja de valer. Tu trabajo sigue "
+                              "igual.", "usBody"))
+        v.addStretch(1)
+        return w
+
+    def open_with_code(self) -> None:
+        text = self.f_code.text().strip()
+        if text:
+            self._go("code", lambda: self.vault.unlock_with_code(text))
+
+    def _lost_page(self) -> QWidget:
+        w, v = self._box()
+        v.addWidget(UC._label("No se puede abrir", "usBig"))
+        v.addWidget(UC._label("Lo que está cifrado en este equipo no lo puede abrir nadie.", "usBody"))
+        v.addWidget(UC._label("✓ Lo que esté en tu nube se puede volver a traer.", "ukOk"))
+        v.addWidget(UC._label("✓ Tus fotos originales siguen en su carpeta.", "ukOk"))
+        v.addWidget(UC._label("Lo que solo estaba aquí no se recupera, pero no se borra, por si aparece el código.", "ukWarn"))
+        back = CU._button("Volver", "cuLink")
+        back.clicked.connect(lambda: self.show_page("forgot"))
+        self._line(v, back)
+        v.addStretch(1)
+        return w
+
+    # ---- respuestas
+    def _done(self, task: str, r, error) -> None:
+        if task == "hello?":
+            self.c_hello.setVisible(bool(r))
+            self.c_hello.setChecked(bool(r))
+            return
+        self.busy = False
+        if task == "create":
+            if error is not None:
+                self._say(self.m_new, self.f_new, str(error) if isinstance(error, self.V.VaultError)
+                          else "No se ha podido guardar la clave. Inténtalo otra vez.")
+            else:
+                self.f_new.clear()
+                self.f_again.clear()
+                self.show_code(*r)
+            return self._tick()
+        if error is None:
+            self.f_key.clear()
+            self.f_code.clear()
+            if task == "code":
+                self._tick()
+                return self.show_page("create")
+            if os.path.exists(os.path.join(self.vault.folder, CODE_PENDING)):
+                return self._go("again", self.vault.new_recovery_code) if task != "again" else self.show_code(
+                    r, "La otra vez no llegaste a guardar tu código. Este es nuevo; el anterior ya no vale.")
+            return self._finish()
+        label, field = (self.m_code, self.f_code) if task == "code" else (self.m_key, self.f_key)
+        if isinstance(error, self.V.Cancelled):
+            text = ""
+        elif isinstance(error, self.V.WrongKey) and task == "key":
+            text = "Esa no es tu clave. Prueba otra vez. Tras cinco fallos hay que esperar 30 segundos, y cada vez un poco más."
+        elif isinstance(error, self.V.WrongKey) and task == "code":
+            text = "Ese no es tu código. Míralo otra vez: son seis grupos de cuatro."
+        elif isinstance(error, self.V.VaultError):
+            text = str(error) + "."
+        else:
+            text = "No se ha podido comprobar. Inténtalo otra vez."
+        self._say(label, field, text)
+        field.selectAll()
+        field.setFocus()
+        self._tick()
+
+    def _finish(self) -> None:
+        self.locked = False
+        self.accept()
+
+    def reject(self) -> None:
+        """Ni Esc ni la × abren nada; con la llave ya abierta y el código sin confirmar, tampoco se sigue."""
+        if self.locked or self.busy:
+            return
+        if self.vault.unlocked:
+            self.vault.lock()
+        super().reject()
+
+    def closeEvent(self, e):
+        if self.locked or self.busy:
+            return e.ignore()
+        super().closeEvent(e)
+
+
+# ------------------------------------------------------------------ al abrir
+def _offline() -> bool:
+    try:
+        from PySide6.QtNetwork import QNetworkInformation as N
+        N.loadBackendByFeatures(N.Feature.Reachability)
+        return N.instance() is not None and N.instance().reachability() == N.Reachability.Disconnected
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def at_start(cfg_dir: str, opening: bool = False, relaunch=None) -> bool:
+    """Antes de crear la ventana. True = seguir (sin llave, o con ella abierta). Al elegir a otra persona se deja puesta su
+    carpeta y PhootFlow se abre otra vez, que pedirá la de ella."""
+    if not ready(cfg_dir):
+        return True
+    from storage import home as H
+    from storage import people as PE
+    cur = PE.current(cfg_dir)
+    with_key = [p for p in PE.people(cfg_dir) if p["id"] == cur or ready(H.user_root(uid=p["id"]))]
+    with_key.sort(key=lambda p: p["id"] != cur)
+    name = next((p["name"] for p in with_key if p["id"] == cur), "")
+    d = KeyDialog(vault_of(cfg_dir), name, people=with_key, opening=opening, offline=_offline())
+    chosen = []
+    d.other.connect(lambda uid: (chosen.append(uid), QDialog.reject(d)))
+    if d.exec() == QDialog.Accepted:
+        return True
+    if chosen:
+        PE.switch(cfg_dir, chosen[0])
+        (relaunch or UC.relaunch)()
+    return False
+
+
+# ------------------------------------------------------------------ bloquear
+class Cover(QWidget):
+    """Tapa una ventana entera por dentro: no se ve ni se toca lo que hay."""
+
+    def __init__(self, window: QWidget):
+        super().__init__(window)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.title = window.windowTitle()                 # el título puede llevar el nombre de un cliente
+        window.setWindowTitle("PhootFlow")
+        window.installEventFilter(self)
+        self.setGeometry(window.rect())
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(T.BG))
+        p.setPen(QColor(T.MUTED))
+        p.drawText(self.rect(), Qt.AlignCenter, "PhootFlow está bloqueado")
+        p.end()
+
+    def eventFilter(self, o, e):
+        if e.type() == QEvent.Resize:
+            self.setGeometry(o.rect())
+        elif e.type() == QEvent.ChildAdded:
+            QTimer.singleShot(0, self, self.raise_)
+        return False
+
+    def remove(self) -> None:
+        w = self.parentWidget()
+        w.removeEventFilter(self)
+        if w.windowTitle() == "PhootFlow":
+            w.setWindowTitle(self.title)
+        self.hide()
+        self.deleteLater()
+
+
+class _Session(QAbstractNativeEventFilter):
+    """Windows avisa a la ventana cuando se bloquea la sesión (Win+L)."""
+    CHANGE, LOCKED = 0x02B1, 7
+
+    def __init__(self, hwnd: int, fn):
+        super().__init__()
+        self.hwnd, self.fn = hwnd, fn
+        self.on = bool(ctypes.windll.wtsapi32.WTSRegisterSessionNotification(ctypes.c_void_p(hwnd), 0))
+
+    def nativeEventFilter(self, kind, message):
+        try:
+            from ctypes import wintypes
+            m = wintypes.MSG.from_address(int(message))
+            if m.message == self.CHANGE and m.wParam == self.LOCKED:
+                self.fn()
+        except Exception:  # noqa: BLE001 - nunca frena los avisos de Windows
+            pass
+        return False, 0
+
+    def stop(self) -> None:
+        if self.on:
+            self.on = False
+            ctypes.windll.wtsapi32.WTSUnRegisterSessionNotification(ctypes.c_void_p(self.hwnd))
+
+
+def idle_seconds() -> float:
+    """Cuánto hace que nadie toca el ratón ni el teclado de este equipo."""
+    if sys.platform != "win32":
+        return 0.0
+
+    class Info(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint), ("time", ctypes.c_uint)]
+    i = Info(ctypes.sizeof(Info), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(i)):
+        return 0.0
+    return ((ctypes.windll.kernel32.GetTickCount() - i.time) & 0xFFFFFFFF) / 1000
+
+
+class Lock(QObject):
+    """«Bloquear» y el bloqueo solo. `entries()` = lo que añade al menú."""
+
+    def __init__(self, ctl):
+        super().__init__(ctl)
+        self.ctl, self.shell = ctl, ctl.shell
+        self.covers: list[Cover] = []
+        self.dialog: KeyDialog | None = None
+        self.locked = False
+        self.idle = idle_seconds
+        self.session = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.check)
+        self.timer.start(20_000)
+        QTimer.singleShot(0, self, self._listen)
+
+    def _listen(self) -> None:
+        """Solo si hay llave: sin ella no se escucha nada."""
+        if self.session is None and sys.platform == "win32" and QGuiApplication.platformName() == "windows" \
+                and ready(self.ctl.cfg):
+            self.session = _Session(int(self.shell.winId()), lambda: QTimer.singleShot(0, self, self.lock))
+            QCoreApplication.instance().installNativeEventFilter(self.session)
+            QCoreApplication.instance().aboutToQuit.connect(self.session.stop)
+
+    def check(self) -> None:
+        self._listen()
+        try:
+            after = int(self.shell.s.value(AFTER_KEY, 0) or 0)
+        except (TypeError, ValueError):
+            after = 0
+        if after in AFTER[1:] and self.idle() >= after * 60:
+            self.lock()
+
+    def entries(self) -> list[tuple[str, str]]:
+        return [("lock", "Bloquear")] if ready(self.ctl.cfg) else []
+
+    def lock(self) -> None:
+        if self.locked or not ready(self.ctl.cfg):
+            return
+        self.locked = True
+        for w in QApplication.topLevelWidgets():
+            self._cover(w)
+        vault_of(self.ctl.cfg).lock()
+        QApplication.instance().installEventFilter(self)
+        self._ask()
+
+    def _cover(self, w) -> None:
+        if w is self.dialog or not w.isVisible() or not w.isWindow() or any(c.parentWidget() is w for c in self.covers):
+            return
+        if w.windowType() in (Qt.Popup, Qt.ToolTip):
+            w.close()
+        else:
+            self.covers.append(Cover(w))
+
+    def _ask(self) -> None:
+        """La clave va siempre encima de lo último que se haya abierto: si no, un aviso que sale solo no dejaría entrar."""
+        old, self.dialog = self.dialog, None
+        if old is not None:
+            if old.busy or old.page != "unlock":              # a medias: no se le quita de las manos
+                self.dialog = old
+                return
+            old.locked = False
+            old.finished.disconnect()
+            old.done(QDialog.Rejected)
+            old.deleteLater()
+        d = self.dialog = KeyDialog(vault_of(self.ctl.cfg), self.ctl.snap.name, locked=True, offline=self.ctl.offline,
+                                    parent=QApplication.activeModalWidget() or self.shell)
+        d.setWindowModality(Qt.ApplicationModal)
+        d.finished.connect(lambda _r: self._opened())
+        d.show()
+        d.activateWindow()
+
+    def eventFilter(self, o, e):
+        if e.type() == QEvent.Show and self.locked and isinstance(o, QWidget) and o.isWindow() and o is not self.dialog \
+                and not (self.dialog is not None and self.dialog.isAncestorOf(o)):
+            QTimer.singleShot(0, self, lambda: self._new_window(o))
+        return False
+
+    def _new_window(self, w) -> None:
+        try:
+            if not self.locked or w is self.dialog or w.parentWidget() is self.dialog:
+                return
+            self._cover(w)
+            if w.isModal() and w.isVisible():
+                self._ask()
+        except RuntimeError:                                  # ya se ha ido
+            pass
+
+    def _opened(self) -> None:
+        if not vault_of(self.ctl.cfg).unlocked:
+            self.dialog = None
+            return self._ask()
+        self.locked = False
+        QApplication.instance().removeEventFilter(self)
+        for c in self.covers:
+            try:
+                c.remove()
+            except RuntimeError:
+                pass
+        self.covers = []
+        self.dialog = None
+
+
+def install(ctl) -> Lock:
+    ctl.lock = Lock(ctl)
+    return ctl.lock
