@@ -116,6 +116,51 @@ class EveryLoader(unittest.TestCase):
         self.assertTrue(os.path.isfile(el["src"]), el["src"])
         self.same(p, before)
 
+    def test_flow_gallery_and_video_document(self):
+        """Una galería de Flow y un documento con vídeo y tipografía, guardados en A, abiertos en B."""
+        import cv2
+        import numpy as np
+        import flow_assets as FA
+        import flow_media as FMD
+        import flow_model as FM
+        import flow_share as FSH
+        import flow_store as FS
+        clip = os.path.join(self.sess, "baile.mp4")
+        w = cv2.VideoWriter(clip, cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+        for i in range(12):
+            w.write(np.full((48, 64, 3), i * 20, np.uint8))
+        w.release()
+        font = os.path.join(self.sess, "letra.ttf")
+        shutil.copyfile(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf"), font)
+        recs = {}
+        for path, kind in ((self.photo, "photo"), (clip, "video"), (font, "font")):
+            r = FA.asset_record(path, "events", kind)
+            r["path"] = A_SESSION + "\\" + os.path.basename(path)          # como la apuntó A
+            recs[r["id"]] = r
+        lib = os.path.join(self.cfg, "flow", "biblioteca.json")
+        before = self.save_json(lib, {"assets": recs})
+        got = list(FA.Library(self.cfg).assets.values())
+        items = FSH.gallery_items(got, self.cfg)                        # la galería que se sube
+        self.assertEqual([os.path.normcase(i["src"]) for i in items], [os.path.normcase(self.photo)])
+        self.same(lib, before)
+        vid = [r for r in recs.values() if r["kind"] == "video"][0]
+        fnt = [r for r in recs.values() if r["kind"] == "font"][0]
+        d = FM.new_document("Vídeo de la boda")
+        d["assets"] = {vid["id"]: vid, fnt["id"]: fnt}
+        d["fonts"] = {"Arial": fnt["id"]}
+        d["pages"][0]["elements"].append({"id": "v1", "type": "image", "asset": vid["id"], "path": A_CFG + r"\flow\carteles\x.png",
+                                          "video": dict(FMD.VIDEO_DEFAULTS, t=0.2), "x": 0, "y": 0, "w": 64, "h": 48})
+        p = os.path.join(self.cfg, "flow", "documentos", "video.pfflow")
+        before = self.save_json(p, d)
+        doc = FS.read(p)
+        el = [e for e in doc["pages"][0]["elements"] if FMD.is_video(e)][0]
+        self.assertTrue(os.path.isfile(FMD.video_path(doc, el)), FMD.video_path(doc, el))
+        self.assertEqual(FMD.refresh_posters(doc), 1)                  # el cartel se rehace en B
+        self.assertTrue(os.path.isfile(el["path"]) and el["path"].startswith(self.cfg), el["path"])
+        self.assertFalse([n for n in FMD.notices(doc) if "falta" in str(n).lower()])
+        self.assertTrue(os.path.isfile(doc["assets"][fnt["id"]]["path"]))   # la tipografía, también
+        self.same(p, before)
+
     def test_graphics_vector_fashion(self):
         import graphics_engine as G
         d = G.new_design(100, 100)

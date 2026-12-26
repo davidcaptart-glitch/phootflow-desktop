@@ -144,7 +144,8 @@ def omitted(records: list[dict], cfg_dir: str | None = None) -> int:
 
 
 def _cfg_default() -> str:
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
+    from storage import home as H                # de la persona activa (D-447)
+    return H.data()
 
 
 def review_items(doc: dict, pages: list[int] | None = None) -> list[dict]:

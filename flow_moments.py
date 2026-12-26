@@ -65,7 +65,8 @@ def classifier(models_dir: str | None = None):
     if not available():
         return None
     import scene_ai
-    d = models_dir or os.path.join(os.environ.get("APPDATA", ""), "PhootFlow", "modelos")
+    from storage import home as H
+    d = models_dir or H.models()                  # los modelos son del equipo
     model = os.path.join(d, scene_ai.MODEL_FILE)
     if not os.path.isfile(model):
         return None
@@ -145,7 +146,8 @@ class Cache:
 
 
 def default_cache() -> Cache:
-    return Cache(os.path.join(os.environ.get("APPDATA", ""), "PhootFlow", "flow", "momentos.json"))
+    from storage import home as H                # de la persona activa (D-447)
+    return Cache(H.data("flow", "momentos.json"))
 
 
 def analyze(photos: list[dict], ai, load=None, cache: Cache | None = None, progress=None,

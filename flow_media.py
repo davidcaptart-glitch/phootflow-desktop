@@ -28,7 +28,8 @@ VIDEO_DEFAULTS = {"t": None, "loop": False, "muted": True, "autoplay": False, "c
 
 
 def _cfg() -> str:
-    return os.path.join(os.environ.get("APPDATA", ""), "PhootFlow", "flow")
+    from storage import home as H                # la carpeta de la persona activa (D-447)
+    return H.data("flow")
 
 
 # ------------------------------------------------------------------ vídeo

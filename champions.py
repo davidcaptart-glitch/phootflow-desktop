@@ -276,7 +276,8 @@ def _read(path: str) -> np.ndarray:
 
 
 def _dir() -> str:
-    d = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "diseños", "fondos")
+    from storage import home as H                # de la persona activa (D-447)
+    d = H.data("diseños", "fondos")
     os.makedirs(d, exist_ok=True)
     return d
 
