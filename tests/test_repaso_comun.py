@@ -31,6 +31,7 @@ class CommonTest(unittest.TestCase):
     def test_welcome_missing_path(self):
         """Soltar en la bienvenida algo que ya no está, o abrir un reciente borrado, lo dice (antes no pasaba nada)."""
         from PySide6.QtWidgets import QMessageBox
+        import shell_welcome as W
         import shell_welcome_host as WH
         said = []
         old = QMessageBox.information
@@ -39,13 +40,14 @@ class CommonTest(unittest.TestCase):
             p = os.path.join(tempfile.mkdtemp(), "Álbum.pfflow")
             self.assertFalse(WH.open_path(self.sh, p))
 
-            class R:
-                kind, path, ref = "file", p, ""
-            self.assertFalse(WH.open_recent(self.sh, R()))
+            self.assertFalse(WH.open_recent(self.sh, W.Recent("Álbum", "Flow", "flow", 0.0, p)))
+            self.assertFalse(WH.open_recent(self.sh, W.Recent("Álbum", "Flow", "flow", 0.0, p, target="flow", missing=True)))
         finally:
             QMessageBox.information = old
-        self.assertEqual(len(said), 2)
-        self.assertTrue(said[0].startswith("No se encuentra «Álbum.pfflow»: se ha movido o borrado."), said[0])
+        self.assertEqual(len(said), 3)
+        for s in said[:2]:
+            self.assertTrue(s.startswith("No se encuentra «Álbum.pfflow»: se ha movido o borrado."), s)
+        self.assertTrue(said[2].startswith("No se encuentra «Álbum»: se ha movido o borrado.") and p in said[2], said[2])   # «Últimos trabajos»
 
     def test_shortcuts_fill_fast(self):
         """Ajustes › Atajos con todas las acciones: antes 25 s (las columnas se medían con cada celda)."""

@@ -180,11 +180,17 @@ class ShellAliasesTest(unittest.TestCase):
     def test_aliases(self):
         import app
         calls = []
-        fake = types.SimpleNamespace(open_in=lambda *a, **k: calls.append((a, k)) or True,
+        d = tempfile.mkdtemp()                       # la foto está apartada en «Descartadas»: vuelve antes de abrirla
+        os.makedirs(os.path.join(d, "Descartadas"))
+        photo, apart = os.path.join(d, "a.jpg"), os.path.join(d, "Descartadas", "a.jpg")
+        with open(apart, "wb") as f:
+            f.write(b"foto")
+        fake = types.SimpleNamespace(events=types.SimpleNamespace(src=types.SimpleNamespace(text=lambda: d + " ")),
+                                     open_in=lambda *a, **k: calls.append((a, k)) or True,
                                      studio=types.SimpleNamespace(_save_cur=lambda: calls.append("save")),
                                      events_settings=lambda ph: {"init": 1},
                                      back_to_review=lambda ph, use: calls.append(("back", use)))
-        ph = types.SimpleNamespace(path="C:/x/a.jpg")
+        ph = types.SimpleNamespace(path=apart, extras=[], keep=False)
         app.Shell.open_from_flow(fake, "vector", "C:/x/l.pfvector")
         app.Shell.studio_to_edits(fake, "C:/x/a.jpg")
         app.Shell.edit_in_edits(fake, ph)
@@ -192,7 +198,8 @@ class ShellAliasesTest(unittest.TestCase):
         self.assertEqual(calls[1], "save")
         self.assertEqual(calls[2], (("edits", "C:/x/a.jpg", "studio"), {}))
         a, k = calls[3]
-        self.assertEqual(a[:3], ("edits", "C:/x/a.jpg", "events"))
+        self.assertEqual(a[:3], ("edits", photo, "events"))
+        self.assertTrue(os.path.exists(photo) and not os.path.exists(apart))
         self.assertEqual(k, {"init": {"init": 1}})
         a[3](True)
         self.assertEqual(calls[-1], ("back", True))
