@@ -1,12 +1,14 @@
-"""La clave de este equipo (D-449/D-450): apagada no se ve; encendida en las pruebas, con llaves de mentira y sin llamar
-nunca a Windows Hello de verdad."""
+"""La clave de este equipo (D-449/D-450): se pide al abrir aunque aún no se cifre nada (y los textos lo dicen), se crea al
+entrar con la cuenta, con llaves de mentira, el servidor de cuentas falso y sin llamar nunca a Windows Hello de verdad."""
 import ctypes
 import os
 import shutil
 import sys
 import tempfile
-import time
+import json
+import threading
 import unittest
+import urllib.request
 from ctypes import wintypes
 from unittest import mock
 
@@ -25,6 +27,9 @@ import usuario_clave_ui as UK  # noqa: E402
 import usuario_ui as UU  # noqa: E402
 from storage import home as H  # noqa: E402
 from storage import people as PE  # noqa: E402
+import cuenta_phootflow as CP  # noqa: E402
+import license as LIC  # noqa: E402
+from tests.fake_cuenta_server import FakeAuth  # noqa: E402
 from tests.test_usuario_cuenta import FakeShell, wait  # noqa: E402
 
 FAST = {"memory_cost": 64, "iterations": 1, "lanes": 1}
@@ -46,6 +51,8 @@ class Base(unittest.TestCase):
             self.addCleanup(p.stop)
         UK._VAULTS.clear()
         self.addCleanup(UK._VAULTS.clear)
+        V._open_vaults.clear()
+        self.addCleanup(V._open_vaults.clear)
         self.cfg = H.data()
         os.makedirs(self.cfg)
         self.now = [1000.0]
@@ -68,18 +75,29 @@ class Base(unittest.TestCase):
 
 
 class Off(Base):
+    """El cifrado apagado (como hoy): la clave se pide igual, y nada dice que guarde los archivos."""
     on = False
 
-    def test_nothing_is_seen_while_it_does_not_encrypt(self):
+    def test_asked_even_while_nothing_is_encrypted(self):
         self.key()
-        with mock.patch.object(UK, "KeyDialog", side_effect=AssertionError):
-            self.assertTrue(UK.at_start(self.cfg))
-            sh = FakeShell(self.cfg)
-            ctl = UU.Ctl(sh, self.cfg)
-            UK.install(ctl)
-            self.assertNotIn("lock", [k for k, _t in ctl.entries()])
-            ctl.lock.lock()
-        self.assertFalse(ctl.lock.locked)
+        with mock.patch.object(UK.KeyDialog, "exec", lambda d: QDialog.Rejected):
+            self.assertFalse(UK.at_start(self.cfg))
+        sh = FakeShell(self.cfg)
+        ctl = UU.Ctl(sh, self.cfg)
+        UK.install(ctl)
+        self.assertIn("lock", [k for k, _t in ctl.entries()])
+
+    def test_the_texts_do_not_promise_what_is_not_done(self):
+        v = UK.vault_of(self.cfg)
+        d = UK.KeyDialog.create_for(v)
+        d.show()
+        self.addCleanup(d.close)
+        words = " ".join(x.text() for x in d.findChildren(QLabel)).lower()
+        self.assertIn(UK.NOT_YET.lower(), words)
+        self.assertNotIn("nadie puede abrir tu trabajo", words)
+        for w in ("cifrad", "protegid"):
+            self.assertNotIn(w, words)
+        self.assertNotIn("nadie puede abrir", UK.code_page("ABCD", "Ana"))
 
     def test_the_real_switch_is_off(self):
         import re
@@ -199,6 +217,8 @@ class Dialog(Base):
 
     def test_no_key_no_code_says_the_truth(self):
         v, _c = self.key()
+        with open(os.path.join(self.cfg, "cifrado.json"), "w") as f:
+            f.write("{}")                                                         # ya cifrado (encendido en la prueba)
         d = self.dialog(v)
         d.b_forgot.click()
         d.b_lost.click()
@@ -370,3 +390,219 @@ class Locking(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WithAccount(Base):
+    """Con la cuenta configurada contra el servidor falso: crearla al entrar, pedirla después, olvidada y otra persona."""
+    on = False
+
+    def setUp(self):
+        super().setUp()
+        self.fake = FakeAuth()
+        self.addCleanup(self.fake.close)
+        with open(os.path.join(self.cfg, CP.CONFIG), "w", encoding="utf-8") as f:
+            json.dump({"server": self.fake.url}, f)
+        self.opened = []
+        self.again = []
+        p = mock.patch.object(UK, "_offline", lambda: False)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def browser(self, url):
+        self.opened.append(url)
+        threading.Thread(target=lambda: urllib.request.urlopen(self.fake.approve(url), timeout=5).read(),
+                         daemon=True).start()
+
+    def account(self, cfg=None):
+        return CP.Account(cfg or self.cfg, browser=self.browser)
+
+    def signed(self, cfg=None):
+        a = self.account(cfg)
+        a.tells = False
+        a.sign_in()
+        return a
+
+    def start(self, act, **kw):
+        made = []
+        real = UK.KeyDialog.exec
+
+        def fake(d):
+            made.append(d)
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self._act(act, d, len(made)))
+            return real(d)
+        kw.setdefault("relaunch", lambda: self.again.append(H.data()))
+        with mock.patch.object(UK.KeyDialog, "exec", fake):
+            return UK.at_start(self.cfg, account=kw.pop("account", None) or self.account(), **kw), made
+
+    def _act(self, act, d, n):
+        """Lo que hace la persona; si una comprobación falla, el diálogo se cierra (no se queda esperando)."""
+        try:
+            act(d, n)
+        except BaseException as e:
+            self.failed = e
+            d.locked = d.busy = False
+            QDialog.reject(d)
+
+    def run(self, result=None):
+        self.failed = None
+        return super().run(result)
+
+    def tearDown(self):
+        if self.failed is not None:
+            raise self.failed
+
+    def create(self, d, key=KEY):
+        d.f_new.setText(key)
+        d.f_again.setText(key)
+        d.b_next.click()
+        self.assertTrue(wait(lambda: d.page == "code"))
+        d.f_tail.setText(d.code[-4:])
+        d.b_saved.click()
+
+    def test_no_account_no_key_as_always(self):
+        os.remove(os.path.join(self.cfg, CP.CONFIG))
+        with mock.patch.object(UK.KeyDialog, "exec", side_effect=AssertionError):
+            self.assertTrue(UK.at_start(self.cfg))
+
+    def test_signed_out_no_key_as_always(self):
+        with mock.patch.object(UK.KeyDialog, "exec", side_effect=AssertionError):
+            self.assertTrue(UK.at_start(self.cfg, account=self.account()))
+
+    def test_first_time_creates_it_then_asks_every_time(self):
+        self.signed()
+        ok, made = self.start(lambda d, n: self.create(d))
+        self.assertTrue(ok)
+        self.assertEqual(made[0].page, "code")
+        self.assertTrue(UK.ready(self.cfg))
+        UK.vault_of(self.cfg).lock()
+
+        def wrong_then_right(d, n):                                               # «volver a abrir»: la pide
+            self.assertEqual(d.page, "unlock")
+            for _ in range(5):
+                d.f_key.setText("no-es-esa")
+                d.open_with_key()
+                wait(lambda: not d.busy)
+            self.assertIn("Espera", d.m_key.text())
+            self.assertFalse(d.b_open.isEnabled())
+            self.now_wait(d)
+        ok, made = self.start(wrong_then_right, opening=True)
+        self.assertTrue(ok)
+        self.assertIn("archivo que has pulsado", " ".join(x.text() for x in made[0].findChildren(QLabel)))
+
+    def now_wait(self, d):
+        v = d.vault
+        real = v.clock
+        v.clock = lambda: real() + 400                                            # pasada la espera
+        try:
+            d._tick()
+            d.f_key.setText(KEY)
+            d.open_with_key()
+            self.assertTrue(wait(lambda: d.result() == QDialog.Accepted))
+        finally:
+            v.clock = real
+        self.assertTrue(v.unlocked)
+
+    def test_closing_the_new_key_does_not_enter_but_you_can_leave(self):
+        self.signed()
+        from PySide6.QtCore import QTimer
+        ok, _m = self.start(lambda d, n: QTimer.singleShot(20, d.close))
+        self.assertFalse(ok)
+        self.assertFalse(UK.ready(self.cfg))
+        with mock.patch.object(LIC, "ensure", return_value=True):
+            ok, made = self.start(lambda d, n: d.b_out.click())
+        self.assertTrue(ok)
+        self.assertEqual(len(made), 1)
+        self.assertEqual(self.account().status(), CP.SIGNED_OUT)
+        self.assertFalse(UK.ready(self.cfg))
+
+    def test_licence_key_also_lets_you_in(self):
+        self.signed()
+        with mock.patch.object(UK, "_license_key", return_value=True):
+            ok, _m = self.start(lambda d, n: d.b_license.click())
+        self.assertTrue(ok)
+        self.assertEqual(self.account().status(), CP.SIGNED_OUT)
+
+    def test_without_internet(self):
+        self.signed()
+        self.fake.close()
+        self.addCleanup(lambda: None)
+        ok, made = self.start(lambda d, n: self.create(d))
+        self.assertTrue(ok)
+        UK.vault_of(self.cfg).lock()
+        ok, _m = self.start(lambda d, n: (d.f_key.setText(KEY), d.open_with_key()))
+        self.assertTrue(ok)
+
+    def mine(self):
+        PE.adopt(self.cfg, H._safe(self.fake.user["id"]), "Ana", True)
+        self.signed()
+        v = UK.vault_of(self.cfg)
+        code = v.create(KEY)
+        v.lock()
+        return v, code
+
+    def test_forgotten_with_the_account_in_the_browser(self):
+        v, code = self.mine()
+
+        def act(d, n):
+            d.b_forgot.click()
+            self.assertTrue(d.b_web.isVisible())
+            d.forgot_with_account()
+            self.assertEqual(d.page, "create")
+            self.create(d, "clave-nueva")
+        ok, _m = self.start(act)
+        self.assertTrue(ok)
+        self.assertTrue(self.opened)                                              # en el navegador, nunca aquí
+        olds = [f for f in os.listdir(self.cfg) if f.startswith("llave.olvidada-")]
+        self.assertEqual(len(olds), 1)                                            # la vieja se aparta, no se borra
+        v.lock()
+        v.unlock("clave-nueva")
+        v.lock()
+        self.assertRaises(V.WrongKey, v.unlock_with_code, code)
+        self.assertFalse([f for f in os.listdir(H.base()) if f.startswith(".entrando-")]
+                         if os.path.isdir(H.base()) else [])
+
+    def test_forgotten_with_another_account_changes_nothing(self):
+        v, _c = self.mine()
+        self.fake.user = dict(self.fake.user, id="99999999-2222-3333-4444-555555555555", email="leo@ejemplo.test")
+        seen = []
+
+        def act(d, n):
+            d.b_forgot.click()
+            d.forgot_with_account()
+            seen.append((d.page, d.m_web.text()))
+            QDialog.reject(d)
+        ok, _m = self.start(act)
+        self.assertFalse(ok)
+        self.assertEqual(seen[0][0], "forgot")
+        self.assertIn("otra cuenta", seen[0][1])
+        self.assertTrue(v.exists())
+
+    def test_forgotten_with_everything_encrypted_needs_the_code(self):
+        v, _c = self.mine()
+        with open(os.path.join(self.cfg, "cifrado.json"), "w") as f:
+            f.write("{}")
+        seen = []
+
+        def act(d, n):
+            d.b_forgot.click()
+            seen.append(d.b_web.isVisible())
+            QDialog.reject(d)
+        self.start(act)
+        self.assertEqual(seen, [False])
+        self.assertRaises(V.VaultError, v.reset)
+
+    def test_two_people_on_one_pc(self):
+        self.mine()
+        self.fake.user = dict(self.fake.user, id="99999999-2222-3333-4444-555555555555", email="leo@ejemplo.test",
+                              user_metadata={"nombre_publico": "Leo"})
+        ok, _m = self.start(lambda d, n: d.b_someone.click())
+        self.assertFalse(ok)
+        leo = H.user_root(uid=H._safe(self.fake.user["id"]))
+        self.assertEqual(self.again, [leo])
+        self.assertEqual(PE.current(self.cfg), H._safe(self.fake.user["id"]))
+        self.assertEqual(CP.Account(leo).status(), CP.SIGNED_IN)                  # su sesión, en su carpeta
+        self.assertEqual(self.account().status(), CP.SIGNED_IN)                   # la de Ana sigue en la suya
+        self.assertTrue(UK.due(leo, CP.Account(leo)))                             # al abrir, Leo crea la suya
+        self.assertTrue(UK.ready(self.cfg))
+        self.assertFalse(UK.ready(leo))

@@ -385,7 +385,9 @@ class Files(Base):
 
 
 class OffScreen(unittest.TestCase):
-    """Con `ENABLED = False` (el de verdad, sin cambiarlo aquí) la pantalla de la clave no hace nada, ni con una llave ya en la carpeta."""
+    """Con `ENABLED = False` (el de verdad, sin cambiarlo aquí) no se cifra nada ni se llama a Windows Hello. Sin llave, la
+    pantalla de la clave no hace nada; con una llave ya en la carpeta, la pide al abrir (D-449: pedirla y cifrar son dos
+    cosas), sin crear ni cambiar archivos."""
 
     def check(self, with_key: bool):
         import tests._qt_env  # noqa: F401
@@ -419,6 +421,15 @@ class OffScreen(unittest.TestCase):
         hello, vault, dialog = mock.MagicMock(), mock.MagicMock(), mock.MagicMock()
         with mock.patch.object(V, "HELLO", hello), mock.patch.object(V, "Vault", vault), mock.patch.object(UK, "KeyDialog", dialog), \
                 mock.patch.object(UK, "_Session") as session:
+            if with_key:
+                self.assertTrue(UK.ready(cfg))
+                self.assertFalse(UK.at_start(cfg, account=mock.MagicMock()))   # la pide (y aquí no se escribe)
+                self.assertTrue(dialog.called)
+                self.assertEqual(hello.mock_calls, [])
+                used = {c[0].split(".")[1] for c in vault.mock_calls if "." in c[0]}
+                self.assertFalse(used & {"create", "unlock", "encrypt_bytes", "encrypt_file", "reset"}, used)
+                self.assertEqual(files(), before)
+                return
             self.assertFalse(UK.ready(cfg))
             self.assertTrue(UK.at_start(cfg))                            # sigue sin preguntar
             lock = UK.install(ctl)

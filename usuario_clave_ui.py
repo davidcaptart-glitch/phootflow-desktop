@@ -1,10 +1,15 @@
 """La clave de este equipo (D-449/D-450, lámina Desbloqueo) sobre `storage.vault`: pedirla al abrir, crearla, el código de
 recuperación, la clave olvidada y bloquear a mano o cuando se bloquea Windows.
 
-**No se ve nada mientras `storage.vault.ENABLED` sea False** (`ready`): una clave que no cifra engañaría. Falta, y es de
-storage: cifrar lo que ya hay (de ahí saldrá el botón de activarla) y apartar lo que no se puede abrir.
+**Pedir la clave al abrir y cifrar son dos cosas** (D-449/D-450): la clave se pide siempre que la carpeta de la persona
+tenga una (`ready`), y se crea al entrar con la cuenta por primera vez en este equipo (`due`). Cifrar lo que ya hay sigue
+apagado (`storage.vault.ENABLED`) hasta que se active con copia comprobada; mientras tanto los textos lo dicen (`sealed`):
+la clave impide abrir PhootFlow, no que se miren los archivos desde Windows. La llave de datos que se crea ya es la que
+cifrará después: no habrá que cambiar la clave. Sin cuenta configurada y sin clave, todo como antes.
 
-- `at_start(cfg, opening)` desde `app.main`, antes del Shell: True = seguir; False = no se ha abierto.
+- `at_start(cfg, opening)` desde `app.main`, antes del Shell (también al abrir un archivo con doble clic): True = seguir;
+  False = no se ha abierto. Otra persona y la clave olvidada sin código, siempre por el navegador (`browser_sign_in`): el
+  programa nunca ve la contraseña de la cuenta.
 - `install(ctl)` desde `usuario_ui.install`: `Lock` = «Bloquear» del menú, Windows bloqueado y el tiempo sin usarlo.
 - `KeyDialog.create_for(...)`: crear la clave (lo llamará la activación).
 
@@ -13,8 +18,11 @@ ella. Lo que se exporta o se copia sigue."""
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import shutil
 import sys
+import tempfile
 
 from PySide6.QtCore import (QAbstractNativeEventFilter, QCoreApplication, QEvent, QMimeData, QObject, Qt, QTimer,
                             Signal)
@@ -22,6 +30,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QStackedWidget,
                                QVBoxLayout, QWidget)
 
+import cuenta_phootflow as CP
 import cuenta_ui as CU
 import theme as T
 import usuario as U
@@ -42,25 +51,67 @@ QLabel#ukOk {{ color: {T.OK}; font-size: 12.5px; background: transparent; }}
 QCheckBox {{ color: {T.TEXT_SOFT}; font-size: 12.5px; background: transparent; }}
 """
 _VAULTS: dict = {}
+KEYFILE = "llave.json"
+NOT_YET = ("Por ahora la clave solo impide abrir PhootFlow en este equipo: quien mire tus archivos desde Windows los "
+           "puede ver.")
 
 
 # ------------------------------------------------------------------ la llave de cada persona
+def _keyfile_person(cfg_dir: str) -> str | None:
+    """La persona con la que se creó la llave (va dentro de lo que la abre: hay que usar la misma)."""
+    try:
+        with open(os.path.join(cfg_dir, KEYFILE), encoding="utf-8") as f:
+            p = json.load(f).get("person")
+        return p if isinstance(p, str) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def vault_of(cfg_dir: str, person: str | None = None):
-    """La misma llave (abierta o cerrada) para todo el programa."""
+    """La misma llave (abierta o cerrada) para todo el programa: la de `storage.vault.of`, que usa también la puerta."""
     from storage import people as PE
     from storage import vault as V
     k = os.path.normcase(os.path.abspath(cfg_dir))
     if k not in _VAULTS:
-        _VAULTS[k] = V.Vault(cfg_dir, person if person is not None else PE.current(cfg_dir) or "")
+        v = V._open_vaults.get(k)
+        if v is None:
+            who = person if person is not None else _keyfile_person(cfg_dir)
+            v = V.Vault(cfg_dir, who if who is not None else PE.current(cfg_dir) or "")
+            with V._of_lock:
+                v = V._open_vaults.setdefault(k, v)
+        _VAULTS[k] = v
     return _VAULTS[k]
 
 
 def ready(cfg_dir: str) -> bool:
-    """¿Hay que pedir la clave de esta carpeta? Sin archivo de llave no se importa ni `cryptography`."""
-    if not os.path.isfile(os.path.join(cfg_dir, "llave.json")):
+    """¿Hay que pedir la clave de esta carpeta? Siempre que tenga una (esté o no cifrado lo de dentro). Sin archivo de
+    llave no se importa ni `cryptography`."""
+    return os.path.isfile(os.path.join(cfg_dir, KEYFILE))
+
+
+def sealed(cfg_dir: str) -> bool:
+    """¿Está ya cifrado lo de esta carpeta? Hasta entonces los textos no dicen que la clave guarde los archivos."""
+    if not os.path.isfile(os.path.join(cfg_dir, "cifrado.json")):
         return False
     from storage import vault as V
     return V.ENABLED
+
+
+def account_of(cfg_dir: str):
+    """La cuenta de esta carpeta (se cambia en las pruebas)."""
+    return CP.Account(cfg_dir)
+
+
+def due(cfg_dir: str, account=None) -> bool:
+    """¿Hay que crear la clave al abrir? Sin clave todavía, con la cuenta configurada y una sesión en este equipo. Sin
+    conexión también: solo mira lo guardado."""
+    if ready(cfg_dir):
+        return False
+    try:
+        acc = account if account is not None else account_of(cfg_dir)
+        return acc.enabled() and acc.status() == CP.SIGNED_IN
+    except Exception:  # noqa: BLE001 - una cuenta ilegible no deja a nadie fuera
+        return False
 
 
 def hello_here() -> bool:
@@ -80,11 +131,12 @@ def _mark(cfg_dir: str, on: bool) -> None:
         os.remove(p)
 
 
-def code_page(code: str, name: str) -> str:
-    """Lo que se imprime o se guarda."""
+def code_page(code: str, name: str, closed: bool = False) -> str:
+    """Lo que se imprime o se guarda. `closed` = el trabajo ya está cifrado con esta llave."""
+    why = (" Sin la clave y sin este código nadie puede abrir tu trabajo, tampoco nosotros." if closed else "")
     return (f"PhootFlow · código de recuperación{' de ' + name if name else ''}\n\n{code}\n\n"
-            "Sirve para entrar si olvidas tu clave en este equipo. Sin la clave y sin este código nadie puede abrir tu "
-            "trabajo, tampoco nosotros.\nGuárdalo fuera de este PC: en papel o en el móvil. No se lo des a nadie.\n")
+            f"Sirve para entrar si olvidas tu clave en este equipo.{why}\nGuárdalo fuera de este PC: en papel o en el "
+            "móvil. No se lo des a nadie.\n")
 
 
 # ------------------------------------------------------------------ el diálogo
@@ -111,14 +163,17 @@ def _field(name: str, hidden: bool = True) -> QLineEdit:
 class KeyDialog(QDialog):
     """Una página cada vez: unlock, create, code, forgot y lost. Se acepta solo con la llave abierta. `locked` = no se puede
     cerrar (bloqueado con PhootFlow abierto)."""
-    other = Signal(str)             # se ha elegido a otra persona (al abrir)
+    other = Signal(str)             # se ha elegido a otra persona (al abrir); "" = otra, por el navegador
+    leave = Signal(str)             # sin clave aún: "out" = salir de la cuenta, "license" = la clave de licencia
 
     def __init__(self, vault, name: str = "", *, people=(), locked: bool = False, opening: bool = False,
-                 offline: bool = False, page: str = "unlock", parent=None):
+                 offline: bool = False, page: str = "unlock", parent=None, account=None, first: bool = False):
         super().__init__(parent)
         from storage import vault as V
         self.V, self.vault, self.name, self.locked = V, vault, name, locked
-        self.offline = offline
+        self.offline, self.account, self.first = offline, account, first
+        self.closed = sealed(vault.folder)
+        self.web = bool(account is not None and account.enabled())
         self.busy, self.code = False, ""
         self.bridge = UC._Bridge()
         self.bridge.done.connect(self._done)
@@ -213,6 +268,11 @@ class KeyDialog(QDialog):
         self.b_forgot = CU._button("He olvidado mi clave", "cuLink")
         self.b_forgot.clicked.connect(lambda: self.show_page("forgot"))
         self._line(v, self.b_forgot)
+        if self.web:
+            self.b_someone = CU._button("Otra persona…", "cuLink")
+            self.b_someone.setToolTip("Entra con su cuenta en el navegador")
+            self.b_someone.clicked.connect(lambda: self.other.emit(""))
+            self._line(v, self.b_someone)
         if self.offline:
             v.addWidget(UC._label("Sin internet se abre igual: la clave se comprueba en este equipo.", "usBody"))
         v.addStretch(1)
@@ -264,6 +324,11 @@ class KeyDialog(QDialog):
         w, v = self._box()
         v.addWidget(UC._label("Crea tu clave", "usBig"))
         v.addWidget(UC._label("Es solo para este equipo. No es la contraseña de tu cuenta.", "usBody"))
+        if self.first:
+            v.addWidget(UC._label("Desde ahora PhootFlow te la pedirá cada vez que lo abras aquí, también sin internet.",
+                                  "usBody"))
+        if not self.closed:
+            v.addWidget(UC._label(NOT_YET, "cuFaint"))
         v.addWidget(UC._label(f"Clave nueva · {self.V.MIN_PASSWORD} letras o números, o más", "usBody"))
         self.f_new = _field("Clave nueva")
         v.addWidget(self.f_new)
@@ -279,6 +344,12 @@ class KeyDialog(QDialog):
         self.b_next = UC._primary("Siguiente")
         self.b_next.clicked.connect(self.create_key)
         self._line(v, self.b_next)
+        if self.first:
+            self.b_out = CU._button("Salir de mi cuenta", "cuLink")
+            self.b_out.clicked.connect(lambda: self._leave("out"))
+            self.b_license = CU._button("Tengo una clave de licencia", "cuLink")
+            self.b_license.clicked.connect(lambda: self._leave("license"))
+            self._line(v, self.b_out, self.b_license)
         v.addStretch(1)
         self.bridge.run("hello?", hello_here)          # preguntar a Windows puede tardar
         return w
@@ -311,11 +382,18 @@ class KeyDialog(QDialog):
             return code, why
         self._go("create", go)
 
+    def _leave(self, how: str) -> None:
+        if not self.busy:
+            self.leave.emit(how)
+            QDialog.reject(self)
+
     # ---- el código
     def _code_page(self) -> QWidget:
         w, v = self._box()
         v.addWidget(UC._label("Guarda este código", "usBig"))
-        v.addWidget(UC._label("Sin tu clave y sin este código, nadie puede abrir tu trabajo. Nosotros tampoco.", "ukWarn"))
+        v.addWidget(UC._label("Sin tu clave y sin este código, nadie puede abrir tu trabajo. Nosotros tampoco." if self.closed
+                              else "Te deja entrar si olvidas tu clave. Más adelante también será la forma de recuperar tu "
+                              "trabajo, así que guárdalo bien.", "ukWarn"))
         self.l_code = UC._label("", "ukCode")
         self.l_code.setAlignment(Qt.AlignCenter)
         v.addWidget(self.l_code)
@@ -372,7 +450,7 @@ class KeyDialog(QDialog):
             return
         try:
             with open(p, "w", encoding="utf-8-sig") as f:
-                f.write(code_page(self.code, self.name))
+                f.write(code_page(self.code, self.name, self.closed))
             self.note("Guardado. Si está en este PC, llévalo también a otro sitio.")
         except OSError:
             self.note("No se ha podido guardar ahí. Elige otro sitio, imprímelo o apúntalo.")
@@ -383,7 +461,7 @@ class KeyDialog(QDialog):
         pr = QPrinter()
         if QPrintDialog(pr, self).exec() == QDialog.Accepted:
             d = QTextDocument()
-            d.setPlainText(code_page(self.code, self.name))
+            d.setPlainText(code_page(self.code, self.name, self.closed))
             d.print_(pr)
             self.note("Enviado a la impresora. Comprueba que ha salido bien antes de seguir.")
 
@@ -415,8 +493,38 @@ class KeyDialog(QDialog):
         self._line(v, self.b_code, back, self.b_lost)
         v.addWidget(UC._label("Después creas otra clave y te damos un código nuevo. El viejo deja de valer. Tu trabajo sigue "
                               "igual.", "usBody"))
+        self.b_web = CU._button("Entrar con mi cuenta en el navegador")
+        self.b_web.clicked.connect(self.forgot_with_account)
+        self.m_web = UC._label("", "ukWarn")
+        self.m_web.hide()
+        self.can_web = self.web and self.vault.can_reset()
+        if self.can_web:
+            v.addWidget(UC._label("¿Sin el código? Entra con tu cuenta: la contraseña se escribe solo en el navegador. "
+                                  "Necesita internet.", "usBody"))
+            self._line(v, self.b_web)
+            v.addWidget(self.m_web)
         v.addStretch(1)
         return w
+
+    def forgot_with_account(self) -> None:
+        """Clave olvidada: la persona entra con su cuenta en el navegador. Si es la dueña de esta clave, se aparta la vieja
+        (nunca se borra) y crea otra. Solo sin nada cifrado: con lo cifrado, el código."""
+        if self.busy or not self.can_web:
+            return
+        got = browser_sign_in(self, self.account)
+        if got is None:
+            return
+        acc, p = got
+        drop_stage(acc)
+        if not same_person(self.vault, p, self.account):
+            return self._say(self.m_web, self.f_code, "Ha entrado otra cuenta, no la de esta clave. Entra con la tuya.")
+        try:
+            self.vault.reset()
+        except self.V.VaultError as e:
+            return self._say(self.m_web, self.f_code, str(e) + ".")
+        self._say(self.m_web, self.f_code, "")
+        _mark(self.vault.folder, False)
+        self.show_page("create")
 
     def open_with_code(self) -> None:
         text = self.f_code.text().strip()
@@ -425,6 +533,16 @@ class KeyDialog(QDialog):
 
     def _lost_page(self) -> QWidget:
         w, v = self._box()
+        if not self.closed:
+            v.addWidget(UC._label("Puedes crear otra clave", "usBig"))
+            v.addWidget(UC._label("Entra con tu cuenta en el navegador y crea una clave nueva. Tu trabajo sigue como está."
+                                  if self.web else "Sin el código y sin cuenta, esta clave no se puede cambiar desde "
+                                  "PhootFlow. Tu trabajo sigue como está en su carpeta.", "usBody"))
+            back = CU._button("Volver", "cuLink")
+            back.clicked.connect(lambda: self.show_page("forgot"))
+            self._line(v, back)
+            v.addStretch(1)
+            return w
         v.addWidget(UC._label("No se puede abrir", "usBig"))
         v.addWidget(UC._label("Lo que está cifrado en este equipo no lo puede abrir nadie.", "usBody"))
         v.addWidget(UC._label("✓ Lo que esté en tu nube se puede volver a traer.", "ukOk"))
@@ -506,26 +624,175 @@ def _offline() -> bool:
         return False
 
 
-def at_start(cfg_dir: str, opening: bool = False, relaunch=None) -> bool:
-    """Antes de crear la ventana. True = seguir (sin llave, o con ella abierta). Al elegir a otra persona se deja puesta su
-    carpeta y PhootFlow se abre otra vez, que pedirá la de ella."""
-    if not ready(cfg_dir):
-        return True
+def browser_sign_in(parent, account):
+    """Entrar con la cuenta en el navegador en una carpeta de paso (la sesión de ahora no se toca). (cuenta de paso, persona)
+    o None si se cancela o falla. El programa nunca ve la contraseña."""
+    from storage import home as H
+    base = os.path.join(H.base(), H.USERS_DIR)
+    os.makedirs(base, exist_ok=True)
+    stage = tempfile.mkdtemp(prefix=".entrando-", dir=base)
+    w = CU.WaitDialog(parent, CP.SIGN_IN_TIMEOUT)
+    outer = account.browser
+
+    def browser(url):
+        w.url = url
+        outer(url)
+    acc = CP.Account(stage, account.server, browser=browser)
+    acc.tells = False
+    got = {}
+    bridge = UC._Bridge()
+    bridge.done.connect(lambda _t, r, e: (got.update(r=r, e=e), w.isVisible() and w.accept()))
+
+    def go():
+        try:
+            return acc.sign_in(cancel=w.cancel)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+    bridge.run("entrar", go)
+    w.exec()
+    if got.get("r") is None:
+        w.cancel.set()
+        return None
+    return acc, got["r"]
+
+
+def drop_stage(acc, close: bool = True) -> None:
+    """Fuera la carpeta de paso; la sesión que no se va a usar se cierra también en el servidor (en un hilo)."""
+    import threading
+
+    def go():
+        try:
+            if close:
+                acc.sign_out(_quiet=True)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            shutil.rmtree(acc.cfg_dir, ignore_errors=True)
+    threading.Thread(target=go, daemon=True, name="clave-paso").start()
+
+
+def same_person(vault, p, account) -> bool:
+    """¿La persona que ha entrado es la dueña de esta llave?"""
+    from storage import home as H
+    want = vault.person
+    if not want:
+        mine = account.person() if account is not None else None
+        want = mine.id if mine is not None else ""
+    return bool(want) and H._safe(p.id) == H._safe(want)
+
+
+def _someone_else(cfg_dir: str, acc, relaunch) -> bool | None:
+    """«Otra persona»: entra en el navegador; su carpeta queda puesta con su sesión y PhootFlow se abre otra vez (le pedirá
+    su clave, o crearla). None = cancelado o ha entrado quien ya está: se vuelve a la clave."""
     from storage import home as H
     from storage import people as PE
-    cur = PE.current(cfg_dir)
-    with_key = [p for p in PE.people(cfg_dir) if p["id"] == cur or ready(H.user_root(uid=p["id"]))]
-    with_key.sort(key=lambda p: p["id"] != cur)
-    name = next((p["name"] for p in with_key if p["id"] == cur), "")
-    d = KeyDialog(vault_of(cfg_dir), name, people=with_key, opening=opening, offline=_offline())
-    chosen = []
-    d.other.connect(lambda uid: (chosen.append(uid), QDialog.reject(d)))
-    if d.exec() == QDialog.Accepted:
-        return True
-    if chosen:
-        PE.switch(cfg_dir, chosen[0])
-        (relaunch or UC.relaunch)()
+    got = browser_sign_in(None, acc)
+    if got is None:
+        return None
+    stage, p = got
+    uid, name = H._safe(p.id), p.name or p.email.split("@")[0]
+    if uid == PE.current(cfg_dir) or (not PE.current(cfg_dir) and same_person(vault_of(cfg_dir), p, acc)):
+        drop_stage(stage)
+        return None
+    root = PE.switch(cfg_dir, uid, name)
+    os.makedirs(root, exist_ok=True)
+    src, dst = os.path.join(stage.cfg_dir, CP.SECRET), os.path.join(root, CP.SECRET)
+    try:
+        old = CP.Account(root, acc.server)
+        old.tells = False
+        if old.status() == CP.SIGNED_IN:
+            old.sign_out(_quiet=True)                  # un equipo, una sesión por persona
+        os.replace(src, dst)
+    finally:
+        shutil.rmtree(stage.cfg_dir, ignore_errors=True)
+    (relaunch or UC.relaunch)()
     return False
+
+
+def _license_key() -> bool:
+    import license as LIC
+    A, _ = LIC._dialog_classes()
+    d = A(LIC.Estado(False, "sin_licencia", "Escribe tu clave de activación para empezar."))
+    try:
+        d.hide_account()
+    except Exception:  # noqa: BLE001
+        pass
+    return d.exec() == QDialog.Accepted and LIC.evaluate().ok
+
+
+def _who(cfg_dir: str, acc) -> str:
+    from storage import people as PE
+    cur = PE.current(cfg_dir)
+    name = next((p["name"] for p in PE.people(cfg_dir) if p["id"] == cur), "")
+    if not name and acc is not None:
+        p = acc.person()
+        name = (p.name or p.email.split("@")[0]) if p is not None else ""
+    return name
+
+
+def at_start(cfg_dir: str, opening: bool = False, relaunch=None, account=None) -> bool:
+    """Antes de crear la ventana. True = seguir (sin clave que pedir, o con ella abierta). Al elegir a otra persona se deja
+    puesta su carpeta y PhootFlow se abre otra vez, que pedirá la de ella. Sin clave y con sesión de la cuenta: crearla."""
+    try:
+        acc = account if account is not None else account_of(cfg_dir)
+    except Exception:  # noqa: BLE001
+        acc = None
+    if ready(cfg_dir):
+        return _ask_key(cfg_dir, opening, relaunch, acc)
+    if acc is not None and due(cfg_dir, acc):
+        return _new_key(cfg_dir, opening, relaunch, acc)
+    return True
+
+
+def _ask_key(cfg_dir: str, opening: bool, relaunch, acc) -> bool:
+    from storage import home as H
+    from storage import people as PE
+    while True:
+        cur = PE.current(cfg_dir)
+        with_key = [p for p in PE.people(cfg_dir) if p["id"] == cur or ready(H.user_root(uid=p["id"]))]
+        with_key.sort(key=lambda p: p["id"] != cur)
+        d = KeyDialog(vault_of(cfg_dir), _who(cfg_dir, acc), people=with_key, opening=opening, offline=_offline(),
+                      account=acc)
+        chosen = []
+        d.other.connect(lambda uid, d=d: (chosen.append(uid), QDialog.reject(d)))
+        if d.exec() == QDialog.Accepted:
+            return True
+        if not chosen:
+            return False
+        if chosen[0]:
+            PE.switch(cfg_dir, chosen[0])
+            (relaunch or UC.relaunch)()
+            return False
+        r = _someone_else(cfg_dir, acc, relaunch)
+        if r is not None:
+            return r
+
+
+def _new_key(cfg_dir: str, opening: bool, relaunch, acc) -> bool:
+    """Primera vez con la cuenta en este equipo: crear la clave. Cerrar = no se entra; «Salir de mi cuenta» y «Tengo una
+    clave de licencia» siempre dejan salir de aquí, para que un fallo del servidor no deje a nadie fuera (D-448)."""
+    while True:
+        d = KeyDialog(vault_of(cfg_dir), _who(cfg_dir, acc), page="create", opening=opening, offline=_offline(),
+                      account=acc, first=True)
+        left = []
+        d.leave.connect(left.append)
+        if d.exec() == QDialog.Accepted:
+            return True
+        if not left:
+            return False
+        if left[0] == "license" and not _license_key():
+            continue
+        try:
+            acc.sign_out()                             # borra lo de este equipo aunque no haya conexión
+        except Exception:  # noqa: BLE001
+            pass
+        if left[0] == "license":
+            return True
+        import license as LIC
+        if not LIC.ensure():
+            return False
+        return at_start(cfg_dir, opening, relaunch, account_of(cfg_dir))
 
 
 # ------------------------------------------------------------------ bloquear

@@ -321,6 +321,28 @@ class Vault:
         """Olvida la clave de datos (D-450: con Windows bloqueado o pasado el tiempo sin usarlo)."""
         self._dek = None
 
+    def can_reset(self) -> bool:
+        """¿Se puede olvidar esta llave y crear otra? Solo si nada de la carpeta está cifrado con ella (no hay
+        `cifrado.json`): entonces no se pierde nada. Con datos cifrados, solo el código de recuperación."""
+        return not os.path.isfile(os.path.join(self.folder, "cifrado.json"))
+
+    def reset(self) -> None:
+        """Clave olvidada, confirmada la persona en el navegador: aparta la llave y los fallos (nunca se borran) para
+        crear otra. La clave de datos nueva será otra: por eso solo sin nada cifrado (`can_reset`)."""
+        if not self.can_reset():
+            raise VaultError("Con tu trabajo ya cifrado, la clave olvidada solo se cambia con tu código de recuperación")
+        self.lock()
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.clock()))
+        for name in (KEYFILE, TRIES):
+            src = os.path.join(self.folder, name)
+            if os.path.exists(src):
+                base, ext = os.path.splitext(name)
+                dst, n = os.path.join(self.folder, f"{base}.olvidada-{stamp}{ext}"), 1
+                while os.path.exists(dst):
+                    n += 1
+                    dst = os.path.join(self.folder, f"{base}.olvidada-{stamp}-{n}{ext}")
+                os.replace(src, dst)
+
     def _attempt(self, fn) -> None:
         with self._lock:
             wait = self.wait()

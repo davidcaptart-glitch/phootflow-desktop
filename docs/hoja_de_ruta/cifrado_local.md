@@ -421,3 +421,50 @@ Tandas propuestas:
    `flow_store`, `graphics_engine.load`/`save`, `vector_model`, `fashion_doc`, `tattoo/store`.
 3. **El resto** de ajustes y cachés (academy, draw, references, workspace_context, insights, protección).
 4. **Junto a las fotos** (`.phootflow` de las sesiones), ya en la fase de las fotos.
+
+## 13. Hecho (26/12/2026): la clave se pide al abrir, aunque todavía no se cifre nada
+
+Petición de David: PhootFlow pide usuario y clave cada vez que se abre, sin esperar al cifrado. Pedir la clave y cifrar son
+ahora dos cosas separadas. El cifrado sigue apagado (`storage.vault.ENABLED = False`) hasta que David lo active delante, con
+copia comprobada (D-450).
+
+En `usuario_clave_ui.py`, que ya llama `app.main` antes del Shell, también al abrir un archivo con doble clic:
+- **`ready(cfg)`**: hay que pedirla si la carpeta de la persona tiene `llave.json`. Ya no depende de `ENABLED`.
+- **`due(cfg)`**: hay que crearla si no hay clave, la cuenta está configurada y hay sesión en este equipo. Solo mira lo
+  guardado, así que vale sin conexión. Es lo que pasa la primera vez que alguien entra con su cuenta en un PC, y la
+  siguiente apertura de quien ya tenía sesión de antes.
+  - Clave de 6 letras o números o más y código de recuperación obligatorio (lámina Desbloqueo).
+  - Cerrar la ventana = no se entra. «Salir de mi cuenta» (y luego la entrada de siempre) y «Tengo una clave de licencia»
+    dejan salir de ahí: un fallo del servidor no deja a nadie fuera (D-448).
+- **Cada apertura**: quién eres (o la lista de personas con clave) y la clave. Fallos con espera, como antes. Sin internet,
+  igual.
+- **«Otra persona…»**: entra con su cuenta en el navegador, en una carpeta de paso. Su sesión pasa a su carpeta y PhootFlow
+  se abre otra vez, donde crea su clave. La de quien estaba no se toca.
+- **«He olvidado mi clave»**: vale el código, como antes. También «Entrar con mi cuenta en el navegador»:
+  - si entra la dueña de la clave, `Vault.reset()` aparta la vieja (`llave.olvidada-<fecha>.json`, nunca se borra) y crea
+    otra;
+  - solo mientras no haya nada cifrado (`can_reset`: sin `cifrado.json`), porque la clave de datos nueva será otra. Con el
+    trabajo cifrado, solo el código.
+- **El programa nunca ve la contraseña de la cuenta**: siempre en el navegador.
+- **Textos honestos**:
+  - Mientras no se cifre (`sealed` False), la página de crear dice: «Por ahora la clave solo impide abrir PhootFlow en
+    este equipo: quien mire tus archivos desde Windows los puede ver.»
+  - Ni el código ni la clave olvidada dicen que nadie pueda abrir el trabajo, y no se usa «cifrado» ni «protegido».
+- **La llave de datos que se crea ya** (`Vault.create`) es la que cifrará después: encender el cifrado no pedirá otra clave.
+- **Sin cuenta configurada y sin clave, todo como antes** (la licencia por clave, también).
+- **«Bloquear»** del menú del usuario sale para quien tiene clave.
+
+Pruebas en `tests/test_usuario_clave.py` (28, con el servidor de cuentas falso y carpetas temporales): crearla al entrar,
+cerrar y volver a abrir (la pide), clave mal y esperas, olvidada con el código y con la cuenta, otra cuenta, con todo
+cifrado, dos personas, sin conexión, doble clic, licencia por clave, salir de la cuenta y sin cuenta.
+
+**Qué queda para encender el cifrado**:
+1. La pantalla de activarlo en Ajustes, con David delante: copia comprobada y `vault_convert.encrypt_folder` sobre la carpeta
+   de la persona.
+2. Pasar los módulos a la puerta común por tandas (§12): primero las bases y las caras.
+3. El orden de `app.main`: hoy `user_settings`, `mirror.apply_pending` y la licencia van antes de la clave. Con datos
+   cifrados tienen que ir después, o leer por la puerta con la llave ya abierta.
+4. La clave limitada para que lo exportado termine al bloquear (D-450).
+5. «Empezar de nuevo y traer mi nube»: lo que no se abre se aparta.
+6. Quitar `.antes` y `llave.olvidada-*` a la Papelera cuando la persona lo pida.
+7. Al encender: `ENABLED = True`, y revisar las dos pruebas que vigilan que está apagado.
