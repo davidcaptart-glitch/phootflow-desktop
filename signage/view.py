@@ -43,6 +43,7 @@ from signage import measure_page as MS
 from signage import move_page as MP
 from signage import page_kit as PK
 from signage import panels_page as PG
+from signage import placing as PL
 from signage import review_page as RP
 from signage import sheet as SH
 from signage import store as SS
@@ -998,6 +999,11 @@ class SignageView(QWidget):
         it = self.d_faces.currentItem()
         return it.data(Qt.UserRole) if it else None
 
+    def pick_face(self, face: str) -> None:
+        for i in range(self.d_faces.count()):
+            if self.d_faces.item(i).data(Qt.UserRole) == face:
+                self.d_faces.setCurrentRow(i)
+
     def create_sheet(self) -> list[str]:
         v = self._project_vehicle()
         if not self.doc or v is None:
@@ -1085,6 +1091,10 @@ class SignageView(QWidget):
         elif v is None:
             msg = "El vehículo del proyecto ya no está en el catálogo: vuelve a elegirlo."
         self._rows = SH.state(self.cfg, self.doc["id"], var, v) if not msg else []
+        for r in self._rows:                                   # como en la revisión: un fondo o una franja pasa por donde pasa
+            d = self._load(var, r["face"]) if r["hits"] else None
+            keep = {e["id"] for e in SH.art_elements(d) if PL.matters(e, d) or SH._el_box(e)[2] - SH._el_box(e)[0] < 0.6 * d["w"]} if d else set()
+            r["hits"], r["behind"] = [h for h in r["hits"] if h["element"] in keep], any(h["element"] not in keep for h in r["hits"])
         for r in self._rows:
             tag = "  · ⚠ dañada" if r["error"] else "" if r["exists"] else "  · sin crear"
             if r["stale"]:
@@ -1093,7 +1103,7 @@ class SignageView(QWidget):
                 tag += "  · ⚠ faltan fotos"
             if r["hits"]:
                 tag += "  · ⚠ avisos"
-            it = QListWidgetItem(f"{r['name']}{tag}\n{r['size_mm'][0]} × {r['size_mm'][1]} mm · {_things(r['art'])}")
+            it = QListWidgetItem(f"{r['name']}{tag}\n{r['size_mm'][0]} × {r['size_mm'][1]} mm" + ("" if r["error"] else f" · {_things(r['art'])}"))
             it.setData(Qt.UserRole, r["face"])
             if r["exists"]:
                 it.setIcon(self._face_icon(r["face"], v))
@@ -1159,6 +1169,8 @@ class SignageView(QWidget):
                         "el arte.")
         if r["hits"]:
             warn.append(SH.hits_text(r["hits"]))
+        if r["behind"]:
+            self.d_info.setText(self.d_info.text() + " · El fondo o las franjas pasan por cristales o ruedas: es lo normal")
         self.d_warn.setText("\n".join(warn))
         self.d_img.clear()
         if r["exists"] and v is not None:

@@ -1709,6 +1709,9 @@ Las imágenes en 3D son para enseñar. Nada de lo que se fabrica sale de ahí.
 En **Enseñar** están todas las propuestas vistas desde el mismo sitio. Se mandan por enlace o en un PDF. La que apruebe queda
 bloqueada, para que no cambie sin querer.
 
+Para cambiarla, en **Proyecto** pulsa **Desbloquear**, o **Duplicar** y sigue en la copia. Si cambias el dibujo, hay que aprobarla
+otra vez. Al aprobar se guarda una versión con sus láminas: en el menú de proyectos, **Volver a una versión…** la trae tal como era.
+
 ## 4. Mide el vehículo
 En **Medir**, pulsa **Imprimir la hoja para medir** y llévatela con una cinta métrica. Las primeras medidas ya estiran la plantilla a su
 tamaño; el rótulo se queda en su sitio. Escríbelas y pulsa **Usar estas medidas**.
@@ -1729,6 +1732,12 @@ En **Revisión y archivos**, lo rojo impide fabricar y lo amarillo conviene mira
 
 Antes de imprimirlo todo, imprime un trozo y pruébalo en el vehículo. PhootFlow no sabe cuánto se estira el vinilo en las curvas de la
 chapa.
+
+## Si algo falta
+- Una foto o un logotipo que has movido: en **Diseño**, pulsa **Decir dónde están…** y elige la carpeta. Mientras falte, no se puede
+  aprobar ni enviar.
+- Una cara dañada: en **Diseño**, pulsa **Recuperar la cara dañada**. Vuelve la última copia buena y te dice de cuándo es.
+- Para llevar el proyecto a otro ordenador, copia su carpeta entera, no solo el archivo. El dibujo de cada cara va en «laminas».
 """),
     dict(id="product-fotos-para-la-tienda", title="Product: de la foto del producto a tu tienda online",
          envs=["studio", "edits"], workspaces=["product"], categories=["fotografia.producto"], level="inicial",

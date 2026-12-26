@@ -202,6 +202,8 @@ class ReviewPage(PK.WorkPage):
         if what == "measure" and face:
             self.v.measure.face = face
         self.v.show_section({"panels": "production"}.get(what, what))
+        if what == "design" and face:
+            self.v.pick_face(face)
         if what == "move3d":
             p = self.v.move3d
             if p.has(face):

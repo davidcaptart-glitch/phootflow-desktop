@@ -213,6 +213,11 @@ class Recorrido(unittest.TestCase):
         os.rename(a, os.path.join(new, "logo.jpg"))
         self.v._refresh_design()
         self.assertEqual(self.v._row("left")["lost"], [a])
+        self.v.show_section("review")
+        c = next(c for c in self.v.review.cards if "logo.jpg" in c["title"])
+        self.v.show_section("panel")
+        self.v.review.go(*c["go"])                                    # el aviso lleva adonde se puede buscar
+        self.assertEqual((self.v.frame.current(), self.v._cur_face()), ("design", "left"))
         self.v._approve()                                            # no se aprueba ni se enseña algo que saldría incompleto
         self.assertFalse(SM.is_locked(self.var()))
         self.assertIn("«logo.jpg»", self.said[-1])
@@ -308,13 +313,13 @@ class Recorrido(unittest.TestCase):
         z = next(z for z in v["zones"] if z["face"] == "rear" and z["kind"] == "glass")
         u0, _a, _b, v1 = SH._box(v, "rear")
         us, vs = [p[0] for p in z["poly_mm"]], [p[1] for p in z["poly_mm"]]
-        e = SH.art_elements(d)[0]
+        self.v._refresh_design()
+        self.assertFalse(self.v._row("left")["hits"] and any(h["name"].startswith(("Fondo", "Franja")) for h in self.v._row("left")["hits"]))
+        e = next(e for e in SH.art_elements(d) if e["type"] == "text")
         e.update(x=min(us) - u0, y=v1 - max(vs), w=max(us) - min(us), h=max(vs) - min(vs), rot=0)
         SH.save_face(self.cfg, self.pid, self.vid, d)
         self.v._refresh_design()
-        for i in range(self.v.d_faces.count()):
-            if self.v.d_faces.item(i).data(0x100) == "rear":
-                self.v.d_faces.setCurrentRow(i)
+        self.v.pick_face("rear")
         self.assertIn("cae sobre un cristal", self.v.d_warn.text())
 
 

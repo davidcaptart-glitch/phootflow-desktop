@@ -77,6 +77,8 @@ def cards(v: dict, sheets: dict, got: dict) -> list[dict]:
                 add(False, "El cliente aún no ha aprobado esta propuesta", "Si la cambia después, lo impreso ya no vale.", "Enseñar", "client")
             elif code == "over_join":
                 add(False, f"{at(f)}, «{PL.said(els[el])}» queda partido entre dos paños" if el in els else i["message"], "Se verá la unión en medio.", "Ver", "panels", f)
+            elif code == "image_missing":
+                add(True, i["message"], f"{at(f)}. Se ha movido o borrado.", "Buscarla", "design", f)
             elif code == "stale_sheet":
                 add(True, f"La lámina {of(f)} es de otra versión del vehículo", "Rehaz la plantilla y revísala.", "Ver", "design", f)
             else:
