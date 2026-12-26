@@ -22,7 +22,7 @@ import template_art as TA
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.join(HERE, "assets", "graphics", "kit")
 FONTS = os.path.join(HERE, "assets", "graphics", "fuentes")
-OUT = os.path.join(HERE, "assets", "graphics", "plantillas_muestra")
+OUT = os.path.join(HERE, "assets", "graphics", "plantillas")
 UNIT = 1080.0
 SIZES = {"post": ("Post 4:5", 1080, 1350), "square": ("Cuadrado", 1080, 1080), "story": ("Historia", 1080, 1920), "a3": ("Cartel A3", 3508, 4961)}
 VERSIONS = ("square", "story", "a3")
@@ -36,14 +36,9 @@ def tall(size: str) -> float:
 
 @functools.lru_cache(maxsize=1)
 def register_fonts() -> tuple:
-    """Da a Qt las letras que vienen con el programa (assets/graphics/fuentes) y devuelve sus familias."""
-    from PySide6.QtGui import QFontDatabase
-    out = []
-    for f in sorted(os.listdir(FONTS)) if os.path.isdir(FONTS) else []:
-        if f.endswith(".ttf"):
-            i = QFontDatabase.addApplicationFont(os.path.join(FONTS, f))
-            out += QFontDatabase.applicationFontFamilies(i) if i >= 0 else []
-    return tuple(out)
+    """Da a Qt las letras que vienen con el programa (`graphics_fonts`) y devuelve sus familias."""
+    import graphics_fonts
+    return graphics_fonts.load()
 
 
 def load(name: str) -> dict:
@@ -203,6 +198,17 @@ def build(recipe: dict, comps=None, styles=None, texts=None) -> dict:
     return d
 
 
+_USES: dict = {}
+
+
+def use_name(use: str) -> str:
+    """El nombre de un uso («partido» → «Partido»), de `usos.json`."""
+    if not _USES:
+        with open(os.path.join(KIT, "usos.json"), encoding="utf-8") as f:
+            _USES.update({u["id"]: u["name"] for u in json.load(f)["uses"]})
+    return _USES[use]
+
+
 def fields(recipe: dict, comp: dict) -> list:
     """Los campos que se rellenan: cada uno con el nombre de su texto; ninguno bloqueado."""
     ids = {}
@@ -221,7 +227,7 @@ def entry(recipe: dict, comps=None, styles=None) -> dict:
     e = {"id": recipe["id"], "name": recipe["name"], "trade": recipe["trade"], "tags": recipe["tags"], "locked": [],
          "design": build(recipe, comps, styles), "fields": fields(recipe, comps[recipe["composition"]]),
          "palette": [c for c in styles[recipe["style"]]["colors"].values()],
-         "use": recipe["use"], "space": recipe["space"], "composition": recipe["composition"], "style": recipe["style"]}
+         "use": recipe["use"], "use_name": use_name(recipe["use"]), "space": recipe["space"], "composition": recipe["composition"], "style": recipe["style"]}
     if recipe.get("photo"):
         e["examples"] = {"photo": recipe["photo"]}
     if recipe.get("logos"):

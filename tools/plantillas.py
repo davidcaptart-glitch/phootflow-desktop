@@ -3,7 +3,7 @@
     python tools/plantillas.py revisar [lote]     # las recetas, medida por medida («deporte1»: solo las de ese lote)
     python tools/plantillas.py hoja <lote> <png>  # las del lote en sus cuatro medidas, con el pintor de GRAPHICS
     python tools/plantillas.py cuenta             # cuántas plantillas y cuántos usos distintos
-    python tools/plantillas.py crear              # escribe assets/graphics/plantillas_muestra/muestra.json
+    python tools/plantillas.py crear              # escribe assets/graphics/plantillas/deporte_celebraciones.json
 """
 import json
 import os
@@ -16,7 +16,8 @@ sys.path.insert(0, ROOT)
 import template_check as TC  # noqa: E402
 import template_kit as K  # noqa: E402
 
-OUT = os.path.join(K.OUT, "muestra.json")
+MINI = 360                                                                                  # el doble de lo que ocupa en «Mis plantillas»
+OUT = os.path.join(K.OUT, "deporte_celebraciones.json")
 
 
 def review(lot: str = "") -> int:
@@ -48,7 +49,7 @@ def create() -> None:
     os.makedirs(os.path.join(K.OUT, "miniaturas"), exist_ok=True)
     for r in K.load("recetas").values():
         d = K.with_examples(K.build(r), r)
-        G.render_image(d, cache, 540 / d["w"], True).save(os.path.join(K.OUT, "miniaturas", r["id"] + ".jpg"), "JPG", 86)
+        G.render_image(d, cache, MINI / d["w"], True).save(os.path.join(K.OUT, "miniaturas", r["id"] + ".jpg"), "JPG", 86)
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(catalog(), f, ensure_ascii=False, separators=(",", ":"))
     print(OUT, f"{os.path.getsize(OUT) // 1024} KB")

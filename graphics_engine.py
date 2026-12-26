@@ -536,6 +536,17 @@ def _t(d, text, role, x, y, w, fit=None, **kw):
     return fit_text(el)
 
 
+def _too_wide(el: dict) -> bool:
+    """Una palabra sola más ancha que su caja: no se parte, así que hay que bajar la letra (un 2 % de margen)."""
+    try:
+        if abs(float(el.get("curve", 0.0))) >= 1:
+            return False
+        lays = _text_layout(el)[0]
+        return any(lay.lineAt(i).naturalTextWidth() > el["w"] * 1.02 for lay in lays for i in range(lay.lineCount()))
+    except Exception:
+        return False
+
+
 def fit_text(el: dict) -> dict:
     """Autoajuste como en Canva: con «fit_h», el tamaño baja lo justo para caber en ese alto (nunca sube de
     «size_max», el tamaño elegido); sin él, la caja crece con el texto. Siempre deja «h» al día."""
@@ -547,12 +558,12 @@ def fit_text(el: dict) -> dict:
     el["size_max"] = top
     el["size"] = top
     h = text_height(el)
-    if h > fh:
+    if h > fh or _too_wide(el):
         lo, hi = top * 0.15, top
         for _ in range(16):
             mid = (lo + hi) / 2
             el["size"] = mid
-            if text_height(el) <= fh:
+            if text_height(el) <= fh and not _too_wide(el):
                 lo = mid
             else:
                 hi = mid
@@ -1781,6 +1792,8 @@ def qcolor(s: str):
 
 def text_font(el: dict, scale: float = 1.0):
     from PySide6.QtGui import QFont
+    import graphics_fonts as GF
+    GF.need(el.get("font"))                         # las letras de las plantillas se cargan a la primera que hace falta
     f = QFont(el.get("font", "Segoe UI"))
     f.setPixelSize(max(1, int(round(el.get("size", 24) * scale))))
     f.setBold(bool(el.get("bold")))
@@ -1804,6 +1817,8 @@ def _stretch_base(family: str, bold: bool, italic: bool) -> float:
     key = (family, bold, italic)
     if key not in _STRETCH_BASE:
         from PySide6.QtGui import QFont, QFontMetricsF
+        import graphics_fonts as GF
+        GF.need(family)
         sample = "HEMOAXWN"
         f = QFont(family)
         f.setPixelSize(200)

@@ -292,6 +292,13 @@ def _build_left(v) -> None:
     v.gl_tpl_group.buttonClicked.connect(lambda b: _tpl_group(v, b.property("group")))
     v.gl_tpl_cur = "Todas"
     tv.addWidget(chips)
+    row = QHBoxLayout()                                 # las del catálogo, por oficio y uso (y las tuyas)
+    row.addWidget(_label("Catálogo por oficio y uso", "glRowHead"))
+    row.addStretch(1)
+    v.gl_catalog_btn = _chip("Ver", lambda: __import__("graphics_mytemplates_ui").open_library(v),
+                             "Deporte, celebraciones, currículums, facturas, cartas… y tus plantillas", "glLink")
+    row.addWidget(v.gl_catalog_btn)
+    tv.addLayout(row)
     row = QHBoxLayout()
     row.addWidget(_label("Con las fotos de la sesión", "glRowHead"))
     row.addStretch(1)

@@ -141,7 +141,7 @@ class TemplatesViewTest(unittest.TestCase):
         t = dlg.saved
         self.assertEqual(t["folder"], "Club Ribera")
         lib = GTU.LibraryDialog(v)
-        self.assertEqual(lib.grid.count(), 1)
+        self.assertEqual(lib.grid.count(), 1 + len(GT.catalog()))
         self.assertIn("2 formatos · usada 0 veces", lib.grid.item(0).text())
         use = GTU.UseDialog(v, GT.get(self.cfg, t["id"]))
         use.e_title.setText("TORNEO DE PRIMAVERA")

@@ -19,7 +19,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                               QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                               QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 import graphics_engine as G
 import graphics_mytemplates as GT
@@ -193,6 +193,11 @@ class LibraryDialog(QDialog):
         self._typing.setInterval(150)                  # al teclear, una búsqueda cuando se para
         self._typing.timeout.connect(self.fill)
         self.search.textChanged.connect(lambda _t: self._typing.start())
+        self.use_box = QComboBox()                     # para qué es: partido, invitación, currículum…
+        self.use_box.setMinimumWidth(200)
+        self.use_box.setToolTip("Ver solo las de un uso")
+        self.use_box.activated.connect(lambda _i: self.fill())
+        top.addWidget(self.use_box)
         top.addWidget(self.search)
         lay.addLayout(top)
         self.sub = VK.note("Doble clic para usar una.", "muted")
@@ -251,15 +256,15 @@ class LibraryDialog(QDialog):
         cur = self.current_folder()
         self.folders.blockSignals(True)
         self.folders.clear()
-        total = len(GT.all_templates(self.cfg))
-        it = QListWidgetItem(f"Todas  {total}")
+        total = sum(n for _f, n in GT.folders(self.cfg))
+        tr = GT.trades()
+        it = QListWidgetItem(f"Todas  {total + sum(n for _k, n in tr)}")
         it.setData(Qt.UserRole, None)
         self.folders.addItem(it)
         for f, n in GT.folders(self.cfg):
             it = QListWidgetItem(f"{f or 'Sin carpeta'}  {n}")
             it.setData(Qt.UserRole, f)
             self.folders.addItem(it)
-        tr = GT.trades()
         if tr:
             head = QListWidgetItem("CATÁLOGO")
             head.setFlags(Qt.NoItemFlags)
@@ -329,6 +334,7 @@ class LibraryDialog(QDialog):
         else:
             ts = GT.search(self.cfg, q, folder=f, cat=False)
             title = f
+        ts = self._by_use(ts)
         self.title.setText(title)
         n_t = len(ts)
         self.sub.setText(f"{n_t} plantilla{'s' if n_t != 1 else ''}. Doble clic para usar una.")
@@ -336,13 +342,15 @@ class LibraryDialog(QDialog):
         blank = QIcon(self._blank())                   # una para todas: con 1.100 abrir no espera
         self.grid.setUpdatesEnabled(False)
         for t in ts:
-            n = 1 + len(t["design"].get("versions") or [])
+            n, pages = 1 + len(t["design"].get("versions") or []), len(t["design"].get("pages") or [0])
+            size = f"{pages} páginas" if pages > 1 and n == 1 else f"{n} formato{'s' if n != 1 else ''}"
             tag = " · del catálogo" if GT.is_catalog(t) else ""
             it = QListWidgetItem(blank,
-                                 f"{t['name']}\n{n} formato{'s' if n != 1 else ''} · usada {t.get('uses', 0)} "
+                                 f"{t['name']}\n{size} · usada {t.get('uses', 0)} "
                                  f"{'vez' if t.get('uses', 0) == 1 else 'veces'}{tag}")
             it.setData(Qt.UserRole, t["id"])
             it.setData(Qt.UserRole + 1, t)
+            it.setToolTip("\n".join(x for x in (t["name"], t.get("use_name", ""), t.get("notice", "")) if x))
             self.grid.addItem(it)
             self._todo.append(it)
         self.grid.setUpdatesEnabled(True)
@@ -352,6 +360,19 @@ class LibraryDialog(QDialog):
         on = bool(self.grid.count())
         self.b_use.setEnabled(on)
         self.b_change.setEnabled(on)
+
+    def _by_use(self, ts: list) -> list:
+        """Los usos que hay en lo que se ve; con uno elegido, solo esas."""
+        cur = self.use_box.currentData()
+        names = GT.uses(ts)
+        self.use_box.clear()
+        self.use_box.addItem("Todos los usos", None)
+        for name, n in names:
+            self.use_box.addItem(f"{name}  {n}", name)
+        self.use_box.setVisible(bool(names))
+        i = self.use_box.findData(cur) if cur else 0
+        self.use_box.setCurrentIndex(max(i, 0))
+        return [t for t in ts if t.get("use_name") == cur] if i > 0 else ts
 
     def current(self):
         it = self.grid.currentItem()
@@ -445,6 +466,30 @@ class LibraryDialog(QDialog):
 
 
 # ---------------------------------------------------------------------------------------------- hoja 8
+class _Lines(QPlainTextEdit):
+    """Una casilla de varias líneas que se usa como un `QLineEdit`."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setTabChangesFocus(True)
+        self.setFixedHeight(78 if text.count("\n") < 3 and len(text) < 130 else 118)
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        self.setPlainText(text)
+
+
+def _reading(d: dict, ids: list) -> list:
+    """Los textos en el orden en que se leen: por página, de arriba abajo y de izquierda a derecha."""
+    where = {}
+    for n, pg in enumerate(d.get("pages") or [d]):
+        for e in pg["elements"]:
+            where[e.get("id")] = (n, round(e["y"] / max(1.0, d["h"] * .02)), e["x"])
+    return sorted(ids, key=lambda i: where.get(i, (0, 0, 0)))
+
+
 class UseDialog(QDialog):
     """«Nuevo desde …»: rellenas la izquierda y se ve al momento en todos los formatos."""
 
@@ -461,36 +506,58 @@ class UseDialog(QDialog):
         tt.setObjectName("h1")
         lay.addWidget(tt)
         lay.addWidget(VK.note("Rellenas la izquierda y se ve al momento en todos los formatos.", "muted"))
+        if t.get("notice"):
+            import theme as T
+            warn = VK.note(t["notice"], "warn")
+            warn.setStyleSheet(f"color: {T.WARN}; border: 1px solid {T.WARN}; border-radius: 6px; padding: 6px 10px;")
+            lay.addWidget(warn)
+        from PySide6.QtCore import QTimer
+        self._typing = QTimer(self)
+        self._typing.setSingleShot(True)
+        self._typing.setInterval(200)                  # al escribir se pinta cuando se para
+        self._typing.timeout.connect(self.refresh)
         body = QHBoxLayout()
         left = QVBoxLayout()
         left.addWidget(_section("RELLENA ESTO"))
         self.fits: dict = {}
+        self.texts: dict = {}                          # {id del texto: (su casilla, lo que ponía)}
         design = t["design"]
         by = GV._by_id(design)
         locked = []
-        for f in t["fields"]:
+        self.photos: dict = dict((t.get("examples") or {}).get("photos") or {})
+        for f in sorted(t["fields"], key=lambda f: f["key"] != "title"):      # el título, lo primero
             if f.get("locked"):
                 if f["key"] != "style":
                     locked.append(f)
                 continue
+            ids = [i for i in f["ids"] if i in by]
             if f["key"] == "title":
-                self._text_row(left, "Título", "title", by.get(f["ids"][0], {}).get("text", "") if f["ids"] else "")
+                if ids:
+                    self._text_row(left, "Título", "title", by[ids[0]].get("text", ""))
+                    for i in ids:
+                        if i not in GT.echoes(by, ids):
+                            self._text_id(left, by[i])
             elif f["key"] == "info":
-                ids = sorted(f["ids"], key=lambda i: by[i]["y"]) if f["ids"] else []
-                self.info = []
-                for n, i in enumerate(ids):
-                    ed = self._text_row(left, "Fecha" if n == 0 else "Lugar" if n == 1 else "Texto", None,
-                                        by[i].get("text", ""))
-                    self.info.append(ed)
-            elif f["key"] in ("photo", "sponsor"):
-                self._file_row(left, f["label"], f["key"])
+                ids = _reading(design, ids)
+                self.info = [self._text_id(left, by[i], "Fecha" if n == 0 else "Lugar" if n == 1 else "Texto")
+                             for n, i in enumerate(ids)]
+            elif f["key"] in GT.PHOTO_FIELDS:
+                for i in ids:
+                    self._file_row(left, (by[i].get("name") or f["label"]) if len(ids) > 1 else f["label"], f["key"], i)
+            elif f["key"] == "qr" and ids and by[ids[0]].get("qr"):
+                self.e_qr = self._text_row(left, "Enlace del código QR", None, by[ids[0]]["qr"])
             elif f["key"] == "colors":
                 self._colors_row(left)
         left.addStretch(1)
         lw = QWidget()
         lw.setLayout(left)
-        lw.setFixedWidth(300)
-        body.addWidget(lw)
+        scroll = QScrollArea()                         # un currículum tiene más de veinte textos
+        scroll.setWidget(lw)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFixedWidth(330)
+        body.addWidget(scroll)
         self.big = QLabel()
         self.big.setAlignment(Qt.AlignCenter)
         body.addWidget(self.big, 2)
@@ -518,6 +585,7 @@ class UseDialog(QDialog):
         rw.setLayout(right)
         rw.setFixedWidth(220)
         body.addWidget(rw)
+        rw.setVisible(bool(locked))
         lay.addLayout(body, 1)
         foot = QHBoxLayout()
         foot.addWidget(VK.note("Se crea un diseño aparte. La plantilla no cambia.", "muted"), 1)
@@ -537,31 +605,51 @@ class UseDialog(QDialog):
         r.addStretch(1)
         fit = VK.note("cabe", "faint")
         r.addWidget(fit)
+        fit.setVisible(bool(key))                      # solo se mide el título
         lay.addLayout(r)
-        ed = QLineEdit(text.replace("\n", " "))
-        ed.textChanged.connect(self.refresh)
+        ed = _Lines(text) if "\n" in text or len(text) > 44 else QLineEdit(text)
+        ed.textChanged.connect(lambda *_: self._typing.start())
         lay.addWidget(ed)
         if key:
             self.fits[key] = (ed, fit)
             setattr(self, "e_" + key, ed)
         return ed
 
-    def _file_row(self, lay, label, key):
+    def _text_id(self, lay, e: dict, fallback: str = "Texto"):
+        """Una casilla para este texto, con su nombre."""
+        label = GV.label(e) if e.get("name") else fallback
+        ed = self._text_row(lay, label[:1].upper() + label[1:], None, e.get("text", ""))
+        self.texts[e["id"]] = (ed, e.get("text", ""))
+        return ed
+
+    def _file_row(self, lay, label, key, el: str):
         lay.addWidget(VK.note(label, "muted"))
         r = QHBoxLayout()
-        name = VK.note("Vacío: no se ve" if key == "sponsor" else "Sin foto: queda el hueco", "faint")
+        empty = "Vacío: no se ve" if key == "sponsor" else "Sin foto: queda el hueco"
+        name = VK.note("De ejemplo: pon la tuya" if self.photos.get(el) else empty, "faint")
         r.addWidget(name, 1)
         b = VK.button("Elegir…", "ghost")
-        b.clicked.connect(lambda: self._pick(key, name))
+        b.clicked.connect(lambda: self._pick(key, name, None, el))
         r.addWidget(b)
+        q = VK.button("Quitar", "ghost", tip="Dejar el hueco vacío")
+        q.clicked.connect(lambda: self._clear(key, name, el, empty))
+        r.addWidget(q)
         lay.addLayout(r)
 
-    def _pick(self, key, lab, path: str | None = None):
+    def _pick(self, key, lab, path: str | None = None, el: str = ""):
         path = path or QFileDialog.getOpenFileName(self, "Elegir", "", "Imágenes (*.png *.jpg *.jpeg *.webp)")[0]
         if path:
-            self.values[key] = path
+            self.photos[el] = path
+            if key == "sponsor":
+                self.values[key] = path
             lab.setText(os.path.basename(path))
             self.refresh()
+
+    def _clear(self, key, lab, el, text):
+        self.photos[el] = ""
+        self.values.pop(key, None)
+        lab.setText(text)
+        self.refresh()
 
     def _colors_row(self, lay):
         lay.addWidget(VK.note("Colores", "muted"))
@@ -588,8 +676,10 @@ class UseDialog(QDialog):
         v = dict(self.values)
         if hasattr(self, "e_title"):
             v["title"] = self.e_title.text()
-        if getattr(self, "info", None):
-            v["info"] = [e.text() for e in self.info]
+        v["texts"] = {i: ed.text() for i, (ed, was) in self.texts.items() if ed.text() != was}
+        v["photos"] = dict(self.photos)
+        if hasattr(self, "e_qr"):
+            v["qr"] = self.e_qr.text().strip()
         if hasattr(self, "c_combo") and self.c_combo.currentIndex() > 0:
             v["colors"] = self.color_sets[self.c_combo.currentIndex()]
         if "sponsor" in [f["key"] for f in self.t["fields"]] and "sponsor" not in v:
@@ -609,10 +699,15 @@ class UseDialog(QDialog):
             w = self.small.takeAt(0).widget()
             if w is not None:
                 w.setParent(None)
-        for v in (d.get("versions") or [])[:3]:
+        more = [(v["name"], GV.view(d, v["id"])) for v in (d.get("versions") or [])[:3]]
+        if not more:                                   # sin otras medidas: sus otras páginas
+            more = [(f"Página {n + 2}", p) for n, p in enumerate(G.page_views(d)[1:4])]
+            for _n, p in more:
+                p["pages"], p["page"] = [{"bg": p["bg"], "elements": p["elements"]}], 0
+        for name, w in more:
             lab = QLabel()
-            lab.setPixmap(_thumb(GV.view(d, v["id"]), 180))
-            lab.setToolTip(v["name"])
+            lab.setPixmap(_thumb(w, 180))
+            lab.setToolTip(name)
             self.small.addWidget(lab)
         self.small.addStretch(1)
 
@@ -620,6 +715,7 @@ class UseDialog(QDialog):
         d = GT.fill(self.t, self.collect())
         if self.unlock:
             GT.unlock(d)
+        GT.own_examples(d, self.view.ddir)
         path = G.save(d, self.view.ddir)
         t = GT.get(self.cfg, self.t["id"])
         GT.note_made(t, d, path)

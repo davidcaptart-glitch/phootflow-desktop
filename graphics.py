@@ -335,6 +335,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         import graphics_elements as GEL
         self.elements = GEL.ElementsPanel(self)
         GEL.register_fonts(self.elements.store)
+        import graphics_fonts
+        graphics_fonts.load()                           # las letras de las plantillas (15 ms)
         tabs.addTab(self.elements, "Elementos")
 
         # Fotos

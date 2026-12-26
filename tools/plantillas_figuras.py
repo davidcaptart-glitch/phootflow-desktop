@@ -1,7 +1,7 @@
 """Las fotos de ejemplo de las plantillas de GRAPHICS: figuras y paisajes sintéticos (D-434). Nadie real: el cuerpo es el común de
 `body3d`, con equipación lisa inventada, pintado aquí con luces de estudio.
 
-    python tools/plantillas_figuras.py [cual]          # por defecto, assets/graphics/plantillas_muestra/ejemplos
+    python tools/plantillas_figuras.py [cual]          # por defecto, assets/graphics/plantillas/ejemplos
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "graphics", "plantillas_muestra", "ejemplos")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "graphics", "plantillas", "ejemplos")
 
 KICK = {"leg_forward.R": 74, "knee.R": 16, "ankle.R": -40, "leg_forward.L": -12, "knee.L": 20, "leg_out.L": 6, "ankle.L": 4,
         "bend": -10, "turn": 24, "side": -10, "arm_out.L": 78, "arm_forward.L": 40, "elbow.L": 34, "arm_out.R": 62, "arm_forward.R": -36,

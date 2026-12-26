@@ -137,8 +137,8 @@ def palette(d: dict) -> list:
 
 def entry(t: dict) -> dict:
     d = build(t)
-    return {"id": t["id"], "name": t["name"], "trade": t["trade"], "tags": t["tags"], "locked": [], "design": d, "fields": fields(t, d), "palette": palette(d), "use": t["use"],
-            "space": t["space"], "origin": {**ORIGIN, "template": t["from"]}, "thumb": f"miniaturas/{t['id']}.jpg", **({"examples": t["examples"]} if t.get("examples") else {})}
+    return {"id": t["id"], "name": t["name"], "trade": t["trade"], "tags": t["tags"], "locked": [], "design": d, "fields": fields(t, d), "palette": palette(d), "use": t["use"], "use_name": K.use_name(t["use"]),
+            "space": t["space"], "origin": {**ORIGIN, "template": t["from"]}, "thumb": f"miniaturas/{t['id']}.jpg", **({"notice": t["notice"]} if t.get("notice") else {}), **({"examples": t["examples"]} if t.get("examples") else {})}
 
 
 def with_examples(d: dict, t: dict) -> dict:

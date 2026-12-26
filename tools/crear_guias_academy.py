@@ -389,6 +389,37 @@ Ctrl+E abre la exportación: imagen, PDF de imprenta con sangrado y marcas, víd
 ## Consejo
 Pulsa **?** para ver todos los atajos. Las herramientas de esta guía se pueden lanzar desde la ficha.
 """),
+    dict(id="graphics-plantillas-catalogo", title="Empezar con una plantilla: cartel, invitación o currículum",
+         envs=["graphics"], categories=["diseno_grafico"], level="inicial", minutes=6,
+         techniques=["plantillas", "varias medidas"], programs=["Canva"],
+         actions=["graphics.file.my_templates", "graphics.file.save_template"],
+         summary="Buscar una plantilla por oficio y uso, cambiar sus textos, su foto y sus colores, y sacarla en todas "
+                 "sus medidas.",
+         result="Tu cartel, tu invitación o tu currículum, listo para publicar o imprimir.",
+         body_md="""## 1. Buscarla
+En GRAPHICS, Archivo › **Mis plantillas…** (o **Ver** junto a «Catálogo por oficio y uso», en el panel Plantillas). A la
+izquierda están tus carpetas y, debajo, el catálogo por oficio: Deporte, Celebraciones, Marca y negocio local… Arriba eliges
+el uso en **Todos los usos** (partido, invitación, currículum, carta…) o escribes en **Buscar…**.
+
+## 2. Rellenarla
+Doble clic en la que te guste. A la izquierda sale cada texto con su nombre; a la derecha se ve al momento, también en
+sus otras medidas o páginas. En las fotos, **Elegir…** pone la tuya y **Quitar** deja el hueco vacío. En Colores puedes
+poner los de tu marca. Si un texto es más largo, la letra baja para que quepa.
+
+## 3. Cambiar lo que quieras
+**Crear** hace un diseño aparte: la plantilla no cambia. En el lienzo no hay nada bloqueado; mueve, borra o añade lo que
+haga falta. Muchas traen cuadrado, historia y cartel A3 en la tira **VERSIONES**: lo que escribes vale para todas, y el
+sitio de cada cosa es de cada una.
+
+## 4. Sacarla
+**Exportar** saca la medida que estás viendo; **Exportar todas…**, en la tira de versiones, saca todas a una carpeta.
+Los currículums, facturas y cartas están en A4 y salen en PDF. La factura es un modelo para rellenar: antes de enviarla,
+comprueba que lleva todo lo que te pide Hacienda.
+
+## 5. Hacerla tuya
+Clic derecho en una del catálogo › **Copiar a mis plantillas**. Y cualquier diseño tuyo se guarda con Archivo ›
+**Guardar como plantilla…**.
+"""),
     dict(id="graphics-cartel-por-equipo", title="Un cartel por equipo: la serie y su estilo",
          envs=["graphics"], categories=["diseno_grafico", "fotografia.deporte"], level="inicial", minutes=10,
          techniques=["carteles en serie", "estilo común"], programs=["Canva"],

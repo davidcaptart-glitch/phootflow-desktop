@@ -4,12 +4,14 @@ import json
 import os
 import sys
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+import graphics_engine as G  # noqa: E402
 import graphics_mytemplates as GT  # noqa: E402
 import graphics_versions as GV  # noqa: E402
 import template_art as TA  # noqa: E402
@@ -17,12 +19,36 @@ import template_check as TC  # noqa: E402
 import template_kit as K  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SAMPLE = os.path.join(K.OUT, "muestra.json")
+SAMPLE = os.path.join(K.OUT, "deporte_celebraciones.json")
 
 
 def setUpModule():
     global APP
     APP = QApplication.instance() or QApplication([])
+
+
+_MADE: dict = {}
+
+
+def _made() -> dict:
+    """Todas montadas, una vez para todo el archivo."""
+    if not _MADE:
+        comps, styles = K.load("composiciones"), K.load("estilos")
+        _MADE.update({i: K.build(r, comps, styles) for i, r in K.load("recetas").items()})
+    return _MADE
+
+
+WORKERS = 3
+
+
+def _errors(ids: list) -> list:
+    """Los errores de esas plantillas, en las cuatro medidas (se llama en otro proceso)."""
+    app = QApplication.instance() or QApplication([])
+    comps, styles, recipes = K.load("composiciones"), K.load("estilos"), K.load("recetas")
+    cache = G.ImageCache()
+    out = [f"{i} · {f['size']} · {f['name']}: {f['text']}" for i in ids for f in TC.review(recipes[i], comps, styles, cache) if f["level"] == "error"]
+    app.processEvents()
+    return out
 
 
 class TestUses(unittest.TestCase):
@@ -43,7 +69,7 @@ class TestKit(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.comps, cls.styles, cls.recipes = K.load("composiciones"), K.load("estilos"), K.load("recetas")
-        cls.made = {i: K.build(r, cls.comps, cls.styles) for i, r in cls.recipes.items()}
+        cls.made = _made()
 
     def test_recipes_point_to_things_that_exist(self):
         with open(os.path.join(K.KIT, "usos.json"), encoding="utf-8") as f:
@@ -103,9 +129,10 @@ class TestReview(unittest.TestCase):
         cls.comps, cls.styles, cls.recipes = K.load("composiciones"), K.load("estilos"), K.load("recetas")
 
     def test_the_sample_passes(self):
-        for r in self.recipes.values():
-            bad = [f"{f['size']} · {f['name']}: {f['text']}" for f in TC.review(r, self.comps, self.styles) if f["level"] == "error"]
-            self.assertEqual(bad, [], r["name"])
+        ids = list(self.recipes)
+        with ProcessPoolExecutor(WORKERS) as pool:                                           # repartidas: cada proceso, con su Qt
+            for bad in pool.map(_errors, [ids[n::WORKERS] for n in range(WORKERS)]):
+                self.assertEqual(bad, [])
 
     def _found(self, change, rid="deporte-resultado-final", size="post"):
         comps, styles, r = copy.deepcopy(self.comps), copy.deepcopy(self.styles), copy.deepcopy(self.recipes[rid])
@@ -127,7 +154,7 @@ class TestReview(unittest.TestCase):
         r = self.recipes["celebracion-bodas-oro"]
         s = copy.deepcopy(self.styles)
         s["deco"]["colors"]["bg"] = "#30101C"
-        made = {i: K.build(x, self.comps, self.styles) for i, x in self.recipes.items()}
+        made = dict(_made())
         self.assertEqual(TC.twins(made), [])
         made["otro-color"] = K.build({**r, "texts": {**r["texts"], "nombres": "Elena y Tomás"}}, self.comps, s)
         self.assertEqual([t[:2] for t in TC.twins(made)], [("celebracion-bodas-oro", "otro-color")])
@@ -152,8 +179,8 @@ class TestSample(unittest.TestCase):
     def test_the_file_is_up_to_date(self):
         with open(SAMPLE, encoding="utf-8") as f:
             raw = {t["id"]: t for t in json.load(f)["templates"]}
-        for r in K.load("recetas").values():
-            old, new = raw[r["id"]], K.entry(r)
+        for i, made in _made().items():
+            old, new = raw[i], {"design": made}
             self.assertEqual([(e["id"], e.get("text"), e.get("font"), e.get("color")) for e in old["design"]["elements"]],
                              [(e["id"], e.get("text"), e.get("font"), e.get("color")) for e in new["design"]["elements"]])
             for a, b in zip(old["design"]["elements"], new["design"]["elements"]):

@@ -1,0 +1,37 @@
+{
+ "id": "graphics-plantillas-catalogo",
+ "schema": 1,
+ "title": "Empezar con una plantilla: cartel, invitación o currículum",
+ "summary": "Buscar una plantilla por oficio y uso, cambiar sus textos, su foto y sus colores, y sacarla en todas sus medidas.",
+ "body_md": "## 1. Buscarla\nEn GRAPHICS, Archivo › **Mis plantillas…** (o **Ver** junto a «Catálogo por oficio y uso», en el panel Plantillas). A la\nizquierda están tus carpetas y, debajo, el catálogo por oficio: Deporte, Celebraciones, Marca y negocio local… Arriba eliges\nel uso en **Todos los usos** (partido, invitación, currículum, carta…) o escribes en **Buscar…**.\n\n## 2. Rellenarla\nDoble clic en la que te guste. A la izquierda sale cada texto con su nombre; a la derecha se ve al momento, también en\nsus otras medidas o páginas. En las fotos, **Elegir…** pone la tuya y **Quitar** deja el hueco vacío. En Colores puedes\nponer los de tu marca. Si un texto es más largo, la letra baja para que quepa.\n\n## 3. Cambiar lo que quieras\n**Crear** hace un diseño aparte: la plantilla no cambia. En el lienzo no hay nada bloqueado; mueve, borra o añade lo que\nhaga falta. Muchas traen cuadrado, historia y cartel A3 en la tira **VERSIONES**: lo que escribes vale para todas, y el\nsitio de cada cosa es de cada una.\n\n## 4. Sacarla\n**Exportar** saca la medida que estás viendo; **Exportar todas…**, en la tira de versiones, saca todas a una carpeta.\nLos currículums, facturas y cartas están en A4 y salen en PDF. La factura es un modelo para rellenar: antes de enviarla,\ncomprueba que lleva todo lo que te pide Hacienda.\n\n## 5. Hacerla tuya\nClic derecho en una del catálogo › **Copiar a mis plantillas**. Y cualquier diseño tuyo se guarda con Archivo ›\n**Guardar como plantilla…**.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Tu cartel, tu invitación o tu currículum, listo para publicar o imprimir.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico"
+ ],
+ "envs": [
+  "graphics"
+ ],
+ "workspaces": [],
+ "actions": [
+  "graphics.file.my_templates",
+  "graphics.file.save_template"
+ ],
+ "techniques": [
+  "plantillas",
+  "varias medidas"
+ ],
+ "programs": [
+  "Canva"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

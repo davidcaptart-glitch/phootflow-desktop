@@ -96,7 +96,7 @@ def create() -> None:
     os.makedirs(os.path.join(K.OUT, "miniaturas"), exist_ok=True)
     for t in ts.values():
         d = X.with_examples(X.build(t), t)
-        G.render_image(d, cache, 540 / max(d["w"], d["h"] * .7), True).save(os.path.join(K.OUT, "miniaturas", t["id"] + ".jpg"), "JPG", 86)
+        G.render_image(d, cache, 360 / max(d["w"], d["h"] * .7), True).save(os.path.join(K.OUT, "miniaturas", t["id"] + ".jpg"), "JPG", 86)
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"format": "phootflow-graphics-template-catalog", "version": 1, "trade": "", "templates": [X.entry(t) for t in ts.values()]}, f, ensure_ascii=False, separators=(",", ":"))
     print(OUT, f"{os.path.getsize(OUT) // 1024} KB")

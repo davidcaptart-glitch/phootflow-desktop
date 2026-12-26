@@ -52,6 +52,8 @@ _BASE_PX = 100  # las letras se trazan a 100 px y se escalan: no depende de los 
 
 
 def text_font(n: dict) -> QFont:
+    import graphics_fonts as GF
+    GF.need(n.get("family"))
     f = QFont(n.get("family") or "Segoe UI")
     f.setPixelSize(_BASE_PX)
     f.setWeight(QFont.Weight(int(max(100, min(900, n.get("weight", 400))))))

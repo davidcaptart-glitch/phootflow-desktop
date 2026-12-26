@@ -236,8 +236,9 @@ def used_families(doc: dict) -> set[str]:
 def available(doc: dict) -> set[str]:
     """Familias que este equipo puede pintar: las instaladas y las del documento que se han cargado."""
     from PySide6.QtGui import QFontDatabase
+    import graphics_fonts as GF
     load_fonts(doc)
-    return set(QFontDatabase.families())
+    return set(QFontDatabase.families()) | set(GF.load())          # Windows da «Archivo» por «Archivo Black»
 
 
 def missing(doc: dict) -> list[str]:

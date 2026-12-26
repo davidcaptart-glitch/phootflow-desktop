@@ -136,7 +136,8 @@ def fonts_available() -> set:
     Bahnschrift, y la comprobación decía que faltaban fuentes que están (examen de GRAPHICS del 25-12-2026)."""
     try:
         from PySide6.QtGui import QFontDatabase
-        out = set()
+        import graphics_fonts as GF
+        out = {f.lower() for f in GF.load()}
         for f in QFontDatabase.families():
             out.add(f.lower())
             for s in QFontDatabase.styles(f):

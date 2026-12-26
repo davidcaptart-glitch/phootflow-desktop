@@ -606,7 +606,7 @@
   {
    "id": "documento-factura-limpia",
    "from": "invoice-clean",
-   "name": "Factura",
+   "name": "Factura (modelo para rellenar)",
    "use": "tarifas",
    "space": "brand",
    "trade": "Marca y negocio local",
@@ -735,7 +735,8 @@
      "name": "Logo (cámbialo por el tuyo)"
     }
    ],
-   "drop": []
+   "drop": [],
+   "notice": "Es un modelo para rellenar: antes de enviarla, comprueba que lleva todo lo que te pide Hacienda."
   },
   {
    "id": "documento-boletin-colegio",

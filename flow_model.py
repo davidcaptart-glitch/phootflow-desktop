@@ -637,6 +637,8 @@ def _text_w(t: dict) -> float:
         from PySide6.QtGui import QFont, QFontMetricsF, QGuiApplication
         if QGuiApplication.instance() is None:
             raise RuntimeError
+        import graphics_fonts as GF
+        GF.need(t.get("font"))
         f = QFont(t.get("font", "Segoe UI"))
         f.setPixelSize(max(1, round(t.get("size", 14))))
         f.setBold(bool(t.get("bold")))

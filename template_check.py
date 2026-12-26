@@ -117,22 +117,43 @@ def fits(v: dict, size: str, boxes: dict, long: bool = False) -> list:
     return out
 
 
+def _canvas(v: dict, k: float):
+    """La página con su fondo y nada más, y la función que pinta piezas encima (lo mismo que `G.render_image`, por partes)."""
+    from PySide6.QtGui import QPainter
+    img = G.render_image({**{x: y for x, y in v.items() if x != "pages"}, "elements": []}, G.ImageCache(), k, True)
+
+    def add(img, els, cache):
+        p = QPainter(img)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
+        p.scale(k, k)
+        for e in els:
+            p.save()
+            p.setTransform(G.element_transform(e), True)
+            G.paint_element(p, e, cache, editing=False, img_px=k, max_img=8000)
+            p.restore()
+        p.end()
+        return img
+    return img, add
+
+
 def contrast(v: dict, size: str, cache, scale_to: int = 1080) -> list:
     """El contraste de cada texto con lo que tiene detrás de verdad (foto incluida): el peor décimo de sus píxeles."""
     from PySide6.QtGui import QColor
     out, s = [], v["w"] / K.UNIT
     k = scale_to / v["w"]
     order = [e for e in v["elements"] if not e.get("hidden")]
+    img, add = _canvas(v, k)                                                                 # se va pintando encima: cada pieza, una sola vez
+    done = 0
     for i, e in enumerate(order):
         if e["type"] != "text" or e.get("role") == "free":                                   # «free» = adorno (un eco del título): no hay que leerlo
             continue
-        under = {**v, "elements": order[:i]}
-        under.pop("pages", None)
-        bg = _pixels(G.render_image(under, cache, k, True)).astype(float)
+        add(img, order[done:i], cache)
+        done = i
         x, y, w, h = (q * k for q in ink(e))
-        a = bg[max(int(y), 0):int(y + h) + 1, max(int(x), 0):int(x + w) + 1]
-        if not a.size:
+        x0, y0, x1, y1 = max(int(x), 0), max(int(y), 0), min(int(x + w) + 1, img.width()), min(int(y + h) + 1, img.height())
+        if x1 <= x0 or y1 <= y0:
             continue
+        a = _pixels(img.copy(x0, y0, x1 - x0, y1 - y0)).astype(np.float32)
         import cv2
         a = cv2.blur(a, (9, 9))                                                              # la trama se ve como un gris, no como puntos
         c = QColor(e["color"][:7])
@@ -142,11 +163,9 @@ def contrast(v: dict, size: str, cache, scale_to: int = 1080) -> list:
             out.append({"size": size, "what": "contraste", "name": e["name"], "level": "error", "text": f"contraste {q:.1f}, hace falta {need:g}"})
         after = [p for p in order[i + 1:] if p["type"] == "image" and p.get("role") == "person"]
         if after:                                                                            # lo que la figura tapa de la letra
-            full = {**v, "elements": order[:i + 1]}
-            over = {**v, "elements": order[:i + 1] + after}
-            full.pop("pages", None)
-            over.pop("pages", None)
-            f, o = _pixels(G.render_image(full, cache, k, True)).astype(int), _pixels(G.render_image(over, cache, k, True)).astype(int)
+            bg = _pixels(img).astype(int)
+            full = add(img.copy(), [e], cache)
+            f, o = _pixels(full).astype(int), _pixels(add(full.copy(), after, cache)).astype(int)
             letter = np.abs(f - bg).sum(-1) > 60
             hid = float((np.abs(f - o).sum(-1) > 60)[letter].mean()) if letter.any() else 0.0
             if hid > .38:

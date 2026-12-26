@@ -32,7 +32,7 @@ con papel `free` es adorno y no pasa la prueba de contraste. Una pieza `qr` se e
 python tools/plantillas.py revisar [lote]     # la revisión, medida por medida
 python tools/plantillas.py hoja <lote> <png>  # la hoja de un lote
 python tools/plantillas.py cuenta             # usos y plantillas, por separado
-python tools/plantillas.py crear              # muestra.json y sus miniaturas
+python tools/plantillas.py crear              # el catálogo y sus miniaturas
 python tools/captura_plantillas.py <carpeta>  # la hoja, con el GRAPHICS de verdad
 ```
 
@@ -46,9 +46,7 @@ composición y misma letra = es la misma. **No dice si es bonita**: eso se mira 
 ## Lo que hay y lo que falta, sin adornos
 
 - En la tanda 1 cada plantilla tiene su composición y su estilo: ninguna es otra con los colores cambiados.
-- Nada impreso ni abierto aún en el GRAPHICS de verdad desde la muestra: la hoja sale del mismo pintor.
-- La muestra está en `assets/graphics/plantillas_muestra/`, que GRAPHICS **no lee**. Al aprobarla se pasa a
-  `assets/graphics/plantillas/`.
+- Nada impreso todavía.
 
 ## Las que parten de Canvix (`template_canvix.py`, `tools/canvix.py`)
 
@@ -60,19 +58,26 @@ Canvix es MIT (© 2026 Ashiq Hussain Mir). De 110 plantillas leídas se han eleg
 - `cambios.json`: lo nuestro, por pieza («página.número»): textos en español, sitio, letra, color, lo que se quita y lo que
   se añade (dibujos de `template_art.py`, huecos de foto).
 - `tools/canvix.py revisar | crear | hoja <png>`. La revisión mira bordes, textos que se pisan, uno un 30 % más largo,
-  contraste y letras. El catálogo es `plantillas_muestra/canvix.json`; cada plantilla lleva `origin` (de cuál parte).
+  contraste y letras. El catálogo es `plantillas/canvix.json`; cada plantilla lleva `origin` (de cuál parte).
 - Aviso de licencia en `assets/TERCEROS.md` y texto completo en `assets/graphics/canvix/LICENCIA.txt`.
 - La factura es un modelo para rellenar: nadie ha comprobado aquí que lleve todo lo que exige Hacienda.
 - Faltan por leer dos plantillas (`monthly-calendar`, `real-estate-open`) y dos archivos que no estaban en la copia.
 
-## Lo que necesita GRAPHICS (sesión product)
+## Dentro de GRAPHICS
 
-1. **Letras**: al abrir GRAPHICS, cargar las de `assets/graphics/fuentes` (`template_kit.register_fonts()`). Sin esto las
-   plantillas salen con otra letra. Es lo único imprescindible antes de publicarlas.
-2. **Campos con nombre**: hoy hay «Título» y una lista «Datos»; un marcador o una pareja piden «Tantos de casa», «Nombre 2».
-   Los elementos ya llevan ese nombre.
-3. **Colores**: «Colores» no cambia los rellenos de dentro de un dibujo vectorial (`GT._recolor`): la pista o la ballena se
-   quedan con los suyos.
-4. **Ajuste a lo ancho**: `G.fit_text` baja la letra si no cabe en alto; una sola palabra más ancha que su caja se sale.
-5. **QR**: al cambiar el enlace hay que volver a hacer el dibujo del código.
-6. **Varias páginas y milímetros**: las de Canvix usan `pages` y diseños en mm; el catálogo debe enseñar la primera página.
+- Están en `assets/graphics/plantillas/`, que GRAPHICS lee: Archivo › «Mis plantillas…», o «Ver» en «Catálogo por oficio y
+  uso» del panel Plantillas. Van en el paquete (compilar.py copia `assets` entera): 10,2 MB más, 5,9 comprimidos.
+- **Letras** (`graphics_fonts.py`): las 28 se cargan una vez, en 15 ms, 1,5 s después de abrir el programa, al abrir GRAPHICS o
+  la primera vez que alguien pinta un texto con una de ellas (FLOW, VECTOR, exportar). Si el equipo ya la tiene, manda la suya.
+- **Ajuste a lo ancho**: `G.fit_text` también baja la letra cuando una palabra sola es más ancha que su caja.
+- **QR**: al cambiar el enlace en la ficha se vuelve a dibujar. Al escribir dentro del lienzo, no.
+- **Colores**: «Colores» sigue sin cambiar los rellenos de dentro de un dibujo (`GT._recolor`): la pista o la ballena se quedan
+  con los suyos; se cambian en el lienzo.
+
+```
+python tools/probar_plantillas.py [texto del id]   # las recorre con la ventana de verdad (unos 7 minutos todas)
+python tools/captura_catalogo.py <png>             # cómo se ven dentro de GRAPHICS
+```
+
+`probar_plantillas.py`, con cada una: ficha con otro título, otro texto y otra foto, crear, cada medida en el lienzo, cambiar un
+texto, PNG y PDF de cada medida (y que se parezcan), guardar, reabrir y que esté igual. El 26-12-2026: 98 de 98 sin avisos.

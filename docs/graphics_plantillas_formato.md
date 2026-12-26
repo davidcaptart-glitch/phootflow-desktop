@@ -63,6 +63,10 @@ Un `*.json` en `assets/graphics/plantillas/`:
 - `id` es obligatorio y estable (letras, números, `-`, `_`): si cambia, es otra plantilla.
 - `design_file` (relativo al archivo de datos) o `design` (dentro). `fields` es opcional; `locked` = las claves que
   van bloqueadas (si falta, se bloquean escudo y estilo, como al guardar una).
+- `use` y `use_name` (para qué es: «Partido: previa o cartel»; sale en el filtro por uso y en el buscador), `space`,
+  `notice` (un aviso para quien la use, p. ej. la factura) y `origin` = {proyecto, licencia…} son opcionales.
+- `examples` admite también `photo2`, `photo3`, `crest` y `photos` = lista, una por hueco. Al crear, las que se dejan
+  puestas se copian a `diseños/ejemplos/`: la carpeta del programa cambia al actualizar.
 - `trade` del archivo vale para todas; cada entrada puede poner el suyo. `thumb` (opcional) = la miniatura hecha
   antes; si no, se pinta al verse.
 - Una entrada mal escrita se salta; las demás se cargan. Se leen una vez por fecha del archivo.
@@ -76,6 +80,10 @@ buscar 0,02 s · cambiar de oficio 0,3 s · desplazarse pintando las miniaturas 
 se espera a que pares (150 ms). Con miniaturas hechas antes (`thumb` en la entrada) no se pinta nada.
 
 ## Lo que pasa al usarla y al cambiarla
+
+- `GT.fill` admite, además de `title`, `info` y `photo`, `texts` {id: texto}, `photos` {id: ruta o ""} y `qr` (enlace; se
+  vuelve a dibujar). La ficha enseña cada texto con el nombre de su elemento. En cada medida la letra baja lo justo.
+- Una del catálogo ya usada sigue en su oficio (con sus usos contados), no pasa a ser tuya.
 
 - «Nuevo desde…» (`GT.fill`) crea un diseño aparte con `d["from_template"] = {id, rev, free, values}`; la plantilla
   no cambia.

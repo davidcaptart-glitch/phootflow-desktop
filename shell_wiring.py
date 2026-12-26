@@ -773,6 +773,12 @@ def install(shell, v) -> None:
         EXU.install(shell, LU._cfg_dir(shell))
     except Exception:
         pass
+    try:   # las letras de las plantillas, para todos los módulos y sin frenar el arranque
+        import graphics_fonts
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(1500, graphics_fonts.load)
+    except Exception:
+        pass
     try:   # STORAGE (modo híbrido): retoma en un hilo lo que quedó en la cola; sin modo híbrido no hace nada
         _start_storage(shell)
     except Exception:
