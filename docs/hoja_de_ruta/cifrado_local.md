@@ -207,7 +207,10 @@ su propio *hook* de `cryptography`.
 
 Lo que hace:
 - Clave de datos al azar por persona, envuelta con la clave local (Argon2id) y con el código de recuperación (HKDF).
-- Espera creciente al fallar (1, 2, 4… s, hasta 5 min), cambiar la clave, código nuevo, bloquear y desbloquear.
+- Espera al fallar como la lámina: cinco fallos sin esperar; al quinto, 30 s, y después el doble cada vez hasta
+  5 min. También cambiar la clave, código nuevo, bloquear y desbloquear.
+- Código de recuperación como la lámina: 120 bits en seis grupos de cuatro (24 signos de Crockford, sin I, L, O ni U;
+  acepta minúsculas y guiones, y O vale 0 e I y L valen 1). Se confirma con los cuatro últimos (`confirm_tail`).
 - Cifrar y descifrar un archivo o unos bytes con STREAM + AES-256-GCM. Cortado o alterado da `Damaged`, nunca basura,
   y nada a medias en el disco.
 
@@ -221,8 +224,9 @@ vuelta atrás) y las bases (SQLCipher o en memoria, lo decide David).
 
 ### Decidido por David (26/12/2026): SQLCipher y Windows Hello
 
-Las dos instaladas en este equipo y en `requirements.txt` como opcionales, solo en Windows
-(`; sys_platform == "win32"`). Nadie las importa al arrancar: si faltan, PhootFlow arranca y funciona igual.
+Las dos instaladas en este equipo. En `requirements.txt`, como opcionales y solo en Windows
+(`; sys_platform == "win32"`), solo winrt, que la llave ya usa para Windows Hello. **`sqlcipher3-wheels==0.5.7` se
+añadirá cuando lo use la puerta común de las bases**: hoy nadie la importa. Si faltan, PhootFlow arranca y funciona igual.
 
 **Windows Hello** (`winrt-Windows.Security.Credentials` y `winrt-Windows.Storage.Streams`, MIT):
 - En `storage/vault.py`: `add_hello`, `unlock_with_hello`, `remove_hello`.

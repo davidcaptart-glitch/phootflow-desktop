@@ -5,7 +5,7 @@ Todo con `cryptography` (pyca) y estándares, nada inventado:
 - **Clave de datos**: 256 bits al azar por persona (`os.urandom`); nunca se guarda en claro.
 - **Envuelta dos veces** con AES-256-GCM en `llave.json`, en la carpeta de la persona:
   - con la clave local, derivada con Argon2id (RFC 9106; `ARGON`);
-  - con el código de recuperación: 128 bits al azar en base32 de Crockford (26 signos, sin I, L, O ni U), que por su
+  - con el código de recuperación: 120 bits al azar en base32 de Crockford (seis grupos de cuatro, 24 signos, sin I, L, O ni U; al escribirlo, O vale 0 e I y L valen 1), que por su
     entropía basta con HKDF-SHA256.
   Cambiar la clave local o el código solo vuelve a envolver la clave de datos.
 - **Windows Hello** (opcional, `add_hello`): Hello no cifra, solo firma con una clave RSA del TPM. Se firma un reto
@@ -13,7 +13,7 @@ Todo con `cryptography` (pyca) y estándares, nada inventado:
   pasada por HKDF, envuelve la clave de datos (como KeePassWinHello). Todo lo de Windows va por `HELLO`, que las
   pruebas sustituyen: nunca se llama al de verdad (saldría una ventana). Sin `winrt`, Hello no está y PhootFlow
   sigue igual.
-- **Fallos**: espera creciente (1, 2, 4… s hasta `MAX_WAIT`), guardada en `intentos.json`. Nunca borra nada.
+- **Fallos** (lámina Desbloqueo): cinco sin esperar; al quinto, 30 s, y después el doble cada vez hasta `MAX_WAIT`; guardada en `intentos.json`. Nunca borra nada.
 - **Archivos**: STREAM (Hoang, Reyhanitabar, Rogaway y Vizár, 2015; el de age y Tink) con AES-256-GCM. Clave por
   archivo = HKDF(clave de datos, sal al azar). Trozos de `CHUNK`; nonce = número de trozo (11 bytes) + marca de
   último (1 byte); la cabecera va como datos asociados de cada trozo.
@@ -41,6 +41,9 @@ VERSION = 1
 MIN_PASSWORD = 6                    # D-450: seis letras o números, o más
 ARGON = {"memory_cost": 256 * 1024, "iterations": 3, "lanes": 4}     # KiB; medido: 0,37 s en el PC de David
 MAX_WAIT = 300.0
+FREE_TRIES = 4                      # fallos sin esperar; al quinto, FIRST_WAIT
+FIRST_WAIT = 30.0
+CODE_BYTES = 15                     # 120 bits = 24 signos de Crockford, seis grupos de cuatro
 MAGIC = b"PFV1"
 CHUNK = 1 << 20
 TAG = 16
@@ -84,10 +87,17 @@ def encode_code(raw: bytes) -> str:
     for i in range((bits + pad) // 5):
         out.append(CROCKFORD[(n >> (5 * ((bits + pad) // 5 - 1 - i))) & 31])
     s = "".join(out)
-    return "-".join(s[i:i + 5] for i in range(0, len(s), 5))
+    return "-".join(s[i:i + 4] for i in range(0, len(s), 4))
 
 
-def decode_code(code: str, nbytes: int = 16) -> bytes:
+def confirm_tail(code: str, typed: str) -> bool:
+    """La lámina pide escribir los cuatro últimos signos para comprobar que se ha apuntado (da igual mayúsculas, O/0, I/1)."""
+    norm = lambda x: x.upper().replace("-", "").replace(" ", "").translate(str.maketrans("OIL", "011"))  # noqa: E731
+    t = norm(typed)
+    return len(t) == 4 and norm(code)[-4:] == t
+
+
+def decode_code(code: str, nbytes: int = CODE_BYTES) -> bytes:
     s = code.upper().replace("-", "").replace(" ", "").translate(str.maketrans("OIL", "011"))
     bits = nbytes * 8
     if len(s) != (bits + 4) // 5 or any(c not in CROCKFORD for c in s):
@@ -233,7 +243,7 @@ class Vault:
             raise VaultError("Esta persona ya tiene llave")
         _check_password(password)
         dek = self.rnd(32)
-        code = self.rnd(16)
+        code = self.rnd(CODE_BYTES)
         d = {"kind": "phootflow-vault", "v": VERSION, "person": self.person, "created": self.clock()}
         d["password"] = self._password_wrap(password, dek)
         d["recovery"] = self._recovery_wrap(code, dek)
@@ -331,7 +341,9 @@ class Vault:
         n = t.get("fails", 0)
         if n <= 0:
             return 0.0
-        need = min(2.0 ** (n - 1), MAX_WAIT)
+        if n <= FREE_TRIES:
+            return 0.0
+        need = min(FIRST_WAIT * 2.0 ** (n - FREE_TRIES - 1), MAX_WAIT)
         now = self.clock()
         last = t.get("last", 0)
         if now < last:                       # el reloj ha ido hacia atrás: se espera entero
@@ -366,7 +378,7 @@ class Vault:
     def new_recovery_code(self) -> str:
         """Con la llave abierta: otro código (el de antes deja de valer)."""
         dek = self._need()
-        code = self.rnd(16)
+        code = self.rnd(CODE_BYTES)
         d = self._read()
         d["recovery"] = self._recovery_wrap(code, dek)
         self._write(d)

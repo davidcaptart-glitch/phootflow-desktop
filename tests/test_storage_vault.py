@@ -59,9 +59,10 @@ class KnownValues(Base):
         self.assertEqual(okm.hex(), "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf")
 
     def test_recovery_code(self):
-        self.assertEqual(V.encode_code(bytes(16)), "00000-00000-00000-00000-00000-0")
-        self.assertEqual(V.encode_code(bytes(15) + b"\x01"), "00000-00000-00000-00000-00000-4")
-        raw = os.urandom(16)
+        self.assertEqual(V.encode_code(bytes(15)), "0000-0000-0000-0000-0000-0000")      # seis grupos de cuatro
+        self.assertEqual(V.encode_code(bytes(14) + b"\x01"), "0000-0000-0000-0000-0000-0001")
+        self.assertEqual(V.encode_code(b"\xff" * 15), "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ")
+        raw = os.urandom(15)
         code = V.encode_code(raw)
         self.assertEqual(V.decode_code(code), raw)
         self.assertEqual(V.decode_code(code.lower().replace("-", " ")), raw)       # da igual cómo se escriba
@@ -89,7 +90,10 @@ class Keys(Base):
         self.assertFalse(v.exists())
         code = v.create("clave-de-ana")
         self.assertTrue(v.unlocked)
-        self.assertEqual(len(code.replace("-", "")), 26)
+        self.assertEqual([len(g) for g in code.split("-")], [4] * 6)
+        self.assertTrue(V.confirm_tail(code, code[-4:].lower()))           # se confirma con los cuatro últimos
+        self.assertFalse(V.confirm_tail(code, "ZZZZ" if code[-4:] != "ZZZZ" else "0000"))
+        self.assertFalse(V.confirm_tail(code, code[-3:]))
         raw = open(v.path, encoding="utf-8").read()
         self.assertNotIn("clave-de-ana", raw)
         self.assertNotIn(code, raw)                                       # el código no se guarda
@@ -112,25 +116,27 @@ class Keys(Base):
             self.vault().create("12345")
 
     def test_wrong_password_and_code_and_growing_wait(self):
+        """Lámina Desbloqueo: cinco fallos sin esperar; al quinto, 30 s; después el doble cada vez, hasta 5 min."""
         v = self.vault()
         code = v.create("clave-de-ana")
         v.lock()
-        with self.assertRaises(V.WrongKey):
-            v.unlock("clave-de-luis")
+        for n in range(4):
+            with self.assertRaises(V.WrongKey):
+                (v.unlock_with_code(V.encode_code(os.urandom(15))) if n == 2 else v.unlock("clave-de-luis"))
+            self.assertEqual(v.wait(), 0.0, f"fallo {n + 1}")              # los cuatro primeros, sin esperar
         self.assertFalse(v.unlocked)
+        with self.assertRaises(V.WrongKey):
+            v.unlock("otra-mas")                                         # el quinto
+        self.assertAlmostEqual(v.wait(), 30.0)
         with self.assertRaises(V.Wait):
             v.unlock("clave-de-ana")                                     # hay que esperar, aunque sea la buena
-        self.clock.t += 1
-        with self.assertRaises(V.WrongKey):
-            v.unlock_with_code(V.encode_code(os.urandom(16)))            # otro código
-        self.assertAlmostEqual(v.wait(), 2.0)
-        self.clock.t += 2
+        self.clock.t += 30
         with self.assertRaises(V.WrongKey):
             v.unlock("otra")
-        self.assertAlmostEqual(v.wait(), 4.0)                            # 1, 2, 4…
+        self.assertAlmostEqual(v.wait(), 60.0)                           # 30, 60, 120…
         self.clock.t -= 3600                                             # el reloj hacia atrás: se espera entero
-        self.assertAlmostEqual(v.wait(), 4.0)
-        self.clock.t += 3600 + 4
+        self.assertAlmostEqual(v.wait(), 60.0)
+        self.clock.t += 3600 + 60
         v.unlock("clave-de-ana")
         self.assertEqual(v.wait(), 0.0)                                  # al acertar, vuelve a cero
         self.assertTrue(os.path.isfile(v.path))                          # fallar nunca borra nada
