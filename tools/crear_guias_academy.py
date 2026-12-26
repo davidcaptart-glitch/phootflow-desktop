@@ -1729,6 +1729,53 @@ las entregas, y queda apuntado qué se hizo. Tus originales siguen en su sitio.
 En **Fotos**, elige una sesión y pulsa **Presets de noche…**. Se abre la biblioteca de presets de Events con tus fotos: ves el
 antes y el después, eliges la intensidad y lo pones en todas o solo en unas. Después, exporta desde Events.
 """),
+    dict(id="live-evento-en-directo", title="Live: un evento en directo, de la cámara a la entrega",
+         envs=["events", "studio"], workspaces=["live"], categories=["fotografia.eventos"], level="inicial",
+         minutes=9, techniques=["en directo", "selección", "entrega"], programs=["Lightroom", "Capture One"], actions=[],
+         summary="Las fotos se revelan solas según llegan: decides cuáles valen, las enseñas en la sala y, al acabar, las "
+                 "entregas.",
+         result="Un evento cerrado, con las fotos a tamaño completo en su carpeta de entrega.",
+         body_md="""## Qué necesitas
+Una carpeta donde vayan cayendo las fotos: la del programa de tu cámara o la de tu tarjeta con wifi. También puedes copiarlas
+desde una tarjeta mientras trabajas.
+
+## 1. Empieza
+En **Evento**, pulsa **Elegir…** y busca la carpeta. Ponle nombre, elige un estilo y pulsa **Empezar a recibir fotos**.
+
+¿Usas tarjeta? **Copiar también desde una tarjeta…** trae las que haya y las que vayas haciendo. De la tarjeta no se borra nada.
+
+## 2. Decide mientras llegan
+En **En directo**, cada foto aparece ya revelada. Con el teclado vas rápido: **P** la conserva, **X** la descarta, **F** la marca
+favorita y **Espacio** hace una pausa. ¿Te has equivocado? **Deshacer**.
+
+Descartar no borra nada: tus originales se quedan en su sitio. Si has dejado alguna sin mirar, está en **Revisar**.
+
+## 3. Enséñalas en la sala
+En **Pantalla del evento**, elige la pantalla o el proyector y pulsa **Encender**. De entrada salen solo las que conservas.
+
+Si alguien pide que quites la suya, **Quitar esta foto** la saca en el acto, sin descartarla. **Negro** apaga la imagen un momento.
+
+## 4. Dáselas a los invitados
+En **Invitados** eliges si las ven por la wifi del local o con tu nube, y pulsas **Abrir para los invitados**. Ellos leen el
+código con el móvil y se guardan copias pequeñas con tu marca.
+
+Las que descartes o quites dejan de verse. Las que ya se hayan guardado, las conservan.
+
+## 5. Cierra y entrega
+En **Panel**, pulsa **Cerrar el evento…**. Verás cuántas se entregan y cuáles cambian un poco de aspecto. Con **Aceptar todo y
+cerrar** empiezan a revelarse a tamaño completo.
+
+Puedes parar y seguir otro día: lo hecho no se repite. Cuando termine, **Abrir en Events** te deja seguir con ellas.
+
+## Si algo cambia
+- **¿Has cambiado de idea después de cerrar?** Decide otra vez y vuelve a cerrar. La que descartes sale de la entrega y se queda
+  en la carpeta «Retiradas».
+- **¿Has movido la carpeta?** Elígela otra vez en **Evento**: conserva el nombre, el estilo y lo que decidiste.
+- **¿El disco está casi lleno?** PhootFlow espera y te lo dice. Haz sitio y sigue solo; si estaba entregando, pulsa
+  **Seguir revelando**.
+- **¿Se ha apagado el ordenador?** En **Panel**, pulsa **Seguir** en tu evento. Si las enseñabas por la wifi, mira también en
+  **Invitados**: hay que volver a ponerlo en marcha.
+"""),
     dict(id="sports-club-y-partidos", title="Sports: un club, sus partidos y las fotos de cada jugador",
          envs=["events"], workspaces=["sports"], categories=["fotografia.deporte"], level="inicial", minutes=10,
          techniques=["clasificar fotos", "plantillas", "consentimiento"], programs=["Lightroom", "Excel"], actions=[],

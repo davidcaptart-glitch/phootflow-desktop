@@ -1,0 +1,39 @@
+{
+ "id": "live-evento-en-directo",
+ "schema": 1,
+ "title": "Live: un evento en directo, de la cámara a la entrega",
+ "summary": "Las fotos se revelan solas según llegan: decides cuáles valen, las enseñas en la sala y, al acabar, las entregas.",
+ "body_md": "## Qué necesitas\nUna carpeta donde vayan cayendo las fotos: la del programa de tu cámara o la de tu tarjeta con wifi. También puedes copiarlas\ndesde una tarjeta mientras trabajas.\n\n## 1. Empieza\nEn **Evento**, pulsa **Elegir…** y busca la carpeta. Ponle nombre, elige un estilo y pulsa **Empezar a recibir fotos**.\n\n¿Usas tarjeta? **Copiar también desde una tarjeta…** trae las que haya y las que vayas haciendo. De la tarjeta no se borra nada.\n\n## 2. Decide mientras llegan\nEn **En directo**, cada foto aparece ya revelada. Con el teclado vas rápido: **P** la conserva, **X** la descarta, **F** la marca\nfavorita y **Espacio** hace una pausa. ¿Te has equivocado? **Deshacer**.\n\nDescartar no borra nada: tus originales se quedan en su sitio. Si has dejado alguna sin mirar, está en **Revisar**.\n\n## 3. Enséñalas en la sala\nEn **Pantalla del evento**, elige la pantalla o el proyector y pulsa **Encender**. De entrada salen solo las que conservas.\n\nSi alguien pide que quites la suya, **Quitar esta foto** la saca en el acto, sin descartarla. **Negro** apaga la imagen un momento.\n\n## 4. Dáselas a los invitados\nEn **Invitados** eliges si las ven por la wifi del local o con tu nube, y pulsas **Abrir para los invitados**. Ellos leen el\ncódigo con el móvil y se guardan copias pequeñas con tu marca.\n\nLas que descartes o quites dejan de verse. Las que ya se hayan guardado, las conservan.\n\n## 5. Cierra y entrega\nEn **Panel**, pulsa **Cerrar el evento…**. Verás cuántas se entregan y cuáles cambian un poco de aspecto. Con **Aceptar todo y\ncerrar** empiezan a revelarse a tamaño completo.\n\nPuedes parar y seguir otro día: lo hecho no se repite. Cuando termine, **Abrir en Events** te deja seguir con ellas.\n\n## Si algo cambia\n- **¿Has cambiado de idea después de cerrar?** Decide otra vez y vuelve a cerrar. La que descartes sale de la entrega y se queda\n  en la carpeta «Retiradas».\n- **¿Has movido la carpeta?** Elígela otra vez en **Evento**: conserva el nombre, el estilo y lo que decidiste.\n- **¿El disco está casi lleno?** PhootFlow espera y te lo dice. Haz sitio y sigue solo; si estaba entregando, pulsa\n  **Seguir revelando**.\n- **¿Se ha apagado el ordenador?** En **Panel**, pulsa **Seguir** en tu evento. Si las enseñabas por la wifi, mira también en\n  **Invitados**: hay que volver a ponerlo en marcha.",
+ "level": "inicial",
+ "minutes": 9,
+ "result": "Un evento cerrado, con las fotos a tamaño completo en su carpeta de entrega.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events",
+  "studio"
+ ],
+ "workspaces": [
+  "live"
+ ],
+ "actions": [],
+ "techniques": [
+  "en directo",
+  "selección",
+  "entrega"
+ ],
+ "programs": [
+  "Lightroom",
+  "Capture One"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

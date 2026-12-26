@@ -4,6 +4,7 @@ import tests._qt_env  # noqa: F401
 import errno
 import json
 import os
+import re
 import shutil
 import unittest
 from unittest import mock
@@ -140,6 +141,21 @@ class Whole(TV.Close):
             self.assertEqual(len(json.loads(w.listed()[0])["photos"]), 1)
             self.until(lambda: w.state()["published"] == 1)             # el hilo sigue
         spin(10)
+
+
+class Guide(unittest.TestCase):
+    def test_every_name_in_bold_is_on_screen(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "assets", "academy", "tutoriales", "live-evento-en-directo.json"), encoding="utf-8") as f:
+            body = json.load(f)["body_md"]
+        src = ""
+        for f in os.listdir(os.path.join(root, "live")):
+            if f.endswith(".py"):
+                with open(os.path.join(root, "live", f), encoding="utf-8") as h:
+                    src += h.read()
+        for b in re.findall(r"\*\*([^*¿]+)\*\*", body):
+            if b not in ("P", "X", "F", "Espacio"):
+                self.assertIn('"' + " ".join(b.split()), src, b)
 
 
 for _n in [n for n in dir(TV.Close) if n.startswith("test_")]:
