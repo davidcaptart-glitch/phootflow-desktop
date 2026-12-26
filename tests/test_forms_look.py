@@ -124,6 +124,36 @@ class ConMotor(unittest.TestCase):
         self.assertEqual(got, {"Cuerpo 1": self.steel["name"], "Cuerpo 2": "El de la foto"})
         self.assertEqual(L.state(self.cfg, doc, mid), "ok")
 
+    def test_a_body_is_the_same_when_there_are_more_or_fewer(self):
+        """«Pieza» pasa a ser «Cuerpo 1» al hacer otro, y «Cuerpo 2» a «Pieza» al borrar el primero: lo puesto en cada uno sigue en el suyo."""
+        d = two()
+        p, every = D.first(d), copy.deepcopy(D.first(d)["features"])
+        for before in (False, True):                                            # también en las escenas de antes, sin los cuerpos apuntados
+            with self.subTest(before=before):
+                p["features"] = copy.deepcopy(every[:2])
+                doc, blobs = SD.new_doc(), SD.Blobs(self.cfg)
+                mid, _n = L.add(doc, blobs, L.read(self.cfg, self.linked(d)))
+                nodes = lambda: {n["name"]: n for n in doc["nodes"] if n["mesh"]}  # noqa: E731
+                seen = lambda n: doc["materials"][doc["meshes"][n["mesh"]]["prims"][0]["mat"]]["name"]  # noqa: E731
+
+                def paint(n, name):
+                    doc["meshes"][n["mesh"]]["prims"][0].update(mat=SC.add_material(doc, SC.material(name=name, color=BLUE)), own=True)
+                paint(nodes()["Pieza"], "El del primero")
+                if before:
+                    L.source(doc, mid).pop("bodies")
+                p["features"] = copy.deepcopy(every)
+                STORE.save(self.cfg, d)
+                self.assertEqual(L.update(doc, blobs, mid, L.read(self.cfg, L.source(doc, mid))), [])
+                self.assertEqual(seen(nodes()["Cuerpo 1"]), "El del primero")
+                self.assertNotEqual(seen(nodes()["Cuerpo 2"]), "El del primero")
+                paint(nodes()["Cuerpo 2"], "El del segundo")
+                SD.STORE.save(self.cfg, doc)
+                doc = SD.STORE.open(self.cfg, doc["id"])[0]
+                p["features"] = copy.deepcopy(every[2:])
+                STORE.save(self.cfg, d)
+                self.assertEqual(L.update(doc, blobs, mid, L.read(self.cfg, L.source(doc, mid))), ["Ya no está «Cuerpo 1»."])
+                self.assertEqual({k: seen(n) for k, n in nodes().items()}, {"Pieza": "El del segundo"})
+
     def test_names_and_hiding_do_not_warn(self):
         d = two()
         p = D.first(d)

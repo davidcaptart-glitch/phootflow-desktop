@@ -23,7 +23,6 @@ import os
 import re
 import time
 
-from textos import claro
 from workspaces import project_store as PS
 
 from . import doc as D
@@ -298,6 +297,17 @@ def last_good(cfg: str, pid: str, store=STORE) -> tuple[dict, float, str] | None
     return max(got, key=lambda g: g[1], default=None)
 
 
+def _why(e: Exception) -> str:
+    """El motivo, en palabras. Aquí y no con `textos`: `forms` no depende de nada de la ventana."""
+    if isinstance(e, FileNotFoundError):
+        return "el archivo ya no está"
+    if isinstance(e, PermissionError):
+        return "lo tiene abierto otro programa o no hay permiso"
+    if isinstance(e, OSError):
+        return "el disco no responde"
+    return str(e) if type(e) is ValueError and str(e) else "el archivo está dañado"
+
+
 def open(cfg: str, pid: str, store=STORE) -> tuple[dict, str]:  # noqa: A001
     """(documento, aviso). El aviso va vacío si todo está bien. `ValueError` si no se puede abrir de ninguna forma."""
     path = store.path_of(cfg, pid)
@@ -307,7 +317,7 @@ def open(cfg: str, pid: str, store=STORE) -> tuple[dict, str]:  # noqa: A001
         raise
     except OSError as e:
         if os.path.exists(path):                               # está, pero otro programa lo tiene cogido: no está dañado
-            raise ValueError(f"Ahora no se puede leer: {claro(e)}. Prueba otra vez en un momento; no se ha tocado nada.") from None
+            raise ValueError(f"Ahora no se puede leer: {_why(e)}. Prueba otra vez en un momento; no se ha tocado nada.") from None
         return _rescue(cfg, pid, store, path, e)
     except (ValueError, TypeError, KeyError) as e:
         return _rescue(cfg, pid, store, path, e)
@@ -317,7 +327,7 @@ def _rescue(cfg: str, pid: str, store, path: str, e: Exception) -> tuple[dict, s
     """Lo último bueno; el dañado, aparte."""
     good = last_good(cfg, pid, store)
     if good is None:
-        raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({claro(e)}).") from None
+        raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({_why(e)}).") from None
     d, when, kind = good
     aside = ""
     if os.path.exists(path):

@@ -51,6 +51,7 @@ class Viajes(unittest.TestCase):
         self.assertTrue(v.to_render())
         self.pump(lambda: sh.env == "render")
         self.assertEqual(len(r.doc["models"]), 1)              # la misma, al día: no otra copia
+        self.pump(lambda: sum(1 for n in r.doc["nodes"] if n["mesh"]) == 2)       # llega en otro hilo: sin esperarla, el aviso salía en la prueba siguiente
         self.assertEqual(self.said, [])
 
     def test_sculpt_and_back(self):

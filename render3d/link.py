@@ -386,7 +386,8 @@ def _read_piece(cfg: str, src: dict, progress=None) -> dict:
         raise ValueError(f"No se puede traer «{d['name']}» de FORMS: {claro(e)}") from e
     finally:
         eng.close()
-    return {"scene": sc, "notes": notes, "sig": _piece_sig(d), "name": d["name"]}
+    paths = MI._paths(sc["nodes"])
+    return {"scene": sc, "notes": notes, "sig": _piece_sig(d), "name": d["name"], "bodies": {p: i for i, p in paths.items()}}
 
 
 def _figure_sig(d: dict) -> str:
@@ -479,7 +480,7 @@ def read(cfg: str, src: dict, progress=None) -> dict:
     """Lee lo enlazado tal como está ahora. Lanza `LookupError` si ya no existe."""
     got = {"garment": _read_garment, "vehicle": _read_vehicle, "part": _read_piece, "figure": _read_figure, "mockup": _read_mockup}[src["kind"]](cfg, src, progress)
     keep = {k: src[k] for k in ("kind", "path", "project", "item", "colorway") if src.get(k)}
-    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **{k: got[k] for k in ("faces", "about", "palette", "color", "brand", "fp") if got.get(k)}}}
+    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **{k: got[k] for k in ("faces", "about", "palette", "color", "brand", "fp", "bodies") if got.get(k)}}}
 
 
 def add(doc: dict, blobs, got: dict) -> tuple[str, list[str]]:
@@ -504,6 +505,22 @@ def state(cfg: str, doc: dict, mid: str) -> str:
     return "ok" if sig == s.get("sig") else "modified"
 
 
+def _same_bodies(doc: dict, mid: str, new: dict) -> None:
+    """Una pieza de FORMS: cada cuerpo sigue siendo el suyo aunque se llame de otra forma («Pieza» pasa a «Cuerpo 1» al hacer otro).
+    `new` = {sitio en la escena: el id del cuerpo en FORMS}. Sin esto, lo puesto aquí se perdía, o pasaba al de al lado al borrar uno."""
+    nodes = [n for n in doc["nodes"] if n.get("model") == mid and n["id"] != doc["models"][mid]["root"]]
+    old = source(doc, mid).get("bodies")
+    if not old:                                                                # de antes de guardarlo: solo se sabe si había uno
+        if [n.get("src") for n in nodes] != ["Pieza#1"]:
+            return
+        old = {"Pieza#1": next(iter(new.values()))}
+    at = {i: p for p, i in new.items()}
+    for n in nodes:
+        i = old.get(n.get("src"))
+        if i:
+            n["src"] = at.get(i) or f"ya no está/{n['src']}"
+
+
 def update(doc: dict, blobs, mid: str, got: dict | None = None) -> list[str]:
     """Trae lo de ahora. `got` = lo de `read`; en un archivo importado no hace falta."""
     if got is None:
@@ -514,6 +531,8 @@ def update(doc: dict, blobs, mid: str, got: dict | None = None) -> list[str]:
         if len(old) == len(new) and all(str(n.get("src")).startswith("pieza") for n in old):
             for n, s in zip(old, new):
                 n["src"] = s
+    if got["source"].get("bodies"):
+        _same_bodies(doc, mid, got["source"]["bodies"])
     gone = MI.replace(doc, blobs, mid, got["scene"])
     doc["models"][mid]["source"] = got["source"]
     return got["notes"] + [f"Ya no está «{g}»." for g in gone]

@@ -16,6 +16,7 @@ que ya no está, motor parado a mitad y cerrar mientras calcula.
 | Las versiones guardadas a mano se tiraban al llegar a 40 | Guardar con Ctrl+S muchas veces | Las que tienen nombre no se tiran nunca |
 | **La copia de seguridad en la nube no llevaba las piezas de FORMS** | Regla de copia puesta y guardar | Lleva la pieza y los cuerpos que usa |
 | Una pieza traída de otro ordenador no encontraba sus originales | Abrirla en otro equipo | Los busca como los demás módulos |
+| **RENDER perdía el material puesto allí al añadir otro cuerpo a la pieza**, y al borrar uno podía pasar al de al lado | Llevar una pieza de un cuerpo, ponerle material en RENDER, hacer otro cuerpo y actualizar | Cada cuerpo sigue siendo el suyo, se llame como se llame |
 | Llevar a RENDER con el disco lleno llevaba lo de antes | Disco lleno y «Llevar a RENDER» | No se lleva, y se dice |
 | La lista de corte en PDF podía quedar a medias encima de la buena | Disco lleno, o el PDF abierto en otro programa | Se escribe entera o no se toca |
 | «Patrón lineal» escondía casillas a 1340 px | Ventana estrecha y patrón en dos direcciones | Las casillas bajan a su propia fila |
