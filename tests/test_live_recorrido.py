@@ -153,9 +153,9 @@ class Guide(unittest.TestCase):
             if f.endswith(".py"):
                 with open(os.path.join(root, "live", f), encoding="utf-8") as h:
                     src += h.read()
-        for b in re.findall(r"\*\*([^*¿]+)\*\*", body):
-            if b not in ("P", "X", "F", "Espacio"):
-                self.assertIn('"' + " ".join(b.split()), src, b)
+        for b in re.findall(r"\*\*([^*]+)\*\*", body):
+            if not b.startswith("¿") and b not in ("P", "X", "F", "Espacio"):
+                self.assertTrue('"' + " ".join(b.split()) in src, b)
 
 
 for _n in [n for n in dir(TV.Close) if n.startswith("test_")]:
