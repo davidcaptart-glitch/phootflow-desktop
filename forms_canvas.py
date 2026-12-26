@@ -757,7 +757,7 @@ class FormsViewer(SceneViewer):
         elif self.work == AX.TOOL and self.shown:
             got = AX.touch(self, x, y)
             new = {"aux": got} if got else {}
-        elif self.work == SW.TOOL and self.stamp:
+        elif self.work in SW.WAYS and self.stamp:
             got = self.stamp.touch(x, y)
             new = {"way": got} if got else {}
         elif self.work in ("push", "revolve") and self.ready:
@@ -852,7 +852,7 @@ class FormsViewer(SceneViewer):
             return
         if w == AX.TOOL:
             return self.did.emit("aux", {"tap": AX.touch(self, x, y)})
-        if w == SW.TOOL:
+        if w in SW.WAYS:
             return self.did.emit("way", self.stamp and self.stamp.touch(x, y))
         if w == "select" and self.aux and self.edge_at(x, y) < 0 and (g := AX.at_helper(self, x, y)):
             return self.did.emit("aux_pick", g["id"])

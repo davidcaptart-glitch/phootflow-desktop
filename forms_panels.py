@@ -19,6 +19,7 @@ import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_gem_card as GC
 import forms_helper_card as AX
+import forms_loft_card as LO
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_hole_card as HC
@@ -56,7 +57,7 @@ GROUPS = (
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
                  ("offset", "Equidistancia", "", "", 0), ("sweep", "Barrido", "Una forma que sigue un recorrido: un asa, un gancho, una moldura", "Shift+P", 1),
-                 ("revolve", "Revolución", "Gira un croquis alrededor de un eje", "Shift+R", 1), ("loft", "Solevar", "", "", 0))),
+                 ("revolve", "Revolución", "Gira un croquis alrededor de un eje", "Shift+R", 1), ("loft", "Transición", "De una forma a otra, a distintas alturas: un jarrón, una tolva", "", 1))),
     ("Colocar", (("move", "Mover", "Lleva un cuerpo a otro sitio, con el ratón o con la medida", "M", 1),
                  ("rotate", "Girar", "Gira un cuerpo alrededor de X, Y o Z", "Q", 1))),
     ("Combinar y acabar", (("union", "Unir", "Dos o más cuerpos en uno", "Ctrl+Shift+U", 1), ("subtract", "Restar", "Quita a la pieza lo que ocupa otro cuerpo", "Ctrl+Shift+R", 1),
@@ -78,7 +79,7 @@ GROUPS = (
                 ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige. El botón central o el derecho giran la vista", "V", 1)}
-TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "sweep", "revolve")),
+TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "sweep", "loft", "revolve")),
         ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)), ("sheet", "Chapa", "unfold", ("unfold", "flange")),
         ("shop", "Taller", "laser", ("laser", "mass")))
 WIDE_BAR = 1160                              # px del lienzo desde los que la barra de abajo lleva los rótulos enteros
@@ -108,8 +109,8 @@ OPTIONS = {
                ("mirror.plane", "Plano", (("YZ", "Izquierda y derecha"), ("XZ", "Delante y detrás"), ("XY", "Arriba y abajo"), ("face", "La cara elegida")), ""),
                ("mirror.offset", "a", None, "mm")),
 }
-APPLY = ("text3d", "helper", "sweep", *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+APPLY = ("text3d", "helper", *SW.WAYS, *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
+HINT = {**GC.HINT, "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
@@ -619,7 +620,7 @@ class Ui(QObject):
             self.weld.tool(tool)
         if self.laser:
             self._laser(tool)
-        if {"hole", "flange", "mass", "bucket", RC.TOOL, AX.TOOL, SW.TOOL, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "flange", "mass", "bucket", RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -1363,9 +1364,9 @@ class Ui(QObject):
         f = self.v.feature()
         on = self.v.tool == "mass"
         for w in (self.ops_lbl, self.tree):
-            w.setVisible(not on and self.v.tool not in (RC.TOOL, AX.TOOL, SW.TOOL))              # al grabar o apoyar, el panel entero es para la tarjeta
+            w.setVisible(not on and self.v.tool not in (RC.TOOL, AX.TOOL, *SW.WAYS))              # al grabar o apoyar, el panel entero es para la tarjeta
         if not (self.weld and self.weld.on):
-            self.r_title.setText(tr("Peso y centro") if on else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else self.panel_name())
+            self.r_title.setText(tr("Peso y centro") if on else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
         self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])
@@ -1393,6 +1394,8 @@ class Ui(QObject):
             AX.fill(self, self.v.aux)
         elif self.v.tool == SW.TOOL and self.v.has_engine:
             SW.fill(self, self.v.swp)
+        elif self.v.tool == LO.TOOL and self.v.has_engine:
+            LO.fill(self, self.v.lft)
         elif self.v.tool in GC.PUT and self.v.has_engine and f is None:
             self.p_lay.addWidget(label("ENGASTAR UNA" if self.v.tool == "gem_one" else "ENGASTAR VARIAS", "fmLbl"))
             GC.fill(self, self.v.gem)
@@ -1651,6 +1654,9 @@ class Ui(QObject):
 
     def _f_sweep(self, f: dict) -> None:
         SW.props(self, f)
+
+    def _f_loft(self, f: dict) -> None:
+        LO.props(self, f)
 
     def _f_relief(self, f: dict) -> None:
         bad = next((x["message"] for x in self.v.s.failed if x["feature"] == f["id"]), "")

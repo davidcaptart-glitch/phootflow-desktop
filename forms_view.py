@@ -26,6 +26,7 @@ import forms_files as FF
 import forms_mass_ui as MSU
 import forms_gem_card as GC
 import forms_helper_card as AX
+import forms_loft_card as LO
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_move_card as MC
@@ -162,7 +163,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, RC.ReliefMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -557,6 +558,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         self.relief_grip()
         self.show_helpers(now)
         self.show_sweep()
+        self.show_loft()
         self.changed.emit()
 
     def _tidy_pick(self) -> None:
@@ -727,7 +729,9 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             self.preview()
         elif tool == SW.TOOL:
             self.begin_sweep()
-        elif was in (*GC.PUT, RC.TOOL, AX.TOOL, SW.TOOL):
+        elif tool == LO.TOOL:
+            self.begin_loft()
+        elif was in (*GC.PUT, RC.TOOL, AX.TOOL, *SW.WAYS):
             self.trial = None
             self._show()
         if tool in CC.TOOLS:
@@ -814,6 +818,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             return self._try_aux()
         if self.tool == SW.TOOL:
             return self._try_sweep()
+        if self.tool == LO.TOOL:
+            return self._try_loft()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -932,7 +938,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
         elif kind == "aux":
             self.tap_aux(d["tap"])
         elif kind == "way":
-            self.use_sweep(SW.tap(self.swp, d or None))
+            self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
         elif kind == "aux_pick":
             self.select(d)
         elif kind == "rect":
@@ -1060,6 +1066,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, RC.ReliefMixin, FF.Files, Desk):
             self.make_aux()
         elif t == SW.TOOL:
             self.make_sweep()
+        elif t == LO.TOOL:
+            self.make_loft()
         elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:
