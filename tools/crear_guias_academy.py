@@ -2234,8 +2234,8 @@ Pulsa **+** en la tira de piezas: de un archivo STL, 3MF, OBJ, PLY, GLB o STEP, 
 soltar el archivo encima. Tu pieza original no cambia nunca.
 
 Una joya se trae con el archivo para imprimir que guardas en JOYERÍA: se reconoce sola, no se pregunta la medida y no
-deja vaciarla, porque la cera es para fundir. Si después cambias la pieza original, aquí sale **El original ha
-cambiado**: quítala y vuelve a añadirla.
+deja vaciarla, porque la cera es para fundir. Si después cambias la pieza original, aquí sale
+**El original ha cambiado**: quítala y vuelve a añadirla.
 
 ## 3. Mira qué puede fallar
 Pulsa **Revisar ›**. Cada aviso lleva un número, que es el del sitio en la pieza: **Ir al sitio** te lleva. Lo rojo grave
