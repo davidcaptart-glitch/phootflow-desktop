@@ -147,7 +147,7 @@ class Guides(unittest.TestCase):
         self._check_guide("joyeria-primer-anillo", [os.path.join("jewelry", f) for f in ("view.py", "pages.py", "shop.py", "cost_page.py", "photos_page.py", "photos.py", "deliver_page.py", "hand_page.py")])
 
     def test_tattoo_guide(self):
-        self._check_guide("tattoo-del-dibujo-a-la-piel", [os.path.join("tattoo", f) for f in ("view.py", "try3d.py", "model_ui.py", "sheet_ui.py")])
+        self._check_guide("tattoo-del-dibujo-a-la-piel", [os.path.join("tattoo", f) for f in ("view.py", "designer.py", "try3d.py", "model_ui.py", "sheet_ui.py")])
         body = next(g for g in self.guides if g["id"] == "tattoo-del-dibujo-a-la-piel")["body_md"]
         self.assertIn("persona adulta", body)
         self.assertIn("privado", body)

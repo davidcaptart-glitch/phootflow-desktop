@@ -603,7 +603,7 @@ Saca la **Ficha técnica…** de cada prenda en la talla que tengas puesta. Las 
 En TATTOO STUDIO crea un proyecto para cada cliente. En **Diseños** pulsa **Nuevo diseño en Vector…** para
 dibujarlo o **Añadir archivos…** si ya lo tienes. Se enlazan: el archivo sigue donde está.
 
-**Abrir en Vector** te deja retocarlo y **Volver al proyecto** lo guarda. Si es un SVG, retocas una copia y el tuyo no cambia.
+Con doble clic en el diseño se abre en Vector para retocarlo, y **Volver al proyecto** lo guarda. Si es un SVG, retocas una copia y el tuyo no cambia.
 En **Tamaño real** va lo que mide el papel entero del dibujo. Si no coincide con el dibujo, sale **Usar la medida del dibujo**.
 
 Si mueves la carpeta, pulsa **Buscar el archivo…** en uno. Los demás de esa carpeta se encuentran solos.
