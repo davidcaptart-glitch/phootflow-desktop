@@ -19,6 +19,16 @@ en PSD y volver a abrirlo. Ninguna foto real.
 |---|---|---|
 | **Exportar con muchas capas de ajuste tardaba más de dos minutos** (126 s con 24 capas de curvas a 12 MP) | Añadir unas cuantas capas de ajuste y exportar | 17 s. Las curvas se aplican en float32 sin copias de más (la mitad de tiempo; como mucho 1 de 255 de diferencia, muy rara vez). Las curvas que no cambian nada ya no recorren la foto |
 
+Diferencia entre exportar antes y ahora, medida con 24 capas de curvas que cambian la foto (y con 24 que no cambian
+nada), sobre 2000 × 1500:
+
+| | Curvas que cambian | Curvas rectas |
+|---|---|---|
+| Máximo por píxel en 8 bits | 1 nivel | 1 nivel |
+| Máximo por píxel en 16 bits | 1 nivel | 1 nivel |
+| Valores distintos en 8 bits | 160 de 9 millones | 156 de 9 millones |
+| Máximo en coma flotante | 4·10⁻⁶ | 1,6·10⁻⁶ |
+
 ## Lo que se comprobó y ya iba bien
 
 - Lo quitado con un clic ya no está en lo exportado: queda como el fondo de al lado.
