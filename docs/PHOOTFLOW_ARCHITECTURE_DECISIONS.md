@@ -463,6 +463,8 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-454 | **El 3D deja de esperar:** FORMS, SCULPT, RENDER, JOYERÍA e IMPRESIÓN 3D, e ILUSTRACIÓN, pasan ya su repaso de cierre (cambia la espera de D-430 y D-432). | Pedida por David (26/12/2026) |
 | D-455 | **Las cuentas se encienden directamente en el Supabase real** (`phootflow`), sin proyecto de pruebas. **Alta en la web:** cada persona crea su usuario en la web de PhootFlow con su correo y lo confirma antes de entrar; desde allí lo gestiona (perfil, dispositivos, licencias) y el programa usa esa misma cuenta. | Pedida por David (26/12/2026) |
 | D-456 | **El Visor abre también** IGES, GLTF, BREP y las figuras de SCULPT. | Aprobada por David (26/12/2026) |
+| D-457 | **Baja de la cuenta:** se borra a los 30 días de pedirla; hasta entonces la persona puede arrepentirse. | Aprobada por David (26/12/2026) |
+| D-458 | **Correo de PhootFlow** en Zoho Mail (plan gratuito, servidor europeo): `hola@phootflow.com` para clientes y `cuenta@phootflow.com`, en el mismo buzón, como remitente de los correos automáticos, que enviará Brevo. | Aprobada por David (26/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la

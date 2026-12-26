@@ -41,6 +41,9 @@ lo dice.
 - Comprobado contra el servidor: **la dirección de vuelta tiene que ser exacta**; un puerto sin registrar da 400. Por eso el
   programa usa `cuenta_phootflow.PORTS` (47821, 47822 y 47823, los registrados) y el identificador va en `cuenta.json`:
   `"client_id": "1966ab9e-c2b5-4772-b878-20562c98ba73"` (es público, no un secreto).
+- Baja: 30 días (D-457): `BAJA_DIAS` de la web ya está; falta el secreto `CUENTA_BAJA_DIAS=30` al desplegar la función.
+- DNS de phootflow.com (DonDominio): MX, DKIM y verificación de Zoho; SPF `v=spf1 include:zohomail.eu
+  include:spf.dondominio.com ~all`. **Al añadir Brevo no se crea otro SPF**: se cambia ese. Remitente: `cuenta@phootflow.com`.
 - Falta: 6 (Brevo y DNS), 7 (Turnstile, con su código), 9 y 10 (función `cuenta`, secretos y limpieza), 11 (la web en
   `cuenta.phootflow.com` y su botón en phootflow.com), 12 (prueba entera) y 13 (publicar).
 
