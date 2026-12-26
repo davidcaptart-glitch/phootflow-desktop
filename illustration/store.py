@@ -1,7 +1,7 @@
 """Proyectos de ILLUSTRATION STUDIO en disco, posturas y personajes propios (sin ventanas).
 
     %APPDATA%\\PhootFlow\\illustration\\proyectos\\<id>\\proyecto.pfillustration   el personaje
-    …\\<id>\\dibujo\\personaje.pfvector · …\\<id>\\pintura\\ · …\\<id>\\salida\\       su dibujo, sus pinturas copiadas y lo sacado
+    …\\<id>\\dibujo\\personaje.pfvector · …\\<id>\\pintura\\raster\\ · …\\<id>\\salida\\       su dibujo, sus pinturas copiadas y lo sacado
     %APPDATA%\\PhootFlow\\illustration\\{posturas,personajes}\\<id>.json          los tuyos
     %APPDATA%\\PhootFlow\\illustration\\{versiones,papelera}\\
 
@@ -20,9 +20,24 @@ from workspaces.project_store import ProjectStore
 
 STORE = ProjectStore("illustration", IM.EXT, IM.normalize, lambda: IM.new_id("ip"), summary=IM.summary)
 project_dir, path_of, read, save, autosave = STORE.project_dir, STORE.path_of, STORE.read, STORE.save, STORE.autosave
-recovery, discard_recovery, load, import_file = STORE.recovery, STORE.discard_recovery, STORE.load, STORE.import_file
+recovery, discard_recovery, load = STORE.recovery, STORE.discard_recovery, STORE.load
 list_projects, delete, deleted_projects, restore_deleted = STORE.list_projects, STORE.delete, STORE.deleted_projects, STORE.restore_deleted
 snapshot, versions, restore_version = STORE.snapshot, STORE.versions, STORE.restore_version
+
+
+def import_file(cfg: str, path: str) -> dict:
+    """Un proyecto de fuera, con su dibujo y sus pinturas si están a su lado (la carpeta entera, copiada de otro sitio o equipo)."""
+    import vector_model as VM
+    import vector_raster as VRA
+    doc = STORE.import_file(cfg, path)
+    src, d = os.path.dirname(os.path.abspath(path)), STORE.project_dir(cfg, doc["id"])
+    if os.path.normcase(src) != os.path.normcase(os.path.abspath(d)) and IM.has_drawing(src) and not IM.has_drawing(d):
+        vd = IM.load_drawing(src)
+        p = os.path.join(d, IM.DRAWING_DIR, os.path.basename(IM.drawing_path(src)))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        VRA.separate(vd, p, os.path.join(d, "pintura", "raster"))
+        VM.save(vd, p)
+    return doc
 
 
 def duplicate(cfg: str, doc: dict, name: str | None = None) -> dict:

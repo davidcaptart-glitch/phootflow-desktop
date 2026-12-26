@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import time
 import uuid
 
@@ -162,6 +163,55 @@ def create_drawing(doc: dict, project_dir: str) -> str:
     vd["ilu_state"] = state_of(doc)
     VM.save(vd, p)
     return p
+
+
+def gather(project_dir: str) -> int:
+    """Trae a `<proyecto>/pintura` las pinturas que se guardaron en la carpeta común de VECTOR (los dibujos de antes): se copian y lo de antes
+    se queda donde está. Devuelve cuántas."""
+    import vector_model as VM
+    import vector_raster as VRA
+    p = drawing_path(project_dir)
+    vd, home, n = VM.load(p), os.path.join(project_dir, "pintura"), 0
+    for r in VRA.everywhere(vd):
+        src = r.get("src") or ""
+        if not os.path.isdir(src) or os.path.normcase(os.path.abspath(src)).startswith(os.path.normcase(os.path.abspath(home)) + os.sep):
+            continue
+        dst = VRA._new_folder(os.path.join(home, "raster"), os.path.basename(os.path.normpath(src)))
+        shutil.copytree(src, dst)
+        r["src"], r["own"] = dst, f"{r['id']}|{os.path.abspath(p)}"
+        VRA.forget(r["id"])
+        n += 1
+    if n:
+        VM.save(vd, p)
+    return n
+
+
+GOOD = ".anterior"
+
+
+def keep_good(project_dir: str) -> None:
+    """Copia del dibujo que se acaba de abrir bien, por si el archivo se daña."""
+    p = drawing_path(project_dir)
+    shutil.copy2(p, p + GOOD + ".part")
+    os.replace(p + GOOD + ".part", p + GOOD)
+
+
+def good_drawing(project_dir: str) -> float | None:
+    """Cuándo es la última copia buena del dibujo, si se puede leer."""
+    import vector_model as VM
+    p = drawing_path(project_dir) + GOOD
+    try:
+        VM.load(p)
+        return os.path.getmtime(p)
+    except (OSError, ValueError):
+        return None
+
+
+def repair_drawing(project_dir: str) -> None:
+    """Vuelve a la última copia buena. El dañado se aparta, no se borra."""
+    p = drawing_path(project_dir)
+    os.replace(p, p + time.strftime(".%Y%m%d-%H%M%S.dañado"))
+    shutil.copy2(p + GOOD, p)
 
 
 def load_drawing(project_dir: str) -> dict:

@@ -1574,7 +1574,12 @@ class VectorView(QWidget):
                 self.st_msg.setText(f"SVG abierto: {rep.summary()}")
             else:
                 import vector_raster as VRA
-                self.set_document(VRA.claim(VM.load(p), p), p)
+                doc = VRA.claim(VM.load(p), p)
+                why = VRA.problems(doc)
+                self.set_document(doc, p)
+                self.paint_problem = why                     # Ilustración lo dice con sus palabras
+                if why:
+                    self.st_msg.setText(why)
             return True
         except (OSError, ValueError, SyntaxError) as e:
             if not quiet:
@@ -1587,7 +1592,7 @@ class VectorView(QWidget):
             return
         try:
             import vector_raster as VRA
-            VRA.save_all(self.doc, os.path.join(self.dir, "recursos"), self.path)  # teselas cambiadas de la pintura
+            VRA.save_all(self.doc, VRA.home_for(self.path, os.path.join(self.dir, "recursos")), self.path)  # teselas cambiadas de la pintura
             VM.save(self.doc, self.path)
             self.history.mark_saved()
             self.st_msg.setText("Guardado")

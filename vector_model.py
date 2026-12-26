@@ -392,7 +392,11 @@ def load(path: str) -> dict:
         d = json.load(f)
     from storage import paths as SP
     SP.fix_doc(d)                       # rutas de otro equipo, solo en memoria (D-437)
-    return normalize(d)
+    d = normalize(d)
+    if os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), "pintura")):
+        import vector_raster as VRA
+        VRA.near(d, path)               # un proyecto de Ilustración: sus pinturas van con él
+    return d
 
 
 def docs_dir(cfg_dir: str) -> str:

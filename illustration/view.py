@@ -1189,11 +1189,13 @@ class IllustrationView(QWidget):
         if self.doc is None or borrow is None:
             return False
         self.save_now()
-        try:
-            self._sync()
-        except (OSError, ValueError) as e:
-            self._info(f"No se ha podido preparar el dibujo:\n{claro(e)}")
+        if not self._ready():
             return False
+        try:
+            IM.gather(self._pdir())
+            IM.keep_good(self._pdir())
+        except OSError as e:                                       # sin sitio en el disco: se pinta igual, donde estaba
+            self._tell(f"No se han podido llevar las pinturas al proyecto: {claro(e)}")
         v = borrow("vector", self)
         if v is None:
             return False
@@ -1204,7 +1206,34 @@ class IllustrationView(QWidget):
         if self.kept:
             self._tell(self.kept)
             self.kept = ""
+        if why := getattr(v, "paint_problem", ""):
+            self._info(why)
         return True
+
+    def _ready(self) -> bool:
+        """El dibujo, al día y legible. Si el archivo está dañado, ofrece volver a su última copia buena."""
+        for _ in range(2):
+            try:
+                self._sync()
+                return True
+            except ValueError as e:
+                when = IM.good_drawing(self._pdir()) if IM.has_drawing(self._pdir()) else None
+                if when is None:
+                    self._info(f"No se ha podido abrir el dibujo:\n{claro(e)}")
+                    return False
+                if not self._confirm("El archivo del dibujo está dañado. ¿Volver a su última copia buena, del "
+                                     f"{time.strftime('%d/%m/%Y a las %H:%M', time.localtime(when))}? Lo pintado se queda como está y el archivo "
+                                     "dañado se guarda aparte."):
+                    return False
+                try:
+                    IM.repair_drawing(self._pdir())
+                except OSError as x:
+                    self._info(f"No se ha podido recuperar:\n{claro(x)}")
+                    return False
+            except OSError as e:
+                self._info(f"No se ha podido preparar el dibujo:\n{claro(e)}")
+                return False
+        return False
 
     def release_view(self, env: str, view) -> None:
         """El Shell recoge la vista prestada."""
@@ -1241,8 +1270,7 @@ class IllustrationView(QWidget):
         elif key == "colors" and self.doc:
             self.before = copy.deepcopy(self.doc["character"])
             self._show_colors()
-        elif key == "sheet" and self.doc:
-            self._sync()
+        elif key == "sheet" and self.doc and self._ready():
             self._refresh_sheet()
 
     def showEvent(self, e) -> None:
@@ -1359,6 +1387,9 @@ class IllustrationView(QWidget):
 
     def open_project(self, pid: str) -> bool:
         self.save_now()
+        bad = next((x for x in ST.STORE.damaged(self.cfg) if x["id"] == pid), None)
+        if bad is not None and not self._repair(bad):
+            return False
         try:
             doc = ST.load(self.cfg, pid)
         except (OSError, ValueError) as e:
@@ -1368,6 +1399,21 @@ class IllustrationView(QWidget):
             "Este personaje tiene cambios que no se llegaron a guardar (PhootFlow se cerró antes). ¿Recuperarlos?"))
         self._set_doc(doc)
         self.frame.go("panel")
+        return True
+
+    def _repair(self, bad: dict) -> bool:
+        if not bad["when"]:
+            self._info("El archivo de este personaje está dañado y no hay ninguna versión guardada. Su dibujo sigue en su carpeta.")
+            return False
+        if not self._confirm(f"El archivo de «{bad['name']}» está dañado. ¿Volver a su última versión buena, del "
+                             f"{time.strftime('%d/%m/%Y a las %H:%M', time.localtime(bad['when']))}? El dibujo se queda como está y el archivo "
+                             "dañado se guarda aparte."):
+            return False
+        try:
+            ST.STORE.repair(self.cfg, bad["id"])
+        except (OSError, ValueError) as e:
+            self._info(f"No se ha podido recuperar:\n{claro(e)}")
+            return False
         return True
 
     def open_path(self, path: str) -> bool:

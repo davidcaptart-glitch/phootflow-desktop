@@ -62,13 +62,13 @@ class Pixels:
         self.dirty: set = set()        # teselas cambiadas desde el último guardado (también las quitadas)
         self.home = src                # la carpeta que tiene estos mismos píxeles
         self.version: dict = {}        # tesela -> contador (caché de imágenes del pintor)
+        self.damaged: set = set()      # teselas que están en el disco y no se pueden leer: se ven vacías
         if src and os.path.isdir(src):
-            for f in os.listdir(src):
-                key = _key_of(f)
-                if key is None:
-                    continue
-                t = _read_tile(os.path.join(src, f))
-                if t is not None and t[..., 3].any():
+            keys = [(k, os.path.join(src, f)) for f in os.listdir(src) if (k := _key_of(f)) is not None]
+            for (key, _f), t in zip(keys, _each(_read_tile, [f for _k, f in keys])):
+                if t is None:
+                    self.damaged.add(key)
+                elif t[..., 3].any():
                     self.surface.tiles[key] = t
 
     def touch(self, keys) -> None:
@@ -106,6 +106,8 @@ def forget(nid: str | None = None) -> None:
         _PIXELS.clear()
     else:
         _PIXELS.pop(nid, None)
+    for k in [k for k in _QCACHE if nid is None or k[0] == nid]:
+        _QCACHE.pop(k)
 
 
 def adopt(n: dict, surface: DR.TileSurface) -> None:
@@ -228,27 +230,60 @@ def _key_of(fname: str):
         return None
 
 
+_PNG_END = b"IEND\xaeB`\x82"
+
+
 def _read_tile(path: str):
-    data = np.fromfile(path, np.uint8)
-    img = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    try:
+        data = np.fromfile(path, np.uint8)
+        if data[-8:].tobytes() != _PNG_END:                        # vacío o cortado: OpenCV daría media tesela o un error
+            return None
+        img = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    except (OSError, cv2.error):
+        return None
     if img is None or img.shape[:2] != (DR.TILE, DR.TILE) or img.ndim != 3 or img.shape[2] != 4:
         return None
-    rgba = img[..., [2, 1, 0, 3]].astype(np.float32)
-    a = rgba[..., 3:] / 255.0
-    rgba[..., :3] *= a  # en disco con alfa normal; en memoria premultiplicado
-    return np.rint(rgba).astype(np.uint8)
+    return _by_alpha(cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA), _tables()[0])      # en disco con alfa normal; en memoria premultiplicado
 
 
 def _write_tile(path: str, t: np.ndarray) -> None:
-    p = t.astype(np.float32)
-    a = p[..., 3:]
-    rgb = np.where(a > 0, p[..., :3] * 255.0 / np.maximum(a, 1.0), 0.0)
-    out = np.concatenate([np.clip(np.rint(rgb), 0, 255), p[..., 3:]], -1).astype(np.uint8)
-    ok, buf = cv2.imencode(".png", out[..., [2, 1, 0, 3]], [cv2.IMWRITE_PNG_COMPRESSION, 3])
+    out = cv2.cvtColor(_by_alpha(np.ascontiguousarray(t), _tables()[1]), cv2.COLOR_RGBA2BGRA)
+    ok, buf = cv2.imencode(".png", out, [cv2.IMWRITE_PNG_COMPRESSION, 3])
     if ok:
         tmp = path + ".tmp"
         buf.tofile(tmp)
         os.replace(tmp, path)
+
+
+_LUT: list = []
+
+
+def _tables() -> list:
+    """[premultiplicar, deshacerlo]: 256 × 256 (alfa, valor), con el mismo redondeo de siempre."""
+    if not _LUT:
+        a, c = np.mgrid[0:256, 0:256].astype(np.float32)
+        un = np.where(a > 0, c * np.float32(255.0) / np.maximum(a, 1), 0)
+        _LUT[:] = [np.rint(c * (a / np.float32(255.0))).astype(np.uint8).ravel(), np.clip(np.rint(un), 0, 255).astype(np.uint8).ravel()]
+    return _LUT
+
+
+def _by_alpha(rgba: np.ndarray, table: np.ndarray) -> np.ndarray:
+    a = rgba[..., 3]
+    if a.min() == 255:
+        return rgba.copy()
+    out = np.empty_like(rgba)
+    out[..., :3] = table[(a[..., None].astype(np.uint16) << 8) | rgba[..., :3]]
+    out[..., 3] = a
+    return out
+
+
+def _each(fn, items: list) -> list:
+    """`fn` a cada una; si son muchas, entre varios hilos (OpenCV y el disco trabajan a la vez)."""
+    if len(items) < 8:
+        return [fn(x) for x in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex:
+        return list(ex.map(fn, items))
 
 
 # De quién es la carpeta de teselas: `n["own"]` = «id del nodo|ruta del dibujo». Solo se escribe en una carpeta propia. Un dibujo copiado
@@ -290,18 +325,23 @@ def save(n: dict, resources_dir: str | None = None, path: str | None = None) -> 
         src = _new_folder(os.path.dirname(os.path.normpath(src)) if src else os.path.join(resources_dir, "raster"), n["id"])
         p.touch(list(p.surface.tiles))
     os.makedirs(src, exist_ok=True)
-    done = 0
+    done, todo = 0, []
     for k in list(p.dirty):
         f = os.path.join(src, f"{k[0]}_{k[1]}.png")
         t = p.surface.tiles.get(k)
+        if k in p.damaged:                                       # la que no se podía leer se aparta, no se pisa
+            p.damaged.discard(k)
+            if os.path.exists(f):
+                os.replace(f, f + ".dañada")
         if t is None:
             try:
                 os.remove(f)
             except OSError:
                 pass
         else:
-            _write_tile(f, t)
+            todo.append((f, t))
         done += 1
+    _each(lambda x: _write_tile(*x), todo)
     p.dirty.clear()
     p.home = n["src"] = src
     n["own"] = own
@@ -342,6 +382,48 @@ def separate(doc: dict, path: str, folder: str | None = None, made: list | None 
         n["id"], n["src"], n["own"] = ids[k]
         n.pop("pix_of", None)
     return {k[0]: v[0] for k, v in ids.items()}
+
+
+def home_for(path: str, default: str) -> str:
+    """Dónde guarda sus pinturas el dibujo `path`: el de un proyecto de Ilustración (`<proyecto>/dibujo/…`), dentro de su proyecto, para que
+    la carpeta entera se pueda copiar o llevar a otro equipo."""
+    d = os.path.dirname(os.path.abspath(path)) if path else ""
+    pro = os.path.dirname(d)
+    if os.path.basename(d) == "dibujo" and os.path.isfile(os.path.join(pro, "proyecto.pfillustration")):
+        return os.path.join(pro, "pintura")
+    return default
+
+
+def near(doc: dict, path: str) -> dict:
+    """Las pinturas que están junto al dibujo (`<proyecto>/pintura`) mandan sobre la ruta apuntada: la carpeta se ha podido mover o copiar."""
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), "pintura")
+    if os.path.isdir(d):
+        for n in everywhere(doc):
+            b = os.path.basename(os.path.normpath((n.get("src") or "").replace("\\", "/")))
+            for c in (os.path.join(d, "raster", b), os.path.join(d, b)):
+                if b not in ("", ".", "..") and os.path.isdir(c):
+                    n["src"] = c
+                    break
+    return doc
+
+
+def problems(doc: dict) -> str:
+    """Lo que falta de la pintura, en una frase; "" si está todo. Lee las pinturas (quedan en memoria, que es donde se van a usar)."""
+    lost, bad = [], []
+    for la in doc["root"]["children"]:                              # por el nombre de su capa
+        for n in raster_nodes({"root": la}):
+            name, src = la.get("name") or "Pintura", n.get("src") or ""
+            if src and not os.path.isdir(src) and not pixels(n).surface.tiles:
+                lost.append(name)
+            elif src and pixels(n).damaged:
+                bad.append(name)
+    q = lambda xs: ", ".join(f"«{x}»" for x in dict.fromkeys(xs))  # noqa: E731
+    out = []
+    if lost:
+        out.append(f"No se encuentra la carpeta con lo pintado en {q(lost)}.")
+    if bad:
+        out.append(f"Una parte de lo pintado en {q(bad)} está dañada y se ve vacía. Lo demás está bien, y el archivo dañado no se borra.")
+    return " ".join(out)
 
 
 def claim(doc: dict, path: str) -> dict:
@@ -414,8 +496,8 @@ def tile_qimage(n: dict, key):
     if hit is not None and hit[0] == ver and hit[2] is t:
         return hit[1]
     buf = np.ascontiguousarray(t)
-    img = QImage(buf.data, DR.TILE, DR.TILE, DR.TILE * 4, QImage.Format_RGBA8888_Premultiplied).copy()
-    _QCACHE[ck] = (ver, img, t)
+    img = QImage(buf.data, DR.TILE, DR.TILE, DR.TILE * 4, QImage.Format_RGBA8888_Premultiplied)   # la misma memoria: sin otra copia
+    _QCACHE[ck] = (ver, img, t, buf)
     if len(_QCACHE) > 4096:
         for k in list(_QCACHE)[:1024]:
             _QCACHE.pop(k, None)

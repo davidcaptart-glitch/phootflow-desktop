@@ -257,7 +257,7 @@ class PaintPage(QWidget):
             return
         first = bid not in v.canvas.raster.brushes
         layer = next((la for _t, la, bs in USES if any(b == bid for b, _n in bs)), "")
-        if layer:
+        if layer and bid != "pf.smudge":                           # se difumina lo de la capa en la que estás, no otra vacía
             lay = next((n for n in VM.layers(v.doc) if n["name"] == layer and n.get("visible", True) and not n.get("locked")), None)
             if lay is not None and v.canvas.active_layer != lay["id"]:
                 v.canvas.active_layer = lay["id"]
