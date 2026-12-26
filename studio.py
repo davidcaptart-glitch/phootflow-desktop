@@ -97,6 +97,16 @@ KEPT = (*RT.MARK_KEYS, "_events_override")   # no son ajustes: ni Ctrl+Z ni el h
 NOT_COPIED = (*RT.MARK_KEYS, "crop", "crop_ratio", "angle", "cam_look")   # de cada foto: no viajan al copiar ajustes
 
 
+def open_error(path: str, e: Exception) -> str:
+    """Lo que se dice cuando una foto no se abre, en palabras (como en Edits)."""
+    name = os.path.basename(path)
+    if not os.path.exists(path):
+        return f"No se encuentra «{name}»: se ha movido o borrado."
+    if isinstance(e, (MemoryError, PermissionError)):
+        return f"No se pudo abrir «{name}»: {textos.claro(e)}"
+    return f"No se pudo abrir «{name}»: el archivo está dañado o no es una foto que PhootFlow sepa leer."
+
+
 def plain(s: dict) -> dict:
     """Los ajustes tal como quedan en el archivo, para compararlos."""
     return dict(SE.DEFAULTS, **json.loads(json.dumps(s)))
@@ -675,6 +685,7 @@ class StudioView(QWidget):
         self._proxy: OrderedDict = OrderedDict()  # ruta -> (proxy lineal, antes sRGB)
         self._native: dict = {}  # ruta -> lado largo del original (nitidez y ruido en sus píxeles)
         self._req = 0
+        self._first_n = 0
         self._jobs: queue.Queue = queue.Queue()
         self._before_cache: dict = {}
         self._halt, self._threads = threading.Event(), []
@@ -2359,6 +2370,9 @@ class StudioView(QWidget):
         idx = self.film.item(row).data(ROLE)
         if idx is None or idx >= len(self.items):
             return
+        if self.cur is not self.items[idx]:
+            SE.drop_kept()                   # lo revelado entero para ampliar la de antes
+            self._first_n = self._req + 1    # lo que llegue tarde de la de antes no se enseña con el nombre de esta
         self.cur = self.items[idx]
         it = self.cur
         if it.settings is not None or os.path.isfile(SE.settings_file(self.folder, it.path, it.copy)):
@@ -2450,13 +2464,14 @@ class StudioView(QWidget):
                 self._native[path] = SE.native_long(path, max(lin.shape[:2]))
                 before = SE.render(lin, SE.new_settings(), crop=False, **self._dev(path))
                 self._proxy[path] = (lin.astype(np.float32), before, None)
-                while len(self._proxy) > 6:
-                    self._proxy.popitem(last=False)
+                for old in list(self._proxy)[:-6]:
+                    if self.cur is None or old != self.cur.path:     # la que se está viendo no se suelta
+                        self._proxy.pop(old, None)
             if wide:
                 self._wide_proxy(path, wide)
             self.proxy_ready.emit(path)
         except Exception as e:
-            self.proxy_ready.emit("ERROR:" + f"{type(e).__name__}: {e}")
+            self.proxy_ready.emit("ERROR:" + path + "|" + open_error(path, e))
 
     def _wide_proxy(self, path: str, kind: int = 1) -> np.ndarray:
         """El proxy sin recortar (`clip=False`) o, con `kind` 2, la escena de la cámara; al tamaño del de siempre y junto a él."""
@@ -2479,7 +2494,10 @@ class StudioView(QWidget):
 
     def _on_proxy(self, path):
         if path.startswith("ERROR:"):
-            return self.canvas.set(msg="No se pudo abrir: " + path[6:])
+            path, msg = path[6:].split("|", 1)
+            if self.cur and self.cur.path == path:       # si ya se mira otra, no se tapa con este aviso
+                self.canvas.set(msg=msg)
+            return
         if self.cur and self.cur.path == path:
             self._auto_ev(self.cur)
             self.canvas.before = None
@@ -2518,18 +2536,19 @@ class StudioView(QWidget):
             want_before = len(job) > 5 and job[5]
             cropped = show is None and not (len(job) > 6 and job[6])
             if path not in self._proxy:
+                self._load_proxy(path, SE.source(s))     # se soltó entretanto: se vuelve a leer y se pide otra vez
                 continue
-            lin = self._proxy_lin(path, s)
-            if draft:
-                f = DRAFT_PX / max(lin.shape[:2])
-                lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin
-                s = dict(s, nr_luma=0)  # la limpieza de grano solo en la vista definitiva
             t = time.time()
             try:
+                lin = self._proxy_lin(path, s)
+                if draft:
+                    f = DRAFT_PX / max(lin.shape[:2])
+                    lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin
+                    s = dict(s, nr_luma=0)  # la limpieza de grano solo en la vista definitiva
                 img = SE.render(lin, s, seed=SE.seed_of(path), key=path, show_mask=show,
                                 crop=cropped, ai=not draft and show is None, **self._dev(path))
             except Exception as e:
-                self.rendered.emit(n, None, f"{type(e).__name__}: {e}", draft)
+                self.rendered.emit(n, None, textos.claro(e), draft)
                 continue
             proof = self._proof
             if proof and show is None:
@@ -2699,7 +2718,7 @@ class StudioView(QWidget):
         self.request(draft=False)
 
     def _on_rendered(self, n, img, info, draft):
-        if draft and n < self._req:  # llegó tarde: ya hay una petición más nueva en camino
+        if n < self._first_n or draft and n < self._req:  # llegó tarde: ya hay una petición más nueva en camino
             return
         if img is None:
             return self.canvas.set(msg=f"Error al revelar: {info}")
@@ -3112,7 +3131,7 @@ class StudioView(QWidget):
         try:
             img = SE.render(small, s, crop=False, key=it.path, **self._dev(it.path))
         except Exception as e:
-            self.status.setText(f"No se pudo leer el color: {e}")
+            self.status.setText(f"No se pudo leer el color: {textos.claro(e)}")
             return
         h, w = img.shape[:2]
         px, py = int(round(x * (w - 1))), int(round(y * (h - 1)))
@@ -3671,11 +3690,16 @@ class StudioView(QWidget):
             self.paste_settings()
 
     # ---------------------------------------------------------- valoración
+    def _marked(self) -> dict:
+        """Los ajustes de la foto que se valora: la activa de la encuesta o la abierta."""
+        it = self.items[self.survey.active] if self.survey_on() and self.survey.active is not None else self.cur
+        return (it.settings if it else None) or {}
+
     def _rating(self):
-        return int((self.cur.settings or {}).get("rating", 0)) if self.cur else 0
+        return int(self._marked().get("rating", 0))
 
     def _flag(self):
-        return int((self.cur.settings or {}).get("flag", 0)) if self.cur else 0
+        return int(self._marked().get("flag", 0))
 
     def _show_rating(self):
         n = self._rating()
@@ -3686,7 +3710,7 @@ class StudioView(QWidget):
         fl = self._flag()
         self.b_pick.setStyleSheet(f"color: {T.TEXT_STRONG if fl == 1 else T.FAINT};")
         self.b_rej.setStyleSheet(f"color: {T.DANGER if fl == -1 else T.FAINT};")
-        st = (self.cur.settings or {}) if self.cur else {}
+        st = self._marked()
         f = st.get("flag", 0)
         txt = {1: "⚑ Elegida", -1: "✕ Rechazada"}.get(f, "")
         if st.get("client"):                     # del cliente, aparte de tu marca y tus estrellas
@@ -3737,6 +3761,7 @@ class StudioView(QWidget):
                 self._survey_gen += 1
                 self.survey.hide()
                 self.canvas.show()
+                self._show_rating()
                 self.status.setText("")
             return True
         rows = sorted(i.row() for i in self.film.selectedIndexes())
@@ -3892,6 +3917,10 @@ class StudioView(QWidget):
             return
         name, ok = QInputDialog.getText(self, "Guardar preset", "Nombre del preset:")
         if ok and name.strip():
+            if SE.preset_name_free(self.cfg_dir, name.strip()) != name.strip() and QMessageBox.question(
+                    self, "Guardar preset", f"Ya hay un preset «{name.strip()}». ¿Sustituirlo por los ajustes de ahora?"
+                    ) != QMessageBox.Yes:
+                return
             SE.save_preset(self.cfg_dir, name.strip(), self.cur.settings)
             self.reload_presets()
             self.status.setText(f"Preset «{name.strip()}» guardado.")
@@ -3942,12 +3971,13 @@ class StudioView(QWidget):
                 ignored += ig
                 lost += [x for x in getattr(ig, "names", ()) if x not in lost]
             except Exception as e:
-                bad.append(f"{os.path.basename(p)}: {e}")
+                bad.append(f"{os.path.basename(p)}: {textos.claro(e).removeprefix(os.path.basename(p) + ': ')}")
         self.preset_search.setCurrentIndex(0)
         self.reload_presets()
-        msg = f"{len(names)} preset(s) importado(s) a «Mis presets»."
+        msg = ("Un preset importado" if len(names) == 1 else f"{len(names)} presets importados") + " a «Mis presets»."
         if ignored:
-            msg += (f"\n\n{ignored} ajuste(s) no tienen equivalente en Studio y no se aplican"
+            msg += ("\n\n" + ("Un ajuste no tiene equivalente en Studio y no se aplica" if ignored == 1 else
+                              f"{ignored} ajustes no tienen equivalente en Studio y no se aplican")
                     + (": " + ", ".join(lost[:12]) + "." if lost else "."))
         if bad:
             msg += "\n\nNo se pudieron importar:\n" + "\n".join(bad[:10])
@@ -3962,14 +3992,15 @@ class StudioView(QWidget):
             try:
                 done += L.import_luts(self.cfg_dir, L.COMMON, [p])
             except Exception as e:
-                bad.append(f"{os.path.basename(p)}: {e}")
+                bad.append(f"{os.path.basename(p)}: {textos.claro(e)}")
         self.reload_luts()
         if done and self.cur:  # el primero, aplicado a la foto
             i = self.lut_cb.findData(done[0])
             if i >= 0:
                 self.lut_cb.setCurrentIndex(i)
                 self._set("lut", done[0], True)
-        msg = f"{len(done)} LUT importado(s); están en el desplegable LUT de Studio y en Events."
+        msg = (("Un LUT importado; está" if len(done) == 1 else f"{len(done)} LUT importados; están")
+               + " en el desplegable LUT de Studio y en Events.") if done else "No se ha importado ningún LUT."
         if bad:
             msg += "\n\nNo se pudieron importar:\n" + "\n".join(bad[:10])
         QMessageBox.information(self, "Importar LUT", msg)

@@ -39,7 +39,15 @@ def run(kind: str, paths: list[str], out: str, opts: dict | None = None, progres
     paths = list(paths)
     if len(paths) < 2:
         raise ValueError("Elige al menos dos fotos.")
-    frames = [lambda p=p: E.load_linear(p, half=False) for p in paths]
+
+    def read(p):
+        try:
+            return E.load_linear(p, half=False)
+        except Exception as e:  # noqa: BLE001
+            if isinstance(e, MemoryError):
+                raise
+            raise ValueError(f"«{os.path.basename(p)}» está dañada o no se puede leer.") from e
+    frames = [lambda p=p: read(p) for p in paths]
     if kind == "hdr":
         shots = [ST.shot(p) for p in paths]
         order = sorted(range(len(paths)), key=lambda i: (shots[i]["ev"] is None, shots[i]["ev"] or 0))

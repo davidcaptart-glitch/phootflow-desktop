@@ -1097,19 +1097,20 @@ def zone(lin_full: np.ndarray, s: dict, box_rot: tuple, path: str = "", seed: in
     ppl = max(H, W)
     disp = is_display(path) if display is None and path else bool(display)
     kw = dict(seed=seed, native=ppl, display=disp)
+    lens = _sig({k: s.get(k) for k in LN.KEYS})      # `lin_full` ya la lleva: con otra lente es otra foto
 
     def small():
         """La foto entera a 2048 px, revelada hasta justo antes de las máscaras."""
         f = min(1.0, 2048 / ppl)
         lin = cv2.resize(lin_full, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin_full
         plain = {k: v for k, v in flat.items() if not k.startswith(_AI_AFTER)}
-        return _kept("small", (path, id(lin_full), _sig(plain)), lambda: render(lin, dict(plain, masks=[], ai=False),
+        return _kept("small", (path, id(lin_full), lens, _sig(plain)), lambda: render(lin, dict(plain, masks=[], ai=False),
                                                                              key=path + "#base", **kw))
 
     def dev(b):
         x0, y0, x1, y1 = b.box
         if needs_whole(s):
-            full = _kept("whole", (path, id(lin_full), _sig(flat)), lambda: render(
+            full = _kept("whole", (path, id(lin_full), lens, _sig(flat)), lambda: render(
                 lin_full, flat, key=path + "#full", ai=True, **kw).astype(np.float16))
             return full[y0:y1, x0:x1].astype(np.float32)
         p = int(ZONE_PAD * ppl)       # con lo de alrededor, para que la claridad y la nitidez no cambien en el borde
@@ -1125,6 +1126,11 @@ def zone(lin_full: np.ndarray, s: dict, box_rot: tuple, path: str = "", seed: in
 ZONE_PAD = 0.02          # margen que se revela alrededor de la zona ampliada (fracción del lado largo)
 _KEPT: dict = {}
 _KEPT_LOCK = threading.Lock()
+_WANTED: dict = {}
+
+
+class Superseded(Exception):
+    """Ya se ha pedido otra más nueva."""
 
 
 class _Box:
@@ -1144,8 +1150,12 @@ def _sig(s: dict) -> str:
 
 
 def _kept(what: str, sig: tuple, make):
-    """Lo último de cada clase: al moverse por la foto ampliada no se revela otra vez."""
+    """Lo último de cada clase: al moverse por la foto ampliada no se revela otra vez. Si mientras esperaba su turno se ha
+    pedido otra cosa (se sigue moviendo un control), esta ya no se revela: `Superseded`."""
+    _WANTED[what] = sig
     with _KEPT_LOCK:
+        if _WANTED.get(what) != sig:
+            raise Superseded(what)
         if _KEPT.get(what, (None,))[0] != sig:
             _KEPT.pop(what, None)         # antes de hacer la nueva: con 61 MP no caben las dos
             _KEPT[what] = (sig, make())

@@ -334,6 +334,34 @@ class Recorrido(ShellCase):
             self.assertIn('"contrast": 40', f.read())
         self.assertEqual(self.disk("f0.jpg")["contrast"], 5)
 
+    def test_foto_danada_no_tapa_a_las_demas(self):
+        with open(os.path.join(self.d, "rota.jpg"), "wb") as f:
+            f.write(b"no es una foto")
+        self.open()
+        v = self.v
+        v.film.setCurrentRow(3)
+        self._pump(lambda: "dañado" in (v.canvas.msg or ""), 30)
+        self.assertNotIn("Error", v.canvas.msg)
+        self.row(1, 3)
+        v.merge_photos("hdr", {}, ask=False)
+        with mock.patch("PySide6.QtWidgets.QMessageBox.warning") as w:
+            self._pump(lambda: w.called, 60)
+        self.assertIn("«rota.jpg» está dañada", w.call_args[0][2])
+        self.row(0, 1, 2, 3)
+        self.assertEqual(self.export(), "Exportadas 3 de 4 en «Studio». No se pudo exportar: rota.")
+
+    def test_muchas_fotos_seguidas(self):
+        """Volver a una foto que ya se había soltado de la memoria la enseña otra vez."""
+        for i in range(3, 9):
+            SC.save(self.d, f"f{i}.jpg", self.lin)
+        self.open()
+        for r in (*range(9), 0, 5, 1):
+            self.row(r)
+        self.v._proxy.pop(self.v.cur.path)
+        self.v._set("contrast", 14)
+        self._pump(lambda: self.v.cur.path in self.v._proxy, 30)
+        self.ready()
+
     def test_otro_modulo_escribe_a_la_vez(self):
         """La revisión de Events recorta y el cliente elige la foto mientras Studio la tiene abierta: no se pierde nada."""
         self.open()

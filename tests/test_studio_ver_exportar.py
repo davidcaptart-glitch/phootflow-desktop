@@ -59,6 +59,35 @@ class VerExportar(unittest.TestCase):
         y, _ = self._pair(box=fuera)
         self.assertLess(float(np.abs(z - y).max()), 0.01)
 
+    def test_mover_un_control_no_acumula_revelados(self):
+        """Ampliada una foto en B/N, mover un control muchas veces solo revela entera la primera y la última."""
+        import threading
+        import time
+        from unittest import mock
+        SE.drop_kept()
+        real, whole, out = SE.render, [], []
+
+        def slow(lin, s, *a, **k):
+            if "#full" in k.get("key", ""):
+                whole.append(s["contrast"])
+                time.sleep(0.5)
+            return real(lin, s, *a, **k)
+
+        def job(c):
+            try:
+                out.append((c, SE.zone(self.lin, SE.new_settings(bw=True, contrast=c), (0, 0, 0.2, 0.2), "a.jpg")))
+            except SE.Superseded:
+                pass
+        with mock.patch.object(SE, "render", slow):
+            ts = [threading.Thread(target=job, args=(c,)) for c in range(1, 7)]
+            for t in ts:
+                t.start()
+                time.sleep(0.03)
+            for t in ts:
+                t.join()
+        self.assertEqual(whole, [1, 6])
+        self.assertEqual(out[-1][0], 6)
+
     def test_la_semilla_no_cambia(self):
         out = subprocess.run([sys.executable, "-c", "import studio_engine as SE; print(SE.seed_of(r'C:/x/DSC1.ARW'))"],
                              capture_output=True, text=True, timeout=120)
