@@ -603,6 +603,11 @@ Saca la **Ficha técnica…** de cada prenda en la talla que tengas puesta. Las 
 En TATTOO STUDIO crea un proyecto para cada cliente. En **Diseños** pulsa **Nuevo diseño en Vector…** para
 dibujarlo o **Añadir archivos…** si ya lo tienes. Se enlazan: el archivo sigue donde está.
 
+**Abrir en Vector** te deja retocarlo y **Volver al proyecto** lo guarda. Si es un SVG, retocas una copia y el tuyo no cambia.
+En **Tamaño real** va lo que mide el papel entero del dibujo. Si no coincide con el dibujo, sale **Usar la medida del dibujo**.
+
+Si mueves la carpeta, pulsa **Buscar el archivo…** en uno. Los demás de esa carpeta se encuentran solos.
+
 ## 2. Pruébalo en 3D
 Elige el diseño y pulsa **Probar en 3D**. En **¿Dónde lo probamos?** hay cuatro opciones:
 - **Cuerpo**: hombre o mujer, con su altura y su postura.
@@ -629,6 +634,10 @@ demasiado fina.
 
 Usa **Imprimir…** (la impresora de Windows «Microsoft Print to PDF» lo deja en un PDF) o **Guardar PNG…**. Imprime
 siempre al 100 % y mide la regla: si no da 50 mm, esa hoja no vale.
+
+## 6. Guarda y vuelve atrás
+Todo se guarda solo. Con Ctrl+S le pones nombre a una versión, y **Volver a una versión…** recupera los diseños que había, sus
+medidas y sus notas. Los dibujos se quedan como están ahora: para probar otro camino, usa antes **Duplicar este proyecto**.
 
 ## Antes de tatuar
 La prueba en 3D es una ayuda, no una medida exacta de esa persona. Comprueba el tamaño con la hoja sobre la piel.

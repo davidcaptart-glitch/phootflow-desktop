@@ -406,6 +406,18 @@ espacios).
 
 ---
 
+### 12.1 Repaso de cierre (26/12/2026)
+
+- **Medidas**: `size_mm` de un diseño = la mesa entera; `placement.place` mide lo dibujado con esa escala. `TM.drawing_mm` = la medida del
+  archivo (el SVG, con su unidad) y «Usar la medida del dibujo» las iguala; si coincidían antes de retocar, `_after_design` la sigue.
+- **SVG**: `TM.svg_to_vector` crea el `.pfvector` del proyecto y cambia el diseño y sus colocaciones; el SVG no se toca.
+- **Cambiar de proyecto o cerrar** pasa por `TattooView._settle` (lo escrito, el dibujo prestado y guardar). En el Designer, las teclas de
+  TATTOO se apagan (`_undo_keys`). `TM.keep_links`: deshacer no convierte lo ya visto en «ha cambiado».
+- **Archivos**: `TM.relink` arrastra a los demás de la carpeta movida; `TS.import_file` trae los dibujos propios; `TS.damaged` y
+  `TS.repair` recuperan de la última versión buena; las versiones con nombre no se borran.
+
+Tabla de fallos y lo pendiente en `docs/tattoo_cierre.md`; prueba en `tests/test_tattoo_recorrido.py`.
+
 ## 13. Body Mapping 3D Pro — ampliación del encargo (15/12), propuesta
 
 > **22/12/2026 (D-207).** David confirma este encargo: cuerpo 3D de distintas complexiones donde proyectar el tatuaje y ver
