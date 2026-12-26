@@ -1333,5 +1333,29 @@ def cocktail(glass, liquid, liquid2, fruit, rind, straw, leaf, w=800, h=1200) ->
     return _vec(w, h, p)
 
 
+def rosette(gold, light, tape, w=400, h=560) -> dict:
+    """Escarapela de diploma con dos cintas."""
+    c, r, t = w / 2, w * .44, np.linspace(0, 2 * math.pi, 144, endpoint=False)
+    p = [fill(poly([(c + q * w * .04, r), (c + q * w * .30, r), (c + q * w * .40, h), (c + q * w * .24, h * .90), (c + q * w * .13, h)]), tape) for q in (-1, 1)]
+    p += [fill(poly([(c + r * (1 + .05 * math.cos(24 * a)) * math.cos(a), r * 1.06 + r * (1 + .05 * math.cos(24 * a)) * math.sin(a)) for a in t]), gold),
+          fill(circle(c, r * 1.06, r * .74), light), line(circle(c, r * 1.06, r * .64), gold, 5)]
+    q = star(gold, r * .76)["paths"][0]
+    return _vec(w, h, p + [{**q, "d": poly([(c + r * .42 * (1 if k % 2 == 0 else .42) * math.cos(-math.pi / 2 + k * math.pi / 5), r * 1.06 + r * .42 * (1 if k % 2 == 0 else .42) * math.sin(-math.pi / 2 + k * math.pi / 5)) for k in range(10)])}])
+
+
+def sprout(stem, leaf, leaf2, soil, w=600, h=640) -> dict:
+    """Brote con cuatro hojas que sale de la tierra."""
+    c = w / 2
+    p = [fill(smooth([(w * .10, h), (w * .24, h * .87), (c, h * .82), (w * .76, h * .87), (w * .90, h)]) , soil), line(smooth([(c, h * .90), (c - 14, h * .60), (c + 6, h * .22)], False), stem, 20)]
+    p += [fill(_leaf(x, y, a, n, n * .27), k) for x, y, a, n, k in ((c - 8, h * .62, -2.75, w * .40, leaf), (c - 8, h * .56, -.45, w * .42, leaf2), (c, h * .38, -2.45, w * .32, leaf2), (c + 2, h * .32, -.75, w * .33, leaf))]
+    return _vec(w, h, p + [fill(_leaf(c + 6, h * .24, -1.6, w * .20, w * .055), leaf)])
+
+
+def gem(color, w=300, h=260, sw=9) -> dict:
+    """Brillante de línea."""
+    q = lambda *pts: line(poly([(w * x, h * y) for x, y in pts], len(pts) > 3), color, sw)
+    return _vec(w, h, [q((.22, .04), (.78, .04), (.97, .34), (.5, .96), (.03, .34)), q((.03, .34), (.97, .34)), q((.36, .34), (.5, .96), (.64, .34)), q((.22, .04), (.36, .34), (.5, .04)), q((.5, .04), (.64, .34), (.78, .04))])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}

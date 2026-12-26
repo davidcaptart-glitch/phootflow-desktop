@@ -1,0 +1,3440 @@
+{
+ "version": 1,
+ "templates": [
+  {
+   "id": "documento-cv-columna",
+   "from": "resume-executive",
+   "name": "Currículum con columna",
+   "use": "cv",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "currículum",
+    "cv",
+    "trabajo",
+    "columna",
+    "foto"
+   ],
+   "texts": {
+    "0.1": "Nombre|Rubén",
+    "0.2": "Apellido|Olmos",
+    "0.3": "Puesto|JEFE DE OPERACIONES",
+    "0.5": "Contacto (rótulo)|CONTACTO",
+    "0.6": "Contacto|ruben@olmos.example\n600 000 000\nValladolid",
+    "0.7": "Fuertes (rótulo)|LO QUE SÉ HACER",
+    "0.8": "Puntos fuertes|Presupuestos grandes\nLogística y almacén\nCompras y proveedores\nEquipos de 40 personas\nTurnos sin drama",
+    "0.9": "Estudios (rótulo)|ESTUDIOS",
+    "0.10": "Estudios|Máster en logística, 2011\nIngeniería industrial, 2005",
+    "0.11": "Idiomas (rótulo)|IDIOMAS",
+    "0.12": "Idiomas|Español, nativo\nInglés, fluido\nPortugués, medio",
+    "0.13": "Resumen (rótulo)|18 AÑOS EN OPERACIONES",
+    "0.15": "Resumen|Hago que las cosas salgan a su hora sin que nadie tenga que quedarse hasta las diez.",
+    "0.16": "Experiencia (rótulo)|EXPERIENCIA",
+    "0.17": "Trabajo 1|Jefe de operaciones, Transportes Duero",
+    "0.18": "Trabajo 1 (fechas)|2020 a hoy, Valladolid",
+    "0.19": "Trabajo 1 (qué hizo)|De 38 a 90 rutas diarias con la misma plantilla de oficina.\nEl plazo medio de entrega bajó de cuatro días a dos.\nIntegré una empresa comarcal de 25 camiones en tres meses.",
+    "0.20": "Trabajo 2|Responsable de almacén, Muebles Arlanza",
+    "0.21": "Trabajo 2 (fechas)|2015 a 2020, Burgos",
+    "0.22": "Trabajo 2 (qué hizo)|Abastecí doce tiendas y monté el almacén de la venta por internet.\nLas roturas de existencias bajaron un 31 % en un año.",
+    "0.23": "Trabajo 3|Compras, Conservas del Cea",
+    "0.24": "Trabajo 3 (fechas)|2008 a 2015, León",
+    "0.25": "Trabajo 3 (qué hizo)|Empecé de administrativo y acabé llevando los contratos de toda la campaña.\nCambié a tres proveedores locales sin subir costes.",
+    "0.26": "Otros (rótulo)|ADEMÁS",
+    "0.27": "Otros|Carné C y de carretilla. Doy clase de logística en un ciclo de FP."
+   },
+   "title": [
+    "0.1",
+    "0.2"
+   ],
+   "drop": [
+    "0.4"
+   ],
+   "box": {
+    "0.1": [
+     60,
+     380,
+     330,
+     60,
+     50
+    ],
+    "0.2": [
+     60,
+     438,
+     330,
+     60,
+     50
+    ],
+    "0.3": [
+     60,
+     510,
+     350,
+     40,
+     19
+    ],
+    "0.5": [
+     60,
+     590,
+     320,
+     40
+    ],
+    "0.6": [
+     60,
+     632,
+     330,
+     130
+    ],
+    "0.7": [
+     60,
+     800,
+     320,
+     40
+    ],
+    "0.8": [
+     60,
+     842,
+     340,
+     210
+    ],
+    "0.9": [
+     60,
+     1100,
+     320,
+     40
+    ],
+    "0.10": [
+     60,
+     1142,
+     340,
+     110
+    ],
+    "0.11": [
+     60,
+     1300,
+     320,
+     40
+    ],
+    "0.12": [
+     60,
+     1342,
+     320,
+     120
+    ],
+    "0.19": [
+     510,
+     535,
+     660,
+     220,
+     23
+    ],
+    "0.17": [
+     510,
+     440,
+     660,
+     45,
+     31
+    ],
+    "0.20": [
+     510,
+     745,
+     660,
+     45,
+     31
+    ],
+    "0.23": [
+     510,
+     1015,
+     660,
+     45,
+     31
+    ],
+    "0.13": [
+     510,
+     110,
+     660,
+     40
+    ],
+    "0.18": [
+     510,
+     488,
+     660,
+     40
+    ],
+    "0.21": [
+     510,
+     793,
+     660,
+     40
+    ],
+    "0.22": [
+     510,
+     840,
+     660,
+     170,
+     23
+    ],
+    "0.24": [
+     510,
+     1063,
+     660,
+     40
+    ],
+    "0.25": [
+     510,
+     1110,
+     660,
+     170,
+     23
+    ],
+    "0.26": [
+     510,
+     1330,
+     660,
+     40
+    ],
+    "0.27": [
+     510,
+     1375,
+     660,
+     120,
+     23
+    ]
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.0",
+     "kind": "photo",
+     "box": [
+      60,
+      80,
+      270,
+      270
+     ],
+     "radius": 135,
+     "name": "Tu foto"
+    }
+   ],
+   "examples": {
+    "photo": "ejemplos/fotomaton2.jpg"
+   },
+   "color": {
+    "0.18": "#667085",
+    "0.21": "#667085",
+    "0.24": "#667085"
+   }
+  },
+  {
+   "id": "documento-cv-cabecera",
+   "from": "resume-creative",
+   "name": "Currículum con cabecera de color",
+   "use": "cv",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "currículum",
+    "cv",
+    "creativo",
+    "diseño",
+    "portafolio"
+   ],
+   "texts": {
+    "0.1": "Nombre|Nico Aranda",
+    "0.2": "Puesto|Diseño y dirección de arte",
+    "0.3": "Contacto|nico@aranda.example · 600 000 000 · Gijón",
+    "0.5": "Resumen|Ordeno ideas revueltas hasta que caben en una etiqueta, en una web o en la puerta de una furgoneta.",
+    "0.7": "Experiencia (rótulo)|EXPERIENCIA",
+    "0.8": "Trabajo 1|Director de arte, Estudio Faro",
+    "0.9": "Trabajo 1 (fechas)|2021 a hoy",
+    "0.10": "Trabajo 1 (qué hizo)|Marca y envases para nueve bodegas y dos queserías.\nUn solo sistema para carta, web y rótulos.\nLlevo a dos personas y las cuentas de imprenta.",
+    "0.11": "Trabajo 2|Diseñador, Imprenta Cimadevilla",
+    "0.12": "Trabajo 2 (fechas)|2018 a 2021",
+    "0.13": "Trabajo 2 (qué hizo)|Preimpresión y carteles de fiestas de quince pueblos.\nCambiamos las pruebas en papel por pruebas en pantalla calibrada.",
+    "0.14": "Trabajo 3|Prácticas, Taller Marea",
+    "0.15": "Trabajo 3 (fechas)|Verano de 2017",
+    "0.16": "Trabajo 3 (qué hizo)|Serigrafía, vinilo y mucho café. Aprendí a presupuestar.",
+    "0.18": "Herramientas (rótulo)|LO QUE USO",
+    "0.19": "Herramienta 1|Dibujo vectorial",
+    "0.22": "Herramienta 2|Maquetación",
+    "0.25": "Herramienta 3|Fotografía",
+    "0.28": "Herramienta 4|Rotulación",
+    "0.31": "Herramienta 5|Web",
+    "0.34": "Estudios (rótulo)|ESTUDIOS",
+    "0.35": "Estudios|Diseño gráfico\nEscuela de Arte, 2018",
+    "0.36": "Portafolio|Trabajos en aranda.example. Referencias, si las pides."
+   },
+   "title": [
+    "0.1"
+   ],
+   "fonts": {
+    "Fraunces*": "Fraunces"
+   },
+   "color": {
+    "0.0": "#A8324A",
+    "0.2": "#FFE4E6",
+    "0.3": "#FFE4E6",
+    "0.7": "#A8324A",
+    "0.18": "#A8324A",
+    "0.34": "#A8324A",
+    "0.36": "#A8324A",
+    "0.21": "#A8324A",
+    "0.24": "#A8324A",
+    "0.27": "#A8324A",
+    "0.30": "#A8324A",
+    "0.33": "#A8324A",
+    "0.9": "#6B6470",
+    "0.12": "#6B6470",
+    "0.15": "#6B6470"
+   },
+   "box": {
+    "0.1": [
+     80,
+     90,
+     760,
+     90,
+     84
+    ],
+    "0.2": [
+     84,
+     205,
+     760,
+     50,
+     32
+    ],
+    "0.10": [
+     80,
+     825,
+     640,
+     190,
+     24
+    ],
+    "0.13": [
+     80,
+     1135,
+     640,
+     190,
+     24
+    ],
+    "0.16": [
+     80,
+     1445,
+     640,
+     100,
+     24
+    ],
+    "0.5": [
+     80,
+     470,
+     1080,
+     100,
+     30
+    ]
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.0",
+     "kind": "photo",
+     "box": [
+      890,
+      75,
+      270,
+      270
+     ],
+     "radius": 24,
+     "name": "Tu foto"
+    }
+   ],
+   "examples": {
+    "photo": "ejemplos/fotomaton1.jpg"
+   }
+  },
+  {
+   "id": "documento-carta-presentacion",
+   "from": "cover-letter",
+   "name": "Carta de presentación",
+   "use": "cv",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "carta",
+    "presentación",
+    "trabajo",
+    "cv"
+   ],
+   "texts": {
+    "0.1": "Nombre|Raquel Olmos",
+    "0.2": "Puesto y ciudad|Jefa de operaciones, Valladolid",
+    "0.3": "Fecha|4 de marzo de 2026",
+    "0.4": "A quién|Dirección de personal, Harinas Pisuerga",
+    "0.5": "Dirección|Calle del Puerto 30, Palencia",
+    "0.6": "Saludo|Hola, equipo de Harinas Pisuerga:",
+    "0.7": "Párrafo 1|Buscáis a alguien para una fábrica que ha crecido el doble y sigue organizada como cuando era la mitad. Es justo lo que he hecho estos cinco años en Transportes Duero: pasar de 38 a 90 rutas sin volver loca a la gente.",
+    "0.8": "Párrafo 2|En vuestra oferta decís que el almacén es el cuello de botella. En Muebles Arlanza me encontré lo mismo: cambié el orden de carga y las roturas de existencias bajaron un 31 % sin contratar a nadie.",
+    "0.9": "Párrafo 3|También me gustó leer que queréis turnos con los que se pueda vivir. En mi equipo nadie dobla turno desde 2022, y no por eso salen menos camiones.",
+    "0.10": "Párrafo 4|Me encantaría ir a ver la fábrica y contaros con más calma cómo lo haría. Puedo cualquier tarde a partir de las cinco.",
+    "0.11": "Despedida|Un saludo,",
+    "0.12": "Firma|Raquel Olmos",
+    "0.14": "Contacto|raquel@olmos.example · 600 000 000"
+   },
+   "title": [
+    "0.1"
+   ],
+   "swap": {
+    "#9CA3AF": "#667085",
+    "#94A3B8": "#64748B",
+    "#7A8CA0": "#5B6C80"
+   },
+   "box": {
+    "0.7": [
+     90,
+     560,
+     1060,
+     200,
+     27
+    ],
+    "0.8": [
+     90,
+     760,
+     1060,
+     200,
+     27
+    ],
+    "0.9": [
+     90,
+     960,
+     1060,
+     150,
+     27
+    ],
+    "0.10": [
+     90,
+     1115,
+     1060,
+     150,
+     27
+    ],
+    "0.6": [
+     90,
+     480,
+     1060,
+     50,
+     34
+    ],
+    "0.11": [
+     90,
+     1290,
+     600,
+     50,
+     30
+    ],
+    "0.12": [
+     90,
+     1340,
+     600,
+     100,
+     66
+    ],
+    "0.13": [
+     90,
+     1475,
+     300,
+     0
+    ],
+    "0.14": [
+     90,
+     1500,
+     900,
+     40,
+     24
+    ],
+    "0.3": [
+     90,
+     270,
+     900,
+     40,
+     24
+    ],
+    "0.4": [
+     90,
+     340,
+     900,
+     40
+    ],
+    "0.5": [
+     90,
+     380,
+     900,
+     40,
+     24
+    ]
+   }
+  },
+  {
+   "id": "documento-propuesta-obra",
+   "from": "project-proposal",
+   "name": "Propuesta de proyecto",
+   "use": "propuesta",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "propuesta",
+    "presupuesto",
+    "proyecto",
+    "obra",
+    "plazos"
+   ],
+   "texts": {
+    "0.1": "Tipo y número|PROPUESTA 2026/014",
+    "0.2": "Título|El parque de La Vega,\notra vez con sombra",
+    "0.3": "Para quién|Para el Ayuntamiento de Olmeda, abril de 2026",
+    "0.4": "Apartado 1|1. Qué proponemos",
+    "0.5": "Apartado 1 (texto)|Rehacer la zona infantil sobre el mismo terreno: suelo de caucho para que entren las sillas de ruedas, un recinto cerrado para los más pequeños, toldos sobre más de la mitad del espacio y una fuente de agua nebulizada para el verano.",
+    "0.6": "Apartado 2|2. Qué incluye",
+    "0.7": "Qué incluye|Retirar lo viejo, 2 semanas\nMontar los juegos, 3 semanas\nSuelo de caucho, 1 semana\nToldos y fuente, 1 semana\nPlantas y bancos, 1 semana",
+    "0.9": "Fechas (rótulo)|FECHAS",
+    "0.10": "Fechas|Empezamos el 26 de mayo\nAcabamos el 4 de agosto\nEntrega el 11 de agosto\nCon margen por si llueve.",
+    "0.11": "Apartado 3|3. Cuánto cuesta",
+    "0.13": "Partida 1|Juegos adaptados",
+    "0.14": "Partida 1 (importe)|48.000 €",
+    "0.15": "Partida 2|Suelo y obra",
+    "0.16": "Partida 2 (importe)|36.500 €",
+    "0.17": "Partida 3|Sombra, agua y plantas",
+    "0.18": "Partida 3 (importe)|22.000 €",
+    "0.20": "Total (rótulo)|Total sin IVA",
+    "0.21": "Total|106.500 €",
+    "0.22": "Condiciones|Con permisos, certificado de seguridad y cinco años de garantía. Un 30 % al empezar, un 40 % al acabar la obra y el resto al entregarla.",
+    "0.23": "Empresa|Jardines Montenegro · 600 000 000"
+   },
+   "title": [
+    "0.2"
+   ],
+   "fonts": {
+    "Outfit*": "Fraunces"
+   },
+   "box": {
+    "0.2": [
+     86,
+     100,
+     900,
+     120,
+     62
+    ],
+    "0.3": [
+     90,
+     275,
+     1000,
+     40,
+     24
+    ],
+    "0.4": [
+     90,
+     390,
+     1060,
+     50,
+     34
+    ],
+    "0.6": [
+     90,
+     650,
+     560,
+     50,
+     34
+    ],
+    "0.11": [
+     90,
+     1075,
+     1060,
+     50,
+     34
+    ],
+    "0.20": [
+     90,
+     1345,
+     760,
+     55,
+     34
+    ],
+    "0.21": [
+     750,
+     1345,
+     400,
+     55,
+     38
+    ],
+    "0.0": [
+     0,
+     0,
+     1240,
+     340
+    ],
+    "0.5": [
+     90,
+     450,
+     1060,
+     190,
+     26
+    ],
+    "0.7": [
+     90,
+     710,
+     560,
+     300,
+     26
+    ]
+   }
+  },
+  {
+   "id": "documento-factura-limpia",
+   "from": "invoice-clean",
+   "name": "Factura",
+   "use": "tarifas",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "factura",
+    "cobro",
+    "autónomo",
+    "importe",
+    "iva"
+   ],
+   "texts": {
+    "0.0": "Título|Factura",
+    "0.1": "Número|N.º 2026/0347",
+    "0.3": "Importe (rótulo)|A PAGAR",
+    "0.4": "Importe|1.996,50 €",
+    "0.5": "De (rótulo)|DE",
+    "0.6": "Quien cobra|Estudio Helecho\nNIF 00000000T\nCalle del Aliso 34, bajo\nOlmeda",
+    "0.7": "Para (rótulo)|PARA",
+    "0.8": "Quien paga|Transportes Duero\nNIF B00000000\nA la atención de Pilar Sáez\nPolígono El Soto, nave 12",
+    "0.10": "Concepto (rótulo)|CONCEPTO",
+    "0.11": "Cantidad (rótulo)|CANT.",
+    "0.12": "Importe (columna)|IMPORTE",
+    "0.13": "Concepto 1|Rotulación de furgoneta,\ndiseño y vinilo",
+    "0.14": "Cantidad 1|2",
+    "0.15": "Importe 1|1.100,00 €",
+    "0.17": "Concepto 2|Tarjetas de visita,\n500 unidades",
+    "0.18": "Cantidad 2|1",
+    "0.19": "Importe 2|150,00 €",
+    "0.21": "Concepto 3|Sesión de fotos\nde la flota",
+    "0.22": "Cantidad 3|1",
+    "0.23": "Importe 3|400,00 €",
+    "0.25": "Base (rótulo)|Base imponible",
+    "0.26": "Base|1.650,00 €",
+    "0.27": "IVA (rótulo)|IVA (21 %)",
+    "0.28": "IVA|346,50 €",
+    "0.30": "Total (rótulo)|TOTAL",
+    "0.31": "Total|1.996,50 €",
+    "0.33": "Pago (rótulo)|CÓMO PAGAR",
+    "0.34": "Pago|Antes del 26 de marzo de 2026, por transferencia.\nPon tu número de cuenta aquí y el número de factura como concepto.\nDudas: hola@helecho.example",
+    "0.36": "Despedida|Gracias por contar con nosotros"
+   },
+   "title": [
+    "0.0"
+   ],
+   "box": {
+    "0.36": [
+     90,
+     1590,
+     700,
+     50,
+     46
+    ],
+    "0.2": [
+     800,
+     100,
+     350,
+     135
+    ],
+    "0.3": [
+     826,
+     120,
+     300,
+     40
+    ],
+    "0.4": [
+     826,
+     160,
+     310,
+     55,
+     40
+    ],
+    "0.7": [
+     640,
+     290,
+     400,
+     45
+    ],
+    "0.8": [
+     640,
+     335,
+     500,
+     160
+    ],
+    "0.31": [
+     780,
+     1118,
+     350,
+     50,
+     30
+    ]
+   },
+   "color": {
+    "0.2": "#1F4D3A",
+    "0.29": "#1F4D3A",
+    "0.0": "#1F4D3A",
+    "0.3": "#CFE3D8",
+    "0.30": "#CFE3D8",
+    "0.36": "#1F4D3A",
+    "0.10": "#475569",
+    "0.11": "#475569",
+    "0.12": "#475569"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.1",
+     "kind": "art",
+     "art": "branch",
+     "args": {
+      "stem": "#1F4D3A",
+      "leaf": "#2F7A58",
+      "leaf2": "#1F4D3A",
+      "n": 7
+     },
+     "box": [
+      590,
+      85,
+      55,
+      165
+     ],
+     "name": "Logo (cámbialo por el tuyo)"
+    }
+   ],
+   "drop": []
+  },
+  {
+   "id": "documento-boletin-colegio",
+   "from": "school-newsletter",
+   "name": "Boletín del colegio",
+   "use": "infografia",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "boletín",
+    "colegio",
+    "noticias",
+    "familias",
+    "hoja"
+   ],
+   "texts": {
+    "0.2": "Centro y número|CEIP LA RIBERA · NÚMERO 24",
+    "0.3": "Título|La hoja de La Ribera",
+    "0.4": "Fecha|Noticias para las familias, 6 de marzo de 2026",
+    "0.5": "Noticia 1|Los del mes",
+    "0.6": "Noticia 1 (texto)|Aplauso para Leila, de 2.º, y Samuel, de 5.º. Leila ha rescatado 34 libros perdidos de la biblioteca y Samuel ha hecho un pluviómetro que ya usa toda la clase.",
+    "0.8": "Noticia 2|Semana del libro",
+    "0.9": "Noticia 2 (texto)|Del 10 al 12 de marzo el gimnasio se convierte en librería. El miércoles abrimos hasta las siete. Faltan manos el martes.",
+    "0.10": "Noticia 3|Cambia el menú",
+    "0.11": "Noticia 3 (texto)|Después de Semana Santa habrá opción sin carne todos los días, y los viernes cada uno se montará su plato. El menú entero está en el tablón.",
+    "0.13": "Fechas (rótulo)|Apunta",
+    "0.14": "Fechas|10 al 12 de marzo\nSemana del libro\n\n13 de marzo\nNo hay clase\n\n2 de abril\nNoche de ciencia",
+    "0.16": "Aviso|Carrera solidaria",
+    "0.17": "Aviso (texto)|Llevamos 1.180 € de los 2.000 que cuesta arreglar el patio. Los dorsales se piden en secretaría.",
+    "0.19": "Nota (rótulo)|Unas líneas de la directora",
+    "0.20": "Nota|Pedid cita para la tutoría antes del viernes. Cinco minutos con su maestra cambian un trimestre. Y gracias por el recibimiento después de las obras.",
+    "0.21": "Contacto|secretaria@laribera.example · 600 000 000"
+   },
+   "title": [
+    "0.3"
+   ],
+   "fonts": {
+    "Inter": "Work Sans"
+   },
+   "color": {
+    "0.0": "#1D4ED8",
+    "0.2": "#DBEAFE"
+   },
+   "box": {
+    "0.3": [
+     86,
+     110,
+     1000,
+     110,
+     96
+    ],
+    "0.4": [
+     90,
+     235,
+     900,
+     45
+    ],
+    "0.5": [
+     90,
+     350,
+     660,
+     50,
+     40
+    ],
+    "0.8": [
+     130,
+     672,
+     580,
+     50,
+     38
+    ],
+    "0.10": [
+     90,
+     945,
+     660,
+     50,
+     40
+    ],
+    "0.13": [
+     840,
+     378,
+     270,
+     50,
+     38
+    ],
+    "0.16": [
+     840,
+     950,
+     280,
+     50,
+     34
+    ],
+    "0.17": [
+     840,
+     1008,
+     280,
+     220,
+     23
+    ],
+    "0.19": [
+     90,
+     1420,
+     1060,
+     50,
+     36
+    ],
+    "0.11": [
+     90,
+     1010,
+     660,
+     250,
+     25
+    ],
+    "0.15": [
+     800,
+     920,
+     350,
+     330
+    ],
+    "0.1": [
+     1040,
+     -120,
+     340,
+     340
+    ],
+    "0.6": [
+     90,
+     412,
+     660,
+     200,
+     25
+    ],
+    "0.9": [
+     130,
+     735,
+     590,
+     140,
+     22
+    ],
+    "0.20": [
+     90,
+     1482,
+     1060,
+     130,
+     27
+    ]
+   }
+  },
+  {
+   "id": "documento-orden-del-dia",
+   "from": "meeting-agenda",
+   "name": "Orden del día",
+   "use": "pasos",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "reunión",
+    "orden del día",
+    "agenda",
+    "equipo",
+    "acta"
+   ],
+   "texts": {
+    "0.0": "Tipo de reunión|REUNIÓN DE LOS JUEVES",
+    "0.1": "Título|¿Qué hacemos en verano?",
+    "0.3": "Cuándo y dónde|Jueves 12 de marzo, de 10:00 a 11:00, sala grande",
+    "0.4": "Quién la lleva|La lleva Jon. Toma notas Alba.",
+    "0.6": "Hora 1|10:00",
+    "0.7": "Punto 1|Cómo llegamos, una palabra",
+    "0.8": "Duración 1|5 min",
+    "0.10": "Hora 2|10:05",
+    "0.11": "Punto 2|Ventas de febrero",
+    "0.12": "Duración 2|10 min",
+    "0.14": "Hora 3|10:15",
+    "0.15": "Punto 3|Elegir tres ideas para julio",
+    "0.16": "Duración 3|25 min",
+    "0.17": "Punto 3 (detalle)|Hay que decidir quién lleva la terraza",
+    "0.19": "Hora 4|10:40",
+    "0.20": "Punto 4|Lo que está atascado",
+    "0.21": "Duración 4|10 min",
+    "0.23": "Hora 5|10:50",
+    "0.24": "Punto 5|Favores y aplausos",
+    "0.25": "Duración 5|10 min",
+    "0.27": "Notas (rótulo)|NOTAS",
+    "0.31": "Con qué salimos|Salimos con tres ideas elegidas, un nombre para la terraza y la próxima fecha."
+   },
+   "title": [
+    "0.1"
+   ],
+   "fonts": {
+    "Manrope*": "Fraunces",
+    "Inter*": "Jost",
+    "DM Mono*": "JetBrains Mono"
+   },
+   "bg": {
+    "0": "#FFF7E6"
+   },
+   "color": {
+    "0.0": "#B4471F",
+    "0.1": "#2B2118",
+    "0.6": "#B4471F",
+    "0.10": "#B4471F",
+    "0.14": "#B4471F",
+    "0.19": "#B4471F",
+    "0.23": "#B4471F",
+    "0.8": "#75695C",
+    "0.12": "#75695C",
+    "0.16": "#75695C",
+    "0.21": "#75695C",
+    "0.25": "#75695C",
+    "0.2": "#E9D9BC",
+    "0.26": "#FBE7BF",
+    "0.28": "#D8BE8C",
+    "0.29": "#D8BE8C",
+    "0.30": "#D8BE8C",
+    "0.27": "#6B4A1E",
+    "0.31": "#2B2118"
+   },
+   "box": {
+    "0.0": [
+     100,
+     100,
+     900,
+     50,
+     24
+    ],
+    "0.1": [
+     96,
+     150,
+     1040,
+     100,
+     82
+    ],
+    "0.7": [
+     320,
+     480,
+     640,
+     50,
+     31
+    ],
+    "0.11": [
+     320,
+     590,
+     640,
+     50,
+     31
+    ],
+    "0.15": [
+     320,
+     700,
+     640,
+     50,
+     31
+    ],
+    "0.20": [
+     320,
+     850,
+     640,
+     50,
+     31
+    ],
+    "0.24": [
+     320,
+     960,
+     640,
+     50,
+     31
+    ],
+    "0.31": [
+     100,
+     1490,
+     1040,
+     60,
+     27
+    ]
+   }
+  },
+  {
+   "id": "documento-nota-de-prensa",
+   "from": "press-release",
+   "name": "Nota de prensa",
+   "use": "propuesta",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "prensa",
+    "nota",
+    "comunicado",
+    "noticia",
+    "medios"
+   ],
+   "texts": {
+    "0.0": "Nombre de la empresa|LA BICIFERÍA",
+    "0.3": "A qué se dedica|TALLER Y ALQUILER DE BICICLETAS",
+    "0.5": "Rótulo|PARA PUBLICAR YA",
+    "0.6": "Titular|El taller que presta bicis a los colegios\nabre en tres pueblos más",
+    "0.7": "Entradilla|Olmeda, Las Eras y Pinares tendrán bicis de préstamo desde junio.",
+    "0.9": "Párrafo 1|Olmeda, 5 de marzo de 2026. La Biciferría, el taller que recoge bicicletas olvidadas y las presta a los colegios, abrirá en junio en tres pueblos más. En dos años ha puesto a rodar 400 bicis que estaban en trasteros.",
+    "0.10": "Cita|«No regalamos bicis, las prestamos: así vuelven, se arreglan y sale otra persona con ellas», dice Inés Guardo, fundadora del taller. «Hay una en cada garaje, muerta de risa, y un niño que no tiene».",
+    "0.11": "Párrafo 2|Cada colegio pide las que necesita por trimestre. El taller las revisa, pone luces y casco, y pasa una vez al mes. Los ayuntamientos pagan el mantenimiento; las familias, nada.",
+    "0.12": "Sobre (rótulo)|Quiénes somos",
+    "0.13": "Sobre la empresa|La Biciferría nació en 2023 en una cochera de Olmeda. Hoy trabajan seis personas y arregla también las bicis de cualquiera que pase por la puerta.",
+    "0.15": "Contacto|Prensa: Dani Cobo, prensa@biciferia.example, 600 000 000",
+    "0.16": "Fin|Fin"
+   },
+   "title": [
+    "0.6"
+   ],
+   "fonts": {
+    "Bodoni Moda*": "Prata",
+    "Inter*": "Jost"
+   },
+   "box": {
+    "0.16": [
+     90,
+     1585,
+     1060,
+     40,
+     24
+    ],
+    "0.6": [
+     90,
+     390,
+     1060,
+     120,
+     46
+    ],
+    "0.15": [
+     90,
+     1528,
+     1060,
+     45,
+     23
+    ],
+    "0.5": [
+     110,
+     311,
+     300,
+     35,
+     20
+    ],
+    "0.3": [
+     90,
+     212,
+     1060,
+     45,
+     21
+    ],
+    "0.9": [
+     90,
+     640,
+     1060,
+     200,
+     27
+    ],
+    "0.10": [
+     90,
+     860,
+     1060,
+     200,
+     27
+    ],
+    "0.11": [
+     90,
+     1060,
+     1060,
+     200,
+     27
+    ],
+    "0.12": [
+     90,
+     1290,
+     1060,
+     50,
+     32
+    ],
+    "0.13": [
+     90,
+     1345,
+     1060,
+     120,
+     24
+    ],
+    "0.7": [
+     90,
+     535,
+     1060,
+     50,
+     27
+    ]
+   },
+   "color": {
+    "0.16": "#6B7280"
+   }
+  },
+  {
+   "id": "diploma-clasico-dorado",
+   "from": "elegant-certificate",
+   "name": "Diploma clásico",
+   "use": "certificado",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 297,
+    "h": 210,
+    "unit": "mm"
+   },
+   "tags": [
+    "diploma",
+    "certificado",
+    "título",
+    "reconocimiento",
+    "premio"
+   ],
+   "texts": {
+    "0.3": "Título|Diploma",
+    "0.4": "Subtítulo|AL MEJOR VECINO",
+    "0.5": "Entrega|El pueblo de Olmeda entrega este diploma a",
+    "0.6": "Nombre|Jacinto Robles",
+    "0.8": "Motivo|por treinta años abriendo la fuente cada mañana\ny cerrándola cada noche",
+    "0.9": "Firma 1|____________________",
+    "0.10": "Cargo 1|La alcaldesa",
+    "0.11": "Firma 2|____________________",
+    "0.12": "Cargo 2|23 de agosto de 2026"
+   },
+   "title": [
+    "0.3"
+   ],
+   "drop": [
+    "0.9",
+    "0.11"
+   ],
+   "fonts": {
+    "Cinzel*": "Cinzel",
+    "Inter*": "Crimson Text",
+    "Cormorant Garamond": "Crimson Text"
+   },
+   "box": {
+    "0.3": [
+     277,
+     372,
+     1200,
+     110,
+     104
+    ],
+    "0.4": [
+     277,
+     500,
+     1200,
+     50,
+     32
+    ],
+    "0.5": [
+     277,
+     590,
+     1200,
+     45,
+     34
+    ],
+    "0.6": [
+     277,
+     650,
+     1200,
+     120,
+     104
+    ],
+    "0.8": [
+     277,
+     850,
+     1200,
+     90,
+     32
+    ],
+    "0.10": [
+     430,
+     1072,
+     300,
+     30,
+     28
+    ],
+    "0.12": [
+     1024,
+     1072,
+     300,
+     30,
+     28
+    ]
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.1",
+     "kind": "art",
+     "art": "rosette",
+     "args": {
+      "gold": "#C9A24B",
+      "light": "#F3E3B8",
+      "tape": "#8E2A3C"
+     },
+     "box": [
+      797,
+      120,
+      160,
+      224
+     ],
+     "name": "Escarapela"
+    },
+    {
+     "page": 0,
+     "after": "0.8",
+     "kind": "shape",
+     "box": [
+      430,
+      1056,
+      300,
+      3
+     ],
+     "fill": "#6B7280",
+     "name": "Raya de la firma"
+    },
+    {
+     "page": 0,
+     "after": "0.8",
+     "kind": "shape",
+     "box": [
+      1024,
+      1056,
+      300,
+      3
+     ],
+     "fill": "#6B7280",
+     "name": "Raya de la fecha"
+    }
+   ]
+  },
+  {
+   "id": "diploma-curso-oscuro",
+   "from": "certificate-completion-dark",
+   "name": "Diploma de curso, fondo oscuro",
+   "use": "certificado",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 297,
+    "h": 210,
+    "unit": "mm"
+   },
+   "tags": [
+    "diploma",
+    "curso",
+    "certificado",
+    "formación",
+    "horas"
+   ],
+   "texts": {
+    "0.2": "Título|HAS LLEGADO HASTA EL FINAL",
+    "0.3": "Entrega|y para que conste, este diploma es de",
+    "0.4": "Nombre|Noelia Campos",
+    "0.5": "Curso|Curso de soldadura básica",
+    "0.7": "Horas y fecha|60 horas de taller, acabado el 12 de junio de 2026",
+    "0.9": "Mención|CON MENCIÓN",
+    "0.10": "Centro|Escuela de Oficios de Olmeda"
+   },
+   "title": [
+    "0.4"
+   ],
+   "fonts": {
+    "Outfit": "Jost"
+   },
+   "box": {
+    "0.2": [
+     177,
+     320,
+     1400,
+     80,
+     82
+    ],
+    "0.4": [
+     177,
+     485,
+     1400,
+     130,
+     112
+    ],
+    "0.8": [
+     677,
+     880,
+     400,
+     84
+    ],
+    "0.9": [
+     677,
+     902,
+     400,
+     45,
+     28
+    ],
+    "0.3": [
+     377,
+     428,
+     1000,
+     50,
+     32
+    ],
+    "0.7": [
+     477,
+     775,
+     800,
+     50,
+     32
+    ],
+    "0.5": [
+     377,
+     650,
+     1000,
+     60,
+     40
+    ],
+    "0.6": [
+     697,
+     740,
+     360,
+     0
+    ],
+    "0.10": [
+     377,
+     1030,
+     1000,
+     45,
+     30
+    ]
+   },
+   "color": {
+    "0.3": "#C3C8D1"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.0",
+     "kind": "art",
+     "art": "rosette",
+     "args": {
+      "gold": "#F59E0B",
+      "light": "#FDE3A7",
+      "tape": "#B45309"
+     },
+     "box": [
+      804,
+      95,
+      146,
+      204
+     ],
+     "name": "Escarapela"
+    },
+    {
+     "page": 0,
+     "after": "0.9",
+     "kind": "text",
+     "id": "0.10",
+     "font": "Jost",
+     "fill": "#D1D5DB",
+     "align": "center",
+     "box": [
+      377,
+      1030,
+      1000,
+      45,
+      30
+     ],
+     "width": 1000
+    }
+   ]
+  },
+  {
+   "id": "vale-regalo-hojas",
+   "from": "gift-certificate",
+   "name": "Vale regalo",
+   "use": "vale",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 210,
+    "h": 148.5,
+    "unit": "mm"
+   },
+   "tags": [
+    "vale",
+    "regalo",
+    "tarjeta",
+    "balneario",
+    "cheque"
+   ],
+   "texts": {
+    "0.2": "Título|VALE REGALO",
+    "0.4": "Para|Este vale es para",
+    "0.6": "Qué regala|Una mañana sin mirar el reloj",
+    "0.8": "Valor|60 €",
+    "0.9": "Negocio|BAÑOS DE LA FUENTE",
+    "0.10": "Condiciones|Vale durante un año. N.º 0218"
+   },
+   "title": [
+    "0.2"
+   ],
+   "drop": [
+    "0.5"
+   ],
+   "fonts": {
+    "Cinzel*": "Cinzel",
+    "Inter*": "Jost",
+    "Inter": "Jost"
+   },
+   "box": {
+    "0.2": [
+     120,
+     105,
+     883,
+     70,
+     76
+    ],
+    "0.3": [
+     422,
+     206,
+     280,
+     0
+    ],
+    "0.4": [
+     120,
+     240,
+     883,
+     50,
+     34
+    ],
+    "0.6": [
+     120,
+     430,
+     883,
+     60,
+     44
+    ],
+    "0.7": [
+     430,
+     530,
+     263,
+     110
+    ],
+    "0.8": [
+     430,
+     548,
+     263,
+     70,
+     60
+    ],
+    "0.9": [
+     100,
+     690,
+     460,
+     34,
+     24
+    ],
+    "0.10": [
+     560,
+     690,
+     463,
+     34,
+     22
+    ]
+   },
+   "color": {
+    "0.10": "#75633A",
+    "0.9": "#75570C",
+    "0.4": "#7A5D10"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.4",
+     "kind": "shape",
+     "box": [
+      312,
+      376,
+      500,
+      3
+     ],
+     "fill": "#B8860B",
+     "name": "Raya del nombre"
+    },
+    {
+     "page": 0,
+     "after": "0.1",
+     "kind": "art",
+     "art": "branch",
+     "args": {
+      "stem": "#8B6914",
+      "leaf": "#A9B388",
+      "leaf2": "#7E8C5A"
+     },
+     "box": [
+      76,
+      250,
+      160,
+      420
+     ],
+     "name": "Rama izquierda"
+    },
+    {
+     "page": 0,
+     "after": "0.1",
+     "kind": "art",
+     "art": "branch",
+     "args": {
+      "stem": "#8B6914",
+      "leaf": "#A9B388",
+      "leaf2": "#7E8C5A",
+      "bend": -0.5,
+      "seed": 5
+     },
+     "box": [
+      887,
+      250,
+      160,
+      420
+     ],
+     "name": "Rama derecha"
+    }
+   ]
+  },
+  {
+   "id": "menu-cafe-marco",
+   "from": "artisan-menu",
+   "name": "Carta de cafetería con marco",
+   "use": "carta",
+   "space": "food",
+   "trade": "Comida",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "carta",
+    "menú",
+    "cafetería",
+    "café",
+    "precios"
+   ],
+   "texts": {
+    "0.2": "Nombre|La Molienda",
+    "0.3": "Lema|CAFÉ TOSTADO EN EL PUEBLO",
+    "0.5": "Sección 1|Cafés",
+    "0.6": "Café 1|Solo",
+    "0.7": "Café 1 (precio)|1,40",
+    "0.9": "Café 2|Con leche",
+    "0.10": "Café 2 (precio)|1,70",
+    "0.12": "Café 3|De la abuela, con canela",
+    "0.13": "Café 3 (precio)|2,20",
+    "0.15": "Sección 2|De temporada",
+    "0.16": "Temporada 1|Chocolate con naranja",
+    "0.17": "Temporada 1 (precio)|3,00",
+    "0.19": "Temporada 2|Bizcocho de calabaza",
+    "0.20": "Temporada 2 (precio)|2,80",
+    "0.22": "Horario y dirección|DE 7:30 A 14:00 · CALLE MAYOR 118 · PERROS SÍ"
+   },
+   "title": [
+    "0.2"
+   ],
+   "fonts": {
+    "Cormorant Garamond": "Young Serif",
+    "Cormorant Garamond*": "Great Vibes",
+    "Playfair Display": "Crimson Text",
+    "Inter*": "Jost",
+    "DM Mono": "JetBrains Mono"
+   },
+   "box": {
+    "0.2": [
+     150,
+     180,
+     940,
+     140,
+     112
+    ],
+    "0.3": [
+     170,
+     340,
+     900,
+     50,
+     30
+    ],
+    "0.5": [
+     170,
+     465,
+     900,
+     110,
+     96
+    ],
+    "0.15": [
+     170,
+     945,
+     900,
+     110,
+     96
+    ],
+    "0.6": [
+     200,
+     612,
+     600,
+     55,
+     44
+    ],
+    "0.9": [
+     200,
+     712,
+     600,
+     55,
+     44
+    ],
+    "0.12": [
+     200,
+     812,
+     600,
+     55,
+     44
+    ],
+    "0.16": [
+     200,
+     1092,
+     600,
+     55,
+     44
+    ],
+    "0.19": [
+     200,
+     1192,
+     600,
+     55,
+     44
+    ],
+    "0.22": [
+     150,
+     1555,
+     940,
+     45,
+     26
+    ]
+   },
+   "color": {
+    "0.3": "#8A5A2E",
+    "0.7": "#8A5A2E",
+    "0.10": "#8A5A2E",
+    "0.13": "#8A5A2E",
+    "0.17": "#8A5A2E",
+    "0.20": "#8A5A2E",
+    "0.22": "#8A5A2E",
+    "0.4": "#C4A484"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.20",
+     "kind": "art",
+     "art": "mug",
+     "args": {
+      "body": "#C98A53",
+      "shade": "#A86D3B",
+      "inner": "#3E2A20",
+      "steam": "#C4A484"
+     },
+     "box": [
+      510,
+      1290,
+      240,
+      240
+     ],
+     "name": "Taza"
+    }
+   ]
+  },
+  {
+   "id": "menu-bar-cabecera",
+   "from": "cafe-menu",
+   "name": "Carta de bar con cabecera",
+   "use": "carta",
+   "space": "food",
+   "trade": "Comida",
+   "size": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm"
+   },
+   "tags": [
+    "carta",
+    "bar",
+    "tostadas",
+    "bocadillos",
+    "desayunos"
+   ],
+   "texts": {
+    "0.1": "Nombre|Bar Manolita",
+    "0.2": "Lema|DESAYUNOS Y BOCADILLOS DESDE 1987",
+    "0.3": "Sección 1|Para empezar el día",
+    "0.4": "Plato 1|Tostada con tomate",
+    "0.6": "Plato 1 (precio)|2,20",
+    "0.7": "Plato 2|Churros, media docena",
+    "0.9": "Plato 2 (precio)|2,50",
+    "0.10": "Plato 3|Pincho de tortilla",
+    "0.12": "Plato 3 (precio)|2,80",
+    "0.13": "Plato 4|Zumo de naranja",
+    "0.15": "Plato 4 (precio)|2,60",
+    "0.17": "Sección 2|Entre pan y pan",
+    "0.18": "Plato 5|Calamares",
+    "0.20": "Plato 5 (precio)|5,50",
+    "0.21": "Plato 6|Lomo con pimientos",
+    "0.23": "Plato 6 (precio)|5,00",
+    "0.24": "Plato 7|El de Manolita (pregunta qué lleva)",
+    "0.26": "Plato 7 (precio)|6,00",
+    "0.29": "Promoción|El décimo café lo paga la casa.\nPide la tarjeta en la barra.",
+    "0.30": "Horario|De 6:30 a 16:00, calle del Molino 44"
+   },
+   "title": [
+    "0.1"
+   ],
+   "stretch": "y",
+   "drop": [
+    "0.5",
+    "0.8",
+    "0.11",
+    "0.14",
+    "0.19",
+    "0.22",
+    "0.25"
+   ],
+   "bg": {
+    "0": "#F7E9C9"
+   },
+   "fonts": {
+    "Abril Fatface": "Bungee",
+    "Inter*": "Jost",
+    "Caveat*": "Caveat",
+    "Lora*": "Work Sans",
+    "Inter": "Jost"
+   },
+   "color": {
+    "0.0": "#A92A20",
+    "0.2": "#FFE3B8",
+    "0.3": "#A92A20",
+    "0.17": "#A92A20",
+    "0.6": "#A92A20",
+    "0.9": "#A92A20",
+    "0.12": "#A92A20",
+    "0.15": "#A92A20",
+    "0.20": "#A92A20",
+    "0.23": "#A92A20",
+    "0.26": "#A92A20",
+    "0.28": "#1F4E5F",
+    "0.29": "#FFF4DC",
+    "0.30": "#6B4B32",
+    "0.16": "#D9BE8F"
+   },
+   "box": {
+    "0.1": [
+     60,
+     70,
+     960,
+     130,
+     92
+    ],
+    "0.2": [
+     90,
+     200,
+     900,
+     40,
+     26
+    ],
+    "0.3": [
+     90,
+     330,
+     900,
+     80,
+     66
+    ],
+    "0.17": [
+     90,
+     850,
+     900,
+     80,
+     66
+    ],
+    "0.0": [
+     0,
+     0,
+     1080,
+     270
+    ],
+    "0.16": [
+     90,
+     800,
+     900,
+     0
+    ],
+    "0.28": [
+     90,
+     1250,
+     900,
+     150
+    ],
+    "0.29": [
+     120,
+     1275,
+     840,
+     100,
+     34
+    ],
+    "0.30": [
+     90,
+     1438,
+     900,
+     40,
+     28
+    ],
+    "0.4": [
+     90,
+     440,
+     640,
+     46,
+     36
+    ],
+    "0.7": [
+     90,
+     530,
+     640,
+     46,
+     36
+    ],
+    "0.10": [
+     90,
+     620,
+     640,
+     46,
+     36
+    ],
+    "0.13": [
+     90,
+     710,
+     640,
+     46,
+     36
+    ],
+    "0.18": [
+     90,
+     960,
+     640,
+     46,
+     36
+    ],
+    "0.21": [
+     90,
+     1050,
+     640,
+     46,
+     36
+    ],
+    "0.24": [
+     90,
+     1140,
+     640,
+     46,
+     36
+    ],
+    "0.6": [
+     740,
+     440,
+     250,
+     46,
+     38
+    ],
+    "0.9": [
+     740,
+     530,
+     250,
+     46,
+     38
+    ],
+    "0.12": [
+     740,
+     620,
+     250,
+     46,
+     38
+    ],
+    "0.15": [
+     740,
+     710,
+     250,
+     46,
+     38
+    ],
+    "0.20": [
+     740,
+     960,
+     250,
+     46,
+     38
+    ],
+    "0.23": [
+     740,
+     1050,
+     250,
+     46,
+     38
+    ],
+    "0.26": [
+     740,
+     1140,
+     250,
+     46,
+     38
+    ]
+   }
+  },
+  {
+   "id": "tarjeta-visita-joyeria",
+   "from": "dark-luxe-card",
+   "name": "Tarjeta de visita oscura",
+   "use": "tarjeta_visita",
+   "space": "jewelry-studio",
+   "trade": "Joyería",
+   "size": {
+    "w": 85,
+    "h": 55,
+    "unit": "mm"
+   },
+   "tags": [
+    "tarjeta",
+    "visita",
+    "joyería",
+    "taller",
+    "elegante"
+   ],
+   "texts": {
+    "0.3": "Nombre|Aurelia Vance",
+    "0.4": "Oficio|Joyera y orfebre",
+    "0.6": "Contacto|hola@aurelia.example · 600 000 000\nCalle de la Plata 7, Olmeda"
+   },
+   "title": [
+    "0.3"
+   ],
+   "stretch": "y",
+   "fonts": {
+    "Cormorant Garamond": "Bellefair",
+    "Inter": "Jost",
+    "DM Mono": "Jost"
+   },
+   "box": {
+    "0.0": [
+     34,
+     34,
+     982,
+     611
+    ],
+    "0.1": [
+     760,
+     -90,
+     420,
+     420
+    ],
+    "0.3": [
+     92,
+     300,
+     860,
+     90,
+     92
+    ],
+    "0.4": [
+     96,
+     405,
+     700,
+     45,
+     34
+    ],
+    "0.5": [
+     98,
+     470,
+     100,
+     0
+    ],
+    "0.6": [
+     96,
+     505,
+     860,
+     80,
+     28
+    ]
+   },
+   "color": {
+    "0.6": "#C9C5B4"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.0",
+     "kind": "art",
+     "art": "gem",
+     "args": {
+      "color": "#C9A227"
+     },
+     "box": [
+      96,
+      110,
+      140,
+      121
+     ],
+     "name": "Brillante"
+    }
+   ]
+  },
+  {
+   "id": "tarjeta-visita-banda",
+   "from": "modern-business-card",
+   "name": "Tarjeta de visita con banda",
+   "use": "tarjeta_visita",
+   "space": "interior-design",
+   "trade": "Interiorismo",
+   "size": {
+    "w": 85,
+    "h": 55,
+    "unit": "mm"
+   },
+   "tags": [
+    "tarjeta",
+    "visita",
+    "arquitectura",
+    "estudio",
+    "banda"
+   ],
+   "texts": {
+    "0.1": "Nombre|Maya Torres",
+    "0.2": "Oficio|Arquitecta",
+    "0.4": "Correo|maya@torres.example",
+    "0.5": "Teléfono|600 000 000",
+    "0.6": "Web|torres.example",
+    "0.8": "Iniciales|MT",
+    "0.9": "Lema|Casas que se usan"
+   },
+   "title": [
+    "0.1"
+   ],
+   "drop": [
+    "0.3"
+   ],
+   "bg": {
+    "0": "#1E2B28"
+   },
+   "fonts": {
+    "Outfit*": "Fraunces",
+    "Inter": "Jost",
+    "DM Mono": "Jost"
+   },
+   "box": {
+    "0.0": [
+     0,
+     0,
+     300,
+     679
+    ],
+    "0.8": [
+     20,
+     250,
+     260,
+     150,
+     150
+    ],
+    "0.1": [
+     360,
+     90,
+     650,
+     90,
+     82
+    ],
+    "0.2": [
+     364,
+     190,
+     640,
+     45,
+     34
+    ],
+    "0.4": [
+     364,
+     340,
+     640,
+     40,
+     30
+    ],
+    "0.5": [
+     364,
+     392,
+     640,
+     40,
+     30
+    ],
+    "0.6": [
+     364,
+     444,
+     640,
+     40,
+     30
+    ],
+    "0.9": [
+     364,
+     570,
+     640,
+     36,
+     26
+    ]
+   },
+   "color": {
+    "0.0": "#F2A65A",
+    "0.8": "#1E2B28",
+    "0.2": "#F2A65A",
+    "0.4": "#E6E2D6",
+    "0.5": "#E6E2D6",
+    "0.6": "#E6E2D6",
+    "0.9": "#B9C2B8"
+   }
+  },
+  {
+   "id": "tarjeta-visita-circulos",
+   "from": "business-card-creative",
+   "name": "Tarjeta de visita con círculos",
+   "use": "tarjeta_visita",
+   "space": "illustration",
+   "trade": "Ilustración",
+   "size": {
+    "w": 85,
+    "h": 55,
+    "unit": "mm"
+   },
+   "tags": [
+    "tarjeta",
+    "visita",
+    "ilustración",
+    "color",
+    "taller"
+   ],
+   "texts": {
+    "0.3": "Nombre|Lola Pinares",
+    "0.4": "Oficio|Ilustro cuentos y paredes",
+    "0.6": "Usuario|@lolapinta",
+    "0.7": "Web|lolapinares.example"
+   },
+   "title": [
+    "0.3"
+   ],
+   "fonts": {
+    "Caveat*": "Pacifico",
+    "Poppins": "Poppins",
+    "Space Mono": "Poppins"
+   },
+   "box": {
+    "0.0": [
+     690,
+     -150,
+     520,
+     520
+    ],
+    "0.1": [
+     600,
+     430,
+     420,
+     420
+    ],
+    "0.3": [
+     70,
+     150,
+     760,
+     110,
+     84
+    ],
+    "0.4": [
+     74,
+     300,
+     640,
+     45,
+     30
+    ],
+    "0.5": [
+     76,
+     385,
+     130,
+     0
+    ],
+    "0.6": [
+     74,
+     440,
+     520,
+     40,
+     28
+    ],
+    "0.7": [
+     74,
+     492,
+     520,
+     40,
+     28
+    ]
+   },
+   "color": {
+    "0.0": "#F47C48",
+    "0.1": "#7FC8C2",
+    "0.4": "#A8380F"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.1",
+     "kind": "shape",
+     "shape": "ellipse",
+     "box": [
+      880,
+      330,
+      120,
+      120
+     ],
+     "fill": "#F7C948",
+     "name": "Punto amarillo"
+    }
+   ]
+  },
+  {
+   "id": "presentacion-proyecto-nuevo",
+   "from": "investor-pitch",
+   "name": "Presentación de un proyecto",
+   "use": "propuesta",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 1920,
+    "h": 1080,
+    "unit": "px"
+   },
+   "tags": [
+    "presentación",
+    "proyecto",
+    "inversión",
+    "diapositivas",
+    "empresa"
+   ],
+   "texts": {
+    "0.2": "Rótulo|PROYECTO 2026",
+    "0.3": "Nombre|Vuelta",
+    "0.4": "Frase|El envase que siempre vuelve.",
+    "0.6": "Contacto|Dana Quiroga · dana@vuelta.example · 600 000 000",
+    "1.0": "Rótulo 2|EL PROBLEMA",
+    "1.1": "Título 2|Cada comida para llevar",
+    "1.2": "Título 2 (segunda línea)|deja tres envases.",
+    "1.5": "Cifra 1|3",
+    "1.6": "Cifra 1 (qué es)|envases por pedido, de media, en los 12 bares con los que hemos hablado.",
+    "1.8": "Cifra 2|11 min",
+    "1.9": "Cifra 2 (qué es)|se usa un envase antes de ir a la basura. Fabricarlo cuesta bastante más.",
+    "1.11": "Cifra 3|0,38 €",
+    "1.12": "Cifra 3 (qué es)|paga el bar por cada pedido en plástico y cartón.",
+    "1.13": "Pie 2|VUELTA · 02",
+    "2.0": "Rótulo 3|CÓMO VA",
+    "2.1": "Título 3|Un año de prueba, sin publicidad.",
+    "2.8": "Barra 1|1.240 envases en marcha",
+    "2.9": "Barra 2|610 envases",
+    "2.10": "Barra 3|180 envases",
+    "2.11": "Fecha 1|Hoy",
+    "2.12": "Fecha 2|En verano",
+    "2.13": "Fecha 3|Al empezar",
+    "2.15": "Cifra grande|96 %",
+    "2.16": "Cifra grande (qué es)|de los envases vuelve. Los demás se cobran en la siguiente compra.",
+    "2.17": "Rótulo 4|POR QUÉ AHORA",
+    "2.18": "Por qué ahora|Los bares ya buscan cómo dejar el plástico, y los vecinos ya saben devolver un casco.",
+    "2.19": "Pie 3|VUELTA · 03",
+    "3.0": "Rótulo 5|QUÉ PEDIMOS",
+    "3.1": "Título 4|80.000 €",
+    "3.2": "Para qué|para llegar a 60 bares en 18 meses.",
+    "3.4": "Parte 1|45 % envases",
+    "3.6": "Parte 2|30 % lavadero",
+    "3.8": "Parte 3|25 % reparto",
+    "3.10": "Despedida|Gracias. Hablamos: dana@vuelta.example"
+   },
+   "title": [
+    "0.3"
+   ],
+   "fonts": {
+    "Outfit*": "Fraunces",
+    "Space Grotesk*": "Fraunces",
+    "Space Grotesk": "Fraunces",
+    "Inter*": "Jost",
+    "Inter": "Jost",
+    "DM Mono*": "JetBrains Mono",
+    "DM Mono": "JetBrains Mono"
+   },
+   "bg": {
+    "0": "#17352D",
+    "3": "#17352D",
+    "1": "#FBF6EA",
+    "2": "#FBF6EA"
+   },
+   "drop": [
+    "2.2",
+    "2.3",
+    "2.4",
+    "2.17",
+    "2.11",
+    "2.12",
+    "2.13"
+   ],
+   "color": {
+    "0.0": "#F2C14E",
+    "0.1": "#E8734A",
+    "0.2": "#B9D2C4",
+    "0.4": "#F2C14E",
+    "0.5": "#F2C14E",
+    "0.6": "#DCE8E0",
+    "1.0": "#B4471F",
+    "1.1": "#17352D",
+    "1.2": "#B4471F",
+    "1.3": "#D9CFB8",
+    "1.4": "#FFFFFF",
+    "1.7": "#FFFFFF",
+    "1.10": "#17352D",
+    "1.5": "#17352D",
+    "1.8": "#17352D",
+    "1.11": "#F2C14E",
+    "1.13": "#75695C",
+    "2.0": "#B4471F",
+    "2.1": "#17352D",
+    "2.5": "#17352D",
+    "2.6": "#4F8A73",
+    "2.7": "#A9C9B9",
+    "2.14": "#17352D",
+    "2.15": "#F2C14E",
+    "2.19": "#75695C",
+    "2.8": "#17352D",
+    "2.9": "#17352D",
+    "2.10": "#17352D",
+    "2.18": "#17352D",
+    "3.0": "#B9D2C4",
+    "3.2": "#F2C14E",
+    "3.3": "#3B5C51",
+    "3.5": "#F2C14E",
+    "3.7": "#E8734A",
+    "3.9": "#B9D2C4",
+    "3.10": "#DCE8E0"
+   },
+   "box": {
+    "0.0": [
+     1240,
+     120,
+     560,
+     560
+    ],
+    "0.1": [
+     1440,
+     520,
+     430,
+     430
+    ],
+    "0.3": [
+     110,
+     250,
+     1100,
+     230,
+     220
+    ],
+    "0.4": [
+     120,
+     560,
+     1050,
+     90,
+     64
+    ],
+    "0.5": [
+     122,
+     690,
+     140,
+     0
+    ],
+    "0.6": [
+     120,
+     900,
+     1100,
+     50,
+     34
+    ],
+    "1.1": [
+     110,
+     150,
+     1500,
+     100,
+     88
+    ],
+    "1.2": [
+     110,
+     250,
+     1500,
+     100,
+     88
+    ],
+    "1.5": [
+     160,
+     500,
+     440,
+     110,
+     104
+    ],
+    "1.8": [
+     740,
+     500,
+     440,
+     110,
+     104
+    ],
+    "1.11": [
+     1320,
+     500,
+     440,
+     110,
+     104
+    ],
+    "1.6": [
+     160,
+     650,
+     440,
+     200,
+     34
+    ],
+    "1.9": [
+     740,
+     650,
+     440,
+     200,
+     34
+    ],
+    "1.12": [
+     1320,
+     650,
+     440,
+     200,
+     34
+    ],
+    "2.1": [
+     110,
+     150,
+     1600,
+     110,
+     80
+    ],
+    "2.5": [
+     120,
+     340,
+     560,
+     80
+    ],
+    "2.6": [
+     120,
+     460,
+     300,
+     80
+    ],
+    "2.7": [
+     120,
+     580,
+     110,
+     80
+    ],
+    "2.8": [
+     700,
+     358,
+     420,
+     50,
+     32
+    ],
+    "2.9": [
+     440,
+     478,
+     420,
+     50,
+     32
+    ],
+    "2.10": [
+     250,
+     598,
+     420,
+     50,
+     32
+    ],
+    "2.14": [
+     1160,
+     340,
+     640,
+     330
+    ],
+    "2.15": [
+     1210,
+     365,
+     540,
+     130,
+     120
+    ],
+    "2.16": [
+     1210,
+     520,
+     540,
+     120,
+     32
+    ],
+    "2.18": [
+     120,
+     760,
+     1500,
+     130,
+     48
+    ],
+    "3.1": [
+     110,
+     220,
+     1500,
+     210,
+     190
+    ],
+    "3.2": [
+     120,
+     460,
+     1200,
+     80,
+     56
+    ],
+    "3.4": [
+     120,
+     620,
+     480,
+     55,
+     40
+    ],
+    "3.5": [
+     120,
+     690,
+     480,
+     0
+    ],
+    "3.6": [
+     680,
+     620,
+     480,
+     55,
+     40
+    ],
+    "3.7": [
+     680,
+     690,
+     480,
+     0
+    ],
+    "3.8": [
+     1240,
+     620,
+     480,
+     55,
+     40
+    ],
+    "3.9": [
+     1240,
+     690,
+     480,
+     0
+    ],
+    "3.10": [
+     120,
+     880,
+     1400,
+     55,
+     38
+    ]
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.1",
+     "kind": "shape",
+     "shape": "ellipse",
+     "box": [
+      1370,
+      250,
+      300,
+      300
+     ],
+     "fill": "#17352D",
+     "name": "Hueco del círculo"
+    }
+   ]
+  },
+  {
+   "id": "presentacion-memoria-huertos",
+   "from": "nonprofit-impact",
+   "name": "Memoria del año",
+   "use": "infografia",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 1920,
+    "h": 1080,
+    "unit": "px"
+   },
+   "tags": [
+    "memoria",
+    "asociación",
+    "año",
+    "cifras",
+    "diapositivas"
+   ],
+   "texts": {
+    "0.1": "Rótulo|MEMORIA DE 2025",
+    "0.2": "Título|Huertos de barrio",
+    "0.3": "Frase|Seis años cultivando en solares que nadie quería.",
+    "0.5": "Cifras|14 huertos · 3 pueblos · 610 vecinos",
+    "1.0": "Rótulo 2|QUÉ HA DADO EL AÑO",
+    "1.1": "Título 2|De todo, menos aburrimiento.",
+    "1.3": "Cifra 1|1.840 kg",
+    "1.4": "Cifra 1 (qué es)|de verdura recogida. La mitad fue al banco de alimentos de Olmeda.",
+    "1.6": "Cifra 2|210 niños",
+    "1.7": "Cifra 2 (qué es)|han plantado algo en el patio de su colegio y se lo han comido.",
+    "1.9": "Cifra 3|89 céntimos de cada euro",
+    "1.10": "Cifra 3 (qué es)|van directos a tierra, agua y semillas. El resto, al seguro y a la gestoría.",
+    "2.0": "Rótulo 3|EN 2026",
+    "2.1": "Título 3|Un huerto",
+    "2.2": "Título 3 (segunda línea)|a diez minutos de casa.",
+    "2.3": "Petición|Queremos abrir cuatro más en primavera. Con 25 € se siembra un bancal que da de comer a una familia.",
+    "2.5": "Botón|huertosdebarrio.example"
+   },
+   "title": [
+    "0.2"
+   ],
+   "fonts": {
+    "Space Grotesk*": "Prata",
+    "Inter*": "Jost",
+    "Inter": "Jost",
+    "Outfit*": "Jost",
+    "Lora": "Spectral"
+   },
+   "color": {
+    "0.0": "#2E6B4F",
+    "0.1": "#2E6B4F",
+    "1.3": "#2E6B4F",
+    "1.6": "#2E6B4F",
+    "1.8": "#1F4A37",
+    "0.2": "#1F4A37",
+    "0.3": "#2E6B4F",
+    "0.4": "#D98324",
+    "1.1": "#1F4A37"
+   },
+   "bg": {
+    "2": "#1F4A37",
+    "0": "#F8F3E3",
+    "1": "#F8F3E3"
+   },
+   "box": {
+    "0.0": [
+     1180,
+     0,
+     740,
+     1080
+    ],
+    "0.1": [
+     120,
+     130,
+     900,
+     45
+    ],
+    "0.2": [
+     110,
+     270,
+     1040,
+     150,
+     112
+    ],
+    "0.3": [
+     120,
+     560,
+     980,
+     110,
+     42
+    ],
+    "0.4": [
+     122,
+     740,
+     140,
+     0
+    ],
+    "0.5": [
+     120,
+     800,
+     1040,
+     60,
+     38
+    ],
+    "1.3": [
+     170,
+     365,
+     740,
+     100,
+     84
+    ],
+    "1.6": [
+     1050,
+     365,
+     700,
+     100,
+     84
+    ],
+    "1.9": [
+     180,
+     712,
+     1500,
+     60,
+     56
+    ],
+    "1.4": [
+     170,
+     495,
+     740,
+     100,
+     31
+    ],
+    "1.7": [
+     1050,
+     495,
+     700,
+     100,
+     31
+    ],
+    "1.10": [
+     180,
+     800,
+     1560,
+     60,
+     33
+    ],
+    "2.0": [
+     120,
+     160,
+     900,
+     50
+    ],
+    "2.1": [
+     110,
+     230,
+     1500,
+     130,
+     116
+    ],
+    "2.2": [
+     110,
+     370,
+     1500,
+     130,
+     116
+    ],
+    "2.3": [
+     120,
+     620,
+     1150,
+     150,
+     40
+    ],
+    "2.4": [
+     120,
+     860,
+     640,
+     110
+    ],
+    "2.5": [
+     140,
+     890,
+     600,
+     55,
+     38
+    ],
+    "1.2": [
+     120,
+     340,
+     840,
+     300
+    ],
+    "1.5": [
+     1000,
+     340,
+     800,
+     300
+    ]
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": "0.0",
+     "kind": "art",
+     "art": "sprout",
+     "args": {
+      "stem": "#A9D18E",
+      "leaf": "#A9D18E",
+      "leaf2": "#F2C14E",
+      "soil": "#1F4A37"
+     },
+     "box": [
+      1270,
+      330,
+      600,
+      640
+     ],
+     "name": "Brote"
+    }
+   ]
+  },
+  {
+   "id": "presentacion-portafolio-estudio",
+   "from": "agency-portfolio",
+   "name": "Portafolio de estudio",
+   "use": "propuesta",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 1920,
+    "h": 1080,
+    "unit": "px"
+   },
+   "tags": [
+    "portafolio",
+    "trabajos",
+    "estudio",
+    "diapositivas",
+    "fotos"
+   ],
+   "texts": {
+    "0.0": "Rótulo|TRABAJOS DE 2026",
+    "0.1": "Nombre|Estudio Mina",
+    "0.3": "Qué hace|Fotografía, marca y papel",
+    "0.6": "Dónde|Olmeda, y donde haga falta",
+    "1.0": "Rótulo 2|CUATRO DE DIECINUEVE",
+    "1.13": "Trabajo 4|Hotel Bahía, postales",
+    "1.7": "Trabajo 2|Camisetas Tormo, catálogo de verano",
+    "1.1": "Título 2|Cuatro que nos gustan",
+    "2.0": "Rótulo 3|EMPEZAMOS",
+    "2.1": "Título 3|¿Qué tienes",
+    "2.2": "Título 3 (segunda línea)|entre manos?",
+    "2.4": "Correo|hola@estudiomina.example",
+    "2.5": "Nota|Cogemos cuatro encargos por temporada.",
+    "2.6": "Usuario|@estudiomina",
+    "1.4": "Trabajo 1|C.D. Ribera Alta, la temporada en fotos",
+    "1.10": "Trabajo 3|Peluquería Los Rizos, marca y local"
+   },
+   "title": [
+    "0.1"
+   ],
+   "fonts": {
+    "Bodoni Moda": "Prata",
+    "Inter*": "Jost",
+    "Inter": "Jost",
+    "DM Mono": "JetBrains Mono"
+   },
+   "drop": [
+    "0.4",
+    "0.5",
+    "1.2",
+    "1.3",
+    "1.5",
+    "1.6",
+    "1.8",
+    "1.9",
+    "1.11",
+    "1.12"
+   ],
+   "color": {
+    "2.2": "#F2A65A",
+    "2.6": "#F2A65A",
+    "0.0": "#B8B8B8",
+    "0.6": "#B8B8B8",
+    "2.0": "#B8B8B8",
+    "2.5": "#B8B8B8",
+    "1.0": "#5C5C5C"
+   },
+   "box": {
+    "0.0": [
+     120,
+     130,
+     900,
+     50
+    ],
+    "0.1": [
+     110,
+     240,
+     900,
+     360,
+     150
+    ],
+    "0.2": [
+     122,
+     680,
+     300,
+     0
+    ],
+    "0.3": [
+     120,
+     730,
+     900,
+     60,
+     42
+    ],
+    "0.6": [
+     120,
+     900,
+     900,
+     50,
+     32
+    ],
+    "1.0": [
+     120,
+     70,
+     900,
+     45
+    ],
+    "1.1": [
+     110,
+     110,
+     1500,
+     110,
+     78
+    ],
+    "1.6": [
+     120,
+     592,
+     830,
+     45,
+     30
+    ],
+    "1.7": [
+     980,
+     582,
+     820,
+     45,
+     30
+    ],
+    "1.9": [
+     120,
+     1006,
+     830,
+     45,
+     30
+    ],
+    "1.13": [
+     980,
+     980,
+     820,
+     45,
+     30
+    ],
+    "2.1": [
+     110,
+     220,
+     1500,
+     180,
+     150
+    ],
+    "2.2": [
+     110,
+     410,
+     1500,
+     180,
+     150
+    ],
+    "1.4": [
+     120,
+     582,
+     830,
+     45,
+     30
+    ],
+    "1.10": [
+     120,
+     980,
+     830,
+     45,
+     30
+    ],
+    "2.0": [
+     120,
+     130,
+     900,
+     45
+    ],
+    "2.4": [
+     120,
+     860,
+     700,
+     55,
+     40
+    ],
+    "2.5": [
+     120,
+     925,
+     900,
+     50,
+     32
+    ],
+    "2.6": [
+     1100,
+     860,
+     700,
+     55,
+     40
+    ]
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": null,
+     "kind": "photo",
+     "box": [
+      1060,
+      0,
+      860,
+      1080
+     ],
+     "name": "Foto de portada",
+     "fy": 0.5
+    },
+    {
+     "page": 1,
+     "after": null,
+     "kind": "photo",
+     "box": [
+      120,
+      240,
+      830,
+      330
+     ],
+     "name": "Foto 1",
+     "fy": 0.3
+    },
+    {
+     "page": 1,
+     "after": null,
+     "kind": "photo",
+     "box": [
+      980,
+      240,
+      820,
+      330
+     ],
+     "name": "Foto 2",
+     "fy": 0.12
+    },
+    {
+     "page": 1,
+     "after": null,
+     "kind": "photo",
+     "box": [
+      120,
+      640,
+      830,
+      330
+     ],
+     "name": "Foto 3",
+     "fy": 0.15
+    },
+    {
+     "page": 1,
+     "after": null,
+     "kind": "photo",
+     "box": [
+      980,
+      640,
+      820,
+      330
+     ],
+     "name": "Foto 4",
+     "fy": 0.7
+    }
+   ],
+   "examples": {
+    "photos": [
+     "ejemplos/balonmano.jpg",
+     "ejemplos/balonmano.jpg",
+     "ejemplos/fotomaton2.jpg",
+     "ejemplos/fotomaton1.jpg",
+     "ejemplos/atardecer.jpg"
+    ]
+   }
+  },
+  {
+   "id": "presentacion-cierre-trimestre",
+   "from": "quarterly-review",
+   "name": "Cierre del trimestre",
+   "use": "infografia",
+   "space": "brand",
+   "trade": "Marca y negocio local",
+   "size": {
+    "w": 1920,
+    "h": 1080,
+    "unit": "px"
+   },
+   "tags": [
+    "informe",
+    "trimestre",
+    "cifras",
+    "resultados",
+    "diapositivas"
+   ],
+   "texts": {
+    "0.0": "Rótulo|PRIMER TRIMESTRE DE 2026",
+    "0.1": "Título|El trimestre,",
+    "0.2": "Título (segunda línea)|sin rodeos.",
+    "0.3": "Quién lo cuenta|Lo cuenta Rosa, de administración",
+    "1.0": "Rótulo 2|LAS CUENTAS",
+    "1.1": "Título 2|Tres bien y una regular.",
+    "1.3": "Cifra 1|42.300 €",
+    "1.4": "Cifra 1 (qué es)|de ventas, un 18 % más que en invierno",
+    "1.6": "Cifra 2|71 %",
+    "1.7": "Cifra 2 (qué es)|de margen, tres puntos más",
+    "1.9": "Cifra 3|91",
+    "1.10": "Cifra 3 (qué es)|clientes nuevos, casi todos por recomendación",
+    "1.12": "Cifra 4|4",
+    "1.13": "Cifra 4 (qué es)|clientes que se van. Hay que llamarlos",
+    "1.14": "Conclusión|En primavera: arreglar los plazos, probar la suscripción y contratar a una persona.",
+    "2.0": "Rótulo 3|EN PRIMAVERA",
+    "2.1": "Título 3|Tres apuestas",
+    "2.2": "Título 3 (segunda línea)|y ninguna más.",
+    "2.4": "Número 1|1",
+    "2.5": "Apuesta 1|Entregar en cinco días",
+    "2.6": "Apuesta 1 (detalle)|Ahora tardamos ocho.",
+    "2.8": "Número 2|2",
+    "2.9": "Apuesta 2|Probar la suscripción",
+    "2.10": "Apuesta 2 (detalle)|Con diez clientes, en mayo.",
+    "2.12": "Número 3|3",
+    "2.13": "Apuesta 3|Una persona más en taller",
+    "2.14": "Apuesta 3 (detalle)|Desde el 1 de junio."
+   },
+   "title": [
+    "0.1",
+    "0.2"
+   ],
+   "fonts": {
+    "Space Grotesk*": "Fraunces",
+    "Inter*": "Jost",
+    "Inter": "Jost",
+    "DM Mono*": "JetBrains Mono"
+   },
+   "box": {
+    "0.0": [
+     120,
+     200,
+     1000,
+     50
+    ],
+    "0.1": [
+     110,
+     290,
+     1100,
+     170,
+     150
+    ],
+    "0.2": [
+     110,
+     460,
+     1100,
+     170,
+     150
+    ],
+    "0.3": [
+     120,
+     840,
+     900,
+     50,
+     34
+    ],
+    "1.1": [
+     110,
+     155,
+     1500,
+     110,
+     84
+    ],
+    "1.3": [
+     170,
+     362,
+     740,
+     90,
+     84
+    ],
+    "1.6": [
+     1050,
+     362,
+     700,
+     90,
+     84
+    ],
+    "1.9": [
+     170,
+     602,
+     740,
+     90,
+     84
+    ],
+    "1.12": [
+     1050,
+     602,
+     700,
+     90,
+     84
+    ],
+    "1.4": [
+     170,
+     476,
+     760,
+     45,
+     30
+    ],
+    "1.7": [
+     1050,
+     476,
+     720,
+     45,
+     30
+    ],
+    "1.10": [
+     170,
+     716,
+     760,
+     45,
+     30
+    ],
+    "1.13": [
+     1050,
+     716,
+     720,
+     45,
+     30
+    ],
+    "1.14": [
+     120,
+     860,
+     1680,
+     60,
+     38
+    ],
+    "2.1": [
+     110,
+     200,
+     1500,
+     120,
+     104
+    ],
+    "2.2": [
+     110,
+     325,
+     1500,
+     120,
+     104
+    ],
+    "2.4": [
+     165,
+     570,
+     460,
+     90,
+     80
+    ],
+    "2.8": [
+     735,
+     570,
+     460,
+     90,
+     80
+    ],
+    "2.12": [
+     1305,
+     570,
+     460,
+     90,
+     80
+    ],
+    "2.5": [
+     165,
+     690,
+     470,
+     60,
+     40
+    ],
+    "2.9": [
+     735,
+     690,
+     470,
+     60,
+     40
+    ],
+    "2.13": [
+     1305,
+     690,
+     480,
+     60,
+     40
+    ],
+    "2.6": [
+     165,
+     790,
+     460,
+     50,
+     30
+    ],
+    "2.10": [
+     735,
+     790,
+     460,
+     50,
+     30
+    ],
+    "2.14": [
+     1305,
+     790,
+     460,
+     50,
+     30
+    ]
+   },
+   "color": {
+    "2.6": "#C2CFDA",
+    "2.10": "#C2CFDA",
+    "2.14": "#C2CFDA",
+    "0.3": "#C2CFDA",
+    "1.0": "#0F6B4D"
+   },
+   "add": [
+    {
+     "page": 0,
+     "after": null,
+     "kind": "shape",
+     "box": [
+      1300,
+      720,
+      100,
+      360
+     ],
+     "fill": "#0F4C4A",
+     "name": "Barra 1"
+    },
+    {
+     "page": 0,
+     "after": null,
+     "kind": "shape",
+     "box": [
+      1430,
+      600,
+      100,
+      480
+     ],
+     "fill": "#17705F",
+     "name": "Barra 2"
+    },
+    {
+     "page": 0,
+     "after": null,
+     "kind": "shape",
+     "box": [
+      1560,
+      470,
+      100,
+      610
+     ],
+     "fill": "#23977A",
+     "name": "Barra 3"
+    },
+    {
+     "page": 0,
+     "after": null,
+     "kind": "shape",
+     "box": [
+      1690,
+      290,
+      100,
+      790
+     ],
+     "fill": "#34D399",
+     "name": "Barra 4"
+    }
+   ]
+  }
+ ]
+}

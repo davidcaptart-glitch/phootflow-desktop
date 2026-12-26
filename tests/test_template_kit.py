@@ -54,7 +54,7 @@ class TestKit(unittest.TestCase):
             self.assertIn(r["space"], spaces)
             if r.get("photo"):
                 self.assertTrue(os.path.isfile(os.path.join(K.OUT, r["photo"])), r["photo"])
-            texts = {p["id"] for p in self.comps[r["composition"]]["parts"] if p["kind"] == "text"}
+            texts = {p["id"] for p in self.comps[r["composition"]]["parts"] if p["kind"] in ("text", "qr")}
             self.assertEqual(set(r["texts"]), texts, r["id"])
 
     def test_every_drawing_is_editable_and_repeatable(self):
