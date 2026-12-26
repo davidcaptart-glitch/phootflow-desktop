@@ -116,6 +116,54 @@ class Lista(Tmp):
         self.assertLess((time.perf_counter() - t) / 4, .1)
 
 
+class DosPersonas(Tmp):
+    """Cada una ve solo lo suyo, en la lista y en las miniaturas, también al volver (D-447)."""
+
+    def test_lo_de_una_no_sale_a_la_otra(self):
+        from storage import home as H, people as PE
+        env = {"APPDATA": os.path.join(self.dir, "Roaming"), "USERPROFILE": os.path.join(self.dir, "Usuario")}
+        with mock.patch.dict(os.environ, env):
+            self.addCleanup(PE._cache.clear)
+            self.addCleanup(H._left.clear)
+            now = time.time()
+
+            def works(cfg, who):
+                doc(cfg, "vectores", "logo.pfvector", id="v1", name=f"Logo de {who}", modified=now - 50)      # mismo archivo y mismo id
+                doc(cfg, "engraving", "proyectos", "e1", "proyecto.pfengrave", id="e1", name=f"Placa de {who}", modified=now - 60)
+                RW.note_session(cfg, session(os.path.join(self.dir, f"Boda de {who}"), now - 70))
+                from history.store import HistoryStore
+                st = HistoryStore(os.path.join(cfg, "historial"))
+                f = st.file_for("vector:v1", module="vector", name="logo")
+                st.set_thumb(st.record(f, {"de": who}, "Mover"), f"imagen de {who}".encode())
+                st.close()
+
+            def seen():
+                cfg = H.data()
+                rows = RW.collect(cfg)
+                return cfg, sorted(r.name for r in rows), rows
+
+            ana = PE.adopt(H.data(), "ana", "Ana", True)
+            self.assertEqual(os.path.normcase(ana), os.path.normcase(H.data()))
+            works(ana, "Ana")
+            hers = ["Boda de Ana", "Logo de Ana", "Placa de Ana"]
+            self.assertEqual(seen()[1], hers)
+            luis = PE.switch(ana, "luis", "Luis")
+            self.assertEqual(os.path.normcase(luis), os.path.normcase(H.data()))
+            self.assertEqual(seen()[1], [])                                  # recién llegado: nada
+            works(luis, "Luis")
+            cfg, names, rows = seen()
+            self.assertEqual(names, ["Boda de Luis", "Logo de Luis", "Placa de Luis"])
+            for r in rows:                                                   # ni una ruta de la otra
+                self.assertTrue(r.path.startswith(luis) or r.path.endswith("Boda de Luis"), r.path)
+            pic = {r.name: RW.picture(cfg, r) for r in rows}
+            self.assertEqual(pic["Logo de Luis"], b"imagen de Luis")
+            self.assertEqual(pic["Boda de Luis"], os.path.join(self.dir, "Boda de Luis", "a.jpg"))
+            PE.switch(luis, "ana")
+            cfg, names, rows = seen()
+            self.assertEqual(names, hers)
+            self.assertIn(b"imagen de Ana", [RW.picture(cfg, r) for r in rows])
+
+
 class Ventana(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -208,6 +256,22 @@ class Ventana(unittest.TestCase):
         self.assertIn("GRAPHICS", self.c.panel.b_back.text().upper())     # con vuelta, como los atajos
         self.c.panel._go_back()
         self.assertEqual(self.sh.env, "graphics")
+
+    def test_justo_encima_de_su_boton(self):
+        """En un portátil y en una pantalla grande; donde no cabe, dentro de la pantalla."""
+        from types import SimpleNamespace as NS
+        from PySide6.QtCore import QRect
+        p, b = self.panel(), self.c.button()
+        at = b.mapToGlobal(QPoint(0, 0))
+        for w, h in ((1366, 768), (2560, 1440)):
+            scr = NS(availableGeometry=lambda w=w, h=h: QRect(at.x() + b.width() + 240 - w, at.y() + 27 - h, w, h))
+            with mock.patch.object(b, "screen", lambda scr=scr: scr):
+                p.place()
+            self.assertEqual((p.x() + p.width(), p.y() + p.height()), (at.x() + b.width(), at.y() - 8))
+        tight = NS(availableGeometry=lambda: QRect(at.x() + 40, at.y() - 700, 800, 800))
+        with mock.patch.object(b, "screen", lambda: tight):
+            p.place()
+        self.assertGreaterEqual(p.x(), at.x() + 40)
 
     def test_abre_un_espacio_y_una_sesion(self):
         self.panel()
