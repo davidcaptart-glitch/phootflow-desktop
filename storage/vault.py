@@ -8,6 +8,11 @@ Todo con `cryptography` (pyca) y estándares, nada inventado:
   - con el código de recuperación: 128 bits al azar en base32 de Crockford (26 signos, sin I, L, O ni U), que por su
     entropía basta con HKDF-SHA256.
   Cambiar la clave local o el código solo vuelve a envolver la clave de datos.
+- **Windows Hello** (opcional, `add_hello`): Hello no cifra, solo firma con una clave RSA del TPM. Se firma un reto
+  al azar (RSASSA-PKCS1-v1_5, que da siempre la misma firma), la firma se comprueba con la clave pública guardada y,
+  pasada por HKDF, envuelve la clave de datos (como KeePassWinHello). Todo lo de Windows va por `HELLO`, que las
+  pruebas sustituyen: nunca se llama al de verdad (saldría una ventana). Sin `winrt`, Hello no está y PhootFlow
+  sigue igual.
 - **Fallos**: espera creciente (1, 2, 4… s hasta `MAX_WAIT`), guardada en `intentos.json`. Nunca borra nada.
 - **Archivos**: STREAM (Hoang, Reyhanitabar, Rogaway y Vizár, 2015; el de age y Tink) con AES-256-GCM. Clave por
   archivo = HKDF(clave de datos, sal al azar). Trozos de `CHUNK`; nonce = número de trozo (11 bytes) + marca de
@@ -63,6 +68,10 @@ class Locked(VaultError):
     pass
 
 
+class Cancelled(VaultError):
+    """La persona cerró la ventana de Windows Hello: no cuenta como fallo."""
+
+
 class Damaged(VaultError):
     """El archivo cifrado está cortado, alterado o no es de esta persona: no se da nada de él."""
 
@@ -90,6 +99,75 @@ def decode_code(code: str, nbytes: int = 16) -> bytes:
     if n & ((1 << pad) - 1):
         raise WrongKey("Ese código de recuperación no está bien escrito")
     return (n >> pad).to_bytes(nbytes, "big")
+
+
+# ------------------------------------------------------------------ Windows Hello (sustituible en pruebas)
+class WindowsHello:
+    """Lo de Windows, sin más: `available()`, `create(nombre)` → clave pública DER, `sign(nombre, reto)` → firma.
+    Saca la ventana de Windows Hello: solo lo llama la pantalla del desbloqueo, nunca las pruebas."""
+
+    def _m(self):
+        import winrt.windows.security.credentials as C   # opcional (requirements: solo Windows)
+        return C
+
+    def _run(self, op):
+        import asyncio
+
+        async def go():
+            return await op
+        return asyncio.run(go())
+
+    def available(self) -> bool:
+        try:
+            C = self._m()
+            return bool(self._run(C.KeyCredentialManager.is_supported_async()))
+        except Exception:  # noqa: BLE001 - sin winrt o sin Hello: no está
+            return False
+
+    def _check(self, r, C):
+        st = r.status
+        if st in (C.KeyCredentialStatus.USER_CANCELED, C.KeyCredentialStatus.USER_PREFERS_PASSWORD):
+            raise Cancelled("Has cerrado Windows Hello")
+        if st != C.KeyCredentialStatus.SUCCESS:
+            raise VaultError("Windows Hello no está disponible ahora")
+
+    def create(self, name: str) -> bytes:
+        C = self._m()
+        r = self._run(C.KeyCredentialManager.request_create_async(name, C.KeyCredentialCreationOption.REPLACE_EXISTING))
+        self._check(r, C)
+        return bytes(memoryview(r.credential.retrieve_public_key()))
+
+    def sign(self, name: str, challenge: bytes) -> bytes:
+        C = self._m()
+        from winrt.windows.storage.streams import Buffer
+        r = self._run(C.KeyCredentialManager.open_async(name))
+        self._check(r, C)
+        buf = Buffer(len(challenge))
+        buf.length = len(challenge)
+        memoryview(buf)[:] = challenge
+        s = self._run(r.credential.request_sign_async(buf))
+        self._check(s, C)
+        return bytes(memoryview(s.result))
+
+    def delete(self, name: str) -> None:
+        try:
+            C = self._m()
+            self._run(C.KeyCredentialManager.delete_async(name))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+HELLO = WindowsHello()
+
+
+def _verify_hello(pub_der: bytes, sig: bytes, challenge: bytes) -> None:
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+    try:
+        load_der_public_key(pub_der).verify(sig, challenge, padding.PKCS1v15(), hashes.SHA256())
+    except (InvalidSignature, ValueError, TypeError):
+        raise WrongKey("Windows Hello no ha dado la firma de esta persona") from None
 
 
 # ------------------------------------------------------------------ derivar y envolver
@@ -184,6 +262,50 @@ class Vault:
         r = d["recovery"]
         self._attempt(lambda: _unwrap(_hkdf(decode_code(code), _unb64(r["salt"]), b"phootflow-vault recovery"),
                                       r, self._aad("recovery")))
+
+    # ---- Windows Hello
+    @property
+    def hello_name(self) -> str:
+        return f"PhootFlow-{self.person or 'persona'}"
+
+    def has_hello(self) -> bool:
+        try:
+            return "hello" in self._read()
+        except VaultError:
+            return False
+
+    def add_hello(self) -> None:
+        """Con la llave abierta: abrir también con Windows Hello (saca su ventana una vez para crear y otra para firmar)."""
+        dek = self._need()
+        pub = HELLO.create(self.hello_name)
+        challenge = self.rnd(32)
+        sig = HELLO.sign(self.hello_name, challenge)
+        _verify_hello(pub, sig, challenge)
+        salt = self.rnd(16)
+        w = _wrap(_hkdf(sig, salt, b"phootflow-vault hello"), dek, self._aad("hello"), self.rnd)
+        d = self._read()
+        d["hello"] = {"kdf": "hello-rsa-pkcs1v15-hkdf", "name": self.hello_name, "challenge": _b64(challenge),
+                      "public": _b64(pub), "salt": _b64(salt), **w}
+        self._write(d)
+
+    def unlock_with_hello(self) -> None:
+        h = self._read().get("hello")
+        if not h:
+            raise VaultError("Windows Hello no está puesto para esta persona")
+        challenge = _unb64(h["challenge"])
+
+        def go():
+            sig = HELLO.sign(h["name"], challenge)          # Cancelled no cuenta como fallo
+            _verify_hello(_unb64(h["public"]), sig, challenge)
+            return _unwrap(_hkdf(sig, _unb64(h["salt"]), b"phootflow-vault hello"), h, self._aad("hello"))
+        self._attempt(go)
+
+    def remove_hello(self) -> None:
+        d = self._read()
+        h = d.pop("hello", None)
+        self._write(d)
+        if h:
+            HELLO.delete(h.get("name", self.hello_name))
 
     def lock(self) -> None:
         """Olvida la clave de datos (D-450: con Windows bloqueado o pasado el tiempo sin usarlo)."""

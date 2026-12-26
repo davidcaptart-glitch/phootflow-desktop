@@ -191,6 +191,104 @@ class Keys(Base):
             self.vault("luis", folder=luis).unlock("clave-comun")
 
 
+class FakeHello:
+    """Windows Hello de mentira: una clave RSA por nombre, firmas PKCS#1 v1.5 como las de Windows."""
+
+    def __init__(self):
+        self.keys, self.calls, self.cancel = {}, [], False
+
+    def available(self):
+        return True
+
+    def create(self, name):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        self.calls.append(("create", name))
+        self.keys[name] = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        return self.keys[name].public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+
+    def sign(self, name, challenge):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+        self.calls.append(("sign", name))
+        if self.cancel:
+            raise V.Cancelled("Has cerrado Windows Hello")
+        return self.keys[name].sign(challenge, padding.PKCS1v15(), hashes.SHA256())
+
+    def delete(self, name):
+        self.calls.append(("delete", name))
+        self.keys.pop(name, None)
+
+
+class Hello(Base):
+    def setUp(self):
+        super().setUp()
+        self.fake = FakeHello()
+        self.p = mock.patch.object(V, "HELLO", self.fake)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        super().tearDown()
+
+    def test_unlock_with_hello(self):
+        v = self.vault()
+        v.create("clave-de-ana")
+        blob = v.encrypt_bytes(b"lo de Ana")
+        self.assertFalse(v.has_hello())
+        v.add_hello()
+        self.assertTrue(v.has_hello())
+        v.lock()
+        w = self.vault()
+        w.unlock_with_hello()
+        self.assertEqual(w.decrypt_bytes(blob), b"lo de Ana")
+        self.assertEqual(self.fake.calls[0], ("create", "PhootFlow-ana"))
+
+    def test_cancel_is_not_a_failure(self):
+        v = self.vault()
+        v.create("clave-de-ana")
+        v.add_hello()
+        v.lock()
+        self.fake.cancel = True
+        with self.assertRaises(V.Cancelled):
+            v.unlock_with_hello()
+        self.assertEqual(v.wait(), 0.0)                                  # cerrar la ventana no hace esperar
+        self.fake.cancel = False
+        v.unlock_with_hello()
+
+    def test_another_key_does_not_open(self):
+        """Si la clave de Hello cambia (otro equipo, otra cuenta de Windows), la firma no es la guardada."""
+        v = self.vault()
+        v.create("clave-de-ana")
+        v.add_hello()
+        v.lock()
+        self.fake.create("PhootFlow-ana")                                # otra clave con el mismo nombre
+        with self.assertRaises(V.WrongKey):
+            v.unlock_with_hello()
+        self.clock.t += 10
+        v.unlock("clave-de-ana")                                         # la clave local sigue valiendo
+
+    def test_remove_hello(self):
+        v = self.vault()
+        v.create("clave-de-ana")
+        v.add_hello()
+        v.remove_hello()
+        self.assertFalse(v.has_hello())
+        self.assertIn(("delete", "PhootFlow-ana"), self.fake.calls)
+        v.lock()
+        with self.assertRaises(V.VaultError):
+            v.unlock_with_hello()
+
+    def test_without_winrt_hello_is_just_not_there(self):
+        self.p.stop()
+        try:
+            real = V.WindowsHello()
+            with mock.patch.object(real, "_m", side_effect=ImportError("sin winrt")):
+                self.assertFalse(real.available())                       # nunca se llama a Windows de verdad
+        finally:
+            self.p.start()
+
+
 class Files(Base):
     def setUp(self):
         super().setUp()

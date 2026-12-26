@@ -218,3 +218,25 @@ Pruebas en `tests/test_storage_vault.py`:
 
 Falta, sin prisa: la puerta común de lectura y escritura, convertir los datos con copia comprobada (reanudable y con
 vuelta atrás) y las bases (SQLCipher o en memoria, lo decide David).
+
+### Decidido por David (26/12/2026): SQLCipher y Windows Hello
+
+Las dos instaladas en este equipo y en `requirements.txt` como opcionales, solo en Windows
+(`; sys_platform == "win32"`). Nadie las importa al arrancar: si faltan, PhootFlow arranca y funciona igual.
+
+**Windows Hello** (`winrt-Windows.Security.Credentials` y `winrt-Windows.Storage.Streams`, MIT):
+- En `storage/vault.py`: `add_hello`, `unlock_with_hello`, `remove_hello`.
+- Hello no cifra, solo firma. Se firma un reto al azar con la clave RSA de Hello (RSASSA-PKCS1-v1_5, que da siempre la
+  misma firma). La firma se comprueba con la clave pública guardada, y HKDF de esa firma envuelve la clave de datos.
+- Si la clave de Hello cambia (otro equipo, otra cuenta de Windows), no abre, y la clave local sigue valiendo.
+- Cerrar la ventana de Hello (`Cancelled`) no cuenta como fallo.
+- Todo lo de Windows va por `vault.HELLO`, que las pruebas sustituyen. **Nunca se ha llamado al Hello de verdad**:
+  saldría una ventana. Lo primero que hay que probar con David delante, cuando exista la pantalla, es esa llamada real
+  (`WindowsHello.create`/`sign`).
+
+**SQLCipher** (`sqlcipher3-wheels` 0.5.7, SQLCipher 4.12; para la fase de las bases):
+- Con una clave equivocada escribe en stderr «hmac check failed for pgno=1» y dos líneas más. No sale la clave, pero
+  se ve.
+- Con `PRAGMA cipher_log_level = NONE` antes de `PRAGMA key` no escribe nada (comprobado aquí con datos inventados).
+  Lo pondrá la puerta común en cada conexión.
+- En el disco no queda nada en claro.
