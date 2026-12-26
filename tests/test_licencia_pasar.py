@@ -109,9 +109,22 @@ class Pasar(unittest.TestCase):
     def test_desde_un_token_v1_solo_con_todo(self):
         Servidor.clave = None                              # token v1 = acceso completo
         self.assertTrue(LIC.activate(CLAVE).ok)
-        Servidor.cuenta = {k: None for k, _, _ in D.GRANTS}
+        todo3d = {D.env_grant(e): None for e in D.FREE_ENVIRONMENTS}
+        Servidor.cuenta = dict({k: None for k, _, _ in D.GRANTS}, **todo3d)
         self.entrar()
         self.assertEqual(LIC.after_sign_in().via, "cuenta")
+
+    def test_caso_de_david_founder_sin_3d_no_pasa(self):
+        """Clave con token v1 y founder «todo» de hoy (los 21 derechos + jewelry y live, sin FORMS, SCULPT ni RENDER):
+        FORMS, SCULPT y RENDER pasarían de completos a gratuita, así que se sigue con la clave."""
+        Servidor.clave = None
+        self.assertTrue(LIC.activate(CLAVE).ok)
+        Servidor.cuenta = dict({k: None for k, _, _ in D.GRANTS}, **{"workspace.jewelry.access": None,
+                                                                    "workspace.live.access": None})
+        self.entrar()
+        self.assertIsNone(LIC.after_sign_in())
+        self.assertEqual(leer()["clave"], CLAVE)
+        self.assertIsNone(LIC.evaluate().derechos)
 
     def test_refresh_con_clave_mira_la_cuenta(self):
         Servidor.cuenta = dict(TODO)

@@ -2,7 +2,7 @@
 -- de la 008) nace con los PC de la tarifa (2, D-274), como la de la prueba y la de entrar con la cuenta (014). Hasta
 -- ahora tomaba el valor por defecto de la tabla (1). Solo cambia las licencias que se creen desde ahora; las que ya
 -- hay no se tocan. Necesita la 012 (tarifas) y la 008. No toca la 003 ni `ajustes`. Idempotente. Reversible con
--- 018_licencia_personal_pcs_down.sql. NO APLICADA: se aplica con el sí de David.
+-- 018_licencia_personal_pcs_down.sql. APLICADA en el real (26/12/2026, con el sí de David).
 
 begin;
 

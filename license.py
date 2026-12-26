@@ -561,8 +561,9 @@ def _vigentes(st: Estado, ahora: float) -> tuple[dict, object]:
 
 
 def covers(new: Estado, old: Estado, ahora: float | None = None) -> bool:
-    """¿La licencia `new` da todo lo que da `old`? Ningún derecho de menos ni que venza antes, ningún módulo que
-    pase de completo a gratuita y nunca caer en la gratuita. Un token v1 (sin derechos) cuenta como todo."""
+    """¿La licencia `new` da todo lo que da `old`? Ningún derecho de menos ni que venza antes, ningún módulo (los 10,
+    también los de 3D) que pase de completo a gratuita y nunca caer en la gratuita. Un token v1 (sin derechos) cuenta
+    como todo."""
     ahora = time.time() if ahora is None else ahora
     if not new.ok or (new.gratuita and not old.gratuita) or (new.codigo == "gratuita" and old.codigo != "gratuita"):
         return False
@@ -577,7 +578,9 @@ def covers(new: Estado, old: Estado, ahora: float | None = None) -> bool:
         nv = nuevos[code]
         if nv is not None and (vence is None or float(nv) < float(vence)):
             return False
-    return all(En.mode(e, ahora) == "completo" for e in D.ENVIRONMENTS if Eo.mode(e, ahora) == "completo")
+    # También FORMS, SCULPT y RENDER (D-281): un token v1 los abre completos y uno con `uso` los deja en gratuita si
+    # no trae su derecho. Si se perderían, no se pasa.
+    return all(En.mode(e, ahora) == "completo" for e in D.APP_ENVIRONMENTS if Eo.mode(e, ahora) == "completo")
 
 
 def switch_to_account(timeout: float = TIMEOUT, account=None, old: Estado | None = None) -> Estado | None:
