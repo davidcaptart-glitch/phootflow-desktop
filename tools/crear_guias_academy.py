@@ -1958,6 +1958,39 @@ En **Exportar** eliges las medidas, PNG o JPG para redes y el sangrado del carte
 deja en «Mis packs» para la próxima jornada, con el estilo, los colores y tus retoques; no se guardan resultados,
 nombres, dorsales ni fotos de nadie.
 """),
+    dict(id="studio-revelar-serie", title="Studio: revelar una foto y pasarlo a toda la serie",
+         envs=["studio"], categories=["fotografia"], level="inicial", minutes=6,
+         actions=["studio.edit.copy_settings", "studio.edit.paste_settings", "studio.photo.virtual_copy",
+                  "studio.photo.snapshot", "studio.view.survey"],
+         techniques=["revelado", "edición por lotes"], programs=["Lightroom"],
+         summary="Revela una, copia sus ajustes a las parecidas y guarda versiones sin miedo a perder nada.",
+         result="Una serie con el mismo revelado, y cada foto con su recorte, su enderezado y sus estrellas.",
+         body_md="""## 1. Puntúa
+Con la foto elegida en la tira de abajo, pulsa de 0 a 5 para las estrellas, P para elegirla y X para rechazarla. Con varias
+elegidas vale para todas. Ctrl+Z no quita las estrellas.
+
+## 2. Revela una
+Al abrir una foto ya trae su exposición automática. Mueve los controles de la derecha; el original no cambia. Se guarda solo.
+
+Al ampliar ves lo mismo que saldrá al exportar, también el grano y las máscaras. La primera vez que amplías una foto en blanco
+y negro o con el fondo desenfocado tarda unos segundos, porque se revela entera.
+
+## 3. Pásalo a las demás
+Pulsa Ctrl+Mayús+C para copiar los ajustes. Elige las otras fotos en la tira y pulsa Ctrl+Mayús+V.
+
+No se copian el recorte, el enderezado ni las estrellas: son de cada foto.
+
+## 4. Prueba otra versión
+- **Copia virtual** (Ctrl+'): otra edición de la misma foto, sin duplicar el archivo.
+- **Instantáneas**: guarda cómo está ahora con un nombre y vuelve con un clic.
+- **Encuesta** (N): varias fotos a la vez para quedarte con la mejor.
+
+## 5. Si vienes de EVENTS
+**Aprobar y volver a Events** hace que esa foto se entregue con esta edición. **Volver sin cambios** la deja como estaba.
+
+## Si mueves la carpeta
+Studio te avisa de que no puede guardar. Vuelve a ponerla en su sitio, o ábrela en el nuevo: los ajustes viajan dentro de ella.
+"""),
     dict(id="studio-exportar-fotos", title="Studio: exportar fotos y elegir tamaño y formato",
          envs=["studio"], categories=["fotografia"], level="inicial", minutes=4,
          actions=["studio.file.export"], techniques=["exportación"], programs=["Lightroom"],
@@ -1978,7 +2011,11 @@ En la tira de abajo, pulsa una foto o varias con Ctrl. Luego, **Exportar** (Ctrl
 ## 4. Exporta
 Pulsa **Exportar**. Salen con tus ajustes, en la carpeta «Studio» de la sesión. El original no se toca.
 
-Al acabar te dice cuántas han salido. Si alguna no se ha podido, te da su nombre.
+Al acabar te dice cuántas han salido. Si alguna no se ha podido, te da su nombre. Las que no habías abierto salen con su
+revelado automático.
+
+Las reducidas llevan su medida en el nombre (DSC1-2048.jpg), así que no sustituyen a la grande. Si repites con el mismo tamaño
+y formato, la nueva sustituye a la anterior.
 
 ## El espacio de color
 Déjalo en sRGB si no te han pedido otra cosa: es el que se ve bien en móviles y en la web.

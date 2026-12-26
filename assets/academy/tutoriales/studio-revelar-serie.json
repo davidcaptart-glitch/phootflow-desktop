@@ -1,0 +1,40 @@
+{
+ "id": "studio-revelar-serie",
+ "schema": 1,
+ "title": "Studio: revelar una foto y pasarlo a toda la serie",
+ "summary": "Revela una, copia sus ajustes a las parecidas y guarda versiones sin miedo a perder nada.",
+ "body_md": "## 1. Puntúa\nCon la foto elegida en la tira de abajo, pulsa de 0 a 5 para las estrellas, P para elegirla y X para rechazarla. Con varias\nelegidas vale para todas. Ctrl+Z no quita las estrellas.\n\n## 2. Revela una\nAl abrir una foto ya trae su exposición automática. Mueve los controles de la derecha; el original no cambia. Se guarda solo.\n\nAl ampliar ves lo mismo que saldrá al exportar, también el grano y las máscaras. La primera vez que amplías una foto en blanco\ny negro o con el fondo desenfocado tarda unos segundos, porque se revela entera.\n\n## 3. Pásalo a las demás\nPulsa Ctrl+Mayús+C para copiar los ajustes. Elige las otras fotos en la tira y pulsa Ctrl+Mayús+V.\n\nNo se copian el recorte, el enderezado ni las estrellas: son de cada foto.\n\n## 4. Prueba otra versión\n- **Copia virtual** (Ctrl+'): otra edición de la misma foto, sin duplicar el archivo.\n- **Instantáneas**: guarda cómo está ahora con un nombre y vuelve con un clic.\n- **Encuesta** (N): varias fotos a la vez para quedarte con la mejor.\n\n## 5. Si vienes de EVENTS\n**Aprobar y volver a Events** hace que esa foto se entregue con esta edición. **Volver sin cambios** la deja como estaba.\n\n## Si mueves la carpeta\nStudio te avisa de que no puede guardar. Vuelve a ponerla en su sitio, o ábrela en el nuevo: los ajustes viajan dentro de ella.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Una serie con el mismo revelado, y cada foto con su recorte, su enderezado y sus estrellas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia"
+ ],
+ "envs": [
+  "studio"
+ ],
+ "workspaces": [],
+ "actions": [
+  "studio.edit.copy_settings",
+  "studio.edit.paste_settings",
+  "studio.photo.virtual_copy",
+  "studio.photo.snapshot",
+  "studio.view.survey"
+ ],
+ "techniques": [
+  "revelado",
+  "edición por lotes"
+ ],
+ "programs": [
+  "Lightroom"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
