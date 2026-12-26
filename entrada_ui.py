@@ -49,7 +49,7 @@ QPushButton#enEqual:checked {{ border: 2px solid {T.ACCENT}; }}
 
 LOOK = (("cards", "Tarjetas", "Eliges qué hacer con dibujos grandes"),
         ("list", "Lista, en grande", "Todo en listas, rápida de leer"),
-        ("search", "Describe o suelta", "Escribe lo que quieres o suelta una carpeta"))
+        ("diary", "Diario", "Lo que has hecho, día a día, y seguir por donde ibas"))
 INPUTS = (("auto", "Automático"), ("mouse", "Ratón"), ("pen", "Lápiz"), ("touch", "Táctil"))
 DAYS = ((7, "7 días"), (15, "15 días"), (30, "30 días"), (60, "60 días"), (90, "90 días"), (180, "180 días"),
         (365, "1 año"), (None, "Sin caducidad"))

@@ -320,7 +320,7 @@ class Ventana(unittest.TestCase):
 
     def test_el_inicio_en_los_tres_estilos(self):
         import shell_welcome_host as WH
-        for st in ("cards", "list", "search"):
+        for st in ("cards", "list"):
             self.sh.s.setValue(W.STYLE_KEY, st)
             self.c.all, self.c.read = [], False
             WH.show(self.sh)
@@ -336,6 +336,77 @@ class Ventana(unittest.TestCase):
         r, tile = next(x for x in w.work_items if x[0].name == "Logo Café")
         QTest.mouseClick(tile, Qt.LeftButton, pos=QPoint(20, 20))
         self.assertEqual(self.sh.env, "vector")
+
+    def test_diario(self):
+        """D-461: por días, lo elegido en grande, flechas e Intro, buscar, y nada se mueve de sitio al llegar la lista."""
+        import shell_welcome_host as WH
+        import ai_mode_ui as AMU
+        AMU.set_mode(self.sh, "manual")
+        self.sh.s.setValue(W.STYLE_KEY, "diary")
+        self.c.all, self.c.read = [], False
+        WH.show(self.sh)
+        d = self.sh.welcome.diary
+        self.assertIn("Buscando", d.note.text())
+        self.assertEqual(d.side.currentIndex(), 0)
+        QApplication.processEvents()
+        at = d.find.mapToGlobal(QPoint(0, 0)), d.chips["event"].mapToGlobal(QPoint(0, 0)), self.sh.welcome.my_row.mapToGlobal(QPoint(0, 0))
+        self.assertTrue(pump(lambda: bool(self.sh.welcome.recents)))
+        QApplication.processEvents()
+        self.assertEqual(at, (d.find.mapToGlobal(QPoint(0, 0)), d.chips["event"].mapToGlobal(QPoint(0, 0)),
+                              self.sh.welcome.my_row.mapToGlobal(QPoint(0, 0))))
+        self.assertIs(self.sh.focusWidget(), d.list)
+        names = [x if isinstance(x, str) else x.name for x in d.model.items]
+        self.assertEqual((names[0], set(names) - {"Hoy", "Ayer", "Esta semana", "Antes"}),
+                         ("Hoy", {"Logo Café", "Placa", "Boda inventada", "Se fue", "Viejo"}))
+        works = [x for x in d.model.items if not isinstance(x, str)]
+        QTest.keyClick(d.list, Qt.Key_Up)
+        d.list.setCurrentIndex(d.model.index(1))
+        for r in works[1:]:                                              # las flechas se saltan los títulos
+            QTest.keyClick(d.list, Qt.Key_Down)
+            self.assertIs(d.cur, r)
+            self.assertEqual(d.name.text(), r.name)
+            self.assertEqual(d.b_go.isEnabled(), not r.missing)
+        QTest.keyClick(d.list, Qt.Key_Down)
+        self.assertIs(d.cur, works[-1])
+        QTest.keyClicks(d.find, "boda")
+        self.assertEqual(d.cur.name, "Boda inventada")
+        self.assertTrue(d.b_else.isVisibleTo(d))
+        d._elsewhere()
+        self.assertEqual([a.text() for a in d.b_else.menu().actions()], ["Studio", "Edits"])
+        d.find.setText("zzz")
+        self.assertIn("ese nombre", d.note.text())
+        d.open()                                                         # sin nada elegido no pasa nada
+        d.find.setText("logo")
+        self.assertFalse(d.b_else.isVisibleTo(d))
+        QTest.keyClick(d.find, Qt.Key_Return)
+        self.assertEqual(self.sh.env, "vector")
+        AMU.set_mode(self.sh, "hybrid")
+        WH.show(self.sh)
+        self.assertIsNone(self.sh.welcome.my_row)                        # «Tus atajos», solo en Manual
+
+    def test_diario_el_primer_dia(self):
+        import shell_welcome_ui as WU
+        w = WU.WelcomeScreen()
+        got = []
+        w.act.connect(lambda k, d: got.append((k, d)))
+        w.set_data(EN.Entitlements(None), style="diary")
+        d = w.diary
+        self.assertEqual(d.side.currentIndex(), 2)
+        self.assertIn("Aún nada", d.note.text())
+        d.first["event"].click()
+        d.chips["vector"].click()
+        self.assertEqual(got, [("intent", "event"), ("intent", "vector")])
+        acts = [a.text().strip() for a in d.start_menu().actions() if a.text()]
+        self.assertEqual(acts, [i.title for i in W.INTENTS] + ["Ver todos los espacios…"])
+        w.set_recents([W.Recent("Uno", "Vector", "vector", time.time(), "x", target="vector")])
+        self.assertEqual((d.side.currentIndex(), d.cur.name), (1, "Uno"))
+
+    def test_las_horas_del_diario(self):
+        import diary_ui as DU
+        self.assertEqual(DU.when_text(stamp(TODAY, 9), TODAY), "09:00")
+        self.assertEqual(DU.when_text(stamp(TODAY - timedelta(days=1), 23), TODAY), "23:00")
+        self.assertEqual(DU.when_text(stamp(TODAY - timedelta(days=3)), TODAY), "lunes")
+        self.assertEqual(DU.when_text(stamp(TODAY - timedelta(days=4)), TODAY), "20/12/2026")
 
     def test_ctrl_k(self):
         from actions import bind as AB

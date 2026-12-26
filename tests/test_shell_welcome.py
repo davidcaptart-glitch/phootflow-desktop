@@ -83,7 +83,10 @@ class Screen(unittest.TestCase):
         self.assertEqual(s.style, "list")
         self.assertEqual(got[-1], ("style", "list"))
         self.assertEqual(len(s.lines), len(W.INTENTS))
-        s.style_btn["search"].click()
+        s.style_btn["diary"].click()
+        self.assertEqual((s.style, got[-1]), ("diary", ("style", "diary")))
+        self.assertEqual([k for k, _t, _d in W.STYLES], list(s.style_btn))
+        s.set_data(FULL, style=W.ORDER)                          # la del modo IA no se elige: la pone el modo
         s.search.setText("tatuaje")
         self.assertEqual(s.hits[0].id, "tattoo")
         s.search.returnPressed.emit()
@@ -197,9 +200,16 @@ class Host(unittest.TestCase):
         sh2 = FakeShell(os.path.join(self.tmp, "s.ini"))
         H.install(sh2)
         self.assertFalse(H.is_shown(sh2))
-        H.act(self.sh, "style", "search")
+        H.act(self.sh, "style", "list")
         H.show(sh2)
-        self.assertEqual(sh2.welcome.style, "search")             # se queda la elegida
+        self.assertEqual(sh2.welcome.style, "list")               # se queda la elegida
+        sh2.s.setValue("welcome_style", "search")                 # quien tenía «Buscar» pasa a «Diario» (D-461)
+        H.show(sh2)
+        self.assertEqual(sh2.welcome.style, "diary")
+        H.show(sh2, order=True)                                   # «Otro encargo»: solo esa vez
+        self.assertEqual(sh2.welcome.style, "search")
+        H.show(sh2)
+        self.assertEqual(sh2.welcome.style, "diary")
 
     def test_selftest_does_not_show(self):
         import shell_welcome_host as H

@@ -83,7 +83,7 @@ class Window(unittest.TestCase):
     def test_only_in_manual_and_in_the_three_styles(self):
         import ai_mode_ui as AMU
         self.c.store.add(RING)
-        for st in ("cards", "list", "search"):
+        for st in ("cards", "list", "diary"):
             row = self.home(st).my_row
             self.assertEqual([t.sid for t in row.tiles], [self.c.store.items[0]["id"]])
             self.assertTrue(row.plus.isVisibleTo(self.sh))
@@ -119,11 +119,11 @@ class Window(unittest.TestCase):
     def test_a_very_long_name_does_not_widen_the_window(self):
         for _ in range(12):
             self.c.store.add({**RING, "name": "Un nombre larguísimo que no cabe en ningún sitio de esta pantalla"})
-        for st in ("cards", "list", "search"):
+        for st in ("cards", "list", "diary"):
             w = self.home(st)
             QApplication.processEvents()
             self.assertLessEqual(w.minimumSizeHint().width(), 1200)
-            self.assertEqual(len(w.my_row.tiles), U.SHOWN)
+            self.assertEqual(len(w.my_row.tiles), 3 if st == "diary" else U.SHOWN)
             self.assertIn("12", w.my_row.manage.text())
 
     # ---- guardar la pantalla

@@ -94,7 +94,7 @@ class EntryTest(unittest.TestCase):
 
     def test_returning_person_keeps_what_they_had(self):
         self.s.setValue("first_run/done", "1")
-        self.s.setValue("welcome_style", "search")
+        self.s.setValue("welcome_style", "diary")
         self.s.setValue("ai/mode", "manual")
         self.assertEqual(EN.at_open(self.s, self.cfg), "returning")
         scr = self.make("returning")
@@ -105,7 +105,7 @@ class EntryTest(unittest.TestCase):
         scr.next()
         self.assertEqual(scr.current(), "done")                   # el resto, como lo tenía
         scr.finish()
-        self.assertEqual(self.s.value("welcome_style"), "search")
+        self.assertEqual(self.s.value("welcome_style"), "diary")
         self.assertEqual(self.s.value("ai/mode"), "manual")
         self.assertIsNone(EN.at_open(self.s, self.cfg))
 

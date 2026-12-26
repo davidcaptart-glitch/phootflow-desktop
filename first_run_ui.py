@@ -52,7 +52,7 @@ QPushButton#frSkip:hover {{ color: {T.TEXT_STRONG}; }}
 
 STYLE_TEXT = {"cards": ("A · Tarjetas", "¿Qué quieres hacer hoy? Tarjetas grandes, lo reciente y tus perfiles."),
               "list": ("B · Lista", "Una pestaña de inicio compacta: todo en listas, rápida de leer."),
-              "search": ("C · Describe o suelta", "Escribe lo que quieres o suelta una carpeta y PhootFlow te lleva.")}
+              "diary": ("C · Diario", "Lo que has hecho, día a día: elige un trabajo y sigue por donde ibas.")}
 
 
 def _label(text: str, name: str, wrap: bool = False) -> QLabel:

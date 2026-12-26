@@ -686,7 +686,7 @@ def _link(text: str, fn) -> QPushButton:
 
 
 def home_row(scr, ctl: Ctl, style: str) -> QWidget:
-    """«Tus atajos» para la bienvenida: `cards` en una fila, `list` en líneas, `search` de dos en dos."""
+    """«Tus atajos» para la bienvenida: `cards` en una fila, `list` en líneas, `search` de dos en dos, `diary` solo una fila."""
     w = QWidget()
     w.setObjectName("scHome")
     v = QVBoxLayout(w)
@@ -697,12 +697,13 @@ def home_row(scr, ctl: Ctl, style: str) -> QWidget:
     head.addWidget(scr._section(tr("Tus atajos")))
     head.addStretch(1)
     manage = _link("", lambda: ctl.show_panel(manage))
-    more = len(items) - SHOWN
+    shown = 3 if style == "diary" else SHOWN
+    more = len(items) - shown
     manage.setText(tr("Ver los {n} y ordenar ›").format(n=len(items)) if more > 0 else tr("Ordenar y cambiar ›"))
     manage.setVisible(bool(items))
     head.addWidget(manage)
     v.addLayout(head)
-    w.tiles = [_tile(ctl, x, style == "list") for x in items[:SHOWN]]
+    w.tiles = [_tile(ctl, x, style == "list") for x in items[:shown]]
     w.manage = manage
     if style == "list":
         for t in w.tiles:
@@ -722,7 +723,7 @@ def home_row(scr, ctl: Ctl, style: str) -> QWidget:
         w.plus.setStyleSheet(w.plus.styleSheet().replace("15pt", "10pt"))
         v.addWidget(w.plus)
         return w
-    cols = COLS if style == "cards" else 2
+    cols = {"cards": COLS, "diary": 3}.get(style, 2)
     g = QGridLayout()
     g.setSpacing(12 if style == "cards" else 10)
     for n, t in enumerate(w.tiles):

@@ -4,7 +4,8 @@ usuario elige la suya (queda en QSettings, `shell_welcome.STYLE_KEY`).
 - A «Tarjetas»: «¿Qué quieres hacer hoy?» con 3×3 tarjetas, «Continuar donde lo dejaste» y a la derecha Abrir
   carpeta / archivo, tus perfiles de trabajo y Academy.
 - B «Lista»: pestaña de inicio compacta, todo en listas (Empezar, Recientes, Perfiles, Academy).
-- C «Buscar»: «¿Qué vamos a hacer?» con un buscador que propone opciones, espacios, perfiles y tutoriales; chips de
+- C «Diario» (D-461): lo hecho, día a día, con lo elegido en grande (`diary_ui.DiaryPage`).
+- La del modo IA (`W.ORDER`): «¿Qué vamos a hacer?» con un buscador que propone opciones, espacios, perfiles y tutoriales; chips de
   intención y una zona para soltar una carpeta o un archivo.
 
 Solo interfaz: cada elección sale por la señal `act(tipo, dato)` y la resuelve `shell_wiring.welcome_act` por las
@@ -230,6 +231,7 @@ class WelcomeScreen(QWidget):
         self.works = None                # `recent_works_ui.Ctl`: miniaturas, candados y «Ver todos»
         self.reading = False             # la lista de trabajos aún se está leyendo
         self.works_box = None
+        self.diary = None                # la página de «Diario», si es la que se ve
         self.shortcuts = None            # `shell_shortcuts_ui.Ctl`: la fila «Tus atajos»; None = sin ella
         self.ai = None                   # (servicio, mascota, carpeta de datos): se puede encargar a la IA (ai_order)
         self._order_after = False
@@ -250,7 +252,7 @@ class WelcomeScreen(QWidget):
         self.tutorials, self.spaces = list(tutorials), list(spaces)
         self.never = never
         self.ai = ai
-        self.style = W.style_of(style)
+        self.style = style if style == W.ORDER else W.style_of(style)
         self.rebuild()
 
     def set_recents(self, rows, reading: bool = False) -> None:
@@ -269,7 +271,8 @@ class WelcomeScreen(QWidget):
 
     def rebuild(self) -> None:
         old = self.pages.currentWidget()
-        build = {"cards": self._build_cards, "list": self._build_list, "search": self._build_search}[self.style]
+        self.works_box, self.work_items, self.diary = None, [], None
+        build = {"cards": self._build_cards, "list": self._build_list, "diary": self._build_diary, "search": self._build_search}[self.style]
         page = build()
         self.pages.addWidget(page)
         self.pages.setCurrentWidget(page)
@@ -531,6 +534,9 @@ class WelcomeScreen(QWidget):
         self._fill_works()
 
     def _fill_works(self) -> None:
+        if self.diary is not None:
+            self.diary.fill()
+            return
         if self.works_box is None:
             return
         lay = self.works_box.layout()
@@ -556,6 +562,8 @@ class WelcomeScreen(QWidget):
         for r, c in getattr(self, "work_items", ()):
             if r.path == path:
                 c.redo()
+        if self.diary is not None:
+            self.diary.pictured(path)
 
     def _section(self, text: str) -> QLabel:
         return _label(text.upper(), "wcSection")
@@ -694,7 +702,13 @@ class WelcomeScreen(QWidget):
         outer.addWidget(scroll)
         return page
 
-    # -------------------------------------------------------- C · buscar
+    # -------------------------------------------------------- C · diario
+    def _build_diary(self) -> QWidget:
+        import diary_ui as DU
+        self.diary = DU.DiaryPage(self)
+        return self.diary
+
+    # -------------------------------------------------------- la del modo IA
     def _build_search(self) -> QWidget:
         page = QWidget()
         outer = QVBoxLayout(page)

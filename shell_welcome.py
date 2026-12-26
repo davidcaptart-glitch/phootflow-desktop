@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 
 STYLES = (("cards", "Tarjetas", "A · ¿Qué quieres hacer hoy?: tarjetas grandes, lo reciente y tus perfiles"),
           ("list", "Lista", "B · Pestaña de inicio compacta: todo en listas, rápida de leer"),
-          ("search", "Buscar", "C · Describe o suelta: escribe lo que quieres o suelta una carpeta"))
+          ("diary", "Diario", "C · Lo que has hecho, día a día: elige un trabajo y sigue por donde ibas"))
+ORDER = "search"               # la de pedírselo todo: solo en el modo IA y para «Otro encargo» (D-461); no se elige ni se guarda
 STYLE_KEY = "welcome_style"
 DEFAULT_STYLE = "cards"
 WELCOME = "welcome"            # valor de start_env
@@ -98,7 +99,7 @@ def start_value(start_env) -> str:
 
 
 def style_of(value) -> str:
-    v = str(value or "")
+    v = "diary" if value == ORDER else str(value or "")          # quien tenía «Buscar» pasa a «Diario»
     return v if v in {k for k, _, _ in STYLES} else DEFAULT_STYLE
 
 

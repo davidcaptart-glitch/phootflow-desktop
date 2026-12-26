@@ -350,7 +350,7 @@ class Ctl(QObject):
         """«Otro encargo»: la bienvenida para escribirlo; este sigue por detrás y en «Continuar»."""
         import shell_welcome_host as SWH
         self.leave()
-        SWH.show(self.shell)
+        SWH.show(self.shell, order=True)
 
     def leave(self) -> None:
         """Quita la ventana del encargo que se ve (el encargo sigue por detrás)."""

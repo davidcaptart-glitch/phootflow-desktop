@@ -179,9 +179,9 @@ class Pantalla(unittest.TestCase):
         done = []
         scr.finished.connect(lambda: done.append(1))
         self.assertEqual(scr.current(), "style")
-        scr.style_cards["search"].picked.emit("search")
+        scr.style_cards["diary"].picked.emit("diary")
         scr.go.click()
-        self.assertEqual(self.s.value("welcome_style"), "search")
+        self.assertEqual(self.s.value("welcome_style"), "diary")
         self.assertEqual(scr.current(), "assistant")
         self.assertTrue(scr.mode_cards["hybrid"].property("on"))       # D-172 C: Híbrido elegido
         scr.mode_cards["manual"].picked.emit("manual")

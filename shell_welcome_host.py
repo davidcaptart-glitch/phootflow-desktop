@@ -295,14 +295,14 @@ def focus_order(shell) -> None:
         scr.search.setFocus()
 
 
-def refresh(shell) -> None:
+def refresh(shell, order: bool = False) -> None:
     scr = screen(shell)
     scr.fixed = ai_home(shell)
     scr.shortcuts = getattr(shell, "shortcuts", None) if manual(shell) else None
     c = scr.works = getattr(shell, "recent_works", None)
     scr.reading = c is not None and not c.read
     scr.set_data(shell._entitlements(), _name(shell), _orders(shell) + (c.all if c is not None else []), _profiles(shell), _tutorials(shell),
-                 _spaces(), "search" if scr.fixed else shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)),
+                 _spaces(), W.ORDER if scr.fixed or order else W.style_of(shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE)), not W.wants_welcome(_start_setting(shell)),
                  _ai(shell))
     if c is not None:
         c.refresh()
@@ -318,17 +318,19 @@ def _ai(shell):
         return None
 
 
-def show(shell) -> None:
+def show(shell, order: bool = False) -> None:
     """La bienvenida en la zona de trabajo, con su pestaña; ningún módulo marcado. Con un encargo a la IA a medias, su
-    ventana («Otro encargo» vuelve a la bienvenida)."""
+    ventana («Otro encargo» vuelve a la bienvenida). `order` = la de escribir un encargo, sin cambiar la de siempre."""
     orders = getattr(shell, "ai_orders", None)
     if orders is not None and orders.has_current() and _ai(shell) is not None:
         orders.show()
         return
     if orders is not None and orders.view is not None:      # guardado o deshecho: ya no ocupa la bienvenida
         orders.leave()
-    refresh(shell)
+    refresh(shell, order)
     shell.stack.setCurrentWidget(shell.welcome)
+    if shell.welcome.diary is not None:
+        shell.welcome.diary.focus()                        # las flechas, sin tener que pulsar antes en la lista
     mark_active(shell, "Bienvenida")
 
 

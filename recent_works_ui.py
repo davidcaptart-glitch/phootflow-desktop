@@ -119,6 +119,7 @@ class Ctl(QObject):
         self.all: list[W.Recent] = []
         self.read = False                                 # ya se ha leído una vez
         self.pics: dict[str, QPixmap] = {}
+        self.tags: dict[str, tuple[str, str]] = {}        # {ruta: (aviso, clase)}, para «Diario»
         self.panel: Panel | None = None
         self.reader = _Reader(cfg)
         self.reader.rows.connect(self._rows, Qt.QueuedConnection)
@@ -149,6 +150,12 @@ class Ctl(QObject):
         if pm is None:
             self.reader.picture(r)
         return pm
+
+    def fact(self, r) -> dict:
+        return {}
+
+    def large(self, r) -> QPixmap | None:
+        return None
 
     def look(self, r) -> tuple[bool, str]:
         """(con candado, qué pasa si se pulsa hoy). Barato."""

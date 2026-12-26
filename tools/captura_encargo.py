@@ -42,13 +42,11 @@ def main(out: str, widths) -> None:
     sh.apply_rights()
     import ai_mode_ui as AMU
     import ai_order_host as AOH
-    import shell_welcome as W
     import shell_welcome_host as SWH
     os.makedirs(out, exist_ok=True)
     s = O.SimService(painter=paint)
     O.set_service(s)
-    AMU.set_mode(sh, "hybrid")
-    sh.s.setValue(W.STYLE_KEY, "search")
+    AMU.set_mode(sh, "autonomous")          # la pantalla de pedírselo todo es la del modo IA (D-461)
 
     def settle(t=0.5):
         end = time.time() + t

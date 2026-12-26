@@ -52,7 +52,7 @@ class RealShell(unittest.TestCase):
         self.sh = sh = A.Shell()
         sh._ent = EN.Entitlements(None)
         sh.apply_rights()
-        sh.s.setValue(W.STYLE_KEY, "search")
+        sh.s.setValue("ai/mode", "autonomous")        # la bienvenida de pedírselo todo es la del modo IA (D-461)
         self.sv = OS.Service(self.cfg, Settings({EY.TRIAL_KEY: True}), lambda: "hybrid",
                              provider_fn=lambda s, c: PV.FakeProvider(poster_script()), battery_ok=lambda m: True)
         AO.set_service(self.sv)

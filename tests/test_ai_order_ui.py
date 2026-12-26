@@ -201,7 +201,7 @@ class Shell(QWidget):
     def __init__(self, ini):
         super().__init__()
         self.s = QSettings(ini, QSettings.IniFormat)
-        self.s.setValue(W.STYLE_KEY, "search")
+        self.s.setValue("ai/mode", "autonomous")        # la bienvenida de pedírselo todo es la del modo IA (D-461)
         self.tabs = SB.SessionTabs()
         self.stack = QStackedWidget()
         v = QVBoxLayout(self)
