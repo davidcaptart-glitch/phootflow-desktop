@@ -2,7 +2,7 @@
 
 Diseño en `PhootFlow Capture Live/docs/15_PHOOTFLOW_IDENTITY.md` (ID-07, ID-08) y contrato en
 `15_IDENTITY_API_CONTRACTS.md` §4. Entrar = el navegador del sistema con OAuth 2.1 + PKCE S256 y vuelta a
-`http://127.0.0.1:<puerto libre>/callback` (patrón RFC 8252, como `drive.py`). **El escritorio nunca pide ni ve una
+`http://127.0.0.1:<uno de PORTS>/callback` (los que Supabase tiene registrados). **El escritorio nunca pide ni ve una
 contraseña**: se escribe en la web de la cuenta.
 
 - Apagado por defecto: sin dirección de servidor (`cuenta.json` → `server`) `enabled()` es False, no aparece nada y
@@ -28,6 +28,7 @@ import logging
 import os
 import re
 import secrets
+import socket
 import threading
 import time
 import urllib.error
@@ -40,7 +41,8 @@ from storage.secrets import SecretError, SecretFile
 
 log = logging.getLogger("phootflow.cuenta")
 
-CLIENT_ID = "phootflow-desktop"
+CLIENT_ID = "phootflow-desktop"    # el nombre de este programa; el identificador que da Supabase va en cuenta.json (`client_id`)
+PORTS = (47821, 47822, 47823)     # la vuelta del navegador: Supabase solo admite direcciones registradas, exactas
 CONFIG = "cuenta.json"            # solo la dirección del servidor y opciones; nunca secretos
 SECRET = "cuenta_sesion.bin"
 LOCK = "cuenta_sesion.lock"
@@ -261,10 +263,17 @@ class _CallbackServer(http.server.ThreadingHTTPServer):
     bloquea a la buena, y cada una tiene un plazo total. Lo que sobra del tope se cierra sin leer."""
     daemon_threads = True
     request_queue_size = 32
+    allow_reuse_address = False                          # en Windows dejaría a otro programa ponerse en el mismo puerto
 
-    def __init__(self, handler):
-        super().__init__(("127.0.0.1", 0), handler)
+    def __init__(self, handler, port: int = 0):
+        super().__init__(("127.0.0.1", port), handler)
         self.slots = threading.BoundedSemaphore(CALLBACK_MAX_CONN)
+
+    def server_bind(self):
+        only = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if only is not None:
+            self.socket.setsockopt(socket.SOL_SOCKET, only, 1)
+        super().server_bind()
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
@@ -300,7 +309,7 @@ class _CallbackServer(http.server.ThreadingHTTPServer):
 class _Callback:
     """Escucha una vuelta en 127.0.0.1; solo cuenta la de /callback con el `state` esperado."""
 
-    def __init__(self, state: str):
+    def __init__(self, state: str, ports=(0,)):
         self.state = state
         self.result: dict | None = None
         self.done = threading.Event()
@@ -324,7 +333,15 @@ class _Callback:
             def log_message(self, *a):
                 pass
 
-        self.server = _CallbackServer(H)
+        for port in ports:
+            try:
+                self.server = _CallbackServer(H, port)
+                break
+            except OSError:
+                continue
+        else:
+            raise AccountError("Otro programa ocupa los puertos con los que PhootFlow espera al navegador. "
+                               "Cierra otras ventanas de PhootFlow y vuelve a probar")
         self.port = self.server.server_port
         self.redirect = f"http://127.0.0.1:{self.port}/callback"
 
@@ -415,7 +432,7 @@ class _FileLock:
 # ---------------------------------------------------------------- la cuenta
 class Account:
     def __init__(self, cfg_dir: str, server: str | None = None, *, browser=None, opener=None, clock=time.time,
-                 client_id: str = CLIENT_ID, mono=None):
+                 client_id: str | None = None, mono=None):
         self.cfg_dir = cfg_dir
         self.server = check_server(server) if server else None
         if self.server is None:
@@ -428,7 +445,8 @@ class Account:
         self.opener = opener
         self.clock = clock                 # hora del PC (lo que se guarda en el disco)
         self.mono = mono or (time.monotonic if clock is time.time else clock)   # plazos dentro del proceso
-        self.client_id = client_id
+        given = client_id or read_config(cfg_dir).get("client_id")
+        self.client_id = given if isinstance(given, str) and given else CLIENT_ID
         self.secret = SecretFile(os.path.join(cfg_dir, SECRET))
         self._lock = threading.RLock()
         self._sess: dict | None = None
@@ -501,7 +519,8 @@ class Account:
         self.flush_pending()
         state = secrets.token_urlsafe(16)
         verifier, challenge = _pkce()
-        cb = _Callback(state)
+        local = (urllib.parse.urlparse(self.server or "").hostname or "") in LOCAL_HOSTS   # el servidor de pruebas
+        cb = _Callback(state, (0,) if local else PORTS)
         try:
             self.browser(self.authorize_url(cb.redirect, state, challenge))
         except Exception:
@@ -787,7 +806,7 @@ class Account:
                 from version import __version__ as app_version
             except Exception:
                 app_version = ""
-        d = self._call("registrar_dispositivo", tipo="escritorio", app=self.client_id, version=str(app_version),
+        d = self._call("registrar_dispositivo", tipo="escritorio", app=CLIENT_ID, version=str(app_version),
                        nombre=self.device_name(), equipo_huella=self.device_fingerprint())
         dev_id = d.get("dispositivo_id")
         if not isinstance(dev_id, str) or not re.match(r"^[0-9A-Za-z-]{8,64}$", dev_id):

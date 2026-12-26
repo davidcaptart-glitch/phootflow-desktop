@@ -215,6 +215,33 @@ class SignIn(Base):
         finally:
             cb.server.server_close()
 
+    def test_puertos_fijos_y_de_uno_en_uno(self):
+        free = []
+        for _ in range(2):
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                free.append(s.getsockname()[1])
+        a = CP._Callback("s", free)
+        try:
+            b = CP._Callback("s", free)                    # el primero está ocupado: el siguiente
+            try:
+                self.assertEqual((a.redirect, b.redirect), tuple(f"http://127.0.0.1:{p}/callback" for p in free))
+                with self.assertRaisesRegex(CP.AccountError, "ocupa los puertos"):
+                    CP._Callback("s", free)
+            finally:
+                b.server.server_close()
+        finally:
+            a.server.server_close()
+
+    def test_el_identificador_del_servidor_va_en_la_configuracion(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(CP.Account(d, "https://cuentas.example").client_id, CP.CLIENT_ID)
+            with open(os.path.join(d, CP.CONFIG), "w", encoding="utf-8") as f:
+                f.write('{"server": "https://cuentas.example", "client_id": "abc-123"}')
+            a = CP.Account(d)
+            self.assertEqual(a.client_id, "abc-123")
+            self.assertIn("client_id=abc-123", a.authorize_url("http://127.0.0.1:47821/callback", "s", "c"))
+
     def test_caduca_y_cancelar(self):
         a = self.account(browser=lambda u: True)
         t0 = time.time()

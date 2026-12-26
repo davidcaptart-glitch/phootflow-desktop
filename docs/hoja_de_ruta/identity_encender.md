@@ -34,6 +34,16 @@ lo dice.
 (Las maquetas ya están aprobadas: D-261.) El plazo de la baja tampoco sale en la web hasta que se decida: la constante
 `BAJA_DIAS` de `apps/cuenta/src/paginas/micuenta.tsx` está en `null` y la pantalla dice «un tiempo».
 
+## Hecho en el proyecto real (26/12/2026, D-455: sin proyecto de pruebas)
+
+- Pasos 2 (la clave ya era ES256), 3 (la 004), 4 (`identidad` expuesto), 5 (correo confirmado, contraseña de 10, Site URL y
+  Redirect URLs) y 8 (servidor OAuth, sin registro automático de aplicaciones, y «PhootFlow para Windows», pública).
+- Comprobado contra el servidor: **la dirección de vuelta tiene que ser exacta**; un puerto sin registrar da 400. Por eso el
+  programa usa `cuenta_phootflow.PORTS` (47821, 47822 y 47823, los registrados) y el identificador va en `cuenta.json`:
+  `"client_id": "1966ab9e-c2b5-4772-b878-20562c98ba73"` (es público, no un secreto).
+- Falta: 6 (Brevo y DNS), 7 (Turnstile, con su código), 9 y 10 (función `cuenta`, secretos y limpieza), 11 (la web en
+  `cuenta.phootflow.com` y su botón en phootflow.com), 12 (prueba entera) y 13 (publicar).
+
 ## Riesgo encontrado al comprobar, antes de encender
 
 **Supabase exige que la dirección de vuelta coincida exacta, sin comodines**. El programa vuelve a
