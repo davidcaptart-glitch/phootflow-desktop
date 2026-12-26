@@ -64,7 +64,17 @@ const REAUTH_SEG = 10 * 60;                     // «reautenticado» = entró ha
 export const LIMITES_ENTRAR = {
   correo: [[900, 5], [3600, 10], [86400, 30]] as [number, number][],
   ip: [[900, 20], [3600, 60], [86400, 300]] as [number, number][],
+  // Tope de FALLOS para todo el proyecto: quien cambia de IP y de correo en cada intento acaba aquí; pasado, solo se
+  // entra por el navegador (con CAPTCHA). Se mira sin sumar (`limite_ver`, migración 020) y solo los fallos suman.
+  global: [600, 100] as [number, number],
 };
+
+// La IP de quien llama, solo si viene de una cabecera que el cliente no puede poner: `cf-connecting-ip` la escribe
+// Cloudflare (pisa la que mande el cliente). `x-forwarded-for` no: su primera entrada la puede escribir el cliente.
+// Sin ella no hay límite por IP; quedan el del correo y el tope global.
+export function ipFiable(req: Request): string {
+  return (req.headers.get("cf-connecting-ip") || "").trim().slice(0, 64);
+}
 export const FALLO_MIN_MS = 900;                // ningún fallo de «entrar» responde antes (más hasta 200 ms al azar)
 const CORREO = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/;
 
@@ -149,11 +159,22 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   const correo = (texto(cuerpo.correo, 254) || "").trim().toLowerCase();
   const clave = texto(cuerpo.contrasena, 256);
   if (!CORREO.test(correo) || !clave) throw new Fallo(400, "peticion");
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
-  const kc = "ent-c:" + await deps.hmac("correo|" + correo), ki = "ent-i:" + await deps.hmac("ip|" + ip);
-  for (const [seg, max] of LIMITES_ENTRAR.ip) {
-    if (await llamar(deps, "limite", { clave: ki + ":" + seg, segundos: seg, maximo: max }) !== true) {
-      throw new Fallo(429, "demasiadas");
+  const [gseg, gmax] = LIMITES_ENTRAR.global;
+  const kg = "ent-g:" + await deps.hmac("entrar|global") + ":" + gseg;
+  const fallos = Number(await llamar(deps, "limite_ver", { clave: kg, segundos: gseg }));
+  if (!Number.isFinite(fallos)) throw new Fallo(503, "servidor");
+  if (fallos >= gmax) {
+    await igualar();
+    throw new Fallo(429, "demasiadas");
+  }
+  const ip = ipFiable(req);
+  const kc = "ent-c:" + await deps.hmac("correo|" + correo);
+  if (ip) {
+    const ki = "ent-i:" + await deps.hmac("ip|" + ip);
+    for (const [seg, max] of LIMITES_ENTRAR.ip) {
+      if (await llamar(deps, "limite", { clave: ki + ":" + seg, segundos: seg, maximo: max }) !== true) {
+        throw new Fallo(429, "demasiadas");
+      }
     }
   }
   for (const [seg, max] of LIMITES_ENTRAR.correo) {
@@ -183,6 +204,11 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
       user: { id: u.id, email: u.email, email_confirmed_at: u.email_confirmed_at ?? null,
         user_metadata: u.user_metadata ?? {} },
     }, h);
+  }
+  if (r.status === 400 || r.status === 401 || r.status === 422) {
+    if (codigo !== "email_not_confirmed") {
+      try { await llamar(deps, "limite", { clave: kg, segundos: gseg, maximo: gmax }); } catch { /* sigue */ }
+    }
   }
   await igualar();
   if (codigo === "email_not_confirmed") throw new Fallo(403, "sin_confirmar");

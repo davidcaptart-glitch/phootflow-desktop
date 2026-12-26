@@ -31,7 +31,7 @@ QLineEdit#ceField[warn="true"] {{ border: 1px solid {T.WARN}; }}
 MESSAGES = {
     CP.WrongCredentials: "El correo o la contraseña no son correctos.",
     CP.NotConfirmed: "Confirma tu correo para entrar: te enviamos un enlace al crear la cuenta.",
-    CP.TooMany: "Demasiados intentos. Espera unos minutos y vuelve a probar.",
+    CP.TooMany: "Demasiados intentos. Espera unos minutos o entra con el navegador.",
     CP.SecondFactor: "Tu cuenta tiene un segundo paso de seguridad. Entra con el navegador.",
     CP.Offline: "Sin conexión con tu cuenta. Para entrar hace falta internet.",
 }
@@ -181,7 +181,7 @@ class LoginForm(QWidget):
             return self.signed.emit(r)
         if isinstance(error, CP.Cancelled):
             return self.say("")
-        self.b_web.setVisible(isinstance(error, CP.SecondFactor) or self.b_web.isVisible())
+        self.b_web.setVisible(isinstance(error, (CP.SecondFactor, CP.TooMany)) or self.b_web.isVisible())
         self.say(message(error), self.f_pass if isinstance(error, CP.WrongCredentials) else None)
         self.f_pass.setFocus()
 

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { leerClaims, manejar } from "../servidor_licencias/functions/cuenta/logica.ts";
+import { LIMITES_ENTRAR, leerClaims, manejar } from "../servidor_licencias/functions/cuenta/logica.ts";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 const S1 = "22222222-2222-4222-8222-222222222222";
@@ -28,6 +28,7 @@ function fakeDb() {
       case "sesion_existe": return { data: st.sesiones.has(args.sesion) && args.uid === U1, error: null };
       case "limite": st.limites[args.clave] = (st.limites[args.clave] || 0) + 1;
         return { data: st.limites[args.clave] <= args.maximo, error: null };
+      case "limite_ver": return { data: st.limites[args.clave] || 0, error: null };
       case "tocar": return { data: null, error: null };
       case "perfil": return { data: st.perfil, error: null };
       case "perfil_guardar":
@@ -310,8 +311,31 @@ function conAuth(extra = {}) {
   };
   return { ...base, esperas, vistos };
 }
-const entrarCon = (deps, correo, clave, ip = "1.2.3.4") =>
-  pedir(deps, { accion: "entrar", correo, contrasena: clave }, { auth: null, cabeceras: { "x-forwarded-for": ip } });
+const entrarCon = (deps, correo, clave, ip = "1.2.3.4", cabeceras = null) =>
+  pedir(deps, { accion: "entrar", correo, contrasena: clave },
+    { auth: null, cabeceras: cabeceras || { "cf-connecting-ip": ip, "x-forwarded-for": ip } });
+
+test("entrar: cambiar de IP y de correo en cada intento acaba en «demasiadas» (tope global de fallos)", async () => {
+  const { deps, st, vistos } = conAuth();
+  const { createHash } = await import("node:crypto");
+  deps.hmac = async (t) => createHash("sha256").update(t).digest("hex");       // el falso corto juntaba correos
+  const [, max] = LIMITES_ENTRAR.global;
+  for (let i = 0; i < 3; i++) assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE)).status, 200);  // no gastan
+  let ultimo;
+  for (let i = 0; i < max + 5; i++) {
+    const falsa = `10.0.${i >> 8}.${i & 255}`;                                 // la cabecera que pone el cliente
+    ultimo = await entrarCon(deps, `persona${i}@ejemplo.test`, "123456", null, { "x-forwarded-for": `${falsa}, 9.9.9.9` });
+    if (ultimo.status === 429) break;
+    assert.equal(ultimo.status, 401);
+  }
+  assert.equal(ultimo.status, 429);
+  assert.equal(ultimo.body.error, "demasiadas");
+  const probadas = vistos.filter((c) => c.startsWith("persona")).length;
+  assert.equal(probadas, max);                                                 // pasado el tope, Auth ni se llama
+  const ips = new Set(Object.keys(st.limites).filter((k) => k.startsWith("ent-i:")).map((k) => k.split(":")[1]));
+  assert.equal(ips.size, 1);                                                   // solo la de Cloudflare; la falsa no se usa
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE)).status, 429);   // también para quien acierta
+});
 
 test("entrar: correo y contraseña bien da la sesión y nada más", async () => {
   const { deps } = conAuth();
