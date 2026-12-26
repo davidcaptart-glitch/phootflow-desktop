@@ -1246,3 +1246,52 @@ class Gratuita014(unittest.TestCase):
         self.pg.apply("014_gratuita_cuenta_down.sql")
         self.pg.apply("014_gratuita_cuenta.sql")
         self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+
+class SinPrecios015(unittest.TestCase):
+    """015: encender sin cobrar. Sin tarifa publicada ni nada a la venta; la prueba y los PC, como antes."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-015")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="015")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def test_sin_tarifa_ni_venta(self):
+        self.assertEqual(self.sql("select licencia.tarifa() is null"), "t")
+        self.assertEqual(self.sql("select count(*) from public.oferta where estado = 'venta'"), "0")
+        with self.assertRaises(PgError) as e:
+            self.sql("select licencia.presupuesto(array['PF-PHO'], '{}', 'mensual')")
+        self.assertIn("no_existe", str(e.exception))
+        uid = self.pg.user()
+        with self.assertRaises(PgError):
+            self.sql(f"select licencia.cesta_plan('{uid}', array['PF-PHO'], 'mensual')")
+        self.assertEqual(self.sql("select count(*) from public.planes"), "0")
+
+    def test_la_prueba_sigue_con_30_dias_y_2_pc(self):
+        uid = self.pg.user()
+        r = json.loads(self.sql(f"select licencia.prueba_empezar('{uid}', '{huella()}', null)"))
+        self.assertEqual(r["dias"], 30)
+        self.assertEqual(self.sql(f"select max_equipos from public.licencias where id = '{r['licencia_id']}'"), "2")
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+
+    def test_down_y_otra_vez(self):
+        self.pg.apply("015_sin_precios_down.sql")
+        self.assertEqual(self.sql("select (licencia.tarifa()->>'familia_cent')::int"), "1295")
+        self.assertEqual(self.sql("select string_agg(producto, ',' order by producto) from public.oferta "
+                                  "where estado = 'venta'"), "PF-CRV,PF-FSH,PF-PHO")
+        self.pg.apply("015_sin_precios.sql")
+        self.pg.apply("015_sin_precios.sql")                       # idempotente
+        self.assertEqual(self.sql("select licencia.tarifa() is null"), "t")
+        self.assertEqual(self.sql("select count(*) from public.oferta where estado = 'venta'"), "0")

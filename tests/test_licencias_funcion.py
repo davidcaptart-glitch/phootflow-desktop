@@ -34,7 +34,7 @@ class LicenciasFuncion(unittest.TestCase):
         except RuntimeError as e:
             self.skipTest(str(e))
         try:
-            pg.base(hasta="014")
+            pg.base(hasta="015")
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
             self.assertIn("pass 7", r.stdout)
