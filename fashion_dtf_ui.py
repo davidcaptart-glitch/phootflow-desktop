@@ -80,6 +80,9 @@ class SendDialog(QDialog):
             gone = [L["name"] for L in g.get("layers", []) if L["id"] in z["layers"] and DZ.art_missing(L)]
             if gone:
                 text += "\n⚠ Falta la imagen de " + ", ".join(f"«{n}»" for n in gone)
+            old = [L["name"] for L in g.get("layers", []) if L["id"] in z["layers"] and DZ.original_changed(L)]
+            if old:
+                text += "\nEl original de " + ", ".join(f"«{n}»" for n in old) + " ha cambiado: se envía la copia de antes"
             tech = FX.zone_tech(g, z)
             if tech not in (None, "dtf"):     # arte marcado para serigrafía o bordado: se ve, sin marcar
                 text += f"\nTécnica elegida: {TECH_NAMES.get(tech, tech)} (no se envía salvo que la marques)"

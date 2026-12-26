@@ -147,6 +147,11 @@ def missing_art(g: dict) -> list[str]:
     return [L.get("name", "Imagen") for L in layers(g) if L.get("visible", True) and art_missing(L)]
 
 
+def changed_art(g: dict) -> list[str]:
+    """Nombres de las capas visibles cuyo original (diseño de Graphics, dibujo de Vector, imagen) ha cambiado."""
+    return [L.get("name", "Imagen") for L in layers(g) if L.get("visible", True) and original_changed(L)]
+
+
 def repair(cfg_dir: str, layer: dict) -> bool:
     """Vuelve a encontrar la imagen de una capa: en los recursos de este equipo (proyecto traído de otro) o desde su
     original, solo si no ha cambiado. True si se ha arreglado. Nunca cambia lo que se ve por otra cosa."""

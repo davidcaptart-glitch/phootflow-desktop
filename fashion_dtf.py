@@ -302,7 +302,8 @@ def write_zone_vector(g: dict, piece: dict, z: dict, svg_path: str, pdf_path: st
     defs = f'<defs>\n<clipPath id="pf-seam"><path d="{" ".join(d)} Z"/></clipPath>\n</defs>\n<g clip-path="url(#pf-seam)">'
     i = svg.index("<defs>")
     j = svg.index("</defs>", i) + len("</defs>")
-    svg = svg[:i] + defs + svg[j:]
+    inner = svg[i + len("<defs>"):j - len("</defs>")]        # los degradados que ya ha escrito Qt
+    svg = svg[:i] + defs.replace("</defs>", inner + "</defs>", 1) + svg[j:]
     svg = svg[:svg.rindex("</svg>")] + "</g>\n</svg>\n"
     svg = re.sub(r'<svg width="[^"]*" height="[^"]*"', f'<svg width="{wmm:.2f}mm" height="{hmm:.2f}mm"', svg, count=1)
     svg = svg.replace('version="1.2" baseProfile="tiny"', 'version="1.1"')
@@ -319,6 +320,8 @@ def write_zone_vector(g: dict, piece: dict, z: dict, svg_path: str, pdf_path: st
     _paint_zone_vector(p, g, piece, z, clip=True)
     p.end()
     write_file(pdf_path, bytes(pdf.data()))
+    import pdf_cmyk
+    pdf_cmyk.fix_gradient_alpha(pdf_path)         # un degradado con transparencia se ve igual en cualquier lector
 
 
 def write_file(path: str, data: bytes) -> None:
@@ -347,27 +350,37 @@ def export_zones(cfg_dir: str, doc: dict, g: dict, pieces: list, selected: list[
     folder = folder or out_dir(cfg_dir, doc, g)
     os.makedirs(folder, exist_ok=True)
     by_id = {p["id"]: p for p in pieces}
-    out = []
-    for z in inked(g, pieces) if zs is None else zs:
+    out, ready = [], []                       # se escriben todas aparte y se cambian al final: o salen todas o ninguna
+    try:
+        _write_zones(g, by_id, inked(g, pieces) if zs is None else zs, selected, dpi, folder, out, ready)
+        for tmp, path in ready:
+            os.replace(tmp, path)
+    finally:
+        for tmp, _path in ready:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+    return out
+
+
+def _write_zones(g, by_id, zs, selected, dpi, folder, out, ready) -> None:
+    for z in zs:
         if selected is not None and z["id"] not in selected:
             continue
         piece = by_id[z["piece"]]
         img = render_zone(g, piece, z, dpi)
         path = os.path.join(folder, f"{z.get('file') or z['id']}.png")
         tmp = path + ".tmp.png"
+        ready.append((tmp, path))
         if not img.save(tmp, "PNG"):
-            if os.path.exists(tmp):
-                os.remove(tmp)
             raise OSError("no se pudo escribir la imagen de la zona: puede que el disco esté lleno")
-        os.replace(tmp, path)
         z.update(path=path, size_mm=[round(z["bbox"][2] - z["bbox"][0], 1), round(z["bbox"][3] - z["bbox"][1], 1)],
                  position=position(z, piece), where=describe_position(z, piece))
         if zone_is_vector(g, z):              # además en vectores, al mismo tamaño y con los mismos límites
             base = os.path.splitext(path)[0]
-            write_zone_vector(g, piece, z, base + ".svg", base + ".pdf")
+            ready += [(base + ".tmp" + e, base + e) for e in (".svg", ".pdf")]
+            write_zone_vector(g, piece, z, base + ".tmp.svg", base + ".tmp.pdf")
             z.update(svg=base + ".svg", pdf=base + ".pdf")
         out.append(z)
-    return out
 
 
 # ------------------------------------------------------------------ trabajo de DTF

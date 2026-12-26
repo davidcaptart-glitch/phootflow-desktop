@@ -183,7 +183,8 @@ def summary(doc: dict, g: dict, defn: dict, technique: str, pieces: list | None 
             "material": base["material"], "color": base["color"], "wash": (g.get("wash") or {}).get("id", "none"),
             "zones": zinfo, "warnings": [w for t in used for w in garment_warnings(g, defn, t)]
             + [f"{i['zone']['name']}: {w}" for i in zinfo for w in i["warn"]]
-            + [f"Falta la imagen de «{n}»: no sale en la ficha." for n in DZ.missing_art(g)]}
+            + [f"Falta la imagen de «{n}»: no sale en la ficha." for n in DZ.missing_art(g)]
+            + [f"El original de «{n}» ha cambiado: la ficha lleva la copia de antes." for n in DZ.changed_art(g)]}
 
 
 # ------------------------------------------------------------------ PDF
