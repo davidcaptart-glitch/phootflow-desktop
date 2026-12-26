@@ -178,6 +178,7 @@ class TestSacar(Con):
                 self.wait()
             self.assertGreater(os.path.getsize(p), 10_000)
             self.assertEqual(note.call_args.args[0], [p])
+        self.said.clear()                                    # los avisos del STL
         w.export(os.path.join(self.tmp.name, "mal.xyz"))
         self.wait()
         self.assertEqual(len(self.said), 1)

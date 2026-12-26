@@ -267,6 +267,26 @@ def open(cfg: str, pid: str) -> tuple[D.Model, str]:  # noqa: A001
     return model, " ".join(notes + more)
 
 
+def bring(cfg: str, path: str) -> tuple[str, str]:
+    """Una figura de fuera: (su id aquí, aviso). Si a su lado están sus mallas y sus dibujos (la carpeta entera, de otro PC), vienen con ella."""
+    src = os.path.dirname(os.path.abspath(path))
+    d = STORE.import_file(cfg, path)
+    to, lost = STORE.project_dir(cfg, d["id"]), []
+    for p in d["parts"]:
+        geo = p["geo"] if isinstance(p["geo"], dict) else {}
+        for sub, ext, sha in (("mallas", ".npz", geo.get("sha")), ("tex", ".png", p["tex"])):
+            if not sha or _load(to, sub, ext, sha)[0] is not None:
+                continue
+            data = _load(src, sub, ext, sha)[0]
+            if data is not None:
+                _blob(to, sub, ext, data)
+            elif p["name"] not in lost and (sub == "tex" or p["own"] or geo.get("sculpted")):
+                lost.append(p["name"])
+    return d["id"], "" if not lost else (
+        "Este archivo ha venido sin sus mallas, que van en la carpeta de al lado: lo esculpido y lo pintado no están en "
+        + ", ".join(f"«{n}»" for n in lost[:6]) + (f" y {len(lost) - 6} partes más" if len(lost) > 6 else "") + ". Copia la carpeta entera de la figura y ábrela otra vez.")
+
+
 def recovery(cfg: str, pid: str) -> D.Model | None:
     """El autoguardado si es más nuevo que lo guardado (la app se cerró de golpe): para preguntar si se quiere."""
     d = STORE.recovery(cfg, pid)

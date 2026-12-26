@@ -83,7 +83,7 @@ class SculptView(QWidget):
         self._seat = QTimer(self, interval=350, singleShot=True, timeout=self._reseat)
         self._save = QTimer(self, interval=3000, singleShot=True, timeout=self.save_now)
         self._look = QTimer(self, interval=3000, timeout=self.check_drawing)       # ¿ha cambiado el dibujo? Solo mira la fecha del archivo
-        self._unsaved = False                                # el último guardado no se pudo
+        self._unsaved, self._why, self._quiet = False, "", False      # el último guardado no se pudo, por qué y si ya se está preguntando
         self._seen: list | None = None                       # los archivos como estaban la última vez que se leyeron
         self._reading = False
         self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
@@ -181,7 +181,7 @@ class SculptView(QWidget):
             if done:
                 done(got, err)
             elif err is not None and not isinstance(err, PG.Cancelled):
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
             if err is not None:
                 self._next.clear()
             while self._next and not self.busy:
@@ -213,7 +213,7 @@ class SculptView(QWidget):
                 if done:
                     done(got)
             elif not isinstance(err, PG.Cancelled):
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
         return self.work(go, end, text, many=many)
 
     def show_model(self, refit: bool = False) -> None:
@@ -262,8 +262,11 @@ class SculptView(QWidget):
 
     def import_drawing(self, path: str, height: float = 0.0) -> bool:
         """Una figura nueva desde el dibujo, con la profundidad propuesta. El dibujo no cambia."""
-        self._flush()
-        self.save_now()
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return False
+        if not self._leave():
+            return False
         name = os.path.splitext(os.path.basename(path))[0]
 
         def go():
@@ -279,7 +282,7 @@ class SculptView(QWidget):
         def end(got, err):
             if err is not None:
                 if not isinstance(err, PG.Cancelled):
-                    self._warn(tr("No se ha podido traer el dibujo: ") + str(err))
+                    self._warn(tr("No se ha podido traer el dibujo: ") + claro(err))
                 self.ui.place()
                 return
             m, axis, skipped = got
@@ -384,15 +387,13 @@ class SculptView(QWidget):
             self.ui.place()
             if err is not None:
                 if not isinstance(err, PG.Cancelled):
-                    self._warn(f"{os.path.basename(path)}: {err}")
+                    self._warn(f"{os.path.basename(path)}: {claro(err)}")
                 return
             how = self._ask_model(info) if info["ask"] else (None, info["up"])
             detail = BR.SHUT if not (how and info["open"]) else self._ask_shut(info["open"])
             if how and detail:
-                if fresh and self.model.doc["parts"]:
-                    self._flush()
-                    self.save_now(wait=True)
-                    self.new_doc()
+                if fresh and self.model.doc["parts"] and not self.new_doc():
+                    return
                 self._add_model(info, *how, detail)
         return self.work(lambda: BR.read(path), read, "Leyendo el modelo…")
 
@@ -829,7 +830,7 @@ class SculptView(QWidget):
         ids = [p["id"] for p in model.doc["parts"] if p["visible"] and model.mesh(p["id"]).get("skin") is None] if not self.busy else []
         if ids:
             self.work(lambda: [(PG.tick(0.0, D.get(model.doc, i)["name"]), SK.ensure(model, i)) for i in ids],
-                      lambda _g, err: (self.show_model(), err and not isinstance(err, PG.Cancelled) and self.ui.say(str(err))), "Preparando para pintar:", quiet=True)
+                      lambda _g, err: (self.show_model(), err and not isinstance(err, PG.Cancelled) and self.ui.say(claro(err))), "Preparando para pintar:", quiet=True)
 
     def _color_picked(self, c: str) -> None:
         self.ui.color_side.choose(c)
@@ -937,7 +938,7 @@ class SculptView(QWidget):
                 self._touched(name, way)
                 self.ui.say(tr(text) + tr(name), 2500)
             elif err:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
 
         def go():
             name = fn()
@@ -1003,8 +1004,9 @@ class SculptView(QWidget):
 
         def end(_got, err):
             if err is not None:
-                text = tr("No se ha podido guardar la figura: ") + str(err)
-                (self.ui.say if self._unsaved else self._warn)(text)       # el aviso grande, una vez; se sigue intentando
+                self._why = claro(err)
+                text = tr("No se ha podido guardar la figura: ") + self._why
+                (self.ui.say if self._unsaved or self._quiet else self._warn)(text)       # el aviso grande, una vez; se sigue intentando
                 self._unsaved = True
                 if self.model is model:
                     self._did = did + self._did
@@ -1033,6 +1035,14 @@ class SculptView(QWidget):
         """Vuelve a la figura como estaba en un punto del historial. False si está calculando."""
         if self.busy:
             return False
+        if self._did:                                        # lo que aún no se había guardado, a la lista de versiones
+            try:
+                with _SAVING:
+                    ST.save(self.cfg, self.snapshot(), True)
+            except (OSError, ValueError) as e:
+                self._warn(tr("No se ha podido guardar la figura: ") + claro(e))
+                return False
+            self._did = []
 
         def go():
             m, note = ST.from_state(self.cfg, state)
@@ -1041,7 +1051,7 @@ class SculptView(QWidget):
 
         def end(got, err):
             if err is not None:
-                self.ui.say(str(err))
+                self.ui.say(claro(err))
                 return
             self._put(got[0], False)
             self.saved = state
@@ -1051,18 +1061,35 @@ class SculptView(QWidget):
         self._want = self._before = None
         return self.work(go, end, "Volviendo atrás…")
 
-    def new_doc(self) -> None:
-        if not self.busy:
-            self.save_now(wait=True)
-            self._put(D.Model(D.new_doc(tr("Figura sin título"))))
-            self.fresh = True
-            self.set_brush("")
-            self.ui.set_tab("vector")
+    def _leave(self, version: bool = False) -> bool:
+        """Antes de poner otra figura en su lugar: la de ahora, guardada. Si no se puede, se pregunta: seguir perdería lo último."""
+        self._flush()
+        self._quiet = True                                   # el aviso es la pregunta
+        try:
+            self.save_now(version, wait=True)
+        finally:
+            self._quiet = False
+        if self.fresh or not self._unsaved:
+            return True
+        ok = self._ask(tr("No se ha podido guardar la figura: ") + self._why + "\n\n" + tr("Si sigues, se pierde lo que has hecho desde la última vez que se guardó. ¿Seguir?"))
+        if ok:
+            self._save.stop()
+            self._unsaved = False
+        return ok
 
-    def open_id(self, pid: str) -> bool:
-        if self.busy:
+    def new_doc(self) -> bool:
+        if self.busy or not self._leave():
             return False
-        self.save_now(wait=True)
+        self._put(D.Model(D.new_doc(tr("Figura sin título"))))
+        self.fresh = True
+        self.set_brush("")
+        self.ui.set_tab("vector")
+        return True
+
+    def open_id(self, pid: str, note: str = "") -> bool:
+        """`note`: lo que ya se sabe que le falta; se dice eso, y no que esté dañada."""
+        if self.busy or not self._leave():
+            return False
 
         def go():
             m, note = ST.open(self.cfg, pid)
@@ -1074,14 +1101,14 @@ class SculptView(QWidget):
         def end(got, err):
             if err is not None:
                 if not isinstance(err, PG.Cancelled):
-                    self._warn(str(err))
+                    self._warn(claro(err))
                 return
             self._put(got[0])
             self.fresh = False
             self.set_brush("")
             self._touched()
-            if got[1]:
-                self._info(got[1])
+            if note or got[1]:
+                self._info(note or got[1])
         return self.work(go, end, "Abriendo…")
 
     def open_dialog(self) -> None:
@@ -1103,8 +1130,11 @@ class SculptView(QWidget):
             self.create.start(path)
             return True
         if ext == D.EXT:
+            home = os.path.dirname(os.path.abspath(path))
+            if os.path.normcase(os.path.dirname(home)) == os.path.normcase(os.path.abspath(ST.STORE.projects_dir(self.cfg))):
+                return self.open_id(os.path.basename(home))  # una de aquí: aunque esté dañada, se abre lo último bueno
             try:
-                return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
+                return self.open_id(*ST.bring(self.cfg, path))
             except (OSError, ValueError) as e:
                 self._warn(claro(e))
         return False
@@ -1120,8 +1150,15 @@ class SculptView(QWidget):
     def duplicate(self) -> None:
         if self.busy or self.fresh:
             return
-        self.save_now(wait=True)
-        self._put(ST.duplicate(self.cfg, self.model))
+        self._flush()
+        try:
+            with _SAVING:
+                m = ST.duplicate(self.cfg, self.model)       # guarda antes la de ahora
+        except (OSError, ValueError) as e:
+            self._warn(tr("No se ha podido hacer la copia: ") + claro(e))
+            return
+        self._save.stop()
+        self._put(m)
         self.ui.say("Esta es la copia; la de antes queda guardada")
 
     def versions(self) -> list[dict]:
@@ -1129,7 +1166,11 @@ class SculptView(QWidget):
 
     def restore(self, path: str) -> None:
         """Una versión de antes. La de ahora se guarda primero como otra versión."""
-        self.save_now(True, wait=True)
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return
+        if not self._leave(True):
+            return
 
         def go():
             m, note = ST.restore_version(self.cfg, path)
@@ -1138,7 +1179,7 @@ class SculptView(QWidget):
 
         def end(got, err):
             if err is not None:
-                self._warn(str(err))
+                self._warn(claro(err))
                 return
             self._put(got[0])
             self._touched("Volver a una versión")
@@ -1165,11 +1206,13 @@ class SculptView(QWidget):
         def end(got, err):
             if err is not None:
                 if not isinstance(err, PG.Cancelled):
-                    self._warn(tr("No se ha podido exportar: ") + str(err))
+                    self._warn(tr("No se ha podido exportar: ") + claro(err))
                 return
             import export_visible as EV
             EV.note_exports([path], self.path(), "sculpt")
             self.ui.say(tr("Exportado y comprobado: ") + os.path.basename(path))
+            if got.get("notes"):
+                self._info(tr("Exportado y comprobado: ") + os.path.basename(path) + "\n\n" + "\n".join(got["notes"]))
         self.work(lambda: X.export(model, path), end, "Exportando…", many=1)
 
     def to_render(self) -> bool:
@@ -1243,6 +1286,7 @@ class SculptView(QWidget):
         self.viewer.finish()
         self._stop_all()
         if not self.busy:
+            self._unsaved = False                            # la última ocasión: si no se puede, se dice bien claro
             self.save_now(wait=True)
         with _SAVING:                                        # un guardado a medias acaba antes de salir
             pass
