@@ -18,7 +18,7 @@ import shutil
 from . import doc as D
 from .engine import EngineError
 
-FORMATS = {".step": "STEP", ".stp": "STEP", ".igs": "IGES", ".iges": "IGES"}
+FORMATS = {".step": "STEP", ".stp": "STEP", ".igs": "IGES", ".iges": "IGES", ".brep": "BREP", ".brp": "BREP"}
 MAX_MB, SECONDS = 300, 900.0
 BODIES = "cuerpos"
 

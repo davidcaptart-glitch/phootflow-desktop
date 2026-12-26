@@ -25,6 +25,7 @@ TARGETS = {
     "photo": (("studio", "STUDIO", "Revelar esta foto"), ("edits", "EDITS", "Retocarla"), ("events", "EVENTS", "Abrir toda la carpeta")),
     "svg": (("vector", "VECTOR", "Editar el dibujo"), ("graphics", "GRAPHICS", "Ponerlo en un diseño")),
     "figure": (("sculpt", "SCULPT", "Esculpirla o pintarla"), ("render", "RENDER", "Ponerle luz y materiales")),
+    "statue": (("sculpt", "SCULPT", "Seguir con la figura"),),
     "print": (("sculpt", "SCULPT", "Esculpirla o pintarla"),),
     "solid": (("forms", "FORMS", "Cambiar la pieza"),),
 }
@@ -32,9 +33,11 @@ TARGETS = {
 
 def targets(path: str) -> tuple:
     kind = F.kind_of(path)
+    if F.ext_of(path) in F.BREP or F.ext_of(path) == ".gltf":      # se miran; ningún módulo los trae todavía
+        return ()
     key = {"raw": "photo", "image": "photo", "svg": "svg", "solid": "solid"}.get(kind)
     if kind == "mesh":
-        key = "figure" if F.ext_of(path) in (".glb", ".obj") else "print"
+        key = "figure" if F.ext_of(path) in (".glb", ".obj") else "statue" if F.ext_of(path) in F.FIGURE else "print"
     return TARGETS.get(key, ())
 
 

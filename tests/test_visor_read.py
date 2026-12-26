@@ -255,6 +255,51 @@ class Space(Base):
         self.assertEqual(self.code(R.solid, self.at("roto.igs", b"esto no es un IGES")), "damaged")
 
 
+    def test_brep(self):
+        from forms import engine as FE
+        from forms import importer as FI
+        if FE.find() is None:
+            self.skipTest("sin el motor de FORMS")
+        self.addCleanup(R.close)
+        e = FE.Engine()
+        self.addCleanup(e.close)
+        part = FI.look(e, VF.step(self.at("caja.step")))
+        with open(next(p for p in (os.path.join(part.get("dir", ""), part["bodies"][0]["file"]), part["bodies"][0]["file"]) if os.path.isfile(p)), "rb") as f:
+            raw = f.read()                              # la copia que FORMS hace de un cuerpo ya es un BREP binario
+        r = R.solid(self.at("caja.brep", raw))
+        self.assertEqual(([round(v) for v in r["size"]], r["format"], r["solid"]), ([120, 60, 80], "BREP", True))
+        self.assertIn("milímetros", " ".join(r["notes"]))
+        self.assertEqual(self.code(R.solid, self.at("roto.brep", b"hola")), "damaged")
+        self.assertIn(self.code(R.solid, self.at("corto.brep", raw[:len(raw) // 2])), ("damaged", "crashed"))
+
+    def test_gltf(self):
+        import json
+        import struct
+        data = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+               "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+               "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
+               "bufferViews": [{"buffer": 0, "byteLength": len(data)}], "buffers": [{"uri": "tri.bin", "byteLength": len(data)}]}
+        p = self.at("tri.gltf", json.dumps(doc).encode())
+        self.assertEqual(self.code(R.mesh, p), "damaged")                       # le falta su .bin, y se dice
+        self.at("tri.bin", data)
+        r = R.mesh(p)
+        self.assertEqual((r["tris"], sorted(round(v) for v in r["size"])), (1, [0, 1000, 1000]))
+        doc["buffers"][0]["uri"] = "../../secreto.bin"                          # nada de fuera de su carpeta
+        self.assertEqual(self.code(R.mesh, self.at("fuera.gltf", json.dumps(doc).encode())), "damaged")
+
+    def test_sculpt_figure(self):
+        from sculpt import store as SST
+        cfg = self.at("cfg")
+        from tests import sculpt_drawing as SD
+        path = SST.save(cfg, SD.model(self.d)[0])
+        before = state(cfg)
+        r = R.mesh(path)
+        self.assertTrue(r["tris"] > 0 and r["mm"])
+        self.assertEqual(state(cfg), before)                                    # solo mira
+        self.assertEqual(self.code(R.mesh, self.at("suelta.pfsculpt", b"{}")), "damaged")
+
+
 class FormsFiles(Base):
     """D-287: `.pfpart`, `.pfweld`, `.pfasm` y el `.pfform` de antes."""
 

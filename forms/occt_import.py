@@ -1,4 +1,4 @@
-"""Leer un STEP o un IGES como cuerpos (dentro del proceso del motor; solo lo importa `occt_worker`).
+"""Leer un STEP, un IGES o un BREP como cuerpos (dentro del proceso del motor; solo lo importa `occt_worker`).
 
 Un STEP trae sólidos; un IGES, caras sueltas que hay que coser. Se cose **de menos a más** (`TOLS`), se para en la primera
 tolerancia que no deja lados abiertos y se dice cuál fue. Un cuerpo es una pieza solo si está cerrado **y** es válido; si
@@ -11,8 +11,9 @@ import hashlib
 import os
 
 from OCP.BinTools import BinTools
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing
+from OCP.BRepTools import BRepTools
 from OCP.IGESControl import IGESControl_Reader
 from OCP.Quantity import Quantity_Color
 from OCP.STEPCAFControl import STEPCAFControl_Reader
@@ -130,6 +131,20 @@ def _read_iges(path: str) -> tuple[list, str]:
     return [(s, "", "")], unit
 
 
+def _read_brep(path: str) -> tuple[list, str]:
+    """La forma tal cual la guarda OCCT (FreeCAD y otros), en texto o en binario. No lleva nombres, colores ni unidades."""
+    s = O.TopoDS_Shape()
+    with open(path, "rb") as f:
+        head = f.read(200)
+    if b"CASCADE Topology" not in head and b"DBRep_DrawableShape" not in head:
+        raise ValueError("No es un BREP que se pueda leer")
+    binary = head.lstrip().startswith(b"Open CASCADE Topology")
+    ok = BinTools.Read_s(s, path) if binary else BRepTools.Read_s(s, path, BRep_Builder())
+    if not ok or s.IsNull():
+        raise ValueError("No es un BREP que se pueda leer")
+    return [(s, "", "")], ""
+
+
 def _loose(shape) -> list:
     """Las caras que no son de ningún sólido."""
     out, ex = [], TopExp_Explorer(shape, O.FACE, O.SOLID)
@@ -220,7 +235,7 @@ def _import(data, d, progress) -> dict:
     """{path, format} → {unit, bodies: [{file, sha256, name, color, valid, repaired, tol, free, open, volume, …}]}"""
     kind, path = data["format"], data["path"]
     progress(0.02, "Leer el archivo")
-    shapes, unit = _read_step(path, quick=True) if kind == "STEP" else _read_iges(path)
+    shapes, unit = _read_step(path, quick=True) if kind == "STEP" else _read_brep(path) if kind == "BREP" else _read_iges(path)
     mended, n, step = {}, 0, kind == "STEP"
     total = sum(len(O.subshapes(s, O.SOLID)) for s, _n, _c in shapes) if step else 0
     if total > MAX_BODIES:                                     # antes de mirarlos uno a uno

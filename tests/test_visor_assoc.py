@@ -72,7 +72,7 @@ class Register(unittest.TestCase):
         self.assertEqual(self.r.get(rf"Software\Classes\{A.PROG}pfweld"), "Pieza soldada de PhootFlow")
         self.assertEqual(self.r.get(A.CAPS + r"\FileAssociations", ".pfasm"), A.PROG + "pfasm")
         from forms import kinds as K
-        self.assertEqual(A.OWN, {k.ext: k.name for k in K.KINDS.values()})
+        self.assertEqual(A.OWN, {**{k.ext: k.name for k in K.KINDS.values()}, ".pfsculpt": "Figura"})
 
     def test_common_images_are_not_ticked(self):
         A.register(self.r)

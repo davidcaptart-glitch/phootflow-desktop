@@ -66,7 +66,8 @@ class Open(Base):
         self.assertEqual(of("a.exe"), [])
         import shell_open as SO
         self.assertTrue(all(d in SO.ENVS for ts in B.TARGETS.values() for d, _n, _t in ts))
-        self.assertTrue(all(B.targets("x" + e) for e in F.ALL))
+        self.assertTrue(all(B.targets("x" + e) for e in F.ALL - F.BREP - {".gltf"}))
+        self.assertEqual((of("a.brep"), of("a.gltf"), of("a.pfsculpt")), ([], [], ["sculpt"]))   # los dos primeros, solo mirarlos
 
     def test_open_program_receives_it(self):
         door = B.install(self.shell)

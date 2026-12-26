@@ -10,10 +10,12 @@ RAW = {".arw", ".srf", ".sr2", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".raf", "
 PHONE = {".heic", ".heif", ".hif", ".avif"}
 IMAGE = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 DRAWING = {".svg"}
-MESH = {".glb", ".obj", ".stl", ".ply", ".3mf"}
+FIGURE = {".pfsculpt"}                         # las de SCULPT, solo en su sitio: las lee `library.models3d`
+MESH = {".glb", ".gltf", ".obj", ".stl", ".ply", ".3mf"} | FIGURE
 FORMS = {".pfpart", ".pfweld", ".pfasm", ".pfform"}          # lo mismo que `forms.kinds.ALL`, sin cargarlo
 IGES = {".igs", ".iges"}
-SOLID = {".step", ".stp"} | IGES | FORMS
+BREP = {".brep", ".brp"}
+SOLID = {".step", ".stp"} | IGES | BREP | FORMS
 KINDS = {"raw": RAW, "image": IMAGE | PHONE, "svg": DRAWING, "mesh": MESH, "solid": SOLID}
 ALL = set().union(*KINDS.values())
 SPACE = ("mesh", "solid")                      # los que se ven en 3D
@@ -31,7 +33,7 @@ CODES = {
     "unsafe": ("Este dibujo no se abre", "Lleva dentro algo que podría hacer daño, y el Visor no lo abre."),
     "big": ("Es demasiado grande", "No se abre para no dejar el equipo sin memoria."),
     "unknown": ("Este archivo no se abre aquí", "El Visor abre fotos, RAW, SVG y modelos 3D."),
-    "engine": ("Falta el motor de FORMS", "Para ver un STEP o un IGES hace falta un componente que se instala una vez, desde PhootFlow."),
+    "engine": ("Falta el motor de FORMS", "Para ver un STEP, un IGES o un BREP hace falta un componente que se instala una vez, desde PhootFlow."),
     "newer": ("Es de una versión más nueva", "Actualiza PhootFlow para abrirlo."),
     "shapeless": ("No lleva dentro cómo se ve", "Se guardó sin su forma ni su miniatura. Ábrelo en FORMS para verlo."),
     "library": ("Falta una pieza para este formato", "La instalación de PhootFlow no está completa en este equipo."),
