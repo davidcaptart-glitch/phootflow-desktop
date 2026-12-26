@@ -19,6 +19,8 @@ import threading
 import cv2
 import numpy as np
 
+import gpu
+
 NONE = "Sin perfil"
 DEFAULT = "Adobe Standard"
 AUTO = "Automático (el de la cámara)"  # el estilo elegido en la cámara al disparar (MakerNotes) -> su DCP
@@ -379,12 +381,99 @@ def _apply_table(pp: np.ndarray, tab: np.ndarray, srgb_val: bool) -> np.ndarray:
     return cv2.cvtColor(np.dstack([h2, s2, v2]).astype(np.float32), cv2.COLOR_HSV2RGB)
 
 
+# Lo mismo que `_apply_table`, `scene` y `apply` en la gráfica (gpu.py). La interpolación, a 1/32 como `cv2.remap`.
+CL_TABLE = """
+float3 hsv_of(float3 c) {
+    float v = max(c.x, max(c.y, c.z)), d = v - min(c.x, min(c.y, c.z));
+    float s = d / (fabs(v) + FLT_EPSILON), k = 60.0f / (d + FLT_EPSILON);
+    float h = v == c.x ? (c.y - c.z) * k : v == c.y ? (c.z - c.x) * k + 120.0f : (c.x - c.y) * k + 240.0f;
+    return (float3)(h < 0 ? h + 360.0f : h, s, v);
+}
+float3 rgb_of(float3 c) {
+    float h = c.x / 60.0f, v = c.z;
+    int i = (int)floor(h);
+    float f = h - i;
+    i = ((i % 6) + 6) % 6;
+    float p = v * (1 - c.y), q = v * (1 - c.y * f), t = v * (1 - c.y * (1 - f));
+    return i == 0 ? (float3)(v, t, p) : i == 1 ? (float3)(q, v, p) : i == 2 ? (float3)(p, v, t) :
+           i == 3 ? (float3)(p, q, v) : i == 4 ? (float3)(t, p, v) : (float3)(v, p, q);
+}
+float enc(float v) { return v <= 0.0031308f ? 12.92f * v : 1.055f * pow(max(v, 0.0f), 1 / 2.4f) - 0.055f; }
+float3 look_at(__global const float *t, int rows, int cols, float x, float y) {
+    x = rint(x * 32) / 32; y = rint(y * 32) / 32;
+    int x0 = (int)floor(x), y0 = (int)floor(y);
+    float fx = x - x0, fy = y - y0;
+    int x1 = clamp(x0 + 1, 0, cols - 1), y1 = clamp(y0 + 1, 0, rows - 1);
+    x0 = clamp(x0, 0, cols - 1); y0 = clamp(y0, 0, rows - 1);
+    return mix(mix(vload3(y0 * cols + x0, t), vload3(y0 * cols + x1, t), fx), mix(vload3(y1 * cols + x0, t), vload3(y1 * cols + x1, t), fx), fy);
+}
+float3 table(float3 c, __global const float *t, int vd, int hd, int sd, int srgb) {
+    float3 a = hsv_of(c), d;
+    float my = a.x * ((float)hd / 360.0f), mx = clamp(a.y, 0.0f, 1.0f) * (sd - 1);
+    int rows = hd + 1, cols = vd * sd;
+    if (vd > 1) {
+        float ve = clamp(a.z, 0.0f, 1.0f);
+        float vi = (srgb ? enc(ve) : ve) * (vd - 1), v0 = min(floor(vi), (float)(vd - 2));
+        float3 p = look_at(t, rows, cols, mx + v0 * sd, my), q = look_at(t, rows, cols, mx + (v0 + 1) * sd, my);
+        d = p + (q - p) * (vi - v0);
+    } else d = look_at(t, rows, cols, mx, my);
+    float h = fmod(a.x + d.x, 360.0f);
+    return rgb_of((float3)(h < 0 ? h + 360.0f : h, clamp(a.y * d.y, 0.0f, 1.0f), a.z * d.z));
+}
+"""
+_PROGRAM = gpu.Program(CL_TABLE + """
+__kernel void f(__global const float *a, __global float *o, __global const float *m, __global const float *h, int hv, int hh, int hs, int he,
+                __global const float *l, int lv, int lh, int ls, int le, float gain, int mode) {
+    size_t i = get_global_id(0);
+    float3 c = vload3(i, a);
+    c = max((float3)(dot(vload3(0, m), c), dot(vload3(1, m), c), dot(vload3(2, m), c)), 0.0f);
+    if (hv) c = table(c, h, hv, hh, hs, he);
+    c *= gain;
+    if (lv) c = table(c, l, lv, lh, ls, le);
+    if (mode != 2) {
+        if (mode == 1) c = min(c, 1.0f);
+        c = (float3)(dot(vload3(3, m), c), dot(vload3(4, m), c), dot(vload3(5, m), c));
+        if (mode == 0) c = clamp(c, 0.0f, 1.0f);
+    }
+    vstore3(c, i, o);
+}""")
+
+
+def cl_table(tab: np.ndarray | None, srgb: bool) -> list:
+    """La tabla y sus medidas, en el orden que las piden los programas de la gráfica."""
+    if tab is None:
+        return [np.zeros(3, np.float32), 0, 1, 1, 0]
+    vd, hd, sd, _ = tab.shape
+    return [np.concatenate([tab, tab[:, :1]], axis=1).transpose(1, 0, 2, 3), vd, hd, sd, int(srgb)]
+
+
+def _on_gpu(cam, m, hsm, hsm_srgb, look, look_srgb, gain, mode) -> np.ndarray:
+    return _PROGRAM.rows(cam, [np.concatenate([m, PROPHOTO_TO_SRGB]), *cl_table(hsm, hsm_srgb), *cl_table(look, look_srgb), float(gain), mode])
+
+
+def _gpu_test():
+    r = np.random.default_rng(2)
+    tab = np.stack([r.uniform(-8, 8, (4, 36, 8)), r.uniform(0.8, 1.2, (4, 36, 8)), r.uniform(0.9, 1.1, (4, 36, 8))], -1).astype(np.float32)
+    img, m = gpu.sample(), (np.eye(3) * 0.8 + 0.2 / 3).astype(np.float32)
+    # el resultado se compara como se ve: codificado, no en lineal
+    return (lambda: _srgb_encode(_on_gpu(img, m, tab, True, tab, True, 1.1, 0)), lambda: _srgb_encode(_apply_cpu(img, m, tab, True, tab, True, 1.1, 768, True)))
+
+
+gpu.register("perfil", _gpu_test)
+
+
 def scene(cam: np.ndarray, pr: Profile, neutral: np.ndarray) -> np.ndarray:
     """RGB de cámara equilibrado -> ProPhoto lineal con el HueSatMap y la exposición base, SIN la LookTable: depende de la luz y va
     después de exponer (`camera_look.render`)."""
     m, g = camera_to_prophoto(pr, neutral)
     a, b = pr.hsm
     hsm = _mix(a, b, g) if a is not None and b is not None and a.shape == b.shape else (a if a is not None else b)
+    hsm = None if hsm is None else hsm.astype(np.float32)
+    return gpu.run("perfil", lambda: _on_gpu(cam, m.astype(np.float32), hsm, pr.hsm_srgb, None, False, 2.0 ** pr.exposure, 2),
+                   lambda: _scene_cpu(cam, pr, m, hsm), cam.size // 3)
+
+
+def _scene_cpu(cam, pr, m, hsm) -> np.ndarray:
     out = np.maximum(cv2.transform(np.ascontiguousarray(cam, np.float32), m.astype(np.float32)), 0)
     if hsm is not None:
         out = _apply_table(out, hsm.astype(np.float32), pr.hsm_srgb)
@@ -403,17 +492,22 @@ def apply(cam: np.ndarray, pr: Profile, neutral: np.ndarray, strip: int = 768, c
         hsm = hsm.astype(np.float32)
     gain = float(2.0 ** pr.exposure)
     m = m.astype(np.float32)
+    return gpu.run("perfil", lambda: _on_gpu(cam, m, hsm, pr.hsm_srgb, pr.look, pr.look_srgb, gain, 0 if clip else 1),
+                   lambda: _apply_cpu(cam, m, hsm, pr.hsm_srgb, pr.look, pr.look_srgb, gain, strip, clip), cam.size // 3)
+
+
+def _apply_cpu(cam, m, hsm, hsm_srgb, look, look_srgb, gain, strip, clip) -> np.ndarray:
     to_srgb = PROPHOTO_TO_SRGB.astype(np.float32)
     out = np.empty_like(cam, dtype=np.float32)
     for y0 in range(0, cam.shape[0], strip):
         pp = cv2.transform(np.ascontiguousarray(cam[y0:y0 + strip], np.float32), m)
         np.maximum(pp, 0, out=pp)
         if hsm is not None:
-            pp = _apply_table(pp, hsm, pr.hsm_srgb)
+            pp = _apply_table(pp, hsm, hsm_srgb)
         if gain != 1.0:
             pp *= gain
-        if pr.look is not None:
-            pp = _apply_table(pp, pr.look, pr.look_srgb)
+        if look is not None:
+            pp = _apply_table(pp, look, look_srgb)
         if clip:
             out[y0:y0 + strip] = np.clip(cv2.transform(pp, to_srgb), 0, 1)
         else:

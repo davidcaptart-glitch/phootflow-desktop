@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 import dcp
+import gpu
 
 FILE = "como_la_camara.json"
 VERSION = 1
@@ -77,12 +78,110 @@ def shoulder(x: np.ndarray, recover: float = 0.0) -> np.ndarray:
     return np.where(x <= k, x, top - (top - k) * np.exp(-(x - k) / (top - k))).astype(np.float32)
 
 
-def render(scene: np.ndarray, pr, model: dict | None, ev: float, recover: float = 0.0) -> np.ndarray:
-    """Escena (ProPhoto lineal, `dcp.scene`) → sRGB codificado 0..1, por franjas."""
-    out = np.empty_like(scene, dtype=np.float32)
+# `_render_cpu` en la gráfica: la tabla, la curva y el resto aprendido de cada píxel.
+_PROGRAM = gpu.Program(dcp.CL_TABLE + """
+float line(__global const float *t, float x) {
+    float p = clamp(x, 0.0f, 1.0f) * 4095.0f;
+    int i = min((int)p, 4094);
+    return mix(t[i], t[i + 1], p - i);
+}
+float curve_of(float v, __global const float *fine, __global const float *curve) { return v < 0.125f ? line(fine, v * 8) : line(curve, v / 8); }
+float knots(__global const float *x, __global const float *y, int n, float v) {
+    if (v <= x[0]) return y[0];
+    for (int i = 1; i < n; i++) if (v < x[i]) return mix(y[i - 1], y[i], (v - x[i - 1]) / (x[i] - x[i - 1]));
+    return y[n - 1];
+}
+float dec(float v) { return v <= 0.04045f ? v / 12.92f : pow((v + 0.055f) / 1.055f, 2.4f); }
+// el angulo de cv2.phase, con su aproximacion
+float phase_of(float y, float x) {
+    float ax = fabs(x), ay = fabs(y), c = min(ax, ay) / (max(ax, ay) + 2.2204460492503131e-16f), c2 = c * c;
+    float a = (((-0.04432655554792128f * c2 + 0.1555786518463281f) * c2 - 0.3258083974640975f) * c2 + 0.9997878412794807f) * c * 57.29577951308232f;
+    if (ax < ay) a = 90 - a;
+    if (x < 0) a = 180 - a;
+    return y < 0 ? 360 - a : a;
+}
+// RGB -> Lab con la tabla de 33 x 33 x 33 y los 16 pasos entre puntos que usa OpenCV: exacto daria otro color en las sombras
+float3 lab_of(float3 c, __global const float *t) {
+    int3 v = convert_int3(rint(clamp(c, 0.0f, 1.0f) * 16384.0f)), a = v >> 9, b = min(a + 1, 32);
+    float3 f = convert_float3((v >> 5) & 15) / 16.0f, r = 0;
+    for (int k = 0; k < 8; k++) {
+        int3 p = (int3)(k & 1 ? b.x : a.x, k & 2 ? b.y : a.y, k & 4 ? b.z : a.z);
+        r += (k & 1 ? f.x : 1 - f.x) * (k & 2 ? f.y : 1 - f.y) * (k & 4 ? f.z : 1 - f.z) * vload3((p.x * 33 + p.y) * 33 + p.z, t);
+    }
+    return r;
+}
+float lab_i(float t) { return t > 0.206893f ? t * t * t : (t - 16.0f / 116.0f) / 7.787f; }
+__kernel void f(__global const float *a, __global float *o, __global const float *m, __global const float *fine, __global const float *curve,
+                __global const float *l, int lv, int lh, int ls, int le, float gain,
+                __global const float *col, int nh, int nl, __global const float *lum, __global const float *kx, __global const float *ky, int nk, __global const float *labs) {
+    size_t i = get_global_id(0);
+    float3 c = vload3(i, a) * gain;
+    if (lv) c = table(c, l, lv, lh, ls, le);
+    float hi = max(c.x, max(c.y, c.z)), lo = min(c.x, min(c.y, c.z)), tl = curve_of(lo, fine, curve);
+    c = tl + (c - lo) * ((curve_of(hi, fine, curve) - tl) / max(hi - lo, 1e-9f));
+    c = clamp((float3)(dot(vload3(0, m), c), dot(vload3(1, m), c), dot(vload3(2, m), c)), 0.0f, 1.0f);
+    c = clamp((float3)(enc(c.x), enc(c.y), enc(c.z)), 0.0f, 1.0f);
+    if (nh) {
+        float3 q = lab_of(c, labs);
+        float L = q.x, A = q.y, B = q.z, h = phase_of(B, A);
+        float idx = 0;
+        if (L >= lum[nl - 1]) idx = nl - 1;
+        else for (int k = 1; k < nl; k++) if (L < lum[k]) { idx = k - 1 + max((L - lum[k - 1]) / (lum[k] - lum[k - 1]), 0.0f); break; }
+        float3 d = look_at(col, nh + 1, nl, idx, h * (nh / 360.0f));
+        float re = 1 + d.x, im = d.y, a2 = A * re - B * im;
+        B = A * im + B * re;
+        L = clamp(L + knots(kx, ky, nk, L), 0.0f, 100.0f);
+        float fy = (L + 16) / 116;
+        c = (float3)(lab_i(fy + a2 / 500) * 0.950456f, lab_i(fy), lab_i(fy - B / 200) * 1.088754f);
+        c = clamp((float3)(dot(c, (float3)(3.240479f, -1.53715f, -0.498535f)), dot(c, (float3)(-0.969256f, 1.875991f, 0.041556f)),
+                           dot(c, (float3)(0.055648f, -0.204043f, 1.057311f))), 0.0f, 1.0f);
+        c = clamp((float3)(enc(c.x), enc(c.y), enc(c.z)), 0.0f, 1.0f);
+    }
+    vstore3(c, i, o);
+}""")
+
+
+def _labs() -> np.ndarray:
+    """La tabla de OpenCV, preguntándosela a él en sus propios puntos."""
+    if "labs" not in _CACHE:
+        n = np.arange(33, dtype=np.float32) / 32
+        _CACHE["labs"] = cv2.cvtColor(np.stack(np.meshgrid(n, n, n, indexing="ij"), -1).reshape(-1, 33, 3), cv2.COLOR_RGB2Lab)
+    return _CACHE["labs"]
+
+
+_CACHE: dict = {}
+
+
+def _color(model: dict | None):
+    """El giro y la fuerza de color por tono y luz: (tonos + 1, luces, 2), o None."""
+    if not model or not model.get("color"):
+        return None
+    g = np.array(model["color"], np.float32).reshape(NH, len(LUM), 2)
+    return np.concatenate([g, g[:1]])                    # el tono da la vuelta
+
+
+def _curves(pr, recover: float) -> tuple:
     grid = np.linspace(0, 1, 4096)
     curve = np.interp(shoulder(np.minimum(grid * 8, 8), recover), pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)   # entrada 0..8
-    fine = np.interp(grid / 8, pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32)                           # 0..1/8, para las sombras
+    return grid, np.interp(grid / 8, pr.curve[:, 0], pr.curve[:, 1]).astype(np.float32), curve                 # 0..1/8, para las sombras
+
+
+def render(scene: np.ndarray, pr, model: dict | None, ev: float, recover: float = 0.0) -> np.ndarray:
+    """Escena (ProPhoto lineal, `dcp.scene`) → sRGB codificado 0..1, por franjas."""
+    return gpu.run("camara", lambda: _render_gpu(scene, pr, model, ev, recover), lambda: _render_cpu(scene, pr, model, ev, recover), scene.size // 3)
+
+
+def _render_gpu(scene, pr, model, ev, recover) -> np.ndarray:
+    _g, fine, curve = _curves(pr, recover)
+    g = _color(model)
+    learned = [np.zeros(3, np.float32), 0, 1, LUM, KNOTS, KNOTS, 1] if g is None else \
+        [np.dstack([g, np.zeros(g.shape[:2], np.float32)]), NH, len(LUM), LUM, KNOTS, np.array(model["light"], np.float32), len(KNOTS)]
+    return _PROGRAM.rows(scene, [dcp.PROPHOTO_TO_SRGB, fine, curve, *dcp.cl_table(pr.look, pr.look_srgb), float(2.0 ** ev), *learned, _labs()])
+
+
+def _render_cpu(scene, pr, model, ev, recover) -> np.ndarray:
+    out = np.empty_like(scene, dtype=np.float32)
+    grid, fine, curve = _curves(pr, recover)
     m = dcp.PROPHOTO_TO_SRGB.astype(np.float32)
 
     def tone(v):
@@ -101,18 +200,31 @@ def render(scene: np.ndarray, pr, model: dict | None, ev: float, recover: float 
 
 def finish(y: np.ndarray, model: dict | None) -> np.ndarray:
     """El resto aprendido sobre la imagen codificada."""
-    if not model or not model.get("color"):
+    g = _color(model)
+    if g is None:
         return y
     lab = cv2.cvtColor(np.ascontiguousarray(y, np.float32), cv2.COLOR_RGB2Lab)
     L, a, b = cv2.split(lab)
-    g = np.array(model["color"], np.float32).reshape(NH, len(LUM), 2)
-    g = np.concatenate([g, g[:1]])                       # el tono da la vuelta
     my = cv2.phase(a, b, angleInDegrees=True) * np.float32(NH / 360.0)
     mx = np.interp(L, LUM, np.arange(len(LUM))).astype(np.float32)
     d = cv2.remap(g, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     re, im = 1 + d[..., 0], d[..., 1]
     L2 = L + np.interp(L, KNOTS, np.array(model["light"])).astype(np.float32)
     return np.clip(cv2.cvtColor(cv2.merge([np.clip(L2, 0, 100), a * re - b * im, a * im + b * re]), cv2.COLOR_Lab2RGB), 0, 1)
+
+
+def _gpu_test():
+    from types import SimpleNamespace
+    r = np.random.default_rng(4)
+    x = np.linspace(0, 1, 64)
+    look = np.stack([r.uniform(-6, 6, (4, 36, 8)), r.uniform(0.85, 1.15, (4, 36, 8)), r.uniform(0.9, 1.1, (4, 36, 8))], -1).astype(np.float32)
+    pr = SimpleNamespace(curve=np.stack([x, x ** 0.8 * (1 - x) + x * x * (3 - 2 * x) * x], -1), look=look, look_srgb=True)
+    model = {"color": r.uniform(-0.1, 0.1, NH * len(LUM) * 2).tolist(), "light": r.uniform(-3, 3, len(KNOTS)).tolist()}
+    img = gpu.sample()
+    return lambda: _render_gpu(img, pr, model, 0.8, 0.0), lambda: _render_cpu(img, pr, model, 0.8, 0.0)
+
+
+gpu.register("camara", _gpu_test)
 
 
 def by_hand(ph, cam: dict | None) -> float:

@@ -26,6 +26,7 @@ import numpy as np
 from PIL import Image, ImageCms, ImageOps, TiffImagePlugin
 
 import dcp
+import gpu
 import luts
 import smartcrop as SC
 import styles
@@ -791,7 +792,33 @@ def _filmic_table(contrast: float = 0.25, n: int = 4096):
 _FILMIC = _filmic_table()
 
 
+_TONE = gpu.Program("""
+__kernel void f(__global const float *a, __global float *o, __global const float *t, int n, float gain) {
+    size_t i = get_global_id(0);
+    float3 x = vload3(i, a) * gain;
+    float y = max(dot(x, (float3)(0.2126f, 0.7152f, 0.0722f)), 1e-9f);
+    int k = (int)(clamp((log2(y / 0.18f) + 14.0f) * ((n - 1) / 24.0f), 0.0f, (float)(n - 1)) + 0.5f);
+    float v = t[min(k, n - 1)];
+    float3 d = x * (v / y);
+    float m = max(d.x, max(d.y, d.z));
+    float s = m > 1 ? clamp((m - 1) / max(m - v, 1e-6f), 0.0f, 1.0f) : 0.0f;
+    d = clamp(d + (v - d) * s, 0.0f, 1.0f);
+    d = select(1.055f * pow(max(d, 1e-9f), (float3)(1 / 2.4f)) - 0.055f, 12.92f * d, d <= 0.0031308f);
+    vstore3(clamp(d, 0.0f, 1.0f), i, o);
+}""")
+gpu.register("tono", lambda img=gpu.sample: (lambda a: (lambda: _tone_gpu(a, 0.7), lambda: _tone_cpu(a, 0.7)))(img()))
+
+
 def tone(lin: np.ndarray, ev: float) -> np.ndarray:
+    """Exposición y curva de siempre: ver `_tone_cpu` (en la gráfica, lo mismo)."""
+    return gpu.run("tono", lambda: _tone_gpu(lin, ev), lambda: _tone_cpu(lin, ev), lin.size // 3)
+
+
+def _tone_gpu(lin: np.ndarray, ev: float) -> np.ndarray:
+    return _TONE.rows(lin, [_FILMIC, len(_FILMIC), float(2.0 ** ev)])
+
+
+def _tone_cpu(lin: np.ndarray, ev: float) -> np.ndarray:
     """Exposición + curva filmic sobre la luminancia (conserva el color) + codificación sRGB. Devuelve 0..1.
 
     Las proporciones RGB se mantienen; lo que se sale por arriba se desatura hacia el blanco, como en los
@@ -1792,9 +1819,20 @@ def enhance_photo(img: np.ndarray, opts: dict, progress=None, cancel=None) -> np
 
 def _nlm(ch: np.ndarray, h: float, search: int) -> np.ndarray:
     u = (np.clip(ch, 0, 1) * 65535).astype(np.uint16)
-    d = cv2.fastNlMeansDenoising(u, h=[h * 257], templateWindowSize=7, searchWindowSize=search,
-                                 normType=cv2.NORM_L1)
+    d = gpu.run("ruido", lambda: gpu.nlm(u, h * 257, search), lambda: _nlm_cpu(u, h, search), u.size)
     return d.astype(np.float32) / 65535.0
+
+
+def _nlm_cpu(u: np.ndarray, h: float, search: int) -> np.ndarray:
+    return cv2.fastNlMeansDenoising(u, h=[h * 257], templateWindowSize=7, searchWindowSize=search, normType=cv2.NORM_L1)
+
+
+def _nlm_test():
+    u = (gpu.sample(ch=1) * 65535).astype(np.uint16)
+    return lambda: gpu.nlm(u, 771.0, 15) / 65535.0, lambda: _nlm_cpu(u, 3.0, 15) / 65535.0
+
+
+gpu.register("ruido", _nlm_test)
 
 
 def _gf(p: np.ndarray, guide: np.ndarray, r: float, eps: float) -> np.ndarray:
@@ -1842,6 +1880,20 @@ def sharpen_edges(y: np.ndarray, amount: float, hl: float) -> np.ndarray:
     y = np.ascontiguousarray(y, dtype=np.float32)
     if amount <= 0:
         return y
+    return gpu.run("nitidez", lambda: _sharpen_gpu(y, amount, hl), lambda: _sharpen_cpu(y, amount, hl), y.size)
+
+
+def _sharpen_gpu(y, amount, hl) -> np.ndarray:
+    u = cv2.UMat(y)
+    blur = cv2.GaussianBlur(u, (0, 0), 1.2)
+    unit = lambda x: cv2.threshold(cv2.threshold(x, 0, 0, cv2.THRESH_TOZERO)[1], 1, 1, cv2.THRESH_TRUNC)[1]  # noqa: E731
+    thr = max(0.01, 3.0 * hl / 255.0)
+    edges = unit(cv2.addWeighted(cv2.magnitude(cv2.Sobel(blur, cv2.CV_32F, 1, 0), cv2.Sobel(blur, cv2.CV_32F, 0, 1)), 1 / (4 * thr), blur, 0, -0.5))
+    light = unit(cv2.addWeighted(u, 4.0, u, 0, -0.32))
+    return cv2.add(u, cv2.multiply(cv2.multiply(cv2.subtract(u, blur), edges), light, scale=amount / (1 + hl / 4.0))).get()
+
+
+def _sharpen_cpu(y, amount, hl) -> np.ndarray:
     blur = cv2.GaussianBlur(y, (0, 0), 1.2)
     det = y - blur
     gx = cv2.Sobel(blur, cv2.CV_32F, 1, 0)
@@ -1851,6 +1903,8 @@ def sharpen_edges(y: np.ndarray, amount: float, hl: float) -> np.ndarray:
     k = amount / (1 + hl / 4.0)
     return y + det * k * edges * np.clip((y - 0.08) / 0.25, 0, 1)
 
+
+gpu.register("nitidez", lambda: (lambda a: (lambda: _sharpen_gpu(a, 0.8, 2.0), lambda: _sharpen_cpu(a, 0.8, 2.0)))(gpu.sample(ch=1)))
 
 SKIN_CR, SKIN_CB = 0.585, 0.435  # tono de piel natural en YCrCb (0..1), medio entre pieles claras y oscuras
 
