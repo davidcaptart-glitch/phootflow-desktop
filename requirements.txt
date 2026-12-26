@@ -10,3 +10,4 @@ pillow-heif>=0.18  # HEIC/HIF (iPhone; Sony, Canon y Fuji en HEIF)
 exifread>=3
 certifi>=2024.2
 onnxruntime>=1.17
+cryptography==50.0.2  # la llave de cada persona (storage/vault.py, D-449; Apache-2.0 o BSD-3). Fijada: es la que carga con Smart App Control

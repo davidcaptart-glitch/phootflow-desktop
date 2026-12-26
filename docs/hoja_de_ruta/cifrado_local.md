@@ -196,3 +196,25 @@ Conclusión:
 - Lectura y escritura por la puerta común.
 
 Solo con datos inventados en carpetas de prueba.
+
+## 10. Hecho (26/12/2026): la llave, sin enganchar
+
+`storage/vault.py` está **apagado** (`ENABLED = False`) y nadie lo importa. `cryptography==50.0.2` va en
+`requirements.txt`.
+
+El build lo lleva sin compilar nada nuevo: `tools/compilar.py` añade todos los módulos del programa y PyInstaller trae
+su propio *hook* de `cryptography`.
+
+Lo que hace:
+- Clave de datos al azar por persona, envuelta con la clave local (Argon2id) y con el código de recuperación (HKDF).
+- Espera creciente al fallar (1, 2, 4… s, hasta 5 min), cambiar la clave, código nuevo, bloquear y desbloquear.
+- Cifrar y descifrar un archivo o unos bytes con STREAM + AES-256-GCM. Cortado o alterado da `Damaged`, nunca basura,
+  y nada a medias en el disco.
+
+Pruebas en `tests/test_storage_vault.py`:
+- RFC 9106 y RFC 5869, y el formato fijado con el azar fijado.
+- El archivo cortado en cada byte y justo entre trozos, cada byte cambiado y trozos cambiados de sitio.
+- Clave y código equivocados, la llave de otra persona y la llave dañada.
+
+Falta, sin prisa: la puerta común de lectura y escritura, convertir los datos con copia comprobada (reanudable y con
+vuelta atrás) y las bases (SQLCipher o en memoria, lo decide David).

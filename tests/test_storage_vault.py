@@ -1,0 +1,276 @@
+"""D-449/D-450: la llave de cada persona y el cifrado de un archivo suelto. Solo datos inventados en carpetas de prueba.
+Valores conocidos (RFC 9106, RFC 5869), archivo cortado en cada tramo, alterado, clave y código equivocados."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from storage import vault as V  # noqa: E402
+
+FAST = {"memory_cost": 64, "iterations": 1, "lanes": 1}       # en pruebas: Argon2id barato
+
+
+class Counter:
+    """Azar repetible: así el formato queda fijado con valores conocidos."""
+
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self, k):
+        out = bytes((self.n + i) % 256 for i in range(k))
+        self.n += k
+        return out
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1_000_000.0
+
+    def __call__(self):
+        return self.t
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.clock = Clock()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def vault(self, person="ana", rnd=os.urandom, folder=None):
+        return V.Vault(folder or self.dir, person, rnd=rnd, clock=self.clock, argon=FAST)
+
+
+class KnownValues(Base):
+    def test_argon2id_rfc9106(self):
+        from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+        tag = Argon2id(salt=b"\x02" * 16, length=32, iterations=3, lanes=4, memory_cost=32,
+                       secret=b"\x03" * 8, ad=b"\x04" * 12).derive(b"\x01" * 32)
+        self.assertEqual(tag.hex(), "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659")
+
+    def test_hkdf_rfc5869(self):
+        okm = V._hkdf(b"\x0b" * 22, bytes(range(13)), bytes(range(0xF0, 0xFA)))
+        self.assertEqual(okm.hex(), "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf")
+
+    def test_recovery_code(self):
+        self.assertEqual(V.encode_code(bytes(16)), "00000-00000-00000-00000-00000-0")
+        self.assertEqual(V.encode_code(bytes(15) + b"\x01"), "00000-00000-00000-00000-00000-4")
+        raw = os.urandom(16)
+        code = V.encode_code(raw)
+        self.assertEqual(V.decode_code(code), raw)
+        self.assertEqual(V.decode_code(code.lower().replace("-", " ")), raw)       # da igual cómo se escriba
+        self.assertEqual(V.decode_code(code.replace("0", "O").replace("1", "I")), raw)
+        for bad in ("", code[:-1], code + "0", code.replace(code[3], "U", 1) if code[3] != "U" else "U" + code[1:]):
+            with self.assertRaises(V.WrongKey):
+                V.decode_code(bad)
+
+    def test_format_is_fixed(self):
+        """Con el azar fijado, el mismo archivo cifrado byte a byte: si esto cambia, los archivos de antes no se abren."""
+        v = self.vault(rnd=Counter())
+        v.create("clave-de-ana")
+        blob = v.encrypt_bytes(b"hola, PhootFlow")
+        self.assertEqual(blob[:4], b"PFV1")
+        self.assertEqual(len(blob), V._HEADER.size + len(b"hola, PhootFlow") + V.TAG)
+        again = self.vault(rnd=Counter(), folder=os.path.join(self.dir, "otra"))
+        again.create("clave-de-ana")
+        self.assertEqual(again.encrypt_bytes(b"hola, PhootFlow"), blob)
+        self.assertEqual(v.decrypt_bytes(blob), b"hola, PhootFlow")
+
+
+class Keys(Base):
+    def test_create_unlock_lock(self):
+        v = self.vault()
+        self.assertFalse(v.exists())
+        code = v.create("clave-de-ana")
+        self.assertTrue(v.unlocked)
+        self.assertEqual(len(code.replace("-", "")), 26)
+        raw = open(v.path, encoding="utf-8").read()
+        self.assertNotIn("clave-de-ana", raw)
+        self.assertNotIn(code, raw)                                       # el código no se guarda
+        blob = v.encrypt_bytes(b"lo de Ana")
+        v.lock()
+        self.assertFalse(v.unlocked)
+        with self.assertRaises(V.Locked):
+            v.decrypt_bytes(blob)
+        w = self.vault()
+        w.unlock("clave-de-ana")
+        self.assertEqual(w.decrypt_bytes(blob), b"lo de Ana")
+        w.lock()
+        w.unlock_with_code(code)
+        self.assertEqual(w.decrypt_bytes(blob), b"lo de Ana")
+        with self.assertRaises(V.VaultError):
+            self.vault().create("otra-clave")                            # ya tiene llave
+
+    def test_short_password(self):
+        with self.assertRaises(V.VaultError):
+            self.vault().create("12345")
+
+    def test_wrong_password_and_code_and_growing_wait(self):
+        v = self.vault()
+        code = v.create("clave-de-ana")
+        v.lock()
+        with self.assertRaises(V.WrongKey):
+            v.unlock("clave-de-luis")
+        self.assertFalse(v.unlocked)
+        with self.assertRaises(V.Wait):
+            v.unlock("clave-de-ana")                                     # hay que esperar, aunque sea la buena
+        self.clock.t += 1
+        with self.assertRaises(V.WrongKey):
+            v.unlock_with_code(V.encode_code(os.urandom(16)))            # otro código
+        self.assertAlmostEqual(v.wait(), 2.0)
+        self.clock.t += 2
+        with self.assertRaises(V.WrongKey):
+            v.unlock("otra")
+        self.assertAlmostEqual(v.wait(), 4.0)                            # 1, 2, 4…
+        self.clock.t -= 3600                                             # el reloj hacia atrás: se espera entero
+        self.assertAlmostEqual(v.wait(), 4.0)
+        self.clock.t += 3600 + 4
+        v.unlock("clave-de-ana")
+        self.assertEqual(v.wait(), 0.0)                                  # al acertar, vuelve a cero
+        self.assertTrue(os.path.isfile(v.path))                          # fallar nunca borra nada
+        v.lock()
+        v.unlock_with_code(code)
+
+    def test_wait_has_a_ceiling(self):
+        v = self.vault()
+        v.create("clave-de-ana")
+        v._tries({"fails": 40, "last": self.clock.t})
+        self.assertEqual(v.wait(), V.MAX_WAIT)
+
+    def test_change_password_and_new_code(self):
+        v = self.vault()
+        code = v.create("clave-de-ana")
+        blob = v.encrypt_bytes(b"x" * 1000)
+        v.change_password("clave-nueva")
+        new_code = v.new_recovery_code()
+        v.lock()
+        with self.assertRaises(V.WrongKey):
+            v.unlock("clave-de-ana")
+        self.clock.t += 10
+        with self.assertRaises(V.WrongKey):
+            v.unlock_with_code(code)                                     # el código de antes ya no vale
+        self.clock.t += 10
+        v.unlock("clave-nueva")
+        self.assertEqual(v.decrypt_bytes(blob), b"x" * 1000)             # lo cifrado no cambia
+        v.lock()
+        v.unlock_with_code(new_code)
+        v.lock()
+        with self.assertRaises(V.Locked):
+            v.change_password("otra-clave")
+
+    def test_keyfile_tampered_or_damaged(self):
+        v = self.vault()
+        v.create("clave-de-ana")
+        v.lock()
+        d = json.load(open(v.path, encoding="utf-8"))
+        key = bytearray(V._unb64(d["password"]["key"]))
+        key[0] ^= 1
+        d["password"]["key"] = V._b64(bytes(key))
+        json.dump(d, open(v.path, "w", encoding="utf-8"))
+        with self.assertRaises(V.WrongKey):
+            v.unlock("clave-de-ana")
+        open(v.path, "w").write("{roto")
+        self.clock.t += 10
+        with self.assertRaises(V.Damaged):
+            v.unlock("clave-de-ana")
+
+    def test_another_persons_key_does_not_open(self):
+        """La llave de Ana copiada a la carpeta de Luis no se abre como de Luis (va atada a la persona)."""
+        a = self.vault("ana")
+        a.create("clave-comun")
+        luis = os.path.join(self.dir, "luis")
+        os.makedirs(luis)
+        shutil.copy(a.path, luis)
+        with self.assertRaises(V.WrongKey):
+            self.vault("luis", folder=luis).unlock("clave-comun")
+
+
+class Files(Base):
+    def setUp(self):
+        super().setUp()
+        self.v = self.vault()
+        self.v.create("clave-de-ana")
+        self.small = mock.patch.object(V, "CHUNK", 64)                   # trozos pequeños: se prueban todos los cortes
+        self.small.start()
+
+    def tearDown(self):
+        self.small.stop()
+        super().tearDown()
+
+    def test_round_trip_sizes(self):
+        for n in (0, 1, 63, 64, 65, 128, 129, 500):
+            data = os.urandom(n)
+            self.assertEqual(self.v.decrypt_bytes(self.v.encrypt_bytes(data)), data, n)
+
+    def test_cut_anywhere_is_said(self):
+        for n in (0, 64, 128, 150):                                      # vacío, un trozo, justo dos, dos y pico
+            blob = self.v.encrypt_bytes(os.urandom(n))
+            for cut in range(len(blob)):
+                with self.assertRaises(V.Damaged, msg=f"{n} bytes cortado en {cut}"):
+                    self.v.decrypt_bytes(blob[:cut])
+
+    def test_cut_between_chunks(self):
+        blob = self.v.encrypt_bytes(os.urandom(200))
+        whole = V._HEADER.size + 64 + V.TAG
+        with self.assertRaisesRegex(V.Damaged, "cortado"):
+            self.v.decrypt_bytes(blob[:whole])                           # se quita el final, justo entre dos trozos
+
+    def test_any_changed_byte_is_said(self):
+        blob = self.v.encrypt_bytes(os.urandom(150))
+        for i in range(len(blob)):
+            bad = bytearray(blob)
+            bad[i] ^= 0x40
+            with self.assertRaises(V.Damaged, msg=f"byte {i}"):
+                self.v.decrypt_bytes(bytes(bad))
+        with self.assertRaises(V.Damaged):
+            self.v.decrypt_bytes(blob + b"\x00")                         # algo de más
+        a, b = blob[V._HEADER.size:V._HEADER.size + 80], blob[V._HEADER.size + 80:V._HEADER.size + 160]
+        with self.assertRaises(V.Damaged):
+            self.v.decrypt_bytes(blob[:V._HEADER.size] + b + a + blob[V._HEADER.size + 160:])   # trozos cambiados de sitio
+
+    def test_other_person_or_not_ours(self):
+        blob = self.v.encrypt_bytes(b"de Ana")
+        luis = self.vault("luis", folder=os.path.join(self.dir, "luis"))
+        luis.create("clave-de-luis")
+        with self.assertRaises(V.Damaged):
+            luis.decrypt_bytes(blob)
+        with self.assertRaises(V.Damaged):
+            self.v.decrypt_bytes(b"PK\x03\x04 esto es un zip")
+
+    def test_files_on_disk_never_leave_garbage(self):
+        src = os.path.join(self.dir, "foto.arw")
+        enc = os.path.join(self.dir, "foto.arw.pfv")
+        out = os.path.join(self.dir, "vuelta.arw")
+        data = os.urandom(1000)
+        open(src, "wb").write(data)
+        self.v.encrypt_file(src, enc)
+        self.v.decrypt_file(enc, out)
+        self.assertEqual(open(out, "rb").read(), data)
+        os.remove(out)
+        open(enc, "r+b").truncate(500)
+        with self.assertRaises(V.Damaged):
+            self.v.decrypt_file(enc, out)
+        self.assertFalse(os.path.exists(out))                            # nada a medias
+        self.assertFalse(os.path.exists(out + ".pfv-tmp"))
+        self.assertEqual(open(src, "rb").read(), data)                   # el original, intacto
+
+    def test_off_and_not_wired(self):
+        self.assertFalse(V.ENABLED)
+        import glob
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        users = [p for p in glob.glob(os.path.join(root, "**", "*.py"), recursive=True)
+                 if "tests" not in p.split(os.sep) and not p.endswith(os.path.join("storage", "vault.py"))
+                 and "storage.vault" in open(p, encoding="utf-8", errors="replace").read()]
+        self.assertEqual(users, [])
+        from tools import compilar
+        self.assertIn("storage.vault", compilar.modules())               # el build lo lleva (y cryptography con él)
+
+
+if __name__ == "__main__":
+    unittest.main()
