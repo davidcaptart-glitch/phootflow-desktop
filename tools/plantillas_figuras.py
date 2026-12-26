@@ -412,6 +412,24 @@ def main(only="", out=OUT):
     if only in ("", "logos"):
         crest().save(os.path.join(out, "escudo.png"), optimize=True)
         bakery().save(os.path.join(out, "panaderia.png"), optimize=True)
+    if only in ("", "fotomaton"):
+        party = (("female", "medium", CHEER, -10, "#F2C14E", ["#2B1A2F", "#7D3B5C", "#E99A7B", "#FFE0C2"], ["#1E6F66", "#2FA396", "#7AD8C8"]),
+                 ("male", "medium", PROUD, 14, "#7AC7C4", ["#1F1B33", "#6B3E4E", "#D98F6C", "#FFDDB8"], ["#C23B4E", "#EF5D60", "#FFA39A"]),
+                 ("female", "slim", SHOT, 24, "#EF8A9B", ["#2A1626", "#803A4A", "#EFA37E", "#FFE3C6"], ["#D49A00", "#FFC52E", "#FFE48A"]))
+        for i, (sex, shape, pose, yaw, bg, tones, cloth) in enumerate(party, 1):
+            fig = poster(figure(sex, shape, pose, yaw, -3, 1500, kit), tones, cloth, 6)
+            busy = np.nonzero(fig[..., 3].any(1))[0][0]
+            cut = fig[busy:busy + 640]
+            x = int(np.average(np.arange(cut.shape[1]), weights=cut[..., 3].sum(0) + 1e-3))
+            page = np.empty((680, 680, 3), np.float32)
+            page[:] = _hex(bg) * 255
+            a0 = max(x - 340, 0)
+            part = cut[:, a0:a0 + 680].astype(np.float32)
+            x0 = 340 - (x - a0)
+            part = part[:, :680 - x0]
+            q = part[..., 3:] / 255
+            page[40:680, x0:x0 + part.shape[1]] = page[40:680, x0:x0 + part.shape[1]] * (1 - q) + part[..., :3] * q
+            save(page.astype(np.uint8), os.path.join(out, f"fotomaton{i}.jpg"))
     if only in ("", "corredora"):
         fig = figure("female", "slim", RUN, -58, -4, 1500, kit)
         save(poster(fig, ["#1D1B3A", "#5B3A7A", "#F08A6B", "#FFD9B0"], ["#E0A800", "#FFD000", "#FFE45C"]), os.path.join(out, "corredora.png"))

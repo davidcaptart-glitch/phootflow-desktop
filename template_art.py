@@ -959,5 +959,112 @@ def lanyard(card, strap, strap2, clip, w=760, h=1240) -> dict:
     return _vec(w, h, p)
 
 
+def fair_map(grass, river, foam, path, tree, tree2, trunk, tent1, tent2, roof, wall, w=1000, h=1000) -> dict:
+    """Plano ilustrado de un recinto: río, caminos, árboles, carpas y una ermita."""
+    p = [fill(_rr(0, 0, w, h, 50), grass)]
+    r = [(0, .20), (.16, .27), (.30, .20), (.46, .28), (.62, .20), (.80, .27), (1, .18)]
+    p.append(fill(smooth([(w * x, h * y) for x, y in r] + [(w * x, h * (y + .085)) for x, y in r[::-1]], k=8), river))
+    p += [line(smooth([(w * (x + q * .02), h * (y + .004 * (-1) ** q)) for q in range(5)], False), foam, 5) for x, y in ((.08, .285), (.40, .285), (.68, .265))]
+    for pts in ([(.50, .99), (.50, .78), (.38, .62), (.40, .44), (.46, .31), (.46, .02)], [(.40, .62), (.62, .60), (.80, .48), (.97, .46)], [(.44, .72), (.26, .76), (.02, .72)]):
+        p.append(line(smooth([(w * x, h * y) for x, y in pts], False), path, 40))
+    p.append(fill(poly([(w * .425, h * .20), (w * .495, h * .20), (w * .495, h * .375), (w * .425, h * .375)]), trunk))
+    p += [line(poly([(w * .425, h * y), (w * .495, h * y)], False), path, 4) for y in np.arange(.215, .37, .022)]
+    for i, (x, y, q) in enumerate(((.07, .10, 1), (.17, .12, .8), (.90, .09, 1.1), (.80, .13, .8), (.06, .45, 1), (.14, .50, .8), (.93, .60, 1), (.92, .74, .85), (.84, .68, .8), (.08, .88, 1.1), (.18, .92, .85), (.70, .93, 1), (.60, .10, .8), (.30, .40, .75))):
+        X, Y, R = w * x, h * y, w * .042 * q
+        p += [fill(poly([(X - R * .16, Y), (X + R * .16, Y), (X + R * .16, Y + R * 1.5), (X - R * .16, Y + R * 1.5)]), trunk), fill(circle(X, Y, R, R * 1.12), (tree, tree2)[i % 2])]
+    for x, y, q in ((.22, .60, 1.0), (.64, .74, 1.15), (.78, .36, .9)):
+        X, Y, R = w * x, h * y, w * .085 * q
+        for k in range(6):
+            a, b = X - R + k * R / 3, X - R + (k + 1) * R / 3
+            p.append(fill(poly([(X, Y - R), (b, Y - R * .12), (b, Y + R * .5), (a, Y + R * .5), (a, Y - R * .12)]), (tent1, tent2)[k % 2]))
+        p.append(fill(poly([(X, Y - R), (X, Y - R * 1.3), (X + R * .35, Y - R * 1.18), (X, Y - R * 1.08)]), tent1))
+    X, Y = w * .24, h * .16 - 60
+    p += [fill(poly([(X, Y), (X + 110, Y), (X + 110, Y + 76), (X, Y + 76)]), wall), fill(poly([(X - 10, Y + 4), (X + 55, Y - 42), (X + 120, Y + 4)]), roof),
+          fill(poly([(X + 40, Y - 70), (X + 70, Y - 70), (X + 70, Y - 26), (X + 40, Y - 26)]), wall), fill(poly([(X + 34, Y - 68), (X + 55, Y - 98), (X + 76, Y - 68)]), roof), fill(_rr(X + 42, Y + 36, 28, 40, 13), roof)]
+    return _vec(w, h, p)
+
+
+def pottery(clay, clay2, dark, glaze, line_, w=900, h=800) -> dict:
+    """Tres piezas de barro en el torno."""
+    p = [fill(circle(w / 2, h * .92, w * .48, h * .065), dark), fill(circle(w / 2, h * .905, w * .48, h * .06), clay2)]
+
+    def pot(cx, base, prof, body, band):
+        L, R = [(cx - r, base - y) for r, y in prof], [(cx + r, base - y) for r, y in prof]
+        out = [fill(smooth(L + R[::-1], k=7), body)]
+        r, y = prof[-1]
+        out.append(fill(circle(cx, base - y, r * .94, r * .20), dark))
+        for q in band:
+            i = min(range(len(prof)), key=lambda j: abs(prof[j][1] - q))
+            a = prof[i][0] * .97
+            out.append(line(smooth([(cx + a * math.sin(t), base - q + a * .13 * math.cos(t)) for t in np.linspace(-1.45, 1.45, 9)], False), line_, 9))
+        return out
+    p += pot(w * .22, h * .90, [(60, 0), (105, 60), (122, 130), (100, 200), (62, 245), (72, 285)], glaze, (130,))
+    p += pot(w * .80, h * .90, [(70, 0), (120, 50), (138, 110), (146, 170)], clay2, (60, 100))
+    p += pot(w * .50, h * .90, [(82, 0), (142, 110), (172, 250), (150, 390), (82, 490), (62, 560), (96, 630)], clay, (180, 250, 320))
+    return _vec(w, h, p)
+
+
+def fireworks(colors, w=1080, h=900, seed=8) -> dict:
+    """Fuegos artificiales de trazos finos."""
+    g, p = np.random.default_rng(seed), []
+    for i, (x, y, r) in enumerate(((.24, .30, .25), (.74, .24, .22), (.52, .55, .20), (.10, .74, .13), (.90, .66, .15))):
+        n, c = 26, colors[i % len(colors)]
+        for k in range(n):
+            a, q = 2 * math.pi * k / n, g.uniform(.80, 1.0) * r * w
+            f = lambda u: (min(max(w * x + u * q * math.cos(a), 4), w - 4), min(max(h * y + u * q * math.sin(a), 4), h - 4))
+            p.append(line(poly([f(.34), f(.82)], False), c, 6 if k % 2 else 4))
+            p.append(fill(circle(*f(.95), 8 if k % 2 else 5), c))
+        p += [fill(circle(w * x + r * w * .20 * math.cos(t), h * y + r * w * .20 * math.sin(t), 6), colors[(i + 1) % len(colors)]) for t in np.linspace(0, 6.28, 9)[:-1]]
+    return _vec(w, h, p)
+
+
+def memphis(c1, c2, c3, c4, w=1080, h=1350, seed=11, step=150) -> dict:
+    """Estampado de formas sueltas que se repiten: círculos, zigzags, triángulos y medias lunas."""
+    g, p = np.random.default_rng(seed), []
+    cs = (c1, c2, c3, c4)
+    k = 0
+    for j in range(int(h / step) + 1):
+        for i in range(int(w / step) + 1):
+            x, y = (i + .5 + (.5 if j % 2 else 0) - .25) * step, (j + .5) * step
+            if x > w - 40 or y > h - 40 or x < 40:
+                continue
+            c, a, r = cs[k % 4], g.uniform(0, 6.28), step * .22
+            R = lambda pts: [(x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a)) for u, v in pts]
+            q = (k * 7 + j) % 5
+            if q == 0:
+                p.append(line(circle(x, y, r * .8), c, 13))
+            elif q == 1:
+                p.append(line(poly(R([(-r * 1.4, 0), (-r * .7, -r * .6), (0, r * .1), (r * .7, -r * .6), (r * 1.4, 0)]), False), c, 13))
+            elif q == 2:
+                p.append(fill(poly(R([(0, -r), (r * .9, r * .7), (-r * .9, r * .7)])), c))
+            elif q == 3:
+                t = np.linspace(0, math.pi, 16)
+                p.append(fill(poly(R([(r * math.cos(b), r * math.sin(b)) for b in t])), c))
+            else:
+                p += [fill(circle(*R([(u * r * .7, v * r * .7)])[0], 8), c) for u in (-1, 0, 1) for v in (-1, 0, 1)]
+            k += 1
+    return _vec(w, h, p)
+
+
+def swing_tag(paper, edge, hole, cord, w=800, h=1100) -> dict:
+    """Etiqueta de ropa con su cordón."""
+    p = [line(smooth([(w * .50, h * .13), (w * .30, h * .05), (w * .56, h * .01), (w * .74, h * .06), (w * .50, h * .13)], False), cord, 9)]
+    sh = lambda d: poly([(w * .24 + d, h * .055 + d), (w * .76 - d, h * .055 + d), (w - d, h * .22 + d * .5), (w - d, h - d), (d, h - d), (d, h * .22 + d * .5)])
+    p += [fill(sh(0), paper), line(sh(26), edge, 6), fill(circle(w / 2, h * .13, 32), edge), fill(circle(w / 2, h * .13, 20), hole)]
+    p.append(line(smooth([(w * .50, h * .13), (w * .66, h * .07), (w * .74, h * .0), (w * .92, h * .02)], False), cord, 9))
+    return _vec(w, h, p)
+
+
+def mug(body, shade, inner, steam, w=900, h=900) -> dict:
+    """Taza de frente con el asa a la derecha; la cara queda libre para la foto."""
+    p = [line(smooth([(w * .72, h * .40), (w * .93, h * .40), (w * .95, h * .62), (w * .88, h * .76), (w * .70, h * .76)], False), shade, 50)]
+    p.append(fill(poly([(w * .06, h * .28)] + [(w * .06, h * .84)] + [(w * .06 + w * .08 * (1 - math.cos(t)), h * .84 + h * .10 * math.sin(t)) for t in np.linspace(0, math.pi / 2, 9)] +
+                       [(w * .70 + w * .08 * math.sin(t), h * .84 + h * .10 * math.cos(t)) for t in np.linspace(0, math.pi / 2, 9)] + [(w * .78, h * .28)]), body))
+    p += [fill(circle(w * .42, h * .28, w * .36, h * .045), shade), fill(circle(w * .42, h * .285, w * .33, h * .034), inner)]
+    for x in (.30, .42, .54):
+        p.append(line(smooth([(w * x + 16 * math.sin(q * 1.4), h * (.20 - .036 * q)) for q in range(6)], False), steam, 13))
+    return _vec(w, h, p)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}

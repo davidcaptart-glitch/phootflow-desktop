@@ -161,7 +161,8 @@ def slots(v: dict, size: str, recipe: dict) -> list:
 
     def say(name, text):
         out.append({"size": size, "what": "hueco", "name": name, "level": "error", "text": text})
-    if bool(recipe.get("photo")) != any(e.get("slot") == "photo" for e in im):
+    several = sum(e.get("slot") == "photo" for e in im)
+    if bool(recipe.get("photo") or "photo" in (recipe.get("logos") or {})) != bool(several):
         say("Foto", "la receta trae foto y no hay hueco, o al revés")
     for e in im:
         if e.get("path"):
@@ -169,7 +170,7 @@ def slots(v: dict, size: str, recipe: dict) -> list:
         r = (max(e["x"], 0), max(e["y"], 0), min(e["x"] + e["w"], v["w"]) - max(e["x"], 0), min(e["y"] + e["h"], v["h"]) - max(e["y"], 0))
         if r[2] * r[3] < .86 * e["w"] * e["h"]:
             say(e["name"], "se sale mucho de la página")
-        if r[2] * r[3] < (.03 if e.get("slot") == "logo" else .08) * v["w"] * v["h"]:
+        if r[2] * r[3] < (.03 if e.get("slot") == "logo" or several > 1 else .08) * v["w"] * v["h"]:
             say(e["name"], "es demasiado pequeño")
     return out
 
