@@ -362,7 +362,7 @@ _engine = None
 
 
 def solid(path: str) -> dict:
-    """Un STEP o un archivo de FORMS, con el motor de FORMS, que ya va en su propio proceso."""
+    """Un STEP, un IGES o un archivo de FORMS, con el motor de FORMS, que ya va en su propio proceso."""
     F.check(path)
     return _forms(path) if F.ext_of(path) in F.FORMS else _step(path)
 
@@ -455,7 +455,7 @@ def _step(path: str) -> dict:
     import numpy as np
     lo = np.min([b["bbox"][0] for b in r["bodies"]], axis=0)
     hi = np.max([b["bbox"][1] for b in r["bodies"]], axis=0)
-    m = {"format": "STEP", "size_mm": (hi - lo).tolist(), "parts": len(r["bodies"]), "notes": []}
+    m = {"format": "IGES" if F.ext_of(path) in F.IGES else "STEP", "size_mm": (hi - lo).tolist(), "parts": len(r["bodies"]), "notes": []}
     return _space(sc, m, True)
 
 

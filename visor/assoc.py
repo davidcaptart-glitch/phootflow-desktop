@@ -27,7 +27,7 @@ GROUPS = (
     ("phone", "Fotos de móvil", "HEIC y AVIF", F.PHONE, True),
     ("image", "Imágenes corrientes", "JPG, PNG, WebP, TIFF…", F.IMAGE, False),
     ("svg", "Dibujos", "SVG", F.DRAWING, True),
-    ("space", "Modelos 3D", "GLB, OBJ, STL, PLY, 3MF, STEP y FORMS", F.MESH | F.SOLID, True),
+    ("space", "Modelos 3D", "GLB, OBJ, STL, PLY, 3MF, STEP, IGES y FORMS", F.MESH | F.SOLID, True),
 )
 # en Windows, cada archivo de FORMS con su nombre (D-287). En la pregunta van con los modelos 3D
 OWN = {".pfpart": "Pieza", ".pfweld": "Pieza soldada", ".pfasm": "Ensamblaje"}

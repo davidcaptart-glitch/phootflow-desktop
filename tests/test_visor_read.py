@@ -244,6 +244,16 @@ class Space(Base):
             r = R.solid(good)
             self.assertEqual(([round(v) for v in r["size"]], r["mm"], r["solid"]), ([120, 60, 80], True, True))
 
+    def test_iges(self):
+        self.assertEqual([F.kind_of("a" + e) for e in (".igs", ".IGS", ".iges")], ["solid"] * 3)
+        good = VF.step(self.at("caja.igs"))          # el formato lo dice la extensión
+        if not good:
+            self.skipTest("sin el motor de FORMS")
+        self.addCleanup(R.close)
+        r = R.solid(good)
+        self.assertEqual(([round(v) for v in r["size"]], r["mm"], r["solid"], r["format"]), ([120, 60, 80], True, True, "IGES"))
+        self.assertEqual(self.code(R.solid, self.at("roto.igs", b"esto no es un IGES")), "damaged")
+
 
 class FormsFiles(Base):
     """D-287: `.pfpart`, `.pfweld`, `.pfasm` y el `.pfform` de antes."""
