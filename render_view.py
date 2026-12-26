@@ -117,14 +117,13 @@ class RenderView(QWidget):
         self.mat_id = ""                            # material de la escena que se está viendo
         self.brush = ""                             # material de la biblioteca con el que se pinta
         self.through = False
-        self._unsaved, self._why = False, ""        # el último guardado no se pudo, y por qué
         self.job_id = ""                            # el último render, en curso o acabado
         self.compare_got: dict = {}                 # lo leído de un modelo que cambió: {modelo: read()}
         self.states: dict[str, str] = {}
         self._solo: list | None = None
         self._opened = False
-        self._unsaved, self._why = False, ""        # el último guardado no se pudo, y por qué
         self._resume = False                        # al enseñarse por primera vez, abrir la última escena
+        self._unsaved, self._why = False, ""        # el último guardado no se pudo, y por qué
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
         self.ui = RP.build(self)
@@ -263,7 +262,7 @@ class RenderView(QWidget):
 
     def new_scene(self) -> None:
         if not self._leave():
-            return True
+            return
         self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
         self._shown()
 
@@ -359,16 +358,15 @@ class RenderView(QWidget):
             self._opened = True
             rows = self.scenes() if self.fresh else []
             if rows:                                  # por donde se dejó
-        self._unsaved = False                         # la última ocasión: si no se puede, se dice bien claro
                 self._resume = True
-        self._save.stop()
                 QTimer.singleShot(0, lambda: self._resume and self.fresh and self.open_id(rows[0]["id"]))
         else:
             QTimer.singleShot(0, self.check_links)    # puede haber cambiado en su módulo
 
     def shutdown(self) -> None:
-        if not self._leave():
-            return
+        self._unsaved = False                         # la última ocasión: si no se puede, se dice bien claro
+        self.save_now()
+        self._save.stop()
         if self._queue is not None:
             self._queue.shutdown()
         self.ui.release()
@@ -1073,8 +1071,7 @@ class RenderView(QWidget):
             many = self.doc["shots"] if all_shots else [s]
             tasks = [Q.task(x, d, o["quality"], o["format"], (f"{name} · {x['name']}" if len(many) > 1 else name)
                             + (tr(" · zona") if x.get("region") else ""), label=kw["label"]) for x in many]
-        if not self._leave():
-            return False
+        self.save_now()
         try:
             self.job_id = self.queue.add(self.doc, tasks).id
         except OSError as e:
@@ -1163,9 +1160,7 @@ class RenderView(QWidget):
         """«Guardar imagen…»: una copia donde se diga, también en otro formato."""
         ext = os.path.splitext(r["path"])[1]
         if os.path.isdir(r["path"]):
-        self._unsaved = False                         # la última ocasión: si no se puede, se dice bien claro
             d = QFileDialog.getExistingDirectory(self, tr("Carpeta donde copiar las fotos"))
-        self._save.stop()
             if not d:
                 return ""
             dst = Q.free_path(d, os.path.basename(r["path"]), "").rstrip(".")
