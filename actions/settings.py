@@ -9,7 +9,7 @@ SECTIONS = (("general", "General", "inicio bienvenida nombre autoguardado idioma
             ("privacy", "Privacidad", "caras personas biometria errores"),
             ("ai", "IA y modelos", "descargar modelos onnx modo manual hibrido"),
             ("assistant", "Asistente", "mascota pula dixi vally sugerencias proactivo tono animacion sonido"),
-            ("perf", "Rendimiento", "hilos fotos a la vez calidad jpg memoria"),
+            ("perf", "Rendimiento", "hilos fotos a la vez calidad jpg memoria gráfica tarjeta"),
             ("forms", "Forms", "roscas rosca helice simplificada detallada halo 3d pieza"),
             ("account", "Cuenta y licencia", "licencia clave equipo"),
             ("modules", "Módulos y espacios", "espacios perfiles reglas memoria"),

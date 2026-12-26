@@ -250,7 +250,7 @@ class Pantalla(unittest.TestCase):
         moved = [lb for lb in self.scr.findChildren(QLabel, "ajMoved")]
         new = [lb for lb in self.scr.findChildren(QLabel, "ajNew")]
         self.assertEqual(len(moved), 5)      # nube, caras ×2, hilos, calidad
-        self.assertEqual(len(new), 32)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×2, compartir ×6, modo IA,
+        self.assertEqual(len(new), 33)    # gráfica, nombre, tableta ×3, pantallas ×2, almacenamiento ×2, compartir ×6, modo IA,
         #                                   agentes externos,
         #                                   INSIGHTS ×3 + informes de errores (D-148), asistente ×7, color ×4, roscas de Forms
 

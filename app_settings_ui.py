@@ -1465,6 +1465,13 @@ class SettingsScreen(QWidget):
                                 q.value() if q is not None else 92, str)
         g.add("Calidad del JPG de entrega", "La de Entrega/Color y B/N al exportar en Events; más = archivos más "
               "grandes", self.w_quality, "moved", key="quality")
+        import gpu
+        self.w_gpu = Toggle(gpu.enabled())
+        self.w_gpu.clicked.connect(lambda _on=False: gpu.set_enabled(self.w_gpu.isChecked()))
+        d = gpu.device()
+        self.w_gpu.setEnabled(d is not None)
+        g.add("Usar la gráfica para revelar", f"{d['name']}: solo en lo que sale más rápido y da la misma foto; si falla, sigue el procesador" if d else
+              "No se ha encontrado una gráfica que sirva para esto: trabaja el procesador, con el mismo resultado", self.w_gpu, "new", key="gpu")
         if wk is not None:
             _link_spin(self.w_workers.s, wk)
         if q is not None:
