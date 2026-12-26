@@ -261,8 +261,30 @@ class Photo:
 
 # ---------------------------------------------------------------- utilidades
 
-def list_photos(folder: str) -> list[Photo]:
+def is_apart(ph: Photo) -> bool:
+    """Una descartada que ya está en «Descartadas» (con su ruta de allí: así se abre al volver a la sesión)."""
+    return os.path.basename(os.path.dirname(ph.path)).lower() == "descartadas"
+
+
+def _apart_files(folder: str, work_dir: str, here: set) -> list[str]:
+    """Los originales de «Descartadas» que esta sesión ya analizó y que no están también en la carpeta. Lo demás que haya allí no se toca."""
+    d = os.path.join(folder, "Descartadas")
+    names = sorted(_names_in(d))
+    if not names:
+        return []
+    try:
+        with open(os.path.join(work_dir, "analisis.json"), encoding="utf-8") as f:
+            known = {os.path.splitext(k)[0].lower() for k in json.load(f)}
+    except (OSError, ValueError):
+        return []
+    here = {n.lower() for n in here}
+    return [os.path.join(d, n) for n in names if os.path.splitext(n)[0].lower() in known and n.lower() not in here
+            and os.path.splitext(n)[1].lower() in RAW_EXT | IMG_EXT]
+
+
+def list_photos(folder: str, apart: str = "") -> list[Photo]:
     """Fotos de la carpeta (sin subcarpetas). Si hay RAW+JPG con el mismo nombre, manda el RAW.
+    `apart` = carpeta de trabajo de la sesión: también las descartadas que ya se apartaron (`is_apart`), para poder recuperarlas.
 
     Con dos cámaras puede haber dos fotos con el mismo nombre (DSC0001.ARW y DSC0001.NEF): son dos, y cada una se llama
     entonces con su extensión (`DSC0001_ARW`, `DSC0001_NEF`; `_name_photos`), que es el nombre de sus archivos de salida."""
@@ -278,6 +300,8 @@ def list_photos(folder: str) -> list[Photo]:
         if ext not in RAW_EXT and OWN_OUTPUT.search(stem):
             continue
         by_stem.setdefault(stem.lower(), []).append(p)
+    for p in _apart_files(folder, apart, {fn for fn, _e in entries}) if apart else ():
+        by_stem.setdefault(os.path.splitext(os.path.basename(p))[0].lower(), []).append(p)
     groups = [_same_name_photos(files) for files in by_stem.values()]
     _name_photos(groups, folder, set(by_stem))
     return [ph for g in groups for ph in g]
@@ -3006,19 +3030,30 @@ def move_discards(photos: list[Photo], src_dir: str) -> int:
     return n
 
 
-def bring_back(photos: list[Photo], src_dir: str) -> int:
-    """Una descartada que ya se apartó y ahora se conserva: su original vuelve de «Descartadas» a la carpeta. Nunca pisa."""
+def still_apart(photos: list[Photo]) -> None:
+    """Tras `cull` y `load_review`: lo que está en «Descartadas» sigue descartado, salvo que una persona lo haya conservado."""
+    for ph in photos:
+        if is_apart(ph) and ph.keep and not (ph.reviewed or ph.live.get("keep")):
+            ph.keep, ph.reason = False, "Ya estaba en «Descartadas»"
+
+
+def bring_back(photos: list[Photo], src_dir: str, anyway: bool = False) -> int:
+    """Una descartada que ya se apartó y ahora se conserva: su original vuelve de «Descartadas» a la carpeta. Nunca pisa.
+    `anyway`: aunque siga descartada (para abrirla en otro módulo)."""
     gone, n = os.path.join(src_dir, "Descartadas"), 0
     if not os.path.isdir(gone):
         return 0
     for ph in photos:
-        if not ph.keep or os.path.exists(ph.path):
+        if not (ph.keep or anyway) or os.path.exists(ph.path) and not is_apart(ph):
             continue
+        home = []
         for p in [ph.path] + ph.extras:
-            kept = os.path.join(gone, os.path.basename(p))
-            if os.path.exists(kept) and not os.path.exists(p):
-                shutil.move(kept, p)
+            kept, back = os.path.join(gone, os.path.basename(p)), os.path.join(src_dir, os.path.basename(p))
+            if os.path.exists(kept) and not os.path.exists(back):
+                shutil.move(kept, back)
                 n += 1
+            home.append(back if os.path.exists(back) else p)
+        ph.path, ph.extras = home[0], home[1:]
     return n
 
 

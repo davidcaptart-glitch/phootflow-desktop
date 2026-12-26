@@ -17,6 +17,8 @@ revisar, recortar, estilos, «Entrégame», exportar, personas, cerrar a mitad y
 | **Un archivo que no se podía leer se trataba como descartado**: se apartaba y, con «Borrar las descartadas», se borraba | Una copia a medias o un JPG dañado en la carpeta | Se queda en su sitio y se dice cuántos son. Solo se aparta si lo descartas tú |
 | **Recuperar una descartada después de exportar daba error**: su original ya estaba en «Descartadas» | Exportar, volver a conservar una descartada y exportar | Su original vuelve a la carpeta y la foto entra en la entrega |
 | **La carpeta de un «Entrégame» no se podía poner al día** desde su página | Exportar un «Entrégame» y cambiar una de sus fotos | Aparece «Poner al día», que rehace solo esa |
+| **Al volver a abrir una sesión exportada no se veían las descartadas**: había que sacarlas a mano de «Descartadas» | Exportar con «Mover las descartadas», cerrar y abrir | Salen en el filtro «Descartadas». Si conservas una, su original vuelve a la carpeta al exportar |
+| **La ventana se paraba unos 3 segundos** la primera vez que EVENTS se quedaba quieto, al preparar STUDIO | Abrir una sesión y esperar | Se prepara a trozos: el más largo, unas décimas. Entrar por primera vez en STUDIO tarda la mitad |
 | Al volver a exportar sin cambios decía «0 archivos nuevos» | Exportar dos veces | «La entrega ya estaba al día: 171 fotos, nada que rehacer.» |
 
 Un JPG de la entrega que hayas retocado con otro programa no se pierde: si hay que rehacer esa foto, el tuyo se guarda antes en «Retiradas».
@@ -39,12 +41,9 @@ Con fotos dibujadas pequeñas y el equipo ocupado con otras pruebas a la vez: si
 
 ## Lo que falta
 
-- La primera vez que EVENTS se queda quieto con una sesión abierta, prepara STUDIO por adelantado y la ventana no responde durante unos
-  3 segundos (hasta 9 con el equipo muy cargado). Pasa una vez por cada vez que abres PhootFlow.
-- Después de exportar con «Mover las descartadas», al cerrar y volver a abrir solo aparecen las conservadas. Para recuperar una de las otras hay que
-  sacarla a mano de «Descartadas».
 - Al volver a abrir, la curva y el color comunes de la sesión se calculan con las fotos que quedan. Una foto que rehagas entonces puede variar
   muy poco respecto a las demás; no se ha medido cuánto.
+- Las descartadas de sesiones que ya abriste otra vez con una versión anterior no salen: su análisis se perdió entonces. Siguen en «Descartadas».
 - La carpeta de un «Entrégame» conserva las fotos que aceptaste aunque luego descartes alguna en la sesión.
 
 ## Lo que solo se sabrá con una sesión real

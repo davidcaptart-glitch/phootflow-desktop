@@ -217,6 +217,7 @@ class Worker(QThread):
         self.calibrate()
         E.cull(self.photos, self.st)
         rev = E.load_review(self.photos, wd)  # lo ya revisado otro día manda sobre la propuesta automática
+        E.still_apart(self.photos)
         import export_state
         export_state.keep_delivered(self.photos, self.out)
         _, n_enh = SSU.apply_rules(self.photos, self.st.smart_crop, self.st.auto_enhance)
@@ -2698,7 +2699,7 @@ class Main(QMainWindow):
                            "¿Recuperarlos para poder volver a editarlas? Se conservan la revisión y los retoques.",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes:
             self.restore_session(ask=False)
-        self.photos = E.list_photos(src)
+        self.photos = E.list_photos(src, work_dir(self.out_dir()))      # con las descartadas ya apartadas: se ven y se recuperan
         if not self.photos:
             return QMessageBox.information(self, APP, "No hay fotos RAW ni JPG en esa carpeta.")
         self.save()
@@ -4223,11 +4224,13 @@ class Shell(QMainWindow):
 
     def edit_in_studio(self, ph):
         """Desde la revisión: retocar esta foto en Studio partiendo de la edición de Events (alias de open_in)."""
+        E.bring_back([ph], self.events.src.text().strip(), anyway=True)     # apartada: vuelve a la carpeta para poder abrirla
         return self.open_in(ENV_STUDIO, ph.path, ENV_EVENTS, lambda use: self.back_to_review(ph, use),
                             init=self.events_settings(ph))
 
     def edit_in_edits(self, ph):
         """Desde la revisión: retocar esta foto en Edits partiendo de la edición de Events (alias de open_in)."""
+        E.bring_back([ph], self.events.src.text().strip(), anyway=True)
         return self.open_in(ENV_EDITS, ph.path, ENV_EVENTS, lambda use: self.back_to_review(ph, use),
                             init=self.events_settings(ph))
 

@@ -134,6 +134,31 @@ class Changes(Base):
         self.ph[1].reviewed = False                          # ya retirada: no cuenta como entregada
         self.assertEqual(ES.keep_delivered(self.ph, self.out), 0)
 
+    def test_discarded_are_listed_again_on_reopening(self):
+        import cv2
+        wd = os.path.join(self.out, ".phootflow")
+        for p in self.ph:
+            p.thumb = cv2.imencode(".jpg", np.full((20, 30, 3), 90, np.uint8))[1].tobytes()
+        E.save_session(self.ph, self.st, wd)
+        self.ph[0].keep = False
+        E.move_discards(self.ph, self.d)
+        gone = os.path.join(self.d, "Descartadas")
+        shutil.copy2(os.path.join(self.d, "A1.jpg"), os.path.join(gone, "otra.jpg"))        # ajena a la sesión: ni se mira
+        shutil.copy2(os.path.join(self.d, "A1.jpg"), os.path.join(gone, "A1.jpg"))          # también está en la carpeta: manda esa
+        self.assertEqual(len(E.list_photos(self.d)), 3)      # los demás módulos, como siempre
+        ph = E.list_photos(self.d, wd)
+        self.assertEqual([p.name for p in ph], ["A1", "A2", "A3", "A0"])
+        self.assertEqual([E.is_apart(p) for p in ph], [False] * 3 + [True])
+        self.assertEqual(E.load_session(ph, self.st, wd), 4)                                # sin analizar otra vez
+        E.still_apart(ph)
+        self.assertEqual([p.keep for p in ph], [True] * 3 + [False])
+        self.assertEqual((E.move_discards(ph, self.d), E.bring_back(ph, self.d)), (0, 0))
+        ph[3].keep = ph[3].reviewed = True
+        E.still_apart(ph)
+        self.assertEqual((ph[3].keep, E.bring_back(ph, self.d)), (True, 1))
+        self.assertEqual(ph[3].path, os.path.join(self.d, "A0.jpg"))
+        self.assertTrue(os.path.exists(ph[3].path))
+
     def test_unreadable_is_not_a_discard(self):
         bad = self.ph[1]
         bad.error, bad.keep = "no se puede leer", False

@@ -225,9 +225,18 @@ class Walk(unittest.TestCase):
         with mock.patch.object(E, "analyze", side_effect=AssertionError("se ha vuelto a analizar")):
             self.sh.open_folder(new)
             self.ready()
+        apart = [p for p in self.m.photos if E.is_apart(p)]  # las descartadas se ven, y se pueden recuperar
+        self.assertTrue(apart)
+        self.assertFalse(any(p.keep for p in apart))
+        self.assertEqual(len(self.m.photos), N)
         now = self.mine()
         self.assertEqual({k: v for k, v in was.items() if k in now}, now)
         self.assertEqual((self.export(), self.said), (set(), []))
+        x = apart[0]
+        x.keep = x.reviewed = True
+        self.assertIn(os.path.join("Entrega", "Color", x.name + ".jpg"), self.export())
+        self.assertEqual(os.path.dirname(x.path), new)
+        self.assertTrue(os.path.exists(x.path))
 
     def people(self, keep, gone):
         import people as P
