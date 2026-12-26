@@ -48,6 +48,18 @@ lo detecta y lo avisa.
 - **No está en `requirements.txt`**: añadirla (y comprobar que el build la empaqueta) lo decide David.
 - No hay que descargar nada.
 
+**Smart App Control** (comprobado aquí el 26/12/2026):
+- Su parte nativa, `_rust.pyd` (9,4 MB, OpenSSL 4.0.3 dentro), **no está firmada**, igual que la `_rawpy.pyd` de rawpy
+  0.27, que sí carga.
+- Smart App Control no mira solo la firma, también la reputación del archivo: por eso la DLL de rawpy 0.28 se bloqueó
+  y la 0.27 no.
+- `cryptography` 50.0.2 **carga bien en este PC** con Python. `Get-MpComputerStatus` dice `SmartAppControlState = Off`,
+  aunque CLAUDE.md lo da por activo: que David lo mire en Seguridad de Windows › Control de aplicaciones y navegador.
+- Si un día otra versión se bloqueara, sería lo mismo que con rawpy: fijar en requirements la versión que carga
+  (`cryptography==50.0.2`).
+- `hashlib.scrypt` (biblioteca estándar) sigue de respaldo para derivar la clave, pero el cifrado necesita
+  `cryptography`.
+
 Lo que se usaría, todo de esa biblioteca y nada inventado:
 - **AES-256-GCM** (`AESGCM`): cifrado autenticado por trozos de 1 MiB, con un nonce de 96 bits por trozo (número de trozo +
   número al azar del archivo) y la cabecera como datos asociados. Detecta cualquier cambio o archivo cortado.
