@@ -185,10 +185,12 @@ _registered: dict[str, list[str]] = {}
 
 def register(path: str) -> list[str]:
     """Registra el archivo de fuente en Qt (una vez) y devuelve sus familias ([] si no es válido)."""
+    import graphics_fonts as GF
     from PySide6.QtGui import QFontDatabase
     key = os.path.normcase(os.path.abspath(path))
     if key not in _registered:
-        fid = QFontDatabase.addApplicationFont(path) if os.path.isfile(path) else -1
+        with GF.quiet():
+            fid = QFontDatabase.addApplicationFont(path) if os.path.isfile(path) else -1
         _registered[key] = list(QFontDatabase.applicationFontFamilies(fid)) if fid >= 0 else []
     return _registered[key]
 

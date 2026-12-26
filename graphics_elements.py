@@ -17,6 +17,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontDatabase, QFont
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+import graphics_fonts
 import graphics_engine as G
 import graphics_online as O
 import ui as PUI
@@ -38,7 +39,8 @@ def register_fonts(store: O.Store, files: list[str] | None = None) -> list[str]:
     for f in files if files is not None else O.installed_font_files(store):
         key = os.path.normcase(os.path.abspath(f))
         if key not in _registered:
-            fid = QFontDatabase.addApplicationFont(f)
+            with graphics_fonts.quiet():              # sin que un selector abierto cambie la letra de lo elegido
+                fid = QFontDatabase.addApplicationFont(f)
             _registered[key] = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
         fams += _registered[key]
     return sorted(set(fams))
