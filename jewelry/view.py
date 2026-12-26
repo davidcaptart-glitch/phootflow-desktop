@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 import time
 from collections import OrderedDict
 
@@ -75,6 +76,7 @@ class JewelryView(QWidget):
         self.work, self.photo = Worker(self), Worker(self, self._release)     # lo de la pieza, y las fotos aparte: tardan más
         self._surface = self._off = None
         self._pictured = ""
+        self._unsaved, self._quiet = "", False                 # por qué no se ha podido guardar, y si hay que callarlo
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.calc_timer = QTimer(self, singleShot=True, interval=450, timeout=self._compute)
         self.setAcceptDrops(True)
@@ -133,7 +135,7 @@ class JewelryView(QWidget):
     # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
     @staticmethod
     def says(e) -> str:
-        return str(e) if isinstance(e, ValueError) else claro(e).strip("'")
+        return claro(e).strip("'")
 
     def _warn(self, text: str) -> None:
         if self.ask:
@@ -141,6 +143,32 @@ class JewelryView(QWidget):
 
     def _yes(self, text: str) -> bool:
         return not self.ask or QMessageBox.question(self, TITLE, text) == QMessageBox.Yes
+
+    AGAIN = 20000                                              # ms hasta volver a intentar guardar solo
+
+    def _not_saved(self, text: str) -> None:
+        """Se dice en grande una vez; después se sigue intentando sin molestar."""
+        first, self._unsaved = not self._unsaved, text
+        self.saved_lbl.setText("Sin guardar")
+        self.saved_lbl.setToolTip(text)
+        if first and not self._quiet:
+            self._warn(text + "\n\nLo que has hecho sigue aquí. PhootFlow lo intentará otra vez solo; no cierres hasta que se guarde.")
+        self.save_timer.start(self.AGAIN)
+
+    def _let_go(self) -> bool:
+        """Antes de poner otra joya en su lugar: la de ahora, guardada. Si no se puede, se pregunta: seguir perdería lo último."""
+        self._quiet = True                                     # el aviso es la pregunta
+        try:
+            ok = self.save_now()
+        finally:
+            self._quiet = False
+        return ok or self._yes(self._unsaved + "\n\nSi sigues, se pierde lo que has hecho desde la última vez que se guardó. ¿Seguir?")
+
+    def _last_save(self) -> None:
+        """Al cerrar PhootFlow: si no se puede guardar, se puede hacer sitio y volver a intentarlo."""
+        self._quiet = True
+        while not self.save_now() and self.ask and self._yes(self._unsaved + "\n\nSi cierras ahora, se pierde lo último. ¿Lo intento otra vez?"):
+            pass
 
     def _text(self, title: str, text: str = "") -> str:
         got, ok = QInputDialog.getText(self, TITLE, title, text=text)
@@ -222,7 +250,9 @@ class JewelryView(QWidget):
 
     # ------------------------------------------------------------------ joyas
     def projects(self) -> list[dict]:
-        return PJ.STORE.list_projects(self.cfg)
+        """Las guardadas; las dañadas van delante: no desaparecen de la lista, y al abrirlas se pueden recuperar."""
+        bad = [{"id": x["id"], "name": x["name"] or "Joya sin nombre", "what": "Está dañada: ábrela para recuperarla"} for x in PJ.STORE.damaged(self.cfg)]
+        return bad + PJ.STORE.list_projects(self.cfg)
 
     def thumb_path(self, pid: str) -> str:
         p = os.path.join(PJ.STORE.project_dir(self.cfg, pid), "vista.png")
@@ -234,7 +264,10 @@ class JewelryView(QWidget):
             self.open_project(pid)
 
     def open_doc(self, doc: dict, go: bool = True) -> None:
-        self.save_now()
+        """La pone en la ventana. Quien llama ya ha pasado por `_let_go`: aquí no se vuelve a preguntar."""
+        self.save_timer.stop()
+        self._unsaved = ""
+        self.saved_lbl.setToolTip("")
         self.doc, self.hist = doc, FH.History(doc)
         self.shop = PJ.shop_of(self.cfg, doc)
         self.version, self.check.at = "finished", ""
@@ -247,6 +280,8 @@ class JewelryView(QWidget):
             self.frame.go("design")
 
     def new_project(self, ring: dict | None = None, size: float = 54.0) -> None:
+        if not self._let_go():
+            return
         metal = self.qs.value("jewelry/metal", "") or "gold750y"
         ring = ring or PJ.START
         d = PJ.new(ring={"metal": metal, **ring, **({} if PC.ours(ring) else {"size": size})})
@@ -259,8 +294,18 @@ class JewelryView(QWidget):
         self.open_doc(d)
 
     def open_project(self, pid: str) -> bool:
+        if not self._let_go():
+            return False
         try:
-            d = PJ.STORE.load(self.cfg, pid)
+            try:
+                d = PJ.STORE.load(self.cfg, pid)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                bad = next((x for x in PJ.STORE.damaged(self.cfg) if x["id"] == pid), None)
+                if bad is None or bad["when"] is None:
+                    raise ValueError("el archivo está dañado y no hay ninguna versión guardada de esta joya.") from None
+                if not self._yes(f"El archivo de «{bad['name']}» está dañado. La última versión buena es del {time.strftime('%d-%m-%Y a las %H:%M', time.localtime(bad['when']))}. ¿La recupero? El dañado se aparta, no se borra."):
+                    return False
+                d = PJ.STORE.repair(self.cfg, pid)
             d = PJ.STORE.recover(self.cfg, pid, d, lambda: self._yes("Hay cambios de un cierre inesperado. ¿Los recupero?"))
         except (OSError, ValueError) as e:
             self._warn("No se ha podido abrir: " + self.says(e))
@@ -284,8 +329,9 @@ class JewelryView(QWidget):
         return self.open_project(got["id"])
 
     def current_path(self) -> str | None:
-        """Lo que hay abierto, para llevarlo a otro módulo."""
-        self.save_now()
+        """Lo que hay abierto, para llevarlo a otro módulo. Sin poder guardar no se lleva: sería lo de antes."""
+        if not self.save_now():
+            return None
         return PJ.STORE.path_of(self.cfg, self.doc["id"]) if self.doc else None
 
     def dragEnterEvent(self, e) -> None:
@@ -297,20 +343,24 @@ class JewelryView(QWidget):
         if p:
             self.open_path(p)
 
-    def save_now(self) -> None:
+    def save_now(self) -> bool:
+        """Guarda lo que falte. False = no se ha podido, y sigue pendiente."""
         self.save_timer.stop()
+        self.save_timer.setInterval(1200)
         if self.doc is None or self.hist is None or self.hist.saved == self.hist.cur:
-            return
+            return True
         try:
             PJ.STORE.save(self.cfg, self.doc)
             self.hist.saved = self.hist.cur
+            self._unsaved = ""
             self.saved_lbl.setText("Guardada · " + time.strftime("%H:%M"))
+            self.saved_lbl.setToolTip("")
         except OSError as e:
-            self.saved_lbl.setText("Sin guardar: " + claro(e))
-            return
+            self._not_saved("No se ha podido guardar la joya: " + claro(e))
+            return False
         look = json.dumps([self.doc["id"], self.ring], sort_keys=True)
         if look == self._pictured:                             # escribir el precio no cambia la foto del proyecto
-            return
+            return True
         self._pictured = look
         im = TR.picture(self, self.ring, 400, 420)
         if not im.isNull():
@@ -319,11 +369,12 @@ class JewelryView(QWidget):
                 PG.U.art.cache_clear()
             except OSError:
                 pass
+        return True
 
     def shutdown(self) -> None:
         self.calc_timer.stop()
         self.stage.spin(False)
-        self.save_now()
+        self._last_save()
         self.work.stop()
         self.photo.stop()
         if self._own and self.engine is not None:
@@ -338,19 +389,27 @@ class JewelryView(QWidget):
             self.commit("Cambiar el nombre")
 
     def duplicate(self) -> None:
-        self.save_now()
+        if not self._let_go():
+            return
         try:
-            self.open_doc(PJ.STORE.duplicate(self.cfg, self.doc))
-        except OSError as e:
+            d = PJ.STORE.duplicate(self.cfg, self.doc)
+        except (OSError, shutil.Error) as e:
             self._warn("No se ha podido duplicar: " + claro(e))
+            return
+        self.open_doc(d)
 
     def save_version(self) -> None:
         if self.doc is None:
             return
-        self.save_now()
+        if not self.save_now():
+            return
         name = self._text("Nombre de la versión:", time.strftime("%d-%m-%Y %H:%M")) if self.ask else "Versión"
         if name:
-            PJ.STORE.snapshot(self.cfg, self.doc, name)
+            try:
+                PJ.STORE.snapshot(self.cfg, self.doc, name)
+            except OSError as e:
+                self._warn("No se ha podido guardar la versión: " + claro(e))
+                return
             self.toast(f"Versión guardada: {name}")
 
     def versions(self) -> None:
@@ -360,7 +419,13 @@ class JewelryView(QWidget):
             return
         k = self._pick("Volver a la versión:", [f"{i + 1}. {time.strftime('%d-%m-%Y %H:%M', time.localtime(r['when']))}  {r['label']}" for i, r in enumerate(rows)])
         if k >= 0:
-            self.doc = PJ.STORE.restore_version(rows[k]["path"])
+            try:
+                old = PJ.STORE.restore_version(rows[k]["path"])
+            except (OSError, ValueError) as e:
+                self._warn("No se ha podido abrir esa versión: " + self.says(e))
+                return
+            old["log"], old["away"] = self.doc["log"], self.doc["away"]          # lo entregado, entregado está
+            self.doc = old
             self.commit("Volver a una versión")
 
     def delete(self) -> None:
@@ -386,7 +451,12 @@ class JewelryView(QWidget):
             return
         k = self._pick("Recuperar:", [f"{i + 1}. {r['name']}" for i, r in enumerate(rows)])
         if k >= 0:
-            self.open_project(PJ.STORE.restore_deleted(self.cfg, rows[k]["folder"]))
+            try:
+                PJ.STORE.restore_deleted(self.cfg, rows[k]["folder"])
+            except (OSError, ValueError) as e:
+                self._warn("No se ha podido recuperar: " + self.says(e))
+                return
+            self.open_project(rows[k]["id"])
 
     # ------------------------------------------------------------------ cambios
     @property
@@ -624,7 +694,11 @@ class JewelryView(QWidget):
         name = self._text("Cómo se llama el taller:")
         if name:
             s = SH.new(name)
-            PJ.save_shop(self.cfg, s)
+            try:
+                PJ.save_shop(self.cfg, s)
+            except OSError as e:
+                self._warn("No se ha podido guardar el taller: " + claro(e))
+                return
             self.use_shop(s)
             self.open_shop()
 

@@ -35,7 +35,7 @@ que ya no está, motor parado a mitad y cerrar mientras calcula.
 
 En una pasada de `test_forms_inplace_view`, 52 de las 308 recogidas de basura iban por un hilo de trabajo. Ahora, 0. Con
 ventanas en la basura y otro hilo trabajando, el proceso caía 3 de cada 4 veces sin el arreglo y ninguna con él. Las dos
-pruebas que caían se han repetido 9 y 8 veces con otro hilo haciendo basura sin parar: ninguna caída.
+pruebas que caían se han repetido 12 veces cada una con otro hilo haciendo basura sin parar: ninguna caída.
 
 ## Lo que falta
 

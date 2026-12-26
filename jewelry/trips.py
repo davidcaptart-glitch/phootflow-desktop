@@ -385,7 +385,8 @@ class Trips:
     def copy(self, ring: dict, name: str) -> None:
         """Otra joya con ese anillo; la de ahora queda como está."""
         v, old = self.v, self.v.doc["name"]
-        v.save_now()
+        if not v._let_go():
+            return
         d = PJ.new(name, ring)
         d["shop"] = v.doc["shop"]
         try:
