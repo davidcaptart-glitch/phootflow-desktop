@@ -534,7 +534,7 @@ Todo se hace en tu equipo, sin subir nada. Los trabajos se guardan y se limpian 
          techniques=["estampado", "DTF", "serigrafía", "bordado", "ficha técnica"], programs=["CLO 3D", "Illustrator"],
          actions=["graphics.file.to_garment", "fashion.art.image", "fashion.art.jersey", "fashion.layer.to_back",
                   "fashion.layer.update", "fashion.view.split", "fashion.file.techpack", "fashion.file.send_dtf",
-                  "fashion.file.save_image"],
+                  "fashion.file.save_image", "fashion.file.export_glb", "fashion.file.turntable"],
          summary="Lleva un logo de Graphics a una prenda, colócalo en el pecho o la espalda, elige la técnica de "
                  "cada arte y saca la ficha para el taller y los archivos para DTF.",
          result="La prenda en 3D con su arte, la ficha técnica en PDF y las zonas listas para imprimir en DTF.",
@@ -558,6 +558,8 @@ de cada arte: **DTF**, **Serigrafía** o **Bordado**.
 - **Ficha técnica…**: PDF con medidas por talla, una página por zona acotada y los avisos de cada técnica.
 - **Enviar a DTF**: las zonas a tamaño real; las de serigrafía o bordado salen sin marcar.
 - **Foto de producto**: la prenda en grande o fotos sobre blanco (frente, perfil y espalda).
+- **Exportar en 3D (GLB)…**: la prenda ya caída, con su color y su arte, para una tienda o un visor 3D.
+- **Vídeo de la prenda girando…**: una vuelta completa en MP4.
 
 ## Consejo
 Ctrl+K busca cualquier acción de Fashion (añadir rayas, ribete, quitar una capa…) y Ctrl+S guarda una versión. No hace
