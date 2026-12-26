@@ -5,7 +5,7 @@
 // Secretos (los pone David en el panel; nunca en el repositorio):
 //   STRIPE_SECRET_KEY  la misma clave restringida que `pagos` (más el permiso de escribir Refunds)
 //   ADMIN_SECRETO      HMAC para los límites y la IP de la auditoría (32 bytes al azar, en hex)
-//   ADMIN_ORIGENES     https://admin.phootflow.com
+//   ADMIN_ORIGENES     https://cuenta.phootflow.com (la página está en cuenta.phootflow.com/admin/: el mismo origen)
 //   CUENTA_WEB         https://cuenta.phootflow.com (enlace de las invitaciones founder)
 // Correo: aún sin proveedor (Brevo, D-17): `correo` = null y la invitación founder devuelve el enlace.
 // Los esquemas `identidad` y `licencia` tienen que estar en «Exposed schemas» de la API.

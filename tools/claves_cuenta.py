@@ -3,8 +3,9 @@
 La ejecuta David en su PC. Las claves se guardan en admin.env (la carpeta de datos de PhootFlow) y van al portapapeles:
 nunca se escriben en la pantalla ni en el repositorio.
 
-    python tools/claves_cuenta.py          copia las tres, para pegarlas en Supabase › Edge Functions › Secrets
-                                           (CUENTA_SECRETO y CUENTA_CRON de `cuenta`, TIENDA_SECRETO de `tienda`)
+    python tools/claves_cuenta.py          copia las cuatro, para pegarlas en Supabase › Edge Functions › Secrets
+                                           (CUENTA_SECRETO y CUENTA_CRON de `cuenta`, TIENDA_SECRETO de `tienda`,
+                                           ADMIN_SECRETO de `admin`)
     python tools/claves_cuenta.py --cron   copia solo la de la limpieza, para pegarla en Supabase › Vault
 """
 import os
@@ -13,7 +14,7 @@ import secrets
 import subprocess
 import sys
 
-NAMES = ("CUENTA_SECRETO", "CUENTA_CRON", "TIENDA_SECRETO")
+NAMES = ("CUENTA_SECRETO", "CUENTA_CRON", "TIENDA_SECRETO", "ADMIN_SECRETO")
 
 
 def ensure(path):
