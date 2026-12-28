@@ -403,15 +403,21 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         }
         const enlace = `${deps.env.web ?? ""}/founder?t=${t.token}`;
         let enviado = false;
+        let fallo = deps.correo ? "" : "correo_sin_configurar";
         if (deps.correo) {
           try {        // si el correo falla, la invitación ya está hecha: el enlace va a quien invita
             await deps.correo.enviar(invitacionFounder({ para: inv.correo, enlace, nombres: inv.nombres,
               hasta: inv.hasta, caduca }));
             enviado = true;
-          } catch { enviado = false; }
+          } catch (e) {        // solo «correo_fallo 401 clave» y parecidos; de un fallo de red, nada más que eso
+            const m = `${e instanceof Error ? e.message : ""} ${(e as { motivo?: string })?.motivo ?? "otro"}`;
+            fallo = /^correo_fallo \d{3} [a-z_]+$/.test(m) ? m : "correo_fallo red";
+          }
         }
+        if (fallo) console.error(fallo);
         await auditar("founder:" + inv.id, null, { correo: inv.correo, opciones: cuerpo.opciones ?? null,
-          hasta: inv.hasta, equipos: cuerpo.equipos ?? null, enviado });
+          hasta: inv.hasta, equipos: cuerpo.equipos ?? null, enviado,
+          ...(fallo ? { fallo } : {}) });
         // sin correo, el enlace va a quien invita (una vez: en la base solo queda la huella)
         return json(200, { founder: inv, enviado, ...(enviado ? {} : { enlace }) }, h);
       }

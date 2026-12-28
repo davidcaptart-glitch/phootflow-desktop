@@ -23,7 +23,14 @@ export function brevo(clave: string, de: string, f: typeof fetch = fetch, ms = 1
         body: JSON.stringify({ sender, to: [{ email: m.para }], subject: m.asunto, textContent: m.texto }),
         signal: AbortSignal.timeout(ms),
       });
-      if (!r.ok) throw new Error("correo_fallo " + r.status);
+      if (!r.ok) {
+        // solo el motivo, de una lista cerrada: ni la clave ni el texto de Brevo (que lleva una dirección IP)
+        const d = await r.json().catch(() => null) as { code?: string; message?: string } | null;
+        const t = String(d?.message ?? "");
+        const why = /\bIP\b/i.test(t) ? "ip_no_autorizada" : r.status === 401 ? "clave" : /sender/i.test(t) ? "remitente"
+          : r.status === 402 || /credit|quota/i.test(t) ? "cupo" : /activat/i.test(t) ? "cuenta_sin_activar" : "otro";
+        throw Object.assign(new Error("correo_fallo " + r.status), { motivo: why });
+      }
     },
   };
 }
