@@ -5,6 +5,9 @@ Un `QStackedWidget` pide el mínimo de su página más ancha, se vea o no: con R
 0 (el layout deja de contarlas) y la que se ve vuelve a su política de siempre. Vale para todo lo que se ponga en la pila
 (módulos, espacios, Library, Ajustes) y para quien cambie la página por su cuenta (`shell_panes`).
 
+Lo mismo al entrar una página nueva sin verse (un módulo que se prepara por detrás, `Shell._prewarm_try`): antes solo se
+miraba al cambiar de página, y mientras tanto su mínimo ensanchaba la ventana (de 1440 a 1843 px con STUDIO), que no vuelve sola.
+
 `watch(shell)` se engancha una vez a `shell.stack` (la llama `shell_wiring.on_switch`: la pila no existe aún cuando
 se instala lo demás)."""
 from __future__ import annotations
@@ -28,6 +31,21 @@ class _Leave(QObject):
         return False
 
 
+class _Enter(QObject):
+    """Una página recién llegada, antes de que la pila se recoloque. PySide6 6.8 no tiene `widgetAdded`; donde está, llega antes."""
+
+    def eventFilter(self, stack, ev):
+        if ev.type() == QEvent.Type.LayoutRequest:
+            fit_new(stack)
+        return False
+
+
+def fit_new(stack) -> None:
+    cur = stack.currentWidget()
+    if any(w is not cur and w.property(_KEY) is None for w in map(stack.widget, range(stack.count()))):
+        fit(stack)
+
+
 def restore(w) -> None:
     saved = w.property(_KEY)
     if saved is not None:
@@ -46,6 +64,10 @@ def watch(shell) -> None:
     stack._pf_fit = True
     stack._pf_leave = _Leave(stack)
     stack.currentChanged.connect(lambda _i: fit(stack))
+    stack._pf_enter = _Enter(stack)
+    stack.installEventFilter(stack._pf_enter)
+    if hasattr(stack, "widgetAdded"):
+        stack.widgetAdded.connect(lambda _i: fit_new(stack))
     fit(stack)
 
 
