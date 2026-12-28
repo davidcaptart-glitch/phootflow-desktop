@@ -125,6 +125,8 @@ class LoginForm(QWidget):
         self.b_new.setVisible(has_web)
         v.addWidget(UC._label("Tu contraseña va solo a tu cuenta PhootFlow y no se guarda en este equipo.", "cuFaint"))
         (self.f_pass if email else self.f_email).setFocus()
+        import cuenta_codigo_ui                       # aquí: solo hace falta al entrar
+        cuenta_codigo_ui.attach(self)                 # con móvil puesto, pide el código en este mismo sitio (D-491)
 
     def _web(self, path: str) -> None:
         url = CU.web_url(self.acc.cfg_dir, path)
