@@ -25,6 +25,7 @@ import theme as T
 BADGE_ICON = {"waves": "waves", "dots": "dots", "bulb": "bulb", "hand": "hand", "check": "check", "warn": "warn"}
 BADGE_COLOR = {"error": T.DANGER, "completed": T.OK, "waiting_approval": T.WARN}
 SIZE = 96
+BESIDE = "assistantBeside" # el marco nuevo la pone en su grupo de abajo a la derecha: encogida, va a su izquierda
 AVOID = "assistantAvoid"   # propiedad de lo que la mascota no debe tapar (los módulos la ponen en sus botones)
 CONTROLS = (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit)   # nunca debajo de la mascota
 SMALL = 30                # sobre un lienzo se encoge y baja a la barra de abajo: no tapa el dibujo
@@ -326,7 +327,16 @@ class Assistant(QWidget):
         """Encogida, en la barra de abajo y a la izquierda de sus botones. False si no hay barra o no cabe."""
         bar = next((w for w in seen if w.objectName() == DOCK), None)
         if bar is None:
-            return False
+            g = next((w for w in seen if w.property(BESIDE)), None)
+            if g is None:
+                return False
+            self.adjustSize()
+            sz = self.sizeHint()
+            self.resize(sz)
+            at = g.mapTo(p, QPoint(0, 0))
+            self.move(max(0, at.x() - sz.width() - 10), max(0, at.y() + (g.height() + SMALL) // 2 - sz.height()))
+            self.raise_()
+            return True
         kids = []
         for w in seen:
             if w.parentWidget() is bar:                  # de una etiqueta estirada cuenta su texto, no el hueco que ocupa

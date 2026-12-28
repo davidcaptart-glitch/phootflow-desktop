@@ -90,6 +90,8 @@ def _apply_input(shell, eff: str) -> None:
         EVL.set_input_mode(shell.events, eff)
     if hasattr(shell, "menus"):
         shell.menus.input.set_active(eff)
+    if getattr(shell, "history_host", None) is not None:
+        shell.history_host.bar.set_input(eff)
 
 
 def _detected(shell, eff: str) -> None:

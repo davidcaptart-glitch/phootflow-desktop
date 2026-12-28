@@ -113,6 +113,8 @@ def _texts(x: dict, note: str) -> QVBoxLayout:
 class Ctl(QObject):
     changed = Signal()
 
+    stand_in: QWidget | None = None        # el grupo del marco nuevo, encendido: el panel sale de él y no de la barra
+
     def __init__(self, shell, cfg: str):
         super().__init__(shell)
         self.shell, self.cfg = shell, cfg
@@ -580,7 +582,7 @@ class Panel(QFrame):
     def place(self) -> None:
         """Pegado a su botón, hacia arriba (o hacia abajo si se pidió desde el inicio), dentro de la pantalla."""
         self.ensurePolished()
-        anchor = self.near or self.ctl.button() or self.ctl.shell
+        anchor = self.near or self.ctl.stand_in or self.ctl.button() or self.ctl.shell
         n = len(self.rows)
         want = n * (ROW_H + 2) if n else 0
         scr = (anchor.screen() or QGuiApplication.primaryScreen()).availableGeometry()

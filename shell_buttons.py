@@ -1,15 +1,14 @@
-"""El botón de la dirección C: «la palabra y su valor» (D-497). UNA pieza para todos los que flotan.
+"""Los botones de la dirección C: UNA pieza con dos estilos (D-497). Quien los usa da datos; cómo se ven se cambia aquí.
 
-Sin dibujos: el nombre en grande (Oxanium) y debajo lo que llevas puesto (Red Hat Text): «Luz / +0,35». El valor es siempre
-un dato real: se da un texto o una función que lo lee; si no hay, solo la palabra. La esquina cortada es la de la P.
+- **Marco** (`FrameButton`): la P y el nombre, Vista, modo, Exportar, Historial, Últimos trabajos, Atajos, Colaboración. Pequeño, una
+  línea, con su dibujo; Red Hat Text. Abierto = borde del color del módulo y un fondo suave.
+- **Tarea** (`WordButton`): las de cada módulo. La palabra (Oxanium) y debajo lo que llevas puesto (Red Hat Text): «Luz / +0,35». Sin
+  dibujo. El valor es siempre un dato real: un texto o una función que lo lee; si no hay, solo la palabra. Elegida, llena del color del
+  módulo con el texto oscuro, así que se distingue también sin ver el color. **Ancho fijo:** `samples` = los pares (palabra, valor) que
+  puede llegar a enseñar.
 
-- **Color:** el del módulo o espacio al que pertenece el botón (D-496), nunca fijo: `color_of(clave)`. Lo elegido va lleno de
-  ese color con el texto oscuro y negrita, así que se distingue también sin ver el color. `primary` = el degradado de la
-  marca (Exportar).
-- **Ancho fijo:** `samples` = los pares (palabra, valor) que puede llegar a enseñar; el ancho es el del mayor y no baila.
-- Para lectores de pantalla el nombre es «palabra, valor».
-
-Quien lo use solo da datos; cómo se ve se cambia aquí."""
+El color es el del módulo o espacio al que pertenece el botón (D-496), nunca fijo: `color_of(clave)`; `primary` = el degradado de la marca
+(Exportar). La esquina cortada, abajo a la derecha, es la de la P."""
 from __future__ import annotations
 
 from typing import Callable
@@ -22,11 +21,16 @@ import brand_icons as BI
 import theme as T
 
 INK = T.CHROME                    # el texto sobre un botón lleno de color
-CUT = 12                          # la esquina cortada de un botón (la de un grupo, 16)
-SIZES = {                         # palabra, valor, alto y margen, según con qué se trabaja
-    "mouse": {"word": 17, "value": 13, "h": 42, "pad": 11},
-    "pen": {"word": 17, "value": 13, "h": 42, "pad": 11},
-    "touch": {"word": 20, "value": 15, "h": 56, "pad": 15},
+CUT = 13                          # la esquina cortada de una tarea
+SIZES = {                         # tarea: palabra, valor, alto y margen, según con qué se trabaja
+    "mouse": {"word": 19, "value": 14, "h": 54, "pad": 12},
+    "pen": {"word": 19, "value": 14, "h": 54, "pad": 12},
+    "touch": {"word": 21, "value": 16, "h": 78, "pad": 16},
+}
+FRAME = {                         # marco: letra, alto, margen (el de Exportar aparte) y dibujo
+    "mouse": {"font": 15, "h": 34, "pad": 11, "main": 16, "icon": 18},
+    "pen": {"font": 15, "h": 36, "pad": 11, "main": 16, "icon": 18},
+    "touch": {"font": 17, "h": 50, "pad": 15, "main": 22, "icon": 22},
 }
 
 
@@ -74,7 +78,190 @@ def cut_path(r: QRectF, cut: float) -> QPainterPath:
     return p
 
 
-# ---------------------------------------------------------------- el botón
+def frame_path(r: QRectF, radius: float, cut: float) -> QPainterPath:
+    """La forma del marco: esquinas redondas y la de abajo a la derecha, cortada."""
+    x0, y0, x1, y1, d = r.left(), r.top(), r.right(), r.bottom(), 2 * radius
+    p = QPainterPath(QPointF(x0 + radius, y0))
+    p.lineTo(x1 - radius, y0)
+    p.arcTo(QRectF(x1 - d, y0, d, d), 90, -90)
+    p.lineTo(x1, y1 - cut)
+    p.lineTo(x1 - cut, y1)
+    p.lineTo(x0 + radius, y1)
+    p.arcTo(QRectF(x0, y1 - d, d, d), 270, -90)
+    p.lineTo(x0, y0 + radius)
+    p.arcTo(QRectF(x0, y0, d, d), 180, -90)
+    p.closeSubpath()
+    return p
+
+
+def paint_on(w, color: str, radius: float = 9, cut: float = 0) -> None:
+    """Lo elegido en el marco: borde de 2 y un fondo suave, del color de su módulo."""
+    p = QPainter(w)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = QColor(color)
+    p.setPen(QPen(c, 2))
+    c.setAlphaF(.16)
+    p.setBrush(c)
+    r = QRectF(w.rect()).adjusted(1, 1, -1, -1)
+    p.drawPath(frame_path(r, radius, cut) if cut else frame_path(r, radius, radius * .3))
+    p.end()
+
+
+# ---------------------------------------------------------------- marco
+class FrameButton(QAbstractButton):
+    """`icon` = un dibujo de `icons` o un QPixmap (el logo del módulo). `badge` = el número o «•» de lo nuevo."""
+
+    def __init__(self, text: str = "", icon: str | QPixmap = "", tip: str = "", *, primary: bool = False, name: str = "", parent=None):
+        super().__init__(parent)
+        self.primary, self.badge, self.off = primary, "", False
+        self._icon, self._pms, self._color = icon, {}, T.ACCENT
+        self._mode, self._on, self._compact = "mouse", False, False
+        self.setText(text)
+        self.setToolTip(tip)
+        self.setAccessibleName(name or text or tip)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    def _again(self) -> None:
+        self.updateGeometry()
+        self.update()
+
+    def set_text(self, text: str) -> None:
+        if text != self.text():
+            self.setText(text)
+            self._again()
+
+    def set_icon(self, icon) -> None:
+        self._icon, self._pms = icon, {}
+        self._again()
+
+    def set_badge(self, text: str) -> None:
+        if text != self.badge:
+            self.badge = text
+            self._again()
+
+    def set_off(self, off: bool) -> None:
+        """Más apagado (Colaboración sin usar): se puede pulsar igual."""
+        if off != self.off:
+            self.off = off
+            self.update()
+
+    def set_key(self, key: str | None) -> None:
+        c = color_of(key)
+        if c != self._color:
+            self._color = c
+            self.update()
+
+    def color(self) -> str:
+        return self._color
+
+    def set_mode(self, mode: str) -> None:
+        if mode != self._mode:
+            self._mode, self._pms = mode, {}
+            self._again()
+
+    def set_compact(self, on: bool) -> None:
+        """Solo el dibujo; el nombre queda en la ayuda y para los lectores de pantalla."""
+        if on != self._compact:
+            self._compact = on
+            self._again()
+
+    def set_on(self, on: bool) -> None:
+        if on != self._on:
+            self._on = on
+            self.update()
+
+    def is_on(self) -> bool:
+        return self._on or self.isChecked()
+
+    def label(self) -> str:
+        return "" if self._compact and self._icon else self.text()
+
+    def _font(self):
+        return T.ui_font(T.UI_TEXT, FRAME[self._mode]["font"], 600 if self.primary else 500)
+
+    def _pm(self, color: str) -> QPixmap | None:
+        if not self._icon:
+            return None
+        if isinstance(self._icon, QPixmap):
+            return self._icon
+        if color not in self._pms:
+            import icons as I
+            self._pms[color] = I.pixmap(self._icon, FRAME[self._mode]["icon"], color)
+        return self._pms[color]
+
+    def sizeHint(self) -> QSize:
+        s, pm, text = FRAME[self._mode], self._pm(T.TEXT_STRONG), self.label()
+        w = 2 * (s["main"] if self.primary else s["pad"])
+        w += pm.deviceIndependentSize().width() if pm is not None else 0
+        w += QFontMetricsF(self._font()).horizontalAdvance(text) + 1 if text else 0
+        w += 8 if pm is not None and text else 0
+        w += (max(18, QFontMetricsF(self._font()).horizontalAdvance(self.badge)) + 6) if self.badge else 0
+        return QSize(int(w + .99), s["h"])
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _e):
+        s, on, ok = FRAME[self._mode], self.is_on(), self.isEnabled()
+        if on and not self.primary:
+            paint_on(self, self._color)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = QRectF(self.rect())
+        path = frame_path(r.adjusted(1, 1, -1, -1), 9, 10 if self.primary else 2.7)
+        p.setPen(Qt.NoPen)
+        hot = self.underMouse() and ok
+        if self.primary and ok:
+            g = QLinearGradient(r.topLeft(), r.topRight())
+            g.setColorAt(0, QColor(T.ACCENT_HOVER if hot else T.ACCENT))
+            g.setColorAt(1, QColor(T.VIOLET_LIGHT if hot else T.VIOLET))
+            p.setBrush(g)
+            p.drawPath(path)
+        elif hot and not on:
+            p.setBrush(QColor(T.SURFACE_3))
+            p.drawPath(path)
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(T.TEXT_STRONG), 2))
+            p.drawPath(path)
+        ink = T.WHITE if self.primary and ok else T.MUTED if not ok or (self.off and not on) else T.TEXT_STRONG
+        x, pm, text = r.left() + (s["main"] if self.primary else s["pad"]), self._pm(ink), self.label()
+        if pm is not None:
+            z = pm.deviceIndependentSize()
+            p.drawPixmap(QPointF(x, (r.height() - z.height()) / 2), pm)
+            x += z.width() + 8
+        f = self._font()
+        m = QFontMetricsF(f)
+        p.setFont(f)
+        p.setPen(QColor(ink))
+        if text:
+            room = r.right() - x - 6 - (24 if self.badge else 0)
+            t = m.elidedText(text, Qt.ElideRight, room) if m.horizontalAdvance(text) > room + 1 else text
+            p.drawText(QPointF(x, (r.height() + m.capHeight()) / 2), t)
+            x += m.horizontalAdvance(t) + 6
+        elif self.badge:
+            x -= 2
+        if self.badge == "•":
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.ACCENT))
+            p.drawEllipse(QPointF(x + 5, r.height() / 2), 4, 4)
+        elif self.badge:
+            g = T.ui_font(T.UI_TEXT, 13, 700)
+            w = max(18.0, QFontMetricsF(g).horizontalAdvance(self.badge) + 10)
+            box = QRectF(x, r.height() / 2 - 9, w, 18)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.ACCENT))
+            p.drawRoundedRect(box, 9, 9)
+            p.setFont(g)
+            p.setPen(QColor(INK))
+            p.drawText(box, Qt.AlignCenter, self.badge)
+        p.end()
+
+
+# ---------------------------------------------------------------- tarea
 class WordButton(QAbstractButton):
     def __init__(self, word: str, value: str | Callable[[], str] = "", key: str | None = None, tip: str = "", *, samples=(),
                  primary: bool = False, boxed: bool = False, wide: bool = False, pixmap: QPixmap | None = None, parent=None):

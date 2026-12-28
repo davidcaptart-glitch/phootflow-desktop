@@ -133,6 +133,8 @@ class Ctl(QObject):
     pictured = Signal(str)                                # ha llegado algo de esa ruta: su miniatura o lo que se dice de él
     noted = Signal()                                      # han llegado los avisos
 
+    stand_in: QWidget | None = None        # el grupo del marco nuevo, encendido: el panel sale de él y no de la barra
+
     def __init__(self, shell, cfg: str):
         super().__init__(shell)
         self.shell, self.cfg = shell, cfg
@@ -551,7 +553,7 @@ class Panel(QFrame):
 
     def place(self) -> None:
         """Alto fijo: al escribir, el panel no salta."""
-        anchor = self.near or self.ctl.button() or self.ctl.shell
+        anchor = self.near or self.ctl.stand_in or self.ctl.button() or self.ctl.shell
         scr = (anchor.screen() or QGuiApplication.primaryScreen()).availableGeometry()
         top = anchor.mapToGlobal(QPoint(0, 0))
         up = self.near is None

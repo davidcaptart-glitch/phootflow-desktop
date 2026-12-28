@@ -15,7 +15,7 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
-from PySide6.QtWidgets import (QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QMenu,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 import icons as I
@@ -299,6 +299,7 @@ class HistoryStrip(QFrame):
     def __init__(self, cfg_dir: str, parent=None):
         super().__init__(parent)
         self.setObjectName("hsStrip")
+        self.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota se sube encima
         self.setStyleSheet(QSS)
         self.cfg = cfg_dir
         self.env = ""
@@ -724,6 +725,24 @@ class HistoryBar(QFrame):
         h.addWidget(self.shortcuts)
         self.collab = CU.CollabButton()
         h.addWidget(self.collab)
+        app = QApplication.instance()
+        if app is not None and app.property("inputMode") in ("pen", "touch"):
+            self.set_input(app.property("inputMode"))
+
+    def set_input(self, mode: str) -> None:
+        """En Lápiz y Táctil la barra y sus botones crecen: antes, tres salían cortados."""
+        import collab_ui as CU
+        import shell_bars as SB
+        h = SB.MIN_HIT.get(mode, 0)
+        self.setFixedHeight(h + 10 if h else 32)
+        big = f"\nQPushButton {{ min-height: {h}px; height: {h}px; font-size: 14px; }}" if h else ""
+        named = big.replace("QPushButton", "QPushButton#cbBtn")
+        self.setStyleSheet(QSS + big.replace("QPushButton", "QPushButton#hsBtn"))
+        for b in (self.home, self.works, self.shortcuts):
+            b.setStyleSheet(CU.QSS + named)
+            b.setFixedHeight(h + 2 if h else 26)
+        self.collab.setStyleSheet(CU.BTN_QSS + named)
+        self.collab.set_open(self.collab.btn.isChecked())
 
     def set_narrow(self, on: bool) -> None:
         """Ventana estrecha: los botones se quedan en icono."""
@@ -740,6 +759,7 @@ class Host(QObject):
     los módulos con historial (no en Library, Ajustes ni los espacios)."""
     seenReady = Signal(object)
     SCREENS = ("library_screen", "settings_screen", "links_screen", "modules_screen", "collab_screen", "spaces")
+    frame = None         # el marco nuevo (`shell_frame.Frame`) cuando está encendido: la barra no sale y él dice dónde va la tira
     SEEN_MS = 15000      # el número de Colaboración se repasa cada 15 s (y al cambiar de archivo o de módulo)
 
     def __init__(self, shell, cfg_dir: str, column):
@@ -843,7 +863,7 @@ class Host(QObject):
         if self.propose_sheet is not None:
             self.propose_sheet.hide()
         self.to_bottom()
-        self.bar.show()
+        self.bar.setVisible(self.frame is None)
         self._sync_history()
         self.refresh()
         self.update_collab()
@@ -892,7 +912,7 @@ class Host(QObject):
         return bool(self.env) and not self.screen
 
     def refresh(self) -> None:
-        if not self.history_on() or self.bar.isHidden():
+        if not self.history_on() or (self.bar.isHidden() and self.frame is None):
             return
         try:
             from history import live as HL
@@ -1024,6 +1044,11 @@ class Host(QObject):
             return
         if not p.isVisible():
             return
+        if self.frame is not None:
+            self.fit_floating()
+            if self.strip.isVisible():
+                self.place()
+            return
         h = self._dock.layout()
         mode = "full" if self.narrow else "column" if self.collab_fits() else "over"
         if mode == "over":
@@ -1047,6 +1072,38 @@ class Host(QObject):
         if self.strip.isVisible():
             self.place()
         self._mascot()
+
+    def fit_floating(self) -> None:
+        """Con el marco nuevo, Colaboración es un panel suelto: 16 px por fuera y 8 hasta el trabajo, que se estrecha."""
+        import collab_ui as CU
+        p, box = self.collab_panel, self._dock
+        if box is None:
+            return
+        free, h = self.frame is not None, box.layout()
+        home = self.frame.root if free else box           # suelto baja hasta los grupos, también junto a la tira del Historial
+        if p.parentWidget() is not home:
+            seen = p.isVisible()
+            p.setParent(home)
+            p.setVisible(seen)
+        if p.property("docked") is free:
+            p.set_docked(not free)
+        if not p.isVisible() or not free:
+            if h.contentsMargins().right():
+                h.setContentsMargins(0, 0, 0, 0)
+            if p.isVisible():
+                self._fit_collab()
+            return
+        self.mode = "full" if self.narrow else "column" if self.collab_fits() else "over"
+        if h.indexOf(p) >= 0:
+            h.removeWidget(p)
+        self.shell.stack.setVisible(self.mode != "full")
+        h.setContentsMargins(0, 0, CU.PANEL_W + 24 if self.mode == "column" else 0, 0)
+        w = box.width() - 32 if self.mode == "full" else min(CU.PANEL_W, box.width() - 32)
+        f = self.frame
+        p.setMinimumWidth(0)
+        p.setMaximumWidth(16777215)
+        p.setGeometry(home.width() - w - 16, f.top, w, max(120, home.height() - f.top - f.low))
+        p.raise_()
 
     def _place_over(self) -> None:
         import collab_ui as CU
@@ -1072,7 +1129,7 @@ class Host(QObject):
             return True
         w = st.currentWidget()
         need = max(st.minimumSizeHint().width(), w.minimumSizeHint().width() if w is not None else 0)
-        return self._dock.width() >= need + CU.PANEL_W
+        return self._dock.width() >= need + CU.PANEL_W + (24 if self.frame is not None else 0)
 
     def _mascot(self) -> None:
         """La mascota se aparta a la izquierda del panel; con el panel a todo el ancho, se oculta."""
@@ -1116,6 +1173,9 @@ class Host(QObject):
 
     def place(self) -> None:
         """Encima de la barra, de lado a lado de la columna del Shell (hasta el panel de Colaboración si está)."""
+        if self.frame is not None:
+            self.strip.setGeometry(self.frame.strip_rect())
+            return
         g = self.bar.mapTo(self.shell, QPoint(0, 0))
         w = self.bar.width()
         if self.collab_panel.isVisible():

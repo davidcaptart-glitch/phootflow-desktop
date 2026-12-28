@@ -249,12 +249,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
 - `shell_frame.py` — **marco de la dirección C** (D-493, por trozos; estado y medidas en `docs/marco_c.md`), **apagado de fábrica**: QSettings
   `shell/marco_c` o `PHOOTFLOW_MARCO_C=1`; `shell.frame_c`, `set_on(shell, on)` en marcha. Apagado no crea nada. Encendido esconde carril,
   menús y pestañas (siguen vivos: cada botón nuevo **pulsa el de siempre**, sin estado propio) y pone grupos flotantes: la P (`ModuleBar` por
-  entorno de `derechos.ENTORNOS_APP` + menú), el nombre con lo abierto, Vista, modo y Exportar. Una vista con `marco_flota = True` ocupa
-  toda la ventana; las demás dejan una franja arriba. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
-  `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Los botones que flotan son **todos** `shell_buttons.WordButton` («la palabra y su
-  valor», D-497: sin dibujos, valor real o nada, `samples` = ancho fijo) con el color de su módulo o espacio (`color_of`, D-496; el magenta,
-  solo la P y Exportar). Letra: `theme.ui_font`/`ui_css` (Oxanium y Red Hat Text de `assets/interfaz/letra`, D-498), solo en lo que ya es
-  de la dirección C; nunca en diseños ni documentos. Pruebas en `tests/test_shell_frame.py`.
+  entorno de `derechos.ENTORNOS_APP` + menú), el nombre con lo abierto, Vista, modo y Exportar; abajo, deshacer, rehacer e Historial, y Últimos trabajos, Atajos y
+  Colaboración (pulsan `history_host.bar`, escondida; `Host.frame` coloca la tira y el panel, que apartan el trabajo). Una vista con `marco_flota = True` ocupa
+  toda la ventana; las demás dejan una franja arriba y abajo. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
+  `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Los botones, de `shell_buttons` con dos estilos (D-497):
+  `FrameButton` = marco, pequeño, una línea y con dibujo; `WordButton` = tareas de los módulos, «la palabra y su valor» (dato real o nada,
+  `samples` = ancho fijo). Color de su módulo o espacio (`color_of`, D-496; el magenta, solo la P y Exportar). Letra: `theme.ui_font`/`ui_css` (Oxanium y Red Hat Text de `assets/interfaz/letra`, D-498), solo en lo que ya es
+  de la dirección C; nunca en diseños ni documentos. Pruebas en `tests/test_shell_frame.py` y `tests/test_shell_frame_low.py`.
 - `diary_ui.py` + `diary.py` (sin Qt) + `diary_preview.py` — **«Diario»**, la tercera pantalla de inicio (D-461): los trabajos de
   `recent_works` por días y el elegido en grande. `diary.facts` = por dónde ibas («312 de 480 fotos», último cambio del historial);
   `diary.tags` = un aviso por trabajo (`collab.seen`, enlaces, entrega a medias), que solo mira; resumen del día en `<cfg>/diario.json`

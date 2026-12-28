@@ -330,8 +330,8 @@ class CollabButton(QWidget):
         self.btn.setFixedWidth(w)
         if self.state.get("badge"):
             bw = max(16, self.badge.sizeHint().width())
-            self.badge.setGeometry(w - bw - 6, (24 - 16) // 2 + 1, bw, 16)
-        self.dot.move(w - 14, 9)
+            self.badge.setGeometry(w - bw - 6, max(5, (self.btn.sizeHint().height() - 16) // 2), bw, 16)
+        self.dot.move(w - 14, max(9, (self.btn.sizeHint().height() - 8) // 2))
         self.setFixedWidth(w)
 
 

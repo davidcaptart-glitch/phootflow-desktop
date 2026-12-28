@@ -1,7 +1,6 @@
 """El marco nuevo (dirección C, D-493) sobre la ventana real: apagado no existe; encendido, cada botón pulsa el de siempre;
 se enciende y se apaga sin que cambie nada de lo abierto."""
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -9,21 +8,15 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect, QSettings, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget  # noqa: E402
 
 import derechos as D  # noqa: E402
-import entitlements as EN  # noqa: E402
 import shell_buttons as B  # noqa: E402
 import shell_frame as F  # noqa: E402
 import theme as T  # noqa: E402
-
-
-def pump(n=6):
-    for _ in range(n):
-        QApplication.processEvents()
-    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+from tests.shell_frame_case import FrameCase, pump  # noqa: E402
 
 
 class Switch(unittest.TestCase):
@@ -51,9 +44,9 @@ class Switch(unittest.TestCase):
     def test_pen_and_touch_sizes(self):
         for mode, least in (("mouse", 34), ("pen", 36), ("touch", 44)):
             d = F.dims(mode)
-            self.assertGreaterEqual(min(d["btn"], d["row"], d["mod"], B.SIZES[mode]["h"]), least, mode)
+            self.assertGreaterEqual(min(d["btn"], d["row"], B.FRAME[mode]["h"], B.SIZES[mode]["h"]), least, mode)
             self.assertGreater(d["group"], d["btn"])
-            self.assertGreaterEqual(d["mod_font"], 13)
+            self.assertEqual(d["btn"], B.FRAME[mode]["h"])
 
     def test_contrast_on_white_and_black_photos(self):
         """El texto de los grupos se lee encima de una foto blanca y de una negra (4,5 como poco)."""
@@ -119,47 +112,7 @@ class Words(unittest.TestCase):
             self.assertEqual(T.ui_families(T.UI_TITLE), list(T.UI_FALLBACK))
 
 
-class Window(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        import app as A
-        cls.cfg = tempfile.mkdtemp()
-        os.environ.pop(F.ENV_VAR, None)
-        cls.ps = [mock.patch.object(A, "CFG_DIR", cls.cfg), mock.patch.object(A.Main, "load_models", lambda s: None),
-                  mock.patch.object(A.Main, "check_update", lambda s, m: None), mock.patch.object(A.Shell, "remember_start", False)]
-        for p in cls.ps:
-            p.start()
-        A.make_app()
-        QSettings("PhootFlow", "PhootFlow").remove("shell")
-        cls.sh = A.Shell()
-        cls.sh._ent = EN.Entitlements(None)
-        cls.sh.apply_rights()
-        cls.sh.resize(1500, 900)
-        cls.sh.show()
-        pump(20)
-        cls.f = cls.sh.frame_c
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.f.set_on(False)
-        cls.sh.close()
-        for p in cls.ps:
-            p.stop()
-        shutil.rmtree(cls.cfg, True)
-
-    def setUp(self):
-        self.f.set_on(False)
-        self.sh.s.remove("shell")
-        self.sh.resize(1500, 900)
-        self.sh.switch("events")
-        self.sh.activateWindow()
-        pump()
-
-    def on(self):
-        self.f.set_on(True)
-        pump()
-        return self.f
-
+class Window(FrameCase):
     def test_off_is_the_shell_of_always(self):
         s = self.sh
         self.assertFalse(self.f.on)
@@ -345,7 +298,7 @@ class Window(unittest.TestCase):
         f.toggle("mode")
         self.assertEqual(f.pop_key, "mode")
         pump()
-        self.assertEqual(sum(not g.isHidden() for g in f.root.findChildren(F.Group) if g not in (f.left, f.right, f.bar, f.notice)), 1)
+        self.assertEqual(sum(not g.isHidden() for g in f.root.findChildren(F.Group) if g not in (f.left, f.right, f.bar, f.notice, f.low_left, f.low_right)), 1)
         QTest.mouseClick(self.sh.stack.currentWidget(), Qt.LeftButton, pos=QPoint(400, 600))
         self.assertIsNone(f.pop)
         f.toggle("p")
@@ -367,8 +320,11 @@ class Window(unittest.TestCase):
             for w in (f.b_name, f.b_view, f.b_mode):
                 self.assertEqual(w.color(), B.color_of(k))
         self.assertEqual(f.bar.buttons_["vector"].color, B.color_of("vector"))      # en la barra, cada uno el suyo
-        self.assertEqual(f.b_view.value(), "Una")
-        self.assertEqual(f.b_mode.value(), "Ratón")
+        self.assertIn("Una", f.b_view.toolTip())              # el valor, en la ayuda y para el lector de pantalla; nunca en otra línea
+        self.assertIn("Ratón", f.b_mode.accessibleName())
+        self.assertEqual({w.height() for w in f.words() if w.isVisible()}, {34})
+        for w in f.words():
+            self.assertTrue(w._icon and w.accessibleName(), w.text())          # todos con su dibujo y su nombre
         f.bar.settings.click()
         pump()
         f.refresh()
@@ -403,12 +359,12 @@ class Window(unittest.TestCase):
         pump()
         self.assertTrue(f.tucked)
         self.assertTrue(f.left.isVisible() and f.b_p.isVisible())
-        self.assertFalse(f.b_name.isVisible() or f.right.isVisible() or s.history_host.bar.isVisible())
+        self.assertFalse(f.b_name.isVisible() or f.right.isVisible() or f.low_right.isVisible())
         self.assertFalse(any(x.is_open() for x in folds))
         self.assertEqual(f.col.contentsMargins().top(), 0)
         QTest.keyClick(QApplication.focusWidget() or w, Qt.Key_Tab)
         pump()
-        self.assertTrue(f.right.isVisible() and s.history_host.bar.isVisible())
+        self.assertTrue(f.right.isVisible() and f.low_right.isVisible())
         self.assertTrue(all(x.is_open() for x in folds))
         f.tuck(True)
         f.b_p.click()                                         # sin saber la tecla: la P los trae
@@ -498,7 +454,7 @@ class Window(unittest.TestCase):
                     self.assertEqual((s.width(), s.height()), (w, h))
                 self.assertLessEqual(s.width(), max(w, 1196))          # 1196: lo que ya pedía la ventana de siempre
                 self.assertEqual(f.bar.isVisible(), s.width() >= F.PIN_MIN)
-                gs = [g.geometry() for g in (f.left, f.right, f.bar) if g.isVisible()]
+                gs = [g.geometry() for g in (f.left, f.right, f.bar, f.low_left, f.low_right) if g.isVisible()]
                 work = QRect(s.stack.mapTo(f.root, QPoint(0, 0)), s.stack.size())
                 for i, a in enumerate(gs):
                     self.assertTrue(f.root.rect().contains(a), (mode, w, i))

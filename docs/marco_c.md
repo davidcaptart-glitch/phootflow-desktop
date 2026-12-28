@@ -1,6 +1,6 @@
 # El marco nuevo (dirección C, «Tu trabajo a toda pantalla»)
 
-Decisiones D-493 y D-494. Código en `shell_frame.py`, pruebas en `tests/test_shell_frame.py`. **Apagado de fábrica.**
+Decisiones D-493 y D-494. Código en `shell_frame.py`, pruebas en `tests/test_shell_frame.py` y `tests/test_shell_frame_low.py`. **Apagado de fábrica.**
 
 ## Encenderlo
 
@@ -15,7 +15,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 | Trozo | Qué | Estado |
 |---|---|---|
 | 1 | La P (módulos, Inicio, Library, Academy, Ajustes, entorno, espacio, menús, cuenta), el nombre con lo abierto y «Seguir en», Vista, modo, Exportar, Tab, Fijar, F6 | Hecho |
-| 2 | Historial, Últimos trabajos, Atajos y Colaboración, apartando la foto; deshacer y rehacer | Por hacer |
+| 2 | Historial, Últimos trabajos, Atajos y Colaboración, apartando la foto; deshacer y rehacer | Hecho |
 | 3 | Dividida, Cuatro y ventanas sueltas con su dibujo (hoy funcionan con el de siempre) | Por hacer |
 | 4 | Lápiz al lado contrario de la mano, táctil, modos y mascota | Por hacer |
 | 5 | STUDIO entero: tareas abajo, panel, «queda solo el ajuste que tocas» | Por hacer |
@@ -23,18 +23,23 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 ## Lo que hay que saber
 
 - **Franja o flotando.** Una vista con `marco_flota = True` ocupa toda la ventana y los grupos van encima. Las demás tienen
-  botones propios arriba: se les deja una franja de 70 px para no taparlos. Hoy están todas en la franja; STUDIO será la primera en flotar.
-- La barra de abajo (Historial, Últimos trabajos, Atajos, Colaboración, Inicio) sigue siendo la de hoy hasta el trozo 2.
+  botones propios arriba: se les deja una franja de 62 px arriba y otra abajo para no taparlos. Hoy están todas en la franja; STUDIO será la primera en flotar.
+- **Lo de abajo** pulsa la barra de siempre (`history_ui.HistoryBar`, escondida pero viva) y copia su estado: abierto, número de novedades,
+  apagado. «Inicio» está en la barra de módulos. Deshacer y rehacer son `<módulo>.edit.undo`/`redo`; Events no los tiene y no salen.
+- **El trabajo se aparta.** El Historial lo levanta (`strip_h`: más baja si el módulo no cabría; nunca agranda la ventana) y Colaboración lo
+  estrecha (`Host.fit_floating`). Si el módulo no cabe al lado (1366), Colaboración va encima de su panel derecho, como hoy.
+- Por debajo de 1500 px, los botones de abajo se quedan en su dibujo. La mascota encogida se sienta a la izquierda del grupo de la derecha.
 - Con Tab, en una vista de franja, la P queda sobre la esquina de su barra; al flotar deja de pasar.
 - La barra fijada solo reserva sitio con 1280 px o más: por debajo impediría encoger la ventana.
-- **Botones** (D-497, `shell_buttons.WordButton`): la palabra y su valor, sin dibujos. Quien lo usa da palabra, valor (texto o función que
-  lo lee), clave del módulo y `samples` (lo que puede llegar a enseñar: fija el ancho). La cara se cambia solo ahí.
-- **Color** (D-496, `color_of`): el del módulo o espacio que se ve; en la barra, cada uno el suyo. Magenta: la P, Exportar, los enlaces y
-  las pantallas que no son de ningún módulo. Lo elegido va lleno y con la esquina cortada; un valor se aclara hasta leerse sobre foto blanca.
-- **Letra** (D-498, `theme.ui_font` y `ui_css`): solo en el marco por ahora. Cada módulo la toma al repartirse. No cambia la del programa ni
-  la de ningún documento; si falta el archivo, la de siempre.
-- Los grupos miden 54 (68 en táctil), no los 46 y 62 de `NORMAS_C.md`: caben dos líneas.
-- La barra de módulos sale fijada al estrenarla y ya no lleva los logos: la palabra y una raya de su color.
+- **Botones** (D-497): dos estilos en `shell_buttons`. **Marco** (`FrameButton`): pequeño, una línea y con su dibujo; el valor («Una»,
+  «Ratón») va en la ayuda, en el menú y para el lector de pantalla. **Tarea** (`WordButton`): la palabra y su valor; aún no se usa, es para
+  las tareas de los módulos (trozo 5): palabra, valor (texto o función que lo lee), clave del módulo y `samples` (fija el ancho).
+- **Forma del marco**: redonda, con la esquina de abajo a la derecha cortada (`frame_path`: 13 en los grupos, 10 en Exportar).
+- **Color** (D-496, `color_of`): lo elegido, en el del módulo o espacio que se ve; en la barra, cada uno el suyo. Magenta: la P, Exportar,
+  los enlaces y las pantallas que no son de ningún módulo.
+- **Letra** (D-498, `theme.ui_font` y `ui_css`): Red Hat Text, solo en el marco por ahora. No cambia la del programa ni la de ningún
+  documento; si falta el archivo, la de siempre. Oxanium, para tareas y títulos.
+- Dentro de la tira del Historial y de los paneles de Colaboración, Últimos trabajos y Atajos, el contenido es el de hoy, con su letra.
 - La × de «Abiertos ahora» quita de la lista, como la de las pestañas de hoy: no cierra ni borra. Events, Studio y Edits no la
   llevan porque hoy tampoco tienen pestaña propia.
 
@@ -56,9 +61,11 @@ segundo es 16,7 ms). Los grupos no se repintan ni una vez:
 
 Sin medir: escenas muy pesadas, otra tarjeta gráfica y un Mac.
 
-## Visto de paso (ya pasa hoy, con el marco apagado)
+## Visto de paso
 
-- En táctil, «Inicio», «Últimos trabajos» y «Atajos» salen cortados: la barra de abajo mide 32 px y los botones crecen. Se arregla en
-  el trozo 2, que rehace esa barra.
+- Arreglado, también con el marco apagado: en Lápiz y Táctil «Inicio», «Últimos trabajos» y «Atajos» salían cortados.
+- Sin arreglar, con el marco apagado: en Táctil las dos filas de arriba (modos, espacio, vista) también se cortan. Con el marco no salen.
+- Sin arreglar: en Táctil, los botones de dentro de la tira del Historial siguen siendo pequeños (26 px).
+- Studio › Color: el contenido del panel sale cortado por la derecha. Pasa también con el marco apagado; se verá en el trozo 5.
 
 Comprobado en Windows a 1920×1080, 1366×768 y al 125 %. Sin probar al 150 % ni en Mac.
