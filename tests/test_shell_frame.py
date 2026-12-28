@@ -1,0 +1,461 @@
+"""El marco nuevo (dirección C, D-493) sobre la ventana real: apagado no existe; encendido, cada botón pulsa el de siempre;
+se enciende y se apaga sin que cambie nada de lo abierto."""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSettings, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget  # noqa: E402
+
+import derechos as D  # noqa: E402
+import entitlements as EN  # noqa: E402
+import shell_frame as F  # noqa: E402
+import theme as T  # noqa: E402
+
+
+def pump(n=6):
+    for _ in range(n):
+        QApplication.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+class Switch(unittest.TestCase):
+    def test_off_unless_asked(self):
+        s = QSettings(os.path.join(tempfile.mkdtemp(), "x.ini"), QSettings.IniFormat)
+        with mock.patch.dict(os.environ):
+            os.environ.pop(F.ENV_VAR, None)
+            self.assertFalse(F.wanted(s))
+            s.setValue(F.KEY, True)
+            self.assertTrue(F.wanted(s))
+            os.environ[F.ENV_VAR] = "0"
+            self.assertFalse(F.wanted(s))
+            s.setValue(F.KEY, False)
+            os.environ[F.ENV_VAR] = "1"
+            self.assertTrue(F.wanted(s))
+
+    def test_environments_come_from_derechos(self):
+        order = ["events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt"]
+        for code, e in D.ENTORNOS_APP.items():
+            self.assertEqual(F.modules_of(code, order), list(e["modulos"]))
+        self.assertEqual(F.modules_of("", order), order)                       # todos juntos, sin repetir
+        self.assertEqual(F.modules_of("PF-PHO", order, "vector")[-1], "vector")  # donde estás sale siempre
+        self.assertEqual(F.modules_of("PF-PHO", order, "studio").count("studio"), 1)
+
+    def test_pen_and_touch_sizes(self):
+        self.assertEqual((F.dims("mouse")["group"], F.dims("mouse")["btn"]), (46, 34))
+        self.assertGreaterEqual(F.dims("pen")["btn"], 36)
+        self.assertEqual((F.dims("touch")["group"], F.dims("touch")["btn"]), (62, 50))
+
+    def test_contrast_on_white_and_black_photos(self):
+        """El texto de los grupos se lee encima de una foto blanca y de una negra (4,5 como poco)."""
+        def lum(c):
+            f = [v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4 for v in c]
+            return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]
+        rgb = lambda h: [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]        # noqa: E731
+        a = F.ALPHA / 255
+        for photo in (0, 1):
+            under = lum([a * c + (1 - a) * photo for c in rgb(T.SURFACE)])
+            for ink in (T.TEXT_STRONG, T.TEXT_SOFT, T.ACCENT_HOVER, T.MUTED):
+                self.assertGreaterEqual((lum(rgb(ink)) + .05) / (under + .05), 4.5, (ink, photo))
+
+
+class Window(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import app as A
+        cls.cfg = tempfile.mkdtemp()
+        os.environ.pop(F.ENV_VAR, None)
+        cls.ps = [mock.patch.object(A, "CFG_DIR", cls.cfg), mock.patch.object(A.Main, "load_models", lambda s: None),
+                  mock.patch.object(A.Main, "check_update", lambda s, m: None), mock.patch.object(A.Shell, "remember_start", False)]
+        for p in cls.ps:
+            p.start()
+        A.make_app()
+        QSettings("PhootFlow", "PhootFlow").remove("shell")
+        cls.sh = A.Shell()
+        cls.sh._ent = EN.Entitlements(None)
+        cls.sh.apply_rights()
+        cls.sh.resize(1500, 900)
+        cls.sh.show()
+        pump(20)
+        cls.f = cls.sh.frame_c
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.f.set_on(False)
+        cls.sh.close()
+        for p in cls.ps:
+            p.stop()
+        shutil.rmtree(cls.cfg, True)
+
+    def setUp(self):
+        self.f.set_on(False)
+        self.sh.s.remove("shell")
+        self.sh.resize(1500, 900)
+        self.sh.switch("events")
+        pump()
+
+    def on(self):
+        self.f.set_on(True)
+        pump()
+        return self.f
+
+    def test_off_is_the_shell_of_always(self):
+        s = self.sh
+        self.assertFalse(self.f.on)
+        self.assertTrue(s.rail.isVisible() and s.menus.isVisible() and s.tabs.isVisible())
+        self.assertEqual(self.f.col.getContentsMargins(), (0, 0, 0, 0))
+        self.assertEqual([g for g in s.findChildren(F.Group) if not g.isHidden()], [])
+
+    def test_on_and_off_leave_everything_in_place(self):
+        s = self.sh
+        order = lambda: [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (s.menus.extra, s.menus.layout())]  # noqa: E731
+        shown = lambda: [w.isHidden() for ws in order() for w in ws if w is not None]                                        # noqa: E731
+        before, seen, box, view = order(), shown(), s.tabs._notice_box, s.stack.currentWidget()
+        for _ in range(3):
+            f = self.on()
+            self.assertFalse(s.rail.isVisible() or s.menus.isVisible() or s.tabs.isVisible())
+            self.assertTrue(f.left.isVisible() and f.right.isVisible())
+            for k in ("p", "name", "view", "mode"):
+                f.open_pop(k)
+            f.open_pop("p")
+            f.set_on(False)
+            pump()
+            self.assertEqual(order(), before)
+            self.assertEqual(shown(), seen)
+            self.assertIs(s.tabs._notice_box, box)
+            self.assertIs(s.stack.currentWidget(), view)
+            self.assertEqual(s.findChildren(F.Group), [])
+
+    def test_the_window_menu_brings_back_the_old_look(self):
+        s = self.sh
+        menu = next(a.menu() for a in s.menus.menubar.actions() if a.text() == "Ventana")
+        back = lambda: [a for a in menu.actions() if a.text() == "Volver a la imagen de siempre"]      # noqa: E731
+        self.assertEqual(back(), [])                          # apagado, el menú de siempre
+        F.set_on(s, True)
+        pump()
+        back()[0].trigger()
+        pump()
+        self.assertFalse(self.f.on)
+        self.assertFalse(F.wanted(s.s))
+        self.assertEqual(back(), [])
+
+    def test_module_bar_uses_the_same_door(self):
+        s, f = self.sh, self.on()
+        f.toggle("p")
+        self.assertTrue(f.bar.isVisible() and f.pop.isVisible())
+        f.bar.buttons_["vector"].click()
+        pump()
+        self.assertEqual(s.env, "vector")
+        self.assertIsNone(f.pop)                              # al entrar se cierra
+        self.assertFalse(f.bar.isVisible())
+        self.assertTrue(f.bar.buttons_["vector"].isChecked())
+        with mock.patch.object(s, "switch", return_value=False) as sw:
+            f.bar.buttons_["studio"].click()
+            sw.assert_called_with("studio")                   # la puerta de siempre; no entra
+        self.assertTrue(f.bar.buttons_["vector"].isChecked())
+        self.assertFalse(f.bar.buttons_["studio"].isChecked())
+
+    def test_library_academy_settings_and_home(self):
+        import shell_welcome_host as WH
+        s, f = self.sh, self.on()
+        f.bar.library.click()
+        pump()
+        self.assertIs(s.stack.currentWidget(), s.library_screen)
+        self.assertTrue(f.bar.library.property("on"))
+        self.assertIn("Library", f.b_name.accessibleName())
+        f.bar.settings.click()
+        pump()
+        self.assertIs(s.stack.currentWidget(), s.settings_screen)
+        f.bar.home.click()
+        pump()
+        self.assertTrue(WH.is_shown(s))
+        with mock.patch.object(s, "open_academy"):
+            got = []
+            s.rail.academy.connect(lambda: got.append(1))
+            f.bar.academy.click()
+            self.assertEqual(got, [1])
+
+    def test_environment_filters_without_closing(self):
+        s, f = self.sh, self.on()
+        s.switch("graphics")
+        f.toggle("p")
+        names = [a.text() for a in f.env_menu().actions() if a.text()]
+        self.assertEqual(names[1:5], [e["nombre"] for e in D.ENTORNOS_APP.values()])
+        self.assertTrue(all(not a.isEnabled() for a in f.env_menu().actions() if a.text().startswith(F.SOON)))
+        f.set_environment("PF-PHO")
+        pump()
+        vis = [k for k, b in f.bar.buttons_.items() if not b.isHidden()]
+        self.assertEqual(set(vis), {*D.ENTORNOS_APP["PF-PHO"]["modulos"], "graphics"})
+        self.assertEqual(s.env, "graphics")
+        self.assertEqual(f.c_env.full, "Photography")
+        f.set_environment("")
+        self.assertEqual(sum(not b.isHidden() for b in f.bar.buttons_.values()), len(s.env_btn))
+
+    def test_p_menu_has_all_the_old_menus_and_the_account(self):
+        s, f = self.sh, self.on()
+        f.toggle("p")
+        pump()
+        old = [a.text() for a in s.menus.menubar.actions() if a.isVisible()]
+        self.assertEqual(list(f.menu_rows), old)
+        self.assertTrue(f.pop.isAncestorOf(s.user.button))
+        f.menu_rows["Archivo"].click()
+        m = QApplication.activePopupWidget()
+        self.assertIsNotNone(m)
+        self.assertIn("Salir", [a.text() for a in m.actions()])
+        m.close()
+
+    def test_name_lists_open_work_and_next_steps(self):
+        s, f = self.sh, self.on()
+        s.switch("graphics")
+        s.switch("vector")
+        pump()
+        f.toggle("name")
+        self.assertIn("graphics", f.open_rows)
+        self.assertTrue(f.open_rows["vector"].property("on"))
+        self.assertEqual(list(f.next_rows), s.tabs.next_keys)
+        for r in f.open_rows.values():
+            self.assertGreaterEqual(r.height(), 50)
+        f.open_rows["graphics"].click()
+        pump()
+        self.assertEqual(s.env, "graphics")
+        f.toggle("name")
+        f._close_tab("vector")
+        pump()
+        self.assertNotIn("vector", s.tabs.tabs)
+        self.assertIsNotNone(s.made("vector"))                # no se cierra nada
+
+    def test_looking_never_creates_a_module(self):
+        s, f = self.sh, self.on()
+        gone = next((k for k in s.LAZY_VIEWS if s.made(k) is None), None)
+        if gone is None:
+            self.skipTest("todos los módulos están ya creados")
+        s.tabs.set_route([gone])
+        f.toggle("name")
+        self.assertIn(gone, f.open_rows)
+        self.assertIsNone(s.made(gone))
+
+    def test_view_mode_and_export(self):
+        s, f = self.sh, self.on()
+        f.toggle("view")
+        self.assertTrue(f.view_cards["one"].isChecked())
+        f.view_cards["split"].click()
+        pump()
+        self.assertEqual(s.panes.host.mode(), "split")
+        self.assertTrue(f.left.isVisible())
+        s.panes.set_mode("one")
+        pump()
+        f.toggle("view")
+        self.assertTrue(f.c_windows.isEnabled())
+        with mock.patch.object(s.detach, "detach") as dt:
+            f.c_detach.click()
+            dt.assert_called_once()
+        got = []
+        s.rail.export_clicked.disconnect()
+        s.rail.export_clicked.connect(lambda: got.append(1))
+        f.b_export.click()
+        self.assertEqual(got, [1])
+
+    def test_input_and_ai_modes(self):
+        import ai_mode as AM
+        s, f = self.sh, self.on()
+        f.toggle("mode")
+        self.assertTrue(f.ai_cards[AM.get(s.s)].isChecked())
+        f.input_cards["touch"].click()
+        pump()
+        self.assertEqual(s.menus.input.mode, "touch")
+        self.assertEqual(f.left.height(), 62)
+        f.toggle("mode")
+        self.assertGreaterEqual(min(b.height() for b in f.input_cards.values()), 44)
+        f.input_cards["auto"].click()
+        pump()
+        self.assertEqual(f.left.height(), 46)
+        f.toggle("mode")
+        f.ai_cards["manual"].click()
+        self.assertEqual(AM.get(s.s), "manual")
+        s.menus.input.set_mode("mouse", emit=True)
+        s.menus.input.set_mode("auto", emit=True)
+
+    def test_only_one_thing_open_and_a_click_outside_closes_it(self):
+        f = self.on()
+        f.toggle("view")
+        f.toggle("mode")
+        self.assertEqual(f.pop_key, "mode")
+        pump()
+        self.assertEqual(sum(not g.isHidden() for g in f.root.findChildren(F.Group) if g not in (f.left, f.right, f.bar, f.notice)), 1)
+        QTest.mouseClick(self.sh.stack.currentWidget(), Qt.LeftButton, pos=QPoint(400, 600))
+        self.assertIsNone(f.pop)
+        f.toggle("p")
+        QTest.keyClick(self.sh, Qt.Key_Escape)
+        self.assertIsNone(f.pop)
+
+    def test_pin_makes_room(self):
+        s, f = self.sh, self.on()
+        x0 = s.stack.mapTo(s, QPoint(0, 0)).x()
+        f.toggle("p")
+        f.bar.pin.click()
+        f.close_pop()
+        pump()
+        self.assertTrue(f.bar.isVisible())
+        self.assertGreaterEqual(s.stack.mapTo(s, QPoint(0, 0)).x(), f.bar.geometry().right())
+        f.set_on(False)
+        f.set_on(True)                                        # se recuerda
+        pump()
+        self.assertTrue(f.bar.isVisible())
+        f.bar.pin.click()
+        pump()
+        self.assertFalse(f.bar.isVisible())
+        self.assertEqual(s.stack.mapTo(s, QPoint(0, 0)).x(), x0)
+
+    def test_tab_hides_all_but_the_p(self):
+        s, f = self.sh, self.on()
+        w = s.stack.currentWidget()
+        w.setFocus()
+        folds = [x for x in w.fold_panels if x.is_open()]
+        QTest.keyClick(QApplication.focusWidget() or w, Qt.Key_Tab)
+        pump()
+        self.assertTrue(f.tucked)
+        self.assertTrue(f.left.isVisible() and f.b_p.isVisible())
+        self.assertFalse(f.b_name.isVisible() or f.right.isVisible() or s.history_host.bar.isVisible())
+        self.assertFalse(any(x.is_open() for x in folds))
+        self.assertEqual(f.col.contentsMargins().top(), 0)
+        QTest.keyClick(QApplication.focusWidget() or w, Qt.Key_Tab)
+        pump()
+        self.assertTrue(f.right.isVisible() and s.history_host.bar.isVisible())
+        self.assertTrue(all(x.is_open() for x in folds))
+        f.tuck(True)
+        f.b_p.click()                                         # sin saber la tecla: la P los trae
+        self.assertFalse(f.tucked)
+
+    def test_tab_stays_with_text_and_with_a_canvas_that_wants_it(self):
+        s, f = self.sh, self.on()
+        w = s.stack.currentWidget()
+        e = QLineEdit(w)
+        e.show()
+        s.activateWindow()
+        e.setFocus()
+        pump()
+        self.assertIs(QApplication.focusWidget(), e)
+        QTest.keyClick(e, Qt.Key_Tab)
+        self.assertFalse(f.tucked)
+        e.deleteLater()
+
+        class Canvas(QWidget):
+            got = 0
+
+            def event(self, ev):
+                if ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and ev.key() == Qt.Key_Tab:
+                    self.got += ev.type() == QEvent.KeyPress
+                    ev.accept()
+                    return True
+                return super().event(ev)
+        c = Canvas(w)
+        c.setFocusPolicy(Qt.StrongFocus)
+        c.show()
+        c.setFocus()
+        QTest.keyClick(c, Qt.Key_Tab)
+        self.assertFalse(f.tucked)
+        self.assertEqual(c.got, 1)
+        c.deleteLater()
+
+    def test_tab_moves_the_focus_in_settings(self):
+        f = self.on()
+        f.bar.settings.click()
+        pump()
+        QTest.keyClick(self.sh, Qt.Key_Tab)
+        self.assertFalse(f.tucked)
+
+    def test_groups_with_the_keyboard(self):
+        s, f = self.sh, self.on()
+        f.next_group(1)
+        self.assertIs(QApplication.focusWidget(), f.b_p)
+        QTest.keyClick(f.b_p, Qt.Key_Right)
+        self.assertIs(QApplication.focusWidget(), f.b_name)
+        f.next_group(1)
+        self.assertTrue(f.right.isAncestorOf(QApplication.focusWidget()))
+        f.b_view.setFocus()
+        QTest.keyClick(f.b_view, Qt.Key_Return)
+        self.assertEqual(f.pop_key, "view")
+        f.next_group(-1)
+        self.assertTrue(f.pop.isAncestorOf(QApplication.focusWidget()))
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key_Escape)
+        self.assertIs(QApplication.focusWidget(), f.b_view)   # vuelve a quien lo abrió
+        s.switch("edits")
+        pump()
+        self.assertFalse(f._keys[1].isEnabled())              # Mayús+F6 es «Calar» en Edits
+
+    def test_every_icon_button_says_its_name(self):
+        f = self.on()
+        for k in ("p", "name", "view", "mode"):
+            f.open_pop(k)
+            pump()
+            for g in f.groups():
+                for b in g.buttons():
+                    if not f.extras_has(b):
+                        self.assertTrue(b.accessibleName() or b.text(), (k, b.objectName()))
+
+    def test_nothing_overlaps_or_grows_the_window(self):
+        """Franja: ningún grupo pisa la zona de trabajo ni a otro, también en 1366 y en táctil."""
+        s, f = self.sh, self.on()
+        f.set_pinned(True)
+        for mode in ("mouse", "touch"):
+            s.menus.input.set_mode(mode, emit=True)
+            for w, h in ((1920, 1080), (1366, 768), (1093, 614)):          # la última: 1366 al 125 %
+                for _ in range(2):                                     # la barra fijada suelta su sitio al estrechar
+                    s.resize(w, h)
+                    f.refresh()
+                    pump()
+                if w > 1100:
+                    self.assertEqual((s.width(), s.height()), (w, h))
+                self.assertLessEqual(s.width(), max(w, 1196))          # 1196: lo que ya pedía la ventana de siempre
+                self.assertEqual(f.bar.isVisible(), s.width() >= F.PIN_MIN)
+                gs = [g.geometry() for g in (f.left, f.right, f.bar) if g.isVisible()]
+                work = QRect(s.stack.mapTo(f.root, QPoint(0, 0)), s.stack.size())
+                for i, a in enumerate(gs):
+                    self.assertTrue(f.root.rect().contains(a), (mode, w, i))
+                    self.assertFalse(a.intersects(work), (mode, w, i))
+                    self.assertFalse(any(a.intersects(b) for b in gs[i + 1:]), (mode, w, i))
+                for k in ("p", "name", "view", "mode"):
+                    f.open_pop(k)
+                    pump()
+                    self.assertTrue(f.root.rect().contains(f.pop.geometry()), (mode, w, k))
+        s.menus.input.set_mode("auto", emit=True)
+
+    def test_a_view_that_floats_takes_the_whole_window(self):
+        s, f = self.sh, self.on()
+        w = s.stack.currentWidget()
+        w.marco_flota = True
+        try:
+            f.refresh()
+            pump()
+            self.assertEqual(s.stack.mapTo(f.root, QPoint(0, 0)), QPoint(0, 0))
+            self.assertEqual(f.left.pos(), QPoint(16, 16))
+            self.assertTrue(f.left.isVisible())
+            self.assertIsNot(f.root.childAt(f.left.geometry().center()), None)
+            under = f.root.childAt(QPoint(f.left.x() + 40, f.left.geometry().bottom() + 8))      # en la sombra
+            self.assertNotIsInstance(under, F.Shade)           # el ratón la atraviesa
+        finally:
+            del w.marco_flota
+
+    def test_notices_get_their_own_group(self):
+        s, f = self.sh, self.on()
+        s.tabs.set_notice(QLabel("La IA ha terminado"))
+        pump()
+        self.assertTrue(f.notice.isVisible())
+        self.assertFalse(f.notice.geometry().intersects(f.right.geometry()))
+        f.set_on(False)
+        pump()
+        self.assertEqual(s.tabs._notice_box.count(), 1)       # vuelve a las pestañas
+        f.set_on(True)
+        s.tabs.set_notice(None)
+        pump()
+        self.assertFalse(f.notice.isVisible())
+
+
+if __name__ == "__main__":
+    unittest.main()

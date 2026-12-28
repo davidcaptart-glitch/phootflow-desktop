@@ -872,6 +872,12 @@ def add_spaces_screen(shell) -> None:
         view = made(shell, env)
         if view is not None:
             view_built(shell, env, view)
+    try:   # el marco nuevo, dirección C (D-493): apagado de fábrica (shell_frame.KEY); aquí ya existe la zona de trabajo
+        import shell_frame as SFR
+        SFR.install(shell)
+    except Exception:
+        import traceback
+        traceback.print_exc()
 
 
 def made(shell, env: str):

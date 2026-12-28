@@ -246,6 +246,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   QSettings, y la cambia después). `shell_welcome` (sin Qt: opciones, recientes, perfiles), `shell_welcome_ui` (las
   tres vistas) y `shell_welcome_host` (enganche); «Bienvenida» en ⚙ › Pantalla al abrir. Pruebas en
   `tests/test_shell_welcome.py`.
+- `shell_frame.py` — **marco de la dirección C** (D-493, por trozos; estado y medidas en `docs/marco_c.md`), **apagado de fábrica**: QSettings
+  `shell/marco_c` o `PHOOTFLOW_MARCO_C=1`; `shell.frame_c`, `set_on(shell, on)` en marcha. Apagado no crea nada. Encendido esconde carril,
+  menús y pestañas (siguen vivos: cada botón nuevo **pulsa el de siempre**, sin estado propio) y pone grupos flotantes: la P (`ModuleBar` por
+  entorno de `derechos.ENTORNOS_APP` + menú), el nombre con lo abierto, Vista, modo y Exportar. Una vista con `marco_flota = True` ocupa
+  toda la ventana; las demás dejan una franja arriba. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
+  `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Pruebas en `tests/test_shell_frame.py`.
 - `diary_ui.py` + `diary.py` (sin Qt) + `diary_preview.py` — **«Diario»**, la tercera pantalla de inicio (D-461): los trabajos de
   `recent_works` por días y el elegido en grande. `diary.facts` = por dónde ibas («312 de 480 fotos», último cambio del historial);
   `diary.tags` = un aviso por trabajo (`collab.seen`, enlaces, entrega a medias), que solo mira; resumen del día en `<cfg>/diario.json`

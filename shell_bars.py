@@ -267,6 +267,7 @@ class SessionTabs(QFrame):
     activated = Signal(str)
     session_clicked = Signal()
     view_mode = Signal(str)
+    changed = Signal()       # cambia el nombre, lo abierto, «Seguir en» o el aviso (lo escucha `shell_frame`)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -388,6 +389,7 @@ class SessionTabs(QFrame):
 
     def set_session(self, name: str) -> None:
         self.pill.setText(name or "Abrir carpeta…")
+        self.changed.emit()
 
     def reset(self) -> None:
         """Sesión nueva: sin recorrido ni pestañas de documento."""
@@ -437,6 +439,7 @@ class SessionTabs(QFrame):
             old.deleteLater()
         self.follow.setVisible(bool(items))
         self.next_keys = [k for k, _ in items]
+        self.changed.emit()
 
     def show_module(self, key: str, title: str = "") -> None:
         """Entrar en un módulo: entra en el recorrido; si tiene documento propio con nombre, su pestaña."""
@@ -452,6 +455,7 @@ class SessionTabs(QFrame):
             c.set_current(k == key)
         for k, t in self.tabs.items():
             t.set_active(k == key)
+        self.changed.emit()
         on_session = key in NAMES and key not in self.tabs
         self.session.setProperty("active", on_session)
         self.session.style().unpolish(self.session)
@@ -473,6 +477,7 @@ class SessionTabs(QFrame):
             c.set_current(False)
         for k, tb in self.tabs.items():
             tb.set_active(k == key)
+        self.changed.emit()
         self.session.setProperty("active", False)
         self.session.style().unpolish(self.session)
         self.session.style().polish(self.session)
@@ -496,12 +501,14 @@ class SessionTabs(QFrame):
                 for t in texts:
                     t.LEAST = ElidedLabel.LEAST
                     t.updateGeometry()
+        self.changed.emit()
 
     def set_title(self, key: str, title: str) -> None:
         t = self.tabs.get(key)
         if t is not None:
             t.name.setText(title or NAMES.get(key, key))
             t.setToolTip(f"{NAMES.get(key, key)} · {title}" if title else NAMES.get(key, key))
+        self.changed.emit()
 
     def remove(self, key: str, emit: bool = True) -> None:
         t = self.tabs.pop(key, None)
@@ -510,6 +517,7 @@ class SessionTabs(QFrame):
         self._tabs_box.removeWidget(t)
         t.hide()
         t.deleteLater()
+        self.changed.emit()
 
     def add_right(self, w: QWidget) -> None:
         self.right.addWidget(w)
