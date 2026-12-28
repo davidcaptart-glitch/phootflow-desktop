@@ -807,7 +807,7 @@ class AssetPanel(QScrollArea):
         env = self.win.module_for(a)
         self.b_open.setText(f"Abrir en {MODULE_NAME.get(env, env.title())}" if env else "Abrir")
         if env in BI.GRADIENT:
-            self.b_open.setIcon(QIcon(BI.pixmap(env, 16)))
+            self.b_open.setIcon(QIcon(BI.pixmap(env, 16, env=BI.env_of_work(env, str(a.get("path") or "")))))
         else:
             self.b_open.setIcon(IC.icon("open", 16))
         self.link.setText({"modified": "Cambió desde que se añadió.",

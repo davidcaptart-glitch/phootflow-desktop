@@ -190,10 +190,27 @@ def _space_svg(space: str, size: int, muted: bool) -> str:
 
 
 _CACHE: dict = {}
+SCHEME = None        # el marco nuevo, encendido: dice en qué entorno se pinta cada logo (`shade`) y cada trabajo (`work_env`); None = los de siempre
+
+
+def env_now(module: str) -> str:
+    try:
+        return SCHEME.shade(module) if SCHEME is not None and module in GRADIENT else ""
+    except RuntimeError:                       # la ventana ya se ha cerrado
+        return ""
+
+
+def env_of_work(module: str, path: str = "") -> str:
+    """El entorno en que se trabajó (o el de la casa del módulo), para su logo."""
+    try:
+        return SCHEME.work_env(module, path) if SCHEME is not None and module in GRADIENT else ""
+    except RuntimeError:
+        return ""
 
 
 def pixmap(module: str, size: int, muted: bool = False, dpr: float = 2.0, opacity: float = 1.0, env: str = ""):
     """QPixmap nítido (pintado a `size`·`dpr`); `opacity` < 1 = atenuado (módulo no elegido en el carril)."""
+    env = env or env_now(module)
     key = (module, size, muted, dpr, opacity, env)
     if key not in _CACHE:
         from PySide6.QtCore import QByteArray, Qt

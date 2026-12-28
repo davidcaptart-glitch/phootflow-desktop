@@ -83,19 +83,26 @@ class Elide(QLabel):
         self.setToolTip(self.text() if t != self.text() else "")
 
 
-def picture(icon: str, size: int, dim: bool = False) -> QPixmap:
+def picture(icon: str, size: int, dim: bool = False, env: str = "") -> QPixmap:
     """El logo del sitio, o uno de los iconos sueltos."""
     if icon in ICONS or icon not in K.ENVS and icon != K.LIBRARY and not icon.startswith("ws:"):
         return I.pixmap(icon, size, T.MUTED if dim else T.ACCENT_HOVER)
     if icon == K.LIBRARY:
         return I.pixmap("library", size, T.MUTED if dim else T.ACCENT_HOVER)
     import shell_welcome_ui as WU
-    return WU.icon_pixmap(icon, size, dim)
+    return WU.icon_pixmap(icon, size, dim, env)
 
 
-def _pic(icon: str, size: int, dim: bool = False) -> QLabel:
+def _env(x: dict) -> str:
+    """El entorno del trabajo que abre un atajo; si solo va a una pantalla, el de la casa del módulo."""
+    import brand_icons as BI
+    st = x.get("start") or {}
+    return BI.env_of_work(x["icon"], str(st.get("value") or "") if st.get("kind") == "file" else "")
+
+
+def _pic(icon: str, size: int, dim: bool = False, env: str = "") -> QLabel:
     lb = QLabel()
-    lb.setPixmap(picture(icon, size, dim))
+    lb.setPixmap(picture(icon, size, dim, env))
     lb.setFixedSize(size, size)
     return lb
 
@@ -410,7 +417,7 @@ class Row(QFrame):
         h.setSpacing(8)
         self.grip = _Grip(self)
         h.addWidget(self.grip)
-        h.addWidget(_pic(x["icon"], 26, locked))
+        h.addWidget(_pic(x["icon"], 26, locked, _env(x)))
         h.addLayout(_texts(x, note), 1)
         if locked:
             h.addWidget(QLabel("🔒"))
@@ -671,7 +678,7 @@ def _tile(ctl: Ctl, x: dict, flat: bool = False) -> QFrame:
     h = QHBoxLayout(r)
     h.setContentsMargins(*((8, 6, 8, 6) if flat else (12, 9, 12, 9)))
     h.setSpacing(10)
-    h.addWidget(_pic(x["icon"], 22 if flat else 30, locked))
+    h.addWidget(_pic(x["icon"], 22 if flat else 30, locked, _env(x)))
     if flat:
         h.addWidget(Elide(x["name"], "scName"), 3)
         sub = Elide(("🔒  " if locked else "") + (note or K.line(x)), "scSub", right=True)
@@ -1067,7 +1074,7 @@ class Editor(QDialog):
         h = QHBoxLayout(r)
         h.setContentsMargins(12, 9, 12, 9)
         h.setSpacing(11)
-        h.addWidget(_pic(x["icon"], 30))
+        h.addWidget(_pic(x["icon"], 30, env=_env(x)))
         h.addLayout(_texts(x, ""), 1)
         self.tile_box.addWidget(r)
         self.tile_box.addWidget(WU._label("", "wcFaint"), 1)

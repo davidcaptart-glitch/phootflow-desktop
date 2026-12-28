@@ -647,7 +647,9 @@ class Frame(QObject):
         if on == self.on:
             return
         self.on = on
+        BI.SCHEME = self if on else None
         (self._build if on else self._drop)()
+        self._home_logos()
 
     def _build(self) -> None:
         s = self.shell
@@ -914,6 +916,7 @@ class Frame(QObject):
             return
         import shell_wiring as SW
         s, e = self.shell, environments()[code]
+        old = self.environment()
         s.s.setValue(ENV_KEY, code)
         s.s.setValue(SPACE_KEY, "")
         ws = self._at = SW.current_space(s)
@@ -921,8 +924,16 @@ class Frame(QObject):
             back = next((m for m in reversed(self._recent) if m in e["modulos"] and s.made(m) is not None), "")
             if not (back and s.switch(back)):
                 self.go_home()
+        elif old != code:
+            self._home_logos()
         self.refresh()
         self._reopen("p")
+
+    def _home_logos(self) -> None:
+        """Los logos de Inicio se ponen al montarla: con otro entorno (o al encender y apagar), otra vez si está a la vista."""
+        scr = getattr(self.shell, "welcome", None)
+        if scr is not None and scr.isVisible():
+            scr.rebuild()
 
     # en qué entorno se trabajó cada cosa: {«módulo|ruta»: entorno}, en este equipo
     def _notes_file(self) -> str:

@@ -95,12 +95,12 @@ def _rounded(pm: QPixmap, r: float) -> QPixmap:
     return out
 
 
-def icon_pixmap(name: str, size: int = 28, dim: bool = False) -> QPixmap:
+def icon_pixmap(name: str, size: int = 28, dim: bool = False, env: str = "") -> QPixmap:
     """Logo de un módulo («events»), de un espacio («ws:tattoo»), Academy o «print» (producción)."""
     try:
         import brand_icons as BI
         if name in BI.GRADIENT:
-            return BI.pixmap(name, size, muted=dim)
+            return BI.pixmap(name, size, muted=dim, env=env)
         if name.startswith("ws:"):
             import shell_spaces as SS
             import workspaces.registry as R
@@ -456,18 +456,19 @@ class WelcomeScreen(QWidget):
         if base is not None:
             import recent_works_ui as RWU
             RWU.rounded(p, base, QRect(0, 0, w, h), 0)
-        else:
+        import brand_icons as BI
+        env = BI.env_of_work(r.icon, r.path)
+        if base is None:
             try:
-                import brand_icons as BI
                 mod = r.icon if r.icon in BI.GRADIENT else "events"
-                a, b = BI.GRADIENT[mod]
+                a, b = BI.tones(mod, env or BI.env_now(mod))[1:]
             except Exception:
                 a, b = T.ACCENT, T.VIOLET
             g = QLinearGradient(0, 0, w, h)
             g.setColorAt(0, QColor(b).darker(160))
             g.setColorAt(1, QColor(a).darker(260))
             p.fillRect(0, 0, w, h, g)
-        p.drawPixmap(*((8, 8, icon_pixmap(r.icon, 20)) if h > 40 else (3, 3, icon_pixmap(r.icon, 14))))
+        p.drawPixmap(*((8, 8, icon_pixmap(r.icon, 20, env=env)) if h > 40 else (3, 3, icon_pixmap(r.icon, 14, env=env))))
         p.end()
         return _rounded(pm, 6)
 

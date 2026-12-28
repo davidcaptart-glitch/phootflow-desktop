@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QImage, 
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QMessageBox, QPushButton,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
+import brand_icons as BI
 import icons as I
 import recent_works as RW
 import settings_link as SL
@@ -400,11 +401,12 @@ class Paint(QStyledItemDelegate):
         p.setBrush(QColor(T.SURFACE_3))
         p.drawRoundedRect(t, 5, 5)
         dim = x.missing or locked
+        env = BI.env_of_work(x.icon, x.path)
         if pm is not None:
             rounded(p, pm, t)
-            p.drawPixmap(t.x() + 3, t.y() + 3, SSU.picture(x.icon, 16))
+            p.drawPixmap(t.x() + 3, t.y() + 3, SSU.picture(x.icon, 16, env=env))
         else:
-            p.drawPixmap(t.center().x() - 11, t.center().y() - 11, SSU.picture(x.icon, 24, dim))
+            p.drawPixmap(t.center().x() - 11, t.center().y() - 11, SSU.picture(x.icon, 24, dim, env))
         left = t.right() + 12
         w = o.rect.right() - left - (30 if locked else 8)
         f.setWeight(QFont.DemiBold)

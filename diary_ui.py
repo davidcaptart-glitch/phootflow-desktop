@@ -18,6 +18,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLineEdit, QListView, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
                                QStyle, QStyleOptionViewItem, QVBoxLayout, QWidget)
 
+import brand_icons as BI
 import recent_works as RW
 import recent_works_ui as RWU
 import settings_link as SL
@@ -113,12 +114,12 @@ class _Big(QWidget):
     def __init__(self):
         super().__init__()
         self.pm: QPixmap | None = None
-        self.icon, self.dim = "", False
+        self.icon, self.dim, self.env = "", False, ""
         self.setMinimumHeight(150)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    def set(self, pm, icon: str, dim: bool) -> None:
-        self.pm, self.icon, self.dim = pm, icon, dim
+    def set(self, pm, icon: str, dim: bool, env: str = "") -> None:
+        self.pm, self.icon, self.dim, self.env = pm, icon, dim, env
         self.update()
 
     def paintEvent(self, _e):
@@ -130,7 +131,7 @@ class _Big(QWidget):
         p.drawRoundedRect(box, 10, 10)
         if self.pm is None or self.pm.isNull():
             if self.icon:
-                pic = SSU.picture(self.icon, 72, self.dim)
+                pic = SSU.picture(self.icon, 72, self.dim, self.env)
                 p.drawPixmap(box.center().x() - 36, box.center().y() - 36, pic)
             return
         w, h = self.pm.width(), self.pm.height()
@@ -426,7 +427,7 @@ class DiaryPage(QWidget):
         self.side.setCurrentIndex(1)
         locked, note = self.look(r)
         f = self.scr.works.fact(r) if self.scr.works is not None and r.kind != "order" and not r.missing else {}
-        self.big.set(None if locked or r.missing else self._large(r), r.icon, locked or r.missing)
+        self.big.set(None if locked or r.missing else self._large(r), r.icon, locked or r.missing, BI.env_of_work(r.icon, r.path))
         when = when_text(r.when, date.today())
         if r.when > 0 and date.fromtimestamp(r.when) >= date.today() - timedelta(days=1):
             when = (tr("hoy") if date.fromtimestamp(r.when) >= date.today() else tr("ayer")) + ", " + when

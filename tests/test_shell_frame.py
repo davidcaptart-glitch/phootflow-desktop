@@ -254,8 +254,15 @@ class Window(FrameCase):
             f.set_environment(code)
             self.assertEqual((s.env, f.bar.buttons_["edits"].color, f.b_view.color()), ("edits", *[BI.BY_ENV[code]["edits"][0]] * 2))
         self.assertEqual(f.shade("studio"), "PF-PHO")         # lo que no es del entorno, como en su casa
+        now = BI.pixmap("edits", 20).toImage()
+        self.assertEqual(now, BI.pixmap("edits", 20, env="PF-CRV").toImage())           # fuera del marco, también
+        f._notes()["vector|" + os.path.normcase("C:/x/a.pfvector")] = "PF-FSH"
+        self.assertEqual((BI.env_of_work("vector", "C:/x/a.pfvector"), BI.env_of_work("vector")), ("PF-FSH", "PF-CRV"))
+        f._where = None
         f.set_on(False)
-        self.assertEqual(BI.svg("edits"), BI.svg("edits", env=""))
+        self.assertIsNone(BI.SCHEME)
+        self.assertEqual((BI.env_now("edits"), BI.env_of_work("edits")), ("", ""))
+        self.assertNotEqual(BI.pixmap("edits", 20).toImage(), now)                      # apagado, el de siempre
 
     def test_opening_something_changes_the_environment(self):
         s, f = self.sh, self.on()

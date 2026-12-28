@@ -60,8 +60,9 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   llevan porque hoy tampoco tienen pestaña propia.
 
 - Color por entorno (D-503): la tabla es `brand_icons.BY_ENV`; `color_of(módulo, entorno)` y los logos (`env=`) salen de ella. Se ve en la barra, el
-  nombre, su panel y los botones del marco. **Aún con los colores de antes:** el interior de los módulos, Inicio, Library, «Tus atajos» y los
-  logos de los espacios (que no cambian por ahora). Con el marco apagado, todo como siempre.
+  nombre, su panel y los botones del marco. **Aún con los colores de antes:** el interior de los módulos y los logos de los
+  espacios (que no cambian por ahora). Fuera del marco, los logos lo preguntan en `brand_icons.SCHEME` (Inicio, Library, los últimos trabajos y
+  «Tus atajos»): cada trabajo, el del entorno en que se trabajó o el de su casa. Con el marco apagado, `SCHEME` es None: como siempre.
 
 ## Medido (1920×1080, cinco grupos, este PC)
 
