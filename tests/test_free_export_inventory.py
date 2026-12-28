@@ -56,6 +56,7 @@ INVENTORY = {
     "app.py::run": ENGINE + ": el Worker llama a app.py::export",
     "app.py::selftest": "prueba de humo del programa",
     "celebration/photos_view.py::find_source": OWN + " (dice dónde está ahora la carpeta de las fotos: cambia el enlace y no escribe nada)",
+    "cuenta_codigo_ui.py::changed": NOT_EXPORT + " (envía el código del móvil al entrar en la cuenta)",
     "edits_psd_ui.py::_ask_save": ENGINE + ": solo pide la ruta; save_psd pregunta antes (FEU.deny, imprenta) y apunta lo guardado (note_exports)",
     "events_pick_pages.py::accept": ENGINE + ": «Entrégame» revela con Worker(\"people\"), como app.py::export_people (engine.save_sizes aplica FE.finish), y copia esos JPG",
     "events_pick_pages.py::export_now": ENGINE + ": como events_pick_pages.py::accept",
