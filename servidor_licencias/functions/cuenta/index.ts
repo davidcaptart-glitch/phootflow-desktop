@@ -8,10 +8,13 @@
 //   CUENTA_BAJA_DIAS    plazo de la baja (ID-11, lo decide David); sin él, «baja_pedir» responde 503
 //   CUENTA_CRON         secreto de la acción programada «limpiar»
 //   CUENTA_SIN_CONFIRMAR_DIAS  días antes de borrar un registro sin confirmar (por defecto 7)
+//   CUENTA_WEB          la web de la cuenta (https://cuenta.phootflow.com): enlace para parar una retirada (D-491)
+//   BREVO_API_KEY, CORREO_REMITENTE  correo (los mismos que `admin`); sin ellos no se puede pedir una retirada
 // SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los pone Supabase. El esquema `identidad` tiene que estar en
 // «Exposed schemas» de la API (solo service_role puede ejecutar sus funciones; lo garantizan los grant de la 004).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { type Deps, manejar } from "./logica.ts";
+import { brevo } from "../_shared/correo_brevo.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -83,11 +86,33 @@ const deps: Deps = {
     await fetch(AUTH + "/logout?scope=local", { method: "POST", headers: { apikey: SERVICIO, Authorization: "Bearer " + token } });
   },
   esperar: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  // «Permitir» con el token de la persona: Auth comprueba que es suya la autorización.
+  consentir: async (token, id, aprobar) => {
+    const r = await fetch(AUTH + "/oauth/authorizations/" + encodeURIComponent(id) + "/consent", {
+      method: "POST", redirect: "error",
+      headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? SERVICIO, Authorization: "Bearer " + token,
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ action: aprobar ? "approve" : "deny" }),
+    });
+    let body: Record<string, unknown> = {};
+    try { body = await r.json(); } catch { /* sin cuerpo */ }
+    return { status: r.status, body };
+  },
+  quitarFactores: async (uid) => {
+    const { data, error } = await db.auth.admin.mfa.listFactors({ userId: uid });
+    if (error) throw new Error("factores");
+    for (const f of data?.factors ?? []) {
+      const { error: e } = await db.auth.admin.mfa.deleteFactor({ id: f.id, userId: uid });
+      if (e) throw new Error("factores");
+    }
+  },
+  correo: brevo(Deno.env.get("BREVO_API_KEY") ?? "", Deno.env.get("CORREO_REMITENTE") ?? ""),
   env: {
     origenes: (Deno.env.get("CUENTA_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     bajaDias: dias && /^\d+$/.test(dias) ? Number(dias) : null,
     cronSecreto: Deno.env.get("CUENTA_CRON") || null,
     sinConfirmarDias: Number(Deno.env.get("CUENTA_SIN_CONFIRMAR_DIAS") || "7") || 7,
+    web: Deno.env.get("CUENTA_WEB") || undefined,
   },
 };
 

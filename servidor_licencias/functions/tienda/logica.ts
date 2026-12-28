@@ -154,6 +154,12 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       if (await llamar(deps, "identidad.sesion_existe", { uid, sesion })) throw new Fallo(403, "cuenta_inactiva");
       throw new Fallo(401, "sin_sesion");
     }
+    // Dos pasos (D-491, 023): con un factor verificado hace falta el código también aquí.
+    {
+      const { data, error } = await deps.rpc("identidad.segundo_paso", { uid, sesion });
+      if (error && !["PGRST202", "42883"].includes(String(error.code))) throw new Fallo(500, "servidor");
+      if (!error && data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
+    }
     if (!LIMITES[accion]) throw new Fallo(400, "peticion");
     const ok = await llamar(deps, "identidad.limite", { clave: "tienda:" + await deps.hmac(uid) + ":" + accion,
       segundos: 3600, maximo: LIMITES[accion] });

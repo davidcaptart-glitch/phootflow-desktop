@@ -104,7 +104,7 @@ const conBase = {
     const a = Object.entries(args).map(([k, v]) => `${k} => ${lit(v)}`).join(", ");
     const q = `select coalesce(to_jsonb(r), 'null'::jsonb) from (select ${fn}(${a}) as r) x`;
     const r = JSON.parse(await psql(`select prueba.llamar(${lit(q)})`));
-    if ("error" in r) return { data: null, error: { code: "P0001", message: r.error } };
+    if ("error" in r) return { data: null, error: { code: /function .+ does not exist/.test(r.error) ? "42883" : "P0001", message: r.error } };
     return { data: r.data, error: null };
   },
   licencia: async (por) => {

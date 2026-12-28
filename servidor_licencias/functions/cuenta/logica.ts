@@ -16,6 +16,15 @@
 // contraseña mal. La contraseña nunca se guarda, ni se devuelve, ni va a registros ni a errores. Con un segundo
 // factor verificado no da sesión: «segundo_factor» (se entra por el navegador).
 
+//
+// Verificación en dos pasos (D-491, migración 023): quien tiene un factor verificado necesita el código también aquí
+// (`identidad.segundo_paso`, con lo que guarda Auth: no con lo que diga el token). Sin el código solo valen las
+// acciones de EN_PASO (estado y recuperación). «Permitir» al programa pasa por aquí («consentir»). Los códigos de
+// recuperación se crean aquí, se dan una vez y solo se guarda su HMAC; nunca van a un registro ni a un correo.
+import type { Correo } from "../_shared/correo.ts";
+import { codigosNuevos, retiradaParada, retiradaPedida, retiradaRecordatorio, sinMovil }
+  from "../_shared/correo_dos_pasos.ts";
+
 export type RpcError = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
 
@@ -39,11 +48,17 @@ export type Deps = {
   entrar?: (correo: string, contrasena: string) => Promise<{ status: number; body: Record<string, unknown> }>;
   cerrar?: (token: string) => Promise<void>;    // cierra en Auth una sesión que no se va a dar (segundo factor)
   esperar?: (ms: number) => Promise<void>;      // para igualar el tiempo de los fallos; en pruebas, falso
+  // Dos pasos: «Permitir» en Auth con el token de la persona (POST /oauth/authorizations/<id>/consent), quitar sus
+  // factores con la API de administración (al usar una recuperación) y correo (Brevo; sin él no hay retirada).
+  consentir?: (token: string, id: string, aprobar: boolean) => Promise<{ status: number; body: Record<string, unknown> }>;
+  quitarFactores?: (uid: string) => Promise<void>;
+  correo?: Correo | null;
   env: {
     origenes: string[];                         // orígenes permitidos (CORS); nunca «*»
     bajaDias: number | null;                    // plazo de la baja: lo decide David (ID-11); null = aún no
     cronSecreto: string | null;                 // para la acción programada «limpiar»
     sinConfirmarDias: number;
+    web?: string;                               // la web de la cuenta, para el enlace de parar una retirada
   };
   ahora?: () => number;                         // ms; para pruebas
 };
@@ -83,6 +98,28 @@ const LIMITES: Record<string, number> = {
   perfil_guardar: 30, dispositivo_revocar: 30, registrar_dispositivo: 10, cerrar_otras: 10,
   exportar: 4, baja_pedir: 3, baja_cancelar: 10, dispositivo_renombrar: 60, alias_poner: 10,
 };
+
+// Dos pasos: lo que se puede hacer sin haber puesto el código (según lo que diga `segundo_paso`).
+const EN_PASO: Record<string, string[]> = {
+  dos_pasos_estado: ["codigo", "poner_movil", "activar"],
+  recuperar_con_codigo: ["codigo", "poner_movil"],
+  retirada_pedir: ["codigo"],
+  retirada_completar: ["codigo", "poner_movil"],
+};
+// La 023 aún no está aplicada: todo como antes (nadie tiene códigos ni retiradas).
+const SIN_023 = ["PGRST202", "42883"];
+export const LIMITES_CODIGO = [[900, 5], [86400, 10]] as [number, number][];
+const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // sin 0/O, 1/I/L
+export const normalizarCodigo = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+const COD = /^[A-HJ-NP-Z2-9]{10}$/;
+
+function codigoAlAzar(): string {
+  const b = crypto.getRandomValues(new Uint8Array(10));
+  const t = Array.from(b, (x) => ALFABETO[x % ALFABETO.length]).join("");   // 31 letras: sesgo despreciable
+  return t.slice(0, 5) + "-" + t.slice(5);
+}
+const hexAlAzar = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) =>
+  x.toString(16).padStart(2, "0")).join("");
 
 class Fallo extends Error {
   status: number;
@@ -217,6 +254,41 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   throw new Fallo(503, "servidor");
 }
 
+async function pasoDe(deps: Deps, uid: string, sesion: string): Promise<string> {
+  const { data, error } = await deps.rpc("segundo_paso", { uid, sesion });
+  if (error) {
+    if (SIN_023.includes(String(error.code))) return "ok";
+    throw new Fallo(500, "servidor");
+  }
+  if (typeof data !== "string") throw new Fallo(500, "servidor");
+  return data;
+}
+
+async function avisar(deps: Deps, uid: string, hacer: (para: string) => import("../_shared/correo.ts").Mensaje) {
+  if (!deps.correo) return;
+  try {
+    const para = await llamar(deps, "correo_de", { uid });
+    if (typeof para === "string" && para) await deps.correo.enviar(hacer(para));
+  } catch { /* el aviso no para lo demás */ }
+}
+
+async function limitarCodigo(deps: Deps, req: Request, uid: string): Promise<void> {
+  const ku = "rec-u:" + await deps.hmac(uid);
+  for (const [seg, max] of LIMITES_CODIGO) {
+    if (await llamar(deps, "limite", { clave: ku + ":" + seg, segundos: seg, maximo: max }) !== true) {
+      throw new Fallo(429, "demasiadas");
+    }
+  }
+  const ip = ipFiable(req);
+  if (ip && await llamar(deps, "limite", { clave: "rec-i:" + await deps.hmac("ip|" + ip), segundos: 3600,
+    maximo: 30 }) !== true) throw new Fallo(429, "demasiadas");
+}
+
+async function quitarFactores(deps: Deps): Promise<(uid: string) => Promise<void>> {
+  if (!deps.quitarFactores) throw new Fallo(503, "servidor");
+  return deps.quitarFactores;
+}
+
 function reautenticado(c: Claims, ahoraSeg: number): boolean {
   const ult = Math.max(0, ...(c.amr || []).map((a) => Number(a.timestamp) || 0));
   return ult > 0 && ahoraSeg - ult <= REAUTH_SEG;
@@ -267,10 +339,29 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         try { hechas = (await deps.borrarArchivos(rutas)).filter((r) => rutas.includes(r)); } catch { hechas = []; }
         if (hechas.length) archivos = Number(await llamar(deps, "archivos_borrados", { rutas: hechas })) || 0;
       }
-      return json(200, { borrados, bajas, archivos, archivos_pendientes: rutas.length - archivos }, h);
+      let avisos = 0;
+      if (deps.correo) {
+        const { data, error } = await deps.rpc("retiradas_avisar", {});
+        for (const f of (!error && Array.isArray(data) ? data : []) as { correo?: string; efectiva?: string }[]) {
+          if (!f.correo || !f.efectiva) continue;
+          try { await deps.correo.enviar(retiradaRecordatorio(f.correo, f.efectiva)); avisos++; } catch { /* mañana */ }
+        }
+      }
+      return json(200, { borrados, bajas, archivos, archivos_pendientes: rutas.length - archivos, avisos }, h);
     }
 
     if (accion === "entrar") return await entrar(req, cuerpo, deps, h);
+
+    // El enlace del correo para parar una retirada: sin sesión (puede que no se pueda entrar). Limitado por IP.
+    if (accion === "retirada_parar_enlace") {
+      const t = texto(cuerpo.token, 80);
+      if (!t || !/^[0-9a-f]{64}$/.test(t)) throw new Fallo(400, "peticion");
+      const ip = ipFiable(req);
+      await limitar(deps, "parar:" + await deps.hmac("ip|" + (ip || "-")), 60);
+      const u = await llamar(deps, "retirada_parar", { huella_parar: await deps.hmac("parar|" + t) });
+      if (typeof u === "string" && UUID.test(u)) await avisar(deps, u, retiradaParada);
+      return json(200, { parada: typeof u === "string" && UUID.test(u) }, h);
+    }
 
     // Perfil público: también con la clave anónima (sin persona); limitado por IP (con HMAC).
     if (accion === "perfil_publico") {
@@ -308,6 +399,8 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       if (await llamar(deps, "sesion_existe", { uid, sesion })) throw new Fallo(403, "cuenta_inactiva");
       throw new Fallo(401, "sin_sesion");
     }
+    const paso = await pasoDe(deps, uid, sesion);
+    if (paso !== "ok" && !(EN_PASO[accion] || []).includes(paso)) throw new Fallo(403, "segundo_factor", { paso });
     if (LIMITES[accion]) await limitar(deps, "u:" + await deps.hmac(uid) + ":" + accion, LIMITES[accion]);
     await llamar(deps, "tocar", { sesion });
 
@@ -370,6 +463,90 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       case "baja_cancelar":
         await llamar(deps, "baja_cancelar", { uid });
         return json(204, null, h);
+
+      // ---- dos pasos (D-491)
+      case "dos_pasos_estado": {
+        const { data, error } = await deps.rpc("dos_pasos_estado", { uid, sesion });
+        if (error && SIN_023.includes(String(error.code))) return json(200, { paso: "ok", disponible: false }, h);
+        if (error || !data) throw new Fallo(500, "servidor");
+        return json(200, { ...(data as Record<string, unknown>), disponible: true }, h);
+      }
+      case "consentir": {                       // «Permitir» al programa: con el código si la persona lo tiene
+        const id = texto(cuerpo.authorization_id, 128);
+        if (!id || !/^[A-Za-z0-9._~-]+$/.test(id) || typeof cuerpo.aprobar !== "boolean") throw new Fallo(400, "peticion");
+        if (!deps.consentir) throw new Fallo(503, "servidor");
+        if (cuerpo.aprobar) {
+          const { data, error } = await deps.rpc("consentir", { uid, sesion });
+          if (error && !SIN_023.includes(String(error.code))) throw new Fallo(500, "servidor");
+          if (!error && data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
+        }
+        let r: { status: number; body: Record<string, unknown> };
+        try {
+          r = await deps.consentir(req.headers.get("Authorization")!.slice(7), id, cuerpo.aprobar);
+        } catch {
+          throw new Fallo(503, "servidor");
+        }
+        const url = r.body?.redirect_url ?? r.body?.redirect_to;
+        if (r.status !== 200 || typeof url !== "string") throw new Fallo(r.status === 404 ? 404 : 400, "consentimiento");
+        return json(200, { redirect_url: url }, h);
+      }
+      case "codigos_nuevos": {                  // con el código recién puesto: se enseñan una vez
+        if (c.aal !== "aal2") throw new Fallo(403, "reautenticar");
+        await limitar(deps, "u:" + await deps.hmac(uid) + ":codigos", 10);
+        const codigos = Array.from({ length: 10 }, codigoAlAzar);
+        const huellas = await Promise.all(codigos.map((k) => deps.hmac("rec|" + uid + "|" + normalizarCodigo(k))));
+        await llamar(deps, "codigos_guardar", { uid, huellas });
+        await avisar(deps, uid, codigosNuevos);
+        return json(200, { codigos }, h);
+      }
+      case "recuperar_con_codigo": {            // sin móvil: un código guardado; queda «poner_movil» en esta sesión
+        const quitar = await quitarFactores(deps);
+        if (paso === "poner_movil") {           // ya se usó: solo falta quitar el móvil viejo (reintento)
+          try { await quitar(uid); } catch { throw new Fallo(503, "servidor"); }
+          return json(200, { paso: "poner_movil" }, h);
+        }
+        await limitarCodigo(deps, req, uid);
+        const k = normalizarCodigo(texto(cuerpo.codigo, 40) || "");
+        if (!COD.test(k)) throw new Fallo(400, "peticion");
+        const ok = await llamar(deps, "codigo_usar", { uid, sesion, huella: await deps.hmac("rec|" + uid + "|" + k) });
+        if (ok !== true) throw new Fallo(401, "codigo_no_valido");
+        try { await quitar(uid); } catch { throw new Fallo(503, "servidor"); }
+        await avisar(deps, uid, (para) => sinMovil(para, "codigo"));
+        return json(200, { paso: "poner_movil" }, h);
+      }
+      case "retirada_pedir": {                  // sin móvil ni códigos: en N días, con avisos para pararla
+        if (!deps.correo || !deps.env.web) throw new Fallo(503, "sin_correo");
+        await limitar(deps, "u:" + await deps.hmac(uid) + ":retirada", 3);
+        const t = hexAlAzar(32);
+        const fin = await llamar(deps, "retirada_pedir", { uid, sesion, huella_parar: await deps.hmac("parar|" + t) });
+        const para = await llamar(deps, "correo_de", { uid });
+        try {
+          if (typeof para !== "string" || !para) throw new Error("sin correo");
+          await deps.correo.enviar(retiradaPedida(para, String(fin), deps.env.web.replace(/\/+$/, "") +
+            "/parar-retirada#t=" + t));
+        } catch {                               // sin el aviso no hay retirada
+          await llamar(deps, "retirada_parar", { huella_parar: await deps.hmac("parar|" + t) });
+          throw new Fallo(503, "sin_correo");
+        }
+        return json(200, { efectiva: fin }, h);
+      }
+      case "retirada_completar": {
+        const quitar = await quitarFactores(deps);
+        if (paso === "codigo") {
+          const r = await llamar(deps, "retirada_completar", { uid, sesion });
+          if (r === "pronto") throw new Fallo(409, "pronto");
+          if (r === "otra_sesion") throw new Fallo(403, "otra_sesion");
+          if (r !== "ok") throw new Fallo(404, "no_existe");
+        }
+        try { await quitar(uid); } catch { throw new Fallo(503, "servidor"); }
+        await avisar(deps, uid, (para) => sinMovil(para, "retirada"));
+        return json(200, { paso: "poner_movil" }, h);
+      }
+      case "retirada_parar": {                  // con el código puesto
+        const r = await llamar(deps, "retirada_parar_mia", { uid });
+        if (r === true) await avisar(deps, uid, retiradaParada);
+        return json(200, { parada: r === true }, h);
+      }
       default:
         throw new Fallo(400, "peticion");
     }

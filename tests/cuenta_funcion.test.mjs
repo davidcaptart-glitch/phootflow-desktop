@@ -30,6 +30,8 @@ function fakeDb() {
         return { data: st.limites[args.clave] <= args.maximo, error: null };
       case "limite_ver": return { data: st.limites[args.clave] || 0, error: null };
       case "tocar": return { data: null, error: null };
+      case "segundo_paso": return st.sin023 ? { data: null, error: { code: "PGRST202", message: "x" } }
+        : { data: st.paso ?? "ok", error: null };
       case "perfil": return { data: st.perfil, error: null };
       case "perfil_guardar":
         if ("estado" in args.datos) return err("campo_no_valido");
@@ -190,7 +192,7 @@ test("limpiar borra las bajas vencidas y vacía la cola de Storage", async () =>
   st.vencidas = [U1, "falla"];
   st.cola = ["fotos-perfil/u1/a.jpg", "fotos-perfil/u1/terca.jpg"];
   const r = await pedir(deps, { accion: "limpiar" }, cron);
-  assert.deepEqual(r.body, { borrados: 1, bajas: 1, archivos: 1, archivos_pendientes: 1 });
+  assert.deepEqual(r.body, { borrados: 1, bajas: 1, archivos: 1, archivos_pendientes: 1, avisos: 0 });
   assert.deepEqual(borrados, [U2, U1]);
   assert.deepEqual(st.cola, ["fotos-perfil/u1/terca.jpg"]);          // lo que Storage no quitó, se reintenta
   st.storageFalla = true;

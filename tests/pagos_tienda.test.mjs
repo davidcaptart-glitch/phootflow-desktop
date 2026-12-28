@@ -156,7 +156,7 @@ const rpcPg = (esquema) => async (fn, args) => {
   const r = JSON.parse(await psql(`select prueba.llamar(${lit(q)})`));
   if ("error" in r) {
     if (process.env.PF_DEBUG) console.error(nombre, r.error);
-    return { data: null, error: { code: "P0001", message: r.error } };
+    return { data: null, error: { code: /function .+ does not exist/.test(r.error) ? "42883" : "P0001", message: r.error } };
   }
   return { data: r.data, error: null };
 };

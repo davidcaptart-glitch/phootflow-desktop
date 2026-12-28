@@ -225,6 +225,13 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       if (await llamar(deps, "identidad.sesion_valida", { uid: u.uid, sesion: u.sesion }) !== true) {
         return json(401, { error: "sin_sesion" });
       }
+      // Dos pasos (D-491, 023): con un factor verificado, la sesión del programa tiene que venir de un «Permitir»
+      // con el código (o haber pasado el código). Sin la 023, como antes.
+      {
+        const { data, error } = await deps.rpc("identidad.segundo_paso", { uid: u.uid, sesion: u.sesion });
+        if (error && !["PGRST202", "42883"].includes(String(error.code))) return json(500, { error: "servidor" });
+        if (!error && data !== "ok") return json(403, { error: "segundo_factor", paso: String(data) });
+      }
       const ok = await llamar(deps, "identidad.limite", { clave: "licencias:" + await sha256("cuenta|" + u.uid),
         segundos: 3600, maximo: POR_HORA });
       if (ok !== true) return json(429, { error: "demasiadas" });
