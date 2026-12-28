@@ -38,8 +38,8 @@ class Switch(unittest.TestCase):
         for code, e in D.ENTORNOS_APP.items():
             self.assertEqual(F.modules_of(code, order), list(e["modulos"]))
         self.assertEqual(F.modules_of("", order), order)                       # todos juntos, sin repetir
-        self.assertEqual(F.modules_of("PF-PHO", order, "vector")[-1], "vector")  # donde estás sale siempre
-        self.assertEqual(F.modules_of("PF-PHO", order, "studio").count("studio"), 1)
+        self.assertEqual(F.modules_of("PF-CRV", order, "celebration"), ["events", "studio", "edits", "flow"])      # el espacio manda
+        self.assertEqual(F.modules_of("PF-CRV", order, "print3d"), list(D.ENTORNOS_APP["PF-CRV"]["modulos"]))      # no usa ninguno
 
     def test_pen_and_touch_sizes(self):
         for mode, least in (("mouse", 34), ("pen", 36), ("touch", 44)):
@@ -129,7 +129,7 @@ class Window(FrameCase):
             f = self.on()
             self.assertFalse(s.rail.isVisible() or s.menus.isVisible() or s.tabs.isVisible())
             self.assertTrue(f.left.isVisible() and f.right.isVisible())
-            for k in ("p", "name", "view", "mode"):
+            for k in ("p", "env", "name", "view", "mode"):
                 f.open_pop(k)
             f.open_pop("p")
             f.set_on(False)
@@ -194,18 +194,76 @@ class Window(FrameCase):
     def test_environment_filters_without_closing(self):
         s, f = self.sh, self.on()
         s.switch("graphics")
-        f.toggle("p")
-        names = [a.text() for a in f.env_menu().actions() if a.text()]
-        self.assertEqual(names[1:5], [e["nombre"] for e in D.ENTORNOS_APP.values()])
-        self.assertTrue(all(not a.isEnabled() for a in f.env_menu().actions() if a.text().startswith(F.SOON)))
-        f.set_environment("PF-PHO")
+        f.bar.env.click()
+        self.assertEqual(f.pop_key, "env")
+        self.assertEqual([r.full for r in f.env_rows.values()][1:5], [e["nombre"] for e in D.ENTORNOS_APP.values()])
+        self.assertTrue(all(not f.env_rows[n].isEnabled() for n in F.SOON))
+        f.env_rows["PF-PHO"].click()
         pump()
+        self.assertEqual((f.pop_key, f.bar.env.text_), ("", "Photography"))
+        self.assertGreaterEqual(f.bar.env.height(), 54)
+        f.toggle("p")
         vis = [k for k, b in f.bar.buttons_.items() if not b.isHidden()]
-        self.assertEqual(set(vis), {*D.ENTORNOS_APP["PF-PHO"]["modulos"], "graphics"})
-        self.assertEqual(s.env, "graphics")
+        self.assertEqual(set(vis), set(D.ENTORNOS_APP["PF-PHO"]["modulos"]))
+        self.assertEqual(s.env, "graphics")                   # lo que miras se queda, aunque no esté en la barra
+        self.assertIn("graphics", [k for k, *_x in f.opened()])
         self.assertEqual(f.c_env.full, "Photography")
         f.set_environment("")
         self.assertEqual(sum(not b.isHidden() for b in f.bar.buttons_.values()), len(s.env_btn))
+
+    def shown(self):
+        return [k for k, b in self.f.bar.buttons_.items() if not b.isHidden()]
+
+    def test_a_space_brings_its_modules(self):
+        s, f = self.sh, self.on()
+        f.set_environment("PF-3D")
+        s.switch("ws:dtf")
+        f.refresh()
+        self.assertEqual(set(self.shown()), {"graphics", "vector", "fashion"})
+        self.assertNotEqual(f.bar.env.text_, "3D Design")
+        s.switch("vector")                                    # uno de los suyos: sigue siendo su barra, y se puede volver
+        f.refresh()
+        self.assertEqual(set(self.shown()), {"graphics", "vector", "fashion"})
+        f.open_pop("env")
+        f.c_back.click()
+        self.assertEqual(s.env, "ws:dtf")
+        import shell_wiring as SW
+        SW.leave_space(s)
+        self.assertEqual((f.space(), f.bar.env.text_), ("", "3D Design"))
+        s.switch("ws:dtf")
+        f.refresh()
+        f.set_environment("PF-PHO")                           # elegir un entorno no cierra ni mueve el espacio
+        f.refresh()
+        self.assertEqual((s.env, f.bar.env.text_), ("ws:dtf", "Photography"))
+
+    def test_environment_from_the_p_and_ctrl_k(self):
+        from actions import bind as AB
+        f = self.on()
+        f.bar.pin.setChecked(False)
+        f.toggle("p")
+        f.c_env.click()
+        self.assertTrue(f.bar.isVisible())
+        f.env_rows["PF-3D"].click()
+        self.assertEqual(f.pop_key, "p")                      # suelta: se vuelve al menú, con los módulos nuevos a la vista
+        self.assertEqual(set(self.shown()), {"forms", "sculpt", "render"})
+        got = {e[1]: e[3] for e in AB.palette_entries()}
+        got["Entorno: Style"]()
+        self.assertEqual(f.environment(), "PF-FSH")
+        f.set_on(False)
+        self.assertNotIn("Entorno: Style", [e[1] for e in AB.palette_entries()])
+
+    def test_nothing_to_export_at_home(self):
+        import shell_welcome_host as WH
+        s, f = self.sh, self.on()
+        self.assertTrue(f.b_export.isVisible())
+        f.go_home()
+        pump()
+        self.assertTrue(WH.is_shown(s))
+        self.assertFalse(f.b_export.isVisible() or f.b_hist.isVisible())
+        self.assertEqual(f.b_name.label(), "Abrir un trabajo")
+        s.switch("vector")
+        pump()
+        self.assertTrue(f.b_export.isVisible())
 
     def test_p_menu_has_all_the_old_menus_and_the_account(self):
         s, f = self.sh, self.on()
@@ -431,7 +489,7 @@ class Window(FrameCase):
 
     def test_every_icon_button_says_its_name(self):
         f = self.on()
-        for k in ("p", "name", "view", "mode"):
+        for k in ("p", "env", "name", "view", "mode"):
             f.open_pop(k)
             pump()
             for g in f.groups():
@@ -460,7 +518,7 @@ class Window(FrameCase):
                     self.assertTrue(f.root.rect().contains(a), (mode, w, i))
                     self.assertFalse(a.intersects(work), (mode, w, i))
                     self.assertFalse(any(a.intersects(b) for b in gs[i + 1:]), (mode, w, i))
-                for k in ("p", "name", "view", "mode"):
+                for k in ("p", "env", "name", "view", "mode"):
                     f.open_pop(k)
                     pump()
                     self.assertTrue(f.root.rect().contains(f.pop.geometry()), (mode, w, k))

@@ -44,7 +44,13 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - Los dibujos del marco son propios (`assets/interfaz/signos/`, `shell_buttons.sign`). La barra de módulos sigue con los de `icons` en Inicio,
   Library, Academy y Ajustes: sus signos no están dibujados.
 - El nombre (`shell_name.NamePanel`): buscar, filtrar por módulo y fecha, lo abierto, «Seguir en», «Abrir…» y «Nuevo» (solo donde el módulo tiene
-  uno). `shell.works.show` (Ctrl+K) lo abre. Sin tecla propia hasta que David elija.
+  uno). `shell.works.show` (Ctrl+K) lo abre. Sin tecla propia.
+- El entorno (`EnvButton`, D-501) va el primero de la barra de módulos y abre su lista (`open_pop("env")`): los cuatro entornos con sus
+  módulos, Video y Music en gris, y el espacio de trabajo. Con un espacio elegido la barra enseña los módulos de su ficha (`requires` +
+  `optional_envs`), también mientras se trabaja en uno de ellos; elegir un entorno, «Sin espacio» o abrir un módulo que no usa lo sueltan.
+  Print 3D no declara ninguno: con él la barra no cambia. Lo que se mira nunca se mueve ni se cierra, aunque no esté en la barra. Entorno y
+  espacio se recuerdan. No toca la licencia: lo que no se tiene sigue con su candado.
+- En Inicio no salen Exportar ni Historial, y el nombre dice «Abrir un trabajo».
 - «Decisión» (`WordButton(decision="yes"|"no")`): verde o rojo con su signo delante; aún no lo usa ningún módulo.
 - La × de «Abiertos ahora» quita de la lista, como la de las pestañas de hoy: no cierra ni borra. Events, Studio y Edits no la
   llevan porque hoy tampoco tienen pestaña propia.

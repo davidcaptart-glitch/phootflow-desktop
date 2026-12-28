@@ -48,7 +48,10 @@ def leave_space(shell) -> bool:
         import workspaces.registry as R
         w = R.get("ws:" + ws)
         base = w.requires[0] if w is not None and w.requires else ""
-    return shell.switch(base or shell.s.value("last_module", "") or "events")
+    ok = shell.switch(base or shell.s.value("last_module", "") or "events")
+    if ok and getattr(getattr(shell, "frame_c", None), "on", False):
+        shell.frame_c.forget_space()                      # el marco nuevo: vuelve el entorno que había
+    return ok
 
 
 def show_spaces(shell) -> None:

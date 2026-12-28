@@ -251,7 +251,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   menús y pestañas (siguen vivos: cada botón nuevo **pulsa el de siempre**, sin estado propio) y pone grupos flotantes: la P (`ModuleBar` por
   entorno de `derechos.ENTORNOS_APP` + menú), el nombre con lo abierto, Vista, modo y Exportar; abajo, deshacer, rehacer e Historial, y Atajos y
   Colaboración (pulsan `history_host.bar`, escondida; `Host.frame` coloca la tira y el panel, que apartan el trabajo). Una vista con `marco_flota = True` ocupa
-  toda la ventana; las demás dejan una franja arriba y abajo. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
+  toda la ventana; las demás dejan una franja arriba y abajo. El primero de la barra
+  es el entorno (`EnvButton`, D-501: solo qué módulos se ven, nunca la licencia) y con un espacio elegido salen los de su ficha (`modules_of`). Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
   `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Los botones, de `shell_buttons` con dos estilos (D-497):
   `FrameButton` = marco, pequeño, una línea y con dibujo propio (`sign`: `assets/interfaz/signos`); `WordButton` = tareas de los módulos, «la palabra y su valor» (dato real o nada,
   `samples` = ancho fijo; `decision` yes/no = verde/rojo con su signo). `skin` = la forma del marco en los paneles de siempre. El nombre abre
