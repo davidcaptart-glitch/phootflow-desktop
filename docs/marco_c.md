@@ -48,8 +48,11 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - El entorno (`EnvButton`, D-501) va el primero de la barra de módulos y abre su lista (`open_pop("env")`): los cuatro entornos con sus
   módulos, Video y Music en gris, y el espacio de trabajo. Con un espacio elegido la barra enseña los módulos de su ficha (`requires` +
   `optional_envs`), también mientras se trabaja en uno de ellos; elegir un entorno, «Sin espacio» o abrir un módulo que no usa lo sueltan.
-  Print 3D no declara ninguno: con él la barra no cambia. Lo que se mira nunca se mueve ni se cierra, aunque no esté en la barra. Entorno y
-  espacio se recuerdan. No toca la licencia: lo que no se tiene sigue con su candado.
+  Print 3D no declara ninguno: con él la barra no cambia. Entorno y
+  espacio se recuerdan.
+- Siempre hay un entorno (D-504; «todos», de antes, se lee como ninguno: la casa del último módulo). Al cambiarlo nada se cierra: si lo que está
+  delante no es suyo, pasa a lo último abierto de él o a Inicio. Abrir algo de otro entorno cambia a aquel en que se trabajó por última vez
+  (`marco_entornos.json`, en este equipo) o a la casa del módulo (`home_of`). No toca la licencia: lo que no se tiene sigue con su candado.
 - En Inicio no salen Exportar ni Historial, y el nombre dice «Abrir un trabajo».
 - «Decisión» (`WordButton(decision="yes"|"no")`): verde o rojo con su signo delante; aún no lo usa ningún módulo.
 - La × de «Abiertos ahora» quita de la lista, como la de las pestañas de hoy: no cierra ni borra. Events, Studio y Edits no la

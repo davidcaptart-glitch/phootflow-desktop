@@ -34,6 +34,7 @@ normal que se repinte entero, unos 2,5 ms por cuadro. La sombra es una imagen pi
 recibe el ratón (`Shade`); `QGraphicsDropShadowEffect` sale más caro."""
 from __future__ import annotations
 
+import json
 import os
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
@@ -138,8 +139,14 @@ def environments() -> dict[str, dict]:
     return D.ENTORNOS_APP
 
 
+def home_of(module: str) -> str:
+    """La casa de un módulo que está en varios entornos: el primero que lo trae (Edits y Flow, Photography; Vector, Graphic Design)."""
+    import derechos as D
+    return next(iter(D.entornos_de(module)), "")
+
+
 def modules_of(code: str, order, space: str = "") -> list[str]:
-    """Los módulos de un entorno, en su orden; sin entorno («todos»), los de `order` una sola vez. `space` = el espacio elegido: los que usa
+    """Los módulos de un entorno, en su orden (sin entorno, los de `order`). `space` = el espacio elegido: los que usa
     (los que necesita y los que aprovecha, de su ficha), si los tiene."""
     w = _space(space) if space else None
     out = [m for m in dict.fromkeys((*w.requires, *w.optional_envs)) if m in order] if w is not None else []
@@ -605,6 +612,9 @@ class Frame(QObject):
         self.mode = ""
         self._moved: list = []
         self.works = None
+        self._recent: list[str] = []                      # módulos, el último que se ha mirado al final
+        self.opened_in: dict[str, str] = {}               # en qué entorno se abrió lo que hay en cada módulo
+        self._where: dict | None = None
         self._at = ""                                     # el espacio que se veía la última vez
         self.host, self._lows = None, (False, False)
         self.has_left = False
@@ -873,15 +883,90 @@ class Frame(QObject):
         self.place()
 
     def environment(self) -> str:
+        """Siempre hay uno (D-504): el último elegido; si no (o si había «todos»), la casa del último módulo que la licencia abre."""
         v = str(self.shell.s.value(ENV_KEY, "") or "")
-        return v if v in environments() else ""
+        if v in environments():
+            return v
+        s = self.shell
+        v = next((home_of(m) for m in (s.env, str(s.s.value("last_module", "") or ""), str(s.s.value("env", "") or ""))
+                  if m in SB.NAMES and home_of(m) and m in s.env_btn and not s.env_btn[m].property("locked")), "")
+        v = v or next((home_of(m) for m, w in s.env_btn.items() if home_of(m) and not w.property("locked")), next(iter(environments())))
+        s.s.setValue(ENV_KEY, v)
+        return v
 
     def set_environment(self, code: str) -> None:
-        """«» = todos juntos. Lo abierto sigue abierto (D-480); si había un espacio elegido, la barra deja de ser la suya. No es la licencia:
-        solo qué módulos se ven."""
-        self.shell.s.setValue(ENV_KEY, code)
-        self.forget_space()
+        """Lo abierto sigue abierto (D-480). Lo que está delante, si no es de ese entorno, deja paso a lo último abierto de él o a Inicio. Si
+        había un espacio elegido, la barra deja de ser la suya. No es la licencia: solo qué módulos se ven."""
+        if code not in environments():
+            return
+        import shell_wiring as SW
+        s, e = self.shell, environments()[code]
+        s.s.setValue(ENV_KEY, code)
+        s.s.setValue(SPACE_KEY, "")
+        ws = self._at = SW.current_space(s)
+        if ws not in e["espacios"] if ws else self.in_module() and s.env not in e["modulos"]:
+            back = next((m for m in reversed(self._recent) if m in e["modulos"] and s.made(m) is not None), "")
+            if not (back and s.switch(back)):
+                self.go_home()
+        self.refresh()
         self._reopen("p")
+
+    # en qué entorno se trabajó cada cosa: {«módulo|ruta»: entorno}, en este equipo
+    def _notes_file(self) -> str:
+        return os.path.join(self.shell.recent_works.cfg, "marco_entornos.json")
+
+    def _notes(self) -> dict:
+        if self._where is None:
+            try:
+                with open(self._notes_file(), encoding="utf-8") as f:
+                    d = json.load(f)
+                self._where = {k: v for k, v in d.items() if v in environments()} if isinstance(d, dict) else {}
+            except (OSError, ValueError, AttributeError):
+                self._where = {}
+        return self._where
+
+    def work_env(self, module: str, path: str = "") -> str:
+        """El entorno de un trabajo: aquel en que se hizo por última vez; si no se sabe, la casa de su módulo."""
+        v = self._notes().get(f"{module}|{os.path.normcase(path)}", "") if path else ""
+        return v if v and module in environments()[v]["modulos"] else home_of(module)
+
+    def _here(self) -> str:
+        """La ruta de lo que está delante, como la dan los últimos trabajos (una sesión, su carpeta)."""
+        s = self.shell
+        if s.env in SB.SESSION_MODULES:
+            return s.events.src.text().strip().rstrip("\\/") if s.env == "events" else str(getattr(s.made(s.env), "folder", "") or "")
+        import shell_open as SO
+        return SO.current_ref(s) or ""
+
+    def _follow_env(self) -> None:
+        """Abrir algo de otro entorno (un trabajo, un atajo, «Seguir en») cambia a su entorno; se apunta dónde se trabaja."""
+        if not self.in_module():
+            return
+        env, code = self.shell.env, self.environment()
+        path = self._here()
+        if env not in environments()[code]["modulos"]:
+            ws = self.space()
+            if ws and env in modules_of(code, list(self.bar.buttons_), ws):
+                return                                    # de la barra del espacio: el entorno espera a que se salga
+            code = self.work_env(env, path)
+            self.shell.s.setValue(ENV_KEY, code)
+        if self._recent[-1:] != [env]:
+            self._recent = [m for m in self._recent if m != env] + [env]
+        self.opened_in[env] = code
+        k = f"{env}|{os.path.normcase(path)}"
+        d = self._notes()
+        if path and d.get(k) != code:
+            d.pop(k, None)
+            d[k] = code
+            for old in list(d)[:-400]:
+                del d[old]
+            try:
+                p = self._notes_file()
+                with open(p + ".part", "w", encoding="utf-8") as f:
+                    json.dump(d, f, ensure_ascii=False)
+                os.replace(p + ".part", p)
+            except OSError:
+                pass                                      # sin apuntarlo: se abrirá en la casa de su módulo
 
     def space(self) -> str:
         """El espacio elegido: sus módulos son los de la barra, también mientras se trabaja en uno de ellos."""
@@ -889,11 +974,8 @@ class Frame(QObject):
         return v if v and _space(v) is not None else ""
 
     def forget_space(self) -> None:
-        """Se sale del espacio (o se elige un entorno): vuelve el entorno que había."""
-        import shell_wiring as SW
-        self.shell.s.setValue(SPACE_KEY, "")
-        self._at = SW.current_space(self.shell)
-        self.refresh()
+        """Se sale del espacio: vuelve el entorno que había."""
+        self.set_environment(self.environment())
 
     def _follow_space(self) -> None:
         """Entrar en un espacio lo elige; abrir un módulo que no usa, lo suelta."""
@@ -910,7 +992,7 @@ class Frame(QObject):
         """Ctrl+K: los entornos, solo con el marco encendido."""
         if not self.on:
             return []
-        names = {"": tr("Todos mis entornos"), **{c: e["nombre"] for c, e in environments().items()}}
+        names = {c: e["nombre"] for c, e in environments().items()}
         return [("star", tr("Entorno: {n}").format(n=n), "entorno espacio cambiar modulos barra ver profesion",
                  lambda c=c: self.set_environment(c)) for c, n in names.items()]
 
@@ -1010,9 +1092,10 @@ class Frame(QObject):
         self.b_view.setToolTip(tr("Una, dividida, cuatro u otras pantallas") + (f"\n{view}" if view else ""))
         self._sync_bottom()
         self._follow_space()
+        self._follow_env()
         code, ws = self.environment(), self.space()
         keys = modules_of(code, list(self.bar.buttons_), ws)
-        self.bar.env.set_text(space_name(ws) if ws else environments()[code]["nombre"] if code else tr("Todos"),
+        self.bar.env.set_text(space_name(ws) if ws else environments()[code]["nombre"],
                               tr("Qué módulos salen aquí: elige un entorno o un espacio") + "\n" + " · ".join(SB.NAMES[k] for k in keys))
         self.bar.sync(keys)
         import shell_welcome_host as WH
@@ -1242,7 +1325,7 @@ class Frame(QObject):
         envs = environments()
         v.addWidget(_sec(tr("Entorno")))
         cur = self.environment()
-        b = self.c_env = Row(envs[cur]["nombre"] if cur else tr("Todos mis entornos"), hint="chev", name="mcCombo")
+        b = self.c_env = Row(envs[cur]["nombre"], hint="chev", name="mcCombo")
         b.setToolTip(tr("Qué módulos salen en la barra. Lo que tienes abierto sigue abierto."))
         b.clicked.connect(lambda: self.open_pop("env"))
         v.addWidget(b)
@@ -1299,8 +1382,8 @@ class Frame(QObject):
         """Qué módulos salen en la barra: un entorno (`derechos.ENTORNOS_APP`) o los de un espacio. Los que no existen aún, en gris."""
         v.addWidget(_sec(tr("Entorno")))
         cur, ws, self.env_rows = self.environment(), self.space(), {}
-        for code, name, sub in (("", tr("Todos mis entornos"), tr("Todos los módulos, cada uno una vez")),
-                                *((c, e["nombre"], " · ".join(SB.NAMES[m] for m in e["modulos"])) for c, e in environments().items())):
+        for code, e in environments().items():
+            name, sub = e["nombre"], " · ".join(SB.NAMES[m] for m in e["modulos"])
             r = self.env_rows[code] = Row(name, sub=sub, name="mcOpen")
             r.color = T.TEXT_STRONG
             _set(r, "on", code == cur and not ws)

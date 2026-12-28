@@ -196,7 +196,7 @@ class Window(FrameCase):
         s.switch("graphics")
         f.bar.env.click()
         self.assertEqual(f.pop_key, "env")
-        self.assertEqual([r.full for r in f.env_rows.values()][1:5], [e["nombre"] for e in D.ENTORNOS_APP.values()])
+        self.assertEqual([r.full for r in f.env_rows.values()][:4], [e["nombre"] for e in D.ENTORNOS_APP.values()])
         self.assertTrue(all(not f.env_rows[n].isEnabled() for n in F.SOON))
         f.env_rows["PF-PHO"].click()
         pump()
@@ -205,11 +205,11 @@ class Window(FrameCase):
         f.toggle("p")
         vis = [k for k, b in f.bar.buttons_.items() if not b.isHidden()]
         self.assertEqual(set(vis), set(D.ENTORNOS_APP["PF-PHO"]["modulos"]))
-        self.assertEqual(s.env, "graphics")                   # lo que miras se queda, aunque no esté en la barra
+        self.assertNotEqual((s.env, f.in_module()), ("graphics", True))         # deja paso a lo suyo, y sigue abierto
         self.assertIn("graphics", [k for k, *_x in f.opened()])
         self.assertEqual(f.c_env.full, "Photography")
-        f.set_environment("")
-        self.assertEqual(sum(not b.isHidden() for b in f.bar.buttons_.values()), len(s.env_btn))
+        self.sh.s.setValue(F.ENV_KEY, "")                      # «todos», de antes: se lee como si no hubiera ninguno
+        self.assertIn(f.environment(), D.ENTORNOS_APP)
 
     def shown(self):
         return [k for k, b in self.f.bar.buttons_.items() if not b.isHidden()]
@@ -232,9 +232,33 @@ class Window(FrameCase):
         self.assertEqual((f.space(), f.bar.env.text_), ("", "3D Design"))
         s.switch("ws:dtf")
         f.refresh()
-        f.set_environment("PF-PHO")                           # elegir un entorno no cierra ni mueve el espacio
+        f.set_environment("PF-CRV")                           # el espacio es de ese entorno: se queda delante, con la barra del entorno
+        self.assertEqual((s.env, f.bar.env.text_), ("ws:dtf", "Graphic Design"))
+
+    def test_opening_something_changes_the_environment(self):
+        s, f = self.sh, self.on()
+        self.assertEqual([F.home_of(m) for m in ("edits", "flow", "vector", "fashion", "forms")],
+                         ["PF-PHO", "PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"])
+        s.switch("events")
         f.refresh()
-        self.assertEqual((s.env, f.bar.env.text_), ("ws:dtf", "Photography"))
+        f.set_environment("PF-PHO")
+        s.switch("vector")                                    # no es de Photography: a la casa de Vector
+        f.refresh()
+        self.assertEqual(f.environment(), "PF-CRV")
+        f.set_environment("PF-PHO")                           # vuelve a lo último de Photography
+        self.assertEqual((s.env, f.environment()), ("events", "PF-PHO"))
+        with mock.patch.object(f, "_here", return_value="C:/x/logo.pfvector"):
+            f.set_environment("PF-FSH")
+            s.switch("vector")                                # está en Style: no cambia, y se apunta
+            f.refresh()
+            self.assertEqual(f.environment(), "PF-FSH")
+            f.set_environment("PF-3D")
+            s.switch("vector")
+            f.refresh()
+            self.assertEqual(f.environment(), "PF-FSH")       # donde se trabajó por última vez
+        f._where = None
+        self.assertEqual(f.work_env("vector", "C:/x/logo.pfvector"), "PF-FSH")
+        self.assertEqual(f.work_env("vector", "C:/x/otro.pfvector"), "PF-CRV")
 
     def test_environment_from_the_p_and_ctrl_k(self):
         from actions import bind as AB
@@ -246,6 +270,7 @@ class Window(FrameCase):
         f.env_rows["PF-3D"].click()
         self.assertEqual(f.pop_key, "p")                      # suelta: se vuelve al menú, con los módulos nuevos a la vista
         self.assertEqual(set(self.shown()), {"forms", "sculpt", "render"})
+        self.assertNotIn("Entorno: Todos mis entornos", [e[1] for e in AB.palette_entries()])
         got = {e[1]: e[3] for e in AB.palette_entries()}
         got["Entorno: Style"]()
         self.assertEqual(f.environment(), "PF-FSH")
