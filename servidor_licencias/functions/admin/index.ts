@@ -52,7 +52,8 @@ const deps: Deps = {
     }
   },
   correo: brevo(Deno.env.get("BREVO_API_KEY") ?? "", Deno.env.get("CORREO_REMITENTE") ?? ""),
-  env: { web: Deno.env.get("CUENTA_WEB") ?? "https://cuenta.phootflow.com", origenes: (Deno.env.get("ADMIN_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean) },
+  env: { stripePanel: sk?.startsWith("sk_live_") ? "https://dashboard.stripe.com" : "https://dashboard.stripe.com/test",
+    web: Deno.env.get("CUENTA_WEB") ?? "https://cuenta.phootflow.com", origenes: (Deno.env.get("ADMIN_ORIGENES") ?? "").split(",").map((s) => s.trim()).filter(Boolean) },
 };
 
 Deno.serve((req) => manejar(req, deps));

@@ -27,7 +27,8 @@ export type Deps = {
   hmac: (texto: string) => Promise<string>;
   verificar: (token: string) => Promise<boolean>;   // firma, emisor y caducidad del token de acceso
   correo?: Correo | null;          // null = sin proveedor de correo: la invitación founder devuelve el enlace
-  env: { origenes: string[]; web?: string };   // web = https://cuenta.phootflow.com (enlace de la invitación)
+  env: { origenes: string[]; web?: string;     // web = https://cuenta.phootflow.com (enlace de la invitación)
+    stripePanel?: string };                    // «Abrir en Stripe»: el panel de prueba si la clave no es de las de verdad
 };
 
 // Invitación founder (D-272): token de 32 bytes al azar en base64url; en la base, solo su SHA-256 en hex.
@@ -62,11 +63,15 @@ const PERMISO: Record<string, string | null> = {
   // Usuarios e Historial (D-492, migración 024)
   usuarios: "clientes.ver", usuario: "clientes.ver", historial: "auditoria.ver", sesiones_cerrar: "sesiones.cerrar",
   bloquear: "cuentas.bloquear", desbloquear: "cuentas.bloquear",
+  // Pagos (D-492, migración 025)
+  pagos: "pagos.ver", pago: "pagos.ver", mas_dias: "pagos.gracia",
 };
+const FILTROS_PAGO = new Set(["todos", "al_dia", "impago", "cancelado", "devuelto"]);
 const FILTROS = new Set(["todos", "gratuitos", "de_pago", "impago", "founders", "bloqueados"]);
 const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, ya_tiene_founder: 409, ya_reabierta: 409, retirada: 409, no_existe: 404, no_encontrado: 404,
   ultimo_owner: 409, cuenta_inactiva: 403, ya_incluido: 409, sin_producto_compatible: 409, de_stripe: 409,
-  precio_usado: 409, es_admin: 409, ya_bloqueada: 409, no_bloqueada: 409, falta_motivo: 400 };
+  precio_usado: 409, es_admin: 409, ya_bloqueada: 409, no_bloqueada: 409, falta_motivo: 400,
+  no_impagada: 409 };
 
 class Fallo extends Error {
   status: number;
@@ -529,6 +534,36 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const rr = r as { antes: string; despues: string };
         await auditar("cuenta:" + cuenta, { estado: rr.antes }, { estado: rr.despues });
         return json(200, rr, h);
+      }
+      case "pagos": {
+        const t = cuerpo.texto == null ? null : (texto(cuerpo.texto, 100)?.trim() ?? null);
+        if (cuerpo.texto != null && t === null) throw new Fallo(400, "peticion");
+        if (t && t.length < 2) throw new Fallo(400, "peticion");
+        const filtro = cuerpo.filtro == null ? "todos" : String(cuerpo.filtro);
+        if (!FILTROS_PAGO.has(filtro)) throw new Fallo(400, "peticion");
+        const pagina = cuerpo.pagina == null ? 0 : Number(cuerpo.pagina);
+        if (!Number.isInteger(pagina) || pagina < 0 || pagina > 10000) throw new Fallo(400, "peticion");
+        return json(200, await llamar(deps, "licencia.admin_pagos", { texto: t || null, filtro, pagina,
+          n: Math.min(Math.max(Number(cuerpo.n) || 50, 1), 100) }), h);
+      }
+      case "pago": {
+        const f = await llamar(deps, "licencia.admin_pago", { suscripcion: uuid(cuerpo.suscripcion) }) as
+          Record<string, unknown> | null;
+        if (!f) throw new Fallo(404, "no_existe");
+        // el enlace al panel de Stripe, solo con un id con la forma de Stripe
+        const ref = typeof f.ref === "string" && /^sub_[A-Za-z0-9]{1,64}$/.test(f.ref) ? f.ref : null;
+        f.panel = ref ? `${deps.env.stripePanel ?? "https://dashboard.stripe.com/test"}/subscriptions/${ref}` : null;
+        f.puede_devolver = !!deps.proveedor;
+        return json(200, { pago: f }, h);
+      }
+      case "mas_dias": {
+        const suscripcion = uuid(cuerpo.suscripcion);
+        const dias = cuerpo.dias;
+        if (typeof dias !== "number" || !Number.isInteger(dias) || dias < 1 || dias > 30) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "licencia.admin_mas_dias", { suscripcion, dias, quien }) as
+          { antes: string | null; hasta: string; licencia: string };
+        await auditar("licencia:" + r.licencia, { gracia_hasta: r.antes }, { gracia_hasta: r.hasta, dias });
+        return json(200, { hasta: r.hasta }, h);
       }
       default:
         throw new Fallo(400, "peticion");

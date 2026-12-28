@@ -12,9 +12,9 @@ from tests.test_cuenta_funcion import NODE, _node_ok
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def run_node(env_extra: dict | None = None) -> subprocess.CompletedProcess:
+def run_node(env_extra: dict | None = None, archivo: str = "backoffice_usuarios.test.mjs") -> subprocess.CompletedProcess:
     env = dict(os.environ, **(env_extra or {}))
-    return subprocess.run([NODE, "--test", os.path.join(HERE, "backoffice_usuarios.test.mjs")], capture_output=True,
+    return subprocess.run([NODE, "--test", os.path.join(HERE, archivo)], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=600, env=env)
 
 
@@ -24,6 +24,9 @@ class BackofficeFuncion(unittest.TestCase):
         r = run_node()
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
         self.assertIn("pass 4", r.stdout)
+        r = run_node(archivo="backoffice_pagos.test.mjs")
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
+        self.assertIn("pass 3", r.stdout)
 
     @unittest.skipIf(available(), available())
     def test_con_base(self):
@@ -35,9 +38,13 @@ class BackofficeFuncion(unittest.TestCase):
         try:
             pg.base(hasta="014")
             pg.apply("024_backoffice_usuarios.sql")
+            pg.apply("025_backoffice_pagos.sql")
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
             self.assertIn("pass 5", r.stdout)
+            r = run_node({"PF_PG_CONTENEDOR": pg.name}, "backoffice_pagos.test.mjs")
+            self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
+            self.assertIn("pass 4", r.stdout)
         finally:
             pg.stop()
 
