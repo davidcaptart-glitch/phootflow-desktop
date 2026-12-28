@@ -58,6 +58,8 @@ EDGE_GAP = 16                     # de los grupos al borde de la ventana
 BAR_W, MENU_W, NAME_W = 90, 330, 850
 RADIUS, CUT, SHADE = 14, 13, 26
 ALPHA = 240                       # SURFACE al 94 %: no bajar, el contraste está calculado con esto
+SPACE_BAR = {"jewelry": ("forms", "sculpt", "render", "edits"), "print3d": ("forms", "sculpt", "render")}   # solo qué se ve en la barra: su ficha no
+#                                   puede nombrar los módulos 3D (mandan en la licencia)
 SOON = ("Video", "Music")         # entornos que aún no existen (D-479)
 PIN_MIN = 1280                    # más estrecha, la barra fijada no reserva sitio (la ventana no podría encoger): sale con la P
 NARROW = 1100                     # por debajo, Vista y el modo se quedan en su dibujo
@@ -149,7 +151,7 @@ def modules_of(code: str, order, space: str = "") -> list[str]:
     """Los módulos de un entorno, en su orden (sin entorno, los de `order`). `space` = el espacio elegido: los que usa
     (los que necesita y los que aprovecha, de su ficha), si los tiene."""
     w = _space(space) if space else None
-    out = [m for m in dict.fromkeys((*w.requires, *w.optional_envs)) if m in order] if w is not None else []
+    out = [m for m in dict.fromkeys(SPACE_BAR.get(space) or (*w.requires, *w.optional_envs)) if m in order] if w is not None else []
     e = environments().get(code)
     return out or ([m for m in e["modulos"] if m in order] if e else list(order))
 

@@ -39,7 +39,11 @@ class Switch(unittest.TestCase):
             self.assertEqual(F.modules_of(code, order), list(e["modulos"]))
         self.assertEqual(F.modules_of("", order), order)                       # todos juntos, sin repetir
         self.assertEqual(F.modules_of("PF-CRV", order, "celebration"), ["events", "studio", "edits", "flow"])      # el espacio manda
-        self.assertEqual(F.modules_of("PF-CRV", order, "print3d"), list(D.ENTORNOS_APP["PF-CRV"]["modulos"]))      # no usa ninguno
+        self.assertEqual(F.modules_of("PF-CRV", order, "print3d"), ["forms", "sculpt", "render"])
+        self.assertEqual(F.modules_of("PF-CRV", order, "jewelry"), ["forms", "sculpt", "render", "edits"])
+        import workspaces.registry as R                        # es solo lo que se ve: la ficha, que manda en la licencia, no cambia
+        self.assertEqual([(R.get("ws:" + k).requires, R.get("ws:" + k).optional_envs) for k in ("print3d", "jewelry")],
+                         [((), ()), ((), ("edits", "fashion"))])
 
     def test_pen_and_touch_sizes(self):
         for mode, least in (("mouse", 34), ("pen", 36), ("touch", 44)):

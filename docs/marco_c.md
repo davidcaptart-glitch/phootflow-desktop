@@ -48,7 +48,8 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - El entorno (`EnvButton`, D-501) va el primero de la barra de módulos y abre su lista (`open_pop("env")`): los cuatro entornos con sus
   módulos, Video y Music en gris, y el espacio de trabajo. Con un espacio elegido la barra enseña los módulos de su ficha (`requires` +
   `optional_envs`), también mientras se trabaja en uno de ellos; elegir un entorno, «Sin espacio» o abrir un módulo que no usa lo sueltan.
-  Print 3D no declara ninguno: con él la barra no cambia. Entorno y
+  Impresión 3D y Joyería llevan los suyos en `SPACE_BAR`: su
+  ficha no puede nombrar los módulos 3D, y no se toca porque manda en la licencia. Entorno y
   espacio se recuerdan.
 - Siempre hay un entorno (D-504; «todos», de antes, se lee como ninguno: la casa del último módulo). Al cambiarlo nada se cierra: si lo que está
   delante no es suyo, pasa a lo último abierto de él o a Inicio. Abrir algo de otro entorno cambia a aquel en que se trabajó por última vez
