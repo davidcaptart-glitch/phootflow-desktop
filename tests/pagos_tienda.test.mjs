@@ -166,12 +166,14 @@ const PLANES = {};
 // Auth simulado: la firma de los tokens de las pruebas es «.firma»; cualquier otra no vale.
 const FIRMA = async (t) => t.endsWith(".firma");
 
-async function persona(aal = "aal1") {
+async function persona(aal = "aal1", hace = 0) {
   const uid = await psql(`insert into auth.users (email, encrypted_password, email_confirmed_at) values
     ('${Math.random().toString(36).slice(2)}@ejemplo.test', 'x', now()) returning id`);
   const sesion = await psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
   return { uid, auth: "Bearer " + b64u({ alg: "ES256" }) + "." + b64u({ sub: uid, session_id: sesion,
-    role: "authenticated", aal }) + ".firma" };
+    role: "authenticated", aal, amr: aal === "aal2" && hace !== null ? [{ method: "totp",
+      timestamp: Math.floor(Date.now() / 1000) - hace }, { method: "password", timestamp: Math.floor(Date.now() / 1000) }]
+      : [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] }) + ".firma" };
 }
 
 // Alguien del backoffice: con doble factor y un rol.
@@ -457,6 +459,12 @@ test("admin: sin doble factor, sin rol o sin permiso no entra", conPg, async () 
   const sin2fa = await persona("aal1");
   await psql(`insert into public.admin_roles (usuario_id, rol) values ('${sin2fa.uid}', 'owner')`);
   assert.deepEqual(await E.mandar(sin2fa, { accion: "yo" }), { status: 403, body: { error: "doble_factor" } });
+  // el código del móvil caduca aunque la sesión siga abierta; sin su hora, o con una del futuro, tampoco vale
+  for (const hace of [3700, null, -7200]) {
+    const vieja = await persona("aal2", hace);
+    await psql(`insert into public.admin_roles (usuario_id, rol) values ('${vieja.uid}', 'owner')`);
+    assert.deepEqual(await E.mandar(vieja, { accion: "founder_lista" }), { status: 403, body: { error: "doble_factor" } });
+  }
   const cliente = await persona("aal2");
   assert.deepEqual(await E.mandar(cliente, { accion: "yo" }), { status: 403, body: { error: "sin_permiso" } });
   const soporte = await administrador("soporte");

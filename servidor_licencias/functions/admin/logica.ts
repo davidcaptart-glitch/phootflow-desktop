@@ -17,7 +17,8 @@ import { type Correo, invitacionFounder } from "../_shared/correo.ts";
 
 export type RpcError = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
-export type Claims = { sub?: string; session_id?: string; role?: string; aal?: string };
+export type Claims = { sub?: string; session_id?: string; role?: string; aal?: string;
+  amr?: { method?: string; timestamp?: number }[] };
 
 export type Deps = {
   rpc: Rpc;                        // «identidad.<f>» o «licencia.<f>», con la clave de servicio
@@ -91,6 +92,15 @@ function json(status: number, obj: unknown, headers: Record<string, string>): Re
   return new Response(JSON.stringify(obj), {
     status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers },
   });
+}
+
+// El código del móvil vale un rato, no lo que dure la sesión: una sesión abierta (o robada) no basta para entrar.
+export const CODIGO_VALE_S = 3600;
+function codigoReciente(c: Claims, ahora = Date.now()): boolean {
+  if (c.aal !== "aal2" || !Array.isArray(c.amr)) return false;
+  const t = Math.max(0, ...c.amr.filter((x) => x?.method === "totp").map((x) => Number(x.timestamp) || 0));
+  const hace = ahora / 1000 - t;
+  return hace <= CODIGO_VALE_S && hace >= -120;       // -120: relojes de dos servidores
 }
 
 function leerClaims(auth: string | null): Claims | null {
@@ -168,7 +178,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     }
     // verify_jwt también deja pasar la clave pública sola en `apikey`: la firma se comprueba aquí
     if (!await deps.verificar(req.headers.get("Authorization")!.slice(7))) throw new Fallo(401, "sin_sesion");
-    if (c.aal !== "aal2") throw new Fallo(403, "doble_factor");
+    if (!codigoReciente(c)) throw new Fallo(403, "doble_factor");
     if (!await llamar(deps, "identidad.sesion_valida", { uid, sesion })) throw new Fallo(401, "sin_sesion");
     const rol = await llamar(deps, "licencia.admin_rol", { usuario: uid }) as string | null;
     const mios = permisosDe(rol);
