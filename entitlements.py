@@ -27,6 +27,9 @@ class Entitlements:
         self.productos = dict(productos or {})
         # Versión gratuita (D-274, `derechos.uso`): solo un `uso` de versión conocida cuenta; sin él, como siempre.
         self.uso = uso if isinstance(uso, dict) and uso.get("v") == D.USO_VERSION else None
+        # Un solo entorno gratuito o solo lo pagado (D-484): solo si el servidor lo manda (`uso["estado"]`). Sin eso,
+        # todo como siempre.
+        self.rule = self.uso is not None and isinstance(self.uso.get("estado"), dict)
 
     def allowed(self, code: str, ahora: float | None = None) -> bool:
         if code not in self.grants:
@@ -39,6 +42,8 @@ class Entitlements:
         return [e for e in D.ENVIRONMENTS if self.allowed(D.env_grant(e), ahora)]
 
     def can_enter(self, env: str, ahora: float | None = None) -> bool:
+        if self.rule:
+            return self.state(env, ahora) != "cerrado"
         return (env in D.FREE_ENVIRONMENTS or self.allowed(D.env_grant(env), ahora)
                 or self.mode(env, ahora) == "gratuita")
 
@@ -53,15 +58,35 @@ class Entitlements:
         licencias sin `uso` (las de David y los founders), y una con `uso` los tiene en gratuita."""
         if self.uso is None or self.allowed(D.env_grant(env), ahora):
             return "completo"
+        if self.rule:
+            return self.state(env, ahora)
         if env in D.FREE_ENVIRONMENTS:
             return "gratuita"
         if env not in D.ENVIRONMENTS:
             return "completo"
         return "gratuita" if (self.uso.get("entornos") or {}).get(env) == "gratuita" else "completo"
 
+    def state(self, env: str, ahora: float | None = None) -> str:
+        """«completo», «gratuita» o «cerrado» (D-484). Sin la regla nueva en el token nunca es «cerrado»: es `mode`."""
+        if self.uso is None or self.allowed(D.env_grant(env), ahora):
+            return "completo"
+        if not self.rule:
+            return self.mode(env, ahora)
+        st = self.uso["estado"].get(env, "cerrado")
+        return st if st in D.ESTADOS_MODULO else "cerrado"
+
+    def free_info(self) -> dict | None:
+        """Solo para enseñarlo: el entorno gratuito, lo que se tiene y los turnos (turnos.status del servidor).
+        None sin la regla nueva."""
+        if not self.rule:
+            return None
+        return {"gratuito": self.uso.get("gratuito"), "tiene": list(self.uso.get("tiene") or []),
+                "turnos": self.uso.get("turnos")}
+
     def limits(self, env: str, ahora: float | None = None) -> dict | None:
-        """Los límites de la versión gratuita para `env`, o None si va completo."""
-        if self.mode(env, ahora) != "gratuita":
+        """Los límites de la versión gratuita para `env`, o None si va completo. Un módulo cerrado, siempre con
+        límites (si algo lo usa por dentro, D-478, nunca sale completo)."""
+        if self.mode(env, ahora) not in ("gratuita", "cerrado"):
             return None
         out = dict(D.LIMITES_GRATUITA)
         out.update({k: v for k, v in (self.uso.get("limites") or {}).items() if k in out})

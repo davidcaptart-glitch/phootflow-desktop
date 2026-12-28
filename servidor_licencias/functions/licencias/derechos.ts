@@ -189,15 +189,45 @@ export type Uso = {
   limites: typeof LIMITES_GRATUITA;
 };
 
-export function uso(r: { derechos: Record<string, number | null> }): Uso {
+// Los entornos de D-473: copia exacta de ENTORNOS_APP en derechos.py (prueba de paridad en tests/test_derechos.py).
+export const ENTORNOS_APP: [string, { nombre: string; modulos: string[]; espacios: string[] }][] = [
+  ["PF-PHO", { nombre: "Photography", modulos: ["events", "studio", "edits", "flow"],
+    espacios: ["celebration", "portrait", "sports", "nightlife", "real-estate", "product", "live"] }],
+  ["PF-CRV", { nombre: "Graphic Design", modulos: ["graphics", "vector", "edits", "flow"],
+    espacios: ["brand", "tattoo", "signage", "dtf", "engraving"] }],
+  ["PF-FSH", { nombre: "Style", modulos: ["fashion", "graphics", "vector"], espacios: ["dtf", "jewelry"] }],
+  ["PF-3D", { nombre: "3D Design", modulos: ["forms", "sculpt", "render"], espacios: ["jewelry"] }],
+];
+const APP_ENTORNOS = [...ENTORNOS, "render", "forms", "sculpt"];
+export type Regla = { gratuito?: string | null; turnos?: unknown };
+
+export function uso(r: { derechos: Record<string, number | null>; productos?: Record<string, number | null> },
+  regla?: Regla | null): Uso & Record<string, unknown> {
   const pagados = new Set(ENTORNOS.filter((e) => `environment.${e}.access` in (r.derechos ?? {})));
   const entornos: Record<string, "completo" | "gratuita"> = {};
   for (const e of ENTORNOS) entornos[e] = pagados.has(e) ? "completo" : "gratuita";
-  return {
+  const out = {
     v: USO_VERSION,
     gratuita: pagados.size === 0,
     familias: FAMILIAS.filter(([, es]) => es.every((e) => pagados.has(e))).map(([f]) => f),   // PF-3D: aún nunca
     entornos,
     limites: { ...LIMITES_GRATUITA },
   };
+  if (regla == null) return out;          // APAGADO: exactamente lo de siempre
+  // D-484/D-485, como _con_regla en derechos.py
+  const der = r.derechos ?? {};
+  const pag = new Set(APP_ENTORNOS.filter((m) => `environment.${m}.access` in der));
+  let gratuito = pag.size ? null : (regla.gratuito ?? null);
+  const tabla = new Map(ENTORNOS_APP);
+  if (gratuito !== null && !tabla.has(gratuito)) gratuito = null;
+  const abiertos = new Set(gratuito ? tabla.get(gratuito)!.modulos : []);
+  const estado: Record<string, string> = {};
+  for (const m of APP_ENTORNOS) estado[m] = pag.has(m) ? "completo" : abiertos.has(m) ? "gratuita" : "cerrado";
+  const prods = r.productos ?? {};
+  const antes = new Map(FAMILIAS);
+  const tiene = pag.size
+    ? ENTORNOS_APP.filter(([c, e]) => "PF-ALL" in prods || c in prods || e.modulos.every((m) => pag.has(m)) ||
+      (antes.has(c) && antes.get(c)!.every((m) => pag.has(m)))).map(([c]) => c)
+    : (gratuito ? [gratuito] : []);
+  return { ...out, regla: "un_entorno", estado, gratuito, tiene, turnos: pag.size ? null : (regla.turnos ?? null) };
 }

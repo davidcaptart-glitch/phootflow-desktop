@@ -367,7 +367,41 @@ FAMILIAS = {"PF-PHO": ("events", "studio", "edits"), "PF-CRV": ("graphics", "vec
 LIMITES_GRATUITA = {"export_max_px": 2048, "marca": False, "imprenta": False, "espacios": False}
 
 
-def uso(resuelto: dict) -> dict:
+# ------------------------------------------------------------------ los entornos de D-473 (un solo sitio)
+# Entorno = tu profesión; módulo = herramienta; espacio = trabajo preparado. Códigos PF-* de siempre (D-473: el
+# catálogo real no cambia hasta que David lo apruebe aparte). Un módulo o un espacio puede estar en dos entornos y es
+# el mismo (D-476). Los espacios salen de D-476 y de con qué producto se venden hoy: repasarlos al abrir la venta.
+# Copia exacta en derechos.ts (ENTORNOS_APP), con prueba de paridad. Video y Music: aún no existen (D-479).
+ENTORNOS_APP = {
+    "PF-PHO": {"nombre": "Photography", "modulos": ("events", "studio", "edits", "flow"),
+               "espacios": ("celebration", "portrait", "sports", "nightlife", "real-estate", "product", "live")},
+    "PF-CRV": {"nombre": "Graphic Design", "modulos": ("graphics", "vector", "edits", "flow"),
+               "espacios": ("brand", "tattoo", "signage", "dtf", "engraving")},
+    "PF-FSH": {"nombre": "Style", "modulos": ("fashion", "graphics", "vector"), "espacios": ("dtf", "jewelry")},
+    "PF-3D": {"nombre": "3D Design", "modulos": ("forms", "sculpt", "render"), "espacios": ("jewelry",)},
+}
+ESTADOS_MODULO = ("completo", "gratuita", "cerrado")
+
+
+def entornos_de(modulo: str) -> list[str]:
+    """Códigos de los entornos que traen el módulo, en el orden de ENTORNOS_APP («edits» → PF-PHO y PF-CRV)."""
+    return [c for c, e in ENTORNOS_APP.items() if modulo in e["modulos"]]
+
+
+def _reconocidos(resuelto: dict, pagados: set) -> list[str]:
+    """Entornos que tiene una licencia: por el producto contratado, o porque tiene todos los módulos del reparto
+    nuevo o del de antes (FAMILIAS): una licencia antigua de Photography sin Flow sigue siendo Photography."""
+    prods = resuelto.get("productos") or {}
+    todo = "PF-ALL" in prods
+    out = []
+    for c, e in ENTORNOS_APP.items():
+        antes = FAMILIAS.get(c, ())
+        if todo or c in prods or all(m in pagados for m in e["modulos"]) or (antes and all(m in pagados for m in antes)):
+            out.append(c)
+    return out
+
+
+def uso(resuelto: dict, regla: dict | None = None) -> dict:
     """Lo que va en el token como `uso`, a partir de lo que devuelve `resolve`. Determinista, sin fechas: el token ya
     caduca con `hasta`.
 
@@ -377,10 +411,37 @@ def uso(resuelto: dict) -> dict:
     limites   los de la versión gratuita: valen para cada entorno «gratuita».
     """
     pagados = {e for e in ENVIRONMENTS if env_grant(e) in resuelto.get("derechos", {})}
-    return {
+    out = {
         "v": USO_VERSION,
         "gratuita": not pagados,
         "familias": [f for f, es in FAMILIAS.items() if all(e in pagados for e in es)],   # PF-3D: aún nunca
         "entornos": {e: "completo" if e in pagados else "gratuita" for e in ENVIRONMENTS},
         "limites": dict(LIMITES_GRATUITA),
     }
+    if regla is None:            # APAGADO: exactamente lo de siempre (D-484 aún sin encender en el servidor)
+        return out
+    return _con_regla(out, resuelto, regla)
+
+
+def _con_regla(out: dict, resuelto: dict, regla: dict) -> dict:
+    """D-484/D-485: un solo entorno gratuito o solo lo pagado. Añade claves nuevas sin subir USO_VERSION: un
+    programa antiguo las ignora y sigue con `entornos` (que nunca dice «cerrado», porque allí se leería completo).
+
+    regla = {"gratuito": "PF-PHO" | None, "turnos": {…} | None} (lo decide el servidor, turnos.status).
+    estado    {módulo: completo | gratuita | cerrado} de los 10 módulos (también Forms, Sculpt y Render).
+    gratuito  el entorno gratuito elegido, o None (pagando nunca hay uno: D-484).
+    tiene     los entornos que se tienen (pagados, o el gratuito)."""
+    derechos = resuelto.get("derechos", {})
+    pagados = {m for m in APP_ENVIRONMENTS if env_grant(m) in derechos}
+    gratuito = None if pagados else regla.get("gratuito")
+    if gratuito is not None and gratuito not in ENTORNOS_APP:
+        gratuito = None
+    abiertos = set(ENTORNOS_APP[gratuito]["modulos"]) if gratuito else set()
+    estado = {m: "completo" if m in pagados else ("gratuita" if m in abiertos else "cerrado") for m in APP_ENVIRONMENTS}
+    out = dict(out)
+    out["regla"] = "un_entorno"
+    out["estado"] = estado
+    out["gratuito"] = gratuito
+    out["tiene"] = _reconocidos(resuelto, pagados) if pagados else ([gratuito] if gratuito else [])
+    out["turnos"] = regla.get("turnos") if not pagados else None
+    return out

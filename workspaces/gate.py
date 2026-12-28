@@ -41,7 +41,11 @@ def products_with(code: str, catalogo: dict | None = None) -> list[str]:
 
 
 def env_access(env: str, ent, catalogo: dict | None = None, ahora: float | None = None) -> R.Access:
-    """¿Se puede entrar en el entorno `env` («events», «vector»…)?"""
+    """¿Se puede entrar en el entorno `env` («events», «vector»…)?
+
+    Es la pregunta «¿tiene derecho?». «¿Está a la vista?» (lo que quien paga elige ver) es otra y nunca da permiso."""
+    if getattr(ent, "rule", False):
+        return _rule_access(env, ent, catalogo, ahora)
     if env in D.FREE_ENVIRONMENTS:
         return R.Access(True, [], "", {})
     if env not in D.ENVIRONMENTS:
@@ -57,6 +61,21 @@ def env_access(env: str, ent, catalogo: dict | None = None, ahora: float | None 
     names = [cat["productos"][c]["nombre"] for c in codes]
     msg = f"{ENV_LABEL[env]} no está en tu licencia" + (f": viene incluido en {_join(names)}." if names else ".")
     return R.Access(False, [grant], msg, offer)
+
+
+def _rule_access(env: str, ent, catalogo: dict | None, ahora: float | None) -> R.Access:
+    """D-484: abierto si es de un entorno que se tiene (pagado, o el gratuito elegido); si no, cerrado con su motivo."""
+    if env not in D.APP_ENVIRONMENTS:
+        return R.Access(False, [], f"No existe el entorno «{env}».", {})
+    if ent.state(env, ahora) != "cerrado":
+        return R.Access(True, [], "", {})
+    grant = D.env_grant(env)
+    owners = [D.ENTORNOS_APP[c]["nombre"] for c in D.entornos_de(env)]
+    de = f"{ENV_LABEL[env]} es de {_join(owners)}." if owners else f"{ENV_LABEL[env]} no está en tu licencia."
+    paga = not ent.uso.get("gratuita", True)
+    how = " Puedes añadirlo a tu licencia." if paga else " Puedes contratarlo o cambiar tu entorno gratuito."
+    offer = {c: ("añadir" if paga else "contratar") for c in D.entornos_de(env)}
+    return R.Access(False, [grant], de + how, offer)
 
 
 def target_access(target: str, ent, catalogo: dict | None = None, ahora: float | None = None) -> R.Access:

@@ -1,0 +1,51 @@
+{
+  "nota": "Turnos del entorno gratuito (D-485, D-486, D-488). Cada paso: día desde el principio, entorno, quedarse, sin_esperar, y lo que debe pasar (ok o el código). Se comprueban contra turnos.py y contra la migración 022.",
+  "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"],
+  "casos": [
+    {"nombre": "el primero se elige sin esperar", "pasos": [
+      {"dia": 0, "e": "PF-CRV", "ok": true}]},
+    {"nombre": "cambiar antes de 30 días no", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "ok": true},
+      {"dia": 29.9, "e": "PF-CRV", "err": "pronto"},
+      {"dia": 30, "e": "PF-CRV", "ok": true}]},
+    {"nombre": "repetir uno probado solo para quedárselo", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "ok": true},
+      {"dia": 30, "e": "PF-CRV", "ok": true},
+      {"dia": 60, "e": "PF-PHO", "err": "probado"},
+      {"dia": 60, "e": "PF-PHO", "quedarse": true, "ok": true, "fijo": "PF-PHO"},
+      {"dia": 200, "e": "PF-FSH", "err": "fijo"}]},
+    {"nombre": "el de ahora no se elige otra vez", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "ok": true},
+      {"dia": 40, "e": "PF-PHO", "err": "mismo"},
+      {"dia": 1, "e": "PF-PHO", "quedarse": true, "ok": true, "fijo": "PF-PHO"}]},
+    {"nombre": "los cuatro probados: hay que quedarse con uno", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "ok": true},
+      {"dia": 30, "e": "PF-CRV", "ok": true},
+      {"dia": 60, "e": "PF-FSH", "ok": true},
+      {"dia": 90, "e": "PF-3D", "ok": true},
+      {"dia": 119, "e": "PF-PHO", "quedarse": true, "err": "pronto"},
+      {"dia": 120, "e": "PF-CRV", "err": "probado", "quedarse_toca": true},
+      {"dia": 120, "e": "PF-CRV", "quedarse": true, "ok": true, "fijo": "PF-CRV"},
+      {"dia": 300, "e": "PF-3D", "quedarse": true, "err": "fijo"}]},
+    {"nombre": "un entorno nuevo da un turno aunque ya esté fijo", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "quedarse": true, "ok": true, "fijo": "PF-PHO"},
+      {"dia": 10, "e": "PF-VID", "err": "no_existe"},
+      {"dia": 40, "e": "PF-CRV", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "err": "fijo"},
+      {"dia": 40, "e": "PF-VID", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "ok": true, "fijo": null},
+      {"dia": 70, "e": "PF-CRV", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "err": "fijo"},
+      {"dia": 70, "e": "PF-PHO", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "quedarse": true, "ok": true, "fijo": "PF-PHO"}]},
+    {"nombre": "fijo tras verlos todos y sale uno nuevo", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "ok": true},
+      {"dia": 30, "e": "PF-CRV", "ok": true},
+      {"dia": 60, "e": "PF-FSH", "ok": true},
+      {"dia": 90, "e": "PF-3D", "ok": true},
+      {"dia": 120, "e": "PF-3D", "quedarse": true, "ok": true, "fijo": "PF-3D"},
+      {"dia": 200, "e": "PF-VID", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "ok": true, "fijo": null},
+      {"dia": 210, "e": "PF-3D", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "quedarse": true, "err": "pronto"},
+      {"dia": 230, "e": "PF-3D", "disponibles": ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D", "PF-VID"], "quedarse": true, "ok": true, "fijo": "PF-3D"}]},
+    {"nombre": "dejar de pagar: elige ya; lo probado sigue probado", "pasos": [
+      {"dia": 0, "e": "PF-PHO", "ok": true},
+      {"dia": 5, "e": "PF-CRV", "sin_esperar": true, "ok": true},
+      {"dia": 6, "e": "PF-PHO", "sin_esperar": true, "err": "probado"}]}
+  ]
+}

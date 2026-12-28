@@ -10,6 +10,7 @@ import json
 import time
 import unittest
 import uuid
+from pathlib import Path
 
 from tests.licencias_pg import LEGADO, Pg, PgError, available, huella
 
@@ -1685,5 +1686,129 @@ class FounderModulosPcs021(unittest.TestCase):
                    "now() + interval '7 days', 't')")
             with self.assertRaises(RuntimeError):
                 pg.apply("021_founder_modulos_pcs_down.sql")
+        finally:
+            pg.stop()
+
+
+class TurnosGratuitos022(unittest.TestCase):
+    """022: los turnos del entorno gratuito, con los mismos casos que turnos.py (tests/data/turnos_casos.json)."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-022")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="014")
+        cls.pg.apply("022_turnos_gratuitos.sql")
+        cls.pg.apply("022_turnos_gratuitos.sql")                     # idempotente
+        # un entorno «nuevo» para los casos, como si saliera Video: en el catálogo, aún sin turnos
+        cls.pg.sql("insert into public.productos (codigo, nombre, categoria) values ('PF-VID', 'Video', 'principal') "
+                   "on conflict do nothing")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def disponibles(self, lista):
+        self.sql("update public.entornos_gratuitos set activo = false")
+        for i, c in enumerate(lista):
+            self.sql(f"insert into public.entornos_gratuitos (codigo, orden) values ('{c}', {i}) "
+                     f"on conflict (codigo) do update set activo = true, orden = {i}")
+
+    def elegir(self, uid, h, e, dia, quedarse=False, sin_esperar=False):
+        t = f"to_timestamp(1800000000 + {dia} * 86400)"
+        return json.loads(self.sql(f"select licencia._turno_elegir('{uid}', '{h}', null, '{e}', {quedarse}, "
+                                   f"{sin_esperar}, {t})"))
+
+    def test_los_casos_comunes(self):
+        import turnos as T
+        casos = json.loads((Path(__file__).with_name("data") / "turnos_casos.json").read_text(encoding="utf-8"))
+        for c in casos["casos"]:
+            uid, h = self.pg.user(), uuid.uuid4().hex
+            got, want = [], []
+            for p in c["pasos"]:
+                self.disponibles(p.get("disponibles", casos["disponibles"]))
+                r = self.elegir(uid, h, p["e"], p["dia"], p.get("quedarse", False), p.get("sin_esperar", False))
+                if r["ok"]:
+                    got.append(("ok", r["estado"]["fijo"] if "fijo" in p else None))
+                else:
+                    got.append((r["code"], None))
+                want.append(("ok", p.get("fijo")) if p.get("ok") else (p["err"], None))
+            self.assertEqual(got, want, c["nombre"])
+        self.disponibles(casos["disponibles"])
+        self.assertTrue(T.DIAS == 30)
+
+    def test_status_igual_que_turnos_py(self):
+        import turnos as T
+        D4 = ["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"]
+        self.disponibles(D4)
+        uid, h = self.pg.user(), uuid.uuid4().hex
+        st = T.nuevo()
+        for dia, e in ((0, "PF-PHO"), (30, "PF-CRV")):
+            self.assertTrue(self.elegir(uid, h, e, dia)["ok"])
+            st = T.elegir(st, e, D4, 1_800_000_000 + dia * T.DIA)
+        ahora = 1_800_000_000 + 40 * T.DIA
+        got = json.loads(self.sql(f"select licencia._turno_status('{uid}', '{h}', null, to_timestamp({ahora}))"))
+        want = T.status(st, D4, ahora)
+        for k in ("actual", "probados", "fijo", "nuevos", "quedarse", "puede", "desde"):
+            self.assertEqual(got[k], want[k], k)
+
+    def test_otra_cuenta_en_el_mismo_pc_no_empieza_de_cero(self):
+        self.disponibles(["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"])
+        h = uuid.uuid4().hex
+        a, b = self.pg.user(), self.pg.user()
+        self.assertTrue(self.elegir(a, h, "PF-PHO", 0)["ok"])
+        r = self.elegir(b, h, "PF-CRV", 1)
+        self.assertEqual(r["code"], "pronto")
+        self.assertEqual(self.elegir(b, h, "PF-PHO", 1)["code"], "mismo")
+
+    def test_la_misma_cuenta_en_otro_pc_tampoco(self):
+        self.disponibles(["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"])
+        a = self.pg.user()
+        self.assertTrue(self.elegir(a, uuid.uuid4().hex, "PF-PHO", 0)["ok"])
+        self.assertEqual(self.elegir(a, uuid.uuid4().hex, "PF-CRV", 1)["code"], "pronto")
+
+    def test_devolver_un_turno_con_motivo(self):
+        self.disponibles(["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"])
+        a, h = self.pg.user(), uuid.uuid4().hex
+        self.assertTrue(self.elegir(a, h, "PF-PHO", 0)["ok"])
+        tid = self.sql(f"select id from public.turnos_gratuitos where cuenta_id = '{a}'")
+        self.assertFalse(json.loads(self.sql(f"select licencia.turno_devolver({tid}, 'soporte', ' ')"))["ok"])
+        self.assertTrue(json.loads(self.sql(f"select licencia.turno_devolver({tid}, 'soporte', 'PC reparado')"))["ok"])
+        self.assertTrue(self.elegir(a, h, "PF-CRV", 1)["ok"])        # vuelve a empezar
+        self.assertEqual(self.sql(f"select count(*) from public.turnos_gratuitos where cuenta_id = '{a}'"), "2")
+
+    def test_la_hora_es_la_del_servidor_y_nadie_mas_lo_llama(self):
+        self.assertEqual(self.sql("select has_function_privilege('authenticated', "
+                                  "'licencia.turno_elegir(uuid,text,text,text,boolean,boolean)', 'execute')"), "f")
+        self.assertEqual(self.sql("select has_function_privilege('service_role', "
+                                  "'licencia._turno_elegir(uuid,text,text,text,boolean,boolean,timestamptz)', 'execute')"),
+                         "f")
+        self.assertEqual(self.sql("select has_function_privilege('service_role', "
+                                  "'licencia.turno_elegir(uuid,text,text,text,boolean,boolean)', 'execute')"), "t")
+        self.assertEqual(self.sql("select licencia.config_int('turno_dias', 0)"), "30")
+
+    def test_down_se_niega_con_turnos_y_deshace_sin_ellos(self):
+        pg = Pg("pf-licencias-022b")
+        try:
+            pg.start()
+        except RuntimeError as e:
+            self.skipTest(str(e))
+        try:
+            pg.base(hasta="014")
+            pg.apply("022_turnos_gratuitos.sql")
+            pg.apply("022_turnos_gratuitos_down.sql")
+            self.assertEqual(pg.sql("select to_regclass('public.turnos_gratuitos') is null"), "t")
+            pg.apply("022_turnos_gratuitos.sql")
+            uid = pg.user()
+            pg.sql(f"select licencia._turno_elegir('{uid}', '{uuid.uuid4().hex}', null, 'PF-PHO', false, false, now())")
+            with self.assertRaises(RuntimeError):
+                pg.apply("022_turnos_gratuitos_down.sql")
         finally:
             pg.stop()
