@@ -168,6 +168,10 @@ class BackofficeUsuarios024(unittest.TestCase):
         h = self.j(f"select licencia.admin_historial(null, 50, '{u}', null, null)")
         self.assertEqual([x["accion"] for x in h], ["liberar", "liberar", "bloquear"])
         self.assertTrue(h[0]["quien_correo"].startswith("jefe"))
+        correo_u = self.sql(f"select email from auth.users where id = '{u}'")
+        self.assertEqual(h[0]["sobre_correo"], correo_u)                    # el borrado: por su cuenta en después
+        self.assertEqual(h[2]["sobre_correo"], correo_u)
+        self.assertIsNone(h[1]["sobre_correo"])                             # el ordenador sin cuenta guardada
         solo = self.j(f"select licencia.admin_historial(null, 50, null, '{jefe}', 'bloquear')")
         self.assertEqual({x["objeto"] for x in solo}, {f"cuenta:{u}", f"cuenta:{otra}"})
         pag = self.j(f"select licencia.admin_historial('{h[0]['cuando']}', 50, '{u}', null, null)")

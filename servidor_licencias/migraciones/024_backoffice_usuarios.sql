@@ -169,7 +169,8 @@ create or replace function licencia.admin_historial(desde timestamptz, n integer
 language sql stable security definer set search_path = '' as $$
     select coalesce(jsonb_agg(jsonb_build_object(
                'id', a.id, 'cuando', a.cuando, 'quien', a.usuario_id, 'quien_correo', u.email, 'rol', a.rol,
-               'accion', a.accion, 'objeto', a.objeto, 'antes', a.antes, 'despues', a.despues, 'motivo', a.motivo)
+               'accion', a.accion, 'objeto', a.objeto, 'antes', a.antes, 'despues', a.despues, 'motivo', a.motivo,
+               'sobre_correo', v.email)
            order by a.cuando desc, a.id desc), '[]'::jsonb)
       from (select x.* from public.admin_auditoria x
              where x.cuando < coalesce(admin_historial.desde, 'infinity'::timestamptz)
@@ -186,6 +187,10 @@ language sql stable security definer set search_path = '' as $$
              order by x.cuando desc, x.id desc
              limit least(greatest(coalesce(admin_historial.n, 50), 1), 200)) a
       left join auth.users u on u.id = a.usuario_id
+      -- sobre quién: la cuenta del objeto (cuenta:, usuario:) o la que se guardó en antes/después
+      left join auth.users v on v.id::text = case when split_part(a.objeto, ':', 1) in ('cuenta', 'usuario')
+                                                  then split_part(a.objeto, ':', 2)
+                                                  else coalesce(a.antes ->> 'cuenta', a.despues ->> 'cuenta') end
 $$;
 
 -- ------------------------------------------------------------------------------------------- permisos
