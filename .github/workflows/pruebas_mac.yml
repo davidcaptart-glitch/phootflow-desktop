@@ -1,0 +1,66 @@
+name: Pruebas en Mac
+
+# Solo a mano (D-470, D-471): mira qué funciona ya en un Mac con Apple Silicon. No publica nada, no usa secretos y no
+# cambia nada; que haya fallos es lo esperado y no marca el trabajo en rojo. Resultado en docs/hoja_de_ruta/mac.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        trozo: [0, 1, 2, 3]
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Librerías, una a una
+        timeout-minutes: 15
+        run: python tools/prueba_mac.py instalar
+      - name: Importar cada módulo
+        if: matrix.trozo == 0
+        timeout-minutes: 20
+        continue-on-error: true
+        run: python tools/prueba_mac.py importar
+      - name: Pruebas (un trozo)
+        timeout-minutes: 85
+        continue-on-error: true
+        run: python tools/prueba_mac.py pruebas ${{ matrix.trozo }} 4 "$RUNNER_TEMP/bateria"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-${{ matrix.trozo }}
+          path: |
+            mac_resultados
+            ${{ runner.temp }}/bateria/**/*.log
+          retention-days: 14
+  resumen:
+    needs: mac
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: mac_todo
+      - run: python3 tools/prueba_mac.py resumen mac_todo | tee resumen.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resumen-mac
+          path: resumen.md
+          retention-days: 30
