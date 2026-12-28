@@ -70,6 +70,13 @@ class Words(unittest.TestCase):
             self.assertGreaterEqual(B.contrast(B.INK, c), 4.5, k)                      # elegido
             for photo in (0, 1):
                 self.assertGreaterEqual(B.contrast(B.ink_of(c), B.under(photo)), 4.5, (k, photo))      # el valor
+        for code, e in D.ENTORNOS_APP.items():                 # D-503: un tono por módulo y entorno
+            self.assertEqual(set(BI.BY_ENV[code]), set(e["modulos"]))
+            for m in e["modulos"]:
+                c = B.color_of(m, code)
+                self.assertGreaterEqual(min(B.contrast(B.INK, c), B.contrast(c, B.under(0)), B.contrast(B.ink_of(c), B.under(1))), 4.5, (code, m))
+        self.assertNotEqual(B.color_of("edits", "PF-PHO"), B.color_of("edits", "PF-CRV"))
+        self.assertEqual(B.color_of("fashion", "PF-PHO"), BI.ACCENT["fashion"])         # sin tono en ese entorno, el de siempre
         self.assertEqual(B.color_of("studio"), BI.ACCENT["studio"])
         self.assertNotEqual(B.color_of("ws:tattoo"), B.color_of("vector"))
 
@@ -234,6 +241,17 @@ class Window(FrameCase):
         f.refresh()
         f.set_environment("PF-CRV")                           # el espacio es de ese entorno: se queda delante, con la barra del entorno
         self.assertEqual((s.env, f.bar.env.text_), ("ws:dtf", "Graphic Design"))
+
+    def test_shared_modules_change_colour(self):
+        import brand_icons as BI
+        s, f = self.sh, self.on()
+        s.switch("edits")
+        for code in ("PF-PHO", "PF-CRV"):
+            f.set_environment(code)
+            self.assertEqual((s.env, f.bar.buttons_["edits"].color, f.b_view.color()), ("edits", *[BI.BY_ENV[code]["edits"][0]] * 2))
+        self.assertEqual(f.shade("studio"), "PF-PHO")         # lo que no es del entorno, como en su casa
+        f.set_on(False)
+        self.assertEqual(BI.svg("edits"), BI.svg("edits", env=""))
 
     def test_opening_something_changes_the_environment(self):
         s, f = self.sh, self.on()
@@ -401,8 +419,8 @@ class Window(FrameCase):
             pump()
             f.refresh()
             for w in (f.b_name, f.b_view, f.b_mode):
-                self.assertEqual(w.color(), B.color_of(k))
-        self.assertEqual(f.bar.buttons_["vector"].color, B.color_of("vector"))      # en la barra, cada uno el suyo
+                self.assertEqual(w.color(), B.color_of(k, "PF-CRV"))
+        self.assertEqual(f.bar.buttons_["vector"].color, B.color_of("vector", "PF-CRV"))      # en la barra, cada uno el suyo
         self.assertIn("Una", f.b_view.toolTip())              # el valor, en la ayuda y para el lector de pantalla; nunca en otra línea
         self.assertIn("Ratón", f.b_mode.accessibleName())
         self.assertEqual({w.height() for w in f.words() if w.isVisible()}, {34})

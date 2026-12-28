@@ -37,11 +37,11 @@ FRAME = {                         # marco: letra, alto, margen (el de Exportar a
 
 
 # ---------------------------------------------------------------- color
-def color_of(key: str | None) -> str:
-    """El color de un módulo («studio») o de un espacio («ws:tattoo» o «tattoo»). Sin ninguno, el de la marca."""
+def color_of(key: str | None, env: str = "") -> str:
+    """El color de un módulo («studio»), en un entorno si se da (D-503), o de un espacio («ws:tattoo» o «tattoo»). Sin ninguno, el de la marca."""
     k = (key or "").removeprefix("ws:")
     if k in BI.ACCENT:
-        return BI.ACCENT[k]
+        return BI.tones(k, env)[0]
     return BI.SPACE_GRADIENT[k][1] if k in BI.SPACE_GRADIENT else T.ACCENT
 
 
@@ -219,8 +219,8 @@ class FrameButton(QAbstractButton):
             self.off = off
             self.update()
 
-    def set_key(self, key: str | None) -> None:
-        c = color_of(key)
+    def set_key(self, key: str | None, env: str = "") -> None:
+        c = color_of(key, env)
         if c != self._color:
             self._color = c
             self.update()
@@ -394,8 +394,8 @@ class WordButton(QAbstractButton):
                 self.updateGeometry()
             self.update()
 
-    def set_key(self, key: str | None) -> None:
-        c = {"yes": T.OK, "no": T.DANGER}.get(self.decision) or color_of(key)
+    def set_key(self, key: str | None, env: str = "") -> None:
+        c = {"yes": T.OK, "no": T.DANGER}.get(self.decision) or color_of(key, env)
         if c != self._color:
             self._color, self._ink = c, T.DANGER_TEXT if self.decision == "no" else ink_of(c)
             self.update()

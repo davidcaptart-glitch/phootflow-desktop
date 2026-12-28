@@ -546,16 +546,27 @@ class ModuleBar(Group):
         self.pin.setIcon(I.icon("lock" if on else "unlock", 14, T.ACCENT_HOVER if on else T.TEXT_SOFT))
         self.frame.set_pinned(on)
 
+    def paint(self) -> None:
+        """Logos y colores del entorno elegido."""
+        for k, b in self.buttons_.items():
+            env = self.frame.shade(k)
+            if b.property("tone") != env:
+                b.setProperty("tone", env)
+                b.color = B.color_of(k, env)
+                b.setProperty("lockIcon", None)           # `sync` pone el logo
+                b.update()
+
     def sync(self, keys: list[str]) -> None:
         """Lo marcado, lo que la licencia no da y qué módulos salen: siempre lo que diga el carril."""
         shell = self.frame.shell
+        self.paint()
         for k, b in self.buttons_.items():
             src = shell.env_btn[k]
             locked = bool(src.property("locked"))
             _set(b, "dim", locked)
             if b.property("lockIcon") != locked:
                 b.setProperty("lockIcon", locked)
-                b.setIcon(I.icon("lock", 24, T.MUTED) if locked else BI.qicon(k, 30))
+                b.setIcon(I.icon("lock", 24, T.MUTED) if locked else BI.qicon(k, 30, env=self.frame.shade(k)))
             b.setChecked(src.isChecked())
             b.setVisible(k in keys)
         for i, k in enumerate(keys):
@@ -930,6 +941,14 @@ class Frame(QObject):
         v = self._notes().get(f"{module}|{os.path.normcase(path)}", "") if path else ""
         return v if v and module in environments()[v]["modulos"] else home_of(module)
 
+    def shade(self, module: str) -> str:
+        """En qué entorno se pinta un módulo: el elegido; si no es de él, el de su casa (D-503)."""
+        code = self.environment()
+        return code if module in environments()[code]["modulos"] else home_of(module)
+
+    def color(self, key: str | None) -> str:
+        return B.color_of(key, self.shade(key) if key in SB.NAMES else "")
+
     def _here(self) -> str:
         """La ruta de lo que está delante, como la dan los últimos trabajos (una sesión, su carpeta)."""
         s = self.shell
@@ -1032,7 +1051,7 @@ class Frame(QObject):
             name = self.session()
         if not name:
             return tr("Abrir un trabajo"), None, ""
-        return name, BI.pixmap(env, 26), SB.NAMES[env]
+        return name, BI.pixmap(env, 26, env=self.shade(env)), SB.NAMES[env]
 
     def key(self) -> str:
         """De quién es lo que se ve: el módulo, «ws:<espacio>» o nadie (Library, Ajustes, Inicio). Da el color."""
@@ -1066,10 +1085,13 @@ class Frame(QObject):
                 g.setFixedHeight(self.d["group"])
             for w in self.words():
                 w.set_mode(eff)
+        self._follow_space()
+        self._follow_env()
         self._borrow()
         name, pm, mod = self._title()
-        if (name, mod) != self.b_name.property("mcName"):
-            self.b_name.setProperty("mcName", (name, mod))
+        tone = self.shade(s.env) if s.env in SB.NAMES else ""
+        if (name, mod, tone) != self.b_name.property("mcName"):
+            self.b_name.setProperty("mcName", (name, mod, tone))
             self.b_name.set_icon(pm if pm is not None else "trabajos")
             self.b_name.setToolTip(f"{name}\n" + tr("Lo que tienes abierto y tus últimos trabajos"))
             self.b_name.setAccessibleName(name + (f" · {mod}" if mod else ""))
@@ -1086,13 +1108,11 @@ class Frame(QObject):
             self.b_mode.setAccessibleName(f"{AM.NAMES[ai]}, {how}")
         key = self.key()
         for w in self.words():
-            w.set_key(key)
+            w.set_key(key, self.shade(key) if key in SB.NAMES else "")
         view = next((x.text() for x in s.tabs.view_buttons.values() if x.isChecked()), "")
         self.b_view.setAccessibleName(", ".join(x for x in (tr("Vista"), view) if x))
         self.b_view.setToolTip(tr("Una, dividida, cuatro u otras pantallas") + (f"\n{view}" if view else ""))
         self._sync_bottom()
-        self._follow_space()
-        self._follow_env()
         code, ws = self.environment(), self.space()
         keys = modules_of(code, list(self.bar.buttons_), ws)
         self.bar.env.set_text(space_name(ws) if ws else environments()[code]["nombre"],
@@ -1426,7 +1446,8 @@ class Frame(QObject):
                     name = ""                                 # de la ruta guardada, aún sin abrir: no se crea por mirarlo
                 else:
                     name = SW._doc_title(self.shell, k) if k != "events" else self.session()
-                out.append((k, name or SB.NAMES[k], SB.NAMES[k] if name else tr("Sin nada abierto"), BI.pixmap(k, 26)))
+                out.append((k, name or SB.NAMES[k], SB.NAMES[k] if name else tr("Sin nada abierto"),
+                            BI.pixmap(k, 26, env=self.opened_in.get(k) or self.shade(k))))
             else:
                 out.append((k, t.tabs[k].name.text(), tr("Pantalla"), t.tabs[k].icon.pixmap()))
         return out
@@ -1454,7 +1475,7 @@ class Frame(QObject):
         for k, name, sub, pm in rows:
             r = Row(name, sub="", pixmap=pm, name="mcOpen")
             _set(r, "on", k == t.current)
-            r.color, r.high = B.color_of(k), high
+            r.color, r.high = B.color_of(k, self.opened_in.get(k) or self.shade(k)) if k in SB.NAMES else B.color_of(k), high
             r.setAccessibleName(f"{name} · {sub}")
             r.setToolTip(f"{name}\n{sub}")
             r.clicked.connect(lambda _=False, k=k: self.leave(lambda: t.activated.emit(k)))
@@ -1486,7 +1507,7 @@ class Frame(QObject):
                 b = _btn("mcChip", SW._step_name(k), "" if k in BI.MODULES else "library" if k == "library" else "star", "", 20)
                 if k in BI.MODULES:
                     b.setText(" " + b.text())
-                    b.setIcon(BI.qicon(k, 20))
+                    b.setIcon(BI.qicon(k, 20, env=self.shade(k)))
                     b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
                 b.clicked.connect(lambda _=False, k=k: self.leave(lambda: t.activated.emit(k)))
                 self.next_rows[k] = b
@@ -1523,7 +1544,7 @@ class Frame(QObject):
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             b.setCheckable(True)
             b.setChecked(src.isChecked())
-            b.color, b.round_ = B.color_of(self.key()), 11
+            b.color, b.round_ = self.color(self.key()), 11
             b.setEnabled(src.isEnabled())
             b.clicked.connect(lambda _=False, src=src: self.leave(src.click))
             h.addWidget(b, 1)
@@ -1566,7 +1587,7 @@ class Frame(QObject):
                 b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                 b.setCheckable(True)
                 b.setChecked(k == cur)
-                b.color, b.round_ = B.color_of(self.key()), 11
+                b.color, b.round_ = self.color(self.key()), 11
                 b.clicked.connect(lambda _=False, k=k: (self.leave(lambda: pick(k))))
                 h.addWidget(b, 1)
                 out[k] = b

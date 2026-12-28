@@ -252,12 +252,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   entorno de `derechos.ENTORNOS_APP` + menú), el nombre con lo abierto, Vista, modo y Exportar; abajo, deshacer, rehacer e Historial, y Atajos y
   Colaboración (pulsan `history_host.bar`, escondida; `Host.frame` coloca la tira y el panel, que apartan el trabajo). Una vista con `marco_flota = True` ocupa
   toda la ventana; las demás dejan una franja arriba y abajo. El primero de la barra
-  es el entorno (`EnvButton`, D-501: solo qué módulos se ven, nunca la licencia) y con un espacio elegido salen los de su ficha (`modules_of`). Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
+  es el entorno (`EnvButton`, D-501: solo qué módulos se ven, nunca la licencia) y con un espacio elegido salen los de su ficha (`modules_of`).
+  Siempre hay uno (D-504); abrir algo de otro cambia al suyo (`work_env`, `home_of`). Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
   `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Los botones, de `shell_buttons` con dos estilos (D-497):
   `FrameButton` = marco, pequeño, una línea y con dibujo propio (`sign`: `assets/interfaz/signos`); `WordButton` = tareas de los módulos, «la palabra y su valor» (dato real o nada,
   `samples` = ancho fijo; `decision` yes/no = verde/rojo con su signo). `skin` = la forma del marco en los paneles de siempre. El nombre abre
   `shell_name.NamePanel` (D-500: abiertos, últimos trabajos de `recent_works` con buscar y filtros, seguir y empezar; `Ctl.opener`): el delegado
-  de un panel que se destruye va sin padre (con él, el programa caía al cerrarlo). Color de su módulo o espacio (`color_of`, D-496; el magenta, solo la P y Exportar). Letra: `theme.ui_font`/`ui_css` (Oxanium y Red Hat Text de `assets/interfaz/letra`, D-498), solo en lo que ya es
+  de un panel que se destruye va sin padre (con él, el programa caía al cerrarlo). Color de su módulo en su entorno (D-503: `brand_icons.BY_ENV`, `color_of(módulo, entorno)`, logos con `env=`; sin entorno, los de siempre) o de su espacio (el magenta, solo la P y Exportar). Letra: `theme.ui_font`/`ui_css` (Oxanium y Red Hat Text de `assets/interfaz/letra`, D-498), solo en lo que ya es
   de la dirección C; nunca en diseños ni documentos. Pruebas en `tests/test_shell_frame.py`, `tests/test_shell_frame_low.py` y
   `tests/test_shell_name.py`.
 - `diary_ui.py` + `diary.py` (sin Qt) + `diary_preview.py` — **«Diario»**, la tercera pantalla de inicio (D-461): los trabajos de

@@ -97,6 +97,12 @@ class Paint(QStyledItemDelegate):
         super().__init__()                    # sin padre: con él, al cerrar el panel se borraba dos veces y el programa caía
         self.panel = panel
 
+    def logo(self, r, size: int, dim: bool):
+        """El de su módulo, en el color del entorno en que se trabajó."""
+        if r.icon in BI.MODULES and not dim:
+            return BI.pixmap(r.icon, size, env=self.panel.frame.work_env(r.target, r.path))
+        return SSU.picture(r.icon, size, dim)
+
     def sizeHint(self, _o, i):
         return QSize(100, 32 if isinstance(i.data(Qt.UserRole), str) else self.panel.d["row"])
 
@@ -126,7 +132,7 @@ class Paint(QStyledItemDelegate):
         if pm is not None:
             RWU.rounded(p, pm, t, 6)
         else:
-            p.drawPixmap(t.center().x() - 14, t.center().y() - 14, SSU.picture(x.icon, 30, dim))
+            p.drawPixmap(t.center().x() - 14, t.center().y() - 14, self.logo(x, 30, dim))
         left, mid = t.right() + 13, o.rect.center().y()
         fs = T.ui_font(T.UI_TEXT, 14, 500)
         when = when_short(x.when)
@@ -148,7 +154,7 @@ class Paint(QStyledItemDelegate):
             p.fillRect(r, QColor(T.TEXT_STRONG))
             p.setPen(QColor(B.INK))
             p.drawText(QPointF(xa, base), name[a:b])
-        p.drawPixmap(left, mid + 5, SSU.picture(x.icon, 17, dim))
+        p.drawPixmap(left, mid + 5, self.logo(x, 17, dim))
         p.setFont(fs)
         p.setPen(QColor(T.WARN if x.missing and not locked else T.TEXT_SOFT))
         note = x.sub + (f" · {why}" if why else "")
@@ -294,7 +300,7 @@ class NamePanel(QWidget):
                 b = self.places[k] = self._chip(tr("Todos") if not k else tr("Espacios") if k == "spaces" else W.MODULE_NAMES[k], self.g_places)
                 if k in BI.MODULES:
                     b.setText(" " + b.text())
-                    b.setIcon(BI.qicon(k, 18))
+                    b.setIcon(BI.qicon(k, 18, env=self.frame.shade(k)))
                     b.setIconSize(QSize(18, 18))
                     b.setMinimumWidth(b.minimumWidth() + 27)
                 b.setChecked(k == self.place_)

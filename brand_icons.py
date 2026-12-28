@@ -30,6 +30,32 @@ ACCENT = {
     "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070",
 }
 
+# el color por entorno (D-503): (acento, degradado oscuro, claro). Un tono por módulo dentro de la familia de su entorno; los comunes
+# cambian con él. Solo lo usa el marco nuevo (`env=`): sin entorno, los de arriba.
+BY_ENV = {
+    "PF-PHO": {"events": ("#FE853E", "#B54000", "#FE852A"),
+               "studio": ("#FFB42D", "#B57208", "#FCB613"),
+               "edits": ("#F6DC42", "#B79401", "#F0DF33"),
+               "flow": ("#EAB07D", "#BC6107", "#ECB073")},
+    "PF-CRV": {"graphics": ("#AD7BFE", "#6D33D7", "#B576FE"),
+               "vector": ("#8E9AFF", "#4058CB", "#9598FE"),
+               "edits": ("#D5BDFD", "#9271DE", "#DABAFE"),
+               "flow": ("#DF82FB", "#9736CA", "#E77CF8")},
+    "PF-FSH": {"fashion": ("#FE7972", "#C30839", "#FE7A69"),
+               "graphics": ("#FEA8B7", "#CC527D", "#FEA9B3"),
+               "vector": ("#FDBCA6", "#DC6048", "#FDBDA1")},
+    "PF-3D": {"forms": ("#B3E635", "#889A06", "#A5EA37"),
+              "sculpt": ("#5DD972", "#2C9302", "#3FDB78"),
+              "render": ("#E3EA89", "#ADA203", "#DDEC84")},
+}
+
+
+def tones(module: str, env: str = "") -> tuple[str, str, str]:
+    """(acento, oscuro, claro) de un módulo, en un entorno si se da y lo trae."""
+    got = BY_ENV.get(env, {}).get(module)
+    return got or (ACCENT[module], *GRADIENT[module])
+
+
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
 _GLYPH = {
     "events": '<rect x="9" y="17" width="24" height="19" rx="3"/><circle cx="17" cy="25" r="2.6"/>'
@@ -55,13 +81,13 @@ _GLYPH = {
 }
 
 
-def svg(module: str, size: int = 48, muted: bool = False) -> str:
+def svg(module: str, size: int = 48, muted: bool = False, env: str = "") -> str:
     """SVG del logo de un módulo. `muted` = apagado (módulo no elegido o sin licencia): gris con el pictograma."""
     if module in SPACE_GRADIENT:
         return _space_svg(module, size, muted)
     if module not in _GLYPH:
         raise KeyError(module)
-    dark, light = ("#3A4258", "#5A6278") if muted else GRADIENT[module]
+    dark, light = ("#3A4258", "#5A6278") if muted else tones(module, env)[1:]
     gid = "g_" + module
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 48 48">'
             f'<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{light}"/>'
@@ -166,9 +192,9 @@ def _space_svg(space: str, size: int, muted: bool) -> str:
 _CACHE: dict = {}
 
 
-def pixmap(module: str, size: int, muted: bool = False, dpr: float = 2.0, opacity: float = 1.0):
+def pixmap(module: str, size: int, muted: bool = False, dpr: float = 2.0, opacity: float = 1.0, env: str = ""):
     """QPixmap nítido (pintado a `size`·`dpr`); `opacity` < 1 = atenuado (módulo no elegido en el carril)."""
-    key = (module, size, muted, dpr, opacity)
+    key = (module, size, muted, dpr, opacity, env)
     if key not in _CACHE:
         from PySide6.QtCore import QByteArray, Qt
         from PySide6.QtGui import QPainter, QPixmap
@@ -179,22 +205,22 @@ def pixmap(module: str, size: int, muted: bool = False, dpr: float = 2.0, opacit
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         p.setOpacity(opacity)
-        QSvgRenderer(QByteArray(svg(module, size, muted).encode())).render(p)
+        QSvgRenderer(QByteArray(svg(module, size, muted, env).encode())).render(p)
         p.end()
         pm.setDevicePixelRatio(dpr)
         _CACHE[key] = pm
     return _CACHE[key]
 
 
-def qicon(module: str, size: int = 24, dim_off: bool = False):
+def qicon(module: str, size: int = 24, dim_off: bool = False, env: str = ""):
     """QIcon con el logo: a color marcado; sin marcar, a color o atenuado (`dim_off`, como en el carril);
     apagado en gris si el botón está desactivado."""
     from PySide6.QtGui import QIcon
     ic = QIcon()
-    off = pixmap(module, size, opacity=.5 if dim_off else 1.0)
+    off = pixmap(module, size, opacity=.5 if dim_off else 1.0, env=env)
     for mode in (QIcon.Normal, QIcon.Active, QIcon.Selected):
-        ic.addPixmap(pixmap(module, size), mode, QIcon.On)
-        ic.addPixmap(off if mode == QIcon.Normal else pixmap(module, size), mode, QIcon.Off)
+        ic.addPixmap(pixmap(module, size, env=env), mode, QIcon.On)
+        ic.addPixmap(off if mode == QIcon.Normal else pixmap(module, size, env=env), mode, QIcon.Off)
     ic.addPixmap(pixmap(module, size, muted=True), QIcon.Disabled, QIcon.Off)
     ic.addPixmap(pixmap(module, size, muted=True), QIcon.Disabled, QIcon.On)
     return ic
