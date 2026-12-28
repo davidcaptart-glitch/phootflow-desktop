@@ -378,18 +378,21 @@ class Detach(QObject):
         env = getattr(self.shell, "env", "")
         if env not in self.wins:
             return
-        host, panes = self._host(), self._panes()
-        if panes is not None and panes.active():
-            main = host.active_env()
-        else:
-            cur = self.shell.stack.currentWidget()
-            main = next((e for e, v in self.all_views().items() if v is cur), "")
+        main = self.main_env()
         if main and main not in SV.SPECIAL and main != env:
             self._busy = True
             try:
                 self.shell.switch(main, quiet=True)
             finally:
                 self._busy = False
+
+    def main_env(self) -> str:
+        """El módulo que se ve en la principal, aunque el actual sea el de una ventana suelta; "" = una pantalla."""
+        host, panes = self._host(), self._panes()
+        if panes is not None and panes.active():
+            return host.active_env()
+        cur = self.shell.stack.currentWidget()
+        return next((e for e, v in self.all_views().items() if v is cur), "")
 
     # -------------------------------------------------------------- consultas
     def all_views(self) -> dict:

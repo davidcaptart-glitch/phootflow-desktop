@@ -35,8 +35,8 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   «Ratón») va en la ayuda, en el menú y para el lector de pantalla. **Tarea** (`WordButton`): la palabra y su valor; aún no se usa, es para
   las tareas de los módulos (trozo 5): palabra, valor (texto o función que lo lee), clave del módulo y `samples` (fija el ancho).
 - **Forma del marco**: redonda, con la esquina de abajo a la derecha cortada (`frame_path`: 13 en los grupos, 10 en Exportar).
-- **Color** (D-496, `color_of`): lo elegido, en el del módulo o espacio que se ve; en la barra, cada uno el suyo. Magenta: la P, Exportar,
-  los enlaces y las pantallas que no son de ningún módulo.
+- **Color** (D-496, `color_of`): lo elegido, en el del módulo o espacio que se ve; en la barra, cada uno el suyo. Magenta: solo la P, Exportar
+  y el número de Colaboración; Inicio, Library, Ajustes y «Fijado», en claro.
 - **Paneles y ventanas sueltas** (`shell_frame_views`): viste las cabeceras de `shell_panes` y `shell_detach` con un grupo del marco; las funciones
   son las mismas y las de siempre quedan escondidas detrás. Lo enfocado lleva un borde de 3 en el color de su módulo (Library, en claro) y dice
   «enfocado». El borde se pinta en `paintEvent`, no con la hoja de estilo: así un clic no vuelve a vestir el módulo entero. F6 pasa por los paneles.

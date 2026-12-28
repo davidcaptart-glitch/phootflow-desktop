@@ -47,7 +47,7 @@ QPushButton#snChip {{ {text} font-size: {f}px; font-weight: 500; color: {T.TEXT_
 QPushButton#snChip:hover {{ border-color: {T.EDGE_HOVER}; }}
 QPushButton#snChip:checked {{ background: {T.TEXT_STRONG}; color: {B.INK}; font-weight: 600; }}
 QPushButton#snChip:focus {{ border-color: {T.TEXT_STRONG}; }}
-QPushButton#snChip:checked:focus {{ border-color: {T.ACCENT_HOVER}; }}
+QPushButton#snChip:checked:focus {{ border-color: {T.EDGE_HOVER}; }}
 QLabel#snSec {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; color: {T.TEXT_SOFT}; padding: 5px 0 2px 0; }}
 QLabel#snSoft {{ {text} font-size: 13px; color: {T.TEXT_SOFT}; }}
 QListView#snList {{ background: transparent; border: 0; outline: 0; }}
@@ -351,7 +351,7 @@ class NamePanel(QWidget):
         if text.strip():
             return rows[0] if rows else None
         here = (self.frame.b_name.property("mcName") or ("", ""))[0]
-        env = self.frame.shell.env
+        env = self.frame.env
         return next((r for r in rows if not (r.name == here and r.target == env) and not r.missing), rows[0] if rows else None)
 
     def select(self, r) -> None:

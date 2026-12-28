@@ -295,9 +295,15 @@ class Window(FrameCase):
     def test_loose_window_wears_the_frame(self):
         s, f = self.sh, self.on()
         s.switch("studio")
-        w = s.detach.detach("edits") or s.detach.detach("studio")
+        w = s.detach.detach("studio")
+        s.detach.activated("studio")                                                  # la suelta, delante
         self.assertIsNotNone(w)
         pump()
+        self.assertEqual((s.env, f.env), (w.env, s.detach.main_env()))                # cada ventana dice lo que enseña ella
+        self.assertNotEqual(f.env, w.env)
+        f.refresh()
+        self.assertTrue(f.bar.buttons_[f.env].isChecked() and not f.bar.buttons_[w.env].isChecked())
+        self.assertNotEqual(f.b_name.accessibleName(), w.mc["btn"].text())
         self.assertFalse(w.bar.dock.isVisible())
         words = w.mc["words"]
         self.assertEqual(words[1].text(), "Devolver a la principal")
@@ -486,7 +492,7 @@ class Window(FrameCase):
         f.bar.settings.click()
         pump()
         f.refresh()
-        self.assertEqual(f.b_name.color(), T.ACCENT)           # Ajustes no es de ningún módulo
+        self.assertEqual((f.b_name.color(), f.bar.settings.color), (T.TEXT_STRONG,) * 2)           # Ajustes no es de ningún módulo
 
     def test_pin_makes_room(self):
         s = self.sh

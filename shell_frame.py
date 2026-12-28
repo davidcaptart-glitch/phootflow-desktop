@@ -38,7 +38,7 @@ import json
 import os
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QBitmap, QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut
+from PySide6.QtGui import QAction, QBitmap, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut
 from PySide6.QtWidgets import (QApplication, QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
                                QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -116,10 +116,10 @@ QToolButton#mcMod {{ font-size: 13px; min-width: 68px; max-width: 68px; min-heig
 QToolButton#mcMod[dim="true"] {{ color: {T.MUTED}; }}
 QToolButton#mcEnv {{ min-height: 54px; max-height: 54px; min-width: 80px; max-width: 80px; padding: 0; }}
 QToolButton#mcPin {{ font-size: 13px; color: {T.TEXT_SOFT}; min-height: 24px; padding: 0 6px; }}
-QToolButton#mcPin:checked {{ color: {T.ACCENT_HOVER}; font-weight: 600; }}
-QPushButton#mcLink {{ {text} font-size: 14px; color: {T.ACCENT_HOVER}; min-height: 26px; padding: 0; border: 0; background: transparent;
+QToolButton#mcPin:checked {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
+QPushButton#mcLink {{ {text} font-size: 14px; color: {T.TEXT_SOFT}; text-decoration: underline; min-height: 26px; padding: 0; border: 0; background: transparent;
     text-align: left; }}
-QPushButton#mcLink:hover {{ text-decoration: underline; }}
+QPushButton#mcLink:hover {{ color: {T.TEXT_STRONG}; }}
 QPushButton#mcLink:focus {{ color: {T.TEXT_STRONG}; text-decoration: underline; }}
 QToolButton#mcX {{ min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0; }}
 QToolTip {{ font-size: 13px; }}
@@ -273,7 +273,7 @@ def _btn(name: str, text: str = "", icon: str = "", tip: str = "", size: int = 1
 class Pick(QToolButton):
     """Un botón de los paneles que, elegido, se enciende en el color de su módulo (`color`). El borde lo pinta él; la hoja de estilo solo
     pone lo demás (`lit`)."""
-    color, round_ = T.ACCENT, 9
+    color, round_ = T.TEXT_STRONG, 9
 
     def lit(self) -> bool:
         return self.isChecked() or bool(self.property("on"))
@@ -547,7 +547,7 @@ class ModuleBar(Group):
 
     def _pinned(self, on: bool) -> None:
         self.pin.setText(tr("Fijado") if on else tr("Fijar"))
-        self.pin.setIcon(I.icon("lock" if on else "unlock", 14, T.ACCENT_HOVER if on else T.TEXT_SOFT))
+        self.pin.setIcon(QIcon(I.pixmap("lock" if on else "unlock", 14, T.TEXT_STRONG if on else T.TEXT_SOFT)))   # `icon` pone el magenta al marcarlo
         self.frame.set_pinned(on)
 
     def paint(self) -> None:
@@ -571,7 +571,7 @@ class ModuleBar(Group):
             if b.property("lockIcon") != locked:
                 b.setProperty("lockIcon", locked)
                 b.setIcon(I.icon("lock", 24, T.MUTED) if locked else BI.qicon(k, 30, env=self.frame.shade(k)))
-            b.setChecked(src.isChecked())
+            b.setChecked(src.isChecked() if self.frame.env == shell.env else k == self.frame.env)
             b.setVisible(k in keys)
         for i, k in enumerate(keys):
             self.scroll.lay.removeWidget(self.buttons_[k])
@@ -777,7 +777,7 @@ class Frame(QObject):
         """Deshacer o rehacer del módulo, el mismo de su tecla."""
         from actions import bind as AB
         self.close_pop()
-        AB.run(f"{self.shell.env}.edit.{what}")
+        AB.run(f"{self.env}.edit.{what}")
         self._soon.start()
 
     def _drop_bottom(self) -> None:
@@ -810,7 +810,7 @@ class Frame(QObject):
         import shell_welcome_host as WH
         hist = host.history_on() and (self.strip_shown() or not WH.is_shown(self.shell))      # en Inicio no hay historial de nada
         from actions import bind as AB
-        can = self.in_module() and AB.handler(f"{self.shell.env}.edit.undo") is not None
+        can = self.in_module() and AB.handler(f"{self.env}.edit.undo") is not None
         self.b_undo.setVisible(can)
         self.b_redo.setVisible(can)
         self.b_hist.setVisible(hist)
@@ -894,6 +894,13 @@ class Frame(QObject):
         self._bottom(True)
 
     # ------------------------------------------------------------ estado
+    @property
+    def env(self) -> str:
+        """El módulo que enseña **esta** ventana: con uno suelto delante, el actual del programa es el de la otra."""
+        s, d = self.shell, getattr(self.shell, "detach", None)
+        e = getattr(s, "env", "")
+        return d.main_env() if d is not None and e in getattr(d, "wins", {}) else e
+
     def pinned(self) -> bool:
         return _bool(self.shell.s.value(PIN_KEY), True)       # a la vista al estrenarla; se suelta con «Fijar»
 
@@ -924,7 +931,7 @@ class Frame(QObject):
         s.s.setValue(ENV_KEY, code)
         s.s.setValue(SPACE_KEY, "")
         ws = self._at = SW.current_space(s)
-        if ws not in e["espacios"] if ws else self.in_module() and s.env not in e["modulos"]:
+        if ws not in e["espacios"] if ws else self.in_module() and self.env not in e["modulos"]:
             back = next((m for m in reversed(self._recent) if m in e["modulos"] and s.made(m) is not None), "")
             if not (back and s.switch(back)):
                 self.go_home()
@@ -969,8 +976,8 @@ class Frame(QObject):
     def _here(self) -> str:
         """La ruta de lo que está delante, como la dan los últimos trabajos (una sesión, su carpeta)."""
         s = self.shell
-        if s.env in SB.SESSION_MODULES:
-            return s.events.src.text().strip().rstrip("\\/") if s.env == "events" else str(getattr(s.made(s.env), "folder", "") or "")
+        if self.env in SB.SESSION_MODULES:
+            return s.events.src.text().strip().rstrip("\\/") if self.env == "events" else str(getattr(s.made(self.env), "folder", "") or "")
         import shell_open as SO
         return SO.current_ref(s) or ""
 
@@ -978,7 +985,7 @@ class Frame(QObject):
         """Abrir algo de otro entorno (un trabajo, un atajo, «Seguir en») cambia a su entorno; se apunta dónde se trabaja."""
         if not self.in_module():
             return
-        env, code = self.shell.env, self.environment()
+        env, code = self.env, self.environment()
         path = self._here()
         if env not in environments()[code]["modulos"]:
             ws = self.space()
@@ -1016,7 +1023,7 @@ class Frame(QObject):
     def _follow_space(self) -> None:
         """Entrar en un espacio lo elige; abrir un módulo que no usa, lo suelta."""
         import shell_wiring as SW
-        env, ws, cur = self.shell.env, SW.current_space(self.shell), self.space()
+        env, ws, cur = self.env, SW.current_space(self.shell), self.space()
         if ws != self._at:
             self._at = ws
             if ws:
@@ -1041,7 +1048,7 @@ class Frame(QObject):
         s = self.shell
         w = s.stack.currentWidget()
         host = getattr(getattr(s, "panes", None), "host", None)
-        return s.env in SB.NAMES and w is not None and (w is s.made(s.env) or w is host)
+        return self.env in SB.NAMES and w is not None and (w is s.made(self.env) or w is host)
 
     def _title(self) -> tuple[str, QPixmap | None, str]:
         """Lo que se ve ahora: nombre, dibujo y módulo."""
@@ -1053,6 +1060,8 @@ class Frame(QObject):
         tab = t.tabs.get(t.current)
         if t.current and t.current not in SB.NAMES and tab is not None:            # Library, Ajustes, Inicio…
             return tab.name.text(), tab.icon.pixmap(), ""
+        if s.stack.currentWidget() is getattr(s, "library_screen", None) and "library" in t.tabs:      # con una ventana suelta delante
+            return t.tabs["library"].name.text(), t.tabs["library"].icon.pixmap(), ""
         ws = SW.current_space(s)
         if ws:
             import shell_spaces as SS
@@ -1061,8 +1070,8 @@ class Frame(QObject):
             if w is not None:
                 return SS.nice_name(w), SS.badge(w, 26), ""
         if s.stack.currentWidget() is getattr(s, "spaces", None):
-            return tr("Espacios"), I.pixmap("star", 24, T.ACCENT_HOVER), ""
-        env = s.env if s.env in SB.NAMES else "events"
+            return tr("Espacios"), I.pixmap("star", 24, T.TEXT_STRONG), ""
+        env = self.env if self.env in SB.NAMES else "events"
         name = self.doc(env)
         if not name:
             return tr("Abrir un trabajo"), None, ""
@@ -1081,7 +1090,7 @@ class Frame(QObject):
         if t.current and t.current not in SB.NAMES and t.current in t.tabs:
             return ""
         ws = SW.current_space(self.shell)
-        return "ws:" + ws if ws else self.shell.env if self.shell.env in SB.NAMES else ""
+        return "ws:" + ws if ws else self.env if self.env in SB.NAMES else ""
 
     def words(self) -> list:
         return [w for g in (self.left, self.right, self.low_left, self.low_right) for w in g.findChildren(B.FrameButton)]
@@ -1110,7 +1119,7 @@ class Frame(QObject):
         self._follow_env()
         self._borrow()
         name, pm, mod = self._title()
-        tone = self.shade(s.env) if s.env in SB.NAMES else ""
+        tone = self.shade(self.env) if self.env in SB.NAMES else ""
         if (name, mod, tone) != self.b_name.property("mcName"):
             self.b_name.setProperty("mcName", (name, mod, tone))
             self.b_name.set_icon(pm if pm is not None else "trabajos")
@@ -1141,7 +1150,7 @@ class Frame(QObject):
         self.bar.sync(keys)
         import shell_welcome_host as WH
         self.b_export.setVisible(not WH.is_shown(s))        # en Inicio no hay nada que exportar
-        self._keys[1].setEnabled(s.env != "edits")          # Mayús+F6 es «Calar la selección» en Edits
+        self._keys[1].setEnabled(self.env != "edits")          # Mayús+F6 es «Calar la selección» en Edits
         self._bottom(not self.tucked)
         FV.sync(self)                                       # las cabeceras de los paneles y las ventanas sueltas
         self.place()
@@ -1425,7 +1434,7 @@ class Frame(QObject):
         s, ws = self.shell, self.space()
         c = self.c_space = Row(space_name(ws) if ws else tr("Ninguno"), hint="chev", name="mcCombo")
         _set(c, "on", bool(ws))
-        c.color = B.color_of("ws:" + ws) if ws else T.ACCENT
+        c.color = B.color_of("ws:" + ws) if ws else T.TEXT_STRONG
         m = QMenu(self.pop)
         m.setToolTipsVisible(True)
         m.aboutToShow.connect(lambda: SW.fill_space_menu(s, m))
@@ -1452,7 +1461,7 @@ class Frame(QObject):
         v.addWidget(_sec(tr("Espacio de trabajo")))
         v.addWidget(self._space_row())
         self.c_back = None
-        if ws and self.shell.env != "ws:" + ws:
+        if ws and self.env != "ws:" + ws:
             b = self.c_back = Row(tr("Ir a {n}").format(n=space_name(ws)), pixmap=space_badge(ws, 22))
             b.clicked.connect(lambda: self.leave(lambda: self.shell.switch("ws:" + ws)))
             v.addWidget(b)
@@ -1471,8 +1480,8 @@ class Frame(QObject):
         import shell_wiring as SW
         t = self.shell.tabs
         keys = list(dict.fromkeys([k for k in t.order if k in SB.NAMES] + list(t.tabs)))
-        if self.shell.env in SB.NAMES and self.shell.env not in keys:
-            keys.append(self.shell.env)
+        if self.env in SB.NAMES and self.env not in keys:
+            keys.append(self.env)
         out = []
         for k in keys:
             if k in SB.NAMES:
@@ -1501,7 +1510,7 @@ class Frame(QObject):
         import shell_name as SN
         import shell_wiring as SW
         from actions import bind as AB
-        t, env, high = self.shell.tabs, self.shell.env, SN.dims(self.mode)["open"]
+        t, env, high = self.shell.tabs, self.env, SN.dims(self.mode)["open"]
         self.open_rows = {}
         rows = self.opened()
         if rows:
@@ -1687,7 +1696,7 @@ class Frame(QObject):
     def _tuck_folds(self, on: bool) -> None:
         """Los paneles del módulo se esconden con los mandos y vuelven los que estaban abiertos."""
         if on:
-            view = self.shell.made(self.shell.env) if self.in_module() else None
+            view = self.shell.made(self.env) if self.in_module() else None
             self._folds = [f for f in getattr(view, "fold_panels", []) if f.enabled and f.is_open()]
         for f in self._folds:
             f.set_open(not on, remember=False)

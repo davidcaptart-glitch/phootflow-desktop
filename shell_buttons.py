@@ -38,11 +38,11 @@ FRAME = {                         # marco: letra, alto, margen (el de Exportar a
 
 # ---------------------------------------------------------------- color
 def color_of(key: str | None, env: str = "") -> str:
-    """El color de un módulo («studio»), en un entorno si se da (D-503), o de un espacio («ws:tattoo» o «tattoo»). Sin ninguno, el de la marca."""
+    """El color de un módulo («studio»), en un entorno si se da (D-503), o de un espacio («ws:tattoo» o «tattoo»). Sin ninguno (Inicio, Library, Ajustes), claro: el magenta es solo de la P y de Exportar."""
     k = (key or "").removeprefix("ws:")
     if k in BI.ACCENT:
         return BI.tones(k, env)[0]
-    return BI.SPACE_GRADIENT[k][1] if k in BI.SPACE_GRADIENT else T.ACCENT
+    return BI.SPACE_GRADIENT[k][1] if k in BI.SPACE_GRADIENT else T.TEXT_STRONG
 
 
 def _lum(c: QColor) -> float:
@@ -185,7 +185,7 @@ class FrameButton(QAbstractButton):
         super().__init__(parent)
         self.arrow, self.weight = arrow, 600 if primary else weight
         self.primary, self.badge, self.off = primary, "", False
-        self._icon, self._pms, self._color = icon, {}, T.ACCENT
+        self._icon, self._pms, self._color = icon, {}, T.TEXT_STRONG
         self._mode, self._on, self._compact = "mouse", False, False
         self.setText(text)
         self.setToolTip(tip)
