@@ -278,3 +278,44 @@ def slider_qss(key: str) -> str:
     return (f"QSlider::groove:horizontal {{ height: 3px; border-radius: 1px; "
             f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, {g}); }}"
             f"QSlider::sub-page:horizontal {{ background: transparent; }}")
+
+
+# ---------------------------------------------------------------- la letra de la imagen nueva (D-498)
+# Solo la usa lo que ya es de la dirección C (`shell_frame`, `shell_buttons`), y solo encendida. Es de la interfaz: ningún
+# diseño ni documento la toma por defecto. Para cambiarla, aquí y en `assets/interfaz/letra`.
+UI_TITLE, UI_TEXT = "Oxanium", "Red Hat Text"          # títulos y palabras de los botones · textos, valores y números
+UI_FALLBACK = ("Segoe UI Variable Text", "Segoe UI", "Inter")
+UI_FILES = {UI_TITLE: ("Oxanium.ttf",), UI_TEXT: ("RedHatText.ttf", "RedHatText-Italic.ttf")}
+_ui_loaded: dict[str, bool] = {}
+
+
+def load_ui_fonts() -> bool:
+    """Carga las dos familias (una vez). La que falte se queda en la de siempre. True = están las dos."""
+    import os
+
+    from PySide6.QtGui import QFontDatabase
+
+    import engine as E
+    for family, files in UI_FILES.items():
+        if family not in _ui_loaded:
+            ids = [QFontDatabase.addApplicationFont(E.asset(os.path.join("interfaz", "letra", f))) for f in files]
+            _ui_loaded[family] = ids[0] >= 0 and family in QFontDatabase.applicationFontFamilies(ids[0])
+    return all(_ui_loaded.values())
+
+
+def ui_families(family: str) -> list[str]:
+    return ([family] if _ui_loaded.get(family) else []) + list(UI_FALLBACK)
+
+
+def ui_css(family: str) -> str:
+    return "font-family: " + ", ".join(f'"{f}"' for f in ui_families(family)) + ";"
+
+
+def ui_font(family: str, px: int, weight: int = 400):
+    """`QFont` de la interfaz nueva, con las cifras igual de anchas: un valor que cambia no baila."""
+    from PySide6.QtGui import QFont
+    f = QFont(ui_families(family))
+    f.setPixelSize(px)
+    f.setWeight(QFont.Weight(weight))
+    f.setFeature(QFont.Tag("tnum"), 1)
+    return f

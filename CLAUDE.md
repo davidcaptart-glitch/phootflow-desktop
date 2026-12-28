@@ -251,7 +251,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   menús y pestañas (siguen vivos: cada botón nuevo **pulsa el de siempre**, sin estado propio) y pone grupos flotantes: la P (`ModuleBar` por
   entorno de `derechos.ENTORNOS_APP` + menú), el nombre con lo abierto, Vista, modo y Exportar. Una vista con `marco_flota = True` ocupa
   toda la ventana; las demás dejan una franja arriba. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
-  `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Pruebas en `tests/test_shell_frame.py`.
+  `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Los botones que flotan son **todos** `shell_buttons.WordButton` («la palabra y su
+  valor», D-497: sin dibujos, valor real o nada, `samples` = ancho fijo) con el color de su módulo o espacio (`color_of`, D-496; el magenta,
+  solo la P y Exportar). Letra: `theme.ui_font`/`ui_css` (Oxanium y Red Hat Text de `assets/interfaz/letra`, D-498), solo en lo que ya es
+  de la dirección C; nunca en diseños ni documentos. Pruebas en `tests/test_shell_frame.py`.
 - `diary_ui.py` + `diary.py` (sin Qt) + `diary_preview.py` — **«Diario»**, la tercera pantalla de inicio (D-461): los trabajos de
   `recent_works` por días y el elegido en grande. `diary.facts` = por dónde ibas («312 de 480 fotos», último cambio del historial);
   `diary.tags` = un aviso por trabajo (`collab.seen`, enlaces, entrega a medias), que solo mira; resumen del día en `<cfg>/diario.json`

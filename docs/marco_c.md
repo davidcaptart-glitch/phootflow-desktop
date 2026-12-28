@@ -23,12 +23,18 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 ## Lo que hay que saber
 
 - **Franja o flotando.** Una vista con `marco_flota = True` ocupa toda la ventana y los grupos van encima. Las demás tienen
-  botones propios arriba: se les deja una franja de 62 px para no taparlos. Hoy están todas en la franja; STUDIO será la primera en flotar.
+  botones propios arriba: se les deja una franja de 70 px para no taparlos. Hoy están todas en la franja; STUDIO será la primera en flotar.
 - La barra de abajo (Historial, Últimos trabajos, Atajos, Colaboración, Inicio) sigue siendo la de hoy hasta el trozo 2.
 - Con Tab, en una vista de franja, la P queda sobre la esquina de su barra; al flotar deja de pasar.
 - La barra fijada solo reserva sitio con 1280 px o más: por debajo impediría encoger la ventana.
-- Lo elegido va en magenta en todos los módulos y nada viene fijado. Eran dudas abiertas de `NORMAS_C.md`; se ha tomado lo
-  más parecido a lo de hoy y se cambia en un sitio.
+- **Botones** (D-497, `shell_buttons.WordButton`): la palabra y su valor, sin dibujos. Quien lo usa da palabra, valor (texto o función que
+  lo lee), clave del módulo y `samples` (lo que puede llegar a enseñar: fija el ancho). La cara se cambia solo ahí.
+- **Color** (D-496, `color_of`): el del módulo o espacio que se ve; en la barra, cada uno el suyo. Magenta: la P, Exportar, los enlaces y
+  las pantallas que no son de ningún módulo. Lo elegido va lleno y con la esquina cortada; un valor se aclara hasta leerse sobre foto blanca.
+- **Letra** (D-498, `theme.ui_font` y `ui_css`): solo en el marco por ahora. Cada módulo la toma al repartirse. No cambia la del programa ni
+  la de ningún documento; si falta el archivo, la de siempre.
+- Los grupos miden 54 (68 en táctil), no los 46 y 62 de `NORMAS_C.md`: caben dos líneas.
+- La barra de módulos sale fijada al estrenarla y ya no lleva los logos: la palabra y una raya de su color.
 - La × de «Abiertos ahora» quita de la lista, como la de las pestañas de hoy: no cierra ni borra. Events, Studio y Edits no la
   llevan porque hoy tampoco tienen pestaña propia.
 
@@ -39,7 +45,16 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 | OpenGL (cuadro simple) | 0,44 ms | 0,46 | 0,46 | 0,45 |
 | Normal, repintado entero | 1,2 ms | 1,1 | 3,5 | 4,6 |
 
-En OpenGL Qt no repinta los grupos. Falta medirlo con Fashion, Render y Sculpt de verdad cuando floten.
+Sobre los visores de verdad, con una camiseta girando y seis grupos encima (mediana por cuadro; el límite para 60 imágenes por
+segundo es 16,7 ms). Los grupos no se repintan ni una vez:
+
+| Visor | Sin mandos | Con mandos |
+|---|---|---|
+| Fashion | 0,65–0,68 ms | 0,70–0,72 |
+| Render | 2,58–2,68 | 2,56–2,60 |
+| Sculpt | 2,26–2,39 | 2,27–2,88 |
+
+Sin medir: escenas muy pesadas, otra tarjeta gráfica y un Mac.
 
 ## Visto de paso (ya pasa hoy, con el marco apagado)
 

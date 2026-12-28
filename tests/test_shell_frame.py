@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget  # noqa: 
 
 import derechos as D  # noqa: E402
 import entitlements as EN  # noqa: E402
+import shell_buttons as B  # noqa: E402
 import shell_frame as F  # noqa: E402
 import theme as T  # noqa: E402
 
@@ -48,21 +49,74 @@ class Switch(unittest.TestCase):
         self.assertEqual(F.modules_of("PF-PHO", order, "studio").count("studio"), 1)
 
     def test_pen_and_touch_sizes(self):
-        self.assertEqual((F.dims("mouse")["group"], F.dims("mouse")["btn"]), (46, 34))
-        self.assertGreaterEqual(F.dims("pen")["btn"], 36)
-        self.assertEqual((F.dims("touch")["group"], F.dims("touch")["btn"]), (62, 50))
+        for mode, least in (("mouse", 34), ("pen", 36), ("touch", 44)):
+            d = F.dims(mode)
+            self.assertGreaterEqual(min(d["btn"], d["row"], d["mod"], B.SIZES[mode]["h"]), least, mode)
+            self.assertGreater(d["group"], d["btn"])
+            self.assertGreaterEqual(d["mod_font"], 13)
 
     def test_contrast_on_white_and_black_photos(self):
         """El texto de los grupos se lee encima de una foto blanca y de una negra (4,5 como poco)."""
-        def lum(c):
-            f = [v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4 for v in c]
-            return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]
-        rgb = lambda h: [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]        # noqa: E731
-        a = F.ALPHA / 255
         for photo in (0, 1):
-            under = lum([a * c + (1 - a) * photo for c in rgb(T.SURFACE)])
+            under = B.under(photo, F.ALPHA / 255)
             for ink in (T.TEXT_STRONG, T.TEXT_SOFT, T.ACCENT_HOVER, T.MUTED):
-                self.assertGreaterEqual((lum(rgb(ink)) + .05) / (under + .05), 4.5, (ink, photo))
+                self.assertGreaterEqual(B.contrast(ink, under), 4.5, (ink, photo))
+
+
+class Words(unittest.TestCase):
+    """La pieza común de los botones: la palabra y su valor (D-497) en el color de su módulo (D-496)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_every_module_and_space_is_readable(self):
+        import brand_icons as BI
+        for k in (*BI.ACCENT, *("ws:" + w for w in BI.SPACE_GRADIENT), ""):
+            c = B.color_of(k)
+            self.assertGreaterEqual(B.contrast(B.INK, c), 4.5, k)                      # elegido
+            for photo in (0, 1):
+                self.assertGreaterEqual(B.contrast(B.ink_of(c), B.under(photo)), 4.5, (k, photo))      # el valor
+        self.assertEqual(B.color_of("studio"), BI.ACCENT["studio"])
+        self.assertNotEqual(B.color_of("ws:tattoo"), B.color_of("vector"))
+
+    def test_the_value_is_read_and_said(self):
+        v = ["+0,35"]
+        b = B.WordButton("Luz", lambda: v[0], "studio")
+        self.assertEqual((b.value(), b.accessibleName()), ("+0,35", "Luz, +0,35"))
+        v[0] = ""                                              # sin dato, solo la palabra
+        b.sync()
+        self.assertEqual((b.value(), b.accessibleName()), ("", "Luz"))
+
+    def test_the_width_does_not_dance(self):
+        b = B.WordButton("Luz", "0", "studio", samples=[("Luz", "−5,00"), ("Luz", "0")])
+        w = b.sizeHint().width()
+        for x in ("+1,11", "+0,35", "0", ""):
+            b.set_value(x)
+            self.assertEqual(b.sizeHint().width(), w, x)
+
+    def test_chosen_is_a_shape_and_not_only_a_colour(self):
+        b = B.WordButton("Luz", "0", "studio")
+        b.resize(b.sizeHint())
+        off = b.grab().toImage()
+        b.set_on(True)
+        im = b.grab().toImage()
+        mid = im.height() // 2
+        self.assertEqual(im.pixelColor(4, mid).name(), B.color_of("studio").lower())
+        self.assertEqual(im.pixelColor(im.width() - 3, im.height() - 3), off.pixelColor(off.width() - 3, off.height() - 3))    # corte
+
+    def test_letters_come_with_the_program_and_have_a_way_back(self):
+        from PySide6.QtGui import QFontInfo
+        before = self.app.font().family()
+        self.assertTrue(T.load_ui_fonts())
+        self.assertEqual(QFontInfo(T.ui_font(T.UI_TITLE, 17)).family(), "Oxanium")
+        self.assertEqual(QFontInfo(T.ui_font(T.UI_TEXT, 13)).family(), "Red Hat Text")
+        self.assertEqual(self.app.font().family(), before)     # la del programa no cambia: tampoco la de ningún documento
+        from PySide6.QtGui import QFontMetricsF
+        m = QFontMetricsF(T.ui_font(T.UI_TEXT, 26))
+        self.assertAlmostEqual(m.horizontalAdvance("1111"), m.horizontalAdvance("0808"), 1)
+        with mock.patch.dict(T._ui_loaded, {T.UI_TITLE: False}):
+            self.assertEqual(T.ui_families(T.UI_TITLE), list(T.UI_FALLBACK))
 
 
 class Window(unittest.TestCase):
@@ -98,6 +152,7 @@ class Window(unittest.TestCase):
         self.sh.s.remove("shell")
         self.sh.resize(1500, 900)
         self.sh.switch("events")
+        self.sh.activateWindow()
         pump()
 
     def on(self):
@@ -146,7 +201,9 @@ class Window(unittest.TestCase):
         self.assertEqual(back(), [])
 
     def test_module_bar_uses_the_same_door(self):
-        s, f = self.sh, self.on()
+        s = self.sh
+        s.s.setValue(F.PIN_KEY, False)
+        f = self.on()
         f.toggle("p")
         self.assertTrue(f.bar.isVisible() and f.pop.isVisible())
         f.bar.buttons_["vector"].click()
@@ -269,12 +326,13 @@ class Window(unittest.TestCase):
         f.input_cards["touch"].click()
         pump()
         self.assertEqual(s.menus.input.mode, "touch")
-        self.assertEqual(f.left.height(), 62)
+        self.assertEqual(f.left.height(), F.dims("touch")["group"])
         f.toggle("mode")
         self.assertGreaterEqual(min(b.height() for b in f.input_cards.values()), 44)
+        self.assertGreaterEqual(min(b.height() for b in f.bar.buttons() if b is not f.bar.pin), 44)
         f.input_cards["auto"].click()
         pump()
-        self.assertEqual(f.left.height(), 46)
+        self.assertEqual(f.left.height(), F.dims("mouse")["group"])
         f.toggle("mode")
         f.ai_cards["manual"].click()
         self.assertEqual(AM.get(s.s), "manual")
@@ -294,8 +352,32 @@ class Window(unittest.TestCase):
         QTest.keyClick(self.sh, Qt.Key_Escape)
         self.assertIsNone(f.pop)
 
-    def test_pin_makes_room(self):
+    def test_pinned_the_first_time(self):
+        f = self.on()
+        self.assertTrue(f.pinned() and f.bar.isVisible())      # sin nada guardado, a la vista
+        f.toggle("name")
+        self.assertFalse(f.pop.geometry().intersects(f.bar.geometry()))
+
+    def test_colour_follows_the_module(self):
         s, f = self.sh, self.on()
+        for k in ("vector", "graphics"):
+            s.switch(k)
+            pump()
+            f.refresh()
+            for w in (f.b_name, f.b_view, f.b_mode):
+                self.assertEqual(w.color(), B.color_of(k))
+        self.assertEqual(f.bar.buttons_["vector"].color, B.color_of("vector"))      # en la barra, cada uno el suyo
+        self.assertEqual(f.b_view.value(), "Una")
+        self.assertEqual(f.b_mode.value(), "Ratón")
+        f.bar.settings.click()
+        pump()
+        f.refresh()
+        self.assertEqual(f.b_name.color(), T.ACCENT)           # Ajustes no es de ningún módulo
+
+    def test_pin_makes_room(self):
+        s = self.sh
+        s.s.setValue(F.PIN_KEY, False)
+        f = self.on()
         x0 = s.stack.mapTo(s, QPoint(0, 0)).x()
         f.toggle("p")
         f.bar.pin.click()
@@ -371,7 +453,9 @@ class Window(unittest.TestCase):
         self.assertFalse(f.tucked)
 
     def test_groups_with_the_keyboard(self):
-        s, f = self.sh, self.on()
+        s = self.sh
+        s.s.setValue(F.PIN_KEY, False)
+        f = self.on()
         f.next_group(1)
         self.assertIs(QApplication.focusWidget(), f.b_p)
         QTest.keyClick(f.b_p, Qt.Key_Right)
@@ -429,6 +513,7 @@ class Window(unittest.TestCase):
     def test_a_view_that_floats_takes_the_whole_window(self):
         s, f = self.sh, self.on()
         w = s.stack.currentWidget()
+        f.set_pinned(False)
         w.marco_flota = True
         try:
             f.refresh()
