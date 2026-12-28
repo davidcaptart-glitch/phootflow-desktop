@@ -7,11 +7,11 @@ import os
 import threading
 
 import numpy as np
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout,
                                QLabel, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton,
-                               QSizePolicy, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
+                               QScrollArea, QSizePolicy, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import compare as CMP
 import cropview as CV
@@ -62,6 +62,16 @@ def _btn(text, kind="", tip=""):
     if tip:
         b.setToolTip(tip)
     return b
+
+
+class _NoWheel(QObject):
+    """La rueda desplaza el panel: al pasar por encima de un desplegable o un regulador no cambia la foto."""
+
+    def eventFilter(self, w, e):
+        if e.type() == QEvent.Wheel:
+            e.ignore()
+            return True
+        return False
 
 
 class StripDelegate(QStyledItemDelegate):
@@ -230,6 +240,7 @@ class ReviewDialog(QDialog):
         self.title.setObjectName("h1")
         self.counts = QLabel("")
         self.counts.setObjectName("muted")
+        self.counts.setWordWrap(True)  # en una pantalla estrecha, en varias líneas
         self.filter = QComboBox()
         self.filter.addItems(FILTERS)
         self.filter.currentIndexChanged.connect(self.apply_filter)
@@ -270,9 +281,13 @@ class ReviewDialog(QDialog):
         drow.addStretch(1)
         left.addLayout(drow)
         mid.addLayout(left, 1)
-        side = QFrame()
-        side.setObjectName("previewPane")
-        side.setFixedWidth(330)
+        # el panel se desplaza si no cabe: entero pide más alto que una pantalla de 1080
+        self.side = QScrollArea()
+        self.side.setObjectName("previewPane")
+        self.side.setFixedWidth(330 + self.side.verticalScrollBar().sizeHint().width())
+        self.side.setWidgetResizable(True)
+        self.side.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side = QWidget()
         sv = QVBoxLayout(side)
         sv.setContentsMargins(14, 12, 14, 12)
         sv.setSpacing(10)
@@ -290,7 +305,6 @@ class ReviewDialog(QDialog):
             b_.setIcon(I.icon(ic, 18, "#ffffff", "#ffffff"))
             b_.setIconSize(QSize(18, 18))
             b_.setCheckable(True)
-            b_.setMinimumWidth(150)
         self.b_fav = _ibtn("star", "Favorita (F): para filtrarlas y 5 estrellas en el XMP", checkable=True)
         self.b_fav.clicked.connect(lambda on: self.set_fav(on))
         self.b_ok.clicked.connect(lambda: self.decide(True))
@@ -446,6 +460,7 @@ class ReviewDialog(QDialog):
         self.crops.setSpacing(2)
         self.crops.setWrapping(True)
         self.crops.setFlow(QListView.LeftToRight)
+        self.crops.setMinimumHeight(236)  # dos filas a la vista
         self.crops.itemClicked.connect(self._pick_crop)
         for w in (self.name, self.state, self.info):
             sv.addWidget(w)
@@ -483,7 +498,16 @@ class ReviewDialog(QDialog):
         self.comp_info.setWordWrap(True)
         self.comp_info.setObjectName("hint")
         sv.addWidget(self.comp_info)
-        mid.addWidget(side)
+        self.side.setWidget(side)
+        self._no_wheel = _NoWheel(self)
+        for w in side.findChildren(QComboBox) + side.findChildren(QSlider):
+            w.installEventFilter(self._no_wheel)
+        mid.addWidget(self.side)
+        self._tight = None
+        self._dock_names = [(b_, b_.text()) for b_ in (self.b_crop, self.b_studio, self.b_edits)]
+        for b_, text in self._dock_names:
+            b_.setAccessibleName(text.strip())
+        self.setMinimumSize(880, 420)  # 1366×768 con el escalado al 150 %
         v.addLayout(mid, 1)
 
         self.strip = QListWidget()
@@ -526,6 +550,34 @@ class ReviewDialog(QDialog):
         self.refresh_counts()
         if self.photos:
             self.strip.setCurrentRow(max(0, min(start, len(self.photos) - 1)))
+
+    # ---------------------------------------------------------- tamaño
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_dock()
+
+    def _fit_dock(self):
+        """Si la barra de debajo de la foto no cabe con los nombres, se quedan los iconos (el nombre sigue en la ayuda)."""
+        if not self._tight:
+            self._dock_w = self.dock.sizeHint().width()
+        m = self.layout().contentsMargins()
+        room = self.width() - m.left() - m.right() - self.side.width() - 12
+        tight = self._tight is not None and self._dock_w > room
+        if tight == self._tight:
+            return
+        self._tight = tight
+        self._show_title()
+        for b_, text in self._dock_names:
+            b_.setText("" if tight else text)
+        for b_ in (self.b_ok, self.b_no):
+            b_.setMinimumWidth(0 if tight else 150)
+        if not tight:
+            self._fit_dock()  # ya con los nombres puestos: lo que piden de verdad
+
+    def _show_title(self):
+        if self.photos:
+            at = f"{self.strip.currentRow() + 1}/{len(self.photos)}"
+            self.title.setText(at if self._tight else f"Revisión · {at}")
 
     # ---------------------------------------------------------- navegación
     def cur(self):
@@ -587,7 +639,7 @@ class ReviewDialog(QDialog):
         ph = self.cur()
         if not ph:
             return
-        self.title.setText(f"Revisión · {self.strip.currentRow() + 1}/{len(self.photos)}")
+        self._show_title()
         self.main._review_pos = self.strip.currentRow()  # para volver a esta foto al recuperar la sesión
         self.name.setText(ph.name)
         studio = self.is_studio(ph)
