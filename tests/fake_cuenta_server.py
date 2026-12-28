@@ -13,6 +13,7 @@ import http.server
 import json
 import secrets
 import threading
+import time
 import urllib.parse
 
 PASSWORD = "clave-de-mentira-1"      # nunca una de verdad
@@ -44,6 +45,9 @@ class FakeAuth:
         self.password = PASSWORD          # «entrar» con correo y contraseña (D-466): la de mentira
         self.unconfirmed = False          # correo sin confirmar
         self.mfa = False                  # con segundo factor
+        self.totp = None                  # con un código (D-491 C): «entrar» da un vale y «entrar_codigo» lo pide
+        self.vales: dict = {}             # vale -> {used, at}
+        self.state = None                 # lo que responde «dos_pasos_estado» (None = sin la 023)
         self.tries: dict = {}             # correo -> intentos (como el límite de la función)
         self.lock = threading.Lock()
         fake = self
@@ -151,6 +155,10 @@ class FakeAuth:
                 return 401, {"error": "credenciales"}
             if self.unconfirmed:
                 return 403, {"error": "sin_confirmar"}
+            if self.totp:
+                v = "v1." + secrets.token_urlsafe(24)
+                self.vales[v] = {"used": False, "at": time.time()}
+                return 200, {"paso": "codigo", "vale": v, "expira_en": 300}
             if self.mfa:
                 return 403, {"error": "segundo_factor"}
             self.tries[correo] = 0
@@ -159,6 +167,26 @@ class FakeAuth:
             out = self._issue(fam)
             out["user"] = self.user                      # la función sí dice quién es
             return 200, out
+        if path == "/functions/v1/cuenta" and method == "POST" and form.get("accion") == "entrar_codigo":
+            v = self.vales.get(str(form.get("vale", "")))
+            if not v or v["used"]:
+                return 400, {"error": "vale"}
+            if time.time() - v["at"] > 300:
+                return 401, {"error": "vale_caducado"}
+            if str(form.get("codigo")) != self.totp:
+                return 401, {"error": "codigo_mal"}
+            v["used"] = True
+            fam = secrets.token_hex(8)
+            self.families[fam] = True
+            out = self._issue(fam)
+            out["user"] = self.user
+            return 200, out
+        if path == "/functions/v1/cuenta" and method == "POST" and form.get("accion") == "dos_pasos_estado":
+            if bearer not in self.access:
+                return 401, {"error": "sin_sesion"}
+            if self.state is None:
+                return 200, {"paso": "ok", "disponible": False}
+            return 200, {**self.state, "disponible": True}
         if path == "/auth/v1/token" and method == "POST" and q.get("grant_type") == "refresh_token":
             r = self.refresh.get(form.get("refresh_token", ""))          # renovar una sesión de contraseña
             if not r or not self.families.get(r["family"]):

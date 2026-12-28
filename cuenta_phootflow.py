@@ -20,6 +20,7 @@ solo sitio: si I1a dice otra cosa, se cambian aquí.
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import hmac
 import http.server
@@ -111,6 +112,25 @@ class TooMany(AccountError):
 
 class SecondFactor(AccountError):
     """La cuenta tiene un segundo factor: se entra por el navegador."""
+
+
+class CodeNeeded(SecondFactor):
+    """La contraseña vale y la cuenta tiene móvil: falta el código (D-491, trozo C). `ticket` = el vale del servidor,
+    con la sesión sin código cifrada dentro: este programa no la ve ni la guarda; solo lo devuelve con el código a
+    `Account.sign_in_code`. Vale `expires` segundos. Es un SecondFactor: quien solo sabe de aquel sigue funcionando."""
+
+    def __init__(self, ticket: str, expires: int = 300):
+        super().__init__("Escribe el código de tu app de códigos")
+        self.ticket = ticket
+        self.expires = expires
+
+
+class WrongCode(AccountError):
+    """El código del móvil no es el que toca (o ya pasó su medio minuto)."""
+
+
+class CodeExpired(AccountError):
+    """Han pasado más de 5 minutos desde la contraseña: hay que volver a empezar."""
 
 
 class AccountInactive(AccountError):
@@ -588,7 +608,43 @@ class Account:
             raise TooMany("Demasiados intentos. Espera unos minutos y vuelve a probar")
         if status != 200:
             raise AccountError("El servidor no aceptó la entrada" + (f" ({why})" if why else ""))
+        if tok.get("paso") == "codigo" and isinstance(tok.get("vale"), str):
+            raise CodeNeeded(tok["vale"], int(tok.get("expira_en") or 300))
         return self._signed(tok, "password")
+
+    def sign_in_code(self, ticket: str, code: str) -> Person:
+        """El código de la app de códigos tras `CodeNeeded` (D-491, trozo C). Seis cifras; los espacios no cuentan.
+        WrongCode, CodeExpired (vuelve a la contraseña), TooMany u Offline. El código no se guarda ni sale en un error."""
+        code = "".join((code or "").split())
+        if len(code) != 6 or not code.isdigit():
+            raise WrongCode("El código son seis cifras")
+        status, tok = _request(self.endpoints.account, json_body={"accion": "entrar_codigo", "vale": ticket or "",
+                                                                  "codigo": code},
+                               opener=self.opener, apikey=self.anon)
+        why = _why(tok)
+        if why == "codigo_mal":
+            raise WrongCode("Ese código no vale. Mira el que sale ahora en tu app: cambia cada 30 segundos")
+        if why in ("vale", "vale_caducado"):
+            raise CodeExpired("Ha pasado demasiado tiempo. Vuelve a escribir tu contraseña")
+        if status == 429 or why == "demasiadas":
+            raise TooMany("Demasiados intentos. Espera unos minutos y vuelve a probar")
+        if status != 200:
+            raise AccountError("El servidor no aceptó el código" + (f" ({why})" if why else ""))
+        return self._signed(tok, "password")
+
+    def two_step_state(self) -> dict | None:
+        """Lo que dice el servidor de los dos pasos de esta cuenta (`dos_pasos_estado`): paso, tiene, códigos que
+        quedan, modo, obligatorio_desde y retirada. None si el servidor aún no lo tiene (sin la 023) o no hay red."""
+        try:
+            status, d = _request(self.endpoints.account, json_body={"accion": "dos_pasos_estado"},
+                                 token=self.access_token(), opener=self.opener, apikey=self.anon)
+        except AccountError:
+            return None
+        if status == 403 and _why(d) == "segundo_factor":
+            return {"paso": str((d or {}).get("paso") or "codigo"), "disponible": True}
+        if status != 200 or not isinstance(d, dict) or not d.get("disponible"):
+            return None
+        return d
 
     def _signed(self, tok: dict, via: str) -> Person:
         """Lo común a entrar por el navegador y con contraseña: guardar, avisar y registrar el dispositivo."""
@@ -971,3 +1027,40 @@ def current(cfg_dir: str) -> Account:
         a = _CURRENT[cfg_dir] = Account(cfg_dir)
     return a
 
+
+
+# ---------------------------------------------------------------- aviso de los dos pasos (D-491, trozo C)
+def two_step_notice(state: dict | None, now: datetime.datetime | None = None) -> dict | None:
+    """El aviso para activar los dos pasos, sin Qt: {kind, text, path} o None. `path` = dónde de la web de la cuenta
+    (el alta se hace allí: Supabase la empieza y la acaba desde la misma dirección de internet). kind: «required»
+    (ya hace falta para seguir), «soon» (aviso de los 30 días, D-491 4), «codes» (sin códigos de recuperación)."""
+    if not state:
+        return None
+    paso = state.get("paso")
+    if paso in ("activar", "poner_movil"):
+        return {"kind": "required", "path": "/",
+                "text": "Para seguir, protege tu cuenta con un código del móvil. Se hace en la web de tu cuenta."}
+    if state.get("tiene"):
+        if state.get("codigos") == 0:
+            return {"kind": "codes", "path": "/",
+                    "text": "No te quedan códigos de recuperación. Haz unos nuevos en la web de tu cuenta."}
+        return None
+    desde = state.get("obligatorio_desde")
+    if isinstance(desde, str) and desde:
+        try:
+            when = datetime.datetime.fromisoformat(desde.replace("Z", "+00:00"))
+        except ValueError:
+            when = None
+        if when is not None:
+            now = now or datetime.datetime.now(datetime.timezone.utc)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=datetime.timezone.utc)
+            days = (when - now).total_seconds() / 86400
+            if days <= 0:
+                return {"kind": "required", "path": "/",
+                        "text": "Desde ahora hace falta un código del móvil para entrar. Actívalo en la web de tu cuenta."}
+            n = max(1, int(days + 0.999))
+            return {"kind": "soon", "path": "/",
+                    "text": (f"Dentro de {n} día{'s' if n != 1 else ''} hará falta un código del móvil para entrar. "
+                             "Actívalo ya en la web de tu cuenta: es un minuto.")}
+    return None
