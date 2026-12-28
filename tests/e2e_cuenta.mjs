@@ -237,6 +237,14 @@ async function main() {
           if (!(await url()).startsWith(args.web)) await ir(args.web + "/entrar");
           await p.ev(`localStorage.removeItem("pf-cuenta-sesion"); true`);
         }
+        else if (op === "totp") {                                  // el código de ahora del móvil (simulado) de a1
+          await hasta(async () => {                                // el factor y su campo, cuando ya están
+            const r = await (await fetch(args.servidor + "/__falso/totp?correo=" + encodeURIComponent(a1))).json();
+            if (!/^\d{6}$/.test(r.codigo || "")) return false;
+            await rellenar(a2 || "Código de 6 números", r.codigo);
+            return true;
+          }, "el campo del código");
+        }
         else if (op === "correo") {                                // abre el último enlace de ese tipo mandado a a1
           const c = (await correos()).filter((x) => x.to === a1 && x.type === a2).pop();
           if (!c) throw new Error("no llegó el correo " + a2 + " a " + a1);

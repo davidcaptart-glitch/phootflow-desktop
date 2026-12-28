@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.name == "nt":
@@ -195,6 +196,97 @@ class Recorrido(unittest.TestCase):
                        ("ver", "Bienvenido a PhootFlow como founder"), ("captura", "f04m_aceptada_movil"), ("texto",),
                        ("salir",), movil=True)
         self.assertIn("Sin fecha de fin", r["textos"][0])
+
+    def test_dos_pasos(self):
+        """D-491: activar con el QR y guardar los 10 códigos; entrar otra vez pide el código (y el servidor también);
+        «Permitir» al programa con el código y su sesión vale; un código de recuperación (una vez) obliga a poner
+        móvil nuevo; la retirada sin nada se para con el enlace del correo y, pasados los días, se completa."""
+        import base64, hashlib
+        f = self.fake
+        correo = "dos@ejemplo.test"
+        if correo not in f.by_email:
+            f._add_user(correo, self.clave, confirmed=True)
+        entrar = (("salir",), ("ir", "/entrar"), ("ver", "Olvidaste"), ("rellenar", "Correo", correo),
+                  ("rellenar", "Contraseña", self.clave), ("pulsar", "Entrar"))
+        # 1. Activar desde Seguridad: QR, código y los 10 códigos una vez
+        r = self.guion(*entrar, ("ver", "Lo que pones aquí es privado"), ("ir", "/seguridad"),
+                       ("ver", "Verificación en dos pasos"), ("pulsar", "Activar", "Verificación en dos pasos"),
+                       ("ver", "Activa la verificación"), ("captura", "d01_activar"), ("totp", correo),
+                       ("pulsar", "Activar"), ("ver", "Guarda tus 10 códigos"), ("captura", "d02_codigos"), ("texto",),
+                       ("marcar", "Los he guardado"), ("pulsar", "Seguir"), ("ver", "te quedan 10 códigos"))
+        import re
+        codigos = re.findall(r"\b[A-Z2-9]{5}-[A-Z2-9]{5}\b", r["textos"][0])
+        self.assertEqual(len(codigos), 10, r["textos"][0][:600])
+        uid = f.by_email[correo]
+
+        def token_sin_codigo() -> str:
+            return f.handle("POST", "/auth/v1/token", {"grant_type": "password"},
+                            {"email": correo, "password": self.clave}, "")[1]["access_token"]
+        # 2. El servidor lo exige: una sesión nueva sin código no ve el perfil
+        st, body = f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, token_sin_codigo())
+        self.assertEqual((st, body.get("error"), body.get("paso")), (403, "segundo_factor", "codigo"))
+        # 3. Entrar otra vez en la web: el código, y sigue
+        self.guion(*entrar, ("ver", "Pon el código"), ("captura", "d03_pon_el_codigo"), ("totp", correo),
+                   ("pulsar", "Seguir"), ("ver", "Lo que pones aquí es privado"))
+        # 4. «Permitir» al programa: primero el código; la sesión del programa vale sin pedirlo otra vez
+        recibido: list = []
+
+        class _Vuelta(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                recibido.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write("Ya puedes volver a PhootFlow".encode())
+
+            def log_message(self, *a):
+                pass
+        vuelta = _Quiet(("127.0.0.1", 0), _Vuelta)
+        threading.Thread(target=vuelta.serve_forever, daemon=True).start()
+        try:
+            ru = f"http://127.0.0.1:{vuelta.server_address[1]}/callback"
+            v = "v" * 50
+            ch = base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode()
+            st, loc = f.handle("GET", "/auth/v1/oauth/authorize", {"client_id": "phootflow-desktop", "redirect_uri": ru,
+                               "state": "s1", "code_challenge": ch, "code_challenge_method": "s256",
+                               "response_type": "code"}, {}, "")
+            self.guion(*entrar, ("ver", "Pon el código"), ("ir", loc["__location__"]), ("ver", "Pon el código"),
+                       ("totp", correo), ("pulsar", "Seguir"), ("ver", "quiere entrar en tu cuenta"),
+                       ("pulsar", "Permitir"), ("ver", "Ya puedes volver a PhootFlow"))
+        finally:
+            vuelta.shutdown()
+            vuelta.server_close()
+        vuelto = [urllib.parse.parse_qs(urllib.parse.urlparse(x).query) for x in recibido]
+        code = next((q["code"][0] for q in vuelto if "code" in q), None)
+        self.assertTrue(code, recibido)
+        st, tok = f.handle("POST", "/auth/v1/oauth/token", {}, {"grant_type": "authorization_code", "code": code,
+                           "redirect_uri": ru, "client_id": "phootflow-desktop", "code_verifier": v}, "")
+        self.assertEqual(st, 200)
+        self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok["access_token"])[0], 200)
+        # 5. Sin el móvil: un código guardado (en minúsculas vale), y luego hay que poner móvil nuevo
+        self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "Usar un código de recuperación"),
+                   ("rellenar", "Código", "NOVALE-0000"), ("pulsar", "Usar el código"), ("ver", "no vale o ya se usó"),
+                   ("rellenar", "Código", codigos[0].lower()), ("pulsar", "Usar el código"),
+                   ("ver", "Pon tu móvil nuevo"), ("captura", "d04_movil_nuevo"))
+        st, body = f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, token_sin_codigo())
+        self.assertEqual((st, body.get("paso")), (403, "codigo"))          # otra sesión, ni el perfil
+        r = self.guion(("totp", correo), ("pulsar", "Activar"), ("ver", "Guarda tus 10 códigos"), ("texto",),
+                       ("marcar", "Los he guardado"), ("pulsar", "Seguir"), ("ver", "Lo que pones aquí es privado"))
+        nuevos = re.findall(r"\b[A-Z2-9]{5}-[A-Z2-9]{5}\b", r["textos"][0])
+        self.assertEqual(len(nuevos), 10)
+        self.assertNotIn(codigos[0], nuevos)
+        self.assertIn("codigo_recuperacion_usado", [e["tipo"] for e in f.users[uid]["eventos"]])
+        # 6. Ni móvil ni códigos: pedirlo, pararlo con el enlace del correo; pedirlo otra vez y, pasados los días, hecho
+        self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "No tengo el móvil ni los códigos"),
+                   ("pulsar", "Pedir que se quite en 3 días"), ("ver", "Pedido."), ("captura", "d05_retirada_pedida"),
+                   ("correo", correo, "retirada"), ("ver", "Tu verificación sigue igual"), ("url",),
+                   ("captura", "d06_parada"))
+        self.assertNotIn(uid, f.retiradas)
+        self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "No tengo el móvil ni los códigos"),
+                   ("pulsar", "Pedir que se quite en 3 días"), ("ver", "Pedido."))
+        f.handle("POST", "/__falso/retirada_vencida", {}, {"correo": correo}, "")
+        self.guion(("ir", "/codigo"), ("ver", "Pon el código"), ("pulsar", "No tengo el móvil ni los códigos"),
+                   ("pulsar", "Quitar el móvil y poner otro"), ("ver", "Pon tu móvil nuevo"))
+        self.assertFalse(f._verificados(uid))
 
     def invitar_retirar(self, enlace: str) -> None:
         import urllib.request

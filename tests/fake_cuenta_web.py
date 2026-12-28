@@ -5,6 +5,11 @@ funciones `cuenta` (IDENTITY) y `tienda` (LICENSING, simulada: el contenido de v
 registro con correo por confirmar, entrar con contraseña o enlace, recuperar, cambiar la contraseña, renovar,
 salir, el consentimiento del servidor OAuth (`/oauth/consent` de la web) y las acciones de la cuenta.
 
+Verificación en dos pasos (D-491): factores TOTP de verdad (RFC 6238; `/__falso/totp?correo=` da el código de ahora,
+solo para las pruebas), el nivel de cada sesión en su token (un JWT sin firma, con `aal`), `segundo_paso` como la 023
+(lo de antes del primer factor vale; «Permitir» por `cuenta` hereda en la sesión del programa) y las acciones de
+recuperación de la función `cuenta`.
+
 Los correos no se mandan: se guardan en `outbox` (y en GET /__falso/correos) con su enlace.
 Solo 127.0.0.1. Arrancar a mano para probar la web:
     python tests/fake_cuenta_web.py --web http://localhost:5175
@@ -12,8 +17,12 @@ Solo 127.0.0.1. Arrancar a mano para probar la web:
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
+import hashlib
+import hmac
 import json
+import struct
 import secrets
 import time
 import urllib.parse
@@ -27,6 +36,22 @@ EDITABLE = {"nombre", "apellidos", "nombre_publico", "descripcion", "pais", "idi
 PUBLICABLE = {"nombre_publico", "foto", "descripcion", "pais", "contacto"}
 APPS = {"phootflow-desktop": "PhootFlow para Windows", "capture-desktop": "PhootFlow Capture",
         "cuenta-web": "Mi cuenta (web)", "phootflow-pro": "PhootFlow Pro", "phootflow-lite": "PhootFlow Lite"}
+
+
+def _totp(secreto: str, t: float | None = None) -> str:
+    clave = base64.b32decode(secreto + "=" * (-len(secreto) % 8))
+    h = hmac.new(clave, struct.pack(">Q", int((time.time() if t is None else t) // 30)), "sha1").digest()
+    o = h[-1] & 15
+    return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 1_000_000)
+
+
+def _b64(o: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(o).encode()).rstrip(b"=").decode()
+
+
+EN_PASO = {"dos_pasos_estado": ("codigo", "poner_movil", "activar"), "recuperar_con_codigo": ("codigo", "poner_movil"),
+           "retirada_pedir": ("codigo",), "retirada_completar": ("codigo", "poner_movil")}
+_ALFA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
 def _now() -> str:
@@ -51,6 +76,15 @@ class FakeCuenta(FakeAuth):
         self.prueba_hasta = None         # resumen_cuenta (013): ya probó, hasta cuándo
         self.pago_terminado = False      # resumen_cuenta: ya pagó algo que se acabó
         self.founders: dict = {}         # token -> invitación founder (D-272, 011 de licencias-web; IDENTITY)
+        # dos pasos (D-491)
+        self.fam_aal: dict = {}          # familia -> "aal1" | "aal2"
+        self.fam_born: dict = {}         # familia -> cuándo se abrió
+        self.fam_ok: set = set()         # sesiones del programa que heredan un «Permitir» con código
+        self.consent_at: dict = {}       # uid -> cuándo dio «Permitir» con el código
+        self.primer: dict = {}           # uid -> su primer factor
+        self.rec: dict = {}              # uid -> {fam, desde}: recuperación, solo esa sesión pone móvil
+        self.codigos: dict = {}          # uid -> {huella: usado}
+        self.retiradas: dict = {}        # uid -> {fam, efectiva, huella}
         self._next_user = None
         ana = self._add_user(USER["email"], PASSWORD, confirmed=True, uid=USER["id"])
         ana["perfil"].update(nombre="Ana", apellidos="García López", nombre_publico="Ana",
@@ -86,16 +120,163 @@ class FakeCuenta(FakeAuth):
         if u["perfil"].get("nombre_publico"):
             meta["nombre_publico"] = u["perfil"]["nombre_publico"]
         return {"id": u["id"], "email": u["email"], "email_confirmed_at": u["email_confirmed_at"],
-                "user_metadata": meta, "created_at": u["created_at"]}
+                "user_metadata": meta, "created_at": u["created_at"],
+                "factors": [{"id": f["id"], "factor_type": f["factor_type"], "status": f["status"],
+                             "friendly_name": f["friendly_name"]} for f in u.get("factors", [])]}
 
     def _issue(self, family: str) -> dict:
         uid = self._next_user or self.fam_user.get(family)
         if uid:
             self.fam_user[family] = uid
             self.user = self._public_user(self.users[uid])
+        nueva = family not in self.fam_born
         out = super()._issue(family)
         self._next_user = None
+        u = self.fam_user.get(family)
+        if nueva:
+            self.fam_born[family] = time.time()
+            c = self.consent_at.get(u) if u else None
+            if c and time.time() - c < 600:                      # la sesión del programa tras «Permitir»
+                self.fam_ok.add(family)
+                self.consent_at.pop(u, None)
+        viejo = out["access_token"]                             # el token lleva su nivel, como el de Auth
+        nuevo = _b64({"alg": "none"}) + "." + _b64({"sub": u, "session_id": family, "role": "authenticated",
+                                                     "aal": self.fam_aal.get(family, "aal1")}) + "." + viejo
+        self.access[nuevo] = self.access.pop(viejo)
+        out["access_token"] = nuevo
         return out
+
+    # ---- dos pasos (D-491)
+    def _verificados(self, uid: str) -> list:
+        return [f for f in self.users[uid].get("factors", []) if f["status"] == "verified"]
+
+    def _paso(self, uid: str, fam: str) -> str:
+        r = self.rec.get(uid)
+        fs = self._verificados(uid)
+        if r:
+            if any(f["updated"] >= r["desde"] for f in fs):
+                self.rec.pop(uid)
+            elif r["fam"] == fam:
+                return "poner_movil"
+            else:
+                return "codigo"
+        if fs:
+            self.primer.setdefault(uid, min(f["created"] for f in fs))
+            if self.fam_aal.get(fam) == "aal2":
+                self.retiradas.pop(uid, None)                   # entró con el código: se para
+                return "ok"
+            if self.fam_born.get(fam, 0) < self.primer[uid] or fam in self.fam_ok:
+                return "ok"
+            return "codigo"
+        return "ok"
+
+    def _factores(self, method, path, form, uid, fam):
+        u = self.users[uid]
+        fs = u.setdefault("factors", [])
+        partes = path.split("/")                               # /auth/v1/factors[/id[/challenge|verify]]
+        if path == "/auth/v1/factors" and method == "POST":
+            if self._verificados(uid) and self.fam_aal.get(fam) != "aal2":
+                return 403, {"error_code": "insufficient_aal"}
+            sec = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+            f = {"id": str(uuid.uuid4()), "factor_type": "totp", "status": "unverified",
+                 "friendly_name": form.get("friendly_name") or "", "secret": sec, "created": time.time(),
+                 "updated": time.time()}
+            fs.append(f)
+            return 200, {"id": f["id"], "type": "totp", "totp": {"qr_code": '<svg xmlns="http://www.w3.org/2000/svg" '
+                         'width="20" height="20"><rect width="20" height="20"/></svg>', "secret": sec, "uri": ""}}
+        f = next((x for x in fs if len(partes) > 4 and x["id"] == partes[4]), None)
+        if not f:
+            return 404, {"error_code": "mfa_factor_not_found"}
+        if method == "DELETE":
+            if f["status"] == "verified" and self.fam_aal.get(fam) != "aal2":
+                return 403, {"error_code": "insufficient_aal"}
+            fs.remove(f)
+            return 200, {"id": f["id"]}
+        if partes[-1] == "challenge":
+            return 200, {"id": secrets.token_hex(8), "type": "totp"}
+        if partes[-1] == "verify":
+            if str(form.get("code")) not in (_totp(f["secret"], time.time() + d) for d in (-30, 0, 30)):
+                return 422, {"error_code": "mfa_verification_failed"}
+            if f["status"] != "verified":
+                f["status"], f["updated"] = "verified", time.time()
+                self._event(uid, "mfa_activado")
+            self.fam_aal[fam] = "aal2"
+            return 200, self._issue(fam)
+        return 400, {"error_code": "validation_failed"}
+
+    def _huella(self, uid: str, k: str) -> str:
+        return hashlib.sha256(f"{uid}|{k.upper().replace('-', '').replace(' ', '')}".encode()).hexdigest()
+
+    def _quitar_factores(self, uid: str, fam: str, como: str) -> None:
+        self.primer.setdefault(uid, min([f["created"] for f in self._verificados(uid)] or [time.time()]))
+        self.users[uid]["factors"] = []
+        self.rec[uid] = {"fam": fam, "desde": time.time()}
+        self.outbox.append({"to": self.users[uid]["email"], "type": "sin_movil_" + como, "link": "", "cuando": _now()})
+
+    def _dos_pasos(self, uid: str, fam: str, a: str, form: dict, paso: str, bearer: str):
+        if a == "dos_pasos_estado":
+            r = self.retiradas.get(uid)
+            return 200, {"paso": paso, "tiene": bool(self._verificados(uid)), "disponible": True,
+                         "codigos": sum(1 for v in self.codigos.get(uid, {}).values() if not v), "modo": "con_factor",
+                         "obligatorio_desde": None,
+                         "retirada": r and {"efectiva": r["efectiva"], "esta_sesion": r["fam"] == fam}}
+        if a == "consentir":
+            if form.get("aprobar") is True and self._verificados(uid):
+                if self.fam_aal.get(fam) != "aal2":
+                    return 403, {"error": "segundo_factor", "paso": "codigo"}
+                self.consent_at[uid] = time.time()
+            aid = str(form.get("authorization_id", ""))
+            st, b = self.handle("POST", f"/auth/v1/oauth/authorizations/{aid}/consent", {},
+                                {"action": "approve" if form.get("aprobar") is True else "deny"}, bearer)
+            return (200, {"redirect_url": b["redirect_url"]}) if st == 200 else (400, {"error": "consentimiento"})
+        if a == "codigos_nuevos":
+            if self.fam_aal.get(fam) != "aal2":
+                return 403, {"error": "reautenticar"}
+            ks = []
+            for _ in range(10):
+                t = "".join(secrets.choice(_ALFA) for _ in range(10))
+                ks.append(t[:5] + "-" + t[5:])
+            self.codigos[uid] = {self._huella(uid, k): False for k in ks}
+            self._event(uid, "codigos_nuevos")
+            return 200, {"codigos": ks}
+        if a == "recuperar_con_codigo":
+            if paso != "poner_movil":
+                h = self._huella(uid, str(form.get("codigo", "")))
+                if self.codigos.get(uid, {}).get(h) is not False:
+                    self._event(uid, "codigo_recuperacion_fallo")
+                    return 401, {"error": "codigo_no_valido"}
+                self.codigos[uid][h] = True
+                self._event(uid, "codigo_recuperacion_usado")
+                self._quitar_factores(uid, fam, "codigo")
+            return 200, {"paso": "poner_movil"}
+        if a == "retirada_pedir":
+            if uid in self.retiradas:
+                return 400, {"error": "pendiente_decision"}
+            t = secrets.token_hex(32)
+            efectiva = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=3)
+            self.retiradas[uid] = {"fam": fam, "efectiva": efectiva.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                   "huella": hashlib.sha256(t.encode()).hexdigest()}
+            self.outbox.append({"to": self.users[uid]["email"], "type": "retirada",
+                                "link": self.web + "/parar-retirada#t=" + t, "cuando": _now()})
+            self._event(uid, "retirada_pedida")
+            return 200, {"efectiva": self.retiradas[uid]["efectiva"]}
+        if a == "retirada_completar":
+            if paso == "codigo":
+                r = self.retiradas.get(uid)
+                if not r:
+                    return 404, {"error": "no_existe"}
+                if r["fam"] != fam:
+                    return 403, {"error": "otra_sesion"}
+                if r["efectiva"] > _now():
+                    return 409, {"error": "pronto"}
+                self.retiradas.pop(uid)
+                self.codigos.pop(uid, None)
+                self._event(uid, "retirada_hecha")
+                self._quitar_factores(uid, fam, "retirada")
+            return 200, {"paso": "poner_movil"}
+        if a == "retirada_parar":
+            return 200, {"parada": self.retiradas.pop(uid, None) is not None}
+        return None
 
     def _session_for(self, uid: str) -> dict:
         fam = secrets.token_hex(8)
@@ -114,6 +295,22 @@ class FakeCuenta(FakeAuth):
     def handle(self, method, path, q, form, bearer):
         if path == "/__falso/correos":
             return 200, {"correos": self.outbox}
+        if path == "/__falso/totp":                          # solo pruebas: el código de ahora del último factor
+            uid = self.by_email.get(str(q.get("correo", "")).lower())
+            fs = self.users[uid].get("factors", []) if uid else []
+            return (200, {"codigo": _totp(fs[-1]["secret"])}) if fs else (404, {})
+        if path == "/__falso/retirada_vencida" and method == "POST":
+            r = self.retiradas.get(self.by_email.get(str(form.get("correo", "")).lower()))
+            if r:
+                r["efectiva"] = "2000-01-01T00:00:00Z"
+            return 200, {"ok": bool(r)}
+        if path == "/functions/v1/cuenta" and method == "POST" and form.get("accion") == "retirada_parar_enlace":
+            h = hashlib.sha256(str(form.get("token", "")).encode()).hexdigest()
+            uid = next((k for k, v in self.retiradas.items() if v["huella"] == h), None)
+            if uid:
+                self.retiradas.pop(uid)
+                self._event(uid, "retirada_parada")
+            return 200, {"parada": bool(uid)}
         if path == "/__falso/estado" and method == "POST":   # para ver a mano cada caso de «Licencias» (D-274)
             self.estado_licencias = form.get("licencias", self.estado_licencias)
             self.prueba_hasta = form.get("prueba_hasta", self.prueba_hasta)
@@ -231,6 +428,19 @@ class FakeCuenta(FakeAuth):
                                     "user": uid}
                 return 200, {"redirect_url": ru + "?" + urllib.parse.urlencode({"code": code, "state": req["state"]})}
         fam = self.access.get(bearer)
+        if path.startswith("/auth/v1/factors") and fam and self.families.get(fam) and fam in self.fam_user:
+            return self._factores(method, path, form, self.fam_user[fam], fam)
+        if path in ("/functions/v1/cuenta", "/functions/v1/tienda") and method == "POST" and fam \
+                and self.families.get(fam) and fam in self.fam_user:   # el servidor pide el código (D-491)
+            uid = self.fam_user[fam]
+            a = str(form.get("accion", ""))
+            paso = self._paso(uid, fam)
+            if paso != "ok" and paso not in EN_PASO.get(a if path.endswith("cuenta") else "", ()):
+                return 403, {"error": "segundo_factor", "paso": paso}
+            if path.endswith("cuenta"):
+                hecho = self._dos_pasos(uid, fam, a, form, paso, bearer)
+                if hecho:
+                    return hecho
         if path == "/auth/v1/user" and method == "PUT" and fam and self.families.get(fam):
             u = self.users[self.fam_user[fam]]
             if "password" in form:
