@@ -210,14 +210,24 @@ def span(period: str, today: date | None = None, a: date | None = None, b: date 
     return None
 
 
-def find(rows: list[Recent], text: str = "", days: tuple[date, date] | None = None) -> list[Recent]:
-    """Los que llevan todas las palabras en el nombre (sin tildes ni mayúsculas) y son de esos días."""
+def places(rows: list[Recent]) -> list[str]:
+    """Los módulos que tienen algún trabajo, en el orden de siempre; «spaces» junta los de los espacios."""
+    from shell_welcome import MODULE_NAMES
+    got = {r.target if r.target in MODULE_NAMES else "spaces" for r in rows}
+    return [k for k in (*MODULE_NAMES, "spaces") if k in got]
+
+
+def find(rows: list[Recent], text: str = "", days: tuple[date, date] | None = None, place: str = "") -> list[Recent]:
+    """Los que llevan todas las palabras en el nombre (sin tildes ni mayúsculas) y son de esos días y de ese sitio (`places`)."""
     q = norm(text).split()
     lo = hi = 0.0
     if days:
         lo = datetime.combine(days[0], datetime.min.time()).timestamp()
         hi = datetime.combine(days[1] + timedelta(days=1), datetime.min.time()).timestamp()
     out = []
+    if place:
+        from shell_welcome import MODULE_NAMES
+        rows = [r for r in rows if (r.target if r.target in MODULE_NAMES else "spaces") == place]
     for r in rows:
         if days and not lo <= r.when < hi:
             continue

@@ -11,7 +11,7 @@ encima de la zona de trabajo salen estos grupos:
   **nombre** del trabajo (lo abierto y «Seguir en»);
 - arriba a la derecha, **Vista**, **modo** y **Exportar**;
 - abajo a la izquierda, **deshacer**, **rehacer** e **Historial** (en los módulos que lo llevan);
-- abajo a la derecha, **Últimos trabajos**, **Atajos** y **Colaboración**, con el número de lo nuevo.
+- abajo a la derecha, **Atajos** y **Colaboración**, con el número de lo nuevo. Los últimos trabajos están en el nombre (`shell_name`).
 
 Cada botón de aquí pulsa el de siempre: ningún estado se guarda dos veces. Lo que otros ponen en la fila de menús (agentes,
 tableta, la cuenta) se muda aquí mientras está encendido y vuelve a su sitio al apagarlo; los avisos de las pestañas salen
@@ -37,7 +37,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QAction, QBitmap, QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut
 from PySide6.QtWidgets import (QApplication, QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
                                QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -47,13 +47,14 @@ import shell_bars as SB
 import shell_buttons as B
 import shell_rail as SR
 import theme as T
+import ui
 from settings_link import tr
 
 KEY, ENV_VAR = "shell/marco_c", "PHOOTFLOW_MARCO_C"
 ENV_KEY, PIN_KEY = "shell/marco_entorno", "shell/marco_fijado"
 
 EDGE_GAP = 16                     # de los grupos al borde de la ventana
-BAR_W, MENU_W, NAME_W = 90, 330, 400
+BAR_W, MENU_W, NAME_W = 90, 330, 850
 RADIUS, CUT, SHADE = 14, 13, 26
 ALPHA = 240                       # SURFACE al 94 %: no bajar, el contraste está calculado con esto
 SOON = ("Video", "Music")         # entornos que aún no existen (D-479)
@@ -96,7 +97,7 @@ QToolButton#mcBtn[on="true"] {{ {PICKED} }}
 QToolButton#mcBtn[on="true"]:focus {{ border-color: {T.TEXT_STRONG}; }}
 QToolButton[lit="true"], QToolButton[lit="true"]:hover {{ background: transparent; border-color: transparent; }}
 QToolButton[lit="true"]:focus {{ border-color: {T.TEXT_STRONG}; }}
-QToolButton#mcRow, QToolButton#mcCombo {{ min-height: {d['row'] - 4}px; text-align: left; padding: 0 9px; }}
+QToolButton#mcRow, QToolButton#mcOpen, QToolButton#mcCombo {{ min-height: {d['row'] - 4}px; text-align: left; padding: 0 9px; }}
 QToolButton#mcRow[two="true"] {{ min-height: 50px; }}
 QToolButton#mcCombo {{ background: {T.SURFACE_3}; min-height: 36px; font-weight: 600; }}
 QToolButton#mcCard {{ border-color: {T.EDGE}; border-radius: 11px; background: {T.SURFACE_2}; min-height: 66px; }}
@@ -179,6 +180,7 @@ class Group(QFrame):
 
     def __init__(self, parent, name: str = ""):
         super().__init__(parent)
+        self.cut = CUT                                    # 18 en los paneles
         self.setAccessibleName(name)
         self.shade = Shade(parent)
         self.shade.hide()
@@ -191,7 +193,7 @@ class Group(QFrame):
         c.setAlpha(ALPHA)
         p.setBrush(c)
         p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
-        p.drawPath(B.frame_path(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), RADIUS, CUT))
+        p.drawPath(B.frame_path(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), RADIUS, self.cut))
         p.end()
 
     def _shade(self):
@@ -250,13 +252,19 @@ class Pick(QToolButton):
         on = self.lit()
         if bool(self.property("lit")) != on:
             _set(self, "lit", on)
-        if on:
+        if on and self.objectName() == "mcOpen":           # lo que tienes delante: franja a la izquierda y fondo
+            p = QPainter(self)
+            p.fillRect(self.rect(), QColor(T.SURFACE_3))
+            p.fillRect(QRect(0, 0, 4, self.height()), QColor(self.color))
+            p.end()
+        elif on:
             B.paint_on(self, self.color, self.round_)
         super().paintEvent(e)
 
 
 class Row(Pick):
     """Una fila de menú: dibujo, texto a la izquierda y la tecla (o «⌄») a la derecha."""
+    high = right = 0          # alto mínimo y sitio que se deja a la derecha (para un botón encima)
 
     def __init__(self, text: str, icon: str = "", hint: str = "", sub: str = "", name: str = "mcRow", pixmap=None):
         super().__init__()
@@ -277,7 +285,7 @@ class Row(Pick):
             self.update()
 
     def sizeHint(self):
-        return QSize(200, max(54 if self.sub else 0, super().sizeHint().height()))
+        return QSize(200, max(54 if self.sub else self.high, super().sizeHint().height()))
 
     minimumSizeHint = sizeHint                             # la hoja de estilo no puede aplastar una fila de dos líneas
 
@@ -285,7 +293,7 @@ class Row(Pick):
         super().paintEvent(e)
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        r = self.rect().adjusted(11, 0, -11, 0)
+        r = self.rect().adjusted(11, 0, -11 - self.right, 0)
         if self.pm is not None and not self.pm.isNull():
             s = self.pm.deviceIndependentSize().toSize()
             p.drawPixmap(QRect(QPoint(r.left(), (self.height() - s.height()) // 2), s), self.pm)
@@ -526,6 +534,7 @@ class Frame(QObject):
         self.pop_key = ""
         self.mode = ""
         self._moved: list = []
+        self.works = None
         self.host, self._lows = None, (False, False)
         self.has_left = False
         self.top = self.low = 0
@@ -553,7 +562,7 @@ class Frame(QObject):
         self.tucked = False
         self.left = Group(self.root, tr("PhootFlow y el trabajo abierto"))
         h = QHBoxLayout(self.left)
-        h.setContentsMargins(8, 0, 8, 0)
+        h.setContentsMargins(6, 0, 6, 0)
         h.setSpacing(4)
         self.b_p = _btn("mcBtn", "", "", tr("Módulos, entorno, espacios y menús"))
         self.b_p.setIcon(self._mark())
@@ -562,22 +571,22 @@ class Frame(QObject):
         self.b_p.setAccessibleName(tr("PhootFlow: módulos y menús"))
         self.b_p.clicked.connect(lambda: self.toggle("p"))
         self.sep = _line(True)
-        self.b_name = B.FrameButton()
+        self.b_name = B.FrameButton(arrow=True, weight=600)
         self.b_name.clicked.connect(lambda: self.toggle("name"))
         for w in (self.b_p, self.sep, self.b_name):
             h.addWidget(w)
         self.right = Group(self.root, tr("Vista, modo y exportar"))
         h = QHBoxLayout(self.right)
         h.setContentsMargins(6, 0, 6, 0)
-        h.setSpacing(3)
+        h.setSpacing(2)
         self.extras = QHBoxLayout()
         self.extras.setSpacing(6)
         h.addLayout(self.extras)
-        self.b_view = B.FrameButton(tr("Vista"), self._squares(), tr("Una, dividida, cuatro u otras pantallas"))
+        self.b_view = B.FrameButton(tr("Vista"), "vista", tr("Una, dividida, cuatro u otras pantallas"))
         self.b_view.clicked.connect(lambda: self.toggle("view"))
         self.b_mode = B.FrameButton()
         self.b_mode.clicked.connect(lambda: self.toggle("mode"))
-        self.b_export = B.FrameButton(tr("Exportar"), "export", s.rail.b_export.toolTip(), primary=True)
+        self.b_export = B.FrameButton(tr("Exportar"), "exportar", s.rail.b_export.toolTip(), primary=True)
         self.b_export.clicked.connect(lambda: self.leave(s.rail.b_export.click))
         for w in (self.b_view, self.b_mode, self.b_export):
             h.addWidget(w)
@@ -622,19 +631,18 @@ class Frame(QObject):
     def _build_bottom(self) -> None:
         """Lo de la barra de abajo de siempre (`history_ui.HistoryBar`), en dos grupos. Cada uno pulsa el suyo y copia su estado."""
         host = getattr(self.shell, "history_host", None)
-        self.low_left, self.low_right = Group(self.root, tr("Deshacer e historial")), Group(self.root, tr("Trabajos, atajos y colaboración"))
-        self.b_undo = B.FrameButton("", "undo", tr("Deshacer (Ctrl+Z)"), name=tr("Deshacer"))
-        self.b_redo = B.FrameButton("", "redo", tr("Rehacer (Ctrl+Y)"), name=tr("Rehacer"))
+        self.low_left, self.low_right = Group(self.root, tr("Deshacer e historial")), Group(self.root, tr("Atajos y colaboración"))
+        self.b_undo = B.FrameButton("", "deshacer", tr("Deshacer (Ctrl+Z)"), name=tr("Deshacer"))
+        self.b_redo = B.FrameButton("", "rehacer", tr("Rehacer (Ctrl+Y)"), name=tr("Rehacer"))
         self.b_undo.clicked.connect(lambda: self._edit("undo"))
         self.b_redo.clicked.connect(lambda: self._edit("redo"))
-        self.b_hist = B.FrameButton(tr("Historial"), "clock")
-        self.b_works = B.FrameButton(tr("Últimos trabajos"), "open", tr("Lo último que has hecho, en cualquier módulo"))
-        self.b_keys = B.FrameButton(tr("Atajos"), "star", tr("Tus atajos: ir a tus pantallas preparadas desde cualquier sitio"))
-        self.b_collab = B.FrameButton(tr("Colaboración"), "review")
-        for g, bs in ((self.low_left, (self.b_undo, self.b_redo, self.b_hist)), (self.low_right, (self.b_works, self.b_keys, self.b_collab))):
+        self.b_hist = B.FrameButton(tr("Historial"), "historial")
+        self.b_keys = B.FrameButton(tr("Atajos"), "atajos", tr("Tus atajos: ir a tus pantallas preparadas desde cualquier sitio"))
+        self.b_collab = B.FrameButton(tr("Colaboración"), "colaboracion")
+        for g, bs in ((self.low_left, (self.b_undo, self.b_redo, self.b_hist)), (self.low_right, (self.b_keys, self.b_collab))):
             h = QHBoxLayout(g)
             h.setContentsMargins(6, 0, 6, 0)
-            h.setSpacing(3)
+            h.setSpacing(2)
             for w in bs:
                 h.addWidget(w)
         import assistant_ui as AU
@@ -645,14 +653,18 @@ class Frame(QObject):
         if host is None:
             return
         self.b_hist.clicked.connect(host.bar.btn.click)
-        self.b_works.clicked.connect(host.bar.works.click)
         self.b_keys.clicked.connect(host.bar.shortcuts.click)
         self.b_collab.clicked.connect(host.bar.collab.btn.click)
         host.frame = self                                 # la barra de siempre no sale; la tira y los paneles se colocan aquí
-        for ctl in (getattr(self.shell, "recent_works", None), getattr(self.shell, "shortcuts", None)):
-            if ctl is not None:
-                ctl.stand_in = self.low_right
-        self._heard = [host.bar.btn.toggled, host.bar.works.toggled, host.bar.shortcuts.toggled, host.bar.collab.btn.toggled, host.seenReady]
+        keys, works = getattr(self.shell, "shortcuts", None), getattr(self.shell, "recent_works", None)
+        if keys is not None:
+            keys.stand_in = self.low_right
+        if works is not None:                             # su orden de Ctrl+K y los enlaces del inicio abren el nombre
+            works.close_panel()
+            works.opener = lambda: self.open_pop("name")
+        B.skin(host.strip, True, "hsTitle")
+        B.skin(host.collab_panel, True, "cbTitle")
+        self._heard = [host.bar.btn.toggled, host.bar.shortcuts.toggled, host.bar.collab.btn.toggled, host.seenReady]
         for sig in self._heard:
             sig.connect(self._soon_any)
         host.strip.installEventFilter(self)
@@ -678,9 +690,16 @@ class Frame(QObject):
         host.collab_panel.removeEventFilter(self)
         host.frame = None
         host.fit_floating()
-        for ctl in (getattr(self.shell, "recent_works", None), getattr(self.shell, "shortcuts", None)):
-            if ctl is not None:
-                ctl.stand_in = None
+        keys, works = getattr(self.shell, "shortcuts", None), getattr(self.shell, "recent_works", None)
+        if keys is not None:
+            keys.close_panel()
+            keys.stand_in = None
+            if keys.panel is not None:
+                B.skin(keys.panel, False)
+        if works is not None:
+            works.opener = None
+        B.skin(host.strip, False)
+        B.skin(host.collab_panel, False)
 
     def _sync_bottom(self) -> None:
         """Lo que diga la barra de siempre."""
@@ -697,7 +716,6 @@ class Frame(QObject):
         self.has_left = hist or can
         self.b_hist.set_on(bar.btn.isChecked())
         self.b_hist.setToolTip("\n".join(x for x in (bar.btn.toolTip(), bar.sum.text()) if x))
-        self.b_works.set_on(bar.works.isChecked())
         self.b_keys.set_on(bar.shortcuts.isChecked())
         c, st = self.b_collab, bar.collab.state
         c.set_on(host.collab_panel.isVisible())
@@ -821,7 +839,9 @@ class Frame(QObject):
         name = SW._doc_title(s, env)
         if env == "events" or (not name and env in SB.SESSION_MODULES):
             name = self.session()
-        return name or SB.NAMES[env], BI.pixmap(env, 26), SB.NAMES[env]
+        if not name:
+            return tr("Abrir un trabajo"), None, ""
+        return name, BI.pixmap(env, 26), SB.NAMES[env]
 
     def key(self) -> str:
         """De quién es lo que se ve: el módulo, «ws:<espacio>» o nadie (Library, Ajustes, Inicio). Da el color."""
@@ -859,15 +879,17 @@ class Frame(QObject):
         name, pm, mod = self._title()
         if (name, mod) != self.b_name.property("mcName"):
             self.b_name.setProperty("mcName", (name, mod))
-            self.b_name.set_icon(pm if pm is not None else BI.pixmap("events", 26))
-            self.b_name.setToolTip(f"{name}\n" + tr("Lo que tienes abierto y por dónde seguir"))
+            self.b_name.set_icon(pm if pm is not None else "trabajos")
+            self.b_name.setToolTip(f"{name}\n" + tr("Lo que tienes abierto y tus últimos trabajos"))
             self.b_name.setAccessibleName(name + (f" · {mod}" if mod else ""))
         import ai_mode as AM
         ai = AM.get(s.s)
-        if (eff, ai) != self.b_mode.property("mcMode"):
-            self.b_mode.setProperty("mcMode", (eff, ai))
+        import mascots as MS
+        now = (eff, ai, MS.chosen(s.s))
+        if now != self.b_mode.property("mcMode"):
+            self.b_mode.setProperty("mcMode", now)
             self.b_mode.set_text(tr(AM.NAMES[ai]))
-            self.b_mode.set_icon(self._mode_icon(eff, ai))
+            self.b_mode.set_icon(self._mode_icon(eff, ai, self._face()))
             how = next(t for k, t, _x in SB.MODES if k == eff)
             self.b_mode.setToolTip(tr("Con qué trabajas y quién hace el trabajo") + f"\n{how} · {AM.NAMES[ai]}")
             self.b_mode.setAccessibleName(f"{AM.NAMES[ai]}, {how}")
@@ -943,7 +965,7 @@ class Frame(QObject):
         for b in (self.b_view, self.b_mode):
             b.set_compact(not wide)
         small = W < SMALL
-        for b in (self.b_hist, self.b_works, self.b_keys, self.b_collab):
+        for b in (self.b_hist, self.b_keys, self.b_collab):
             b.set_compact(small)
         self.right.layout().invalidate()
         self.right.adjustSize()
@@ -996,12 +1018,17 @@ class Frame(QObject):
         if g is None:
             return
         W, H = self.root.width(), self.root.height()
-        w = {"p": MENU_W, "name": NAME_W, "view": MENU_W, "mode": 390}[self.pop_key]
-        g.setFixedWidth(min(w, W - 2 * EDGE_GAP))
+        w = {"p": MENU_W, "name": NAME_W if W >= SMALL else 810, "view": MENU_W, "mode": 390}[self.pop_key]
+        side = BAR_W + 8 if self.pop_key == "name" and self.bar.isVisible() else 0
+        g.setFixedWidth(min(w, W - 2 * EDGE_GAP - side))
         g.layout().activate()
-        g.setFixedHeight(min(g.layout().totalHeightForWidth(g.width()) if g.layout().hasHeightForWidth()
-                             else g.sizeHint().height(), H - self.top - (8 if self.pop_key == "p" else self.low)))
-        x = {"p": EDGE_GAP + BAR_W + 8, "name": self.b_name.mapTo(self.root, QPoint(-34, 0)).x()}.get(self.pop_key)
+        room = H - self.top - (8 if self.pop_key == "p" else self.low)
+        if self.pop_key == "name":                        # alto fijo: al buscar o filtrar no baila
+            g.setFixedHeight(min(room, 830))
+        else:
+            g.setFixedHeight(min(g.layout().totalHeightForWidth(g.width()) if g.layout().hasHeightForWidth()
+                                 else g.sizeHint().height(), room))
+        x = {"p": EDGE_GAP + BAR_W + 8, "name": EDGE_GAP}.get(self.pop_key)
         if self.pop_key == "name" and self.bar.isVisible():
             x = max(x, EDGE_GAP + BAR_W + 8)              # sin pisar la barra fijada
         if x is None:
@@ -1021,18 +1048,21 @@ class Frame(QObject):
         self.close_pop()
         if self.tucked:
             self.tuck(False)
-        g = self.pop = Group(self.root, {"p": tr("Menú de PhootFlow"), "name": tr("Lo que tienes abierto"), "view": tr("Vista"),
+        g = self.pop = Group(self.root, {"p": tr("Menú de PhootFlow"), "name": tr("Tus trabajos"), "view": tr("Vista"),
                                          "mode": tr("Modo")}[key])
         self.pop_key = key
+        g.cut = 18
         g.setStyleSheet(qss(self.d))
         v = QVBoxLayout(g)
-        v.setContentsMargins(14, 14, 14, 14)
+        v.setContentsMargins(15, 14, 15, 14)
         v.setSpacing(8)
         {"p": self._fill_p, "name": self._fill_name, "view": self._fill_view, "mode": self._fill_mode}[key](v)
         self.place()
         g.show()
         g.raise_()
         self._mark_on(key, True)
+        if key == "name":
+            self.works.e_find.setFocus(Qt.PopupFocusReason)
 
     def close_pop(self) -> None:
         g, self.pop = self.pop, None
@@ -1044,6 +1074,10 @@ class Frame(QObject):
         if user is not None and g.isAncestorOf(user.button):      # el círculo de la cuenta, a la fila de menús
             self.shell.menus.layout().addWidget(user.button)
             user.button.show()
+        if key == "name":
+            for sig, fn in ((self.works.ctl.changed, self.works._again), (self.works.ctl.pictured, self.works._pictured)):
+                sig.disconnect(fn)
+            self.works = None
         g.hide()
         g.shade.deleteLater()
         g.deleteLater()
@@ -1174,44 +1208,74 @@ class Frame(QObject):
         return out
 
     def _fill_name(self, v) -> None:
+        import shell_name as SN
+        side = QWidget()
+        s = QVBoxLayout(side)
+        s.setContentsMargins(0, 0, 0, 0)
+        s.setSpacing(4)
+        self._fill_open(s)
+        self.works = SN.NamePanel(self, side)
+        v.addWidget(self.works, 1)
+
+    def _fill_open(self, v) -> None:
+        """La columna de la derecha: abiertos ahora, seguir en y empezar."""
+        import shell_name as SN
         import shell_wiring as SW
-        t = self.shell.tabs
-        v.addWidget(_sec(tr("Abiertos ahora")))
+        from actions import bind as AB
+        t, env, high = self.shell.tabs, self.shell.env, SN.dims(self.mode)["open"]
         self.open_rows = {}
-        for k, name, sub, pm in self.opened():
-            h = QHBoxLayout()
-            h.setSpacing(2)
-            r = Row(name, sub=sub, pixmap=pm)
+        rows = self.opened()
+        if rows:
+            v.addWidget(SN.sec(tr("Abiertos ahora")))
+        for k, name, sub, pm in rows:
+            r = Row(name, sub="", pixmap=pm, name="mcOpen")
             _set(r, "on", k == t.current)
-            r.color = B.color_of(k)
-            r.setToolTip(name)
+            r.color, r.high = B.color_of(k), high
+            r.setAccessibleName(f"{name} · {sub}")
+            r.setToolTip(f"{name}\n{sub}")
             r.clicked.connect(lambda _=False, k=k: self.leave(lambda: t.activated.emit(k)))
-            h.addWidget(r, 1)
             if k in t.tabs:                               # las que ya se podían quitar de la fila de pestañas
-                x = _btn("mcX", "", "x", tr("Quitar de la lista (no se cierra ni se borra nada)"), 14)
+                x = _btn("mcX", "", "", tr("Quitar de la lista (no se cierra ni se borra nada)"))
+                x.setIcon(B.sign("cerrar", 12))
+                x.setToolButtonStyle(Qt.ToolButtonIconOnly)
+                x.setAccessibleName(tr("Quitar {n} de la lista").format(n=name))
                 x.clicked.connect(lambda _=False, k=k: self._close_tab(k))
+                h = QHBoxLayout(r)
+                h.setContentsMargins(0, 0, 6, 0)
+                h.addStretch(1)
                 h.addWidget(x)
-            v.addLayout(h)
+                r.right = 30
+            v.addWidget(r)
             self.open_rows[k] = r
-        r = self.c_session = Row(tr("Elegir otra sesión…"), "folder", "Ctrl+O")
-        r.clicked.connect(lambda: self.leave(t.pill.click))
-        v.addWidget(r)
         self.next_rows = {}
+
+        def flow(*bs):
+            w = QWidget()
+            f = ui.FlowLayout(w, 6)
+            for b in bs:
+                f.addWidget(b)
+            v.addWidget(w)
         if t.next_keys:
-            v.addWidget(_sec(tr("Seguir en")))
-            g = QGridLayout()
-            g.setSpacing(8)
-            for i, k in enumerate(t.next_keys):
-                b = _btn("mcChip", SW._step_name(k), "" if k in BI.MODULES else "library" if k == "library" else "star", "", 22)
+            v.addSpacing(8)
+            v.addWidget(SN.sec(tr("Seguir en")))
+            for k in t.next_keys:
+                b = _btn("mcChip", SW._step_name(k), "" if k in BI.MODULES else "library" if k == "library" else "star", "", 20)
                 if k in BI.MODULES:
                     b.setText(" " + b.text())
-                    b.setIcon(BI.qicon(k, 22))
+                    b.setIcon(BI.qicon(k, 20))
                     b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
                 b.clicked.connect(lambda _=False, k=k: self.leave(lambda: t.activated.emit(k)))
-                g.addWidget(b, i // 3, i % 3, Qt.AlignLeft)
                 self.next_rows[k] = b
-            g.setColumnStretch(3, 1)
-            v.addLayout(g)
+            flow(*self.next_rows.values())
+        v.addSpacing(8)
+        v.addWidget(SN.sec(tr("Empezar")))
+        self.c_session = _btn("mcChip", tr("Abrir…") + "   Ctrl+O", "", tr("Elegir una carpeta de fotos"))
+        self.c_session.setAccessibleName(tr("Abrir una carpeta"))
+        self.c_session.clicked.connect(lambda: self.leave(t.pill.click))
+        new = next((f"{env}.{a}" for a in SN.NEW if AB.handler(f"{env}.{a}") is not None), "") if self.in_module() else ""
+        self.c_new = _btn("mcChip", tr("Nuevo"), "", tr("Empezar uno nuevo en {m}").format(m=SB.NAMES.get(env, "")))
+        self.c_new.clicked.connect(lambda: self.leave(lambda: AB.run(new)))
+        flow(*([self.c_session, self.c_new] if new else [self.c_session]))
         v.addStretch(1)
 
     def _close_tab(self, key: str) -> None:
@@ -1382,6 +1446,9 @@ class Frame(QObject):
         if FP._is_text(obj) or FP._is_text(QApplication.focusWidget()):
             e.accept()                                    # del campo: que ningún atajo de los módulos se la quede
             return True
+        if self.works is not None and self.works.isAncestorOf(QApplication.focusWidget() or self.root):
+            e.accept()                                    # en los trabajos, Tab pasa a los filtros y a la columna de la derecha
+            return True
         if not self.in_module():
             return False
         e.ignore()
@@ -1410,7 +1477,7 @@ class Frame(QObject):
                     return self._tab(obj, e)
                 return not self._canvas_tab               # la pulsación que ya ha hecho lo suyo no mueve el foco
             if key == Qt.Key_Escape and not mod and self.pop is not None:
-                if t == QEvent.KeyPress:
+                if t == QEvent.KeyPress and not (self.works is not None and self.works.escape()):
                     self.close_pop()
                 e.accept()
                 return True
@@ -1431,38 +1498,44 @@ class Frame(QObject):
         if not m.isNull():
             m = m.scaled(56, 52, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             p.drawPixmap(0, (56 - m.height()) // 2, m)
-        c = I.pixmap("chev_down", 14, T.TEXT_STRONG)
-        p.drawPixmap(QRect(64, 14, 28, 28), c)
+        p.drawPixmap(QRect(66, 17, 22, 22), B.sign("abrir", 11))
         p.end()
         pm.setDevicePixelRatio(2)
         return pm
 
-    @staticmethod
-    def _squares() -> QPixmap:
-        """Cuatro cuadros. Propio: algún módulo cambia el dibujo común «grid» por su cuadrícula al cargarse."""
-        pm = QPixmap(36, 36)
+    def _face(self) -> QPixmap | None:
+        """La cara de la mascota elegida (de su imagen quieta), 25 × 25 con las esquinas de 7."""
+        import mascots as MS
+        m = MS.get(getattr(getattr(self.shell, "assistant", None), "cfg", "") or "", MS.chosen(self.shell.s))
+        im = QImage(m.still) if m is not None and m.still else QImage()
+        if im.isNull():
+            return None
+        box = QRegion(QBitmap.fromImage(im.createAlphaMask())).boundingRect() if im.hasAlphaChannel() else im.rect()
+        side = min(box.width(), round(box.height() * .52))
+        head = im.copy(QRect(box.center().x() - side // 2, box.top(), side, side))
+        pm = QPixmap(50, 50)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(T.TEXT_STRONG), 2.6))
-        for x in (3, 21):
-            for y in (3, 21):
-                p.drawRoundedRect(QRectF(x, y, 12, 12), 2, 2)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(0, 0, 50, 50), 14, 14)
+        p.setClipPath(path)
+        p.drawImage(QRectF(0, 0, 50, 50), head)
         p.end()
-        pm.setDevicePixelRatio(2)
         return pm
 
     @staticmethod
-    def _mode_icon(eff: str, ai: str) -> QPixmap:
+    def _mode_icon(eff: str, ai: str, face: QPixmap | None = None) -> QPixmap:
         """Con qué se trabaja y quién lo hace, los dos dibujos juntos."""
-        pm = QPixmap(92, 36)
+        pm = QPixmap(98, 50)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        a = {"mouse": "cursor", "pen": "pen", "touch": "hand"}.get(eff, "cursor")
-        b = {"manual": "person", "hybrid": "paw"}.get(ai, "spark")
-        p.drawPixmap(QRect(0, 1, 34, 34), I.pixmap(a, 17, T.TEXT_STRONG))
-        p.drawPixmap(QRect(54, 1, 34, 34), I.pixmap(b, 17, T.TEXT_STRONG))
+        p.drawPixmap(QRect(0, 8, 34, 34), B.sign({"pen": "lapiz", "touch": "dedo"}.get(eff, "raton"), 17))
+        if ai == "hybrid" and face is not None:
+            p.drawPixmap(QRect(48, 0, 50, 50), face)
+        else:
+            p.drawPixmap(QRect(54, 6, 38, 38), B.sign("mano" if ai != "autonomous" else "encargo", 19))
         p.end()
         pm.setDevicePixelRatio(2)
         return pm

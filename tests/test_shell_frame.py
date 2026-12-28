@@ -230,7 +230,7 @@ class Window(FrameCase):
         self.assertTrue(f.open_rows["vector"].property("on"))
         self.assertEqual(list(f.next_rows), s.tabs.next_keys)
         for r in f.open_rows.values():
-            self.assertGreaterEqual(r.height(), 50)
+            self.assertGreaterEqual(r.height(), 46)
         f.open_rows["graphics"].click()
         pump()
         self.assertEqual(s.env, "graphics")

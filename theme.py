@@ -26,6 +26,7 @@ VIOLET = "#7B2FF7"      # final del degradado de la acción principal
 OK = "#4cc38a"
 WARN = "#e8b04a"
 DANGER = "#e5484d"
+DANGER_TEXT = "#FF6B66"          # el rojo como letra: 6,0 sobre foto blanca (DANGER se queda en 4,2)
 # Tonos de las maquetas aprobadas que aún no tenían nombre (sin cambiar nada de lo que se ve; para la fase de temas)
 WHITE = "#ffffff"
 EDGE = "#2a3144"        # borde de campos y botones

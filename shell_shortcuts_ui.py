@@ -252,6 +252,9 @@ class Ctl(QObject):
         """Encima del botón de la barra; con `near` (el enlace del inicio), pegado a él."""
         if self.panel is None:
             self.panel = Panel(self)
+        if self.stand_in is not None:                    # el marco nuevo: su forma y su letra
+            import shell_buttons as B
+            B.skin(self.panel, True, "scTitle", paint=False)
         self.panel.pop(near)
 
     def toggle(self) -> None:
@@ -535,7 +538,12 @@ class Panel(QFrame):
         p.setRenderHint(QPainter.Antialiasing)
         p.setBrush(QColor(T.SURFACE))
         p.setPen(QColor(T.EDGE_HOVER))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if getattr(self.ctl, "stand_in", None) is not None:                # la forma del marco nuevo
+            import shell_buttons as B
+            p.drawPath(B.frame_path(r, 14, 18))
+        else:
+            p.drawRoundedRect(r, 12, 12)
 
     def fill(self) -> None:
         while self.list.count():

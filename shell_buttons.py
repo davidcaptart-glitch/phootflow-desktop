@@ -11,10 +11,12 @@ El color es el del módulo o espacio al que pertenece el botón (D-496), nunca f
 (Exportar). La esquina cortada, abajo a la derecha, es la de la P."""
 from __future__ import annotations
 
+import os
 from typing import Callable
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
 import brand_icons as BI
@@ -28,9 +30,9 @@ SIZES = {                         # tarea: palabra, valor, alto y margen, según
     "touch": {"word": 21, "value": 16, "h": 78, "pad": 16},
 }
 FRAME = {                         # marco: letra, alto, margen (el de Exportar aparte) y dibujo
-    "mouse": {"font": 15, "h": 34, "pad": 11, "main": 16, "icon": 18},
-    "pen": {"font": 15, "h": 36, "pad": 11, "main": 16, "icon": 18},
-    "touch": {"font": 17, "h": 50, "pad": 15, "main": 22, "icon": 22},
+    "mouse": {"font": 15, "h": 34, "pad": 10, "main": 14, "icon": 19},
+    "pen": {"font": 15, "h": 36, "pad": 10, "main": 14, "icon": 19},
+    "touch": {"font": 17, "h": 50, "pad": 14, "main": 20, "icon": 23},
 }
 
 
@@ -107,12 +109,81 @@ def paint_on(w, color: str, radius: float = 9, cut: float = 0) -> None:
     p.end()
 
 
+# ---------------------------------------------------------------- signos
+SIGNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "interfaz", "signos")
+_SIGN: dict = {}
+
+
+def has_sign(name: str) -> bool:
+    return bool(name) and os.path.isfile(os.path.join(SIGNS, name + ".svg"))
+
+
+def sign(name: str, size: int = 19, color: str = "") -> QPixmap:
+    """Un dibujo propio (`assets/interfaz/signos`) en sus dos tonos, o en `color` entero (blanco en Exportar, apagado)."""
+    k = (name, size, color)
+    if k not in _SIGN:
+        with open(os.path.join(SIGNS, name + ".svg"), encoding="utf-8") as f:
+            svg = f.read()
+        for old, new in (("#EEF0F6", color or T.TEXT_STRONG), ("#8F9ABA", color or T.MUTED), ("#C0C7D8", color or T.TEXT_SOFT)):
+            svg = svg.replace(old, new)
+        pm = QPixmap(size * 2, size * 2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        QSvgRenderer(QByteArray(svg.encode())).render(p)
+        p.end()
+        pm.setDevicePixelRatio(2)
+        _SIGN[k] = pm
+    return _SIGN[k]
+
+
+# ---------------------------------------------------------------- la forma del marco en los paneles de siempre
+class _Skin(QObject):
+    """Pinta el fondo con la forma del marco debajo de lo que pinte el panel."""
+
+    def eventFilter(self, w, e):
+        if e.type() == QEvent.Paint:
+            p = QPainter(w)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setBrush(QColor(T.SURFACE))
+            p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
+            p.drawPath(frame_path(QRectF(w.rect()).adjusted(.5, .5, -.5, -.5), 14, 18))
+            p.end()
+        return False
+
+
+def skin(w, on: bool, titles: str = "", paint: bool = True) -> None:
+    """Un panel de siempre (la tira del Historial, Colaboración, Atajos) con la forma y la letra del marco; `on=False` lo deja como estaba.
+    `titles` = los nombres de sus títulos (QLabel) que pasan a Oxanium 19."""
+    old = w.property("mcSheet")
+    if on == (old is not None):
+        return
+    if on:
+        w.setProperty("mcSheet", w.styleSheet())
+        n = w.objectName()
+        css = f"\nQLabel, QPushButton, QLineEdit {{ {T.ui_css(T.UI_TEXT)} }}"
+        if paint:
+            css += f'\nQFrame#{n}, QFrame#{n}[docked="true"], QFrame#{n}[docked="false"] {{ background: transparent; border: 0; }}'
+            w._skin = _Skin(w)
+            w.installEventFilter(w._skin)
+        css += "".join(f"\nQLabel#{t} {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; padding-top: 3px; }}" for t in titles.split())
+        w.setStyleSheet(w.styleSheet() + css)
+    else:
+        w.setProperty("mcSheet", None)
+        if getattr(w, "_skin", None) is not None:
+            w.removeEventFilter(w._skin)
+            w._skin = None
+        w.setStyleSheet(old)
+
+
 # ---------------------------------------------------------------- marco
 class FrameButton(QAbstractButton):
-    """`icon` = un dibujo de `icons` o un QPixmap (el logo del módulo). `badge` = el número o «•» de lo nuevo."""
+    """`icon` = un signo propio (`sign`), un dibujo de `icons` o un QPixmap (el logo del módulo). `arrow` = la flecha de «se abre»; `badge` = el número o «•» de lo nuevo."""
 
-    def __init__(self, text: str = "", icon: str | QPixmap = "", tip: str = "", *, primary: bool = False, name: str = "", parent=None):
+    def __init__(self, text: str = "", icon: str | QPixmap = "", tip: str = "", *, primary: bool = False, name: str = "", arrow: bool = False, weight: int = 500,
+                 parent=None):
         super().__init__(parent)
+        self.arrow, self.weight = arrow, 600 if primary else weight
         self.primary, self.badge, self.off = primary, "", False
         self._icon, self._pms, self._color = icon, {}, T.ACCENT
         self._mode, self._on, self._compact = "mouse", False, False
@@ -180,7 +251,7 @@ class FrameButton(QAbstractButton):
         return "" if self._compact and self._icon else self.text()
 
     def _font(self):
-        return T.ui_font(T.UI_TEXT, FRAME[self._mode]["font"], 600 if self.primary else 500)
+        return T.ui_font(T.UI_TEXT, FRAME[self._mode]["font"], self.weight)
 
     def _pm(self, color: str) -> QPixmap | None:
         if not self._icon:
@@ -188,8 +259,12 @@ class FrameButton(QAbstractButton):
         if isinstance(self._icon, QPixmap):
             return self._icon
         if color not in self._pms:
-            import icons as I
-            self._pms[color] = I.pixmap(self._icon, FRAME[self._mode]["icon"], color)
+            z = FRAME[self._mode]["icon"]
+            if has_sign(self._icon):
+                self._pms[color] = sign(self._icon, z, "" if color == T.TEXT_STRONG else color)
+            else:
+                import icons as I
+                self._pms[color] = I.pixmap(self._icon, z, color)
         return self._pms[color]
 
     def sizeHint(self) -> QSize:
@@ -197,7 +272,8 @@ class FrameButton(QAbstractButton):
         w = 2 * (s["main"] if self.primary else s["pad"])
         w += pm.deviceIndependentSize().width() if pm is not None else 0
         w += QFontMetricsF(self._font()).horizontalAdvance(text) + 1 if text else 0
-        w += 8 if pm is not None and text else 0
+        w += 7 if pm is not None and text else 0
+        w += 18 if self.arrow else 0
         w += (max(18, QFontMetricsF(self._font()).horizontalAdvance(self.badge)) + 6) if self.badge else 0
         return QSize(int(w + .99), s["h"])
 
@@ -232,18 +308,26 @@ class FrameButton(QAbstractButton):
         if pm is not None:
             z = pm.deviceIndependentSize()
             p.drawPixmap(QPointF(x, (r.height() - z.height()) / 2), pm)
-            x += z.width() + 8
+            x += z.width() + 7
         f = self._font()
         m = QFontMetricsF(f)
         p.setFont(f)
         p.setPen(QColor(ink))
         if text:
-            room = r.right() - x - 6 - (24 if self.badge else 0)
+            room = r.right() - x - 6 - (24 if self.badge else 0) - (18 if self.arrow else 0)
             t = m.elidedText(text, Qt.ElideRight, room) if m.horizontalAdvance(text) > room + 1 else text
             p.drawText(QPointF(x, (r.height() + m.capHeight()) / 2), t)
             x += m.horizontalAdvance(t) + 6
         elif self.badge:
             x -= 2
+        if self.arrow:
+            a = sign("abrir", 11)
+            p.save()
+            p.translate(r.right() - s["pad"] - 5.5, r.height() / 2)
+            if on:                                       # abierto: hacia arriba
+                p.rotate(180)
+            p.drawPixmap(QPointF(-5.5, -5.5), a)
+            p.restore()
         if self.badge == "•":
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T.ACCENT))
@@ -264,11 +348,12 @@ class FrameButton(QAbstractButton):
 # ---------------------------------------------------------------- tarea
 class WordButton(QAbstractButton):
     def __init__(self, word: str, value: str | Callable[[], str] = "", key: str | None = None, tip: str = "", *, samples=(),
-                 primary: bool = False, boxed: bool = False, wide: bool = False, pixmap: QPixmap | None = None, parent=None):
+                 primary: bool = False, boxed: bool = False, wide: bool = False, pixmap: QPixmap | None = None,
+                 decision: str = "", parent=None):
         super().__init__(parent)
         self._word, self._value, self._shown = word, value, ""
         self.samples, self.primary, self.boxed, self.pm = list(samples), primary, boxed, pixmap
-        self._color, self._ink = "", ""
+        self._color, self._ink, self.decision = "", "", decision
         self._mode, self._on, self.max_word = "mouse", False, 0
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
@@ -310,9 +395,9 @@ class WordButton(QAbstractButton):
             self.update()
 
     def set_key(self, key: str | None) -> None:
-        c = color_of(key)
+        c = {"yes": T.OK, "no": T.DANGER}.get(self.decision) or color_of(key)
         if c != self._color:
-            self._color, self._ink = c, ink_of(c)
+            self._color, self._ink = c, T.DANGER_TEXT if self.decision == "no" else ink_of(c)
             self.update()
 
     def color(self) -> str:
@@ -346,7 +431,7 @@ class WordButton(QAbstractButton):
         a, b = (QFontMetricsF(f) for f in self._fonts())
         w = max(max(a.horizontalAdvance(x) if not self.max_word else min(self.max_word, a.horizontalAdvance(x)), b.horizontalAdvance(y))
                 for x, y in [(self._word, self._shown), *self.samples])
-        pm = self.pm.deviceIndependentSize().width() + 9 if self.pm is not None else 0
+        pm = self.pm.deviceIndependentSize().width() + 9 if self.pm is not None else 21 if self.decision else 0
         return QSize(int(w + pm + 2 * s["pad"] + 2), s["h"])
 
     minimumSizeHint = sizeHint
@@ -391,9 +476,13 @@ class WordButton(QAbstractButton):
             p.drawPixmap(QPointF(x, (self.height() - z.height()) / 2), self.pm)
             x += z.width() + 9
         fw, fv = self._fonts()
-        room = r.right() - x - 6
         dark = on and not self.primary
-        p.setPen(QColor(INK if dark else T.WHITE if self.primary and ok else T.TEXT_STRONG if ok else T.MUTED))
+        if self.decision:                                # el signo siempre: verde y rojo no los distingue todo el mundo
+            mark = sign("aprobar" if self.decision == "yes" else "cerrar", 16, INK if dark else self._ink if ok else T.MUTED)
+            p.drawPixmap(QPointF(x, (self.height() - 16) / 2), mark)
+            x += 21
+        room = r.right() - x - 6
+        p.setPen(QColor(INK if dark else T.WHITE if self.primary and ok else self._ink if self.decision and ok else T.TEXT_STRONG if ok else T.MUTED))
         p.setFont(fw)
         mw, mv = QFontMetricsF(fw), QFontMetricsF(fv)
         word = mw.elidedText(self._word, Qt.ElideRight, room)

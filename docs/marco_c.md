@@ -15,7 +15,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 | Trozo | Qué | Estado |
 |---|---|---|
 | 1 | La P (módulos, Inicio, Library, Academy, Ajustes, entorno, espacio, menús, cuenta), el nombre con lo abierto y «Seguir en», Vista, modo, Exportar, Tab, Fijar, F6 | Hecho |
-| 2 | Historial, Últimos trabajos, Atajos y Colaboración, apartando la foto; deshacer y rehacer | Hecho |
+| 2 | Historial, Atajos y Colaboración, apartando la foto; deshacer y rehacer; los últimos trabajos, dentro del nombre (D-500) | Hecho |
 | 3 | Dividida, Cuatro y ventanas sueltas con su dibujo (hoy funcionan con el de siempre) | Por hacer |
 | 4 | Lápiz al lado contrario de la mano, táctil, modos y mascota | Por hacer |
 | 5 | STUDIO entero: tareas abajo, panel, «queda solo el ajuste que tocas» | Por hacer |
@@ -39,7 +39,13 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   los enlaces y las pantallas que no son de ningún módulo.
 - **Letra** (D-498, `theme.ui_font` y `ui_css`): Red Hat Text, solo en el marco por ahora. No cambia la del programa ni la de ningún
   documento; si falta el archivo, la de siempre. Oxanium, para tareas y títulos.
-- Dentro de la tira del Historial y de los paneles de Colaboración, Últimos trabajos y Atajos, el contenido es el de hoy, con su letra.
+- Dentro de la tira del Historial y de los paneles de Colaboración y Atajos, el contenido es el de hoy; la forma, el título y la letra son los del
+  marco (`shell_buttons.skin`, que se quita al apagarlo).
+- Los dibujos del marco son propios (`assets/interfaz/signos/`, `shell_buttons.sign`). La barra de módulos sigue con los de `icons` en Inicio,
+  Library, Academy y Ajustes: sus signos no están dibujados.
+- El nombre (`shell_name.NamePanel`): buscar, filtrar por módulo y fecha, lo abierto, «Seguir en», «Abrir…» y «Nuevo» (solo donde el módulo tiene
+  uno). `shell.works.show` (Ctrl+K) lo abre. Sin tecla propia hasta que David elija.
+- «Decisión» (`WordButton(decision="yes"|"no")`): verde o rojo con su signo delante; aún no lo usa ningún módulo.
 - La × de «Abiertos ahora» quita de la lista, como la de las pestañas de hoy: no cierra ni borra. Events, Studio y Edits no la
   llevan porque hoy tampoco tienen pestaña propia.
 

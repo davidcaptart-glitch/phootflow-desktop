@@ -42,7 +42,7 @@ class Low(FrameCase):
         self.assertTrue(h.bar.isVisible())
         f = self.on()
         self.assertFalse(h.bar.isVisible())
-        self.assertTrue(all(b.isVisible() for b in (f.b_undo, f.b_redo, f.b_hist, f.b_works, f.b_keys, f.b_collab)))
+        self.assertTrue(all(b.isVisible() for b in (f.b_undo, f.b_redo, f.b_hist, f.b_keys, f.b_collab)))
         f.b_collab.click()
         pump()
         f.set_on(False)
@@ -87,15 +87,15 @@ class Low(FrameCase):
 
     def test_lists_come_out_of_their_group(self):
         f = self.on()
-        for b, ctl in ((f.b_works, self.sh.recent_works), (f.b_keys, self.sh.shortcuts)):
-            b.click()
-            pump()
-            self.assertTrue(ctl.panel.isVisible() and b.is_on())
-            self.assertLess(ctl.panel.geometry().bottom(), f.low_right.mapToGlobal(QPoint(0, 0)).y())
-            ctl.panel.hide()
-            pump()
-            f.refresh()
-            self.assertFalse(b.is_on())
+        b, ctl = f.b_keys, self.sh.shortcuts
+        b.click()
+        pump()
+        self.assertTrue(ctl.panel.isVisible() and b.is_on())
+        self.assertLess(ctl.panel.geometry().bottom(), f.low_right.mapToGlobal(QPoint(0, 0)).y())
+        ctl.panel.hide()
+        pump()
+        f.refresh()
+        self.assertFalse(b.is_on())
 
     def test_undo_and_redo_are_those_of_the_module(self):
         from actions import bind as AB
@@ -123,8 +123,8 @@ class Low(FrameCase):
 
     def test_small_window_and_fingers(self):
         f = self.on(w=1366, h=768)
-        self.assertEqual(f.b_works.label(), "")                        # solo el dibujo; el nombre, para el lector y la ayuda
-        self.assertEqual(f.b_works.accessibleName(), "Últimos trabajos")
+        self.assertEqual(f.b_keys.label(), "")                        # solo el dibujo; el nombre, para el lector y la ayuda
+        self.assertEqual(f.b_keys.accessibleName(), "Atajos")
         self.sh.menus.input.set_mode("touch", emit=True)
         for env in ("studio", "vector"):
             self.sh.switch(env)
