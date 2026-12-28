@@ -264,6 +264,52 @@ class Window(FrameCase):
         self.assertEqual((BI.env_now("edits"), BI.env_of_work("edits")), ("", ""))
         self.assertNotEqual(BI.pixmap("edits", 20).toImage(), now)                      # apagado, el de siempre
 
+    def test_panes_wear_the_frame(self):
+        import shell_frame_views as FV
+        s, f = self.sh, self.on()
+        s.switch("studio")
+        s.panes.set_mode("split")
+        host = s.panes.host
+        host.put(1, "edits")
+        pump()
+        a, b = host.frames
+        for p in (a, b):
+            self.assertFalse(p.name.isVisible() or p.menu_btn.isVisible())            # la cabecera de siempre, escondida
+            self.assertTrue(p.mc["btn"].isVisible())
+            self.assertEqual(host.split.handleWidth(), FV.GAP)
+        host.activate(0)
+        self.assertEqual((a.edge, b.edge), (B.color_of("studio", f.shade("studio")), ""))
+        host.activate(1)
+        self.assertEqual((a.edge, b.edge), ("", B.color_of("edits", f.shade("edits"))))
+        self.assertIn("enfocado", b.mc["btn"].accessibleName())
+        with mock.patch.object(b.menu, "exec") as ex:                                 # la misma lista de módulos de antes
+            b.mc["btn"].click()
+        ex.assert_called_once()
+        self.assertTrue(all(p.mc["group"] in f.groups() for p in (a, b)))
+        f.set_on(False)
+        self.assertEqual((b.mc, b.edge, b.head.objectName(), b.head.height()), (None, "", "paneHead", 38))
+        self.assertTrue(b.name.isVisible() and b.menu_btn.isVisible() and b.focus.isVisible() and not a.focus.isVisible())
+        s.panes.set_mode("one")
+        self.assertFalse(s.edits.autoFillBackground())                                # de vuelta, sin el fondo en blanco del panel
+
+    def test_loose_window_wears_the_frame(self):
+        s, f = self.sh, self.on()
+        s.switch("studio")
+        w = s.detach.detach("edits") or s.detach.detach("studio")
+        self.assertIsNotNone(w)
+        pump()
+        self.assertFalse(w.bar.dock.isVisible())
+        words = w.mc["words"]
+        self.assertEqual(words[1].text(), "Devolver a la principal")
+        self.assertTrue(all(x.accessibleName() for x in words[1:]))
+        f.set_on(False)
+        self.assertTrue(w.bar.dock.isVisible() and w.bar.name.isVisible())
+        self.assertEqual((w.mc, w.bar.height()), (None, 38))
+        f.set_on(True)
+        w.mc["words"][1].click()
+        pump()
+        self.assertEqual(s.detach.wins, {})
+
     def test_opening_something_changes_the_environment(self):
         s, f = self.sh, self.on()
         self.assertEqual([F.home_of(m) for m in ("edits", "flow", "vector", "fashion", "forms")],

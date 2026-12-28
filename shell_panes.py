@@ -134,11 +134,13 @@ class PaneFrame(QFrame):
         self.host = host
         self.env = ""
         self.widget: QWidget | None = None
+        self.fill = False
+        self.mc, self.edge = None, ""       # lo que le pone el marco nuevo (shell_frame_views)
         self.setObjectName("paneFrame")
         v = QVBoxLayout(self)
         v.setContentsMargins(1, 1, 1, 1)
         v.setSpacing(0)
-        head = QFrame()
+        head = self.head = QFrame()
         head.setObjectName("paneHead")
         head.setFixedHeight(38)
         h = QHBoxLayout(head)
@@ -239,6 +241,7 @@ class PaneFrame(QFrame):
         want = self.empty if widget is None else widget
         if self.area.widget() is not want:
             self.area.takeWidget()
+            self.fill = want.autoFillBackground()
             self.area.setWidget(want)
         self.widget = widget
         want.show()
@@ -252,6 +255,7 @@ class PaneFrame(QFrame):
         w, self.widget = self.widget, None
         if w is not None and self.area.widget() is w:
             self.area.takeWidget()
+            w.setAutoFillBackground(self.fill)        # QScrollArea lo enciende: fuera del panel, la vista salía con el fondo en blanco
         return w
 
     def refresh(self) -> None:
@@ -264,12 +268,26 @@ class PaneFrame(QFrame):
             self.icon.clear()
             self.name.setText(tr("Panel {n}").format(n=self.index + 1))
             self.doc.setText("")
+        self._dress()
+
+    def _dress(self) -> None:
+        import shell_frame_views as FV
+        fc = FV.frame_of(self.host.shell)
+        if fc is not None:
+            FV.pane(fc, self)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.edge:
+            import shell_frame_views as FV
+            FV.edge(self)
 
     def set_active(self, on: bool) -> None:
         self.setProperty("active", on)
         self.style().unpolish(self)
         self.style().polish(self)
         self.focus.setVisible(on and bool(self.env))
+        self._dress()
 
 
 # ======================================================================= la rejilla de paneles

@@ -16,7 +16,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 |---|---|---|
 | 1 | La P (módulos, Inicio, Library, Academy, Ajustes, entorno, espacio, menús, cuenta), el nombre con lo abierto y «Seguir en», Vista, modo, Exportar, Tab, Fijar, F6 | Hecho |
 | 2 | Historial, Atajos y Colaboración, apartando la foto; deshacer y rehacer; los últimos trabajos, dentro del nombre (D-500) | Hecho |
-| 3 | Dividida, Cuatro y ventanas sueltas con su dibujo (hoy funcionan con el de siempre) | Por hacer |
+| 3 | Dividida, Cuatro y ventanas sueltas con su dibujo (`shell_frame_views`) | Hecho; las tareas solo en el panel enfocado, con cada módulo (trozo 5) |
 | 4 | Lápiz al lado contrario de la mano, táctil, modos y mascota | Por hacer |
 | 5 | STUDIO entero: tareas abajo, panel, «queda solo el ajuste que tocas» | Por hacer |
 
@@ -37,6 +37,9 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - **Forma del marco**: redonda, con la esquina de abajo a la derecha cortada (`frame_path`: 13 en los grupos, 10 en Exportar).
 - **Color** (D-496, `color_of`): lo elegido, en el del módulo o espacio que se ve; en la barra, cada uno el suyo. Magenta: la P, Exportar,
   los enlaces y las pantallas que no son de ningún módulo.
+- **Paneles y ventanas sueltas** (`shell_frame_views`): viste las cabeceras de `shell_panes` y `shell_detach` con un grupo del marco; las funciones
+  son las mismas y las de siempre quedan escondidas detrás. Lo enfocado lleva un borde de 3 en el color de su módulo (Library, en claro) y dice
+  «enfocado». El borde se pinta en `paintEvent`, no con la hoja de estilo: así un clic no vuelve a vestir el módulo entero. F6 pasa por los paneles.
 - **Letra** (D-498, `theme.ui_font` y `ui_css`): Red Hat Text, solo en el marco por ahora. No cambia la del programa ni la de ningún
   documento; si falta el archivo, la de siempre. Oxanium, para tareas y títulos.
 - Dentro de la tira del Historial y de los paneles de Colaboración y Atajos, el contenido es el de hoy; la forma, el título y la letra son los del

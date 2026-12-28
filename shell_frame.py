@@ -46,6 +46,7 @@ import brand_icons as BI
 import icons as I
 import shell_bars as SB
 import shell_buttons as B
+import shell_frame_views as FV
 import shell_rail as SR
 import theme as T
 import ui
@@ -849,6 +850,7 @@ class Frame(QObject):
 
     def _drop(self) -> None:
         s = self.shell
+        FV.drop(s)
         self.close_pop()
         self._tuck_folds(False)
         self.tucked = False
@@ -1059,12 +1061,16 @@ class Frame(QObject):
         if s.stack.currentWidget() is getattr(s, "spaces", None):
             return tr("Espacios"), I.pixmap("star", 24, T.ACCENT_HOVER), ""
         env = s.env if s.env in SB.NAMES else "events"
-        name = SW._doc_title(s, env)
-        if env == "events" or (not name and env in SB.SESSION_MODULES):
-            name = self.session()
+        name = self.doc(env)
         if not name:
             return tr("Abrir un trabajo"), None, ""
         return name, BI.pixmap(env, 26, env=self.shade(env)), SB.NAMES[env]
+
+    def doc(self, env: str) -> str:
+        """Lo que tiene abierto ese módulo; "" = nada."""
+        import shell_wiring as SW
+        name = SW._doc_title(self.shell, env)
+        return self.session() if env == "events" or (not name and env in SB.SESSION_MODULES) else name
 
     def key(self) -> str:
         """De quién es lo que se ve: el módulo, «ws:<espacio>» o nadie (Library, Ajustes, Inicio). Da el color."""
@@ -1135,6 +1141,7 @@ class Frame(QObject):
         self.b_export.setVisible(not WH.is_shown(s))        # en Inicio no hay nada que exportar
         self._keys[1].setEnabled(s.env != "edits")          # Mayús+F6 es «Calar la selección» en Edits
         self._bottom(not self.tucked)
+        FV.sync(self)                                       # las cabeceras de los paneles y las ventanas sueltas
         self.place()
 
     def _screen(self, _i: int = 0) -> None:
@@ -1665,7 +1672,8 @@ class Frame(QObject):
             self._folds = []
 
     def groups(self) -> list[Group]:
-        return [g for g in (self.left, self.bar, self.pop, self.notice, self.right, self.low_left, self.low_right) if g is not None and g.isVisible()]
+        return [g for g in (self.left, self.bar, self.pop, self.notice, self.right, *FV.groups(self.shell), self.low_left, self.low_right)
+                if g is not None and g.isVisible()]
 
     def next_group(self, d: int) -> None:
         """F6: de un grupo al siguiente, pasando por la zona de trabajo."""

@@ -217,6 +217,7 @@ class FloatWindow(QWidget):
         self.ctl, self.env, self.wid = ctl, env, wid
         self.view: QWidget | None = None
         self.closing = False
+        self.mc, self.edge = None, ""        # lo que le pone el marco nuevo (shell_frame_views)
         self.setObjectName("floatWin")
         self.setAttribute(Qt.WA_DeleteOnClose, False)
         self.setStyleSheet(QSS)
@@ -260,6 +261,19 @@ class FloatWindow(QWidget):
         self.bar.name.setText(_names().get(self.env, self.env))
         d = SP.doc_text(self.ctl.shell, self.env)
         self.bar.doc.setText(f"· {d}" if d else "")
+        self._dress()
+
+    def _dress(self) -> None:
+        import shell_frame_views as FV
+        fc = FV.frame_of(self.ctl.shell)
+        if fc is not None:
+            FV.window(fc, self)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.edge:
+            import shell_frame_views as FV
+            FV.edge(self)
 
     # -------------------------------------------------------------- atajos
     def _proxy_shortcuts(self) -> None:
@@ -304,6 +318,11 @@ class FloatWindow(QWidget):
     def changeEvent(self, e):
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self.ctl.activated(self.env)
+            self._dress()
+            if self.mc is not None and self.view is not None and self.focusWidget() in (None, *self.mc["words"]):
+                self.view.setFocus(Qt.ActiveWindowFocusReason)     # al abrirse, las teclas van al trabajo y no a «Devolver»
+        elif e.type() == QEvent.ActivationChange:
+            self._dress()
         elif e.type() == QEvent.WindowStateChange:
             self._geo.start()
         super().changeEvent(e)
@@ -315,6 +334,8 @@ class FloatWindow(QWidget):
     def resizeEvent(self, e):
         self.grip.move(self.width() - self.grip.width(), self.height() - self.grip.height())
         self.grip.raise_()
+        if self.mc is not None:
+            self._dress()
         self._geo.start()
         super().resizeEvent(e)
 
