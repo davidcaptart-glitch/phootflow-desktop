@@ -231,6 +231,46 @@ def unwindow(win) -> None:
     win.refresh()
 
 
+# ---------------------------------------------------------------- la mascota y sus preguntas
+def mascot(fc, busy: bool) -> None:
+    """Su tamaño y su sitio, y la nube con la letra del marco. Dónde no estorba lo decide ella, como siempre."""
+    a = getattr(fc.shell, "assistant", None)
+    if a is None or not hasattr(a, "fit"):
+        return
+    from shell_frame import SMALL
+    small = fc.root.width() < SMALL
+    a.fit(58 if small and busy else 80 if small else 104, (30, fc.low + 6))
+    b = a.bubble
+    if b.property("mcOwn") is None:
+        b.setProperty("mcOwn", True)
+        b.setMaximumWidth(320)
+        text = T.ui_css(T.UI_TEXT)
+        b.setStyleSheet(f"QLabel, QPushButton {{ {text} }}\nQLabel#asName {{ color: {T.TEXT_SOFT}; font-size: 13px; }}\n"
+                        f"QLabel#asText {{ font-size: 15px; }}\nQPushButton#asBtn {{ min-height: 26px; font-size: 14px; }}")
+
+
+def unmascot(shell) -> None:
+    import assistant_ui as AU
+    a = getattr(shell, "assistant", None)
+    if a is None or not hasattr(a, "fit"):
+        return
+    a.fit(AU.SIZE, (24, 34))
+    if a.bubble.property("mcOwn") is not None:
+        a.bubble.setProperty("mcOwn", None)
+        a.bubble.setMaximumWidth(300)
+        a.bubble.setStyleSheet("")
+
+
+def approval(fc, dlg) -> None:
+    """Lo que hay que aprobar sale abajo a la derecha, encima de los grupos (y de la mascota, si está), sin salirse de la pantalla."""
+    dlg.setMinimumWidth(min(460, fc.root.width() - 32))
+    dlg.adjustSize()
+    a = getattr(fc.shell, "assistant", None)
+    up = fc.low + 8 + (a.height() if a is not None and a.isVisible() and not a.small else 0)
+    at = fc.root.mapToGlobal(QPoint(fc.root.width() - dlg.width() - 16, fc.root.height() - up - dlg.height() - 32))    # 32: la barra de título
+    dlg.move(at.x(), max(fc.root.mapToGlobal(QPoint(0, 8)).y(), at.y()))
+
+
 # ---------------------------------------------------------------- todas
 def _all(shell) -> tuple:
     host, d = getattr(getattr(shell, "panes", None), "host", None), getattr(shell, "detach", None)

@@ -130,7 +130,8 @@ class Assistant(QWidget):
         self.bubble.seen.connect(self._seen)
         v.addWidget(self.bubble, 0, Qt.AlignRight)
         holder = self.holder = QWidget()
-        self.side = SIZE
+        self.side = self.big = SIZE
+        self.home = (24, 34)                # lo que queda a su derecha y debajo; con el marco nuevo, `fit`
         self.small = False
         self._fold = QTimer(self, singleShot=True, interval=BUBBLE_MS, timeout=self._fold_bubble)
         holder.setFixedSize(SIZE, SIZE)
@@ -293,10 +294,11 @@ class Assistant(QWidget):
             self._place()
 
     def _set_small(self, on: bool) -> None:
-        if on == self.small:
+        side = SMALL if on else self.big
+        if on == self.small and side == self.side:
             return
         import icons
-        self.small, self.side = on, SMALL if on else SIZE
+        self.small, self.side = on, side
         self._stop_transition()
         self.holder.setFixedSize(self.side, self.side)
         self.view.setGeometry(0, 0, self.side, self.side)
@@ -312,10 +314,18 @@ class Assistant(QWidget):
         self.view.setToolTip(self.mascot.name if on and self.mascot else "")
         self.layout().activate()
 
+    def fit(self, big: int, home: tuple[int, int]) -> None:
+        """Su tamaño y su sitio en reposo (los pone el marco nuevo)."""
+        if (big, home) != (self.big, self.home):
+            self.big, self.home = big, home
+            if not self.small:
+                self._set_small(False)
+
     def _over_canvas(self, p, seen: list) -> bool:
         """¿Caería encima de un lienzo a su tamaño normal?"""
-        x, y = self._clear_of(p, QRect(p.width() - SIZE - 24, p.height() - SIZE - 34, SIZE, SIZE), seen)
-        r = QRect(x, y, SIZE, SIZE)
+        z = self.big
+        x, y = self._clear_of(p, QRect(p.width() - z - self.home[0], p.height() - z - self.home[1], z, z), seen)
+        r = QRect(x, y, z, z)
         for w in seen:
             if _is_canvas(w):
                 g = w.visibleRegion().boundingRect()
@@ -334,7 +344,11 @@ class Assistant(QWidget):
             sz = self.sizeHint()
             self.resize(sz)
             at = g.mapTo(p, QPoint(0, 0))
-            self.move(max(0, at.x() - sz.width() - 10), max(0, at.y() + (g.height() + SMALL) // 2 - sz.height()))
+            right = g.property(BESIDE) == "right"
+            self._lean(right)
+            sz = self.sizeHint()
+            x = at.x() + g.width() + 10 if right else at.x() - sz.width() - 10
+            self.move(max(0, x), max(0, at.y() + (g.height() + SMALL) // 2 - sz.height()))
             self.raise_()
             return True
         kids = []
@@ -355,10 +369,17 @@ class Assistant(QWidget):
                 return True
         return False
 
+    def _lean(self, left: bool) -> None:
+        """La nube crece hacia la derecha si la mascota está a la derecha de su grupo (Lápiz)."""
+        a = Qt.AlignLeft if left else Qt.AlignRight
+        for w in (self.bubble, self.holder):
+            self.layout().setAlignment(w, a)
+
     def _place(self) -> None:
         p = self.parentWidget()
         if p is None:
             return
+        self._lean(False)
         seen = _on_screen(p)
         self._set_small(self._over_canvas(p, seen))
         if self.small and self._dock(p, seen):
@@ -366,7 +387,7 @@ class Assistant(QWidget):
         self.adjustSize()
         sz = self.sizeHint()
         self.resize(sz)
-        x, y = p.width() - sz.width() - 24, p.height() - sz.height() - 34
+        x, y = p.width() - sz.width() - self.home[0], p.height() - sz.height() - self.home[1]
         x, y = self._clear_of(p, QRect(x, y, sz.width(), sz.height()), seen)
         self.move(max(0, x), max(0, y))
         self.raise_()

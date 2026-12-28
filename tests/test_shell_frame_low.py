@@ -164,6 +164,60 @@ class Low(FrameCase):
                 pump(12)
         self.assertIsNotNone(F)
 
+    def test_the_pen_leaves_its_side_free(self):
+        a, f = self.sh.assistant, self.on()
+        self.addCleanup(self.sh.s.remove, F.HAND_KEY)
+        self.addCleanup(self.sh.menus.input.set_mode, "mouse", True)
+        self.sh.menus.input.set_mode("pen", emit=True)
+        pump(12)
+        f.refresh()
+        mid = f.root.width() // 2
+        for side in ("right", "left"):
+            f.open_pop("mode")
+            f.hand_cards[side].click()
+            pump(12)
+            l, r = f.low_left.geometry(), f.low_right.geometry()
+            self.assertFalse(l.intersects(r))
+            self.assertTrue((l.right() < mid and r.right() < mid) if side == "right" else (l.left() > mid and r.left() > mid), side)
+            f.b_keys.click()                                           # su panel sale entero, también desde el otro lado
+            pump(12)
+            p = self.sh.shortcuts.panel
+            q = QRect(p.mapToGlobal(QPoint(0, 0)), p.size())
+            self.assertTrue(p.isVisible() and QRect(f.root.mapToGlobal(QPoint(0, 0)), f.root.size()).contains(q), (side, q))
+            f.b_keys.click()
+            pump()
+            with mock.patch.object(AU.Assistant, "_over_canvas", lambda *x: True):
+                a._place()
+                g = QRect(a.mapTo(f.root, QPoint(0, 0)), a.size())
+                self.assertFalse(g.intersects(l) or g.intersects(r), side)
+        self.sh.menus.input.set_mode("mouse", emit=True)
+        pump(12)
+        f.refresh()
+        self.assertTrue(f.low_left.geometry().right() < mid < f.low_right.geometry().left())
+        f.open_pop("mode")
+        self.assertEqual(f.hand_cards, {})                             # solo se pregunta con el lápiz
+        f.close_pop()
+
+    def test_mascot_size_and_way_back(self):
+        a, f = self.sh.assistant, self.on()
+        self.assertEqual((a.big, a.home), (104, (30, f.low + 6)))
+        self.on(w=1366, h=768)
+        pump(12)
+        self.assertEqual(a.big, 80)
+        f.set_on(False)
+        self.assertEqual((a.big, a.home, a.bubble.maximumWidth(), a.bubble.styleSheet()), (AU.SIZE, (24, 34), 300, ""))
+
+    def test_what_has_to_be_approved_comes_out_bottom_right(self):
+        import approval as AP
+        import approval_card as AC
+        from PySide6.QtWidgets import QDialog
+        f, got = self.on(), []
+        with mock.patch.object(QDialog, "exec", lambda d: got.append(d.geometry())):
+            AC.ask(self.sh, AP.from_dict({"id": "1", "title": "Compartir"}))
+        home = QRect(f.root.mapToGlobal(QPoint(0, 0)), f.root.size())
+        self.assertTrue(home.contains(got[0]))
+        self.assertGreater(got[0].left(), home.center().x())
+
     def test_the_old_bar_is_not_cut_with_fingers(self):
         """Con el marco apagado: en Táctil, «Inicio», «Últimos trabajos» y «Atajos» salían cortados."""
         bar = self.sh.history_host.bar

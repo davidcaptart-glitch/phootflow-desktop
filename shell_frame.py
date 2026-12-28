@@ -64,6 +64,7 @@ SPACE_BAR = {"jewelry": ("forms", "sculpt", "render", "edits"), "print3d": ("for
 SOON = ("Video", "Music")         # entornos que aún no existen (D-479)
 PIN_MIN = 1280                    # más estrecha, la barra fijada no reserva sitio (la ventana no podría encoger): sale con la P
 NARROW = 1100                     # por debajo, Vista y el modo se quedan en su dibujo
+HAND_KEY = "input_hand"            # con qué mano se lleva el lápiz («right» o «left»): los grupos de abajo se van al otro lado
 SMALL = 1500                      # por debajo, los de abajo se quedan en su dibujo
 
 
@@ -851,6 +852,7 @@ class Frame(QObject):
     def _drop(self) -> None:
         s = self.shell
         FV.drop(s)
+        FV.unmascot(s)
         self.close_pop()
         self._tuck_folds(False)
         self.tucked = False
@@ -1203,7 +1205,9 @@ class Frame(QObject):
         wide = W >= NARROW
         for b in (self.b_view, self.b_mode):
             b.set_compact(not wide)
-        small = W < SMALL
+        pen = self.mode == "pen"
+        lefty = pen and self.shell.s.value(HAND_KEY, "right") == "left"
+        small = W < SMALL or self.mode in ("pen", "touch")
         for b in (self.b_hist, self.b_keys, self.b_collab):
             b.set_compact(small)
         self.right.layout().invalidate()
@@ -1228,9 +1232,18 @@ class Frame(QObject):
         self.notice.setGeometry(x, y, max(40, nw), self.d["group"])
         for g, on in ((self.low_left, self.has_left), (self.low_right, self.host is not None)):
             g.layout().invalidate()
-            w = g.sizeHint().width()
-            at = self.d_left(pin) if g is self.low_left else W - EDGE_GAP - w
-            g.setGeometry(at, H - y - self.d["group"], w, self.d["group"])
+            g.resize(g.sizeHint().width(), self.d["group"])
+        lw, rw = self.low_left.width() if self.has_left else -8, self.low_right.width()
+        x0, x1 = self.d_left(pin), W - EDGE_GAP - rw
+        if pen and lefty:                                 # el lápiz tapa su lado: los dos juntos en el contrario de la mano
+            x0 = x1 - lw - 8
+        elif pen:
+            x1 = x0 + lw + 8
+        import assistant_ui as AU
+        self.low_right.setProperty(AU.BESIDE, "right" if pen and not lefty else None if lefty and self.has_left else True)
+        self.low_left.setProperty(AU.BESIDE, True if lefty and self.has_left else None)
+        for g, at, on in ((self.low_left, x0, self.has_left), (self.low_right, x1, self.host is not None)):
+            g.move(at, H - y - self.d["group"])
             g.setVisible(on and not self.tucked)
         self.bar.fit(H - self.top - (EDGE_GAP if pin else self.low))      # fijada baja hasta el final: los grupos van a su derecha
         self.bar.move(EDGE_GAP, self.top)
@@ -1246,6 +1259,7 @@ class Frame(QObject):
             self.host.place()
         if self.host is not None:
             self.host.fit_floating()
+            FV.mascot(self, collab or strip > 0)
             self.host._mascot()
 
     @staticmethod
@@ -1626,6 +1640,11 @@ class Frame(QObject):
                                   ("mouse", "Ratón", "cursor", tips["mouse"]), ("pen", "Lápiz", "pen", tips["pen"]),
                                   ("touch", "Táctil", "hand", tips["touch"])), inp.mode, lambda k: inp.set_mode(k, emit=True))
         v.addWidget(_soft(tr("En Automático cambia solo, según lo que uses.")))
+        self.hand_cards = {}
+        if "pen" in (inp.mode, inp.active):
+            v.addWidget(_sec(tr("Con qué mano lo llevas")))
+            self.hand_cards = cards((("left", "Izquierda", "hand", "Los mandos de abajo, a la derecha"), ("right", "Derecha", "hand", "Los mandos de abajo, a la izquierda")),
+                                    s.s.value(HAND_KEY, "right"), self._hand)
         link(tr("Presión y tableta en Ajustes ›"), "input", "input_mode")
         v.addWidget(_sec(tr("Quién hace el trabajo")))
         cur = AM.get(s.s)
@@ -1634,6 +1653,10 @@ class Frame(QObject):
         v.addWidget(_soft(tr(next(x for k, _n, x in AM.MODES if k == cur))))
         link(tr("Lo que la IA puede hacer sola, en Ajustes ›"), "ai", "ai_mode")
         v.addStretch(1)
+
+    def _hand(self, side: str) -> None:
+        self.shell.s.setValue(HAND_KEY, side)
+        self.refresh()
 
     # ------------------------------------------------------------ esconder, grupos y teclas
     def tuck(self, on: bool) -> None:

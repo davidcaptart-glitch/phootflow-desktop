@@ -163,5 +163,9 @@ def ask(parent, view: AP.ApprovalView, allow_change: bool = True) -> dict | None
     card.answered.connect(lambda _r: dlg.accept())
     lay.addWidget(card)
     dlg.setMinimumWidth(460)
+    fc = getattr(parent.window() if parent is not None else None, "frame_c", None)
+    if fc is not None and fc.on:                 # el marco nuevo: donde la mascota, y sin ella en el modo IA
+        import shell_frame_views as FV
+        FV.approval(fc, dlg)
     dlg.exec()
     return card.result
