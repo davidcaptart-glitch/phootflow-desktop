@@ -22,6 +22,7 @@
 // acciones de EN_PASO (estado y recuperación). «Permitir» al programa pasa por aquí («consentir»). Los códigos de
 // recuperación se crean aquí, se dan una vez y solo se guarda su HMAC; nunca van a un registro ni a un correo.
 import type { Correo } from "../_shared/correo.ts";
+import { motivoFallo } from "../_shared/correo_brevo.ts";
 import { codigosNuevos, retiradaParada, retiradaPedida, retiradaRecordatorio, sinMovil }
   from "../_shared/correo_dos_pasos.ts";
 
@@ -269,7 +270,7 @@ async function avisar(deps: Deps, uid: string, hacer: (para: string) => import("
   try {
     const para = await llamar(deps, "correo_de", { uid });
     if (typeof para === "string" && para) await deps.correo.enviar(hacer(para));
-  } catch { /* el aviso no para lo demás */ }
+  } catch (e) { console.error("dos_pasos " + motivoFallo(e)); }    // el aviso no para lo demás; solo el motivo
 }
 
 async function limitarCodigo(deps: Deps, req: Request, uid: string): Promise<void> {
@@ -344,7 +345,8 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const { data, error } = await deps.rpc("retiradas_avisar", {});
         for (const f of (!error && Array.isArray(data) ? data : []) as { correo?: string; efectiva?: string }[]) {
           if (!f.correo || !f.efectiva) continue;
-          try { await deps.correo.enviar(retiradaRecordatorio(f.correo, f.efectiva)); avisos++; } catch { /* mañana */ }
+          try { await deps.correo.enviar(retiradaRecordatorio(f.correo, f.efectiva)); avisos++; }
+          catch (e) { console.error("recordatorio " + motivoFallo(e)); }   // mañana otra vez
         }
       }
       return json(200, { borrados, bajas, archivos, archivos_pendientes: rutas.length - archivos, avisos }, h);
@@ -524,7 +526,8 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
           if (typeof para !== "string" || !para) throw new Error("sin correo");
           await deps.correo.enviar(retiradaPedida(para, String(fin), deps.env.web.replace(/\/+$/, "") +
             "/parar-retirada#t=" + t));
-        } catch {                               // sin el aviso no hay retirada
+        } catch (e) {                           // sin el aviso no hay retirada (se apunta solo el motivo)
+          console.error("retirada " + motivoFallo(e));
           await llamar(deps, "retirada_parar", { huella_parar: await deps.hmac("parar|" + t) });
           throw new Fallo(503, "sin_correo");
         }

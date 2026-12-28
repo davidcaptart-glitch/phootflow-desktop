@@ -19,7 +19,9 @@
     "catalogo.ver": "Ver los planes y sus precios",
     "catalogo.editar": "Crear planes enlazados a un precio de Stripe y activarlos o apagarlos",
     "founder.ver": "Ver los founders y su historial",
-    "founder.invitar": "Invitar founders por correo, reenviar, cambiar sus opciones y retirarlos"
+    "founder.invitar": "Invitar founders por correo, reenviar, cambiar sus opciones y retirarlos",
+    "sesiones.cerrar": "Cerrar todas las sesiones de una cuenta (tendrá que volver a entrar)",
+    "cuentas.bloquear": "Bloquear y desbloquear una cuenta (solo el dueño, D-492)"
   },
   "roles": {
     "owner": [
@@ -41,7 +43,9 @@
       "catalogo.ver",
       "catalogo.editar",
       "founder.ver",
-      "founder.invitar"
+      "founder.invitar",
+      "sesiones.cerrar",
+      "cuentas.bloquear"
     ],
     "soporte": [
       "clientes.ver",
@@ -53,7 +57,8 @@
       "errores.gestionar",
       "errores.contacto",
       "catalogo.ver",
-      "founder.ver"
+      "founder.ver",
+      "sesiones.cerrar"
     ],
     "finanzas": [
       "clientes.ver",
@@ -72,6 +77,8 @@
     "roles.dar",
     "licencias.clave",
     "contratacion.editar",
-    "catalogo.editar"
+    "catalogo.editar",
+    "sesiones.cerrar",
+    "cuentas.bloquear"
   ]
 }

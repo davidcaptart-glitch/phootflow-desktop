@@ -34,3 +34,10 @@ export function brevo(clave: string, de: string, f: typeof fetch = fetch, ms = 1
     },
   };
 }
+
+/** Lo que se puede apuntar de un correo que no ha salido: «correo_fallo <código> <motivo>» de la lista de arriba, o
+ *  «correo_fallo red». Nunca la clave, la dirección ni el texto del proveedor. */
+export function motivoFallo(e: unknown): string {
+  const m = `${e instanceof Error ? e.message : ""} ${(e as { motivo?: string })?.motivo ?? "otro"}`;
+  return /^correo_fallo \d{3} [a-z_]+$/.test(m) ? m : "correo_fallo red";
+}

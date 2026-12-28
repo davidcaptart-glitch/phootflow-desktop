@@ -8,7 +8,8 @@
 // `admin_auditoria`. La web nunca lleva la clave de servicio.
 // Errores: {error} con 400 peticion / falta_motivo / importe, 401 sin_sesion, 403 doble_factor / sin_permiso /
 // cuenta_inactiva, 404 no_existe / no_encontrado, 409 ya_procesado / ya_reabierta / sin_cargo / ultimo_owner / ya_incluido /
-// sin_producto_compatible / de_stripe (eso lo manda el proveedor) / precio_usado / precio_no_cuadra, 429 demasiadas,
+// sin_producto_compatible / de_stripe (eso lo manda el proveedor) / precio_usado / precio_no_cuadra / es_admin /
+// ya_bloqueada / no_bloqueada / a_ti_mismo, 429 demasiadas,
 // 503 proveedor, 500 servidor.
 import permisos from "../_shared/admin_permisos.json" with { type: "json" };
 import { ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
@@ -58,10 +59,14 @@ const PERMISO: Record<string, string | null> = {
   tarifa_preparar: "catalogo.editar",
   founder_lista: "founder.ver", founder_ver: "founder.ver", founder_invitar: "founder.invitar",
   founder_reenviar: "founder.invitar", founder_cambiar: "founder.invitar", founder_retirar: "founder.invitar",
+  // Usuarios e Historial (D-492, migración 024)
+  usuarios: "clientes.ver", usuario: "clientes.ver", historial: "auditoria.ver", sesiones_cerrar: "sesiones.cerrar",
+  bloquear: "cuentas.bloquear", desbloquear: "cuentas.bloquear",
 };
+const FILTROS = new Set(["todos", "gratuitos", "de_pago", "impago", "founders", "bloqueados"]);
 const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, ya_tiene_founder: 409, ya_reabierta: 409, retirada: 409, no_existe: 404, no_encontrado: 404,
   ultimo_owner: 409, cuenta_inactiva: 403, ya_incluido: 409, sin_producto_compatible: 409, de_stripe: 409,
-  precio_usado: 409 };
+  precio_usado: 409, es_admin: 409, ya_bloqueada: 409, no_bloqueada: 409, falta_motivo: 400 };
 
 class Fallo extends Error {
   status: number;
@@ -281,8 +286,9 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       }
       case "liberar": {
         const equipo = uuid(cuerpo.equipo);
-        const r = await llamar(deps, "licencia.admin_liberar", { equipo, quien });
-        await auditar("equipo:" + equipo, r, null);
+        const cuenta = cuerpo.cuenta == null ? null : uuid(cuerpo.cuenta);   // para la historia de la persona (024)
+        const r = await llamar(deps, "licencia.admin_liberar", { equipo, quien }) as Record<string, unknown>;
+        await auditar("equipo:" + equipo, cuenta ? { ...r, cuenta } : r, null);
         return json(200, { ok: true }, h);
       }
       case "auditoria": {
@@ -474,6 +480,55 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const r = await llamar(deps, "licencia.admin_plan_activo", { plan, activo: cuerpo.activo === true, quien });
         await auditar("plan:" + plan, null, r);
         return json(200, r, h);
+      }
+      case "usuarios": {                         // la lista entera, con filtros (sin escribir nada)
+        const t = cuerpo.texto == null ? null : (texto(cuerpo.texto, 100)?.trim() ?? null);
+        if (cuerpo.texto != null && t === null) throw new Fallo(400, "peticion");
+        if (t && t.length < 2) throw new Fallo(400, "peticion");
+        const filtro = cuerpo.filtro == null ? "todos" : String(cuerpo.filtro);
+        if (!FILTROS.has(filtro)) throw new Fallo(400, "peticion");
+        const pagina = cuerpo.pagina == null ? 0 : Number(cuerpo.pagina);
+        if (!Number.isInteger(pagina) || pagina < 0 || pagina > 10000) throw new Fallo(400, "peticion");
+        return json(200, await llamar(deps, "licencia.admin_usuarios", { texto: t || null, filtro, pagina,
+          n: Math.min(Math.max(Number(cuerpo.n) || 50, 1), 100) }), h);
+      }
+      case "usuario": {
+        const ficha = await llamar(deps, "licencia.admin_usuario", { cuenta: uuid(cuerpo.cuenta) }) as
+          Record<string, unknown> | null;
+        if (!ficha) throw new Fallo(404, "no_existe");
+        delete ficha.claves;
+        // quién ha hecho qué con esta persona, si se puede ver lo auditado
+        ficha.historial = mios.includes("auditoria.ver")
+          ? await llamar(deps, "licencia.admin_historial", { desde: null, n: 20, cuenta: ficha.cuenta, quien: null,
+            accion: null })
+          : null;
+        return json(200, { usuario: ficha }, h);
+      }
+      case "historial": {
+        const desde = cuerpo.desde == null ? null : fecha(cuerpo.desde);
+        const cuenta = cuerpo.cuenta == null ? null : uuid(cuerpo.cuenta);
+        const de = cuerpo.quien == null ? null : uuid(cuerpo.quien);
+        const acc = cuerpo.que == null ? null : texto(cuerpo.que, 40);
+        if (cuerpo.que != null && (!acc || !(acc in PERMISO))) throw new Fallo(400, "peticion");
+        return json(200, { filas: await llamar(deps, "licencia.admin_historial", { desde, cuenta, quien: de,
+          accion: acc, n: Math.min(Math.max(Number(cuerpo.n) || 50, 1), 200) }) }, h);
+      }
+      case "sesiones_cerrar": {
+        const cuenta = uuid(cuerpo.cuenta);
+        const n = await llamar(deps, "licencia.admin_cerrar_sesiones", { cuenta });
+        await auditar("cuenta:" + cuenta, null, { sesiones: n });
+        return json(200, { cerradas: n }, h);
+      }
+      case "bloquear":
+      case "desbloquear": {
+        const cuenta = uuid(cuerpo.cuenta);
+        if (cuenta === uid) throw new Fallo(409, "a_ti_mismo");
+        const r = accion === "bloquear"
+          ? await llamar(deps, "licencia.admin_bloquear", { cuenta, motivo })
+          : await llamar(deps, "licencia.admin_desbloquear", { cuenta }) as { antes: string; despues: string };
+        const rr = r as { antes: string; despues: string };
+        await auditar("cuenta:" + cuenta, { estado: rr.antes }, { estado: rr.despues });
+        return json(200, rr, h);
       }
       default:
         throw new Fallo(400, "peticion");
