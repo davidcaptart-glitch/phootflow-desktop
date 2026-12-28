@@ -65,6 +65,7 @@ const PERMISO: Record<string, string | null> = {
   bloquear: "cuentas.bloquear", desbloquear: "cuentas.bloquear",
   // Pagos (D-492, migración 025)
   pagos: "pagos.ver", pago: "pagos.ver", mas_dias: "pagos.gracia",
+  inicio: "inicio.ver",
 };
 const FILTROS_PAGO = new Set(["todos", "al_dia", "impago", "cancelado", "devuelto"]);
 const FILTROS = new Set(["todos", "gratuitos", "de_pago", "impago", "founders", "bloqueados"]);
@@ -534,6 +535,21 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const rr = r as { antes: string; despues: string };
         await auditar("cuenta:" + cuenta, { estado: rr.antes }, { estado: rr.despues });
         return json(200, rr, h);
+      }
+      case "inicio": {
+        // una sola consulta; cada parte sale solo si el papel la puede ver
+        const t = await llamar(deps, "licencia.admin_inicio", {}) as Record<string, any>;
+        const ve = (x: string) => mios.includes(x);
+        const asi = t.asi_va ?? {};
+        return json(200, {
+          pagos: ve("pagos.ver") ? { impagos: t.impagos, disputas: t.disputas, avisos_atascados: t.avisos_atascados,
+            avisos_stripe: t.avisos_stripe, al_dia: asi.al_dia, impago: asi.impago, se_van: asi.se_van } : null,
+          cuentas: ve("clientes.ver") ? { cuentas: asi.cuentas, de_pago: asi.de_pago, nuevas_7: asi.nuevas_7,
+            borrados: t.borrados } : null,
+          founders: ve("founder.ver") ? { invitaciones: t.invitaciones } : null,
+          // si cada servicio está puesto en la función (no se llama a ninguno: eso lo dice su propia web)
+          servicios: { stripe: !!deps.proveedor, correo: !!deps.correo },
+        }, h);
       }
       case "pagos": {
         const t = cuerpo.texto == null ? null : (texto(cuerpo.texto, 100)?.trim() ?? null);

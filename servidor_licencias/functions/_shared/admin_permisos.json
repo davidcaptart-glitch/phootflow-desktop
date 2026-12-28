@@ -22,10 +22,12 @@
     "founder.invitar": "Invitar founders por correo, reenviar, cambiar sus opciones y retirarlos",
     "sesiones.cerrar": "Cerrar todas las sesiones de una cuenta (tendrá que volver a entrar)",
     "cuentas.bloquear": "Bloquear y desbloquear una cuenta (solo el dueño, D-492)",
-    "pagos.gracia": "Dar más días a un impago antes de que deje de funcionar (con motivo)"
+    "pagos.gracia": "Dar más días a un impago antes de que deje de funcionar (con motivo)",
+    "inicio.ver": "Ver Inicio: lo que pide atención y cómo va (cada parte, según los demás permisos)"
   },
   "roles": {
     "owner": [
+      "inicio.ver",
       "clientes.ver",
       "licencias.clave",
       "licencias.liberar",
@@ -50,6 +52,7 @@
       "pagos.gracia"
     ],
     "soporte": [
+      "inicio.ver",
       "clientes.ver",
       "licencias.liberar",
       "licencias.conceder",
@@ -63,6 +66,7 @@
       "sesiones.cerrar"
     ],
     "finanzas": [
+      "inicio.ver",
       "clientes.ver",
       "pagos.ver",
       "pagos.reprocesar",

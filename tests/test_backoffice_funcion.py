@@ -26,7 +26,7 @@ class BackofficeFuncion(unittest.TestCase):
         self.assertIn("pass 4", r.stdout)
         r = run_node(archivo="backoffice_pagos.test.mjs")
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 3", r.stdout)
+        self.assertIn("pass 4", r.stdout)
 
     @unittest.skipIf(available(), available())
     def test_con_base(self):
@@ -39,12 +39,13 @@ class BackofficeFuncion(unittest.TestCase):
             pg.base(hasta="014")
             pg.apply("024_backoffice_usuarios.sql")
             pg.apply("025_backoffice_pagos.sql")
+            pg.apply("026_backoffice_inicio.sql")
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
             self.assertIn("pass 5", r.stdout)
             r = run_node({"PF_PG_CONTENEDOR": pg.name}, "backoffice_pagos.test.mjs")
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 4", r.stdout)
+            self.assertIn("pass 5", r.stdout)
         finally:
             pg.stop()
 

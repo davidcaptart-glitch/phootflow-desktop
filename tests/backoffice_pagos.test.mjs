@@ -173,3 +173,33 @@ test("recorrido con la base y Stripe falso: lista, ficha, más días y devolver"
   const h = JSON.parse(await psql(`select licencia.admin_historial(null, 10, '${ana}', null, null)`));
   assert.deepEqual(h.map((x) => x.accion), ["devolver", "mas_dias"]);
 });
+
+test("Inicio: cada parte según el papel, y si Stripe y el correo están puestos", async () => {
+  const datos = { impagos: { n: 2, primero: "2027-01-04" }, disputas: { n: 0 }, avisos_atascados: { n: 1 },
+    avisos_stripe: { n: 0, ultimo: null }, borrados: { n: 1, primero: "2027-01-18" }, invitaciones: { n: 2 },
+    asi_va: { cuentas: 214, de_pago: 52, nuevas_7: 11, al_dia: 47, impago: 3, se_van: 2 } };
+  const pide = async (rol, extra = {}) => {
+    const rpc = async (fn) => {
+      if (fn === "identidad.sesion_valida" || fn === "identidad.limite") return { data: true, error: null };
+      if (fn === "licencia.admin_rol") return { data: rol, error: null };
+      if (fn === "licencia.admin_inicio") return { data: datos, error: null };
+      return { data: null, error: null };
+    };
+    const r = await manejar(new Request("https://x/admin", { method: "POST", headers: { Authorization: jwt(U(1), U(9)) },
+      body: JSON.stringify({ accion: "inicio" }) }), { rpc, hmac: async (t) => "h" + t,
+      verificar: async (t) => t.endsWith(".buena"), env: { origenes: [] }, ...extra });
+    return await r.json();
+  };
+  const dueno = await pide("owner", { proveedor: stripeFalso(), correo: { enviar: async () => {} } });
+  assert.equal(dueno.pagos.impagos.n, 2);
+  assert.equal(dueno.pagos.avisos_stripe.n, 0);
+  assert.equal(dueno.cuentas.cuentas, 214);
+  assert.equal(dueno.founders.invitaciones.n, 2);
+  assert.deepEqual(dueno.servicios, { stripe: true, correo: true });
+  const fin = await pide("finanzas");
+  assert.ok(fin.pagos);
+  assert.equal(fin.founders, null);
+  assert.deepEqual(fin.servicios, { stripe: false, correo: false });
+  const sop = await pide("soporte");
+  assert.ok(sop.cuentas && sop.founders && sop.pagos);
+});
