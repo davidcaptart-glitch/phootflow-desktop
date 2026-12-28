@@ -85,6 +85,22 @@ const deps: Deps = {
   cerrar: async (token) => {
     await fetch(AUTH + "/logout?scope=local", { method: "POST", headers: { apikey: SERVICIO, Authorization: "Bearer " + token } });
   },
+  verificarCodigo: async (token, factor, codigo) => {
+    const pedir = async (ruta: string, cuerpo: Record<string, unknown>) => {
+      const r = await fetch(AUTH + "/factors/" + encodeURIComponent(factor) + ruta, {
+        method: "POST", redirect: "error",
+        headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? SERVICIO, Authorization: "Bearer " + token,
+          "Content-Type": "application/json" },
+        body: JSON.stringify(cuerpo),
+      });
+      let body: Record<string, unknown> = {};
+      try { body = await r.json(); } catch { /* sin cuerpo */ }
+      return { status: r.status, body };
+    };
+    const ch = await pedir("/challenge", {});
+    if (ch.status !== 200 || typeof ch.body.id !== "string") return ch;
+    return await pedir("/verify", { challenge_id: ch.body.id, code: codigo });
+  },
   esperar: (ms) => new Promise((ok) => setTimeout(ok, ms)),
   // «Permitir» con el token de la persona: Auth comprueba que es suya la autorización.
   consentir: async (token, id, aprobar) => {

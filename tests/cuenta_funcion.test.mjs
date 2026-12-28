@@ -372,6 +372,72 @@ test("entrar: sin confirmar, segundo factor y Auth caído se dicen aparte, sin l
   assert.ok(!r.txt.includes(CLAVE));
 });
 
+// ---- el código del móvil en el programa (D-491, trozo C)
+function conCodigo() {
+  const m = conAuth({ mfa: true });
+  m.deps.entrar = async (correo, clave) => {
+    if (correo !== "ana@ejemplo.test" || clave !== CLAVE) return { status: 400, body: { error_code: "invalid_credentials" } };
+    const user = { id: U1, email: correo, email_confirmed_at: "2026-12-01T10:00:00Z", user_metadata: {},
+      factors: [{ id: "fac-1", factor_type: "totp", status: "verified" }] };
+    return { status: 200, body: { access_token: "acc-sin-codigo", refresh_token: "ref-sin-codigo", expires_in: 3600, user } };
+  };
+  const intentos = [];
+  m.deps.verificarCodigo = async (token, factor, codigo) => {
+    intentos.push([token, factor, codigo]);
+    if (codigo !== "123456") return { status: 422, body: { error_code: "mfa_verification_failed" } };
+    return { status: 200, body: { access_token: "acc-con-codigo", refresh_token: "ref-con-codigo", expires_in: 3600,
+      user: { id: U1, email: "ana@ejemplo.test", email_confirmed_at: "2026-12-01T10:00:00Z", user_metadata: {} } } };
+  };
+  return { ...m, intentos };
+}
+const codigoCon = (deps, vale, codigo) => pedir(deps, { accion: "entrar_codigo", vale, codigo }, { auth: null });
+
+test("entrar con móvil puesto: un vale cifrado, nunca una sesión", async () => {
+  const m = conCodigo();
+  const r = await entrarCon(m.deps, "ana@ejemplo.test", CLAVE);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.paso, "codigo");
+  assert.equal(r.body.access_token, undefined);
+  assert.ok(!r.txt.includes("acc-sin-codigo") && !r.txt.includes("ref-sin-codigo") && !r.txt.includes("fac-1"));
+  assert.match(r.body.vale, /^v1\./);
+  assert.ok(!m.vistos.includes("cerrar:acc-sin-codigo"));          // sigue viva para subirla con el código
+});
+
+test("entrar_codigo: bien da la sesión con el código; mal, ni sesión ni pista", async () => {
+  const m = conCodigo();
+  const vale = (await entrarCon(m.deps, "ana@ejemplo.test", CLAVE)).body.vale;
+  let r = await codigoCon(m.deps, vale, "000000");
+  assert.deepEqual([r.status, r.body.error], [401, "codigo_mal"]);
+  r = await codigoCon(m.deps, vale, " 123 456 ");
+  assert.equal(r.status, 200);
+  assert.equal(r.body.access_token, "acc-con-codigo");
+  assert.deepEqual(m.intentos.at(-1), ["acc-sin-codigo", "fac-1", "123456"]);
+  for (const c of ["12345", "abcdef", "", null]) assert.equal((await codigoCon(m.deps, vale, c)).status, 400);
+});
+
+test("entrar_codigo: un vale tocado, de otro secreto o caducado no vale", async () => {
+  const m = conCodigo();
+  const vale = (await entrarCon(m.deps, "ana@ejemplo.test", CLAVE)).body.vale;
+  const tocado = vale.slice(0, -2) + (vale.endsWith("A") ? "BB" : "AA");
+  assert.deepEqual([(await codigoCon(m.deps, tocado, "123456")).body.error], ["vale"]);
+  const otro = conCodigo();
+  otro.deps.hmac = async (t) => "f".repeat(64) + t.length;
+  assert.equal((await codigoCon(otro.deps, vale, "123456")).body.error, "vale");
+  const ahora = m.deps.ahora();
+  m.deps.ahora = () => ahora + 6 * 60_000;
+  const r = await codigoCon(m.deps, vale, "123456");
+  assert.deepEqual([r.status, r.body.error], [401, "vale_caducado"]);
+  assert.ok(m.vistos.includes("cerrar:acc-sin-codigo"));           // la sesión sin código se cierra
+  assert.equal(m.intentos.length, 0);                               // ni se llegó a Auth
+});
+
+test("entrar_codigo: como mucho 5 intentos por cuenta en 5 minutos", async () => {
+  const m = conCodigo();
+  const vale = (await entrarCon(m.deps, "ana@ejemplo.test", CLAVE)).body.vale;
+  for (let i = 0; i < 5; i++) assert.equal((await codigoCon(m.deps, vale, "00000" + i)).status, 401);
+  assert.equal((await codigoCon(m.deps, vale, "123456")).status, 429);
+});
+
 test("entrar: límites por correo y por IP, contados con HMAC", async () => {
   const { deps, st } = conAuth();
   for (let i = 0; i < 5; i++) assert.equal((await entrarCon(deps, "ana@ejemplo.test", "mal" + i, "9.9.9." + i)).status, 401);

@@ -48,6 +48,9 @@ export type Deps = {
   // «entrar»: POST /auth/v1/token?grant_type=password con la clave de servicio. {status, body} de Auth, tal cual.
   entrar?: (correo: string, contrasena: string) => Promise<{ status: number; body: Record<string, unknown> }>;
   cerrar?: (token: string) => Promise<void>;    // cierra en Auth una sesión que no se va a dar (segundo factor)
+  // El código del móvil desde el programa (D-491 C): con el token de la sesión sin código, POST
+  // /auth/v1/factors/<id>/challenge y /verify. {status, body} de Auth; con 200, la sesión con el código (aal2).
+  verificarCodigo?: (token: string, factor: string, codigo: string) => Promise<{ status: number; body: Record<string, unknown> }>;
   esperar?: (ms: number) => Promise<void>;      // para igualar el tiempo de los fallos; en pruebas, falso
   // Dos pasos: «Permitir» en Auth con el token de la persona (POST /oauth/authorizations/<id>/consent), quitar sus
   // factores con la API de administración (al usar una recuperación) y correo (Brevo; sin él no hay retirada).
@@ -232,7 +235,13 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   if (r.status === 200 && typeof b.access_token === "string" && typeof b.refresh_token === "string") {
     const u = (b.user || {}) as Record<string, unknown>;
     const factores = Array.isArray(u.factors) ? u.factors as Record<string, unknown>[] : [];
-    if (factores.some((f) => f && f.status === "verified")) {   // aal1 no basta: que entre por el navegador
+    const totp = factores.find((f) => f && f.status === "verified" && f.factor_type === "totp" && typeof f.id === "string");
+    if (totp && deps.verificarCodigo) {          // aal1 no basta: un vale para poner el código en el programa
+      const v = await sellarVale(deps, { a: b.access_token, u: String(u.id), f: String(totp.id),
+        t: deps.ahora ? deps.ahora() : Date.now() });
+      return json(200, { paso: "codigo", vale: v, expira_en: VALE_SEG }, h);
+    }
+    if (factores.some((f) => f && f.status === "verified")) {   // sin poder pedir el código aquí: por el navegador
       try { await deps.cerrar?.(b.access_token); } catch { /* caduca sola */ }
       throw new Fallo(403, "segundo_factor");
     }
@@ -252,6 +261,80 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   if (codigo === "email_not_confirmed") throw new Fallo(403, "sin_confirmar");
   if (r.status === 429 || codigo === "over_request_rate_limit") throw new Fallo(429, "demasiadas");
   if (r.status === 400 || r.status === 401 || r.status === 422) throw new Fallo(401, "credenciales");
+  throw new Fallo(503, "servidor");
+}
+
+// ---------------------------------------------------------------- el código en el programa (D-491, trozo C)
+// Con la contraseña bien y un móvil puesto, «entrar» no da sesión: da un vale cifrado (AES-GCM con una clave sacada
+// de CUENTA_SECRETO) con la sesión sin código dentro. El programa nunca la ve ni la puede usar; solo la devuelve con
+// el código en «entrar_codigo», que la sube a la del código. Vale VALE_SEG; un vale que caduca se cierra.
+export const VALE_SEG = 5 * 60;
+const LIMITE_CODIGO: [number, number] = [5 * 60, 5];    // intentos por cuenta en 5 min
+type Vale = { a: string; u: string; f: string; t: number };   // sin el token de renovar: no hace falta
+const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+async function claveVale(deps: Deps): Promise<CryptoKey> {
+  // 32 bytes sacados del secreto de la función (el HMAC solo lo puede calcular ella)
+  const raw = new Uint8Array(await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode(await deps.hmac("vale-entrar|clave"))));
+  return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+export async function sellarVale(deps: Deps, v: Vale): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await claveVale(deps),
+    new TextEncoder().encode(JSON.stringify(v))));
+  return "v1." + b64u(iv) + "." + b64u(c);
+}
+export async function abrirVale(deps: Deps, s: string): Promise<Vale | null> {
+  const m = /^v1\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{20,6000})$/.exec(s);
+  if (!m) return null;
+  try {
+    const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64u(m[1]) }, await claveVale(deps), deB64u(m[2]));
+    const v = JSON.parse(new TextDecoder().decode(p));
+    return v && typeof v.a === "string" && typeof v.f === "string" &&
+      typeof v.u === "string" && typeof v.t === "number" ? v : null;
+  } catch {
+    return null;                                 // cambiado, de otro secreto o roto
+  }
+}
+
+const sesionDe = (b: Record<string, unknown>, h: Record<string, string>) => {
+  const u = (b.user || {}) as Record<string, unknown>;
+  return json(200, {
+    access_token: b.access_token, refresh_token: b.refresh_token, token_type: "bearer",
+    expires_in: Number(b.expires_in) || 3600,
+    user: { id: u.id, email: u.email, email_confirmed_at: u.email_confirmed_at ?? null, user_metadata: u.user_metadata ?? {} },
+  }, h);
+};
+
+async function entrarCodigo(cuerpo: Record<string, unknown>, deps: Deps, h: Record<string, string>): Promise<Response> {
+  const ahora = deps.ahora ? deps.ahora() : Date.now();
+  const vale = texto(cuerpo.vale, 8000);
+  const codigo = String(cuerpo.codigo ?? "").replace(/\s/g, "");
+  if (!vale || !/^\d{6}$/.test(codigo)) throw new Fallo(400, "peticion");
+  if (!deps.verificarCodigo) throw new Fallo(503, "servidor");
+  const v = await abrirVale(deps, vale);
+  if (!v) throw new Fallo(400, "vale");
+  if (ahora - v.t > VALE_SEG * 1000) {
+    try { await deps.cerrar?.(v.a); } catch { /* caduca sola */ }
+    throw new Fallo(401, "vale_caducado");
+  }
+  const [seg, max] = LIMITE_CODIGO;
+  if (await llamar(deps, "limite", { clave: "ent-cod:" + await deps.hmac("u|" + v.u) + ":" + seg, segundos: seg,
+    maximo: max }) !== true) throw new Fallo(429, "demasiadas");
+  let r: { status: number; body: Record<string, unknown> };
+  try {
+    r = await deps.verificarCodigo(v.a, v.f, codigo);
+  } catch {
+    throw new Fallo(503, "servidor");
+  }
+  if (r.status === 200 && typeof r.body?.access_token === "string" && typeof r.body?.refresh_token === "string") {
+    return sesionDe(r.body, h);
+  }
+  if (r.status === 400 || r.status === 422) throw new Fallo(401, "codigo_mal");
+  if (r.status === 429) throw new Fallo(429, "demasiadas");
+  if (r.status === 401 || r.status === 403) throw new Fallo(401, "vale_caducado");   // la sesión sin código ya no vale
   throw new Fallo(503, "servidor");
 }
 
@@ -353,6 +436,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     }
 
     if (accion === "entrar") return await entrar(req, cuerpo, deps, h);
+    if (accion === "entrar_codigo") return await entrarCodigo(cuerpo, deps, h);
 
     // El enlace del correo para parar una retirada: sin sesión (puede que no se pueda entrar). Limitado por IP.
     if (accion === "retirada_parar_enlace") {
