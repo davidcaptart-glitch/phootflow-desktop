@@ -1,0 +1,220 @@
+"""023 · verificación en dos pasos (D-491, piezas A y B) sobre un Postgres de verdad (Docker en WSL).
+
+El `auth` es el sustituto de tests/data/supabase_auth_stub.sql: `auth.sessions.aal` y `auth.mfa_factors` como los guarda
+GoTrue (allí son enums; las funciones comparan con ::text)."""
+import json
+import unittest
+import uuid
+
+from tests.licencias_pg import Pg
+
+H = lambda: uuid.uuid4().hex + uuid.uuid4().hex        # una huella de 64
+
+
+class DosPasos023(unittest.TestCase):
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-dos-pasos-023")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="014")
+        cls.pg.apply("023_dos_pasos.sql")
+        cls.pg.apply("023_dos_pasos.sql")                       # idempotente
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, q):
+        return self.pg.sql(q)
+
+    def sesion(self, uid, aal="aal1", hace_min=0):
+        return self.sql(f"insert into auth.sessions (user_id, aal, created_at) values ('{uid}', '{aal}', "
+                        f"now() - interval '{hace_min} minutes') returning id")
+
+    def factor(self, uid, hace_min=0):
+        return self.sql(f"insert into auth.mfa_factors (user_id, status, created_at, updated_at) values ('{uid}', "
+                        f"'verified', now() - interval '{hace_min} minutes', now() - interval '{hace_min} minutes') "
+                        f"returning id")
+
+    def paso(self, uid, s):
+        return self.sql(f"select identidad.segundo_paso('{uid}', '{s}')")
+
+    def setUp(self):
+        self.sql("update identidad.dos_pasos_config set v = '\"con_factor\"' where k = 'modo';"
+                 "update identidad.dos_pasos_config set v = 'null' where k = 'obligatorio_desde'")
+
+    # ---- A
+    def test_sin_factor_nada_cambia(self):
+        u = self.pg.user()
+        self.assertEqual(self.paso(u, self.sesion(u)), "ok")
+
+    def test_con_factor_una_sesion_de_contrasena_no_basta(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        self.assertEqual(self.paso(u, self.sesion(u)), "codigo")
+        self.assertEqual(self.paso(u, self.sesion(u, "aal2")), "ok")
+
+    def test_lo_abierto_antes_del_factor_no_se_cierra(self):
+        u = self.pg.user()
+        vieja = self.sesion(u, hace_min=120)
+        self.factor(u, hace_min=60)
+        self.assertEqual(self.paso(u, vieja), "ok")
+
+    def test_apagado_es_como_hoy(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        self.sql("update identidad.dos_pasos_config set v = '\"apagado\"' where k = 'modo'")
+        self.assertEqual(self.paso(u, self.sesion(u)), "ok")
+
+    def test_permitir_con_codigo_da_la_sesion_del_programa(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{self.sesion(u)}')"), "codigo")
+        web = self.sesion(u, "aal2")
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{web}')"), "ok")
+        prog = self.sesion(u)                                   # la del programa: aal1
+        self.assertEqual(self.paso(u, prog), "ok")
+        self.assertEqual(self.paso(u, prog), "ok")              # y sigue valiendo al renovarla
+        self.assertEqual(self.paso(u, self.sesion(u)), "codigo")  # el permiso es para una sola
+
+    def test_permitir_saltandose_la_funcion_no_sirve(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        self.assertEqual(self.paso(u, self.sesion(u)), "codigo")
+
+    def test_obligatorio_solo_con_el_interruptor_y_pasada_la_fecha(self):
+        u = self.pg.user()
+        s = self.sesion(u)
+        self.sql("update identidad.dos_pasos_config set v = '\"todos\"' where k = 'modo'")
+        self.assertEqual(self.paso(u, s), "ok")                 # sin fecha: nada
+        self.sql("update identidad.dos_pasos_config set v = to_jsonb((now() + interval '30 days')::text) "
+                 "where k = 'obligatorio_desde'")
+        self.assertEqual(self.paso(u, s), "ok")                 # en los 30 días de aviso
+        est = json.loads(self.sql(f"select identidad.dos_pasos_estado('{u}', '{s}')"))
+        self.assertIsNotNone(est["obligatorio_desde"])
+        self.sql("update identidad.dos_pasos_config set v = to_jsonb((now() - interval '1 day')::text) "
+                 "where k = 'obligatorio_desde'")
+        self.assertEqual(self.paso(u, s), "activar")
+
+    # ---- B: códigos
+    def test_codigos_un_uso_y_solo_esta_sesion_pone_movil(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        hs = [H() for _ in range(10)]
+        self.assertEqual(self.sql(f"select identidad.codigos_guardar('{u}', array{hs})"), "10")
+        mia, otra = self.sesion(u), self.sesion(u)
+        self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{H()}')"), "f")
+        self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[0]}')"), "t")
+        self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[0]}')"), "f")   # un uso
+        self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")    # lo hace la función
+        self.assertEqual(self.paso(u, mia), "poner_movil")
+        self.assertEqual(self.paso(u, otra), "codigo")                     # sin factor, pero no le vale
+        self.factor(u)                                                     # el móvil nuevo
+        self.assertEqual(self.paso(u, otra), "codigo")
+        self.assertEqual(self.paso(u, self.sesion(u, "aal2")), "ok")
+        self.assertEqual(self.sql(f"select count(*) from identidad.recuperaciones where uid = '{u}'"), "0")
+        tipos = self.sql(f"select string_agg(tipo, ',' order by id) from public.eventos_seguridad "
+                         f"where usuario_id = '{u}'")
+        self.assertIn("codigo_recuperacion_fallo", tipos)
+        self.assertIn("codigo_recuperacion_usado", tipos)
+
+    def test_lo_abierto_entre_el_movil_viejo_y_el_nuevo_no_vale(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        intrusa = self.sesion(u, hace_min=30)
+        hs = [H() for _ in range(10)]
+        self.sql(f"select identidad.codigos_guardar('{u}', array{hs})")
+        self.paso(u, self.sesion(u, "aal2"))                               # fija el primer factor
+        mia = self.sesion(u)
+        self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[1]}')")
+        self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")
+        self.factor(u)
+        self.assertEqual(self.paso(u, intrusa), "codigo")
+
+    def test_codigos_nuevos_anulan_los_viejos_y_solo_huellas(self):
+        u = self.pg.user()
+        viejos = [H() for _ in range(10)]
+        self.sql(f"select identidad.codigos_guardar('{u}', array{viejos})")
+        self.sql(f"select identidad.codigos_guardar('{u}', array{[H() for _ in range(10)]})")
+        self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{self.sesion(u)}', '{viejos[0]}')"), "f")
+        with self.assertRaises(RuntimeError):
+            self.sql(f"select identidad.codigos_guardar('{u}', array['123456'])")
+
+    # ---- B: retirada sin nada
+    def test_retirada_tres_dias_y_se_para_con_el_enlace(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        s = self.sesion(u)
+        parar = H()
+        fin = self.sql(f"select identidad.retirada_pedir('{u}', '{s}', '{parar}')")
+        self.assertTrue(fin)
+        with self.assertRaises(RuntimeError):                               # una sola a la vez
+            self.sql(f"select identidad.retirada_pedir('{u}', '{s}', '{H()}')")
+        self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{s}')"), "pronto")
+        self.assertEqual(self.sql(f"select identidad.retirada_parar('{H()}')"), "")
+        self.assertEqual(self.sql(f"select identidad.retirada_parar('{parar}')"), u)
+        self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{s}')"), "no_existe")
+
+    def test_retirada_pasado_el_plazo_desde_su_sesion(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        s, otra = self.sesion(u), self.sesion(u)
+        self.sql(f"select identidad.retirada_pedir('{u}', '{s}', '{H()}')")
+        self.sql(f"update identidad.retiradas set efectiva = now() - interval '1 minute' where uid = '{u}'")
+        self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{otra}')"), "otra_sesion")
+        self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{s}')"), "ok")
+        self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")
+        self.assertEqual(self.paso(u, s), "poner_movil")
+        self.assertEqual(self.paso(u, otra), "codigo")
+
+    def test_entrar_con_codigo_para_la_retirada(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        self.sql(f"select identidad.retirada_pedir('{u}', '{self.sesion(u)}', '{H()}')")
+        self.paso(u, self.sesion(u, "aal2"))
+        self.assertEqual(self.sql(f"select parada_por from identidad.retiradas where uid = '{u}'"), "codigo")
+
+    def test_avisos_una_vez_al_dia(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        self.sql(f"select identidad.retirada_pedir('{u}', '{self.sesion(u)}', '{H()}')")
+        self.assertNotIn(u, self.sql("select string_agg(uid::text, ',') from identidad.retiradas_avisar()"))
+        self.sql(f"update identidad.retiradas set ultimo_aviso = now() - interval '1 day' where uid = '{u}'")
+        self.assertIn(u, self.sql("select string_agg(uid::text, ',') from identidad.retiradas_avisar()"))
+        self.assertNotIn(u, self.sql("select coalesce(string_agg(uid::text, ','), '') from identidad.retiradas_avisar()"))
+
+    def test_solo_el_servidor_lo_llama(self):
+        for f in ("identidad.segundo_paso(uuid,uuid)", "identidad.codigo_usar(uuid,uuid,text)",
+                  "identidad.retirada_parar(text)"):
+            self.assertEqual(self.sql(f"select has_function_privilege('authenticated', '{f}', 'execute')"), "f")
+            self.assertEqual(self.sql(f"select has_function_privilege('service_role', '{f}', 'execute')"), "t")
+        self.assertEqual(self.sql("select has_table_privilege('authenticated', 'identidad.codigos_recuperacion', "
+                                  "'select')"), "f")
+
+    def test_down_se_niega_con_codigos_y_deshace_sin_ellos(self):
+        pg = Pg("pf-dos-pasos-023b")
+        try:
+            pg.start()
+        except RuntimeError as e:
+            self.skipTest(str(e))
+        try:
+            pg.base(hasta="014")
+            pg.apply("023_dos_pasos.sql")
+            pg.apply("023_dos_pasos_down.sql")
+            self.assertEqual(pg.sql("select to_regclass('identidad.codigos_recuperacion') is null"), "t")
+            pg.apply("023_dos_pasos.sql")
+            u = pg.user()
+            pg.sql(f"select identidad.codigos_guardar('{u}', array{[H() for _ in range(10)]})")
+            with self.assertRaises(RuntimeError):
+                pg.apply("023_dos_pasos_down.sql")
+        finally:
+            pg.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

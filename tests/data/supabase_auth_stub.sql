@@ -21,6 +21,17 @@ create table if not exists auth.sessions (
     created_at timestamptz not null default now(),
     not_after timestamptz
 );
+-- Verificación en dos pasos (023): el nivel de la sesión y los factores, como los guarda GoTrue (allí son enums).
+alter table auth.sessions add column if not exists aal text not null default 'aal1';
+create table if not exists auth.mfa_factors (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    friendly_name text,
+    factor_type text not null default 'totp',
+    status text not null default 'unverified',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
 create table if not exists auth.refresh_tokens (
     id bigserial primary key,
     session_id uuid references auth.sessions(id) on delete cascade,
