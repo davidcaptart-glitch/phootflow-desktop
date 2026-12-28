@@ -100,6 +100,29 @@ class TestFold(unittest.TestCase):
         self.assertTrue(panel.isVisible())
         self.assertTrue(f.pin_btn.isHidden())
 
+    def test_tab_al_escribir_pasa_al_campo_siguiente(self):
+        """La tecla de verdad: antes el atajo se llamaba a sí mismo sin fin y el programa se cerraba."""
+        import fold_panel as FP
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget
+        host = QWidget()
+        lay = QVBoxLayout(host)
+        a, b = QLineEdit(), QLineEdit()
+        lay.addWidget(a)
+        lay.addWidget(b)
+        f = FP.Fold("test", "p", QWidget(host), "Panel")
+        sc = FP.install_tab(host, [f])
+        host.show()
+        host.activateWindow()
+        a.setFocus()
+        QApplication.processEvents()
+        QTest.keyClick(host.windowHandle(), Qt.Key_Tab)
+        self.assertIs(QApplication.focusWidget(), b)
+        self.assertTrue(f.is_open())                # no pliega nada
+        self.assertTrue(sc.isEnabled())
+        host.close()
+
     def test_legado_y_many(self):
         import fold_panel as FP
         from PySide6.QtWidgets import QWidget

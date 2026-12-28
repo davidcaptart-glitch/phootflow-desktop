@@ -305,7 +305,11 @@ def install_tab(view: QWidget, folds) -> QShortcut:
     def run():
         w = QApplication.focusWidget()
         if _is_text(w):
-            QApplication.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Tab, Qt.NoModifier))
+            sc.setEnabled(False)              # si no, la pulsación reenviada vuelve a disparar este atajo, sin fin
+            try:
+                QApplication.sendEvent(w, QKeyEvent(QEvent.KeyPress, Qt.Key_Tab, Qt.NoModifier))
+            finally:
+                sc.setEnabled(True)
             return
         tab(folds)
     sc = QShortcut(QKeySequence(Qt.Key_Tab), view)
