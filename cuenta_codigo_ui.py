@@ -12,6 +12,7 @@ mensaje, y las casillas se vacían al enviar. El alta del móvil y la recuperaci
 - `NoticeLabel(account)`: el aviso para activarlo (`CP.two_step_notice`), leído en un hilo; vacío = oculto."""
 from __future__ import annotations
 
+import time
 import webbrowser
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -182,6 +183,7 @@ class CodeForm(QWidget):
             d.clear()                               # se vacían al enviar
             d.setEnabled(False)
         self.b_go.setEnabled(False)
+        self.b_back.setEnabled(False)                # mientras se comprueba, la pieza no se puede quitar
         self.b_go.setText("Comprobando…")
         self.bridge.run("code", lambda: self.acc.sign_in_code(self.ticket, code))
 
@@ -189,6 +191,7 @@ class CodeForm(QWidget):
         self.busy = False
         for d in self.digits:
             d.setEnabled(True)
+        self.b_back.setEnabled(True)
         self.b_go.setText("Seguir")
         if error is None:
             self.say("")
@@ -290,16 +293,41 @@ def ask(parent, account, needed: CP.CodeNeeded, open_url=None):
     return d.person if d.exec() == QDialog.Accepted else None
 
 
+_NOTICE_BRIDGE = None                               # uno para siempre: un hilo nunca emite en algo ya borrado
+_WAITING: dict = {}                                 # id -> NoticeLabel que espera
+
+
+def _notice_bridge():
+    global _NOTICE_BRIDGE
+    if _NOTICE_BRIDGE is None:
+        _NOTICE_BRIDGE = UC._Bridge()
+        _NOTICE_BRIDGE.done.connect(_notice_back)
+    return _NOTICE_BRIDGE
+
+
+def _notice_back(task: str, state, error) -> None:
+    w = _WAITING.pop(task, None)
+    try:
+        import shiboken6
+        alive = w is not None and shiboken6.isValid(w)
+    except ImportError:
+        alive = w is not None
+    if alive:
+        w._done(task, state, error)
+
+
+NOTICE_TTL = 10 * 60                                # s: lo leído vale para las ventanas que se vuelven a pintar
+_NOTICES: dict = {}                                 # carpeta de la cuenta -> (cuándo, aviso)
+
+
 class NoticeLabel(QWidget):
     """El aviso para activar los dos pasos, con «Abrir la web de tu cuenta». Se lee en un hilo al crearse y con
-    `refresh()`; sin aviso (o sin sesión, red o la 023), oculto."""
+    `refresh()` (como mucho cada NOTICE_TTL; `force` lo salta); sin aviso (o sin sesión, red o la 023), oculto."""
     def __init__(self, account, parent=None, open_url=None):
         super().__init__(parent)
         self.acc = account
         self.open_url = open_url or webbrowser.open
         self.notice: dict | None = None
-        self.bridge = UC._Bridge()
-        self.bridge.done.connect(self._done)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(6)
@@ -314,13 +342,21 @@ class NoticeLabel(QWidget):
         self.hide()
         self.refresh()
 
-    def refresh(self) -> None:
+    def refresh(self, force: bool = False) -> None:
         if self.acc.status() != CP.SIGNED_IN:
             return self._show(None)
-        self.bridge.run("state", self.acc.two_step_state)
+        seen = _NOTICES.get(self.acc.cfg_dir)
+        if seen and not force and time.monotonic() - seen[0] < NOTICE_TTL:
+            return self._show(seen[1])
+        task = "aviso-%d" % id(self)
+        _WAITING[task] = self
+        _notice_bridge().run(task, self.acc.two_step_state)
 
     def _done(self, _t, state, error) -> None:
-        self._show(None if error else CP.two_step_notice(state))
+        n = None if error else CP.two_step_notice(state)
+        if not error and state is not None:
+            _NOTICES[self.acc.cfg_dir] = (time.monotonic(), n)
+        self._show(n)
 
     def _show(self, n: dict | None) -> None:
         self.notice = n

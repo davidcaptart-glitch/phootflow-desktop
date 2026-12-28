@@ -132,6 +132,7 @@ class CodeScreen(unittest.TestCase):
 
 class Notice(unittest.TestCase):
     def setUp(self):
+        CC._NOTICES.clear()
         self.cfg = tempfile.mkdtemp(prefix="aviso_ui_")
         self.addCleanup(shutil.rmtree, self.cfg, True)
         self.fake = FakeAuth()
@@ -158,6 +159,19 @@ class Notice(unittest.TestCase):
         self.assertIn("código del móvil", w.text.text())
         w.b_web.click()
         self.assertEqual(opened, ["https://cuenta.ejemplo.test/"])
+        n = self.fake.count("/functions/v1/cuenta")
+        again = CC.NoticeLabel(self.acc)                                # repintar no vuelve a preguntar
+        self.assertEqual(again.notice["kind"], "required")
+        self.assertEqual(self.fake.count("/functions/v1/cuenta"), n)
+
+    def test_in_ajustes(self):
+        import cuenta_ui as CU
+        self.acc.sign_in_password("ana@ejemplo.test", PASSWORD)
+        self.fake.state = {"paso": "ok", "tiene": True, "codigos": 0, "modo": "con_factor"}
+        box = CU.AccountBox(self.cfg, self.acc, open_url=lambda u: None)
+        self.addCleanup(box.deleteLater)
+        self.assertTrue(wait(lambda: getattr(box, "two_step", None) is not None and box.two_step.notice is not None))
+        self.assertEqual(box.two_step.notice["kind"], "codes")
 
 
 if __name__ == "__main__":

@@ -288,6 +288,9 @@ class AccountBox(QWidget):
             b.clicked.connect(lambda: self.open_url(url))
             h.addWidget(b, 0, Qt.AlignVCenter)
         v.addLayout(h)
+        import cuenta_codigo_ui as CC                # aquí: cuenta_codigo_ui importa este módulo
+        self.two_step = CC.NoticeLabel(self.acc, _f, open_url=self.open_url)   # D-491: activarlo, si toca
+        v.addWidget(self.two_step)
         _f, v = self._card()
         h = QHBoxLayout()
         col = QVBoxLayout()
