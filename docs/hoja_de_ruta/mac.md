@@ -21,6 +21,9 @@ de 671 módulos de pruebas. Ninguno se cae ni se queda colgado.
 No son fallos del Mac: los 20 módulos `forms.occt_*` (van en el motor de FORMS aparte, tampoco se importan sueltos en Windows; falta
 montar ese motor para Mac) y `graphics_templates` (importado solo falla igual en Windows).
 
+**Antes que nada, y ninguna prueba lo señala:** fuera de Windows `storage/secrets.py` guarda **sin cifrar** la sesión de la cuenta, el
+permiso de Drive y las claves (`protect` devuelve lo mismo que recibe). Ninguna versión de Mac sale sin pasarlo al Llavero.
+
 ## Lo que esto no dice
 
 Hace falta un Mac de verdad para saber si va fluido, cómo se ve, la tarjeta gráfica (OpenGL y Metal), el lápiz y la tableta, las cámaras
