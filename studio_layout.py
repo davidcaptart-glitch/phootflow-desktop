@@ -28,6 +28,7 @@ import fold_panel as FP
 import masks as M
 import settings_link as SLK
 import studio as ST
+import theme as T
 
 GOLD = "#E8B04A"
 _BaseRow = ST.SliderRow  # el de siempre (Edits lo sigue usando tal cual)
@@ -64,55 +65,55 @@ TOOLS = [("hand", "Mano: mover la foto ampliada"), ("crop", "Recortar y endereza
          ("dropper", "Cuentagotas (I): toma el color de la foto para una máscara de color")]
 
 QSS = f"""
-QFrame#stCtx {{ background: #0D1018; border: none; border-bottom: 1px solid #1F2534; }}
-QLabel#stLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
-QFrame#stSeg {{ background: #05070F; border: 1px solid #1F2534; border-radius: 10px; }}
+QFrame#stCtx {{ background: {T.SURFACE}; border: none; border-bottom: 1px solid {T.LINE}; }}
+QLabel#stLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#stSeg {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#stGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: none; border-radius: 7px;
-    font-size: 13px; font-weight: 600; background: transparent; color: #AEB3C2; }}
+    font-size: 13px; font-weight: 600; background: transparent; color: {T.ICON}; }}
 QPushButton#stGroup:hover {{ color: #FFFFFF; }}
 QPushButton#stGroup:checked {{ background: {GOLD}; color: #05070F; }}
-QPushButton#stChip {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid #2A3144; border-radius: 8px;
-    background: #121622; color: #C3C7D3; font-size: 12px; }}
+QPushButton#stChip {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid {T.EDGE}; border-radius: 8px;
+    background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
 QPushButton#stChip:hover {{ color: #FFFFFF; border-color: #34405A; }}
 QPushButton#stChip:checked {{ color: #FFFFFF; border-color: {GOLD}; }}
-QPushButton#stChip:disabled {{ color: #555B6E; }}
-QPushButton#stChipHot {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid #F50D8A; border-radius: 8px;
-    background: #121622; color: #FFFFFF; font-size: 12px; }}
-QPushButton#stChipHot:disabled {{ color: #555B6E; border-color: #2A3144; }}
-QFrame#stPanel {{ background: #0D1018; border: none; border-left: 1px solid #1F2534; }}
+QPushButton#stChip:disabled {{ color: {T.FAINT}; }}
+QPushButton#stChipHot {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid {T.ACCENT}; border-radius: 8px;
+    background: {T.SURFACE_2}; color: #FFFFFF; font-size: 12px; }}
+QPushButton#stChipHot:disabled {{ color: {T.FAINT}; border-color: {T.EDGE}; }}
+QFrame#stPanel {{ background: {T.SURFACE}; border: none; border-left: 1px solid {T.LINE}; }}
 QFrame#stPanel QScrollArea, QFrame#stPanel QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
-QLabel#stPTitle {{ color: #F5F6FA; font-size: 15px; font-weight: 600; }}
-QLabel#stPMeta {{ color: #8A90A2; font-size: 11.5px; }}
-QFrame#stPanel QPushButton#section {{ background: transparent; border: none; color: #8A90A2; font-size: 10.5px;
+QLabel#stPTitle {{ color: {T.TEXT_STRONG}; font-size: 15px; font-weight: 600; }}
+QLabel#stPMeta {{ color: {T.MUTED}; font-size: 11.5px; }}
+QFrame#stPanel QPushButton#section {{ background: transparent; border: none; color: {T.MUTED}; font-size: 10.5px;
     font-weight: 600; letter-spacing: 1px; text-align: left; padding: 10px 0 4px 0; }}
-QFrame#stPanel QPushButton#section:hover {{ color: #D9DCE6; }}
-QPushButton#stAdd {{ height: 40px; min-height: 40px; border-radius: 9px; border: 1px solid #2A3144; background: #121622;
-    color: #C3C7D3; font-size: 12px; padding: 0 4px; }}
+QFrame#stPanel QPushButton#section:hover {{ color: {T.TEXT}; }}
+QPushButton#stAdd {{ height: 40px; min-height: 40px; border-radius: 9px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2};
+    color: {T.TEXT_SOFT}; font-size: 12px; padding: 0 4px; }}
 QPushButton#stAdd:hover {{ color: #FFFFFF; border-color: {GOLD}; }}
 QLabel#stMHead {{ color: #FFFFFF; font-size: 12.5px; font-weight: 600; }}
-QLabel#stLink {{ color: #8A90A2; font-size: 11px; }}
+QLabel#stLink {{ color: {T.MUTED}; font-size: 11px; }}
 QLabel#stLink:hover {{ color: #FFFFFF; }}
-QFrame#stZone {{ background: #121622; border: none; border-radius: 8px; }}
-QFrame#stZone[sel="true"] {{ background: #1A1F2D; }}
-QFrame#stZone QLabel {{ color: #C3C7D3; font-size: 12.5px; }}
+QFrame#stZone {{ background: {T.SURFACE_2}; border: none; border-radius: 8px; }}
+QFrame#stZone[sel="true"] {{ background: {T.SURFACE_3}; }}
+QFrame#stZone QLabel {{ color: {T.TEXT_SOFT}; font-size: 12.5px; }}
 QFrame#stZone[sel="true"] QLabel {{ color: #FFFFFF; }}
-QFrame#stZone[off="true"] QLabel {{ color: #555B6E; }}
-QPushButton#stOp {{ font-size: 11px; padding: 2px 7px; border-radius: 4px; border: 1px solid #34405A; color: #AEB3C2;
+QFrame#stZone[off="true"] QLabel {{ color: {T.FAINT}; }}
+QPushButton#stOp {{ font-size: 11px; padding: 2px 7px; border-radius: 4px; border: 1px solid #34405A; color: {T.ICON};
     background: transparent; min-height: 0; }}
 QPushButton#stOp:hover {{ color: #FFFFFF; border-color: {GOLD}; }}
 QFrame#stOther {{ background: transparent; border: none; }}
-QFrame#stOther QLabel {{ color: #8A90A2; font-size: 12px; }}
+QFrame#stOther QLabel {{ color: {T.MUTED}; font-size: 12px; }}
 QFrame#stOther:hover QLabel {{ color: #FFFFFF; }}
-QFrame#stTools {{ background: rgba(13,16,24,235); border: 1px solid #2A3144; border-radius: 14px; }}
+QFrame#stTools {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#stTool {{ width: 48px; height: 48px; min-height: 48px; border: none; border-radius: 10px;
     background: transparent; padding: 0; }}
-QPushButton#stTool:hover {{ background: #1A1F2D; }}
-QPushButton#stTool:checked {{ background: #242B3D; }}
-QFrame#stHisto {{ background: rgba(13,16,24,230); border: 1px solid #2A3144; border-radius: 10px; }}
+QPushButton#stTool:hover {{ background: {T.SURFACE_3}; }}
+QPushButton#stTool:checked {{ background: {T.SURFACE_4}; }}
+QFrame#stHisto {{ background: rgba(13,16,24,230); border: 1px solid {T.EDGE}; border-radius: 10px; }}
 QFrame#stPill {{ background: rgba(13,16,24,240); border: 1px solid {GOLD}; border-radius: 18px; }}
 QLabel#stPillMain {{ color: #FFFFFF; font-size: 13px; font-weight: 600; }}
-QLabel#stPillSub {{ color: #8A90A2; font-size: 13px; }}
-QLabel#stToast {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 10px; color: #D9DCE6;
+QLabel#stPillSub {{ color: {T.MUTED}; font-size: 13px; }}
+QLabel#stToast {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 10px; color: {T.TEXT};
     font-size: 12px; padding: 8px 14px; }}
 QProgressBar#stProg {{ background: transparent; border: none; max-height: 3px; }}
 QProgressBar#stProg::chunk {{ background: {GOLD}; }}
@@ -133,7 +134,7 @@ def _tool_icon(name: str, color: str) -> QIcon:
 
 
 def _tool_icons(name: str) -> QIcon:
-    ic = _tool_icon(name, "#AEB3C2")
+    ic = _tool_icon(name, T.ICON)
     on = _tool_icon(name, "#FFFFFF")
     ic.addPixmap(on.pixmap(40, 40), QIcon.Normal, QIcon.On)
     ic.addPixmap(on.pixmap(40, 40), QIcon.Active, QIcon.Off)
@@ -229,7 +230,7 @@ class BarSlider(_BaseRow):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(r, 10, 10)
-        p.fillPath(path, QColor("#121622"))
+        p.fillPath(path, QColor(T.SURFACE_2))
         p.save()
         p.setClipPath(path)
         w = r.width() * self._frac()
@@ -239,13 +240,13 @@ class BarSlider(_BaseRow):
         p.fillRect(QRectF(r.x(), r.y(), w, r.height()), fill if hot else QColor(90, 98, 120, 71))
         p.fillRect(QRectF(r.x() + w - 2, r.y(), 2, r.height()), QColor(self.ACCENT if hot else "#5A6278"))
         p.restore()
-        p.setPen(QPen(QColor("#2A3144"), 1))
+        p.setPen(QPen(QColor(T.EDGE), 1))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(r, 10, 10)
         f = p.font()
         f.setPixelSize(13)
         p.setFont(f)
-        p.setPen(QColor("#D9DCE6"))
+        p.setPen(QColor(T.TEXT))
         p.drawText(r.adjusted(14, 0, -14, 0), Qt.AlignVCenter | Qt.AlignLeft, self.lab.text())
         if not self.val.isVisible():
             f.setWeight(f.Weight.DemiBold)
@@ -301,7 +302,7 @@ class BarSlider(_BaseRow):
         if e.position().x() > self.width() * 0.62:
             self.val.setGeometry(self.width() - 96, 7, 82, self.H - 14)
             self.val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            self.val.setStyleSheet(f"QLineEdit {{ background: #0D1018; border: 1px solid {self.ACCENT}; border-radius: 6px;"
+            self.val.setStyleSheet(f"QLineEdit {{ background: {T.SURFACE}; border: 1px solid {self.ACCENT}; border-radius: 6px;"
                                    " color: #FFFFFF; padding: 0 8px; font-size: 13px; }")
             self.val.setText(f"{self.value():.{self.dec}f}".replace(".", ","))
             self.val.show()
@@ -516,7 +517,7 @@ class MaskPanel(QWidget):
         cv.addSpacing(4)
         cv.addWidget(lbl)
         view.mask_hint.setParent(None)
-        view.mask_hint.setStyleSheet("color: #8A90A2; font-size: 11.5px;")
+        view.mask_hint.setStyleSheet(f"color: {T.MUTED}; font-size: 11.5px;")
         cv.addWidget(view.mask_hint)
         view.mask_box.setParent(None)
         cv.addWidget(view.mask_box)
@@ -527,7 +528,7 @@ class MaskPanel(QWidget):
         self.empty = QLabel("Añade una máscara para ajustar solo una zona: la persona, el cielo, un degradado…\n"
                             "Con el pincel (B) también se crea una al pintar.")
         self.empty.setWordWrap(True)
-        self.empty.setStyleSheet("color: #8A90A2; font-size: 12px;")
+        self.empty.setStyleSheet(f"color: {T.MUTED}; font-size: 12px;")
         v.addWidget(self.empty)
         v.addStretch(1)
 
@@ -982,7 +983,7 @@ def _build_panel(view):
     t = QLabel("Convierte el revelado de esta foto en una ilustración vectorial (SVG) con el motor de vectorizar "
                "de PhootFlow, sin tocar los ajustes.")
     t.setWordWrap(True)
-    t.setStyleSheet("color: #8A90A2; font-size: 12px;")
+    t.setStyleSheet(f"color: {T.MUTED}; font-size: 12px;")
     card.lay.addWidget(t)
     b = QPushButton("Convertir en vector…")
     b.setObjectName("stChip")
@@ -1179,7 +1180,7 @@ def _overlay(view, orig):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(5, 7, 15, 150), 3))
             p.drawEllipse(view.st_mouse, rad, rad)
-            p.setPen(QPen(QColor("#F5F6FA") if view.st_tool == "brush" else QColor("#E5484D"), 1.5))
+            p.setPen(QPen(QColor(T.TEXT_STRONG) if view.st_tool == "brush" else QColor(T.DANGER), 1.5))
             p.drawEllipse(view.st_mouse, rad, rad)
             p.restore()
     return paint
