@@ -32,6 +32,7 @@ import food.store as FS
 import icons as I
 import theme as T
 import ui as UI
+import workspaces.space_help as SHELP
 from workspaces import photo_sessions as PS
 from workspaces import view_kit as VK
 from textos import claro
@@ -173,7 +174,7 @@ class Compare(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(0, 0, 0, 150))
             p.drawRoundedRect(box, 4, 4)
-            p.setPen(QColor(T.TEXT_STRONG))
+            p.setPen(QColor(T.WHITE))                    # siempre sobre el recuadro oscuro, también de día
             p.drawText(box, Qt.AlignCenter, txt)
 
 
@@ -240,7 +241,7 @@ class SpotView(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 150))
         p.drawRoundedRect(lab, 4, 4)
-        p.setPen(QColor(T.TEXT_STRONG))
+        p.setPen(QColor(T.WHITE))                    # siempre sobre el recuadro oscuro, también de día
         p.drawText(lab, Qt.AlignCenter, "Lo que he encontrado")
 
 
@@ -316,6 +317,7 @@ class Row(QFrame):
             more.setToolTip("Limpiar el plato" if step == "clean" else "Elegir el fondo")
             more.clicked.connect(lambda: view.show_step("clean" if step == "clean" else "background"))
             g.addWidget(more, 1, 2, Qt.AlignRight)
+            g.addWidget(self.sub, 1, 1)                          # al lado del botón, no debajo
 
 
 # ------------------------------------------------------------------ la ventana
@@ -408,6 +410,13 @@ class FoodView(QWidget, FMV.MenuMixin):
         self.saved_lbl = QLabel("")
         self.saved_lbl.setObjectName("meta")
         fr.header_right(self.saved_lbl)
+        self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
+        self.b_undo.clicked.connect(self.undo)
+        self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
+        self.b_redo.clicked.connect(self.redo)
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
+        self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
     def _panel_page(self) -> QWidget:
         pg = VK.Page("Comida", "Fotos de platos para la carta, las redes y la web. Nunca se añade comida.")
@@ -1413,6 +1422,8 @@ class FoodView(QWidget, FMV.MenuMixin):
             if ph is not None and render:
                 self._measure([ph])
             self._refresh_controls()
+            self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
+            self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
         finally:
             self._loading = False
         if render:

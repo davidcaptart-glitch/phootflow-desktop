@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "ws:food",
+  "name": "Food Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 70,
+  "tagline": "La foto normal de un plato, lista para la carta, las redes y la web.",
+  "purpose": "Limpia el plato, arregla la luz y el color, cambia el fondo y saca un recorte para cada sitio. También monta la carta del restaurante con sus precios. Nunca añade ni cambia la comida.",
+  "use_when": [
+    "Tienes fotos de platos hechas con el móvil.",
+    "El restaurante quiere la carta con fotos y precios.",
+    "Necesitas cada plato para la carta, las redes y la web."
+  ],
+  "not_when": [
+    {
+      "when": "Es un cartel del restaurante.",
+      "use": "graphics"
+    },
+    {
+      "when": "Es quitar algo de una foto suelta.",
+      "use": "edits"
+    }
+  ],
+  "examples": [
+    "Quiero fotos de comida.",
+    "Quiero fotos para la carta.",
+    "Quiero limpiar las migas de la foto del plato."
+  ],
+  "inputs": [
+    "Fotos de platos.",
+    "Una lista de platos en Excel o CSV."
+  ],
+  "outputs": [
+    "Fotos para imprenta, redes, historias y web.",
+    "La carta en A4 o A5.",
+    "PDF para la imprenta."
+  ],
+  "next": [
+    {
+      "module": "flow",
+      "why": "Cambiar la letra y los colores de la carta."
+    },
+    {
+      "module": "graphics",
+      "why": "Terminar la historia o el anuncio con su texto."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "Lightroom y Canva",
+      "text": "Mejorar la foto del plato y ponerla en la carta, sin cambiar de programa."
+    }
+  ],
+  "guide": "comida-foto-de-carta",
+  "source": "food/"
+}

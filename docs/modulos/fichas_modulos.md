@@ -292,6 +292,20 @@ Salen al pulsar «?» o F1 dentro del espacio. No puntúan: a qué espacio va un
 | Sigue con | · **Edits**: Quitar algo que estorba en una foto.<br>· **Graphics**: Cambiar la ficha a tu gusto. |
 | Si vienes de… | · **Photomatix y Photoshop**: Juntar las tomas y enderezar, estancia por estancia. |
 
+### Food Studio
+
+| | |
+|---|---|
+| En una frase | La foto normal de un plato, lista para la carta, las redes y la web. |
+| Para qué sirve | Limpia el plato, arregla la luz y el color, cambia el fondo y saca un recorte para cada sitio. También monta la carta del restaurante con sus precios. Nunca añade ni cambia la comida. |
+| Cuándo usarlo | · Tienes fotos de platos hechas con el móvil.<br>· El restaurante quiere la carta con fotos y precios.<br>· Necesitas cada plato para la carta, las redes y la web. |
+| Cuándo no (y cuál entonces) | · Es un cartel del restaurante. → **Graphics**<br>· Es quitar algo de una foto suelta. → **Edits** |
+| «Quiero…» | · Quiero fotos de comida.<br>· Quiero fotos para la carta.<br>· Quiero limpiar las migas de la foto del plato. |
+| Qué entra | · Fotos de platos.<br>· Una lista de platos en Excel o CSV. |
+| Qué sale | · Fotos para imprenta, redes, historias y web.<br>· La carta en A4 o A5.<br>· PDF para la imprenta. |
+| Sigue con | · **Flow**: Cambiar la letra y los colores de la carta.<br>· **Graphics**: Terminar la historia o el anuncio con su texto. |
+| Si vienes de… | · **Lightroom y Canva**: Mejorar la foto del plato y ponerla en la carta, sin cambiar de programa. |
+
 ## Los que se confunden
 
 Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con sus dos respuestas.

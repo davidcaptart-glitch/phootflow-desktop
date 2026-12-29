@@ -207,7 +207,7 @@ class Carteleria(unittest.TestCase):
 
 
 class Spaces(unittest.TestCase):
-    PHOTO = ("celebration", "portrait", "nightlife", "sports", "product", "real-estate")
+    PHOTO = ("celebration", "portrait", "nightlife", "sports", "product", "real-estate", "food")
 
     def test_cards_and_examples(self):
         import modules_help as H
