@@ -269,7 +269,8 @@ class CardsPage(QWidget):
         self.name.setAccessibleName("Nombre")
         self.name.textEdited.connect(self._typed)
         top.addWidget(self.name, 1)
-        top.addWidget(self._button("Quitar", self.drop, tip="La lleva a la papelera de fichas" if not self.is_new else "Olvida lo escrito"))
+        self.b_drop = self._button("Quitar", self.drop, tip="La lleva a la papelera de fichas" if not self.is_new else "Olvida lo escrito")
+        top.addWidget(self.b_drop)
         top.addWidget(self._button("Duplicar", self.duplicate, on=not self.is_new))
         self.b_save = self._button("Guardar", self.save, "primary")
         top.addWidget(self.b_save)
@@ -379,6 +380,7 @@ class CardsPage(QWidget):
             if not had:
                 self._right()
         self.warn.hide()
+        self.b_drop.setEnabled(not self.is_new or bool(self.name.text().strip() or any(e.text().strip() for e in self.edits.values())))
 
     def _right(self) -> None:
         c, m = self.card, self.lib().clean(self.values())
@@ -430,9 +432,9 @@ class CardsPage(QWidget):
                 self.side.addWidget(U.head("EN ESTA BANDEJA"))
                 for a, b in got:
                     self.side.addWidget(U.line(a, b))
-        self.side.addStretch(1)
         self.side.addWidget(VK.note("PhootFlow no se conecta a la impresora ni la enciende." if self.what == "printer" else
                                     "Si falta un dato, lo digo y esa parte no se suma. No pongo números por mi cuenta.", "faint"))
+        self.side.addStretch(1)                                # abajo, en la esquina, está la mascota
 
     def _who(self, group: str, who: str) -> None:
         self.card["said"] = {**self.lib().clean(self.values())["said"], group: who}

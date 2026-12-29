@@ -92,21 +92,6 @@ def hook():
 PIECES = {"Jarrón de gajos": vase, "Engranaje": gear, "Peón": rook, "Gancho de pared": hook}
 
 
-def hook() -> None:
-    """Mientras `space_frame` no llame a `set_air` (es de otra sesión), aquí se hace igual que lo haría."""
-    import space_frame as SF
-    if "print3d" not in SF.SLIM:
-        SF.SLIM.add("print3d")
-        was = SF.SpaceDeck.lay_extra
-
-        def lay(self, d, show, m):
-            was(self, d, show, m)
-            if self.sid == "print3d":
-                self.view.set_air(m)
-                m[:] = [0, 0, 0, 0]
-        SF.SpaceDeck.lay_extra = lay
-
-
 class Stage(RS.Stage):
     """PhootFlow de verdad, con el marco nuevo y en IMPRESIÓN 3D, fuera de la vista."""
 
@@ -119,7 +104,6 @@ class Stage(RS.Stage):
         self.sh.resize(W, H)
         shell_frame.set_on(self.sh, True)
         self.f.set_environment("PF-3D")
-        hook()
         self.sh.switch(ENV)
         self.v = self.sh._ws_views()[ENV]
         self.opened = []
@@ -163,6 +147,129 @@ def deck(st):
     return FT.here(st.f)
 
 
+class Paces(Walk):
+    """Cada control de cada pantalla, pulsado con el mismo trabajo de partida."""
+
+    def state(self) -> dict:
+        v = self.v
+        c = v.stage.cam
+        im = self.st.sh.grab().toImage()
+        im = im.convertToFormat(im.Format.Format_RGB32).scaled(W // 2, H // 2)
+        doc = json.dumps([v.doc, [x.all() for x in (v.printers, v.materials)], v.cards.card, v.cards.drafts], sort_keys=True, default=str)
+        return {"figura": hashlib.md5(doc.encode()).hexdigest(), "herramienta": str((v.frame.current(), v.review.at, v.saving.where, v.plate.mode, v.cur, v.tray)),
+                "vista": str((c.yaw, c.pitch, c.dist, list(c.target))),
+                "dibujo": np.frombuffer(im.constBits(), np.uint8).reshape(im.height(), im.width(), 4)[..., :3].astype(np.int16).copy()}
+
+    def install(self) -> None:
+        super().install()
+        QW.QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: (self.note("archivos", str(a[1] if len(a) > 1 else "")), ([], ""))[1])
+
+    def deck_has(self, w) -> bool:
+        d = self.deck()
+        return d is not None and d.bar.isAncestorOf(w)
+
+    def hold(self) -> None:
+        self.v.save_now()
+        self.saved = copy.deepcopy(self.v.doc)
+
+    def base(self) -> None:
+        v = self.v
+        self.st.f.close_pop() if self.st.f.pop is not None else None
+        for e in self.st.sh.findChildren(QW.QLineEdit, "mcRename"):
+            e.finish(False)
+        if not v.isVisible():
+            self.st.sh.switch(ENV)
+            self.st.wait(400)
+        v.cards.drafts.clear()
+        v.cards.card = {}
+        if self.saved is not None and (v.doc != self.saved or v.hist is None):
+            v.open_doc(copy.deepcopy(self.saved), go=False)
+        v.review.at = "look"
+        v.plate.mode = "move"
+        v.frame.go("panel")
+        for s in (v.sides.left, v.sides.right):
+            s.fold.set_open(True)
+
+    def save(self) -> None:
+        with open(os.path.join(self.dest, f"print3d_{SIZE}_{RS.THEME}.json"), "w", encoding="utf-8") as f:
+            json.dump({"tamaño": SIZE, "pulsado": self.rows, "no cabe": self.bad}, f, ensure_ascii=False, indent=1)
+        n = [r for r in self.rows if r["hace"] == ["NADA"]]
+        e = [r for r in self.rows if any("ERROR" in x for x in r["hace"])]
+        print(f"{len(self.rows)} cosas · {len(n)} sin efecto · {len(e)} con error · {len(self.bad)} sitios donde algo no cabe", flush=True)
+        self.told = (n, e)
+
+
+def situations(w: Paces) -> list:
+    v = w.v
+
+    def at(key, *fns):
+        def go():
+            v.frame.go(key)
+            w.st.wait(250)
+            for f in fns:
+                f()
+                w.st.wait(250)
+        return go
+
+    def tray(m):
+        return at("tray", lambda: v.plate.set_mode(m))
+
+    def card(what):
+        return lambda: v.edit_card(what, (v.printer() if what == "printer" else v.material()) or None)
+    out = [("inicio", at("panel")), ("piezas", at("pieces")), ("revisar", at("review")), ("posturas", at("review", lambda: v.review.mode("pose"))), ("a mano", at("review", lambda: v.review.mode("hand"))),
+           ("señalar una cara", at("review", lambda: v.review.mode("show"))), ("ahorrar", at("save"))]
+    if v.printer().get("kind") == "resin":
+        out += [("un agujero", at("save", lambda: v.saving.ask_hole()))]
+    out += [(f"bandeja {n}", tray(m)) for n, m in (("mover", "move"), ("girar", "turn"), ("subir", "up"), ("en un hueco", "nest"), ("apilar", "stack"), ("colocar", "place"))]
+    return [*out, ("resultado", at("result")), ("ficha de la impresora", card("printer")), ("ficha del material", card("material"))]
+
+
+def walk() -> None:
+    dest = sys.argv[1]
+    os.makedirs(dest, exist_ok=True)
+    st = Stage()
+    w = Paces(st, dest)
+    w.saved = None
+    import ai_mode_ui as AMU
+    AMU.set_mode(st.sh, "manual")                                        # sin la mascota, que se mueve sola
+    v = st.v
+    try:
+        import faulthandler
+        faulthandler.dump_traceback_later(900, repeat=True)              # si algo se queda esperando, dónde
+        for name, make in (("vacío: inicio", lambda: v.frame.go("panel")), ("vacío: impresora", lambda: v.edit_card("printer")), ("vacío: material", lambda: v.edit_card("material"))):
+            w.situation(name, make)
+        for kind, pr, mt in (("resina", RESIN, GREY), ("hilo", WIRE, PLA)):
+            st.job(pr, mt, name="Regalos de la feria" if kind == "resina" else "Recambios del taller")
+            v.frame.go("tray")
+            st.wait(600)
+            w.hold()
+            w.seen = set()
+            for name, make in situations(w):
+                w.situation(f"{kind}: {name}", make)
+                w.save()
+            if kind == "resina":
+                w.frame = True
+                w.situation("marco", lambda: v.frame.go("pieces"))
+                w.frame = False
+        v.new_project("Vacío")
+        w.hold()
+        w.seen = set()
+        for k in ("pieces", "review", "save", "tray", "result"):
+            w.situation("sin piezas: " + k, lambda k=k: v.frame.go(k))
+    finally:
+        w.save()
+    for r in (*w.told[0], *w.told[1]):
+        print("  ", r["situación"], "·", r["qué"], "·", r["hace"])
+    for k, b in w.bad.items():
+        print("  [", k, "]", *b, sep="\n      ")
+    sys.stdout.flush()
+    import aislar
+    aislar._finish()
+    os._exit(0)
+
+
+if __name__ == "__main__" and "mirar" not in sys.argv:
+    walk()
 if __name__ == "__main__" and "mirar" in sys.argv:
     st = Stage()
     dest = sys.argv[1]

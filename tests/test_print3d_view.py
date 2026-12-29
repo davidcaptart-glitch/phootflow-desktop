@@ -241,6 +241,7 @@ class Saving(Case):
         self.bring("Caja")
         self.v.frame.go("save")
         self.idle()
+        self.assertTrue(self.v.saving.on_stage() and self.v.saving.fills)      # la pieza, grande, y su tabla debajo
         self.v.saving.set_fill({"walls": 2, "infill": 0.05})
         self.idle()
         self.assertEqual(self.v.piece()["fill"], {"walls": 2, "infill": 0.05})
@@ -819,6 +820,25 @@ class Result(Case):
 
 
 class Kit(unittest.TestCase):
+    def test_the_jobs_fill_the_width(self):
+        """La barra de desplazamiento no le quita el sitio a la última columna."""
+        from PySide6.QtWidgets import QApplication
+
+        from print3d.home import Jobs
+        w = Jobs("#C8F050")
+        self.addCleanup(w.deleteLater)
+        for n in range(1, 14):
+            w.clear()
+            w.addItems([f"Trabajo {i}" for i in range(n)])
+            for size in ((1440, 800), (900, 480), (600, 420)):
+                w.resize(*size)
+                w.show()
+                QApplication.processEvents()
+                w.doItemsLayout()
+                cols = len({w.visualItemRect(w.item(i)).x() for i in range(n)})
+                self.assertEqual(cols, min(n, w.viewport().width() // w.gridSize().width()), (n, size))
+                self.assertLess(w.viewport().width() - w.gridSize().width() * (w.viewport().width() // w.gridSize().width()), 40, (n, size))
+
     def test_a_cut_piece_ends_where_the_layer_does(self):
         p, t = box(30, 20, 10)
         for rot in (np.eye(3), PL.QUARTER, np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])):

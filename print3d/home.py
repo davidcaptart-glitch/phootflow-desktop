@@ -151,6 +151,11 @@ class _Card(QStyledItemDelegate):
         return self.parent().gridSize()
 
 
+def step_picture(k: int) -> QPixmap:
+    """El dibujo de cada paso: 0 la impresora, 1 el material, 2 las piezas."""
+    return U.pixmap(PI.draw(*_shapes(k), 560, 420, yaw=-30, pitch=22, bed=S.BED))
+
+
 class Jobs(QListWidget):
     """Los trabajos llenan el sitio: cuantos menos, más grandes; muchos, se desplazan."""
 
@@ -176,7 +181,9 @@ class Jobs(QListWidget):
         def seen(c: int) -> float:                             # lo ancho que se ve un dibujo de 3 a 2 con tantas columnas
             return min(w / c, (h / math.ceil(n / c) - FOOT) * W / H)
         cols = max(range(1, max(1, w // LOW) + 1), key=seen)
-        if seen(cols) >= LOW * .8:
+        fits = seen(cols) >= LOW * .8
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff if fits else Qt.ScrollBarAlwaysOn)      # que su sitio no quite una columna
+        if fits:
             cell = QSize(w // cols, h // math.ceil(n / cols))
         else:
             w -= 14
@@ -252,7 +259,7 @@ class HomePage(VK.Page):
 
     def _step(self, k: int, done: bool, title: str, text: str, label: str, fn) -> QFrame:
         if k not in self._pics:
-            self._pics[k] = U.pixmap(PI.draw(*_shapes(k), 560, 420, yaw=-30, pitch=22, bed=S.BED))
+            self._pics[k] = step_picture(k)
         f = QFrame()
         f.setObjectName("p3Step")
         f.setStyleSheet(f"QFrame#p3Step {{ background: {T.SURFACE}; border: 1px solid {T.OK if done else T.LINE}; border-radius: 12px; }}")

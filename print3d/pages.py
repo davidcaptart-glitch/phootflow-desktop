@@ -175,21 +175,31 @@ class PiecesPage(StagePage):
         fit.clicked.connect(lambda: view.stage.look())
         self.bar(fit, None)
         self.empty = VK.note("Trae la primera pieza: de un archivo STL, 3MF, OBJ, PLY, GLB o STEP, de FORMS o de SCULPT. También puedes soltarla aquí.", "empty")
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setFixedWidth(460)
         self.b_add = act("Añadir una pieza…", lambda: view.add_files(), "primary")
-        self.lay.addWidget(self.empty)
-        self.lay.addWidget(self.b_add, 0, Qt.AlignHCenter)
-        self.lay.addWidget(self.hold, 1)
-        self.fill = QWidget()
+        self.fill = QWidget()                                  # sin piezas: en el centro, con su dibujo
+        g = QVBoxLayout(self.fill)
+        g.setSpacing(12)
+        self.pic = QLabel()
+        g.addStretch(1)
+        for w in (self.pic, self.empty, self.b_add):
+            g.addWidget(w, 0, Qt.AlignHCenter)
+        g.addStretch(1)
         self.lay.addWidget(self.fill, 1)
+        self.lay.addWidget(self.hold, 1)
 
     def has_tools(self) -> bool:
         return self.v.piece() is not None
 
     def refresh(self) -> None:
         v, x = self.v, self.v.piece()
-        for w, on in ((self.empty, x is None), (self.b_add, x is None), (self.fill, x is None), (self.hold, x is not None), (self.tools, x is not None)):
+        for w, on in ((self.fill, x is None), (self.hold, x is not None), (self.tools, x is not None)):
             w.setVisible(on)
         if x is None:
+            if self.pic.pixmap().isNull():
+                from .home import step_picture
+                self.pic.setPixmap(step_picture(2))
             self.side.fill(VK.note("Aquí verás los datos de la pieza elegida.", "muted"))
             return
         st = self.take()
@@ -272,7 +282,7 @@ class ReviewPage(StagePage):
     def _look(self, x: dict) -> None:
         v, r = self.v, self.v.review_of(x)
         resin = v.printer().get("kind") == "resin"
-        dots = [(S.FAIL, "Puede fallar"), (S.HANG, "Muy inclinado: quizá pida soportes" if resin else "Pedirá soportes"), (S.GREY, "Bien")]
+        dots = [(S.FAIL, "Puede fallar"), (S.HANG, "Muy inclinado: quizá pida soportes" if resin else "Pedirá soportes"), (T.either(S.GREY, "MUTED"), "Bien")]
         self.legend.setText("&nbsp;&nbsp;&nbsp;".join(f"<span style='color:{c}'>●</span> {t}" for c, t in dots))
         st = self.take()
         st.marks, self.notices = [], []
@@ -540,14 +550,29 @@ class SavePage(StagePage):
         self.table = QWidget()
         self.rows = QVBoxLayout(self.table)
         self.rows.setContentsMargins(0, 0, 0, 0)
-        self.stack.addWidget(self.table)
         self.lay.addWidget(self.stack, 1)
+        self.low, self.fills = self.table, False               # paredes y relleno, debajo de la pieza
+        self.table.hide()
+        self.lay.addWidget(self.table)
         self.wait = QTimer(self, singleShot=True, interval=500, timeout=view._show_page)
         self._sliding = False
         view.stage.faced.connect(self._faced)
 
     def has_tools(self) -> bool:
         return bool(self.said.text())
+
+    def has_low(self) -> bool:
+        return self.fills
+
+    def low_wide(self) -> int:
+        return 760
+
+    def fit_low(self, room: int) -> None:
+        pass
+
+    def _table(self, on: bool) -> None:
+        self.fills = on
+        self.table.setVisible(on)
 
     def fit_tools(self, room: int) -> None:
         self.said.setFixedWidth(min(room - 20, self.said.fontMetrics().horizontalAdvance(self.said.text()) + 24))
@@ -588,6 +613,7 @@ class SavePage(StagePage):
             ("No se vacía", x["no_hollow"]) if x["no_hollow"] and kind == "resin" else None
         if why is None and (r := v.review_of(x)) and any(i["key"] in ("open", "inside_out", "empty") for i in r["issues"]):
             why = ("Antes hay que arreglarla", "La malla está abierta o del revés: no se sabe qué es dentro.")
+        self._table(False)
         if why:
             self.stack.hide()
             self.said.setText("")
@@ -797,14 +823,16 @@ class SavePage(StagePage):
     # ---------------------------------------------------------------- filamento
     def _filament(self, x: dict) -> None:
         v, pr, mt = self.v, self.v.printer(), self.v.material()
-        self.stack.setCurrentIndex(2)
+        self.stack.setCurrentIndex(1)
         VK.clear_layout(self.rows)
+        self.take().marks = []
+        self.v.stage.caption = "" if self.alone(x, False) else "Preparando la vista…"
         self.said.setText("En filamento no se vacía: se ahorra con paredes y relleno. Lo eliges aquí para calcular y lo pones igual en tu programa.")
         if not pr.get("nozzle_mm"):
-            self.rows.addStretch(1)
             self.side.fill(head(x["name"].upper()), U.Notice("warn", "Falta la boquilla", "Con su medida sé cuánto plástico lleva cada pared.",
                                                              (("Completar la ficha…", lambda: v.edit_card("printer", pr)),)))
             return
+        self._table(True)
         key = json.dumps(["fill", J.signature(x), x["fill"], pr["nozzle_mm"], mt.get("density")])
         g = self.got.get(key)
         if g is None:
@@ -821,7 +849,6 @@ class SavePage(StagePage):
             v.run.go("fills", lambda: E.fills(*v.mesh_of(y), pr["nozzle_mm"], now, mt.get("density")), end, "Calculando paredes y rellenos", bad, first=True)
         if "rows" not in g:
             self.rows.addWidget(VK.note(g.get("error") or "Calculando…", "empty"))
-            self.rows.addStretch(1)
         walls = sorted({r["walls"] for r in g.get("rows", ())})
         fills = sorted({r["infill"] for r in g.get("rows", ())})
         from PySide6.QtWidgets import QGridLayout
@@ -844,7 +871,6 @@ class SavePage(StagePage):
                 grid.addWidget(b, i + 1, j + 1)
         if walls:
             self.rows.addLayout(grid)
-            self.rows.addStretch(1)
         now = next((r for r in g.get("rows", ()) if r["now"]), None)
         self.side.fill(head(x["name"].upper()), U.line("Paredes", str(x["fill"]["walls"])), U.line("Relleno", f"{U.num(100 * x['fill']['infill'], 0)} %"),
                        U.line("Plástico", U.cm3(now["mm3"])) if now else None, U.line("Coste", self._price(now["mm3"]).strip("· ") or "falta el precio") if now else None,

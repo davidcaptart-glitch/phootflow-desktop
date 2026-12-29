@@ -341,7 +341,7 @@ class Walk:
                 did = [x for x in self.did if i is None or not x.startswith("menú")] + self.differ(was, self.state())
                 if self.menu and i is None:
                     n, i = len(self.menu), -1
-                elif i is not None and not self.menu[i][1]:
+                elif i is not None and i < len(self.menu) and not self.menu[i][1]:
                     did = ["apagado"]
                 self.rows.append({"situación": name, "qué": label, "hace": did or (["ya estaba elegido"] if checked else ["NADA"])})
                 if did:
