@@ -272,6 +272,9 @@ def main() -> None:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         sys.stdout.flush()
+        import aislar
+
+        aislar._finish()                  # si no, deja su carpeta temporal
         os._exit(0)
 
 

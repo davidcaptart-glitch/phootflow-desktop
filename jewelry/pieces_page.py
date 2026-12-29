@@ -221,7 +221,7 @@ class WristView(QWidget):
         else:
             p.drawPolygon(ring)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.EDGE))
+        p.setBrush(QColor(T.SURFACE_4))
         p.drawPolygon(oval(r["size"]))
         x, y = (2 * v for v in P.wrist(r["size"]))
         f = p.font()
@@ -259,7 +259,7 @@ class WeightBar(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         w, full = self.width() - 2, max(self.most * 1.25, self.now)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.EDGE))
+        p.setBrush(QColor(T.SURFACE_4))
         p.drawRoundedRect(QRectF(1, 4, w, 8), 4, 4)
         p.setBrush(QColor(T.WARN if self.now > self.most else self.color))
         p.drawRoundedRect(QRectF(1, 4, max(8.0, w * self.now / full), 8), 4, 4)

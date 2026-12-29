@@ -241,9 +241,9 @@ class Dial(QWidget):
         v.addWidget(row(lab, None, self.edit, spacing=4))
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setStyleSheet(
-            f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.EDGE}; }}"
+            f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.SURFACE_4}; }}"
             f"QSlider::sub-page:horizontal {{ height: 4px; border-radius: 2px; background: {color}; }}"
-            f"QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {T.WHITE}; }}"
+            f"QSlider::handle:horizontal {{ width: 12px; height: 12px; margin: -5px 0; border: 1px solid {T.EDGE}; border-radius: 7px; background: {T.WHITE}; }}"
             f"QSlider::handle:horizontal:focus {{ border: 2px solid {color}; margin: -7px 0; border-radius: 9px; }}")
         self.slider.setRange(0, round((hi - lo) / step))
         self.slider.setAccessibleName(name)
