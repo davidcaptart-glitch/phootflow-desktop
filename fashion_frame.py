@@ -511,7 +511,7 @@ class FashionDeck(FT.Deck):
         """Los avisos, debajo de los grupos de arriba y centrados en el hueco de la prenda."""
         par = w.parentWidget()
         off = par.mapTo(self.host, QPoint(0, 0)) if self.host is not par else QPoint(0, 0)
-        r = getattr(self, "free", QRect(off, par.size()))
+        r = getattr(self, "free", QRect(off, QWidget.size(par)))      # `par.size` de FashionView es la lista de tallas
         QWidget.move(w, max(0, r.center().x() - off.x() - w.width() // 2), max(0, r.top() - off.y() + 4))
 
     def showing_collections(self) -> bool:
