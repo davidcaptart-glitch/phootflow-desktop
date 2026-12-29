@@ -51,6 +51,9 @@ class Teacher:
         self.template = ""
         self.created = self.filled = False
         self.hidden: set[str] = set()
+        self.fixed: set = set()
+        self._refused_missing: list = []
+        self._seen_missing = None
         self.checks = 0
         self.size = spec.size if not spec.vague else ""
         self.page = (0.0, 0.0)
@@ -64,6 +67,9 @@ class Teacher:
         names = {t.name for t in req.tools}
         res = _results(req)
         last = res[-1] if res else {}
+        if last.get("missing_data") and last["missing_data"] != self._seen_missing:
+            self._seen_missing = last["missing_data"]
+            self._refused_missing = list(last["missing_data"])
         data = last.get("data") if isinstance(last.get("data"), dict) else {}
         if "brief" in names:
             return self._brief(req)
@@ -80,8 +86,9 @@ class Teacher:
 
         if s.vague and self.asked and not self.size:
             self.size = s.size                   # la respuesta de la persona dice para qué es
+        heard = s.texts if not ("respuesta" in s.tags and not self.asked) else [s.texts[0], s.lines[0]]
         facts = [{"key": "what", "label": "Qué", "value": s.texts[0], "source": "said"},
-                 {"key": "texts", "label": "Textos", "value": " / ".join(s.texts), "source": "said"}]
+                 {"key": "texts", "label": "Textos", "value": " / ".join(heard), "source": "said"}]
         if self.size:
             facts.append({"key": "size", "label": "Medida", "value": self.size,
                           "source": "guess" if s.vague else "said"})
@@ -138,6 +145,12 @@ class Teacher:
         doc = data.get("document") if isinstance(data, dict) else None
         if isinstance(doc, dict) and doc.get("width"):
             self.page = (float(doc["width"]), float(doc["height"]))
+        if "graphics__page__write" in names and not getattr(self, "_old_fill", False):
+            t = self._write(data)
+            if t is not None:
+                return t
+        elif not self.filled and "graphics__page__write" not in names:
+            self._old_fill = True
         if not self.filled:
             self.filled = True
             if self.template and self.slots:
@@ -162,8 +175,22 @@ class Teacher:
         if getattr(self, "_missing_body", False):
             self._missing_body = False
             return self.call("graphics__el__add_text", **self._box(s.texts[1], "body", low=True))
+        if self._refused_missing and "graphics__el__add_text" in names:
+            words, self._refused_missing = self._refused_missing, []
+            return self.call("graphics__el__add_text", "Pongo lo que faltaba.",
+                             **self._box(" · ".join(words), "body", low=True))
         issues = data.get("issues") if isinstance(data, dict) else None
         if issues is not None:
+            for i in issues:                     # el arreglo que trae el aviso, tal cual (29-12-2026)
+                fx = i.get("fix") or {}
+                tool = str(fx.get("tool", "")).replace(".", "__")
+                key = (tool, json.dumps(fx.get("params") or {}, sort_keys=True))
+                if tool in names and key not in self.fixed and i.get("severity") in ("error", "warn") \
+                        and not (tool == "graphics__page__add" and self.spec.pages):
+                    self.fixed.add(key)
+                    if tool == "graphics__el__hide":
+                        self.hidden.add((fx.get("params") or {}).get("id"))
+                    return self.call(tool, "Lo arreglo como dice el aviso.", **(fx.get("params") or {}))
             for i in issues:
                 el = i.get("element")
                 if not el or el in self.hidden:
@@ -181,6 +208,25 @@ class Teacher:
             self.checks += 1
             return self.call("graphics__doc__check")
         return self._finish()
+
+    def _write(self, data: dict):
+        """Paso grande (graphics.page.write): el título y una línea por dato; con varias páginas, page.add y otro
+        page.write en cada una. None cuando ya está todo escrito."""
+        s = self.spec
+        pages = s.pages or [[s.texts[0]] + list(s.lines)]
+        k = getattr(self, "_wrote", 0)
+        if k >= len(pages):
+            self.filled = True
+            self.hidden.add("body_added")           # el camino de antes no vuelve a escribir los datos
+            self._missing_body = False
+            return None
+        if k > 0 and getattr(self, "_added", 0) < k:
+            self._added = k
+            return self.call("graphics__page__add", f"Añado la página {k + 1}.")
+        self._wrote = k + 1
+        title, lines = pages[k][0], pages[k][1:]
+        say = "Escribo el título y los datos tal cual." if k == 0 else f"Escribo la página {k + 1}."
+        return self.call("graphics__page__write", say, title=title, lines="\n".join(lines))
 
     def _box(self, text: str, role: str, low: bool = False) -> dict:
         """Título arriba y datos debajo, sin montarse: cada uno en su franja, con margen y alto máximo."""

@@ -118,9 +118,17 @@ class Spec:
     cannot_word: str = ""
     typos: int = 0
     tags: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)      # cada dato, una línea de graphics.page.write (29-12-2026)
+    pages: list[list[str]] = field(default_factory=list)  # varias páginas: [título, datos…] de cada una
+    strict: bool = False                # comprobar que sale cada dato, no solo el título
 
     def case(self, i: int) -> dict:
         ex = {"texts_contain": [self.texts[0][:20]], "check_errors": 0, "editable": True, "max_steps": 30}
+        if self.strict:
+            ex["texts_contain"] = [t for t in ([self.texts[0][:20]] + [x for x in self.lines if len(x) >= 2])]
+        if self.pages:
+            ex["pages"] = len(self.pages)
+            ex["texts_contain"] = [x for pg in self.pages for x in pg if len(x) >= 2]
         if self.vague:
             ex.update(asked_min=1, asked_max=3, size_any=[self.size])
         else:
@@ -233,7 +241,7 @@ def make(rng: random.Random, focus: dict | None = None) -> Spec:
     if text.startswith("¿"):
         text = text.rstrip(".") + "?"
     cannot = word = ""
-    if not vague and rng.random() < min(0.6, 0.12 * f.get("no-puede", 1.0)):
+    if not vague and rng.random() < min(0.6, 0.25 * f.get("no-puede", 1.0)):
         add, word, cannot = rng.choice(CANNOT)
         text = text.rstrip(".?") + f", {add}."
         tags.append("no-puede")
@@ -242,8 +250,59 @@ def make(rng: random.Random, focus: dict | None = None) -> Spec:
         n = rng.randint(1, 3)
         text = typo(text, rng, n)
         tags.append("faltas")
-    return Spec(text=text, size=size, texts=[title, body], vague=vague, answer=answer, cannot=cannot,
-                cannot_word=word, typos=n, tags=tags)
+    spec = Spec(text=text, size=size, texts=[title, body], vague=vague, answer=answer, cannot=cannot,
+                cannot_word=word, typos=n, tags=tags, lines=list(data))
+    if vague and rng.random() < min(0.8, 0.5 * f.get("respuesta", 1.0)):
+        _data_in_answer(spec, rng, name)
+    elif not vague and not cannot and rng.random() < min(0.5, 0.12 * f.get("paginas", 1.0)):
+        _many_pages(spec, rng, what)
+    return spec
+
+
+# ------------------------------------------------------------------ lo nuevo del 29-12-2026 (§8 de docs/ia_modelo_pequeno.md)
+ANSWER_DATA = ["Son {p}.", "Cuesta {p}.", "Empieza a las {h}.", "Es a las {h}.", "Pon también «{e}».",
+               "Y que salga «{e}».", "La entrada, {p}.", "Abre a las {h}."]
+
+
+def _data_in_answer(spec: Spec, rng: random.Random, name: str) -> None:
+    """En lo vago, la respuesta trae el uso y un dato más que no estaba en la petición: hay que copiarlo."""
+    pat = rng.choice(ANSWER_DATA)
+    datum = {"p": rng.choice(PRICES), "h": rng.choice(HOURS), "e": rng.choice(EXTRA_LINES).format(n=name)}
+    said = pat.format(**datum)
+    key = datum["p"] if "{p}" in pat else datum["h"] if "{h}" in pat else datum["e"]
+    spec.answer = f"{spec.answer.rstrip('.')}. {said}"
+    spec.lines = spec.lines[:1] + [key]          # en lo vago la petición solo dice la fecha
+    spec.texts = [spec.texts[0], " · ".join(spec.lines)]
+    spec.strict = True
+    spec.tags.append("respuesta")
+
+
+EXTRA_LINES = ["Te esperamos", "No faltes", "Plazas limitadas", "Entrada libre", "Hecho en {n}", "Trae a quien quieras"]
+PAGE_WORDS = {2: ["dos", "2"], 3: ["tres", "3"], 4: ["cuatro", "4"]}
+PAGE_KIND = [("páginas", "A4 vertical"), ("páginas", "A5 (flyer)"), ("diapositivas", "Presentación 16:9"),
+             ("hojas", "A4 horizontal")]
+PAGE_HEADS = ["Quiénes somos", "Horarios", "Precios", "Cómo llegar", "Contacto", "Programa", "Normas", "Inscripción",
+              "Menú", "Servicios", "Calendario", "Preguntas"]
+
+
+def _many_pages(spec: Spec, rng: random.Random, what: str) -> None:
+    """Varias páginas, cada una con lo suyo (en el examen salían con una sola)."""
+    n = rng.choice([2, 2, 3, 3, 4])
+    unit, size = rng.choice(PAGE_KIND)
+    heads = rng.sample(PAGE_HEADS, n - 1)
+    pages = [[spec.texts[0]] + spec.lines[:1]] + [[h] for h in heads]
+    word = rng.choice(PAGE_WORDS[n])
+    nth = ["primera", "segunda", "tercera", "cuarta"]          # en letra: un «2» suelto sería un dato que falta
+    parts = "; ".join(f"en la {nth[k + 1]}, «{h}»" for k, h in enumerate(heads))
+    form = rng.random()
+    if form < 0.5:
+        spec.text = (f"{rng.choice(OPEN)} {word} {unit} ({size}) para {art(what)}: en la primera el título «{spec.texts[0]}» y {spec.lines[0]}; {parts}.")
+    else:
+        spec.text = (f"Son {word} {unit}, tamaño {size}. Portada: «{spec.texts[0]}», {spec.lines[0]}. "
+                     f"Luego: {', '.join('«' + h + '»' for h in heads)}, una en cada {unit[:-1]}.")
+    spec.size, spec.pages, spec.lines = size, pages, spec.lines[:1]
+    spec.texts = [spec.texts[0], spec.lines[0]]
+    spec.tags = [size, "paginas"]
 
 
 def ideas(rng: random.Random) -> list[dict]:
