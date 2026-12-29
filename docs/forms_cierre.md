@@ -223,6 +223,16 @@ posición no guarda las piezas que se añadan después: se quedan donde estén.
 Código: `forms/assembly.py` (`set_limits`, `_follow`, `save_pose`, `use_pose`; `min`/`max` en la unión y `poses` en el documento), `forms_stops_ui.py`.
 Pruebas: `tests/test_forms_stops.py` y `tests/test_forms_stops_view.py`.
 
+## Reparto en planchas (29/12/2026, tanda 3)
+
+En **Piezas para láser › Guardar DXF**, la tercera tarjeta, **Repartidas en planchas**: se escribe la medida de la plancha, lo que queda entre piezas y al
+borde, y sale un DXF por plancha con todas las copias colocadas. Se ve cada plancha antes de guardar, cuánto se aprovecha y hasta dónde se llena la última. Con
+**Con veta**, el largo de cada pieza va siempre a lo largo de la plancha. Si una pieza no cabe, se dice cuál y no se guarda nada.
+
+Es una propuesta por cajas: reparte por lo que cada pieza ocupa de largo y ancho, con giros de 90°. No mete una pieza en el hueco de otra ni encaja formas
+raras. La separación (5 mm) y el borde (10 mm) son un punto de partida: los dice el taller. A VECTOR siguen yendo sin repartir.
+Código: `forms/nest.py`, `forms_nest_ui.py`. Pruebas: `tests/test_forms_nest.py` y `tests/test_forms_nest_view.py`.
+
 ## Cómo repetirlo
 
 ```

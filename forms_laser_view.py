@@ -22,8 +22,10 @@ import theme as T
 from forms import laser as L
 from forms import laser_out as LO
 from forms import materials as FM
+from forms import nest as NS
 from forms.engine import EngineError
 from forms.shops import Shops
+from forms_nest_ui import NestBox
 from forms_sheet_view import ACCENT, QSS, Flat, pill, tr
 from render3d import gizmo as GZ
 from textos import claro
@@ -200,7 +202,7 @@ class ShopDialog(QDialog):
 
 
 class DxfDialog(QDialog):
-    """Un archivo por pieza o uno por grueso (pantalla 7)."""
+    """Un archivo por pieza, uno por grueso (pantalla 7) o uno por plancha, con las piezas repartidas (`forms_nest_ui`)."""
 
     def __init__(self, view, rows: list[dict]):
         from forms_panels import button, label
@@ -218,7 +220,8 @@ class DxfDialog(QDialog):
         self.by = {}
         g = QButtonGroup(self)
         for k, t, say in (("piece", "Un archivo por pieza", "Cada contorno una vez, con cuántas hacen falta en el nombre."),
-                          ("thickness", "Un archivo por grueso", "Las piezas del mismo material y grueso juntas, con todas sus copias.")):
+                          ("thickness", "Un archivo por grueso", "Las piezas del mismo material y grueso juntas, con todas sus copias."),
+                          ("sheets", "Repartidas en planchas", "Un archivo por plancha, con las piezas colocadas para gastar menos.")):
             f = QFrame()
             f.setObjectName("fsCard")
             q = QVBoxLayout(f)
@@ -230,7 +233,7 @@ class DxfDialog(QDialog):
             b.toggled.connect(self._say)
             q.addWidget(b)
             q.addWidget(label(say))
-            names = [n for n, _r in LO.files(rows, k)]
+            names = [n for n, _r in LO.files(rows, k)] if k != "sheets" else []
             for n in names[:5]:
                 q.addWidget(label(n, "fmBody"))
             if len(names) > 5:
@@ -238,6 +241,10 @@ class DxfDialog(QDialog):
             q.addStretch(1)
             h.addWidget(f, 1)
         lay.addLayout(h)
+        self.nest = NestBox(rows, view.cfg)
+        self.nest.hide()
+        self.nest.changed.connect(self._say)
+        lay.addWidget(self.nest, 1)
         layers = {e.get("layer") for r in rows for e in r["sketch"]["entities"]}
         self.marks, self.bends = QCheckBox(tr("Las marcas, en su propia capa")), QCheckBox(tr("Las líneas de pliegue, en su propia capa"))
         h = QHBoxLayout()
@@ -258,11 +265,18 @@ class DxfDialog(QDialog):
         self.by["piece"].setChecked(True)
 
     def choice(self) -> str:
-        return "thickness" if self.by["thickness"].isChecked() else "piece"
+        return next(k for k, b in self.by.items() if b.isChecked())
+
+    def plates(self) -> dict | None:
+        return self.nest.plan if self.choice() == "sheets" else None
 
     def _say(self, _on=None) -> None:
         if hasattr(self, "ok"):
-            n = len(LO.files(self.rows, self.choice()))
+            on = self.choice() == "sheets"
+            self.nest.setVisible(on)
+            plan = self.nest.plan or {"sheets": [], "bad": []}
+            n = len(plan["sheets"]) if on else len(LO.files(self.rows, self.choice()))
+            self.ok.setEnabled(not on or bool(n) and not plan["bad"])
             self.ok.setText(tr("Guardar 1 archivo…") if n == 1 else tr("Guardar {} archivos…").format(n))
 
 
@@ -1050,7 +1064,9 @@ class LaserDesk(QObject):
         if not folder:
             return []
         try:
-            out = LO.save(rows, folder, d.choice(), d.marks.isChecked(), d.bends.isChecked())
+            out = LO.save(rows, folder, d.choice(), d.marks.isChecked(), d.bends.isChecked(), d.plates())
+            if d.plates():
+                NS.remember(self.v.cfg, d.nest.s)
         except (OSError, ValueError) as e:
             self.v._warn(tr("No se han guardado los DXF: ") + claro(e))
             return []

@@ -1,8 +1,8 @@
 """Sacar las piezas para láser (D-300) a un dibujo de VECTOR y a DXF, en mm y a tamaño real. Sin ventana.
 
 VECTOR: una capa técnica por material y grueso, MARCAS y los pliegues en las suyas, y encima una capa normal con los rótulos (no se cortan).
-DXF: un archivo por pieza (con cuántas en el nombre) o uno por material y grueso con todas las copias, una al lado de otra: no se reparte la
-chapa para ahorrar. Con ellos, `lista.csv`.
+DXF: un archivo por pieza (con cuántas en el nombre) o uno por material y grueso con todas las copias, una al lado de otra; o uno por
+plancha, con las piezas repartidas (`forms.nest`). Con ellos, `lista.csv`.
 """
 from __future__ import annotations
 
@@ -108,21 +108,29 @@ def files(rows: list[dict], by: str = "piece") -> list[tuple[str, list[dict]]]:
     return out
 
 
-def save(rows: list[dict], folder: str, by: str = "piece", marks: bool = True, bends: bool = True) -> list[str]:
-    """Escribe los DXF y la lista en `folder`, sin pisar nada. Devuelve las rutas."""
-    fs = files(rows, by)
+def save(rows: list[dict], folder: str, by: str = "piece", marks: bool = True, bends: bool = True, plates: dict | None = None) -> list[str]:
+    """Escribe los DXF y la lista en `folder`, sin pisar nada. Devuelve las rutas. `plates` = el reparto de `nest.plan`: un archivo por plancha."""
+    if plates is not None and plates["bad"]:
+        raise ValueError(plates["bad"][0])
+    sheets = {} if plates is None else {_safe(f"{q['group']} · plancha {q['n']} de {q['of']}") + ".dxf": q for q in plates["sheets"]}
+    fs = [(n, list({id(it["row"]): it["row"] for it in q["items"]}.values())) for n, q in sheets.items()] if plates is not None else files(rows, by)
     if not fs:
         raise ValueError("No hay ninguna pieza que guardar")
     bad = next((r for _n, rs in fs for r in rs if r["r"] and not r["r"]["ok"]), None)
     if bad:
         raise ValueError(f"«{bad['name']}»: {bad['why']}")
     out = [(_free(folder, n), rs) for n, rs in fs]
+    made = dict(zip((p for p, _ in out), sheets.values()))
     drop = {*(() if marks else (L.MARKS,)), *(() if bends else (S.UP, S.DOWN))}
     os.makedirs(folder, exist_ok=True)
     for path, rs in out:
-        sk = M.new_sketch()
-        for r, dx, dy, _w, _h in place([(r, r["sketch"]) for r in rs for _ in range(r["count"] if by == "thickness" else 1)], 0.0):
-            merge(sk, r["sketch"], dx, dy)
+        if path in made:
+            from . import nest
+            sk = nest.drawing(made[path])
+        else:
+            sk = M.new_sketch()
+            for r, dx, dy, _w, _h in place([(r, r["sketch"]) for r in rs for _ in range(r["count"] if by == "thickness" else 1)], 0.0):
+                merge(sk, r["sketch"], dx, dy)
         sk["entities"] = [e for e in sk["entities"] if e.get("layer") not in drop]
         dxf.write(sk, path)
     lst = _free(folder, "lista.csv")
@@ -131,7 +139,8 @@ def save(rows: list[dict], folder: str, by: str = "piece", marks: bool = True, b
         w.writerow(["Pieza", "Cuántas", "Material", "Grueso (mm)", "Largo (mm)", "Ancho (mm)", "Peso de una (kg)", "Del láser sale", "Después", "Archivo"])
         for path, rs in out:
             for r in rs:
-                w.writerow([r["name"], r["count"], r["material"], num(r["t"]), num(r["size"][0]), num(r["size"][1]), "" if r["weight"] is None else num(r["weight"], 3),
+                n = sum(it["row"] is r for it in made[path]["items"]) if path in made else r["count"]
+                w.writerow([r["name"], n, r["material"], num(r["t"]), num(r["size"][0]), num(r["size"][1]), "" if r["weight"] is None else num(r["weight"], 3),
                             "En bruto" if r["kind"] == "raw" else "Acabada", r["say"], os.path.basename(path)])
     return [p for p, _ in out] + [lst]
 
