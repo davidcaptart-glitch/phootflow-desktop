@@ -185,7 +185,7 @@ class Walk:
             if not w.isVisible() or w.visibleRegion().isEmpty() and area(w) is None or w.width() < 4:
                 continue
             if isinstance(w, QAbstractButton):
-                txt = w.text().replace("&", "")
+                txt = QAbstractButton.text(w).replace("&", "")
                 own = w.objectName().startswith("qt_") or w.parentWidget().__class__.__module__.startswith("PySide6") and isinstance(w.parentWidget(), (QAbstractSpinBox, QLineEdit))
                 if not own and not txt.strip() and not (w.accessibleName() or w.toolTip()):
                     out.append(f"icono sin nombre: {type(w).__name__} {w.objectName()} {w.geometry().getRect()}")
@@ -214,7 +214,7 @@ class Walk:
 
     @staticmethod
     def name(w) -> str:
-        t = w.text().replace("&", "") if hasattr(w, "text") and not isinstance(w, QLineEdit) else ""
+        t = QAbstractButton.text(w).replace("&", "") if isinstance(w, QAbstractButton) else w.text().replace("&", "") if callable(getattr(w, "text", None)) and not isinstance(w, QLineEdit) else ""
         if isinstance(w, QComboBox):
             t = f"[{w.currentText()}]"
         return f"{t or w.accessibleName() or w.toolTip()[:50] or w.objectName() or type(w).__name__}"
@@ -488,6 +488,8 @@ def main() -> None:
         if flags or r.get("layout"):
             print("-", r["page"], "·", r["control"], "·", flags, *(["\n     " + x for x in r.get("layout", [])]))
     sys.stdout.flush()
+    import aislar
+    aislar._finish()                                     # `_exit` no pasa por la limpieza: sin esto queda la carpeta de prueba entera
     os._exit(0)
 
 
