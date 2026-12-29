@@ -1943,12 +1943,12 @@ class Frame(QObject):
     @staticmethod
     def _mark() -> QPixmap:
         """La P real y la flecha de «se abre»."""
-        import engine as E
+        import marca_app as MA
         pm = QPixmap(92, 56)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        m = QPixmap(E.asset("mark.png"))
+        m = QPixmap(MA.mark())
         if not m.isNull():
             m = m.scaled(56, 52, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             p.drawPixmap(0, (56 - m.height()) // 2, m)

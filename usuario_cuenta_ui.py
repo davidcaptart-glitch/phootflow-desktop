@@ -132,8 +132,8 @@ class EntryDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)
-        import engine as E
-        pm = QPixmap(E.asset("mark.png"))
+        import marca_app as MA
+        pm = QPixmap(MA.mark())
         if not pm.isNull():
             lb = QLabel()
             lb.setPixmap(pm.scaledToHeight(40, Qt.SmoothTransformation))

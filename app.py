@@ -55,6 +55,7 @@ import people_ui as PUI
 import dcp as DCP
 import license as LIC
 import luts as L
+import marca_app as MA
 import styles as S
 import theme as T
 import icons as I
@@ -1162,9 +1163,9 @@ class Main(QMainWindow):
         bh = QHBoxLayout(brand)
         bh.setContentsMargins(18, 18, 18, 10)
         mark = QLabel()
-        mark.setPixmap(QPixmap(E.asset("mark.png")).scaledToHeight(34, Qt.SmoothTransformation))
+        mark.setPixmap(QPixmap(MA.mark()).scaledToHeight(34, Qt.SmoothTransformation))
         word = QLabel()
-        word.setPixmap(QPixmap(E.asset("wordmark.png")).scaledToHeight(20, Qt.SmoothTransformation))
+        word.setPixmap(QPixmap(MA.wordmark()).scaledToHeight(20, Qt.SmoothTransformation))
         bh.addWidget(mark)
         bh.addSpacing(8)
         bh.addWidget(word)
@@ -3468,7 +3469,7 @@ class Shell(QMainWindow):
         hroot = QHBoxLayout(root)
         hroot.setContentsMargins(0, 0, 0, 0)
         hroot.setSpacing(0)
-        self.rail = ModuleRail(E.asset("mark.png"))
+        self.rail = ModuleRail(MA.mark())
         self.rail.set_academy_icon(I.icon("academy", 22))
         self.rail.set_export_icon(I.icon("export", 22))
         self.rail.set_library_icon(I.icon("library", 22))
@@ -3489,7 +3490,7 @@ class Shell(QMainWindow):
         hh = QHBoxLayout(head)
         hh.setContentsMargins(16, 6, 18, 6)
         word = QLabel()  # la P va arriba del carril; aquí, solo el nombre
-        word.setPixmap(QPixmap(E.asset("wordmark.png")).scaledToHeight(15, Qt.SmoothTransformation))
+        word.setPixmap(QPixmap(MA.wordmark()).scaledToHeight(15, Qt.SmoothTransformation))
         hh.addWidget(word)
         hh.addSpacing(18)
         self.folder_lbl = QLabel("")  # (compatibilidad: el nombre se ve en el chip de la carpeta)

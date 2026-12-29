@@ -166,7 +166,7 @@ class _Bar(QFrame):
         h.setContentsMargins(12, 0, 4, 0)
         h.setSpacing(8)
         logo = QLabel()
-        mark = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "mark.png")
+        mark = __import__("marca_app").mark()
         if os.path.exists(mark):
             from PySide6.QtGui import QPixmap
             logo.setPixmap(QPixmap(mark).scaled(18, 18, Qt.KeepAspectRatio, Qt.SmoothTransformation))

@@ -363,8 +363,8 @@ def mark_active(shell, title: str) -> None:
 def _mark(size: int):
     from PySide6.QtGui import QPixmap
     try:
-        import engine as E
-        pm = QPixmap(E.asset("mark.png"))
+        import marca_app as MA
+        pm = QPixmap(MA.mark())
         if not pm.isNull():
             pm = pm.scaled(size * 2, size * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             pm.setDevicePixelRatio(2.0)
