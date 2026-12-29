@@ -16,6 +16,35 @@ lleva clave de Supabase; a `pagos` la llama Stripe y la seguridad es la firma).
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` los pone Supabase solo (son reservados: no se
 añaden a mano).
 
+## Mañana, paso a paso (30/12/2026)
+
+Solo van **028 → 020 + `cuenta` → 024, 025, 026 + `admin` → la web (cuenta y admin en un ZIP)**; el 5 es opcional.
+Ni 023, ni 027, ni 016. «Claude» = la sesión que lo lleva, con el sí de David dicho en ese momento para cada
+migración y cada despliegue; «David» = lo que se hace en un panel con su cuenta (secretos, Cloudflare). Parar en
+cuanto una comprobación no salga y volver atrás ese paso.
+
+| # | Quién | Qué | Sale bien si |
+|---|---|---|---|
+| 1 | David | Copia de la base (exportación del panel o el repo privado de copias). | Tiene el archivo con la fecha de hoy. |
+| 2 | Claude | `list_migrations` y `list_edge_functions`: punto de partida = 004, 005, 008, 010–015, 017–019, 021; `cuenta` y `licencias` desplegadas. | Coincide. Si no, parar. |
+| 3 | Claude | Guardar copia del código desplegado de `cuenta`, `licencias` y, si existe, `admin` (`get_edge_function`), en `copias/funciones/<fecha>/` del repo privado de copias. | Hay un archivo por función. |
+| 4 | David | En Cloudflare Pages › `phootflow-cuenta` › Deployments, apuntar cuál es el despliegue en uso (la vuelta atrás de la web es «Rollback» a ese). | Apuntado. |
+| 5 | Claude | Aplicar `028_sin_lectura_directa.sql`. | Sin error. La web de hoy sigue enseñando Perfil y Dispositivos. |
+| 6 | David | Comprobar (**no regenerar**) que en los secretos de `cuenta` están `CUENTA_SECRETO`, `CUENTA_ORIGENES`, `CUENTA_BAJA_DIAS`, `CUENTA_SIN_CONFIRMAR_DIAS`, `CUENTA_CRON`, y añadir `CUENTA_WEB` (`https://cuenta.phootflow.com`), `BREVO_API_KEY`, `CORREO_REMITENTE` si faltan. Cambiar `CUENTA_SECRETO` reinicia los topes y anularía códigos de recuperación. | Están todos. |
+| 7 | Claude | Aplicar `020_limite_ver.sql`. Desplegar `cuenta` (verify_jwt = true). | Sin error; registros de `cuenta` sin 500. |
+| 8 | David + Claude | Con la **copia de trabajo** del programa (la v1.01.0 publicada no tiene entrar con contraseña) y una cuenta de pruebas: contraseña mala → «contraseña incorrecta»; buena → dentro. Si la cuenta tiene móvil, pide el código: es lo correcto, aunque no esté la 023. | Las dos cosas. |
+| 9 | Claude | Aplicar `024`, `025`, `026`. Desplegar `admin` (verify_jwt = true). | Sin error. |
+| 10 | David | Secretos de `admin`: `ADMIN_SECRETO`, `ADMIN_ORIGENES`, `CUENTA_WEB`, `BREVO_API_KEY`, `CORREO_REMITENTE`. | Están. |
+| 11 | Claude | Compilar la web de cuenta y la de admin (`npm ci` en la raíz de PhootFlow-Mobile; `npm run build` en `apps/cuenta` y en `apps/admin`), copiar `apps/admin/dist` dentro de `apps/cuenta/dist/admin/` y hacer **un** ZIP de `apps/cuenta/dist`. Subir solo el de admin quitaría la web de cuenta. | ZIP con `index.html` y `admin/index.html`. |
+| 12 | David | Subir ese ZIP en Cloudflare Pages (subida directa). Publica también e066ccb, 6950a9d y 9b0faad: con la `cuenta` nueva y sin la 023 funcionan («Verificación en dos pasos» dice «Llegará pronto»). | La web abre. |
+| 13 | David + Claude | **La prueba clave**: desde la copia de trabajo, «Entrar con el navegador» → «Permitir»; salir del programa y **otra vez seguidas** (la segunda Auth la aprueba sola). Las dos veces el programa queda dentro. Después, en la web: Perfil y Dispositivos (el PC sale). | Las dos entradas valen. |
+| 14 | David | Backoffice (`cuenta.phootflow.com/admin/`) con su código: Inicio, Usuarios (la ficha dice «Verificación en dos pasos · Todavía no está activada», sin rojo), Pagos, Historial. | Se ve todo. |
+| 15 | (opcional) Claude | Desplegar `licencias` y aplicar `022` sin tocar `un_entorno`. | Un token de la gratuita igual que hoy. |
+
+**Si algo sale mal** (siempre de abajo arriba): web primero («Rollback» en Cloudflare al despliegue del paso 4),
+luego la función (volver a desplegar el código guardado en el paso 3), luego la migración con su `_down`. Con la
+`cuenta` vieja y la web nueva, «Permitir» daría 400 (la vieja no tiene `autorizacion`): por eso la web vuelve antes.
+
 ## Lo que se puede encender mañana y lo que espera
 
 | Se puede ya (no necesita los dos pasos) | Espera |
@@ -38,12 +67,12 @@ añaden a mano).
 
 | | |
 |---|---|
-| Secretos antes de desplegar | `CUENTA_SECRETO`, `CUENTA_ORIGENES` (los de la web de cuenta), `CUENTA_WEB`, `BREVO_API_KEY` y `CORREO_REMITENTE` (los avisos de seguridad y, en el paso 2, los de la retirada; sin ellos no salen correos, no da error). `CUENTA_CRON` si se programa la limpieza. |
+| Secretos antes de desplegar | **Comprobar, no regenerar** `CUENTA_SECRETO` (ya puesto; cambiarlo reinicia los topes y anularía los códigos de recuperación), `CUENTA_ORIGENES`, `CUENTA_BAJA_DIAS`, `CUENTA_SIN_CONFIRMAR_DIAS` y `CUENTA_CRON` (también puestos). Añadir `CUENTA_WEB`, `BREVO_API_KEY` y `CORREO_REMITENTE` (los avisos de seguridad y, en el paso 2, los de la retirada; sin ellos no salen correos, no da error). |
 | Qué | Aplicar `020_limite_ver.sql`. Después, desplegar `cuenta`. |
 | Por qué en este orden | La `cuenta` nueva usa `limite_ver` (020) para los topes de intentos. **Sin la 020 no se rompe**: responde 409 `entrar_no_disponible` y el programa manda al navegador (con CAPTCHA) en lugar de dar «sin conexión». Pero sin la 020 nadie entra con contraseña desde el programa. |
-| Topes de intentos | Por correo solo cuentan los fallos (G5): saber el correo de alguien no le deja fuera. Estricto por correo + IP (5 en 15 min); por correo desde cualquier IP, alto (50 por hora, 200 al día); por IP, todos los intentos (20 en 15 min); y el tope global de fallos. El vale del código sirve una sola vez (G7). |
-| Comprobar | Entrar en el programa con una cuenta de pruebas y una contraseña mala: «contraseña incorrecta» (401), no «sin conexión». Con la buena, dentro. El panel de registros de `cuenta` sin 500. |
-| Volver atrás | Redesplegar la `cuenta` anterior; `020_limite_ver_down.sql` (sin datos que perder: los topes vuelven a contar desde cero). |
+| Topes de intentos | Por correo solo cuentan los fallos (G5): unos pocos intentos con el correo de alguien ya no le dejan fuera (repartidos entre muchas IP, sí hasta una hora; y el tope global cierra la entrada con contraseña a todos un rato: queda el navegador, con CAPTCHA). Estricto por correo + IP (5 en 15 min); por correo desde cualquier IP, alto (50 por hora, 200 al día); por IP, todos los intentos (20 en 15 min); y el tope global de fallos. El vale del código sirve una sola vez (G7). |
+| Comprobar | Con la **copia de trabajo** del programa (la v1.01.0 no entra con contraseña): una contraseña mala da «contraseña incorrecta» (401), no «sin conexión»; con la buena, dentro (con móvil puesto, pide el código). Después de publicar la web: entrar por el navegador **dos veces seguidas**. El panel de registros de `cuenta` sin 500. |
+| Volver atrás | **Primero la web** (Rollback en Cloudflare: la nueva llama a `autorizacion`, que la `cuenta` anterior no tiene), luego redesplegar la `cuenta` guardada; `020_limite_ver_down.sql` (sin datos que perder: los topes vuelven a contar desde cero). |
 | Probado en local | `tests.test_cuenta_funcion` (también `CuentaContraLaBaseReal`: la base de hoy y la de hoy + 020/023), `tests.test_identidad_sql`, `tests.test_cuenta_e2e`. |
 
 ## Paso 2 · Dos pasos (023): solo cuando se vaya a encender
@@ -84,10 +113,10 @@ Supabase ofrece un gancho, **«MFA verification attempt»** (Auth › Hooks), qu
 
 | | |
 |---|---|
-| Qué | `024`, `025` y `026` **antes** de desplegar `admin`: la `admin` nueva llama a sus funciones y sin ellas daría 500 en Usuarios, Pagos e Inicio. Secretos `ADMIN_SECRETO`, `ADMIN_ORIGENES`, `CUENTA_WEB`, `BREVO_API_KEY`, `CORREO_REMITENTE`. Publicar la web de admin. **Sin la 023, la 027 no se aplica**: la sección «Ayuda con los dos pasos» se queda sin usar. |
+| Qué | `024`, `025` y `026` **antes** de desplegar `admin`: la `admin` nueva llama a sus funciones y sin ellas daría 500 en Usuarios, Pagos e Inicio. Secretos `ADMIN_SECRETO`, `ADMIN_ORIGENES`, `CUENTA_WEB`, `BREVO_API_KEY`, `CORREO_REMITENTE`. La web de admin vive en `cuenta.phootflow.com/admin/`: se compilan las dos y se sube **un** ZIP con admin dentro de `/admin/` (paso 11 de arriba). **Sin la 023, la 027 no se aplica**: la ficha dice «Verificación en dos pasos · Todavía no está activada» (sin aviso rojo). |
 | La 027 | Cuando la 023 esté (paso 2) y con la 024: aplicar `027_dos_pasos_ayuda.sql`. |
 | Comprobar | Entrar con el rol de dueño: Inicio, Usuarios (ficha sin claves), Pagos, Historial. Con la 027: proponer una ayuda con una persona y aprobar con **otra** (la misma da `misma_persona`); llega el correo con «parar». |
-| Volver atrás | Redesplegar `admin` anterior y luego, en orden inverso, `027_down` (se para si hay retiradas ayudadas en marcha; borra el historial de ayudas), `026_down`, `025_down`, `024_down`. |
+| Volver atrás | Rollback de la web, redesplegar `admin` anterior (o quitarla si no había) y luego, en orden inverso, `027_down` (se para si hay retiradas ayudadas en marcha; borra el historial de ayudas), `026_down`, `025_down`, `024_down`. |
 | Probado en local | `tests.test_backoffice_funcion` (con la base, el recorrido de la ayuda y su vuelta atrás). |
 
 ## Paso 5 · Un solo entorno gratuito: 022 y `licencias` (apagado hasta tener el selector)
@@ -103,12 +132,12 @@ Supabase ofrece un gancho, **«MFA verification attempt»** (Auth › Hooks), qu
 ## Lo que no es de este despliegue
 
 - Programa: publicar una versión con `license.choose_environment`, sin pedir la prueba (5962d73), con la IA que no
-  trabaja en módulos cerrados (8626881) y con `programa_vincular` al entrar por el navegador (G2, 6d06ab7: sin ella,
-  con los dos pasos encendidos, un programa con móvil puesto recibe 403 hasta volver a entrar). Los programas antiguos
+  trabaja en módulos cerrados (8626881) y con `programa_vincular` al entrar por el navegador (G2, 6d06ab7). **Antes de encender
+  los dos pasos** esa versión tiene que estar publicada y en manos de quien tenga móvil: un programa sin ella no sale
+  volviendo a entrar (recibe el aviso de actualizar). Los programas antiguos
   siguen funcionando: piden la prueba y no la reciben.
-- Web de cuenta: publicarla con los arreglos de la revisión (e066ccb «Permitir» por `cuenta`, 6950a9d salida a mitad
-  de una recuperación) **antes** del paso 2.
-- Enganches que hace la sesión de diseño (no se tocan aquí): `entorno_gratuito_ui.pick` en `shell_frame._pick_env`,
-  y `cuenta_codigo_ui.attach(self)` al final de `cuenta_entrar_ui.LoginForm.__init__` (el código de los dos pasos).
+- Web de cuenta: se publica mañana con el ZIP (lleva e066ccb, 6950a9d y 9b0faad).
+- Enganche que hace la sesión de diseño (no se toca aquí): `entorno_gratuito_ui.pick` en `shell_frame._pick_env`
+  (`cuenta_codigo_ui.attach` ya está, cuenta_entrar_ui.py:129).
 - La web de cuenta aún dice en «Gratis o de pago» que la gratuita trae todos los módulos: cambiarla al encender el
   paso 5, no antes (con la 022 apagada sigue siendo verdad).
