@@ -53,8 +53,8 @@ def _combo(ui, text: str, items, now, done, tip: str = "") -> None:
 
 
 def _field(ui, text: str, value, done, empty: str = "", tip: str = "") -> None:
-    from forms_panels import written
-    e = QLineEdit(written(value))
+    from forms_panels import Measure
+    e = Measure(value, ui.reads, "mm", True)
     e.setPlaceholderText(tr(empty or "mm"))
     e.setToolTip(tr(tip or "Un número o una cuenta con tus parámetros"))
     was = e.text()

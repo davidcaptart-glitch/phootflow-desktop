@@ -171,6 +171,41 @@ class Croquis(Base):
         self.idle()
         self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-3)
 
+    def test_while_pulling_the_piece_keeps_its_color_and_the_old_one_is_dashed(self):
+        self.open()
+        ids = lambda: [q["id"] for q in self.v.sc["nodes"]]      # noqa: E731
+        before = ids()
+        self.drag((60, 20, 0), (75.2, 20, 0), drop=False)
+        self.assertTrue(wait(until=lambda: "ghost-typed" in ids()))
+        self.assertTrue(self.v._aside and not {n["id"] for n in self.v._aside} & set(ids()))      # la nueva, en el sitio de la de antes
+        node = next(q for q in self.v.sc["nodes"] if q["id"] == "ghost-typed")
+        mat = self.v.sc["materials"][self.v.sc["meshes"][node["mesh"]]["prims"][0]["mat"]]
+        first = self.v._aside[0]
+        self.assertEqual(mat.get("alpha", "opaque"), "opaque")
+        self.assertNotEqual(first["mesh"], node["mesh"])
+        L = self.v.open
+        moving = [d for d in L.sk["dims"] if L._moving(d)]
+        self.assertEqual([L.dim_much(d) for d in moving], ["75"])      # su cota va en verde; la otra no
+        e = self.w.ui.fields[f"dim:{moving[0]['id']}"]
+        self.assertEqual((e.text(), e.said()), ("ancho", ("75 mm", "= ancho")))
+        root = self.w.ui.tree.topLevelItem(0)
+        self.assertEqual(root.child(0).child(0).text(1), "75 × 40")      # y su fila del árbol
+        QTest.keyClick(self.v, Qt.Key_Escape)
+        self.idle()
+        self.assertEqual((sorted(ids()), self.v._aside, e.said()[0]), (sorted(before), [], "60 mm"))
+
+    def test_the_panel_says_how_much_and_where_from(self):
+        self.w.select("f1")
+        said = {k: e.said() for k, e in self.w.ui.fields.items() if k.startswith("dim:")}
+        self.assertEqual(sorted(said.values()), [("40 mm", "= alto"), ("60 mm", "= ancho")])
+        self.w.select("f2")
+        e = self.w.ui.fields["distance"]
+        self.assertEqual((e.text(), e.said()), ("grueso", ("8 mm", "= grueso")))
+        e.setText("12,5")
+        self.assertEqual(e.said(), ("12,5 mm", ""))
+        e.setText("nada / 2")
+        self.assertEqual(e.said(), ("", ""))                    # lo que no se puede calcular se lee como se escribió
+
     def test_pull_and_type_and_escape(self):
         self.open()
         n, was = len(self.w.s._undo), self.sk

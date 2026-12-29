@@ -7,10 +7,10 @@ import copy
 import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton,
-                               QScrollArea, QStackedLayout, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QScrollArea, QStackedLayout, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QStyle, QStyleOptionFrame)
 
 import brand_icons as BI
 import fold_panel as FP
@@ -35,6 +35,7 @@ from actions import bind as AB
 from actions import forms as AF
 from forms import colors as CO
 from forms import doc as D
+from forms import draft as DR
 from forms import export as X
 from forms import holes as HO
 from forms import importer as IM
@@ -206,6 +207,47 @@ def written(v) -> str:
     if v is None:
         return ""
     return v if isinstance(v, str) else (f"{v:.4f}".rstrip("0").rstrip(".") or "0").replace(".", ",")
+
+
+class Measure(QLineEdit):
+    """Una medida. Mientras no se escribe, se lee lo que mide («60 mm») y, al lado, de qué sale («= ancho»). `text()` es siempre lo escrito."""
+
+    def __init__(self, value, worth, unit: str = "mm", expr_only: bool = False):
+        super().__init__(written(value))
+        self.worth, self.unit, self.expr_only, self.live = worth, unit, expr_only, ""      # `live` = lo que mide mientras se tira de ella
+
+    def said(self) -> tuple[str, str]:
+        """(lo que mide, de qué sale). («», «») = se enseña lo escrito tal cual."""
+        t = self.text().strip()
+        n = DR.number(t)
+        if not t or n is not None and self.expr_only:
+            return "", ""
+        much = self.live or (written(n) if n is not None else self.worth(t))
+        if not much:
+            return "", ""
+        return much + ({"": "", "°": "°"}.get(self.unit, " " + self.unit)), "" if n is not None else "= " + t
+
+    def now(self, much: str) -> None:
+        self.live = much
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        much, whence = ("", "") if self.hasFocus() else self.said()
+        if not much:
+            return super().paintEvent(e)
+        o = QStyleOptionFrame()
+        self.initStyleOption(o)
+        p = QPainter(self)
+        self.style().drawPrimitive(QStyle.PE_PanelLineEdit, o, p, self)
+        r = self.style().subElementRect(QStyle.SE_LineEditContents, o, self).adjusted(2, 0, -2, 0)
+        fm = self.fontMetrics()
+        p.setPen(self.palette().color(QPalette.Text))
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, much)
+        left = r.adjusted(fm.horizontalAdvance(much) + 10, 0, 0, 0)
+        if whence and left.width() > 24:
+            p.setPen(QColor(T.MUTED))
+            p.drawText(left, Qt.AlignVCenter | Qt.AlignRight, fm.elidedText(whence, Qt.ElideRight, left.width()))
+        p.end()
 
 
 def num_cm3(mm3: float) -> str:
@@ -1276,6 +1318,13 @@ class Ui(QObject):
         k = {"extrude": "push", "import": "cube", "gems": "gem_many", "relief": "text3d", "combine": f.get("op")}.get(f["type"], f["type"])
         return k if k in RI.P else "cube"                      # las que aún no tienen pantalla
 
+    def reads(self, text: str) -> str:
+        """Lo que da una cuenta escrita, o «» si no se puede saber."""
+        try:
+            return written(PA.number(self.v.read(text), self.v._vals()))
+        except (ValueError, KeyError):
+            return ""
+
     def worth(self, v) -> str:
         """Lo que vale ahora una medida, aunque sea una cuenta."""
         try:
@@ -1299,7 +1348,7 @@ class Ui(QObject):
             if kind == "rect":
                 kind, much = TR.shape(self._sketch_now(f))
             if kind:
-                return tr("{} círculos").format(*much) if kind == "circles" else " × ".join(show(x, "") for x in much)
+                return self._shape(kind, much)
             return tr("en una cara") if isinstance(on, dict) else tr({"XY": "en el suelo", "XZ": "de frente", "YZ": "de lado"}[on or "XY"])
         if t == "helper":
             return AX.note(self.v, f)
@@ -1325,6 +1374,21 @@ class Ui(QObject):
             pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
             return pre + self.worth(f.get(key)) + post
         return "×" + self.worth(f["count"]) if "count" in f else ""
+
+    @staticmethod
+    def _shape(kind: str, much: tuple) -> str:
+        return tr("{} círculos").format(*much) if kind == "circles" else " × ".join(show(x, "") for x in much)
+
+    def tree_live(self, fid: str, sk: dict | None) -> None:
+        """La medida de un croquis en su fila, mientras se tira de él. None = otra vez la suya."""
+        todo = [self.tree.topLevelItem(k) for k in range(self.tree.topLevelItemCount())]
+        while todo:
+            it = todo.pop()
+            if it.data(0, Qt.UserRole) == fid:
+                kind, much = TR.shape(sk) if sk else ("", ())
+                it.setText(1, self._shape(kind, much) if kind else self.note(D.get(self.v.part, fid)))
+                return
+            todo += [it.child(k) for k in range(it.childCount())]
 
     def _sketch_now(self, f: dict) -> dict:
         """El croquis con sus cotas ya resueltas, o como está escrito si no se puede."""
@@ -1373,7 +1437,7 @@ class Ui(QObject):
     def _field(self, key: str, text: str, value, unit: str = "mm", empty: str = "") -> None:
         """Una medida que se escribe: un número o una cuenta con parámetros."""
         fid = self.v.sel
-        e = QLineEdit(written(value))
+        e = Measure(value, self.reads, unit)
         e.setPlaceholderText(tr(empty or unit))
         e.setToolTip(tr("Un número o una cuenta con tus parámetros") + (f" ({unit})" if unit else ""))
         was = e.text()
@@ -1511,7 +1575,7 @@ class Ui(QObject):
         self._chosen()
         self.p_lay.addWidget(label("PARÁMETROS", "fmLbl"))
         for name, p in v.part["params"].items():
-            e = QLineEdit(written(p.get("expr", p.get("value"))))
+            e = Measure(p.get("expr", p.get("value")), self.reads, "", True)
             e.editingFinished.connect(lambda e=e, name=name, was=e.text(): e.text() != was and (v.set_param(name, e.text()) or e.setText(was)))
             self._row(name, e)
         box = QWidget()

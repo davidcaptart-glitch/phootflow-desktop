@@ -72,8 +72,8 @@ def turned(m: dict, axis: int, deg: float, vals: dict) -> dict:
 
 
 def _entry(ui, value, unit: str, name: str, done) -> QLineEdit:
-    from forms_panels import written
-    e = QLineEdit(written(value))
+    from forms_panels import Measure
+    e = Measure(value, ui.reads, unit)
     e.setAccessibleName(tr(name))
     e.setToolTip(tr("Un número o una cuenta con tus parámetros") + f" ({unit})")
     was = e.text()

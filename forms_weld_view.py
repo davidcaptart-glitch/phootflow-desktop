@@ -1363,7 +1363,7 @@ class WeldDesk(QObject):
 
     def field(self, key: str, value, use, empty: str = "", tip: str = "Un número o una cuenta con tus parámetros") -> QLineEdit:
         """Una casilla: `use(texto)` al acabar; si no vale, se dice y vuelve lo de antes."""
-        e = QLineEdit(_w().written(value) if value is not None else "")
+        e = _w().Measure(value, self.ui.reads, "", True)
         e.setPlaceholderText(tr(empty or "mm"))
         e.setToolTip(tr(tip))
         was = [e.text()]

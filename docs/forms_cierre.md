@@ -72,6 +72,10 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - **El árbol** (`forms/tree.py`, sin Qt): cada croquis, dentro de la primera operación que sale de él (suelto si un grupo tiene una y no el otro); el ojo de la
   fila activa y desactiva sin cambiar lo elegido. En un ensamblaje, las copias iguales van juntas y las uniones dentro; debajo solo se ve la elegida, las de la
   pieza elegida y las que no se cumplen. Reordenar arrastrando no está (por encargo).
+- **Colores al tirar**: la pieza nueva en su color, lo que se mueve y su cota en verde, la de antes a rayas blancas. Del croquis se rehace la pieza entera en
+  cada paso; si la última vez tardó más de `forms_view.WHOLE_MS`, solo se ve lo que añade o quita, también en el color de la pieza.
+- **Medidas del panel** (`forms_panels.Measure`): se lee lo que mide y de qué sale («60 mm · = ancho»); al entrar a escribir, lo escrito. `text()` es siempre lo
+  escrito.
 - Sin asa: lo pasante (no tiene altura), el diámetro de un agujero con rosca (lo dice la rosca), girar alrededor de un auxiliar y las copias en círculo de la
   pieza entera.
 

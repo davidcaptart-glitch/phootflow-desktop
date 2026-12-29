@@ -348,7 +348,8 @@ class Layer:
         if len(self.sk["constraints"]) <= 80 and not (self.held and self.held["drag"]):
             self._badges(p, cam, w, h, mid, tags)
         if self.held and self.held["drag"]:
-            for e in self.held["drag"].sk["entities"]:         # la forma de antes
+            GP.before(self.c, line)                            # la pieza y la forma de antes
+            for e in self.held["drag"].sk["entities"]:
                 if e["type"] != "point":
                     ln = self.up(polyline(self.held["drag"].sk, e))
                     line(ln, T.CHROME, 4.0)
@@ -475,11 +476,21 @@ class Layer:
             return GZ.show(math.degrees(v or 0.0), "°").replace(" °", "°")
         return {"diameter": "Ø ", "radius": "R "}.get(d["type"], "") + GZ.show(v or 0.0)
 
+    def dim_much(self, d: dict) -> str:
+        """Solo el número, como se escribe en el panel."""
+        v = SE.measure(self.sk, d) or 0.0
+        return f"{math.degrees(v) if d['type'] == 'angle' else v:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+
+    def _moving(self, d: dict) -> bool:
+        """¿Es una de las cotas que cambian con lo que se está tirando?"""
+        was = self.held["drag"].sk if self.held and self.held["drag"] else None
+        return was is not None and abs((SE.measure(self.sk, d) or 0.0) - (SE.measure(was, d) or 0.0)) > 1e-6
+
     def _dim(self, p, cam, w, h, d: dict, mid, tags) -> None:
         """Una cota, con sus líneas de referencia fuera de la forma."""
         from forms_canvas import ACCENT
         on, hov = d["id"] in self.on, d["id"] == self.hov
-        col = ACCENT if on else T.WHITE if hov else T.TECH
+        col = ACCENT if on or self._moving(d) else T.WHITE if hov else T.TECH
         text = self.typed + "▏" if on and self.typed else self.dim_text(d)
         E = [self.ents[i] for i in d["of"]]
         p.setBrush(Qt.NoBrush)
@@ -795,16 +806,17 @@ class SketchMixin:
         fid = self.skt["fid"]
         self.pull(fid, None if got is None else lambda p: SE.put(p, fid, got.sk, got.params))
         L = self.v.open
+        self.ui.tree_live(fid, None if got is None else got.sk)
         for d in L.sk["dims"]:
             w = self.ui.fields.get(f"dim:{d['id']}")
-            if w is not None and isinstance(d["value"], (int, float)) and not w.hasFocus():
-                w.setText(f"{d['value']:g}".replace(".", ","))
+            if w is not None and not w.hasFocus():
+                w.now("" if got is None else L.dim_much(d))
 
     def sketch_pulled(self, name: str, got, was: dict) -> None:
         """Se ha soltado: un paso de deshacer y la pieza se rehace."""
-        self.pull(self.skt["fid"], None)
         if got.why:
             self.ui.say(got.why)
+        self.pull(self.skt["fid"], None, got.sk != was)        # lo que se veía se queda hasta que llega la pieza de verdad
         if got.sk == was:
             self.show_sketch()
             return

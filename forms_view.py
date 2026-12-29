@@ -67,6 +67,9 @@ START = {"draw.as": "part", "circle.by": "d", "polygon.sides": "6", "round.r": "
          "what": "op", "push.op": "auto", **FSV.FLANGE}
 
 
+WHOLE_MS = 400                                                 # una pieza que tarda más no se rehace entera mientras se tira
+
+
 class _Bg(QObject):
     """Lo lento, en un hilo; `done(resultado, error)` llega en el principal."""
     _end = Signal(object)
@@ -446,13 +449,16 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         else:
             self.v.tool_ghost(None)
 
-    def pull(self, fid: str, fn) -> None:
-        """Se está tirando de una medida con el ratón: como `typing`, pero sin esperar a que se pare. Manda lo último; lo de en medio se salta."""
+    def pull(self, fid: str, fn, keep: bool = False) -> None:
+        """Se está tirando de una medida con el ratón: como `typing`, pero sin esperar a que se pare. Manda lo último; lo de en medio se salta.
+        Se ve la pieza entera, en su color; si rehacerla tarda, solo lo que añade o quita. `keep` = al soltar, lo que se ve se queda."""
         self._ask_peek = (fid, fn) if fn else None
         self._chase = bool(fn)
         if fn is None:
             self._peek_stop.set()
-            self.v.tool_ghost(None)
+            if not keep:
+                self.v.tool_ghost(None)
+                self.v.trial_body(None)
         elif not self._peeking:
             self._peek()
 
@@ -468,20 +474,32 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         ask = self._ask_peek
         self._peeking = True
         self._peek_stop.clear()
+        whole = self._chase and (self.s.result or {}).get("ms", 0) <= WHOLE_MS
 
         def go():
+            if whole:
+                r = self.s.trial(lambda p: ask[1](p) and None, self._peek_stop)
+                return r if r.get("mesh") and not r["failed"] else None
             r = self.s.peek(ask[1], ask[0], self._peek_stop)
             got = G.refs({"dir": r["dir"], "tool": {"t": r["tool"]}}, "tool").get("t") if r and r["tool"] else None
             return (*got, r["tool"]["edges"]) if got else None
+
+        def look(got):
+            if whole:
+                if got is not None:                            # si no sale, se queda lo último que salía
+                    self.v.trial_body(got)
+            else:
+                self.v.tool_ghost(got, own=chase)
+        chase = self._chase
 
         def end(got, _err):                                            # lo que no se pueda enseñar se dirá al terminar de escribir
             self._peeking = False
             if ask is self._ask_peek and not self.closed:
                 self._ask_peek = None
-                self.v.tool_ghost(got)
+                look(got)
             elif self._chase and self._ask_peek and not self.closed:  # mientras tanto se ha seguido tirando
                 if got is not None:
-                    self.v.tool_ghost(got)
+                    look(got)
                 self._peek()
         self.bg.run(go, end)
 

@@ -22,7 +22,7 @@ from forms import importer as IM
 from forms import tree as TR
 from forms_assembly_canvas import JOIN, TYPED, AssemblyCanvas
 from forms_pictures import plain
-from forms_panels import ACCENT, Ui, button, label, put, tr, written
+from forms_panels import ACCENT, Measure, Ui, button, label, put, tr, written
 from ui import FlowLayout
 
 TOOLS = (
@@ -829,13 +829,17 @@ class AssemblyUi(Ui):
         n = sum(1 + (it.childCount() if it.isExpanded() else 0) for it in tops)
         t.setFixedHeight(max(1, min(10, n)) * 32 + 6)
 
+    def worth(self, v) -> str:
+        v = v.get("expr", v.get("value")) if isinstance(v, dict) else v
+        return written(v) if not isinstance(v, str) else self.reads(v) or v
+
     def _joint_note(self, j: dict, r) -> str:
         if j["id"] in r.failed:
             return tr("no se cumple")
         if j["type"] == "fixed":
             return tr("fija")
         key = A.VALUE.get(j["type"])
-        return written(j.get(key)) + (" mm" if key == "distance" else "°") if key else tr("eje")
+        return (key and self.worth(j.get(key))) + (" mm" if key == "distance" else "°") if key else tr("eje")
 
     # --- la pieza elegida y sus avisos
     def _piece(self) -> None:
@@ -932,7 +936,7 @@ class AssemblyUi(Ui):
         h.setContentsMargins(8, 4, 4, 4)
         key = A.VALUE.get(j["type"])
         if key:
-            e = QLineEdit(written(j.get(key)))
+            e = Measure(j.get(key), self.reads, "", True)
             e.setFixedWidth(62)
             e.setToolTip(tr("Un número o una cuenta con tus parámetros") + (" (mm)" if key == "distance" else " (°)"))
             e.setAccessibleName(names[jid])

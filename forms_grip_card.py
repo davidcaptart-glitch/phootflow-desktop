@@ -217,10 +217,8 @@ class Grips:
 
     def before(self, line) -> None:
         """La forma de antes, a trazos, mientras se tira."""
-        if self.held and self.held["moved"] and len(self.c.shown.lines) <= 400:
-            for ln in self.c.shown.lines:
-                line(ln, T.CHROME, 3.4)
-                line(ln, T.WHITE, 1.2, Qt.DashLine)
+        if self.held and self.held["moved"]:
+            GP.before(self.c, line)
 
 
 class JoinGrips(Grips):

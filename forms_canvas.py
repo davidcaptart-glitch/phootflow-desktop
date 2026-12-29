@@ -103,6 +103,7 @@ class FormsViewer(SceneViewer):
         self.blank = None                    # el bruto del láser alrededor de la pieza (`forms_laser_view`)
         self.balance = None                   # el centro de gravedad: {at, text, soft} (`forms_mass_ui`)
         self.skins: dict = {}                 # «Ver materiales»: {cuerpo: (material, texturas)}
+        self.typed_own = False                # lo que se ve encima es la pieza nueva, no una herramienta
         self._lines0 = None                   # sus líneas de verdad, mientras se prueba otro largo
         self.skel = None                      # lo de una pieza soldada (`forms_weld_canvas.Layer`)
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
@@ -589,23 +590,26 @@ class FormsViewer(SceneViewer):
             self.sc["nodes"] += self._aside
             self._aside = []
         else:
-            mine = [n for n in self.sc["nodes"] if n["id"] == self.shown.oid or str(n["id"]).startswith("body-")]
+            mine = [n for n in self.sc["nodes"] if self.shown and n["id"] == self.shown.oid or str(n["id"]).startswith("body-")]
             self._aside += mine
             self.sc["nodes"] = [n for n in self.sc["nodes"] if n not in mine]
             mat = SC.add_material(self.sc, SC.material(color=self.color))
+            self.typed_own = True
             SC.add_object(self.sc, SC.prim(new.pos, new.tri, new.nrm, mat=mat), "Prueba", G.ZUP, oid="ghost-typed")
         self._dirty = True
         self.update()
 
-    def tool_ghost(self, m) -> None:
-        """La herramienta de lo que se está escribiendo, encima de la pieza: (puntos, normales, triángulos, aristas) o None."""
+    def tool_ghost(self, m, own: bool = False) -> None:
+        """La herramienta de lo que se está escribiendo, encima de la pieza: (puntos, normales, triángulos, aristas) o None. `own` = en el
+        color de la pieza: se está tirando de ella."""
         self.typed_lines = m[3] if m is not None else []
         if not self.sc:
             return
         had = len(self.sc["nodes"])
         self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-typed"]
         if m is not None:
-            mat = SC.add_material(self.sc, SC.material(color=T.WARN, opacity=0.45, alpha="blend"))
+            mat = SC.add_material(self.sc, SC.material(color=self.color if own else T.WARN, opacity=0.7 if own else 0.45, alpha="blend"))
+            self.typed_own = own
             pos, nrm = np.asarray(m[0], float), np.asarray(m[1], float)      # un pelo por fuera: encima justo de la pieza saldría a rayas
             pos = pos + nrm * 8e-4 * float(np.linalg.norm(np.ptp(pos, axis=0)))
             SC.add_object(self.sc, SC.prim(pos, m[2], nrm, mat=mat), "Herramienta", G.ZUP, oid="ghost-typed")
@@ -1194,6 +1198,9 @@ class FormsViewer(SceneViewer):
                     line(ln, ACCENT, 2.0)
         if self._push:
             self._over_push(p, cam, w, h, line, fill)
+        own = self.typed_own or bool(self._aside)
+        for ln in self.typed_lines if own else ():             # las aristas de la pieza nueva, por debajo de las rayas de la de antes
+            line(ln, T.CHROME, 1.2)
         if self.open:
             self.open.over(p, cam, w, h, line, dot)
         self._over_draft(p, cam, w, h, line, dot)
@@ -1206,7 +1213,8 @@ class FormsViewer(SceneViewer):
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
         for ln in self.typed_lines:
-            line(ln, T.WARN if not (self.grips and self.grips.held) else T.CHROME, 2.0 if not (self.grips and self.grips.held) else 1.2)
+            if not own:
+                line(ln, T.WARN, 2.0)
         if self.open:
             self.open.top(p, cam, w, h)
         if self.grips and self.shown:

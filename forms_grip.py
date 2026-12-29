@@ -89,3 +89,11 @@ def label(p, w: float, h: float, at, text: str, color, sub: str = "", why: str =
         p.setPen(QColor(T.DANGER_TEXT if why else T.TEXT_SOFT))
         p.drawText(QRectF(x, y + 24, wide, 18), Qt.AlignCenter, lines[1])
     p.setBrush(Qt.NoBrush)
+
+
+def before(canvas, line) -> None:
+    """La pieza de antes, a rayas blancas, mientras se tira."""
+    if canvas.shown and len(canvas.shown.lines) <= 400:
+        for ln in canvas.shown.lines:
+            line(ln, T.CHROME, 3.4)
+            line(ln, T.WHITE, 1.2, Qt.DashLine)
