@@ -50,9 +50,10 @@ class Tirar(unittest.TestCase):
         d = SE.Drag(p, f, lines(p, f)[1])
         s = 1 if d.n[0] > 0 else -1
         d.to(-50 * s)
-        got = d.to(-70 * s)
+        got = d.to(-70 * s, 1)
         self.assertIn("sin largo", got.why)
-        self.assertEqual(box(got.sk), [0, 0, 10, 40])                        # se queda en lo último que cabía
+        self.assertEqual(box(got.sk), [0, 0, 1, 40])                         # se queda en lo último que cabía
+        self.assertEqual((box(d.to(-30 * s, 1).sk), d.last.why), ([0, 0, 30, 40], ""))      # y al volver, sigue
 
     def test_a_corner_and_typing(self):
         p, f = rect()

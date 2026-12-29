@@ -14,6 +14,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+import forms_grip as GP
 import settings_link as SL
 import theme as T
 from forms import doc as D
@@ -31,6 +32,7 @@ KEEP = ("select", *DRAWS, *TOUCH)                              # con estas en la
 GLYPH = {"horizontal": "–", "vertical": "|", "parallel": "∥", "perpendicular": "⊥", "tangent": "T", "equal": "=", "midpoint": "M", "concentric": "◎",
          "symmetric": "S", "fixed": "", "coincident": "•", "point_on": "×"}
 DIM = "#434854"                                                # la pieza, atenuada
+STEP = 1.0                                                     # mm: el imán al tirar
 NEAR = 9                                                       # px
 
 
@@ -60,6 +62,7 @@ class Layer:
         self.where = {"kind": "plane", "frame": frame, "ref": None, "names": [], "sketch": fid}
         self.on: list[str] = []                                # lo elegido: entidades, cotas y restricciones
         self.hov, self.typed, self.tags = "", "", {}
+        self.held: dict | None = None                          # lo que se está arrastrando
         self.set({**M.new_sketch()}, None)
 
     def set(self, sk: dict, rep) -> None:
@@ -91,6 +94,21 @@ class Layer:
         from forms import gestures as G
         ray = self.c._part_ray(x, y)
         return G.on_plane(self.frame, *ray) if ray else None
+
+    def pulled_to(self, x, y):
+        """Lo mismo, desde la vista donde se cogió, aunque el ratón se salga de ella. None = más allá del horizonte."""
+        from forms_canvas import TO
+        i = self.held["pane"]
+        a, b, w, h = self.c._rect(i)
+        o, v = self.c.layout3d.cams[i].ray(x - a, y - b, w, h)
+        o, v = TO @ o, TO @ v
+        n = np.cross(self.frame["x"], self.frame["y"])
+        k = float(v @ n)
+        s = float((np.array(self.frame["o"], float) - o) @ n) / k if abs(k) > 1e-9 * float(np.linalg.norm(v)) else -1.0
+        if s <= 0:
+            return None
+        q = o + v * s - np.array(self.frame["o"], float)
+        return float(q @ np.array(self.frame["x"], float)), float(q @ np.array(self.frame["y"], float))
 
     def hit(self, x, y) -> str:
         """Lo que se toca: un rótulo, un punto o una línea."""
@@ -127,6 +145,78 @@ class Layer:
             elif e["type"] in SE.ROUND:
                 out.append(("center", M.xy(self.sk, e["c"])))
         return out
+
+    # --- tirar
+    def press(self, x, y) -> bool:
+        """Coge lo que hay debajo. False = no hay nada suyo: el ratón mueve la vista."""
+        if self.held:                                          # había quedado cogido, con una medida a medio escribir
+            self.drop()
+        k = self.hit(x, y)
+        if self.c.work != "select" or k not in self.ents:
+            return False
+        self.held = {"id": k, "at": self.on_plane(x, y), "drag": None, "got": None, "was": (self.sk, self.rep), "dead": False, "xy": (x, y), "free": False, "pane": self.c.layout3d.at(x, y, self.c.width(), self.c.height())}
+        return True
+
+    def move(self, x, y, free: bool) -> None:
+        """Tira hasta ahí; `free` = sin imán (Ctrl)."""
+        H = self.held
+        if H is None or H["dead"] or self.typed:
+            return
+        if H["drag"] is None and (abs(x - H["xy"][0]) + abs(y - H["xy"][1]) < 5 or self.v.busy and not self.v._typed):
+            return
+        p = self.pulled_to(x, y)
+        if p is None or H["at"] is None:
+            return
+        if H["drag"] is None:
+            try:
+                H["drag"] = SE.Drag(self.v.part, self.fid, H["id"], self.v.s.doc["params"])
+            except (SE.SketchError, PA.ParamError) as e:
+                H["dead"] = True
+                self.c.said.emit(claro(e))
+                return
+            self.on = [H["id"]]
+        D_, a = H["drag"], H["at"]
+        if D_.kind == "line":
+            t = (p[0] - a[0]) * D_.n[0] + (p[1] - a[1]) * D_.n[1]
+        elif D_.kind == "point":
+            t = (p[0] - a[0], p[1] - a[1])
+        else:
+            c = M.xy(D_.sk, D_.e["c"])
+            t = math.dist(p, c) - math.dist(a, c)
+        H["free"] = free or not self.c.magnet
+        got = H["got"] = D_.to(t, 0.0 if H["free"] else STEP)
+        self.set(got.sk, self.rep)
+        self.v.sketch_pulling(got)
+        self.c._tell()
+        self.c.update()
+
+    def release(self) -> None:
+        H = self.held
+        if H is None or self.typed:                            # se está escribiendo la medida: Intro la pone y Esc lo deja
+            return
+        self.held = None
+        if H["drag"] is None:
+            if not H["dead"]:
+                self.click(*H["xy"], False)
+            return
+        self._put(H, H["got"])
+
+    def _put(self, H: dict, got) -> None:
+        """Lo arrastrado, a la receta: un solo paso."""
+        name = {"point": "Mover un punto", "line": "Mover una línea"}.get(H["drag"].kind, "Cambiar un radio")
+        self.sk, self.rep = H["was"]
+        self.v.sketch_pulled(name, got, H["drag"].sk)
+
+    def drop(self) -> bool:
+        """Suelta sin cambiar nada: queda como antes de tirar."""
+        H, self.held, self.typed = self.held, None, ""
+        if H is None:
+            return False
+        self.set(*H["was"])
+        self.v.sketch_pulling(None)
+        self.c._tell()
+        self.c.update()
+        return True
 
     # --- ratón: lo llama el lienzo; True = es suyo
     def look(self, x, y) -> None:
@@ -168,6 +258,20 @@ class Layer:
                 self.v.finish_sketch()
                 return True
             return False
+        if self.held and self.held["drag"] and (k == Qt.Key_Escape or enter and self.typed):
+            if k == Qt.Key_Escape:
+                self.drop()
+                return True
+            H, text = self.held, self.typed
+            try:
+                v = self.v.read(text)
+                got = H["drag"].typed(v, PA.number(v, self.v._vals()))
+            except (SE.SketchError, PA.ParamError, ValueError) as err:
+                self.c.said.emit(claro(err))
+                return True
+            self.held, self.typed = None, ""
+            self._put(H, got)
+            return True
         if k == Qt.Key_Escape:
             if self.typed:
                 self.typed = ""
@@ -206,6 +310,9 @@ class Layer:
     def lead_name(self) -> str:
         """Cómo se llama lo que cambiaría al escribir para lo elegido."""
         k = self.target()
+        if self.held and self.held["drag"]:
+            d = self.held["drag"].lead
+            return SE.name_of(self.sk, d) if d else "Medida"
         d = next((d for d in self.sk["dims"] if d["id"] == k), None)
         if d is None and k:
             try:
@@ -238,17 +345,76 @@ class Layer:
         for d in self.sk["dims"]:
             if d.get("driving"):
                 self._dim(p, cam, w, h, d, mid, tags)
-        if len(self.sk["constraints"]) <= 80:
+        if len(self.sk["constraints"]) <= 80 and not (self.held and self.held["drag"]):
             self._badges(p, cam, w, h, mid, tags)
+        if self.held and self.held["drag"]:
+            for e in self.held["drag"].sk["entities"]:         # la forma de antes
+                if e["type"] != "point":
+                    ln = self.up(polyline(self.held["drag"].sk, e))
+                    line(ln, T.CHROME, 4.0)
+                    line(ln, T.WHITE, 1.6, Qt.DashLine)
+            return
+        self._grip(p, cam, w, h)
         hint = self.hint()
         if hint:
             self._label(p, w, h, self.px(cam, w, h, [self._middle(hint[0])]), hint[1], T.SNAP, up=26)
+
+    def dirs(self, cam, w, h, eid: str, at) -> list:
+        """Hacia dónde tira en la pantalla, desde el punto `at` del croquis."""
+        e = self.ents[eid]
+        if e["type"] == "point":
+            u = ((1.0, 0.0), (0.0, 1.0))
+        elif e["type"] == "line":
+            a, b = M.xy(self.sk, e["a"]), M.xy(self.sk, e["b"])
+            u = ((-(b[1] - a[1]), b[0] - a[0]),)
+        else:
+            c = M.xy(self.sk, e["c"])
+            u = ((at[0] - c[0], at[1] - c[1]),)
+        out = []
+        for v in u:
+            n = max(math.hypot(*v), 1e-12)
+            q = self.px(cam, w, h, [at, (at[0] + v[0] / n * 1e-2, at[1] + v[1] / n * 1e-2)])
+            if q is not None:
+                out.append(tuple(q[1] - q[0]))
+        return out
+
+    def _grip(self, p, cam, w, h) -> None:
+        """El asa de lo que se toca o está elegido."""
+        from forms_canvas import ACCENT
+        if self.c.work != "select":
+            return
+        k = self.hov if self.hov in self.ents else self.on[0] if len(self.on) == 1 and self.on[0] in self.ents else ""
+        if k and self.ents[k]["type"] in ("line", "point", *SE.ROUND):
+            at = self._middle(k)
+            q = self.px(cam, w, h, [at])
+            if q is not None:
+                GP.paint(p, q[0], ACCENT, "over" if k == self.hov else "", self.dirs(cam, w, h, k, at))
+
+    def top(self, p, cam, w, h) -> None:
+        """Lo último, por encima de todo: el asa cogida y su medida."""
+        from forms_canvas import ACCENT, GZ
+        H = self.held
+        if H is None or H["drag"] is None:
+            return
+        at = self._middle(H["id"])
+        q = self.px(cam, w, h, [at])
+        got = H["got"]
+        if q is None or got is None:
+            return
+        GP.paint(p, q[0], ACCENT, "held", self.dirs(cam, w, h, H["id"], at), bool(got.why))
+        if self.typed:
+            text = self.typed + "▏"
+        elif got.value is not None:
+            text = got.pre + GZ.show(got.value)
+        else:
+            text = f"{GZ.show(at[0], '')} · {GZ.show(at[1])}"
+        GP.label(p, w, h, q[0], text, ACCENT, "" if H["free"] else tr("Imán: 1 mm"), got.why)
 
     def hint(self) -> tuple[str, str] | None:
         """Junto a lo que aún se mueve: qué hacer con ello."""
         loose = [k for k in self.lines if k in self.free and not self.ents[k].get("construction")]
         k = next((k for k in (self.hov, *self.on) if k in loose), loose[0] if len(loose) == 1 and not self.on else "")
-        return (k, tr("Sin medida: elígela y escríbela")) if k and not self.typed and self.c.work == "select" else None
+        return (k, tr("Sin medida: tira de ella o escríbela")) if k and not self.typed and self.c.work == "select" else None
 
     def _middle(self, eid: str):
         e = self.ents.get(eid)
@@ -616,11 +782,33 @@ class SketchMixin:
             self.ui.sk_head.put("")
             return
         L = Layer(self.v, self, k["fid"], frame)
+        if old and old.held:                                   # se está tirando: lo de fuera no le quita la mano
+            return
         L.on = old.on if old else []
         L.set(*SE.look(D.get(self.part, k["fid"])["sketch"], self._vals()))
         self.v.open = L
         self.ui.place()
         self.v.update()
+
+    def sketch_pulling(self, got) -> None:
+        """Mientras se tira: la herramienta de su operación sigue al ratón, en su hilo y sin rehacer la pieza; y sus medidas, en el panel."""
+        fid = self.skt["fid"]
+        self.pull(fid, None if got is None else lambda p: SE.put(p, fid, got.sk, got.params))
+        L = self.v.open
+        for d in L.sk["dims"]:
+            w = self.ui.fields.get(f"dim:{d['id']}")
+            if w is not None and isinstance(d["value"], (int, float)) and not w.hasFocus():
+                w.setText(f"{d['value']:g}".replace(".", ","))
+
+    def sketch_pulled(self, name: str, got, was: dict) -> None:
+        """Se ha soltado: un paso de deshacer y la pieza se rehace."""
+        self.pull(self.skt["fid"], None)
+        if got.why:
+            self.ui.say(got.why)
+        if got.sk == was:
+            self.show_sketch()
+            return
+        self.sketch_change(name, got.sk, got.params)
 
     def sketch_chosen(self) -> None:
         enable(self.ui)
@@ -634,6 +822,9 @@ class SketchMixin:
     # --- cambiar
     def sketch_change(self, name: str, sk: dict, params: dict | None = None) -> bool:
         """El croquis nuevo, a la receta: un paso de deshacer, y la pieza se rehace."""
+        if self.busy and not self._typed:                       # algo se está rehaciendo todavía: en cuanto acabe
+            QTimer.singleShot(60, self, lambda: self.skt and self.sketch_change(name, sk, params))
+            return True
         fid, L = self.skt["fid"], self.v.open
         had = {f["feature"] for f in self.s.failed}
         L.set(*SE.look(sk, self._vals() if params is None else PA.resolve({**self.s.doc["params"], **params})))
@@ -726,8 +917,9 @@ class SketchMixin:
         self._sketch_try(name, go)
 
     def sketch_aux(self) -> bool:
-        """Lo elegido pasa a ser auxiliar, o vuelve."""
-        mine = [k for k in self._on() if k in self.v.open.lines]
+        """Lo elegido pasa a ser auxiliar, o vuelve. Sin nada elegido, todo el croquis, si aún no hace volumen."""
+        L = self.v.open
+        mine = [k for k in self._on() if k in L.lines] or [k for k in L.lines if not any(f.get("sketch") == L.fid for f in self.part["features"])]
         if not mine:
             return False
 

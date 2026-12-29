@@ -497,7 +497,7 @@ class Ui(QObject):
         self.apply_btn.setVisible(self.v.tool in APPLY and not self._made())
         what = HO.label(self.v.hole["thread"]) if self.v.tool == "hole" and self.v.hole["thread"] else ""
         first = not getattr(self, "empty", self.opt_box).isHidden() and hasattr(self, "empty")
-        now = (self.v.tool, self._made(), what, first, self.weld and self.weld.on and self.weld.tab, [self.helper_choices(k) for k in want])
+        now = (self.v.tool, bool(getattr(self.v, "skt", None)), self._made(), what, first, self.weld and self.weld.on and self.weld.tab, [self.helper_choices(k) for k in want])
         if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != now:
             self._opt_tool = now
             while self.opt_lay.count():
@@ -510,7 +510,7 @@ class Ui(QObject):
             if self.v.tool == "unfold":
                 self.sheet_hint = label("", "fmHint", False)
                 self.opt_lay.addWidget(self.sheet_hint)
-            hint = self.weld.hint() if self.weld and self.weld.on else "" if self._made() else "Toca una línea o una cota y escribe su medida" if self.v.tool == "select" and getattr(self.v, "skt", None) else HINT.get(self.v.tool, "")
+            hint = self.weld.hint() if self.weld and self.weld.on else "" if self._made() else "Tira de una línea o un punto, o escribe su medida" if self.v.tool == "select" and getattr(self.v, "skt", None) else HINT.get(self.v.tool, "")
             if hint:
                 self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else hint, "fmHint", False))
             if what:

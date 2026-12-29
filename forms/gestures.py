@@ -161,8 +161,9 @@ def _owner(doc: dict, face: dict) -> tuple[dict | None, str]:
 def _add_to(doc: dict, f: dict, key: str, delta: float) -> None:
     """Suma a una medida. Si es un parámetro con número, cambia el parámetro; si es una cuenta, añade la suma."""
     v = f[key]
-    if isinstance(v, str) and "value" in doc["params"].get(v.strip(), {}):
-        D.set_param(doc, v.strip(), _tidy(doc["params"][v.strip()]["value"] + delta))
+    name = (v if isinstance(v, str) else v.get("expr", "") if isinstance(v, dict) else "").strip()
+    if "value" in doc["params"].get(name, {}):
+        D.set_param(doc, name, _tidy(doc["params"][name]["value"] + delta))
     elif isinstance(v, (str, dict)):
         text = v if isinstance(v, str) else v["expr"]
         f[key] = f"({text}) {'+' if delta >= 0 else '-'} {_tidy(abs(delta))!r}"

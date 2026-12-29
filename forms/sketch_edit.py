@@ -27,7 +27,7 @@ NEED = {"horizontal": "una línea, o dos puntos", "vertical": "una línea, o dos
         "tangent": "una línea y un círculo o un arco, o dos de estos", "equal": "dos líneas, o dos círculos", "midpoint": "un punto y una línea",
         "concentric": "dos círculos o arcos", "symmetric": "dos puntos y la línea que hace de espejo", "fixed": "un punto, una línea o un círculo",
         "coincident": "dos puntos", "point_on": "un punto y una línea o un círculo"}
-MANY = 40                                                      # con más cotas no se prueban de dos en dos
+MANY = 40                                                      # cotas que se prueban, las más cercanas; en un croquis muy grande, menos
 
 
 class SketchError(ValueError):
@@ -161,8 +161,8 @@ class Drag:
         size = max((abs(v) for e in self.sk["entities"] if e["type"] == "point" for v in e["p"]), default=1.0)
         size = max(size, *(e["r"] for e in self.sk["entities"] if e["type"] == "circle"), 1.0)
         h = 1e-3 * size
-        dims = [d["id"] for d in self.sk["dims"] if d.get("driving") and d["type"] in SO.DIMS]
-        tests = [[]] + [[d] for d in dims] + ([list(p) for p in itertools.combinations(dims, 2)] if len(dims) <= MANY and self.kind == "point" else [])
+        dims = self._near()
+        tests = [[]] + [[d] for d in dims] + ([list(p) for p in itertools.combinations(dims[:12], 2)] if self.kind == "point" else [])
         mine = set(points_of(self.e))
         for only in (None, 0, 1) if self.kind == "point" else (None,):
             self.only, best = only, None
@@ -181,6 +181,17 @@ class Drag:
             if best:
                 return best[1], {i: self._rates(i, h) for i in best[1]}
         raise SketchError("Eso está sujeto por sus restricciones: quita antes una")
+
+    def _near(self) -> list[str]:
+        """Las cotas que podrían ceder, de la más cercana a lo que se arrastra a la más lejana."""
+        far, edge, k = {}, {self.eid, *points_of(self.e)}, 0
+        while edge:
+            far.update(dict.fromkeys(edge, k))
+            k += 1
+            edge = {q for e in self.sk["entities"] if e["type"] != "point" and (e["id"] in edge or edge & set(points_of(e))) for q in (e["id"], *points_of(e))} - set(far)
+        dims = [d for d in self.sk["dims"] if d.get("driving") and d["type"] in SO.DIMS]
+        dims.sort(key=lambda d: min(far.get(i, k) for i in d["of"]))
+        return [d["id"] for d in dims[:max(6, min(MANY, 6000 // len(self.sk["entities"])))]]
 
     def _rates(self, did: str, h: float) -> tuple:
         """Cuánto cambia esa cota por mm tirado (para un punto, por mm en x y en y)."""
@@ -229,6 +240,22 @@ class Drag:
     # --- tirar y escribir
     def to(self, t, step: float = 0.0) -> Got:
         """Tirar `t`. Con `step`, lo que se redondea es la medida que cambia, no el sitio del ratón."""
+        got = self._to(t, step)
+        if got.why and self.kind != "point" and len(self.sk["entities"]) < 400:        # justo hasta donde cabe, aunque el ratón vaya deprisa
+            why, lo, hi = got.why, self.good, t
+            for _i in range(12):
+                mid = (lo + hi) / 2
+                lo, hi = (lo, mid) if self._broken(self._solve(mid, self.release)) else (mid, hi)
+            for back in (0.0, 0.75 * step):                      # si al redondear ya no cabe, el paso de antes
+                got = self._to(lo - math.copysign(back, t), step)
+                if not got.why:
+                    break
+            got = self.last = Got(**{**got.__dict__, "why": why})
+        return got
+
+    good = 0.0
+
+    def _to(self, t, step: float) -> Got:
         if self.kind == "point":
             t = [float(t[0]), float(t[1])]
             if step:
@@ -251,6 +278,7 @@ class Drag:
             return self.last
         try:
             self.last = self._done(got, self.params, exact)
+            self.good = t
         except (SketchError, PA.ParamError) as e:
             self.last = Got(**{**self.last.__dict__, "why": str(e)})
         return self.last

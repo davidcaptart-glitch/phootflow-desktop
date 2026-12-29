@@ -53,6 +53,16 @@ motor, y no 0,15; y las tarjetas llevan dibujos planos.
 
 Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de partida, no una norma.
 
+## El croquis abierto y tirar de él (D-507, D-508)
+
+- **Abrirlo**: doble clic en la pieza, en su cara o en su croquis del árbol; al dibujar uno nuevo se queda abierto. Azul = con medida; amarillo a rayas =
+  todavía se mueve. Intro termina, Esc cancela (Ctrl+Y recupera lo cancelado). Lo que se dibuja con él abierto va dentro. Motor: `forms/sketch_edit.py`;
+  ventana: `forms_sketch_card.py` (`SketchMixin`, sus funciones son las que se llaman desde fuera).
+- **Tirar**: de una línea, un punto, un círculo o un arco. Cede la cota que lo sujetaba (la que menos mueve lo demás); si es un parámetro, cambia el
+  parámetro. Imán de 1 mm (Ctrl lo quita), Esc deja todo igual, un arrastre es un Ctrl+Z. Mientras se tira se ve la herramienta de su operación; la pieza se
+  rehace al soltar. Si algo que se apoya en ello deja de caber, se dice y sale en el árbol. Elipses y curvas libres no se tiran.
+- El asa común es `forms_grip.py`.
+
 ## Lo que falta
 
 - **Necesitan lámina**: engranajes, ajuste entre piezas, hélice, inclinar caras y escalar.

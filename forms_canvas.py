@@ -579,7 +579,9 @@ class FormsViewer(SceneViewer):
         self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-typed"]
         if m is not None:
             mat = SC.add_material(self.sc, SC.material(color=T.WARN, opacity=0.45, alpha="blend"))
-            SC.add_object(self.sc, SC.prim(m[0], m[2], m[1], mat=mat), "Herramienta", G.ZUP, oid="ghost-typed")
+            pos, nrm = np.asarray(m[0], float), np.asarray(m[1], float)      # un pelo por fuera: encima justo de la pieza saldría a rayas
+            pos = pos + nrm * 8e-4 * float(np.linalg.norm(np.ptp(pos, axis=0)))
+            SC.add_object(self.sc, SC.prim(pos, m[2], nrm, mat=mat), "Herramienta", G.ZUP, oid="ghost-typed")
         elif len(self.sc["nodes"]) == had:
             return
         self._dirty = True
@@ -700,6 +702,11 @@ class FormsViewer(SceneViewer):
     def mousePressEvent(self, e) -> None:
         x, y, lay, w, h = e.position().x(), e.position().y(), self.layout3d, self.width(), self.height()
         i = lay.at(x, y, w, h)
+        if self.open and e.button() == Qt.LeftButton and not self._press and i is not None and not lay.splitter(x, y, w, h) and self.ready \
+                and not e.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier) and self.open.press(x, y):
+            self.set_active(i)
+            self._press = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False, "open": True}
+            return
         if e.button() != Qt.LeftButton or self._press or i is None or lay.splitter(x, y, w, h) or not self.ready \
                 or self.work in LOOK:
             return super().mousePressEvent(e)
@@ -734,6 +741,8 @@ class FormsViewer(SceneViewer):
     def mouseMoveEvent(self, e) -> None:
         x, y, p = e.position().x(), e.position().y(), self._press
         free = not e.modifiers() & Qt.ControlModifier
+        if p and p.get("open"):
+            return self.open.move(x, y, not free) if self.open else None
         if p and p.get("stamp"):
             return self.stamp.move(x, y, not free) if self.stamp else None
         if p and p.get("mine"):
@@ -806,6 +815,8 @@ class FormsViewer(SceneViewer):
         if e.button() != p["button"]:
             return
         self._press = None
+        if p.get("open"):
+            return self.open.release() if self.open else None
         if p.get("stamp"):
             return self.stamp.release() if self.stamp else None
         if self._push:
@@ -1157,6 +1168,8 @@ class FormsViewer(SceneViewer):
             dot(at, T.DANGER, 5.0)
         for ln in self.typed_lines:
             line(ln, T.WARN, 2.0)
+        if self.open:
+            self.open.top(p, cam, w, h)
         for ln in self.promised:
             line(ln, ACCENT, 1.4, Qt.DashLine)
         if self.promised and self.promise_say[0]:

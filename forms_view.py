@@ -443,6 +443,18 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         else:
             self.v.tool_ghost(None)
 
+    def pull(self, fid: str, fn) -> None:
+        """Se está tirando de una medida con el ratón: como `typing`, pero sin esperar a que se pare. Manda lo último; lo de en medio se salta."""
+        self._ask_peek = (fid, fn) if fn else None
+        self._chase = bool(fn)
+        if fn is None:
+            self._peek_stop.set()
+            self.v.tool_ghost(None)
+        elif not self._peeking:
+            self._peek()
+
+    _chase = False
+
     def _peek(self) -> None:
         """Enseña la herramienta con lo escrito, encima de la pieza de ahora. La pieza se rehace al terminar de escribir."""
         if self._ask_peek is None or self.closed or not self.has_engine:
@@ -464,6 +476,10 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             if ask is self._ask_peek and not self.closed:
                 self._ask_peek = None
                 self.v.tool_ghost(got)
+            elif self._chase and self._ask_peek and not self.closed:  # mientras tanto se ha seguido tirando
+                if got is not None:
+                    self.v.tool_ghost(got)
+                self._peek()
         self.bg.run(go, end)
 
     def _owe(self, what: str) -> None:

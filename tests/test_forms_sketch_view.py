@@ -2,7 +2,8 @@
 import unittest
 
 import tests._qt_env  # noqa: F401
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 
 from forms import doc as D
@@ -131,6 +132,100 @@ class Croquis(Base):
         self.w.cancel_sketch()                                  # cancelar deja el dibujo, que es de antes de abrirlo
         self.idle()
         self.assertEqual(self.types, ["sketch", "extrude", "sketch"])
+
+
+    # --- tirar
+    def drag(self, a, b, keys="", mod=Qt.NoModifier, drop=True):
+        p, q = self.at(a), self.at(b)
+        QTest.mouseMove(self.v, p)
+        QTest.mousePress(self.v, Qt.LeftButton, Qt.NoModifier, p)
+        for k in (0.3, 0.7, 1.0):
+            self.move(p + (q - p) * k, mod)
+        if keys:
+            QTest.keyClicks(self.v, keys)
+        if drop:
+            QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, q)
+
+    def move(self, at, mod=Qt.NoModifier):
+        at = QPointF(at)
+        self.v.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, at, self.v.mapToGlobal(at), Qt.NoButton, Qt.LeftButton, mod))
+
+    def dims(self):
+        return [d["value"] for d in self.sk["dims"]]
+
+    def test_pull_a_line(self):
+        self.open()
+        n = len(self.w.s._undo)
+        self.drag((60, 20, 0), (75.2, 20, 0), drop=False)
+        got = self.v.open.held["got"]
+        self.assertEqual((got.value, got.why), (75, ""))
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-3)       # aún no se ha rehecho nada
+        self.assertTrue(wait(until=lambda: any(q["id"] == "ghost-typed" for q in self.v.sc["nodes"])))      # pero se ve cómo queda
+        self.move(self.at((75.2, 20, 0)))                       # Qt repite por su cuenta el último sitio que le dio QTest
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((75, 20, 0)))
+        self.idle()
+        self.assertEqual(len(self.w.s._undo), n + 1)
+        self.assertAlmostEqual(self.vol, 75 * 40 * 8, delta=1e-3)
+        self.assertEqual(self.w.part["params"]["ancho"]["value"], 75)   # su medida era un parámetro: cambia él
+        self.w.undo()
+        self.idle()
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-3)
+
+    def test_pull_and_type_and_escape(self):
+        self.open()
+        n, was = len(self.w.s._undo), self.sk
+        self.drag((60, 20, 0), (75, 20, 0), drop=False)
+        self.key(Qt.Key_Escape)
+        self.assertIsNone(self.v.open.held)
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((75, 20, 0)))
+        self.idle()
+        self.assertEqual((len(self.w.s._undo), self.sk), (n, was))
+        self.assertIsNotNone(self.w.skt)
+        self.drag((60, 20, 0), (70, 20, 0), keys="82,5")
+        self.key(Qt.Key_Return)
+        self.idle()
+        self.assertEqual(len(self.w.s._undo), n + 1)
+        self.assertAlmostEqual(self.vol, 82.5 * 40 * 8, delta=1e-3)
+
+    def test_pull_a_corner_and_the_limit(self):
+        self.open()
+        self.drag((60, 40, 0), (66, 47, 0))
+        self.idle()
+        self.assertAlmostEqual(self.vol, 66 * 47 * 8, delta=1e-3)
+        n = len(self.w.s._undo)
+        self.drag((66, 20, 0), (20, 20, 0), drop=False)
+        self.move(self.at((-15, 20, 0)))
+        self.assertIn("sin largo", self.v.open.held["got"].why)
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((-15, 20, 0)))
+        self.idle()
+        self.assertEqual(len(self.w.s._undo), n + 1)
+        self.assertAlmostEqual(self.vol, 1 * 47 * 8, delta=1e-3)       # lo último que cabía
+        self.assertIn("sin largo", " ".join(self.said))
+
+    def test_pull_a_circle_and_ctrl_takes_the_magnet_off(self):
+        self.w.change("Círculo", lambda p: D.add(p, "extrude", sketch=G.draw_circle(p, "XY", (100, 20), 10), op="add", distance=8))
+        self.idle()
+        self.w.ui.fit()
+        self.w.open_sketch(self.w.part["features"][2]["id"])
+        self.idle()
+        self.drag((100, 10, 0), (100, 6.3, 0), mod=Qt.ControlModifier)
+        self.idle()
+        d = self.w.part["features"][2]["sketch"]["dims"][0]["value"]
+        self.assertAlmostEqual(d, 27.4, delta=0.8)
+        self.assertNotEqual(d, round(d))
+
+    def test_what_leans_on_it_is_told(self):
+        """Un redondeo que ya no cabe no se rompe en silencio."""
+        self.w.set_tool("fillet")
+        self.w.change("Redondeo", lambda p: D.add(p, "fillet", radius=15, edges=[dict(e["ref"]) for e in self.v.shown.edges if abs(e["mid"][2] - 4) < .1]))
+        self.idle()
+        self.assertEqual(self.w.s.failed, [])
+        self.w.set_tool("select")
+        self.open()
+        self.drag((60, 20, 0), (22, 20, 0))
+        self.idle()
+        self.assertTrue(self.w.s.failed)
+        self.assertTrue(any("edondeo" in t for t in self.said))
 
 
 for _n in [n for n in dir(Base) if n.startswith("test_")]:        # las de siempre ya se pasan en su archivo
