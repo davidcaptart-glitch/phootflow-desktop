@@ -68,6 +68,36 @@ class Edits(FrameCase):
         self.assertTrue(d.blank.isVisible() and d.blank.go.isVisible())
         self.assertFalse(d.row.isVisible() or d.panel.isVisible())       # sin foto, ni herramientas ni capas
 
+    def test_icons_with_their_name(self):
+        """D-512: cada grupo y cada herramienta, con su dibujo, su nombre y su tecla."""
+        import os
+
+        import edits_frame as EF
+        import shell_buttons as B
+        d = self.deck()
+        self.assertEqual(set(d.icons), set(d.bt))
+        self.assertEqual(set(EF.TOOL_ICON), set(d.tb))
+        for name in (*d.icons.values(), *EF.TOOL_ICON.values()):
+            self.assertTrue(os.path.isfile(os.path.join(B.TASKS, name + ".svg")), name)
+        d.tb["clone"].click()
+        pump()
+        b = d.bt["retouch"]
+        self.assertEqual((b.word(), b.icon_name, b._small(b.value())), ("Retoque", "clonar", ""))
+        self.assertTrue(b.toolTip().startswith("Clonar\n"))
+        self.assertEqual(b.accessibleName(), "Retoque, Clonar")
+        self.assertEqual(d.bt["montage"].icon_name, "fotomontaje")
+        self.assertEqual(d.bt["photos"]._small(d.bt["photos"].value()), "1 de 2")
+        self.assertEqual(d.tb["heal"].accessibleName(), "Corrector, J")
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump()
+            for key, _n, tools in EDL.GROUPS:
+                EDL.select_group(self.v, key)
+                d.sync()
+                pump()
+                for x in (*d.bt.values(), *(d.tb[t] for t in tools)):
+                    self.assertFalse(x.isVisible() and x.width() < x.sizeHint().width(), (mode, key, x.word()))
+
     def test_b_everything_goes_back(self):
         EDL.select_group(self.v, "paint")                               # la primera vez, los colores entran en la paleta
         EDL.select_group(self.v, "retouch")

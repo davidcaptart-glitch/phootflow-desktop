@@ -457,7 +457,7 @@ class WordButton(QAbstractButton):
             came = self.icon_name and bool(self._small(v)) != bool(self._small(self._shown))
             self._shown = v
             if self.icon_name:                            # lo que junto al dibujo va resumido, entero al pasar por encima
-                self.setToolTip("\n".join(x for x in (v if self._small(v) != v and self._small(v) else "", self._tip) if x))
+                self.setToolTip("\n".join(x for x in (v if v != "–" and self._small(v) != v else "", self._tip) if x))
             if not self.samples or came:
                 self.updateGeometry()
             self.update()
@@ -605,3 +605,43 @@ class WordButton(QAbstractButton):
         p.setPen(QColor(INK if on else self._ink if self.decision and ok else T.TEXT_STRONG if ok else T.MUTED))
         word = mw.elidedText(self._word, Qt.ElideRight, room)
         p.drawText(QPointF(r.center().x() - mw.horizontalAdvance(word) / 2, top + size + gap + mw.capHeight()), word)
+
+
+class ToolButton(WordButton):
+    """Una herramienta de la fila de encima de las tareas: dibujo, nombre y tecla (`hint`) en una línea (D-512)."""
+    LINE = {"pick": (24, 15, 13, 12), "pick_pen": (24, 15, 13, 12), "pick_touch": (30, 18, 15, 15)}      # dibujo, nombre, tecla y margen
+
+    def __init__(self, icon: str, word: str, key: str, env: str, tip: str):
+        self.key_hint = self.hint = key
+        super().__init__(word, "", env, tip)
+        self.icon_name = icon
+        self.setAccessibleName(f"{word}, {key}" if key else word)
+
+    def sync(self) -> None:
+        pass
+
+    def _line(self):
+        icon, word, hint, pad = self.LINE.get(self._mode, self.LINE["pick"])
+        return icon, T.ui_font(T.UI_TEXT, word, 500), T.ui_font(T.UI_TEXT, hint, 500), pad
+
+    def sizeHint(self) -> QSize:
+        icon, a, b, pad = self._line()
+        w = icon + 8 + QFontMetricsF(a).horizontalAdvance(self._word) + (8 + QFontMetricsF(b).horizontalAdvance(self.hint) if self.hint else 0)
+        return QSize(int(w + 2 * pad + 2), SIZES[self._mode]["h"])
+
+    minimumSizeHint = sizeHint
+
+    def _paint_icon(self, p, r, on: bool, ok: bool) -> None:
+        icon, a, b, pad = self._line()
+        x = r.left() + pad
+        p.drawPixmap(QPointF(x, (self.height() - icon) / 2), task_icon(self.icon_name, icon, self._color, "off" if not ok else "on" if on else ""))
+        x += icon + 8
+        side = QRectF(x, 0, r.right() - x - pad + 1, self.height())
+        p.setFont(a)
+        p.setPen(QColor(INK if on else T.TEXT_STRONG if ok else T.MUTED))
+        p.drawText(side, Qt.AlignVCenter | Qt.AlignLeft, self._word)
+        if self.hint:
+            p.setFont(b)
+            p.setPen(QColor(INK if on else T.TEXT_SOFT if ok else T.MUTED))
+            p.drawText(side, Qt.AlignVCenter | Qt.AlignRight, self.hint)
+

@@ -21,13 +21,16 @@ TIPS = {"retouch": "Corregir, clonar, quitar y aclarar u oscurecer", "paint": "P
 TOOL_WORD = {"heal": "Corrector", "clone": "Clonar", "patch": "Parche", "fill": "Rellenar", "light": "Aclarar", "liquify": "Licuar", "brush": "Pincel",
              "eraser": "Borrador", "bucket": "Bote", "eyedrop": "Cuentagotas", "skin": "Máscara", "marquee": "Marco", "lasso": "Lazo", "subject": "Sujeto",
              "wand": "Varita", "move": "Mover", "type": "Texto", "hand": "Mano", "zoom": "Zoom"}
+TOOL_ICON = {"heal": "corrector", "clone": "clonar", "patch": "parche", "fill": "rellenar", "light": "aclarar", "liquify": "licuar", "brush": "pincel",
+             "eraser": "borrador", "bucket": "bote", "eyedrop": "cuentagotas", "skin": "mascaras", "marquee": "marco", "lasso": "lazo", "subject": "sujeto",
+             "wand": "varita", "move": "mover_capa", "type": "texto"}
 PAGES = {"layers": "Capas", "refs": "Referencias", "export": "Exportar"}
 STRIP = 104
 ROOMY = 3                              # con poca altura, las capas que se ven a la vez
 
 
 class Tool(B.WordButton):
-    """Una herramienta: la palabra y su tecla, en una línea."""
+    """Una herramienta sin dibujo: la palabra y su tecla, en una línea. La usan los módulos que aún no tienen iconos; con ellos, `B.ToolButton`."""
 
     def __init__(self, word: str, key: str, env: str, tip: str):
         self.key_hint = self.hint = key
@@ -71,6 +74,8 @@ def short_keys(tool: str) -> str:
 
 class EditsDeck(FT.Deck):
     env = "edits"
+    icons = {"photos": "fotos", "retouch": "corrector", "paint": "pincel", "select": "marco", "montage": "fotomontaje", "text": "texto", "effects": "efectos",
+             "more": "mas"}
     overflow = ("effects", "text", "montage", "select", "paint")
 
     @property
@@ -109,11 +114,11 @@ class EditsDeck(FT.Deck):
         g = self.row = Group(v, tr("Herramientas"))
         g.cut, g.square = 14, True
         self.row_lay = None
-        self.tb: dict[str, Tool] = {}
+        self.tb: dict[str, B.ToolButton] = {}
         for tools in (t for _k, _n, t in EDL.GROUPS):
             for t in tools:
                 if t not in self.tb:
-                    b = self.tb[t] = Tool(tr(TOOL_WORD[t]), short_keys(t), self.env, v.tool_btn[t].toolTip())
+                    b = self.tb[t] = B.ToolButton(TOOL_ICON[t], tr(TOOL_WORD[t]), short_keys(t), self.env, v.tool_btn[t].toolTip())
                     b.setParent(g)
                     b.clicked.connect(lambda _=False, t=t: (v.set_tool(t), self.sync()))
         self.colors = self.take(v.swatches)                       # frontal y de fondo, tras el cuentagotas
@@ -342,8 +347,11 @@ class EditsDeck(FT.Deck):
         home.takeAt(i)
         lay.addWidget(w)
         w.setVisible(on)
+        css = v.banner.styleSheet()
+        v.banner.setStyleSheet("QFrame#banner { background: transparent; border: 0; }")      # el fondo ya es el del grupo
 
         def back():
+            v.banner.setStyleSheet(css)
             on = not w.isHidden()
             lay.removeWidget(w)
             home.insertWidget(i, w)
@@ -419,6 +427,9 @@ class EditsDeck(FT.Deck):
         tools = next(t for k, _n, t in EDL.GROUPS if k == key)
         t = v.tool if key == v.ed_group and v.tool in tools else self.used.get(key, tools[0])
         return tr(TOOL_WORD.get(t, TOOL_WORD[tools[0]]))
+
+    def short(self, key: str, value: str) -> str:
+        return value if key == "photos" else ""                       # la última herramienta la dice el dibujo; con palabras, la ayuda
 
     def is_on(self, key: str) -> bool:
         v = self.view
@@ -680,6 +691,7 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
         if self.solo or not self.fc.on or not hasattr(self, "tb"):
             return
         self._sliders(self.fc.color(self.env))
+        self._group_icons()
         for t, b in self.tb.items():
             b.set_key(self.env, self.fc.shade(self.env))
             b.set_on(t == self.view.tool)
@@ -687,6 +699,17 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
             box, bar = (self.t_head if self.sec == "tool" else self.p_head), self.pages["layers"].verticalScrollBar()
             QTimer.singleShot(0, self, lambda: bar.setValue(min(box.y() - 6, bar.maximum())))
         self._look = False
+
+    def _group_icons(self) -> None:
+        """Retoque, Pintar y Selección enseñan la última herramienta usada; el nombre no cambia."""
+        v = self.view
+        for key, _name, tools in EDL.GROUPS:
+            if key in ("retouch", "paint", "select"):
+                t = v.tool if key == v.ed_group and v.tool in tools else self.used.get(key, tools[0])
+                b, name = self.bt[key], TOOL_ICON.get(t, self.icons[key])
+                if b.icon_name != name:
+                    b.icon_name = name
+                    b.update()
 
     # ------------------------------------------------------------ menús
     def _pop(self, m: QMenu, b) -> None:

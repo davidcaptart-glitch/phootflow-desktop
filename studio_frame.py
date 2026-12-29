@@ -271,8 +271,11 @@ class StudioDeck(FT.Deck):
         lay.addWidget(v.banner)
         v.banner.setVisible(not shown)
         self.hide_for_now(box)
+        css = v.banner.styleSheet()
+        v.banner.setStyleSheet("QFrame#banner { background: transparent; border: 0; }")      # el fondo ya es el del grupo
 
         def back():
+            v.banner.setStyleSheet(css)
             on = not v.banner.isHidden()
             lay.removeWidget(v.banner)
             box.layout().insertWidget(i, v.banner)
