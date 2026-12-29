@@ -201,6 +201,28 @@ class Cierre(T.ViewCase):
         self.assertEqual(len(v.doc["designs"]), 1)
         v.hide()
 
+    def test_anadir_desde_la_biblioteca_y_desde_vector(self):
+        import flow_assets as FA
+        import vector_model as VM
+        from PIL import Image
+        v, _did = self._job()
+        png = os.path.join(self.dir, "Escudo de la peña.png")
+        Image.new("RGBA", (300, 300), (200, 30, 30, 255)).save(png)
+        FA.Library(self.cfg).add(FA.asset_record(png, module="file"))
+        os.makedirs(VM.docs_dir(self.cfg), exist_ok=True)
+        VM.save(VM.new_document(200, 100, "Lazo"), os.path.join(VM.docs_dir(self.cfg), "Lazo" + VM.EXT))
+        v.show()
+        v.frame.go("designs")
+        m = v.b_from.menu()
+        for group, name in (("Biblioteca", "Escudo de la peña"), ("Documentos de Vector", "Lazo")):
+            m.aboutToShow.emit()
+            subs = {a.text(): a.menu() for a in m.actions()}
+            next(a for a in subs[group].actions() if a.text().startswith(name)).trigger()
+            self.assertEqual(len(v.doc["designs"]), 2, group)
+            v.undo()
+            self.assertEqual(len(v.doc["designs"]), 1, group)
+        v.hide()
+
     def test_receta_y_pincel_del_blanco(self):
         v, did = self._job()
         v.frame.go("prep")
