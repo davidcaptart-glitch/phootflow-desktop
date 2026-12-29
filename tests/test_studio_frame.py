@@ -138,7 +138,8 @@ class Studio(FrameCase):
         after = tree(self.v)
         self.assertEqual(set(before), set(after))
         name = lambda w: (type(w).__name__, w.objectName(), getattr(w, "title", ""))      # noqa: E731
-        self.assertEqual([], [(name(w), before[w], after[w]) for w in before if before[w] != after[w] and w is not self.v.st_toast])
+        self.assertEqual([], [(name(w), before[w], after[w]) for w in before if before[w] != after[w] and w is not self.v.st_toast
+                              and not w.objectName().startswith("qt_")])          # las barras de desplazamiento las pone y las quita Qt
         self.assertEqual(margins, [s.lay.contentsMargins() for s in self.v.findChildren(ST.Section)])
         self.assertIsNone(self.v.mc)
         self.assertEqual(self.v.canvas._area().x(), 12)

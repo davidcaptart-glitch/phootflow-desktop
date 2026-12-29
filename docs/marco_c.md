@@ -119,6 +119,19 @@ segundo es 16,7 ms). Los grupos no se repintan ni una vez:
 | Render | 2,58–2,68 | 2,56–2,60 |
 | Sculpt | 2,26–2,39 | 2,27–2,88 |
 
+**Lienzos que se pintan sin tarjeta gráfica** (29/12/2026, 1920 × 1080, sin pantalla; mediana / 95 % de cada imagen al arrastrar, en ms). Los
+grupos se volvían a pintar enteros en cada imagen. Ahora, mientras el lienzo se mueve, salen de su última imagen y se rehacen cada
+0,1 s, de uno en uno (`shell_frame.Kept`); el que se usa, siempre al momento:
+
+| Módulo | Sin el marco | Marco, antes | Marco, ahora |
+|---|---|---|---|
+| Edits | 5 / 7 | 17–19 / 24–35 | 5 / 9 |
+| Vector | 24 / 40 | 42–44 / 65–83 | 18 / 36 |
+| Graphics | 5–7 / 9 | sin medir | 12 / 25 |
+| Flow | 4 / 6 | sin medir | 5 / 12 |
+
+Graphics y Flow pintan además más superficie: ocupan toda la ventana. El equipo no estaba libre: las cifras bailan.
+
 Sin medir: escenas muy pesadas, otra tarjeta gráfica y un Mac.
 
 ## Visto de paso

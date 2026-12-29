@@ -195,6 +195,30 @@ class Window(FrameCase):
         decks["studio"].set_pinned(True)
         self.assertEqual({k: d.pinned() for k, d in decks.items()}, {**want, "edits": False, "studio": True})
 
+    def test_a_moving_canvas_does_not_repaint_the_groups_each_time(self):
+        """Mientras se mueve, su última imagen; con el foco dentro o al parar, al momento."""
+        f = self.on()
+        g = f.right
+        n = []
+        with mock.patch.object(F.Kept, "drawSource", lambda e, p: n.append(e.group), create=True):
+            self.addCleanup(g.update)
+            with mock.patch.object(F.Kept, "in_use", lambda s: False), mock.patch.object(F.Kept, "EVERY", 60), mock.patch.object(F.Kept, "NEAR", 60):
+                for _ in range(12):
+                    g.update()
+                    pump(1)
+                self.assertLessEqual(n.count(g), F.Kept.RUN + 2)
+                self.assertGreater(n.count(g), 0)
+                g.graphicsEffect()._rest()                                  # al parar, uno de verdad
+                k = n.count(g)
+                pump(2)
+                self.assertGreater(n.count(g), k)
+            k = n.count(g)
+            with mock.patch.object(F.Kept, "in_use", lambda s: True):
+                for _ in range(6):
+                    g.update()
+                    pump(1)
+            self.assertGreaterEqual(n.count(g) - k, 6)
+
     def test_module_bar_uses_the_same_door(self):
         s = self.sh
         s.s.setValue(F.PIN_KEY, False)

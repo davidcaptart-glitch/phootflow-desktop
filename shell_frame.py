@@ -36,10 +36,11 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QBitmap, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut
-from PySide6.QtWidgets import (QApplication, QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
+from PySide6.QtWidgets import (QApplication, QAbstractButton, QFrame, QGraphicsEffect, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
                                QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 import brand_icons as BI
@@ -207,6 +208,47 @@ class Shade(QWidget):
         p.end()
 
 
+class Kept(QGraphicsEffect):
+    """Mientras el lienzo se mueve seguido (arrastrar, desplazar, zoom), el grupo de encima sale de su última imagen y se rehace
+    como mucho cada `EVERY`. Es traslúcido: sin esto, cada imagen del lienzo volvía a pintarlo botón a botón. El que se está
+    usando (el ratón encima o el foco dentro) se pinta siempre al momento, y al parar se pone al día."""
+    EVERY, NEAR, RUN = .1, .08, 3                        # segundos; `RUN` seguidos a menos de `NEAR` = se está moviendo
+    turn = 0.0                                           # cuándo se rehizo el último, de todos
+
+    def __init__(self, group):
+        super().__init__(group)
+        self.group = group
+        self.pm = None
+        self.last = self.made = 0.0
+        self.run = 0
+        self.late = QTimer(self, singleShot=True, interval=round(self.EVERY * 1000))
+        self.late.timeout.connect(self._rest)
+
+    def _rest(self) -> None:
+        self.pm, self.run = None, 0
+        self.group.update()
+
+    def in_use(self) -> bool:
+        w = QApplication.focusWidget()
+        return self.group.underMouse() or (w is not None and self.group.isAncestorOf(w))
+
+    def draw(self, p) -> None:
+        now = time.monotonic()
+        self.run = self.run + 1 if now - self.last < self.NEAR else 0
+        self.last = now
+        if self.run < self.RUN or self.in_use():
+            self.pm = None
+            self.drawSource(p)
+            return
+        old = now - self.made > self.EVERY and now - Kept.turn > .015       # de uno en uno, para que no se note
+        if self.pm is None or old or self.size != self.group.size():
+            Kept.turn = now
+            self.at, self.made, self.size = QPoint(), now, self.group.size()
+            self.pm = self.sourcePixmap(Qt.LogicalCoordinates, self.at, QGraphicsEffect.NoPad)
+        p.drawPixmap(self.at, self.pm)
+        self.late.start()
+
+
 class Group(QFrame):
     """Un grupo flotante: `SURFACE` al 94 %, borde fino, esquinas de 14 (la de abajo a la derecha, cortada) y su sombra."""
 
@@ -215,6 +257,7 @@ class Group(QFrame):
         self.cut = CUT                                    # 18 en los paneles
         self.square = False                               # esquinas rectas: las tareas y su selector
         self.setAccessibleName(name)
+        self.setGraphicsEffect(Kept(self))
         self.shade = Shade(parent)
         self.shade.hide()
         self.hide()
