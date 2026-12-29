@@ -623,7 +623,8 @@ class SceneRenderer:
             p.setUniformValue("uModel", qmat(np.eye(4)))
         # suelo
         f.glEnable(GL_BLEND)
-        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        # el alfa del destino no se toca (0, 1): si baja de 1, al pasar a imagen el blanco del suelo se desborda en franjas de colores
+        f.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 0, 1)
         if self.opts.get("floor", True) and self.floor and not scene:
             fc = bg.lighter(112) if bg.lightness() < 128 else bg.darker(104)
             p.setUniformValue1i("uMode", 2)

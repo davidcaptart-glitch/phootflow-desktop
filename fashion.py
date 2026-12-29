@@ -139,9 +139,17 @@ class ProjectsDialog(QDialog):
         self.b_rest.clicked.connect(self._restore)
         b_close.clicked.connect(self.reject)
         self.tabs.currentChanged.connect(self._tabs)
+        self.lst.itemSelectionChanged.connect(self._on)
+        self.trash.itemSelectionChanged.connect(self._on)
         self.current = current
         self.fill()
         self._tabs(0)
+
+    def _on(self):
+        """Sin ninguno elegido, los botones no pueden hacer nada: apagados."""
+        for b in (self.b_open, self.b_dup, self.b_del):
+            b.setEnabled(bool(self.lst.selectedItems()))
+        self.b_rest.setEnabled(bool(self.trash.selectedItems()))
 
     def _tabs(self, i):
         for b in (self.b_open, self.b_dup, self.b_del):
@@ -162,9 +170,10 @@ class ProjectsDialog(QDialog):
             it = QListWidgetItem(f"{r['name']}\neliminado el {when}")
             it.setData(Qt.UserRole, r["id"])
             self.trash.addItem(it)
+        self._on()
 
     def _sel(self, lst):
-        it = lst.currentItem()
+        it = next(iter(lst.selectedItems()), None)
         return it.data(Qt.UserRole) if it else None
 
     def _open(self):
@@ -226,6 +235,8 @@ class VersionsDialog(QDialog):
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
         self.lst.itemDoubleClicked.connect(lambda *_: self._ok())
+        self.b_ok.setEnabled(False)            # hasta elegir una
+        self.lst.itemSelectionChanged.connect(lambda: self.b_ok.setEnabled(bool(self.lst.selectedItems())))
         v.addWidget(bb)
 
     def _ok(self):
@@ -524,7 +535,7 @@ class FashionView(QWidget):
         self.light_ang.setRange(-180, 180)
         self.light_ang.setFixedWidth(90)
         self.light_ang.setToolTip("Girar la luz alrededor de la prenda")
-        self.light_ang.valueChanged.connect(lambda a: self._view_opt("light_angle", float(a), key="light_angle"))
+        self.light_ang.valueChanged.connect(lambda a: self._view_opt("light_angle", float(a)))
         h.addWidget(self.light_ang)
         h.addStretch(1)
         self.c_mann = UI.chip("Maniquí", tip="Prenda sobre maniquí o suspendida (sin cuerpo)")
@@ -1799,7 +1810,7 @@ class FashionView(QWidget):
         else:
             txt += f" · {dpi:.0f} ppp a este tamaño"
             if dpi < DZ.MIN_DPI:
-                txt += f"<br><span style='color:#E0A030'>Poca resolución para imprimir a este tamaño (mejor ≥ " \
+                txt += f"<br><span style='color:{T.WARN}'>Poca resolución para imprimir a este tamaño (mejor ≥ " \
                        f"{DZ.MIN_DPI} ppp): redúcelo o usa un archivo mayor.</span>"
         self.size_lbl.setText(txt)
         self.opac.setValue(int(round(L.get("opacity", 1.0) * 100)))

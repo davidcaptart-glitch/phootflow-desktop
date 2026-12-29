@@ -238,8 +238,19 @@ class Camera:
             setattr(QFileDialog, n, staticmethod(lambda *a, **k: ("", "")))
         QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: ([], ""))
         QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: "")
-        for n, v in (("getText", ("", False)), ("getItem", ("", False)), ("getInt", (0, False)), ("getDouble", (0.0, False)), ("getMultiLineText", ("", False))):
+        for n, v in (("getText", ("", False)), ("getInt", (0, False)), ("getDouble", (0.0, False)), ("getMultiLineText", ("", False))):
             setattr(QInputDialog, n, staticmethod(lambda *a, v=v, **k: v))
+
+        def get_item(parent, title, label, items, current=0, editable=True, *_a, **_k):
+            d = QInputDialog(self.sh)                    # la pregunta de verdad, con su lista
+            d.setWindowTitle(title)
+            d.setLabelText(label)
+            d.setComboBoxItems(list(items))
+            d.setComboBoxEditable(editable)
+            d.setTextValue(list(items)[current] if items else "")
+            dialog(d)
+            return "", False
+        QInputDialog.getItem = staticmethod(get_item)
         QDesktopServices.openUrl = staticmethod(lambda *a: False)
         os.startfile = lambda *a, **k: None
         import webbrowser

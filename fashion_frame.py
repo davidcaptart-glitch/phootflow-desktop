@@ -427,10 +427,10 @@ class FashionDeck(FT.Deck):
                                    ("trim", "ribete", "Ribete", DZ.TRIM_MOTIFS, lambda x: v.add_trim(x))):
             b = self.tb[k] = B.ToolButton(icon, tr(text), "", self.env, tr("Franjas de colores recortadas a la pieza") if items is None else tr(text))
             b.setParent(g)
-            b.clicked.connect(lambda _=False, k=k, items=items, fn=fn: self._shape(k, items, fn))
+            b.clicked.connect(lambda _=False, k=k, items=items, fn=fn: self._shape_menu(k, items, fn))
         self.extra.append(g)
 
-    def _shape(self, key: str, items, fn) -> None:
+    def _shape_menu(self, key: str, items, fn) -> None:
         if items is None:
             _go("art.stripes")
         else:
@@ -497,7 +497,7 @@ class FashionDeck(FT.Deck):
             self.put(v, name, wrap)
         sp, pat = v.vsplit, v.fa_pat.layout()
         sizes, m, css = sp.sizes(), pat.contentsMargins(), v.fa_pat.styleSheet()
-        v.fa_pat.setStyleSheet(f"QFrame#faPat {{ background: {T.BG}; border: 0; }}")
+        v.fa_pat.setStyleSheet(f"QFrame#faPat {{ background: {T.either('BG', 'CHROME')}; border: 0; }}")
         moved = lambda *_a: setattr(self, "_moved", True)               # noqa: E731 — la persona ha elegido el reparto
         sp.splitterMoved.connect(moved)
         spots = [(w, w.minimumSize()) for w in (v.canvas, v.viewer)]
@@ -537,6 +537,7 @@ class FashionDeck(FT.Deck):
         if self.sel is not None and self.host is v and self.sel.y() < r.top() + 60:
             top = max(top, self.sel.geometry().bottom() + 7)
         if coll:
+            self._coll_look()
             m[:] = [a - r.left(), top - r.top(), max(8, r.right() + 1 - b), r.bottom() + 1 - low]
             return
         m[:] = [0, 0, 0, 0]
@@ -785,13 +786,24 @@ class FashionDeck(FT.Deck):
         for i in range(q.count()):
             q.item(i).setSelected(q.item(i).data(Qt.UserRole) == v.scope)
 
+    def _coll_look(self) -> None:
+        """La página de Colecciones es la de siempre: aquí solo toma el color del módulo en lo elegido."""
+        page = getattr(self.view, "collections_page", None)
+        css = f"""QPushButton#chip:checked {{ background: {self.coll_tone}; border-color: {self.coll_tone}; color: {B.INK}; }}
+QListWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; border-left: 3px solid {self.coll_tone}; }}"""
+        if page is not None and page.styleSheet() != css:
+            page.setStyleSheet(css)
+
     def paint(self, tone: str) -> None:
+        self.coll_tone = tone
+        if self.showing_collections():
+            self._coll_look()
         hit = {"touch": 44, "pen": 36}.get(self.fc.mode, 34) - 2
         self.panel.setStyleSheet(self.view.styleSheet() + FT.css(tone, self.fc.mode) + f"""
 QWidget#mcPanel QLabel#mcSub, QWidget#mcPanel QLabel#blockTitle, QWidget#mcPanel QLabel#faLbl {{ {T.ui_css(T.UI_TITLE)} font-size: 13px; font-weight: 600;
     letter-spacing: 0px; color: {T.TEXT_SOFT}; padding-top: 4px; }}
 QWidget#mcPanel QLabel#mcSoft, QWidget#mcPanel QLabel#faNote, QWidget#mcPanel QLabel#fashNote, QWidget#mcPanel QLabel#muted {{ color: {T.TEXT_SOFT}; font-size: 13px; }}
-QWidget#mcPanel QLabel#faPiece {{ color: {tone}; font-weight: 600; }}
+QWidget#mcPanel QLabel#faPiece {{ color: {B.tone_of(tone)}; font-weight: 600; }}
 QWidget#mcPanel QFrame#block, QWidget#mcPanel QFrame#fashPanel, QWidget#mcPanel QTabWidget#fashTabs {{ background: transparent; border: 0; }}
 QWidget#mcPanel QPushButton {{ min-height: {hit}px; padding: 0 7px; font-size: 13px; }}
 QWidget#mcPanel QPushButton#faSmall {{ min-height: {hit}px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG};
@@ -802,10 +814,12 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
 QWidget#mcPanel QListWidget, QWidget#mcPanel QTreeWidget {{ background: transparent; border: 0; outline: 0; }}
 QWidget#mcPanel QListWidget::item:selected, QWidget#mcPanel QTreeWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG};
     border-left: 3px solid {tone}; }}
-""")
+""" + FT.ticks(tone))
 
     def drop(self) -> None:
         self.ready = False
+        if getattr(self.view, "collections_page", None) is not None:
+            self.view.collections_page.setStyleSheet("")
         super().drop()
 
     # ------------------------------------------------------------ Más

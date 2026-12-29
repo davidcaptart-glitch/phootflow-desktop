@@ -118,6 +118,35 @@ class Fashion(FrameCase):
         QTest.qWait(30)
         self.assertFalse(d.row.isVisible())
 
+    def test_every_shape_button_adds_something(self):
+        """«Forma», «Textura» y «Ribete» abren su menú y lo elegido llega a la prenda (`Deck._shape` ya era otra cosa y no respondían)."""
+        f, d = self.deck()
+        v = self.v
+        d.choose("print")
+        d.press("shapes")
+        menus, was = [], d._pop
+        d._pop = lambda m, *_a: menus.append(m)
+        try:
+            for key in ("shape", "stripes", "pattern", "trim"):
+                n, k = len(MF.DZ.layers(v.cur())), len(menus)
+                d.tb[key].click()
+                if key != "stripes":
+                    self.assertEqual(len(menus), k + 1, key)
+                    menus[-1].actions()[0].trigger()
+                self.assertEqual(len(MF.DZ.layers(v.cur())), n + 1, key)
+                v.undo()
+        finally:
+            d._pop = was
+
+    def test_turning_the_light(self):
+        """El regulador «Girar la luz» daba un error en cada paso y no movía nada."""
+        self.deck()
+        v = self.v
+        was = v.light_ang.value()
+        v.light_ang.setValue(was + 25)
+        self.assertEqual(v.cur()["view"]["light_angle"], float(was + 25))
+        v.light_ang.setValue(was)
+
     def test_the_garment_goes_to_the_free_hole(self):
         f, d = self.deck()
         v = self.v

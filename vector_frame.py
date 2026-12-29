@@ -69,13 +69,6 @@ AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("grid", "Cuadrícula"))
 MORE_AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("guides", "Guías"), ("grid", "Cuadrícula"))
 
 
-def _tick() -> str:
-    """La marca de las casillas, la que deja `make_app` al arrancar."""
-    import os
-    import tempfile
-    return os.path.join(tempfile.gettempdir(), "phootflow_check.svg").replace("\\", "/")
-
-
 def _go(aid: str) -> None:
     from actions import bind as AB
     AB.run(A + aid)
@@ -786,11 +779,9 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
 QWidget#mcPanel QPushButton#primary:disabled {{ background: {T.SURFACE_3}; border-color: {T.EDGE}; color: {T.MUTED}; }}
 QWidget#mcPanel QTreeWidget {{ background: transparent; border: 0; outline: 0; }}
 QWidget#mcPanel QWidget#vecPage, QWidget#mcPanel QListWidget {{ background: transparent; }}
-QWidget#mcPanel QListWidget::indicator {{ width: 14px; height: 14px; border: 1px solid {T.EDGE_HOVER}; border-radius: 4px; background: {T.SURFACE_2}; }}
-QWidget#mcPanel QListWidget::indicator:checked {{ background: {tone}; border-color: {tone}; image: url({_tick()}); }}
 QWidget#mcPanel QTreeWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
 QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
-""")
+""" + FT.ticks(tone))
         v.canvas.update()
 
     def drop(self) -> None:

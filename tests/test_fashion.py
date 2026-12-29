@@ -263,6 +263,12 @@ class Render(unittest.TestCase):
             c = img.pixelColor(80, 100)
             self.assertGreater(c.red(), c.blue() + 40, "el centro debería ser la camiseta roja")
             self.assertEqual(img.pixelColor(2, 2).name().upper(), "#5A5C61")
+            # sobre blanco (hoja de la colección, fotos de producto): el suelo es gris o blanco, sin franjas de colores
+            img = r.render(m, FD.looks(g, CAT["tee-classic"], m), None, "front", QSize(160, 200), {"bg": "#FFFFFF", "floor": True, "shadows": True})
+            self.assertEqual({img.pixelColor(x, y).alpha() for x in range(0, 160, 4) for y in range(0, 200, 4)}, {255})
+            for y in range(100, 200):
+                c = img.pixelColor(4, y)
+                self.assertLess(max(c.red(), c.green(), c.blue()) - min(c.red(), c.green(), c.blue()), 6, (y, c.name()))
         finally:
             r.close()
 

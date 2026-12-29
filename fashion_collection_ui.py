@@ -47,6 +47,11 @@ class Card(QFrame):
         self.x = QToolButton()
         self.x.setText("×")
         self.x.setToolTip("Quitar de la colección")
+        self.x.setAccessibleName("Quitar de la colección")
+        self.x.setObjectName("fcOut")              # como `fcAdd`: sin vestir salía blanco, con el × invisible
+        self.x.setStyleSheet(f"QToolButton#fcOut {{ background: transparent; border: 0; border-radius: 6px; min-width: 24px; min-height: 24px;"
+                             f" color: {T.TEXT_SOFT}; font-size: 15px; }}"
+                             f"QToolButton#fcOut:hover {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}")
         self.x.clicked.connect(lambda: page.remove_item(item["id"]))
         top.addWidget(self.x)
         v.addLayout(top)
@@ -265,6 +270,7 @@ class CollectionsPage(QWidget):
         while self.strip_lay.count() > 1:
             w = self.strip_lay.takeAt(0).widget()
             if w:
+                w.hide()
                 w.deleteLater()
         self.cards = {}
         if c is None:
@@ -394,6 +400,7 @@ class CollectionsPage(QWidget):
                     it.setFont(bold)
                 self.table.setItem(i, j, it)
         hh = self.table.horizontalHeader()
+        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)     # sobre sus datos: «Capas de arte» quedaba lejos de su número
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
         if headers:
             hh.setStretchLastSection(True)

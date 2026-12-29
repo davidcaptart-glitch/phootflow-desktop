@@ -109,6 +109,17 @@ class Ring(QWidget):
         p.end()
 
 
+def ticks(tone: str) -> str:
+    """Las casillas de las listas de un panel, con el color del módulo y la marca que deja `make_app` al arrancar."""
+    import os
+    import tempfile
+    mark = os.path.join(tempfile.gettempdir(), "phootflow_check.svg").replace("\\", "/")
+    return f"""
+QWidget#mcPanel QListWidget::indicator {{ width: 14px; height: 14px; border: 1px solid {T.EDGE_HOVER}; border-radius: 4px; background: {T.SURFACE_2}; }}
+QWidget#mcPanel QListWidget::indicator:checked {{ background: {tone}; border-color: {tone}; image: url({mark}); }}
+"""
+
+
 def css(tone: str, mode: str = "mouse") -> str:
     hit = {"touch": 44, "pen": 36}.get(mode, 34) - 2
     text, title = T.ui_css(T.UI_TEXT), T.ui_css(T.UI_TITLE)
