@@ -231,7 +231,7 @@ def texts(an: dict, plan: dict) -> dict:
             "color": f"Tenía un tono {word}" if word else "El color está bien",
             "texture": "Solo en la comida",
             "background": {"own": "Tu fondo, tal cual", "dark": "Más oscuro y borroso"}.get(
-                plan["bg"]["kind"], f"Fondo «{FM.BACKGROUNDS[plan['bg']['kind']][0]}» (montaje)"),
+                plan["bg"]["kind"], f"«{FM.BACKGROUNDS[plan['bg']['kind']][0]}», montaje"),
             "straighten": f"Estaba torcida {abs(an.get('angle', 0)):.1f}°".replace(".", ",")
             if abs(an.get("angle", 0)) >= 0.5 else "Está derecha"}
 
