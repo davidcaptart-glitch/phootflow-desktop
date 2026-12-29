@@ -984,7 +984,7 @@ class FlowView(QWidget):
         try:
             doc, rep = IR.read(path, fonts=FX.fonts_available({}))
         except (SAFE.UnsafeFile, OSError) as e:
-            return QMessageBox.warning(self, "Flow", f"«{os.path.basename(path)}» no se ha abierto: {e}")
+            return QMessageBox.warning(self, "Flow", f"«{os.path.basename(path)}» no se ha abierto: {claro(e)}")
         self.load_doc(doc, FS.doc_path(self.cfg_dir, doc["id"]))
         self.save_now()
         if show:
