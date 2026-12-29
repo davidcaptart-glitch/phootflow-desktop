@@ -46,42 +46,42 @@ AVOID = "assistantAvoid"   # = assistant_ui.AVOID
 SYM_SHORT = {"v": "vertical", "h": "horizontal", "vh": "los dos ejes", "radial": "radial", "kaleido": "caleidoscopio"}
 
 QSS = f"""
-QFrame#vxCtx {{ background: #0D1018; border-bottom: 1px solid #1F2534; }}
+QFrame#vxCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QFrame#vxCtx QFrame#vecCtx {{ background: transparent; border: 0; }}
-QLabel#vxLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
-QFrame#vxSeg {{ background: #05070F; border: 1px solid #1F2534; border-radius: 10px; }}
+QLabel#vxLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#vxSeg {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#vxGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: 0; border-radius: 7px;
-    background: transparent; color: #AEB3C2; font-size: 13px; font-weight: 600; }}
+    background: transparent; color: {T.ICON}; font-size: 13px; font-weight: 600; }}
 QPushButton#vxGroup:hover {{ color: #FFFFFF; }}
 QPushButton#vxGroup:checked {{ background: {GREEN}; color: #05070F; }}
 QPushButton#vxChip, QToolButton#vxChip {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
-    border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12px; }}
-QPushButton#vxChip:hover, QToolButton#vxChip:hover {{ color: #FFFFFF; border-color: #3A4258; }}
-QPushButton#vxChip:disabled {{ color: #555B6E; }}
+    border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QPushButton#vxChip:hover, QToolButton#vxChip:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
+QPushButton#vxChip:disabled {{ color: {T.FAINT}; }}
 QToolButton#vxChipOn {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
-    border: 1px solid {GREEN}; background: #121622; color: #FFFFFF; font-size: 12px; }}
+    border: 1px solid {GREEN}; background: {T.SURFACE_2}; color: #FFFFFF; font-size: 12px; }}
 QToolButton#vxChip::menu-indicator, QToolButton#vxChipOn::menu-indicator {{ image: none; }}
-QFrame#vxPalette {{ background: rgba(13,16,24,235); border: 1px solid #2A3144; border-radius: 14px; }}
+QFrame#vxPalette {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#vxTool {{ padding: 0; margin: 0; border: 0; border-radius: 9px; background: transparent; }}
-QPushButton#vxTool:hover {{ background: #1A1F2D; }}
-QPushButton#vxTool:checked {{ background: #242B3D; border: 1px solid {GREEN}; }}
-QFrame#vxCard {{ background: #0D1018; border: 1px solid #2A3144; border-radius: 14px; }}
-QFrame#vxCard QLabel {{ color: #C3C7D3; font-size: 12px; }}
-QFrame#vxField {{ background: #121622; border: 1px solid #2A3144; border-radius: 7px; }}
-QFrame#vxField QLabel {{ color: #8A90A2; font-size: 12px; }}
-QFrame#vxField QDoubleSpinBox {{ background: transparent; border: 0; color: #F5F6FA; font-size: 12px; padding: 0; }}
-QPushButton#vxKind {{ height: 44px; min-height: 44px; border-radius: 10px; border: 1px solid #2A3144;
-    background: #121622; color: #C3C7D3; font-size: 12px; }}
-QPushButton#vxKind:checked {{ border: 1px solid {GREEN}; background: #1A1F2D; color: #FFFFFF; }}
-QToolButton#vxAlign {{ border: 0; background: transparent; color: #8A90A2; font-size: 11px; padding: 0; }}
+QPushButton#vxTool:hover {{ background: {T.SURFACE_3}; }}
+QPushButton#vxTool:checked {{ background: {T.SURFACE_4}; border: 1px solid {GREEN}; }}
+QFrame#vxCard {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QFrame#vxCard QLabel {{ color: {T.TEXT_SOFT}; font-size: 12px; }}
+QFrame#vxField {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 7px; }}
+QFrame#vxField QLabel {{ color: {T.MUTED}; font-size: 12px; }}
+QFrame#vxField QDoubleSpinBox {{ background: transparent; border: 0; color: {T.TEXT_STRONG}; font-size: 12px; padding: 0; }}
+QPushButton#vxKind {{ height: 44px; min-height: 44px; border-radius: 10px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QPushButton#vxKind:checked {{ border: 1px solid {GREEN}; background: {T.SURFACE_3}; color: #FFFFFF; }}
+QToolButton#vxAlign {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 11px; padding: 0; }}
 QToolButton#vxAlign:hover {{ color: #FFFFFF; }}
 QToolButton#vxAlign::menu-indicator {{ image: none; }}
 QFrame#vxPill {{ background: rgba(13,16,24,240); border: 1px solid {GREEN}; border-radius: 18px; }}
-QPushButton#vxLayersBtn {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 12px;
-    color: #C3C7D3; font-size: 12px; padding: 8px 12px; }}
-QPushButton#vxLayersBtn:hover {{ color: #FFFFFF; border-color: #3A4258; }}
-QFrame#vxLayers {{ background: #0D1018; border: 1px solid #2A3144; border-radius: 14px; }}
-QLabel#vxToast {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 16px; color: #D9DCE6;
+QPushButton#vxLayersBtn {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 12px;
+    color: {T.TEXT_SOFT}; font-size: 12px; padding: 8px 12px; }}
+QPushButton#vxLayersBtn:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
+QFrame#vxLayers {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QLabel#vxToast {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; color: {T.TEXT};
     padding: 7px 14px; font-size: 12px; }}
 """
 
@@ -122,8 +122,8 @@ class _Swatch(GC.ColorButton):
         path.addRoundedRect(r, 5, 5)
         c = QColor(self.value)
         if c.alpha() == 0:   # sin color: blanco con la raya roja
-            p.fillPath(path, QColor("#F5F6FA"))
-            p.setPen(QPen(QColor("#E5484D"), 2))
+            p.fillPath(path, QColor(T.TEXT_STRONG))
+            p.setPen(QPen(QColor(T.DANGER), 2))
             p.drawLine(r.bottomLeft(), r.topRight())
         else:
             p.fillPath(path, c)
@@ -370,7 +370,7 @@ def _spin() -> QDoubleSpinBox:
     # (con NoButtons el tema deja el campo de 1 px: se quitan las flechas por QSS)
     s.setKeyboardTracking(False)
     s.setMinimumWidth(30)
-    s.setStyleSheet("QDoubleSpinBox { background: transparent; border: 0; padding: 0; margin: 0; color: #F5F6FA; "
+    s.setStyleSheet(f"QDoubleSpinBox {{ background: transparent; border: 0; padding: 0; margin: 0; color: {T.TEXT_STRONG}; "
                     "font-size: 12px; } QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; border: 0; }")
     return s
 
@@ -484,7 +484,7 @@ def _build_floating(v) -> None:
     v.vx_pill_name = QLabel("")
     v.vx_pill_name.setStyleSheet("color: #FFFFFF; font-weight: 600; font-size: 13px;")
     v.vx_pill_hint = QLabel("")
-    v.vx_pill_hint.setStyleSheet("color: #8A90A2; font-size: 13px;")
+    v.vx_pill_hint.setStyleSheet(f"color: {T.MUTED}; font-size: 13px;")
     ph.addWidget(v.vx_pill_name)
     ph.addWidget(v.vx_pill_hint)
     v.vx_pill = pill
