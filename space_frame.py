@@ -173,8 +173,8 @@ class SpaceDeck(FT.Deck):
         for k, b in self.bt.items():
             if k != "more":
                 b.setEnabled(self._ready(k))
-        self.set_part(self.part_of(self.fr.current()) if self.fr.current() != getattr(self, "_was", None) else "")
-        self._was = self.fr.current()
+        self.set_part(self.part_of(self.fr.current()) if self.fr.current() != getattr(self, "_page_was", None) else "")
+        self._page_was = self.fr.current()                                    # nombre propio: `_was` ya es de TasksBar (los grupos)
         super().sync()
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
