@@ -1,10 +1,14 @@
 """«Doblar» y «Chapa doblada» en la ventana de FORMS: tocar las líneas, las medidas de la tarjeta, el árbol, el asa del ángulo y el desplegado."""
 import math
+import os
 import unittest
+
+from PySide6.QtWidgets import QPushButton
 
 from forms import doc as D
 from forms import grips as GR
 from forms import sheet as S
+from sketch2d import dxf
 from tests import forms_parts as P
 from tests import test_forms_view as V
 from tests.test_forms_bend import lines, plate
@@ -83,6 +87,7 @@ class Doblar(V.Ventana):
         self.idle()
         self.assertEqual([f["type"] for f in w.part["features"]].count("bend"), 1)
         self.assertEqual(self.last()["flip"], self.ids)
+        self.dxf(1, self.flat()["size"])
 
     def test_touching_lines(self):
         w = self.w
@@ -135,6 +140,26 @@ class Doblar(V.Ventana):
         self.assertEqual((g.key, g.gain), ("length", 2.0))
         self.assertAlmostEqual(abs(float(g.at[1])), 40, 4)
         self.assertTrue(math.isfinite(g.value))
+        self.dxf(2, u["size"])
+
+    def dxf(self, bends, size):
+        """«Desplegar» y «Guardar DXF…», desde la ventana."""
+        w = self.w
+        w.ui.unfold_btn.click()
+        sh = w.ui.sheet
+        for _k in range(160):
+            V.wait(50)
+            if not w.busy and sh.u:
+                break
+        self.idle()
+        self.assertTrue(sh.u["ok"])
+        out = os.path.join(self.cfg, "chapa.dxf")
+        w._save_path = lambda *_a: out
+        next(b for b in w.findChildren(QPushButton) if b.isVisible() and b.text() == "Guardar DXF…").click()
+        es = dxf.read(out)[0]
+        self.assertEqual(len([e for e in es["entities"] if e.get("layer", "").startswith("PLIEGUE")]), bends)
+        got = [p for e in es["entities"] if e["type"] == "point" for p in [e["p"]]]
+        self.assertAlmostEqual(max(max(p[k] for p in got) - min(p[k] for p in got) for k in (0, 1)), max(size), 4)
 
     def test_a_named_measure(self):
         w = self.w

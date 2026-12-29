@@ -3,11 +3,10 @@ import math
 import os
 import unittest
 
-import tests._qt_env  # noqa: F401
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from tests._qt_env import mouse_move as move
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QPushButton
 
 from forms import doc as D
 from tests import forms_parts as P
@@ -21,12 +20,6 @@ def only_the_window(cls, space):
     for k in dir(cls):
         if k.startswith("test_"):
             space[k] = None
-
-
-def move(v, at):
-    """El ratón pasa por ahí. A mano: `QTest.mouseMove` mueve el puntero de verdad, y quien esté usando el equipo lo cambia de sitio."""
-    p = QPointF(at)
-    QApplication.sendEvent(v, QMouseEvent(QEvent.MouseMove, p, QPointF(v.mapToGlobal(at)), Qt.NoButton, Qt.NoButton, Qt.NoModifier))
 
 
 @unittest.skipUnless(P.HAS, P.WHY)

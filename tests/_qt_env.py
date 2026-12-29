@@ -8,6 +8,11 @@ Sin `QT_QPA_FONTDIR`, la plataforma `offscreen` no ve las fuentes del sistema y 
 los textos no caben donde caben de verdad (`test_all.Graphics.test_templates_fit_long_texts_without_overlap`) y las
 letras salen como cajas. Como la plataforma la fija el primer módulo que se importa, todos tienen que ponerla igual.
 Lo que ya venga del entorno (p. ej. `QT_QPA_PLATFORM=windows`) se respeta.
+
+Mover el ratón: `QTest.mouseMove` lleva **el puntero de verdad** con `QT_QPA_PLATFORM=windows`. Molesta a quien está usando el equipo y la prueba falla
+si esa persona lo mueve a la vez. En su lugar, `mouse_move(widget, punto)`, que solo se lo dice a ese widget. Los clics y las teclas de QTest no tienen ese
+problema. Si el puntero de verdad puede andar por encima de lo que se prueba, `widget.setAttribute(Qt.WA_TransparentForMouseEvents)`: lo de la
+prueba sigue llegando y lo suyo no.
 """
 import atexit
 import os
@@ -89,3 +94,11 @@ def _tidy_exit() -> None:
 import PySide6.QtWidgets  # noqa: E402,F401
 atexit.register(_remove_temp_root)     # `atexit` va al revés: primero _tidy_exit, luego esta, luego PySide6
 atexit.register(_tidy_exit)
+
+
+def mouse_move(w, at, buttons=None) -> None:
+    """El ratón por encima de `w`, en `at` (QPoint), sin tocar el puntero de verdad. `buttons`: los que van pulsados, al arrastrar."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+    QApplication.sendEvent(w, QMouseEvent(QEvent.MouseMove, QPointF(at), QPointF(w.mapToGlobal(at)), Qt.NoButton, buttons or Qt.NoButton, Qt.NoModifier))
