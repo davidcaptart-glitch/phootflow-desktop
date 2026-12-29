@@ -1,0 +1,42 @@
+{
+ "id": "sculpt-separar-doblar-restar",
+ "schema": 1,
+ "title": "Sculpt: sacar una prenda, doblar un brazo y hacer un agujero",
+ "summary": "Tres cosas que se piden siempre: una pieza puesta encima, otra postura y un hueco con su forma.",
+ "body_md": "## 1. Una prenda, de lo que ya tienes\nElige la parte y, con **Máscara**, pinta la zona que cubriría la prenda. Pulsa **Sacar con grosor…** y escribe los milímetros. Sale una parte\nnueva puesta encima; el cuerpo no cambia.\n\n**Separar la zona** hace otra cosa: corta. Lo tapado pasa a ser otra parte, y las dos quedan cerradas y encajan. Sirve para imprimir una\nfigura en trozos o para pintar cada uno aparte.\n\n## 2. Doblar\nElige **Doblar**, toca el codo y arrastra. Se ven los grados. **Zona** dice cuánto alrededor se curva: poca para un codo, mucha para una cola.\nSi se mueve el lado que no era, **Que se mueva el otro lado**.\n\n**Retorcer** gira un extremo respecto al otro: un cuello que mira a un lado o una columna salomónica.\n\nLo que la parte lleva encima se dobla con ella. Con **Toda la figura**, se dobla todo.\n\n## 3. Un agujero\nAñade un **Cilindro** y mételo en la figura con **Mover**. Elige la figura y pulsa **Unir o restar con otra…**: una línea marca el corte.\n**Restar** quita lo que ocupa el cilindro. **Unir** las deja en una sola piel, y **Lo común** se queda con lo que comparten.\n\nMarca **Conservar también la otra parte** para hacer varios agujeros con el mismo cilindro.\n\n## Consejo\nLas aristas muy vivas salen un poco redondeadas. Para una pieza que tiene que encajar al milímetro, hazla en Forms.",
+ "level": "intermedio",
+ "minutes": 12,
+ "result": "Una figura con su chaleco aparte, el brazo doblado y un agujero que encaja con lo que lleva.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion",
+  "produccion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.mask.peel",
+  "sculpt.mask.split",
+  "sculpt.part.join"
+ ],
+ "techniques": [
+  "máscaras",
+  "postura",
+  "impresión 3D"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

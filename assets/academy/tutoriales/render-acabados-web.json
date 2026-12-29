@@ -1,0 +1,40 @@
+{
+ "id": "render-acabados-web",
+ "schema": 1,
+ "title": "Render: todos los colores de un producto, y uno que gira en tu web",
+ "summary": "Guarda cada versión con su nombre, sácalas todas de una vez y haz una página que se gira con el dedo.",
+ "body_md": "## 1. Guarda los acabados\nPon los materiales de la primera versión. En **Materiales**, pulsa **Guardar este acabado** y dale un nombre, como «Azul y marrón».\n\nCambia los colores o los materiales y guarda el siguiente. Un clic en la lista vuelve a cualquiera de ellos. Con el botón derecho puedes\nguardar ahí lo de ahora, cambiarle el nombre o quitarlo.\n\nLa luz y las cámaras son las mismas para todos: así las fotos de la tienda salen iguales.\n\n## 2. Sácalos todos\nElige en la salida qué quieres: una **Imagen**, un giro o un vídeo. Vuelve a **Materiales** y pulsa **Renderizar todos**. Sale un archivo por\nacabado, con su nombre.\n\n## 3. El giro para la web\nEn la salida elige **Giro 360°** y, en la lista, **Página web**. Sale un solo archivo .html de 1 o 2 MB con 36 fotos dentro. Se gira con el\ndedo, con el ratón o con las flechas, y no pide nada a internet.\n\nÁbrelo con doble clic para probarlo. Para ponerlo en tu página, súbelo a tu web e insértalo en un marco (iframe). Algunas tiendas no dejan\nsubir archivos .html: ahí sirven las **36 fotos** sueltas con el visor de la propia tienda.\n\n## Consejo\nUsa un fondo claro y liso. Lo que sobra alrededor de las fotos se rellena con el color de su esquina.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Una foto igual de cada color y un archivo para tu tienda.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.materials.finish",
+  "render.output.finishes",
+  "render.output.web"
+ ],
+ "techniques": [
+  "variantes",
+  "tienda",
+  "render"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

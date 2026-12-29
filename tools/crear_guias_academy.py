@@ -2237,6 +2237,66 @@ su dirección.
 ## Consejo
 Usa fotos tuyas o con permiso. Que una imagen esté en internet no quiere decir que se pueda usar.
 """),
+    dict(id="render-por-dentro", title="Render: enseña cómo está hecho",
+         envs=["render"], categories=["fotografia.producto"], level="intermedio", minutes=10,
+         techniques=["despiece", "corte", "render"], programs=["KeyShot", "Blender", "Cinema 4D"],
+         actions=["render.camera.explode", "render.camera.cut", "render.output.turntable"],
+         summary="Las piezas separadas en el aire, o el producto cortado para ver el interior.",
+         result="Una imagen de despiece, otra de corte y un vídeo que lo abre y lo cierra.",
+         body_md="""## Antes
+El modelo tiene que venir en piezas. Si todo es una sola malla, no hay nada que separar; cortarla sí se puede.
+
+## 1. Una cámara para esto
+Añade otra cámara. El despiece y el corte son de cada una: la foto normal sigue como estaba y el modelo no cambia.
+
+## 2. Separa las piezas
+En **Cámara**, sube **Separar**. **Hacia dónde** elige entre ponerlas en fila o llevar cada una desde el centro hacia fuera. En fila se entiende
+mejor el orden de montaje.
+
+Aléjate un poco: separadas ocupan más.
+
+## 3. O córtalo
+Pon **Separar** a cero y sube **Cortar**. **Se corta** dice por dónde. Lo macizo sale macizo y lo hueco, hueco.
+
+- **Dejar entera la pieza elegida**: un eje o un tornillo que quieres ver completo dentro de la caja cortada.
+- **Pintar el corte**: la cara cortada, de un color que se distinga.
+
+## 4. En movimiento
+En la salida elige **Giro 360°** y marca **Abrir y cerrar**: el producto se abre a media vuelta y se vuelve a montar.
+
+Para que se abra sin girar, haz dos cámaras iguales, una montada y otra separada, y saca el **Vídeo** entre ellas.
+
+## Consejo
+Un despiece con todo separado al máximo no se entiende. Baja hasta que cada pieza parezca que va a volver a su sitio.
+"""),
+    dict(id="render-acabados-web", title="Render: todos los colores de un producto, y uno que gira en tu web",
+         envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
+         techniques=["variantes", "tienda", "render"], programs=["KeyShot", "Blender"],
+         actions=["render.materials.finish", "render.output.finishes", "render.output.web"],
+         summary="Guarda cada versión con su nombre, sácalas todas de una vez y haz una página que se gira con el dedo.",
+         result="Una foto igual de cada color y un archivo para tu tienda.",
+         body_md="""## 1. Guarda los acabados
+Pon los materiales de la primera versión. En **Materiales**, pulsa **Guardar este acabado** y dale un nombre, como «Azul y marrón».
+
+Cambia los colores o los materiales y guarda el siguiente. Un clic en la lista vuelve a cualquiera de ellos. Con el botón derecho puedes
+guardar ahí lo de ahora, cambiarle el nombre o quitarlo.
+
+La luz y las cámaras son las mismas para todos: así las fotos de la tienda salen iguales.
+
+## 2. Sácalos todos
+Elige en la salida qué quieres: una **Imagen**, un giro o un vídeo. Vuelve a **Materiales** y pulsa **Renderizar todos**. Sale un archivo por
+acabado, con su nombre.
+
+## 3. El giro para la web
+En la salida elige **Giro 360°** y, en la lista, **Página web**. Sale un solo archivo .html de 1 o 2 MB con 36 fotos dentro. Se gira con el
+dedo, con el ratón o con las flechas, y no pide nada a internet.
+
+Ábrelo con doble clic para probarlo. Para ponerlo en tu página, súbelo a tu web e insértalo en un marco (iframe). Algunas tiendas no dejan
+subir archivos .html: ahí sirven las **36 fotos** sueltas con el visor de la propia tienda.
+
+## Consejo
+Usa un fondo claro y liso. Lo que sobra alrededor de las fotos se rellena con el color de su esquina.
+"""),
     dict(id="render-a-studio-cine", title="Render: del render a Studio, halo y color de cine",
          envs=["render", "studio"], categories=["fotografia.producto"], level="intermedio", minutes=10,
          techniques=["halo", "color", "render"], programs=["Lightroom", "Blender"],
@@ -2622,38 +2682,71 @@ En **Color**, un poco de **Aclarar aristas** y de **Oscurecer huecos** los hace 
 Si te pasas, no los borres: suavízalos. Lo que queda debajo suele ser un pliegue mejor.
 """),
     dict(id="sculpt-pelo-mechones", title="Sculpt: pelo en mechones macizos",
-         envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=20,
+         envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=15,
          techniques=["pelo", "personajes"], programs=["ZBrush", "Blender", "Nomad Sculpt"],
-         actions=["sculpt.file.refresh", "sculpt.part.depth", "sculpt.mesh.subdivide", "sculpt.brush.draw"],
-         summary="Un peinado de personaje con pocas piezas grandes: la nuca, el casco y cuatro mechones.",
+         actions=["sculpt.line.lock", "sculpt.line.braid", "sculpt.line.apart", "sculpt.brush.draw"],
+         summary="Un peinado de personaje con pocas piezas grandes: el casco y unos mechones que se dibujan de un trazo.",
          result="Un peinado que se entiende desde todos los lados y que también se puede imprimir.",
          body_md="""## La idea
 No se hace pelo a pelo. Se hace una masa y, encima, unos cuantos mechones gordos con su dirección.
 
-## 1. Dibújalo por capas
-En Vector, delante de la cabeza y de atrás hacia delante:
-1. La nuca: una forma redonda, algo mayor que el cráneo.
-2. El casco: el contorno del peinado, con el hueco de la cara.
-3. Cuatro mechones, cada uno en su capa. Nacen todos del mismo punto, la raya, y acaban en punta.
+## 1. La masa
+Añade una **Esfera** algo mayor que el cráneo, o dibuja en Vector el contorno del peinado con el hueco de la cara. Que tape también por
+detrás: es lo que más se olvida.
 
-Usa dos tonos parecidos y altérnalos: así se separan sin tener que marcarlos.
+## 2. Los mechones
+Elige **Mechón** y dibuja sobre la figura desde la raíz hasta la punta. Puedes salirte: lo que queda fuera cuelga. Con Alt y la rueda, más
+gordo.
 
-## 2. Dales sitio
-- Nuca y casco: **En su plano, sin apoyarse**, con más **Grosor** que el cráneo. A la nuca, además, **Adelanto** negativo, para que
-  tape por detrás y no por la frente.
-- Mechones: **Sobre otra, siguiendo su curva**. Ponle a cada uno un **Adelanto** algo mayor que al anterior, para que se monten.
+Haz que nazcan todos cerca de la raya. Los siguientes se juntan en la misma parte.
 
-## 3. Mira por detrás
-Gira la figura del todo. Es lo que más se olvida: sin la nuca, por detrás se ve la cabeza pelada.
+## 3. Ajústalos
+En la ficha de la parte, **Grosor**, **Arranque** y **Punta** cambian su forma; **Alto** los aplasta contra la cabeza, **Vueltas** los
+retuerce y **Despegue** los separa. Cambian todos los de esa parte a la vez.
 
-## 4. La dirección
-Elige un mechón, **Subdividir**, y con **Dibujar** y Ctrl haz un surco largo desde la raya hasta la punta. Con uno o dos por
-mechón basta. Quita antes **Simetría X** si el peinado no es igual por los dos lados.
+Para otro color u otro grosor, marca **La próxima, en otra parte** antes de dibujar. Con dos tonos parecidos, los mechones se separan solos.
 
-Con **Estirar**, saca alguna punta. Un mechón que se escapa hace más natural todo el peinado.
+## 4. Lo demás, igual
+- **Trenza**: tres mechones que se cruzan a lo largo de la línea.
+- **Cuerda** y **Tubo**: cordones, cables o el ribete de una prenda.
+- **Cuentas**: un collar, unos remaches o unos botones.
+
+## 5. El último detalle
+Con **Dibujar** y Ctrl, haz un surco largo en alguno; con **Estirar**, saca una punta. Un mechón que se escapa hace más natural el peinado.
+Hazlo al final: cuando ya está esculpido, el grosor y la punta no se cambian.
 
 ## Consejo
 Pon la **Silueta** antes de hacer los surcos. Si el peinado se entiende en negro, funciona.
+"""),
+    dict(id="sculpt-separar-doblar-restar", title="Sculpt: sacar una prenda, doblar un brazo y hacer un agujero",
+         envs=["sculpt"], categories=["ilustracion", "produccion"], level="intermedio", minutes=12,
+         techniques=["máscaras", "postura", "impresión 3D"], programs=["ZBrush", "Nomad Sculpt", "Blender"],
+         actions=["sculpt.mask.peel", "sculpt.mask.split", "sculpt.part.join"],
+         summary="Tres cosas que se piden siempre: una pieza puesta encima, otra postura y un hueco con su forma.",
+         result="Una figura con su chaleco aparte, el brazo doblado y un agujero que encaja con lo que lleva.",
+         body_md="""## 1. Una prenda, de lo que ya tienes
+Elige la parte y, con **Máscara**, pinta la zona que cubriría la prenda. Pulsa **Sacar con grosor…** y escribe los milímetros. Sale una parte
+nueva puesta encima; el cuerpo no cambia.
+
+**Separar la zona** hace otra cosa: corta. Lo tapado pasa a ser otra parte, y las dos quedan cerradas y encajan. Sirve para imprimir una
+figura en trozos o para pintar cada uno aparte.
+
+## 2. Doblar
+Elige **Doblar**, toca el codo y arrastra. Se ven los grados. **Zona** dice cuánto alrededor se curva: poca para un codo, mucha para una cola.
+Si se mueve el lado que no era, **Que se mueva el otro lado**.
+
+**Retorcer** gira un extremo respecto al otro: un cuello que mira a un lado o una columna salomónica.
+
+Lo que la parte lleva encima se dobla con ella. Con **Toda la figura**, se dobla todo.
+
+## 3. Un agujero
+Añade un **Cilindro** y mételo en la figura con **Mover**. Elige la figura y pulsa **Unir o restar con otra…**: una línea marca el corte.
+**Restar** quita lo que ocupa el cilindro. **Unir** las deja en una sola piel, y **Lo común** se queda con lo que comparten.
+
+Marca **Conservar también la otra parte** para hacer varios agujeros con el mismo cilindro.
+
+## Consejo
+Las aristas muy vivas salen un poco redondeadas. Para una pieza que tiene que encajar al milímetro, hazla en Forms.
 """),
     dict(id="sculpt-unas-dientes-mascara", title="Sculpt: uñas, dientes y manos con la máscara",
          envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=15,

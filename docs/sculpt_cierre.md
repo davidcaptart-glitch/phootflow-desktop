@@ -45,7 +45,18 @@ Con 399 000 triángulos en total y el equipo ocupado: subir el detalle, 17 s; un
 Fluidez del pincel «Textura» en una parte de 500 000 triángulos: 5 ms por toque en 2 800 puntos y 10 ms en 7 000, como «Inflar»
 (`python tools/medir_sculpt.py 500`, con el equipo ocupado).
 
+## Añadido el 29/12 (tanda 3)
+
+- **Por una línea**: tubo, mechón, cuerda, trenza y cuentas, dibujados sobre la figura (`sculpt/tube.py`). Se cambian después sin volver a
+  dibujar, mientras no se esculpan.
+- **Doblar y retorcer** una parte con lo que lleva encima, o toda la figura (`sculpt/warp.py`).
+- **Separar la zona** de la máscara en otra parte, o **sacarla con grosor**, y **unir, restar o quedarse con lo común** de dos partes
+  (`sculpt/cut.py`).
+
 ## Lo que falta
+
+- **Aristas exactas al unir o restar**: hoy salen algo redondeadas, según el detalle de la malla. La librería manifold3d lo haría exacto: 1,2 MB
+  en Windows y 1,0 MB en Mac con Apple Silicon (versión 4.0.0), licencia Apache-2.0. No está instalada: lo decide David.
 
 - No se ha probado con lápiz, ni cerrar la ventana a mitad de un trazo.
 - «Crear con IA» solo está probado con respuestas simuladas.

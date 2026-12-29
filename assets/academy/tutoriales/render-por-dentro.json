@@ -1,0 +1,41 @@
+{
+ "id": "render-por-dentro",
+ "schema": 1,
+ "title": "Render: enseña cómo está hecho",
+ "summary": "Las piezas separadas en el aire, o el producto cortado para ver el interior.",
+ "body_md": "## Antes\nEl modelo tiene que venir en piezas. Si todo es una sola malla, no hay nada que separar; cortarla sí se puede.\n\n## 1. Una cámara para esto\nAñade otra cámara. El despiece y el corte son de cada una: la foto normal sigue como estaba y el modelo no cambia.\n\n## 2. Separa las piezas\nEn **Cámara**, sube **Separar**. **Hacia dónde** elige entre ponerlas en fila o llevar cada una desde el centro hacia fuera. En fila se entiende\nmejor el orden de montaje.\n\nAléjate un poco: separadas ocupan más.\n\n## 3. O córtalo\nPon **Separar** a cero y sube **Cortar**. **Se corta** dice por dónde. Lo macizo sale macizo y lo hueco, hueco.\n\n- **Dejar entera la pieza elegida**: un eje o un tornillo que quieres ver completo dentro de la caja cortada.\n- **Pintar el corte**: la cara cortada, de un color que se distinga.\n\n## 4. En movimiento\nEn la salida elige **Giro 360°** y marca **Abrir y cerrar**: el producto se abre a media vuelta y se vuelve a montar.\n\nPara que se abra sin girar, haz dos cámaras iguales, una montada y otra separada, y saca el **Vídeo** entre ellas.\n\n## Consejo\nUn despiece con todo separado al máximo no se entiende. Baja hasta que cada pieza parezca que va a volver a su sitio.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Una imagen de despiece, otra de corte y un vídeo que lo abre y lo cierra.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.camera.explode",
+  "render.camera.cut",
+  "render.output.turntable"
+ ],
+ "techniques": [
+  "despiece",
+  "corte",
+  "render"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender",
+  "Cinema 4D"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

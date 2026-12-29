@@ -40,6 +40,17 @@ Con todo lo nuevo apagado, 27 imágenes de referencia salen iguales al píxel.
 - **Materiales con tus fotos**: con una foto suelta se hace que repita sin juntas y se calcula un relieve aproximado; de una textura con varias
   imágenes, eligiendo una vienen las demás. Se dice cuánto mide y sale a su tamaño. El regulador «Transparente» se llama ahora «Cristal».
 
+## Añadido el 29/12 (tanda 3)
+
+- **PSD por capas**: la imagen, cada objeto, las luces, las sombras y la profundidad, para retocar en EDITS o en Photoshop
+  (`render3d/layers.py`).
+- **Despiece y corte**, por cámara, también en el giro y en el vídeo (`render3d/exploded.py`).
+- **Acabados** con nombre, y todos renderizados de una vez (`render3d/finishes.py`).
+- **Giro para la web**: un archivo .html que se gira con el dedo, con las fotos dentro (`render3d/webturn.py`). Probado en el navegador con el
+  ratón y las flechas simulados; no en un móvil de verdad.
+
+Las 27 imágenes de referencia siguen iguales al píxel sin usar nada de esto.
+
 ## Lo que falta
 
 - **Seguir un vídeo a medias lo empieza de cero.** Las imágenes ya hechas sí se conservan.

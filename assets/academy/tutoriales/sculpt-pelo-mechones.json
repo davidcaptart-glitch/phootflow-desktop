@@ -2,10 +2,10 @@
  "id": "sculpt-pelo-mechones",
  "schema": 1,
  "title": "Sculpt: pelo en mechones macizos",
- "summary": "Un peinado de personaje con pocas piezas grandes: la nuca, el casco y cuatro mechones.",
- "body_md": "## La idea\nNo se hace pelo a pelo. Se hace una masa y, encima, unos cuantos mechones gordos con su dirección.\n\n## 1. Dibújalo por capas\nEn Vector, delante de la cabeza y de atrás hacia delante:\n1. La nuca: una forma redonda, algo mayor que el cráneo.\n2. El casco: el contorno del peinado, con el hueco de la cara.\n3. Cuatro mechones, cada uno en su capa. Nacen todos del mismo punto, la raya, y acaban en punta.\n\nUsa dos tonos parecidos y altérnalos: así se separan sin tener que marcarlos.\n\n## 2. Dales sitio\n- Nuca y casco: **En su plano, sin apoyarse**, con más **Grosor** que el cráneo. A la nuca, además, **Adelanto** negativo, para que\n  tape por detrás y no por la frente.\n- Mechones: **Sobre otra, siguiendo su curva**. Ponle a cada uno un **Adelanto** algo mayor que al anterior, para que se monten.\n\n## 3. Mira por detrás\nGira la figura del todo. Es lo que más se olvida: sin la nuca, por detrás se ve la cabeza pelada.\n\n## 4. La dirección\nElige un mechón, **Subdividir**, y con **Dibujar** y Ctrl haz un surco largo desde la raya hasta la punta. Con uno o dos por\nmechón basta. Quita antes **Simetría X** si el peinado no es igual por los dos lados.\n\nCon **Estirar**, saca alguna punta. Un mechón que se escapa hace más natural todo el peinado.\n\n## Consejo\nPon la **Silueta** antes de hacer los surcos. Si el peinado se entiende en negro, funciona.",
+ "summary": "Un peinado de personaje con pocas piezas grandes: el casco y unos mechones que se dibujan de un trazo.",
+ "body_md": "## La idea\nNo se hace pelo a pelo. Se hace una masa y, encima, unos cuantos mechones gordos con su dirección.\n\n## 1. La masa\nAñade una **Esfera** algo mayor que el cráneo, o dibuja en Vector el contorno del peinado con el hueco de la cara. Que tape también por\ndetrás: es lo que más se olvida.\n\n## 2. Los mechones\nElige **Mechón** y dibuja sobre la figura desde la raíz hasta la punta. Puedes salirte: lo que queda fuera cuelga. Con Alt y la rueda, más\ngordo.\n\nHaz que nazcan todos cerca de la raya. Los siguientes se juntan en la misma parte.\n\n## 3. Ajústalos\nEn la ficha de la parte, **Grosor**, **Arranque** y **Punta** cambian su forma; **Alto** los aplasta contra la cabeza, **Vueltas** los\nretuerce y **Despegue** los separa. Cambian todos los de esa parte a la vez.\n\nPara otro color u otro grosor, marca **La próxima, en otra parte** antes de dibujar. Con dos tonos parecidos, los mechones se separan solos.\n\n## 4. Lo demás, igual\n- **Trenza**: tres mechones que se cruzan a lo largo de la línea.\n- **Cuerda** y **Tubo**: cordones, cables o el ribete de una prenda.\n- **Cuentas**: un collar, unos remaches o unos botones.\n\n## 5. El último detalle\nCon **Dibujar** y Ctrl, haz un surco largo en alguno; con **Estirar**, saca una punta. Un mechón que se escapa hace más natural el peinado.\nHazlo al final: cuando ya está esculpido, el grosor y la punta no se cambian.\n\n## Consejo\nPon la **Silueta** antes de hacer los surcos. Si el peinado se entiende en negro, funciona.",
  "level": "intermedio",
- "minutes": 20,
+ "minutes": 15,
  "result": "Un peinado que se entiende desde todos los lados y que también se puede imprimir.",
  "author": "PhootFlow",
  "origin": "incluida",
@@ -21,9 +21,9 @@
  ],
  "workspaces": [],
  "actions": [
-  "sculpt.file.refresh",
-  "sculpt.part.depth",
-  "sculpt.mesh.subdivide",
+  "sculpt.line.lock",
+  "sculpt.line.braid",
+  "sculpt.line.apart",
   "sculpt.brush.draw"
  ],
  "techniques": [
