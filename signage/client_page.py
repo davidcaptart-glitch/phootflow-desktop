@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import QBuffer, QEvent, QIODevice, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QMenu, QSizePolicy, QVBoxLayout,
                                QWidget)
@@ -33,6 +33,7 @@ PDF = ("Una hoja por propuesta para enseñarla o mandarla tú. Lo que te contest
 
 class ClientSheet(ProposeSheet):
     """La hoja común, solo con las propuestas de este proyecto marcadas para enseñar."""
+    WORD = "propuesta"
 
     def __init__(self, *a, of=None, **kw):
         self.of: dict = of or {}
@@ -357,8 +358,25 @@ class ClientPage(PK.WorkPage):
 
     def _place(self) -> None:
         if self.sheet is not None:
-            r = self.v.rect()
-            self.sheet.setGeometry(max(0, (r.width() - 1240) // 2) + 12, 52, min(r.width(), 1240) - 24, r.height() - 64)
+            r, win = self.v.rect(), self.v.window()
+            top, end = 52, r.height() - 12
+            f = getattr(win, "frame_c", None)
+            if f is not None and f.low:                          # sin meterse debajo de las barras que flotan arriba y abajo
+                at = self.v.mapTo(win, QPoint(0, 0)).y()
+                top, end = max(top, f.top - at + 6), min(end, win.height() - f.low - at - 6)
+            self.sheet.setGeometry(max(0, (r.width() - 1240) // 2) + 12, top, min(r.width(), 1240) - 24, max(360, end - top))
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        if self.sheet is not None:                               # en otra sección no se queda encima; al volver sigue como estaba
+            self.sheet.hide()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self.sheet is not None:
+            self._place()
+            self.sheet.show()
+            self.sheet.raise_()
 
     def eventFilter(self, o, e) -> bool:
         if e.type() == QEvent.Resize:

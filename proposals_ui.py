@@ -42,21 +42,21 @@ COLORS = ("#C79BFF", "#5FB4FF", "#4cc38a", "#e8b04a", "#FF6BB0", "#9b6bff")
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 QSS = f"""
-QFrame#ppSheet {{ background: #0B0E15; border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QFrame#ppSheet {{ background: {T.either('#0B0E15', 'SURFACE')}; border: 1px solid {T.EDGE}; border-radius: 12px; }}
 QFrame#ppHead {{ border: 0; border-bottom: 1px solid {T.LINE}; background: transparent; }}
 QFrame#ppCol {{ border: 0; background: transparent; }}
 QFrame#ppColL {{ border: 0; border-right: 1px solid {T.LINE}; background: transparent; }}
 QFrame#ppColR {{ border: 0; border-left: 1px solid {T.LINE}; background: transparent; }}
 QFrame#ppFoot {{ border: 0; border-top: 1px solid {T.LINE}; background: transparent; }}
 QLabel {{ background: transparent; color: {T.TEXT}; }}
-QLabel#ppTitle {{ color: {T.WHITE}; font-size: 16px; font-weight: 700; }}
-QLabel#ppH {{ color: {T.WHITE}; font-size: 13px; font-weight: 700; }}
+QLabel#ppTitle {{ color: {T.TEXT_STRONG}; font-size: 16px; font-weight: 700; }}
+QLabel#ppH {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 700; }}
 QLabel#ppK {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#ppFaint {{ color: {T.FAINT}; font-size: 10.5px; }}
 QLabel#ppName {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
 QLabel#ppBad {{ color: {T.DANGER}; font-size: 12px; }}
 QLabel#ppWarnTxt {{ color: {T.WARN}; font-size: 12px; }}
-QFrame#ppRow {{ background: transparent; border: 1px solid #161B27; border-radius: 9px; }}
+QFrame#ppRow {{ background: transparent; border: 1px solid {T.either('#161B27', 'LINE')}; border-radius: 9px; }}
 QFrame#ppRow[on="true"] {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; }}
 QFrame#ppPerson {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#ppDanger {{ background: rgba(229,72,77,18); border: 1px solid rgba(229,72,77,85); border-radius: 9px; }}
@@ -64,29 +64,29 @@ QFrame#ppWarn {{ background: rgba(232,176,74,15); border: 1px solid rgba(232,176
 QFrame#ppInfo {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#ppCard {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QFrame#ppCard[chosen="true"] {{ border: 1px solid {T.OK}; }}
-QLineEdit {{ height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid #34405A; background: {T.SURFACE};
-    color: {T.WHITE}; font-size: 12.5px; }}
+QLineEdit {{ height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid {T.either('#34405A', 'EDGE_HOVER')}; background: {T.SURFACE};
+    color: {T.TEXT_STRONG}; font-size: 12.5px; }}
 QLineEdit[bad="true"] {{ border-color: {T.DANGER}; }}
 QLineEdit#ppLabel {{ font-size: 13px; }}
 QPushButton#ppLink {{ border: 0; background: transparent; color: {T.ACCENT_HOVER}; font-size: 11.5px;
     font-weight: 600; padding: 0; }}
-QPushButton#ppLink:hover {{ color: {T.WHITE}; }}
+QPushButton#ppLink:hover {{ color: {T.TEXT_STRONG}; }}
 QPushButton#ppBtn {{ height: 28px; min-height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_3}; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#ppBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#ppBtn:hover {{ color: {T.TEXT_STRONG}; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ppBtn:disabled {{ color: {T.FAINT}; }}
 QPushButton#ppDangerBtn {{ height: 28px; min-height: 28px; padding: 0 12px; border-radius: 8px;
     border: 1px solid rgba(229,72,77,102); background: transparent; color: {T.DANGER}; font-size: 12px; }}
 QPushButton#ppDangerBtn:hover {{ border-color: {T.DANGER}; }}
 QPushButton#ppChip {{ height: 26px; min-height: 26px; padding: 0 11px; border-radius: 13px; border: 1px solid {T.EDGE};
     background: transparent; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#ppChip:checked {{ border-color: {T.ACCENT}; background: rgba(245,13,138,30); color: {T.WHITE}; }}
+QPushButton#ppChip:checked {{ border-color: {T.ACCENT}; background: rgba(245,13,138,30); color: {T.TEXT_STRONG}; }}
 QFrame#ppSeg {{ border: 1px solid {T.EDGE}; border-radius: 7px; background: transparent; }}
 QFrame#ppSeg QPushButton {{ height: 22px; min-height: 22px; padding: 0 9px; border: 0; border-radius: 5px;
     background: transparent; color: {T.MUTED}; font-size: 11.5px; }}
-QFrame#ppSeg QPushButton:checked {{ background: {T.SURFACE_4}; color: {T.WHITE}; }}
+QFrame#ppSeg QPushButton:checked {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
 QPushButton#ppX {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 15px; padding: 0 6px; }}
-QPushButton#ppX:hover {{ color: {T.WHITE}; }}
+QPushButton#ppX:hover {{ color: {T.TEXT_STRONG}; }}
 QCheckBox {{ background: transparent; }}
 QScrollArea {{ background: transparent; border: 0; }}
 QWidget#ppScrollBody {{ background: transparent; }}
@@ -306,6 +306,10 @@ class _Bridge(QObject):
 class ProposeSheet(QFrame):
     """Hoja «Proponer al cliente» de un archivo del historial (`fid`)."""
     closed = Signal()
+    WORD = "rama"                            # cómo llama a cada alternativa quien abre la hoja (femenino: «propuesta»)
+
+    def _w(self, text: str) -> str:
+        return text.replace("rama", self.WORD).replace("Rama", self.WORD.capitalize())
 
     def __init__(self, cfg_dir: str, store, fid: str, parent=None, drive_factory=None, catalog=None, props=None,
                  clock=time.time):
@@ -549,7 +553,7 @@ class ProposeSheet(QFrame):
         from collab import proposals as P
         _clear(self.c1)
         hh = QHBoxLayout()
-        hh.addWidget(_lbl(tr("1 · Ramas"), "ppH"))
+        hh.addWidget(_lbl(self._w(tr("1 · Ramas")), "ppH"))
         hh.addWidget(_lbl(tr("de {a} a {b}, con nombre").format(a=P.MIN_ALTS, b=P.MAX_ALTS)))
         hh.addStretch(1)
         self.c1.addLayout(hh)
@@ -579,7 +583,7 @@ class ProposeSheet(QFrame):
             nm = _lbl(b["name"], "ppName")
             nm.setMinimumWidth(10)
             tx.addWidget(nm)
-            what = tr("Principal") if b["is_main"] else tr("rama")
+            what = tr("Principal") if b["is_main"] else self._w(tr("rama"))
             if b["auto"]:
                 meta = tr("automática")
             else:
@@ -714,7 +718,7 @@ class ProposeSheet(QFrame):
             old.deleteLater()
         big = QFrame(self)
         big.setObjectName("ppBig")
-        big.setStyleSheet("QFrame#ppBig { background: rgba(5,7,15,235); border-radius: 12px; }")
+        big.setStyleSheet("QFrame#ppBig { background: rgba(5,7,15,235); border-radius: 12px; } QLabel, QPushButton { color: %s; }" % T.WHITE)
         big.setGeometry(self.rect())
         lay = QVBoxLayout(big)
         lay.setContentsMargins(24, 16, 24, 24)
@@ -777,7 +781,7 @@ class ProposeSheet(QFrame):
             col.addWidget(dup)
             self.dup_marks[bid] = dup
             at = names.get(bid, {}).get("at") or 0
-            note = _lbl(tr("interna: rama «{n}» · imagen de {w}").format(n=b["name"], w=when(at, self.clock())),
+            note = _lbl(self._w(tr("interna: rama «{n}» · imagen de {w}")).format(n=b["name"], w=when(at, self.clock())),
                         "ppFaint", wrap=True)
             note.setFixedWidth(CARD_W)
             col.addWidget(note)
@@ -806,8 +810,8 @@ class ProposeSheet(QFrame):
         ic.setPixmap(I.icon("eye", 14, T.MUTED).pixmap(14, 14))
         eye.addWidget(ic)
         nums = ", ".join(str(n) for n in range(1, len(self.picked) + 1)) or "1, 2"
-        eye.addWidget(_lbl(tr("El cliente ve «Propuesta {n}» con la imagen fija de ese momento. Nunca el nombre de "
-                              "la rama ni el del archivo.").format(n=nums), wrap=True), 1)
+        eye.addWidget(_lbl(self._w(tr("El cliente ve «Propuesta {n}» con la imagen fija de ese momento. Nunca el nombre de "
+                                      "la rama ni el del archivo.")).format(n=nums), wrap=True), 1)
         self.c2.addLayout(eye)
         first = next((x for x in self.people_rows if x.get("name")), None)
         who = first["name"] if first else tr("Ana")
@@ -932,7 +936,7 @@ class ProposeSheet(QFrame):
         """Por qué no se puede enviar todavía ("" = se puede)."""
         from collab import proposals as P
         if len(self.picked) < P.MIN_ALTS:
-            return tr("Elige al menos {n} ramas con nombre.").format(n=P.MIN_ALTS)
+            return self._w(tr("Elige al menos {n} ramas con nombre.")).format(n=P.MIN_ALTS)
         labels = list(self.labels().values())
         if len(set(x.lower() for x in labels)) != len(labels):
             return tr("Dos propuestas se llaman igual.")
@@ -1198,8 +1202,8 @@ class ProposeSheet(QFrame):
         col.addWidget(sc, 1)
         self._fit_area, self._fit_text_h = sc, 250
         self._fit_later()
-        col.addWidget(_lbl(tr("«Marcar como elegida» aprueba esa rama y le pone el hito «Elegida por el cliente». "
-                              "«Hacerla principal» es aparte."), wrap=True), 0)
+        col.addWidget(_lbl(self._w(tr("«Marcar como elegida» aprueba esa rama y le pone el hito «Elegida por el cliente». "
+                                      "«Hacerla principal» es aparte.")), wrap=True), 0)
         col.itemAt(1).widget().setContentsMargins(16, 0, 16, 10)
         cw = QFrame()
         cw.setObjectName("ppCol")
@@ -1250,7 +1254,7 @@ class ProposeSheet(QFrame):
         v.addWidget(th)
         self._fit.append((th, [f], 24))
         v.addWidget(_lbl(it["label"], "ppName"))
-        v.addWidget(_lbl(tr("interna: rama «{n}»").format(n=it["bname"] or "—"), "ppFaint", wrap=True))
+        v.addWidget(_lbl(self._w(tr("interna: rama «{n}»")).format(n=it["bname"] or "—"), "ppFaint", wrap=True))
         for w in it["who"]:
             h = QHBoxLayout()
             h.setSpacing(6)
@@ -1262,7 +1266,7 @@ class ProposeSheet(QFrame):
             h.addWidget(_lbl(t, "ppK", wrap=True), 1)
             v.addLayout(h)
         if it["changed"]:
-            v.addWidget(_lbl(tr("⚠ La rama cambió después de proponerla: lo elegido es la imagen de entonces."),
+            v.addWidget(_lbl(self._w(tr("⚠ La rama cambió después de proponerla: lo elegido es la imagen de entonces.")),
                              "ppWarnTxt", wrap=True))
             again = _btn(tr("Volver a proponerla"), "ppLink")
             again.clicked.connect(lambda: self.propose_again())

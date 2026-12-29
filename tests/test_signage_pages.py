@@ -263,6 +263,18 @@ class Cliente(Base):
         self.assertTrue(sh.send(), self.said)
         return sh
 
+    def test_la_hoja_no_se_queda_encima_de_otra_seccion_y_no_habla_de_ramas(self):
+        from PySide6.QtWidgets import QLabel
+        self.assertTrue(self.p.prepare())
+        sh = self.p.sheet
+        self.assertFalse(sh.isHidden())
+        self.assertFalse([x.text() for x in sh.findChildren(QLabel) if "rama" in x.text().lower()])
+        self.go("production")
+        self.assertTrue(sh.isHidden())
+        self.go("client")
+        self.assertIs(self.p.sheet, sh)                          # con lo que llevaba escrito
+        self.assertFalse(sh.isHidden())
+
     def test_se_envia_por_el_camino_comun_y_la_elegida_queda_bloqueada(self):
         self.assertEqual(self.v.frame.current(), "look3d")
         a, b = self.doc["variants"]

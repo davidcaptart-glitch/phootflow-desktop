@@ -43,6 +43,7 @@ from . import shop as SH
 from . import sizes as SZ
 from . import stage as S
 from . import trips as TR
+from . import ui_kit as U
 from . import versions as V
 from .cost_page import CostPage
 from .deliver_page import DeliverPage
@@ -1013,7 +1014,7 @@ class JewelryView(QWidget):
             return
         try:
             if self.page() == "check":
-                sc = L.scene(self.parts("finished", r)[0] if HD.made(r) or not PC.ours(r) else Q.mesh(r), r, tint={**{k: T.TEXT_SOFT for k in Q.names(r)}, **self._tones(C.ring(r, self.limits()) if ring else self.issues())})
+                sc = L.scene(self.parts("finished", r)[0] if HD.made(r) or not PC.ours(r) else Q.mesh(r), r, tint={**{k: U.PIECE for k in Q.names(r)}, **self._tones(C.ring(r, self.limits()) if ring else self.issues())})
                 self.stage.set_option("exposure", S.EXPOSURE - 0.75)
             else:
                 sc = self.scene(self.version, ring)

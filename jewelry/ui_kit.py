@@ -15,6 +15,7 @@ import workspaces.view_kit as VK
 
 ART = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "jewelry", "fichas")
 TINT = {"warn": T.WARN, "bad": T.DANGER, "ok": T.OK, "info": T.ICON, "missing": T.MUTED}
+PIECE = T.load_theme(T.NIGHT)["colors"].get("TEXT_SOFT", T.TEXT_SOFT)           # la pieza sin avisos en el 3D, que es oscuro de noche y de día: no sigue al tema
 ICON = {"warn": "warn", "bad": "x", "ok": "check", "info": "info", "missing": "info"}
 
 

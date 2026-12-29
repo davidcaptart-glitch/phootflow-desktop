@@ -378,6 +378,11 @@ def _ring_ready(v) -> None:
         time.sleep(.02)
 
 
+def _sign_send(v) -> None:
+    _sign_offer(v)
+    v.offer.prepare()
+
+
 def _sign_offer(v) -> None:
     import time
 
@@ -422,7 +427,7 @@ def _brand_check(v) -> None:
 
 MORE = {("signage", "vehicle"): (("Vehículo, medir", "Poner las medidas reales del vehículo", _sub("measure")),),
         ("signage", "design"): (("Diseño, una cara en Graphics", "Editar un lado del vehículo con las herramientas de Graphics", _sign_face),),
-        ("signage", "look3d"): (("Vista 3D, mover", "Ajustar el dibujo sobre el vehículo", _sub("move3d")), ("Vista 3D, enseñar", "Las propuestas para el cliente", _sign_offer)),
+        ("signage", "look3d"): (("Vista 3D, mover", "Ajustar el dibujo sobre el vehículo", _sub("move3d")), ("Vista 3D, enseñar", "Las propuestas para el cliente", _sign_offer), ("Vista 3D, proponer al cliente", "A quién se le manda y qué verá", _sign_send)),
         ("signage", "production"): (("Producción, revisión y archivos", "Lo que falta antes de guardar para el taller", _sub("review")),),
         ("brand", "mockups"): (("Mockups, una pieza", "Cambiar el objeto, el logotipo y los colores", lambda v: (v.mockups.open_piece(v.mockups.items[1]["id"]), _painted(v))),
                                ("Mockups, la lámina", "Varias piezas juntas para enseñarlas", lambda v: (v.mockups.setCurrentIndex(0), v.mockups.open_sheet())),

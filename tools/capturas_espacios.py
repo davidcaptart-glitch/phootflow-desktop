@@ -238,6 +238,7 @@ def main() -> None:
         pump(.8)
         v = next(x for k, x in sh._ws_views().items() if space in k)
         if only is None:
+            pump(2)                                          # el carril termina de entrar
             shots.save("vacío", "Así se ve la primera vez, sin nada hecho")
         CE.MAKE[space](sh, v, A.CFG_DIR, tmp)
         pump(1)

@@ -107,7 +107,7 @@ class _Sample(QWidget):
         if self.mirror:
             p.translate(self.width(), 0)
             p.scale(-1, 1)
-        p.setPen(QPen(QColor(T.BG), 2))
+        p.setPen(QPen(QColor(T.INK), 2))
         p.save()
         p.translate(66, 58)
         for _i in range(6):

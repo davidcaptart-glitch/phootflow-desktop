@@ -752,7 +752,7 @@ class CheckPage(StagePage):
         self.bar.addWidget(self.hint, 1)
         self.b_fit = U.act("Encuadrar", view.stage.home)
         self.bar.addWidget(self.b_fit)
-        self.key = QLabel(" &nbsp; ".join(f"<span style='color:{c}'>■</span> {t}" for c, t in ((T.DANGER, "Así no sale"), (T.CROSS_WARN, "Pregunta al taller"), (T.TEXT_SOFT, "Bien o sin comprobar"))))
+        self.key = QLabel(" &nbsp; ".join(f"<span style='color:{c}'>{s}</span> {t}" for c, s, t in ((T.DANGER, "■", "Así no sale"), (T.CROSS_WARN, "■", "Pregunta al taller"), (T.TEXT, "□", "Bien o sin comprobar"))))
         self.key.setObjectName("muted")
         self.key.setContentsMargins(14, 8, 14, 10)
         self.box.addWidget(self.key)
