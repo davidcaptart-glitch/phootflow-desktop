@@ -1,7 +1,7 @@
 """SIGNAGE STUDIO · Lámina por cara (fase 2b, sin Qt al importar): el diseño del rotulado en 2D, a tamaño real.
 
-Una **lámina** es la de una variante del proyecto: un diseño de **Graphics** por cara del vehículo, guardado en
-`proyectos/<id>/laminas/<variante>/<cara>.json` (formato de Graphics, `graphics_engine.save`). Se edita con la vista de
+Una **lámina** es la de una propuesta del proyecto: un diseño de **Graphics** por cara del vehículo, guardado en
+`proyectos/<id>/laminas/<propuesta>/<cara>.json` (formato de Graphics, `graphics_engine.save`). Se edita con la vista de
 Graphics que presta el Shell: no hay editor propio. Decisiones (docs/signage_studio_arquitectura.md, «fase 2b»):
 
 - **Escala**: 1 px del diseño = 1 mm del vehículo (`dpi` = `SHEET_DPI` = 25,4). El diseño está en `mm`, Graphics
@@ -54,7 +54,7 @@ LAYERS = (
 # ------------------------------------------------------------------ dónde
 def sheet_dir(cfg: str, pid: str, vid: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", vid or ""):
-        raise ValueError("variante sin id válido")
+        raise ValueError("propuesta sin id válido")
     return os.path.join(SS.sheets_dir(cfg, pid), vid)
 
 
@@ -183,7 +183,7 @@ def _outside(d: dict, outline_mm, origin) -> dict[str, float]:
 def adopt(cfg: str, doc: dict, v: dict) -> list[dict]:
     """El proyecto pasa a usar la ficha `v` (la que has medido, u otra versión de la suya). El arte de cada lámina se queda **en su sitio en
     mm** (desde el suelo y el punto medio entre ejes): ni se mueve ni se escala. Devuelve lo que hay que mirar, [{"variant", "face", "element",
-    "message"}]: lo que ha quedado fuera de la cara y antes no lo estaba, las caras que ya no existen y las variantes aprobadas, que no se tocan."""
+    "message"}]: lo que ha quedado fuera de la cara y antes no lo estaba, las caras que ya no existen y las propuestas aprobadas, que no se tocan."""
     out = []
     for var in doc["variants"]:
         add = lambda msg, face="", el="": out.append({"variant": var["id"], "face": face, "element": el, "message": msg})  # noqa: B023,E731
@@ -349,11 +349,11 @@ def relink(cfg: str, doc: dict, folder: str) -> int:
 
 
 def create(cfg: str, doc: dict, variant: dict, v: dict) -> list[str]:
-    """Crea la lámina de una variante: un diseño por cara que aún no lo tenga (nunca pisa uno que exista).
+    """Crea la lámina de una propuesta: un diseño por cara que aún no lo tenga (nunca pisa uno que exista).
     Con marca en el proyecto (`doc["brand"]`) cada cara la toma, para el panel «Marca» de Graphics.
     Devuelve las caras creadas y deja `variant["sheet"]`."""
     if variant.get("approved"):
-        raise ValueError("La variante está aprobada: duplícala para diseñar otra.")
+        raise ValueError("La propuesta está aprobada: duplícala para diseñar otra.")
     if not faces_of(v):
         raise ValueError("Este vehículo no tiene caras dibujadas.")
     made = []
@@ -376,7 +376,7 @@ def _with_brand(cfg: str, doc: dict, d: dict) -> dict:
 
 
 def duplicate(cfg: str, pid: str, src: dict, dst: dict) -> bool:
-    """Copia la lámina de `src` a la variante nueva `dst` (sin pisar nada). False si `src` no tenía."""
+    """Copia la lámina de `src` a la propuesta nueva `dst` (sin pisar nada). False si `src` no tenía."""
     if not src.get("sheet"):
         return False
     a, b = sheet_dir(cfg, pid, src["id"]), sheet_dir(cfg, pid, dst["id"])
@@ -452,7 +452,7 @@ def hits_text(hits: list[dict]) -> str:
 
 
 def state(cfg: str, pid: str, variant: dict, v: dict | None) -> list[dict]:
-    """Cómo está la lámina de una variante, cara a cara (lo que la vista enseña)."""
+    """Cómo está la lámina de una propuesta, cara a cara (lo que la vista enseña)."""
     out = []
     for face in faces_of(v):
         u0, v0, u1, v1 = _box(v, face)
@@ -472,7 +472,7 @@ def state(cfg: str, pid: str, variant: dict, v: dict | None) -> list[dict]:
 # ------------------------------------------------------------------ salida (pruebas; Qt solo aquí)
 def _paint_face(p, d: dict, v: dict, face: str, cache, k: float, guides: bool = True) -> None:
     """Pinta la cara en el pintor `p` (1 mm del diseño = `k` unidades del dispositivo): el color de la
-    variante y el arte recortados al contorno, y la plantilla encima."""
+    propuesta y el arte recortados al contorno, y la plantilla encima."""
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QPainterPath, QPolygonF
     u0, _, _, v1 = _box(v, face)

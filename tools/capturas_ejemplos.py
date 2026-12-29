@@ -206,6 +206,17 @@ def _sub(key):
     return lambda v: v.show_section(key)
 
 
+def _sign_3d(v) -> None:
+    import time
+
+    from PySide6.QtWidgets import QApplication, QPushButton
+    v.show_section("look3d")
+    end = time.time() + 60
+    while time.time() < end and not any(b.isVisible() and b.isEnabled() and "Guardar imagen" in b.text() for b in v.findChildren(QPushButton)):
+        QApplication.processEvents()
+        time.sleep(.02)
+
+
 def _sign_face(v) -> None:
     v.pick_face("left")
     v.open_face("left")
@@ -428,11 +439,13 @@ def _brand_check(v) -> None:
 MORE = {("signage", "vehicle"): (("Vehículo, medir", "Poner las medidas reales del vehículo", _sub("measure")),),
         ("signage", "design"): (("Diseño, una cara en Graphics", "Editar un lado del vehículo con las herramientas de Graphics", _sign_face),),
         ("signage", "look3d"): (("Vista 3D, mover", "Ajustar el dibujo sobre el vehículo", _sub("move3d")), ("Vista 3D, enseñar", "Las propuestas para el cliente", _sign_offer), ("Vista 3D, proponer al cliente", "A quién se le manda y qué verá", _sign_send)),
+        ("jewelry", "deliver"): (("Varias tallas a la vez", "La misma joya en varias tallas y qué cambia", lambda v: v.show_sizes(56.0)),
+                                 ("Mi taller", "Lo que dice quien funde: encogido, límites y precios", lambda v: v.open_shop())),
         ("signage", "production"): (("Producción, revisión y archivos", "Lo que falta antes de guardar para el taller", _sub("review")),),
         ("brand", "mockups"): (("Mockups, una pieza", "Cambiar el objeto, el logotipo y los colores", lambda v: (v.mockups.open_piece(v.mockups.items[1]["id"]), _painted(v))),
                                ("Mockups, la lámina", "Varias piezas juntas para enseñarlas", lambda v: (v.mockups.setCurrentIndex(0), v.mockups.open_sheet())),
                                ("Mockups, comparar", "Las maquetas de antes y las de ahora", _brand_compare))}
-PAGE = {("signage", "look3d"): _sub("look3d"), ("signage", "production"): _sub("production"), ("signage", "vehicle"): lambda v: v.show_section("vehicle"),
+PAGE = {("signage", "look3d"): _sign_3d, ("signage", "production"): _sub("production"), ("signage", "vehicle"): lambda v: v.show_section("vehicle"),
         ("tattoo", "body_mapping"): _tattoo_3d, **{("jewelry", k): _ring_ready for k in ("design", "stones", "check", "cost")}, ("jewelry", "photos"): _ring_sheets, ("jewelry", "deliver"): _ring_sheets,
         ("brand", "mockups"): _painted, ("brand", "consistency"): _brand_check, ("dtf", "designs"): _dtf_design(0), ("dtf", "prep"): _dtf_design(2), ("dtf", "white"): _dtf_design(0), ("dtf", "cut"): _dtf_cut,
         ("dtf", "preflight"): lambda v: v.preflight.run()}

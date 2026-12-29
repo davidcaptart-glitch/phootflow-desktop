@@ -2,12 +2,12 @@
 
 Un proyecto guarda **relaciones y decisiones**, no geometría ni píxeles: el vehículo es una referencia al catálogo
 (id + versión + huella, `signage.catalog.ref_of`), las fotos de referencia son fichas de `flow_assets` (el archivo no
-se copia ni se toca) y el diseño de cada variante vivirá en su lámina (documento de Flow, una página por cara; fase
+se copia ni se toca) y el diseño de cada propuesta vivirá en su lámina (documento de Flow, una página por cara; fase
 2b). Lo que aún no existe (`renders`, `exports`, `measurements`) ya tiene su sitio para que un proyecto de hoy se abra
 igual mañana. `log` guarda los cambios de estado.
 
 Estados de la especificación: draft → design → client_review → approved → production → completed → archived. Se
-puede volver atrás. Al aprobar, la variante activa queda **aprobada y bloqueada**: nada la cambia sin desbloquearla a
+puede volver atrás. Al aprobar, la propuesta activa queda **aprobada y bloqueada**: nada la cambia sin desbloquearla a
 mano (ni la IA ni una migración de catálogo), y la vista guarda una versión con nombre.
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _variant(x: dict) -> dict | None:
         return None
     ap = x.get("approved") if isinstance(x.get("approved"), dict) else None
     return {"id": x["id"] if isinstance(x.get("id"), str) and x["id"] else new_id("v"),
-            "name": str(x.get("name") or "Variante")[:80],
+            "name": str(x.get("name") or "Propuesta")[:80],
             "sheet": x["sheet"] if isinstance(x.get("sheet"), str) and x["sheet"] else None,
             "panels": {k: dict(p) for k, p in (x.get("panels") or {}).items() if isinstance(p, dict)}
             if isinstance(x.get("panels"), dict) else {},
@@ -151,7 +151,7 @@ def normalize(doc: dict) -> dict:
 
 # ------------------------------------------------------------------ estado
 def set_status(doc: dict, status: str, note: str = "") -> bool:
-    """Cambia el estado y lo apunta. Al pasar a «approved» la variante activa queda aprobada y bloqueada."""
+    """Cambia el estado y lo apunta. Al pasar a «approved» la propuesta activa queda aprobada y bloqueada."""
     if status not in STATUSES:
         raise ValueError(f"Estado desconocido: {status}")
     if doc["status"] == status:
@@ -190,19 +190,19 @@ def clean_copy(doc: dict) -> None:
 
 # ------------------------------------------------------------------ vehículo
 def set_vehicle(doc: dict, v: dict) -> None:
-    """Elige el vehículo (una ficha del catálogo). Con una variante aprobada no se cambia: crea otra primero."""
+    """Elige el vehículo (una ficha del catálogo). Con una propuesta aprobada no se cambia: crea otra primero."""
     if any(x["approved"] for x in doc["variants"]):
-        raise ValueError("Hay una variante aprobada: para cambiar de vehículo, desbloquéala o crea otro proyecto.")
+        raise ValueError("Hay una propuesta aprobada: para cambiar de vehículo, desbloquéala o crea otro proyecto.")
     doc["vehicle"] = C.ref_of(v)
 
 
 def clear_vehicle(doc: dict) -> None:
     if any(x["approved"] for x in doc["variants"]):
-        raise ValueError("Hay una variante aprobada: desbloquéala antes de quitar el vehículo.")
+        raise ValueError("Hay una propuesta aprobada: desbloquéala antes de quitar el vehículo.")
     doc["vehicle"] = None
 
 
-# ------------------------------------------------------------------ variantes
+# ------------------------------------------------------------------ propuestas
 def variant(doc: dict, vid: str) -> dict | None:
     return next((x for x in doc["variants"] if x["id"] == vid), None)
 
@@ -227,7 +227,7 @@ def _unique_name(doc: dict, base: str) -> str:
 
 def add_variant(doc: dict, name: str = "") -> dict:
     if len(doc["variants"]) >= MAX_VARIANTS:
-        raise ValueError(f"Como mucho {MAX_VARIANTS} variantes por proyecto.")
+        raise ValueError(f"Como mucho {MAX_VARIANTS} propuestas por proyecto.")
     letter = chr(ord("A") + len(doc["variants"]) % 26)
     v = _variant({"name": _unique_name(doc, name.strip() or f"Propuesta {letter}")})
     doc["variants"].append(v)
@@ -236,10 +236,10 @@ def add_variant(doc: dict, name: str = "") -> dict:
 
 
 def duplicate_variant(doc: dict, vid: str) -> dict:
-    """Copia editable de una variante (también de una aprobada: la copia nace sin aprobar). Aquí solo la ficha;
+    """Copia editable de una propuesta (también de una aprobada: la copia nace sin aprobar). Aquí solo la ficha;
     la lámina la copia `signage.sheet.duplicate` (archivos en disco)."""
     if len(doc["variants"]) >= MAX_VARIANTS:
-        raise ValueError(f"Como mucho {MAX_VARIANTS} variantes por proyecto.")
+        raise ValueError(f"Como mucho {MAX_VARIANTS} propuestas por proyecto.")
     src = variant(doc, vid)
     if src is None:
         raise KeyError(vid)
@@ -263,9 +263,9 @@ def remove_variant(doc: dict, vid: str) -> None:
     if v is None:
         raise KeyError(vid)
     if is_locked(v):
-        raise ValueError("Una variante aprobada no se elimina: desbloquéala antes.")
+        raise ValueError("Una propuesta aprobada no se elimina: desbloquéala antes.")
     if len(doc["variants"]) == 1:
-        raise ValueError("El proyecto necesita al menos una variante.")
+        raise ValueError("El proyecto necesita al menos una propuesta.")
     i = doc["variants"].index(v)
     doc["variants"].remove(v)
     if doc["active_variant"] == vid:
@@ -280,7 +280,7 @@ def unlock_variant(doc: dict, vid: str) -> None:
     if v["approved"]:
         v["approved"] = None
         doc["log"].append({"when": time.time(), "from": doc["status"], "to": doc["status"],
-                           "note": f"Desbloqueada la variante «{v['name']}»", "variant": vid})
+                           "note": f"Desbloqueada la propuesta «{v['name']}»", "variant": vid})
 
 
 def set_variant(doc: dict, vid: str, **fields) -> None:
@@ -288,7 +288,7 @@ def set_variant(doc: dict, vid: str, **fields) -> None:
     if v is None:
         raise KeyError(vid)
     if is_locked(v):
-        raise ValueError("La variante está aprobada: desbloquéala o duplícala para cambiarla.")
+        raise ValueError("La propuesta está aprobada: desbloquéala o duplícala para cambiarla.")
     keys = ("base_color", "notes", "finish")
     v.update({k: fields[k] for k in keys if k in fields})
     new = _variant(v)

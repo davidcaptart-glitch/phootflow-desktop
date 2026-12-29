@@ -4,11 +4,11 @@ Lógica en signage/model, catalog, parametric, drawing y store.
 
 Secciones (lámina aprobada SignageProduccion, D-340; «Sobre una foto real» aún no existe: se ve, pero no se pulsa):
 - Panel: pasos del flujo con su estado real y la lista de proyectos.
-- Proyecto: estado del trabajo, cliente, notas, variantes (la aprobada queda bloqueada) y fotos de referencia del vehículo.
+- Proyecto: estado del trabajo, cliente, notas, propuestas (la aprobada queda bloqueada) y fotos de referencia del vehículo.
 - Vehículo: el catálogo por categorías con su ficha (dimensiones conocidas, origen, precisión, licencia), cada cara
   dibujada con paneles, juntas, cristales y zonas no imprimibles, la superficie rotulable, exportar la plantilla SVG
   de una cara a 1:1 (orientativa si el modelo lo es) y elegir el del proyecto. «Medir» (`measure_page`): sus medidas de verdad.
-- Diseño: la lámina de la variante activa, una cara por diseño de Graphics a tamaño real (`signage.sheet`): crearla,
+- Diseño: la lámina de la propuesta activa, una cara por diseño de Graphics a tamaño real (`signage.sheet`): crearla,
   ver cada cara con su plantilla y los avisos (arte sobre cristales o zonas no imprimibles), editarla con la vista
   de Graphics que presta el Shell bajo una banda de SIGNAGE (`gband`), rehacer la plantilla y exportar pruebas
   (PDF a escala, PNG).
@@ -259,7 +259,7 @@ class SignageView(QWidget):
         self.b_approve.clicked.connect(self._approve)
         vb.addWidget(self.b_approve)
         self.b_unlock = VK.button("Desbloquear", "ghost", "unlock",
-                                  "Quitar la aprobación de esta variante para cambiarla")
+                                  "Quitar la aprobación de esta propuesta para cambiarla")
         self.b_unlock.clicked.connect(self.unlock_variant)
         vb.addWidget(self.b_unlock)
         vb.addStretch(1)
@@ -330,7 +330,7 @@ class SignageView(QWidget):
         self.b_svg.clicked.connect(lambda: self.export_template())
         row.addWidget(self.b_svg)
         self.b_render = VK.button("  Enviar a RENDER", "ghost", "export",
-                                  "La variante abierta, con su diseño puesto, en una escena para sacar imágenes realistas")
+                                  "La propuesta abierta, con su diseño puesto, en una escena para sacar imágenes realistas")
         self.b_render.clicked.connect(lambda: self.to_render())
         self.b_render.setVisible(hasattr(self.host, "open_in"))
         row.addWidget(self.b_render)
@@ -348,7 +348,7 @@ class SignageView(QWidget):
         return page
 
     def _design_page(self) -> QWidget:
-        page = VK.Page("Diseño", "La lámina de la variante activa: un diseño de Graphics por cara del vehículo, a tamaño "
+        page = VK.Page("Diseño", "La lámina de la propuesta activa: un diseño de Graphics por cara del vehículo, a tamaño "
                                  "real (1 px = 1 mm). La plantilla se ve al diseñar, no se toca y no se imprime.")
         self.b_sheet = page.primary("  Crear la lámina", "plus")
         self.b_sheet.clicked.connect(self.create_sheet)
@@ -711,7 +711,7 @@ class SignageView(QWidget):
             self._refresh_project()
             return
         if status == "approved" and not self._confirm(
-                f"Se aprobará la variante «{v['name']}» y quedará bloqueada: nada la cambiará sin desbloquearla. "
+                f"Se aprobará la propuesta «{v['name']}» y quedará bloqueada: nada la cambiará sin desbloquearla. "
                 "Se guarda además una versión del proyecto. ¿Seguir?"):
             self._refresh_project()
             return
@@ -737,7 +737,7 @@ class SignageView(QWidget):
         SS.snapshot(self.cfg, self.doc, f"Aprobada: {name}")
         self._refresh_all()
 
-    # ------------------------------------------------------------------ variantes
+    # ------------------------------------------------------------------ propuestas
     def _cur_variant(self) -> dict | None:
         it = self.variants.currentItem()
         return SM.variant(self.doc, it.data(Qt.UserRole)) if (self.doc and it) else None
@@ -753,7 +753,7 @@ class SignageView(QWidget):
         if not self.doc or SM.variant(self.doc, vid) is None or vid == self.doc["active_variant"]:
             return
         self.doc["active_variant"] = vid
-        self._changed("Variante activa", "active_variant")
+        self._changed("Propuesta activa", "active_variant")
         self._refresh_project()
         self._refresh_design()
         self._refresh_page()
@@ -770,7 +770,7 @@ class SignageView(QWidget):
         self._refresh_project()
 
     def add_variant(self, name: str = "") -> None:
-        self._variant_op("Nueva variante", SM.add_variant, name)
+        self._variant_op("Nueva propuesta", SM.add_variant, name)
 
     def duplicate_variant(self) -> None:
         v = self._cur_variant() or (SM.active_variant(self.doc) if self.doc else None)
@@ -782,7 +782,7 @@ class SignageView(QWidget):
         except (ValueError, KeyError, OSError) as e:
             self._warn(claro(e).strip("'"))
             return
-        self._changed("Duplicar variante")
+        self._changed("Duplicar propuesta")
         self._refresh_project()
         self._refresh_design()
 
@@ -791,21 +791,21 @@ class SignageView(QWidget):
         if not v:
             return
         if name is None:
-            name, ok = QInputDialog.getText(self, "Renombrar variante", "Nombre:", text=v["name"])
+            name, ok = QInputDialog.getText(self, "Renombrar propuesta", "Nombre:", text=v["name"])
             if not ok:
                 return
-        self._variant_op("Renombrar variante", SM.rename_variant, v["id"], name)
+        self._variant_op("Renombrar propuesta", SM.rename_variant, v["id"], name)
 
     def remove_variant(self) -> None:
         v = self._cur_variant()
-        if v and self._confirm(f"¿Eliminar la variante «{v['name']}»? Se puede deshacer con Ctrl+Z."):
-            self._variant_op("Eliminar variante", SM.remove_variant, v["id"])
+        if v and self._confirm(f"¿Eliminar la propuesta «{v['name']}»? Se puede deshacer con Ctrl+Z."):
+            self._variant_op("Eliminar propuesta", SM.remove_variant, v["id"])
 
     def unlock_variant(self) -> None:
         v = self._cur_variant()
         if v and SM.is_locked(v) and self._confirm(
                 f"¿Quitar la aprobación de «{v['name']}»? Queda anotado en el registro del proyecto."):
-            self._variant_op("Desbloquear variante", SM.unlock_variant, v["id"])
+            self._variant_op("Desbloquear propuesta", SM.unlock_variant, v["id"])
 
     # ------------------------------------------------------------------ fotos de referencia
     def add_references(self, paths: list | None = None) -> None:
@@ -967,7 +967,7 @@ class SignageView(QWidget):
             + ", ".join(p["name"] for p in ps))
 
     def to_render(self) -> bool:
-        """La variante abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí."""
+        """La propuesta abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí."""
         var = SM.active_variant(self.doc) if self.doc else None
         if var is None or not self.doc["vehicle"]:
             self._warn("Elige antes un vehículo.")
@@ -1141,9 +1141,9 @@ class SignageView(QWidget):
         missing = any(not r["exists"] for r in self._rows)
         locked = bool(var and SM.is_locked(var))
         if not msg and not exists:
-            msg = (f"La variante «{var['name']}» se aprobó sin lámina. Para diseñarla, desbloquéala o duplícala en "
+            msg = (f"La propuesta «{var['name']}» se aprobó sin lámina. Para diseñarla, desbloquéala o duplícala en "
                    "«Proyecto».") if locked else (
-                   f"La variante «{var['name']}» aún no tiene lámina. «Crear la lámina» prepara una cara por diseño, "
+                   f"La propuesta «{var['name']}» aún no tiene lámina. «Crear la lámina» prepara una cara por diseño, "
                    "con la plantilla del vehículo encima.")
         self.d_empty.setText(msg)
         self.d_empty.setVisible(bool(msg))
@@ -1151,7 +1151,7 @@ class SignageView(QWidget):
         self.b_sheet.setText(("  Recuperar la cara dañada" if bad == 1 else "  Recuperar las caras dañadas") if bad else
                              "  Crear las caras que faltan" if exists else "  Crear la lámina")
         self.b_sheet.setEnabled(bool(self._rows) and (bool(bad) or missing and not locked))
-        self.b_sheet.setToolTip("La variante está aprobada: duplícala para diseñar otra" if locked else "")
+        self.b_sheet.setToolTip("La propuesta está aprobada: duplícala para diseñar otra" if locked else "")
         self.b_proof.setEnabled(exists)
         self._show_face()
 
@@ -1168,7 +1168,7 @@ class SignageView(QWidget):
         if r and locked:
             self.b_edit.setEnabled(False)
             self.b_sync.setEnabled(False)
-        self.b_edit.setToolTip("La variante está aprobada: duplícala para cambiarla" if locked else
+        self.b_edit.setToolTip("La propuesta está aprobada: duplícala para cambiarla" if locked else
                                "Abre la cara en Graphics, aquí mismo, con la plantilla del vehículo")
         if r is None:
             self.d_name.setText("")
@@ -1212,7 +1212,7 @@ class SignageView(QWidget):
             return False
         var = SM.active_variant(self.doc)
         if SM.is_locked(var):
-            self._warn("La variante está aprobada: duplícala para cambiarla.")
+            self._warn("La propuesta está aprobada: duplícala para cambiarla.")
             return False
         d = self._load(var, face)
         if d is None:
@@ -1238,7 +1238,7 @@ class SignageView(QWidget):
             return False
         var = SM.active_variant(self.doc)
         if SM.is_locked(var):
-            self._warn("La variante está aprobada: duplícala para cambiarla.")
+            self._warn("La propuesta está aprobada: duplícala para cambiarla.")
             return False
         if face in SH.damaged(self.cfg, self.doc, var):
             self._warn(f"La lámina «{C.FACES[face]}» está dañada: recupérala antes en Diseño.")
@@ -1380,7 +1380,7 @@ class SignageView(QWidget):
             return None
 
     def export(self) -> None:
-        """«Exportar» del carril: la prueba en PDF de la lámina de la variante activa."""
+        """«Exportar» del carril: la prueba en PDF de la lámina de la propuesta activa."""
         if self.gband.view is not None and callable(getattr(self.gband.view, "export", None)):
             self.gband.view.export()
         else:

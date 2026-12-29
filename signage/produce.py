@@ -1,7 +1,7 @@
 """SIGNAGE STUDIO · Producción desde la lámina (sin ventanas): paños, líneas de corte, comprobación e informe.
 
-    fs = check(cfg, doc, variante, perfil)      # {cara: Face}: el reparto en paños, los avisos y si es apta; no escribe nada
-    rec = produce(cfg, doc, variante, perfil)   # los archivos, en una carpeta nueva; el registro lo guarda quien llama en doc["exports"]
+    fs = check(cfg, doc, propuesta, perfil)      # {cara: Face}: el reparto en paños, los avisos y si es apta; no escribe nada
+    rec = produce(cfg, doc, propuesta, perfil)   # los archivos, en una carpeta nueva; el registro lo guarda quien llama en doc["exports"]
     state(cfg, doc, rec)                        # ok | modified | missing: si la lámina o el vehículo han cambiado desde entonces
 
 - **Todo sale de la lámina** de cada cara, en mm del vehículo y con lo vectorial en vector; nunca de la vista 3D ni de una textura.
@@ -220,7 +220,7 @@ def _issues(d: dict, v: dict, face: str, plan: dict, st: dict, page: dict, profi
         if e.get("type") == "image" and not e.get("hidden") and not os.path.isfile(e.get("path") or ""):
             add(PR.ERROR, "image_missing", f"Falta la imagen de «{names[e['id']]}» ({os.path.basename(e.get('path') or 'sin archivo')}).", e["id"])
     if page["pages"][0]["bg"].upper() != "#FFFFFF":
-        add(PR.WARNING, "background", "El fondo de la lámina se imprimirá en toda la cara. Si es el color de la carrocería, ponlo como color de la variante y no gastará tinta.")
+        add(PR.WARNING, "background", "El fondo de la lámina se imprimirá en toda la cara. Si es el color de la carrocería, ponlo como color de la propuesta y no gastará tinta.")
     seen = set()
     for h in SH.zone_hits(d, v, face):
         if (h["element"], h["zone"]) not in seen and h["element"] in {e["id"] for e in _front(d)}:
@@ -283,7 +283,7 @@ def _look(cfg: str, doc: dict, variant: dict, profile: dict, faces, limit, cache
         if ref:
             got.issues.insert(0, PR._issue(PR.ERROR, "vehicle_changed", ref, 0))
         if not variant.get("approved"):
-            got.issues.append(PR._issue(PR.WARNING, "not_approved", "Esta variante aún no está aprobada.", 0))
+            got.issues.append(PR._issue(PR.WARNING, "not_approved", "Esta propuesta aún no está aprobada.", 0))
         got.ready = bool(C.ready_panels(v, f)) and not got.errors
         out[f] = got
     return v, sheets, out
