@@ -879,8 +879,8 @@ def _checks(v, el: dict) -> None:
         v.fl_chk["dpi"].set("", "vector o sin medir")
     else:
         state = "error" if dpi < min_dpi else "warn" if dpi < rec_dpi else "ok"
-        v.fl_chk["dpi"].set(state, f"{dpi:.0f} ppp · mín. {coma(rec_dpi):g}" if state != "ok" else f"{dpi:.0f} ppp",
-                            f"Mínimo del fabricante {coma(min_dpi):g} ppp, recomendado {coma(rec_dpi):g}")
+        v.fl_chk["dpi"].set(state, f"{dpi:.0f} ppp" + {"error": f" · mínimo {coma(min_dpi):g}", "warn": f" · recomendado {coma(rec_dpi):g}"}.get(state, ""),
+                            f"El fabricante: recomendado {coma(rec_dpi):g} ppp, mínimo {coma(min_dpi):g}")
     issues = [i for i in getattr(v, "fl_issues", []) if i.get("element") == el.get("id")]
     edge = next((i for i in issues if i.get("code") in ("outside", "no_bleed", "safe_area")), None)
     if edge:

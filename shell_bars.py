@@ -10,8 +10,8 @@ Solo interfaz y estado sencillo: qué hace cada cosa lo decide el Shell."""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenuBar, QPushButton,
-                               QToolButton, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
+                               QLineEdit, QMenuBar, QPushButton, QSpinBox, QToolButton, QWidget)
 
 import brand_icons as BI
 
@@ -523,12 +523,44 @@ class SessionTabs(QFrame):
         self.right.addWidget(w)
 
 
+FREE = 16777215        # QWIDGETSIZE_MAX: sin alto máximo
+HIT_KINDS = (QPushButton, QToolButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox)      # los que agranda `input_mode_qss`
+
+
+def _hit_widgets() -> list:
+    return [w for w in QApplication.allWidgets() if isinstance(w, HIT_KINDS)]
+
+
+def _keep_heights() -> None:
+    """Antes de agrandar: apunta el alto mínimo de cada mando. Un `min-height` de la hoja lo pisa y, al quitarla, Qt lo deja en 0."""
+    for w in _hit_widgets():
+        w.setProperty("ownHeight", [w.minimumHeight(), w.maximumHeight()] if w.minimumHeight() else None)
+
+
+def _own_heights(mode: str) -> None:
+    """Después de cambiar la hoja: nadie se queda por debajo del alto que tenía puesto."""
+    mouse = not MIN_HIT.get(mode, 0)
+    for w in _hit_widgets():
+        low, high, own = w.minimumHeight(), w.maximumHeight(), w.property("ownHeight")
+        if own and own[1] == high:
+            want = own[0]
+        else:                              # nació, o cambió de alto fijo, con el modo puesto: solo queda su máximo
+            want = high if mouse and not low and high < FREE else 0
+        if low < want:
+            w.setMinimumHeight(want)
+
+
 def apply_input_mode(mode: str, base_qss: str) -> None:
     """Pone en la aplicación la hoja base + lo del modo (lápiz y táctil: más grande)."""
     app = QApplication.instance()
     if app is not None:
         if app.property("inputMode") == mode and app.property("inputBase") == hash(base_qss):
             return   # sin cambios: rehacer la hoja de toda la aplicación es caro
+        was = app.property("inputMode")
+        if MIN_HIT.get(mode, 0) and not MIN_HIT.get(was, 0):
+            _keep_heights()
         app.setProperty("inputMode", mode)
         app.setProperty("inputBase", hash(base_qss))
         app.setStyleSheet(base_qss + input_mode_qss(mode))
+        if MIN_HIT.get(mode, 0) or MIN_HIT.get(was, 0):
+            _own_heights(mode)

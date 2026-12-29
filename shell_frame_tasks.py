@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen, QRegion
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 import settings_link as SL
 import shell_buttons as B
@@ -21,6 +21,7 @@ MANY = 10                             # con más tareas que estas, la barra se r
 PANEL_W, PINNED_W = 300, 320
 ENVS = ("studio", "events", "edits", "flow", "graphics")            # los módulos ya repartidos
 DASH = "–"
+AIR = 7                               # lo que se separan los números del borde de su campo
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
 
 
@@ -108,6 +109,7 @@ def css(tone: str, mode: str = "mouse") -> str:
     return f"""
 QWidget#mcPanel QLabel, QWidget#mcPanel QPushButton, QWidget#mcPanel QCheckBox, QWidget#mcPanel QComboBox, QWidget#mcPanel QLineEdit,
 QWidget#mcPanel QToolButton, QWidget#mcPanel QTabBar, QWidget#mcPanel QListWidget {{ {text} font-size: 14px; }}
+QWidget#mcPanel QAbstractSpinBox {{ {text} font-size: 14px; min-height: {hit - 6}px; padding: 0 2px 0 0; }}
 QWidget#mcPanel QScrollArea, QWidget#mcPanel QScrollArea > QWidget > QWidget, QWidget#mcPanel QStackedWidget {{ background: transparent; border: none; }}
 QWidget#mcPanel QLabel#mcPTitle {{ {title} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}
 QWidget#mcPanel QPushButton {{ min-height: {hit}px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG};
@@ -227,6 +229,8 @@ class Deck(QObject):
         self.hidden: list[str] = []
         self.panel = Panel(self, view)
         self.extra: list[Group] = []   # otros grupos del módulo (la tira, el navegador…)
+        self._aired: list = []
+        self._undo.append(self._airless)
         self.panel.pin.setChecked(self.pinned())
         self.soon = QTimer(self)
         self.soon.setSingleShot(True)
@@ -691,7 +695,25 @@ class Deck(QObject):
             b.set_key(self.env, self.fc.shade(self.env))
             b.set_on(self.is_on(k))
             b.sync()
+        self._air()
         self.place()
+
+    def _air(self) -> None:
+        """Los números de los campos, separados del borde como el resto: la hoja de estilo no llega a su cuadro de dentro."""
+        for g in (self.panel, *self.extra):
+            for s in g.findChildren(QAbstractSpinBox):
+                air = AIR if s.width() >= 90 else 2                     # en uno estrecho, que se lea entero
+                e = s.findChild(QLineEdit, "qt_spinbox_lineedit")
+                if e is not None and e.textMargins().left() != air:
+                    e.setTextMargins(air, 0, 0, 0)
+                    self._aired.append(s)
+
+    def _airless(self) -> None:
+        for s in self._aired:
+            try:
+                s.findChild(QLineEdit, "qt_spinbox_lineedit").setTextMargins(0, 0, 0, 0)
+            except RuntimeError:                         # ya no existe: era de unas propiedades que se rehicieron
+                pass
 
     def paint(self, tone: str) -> None:
         """El color del módulo ha cambiado (otro entorno)."""

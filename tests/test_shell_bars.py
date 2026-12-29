@@ -6,7 +6,8 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\\Windows"), "Fonts"))
 
-from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QLineEdit, QMenu, QPushButton, QToolButton, QVBoxLayout,  # noqa: E402
+                               QWidget)
 
 import brand_icons as BI  # noqa: E402
 import shell_bars as SB  # noqa: E402
@@ -61,6 +62,50 @@ class TestBars(unittest.TestCase):
         self.assertEqual((m.mode, got), ("touch", ["touch"]))
         self.assertEqual(SB.input_mode_qss("mouse"), "")
         self.assertIn("44px", SB.input_mode_qss("touch"))
+
+    def test_heights_come_back_from_touch(self):
+        """De Táctil a Ratón, un mando con su alto puesto lo recupera (Qt lo deja en 0 al quitar el `min-height`)."""
+        app = QApplication.instance()
+        sheet, mode, base = app.styleSheet(), app.property("inputMode"), app.property("inputBase")
+        self.addCleanup(lambda: (app.setStyleSheet(sheet), app.setProperty("inputMode", mode), app.setProperty("inputBase", base)))
+        qss = "QPushButton { padding: 3px; }"
+        SB.apply_input_mode("mouse", qss)
+        w = QWidget()
+        lay = QVBoxLayout(w)
+
+        def make():
+            out = [QPushButton("fijo"), QPushButton("mínimo"), QPushButton("libre"), QToolButton(), QLineEdit()]
+            out[0].setFixedHeight(48)
+            out[1].setMinimumHeight(60)
+            out[3].setFixedHeight(22)
+            out[4].setFixedHeight(30)
+            for b in out:
+                lay.addWidget(b)
+            return out
+        bs = make()
+        w.show()
+        app.processEvents()
+
+        def low(them):
+            return [b.minimumHeight() for b in them]
+        was = low(bs)
+        self.assertEqual(was, [48, 60, 0, 22, 30])
+        for m in ("touch", "pen", "mouse"):
+            SB.apply_input_mode(m, qss)
+            app.processEvents()
+            if m == "touch":
+                new = make()                                   # nacen con el modo puesto
+                app.processEvents()
+            if m != "mouse":
+                self.assertGreaterEqual(min(low(bs)[:4]), SB.MIN_HIT[m])
+                self.assertGreaterEqual(bs[1].minimumHeight(), 60)      # ni entonces encoge el que ya era más alto
+        self.assertEqual(low(bs), was)
+        self.assertEqual([low(new)[i] for i in (0, 2, 3, 4)], [48, 0, 22, 30])
+        bs[0].setFixedHeight(40)                                # lo que cambie después manda
+        for m in ("pen", "mouse"):
+            SB.apply_input_mode(m, qss)
+        self.assertEqual(bs[0].minimumHeight(), 40)
+        w.close()
 
     def test_many_modules_never_widen_the_window(self):
         t = SB.SessionTabs()

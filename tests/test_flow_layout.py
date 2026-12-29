@@ -89,7 +89,7 @@ class TestFlowLayout(unittest.TestCase):
         self._select([self.photo["id"]])
         self.assertTrue(v.fl_photo_box.isVisibleTo(v.fl_right))
         self.assertTrue(v.fl_r_title.text().startswith("Foto · DSC_0398"))
-        self.assertTrue(v.fl_chk["dpi"].val.text().endswith("ppp") or "mín." in v.fl_chk["dpi"].val.text())
+        self.assertRegex(v.fl_chk["dpi"].val.text(), r"^\d+ ppp( · (mínimo|recomendado) \d+)?$")
         self.photo.update(zoom=2.0, fx=0.1, fy=0.9)
         v.commit("Encuadre")
         before = v.hist.cur

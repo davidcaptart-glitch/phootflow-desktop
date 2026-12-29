@@ -146,6 +146,8 @@ class FlowDeck(FT.Deck):
         share = v.sh_tree.parentWidget()
         intro = next(w for w in share.findChildren(QLabel) if w.objectName() == "muted")
         answer = next(b for b in share.findChildren(QPushButton) if b.text() == "Responder")
+        for x in (v.sh_tree, v.sh_comments):
+            self._undo.append(lambda x=x, low=x.minimumHeight(), high=x.maximumHeight(): (x.setMinimumHeight(low), x.setMaximumHeight(high)))
         self.only_share, self.only_notes = [intro, v.sh_drive, v.sh_connect], [v.sh_comments, v.sh_reply, v.sh_resolve, answer]
         self._undo.append(lambda: [w.setVisible(True) for w in (*self.only_share, *self.only_notes)])
         for cb in v.fl_lstack.findChildren(QComboBox):
@@ -574,6 +576,8 @@ class FlowDeck(FT.Deck):
         return 360 if self.fc.mode == "touch" else 268 if key == "pages" else FT.PINNED_W
 
     def need_h(self, w: int) -> int:
+        if self.at in SHARED:
+            return self._share_h(w - 24) + self.panel.head.sizeHint().height() + 46
         if self.at in ("text", "design", "check", "tech", "sizes"):
             body = self.view.fl_pages_ui["design"].widget()
             body.layout().activate()
@@ -581,11 +585,43 @@ class FlowDeck(FT.Deck):
             return n + self.panel.head.sizeHint().height() + 46
         return 2000
 
+    def _share_h(self, w: int) -> int:
+        """Lo que pide de alto «Compartir»: las listas, según lo que tengan."""
+        v = self.view
+        lay = v.sh_tree.parentWidget().layout()
+        for x, rows in ((v.sh_tree, v.sh_tree.topLevelItemCount()), (v.sh_comments, v.sh_comments.count())):
+            h = 34 + sum(max(28, x.sizeHintForRow(i)) for i in range(min(rows, 40))) if rows else 72
+            if x.minimumHeight() != min(h, 380):
+                x.setFixedHeight(min(h, 380))
+        lay.activate()
+        return lay.totalHeightForWidth(w - 9) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+
+    def _host(self) -> QWidget:
+        """En la dividida estrecha el panel de la tarea empieza cerrado: la página es lo primero. Al volver, como estaba."""
+        was, h = self.host, super()._host()
+        if h is not was:
+            QTimer.singleShot(60, self, self._narrow)              # cuando ya tiene su ancho
+        return h
+
+    def _narrow(self) -> None:
+        if self.host is self.view:
+            if self.at and self.area()["r"].width() < self.width_of(self.at) + 2 * EDGE_GAP + 2 * MIDDLE:
+                self._put_by = self.at
+                super().close()                                            # sin apuntarlo: no lo ha cerrado la persona
+        elif self._put_by:
+            key, self._put_by = self._put_by, ""
+            if not self.at:
+                self.open(key)
+
+    _put_by = ""
+
     def wants_chosen(self) -> bool:
-        return self.working() and self.sel_open and (self.sel_pinned() or bool(self.view.canvas.sel))
+        return self.part == "lay" and self.working() and self.sel_open and (self.sel_pinned() or bool(self.view.canvas.sel))
 
     def show_chosen(self, on: bool) -> None:
         self.sel_open = on
+        if on and self.part != "lay":                                      # lo elegido es cosa de «Maquetar»
+            self.set_part("lay")
         self.last = "chosen" if on else "task"
         self.fc.shell.s.setValue(self._key("sel"), "1" if on else "0")
         self.sync()
@@ -637,7 +673,7 @@ class FlowDeck(FT.Deck):
             x = (a + b - w) // 2 if side else self.bar.x() + (self.bar.width() - w) // 2
             g.setGeometry(max(a, min(x, b - w)), d["floor"] - g.height() - 2, w, g.height())
             d["floor"] -= g.height() + 6
-            if self.at and self.has_panel() and g.geometry().intersects(self.panel.geometry()):
+            if self.at and self.has_panel() and g.geometry().intersects(self.panel.geometry()) or on and g.geometry().intersects(self.chosen.geometry()):
                 n = 0                                       # en un panel estrecho no cabe: sigue en «Más»
         self.fill.setVisible(bool(n))
         # la página se encaja en lo que queda; el lienzo sigue llegando a los bordes
@@ -695,6 +731,7 @@ QWidget#mcPanel QPushButton#flTab {{ background: transparent; border-color: tran
 QWidget#mcPanel QPushButton#primary, QWidget#mcPanel QPushButton#flActOn {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
 QWidget#mcPanel QPushButton#primary:disabled {{ background: {T.SURFACE_3}; border-color: {T.SURFACE_3}; color: {T.MUTED}; }}
 QWidget#mcPanel QListWidget, QWidget#mcPanel QTreeWidget {{ background: {T.SURFACE_2}; border: 0; border-radius: 9px; }}
+QWidget#mcPanel QListWidget::item {{ color: {T.TEXT}; }}
 QWidget#mcPanel QListWidget::item:selected {{ background: {T.SURFACE_4}; border: 1px solid {tone}; border-radius: 6px; }}
 """
         for g in (self.panel, self.chosen):

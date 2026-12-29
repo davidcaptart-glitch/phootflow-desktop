@@ -153,7 +153,9 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - «Revisar» enseña los avisos de imprenta en el panel, con «Ir al sitio». «N marcos vacíos · Rellenar» sale solo mientras los haya.
 - Doble página, Cuadrícula, Imán y Vista previa, en Vista (`view_marks`). El inicio de Flow no lleva mandos; sus tarjetas van de dos en dos si no caben tres.
 - Arreglado, también con el marco apagado: «Dentro del sangrado» decía siempre «correcto».
-- Sin arreglar, con el marco apagado: al volver de Táctil a Ratón, los botones de alto fijo (la paleta de Flow) se quedan aplastados hasta reabrir el módulo.
+- El panel de lo elegido es solo de «Maquetar»: en Imprenta y Compartir se cierra. En la dividida estrecha, el panel de la tarea empieza cerrado (`_narrow`).
+- La resolución se dice igual en los dos sitios: «mínimo 150» o «recomendado 300» en el panel; las dos cifras en Revisar.
+- Arreglado en todo el programa: de Táctil o Lápiz a Ratón, los mandos con su alto puesto lo recuperan (`shell_bars._keep_heights`/`_own_heights`; Qt lo dejaba en 0).
 
 ## GRAPHICS (trozo 9)
 

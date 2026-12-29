@@ -552,11 +552,11 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
             if el.get("type") == "image" and not FR_is_vector(doc, el):
                 dpi = effective_dpi(doc, el, cache)
                 if dpi is not None and dpi < min_dpi:
-                    out.append(_issue(ERROR, "dpi", f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales (mínimo "
-                                                    f"{coma(min_dpi):g}).", i, el["id"]))
+                    out.append(_issue(ERROR, "dpi", f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales "
+                                                    f"(recomendado {coma(rec_dpi):g}, mínimo {coma(min_dpi):g}).", i, el["id"]))
                 elif dpi is not None and dpi < rec_dpi:
                     out.append(_issue(WARNING, "dpi", f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales "
-                                                      f"(recomendado {coma(rec_dpi):g}).", i, el["id"]))
+                                                      f"(recomendado {coma(rec_dpi):g}, mínimo {coma(min_dpi):g}).", i, el["id"]))
             if el.get("type") == "text":
                 fam = (el.get("font") or "").lower()
                 if fonts and fam and fam not in fonts:

@@ -7,7 +7,7 @@ from unittest import mock
 from PIL import Image
 from PySide6.QtCore import QPointF
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QCheckBox, QLabel, QMenu, QPushButton
+from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QMenu, QPushButton
 
 import flow_layout as FLL
 import flow_model as FM
@@ -205,6 +205,54 @@ class Flow(FrameCase):
         self.assertFalse(d.chosen.isVisible())
         FLL.toggle_right(v, True)
         self.assertTrue(d.chosen.isVisible())
+
+    def test_the_chosen_panel_is_only_for_the_layout(self):
+        d, v = self.deck(), self.v
+        self.choose(self.el["id"])
+        QTest.qWait(80)
+        self.assertTrue(d.chosen.isVisible())
+        for part in ("print", "share"):
+            d.choose(part)
+            QTest.qWait(60)
+            self.assertFalse(d.chosen.isVisible())
+        FLL.toggle_right(v, True)                                        # pedirlo a mano lleva a «Maquetar»
+        self.assertEqual((d.part, d.chosen.isVisible()), ("lay", True))
+        for e in d.chosen.findChildren(QLineEdit, "qt_spinbox_lineedit"):
+            self.assertGreater(e.textMargins().left(), 0)
+
+    def test_the_share_panel_is_as_tall_as_what_it_has(self):
+        d = self.deck()
+        for k in ("gallery", "notes"):
+            d.open(k)
+            QTest.qWait(80)
+            self.assertLess(d.panel.height(), 560, k)
+
+    def test_split_starts_without_the_panel(self):
+        d = self.deck()
+        self.sh.resize(1366, 768)
+        d.open("photos")
+        self.addCleanup(self.sh.tabs.view_buttons["one"].click)
+        self.sh.tabs.view_buttons["split"].click()
+        QTest.qWait(700)
+        self.assertFalse(d.panel.isVisible())
+        d.press("text")                                                  # se puede abrir
+        QTest.qWait(80)
+        self.assertEqual(d.at, "text")
+        d.close()
+        d._put_by = "photos"
+        self.sh.tabs.view_buttons["one"].click()
+        QTest.qWait(700)
+        self.assertEqual(d.at, "photos")                                 # y al volver, como estaba
+
+    def test_the_same_figures_in_both_places(self):
+        import production as PR
+        v = self.v
+        self.choose(self.el["id"])
+        QTest.qWait(400)
+        said = v.fl_chk["dpi"].val.text()
+        issue = next(i for i in v.print_issues() if i["code"] == "dpi")
+        self.assertRegex(issue["message"], r"recomendado 300, mínimo 150")
+        self.assertIn("mínimo 150" if issue["level"] == PR.ERROR else "recomendado 300", said)
 
     def test_the_page_is_fitted_between_the_panels(self):
         d, v = self.deck(), self.v
