@@ -18,7 +18,6 @@ import fashion_sim as FS
 import shell_buttons as B
 import shell_frame_tasks as FT
 import theme as T
-from edits_frame import Tool
 from render3d.camera import Camera
 from shell_frame import Group
 
@@ -62,6 +61,9 @@ class FashionDeck(FT.Deck):
     parts = (("garment", "Prenda", ("model", "fabric", "color", "size", "drape")),
              ("print", "Estampado", ("select", "image", "text", "jersey", "shapes", "tech", "layers")),
              ("make", "Producción", ("measures", "sheet", "dtf", "photo", "collections", "mobile")))
+    icons = {"model": "camiseta", "fabric": "tela", "color": "color", "size": "talla", "drape": "caida", "select": "elegir_2d", "image": "imagen", "text": "texto",
+             "jersey": "dorsal", "shapes": "formas", "tech": "estampar", "layers": "capas", "measures": "cinta_metrica", "sheet": "ficha", "dtf": "dtf",
+             "photo": "camara", "collections": "colecciones", "mobile": "movil", "view": "ver_modos", "more": "mas"}
     overflow = ("mobile", "drape", "tech", "photo", "jersey", "size", "select", "sheet", "view")
     whole = tr("La prenda entera")
     ready = False
@@ -420,10 +422,10 @@ class FashionDeck(FT.Deck):
         g.cut, g.square = 14, True
         self.row_lay, self.row_key, self.tb = None, None, {}
         v = self.view
-        for k, text, items, fn in (("shape", "Forma", DZ.SHAPES, lambda x: v.add_vector("shape", shape=x)), ("stripes", "Rayas", None, None),
-                                   ("pattern", "Textura", DZ.PATTERNS, lambda x: v.add_vector("pattern", pattern=x)),
-                                   ("trim", "Ribete", DZ.TRIM_MOTIFS, lambda x: v.add_trim(x))):
-            b = self.tb[k] = Tool(tr(text), "", self.env, tr("Franjas de colores recortadas a la pieza") if items is None else tr(text))
+        for k, icon, text, items, fn in (("shape", "formas", "Forma", DZ.SHAPES, lambda x: v.add_vector("shape", shape=x)), ("stripes", "rayas", "Rayas", None, None),
+                                   ("pattern", "patron", "Textura", DZ.PATTERNS, lambda x: v.add_vector("pattern", pattern=x)),
+                                   ("trim", "ribete", "Ribete", DZ.TRIM_MOTIFS, lambda x: v.add_trim(x))):
+            b = self.tb[k] = B.ToolButton(icon, tr(text), "", self.env, tr("Franjas de colores recortadas a la pieza") if items is None else tr(text))
             b.setParent(g)
             b.clicked.connect(lambda _=False, k=k, items=items, fn=fn: self._shape(k, items, fn))
         self.extra.append(g)
@@ -610,6 +612,10 @@ class FashionDeck(FT.Deck):
             n = len(FX.zones(g, v.pieces_of(g)))
             return (tr("1 zona") if n == 1 else tr("{n} zonas").format(n=n)) if n else ""
         return ""
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, lo corto: la talla, el dorsal y lo que se cuenta; los nombres, en la ayuda."""
+        return value if key in ("size", "jersey", "layers", "dtf", "collections") else ""
 
     def is_on(self, key: str) -> bool:
         if key == self._menu_of:
