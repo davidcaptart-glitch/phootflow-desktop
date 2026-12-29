@@ -174,6 +174,28 @@ class Events(FrameCase):
         EVL.refresh(m)
         self.assertEqual((m.ev_state.text(), ph.keep, ph.reviewed), ("Aprobada", True, True))
 
+    def test_the_strip_grows_with_the_faces(self):
+        d, m = self.deck(), self.m
+        pb = m.people_bar
+        pb.hide()                                                     # otra prueba pudo dejarla a la vista
+        QTest.qWait(400)
+        low = m.ev_strip.height()
+        pb.show()
+        QTest.qWait(400)
+        full = m.ev_strip.height()
+        self.assertGreaterEqual(full - low, pb.scroll.height())
+        self.assertGreaterEqual(pb.height(), pb.scroll.height())
+        self.assertGreater(m.grid.height(), 60)                       # y las fotos siguen enteras
+        pb.b_fold.setChecked(False)
+        QTest.qWait(400)
+        self.assertLess(m.ev_strip.height(), full - 40)
+        pb.b_fold.setChecked(True)
+        pb.hide()
+        QTest.qWait(400)
+        self.assertEqual(m.ev_strip.height(), low)
+        self.assertLessEqual(d.strip.geometry().bottom(), self.f.low_right.y())
+        self.assertFalse(d.soon.isActive())                           # y se queda quieta: no se recoloca sin parar
+
     def test_empty_screens_say_what_to_do(self):
         d, m = self.deck(), self.m
         d.sync()

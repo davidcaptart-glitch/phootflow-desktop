@@ -463,6 +463,8 @@ class EventsDeck(FT.Deck):
         lay.addWidget(m.banner)
         m.banner.installEventFilter(self)
         self._undo.append(lambda: m.banner.removeEventFilter(self))
+        m.people_bar.installEventFilter(self)
+        self._undo.append(lambda: m.people_bar.removeEventFilter(self))
         self.extra.append(g)
 
     def margin_layout(self):
@@ -747,7 +749,13 @@ class EventsDeck(FT.Deck):
             m[1] = max(0, d["top"] - r.top())
             m[3] = max(0, r.bottom() + 1 - d["floor"])
         elif show and any_:
-            h = v.ev_strip.height() + 8
+            # las caras de «Personas» (o su aviso) aparecen, se pliegan y se quitan: la tira mide lo que lleva dentro
+            pb = v.people_bar
+            rows = [w for w in (pb, getattr(pb, "off_note", None)) if w is not None and w.isVisibleTo(v.ev_strip)]
+            tall = 104 + sum(w.layout().totalSizeHint().height() + 6 for w in rows)
+            if v.ev_strip.height() != tall or v.ev_strip.maximumHeight() != tall:
+                v.ev_strip.setFixedHeight(tall)
+            h = tall + 8
             x = d["left"] if self.pen_side() != "left" else self.bar.geometry().right() + 13
             right = r.right() + 1 - EDGE_GAP if self.pen_side() != "right" else self.bar.x() - 12
             self.strip.setGeometry(x, d["floor"] - h, max(200, right - x), h)
@@ -785,6 +793,9 @@ class EventsDeck(FT.Deck):
         t = e.type()
         if obj in (getattr(self.view, "pick_view", None), getattr(self.view, "presets_page", None)):
             if t in (QEvent.ChildAdded, QEvent.LayoutRequest, QEvent.Hide, QEvent.Show):
+                self.soon.start()
+        elif obj is self.view.people_bar:
+            if t in (QEvent.ShowToParent, QEvent.HideToParent, QEvent.LayoutRequest):
                 self.soon.start()
         elif obj is self.view.banner:
             if t in (QEvent.ShowToParent, QEvent.HideToParent):
