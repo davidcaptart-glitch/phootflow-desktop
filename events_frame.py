@@ -6,7 +6,7 @@ from __future__ import annotations
 
 
 import shiboken6
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
@@ -72,6 +72,7 @@ class EventsDeck(FT.Deck):
         self._panel()
         self._strip()
         self._note()
+        self._blank()
         self.put(m.preview, "_area", lambda: QRectF(m.preview.rect()))
         for w in (m.preview, m.ev_cmp2):
             w.installEventFilter(self)
@@ -80,7 +81,7 @@ class EventsDeck(FT.Deck):
         m.p_fmt.currentTextChanged.connect(self._shaped)
         self._undo.append(lambda: (m.p_ang.valueChanged.disconnect(self._turned), m.p_fmt.currentTextChanged.disconnect(self._shaped)))
         self._keys()
-        g = self.steps = Group(m, tr("Pasos de Entrégame"))
+        g = self.steps = Group(m, tr("Pasos"))
         g.square = True
         self.steps_lay = QHBoxLayout(g)
         self.steps_lay.setContentsMargins(5, 0, 5, 0)
@@ -92,6 +93,71 @@ class EventsDeck(FT.Deck):
         self._burst.setInterval(900)
         if self.fc.shell.s.value(self._key("open"), "1") == "1":
             self.open("photo")
+
+    def _blank(self) -> None:
+        """Lo que se dice cuando no hay nada que ver: qué hacer y su botón."""
+        m = self.view
+        w = self.blank = QWidget(m.ev_center)
+        w.setObjectName("mcBlank")
+        w.setAttribute(Qt.WA_StyledBackground, True)
+        v = QVBoxLayout(w)
+        v.setSpacing(12)
+        v.addStretch(1)
+        self.b_title, self.b_text = QLabel(), QLabel()
+        for x, name in ((self.b_title, "mcBTitle"), (self.b_text, "mcBText")):
+            x.setObjectName(name)
+            x.setAlignment(Qt.AlignCenter)
+            x.setWordWrap(True)
+            v.addWidget(x)
+        self.b_go = B.WordButton("", "", self.env)
+        self.b_go.clicked.connect(lambda _=False: self.press("analyze" if self.view.src.text().strip() else "folder"))
+        self.b_go.set_on(True)
+        v.addWidget(self.b_go, 0, Qt.AlignHCenter)
+        v.addStretch(1)
+        w.setStyleSheet(f"QWidget#mcBlank {{ background: {T.BG}; }} QLabel#mcBTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 26px; font-weight: 600; color: {T.TEXT_STRONG}; }}"
+                        f" QLabel#mcBText {{ {T.ui_css(T.UI_TEXT)} font-size: 16px; color: {T.TEXT_SOFT}; }}")
+        w.hide()
+        self._undo.append(lambda: (w.hide(), w.setParent(None), w.deleteLater()))
+
+    def sync_blank(self) -> None:
+        m, c = self.view, self.view.ev_center
+        good = any(p.thumb and not p.error for p in m.photos)
+        same = self.mode() == "compare" and good and m.ev_cmp2.a is m.cur
+        if self.working() and not good:
+            say = (tr("Analizando la sesión"), tr("Las fotos irán saliendo aquí. No se mueve ni se borra nada."), "")
+        elif not m.src.text().strip():
+            say = (tr("Elige la carpeta de la sesión"), tr("La que tiene los RAW o los JPG del evento."), tr("Abrir carpeta"))
+        elif not self.ready():
+            say = (tr("Analiza la sesión para empezar"), tr("PhootFlow mira cada foto y te propone cuáles entregar. No mueve ni borra nada."), tr("Analizar"))
+        elif same:
+            say = (tr("Elige la otra foto"), tr("Toca en la tira la foto con la que quieres compararla."), "")
+        else:
+            return self.blank.hide()
+        self.b_title.setText(say[0])
+        self.b_text.setText(say[1])
+        self.b_go.set_word(say[2])
+        self.b_go.setVisible(bool(say[2]))
+        self.b_go.set_mode(self.fc.mode or "mouse")
+        self.b_go.set_key(self.env, self.fc.shade(self.env))
+        half = c.width() // 2 if same else 0
+        self.blank.setGeometry(half, 0, c.width() - half, c.height())
+        self.blank.show()
+        self.blank.raise_()
+        if not m.ev_toast.isHidden():
+            m.ev_toast.raise_()
+
+    def _cells(self) -> None:
+        """En Rejilla, las columnas llenan el ancho."""
+        m = self.view
+        cell = None
+        if self.mode() == "grid" and self.wide:
+            room = m.grid.width() - m.grid.verticalScrollBar().sizeHint().width() - 6
+            n = max(1, room // 210)
+            w = room // n - 4
+            cell = QSize(w, 178 + round((min(w, 330) - 206) * .66))
+        if cell != getattr(m, "ev_cell", None):
+            m.ev_cell = cell
+            m.grid.doItemsLayout()
 
     def _keys(self) -> None:
         """Las teclas de la ventana de revisión, también en la Lupa y la Rejilla (inventario, punto 2). Las de siempre no cambian."""
@@ -105,9 +171,10 @@ class EventsDeck(FT.Deck):
         self._undo.append(lambda: [x.setParent(None) or x.deleteLater() for x in sc])
 
     def drop_steps(self) -> None:
+        pp = getattr(self.view, "presets_page", None)
         for b, x in self.step_of:
             if shiboken6.isValid(b):
-                b.show()
+                b.setVisible(pp is None or b not in (pp.b_undo, pp.b_undo2) or pp.last is not None)
             x.hide()
             x.deleteLater()
         self.step_of = []
@@ -117,6 +184,11 @@ class EventsDeck(FT.Deck):
         page = getattr(self.view, "pick_view", None)
         on = page is not None and page.isVisible() and self.host is not self.view and not self.tucked
         now = [page.foot.itemAt(i).widget() for i in range(page.foot.count())] if on else []
+        pp = getattr(self.view, "presets_page", None)
+        if not on and pp is not None and pp.isVisible() and self.host is not self.view and not self.tucked:
+            now = [b for b in (pp.b_undo, pp.b_undo2, pp.b_big, pp.b_some, pp.b_some2, pp.b_all, pp.b_all2, pp.p_go)
+                   if b.parentWidget().isVisible() and (b not in (pp.b_undo, pp.b_undo2) or pp.last is not None)]
+            page, on = pp, True
         now = [b for b in now if isinstance(b, QPushButton) and b.text()]
         if on and not page.property("mcSteps"):
             page.setProperty("mcSteps", True)
@@ -132,6 +204,8 @@ class EventsDeck(FT.Deck):
                 b.hide()
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
         for b, x in self.step_of:
+            if b.isVisible():
+                b.hide()
             x.set_word(b.text())
             x.setEnabled(b.isEnabled())
             x.set_key(self.env, self.fc.shade(self.env))
@@ -203,12 +277,12 @@ class EventsDeck(FT.Deck):
         h = QHBoxLayout()
         h.setSpacing(6)
         h.addWidget(self.take(m.p_title), 1)
-        h.addWidget(self.take(m.ev_state))
         self.star = self._btn("★", "Favorita (F): no cambia si se exporta", lambda: m.set_fav(self.star.isChecked()), True)
         self.star.setObjectName("mcSmall")
         self.star.setAccessibleName(tr("Favorita"))
         h.addWidget(self.star)
         v.addLayout(h)
+        v.addWidget(self.take(m.ev_state))
         v.addWidget(self._soft("Ajustes de la sesión: cambian todas las fotos"))
         for s in m.ev_sliders.values():
             self.put(s, "on_drag", self.lone)
@@ -397,7 +471,9 @@ class EventsDeck(FT.Deck):
     def drop(self) -> None:
         self.drop_steps()
         super().drop()
-        self.view.ev_tone = ""
+        self.view.ev_tone, self.view.ev_cell = "", None
+        self.view.grid.doItemsLayout()
+        EVL.refresh(self.view)
         EVL.place_overlays(self.view)
 
     # ------------------------------------------------------------ en qué está la sesión
@@ -482,7 +558,7 @@ class EventsDeck(FT.Deck):
         if key in ("approve", "discard"):                # lleno, lo decidido; ninguno si nadie lo ha decidido (D-499)
             if ph is None or ph.error or not ph.thumb:
                 return False
-            return not ph.keep if key == "discard" else bool(ph.keep and ph.reviewed)
+            return bool(ph.reviewed) and ph.keep == (key == "approve")
         if key == "more":
             return self._menu is not None
         return self.at == key
@@ -692,6 +768,8 @@ class EventsDeck(FT.Deck):
         self.note.setVisible(note)
         self.float_toast()
         self.sync_steps()
+        self.sync_blank()
+        QTimer.singleShot(0, self, self._cells)
 
     def float_toast(self) -> None:
         """Lo que se está haciendo, centrado bajo los grupos de arriba."""
@@ -705,7 +783,7 @@ class EventsDeck(FT.Deck):
 
     def eventFilter(self, obj, e):
         t = e.type()
-        if obj is getattr(self.view, "pick_view", None):
+        if obj in (getattr(self.view, "pick_view", None), getattr(self.view, "presets_page", None)):
             if t in (QEvent.ChildAdded, QEvent.LayoutRequest, QEvent.Hide, QEvent.Show):
                 self.soon.start()
         elif obj is self.view.banner:

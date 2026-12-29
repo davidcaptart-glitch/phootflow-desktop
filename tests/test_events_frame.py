@@ -160,6 +160,38 @@ class Events(FrameCase):
             if k != "refs":
                 self.assertLessEqual(d.pages[k].widget().minimumSizeHint().width(), d.pages[k].viewport().width(), k)
 
+    def test_what_nobody_reviewed_is_said(self):
+        d, m = self.deck(), self.m
+        ph = m.cur
+        ph.reviewed, ph.keep = False, True
+        d.sync()
+        EVL.refresh(m)
+        self.assertEqual(m.ev_state.text(), "Sin revisar · se entregará")
+        ph.keep = False
+        EVL.refresh(m)
+        self.assertEqual(m.ev_state.text(), "Sin revisar · se descartará")
+        d.press("approve")
+        EVL.refresh(m)
+        self.assertEqual((m.ev_state.text(), ph.keep, ph.reviewed), ("Aprobada", True, True))
+
+    def test_empty_screens_say_what_to_do(self):
+        d, m = self.deck(), self.m
+        d.sync()
+        self.assertFalse(d.blank.isVisible())
+        d.press("compare")
+        d.sync()
+        self.assertTrue(d.blank.isVisible() and d.b_text.text() and not d.b_go.isVisible())
+        m.grid.setCurrentRow(m.grid.currentRow() + 1)
+        d.sync()
+        self.assertFalse(d.blank.isVisible())
+        d.press("grid")
+        pump(12)
+        room = m.grid.viewport().width()
+        self.assertLess(room % (m.ev_cell.width() + 4), 40)                   # sin franja a la derecha
+        self.f.set_on(False)
+        pump()
+        self.assertIsNone(m.ev_cell)
+
     def test_the_keys_of_the_review(self):
         d, m = self.deck(), self.m
         d.press("approve")

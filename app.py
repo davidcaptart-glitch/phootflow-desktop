@@ -929,7 +929,7 @@ class ThumbDelegate(QStyledItemDelegate):
         self.win = win
 
     def sizeHint(self, option, index):
-        return QSize(206, 178)
+        return getattr(self.win, "ev_cell", None) or QSize(206, 178)      # en el marco nuevo, las columnas llenan el ancho
 
     def paint(self, p: QPainter, option, index):
         ph = self.win.photos[index.data(ROLE_IDX)]

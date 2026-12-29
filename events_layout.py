@@ -274,8 +274,11 @@ class StripDelegate(QStyledItemDelegate):
         if tone:                                          # marco nuevo: ✓ o × en la esquina y la elegida, en el color del módulo
             if pm and not ph.error:
                 b = QRectF(r.right() - 20, r.top(), 20, 20)
-                p.fillRect(b, QColor(5, 7, 15, 225))
-                p.setPen(QPen(QColor(OK_C if ph.keep else DROP_C), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                c = QColor(OK_C if ph.keep else DROP_C)          # lleno, lo has decidido tú; apagado, lo propone el análisis
+                p.fillRect(b, c if ph.reviewed else QColor(5, 7, 15, 150))
+                if not ph.reviewed:
+                    c.setAlpha(150)
+                p.setPen(QPen(QColor(5, 7, 15) if ph.reviewed else c, 2.6 if ph.reviewed else 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 x, y = b.center().x(), b.center().y()
                 if ph.keep:
                     p.drawPolyline([QPointF(x - 5, y), QPointF(x - 1.5, y + 4), QPointF(x + 5, y - 4)])
@@ -373,6 +376,13 @@ class RadialMenu(QWidget):
 
 
 # ------------------------------------------------------------------ comparar 2
+def state_text(m, ph) -> str:
+    """Cómo está la foto. En el marco nuevo, lo que nadie ha revisado se dice; no cambia qué se exporta."""
+    if getattr(m, "mc", None) is not None and not ph.reviewed:
+        return "Sin revisar · se entregará" if ph.keep else "Sin revisar · se descartará"
+    return "Aprobada" if ph.keep else "Descartada"
+
+
 class CompareTwo(QWidget):
     """Dos fotos lado a lado: la fija (la que estaba elegida al entrar) y la que eliges en la tira."""
 
@@ -400,7 +410,7 @@ class CompareTwo(QWidget):
                 if not ph.keep:
                     p.fillRect(tr, QColor(5, 7, 15, 120))
             p.setPen(QColor("#D9DCE6"))
-            tag = ("Fija" if i == 0 else "Elegida") + " · " + ("Aprobada" if ph.keep else "Descartada")
+            tag = ("Fija" if i == 0 else "Elegida") + " · " + state_text(self.m, ph)
             p.drawText(QRectF(box.x(), box.bottom() + 6, box.width(), 18), Qt.AlignHCenter,
                        f"{os.path.basename(ph.path)}  ·  {tag}")
 
@@ -1240,8 +1250,9 @@ def refresh(m) -> None:
         m.p_title.setToolTip(m.p_info.text())
         m.ev_ok.setChecked(bool(ph.keep))
         m.ev_no.setChecked(not ph.keep)
-        m.ev_state.setText("Aprobada" if ph.keep else "Descartada")
-        m.ev_state.setProperty("st", "ok" if ph.keep else "drop")
+        m.ev_state.setText(state_text(m, ph))
+        undecided = getattr(m, "mc", None) is not None and not ph.reviewed
+        m.ev_state.setProperty("st", "none" if undecided else "ok" if ph.keep else "drop")
         fmt = m.p_fmt.currentText()
         m.ev_crop.setText(f"Recorte {fmt}" if fmt and fmt != "Original" else "Recorte")
         m.ev_bw.setChecked(m.p_bw.currentIndex() not in (0, m.p_bw.count() - 1))
