@@ -206,3 +206,47 @@ juego propio para no gastar su huella.
 
 **ART, no por ahora.** El Agent Reinforcement Trainer de OpenPipe (GitHub `OpenPipe/ART`, PyPI `openpipe-art`) hace
 RL de encargos enteros. Pide una GPU más grande o su servicio de pago, y esta noche solo vale Kaggle gratis y el PC.
+
+## 8 · Lo que falla en las tres pasadas y qué ejemplos necesita el próximo Kaggle
+
+Se juntan las tres pasadas del 29-12 (con gramática, sin ella y v8 con gramática). **16 encargos no valen en
+ninguna de las tres.** Por orden, las causas que más encargos salvarían:
+
+| # | causa | encargos (de los 16) | de qué es |
+|---|---|---|---|
+| 1 | **falta un dato pedido**: «9», «20», «6 de junio», «setas», «Kiwi», «Óliver», «huerto» | 11 (6 en las tres) | entrenamiento |
+| 2 | **medida equivocada en lo vago**: no pregunta para qué es y deja Instagram cuadrado | 6 (vago-mercadillo, vago-clases, vago-boda, ex-vago-perro, ex-vago-jubilacion, ex-vago-podcast) | receta y entrenamiento |
+| 3 | **se para sin poder arreglarlo**: error que el modelo no puede quitar, o pocas páginas | 5 (cartel-y-post, varias-paginas, ex-tres-paginas, ex-faltas-cartel, datos-cruzados) | herramienta |
+
+Lo demás sale una o dos veces cada cosa: no usa la marca (marca-cafe), no dice lo que no puede hacer (ex-pide-video)
+y una pide para móvil y no lo dice (a4-para-movil).
+
+**Arreglado ya en la herramienta (dc94be5), sin medir:**
+- El fondo y el oscurecido que pinta PhootFlow ya no dan error de resolución en carteles grandes. Paraba cartel-y-post
+  en las tres pasadas y ex-faltas-cartel en una.
+- La comprobación cuenta las páginas pedidas («dos páginas», «tres diapositivas») y da el error con su arreglo
+  (`graphics.page.add`). Es lo de varias-paginas y ex-tres-paginas.
+
+**Por qué faltan los datos.** En los encargos vagos, el dato llega en la respuesta a una pregunta, no en la petición.
+El generador de ejemplos (`requests.make`) no lo hace nunca: en lo vago la respuesta solo dice el uso. Y el profesor
+mete todo en un solo texto con `page.fill`/`add_text`; nunca usa `page.write`.
+
+**Ejemplos nuevos que necesita el próximo Kaggle** (todo inventado por código, nada parecido al examen):
+1. **El profesor con `graphics.page.write`**: el título y *una línea por dato*, tal cual. Tiene que salir en todos los
+   encargos con plantilla. Es lo que la LoRA no ha visto nunca.
+2. **Datos que llegan en la respuesta**: en lo vago, la respuesta trae el uso *y* uno o dos datos («para la puerta
+   del colegio; son 9 euros»). El profesor los copia en `page.write`, y antes en el resumen del encargo (`brief`).
+3. **Preguntar la medida en lo vago**, en vez de elegir: sin uso dicho, la primera llamada es la pregunta, y la
+   medida elegida es la de la respuesta, nunca Instagram por defecto. La mitad con respuestas de papel (puerta,
+   escaparate, buzón) y la otra mitad de pantalla.
+4. **Varias páginas** («de dos páginas», «tres diapositivas»): `page.add` y un `page.write` por página con lo suyo.
+   Hoy el generador no las hace.
+5. **Arreglar con el `fix` de cada aviso**: después de `doc.check`, llamar a la herramienta que trae el aviso
+   (`el.hide`, `page.add`) en vez de volver a `finish`. En el examen, el modelo repetía `finish` hasta 6 veces con
+   el mismo error.
+6. **Lo que no puede hacer** (vídeo, enviar, imprimir): decirlo en el resumen del final y hacer el resto. Ya existe
+   (`no-puede`), con poco peso: subirlo a 0,25.
+
+Cantidad: los 40 de cada día, con la mitad de esos tipos (`focus`). Antes de subir, comprobar que la huella del examen
+no cambia (`test_ai_exam`) y que nada se parece a sus encargos (`exam.too_close`). La práctica de noche (§6) se queda
+para la noche que viene.
