@@ -935,6 +935,9 @@ class Catalog:
         out: set[str] = set()
         for r in self._private():
             out |= self._folder_assets(r)
+        import video_shell as VS
+        if not VS.on():                                      # con VIDEO apagado, sus montajes no se ven aunque ya estuvieran apuntados
+            out |= self._folder_assets(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(self.path))), "video", "proyectos"))
         return out
 
     def _folder_assets(self, folder: str) -> set[str]:

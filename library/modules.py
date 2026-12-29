@@ -687,6 +687,29 @@ class SculptAdapter(FormsAdapter):
         return [s.get("path")] if isinstance(s, dict) else []
 
 
+class VideoAdapter(RenderAdapter):
+    """Los montajes de VIDEO (`video.store`), cada uno en su carpeta: solo con su interruptor (`video_shell.turn`). Las fotos, los vídeos y la
+    música que están puestos «se usan en» él; lo que se trajo y ya se quitó del montaje, no."""
+    name, module, editable_in = "video", "video", "env:video"
+    folder, ext, doc_type = ("video", "proyectos"), ".pfvideo", "video.project"
+
+    @staticmethod
+    def _clips(doc):
+        return [c for t in doc["tracks"] if isinstance(t, dict) for c in t.get("clips") or () if isinstance(c, dict)]
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and isinstance(d.get("tracks"), list) else None
+
+    def meta(self, doc):
+        return {"clips": sum(1 for c in self._clips(doc) if c.get("media")), "format": str(doc.get("format") or "")}
+
+    def used(self, doc):
+        rows = doc["media"] if isinstance(doc.get("media"), dict) else {}
+        got = (rows.get(c["media"]) for c in self._clips(doc) if isinstance(c.get("media"), str))
+        return [m.get("path") for m in got if isinstance(m, dict)]
+
+
 class AssemblyAdapter(FormsAdapter):
     """Los ensamblajes de FORMS (`forms.assembly`, en `forms/ensamblajes`). Las piezas de FORMS, STEP e IGES que
     enlaza «se usan en» él (lo que guarda copiado junto al ensamblaje no cuenta aparte)."""

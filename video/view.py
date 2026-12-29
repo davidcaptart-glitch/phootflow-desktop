@@ -1052,11 +1052,47 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.tl.fit()
         self.renamed.emit()
 
-    def open_project(self, pid: str) -> None:
+    def new_doc(self) -> None:
         if self.save():
+            self.open_doc(M.new_project())
+
+    @property
+    def path(self) -> str:
+        """El archivo del vídeo abierto; "" si aún no se ha guardado."""
+        p = STORE.path_of(self.cfg, self.doc["id"])
+        return p if os.path.isfile(p) else ""
+
+    @property
+    def fresh(self) -> bool:
+        return not M.frames(self.doc)
+
+    def open_path(self, path: str) -> bool:
+        """Un montaje de aquí, o uno de fuera, que entra como otro (nunca pisa); fotos y vídeos sueltos, al que está abierto."""
+        if os.path.splitext(path)[1].lower() != M.EXT:
+            self.bring([path])
+            return True
+        try:
+            home = os.path.dirname(os.path.abspath(path))
+            if os.path.normcase(os.path.dirname(home)) == os.path.normcase(os.path.abspath(STORE.projects_dir(self.cfg))):
+                try:
+                    STORE.read(path)
+                except ValueError:                       # uno de aquí, dañado: su última versión buena
+                    STORE.repair(self.cfg, os.path.basename(home))
+            pid = STORE.import_file(self.cfg, path)["id"]
+            return pid == self.doc["id"] and bool(self.path) or self.open_project(pid)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            import errores
+            errores.report(e, accion="video.abrir")
+            self.say(f"No se ha podido abrir «{os.path.basename(path)}»: el archivo no se puede leer.")
+            return False
+
+    def open_project(self, pid: str) -> bool:
+        ok = self.save()
+        if ok:
             doc = STORE.recover(self.cfg, pid, STORE.load(self.cfg, pid), lambda: QMessageBox.question(
                 self, "Vídeo", "PhootFlow se cerró sin guardar los últimos cambios de este vídeo. ¿Los recuperas?") == QMessageBox.Yes)
             self.open_doc(doc)
+        return ok
 
     def _name_menu(self) -> None:
         m = QMenu(self)
@@ -1066,7 +1102,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
     def fill_name(self, m: QMenu) -> None:
         """Lo del vídeo entero: su nombre, otro nuevo o los de antes."""
         m.addAction("Cambiar el nombre…", self.rename)
-        m.addAction("Vídeo nuevo", lambda: self.save() and self.open_doc(M.new_project()))
+        m.addAction("Vídeo nuevo", self.new_doc)
         m.addAction("Hacer un vídeo de una sesión de Events…", self.session_menu)
         m.addAction("Hacer un vídeo con lo de Library…", self.make_from_library)
         old = [r for r in STORE.list_projects(self.cfg) if r["id"] != self.doc["id"]][:12]

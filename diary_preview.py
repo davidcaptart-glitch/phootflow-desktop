@@ -44,6 +44,9 @@ def render(r, side: int = SIDE):
         return None
     if r.kind == "session":
         return RW.picture("", r)
+    if r.target == "video":
+        from video import cover
+        return cover.image(r.path, side)
     if NEEDS.get(r.target) not in sys.modules or os.path.getsize(r.path) > RW.BIG:      # un módulo no se carga por primera vez en este hilo
         return None
     if r.target == "vector":

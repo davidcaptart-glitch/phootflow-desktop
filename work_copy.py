@@ -24,7 +24,7 @@ from textos import claro
 # extensión → a qué sitio pertenece. Las sesiones de fotos y los proyectos con personas (bodas, clubes…) no se copian desde un atajo
 SPACES = {".pfjewel": ("jewelry", "project"), ".pftattoo": ("tattoo", "store"), ".pfengrave": ("engraving", "store")}
 FORMS = (".pfpart", ".pfweld", ".pfasm", ".pfform")
-EXTS = (".pfvector", ".pfflow", ".pffashion", ".pfscene", ".pfsculpt", *FORMS, *SPACES)
+EXTS = (".pfvector", ".pfflow", ".pffashion", ".pfscene", ".pfsculpt", ".pfvideo", *FORMS, *SPACES)
 
 
 class CopyError(ValueError):
@@ -106,7 +106,7 @@ class _Job:
         k = _key(path)
         if k not in self.done:
             ext = os.path.splitext(path)[1].lower()
-            fn = {".pfvector": self.vector, ".pfflow": self.flow, ".pffashion": self.fashion, ".pfscene": self.scene, ".pfsculpt": self.sculpt,
+            fn = {".pfvector": self.vector, ".pfflow": self.flow, ".pffashion": self.fashion, ".pfscene": self.scene, ".pfsculpt": self.sculpt, ".pfvideo": self.video,
                   ".json": self.graphics, **dict.fromkeys(FORMS, self.forms), **dict.fromkeys(SPACES, self.space)}[ext]
             fn(path)
         return self.done[k]
@@ -236,6 +236,11 @@ class _Job:
             s["path"] = to
         if got:
             ST.STORE.save(self.cfg, d, version=False)
+
+    def video(self, path: str) -> None:
+        """Las fotos y los vídeos no se copian: el montaje ya apunta a ellos sin cambiarlos."""
+        from video import store as ST
+        self._project(ST.STORE, path)
 
     def forms(self, path: str) -> None:
         from forms import assembly as A

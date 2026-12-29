@@ -266,7 +266,11 @@ def picture(cfg: str, r: Recent) -> str | bytes | None:
             if p:
                 return p
         return None
-    return _history_thumb(cfg, r)
+    im = _history_thumb(cfg, r)
+    if im is None and r.target == "video":
+        from video import cover
+        im = cover.jpeg(r.path, 480)
+    return im
 
 
 def _history_thumb(cfg: str, r: Recent) -> bytes | None:

@@ -212,8 +212,8 @@ def choices(target: str, cfg: str = "") -> list[tuple[str, str, str]]:
     if target == "fashion":
         import fashion_garments as FG
         return [(g["id"], g["name"], "Prenda") for g in FG.catalog(cfg or None).values()]
-    if target in ("forms", "sculpt", "render"):
-        return [("blank", {"forms": "Pieza nueva", "sculpt": "Figura nueva", "render": "Escena nueva"}[target], "")]
+    if target in ("forms", "sculpt", "render", "video"):
+        return [("blank", {"forms": "Pieza nueva", "sculpt": "Figura nueva", "render": "Escena nueva", "video": "Vídeo nuevo"}[target], "")]
     return []
 
 
@@ -364,7 +364,8 @@ class Plan:
 
 
 def _access(target: str, ent) -> tuple[bool, str]:
-    if target == LIBRARY:
+    import video_shell as VS
+    if target == LIBRARY or VS.has(target):        # VIDEO: la licencia aún no lo conoce, manda su interruptor (como en `Shell._can_enter`)
         return True, ""
     from workspaces import gate as WG
     if ent is None:

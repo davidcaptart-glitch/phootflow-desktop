@@ -17,7 +17,10 @@ ENVIRONMENTS = {CODE: {"nombre": "Video", "modulos": (ENV,), "espacios": ()}}
 RAIL = (ENV, "Video", "video", "Montar un vídeo con tus fotos y vídeos: cortar, ordenar, textos, música y color")
 # las listas de módulos del programa: (dónde, nombre)
 LISTS = (("brand_icons", "MODULES"), ("shell_panes", "ENVS"), ("shell_panes", "CHOICES"), ("shell_open", "ENVS"), ("shell_shortcuts", "ENVS"),
-         ("shell_wiring", "ENV_ORDER"))
+         ("shell_wiring", "ENV_ORDER"), ("library.link", "ENVS"))
+# y las tablas: (dónde, nombre, lo que se añade)
+TABLES = (("shell_open", "DOC_EXT", {".pfvideo": ENV}), ("library.link", "DOC_EXT_ENV", {".pfvideo": ENV}), ("library.link", "SUBTYPE_ENV", {"video.project": ENV}),
+          ("library.link", "ENV_NAME", {ENV: "Video"}), ("shell_welcome", "MODULE_NAMES", {ENV: "Video"}))
 _on = False
 
 
@@ -54,6 +57,13 @@ def turn(yes: bool) -> None:
             new = new[:-1] + (ENV, new[-1]) if new[-1] == "library" else (*new, ENV)
         if new != old:
             setattr(m, name, new)
+    for mod, name, rows in TABLES:
+        if yes or mod in sys.modules:
+            d = getattr(importlib.import_module(mod), name)
+            d.update(rows) if yes else [d.pop(k, None) for k in rows]
+    if yes or "library.modules" in sys.modules:
+        LM = importlib.import_module("library.modules")
+        LM.MODULE_ADAPTERS = tuple(c for c in LM.MODULE_ADAPTERS if c is not LM.VideoAdapter) + ((LM.VideoAdapter,) if yes else ())
 
 
 def rail() -> list[tuple]:
