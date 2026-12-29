@@ -19,6 +19,7 @@ from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
+ENVS = ("studio", "events")            # los módulos ya repartidos
 DASH = "–"
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
 
@@ -238,6 +239,18 @@ class Deck(QObject):
         self.set_part(part)
         self.sync()
 
+    def has_sel(self) -> bool:
+        """Si el selector viene a cuento ahora."""
+        return True
+
+    def has_panel(self) -> bool:
+        """Si el panel tiene algo que enseñar ahora."""
+        return True
+
+    def margin_layout(self):
+        """La distribución que se aparta para dejar sitio a los mandos."""
+        return self.view.layout()
+
     def away(self) -> list[str]:
         """Las tareas de las otras partes."""
         return [t for k, _w, tasks in self.parts if k != self.part for t in tasks] if self.sel is not None else []
@@ -245,7 +258,7 @@ class Deck(QObject):
     def _place_sel(self, d: dict) -> int:
         """Arriba y centrado, a la altura del marco; si no cabe, encima de las tareas. Devuelve lo que sube el suelo."""
         g, fc = self.sel, self.fc
-        if g is None:
+        if g is None or not self.has_sel():
             return 0
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(fc.mode, "pick")
         for b in self.picks.values():
@@ -317,7 +330,7 @@ class Deck(QObject):
             g.deleteLater()
         self.view.mc = None
         self.view.marco_flota = False
-        self.view.layout().setContentsMargins(0, 0, 0, 0)
+        self.margin_layout().setContentsMargins(0, 0, 0, 0)
         self.deleteLater()
 
     # ------------------------------------------------------------ montar
@@ -495,7 +508,7 @@ class Deck(QObject):
             up = self._place_sel(d)
             self._up = up
             d["floor"] -= up
-            if self.at:
+            if self.at and self.has_panel():
                 w = min(self.width_of(self.at), r.width() - 2 * EDGE_GAP)
                 self.panel.setFixedWidth(w)
                 gap = self.bar.width() + 12 if side else 0
@@ -511,11 +524,12 @@ class Deck(QObject):
                     m[0 if side == "left" else 2] = self.bar.width() + EDGE_GAP + 8
             self.lay_extra(d, show, m)
         if self.sel is not None:
-            self.sel.setVisible(show)
-        if self.view.layout().contentsMargins() != _margins(m):
-            self.view.layout().setContentsMargins(*m)
+            self.sel.setVisible(show and self.has_sel())
+        lay = self.margin_layout()
+        if lay.contentsMargins() != _margins(m):
+            lay.setContentsMargins(*m)
         self.bar.setVisible(show)
-        self.panel.setVisible(show and bool(self.at))
+        self.panel.setVisible(show and bool(self.at) and self.has_panel())
         for g in (*self.extra, self.panel, self.bar):
             if g.isVisible():
                 g.raise_()
@@ -636,16 +650,17 @@ def _margins(m):
 
 # ---------------------------------------------------------------- lo que llama el marco
 def _makers() -> dict:
+    import events_frame as EF
     import studio_frame as SF
-    return {"studio": SF.StudioDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck}
 
 
 def decks(shell) -> list:
-    return [v.mc for v in (shell.made(k) for k in ("studio",)) if v is not None and getattr(v, "mc", None) is not None]
+    return [v.mc for v in (shell.made(k) for k in ENVS) if v is not None and getattr(v, "mc", None) is not None]
 
 
 def sync(fc) -> None:
-    for k in ("studio",):
+    for k in ENVS:
         v = fc.shell.made(k)
         if v is None or not getattr(v, "st_ready", False):
             continue

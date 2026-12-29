@@ -107,7 +107,8 @@ class Low(FrameCase):
         self.sh.switch("events")
         f.refresh()
         pump()
-        self.assertFalse(f.b_undo.isVisible())                         # Events no tiene deshacer: no se ofrece
+        self.assertTrue(f.b_undo.isVisible())                          # Events lleva el suyo, sin rehacer
+        self.assertFalse(f.b_undo.isEnabled() or f.b_redo.isEnabled())      # y aún no hay nada que deshacer
 
     def test_news_are_counted(self):
         f = self.on()

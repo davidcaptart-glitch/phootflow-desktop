@@ -1,0 +1,237 @@
+"""EVENTS en el marco nuevo (D-493, trozo 6): nada de lo de hoy se pierde, cada tarea pulsa lo de siempre y al apagar todo vuelve a su sitio."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QLabel, QMenu, QWidget  # noqa: E402
+
+import events_frame as EF  # noqa: E402
+import events_layout as EVL  # noqa: E402
+import fold_panel as FP  # noqa: E402
+import tests.pick_session as PS  # noqa: E402
+from tests.shell_frame_case import FrameCase, pump  # noqa: E402
+
+# los botones de la barra de siempre (escondida) → su tarea
+BAR = {"ev_ok": "approve", "ev_no": "discard", "ev_crop": "crop", "ev_level": "level", "ev_bw": "bw", "ev_ai": "ai", "ev_presets": "presets", "ev_pick": "pick"}
+
+
+def tree(m) -> dict:
+    out = {}
+    for w in m._ev_root.parentWidget().findChildren(QWidget):
+        p = w.parentWidget()
+        if p is m.ev_histo.parentWidget() and isinstance(w, QLabel) and w.objectName() == "evNone" or w.objectName() in ("evUse", "evNone"):
+            continue                                       # «También está en» se rehace con cada repaso
+        lay = FP.find_layout(w)
+        out[w] = (p, lay.indexOf(w) if lay is not None else -1, w.isHidden(), w.minimumWidth(), w.maximumHeight())
+    return out
+
+
+class Events(FrameCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.m = cls.sh.events
+        cls.dir = os.path.join(tempfile.mkdtemp(), "Torneo")
+        os.makedirs(cls.dir)
+        PS.open_in(cls.m, cls.dir, 24)
+        pump(20)
+
+    def setUp(self):
+        super().setUp()
+        for k in ("open", "pin", "part"):
+            self.sh.s.remove("marco/events/" + k)
+        EVL.set_mode(self.m, "loupe")
+        self.m.set_filter("all")
+        self.m.grid.setCurrentRow(1)
+        pump()
+
+    def tearDown(self):
+        self.sh.tabs.view_buttons["one"].click()
+        self.sh.menus.input.set_mode("auto", emit=True)
+        pump()
+
+    def deck(self) -> EF.EventsDeck:
+        self.on()
+        pump()
+        return self.m.mc
+
+    def shown(self, d) -> set:
+        return {k for k, b in d.bt.items() if b.isVisible()}
+
+    # ------------------------------------------------------------ mando a mando
+    def test_every_control_is_still_there(self):
+        m = self.m
+        ctx = m.ev_ok.parentWidget()
+        bar = {b for b in ctx.findChildren(QAbstractButton)} - {m.ev_fold.pin_btn, m.ev_fold.fold_btn}
+        self.assertEqual(bar, {*m.ev_mode_btn.values(), *(getattr(m, n) for n in BAR)})            # si alguien añade uno, que diga adónde va
+        right = m.ev_histo.parentWidget()
+        keep = [w for w in right.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if w.objectName() not in ("evLbl", "evLine", "evNone", "evUse")]
+        d = self.deck()
+        for w in (*keep, m.p_ev, m.p_look, m.p_lut, m.p_ang, m.refs):
+            self.assertTrue(d.panel.isAncestorOf(w), w)
+        self.assertTrue(d.strip.isAncestorOf(m.grid) and d.strip.isAncestorOf(m.people_bar) and d.note.isAncestorOf(m.banner))
+        self.assertTrue(set(m.ev_mode_btn) | set(BAR.values()) <= set(d.bt))
+        self.assertEqual(set(d._fills["fmt"][2]), {m.p_fmt.itemText(i) for i in range(m.p_fmt.count())})
+        self.assertEqual(set(d._fills["bw"][2]), {m.p_bw.itemText(i) for i in range(m.p_bw.count())})
+        menu = QMenu()
+        d.fill_more(menu)
+        words = [a.text() for a in menu.actions()]
+        for x in ("Qué fotos se ven", "Favorita", "Antes y después", "Referencias", "Copiar o pegar", "Retocar en Studio", "Retocar en Edits",
+                  "Convertir la foto en vector", "¿Cómo editar", "Procesar todo", "Volver a analizar"):
+            self.assertTrue(any(w.startswith(x) for w in words), (x, words))
+        parts = [t for _k, _w, ts in d.parts for t in ts]
+        self.assertEqual(len(parts), len(set(parts)))
+        self.assertEqual(set(parts) | {*EF.START, *EF.BUSY, "more"}, set(d.bt))
+
+    def test_off_leaves_everything_in_its_place(self):
+        m = self.m
+        before, area, uses = tree(m), m.preview._area(), m.ev_uses
+        d = self.deck()
+        for k in ("photo", "crop", "level", "bw", "ai", "refs", "grid", "compare", "loupe"):
+            d.press(k)
+            pump()
+        self.f.set_on(False)
+        pump(10)
+        after = tree(m)
+        self.assertEqual(set(before), set(after))
+        name = lambda w: (type(w).__name__, w.objectName())      # noqa: E731
+        self.assertEqual([], [(name(w), before[w], after[w]) for w in before if before[w] != after[w] and w is not m.ev_toast])
+        self.assertIsNone(m.mc)
+        self.assertEqual((m.preview._area().x(), area.x()), (10, 10))
+        self.assertIs(m.ev_uses, uses)
+        self.assertFalse(any(s.mc or s.on_drag for s in m.ev_sliders.values()))
+        self.assertEqual(m._ev_page.layout().contentsMargins().top(), 0)
+
+    # ------------------------------------------------------------ tareas
+    def test_the_selector_and_the_decision(self):
+        d, m = self.deck(), self.m
+        self.assertEqual(self.shown(d), {"loupe", "grid", "compare", "review", "approve", "discard", "more"})
+        self.assertEqual(d.bt["loupe"].value(), "2 de 24")
+        ph = m.cur
+        ph.keep, ph.reviewed, ph.reason = True, False, ""
+        d.sync()
+        self.assertFalse(d.bt["approve"].is_on() or d.bt["discard"].is_on())              # sin decidir, ninguno lleno (D-499)
+        d.bt["discard"].click()
+        self.assertEqual((ph.keep, d.bt["discard"].is_on(), d.bt["approve"].is_on(), d.bt["discard"].value()), (False, True, False, "a mano"))
+        d.bt["approve"].click()
+        self.assertEqual((ph.keep, d.bt["discard"].is_on(), d.bt["approve"].is_on()), (True, False, True))
+        self.f._sync_bottom()
+        self.assertTrue(self.f.b_undo.isVisible() and self.f.b_undo.isEnabled())
+        self.f.b_undo.click()
+        self.assertFalse(ph.keep)
+        d.picks["adjust"].click()
+        pump()
+        self.assertEqual(self.shown(d), {"photo", "crop", "level", "bw", "ai", "presets", "more"})
+        d.picks["deliver"].click()
+        pump()
+        self.assertEqual(self.shown(d), {"pick", "export", "drive", "out", "more"})
+        with mock.patch.object(EVL, "export_session") as ex:
+            d.bt["export"].click()
+        ex.assert_called_once()
+
+    def test_panels_change_the_photo_and_undo(self):
+        d, m = self.deck(), self.m
+        d.bt["bw"].click()
+        self.assertEqual((d.at, d.part), ("bw", "adjust"))
+        t = m.p_bw.itemText(2)
+        d._fills["bw"][2][t].click()
+        self.assertEqual((m.p_bw.currentText(), d.bt["bw"].value()), (t, t))
+        EVL.do(m, "undo")
+        self.assertEqual(m.p_bw.currentIndex(), 0)
+        d.press("level")
+        n = len(m._ev_undo)
+        m.p_ang.setValue(1.5)
+        m.p_ang.setValue(2.0)
+        d.sync()
+        self.assertEqual((len(m._ev_undo) - n, d.bt["level"].value()), (1, "2,0°"))
+        EVL.do(m, "undo")
+        self.assertEqual(m.p_ang.value(), 0)
+        EVL.do(m, "crop")                                                   # el menú circular abre el mismo panel
+        self.assertEqual(d.at, "crop")
+        for k in EF.PAGES:
+            d.open(k)
+            pump()
+            if k != "refs":
+                self.assertLessEqual(d.pages[k].widget().minimumSizeHint().width(), d.pages[k].viewport().width(), k)
+
+    def test_before_and_during_the_analysis(self):
+        d, m = self.deck(), self.m
+        photos, m.photos = m.photos, []
+        try:
+            d.sync()
+            pump()
+            self.assertEqual(self.shown(d), {"analyze", "auto", "more"})
+            self.assertFalse(d.sel.isVisible() or d.panel.isVisible() or d.strip.isVisible())
+            m.photos = photos
+            with mock.patch.object(EF.EventsDeck, "working", return_value=True):
+                d.sync()
+                pump()
+                self.assertEqual(self.shown(d), {"progress", "cancel", "more"})
+        finally:
+            m.photos = photos
+
+    def test_modes_and_full_pages(self):
+        d, m = self.deck(), self.m
+        self.assertTrue(d.strip.isVisible() and m.grid.isVisible())
+        d.press("grid")
+        pump()
+        self.assertTrue(m.grid.isVisible() and d.filters.isVisible() and not d.strip.isVisible())
+        top = m.grid.mapTo(self.f.root, QPoint(0, 0)).y()
+        self.assertGreaterEqual(top, self.f.left.geometry().bottom())
+        self.assertLessEqual(top + m.grid.height(), d.bar.y())
+        d.f_btn["drop"].click()
+        self.assertEqual(m.filter, "drop")
+        d.f_btn["all"].click()
+        d.press("loupe")
+        d.press("presets")
+        pump(12)
+        self.assertFalse(d.bar.isVisible() or m.marco_flota)
+        m.presets_page.back()
+        d.sync()
+        pump(12)
+        self.assertTrue(d.bar.isVisible() and m.marco_flota)
+
+    def test_session_slider_stays_alone(self):
+        d, m = self.deck(), self.m
+        tr = m.ev_sliders["contrast"].track
+        c = tr.rect().center()
+        QTest.mousePress(tr, Qt.LeftButton, Qt.NoModifier, c)
+        QTest.mouseMove(tr, c + QPoint(20, 0))
+        self.assertTrue(d.solo and not d.bar.isVisible())
+        QTest.mouseRelease(tr, Qt.LeftButton, Qt.NoModifier, c + QPoint(20, 0))
+        pump()
+        self.assertTrue(not d.solo and d.bar.isVisible())
+        self.assertNotEqual(m.session_adj["contrast"], 0)
+        m.ev_sliders["contrast"].set_value(0, emit=True)
+
+    # ------------------------------------------------------------ sitios
+    def test_nothing_overlaps(self):
+        d, f = self.deck(), self.f
+        for w, h, mode in ((1366, 740, "mouse"), (1366, 740, "touch"), (1500, 900, "pen")):
+            self.sh.resize(w, h)
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump(10)
+            gs = [g for g in (f.left, f.right, f.low_left, f.low_right, d.bar, d.sel, d.panel, d.strip) if g.isVisible()]
+            for i, a in enumerate(gs):
+                for b in gs[i + 1:]:
+                    self.assertFalse(a.geometry().intersects(b.geometry()), (mode, a.accessibleName(), b.accessibleName()))
+
+    def test_tab_and_split(self):
+        d = self.deck()
+        self.f.tuck(True)
+        pump()
+        self.assertFalse(d.bar.isVisible() or d.sel.isVisible() or d.strip.isVisible() or d.panel.isVisible())
+        self.f.tuck(False)
+        self.sh.tabs.view_buttons["split"].click()
+        pump(12)
+        self.assertTrue(d.bar.isVisible() and self.m.isAncestorOf(d.bar))
+
+
+if __name__ == "__main__":
+    unittest.main()

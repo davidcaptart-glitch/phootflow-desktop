@@ -781,6 +781,9 @@ class Frame(QObject):
         """Deshacer o rehacer del módulo, el mismo de su tecla."""
         from actions import bind as AB
         self.close_pop()
+        own = getattr(FT.here(self), "undo", None)
+        if own is not None and what == "undo":
+            return own()
         AB.run(f"{self.env}.edit.{what}")
         self._soon.start()
 
@@ -814,9 +817,13 @@ class Frame(QObject):
         import shell_welcome_host as WH
         hist = host.history_on() and (self.strip_shown() or not WH.is_shown(self.shell))      # en Inicio no hay historial de nada
         from actions import bind as AB
-        can = self.in_module() and AB.handler(f"{self.env}.edit.undo") is not None
+        deck = FT.here(self)
+        own = getattr(deck, "undo", None)                 # Events lleva el suyo, sin rehacer
+        can = self.in_module() and (AB.handler(f"{self.env}.edit.undo") is not None or own is not None)
         self.b_undo.setVisible(can)
+        self.b_undo.setEnabled(own is None or deck.can_undo())
         self.b_redo.setVisible(can)
+        self.b_redo.setEnabled(own is None)
         self.b_hist.setVisible(hist)
         self.has_left = hist or can
         self.b_hist.set_on(bar.btn.isChecked())

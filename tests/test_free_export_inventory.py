@@ -48,6 +48,7 @@ INVENTORY = {
     "ai_system/local_check.py::speed_test": NOT_EXPORT,
     "ai_system/mcp_server.py::error": NOT_EXPORT,
     "ai_system/mcp_server.py::result": NOT_EXPORT,
+    "events_frame.py::press": ENGINE + ": pulsa los botones de siempre (events_layout.export_session y export_drive preguntan; app.py, motor)",
     "app.py::_pick": OWN,
     "app.py::export": ENGINE + ": Events escribe con engine.save_sizes y edits_engine.export_for_events (FE.finish)",
     "app.py::export_people": ENGINE + ": como app.py::export",

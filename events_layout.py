@@ -105,6 +105,8 @@ class SessionSlider(QWidget):
     """Nombre y valor arriba; pista de 6 px con un mando blanco de borde magenta (como en la maqueta)."""
     moved = Signal(float)
     released = Signal(float)
+    mc = ""             # en el marco nuevo, el color del módulo: raya fina con su tirador (`events_frame`)
+    on_drag = None      # on_drag(regulador, moviéndose): en el marco nuevo se queda solo el que se mueve
 
     def __init__(self, key: str, name: str, lo: float, hi: float, step: float):
         super().__init__()
@@ -151,6 +153,19 @@ class _Track(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if self.s.mc:
+            big = self.height() > 30
+            y, line, x = self.height() / 2, 10 if big else 4, self._x(self.s.frac())
+            zero = self._x((min(self.s.hi, max(self.s.lo, 0.0)) - self.s.lo) / (self.s.hi - self.s.lo))
+            p.setPen(QPen(QColor("#39425A"), line, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(line / 2, y), QPointF(self.width() - line / 2, y))
+            if abs(x - zero) > .5:
+                p.setPen(QPen(QColor(self.s.mc), line, Qt.SolidLine, Qt.FlatCap))
+                p.drawLine(QPointF(zero, y), QPointF(x, y))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#F5F6FA"))
+            p.drawEllipse(QPointF(x, y), 16.0 if big else 8.0, 16.0 if big else 8.0)
+            return
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#1F2534"))
         p.drawRoundedRect(QRectF(0, 5, self.width(), 6), 3, 3)
@@ -167,9 +182,13 @@ class _Track(QWidget):
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.LeftButton:
+            if self.s.on_drag is not None:
+                self.s.on_drag(self.s, True)
             self._set(e)
 
     def mouseReleaseEvent(self, _e):
+        if self.s.on_drag is not None:
+            self.s.on_drag(self.s, False)
         self.s.released.emit(self.s.value)
 
     def mouseDoubleClickEvent(self, _e):
@@ -251,6 +270,28 @@ class StripDelegate(QStyledItemDelegate):
             p.fillRect(r, g)
         p.setClipping(False)
         p.setOpacity(1.0)
+        tone = self.m.mc.fc.color("events") if getattr(self.m, "mc", None) is not None else ""
+        if tone:                                          # marco nuevo: ✓ o × en la esquina y la elegida, en el color del módulo
+            if pm and not ph.error:
+                b = QRectF(r.right() - 20, r.top(), 20, 20)
+                p.fillRect(b, QColor(5, 7, 15, 225))
+                p.setPen(QPen(QColor(OK_C if ph.keep else DROP_C), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                x, y = b.center().x(), b.center().y()
+                if ph.keep:
+                    p.drawPolyline([QPointF(x - 5, y), QPointF(x - 1.5, y + 4), QPointF(x + 5, y - 4)])
+                else:
+                    p.drawLine(QPointF(x - 4, y - 4), QPointF(x + 4, y + 4))
+                    p.drawLine(QPointF(x + 4, y - 4), QPointF(x - 4, y + 4))
+            if pm and ph.fav:
+                p.setPen(QPen(QColor(5, 7, 15), 1))
+                p.setBrush(QColor("#FFB42D"))
+                p.drawText(QRectF(r.left() + 5, r.top() + 1, 18, 18), Qt.AlignCenter, "★")
+            if sel:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(tone), 3))
+                p.drawRect(r.adjusted(-2, -2, 2, 2))
+            p.restore()
+            return
         if pm and not ph.error:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(OK_C if ph.keep else DROP_C))
@@ -527,6 +568,8 @@ def place_overlays(m) -> None:
     m.ev_toast.move(max(0, c.width() - m.ev_toast.width() - 16), 16)
     for w in (m.ev_hint, m.ev_export, m.ev_toast, m.ev_radial):
         w.raise_()
+    if getattr(m, "mc", None) is not None:
+        m.mc.float_toast()
 
 
 class _MouseFilter(QObject):
@@ -799,6 +842,7 @@ def install(m) -> None:
     set_mode(m, m.s.value("events_view", "loupe") or "loupe")
     refresh(m)
     QTimer.singleShot(0, m, lambda: place_overlays(m))
+    m.st_ready = True                    # el marco nuevo ya puede repartirla (`events_frame`)
 
 
 def set_input_mode(m, mode: str) -> None:
@@ -915,7 +959,7 @@ def refresh_export(m) -> None:
         m._ev_print_doc = best[1]
     m.ev_ex_print.setVisible(bool(best))
     m.ev_ex_drive.setEnabled(kept > 0 and not m.worker)
-    m.ev_export.setVisible(bool(m.photos) and m.ev_center.isVisible())
+    m.ev_export.setVisible(bool(m.photos) and m.ev_center.isVisible() and getattr(m, "mc", None) is None)     # en el marco, tarea
     place_overlays(m)
 
 
@@ -995,6 +1039,8 @@ def undo(m) -> None:
 def crop_menu(m) -> None:
     if m.cur is None:
         return
+    if getattr(m, "mc", None) is not None:
+        return m.mc.open("crop")
     menu = QMenu(m)
     cur = m.p_fmt.currentText()
     for i in range(m.p_fmt.count()):
@@ -1226,6 +1272,8 @@ def refresh(m) -> None:
     if m.ev_cmp2.isVisible():
         m.ev_cmp2.update()
     refresh_export(m)
+    if getattr(m, "mc", None) is not None:
+        m.mc.soon.start()
 
 
 def _open_use(m, mod: str, doc: str) -> None:

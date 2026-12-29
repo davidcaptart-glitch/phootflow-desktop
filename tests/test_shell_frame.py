@@ -457,6 +457,7 @@ class Window(FrameCase):
         s.menus.input.set_mode("auto", emit=True)
 
     def test_only_one_thing_open_and_a_click_outside_closes_it(self):
+        self.sh.switch("edits")                                        # uno sin repartir: solo los grupos del marco
         f = self.on()
         f.toggle("view")
         f.toggle("mode")
@@ -575,7 +576,10 @@ class Window(FrameCase):
     def test_groups_with_the_keyboard(self):
         s = self.sh
         s.s.setValue(F.PIN_KEY, False)
+        s.switch("edits")
         f = self.on()
+        s.activateWindow()
+        pump()
         f.next_group(1)
         self.assertIs(QApplication.focusWidget(), f.b_p)
         QTest.keyClick(f.b_p, Qt.Key_Right)
@@ -605,6 +609,7 @@ class Window(FrameCase):
 
     def test_nothing_overlaps_or_grows_the_window(self):
         """Franja: ningún grupo pisa la zona de trabajo ni a otro, también en 1366 y en táctil."""
+        self.sh.switch("edits")                                        # los repartidos flotan: test_studio_frame y test_events_frame
         s, f = self.sh, self.on()
         f.set_pinned(True)
         for mode in ("mouse", "touch"):

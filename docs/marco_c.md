@@ -89,6 +89,17 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - Al recortar, la foto se mete entre los mandos para poder coger las esquinas.
 - `tests/test_studio_frame.py` repasa mando a mando que todo sigue y que al apagar cada widget vuelve a su sitio.
 
+## EVENTS (trozo 6)
+
+- `EventsDeck` (`events_frame`). Selector: «Revisar» (Lupa, Rejilla, Comparar, Revisar, Aprobar, Descartar) · «Ajustar» (Esta foto, Recorte, Enderezar, B/N, Mejorar, Presets) ·
+  «Entregar» (Entrégame, Exportar, A Drive, Carpeta). Cada tarea pulsa lo de siempre (`events_layout`).
+- Sin analizar, la barra solo enseña «Analizar» y «Procesar todo» (o «Abrir carpeta»); trabajando, «Progreso» y «Cancelar» (`away`).
+- Aprobar y Descartar (D-499): lleno, el de la decisión. Una foto que el análisis conserva y nadie ha revisado está sin decidir: ninguno lleno. Descartada enseña su motivo.
+- El panel «Esta foto» vale en cualquier parte. Lleva los ajustes de la sesión, como en el dibujo, y lo dice: cambian todas las fotos.
+- La tira va en su grupo con ✓ o × en cada foto; en Rejilla la misma lista ocupa la pantalla, con los filtros encima (con la tira, en «Más › Qué fotos se ven»).
+- «Presets» y «Entrégame» ocupan la pantalla con sus botones: el marco les deja su franja y las tareas se esconden. Que sus pasos salgan en la barra, por hacer.
+- Deshacer es el de Events (`EventsDeck.undo`): no tiene rehacer. Las teclas que faltan en la Lupa y en la revisión (inventario, punto 2), por hacer.
+
 ## Medido (1920×1080, cinco grupos, este PC)
 
 | Lienzo | Sin grupos | Opacos | Al 94 % con sombra | Con el efecto de sombra de Qt |

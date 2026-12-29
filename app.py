@@ -998,7 +998,7 @@ class ThumbDelegate(QStyledItemDelegate):
             p.drawText(foot, Qt.AlignRight | Qt.AlignVCenter, f"{coma(ph.ev):+.1f} EV · {ph.best}")
         if sel or hover:
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(T.ACCENT if sel else "#3A4163"), 2))
+            p.setPen(QPen(QColor((getattr(self.win, "ev_tone", "") or T.ACCENT) if sel else "#3A4163"), 2))
             p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 3, 3)
         p.restore()
 
