@@ -85,6 +85,12 @@ luego la función (volver a desplegar el código guardado en el paso 3), luego l
 | Volver atrás | Apagar (inmediato): `update identidad.dos_pasos_config set v = '"apagado"' where k = 'modo'`. Del todo: `023_dos_pasos_down.sql`, que se niega si la 027 sigue puesta (`antes_027_down`: primero `027_down`) o si alguien tiene códigos de recuperación, una retirada o una recuperación en marcha (`hay_recuperaciones`); en la práctica, una vez que alguien tiene códigos solo vale apagar. La `cuenta` desplegada sigue valiendo sin la 023. |
 | Probado en local | `tests.test_dos_pasos_sql`, `tests.test_dos_pasos_funcion`, `tests.test_cuenta_e2e` (el recorrido del navegador con el servidor falso, que imita la aprobación automática de Auth). |
 
+Antes de encender, además: `MINIMA_DOS_PASOS` (`licencias/logica.ts`, hoy «1.02.0») = la versión publicada que trae
+la entrada con el código; un programa más antiguo recibe «Necesitas PhootFlow 1.02.0 o posterior» (P1). `apagado` abre
+también «Permitir» (P2). Una retirada pedida desde una sesión perdida se puede volver a pedir cuando esa sesión lleva un
+día sin renovarse (`identidad._sesion_viva`, con `auth.sessions.updated_at`: comprobar en el ensayo que Auth la mueve al
+renovar) (P4).
+
 ### G6 · Avisar de los intentos con el código (diseñado, sin hacer: lo decide David)
 
 Auth no frena bien a quien prueba códigos del móvil (acepta el de antes y el de después y no recuerda los usados).
