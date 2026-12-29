@@ -41,7 +41,7 @@ import time
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QBitmap, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut
 from PySide6.QtWidgets import (QApplication, QAbstractButton, QDialog, QFrame, QGraphicsEffect, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
-                               QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+                               QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 import brand_icons as BI
 import icons as I
@@ -407,6 +407,45 @@ class Row(Pick):
         p.end()
 
 
+class Tall(QScrollArea):
+    """Lo de dentro a su alto; si no cabe en la pantalla, se desplaza (nunca filas aplastadas)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("mcTall")
+        self.setFrameShape(QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea#mcTall, QWidget#mcTallBody { background: transparent; border: 0; }")
+        b = QWidget()
+        b.setObjectName("mcTallBody")
+        QVBoxLayout(b).setContentsMargins(0, 0, 0, 0)
+        b.layout().setSpacing(8)
+        self.setWidget(b)
+        p = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        p.setHeightForWidth(True)
+        self.setSizePolicy(p)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, w: int) -> int:
+        lay = self.widget().layout()
+        return lay.totalHeightForWidth(w) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+
+    def sizeHint(self) -> QSize:
+        return QSize(200, self.heightForWidth(MENU_W - 30))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(100, 100)
+
+
+def _tall(box) -> QVBoxLayout:
+    t = Tall()
+    box.addWidget(t)
+    return t.widget().layout()
+
+
 def _sec(text: str) -> QLabel:
     w = QLabel(text.upper())
     w.setObjectName("mcSec")
@@ -670,7 +709,7 @@ class Frame(QObject):
         super().__init__(shell)
         self.shell, self.root = shell, shell.centralWidget()
         self.col = shell.tabs.parentWidget().layout()      # la columna: menús, pestañas, avisos, zona de trabajo y barra
-        self.on = self.tucked = False
+        self.on = self.tucked = self.adding = False
         self.pop: Group | None = None
         self.pop_key = ""
         self.mode = ""
@@ -838,7 +877,7 @@ class Frame(QObject):
         from actions import bind as AB
         self.close_pop()
         page = getattr(self.shell.made(self.env), "flat_page", None) if self.env == "graphics" else None
-        own = getattr(page if page is not None and page.isVisible() else FT.here(self), what, None)      # repasando un cartel, lo suyo
+        own = getattr(page if page is not None and page.isVisible() else FT.undoer(self), what, None)      # repasando un cartel, lo suyo
         if own is not None:
             return own()
         AB.run(f"{self.env}.edit.{what}")
@@ -877,7 +916,7 @@ class Frame(QObject):
         import shell_welcome_host as WH
         hist = host.history_on() and (self.strip_shown() or not WH.is_shown(self.shell))      # en Inicio no hay historial de nada
         from actions import bind as AB
-        deck = FT.here(self)
+        deck = FT.undoer(self)
         own = getattr(deck, "undo", None)                 # Events lleva el suyo, sin rehacer
         can = own is not None or self.in_module() and AB.handler(f"{self.env}.edit.undo") is not None
         self.b_undo.setVisible(can)
@@ -1322,6 +1361,7 @@ class Frame(QObject):
         strip = 0
         if self.strip_shown() and not self.tucked:        # el trabajo sube: nunca queda debajo de la tira
             strip = self.strip_h() + 8
+        self.shell.stack.setMinimumHeight(300 if strip else 400)          # con la tira abierta, lo que ella cuenta (`strip_h`): que no agrande la ventana
         side = self.d["band"] if band and not self.tucked else 0
         warn = self._warn_place(self.d_left(pin), rw=440 if deck is not None else EDGE_GAP)
         self.warn = warn + 8 if warn else 0               # una pantalla del módulo con sus mandos arriba baja lo que ocupa
@@ -1460,6 +1500,7 @@ class Frame(QObject):
 
     # ------------------------------------------------------------ lo que se abre y se va
     def toggle(self, key: str) -> None:
+        self.adding = False
         if self.pop_key == key:
             self.close_pop()
         else:
@@ -1477,7 +1518,7 @@ class Frame(QObject):
         v = QVBoxLayout(g)
         v.setContentsMargins(15, 14, 15, 14)
         v.setSpacing(8)
-        {"p": self._fill_p, "env": self._fill_env, "name": self._fill_name, "view": self._fill_view, "mode": self._fill_mode}[key](v)
+        {"p": self._fill_p, "env": lambda box: self._fill_env(_tall(box)), "name": self._fill_name, "view": self._fill_view, "mode": self._fill_mode}[key](v)
         self.place()
         g.show()
         g.raise_()
@@ -1602,8 +1643,11 @@ class Frame(QObject):
 
     def _fill_env(self, v) -> None:
         """Qué módulos salen en la barra: un entorno (`derechos.ENTORNOS_APP`) o los de un espacio. Los que no existen aún, en gris."""
-        v.addWidget(_sec(tr("Entorno")))
         cur, ws, self.env_rows = self.environment(), self.space(), {}
+        if self.adding:
+            self._fill_add(v, cur)
+            return
+        v.addWidget(_sec(tr("Entorno")))
         for code, e in environments().items():
             name, sub = e["nombre"], " · ".join(SB.NAMES[m] for m in e["modulos"])
             r = self.env_rows[code] = Row(name, sub=sub, name="mcOpen")
@@ -1619,6 +1663,7 @@ class Frame(QObject):
         v.addWidget(_line())
         v.addWidget(_sec(tr("Espacio de trabajo")))
         v.addWidget(self._space_row())
+        self._my_spaces(v, cur)
         self.c_back = None
         if ws and self.env != "ws:" + ws:
             b = self.c_back = Row(tr("Ir a {n}").format(n=space_name(ws)), pixmap=space_badge(ws, 22))
@@ -1626,6 +1671,66 @@ class Frame(QObject):
             v.addWidget(b)
         v.addWidget(_soft(tr("Cambia los módulos de la barra. Lo que tienes abierto sigue abierto.")))
         v.addStretch(1)
+
+    def _my_spaces(self, v, code: str) -> None:
+        """D-535: los espacios no vienen con el entorno. Los que has añadido a este, y «Añadir un espacio»."""
+        import shell_spaces as SS
+        import shell_wiring as SW
+        s = self.shell
+        mine, more = SS.of_env(s._entitlements(), code, SW._pins(s))
+        self.space_rows, self.c_add = {}, None
+        for w, _st, _why in mine:
+            sid = SS.short_id(w)
+            r = self.space_rows[sid] = Row(SS.nice_name(w), pixmap=SS.badge(w, 22))
+            r.setToolTip(w.tip)
+            _set(r, "on", sid == self.space())
+            r.clicked.connect(lambda _=False, i=w.id: self.leave(lambda: SW.choose_space(s, i)))
+            if not SS.included(w, code):
+                r.setContextMenuPolicy(Qt.CustomContextMenu)
+                r.customContextMenuRequested.connect(lambda at, i=w.id, b=r: self._space_menu(i, b, at))
+            v.addWidget(r)
+        if not more:
+            return
+        b = self.c_add = Row(tr("Añadir un espacio"), "plus", "chev")
+        b.clicked.connect(self._toggle_adding)
+        v.addWidget(b)
+
+    def _fill_add(self, v, code: str) -> None:
+        """La hoja de «Añadir un espacio»: los de ese entorno que aún no están entre los tuyos."""
+        import shell_spaces as SS
+        import shell_wiring as SW
+        s, self.add_rows = self.shell, {}
+        b = self.c_add_back = Row(tr("Volver"), "back")
+        b.clicked.connect(self._toggle_adding)
+        v.addWidget(b)
+        v.addWidget(_line())
+        v.addWidget(_sec(tr("Añadir a {n}").format(n=environments()[code]["nombre"])))
+        for w, st, why in SS.of_env(s._entitlements(), code, SW._pins(s))[1]:
+            r = self.add_rows[SS.short_id(w)] = Row(SS.nice_name(w), sub=tr("Lo tienes: pulsa para añadirlo") if st == "ok" else tr("Aún no está a la venta"),
+                                                    pixmap=SS.badge(w, 26, dim=st != "ok"), name="mcOpen")
+            r.setToolTip(w.tip if st == "ok" else why)
+            r.setEnabled(st == "ok")
+            r.clicked.connect(lambda _=False, i=w.id: self._add_space(i))
+            v.addWidget(r)
+        v.addWidget(_soft(tr("Cada espacio se paga aparte. PhootFlow Completo los trae todos.")))
+        v.addStretch(1)
+
+    def _toggle_adding(self) -> None:
+        self.adding = not self.adding
+        self._reopen("env")
+
+    def _add_space(self, wid: str, on: bool = True) -> None:
+        """A tus espacios, o fuera de ellos (sus trabajos no se tocan). Es una sola lista: en los dos entornos en que esté, y en «Espacios»."""
+        import shell_wiring as SW
+        pins = [p for p in SW._pins(self.shell) if p != wid]
+        SW._set_pins(self.shell, pins + [wid] if on else pins)
+        self.adding = False
+        self._reopen("env")
+
+    def _space_menu(self, wid: str, row, at) -> None:
+        m = QMenu(self.pop)
+        m.addAction(tr("Quitar de tus espacios"), lambda: self._add_space(wid, False))
+        m.exec(row.mapToGlobal(at))
 
     def _pick_env(self, code: str) -> None:
         import derechos as D

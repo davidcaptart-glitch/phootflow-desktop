@@ -115,6 +115,27 @@ def badge(w, size: int = 26, dim: bool = False, dpr: float = 2.0) -> QPixmap:
     return pm
 
 
+def env_names(w) -> str:
+    """En qué entornos se puede añadir (D-535): «Style o 3D Design»; "" = en ninguno todavía."""
+    import derechos as D
+    ns = [e["nombre"] for e in D.ENTORNOS_APP.values() if short_id(w) in e["espacios"]]
+    return " o ".join(ns)
+
+
+def included(w, code: str) -> bool:
+    """Portrait viene con Photography (como hasta ahora): no hay que añadirlo."""
+    return short_id(w) == "portrait" and code == "PF-PHO"
+
+
+def of_env(ent, code: str, pins: list[str]) -> tuple[list, list]:
+    """(los que tienes en ese entorno, los que puedes añadir): filas de `entries`. Los que aún no existen, fuera."""
+    import derechos as D
+    ids = (D.ENTORNOS_APP.get(code) or {}).get("espacios", ())
+    rows = sorted((r for r in entries(ent) if short_id(r[0]) in ids and r[1] != "soon"), key=lambda r: ids.index(short_id(r[0])))
+    mine = [r for r in rows if r[1] == "ok" and (r[0].id in pins or included(r[0], code))]
+    return mine, [r for r in rows if r not in mine]
+
+
 def entries(ent) -> list[tuple]:
     """(workspace, estado, motivo) de todo el catálogo: estado ok / lock / soon."""
     import workspaces.registry as R
@@ -173,17 +194,22 @@ class _Card(QFrame):
         self.pin.setObjectName("spPin")
         self.pin.setCheckable(True)
         self.pin.setChecked(pinned)
-        self.pin.setText("📌" if pinned else "Fijar")  # el emoji no toma el color: sin fijar, la palabra
-        self.pin.toggled.connect(lambda on: self.pin.setText("📌" if on else "Fijar"))
-        self.pin.setToolTip("Fijar: sale el primero en el selector de espacio")
-        self.pin.setVisible(st != "soon")
+        self.pin.setText("Añadido" if pinned else "Añadir")
+        self.pin.toggled.connect(lambda on: self.pin.setText("Añadido" if on else "Añadir"))
+        self.pin.setToolTip("Añadirlo a tus espacios: sale en tu entorno y el primero en el selector. Otra vez, lo quita de ahí; tus trabajos no se tocan")
+        self.pin.setVisible(st == "ok" or pinned)              # sin licencia no se puede añadir: lo dice abajo
         self.pin.toggled.connect(lambda on: screen.set_pinned(w.id, on))
         top.addWidget(self.pin, 0, Qt.AlignTop)
         v.addLayout(top)
         v.addWidget(_uses(w))
+        where = env_names(w)
+        if where:
+            lb = QLabel("En " + where)
+            lb.setObjectName("spUses")
+            v.addWidget(lb)
         v.addStretch(1)
         foot = QHBoxLayout()
-        state = QLabel({"ok": "Disponible", "lock": "🔒 No está en tu licencia",
+        state = QLabel({"ok": "Disponible", "lock": "🔒 Se paga aparte",
                         "soon": "Próximamente"}[st])
         state.setObjectName("spState")
         state.setProperty("st", st)
@@ -224,8 +250,8 @@ class SpacesScreen(QWidget):
         tv = QVBoxLayout()
         t = QLabel("Espacios de trabajo")
         t.setObjectName("spTitle")
-        s = QLabel("Cada espacio prepara los módulos para un oficio. Fija (📌) los que uses y saldrán los primeros "
-                   "en el selector de espacio.")
+        s = QLabel("Cada espacio prepara los módulos para un oficio. No vienen con el entorno: se añaden uno a uno y se pagan "
+                   "aparte; PhootFlow Completo los trae todos.")
         s.setObjectName("spSub")
         s.setWordWrap(True)
         tv.addWidget(t)
@@ -318,7 +344,7 @@ def fill_menu(menu, ent, pins: list[str], current: str, choose, none, show_all) 
         act.setToolTip(w.tip if st == "ok" else why)
     fixed = [by_id[p] for p in pins if p in by_id]
     if fixed:
-        menu.addSection("Fijados")
+        menu.addSection("Tus espacios")
         for r in fixed:
             add(r)
     for g in GROUPS:

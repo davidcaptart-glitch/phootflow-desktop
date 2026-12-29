@@ -370,15 +370,16 @@ LIMITES_GRATUITA = {"export_max_px": 2048, "marca": False, "imprenta": False, "e
 # ------------------------------------------------------------------ los entornos de D-473 (un solo sitio)
 # Entorno = tu profesión; módulo = herramienta; espacio = trabajo preparado. Códigos PF-* de siempre (D-473: el
 # catálogo real no cambia hasta que David lo apruebe aparte). Un módulo o un espacio puede estar en dos entornos y es
-# el mismo (D-476). Los espacios salen de D-476 y de con qué producto se venden hoy: repasarlos al abrir la venta.
+# el mismo (D-476, D-535). Los espacios **no vienen** con el entorno: aquí se dice en cuáles se pueden añadir, uno a
+# uno y con su pago aparte (Completo los trae todos). Lo que abre un espacio sigue siendo su derecho, no esta tabla.
 # Copia exacta en derechos.ts (ENTORNOS_APP), con prueba de paridad. Video y Music: aún no existen (D-479).
 ENTORNOS_APP = {
     "PF-PHO": {"nombre": "Photography", "modulos": ("events", "studio", "edits", "flow"),
-               "espacios": ("celebration", "portrait", "sports", "nightlife", "real-estate", "product", "live")},
+               "espacios": ("celebration", "portrait", "sports", "nightlife", "real-estate", "product", "live", "food")},
     "PF-CRV": {"nombre": "Graphic Design", "modulos": ("graphics", "vector", "edits", "flow"),
-               "espacios": ("brand", "tattoo", "signage", "dtf", "engraving")},
+               "espacios": ("brand", "tattoo", "signage", "dtf", "engraving", "illustration")},
     "PF-FSH": {"nombre": "Style", "modulos": ("fashion", "graphics", "vector"), "espacios": ("dtf", "jewelry")},
-    "PF-3D": {"nombre": "3D Design", "modulos": ("forms", "sculpt", "render"), "espacios": ("jewelry",)},
+    "PF-3D": {"nombre": "3D Design", "modulos": ("forms", "sculpt", "render"), "espacios": ("jewelry", "print3d", "engraving")},
 }
 ESTADOS_MODULO = ("completo", "gratuita", "cerrado")
 

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMenu
 
@@ -146,8 +146,9 @@ class Video(FrameCase):
         f._edit("redo")
         self.assertEqual(len(v.doc["tracks"][0]["clips"]), n + 1)
         f._edit("undo")
-        with mock.patch("video.room.QInputDialog.getText", return_value=("Boda", True)):
-            v.rename()
+        v.rename()                                                      # en su sitio, sin ventana
+        f.renaming.setText("Boda")
+        QTest.keyClick(f.renaming, Qt.Key_Return)
         self.assertEqual(f.doc("video"), "Boda")
         with mock.patch.object(v, "export") as out:
             self.sh.export_current()

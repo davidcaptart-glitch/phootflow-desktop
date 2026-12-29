@@ -44,6 +44,12 @@ class Tabla(unittest.TestCase):
         dueños = [c for c, e in D.ENTORNOS_APP.items() if "dtf" in e["espacios"]]
         self.assertEqual(dueños, ["PF-CRV", "PF-FSH"])                              # D-476
 
+    def test_el_reparto_de_los_espacios(self):
+        de = lambda ws: [c for c, e in D.ENTORNOS_APP.items() if ws in e["espacios"]]  # noqa: E731
+        self.assertEqual({ws: de(ws) for ws in ("jewelry", "illustration", "print3d", "food", "engraving")},      # D-535
+                         {"jewelry": ["PF-FSH", "PF-3D"], "illustration": ["PF-CRV"], "print3d": ["PF-3D"], "food": ["PF-PHO"],
+                          "engraving": ["PF-CRV", "PF-3D"]})
+
     def test_paridad_de_la_tabla(self):
         node = shutil.which("node")
         if not node:

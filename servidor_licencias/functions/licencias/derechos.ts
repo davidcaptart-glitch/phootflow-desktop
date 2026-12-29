@@ -192,11 +192,11 @@ export type Uso = {
 // Los entornos de D-473: copia exacta de ENTORNOS_APP en derechos.py (prueba de paridad en tests/test_derechos.py).
 export const ENTORNOS_APP: [string, { nombre: string; modulos: string[]; espacios: string[] }][] = [
   ["PF-PHO", { nombre: "Photography", modulos: ["events", "studio", "edits", "flow"],
-    espacios: ["celebration", "portrait", "sports", "nightlife", "real-estate", "product", "live"] }],
+    espacios: ["celebration", "portrait", "sports", "nightlife", "real-estate", "product", "live", "food"] }],
   ["PF-CRV", { nombre: "Graphic Design", modulos: ["graphics", "vector", "edits", "flow"],
-    espacios: ["brand", "tattoo", "signage", "dtf", "engraving"] }],
+    espacios: ["brand", "tattoo", "signage", "dtf", "engraving", "illustration"] }],
   ["PF-FSH", { nombre: "Style", modulos: ["fashion", "graphics", "vector"], espacios: ["dtf", "jewelry"] }],
-  ["PF-3D", { nombre: "3D Design", modulos: ["forms", "sculpt", "render"], espacios: ["jewelry"] }],
+  ["PF-3D", { nombre: "3D Design", modulos: ["forms", "sculpt", "render"], espacios: ["jewelry", "print3d", "engraving"] }],
 ];
 const APP_ENTORNOS = [...ENTORNOS, "render", "forms", "sculpt"];
 export type Regla = { gratuito?: string | null; turnos?: unknown };
