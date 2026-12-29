@@ -91,13 +91,25 @@ class Stage(unittest.TestCase):
         im = np.zeros((200, 300, 4), np.uint8)
         im[50:150, 60:240] = [0, 0, 0, 255]
         a = pixels(S.look(im, (60, 40), np.array([0.6, 0.4, 0.3])))
-        self.assertEqual(a.shape, (204, 304, 4))
-        self.assertGreater(a[102, 152, 3], 250)
+        self.assertGreater(a.shape[0], 200)
+        y, x = a.shape[0] // 2, a.shape[1] // 2
+        self.assertGreater(a[y, x, 3], 250)
         self.assertEqual(a[10, 10, 3], 0)
-        self.assertLess(a[102, 152, :3].max(), 60)
+        self.assertLess(a[y, x, :3].max(), 60)
         red = pixels(S.look(im, (60, 40), np.array([0.6, 0.4, 0.3]), wrong=True))
-        self.assertGreater(int(red[102, 152, 0]) - int(red[102, 152, 1]), 100)
-        self.assertAlmostEqual(int(pixels(S.look(im, (60, 40), np.ones(3), 0.5))[102, 152, 3]), 128, delta=2)
+        self.assertGreater(int(red[y, x, 0]) - int(red[y, x, 1]), 100)
+        self.assertAlmostEqual(int(pixels(S.look(im, (60, 40), np.ones(3), 0.5))[y, x, 3]), 128, delta=2)
+
+    def test_la_tinta_que_llega_al_borde_no_se_repite_fuera(self):
+        """Fuera de la textura se repite su último píxel: sin tinta, tampoco en las copias reducidas con las que se ve de lejos."""
+        im = np.zeros((1000, 800, 4), np.uint8)
+        im[...] = [0, 0, 0, 255]
+        look = S.look(im, (40, 50), np.array([0.6, 0.4, 0.3]))
+        a = pixels(look)[..., 3].astype(np.float32)
+        self.assertAlmostEqual(look["pad"][0] * a.shape[1], (a.shape[1] - 800) / 2, places=3)
+        for _level in range(6):
+            self.assertLess(max(a[0].max(), a[-1].max(), a[:, 0].max(), a[:, -1].max()), 0.5)
+            a = cv2.resize(a, (a.shape[1] // 2, a.shape[0] // 2), interpolation=cv2.INTER_AREA)
 
     def test_strain_colours(self):
         pos, tri = T.sphere(50)

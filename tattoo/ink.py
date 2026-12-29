@@ -82,8 +82,12 @@ def _spread(a: np.ndarray, ppmm: float) -> np.ndarray:
     """El dibujo con la línea abierta, premultiplicado y en lineal."""
     f = a.astype(np.float32) / 255
     f = np.dstack([lin(f[..., :3]) * f[..., 3:], f[..., 3]]).astype(np.float32)
-    f = cv2.copyMakeBorder(f, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))           # fuera del dibujo no hay tinta
-    return cv2.GaussianBlur(f, (0, 0), max(SPREAD * ppmm, 0.3), borderType=cv2.BORDER_CONSTANT)
+    wide = max(SPREAD * ppmm, 0.3)
+    m = int(np.ceil(4 * wide)) + 2                                                           # hasta donde llega la línea abierta: el último píxel, sin tinta
+    f = cv2.copyMakeBorder(f, m, m, m, m, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))
+    f = cv2.GaussianBlur(f, (0, 0), wide, borderType=cv2.BORDER_CONSTANT)
+    f[[0, -1]] = f[:, [0, -1]] = 0                                                           # de ahí en adelante se repite el borde: con algo de tinta, una mancha
+    return f
 
 
 def inked(surface: Surface, layers, f: np.ndarray, at: np.ndarray, bar: np.ndarray, base: np.ndarray) -> np.ndarray:
@@ -100,7 +104,8 @@ def inked(surface: Surface, layers, f: np.ndarray, at: np.ndarray, bar: np.ndarr
                 break
             q = np.einsum("nj,njk->nk", bar[ok], patch.at[order[i[ok]]])
             w, h = patch.size
-            x, y = (q[:, 0] + w / 2) * ppmm[0] + 0.5, (h / 2 - q[:, 1]) * ppmm[1] + 0.5      # + 1 del borde − 0.5 del centro del píxel
+            m = (img.shape[1] - w * ppmm[0]) / 2                                             # el margen de `_spread`
+            x, y = (q[:, 0] + w / 2) * ppmm[0] + m - 0.5, (h / 2 - q[:, 1]) * ppmm[1] + m - 0.5
             s = A.sample(img, np.clip(x, 0, img.shape[1] - 1), np.clip(y, 0, img.shape[0] - 1)).astype(float)
             k = np.clip(s[:, 3:], 0, 1)
             out = out.copy()

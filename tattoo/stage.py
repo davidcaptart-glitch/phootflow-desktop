@@ -304,6 +304,12 @@ def _texture(rgba: np.ndarray) -> dict:
     return {"data": data, "mime": "image/png", "name": "Tatuaje", "wrap": "clamp"}
 
 
+def _margin(w: int, h: int, wide: float = 0.0) -> int:
+    """Píxeles sin tinta alrededor del dibujo. Fuera de la textura se repite su borde: tiene que estar limpio también en las copias
+    reducidas con las que se ve de lejos, o la tinta que llega al borde sale como una mancha."""
+    return max(int(np.ceil(4 * wide)) + 2, int(np.ceil(max(w, h) / 16)))
+
+
 def ppmm(size, side: int = SIDE) -> float:
     """Los píxeles por milímetro con los que se pinta un dibujo de ese tamaño."""
     return min(side / max(size), 24.0)
@@ -317,8 +323,10 @@ def look(picture: np.ndarray, size, tint: np.ndarray, opacity: float = 1.0, wron
         c = np.broadcast_to(np.float32([0.75, 0.02, 0.03]), (h, w, 3)) * k
     else:
         c = _LIN[picture[..., :3]] * k
-    f = cv2.copyMakeBorder(np.dstack([c, k]), 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))
-    f = cv2.GaussianBlur(f, (0, 0), max(I.SPREAD * w / size[0], 0.3), borderType=cv2.BORDER_CONSTANT)
+    wide = max(I.SPREAD * w / size[0], 0.3)
+    m = _margin(w, h, wide)
+    f = cv2.copyMakeBorder(np.dstack([c, k]), m, m, m, m, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))
+    f = cv2.GaussianBlur(f, (0, 0), wide, borderType=cv2.BORDER_CONSTANT)
     a = f[..., 3:]
     far = cv2.blur(cv2.resize(f, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA) if min(h, w) > 64 else f, (9, 9))
     far = cv2.resize(far, f.shape[1::-1], interpolation=cv2.INTER_LINEAR)                    # el color de la tinta sigue fuera de la línea: sin halo al alejarse
@@ -328,7 +336,7 @@ def look(picture: np.ndarray, size, tint: np.ndarray, opacity: float = 1.0, wron
         c = np.float32(I.HAZE * np.sqrt(veil)) + np.float32((1 - I.HAZE) * veil) * np.clip(c, 0, 1)
     rgb = _SRGB[(np.clip(c, 0, 1) * 4095 + 0.5).astype(np.int32)]
     out = np.dstack([rgb, (np.clip(a, 0, 1) * 255 * opacity + 0.5).astype(np.uint8)])
-    return {"texture": _texture(out), "pad": (2 / (w + 4), 2 / (h + 4))}
+    return {"texture": _texture(out), "pad": (m / (w + 2 * m), m / (h + 2 * m))}
 
 
 _SRGB = (I.srgb(np.arange(4096) / 4095) * 255 + 0.5).astype(np.uint8)
@@ -356,7 +364,8 @@ def strain(patch: Patch, picture: np.ndarray | None = None, posed: Surface | Non
         out = cv2.copyMakeBorder(ink, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
         cv2.floodFill(out, None, (0, 0), 2)
         a = a * cv2.GaussianBlur((out[1:-1, 1:-1] != 2).astype(np.float32), (0, 0), 1.2)
-    im = cv2.copyMakeBorder(np.dstack([rgb, (a * 205).astype(np.uint8)]), 2, 2, 2, 2, cv2.BORDER_REPLICATE)
-    im[[0, 1, -2, -1], :, 3] = 0
-    im[:, [0, 1, -2, -1], 3] = 0
-    return {"texture": _texture(im), "pad": (2 / im.shape[1], 2 / im.shape[0])}
+    m = _margin(a.shape[1], a.shape[0])
+    im = cv2.copyMakeBorder(np.dstack([rgb, (a * 205).astype(np.uint8)]), m, m, m, m, cv2.BORDER_REPLICATE)
+    im[:m, :, 3] = im[-m:, :, 3] = 0
+    im[:, :m, 3] = im[:, -m:, 3] = 0
+    return {"texture": _texture(im), "pad": (m / im.shape[1], m / im.shape[0])}
