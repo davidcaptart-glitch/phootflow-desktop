@@ -12,6 +12,7 @@ import cv2
 from PySide6.QtCore import QElapsedTimer, QObject, QThread, QTimer, Signal
 from PySide6.QtGui import QImage
 
+import video.light as L
 import video.model as M
 import video.paint as P
 import video.sound as S
@@ -26,13 +27,14 @@ class Renderer(QThread):
     """Pinta lo último que se le pide. `job` = (doc, t, ancho, alto, etiqueta); el doc no se cambia nunca en su sitio."""
     ready = Signal(object, QImage)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, cfg: str = ""):
         super().__init__(parent)
+        self.cfg = cfg
         self.cond, self.jobs, self.over = threading.Condition(), {}, False
 
-    def ask(self, doc: dict, t: F, w: int, h: int, tag="view") -> None:
+    def ask(self, doc: dict, t: F, w: int, h: int, tag="view", light: bool = False) -> None:
         with self.cond:
-            self.jobs[tag] = (doc, t, w, h, tag)
+            self.jobs[tag] = (doc, t, w, h, tag, light)
             self.cond.notify()
 
     def finish(self) -> None:
@@ -42,7 +44,7 @@ class Renderer(QThread):
         self.wait()
 
     def run(self) -> None:
-        painter = P.Painter()
+        painter = P.Painter(cfg=self.cfg)
         try:
             while True:
                 with self.cond:
@@ -50,7 +52,7 @@ class Renderer(QThread):
                         self.cond.wait()
                     if self.over:
                         return
-                    doc, t, w, h, tag = self.jobs.pop("view" if "view" in self.jobs else next(iter(self.jobs)))
+                    doc, t, w, h, tag, painter.light = self.jobs.pop("view" if "view" in self.jobs else next(iter(self.jobs)))
                 try:
                     im = to_qimage(painter.frame(doc, t, w, h))
                 except Exception:  # noqa: BLE001 - una imagen que falla no para la vista
@@ -108,6 +110,58 @@ class Sounds(QThread):
                 self.failed[p] = str(e)
             with self.cond:
                 self.todo.remove(p)
+            self.changed.emit()
+
+
+class Copies(QThread):
+    """Hace las copias ligeras, de una en una. Mientras se reproduce o se saca un vídeo (`hold`) espera."""
+    changed = Signal()
+
+    def __init__(self, cfg: str, parent=None):
+        super().__init__(parent)
+        self.cfg, self.cond, self.todo, self.over, self.held = cfg, threading.Condition(), [], False, False
+        self.failed: set = set()
+
+    def want(self, doc: dict) -> None:
+        with self.cond:
+            self.todo = [m for m in doc["media"].values() if L.worth(m) and m["path"] not in self.failed and M.media_state(m) == "ok"
+                         and not L.ready(self.cfg, m)]
+            self.cond.notify()
+
+    def hold(self, on: bool) -> None:
+        with self.cond:
+            self.held = on
+            self.cond.notify()
+
+    def _wait(self) -> bool:
+        """Espera si toca; True = dejarlo."""
+        with self.cond:
+            while self.held and not self.over:
+                self.cond.wait()
+            return self.over
+
+    def finish(self) -> None:
+        with self.cond:
+            self.over = True
+            self.cond.notify()
+        self.wait()
+
+    def run(self) -> None:
+        self.setPriority(QThread.Priority.LowPriority)
+        while True:
+            with self.cond:
+                while not self.todo and not self.over:
+                    self.cond.wait()
+                if self.over:
+                    return
+                m = self.todo[0]
+            try:
+                if not L.make(self.cfg, m, self._wait):
+                    return
+            except Exception:  # noqa: BLE001 - sin copia se ve el original, más despacio
+                self.failed.add(m["path"])
+            with self.cond:
+                self.todo = [x for x in self.todo if x["path"] != m["path"]]
             self.changed.emit()
 
 

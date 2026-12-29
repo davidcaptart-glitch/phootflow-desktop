@@ -20,10 +20,11 @@ import shell_frame as SF
 import shell_frame_tasks as FT
 import theme as T
 import video.export as X
+import video.light as LI
 import video.media as MD
 import video.model as M
 import video.ops as O
-from video.player import Player, Renderer, Sounds
+from video.player import Copies, Player, Renderer, Sounds
 from video.stage import Full, Stage
 from video.store import STORE
 from video.timeline import Timeline, clock
@@ -143,16 +144,23 @@ class VideoView(QWidget):
         self.setAcceptDrops(True)
         self.setStyleSheet(self._css())
         X.clean_leftovers(cfg)
+        LI.clean(cfg)
         self.ed = O.Editor(doc or M.new_project())
         self.ed.on_change.append(self._changed)
         self.player = Player(cfg, lambda: self.ed.doc, self)
         self.player.moved.connect(self._at)
         self.player.state.connect(self._playing)
-        self.render, self.sounds = Renderer(self), Sounds(cfg, self)
+        self.render, self.sounds, self.copies = Renderer(self, cfg), Sounds(cfg, self), Copies(cfg, self)
         self.render.ready.connect(self._ready)
         self.sounds.changed.connect(self._heard)
         self.render.start()
         self.sounds.start()
+        self.copies.changed.connect(self._sync)
+        self.copies.start()
+        self.sharp = QTimer(self)                      # al parar de moverse, la imagen del original
+        self.sharp.setSingleShot(True)
+        self.sharp.setInterval(180)
+        self.sharp.timeout.connect(lambda: self._ask(False))
         self.save_soon = QTimer(self)
         self.save_soon.setSingleShot(True)
         self.save_soon.setInterval(2000)
@@ -235,7 +243,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         side = QWidget()
         q = QHBoxLayout(side)
         q.setContentsMargins(0, 0, 0, 0)
+        self.l_busy = QLabel()
+        self.l_busy.setObjectName("vSoft")
         q.addStretch(1)
+        q.addWidget(self.l_busy)
         q.addWidget(self.b_full)
         head.addWidget(self.l_time, 1)
         for b in (self.b_back, self.b_play, self.b_next):
@@ -479,14 +490,16 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         p.end()
 
     # ------------------------------------------------------------- imagen, hora y sonido
-    def _ask(self) -> None:
+    def _ask(self, light: bool = True) -> None:
         if not M.frames(self.doc):
             self.im = None
             return
         w = self.full or self.stage
         r, dpr = w.picture(), w.devicePixelRatioF()
         k = min(1.0, 1080 / max(1, min(r.width(), r.height()) * dpr))
-        self.render.ask(self.doc, self.player.t, max(2, int(r.width() * dpr * k)), max(2, int(r.height() * dpr * k)))
+        self.render.ask(self.doc, self.player.t, max(2, int(r.width() * dpr * k)), max(2, int(r.height() * dpr * k)), light=light)
+        if light and not self.player.playing:
+            self.sharp.start()
 
     def _ready(self, what, im) -> None:
         tag, _t = what
@@ -505,6 +518,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _playing(self, on: bool) -> None:
         self.b_play.set_icon("pause" if on else "play")
+        self.copies.hold(on or self.job is not None)
+        if not on:
+            self._ask()
         self.stage.update()
 
     def step(self, n: int) -> None:
@@ -555,6 +571,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if self.ed._base is None:                      # al soltar, no a cada paso del arrastre
             self._thumbs()
             self.sounds.want(self.doc)
+            self.copies.want(self.doc)
             if not first:
                 self.save_soon.start()
         if self.player.t >= max(F(1, 1000), M.duration(self.doc)):
@@ -589,6 +606,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.b_undo.setEnabled(self.ed.history.can_undo())
         self.b_redo.setEnabled(self.ed.history.can_redo())
         self.b_export.setEnabled(M.frames(self.doc) > 0 and self.job is None)
+        n = len(self.copies.todo)
+        self.l_busy.setText("" if not n else "Preparando el vídeo para verlo con soltura…")
         self._notices()
         if c and self.open_page:
             self._fill(kind, c, m, i)
@@ -926,6 +945,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
     def export_to(self, path: str) -> None:
         self.player.stop()
         self.job = X.Export(self.doc, path, self.cfg).start()
+        self.copies.hold(True)
         self.poll = QTimer(self)
         self.poll.setInterval(150)
         self.poll.timeout.connect(self._export_step)
@@ -939,6 +959,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             return
         self.poll.stop()
         self.job = None
+        self.copies.hold(False)
         if e.state == X.DONE:
             import export_visible as EV
             EV.note_exports([e.path], module="video")
@@ -980,6 +1001,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.player.stop()
         self.render.finish()
         self.sounds.finish()
+        self.copies.finish()
         self.closed.emit()
         e.accept()
 

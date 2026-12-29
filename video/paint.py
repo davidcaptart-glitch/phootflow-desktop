@@ -14,6 +14,7 @@ from fractions import Fraction as F
 import cv2
 import numpy as np
 
+import video.light as LI
 import video.media as MD
 import video.model as M
 
@@ -76,34 +77,12 @@ def color_tables(c: dict) -> tuple[np.ndarray | None, np.ndarray | None]:
     return lut, mat
 
 
-class Look:
-    """Un LUT 3D para imágenes de 8 bits: las lonjas de azul una al lado de otra, interpoladas con `cv2.remap`."""
+class Look(MD.Cube):
+    """Un estilo de la biblioteca de Studio (.cube)."""
 
     def __init__(self, path: str):
         import luts
-        g = np.linspace(0, 1, 33, dtype=np.float32)
-        b, gg, r = np.meshgrid(g, g, g, indexing="ij")
-        out = luts._trilinear(np.stack([r, gg, b], -1).reshape(33, -1, 3), path, 1.0).reshape(33, 33, 33, 3)
-        self.n = 33
-        tile = out.transpose(1, 0, 2, 3).reshape(33, 33 * 33, 3)[..., ::-1]       # fila = verde, columna = azul·33 + rojo
-        self.tile = np.ascontiguousarray(tile * 65535 + 0.5).astype(np.uint16)
-        v = np.arange(256, dtype=np.float32) * (32 / 255)
-        self.pos, self.b0 = v, np.minimum(np.floor(v), 31).astype(np.float32)
-
-    def __call__(self, a: np.ndarray, k: float) -> np.ndarray:
-        out = np.empty_like(a)
-        for y in range(0, a.shape[0], 128):                                       # por franjas: cabe en la caché del procesador
-            s = a[y:y + 128]
-            r, g, b0 = self.pos[s[..., 2]], self.pos[s[..., 1]], self.b0[s[..., 0]]
-            f = (self.pos[s[..., 0]] - b0)[..., None]
-            x = b0 * self.n + r
-            lo = cv2.remap(self.tile, x, g, cv2.INTER_LINEAR).astype(np.float32)
-            hi = cv2.remap(self.tile, x + self.n, g, cv2.INTER_LINEAR).astype(np.float32)
-            v = (lo + (hi - lo) * f) / 257
-            if k < 1:
-                v = s + (v - s) * k
-            out[y:y + 128] = np.clip(v + 0.5, 0, 255).astype(np.uint8)
-        return out
+        super().__init__(lambda rgb: luts._trilinear(rgb.reshape(33, -1, 3), path, 1.0).reshape(-1, 3))
 
 
 # ------------------------------------------------------------------ encuadre
@@ -219,10 +198,11 @@ def title_image(text: str, st: dict, w: int, h: int) -> tuple[np.ndarray, int, i
 class Painter:
     """Guarda los vídeos abiertos y lo ya preparado. Uno por hilo; `close` al acabar.
 
-    `strict` (al sacar): un archivo que no se lee es un error. En la vista se pinta un aviso en su sitio."""
+    `strict` (al sacar): un archivo que no se lee es un error. En la vista se pinta un aviso en su sitio.
+    `cfg` + `light`: con el vídeo en marcha valen las copias ligeras (`light.py`). Al sacar no se usan nunca."""
 
-    def __init__(self, strict: bool = False):
-        self.strict = strict
+    def __init__(self, strict: bool = False, cfg: str = ""):
+        self.strict, self.cfg, self.light = strict, cfg, False
         self.readers: list[MD.Reader] = []          # el último usado, al final
         self.cache: OrderedDict = OrderedDict()
         self.mb = 0.0
@@ -272,8 +252,10 @@ class Painter:
         if m["kind"] == "photo":
             key = ("photo", m["path"], m.get("mtime"), w, h, fr["x"], fr["y"], fr["zoom"], fr["fit"])
             return self._keep(key, lambda: fit(self._keep(("full", m["path"], m.get("mtime")), lambda: MD.load_photo(m["path"], PHOTO_SIDE)), w, h, fr))
-        s = float(c["in"] + (t - c["start"]))
-        return fit(self.reader(m["path"], s).at(s), w, h, fr)
+        s, path = float(c["in"] + (t - c["start"])), m["path"]
+        if self.light and self.cfg and not self.strict:
+            path = LI.ready(self.cfg, m) or path
+        return fit(self.reader(path, s).at(s), w, h, fr)
 
     def _colored(self, a: np.ndarray, c: dict) -> np.ndarray:
         col = c.get("color") or {}

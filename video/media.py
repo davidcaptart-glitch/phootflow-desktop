@@ -59,15 +59,19 @@ def _moov(path: str) -> bytes:
     return b""
 
 
-def matrix_of(path: str, h: int) -> int:
-    """601, 709 o 2020: cómo está escrito el color."""
+def color_of(path: str, h: int) -> tuple[int, str]:
+    """(601, 709 o 2020; «hlg», «pq» o «»): cómo está escrito el color y si es HDR (los iPhone graban en HLG)."""
     b = _moov(path)
     i = b.find(b"colr")
     if i > 0 and b[i + 4:i + 8] in (b"nclx", b"nclc") and len(b) >= i + 14:
-        m = struct.unpack(">H", b[i + 12:i + 14])[0]
+        curve, m = struct.unpack(">HH", b[i + 10:i + 14])
         if m in (1, 5, 6, 9):
-            return {1: 709, 9: 2020}.get(m, 601)
-    return 709 if h >= 720 else 601
+            return {1: 709, 9: 2020}.get(m, 601), {18: "hlg", 16: "pq"}.get(curve, "")
+    return (709 if h >= 720 else 601), ""
+
+
+def matrix_of(path: str, h: int) -> int:
+    return color_of(path, h)[0]
 
 
 def _to_rgb_fix(matrix: int) -> np.ndarray | None:
@@ -81,6 +85,58 @@ def _to_rgb_fix(matrix: int) -> np.ndarray | None:
         return np.stack([y, (np.array([0, 0, 1]) - y) / (2 * (1 - kb)), (np.array([1, 0, 0]) - y) / (2 * (1 - kr))])
     fix = np.linalg.inv(enc(kr, kb)) @ enc(0.299, 0.114)
     return fix[::-1, ::-1].astype(np.float32)
+
+
+class Cube:
+    """Un cambio de color cualquiera (`fn`: RGB 0–1 → RGB 0–1) para imágenes de 8 bits: 33 lonjas de azul una al lado de otra,
+    interpoladas con `cv2.remap`."""
+
+    def __init__(self, fn):
+        g = np.linspace(0, 1, 33, dtype=np.float32)
+        b, gg, r = np.meshgrid(g, g, g, indexing="ij")
+        out = np.clip(fn(np.stack([r, gg, b], -1).reshape(-1, 3)), 0, 1).reshape(33, 33, 33, 3)
+        self.n = 33
+        tile = out.transpose(1, 0, 2, 3).reshape(33, 33 * 33, 3)[..., ::-1]       # fila = verde, columna = azul·33 + rojo
+        self.tile = np.ascontiguousarray(tile * 65535 + 0.5).astype(np.uint16)
+        v = np.arange(256, dtype=np.float32) * (32 / 255)
+        self.pos, self.b0 = v, np.minimum(np.floor(v), 31).astype(np.float32)
+
+    def __call__(self, a: np.ndarray, k: float = 1.0) -> np.ndarray:
+        out = np.empty_like(a)
+        for y in range(0, a.shape[0], 128):                                       # por franjas: cabe en la caché del procesador
+            s = a[y:y + 128]
+            r, g, b0 = self.pos[s[..., 2]], self.pos[s[..., 1]], self.b0[s[..., 0]]
+            f = (self.pos[s[..., 0]] - b0)[..., None]
+            x = b0 * self.n + r
+            lo = cv2.remap(self.tile, x, g, cv2.INTER_LINEAR).astype(np.float32)
+            hi = cv2.remap(self.tile, x + self.n, g, cv2.INTER_LINEAR).astype(np.float32)
+            v = (lo + (hi - lo) * f) / 257
+            if k < 1:
+                v = s + (v - s) * k
+            out[y:y + 128] = np.clip(v + 0.5, 0, 255).astype(np.uint8)
+        return out
+
+
+def _hdr(curve: str, fix: np.ndarray):
+    """HDR → pantalla normal: la luz de verdad, el blanco de referencia (203 cd/m²) casi arriba, los brillos aplastados suaves y los
+    colores del BT.2020 llevados a los de siempre."""
+    def fn(rgb):
+        s = np.clip(rgb[:, ::-1] @ fix.T.astype(np.float64), 0, 1)[:, ::-1]
+        if curve == "hlg":
+            e = np.where(s <= .5, s * s / 3, (np.exp((s - .55991073) / .17883277) + .28466892) / 12)
+            y = e @ np.array([.2627, .6780, .0593])
+            v = e * np.maximum(y, 1e-6)[:, None] ** .2 * 1000 / 203
+        else:
+            q = s ** (1 / 78.84375)
+            v = (np.maximum(q - .8359375, 0) / (18.8515625 - 18.6875 * q)) ** (1 / .1593017578125) * 10000 / 203
+        m = v.max(1, keepdims=True)
+        v = v * np.where(m > .6, (.6 + .4 * (1 - np.exp(-(m - .6) / .4))) / np.maximum(m, 1e-6), 1)
+        v = v @ np.array([[1.6605, -.5876, -.0728], [-.1246, 1.1329, -.0083], [-.0182, -.1006, 1.1187]]).T
+        return np.clip(v, 0, 1) ** (1 / 2.2)
+    return fn
+
+
+_CUBES: dict = {}
 
 
 class Reader:
@@ -101,7 +157,12 @@ class Reader:
             raise VideoError(f"No se puede leer «{os.path.basename(path)}». Puede estar dañado o ser de un tipo que este equipo no abre.")
         self.h, self.w = self.cur[1].shape[:2]
         self.first = self.cur[0]
-        self.fix = _to_rgb_fix(matrix_of(path, min(self.w, self.h)))
+        matrix, self.hdr = color_of(path, min(self.w, self.h))
+        self.fix = _to_rgb_fix(matrix)
+        if self.hdr and self.fix is not None:
+            if self.hdr not in _CUBES:
+                _CUBES[self.hdr] = Cube(_hdr(self.hdr, self.fix))
+            self.fix = _CUBES[self.hdr]
         self._fixed = None                          # (hora, imagen con el color bueno)
 
     def close(self) -> None:
@@ -145,7 +206,7 @@ class Reader:
         if self.fix is None:
             return self.cur[1]
         if self._fixed is None or self._fixed[0] != self.cur[0]:
-            self._fixed = (self.cur[0], cv2.transform(self.cur[1], self.fix))
+            self._fixed = (self.cur[0], self.fix(self.cur[1]) if self.hdr else cv2.transform(self.cur[1], self.fix))
         return self._fixed[1]
 
 
@@ -190,7 +251,7 @@ def probe(path: str) -> dict:
                 last = r.pos()
             if last is None:
                 raise VideoError(f"«{rec['name']}» no dice cuánto dura.")
-            rec.update(w=r.w, h=r.h, fps=round(r.fps, 3), duration=M.near(last + 1 / r.fps), taken=_video_taken(path))
+            rec.update(w=r.w, h=r.h, fps=round(r.fps, 3), hdr=r.hdr, duration=M.near(last + 1 / r.fps), taken=_video_taken(path))
         finally:
             r.close()
     elif kind == "photo":

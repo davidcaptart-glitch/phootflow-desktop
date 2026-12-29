@@ -29,14 +29,19 @@ def cache_dir(cfg: str) -> str:
 
 def cache_path(cfg: str, path: str) -> str:
     """Dónde va el sonido de ese archivo. Si el archivo cambia, es otro. Vacío = se ha mirado y no tiene sonido."""
+    return os.path.join(cache_dir(cfg), name_of(path) + ".pcm")
+
+
+def name_of(path: str) -> str:
+    """El nombre en la caché: cambia si cambia el archivo."""
     st = os.stat(path)
     k = f"{os.path.normcase(os.path.abspath(path))}|{st.st_size}|{st.st_mtime_ns}"
-    return os.path.join(cache_dir(cfg), hashlib.sha256(k.encode("utf-8")).hexdigest()[:32] + ".pcm")
+    return hashlib.sha256(k.encode("utf-8")).hexdigest()[:32]
 
 
-def prune(cfg: str, keep=(), limit_mb: float = CACHE_MB) -> None:
+def prune(cfg: str, keep=(), limit_mb: float = CACHE_MB, d: str = "") -> None:
     """Quita lo que hace más que no se usa, hasta caber. Es caché: se vuelve a sacar del archivo."""
-    d = cache_dir(cfg)
+    d = d or cache_dir(cfg)
     keep = {os.path.normcase(p) for p in keep}
     files = []
     for n in os.listdir(d):
