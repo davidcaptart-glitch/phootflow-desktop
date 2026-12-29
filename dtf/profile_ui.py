@@ -55,7 +55,7 @@ class ProfileDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("root")
         self.setWindowTitle("Perfil DTF del taller")
-        self.resize(680, 760)
+        self.resize(680, min(760, self.screen().availableGeometry().height() - 60))       # a 768 no se sale por abajo
         self.profile = profile
         s = DPF.section(profile)
         v = QVBoxLayout(self)
