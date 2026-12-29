@@ -92,7 +92,7 @@ class Shots:
             p.end()
         f = f"{self.n:02d}_{name}_{THEME}{'_1366' if SMALL else ''}.png"
         im.save(os.path.join(self.dest, f))
-        self.rows.append((f, "3D Design", "Sculpt", name.replace("_", " "), THEME, SIZE, what, "en cierre"))
+        self.rows.append((f, "3D Design", "Sculpt", name.replace("_", " "), THEME, SIZE, what, "cerrada"))
         print(f, flush=True)
 
     def screen(self, name: str, what: str, do=None, main: bool = False, ms: int = 900) -> None:
