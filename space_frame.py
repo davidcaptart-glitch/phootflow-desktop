@@ -16,7 +16,7 @@ tr = SL.tr
 PARTS = {"celebration": (("prepare", "Preparar", ("event", "timeline", "people", "groups", "privacy")),
                          ("deliver", "Entregar", ("photos", "selection", "gallery", "album", "delivery")))}
 
-SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration"}       # sin segunda barra
+SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d"}       # sin segunda barra
 
 
 def _celebration(v, key: str) -> str:
@@ -99,6 +99,8 @@ class SpaceDeck(FT.Deck):
             self._slim()
         fr.pageChanged.connect(self._moved)
         self._undo.append(lambda: fr.pageChanged.disconnect(self._moved))
+        if hasattr(self.view, "set_air"):
+            self._undo.append(lambda: self.view.set_air(None))
 
     # ------------------------------------------------------------ sin segunda barra
     def _slim(self) -> None:
@@ -259,12 +261,15 @@ class SpaceDeck(FT.Deck):
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         """Las páginas, entre los grupos de arriba y la barra: nada queda debajo, ni una tabla larga. La que tiene `bleed(px)` llega hasta el
-        borde de abajo (una vista 3D) y aparta ella lo suyo de la barra."""
+        borde de abajo (una vista 3D) y aparta ella lo suyo de la barra; el espacio con `set_air(márgenes)` llega a los cuatro bordes."""
         self._lay_pages(d, show, m)
         bleed = getattr(self.fr.pages.currentWidget(), "bleed", None)
         if bleed is not None:
             bleed(m[3])
             m[3] = 0
+        if hasattr(self.view, "set_air"):
+            self.view.set_air(list(m))
+            m[:] = [0, 0, 0, 0]
 
     def _lay_pages(self, d: dict, show: bool, m: list) -> None:
         r = d["r"]

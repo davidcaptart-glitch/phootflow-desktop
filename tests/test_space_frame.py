@@ -33,7 +33,10 @@ class Spaces(FrameCase):
             with self.subTest(sid):
                 self.f.set_on(False)
                 v = self.enter(sid)
-                before = self.seen(v)
+                before, air = self.seen(v), []
+                if hasattr(v, "set_air"):                                                # llega a los bordes: recibe lo que ocupa el marco
+                    was = v.set_air
+                    v.set_air = lambda m: (air.append(m), was(m))
                 self.on()
                 pump(12)
                 d, fr = v.mc, v.frame
@@ -46,6 +49,9 @@ class Spaces(FrameCase):
                 self.assertTrue(d.bar.isVisible() and fr.nav.isHidden() and (fr.route is None or fr.route.isHidden()))
                 self.assertEqual({k for k in d.bt if k != "more"}, set(open_))           # ninguno se pierde
                 room = QRect(v.frame.mapTo(self.f.root, v.frame.rect().topLeft()), v.frame.size())
+                if air:
+                    l, t, r, b = air[-1]
+                    room = room.adjusted(l, t, -r, -b)
                 self.assertFalse(room.intersects(d.bar.geometry()) or room.intersects(self.f.left.geometry()))
                 for k in open_:
                     if d._ready(k):
@@ -57,6 +63,7 @@ class Spaces(FrameCase):
                 self.f.set_on(False)
                 pump(12)
                 self.assertIsNone(v.mc)
+                self.assertTrue(not air or air[-1] is None)
                 self.assertEqual(self.seen(v), before if before[2] == "panel" else (*before[:2], fr.current(), *before[3:]))
 
     def test_sin_segunda_barra(self):
