@@ -281,7 +281,7 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - La cabecera del espacio y sus paneles de los lados se quedan como están. Arriba, el nombre del trabajo abierto.
 - Con un módulo prestado delante (el dibujo de un tatuaje, la lámina de un vehículo) mandan las tareas de ese módulo; antes no salía ninguna.
 - Live, sin probar aquí: aún no está registrado como espacio.
-- **Lento, y no es del marco:** cambiar de Ratón a Táctil o Lápiz rehace el aspecto de toda la ventana. Con ocho espacios abiertos, unos 20 s, también con el marco apagado.
+- Cambiar entre Ratón, Lápiz y Táctil: de unos 20 s con ocho espacios abiertos a menos de 1 s (Studio, alrededor de 1). La hoja del modo ya no va en la aplicación (`shell_bars.spread`): la lleva cada zona que se ve, y lo demás la toma al enseñarse. `shell_frame_tasks.sync` tampoco toca las tareas de los módulos que no se ven.
 
 ## «¿En qué vas a trabajar?» (`env_choice.py`)
 

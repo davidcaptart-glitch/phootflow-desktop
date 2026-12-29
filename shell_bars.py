@@ -9,7 +9,9 @@
 Solo interfaz y estado sencillo: qué hace cada cosa lo decide el Shell."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+import re
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QMenuBar, QPushButton, QSpinBox, QToolButton, QWidget)
 
@@ -524,23 +526,29 @@ class SessionTabs(QFrame):
 
 
 FREE = 16777215        # QWIDGETSIZE_MAX: sin alto máximo
+COMMENT = re.compile(r"/\*.*?\*/", re.S)
+KEEP = re.compile(r"([^{}]*#[^{}]*)\{[^}]*?min-height:\s*([^;}]+)")      # con nombre propio: «QPushButton#chip»
 HIT_KINDS = (QPushButton, QToolButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox)      # los que agranda `input_mode_qss`
 
 
-def _hit_widgets() -> list:
-    return [w for w in QApplication.allWidgets() if isinstance(w, HIT_KINDS)]
+MARK, END = "\n/* modo de entrada */", "\n/* fin del modo */"      # el trozo del modo, al final de la hoja de cada zona
+STACK = "inputStack"                   # propiedad de la pila de módulos: cada página es una zona
 
 
-def _keep_heights() -> None:
+def _hit_widgets(unit: QWidget) -> list:
+    return [w for w in (unit, *unit.findChildren(QWidget)) if isinstance(w, HIT_KINDS)]
+
+
+def _keep_heights(unit: QWidget) -> None:
     """Antes de agrandar: apunta el alto mínimo de cada mando. Un `min-height` de la hoja lo pisa y, al quitarla, Qt lo deja en 0."""
-    for w in _hit_widgets():
+    for w in _hit_widgets(unit):
         w.setProperty("ownHeight", [w.minimumHeight(), w.maximumHeight()] if w.minimumHeight() else None)
 
 
-def _own_heights(mode: str) -> None:
+def _own_heights(unit: QWidget, mode: str) -> None:
     """Después de cambiar la hoja: nadie se queda por debajo del alto que tenía puesto."""
     mouse = not MIN_HIT.get(mode, 0)
-    for w in _hit_widgets():
+    for w in _hit_widgets(unit):
         low, high, own = w.minimumHeight(), w.maximumHeight(), w.property("ownHeight")
         if own and own[1] == high:
             want = own[0]
@@ -550,17 +558,94 @@ def _own_heights(mode: str) -> None:
             w.setMinimumHeight(want)
 
 
-def apply_input_mode(mode: str, base_qss: str) -> None:
-    """Pone en la aplicación la hoja base + lo del modo (lápiz y táctil: más grande)."""
+def _units(top: QWidget) -> list:
+    """Las zonas que llevan la hoja del modo: una ventana entera o, en la que tiene los módulos, cada módulo y cada trozo de alrededor.
+    Rehacer el estilo de toda la aplicación la paraba 20 segundos con ocho módulos abiertos."""
+    kids = [w for w in top.children() if isinstance(w, QWidget) and not w.isWindow()]
+    if top.property(STACK):
+        return kids
+    if not any(w.property(STACK) for w in top.findChildren(QWidget)):
+        return [top]
+    return [u for w in kids for u in _units(w)]
+
+
+class _Later(QObject):
+    """Lo que no se ve se pone al día al enseñarse."""
+
+    def eventFilter(self, obj, e):   # noqa: N802
+        if e.type() == QEvent.Show and isinstance(obj, QWidget):
+            _fit(obj, QApplication.instance().property("inputMode") or "mouse")
+        return False
+
+
+class _Windows(QObject):
+    """En Lápiz y Táctil, las ventanas y los diálogos que se abren salen ya con su tamaño (con ratón no hay filtro)."""
+
+    def eventFilter(self, obj, e):   # noqa: N802
+        if e.type() == QEvent.Show and isinstance(obj, QWidget) and obj.isWindow():
+            spread(obj)
+        return False
+
+
+def _parts(sheet: str) -> tuple[str, str, str]:
+    if not sheet.endswith(END):                    # un módulo que copia la hoja de otro en la suya no es una zona
+        return sheet, "", ""
+    return sheet[:-len(END)].rpartition(MARK)
+
+
+def _fit(unit: QWidget, mode: str) -> None:
+    """Pone, cambia o quita la hoja del modo en una zona."""
+    own, _m, mine = _parts(unit.styleSheet())
+    add = (input_mode_qss(mode) + QApplication.instance().property("inputKeep")) if MIN_HIT.get(mode, 0) else ""
+    for w in unit.findChildren(QWidget):            # un módulo que ahora está dentro de otra zona (vista dividida) no se queda con lo de antes
+        if w.styleSheet().endswith(END):
+            _fit(w, mode)
+    if mine == add:
+        return
+    if not mine:
+        _keep_heights(unit)
+        if own.strip() and "{" not in own:            # solo declaraciones: valen para todo lo de dentro
+            own = f"* {{ {own} }}"
+    unit.setStyleSheet(own + (MARK + add + END if add else ""))
+    _own_heights(unit, mode)
+
+
+def spread(*tops) -> None:
+    """Pone el modo en lo que se ve; lo demás espera a verse."""
     app = QApplication.instance()
-    if app is not None:
-        if app.property("inputMode") == mode and app.property("inputBase") == hash(base_qss):
-            return   # sin cambios: rehacer la hoja de toda la aplicación es caro
-        was = app.property("inputMode")
-        if MIN_HIT.get(mode, 0) and not MIN_HIT.get(was, 0):
-            _keep_heights()
-        app.setProperty("inputMode", mode)
-        app.setProperty("inputBase", hash(base_qss))
-        app.setStyleSheet(base_qss + input_mode_qss(mode))
-        if MIN_HIT.get(mode, 0) or MIN_HIT.get(was, 0):
-            _own_heights(mode)
+    if app is None:
+        return
+    mode = app.property("inputMode") or "mouse"
+    if not hasattr(spread, "later"):
+        spread.later = _Later()
+    for top in tops or app.topLevelWidgets():
+        if top.inherits("QMenu") or top.inherits("QTipLabel"):
+            continue
+        for u in _units(top):
+            if u.isVisible():
+                _fit(u, mode)
+            elif MIN_HIT.get(mode, 0) or u.styleSheet().endswith(END):
+                u.installEventFilter(spread.later)          # repetirlo no lo pone dos veces
+
+
+def apply_input_mode(mode: str, base_qss: str) -> None:
+    """Pone el modo en la aplicación (lápiz y táctil: más grande). La hoja base solo se rehace si cambia."""
+    app = QApplication.instance()
+    if app is None:
+        return
+    base = hash(base_qss)
+    if app.property("inputMode") == mode and app.property("inputBase") == base:
+        return
+    if app.property("inputBase") != base:
+        app.setProperty("inputBase", base)
+        # los altos que la hoja base da a mandos concretos siguen mandando sobre los del modo, como cuando iban en la misma hoja
+        app.setProperty("inputKeep", "".join(f"\n{' '.join(sel.split())} {{ min-height: {px}; }}" for sel, px in KEEP.findall(COMMENT.sub("", base_qss))))
+        if app.styleSheet() != base_qss:
+            app.setStyleSheet(base_qss)
+    app.setProperty("inputMode", mode)
+    if not hasattr(apply_input_mode, "windows"):
+        apply_input_mode.windows = _Windows()
+    app.removeEventFilter(apply_input_mode.windows)
+    if MIN_HIT.get(mode, 0):
+        app.installEventFilter(apply_input_mode.windows)
+    spread()

@@ -724,12 +724,6 @@ def install(shell, v) -> None:
     shell.tabs.activated.connect(lambda k: _tab_activated(shell, k))
     v.insertWidget(0, shell.menus)
     v.insertWidget(1, shell.tabs)
-    eff = "mouse" if mode == SB.AUTO else mode
-    if eff != "mouse":
-        SB.apply_input_mode(eff, shell._base_qss)
-    if hasattr(shell, "events"):
-        import events_layout as EVL
-        EVL.set_input_mode(shell.events, eff)
     try:   # acciones library.* en Ctrl+K desde el arranque, sin abrir antes Library
         import library_actions as LA
         LA.attach(shell)
@@ -870,6 +864,10 @@ def place_header(shell, head, b_cmd, b_menu) -> None:
 
 
 def add_spaces_screen(shell) -> None:
+    shell.stack.setProperty(SB.STACK, True)
+    shell.stack.currentChanged.connect(lambda _i: SB.spread(shell))       # en Lápiz y Táctil, el módulo al que se llega toma su tamaño
+    if shell.menus.input.mode in ("pen", "touch"):                        # fijo desde la última vez; en automático se empieza con ratón
+        _apply_input(shell, shell.menus.input.mode)
     shell.spaces = SS.SpacesScreen()
     shell.spaces.chosen.connect(lambda wid: choose_space(shell, wid))
     shell.spaces.pins_changed.connect(lambda p: _set_pins(shell, p))

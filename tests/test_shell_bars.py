@@ -2,6 +2,7 @@
 espacios, y los logos de los espacios (brand_icons, familia C con su módulo)."""
 import os
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\\Windows"), "Fonts"))
@@ -105,6 +106,53 @@ class TestBars(unittest.TestCase):
         for m in ("pen", "mouse"):
             SB.apply_input_mode(m, qss)
         self.assertEqual(bs[0].minimumHeight(), 40)
+        w.close()
+
+    def test_only_what_is_seen_is_restyled(self):
+        """Pasar a Lápiz o Táctil no rehace la hoja de toda la aplicación: lo que no se ve toma su tamaño al enseñarse, y lo pierde al volver."""
+        from PySide6.QtWidgets import QDialog, QStackedWidget
+        app = QApplication.instance()
+        sheet, mode, base = app.styleSheet(), app.property("inputMode"), app.property("inputBase")
+        self.addCleanup(lambda: (SB.apply_input_mode("mouse", ""), app.setStyleSheet(sheet), app.setProperty("inputMode", mode), app.setProperty("inputBase", base)))
+        qss = "/* { */ QPushButton { padding: 3px; }\nQPushButton#chip { min-height: 18px; }"
+        SB.apply_input_mode("mouse", qss)
+        w = QWidget()
+        lay, st = QVBoxLayout(w), QStackedWidget()
+        top = QPushButton("arriba")
+        lay.addWidget(top)
+        lay.addWidget(st)
+        st.setProperty(SB.STACK, True)
+        st.currentChanged.connect(lambda _i: SB.spread(w))
+        pages, bs, chips = [], [], []
+        for i in range(2):
+            pg = QWidget()
+            pg.setStyleSheet("QPushButton { color: red; }")
+            v = QVBoxLayout(pg)
+            bs.append(QPushButton("uno"))
+            chips.append(QPushButton("chip"))
+            chips[-1].setObjectName("chip")
+            v.addWidget(bs[-1])
+            v.addWidget(chips[-1])
+            st.addWidget(pg)
+            pages.append(pg)
+        w.show()
+        app.processEvents()
+        with mock.patch.object(type(app), "setStyleSheet", side_effect=AssertionError("toda la aplicación")):
+            SB.apply_input_mode("touch", qss)
+            self.assertGreaterEqual(min(top.minimumHeight(), bs[0].minimumHeight()), 44)
+            self.assertLess(chips[0].minimumHeight(), 44)                    # el que tiene su alto en la hoja base lo conserva
+            self.assertEqual((bs[1].minimumHeight(), pages[1].styleSheet()), (0, "QPushButton { color: red; }"))
+            st.setCurrentIndex(1)
+            self.assertGreaterEqual(bs[1].minimumHeight(), 44)
+            d = QDialog(w)
+            QVBoxLayout(d).addWidget(QPushButton("dentro"))
+            d.show()
+            self.assertGreaterEqual(d.findChild(QPushButton).minimumHeight(), 44)
+            d.close()
+            SB.apply_input_mode("mouse", qss)
+            self.assertEqual((top.minimumHeight(), bs[1].minimumHeight(), pages[1].styleSheet()), (0, 0, "QPushButton { color: red; }"))
+            st.setCurrentIndex(0)
+            self.assertEqual((bs[0].minimumHeight(), pages[0].styleSheet()), (0, "QPushButton { color: red; }"))
         w.close()
 
     def test_many_modules_never_widen_the_window(self):

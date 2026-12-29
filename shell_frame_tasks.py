@@ -780,19 +780,28 @@ def decks(shell) -> list:
     return [v.mc for v in (*(_view(shell, k) for k in ENVS), *WF.views(shell).values()) if v is not None and getattr(v, "mc", None) is not None]
 
 
+def _seen(fc, v) -> bool:
+    """Lo que no se ve se pone al día al llegar a ello: con todos los módulos abiertos, cambiar de color o de modo paraba la ventana 6 segundos."""
+    return v.isVisible() or v.isVisibleTo(fc.shell)
+
+
 def sync(fc) -> None:
     for k in ENVS:
         v = _view(fc.shell, k)
         if v is None or not _mounted(k, v):
             continue
-        if getattr(v, "mc", None) is None:
+        new = getattr(v, "mc", None) is None
+        if new:
             _makers()[k](fc, v)
-        v.mc.sync()
+        if new or _seen(fc, v):
+            v.mc.sync()
     import space_frame as WF
     for k, v in WF.views(fc.shell).items():
-        if getattr(v, "mc", None) is None:
+        new = getattr(v, "mc", None) is None
+        if new:
             WF.SpaceDeck(fc, v, k)
-        v.mc.sync()
+        if new or _seen(fc, v):
+            v.mc.sync()
 
 
 def place(fc) -> None:
