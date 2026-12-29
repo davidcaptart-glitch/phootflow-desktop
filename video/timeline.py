@@ -194,6 +194,8 @@ class Timeline(QWidget):
                     p.fillPath(q, QColor(0, 0, 0, 130))
                 self._wave(p, c, r)
                 self._fades(p, c, r)
+                if c["id"] == self.sel and r.width() > 60:     # que el punto de la entrada no tape el nombre
+                    left = max(left, self.dots(c, r)[0].x() + 9)
                 room = r.right() - left - 8
                 if room > 20:
                     name = c["text"].replace("\n", " ") if t["kind"] == "title" else doc["media"][c["media"]].get("name", "")
