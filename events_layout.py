@@ -265,7 +265,7 @@ class StripDelegate(QStyledItemDelegate):
         path = QPainterPath()
         path.addRoundedRect(r, 5, 5)
         pm = self.m.thumb_pixmap(ph)
-        p.setOpacity(1.0 if sel else 0.85)
+        p.setOpacity(1.0 if sel or T.THEME["id"] != T.NIGHT else 0.85)       # de día, a medias salían deslavadas
         p.setClipPath(path)
         if pm:
             s = pm.size().scaled(r.size().toSize(), Qt.KeepAspectRatioByExpanding)

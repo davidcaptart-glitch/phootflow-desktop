@@ -302,7 +302,7 @@ class Curtain(QWidget):
             p.setBrush(QColor(T.WHITE))
             p.setPen(Qt.NoPen)
             p.drawEllipse(QPointF(x, r.height() / 2), 9, 9)
-            p.setPen(QColor(T.SURFACE))
+            p.setPen(QColor(T.either(T.SURFACE, "TEXT_STRONG")))
             f = QFont(self.font())
             f.setPixelSize(10)
             p.setFont(f)
@@ -318,7 +318,7 @@ class Curtain(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(5, 7, 15, 190))
             p.drawRoundedRect(box, 6, 6)
-            p.setPen(QColor(T.TEXT))
+            p.setPen(QColor(T.WHITE))                      # sobre la foto, siempre claro: de día no se leía
             p.drawText(box, Qt.AlignCenter, text)
 
     def _drag(self, e):

@@ -45,6 +45,8 @@ CURVE_NAMES = {"curve_pts": "Curva de puntos", "curve_r": "Curva roja", "curve_g
                "curve_b": "Curva azul"}
 ROLE = Qt.UserRole + 7
 
+ON_PHOTO = T.load_theme(T.NIGHT)["colors"]          # los signos sobre una foto van sobre un cuadro oscuro, también de día
+
 
 def _pixmap(rgb01: np.ndarray) -> QPixmap:
     a = np.ascontiguousarray((np.clip(rgb01, 0, 1) * 255 + 0.5).astype(np.uint8))
@@ -187,7 +189,7 @@ class FilmDelegate(QStyledItemDelegate):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(5, 7, 15, 170))
             p.drawRoundedRect(tag, 3, 3)
-            p.setPen(QColor(T.OK))
+            p.setPen(QColor(ON_PHOTO["OK"]))        # sobre un cuadro oscuro, también de día
             p.drawText(tag, Qt.AlignCenter, "♥")
         if sel:
             p.setBrush(Qt.NoBrush)
