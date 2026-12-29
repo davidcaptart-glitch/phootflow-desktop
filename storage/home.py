@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 
 APP = "PhootFlow"
@@ -35,7 +36,9 @@ PROTECTED = ("licencia.json", "cuenta.json", "cuenta_sesion.bin", "drive_token.b
 
 
 def appdata(fallback: str = "~") -> str:
-    """`%APPDATA%` (o la carpeta del usuario si no hay: fuera de Windows)."""
+    """`%APPDATA%`; en Mac, `~/Library/Application Support` (la carpeta del usuario no: ahí está `default_root`, tu trabajo)."""
+    if sys.platform == "darwin" and not os.environ.get("APPDATA"):
+        fallback = "~/Library/Application Support"
     return os.environ.get("APPDATA") or os.path.expanduser(fallback)
 
 
@@ -187,7 +190,8 @@ def models(*parts: str) -> str:
 
 def local(*parts: str) -> str:
     """`%LOCALAPPDATA%\\PhootFlow\\…`: cachés que se pueden rehacer."""
-    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), APP, *parts)
+    own = "~/Library/Caches" if sys.platform == "darwin" else "~"
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser(own), APP, *parts)
 
 
 def default_root() -> str:

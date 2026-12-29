@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import string
+import sys
 
 from .base import Account, Quota
 from .local import LocalProvider
@@ -78,9 +79,26 @@ def _letters() -> list[str]:
     return [f"{c}:\\" for c in string.ascii_uppercase[3:] if os.path.exists(f"{c}:\\")]
 
 
+def _mac(top: str) -> list[tuple[str, str]]:
+    """En Mac cada nube cuelga de `~/Library/CloudStorage` con su nombre y la cuenta: «GoogleDrive-ana@…», «OneDrive-Personal», «Dropbox»."""
+    out = []
+    for n in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+        p = os.path.join(top, n)
+        kind = n.split("-")[0].lower()
+        if not os.path.isdir(p):
+            continue
+        if kind == "googledrive":
+            out += _gdrive([p]) or [("gdrive_desktop", p)]
+        elif kind in ("onedrive", "dropbox"):
+            out.append((kind, p))
+    return out
+
+
 def detect(env=None, drives=None) -> list[dict]:
     """[{client, label, root}] de las carpetas sincronizadas que hay en este equipo (solo lee)."""
     env = os.environ if env is None else env
     found = _gdrive(_letters() if drives is None else drives) + _onedrive(env) + _dropbox(env)
+    if sys.platform == "darwin" and env is os.environ:
+        found += _mac(os.path.expanduser("~/Library/CloudStorage"))
     return [{"client": c, "label": f"{CLIENTS[c]} · {os.path.basename(p.rstrip(os.sep)) or p}", "root": p}
             for c, p in found]

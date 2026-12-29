@@ -24,6 +24,7 @@ import shell_inside_old as OLD
 import theme as T
 import settings_link as SL
 from textos import claro
+import sistema
 
 PINK, VIOLET = T.ACCENT, T.VIOLET
 WHITE = "#FFFFFF"
@@ -1476,8 +1477,7 @@ class SettingsScreen(QWidget):
     def _open_models(self) -> None:
         d = AS.models_dir(self.cfg)
         os.makedirs(d, exist_ok=True)
-        if hasattr(os, "startfile"):
-            os.startfile(d)
+        sistema.open_path(d)
 
     # ---------------------------------------------------------- Rendimiento
     def _build_perf(self, p: Page) -> None:

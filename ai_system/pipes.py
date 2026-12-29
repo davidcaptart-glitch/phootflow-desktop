@@ -22,7 +22,7 @@ PREFIX = "\\\\.\\pipe\\"
 if sys.platform == "win32":
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     adv = ctypes.WinDLL("advapi32", use_last_error=True)
-else:                                                       # pragma: no cover — PhootFlow es de Windows
+else:                                                       # Mac: `pipes_unix`, al final
     k32 = adv = None
 
 INVALID_HANDLE = W.HANDLE(-1).value
@@ -329,3 +329,8 @@ def close_handle(h) -> None:
 
 def random_name() -> str:
     return PREFIX + "PhootFlow-IA-" + os.urandom(12).hex()
+
+
+if k32 is None:                      # Mac: lo mismo con zócalos locales
+    from ai_system.pipes_unix import (Client, Server, close_handle, current_sid, new_event,  # noqa: E402,F401,F811
+                                      random_name, set_event)

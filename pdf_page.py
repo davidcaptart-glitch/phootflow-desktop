@@ -45,6 +45,8 @@ def render(pdf: str, png: str, width: int = 3000) -> int:
     pdf, png = os.path.abspath(pdf), os.path.abspath(png)
     if not os.path.isfile(pdf):
         raise PdfUnreadable(f"No se encuentra {os.path.basename(pdf)}.")
+    if os.name != "nt":
+        raise PdfUnreadable("Aquí todavía no se puede leer un PDF. Guárdalo como imagen y ábrelo así.")
     tmp = temporales.carpeta("pf_pdf_")
     script = os.path.join(tmp, "pagina.ps1")
     with open(script, "w", encoding="utf-8-sig") as f:

@@ -19,6 +19,7 @@ Nunca toca archivos: abre. La licencia la sigue decidiendo `Shell.switch` (la ú
 from __future__ import annotations
 
 import os
+import sistema
 
 AUTO = "auto"
 LIBRARY = "library"
@@ -311,15 +312,11 @@ def _open_auto(shell, refs, init) -> bool:
 
 
 def _system(shell, path: str) -> bool:
-    """Con su programa de Windows (un PDF, un PNG exportado). Sustituible: `shell.open_system`."""
+    """Con el programa que tenga el equipo (un PDF, un PNG exportado). Sustituible: `shell.open_system`."""
     fn = getattr(shell, "open_system", None)
     if callable(fn):
         return bool(fn(path))
-    import sys
-    if sys.platform == "win32" and os.path.exists(path):
-        os.startfile(path)  # noqa: S606 — el archivo del propio usuario, con su programa
-        return True
-    return False
+    return os.path.exists(path) and sistema.open_path(path)
 
 
 def _same(a: str, b: str) -> bool:

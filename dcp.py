@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 import gpu
+import sistema
 
 NONE = "Sin perfil"
 DEFAULT = "Adobe Standard"
@@ -123,11 +124,7 @@ def read(path: str) -> Profile:
 
 def profile_dirs() -> list[str]:
     out = []
-    pd = os.environ.get("ProgramData", r"C:\ProgramData")
-    ad = os.environ.get("APPDATA", os.path.expanduser("~"))
-    for d in (os.path.join(pd, "Adobe", "CameraRaw", "CameraProfiles"),
-              os.path.join(ad, "Adobe", "CameraRaw", "CameraProfiles"),
-              _home_data("perfiles")):
+    for d in (*sistema.camera_raw_dirs("CameraProfiles"), _home_data("perfiles")):
         if os.path.isdir(d):
             out.append(d)
     extra = os.environ.get("PHOOTFLOW_DCP_DIR", "")

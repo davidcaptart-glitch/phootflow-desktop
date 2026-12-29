@@ -11,19 +11,13 @@ from PySide6.QtGui import QColor, QFont, QMovie, QPainter, QPixmap, QRadialGradi
 from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy, QVBoxLayout
 
 import mascots as MS
+import sistema
 import theme as T
 
 
 def reduce_motion() -> bool:
-    """Windows › Accesibilidad › Efectos de animación apagados (SPI_GETCLIENTAREAANIMATION)."""
-    try:
-        import ctypes
-        v = ctypes.c_int(1)
-        if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(v), 0):
-            return not bool(v.value)
-    except Exception:
-        pass
-    return False
+    """Lo que la persona tiene puesto en la accesibilidad de su equipo."""
+    return sistema.reduce_motion()
 
 
 def placeholder(m: MS.Mascot, size: int) -> QPixmap:

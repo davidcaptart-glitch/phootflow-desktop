@@ -35,6 +35,7 @@ import cuenta_ui as CU
 import theme as T
 import usuario as U
 import usuario_cuenta_ui as UC
+import sistema
 
 CODE_PENDING = "codigo_pendiente"     # se creó un código y no se llegó a confirmar que se guardó: se da otro
 AFTER_KEY = "security/lock_after"     # minutos sin usar el equipo; 0 = no
@@ -884,17 +885,7 @@ class _Session(QAbstractNativeEventFilter):
             ctypes.windll.wtsapi32.WTSUnRegisterSessionNotification(ctypes.c_void_p(self.hwnd))
 
 
-def idle_seconds() -> float:
-    """Cuánto hace que nadie toca el ratón ni el teclado de este equipo."""
-    if sys.platform != "win32":
-        return 0.0
-
-    class Info(ctypes.Structure):
-        _fields_ = [("size", ctypes.c_uint), ("time", ctypes.c_uint)]
-    i = Info(ctypes.sizeof(Info), 0)
-    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(i)):
-        return 0.0
-    return ((ctypes.windll.kernel32.GetTickCount() - i.time) & 0xFFFFFFFF) / 1000
+idle_seconds = sistema.idle_seconds
 
 
 class Lock(QObject):

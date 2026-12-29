@@ -1071,9 +1071,16 @@ def import_fonts(store: Store, paths: list[str], src: str = "") -> list[str]:
 def windows_install(path: str) -> str:
     """Instala una fuente para el usuario actual (sin administrador), como «Instalar» del Explorador: copia en
     %LOCALAPPDATA%\\Microsoft\\Windows\\Fonts y la apunta en HKCU. Así sirve también en Word, Photoshop…
-    Devuelve la ruta instalada ("" si no es Windows o ya estaba)."""
+    En Mac, a su carpeta de letras. Devuelve la ruta instalada ("" si no se sabe hacer o ya estaba)."""
     import shutil
     import sys
+    if sys.platform == "darwin":                 # en Mac basta con dejarla en su carpeta de letras
+        d = os.path.expanduser("~/Library/Fonts")
+        t = os.path.join(d, os.path.basename(path))
+        if os.path.exists(t):
+            return ""
+        os.makedirs(d, exist_ok=True)
+        return shutil.copyfile(path, t)
     if sys.platform != "win32":
         return ""
     import ctypes

@@ -48,6 +48,7 @@ import library_models3d_ui as MU
 from library import sessions as LS
 from library import schema as S
 from textos import claro
+import sistema
 
 PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"),
          ("models", "3D", "layers"))
@@ -1017,9 +1018,8 @@ class AssetPanel(QScrollArea):
 
     def reveal(self) -> None:
         a = self.cat.asset(self.aid) if self.aid else None
-        if a and os.path.exists(a["path"]) and sys.platform == "win32":
-            import subprocess
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(a["path"])])
+        if a and os.path.exists(a["path"]):
+            sistema.reveal(a["path"])
 
 
 # ====================================================================== ficha de la entidad (ENTITY HUB)
@@ -2368,8 +2368,8 @@ class LibraryScreen(QWidget):
             h.open_session_file(t.path)
         elif t.kind == "workspace" and h is not None and hasattr(h, "switch"):
             h.switch(t.env)
-        elif sys.platform == "win32" and t.path:
-            os.startfile(t.path)             # noqa: S606 — el archivo del propio usuario, con su programa
+        elif t.path:
+            sistema.open_path(t.path)
 
     def pick_asset(self, aid: str, step: dict | None = None) -> None:
         self.panel.set_context(self.board.ref if self.page == "entities" else None, step)

@@ -7,7 +7,6 @@ se dice, y al aceptar se trata como llegado tras cerrar.
 from __future__ import annotations
 
 import os
-import subprocess
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
@@ -26,6 +25,7 @@ from .now_view import KEY, NowPage, PhotoView
 from .review_view import PROPOSED, TODO
 from .ui_kit import LIVE, BigButton, Option, count, font, rgba
 from textos import claro
+import sistema
 
 EVERY, CHANGE, PROPOSE = "all", "change", "proposed"
 WHAT = {K.RESCUE: "se recupera", K.CROP: "el recorte", K.LIGHT: "la luz", K.LOOK: "el color"}
@@ -564,7 +564,7 @@ class ClosePage(QWidget):
         self.setFocus()
 
     def _reveal(self, name: str) -> None:
-        subprocess.Popen(["explorer", "/select,", os.path.normpath(os.path.join(self.s.folder, name))])
+        sistema.reveal(os.path.join(self.s.folder, name))
 
     # ------------------------------------------------------------------ foto a foto
     def _aspect(self, change: dict) -> str:

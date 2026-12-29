@@ -48,6 +48,7 @@ from .wall_view import WallPage
 from .workspace import LIVE_STUDIO as SPACE
 from .ui_kit import LIVE, Option, Step, Strip, Switch, Tag, ago, count, gb
 from textos import claro
+import sistema
 
 APP = "PhootFlow"
 
@@ -958,7 +959,7 @@ class LiveView(QWidget):
 
     def _show_folder(self, path: str) -> None:
         try:
-            os.startfile(path if os.path.isdir(path) else self.s.folder)
+            sistema.open_path(path if os.path.isdir(path) else self.s.folder)
         except OSError as e:
             self._warn(tr("No se puede abrir la carpeta: {e}").format(e=claro(e)))
 

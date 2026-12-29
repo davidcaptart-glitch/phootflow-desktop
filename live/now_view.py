@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import time
 
 from PySide6.QtCore import (QAbstractListModel, QModelIndex, QObject, QPoint, QRect, QRectF, QRunnable, QSize, Qt, QThreadPool,
@@ -20,6 +19,7 @@ from textos import claro
 from . import alerts as A
 from . import session as L
 from .ui_kit import LIVE, AlertBand, BigButton, Figure, ago, font, gb
+import sistema
 
 GUARD_MS = 600                  # recién entrada otra foto, un toque a esta velocidad iba para la anterior
 KEY = Qt.UserRole + 1
@@ -668,9 +668,9 @@ class NowPage(QWidget):
         elif what in ("folder", "style"):
             self.go.emit("event")
         elif what == "free":
-            os.startfile("ms-settings:storagesense")            # Windows › Almacenamiento: qué borrar lo decide la persona
+            sistema.open_storage_settings()                     # qué borrar lo decide la persona
         elif what == "show" and os.path.exists(path):
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            sistema.reveal(path)
         elif what == "retry":
             s.retry([a["about"]])
         elif what == "add_late":

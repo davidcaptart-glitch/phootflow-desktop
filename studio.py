@@ -36,6 +36,7 @@ import masks as M
 import textos
 import theme as T
 from history import live as HL
+import sistema
 
 DRAFT_PX, FULL_PX = 860, 1600
 STOP_S = 3.0  # al cerrar, lo que se espera como mucho a los hilos (entre todos)
@@ -3951,7 +3952,7 @@ class StudioView(QWidget):
 
     def _open_dir(self, d: str):
         os.makedirs(d, exist_ok=True)
-        os.startfile(d)
+        sistema.open_path(d)
 
     def _preset_menu(self, pos):
         it = self.preset_list.itemAt(pos)

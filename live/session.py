@@ -19,7 +19,6 @@ como hecha cuando su JPG ya está en el disco.
 from __future__ import annotations
 
 import copy
-import ctypes
 import dataclasses
 import datetime as dt
 import errno
@@ -36,6 +35,7 @@ from . import ingest as G
 from . import store as ST
 from . import watch as W
 from textos import claro, coma
+import sistema
 
 DIR = "Directo"
 QUEUED, WORKING, DONE, ASIDE, FAILED, SKIPPED = "queued", "working", "done", "aside", "failed", "skipped"
@@ -53,13 +53,7 @@ UNREADABLE = "No se pudo leer"
 HAND = ("keep", "best", "look", "bw_style", "lut_strength", "bokeh", "speed", "retouch", "fav", "enhance")
 
 
-def keep_awake(on: bool) -> None:
-    """Que Windows no suspenda el equipo (cuenta para el hilo que lo llama, mientras viva)."""
-    if os.name == "nt":
-        try:
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
-        except Exception:
-            pass
+keep_awake = sistema.keep_awake      # cuenta para el hilo que lo llama, mientras viva
 
 
 class _Stop(Exception):

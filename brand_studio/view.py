@@ -54,6 +54,7 @@ from brand_core import store as BS
 from brand_core import suggest as SG
 from brand_studio.open_docs import OpenDocs
 from textos import claro, coma
+import sistema
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
@@ -1954,7 +1955,7 @@ class BrandStudioView(QWidget):
             self.save_now()
             self.open_in(env, path)
         else:
-            os.startfile(os.path.dirname(path))  # noqa: S606 — la carpeta, en el Explorador
+            sistema.open_path(os.path.dirname(path))
 
     # ------------------------------------------------------------------ logo: ajustes (al final por claridad)
     def _logo_set(self, field: str, value, hist: str = "") -> None:

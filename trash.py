@@ -1,4 +1,4 @@
-"""La Papelera de reciclaje de Windows, para todo PhootFlow (sin Qt).
+"""La Papelera del sistema (la de reciclaje de Windows, la del Mac), para todo PhootFlow (sin Qt).
 
 Lo que crea el usuario (diseños, perfiles, pinceles, presets, estilos, tutoriales, recetas, fuentes…) nunca se borra
 del todo al pedir «Eliminar»: va a la Papelera y se puede restaurar. Lo que debe desaparecer de verdad (datos de caras,
@@ -10,16 +10,19 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tempfile
 
 
 def send_to_trash(paths: list[str]) -> None:
-    """Manda archivos o carpetas a la Papelera de reciclaje de Windows (se pueden restaurar). Sin Papelera: error,
+    """Manda archivos o carpetas a la Papelera (se pueden restaurar). Sin Papelera: error,
     nunca borrado directo."""
     if not paths:
         return
+    if sys.platform == "darwin":
+        return _mac(paths)
     if os.name != "nt":
-        raise OSError("La Papelera solo está disponible en Windows")
+        raise OSError("La Papelera solo está disponible en Windows y en Mac")
     import ctypes
     from ctypes import wintypes
 
@@ -35,6 +38,15 @@ def send_to_trash(paths: list[str]) -> None:
     rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
     if rc or op.fAnyOperationsAborted:
         raise OSError(f"No se pudieron mandar a la Papelera (código {rc})")
+
+
+def _mac(paths: list[str]) -> None:
+    """La Papelera del Mac, por Qt (que ya va con PhootFlow; solo se carga aquí). Sin probar en ninguno."""
+    from PySide6.QtCore import QFile
+    for p in paths:
+        got = QFile.moveToTrash(os.path.abspath(p))
+        if not (got[0] if isinstance(got, tuple) else got):
+            raise OSError(f"No se ha podido mandar a la Papelera: {os.path.basename(p)}")
 
 
 def _in_temp(p: str) -> bool:

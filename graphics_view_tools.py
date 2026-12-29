@@ -44,6 +44,7 @@ from graphics_dialogs import (  # noqa: F401
     VectorizeDialog,
 )
 from textos import claro, coma
+import sistema
 
 
 class ToolsMixin:
@@ -645,7 +646,7 @@ class ToolsMixin:
                 self.d.pop("icc", None)
             self.commit()
         k = dlg.key()
-        base = os.path.join(self.folder, "Diseños") if self.folder else os.path.expanduser("~\\Documents")
+        base = os.path.join(self.folder, "Diseños") if self.folder else os.path.join(os.path.expanduser("~"), "Documents")
         os.makedirs(base, exist_ok=True)
         # «4:5» → «4-5» (quitar el carácter dejaba «45», que no se entiende)
         safe = "".join("-" if c in '\\/:*?"<>|' else c for c in self.d.get("name", "diseño")).strip(" -") or "diseño"
@@ -752,7 +753,7 @@ class ToolsMixin:
         box.exec()
         if box.clickedButton() is op:
             try:
-                os.startfile(os.path.dirname(files[0]))
+                sistema.open_path(os.path.dirname(files[0]))
             except OSError:
                 pass
 

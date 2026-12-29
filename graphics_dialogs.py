@@ -39,6 +39,7 @@ from graphics_style import (  # noqa: F401
     _qimage,
 )
 from textos import claro, coma
+import sistema
 
 # ------------------------------------------------------------------ diálogos
 
@@ -450,8 +451,7 @@ class ExportDialog(QDialog):
 
     def _pick_icc(self):
         import color_cmyk as CC
-        start = os.path.dirname(self.icc) if self.icc else os.path.join(
-            os.environ.get("WINDIR", r"C:\Windows"), "System32", "spool", "drivers", "color")
+        start = os.path.dirname(self.icc) if self.icc else sistema.color_dirs()[0]
         path, _ = QFileDialog.getOpenFileName(self, "Perfil de la imprenta", start, "Perfiles ICC (*.icc *.icm)")
         if not path:
             return

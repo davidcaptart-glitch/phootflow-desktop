@@ -37,6 +37,7 @@ import theme as T
 import ui as UI
 from workspaces import view_kit as VK
 from textos import claro, coma
+import sistema
 
 APP = "PhootFlow"
 TITLE = "REAL ESTATE STUDIO"
@@ -1167,7 +1168,7 @@ class RealEstateView(QWidget):
             self._info(f"No se encuentra «{x['name']}» en su sitio. Si lo has movido, usa «Volver a enlazar…».")
             return
         if x["kind"] != "photo":
-            os.startfile(RM.item_path(self.doc, x)) if hasattr(os, "startfile") else None
+            sistema.open_path(RM.item_path(self.doc, x))
             return
         self.save_now()
         self.open_in(env, RM.item_path(self.doc, x))

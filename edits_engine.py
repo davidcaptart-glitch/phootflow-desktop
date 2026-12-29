@@ -66,6 +66,7 @@ import numpy as np
 import engine as E
 import studio_engine as SE
 from textos import claro
+import sistema
 
 DOC_VERSION = 1
 KINDS = {"liquify": "Licuar", "retouch": "Retoque", "skin": "Piel", "light": "Ojos y luz", "portrait": "Retrato",
@@ -1541,15 +1542,13 @@ _FONTS: dict | None = None
 
 
 def list_fonts() -> dict:
-    """{nombre visible: ruta} de las fuentes instaladas en Windows (y las del usuario)."""
+    """{nombre visible: ruta} de las fuentes instaladas en el equipo (y las del usuario)."""
     global _FONTS
     if _FONTS is not None:
         return _FONTS
     from PIL import ImageFont
     out = {}
-    dirs = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
-            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")]
-    for d in dirs:
+    for d in sistema.font_dirs():
         if not os.path.isdir(d):
             continue
         for f in sorted(os.listdir(d)):

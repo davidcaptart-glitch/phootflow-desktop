@@ -8,7 +8,6 @@ Reglas al cambiar un encargo que no se está viendo (lámina IAChat5):
 - PhootFlow minimizado o detrás de otro programa: el aviso; nunca se pone delante."""
 from __future__ import annotations
 
-import sys
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QLineEdit, QMenu,
 import ai_order as O
 import settings_link as SL
 from textos import claro
+import sistema
 
 tr = SL.tr
 IDLE_S = 20.0                   # sin tocar ratón, teclado ni lápiz este rato = no está haciendo nada
@@ -68,22 +68,7 @@ def mascot(shell):
         return None
 
 
-def seconds_idle() -> float:
-    """Segundos sin tocar el equipo; 0 si no se puede saber (y entonces solo se avisa)."""
-    if sys.platform != "win32":
-        return 0.0
-    import ctypes
-
-    class Info(ctypes.Structure):
-        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
-
-    i = Info(ctypes.sizeof(Info), 0)
-    try:
-        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(i)):
-            return 0.0
-        return ((ctypes.windll.kernel32.GetTickCount() - i.dwTime) & 0xFFFFFFFF) / 1000.0
-    except Exception:
-        return 0.0
+seconds_idle = sistema.idle_seconds   # 0 si no se puede saber (y entonces solo se avisa)
 
 
 def _working(shell) -> bool:

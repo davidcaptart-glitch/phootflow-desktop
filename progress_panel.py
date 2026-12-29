@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QListView, 
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 import theme as T
+import sistema
 
 MARK = {"pending": ("○", T.FAINT), "active": ("◐", T.ACCENT), "done": ("✓", T.OK), "skip": ("–", T.FAINT),
         "error": ("!", T.WARN)}
@@ -320,7 +321,7 @@ class ExportProgress(QDialog):
     def _open_folder(self):
         out = getattr(self.main, "out_dir", lambda: "")()
         if out and os.path.isdir(out):
-            os.startfile(out)  # noqa: S606 (Windows)
+            sistema.open_path(out)
 
     def _cancel(self):
         if hasattr(self.main, "do_cancel"):

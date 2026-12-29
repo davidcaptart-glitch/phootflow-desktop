@@ -1,11 +1,12 @@
-"""Secretos de los proveedores (tokens OAuth) cifrados con DPAPI de Windows (sin Qt).
+"""Secretos de los proveedores (tokens OAuth) cifrados: con DPAPI en Windows, con el Llavero en Mac (sin Qt).
 
 Decisión D-06: los tokens nunca en JSON legible. `SecretFile` guarda un dict cifrado con `CryptProtectData`
 (ámbito del usuario de Windows): solo ese usuario, en este equipo, lo puede descifrar; copiar el archivo a otro PC
 o a otra cuenta no sirve. Va junto a la configuración (`%APPDATA%\\PhootFlow\\…`), no en el Administrador de
 credenciales: aquel es global al usuario (las pruebas lo ensuciarían) y limita a 2560 bytes.
 
-Fuera de Windows (no es una plataforma de PhootFlow) se guarda sin cifrar y `protected` es False.
+En Mac, AES-256-GCM con una clave de 32 bytes guardada en el Llavero de la persona (`sistema.keychain_key`; sin probar en ninguno). Si el
+Llavero no la da, `SecretError`: nunca se guarda sin cifrar.
 """
 from __future__ import annotations
 
@@ -59,14 +60,38 @@ if sys.platform == "win32":
         return _take(out)
 
     PROTECTED = True
-else:                                    # pragma: no cover - PhootFlow es para Windows
+else:                                    # Mac: cifrado con una clave que vive en el Llavero. Sin Llavero no se guarda nada en claro
+    _HEAD = b"PFK1"
+    _KEY: list[bytes] = []
+
+    def _key() -> bytes:
+        if not _KEY:
+            import hashlib
+            import sistema
+            own = os.environ.get("PHOOTFLOW_AISLADO")          # las pruebas (`aislar`) no tocan el Llavero de nadie
+            try:
+                _KEY.append(hashlib.sha256(own.encode()).digest() if own else sistema.keychain_key("PhootFlow", "secretos"))
+            except (OSError, AttributeError) as e:
+                raise SecretError(f"No se puede guardar cifrado en este equipo: {claro(e)}") from None
+        return _KEY[0]
+
     def protect(data: bytes, entropy: bytes = ENTROPY) -> bytes:
-        return data
+        from scan import crypt
+        try:
+            return _HEAD + crypt.seal(_key(), data, entropy)
+        except crypt.CryptError as e:
+            raise SecretError(str(e)) from None
 
     def unprotect(data: bytes, entropy: bytes = ENTROPY) -> bytes:
-        return data
+        from scan import crypt
+        try:
+            if data[:4] != _HEAD:
+                raise crypt.CryptError
+            return crypt.unseal(_key(), data[4:], entropy)
+        except crypt.CryptError:
+            raise SecretError("No se puede descifrar: es de otro usuario u otro equipo, o está dañado") from None
 
-    PROTECTED = False
+    PROTECTED = True
 
 
 class SecretFile:

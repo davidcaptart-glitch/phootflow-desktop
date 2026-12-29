@@ -1,4 +1,4 @@
-"""Cifrar con AES-256-GCM usando el propio Windows (CNG, sin librerías aparte). Lo que se cambia o se corta no se abre.
+"""Cifrar con AES-256-GCM usando el propio Windows (CNG, sin librerías aparte; en Mac, `cryptography`). Lo que se cambia o se corta no se abre.
 
     k = new_key(); b = seal(k, datos, b"fotos/0001.jpg"); datos = unseal(k, b, b"fotos/0001.jpg")
 
@@ -70,9 +70,22 @@ if sys.platform == "win32":
             if k:
                 _bc.BCryptDestroyKey(k)
             _bc.BCryptCloseAlgorithmProvider(alg, 0)
-else:                                        # pragma: no cover - PhootFlow es para Windows; nunca se guarda sin cifrar en silencio
-    def _run(*_a):
-        raise CryptError("Cifrar solo está disponible en Windows.")
+else:                                        # Mac: la librería que ya usa `storage.vault`, con el mismo formato. Nunca se guarda sin cifrar en silencio
+    def _run(key: bytes, nonce: bytes, data: bytes, about: bytes, tag: bytes | None) -> tuple[bytes, bytes]:
+        if len(key) != KEY:
+            raise CryptError("La clave no vale.")
+        try:
+            from cryptography.exceptions import InvalidTag
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError:
+            raise CryptError("Falta la librería para cifrar en esta instalación de PhootFlow.") from None
+        if tag is None:
+            out = AESGCM(key).encrypt(nonce, data, about)
+            return out[:-TAG], out[-TAG:]
+        try:
+            return AESGCM(key).decrypt(nonce, data + tag, about), tag
+        except InvalidTag:
+            raise CryptError("No se puede abrir: la clave no es la suya o el archivo está cambiado o cortado.") from None
 
 
 def seal(key: bytes, data: bytes, about: bytes = b"") -> bytes:

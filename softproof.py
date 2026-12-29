@@ -17,6 +17,7 @@ import threading
 import numpy as np
 
 import color_cmyk as CC
+import sistema
 
 GAMUT_DE = 4.0
 EXTS = (".icc", ".icm")
@@ -27,9 +28,8 @@ _cache: dict[tuple, object] = {}
 
 
 def profile_dirs() -> list[str]:
-    win = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows"
-    app = os.environ.get("APPDATA", os.path.expanduser("~"))
-    return [os.path.join(win, "System32", "spool", "drivers", "color"), user_dir(app)]
+    from storage import home
+    return [*sistema.color_dirs(), user_dir(home.appdata())]
 
 
 def user_dir(appdata: str | None = None) -> str:

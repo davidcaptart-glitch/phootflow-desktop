@@ -197,4 +197,5 @@ def outcome(groups, reg=None) -> dict[str, bool]:
 
 
 def open_settings() -> None:
-    os.startfile(SETTINGS)                     # noqa: S606 — la página de Windows, no un archivo
+    if hasattr(os, "startfile"):
+        os.startfile(SETTINGS)                 # noqa: S606 — la página de Windows, no un archivo

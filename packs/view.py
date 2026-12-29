@@ -27,6 +27,7 @@ from packs import render as PR
 from packs import roundtrip as RT
 from packs import styles as ST
 from workspaces import view_kit as VK
+import sistema
 
 STEPS = (("data", "Datos"), ("photos", "Fotos"), ("pieces", "Piezas"), ("export", "Exportar"))
 PHOTO_PIECES = (("previa", "Previa"), ("resultado", "Resultado"), ("mvp", "Mejor jugador"), ("resumen", "Resumen"))
@@ -768,7 +769,7 @@ class PackWindow(QWidget):
 
     def open_folder(self) -> None:
         if os.path.isdir(self.folder.text()):
-            os.startfile(self.folder.text())
+            sistema.open_path(self.folder.text())
 
     def save_as_pack(self) -> str:
         name, ok = self._ask_text("Guardar como pack", "Cómo se llama (para repetirla la próxima jornada):",

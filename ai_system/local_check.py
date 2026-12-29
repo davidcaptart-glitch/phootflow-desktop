@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
+import sistema
 
 GB = 1024 ** 3
 MINIMUMS = {
@@ -152,20 +153,7 @@ def llama_devices(exe: str, timeout: float = 30) -> list[Gpu]:
 
 
 def ram_gb() -> float:
-    class MS(ctypes.Structure):
-        _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32),
-                    ("ullTotalPhys", ctypes.c_uint64), ("ullAvailPhys", ctypes.c_uint64),
-                    ("ullTotalPageFile", ctypes.c_uint64), ("ullAvailPageFile", ctypes.c_uint64),
-                    ("ullTotalVirtual", ctypes.c_uint64), ("ullAvailVirtual", ctypes.c_uint64),
-                    ("ullAvailExtendedVirtual", ctypes.c_uint64)]
-    try:
-        m = MS()
-        m.dwLength = ctypes.sizeof(m)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
-            return m.ullTotalPhys / GB
-    except (AttributeError, OSError):
-        pass
-    return 0.0
+    return sistema.memory().get("total", 0) / GB
 
 
 def disk_gb(path: str) -> float:

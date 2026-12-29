@@ -52,7 +52,7 @@ def home(cfg_dir: str = "") -> str:
 
 def files(cfg_dir: str = "") -> dict:
     h = home(cfg_dir)
-    return {"exe": os.path.join(h, "llama", "bin", "llama-server.exe"),
+    return {"exe": os.path.join(h, "llama", "bin", "llama-server.exe" if os.name == "nt" else "llama-server"),
             "model": os.path.join(h, "modelos", MODEL_FILE),
             "mmproj": os.path.join(h, "modelos", MMPROJ_FILE)}
 
@@ -187,6 +187,11 @@ class LlamaServer:
         """Memoria del proceso (conjunto de trabajo), para la batería; 0 si no se puede leer."""
         if not self.running():
             return 0.0
+        if os.name != "nt":                       # en Mac, la de ahora: el sistema no dice el máximo de otro proceso
+            try:
+                return int(subprocess.run(["ps", "-o", "rss=", "-p", str(self.proc.pid)], capture_output=True, timeout=5).stdout) / 1024
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return 0.0
         try:
             import ctypes
             from ctypes import wintypes

@@ -8,8 +8,6 @@ desconecta su pantalla se esconde antes de que Windows la lleve a la principal, 
 """
 from __future__ import annotations
 
-import ctypes
-import os
 import time
 
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QThreadPool, QTimer, Signal
@@ -25,6 +23,7 @@ from workspaces import view_kit as VK
 from . import wall as W
 from .now_view import _Load, _Loaded
 from .ui_kit import LIVE, BigButton, Option, Switch, qr_image
+import sistema
 
 FADE_S = 0.8
 TITLE_S = 5.0
@@ -35,11 +34,7 @@ BLACK = "#000000"
 
 def awake(on: bool) -> None:
     """Que la pantalla no se apague ni salte el salvapantallas mientras hay público."""
-    if os.name == "nt":
-        try:
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x3 if on else 0))
-        except Exception:
-            pass
+    sistema.keep_awake(on, screen=True)
 
 
 def displays() -> list[dict]:

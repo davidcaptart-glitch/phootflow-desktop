@@ -19,9 +19,10 @@ import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from protection.profiles import clean_mark
+import sistema
 
 FIELDS = ("studio", "guest", "code", "project", "date")
-_FONT_FILES = ("segoeuib.ttf", "seguisb.ttf", "segoeui.ttf", "arialbd.ttf", "arial.ttf")
+_FONT_FILES = ("segoeuib.ttf", "seguisb.ttf", "segoeui.ttf", "arialbd.ttf", "Arial Bold.ttf", "arial.ttf")
 
 
 class _Blank(dict):
@@ -42,9 +43,7 @@ def fill(template: str, fields: dict | None) -> str:
 
 
 def _font(px: int):
-    windir = os.environ.get("WINDIR", r"C:\Windows")
-    for name in _FONT_FILES:
-        p = os.path.join(windir, "Fonts", name)
+    for p in (os.path.join(d, name) for name in _FONT_FILES for d in sistema.font_dirs()):
         if os.path.isfile(p):
             try:
                 return ImageFont.truetype(p, px)

@@ -26,8 +26,8 @@ elif __name__ == "__main__" and not getattr(sys, "frozen", False):
         try:
             updater.apply(updater.latest())
         except Exception:
-            ctypes.windll.user32.MessageBoxW(None, "La última actualización se quedó a medias. Comprueba que hay internet y espacio libre "
-                                             "en el disco y vuelve a abrir PhootFlow. Tus fotos y tus trabajos no se han tocado.", "PhootFlow", 0x30)
+            os.name == "nt" and ctypes.windll.user32.MessageBoxW(None, "La última actualización se quedó a medias. Comprueba que hay internet y espacio libre "
+                                                               "en el disco y vuelve a abrir PhootFlow. Tus fotos y tus trabajos no se han tocado.", "PhootFlow", 0x30)
         sys.exit(0)
 
 import numpy as np
@@ -59,6 +59,7 @@ import styles as S
 import theme as T
 import icons as I
 import ui as UI
+import sistema
 import updater
 import workspaces as WS
 import workspaces.gate as WG
@@ -75,13 +76,7 @@ ROLE_IDX = Qt.UserRole + 1
 THUMB_CACHE = 600  # miniaturas decodificadas en memoria a la vez (con 2000 fotos no caben todas)
 
 
-def keep_awake(on: bool) -> None:
-    """Evita que Windows suspenda el equipo durante un trabajo largo (la pantalla sí puede apagarse)."""
-    if os.name == "nt":
-        try:
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
-        except Exception:
-            pass
+keep_awake = sistema.keep_awake      # durante un trabajo largo; la pantalla sí puede apagarse
 
 
 def work_dir(out_dir: str) -> str:

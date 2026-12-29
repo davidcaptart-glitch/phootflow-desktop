@@ -43,6 +43,7 @@ from save_timer import SaveTimer
 import theme as T
 import ui as UI
 from textos import claro, coma
+import sistema
 
 MIME = "application/x-phootflow-asset"
 TREE_QSS = (f"QTreeWidget {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 6px; "
@@ -748,9 +749,8 @@ def open_targets(rec: dict) -> list[tuple[str, str]]:
 
 
 def _reveal(path: str):
-    import subprocess
     if os.path.exists(path):
-        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        sistema.reveal(path)
 
 
 # ------------------------------------------------------------------ vista principal
@@ -4048,7 +4048,7 @@ class ProfilesDialog(QDialog):
         self.form.addRow("Notas", self.notes)
         self.refs = QListWidget()
         self.refs.setMaximumHeight(80)
-        self.refs.itemDoubleClicked.connect(lambda it: os.startfile(it.data(Qt.UserRole)))
+        self.refs.itemDoubleClicked.connect(lambda it: sistema.open_path(it.data(Qt.UserRole)))
         self.form.addRow("Plantillas y fichas", self.refs)
         b = _btn("Importar plantilla o ficha técnica…", "small")
         b.clicked.connect(self._import_ref)
@@ -4164,7 +4164,7 @@ class ProfilesDialog(QDialog):
 
     def _pick_icc(self):
         p, _ = QFileDialog.getOpenFileName(self, "Perfil ICC del fabricante",
-                                           r"C:\Windows\System32\spool\drivers\color", "ICC (*.icc *.icm)")
+                                           sistema.color_dirs()[0], "ICC (*.icc *.icm)")
         if p:
             info = PR.icc_info(p)
             if not info["ok"]:

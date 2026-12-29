@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from storage import home as H
 from storage import mirror as MR
 from storage import sync as SY
+import sistema
 
 EVERY = 600                        # cada cuánto mira el espejo (s); también tras volver la red
 SPEED = 2_000_000                  # bytes/s para estimar el tiempo (una subida doméstica de unos 16 Mb/s)
@@ -195,10 +196,7 @@ def inventory(cfg_dir: str, machine: str | None = None) -> dict:
             return sorted({n for n in os.listdir(d) if n.lower().endswith(exts)})
         except OSError:
             return []
-    win = os.environ.get("WINDIR") or r"C:\Windows"
-    fonts = names(os.path.join(win, "Fonts"), (".ttf", ".otf", ".ttc"))
-    fonts += names(os.path.join(os.environ.get("LOCALAPPDATA") or "", "Microsoft", "Windows", "Fonts"),
-                   (".ttf", ".otf", ".ttc"))
+    fonts = [n for d in sistema.font_dirs() for n in names(d, (".ttf", ".otf", ".ttc"))]
     from storage import config as SC
     from storage import setup as SU
     cfg = SC.load(cfg_dir)

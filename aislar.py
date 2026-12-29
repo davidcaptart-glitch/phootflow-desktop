@@ -385,7 +385,11 @@ def _print(m) -> None:
             setattr(getattr(m, n), f, refuse)
 
 
-_QT = {"PySide6.QtCore": _core, "PySide6.QtGui": _gui, "PySide6.QtPrintSupport": _print}
+def _system(m) -> None:
+    m._launch = lambda args: OPENED.append(str(args[-1])) is None      # en Mac, `open` tampoco abre nada
+
+
+_QT = {"sistema": _system, "PySide6.QtCore": _core, "PySide6.QtGui": _gui, "PySide6.QtPrintSupport": _print}
 
 
 class _Loader:

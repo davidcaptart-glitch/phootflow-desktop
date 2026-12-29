@@ -101,7 +101,9 @@ def _static() -> dict:
 def _memory() -> dict:
     out = {}
     if os.name != "nt":
-        return out
+        import sistema
+        total = sistema.memory().get("total")
+        return {"ram_gb": int(round(total / 2 ** 30))} if total else out
     try:
         import ctypes
         from ctypes import wintypes

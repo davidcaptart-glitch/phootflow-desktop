@@ -26,6 +26,7 @@ import shell_shortcuts_ui as SSU
 import shell_welcome as W
 import shell_inside_old as OLD
 import theme as T
+import sistema
 
 tr = SL.tr
 DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -477,12 +478,11 @@ class DiaryPage(QWidget):
                 m.addAction(WU.icon_pixmap(env, 16), W.MODULE_NAMES[env]).triggered.connect(lambda _=False, r=r: self.scr.act.emit("recent", r))
 
     def show_folder(self) -> None:
-        import subprocess
         p = os.path.normpath(self.cur.path)
         if not os.path.exists(p):
             QMessageBox.information(self, tr("Ver la carpeta"), tr("No se encuentra: se ha movido o borrado."))
             return
-        subprocess.Popen(["explorer", p] if os.path.isdir(p) else ["explorer", "/select,", p])
+        (sistema.open_path if os.path.isdir(p) else sistema.reveal)(p)
 
     def focus(self) -> None:
         self.wait = not self.model.items

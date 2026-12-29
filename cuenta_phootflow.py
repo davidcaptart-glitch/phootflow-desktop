@@ -39,6 +39,7 @@ import webbrowser
 from dataclasses import dataclass, field
 
 from storage.secrets import SecretError, SecretFile
+import sistema
 
 log = logging.getLogger("phootflow.cuenta")
 
@@ -448,27 +449,22 @@ class _FileLock:
     def __enter__(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT)
-        try:
-            import msvcrt
-            end = time.monotonic() + 30
-            while True:
-                try:
-                    msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.monotonic() > end:
-                        raise AccountError("Otra ventana de PhootFlow está renovando la sesión") from None
-                    time.sleep(0.05)
-        except ImportError:                                # pragma: no cover - fuera de Windows
-            pass
+        end = time.monotonic() + 30
+        while True:
+            try:
+                sistema.lock(self.fd)
+                break
+            except OSError:
+                if time.monotonic() > end:
+                    os.close(self.fd)
+                    raise AccountError("Otra ventana de PhootFlow está renovando la sesión") from None
+                time.sleep(0.05)
         return self
 
     def __exit__(self, *a):
         try:
-            import msvcrt
-            os.lseek(self.fd, 0, 0)
-            msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
-        except (ImportError, OSError):
+            sistema.unlock(self.fd)
+        except OSError:
             pass
         os.close(self.fd)
 

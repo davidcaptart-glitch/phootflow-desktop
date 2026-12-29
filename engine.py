@@ -30,7 +30,9 @@ import gpu
 import luts
 import smartcrop as SC
 import styles
+from storage.home import local as home_local
 from textos import claro, coma
+import sistema
 
 try:
     import rawpy
@@ -69,10 +71,7 @@ def dng_converter() -> str:
     if not (_DNG_EXE and _DNG_EXE[0]):  # si no estaba, se vuelve a mirar (por si se instala con la app abierta)
         _DNG_EXE.clear()
         cands = [os.environ.get("PHOOTFLOW_DNG_CONVERTER", "")]
-        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", ""),
-                     os.environ.get("LOCALAPPDATA", "")):
-            if base:
-                cands.append(os.path.join(base, "Adobe", "Adobe DNG Converter", "Adobe DNG Converter.exe"))
+        cands += sistema.dng_converters()
         _DNG_EXE.append(next((c for c in cands if c and os.path.isfile(c)), ""))
     return _DNG_EXE[0]
 
@@ -95,7 +94,7 @@ def converted_dng(path: str) -> str:
         stem = os.path.splitext(os.path.basename(path))[0]
         name = f"{stem}_{hashlib.sha1(os.path.normcase(path).encode()).hexdigest()[:6]}.dng"
         dirs = [os.path.join(os.path.dirname(path), ".phootflow", "dng"),
-                os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "PhootFlow", "dng")]
+                home_local("dng")]
         for d in dirs:
             out = os.path.join(d, name)
             if os.path.isfile(out) and os.path.getsize(out) > 0 and os.path.getmtime(out) >= os.path.getmtime(path):

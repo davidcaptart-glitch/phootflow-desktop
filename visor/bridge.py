@@ -105,14 +105,8 @@ def launch(dest: str, path: str) -> subprocess.Popen | None:
 
 
 def show_in_folder(path: str) -> bool:
-    if sys.platform != "win32":
-        return False
-    path = os.path.normpath(os.path.abspath(path))
-    try:                                       # el Explorador no entiende las comillas que pondría una lista
-        subprocess.Popen(f'explorer.exe /select,"{path}"' if os.path.isfile(path) else f'explorer.exe "{os.path.dirname(path)}"')
-        return True
-    except OSError:
-        return False
+    import sistema
+    return sistema.reveal(path)
 
 
 # ------------------------------------------------------------------ el lado de PhootFlow

@@ -16,6 +16,7 @@ import math
 
 import cv2
 import numpy as np
+import sistema
 
 CA_STEP = 0.00002        # ca_red/ca_blue ±100 -> escala del canal ±0,002
 CA_MAX = 150             # lo que busca estimate_ca (±0,3 %)
@@ -185,11 +186,7 @@ _INDEX: dict = {}
 
 
 def lcp_dirs() -> list[str]:
-    pd = os.environ.get("ProgramData", r"C:\ProgramData")
-    ad = os.environ.get("APPDATA", os.path.expanduser("~"))
-    return [os.path.join(pd, "Adobe", "CameraRaw", "LensProfiles", "1.0"),
-            os.path.join(ad, "Adobe", "CameraRaw", "LensProfiles", "1.0"),
-            _home_data("perfiles_lente")]
+    return [*sistema.camera_raw_dirs("LensProfiles", "1.0"), _home_data("perfiles_lente")]
 
 
 def _norm(t: str) -> str:
