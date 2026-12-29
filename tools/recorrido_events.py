@@ -271,6 +271,8 @@ def main() -> None:
         if flags or r.get("layout"):
             print("-", r["page"], "·", r["control"], "·", flags, *(["\n     " + x for x in r.get("layout", [])]))
     sys.stdout.flush()
+    import aislar as AI
+    AI._finish()                                       # `_exit` no pasa por la limpieza: sin esto queda la carpeta de prueba
     os._exit(0)
 
 
