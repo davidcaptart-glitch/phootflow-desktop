@@ -16,7 +16,8 @@ import re
 
 from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter
-from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QLabel, QPushButton, QScrollArea, QWidget
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDialog, QFormLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QProgressDialog, QPushButton,
+                               QScrollArea, QWidget)
 
 import shell_buttons as B
 import shell_inside as IN
@@ -106,7 +107,7 @@ def sentence(s: str) -> str:
 
 def _names(tone: str, mode: str) -> str:
     """Lo que la traducción no puede saber: cómo son ahora los botones, campos y listas con los nombres de siempre."""
-    hit = IN.HIT.get(mode, 34)
+    hit, knob = IN.HIT.get(mode, 34), 24 if mode == "touch" else 16
     text = T.ui_css(T.UI_TEXT)
     veil = "rgba(%d, %d, %d, .16)" % QColor(tone).getRgb()[:3]
     return f"""
@@ -126,10 +127,11 @@ QPushButton#primary, QPushButton#stepNext {{ min-height: {hit - 2}px; padding: 0
 QPushButton#primary:hover, QPushButton#stepNext:hover {{ background: {QColor(tone).lighter(112).name()}; }}
 QPushButton#primary:focus {{ border: 2px solid {T.TEXT_STRONG}; }}
 QPushButton#primary:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
-QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; font-weight: 700; }}
+QDialogButtonBox QPushButton {{ padding: 0 16px; font-weight: 600; }}
+QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; }}
 QDialogButtonBox QPushButton:default:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
 QPushButton#primary[exports="true"], QPushButton#primary[exports="true"]:hover, QDialogButtonBox QPushButton[exports="true"]:enabled {{
-    background: {T.ACCENT}; border-color: {T.ACCENT}; color: white; font-weight: 700; }}
+    background: {T.ACCENT}; border-color: {T.ACCENT}; color: white; }}
 QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#flat {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 6px; }}
@@ -156,7 +158,8 @@ QHeaderView::section {{ {text} font-size: 14px; color: {T.TEXT_SOFT}; }}
 QProgressBar {{ background: {T.SURFACE_3}; max-height: 6px; border-radius: 3px; }}
 QProgressBar::chunk {{ background: {tone}; border-radius: 3px; }}
 QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.EDGE_HOVER}; }}
-QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {T.TEXT_STRONG}; }}
+QSlider:horizontal {{ min-height: {knob + 4}px; }}
+QSlider::handle:horizontal {{ width: {knob}px; height: {knob}px; margin: -{knob // 2 - 2}px 0; border-radius: {knob // 2}px; background: {T.TEXT_STRONG}; }}
 QToolTip {{ {text} font-size: 14px; }}
 """
 
@@ -233,6 +236,8 @@ class _Keeper(QObject):
     def eventFilter(self, _o, e):     # noqa: N802
         if e.type() == QEvent.Show:
             self.sync()
+            if _o is self.w and self.now is not None:
+                fit(self.w)
         elif self.now is not None and e.type() in (QEvent.StyleChange, QEvent.LayoutRequest):
             self.soon.start()
         return False
@@ -251,9 +256,18 @@ class _Keeper(QObject):
         if new is not None:
             self.fresh()
 
+    def _labels(self, h: int) -> None:
+        """El nombre de cada campo, a la altura del centro de su campo (Qt lo deja arriba)."""
+        for f in self.w.findChildren(QFormLayout):
+            for i in range(f.rowCount()):
+                a, b = f.itemAt(i, QFormLayout.LabelRole), f.itemAt(i, QFormLayout.FieldRole)
+                if a and b and a.widget() and isinstance(b.widget(), (QComboBox, QLineEdit, QAbstractSpinBox)):
+                    a.widget().setMinimumHeight(h)
+
     def fresh(self) -> None:
         """Los de dentro que traen su propia hoja, rótulos en mayúsculas o algo pintado con código."""
         tone, mode = self.now
+        self._labels(IN.HIT.get(mode, 34))
         for c in [self.w, *self.w.findChildren(QWidget)]:
             css = c.styleSheet() if c is not self.w else ""
             if css and c.property("inTone") is None and (c not in self.was or css != modern(self.was[c], tone, mode)):
@@ -294,6 +308,7 @@ class _Keeper(QObject):
 
     def _off(self) -> None:
         import shiboken6
+        self._labels(0)
         for c, css in self.was.items():
             if shiboken6.isValid(c):
                 c.setStyleSheet(css)
@@ -323,6 +338,64 @@ def wear(w: QWidget, key: str = "") -> None:
         w._in_old = _Keeper(w, key)
     else:
         old.sync()
+
+
+ASKS = (QMessageBox, QInputDialog, QProgressDialog, QColorDialog)
+
+
+def ask(w: QWidget) -> None:
+    """Un aviso o una pregunta del sistema (Sí / No, un nombre, un progreso, un color), los abra quien los abra: los viste el marco
+    (`shell_frame.Frame.eventFilter`) justo antes de que midan su tamaño. Los menús, igual."""
+    if isinstance(w, QMenu):
+        return menu(w)
+    if isinstance(w, ASKS) and w.parentWidget() is not None:
+        wear(w)
+        if isinstance(w, QProgressDialog) and look_of(w) is not None:
+            w.setMinimumWidth(max(w.minimumWidth(), 400))
+
+
+def menu(m: QMenu, on: bool = True) -> None:
+    """Un menú (el botón derecho, «Más»…) con la letra y el alto de ahora; al apagar el marco, como estaba."""
+    was = m.property("inWas")
+    look = look_of(m) if on else None
+    if look is None:
+        if was is not None:
+            m.setStyleSheet(was)
+            m.setProperty("inWas", None)
+        return
+    if was is None:
+        m.setProperty("inWas", was := m.styleSheet())
+    px, pad = {"touch": (17, 12), "pen": (15, 9)}.get(look[1], (15, 7))
+    m.setStyleSheet(modern(was, *look) + f"""
+QMenu {{ {T.ui_css(T.UI_TEXT)} font-size: {px}px; background: {T.SURFACE}; border: 1px solid {T.EDGE_HOVER}; border-radius: 11px; padding: 6px; }}
+QMenu::item {{ color: {T.TEXT_STRONG}; padding: {pad}px 28px {pad}px 14px; border-radius: 8px; }}
+QMenu::item:selected {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
+QMenu::item:disabled {{ color: {T.MUTED}; }}
+QMenu::separator {{ height: 1px; background: {T.EDGE}; margin: 6px 10px; }}
+QMenu::section {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; color: {T.TEXT_SOFT}; padding: 8px 12px 3px; }}""")
+
+
+def menus(root: QWidget, on: bool) -> None:
+    """Los que ya existían al encender o apagar el marco (los nuevos llegan solos)."""
+    for m in root.findChildren(QMenu):
+        menu(m, on)
+
+
+def fit(w: QWidget) -> None:
+    """Una ventana con su tamaño puesto a mano: con la letra nueva crece lo que le falte para que nada se corte, sin salirse de la pantalla."""
+    lay = w.layout()
+    if not isinstance(w, QDialog) or lay is None or w.isMaximized() or w.isFullScreen():
+        return
+    if isinstance(w, QInputDialog):                                       # mide lo que midan sus piezas, no lo que se le diga
+        for c in w.findChildren(QLineEdit):
+            c.setMinimumWidth(360)
+        return
+    room = w.screen().availableGeometry()
+    wide_ = min(max(w.width(), lay.minimumSize().width()), room.width())
+    need = lay.totalHeightForWidth(wide_) if lay.hasHeightForWidth() else lay.minimumSize().height()
+    high = min(max(w.height(), need), room.height() - 32)                 # 32: la barra de título
+    if (wide_, high) != (w.width(), w.height()):
+        w.resize(wide_, high)
 
 
 def wide(w: QWidget, before: int, now: int, touch: int = 0) -> int:

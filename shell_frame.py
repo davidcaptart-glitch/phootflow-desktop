@@ -40,7 +40,7 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QBitmap, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QRegion, QShortcut
-from PySide6.QtWidgets import (QApplication, QAbstractButton, QFrame, QGraphicsEffect, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
+from PySide6.QtWidgets import (QApplication, QAbstractButton, QDialog, QFrame, QGraphicsEffect, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
                                QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 import brand_icons as BI
@@ -701,6 +701,8 @@ class Frame(QObject):
         BI.SCHEME = self if on else None
         (self._build if on else self._drop)()
         self._home_logos()
+        import shell_inside_old as OLD
+        OLD.menus(self.shell, on)
 
     def _build(self) -> None:
         s = self.shell
@@ -1906,6 +1908,9 @@ class Frame(QObject):
                 return True
             if t == QEvent.KeyPress and not mod:
                 return self._arrows(e)
+        elif t == QEvent.Polish and isinstance(obj, (QDialog, QMenu)):
+            import shell_inside_old as OLD
+            OLD.ask(obj)                                 # avisos, preguntas y menús, con la cara del marco
         return False
 
     # ------------------------------------------------------------ dibujos
