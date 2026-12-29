@@ -35,7 +35,7 @@ COLOURS = {
     "fill": ("color.fill", "Rellenar de color", (), "bote cubo zona pintar"),
     "erase": ("color.erase", "Borrar lo pintado", ("E",), "goma quitar color"),
 }
-STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"))
+STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"), ("shape", "silueta"))
 
 ACTIONS = [
     # Archivo

@@ -64,7 +64,7 @@ GROUPS = (
 NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
 BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "mask")
 TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("color", "Color", 1), ("vector", "Crear", 1), ("pose", "Pose", 0))
-STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"))
+STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"), ("shape", "Silueta"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 DETAILS = ((30_000, "Ligera"), (100_000, "Media"), (250_000, "Fina"), (500_000, "Muy fina"))
 MESHES = {"reduce": (("Tres cuartas partes", 0.75), ("La mitad", 0.5), ("Una cuarta parte", 0.25), ("Una décima parte", 0.1)),
@@ -878,7 +878,7 @@ class Ui(QObject):
     def set_style(self, k: str) -> None:
         for n, b in self.style_btn.items():
             put(b, n == k)
-        self.viewer.set_option("mode", {"wire": "wire", "clay": "clay"}.get(k, "shaded"))
+        self.viewer.set_option("mode", {"wire": "wire", "clay": "clay", "shape": "shape"}.get(k, "shaded"))
         self.viewer.set_option("xray", k == "xray")
 
     # ------------------------------------------------------------------ derecha

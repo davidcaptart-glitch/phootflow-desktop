@@ -7,7 +7,8 @@ de trabajo de RENDER, FORMS y SCULPT; la imagen final de calidad la hará otro m
   suaviza el brillo según su tamaño) más el entorno de estudio (`render3d.glsl`). Sin luces encendidas, la principal
   del entorno. Proyectan sombra hasta `MAX_SHADOWS`, cada una en su cuadro del mapa, y pueden llevar una sombra
   proyectada (`gobo`: ventana, persiana, hojas…).
-- **Modos** (`MODES`): `shaded`, `clay` (todo gris mate: solo la forma), `hidden` (plano, con sus aristas) y `wire`.
+- **Modos** (`MODES`): `shaded`, `clay` (todo gris mate: solo la forma), `hidden` (plano, con sus aristas), `wire` y
+  `shape` (la silueta: toda la figura en negro sobre blanco).
 - Un mismo dibujo pinta varias vistas (`draw(panes)`), cada una con su cámara y su modo, con la sombra hecha una vez.
 
 La geometría se sube una vez por primitiva y mover un objeto solo cambia su matriz. Todo en el hilo principal.
@@ -38,7 +39,8 @@ MAX_LIGHTS = 8
 MAX_FACETS = 64                                  # caras de una piedra tallada, como `NP` en el sombreador
 MAX_SHADOWS = 4
 MAX_TEX = 4096
-MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "wire": "Alambre"}
+MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "wire": "Alambre", "shape": "Silueta"}
+SHAPE = ("#F4F5F7", "#0B0C10")               # la silueta: el fondo y la figura
 GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
 GL_CULL_FACE, GL_FRONT, GL_BACK, GL_CW, GL_CCW = 0x0B44, 0x0404, 0x0405, 0x0900, 0x0901
 MAP_UNIT = {"base": 0, "orm": 1, "normal": 2, "occlusion": 3, "emissive": 4}
@@ -903,7 +905,7 @@ class SceneRenderer:
     def _draw_pane(self, cam, w, h, o, todo, lights, slots) -> None:
         f = self.f
         e, env = self._env(o), self.sc["env"] if self.sc else SC.ENV
-        bg = o["bg"] or env.get("bg") or e["bg"]
+        bg = SHAPE[0] if o["mode"] == "shape" else o["bg"] or env.get("bg") or e["bg"]
         f.glClearColor(*((0, 0, 0, 0) if o["tone"] == "linear" else (*_srgb3(bg), 1.0)))        # al acumular, el fondo va al final
         f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
         f.glEnable(RG.GL_DEPTH_TEST)
@@ -916,12 +918,12 @@ class SceneRenderer:
             self._draw_grad(env["grad"], w / max(h, 1))
         elif photo and env.get("show", True) and not (o["bg"] or env.get("bg") or cam.ortho) and o["mode"] in ("shaded", "clay"):
             self._draw_photo(photo, cam, w / max(h, 1), o)
-        if o["grid"]:
+        if o["grid"] and o["mode"] != "shape":
             self._draw_grid(cam, vp, h, o)
         mode = o["mode"] if o["mode"] in MODES else "shaded"
         if mode != "wire" and todo:
             self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, slots)
-        if o["edges"] or mode in ("wire", "hidden"):
+        if o["edges"] and mode != "shape" or mode in ("wire", "hidden"):
             self._draw_edges(cam, view, vp, mode, o, bg, todo)
         if o["strokes"] and todo:
             self._draw_strokes(o["strokes"], vp, w, h, mode == "wire" or o["xray"])
@@ -1001,10 +1003,11 @@ class SceneRenderer:
         self._env_uniforms(p, photo)
         p.setUniformValue1f("uAmb", float((1.0 if photo else e["amb"]) * self.sc["env"].get("strength", 1.0)))
         p.setUniformValue1f("uExp", float(2.0 ** max(-10.0, min(10.0, o["exposure"]))))
-        p.setUniformValue1i("uMode", {"clay": 1, "hidden": 2}.get(mode, 0))
-        p.setUniformValue("uFlat", QVector3D(*_srgb3(bg)))
-        p.setUniformValue("uInk", QVector3D(*self._ink(o, bg, mode)))
-        p.setUniformValue1f("uFill", 0.35)
+        flat = mode == "shape"
+        p.setUniformValue1i("uMode", {"clay": 1, "hidden": 2, "shape": 2}.get(mode, 0))
+        p.setUniformValue("uFlat", QVector3D(*_srgb3(SHAPE[1] if flat else bg)))
+        p.setUniformValue("uInk", QVector3D(*(_srgb3(SHAPE[1]) if flat else self._ink(o, bg, mode))))
+        p.setUniformValue1f("uFill", 0.0 if flat else 0.35)
         p.setUniformValue1f("uXray", XRAY if o["xray"] else 1.0)
         p.setUniformValue("uSelC", QVector3D(*_srgb3(o["select"])))
         p.setUniformValue1i("uCount", len(lights))

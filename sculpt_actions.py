@@ -82,7 +82,7 @@ def fill_photo_menu(_v, menu, _shell=None) -> list:
 
 def fill_window_menu(_v, menu) -> list:
     return _entries(menu, ("part.depth", "views.grid4", "view.isolate", None, "mesh.subdivide", "mesh.reduce", "mesh.remesh", None, "view.style_matte", "view.style_clay", "view.style_wire",
-                           "view.style_xray", None, "window.help"))
+                           "view.style_xray", "view.style_shape", None, "window.help"))
 
 
 class RecipeHistory:

@@ -508,7 +508,7 @@ class SculptDeck(Stage):
 
     # ------------------------------------------------------------ «Vista»
     def view_marks(self) -> list:
-        """Mate, Arcilla, Alambre y Rayos X: es uno u otro."""
+        """Mate, Arcilla, Alambre, Rayos X y Silueta: es uno u otro."""
         ui, out = self.ui, []
         styles = {tr(t): k for k, t in PN.STYLES}
 
