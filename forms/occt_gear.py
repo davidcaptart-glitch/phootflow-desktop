@@ -219,6 +219,7 @@ def op_gear(st: O.State, s: dict) -> None:
     if not b.ok() or len(O.subshapes(b.shape, O.SOLID)) != 1 or not all(b.names):
         raise ValueError("El engranaje no sale bien con esas medidas")
     st.body = O._join(st, b, s["op"], s["id"])
+    st.gears[s["id"]] = {"gear": s["gear"], "o": list(fr.o), "x": list(fr.x), "n": list(fr.n), "width": s["width"], "centers": s.get("centers")}
 
 
 def _flat(st: O.State, s: dict, fr: O.Frame) -> O.Body:

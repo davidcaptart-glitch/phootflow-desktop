@@ -39,7 +39,7 @@ VIEWS = (("persp", "3D", ""), ("top", "Planta", "vista_planta"), ("front", "Alza
 SHOP = ("laser", "mass")
 RULE_ROW = ("horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "symmetric", "fixed")
 ROWS = {
-    "piece": {"place": ("move", "rotate"), "draw": ("rect", "line", "circle", "arc", "polygon", "helper", "vector"), "volume": ("push", "sweep", "loft", "revolve"),
+    "piece": {"place": ("move", "rotate"), "draw": ("rect", "line", "circle", "arc", "polygon", "helper", "vector"), "volume": ("push", "sweep", "loft", "revolve", "gear"),
               "combine": ("fillet", "chamfer", "shell", "hole", "slot", "union", "subtract", "intersect", "split"), "dims": ("dim",), "shop": SHOP},
     "sheet": {"flange": ("flange",), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),

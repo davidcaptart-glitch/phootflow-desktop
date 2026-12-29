@@ -105,11 +105,21 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 
 ## Lo que falta
 
-- **Necesitan lámina**: engranajes, ajuste entre piezas, hélice, inclinar caras y escalar.
+- **Necesitan lámina**: ajuste entre piezas, hélice, inclinar caras y escalar.
 - **De FORMS a IMPRESIÓN 3D, una pieza sin partir no tiene botón**: se trae desde allí («Añadir › De FORMS»). Uno al lado
   de «Llevar a RENDER» y «Pasar a SCULPT» necesita sitio aprobado. Partida en dos, sí lo tiene (abajo).
 - Los módulos que no pasan por `qt_gc` quedan protegidos en cuanto se abre FORMS, RENDER, SCULPT, JOYERÍA o IMPRESIÓN 3D.
   Para que lo estén desde el arranque falta una línea en `shell_wiring.install`: `qt_gc.install()`.
+
+## Engranajes (29/12/2026)
+
+- «Engranajes», en Volumen: rectos, cremallera, sinfín y cónicos. Una pareja, una rueda sola o una más que engrana con otra que ya está (se elige o se toca).
+  `forms_gear_card.py` (tarjeta y lienzo), `forms/gear_pair.py` (cuentas, sin Qt) sobre `forms/gears.py`.
+- La distancia entre ejes se ve en la pieza y en la tarjeta. En los rectos se puede escribir: cambia el módulo y se quedan los dientes.
+- Las cuentas se comprueban al momento, sin el motor: lo que no sale se dice antes de calcular. Los cónicos tardan unos 13 s en este equipo.
+- Hechos: doble clic los cambia; asas de ancho, dientes y de qué lado va la segunda. Al borrar la primera, la segunda dice que no encuentra su pareja.
+- La holgura sale con la de partida de FORMS (0,2 mm) y así se dice. Falta: que giren juntos en un ensamblaje.
+- Los botones con dibujo de Barrido, Transición y Partir salían aplastados en el marco nuevo: arreglado.
 
 ## Cómo repetirlo
 

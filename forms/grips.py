@@ -17,6 +17,7 @@ from . import holes as HO
 from . import params as PA
 from . import sketch_edit as SE
 
+WHOLE = ("copias", "dientes")                                  # lo que se cuenta: siempre entero
 AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
 
 
@@ -94,7 +95,7 @@ class Grip:
             if self.kind == "share":                           # la primera copia, más cerca o más lejos: caben más o menos
                 full = self.gain0
                 v = full / max(full / self.value + self.turned, 1.0)
-        if self.unit == "copias":
+        if self.unit in WHOLE:
             v = round(v)
         elif step:
             v = round(v / step) * step
@@ -293,7 +294,32 @@ def _flange(part, f, shown, frames, vals, common):
     return out
 
 
-KINDS = {"extrude": _extrude, "hole": _hole, "fillet": _edge, "chamfer": _edge, "revolve": _revolve, "linear": _linear, "circular": _circular, "flange": _flange}
+def _gear(part, f, shown, frames, vals, common):
+    """El ancho; en una rueda recta, también los dientes y, si engrana con otra, por qué lado."""
+    from . import gear_pair as GP
+    top, all_ = _face(shown, f["id"] + "/end"), GP.solved(part, common)
+    s = all_.get(f["id"])
+    if s is None or top is None or s["gear"] not in ("spur", "rack", "worm"):
+        return []
+    n, c = np.array(top["frame"]["n"], float), np.array(top["center"], float)
+    out = [Grip(f["id"], "width", "line", c, s["width"], "Cambiar el ancho", dir=n, least=0.1)]
+    if s["gear"] != "spur":
+        return out
+    x, tip, m = np.array(top["frame"]["x"], float), s["tooth"]["tip"], s["module"]
+    a = all_.get(f.get("mate"))
+    base = _face(shown, f["mate"] + "/end") if a else None
+    if a and base:
+        o = np.array(base["center"], float)
+        way = c - o - n * float((c - o) @ n)
+        x = way / np.linalg.norm(way)
+        side = np.cross(n, x)
+        out.append(Grip(f["id"], "dir", "turn", c + side * tip * 0.6, PA.number(f.get("dir") or 0, vals), "Cambiar de lado el engranaje", dir=n, o=o, unit="°", least=-math.inf, step=15.0))
+    if a is None or a["gear"] == "spur":                       # con pareja, al crecer también se aparta su eje: va el doble de deprisa
+        out.append(Grip(f["id"], "teeth", "line", c + x * tip, s["teeth"], "Cambiar los dientes", dir=x, gain=1 / m if a else 2 / m, unit="dientes", least=5, most=500))
+    return out
+
+
+KINDS = {"gear": _gear, "extrude": _extrude, "hole": _hole, "fillet": _edge, "chamfer": _edge, "revolve": _revolve, "linear": _linear, "circular": _circular, "flange": _flange}
 
 
 def of_line(part: dict, line: str, member: str, common: dict | None = None) -> list[Grip]:
@@ -350,7 +376,7 @@ def put(part: dict, g: Grip, v, raw=None) -> str:
     elif isinstance(f.get(g.key), (str, dict)):
         G._add_to(part, f, g.key, round((v - g.value) * g.sign, 6))
     else:
-        f[g.key] = int(v) if g.unit == "copias" else round(v * g.sign, 6)
+        f[g.key] = int(v) if g.unit in WHOLE else round(v * g.sign, 6)
     return g.fid
 
 

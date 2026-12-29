@@ -170,8 +170,8 @@ class Layer:
         g = AX.at_helper(self.c, x, y)
         if g and "quad" in g:
             return {"kind": "helper", "id": g["id"]}
-        got = self.c.face_at(x, y) if len(self.v.split_bodies()) > 1 else None
-        return {"kind": "body", "body": got[0]["body"]} if got else None
+        k = self.c.body_at(x, y) if len(self.v.split_bodies()) > 1 else ""
+        return {"kind": "body", "body": k} if k else None
 
     def press(self, x, y) -> bool:
         from forms_canvas import GZ, UP
@@ -386,7 +386,7 @@ def _tiles(ui, items, now, use) -> None:
         b.setAccessibleName(tr(t))
         b.setToolTip(tr(tip))
         b.setFixedHeight(106)
-        b.setStyleSheet(f"QPushButton#swPick {{ background: {T.SURFACE_2}; border: {2 if on else 1}px solid {ACCENT if on else T.LINE}; border-radius: 10px; padding: 0; }}")
+        b.setStyleSheet(f"QPushButton#swPick {{ background: {T.SURFACE_2}; border: {2 if on else 1}px solid {ACCENT if on else T.LINE}; border-radius: 10px; padding: 0; min-height: 102px; }}")
         v = QVBoxLayout(b)
         v.setContentsMargins(3, 3, 3, 5)
         img, name = QLabel(), label(t, "fmTitle" if on else "fmBody", False)

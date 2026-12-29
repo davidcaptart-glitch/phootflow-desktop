@@ -183,6 +183,17 @@ class Partir(V.Ventana):
         self.assertAlmostEqual(r["body"]["bbox"][1][0], 130 + far, 5)
         self.assertEqual(len(w.part["features"]), len(D.first(d)["features"]) - 2)        # la pieza no cambia
 
+    def test_the_mouse_over_another_body(self):
+        w = self.start()
+        w.set_tool("select")
+        w.change("Otro", lambda p: box(p, 0, 80, 260, 60, 40) and None, True)
+        self.idle()
+        w.set_tool("split")
+        self.ready()
+        v = w.v
+        got = {str(v.stamp.touch(x, y)) for x in range(60, v.width() - 60, 40) for y in range(60, v.height() - 60, 40)}
+        self.assertGreaterEqual(len([t for t in got if "body" in t]), 2)
+
     def test_nothing_to_split(self):
         w = self.w
         w.set_tool("split")

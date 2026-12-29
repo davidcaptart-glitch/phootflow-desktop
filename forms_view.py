@@ -24,6 +24,7 @@ import forms_send as SEND
 import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
+import forms_gear_card as GA
 import forms_gem_card as GC
 import forms_helper_card as AX
 import forms_loft_card as LO
@@ -169,7 +170,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -601,6 +602,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         self.show_sweep()
         self.show_loft()
         self.show_split()
+        self.show_gear()
         self.show_sketch()
         self.changed.emit()
 
@@ -786,6 +788,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             self.begin_loft()
         elif tool == PT.TOOL:
             self.begin_split()
+        elif tool == GA.TOOL:
+            self.begin_gear()
         elif was in (*GC.PUT, RC.TOOL, AX.TOOL, *SW.WAYS):
             self.trial = None
             self._show()
@@ -877,6 +881,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             return self._try_loft()
         if self.tool == PT.TOOL:
             return self._try_split()
+        if self.tool == GA.TOOL:
+            return self._try_gear()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -997,7 +1003,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         elif kind == "aux":
             self.tap_aux(d["tap"])
         elif kind == "way":
-            self.tap_split(d or None) if self.tool == PT.TOOL else self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
+            self.tap_gear(d or None) if self.tool == GA.TOOL else self.tap_split(d or None) if self.tool == PT.TOOL else self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
         elif kind == "aux_pick":
             self.select(d)
         elif kind == "rect":
@@ -1135,6 +1141,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             self.make_loft()
         elif t == PT.TOOL:
             self.make_split()
+        elif t == GA.TOOL:
+            self.make_gear()
         elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:
@@ -1349,6 +1357,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             return f"{tr(AX.HE.KINDS[f['what']])} {same.index(fid) + 1}"
         if f["type"] == "relief" and not f.get("name"):
             return f"{tr('Grabado' if f.get('deep', True) else 'Relieve')} {same.index(fid) + 1} · {RC.name_of(f)}"
+        if f["type"] == "gear" and not f.get("name"):
+            return f"{tr(GA.name_of(f))} {1 + sum(GA.name_of(D.get(self.part, k)) == GA.name_of(f) for k in same[:same.index(fid)])}"
         return f.get("name") or f"{tr(D.COMBINE.get(f.get('op'), '') or D.NAMES[f['type']])} {same.index(fid) + 1}"
 
     def set_param(self, name: str, text: str, old: str = "") -> bool:

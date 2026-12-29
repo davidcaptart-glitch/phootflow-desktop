@@ -143,8 +143,8 @@ class Grips:
             try:
                 raw = self.v.read(self.typed)
                 v = float(PA.number(raw, self.v._vals()))
-                if H["g"].unit == "copias" and v != round(v):
-                    raise ValueError("Las copias son un número entero")
+                if H["g"].unit in GR.WHOLE and v != round(v):
+                    raise ValueError("Tiene que ser un número entero")
                 if not v > 0 and H["g"].least > -math.inf:     # una separación sí puede ser cero o ir hacia dentro
                     raise ValueError("La medida tiene que ser mayor que cero")
             except (ValueError, PA.ParamError) as err:
@@ -212,7 +212,7 @@ class Grips:
                 continue
             GP.paint(p, q, ACCENT, "held", self._dirs(i, g, at), stuck)
             if H["moved"] or self.typed:
-                step = "" if H["free"] or g.unit == "copias" else tr("Imán:") + " " + (g.text(g.step).replace(g.pre, "") if g.kind != "spot" else "1 mm")
+                step = "" if H["free"] or g.unit in GR.WHOLE else tr("Imán:") + " " + (g.text(g.step).replace(g.pre, "") if g.kind != "spot" else "1 mm")
                 GP.label(p, w, h, q, self.typed + "▏" if self.typed else self._now(), ACCENT, step, H["why"] if stuck else "")
 
     def before(self, p, cam, w, h) -> None:
@@ -364,7 +364,7 @@ class GripMixin:
             return
         v, g = H["ask"], H["g"]
         if L.blocked(v):
-            step = 0.0 if g.kind == "spot" or H["raw"] is not None else max(g.step, 1.0) if g.unit == "copias" else g.step if not H["free"] else abs(H["bad"] - H["good"]) / 2 \
+            step = 0.0 if g.kind == "spot" or H["raw"] is not None else max(g.step, 1.0) if g.unit in GR.WHOLE else g.step if not H["free"] else abs(H["bad"] - H["good"]) / 2 \
                 if abs(H["bad"] - H["good"]) > 0.05 else 0.0
             mid = (H["good"] + H["bad"]) / 2
             if step and not H["free"]:

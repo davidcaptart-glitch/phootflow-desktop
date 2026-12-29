@@ -141,7 +141,7 @@ class Ventana(unittest.TestCase):
             ids.append(D.add(p, "gear", op="new", gear="spur", module=1, teeth=20, width=5, center=[0, 80]))
         self.assertTrue(w.change("Nuevas", go, True))
         self.idle()
-        self.assertEqual((w.s.failed, [w.op_name(i) for i in ids]), ([], ["Tubo 1", "Partir 1", "Engranaje 1"]))
+        self.assertEqual((w.s.failed, [w.op_name(i) for i in ids]), ([], ["Tubo 1", "Partir 1", "Engranaje recto 1"]))
         for i in ids:
             w.select(i)
             self.idle()

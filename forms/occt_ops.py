@@ -640,6 +640,7 @@ class State:
         self.reliefs: dict[str, dict] = {}                      # {grabado o relieve: lo que ocupa y lo que queda debajo} (`occt_relief`)
         self.helpers: dict[str, dict] = {}                      # {auxiliar: dónde está, su cuerpo y si ha perdido el apoyo} (`occt_helpers`)
         self.pegs: dict[str, dict] = {}                         # {partir: los encajes que ha puesto} (`occt_split`)
+        self.gears: dict[str, dict] = {}                        # {engranaje: dónde ha quedado, su ancho y lo que hay de eje a eje}
         self.starts: dict[str, list] = {}                       # {transición: el punto de salida de cada perfil} (`occt_loft`)
         self.dry: list | None = None                            # con una lista, las herramientas se apuntan aquí y el cuerpo no se toca (`_peek`)
 
@@ -688,6 +689,7 @@ class State:
         s.kin.up = dict(self.kin.up)
         s.refs, s.seams, s.gems = self.refs, dict(self.seams), dict(self.gems)
         s.reliefs, s.helpers, s.pegs, s.starts = dict(self.reliefs), dict(self.helpers), dict(self.pegs), dict(self.starts)
+        s.gears = dict(self.gears)
         return s
 
 
@@ -2042,6 +2044,8 @@ def _rebuild(data, d, progress) -> dict:
         out["helpers"] = st.helpers
     if st.pegs:
         out["pegs"] = st.pegs
+    if st.gears:
+        out["gears"] = st.gears
     if st.starts:
         out["starts"] = st.starts
     if data.get("touch") is not None:

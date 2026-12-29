@@ -431,7 +431,7 @@ def options(ui, m: dict, sc: Scene, use, bodies: list[str], add) -> None:
         b.setAccessibleName(tr(t))
         b.setToolTip(tr(tip))
         b.setFixedHeight(106)
-        b.setStyleSheet(f"QPushButton#swPick {{ background: {T.SURFACE_2}; border: {2 if on else 1}px solid {ACCENT if on else T.LINE}; border-radius: 10px; padding: 0; }}")
+        b.setStyleSheet(f"QPushButton#swPick {{ background: {T.SURFACE_2}; border: {2 if on else 1}px solid {ACCENT if on else T.LINE}; border-radius: 10px; padding: 0; min-height: 102px; }}")
         v = QVBoxLayout(b)
         v.setContentsMargins(3, 3, 3, 5)
         img, name = QLabel(), label(t, "fmTitle" if on else "fmBody", False)

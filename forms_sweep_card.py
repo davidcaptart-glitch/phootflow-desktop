@@ -27,7 +27,7 @@ ENDS = (("same", "Igual", "La forma mide lo mismo de principio a fin"), ("thin",
 WITH = (("add", "Se une", "Pasa a ser parte de la pieza"), ("cut", "Corta", "Quita de la pieza lo que ocupa"), ("new", "Aparte", "Queda como otro cuerpo"))
 PLANES = {"XY": "En el suelo", "XZ": "En el plano de frente", "YZ": "En el plano de lado"}
 CROSS = ("curve", "cross")
-WAYS = ("sweep", "loft", "split")                              # las herramientas que tocan croquis en el lienzo por su capa (`Layer.touch`)
+WAYS = ("sweep", "loft", "split", "gear")                              # las herramientas que tocan croquis en el lienzo por su capa (`Layer.touch`)
 
 
 def fresh(op: str = "add") -> dict:
@@ -491,7 +491,7 @@ def options(ui, m: dict, sc: Scene, use, bodies: list[str]) -> None:
             b.setCursor(Qt.PointingHandCursor)
             b.setAccessibleName(tr(t))
             b.setFixedHeight(106)
-            b.setStyleSheet(f"QPushButton#swPick {{ background: {T.SURFACE_2}; border: {2 if m['corner'] == k else 1}px solid {ACCENT if m['corner'] == k else T.LINE}; border-radius: 10px; padding: 0; }}")
+            b.setStyleSheet(f"QPushButton#swPick {{ background: {T.SURFACE_2}; border: {2 if m['corner'] == k else 1}px solid {ACCENT if m['corner'] == k else T.LINE}; border-radius: 10px; padding: 0; min-height: 102px; }}")
             v = QVBoxLayout(b)
             v.setContentsMargins(3, 3, 3, 5)
             pic, name = QLabel(), label(t, "fmTitle" if m["corner"] == k else "fmBody", False)
